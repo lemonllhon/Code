@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   CompiledModelOptionMaps,
   JsonObject,
@@ -8,6 +9,17 @@ import { getCurrentModelInvocationContext, type OutputTokenProbeAttempt } from "
 
 type ProviderFetch = typeof globalThis.fetch;
 
+const anthropicToolChoiceNoneStorage = new AsyncLocalStorage<boolean>();
+
+/**
+ * 根因：`@ai-sdk/anthropic` 在收到 `toolChoice: "none"` 时会返回 `{ tools: undefined, toolChoice: undefined }`，
+ * 既破坏 Anthropic 提示词缓存前缀，又会在含历史 `tool_use`/`tool_result` 的收口步触发 HTTP 400。
+ * 修复依据：绕开 SDK 删 tools 逻辑，由请求体 fetch 边界保留原 `tools` 并按 Anthropic 原生协议注入 `tool_choice: { type: "none" }`。
+ */
+export function runWithAnthropicToolChoiceNone<T>(enabled: boolean, fn: () => T): T {
+  return enabled ? anthropicToolChoiceNoneStorage.run(true, fn) : fn();
+}
+
 export interface RawRequestBodyCapture {
   body?: JsonObject;
 }
@@ -17,6 +29,7 @@ export function createModelRequestBodyFetch(input: {
   readonly fetch: ProviderFetch;
   readonly optionMap?: { maps: CompiledModelOptionMaps; values: ModelOptionValues };
   readonly explicitResponsesMessageType: boolean;
+  readonly preserveAnthropicToolChoiceNone?: boolean;
   readonly outputTokenFields?: readonly NonNullable<OutputTokenProbeAttempt["field"]>[];
 }): ProviderFetch {
   return async (request, init) => {
@@ -32,7 +45,16 @@ export function createModelRequestBodyFetch(input: {
       input.optionMap?.maps.apply(body, input.optionMap.values, {
         omitReasoning: invocation?.omitReasoningOptionMap,
       }) ?? body;
-    const outgoing = input.explicitResponsesMessageType ? addResponsesMessageTypes(mapped) : mapped;
+    const withResponsesTypes = input.explicitResponsesMessageType
+      ? addResponsesMessageTypes(mapped)
+      : mapped;
+    const outgoing: JsonObject =
+      input.preserveAnthropicToolChoiceNone &&
+      anthropicToolChoiceNoneStorage.getStore() === true &&
+      Array.isArray(withResponsesTypes.tools) &&
+      withResponsesTypes.tools.length > 0
+        ? { ...withResponsesTypes, tool_choice: { type: "none" } }
+        : withResponsesTypes;
     if (probe) {
       const fields = input.outputTokenFields?.filter((key) => Object.hasOwn(outgoing, key));
       const field = fields?.[0];

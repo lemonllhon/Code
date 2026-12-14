@@ -142,7 +142,7 @@ export async function createAppAdapters(
   const nodeExecutionPort = ownedLsp
     ? withLspInvalidation(
         baseExecutionPort,
-        () => ownedLsp.invalidate(),
+        (reason) => ownedLsp.invalidate(undefined, reason),
         (paths) => ownedLsp.notifyFilesChanged?.(paths),
       )
     : baseExecutionPort;

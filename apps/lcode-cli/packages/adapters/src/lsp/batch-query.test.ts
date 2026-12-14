@@ -541,3 +541,243 @@ test("configless TS mixed queryBatch keeps diagnostics, hover, and goToDefinitio
   assert.ok(wsThenDiag[2]?.ok && /\bany\b/.test(wsThenDiag[2].result.hover?.text ?? ""));
   assert.ok(wsThenDiag[3]?.ok && wsThenDiag[3].result.status === "empty");
 });
+
+const gatedFixture = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+let pending = Buffer.alloc(0), open, gateConsumed = false;
+function record(value) { fs.appendFileSync('events', value + '\n'); }
+function send(message) {
+  const frame = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }));
+  process.stdout.write('Content-Length: ' + frame.length + '\r\n\r\n');
+  process.stdout.write(frame);
+}
+function handle({ id, method, params }) {
+  record(method);
+  if (method === 'initialize') {
+    send({
+      id,
+      result: {
+        capabilities: {
+          definitionProvider: true,
+          referencesProvider: true,
+          textDocumentSync: 2,
+        },
+      },
+    });
+  } else if (method === 'textDocument/didOpen') {
+    open = params.textDocument;
+  } else if (method === 'textDocument/didClose') {
+    open = undefined;
+  } else if (method === 'textDocument/definition') {
+    const reply = () => {
+      const range = { start: params.position, end: params.position };
+      send({ id, result: [{ targetUri: open.uri, targetSelectionRange: range }] });
+    };
+    const gateFile = path.join(process.cwd(), 'gate');
+    if (!gateConsumed && fs.existsSync(gateFile)) {
+      gateConsumed = true;
+      fs.writeFileSync(path.join(process.cwd(), 'entered'), '1');
+      const timer = setInterval(() => {
+        if (fs.existsSync(path.join(process.cwd(), 'release'))) {
+          clearInterval(timer);
+          reply();
+        }
+      }, 10);
+    } else {
+      reply();
+    }
+  } else if (method === 'textDocument/references') {
+    const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } };
+    send({ id, result: [{ uri: open.uri, range }] });
+  } else if (method === 'shutdown') {
+    send({ id, result: null });
+  } else if (method === 'exit') {
+    process.exit(0);
+  }
+}
+process.stdin.on('data', (chunk) => {
+  pending = Buffer.concat([pending, chunk]);
+  for (;;) {
+    const sep = pending.indexOf('\r\n\r\n');
+    if (sep < 0) return;
+    const size = Number(pending.subarray(0, sep).toString().split(':')[1]);
+    const end = sep + 4 + size;
+    if (pending.length < end) return;
+    handle(JSON.parse(pending.subarray(sep + 4, end)));
+    pending = pending.subarray(end);
+  }
+});
+`;
+
+async function waitForFile(filePath: string, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await readFile(filePath);
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  }
+  throw new Error(`Timed out waiting for ${filePath}`);
+}
+
+test("concurrent shell soft-invalidation retries unchanged target once and lets queued single query reuse fresh server", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-soft-")));
+  const entry = join(root, "fixture.cjs");
+  const filePath = join(root, "sample.ts");
+  await Promise.all([
+    writeFile(entry, gatedFixture),
+    writeFile(filePath, "export const alpha = 1;\nexport const beta = alpha;\n"),
+    writeFile(join(root, "gate"), "1"),
+  ]);
+  const manager = createLspManager([
+    {
+      id: "fake-ts",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".ts": "typescript" },
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const q1 = manager.query({
+    workspaceRoot: root,
+    filePath,
+    operation: "goToDefinition",
+    position: { line: 0, character: 13 },
+  });
+  await waitForFile(join(root, "entered"));
+  const q2 = manager.query({
+    workspaceRoot: root,
+    filePath,
+    operation: "findReferences",
+    position: { line: 0, character: 13 },
+  });
+  // 等待 q2 的入队前目标文件快照读盘完成。
+  await new Promise((r) => setTimeout(r, 40));
+
+  // 模拟兄弟子代理完成非只读 Shell（如跑单测）但未改动目标文件。
+  await rm(join(root, "gate"), { force: true });
+  manager.invalidate(root, "shell");
+  await writeFile(join(root, "release"), "1");
+
+  const [r1, r2] = await Promise.all([q1, q2]);
+  assert.equal(r1.status, "ok");
+  assert.equal(r2.status, "ok");
+  const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+  assert.equal(
+    events.filter((e) => e === "initialize").length,
+    2,
+    "old pre-shell server must be evicted and replaced once, with queued q2 reusing the fresh server",
+  );
+});
+
+test("concurrent shell soft-invalidation still rejects when target file mutated on disk, and explicit invalidation short-circuits queued single query without cold restart", async (t) => {
+  // 场景 1：shell 修改了目标文件，在途与排队查询都必须报 source_changed 且不额外重启。
+  {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-mut-")));
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(root, "sample.ts");
+    await Promise.all([
+      writeFile(entry, gatedFixture),
+      writeFile(filePath, "export const alpha = 1;\n"),
+      writeFile(join(root, "gate"), "1"),
+    ]);
+    const manager = createLspManager([
+      {
+        id: "fake-ts",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+      },
+    ]);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const q1 = manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "goToDefinition",
+      position: { line: 0, character: 13 },
+    });
+    await waitForFile(join(root, "entered"));
+    const q2 = manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "findReferences",
+      position: { line: 0, character: 13 },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    writeFileSync(filePath, "export const alpha = 2;\n");
+    manager.invalidate(root, "shell");
+    await writeFile(join(root, "release"), "1");
+
+    await assert.rejects(q1, { code: "source_changed" });
+    await assert.rejects(q2, { code: "source_changed" });
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(
+      events.filter((e) => e === "initialize").length,
+      1,
+      "mutated target file must reject both q1 and q2 without spawning a second server",
+    );
+  }
+
+  // 场景 2：显式 invalidate 时，排队中的单查 q2 必须在冷启动新 LSP 之前前置短路。
+  {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-explicit-q-")));
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(root, "sample.ts");
+    await Promise.all([
+      writeFile(entry, gatedFixture),
+      writeFile(filePath, "export const alpha = 1;\n"),
+      writeFile(join(root, "gate"), "1"),
+    ]);
+    const manager = createLspManager([
+      {
+        id: "fake-ts",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+      },
+    ]);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const q1 = manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "goToDefinition",
+      position: { line: 0, character: 13 },
+    });
+    await waitForFile(join(root, "entered"));
+    const q2 = manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "findReferences",
+      position: { line: 0, character: 13 },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    manager.invalidate(root, "explicit");
+    await writeFile(join(root, "release"), "1");
+
+    await assert.rejects(q1, { code: "source_changed" });
+    await assert.rejects(q2, { code: "source_changed" });
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(
+      events.filter((e) => e === "initialize").length,
+      1,
+      "explicit invalidation must short-circuit queued single query before spawning a server",
+    );
+  }
+});

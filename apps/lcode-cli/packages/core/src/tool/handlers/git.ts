@@ -223,6 +223,8 @@ export function createGitToolEntry(
             args: [parsed.action, ...parsed.flags, "--", parsed.remote, ...parsed.refs],
           },
           cwd,
+          // ls-remote 仅读取远端引用列表，不写工作区或本地 .git 对象；fetch/push 仍按写操作触发 LSP 失效。
+          ...(parsed.action === "ls-remote" ? { readOnly: true } : {}),
           timeoutMs: parsed.timeout,
           outputLimit: {
             persistOutput: "on_truncate",

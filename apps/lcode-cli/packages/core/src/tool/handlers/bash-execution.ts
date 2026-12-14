@@ -218,6 +218,12 @@ function createExecutionRequest(
             : {}),
         }
       : undefined;
+  const readOnly =
+    supportsPosixCommandAnalysis(shellSelection) &&
+    isRuntimeReadOnlyBashCommand(input.command, {
+      workingDirectory: cwd,
+      workspaceRoot: context.workspaceRoot,
+    });
   // 原因：旧实现用原始文本正则 `!/\b(?:cd|pushd|popd|find|grep)\b/u` 判定直通资格，把指向当前目录的冗余 `cd <cwd>`
   // 以及 `git log --grep=...` 等字面量参数全部误打回 Tier-2 NodeExecutionAdapter；
   // 修复依据：基于 AST 命令节点判定，允许同目录无副作用静态 `cd` 与非命令位 `find`/`grep` 参数直通 lcode-execd。
@@ -244,6 +250,7 @@ function createExecutionRequest(
     },
     cwd,
     ...(context.workspaceRoot ? { workspaceRoot: context.workspaceRoot } : {}),
+    ...(readOnly ? { readOnly: true } : {}),
     ...(bashPrelude ? { bashPrelude } : {}),
     ...(fastForegroundEligible ? { fastForegroundEligible: true } : {}),
     ...(daemonLifecycleEligible ? { daemonLifecycleEligible: true } : {}),

@@ -16,7 +16,7 @@ export const COMMON_GIT_DATE_FLAGS = {
 
 export const COMMON_GIT_LOG_STYLE_FLAGS = {
   "--date": "string",
-  "--decorate": "none",
+  "--decorate": "optionalString",
   "--graph": "none",
   "--no-decorate": "none",
   "--oneline": "none",
@@ -73,7 +73,7 @@ export const GIT_STATUS_SAFE_FLAGS = {
   "-b": "none",
   "-M": "string",
   "-s": "none",
-  "-u": "string",
+  "-u": "optionalString",
   "--ahead-behind": "none",
   "--branch": "none",
   "--column": "none",
@@ -87,7 +87,7 @@ export const GIT_STATUS_SAFE_FLAGS = {
   "--porcelain": "optionalString",
   "--renames": "none",
   "--short": "none",
-  "--untracked-files": "string",
+  "--untracked-files": "optionalString",
   "--verbose": "none",
   "-v": "none",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
@@ -154,6 +154,7 @@ export const GIT_LOG_SAFE_FLAGS = {
   "--boundary": "none",
   "--cherry-mark": "none",
   "--cherry-pick": "none",
+  "--color-words": "optionalString",
   "--committer": "string",
   "--date-order": "none",
   "--dense": "none",
@@ -180,6 +181,8 @@ export const GIT_LOG_SAFE_FLAGS = {
   "--sparse": "none",
   "--topo-order": "none",
   "--walk-reflogs": "none",
+  "--word-diff": "optionalString",
+  "--word-diff-regex": "string",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
 export const GIT_SHOW_SAFE_FLAGS = {

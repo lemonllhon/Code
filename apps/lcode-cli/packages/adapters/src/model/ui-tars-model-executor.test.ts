@@ -78,6 +78,7 @@ function request(messages: ModelInputMessage[]): ModelExecutionRequest {
   return {
     messages,
     tools: [nodeReplTool],
+    toolChoice: "none",
     options: { maxOutputTokens: 1024, reasoningLevel: "none" },
   };
 }

@@ -17,13 +17,20 @@ import { resolveBashTimeoutMs, type BashTimeoutPolicy } from "../bash-timeout-po
 import { resolveToolWorkingDirectory } from "../path-policy.js";
 import type { ToolExecutionContext } from "../types.js";
 import { finalizeBatchOutput, type RawExecutedBatchJob } from "./bash-batch-budget.js";
-import { normalizeAndValidateBatchJobs, type NormalizedBatchJob } from "./bash-batch-validate.js";
+import {
+  normalizeAndValidateBatchJobs,
+  runWithConcurrencyLimit,
+  sanitizeBatchEnvKey,
+  type NormalizedBatchJob,
+} from "./bash-batch-validate.js";
 import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
 import { MAX_INLINE_OUTPUT_BYTES } from "./bash-execution.js";
 import {
   applyBashReadFileStateEffects,
   invalidateUnconfirmedExecution,
 } from "./bash-read-file-state.js";
+import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
+import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
 import { attachToolExecutionTelemetry, buildBatchExecutionTelemetry } from "./tool-perf.js";
 
 const MAX_WAVE_CONCURRENCY = 8;
@@ -64,26 +71,40 @@ export async function executeBashBatchHandler(
   const hasCustomUserShell =
     context.bashShellSelection?.source === "user-config" &&
     Boolean(context.bashShellSelection.path);
+  const canAnalyzeReadOnly = supportsPosixCommandAnalysis(context.bashShellSelection);
   if (!hasCustomUserShell && executionPort.runBatch) {
     context.abortSignal?.throwIfAborted();
+    const preparedJobs = jobs.map((spec) => ({
+      id: spec.id,
+      command: spec.cmd,
+      ...(spec.cwd
+        ? {
+            cwd: resolveToolWorkingDirectory(spec.cwd, {
+              operation: "execute",
+              workingDirectory: baseCwd,
+              workspaceRoot: context.workspaceRoot,
+            }),
+          }
+        : {}),
+      ...(spec.after.length > 0 ? { after: spec.after } : {}),
+      timeoutMs: resolveBashTimeoutMs(spec.timeout, timeoutPolicy),
+    }));
+    // 根因：纯只读 BashBatch（如并发审查子代理执行 git diff/log/rg）此前仍触发 withLspInvalidation，会直接驱逐共享热 LSP 进程。
+    // 修复依据：仅当所有子命令均通过 POSIX AST 只读分析时标记 readOnly: true，允许保留共享 LSP 热连接。
+    const allJobsReadOnly =
+      canAnalyzeReadOnly &&
+      preparedJobs.length > 0 &&
+      preparedJobs.every((job) =>
+        isRuntimeReadOnlyBashCommand(job.command, {
+          workingDirectory: job.cwd ?? baseCwd,
+          workspaceRoot: context.workspaceRoot,
+        }),
+      );
     const batchRequest = {
-      jobs: jobs.map((spec) => ({
-        id: spec.id,
-        command: spec.cmd,
-        ...(spec.cwd
-          ? {
-              cwd: resolveToolWorkingDirectory(spec.cwd, {
-                operation: "execute",
-                workingDirectory: baseCwd,
-                workspaceRoot: context.workspaceRoot,
-              }),
-            }
-          : {}),
-        ...(spec.after.length > 0 ? { after: spec.after } : {}),
-        timeoutMs: resolveBashTimeoutMs(spec.timeout, timeoutPolicy),
-      })),
+      jobs: preparedJobs,
       cwd: baseCwd,
       workspaceRoot: context.workspaceRoot,
+      ...(allJobsReadOnly ? { readOnly: true } : {}),
       defaultTimeoutMs: resolveBashTimeoutMs(parsed.timeout, timeoutPolicy),
       maxTotalInlineBytes: MAX_INLINE_OUTPUT_BYTES * jobs.length,
       failFast,
@@ -284,7 +305,7 @@ export async function executeBashBatchHandler(
           failedIds.add(entry.spec.id);
           if (failFast) abortRemaining = true;
         } else if (hasDownstreamDependents.has(entry.spec.id)) {
-          const safeId = sanitizeEnvKey(entry.spec.id);
+          const safeId = sanitizeBatchEnvKey(entry.spec.id);
           const trimmed = res.stdout.text.replace(/[\r\n]+$/u, "");
           upstreamEnv[`OUT_${safeId}`] =
             trimmed.length <= 16_384 ? trimmed : trimmed.slice(0, 8_192);
@@ -326,6 +347,12 @@ function buildBatchJobExecutionRequest(params: {
   timeoutPolicy: BashTimeoutPolicy;
 }): ExecutionRequest {
   const { spec, cwd, upstreamEnv, context, timeoutPolicy } = params;
+  const readOnly =
+    supportsPosixCommandAnalysis(context.bashShellSelection) &&
+    isRuntimeReadOnlyBashCommand(spec.cmd, {
+      workingDirectory: cwd,
+      workspaceRoot: context.workspaceRoot,
+    });
   return {
     command: {
       mode: "shell",
@@ -334,6 +361,7 @@ function buildBatchJobExecutionRequest(params: {
       ...(context.bashShellSelection ? { shellOverride: context.bashShellSelection } : {}),
     },
     cwd,
+    ...(readOnly ? { readOnly: true } : {}),
     ...(upstreamEnv && Object.keys(upstreamEnv).length > 0
       ? { env: { base: "inherit", set: upstreamEnv } }
       : {}),
@@ -357,26 +385,4 @@ function buildBatchJobExecutionRequest(params: {
       },
     } as unknown as TraceContext,
   };
-}
-
-async function runWithConcurrencyLimit<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = Array.from<R>({ length: items.length });
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor;
-      cursor += 1;
-      results[idx] = await worker(items[idx]!);
-    }
-  });
-  await Promise.all(runners);
-  return results;
-}
-
-function sanitizeEnvKey(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_]/gu, "_");
 }

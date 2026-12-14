@@ -172,6 +172,12 @@ export interface ExecutionRequest {
    */
   captureCwdAfterSuccess?: boolean;
   /**
+   * Internal runtime hint: true ONLY when POSIX AST analysis or a fixed read-only command
+   * proves the invocation cannot mutate workspace files, Git worktree/index state, or dependencies.
+   * Callers must omit or set false whenever side effects cannot be ruled out.
+   */
+  readOnly?: boolean;
+  /**
    * Internal Bash fast-path hint: true when POSIX AST analysis proves a foreground command is
    * strictly read-only and does not rely on directory-search shell functions.
    */

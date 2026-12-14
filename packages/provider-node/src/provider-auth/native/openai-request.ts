@@ -70,7 +70,9 @@ export function prepareResponses(incoming: Json, channel: OpenAIChannel, instruc
   if (channel === "codex") {
     // 官方 fast 与 priority 都是有效加速参数；旧白名单漏掉 fast，导致选了快速却按默认处理。
     if (!CODEX_SPEED_TIERS.has(text(body.service_tier))) delete body.service_tier;
-    body.tool_choice = "auto";
+    // 根因：maxTurns 收口步保留 tools 前缀并显式下发 tool_choice="none" 以禁调工具同时命中 KV-Cache；此前无条件覆写为 "auto" 会抹掉禁调语义。
+    // 修复依据：显式 "none" 原样透传，缺省或其它不受支持值维持归一化为 "auto" 以兼容 Codex 后端校验。
+    body.tool_choice = body.tool_choice === "none" ? "none" : "auto";
     body.parallel_tool_calls ??= true;
     body.text ??= { verbosity: "medium" };
     if (input.some((item) => item.type === "web_search_call")) {

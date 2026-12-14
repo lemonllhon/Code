@@ -19,13 +19,15 @@ import { hasExternalGoReplace } from "./project-root.js";
 import { initialize } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
 import {
+  buildBatchBaseReadRequest,
   buildSlotJobSignal,
+  captureQueuedSourceSnapshot,
+  enqueueBatchSlotJob,
+  enqueueSingleSlotJob,
   flightKey,
-  removeQueuedJob,
-  type BatchJob,
+  SLOT_LIMITS,
   type BatchSlotRunResult,
   type EvictReason,
-  type SingleJob,
   type SingleSlotRunResult,
   type SlotFlight,
   type SlotJob,
@@ -33,12 +35,6 @@ import {
 import { SlotFileChangeTracker } from "./workspace-watcher.js";
 
 export { lspBusyError, lspUnavailableError, type EvictReason };
-
-const MAX_WAITING = 8;
-const IDLE_MS = 300_000;
-const HEAVY_IDLE_MS = 120_000;
-const PRESSURE_CHECK_MS = 30_000;
-const TOOL_MS = 60_000;
 
 export class ServerSlot {
   private connection?: LanguageConnection;
@@ -89,9 +85,9 @@ export class ServerSlot {
     return !this.active && !this.closing;
   }
 
-  invalidate(reason: "dependency_watch" | "explicit" = "explicit") {
+  invalidate(reason: "dependency_watch" | "shell" | "explicit" = "explicit") {
     this.generation++;
-    if (reason !== "dependency_watch") this.lastExplicitInvalidationGen = this.generation;
+    if (reason === "explicit") this.lastExplicitInvalidationGen = this.generation;
     this.flights.clear();
   }
 
@@ -106,7 +102,7 @@ export class ServerSlot {
     onMeta?: (meta: LspQueryExecutionMeta) => void,
   ): Promise<LspResult> {
     external?.throwIfAborted();
-    if (this.waiterCount >= MAX_WAITING + 1) return Promise.reject(lspBusyError());
+    if (this.waiterCount >= SLOT_LIMITS.maxWaiting + 1) return Promise.reject(lspBusyError());
     const key = flightKey(request);
     let flight = this.flights.get(key);
     const coalesced = Boolean(flight);
@@ -159,14 +155,25 @@ export class ServerSlot {
     onMeta?: (meta: LspQueryExecutionMeta) => void,
   ): Promise<LspBatchItemOutcome[]> {
     external?.throwIfAborted();
-    if (this.waiterCount >= MAX_WAITING + 1 || this.queue.length >= MAX_WAITING)
+    if (
+      this.waiterCount >= SLOT_LIMITS.maxWaiting + 1 ||
+      this.queue.length >= SLOT_LIMITS.maxWaiting
+    )
       return Promise.reject(lspBusyError());
-    const signal = buildSlotJobSignal(this.stopped.signal, TOOL_MS, external);
+    const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
     signal.throwIfAborted();
     this.prepareEnqueue();
     // 根因：reuse: false 在 finally disconnect("closed") 期间触发 invalidate 时，queryBatch 此前未做终态代次复核，会交付过期结果。
     // 修复依据：与单查对齐，在 prepareEnqueue 后捕获代次并在 disconnect 完成后的 resolve 阶段复核，过期即拒绝且不触发 onMeta。
     const generation = this.generation;
+    const queuedSource = captureQueuedSourceSnapshot(
+      Boolean(this.active),
+      buildBatchBaseReadRequest(request),
+      generation,
+      () => this.generation,
+      this.trustedRoot,
+      signal,
+    );
     this.waiterCount++;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -176,31 +183,28 @@ export class ServerSlot {
         this.waiterCount--;
         return true;
       };
-      const job: BatchJob = {
-        kind: "batch",
-        request,
-        serverId,
-        signal,
-        expectedGeneration: generation,
-        resolve: ({ outcomes, meta, settledGeneration }) => {
-          if (!release()) return;
-          if (this.isResultStale(generation, settledGeneration)) reject(lspChangedError());
-          else {
-            onMeta?.(meta);
-            resolve(outcomes);
-          }
+      enqueueBatchSlotJob(
+        this.queue,
+        {
+          request,
+          serverId,
+          signal,
+          expectedGeneration: generation,
+          queuedSource,
+          resolve: ({ outcomes, meta, settledGeneration }) => {
+            if (!release()) return;
+            if (this.isResultStale(generation, settledGeneration)) reject(lspChangedError());
+            else {
+              onMeta?.(meta);
+              resolve(outcomes);
+            }
+          },
+          reject: (error) => {
+            if (release()) reject(error);
+          },
         },
-        reject: (error) => {
-          if (release()) reject(error);
-        },
-        abort: () => {
-          removeQueuedJob(this.queue, job);
-          if (release()) reject(signal.reason);
-        },
-      };
-      signal.addEventListener("abort", job.abort, { once: true });
-      this.queue.push(job);
-      this.pump();
+        () => this.pump(),
+      );
     });
   }
 
@@ -220,28 +224,26 @@ export class ServerSlot {
     serverId: string,
     onMeta?: (meta: LspQueryExecutionMeta) => void,
   ): Promise<SingleSlotRunResult> {
-    if (this.queue.length >= MAX_WAITING) return Promise.reject(lspBusyError());
-    const signal = buildSlotJobSignal(this.stopped.signal, TOOL_MS, external);
+    if (this.queue.length >= SLOT_LIMITS.maxWaiting) return Promise.reject(lspBusyError());
+    const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
     signal.throwIfAborted();
     this.prepareEnqueue();
-    return new Promise((resolve, reject) => {
-      const job: SingleJob = {
-        kind: "single",
-        request,
-        serverId,
-        signal,
-        onMeta,
-        resolve,
-        reject,
-        abort: () => {
-          removeQueuedJob(this.queue, job);
-          reject(signal.reason);
-        },
-      };
-      signal.addEventListener("abort", job.abort, { once: true });
-      this.queue.push(job);
-      this.pump();
-    });
+    const expectedGeneration = this.generation;
+    const queuedSource = captureQueuedSourceSnapshot(
+      Boolean(this.active),
+      request,
+      expectedGeneration,
+      () => this.generation,
+      this.trustedRoot,
+      signal,
+    );
+    return new Promise((resolve, reject) =>
+      enqueueSingleSlotJob(
+        this.queue,
+        { request, serverId, signal, expectedGeneration, queuedSource, onMeta, resolve, reject },
+        () => this.pump(),
+      ),
+    );
   }
 
   private scheduleIdle(delay: number) {
@@ -249,7 +251,7 @@ export class ServerSlot {
     this.idleTimer = setTimeout(() => this.evict("idle"), delay).unref();
     this.pressureTimer = setInterval(() => {
       if (this.idle && this.underPressure()) this.evict("pressure");
-    }, PRESSURE_CHECK_MS).unref();
+    }, SLOT_LIMITS.pressureCheckMs).unref();
   }
 
   private pump() {
@@ -259,7 +261,7 @@ export class ServerSlot {
       this.lastUsed = performance.now();
       if (!this.connection) this.evict("closed");
       else if (this.underPressure()) this.evict("pressure");
-      else this.scheduleIdle(this.server.heavy ? HEAVY_IDLE_MS : IDLE_MS);
+      else this.scheduleIdle(this.server.heavy ? SLOT_LIMITS.heavyIdleMs : SLOT_LIMITS.idleMs);
       return;
     }
     job.signal.removeEventListener("abort", job.abort);
@@ -292,7 +294,7 @@ export class ServerSlot {
       server: this.server,
       trustedRoot: this.trustedRoot,
       getGeneration: () => this.generation,
-      isOnlyDependencyWatchChange: (since: number) =>
+      isOnlySoftInvalidation: (since: number) =>
         this.generation > since && this.lastExplicitInvalidationGen <= since,
       getLoadedGeneration: () => this.loadedGeneration,
       hasConnection: () => Boolean(this.connection),

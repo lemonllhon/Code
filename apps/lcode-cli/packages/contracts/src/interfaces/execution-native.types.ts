@@ -46,6 +46,8 @@ export interface ExecutionBatchRequest {
   jobs: ExecutionBatchJobSpec[];
   cwd?: string;
   workspaceRoot?: string;
+  /** True ONLY when every job in the batch is proven strictly read-only by POSIX AST analysis. */
+  readOnly?: boolean;
   env?: ExecutionEnvOverlay;
   defaultTimeoutMs?: number;
   maxTotalInlineBytes?: number;

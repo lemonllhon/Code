@@ -8,26 +8,62 @@ import { createAppAdapters } from "./app-adapters.js";
 import { withLspInvalidation } from "./lsp-execution.js";
 
 test("invalidate on batch outcome unknown, explicit file invalidation and real background settlement", async () => {
-  let changes = 0;
+  const reasons: Array<string | undefined> = [];
   const complete = Promise.withResolvers<void>();
   const base = {
-    runBatch: async () => {
+    run: async () => ({
+      status: "completed",
+      exitCode: 0,
+      stdout: { text: "", bytes: 0, truncated: false },
+      stderr: { text: "", bytes: 0, truncated: false },
+      durationMs: 1,
+      timedOut: false,
+      cancelled: false,
+      startedAt: new Date(),
+      completedAt: new Date(),
+    }),
+    runBatch: async (req: { readOnly?: boolean }) => {
+      if (req.readOnly) return { durationMs: 1, results: [] };
       throw Error("outcome_unknown");
     },
+    runBashWithBackgroundLifecycle: async () => ({
+      kind: "foreground" as const,
+      result: {
+        status: "completed" as const,
+        exitCode: 0,
+        stdout: { text: "", bytes: 0, truncated: false },
+        stderr: { text: "", bytes: 0, truncated: false },
+        durationMs: 1,
+        timedOut: false,
+        cancelled: false,
+        startedAt: new Date(),
+        completedAt: new Date(),
+      },
+    }),
     invalidatePaths: async () => {},
     start: async () => ({ taskId: "bg" }),
     waitForBackgroundTask: () => complete.promise,
   } as unknown as ExecutionPort;
-  const port = withLspInvalidation(base, () => {
-    changes++;
+  const port = withLspInvalidation(base, (reason) => {
+    reasons.push(reason);
   });
+  // 纯只读 Bash / BashBatch / 后台入口不得触发 LSP 失效。
+  await port.run({ command: { mode: "shell", command: "git status" }, readOnly: true });
+  await port.runBatch!({ jobs: [], readOnly: true });
+  await port.start!({ command: { mode: "shell", command: "git log" }, readOnly: true });
+  await port.runBashWithBackgroundLifecycle!(
+    { command: { mode: "shell", command: "git diff" }, readOnly: true },
+    { mode: "auto_on_timeout" },
+  );
+  assert.deepEqual(reasons, []);
+
   await assert.rejects(port.runBatch!({ jobs: [] }), /outcome_unknown/);
   await port.invalidatePaths!(["foo.ts"]);
   await port.start!({ command: { mode: "shell", command: "fixture" } });
-  assert.equal(changes, 3);
+  assert.deepEqual(reasons, ["shell", "explicit", "shell"]);
   complete.resolve();
   await complete.promise;
-  assert.equal(changes, 4);
+  assert.deepEqual(reasons, ["shell", "explicit", "shell", "shell"]);
 });
 
 test("app keeps a disabled live port, honors skip and never owns an injected LSP", async (t) => {

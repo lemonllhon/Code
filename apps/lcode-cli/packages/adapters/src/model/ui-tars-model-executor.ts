@@ -239,15 +239,15 @@ function parseFrameAppRef(value: unknown): UiTarsAppRef | undefined {
 }
 
 function projectProviderRequest(request: ModelExecutionRequest): ModelExecutionRequest {
-  const messages: ModelInputMessage[] = [{ role: "system", content: UI_TARS_SYSTEM_INSTRUCTION }];
-  for (const message of request.messages) {
-    const projected = projectProviderMessage(message);
-    if (projected) messages.push(projected);
-  }
+  const projected = request.messages.flatMap((m) => {
+    const item = projectProviderMessage(m);
+    return item ? [item] : [];
+  });
   return {
     ...request,
-    messages,
+    messages: [{ role: "system", content: UI_TARS_SYSTEM_INSTRUCTION }, ...projected],
     tools: undefined,
+    toolChoice: undefined,
     responseJsonSchema: undefined,
   };
 }

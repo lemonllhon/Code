@@ -5,6 +5,8 @@ import {
 } from "./bash-readonly-policy-callbacks.js";
 import {
   COMMON_GIT_COLOR_FLAGS,
+  COMMON_GIT_PATCH_FLAGS,
+  COMMON_GIT_STAT_FLAGS,
   GIT_DIFF_SAFE_FLAGS,
   GIT_GREP_SAFE_FLAGS,
   GIT_LOG_SAFE_FLAGS,
@@ -47,6 +49,7 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_CORE = [
     "git branch",
     {
       safeFlags: {
+        ...COMMON_GIT_COLOR_FLAGS,
         "-a": "none",
         "-i": "none",
         "-l": "none",
@@ -55,14 +58,12 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_CORE = [
         "-vv": "none",
         "--abbrev": "number",
         "--all": "none",
-        "--color": "none",
         "--column": "none",
         "--contains": "string",
         "--ignore-case": "none",
         "--list": "none",
         "--merged": "none",
         "--no-abbrev": "none",
-        "--no-color": "none",
         "--no-column": "none",
         "--no-contains": "string",
         "--no-merged": "none",
@@ -132,6 +133,30 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_CORE = [
   ],
   ["git diff", { safeFlags: GIT_DIFF_SAFE_FLAGS }],
   [
+    "git diff-tree",
+    {
+      safeFlags: {
+        ...COMMON_GIT_STAT_FLAGS,
+        ...COMMON_GIT_COLOR_FLAGS,
+        ...COMMON_GIT_PATCH_FLAGS,
+        "-m": "none",
+        "-r": "none",
+        "-t": "none",
+        "--cc": "none",
+        "--color-words": "optionalString",
+        "--diff-filter": "string",
+        "--format": "string",
+        "--no-commit-id": "none",
+        "--pretty": "string",
+        "--root": "none",
+        "--stdin": "none",
+        "--word-diff": "optionalString",
+        "--word-diff-regex": "string",
+      },
+      additionalCommandIsDangerousCallback: gitRevisionFormatCommandIsDangerous,
+    },
+  ],
+  [
     "git for-each-ref",
     {
       safeFlags: {
@@ -197,6 +222,29 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_CORE = [
         "--stage": "none",
         "--unmerged": "none",
       },
+    },
+  ],
+  [
+    // 根因：只读审查子代理高频执行 `git ls-tree -r --name-only <rev>` / `git ls-tree <tag> -- <paths>`，此前因未注册被 plan 模式误拒。
+    // 修复依据：仅放行纯只读树对象查询选项，并对 `--format` 复用 gitRevisionFormatCommandIsDangerous 校验。
+    "git ls-tree",
+    {
+      safeFlags: {
+        "-d": "none",
+        "-l": "none",
+        "-r": "none",
+        "-t": "none",
+        "-z": "none",
+        "--abbrev": "optionalString",
+        "--format": "string",
+        "--full-name": "none",
+        "--full-tree": "none",
+        "--long": "none",
+        "--name-only": "none",
+        "--name-status": "none",
+        "--object-only": "none",
+      },
+      additionalCommandIsDangerousCallback: gitRevisionFormatCommandIsDangerous,
     },
   ],
 ] as const satisfies readonly (readonly [string, BashReadonlyCommandPolicy])[];

@@ -1,14 +1,17 @@
 import {
   beginLocalTurnPreparation,
   hasLocalTurnPreparationObserver,
+  type ModelToolChoice,
   type TraceContext,
 } from "@lcode/contracts";
 import { createProviderNetworkObservation } from "@lcode/provider-node/network";
 import type { LocalTtftRequestPreparationDetail } from "@lcode/shared";
+import { runWithAnthropicToolChoiceNone } from "./model-request-body-fetch.js";
 
 interface PreparationRequest {
   traceContext?: TraceContext;
   abortSignal?: AbortSignal;
+  toolChoice?: ModelToolChoice;
 }
 type Outcome = "completed" | "failed" | "cancelled";
 
@@ -16,6 +19,7 @@ type Outcome = "completed" | "failed" | "cancelled";
 export function invokeObservedModel<T>(
   attempt: {
     attemptRequest: PreparationRequest;
+    resolved?: { providerKind?: string };
     statusContext: { requestId: string };
     finishAdapterPreparation?: (outcome?: Outcome) => void;
     networkObservation?: ReturnType<typeof createModelNetworkObservation>;
@@ -27,7 +31,13 @@ export function invokeObservedModel<T>(
     attempt.attemptRequest,
     attempt.statusContext.requestId,
   );
-  return attempt.networkObservation ? attempt.networkObservation.run(invoke) : invoke();
+  const run = () =>
+    runWithAnthropicToolChoiceNone(
+      attempt.resolved?.providerKind === "anthropic" &&
+        attempt.attemptRequest.toolChoice === "none",
+      invoke,
+    );
+  return attempt.networkObservation ? attempt.networkObservation.run(run) : run();
 }
 
 export function beginModelPreparation(

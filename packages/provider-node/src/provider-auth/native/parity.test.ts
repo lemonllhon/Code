@@ -63,6 +63,28 @@ test("Codex keeps supported tiers and replayed web search while API drops hosted
   assert.equal(codex.tool_choice, "auto");
   assert.equal(codex.include, undefined);
   assert.equal(record(list(codex.tools)[0]).external_web_access, false);
+  const codexNoTools = prepareResponses(
+    {
+      model: "x",
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "wrap up" }] },
+      ],
+      tools: [{ type: "function", name: "Read", parameters: { type: "object", properties: {} } }],
+      tool_choice: "none",
+    },
+    "codex",
+  );
+  assert.equal(codexNoTools.tool_choice, "none");
+  assert.equal(list(codexNoTools.tools).length, 1);
+  const codexRequiredFallback = prepareResponses(
+    {
+      model: "x",
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }],
+      tool_choice: "required",
+    },
+    "codex",
+  );
+  assert.equal(codexRequiredFallback.tool_choice, "auto");
   const api = prepareResponses(
     {
       input: [

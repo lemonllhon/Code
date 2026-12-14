@@ -146,7 +146,7 @@ export class ProjectNativeServer {
       });
       const baseExec = withLspInvalidation(
         execution,
-        () => this.owners.get(ownerId)?.manager?.invalidate(),
+        (reason) => this.owners.get(ownerId)?.manager?.invalidate(undefined, reason),
         (paths) => {
           const manager = this.owners.get(ownerId)?.manager;
           if (manager?.notifyFilesChanged) manager.notifyFilesChanged(paths);

@@ -1,7 +1,7 @@
 import { shouldAutoCompact } from "../../compact/policy.js";
 import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import { DEFAULT_CONTEXT_WORKING_TOKENS } from "@lcode/shared/provider-execution-policy";
-import { beginLocalTurnPreparation } from "@lcode/contracts";
+import { beginLocalTurnPreparation, type ModelRequest } from "@lcode/contracts";
 import { runWithModelInvocationContext, traceContextToLogContext } from "../deps.js";
 import {
   logModelRequestMediaSummary,
@@ -143,7 +143,7 @@ export async function runModelTextRequest(
     streamIdleTimeoutRetryNumber: projectedOptions.streamRecovery?.retryNumber,
     streamRecovery: projectedOptions.streamRecovery,
   };
-  const modelRequest = {
+  const modelRequest: ModelRequest = {
     nativeContext: nativeContextFromEntries(projectedOptions.sourceEntries ?? []),
     messages: projectedOptions.messages,
     tools: projectedOptions.tools,

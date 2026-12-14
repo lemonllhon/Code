@@ -88,7 +88,7 @@ export function createGenerateTextOptions(input: {
         supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
       },
     ),
-    toolChoice: toAiSdkToolChoice(input.request.toolChoice),
+    toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),
     temperature: input.request.temperature,
     topP: input.request.topP,
     topK: input.request.topK,
@@ -160,7 +160,7 @@ export function createStreamTextOptions(input: {
         supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
       },
     ),
-    toolChoice: toAiSdkToolChoice(input.request.toolChoice),
+    toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),
     temperature: input.request.temperature,
     topP: input.request.topP,
     topK: input.request.topK,
@@ -214,7 +214,10 @@ function createStreamExperimentalInclude(input: {
 
 function toAiSdkToolChoice(
   toolChoice?: ModelToolChoice,
+  providerKind?: ResolvedAiSdkModel["providerKind"],
 ): AiSdkGenerateTextOptions["toolChoice"] | undefined {
+  // `@ai-sdk/anthropic` 会因 toolChoice="none" 剥离整份 tools 列表，改由 model-request-body-fetch 保留 tools 并注入原生 tool_choice: { type: "none" }。
+  if (providerKind === "anthropic" && toolChoice === "none") return undefined;
   return toolChoice as AiSdkGenerateTextOptions["toolChoice"] | undefined;
 }
 

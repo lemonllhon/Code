@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { windowsPathToGitBashPath } from "@lcode/contracts";
+import {
+  windowsPathToGitBashPath,
+  type ExecutionBatchRequest,
+  type ExecutionRequest,
+} from "@lcode/contracts";
+import { DEFAULT_BASH_TIMEOUT_POLICY } from "../bash-timeout-policy.js";
+import { executeBashBatchHandler } from "./bash-batch-execution.js";
 import {
   executeBashHandler,
   isDaemonLifecycleBashCommand,
@@ -11,6 +17,7 @@ import {
 } from "./bash-execution.js";
 import { isGitRuntimeContextUnsafe } from "./bash-git-runtime-safety.js";
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
+import { createGitToolEntry } from "./git.js";
 import { readToolExecutionTelemetry } from "./tool-perf.js";
 
 test("read-only Git classification requires a known cwd and valid repository metadata", async (t) => {
@@ -257,6 +264,13 @@ test("read-only Git diff/log/show and rg/grep formatting flags are allowed witho
     "git diff --ext-diff HEAD~1 HEAD",
     "git diff --output=leak.patch HEAD~1 HEAD",
     "git log -p --unified=notanumber HEAD",
+    "git worktree add ../tmp-wt HEAD",
+    "git worktree prune",
+    "git ls-tree --format='%G?' HEAD",
+    "git ls-tree --unknown-flag HEAD",
+    "git -c core.pager=evil ls-tree HEAD",
+    "git diff-tree -c HEAD",
+    "git show-ref --unknown-flag",
   ];
   for (const cmd of rejectedCommands) {
     assert.equal(
@@ -265,4 +279,140 @@ test("read-only Git diff/log/show and rg/grep formatting flags are allowed witho
       `expected unsafe/malformed git flag to be rejected: ${cmd}`,
     );
   }
+
+  const extendedAllowedCommands = [
+    "git ls-tree -r --name-only HEAD -- 'apps/lcode-cli/*AGENTS.md'",
+    "git ls-tree v6.4.4 -- packages/shared/src/index.ts",
+    "git ls-tree --abbrev=8 --full-tree --format='%(path)' HEAD",
+    "git show-ref --tags --heads --verify refs/tags/v6.4.8",
+    "git show-ref --hash=12 --dereference --tags",
+    "git diff-tree --no-commit-id --name-only -r HEAD",
+    "git diff-tree --cc --stat-width=120 --word-diff=plain HEAD",
+    "git worktree list --porcelain",
+    "git rev-parse --short --verify HEAD",
+    "git rev-parse --short=12 HEAD",
+    "git log -p --word-diff=plain --decorate=short -n 3",
+    "git stash show --word-diff=color --color-words",
+    "git branch --color=never --list",
+    "git status -u --short",
+  ];
+  for (const cmd of extendedAllowedCommands) {
+    assert.equal(
+      isRuntimeReadOnlyBashCommand(cmd, { workingDirectory: cwd, workspaceRoot: cwd }),
+      true,
+      `expected extended read-only git command to be allowed: ${cmd}`,
+    );
+  }
+});
+
+test("Bash, BashBatch, and Git tools tag strictly read-only executions with readOnly: true for LSP preservation", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "LCode-ReadOnly-Hint-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, ".git", "objects"), { recursive: true });
+  await mkdir(join(cwd, ".git", "refs"), { recursive: true });
+  await writeFile(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
+
+  const runRequests: ExecutionRequest[] = [];
+  const batchRequests: ExecutionBatchRequest[] = [];
+  const okResult = () => ({
+    status: "completed" as const,
+    exitCode: 0,
+    stdout: { text: "ok\n", bytes: 3, truncated: false },
+    stderr: { text: "", bytes: 0, truncated: false },
+    durationMs: 1,
+    timedOut: false,
+    cancelled: false,
+    startedAt: new Date(),
+    completedAt: new Date(),
+  });
+  const executionPort = {
+    run: async (req: ExecutionRequest) => {
+      runRequests.push(req);
+      return okResult();
+    },
+    runBatch: async (req: ExecutionBatchRequest) => {
+      batchRequests.push(req);
+      return {
+        durationMs: 1,
+        results: req.jobs.map((job) => ({
+          id: job.id,
+          command: job.command,
+          skipped: false,
+          result: okResult(),
+        })),
+      };
+    },
+  };
+  const baseContext = {
+    toolCallId: "tc-ro",
+    traceId: "trace-ro",
+    spanId: "span-ro",
+    sessionId: "sess-ro",
+    turnId: "turn-ro",
+    workingDirectory: cwd,
+    workspaceRoot: cwd,
+    abortSignal: new AbortController().signal,
+    bashShellSelection: {
+      dialect: "posix" as const,
+      source: "auto-detected" as const,
+      display: { name: "bash" },
+    },
+    executionPort,
+  } as never;
+
+  await executeBashHandler(
+    { command: "git ls-tree -r --name-only HEAD" },
+    baseContext,
+    DEFAULT_BASH_TIMEOUT_POLICY,
+  );
+  await executeBashHandler(
+    { command: "touch mutated.txt" },
+    baseContext,
+    DEFAULT_BASH_TIMEOUT_POLICY,
+  );
+  assert.equal(runRequests[0]?.readOnly, true);
+  assert.equal(runRequests[1]?.readOnly, undefined);
+
+  await executeBashBatchHandler(
+    { cmds: ["git status --short", "git show-ref --tags"] },
+    baseContext,
+    DEFAULT_BASH_TIMEOUT_POLICY,
+  );
+  await executeBashBatchHandler(
+    { cmds: ["git status --short", "touch mutated.txt"] },
+    baseContext,
+    DEFAULT_BASH_TIMEOUT_POLICY,
+  );
+  assert.equal(batchRequests[0]?.readOnly, true);
+  assert.equal(batchRequests[1]?.readOnly, undefined);
+
+  const gitTool = createGitToolEntry();
+  await gitTool.handler({ action: "ls-remote", remote: "origin" }, baseContext);
+  await gitTool.handler({ action: "fetch", remote: "origin" }, baseContext);
+  assert.equal(runRequests[2]?.readOnly, true);
+  assert.equal(runRequests[3]?.readOnly, undefined);
+
+  // 回退逐条 run() 路径也按单条命令独立标记 readOnly。
+  const fallbackContext = {
+    ...baseContext,
+    executionPort: { run: executionPort.run },
+  } as never;
+  await executeBashBatchHandler(
+    { cmds: ["git worktree list --porcelain", "touch mutated-fallback.txt"] },
+    fallbackContext,
+    DEFAULT_BASH_TIMEOUT_POLICY,
+  );
+  const fallbackReadOnly = runRequests.slice(4);
+  assert.equal(
+    fallbackReadOnly.find(
+      (req) => req.command.mode === "shell" && req.command.command.includes("worktree list"),
+    )?.readOnly,
+    true,
+  );
+  assert.equal(
+    fallbackReadOnly.find(
+      (req) => req.command.mode === "shell" && req.command.command.includes("mutated-fallback"),
+    )?.readOnly,
+    undefined,
+  );
 });

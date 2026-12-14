@@ -90,10 +90,13 @@ class ExecutableModel implements Model {
   private prepareRequest(request: ModelRequest): ModelExecutionRequest {
     validateRequestProperties(this.properties, request);
     const requestOptions = request.options ?? {};
+    // 根因：prepareRequest 此前未透传 request.toolChoice，导致 maxTurns 收口步下发的 toolChoice="none" 在进入 executor 前被静默丢弃。
+    // 修复依据：在 ModelExecutionRequest 中显式保留 toolChoice，确保全链路按契约送达下游 runner 与 SDK。
     return {
       messages: request.messages,
       nativeContext: request.nativeContext,
       tools: request.tools,
+      ...(request.toolChoice !== undefined ? { toolChoice: request.toolChoice } : {}),
       responseJsonSchema: request.responseJsonSchema,
       abortSignal: request.abortSignal,
       options: {

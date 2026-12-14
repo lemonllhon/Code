@@ -5,6 +5,7 @@ import type {
   ModelProviderId,
   ModelStreamEvent,
   ModelTextResult,
+  ModelToolChoice,
   ModelToolContract,
 } from "./index.js";
 import { modelSelectionSchema, type ModelSelection } from "@lcode/shared/model-selection";
@@ -45,6 +46,7 @@ export interface ModelRequest {
   nativeContext?: { window: NativeCompactionWindow; marker: string };
   messages: ModelInputMessage[];
   tools?: ModelToolContract[];
+  toolChoice?: ModelToolChoice;
   responseJsonSchema?: JsonSchema;
   options?: ModelOptions;
   abortSignal?: AbortSignal;

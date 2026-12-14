@@ -131,7 +131,7 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
         "--is-shallow-repository": "none",
         "--is-shallow-update": "none",
         "--path-prefix": "none",
-        "--short": "string",
+        "--short": "optionalString",
         "--show-cdup": "none",
         "--show-prefix": "none",
         "--show-superproject-working-tree": "none",
@@ -172,6 +172,25 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
     },
   ],
   [
+    "git show-ref",
+    {
+      safeFlags: {
+        "-d": "none",
+        "-q": "none",
+        "-s": "none",
+        "--abbrev": "optionalString",
+        "--dereference": "none",
+        "--exists": "none",
+        "--hash": "optionalString",
+        "--head": "none",
+        "--heads": "none",
+        "--quiet": "none",
+        "--tags": "none",
+        "--verify": "none",
+      },
+    },
+  ],
+  [
     "git stash list",
     {
       safeFlags: {
@@ -189,8 +208,9 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
         ...COMMON_GIT_COLOR_FLAGS,
         ...COMMON_GIT_PATCH_FLAGS,
         "--abbrev": "number",
+        "--color-words": "optionalString",
         "--diff-filter": "string",
-        "--word-diff": "none",
+        "--word-diff": "optionalString",
         "--word-diff-regex": "string",
       },
     },
@@ -216,6 +236,17 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
         "--sort": "string",
       },
       additionalCommandIsDangerousCallback: gitTagCommandIsDangerous,
+    },
+  ],
+  [
+    "git worktree list",
+    {
+      safeFlags: {
+        "-v": "none",
+        "-z": "none",
+        "--porcelain": "none",
+        "--verbose": "none",
+      },
     },
   ],
   [

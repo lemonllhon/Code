@@ -203,14 +203,14 @@ export function createLspManager(
         slot.queryBatch(request, options?.signal, serverId, options?.onMeta),
       );
     },
-    invalidate(workspaceRoot) {
+    invalidate(workspaceRoot, reason = "explicit") {
       const root = workspaceRoot && resolve(workspaceRoot);
       const canonical = root && trustedRootFor?.(root);
       for (const pending of pendingResolutions) {
         if (matchesTargetRoot(pending, root, canonical)) pending.invalidated = true;
       }
       for (const slot of slots.values()) {
-        if (matchesTargetRoot(slot, root, canonical)) slot.invalidate();
+        if (matchesTargetRoot(slot, root, canonical)) slot.invalidate(reason);
       }
     },
     notifyFilesChanged(paths, workspaceRoot) {

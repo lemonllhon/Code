@@ -241,6 +241,9 @@ export class AiSdkModelAdapter {
       return {
         messages: request.messages,
         tools: request.tools,
+        // 根因：toLegacyRequest 此前遗漏 request.toolChoice，导致收口步 toolChoice="none" 无法传递至 createStreamTextOptions/createGenerateTextOptions。
+        // 修复依据：原样透传 toolChoice 并在下游按 provider 协议序列化。
+        ...(request.toolChoice !== undefined ? { toolChoice: request.toolChoice } : {}),
         responseJsonSchema: request.responseJsonSchema,
         abortSignal: request.abortSignal,
         maxOutputTokens: request.options.maxOutputTokens,

@@ -21,30 +21,27 @@ import {
 import type { InstalledLspServer } from "./server.js";
 import {
   assertTargetFileUnchanged,
+  resolveQueuedGeneration,
   validateSource,
-  type BatchJob,
   type BatchSlotContext,
   type BatchSlotRunResult,
   type DocumentBatchExecutionResult,
-  type EvictReason,
-  type SingleJob,
+  type QueuedSourceSnapshot,
   type SingleSlotRunResult,
-  type SlotJob,
 } from "./slot-context.js";
 
-export {
-  lspBusyError,
-  lspChangedError,
-  lspUnavailableError,
-  type BatchJob,
-  type BatchSlotContext,
-  type BatchSlotRunResult,
-  type DocumentBatchExecutionResult,
-  type EvictReason,
-  type SingleJob,
-  type SingleSlotRunResult,
-  type SlotJob,
-};
+export { lspBusyError, lspChangedError, lspUnavailableError };
+export type {
+  BatchJob,
+  BatchSlotContext,
+  BatchSlotRunResult,
+  DocumentBatchExecutionResult,
+  EvictReason,
+  QueuedSourceSnapshot,
+  SingleJob,
+  SingleSlotRunResult,
+  SlotJob,
+} from "./slot-context.js";
 
 const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymbol"]);
 const RECOVERABLE_ITEM_CODES = new Set(["unsupported_operation", "invalid_position", "busy"]);
@@ -164,15 +161,23 @@ export async function runSingleOnSlot(
     request: LspQuery;
     serverId: string;
     signal: AbortSignal;
+    expectedGeneration: number;
+    queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
     onMeta?: (meta: LspQueryExecutionMeta) => void;
   },
 ): Promise<SingleSlotRunResult> {
   const { request, serverId, signal, onMeta } = params;
-  let generation = slot.getGeneration();
+  let generation = await resolveQueuedGeneration(
+    slot,
+    request,
+    params.expectedGeneration,
+    params.queuedSource,
+    signal,
+  );
   const hadConnection = slot.hasConnection();
   const source = await readSource(request, signal, slot.trustedRoot);
-  if (hadConnection && slot.isOnlyDependencyWatchChange(generation)) {
-    // 根因：外部改写依赖文件后紧跟发起查询，Windows fs.watch 事件常在首个异步 readSource 轮询时到达并递增 generation。
+  if (hadConnection && slot.isOnlySoftInvalidation(generation)) {
+    // 根因：外部改写依赖或并发非只读 Shell 结束常在首个异步 readSource 轮询时到达并递增 generation。
     // 修复依据：核实目标文件磁盘未变且无显式 invalidate 后，断开旧连接并对齐新代次，直接以冷连接读取最新依赖。
     await slot.disconnect("invalidated");
     await assertTargetFileUnchanged(slot, request, source, signal);
@@ -224,18 +229,18 @@ export async function runSingleOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
-      const canRetryLateWatch =
+      const canRetrySoftInvalidation =
         attempt === 0 &&
         error instanceof LspError &&
         error.code === "source_changed" &&
-        slot.isOnlyDependencyWatchChange(generation);
+        slot.isOnlySoftInvalidation(generation);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
-      if (canRetryLateWatch) {
-        // 根因：外部改写依赖文件后若立即发起查询，Windows fs.watch 事件可能延迟 1-5ms 在查询活跃期送达并触发 source_changed。
-        // 修复依据：仅当复核目标文件磁盘未变且未发生显式 invalidate 时，丢弃本次旧结果并在新连接上安全重试一次。
+      if (canRetrySoftInvalidation) {
+        // 根因：外部依赖监视迟到事件或并发非只读 Shell 结束（如兄弟子代理跑单测）会在查询活跃期递增 generation 触发 source_changed。
+        // 修复依据：仅当复核目标文件磁盘未变且未发生显式 invalidate 时，丢弃旧连接并在新冷连接上安全重试一次。
         await assertTargetFileUnchanged(slot, request, source, signal);
         generation = slot.getGeneration();
         reused = false;
@@ -260,22 +265,25 @@ export async function runBatchOnSlot(
     serverId: string;
     signal: AbortSignal;
     expectedGeneration: number;
+    queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
   },
 ): Promise<BatchSlotRunResult> {
   const { request, serverId, signal } = params;
-  let generation = params.expectedGeneration;
-  // 根因：排队期间若槽位已被 invalidate，继续沿用最新代次执行会让旧调用方读到切换后的文件或逃逸失权校验。
-  // 修复依据：入队时捕获代次，执行前与执行中均严格对齐，与单查保持一致（仅在尚未读盘前允许吸收单纯依赖监视变更）。
-  if (slot.isOnlyDependencyWatchChange(generation)) generation = slot.getGeneration();
-  if (generation !== slot.getGeneration()) throw lspChangedError();
   const baseReadRequest = {
     workspaceRoot: request.workspaceRoot,
     filePath: request.filePath,
     position: { line: 0, character: 0 },
   };
+  let generation = await resolveQueuedGeneration(
+    slot,
+    baseReadRequest,
+    params.expectedGeneration,
+    params.queuedSource,
+    signal,
+  );
   const hadConnection = slot.hasConnection();
   const source = await readSource(baseReadRequest, signal, slot.trustedRoot);
-  if (hadConnection && slot.isOnlyDependencyWatchChange(generation)) {
+  if (hadConnection && slot.isOnlySoftInvalidation(generation)) {
     await slot.disconnect("invalidated");
     await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
     generation = slot.getGeneration();
@@ -330,7 +338,7 @@ export async function runBatchOnSlot(
         pendingIndices,
         signal,
       );
-      if (completedCount === 0 && attempt === 0 && slot.isOnlyDependencyWatchChange(generation)) {
+      if (completedCount === 0 && attempt === 0 && slot.isOnlySoftInvalidation(generation)) {
         await slot.disconnect("invalidated");
         await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
         generation = slot.getGeneration();
@@ -351,18 +359,20 @@ export async function runBatchOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
-      const canRetryLateWatch =
-        completedCount === 0 &&
+      const canRetrySoftInvalidation =
         attempt === 0 &&
         error instanceof LspError &&
         error.code === "source_changed" &&
-        slot.isOnlyDependencyWatchChange(generation);
+        slot.isOnlySoftInvalidation(generation);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
-      if (canRetryLateWatch) {
+      if (canRetrySoftInvalidation) {
         await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
+        outcomesByIndex.fill(undefined);
+        pendingIndices = request.items.map((_, index) => index);
+        completedCount = 0;
         generation = slot.getGeneration();
         initiallyReused = false;
         attempt++;

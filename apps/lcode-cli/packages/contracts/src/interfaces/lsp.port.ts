@@ -77,8 +77,10 @@ export interface LspPort {
   query(request: LspQuery, options?: LspQueryOptions): Promise<LspResult>;
   queryBatch?(request: LspBatchQuery, options?: LspQueryOptions): Promise<LspBatchItemOutcome[]>;
 }
+export type LspInvalidationReason = "explicit" | "shell";
+
 export interface LspManager extends LspPort {
-  invalidate(workspaceRoot?: string): void;
+  invalidate(workspaceRoot?: string, reason?: LspInvalidationReason): void;
   notifyFilesChanged?(paths: readonly string[], workspaceRoot?: string): void;
   close(): Promise<void>;
 }

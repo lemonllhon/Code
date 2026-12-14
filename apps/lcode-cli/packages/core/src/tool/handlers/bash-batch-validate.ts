@@ -56,11 +56,10 @@ export function normalizeAndValidateBatchJobs(
   const ids = new Set<string>();
   for (const job of jobs) {
     if (ids.has(job.id)) {
-      throw createCoreError(
-        CoreErrorType.InvalidInput,
-        `Duplicate BashBatch job id: "${job.id}"`,
-        { context: { toolCallId, toolName: BASH_BATCH_TOOL_NAME }, recoverable: true },
-      );
+      throw createCoreError(CoreErrorType.InvalidInput, `Duplicate BashBatch job id: "${job.id}"`, {
+        context: { toolCallId, toolName: BASH_BATCH_TOOL_NAME },
+        recoverable: true,
+      });
     }
     ids.add(job.id);
   }
@@ -107,4 +106,26 @@ export function normalizeAndValidateBatchJobs(
   }
 
   return jobs;
+}
+
+export async function runWithConcurrencyLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = Array.from<R>({ length: items.length });
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await worker(items[idx]!);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+export function sanitizeBatchEnvKey(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_]/gu, "_");
 }

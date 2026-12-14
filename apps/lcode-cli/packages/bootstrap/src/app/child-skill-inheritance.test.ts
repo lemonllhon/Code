@@ -130,13 +130,14 @@ test("workflow actors inherit enabled plugin roots and disabled paths from the p
       throw new Error("unused");
     },
   };
-  const createChildWithLsp = (withLsp: boolean) => {
+  const createChildWithLsp = (withLsp: boolean, parentDisallowedTools?: string[]) => {
     const eventStore = createInMemorySessionEventStore();
     const parentId = createSessionId("parent-lsp");
     const runtimeConfig = {
       workingDirectory: directory,
       subagents: { enabled: false },
       mcp: { enabled: false },
+      ...(parentDisallowedTools ? { toolDisallowlist: parentDisallowedTools } : {}),
     };
     const parent = new AgentRuntime(parentId, runtimeConfig, {
       eventStore,
@@ -145,7 +146,9 @@ test("workflow actors inherit enabled plugin roots and disabled paths from the p
         throw new Error("No model calls expected");
       },
     });
-    const childId = createSessionId(`child-lsp-${withLsp ? "on" : "off"}`);
+    const childId = createSessionId(
+      `child-lsp-${withLsp ? "on" : "off"}-${parentDisallowedTools ? "deny" : "allow"}`,
+    );
     return createScriptWorkflowAgentRuntime({
       childSessionId: childId,
       deps: {
@@ -178,4 +181,9 @@ test("workflow actors inherit enabled plugin roots and disabled paths from the p
   const lspDisabledChild = createChildWithLsp(false);
   assert.equal(lspDisabledChild.getToolRegistry().has("LSP"), false);
   await lspDisabledChild.closeBrowserSession();
+
+  // 负向边界：即使 deps 仍传入 lspPort，只要父级显式禁用 LSP，子运行时也不得绕过父级注册表门禁暴露 LSP。
+  const lspParentDisallowedChild = createChildWithLsp(true, ["LSP"]);
+  assert.equal(lspParentDisallowedChild.getToolRegistry().has("LSP"), false);
+  await lspParentDisallowedChild.closeBrowserSession();
 });

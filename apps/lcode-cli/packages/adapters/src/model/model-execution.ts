@@ -562,13 +562,15 @@ export class AiSdkModelExecution {
     const optionMap =
       optionMaps && optionValues ? { maps: optionMaps, values: optionValues } : undefined;
     const explicitResponsesMessageType = isThirdPartyApiKeyResponses(providerConfig);
+    const preserveAnthropicToolChoiceNone = providerConfig.kind === "anthropic";
     const modelRequestFetch =
-      optionMap || explicitResponsesMessageType
+      optionMap || explicitResponsesMessageType || preserveAnthropicToolChoiceNone
         ? createModelRequestBodyFetch({
             capture: rawRequestBodyCapture,
             fetch,
             optionMap,
             explicitResponsesMessageType,
+            preserveAnthropicToolChoiceNone,
             outputTokenFields:
               providerConfig.kind === "anthropic"
                 ? ["max_tokens"]
