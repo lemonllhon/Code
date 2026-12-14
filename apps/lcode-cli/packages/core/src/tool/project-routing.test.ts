@@ -729,7 +729,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
       }
       if (operation.method === "capabilities") {
         capArgsLog.push(operation.args);
-        if ((targetVersion === "6.4.4" || targetVersion === "6.4.5") && operation.args.length > 0) {
+        if (targetVersion !== "6.4.7" && operation.args.length > 0) {
           throw new Error("Invalid project native LSP operation");
         }
         if (targetVersion === "6.4.7") {
@@ -784,7 +784,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
     },
   });
 
-  // 1. 6.4.6 client -> 6.4.4 target: falls back from [{ negotiate: true }] to [], strips explicitCharacter, resolves unique symbol, and rejects foo.foo
+  // 1. Current client -> 6.4.4 target: falls back from [{ negotiate: true }] to [], strips explicitCharacter, resolves unique symbol, and rejects foo.foo
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
   assert.ok(capArgsLog.some((args) => args.length === 1));
   assert.ok(capArgsLog.some((args) => args.length === 0));
@@ -818,7 +818,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
     { code: "invalid_position" },
   );
 
-  // 2. 6.4.6 client -> 6.4.5 target: line-start foo.foo without column MUST also reject instead of silently picking first foo,
+  // 2. Current client -> 6.4.5 target: line-start foo.foo without column MUST also reject instead of silently picking first foo,
   // and secondary batch item failure is isolated without aborting valid primary item!
   targetVersion = "6.4.5";
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
@@ -856,7 +856,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
   assert.equal(mixedBatch[0]!.ok, true);
   assert.deepEqual(mixedBatch[1], { ok: false, code: "invalid_position" });
 
-  // 3. 6.4.6 client -> 6.4.6 & future 6.4.7+ target: forwards explicitCharacter directly and tolerates unknown future capability flags
+  // 3. 6.4.6 目标只接受无参探测但会返回扩展标志；6.4.7+ 支持协商和未来未知位。
   for (const nextVer of ["6.4.6", "6.4.7"] as const) {
     targetVersion = nextVer;
     assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);

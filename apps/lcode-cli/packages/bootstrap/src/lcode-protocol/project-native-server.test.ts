@@ -392,7 +392,7 @@ test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a 
     const legacyCaps = (await call("lsp", "capabilities")) as Record<string, unknown>;
     assert.deepEqual(legacyCaps, { version: 1, extensions: [".ts"], supportsBatch: true });
 
-    // Negotiated 6.4.6+ capabilities([{ negotiate: true }]) receives extended capability flags
+    // 6.4.6 仍只发无参探测；6.4.7 起才主动协商扩展能力。
     const negotiatedCaps = await call("lsp", "capabilities", [{ negotiate: true }]);
     assert.deepEqual(negotiatedCaps, {
       version: 1,

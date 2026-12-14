@@ -1,4 +1,5 @@
 import type { UserLspManager } from "@lcode/adapters/lsp";
+import type { LspBatchQueryItem } from "@lcode/contracts";
 import {
   encodeProjectNativeValue,
   lspBatchQuerySchema,
@@ -10,6 +11,14 @@ import {
   type LCodeWorkspaceRef,
   type ProjectNativeResult,
 } from "@lcode/shared";
+
+function normalizeLegacyColumn<T extends LspBatchQueryItem>(item: T) {
+  // 6.4.6 无参探测后会省略列标志，未传列和显式首列都编码为 0。
+  // 仅在无法区分时按未传列消歧，避免 foo.foo 误选首项，同时保留唯一匹配。
+  return item.symbolName && item.position.character === 0 && item.explicitCharacter === undefined
+    ? { ...item, explicitCharacter: false }
+    : item;
+}
 
 /**
  * 处理跨项目原生路由的 LSP 端口请求：
@@ -56,6 +65,7 @@ export async function handleProjectNativeLspCall(params: {
     const outcomes = await manager.queryBatch(
       {
         ...batchQuery,
+        items: batchQuery.items.map(normalizeLegacyColumn),
         workspaceRoot: workspace.workspacePath,
         workspaceIdentity: workspace.workspaceIdentity,
         remoteSessionId: workspace.remoteSessionId,
@@ -65,7 +75,7 @@ export async function handleProjectNativeLspCall(params: {
     signal.throwIfAborted();
     return encodeProjectNativeValue(lspBatchResultSchema.parse(outcomes));
   }
-  const query = lspQuerySchema.parse(payload);
+  const query = normalizeLegacyColumn(lspQuerySchema.parse(payload));
   const result = await manager.query(
     {
       ...query,
