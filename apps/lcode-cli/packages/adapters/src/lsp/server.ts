@@ -3,8 +3,11 @@ import type { LspServer } from "@lcode/shared";
 export interface InstalledLspServer extends LspServer {
   slotId?: string;
   inferredExtensions?: Record<string, string>;
+  watchedExtensions?: readonly string[];
   tsserverPath?: string;
   reuse?: boolean;
+  /** 复用槽位的文件变更同步策略：支持 didChangeWatchedFiles 热同步或保守失效重建。 */
+  watchMode?: "didChangeWatchedFiles" | "invalidate";
   basedpyright?: boolean;
   initializationOptions?: Record<string, unknown>;
   settings?: Record<string, unknown>;
@@ -16,7 +19,7 @@ export interface InstalledLspServer extends LspServer {
     cleanup: () => Promise<void>;
   }>;
   waitForRust?: boolean;
-  /** 仅限内置单次进程（reuse: false）且不向 publishDiagnostics 附带 version 的服务（如 JDT LS）。 */
+  /** 仅限内置且经实测验证 didClose 不产生幽灵推送、publishDiagnostics 省略 version 的服务（如 JDT LS）。 */
   allowUnversionedPushDiagnostics?: boolean;
   heavy?: boolean;
   projectRootMode?: "rust" | "go" | "clangd";

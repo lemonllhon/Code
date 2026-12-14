@@ -632,3 +632,71 @@ test("LSP cancellation interrupts a stalled target and uses the same call ID", a
     assert.equal(pair[0]!.callId, pair[1]!.callId);
   }
 });
+
+test("project routing exposes queryBatch only when target advertises supportsBatch and guards stale replies", async () => {
+  let snapshot = fixture();
+  let supportsBatch = false;
+  const methods: string[] = [];
+  const routing = createProjectToolRouting({
+    ownerId: "lsp-batch-route",
+    snapshot: () => snapshot,
+    call: async ({ operation, routeToken }) => {
+      methods.push(`${routeToken}:${operation.method}`);
+      if (operation.method === "capabilities") {
+        return supportsBatch
+          ? { version: 1, extensions: [".ts"], supportsBatch: true }
+          : { version: 1, extensions: [".ts"] };
+      }
+      assert.equal(operation.method, "queryBatch");
+      return [
+        {
+          ok: true,
+          result: {
+            operation: "hover",
+            status: "ok",
+            hover: { text: "number" },
+            sourceHash: "c".repeat(64),
+            truncated: false,
+            omitted: 0,
+          },
+        },
+        { ok: false, code: "unsupported_operation" },
+      ];
+    },
+  });
+
+  // Older target without supportsBatch: lspPort.queryBatch is omitted for sequential fallback
+  assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
+  assert.equal(routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!.queryBatch, undefined);
+
+  // Newer target advertising supportsBatch: queryBatch executes in one RPC
+  supportsBatch = true;
+  assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
+  const port = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  assert.ok(port.queryBatch);
+  const outcomes = await port.queryBatch({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    includeSourceHash: true,
+    items: [
+      { operation: "hover", position: { line: 0, character: 0 } },
+      { operation: "incomingCalls", position: { line: 0, character: 0 } },
+    ],
+  });
+  assert.equal(outcomes.length, 2);
+  assert.equal(outcomes[0]!.ok, true);
+  assert.deepEqual(outcomes[1], { ok: false, code: "unsupported_operation" });
+  assert.ok(methods.includes("A:queryBatch"));
+
+  // Stale snapshot after queryBatch started must reject
+  const stalePort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  snapshot = structuredClone(snapshot);
+  await assert.rejects(
+    stalePort.queryBatch!({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      items: [{ operation: "hover", position: { line: 0, character: 0 } }],
+    }),
+    /stale/i,
+  );
+});

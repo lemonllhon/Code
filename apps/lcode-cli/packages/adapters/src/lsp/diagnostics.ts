@@ -45,10 +45,9 @@ export class DocumentAnalysis {
   publish(params: unknown) {
     if (!isRecord(params) || !sameDocument(params.uri, this.uri)) return;
     // 根因：Eclipse JDT LS 在 textDocument/publishDiagnostics 中省略 version 字段，此前严格等值比较导致 Java diagnostics 恒超时 30s。
-    // 修复依据：仅对显式声明 allowUnversionedPushDiagnostics 且单次进程（reuse: false, version === 1）的服务接受缺失 version；任何错误显式版本仍严格拒绝。
+    // 修复依据：实测 JDT LS 连续多轮复用时 didClose 不产生幽灵空推送、每次 didOpen 均按当前正文发出唯一通知，故对显式声明 allowUnversionedPushDiagnostics 的内置服务接受缺失 version；任何错误显式版本及未声明服务仍严格拒绝。
     const versionMatched =
-      params.version === this.version ||
-      (params.version === undefined && this.allowUnversioned && this.version === 1);
+      params.version === this.version || (params.version === undefined && this.allowUnversioned);
     if (!versionMatched) return;
     this.report = params;
     this.waiter?.resolve();

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { LspQuery } from "@lcode/contracts";
-import { createLspManager } from "./index.js";
+import { createLspManager, resolveLspSlotLimits } from "./index.js";
 
 // Standalone fixture uses byte-framed stdio with multiple responses and incoming server requests.
 const fixture = String.raw`
@@ -81,6 +81,9 @@ async function setup(t: TestContext) {
         released.resolve();
       };
     },
+    undefined,
+    undefined,
+    { maxServers: 4, maxHeavyServers: 2 },
   );
   t.after(async () => {
     await manager.close();
@@ -400,4 +403,77 @@ test("failed project load is unavailable, not a successful empty Rust result", a
     code: "unavailable",
   });
   assert.ok(!(await events()).includes("textDocument/implementation"));
+});
+
+test("resolveLspSlotLimits scales by host RAM and honors clamped LCODE_LSP_MAX_SERVERS override", () => {
+  const gib = 1024 * 1024 * 1024;
+  assert.deepEqual(resolveLspSlotLimits(4 * gib, {}), { maxServers: 4, maxHeavyServers: 2 });
+  assert.deepEqual(resolveLspSlotLimits(8 * gib, {}), { maxServers: 6, maxHeavyServers: 3 });
+  assert.deepEqual(resolveLspSlotLimits(16 * gib, {}), { maxServers: 8, maxHeavyServers: 4 });
+  assert.deepEqual(resolveLspSlotLimits(32 * gib, {}), { maxServers: 12, maxHeavyServers: 6 });
+  assert.deepEqual(resolveLspSlotLimits(64 * gib, {}), { maxServers: 12, maxHeavyServers: 6 });
+  assert.deepEqual(resolveLspSlotLimits(64 * gib, { LCODE_LSP_MAX_SERVERS: "10" }), {
+    maxServers: 10,
+    maxHeavyServers: 5,
+  });
+  assert.deepEqual(resolveLspSlotLimits(64 * gib, { LCODE_LSP_MAX_SERVERS: "1" }), {
+    maxServers: 2,
+    maxHeavyServers: 1,
+  });
+  assert.deepEqual(resolveLspSlotLimits(4 * gib, { LCODE_LSP_MAX_SERVERS: "99" }), {
+    maxServers: 16,
+    maxHeavyServers: 8,
+  });
+  assert.deepEqual(resolveLspSlotLimits(16 * gib, { LCODE_LSP_MAX_SERVERS: "invalid" }), {
+    maxServers: 8,
+    maxHeavyServers: 4,
+  });
+});
+
+test("heavy slot cap evicts the oldest idle heavy server without evicting a warm lightweight server", async (t) => {
+  const { query, events } = await setup(t);
+  const root = query.workspaceRoot;
+  const entry = join(root, "fixture.cjs");
+  const pyFile = join(root, "a.py");
+  const goFile = join(root, "a.go");
+  await Promise.all([writeFile(pyFile, "x = 1"), writeFile(goFile, "package main")]);
+  const evicted: string[] = [];
+  const manager = createLspManager(
+    [
+      { id: "ts", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } },
+      {
+        id: "py",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".py": "python" },
+        heavy: true,
+      },
+      {
+        id: "go",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".go": "go" },
+        heavy: true,
+      },
+    ],
+    undefined,
+    () => false,
+    undefined,
+    undefined,
+    (event) => {
+      if (event.type === "evicted" && event.reason === "capacity") evicted.push(event.serverId);
+    },
+    { maxServers: 4, maxHeavyServers: 1 },
+  );
+  t.after(() => manager.close());
+
+  // Warm ts first (oldest lastUsed), then py (heavy), then go (heavy -> must evict py, not ts!)
+  await manager.query(query);
+  await manager.query({ ...query, filePath: pyFile });
+  await manager.query({ ...query, filePath: goFile });
+  assert.deepEqual(evicted, ["py"]);
+  // ts is still warm: querying ts again does NOT trigger a 4th initialize
+  await manager.query(query);
+  await manager.close();
+  assert.equal((await events()).filter((line) => line === "initialize").length, 3);
 });

@@ -13,11 +13,41 @@ export type { InstalledLspServer } from "./server.js";
 import { LspError } from "./documents.js";
 import { resolveServerProjectRoot } from "./project-root.js";
 import { lspBusyError, lspUnavailableError, ServerSlot, type EvictReason } from "./server-slot.js";
+import { isManifestPath } from "./workspace-watcher.js";
 
-const MAX_SERVERS = 4;
+const GIB = 1024 * 1024 * 1024;
 const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
 const changed = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+
+export interface LspSlotLimits {
+  maxServers: number;
+  maxHeavyServers: number;
+}
+
+/**
+ * 按宿主机物理内存自适应分配 LSP 槽位总量与重型服务（heavy: true）子上限：
+ * <8 GiB: 4/2, 8-16 GiB: 6/3, 16-32 GiB: 8/4, >=32 GiB: 12/6；支持 LCODE_LSP_MAX_SERVERS 环境变量覆盖。
+ */
+export function resolveLspSlotLimits(
+  totalMemoryBytes: number = totalmem(),
+  env: NodeJS.ProcessEnv = process.env,
+): LspSlotLimits {
+  const ramGiB = totalMemoryBytes / GIB;
+  let defaults: LspSlotLimits;
+  if (ramGiB < 8) defaults = { maxServers: 4, maxHeavyServers: 2 };
+  else if (ramGiB < 16) defaults = { maxServers: 6, maxHeavyServers: 3 };
+  else if (ramGiB < 32) defaults = { maxServers: 8, maxHeavyServers: 4 };
+  else defaults = { maxServers: 12, maxHeavyServers: 6 };
+
+  const rawOverride = env.LCODE_LSP_MAX_SERVERS?.trim();
+  if (rawOverride && /^\d+$/u.test(rawOverride)) {
+    const maxServers = Math.min(16, Math.max(2, Number(rawOverride)));
+    const maxHeavyServers = Math.max(1, Math.min(maxServers, Math.floor(maxServers / 2)));
+    return { maxServers, maxHeavyServers };
+  }
+  return defaults;
+}
 
 export function createLspManager(
   servers: readonly InstalledLspServer[],
@@ -26,7 +56,14 @@ export function createLspManager(
   onLspConnection?: LspConnectionObserver,
   onStderr?: (serverId: string, code: string, stderr: string) => void,
   onLifecycleEvent?: LspLifecycleObserver,
+  limits?: Partial<LspSlotLimits>,
 ): LspManager {
+  const resolvedLimits = resolveLspSlotLimits();
+  const maxServers = Math.max(1, limits?.maxServers ?? resolvedLimits.maxServers);
+  const maxHeavyServers = Math.max(
+    1,
+    Math.min(maxServers, limits?.maxHeavyServers ?? resolvedLimits.maxHeavyServers),
+  );
   const slots = new Map<string, ServerSlot>();
   const providers = new Map<string, InstalledLspServer>();
   const slotServers = new Map<string, InstalledLspServer>();
@@ -93,7 +130,19 @@ export function createLspManager(
         continue;
       }
       if (current) return run(current, server.id);
-      if (slots.size >= MAX_SERVERS) {
+      if (slotServer.heavy) {
+        const heavySlots = [...slots].filter(([, slot]) => slot.server.heavy);
+        if (heavySlots.length >= maxHeavyServers) {
+          // 重型槽满时优先淘汰最久未用的空闲重型槽，避免误杀轻量 tsserver。
+          const heavyVictim = heavySlots
+            .filter(([, slot]) => slot.idle)
+            .sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
+          if (!heavyVictim) throw lspBusyError();
+          await remove(heavyVictim[0], heavyVictim[1], "capacity");
+          continue;
+        }
+      }
+      if (slots.size >= maxServers) {
         const victim = [...slots]
           .filter(([, slot]) => slot.idle)
           .sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
@@ -141,6 +190,18 @@ export function createLspManager(
         if (!root || !relative(slot.root, root) || (canonical && canonical === slot.trustedRoot))
           slot.invalidate();
       }
+    },
+    notifyFilesChanged(paths, workspaceRoot) {
+      if (!paths.length) return;
+      const root = workspaceRoot && resolve(workspaceRoot);
+      const canonical = root && trustedRootFor?.(root);
+      let invalidated = false;
+      for (const slot of slots.values()) {
+        if (!root || !relative(slot.root, root) || (canonical && canonical === slot.trustedRoot)) {
+          if (slot.notifyFilesChanged(paths)) invalidated = true;
+        }
+      }
+      if (invalidated || paths.some((p) => isManifestPath(p))) invalidationCount++;
     },
     async close() {
       closed = true;

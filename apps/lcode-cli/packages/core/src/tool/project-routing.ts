@@ -1,4 +1,5 @@
 import {
+  lspBatchResultSchema,
   lspCapabilitiesSchema,
   lspResultSchema,
   gitAccountOperationResultSchema,
@@ -36,6 +37,7 @@ export function createProjectToolRouting(options: {
     string,
     {
       lsp: NonNullable<ToolExecutorDeps["lspPort"]>;
+      supportsLspBatch: boolean;
       probeLsp(signal: AbortSignal): Promise<boolean>;
       filesystem: FileSystemPort;
       execution: ExecutionPort;
@@ -181,8 +183,12 @@ export function createProjectToolRouting(options: {
         },
     });
     existing = {
+      supportsLspBatch: false,
       lsp: {
-        async query({ operation, filePath, position, includeSourceHash, query: q, symbolName }, opts) {
+        async query(
+          { operation, filePath, position, includeSourceHash, query: q, symbolName },
+          opts,
+        ) {
           // 无版本的旧导航响应只能表达过滤，Rust 单查也需要保留工程加载告警。
           const revisioned = includeSourceHash || filePath.toLowerCase().endsWith(".rs");
           const query = {
@@ -202,10 +208,31 @@ export function createProjectToolRouting(options: {
             });
           return parsed.data;
         },
+        async queryBatch({ filePath, includeSourceHash, items }, opts) {
+          const query = {
+            filePath,
+            ...(includeSourceHash ? { includeSourceHash: true as const } : {}),
+            items: items.map(({ operation, position, query: q, symbolName }) => ({
+              operation,
+              position,
+              ...(q ? { query: q } : {}),
+              ...(symbolName ? { symbolName } : {}),
+            })),
+          };
+          const value = await invoke("lsp", "queryBatch", [query], opts?.signal);
+          opts?.signal?.throwIfAborted();
+          const parsed = lspBatchResultSchema.safeParse(value);
+          if (!parsed.success)
+            throw Object.assign(new Error("Target language service unavailable"), {
+              code: "unavailable",
+            });
+          return parsed.data;
+        },
       },
       async probeLsp(signal) {
         // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
         const result = lspCapabilitiesSchema.parse(await invoke("lsp", "capabilities", [], signal));
+        existing!.supportsLspBatch = result.supportsBatch === true;
         return result.extensions.length > 0;
       },
       filesystem,
@@ -314,6 +341,15 @@ export function createProjectToolRouting(options: {
             if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
             return value;
           },
+          ...(ports.supportsLspBatch && ports.lsp.queryBatch
+            ? {
+                async queryBatch(request, opts) {
+                  const value = await ports.lsp.queryBatch!(request, opts);
+                  if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
+                  return value;
+                },
+              }
+            : {}),
         },
         fileSystemPort: ports.filesystem,
         executionPort: ports.execution,

@@ -2,17 +2,29 @@ import type {
   LspBatchItemOutcome,
   LspBatchQuery,
   LspConnectionObserver,
-  LspLifecycleEvent,
   LspLifecycleObserver,
   LspQuery,
   LspQueryExecutionMeta,
 } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
-import { runBatchOnSlot, runSingleOnSlot, type BatchSlotRunResult } from "./batch-query.js";
+import {
+  lspBusyError,
+  lspChangedError,
+  lspUnavailableError,
+  runBatchOnSlot,
+  runSingleOnSlot,
+  type BatchJob,
+  type BatchSlotRunResult,
+  type EvictReason,
+  type SingleJob,
+  type SlotJob,
+} from "./batch-query.js";
 import { LanguageConnection } from "./connection.js";
-import { LspError } from "./documents.js";
 import { initialize } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
+import { SlotFileChangeTracker } from "./workspace-watcher.js";
+
+export { lspBusyError, lspUnavailableError, type EvictReason };
 
 const MAX_WAITING = 8;
 const IDLE_MS = 300_000;
@@ -20,41 +32,6 @@ const HEAVY_IDLE_MS = 120_000;
 const PRESSURE_CHECK_MS = 30_000;
 const TOOL_MS = 60_000;
 
-export type EvictReason = Extract<LspLifecycleEvent, { type: "evicted" }>["reason"];
-
-export const lspUnavailableError = () =>
-  new LspError(
-    "unavailable",
-    "No language server is available for this file. Use Outline, Grep or Read on the same target.",
-  );
-export const lspBusyError = () =>
-  new LspError("busy", "Language servers are busy. Try again later.");
-const lspChangedError = () =>
-  new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
-
-type SingleJob = {
-  kind: "single";
-  request: LspQuery;
-  serverId: string;
-  signal: AbortSignal;
-  onMeta?: (meta: LspQueryExecutionMeta) => void;
-  resolve: (value: LspResult) => void;
-  reject: (error: unknown) => void;
-  abort: () => void;
-};
-
-type BatchJob = {
-  kind: "batch";
-  request: LspBatchQuery;
-  serverId: string;
-  signal: AbortSignal;
-  expectedGeneration: number;
-  resolve: (value: BatchSlotRunResult) => void;
-  reject: (error: unknown) => void;
-  abort: () => void;
-};
-
-type SlotJob = SingleJob | BatchJob;
 type Flight = { controller: AbortController; promise: Promise<LspResult>; waiters: number };
 
 export class ServerSlot {
@@ -72,6 +49,8 @@ export class ServerSlot {
   private idleTimer?: NodeJS.Timeout;
   private pressureTimer?: NodeJS.Timeout;
   private closing?: Promise<void>;
+  private watcherFailed = false;
+  private readonly changes: SlotFileChangeTracker;
   lastUsed = performance.now();
 
   constructor(
@@ -84,7 +63,15 @@ export class ServerSlot {
     private readonly onLspConnection?: LspConnectionObserver,
     private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
     private readonly onLifecycleEvent?: LspLifecycleObserver,
-  ) {}
+  ) {
+    this.changes = new SlotFileChangeTracker(
+      server,
+      root,
+      serverRoot,
+      () => Boolean(this.active),
+      () => this.invalidate(),
+    );
+  }
 
   get stoppedAccepting() {
     return this.stopped.signal.aborted;
@@ -97,6 +84,10 @@ export class ServerSlot {
   invalidate() {
     this.generation++;
     this.flights.clear();
+  }
+
+  notifyFilesChanged(paths: readonly string[]) {
+    return this.changes.notifyFilesChanged(paths, Boolean(this.connection));
   }
 
   query(
@@ -274,14 +265,14 @@ export class ServerSlot {
       return;
     }
     job.signal.removeEventListener("abort", job.abort);
-    // Pyright 在外部修改依赖后仍会返回旧类型。未验证文件监视的服务每次查询后释放。
+    // 未开启复用或工作区监视器未能挂载的服务在每次查询后释放，防止返回过期依赖状态。
     const execution =
       job.kind === "batch"
         ? runBatchOnSlot(this.batchContext(), job)
         : runSingleOnSlot(this.batchContext(), job);
     this.active = execution
       .finally(async () => {
-        if (this.server.reuse === false) await this.disconnect("closed");
+        if (this.server.reuse === false || this.watcherFailed) await this.disconnect("closed");
       })
       .finally(() => {
         this.active = undefined;
@@ -307,6 +298,8 @@ export class ServerSlot {
       getCapabilities: () => this.capabilities,
       nextVersion: () => ++this.version,
       ensureConnection: this.ensureConnection.bind(this),
+      flushWatchedChanges: (connection: LanguageConnection, signal: AbortSignal) =>
+        this.changes.flush(connection, signal),
       disconnect: this.disconnect.bind(this),
     };
   }
@@ -321,6 +314,9 @@ export class ServerSlot {
   ): Promise<LanguageConnection> {
     if (!this.connection) {
       const connectionRoot = this.server.projectRootMode ? this.serverRoot : sourceRoot;
+      this.changes.resetForNewConnection();
+      this.watcherFailed =
+        Boolean(this.server.watchMode) && !this.changes.startWatching(connectionRoot);
       const initStartedAt = performance.now();
       this.connection = await LanguageConnection.start(
         this.server,
@@ -338,7 +334,7 @@ export class ServerSlot {
         type: "started",
         serverId,
         initDurationMs: Math.max(0, Math.round(performance.now() - initStartedAt)),
-        reuse: this.server.reuse !== false,
+        reuse: this.server.reuse !== false && !this.watcherFailed,
       });
     }
     signal.throwIfAborted();
@@ -358,6 +354,8 @@ export class ServerSlot {
   }
 
   private async disconnect(reason?: EvictReason) {
+    this.changes.stop();
+    this.watcherFailed = false;
     const hadConnection = Boolean(this.connection);
     this.loadedGeneration = -1;
     await this.connection?.close();

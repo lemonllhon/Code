@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lspQuerySchema, lspResultSchema } from "./lsp.js";
+import {
+  lspBatchQuerySchema,
+  lspBatchResultSchema,
+  lspCapabilitiesSchema,
+  lspQuerySchema,
+  lspResultSchema,
+} from "./lsp.js";
+import { projectNativeOperationSchema } from "./projectNative.js";
 
 const point = { line: 1, character: 1 };
 const range = { start: point, end: point };
@@ -47,4 +54,53 @@ test("hierarchies cross the native boundary without opaque server data or foreig
         !lspResultSchema.safeParse({ ...result, locations: [{ ...item, ...invalid }] }).success,
       );
   }
+});
+
+test("LSP batch wire schemas and projectNativeOperationSchema enforce strict batch bounds", () => {
+  assert.ok(lspCapabilitiesSchema.safeParse({ version: 1, extensions: [".ts"] }).success);
+  assert.ok(
+    lspCapabilitiesSchema.safeParse({ version: 1, extensions: [".ts"], supportsBatch: true })
+      .success,
+  );
+  const validBatch = {
+    filePath: "src/app.ts",
+    includeSourceHash: true,
+    items: [
+      { operation: "hover", position: { line: 0, character: 0 } },
+      { operation: "findReferences", position: { line: 0, character: 0 }, symbolName: "foo" },
+    ],
+  };
+  assert.ok(lspBatchQuerySchema.safeParse(validBatch).success);
+  assert.ok(!lspBatchQuerySchema.safeParse({ ...validBatch, items: [] }).success);
+  assert.ok(
+    !lspBatchQuerySchema.safeParse({
+      ...validBatch,
+      items: Array.from({ length: 9 }, () => validBatch.items[0]),
+    }).success,
+  );
+  assert.ok(!lspBatchQuerySchema.safeParse({ ...validBatch, workspaceRoot: "/injected" }).success);
+  assert.ok(
+    projectNativeOperationSchema.safeParse({
+      port: "lsp",
+      method: "queryBatch",
+      args: [validBatch],
+    }).success,
+  );
+  assert.ok(
+    !projectNativeOperationSchema.safeParse({
+      port: "filesystem",
+      method: "queryBatch",
+      args: [validBatch],
+    }).success,
+  );
+  assert.ok(
+    lspBatchResultSchema.safeParse([
+      {
+        ok: true,
+        result: { ...base, operation: "hover", hover: { text: "number" } },
+      },
+      { ok: false, code: "unsupported_operation" },
+    ]).success,
+  );
+  assert.ok(!lspBatchResultSchema.safeParse([{ ok: false, code: "unknown_code" }]).success);
 });

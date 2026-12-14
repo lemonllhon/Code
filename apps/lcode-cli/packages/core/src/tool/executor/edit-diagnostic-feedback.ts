@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { extname } from "node:path";
 import { lspResultSchema, type LspResult } from "@lcode/shared";
 import { compareEditDiagnostics } from "../handlers/edit-diagnostics.js";
 import { editToolEntry } from "../handlers/edit.js";
@@ -10,8 +11,38 @@ import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { isRecord } from "./utils.js";
 
 const MAX_SOURCE_LENGTH = 4_000_000;
-const SNAPSHOT_TIMEOUT_MS = 4_000;
+const STANDARD_SNAPSHOT_TIMEOUT_MS = 4_000;
+const INDEXED_SNAPSHOT_TIMEOUT_MS = 8_000;
+const HEAVY_JVM_CLR_SNAPSHOT_TIMEOUT_MS = 12_000;
+const HEAVY_JVM_CLR_EXTS = new Set([".java", ".cs"]);
+const INDEXED_NATIVE_VUE_EXTS = new Set([
+  ".rs",
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".m",
+  ".mm",
+  ".cu",
+  ".cuh",
+  ".vue",
+]);
 type Snapshot = NonNullable<LspResult["diagnostics"]> | "skip" | "unavailable";
+
+/**
+ * 根因：自动编辑诊断统一使用 4s 预算，Java/C#（JVM/CLR）与 Rust/C++/Vue 在冷启或大工程索引期间极易超时降级。
+ * 修复依据：按目标语言服务开销分层分配快照预算（常规 4s / 原生索引与 Vue 8s / 重型 JVM 与 CLR 12s）。
+ */
+export function resolveSnapshotTimeoutMs(filePath: string): number {
+  const ext = extname(filePath).toLowerCase();
+  if (HEAVY_JVM_CLR_EXTS.has(ext)) return HEAVY_JVM_CLR_SNAPSHOT_TIMEOUT_MS;
+  if (INDEXED_NATIVE_VUE_EXTS.has(ext)) return INDEXED_SNAPSHOT_TIMEOUT_MS;
+  return STANDARD_SNAPSHOT_TIMEOUT_MS;
+}
 
 function sourceHash(content: string, endings?: "CRLF" | "LF") {
   // 文件端口读取时标准化换行，LSP 的摘要则基于实际磁盘文本。
@@ -32,7 +63,7 @@ async function snapshot(
   if (!lspPort || context.abortSignal.aborted) return "skip";
   const timeout = new AbortController();
   const signal = AbortSignal.any([context.abortSignal, timeout.signal]);
-  const timer = setTimeout(() => timeout.abort(), SNAPSHOT_TIMEOUT_MS);
+  const timer = setTimeout(() => timeout.abort(), resolveSnapshotTimeoutMs(filePath));
   const cancelled = Promise.withResolvers<"unavailable">();
   const abort = () => cancelled.resolve("unavailable");
   signal.addEventListener("abort", abort, { once: true });

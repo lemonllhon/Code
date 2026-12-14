@@ -329,3 +329,100 @@ test("one native owner rechecks the selected root for every capability and query
   assert.equal(((await call(root, "query")) as { code: string }).code, "unavailable");
   assert.deepEqual(await capabilities(root), []);
 });
+
+test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a single call", async () => {
+  let batchCalls = 0;
+  let invalidations = 0;
+  let notifiedPaths: readonly string[] = [];
+  const server = new ProjectNativeServer(undefined, async () => ({
+    extensionsFor: () => [".ts"],
+    invalidate() {
+      invalidations++;
+    },
+    notifyFilesChanged(paths) {
+      notifiedPaths = paths;
+    },
+    async close() {},
+    async query() {
+      throw new Error("single query must not be used for queryBatch");
+    },
+    async queryBatch(request) {
+      batchCalls++;
+      assert.equal(request.workspaceRoot, process.cwd());
+      assert.equal(request.workspaceIdentity, "target-id");
+      assert.equal(request.remoteSessionId, "target-sess");
+      assert.equal(request.items.length, 2);
+      return [
+        {
+          ok: true,
+          result: {
+            operation: "hover",
+            status: "ok",
+            hover: { text: "const x: number" },
+            sourceHash: "b".repeat(64),
+            truncated: false,
+            omitted: 0,
+          },
+        },
+        { ok: false, code: "unsupported_operation" },
+      ];
+    },
+  }));
+  const call = (
+    port: ProjectNativeOperation["port"],
+    method: ProjectNativeOperation["method"],
+    args: unknown[] = [],
+  ) =>
+    server.call({
+      workspace: {
+        workspacePath: process.cwd(),
+        workspaceKey: "target-id",
+        workspaceIdentity: "target-id",
+        remoteSessionId: "target-sess",
+      },
+      request: {
+        ownerId: "batch-owner",
+        callId: crypto.randomUUID(),
+        routeToken: "verified",
+        operation: { port, method, args: args.map(encodeProjectNativeValue) },
+      },
+    });
+  try {
+    const caps = (await call("lsp", "capabilities")) as {
+      version: number;
+      extensions: string[];
+      supportsBatch?: boolean;
+    };
+    assert.deepEqual(caps, { version: 1, extensions: [".ts"], supportsBatch: true });
+
+    const outcomes = decodeProjectNativeValue(
+      await call("lsp", "queryBatch", [
+        {
+          filePath: "src/app.ts",
+          includeSourceHash: true,
+          items: [
+            { operation: "hover", position: { line: 0, character: 0 } },
+            { operation: "incomingCalls", position: { line: 0, character: 0 } },
+          ],
+        },
+      ]),
+    );
+    assert.equal(batchCalls, 1);
+    assert.equal(Array.isArray(outcomes), true);
+    assert.equal((outcomes as unknown[]).length, 2);
+
+    await call("execution", "invalidatePaths", [["src/app.ts"]]);
+    assert.deepEqual(notifiedPaths, ["src/app.ts"]);
+    assert.equal(invalidations, 0);
+
+    await call("execution", "run", [
+      {
+        command: { mode: "argv", file: process.execPath, args: ["-e", ""] },
+        cwd: process.cwd(),
+      },
+    ]);
+    assert.equal(invalidations, 1);
+  } finally {
+    await server.close();
+  }
+});

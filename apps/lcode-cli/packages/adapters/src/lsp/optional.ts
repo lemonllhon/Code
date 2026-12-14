@@ -10,6 +10,7 @@ import {
   type Runtime,
 } from "./optional-runtime.js";
 import type { InstalledLspServer } from "./server.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 async function temporary(build: (dir: string) => Promise<string[]>) {
   const cwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
@@ -89,13 +90,15 @@ function javaServer(
       configuration: { updateBuildConfiguration: "disabled" },
     },
   };
+  const canWatch = supportsRecursiveWatch();
   return {
     id: "jdtls",
     command: jdk.command,
     args: [],
     extensions: { ".java": "java" },
     heavy: true,
-    reuse: false,
+    reuse: canWatch,
+    ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
     allowUnversionedPushDiagnostics: true,
     settings,
     environment: { JAVA_HOME: jdk.base },
@@ -207,13 +210,15 @@ async function csharpPack(dir: string, env: NodeJS.ProcessEnv) {
 
 function csharpServer(sdk: Runtime, entry: string, env: NodeJS.ProcessEnv): InstalledLspServer {
   const settings = { csharp: { analyzersEnabled: false, razorSupport: false } };
+  const canWatch = supportsRecursiveWatch();
   return {
     id: "csharp-ls",
     command: sdk.command,
     args: [],
     extensions: { ".cs": "csharp" },
     heavy: true,
-    reuse: false,
+    reuse: canWatch,
+    ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
     settings,
     initializationOptions: settings,
     environment: {

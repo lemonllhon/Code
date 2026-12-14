@@ -92,11 +92,33 @@ const pythonServer: InstalledLspServer = {
   extensions: { ".py": "python" },
   reuse: false,
 };
-test("real basedpyright resolves Python definitions, references and inferred types", async (t) => {
-  const query = await project(t, pythonServer, {
+test("real basedpyright resolves Python definitions, references, inferred types, and external edits", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode-real-lsp-py-"));
+  const manager = createLspManager([pythonServer]);
+  t.after(async () => {
+    await manager.close();
+    await rm(workspaceRoot, { recursive: true, force: true });
+  });
+  const files: Record<string, string> = {
     "service.py": "def load(value: int) -> int:\n    return value\n",
     "use.py": "from service import load\nresult = load(123)\n",
-  });
+  };
+  await Promise.all(
+    Object.entries(files).map(([name, text]) => writeFile(join(workspaceRoot, name), text)),
+  );
+  const query = async (operation: LspOperation, filePath: string, line: number, token: string) => {
+    const character = files[filePath]!.split("\n")[line]!.indexOf(token);
+    assert.ok(character >= 0);
+    const start = performance.now();
+    const result = await manager.query({
+      operation,
+      workspaceRoot,
+      filePath,
+      position: { line, character },
+    });
+    t.diagnostic(`${operation} ${Math.round(performance.now() - start)} ms`);
+    return result;
+  };
   const definition = await query("goToDefinition", "use.py", 1, "load");
   assert.deepEqual(
     definition.locations?.map((item) => [item.file_path, item.range.start]),
@@ -107,6 +129,13 @@ test("real basedpyright resolves Python definitions, references and inferred typ
     refs.locations?.some((item) => item.file_path === "use.py" && item.range.start.line === 2),
   );
   assert.match((await query("hover", "use.py", 1, "result")).hover!.text, /int/);
+
+  // External dependency edit reflects updated return type on the next query
+  await writeFile(
+    join(workspaceRoot, "service.py"),
+    "def load(value: int) -> str:\n    return str(value)\n",
+  );
+  assert.match((await query("hover", "use.py", 1, "result")).hover!.text, /str/);
 });
 
 for (const base of ["ABC", "Protocol"]) {

@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { dartServer, probeDartServer } from "./dart.js";
 import { createLspManager } from "./index.js";
 import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const windows = process.platform === "win32";
 const executable = windows ? "dart.exe" : "dart";
@@ -51,7 +52,9 @@ test("Dart uses the local SDK before Flutter cache and PATH without invoking a w
   assert.equal(server.command, direct);
   assert.deepEqual(server.args, ["language-server", "--protocol=lsp"]);
   assert.deepEqual(server.extensions, { ".dart": "dart" });
-  assert.equal(server.reuse, false);
+  assert.equal(server.heavy, true);
+  assert.equal(server.reuse, supportsRecursiveWatch());
+  assert.equal(server.watchMode, supportsRecursiveWatch() ? "invalidate" : undefined);
   assert.equal(server.environment?.DART_SUPPRESS_ANALYTICS, "true");
   assert.equal(server.environment?.FLUTTER_SUPPRESS_ANALYTICS, "true");
   assert.equal((await dartServer({ FLUTTER_ROOT: flutter }))?.command, embedded);
@@ -238,14 +241,18 @@ test("Dart answers workspace/configuration while semantic and diagnostic queries
   const manager = createLspManager([
     { ...server, command: process.execPath, args: ["-e", analyzer] },
   ]);
-  t.after(() => manager.close());
-  const source = {
-    workspaceRoot: project,
-    filePath: join(project, "lib", "main.dart"),
-    position: { line: 0, character: 4 },
-  };
-  const hover = await manager.query({ ...source, operation: "hover" });
-  assert.equal(hover.hover?.text, "int count");
-  const report = await manager.query({ ...source, operation: "diagnostics" });
-  assert.deepEqual(report.diagnostics, []);
+  // node:test 的 t.after 按注册顺序执行，必须在 fixture 的 rm(root) 之前关闭复用中的语言服务与目录监视器。
+  try {
+    const source = {
+      workspaceRoot: project,
+      filePath: join(project, "lib", "main.dart"),
+      position: { line: 0, character: 4 },
+    };
+    const hover = await manager.query({ ...source, operation: "hover" });
+    assert.equal(hover.hover?.text, "int count");
+    const report = await manager.query({ ...source, operation: "diagnostics" });
+    assert.deepEqual(report.diagnostics, []);
+  } finally {
+    await manager.close();
+  }
 });

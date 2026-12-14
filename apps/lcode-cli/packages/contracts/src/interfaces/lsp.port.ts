@@ -74,5 +74,6 @@ export interface LspPort {
 }
 export interface LspManager extends LspPort {
   invalidate(workspaceRoot?: string): void;
+  notifyFilesChanged?(paths: readonly string[], workspaceRoot?: string): void;
   close(): Promise<void>;
 }

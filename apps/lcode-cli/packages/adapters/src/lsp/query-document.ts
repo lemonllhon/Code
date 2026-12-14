@@ -57,6 +57,7 @@ export async function initialize(
         workspace: {
           configuration: true,
           workspaceFolders: true,
+          didChangeWatchedFiles: { dynamicRegistration: false },
           symbol: { dynamicRegistration: false },
         },
         textDocument: {

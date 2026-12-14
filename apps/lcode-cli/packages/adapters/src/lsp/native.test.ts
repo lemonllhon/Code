@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { nativeServers } from "./native.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 test("native discovery is platform-specific and skips missing toolchains and incomplete clang resources", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-native-discovery-"));
@@ -49,13 +50,21 @@ test("native discovery is platform-specific and skips missing toolchains and inc
   assert.equal(all.length, 4);
   assert.deepEqual(all.map((s) => s.id).sort(), ["clangd", "gopls", "phpantom", "rust-analyzer"]);
   const verified = process.platform === "win32" && process.arch === "x64";
+  const expectedReusable = [
+    ...(verified ? ["clangd", "rust-analyzer"] : []),
+    ...(supportsRecursiveWatch() ? ["gopls", "phpantom"] : []),
+  ].sort();
   assert.deepEqual(
     all
       .filter((s) => s.reuse)
       .map((s) => s.id)
       .sort(),
-    verified ? ["clangd", "rust-analyzer"] : [],
+    expectedReusable,
   );
+  if (supportsRecursiveWatch()) {
+    assert.equal(all.find((s) => s.id === "gopls")?.watchMode, "didChangeWatchedFiles");
+    assert.equal(all.find((s) => s.id === "phpantom")?.watchMode, "didChangeWatchedFiles");
+  }
   assert.ok(all.filter((s) => !s.reuse).every((s) => s.reuse === false));
   assert.equal(all.find((s) => s.id === "clangd")?.extensions[".hpp"], "cpp");
   assert.deepEqual(all.find((s) => s.id === "rust-analyzer")?.initializationOptions?.procMacro, {

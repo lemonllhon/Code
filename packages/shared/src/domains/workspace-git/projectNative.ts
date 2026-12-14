@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lspQuerySchema } from "./lsp.js";
+import { lspBatchQuerySchema, lspQuerySchema } from "./lsp.js";
 export * from "./lsp.js";
 
 export const PROJECT_NATIVE_METHOD = "project/native";
@@ -13,6 +13,7 @@ export const projectNativeOperationSchema = z
     method: z.enum([
       "capabilities",
       "query",
+      "queryBatch",
       "createDirectory",
       "stat",
       "readTextFile",
@@ -46,9 +47,13 @@ export const projectNativeOperationSchema = z
     args: z.array(z.json()).max(3),
   })
   .refine(({ port, method, args }) => {
-    if (port !== "lsp") return method !== "query" && method !== "capabilities";
+    if (port !== "lsp")
+      return method !== "query" && method !== "queryBatch" && method !== "capabilities";
     if (method === "capabilities") return args.length === 0;
-    return method === "query" && args.length === 1 && lspQuerySchema.safeParse(args[0]).success;
+    if (method === "query") return args.length === 1 && lspQuerySchema.safeParse(args[0]).success;
+    return (
+      method === "queryBatch" && args.length === 1 && lspBatchQuerySchema.safeParse(args[0]).success
+    );
   }, "Invalid project native LSP operation");
 export const projectNativeRequestSchema = z.strictObject({
   ownerId: z.string().min(1).max(200),

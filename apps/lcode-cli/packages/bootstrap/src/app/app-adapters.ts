@@ -140,7 +140,11 @@ export async function createAppAdapters(
       workspaceRoot: workingDirectory,
     });
   const nodeExecutionPort = ownedLsp
-    ? withLspInvalidation(baseExecutionPort, () => ownedLsp.invalidate())
+    ? withLspInvalidation(
+        baseExecutionPort,
+        () => ownedLsp.invalidate(),
+        (paths) => ownedLsp.notifyFilesChanged?.(paths),
+      )
     : baseExecutionPort;
   const rawExecutionPort =
     options.resolveGitCredential && ownsExecutionPort

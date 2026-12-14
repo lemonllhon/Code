@@ -101,7 +101,7 @@ export class LanguageConnection {
         server.id,
         Boolean(server.tsserverPath),
         Boolean(server.waitForRust),
-        Boolean(server.allowUnversionedPushDiagnostics && server.reuse === false),
+        Boolean(server.allowUnversionedPushDiagnostics),
         server.settings,
         prepared?.cleanup,
         onStderr,

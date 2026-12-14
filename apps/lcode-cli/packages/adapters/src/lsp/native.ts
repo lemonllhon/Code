@@ -3,6 +3,7 @@ import { access, readFile, readdir, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { InstalledLspServer } from "./server.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const target = `${process.platform}-${process.arch}`;
 const suffix = process.platform === "win32" ? ".exe" : "";
@@ -155,11 +156,22 @@ export async function nativeServers(
       return true;
     }),
   );
-  // PHPantom 复用时会返回旧类型，gopls 会返回旧行号；仅放行通过依赖变更回归的组合。
+  // PHPantom 与 gopls 通过工作区递归监视器 + workspace/didChangeWatchedFiles 热同步复用；
+  // 无原生递归监视的平台维持逐次释放，rust-analyzer / clangd 沿用既有平台放行策略。
+  const canWatch = supportsRecursiveWatch();
   return candidates
     .filter((_, index) => installed[index])
-    .map((server) => ({
-      ...server,
-      reuse: target === "win32-x64" && (server.id === "rust-analyzer" || server.id === "clangd"),
-    }));
+    .map((server) => {
+      if (server.id === "phpantom" || server.id === "gopls") {
+        return {
+          ...server,
+          reuse: canWatch,
+          ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+        };
+      }
+      return {
+        ...server,
+        reuse: target === "win32-x64" && (server.id === "rust-analyzer" || server.id === "clangd"),
+      };
+    });
 }

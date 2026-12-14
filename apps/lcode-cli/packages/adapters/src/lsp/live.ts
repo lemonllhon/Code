@@ -64,6 +64,7 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
     },
     extensionsFor: (root) => active()?.manager.extensionsFor(root) ?? [],
     invalidate: (root) => active()?.manager.invalidate(root),
+    notifyFilesChanged: (paths, root) => active()?.manager.notifyFilesChanged?.(paths, root),
     async query(request, options) {
       options?.signal?.throwIfAborted();
       await refresh();

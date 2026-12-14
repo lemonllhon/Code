@@ -16,15 +16,13 @@ import { DaemonExecutionAdapter, type ExecdLeasePool } from "@lcode/adapters/exe
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import {
   projectNativeRequestSchema,
-  lspQuerySchema,
-  lspResultSchema,
-  lspCapabilitiesSchema,
   directoryInstructionTargetSchema,
   encodeProjectNativeValue,
   decodeProjectNativeValue,
 } from "@lcode/shared";
 import { inspectDirectoryInstructions } from "@lcode/shared/node";
 import type { ExecutionPort, FileSystemPort, LspConnectionObserver } from "@lcode/contracts";
+import { handleProjectNativeLspCall } from "./project-native-lsp.js";
 
 const fsMethods = new Set([
   "createDirectory",
@@ -146,8 +144,14 @@ export class ProjectNativeServer {
         workspaceIdentity: workspace.workspaceIdentity,
         workspaceRoot: workspace.workspacePath,
       });
-      const baseExec = withLspInvalidation(execution, () =>
-        this.owners.get(ownerId)?.manager?.invalidate(),
+      const baseExec = withLspInvalidation(
+        execution,
+        () => this.owners.get(ownerId)?.manager?.invalidate(),
+        (paths) => {
+          const manager = this.owners.get(ownerId)?.manager;
+          if (manager?.notifyFilesChanged) manager.notifyFilesChanged(paths);
+          else manager?.invalidate();
+        },
       );
       owner = {
         fs: createNodeFileSystemAdapter({
@@ -215,52 +219,13 @@ export class ProjectNativeServer {
         const manager = await (owner.lsp ??= this.loadLsp());
         controller.signal.throwIfAborted();
         owner.manager = manager;
-        if (operation.method === "capabilities") {
-          // 同一 owner 的首个探测可能发生在启用前，不能把当时的空结果当作永久授权快照。
-          await manager?.refresh?.();
-          controller.signal.throwIfAborted();
-          return encodeProjectNativeValue(
-            lspCapabilitiesSchema.parse({
-              version: 1,
-              extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
-            }),
-          );
-        }
-        if (!manager)
-          throw Object.assign(new Error("LSP unavailable on target"), { code: "unavailable" });
-        const query = lspQuerySchema.parse(payload);
-        const result = await manager.query(
-          {
-            ...query,
-            workspaceRoot: workspace.workspacePath,
-            workspaceIdentity: workspace.workspaceIdentity,
-            remoteSessionId: workspace.remoteSessionId,
-          },
-          { signal: controller.signal },
-        );
-        controller.signal.throwIfAborted();
-        const response = lspResultSchema.parse(result);
-        // v1 的四个导航操作严格校验字段和原因枚举，只有新调用方才请求文档摘要。
-        if (
-          !query.includeSourceHash &&
-          ["hover", "findReferences", "goToDefinition", "goToImplementation"].includes(
-            query.operation,
-          )
-        ) {
-          delete response.sourceHash;
-          if (response.reasons) {
-            response.reasons = [
-              ...new Set(
-                response.reasons.map((reason) => {
-                  if (reason === "request_limit") return "location_limit";
-                  if (reason === "rust_workspace_incomplete") return "scope_filtered";
-                  return reason;
-                }),
-              ),
-            ];
-          }
-        }
-        return encodeProjectNativeValue(response);
+        return await handleProjectNativeLspCall({
+          method: operation.method,
+          payload,
+          workspace,
+          manager,
+          signal: controller.signal,
+        });
       }
       if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
         const { path } = directoryInstructionTargetSchema.parse(payload);

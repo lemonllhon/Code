@@ -14,6 +14,7 @@ import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { optionalServers } from "./optional.js";
 import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const platform =
@@ -297,7 +298,8 @@ test("JDT disables builds and owns fresh data and configuration per start", asyn
   const [server] = await optionalServers(root, env);
   assert.ok(server?.prepare);
   assert.deepEqual(server.extensions, { ".java": "java" });
-  assert.equal(server.reuse, false);
+  assert.equal(server.reuse, supportsRecursiveWatch());
+  assert.equal(server.watchMode, supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined);
   assert.deepEqual(server.initializationOptions?.settings, server.settings);
   const settings = server.settings?.java as {
     autobuild: { enabled: boolean };
@@ -340,7 +342,8 @@ test("C# uses a temporary SDK project without user MSBuild imports or restore", 
   const [server] = await optionalServers(root, env);
   assert.ok(server?.prepare);
   assert.deepEqual(server.extensions, { ".cs": "csharp" });
-  assert.equal(server.reuse, false);
+  assert.equal(server.reuse, supportsRecursiveWatch());
+  assert.equal(server.watchMode, supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined);
   assert.equal(server.environment?.DOTNET_CLI_TELEMETRY_OPTOUT, "1");
   const run = await server.prepare(project);
   t.after(run.cleanup);

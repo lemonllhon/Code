@@ -375,30 +375,38 @@ test("a silent push server times out and didClose rejects an outstanding waiter"
   assert.equal(getEventListeners(deadline, "abort").length, 0);
 });
 
-test("allowUnversionedPushDiagnostics accepts versionless publishDiagnostics only for reuse:false version 1", async (t) => {
-  // Single-shot server (e.g. JDT LS): accepts versionless push at version 1, still rejects wrong explicit version
-  const oneshot = await fixture(t, false, false, {
-    allowUnversionedPushDiagnostics: true,
-    reuse: false,
-  });
-  oneshot.open(1);
-  await oneshot.publish({ uri, version: 2, diagnostics: [] });
-  await oneshot.publish({ uri, diagnostics: [item] });
-  const ok = await queryDiagnostics(oneshot.connection, {}, uri, 1, oneshot.deadline);
-  assert.equal(ok.status, "ok");
-  assert.equal(ok.diagnostics?.[0]?.code, "2322");
-  oneshot.close();
-
-  // Reusable server ignores allowUnversionedPushDiagnostics so stale versionless pushes never settle
-  const reusable = await fixture(t, false, false, {
+test("allowUnversionedPushDiagnostics accepts versionless publishDiagnostics across reused versions while rejecting wrong versions and generic servers", async (t) => {
+  // Built-in JDT LS (allowUnversionedPushDiagnostics: true): accepts versionless push across v1/v2 reuse, still rejects wrong explicit version
+  const jdtls = await fixture(t, false, false, {
     allowUnversionedPushDiagnostics: true,
     reuse: true,
   });
-  reusable.open(1);
+  jdtls.open(1);
+  await jdtls.publish({ uri, version: 2, diagnostics: [] });
+  await jdtls.publish({ uri, diagnostics: [item] });
+  const round1 = await queryDiagnostics(jdtls.connection, {}, uri, 1, jdtls.deadline);
+  assert.equal(round1.status, "ok");
+  assert.equal(round1.diagnostics?.[0]?.code, "2322");
+  jdtls.close();
+
+  jdtls.open(2);
+  await jdtls.publish({ uri, version: 1, diagnostics: [item] });
+  await jdtls.publish({ uri, diagnostics: [] });
+  const round2 = await queryDiagnostics(jdtls.connection, {}, uri, 2, jdtls.deadline);
+  assert.equal(round2.status, "empty");
+  assert.deepEqual(round2.diagnostics, []);
+  jdtls.close();
+
+  // Generic server without allowUnversionedPushDiagnostics never settles on versionless pushes
+  const generic = await fixture(t, false, false, {
+    allowUnversionedPushDiagnostics: false,
+    reuse: true,
+  });
+  generic.open(1);
   const controller = new AbortController();
-  const pending = queryDiagnostics(reusable.connection, {}, uri, 1, controller.signal);
-  await reusable.publish({ uri, diagnostics: [item] });
+  const pending = queryDiagnostics(generic.connection, {}, uri, 1, controller.signal);
+  await generic.publish({ uri, diagnostics: [item] });
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
-  reusable.close();
+  generic.close();
 });

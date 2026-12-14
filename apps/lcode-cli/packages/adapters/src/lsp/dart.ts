@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, open, readFile, realpath, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { InstalledLspServer } from "./server.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const windows = process.platform === "win32";
 const executable = windows ? "dart.exe" : "dart";
@@ -110,12 +111,15 @@ async function dartSdkVersion(command: string) {
 }
 
 function createDartServer(command: string): InstalledLspServer {
+  const canWatch = supportsRecursiveWatch();
   return {
     id: "dart",
     command,
     args: ["language-server", "--protocol=lsp"],
     extensions: { ".dart": "dart" },
-    reuse: false,
+    heavy: true,
+    reuse: canWatch,
+    ...(canWatch ? { watchMode: "invalidate" as const } : {}),
     environment: { DART_SUPPRESS_ANALYTICS: "true", FLUTTER_SUPPRESS_ANALYTICS: "true" },
     initializationOptions: { onlyAnalyzeProjectsWithOpenFiles: true },
     settings: { dart: {} },

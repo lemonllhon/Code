@@ -39,6 +39,20 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     version: z.literal(1),
     extensions: z.array(z.string().min(2)).max(256),
+    supportsBatch: z.boolean().optional(),
+  }))();
+export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    operation: lspOperationSchema,
+    position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
+    query: z.string().min(1).max(128).optional(),
+    symbolName: z.string().min(1).max(256).optional(),
+  }))();
+export const lspBatchQuerySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    filePath: z.string().min(1).max(32768),
+    includeSourceHash: z.literal(true).optional(),
+    items: z.array(lspBatchQueryItemSchema).min(1).max(8),
   }))();
 const cursor = /* @__PURE__ */ (() =>
   z.strictObject({ line: z.int().positive(), character: z.int().positive() }))();
@@ -127,6 +141,17 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
         : value.locations !== undefined && value.hover === undefined;
     }))();
 export type LspResult = z.infer<typeof lspResultSchema>;
+
+export const lspBatchItemOutcomeSchema = /* @__PURE__ */ (() =>
+  z.union([
+    z.strictObject({ ok: z.literal(true), result: lspResultSchema }),
+    z.strictObject({
+      ok: z.literal(false),
+      code: z.enum(["unsupported_operation", "invalid_position", "unavailable", "timeout", "busy"]),
+    }),
+  ]))();
+export const lspBatchResultSchema = /* @__PURE__ */ (() =>
+  z.array(lspBatchItemOutcomeSchema).min(1).max(8))();
 
 // 批量组合仅存在于工具响应中，原生端口不接受嵌套查询结果。
 export const lspToolResultSchema = /* @__PURE__ */ (() =>

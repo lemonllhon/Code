@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type {
   LspBatchItemOutcome,
   LspBatchQuery,
+  LspLifecycleEvent,
   LspQuery,
   LspQueryExecutionMeta,
 } from "@lcode/contracts";
@@ -22,6 +23,41 @@ import type { InstalledLspServer } from "./server.js";
 
 const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymbol"]);
 const RECOVERABLE_ITEM_CODES = new Set(["unsupported_operation", "invalid_position", "busy"]);
+
+export type EvictReason = Extract<LspLifecycleEvent, { type: "evicted" }>["reason"];
+export const lspUnavailableError = () =>
+  new LspError(
+    "unavailable",
+    "No language server is available for this file. Use Outline, Grep or Read on the same target.",
+  );
+export const lspBusyError = () =>
+  new LspError("busy", "Language servers are busy. Try again later.");
+export const lspChangedError = () =>
+  new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+
+export type SingleJob = {
+  kind: "single";
+  request: LspQuery;
+  serverId: string;
+  signal: AbortSignal;
+  onMeta?: (meta: LspQueryExecutionMeta) => void;
+  resolve: (value: LspResult) => void;
+  reject: (error: unknown) => void;
+  abort: () => void;
+};
+
+export type BatchJob = {
+  kind: "batch";
+  request: LspBatchQuery;
+  serverId: string;
+  signal: AbortSignal;
+  expectedGeneration: number;
+  resolve: (value: BatchSlotRunResult) => void;
+  reject: (error: unknown) => void;
+  abort: () => void;
+};
+
+export type SlotJob = SingleJob | BatchJob;
 
 export interface DocumentBatchExecutionResult {
   outcomes: LspBatchItemOutcome[];
@@ -45,6 +81,10 @@ export interface BatchSlotContext {
     remoteSessionId: string | undefined,
     signal: AbortSignal,
   ) => Promise<LanguageConnection>;
+  readonly flushWatchedChanges: (
+    connection: LanguageConnection,
+    signal: AbortSignal,
+  ) => Promise<void>;
   readonly disconnect: (reason: "invalidated") => Promise<void>;
 }
 
@@ -55,11 +95,9 @@ async function validateSource(
   generation: number,
   signal: AbortSignal,
 ) {
-  const changed = () =>
-    new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
   const latest = await readSource(request, signal, slot.trustedRoot).catch(() => {
     signal.throwIfAborted();
-    throw changed();
+    throw lspChangedError();
   });
   signal.throwIfAborted();
   if (
@@ -67,7 +105,7 @@ async function validateSource(
     latest.uri !== source.uri ||
     latest.text !== source.text
   )
-    throw changed();
+    throw lspChangedError();
 }
 
 /**
@@ -182,12 +220,7 @@ export async function runSingleOnSlot(
   const reused = slot.hasConnection();
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
-    if (generation !== slot.getGeneration()) {
-      throw new LspError(
-        "source_changed",
-        "The workspace changed during navigation. Read the file again.",
-      );
-    }
+    if (generation !== slot.getGeneration()) throw lspChangedError();
     try {
       const connection = await slot.ensureConnection(
         source.root,
@@ -197,6 +230,7 @@ export async function runSingleOnSlot(
         request.remoteSessionId,
         signal,
       );
+      await slot.flushWatchedChanges(connection, signal);
       const output = await queryDocument(
         connection,
         slot.getCapabilities(),
@@ -249,12 +283,7 @@ export async function runBatchOnSlot(
   const { request, serverId, signal, expectedGeneration: generation } = params;
   // 根因：排队期间若槽位已被 invalidate，继续沿用最新代次执行会让旧调用方读到切换后的文件或逃逸失权校验。
   // 修复依据：入队时捕获代次，执行前与执行中均严格对齐，与单查保持一致。
-  if (generation !== slot.getGeneration()) {
-    throw new LspError(
-      "source_changed",
-      "The workspace changed during navigation. Read the file again.",
-    );
-  }
+  if (generation !== slot.getGeneration()) throw lspChangedError();
   const baseReadRequest = {
     workspaceRoot: request.workspaceRoot,
     filePath: request.filePath,
@@ -276,12 +305,7 @@ export async function runBatchOnSlot(
 
   while (outcomes.length < request.items.length) {
     signal.throwIfAborted();
-    if (generation !== slot.getGeneration()) {
-      throw new LspError(
-        "source_changed",
-        "The workspace changed during navigation. Read the file again.",
-      );
-    }
+    if (generation !== slot.getGeneration()) throw lspChangedError();
     try {
       const connection = await slot.ensureConnection(
         source.root,
@@ -291,6 +315,7 @@ export async function runBatchOnSlot(
         request.remoteSessionId,
         signal,
       );
+      await slot.flushWatchedChanges(connection, signal);
       const batchRes = await queryDocumentBatch(
         connection,
         slot.getCapabilities(),

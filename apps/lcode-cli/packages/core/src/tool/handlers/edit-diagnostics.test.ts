@@ -13,6 +13,7 @@ import {
 import type { LspResult } from "@lcode/shared";
 import { PermissionService } from "../../permission/service.js";
 import { createToolExecutor } from "../executor/impl.js";
+import { resolveSnapshotTimeoutMs } from "../executor/edit-diagnostic-feedback.js";
 import type { ToolExecutorOptions } from "../executor/types.js";
 import { createReadFileStateKey } from "../read-file-state.js";
 import { createToolRegistry } from "../registry.js";
@@ -405,6 +406,41 @@ test("after-query times out independently and releases its read lease; late repl
   const completed = await result;
   assert.equal(completed.success, true);
   assert.deepEqual(locks, ["Write", "release Write", "LSP", "release LSP"]);
+  late.reject(Error("late response"));
+  assert.equal(WriteOutputSchema.parse(completed.output).diagnostics?.status, "unavailable");
+});
+
+test("resolveSnapshotTimeoutMs assigns tiered diagnostic budgets by language cost", async (t) => {
+  for (const standard of ["a.ts", "a.tsx", "a.js", "a.py", "a.go", "a.php", "a.dart", "a.txt"]) {
+    assert.equal(resolveSnapshotTimeoutMs(standard), 4_000, standard);
+  }
+  for (const indexed of ["a.rs", "a.c", "a.h", "a.cpp", "a.hpp", "a.vue", "A.RS", "A.VUE"]) {
+    assert.equal(resolveSnapshotTimeoutMs(indexed), 8_000, indexed);
+  }
+  for (const heavy of ["Main.java", "Program.cs", "APP.JAVA", "SERVICE.CS"]) {
+    assert.equal(resolveSnapshotTimeoutMs(heavy), 12_000, heavy);
+  }
+
+  // Heavy Java file gets 12s budget: still alive at 5s, aborts after 12s
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const waiting = Promise.withResolvers<AbortSignal>();
+  const late = Promise.withResolvers<LspResult>();
+  const f = fixture({
+    path: join(root, "Main.java"),
+    response: async (data, written, signal) => {
+      if (!written) return data;
+      waiting.resolve(signal!);
+      return late.promise;
+    },
+  });
+  const result = f.run("Write");
+  const signal = await waiting.promise;
+  t.mock.timers.tick(5_000);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(7_001);
+  assert.equal(signal.aborted, true);
+  const completed = await result;
+  assert.equal(completed.success, true);
   late.reject(Error("late response"));
   assert.equal(WriteOutputSchema.parse(completed.output).diagnostics?.status, "unavailable");
 });
