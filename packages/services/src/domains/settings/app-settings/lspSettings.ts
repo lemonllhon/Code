@@ -24,7 +24,7 @@ import {
 } from "#src/domains/extensions/remote-sync/configDocument.js";
 import type { ISettingService } from "./setting.js";
 import { prepareCargo } from "./lspCargo.js";
-import { createLspDependencies } from "./lspDependencies.js";
+import { autoFetch, createLspDependencies } from "./lspDependencies.js";
 import {
   installLspPackage,
   managedPack,
@@ -108,10 +108,6 @@ function automaticRust(config: z.infer<typeof userConfig>) {
   return config.enabled && !config.servers && !config.disabledServers?.includes("rust-analyzer");
 }
 
-function autoFetch(document: Record<string, unknown>) {
-  return document.lspAutoFetchDependencies === true;
-}
-
 /** 只装配在本地桌面设置 attachment，不向通用 SettingService 或 Agent 工具注册。 */
 export function createLspSettings(
   getSettings: () => Promise<AppSettings>,
@@ -147,6 +143,7 @@ export function createLspSettings(
     return {
       path,
       root,
+      workspaceKeys: [pathKey(workspacePath), pathKey(root)],
       async allowed(document: Record<string, unknown>) {
         if (!autoFetch(document)) return false;
         const config = readLsp(document);
@@ -244,9 +241,11 @@ export function createLspSettings(
     async notifyLspWorkspaceActivated(target) {
       const { workspacePath } = lspSettingsTargetSchema.parse(target);
       const path = getUserCliConfigPath();
-      if (!isAbsolute(path) || !autoFetch(await readConfigDocument(path))) return;
-      const root = await localRoot(workspacePath);
-      await dependencies.schedule(dependencyTarget(workspacePath, root, path));
+      if (!isAbsolute(path)) return;
+      if (!isAbsolute(workspacePath)) throw new Error("Invalid LSP target");
+      await dependencies.activate(path, pathKey(workspacePath), async () =>
+        dependencyTarget(workspacePath, await localRoot(workspacePath), path),
+      );
     },
     async getLspSettings(target) {
       const { workspacePath } = lspSettingsTargetSchema.parse(target);

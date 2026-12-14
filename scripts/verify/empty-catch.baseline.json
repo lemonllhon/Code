@@ -627,9 +627,6 @@
   "packages/services/src/domains/settings/app-settings/legacyAccountConnectionSettings.ts": {
     "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
   },
-  "packages/services/src/domains/settings/app-settings/lspCargo.ts": {
-    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
-  },
   "packages/services/src/domains/settings/backup/adapters/backupCrypto.ts": {
     "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
   },

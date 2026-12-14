@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {
+import fs, {
   access,
   link,
   mkdir,
@@ -11,6 +11,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -339,8 +340,9 @@ async function rustFixture(t: TestContext) {
   type Result = "ok" | "failed" | "aborted";
   let run = async (_file: string, offline: boolean, _signal?: AbortSignal): Promise<Result> =>
     offline ? "failed" : "ok";
+  const getSettings = t.mock.fn(async () => settings);
   const service = createLspSettings(
-    async () => settings,
+    getSettings,
     async () => null,
     undefined,
     async () => async (file, offline, signal) => {
@@ -373,6 +375,7 @@ async function rustFixture(t: TestContext) {
     file,
     calls,
     get,
+    getSettings,
     activate,
     wait,
     enable,
@@ -382,6 +385,105 @@ async function rustFixture(t: TestContext) {
     },
   };
 }
+
+function interceptLock(t: TestContext, file: string, beforeStat: () => Promise<void>) {
+  const lock = join(dirname(file), "Cargo.lock");
+  const original = fs.lstat;
+  const stat = t.mock.method(fs, "lstat", async (...args: Parameters<typeof original>) => {
+    if (args[0] === lock) await beforeStat();
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    stat.mock.restore();
+    syncBuiltinESMExports();
+  });
+}
+
+test("Rust opt-out invalidates a scan before it can register a job or block re-enable", async (t) => {
+  const { target, service, file, calls, enable, wait, setRun } = await rustFixture(t);
+  const scanning = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  interceptLock(t, file, async () => {
+    scanning.resolve();
+    await resume.promise;
+  });
+  setRun(async () => "ok");
+  const first = enable();
+  await scanning.promise;
+  let changes = 0;
+  try {
+    await service.updateLspSettings({ ...target, kind: "autoFetchDependencies", value: false });
+    service.onDynamicLspWorkspaceStatusesChanged()(() => changes++);
+  } finally {
+    resume.resolve();
+    await first;
+  }
+  assert.equal(changes, 0, "cancelled scan must not publish a new job");
+  await enable();
+  await wait("ready");
+  assert.deepEqual(calls, [[file, true]]);
+});
+
+test("Rust lock I/O failure keeps healthy siblings running but fails the root until retry", async (t) => {
+  const { target, file, add, calls, enable, get, activate, retry, setRun, wait } =
+    await rustFixture(t);
+  const broken = await add(target.root, "app");
+  let unreadable = true;
+  interceptLock(t, broken, async () => {
+    if (unreadable) throw Object.assign(new Error("lock read failed"), { code: "EIO" });
+  });
+  setRun(async () => "ok");
+  await enable();
+  await t.waitFor(async () => assert.notEqual((await get()).dependencyStatus, "checking"));
+  assert.equal((await get()).dependencyStatus, "failed");
+  assert.deepEqual(calls, [[file, true]]);
+
+  unreadable = false;
+  assert.equal(await retry(), undefined);
+  await wait("ready");
+  assert.deepEqual(calls.slice(1), [
+    [broken, true],
+    [file, true],
+  ]);
+  await unlink(join(dirname(broken), "Cargo.lock"));
+  await activate();
+  await wait("ready");
+  assert.deepEqual(calls.slice(3), [[file, true]], "missing lock is not an I/O failure");
+});
+
+test("Rust activation invalidates ready on the first settings read failure and permits retry", async (t) => {
+  const { target, path, service, getSettings, calls, enable, get, activate, retry, setRun, wait } =
+    await rustFixture(t);
+  setRun(async () => "ok");
+  await enable();
+  await wait("ready");
+  for (const source of ["settings", "config"]) {
+    const saved = await readFile(path, "utf8");
+    let changes = 0;
+    const sub = service.onDynamicLspWorkspaceStatusesChanged()(() => changes++);
+    try {
+      if (source === "settings") {
+        getSettings.mock.mockImplementationOnce(async () => {
+          throw new Error("settings unavailable");
+        });
+      } else await writeFile(path, "{");
+      await assert.rejects(activate());
+    } finally {
+      sub.dispose();
+      if (source === "config") await writeFile(path, saved);
+    }
+    assert.equal((await get()).dependencyStatus, "failed", source);
+    assert.ok(changes > 0);
+    const [live] = await service.getLspWorkspaceStatuses({
+      workspacePaths: [target.workspacePath],
+    });
+    assert.equal(live?.dependencyStatus, "failed");
+    assert.equal(await retry(), undefined);
+    await wait("ready");
+  }
+  assert.equal(calls.length, 3);
+});
 
 test("global opt-in does not trust projects; only the active authorized local root is considered", async (t) => {
   const {
@@ -531,6 +633,8 @@ test(
         if (action === "dispose") await service.dispose();
         else await service.updateLspSettings({ ...target, kind: action, value: false });
         await stopped.promise;
+        // abort 只表示收到取消信号，须等任务释放文件锁后再读取和清理隔离配置。
+        if (action !== "dispose") await service.dispose();
         assert.equal(calls.length, 1);
         const config = await read();
         assert.equal(config.lspReloadToken, "before");

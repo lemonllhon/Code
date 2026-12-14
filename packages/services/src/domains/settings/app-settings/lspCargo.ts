@@ -53,39 +53,53 @@ export async function cargoManifestPath(root: string, manifest: string) {
       if (!info.isFile() || info.nlink !== 1 || (await realpath(path)) !== path) return;
     }
     return file;
-  } catch {
-    // 不可访问或已消失的项不参与发现，也不能用于执行。
+  } catch (error) {
+    // 锁文件缺失可以跳过；权限或磁盘故障若也当成不存在，会把其余工程的成功误报为整组就绪。
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }
 
-export async function listCargoManifests(root: string) {
+export async function listCargoManifests(root: string, onError?: (error: unknown) => void) {
   const result: string[] = [];
   let inspected = 0;
+  function report(error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (!onError) throw error;
+    onError(error);
+  }
   try {
     if ((await realpath(root)) !== root) return result;
+  } catch (error) {
+    report(error);
+    return result;
+  }
+  try {
     if (await cargoManifestPath(root, "Cargo.toml")) result.push("Cargo.toml");
-    // 广度优先扫描最多三级普通子目录（覆盖 crates/foo/Cargo.toml、apps/app/src-tauri/Cargo.toml）。
-    const queue: Array<{ rel: string; depth: number }> = [{ rel: "", depth: 0 }];
-    for (const current of queue) {
-      if (result.length >= manifestLimit || inspected >= maxInspectedEntries) break;
-      const abs = current.rel ? join(root, current.rel) : root;
-      let entries: string[];
-      try {
-        entries = [];
-        for await (const entry of await opendir(abs)) {
-          if (++inspected > maxInspectedEntries) break;
-          if (!entry.isDirectory() || !isValidFolderSegment(entry.name)) continue;
-          entries.push(entry.name);
-        }
-      } catch {
-        continue;
+  } catch (error) {
+    report(error);
+  }
+  // 广度优先扫描最多三级普通子目录（覆盖 crates/foo/Cargo.toml、apps/app/src-tauri/Cargo.toml）。
+  const queue: Array<{ rel: string; depth: number }> = [{ rel: "", depth: 0 }];
+  for (const current of queue) {
+    if (result.length >= manifestLimit || inspected >= maxInspectedEntries) break;
+    const abs = current.rel ? join(root, current.rel) : root;
+    const entries: string[] = [];
+    try {
+      for await (const entry of await opendir(abs)) {
+        if (++inspected > maxInspectedEntries) break;
+        if (!entry.isDirectory() || !isValidFolderSegment(entry.name)) continue;
+        entries.push(entry.name);
       }
-      entries.sort();
-      for (const name of entries) {
-        if (result.length >= manifestLimit) break;
-        const relDir = current.rel ? `${current.rel}/${name}` : name;
-        const nextDepth = current.depth + 1;
-        const manifest = `${relDir}/Cargo.toml`;
+    } catch (error) {
+      report(error);
+    }
+    entries.sort();
+    for (const name of entries) {
+      if (result.length >= manifestLimit) break;
+      const relDir = current.rel ? `${current.rel}/${name}` : name;
+      const nextDepth = current.depth + 1;
+      const manifest = `${relDir}/Cargo.toml`;
+      try {
         if (await cargoManifestPath(root, manifest)) {
           result.push(manifest);
           // 已命中有锁的 Cargo 工作区/工程根后不再深入其子 crate，避免重复拉取。
@@ -93,14 +107,14 @@ export async function listCargoManifests(root: string) {
         }
         if (nextDepth < maxManifestDepth) {
           const absDir = join(root, relDir);
-          if ((await realpath(absDir).catch(() => undefined)) === absDir) {
+          if ((await realpath(absDir)) === absDir) {
             queue.push({ rel: relDir, depth: nextDepth });
           }
         }
+      } catch (error) {
+        report(error);
       }
     }
-  } catch {
-    // 目录无法枚举时，仍保留已验证的清单。
   }
   return result;
 }
