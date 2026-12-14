@@ -153,6 +153,16 @@ test("hover preserves signatures but never forwards source URIs from the target 
   assert.doesNotMatch(withPaths.hover!.text, /alice|fileserver|secret|config\.json/iu);
   assert.match(withPaths.hover!.text, /\[path redacted\]/);
 
+  const localized = await translateResult(
+    "hover",
+    { contents: "找不到/用户/项目/文件.ts，请检查输入/输出" },
+    "",
+    signal,
+  );
+  assert.equal(localized.status, "partial");
+  assert.deepEqual(localized.reasons, ["scope_filtered"]);
+  assert.equal(localized.hover!.text, "找不到[path redacted]，请检查输入/输出");
+
   // XML/JSX closing tags (e.g. C# doc comments) must not be mistaken for POSIX paths
   const xmlDoc = await translateResult(
     "hover",

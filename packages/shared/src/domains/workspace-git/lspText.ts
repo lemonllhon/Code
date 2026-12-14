@@ -131,6 +131,7 @@ function scanFilesystemPath(text: string, start: number): { end: number; sawSlas
     if (pos < text.length && text[pos] === " " && !FILE_EXT_RE.test(segment)) {
       let probe = pos;
       let bridged = false;
+      let hasProseWord = false;
       for (let words = 0; words < 5 && probe < text.length && text[probe] === " "; words++) {
         const nextStart = probe + 1;
         const first = text[nextStart];
@@ -138,7 +139,9 @@ function scanFilesystemPath(text: string, start: number): { end: number; sawSlas
         const nextEnd = scanPathToken(text, nextStart);
         if (nextEnd === nextStart) break;
         const word = text.slice(nextStart, nextEnd);
-        if (PATH_PROSE_STOPWORDS.has(word.toLowerCase())) break;
+        // Research and Development/ 等目录中也有停用词。延后判断，只有后续分隔符
+        // 证实目录边界时才跨过停用词，不把 "in editor.ts" 等正文并入文件名。
+        if (PATH_PROSE_STOPWORDS.has(word.toLowerCase())) hasProseWord = true;
         probe = nextEnd;
         if (probe < text.length && (text[probe] === "/" || text[probe] === "\\")) {
           sawSlash = true;
@@ -148,6 +151,7 @@ function scanFilesystemPath(text: string, start: number): { end: number; sawSlas
           break;
         }
         if (FILE_EXT_RE.test(word)) {
+          if (hasProseWord) break;
           pos = probe;
           lastEnd = pos;
           bridged = true;
@@ -195,10 +199,12 @@ export function redactLspDiagnosticText(
           startPattern.lastIndex = matchStart + 1;
           continue;
         }
+        // 全中文目录不具备 ASCII 前缀，末段文件扩展名仍可消歧；不能仅因
+        // 并列词中出现第二个斜杠就把“输入/输出与启用/禁用”当成路径。
         if (
           CJK_CHAR_RE.test(prev) &&
-          (!/[A-Za-z0-9_.-]/u.test(value[matchStart + 1] ?? "") ||
-            (!scanned.sawSlash && !FILE_EXT_RE.test(value.slice(matchStart + 1, end))))
+          !FILE_EXT_RE.test(value.slice(matchStart + 1, end).replace(/\.$/u, "")) &&
+          (!scanned.sawSlash || !/[A-Za-z0-9_.-]/u.test(value[matchStart + 1] ?? ""))
         ) {
           startPattern.lastIndex = matchStart + 1;
           continue;

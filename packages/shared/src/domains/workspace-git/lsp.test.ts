@@ -201,12 +201,26 @@ test("redactLspDiagnosticText redacts angle-bracketed and parenthesized absolute
     text: "支持输入/输出与启用/禁用切换",
     redacted: false,
   });
+  for (const path of ["/用户/项目/文件.ts", "/工作目录/示例代码/测试.ts", "/文档.ts"]) {
+    assert.deepEqual(redactLspDiagnosticText(`找不到${path}，请检查`), {
+      text: "找不到[path redacted]，请检查",
+      redacted: true,
+    });
+  }
   assert.deepEqual(redactLspDiagnosticText("/tmp/my secret document.txt"), {
     text: "[path redacted]",
     redacted: true,
   });
   assert.deepEqual(redactLspDiagnosticText("Cannot open /tmp/my secret document.txt in editor"), {
     text: "Cannot open [path redacted] in editor",
+    redacted: true,
+  });
+  assert.deepEqual(
+    redactLspDiagnosticText("Open /tmp/Research and Development/data/thing.ts in editor"),
+    { text: "Open [path redacted] in editor", redacted: true },
+  );
+  assert.deepEqual(redactLspDiagnosticText("/tmp/project and @scope/pkg or ./local"), {
+    text: "[path redacted] and @scope/pkg or ./local",
     redacted: true,
   });
   assert.deepEqual(redactLspDiagnosticText("/home/demo/[group]/src/index.ts"), {
