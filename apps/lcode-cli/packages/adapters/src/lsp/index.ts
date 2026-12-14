@@ -258,6 +258,7 @@ export function createLspManager(
       }
       for (const pending of pendingResolutions) {
         if (root && !matchesTargetRoot(pending, root, canonical)) continue;
+        let hitsManifest = false;
         const hitsPending = paths.some((raw) => {
           if (!raw) return false;
           const abs = resolve(raw);
@@ -265,9 +266,17 @@ export function createLspManager(
             relativeWithinWatchRoot(pending.root, abs) !== undefined ||
             (pending.trustedRoot !== undefined &&
               relativeWithinWatchRoot(pending.trustedRoot, abs) !== undefined);
-          return inRoot && (invalidated || isManifestPath(abs));
+          if (!inRoot) return false;
+          if (isManifestPath(abs)) {
+            hitsManifest = true;
+            return true;
+          }
+          return invalidated;
         });
-        if (hitsPending) pending.invalidatedReason = "explicit";
+        if (hitsPending) {
+          pending.invalidatedReason =
+            hitsManifest || pending.invalidatedReason === "explicit" ? "explicit" : "shell";
+        }
       }
     },
     async close() {

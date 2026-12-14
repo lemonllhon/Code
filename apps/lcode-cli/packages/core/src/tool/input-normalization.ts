@@ -40,7 +40,10 @@ export function prepareInitialToolExecutionInput(
 function prepareToolExecutionInput(
   options: NormalizeToolExecutionInputOptions,
 ): PreparedInitialToolExecutionInput {
-  const jsonNormalized = normalizeTopLevelJsonString(options.input, options);
+  const jsonNormalized = stripNonNullableOptionalNulls(
+    normalizeTopLevelJsonString(options.input, options),
+    options.entry.inputSchema,
+  );
   const runtimeSchema = asSafeParseSchema(options.entry.runtimeInputSchema);
   if (!runtimeSchema) {
     return { input: jsonNormalized };
@@ -100,4 +103,52 @@ function readRuntimeValidationIssues(error: unknown): RuntimeInputValidationIssu
     (issue): issue is RuntimeInputValidationIssue =>
       typeof issue === "object" && issue !== null && !Array.isArray(issue),
   );
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function jsonSchemaPropertyAllowsNull(prop: unknown): boolean {
+  if (!isPlainRecord(prop)) return true;
+  if (prop.type === "null" || prop.const === null) return true;
+  if (Array.isArray(prop.type) && prop.type.includes("null")) return true;
+  if (Array.isArray(prop.enum) && prop.enum.includes(null)) return true;
+  if (Array.isArray(prop.oneOf) && prop.oneOf.some(jsonSchemaPropertyAllowsNull)) return true;
+  if (Array.isArray(prop.anyOf) && prop.anyOf.some(jsonSchemaPropertyAllowsNull)) return true;
+  return false;
+}
+
+/**
+ * 根因：OpenAI Responses 等严格函数解码常对未使用的可选属性显式填入 `null`（如 `symbol_name: null`、`offset: null`），
+ * 触发非 nullable JSON Schema / Zod 拒绝并消耗额外工具轮次。
+ * 修复依据：仅对已声明、非必填且 JSON Schema 未显式允许 `"null"` 的顶层属性剥离 `null`；
+ * 必填字段、显式 nullable 字段与未声明的未知字段保持原样交由下游严格校验。
+ */
+function stripNonNullableOptionalNulls(input: unknown, inputSchema: unknown): unknown {
+  if (
+    !isPlainRecord(input) ||
+    !isPlainRecord(inputSchema) ||
+    !isPlainRecord(inputSchema.properties)
+  )
+    return input;
+  const properties = inputSchema.properties;
+  const required = new Set(
+    Array.isArray(inputSchema.required)
+      ? inputSchema.required.filter((item): item is string => typeof item === "string")
+      : [],
+  );
+  let mutated: Record<string, unknown> | undefined;
+  for (const [key, val] of Object.entries(input)) {
+    if (
+      val === null &&
+      !required.has(key) &&
+      Object.prototype.hasOwnProperty.call(properties, key) &&
+      !jsonSchemaPropertyAllowsNull(properties[key])
+    ) {
+      mutated ??= { ...input };
+      delete mutated[key];
+    }
+  }
+  return mutated ?? input;
 }

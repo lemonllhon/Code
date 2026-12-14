@@ -168,10 +168,18 @@ test("legacy single input keeps the old result shape and stale/partial states st
   }
 });
 
-test("batch validation rejects ignored fields, empty/oversized arrays and excessive UTF-8 before I/O", async () => {
+test("batch validation normalizes empty/null additional_edits while rejecting ignored fields, oversized arrays and excessive UTF-8 before I/O", async () => {
   const base = { file_path: FILE, old_string: "alpha", new_string: "ALPHA" };
+  for (const emptyBatch of [[], null]) {
+    const parsed = EditInputSchema.safeParse({
+      ...base,
+      replace_all: null,
+      additional_edits: emptyBatch,
+    });
+    assert.equal(parsed.success, true);
+    if (parsed.success) assert.equal(parsed.data.additional_edits, undefined);
+  }
   for (const additional_edits of [
-    [],
     Array.from({ length: 32 }, () => ({ old_string: "x", new_string: "y" })),
     [{ old_string: "x", new_string: "y", unknown: true }],
     [{ old_string: "x", new_string: "界".repeat(400_000) }],
@@ -183,7 +191,9 @@ test("batch validation rejects ignored fields, empty/oversized arrays and excess
   f.ctx.fileSystemPort!.stat = async () => {
     throw new Error("must validate before I/O");
   };
-  await assert.rejects(f.run([]));
+  await assert.rejects(
+    f.run(Array.from({ length: 32 }, () => ({ old_string: "x", new_string: "y" }))),
+  );
 });
 
 test("cancellation and a write-time revision conflict cannot commit staged replacements", async () => {

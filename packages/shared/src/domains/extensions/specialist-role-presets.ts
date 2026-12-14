@@ -115,7 +115,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "purple",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 10,
+    maxTurns: 12,
     description:
       "产品经理，梳理用户目标、需求边界、非目标范围、用户流程、异常恢复与可验证验收标准。",
     descriptionEn:
@@ -138,7 +138,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "cyan",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 14,
+    maxTurns: 18,
     description:
       "系统架构师，负责跨模块设计、单一状态所有者、接口契约、性能瓶颈剖析、迁移策略与技术取舍。",
     descriptionEn:
@@ -161,7 +161,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "pink",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 10,
+    maxTurns: 12,
     description:
       "UI/UX 设计师，负责信息架构、交互状态矩阵、视觉层级、响应式/触控适配与可用性走查。",
     descriptionEn:
@@ -183,7 +183,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     labelEn: "Frontend",
     color: "blue",
     readOnly: false,
-    maxTurns: 18,
+    maxTurns: 28,
     description: "前端工程师，负责页面、组件、状态管理、响应式交互、性能优化、国际化与接口集成。",
     descriptionEn:
       "Frontend engineer building pages, components, state management, responsive interactions, performance optimizations, i18n, and API integration.",
@@ -203,7 +203,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     labelEn: "Backend",
     color: "green",
     readOnly: false,
-    maxTurns: 18,
+    maxTurns: 28,
     description:
       "后端与核心运行时工程师，负责服务端接口、业务逻辑、CLI/桌面主进程/系统运行时、权限校验与并发控制。",
     descriptionEn:
@@ -224,7 +224,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     labelEn: "Database",
     color: "yellow",
     readOnly: false,
-    maxTurns: 18,
+    maxTurns: 28,
     description:
       "数据库与持久化工程师，负责数据建模、存储格式、查询索引优化、事务一致性与迁移兼容。",
     descriptionEn:
@@ -246,7 +246,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "orange",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 16,
+    maxTurns: 20,
     description:
       "代码审查与安全审计专家，独立核查变更正确性、并发生命周期、安全漏洞、兼容风险与测试缺口。",
     descriptionEn:
@@ -268,7 +268,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     labelEn: "Tester",
     color: "red",
     readOnly: false,
-    maxTurns: 18,
+    maxTurns: 28,
     description: "测试工程师，负责缺陷复现、边界验收、确定性回归测试编写与失败归因验证。",
     descriptionEn:
       "QA/test engineer focusing on deterministic defect reproduction, edge-case acceptance, regression tests, and failure attribution.",
@@ -289,7 +289,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "cyan",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 12,
+    maxTurns: 14,
     description: "技术研究员，负责查证官方文档、版本差异、技术选型对比与一手事实依据。",
     descriptionEn:
       "Technical researcher verifying official docs, version differences, technology comparisons, and primary factual evidence.",
@@ -310,7 +310,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     labelEn: "DevOps",
     color: "green",
     readOnly: false,
-    maxTurns: 18,
+    maxTurns: 28,
     description:
       "运维与交付工程师，负责跨平台构建打包、CI/CD 流水线、发布前核验、环境排障与可观测性。",
     descriptionEn:

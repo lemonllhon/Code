@@ -335,3 +335,58 @@ for (const invalid of ["<html>offline</html>", "null", "[]"]) {
     assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
   });
 }
+
+test("tool_choice=none or cleared tools[] on full-history tool continuation retires parked tool thread and replays without dynamicTools", async (t) => {
+  let attach = 0;
+  const { send, requests, driver } = fixture(t, (op) => {
+    if (op === "Attach" && !attach++) return calls;
+  });
+  await send("first", { tools });
+  assert.equal(driver.hasActiveToolContinuation(), true);
+
+  const fullHistory = [
+    { role: "user", content: "first" },
+    ...["a", "b"].map((call_id) => ({
+      type: "function_call",
+      name: "weather",
+      call_id,
+      arguments: "{}",
+    })),
+    ...outputs,
+    {
+      role: "developer",
+      content: "Final turn budget reached (18 steps). Do NOT call any more tools.",
+    },
+  ];
+  const wrapUp = await send(fullHistory, { tools, tool_choice: "none" });
+  assert.equal(wrapUp.status, 200);
+  assert.equal(driver.hasActiveToolContinuation(), false);
+  assert.equal(
+    requests.filter((c) => c.op === "RespondServerRequest").length,
+    0,
+    "must not resume tool-registered thread via RespondServerRequest when tool_choice=none",
+  );
+  const startReqs = requests.filter((c) => c.op === "StartThread" || c.op === "Prewarm");
+  const lastAdd = requests.filter((c) => c.op === "AddUserMessage").at(-1);
+  assert.ok(lastAdd);
+  assert.equal(
+    (startReqs.at(-1)?.request?.dynamicTools?.values ?? []).length,
+    0,
+    "wrap-up thread must register zero dynamicTools",
+  );
+
+  // Subsequent tools=[] rescue with allowDetachedToolContinuation=true after pending retirement must also succeed 200
+  const rescue = await send(
+    [
+      ...fullHistory,
+      {
+        role: "user",
+        content:
+          "Your previous tool call(s) were blocked because the turn budget is exhausted. Do NOT call any tools.",
+      },
+    ],
+    { tools: [] },
+    { allowDetachedToolContinuation: true },
+  );
+  assert.equal(rescue.status, 200);
+});

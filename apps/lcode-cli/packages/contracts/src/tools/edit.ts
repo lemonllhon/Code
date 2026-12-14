@@ -25,7 +25,7 @@ const editReplacementFields = {
 export const EditReplacementSchema = z.object(editReplacementFields).strict();
 export type EditReplacement = z.infer<typeof EditReplacementSchema>;
 
-export const EditInputSchema = z
+const EditJsonBaseSchema = z
   .object({
     /**
      * The absolute path to the file to modify.
@@ -77,9 +77,48 @@ export const EditInputSchema = z
     }
   });
 
-export type EditInput = z.infer<typeof EditInputSchema>;
+function normalizeEditRuntimeInput(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  let next: Record<string, unknown> | undefined;
+  if (record.replace_all === null) {
+    next ??= { ...record };
+    delete next.replace_all;
+  }
+  if (
+    record.additional_edits === null ||
+    (Array.isArray(record.additional_edits) && record.additional_edits.length === 0)
+  ) {
+    next ??= { ...record };
+    delete next.additional_edits;
+  } else if (Array.isArray(record.additional_edits)) {
+    let itemsMutated = false;
+    const items = record.additional_edits.map((item) => {
+      if (
+        typeof item === "object" &&
+        item !== null &&
+        !Array.isArray(item) &&
+        (item as Record<string, unknown>).replace_all === null
+      ) {
+        itemsMutated = true;
+        const copy = { ...(item as Record<string, unknown>) };
+        delete copy.replace_all;
+        return copy;
+      }
+      return item;
+    });
+    if (itemsMutated) {
+      next ??= { ...record };
+      next.additional_edits = items;
+    }
+  }
+  return next ?? raw;
+}
 
-export const EditInputJsonSchema = toToolJsonSchema(EditInputSchema);
+export const EditInputSchema = z.preprocess(normalizeEditRuntimeInput, EditJsonBaseSchema);
+export type EditInput = z.infer<typeof EditJsonBaseSchema>;
+
+export const EditInputJsonSchema = toToolJsonSchema(EditJsonBaseSchema);
 
 // -----------------------------------------------
 // Output Types

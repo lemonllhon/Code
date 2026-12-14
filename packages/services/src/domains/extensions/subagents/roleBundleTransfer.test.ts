@@ -36,10 +36,10 @@ test("SubagentsService provides 10 built-in enhanced specialist roles, model ove
       "ApplyPatch",
     ]);
     assert.equal(builtInReviewer.permissionMode, "plan");
-    assert.equal(builtInReviewer.maxTurns, 16);
+    assert.equal(builtInReviewer.maxTurns, 20);
     const builtInBackend = initial.agents.find((agent) => agent.name === "backend");
     assert.equal(builtInBackend?.permissionMode, undefined);
-    assert.equal(builtInBackend?.maxTurns, 18);
+    assert.equal(builtInBackend?.maxTurns, 28);
 
     // 2. 支持单独启停内置专业角色、覆写模型以及切换自动分工
     await service.setEnabled({ agentId: builtInReviewer.id, enabled: false });

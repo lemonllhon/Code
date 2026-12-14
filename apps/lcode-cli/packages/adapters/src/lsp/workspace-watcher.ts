@@ -300,12 +300,12 @@ export class SlotFileChangeTracker {
       );
       if (packageChange) {
         this.markSelfNotified(absPath);
-        this.onInvalidate();
+        this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
         return true;
       }
       if (this.isResourceChange(relRoot ?? rel)) {
         this.markSelfNotified(absPath);
-        this.onInvalidate();
+        this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
         return true;
       }
       if (rel && isIgnoredWatchPath(rel, COMMON_IGNORED_DIRS)) continue;
@@ -326,7 +326,9 @@ export class SlotFileChangeTracker {
         this.requiresStructureReload(absPath) ||
         this.isActive()
       ) {
-        this.onInvalidate();
+        // 根因：并行写域子智能体通过 Edit/Write 修改兄弟文件触发 notifyFilesChanged 时，此前无条件发硬显式失效，
+        // 导致正在查询另一未变文件的兄弟子智能体直接报 source_changed；与 fs.watch 对齐改发软失效，未改目标可重试一次，被改目标仍由磁盘复核拒绝。
+        this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
         return true;
       }
       if (!this.queueChange(absPath)) {

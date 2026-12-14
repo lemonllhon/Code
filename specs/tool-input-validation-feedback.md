@@ -168,3 +168,11 @@ sequenceDiagram
 
 - CLI 单测（`git-validation-feedback.test.ts`）：验证 `Git` 描述包含本地操作改用 `Bash` 提示；`{}` / `{ action: "checkout" }` / `{ action: "status" }` 仍保留 `invalid_union` 且附带 `Bash` 引导且不回显入参值；`{ action: "push", branch: "main" }` 引导改用 `refs`；非法 `flags`（如 `"-u"`）列出合法白名单且不回显输入。
 - UI 单测（`conversationWorkOverview.test.ts` 与 `ConversationHistoryTrigger`）：验证 (1) 真实执行失败后发生参数校验拒绝时，`failure` 仍指向真实执行失败（`failureInputRejected === false`）；(2) 仅先前参数校验拒绝且后续已成功时，折叠头部不渲染黄色告警叹号；(3) 最终步骤自身为 `inputRejected`、存在真实执行失败或存在非零具名退出码时，仍渲染对应黄色告警。
+
+## 严格结构化解码下可选 `null` 与空批量数组归一化（2026-12-15）
+
+- **保持模型面 JSON Schema 零漂移（保护 KV-Cache 前缀）**：`LspInputJsonSchema`、`EditInputJsonSchema` 及所有内置工具暴露给模型的 JSON Schema 保持逐字节不变。
+- **执行器集中剥离非 nullable 可选 `null`（`input-normalization.ts`）**：当模型（如 OpenAI Responses 严格函数解码）对顶层非必填且 JSON Schema 未显式声明接受 `"null"` 的已声明属性传入 `null` 时，`prepareToolExecutionInput` 在进入 `runtimeInputSchema` 与 `validateInitialModelToolInput` 前将其归一化为省略（`undefined`）；显式允许 `"null"` 的属性、必填属性及未声明的未知属性保持原校验结果不变。
+- **`LSP` 与 `Edit` 运行时无副作用占位归一化**：
+  - `LspInputSchema` 运行时预处理将可选字段的 `null`、空 `additional_queries: []`、`additional_queries` 子项附带的冗余布尔/空 `compact` 以及无光标操作（`diagnostics` / `documentSymbol`）在未传 `symbol_name`/`query` 时附带的占位 `line`/`character` 归一化为省略；超长数组、未知字段及有光标操作缺坐标仍严格拒绝。
+  - `EditInputSchema` 运行时预处理将 `additional_edits: [] | null` 及 `replace_all: null` 归一化为单次替换（省略 `additional_edits`），不再因空数组触发无意义的轮次重试；超过 31 项附加编辑、未知字段与总 UTF-8 超过 `1 MiB` 仍在 I/O 前严格拒绝。

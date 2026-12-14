@@ -530,6 +530,59 @@ test("shouldAllowDetachedToolContinuation allows recovery, retries, turn entry, 
       false,
     );
   }
+  // 10. maxTurns 收口抢救与输出截断/空响应续写（queryScope="output_token_continuation"）位于已消费工具批次之后时，
+  // attempt=1 允许下发 allowDetachedToolContinuation=true；普通 legacy_synthetic 仍严格返回 false。
+  const wrapUpRescueEntry: RuntimeMessageEntry = {
+    message: {
+      role: "user",
+      content:
+        "Your previous tool call(s) were blocked because the turn budget is exhausted. Do NOT call any tools.",
+    },
+    queryScope: "output_token_continuation",
+  };
+  const legacySyntheticEntry: RuntimeMessageEntry = {
+    message: { role: "user", content: "Internal synthetic notice" },
+    queryScope: "legacy_synthetic",
+  };
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 0,
+      messages: [
+        realUserEntry.message,
+        assistantSameModel.message,
+        liveToolEntry.message,
+        wrapUpRescueEntry.message,
+        reminderEntry.message,
+      ],
+      model: modelNeon,
+      sourceEntries: [
+        realUserEntry,
+        assistantSameModel,
+        liveToolEntry,
+        wrapUpRescueEntry,
+        reminderEntry,
+      ],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 0,
+      messages: [
+        realUserEntry.message,
+        assistantSameModel.message,
+        liveToolEntry.message,
+        legacySyntheticEntry.message,
+      ],
+      model: modelNeon,
+      sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry, legacySyntheticEntry],
+    }),
+    false,
+  );
 });
 
 test("createTurnModel preserves explicit outer refresh hook and isolates tool-internal model calls by lane", async () => {

@@ -34,7 +34,13 @@ const cursor = z
   })
   .strict();
 
-const validPosition = ({ operation, line, character, symbol_name, query }: z.infer<typeof cursor>) => {
+const validPosition = ({
+  operation,
+  line,
+  character,
+  symbol_name,
+  query,
+}: z.infer<typeof cursor>) => {
   if (operation === "diagnostics" || operation === "documentSymbol") {
     return (
       line === undefined &&
@@ -59,7 +65,7 @@ const validPosition = ({ operation, line, character, symbol_name, query }: z.inf
   );
 };
 
-export const LspInputSchema = cursor
+const LspJsonBaseSchema = cursor
   .extend({
     file_path: z
       .string()
@@ -80,4 +86,48 @@ export const LspInputSchema = cursor
       ),
   })
   .refine(validPosition);
-export const LspInputJsonSchema = toToolJsonSchema(LspInputSchema);
+
+const LSP_OPTIONAL_KEYS = ["line", "character", "symbol_name", "query", "compact"] as const;
+
+function normalizeLspCursorRecord(
+  record: Record<string, unknown>,
+  stripItemCompact: boolean,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...record };
+  for (const key of LSP_OPTIONAL_KEYS) {
+    if (next[key] === null) delete next[key];
+  }
+  if (stripItemCompact && typeof next.compact === "boolean") {
+    delete next.compact;
+  }
+  if (
+    (next.operation === "diagnostics" || next.operation === "documentSymbol") &&
+    next.symbol_name === undefined &&
+    next.query === undefined
+  ) {
+    delete next.line;
+    delete next.character;
+  }
+  return next;
+}
+
+function normalizeLspRuntimeInput(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const next = normalizeLspCursorRecord(raw as Record<string, unknown>, false);
+  if (
+    next.additional_queries === null ||
+    (Array.isArray(next.additional_queries) && next.additional_queries.length === 0)
+  ) {
+    delete next.additional_queries;
+  } else if (Array.isArray(next.additional_queries)) {
+    next.additional_queries = next.additional_queries.map((item) =>
+      typeof item === "object" && item !== null && !Array.isArray(item)
+        ? normalizeLspCursorRecord(item as Record<string, unknown>, true)
+        : item,
+    );
+  }
+  return next;
+}
+
+export const LspInputSchema = z.preprocess(normalizeLspRuntimeInput, LspJsonBaseSchema);
+export const LspInputJsonSchema = toToolJsonSchema(LspJsonBaseSchema);

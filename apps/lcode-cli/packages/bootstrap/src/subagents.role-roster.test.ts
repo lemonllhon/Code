@@ -30,13 +30,13 @@ test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects ove
       "ApplyPatch",
     ]);
     assert.equal(builtInReviewer?.permissionMode, "plan");
-    assert.equal(builtInReviewer?.maxTurns, 16);
+    assert.equal(builtInReviewer?.maxTurns, 20);
     const builtInPm = initial.profiles.find((p) => p.name === "product_manager");
     assert.equal(builtInPm?.permissionMode, "plan");
-    assert.equal(builtInPm?.maxTurns, 10);
+    assert.equal(builtInPm?.maxTurns, 12);
     const builtInBackend = initial.profiles.find((p) => p.name === "backend");
     assert.equal(builtInBackend?.permissionMode, undefined);
-    assert.equal(builtInBackend?.maxTurns, 18);
+    assert.equal(builtInBackend?.maxTurns, 28);
 
     // 2. 模拟运行期用户覆盖 product_manager、禁用内置 devops、禁用同名工作区 ui_designer、覆写 architect 模型、关闭自动分工
     await writeFile(

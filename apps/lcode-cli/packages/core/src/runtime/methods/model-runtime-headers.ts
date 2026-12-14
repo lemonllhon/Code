@@ -90,6 +90,28 @@ function isTrailingToolBatchPreservedTail(
 }
 
 /**
+ * 根因：子智能体 maxTurns 收口步拦截幻觉工具调用后追加的无工具抢救提示，以及工具批次后空正文/仅思考被剥离时的
+ * 输出截断续写与异常空响应续写，均通过 `queryScope: "output_token_continuation"` 合成 user 消息发起下一请求；
+ * 此时紧邻的工具批次早已在前一次请求中送达上游并消费租约，但合成 user 不计入 `latestRealUserMessageIndex`，
+ * 导致 attempt=1 漏发 `allowDetachedToolContinuation` 并在 OAuth 驱动（如 lemon-codex / agy）触发不可重试 409。
+ * 修复依据：仅当 `batch.lastToolIndex` 之后存在非附件的 `queryScope === "output_token_continuation"` 条目时放行；
+ * 普通 `<system-reminder>` 附件与 `legacy_synthetic` 仍返回 false，保持实时工具续接首发崩溃 fail-closed 409。
+ */
+function hasTrailingOutputTokenContinuation(
+  batch: TrailingToolBatch,
+  sourceEntries?: readonly (RuntimeMessageEntry | undefined)[],
+): boolean {
+  if (!sourceEntries?.length) return false;
+  for (let index = batch.lastToolIndex + 1; index < sourceEntries.length; index += 1) {
+    const entry = sourceEntries[index];
+    if (entry && entry.kind !== "attachment" && entry.queryScope === "output_token_continuation") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 判断本次主对话请求的末尾工具结果批次是否全部来自压缩边界的 `preserved_tail`。
  *
  * 根因：mid_turn / reactive / background compact 会用摘要替换对话前缀并保留末尾
@@ -157,6 +179,9 @@ export function shouldAllowDetachedToolContinuation(input: DetachedToolContinuat
     ) {
       return true;
     }
+  }
+  if (hasTrailingOutputTokenContinuation(batch, input.sourceEntries)) {
+    return true;
   }
   return isTrailingToolBatchPreservedTail(batch, input.sourceEntries);
 }

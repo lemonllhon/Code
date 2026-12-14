@@ -1338,6 +1338,7 @@ export async function* executeAeonChildStream(
     baseInstructions,
     dynamicTools,
     toolMetaMap,
+    toolChoiceNone = false,
     toolResults,
     conversationPrefixHash,
     outputSchema,
@@ -2018,8 +2019,11 @@ export async function* executeAeonChildStream(
       };
       yield { type: "attached", threadId };
 
-      const effectiveToolMetaMap =
-        toolMetaMap && toolMetaMap.size > 0 ? toolMetaMap : matchedPending.toolMetaMap;
+      const effectiveToolMetaMap = toolChoiceNone
+        ? new Map()
+        : toolMetaMap && toolMetaMap.size > 0
+          ? toolMetaMap
+          : matchedPending.toolMetaMap;
       const pump = pumpAttachStream({
         attachRes,
         attachCtl,

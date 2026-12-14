@@ -4,13 +4,20 @@ import {
   GIT_GLOBAL_VALUE_FLAGS,
   GIT_READONLY_SUBCOMMAND_POLICIES,
 } from "./bash-readonly-policy-commands.js";
+import {
+  isTrustedInWorkspaceGitDirChain,
+  type BashReadonlyRuntimeContext,
+} from "./bash-git-runtime-safety.js";
 import type { BashReadonlyCommandPolicy } from "./bash-readonly-policy-types.js";
 import { isArgvAllowedByPolicy } from "./bash-readonly-policy-argv-flags.js";
 
 const GIT_ATTACHED_DANGEROUS_SHORT_FLAGS = ["-c", "-C"];
 
-export function isGitReadOnlyCommand(argv: readonly string[]): boolean {
-  const normalized = normalizeGitArgv(argv);
+export function isGitReadOnlyCommand(
+  argv: readonly string[],
+  context?: BashReadonlyRuntimeContext,
+): boolean {
+  const normalized = normalizeGitArgv(argv, context);
   if (!normalized) return false;
 
   for (const [commandPrefix, policy] of sortedGitPolicies()) {
@@ -29,12 +36,26 @@ export function isGitReadOnlyCommand(argv: readonly string[]): boolean {
   return false;
 }
 
-function normalizeGitArgv(argv: readonly string[]): readonly string[] | undefined {
+function normalizeGitArgv(
+  argv: readonly string[],
+  context?: BashReadonlyRuntimeContext,
+): readonly string[] | undefined {
   const normalized = ["git"];
+  const cDirs: string[] = [];
   for (let index = 1; index < argv.length; index += 1) {
     const word = argv[index];
     if (!word) continue;
     if (GIT_GLOBAL_NO_VALUE_FLAGS.has(word)) continue;
+    if (word === "-C") {
+      const dir = argv[++index];
+      if (!dir) return undefined;
+      cDirs.push(dir);
+      continue;
+    }
+    if (word.startsWith("-C") && word.length > 2) {
+      cDirs.push(word.slice(2));
+      continue;
+    }
     if (hasDangerousGitGlobalOptionWord(word)) return undefined;
     if (GIT_GLOBAL_VALUE_FLAGS.has(word)) {
       index += 1;
@@ -42,6 +63,7 @@ function normalizeGitArgv(argv: readonly string[]): readonly string[] | undefine
       continue;
     }
     if (word.startsWith("-")) return undefined;
+    if (cDirs.length > 0 && !isTrustedInWorkspaceGitDirChain(cDirs, context)) return undefined;
     normalized.push(...argv.slice(index));
     return normalized;
   }
@@ -49,8 +71,39 @@ function normalizeGitArgv(argv: readonly string[]): readonly string[] | undefine
   return undefined;
 }
 
-export function hasDangerousGitGlobalOption(argv: readonly string[]): boolean {
-  return argv.some(hasDangerousGitGlobalOptionWord);
+export function hasDangerousGitGlobalOption(
+  argv: readonly string[],
+  context?: BashReadonlyRuntimeContext,
+): boolean {
+  const cDirs: string[] = [];
+  let inGlobalOptions = true;
+  for (let index = 1; index < argv.length; index += 1) {
+    const word = argv[index];
+    if (!word) continue;
+    if (inGlobalOptions) {
+      if (word === "-C") {
+        const dir = argv[++index];
+        if (!dir) return true;
+        cDirs.push(dir);
+        continue;
+      }
+      if (word.startsWith("-C") && word.length > 2) {
+        cDirs.push(word.slice(2));
+        continue;
+      }
+      if (GIT_GLOBAL_NO_VALUE_FLAGS.has(word)) continue;
+      if (GIT_GLOBAL_VALUE_FLAGS.has(word)) {
+        index += 1;
+        continue;
+      }
+      if (!word.startsWith("-")) {
+        inGlobalOptions = false;
+        continue;
+      }
+    }
+    if (hasDangerousGitGlobalOptionWord(word)) return true;
+  }
+  return cDirs.length > 0 && !isTrustedInWorkspaceGitDirChain(cDirs, context);
 }
 
 function hasDangerousGitGlobalOptionWord(word: string): boolean {

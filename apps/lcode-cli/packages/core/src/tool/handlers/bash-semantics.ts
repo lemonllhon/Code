@@ -50,9 +50,9 @@ export function isRuntimeReadOnlyBashCommand(
   let hasReadOnlyCommand = false;
 
   for (const commandPart of analysis.commands) {
-    if (hasKnownBashWriteOption(commandPart)) return false;
+    if (hasKnownBashWriteOption(commandPart, context)) return false;
 
-    const policyResult = evaluateBashReadonlyPolicy(commandPart);
+    const policyResult = evaluateBashReadonlyPolicy(commandPart, context);
     if (policyResult === false) return false;
     if (policyResult === true) {
       hasReadOnlyCommand = true;

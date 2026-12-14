@@ -904,8 +904,23 @@ process.stdin.on('data', (chunk) => {
   await writeFile(appFile, "<?php // app v2");
   await assert.rejects(targetEditFlight, { code: "source_changed" });
 
-  // 5. Negative control: explicit invalidate() during active query MUST still reject with source_changed
+  // 5. Sibling subagent Edit notifyFilesChanged([depFile]) during active query retries once and returns fresh dep-v4,
+  // while Edit notifyFilesChanged([appFile]) on the queried target itself still rejects with source_changed
   assert.equal((await queryApp()).hover?.text, "dep-v3");
+  const siblingNotifyFlight = queryApp();
+  await delay(15);
+  await writeFile(depFile, "dep-v4");
+  manager.notifyFilesChanged?.([depFile], root);
+  assert.equal((await siblingNotifyFlight).hover?.text, "dep-v4");
+
+  const selfNotifyFlight = queryApp();
+  await delay(15);
+  await writeFile(appFile, "<?php // app v3");
+  manager.notifyFilesChanged?.([appFile], root);
+  await assert.rejects(selfNotifyFlight, { code: "source_changed" });
+
+  // 6. Negative control: explicit invalidate() during active query MUST still reject with source_changed
+  assert.equal((await queryApp()).hover?.text, "dep-v4");
   const explicitInvFlight = queryApp();
   await delay(15);
   manager.invalidate(root);

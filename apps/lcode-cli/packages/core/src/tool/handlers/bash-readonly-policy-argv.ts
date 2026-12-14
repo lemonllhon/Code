@@ -1,4 +1,5 @@
 import type { BashCommandInvocation } from "./bash-command-parser.js";
+import type { BashReadonlyRuntimeContext } from "./bash-git-runtime-safety.js";
 import {
   READONLY_ALLOW_ANY_ARG_COMMANDS,
   READONLY_COMMAND_POLICIES,
@@ -24,6 +25,7 @@ import type { BashReadonlyCommandPolicy } from "./bash-readonly-policy-types.js"
 
 export function evaluateBashReadonlyPolicy(
   commandPart: BashCommandInvocation,
+  context?: BashReadonlyRuntimeContext,
 ): boolean | undefined {
   if (!areEnvAssignmentsAllowed(commandPart)) return false;
   if (!areRedirectsAllowed(commandPart)) return false;
@@ -31,7 +33,7 @@ export function evaluateBashReadonlyPolicy(
   const argv = stripSafeCommandWrappers(commandPart.argv);
   if (argv.length === 0) return false;
   if (argv.some(isUnsafeWindowsUncPath)) return false;
-  if (argv[0] === "git") return isGitReadOnlyCommand(argv);
+  if (argv[0] === "git") return isGitReadOnlyCommand(argv, context);
 
   const directArgvResult = evaluateDirectReadonlyArgv(argv);
   if (directArgvResult !== undefined) return directArgvResult;
@@ -52,13 +54,16 @@ export function evaluateBashReadonlyPolicy(
   return true;
 }
 
-export function hasKnownBashWriteOption(commandPart: BashCommandInvocation): boolean {
+export function hasKnownBashWriteOption(
+  commandPart: BashCommandInvocation,
+  context?: BashReadonlyRuntimeContext,
+): boolean {
   const argv = stripSafeCommandWrappers(commandPart.argv);
   const commandName = argv[0];
   if (commandName === "sed") return argv.some(isSedInPlaceOption);
   if (commandName === "find") return argv.some(isFindWriteOption);
   if (commandName === "tree") return treeArgvHasOutputOption(argv);
-  if (commandName === "git") return hasDangerousGitGlobalOption(argv);
+  if (commandName === "git") return hasDangerousGitGlobalOption(argv, context);
   return false;
 }
 

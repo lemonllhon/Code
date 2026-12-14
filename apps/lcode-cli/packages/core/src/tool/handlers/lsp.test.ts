@@ -456,3 +456,84 @@ test("LSP forwards explicitCharacter for symbol_name disambiguation in single an
     ],
   ]);
 });
+
+test("executor normalizes strict-decoding optional nulls, empty batch arrays, dummy diagnostics cursor, and sub-item compact", async () => {
+  const registry = createToolRegistry();
+  registerBuiltInTools(registry, { includeLsp: true });
+  const executor = createToolExecutor({
+    registry,
+    sessionId: "lsp-null-norm" as never,
+    getMode: () => "yolo",
+    permissionService: new PermissionService(),
+    emitEvent: async () => {},
+    getWorkingDirectory: () => process.cwd(),
+    getWorkspaceRoot: () => process.cwd(),
+    lspPort: {
+      async query(req) {
+        return {
+          operation: req.operation,
+          status: "empty",
+          ...(req.operation === "diagnostics"
+            ? { version: 1, diagnostics: [] }
+            : { locations: [] }),
+          truncated: false,
+          omitted: 0,
+          sourceHash: "a".repeat(64),
+        };
+      },
+      async queryBatch(req) {
+        return req.items.map((item) => ({
+          ok: true as const,
+          result: {
+            operation: item.operation,
+            status: "empty" as const,
+            locations: [],
+            truncated: false,
+            omitted: 0,
+            sourceHash: "a".repeat(64),
+          },
+        }));
+      },
+    },
+  });
+
+  // 1. diagnostics with dummy line:1 and symbol_name:null + additional_queries:[]
+  const diagRes = await executor.execute({
+    id: "diag-null",
+    name: "LSP",
+    input: {
+      operation: "diagnostics",
+      file_path: "a.ts",
+      line: 1,
+      character: null,
+      symbol_name: null,
+      query: null,
+      compact: true,
+      additional_queries: [],
+    },
+  });
+  assert.equal(diagRes.success, true, JSON.stringify(diagRes));
+
+  // 2. additional_queries item carrying redundant compact:true and character:null
+  const batchRes = await executor.execute({
+    id: "batch-item-compact",
+    name: "LSP",
+    input: {
+      operation: "findReferences",
+      file_path: "a.ts",
+      line: 10,
+      symbol_name: "foo",
+      compact: true,
+      additional_queries: [
+        {
+          operation: "findReferences",
+          line: 20,
+          character: null,
+          symbol_name: "bar",
+          compact: true,
+        },
+      ],
+    },
+  });
+  assert.equal(batchRes.success, true, JSON.stringify(batchRes));
+});

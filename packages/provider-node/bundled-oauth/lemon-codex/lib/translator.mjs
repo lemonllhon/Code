@@ -692,8 +692,18 @@ function isHostWritableOrExecTool(name) {
 }
 
 export function normalizeDynamicTools(rawTools, toolChoice) {
-  if (toolChoice === "none" || toolChoice?.type === "none") {
-    return { dynamicTools: [], toolChoiceHint: "", toolMetaMap: new Map(), aliasedPairs: [] };
+  if (
+    toolChoice === "none" ||
+    (toolChoice !== null && typeof toolChoice === "object" && toolChoice.type === "none")
+  ) {
+    return {
+      dynamicTools: [],
+      toolChoiceHint:
+        "Tool execution is disabled for this turn (tool_choice=none). Do NOT invoke any tools; respond directly in plain text.",
+      toolMetaMap: new Map(),
+      aliasedPairs: [],
+      toolChoiceNone: true,
+    };
   }
   const dynamicTools = [];
   const toolMetaMap = new Map(); // wireKey ("name" or "ns::name") -> { originalName, originalNamespace, kind: "function"|"custom" }
@@ -923,6 +933,7 @@ export function normalizeDynamicTools(rawTools, toolChoice) {
     toolChoiceHint: hintLines.join("\n\n"),
     toolMetaMap,
     aliasedPairs,
+    toolChoiceNone: false,
   };
 }
 
@@ -1609,7 +1620,7 @@ export function parseResponsesRequest(body, defaults = {}) {
   const previousResponseId =
     typeof body?.previous_response_id === "string" ? body.previous_response_id.trim() : "";
 
-  const { dynamicTools, toolChoiceHint, toolMetaMap } = normalizeDynamicTools(
+  const { dynamicTools, toolChoiceHint, toolMetaMap, toolChoiceNone } = normalizeDynamicTools(
     body?.tools,
     body?.tool_choice,
   );
@@ -1891,6 +1902,7 @@ export function parseResponsesRequest(body, defaults = {}) {
     developerInstructionsHash,
     dynamicTools,
     toolMetaMap,
+    toolChoiceNone,
     toolResults,
     inputItems,
     chainedInputItems,
@@ -1921,7 +1933,7 @@ export function parseChatRequest(body, defaults = {}) {
   const stream = body?.stream === true;
   const includeUsage = body?.stream_options?.include_usage !== false;
 
-  const { dynamicTools, toolChoiceHint, toolMetaMap } = normalizeDynamicTools(
+  const { dynamicTools, toolChoiceHint, toolMetaMap, toolChoiceNone } = normalizeDynamicTools(
     body?.tools,
     body?.tool_choice,
   );
@@ -2096,6 +2108,7 @@ export function parseChatRequest(body, defaults = {}) {
     developerInstructionsHash,
     dynamicTools,
     toolMetaMap,
+    toolChoiceNone,
     toolResults,
     inputItems,
     chainedInputItems: null,
@@ -2138,7 +2151,7 @@ export function parseAnthropicRequest(body, defaults = {}) {
   const modelContextWindow = resolveRequestContextWindow(model, defaults);
   const stream = body?.stream === true;
 
-  const { dynamicTools, toolChoiceHint, toolMetaMap } = normalizeDynamicTools(
+  const { dynamicTools, toolChoiceHint, toolMetaMap, toolChoiceNone } = normalizeDynamicTools(
     body?.tools,
     body?.tool_choice,
   );
@@ -2263,6 +2276,7 @@ export function parseAnthropicRequest(body, defaults = {}) {
     developerInstructionsHash,
     dynamicTools,
     toolMetaMap,
+    toolChoiceNone,
     toolResults,
     inputItems,
     chainedInputItems: null,
@@ -3056,6 +3070,7 @@ export async function executeProtocolRequest(
     developerInstructionsHash: parsed.developerInstructionsHash,
     dynamicTools: parsed.dynamicTools,
     toolMetaMap: parsed.toolMetaMap,
+    toolChoiceNone: parsed.toolChoiceNone === true,
     toolResults: parsed.toolResults,
     conversationPrefixHash: parsed.conversationPrefixHash,
     outputSchema: parsed.outputSchema,

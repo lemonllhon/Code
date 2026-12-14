@@ -416,3 +416,47 @@ test("Bash, BashBatch, and Git tools tag strictly read-only executions with read
     undefined,
   );
 });
+
+test("in-workspace git -C read-only commands are permitted in Bash and Plan-mode BashBatch while outside or unsafe -C is denied", async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), "LCode-Git-DashC-"));
+  t.after(() => rm(outer, { recursive: true, force: true }));
+  const ws = join(outer, "workspace");
+  const sub = join(ws, "packages", "sub");
+  const outside = join(outer, "outside");
+  await mkdir(sub, { recursive: true });
+  await mkdir(outside, { recursive: true });
+  await Promise.all(
+    ["objects", "refs"].map((child) => mkdir(join(ws, ".git", child), { recursive: true })),
+  );
+  await writeFile(join(ws, ".git", "HEAD"), "ref: refs/heads/main\n");
+  await Promise.all(
+    ["objects", "refs"].map((child) => mkdir(join(outside, ".git", child), { recursive: true })),
+  );
+  await writeFile(join(outside, ".git", "HEAD"), "ref: refs/heads/main\n");
+
+  const forwardWs = ws.replace(/\\/g, "/");
+  const forwardSub = sub.replace(/\\/g, "/");
+  const forwardOutside = outside.replace(/\\/g, "/");
+  const ctx = { workingDirectory: ws, workspaceRoot: ws };
+
+  for (const cmd of [
+    `git -C "${forwardWs}" rev-parse --short=8 HEAD`,
+    `git -C "${forwardSub}" status --short`,
+    `git -C . diff --stat`,
+  ]) {
+    assert.equal(isRuntimeReadOnlyBashCommand(cmd, ctx), true, `expected read-only: ${cmd}`);
+  }
+
+  for (const unsafeCmd of [
+    `git -C "${forwardOutside}" rev-parse HEAD`,
+    `git -C .. rev-parse HEAD`,
+    `git -C "${forwardWs}" commit -m "nope"`,
+    `git -c core.pager=cat -C "${forwardWs}" status`,
+  ]) {
+    assert.equal(
+      isRuntimeReadOnlyBashCommand(unsafeCmd, ctx),
+      false,
+      `expected denied: ${unsafeCmd}`,
+    );
+  }
+});
