@@ -101,6 +101,7 @@ export class LanguageConnection {
         server.id,
         Boolean(server.tsserverPath),
         Boolean(server.waitForRust),
+        Boolean(server.allowUnversionedPushDiagnostics && server.reuse === false),
         server.settings,
         prepared?.cleanup,
         onStderr,
@@ -122,6 +123,7 @@ export class LanguageConnection {
     private readonly serverId: string,
     readonly bundledTypeScript: boolean,
     private readonly rustStatusEnabled: boolean,
+    private readonly allowUnversionedPushDiagnostics: boolean,
     private readonly settings?: InstalledLspServer["settings"],
     private readonly cleanup?: () => Promise<void>,
     private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
@@ -286,7 +288,12 @@ export class LanguageConnection {
       if (!isRecord(doc) || typeof doc.uri !== "string" || typeof doc.version !== "number")
         throw protocolError();
       // 推断项目的辅助文档只参与语义计算，不能替换或关闭主文档的诊断订阅。
-      if (!this.analysis) this.analysis = new DocumentAnalysis(doc.uri, doc.version);
+      if (!this.analysis)
+        this.analysis = new DocumentAnalysis(
+          doc.uri,
+          doc.version,
+          this.allowUnversionedPushDiagnostics,
+        );
       else if (!this.bundledTypeScript || this.analysis.uri === doc.uri) throw protocolError();
     } else if (method === "textDocument/didClose") {
       const doc = isRecord(params) && params.textDocument;

@@ -62,9 +62,13 @@ export function resolveCursorPosition(
       at = current.indexOf(symbolName, at + 1)
     ) {
       loose.push(at);
-      const before = at > 0 ? current[at - 1]! : "";
-      const after = at + symbolName.length < current.length ? current[at + symbolName.length]! : "";
-      if (!/[\w$]/u.test(before) && !/[\w$]/u.test(after)) exact.push(at);
+      // 根因：JS 正则 \w 仅匹配 ASCII，导致中文/Unicode 复合标识符（如 中文值）的子串（值）被误判为独立标识符。
+      // 修复依据：使用 Unicode 标识符续接字符类 [\p{ID_Continue}$] 对前后切片做边界判定，兼顾代理对与非 ASCII 标识符。
+      const beforeIsIdent = at > 0 && /[\p{ID_Continue}$]$/u.test(current.slice(0, at));
+      const afterIsIdent =
+        at + symbolName.length < current.length &&
+        /^[\p{ID_Continue}$]/u.test(current.slice(at + symbolName.length));
+      if (!beforeIsIdent && !afterIsIdent) exact.push(at);
     }
     const candidates = exact.length ? exact : loose;
     if (!candidates.length) {

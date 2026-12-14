@@ -16,13 +16,21 @@ export function startProtocolResourceSampler(
   server: LCodeProtocolAgentServer,
   send: (message: LCodeProtocolNotification) => void,
   logger: Logger,
+  options?: Pick<
+    Parameters<typeof createLCodeProcessResourceSampler>[0],
+    "timer" | "readMonotonicTimeNs"
+  >,
 ): LCodeProcessResourceSampler | undefined {
   try {
     // 本地内存诊断日志：复用同一 60s 节拍，
     // 变化/心跳门控后才写一行，避免与消息流同频刷盘。
     const memoryDiagnosticsGate = createMemorySampleWriteGate();
+    let sampleSeq = 0;
     const sampler = createLCodeProcessResourceSampler({
+      timer: options?.timer,
+      readMonotonicTimeNs: options?.readMonotonicTimeNs,
       onSample: (sample, memoryUsage) => {
+        const seq = ++sampleSeq;
         send({
           method: lcodeProtocolNotifications.processResourceSample,
           params: sample,
@@ -30,7 +38,6 @@ export function startProtocolResourceSampler(
         // resident session TTL / 水位收敛借用资源采样节拍（60s）作兜底，不新增定时器；
         // sampler 对 onSample 已有异常兜底，单次 rebalance 失败不影响遥测上报。
         server.rebalanceResidentSessions();
-        void server.rebalanceExecdLifecycle().catch(() => undefined);
         try {
           // 同一节拍先做瞬态事件时间兜底淘汰，再采样，日志里的 eventRows 反映淘汰后的驻留量。
           server.pruneSessionEventStores();
@@ -38,25 +45,34 @@ export function startProtocolResourceSampler(
         } catch {
           // 兜底淘汰失败不影响资源上报与诊断日志。
         }
-        try {
-          const memorySample: MemorySample = {
-            role: "agent_node",
-            ...memoryUsageToSampleFields(memoryUsage),
-            counters: server.collectMemoryDiagnostics(),
-          };
-          const reason = memoryDiagnosticsGate.evaluate(memorySample, Date.now());
-          if (reason) {
-            const { role: _role, counters, ...memoryFields } = memorySample;
-            logger.info("Process memory sample", {
-              event: "lcode_protocol.process.memory_sample",
-              reason,
-              ...memoryFields,
-              counters,
-            });
-          }
-        } catch {
-          // 诊断日志失败只丢当前样本，不影响资源上报与 rebalance。
-        }
+        // 根因：此前异步触发 rebalanceExecdLifecycle 后立刻同步写 memory_sample，
+        // 导致 execd.lastKnownVfsBytes 滞后 1 个 60s 节拍。
+        // 修复依据：协议 processResourceSample 仍同步上报；本地 memory_sample 等待当拍有界治理刷新落定后再采集，并按 seq 防止跨拍乱序。
+        void server
+          .rebalanceExecdLifecycle()
+          .catch(() => undefined)
+          .finally(() => {
+            if (seq !== sampleSeq) return;
+            try {
+              const memorySample: MemorySample = {
+                role: "agent_node",
+                ...memoryUsageToSampleFields(memoryUsage),
+                counters: server.collectMemoryDiagnostics(),
+              };
+              const reason = memoryDiagnosticsGate.evaluate(memorySample, Date.now());
+              if (reason) {
+                const { role: _role, counters, ...memoryFields } = memorySample;
+                logger.info("Process memory sample", {
+                  event: "lcode_protocol.process.memory_sample",
+                  reason,
+                  ...memoryFields,
+                  counters,
+                });
+              }
+            } catch {
+              // 诊断日志失败只丢当前样本，不影响资源上报与 rebalance。
+            }
+          });
       },
     });
     sampler.start();

@@ -161,10 +161,15 @@ export function createLspSettings(
   }
 
   const inspectFlights = new Map<string, Promise<unknown>>();
-  // 根因：设置页重挂载或并发读取时每次都冷启动独立 Worker 跑 `--lsp-status`（约 300ms）。
-  // 修复依据：同 `(root, dataBaseDir)` 的在途只读探测共享单次飞行，探测结束后自动释放，不缓存陈旧配置。
-  function inspectSingleFlight(root: string, dataBaseDir: string): Promise<unknown> {
-    const key = `${pathKey(root)}\0${pathKey(dataBaseDir)}`;
+  let inspectGeneration = 0;
+  // 根因：单飞探测仅按 (root, dataBaseDir) 复用，写后并发读会搭便车拿到写前旧探测快照。
+  // 修复依据：写操作递增 inspectGeneration 并清空在途表，读路径携带起始代次隔离复用并复核。
+  const invalidateInspectFlights = () => {
+    inspectGeneration++;
+    inspectFlights.clear();
+  };
+  function inspectSingleFlight(root: string, dataBaseDir: string, gen: number): Promise<unknown> {
+    const key = `${pathKey(root)}\0${pathKey(dataBaseDir)}\0${gen}`;
     const existing = inspectFlights.get(key);
     if (existing) return existing;
     const flight = Promise.resolve()
@@ -247,8 +252,9 @@ export function createLspSettings(
       const { workspacePath } = lspSettingsTargetSchema.parse(target);
       const root = await localRoot(workspacePath);
       const path = getUserCliConfigPath();
+      const startGeneration = inspectGeneration;
       const initial = readLsp(await readConfigDocument(path));
-      const discovery = await inspectSingleFlight(root, resolveCliDataBaseDir())
+      const discovery = await inspectSingleFlight(root, resolveCliDataBaseDir(), startGeneration)
         .then((result) => lspStatusSchema.parse(result))
         .catch(() => null);
       // CLI 探测期间可能撤权或切换目标，不能把旧工作区的状态投影到当前页面。
@@ -261,6 +267,7 @@ export function createLspSettings(
       const source = config.servers === undefined ? "automatic" : "explicit";
       const current =
         discovery &&
+        startGeneration === inspectGeneration &&
         JSON.stringify(initial.disabledServers) === JSON.stringify(config.disabledServers) &&
         discovery.root === root &&
         discovery.trusted === trusted &&
@@ -325,6 +332,7 @@ export function createLspSettings(
             return { ...current, lspReloadToken: randomUUID() };
           });
           if (!written) return "conflict";
+          invalidateInspectFlights();
           connections?.notifyConfigChanged?.();
         });
       }
@@ -376,6 +384,7 @@ export function createLspSettings(
       });
       if (conflict) return "conflict";
       if (written) {
+        invalidateInspectFlights();
         if (kind === "enabled" || kind === "trusted") changed.fire();
         if (kind !== "autoFetchDependencies") connections?.notifyConfigChanged?.();
       }

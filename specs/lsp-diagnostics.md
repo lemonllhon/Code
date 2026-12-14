@@ -17,7 +17,7 @@
 
 1. 声明 `textDocument.diagnostic` 和 `publishDiagnostics.versionSupport`。服务声明 `diagnosticProvider` 时优先按请求 ID 拉取 `textDocument/diagnostic`，只传本文件和可选 `identifier`。不传旧 `resultId`，只接受 `kind: full` 的 `items`，不导出关联文档。
 2. 随包 `typescript-language-server` 的推送无版本，且 `didClose` 也会推送空数组。仅当本机适配器指定随包 TS SDK 且服务声明 `typescript.tsserverRequest` 时，用该扩展依次请求 `syntacticDiagnosticsSync`、`semanticDiagnosticsSync` 和 `suggestionDiagnosticsSync`。三次只读请求都在同一个 `didOpen` 与 `didClose` 之间，以请求 ID 关联；任何一项失败都不报告成功。仅允许固定命令和当前规范文件，工具输入、服务端请求及配置不能注入命令或参数。忽略无版本推送，既不靠首个通知也不靠固定延时。
-3. 其余服务只认当前文档的 `textDocument/publishDiagnostics` 通知，按目标平台文件 URI 等价性与严格相等的版本匹配。推送是替换而非追加；就绪检查期间到达的通知也能被消费。忽略其他文件、晚到、无版本或错误版本的通知。没有匹配通知时由请求期限报超时，不得当作空集。`didClose`、取消、连接故障都须释放等待者；新打开的文档不得复用旧结果。已有 Python 导航的分析就绪等待共用该通道。
+3. 其余服务只认当前文档的 `textDocument/publishDiagnostics` 通知，按目标平台文件 URI 等价性与严格相等的版本匹配。推送是替换而非追加；就绪检查期间到达的通知也能被消费。默认忽略其他文件、晚到、无版本或错误版本的通知；唯一受控例外是内置单次进程（`reuse: false`）的 Java/JDT LS（`allowUnversionedPushDiagnostics: true`），因其不向 `publishDiagnostics` 附带 `version` 字段，仅在单次新进程首次打开（`version === 1`）且推送未携带 `version` 时接收当前文档通知（仍严格拒绝任何错误显式版本、仍保留结束前的磁盘与代次复核）。没有匹配通知时由请求期限报超时，不得当作空集。`didClose`、取消、连接故障都须释放等待者；新打开的文档不得复用旧结果。已有 Python 导航的分析就绪等待共用该通道。
 4. `queryDiagnostics(connection, caps, uri, version, signal)` 返回共享 `LspResult`，不自行重试。取消、超时、断开、服务错误沿用导航请求错误通道；结构非法、拉取返回 `unchanged` 或范围倒置为 `malformed_response`。源文件或代次发生变化时由管理器拒绝交付。
 
 ## 输出与验收

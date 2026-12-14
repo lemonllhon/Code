@@ -19,6 +19,7 @@ import {
 import { commandAckSchema, V4_METHODS } from "@lcode/shared/lcode-protocol-v4";
 import type { LCodeApp } from "../app/types.js";
 import { ExecdLifecycleGovernor } from "./execd-lifecycle-governor.js";
+import { startProtocolResourceSampler } from "./resource-sampler.js";
 import {
   MIB,
   REJECT_COOLDOWN_TICKS,
@@ -511,4 +512,69 @@ test("ExecdLifecycleGovernor refreshes active VFS stats without waking cold buck
     (realGov.collectMemoryDiagnostics()["execd.lastKnownVfsBytes"] ?? 0) >= 4096,
     "real lcode-execd VFS bytes must be reflected in memory diagnostics after governor tick",
   );
+});
+
+test("startProtocolResourceSampler logs refreshed execd VFS bytes on the same tick without 60s lag", async () => {
+  let tickCallback: (() => void) | undefined;
+  let vfsBytes = 0;
+  const rebalanceDeferred = Promise.withResolvers<void>();
+  const sent: unknown[] = [];
+  const logged: Array<Record<string, unknown>> = [];
+  const fakeServer = {
+    rebalanceResidentSessions() {},
+    async rebalanceExecdLifecycle() {
+      await rebalanceDeferred.promise;
+      vfsBytes = 12_345;
+    },
+    pruneSessionEventStores() {
+      return 0;
+    },
+    pruneDetachedChildPublishers() {
+      return 0;
+    },
+    collectMemoryDiagnostics() {
+      return { "execd.live": 1, "execd.lastKnownVfsBytes": vfsBytes };
+    },
+  };
+  const fakeLogger = {
+    debug() {},
+    info(_msg: string, ctx?: Record<string, unknown>) {
+      if (ctx) logged.push(ctx);
+    },
+    warn() {},
+    error() {},
+  };
+  let monoNs = 1_000_000_000n;
+  const sampler = startProtocolResourceSampler(
+    fakeServer as never,
+    (msg) => sent.push(msg),
+    fakeLogger as never,
+    {
+      readMonotonicTimeNs: () => monoNs,
+      timer: {
+        setInterval(cb) {
+          tickCallback = cb;
+          return {};
+        },
+        clearInterval() {},
+      },
+    },
+  );
+  assert.ok(sampler && tickCallback);
+  monoNs += 60_000_000_000n;
+  tickCallback();
+  // processResourceSample sends synchronously before async rebalance completes
+  assert.equal(sent.length, 1);
+  assert.equal(logged.length, 0);
+  rebalanceDeferred.resolve();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0]?.event, "lcode_protocol.process.memory_sample");
+  assert.equal(
+    (logged[0]?.counters as Record<string, number> | undefined)?.["execd.lastKnownVfsBytes"],
+    12_345,
+    "memory_sample must capture post-rebalance VFS bytes on the same tick",
+  );
+  sampler.stop();
 });

@@ -61,8 +61,10 @@ export function LspPackageControls({
   if (packInstalled === undefined)
     return <p className="text-ui-sm text-foreground-subtle">{message("unknownPackage")}</p>;
   const singleSdkPack = id === "dart";
+  // 根因：系统 Dart SDK 与托管副本共存时仅按 managed 判断会误将系统 SDK 显示为托管。
+  // 修复依据：优先采信 CLI 上报的 sdkSource ("system" | "managed")，保留卸载冗余托管副本的入口与提示。
   const reusingSystemSdk = singleSdkPack
-    ? Boolean(packInstalled && !managed)
+    ? Boolean(packInstalled && (sdkSource ? sdkSource === "system" : !managed))
     : Boolean(sdkVersion && (sdkSource ? sdkSource === "system" : !managedSdk));
   const actions: (keyof typeof icons)[] = [];
   if (!packInstalled && !managed) actions.push("install");
@@ -101,7 +103,17 @@ export function LspPackageControls({
         <span>
           {pack}
           {packInstalled
-            ? ` · ${message(managed ? "managed" : singleSdkPack ? "systemSdk" : "external")}`
+            ? ` · ${message(
+                singleSdkPack
+                  ? reusingSystemSdk
+                    ? "systemSdk"
+                    : managed
+                      ? "managed"
+                      : "external"
+                  : managed
+                    ? "managed"
+                    : "external",
+              )}`
             : null}
         </span>
         <span>
@@ -110,14 +122,14 @@ export function LspPackageControls({
             (singleSdkPack && packInstalled ? message("available") : message("missingSdk"))}
           {!singleSdkPack && sdkVersion
             ? ` · ${message(reusingSystemSdk ? "systemSdk" : "managedSdkLabel")}`
-            : singleSdkPack && packInstalled && managed
+            : singleSdkPack && packInstalled && !reusingSystemSdk && managed
               ? ` · ${message("managedSdkLabel")}`
               : null}
         </span>
       </div>
       {!sdkVersion && !(singleSdkPack && packInstalled) ? (
         <p>{message("dependencySource")}</p>
-      ) : !singleSdkPack && reusingSystemSdk && managedSdk ? (
+      ) : reusingSystemSdk && (singleSdkPack ? managed : managedSdk) ? (
         <p>{message("redundantManagedSdkHint")}</p>
       ) : null}
       {actions.length ? (

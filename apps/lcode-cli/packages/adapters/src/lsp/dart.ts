@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access, open, readFile, realpath, stat } from "node:fs/promises";
-import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { InstalledLspServer } from "./server.js";
 
 const windows = process.platform === "win32";
@@ -122,22 +122,42 @@ function createDartServer(command: string): InstalledLspServer {
   };
 }
 
+async function isManagedDartCommand(packsRoot: string, command: string): Promise<boolean> {
+  if (!localPath(packsRoot)) return false;
+  const managedRoot = join(packsRoot, "dart", "dart");
+  const canonicalRoot = await realpath(managedRoot).catch(() => managedRoot);
+  const rel = relative(
+    windows ? canonicalRoot.toLowerCase() : canonicalRoot,
+    windows ? command.toLowerCase() : command,
+  );
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+
 export async function probeDartServer(
   packsRoot: string,
   env: NodeJS.ProcessEnv,
 ): Promise<{
-  status: { id: "dart"; packInstalled: boolean; sdkVersion?: string };
+  status: {
+    id: "dart";
+    packInstalled: boolean;
+    sdkVersion?: string;
+    sdkSource?: "system" | "managed";
+  };
   server: InstalledLspServer | undefined;
 }> {
   for (const dir of candidates(env, packsRoot)) {
     const command = await sdkCommand(dir).catch(() => undefined);
     if (!command) continue;
     const sdkVersion = await dartSdkVersion(command);
+    // 根因：系统 Dart SDK 与托管副本共存时未上报 sdkSource，导致界面按 managed 布尔值误标系统 SDK 为托管。
+    // 修复依据：与 jdtls/csharp-ls 保持一致，依据真实命中路径输出 sdkSource ("managed" | "system")。
+    const sdkSource = (await isManagedDartCommand(packsRoot, command)) ? "managed" : "system";
     return {
       status: {
         id: "dart" as const,
         packInstalled: true,
         ...(sdkVersion ? { sdkVersion } : {}),
+        sdkSource,
       },
       server: createDartServer(command),
     };

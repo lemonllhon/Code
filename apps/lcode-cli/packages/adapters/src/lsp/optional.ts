@@ -96,6 +96,7 @@ function javaServer(
     extensions: { ".java": "java" },
     heavy: true,
     reuse: false,
+    allowUnversionedPushDiagnostics: true,
     settings,
     environment: { JAVA_HOME: jdk.base },
     initializationOptions: { settings },

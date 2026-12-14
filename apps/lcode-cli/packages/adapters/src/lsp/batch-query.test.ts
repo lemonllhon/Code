@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { LspLifecycleEvent, LspQueryExecutionMeta } from "@lcode/contracts";
+import { resolveCursorPosition } from "./documents.js";
 import { createLspManager } from "./index.js";
 import { createLiveLsp } from "./live.js";
 
@@ -229,4 +231,157 @@ test("queryBatch spawns reuse:false server only once for all items and emits std
   assert.ok(stderrEvent && stderrEvent.type === "stderr");
   assert.equal(stderrEvent.serverId, "oneshot");
   assert.match(stderrEvent.stderr, /simulated fatal stderr/);
+});
+
+test("queryBatch rejects stale generation invalidated during reuse:false disconnect or queue wait", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-batch-gen-")));
+  const entry = join(root, "fixture.cjs");
+  const filePath = join(root, "sample.ts");
+  await writeFile(entry, batchFixture);
+  await writeFile(filePath, "export const alpha = 1;\n");
+
+  let onDisconnect = () => {};
+  let metaCalls = 0;
+  const manager = createLspManager(
+    [
+      {
+        id: "oneshot",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+        reuse: false,
+      },
+    ],
+    undefined,
+    undefined,
+    () => () => onDisconnect(),
+  );
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  // Invalidate + mutate file inside the reuse:false disconnect callback: batch MUST reject with source_changed
+  onDisconnect = () => {
+    manager.invalidate(root);
+  };
+  await assert.rejects(
+    () =>
+      manager.queryBatch!(
+        {
+          workspaceRoot: root,
+          filePath,
+          includeSourceHash: true,
+          items: [
+            { operation: "hover", position: { line: 0, character: 13 } },
+            { operation: "findReferences", position: { line: 0, character: 13 } },
+          ],
+        },
+        {
+          onMeta: () => {
+            metaCalls++;
+          },
+        },
+      ),
+    { code: "source_changed" },
+  );
+  assert.equal(metaCalls, 0, "stale rejected batch must not emit completion metadata");
+
+  // Clean subsequent batch without invalidation succeeds
+  onDisconnect = () => {};
+  const okRes = await manager.queryBatch!({
+    workspaceRoot: root,
+    filePath,
+    includeSourceHash: true,
+    items: [
+      { operation: "hover", position: { line: 0, character: 13 } },
+      { operation: "goToDefinition", position: { line: 0, character: 13 } },
+    ],
+  });
+  assert.equal(
+    okRes.every((o) => o.ok),
+    true,
+  );
+});
+
+test("resolveCursorPosition respects Unicode identifier boundaries for CJK and Greek symbolName", () => {
+  const line = 'const 中文值 = 1; const 值 = "right"; const αβ = 1; const β = 2;';
+  const zh = resolveCursorPosition(line, { line: 0, character: 0 }, "值");
+  assert.equal(zh.character, line.indexOf('值 = "right"'));
+  const greek = resolveCursorPosition(line, { line: 0, character: 0 }, "β");
+  assert.equal(greek.character, line.indexOf("β = 2"));
+});
+
+test("configless TS inferred project handles goToImplementation, workspaceSymbol, and order-independent queryBatch", async (t) => {
+  const require = createRequire(new URL("../../../cli/package.json", import.meta.url));
+  const tsServer = {
+    id: "typescript",
+    command: process.execPath,
+    args: [require.resolve("typescript-language-server/lib/cli.mjs"), "--stdio"],
+    tsserverPath: require.resolve("lcode-typescript-sdk/lib/tsserver.js"),
+    extensions: { ".ts": "typescript" },
+  };
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-inferred-batch-")));
+  const ifacePath = join(root, "iface.ts");
+  await writeFile(ifacePath, "export interface Writer { save(): void; }\n");
+  await writeFile(
+    join(root, "impl.ts"),
+    'import { Writer } from "./iface";\nexport class TextWriter implements Writer { save() {} }\nexport function SiblingOnlyTest() {}\n',
+  );
+  const manager = createLspManager([tsServer]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const implItem = {
+    operation: "goToImplementation" as const,
+    position: { line: 0, character: 0 },
+    symbolName: "save",
+  };
+  const wsItem = {
+    operation: "workspaceSymbol" as const,
+    position: { line: 0, character: 0 },
+    query: "SiblingOnlyTest",
+  };
+  const impactItem = {
+    operation: "impact" as const,
+    position: { line: 0, character: 0 },
+    symbolName: "save",
+  };
+
+  const singleImpl = await manager.query({ workspaceRoot: root, filePath: ifacePath, ...implItem });
+  assert.equal(singleImpl.status, "ok");
+  assert.equal(singleImpl.locations?.[0]?.file_path, "impl.ts");
+
+  const singleWs = await manager.query({ workspaceRoot: root, filePath: ifacePath, ...wsItem });
+  assert.equal(singleWs.status, "ok");
+  assert.equal(singleWs.locations?.[0]?.name, "SiblingOnlyTest");
+
+  const orderA = await manager.queryBatch!({
+    workspaceRoot: root,
+    filePath: ifacePath,
+    items: [implItem, wsItem, impactItem],
+  });
+  const orderB = await manager.queryBatch!({
+    workspaceRoot: root,
+    filePath: ifacePath,
+    items: [impactItem, implItem, wsItem],
+  });
+  assert.deepEqual(
+    orderA.map((o) => (o.ok ? [o.result.operation, o.result.status] : [o.code])),
+    [
+      ["goToImplementation", "ok"],
+      ["workspaceSymbol", "ok"],
+      ["impact", "ok"],
+    ],
+  );
+  assert.deepEqual(
+    orderB.map((o) => (o.ok ? [o.result.operation, o.result.status] : [o.code])),
+    [
+      ["impact", "ok"],
+      ["goToImplementation", "ok"],
+      ["workspaceSymbol", "ok"],
+    ],
+  );
 });

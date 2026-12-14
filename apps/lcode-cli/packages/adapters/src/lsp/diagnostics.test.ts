@@ -193,7 +193,12 @@ process.stdin.on("data", chunk => {
   }
 });`;
 
-async function fixture(t: TestContext, bundledTypeScript = false, waitForRust = false) {
+async function fixture(
+  t: TestContext,
+  bundledTypeScript = false,
+  waitForRust = false,
+  options?: { allowUnversionedPushDiagnostics?: boolean; reuse?: boolean },
+) {
   const deadline = AbortSignal.timeout(6000);
   const connection = await LanguageConnection.start(
     {
@@ -202,6 +207,10 @@ async function fixture(t: TestContext, bundledTypeScript = false, waitForRust = 
       args: ["-e", server],
       waitForRust,
       ...(bundledTypeScript ? { tsserverPath: "fixture" } : {}),
+      ...(options?.allowUnversionedPushDiagnostics
+        ? { allowUnversionedPushDiagnostics: true }
+        : {}),
+      ...(options?.reuse !== undefined ? { reuse: options.reuse } : {}),
       extensions: { ".ts": "typescript" },
     },
     tmpdir(),
@@ -364,4 +373,32 @@ test("a silent push server times out and didClose rejects an outstanding waiter"
   close();
   await assert.rejects(pending, { code: "protocol_error" });
   assert.equal(getEventListeners(deadline, "abort").length, 0);
+});
+
+test("allowUnversionedPushDiagnostics accepts versionless publishDiagnostics only for reuse:false version 1", async (t) => {
+  // Single-shot server (e.g. JDT LS): accepts versionless push at version 1, still rejects wrong explicit version
+  const oneshot = await fixture(t, false, false, {
+    allowUnversionedPushDiagnostics: true,
+    reuse: false,
+  });
+  oneshot.open(1);
+  await oneshot.publish({ uri, version: 2, diagnostics: [] });
+  await oneshot.publish({ uri, diagnostics: [item] });
+  const ok = await queryDiagnostics(oneshot.connection, {}, uri, 1, oneshot.deadline);
+  assert.equal(ok.status, "ok");
+  assert.equal(ok.diagnostics?.[0]?.code, "2322");
+  oneshot.close();
+
+  // Reusable server ignores allowUnversionedPushDiagnostics so stale versionless pushes never settle
+  const reusable = await fixture(t, false, false, {
+    allowUnversionedPushDiagnostics: true,
+    reuse: true,
+  });
+  reusable.open(1);
+  const controller = new AbortController();
+  const pending = queryDiagnostics(reusable.connection, {}, uri, 1, controller.signal);
+  await reusable.publish({ uri, diagnostics: [item] });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  reusable.close();
 });

@@ -71,10 +71,33 @@ test("automatic dependency downloads require global opt-in, never a renderer-sel
     assert.ok(!lspSettingsSnapshotSchema.safeParse({ ...snapshot, ...extra }).success);
 });
 
-test("Dart has a managed switch but no install or executable override", () => {
-  const target = { workspacePath: "/repo", root: "/repo", id: "dart" };
-  assert.ok(lspSettingsChangeSchema.safeParse({ ...target, kind: "server", value: false }).success);
+test("Dart is an optional managed package while built-in servers reject package actions and executable overrides", () => {
+  const dart = { workspacePath: "/repo", root: "/repo", id: "dart" };
+  assert.ok(lspSettingsChangeSchema.safeParse({ ...dart, kind: "server", value: false }).success);
+  for (const action of ["install", "update", "uninstall"]) {
+    assert.ok(lspSettingsChangeSchema.safeParse({ ...dart, kind: "package", action }).success);
+  }
   assert.ok(
-    !lspSettingsChangeSchema.safeParse({ ...target, kind: "package", action: "install" }).success,
+    lspSettingsChangeSchema.safeParse({
+      ...dart,
+      kind: "package",
+      action: "import",
+      directory: "/offline/dart",
+    }).success,
   );
+  for (const extra of [{ command: "dart" }, { args: [] }, { url: "https://example.invalid" }]) {
+    assert.ok(
+      !lspSettingsChangeSchema.safeParse({ ...dart, kind: "package", action: "install", ...extra })
+        .success,
+    );
+  }
+  for (const builtIn of ["typescript", "react"]) {
+    const target = { workspacePath: "/repo", root: "/repo", id: builtIn };
+    assert.ok(
+      lspSettingsChangeSchema.safeParse({ ...target, kind: "server", value: false }).success,
+    );
+    assert.ok(
+      !lspSettingsChangeSchema.safeParse({ ...target, kind: "package", action: "install" }).success,
+    );
+  }
 });

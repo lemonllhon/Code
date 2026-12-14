@@ -201,7 +201,12 @@ test("createLspLifecycleLogger and V4 telemetry normalizer preserve structured L
   assert.ok(onLifecycle);
   onLifecycle({ type: "started", serverId: "typescript", initDurationMs: 420, reuse: true });
   onLifecycle({ type: "evicted", serverId: "typescript", reason: "idle" });
-  onLifecycle({ type: "stderr", serverId: "typescript", code: "server_exited", stderr: "boom" });
+  onLifecycle({
+    type: "stderr",
+    serverId: "typescript",
+    code: "server_exited",
+    stderr: "fatal at /opt/private/repo/app.ts and file:///C:/Users/secret/a.ts --flag=1",
+  });
   assert.deepEqual(
     logs.map((l) => [l.level, l.ctx.event, l.ctx.serverId]),
     [
@@ -210,6 +215,10 @@ test("createLspLifecycleLogger and V4 telemetry normalizer preserve structured L
       ["warn", "lsp.server.stderr", "typescript"],
     ],
   );
+  const stderrLog = String(logs[2]?.ctx.stderr ?? "");
+  assert.doesNotMatch(stderrLog, /private|secret|file:\/\//u);
+  assert.match(stderrLog, /\[path redacted\]/);
+  assert.match(stderrLog, /--flag=1/);
 
   const state = { toolNameByCall: new BoundedValueMap<string>() };
   const baseContext = {

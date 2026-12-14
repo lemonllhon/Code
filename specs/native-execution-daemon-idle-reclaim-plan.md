@@ -121,7 +121,7 @@ stateDiagram-v2
 ### 3.4 多维动态压力、睡眠保护与防抖退避
 
 - **采样驱动与睡眠漂移保护**：
-  - 协议模式复用 `resource-sampler.ts` 60s 节拍（在 `rebalanceResidentSessions()` 之后运行）；独立非协议模式仅在存在存活 `execd` 时挂载单个 `unref()` 60s 定时器，全冷后自动卸载。
+  - 协议模式复用 `resource-sampler.ts` 60s 节拍（在 `rebalanceResidentSessions()` 之后运行，`processResourceSample` 协议上报保持同步即时发出，本地 `lcode_protocol.process.memory_sample` 诊断日志等待当拍有界 `rebalanceExecdLifecycle()` 落定后再读取 `collectMemoryDiagnostics()` 并按采样序号防乱序，消除 1 拍 60s 的观察滞后）；独立非协议模式仅在存在存活 `execd` 时挂载单个 `unref()` 60s 定时器，全冷后自动卸载。
   - **活跃桶轻量 VFS 统计同步**：治理器每拍评估前，仅针对已处于运行态且自上次同步后 `(generation, activitySeq)` 发生变化的非 `parking` 句柄，以有界超时（`250 ms`）并发调用 `refreshStats()`（底层 `ExecdClient.stats()` 严格守卫 `!isRunning() || parking || closing`，绝不唤醒冷态/休眠进程，且不递增 `activitySeq`、不重置空闲计时），使 `lastKnownVfsBytes`、`lastKnownCachedFiles`、`lastKnownCachedTrees`、`lastKnownCachedOutlines` 在活跃期实时反映真实缓存水位，从而让 `totalVfsBytes > 192 MiB` 压力档位与 `warmthFactor` 缓存热度加权切实生效；进程退出时统一将四项缓存快照归零。
   - 当相邻两拍墙上时钟跨度 `> 180_000 ms` 时判定为系统休眠/挂起恢复，激活 **3 分钟 `Resume Grace`**（期间暂停常规空闲 L2/L3 回收，仅在 `Critical` 内存压力下允许 L1 软瘦身）。
 - **三档压力水位（复用 `readRuntimeMemorySnapshot` 含 Linux cgroup v1/v2）**：

@@ -8,9 +8,9 @@ import type {
   LspQueryExecutionMeta,
 } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
-import { runBatchOnSlot, runSingleOnSlot } from "./batch-query.js";
+import { runBatchOnSlot, runSingleOnSlot, type BatchSlotRunResult } from "./batch-query.js";
 import { LanguageConnection } from "./connection.js";
-import { LspError, readSource } from "./documents.js";
+import { LspError } from "./documents.js";
 import { initialize } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
 
@@ -48,8 +48,8 @@ type BatchJob = {
   request: LspBatchQuery;
   serverId: string;
   signal: AbortSignal;
-  onMeta?: (meta: LspQueryExecutionMeta) => void;
-  resolve: (value: LspBatchItemOutcome[]) => void;
+  expectedGeneration: number;
+  resolve: (value: BatchSlotRunResult) => void;
   reject: (error: unknown) => void;
   abort: () => void;
 };
@@ -171,6 +171,9 @@ export class ServerSlot {
     const signal = this.buildJobSignal(external);
     signal.throwIfAborted();
     this.prepareEnqueue();
+    // 根因：reuse: false 在 finally disconnect("closed") 期间触发 invalidate 时，queryBatch 此前未做终态代次复核，会交付过期结果。
+    // 修复依据：与单查对齐，在 prepareEnqueue 后捕获代次并在 disconnect 完成后的 resolve 阶段复核，过期即拒绝且不触发 onMeta。
+    const generation = this.generation;
     this.waiterCount++;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -185,9 +188,14 @@ export class ServerSlot {
         request,
         serverId,
         signal,
-        onMeta,
-        resolve: (value) => {
-          if (release()) resolve(value);
+        expectedGeneration: generation,
+        resolve: ({ outcomes, meta }) => {
+          if (!release()) return;
+          if (generation !== this.generation) reject(lspChangedError());
+          else {
+            onMeta?.(meta);
+            resolve(outcomes);
+          }
         },
         reject: (error) => {
           if (release()) reject(error);
@@ -281,7 +289,7 @@ export class ServerSlot {
       })
       .then(
         (value) => {
-          if (job.kind === "batch") job.resolve(value as LspBatchItemOutcome[]);
+          if (job.kind === "batch") job.resolve(value as BatchSlotRunResult);
           else job.resolve(value as LspResult);
         },
         (error) => job.reject(error),
@@ -300,7 +308,6 @@ export class ServerSlot {
       nextVersion: () => ++this.version,
       ensureConnection: this.ensureConnection.bind(this),
       disconnect: this.disconnect.bind(this),
-      validateSource: this.validateSource.bind(this),
     };
   }
 
@@ -348,21 +355,6 @@ export class ServerSlot {
       }),
     );
     return this.connection;
-  }
-
-  private async validateSource(
-    request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
-    source: Awaited<ReturnType<typeof readSource>>,
-    generation: number,
-    signal: AbortSignal,
-  ) {
-    const latest = await readSource(request, signal, this.trustedRoot).catch(() => {
-      signal.throwIfAborted();
-      throw lspChangedError();
-    });
-    signal.throwIfAborted();
-    if (generation !== this.generation || latest.uri !== source.uri || latest.text !== source.text)
-      throw lspChangedError();
   }
 
   private async disconnect(reason?: EvictReason) {

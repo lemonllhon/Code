@@ -605,3 +605,59 @@ test("LSP discovery only accepts a bounded result for the same profile and canon
     assert.equal((await read()).servers, null);
   }
 });
+
+test("getLspSettings invalidates in-flight single-flight probe on concurrent updateLspSettings", async (t) => {
+  const { settings, target, service } = await fixture(t);
+  await service.updateLspSettings({ ...target, kind: "enabled", value: true });
+  await service.updateLspSettings({ ...target, kind: "trusted", value: true });
+
+  let probes = 0;
+  const firstStarted = Promise.withResolvers<void>();
+  const releaseFirst = Promise.withResolvers<void>();
+  const live = createLspSettings(
+    async () => settings,
+    async (root) => {
+      const n = ++probes;
+      if (n === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+        return {
+          root,
+          enabled: true,
+          trusted: true,
+          source: "automatic",
+          servers: [{ id: "typescript", status: "available", switchedOff: false }],
+        };
+      }
+      return {
+        root,
+        enabled: true,
+        trusted: true,
+        source: "automatic",
+        servers: [{ id: "typescript", status: "disabled", switchedOff: true }],
+      };
+    },
+  );
+  t.after(() => live.dispose());
+
+  const oldRead = live.getLspSettings({ workspacePath: target.workspacePath });
+  await firstStarted.promise;
+  const updateResult = await live.updateLspSettings({
+    ...target,
+    kind: "server",
+    id: "typescript",
+    value: false,
+  });
+  assert.equal(updateResult, undefined);
+  // Post-write read must NOT join the pre-write in-flight probe
+  const postWriteRead = live.getLspSettings({ workspacePath: target.workspacePath });
+  releaseFirst.resolve();
+  const [before, after] = await Promise.all([oldRead, postWriteRead]);
+  assert.equal(probes, 2);
+  assert.equal(before.servers, null, "pre-write probe must not leak stale status");
+  assert.deepEqual(after.servers?.[0], {
+    id: "typescript",
+    status: "disabled",
+    switchedOff: true,
+  });
+});

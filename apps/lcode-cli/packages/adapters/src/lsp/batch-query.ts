@@ -11,7 +11,9 @@ import type { LanguageConnection } from "./connection.js";
 import { LspError, readSource, resolveCursorPosition } from "./documents.js";
 import {
   createOpenedDocumentSession,
+  ensureInferredProject,
   executeOpenedQuery,
+  needsInferredProject,
   queryDocument,
   REQUEST_MS,
   type OpenedSource,
@@ -44,12 +46,28 @@ export interface BatchSlotContext {
     signal: AbortSignal,
   ) => Promise<LanguageConnection>;
   readonly disconnect: (reason: "invalidated") => Promise<void>;
-  readonly validateSource: (
-    request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
-    source: Awaited<ReturnType<typeof readSource>>,
-    generation: number,
-    signal: AbortSignal,
-  ) => Promise<void>;
+}
+
+async function validateSource(
+  slot: BatchSlotContext,
+  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
+  source: Awaited<ReturnType<typeof readSource>>,
+  generation: number,
+  signal: AbortSignal,
+) {
+  const changed = () =>
+    new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+  const latest = await readSource(request, signal, slot.trustedRoot).catch(() => {
+    signal.throwIfAborted();
+    throw changed();
+  });
+  signal.throwIfAborted();
+  if (
+    generation !== slot.getGeneration() ||
+    latest.uri !== source.uri ||
+    latest.text !== source.text
+  )
+    throw changed();
 }
 
 /**
@@ -77,6 +95,17 @@ export async function queryDocumentBatch(
   let tainted = false;
 
   try {
+    // 根因：同文件批查中若某项按序才触发推断项目，排在其前的操作看不到未打开同级文件，导致结果依赖子项顺序。
+    // 修复依据：只要切片内任一操作需要无配置推断项目，即在逐项执行前统一打开一次辅助文档，消除顺序敏感性。
+    if (
+      request.items.slice(startIndex).some((item) => needsInferredProject(server, item.operation))
+    ) {
+      await ensureInferredProject(
+        session,
+        source,
+        AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+      );
+    }
     for (let i = startIndex; i < request.items.length; i++) {
       signal.throwIfAborted();
       const item = request.items[i]!;
@@ -177,7 +206,7 @@ export async function runSingleOnSlot(
         slot.nextVersion(),
         signal,
       );
-      await slot.validateSource(request, source, generation, signal);
+      await validateSource(slot, request, source, generation, signal);
       onMeta?.({ serverId, reused: reused && attempt === 0, batchMode: "single" });
       return { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") };
     } catch (error) {
@@ -198,9 +227,14 @@ export async function runSingleOnSlot(
       )
         throw error;
       // 只读恢复也必须绑定原文件版本与实例代次，不能沿用切换后的目标。
-      await slot.validateSource(request, source, generation, signal);
+      await validateSource(slot, request, source, generation, signal);
     }
   }
+}
+
+export interface BatchSlotRunResult {
+  outcomes: LspBatchItemOutcome[];
+  meta: LspQueryExecutionMeta;
 }
 
 export async function runBatchOnSlot(
@@ -209,11 +243,18 @@ export async function runBatchOnSlot(
     request: LspBatchQuery;
     serverId: string;
     signal: AbortSignal;
-    onMeta?: (meta: LspQueryExecutionMeta) => void;
+    expectedGeneration: number;
   },
-): Promise<LspBatchItemOutcome[]> {
-  const { request, serverId, signal, onMeta } = params;
-  const generation = slot.getGeneration();
+): Promise<BatchSlotRunResult> {
+  const { request, serverId, signal, expectedGeneration: generation } = params;
+  // 根因：排队期间若槽位已被 invalidate，继续沿用最新代次执行会让旧调用方读到切换后的文件或逃逸失权校验。
+  // 修复依据：入队时捕获代次，执行前与执行中均严格对齐，与单查保持一致。
+  if (generation !== slot.getGeneration()) {
+    throw new LspError(
+      "source_changed",
+      "The workspace changed during navigation. Read the file again.",
+    );
+  }
   const baseReadRequest = {
     workspaceRoot: request.workspaceRoot,
     filePath: request.filePath,
@@ -282,10 +323,12 @@ export async function runBatchOnSlot(
       )
         throw error;
       attempt++;
-      await slot.validateSource(baseReadRequest, source, generation, signal);
+      await validateSource(slot, baseReadRequest, source, generation, signal);
     }
   }
-  await slot.validateSource(baseReadRequest, source, generation, signal);
-  onMeta?.({ serverId, reused: initiallyReused && attempt === 0, batchMode: "shared-open" });
-  return outcomes;
+  await validateSource(slot, baseReadRequest, source, generation, signal);
+  return {
+    outcomes,
+    meta: { serverId, reused: initiallyReused && attempt === 0, batchMode: "shared-open" },
+  };
 }

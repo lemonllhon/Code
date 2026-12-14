@@ -115,6 +115,7 @@ test("Dart follows exact user trust, automatic switches, reload and explicit rep
   assert.deepEqual(await status(), {
     id: "dart",
     packInstalled: true,
+    sdkSource: "system",
     switchedOff: false,
     status: "available",
   });
@@ -135,6 +136,7 @@ test("Dart follows exact user trust, automatic switches, reload and explicit rep
   assert.deepEqual(await status(), {
     id: "dart",
     packInstalled: true,
+    sdkSource: "system",
     switchedOff: true,
     status: "disabled",
   });
@@ -162,13 +164,14 @@ test("Dart probes FVM, Scoop and managed LCode SDK fallback and extracts valid S
     id: "dart",
     packInstalled: true,
     sdkVersion: "3.14.3",
+    sdkSource: "managed",
   });
 
   const fvmCmd = await fakeSdk(fvmSdk);
   await file(join(fvmSdk, "version"), "9".repeat(70));
   const fromFvm = await probeDartServer(packs, { USERPROFILE: home, HOME: home });
   assert.equal(fromFvm.server?.command, fvmCmd);
-  assert.deepEqual(fromFvm.status, { id: "dart", packInstalled: true });
+  assert.deepEqual(fromFvm.status, { id: "dart", packInstalled: true, sdkSource: "system" });
 
   const explicitCmd = await fakeSdk(sdk);
   await file(join(sdk, "version"), "3.15.0-stable");
@@ -179,6 +182,7 @@ test("Dart probes FVM, Scoop and managed LCode SDK fallback and extracts valid S
   });
   assert.equal(fromExplicit.server?.command, explicitCmd);
   assert.equal(fromExplicit.status.sdkVersion, "3.15.0-stable");
+  assert.equal(fromExplicit.status.sdkSource, "system");
 });
 
 const analyzer = String.raw`

@@ -16,6 +16,8 @@ export interface InstalledLspServer extends LspServer {
     cleanup: () => Promise<void>;
   }>;
   waitForRust?: boolean;
+  /** 仅限内置单次进程（reuse: false）且不向 publishDiagnostics 附带 version 的服务（如 JDT LS）。 */
+  allowUnversionedPushDiagnostics?: boolean;
   heavy?: boolean;
   projectRootMode?: "rust" | "go" | "clangd";
 }

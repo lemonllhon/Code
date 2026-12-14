@@ -18,6 +18,13 @@ import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
 const INITIALIZE_MS = 15_000;
 export const REQUEST_MS = 30_000;
+const INFERRED_PROJECT_OPS = new Set<LspQuery["operation"]>([
+  "findReferences",
+  "impact",
+  "incomingCalls",
+  "goToImplementation",
+  "workspaceSymbol",
+]);
 const operations = {
   goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
   goToTypeDefinition: {
@@ -147,13 +154,34 @@ export function createOpenedDocumentSession(
   };
 }
 
+export function needsInferredProject(
+  server: InstalledLspServer,
+  operation: LspQuery["operation"],
+): boolean {
+  return Boolean(server.tsserverPath) && INFERRED_PROJECT_OPS.has(operation);
+}
+
+export async function ensureInferredProject(
+  session: OpenedDocumentSession,
+  source: OpenedSource,
+  deadline: AbortSignal,
+): Promise<void> {
+  if (session.inferredChecked) return;
+  const { connection, server, version, opened } = session;
+  session.inferredCoverage = await openInferredProject(server, source, deadline, (document) => {
+    connection.notify("textDocument/didOpen", { textDocument: { ...document, version } });
+    opened.push(document.uri);
+  });
+  session.inferredChecked = true;
+}
+
 export async function executeOpenedQuery(
   session: OpenedDocumentSession,
   request: LspQuery,
   source: OpenedSource,
   deadline: AbortSignal,
 ): Promise<LspResult> {
-  const { connection, caps, server, uri, root, version, opened } = session;
+  const { connection, caps, server, uri, root, version } = session;
   const { operation } = request;
   const position = source.position ?? request.position;
   if (server.waitForRust && !session.rustWaited) {
@@ -170,6 +198,7 @@ export async function executeOpenedQuery(
     return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
   if (operation === "documentSymbol")
     return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline));
+  const inferred = needsInferredProject(server, operation);
   if (operation === "workspaceSymbol") {
     if (!request.query)
       throw new LspError("invalid_position", "workspaceSymbol requires a non-empty query.");
@@ -177,7 +206,13 @@ export async function executeOpenedQuery(
       await connection.waitForAnalysis(uri, version, deadline);
       session.basedpyrightWaited = true;
     }
-    return finish(await queryWorkspaceSymbols(connection, caps, request.query, root, deadline));
+    if (inferred) await ensureInferredProject(session, source, deadline);
+    return finish(
+      withCoverage(
+        await queryWorkspaceSymbols(connection, caps, request.query, root, deadline),
+        inferred ? session.inferredCoverage : undefined,
+      ),
+    );
   }
   if (
     server.basedpyright &&
@@ -188,17 +223,8 @@ export async function executeOpenedQuery(
     await connection.waitForAnalysis(uri, version, deadline);
     session.basedpyrightWaited = true;
   }
-  const needsInferred =
-    Boolean(server.tsserverPath) &&
-    (operation === "findReferences" || operation === "impact" || operation === "incomingCalls");
-  if (needsInferred && !session.inferredChecked) {
-    session.inferredCoverage = await openInferredProject(server, source, deadline, (document) => {
-      connection.notify("textDocument/didOpen", { textDocument: { ...document, version } });
-      opened.push(document.uri);
-    });
-    session.inferredChecked = true;
-  }
-  const coverage = needsInferred ? session.inferredCoverage : undefined;
+  if (inferred) await ensureInferredProject(session, source, deadline);
+  const coverage = inferred ? session.inferredCoverage : undefined;
   if (!(operation in operations))
     return finish(
       withCoverage(
