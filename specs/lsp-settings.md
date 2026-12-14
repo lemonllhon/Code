@@ -48,6 +48,7 @@
 - Host 的依赖任务表按平台规范化的 `pathKey(configPath)` 与 `pathKey(canonicalRoot)`（Windows 忽略大小写，连同 `cancel` 比对与 Cargo 互斥锁哈希一致）持有**单一串行状态机**（显式区分 `scanning` / `checking` / `fetching` / `ready` / `failed`）以及单调递增的取消代次（`cancelEpoch`），在 `activate()`、`updateLspSettings()` 的首个异步操作前即捕获代次并在每次 `await` 后复核：
   - 关闭策略、关闭 Rust 或总开关、撤权、销毁均递增取消代次并中止在途 `AbortSignal`（透传至 `listCargoManifests` 与 `prepareCargo`），`dispose()` 等待全部活跃扫描收敛；任何早于当前代次的迟到成功、异常或再调度均被丢弃，重开绝不复用旧占位 `owner`。
   - 同一规范根处于 **`scanning`、`checking` 或 `fetching` 任一活跃态** 时收到重叠 `schedule()`，均合并至 `pendingRecheck` 而不启动并行第二份扫描；当前轮次结束后（无论发现 0 个清单、旧清单或相同指纹）均须先消费 `pendingRecheck` 启动在事件之后的新扫描，彻底杜绝重叠扫描遗漏新出现的 `Cargo.lock`。
+  - 首轮扫描或运行中的复查抛错时，若当前任务仍有效且已有更新的 `pendingRecheck`，旧异常不能删除占位、清掉新请求或结算整项任务。丢弃旧指纹，由同一任务串行消费新请求，重新读取配置、核验资格并扫描最新锁文件；以最后一轮结果为准。无更新请求时沿用原有失败处理，不自动循环重试；已取消、被替换或销毁的任务不得续跑。复核仍由原扫描或运行队列跟踪，销毁时等待收敛。
   - 逻辑工作区别名（含 Windows 目录联接/符号链接）维护 **1:1 反向映射** `alias -> canonicalRoot`，联接改向 `rootA -> rootB` 时原子解绑旧 `rootA` 并绑定新 `rootB`；若 `activate(alias)` 解析 `alias` 本身因联接损坏或改向失败，绝不误将无关健康 `rootA` 标为 `failed`；`allowed()` 以规范 `root` 对齐 `matchingRoots(config.trustedRoots, root)`（兼容 `trustedRoots` 中的联接别名），CLI `discovery.ts` 的 `availableFor` / `trustedRootFor` 同步对齐 `realpath` 解析，避免逻辑路径与规范根状态错位。
 - 目录、清单或锁文件确实不存在（`ENOENT`）时按缺失处理，非普通文件、链接等仍按安全规则排除。枚举、路径复核或指纹读取的真实 I/O 错误（如 `EACCES`、`EIO`）表示扫描不完整，不能当作空目录或完整指纹。其余已验证工程仍可串行检查，但即使全部成功，该根也必须报告 `failed`，不得缓存为 `ready`。修复后可手动重试完整扫描。
 - 切回项目时，首次读取用户配置或本机项目设置失败，Host 只对该配置下已识别的工作区复核实际目录。联接从 A 改向 B 后，即使首次读取就失败，也只能使 B 的既有任务失效，不能沿用旧绑定误伤 A。无法解析目录或当前根没有任务时，不新建任务、不授予资格。
@@ -59,6 +60,8 @@
 关闭 / 撤权 → 移除对应占位和任务 → 重开取得新资格；旧扫描返回 → 丢弃
 旧锁检查中 / 已就绪 → 再激活首次读取失败 → 核实当前规范根和任务 → failed + 通知 → 手动重试
 旧重试捕获代次 → 校验暂停 → 关闭再开启 → 新任务失败 → 旧校验恢复 → conflict（不执行 Cargo）
+首扫 / 复查暂停 → 改锁并受理新激活 → 旧扫描抛错 → 原任务消费复核 → 模拟 Cargo 只检查最新锁 → ready
+                         └→ 关闭再开启 → 旧扫描抛错 → 丢弃，不触碰新任务
 ```
 
 - 验收：默认关闭、开启确认与取消、关闭和切换工作区、无旧清单入口、多工程和缓存命中、单根并发去重、失效授权、失败与手动重试、自动重载；模拟 Cargo 验证离线优先、固定参数和超时回收，不下载真实依赖。

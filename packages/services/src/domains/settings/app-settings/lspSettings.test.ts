@@ -400,6 +400,106 @@ function interceptLock(t: TestContext, file: string, beforeStat: () => Promise<v
   });
 }
 
+function pauseFailingScan(
+  getSettings: Awaited<ReturnType<typeof rustFixture>>["getSettings"],
+  skipRootCheck: boolean,
+) {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  // 首次调度先校验工作区，运行中的复查直接进入 allowed()。只拦截扫描本身的设置读取。
+  getSettings.mock.mockImplementationOnce(
+    async () => {
+      entered.resolve();
+      await release.promise;
+      throw new Error("scan settings unavailable");
+    },
+    getSettings.mock.callCount() + (skipRootCheck ? 1 : 0),
+  );
+  return { entered: entered.promise, release: release.resolve };
+}
+
+test("Rust stale scan error preserves an admitted recheck only in the same generation", async (t) => {
+  for (const phase of ["initial", "ready", "cancelled"]) {
+    await t.test(phase, async (t) => {
+      const { target, service, file, calls, getSettings, get, enable, activate, wait, setRun } =
+        await rustFixture(t);
+      const lock = join(dirname(file), "Cargo.lock");
+      const checked: string[] = [];
+      setRun(async () => {
+        checked.push(await readFile(lock, "utf8"));
+        return "ok";
+      });
+      if (phase === "ready") {
+        await enable();
+        await wait("ready");
+      }
+      const scan = pauseFailingScan(getSettings, true);
+      const old = phase === "ready" ? activate() : enable();
+      let changes = 0;
+      try {
+        await scan.entered;
+        await writeFile(lock, "latest-lock");
+        await activate();
+        assert.deepEqual(checked, phase === "ready" ? ["locked"] : []);
+        if (phase === "cancelled") {
+          await service.updateLspSettings({
+            ...target,
+            kind: "autoFetchDependencies",
+            value: false,
+          });
+          await enable();
+          await wait("ready");
+          service.onDynamicLspWorkspaceStatusesChanged()(() => changes++);
+        }
+      } finally {
+        scan.release();
+        await old;
+      }
+      assert.equal(changes, 0, "late failure cannot change the new generation");
+      await wait("ready");
+      assert.deepEqual(checked, phase === "ready" ? ["locked", "latest-lock"] : ["latest-lock"]);
+      assert.ok(calls.every(([manifest, offline]) => manifest === file && offline));
+      await activate();
+      assert.equal((await get()).dependencyStatus, "ready", "latest fingerprint is cached");
+    });
+  }
+});
+
+test("Rust stale scan error during a running recheck cannot strand a newer activation", async (t) => {
+  const { file, calls, getSettings, get, enable, activate, setRun } = await rustFixture(t);
+  const lock = join(dirname(file), "Cargo.lock");
+  const checked: string[] = [];
+  const first = Promise.withResolvers<"ok">();
+  setRun(async () => {
+    checked.push(await readFile(lock, "utf8"));
+    return first.promise;
+  });
+  await enable();
+  try {
+    await t.waitFor(() => assert.deepEqual(checked, ["locked"]));
+    await activate();
+    const scan = pauseFailingScan(getSettings, false);
+    first.resolve("ok");
+    try {
+      await scan.entered;
+      await writeFile(lock, "latest-lock");
+      await activate();
+      assert.deepEqual(checked, ["locked"]);
+    } finally {
+      scan.release();
+    }
+  } finally {
+    first.resolve("ok");
+  }
+  await t.waitFor(async () => assert.notEqual((await get()).dependencyStatus, "checking"));
+  assert.deepEqual(checked, ["locked", "latest-lock"]);
+  assert.deepEqual(calls, [
+    [file, true],
+    [file, true],
+  ]);
+  assert.equal((await get()).dependencyStatus, "ready");
+});
+
 test("Rust opt-out invalidates a scan before it can register a job or block re-enable", async (t) => {
   const { target, service, file, calls, enable, wait, setRun } = await rustFixture(t);
   const scanning = Promise.withResolvers<void>();

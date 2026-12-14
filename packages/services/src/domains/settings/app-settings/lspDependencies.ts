@@ -141,10 +141,11 @@ export function createLspDependencies(
           scan = await scanCargoProjects(job.root, job.controller.signal);
         } catch {
           if (job.controller.signal.aborted || jobs.get(id) !== job) return;
-          // 复查阶段读取配置或清单异常时不能沿用旧轮次 ok=true，置为 failed 并清指纹以允许重试。
+          // 复查等待期间可能又受理了新激活。直接退出会把它留在已结算的任务里；
+          // 清掉旧结果后回到循环，仅有新请求时才复查，否则按失败结算。
           finalOk = false;
           job.revision = "";
-          break;
+          continue;
         }
         if (job.controller.signal.aborted || jobs.get(id) !== job) return;
         if (job.pendingRecheck) continue;
@@ -216,38 +217,28 @@ export function createLspDependencies(
       let activeTarget = target;
       let activeRetry = retry;
       let activeSeq = startedAt;
-      try {
-        for (;;) {
+      const current = () =>
+        !job.controller.signal.aborted && jobs.get(id) === job && isSeqValid(activeSeq, path, root);
+      for (;;) {
+        const next = job.pendingRecheck;
+        if (next) {
+          job.pendingRecheck = undefined;
+          activeTarget = next.target;
+          activeRetry ||= next.retry;
+          activeSeq = Math.max(activeSeq, next.startedAt);
+        }
+        try {
           const eligible = await activeTarget.allowed(await readConfigDocument(path));
-          if (
-            job.controller.signal.aborted ||
-            jobs.get(id) !== job ||
-            !isSeqValid(activeSeq, path, root)
-          ) {
-            return false;
-          }
+          if (!current()) return false;
           if (!eligible) {
             if (deleteJob(id, job) && job.status) onStatusChange?.();
             return false;
           }
           bindAliases(path, root, activeTarget.workspaceKeys);
           const scan = await scanCargoProjects(root, job.controller.signal);
-          if (
-            job.controller.signal.aborted ||
-            jobs.get(id) !== job ||
-            !isSeqValid(activeSeq, path, root)
-          ) {
-            return false;
-          }
+          if (!current()) return false;
           // 扫描途中若又收到激活/调度通知，必须在删除/复用/启动前立刻重扫以捕获新建的 Cargo.lock。
-          if (job.pendingRecheck) {
-            const next = job.pendingRecheck;
-            job.pendingRecheck = undefined;
-            activeTarget = next.target;
-            activeRetry = activeRetry || next.retry;
-            activeSeq = Math.max(activeSeq, next.startedAt);
-            continue;
-          }
+          if (job.pendingRecheck) continue;
           const { projects, incomplete } = scan;
           if (!projects.length && !incomplete) {
             if (deleteJob(id, job) && job.status) onStatusChange?.();
@@ -264,18 +255,18 @@ export function createLspDependencies(
           onStatusChange?.();
           enqueueRun(id, job, activeTarget, projects, incomplete, activeSeq);
           return true;
+        } catch (error) {
+          if (!current()) return false;
+          // 旧扫描抛错时删除或中止占位会连同已受理的复核一起丢失。
+          // 由原扫描串行接手，既保留取消隔离，也让 dispose 等到整轮结束。
+          if (job.pendingRecheck) {
+            job.revision = "";
+            continue;
+          }
+          if (!job.status) deleteJob(id, job);
+          else failJob(job);
+          throw error;
         }
-      } catch (error) {
-        if (
-          job.controller.signal.aborted ||
-          jobs.get(id) !== job ||
-          !isSeqValid(activeSeq, path, root)
-        ) {
-          return false;
-        }
-        if (!job.status) deleteJob(id, job);
-        else failJob(job);
-        throw error;
       }
     })();
 
