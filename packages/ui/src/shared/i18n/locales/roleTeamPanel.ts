@@ -9,6 +9,9 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.autoDelegationHintOff":
     "关闭时，默认由主智能体直接完成，除非你在对话中显式 @角色名 或要求多智能体协作。",
   "chat.statusPanel.roleReadOnly": "只读",
+  "chat.statusPanel.roleActive": "运行中",
+  "chat.statusPanel.activeRolesBadge": "{count} 活跃",
+  "chat.statusPanel.roleDragHint": "点击 @点名，鼠标拖动可调整位置",
   "chat.statusPanel.rolesReadyMini": "{count} 角色就绪",
   "chat.statusPanel.rolesReadyAutoMini": "{count} 角色 · 自动分工",
   "chat.statusPanel.rolesEmptyHint":
@@ -52,9 +55,20 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.tab.custom": "自定义",
   "settings.subagents.tab.plugin": "插件角色",
   "settings.subagents.tab.workflow": "工作流职责角色",
+  "settings.subagents.createRoleAction": "新建角色",
+  "settings.subagents.createRoleTitle": "新建自定义角色",
+  "settings.subagents.createRoleDescription":
+    "创建自定义专业角色；保存后出现在「自定义」中，可在对话内 @点名 并参与自动分工。",
+  "settings.subagents.editRoleTitle": "编辑自定义角色",
+  "settings.subagents.editRoleDescription": "更新自定义角色的名称、模型、工具权限和系统提示词。",
+  "settings.subagents.customizeRoleTitle": "自定义内置角色副本",
+  "settings.subagents.customizeRoleDescription":
+    "基于内置角色创建可编辑副本；保存后覆盖同名内置配置，删除副本即可恢复内置版。",
+  "settings.subagents.builtInGroup.specialists": "内置专业研发角色",
+  "settings.subagents.builtInGroup.core": "基础通用代理",
   "settings.subagents.customEmptyTitle": "暂无自定义角色",
   "settings.subagents.customEmptyDescription":
-    "内置的 {builtInCount} 个角色已开箱就绪；你可以点击「新建」、在内置列表中自定义副本，或「导入角色」。",
+    "内置的 {builtInCount} 个角色已开箱就绪；你可以点击「新建角色」、在内置列表中自定义副本，或「导入角色」。",
   "settings.subagents.workspaceEmptyTitle": "当前项目暂无工作区专属角色",
   "settings.subagents.workspaceEmptyDescription":
     "全局用户角色与内置角色在当前项目仍会自动生效；如需项目级专用规则，可在此新建或导入角色。",
@@ -71,6 +85,9 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.autoDelegationHintOff":
     "When off, the main agent handles tasks directly unless you explicitly @mention a role or request multi-agent collaboration.",
   "chat.statusPanel.roleReadOnly": "Read-only",
+  "chat.statusPanel.roleActive": "Active",
+  "chat.statusPanel.activeRolesBadge": "{count} active",
+  "chat.statusPanel.roleDragHint": "Click to @mention, drag with mouse to reorder",
   "chat.statusPanel.rolesReadyMini": "{count} roles ready",
   "chat.statusPanel.rolesReadyAutoMini": "{count} roles · Auto",
   "chat.statusPanel.rolesEmptyHint":
@@ -116,9 +133,21 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.tab.custom": "Custom",
   "settings.subagents.tab.plugin": "Plugins",
   "settings.subagents.tab.workflow": "Workflow roles",
+  "settings.subagents.createRoleAction": "New role",
+  "settings.subagents.createRoleTitle": "New custom role",
+  "settings.subagents.createRoleDescription":
+    "Create a custom specialist role. Saved under Custom for @mentions and auto-delegation.",
+  "settings.subagents.editRoleTitle": "Edit custom role",
+  "settings.subagents.editRoleDescription":
+    "Update the custom role's name, model, tool permissions, and system prompt.",
+  "settings.subagents.customizeRoleTitle": "Customize built-in role",
+  "settings.subagents.customizeRoleDescription":
+    "Create an editable copy overriding the built-in role. Deleting the copy restores the built-in version.",
+  "settings.subagents.builtInGroup.specialists": "Built-in engineering roles",
+  "settings.subagents.builtInGroup.core": "Core general agents",
   "settings.subagents.customEmptyTitle": "No custom roles yet",
   "settings.subagents.customEmptyDescription":
-    "{builtInCount} built-in roles are already ready to use. Click New, customize a built-in role, or import roles.",
+    "{builtInCount} built-in roles are already ready to use. Click New role, customize a built-in role, or import roles.",
   "settings.subagents.workspaceEmptyTitle": "No workspace-only roles in this project",
   "settings.subagents.workspaceEmptyDescription":
     "User and built-in roles still apply automatically here. Create or import roles here for project-specific overrides.",

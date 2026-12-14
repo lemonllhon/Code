@@ -24,6 +24,14 @@ import {
 } from "@lcode/shared/specialist-role-presets";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
@@ -51,22 +59,14 @@ import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import {
-  buildRegistryModelSelectGroups,
-  resolveModelDisplayName,
-} from "@/features/settings/providers/model/modelSelectionGroups.js";
-import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
+import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
 import {
   SUBAGENT_COLORS,
   SUBAGENT_COLOR_CLASS,
 } from "@/features/tool-calls/model/subagentColors.js";
-import { SettingsBreadcrumbReporter } from "@/features/settings/shell/SettingsHeaderBreadcrumb.js";
 import { SettingsFormTextarea } from "@/features/settings/shell/SettingsFormTextarea.js";
-import {
-  SubagentReasoningField,
-  type SubagentReasoningFieldState,
-} from "./SubagentReasoningField.js";
+import { SubagentReasoningField } from "./SubagentReasoningField.js";
 import {
   refreshLoadedSubagentsStoreForWorkspace,
   useSubagentsStore,
@@ -95,13 +95,20 @@ import {
   RISKY_TOOLS,
   TOOL_OPTIONS,
   allowsAllTools,
+  createSubagentFormInitialState,
+  createSubagentFormInitialStateKey,
   getBuiltInSubagentName,
-  getKnownTools,
-  getPreservedTools,
+  groupAgentsByScope,
+  groupPluginAgentsById,
   isBuiltInAgent,
   isEditableUserAgent,
+  isSubagentModelAvailable,
+  isSubagentThoughtLevelAvailable,
   mergeTools,
   projectSettingsSubagents,
+  resolveSubagentModelLabel,
+  resolveSubagentThoughtOptionState,
+  resolvedSubagentThoughtLevel,
   supportsEnabledToggle,
   supportsModelOverride,
   toPersistedModel,
@@ -112,155 +119,10 @@ import {
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
 
-interface AgentGroups {
-  builtIn: AgentSummary[];
-  plugin: AgentSummary[];
-  user: AgentSummary[];
-}
-
-interface SubagentFormInitialState {
-  name: string;
-  description: string;
-  color: AgentColor;
-  model: string;
-  thoughtLevel?: string;
-  injectAgentsMd: boolean;
-  inheritAllTools: boolean;
-  selectedTools: string[];
-  preservedTools: string[];
-  systemPrompt: string;
-}
-
 interface SubagentsSectionProps {
   onManageModels?: () => void;
   workspacePath?: string | null;
   workspaceIdentity?: string;
-}
-
-type SubagentThoughtOptionState = SubagentReasoningFieldState;
-
-function resolveSubagentThoughtOptionState(params: {
-  model: string;
-  modelAvailable: boolean;
-  modelSelectionView?: ModelSelectionView | null;
-  modelSelectionLoading: boolean;
-  thoughtLevel?: string;
-}): SubagentThoughtOptionState {
-  const persistedModel = toPersistedModel(params.model);
-  if (!persistedModel || !params.modelAvailable) {
-    return { kind: "not-applicable" };
-  }
-  const modelSelection = parseModelPickerValue(persistedModel);
-  const explicitThoughtLevel = params.thoughtLevel?.trim();
-
-  // Settings 只管理 Local Environment，模型能力与候选统一来自 Local Host View。
-  // Workspace presentation 的 configOptions 不是第二份模型目录，也不参与 reasoning 判断。
-  const metadataOption = params.modelSelectionView
-    ? resolveModelThoughtOption({
-        modelSelectionView: params.modelSelectionView,
-        providerId: modelSelection.providerId,
-        modelId: modelSelection.modelId,
-        currentValue: explicitThoughtLevel,
-      })
-    : null;
-  if (metadataOption) {
-    return {
-      kind: "supported",
-      option: metadataOption,
-    };
-  }
-  if (params.modelSelectionLoading) {
-    return { kind: "unknown", status: "loading" };
-  }
-  return { kind: "unsupported" };
-}
-
-function isSubagentThoughtLevelAvailable(
-  state: SubagentThoughtOptionState,
-  thoughtLevel: string | undefined,
-): boolean {
-  const normalizedThoughtLevel = thoughtLevel?.trim();
-  if (!normalizedThoughtLevel) {
-    return true;
-  }
-  if (state.kind === "unknown" || state.kind === "not-applicable") {
-    return true;
-  }
-  if (state.kind === "unsupported") {
-    return false;
-  }
-  return Boolean(
-    state.option.type === "select" &&
-    state.option.options?.some((entry) => entry.value === normalizedThoughtLevel),
-  );
-}
-
-function resolvedSubagentThoughtLevel(state: SubagentThoughtOptionState): string | undefined {
-  return state.kind === "supported" && typeof state.option.currentValue === "string"
-    ? state.option.currentValue
-    : undefined;
-}
-
-function isSubagentModelAvailable(
-  modelGroups: readonly ModelSelectGroup[],
-  model: string | undefined,
-  modelSelectionLoading = false,
-): boolean {
-  const trimmedModel = model?.trim();
-  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) {
-    return true;
-  }
-  if (modelSelectionLoading) {
-    return true;
-  }
-  return modelGroups.some((group) => group.items.some((item) => item.value === trimmedModel));
-}
-
-function createSubagentFormInitialState(
-  initial?: Pick<
-    AgentSummary,
-    | "name"
-    | "description"
-    | "color"
-    | "modelSelection"
-    | "tools"
-    | "systemPrompt"
-    | "injectAgentsMd"
-  >,
-): SubagentFormInitialState {
-  return {
-    name: initial?.name ?? "",
-    description: initial?.description ?? "",
-    color: initial?.color ?? "yellow",
-    model: toSubagentModelValue(initial?.modelSelection),
-    thoughtLevel: initial?.modelSelection?.options?.reasoningLevel,
-    injectAgentsMd: initial?.injectAgentsMd ?? true,
-    inheritAllTools: initial?.tools === undefined || initial.tools.length === 0,
-    selectedTools: getKnownTools(initial?.tools),
-    preservedTools: getPreservedTools(initial?.tools),
-    systemPrompt: initial?.systemPrompt ?? "",
-  };
-}
-
-function createSubagentFormInitialStateKey(initial?: AgentSummary): string {
-  return JSON.stringify({
-    id: initial?.id ?? null,
-    ...createSubagentFormInitialState(initial),
-  });
-}
-
-function resolveSubagentModelLabel(params: {
-  inheritLabel: string;
-  modelGroups: readonly ModelSelectGroup[];
-  model: string | undefined;
-}): string {
-  const trimmedModel = params.model?.trim();
-  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) {
-    return params.inheritLabel;
-  }
-  // Registry 只包含当前可选模型，但历史 Subagent 配置仍需展示原模型身份，
-  // 方便用户理解并修复失效配置。候选列表与保存校验继续以 Registry 为准。
-  return resolveModelDisplayName(params.modelGroups, trimmedModel) ?? trimmedModel;
 }
 
 function FormFieldLabel({ children }: { children: string }) {
@@ -294,31 +156,6 @@ function AgentBadge({ children, className }: { children: string; className?: str
       {children}
     </span>
   );
-}
-
-function groupAgentsByScope(agents: readonly AgentSummary[]): AgentGroups {
-  const groups: AgentGroups = { builtIn: [], plugin: [], user: [] };
-  for (const agent of agents) {
-    if (isEditableUserAgent(agent)) {
-      groups.user.push(agent);
-    } else if (agent.source === "plugin") {
-      groups.plugin.push(agent);
-    } else {
-      groups.builtIn.push(agent);
-    }
-  }
-  return groups;
-}
-
-/** 按完整插件 ID 分组，避免同名 marketplace 的子智能体互相合并。 */
-function groupPluginAgentsById(agents: readonly AgentSummary[]): Array<[string, AgentSummary[]]> {
-  const groups = new Map<string, AgentSummary[]>();
-  for (const agent of agents) {
-    const key =
-      agent.pluginId?.trim() || agent.pluginName?.trim() || agent.name.split(":", 1)[0] || "Plugin";
-    groups.set(key, [...(groups.get(key) ?? []), agent]);
-  }
-  return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
 }
 
 function ToolCheckbox({
@@ -444,10 +281,8 @@ function AgentListRow({
       </div>
 
       <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-ui-base font-medium text-foreground">{displayName}</span>
-          {showModelBadge ? <AgentBadge>{modelLabel}</AgentBadge> : null}
-          <AgentBadge>{toolsLabel}</AgentBadge>
         </div>
         <p className="mt-0.5 line-clamp-2 text-ui-sm text-foreground-subtle">
           {agent.description || intl.formatMessage({ id: "settings.subagents.noDescription" })}
@@ -456,12 +291,21 @@ function AgentListRow({
 
       <div
         className={cn(
-          "flex items-center gap-2",
-          hasModelOverrideControl
-            ? "col-span-2 min-w-0 justify-end sm:col-span-1 sm:shrink-0"
-            : "shrink-0",
+          "flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap",
+          hasModelOverrideControl ? "col-span-2 min-w-0 sm:col-span-1 sm:shrink-0" : "shrink-0",
         )}
       >
+        {/* 将模型与工具权限徽标放在右侧固定对齐列，避免紧跟变长角色名导致每行错位参差。 */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {showModelBadge ? (
+            <AgentBadge className="min-w-20 max-w-40 justify-center truncate">
+              {modelLabel}
+            </AgentBadge>
+          ) : null}
+          <AgentBadge className="min-w-20 justify-center whitespace-nowrap">
+            {toolsLabel}
+          </AgentBadge>
+        </div>
         {hasModelOverrideControl ? (
           <SubagentModelOverrideControl
             agent={agent}
@@ -687,7 +531,7 @@ function SubagentModelOverrideControl({
             contentAlign="end"
             focusSelectorOnClose={null}
             labelVisibilityClassName="inline-flex min-w-0"
-            triggerClassName="h-8 w-fit max-w-52 min-w-0 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+            triggerClassName="h-8 min-w-28 max-w-52 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
             triggerLabelClassName="inline-flex min-w-0 truncate text-left"
             disabled={disabled || pending}
           />
@@ -961,10 +805,7 @@ function SubagentForm({
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="space-y-3 rounded-xl border border-card-border bg-card p-4"
-    >
+    <form onSubmit={handleSubmit} className="space-y-3">
       <div className="flex justify-end">
         <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <span className="shrink-0 text-ui-base text-foreground-subtle">
@@ -1421,6 +1262,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           filePath: agent.path,
         });
         setEditingAgent(null);
+        setCustomizingTemplate(null);
         setShowForm(false);
         await Promise.all([refresh(), refreshMentionStore()]);
       } catch (deleteError) {
@@ -1618,58 +1460,17 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       return `${role} ${name} ${desc} ${model}`.toLowerCase().includes(normalizedQuery);
     });
   }, [activeScope, intl, query, workflowRoleOverrides]);
-  const isFormView = canManageUserAgents && (showForm || currentEditingAgent !== null);
-
-  if (isFormView) {
-    return (
-      <div className="space-y-6">
-        <SettingsBreadcrumbReporter
-          items={[
-            {
-              label:
-                currentEditingAgent?.name ??
-                intl.formatMessage({ id: "settings.subagents.addNew" }),
-            },
-          ]}
-          onSectionSelect={handleCancelForm}
-        />
-        <div className="space-y-4">
-          <div className="space-y-1">
-            <h3 className="text-ui-xl font-semibold text-foreground">
-              {editingAgent
-                ? intl.formatMessage({ id: "settings.subagents.edit" })
-                : intl.formatMessage({ id: "settings.subagents.addNew" })}
-            </h3>
-            <p className="text-ui-base text-foreground-subtle">
-              {editingAgent
-                ? intl.formatMessage({
-                    id: "settings.subagents.editDescription",
-                  })
-                : intl.formatMessage({
-                    id: "settings.subagents.addDescription",
-                  })}
-            </p>
-          </div>
-
-          <SubagentForm
-            initial={currentEditingAgent ?? customizingTemplate ?? undefined}
-            lockScope={Boolean(currentEditingAgent)}
-            modelSelectionView={modelSelectionView}
-            modelSelectionLoading={modelSelectionLoading}
-            modelSelectGroups={subagentModelSelectGroups}
-            onManageModels={onManageModels}
-            saving={saving}
-            onCancel={handleCancelForm}
-            onDelete={currentEditingAgent ? handleDelete : undefined}
-            onSave={handleSave}
-            scopeKey={selectedScopeKey}
-            workspaceTabs={workspaceTabs}
-            onScopeKeyChange={setSelectedScopeKey}
-          />
-        </div>
-      </div>
-    );
-  }
+  const isFormDialogOpen = canManageUserAgents && (showForm || currentEditingAgent !== null);
+  const dialogTitleId = currentEditingAgent
+    ? "settings.subagents.editRoleTitle"
+    : customizingTemplate
+      ? "settings.subagents.customizeRoleTitle"
+      : "settings.subagents.createRoleTitle";
+  const dialogDescriptionId = currentEditingAgent
+    ? "settings.subagents.editRoleDescription"
+    : customizingTemplate
+      ? "settings.subagents.customizeRoleDescription"
+      : "settings.subagents.createRoleDescription";
 
   const renderAgentList = (items: AgentSummary[]) => (
     <div className="overflow-hidden rounded-xl border border-card-border bg-card">
@@ -1814,6 +1615,48 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           />
         </div>
       )}
+
+      <Dialog
+        open={isFormDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !saving) {
+            handleCancelForm();
+          }
+        }}
+      >
+        <DialogContent className="max-w-3xl" data-testid="subagent-editor-dialog">
+          <DialogHeader>
+            <DialogTitle>{intl.formatMessage({ id: dialogTitleId })}</DialogTitle>
+            <DialogDescription>{intl.formatMessage({ id: dialogDescriptionId })}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="max-h-[75dvh] overflow-y-auto pt-1">
+            {isFormDialogOpen ? (
+              <SubagentForm
+                initial={currentEditingAgent ?? customizingTemplate ?? undefined}
+                lockScope={Boolean(currentEditingAgent)}
+                modelSelectionView={modelSelectionView}
+                modelSelectionLoading={modelSelectionLoading}
+                modelSelectGroups={subagentModelSelectGroups}
+                onManageModels={
+                  onManageModels
+                    ? () => {
+                        handleCancelForm();
+                        onManageModels();
+                      }
+                    : undefined
+                }
+                saving={saving}
+                onCancel={handleCancelForm}
+                onDelete={currentEditingAgent ? handleDelete : undefined}
+                onSave={handleSave}
+                scopeKey={selectedScopeKey}
+                workspaceTabs={workspaceTabs}
+                onScopeKeyChange={setSelectedScopeKey}
+              />
+            ) : null}
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

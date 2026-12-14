@@ -7,6 +7,10 @@ import {
   type WorkflowActorRole,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
+import {
+  SPECIALIST_ROLE_PRESETS,
+  isBuiltInSpecialistRoleName,
+} from "@lcode/shared/specialist-role-presets";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
@@ -23,6 +27,10 @@ import { WorkflowRoleModelsGroup } from "./WorkflowRoleModelsGroup.js";
 
 export { resolveSubagentsCategoryTabs } from "./subagentsCategoryTabs.js";
 export type { SubagentsCategoryTab, SubagentsCategoryTabItem } from "./subagentsCategoryTabs.js";
+
+const BUILT_IN_SPECIALIST_ORDER = new Map<string, number>(
+  SPECIALIST_ROLE_PRESETS.map((preset, index) => [preset.name.toLowerCase(), index]),
+);
 
 export interface SubagentsCategoryViewProps {
   activeScope: "user" | "workspace";
@@ -94,6 +102,14 @@ export function SubagentsCategoryView({
   };
 
   const showBuiltIn = isSearching ? builtInAgents.length > 0 : activeTab === "builtIn";
+  const specialistBuiltIns = builtInAgents
+    .filter((agent) => isBuiltInSpecialistRoleName(agent.name))
+    .sort((left, right) => {
+      const leftRank = BUILT_IN_SPECIALIST_ORDER.get(left.name.toLowerCase()) ?? 999;
+      const rightRank = BUILT_IN_SPECIALIST_ORDER.get(right.name.toLowerCase()) ?? 999;
+      return leftRank - rightRank || left.name.localeCompare(right.name);
+    });
+  const coreBuiltIns = builtInAgents.filter((agent) => !isBuiltInSpecialistRoleName(agent.name));
   const showCustom = isSearching ? userAgents.length > 0 : activeTab === "custom";
   const showPlugin = isSearching ? pluginGroups.length > 0 : activeTab === "plugin";
   const showWorkflow = activeScope === "user" && (isSearching ? true : activeTab === "workflow");
@@ -146,21 +162,33 @@ export function SubagentsCategoryView({
           <SettingsResourceHeaderActions
             onRefresh={onRefresh}
             onNew={canManageUserAgents ? onAddNew : undefined}
+            newLabel={intl.formatMessage({ id: "settings.subagents.createRoleAction" })}
             refreshing={refreshing}
           />
         </div>
       ) : null}
 
       {showBuiltIn && builtInAgents.length > 0 ? (
-        <section className="space-y-3" data-testid="subagents-panel-builtIn">
-          {isSearching ? (
-            <SettingsResourceGroupHeader
-              count={builtInAgents.length}
-              title={intl.formatMessage({ id: "settings.subagents.group.builtIn" })}
-            />
+        <div className="space-y-5" data-testid="subagents-panel-builtIn">
+          {specialistBuiltIns.length > 0 ? (
+            <section className="space-y-3" data-testid="subagents-panel-builtIn-specialists">
+              <SettingsResourceGroupHeader
+                count={specialistBuiltIns.length}
+                title={intl.formatMessage({ id: "settings.subagents.builtInGroup.specialists" })}
+              />
+              {renderAgentList(specialistBuiltIns)}
+            </section>
           ) : null}
-          {renderAgentList(builtInAgents)}
-        </section>
+          {coreBuiltIns.length > 0 ? (
+            <section className="space-y-3" data-testid="subagents-panel-builtIn-core">
+              <SettingsResourceGroupHeader
+                count={coreBuiltIns.length}
+                title={intl.formatMessage({ id: "settings.subagents.builtInGroup.core" })}
+              />
+              {renderAgentList(coreBuiltIns)}
+            </section>
+          ) : null}
+        </div>
       ) : null}
 
       {showCustom ? (
@@ -181,7 +209,7 @@ export function SubagentsCategoryView({
                 canManageUserAgents ? (
                   <Button type="button" variant="default" size="lg" onClick={onAddNew}>
                     <Plus data-icon="inline-start" aria-hidden="true" />
-                    {intl.formatMessage({ id: "settings.create.action" })}
+                    {intl.formatMessage({ id: "settings.subagents.createRoleAction" })}
                   </Button>
                 ) : null
               }

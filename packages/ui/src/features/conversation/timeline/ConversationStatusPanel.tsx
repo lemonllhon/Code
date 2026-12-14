@@ -76,6 +76,12 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { ConversationRoleTeamSection } from "./ConversationRoleTeamSection.js";
+import {
+  countActiveRolesByKey,
+  normalizeRoleKey,
+  resolveRoleColorDotClass,
+  resolveRoleDisplayLabel,
+} from "./roleTeamPanelModel.js";
 import { formatBackgroundTaskElapsedLabel } from "@/features/conversation/cards/backgroundTaskElapsedFormat.js";
 import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
 import type {
@@ -1107,6 +1113,7 @@ function SubagentStatusSection({
   onOpenSubagentSession,
   open,
   parentSessionId,
+  roleAgents,
   rootSessionId,
   separated,
   title,
@@ -1119,12 +1126,20 @@ function SubagentStatusSection({
   onOpenSubagentSession?: (request: OpenSubagentSideTabRequest) => void;
   open?: boolean;
   parentSessionId?: string;
+  roleAgents?: readonly AgentSummary[];
   rootSessionId?: string;
   separated: boolean;
   title: string;
   subagents: readonly ConversationStatusPanelRunningSubagent[];
 }) {
-  const { intl } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
+  const roleByKey = useMemo(() => {
+    const map = new Map<string, AgentSummary>();
+    for (const agent of roleAgents ?? EMPTY_ROLE_AGENTS) {
+      map.set(normalizeRoleKey(agent.name), agent);
+    }
+    return map;
+  }, [roleAgents]);
   const now = useForegroundNow(subagents.length > 0, 1000, { pauseOnBlur: false });
   const ordered = useMemo(
     () => [...subagents].sort((left, right) => (left.startedAt ?? 0) - (right.startedAt ?? 0)),
@@ -1203,7 +1218,27 @@ function SubagentStatusSection({
                 />
               ) : null}
               <BotIcon className="pointer-events-none relative z-[1] mt-0.5 size-4 shrink-0 text-foreground-subtle" />
-              <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col gap-1">
+                {subagent.subagentType ? (
+                  <span
+                    data-testid={`running-subagent-role-${subagent.subagentType}`}
+                    className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-surface/80 px-2 py-0.5 text-ui-xs font-medium text-foreground"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full",
+                        resolveRoleColorDotClass(
+                          subagent.subagentType,
+                          roleByKey.get(normalizeRoleKey(subagent.subagentType))?.color,
+                        ),
+                      )}
+                    />
+                    <span className="truncate">
+                      {resolveRoleDisplayLabel(subagent.subagentType, locale)}
+                    </span>
+                  </span>
+                ) : null}
                 <span className="line-clamp-2 text-ui-base leading-5 text-foreground">
                   {subagent.title}
                 </span>
@@ -1614,6 +1649,10 @@ function ConversationStatusPanelImpl({
   // 存在运行中工作流或子智能体时，动态把活动区提到待命角色上方，并将待命角色压紧成单行。
   const hasActiveExecution =
     model.runningWorkflowRuns.length > 0 || model.runningSubagentWorks.length > 0;
+  const activeRoleCounts = useMemo(
+    () => countActiveRolesByKey(model.runningSubagentWorks),
+    [model.runningSubagentWorks],
+  );
   const handlePanelModeChange = useCallback(
     (value: string) => {
       if (value === "auto") {
@@ -1821,6 +1860,7 @@ function ConversationStatusPanelImpl({
           {canRenderRoles && !hasActiveExecution ? (
             <ConversationRoleTeamSection
               agents={roleAgents}
+              activeRoleCounts={activeRoleCounts}
               autoRoleDelegation={autoRoleDelegation}
               togglingAutoDelegation={togglingAutoDelegation}
               hasActiveExecution={false}
@@ -1853,6 +1893,7 @@ function ConversationStatusPanelImpl({
             <SubagentStatusSection
               title={intl.formatMessage({ id: "chat.statusPanel.agents" })}
               subagents={model.runningSubagentWorks}
+              roleAgents={roleAgents}
               endedSubagentCount={canRenderEndedAgents ? endedSubagentCount : 0}
               onCancelBackgroundWork={onCancelBackgroundWork}
               open={agentSectionOpen}
@@ -1892,6 +1933,7 @@ function ConversationStatusPanelImpl({
           {canRenderRoles && hasActiveExecution ? (
             <ConversationRoleTeamSection
               agents={roleAgents}
+              activeRoleCounts={activeRoleCounts}
               autoRoleDelegation={autoRoleDelegation}
               togglingAutoDelegation={togglingAutoDelegation}
               hasActiveExecution

@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LCODE_AGENT_PROVIDER, type AgentSummary } from "@lcode/shared";
 import type { ISubagentsService } from "@lcode/services";
-import { getEnabledSpecialistRoles, isReadOnlyRoleAgent } from "./ConversationRoleTeamSection.js";
+import {
+  countActiveRolesByKey,
+  getEnabledSpecialistRoles,
+  isReadOnlyRoleAgent,
+  reorderRoleNames,
+  resolveRoleDisplayLabel,
+  sortRolesWithActiveFirst,
+} from "./roleTeamPanelModel.js";
 import { buildConversationStatusPanelModel } from "./conversationStatusPanelModel.js";
 import {
   getSubagentsContextKey,
@@ -318,4 +325,65 @@ test("roleExportImportCodec round-trips LCode JSON bundles and Markdown role fil
 
   assert.equal(roleTeamPanelZhCN["settings.subagents.form.model.default"], "继承默认");
   assert.equal(roleTeamPanelEnUS["settings.subagents.form.model.default"], "Inherit default");
+  assert.equal(roleTeamPanelZhCN["settings.subagents.createRoleAction"], "新建角色");
+  assert.equal(roleTeamPanelZhCN["chat.statusPanel.roleActive"], "运行中");
+  assert.equal(roleTeamPanelEnUS["chat.statusPanel.roleActive"], "Active");
+});
+
+test("roleTeamPanelModel tracks active running roles, pins them first, and applies mouse drag reorder", () => {
+  const agents = [
+    "product_manager",
+    "architect",
+    "ui_designer",
+    "frontend",
+    "backend",
+    "reviewer",
+    "tester",
+    "database",
+    "researcher",
+    "devops",
+  ].map((name) =>
+    makeAgent({
+      id: `built-in:built-in:${name}`,
+      name,
+      scope: "built-in",
+      source: "built-in",
+    }),
+  );
+
+  // 1. 活跃角色统计不区分大小写，并把排在第 7 位的 tester 与 reviewer 稳定置顶
+  const activeCounts = countActiveRolesByKey([
+    { subagentType: "Reviewer" },
+    { subagentType: "tester" },
+    { subagentType: "reviewer" },
+  ]);
+  assert.equal(activeCounts.get("reviewer"), 2);
+  assert.equal(activeCounts.get("tester"), 1);
+
+  const defaultOrdered = getEnabledSpecialistRoles(agents);
+  const pinnedActive = sortRolesWithActiveFirst(defaultOrdered, activeCounts);
+  assert.deepEqual(
+    pinnedActive.slice(0, 3).map((item) => item.name),
+    ["reviewer", "tester", "product_manager"],
+  );
+
+  // 2. 拖拽重排把 devops 挪到首位后，getEnabledSpecialistRoles 严格按自定义顺序摆放
+  const draggedOrder = reorderRoleNames(
+    defaultOrdered.map((item) => item.name),
+    "devops",
+    "product_manager",
+  );
+  assert.equal(draggedOrder[0], "devops");
+  assert.equal(draggedOrder[1], "product_manager");
+
+  const afterDrag = getEnabledSpecialistRoles(agents, draggedOrder);
+  assert.deepEqual(
+    afterDrag.slice(0, 3).map((item) => item.name),
+    ["devops", "product_manager", "architect"],
+  );
+
+  // 3. 展示名按语言本地化
+  assert.equal(resolveRoleDisplayLabel("reviewer", "zh-CN"), "代码审查专家");
+  assert.equal(resolveRoleDisplayLabel("tester", "en-US"), "Tester");
+  assert.equal(resolveRoleDisplayLabel("custom_ninja", "zh-CN"), "custom_ninja");
 });

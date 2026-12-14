@@ -119,8 +119,10 @@ sequenceDiagram
 - 移除 `ConversationStatusPanel` 中与正文重复的 `PlanStatusSection`（`待办`），但保留 `SessionPlansStatusSection`（`ExitPlanMode` 生成的方案文档入口）与 `GoalStatusSection`（`/goal` 目标）。
 - 在正文完成/中断态执行卡（`ConversationExecutionCard`）顶部补充轻量待办进度摘要（如 `待办 6/6`），确保回合结束后仍可回看最终进度，同时折叠运行态继续保留完整内嵌待办清单。
 - 在 `ConversationStatusPanel` 中新增 `ConversationRoleTeamSection`（独立组件文件，遵守 `DESIGN.md` 语义色与 `text-ui-*` 刻度、全部文案走中英文 i18n、触控 hover 隔离）：
-  - **常态（无运行中工作流/子智能体）**：展示 `角色` 标题行 + 右侧 `自动分工` 开关 + 已启用专业角色紧凑列表（优先展示工作区与用户自定义角色，带色标与只读徽标）；点击角色直接向当前会话 Composer 插入 `@<name> ` 并聚焦输入框；无专业角色时提供直达「设置 → 子智能体」的一键引导。
-  - **并发运行态（存在运行中工作流或子智能体）**：`工作流` 与 `智能体` 分区自动置顶于待命角色上方并默认展开，确保步数进度、活动摘要与 `停止` 按钮位于首屏可视区；下方待命角色区自动压紧为单行折叠头（`待命角色 · N`），点击仍可展开点名或切换 `自动分工`。
+  - **常态（无运行中工作流/子智能体）**：展示 `角色` 标题行 + 右侧 `自动分工` 开关 + 已启用专业角色等宽双列网格（带色标与只读徽标）；点击角色直接向当前会话 Composer 插入 `@<name> ` 并聚焦输入框；支持桌面鼠标拖拽角色卡片调整摆放顺序（`@dnd-kit/core` + `@dnd-kit/sortable`，6px 拖拽阈值避免误触发点名，顺序持久化至 `localStorage` 键 `lcode:role-team-panel-order:v1` 并通过轻量 store 在已挂载面板间同步）；无专业角色时提供直达「设置 → 子智能体」的一键引导。
+  - **并发运行态（存在运行中工作流或子智能体）**：
+    - `工作流` 与 `智能体` 分区自动置顶于待命角色上方并默认展开；`智能体` 分区每条运行中子智能体行直接展示其所属角色色点与本地化角色名徽标（消费 `RunningSubagentSummary.subagentType`）。
+    - 下方角色区自动压紧为单行折叠头（`待命角色 · N`），当存在活跃运行中的专业角色时在标题行展示实时活跃计数（如 `2 活跃`）；展开后将当前正在运行的角色自动置顶、高亮边框与绿色脉冲点并显示 `运行中`（多实例并发显示 `×N`），确保原本位于折叠区（第 7~10 位）的活跃角色立即可见。
   - **折叠胶囊（`StatusSummaryRow`）优先级**：
     1. 运行中活动（工作流 / 子智能体 / 后台终端）
     2. 进行中目标（`Goal`）
@@ -134,9 +136,12 @@ sequenceDiagram
 ### 3.5 设置页增强（`SubagentsSection` + `SubagentsCategoryView` + `RoleTeamToolbar`）
 
 - 顶部增加「多角色自动分工」开关与 LCode 角色「导入角色」「导出角色」入口（不再提供外部 Codex 导入入口，10 个增强版专业角色直接内置）。
-- 用户作用域提供分类选项卡切换（`内置角色 / 自定义 / 插件角色 / 工作流职责角色`）：无自定义角色时默认落在「内置角色」，避免空状态误导；「工作流职责角色」一键切换直达，并统一复用 `settings.subagents.model.defaultMain`（继承默认）文案；搜索时跨全部分类即时匹配。
-- 内置专业角色行支持单独启停开关、可选模型覆写与一键「自定义副本」进入编辑表单覆写内置配置。
-- 角色表单支持下划线命名（`[a-zA-Z0-9_-]{2,50}`），保留原有颜色、模型继承/覆写、工具白名单、Skills 与系统提示词编辑能力。
+- 用户作用域提供分类选项卡切换（`内置角色 / 自定义 / 插件角色 / 工作流职责角色`）：
+  - 无自定义角色时默认落在「内置角色」，避免空状态误导；「内置角色」内部分为「专业研发角色（10）」与「基础通用代理（2）」两段清晰展示；
+  - 「工作流职责角色」一键切换直达，统一复用 `settings.subagents.model.defaultMain`（继承默认）文案；搜索时跨全部分类即时匹配。
+- 列表行（`AgentListRow`）将模型与工具权限徽标（`继承默认`、`全部工具`、`只读保护`）独立放置在右侧操作区前方的对齐列中，避免随名称长度错位参差。
+- 内置专业角色行支持单独启停开关、可选模型覆写与一键「自定义副本」进入编辑弹框覆写内置配置。
+- 新建角色、编辑自定义角色与自定义内置副本统一改为居中 **`Dialog` 弹框**（按钮文案明确为「新建角色」，弹窗标题明确为「新建自定义角色 / 编辑自定义角色 / 自定义内置角色」），保留列表上下文，表单继续支持下划线命名（`[a-zA-Z0-9_-]{2,50}`）、作用域选择、颜色、模型继承/覆写、工具白名单、Skills 与系统提示词编辑能力。
 
 ---
 
@@ -164,6 +169,6 @@ sequenceDiagram
 - `pnpm fmt:check`：通过。
 - 单元测试（全部通过）：
   - Services（2/2）：`roleBundleTransfer.test.ts`、`subagentSpeed.test.ts`
-  - UI Timeline & Settings（26/26）：`ConversationRoleTeamSection.test.ts`（含 `resolveSubagentsCategoryTabs`、`roleExportImportCodec`、中英文文案检查、`useSubagentsContextStore` 宿主机桶隔离与回滚）、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`agentCapabilitiesRemediation.test.ts`、`mcpSettingsShared.test.ts`
+  - UI Timeline & Settings（27/27）：`ConversationRoleTeamSection.test.ts`（含活跃角色统计/置顶、鼠标拖拽重排顺序、`resolveSubagentsCategoryTabs`、`roleExportImportCodec`、中英文文案检查、`useSubagentsContextStore` 宿主机桶隔离与回滚）、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`agentCapabilitiesRemediation.test.ts`、`mcpSettingsShared.test.ts`
   - CLI Core & Bootstrap（前序提交回归 47/47）：`apps/lcode-cli/packages/core/src/subagent/*.test.ts`、`subagents.role-roster.test.ts`、`subagent-capabilities.test.ts`、`subagent-speed.test.ts`、`subagent-workspace.test.ts`、`subagent-hydration-seed.test.ts`、`subagent-wave-projection.test.ts`
 - 未执行项：桌面 Electron / 独立 Chromium 交互 E2E（本次未启动图形化浏览器进程，已完成静态挂载契约、状态模型、分类选项卡纯函数、导入导出编解码与服务单测验证）。

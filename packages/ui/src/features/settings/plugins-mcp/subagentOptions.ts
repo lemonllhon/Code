@@ -1,4 +1,5 @@
 import type {
+  AgentColor,
   AgentSummary,
   AgentsListResult,
   BuiltInSubagentName,
@@ -8,8 +9,13 @@ import {
   isBuiltInSpecialistRoleName,
   isBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
+import type { ModelSelectionView } from "@lcode/services";
+import type { ModelSelectGroup } from "@/features/composer/ModelConfigSelect.js";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
 import { encodeCustomModelValue } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
+import { resolveModelDisplayName } from "@/features/settings/providers/model/modelSelectionGroups.js";
+import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
+import type { SubagentReasoningFieldState } from "./SubagentReasoningField.js";
 
 export const INHERIT_MODEL_VALUE = "inherit";
 export const MODEL_ITEM_NEVER_LOCKED = () => false;
@@ -120,4 +126,160 @@ export function toSubagentModelSelection(
       ? { options: { ...(reasoningLevel ? { reasoningLevel } : {}), ...(speed ? { speed } : {}) } }
       : {}),
   };
+}
+
+export interface AgentGroups {
+  builtIn: AgentSummary[];
+  plugin: AgentSummary[];
+  user: AgentSummary[];
+}
+
+export interface SubagentFormInitialState {
+  name: string;
+  description: string;
+  color: AgentColor;
+  model: string;
+  thoughtLevel?: string;
+  injectAgentsMd: boolean;
+  inheritAllTools: boolean;
+  selectedTools: string[];
+  preservedTools: string[];
+  systemPrompt: string;
+}
+
+export function resolveSubagentThoughtOptionState(params: {
+  model: string;
+  modelAvailable: boolean;
+  modelSelectionView?: ModelSelectionView | null;
+  modelSelectionLoading: boolean;
+  thoughtLevel?: string;
+}): SubagentReasoningFieldState {
+  const persistedModel = toPersistedModel(params.model);
+  if (!persistedModel || !params.modelAvailable) {
+    return { kind: "not-applicable" };
+  }
+  const modelSelection = parseModelPickerValue(persistedModel);
+  const explicitThoughtLevel = params.thoughtLevel?.trim();
+
+  // Settings 只管理 Local Environment，模型能力与候选统一来自 Local Host View。
+  const metadataOption = params.modelSelectionView
+    ? resolveModelThoughtOption({
+        modelSelectionView: params.modelSelectionView,
+        providerId: modelSelection.providerId,
+        modelId: modelSelection.modelId,
+        currentValue: explicitThoughtLevel,
+      })
+    : null;
+  if (metadataOption) {
+    return { kind: "supported", option: metadataOption };
+  }
+  if (params.modelSelectionLoading) {
+    return { kind: "unknown", status: "loading" };
+  }
+  return { kind: "unsupported" };
+}
+
+export function isSubagentThoughtLevelAvailable(
+  state: SubagentReasoningFieldState,
+  thoughtLevel: string | undefined,
+): boolean {
+  const normalizedThoughtLevel = thoughtLevel?.trim();
+  if (!normalizedThoughtLevel) return true;
+  if (state.kind === "unknown" || state.kind === "not-applicable") return true;
+  if (state.kind === "unsupported") return false;
+  return Boolean(
+    state.option.type === "select" &&
+    state.option.options?.some((entry) => entry.value === normalizedThoughtLevel),
+  );
+}
+
+export function resolvedSubagentThoughtLevel(
+  state: SubagentReasoningFieldState,
+): string | undefined {
+  return state.kind === "supported" && typeof state.option.currentValue === "string"
+    ? state.option.currentValue
+    : undefined;
+}
+
+export function isSubagentModelAvailable(
+  modelGroups: readonly ModelSelectGroup[],
+  model: string | undefined,
+  modelSelectionLoading = false,
+): boolean {
+  const trimmedModel = model?.trim();
+  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) return true;
+  if (modelSelectionLoading) return true;
+  return modelGroups.some((group) => group.items.some((item) => item.value === trimmedModel));
+}
+
+export function createSubagentFormInitialState(
+  initial?: Pick<
+    AgentSummary,
+    | "name"
+    | "description"
+    | "color"
+    | "modelSelection"
+    | "tools"
+    | "systemPrompt"
+    | "injectAgentsMd"
+  >,
+): SubagentFormInitialState {
+  return {
+    name: initial?.name ?? "",
+    description: initial?.description ?? "",
+    color: initial?.color ?? "yellow",
+    model: toSubagentModelValue(initial?.modelSelection),
+    thoughtLevel: initial?.modelSelection?.options?.reasoningLevel,
+    injectAgentsMd: initial?.injectAgentsMd ?? true,
+    inheritAllTools: initial?.tools === undefined || initial.tools.length === 0,
+    selectedTools: getKnownTools(initial?.tools),
+    preservedTools: getPreservedTools(initial?.tools),
+    systemPrompt: initial?.systemPrompt ?? "",
+  };
+}
+
+export function createSubagentFormInitialStateKey(initial?: AgentSummary): string {
+  return JSON.stringify({
+    id: initial?.id ?? null,
+    ...createSubagentFormInitialState(initial),
+  });
+}
+
+export function resolveSubagentModelLabel(params: {
+  inheritLabel: string;
+  modelGroups: readonly ModelSelectGroup[];
+  model: string | undefined;
+}): string {
+  const trimmedModel = params.model?.trim();
+  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) {
+    return params.inheritLabel;
+  }
+  return resolveModelDisplayName(params.modelGroups, trimmedModel) ?? trimmedModel;
+}
+
+export function groupAgentsByScope(agents: readonly AgentSummary[]): AgentGroups {
+  const groups: AgentGroups = { builtIn: [], plugin: [], user: [] };
+  for (const agent of agents) {
+    if (isEditableUserAgent(agent)) {
+      groups.user.push(agent);
+    } else if (agent.source === "plugin") {
+      groups.plugin.push(agent);
+    } else {
+      groups.builtIn.push(agent);
+    }
+  }
+  return groups;
+}
+
+/** 按完整插件 ID 分组，避免同名 marketplace 的子智能体互相合并。 */
+export function groupPluginAgentsById(
+  agents: readonly AgentSummary[],
+): Array<[string, AgentSummary[]]> {
+  const groups = new Map<string, AgentSummary[]>();
+  for (const agent of agents) {
+    const key =
+      agent.pluginId?.trim() || agent.pluginName?.trim() || agent.name.split(":", 1)[0] || "Plugin";
+    groups.set(key, [...(groups.get(key) ?? []), agent]);
+  }
+  return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
 }

@@ -1,15 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  DndContext,
+  KeyboardSensor,
+  MouseSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
 } from "lucide-react";
-import type { AgentColor, AgentSummary } from "@lcode/shared";
-import {
-  findSpecialistRolePreset,
-  isCoreBuiltInSubagentName,
-} from "@lcode/shared/specialist-role-presets";
+import type { AgentSummary } from "@lcode/shared";
 import {
   Collapsible,
   CollapsibleContent,
@@ -19,94 +29,23 @@ import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import {
-  SUBAGENT_COLOR_CLASS,
-  resolveSubagentColorFromName,
-} from "@/features/tool-calls/model/subagentColors.js";
+  getEnabledSpecialistRoles,
+  normalizeRoleKey,
+  reorderRoleNames,
+  sortRolesWithActiveFirst,
+  useRoleTeamOrderStore,
+} from "./roleTeamPanelModel.js";
+import { SortableRoleCard } from "./SortableRoleCard.js";
+
+export { getEnabledSpecialistRoles, isReadOnlyRoleAgent } from "./roleTeamPanelModel.js";
 
 const DEFAULT_VISIBLE_ROLE_COUNT = 6;
-
-/** 内置专业角色在面板中的展示顺序：将最常用的设计/研发/审查 6 角色置前，展开后接测试/数据/调研/运维。 */
-const ROLE_DISPLAY_ORDER = new Map<string, number>([
-  ["product_manager", 0],
-  ["architect", 1],
-  ["ui_designer", 2],
-  ["frontend", 3],
-  ["backend", 4],
-  ["reviewer", 5],
-  ["tester", 6],
-  ["database", 7],
-  ["researcher", 8],
-  ["devops", 9],
-]);
-
-export function isReadOnlyRoleAgent(
-  agent: Pick<AgentSummary, "tools" | "disallowedTools">,
-): boolean {
-  const disallowed = new Set(agent.disallowedTools ?? []);
-  if (disallowed.has("Edit") && disallowed.has("Write")) {
-    return true;
-  }
-  if (agent.tools && !agent.tools.includes("*")) {
-    const allowed = new Set(agent.tools);
-    return !allowed.has("Edit") && !allowed.has("Write");
-  }
-  return false;
-}
-
-function specialistScopePriority(agent: AgentSummary): number {
-  if (agent.scope === "workspace") return 3;
-  if (agent.scope === "user" && agent.source === "user") return 2;
-  if (agent.source === "plugin") return 1;
-  return 0;
-}
-
-/** 筛选当前已启用的专业角色（排除 general-purpose / Explore 核心通用内置，按工作区 > 用户 > 插件 > 内置专业角色去重）。 */
-export function getEnabledSpecialistRoles(agents: readonly AgentSummary[]): AgentSummary[] {
-  const deduped = new Map<string, AgentSummary>();
-  for (const agent of agents) {
-    if (!agent.enabled || isCoreBuiltInSubagentName(agent.name)) continue;
-    const key = agent.name.trim().toLowerCase();
-    if (!key) continue;
-    const existing = deduped.get(key);
-    if (!existing || specialistScopePriority(agent) > specialistScopePriority(existing)) {
-      deduped.set(key, agent);
-    }
-  }
-  return [...deduped.values()].sort((left, right) => {
-    if (left.scope === "workspace" && right.scope !== "workspace") return -1;
-    if (right.scope === "workspace" && left.scope !== "workspace") return 1;
-    const leftPresetRank = ROLE_DISPLAY_ORDER.get(left.name.trim().toLowerCase());
-    const rightPresetRank = ROLE_DISPLAY_ORDER.get(right.name.trim().toLowerCase());
-    // 用户自建的非内置命名角色排在内置 10 角色之前，内置角色按研发协作频次排序，避免按英文首字母把审查/测试/设计挤到折叠区。
-    if (leftPresetRank === undefined && rightPresetRank !== undefined) return -1;
-    if (rightPresetRank === undefined && leftPresetRank !== undefined) return 1;
-    if (
-      leftPresetRank !== undefined &&
-      rightPresetRank !== undefined &&
-      leftPresetRank !== rightPresetRank
-    ) {
-      return leftPresetRank - rightPresetRank;
-    }
-    return left.name.localeCompare(right.name);
-  });
-}
-
-function resolveRoleDotClass(agent: AgentSummary): string {
-  const color: AgentColor =
-    agent.color ??
-    findSpecialistRolePreset(agent.name)?.color ??
-    resolveSubagentColorFromName(agent.name);
-  return SUBAGENT_COLOR_CLASS[color];
-}
-
-function resolveRoleDisplayLabel(agent: AgentSummary, locale: string): string {
-  const preset = findSpecialistRolePreset(agent.name);
-  if (!preset) return agent.name;
-  return locale.toLowerCase().startsWith("zh") ? preset.labelZh : preset.labelEn;
-}
+const EMPTY_ACTIVE_ROLE_COUNTS: ReadonlyMap<string, number> = new Map();
 
 export interface ConversationRoleTeamSectionProps {
   agents: readonly AgentSummary[];
+  /** 当前运行中子智能体按角色名（小写）归组的活跃数量，用于在角色面板实时高亮正在使用的角色。 */
+  activeRoleCounts?: ReadonlyMap<string, number>;
   autoRoleDelegation: boolean;
   togglingAutoDelegation?: boolean;
   /** 当存在运行中的工作流或子智能体时，待命角色区自动折叠成单行，不抢首屏运行进度高度。 */
@@ -119,6 +58,7 @@ export interface ConversationRoleTeamSectionProps {
 
 export function ConversationRoleTeamSection({
   agents,
+  activeRoleCounts = EMPTY_ACTIVE_ROLE_COUNTS,
   autoRoleDelegation,
   togglingAutoDelegation = false,
   hasActiveExecution,
@@ -130,23 +70,82 @@ export function ConversationRoleTeamSection({
   const { intl, locale } = useLCodeIntl();
   const [userOpenOverride, setUserOpenOverride] = useState<boolean | null>(null);
   const [showAllRoles, setShowAllRoles] = useState(false);
-  const specialistRoles = useMemo(() => getEnabledSpecialistRoles(agents), [agents]);
+  const customRoleOrder = useRoleTeamOrderStore((state) => state.order);
+  const setCustomRoleOrder = useRoleTeamOrderStore((state) => state.setOrder);
+  const suppressClickRef = useRef(false);
 
-  // 修复：运行态/空闲态切换时重置手动展开覆盖，避免首次运行手动展开待命角色后导致后续工作流不再自动收紧。
+  // 使用 MouseSensor(6px 阈值) + KeyboardSensor：桌面鼠标拖动顺手不误触点名，移动端触屏滚动不被劫持。
+  const sensors = useSensors(
+    useSensor(MouseSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const orderedSpecialistRoles = useMemo(
+    () => getEnabledSpecialistRoles(agents, customRoleOrder),
+    [agents, customRoleOrder],
+  );
+  const displayRoles = useMemo(
+    () => sortRolesWithActiveFirst(orderedSpecialistRoles, activeRoleCounts),
+    [activeRoleCounts, orderedSpecialistRoles],
+  );
+  const activeSpecialistInstances = useMemo(() => {
+    let total = 0;
+    for (const role of orderedSpecialistRoles) {
+      total += activeRoleCounts.get(normalizeRoleKey(role.name)) ?? 0;
+    }
+    return total;
+  }, [activeRoleCounts, orderedSpecialistRoles]);
+
+  // 运行态/空闲态切换时重置手动展开覆盖，避免首次运行手动展开后导致后续工作流不再自动收紧。
   useEffect(() => {
     setUserOpenOverride(null);
   }, [hasActiveExecution]);
 
-  // 无活动任务时默认展开；一旦工作流或子智能体开始运行，自动压紧为单行（用户仍可手动点开）。
+  // 无活动任务时默认展开；一旦工作流或子智能体开始运行，自动压紧为单行（标题仍显示活跃角色数，用户可点开）。
   const isOpen = userOpenOverride ?? !hasActiveExecution;
   const visibleRoles = showAllRoles
-    ? specialistRoles
-    : specialistRoles.slice(0, DEFAULT_VISIBLE_ROLE_COUNT);
-  const hiddenCount = Math.max(0, specialistRoles.length - visibleRoles.length);
+    ? displayRoles
+    : displayRoles.slice(0, DEFAULT_VISIBLE_ROLE_COUNT);
+  const hiddenCount = Math.max(0, displayRoles.length - visibleRoles.length);
+  const visibleRoleIds = useMemo(
+    () => visibleRoles.map((role) => normalizeRoleKey(role.name)),
+    [visibleRoles],
+  );
 
-  const sectionTitle = hasActiveExecution
-    ? intl.formatMessage({ id: "chat.statusPanel.standbyRoles" })
-    : intl.formatMessage({ id: "chat.statusPanel.roles" });
+  const handleDragStart = () => {
+    suppressClickRef.current = true;
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const activeId = String(event.active.id);
+    const overId = event.over ? String(event.over.id) : null;
+    if (overId && activeId !== overId) {
+      const nextOrder = reorderRoleNames(
+        displayRoles.map((role) => role.name),
+        activeId,
+        overId,
+      );
+      setCustomRoleOrder(nextOrder);
+    }
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 80);
+  };
+
+  const handleDragCancel = () => {
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 80);
+  };
+
+  const sectionTitle =
+    hasActiveExecution && activeSpecialistInstances === 0
+      ? intl.formatMessage({ id: "chat.statusPanel.standbyRoles" })
+      : intl.formatMessage({ id: "chat.statusPanel.roles" });
   const autoDelegationHint = intl.formatMessage({
     id: autoRoleDelegation
       ? "chat.statusPanel.autoDelegationHintOn"
@@ -173,9 +172,26 @@ export function ConversationRoleTeamSection({
               className="group flex min-w-0 flex-1 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             >
               <span className="shrink-0 text-ui-base text-foreground-subtle">{sectionTitle}</span>
-              {specialistRoles.length > 0 ? (
+              {displayRoles.length > 0 ? (
                 <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtlest">
-                  {specialistRoles.length}
+                  {displayRoles.length}
+                </span>
+              ) : null}
+              {activeSpecialistInstances > 0 ? (
+                <span
+                  data-testid="status-panel-roles-active-count"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-1.5 py-0.5 text-ui-xs font-medium tabular-nums text-success"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-success"
+                  />
+                  <span>
+                    {intl.formatMessage(
+                      { id: "chat.statusPanel.activeRolesBadge" },
+                      { count: String(activeSpecialistInstances) },
+                    )}
+                  </span>
                 </span>
               ) : null}
               {isOpen ? (
@@ -185,7 +201,7 @@ export function ConversationRoleTeamSection({
               )}
             </button>
           </CollapsibleTrigger>
-          {onToggleAutoDelegation && specialistRoles.length > 0 ? (
+          {onToggleAutoDelegation && displayRoles.length > 0 ? (
             <ControlHintTooltip title={autoDelegationHint} side="left">
               <button
                 type="button"
@@ -216,95 +232,67 @@ export function ConversationRoleTeamSection({
 
         <CollapsibleContent>
           <div className="lcode-panel-scroll max-h-60 min-h-0 space-y-1.5 overflow-x-hidden overflow-y-auto px-1 pb-1">
-            {specialistRoles.length > 0 ? (
+            {displayRoles.length > 0 ? (
               <>
-                {/* 使用等宽双列网格铺满状态面板宽度，消除 flex-wrap 折行后右侧留白，并与标题行左右对齐。 */}
-                <div className="grid grid-cols-2 gap-1.5 px-1">
-                  {visibleRoles.map((agent) => {
-                    const label = resolveRoleDisplayLabel(agent, locale);
-                    const readOnly = isReadOnlyRoleAgent(agent);
-                    const tooltipText = agent.description
-                      ? `@${agent.name} · ${agent.description}`
-                      : `@${agent.name}`;
-                    return (
-                      <ControlHintTooltip key={agent.id} title={tooltipText} side="left">
-                        <button
-                          type="button"
-                          disabled={!onMentionRole}
-                          data-testid={`status-panel-role-${agent.name}`}
-                          aria-label={intl.formatMessage(
-                            { id: "chat.statusPanel.mentionRoleAria" },
-                            { name: agent.name },
-                          )}
-                          onClick={() => onMentionRole?.(agent.name)}
-                          className={cn(
-                            "flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-lg border border-border/70 bg-surface/65 px-2 text-left text-ui-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
-                            onMentionRole
-                              ? "cursor-pointer hover:border-border hover:bg-hover"
-                              : "cursor-default opacity-70",
-                          )}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "size-1.5 shrink-0 rounded-full",
-                              resolveRoleDotClass(agent),
-                            )}
-                          />
-                          <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
-                          {readOnly ? (
-                            <span className="shrink-0 text-ui-xs text-foreground-subtlest">
-                              {intl.formatMessage({ id: "chat.statusPanel.roleReadOnly" })}
-                            </span>
-                          ) : null}
-                        </button>
-                      </ControlHintTooltip>
-                    );
-                  })}
-                </div>
-
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragStart={handleDragStart}
+                  onDragEnd={handleDragEnd}
+                  onDragCancel={handleDragCancel}
+                >
+                  <SortableContext items={visibleRoleIds} strategy={rectSortingStrategy}>
+                    {/* 使用等宽双列网格铺满状态面板宽度，并支持鼠标拖拽自定义摆放顺序。 */}
+                    <div className="grid grid-cols-2 gap-1.5 px-1">
+                      {visibleRoles.map((agent) => (
+                        <SortableRoleCard
+                          key={agent.id}
+                          agent={agent}
+                          activeCount={activeRoleCounts.get(normalizeRoleKey(agent.name)) ?? 0}
+                          locale={locale}
+                          canMention={Boolean(onMentionRole)}
+                          suppressClickRef={suppressClickRef}
+                          onMentionRole={onMentionRole}
+                        />
+                      ))}
+                    </div>
+                  </SortableContext>
+                </DndContext>
                 {hiddenCount > 0 || showAllRoles || onOpenRoleSettings ? (
-                  <div className="flex items-center justify-between gap-1 px-0.5">
+                  <div className="flex min-w-0 items-center gap-2 px-1 pt-0.5">
                     {hiddenCount > 0 || showAllRoles ? (
                       <button
                         type="button"
-                        onClick={() => setShowAllRoles((prev) => !prev)}
-                        className="inline-flex h-7 min-w-0 items-center gap-1 rounded-lg px-1.5 text-left text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                        data-testid="status-panel-roles-expand"
+                        onClick={() => setShowAllRoles((current) => !current)}
+                        className="truncate rounded-md px-1 py-0.5 text-left text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
                       >
-                        <span className="truncate">
-                          {showAllRoles
-                            ? intl.formatMessage({ id: "chat.statusPanel.showLessRoles" })
-                            : intl.formatMessage(
-                                { id: "chat.statusPanel.showMoreRoles" },
-                                { count: String(hiddenCount) },
-                              )}
-                        </span>
+                        {showAllRoles
+                          ? intl.formatMessage({ id: "chat.statusPanel.showLessRoles" })
+                          : intl.formatMessage(
+                              { id: "chat.statusPanel.showMoreRoles" },
+                              { count: String(hiddenCount) },
+                            )}
                       </button>
                     ) : null}
-
                     {onOpenRoleSettings ? (
                       <button
                         type="button"
                         data-testid="status-panel-manage-roles"
                         onClick={onOpenRoleSettings}
-                        className={cn(
-                          "inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-left text-ui-sm text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
-                          !(hiddenCount > 0 || showAllRoles) && "w-full",
-                        )}
+                        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
                       >
-                        <SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate">
-                          {intl.formatMessage({ id: "chat.statusPanel.manageRoles" })}
-                        </span>
-                        <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                        <SlidersHorizontalIcon className="size-3 shrink-0" aria-hidden="true" />
+                        <span>{intl.formatMessage({ id: "chat.statusPanel.manageRoles" })}</span>
+                        <ChevronRightIcon className="size-3 shrink-0 opacity-75" />
                       </button>
                     ) : null}
                   </div>
                 ) : null}
               </>
             ) : (
-              <div className="space-y-1.5 px-1">
-                <p className="px-1 text-ui-sm leading-5 text-foreground-subtle">
+              <div className="space-y-2 rounded-lg border border-dashed border-border/80 bg-surface/40 px-2.5 py-2">
+                <p className="text-ui-xs leading-4.5 text-foreground-subtle">
                   {intl.formatMessage({ id: "chat.statusPanel.rolesEmptyHint" })}
                 </p>
                 {onOpenRoleSettings ? (
@@ -312,19 +300,10 @@ export function ConversationRoleTeamSection({
                     type="button"
                     data-testid="status-panel-configure-roles"
                     onClick={onOpenRoleSettings}
-                    className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/70 bg-surface/60 px-2 text-left text-ui-sm font-medium text-foreground transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-ui-xs font-medium text-foreground transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
                   >
-                    <SparklesIcon
-                      className="size-3.5 shrink-0 text-foreground-subtle"
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {intl.formatMessage({ id: "chat.statusPanel.configureRoles" })}
-                    </span>
-                    <ChevronRightIcon
-                      className="size-3.5 shrink-0 text-foreground-subtle"
-                      aria-hidden="true"
-                    />
+                    <SparklesIcon className="size-3.5 shrink-0 text-foreground-subtle" />
+                    <span>{intl.formatMessage({ id: "chat.statusPanel.configureRoles" })}</span>
                   </button>
                 ) : null}
               </div>
