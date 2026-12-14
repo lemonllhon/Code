@@ -100,6 +100,7 @@ export async function nativeServers(
       command: join(root, "phpantom", "phpantom_lsp" + suffix),
       args: [],
       extensions: { ".php": "php", ".phtml": "php" },
+      watchIgnoredDirs: ["vendor"],
     },
     {
       id: "gopls",
@@ -116,6 +117,7 @@ export async function nativeServers(
       command: join(root, "rust-analyzer", "rust-analyzer" + suffix),
       args: [],
       extensions: { ".rs": "rust" },
+      watchIgnoredDirs: ["target"],
       heavy: true,
       projectRootMode: "rust",
       waitForRust: true,

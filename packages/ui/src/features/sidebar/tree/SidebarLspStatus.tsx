@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useRef, useState, type ReactNode } 
 import { CodeXml } from "lucide-react";
 import {
   findProjectDefinition,
+  type LspSettingsFailure,
   type LspWorkspaceStatus,
   type ProjectDefinition,
 } from "@lcode/shared";
@@ -15,8 +16,13 @@ import {
 } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { getPathLeaf } from "@/shared/lib/path.js";
 import { cn } from "@/shared/lib/utils.js";
-import { isToggleableMemberRow, SidebarLspHoverCard } from "./SidebarLspHoverCard.js";
+import {
+  isToggleableMemberRow,
+  SidebarLspHoverCard,
+  type SidebarLspWriteFeedback,
+} from "./SidebarLspHoverCard.js";
 
 const SidebarLspContext = createContext<ReturnType<typeof useLspWorkspaceStatuses> | null>(null);
 
@@ -70,6 +76,7 @@ export function SidebarLspStatus({
   const { intl } = useLCodeIntl();
   const [open, setOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [feedback, setFeedback] = useState<SidebarLspWriteFeedback | null>(null);
   const suppressTriggerCloseRef = useRef(false);
   const members = useMemo(() => lspProjectMembers(tab, project), [tab, project]);
   if (!context || !members.length) return null;
@@ -129,40 +136,64 @@ export function SidebarLspStatus({
       context.refresh();
       return;
     }
+    const nextTrusted = !currentlyAuthorized;
+    const targets = toggleableRows.filter(({ status }) => status.trusted !== nextTrusted);
+    let succeeded = 0;
+    let currentMemberLabel: string | undefined;
     setToggling(true);
+    setFeedback(null);
+    // 根因：此前逐项提交 updateLspSettings 时丢弃了业务失败返回值且未捕获异常，部分成功或失败时用户无任何反馈。
+    // 修复依据：逐项检查失败返回值与异常，遇错即停并区分整体失败与部分成功提示，同时展开浮层确保用户可见。
+    const reportFailure = (reason?: LspSettingsFailure) => {
+      if (succeeded > 0 && currentMemberLabel) {
+        setFeedback({
+          kind: "partial",
+          reason,
+          succeeded,
+          total: targets.length,
+          failedMemberLabel: currentMemberLabel,
+        });
+      } else {
+        setFeedback({
+          kind: "failed",
+          reason,
+          memberLabel: targets.length > 1 ? currentMemberLabel : undefined,
+        });
+      }
+      setOpen(true);
+    };
     try {
-      if (!currentlyAuthorized) {
+      if (nextTrusted) {
         const primary = toggleableRows[0]!;
         if (toggleableRows.some(({ status }) => status.enabled === false)) {
-          await updateLspSettings({
+          const failure = await updateLspSettings({
             workspacePath: primary.member.workspacePath,
             root: primary.status.root,
             kind: "enabled",
             value: true,
           });
-        }
-        for (const { member, status } of toggleableRows) {
-          if (!status.trusted) {
-            await updateLspSettings({
-              workspacePath: member.workspacePath,
-              root: status.root,
-              kind: "trusted",
-              value: true,
-            });
-          }
-        }
-      } else {
-        for (const { member, status } of toggleableRows) {
-          if (status.trusted) {
-            await updateLspSettings({
-              workspacePath: member.workspacePath,
-              root: status.root,
-              kind: "trusted",
-              value: false,
-            });
+          if (failure) {
+            reportFailure(failure);
+            return;
           }
         }
       }
+      for (const { member, status } of targets) {
+        currentMemberLabel = member.label || getPathLeaf(member.workspacePath);
+        const failure = await updateLspSettings({
+          workspacePath: member.workspacePath,
+          root: status.root,
+          kind: "trusted",
+          value: nextTrusted,
+        });
+        if (failure) {
+          reportFailure(failure);
+          return;
+        }
+        succeeded++;
+      }
+    } catch {
+      reportFailure(undefined);
     } finally {
       setToggling(false);
       context.refresh();
@@ -173,36 +204,56 @@ export function SidebarLspStatus({
     workspacePath: string,
     status: LspWorkspaceStatus & { root: string; trusted: boolean },
     nextEnabled: boolean,
+    memberLabel: string,
   ) => {
     const updateLspSettings = settingService.updateLspSettings;
     if (!updateLspSettings || toggling) return;
     setToggling(true);
+    setFeedback(null);
     try {
       if (nextEnabled) {
         if (status.enabled === false) {
-          await updateLspSettings({
+          const failure = await updateLspSettings({
             workspacePath,
             root: status.root,
             kind: "enabled",
             value: true,
           });
+          if (failure) {
+            setFeedback({ kind: "failed", reason: failure, memberLabel });
+            setOpen(true);
+            return;
+          }
         }
         if (!status.trusted) {
-          await updateLspSettings({
+          const failure = await updateLspSettings({
             workspacePath,
             root: status.root,
             kind: "trusted",
             value: true,
           });
+          if (failure) {
+            setFeedback({ kind: "failed", reason: failure, memberLabel });
+            setOpen(true);
+            return;
+          }
         }
       } else if (status.trusted) {
-        await updateLspSettings({
+        const failure = await updateLspSettings({
           workspacePath,
           root: status.root,
           kind: "trusted",
           value: false,
         });
+        if (failure) {
+          setFeedback({ kind: "failed", reason: failure, memberLabel });
+          setOpen(true);
+          return;
+        }
       }
+    } catch {
+      setFeedback({ kind: "failed", memberLabel });
+      setOpen(true);
     } finally {
       setToggling(false);
       context.refresh();
@@ -260,6 +311,7 @@ export function SidebarLspStatus({
         onOpenChange={(nextOpen) => {
           if (!nextOpen && suppressTriggerCloseRef.current) return;
           setOpen(nextOpen);
+          if (!nextOpen) setFeedback(null);
           if (nextOpen && hasLocalMember) context.refresh();
         }}
       >
@@ -321,9 +373,10 @@ export function SidebarLspStatus({
           canWriteSettings={canWriteSettings}
           currentlyAuthorized={currentlyAuthorized}
           toggling={toggling}
+          feedback={feedback}
           onToggleAll={() => void toggleProjectAuthorization()}
-          onToggleSingleMember={(workspacePath, status, nextEnabled) =>
-            void toggleSingleMember(workspacePath, status, nextEnabled)
+          onToggleSingleMember={(workspacePath, status, nextEnabled, memberLabel) =>
+            void toggleSingleMember(workspacePath, status, nextEnabled, memberLabel)
           }
           onOpenSettings={openLspSettings}
         />

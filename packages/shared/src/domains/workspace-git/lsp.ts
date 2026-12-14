@@ -32,6 +32,7 @@ export const lspQuerySchema = /* @__PURE__ */ (() =>
     includeSourceHash: z.literal(true).optional(),
     filePath: z.string().min(1).max(32768),
     position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
+    explicitCharacter: z.boolean().optional(),
     query: z.string().min(1).max(128).optional(),
     symbolName: z.string().min(1).max(256).optional(),
   }))();
@@ -45,6 +46,7 @@ export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     operation: lspOperationSchema,
     position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
+    explicitCharacter: z.boolean().optional(),
     query: z.string().min(1).max(128).optional(),
     symbolName: z.string().min(1).max(256).optional(),
   }))();
@@ -97,7 +99,7 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
             relation: z
               .enum(["caller", "callee", "supertype", "subtype", "reference", "implementation"])
               .optional(),
-            range,
+            range: range.optional(),
           }),
         )
         .max(100)
@@ -140,7 +142,13 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
       return value.operation === "hover"
         ? value.hover !== undefined && value.locations === undefined
         : value.locations !== undefined && value.hover === undefined;
-    }))();
+    })
+    .refine(
+      (value) =>
+        value.operation === "workspaceSymbol" ||
+        !value.locations ||
+        value.locations.every((location) => location.range !== undefined),
+    ))();
 export type LspResult = z.infer<typeof lspResultSchema>;
 
 export const lspBatchItemOutcomeSchema = /* @__PURE__ */ (() =>
@@ -208,9 +216,9 @@ export function redactLspDiagnosticText(
   isLabel = false,
 ): { text: string; redacted: boolean } {
   // 匹配含空格的多段绝对路径（如 C:\private folder\a 或 /private/project name/f.ts），
-  // 同时避免误伤 @scope/pkg、./relative、../parent、node:fs/promises、a/b 或 // 注释。
+  // 同时避免误伤 @scope/pkg、./relative、../parent、node:fs/promises、</tag> 闭合标签、a/b 或 // 注释。
   const pattern =
-    /(?:(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\\\[^\s"'`<>()[\]{}/\\]+[/\\]|(?<![\p{L}\p{N}_.-])[a-z]:[/\\]|(?<![\p{L}\p{N}_.-])\/(?![/*\s"'`<>()[\]{}]))(?:[^\r\n"'`<>()[\]{}]*[/\\])?[^\s"'`<>()[\]{}]*/giu;
+    /(?:(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\\\[^\s"'`<>()[\]{}/\\]+[/\\]|(?<![\p{L}\p{N}_.-])[a-z]:[/\\]|(?<![\p{L}\p{N}_.<>-])\/(?![/*\s"'`<>()[\]{}]))(?:[^\r\n"'`<>()[\]{}]*[/\\])?[^\s"'`<>()[\]{}]*/giu;
   if (!pattern.test(value)) return { text: value, redacted: false };
   if (isLabel) return { text: "[path redacted]", redacted: true };
   pattern.lastIndex = 0;

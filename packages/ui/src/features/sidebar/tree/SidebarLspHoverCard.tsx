@@ -1,5 +1,5 @@
 import { CodeXml, Settings2 } from "lucide-react";
-import type { LspWorkspaceStatus } from "@lcode/shared";
+import type { LspSettingsFailure, LspWorkspaceStatus } from "@lcode/shared";
 import { Switch } from "@/components/ui/switch.js";
 import { TooltipContent } from "@/components/ui/tooltip.js";
 import type { lspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
@@ -15,6 +15,20 @@ export type ToggleableMemberRow = {
   member: ReturnType<typeof lspProjectMembers>[number];
   status: LspWorkspaceStatus & { root: string; trusted: boolean };
 };
+
+export type SidebarLspWriteFeedback =
+  | {
+      kind: "failed";
+      reason?: LspSettingsFailure;
+      memberLabel?: string;
+    }
+  | {
+      kind: "partial";
+      reason?: LspSettingsFailure;
+      succeeded: number;
+      total: number;
+      failedMemberLabel: string;
+    };
 
 export function isToggleableMemberRow(row: SidebarLspMemberRow): row is ToggleableMemberRow {
   return Boolean(!row.member.remote && row.status?.root && row.status.trusted !== undefined);
@@ -37,6 +51,7 @@ export function SidebarLspHoverCard({
   canWriteSettings,
   currentlyAuthorized,
   toggling,
+  feedback,
   onToggleAll,
   onToggleSingleMember,
   onOpenSettings,
@@ -50,15 +65,38 @@ export function SidebarLspHoverCard({
   canWriteSettings: boolean;
   currentlyAuthorized: boolean;
   toggling: boolean;
+  feedback: SidebarLspWriteFeedback | null;
   onToggleAll: () => void;
   onToggleSingleMember: (
     workspacePath: string,
     status: LspWorkspaceStatus & { root: string; trusted: boolean },
     nextEnabled: boolean,
+    memberLabel: string,
   ) => void;
   onOpenSettings: () => void;
 }) {
   const { intl } = useLCodeIntl();
+  const feedbackReason = feedback?.reason
+    ? intl.formatMessage({ id: `settings.lsp.${feedback.reason}` })
+    : intl.formatMessage({ id: "settings.lsp.sidebarWriteUnknownError" });
+  const feedbackText = feedback
+    ? feedback.kind === "partial"
+      ? intl.formatMessage(
+          { id: "settings.lsp.sidebarBatchPartial" },
+          {
+            succeeded: feedback.succeeded,
+            total: feedback.total,
+            member: feedback.failedMemberLabel,
+            reason: feedbackReason,
+          },
+        )
+      : feedback.memberLabel
+        ? intl.formatMessage(
+            { id: "settings.lsp.sidebarWriteFailedMember" },
+            { member: feedback.memberLabel, reason: feedbackReason },
+          )
+        : intl.formatMessage({ id: "settings.lsp.sidebarWriteFailed" }, { reason: feedbackReason })
+    : null;
   return (
     <TooltipContent
       side="right"
@@ -66,6 +104,12 @@ export function SidebarLspHoverCard({
       sideOffset={6}
       collisionPadding={8}
       className="max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(23rem,var(--radix-tooltip-content-available-width))] flex-col items-start gap-2 overflow-y-auto p-2.5 text-left"
+      // 根因：触发图标持有键盘焦点时，点击浮层内开关的 mousedown 会使触发器 blur，导致 Radix Tooltip 在 click 触发前关闭浮层。
+      // 修复依据：在浮层容器阻止 mousedown 默认焦点转移并隔离冒泡，使键盘聚焦后点击浮层内开关与按钮仍可稳定生效。
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -159,13 +203,22 @@ export function SidebarLspHoverCard({
                 checked={Boolean(row.status.enabled && row.status.trusted)}
                 disabled={toggling}
                 onCheckedChange={(value) =>
-                  onToggleSingleMember(member.workspacePath, row.status, value)
+                  onToggleSingleMember(member.workspacePath, row.status, value, memberLabel)
                 }
               />
             ) : null}
           </div>
         );
       })}
+      {feedbackText ? (
+        <div
+          role="alert"
+          data-testid="sidebar-lsp-feedback"
+          className="w-full rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-ui-xs text-destructive"
+        >
+          {feedbackText}
+        </div>
+      ) : null}
       {canToggle ? (
         <div className="w-full border-t border-border/60 pt-1.5 text-ui-xs text-tooltip-tag-foreground">
           {intl.formatMessage({

@@ -369,3 +369,90 @@ test("LSP prefers queryBatch for additional_queries, deduplicates items, and att
   assert.equal(rendered.additionalResults[0].hover.text, "const x: number");
   assert.equal(rendered.additionalResults[1].error, "unsupported_operation");
 });
+
+test("LSP forwards explicitCharacter for symbol_name disambiguation in single and batch queries", async () => {
+  const seenSingle: Array<{ explicitCharacter?: boolean; character: number }> = [];
+  const seenBatch: Array<Array<{ explicitCharacter?: boolean; character: number }>> = [];
+  const singleContext = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query(req: { explicitCharacter?: boolean; position: { character: number } }) {
+        seenSingle.push({
+          explicitCharacter: req.explicitCharacter,
+          character: req.position.character,
+        });
+        return {
+          operation: "hover",
+          status: "ok",
+          hover: { text: "let nameX" },
+          omitted: 0,
+          truncated: false,
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+
+  await lspToolEntry.handler(
+    { operation: "hover", file_path: "a.ts", line: 2, symbol_name: "nameX" },
+    singleContext,
+  );
+  await lspToolEntry.handler(
+    { operation: "hover", file_path: "a.ts", line: 2, character: 1, symbol_name: "nameX" },
+    singleContext,
+  );
+  assert.deepEqual(seenSingle, [
+    { explicitCharacter: false, character: 0 },
+    { explicitCharacter: true, character: 0 },
+  ]);
+
+  const batchContext = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query() {
+        throw new Error("expected queryBatch");
+      },
+      async queryBatch(req: {
+        items: readonly { explicitCharacter?: boolean; position: { character: number } }[];
+      }) {
+        seenBatch.push(
+          req.items.map((item) => ({
+            explicitCharacter: item.explicitCharacter,
+            character: item.position.character,
+          })),
+        );
+        return req.items.map(() => ({
+          ok: true as const,
+          result: {
+            operation: "hover" as const,
+            status: "ok" as const,
+            sourceHash: "c".repeat(64),
+            hover: { text: "let nameX" },
+            omitted: 0,
+            truncated: false,
+          },
+        }));
+      },
+    },
+  } as unknown as ToolExecutionContext;
+
+  await lspToolEntry.handler(
+    {
+      operation: "hover",
+      file_path: "a.ts",
+      line: 2,
+      symbol_name: "nameX",
+      additional_queries: [{ operation: "hover", line: 2, character: 1, symbol_name: "nameX" }],
+    },
+    batchContext,
+  );
+  assert.deepEqual(seenBatch, [
+    [
+      { explicitCharacter: false, character: 0 },
+      { explicitCharacter: true, character: 0 },
+    ],
+  ]);
+});

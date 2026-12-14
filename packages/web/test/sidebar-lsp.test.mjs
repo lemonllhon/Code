@@ -193,6 +193,30 @@ test(
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "detached" });
 
+    // 6b. Sidebar batch authorization partial failure & single-member failure report explicit feedback
+    await setStatuses(
+      { workspacePath: primary, root: primary, enabled: true, trusted: false, running: false },
+      { workspacePath: secondary, root: secondary, enabled: true, trusted: false, running: false },
+    );
+    await page.evaluate(
+      (target) => globalThis.__sidebarOrganization.failNextLspUpdate(target, "busy"),
+      secondary,
+    );
+    await tools.click();
+    const partialAlert = tooltip.getByTestId("sidebar-lsp-feedback");
+    await partialAlert.waitFor();
+    assert.match(await partialAlert.textContent(), /已更新 1\/2 个目录.*接口.*另一项操作尚未完成/);
+    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "partial");
+
+    await page.evaluate(
+      (target) => globalThis.__sidebarOrganization.failNextLspUpdate(target, "conflict"),
+      primary,
+    );
+    await tooltip.getByTestId("sidebar-lsp-member-switch-main").click();
+    await partialAlert.filter({ hasText: /更新 网站 失败.*配置已在其他位置更改/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await tooltip.waitFor({ state: "detached" });
+
     await remote.hover();
     const remoteDetails = tooltip.filter({ hasText: /远程目录/ });
     await remoteDetails.waitFor();

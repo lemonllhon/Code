@@ -8,6 +8,8 @@ export interface InstalledLspServer extends LspServer {
   reuse?: boolean;
   /** 复用槽位的文件变更同步策略：支持 didChangeWatchedFiles 热同步或保守失效重建。 */
   watchMode?: "didChangeWatchedFiles" | "invalidate";
+  /** 该语言专属的构建/缓存忽略目录（与通用 VCS/依赖忽略目录合并），不用于忽略未声明语言中的同名源码目录。 */
+  watchIgnoredDirs?: readonly string[];
   /** 文件集合增删（如 MSBuild 静态求值的 <Compile Include>）必须失效重建而非仅发热同步通知。 */
   invalidateOnStructureChange?: boolean;
   /** 离线隔离或异步后台索引导致跨文件图谱天然不完备时，将对应操作显式标为 partial + workspace_incomplete。 */

@@ -47,9 +47,12 @@ export function resolveLspActivationTabId(state: TabStoreState, source: Activati
 
 type ActivationService = Pick<ISettingService, "notifyLspWorkspaceActivated">;
 
-// 根因：打开/关闭设置标签页会让 tabId 在 `tab.id <-> null` 间往返，触发 effect 重跑并每次并发重发全部成员目录激活 RPC。
-// 修复依据：按当前 Host 服务实例记忆已通知的本地目录，关闭设置或切回已激活标签不重放，Host 重连换实例后自动随 WeakMap 重新激活。
-const notifiedPathsByService = new WeakMap<ActivationService, Set<string>>();
+// 根因：按服务实例永久缓存已通知路径虽拦截了开关设置页的重复 RPC，但也导致切换工作区 A -> B -> A 后无法触发 Host 复核 Cargo.lock 变更。
+// 修复依据：仅记忆同一 Host 服务实例上最近一次激活的前台标签与成员路径签名；开关设置页回到同一标签时去重，切换至其他标签后再切回时重新通知 Host。
+const lastActivatedByService = new WeakMap<
+  ActivationService,
+  { tabId: string; pathsKey: string }
+>();
 
 export function watchLspWorkspaceActivation(
   store: TabStore,
@@ -70,14 +73,11 @@ export function watchLspWorkspaceActivation(
     if (localTabId(store.getState(), workspacePath) !== tabId) return;
     const service = getService(tabId);
     if (!service) return;
-    let notified = notifiedPathsByService.get(service);
-    if (!notified) {
-      notified = new Set();
-      notifiedPathsByService.set(service, notified);
-    }
+    const pathsKey = JSON.stringify(paths);
+    const last = lastActivatedByService.get(service);
+    if (last?.tabId === tabId && last.pathsKey === pathsKey) return;
+    lastActivatedByService.set(service, { tabId, pathsKey });
     for (const path of paths) {
-      if (notified.has(path)) continue;
-      notified.add(path);
       try {
         void service.notifyLspWorkspaceActivated?.({ workspacePath: path }).catch(() => {});
       } catch {
@@ -101,10 +101,15 @@ export function useLspWorkspaceActivation(source: ActivationSource) {
     members.filter((member) => !member.remote).map((member) => member.workspacePath),
   );
   const { settingService } = useBaseWorkspaceServices();
-  const { workspaceShellPath } = source;
+  const { workspaceShellPath, isSettingsTabActive } = source;
   // 重连只替换下一次使用的本机服务，不重放上一次激活。
   const getService = useEffectEvent((id: string) => (id === tabId ? settingService : undefined));
   useEffect(() => {
+    // 切换至非设置页的其他标签（如远程工作区或对话标签）时重置连续去重记录，确保切回原本地项目能重新触发依赖复核。
+    if (!tabId && !isSettingsTabActive) {
+      lastActivatedByService.delete(settingService);
+      return;
+    }
     if (!tabId || paths === "[]") return;
     return watchLspWorkspaceActivation(
       store,
@@ -115,5 +120,5 @@ export function useLspWorkspaceActivation(source: ActivationSource) {
       window,
       JSON.parse(paths),
     );
-  }, [store, tabId, workspaceShellPath, paths]);
+  }, [store, tabId, workspaceShellPath, paths, isSettingsTabActive, settingService]);
 }

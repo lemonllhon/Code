@@ -12,6 +12,31 @@ test(
   runLspSettingsCases,
 );
 
+test("语言服务器设置：单目录主工作区自动订阅动态依赖状态变更", { timeout: 60_000 }, async (t) => {
+  const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 980 } });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(15_000);
+  await page.goto(
+    `http://127.0.0.1:${port}/test/fixtures/settings-entry.html?lsp&lang=zh&theme=zai-dark&ready&autoFetchFetching`,
+  );
+  await page.getByTestId("task-settings-button").click();
+  await page.getByRole("button", { name: "语言服务器", exact: true }).click();
+  const panel = page.getByTestId("lsp-settings");
+  await panel.getByTestId("lsp-tab-runtime").click();
+  await panel.getByText(/正在获取项目依赖/).waitFor();
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", { detail: { dependencyStatus: "ready" } }),
+    );
+  });
+  await panel.getByText(/项目依赖已就绪/).waitFor();
+  assert.equal(await page.evaluate(() => Number(document.body.dataset.lspUpdates ?? 0)), 0);
+  assert.deepEqual(errors, [], diagnostics());
+});
+
 test(
   "settings entry keeps lazy loading opaque and preloads only on settings intent",
   { timeout: 240_000 },

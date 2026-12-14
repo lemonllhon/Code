@@ -24,6 +24,11 @@ export const lspZhCN = {
   "settings.lsp.enabledCount": "{active}/{total} 已开启",
   "settings.lsp.quickToggleEnableHint": "单击侧栏图标开启当前项目，也可单独切换上方目录",
   "settings.lsp.quickToggleDisableHint": "单击侧栏图标关闭当前项目，也可单独切换上方目录",
+  "settings.lsp.sidebarWriteFailed": "更新语言服务器授权失败：{reason}",
+  "settings.lsp.sidebarWriteFailedMember": "更新 {member} 失败：{reason}",
+  "settings.lsp.sidebarBatchPartial":
+    "已更新 {succeeded}/{total} 个目录，在 {member} 处失败：{reason}",
+  "settings.lsp.sidebarWriteUnknownError": "请打开设置或稍后重试。",
   "settings.lsp.allLocalProjects": "本机项目授权总览",
   "settings.lsp.allLocalProjectsScope":
     "同一目录在一处授权后对所有包含该目录的本机项目生效；可按项目整组或单个目录独立开启与关闭。",
@@ -143,6 +148,11 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
     "Click sidebar icon to enable all, or switch folders individually",
   "settings.lsp.quickToggleDisableHint":
     "Click sidebar icon to disable all, or switch folders individually",
+  "settings.lsp.sidebarWriteFailed": "Failed to update language server authorization: {reason}",
+  "settings.lsp.sidebarWriteFailedMember": "Failed to update {member}: {reason}",
+  "settings.lsp.sidebarBatchPartial":
+    "Updated {succeeded}/{total} folders; failed on {member}: {reason}",
+  "settings.lsp.sidebarWriteUnknownError": "Open settings or try again later.",
   "settings.lsp.allLocalProjects": "All local projects",
   "settings.lsp.allLocalProjectsScope":
     "Shared folders apply across local projects once authorized. Toggle entire projects or individual folders.",

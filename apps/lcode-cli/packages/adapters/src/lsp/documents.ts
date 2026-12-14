@@ -3,7 +3,10 @@ import { access, open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LspQuery } from "@lcode/contracts";
-import type { LspResult } from "@lcode/shared";
+import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
+import { LspError, resolveCursorPosition } from "./cursor-position.js";
+
+export { LspError, resolveCursorPosition };
 
 const MAX_SOURCE_BYTES = 4_000_000;
 const MAX_SCAN_ITEMS = 2_048;
@@ -11,16 +14,6 @@ const MAX_LOCATIONS = 100;
 const MAX_RESULT_BYTES = 64 * 1024;
 const METADATA_RESERVE = 1024;
 const MAX_HOVER_CHARS = 16_000;
-
-export class LspError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "LspError";
-  }
-}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -31,93 +24,11 @@ function within(root: string, path: string): boolean {
   return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
 }
 
-export function resolveCursorPosition(
-  text: string,
-  { line, character }: LspQuery["position"],
-  symbolName?: string,
-): LspQuery["position"] {
-  let current: string | undefined;
-  if (Number.isSafeInteger(line) && line >= 0) {
-    const newline = /\r\n|\r|\n/g;
-    let index = 0;
-    while (index < line && newline.exec(text)) index++;
-    if (index === line) {
-      const start = newline.lastIndex;
-      current = text.slice(start, newline.exec(text)?.index);
-    }
-  }
-  if (current === undefined) {
-    throw new LspError(
-      "invalid_position",
-      "Read the file and place the cursor on a symbol using UTF-16 coordinates.",
-    );
-  }
-  let targetCharacter = character;
-  if (symbolName) {
-    const exact: number[] = [];
-    const checkLeft = /^[\p{ID_Continue}$]/u.test(symbolName);
-    const checkRight = /[\p{ID_Continue}$]$/u.test(symbolName);
-    for (
-      let at = current.indexOf(symbolName);
-      at !== -1;
-      at = current.indexOf(symbolName, at + 1)
-    ) {
-      // 根因：旧实现存在 loose 子串回退且多处同名时不报错，导致行号偏移时 id 静默吸附到 void/width 并返回错误 ok。
-      // 修复依据：仅接受完整 Unicode 标识符边界匹配；无精确匹配或存在多处歧义且无有效列提示时明确报 invalid_position。
-      const beforeIsIdent =
-        checkLeft && at > 0 && /[\p{ID_Continue}$]$/u.test(current.slice(0, at));
-      const afterIsIdent =
-        checkRight &&
-        at + symbolName.length < current.length &&
-        /^[\p{ID_Continue}$]/u.test(current.slice(at + symbolName.length));
-      if (!beforeIsIdent && !afterIsIdent) exact.push(at);
-    }
-    if (!exact.length) {
-      throw new LspError(
-        "invalid_position",
-        "Exact symbol not found on the given line. Read the file again.",
-      );
-    }
-    if (exact.length === 1) {
-      targetCharacter = exact[0]!;
-    } else {
-      const containing = exact.find((at) => character >= at && character <= at + symbolName.length);
-      if (containing !== undefined) {
-        targetCharacter = containing;
-      } else if (character > 0) {
-        const ranked = [...exact].sort((a, b) => Math.abs(a - character) - Math.abs(b - character));
-        if (Math.abs(ranked[0]! - character) === Math.abs(ranked[1]! - character)) {
-          throw new LspError(
-            "invalid_position",
-            "Ambiguous symbol_name on the given line; pass 1-based character to disambiguate.",
-          );
-        }
-        targetCharacter = ranked[0]!;
-      } else {
-        throw new LspError(
-          "invalid_position",
-          "Multiple exact matches for symbol_name on this line; pass 1-based character to disambiguate.",
-        );
-      }
-    }
-  }
-  if (
-    !Number.isSafeInteger(targetCharacter) ||
-    targetCharacter < 0 ||
-    targetCharacter > current.length ||
-    (/[\uD800-\uDBFF]/u.test(current.charAt(targetCharacter - 1)) &&
-      /[\uDC00-\uDFFF]/u.test(current.charAt(targetCharacter)))
-  ) {
-    throw new LspError(
-      "invalid_position",
-      "Read the file and place the cursor on a symbol using UTF-16 coordinates.",
-    );
-  }
-  return { line, character: targetCharacter };
-}
-
 export async function readSource(
-  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
+  request: Pick<
+    LspQuery,
+    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
+  >,
   signal: AbortSignal,
   trustedRoot?: string,
   contextBudget?: { remainingBytes: number },
@@ -159,7 +70,12 @@ export async function readSource(
       const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, used));
       if (text.includes("\0"))
         throw new LspError("invalid_document", "LSP requires UTF-8 source text.");
-      const resolvedPosition = resolveCursorPosition(text, request.position, request.symbolName);
+      const resolvedPosition = resolveCursorPosition(
+        text,
+        request.position,
+        request.symbolName,
+        request.explicitCharacter,
+      );
       return { root, uri: pathToFileURL(file).href, text, position: resolvedPosition };
     } finally {
       await handle.close();
@@ -224,14 +140,17 @@ function hoverResult(value: unknown): LspResult {
         : hoverText(contents)
       ).trim()
     : "";
-  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话；若剔除后正文清空须标 partial+scope_filtered。
+  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话；
+  // 根因：此前仅过滤含 URI 协议的行，文档注释中的普通 Windows/POSIX/UNC 绝对路径会直接进入模型输出。
+  // 修复依据：先剔除 URI 尾注行，再复用 redactLspDiagnosticText 对剩余悬停正文做统一路径脱敏并标记 scope_filtered。
   const rawLines = raw.split("\n");
   const keptLines = rawLines.filter((line) => !/\b(?:file|jdt|jar|vscode-remote):\//iu.test(line));
-  const scopeFiltered = keptLines.length < rawLines.length;
-  const text = keptLines.join("\n").trim();
+  const uriLineFiltered = keptLines.length < rawLines.length;
+  const keptText = keptLines.join("\n").trim();
+  const { text, redacted } = redactLspDiagnosticText(keptText);
   const base = { operation: "hover" as const, omitted: 0 };
   if (!text && !scanLimit) {
-    return scopeFiltered
+    return uriLineFiltered || redacted
       ? { ...base, status: "partial", hover: null, truncated: false, reasons: ["scope_filtered"] }
       : { ...base, status: "empty", hover: null, truncated: false };
   }
@@ -245,16 +164,17 @@ function hoverResult(value: unknown): LspResult {
     rendered = rendered.replace(/[\uD800-\uDBFF]$/u, "");
   }
   const truncated = reasons.length > 0;
+  if (redacted) reasons.push("scope_filtered");
   const hover = {
     text: rendered,
     ...(value?.range !== undefined ? { range: range(value.range) } : {}),
   };
   return {
     ...base,
-    status: truncated ? "partial" : "ok",
+    status: reasons.length ? "partial" : "ok",
     hover: text ? hover : null,
     truncated,
-    ...(truncated ? { reasons } : {}),
+    ...(reasons.length ? { reasons } : {}),
   };
 }
 
@@ -315,10 +235,9 @@ export class LocationResults {
     return batch;
   }
 
-  async resolve(uri: unknown, rawRange: unknown) {
+  async resolveFile(uri: unknown) {
     this.signal.throwIfAborted();
     if (typeof uri !== "string") return malformed();
-    const span = range(rawRange);
     if (!this.paths.has(uri)) {
       this.paths.set(uri, await locationPath(this.root, uri));
       this.signal.throwIfAborted();
@@ -328,13 +247,24 @@ export class LocationResults {
       this.reasons.add("scope_filtered");
       return;
     }
-    return { file_path, range: span };
+    return { file_path };
+  }
+
+  async resolve(uri: unknown, rawRange: unknown) {
+    this.signal.throwIfAborted();
+    if (typeof uri !== "string") return malformed();
+    const span = range(rawRange);
+    const file = await this.resolveFile(uri);
+    return file ? { ...file, range: span } : undefined;
   }
 
   add(location: Location) {
-    const { file_path, range, relation } = location;
-    // 层级与影响范围按符号起点合并；后查的实现取代普通引用。原导航仍按完整区间去重。
-    const key = JSON.stringify([file_path, relation ? range.start : range]);
+    const { file_path, range: span, relation, name, kind } = location;
+    // 根因：workspaceSymbol 无坐标项此前伪造 1:1 区间并仅按 [file_path, range] 去重，导致同文件多个符号被静默折叠为一条。
+    // 修复依据：无 range 时按 (file_path, name, kind) 去重；有 range 时保持既有按起点（层级/影响）或完整区间去重语义。
+    const key = span
+      ? JSON.stringify([file_path, relation ? span.start : span])
+      : JSON.stringify([file_path, "no-range", name ?? "", kind ?? ""]);
     this.unique.set(key, location);
   }
 
@@ -364,10 +294,12 @@ export class LocationResults {
     const ordered = [...unique.values()].sort(
       (a, b) =>
         a.file_path.localeCompare(b.file_path) ||
-        a.range.start.line - b.range.start.line ||
-        a.range.start.character - b.range.start.character ||
-        a.range.end.line - b.range.end.line ||
-        a.range.end.character - b.range.end.character,
+        (a.range?.start.line ?? 0) - (b.range?.start.line ?? 0) ||
+        (a.range?.start.character ?? 0) - (b.range?.start.character ?? 0) ||
+        (a.range?.end.line ?? 0) - (b.range?.end.line ?? 0) ||
+        (a.range?.end.character ?? 0) - (b.range?.end.character ?? 0) ||
+        (a.name ?? "").localeCompare(b.name ?? "") ||
+        (a.kind ?? "").localeCompare(b.kind ?? ""),
     );
     const locations: typeof ordered = [];
     let bytes = METADATA_RESERVE;

@@ -93,6 +93,7 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
       command: process.execPath,
       args: [join(root, "basedpyright", "langserver.index.js"), "--stdio"],
       extensions: { ".py": "python", ".pyi": "python" },
+      watchIgnoredDirs: ["__pycache__", ".venv", "venv"],
     },
     ...native,
     ...(vue ? [vue] : []),

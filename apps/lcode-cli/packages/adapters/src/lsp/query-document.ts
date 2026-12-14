@@ -12,7 +12,7 @@ import {
   type readSource,
 } from "./documents.js";
 import { queryDiagnostics } from "./diagnostics.js";
-import { queryHierarchy } from "./hierarchy.js";
+import { isDeclarationLocation, queryHierarchy } from "./hierarchy.js";
 import { openInferredProject, withCoverage } from "./inferred-project.js";
 import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
@@ -106,22 +106,6 @@ export async function initialize(
     );
   connection.notify("initialized", {});
   return caps;
-}
-
-function isDeclaration(definitions: unknown[]) {
-  const key = (location: unknown) => {
-    if (!isRecord(location)) return;
-    const range = location.targetSelectionRange ?? location.range;
-    if (!isRecord(range) || !isRecord(range.start)) return;
-    return JSON.stringify([
-      location.targetUri ?? location.uri,
-      range.start.line,
-      range.start.character,
-    ]);
-  };
-  const declarations = new Set(definitions.map(key));
-  declarations.delete(undefined);
-  return (item: unknown) => declarations.has(key(item));
 }
 
 export type OpenedSource = Omit<Awaited<ReturnType<typeof readSource>>, "position"> & {
@@ -245,7 +229,15 @@ export async function executeOpenedQuery(
   if (!(operation in operations))
     return finish(
       withCoverage(
-        await queryHierarchy(connection, caps, { ...request, position }, uri, root, deadline),
+        await queryHierarchy(
+          connection,
+          caps,
+          { ...request, position },
+          uri,
+          root,
+          deadline,
+          Boolean(server.basedpyright),
+        ),
         coverage,
       ),
     );
@@ -268,10 +260,12 @@ export async function executeOpenedQuery(
     // basedpyright 将接口本身也视为可赋值类型，按定义位置排除声明。
     const definition = await connection.request("textDocument/definition", params, deadline);
     const results = new LocationResults(root, deadline);
-    const declarations = results.scan(Array.isArray(definition) ? definition : [definition]);
+    const declarations = results.scan(
+      Array.isArray(definition) ? definition : definition ? [definition] : [],
+    );
     if (!results.canRequest() || results.reasons.has("request_limit"))
       return results.finish(operation);
-    await results.navigation(value, false, undefined, isDeclaration(declarations));
+    await results.navigation(value, false, undefined, isDeclarationLocation(declarations));
     return results.finish(operation);
   }
   return finish(withCoverage(await translateResult(operation, value, root, deadline), coverage));

@@ -42,6 +42,7 @@ async function setup(t: TestContext) {
     operation: LspQuery["operation"],
     respond: (method: string) => unknown,
     capabilities: Record<string, unknown> = caps,
+    basedpyright = false,
   ) => {
     sent.length = 0;
     const connection = {
@@ -52,7 +53,15 @@ async function setup(t: TestContext) {
       },
     } as LanguageConnection;
     const request = { operation, position, filePath, workspaceRoot: root };
-    return queryHierarchy(connection, capabilities, request, uri, root, controller.signal);
+    return queryHierarchy(
+      connection,
+      capabilities,
+      request,
+      uri,
+      root,
+      controller.signal,
+      basedpyright,
+    );
   };
   const outside = { ...symbol(0), uri: new URL("../outside.ts", uri).href };
   return { uri, position, symbol, outside, sent, controller, run };
@@ -112,13 +121,43 @@ test("impact includes the declaration and prefers implementations at duplicate s
     { method: "textDocument/implementation", params: { textDocument: { uri }, position } },
   ]);
   assert.deepEqual(
-    result.locations?.map(({ range, relation }) => [range.start.line, relation]),
+    result.locations?.map(({ range, relation }) => [range?.start.line, relation]),
     [
       [1, "reference"],
       [4, "implementation"],
     ],
   );
   assert.deepEqual(result.reasons, ["scope_filtered"]);
+});
+
+test("basedpyright impact excludes abstract declaration from implementation relation", async (t) => {
+  const { uri, run } = await setup(t);
+  const result = await run(
+    "impact",
+    (method) => {
+      if (method === "textDocument/references")
+        return [
+          { uri, range: span(0) },
+          { uri, range: span(3) },
+        ];
+      if (method === "textDocument/implementation")
+        return [
+          { uri, range: span(0) },
+          { uri, range: span(3) },
+        ];
+      if (method === "textDocument/definition") return [{ uri, range: span(0) }];
+      return null;
+    },
+    caps,
+    true,
+  );
+  assert.deepEqual(
+    result.locations?.map(({ range, relation }) => [range?.start.line, relation]),
+    [
+      [1, "reference"],
+      [4, "implementation"],
+    ],
+  );
 });
 
 test("missing providers are explicit; empty responses are not capability failures", async (t) => {

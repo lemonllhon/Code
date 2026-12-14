@@ -2,28 +2,31 @@ import { opendir } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const MAX_TRACKED_FILES = 4096;
+const MAX_TRACKED_DIRS = 4096;
 const isWindows = process.platform === "win32";
 
-export const IGNORED_WATCH_DIRS = new Set([
+/**
+ * 仅包含跨语言恒定非源码的 VCS / 依赖 / IDE 目录；
+ * 不再全局忽略 bin/build/dist/out/target/obj/coverage，避免 Go 的 bin/ 或 C# 的 build/ 源码包被误过滤。
+ */
+export const COMMON_IGNORED_DIRS = new Set([
   ".git",
   "node_modules",
-  "target",
-  "dist",
-  "build",
-  "out",
-  "coverage",
-  "__pycache__",
-  ".venv",
-  "venv",
-  "obj",
-  "bin",
-  ".dart_tool",
-  ".gradle",
-  ".idea",
   ".lcode",
+  ".idea",
   ".next",
   ".turbo",
 ]);
+
+export function buildWatchIgnoredDirs(extra?: readonly string[]): ReadonlySet<string> {
+  if (!extra?.length) return COMMON_IGNORED_DIRS;
+  const merged = new Set(COMMON_IGNORED_DIRS);
+  for (const dir of extra) {
+    const normalized = dir.trim().toLowerCase();
+    if (normalized) merged.add(normalized);
+  }
+  return merged;
+}
 
 const MANIFEST_FILENAMES = new Set([
   "package.json",
@@ -95,9 +98,12 @@ export function supportsRecursiveWatch(platform: NodeJS.Platform = process.platf
   return platform === "win32";
 }
 
-export function isIgnoredWatchPath(relPath: string): boolean {
+export function isIgnoredWatchPath(
+  relPath: string,
+  ignoredDirs: ReadonlySet<string> = COMMON_IGNORED_DIRS,
+): boolean {
   const parts = relPath.split(/[/\\]+/u);
-  return parts.some((part) => part.length > 0 && IGNORED_WATCH_DIRS.has(part.toLowerCase()));
+  return parts.some((part) => part.length > 0 && ignoredDirs.has(part.toLowerCase()));
 }
 
 export function isManifestPath(filePath: string): boolean {
@@ -120,12 +126,23 @@ export function relativeWithinWatchRoot(root: string, target: string): string | 
   return undefined;
 }
 
-export async function collectKnownFiles(
+export interface WorkspaceWatchSnapshot {
+  dirs: Set<string>;
+  dirsTruncated: boolean;
+  files?: Set<string>;
+}
+
+export async function collectWorkspaceSnapshot(
   root: string,
   extensions: ReadonlySet<string>,
+  ignoredDirs: ReadonlySet<string>,
+  collectFiles: boolean,
   signal: AbortSignal,
-): Promise<Set<string> | undefined> {
-  const found = new Set<string>();
+): Promise<WorkspaceWatchSnapshot> {
+  const dirs = new Set<string>();
+  const files = collectFiles ? new Set<string>() : undefined;
+  let dirsTruncated = false;
+  let filesTruncated = false;
   const queue = [resolve(root)];
   while (queue.length) {
     signal.throwIfAborted();
@@ -134,24 +151,38 @@ export async function collectKnownFiles(
     try {
       handle = await opendir(dir);
     } catch {
-      return undefined;
+      return { dirs, dirsTruncated: true, files: undefined };
     }
     try {
       for await (const entry of handle) {
         signal.throwIfAborted();
-        if (IGNORED_WATCH_DIRS.has(entry.name.toLowerCase())) continue;
+        if (ignoredDirs.has(entry.name.toLowerCase())) continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
-          queue.push(abs);
-          if (queue.length > MAX_TRACKED_FILES) return undefined;
-        } else if (entry.isFile() && extensions.has(extname(entry.name).toLowerCase())) {
-          found.add(normalizeWatchPath(abs));
-          if (found.size > MAX_TRACKED_FILES) return undefined;
+          if (dirs.size < MAX_TRACKED_DIRS) {
+            dirs.add(normalizeWatchPath(abs));
+            queue.push(abs);
+          } else {
+            dirsTruncated = true;
+            filesTruncated = true;
+          }
+        } else if (
+          files &&
+          !filesTruncated &&
+          entry.isFile() &&
+          extensions.has(extname(entry.name).toLowerCase())
+        ) {
+          files.add(normalizeWatchPath(abs));
+          if (files.size > MAX_TRACKED_FILES) filesTruncated = true;
         }
       }
     } catch {
-      return undefined;
+      return { dirs, dirsTruncated: true, files: undefined };
     }
   }
-  return found;
+  return {
+    dirs,
+    dirsTruncated,
+    files: files && !filesTruncated ? files : undefined,
+  };
 }

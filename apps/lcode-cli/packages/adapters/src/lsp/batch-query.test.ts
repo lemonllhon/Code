@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -302,6 +303,55 @@ test("queryBatch rejects stale generation invalidated during reuse:false disconn
     okRes.every((o) => o.ok),
     true,
   );
+
+  // External disk edit during reuse:false disconnect WITHOUT calling invalidate() must be rejected for BOTH single and batch
+  onDisconnect = () => {
+    writeFileSync(filePath, "export const beta: string = 'new';\n");
+  };
+  let singleMeta = 0;
+  await assert.rejects(
+    () =>
+      manager.query(
+        {
+          workspaceRoot: root,
+          filePath,
+          operation: "hover",
+          position: { line: 0, character: 13 },
+        },
+        {
+          onMeta: () => {
+            singleMeta++;
+          },
+        },
+      ),
+    { code: "source_changed" },
+  );
+  assert.equal(singleMeta, 0, "stale single query edited during exit must not emit metadata");
+
+  await writeFile(filePath, "export const alpha = 1;\n");
+  let batchMeta = 0;
+  await assert.rejects(
+    () =>
+      manager.queryBatch!(
+        {
+          workspaceRoot: root,
+          filePath,
+          includeSourceHash: true,
+          items: [
+            { operation: "hover", position: { line: 0, character: 13 } },
+            { operation: "goToDefinition", position: { line: 0, character: 13 } },
+          ],
+        },
+        {
+          onMeta: () => {
+            batchMeta++;
+          },
+        },
+      ),
+    { code: "source_changed" },
+  );
+  assert.equal(batchMeta, 0, "stale batch edited during exit must not emit metadata");
+  onDisconnect = () => {};
 });
 
 test("resolveCursorPosition enforces exact Unicode identifier boundaries and rejects substring or ambiguous snaps", () => {
@@ -327,8 +377,21 @@ test("resolveCursorPosition enforces exact Unicode identifier boundaries and rej
     ambiguous.lastIndexOf("id"),
   );
   assert.equal(
-    resolveCursorPosition("id = wrap(id);", { line: 0, character: 0 }, "id").character,
+    resolveCursorPosition("id = wrap(id);", { line: 0, character: 0 }, "id", true).character,
     0,
+  );
+  // Duplicate symbol starting at column 0 MUST reject when character was omitted (explicitCharacter: false)
+  assert.throws(
+    () => resolveCursorPosition("nameX.nameX;", { line: 0, character: 0 }, "nameX", false),
+    { code: "invalid_position" },
+  );
+  assert.equal(
+    resolveCursorPosition("nameX.nameX;", { line: 0, character: 0 }, "nameX", true).character,
+    0,
+  );
+  assert.equal(
+    resolveCursorPosition("nameX.nameX;", { line: 0, character: 6 }, "nameX", true).character,
+    6,
   );
 });
 
@@ -404,4 +467,77 @@ test("configless TS inferred project handles goToImplementation, workspaceSymbol
       ["workspaceSymbol", "ok"],
     ],
   );
+});
+
+test("configless TS mixed queryBatch keeps diagnostics, hover, and goToDefinition consistent with standalone queries", async (t) => {
+  const require = createRequire(new URL("../../../cli/package.json", import.meta.url));
+  const tsServer = {
+    id: "typescript",
+    command: process.execPath,
+    args: [require.resolve("typescript-language-server/lib/cli.mjs"), "--stdio"],
+    tsserverPath: require.resolve("lcode-typescript-sdk/lib/tsserver.js"),
+    extensions: { ".ts": "typescript" },
+  };
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-ts-mix-")));
+  const mainPath = join(root, "main.ts");
+  await writeFile(mainPath, "const a = missingFn();\nconsole.log(a);\n");
+  await writeFile(join(root, "lib.ts"), "function missingFn() {\n  return 1;\n}\n");
+  const manager = createLspManager([tsServer]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const diagItem = { operation: "diagnostics" as const, position: { line: 0, character: 0 } };
+  const hoverItem = {
+    operation: "hover" as const,
+    position: { line: 0, character: 0 },
+    symbolName: "a",
+  };
+  const defItem = {
+    operation: "goToDefinition" as const,
+    position: { line: 0, character: 0 },
+    symbolName: "missingFn",
+  };
+  const wsItem = {
+    operation: "workspaceSymbol" as const,
+    position: { line: 0, character: 0 },
+    query: "missingFn",
+  };
+
+  const standaloneDiag = await manager.query({
+    workspaceRoot: root,
+    filePath: mainPath,
+    ...diagItem,
+  });
+  assert.equal(standaloneDiag.status, "ok");
+  assert.ok(standaloneDiag.diagnostics?.some((d) => d.code === "2304"));
+
+  const diagThenWs = await manager.queryBatch!({
+    workspaceRoot: root,
+    filePath: mainPath,
+    items: [diagItem, wsItem],
+  });
+  const wsThenDiag = await manager.queryBatch!({
+    workspaceRoot: root,
+    filePath: mainPath,
+    items: [wsItem, diagItem, hoverItem, defItem],
+  });
+
+  assert.ok(diagThenWs[0]?.ok && diagThenWs[0].result.diagnostics?.some((d) => d.code === "2304"));
+  assert.ok(
+    diagThenWs[1]?.ok &&
+      diagThenWs[1].result.locations?.some(
+        (l) => l.file_path === "lib.ts" && l.name === "missingFn",
+      ),
+  );
+  assert.ok(
+    wsThenDiag[0]?.ok &&
+      wsThenDiag[0].result.locations?.some(
+        (l) => l.file_path === "lib.ts" && l.name === "missingFn",
+      ),
+  );
+  assert.ok(wsThenDiag[1]?.ok && wsThenDiag[1].result.diagnostics?.some((d) => d.code === "2304"));
+  assert.ok(wsThenDiag[2]?.ok && /\bany\b/.test(wsThenDiag[2].result.hover?.text ?? ""));
+  assert.ok(wsThenDiag[3]?.ok && wsThenDiag[3].result.status === "empty");
 });

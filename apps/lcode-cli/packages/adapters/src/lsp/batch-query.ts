@@ -9,6 +9,7 @@ import type {
 } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
+import { lspBusyError, lspChangedError, lspUnavailableError } from "./cursor-position.js";
 import { LspError, readSource, resolveCursorPosition } from "./documents.js";
 import {
   createOpenedDocumentSession,
@@ -25,42 +26,33 @@ const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymb
 const RECOVERABLE_ITEM_CODES = new Set(["unsupported_operation", "invalid_position", "busy"]);
 
 export type EvictReason = Extract<LspLifecycleEvent, { type: "evicted" }>["reason"];
-export const lspUnavailableError = () =>
-  new LspError(
-    "unavailable",
-    "No language server is available for this file. Use Outline, Grep or Read on the same target.",
-  );
-export const lspBusyError = () =>
-  new LspError("busy", "Language servers are busy. Try again later.");
-export const lspChangedError = () =>
-  new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+export { lspBusyError, lspChangedError, lspUnavailableError };
 
-export type SingleJob = {
-  kind: "single";
-  request: LspQuery;
+type SlotJobBase = {
   serverId: string;
   signal: AbortSignal;
-  onMeta?: (meta: LspQueryExecutionMeta) => void;
-  resolve: (value: LspResult) => void;
   reject: (error: unknown) => void;
   abort: () => void;
 };
 
-export type BatchJob = {
+export type SingleJob = SlotJobBase & {
+  kind: "single";
+  request: LspQuery;
+  onMeta?: (meta: LspQueryExecutionMeta) => void;
+  resolve: (value: LspResult) => void;
+};
+
+export type BatchJob = SlotJobBase & {
   kind: "batch";
   request: LspBatchQuery;
-  serverId: string;
-  signal: AbortSignal;
   expectedGeneration: number;
   resolve: (value: BatchSlotRunResult) => void;
-  reject: (error: unknown) => void;
-  abort: () => void;
 };
 
 export type SlotJob = SingleJob | BatchJob;
 
 export interface DocumentBatchExecutionResult {
-  outcomes: LspBatchItemOutcome[];
+  entries: Array<{ index: number; outcome: LspBatchItemOutcome }>;
   tainted: boolean;
 }
 
@@ -86,12 +78,16 @@ export interface BatchSlotContext {
     activeTargetUri: string,
     signal: AbortSignal,
   ) => Promise<"ok" | "restart">;
-  readonly disconnect: (reason: "invalidated") => Promise<void>;
+  readonly shouldDisconnectAfterRun: () => boolean;
+  readonly disconnect: (reason: "invalidated" | "closed") => Promise<void>;
 }
 
 async function validateSource(
   slot: BatchSlotContext,
-  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
+  request: Pick<
+    LspQuery,
+    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
+  >,
   source: Awaited<ReturnType<typeof readSource>>,
   generation: number,
   signal: AbortSignal,
@@ -122,7 +118,7 @@ export async function queryDocumentBatch(
   source: OpenedSource,
   sourceHash: string,
   version: number,
-  startIndex: number,
+  pendingIndices: readonly number[],
   signal: AbortSignal,
 ): Promise<DocumentBatchExecutionResult> {
   const { uri, text } = source;
@@ -130,75 +126,90 @@ export async function queryDocumentBatch(
   connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
   const opened = [uri];
   const session = createOpenedDocumentSession(connection, caps, server, source, version, opened);
-  const outcomes: LspBatchItemOutcome[] = [];
+  const entries: Array<{ index: number; outcome: LspBatchItemOutcome }> = [];
   let tainted = false;
 
+  const runIndex = async (index: number): Promise<boolean> => {
+    signal.throwIfAborted();
+    const item = request.items[index]!;
+    const isPrimary = index === 0;
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
+    try {
+      const position = CURSOR_FREE_OPS.has(item.operation)
+        ? { line: 0, character: 0 }
+        : resolveCursorPosition(text, item.position, item.symbolName, item.explicitCharacter);
+      const itemQuery: LspQuery = {
+        operation: item.operation,
+        filePath: request.filePath,
+        position,
+        ...(item.explicitCharacter !== undefined
+          ? { explicitCharacter: item.explicitCharacter }
+          : {}),
+        ...(item.query !== undefined ? { query: item.query } : {}),
+        ...(item.symbolName !== undefined ? { symbolName: item.symbolName } : {}),
+        ...(request.includeSourceHash ? { includeSourceHash: true as const } : {}),
+        workspaceRoot: request.workspaceRoot,
+        workspaceIdentity: request.workspaceIdentity,
+        remoteSessionId: request.remoteSessionId,
+      };
+      const result = await executeOpenedQuery(
+        session,
+        itemQuery,
+        { ...source, position },
+        deadline,
+      );
+      entries.push({
+        index,
+        outcome: {
+          ok: true,
+          result: { ...result, ...(request.includeSourceHash ? { sourceHash } : {}) },
+        },
+      });
+      return true;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (isPrimary) throw error;
+      if (error instanceof LspError && RECOVERABLE_ITEM_CODES.has(error.code)) {
+        entries.push({ index, outcome: { ok: false, code: error.code } });
+        return true;
+      }
+      if (
+        (error instanceof Error && error.name === "TimeoutError") ||
+        (error instanceof LspError && error.code === "timeout")
+      ) {
+        entries.push({ index, outcome: { ok: false, code: "timeout" } });
+        tainted = true;
+        return false;
+      }
+      throw error;
+    }
+  };
+
   try {
-    // 根因：同文件批查中若某项按序才触发推断项目，排在其前的操作看不到未打开同级文件，导致结果依赖子项顺序。
-    // 修复依据：只要切片内任一操作需要无配置推断项目，即在逐项执行前统一打开一次辅助文档，消除顺序敏感性。
-    if (
-      request.items.slice(startIndex).some((item) => needsInferredProject(server, item.operation))
-    ) {
+    // 根因：无配置 TypeScript 工程中，混批提前打开辅助文件会把同级脚本并入全局作用域，导致 diagnostics/hover 结果随批查组合漂移。
+    // 修复依据：在同一次 didOpen 内分两阶段执行——阶段 1 先在单文档作用域跑非推断操作，阶段 2 再统一打开辅助文件跑跨文件操作并按原索引回填。
+    const isolatedIndices: number[] = [];
+    const inferredIndices: number[] = [];
+    for (const i of pendingIndices) {
+      (needsInferredProject(server, request.items[i]!.operation)
+        ? inferredIndices
+        : isolatedIndices
+      ).push(i);
+    }
+    for (const index of isolatedIndices) if (!(await runIndex(index))) break;
+    if (!tainted && inferredIndices.length) {
       await ensureInferredProject(
         session,
         source,
         AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
       );
+      for (const index of inferredIndices) if (!(await runIndex(index))) break;
     }
-    for (let i = startIndex; i < request.items.length; i++) {
-      signal.throwIfAborted();
-      const item = request.items[i]!;
-      const isPrimary = i === 0;
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-      try {
-        const position = CURSOR_FREE_OPS.has(item.operation)
-          ? { line: 0, character: 0 }
-          : resolveCursorPosition(text, item.position, item.symbolName);
-        const itemQuery: LspQuery = {
-          operation: item.operation,
-          filePath: request.filePath,
-          position,
-          ...(item.query !== undefined ? { query: item.query } : {}),
-          ...(item.symbolName !== undefined ? { symbolName: item.symbolName } : {}),
-          ...(request.includeSourceHash ? { includeSourceHash: true as const } : {}),
-          workspaceRoot: request.workspaceRoot,
-          workspaceIdentity: request.workspaceIdentity,
-          remoteSessionId: request.remoteSessionId,
-        };
-        const result = await executeOpenedQuery(
-          session,
-          itemQuery,
-          { ...source, position },
-          deadline,
-        );
-        outcomes.push({
-          ok: true,
-          result: { ...result, ...(request.includeSourceHash ? { sourceHash } : {}) },
-        });
-      } catch (error) {
-        signal.throwIfAborted();
-        if (isPrimary) throw error;
-        if (error instanceof LspError && RECOVERABLE_ITEM_CODES.has(error.code)) {
-          outcomes.push({ ok: false, code: error.code });
-          continue;
-        }
-        const isTimeout =
-          (error instanceof Error && error.name === "TimeoutError") ||
-          (error instanceof LspError && error.code === "timeout");
-        if (isTimeout) {
-          outcomes.push({ ok: false, code: "timeout" });
-          tainted = true;
-          break;
-        }
-        throw error;
-      }
-    }
-    return { outcomes, tainted };
+    return { entries, tainted };
   } finally {
     if (!connection.failure && !tainted) {
-      for (const documentUri of opened.reverse()) {
+      for (const documentUri of opened.reverse())
         connection.notify("textDocument/didClose", { textDocument: { uri: documentUri } });
-      }
     }
   }
 }
@@ -245,6 +256,9 @@ export async function runSingleOnSlot(
         slot.nextVersion(),
         signal,
       );
+      // 根因：一次性服务此前先执行 validateSource 再在 finally 关闭子进程，退出窗口内的外部落盘改写会绕过终态复核。
+      // 修复依据：在终态 validateSource 与 onMeta 之前先关闭一次性连接，拦截退出窗口内的磁盘修改与代次失效。
+      if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
       await validateSource(slot, request, source, generation, signal);
       onMeta?.({ serverId, reused: reused && attempt === 0, batchMode: "single" });
       return { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") };
@@ -298,17 +312,26 @@ export async function runBatchOnSlot(
   const primary = request.items[0];
   if (primary && !CURSOR_FREE_OPS.has(primary.operation)) {
     // 与单查对齐：主查询坐标非法时在启动/复用连接前直接失败，不触发冷启动也不误拆健康连接。
-    resolveCursorPosition(source.text, primary.position, primary.symbolName);
+    resolveCursorPosition(
+      source.text,
+      primary.position,
+      primary.symbolName,
+      primary.explicitCharacter,
+    );
   }
   const sourceHash = createHash("sha256").update(source.text).digest("hex");
   if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
     await slot.disconnect("invalidated");
   }
   let initiallyReused = slot.hasConnection();
-  const outcomes: LspBatchItemOutcome[] = [];
+  const outcomesByIndex = Array.from<LspBatchItemOutcome | undefined>({
+    length: request.items.length,
+  });
+  let pendingIndices = request.items.map((_, index) => index);
+  let completedCount = 0;
   let attempt = 0;
 
-  while (outcomes.length < request.items.length) {
+  while (pendingIndices.length > 0) {
     signal.throwIfAborted();
     if (generation !== slot.getGeneration()) throw lspChangedError();
     try {
@@ -333,10 +356,14 @@ export async function runBatchOnSlot(
         source,
         sourceHash,
         slot.nextVersion(),
-        outcomes.length,
+        pendingIndices,
         signal,
       );
-      outcomes.push(...batchRes.outcomes);
+      for (const { index, outcome } of batchRes.entries) {
+        if (outcomesByIndex[index] === undefined) completedCount++;
+        outcomesByIndex[index] = outcome;
+      }
+      pendingIndices = pendingIndices.filter((index) => outcomesByIndex[index] === undefined);
       if (batchRes.tainted) await slot.disconnect("invalidated");
     } catch (error) {
       if (
@@ -351,7 +378,7 @@ export async function runBatchOnSlot(
         throw new LspError("timeout", "Language server request timed out.");
       if (
         !initiallyReused ||
-        outcomes.length > 0 ||
+        completedCount > 0 ||
         attempt !== 0 ||
         !(error instanceof LspError && error.code === "server_exited")
       )
@@ -360,9 +387,10 @@ export async function runBatchOnSlot(
       await validateSource(slot, baseReadRequest, source, generation, signal);
     }
   }
+  if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
   await validateSource(slot, baseReadRequest, source, generation, signal);
   return {
-    outcomes,
+    outcomes: outcomesByIndex as LspBatchItemOutcome[],
     meta: { serverId, reused: initiallyReused && attempt === 0, batchMode: "shared-open" },
   };
 }

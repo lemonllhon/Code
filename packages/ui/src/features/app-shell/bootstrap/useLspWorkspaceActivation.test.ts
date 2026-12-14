@@ -231,4 +231,15 @@ test("closing settings and returning to the same tab and Host service does not r
     "/pkg-a",
   ])();
   assert.deepEqual(reconnectedCalls, ["/repo", "/pkg-a"]);
+
+  // Switching to another workspace B and returning to A MUST re-notify Host so Cargo.lock edits are rechecked.
+  const idB = store.getState().addTab("/repo-b");
+  watchLspWorkspaceActivation(store, idB, "/repo-b", () => stableService, doc, win, ["/repo-b"])();
+  store.getState().activateTab(id);
+  watchLspWorkspaceActivation(store, id, "/repo", () => stableService, doc, win, [
+    "/repo",
+    "/pkg-a",
+    "/pkg-b",
+  ])();
+  assert.deepEqual(calls, ["/repo", "/pkg-a", "/pkg-b", "/repo-b", "/repo", "/pkg-a", "/pkg-b"]);
 });

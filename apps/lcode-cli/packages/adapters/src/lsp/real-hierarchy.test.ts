@@ -52,7 +52,7 @@ export const use = (x: Reader) => x.read();`,
   assert.deepEqual(
     incoming.locations?.map(({ file_path, range, name, relation }) => [
       file_path,
-      range.start,
+      range?.start,
       name,
       relation,
     ]),
@@ -62,7 +62,7 @@ export const use = (x: Reader) => x.read();`,
   assert.deepEqual(
     outgoing.locations?.map(({ file_path, range, name, relation }) => [
       file_path,
-      range.start,
+      range?.start,
       name,
       relation,
     ]),
@@ -85,12 +85,12 @@ test("bundled clangd reports direct supertypes and subtypes, not transitive desc
   });
   const parents = await query("supertypes", "types.cpp", 1, "Child");
   assert.deepEqual(
-    parents.locations?.map(({ range, name, relation }) => [range.start, name, relation]),
+    parents.locations?.map(({ range, name, relation }) => [range?.start, name, relation]),
     [[{ line: 1, character: 8 }, "Base", "supertype"]],
   );
   const children = await query("subtypes", "types.cpp", 0, "Base");
   assert.deepEqual(
-    children.locations?.map(({ range, name, relation }) => [range.start, name, relation]),
+    children.locations?.map(({ range, name, relation }) => [range?.start, name, relation]),
     [[{ line: 2, character: 8 }, "Child", "subtype"]],
   );
 });

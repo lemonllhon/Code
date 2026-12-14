@@ -58,6 +58,22 @@ function direction(operation: LspQuery["operation"]) {
   }
 }
 
+export function isDeclarationLocation(definitions: unknown[]) {
+  const key = (location: unknown) => {
+    if (!isRecord(location)) return;
+    const span = location.targetSelectionRange ?? location.range;
+    if (!isRecord(span) || !isRecord(span.start)) return;
+    return JSON.stringify([
+      location.targetUri ?? location.uri,
+      span.start.line,
+      span.start.character,
+    ]);
+  };
+  const declarations = new Set(definitions.map(key));
+  declarations.delete(undefined);
+  return (item: unknown) => declarations.has(key(item));
+}
+
 /** Runs inside the slot owning didOpen/didClose; prepared items never leave this connection. */
 export async function queryHierarchy(
   connection: LanguageConnection,
@@ -66,6 +82,7 @@ export async function queryHierarchy(
   uri: string,
   root: string,
   signal: AbortSignal,
+  basedpyright = false,
 ): Promise<LspResult> {
   signal.throwIfAborted();
   const { operation, position } = request;
@@ -86,7 +103,20 @@ export async function queryHierarchy(
         params,
         signal,
       );
-      await results.navigation(implementations, false, "implementation");
+      let exclude: ((item: unknown) => boolean) | undefined;
+      if (basedpyright && Array.isArray(implementations)) {
+        // 根因：basedpyright 的 textDocument/implementation 会把抽象/协议声明本身返回，impact 未排除声明会覆盖其 reference 关系为 implementation。
+        // 修复依据：与 goToImplementation 共用 isDeclarationLocation 排除声明本身，仅将具体实现标记为 implementation。
+        const definition = await connection.request("textDocument/definition", params, signal);
+        const declarations = results.scan(
+          Array.isArray(definition) ? definition : definition ? [definition] : [],
+        );
+        if (!results.canRequest() || results.reasons.has("request_limit")) {
+          return results.finish(operation);
+        }
+        exclude = isDeclarationLocation(declarations);
+      }
+      await results.navigation(implementations, false, "implementation", exclude);
     }
     return results.finish(operation);
   }

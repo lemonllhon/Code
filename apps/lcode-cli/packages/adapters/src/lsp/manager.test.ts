@@ -112,7 +112,7 @@ test("LSP serializes open/query/close, normalizes locations and only exposes sco
   assert.equal(result[1]!.status, "partial");
   assert.equal(result[1]!.locations?.length, 1);
   assert.equal(result[1]!.locations![0]!.file_path, "示例 file.ts");
-  assert.deepEqual(result[2]!.locations![0]!.range.start, { line: 2, character: 2 });
+  assert.deepEqual(result[2]!.locations![0]!.range?.start, { line: 2, character: 2 });
   assert.equal(result[3]!.status, "empty");
   await Promise.all([manager.close(), manager.close()]);
   const lines = await events();

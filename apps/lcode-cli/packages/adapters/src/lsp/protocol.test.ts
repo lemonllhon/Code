@@ -47,8 +47,8 @@ test("navigation sorts before truncation, deduplicates, counts only readable res
     signal,
   );
   assert.equal(result.locations?.length, 100);
-  assert.equal(result.locations?.[0]?.range.start.line, 1);
-  assert.equal(result.locations?.at(-1)?.range.start.line, 100);
+  assert.equal(result.locations?.[0]?.range?.start.line, 1);
+  assert.equal(result.locations?.at(-1)?.range?.start.line, 100);
   assert.equal(result.omitted, 1);
   assert.deepEqual(result.reasons, ["scope_filtered", "location_limit"]);
   const filtered = await translateResult("goToDefinition", [hidden], root, signal);
@@ -134,6 +134,34 @@ test("hover preserves signatures but never forwards source URIs from the target 
   );
   assert.match(result.hover!.text, /Reader\.read/u);
   assert.doesNotMatch(result.hover!.text, /file:|jdt:|private|workspace_hash/iu);
+
+  // Ordinary Windows, POSIX, and UNC paths inside hover docs are redacted uniformly with scope_filtered
+  const withPaths = await translateResult(
+    "hover",
+    {
+      contents: {
+        kind: "markdown",
+        value:
+          "function load(): void\n\nSee C:\\Users\\alice\\secret.ts, /home/alice/config.json and \\\\fileserver\\share\\doc.md",
+      },
+    },
+    "",
+    signal,
+  );
+  assert.equal(withPaths.status, "partial");
+  assert.deepEqual(withPaths.reasons, ["scope_filtered"]);
+  assert.doesNotMatch(withPaths.hover!.text, /alice|fileserver|secret|config\.json/iu);
+  assert.match(withPaths.hover!.text, /\[path redacted\]/);
+
+  // XML/JSX closing tags (e.g. C# doc comments) must not be mistaken for POSIX paths
+  const xmlDoc = await translateResult(
+    "hover",
+    { contents: { kind: "markdown", value: "<summary>Reads value from @lcode/shared</summary>" } },
+    "",
+    signal,
+  );
+  assert.equal(xmlDoc.status, "ok");
+  assert.equal(xmlDoc.hover!.text, "<summary>Reads value from @lcode/shared</summary>");
 });
 
 test("hover bounds Unicode and JSON expansion, empty and malformed responses remain distinct", async () => {

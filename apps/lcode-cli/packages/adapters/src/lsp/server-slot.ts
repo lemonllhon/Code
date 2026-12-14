@@ -103,6 +103,7 @@ export class ServerSlot {
       request.operation,
       request.position.line,
       request.position.character,
+      request.explicitCharacter ?? null,
       request.query,
       request.symbolName,
     ]);
@@ -303,6 +304,7 @@ export class ServerSlot {
         activeTargetUri: string,
         signal: AbortSignal,
       ) => this.changes.flush(connection, signal, activeTargetUri),
+      shouldDisconnectAfterRun: () => this.server.reuse === false || this.watcherFailed,
       disconnect: this.disconnect.bind(this),
     };
   }

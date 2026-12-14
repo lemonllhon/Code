@@ -9,6 +9,7 @@ import {
   type SidebarEntryRef,
   type SidebarOrganization,
   type AppSettings,
+  type LspSettingsFailure,
   type LspWorkspaceStatus,
 } from "@lcode/shared";
 import type { IServiceAccessor, WorktreeBinding, LCodeTaskListQuery } from "@lcode/services";
@@ -94,6 +95,7 @@ const lspListeners = new Set<() => void>();
 let lspStatuses: LspWorkspaceStatus[] = [];
 const lspReads: string[][] = [];
 const lspUpdates: unknown[] = [];
+const lspUpdateFailures = new Map<string, LspSettingsFailure | "throw">();
 const calls: Array<{ method: string; params: unknown }> = [];
 let rejectDeletion = false;
 const readFailures = new Map<string, string>();
@@ -276,6 +278,12 @@ const services = {
       value?: boolean;
     }) => {
       lspUpdates.push(request);
+      const forced = lspUpdateFailures.get(request.workspacePath);
+      if (forced) {
+        lspUpdateFailures.delete(request.workspacePath);
+        if (forced === "throw") throw new Error("Simulated LSP write error");
+        return forced;
+      }
       if (request.kind === "enabled" && typeof request.value === "boolean") {
         const nextEnabled = request.value;
         lspStatuses = lspStatuses.map((item) =>
@@ -558,6 +566,9 @@ Object.assign(globalThis, {
   __sidebarOrganization: {
     lspReads,
     lspUpdates,
+    failNextLspUpdate: (workspacePath: string, reason: LspSettingsFailure | "throw") => {
+      lspUpdateFailures.set(workspacePath, reason);
+    },
     setLspStatuses: (statuses: LspWorkspaceStatus[]) => {
       lspStatuses = statuses;
       lspListeners.forEach((listener) => listener());

@@ -101,14 +101,25 @@ function ResultDetails({ result, intl }: { result: LspResult; intl: Intl }) {
           )}
           <ul className="max-h-80 overflow-auto font-mono">
             {locations.map(({ file_path, range, name, kind: symbolKind, relation }) => {
-              const position = [file_path, range.start.line, range.start.character].join(":");
+              const position = range
+                ? [file_path, range.start.line, range.start.character].join(":")
+                : file_path;
               const kind =
                 relation === "implementation" || relation === "reference"
                   ? intl.formatMessage({ id: "chat.toolCall.lsp." + relation })
                   : symbolKind;
               // 历史行没有可验证的成员身份，不把相对位置链接到当前设备。
               return (
-                <li key={[position, range.end.line, range.end.character, relation, name].join(":")}>
+                <li
+                  key={[
+                    position,
+                    range?.end.line ?? "",
+                    range?.end.character ?? "",
+                    relation ?? "",
+                    name ?? "",
+                    symbolKind ?? "",
+                  ].join(":")}
+                >
                   {[name, position, kind].filter(Boolean).join(" · ")}
                 </li>
               );

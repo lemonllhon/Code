@@ -73,19 +73,17 @@ function LocalLanguageServers({
 }) {
   const { intl } = useLCodeIntl();
   const [activeTab, setActiveTab] = useState<LspSettingsTab>("builtIn");
-  const extraPaths = [
+  // 将主目录与本机其余成员目录一并纳入动态状态订阅，确保后台依赖任务完成后主目录状态自动刷新。
+  const watchedPaths = [
     ...new Set([
-      ...members
-        .filter((m) => !m.remote && m.workspacePath !== workspacePath)
-        .map((m) => m.workspacePath),
+      workspacePath,
+      ...members.filter((m) => !m.remote).map((m) => m.workspacePath),
       ...projectGroups.flatMap((group) =>
-        group.members
-          .filter((m) => !m.remote && m.workspacePath !== workspacePath)
-          .map((m) => m.workspacePath),
+        group.members.filter((m) => !m.remote).map((m) => m.workspacePath),
       ),
     ]),
   ];
-  const settings = useLspSettings(workspacePath, extraPaths);
+  const settings = useLspSettings(workspacePath, watchedPaths);
   const { snapshot, pending, change, refresh, result, reload, restore } = settings;
   const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });

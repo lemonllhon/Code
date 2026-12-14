@@ -68,11 +68,11 @@ test("real TypeScript resolves aliases, UTF-16 positions, JS/TSX consumers and i
   );
   const definition = await query("goToDefinition", "use.ts", 1, "fetchUser");
   assert.deepEqual(
-    definition.locations?.map((item) => [item.file_path, item.range.start]),
+    definition.locations?.map((item) => [item.file_path, item.range?.start]),
     [["service.ts", { line: 1, character: 17 }]],
   );
   const refs = await query("findReferences", "service.ts", 0, "load");
-  const actual = refs.locations!.map((item) => `${item.file_path}:${item.range.start.line}`);
+  const actual = refs.locations!.map((item) => `${item.file_path}:${item.range?.start.line}`);
   for (const key of ["service.ts:1", "use.ts:2", "use.ts:3", "consumer.tsx:2", "caller.js:2"])
     assert.ok(actual.includes(key), actual.join(", "));
   assert.ok(!actual.includes("unrelated.ts:1"));
@@ -121,12 +121,12 @@ test("real basedpyright resolves Python definitions, references, inferred types,
   };
   const definition = await query("goToDefinition", "use.py", 1, "load");
   assert.deepEqual(
-    definition.locations?.map((item) => [item.file_path, item.range.start]),
+    definition.locations?.map((item) => [item.file_path, item.range?.start]),
     [["service.py", { line: 1, character: 5 }]],
   );
   const refs = await query("findReferences", "service.py", 0, "load");
   assert.ok(
-    refs.locations?.some((item) => item.file_path === "use.py" && item.range.start.line === 2),
+    refs.locations?.some((item) => item.file_path === "use.py" && item.range?.start.line === 2),
   );
   assert.match((await query("hover", "use.py", 1, "result")).hover!.text, /int/);
 
@@ -150,10 +150,20 @@ for (const base of ["ABC", "Protocol"]) {
     });
     const result = await query("goToImplementation", "contract.py", 4, "read");
     assert.deepEqual(
-      result.locations?.map(({ file_path, range }) => [file_path, range.start]),
+      result.locations?.map(({ file_path, range }) => [file_path, range?.start]),
       [
         ["local.py", { line: 3, character: 9 }],
         ["remote.py", { line: 3, character: 9 }],
+      ],
+    );
+    // 同步验证 Python impact 也复用 basedpyright 声明排除：基类抽象方法保持 reference，仅子类覆写标为 implementation。
+    const impact = await query("impact", "contract.py", 4, "read");
+    assert.deepEqual(
+      impact.locations?.map(({ file_path, relation }) => [file_path, relation]),
+      [
+        ["contract.py", "reference"],
+        ["local.py", "implementation"],
+        ["remote.py", "implementation"],
       ],
     );
   });

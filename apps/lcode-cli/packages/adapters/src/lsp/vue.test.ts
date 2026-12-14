@@ -100,12 +100,12 @@ test("offline Vue bundle navigates script setup and template expressions through
   try {
     const definition = await query("goToDefinition", 6, "title");
     assert.deepEqual(
-      definition.locations?.map(({ file_path, range }) => [file_path, range.start]),
+      definition.locations?.map(({ file_path, range }) => [file_path, range?.start]),
       [["App.vue", { line: 3, character: 7 }]],
     );
     const refs = await query("findReferences", 2, "title");
     assert.deepEqual(
-      refs.locations?.map(({ file_path, range }) => [file_path, range.start]),
+      refs.locations?.map(({ file_path, range }) => [file_path, range?.start]),
       [
         ["App.vue", { line: 3, character: 7 }],
         ["App.vue", { line: 7, character: component[6]!.indexOf("title") + 1 }],
@@ -113,7 +113,7 @@ test("offline Vue bundle navigates script setup and template expressions through
     );
     const imported = await query("goToDefinition", 2, "useTitle");
     assert.deepEqual(
-      imported.locations?.map(({ file_path, range }) => [file_path, range.start]),
+      imported.locations?.map(({ file_path, range }) => [file_path, range?.start]),
       [["composable.ts", { line: 1, character: 17 }]],
     );
     const impl = await query("goToImplementation", 4, "read()");
@@ -131,9 +131,7 @@ test("offline Vue bundle navigates script setup and template expressions through
     assert.equal(cleanDiag.status, "empty");
     await writeFile(
       join(workspaceRoot, "App.vue"),
-      [...component.slice(0, 5), "const bad: number = 'oops';", ...component.slice(5)].join(
-        "\r\n",
-      ),
+      [...component.slice(0, 5), "const bad: number = 'oops';", ...component.slice(5)].join("\r\n"),
     );
     const errDiag = await manager.query({
       operation: "diagnostics",
@@ -142,7 +140,9 @@ test("offline Vue bundle navigates script setup and template expressions through
       position: { line: 0, character: 0 },
     });
     assert.equal(errDiag.status, "ok");
-    assert.ok(errDiag.diagnostics?.some((d) => d.severity === 1 && /string.*number/i.test(d.message)));
+    assert.ok(
+      errDiag.diagnostics?.some((d) => d.severity === 1 && /string.*number/i.test(d.message)),
+    );
     await writeFile(join(workspaceRoot, "App.vue"), component.join("\r\n"));
     await writeFile(dependency, source('"updated"'));
     assert.match((await query("hover", 2, "title")).hover!.text, /updated/);

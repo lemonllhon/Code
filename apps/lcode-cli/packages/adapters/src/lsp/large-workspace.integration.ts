@@ -70,7 +70,7 @@ test(
     assert.match((await run("hover", 8)).hover!.text, /17/);
     await write("lib.ts", "\nexport const source = 42;");
     manager.invalidate(root);
-    assert.equal((await run("goToDefinition")).locations?.[0]?.range.start.line, 2);
+    assert.equal((await run("goToDefinition")).locations?.[0]?.range?.start.line, 2);
     assert.match((await run("hover")).hover!.text, /42/);
   },
 );

@@ -87,11 +87,12 @@ const lspHandler: ToolHandler = async (input, context) => {
       const requestIndices: number[] = [];
       for (const item of allRequests) {
         const line = item.line ?? 1;
+        const explicitCharacter = item.character !== undefined;
         const character = item.character ?? 1;
         const key = JSON.stringify([
           item.operation,
           line,
-          character,
+          explicitCharacter ? character : null,
           item.symbol_name ?? "",
           item.query ?? "",
         ]);
@@ -104,6 +105,7 @@ const lspHandler: ToolHandler = async (input, context) => {
             position: isCursorFree(item.operation)
               ? { line: 0, character: 0 }
               : { line: line - 1, character: character - 1 },
+            ...(!isCursorFree(item.operation) && item.symbol_name ? { explicitCharacter } : {}),
             ...(item.query ? { query: item.query } : {}),
             ...(item.symbol_name ? { symbolName: item.symbol_name } : {}),
           });
@@ -158,15 +160,17 @@ const lspHandler: ToolHandler = async (input, context) => {
       const query = async ({
         operation,
         line = 1,
-        character = 1,
+        character: rawCharacter,
         symbol_name,
         query: symbolQuery,
       }: Pick<typeof params, "operation" | "line" | "character" | "symbol_name" | "query">) => {
         signal.throwIfAborted();
+        const explicitCharacter = rawCharacter !== undefined;
+        const character = rawCharacter ?? 1;
         const key = JSON.stringify([
           operation,
           line,
-          character,
+          explicitCharacter ? character : null,
           symbol_name ?? "",
           symbolQuery ?? "",
         ]);
@@ -177,6 +181,7 @@ const lspHandler: ToolHandler = async (input, context) => {
             operation,
             filePath,
             ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
+            ...(!isCursorFree(operation) && symbol_name ? { explicitCharacter } : {}),
             ...(symbolQuery ? { query: symbolQuery } : {}),
             ...(symbol_name ? { symbolName: symbol_name } : {}),
             workspaceRoot,

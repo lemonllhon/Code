@@ -186,7 +186,15 @@ export function createProjectToolRouting(options: {
       supportsLspBatch: false,
       lsp: {
         async query(
-          { operation, filePath, position, includeSourceHash, query: q, symbolName },
+          {
+            operation,
+            filePath,
+            position,
+            explicitCharacter,
+            includeSourceHash,
+            query: q,
+            symbolName,
+          },
           opts,
         ) {
           // 无版本的旧导航响应只能表达过滤，Rust/Java/C#/C/C++ 单查需要保留工作区不完整原因。
@@ -197,6 +205,7 @@ export function createProjectToolRouting(options: {
             operation,
             filePath,
             position,
+            ...(explicitCharacter !== undefined ? { explicitCharacter } : {}),
             ...(revisioned ? { includeSourceHash: true } : {}),
             ...(q ? { query: q } : {}),
             ...(symbolName ? { symbolName } : {}),
@@ -214,12 +223,15 @@ export function createProjectToolRouting(options: {
           const query = {
             filePath,
             ...(includeSourceHash ? { includeSourceHash: true as const } : {}),
-            items: items.map(({ operation, position, query: q, symbolName }) => ({
-              operation,
-              position,
-              ...(q ? { query: q } : {}),
-              ...(symbolName ? { symbolName } : {}),
-            })),
+            items: items.map(
+              ({ operation, position, explicitCharacter, query: q, symbolName }) => ({
+                operation,
+                position,
+                ...(explicitCharacter !== undefined ? { explicitCharacter } : {}),
+                ...(q ? { query: q } : {}),
+                ...(symbolName ? { symbolName } : {}),
+              }),
+            ),
           };
           const value = await invoke("lsp", "queryBatch", [query], opts?.signal);
           opts?.signal?.throwIfAborted();

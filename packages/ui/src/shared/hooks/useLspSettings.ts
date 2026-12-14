@@ -45,7 +45,12 @@ export function useLspSettingsTarget(isDesktop: boolean) {
 
 export function useLspSettings(workspacePath: string, otherPaths: readonly string[]) {
   const { settingService } = useBaseWorkspaceServices();
-  const { statuses, refresh: refreshMembers } = useLspWorkspaceStatuses(otherPaths);
+  // 根因：此前仅订阅非主目录路径，单目录或主目录在后台完成依赖检查/拉取或服务启停时设置页主状态不会自动刷新。
+  // 修复依据：始终把主目录纳入动态状态订阅集合，并把主目录的实时依赖与授权/运行态合入展示快照。
+  const { statuses, refresh: refreshMembers } = useLspWorkspaceStatuses([
+    workspacePath,
+    ...otherPaths,
+  ]);
   const selectDirectory = useSelectDirectory();
   const sequence = useRef(0);
   const [state, setState] = useState<{
@@ -138,7 +143,22 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   }, [load]);
 
   const current = state.owner === settingService;
-  const snapshot = current ? state.snapshot : undefined;
+  const primaryLive = statuses.get(workspacePath);
+  const hasPrimaryLive = primaryLive?.root !== undefined;
+  const snapshot =
+    current && state.snapshot
+      ? hasPrimaryLive
+        ? {
+            ...state.snapshot,
+            ...(primaryLive.enabled !== undefined ? { enabled: primaryLive.enabled } : {}),
+            ...(primaryLive.trusted !== undefined ? { trusted: primaryLive.trusted } : {}),
+            dependencyStatus:
+              primaryLive.trusted === false || primaryLive.enabled === false
+                ? undefined
+                : (primaryLive.dependencyStatus ?? state.snapshot.dependencyStatus),
+          }
+        : state.snapshot
+      : undefined;
   const pending = !current || state.pending;
   const target = snapshot && { workspacePath, root: snapshot.root };
   const supportsAutoFetch = current && state.supportsAutoFetch;

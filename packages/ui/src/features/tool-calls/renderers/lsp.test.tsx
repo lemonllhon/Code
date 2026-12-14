@@ -235,3 +235,18 @@ test("LSP failure codes remain distinct from successful empty results", () => {
     assert.doesNotMatch(html, /未找到匹配结果/);
   }
 });
+
+test("LSP renders positionless workspaceSymbol locations cleanly without fabricating 1:1", () => {
+  const html = render({
+    operation: "workspaceSymbol",
+    result: {
+      locations: [
+        { file_path: "src/types.ts", name: "Alpha", kind: "function" },
+        { file_path: "src/types.ts", name: "Beta", kind: "class" },
+      ],
+    },
+  });
+  assert.match(html, /Alpha · src\/types\.ts · function/);
+  assert.match(html, /Beta · src\/types\.ts · class/);
+  assert.doesNotMatch(html, /src\/types\.ts:1:1/);
+});

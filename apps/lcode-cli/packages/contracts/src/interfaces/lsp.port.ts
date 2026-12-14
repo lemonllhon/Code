@@ -44,6 +44,8 @@ export interface LspQuery {
   includeSourceHash?: true;
   filePath: string;
   position: { line: number; character: number };
+  /** 仅在传入 symbolName 时区分调用方是否显式提供 1-based character，防止行首同名符号误命中第 0 列。 */
+  explicitCharacter?: boolean;
   query?: string;
   symbolName?: string;
   workspaceRoot: string;
@@ -51,7 +53,10 @@ export interface LspQuery {
   remoteSessionId?: string;
 }
 
-export type LspBatchQueryItem = Pick<LspQuery, "operation" | "position" | "query" | "symbolName">;
+export type LspBatchQueryItem = Pick<
+  LspQuery,
+  "operation" | "position" | "explicitCharacter" | "query" | "symbolName"
+>;
 
 export interface LspBatchQuery {
   filePath: string;

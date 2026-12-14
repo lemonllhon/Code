@@ -74,7 +74,7 @@ test("inferred JS: cold references, impact and incoming calls see unopened consu
   const sites = async (query: LspQuery) => {
     const result = await manager.query(query);
     assert.equal(result.status, "ok");
-    return result.locations?.map((l) => `${l.file_path}:${l.range.start.line}`).sort();
+    return result.locations?.map((l) => `${l.file_path}:${l.range?.start.line}`).sort();
   };
   const expected = [
     "other/b.mjs:1",

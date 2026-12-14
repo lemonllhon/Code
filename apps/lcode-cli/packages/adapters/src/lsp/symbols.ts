@@ -73,6 +73,8 @@ export async function queryDocumentSymbols(
   const results = new LocationResults(root, signal);
   if (value === null) return results.finish("documentSymbol");
   if (!Array.isArray(value)) return malformed();
+  const targetFile = await results.resolveFile(uri);
+  const targetPath = targetFile?.file_path;
 
   async function walk(items: unknown[], prefix: string, depth: number) {
     if (depth > MAX_SYMBOL_DEPTH) {
@@ -100,6 +102,12 @@ export async function queryDocumentSymbols(
       } else if (isRecord(item.location)) {
         const location = await results.resolve(item.location.uri, item.location.range);
         if (location) {
+          // 根因：扁平 SymbolInformation 可能携带其他文档的 URI，此前未做单文档归属校验而直接按 ok 交付。
+          // 修复依据：仅保留规范路径与当前请求文档一致的条目，跨文档符号记为 scope_filtered 并剔除。
+          if (!targetPath || location.file_path !== targetPath) {
+            results.reasons.add("scope_filtered");
+            continue;
+          }
           results.add({
             ...location,
             ...(fullName ? { name: fullName } : {}),
@@ -115,8 +123,6 @@ export async function queryDocumentSymbols(
   await walk(value, "", 0);
   return results.finish("documentSymbol");
 }
-
-const ZERO_RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
 
 export async function queryWorkspaceSymbols(
   connection: LanguageConnection,
@@ -138,8 +144,12 @@ export async function queryWorkspaceSymbols(
   for (const item of results.scan(value)) {
     if (!isRecord(item) || typeof item.name !== "string" || !isRecord(item.location))
       return malformed();
-    const span = "range" in item.location ? item.location.range : ZERO_RANGE;
-    const location = await results.resolve(item.location.uri, span);
+    // 根因：LSP 3.17 允许 WorkspaceSymbol.location 省略 range，此前填入 1:1 伪造坐标并造成同文件多符号去重丢失。
+    // 修复依据：有 range 时按坐标解析，无 range 时仅保留文件级位置并省略 range 字段。
+    const hasRange = "range" in item.location && item.location.range !== undefined;
+    const location = hasRange
+      ? await results.resolve(item.location.uri, item.location.range)
+      : await results.resolveFile(item.location.uri);
     if (!location) continue;
     const name = sanitizeName(item.name);
     const kind = symbolKind(item.kind);

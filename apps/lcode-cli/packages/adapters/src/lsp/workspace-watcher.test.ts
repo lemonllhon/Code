@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createLspManager } from "./index.js";
-import { isIgnoredWatchPath, isManifestPath, supportsRecursiveWatch } from "./workspace-watcher.js";
+import { nativeServers } from "./native.js";
+import { optionalServers } from "./optional.js";
+import {
+  buildWatchIgnoredDirs,
+  isIgnoredWatchPath,
+  isManifestPath,
+  supportsRecursiveWatch,
+} from "./workspace-watcher.js";
 
 const watchedFixture = String.raw`
 const fs = require('node:fs');
@@ -82,16 +89,21 @@ test("workspace watcher helpers classify platforms, manifests, and ignored direc
     assert.equal(isManifestPath(nonManifest), false, nonManifest);
   }
 
-  for (const ignored of [
-    ".git/HEAD",
-    "node_modules/pkg/index.ts",
-    "target/debug/main.rs",
-    "obj/Debug/App.cs",
-    "__pycache__/mod.py",
-  ]) {
+  for (const ignored of [".git/HEAD", "node_modules/pkg/index.ts", ".lcode/cache/state.json"]) {
     assert.equal(isIgnoredWatchPath(ignored), true, ignored);
   }
-  assert.equal(isIgnoredWatchPath("src/app.ts"), false);
+  // 真实源码目录（如 Go 的 bin/、C# 的 build/）不能被通用忽略表误过滤，仅按语言显式声明构建目录。
+  for (const sourcePath of ["src/app.ts", "bin/value.go", "build/Helper.cs", "dist/mod.go"]) {
+    assert.equal(isIgnoredWatchPath(sourcePath), false, sourcePath);
+  }
+  const csharpIgnored = buildWatchIgnoredDirs(["obj", "bin"]);
+  assert.equal(isIgnoredWatchPath("obj/Debug/App.cs", csharpIgnored), true);
+  assert.equal(isIgnoredWatchPath("bin/Debug/App.cs", csharpIgnored), true);
+  assert.equal(isIgnoredWatchPath("build/Helper.cs", csharpIgnored), false);
+  const rustIgnored = buildWatchIgnoredDirs(["target"]);
+  assert.equal(isIgnoredWatchPath("target/debug/main.rs", rustIgnored), true);
+  const pyIgnored = buildWatchIgnoredDirs(["__pycache__", ".venv", "venv"]);
+  assert.equal(isIgnoredWatchPath("__pycache__/mod.py", pyIgnored), true);
 });
 
 test("notifyFilesChanged hot-syncs ordinary edits/deletes without restart and invalidates on manifest edits", async (t) => {
@@ -334,5 +346,250 @@ test("allowUnversionedPushDiagnostics skips redundant self-URI didChangeWatchedF
     watched.some((c) => c.uri === pathToFileURL(depFile).href),
     true,
     "dependency URI Changed notification must still be delivered",
+  );
+});
+
+test("directory rename invalidates reused slot while notifyFilesChanged preserves source paths under build-named dirs", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-dirmove-"));
+  const external = await mkdtemp(join(tmpdir(), "lcode-lsp-dirext-"));
+  const entry = join(root, "fixture.cjs");
+  const mainFile = join(root, "main.go");
+  const libDir = join(root, "lib");
+  const movedDir = join(root, "moved");
+  const binDir = join(root, "bin");
+  const binFile = join(binDir, "value.go");
+  const importedDir = join(external, "extpkg");
+  await Promise.all([mkdir(libDir), mkdir(binDir), mkdir(importedDir)]);
+  await Promise.all([
+    writeFile(entry, watchedFixture),
+    writeFile(mainFile, "v1"),
+    writeFile(join(libDir, "value.go"), "package lib"),
+    writeFile(binFile, "package bin"),
+    writeFile(join(importedDir, "extra.go"), "package extpkg"),
+  ]);
+  const manager = createLspManager([
+    {
+      id: "fixture-go",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".go": "go" },
+      watchIgnoredDirs: ["bin"],
+      reuse: true,
+      watchMode: supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined,
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await Promise.all([
+      rm(root, { recursive: true, force: true }),
+      rm(external, { recursive: true, force: true }),
+    ]);
+  });
+
+  const queryMain = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: mainFile,
+      operation: "hover",
+      position: { line: 0, character: 0 },
+    });
+
+  // 1. Cold start; writing extensionless 'events' inside fixture must NOT invalidate
+  assert.equal((await queryMain()).hover?.text, "v1");
+  assert.equal((await queryMain()).hover?.text, "v1");
+
+  // 2. Explicit notifyFilesChanged must NOT drop source paths even if dir name is in watchIgnoredDirs
+  await writeFile(binFile, "package bin // v2");
+  manager.notifyFilesChanged?.([binFile]);
+  assert.equal((await queryMain()).hover?.text, "v1");
+  const midLines = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+  assert.equal(midLines.filter((l) => l.startsWith("initialize:")).length, 1);
+  const midWatched = midLines
+    .filter((l) => l.startsWith("watched:"))
+    .flatMap((l) => JSON.parse(l.slice("watched:".length)) as Array<{ uri: string; type: number }>);
+  assert.ok(
+    midWatched.some((c) => c.uri === pathToFileURL(binFile).href && c.type === 2),
+    "explicit notifyFilesChanged must hot-sync bin/value.go despite watchIgnoredDirs",
+  );
+
+  // 3. Whole-directory rename must invalidate and re-initialize on next query
+  await rename(libDir, movedDir);
+  if (supportsRecursiveWatch()) {
+    await delay(100);
+  } else {
+    manager.notifyFilesChanged?.([libDir]);
+  }
+  assert.equal((await queryMain()).hover?.text, "v1");
+  let events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+  assert.equal(
+    events.filter((l) => l.startsWith("initialize:")).length,
+    2,
+    "renaming a tracked source directory must invalidate reused server",
+  );
+
+  // 4. Moving a non-empty directory into the workspace triggers restart cleanly on flush
+  if (supportsRecursiveWatch()) {
+    await rename(importedDir, join(root, "extpkg"));
+    await delay(100);
+    assert.equal((await queryMain()).hover?.text, "v1");
+    events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(
+      events.filter((l) => l.startsWith("initialize:")).length,
+      3,
+      "moving a non-empty directory into workspace must restart reused server",
+    );
+  }
+});
+
+test("real gopls invalidates after whole-directory rename and hot-syncs bin/ package edits", async (t) => {
+  if (!supportsRecursiveWatch()) return t.skip("recursive fs.watch reuse is Windows-only");
+  const assets = resolve(import.meta.dirname, "../../../cli/dist/packages/language-servers");
+  const gopls = (await nativeServers(assets, process.env)).find((s) => s.id === "gopls");
+  if (!gopls) return t.skip("bundled gopls or go toolchain unavailable");
+  const root = await mkdtemp(join(tmpdir(), "lcode-real-go-dir-"));
+  const libDir = join(root, "lib");
+  const binDir = join(root, "bin");
+  await Promise.all([mkdir(libDir), mkdir(binDir)]);
+  await Promise.all([
+    writeFile(join(root, "go.mod"), "module example.com/demo\n\ngo 1.22\n"),
+    writeFile(
+      join(root, "main.go"),
+      [
+        "package main",
+        "",
+        'import "example.com/demo/lib"',
+        'import "example.com/demo/bin"',
+        "",
+        "func run() int {",
+        "\treturn lib.Num + bin.Val",
+        "}",
+      ].join("\n"),
+    ),
+    writeFile(join(libDir, "value.go"), "package lib\n\nconst Num = 42\n"),
+    writeFile(join(binDir, "value.go"), "package bin\n\nconst Val = 10\n"),
+  ]);
+  const manager = createLspManager([gopls]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const diag = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "main.go",
+      operation: "diagnostics",
+      position: { line: 0, character: 0 },
+    });
+  const hoverSymbol = (symbolName: string) =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "main.go",
+      operation: "hover",
+      position: { line: 6, character: 0 },
+      symbolName,
+    });
+  const defVal = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "main.go",
+      operation: "goToDefinition",
+      position: { line: 6, character: 0 },
+      symbolName: "Val",
+    });
+
+  // Baseline: both lib and bin packages compile cleanly
+  assert.equal((await diag()).status, "empty");
+  assert.match((await hoverSymbol("Val")).hover?.text ?? "", /10/);
+  assert.equal((await defVal()).locations?.[0]?.range?.start.line, 3);
+
+  // Edit bin/value.go: change type to string and move definition down by 2 lines (no manual invalidate!)
+  await writeFile(join(binDir, "value.go"), 'package bin\n\n\n\nconst Val = "wrong"\n');
+  await delay(120);
+  const binDiag = await diag();
+  assert.equal(binDiag.status, "ok", JSON.stringify(binDiag));
+  assert.ok((binDiag.diagnostics?.length ?? 0) > 0, "editing bin/value.go must update diagnostics");
+  assert.match((await hoverSymbol("Val")).hover?.text ?? "", /wrong/);
+  assert.equal((await defVal()).locations?.[0]?.range?.start.line, 5);
+
+  // Restore bin/value.go and rename whole lib/ directory -> moved/
+  await writeFile(join(binDir, "value.go"), "package bin\n\nconst Val = 10\n");
+  await delay(120);
+  assert.equal((await diag()).status, "empty");
+  await rename(libDir, join(root, "moved"));
+  await delay(150);
+  const movedDiag = await diag();
+  assert.equal(movedDiag.status, "ok", JSON.stringify(movedDiag));
+  assert.ok(
+    (movedDiag.diagnostics?.length ?? 0) > 0,
+    "renaming lib/ -> moved/ must immediately surface broken import diagnostic",
+  );
+  const movedHover = await hoverSymbol("Num");
+  assert.equal(movedHover.status, "empty", JSON.stringify(movedHover));
+});
+
+test("real csharp-ls detects build/ source additions and invalidates after whole-directory removal", async (t) => {
+  if (!supportsRecursiveWatch()) return t.skip("recursive fs.watch reuse is Windows-only");
+  const packsRoot = join(
+    process.env.USERPROFILE ?? process.env.HOME ?? "",
+    ".lcode",
+    "language-servers",
+  );
+  const csharp = (await optionalServers(packsRoot, process.env)).find((s) => s.id === "csharp-ls");
+  if (!csharp) return t.skip("optional csharp-ls or .NET SDK unavailable");
+  const root = await mkdtemp(join(tmpdir(), "lcode-real-cs-dir-"));
+  const libDir = join(root, "Lib");
+  const buildDir = join(root, "build");
+  await Promise.all([mkdir(libDir), mkdir(buildDir)]);
+  await Promise.all([
+    writeFile(
+      join(root, "Program.cs"),
+      "public static class Program { public static int Run() => LibHelper.Value; }\n",
+    ),
+    writeFile(
+      join(libDir, "LibHelper.cs"),
+      "public static class LibHelper { public static int Value => 42; }\n",
+    ),
+  ]);
+  const manager = createLspManager([csharp]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const diag = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "Program.cs",
+      operation: "diagnostics",
+      position: { line: 0, character: 0 },
+    });
+
+  // Baseline clean
+  assert.equal((await diag()).status, "empty");
+
+  // Adding build/Helper.cs must NOT be ignored by watcher
+  await writeFile(
+    join(buildDir, "Helper.cs"),
+    "public static class BuildHelper { public static int Extra => 7; }\n",
+  );
+  await writeFile(
+    join(root, "Program.cs"),
+    "public static class Program { public static int Run() => LibHelper.Value + BuildHelper.Extra; }\n",
+  );
+  await delay(150);
+  const withBuild = await diag();
+  assert.equal(withBuild.status, "empty", JSON.stringify(withBuild));
+
+  // Moving Lib/ out of project must invalidate and report CS0103 instead of stale empty diagnostics
+  const outside = await mkdtemp(join(tmpdir(), "lcode-real-cs-out-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await rename(libDir, join(outside, "Lib"));
+  await delay(150);
+  const afterMove = await diag();
+  assert.equal(afterMove.status, "ok", JSON.stringify(afterMove));
+  assert.ok(
+    afterMove.diagnostics?.some((d) => d.code === "CS0103" || d.message.includes("LibHelper")),
+    JSON.stringify(afterMove),
   );
 });

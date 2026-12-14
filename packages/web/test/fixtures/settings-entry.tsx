@@ -44,8 +44,23 @@ if (lsp) {
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;
   let holdInstall = params.has("holdInstall");
-  let autoFetchDependencies = false;
-  let dependencyStates: LspSettingsSnapshot["dependencyStatus"][] = [];
+  let autoFetchDependencies = params.has("autoFetchFetching");
+  let dependencyStates: LspSettingsSnapshot["dependencyStatus"][] = params.has("autoFetchFetching")
+    ? ["fetching"]
+    : [];
+  let livePrimaryDependencyStatus: LspSettingsSnapshot["dependencyStatus"] = params.has(
+    "autoFetchFetching",
+  )
+    ? "fetching"
+    : undefined;
+  const dynamicStatusListeners = new Set<() => void>();
+  window.addEventListener("push-lsp-primary-status", (event) => {
+    const detail = (
+      event as CustomEvent<{ dependencyStatus?: LspSettingsSnapshot["dependencyStatus"] }>
+    ).detail;
+    livePrimaryDependencyStatus = detail?.dependencyStatus;
+    dynamicStatusListeners.forEach((listener) => listener());
+  });
   let failRecheck = params.has("failRecheck");
   let updates = 0;
   let reloaded = false;
@@ -116,6 +131,10 @@ if (lsp) {
         ],
       };
     },
+    onDynamicLspWorkspaceStatusesChanged: () => (listener: () => void) => {
+      dynamicStatusListeners.add(listener);
+      return { dispose: () => dynamicStatusListeners.delete(listener) };
+    },
     async getLspWorkspaceStatuses({ workspacePaths }) {
       return workspacePaths.map((workspacePath) => {
         if (workspacePath !== sdkPath && workspacePath !== origin && !extraPaths.has(workspacePath))
@@ -131,6 +150,9 @@ if (lsp) {
                 ? sdkTrusted
                 : Boolean(extraPaths.get(workspacePath)),
           running: false,
+          ...(workspacePath === origin && livePrimaryDependencyStatus
+            ? { dependencyStatus: livePrimaryDependencyStatus }
+            : {}),
         };
       });
     },

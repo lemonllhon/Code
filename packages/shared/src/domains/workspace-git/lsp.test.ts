@@ -105,4 +105,29 @@ test("LSP batch wire schemas and projectNativeOperationSchema enforce strict bat
     ]).success,
   );
   assert.ok(!lspBatchResultSchema.safeParse([{ ok: false, code: "unknown_code" }]).success);
+
+  // Positionless workspaceSymbol locations may omit range, while other operations still require range
+  assert.ok(
+    lspResultSchema.safeParse({
+      ...base,
+      operation: "workspaceSymbol",
+      locations: [{ file_path: "src/types.ts", name: "Alpha", kind: "function" }],
+    }).success,
+  );
+  assert.ok(
+    !lspResultSchema.safeParse({
+      ...base,
+      operation: "goToDefinition",
+      locations: [{ file_path: "src/types.ts", name: "Alpha" }],
+    }).success,
+  );
+  assert.ok(
+    lspQuerySchema.safeParse({
+      operation: "hover",
+      filePath: "a.ts",
+      position: { line: 1, character: 0 },
+      symbolName: "nameX",
+      explicitCharacter: false,
+    }).success,
+  );
 });

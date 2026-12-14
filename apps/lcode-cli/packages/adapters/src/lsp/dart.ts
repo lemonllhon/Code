@@ -117,6 +117,7 @@ function createDartServer(command: string): InstalledLspServer {
     command,
     args: ["language-server", "--protocol=lsp"],
     extensions: { ".dart": "dart" },
+    watchIgnoredDirs: [".dart_tool", "build"],
     heavy: true,
     reuse: canWatch,
     ...(canWatch ? { watchMode: "invalidate" as const } : {}),

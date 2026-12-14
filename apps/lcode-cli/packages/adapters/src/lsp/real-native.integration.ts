@@ -110,7 +110,7 @@ async function verify(item: (typeof cases)[number]) {
       const location = fresh.locations?.find(
         (l) => l.file_path.split(sep).join("/") === item.source,
       );
-      assert.ok(location, `${item.id} missing definition in ${item.source}`);
+      assert.ok(location?.range, `${item.id} missing definition in ${item.source}`);
       return location.range.start.line;
     }
     const definitionLine = await definition();
@@ -157,7 +157,7 @@ async function verify(item: (typeof cases)[number]) {
       if (operation === "goToDefinition")
         assert.equal(
           result.locations?.find((l) => l.file_path.split(sep).join("/") === item.source)?.range
-            .start.line,
+            ?.start.line,
           definitionLine,
           `${item.id} stale restored dependency`,
         );
