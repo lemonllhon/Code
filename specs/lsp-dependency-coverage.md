@@ -12,6 +12,8 @@
 
 - 保留现有工作区身份和槽位代次；同一写入的监视回声不重复重启。监视失败、跨根依赖或无法确认覆盖时不继续复用。不对失效结果做空结果回退，沿用目标复核、取消和有界重试。
 - clangd 只在原已验证平台允许复用，必须有工作区监视。工程清单、编译参数或数据库（含 `build/compile_commands.json` 与 `.cache/compile_commands.json`）变化后重建；仅锚定排除工程根内 `<serverRoot>/.cache/clangd/` 后台索引输出，不得误忽略 `.cache/compile_commands.json`、生成头文件或 `.cache/` 子工程。验收：改动 `compile_flags.txt`、`compile_commands.json` 或 `.cache/compile_commands.json` 中的宏定义后，诊断、悬停和跳转使用新的预处理分支。
+  - `readSource` 验证的规范工作区根 → `ServerSlot` → `LanguageConnection.start` → `prepare(serverRoot, sourceRoot?)`。clangd 每次启动都由 `resolveClangdCompileCommandsDir` 按发现时的授权边界重新校验数据库；省略第二参数时仍以工程根为界。不缓存链接目标，不把改向后的工作区当成新的授权根，不改变子工程的 cwd、rootUri 或槽位键。
+  - 验收：授权 `project` 下，`pkg/.cache/compile_commands.json` 为普通文件或链接至 `project/out/compile_commands.json` 时，均传入 `--compile-commands-dir=<project>/pkg/.cache`，真实 clangd 按数据库宏选择分支。越界、发现后改向根外或无法确认安全的链接不得获此参数；工程根及 `build/` 的有效数据库仍优先。
 - 随包 gopls 在已选工程根启动，由本机受支持的 Go 工具链按默认 `go build` 规则选择依赖。单模块按 `go.mod` 的版本及同根 `vendor/`，工作区按最近 `go.work` 及其同根工作区 vendor，不以子模块的 vendor 代替。由 Go 校验 `vendor/modules.txt` 的工作区标记和一致性；不一致时不得悄悄改读 replace。不自行生成或修复 vendor。
   - 复用现有离线子进程环境，不继承进程或用户 Go 配置中的 `GOFLAGS=-mod=mod`，不修改用户配置。以现代 Go（1.16 起默认只读，工作区 vendor 需 1.22+）的只读或 vendor 加载语义为界，不执行依赖修复，不承诺隔离工具链缓存、工作区校验和维护或提供系统沙箱。
   - 验收：临时工程离线执行 `go mod vendor` / `go work vendor` 后，vendor 与本地替换库分别为 int/string 及 string/int，或移走替换库，诊断、悬停均与默认离线构建一致且定义落在 vendor。无 vendor、工作区仅有子模块 vendor、旧模块指令按 Go 默认选择，不得改写模块清单。

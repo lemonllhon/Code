@@ -345,6 +345,7 @@ export class ServerSlot {
           this.onStderr?.(sid, code, stderr);
           this.onLifecycleEvent?.({ type: "stderr", serverId: sid, code, stderr });
         },
+        sourceRoot,
       );
       this.capabilities = await initialize(this.connection, signal, server);
       this.loadedGeneration = generation;

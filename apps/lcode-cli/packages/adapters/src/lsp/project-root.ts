@@ -23,6 +23,9 @@ async function isTrustedFile(path: string, canonicalRoot: string) {
     const info = await lstat(path);
     if (info.isFile()) return (await realpath(path)) === path;
     if (!info.isSymbolicLink()) return false;
+    // 只允许文件链接，避免目录已改向根外、末级链接又指回根内时把越界目录交给 clangd。
+    const parent = dirname(path);
+    if ((await realpath(parent)) !== parent) return false;
     const real = await realpath(path);
     return within(canonicalRoot, real) && (await stat(real)).isFile();
   } catch {
@@ -121,9 +124,10 @@ export async function resolveServerProjectRoot(
 /** 若 clangd 工程根仅在 .cache/ 下存在编译数据库，返回该目录以透传 --compile-commands-dir。 */
 export async function resolveClangdCompileCommandsDir(
   serverRoot: string,
-  workspaceRoot: string = serverRoot,
+  canonicalRoot: string = serverRoot,
 ): Promise<string | undefined> {
-  const canonicalRoot = await realpath(workspaceRoot).catch(() => resolve(workspaceRoot));
+  // 以读源码时固定的规范根为界，不能重新解析并信任排队期间改向的工作区链接。
+  if (!within(canonicalRoot, serverRoot)) return undefined;
   if (
     (await isTrustedFile(join(serverRoot, "compile_commands.json"), canonicalRoot)) ||
     (await isTrustedFile(join(serverRoot, "build", "compile_commands.json"), canonicalRoot))

@@ -24,7 +24,11 @@ export interface InstalledLspServer extends LspServer {
   initializationOptions?: Record<string, unknown>;
   settings?: Record<string, unknown>;
   environment?: Record<string, string>;
-  prepare?: (workspaceRoot: string) => Promise<{
+  /** serverRoot 是连接工程根；sourceRoot 是读取源码时已校验的规范工作区根。 */
+  prepare?: (
+    serverRoot: string,
+    sourceRoot?: string,
+  ) => Promise<{
     args: string[];
     cwd?: string;
     environment?: Record<string, string>;

@@ -80,12 +80,13 @@ export class LanguageConnection {
     root: string,
     signal: AbortSignal,
     onStderr?: (serverId: string, code: string, stderr: string) => void,
+    sourceRoot?: string,
   ) {
     const owner = await prepareBashProcessOwner(process.platform);
     let prepared: Awaited<ReturnType<NonNullable<InstalledLspServer["prepare"]>>> | undefined;
     try {
       signal.throwIfAborted();
-      prepared = await server.prepare?.(root);
+      prepared = await server.prepare?.(root, sourceRoot);
       signal.throwIfAborted();
       const child = spawn(server.command, prepared?.args ?? server.args, {
         cwd: prepared?.cwd ?? root,

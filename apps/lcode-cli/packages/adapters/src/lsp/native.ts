@@ -135,15 +135,15 @@ export async function nativeServers(
       command: join(root, "clangd", "bin", "clangd" + suffix),
       // 关闭后台索引时头文件查询只会返回自身声明。保留编译数据库索引，限制并行度。
       args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
-      prepare: async (serverRoot) => {
+      prepare: async (serverRoot, sourceRoot) => {
         const baseArgs = [
           "-j=2",
           "--background-index",
           "--enable-config=false",
           "--clang-tidy=false",
         ];
-        // 当编译数据库位于 .cache/compile_commands.json 且关闭 .clangd 配置时，显式透传 --compile-commands-dir 保持与工程根探测一致。
-        const dbDir = await resolveClangdCompileCommandsDir(serverRoot);
+        // 仅按子工程根复核会漏掉指向工作区内同级输出目录的链接；关闭 .clangd 配置后必须显式指定 .cache。
+        const dbDir = await resolveClangdCompileCommandsDir(serverRoot, sourceRoot);
         return {
           args: dbDir ? [...baseArgs, `--compile-commands-dir=${dbDir}`] : baseArgs,
           cleanup: async () => {},

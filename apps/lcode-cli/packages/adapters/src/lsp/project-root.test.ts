@@ -172,19 +172,65 @@ test("resolveServerProjectRoot locates nested Cargo workspace, go.work/go.mod an
   await mkdir(join(root, "go-paren/app"), { recursive: true });
   await writeFile(join(root, "go-paren/go.work"), "go 1.24\nuse (\n  ../escape)\n");
   assert.equal(await hasExternalGoReplace(join(root, "go-paren"), join(root, "go-paren")), true);
+});
 
-  // In-workspace symlinked compile_commands.json is accepted; escaping symlink is rejected.
-  const linkedProj = join(root, "native/symlinked");
-  await mkdir(join(linkedProj, ".cache"), { recursive: true });
-  await writeFile(join(linkedProj, ".cache/compile_commands.json"), "[]");
-  await writeFile(join(linkedProj, "main.cpp"), "int main() { return 0; }\n");
+test("clangd rechecks linked databases against the verified workspace before launch", async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "lcode-clangd-link-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, "project");
+  const pkg = join(root, "pkg");
+  const cache = join(pkg, ".cache");
+  const name = "compile_commands.json";
+  const database = join(root, "out", name);
+  const link = join(cache, name);
+  await mkdir(cache, { recursive: true });
+  await mkdir(join(root, "out"));
+  await writeFile(join(pkg, "main.cpp"), "int main() { return 0; }\n");
+  await writeFile(database, "[]");
   try {
-    await symlink(
-      join(linkedProj, ".cache/compile_commands.json"),
-      join(linkedProj, "compile_commands.json"),
-    );
-    assert.equal(await resolveClangdCompileCommandsDir(linkedProj, root), undefined);
-  } catch {
-    // Windows without Developer Mode may disallow file symlinks; skip symlink assertion only.
+    await symlink(database, link, "file");
+  } catch (error) {
+    if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM")
+      return t.skip("File symlinks unavailable");
+    throw error;
   }
+  const discover = () => resolveServerProjectRoot(root, "pkg/main.cpp", fakeServer("clangd"));
+  assert.equal(await discover(), pkg);
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), cache);
+  assert.equal(await resolveClangdCompileCommandsDir(pkg), undefined);
+  const preferred = join(pkg, name);
+  await symlink(database, preferred, "file");
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), undefined);
+  await rm(preferred);
+
+  const external = join(base, "external", name);
+  await mkdir(join(base, "external"));
+  await writeFile(external, "[]");
+  await rm(link);
+  await symlink(external, link, "file");
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), undefined);
+  assert.equal(await discover(), root);
+
+  // 即使最终文件在授权根内，也不能通过已改向根外的 .cache 目录传入数据库参数。
+  await rm(cache, { recursive: true });
+  await rm(external);
+  await symlink(database, external, "file");
+  await symlink(join(base, "external"), cache, process.platform === "win32" ? "junction" : "dir");
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), undefined);
+  assert.equal(await discover(), root);
+});
+
+test("clangd does not adopt a redirected canonical workspace or an unrelated project", async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "lcode-clangd-boundary-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, "project");
+  const other = join(base, "other");
+  const pkg = join(other, "pkg");
+  await mkdir(join(pkg, ".cache"), { recursive: true });
+  await writeFile(join(pkg, ".cache", "compile_commands.json"), "[]");
+  await mkdir(root);
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), undefined);
+  await rm(root, { recursive: true });
+  await symlink(other, root, process.platform === "win32" ? "junction" : "dir");
+  assert.equal(await resolveClangdCompileCommandsDir(pkg, root), undefined);
 });
