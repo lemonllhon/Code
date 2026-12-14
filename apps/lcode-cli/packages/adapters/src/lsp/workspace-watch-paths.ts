@@ -216,7 +216,15 @@ export function isGoEmbedResourcePath(relPath: string, eventType?: string): bool
   if (leaf.startsWith("_") || leaf.startsWith(".")) return true;
   for (let i = 0; i < parts.length - 1; i++) {
     const seg = parts[i]!;
-    if (seg.toLowerCase() === "testdata" || seg.startsWith("_") || seg.startsWith(".")) {
+    // 通用忽略目录不进入快照，但 node_modules/app/a.go 仍可被显式嵌入；
+    // 须在通用过滤前处理增删，且不能越过上面的 .git/.lcode 排除规则。
+    const name = seg.toLowerCase();
+    if (
+      COMMON_IGNORED_DIRS.has(name) ||
+      name === "testdata" ||
+      seg.startsWith("_") ||
+      seg.startsWith(".")
+    ) {
       return true;
     }
   }

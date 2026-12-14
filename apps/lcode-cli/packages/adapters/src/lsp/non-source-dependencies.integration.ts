@@ -211,8 +211,10 @@ test("phpantom invalidates Composer vendor dependency edits and hot-syncs src/ve
   assert.match(await waitForHover(5, 21, /string/i), /string/i);
 });
 
-test("Go explicit notifications cover assets independently of filesystem events", () => {
-  const root = join(tmpdir(), "go-workspace");
+test("Go explicit notifications cover assets independently of filesystem events", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-go-notify-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "source.go"), "package demo\n");
   let invalidations = 0;
   const changes = new SlotFileChangeTracker(
     {
@@ -228,14 +230,19 @@ test("Go explicit notifications cover assets independently of filesystem events"
     () => false,
     () => invalidations++,
   );
+  t.after(() => changes.stop());
+  await changes.prepareForNewConnection(root, new AbortController().signal);
   const notify = (file: string) => changes.notifyFilesChanged([join(root, file)], true);
   assert.equal(notify("../outside.txt"), false);
   assert.equal(notify(".git/index"), false);
+  assert.equal(notify("../node_modules/app/a.go"), false);
+  assert.equal(notify(".git/node_modules/app/a.go"), false);
+  assert.equal(notify(".lcode/node_modules/app/a.go"), false);
   assert.equal(notify("source.go"), false);
   assert.equal(notify("assets/README"), true);
   assert.equal(notify("templates/page.html"), true);
-  assert.equal(invalidations, 2);
-  changes.stop();
+  assert.equal(notify("node_modules/app/a.go"), true);
+  assert.equal(invalidations, 3);
 });
 
 test("gopls reloads embed patterns after removal, restoration and explicit notification", async (t) => {

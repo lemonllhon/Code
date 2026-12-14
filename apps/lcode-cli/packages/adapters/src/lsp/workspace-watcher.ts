@@ -68,7 +68,6 @@ export class SlotFileChangeTracker {
   private knownDirs?: Set<string>;
   private knownDirsTruncated = false;
   private knownFiles?: Set<string>;
-  private structureTrackingExact = false;
   private seq = 0;
 
   constructor(
@@ -115,16 +114,14 @@ export class SlotFileChangeTracker {
     return this.server.projectRootMode === "go" && isGoEmbedResourcePath(path, eventType);
   }
 
-  private isNewStructureFile(absPath: string): boolean {
-    if (this.server.invalidateOnStructureChange) {
-      return !this.structureTrackingExact || !this.knownFiles?.has(normalizeWatchPath(absPath));
-    }
-    // Go 在跟踪精确时拦截新建 .go 文件以覆盖 //go:embed *.go；超限大仓继续允许已有文件热同步。
-    return (
-      this.server.projectRootMode === "go" &&
-      this.structureTrackingExact &&
-      !this.knownFiles?.has(normalizeWatchPath(absPath))
-    );
+  private tracksStructure(): boolean {
+    return Boolean(this.server.invalidateOnStructureChange) || this.server.projectRootMode === "go";
+  }
+
+  private requiresStructureReload(absPath: string): boolean {
+    // 快照超限或扫描失败时无法区分新增与修改；把新 .go 模板当 Changed 推送，
+    // gopls 不会重新匹配 //go:embed。两种通知都仅对快照中确认存在的源码热同步。
+    return this.tracksStructure() && !this.knownFiles?.has(normalizeWatchPath(absPath));
   }
 
   private queueChange(absPath: string): boolean {
@@ -185,7 +182,7 @@ export class SlotFileChangeTracker {
         connectionRoot,
         this.watchedExtensions,
         this.watchIgnoredDirs,
-        Boolean(this.server.invalidateOnStructureChange) || this.server.projectRootMode === "go",
+        this.tracksStructure(),
         signal,
         {
           serverRoot: this.serverRoot,
@@ -196,14 +193,12 @@ export class SlotFileChangeTracker {
       this.knownDirs = snapshot.dirs;
       this.knownDirsTruncated = snapshot.dirsTruncated;
       this.knownFiles = snapshot.files;
-      this.structureTrackingExact = snapshot.files !== undefined;
       this.composerVendorPrefixes = snapshot.composerVendorPrefixes ?? [];
       this.externalDependencyRisk = Boolean(snapshot.hasExternalComposerDep);
     } else {
       this.knownDirs = undefined;
       this.knownDirsTruncated = false;
       this.knownFiles = undefined;
-      this.structureTrackingExact = false;
     }
   }
 
@@ -257,7 +252,7 @@ export class SlotFileChangeTracker {
             return;
           }
           this.trackAncestorDirs(connectionRoot, absPath);
-          if (this.server.watchMode === "invalidate" || this.isNewStructureFile(absPath)) {
+          if (this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath)) {
             if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
               this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
             }
@@ -328,7 +323,7 @@ export class SlotFileChangeTracker {
       if (
         this.server.reuse === false ||
         this.server.watchMode === "invalidate" ||
-        this.isNewStructureFile(absPath) ||
+        this.requiresStructureReload(absPath) ||
         this.isActive()
       ) {
         this.onInvalidate();
@@ -386,6 +381,5 @@ export class SlotFileChangeTracker {
     this.knownDirs = undefined;
     this.knownDirsTruncated = false;
     this.knownFiles = undefined;
-    this.structureTrackingExact = false;
   }
 }
