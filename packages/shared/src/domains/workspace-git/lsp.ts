@@ -27,19 +27,27 @@ export const lspServerSchema = /* @__PURE__ */ (() =>
   }))();
 export type LspServer = z.infer<typeof lspServerSchema>;
 export const lspQuerySchema = /* @__PURE__ */ (() =>
-  z.strictObject({
-    operation: lspOperationSchema,
-    includeSourceHash: z.literal(true).optional(),
-    filePath: z.string().min(1).max(32768),
-    position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
-    explicitCharacter: z.boolean().optional(),
-    query: z.string().min(1).max(128).optional(),
-    symbolName: z.string().min(1).max(256).optional(),
-  }))();
+  z
+    .strictObject({
+      operation: lspOperationSchema,
+      acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+      includeSourceHash: z.literal(true).optional(),
+      filePath: z.string().min(1).max(32768),
+      position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
+      explicitCharacter: z.boolean().optional(),
+      query: z.string().min(1).max(128).optional(),
+      symbolName: z.string().min(1).max(256).optional(),
+    })
+    .refine(
+      (req) => !req.acceptPositionlessWorkspaceSymbol || req.operation === "workspaceSymbol",
+    ))();
 export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
-  z.strictObject({
-    negotiate: z.literal(true).optional(),
-  }))();
+  z
+    .strictObject({
+      negotiate: z.literal(true).optional(),
+      acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+    })
+    .refine((req) => !req.acceptPositionlessWorkspaceSymbol || req.negotiate === true))();
 export type LspCapabilitiesRequest = z.infer<typeof lspCapabilitiesRequestSchema>;
 // 客户端解析目标 capabilities 采用非严格对象，确保未来版本新增能力布尔位时旧客户端不会因未知键整体隐藏 LSP。
 export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
@@ -48,6 +56,7 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
     extensions: z.array(z.string().min(2)).max(256),
     supportsBatch: z.boolean().optional(),
     supportsExplicitCharacter: z.boolean().optional(),
+    supportsPositionlessWorkspaceSymbol: z.boolean().optional(),
   }))();
 export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -58,11 +67,18 @@ export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
     symbolName: z.string().min(1).max(256).optional(),
   }))();
 export const lspBatchQuerySchema = /* @__PURE__ */ (() =>
-  z.strictObject({
-    filePath: z.string().min(1).max(32768),
-    includeSourceHash: z.literal(true).optional(),
-    items: z.array(lspBatchQueryItemSchema).min(1).max(8),
-  }))();
+  z
+    .strictObject({
+      filePath: z.string().min(1).max(32768),
+      includeSourceHash: z.literal(true).optional(),
+      acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+      items: z.array(lspBatchQueryItemSchema).min(1).max(8),
+    })
+    .refine(
+      (req) =>
+        !req.acceptPositionlessWorkspaceSymbol ||
+        req.items.some((item) => item.operation === "workspaceSymbol"),
+    ))();
 const cursor = /* @__PURE__ */ (() =>
   z.strictObject({ line: z.int().positive(), character: z.int().positive() }))();
 const range = /* @__PURE__ */ (() =>

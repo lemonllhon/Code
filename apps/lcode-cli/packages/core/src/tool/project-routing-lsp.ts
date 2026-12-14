@@ -46,8 +46,8 @@ export interface RoutedLspTarget {
 
 /**
  * 构建跨项目/远端 LSP 路由目标：
- * - 优先发送 capabilities([{ negotiate: true }]) 协商扩展能力，遇旧版（6.4.4/6.4.5）空参校验拒绝时自动回退 capabilities([])；
- * - 对未宣告 supportsExplicitCharacter 的旧目标，在携带 symbolName 时先经同目标 readTextFileRange 单行严格消歧，
+ * - 仅在整条路由支持无坐标符号时请求该格式，探测兼容严格旧中继与目标；
+ * - 对未宣告 supportsExplicitCharacter 的旧目标，在携带 symbolName 时先经同目标 readBinaryFile 严格消歧，
  *   消除 6.4.4/6.4.5 在行首第 0 列重复符号（如 foo.foo）时静默误选首个匹配的缺陷，无法可靠消歧时明确报 invalid_position。
  */
 export function createRoutedLspTarget(params: {
@@ -57,6 +57,8 @@ export function createRoutedLspTarget(params: {
 }): RoutedLspTarget {
   const { workspacePath, invoke, filesystem } = params;
   const pathApi = projectPathApi(workspacePath);
+  let supportsPositionless = false;
+  const acceptPositionless = { acceptPositionlessWorkspaceSymbol: true } as const;
 
   const resolveTargetPath = (filePath: string): string | undefined => {
     const abs = pathApi.isAbsolute(filePath)
@@ -108,13 +110,13 @@ export function createRoutedLspTarget(params: {
         throw error;
       }
       throw lspInvalidPosition(
-        "Unable to verify symbol_name disambiguation on legacy target; pass explicit 1-based character.",
+        "Unable to verify symbol_name on the legacy target; read the file and pass line and character without symbol_name.",
       );
     }
     signal?.throwIfAborted();
     if (!binaryRes || !(binaryRes.content instanceof Uint8Array)) {
       throw lspInvalidPosition(
-        "Unable to verify symbol_name disambiguation on legacy target; pass explicit 1-based character.",
+        "Unable to verify symbol_name on the legacy target; read the file and pass line and character without symbol_name.",
       );
     }
     let text: string;
@@ -146,12 +148,10 @@ export function createRoutedLspTarget(params: {
     if (!item.symbolName || CURSOR_FREE_OPS.has(item.operation)) {
       return { position: item.position };
     }
-    // 若显式传入了 1-based > 1（0-based > 0）的列号，6.4.4 / 6.4.5 的 resolveCursorPosition 已与 6.4.6 完全一致。
-    if (item.explicitCharacter === true && item.position.character > 0) {
-      return { position: item.position };
-    }
+    // 显式列号也可能在预读后因文件变化而被旧端吸附到另一处，必须绑定同一摘要。
     const absPath = resolveTargetPath(filePath);
-    if (!absPath) return { position: item.position };
+    if (!absPath)
+      throw lspError("permission_denied", "LSP needs a source inside the selected workspace.");
 
     const snapshot = await getSnapshot(absPath);
     signal?.throwIfAborted();
@@ -214,6 +214,9 @@ export function createRoutedLspTarget(params: {
         const needWireHash = revisionedByCallerOrLang || expectedSourceHash !== undefined;
         const payload = {
           ...wireItem(req, disambiguated.position),
+          ...(supportsPositionless && req.operation === "workspaceSymbol"
+            ? acceptPositionless
+            : {}),
           filePath: req.filePath,
           ...(needWireHash ? { includeSourceHash: true as const } : {}),
         };
@@ -275,6 +278,10 @@ export function createRoutedLspTarget(params: {
             filePath,
             ...(needWireHash ? { includeSourceHash: true as const } : {}),
             items: wireItems,
+            ...(supportsPositionless &&
+            wireItems.some((item) => item.operation === "workspaceSymbol")
+              ? acceptPositionless
+              : {}),
           };
           const value = await invoke("lsp", "queryBatch", [payload], opts?.signal);
           opts?.signal?.throwIfAborted();
@@ -304,18 +311,28 @@ export function createRoutedLspTarget(params: {
     },
     async probeLsp(signal) {
       // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
-      let rawCaps: unknown;
-      try {
-        rawCaps = await invoke("lsp", "capabilities", [{ negotiate: true }], signal);
-      } catch (negotiateError) {
-        void negotiateError;
+      // 严格中继可能只接受基础协商。仅回退只读探测，绝不重发实际查询。
+      const negotiate = { negotiate: true };
+      const extended = [{ ...negotiate, ...acceptPositionless }];
+      for (const args of [extended, [negotiate], []]) {
         signal.throwIfAborted();
-        rawCaps = await invoke("lsp", "capabilities", [], signal);
+        let rawCaps: unknown;
+        try {
+          rawCaps = await invoke("lsp", "capabilities", args, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!args.length) throw error;
+          continue;
+        }
+        signal.throwIfAborted();
+        const result = lspCapabilitiesSchema.parse(rawCaps);
+        supportsPositionless =
+          args === extended && result.supportsPositionlessWorkspaceSymbol === true;
+        targetState.supportsLspBatch = result.supportsBatch === true;
+        targetState.supportsExplicitCharacter = result.supportsExplicitCharacter === true;
+        return result.extensions.length > 0;
       }
-      const result = lspCapabilitiesSchema.parse(rawCaps);
-      targetState.supportsLspBatch = result.supportsBatch === true;
-      targetState.supportsExplicitCharacter = result.supportsExplicitCharacter === true;
-      return result.extensions.length > 0;
+      throw lspUnavailable();
     },
   };
 

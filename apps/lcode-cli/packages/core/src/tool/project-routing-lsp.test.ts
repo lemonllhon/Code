@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import type { FileSystemPort } from "@lcode/contracts";
+import { createRoutedLspTarget } from "./project-routing-lsp.js";
+
+const file = { workspaceRoot: "/app", filePath: "example.ts" };
+const position = { line: 0, character: 4 };
+const explicit = {
+  operation: "hover" as const,
+  position,
+  symbolName: "foo",
+  explicitCharacter: true,
+};
+const symbol = {
+  operation: "workspaceSymbol" as const,
+  position: { line: 0, character: 0 },
+  query: "Foo",
+};
+const optIn = { acceptPositionlessWorkspaceSymbol: true };
+const caps = { version: 1, extensions: [".ts"], supportsBatch: true };
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+function legacy(afterRead: string, omitLastHash = false) {
+  const calls: string[] = [];
+  const requests: unknown[] = [];
+  let text = "foo.foo";
+  const filesystem = {
+    async readBinaryFile({ path }: { path: string }) {
+      calls.push("read");
+      assert.equal(path, "/app/example.ts");
+      const content = Buffer.from(text);
+      text = afterRead;
+      return { path, content, bytesRead: content.length, sizeBytes: content.length };
+    },
+  } as FileSystemPort;
+  const target = createRoutedLspTarget({
+    workspacePath: file.workspaceRoot,
+    filesystem,
+    async invoke(_port, method, args) {
+      if (method === "capabilities") {
+        if (args.length) throw new Error("strict v1");
+        return caps;
+      }
+      calls.push(method);
+      requests.push(args[0]);
+      const request = args[0] as { includeSourceHash?: true; items?: unknown[] };
+      const result = (last: boolean) => ({
+        operation: "hover",
+        status: "ok",
+        hover: { text: text === "foo.foo" ? "second" : "first" },
+        truncated: false,
+        omitted: 0,
+        ...(request.includeSourceHash && !(last && omitLastHash) ? { sourceHash: hash(text) } : {}),
+      });
+      return (
+        request.items?.map((_, i, items) => ({
+          ok: true,
+          result: result(i === items.length - 1),
+        })) ?? result(true)
+      );
+    },
+  });
+  return { target, calls, requests };
+}
+
+for (const method of ["query", "queryBatch"] as const) {
+  test(`6.4.4/5 ${method} binds explicit column five to the pre-read even when the target re-snaps foo`, async () => {
+    const { target, calls, requests } = legacy("foo.bar");
+    assert.ok(await target.probeLsp(new AbortController().signal));
+    const plain = { operation: "hover" as const, position: { line: 0, character: 0 } };
+    await assert.rejects(
+      method === "query"
+        ? target.lsp.query({ ...file, ...explicit })
+        : target.lsp.queryBatch!({ ...file, items: [plain, explicit] }),
+      { code: "source_changed" },
+    );
+    assert.deepEqual(calls, ["read", method]);
+    const wire = { operation: "hover", position, symbolName: "foo" };
+    assert.deepEqual(requests, [
+      {
+        filePath: file.filePath,
+        includeSourceHash: true,
+        ...(method === "query" ? wire : { items: [plain, wire] }),
+      },
+    ]);
+  });
+}
+
+test("legacy explicit batch checks each hash, shares one read and strips internal hashes", async () => {
+  const batch = {
+    ...file,
+    items: [explicit, { ...explicit, position: { line: 0, character: 5 } }],
+  };
+  const missing = legacy("foo.foo", true);
+  await assert.rejects(missing.target.lsp.queryBatch!(batch), { code: "source_changed" });
+  const stable = legacy("foo.foo");
+  const outcomes = await stable.target.lsp.queryBatch!(batch);
+  assert.deepEqual(stable.calls, ["read", "queryBatch"]);
+  for (const item of outcomes) {
+    assert.ok(item.ok);
+    assert.equal(item.result.hover?.text, "second");
+    assert.equal("sourceHash" in item.result, false);
+  }
+  const single = await stable.target.lsp.query({ ...file, ...explicit, includeSourceHash: true });
+  assert.equal(single.sourceHash, hash("foo.foo"));
+  await assert.rejects(stable.target.lsp.query({ ...file, ...explicit, filePath: "../other.ts" }), {
+    code: "permission_denied",
+  });
+  assert.deepEqual(stable.calls, ["read", "queryBatch", "read", "query"]);
+});
+
+test("workspaceSymbol opts in only on confirmed routes, including batch, and falls back through strict relays", async () => {
+  let mode: "modern" | "relay" | "v1" = "modern";
+  const probes: unknown[][] = [];
+  const requests: unknown[] = [];
+  const result = {
+    operation: "workspaceSymbol",
+    status: "ok",
+    truncated: false,
+    omitted: 0,
+    locations: [{ file_path: "example.ts", name: "Foo" }],
+  };
+  const target = createRoutedLspTarget({
+    workspacePath: file.workspaceRoot,
+    filesystem: {} as FileSystemPort,
+    async invoke(_port, method, args) {
+      if (method === "capabilities") {
+        probes.push(args);
+        if (!args.length) return caps;
+        if (
+          mode === "v1" ||
+          (mode === "relay" &&
+            Object.hasOwn(args[0] as object, "acceptPositionlessWorkspaceSymbol"))
+        )
+          throw new Error("strict schema");
+        return {
+          ...caps,
+          supportsExplicitCharacter: true,
+          ...(mode === "modern" ? { supportsPositionlessWorkspaceSymbol: true } : {}),
+        };
+      }
+      requests.push(args[0]);
+      return method === "query" ? result : [{ ok: true, result }];
+    },
+  });
+  const negotiate = { negotiate: true };
+  const extended = { ...negotiate, ...optIn };
+  for (mode of ["modern", "relay", "v1"] as const) {
+    assert.ok(await target.probeLsp(new AbortController().signal));
+    assert.deepEqual(
+      probes.splice(0),
+      mode === "modern"
+        ? [[extended]]
+        : mode === "relay"
+          ? [[extended], [negotiate]]
+          : [[extended], [negotiate], []],
+    );
+    assert.equal(target.supportsExplicitCharacter, mode !== "v1");
+    assert.deepEqual(await target.lsp.query({ ...file, ...symbol }), result);
+    assert.deepEqual(await target.lsp.queryBatch!({ ...file, items: [symbol] }), [
+      { ok: true, result },
+    ]);
+    const common = { filePath: file.filePath, ...(mode === "modern" ? optIn : {}) };
+    assert.deepEqual(requests.splice(0), [
+      { ...common, ...symbol },
+      { ...common, items: [symbol] },
+    ]);
+  }
+});

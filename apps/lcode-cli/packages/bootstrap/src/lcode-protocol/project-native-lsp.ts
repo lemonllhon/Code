@@ -9,6 +9,7 @@ import {
   lspQuerySchema,
   lspResultSchema,
   type LCodeWorkspaceRef,
+  type LspResult,
   type ProjectNativeResult,
 } from "@lcode/shared";
 
@@ -18,6 +19,20 @@ function normalizeLegacyColumn<T extends LspBatchQueryItem>(item: T) {
   return item.symbolName && item.position.character === 0 && item.explicitCharacter === undefined
     ? { ...item, explicitCharacter: false }
     : item;
+}
+
+// 6.4.4 对所有位置强制要求 range。只投影本次调用能消费的条目，不能编造跳转坐标；
+// 该对象是 schema 解析出的副本，不能修改管理器原有结果或缓存探测者身份。
+function projectWorkspaceSymbols(result: LspResult, acceptsPositionless?: boolean) {
+  if (acceptsPositionless || result.operation !== "workspaceSymbol" || !result.locations) return;
+  const located = result.locations.filter((location) => location.range !== undefined);
+  const removed = result.locations.length - located.length;
+  if (!removed) return;
+  result.locations = located;
+  result.status = "partial";
+  result.truncated = true;
+  result.omitted += removed;
+  result.reasons = [...new Set([...(result.reasons ?? []), "scope_filtered" as const])];
 }
 
 /**
@@ -40,15 +55,16 @@ export async function handleProjectNativeLspCall(params: {
     signal.throwIfAborted();
     // 根因：6.4.4 / 6.4.5 客户端对 capabilities 响应执行 z.strictObject 严格校验，无条件附加新键会导致旧客户端探测失败并隐藏 LSP。
     // 修复依据：默认无参 capabilities([]) 仅返回严格 v1 三字段；仅当新客户端传入 { negotiate: true } 协商标记时返回扩展能力。
-    const parsedReq =
-      payload !== undefined ? lspCapabilitiesRequestSchema.safeParse(payload) : undefined;
-    const negotiated = parsedReq?.success === true && parsedReq.data.negotiate === true;
+    const request = payload === undefined ? undefined : lspCapabilitiesRequestSchema.parse(payload);
     return encodeProjectNativeValue(
       lspCapabilitiesSchema.parse({
         version: 1,
         extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
         supportsBatch: Boolean(manager?.queryBatch),
-        ...(negotiated ? { supportsExplicitCharacter: true } : {}),
+        ...(request?.negotiate ? { supportsExplicitCharacter: true } : {}),
+        ...(request?.acceptPositionlessWorkspaceSymbol
+          ? { supportsPositionlessWorkspaceSymbol: true }
+          : {}),
       }),
     );
   }
@@ -61,7 +77,7 @@ export async function handleProjectNativeLspCall(params: {
         code: "unsupported_operation",
       });
     }
-    const batchQuery = lspBatchQuerySchema.parse(payload);
+    const { acceptPositionlessWorkspaceSymbol, ...batchQuery } = lspBatchQuerySchema.parse(payload);
     const outcomes = await manager.queryBatch(
       {
         ...batchQuery,
@@ -73,9 +89,15 @@ export async function handleProjectNativeLspCall(params: {
       { signal },
     );
     signal.throwIfAborted();
-    return encodeProjectNativeValue(lspBatchResultSchema.parse(outcomes));
+    const response = lspBatchResultSchema.parse(outcomes);
+    for (const item of response) {
+      if (item.ok) projectWorkspaceSymbols(item.result, acceptPositionlessWorkspaceSymbol);
+    }
+    return encodeProjectNativeValue(response);
   }
-  const query = normalizeLegacyColumn(lspQuerySchema.parse(payload));
+  const { acceptPositionlessWorkspaceSymbol, ...query } = normalizeLegacyColumn(
+    lspQuerySchema.parse(payload),
+  );
   const result = await manager.query(
     {
       ...query,
@@ -87,6 +109,7 @@ export async function handleProjectNativeLspCall(params: {
   );
   signal.throwIfAborted();
   const response = lspResultSchema.parse(result);
+  projectWorkspaceSymbols(response, acceptPositionlessWorkspaceSymbol);
   // v1 的四个导航操作严格校验字段和原因枚举，只有新调用方才请求文档摘要。
   if (
     !query.includeSourceHash &&

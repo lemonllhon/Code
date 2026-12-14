@@ -19,6 +19,10 @@ const hover = (character: number) => ({
 function target(t: TestContext) {
   // 用生产消歧器解析目标行，以 hover 返回实际命中的列，不依赖外部语言服务。
   function resolve(item: LspBatchQueryItem): LspBatchItemOutcome {
+    if (item.operation === "workspaceSymbol") {
+      assert.equal("acceptPositionlessWorkspaceSymbol" in item, false);
+      return { ok: true, result: item.query === "Only" ? onlyUnlocated : mixed };
+    }
     const result = resolveLspLineSymbolCharacter(
       "foo.foo + bar",
       item.position.character,
@@ -106,4 +110,97 @@ test("negotiated requests keep explicit first columns distinct from missing colu
     invalid,
     invalid,
   ]);
+});
+
+const workspaceSymbol = { operation: "workspaceSymbol", position: first.position, query: "Foo" };
+const located = {
+  file_path: "a.ts",
+  name: "Foo",
+  range: { start: { line: 2, character: 3 }, end: { line: 2, character: 6 } },
+};
+const unlocated = { file_path: "b.ts", name: "FooBar" };
+const mixed = {
+  operation: "workspaceSymbol" as const,
+  status: "ok" as const,
+  locations: [unlocated, located],
+  truncated: false,
+  omitted: 0,
+  sourceHash: "a".repeat(64),
+};
+const onlyUnlocated = {
+  ...mixed,
+  status: "partial" as const,
+  locations: [unlocated],
+  truncated: true,
+  omitted: 2,
+  reasons: ["workspace_incomplete" as const, "scope_filtered" as const],
+};
+const filtered = {
+  ...mixed,
+  status: "partial",
+  locations: [located],
+  truncated: true,
+  omitted: 1,
+  reasons: ["scope_filtered"],
+};
+const accept = { acceptPositionlessWorkspaceSymbol: true };
+
+test("6.4.4 single receives only real ranges with accurate partial metadata, even with a hash", async (t) => {
+  const call = target(t);
+  assert.deepEqual(
+    await call("query", { filePath, ...workspaceSymbol, includeSourceHash: true }),
+    filtered,
+  );
+  assert.deepEqual(await call("query", { filePath, ...workspaceSymbol, query: "Only" }), {
+    ...onlyUnlocated,
+    locations: [],
+    omitted: 3,
+  });
+});
+
+test("6.4.4 batch keeps successes, failures, order and hashes when a workspace symbol has no range", async (t) => {
+  const call = target(t);
+  assert.deepEqual(
+    await call("queryBatch", {
+      filePath,
+      includeSourceHash: true,
+      items: [workspaceSymbol, first, second, { ...workspaceSymbol, query: "Only" }],
+    }),
+    [
+      { ok: true, result: filtered },
+      invalid,
+      { ok: true, result: hover(4) },
+      { ok: true, result: { ...onlyUnlocated, locations: [], omitted: 3 } },
+    ],
+  );
+});
+
+test("positionless workspace symbols require per-request opt-in, never owner probe state", async (t) => {
+  const call = target(t);
+  assert.deepEqual(await call("capabilities", { negotiate: true, ...accept }), {
+    version: 1,
+    extensions: [".ts"],
+    supportsBatch: true,
+    supportsExplicitCharacter: true,
+    supportsPositionlessWorkspaceSymbol: true,
+  });
+  assert.deepEqual(await call("query", { filePath, ...workspaceSymbol, ...accept }), mixed);
+  assert.deepEqual(await call("query", { filePath, ...workspaceSymbol }), filtered);
+  await call("capabilities");
+  assert.deepEqual(
+    await call("queryBatch", { filePath, items: [second, workspaceSymbol], ...accept }),
+    [
+      { ok: true, result: hover(4) },
+      { ok: true, result: mixed },
+    ],
+  );
+  for (const payload of [
+    { ...first, ...accept },
+    { ...workspaceSymbol, acceptPositionlessWorkspaceSymbol: false },
+    { ...workspaceSymbol, ...accept, unknown: true },
+  ]) {
+    await assert.rejects(call("query", { filePath, ...payload }));
+  }
+  await assert.rejects(call("queryBatch", { filePath, items: [first], ...accept }));
+  await assert.rejects(call("capabilities", accept));
 });
