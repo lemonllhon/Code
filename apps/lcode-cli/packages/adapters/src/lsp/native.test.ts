@@ -61,6 +61,7 @@ test("native discovery is platform-specific and skips missing toolchains and inc
       .sort(),
     expectedReusable,
   );
+  assert.equal(all.find((s) => s.id === "clangd")?.watchMode, verified ? "invalidate" : undefined);
   if (supportsRecursiveWatch()) {
     assert.equal(all.find((s) => s.id === "gopls")?.watchMode, "didChangeWatchedFiles");
     assert.equal(all.find((s) => s.id === "phpantom")?.watchMode, "didChangeWatchedFiles");

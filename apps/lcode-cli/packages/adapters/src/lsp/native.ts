@@ -160,7 +160,7 @@ export async function nativeServers(
     }),
   );
   // PHPantom 与 gopls 通过工作区递归监视器 + workspace/didChangeWatchedFiles 热同步复用；
-  // 无原生递归监视的平台维持逐次释放，rust-analyzer / clangd 沿用既有平台放行策略。
+  // 无原生递归监视的平台维持逐次释放。
   const canWatch = supportsRecursiveWatch();
   return candidates
     .filter((_, index) => installed[index])
@@ -172,9 +172,12 @@ export async function nativeServers(
           ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
         };
       }
-      return {
-        ...server,
-        reuse: target === "win32-x64" && (server.id === "rust-analyzer" || server.id === "clangd"),
-      };
+      const reuse = target === "win32-x64";
+      if (server.id === "clangd" && reuse) {
+        // clangd 不会在下一次 didOpen 前可靠重读编译数据库；配置和源码变化都须重建，
+        // 但其后台索引写入 .cache/clangd 不应使正在运行的查询失效。
+        return { ...server, reuse, watchMode: "invalidate" as const, watchIgnoredDirs: [".cache"] };
+      }
+      return { ...server, reuse: reuse && server.id === "rust-analyzer" };
     });
 }

@@ -75,6 +75,7 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
     tsserverPath: join(root, "typescript", "lib", "tsserver.js"),
     inferredExtensions: { ...tsExtensions, ...reactExtensions },
     watchNodeModulesTypes: true,
+    reuse: canWatch,
     ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
   };
   const candidates: InstalledLspServer[] = [

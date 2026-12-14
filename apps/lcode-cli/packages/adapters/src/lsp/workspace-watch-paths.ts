@@ -1,5 +1,5 @@
-import { opendir } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat, opendir } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const MAX_TRACKED_FILES = 4096;
 const MAX_TRACKED_DIRS = 4096;
@@ -96,6 +96,23 @@ const MANIFEST_EXTENSIONS = new Set([
  */
 export function supportsRecursiveWatch(platform: NodeJS.Platform = process.platform): boolean {
   return platform === "win32";
+}
+
+// TS 会向上查找共享依赖，但根内监视器看不到上层包的安装和替换。
+// 只检查固定入口本身，不遍历或跟随链接；不能确认缺失时按监视范围不足处理。
+export async function hasAncestorNodeModules(root: string, signal: AbortSignal): Promise<boolean> {
+  let dir = root;
+  while (dirname(dir) !== dir) {
+    signal.throwIfAborted();
+    dir = dirname(dir);
+    try {
+      await lstat(join(dir, "node_modules"));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+    }
+  }
+  return false;
 }
 
 export function isIgnoredWatchPath(

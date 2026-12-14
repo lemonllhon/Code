@@ -8,6 +8,7 @@ import {
   buildWatchIgnoredDirs,
   collectWorkspaceSnapshot,
   COMMON_IGNORED_DIRS,
+  hasAncestorNodeModules,
   isIgnoredWatchPath,
   isManifestPath,
   isNodeModulesTypePath,
@@ -50,6 +51,7 @@ function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
  */
 export class SlotFileChangeTracker {
   private watcher?: FSWatcher;
+  private nodeModulesRoot?: string;
   private readonly watchedExtensions: ReadonlySet<string>;
   private readonly watchIgnoredDirs: ReadonlySet<string>;
   private readonly pendingChanges = new Map<string, { absPath: string; seq: number }>();
@@ -95,6 +97,15 @@ export class SlotFileChangeTracker {
     }
     if (--entry.remaining <= 0) this.selfNotified.delete(key);
     return true;
+  }
+
+  private isResourceChange(path: string, eventType?: string): boolean {
+    // go:embed 匹配任意后缀，增删和重命名会改变匹配集合；显式通知无法区分增删。
+    return (
+      this.server.projectRootMode === "go" &&
+      eventType !== "change" &&
+      !this.watchedExtensions.has(extname(path).toLowerCase())
+    );
   }
 
   private isNewStructureFile(absPath: string): boolean {
@@ -146,6 +157,11 @@ export class SlotFileChangeTracker {
     const shouldTrack =
       (this.server.reuse !== false && Boolean(this.server.watchMode)) ||
       Boolean(this.server.invalidateOnStructureChange);
+    this.nodeModulesRoot = undefined;
+    if (shouldTrack && this.server.watchNodeModulesTypes) {
+      if (await hasAncestorNodeModules(connectionRoot, signal)) return;
+      this.nodeModulesRoot = connectionRoot;
+    }
     if (shouldTrack) {
       // 根因：仅按文件扩展名过滤 fs.watch 会静默跳过整目录重命名/移动/删除，且 csharp-ls 临时工程在启动时静态求值 .cs 列表。
       // 修复依据：单次受限遍历记录已知目录集（以及结构敏感服务的已知文件集），目录级重命名可直接识别并失效重建。
@@ -171,7 +187,8 @@ export class SlotFileChangeTracker {
   startWatching(connectionRoot: string): boolean {
     this.stopWatcher();
     if (this.server.reuse === false || !this.server.watchMode) return true;
-    if (!supportsRecursiveWatch()) return false;
+    if (!supportsRecursiveWatch() || (this.server.watchNodeModulesTypes && !this.nodeModulesRoot))
+      return false;
     try {
       const watcher = watch(
         connectionRoot,
@@ -183,19 +200,15 @@ export class SlotFileChangeTracker {
             return;
           }
           const rel = filename;
-          if (!rel) return;
           const absPath = join(connectionRoot, rel);
-          if (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType)) {
-            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
-              this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
-            }
-            return;
-          }
-          if (isIgnoredWatchPath(rel, this.watchIgnoredDirs)) return;
-          if (isManifestPath(rel)) {
-            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
-              this.onInvalidate();
-            }
+          const packageChange =
+            this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType);
+          if (!packageChange && isIgnoredWatchPath(rel, this.watchIgnoredDirs)) return;
+          if (packageChange || this.isResourceChange(rel, eventType) || isManifestPath(rel)) {
+            if (this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) return;
+            const dependency =
+              packageChange || !isManifestPath(rel) || this.server.projectRootMode === "clangd";
+            this.onInvalidate(dependency && this.isActive() ? "dependency_watch" : "explicit");
             return;
           }
           if (!this.watchedExtensions.has(extname(rel).toLowerCase())) {
@@ -261,7 +274,7 @@ export class SlotFileChangeTracker {
         this.onInvalidate();
         return true;
       }
-      if (isManifestPath(absPath)) {
+      if (isManifestPath(absPath) || this.isResourceChange(absPath)) {
         this.markSelfNotified(absPath);
         this.onInvalidate();
         return true;
@@ -291,6 +304,10 @@ export class SlotFileChangeTracker {
     signal: AbortSignal,
     activeTargetUri?: string,
   ): Promise<"ok" | "restart"> {
+    // 根外安装不会产生本槽的监视事件，热查询前必须重新判断覆盖范围。
+    if (this.nodeModulesRoot && (await hasAncestorNodeModules(this.nodeModulesRoot, signal))) {
+      return "restart";
+    }
     if (this.pendingDirChecks.size) {
       const checks = [...this.pendingDirChecks.entries()];
       this.pendingDirChecks.clear();
