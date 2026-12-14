@@ -340,6 +340,27 @@ function isTransientTransportError(err, signal) {
   return true;
 }
 
+// 原因：日志确认 4/6 次“工具确认结果不确定”由建连超时（timeout: connect）等零字节发包前失败引起，
+// 远端从未收到该次工具回传，将其误标为 unconfirmed 会引发 409 冲突并锁死当前会话 30 秒。
+// 修复依据：仅对原生传输层明确标注的 PRE_SEND: 或确定性发包前建连/DNS 失败放行，
+// 发包后断流、收包超时或无法解析的 200 响应仍严格进入 unconfirmed 防重发保护。
+export function isPreSendTransportError(err) {
+  if (!err || err instanceof AsbRpcError) return false;
+  if (err.name === "AbortError" || err.signIn) return false;
+  const causeCode = String(err.cause?.code || "").trim();
+  if (/^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)$/i.test(causeCode)) {
+    return true;
+  }
+  const msg = String(err.message || err).trim();
+  if (!msg) return false;
+  if (/^PRE_SEND:\s*/i.test(msg)) return true;
+  return (
+    /^timeout:\s*(?:connect|resolve)\b/i.test(msg) ||
+    /\b(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)\b/i.test(msg) ||
+    /^(?:host not found|connection failed)\b/i.test(msg)
+  );
+}
+
 export async function callAsbUnary(
   method,
   request,
@@ -1965,7 +1986,7 @@ export async function* executeAeonChildStream(
             grpcUrl,
           });
         } catch (error) {
-          if (!(error instanceof AsbRpcError)) {
+          if (!(error instanceof AsbRpcError) && !isPreSendTransportError(error)) {
             matchedPending.unconfirmed = true;
             matchedPending.unconfirmedAt = Date.now();
           }

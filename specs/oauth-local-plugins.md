@@ -146,7 +146,7 @@ sequenceDiagram
 2. **`lcode-lemon-seal` 连接保鲜、单向超时与流取消即时断连（`OP_REQ_ABORT`）**：
    - 共享 `AgentPool` 将空闲连接最大存活时间收紧至 `4s`（替代底层默认 `15s`），避免工具执行或思考停顿后把代理/边缘已半关闭的空闲 keep-alive 连接交给后续 POST 请求；单次工具回传（`RespondServerRequest`）额外将单请求空闲复用上限收紧至 `2s`，既保证并行工具批次内连续回传复用新建热连接、又确保跨回合停顿后的首条回传使用新连接。
    - 长连接流（`Accept: application/x-ndjson` 的 `ThreadService/Attach`）、单回合用户消息派发（`AddUserMessage`）及慢速直连图片生成请求基于缓存 `Config`（共享 `TlsConfig`，无重复证书解析开销）创建独立可关闭 `Agent` 并登记取消句柄；收到 `OP_REQ_ABORT`（含工具调用 `schedulePark` 250ms 挂起与客户端取消）时，原生层除置位 `aborted` 外立即调用该专属 `Agent::shutdown()` 触发底层 socket `Shutdown::Both`，毫秒级唤醒阻塞 I/O 并关闭上游连接与工作线程。
-   - 对非流式 unary `/grpc` 请求施加有界请求/响应超时（建连 `20s`、发头 `30s`、发体/收头/收体 `45s~60s`），对流式 `Attach` 仅限制握手收头超时（`45s`）而不限制流式读体时长，对直连生图保留长等待容忍，避免静默黑洞连接无限挂起。
+   - 对非流式 unary `/grpc` 请求施加有界请求/响应超时（建连 `20s`、发头 `30s`、发体/收头/收体 `45s~60s`），对流式 `Attach`（`Accept: application/x-ndjson`）保留握手收头超时（`45s`）且不设总读体时长上限，同时增加单次读空闲超时 `timeout_per_read = 180s`（防止上游代理静默断链拖满客户端 600s 流空闲超时），对直连生图保留长等待容忍，避免静默黑洞连接无限挂起。
 3. **单请求故障作用域隔离、只读传输重试、线程失效识别、409 快速失败与冷重放 UTF-8 字节上限**：
    - `x-lcode-rate-limit-scope` 支持 `"request"` 作用域（单请求/单会话线程级故障）：Lemon Codex 对账号配额限流（`429`）标注 `key`（仅冷却当前账号，允许切换其他已登录账号），对模型过载（`503`）标注 `model`，对其余单线程/单流 `5xx`（如 `502`）标注 `request`——由发起该请求的 CLI Runner 按退避预算自行决定是否重试，不把共享账号模型打入 `RoutingRecovery` 的全局 `cooling` / 单许可 `probing`，避免挤压同账号其他并发会话。gRPC `FAILED_PRECONDITION (9)` 与 `OUT_OF_RANGE (11)` 映射为 `400` 非重试错误。
    - 在尚未提交用户消息或工具回执的只读建链阶段（Path 1 `Attach`、Path 2 `Resume` / `Attach`），除 HTTP `404` / `410` 外，上游返回的 HTTP `400` 且错误消息明确包含 `thread not found` 同样判定为缓存线程失效，按既有单次冷重建契约用完整历史新建线程并重放一次（已提交推理、已确认任意工具回执或增量 `previous_response_id` 请求仍禁止重放）。
@@ -157,3 +157,8 @@ sequenceDiagram
    - Responses 协议的 `completeToolBatch` 校验在回溯紧邻工具调用批次时，与 Chat / Anthropic 保持一致容忍同一助手回合内与工具调用穿插或后置的助手文本消息（`role: "assistant"` 且非工具结果/用户消息），避免冷恢复误报 `409`。
    - `formatConversationToInput` 同时受模型上下文窗口字符预算与单次 unary `AddUserMessage` UTF-8 JSON 安全字节预算（`MAX_UNARY_HISTORY_UTF8_BYTES = 2_800_000`，为 `4 MiB` gRPC 单帧上限预留指令、Schema 与信封余量）约束；多字节中文或高转义工具输出超出字节上限时复用既有三阶段历史裁剪（先压缩非最近 6 轮旧工具输出，再保留首轮用户问题与最近上下文并插入省略标记），防止跌落 `Path 2` 冷重放后因单次请求超限陷入连续 10 次 `502` 死循环。
    - `ProviderAccountTransport` 对 OAuth 驱动返回的 HTTP `>= 400` 响应输出脱敏 `warn` 诊断（仅记录 `channelId`、`responseStatus`、受限 ASCII 错误码与限流作用域，并在写回客户端前剥离内部错误码响应头）。
+4. **发包前确定性传输故障识别与 `Attach` 单次读超时收口（封闭在可移除 Lemon Codex 边界内）**：
+   - `crates/lcode-lemon-seal/src/net.rs` 仅在请求发起阶段（`call_res`，绝不包含已发包后的响应体读取 `reader.read`）对确定性发包前传输失败（`Timeout::Connect`、`Timeout::Resolve`、`HostNotFound`、`ConnectionFailed`、`InvalidProxyUrl` 及底层 `Io` 的 `ConnectionRefused` / `AddrNotAvailable` / `NetworkUnreachable` / `HostUnreachable`）附加 `PRE_SEND:` 错误前缀；所有发包后故障（`Timeout::RecvResponse`、`Timeout::SendBody`、`Io(UnexpectedEof)`、`ConnectionReset` 等）均不带该前缀。
+   - `bundled-oauth/lemon-codex/lib/aeon-client.mjs` 的 `isPreSendTransportError()` 仅放行显式 `PRE_SEND:` 或确定性发包前建连/DNS 失败（排除 `AsbRpcError` 与 `AbortError`）：当 `RespondServerRequest` 遭遇此类发包前失败（零字节送达上游）时，**不**将 `matchedPending.unconfirmed` 置为 `true`，保留当前云端活动工具回合以便下一次重试继续回传工具结果而不再触发 `409 continuation_conflict` 与 30 秒锁死；任何发包后断流、超时或无法解析的 200 响应仍严格保持 `unconfirmed = true` 与 30 秒防重发保护窗口。
+   - 配合上述 `Attach` 流 `timeout_per_read = 180s`，静默死链在 3 分钟内即被主动切断（不再挂满 CLI 600s 空闲超时），若尚未向调用方输出任何正文/推理/工具增量，既有 `pumpAttachStream` 单次只读 `openAttach` 重挂立即无感接续。
+   - 验收：原生单测覆盖 `StreamOrMedia` NDJSON 策略 `per_read == 180s` 与 `format_ureq_error` 严格区分发包前/发包后故障；驱动与密封集成回归覆盖 `RespondServerRequest` 遭遇 `PRE_SEND: timeout: connect` 后保持活动回合并在第二次尝试无缝恢复 200（无 409、仅 1 次 `AddUserMessage`），以及发包后 `io: unexpected end of file` 仍触发 `unconfirmed` + `409 continuation_conflict`。

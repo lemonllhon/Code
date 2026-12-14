@@ -486,3 +486,114 @@ test("sealed driver recovers HTTP 400 thread-not-found on Resume and emits error
     await driver.dispose?.();
   }
 });
+
+test("sealed driver preserves active tool turn on PRE_SEND connect timeout and resumes cleanly on retry", async () => {
+  let attachCount = 0;
+  let respondCount = 0;
+  const { oauth, mockFetch, rpcCalls } = createSealedFixture((op) => {
+    if (op === "Attach") {
+      attachCount += 1;
+      if (attachCount === 1) {
+        return [
+          {
+            result: {
+              serverRequest: {
+                itemToolCall: {
+                  id: { string: "sreq-pre-send" },
+                  params: {
+                    callId: "call_ps",
+                    turnId: "turn-1",
+                    tool: "local_lookup",
+                    arguments: "{}",
+                  },
+                },
+              },
+            },
+          },
+        ];
+      }
+      return [
+        {
+          result: {
+            notification: {
+              itemAgentMessageDelta: {
+                params: { delta: "resumed-after-presend", turnId: "turn-1" },
+              },
+            },
+          },
+        },
+        {
+          result: {
+            notification: {
+              turnCompleted: {
+                params: { turn: { id: "turn-1", status: "TURN_STATUS_COMPLETED" } },
+              },
+            },
+          },
+        },
+      ];
+    }
+    if (op === "RespondServerRequest") {
+      respondCount += 1;
+      if (respondCount === 1) {
+        throw new Error("PRE_SEND: timeout: connect");
+      }
+    }
+    return undefined;
+  });
+
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  try {
+    const ctx = createTestContext({ requestSessionKey: "sess-presend" });
+    const turn1 = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "gpt-6.2-sol",
+          stream: true,
+          tools: [{ type: "function", name: "local_lookup", parameters: { type: "object" } }],
+          input: [{ role: "user", content: "run lookup" }],
+        }),
+      }),
+      ctx,
+    );
+    assert.equal(turn1.status, 200);
+    const turn1Text = await turn1.text();
+    const responseId = /"response":\{"id":"(resp_[^"]+)"/u.exec(turn1Text)?.[1];
+    assert.ok(responseId);
+
+    const payload = JSON.stringify({
+      model: "gpt-6.2-sol",
+      stream: true,
+      previous_response_id: responseId,
+      input: [{ type: "function_call_output", call_id: "call_ps", output: '{"ok":true}' }],
+    });
+    const failed = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+      }),
+      ctx,
+    );
+    assert.equal(failed.status, 502);
+    assert.equal(driver.hasActiveToolContinuation?.(), true);
+
+    const resumed = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+      }),
+      ctx,
+    );
+    assert.equal(resumed.status, 200);
+    assert.match(await resumed.text(), /resumed-after-presend/u);
+    assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
+    assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 2);
+    assert.equal(driver.hasActiveToolContinuation?.(), false);
+  } finally {
+    await driver.dispose?.();
+  }
+});

@@ -295,3 +295,34 @@ test("detached Responses recovery tolerates assistant commentary interleaved wit
   assert.equal((await conflict.json()).error?.code, "continuation_conflict");
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 });
+
+for (const errMsg of ["PRE_SEND: timeout: connect", "timeout: connect"]) {
+  test(`pre-send tool-ack failure (${errMsg}) keeps active turn alive so retry resumes without 409`, async (t) => {
+    let attach = 0;
+    let respondCount = 0;
+    const { driver, send, requests } = fixture(t, (op) => {
+      if (op === "Attach" && !attach++) return calls;
+      if (op === "RespondServerRequest") {
+        respondCount += 1;
+        // 仅第一次发包前建连超时失败；第二项或第二次重试恢复成功（同时验证部分确认后不重发第一项）
+        if (respondCount === 2) throw new Error(errMsg);
+      }
+    });
+    await send("first");
+    const failed = await send(outputs);
+    assert.equal(failed.status, 502);
+    assert.equal(failed.headers.get("x-lcode-rate-limit-scope"), "request");
+    assert.equal(driver.hasActiveToolContinuation(), true);
+
+    const resumed = await send(outputs);
+    assert.equal(resumed.status, 200);
+    assert.match(await resumed.text(), /answer/);
+    assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
+    assert.equal(
+      requests.filter((c) => c.op === "RespondServerRequest").length,
+      3,
+      "first call answered once, second call retried once after pre-send connect timeout",
+    );
+    assert.equal(driver.hasActiveToolContinuation(), false);
+  });
+}

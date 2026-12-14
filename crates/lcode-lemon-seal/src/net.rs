@@ -23,6 +23,9 @@ const SEND_HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
 const UNARY_READ_TIMEOUT: Duration = Duration::from_secs(45);
 const UNARY_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const STREAM_HEADERS_TIMEOUT: Duration = Duration::from_secs(45);
+// 原因：流式 Attach 原先仅设收头超时且不设单次读超时，代理静默断链后会挂满 CLI 600s 空闲超时。
+// 修复依据：为流式 Attach 增设 180s 单次读空闲超时（不限总流时长），既容纳长思考又能在 3 分钟内触发只读重挂。
+const STREAM_PER_READ_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
 struct PooledEntry {
@@ -160,6 +163,7 @@ struct RequestTransportPolicy {
     send_body: Option<Duration>,
     recv_response: Option<Duration>,
     recv_body: Option<Duration>,
+    per_read: Option<Duration>,
 }
 
 fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPolicy {
@@ -170,6 +174,7 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             send_body: Some(SEND_HEADERS_TIMEOUT),
             recv_response: Some(STREAM_HEADERS_TIMEOUT),
             recv_body: None,
+            per_read: Some(STREAM_PER_READ_TIMEOUT),
         };
     }
     if expanded.kind == UpstreamKind::StreamOrMedia || expanded.url.contains("/images/") {
@@ -179,6 +184,7 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             send_body: None,
             recv_response: None,
             recv_body: None,
+            per_read: None,
         };
     }
     match expanded.kind {
@@ -188,6 +194,7 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             send_body: Some(UNARY_WRITE_TIMEOUT),
             recv_response: Some(UNARY_WRITE_TIMEOUT),
             recv_body: Some(UNARY_WRITE_TIMEOUT),
+            per_read: None,
         },
         UpstreamKind::UnaryToolReply => RequestTransportPolicy {
             max_idle_age: Some(TOOL_REPLY_MAX_IDLE_AGE),
@@ -195,6 +202,7 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             send_body: Some(UNARY_WRITE_TIMEOUT),
             recv_response: Some(UNARY_WRITE_TIMEOUT),
             recv_body: Some(UNARY_WRITE_TIMEOUT),
+            per_read: None,
         },
         UpstreamKind::UnaryRead => RequestTransportPolicy {
             max_idle_age: None,
@@ -202,8 +210,38 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             send_body: Some(UNARY_READ_TIMEOUT),
             recv_response: Some(UNARY_READ_TIMEOUT),
             recv_body: Some(UNARY_READ_TIMEOUT),
+            per_read: None,
         },
         UpstreamKind::StreamOrMedia => unreachable!(),
+    }
+}
+
+// 原因：工具回传若在 TCP 建连/DNS 解析等发包前阶段失败，远端从未收到请求字节；
+// 若与发包后断流混为一谈，会误把活动回合标为 unconfirmed 并触发 409 冲突。
+// 修复依据：仅在发起请求阶段（call_res）对确定性发包前错误附加 PRE_SEND: 前缀，
+// 已发包后的响应读取阶段（reader.read）绝不使用该函数。
+fn is_guaranteed_pre_send_error(err: &ureq::Error) -> bool {
+    match err {
+        ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve)
+        | ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed
+        | ureq::Error::InvalidProxyUrl => true,
+        ureq::Error::Io(io_err) => matches!(
+            io_err.kind(),
+            std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::AddrNotAvailable
+                | std::io::ErrorKind::NetworkUnreachable
+                | std::io::ErrorKind::HostUnreachable
+        ),
+        _ => false,
+    }
+}
+
+fn format_ureq_error(err: &ureq::Error) -> String {
+    if is_guaranteed_pre_send_error(err) {
+        format!("PRE_SEND: {err}")
+    } else {
+        err.to_string()
     }
 }
 
@@ -279,6 +317,9 @@ pub fn execute_native_upstream(
         if policy.recv_body.is_some() {
             cfg = cfg.timeout_recv_body(policy.recv_body);
         }
+        if policy.per_read.is_some() {
+            cfg = cfg.timeout_per_read(policy.per_read);
+        }
         req = cfg.build();
         for (k, v) in &expanded.headers {
             req = req.header(k.as_str(), v.as_str());
@@ -304,6 +345,9 @@ pub fn execute_native_upstream(
         if policy.recv_body.is_some() {
             cfg = cfg.timeout_recv_body(policy.recv_body);
         }
+        if policy.per_read.is_some() {
+            cfg = cfg.timeout_per_read(policy.per_read);
+        }
         req = cfg.build();
         for (k, v) in &expanded.headers {
             req = req.header(k.as_str(), v.as_str());
@@ -326,7 +370,7 @@ pub fn execute_native_upstream(
             let err_msg = if is_ab {
                 String::from("Aborted")
             } else {
-                err.to_string()
+                format_ureq_error(&err)
             };
             cleanup_dedicated();
             send_error(writer, req_id, is_ab, &err_msg);
@@ -461,6 +505,7 @@ mod tests {
         let stream_policy = resolve_transport_policy(&stream);
         assert_eq!(stream_policy.recv_response, Some(STREAM_HEADERS_TIMEOUT));
         assert_eq!(stream_policy.recv_body, None);
+        assert_eq!(stream_policy.per_read, Some(STREAM_PER_READ_TIMEOUT));
 
         let media = sample(
             UpstreamKind::StreamOrMedia,
@@ -471,5 +516,36 @@ mod tests {
         let media_policy = resolve_transport_policy(&media);
         assert_eq!(media_policy.recv_response, None);
         assert_eq!(media_policy.recv_body, None);
+        assert_eq!(media_policy.per_read, None);
+    }
+
+    #[test]
+    fn marks_only_guaranteed_pre_send_errors_with_prefix() {
+        assert!(format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Connect))
+            .starts_with("PRE_SEND: "));
+        assert!(format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Resolve))
+            .starts_with("PRE_SEND: "));
+        assert!(format_ureq_error(&ureq::Error::HostNotFound).starts_with("PRE_SEND: "));
+        assert!(format_ureq_error(&ureq::Error::ConnectionFailed).starts_with("PRE_SEND: "));
+        assert!(format_ureq_error(&ureq::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "refused"
+        )))
+        .starts_with("PRE_SEND: "));
+
+        assert!(!format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::RecvResponse))
+            .starts_with("PRE_SEND: "));
+        assert!(!format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::SendBody))
+            .starts_with("PRE_SEND: "));
+        assert!(!format_ureq_error(&ureq::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "eof"
+        )))
+        .starts_with("PRE_SEND: "));
+        assert!(!format_ureq_error(&ureq::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "reset"
+        )))
+        .starts_with("PRE_SEND: "));
     }
 }
