@@ -195,12 +195,17 @@ async function runModelLoop(
         systemReminderAttachmentEntry("plan_mode_exit", buildPlanModeExitReminderBody()),
       ]);
     }
+    const isChildRuntime =
+      this.config.taskType === "subagent_child" ||
+      this.config.taskType === "workflow_child" ||
+      this.config.taskType === "nested_workflow_child";
     const runtimeModeReminderBody = outputTokenRecoveryActive
       ? null
       : buildRuntimeModeReminderBody(
           state.turnRequestState.entries,
           this.getMode(),
           this.getPlanEnabled(),
+          isChildRuntime,
         );
     if (runtimeModeReminderBody) {
       commitTurnRequestEntries(this, state.turnRequestState, [

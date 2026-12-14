@@ -12,6 +12,7 @@ import {
   type AgentProfile,
 } from "./index.js";
 import { systemReminderAttachmentEntry } from "../agent/message-history.js";
+import { buildRuntimeModeReminderBody } from "../runtime/helpers/runtime-reminders.js";
 import { filterTurnRecallOverlayEntries } from "../runtime/methods/turn-loop-state.js";
 
 test("buildRoleTeamRosterOverlay emits nothing when only built-in profiles exist", () => {
@@ -41,6 +42,7 @@ test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects au
   const autoBody = buildRoleTeamRosterOverlay({ profiles, autoRoleDelegation: true });
   assert.ok(autoBody);
   assert.match(autoBody, /auto-delegation enabled/u);
+  assert.match(autoBody, /Routing discipline:/u);
   assert.match(autoBody, /writable_paths/u);
   assert.match(autoBody, /- reviewer \[read-only\]: 代码审查专家/u);
   assert.match(autoBody, /- frontend: 前端工程师/u);
@@ -107,4 +109,15 @@ test("filterTurnRecallOverlayEntries excludes role_team_roster turn-local overla
 
   const filtered = filterTurnRecallOverlayEntries([userEntry, overlayEntry]);
   assert.deepEqual(filtered, [userEntry]);
+});
+
+test("buildRuntimeModeReminderBody emits concise read-only reminder for child runtimes without ExitPlanMode workflow", () => {
+  const childReminder = buildRuntimeModeReminderBody([], "build", true, true);
+  assert.ok(childReminder);
+  assert.match(childReminder, /Read-only plan permission mode is active for this subagent/u);
+  assert.doesNotMatch(childReminder, /ExitPlanMode|AskUserQuestion|Launch up to/u);
+
+  const mainReminder = buildRuntimeModeReminderBody([], "build", true, false);
+  assert.ok(mainReminder);
+  assert.match(mainReminder, /ExitPlanMode/u);
 });

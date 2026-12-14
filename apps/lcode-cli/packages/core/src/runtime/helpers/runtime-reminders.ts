@@ -72,6 +72,9 @@ const PLAN_MODE_SPARSE_REMINDER = [
   `Plan mode still active (see full instructions earlier in conversation). Read-only. Follow 4-phase workflow. End turns with ${ASK_USER_QUESTION_TOOL_NAME} (for clarifications) or ${EXIT_PLAN_MODE_TOOL_NAME} (for plan approval). Never ask about plan approval via text or AskUserQuestion.`,
 ];
 
+const CHILD_PLAN_MODE_REMINDER =
+  "Read-only plan permission mode is active for this subagent: do NOT edit files or run mutating/destructive commands. Complete your analysis within scope and report directly to the parent agent.";
+
 const PLAN_MODE_EXIT_REMINDER = [
   "## Exited Plan Mode",
   "",
@@ -183,6 +186,7 @@ export function buildRuntimeModeReminderBody(
   entries: readonly RuntimeMessageEntry[],
   mode: CollaborationMode,
   planEnabled = mode === "plan",
+  isChildRuntime = false,
 ): string | null {
   if (!planEnabled) return null;
 
@@ -193,6 +197,12 @@ export function buildRuntimeModeReminderBody(
     humanTurnsSinceReminder < RUNTIME_MODE_REMINDER_CONFIG.TURNS_BETWEEN_ATTACHMENTS
   ) {
     return null;
+  }
+
+  // 子代理（subagent_child / workflow_child）没有 ExitPlanMode/AskUserQuestion/Explore 派发权，
+  // 若套用主会话 4 阶段 Plan 提示会误导子代理并白烧 Token；改为精简只读约束同时保留 PermissionService 硬拦截。
+  if (isChildRuntime) {
+    return CHILD_PLAN_MODE_REMINDER;
   }
 
   const nextReminderCount = countRuntimeModeReminders(entries) + 1;

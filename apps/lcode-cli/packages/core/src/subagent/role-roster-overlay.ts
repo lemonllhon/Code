@@ -13,6 +13,9 @@ export interface LiveRoleRosterSnapshot {
 }
 
 function isProfileReadOnly(profile: AgentProfile): boolean {
+  if (profile.permissionMode === "plan") {
+    return true;
+  }
   const disallowed = new Set(profile.disallowedTools ?? []);
   if (disallowed.has("Edit") && disallowed.has("Write")) {
     return true;
@@ -76,6 +79,7 @@ export function buildRoleTeamRosterOverlay(input: {
     'When a software engineering task has 2 or more independent, parallelizable workstreams worth splitting, proactively delegate to matching specialist roles via `Agent` (`subagent_type: "<name>"`) or `CreateWorkflow`. Handle simple Q&A, small edits, or tightly sequential single-step tasks directly.',
     "Collaboration rules:",
     "- Inherit the current session model and reasoning level by default unless the user or role override specifies otherwise.",
+    "- Routing discipline: use `Explore` for pure codebase search; `reviewer` for read-only defect/security/regression audits; `researcher` for docs/version/option verification; `tester` for running tests or writing repro/regression tests; `architect` for cross-module boundaries and single-owner design.",
     "- Specify exact goals, `writable_paths`, constraints, and acceptance criteria; keep at most one writer per file at a time; treat `[read-only]` roles as analysis/review only.",
     "- Subagents report directly to the main agent and do not delegate further; integrate changes, resolve conflicts, run verification, and report concrete results and gaps.",
     "Available specialist roles:",

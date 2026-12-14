@@ -27,10 +27,16 @@ export function createBuiltInSpecialistProfiles(input: {
       description: preset.description,
       color: preset.color,
       injectAgentsMd: true,
+      maxTurns: preset.maxTurns,
       ...(modelOverride ? { modelSelection: modelOverride } : {}),
       ...(preset.readOnly
-        ? { disallowedTools: [...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS] }
-        : {}),
+        ? {
+            disallowedTools: [...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS],
+            permissionMode: preset.permissionMode ?? "plan",
+          }
+        : preset.permissionMode
+          ? { permissionMode: preset.permissionMode }
+          : {}),
       path: `built-in:${preset.name}`,
       source: "built-in",
       systemPrompt: preset.systemPrompt,

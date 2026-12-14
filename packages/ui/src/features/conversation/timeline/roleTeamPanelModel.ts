@@ -31,8 +31,11 @@ export function normalizeRoleKey(name: string): string {
 }
 
 export function isReadOnlyRoleAgent(
-  agent: Pick<AgentSummary, "tools" | "disallowedTools">,
+  agent: Pick<AgentSummary, "tools" | "disallowedTools" | "permissionMode">,
 ): boolean {
+  if (agent.permissionMode === "plan") {
+    return true;
+  }
   const disallowed = new Set(agent.disallowedTools ?? []);
   if (disallowed.has("Edit") && disallowed.has("Write")) {
     return true;

@@ -84,9 +84,9 @@ sequenceDiagram
 ### 3.1 角色命名与 10 个内置增强版研发专业角色
 
 - 放宽用户自定义角色名称正则为 `/^[a-zA-Z0-9_-]+$/`（长度 `2..50`），兼容下划线命名（如 `product_manager`、`ui_designer`），与 Composer `@` 提及语法一致；继续仅保留核心通用名 `general-purpose`、`Explore` 为不可覆盖名称。
-- 在 `packages/shared/src/domains/extensions/specialist-role-presets.ts`（独立子路径导出 `@lcode/shared/specialist-role-presets`，避免将角色提示词打入 provider OAuth 内嵌 Worker）内置 10 个增强版研发专业角色（结合 LCode 原生工具流、结构化输出契约与协作边界，全部默认动态继承当前会话模型与推理强度）：
-  - 只读分析/审查类（引擎层强制 `disallowedTools: ["Edit", "Write", "NotebookEdit"]`）：`product_manager`、`architect`、`ui_designer`、`reviewer`、`researcher`。
-  - 工程实施/验证类（遵守委派写域与单文件单写入者原则）：`frontend`、`backend`、`database`、`tester`、`devops`。
+- 在 `packages/shared/src/domains/extensions/specialist-role-presets.ts`（独立子路径导出 `@lcode/shared/specialist-role-presets`，避免将角色提示词打入 provider OAuth 内嵌 Worker）内置 10 个增强版研发专业角色（结合 LCode 原生工具流、结构化回传契约、差异化 `maxTurns` 与协作边界，全部默认动态继承当前会话模型与推理强度）：
+  - 只读分析/审查类（引擎层双保险：`disallowedTools: ["Edit", "Write", "NotebookEdit"]` + `permissionMode: "plan"`，既放行只读 Shell/检索免审批，又在 `build`/`yolo` 与动态工作流下阻断写盘/破坏性命令，且子代理 Plan 提示精简为只读约束而不注入主会话 `ExitPlanMode`/`AskUserQuestion` 流程）：`product_manager`（10 轮）、`architect`（14 轮）、`ui_designer`（10 轮）、`reviewer`（14 轮，含专项安全审计维度）、`researcher`（12 轮，含 `WebSearch`/`WebFetch` 核查与离线降级）。
+  - 工程实施/验证类（遵守委派写域、单文件单写入者原则、性能基线先于优化与紧凑交付回传，各 18 轮以覆盖“实现→验证→修复”闭环）：`frontend`、`backend`（覆盖服务端接口、CLI/桌面主进程与系统核心运行时）、`database`、`tester`、`devops`（覆盖跨平台打包构建与发布前校验）。
 - **开箱内置 + 可开关 + 可覆盖**：
   - `SubagentsService` 与 CLI Bootstrap 开箱即加载这 10 个内置专业角色（无需手动安装即可在右上角「角色」面板点名或启用「自动分工」）。
   - 每个内置专业角色均可在设置页单独开关（`v2/agents-state.json` `disabledAgentIds` 中的 `built-in:built-in:<name>`）及按需设置可选模型覆写（`builtInModelSelectionOverrides`，默认跟随会话模型）。
@@ -109,7 +109,7 @@ sequenceDiagram
 - `bootstrap` 在创建 `AgentRuntime` 时注入 `readLiveRoleRoster`，热读 `storageRoot/agents/*.md`、`workingDirectory/.lcode/agents/*.md`、已启用插件 agent 与 `storageRoot/v2/agents-state.json`（含 `autoRoleDelegation` 与模型覆写）。
 - `createExploreSubagentPort` 通过 `getProfiles?: () => readonly AgentProfile[]` 实时查询最新已注册 `AgentProfile`；用户新建、导入或启停角色后，**下一轮对话与新启动的工作流 Actor 无需重启 CLI 即可直接调用**。
 - 在 `beginTurnModelRequest` 中，通过新增 `SystemReminderSource: "role_team_roster"`（纳入 `isTurnRecallOverlayEntry`，不写持久化历史、不改写 `system` 前缀、全量压缩后自动重挂）动态注入角色分工指引：
-  - 当存在至少 1 个已启用的非内置专业角色且 `autoRoleDelegation === true`：注入精简角色路由表（`name` + `description` + 只读标识）与并发分工规则（2 个及以上独立可并行项优先委派、默认继承当前模型与推理强度、单文件单写入者、简单单步任务直接处理）。
+  - 当存在至少 1 个已启用的非内置专业角色且 `autoRoleDelegation === true`：注入精简角色路由表（`name` + `description` + 只读标识）、互斥路由决策原则（纯代码搜索用 `Explore`、只读缺陷/安全审查用 `reviewer`、文档/版本查证用 `researcher`、跑测/写复现用例用 `tester`、跨模块边界与状态所有权用 `architect`）与并发分工规则（2 个及以上独立可并行项优先委派、默认继承当前模型与推理强度、单文件单写入者、简单单步任务直接处理）。
   - 当存在专业角色且 `autoRoleDelegation === false`：注入单智能体模式提示（除非用户显式 `@角色名` 或明确要求多智能体，否则不主动委派）。
   - 当无任何非内置专业角色启用且 `autoRoleDelegation === true`：不注入 overlay，保持零额外 Token 开销。
 - 正在运行中的轮次与已启动的工作流 Actor 保持其启动时冻结的快照，不被热改撕裂。
