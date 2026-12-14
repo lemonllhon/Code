@@ -68,6 +68,7 @@ export class ServerSlot {
     private readonly onLspConnection?: LspConnectionObserver,
     private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
     private readonly onLifecycleEvent?: LspLifecycleObserver,
+    private readonly hasActiveWrites?: (root: string) => boolean,
   ) {
     this.changes = new SlotFileChangeTracker(
       server,
@@ -291,7 +292,9 @@ export class ServerSlot {
       trustedRoot,
       getGeneration: () => this.generation,
       isOnlySoftInvalidation: (since: number) =>
-        this.generation > since && this.lastExplicitInvalidationGen <= since,
+        this.generation > since &&
+        this.lastExplicitInvalidationGen <= since &&
+        !this.hasActiveWrites?.(root),
       getLoadedGeneration: () => this.loadedGeneration,
       hasConnection: () => Boolean(this.connection),
       hasConnectionFailure: () => Boolean(this.connection?.failure),

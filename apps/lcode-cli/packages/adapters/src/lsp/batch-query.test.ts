@@ -355,7 +355,15 @@ test("reuse:false disconnect rejects explicit invalidation and external target e
   onDisconnect = () => {};
 });
 
-for (const scenario of ["single", "batch", "explicit", "rewrite", "abort", "twice"] as const) {
+for (const scenario of [
+  "single",
+  "batch",
+  "explicit",
+  "rewrite",
+  "abort",
+  "twice",
+  "writer",
+] as const) {
   test(`reuse:false shell invalidation in connection release: ${scenario}`, async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-release-")));
     const entry = join(root, "fixture.cjs");
@@ -384,6 +392,9 @@ for (const scenario of ["single", "batch", "explicit", "rewrite", "abort", "twic
         if (scenario === "rewrite") writeFileSync(filePath, "export const other = 2;\n");
         if (scenario === "abort") controller.abort();
       },
+      undefined,
+      undefined,
+      { hasActiveWrites: () => scenario === "writer" && releases > 0 },
     );
     t.after(async () => {
       await manager.close();

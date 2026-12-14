@@ -1,60 +1,105 @@
-import type { ExecutionPort, LspInvalidationReason } from "@lcode/contracts";
+import { isAbsolute, resolve } from "node:path";
+import type { ExecutionPort, ExecutionRequest, LspInvalidationReason } from "@lcode/contracts";
 
-/**
- * Shell/Git may mutate dependencies even on failure. Promotion and actual exit are distinct boundaries.
- * 根因：此前无论 Shell 命令是否只读，均无条件触发显式 LSP invalidate，并发子代理执行纯只读 git/rg 或跑单测时会误杀共享热 LSP。
- * 修复依据：经 POSIX AST 或固定只读动作严格证明的 `readOnly: true` 执行不触发失效；其余可能写盘的 Shell 执行按 `"shell"` 软失效
- * 通知池层重建旧连接并在目标文件字节未变时允许单次冷连接重试；`invalidatePaths` 兜底路径仍保持 `"explicit"` 硬失效。
- */
+// 同一执行 owner 独占写入登记；LSP 在等待旧连接退出后仍需能复核新派发的写入。
+export function createLspWriteActivity() {
+  const writers = new Map<string | undefined, number>();
+  const keyFor = (root?: string) => (process.platform === "win32" ? root?.toLowerCase() : root);
+  const hasActiveWrites = (root?: string) =>
+    root === undefined ? writers.size > 0 : writers.has(undefined) || writers.has(keyFor(root));
+  return {
+    hasActiveWrites,
+    begin(root?: string) {
+      const key = keyFor(root);
+      writers.set(key, (writers.get(key) ?? 0) + 1);
+      return () => {
+        const remaining = writers.get(key)! - 1;
+        if (remaining) writers.set(key, remaining);
+        else writers.delete(key);
+      };
+    },
+  };
+}
+
 export function withLspInvalidation(
   base: ExecutionPort,
-  invalidate: (reason?: LspInvalidationReason) => void,
+  invalidate: (reason?: LspInvalidationReason, workspaceRoot?: string) => void,
   notifyFilesChanged?: (paths: readonly string[]) => void,
+  activity = createLspWriteActivity(),
 ): ExecutionPort {
-  const invalidateShell = () => invalidate("shell");
-  const invalidateExplicit = () => invalidate("explicit");
-  const track = (id: string) => {
-    void base.waitForBackgroundTask?.(id).then(invalidateShell, invalidateShell);
-  };
+  async function observeExit(id: string, release: (reason: LspInvalidationReason) => void) {
+    let snapshot;
+    try {
+      snapshot = await base.waitForBackgroundTask!(id);
+    } catch {
+      // 观察失败不代表后台进程已退出，不能触发软重试，也不能重放已派发的命令。
+      release("explicit");
+      return;
+    }
+    release(snapshot && snapshot.status !== "running" ? "shell" : "explicit");
+  }
+
+  async function execute<T>(
+    request: Pick<ExecutionRequest, "readOnly" | "workspaceRoot">,
+    dispatch: () => Promise<T>,
+    backgroundId?: (result: T) => string | undefined,
+  ): Promise<T> {
+    if (request.readOnly === true) return dispatch();
+    const root =
+      request.workspaceRoot && isAbsolute(request.workspaceRoot)
+        ? resolve(request.workspaceRoot)
+        : undefined;
+    const finish = activity.begin(root);
+    const release = (reason: LspInvalidationReason) => {
+      finish();
+      // B 结束时 A 仍可能改写依赖，只有最后一次结算才能允许软重试。
+      invalidate(activity.hasActiveWrites(root) ? "explicit" : reason, root);
+    };
+
+    let id: string | undefined;
+    try {
+      const result = await dispatch();
+      id = backgroundId?.(result);
+      return result;
+    } finally {
+      if (id === undefined) release("shell");
+      else if (!base.waitForBackgroundTask) release("explicit");
+      else {
+        // 转后台不是退出：保留同一份计数，不把前台取消信号传给实际退出屏障。
+        void observeExit(id, release);
+        invalidate("explicit", root);
+      }
+    }
+  }
+
   const wrapped: Partial<ExecutionPort> = {
-    run: (request, options) =>
-      request.readOnly === true
-        ? base.run(request, options)
-        : base.run(request, options).finally(invalidateShell),
+    run: (request, options) => execute(request, () => base.run(request, options)),
     async invalidatePaths(paths) {
       // 根因：Edit/Write 通过 onPathsMutated 触发 invalidatePaths，此前无条件全槽 invalidate 会直接杀死复用中的 LSP 进程，
       // 导致写后自动诊断必须重新冷启动。
       // 修复依据：普通源码变更经 notifyFilesChanged 走 workspace/didChangeWatchedFiles 热同步；清单变更或 Shell 写入仍整槽失效。
       if (notifyFilesChanged) notifyFilesChanged(paths);
-      else invalidateExplicit();
+      else invalidate("explicit");
       await base.invalidatePaths?.(paths);
     },
   };
   if (base.start)
-    wrapped.start = async (request, options) => {
-      if (request.readOnly === true) return base.start!(request, options);
-      const task = await base.start!(request, options).finally(invalidateShell);
-      track(task.taskId);
-      return task;
-    };
+    wrapped.start = (request, options) =>
+      execute(
+        request,
+        () => base.start!(request, options),
+        (task) => task.taskId,
+      );
   if (base.runBatch)
     wrapped.runBatch = (request, options) =>
-      request.readOnly === true
-        ? base.runBatch!(request, options)
-        : base.runBatch!(request, options).finally(invalidateShell);
+      execute(request, () => base.runBatch!(request, options));
   if (base.runBashWithBackgroundLifecycle)
-    wrapped.runBashWithBackgroundLifecycle = async (request, lifecycle, options) => {
-      if (request.readOnly === true) {
-        return base.runBashWithBackgroundLifecycle!(request, lifecycle, options);
-      }
-      const result = await base.runBashWithBackgroundLifecycle!(
+    wrapped.runBashWithBackgroundLifecycle = (request, lifecycle, options) =>
+      execute(
         request,
-        lifecycle,
-        options,
-      ).finally(invalidateShell);
-      if (result.kind === "backgrounded") track(result.task.taskId);
-      return result;
-    };
+        () => base.runBashWithBackgroundLifecycle!(request, lifecycle, options),
+        (result) => (result.kind === "backgrounded" ? result.task.taskId : undefined),
+      );
   return new Proxy(base, {
     get(target, name: keyof ExecutionPort) {
       const method = wrapped[name] ?? target[name];

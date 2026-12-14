@@ -1,6 +1,6 @@
 import { createLiveUserLsp } from "@lcode/adapters/lsp";
 import { createLspLifecycleLogger } from "./lsp-logging.js";
-import { withLspInvalidation } from "./lsp-execution.js";
+import { createLspWriteActivity, withLspInvalidation } from "./lsp-execution.js";
 import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
 import { resolvePath } from "@lcode/adapters/config";
@@ -109,11 +109,13 @@ export async function createAppAdapters(
             options.projectEnvironmentRef ?? runtimeConfig.workspaceBinding?.environmentRef,
         })
       : rawMcpPort;
+  const writes = createLspWriteActivity();
   const ownedLsp =
     options.lspPort || options.skipUserConfig
       ? undefined
       : createLiveUserLsp({
           configPath: options.userConfigPath,
+          hasActiveWrites: writes.hasActiveWrites,
           env: options.env,
           onLspConnection: options.onLspConnection,
           onLifecycleEvent: createLspLifecycleLogger(logger),
@@ -142,8 +144,9 @@ export async function createAppAdapters(
   const nodeExecutionPort = ownedLsp
     ? withLspInvalidation(
         baseExecutionPort,
-        (reason) => ownedLsp.invalidate(undefined, reason),
+        (reason, root) => ownedLsp.invalidate(root, reason),
         (paths) => ownedLsp.notifyFilesChanged?.(paths),
+        writes,
       )
     : baseExecutionPort;
   const rawExecutionPort =

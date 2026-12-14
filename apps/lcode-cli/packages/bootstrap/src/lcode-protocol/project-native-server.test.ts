@@ -333,10 +333,12 @@ test("one native owner rechecks the selected root for every capability and query
 test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a single call", async () => {
   let batchCalls = 0;
   let invalidations = 0;
+  let invalidatedRoot: string | undefined;
   let notifiedPaths: readonly string[] = [];
   const server = new ProjectNativeServer(undefined, async () => ({
     extensionsFor: () => [".ts"],
-    invalidate() {
+    invalidate(root) {
+      invalidatedRoot = root;
       invalidations++;
     },
     notifyFilesChanged(paths) {
@@ -425,9 +427,11 @@ test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a 
       {
         command: { mode: "argv", file: process.execPath, args: ["-e", ""] },
         cwd: process.cwd(),
+        workspaceRoot: process.cwd(),
       },
     ]);
     assert.equal(invalidations, 1);
+    assert.equal(invalidatedRoot, process.cwd());
   } finally {
     await server.close();
   }

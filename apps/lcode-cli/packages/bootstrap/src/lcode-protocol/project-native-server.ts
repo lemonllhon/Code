@@ -1,6 +1,6 @@
 import { createLiveUserLsp, type UserLspManager } from "@lcode/adapters/lsp";
 import { createLspLifecycleLogger } from "../app/lsp-logging.js";
-import { withLspInvalidation } from "../app/lsp-execution.js";
+import { createLspWriteActivity, withLspInvalidation } from "../app/lsp-execution.js";
 import { z } from "zod";
 import { createGitCredentialExecutionPort } from "../app/git-credential-execution.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
@@ -77,7 +77,8 @@ export class ProjectNativeServer {
           { workspace, sessionId, ...request },
           gitCredentialResultSchema,
         ),
-      async () => createLiveUserLsp({ env, onLspConnection, onLifecycleEvent, warn }),
+      async (hasActiveWrites) =>
+        createLiveUserLsp({ env, onLspConnection, onLifecycleEvent, warn, hasActiveWrites }),
       options,
     );
   }
@@ -93,6 +94,7 @@ export class ProjectNativeServer {
       fs: FileSystemPort;
       exec: ExecutionPort;
       hasUnsettledExecTasks: () => boolean;
+      hasActiveWrites: (root: string) => boolean;
       calls: Map<string, AbortController>;
     }
   >();
@@ -102,8 +104,10 @@ export class ProjectNativeServer {
       ownerId: string,
       request: Omit<GitCredentialRequest, "workspace" | "sessionId">,
     ) => Promise<GitCredentialResult>,
-    private readonly loadLsp: () => Promise<UserLspManager | undefined> = async () =>
-      createLiveUserLsp(),
+    private readonly loadLsp: (
+      hasActiveWrites: (root: string) => boolean,
+    ) => Promise<UserLspManager | undefined> = async (hasActiveWrites) =>
+      createLiveUserLsp({ hasActiveWrites }),
     private readonly lifecycleOptions?: {
       execdLeasePool?: ExecdLeasePool;
       onIdleOwnerEvicted?: () => void;
@@ -144,16 +148,19 @@ export class ProjectNativeServer {
         workspaceIdentity: workspace.workspaceIdentity,
         workspaceRoot: workspace.workspacePath,
       });
+      const writes = createLspWriteActivity();
       const baseExec = withLspInvalidation(
         execution,
-        (reason) => this.owners.get(ownerId)?.manager?.invalidate(undefined, reason),
+        (reason, root) => this.owners.get(ownerId)?.manager?.invalidate(root, reason),
         (paths) => {
           const manager = this.owners.get(ownerId)?.manager;
           if (manager?.notifyFilesChanged) manager.notifyFilesChanged(paths);
           else manager?.invalidate();
         },
+        writes,
       );
       owner = {
+        hasActiveWrites: writes.hasActiveWrites,
         fs: createNodeFileSystemAdapter({
           onPathsMutated: (paths) => baseExec.invalidatePaths?.(paths),
           nativeSearch: baseExec,
@@ -216,7 +223,7 @@ export class ProjectNativeServer {
     owner.calls.set(callId, controller);
     try {
       if (operation.port === "lsp") {
-        const manager = await (owner.lsp ??= this.loadLsp());
+        const manager = await (owner.lsp ??= this.loadLsp(owner.hasActiveWrites));
         controller.signal.throwIfAborted();
         owner.manager = manager;
         return await handleProjectNativeLspCall({

@@ -129,6 +129,7 @@ interface UserLspOptions {
   env?: NodeJS.ProcessEnv;
   onLspConnection?: LspConnectionObserver;
   onLifecycleEvent?: LspLifecycleObserver;
+  hasActiveWrites?: (root: string) => boolean;
   warn?: (reason: string) => void;
 }
 
@@ -289,6 +290,7 @@ async function discover(
             )
         : undefined,
       options.onLifecycleEvent,
+      { hasActiveWrites: options.hasActiveWrites },
     );
     const extensions = servers.flatMap((server) => Object.keys(server.extensions));
     const availableFor = (root: string) => Boolean(resolveTrustedCanonical(root));

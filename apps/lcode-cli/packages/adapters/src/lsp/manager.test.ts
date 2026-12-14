@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { LspQuery } from "@lcode/contracts";
 import { createLspManager, resolveLspSlotLimits } from "./index.js";
+import { realpathSync } from "node:fs";
 
 // Standalone fixture uses byte-framed stdio with multiple responses and incoming server requests.
 const fixture = String.raw`
@@ -428,6 +438,148 @@ test("resolveLspSlotLimits scales by host RAM and honors clamped LCODE_LSP_MAX_S
     maxServers: 8,
     maxHeavyServers: 4,
   });
+});
+
+for (const mode of [
+  "single",
+  "batch",
+  "manifest",
+  "unrelated",
+  "no project",
+  "late writer",
+] as const) {
+  test(`pending LSP admission through capacity eviction: ${mode}`, async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-admission-")));
+    const query = {
+      workspaceRoot: root,
+      filePath: "a.ts",
+      operation: "hover" as const,
+      position: { line: 0, character: 0 },
+    };
+    const events = async () => (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    const target = join(root, "a.go");
+    const entry = join(root, "fixture.cjs");
+    await writeFile(entry, fixture);
+    await writeFile(join(root, "a.ts"), "first");
+    await writeFile(target, "package main");
+    let writer = false;
+    let reported = 0;
+    const manager = createLspManager(
+      [
+        {
+          id: "first",
+          command: process.execPath,
+          args: [entry],
+          extensions: { ".ts": "typescript" },
+          heavy: true,
+        },
+        {
+          id: "next",
+          command: process.execPath,
+          args: [entry],
+          extensions: { ".go": "go" },
+          projectRootMode: mode === "no project" ? undefined : "go",
+          heavy: mode === "single",
+        },
+      ],
+      undefined,
+      () => false,
+      ({ serverId }) =>
+        () => {
+          if (serverId !== "first") return;
+          if (mode === "manifest") manager.notifyFilesChanged?.([join(root, "go.work")], root);
+          else if (mode === "unrelated") manager.invalidate(join(root, "other"));
+          else if (mode === "late writer") {
+            manager.invalidate(root, "shell");
+            writer = true;
+          } else manager.invalidate(root);
+        },
+      undefined,
+      undefined,
+      { maxServers: mode === "single" ? 2 : 1, maxHeavyServers: 1, hasActiveWrites: () => writer },
+    );
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    });
+    await manager.query(query);
+    const options = { onMeta: () => reported++ };
+    const pending =
+      mode === "batch"
+        ? manager.queryBatch!(
+            {
+              filePath: target,
+              workspaceRoot: root,
+              items: [{ operation: "hover", position: query.position }],
+            },
+            options,
+          )
+        : manager.query({ ...query, filePath: target }, options);
+    if (mode === "unrelated") {
+      await pending;
+      assert.equal(reported, 1);
+    } else {
+      await assert.rejects(pending, { code: "source_changed" });
+      assert.equal(reported, 0);
+      assert.equal((await events()).filter((line) => line === "initialize").length, 1);
+      writer = false;
+      assert.equal((await manager.query({ ...query, filePath: target })).status, "ok");
+    }
+  });
+}
+
+test("authorized junction retarget releases the previous root before serving the new one", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-junction-retarget-")));
+  await writeFile(join(root, "fixture.cjs"), fixture);
+  const query = { operation: "hover" as const, position: { line: 0, character: 0 } };
+  const a = join(root, "a"),
+    b = join(root, "b"),
+    alias = join(root, "link");
+  for (const dir of [a, b]) {
+    await mkdir(dir);
+    await writeFile(join(dir, "test.ts"), dir === a ? "first" : "second");
+  }
+  const connections: string[] = [];
+  const manager = createLspManager(
+    [
+      {
+        id: "fixture",
+        command: process.execPath,
+        args: [join(root, "fixture.cjs")],
+        extensions: { ".ts": "typescript" },
+      },
+    ],
+    (path) => {
+      const canonical = realpathSync(path);
+      return canonical === a || canonical === b ? canonical : undefined;
+    },
+    () => false,
+    ({ root: opened }) => {
+      connections.push(opened);
+      return () => {
+        connections.push("closed");
+      };
+    },
+  );
+  await symlink(a, alias, "junction");
+  t.after(async () => {
+    await manager.close();
+    await rm(alias, { force: true, recursive: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const target = { ...query, workspaceRoot: alias, filePath: "test.ts" };
+  assert.match((await manager.query(target)).hover!.text, /first/);
+  await unlink(alias);
+  await symlink(b, alias, "junction");
+  assert.equal(await realpath(alias), b);
+  const [outcome] = await manager.queryBatch!({
+    ...target,
+    items: [{ operation: "hover", position: query.position }],
+  });
+  assert.ok(outcome?.ok);
+  assert.match(outcome.result.hover!.text, /second/);
+  assert.match((await manager.query(target)).hover!.text, /second/);
+  assert.deepEqual(connections, [a, "closed", b]);
 });
 
 test("heavy slot cap evicts the oldest idle heavy server without evicting a warm lightweight server", async (t) => {
