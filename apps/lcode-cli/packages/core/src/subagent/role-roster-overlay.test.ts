@@ -20,13 +20,13 @@ test("buildRoleTeamRosterOverlay emits nothing when only built-in profiles exist
   assert.equal(buildRoleTeamRosterOverlay({ profiles: builtIns, autoRoleDelegation: false }), null);
 });
 
-test("buildRoleTeamRosterOverlay reflects auto vs manual delegation and read-only markers", () => {
+test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects auto/manual modes, and uses writable_paths", () => {
   const profiles: AgentProfile[] = [
     createBuiltInGeneralPurposeAgentProfile(),
     {
       name: "reviewer",
       description: "代码审查专家",
-      source: "user",
+      source: "built-in",
       systemPrompt: "只读审查",
       disallowedTools: ["Edit", "Write", "NotebookEdit"],
     },
@@ -41,6 +41,7 @@ test("buildRoleTeamRosterOverlay reflects auto vs manual delegation and read-onl
   const autoBody = buildRoleTeamRosterOverlay({ profiles, autoRoleDelegation: true });
   assert.ok(autoBody);
   assert.match(autoBody, /auto-delegation enabled/u);
+  assert.match(autoBody, /writable_paths/u);
   assert.match(autoBody, /- reviewer \[read-only\]: 代码审查专家/u);
   assert.match(autoBody, /- frontend: 前端工程师/u);
 

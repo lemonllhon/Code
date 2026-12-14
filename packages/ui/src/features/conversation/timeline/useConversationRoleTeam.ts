@@ -22,8 +22,9 @@ export function useConversationRoleTeam(params: {
   workspacePath: string;
   workspaceIdentity?: string;
   enabled: boolean;
+  focused?: boolean;
 }) {
-  const { workspacePath, workspaceIdentity, enabled } = params;
+  const { workspacePath, workspaceIdentity, enabled, focused = true } = params;
   const { subagentsService } = useServices();
   const tabStoreApi = useOptionalTabStoreApi();
   const contextKey = getSubagentsContextKey(workspacePath, LCODE_AGENT_PROVIDER, workspaceIdentity);
@@ -39,6 +40,13 @@ export function useConversationRoleTeam(params: {
     if (!enabled || !workspacePath || !subagentsService) return;
     void initialize(workspacePath, LCODE_AGENT_PROVIDER, subagentsService, workspaceIdentity);
   }, [enabled, initialize, subagentsService, workspaceIdentity, workspacePath]);
+
+  // 切换工作区/只读态或窗格失焦时清理未消费的旧点名请求，防止切回后意外回放过期的 @角色名。
+  useEffect(() => {
+    if (!enabled || !focused) {
+      setMentionRequest(null);
+    }
+  }, [enabled, focused, workspaceIdentity, workspacePath]);
 
   const handleToggleAutoDelegation = useCallback(
     async (nextEnabled: boolean) => {

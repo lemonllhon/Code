@@ -1,14 +1,18 @@
-import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
-import type {
-  AgentDiagnostic,
-  CodexAgentsDetectResult,
-  CodexDetectedAgent,
-  ImportCodexAgentsParams,
-  ImportCodexAgentsResult,
-  InstallRolePresetsParams,
-  InstallRolePresetsResult,
-  SubAgentConfig,
+import { access, lstat, mkdir, readdir, readFile } from "node:fs/promises";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
+import {
+  createAgentStateId,
+  type AgentDiagnostic,
+  type AgentSummary,
+  type BuiltInSubagentModelSelectionOverrides,
+  type CodexAgentsDetectResult,
+  type CodexDetectedAgent,
+  type ImportCodexAgentsParams,
+  type ImportCodexAgentsResult,
+  type InstallRolePresetsParams,
+  type InstallRolePresetsResult,
+  type SubAgentConfig,
 } from "@lcode/shared";
 import {
   SPECIALIST_ROLE_PRESETS,
@@ -27,6 +31,40 @@ import {
 } from "./subagentStorage.js";
 
 export { parseCodexAgentToml, type ParsedCodexAgentToml } from "./codexTomlParser.js";
+
+const MAX_CODEX_AGENT_TOML_BYTES = 256 * 1024;
+
+function isPathInsideRoot(rootDir: string, candidatePath: string): boolean {
+  const rel = relative(resolve(rootDir), resolve(candidatePath));
+  return rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/** 构造 10 个内置增强版研发专业角色摘要（默认动态继承会话模型与推理强度，允许按需覆写与启停）。 */
+export function createBuiltInSpecialistAgentSummaries(
+  modelSelectionOverrides: BuiltInSubagentModelSelectionOverrides = {},
+): AgentSummary[] {
+  return SPECIALIST_ROLE_PRESETS.map((preset) => {
+    const override = modelSelectionOverrides[preset.name];
+    return {
+      id: createAgentStateId({ name: preset.name, scope: "built-in", source: "built-in" }),
+      name: preset.name,
+      description: preset.description,
+      color: preset.color,
+      injectAgentsMd: true,
+      modelSelection: override,
+      modelSelectionOverride: override,
+      systemPrompt: preset.systemPrompt,
+      ...(preset.readOnly
+        ? { disallowedTools: [...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS] }
+        : {}),
+      path: `built-in:${preset.name}`,
+      scope: "built-in",
+      source: "built-in",
+      enabled: true,
+      readOnly: true,
+    };
+  });
+}
 
 export interface CodexImportOptions extends SubagentStorageOptions {
   codexHomeDir?: string;
@@ -79,6 +117,19 @@ export async function detectCodexAgentsOnDisk(options?: CodexImportOptions): Pro
 
   for (const filePath of entries) {
     try {
+      // 安全边界：跳过软链接并限制单文件体积，防止读取外部敏感文件或超大异常文件。
+      const stats = await lstat(filePath);
+      if (!stats.isFile() || stats.isSymbolicLink()) {
+        continue;
+      }
+      if (stats.size > MAX_CODEX_AGENT_TOML_BYTES) {
+        diagnostics.push({
+          code: "codex_agent_file_too_large",
+          message: `Codex agent TOML exceeds ${MAX_CODEX_AGENT_TOML_BYTES} bytes: ${filePath}`,
+          path: filePath,
+        });
+        continue;
+      }
       const content = await readFile(filePath, "utf-8");
       const parsed = parseCodexAgentToml(content, filePath);
       if (parsed.diagnostic) {
@@ -198,6 +249,9 @@ async function writeValidatedSubagentConfig(params: {
   overwrite: boolean;
 }): Promise<{ status: "written" } | { status: "skipped" } | { status: "failed"; error: string }> {
   const filePath = join(params.targetDir, `${params.config.name.trim().toLowerCase()}.md`);
+  if (!isPathInsideRoot(params.targetDir, filePath)) {
+    return { status: "failed", error: `Invalid target path for agent "${params.config.name}"` };
+  }
   if (!params.overwrite && (await fileExists(filePath))) {
     return { status: "skipped" };
   }
@@ -214,7 +268,7 @@ async function writeValidatedSubagentConfig(params: {
         error: verified.diagnostic?.message ?? `Invalid markdown for ${basename(filePath)}`,
       };
     }
-    await writeFile(filePath, markdown, "utf-8");
+    await atomicWriteText(filePath, markdown);
     return { status: "written" };
   } catch (error) {
     return {

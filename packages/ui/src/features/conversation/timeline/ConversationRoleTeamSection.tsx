@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -6,7 +6,10 @@ import {
   SparklesIcon,
 } from "lucide-react";
 import type { AgentColor, AgentSummary } from "@lcode/shared";
-import { findSpecialistRolePreset } from "@lcode/shared/specialist-role-presets";
+import {
+  findSpecialistRolePreset,
+  isCoreBuiltInSubagentName,
+} from "@lcode/shared/specialist-role-presets";
 import {
   Collapsible,
   CollapsibleContent,
@@ -36,15 +39,22 @@ export function isReadOnlyRoleAgent(
   return false;
 }
 
-/** 筛选当前已启用的非内置专业角色（工作区自定义优先，其次用户/插件，按名称稳定排序）。 */
+function specialistScopePriority(agent: AgentSummary): number {
+  if (agent.scope === "workspace") return 3;
+  if (agent.scope === "user" && agent.source === "user") return 2;
+  if (agent.source === "plugin") return 1;
+  return 0;
+}
+
+/** 筛选当前已启用的专业角色（排除 general-purpose / Explore 核心通用内置，按工作区 > 用户 > 插件 > 内置专业角色去重）。 */
 export function getEnabledSpecialistRoles(agents: readonly AgentSummary[]): AgentSummary[] {
   const deduped = new Map<string, AgentSummary>();
   for (const agent of agents) {
-    if (!agent.enabled || agent.source === "built-in") continue;
+    if (!agent.enabled || isCoreBuiltInSubagentName(agent.name)) continue;
     const key = agent.name.trim().toLowerCase();
     if (!key) continue;
     const existing = deduped.get(key);
-    if (!existing || (agent.scope === "workspace" && existing.scope !== "workspace")) {
+    if (!existing || specialistScopePriority(agent) > specialistScopePriority(existing)) {
       deduped.set(key, agent);
     }
   }
@@ -95,6 +105,11 @@ export function ConversationRoleTeamSection({
   const [userOpenOverride, setUserOpenOverride] = useState<boolean | null>(null);
   const [showAllRoles, setShowAllRoles] = useState(false);
   const specialistRoles = useMemo(() => getEnabledSpecialistRoles(agents), [agents]);
+
+  // 修复：运行态/空闲态切换时重置手动展开覆盖，避免首次运行手动展开待命角色后导致后续工作流不再自动收紧。
+  useEffect(() => {
+    setUserOpenOverride(null);
+  }, [hasActiveExecution]);
 
   // 无活动任务时默认展开；一旦工作流或子智能体开始运行，自动压紧为单行（用户仍可手动点开）。
   const isOpen = userOpenOverride ?? !hasActiveExecution;

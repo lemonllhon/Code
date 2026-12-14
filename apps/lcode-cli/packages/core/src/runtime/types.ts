@@ -156,7 +156,7 @@ export interface AgentRuntimeConfig {
     profiles?: readonly AgentProfile[];
     autoRoleDelegation?: boolean;
     readLiveRoleRoster?: () => Promise<LiveRoleRosterSnapshot>;
-    builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore", ModelSelection>>;
+    builtInModelSelectionOverrides?: import("@lcode/shared").BuiltInSubagentModelSelectionOverrides;
     workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   };
   toolAllowlist?: readonly string[];

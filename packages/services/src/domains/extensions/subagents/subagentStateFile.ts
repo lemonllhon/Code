@@ -8,6 +8,7 @@ import {
   type PluginSubagentModelSelectionOverrides,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
+import { ALL_BUILT_IN_SUBAGENT_NAMES } from "@lcode/shared/specialist-role-presets";
 import { migrateSubagentStateFile } from "@lcode/shared/node";
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import { resolveSubagentStateFile, type SubagentStorageOptions } from "./subagentStorage.js";
@@ -33,10 +34,10 @@ export function normalizeBuiltInSelectionOverrides(
 ): BuiltInSubagentModelSelectionOverrides {
   const result: BuiltInSubagentModelSelectionOverrides = {};
   const structuredRecord = isRecord(structured) ? (structured as Record<string, unknown>) : {};
-  const generalPurpose = modelSelectionSchema.safeParse(structuredRecord["general-purpose"]).data;
-  const explore = modelSelectionSchema.safeParse(structuredRecord.Explore).data;
-  if (generalPurpose) result["general-purpose"] = generalPurpose;
-  if (explore) result.Explore = explore;
+  for (const name of ALL_BUILT_IN_SUBAGENT_NAMES) {
+    const selection = modelSelectionSchema.safeParse(structuredRecord[name]).data;
+    if (selection) result[name] = selection;
+  }
   return result;
 }
 

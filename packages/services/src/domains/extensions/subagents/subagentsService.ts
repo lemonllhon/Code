@@ -34,8 +34,11 @@ import {
   SUBAGENT_NAME_MAX_LENGTH,
   SUBAGENT_NAME_MIN_LENGTH,
   SUBAGENT_NAME_PATTERN,
+  isBuiltInSpecialistRoleName,
+  isBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 import {
+  createBuiltInSpecialistAgentSummaries,
   detectCodexAgentsOnDisk,
   importCodexAgentsToDisk,
   installRolePresetsToDisk,
@@ -149,6 +152,7 @@ function createBuiltInAgents(
       enabled: true,
       readOnly: true,
     },
+    ...createBuiltInSpecialistAgentSummaries(modelSelectionOverrides),
   ];
 }
 
@@ -252,7 +256,11 @@ function attachEnabledState(agents: AgentSummary[], state: AgentsStateFile): Age
   const disabledSet = new Set(state.disabledAgentIds);
   return agents.map((agent) => ({
     ...agent,
-    enabled: agent.scope === "user" ? !disabledSet.has(agent.id) : true,
+    enabled:
+      agent.scope === "user" ||
+      (agent.scope === "built-in" && isBuiltInSpecialistRoleName(agent.name))
+        ? !disabledSet.has(agent.id)
+        : true,
   }));
 }
 
@@ -500,17 +508,21 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     homeDir: options?.homeDir,
     codexHomeDir: options?.codexHomeDir,
   };
+  const runSerialized = async <T>(work: () => Promise<T>): Promise<T> => {
+    const queued = writeQueue.then(work, work);
+    writeQueue = queued.then(
+      () => {},
+      () => {},
+    );
+    return queued;
+  };
   const mutateState = async (
     updater: (state: AgentsStateFile) => AgentsStateFile | Promise<AgentsStateFile>,
-  ): Promise<void> => {
-    const runUpdate = async () => {
+  ): Promise<void> =>
+    runSerialized(async () => {
       const next = await updater(await readAgentStateFile(storageOptions));
       await writeAgentStateFile(next, storageOptions);
-    };
-    const queued = writeQueue.then(runUpdate, runUpdate);
-    writeQueue = queued.catch(() => {});
-    await queued;
-  };
+    });
 
   return {
     async prepareRuntimeState() {
@@ -572,9 +584,14 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         ],
         storageOptions,
       });
+      const userAgentNames = new Set(sortedUserAgents.map((agent) => agent.name.toLowerCase()));
+      const visibleBuiltInAgents = builtInAgents.filter(
+        (agent) =>
+          !isBuiltInSpecialistRoleName(agent.name) || !userAgentNames.has(agent.name.toLowerCase()),
+      );
       const discoveredAgents =
         mode === "settingsUserOnly"
-          ? [...builtInAgents, ...sortedUserAgents]
+          ? [...visibleBuiltInAgents, ...sortedUserAgents]
           : applyRuntimePrecedence([
               ...builtInAgents,
               ...sortedUserAgents,
@@ -604,6 +621,9 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     },
 
     async setBuiltInModelOverride(params: BuiltInSubagentModelOverrideParams): Promise<void> {
+      if (!isBuiltInSubagentName(params.agentName)) {
+        throw new Error(`无效内置 Subagent 名称: ${String(params.agentName)}`);
+      }
       await mutateState((state) => {
         const builtInModelSelectionOverrides = { ...state.builtInModelSelectionOverrides };
         const modelSelection = normalizeSubagentModelSelection(params.modelSelection);
@@ -650,7 +670,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     ): Promise<InstallRolePresetsResult> {
       if ((params.scope ?? "user") === "user" && !resolveCapabilities(options).userScopeAvailable)
         throw new Error("User-scoped role presets require desktop runtime");
-      return installRolePresetsToDisk(params, storageOptions);
+      return runSerialized(() => installRolePresetsToDisk(params, storageOptions));
     },
 
     async detectCodexAgents(): Promise<CodexAgentsDetectResult> {
@@ -664,7 +684,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     ): Promise<ImportCodexAgentsResult> {
       if (!resolveCapabilities(options).userScopeAvailable)
         throw new Error("Codex role import requires desktop runtime");
-      return importCodexAgentsToDisk(params, storageOptions);
+      return runSerialized(() => importCodexAgentsToDisk(params, storageOptions));
     },
 
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {

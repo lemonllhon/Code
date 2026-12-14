@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AgentSummary } from "@lcode/shared";
+import { LCODE_AGENT_PROVIDER, type AgentSummary } from "@lcode/shared";
+import type { ISubagentsService } from "@lcode/services";
 import { getEnabledSpecialistRoles, isReadOnlyRoleAgent } from "./ConversationRoleTeamSection.js";
 import { buildConversationStatusPanelModel } from "./conversationStatusPanelModel.js";
+import {
+  getSubagentsContextKey,
+  useSubagentsContextStore,
+} from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
 
 function makeAgent(patch: Partial<AgentSummary> & Pick<AgentSummary, "id" | "name">): AgentSummary {
   return {
@@ -16,9 +21,22 @@ function makeAgent(patch: Partial<AgentSummary> & Pick<AgentSummary, "id" | "nam
   };
 }
 
-test("getEnabledSpecialistRoles excludes built-in and disabled roles and prefers workspace scope", () => {
+test("getEnabledSpecialistRoles excludes core built-ins and disabled roles, includes built-in specialists, and prefers workspace > user > built-in", () => {
   const roles = getEnabledSpecialistRoles([
     makeAgent({ id: "built-in:Explore", name: "Explore", scope: "built-in", source: "built-in" }),
+    makeAgent({
+      id: "built-in:general-purpose",
+      name: "general-purpose",
+      scope: "built-in",
+      source: "built-in",
+    }),
+    makeAgent({
+      id: "built-in:built-in:reviewer",
+      name: "reviewer",
+      scope: "built-in",
+      source: "built-in",
+      description: "built-in reviewer",
+    }),
     makeAgent({ id: "user:user:reviewer", name: "reviewer", description: "user reviewer" }),
     makeAgent({
       id: "user:workspace:reviewer",
@@ -27,14 +45,20 @@ test("getEnabledSpecialistRoles excludes built-in and disabled roles and prefers
       description: "workspace reviewer",
     }),
     makeAgent({ id: "user:user:disabled_role", name: "disabled_role", enabled: false }),
-    makeAgent({ id: "user:user:architect", name: "architect" }),
+    makeAgent({
+      id: "built-in:built-in:architect",
+      name: "architect",
+      scope: "built-in",
+      source: "built-in",
+      description: "built-in architect",
+    }),
   ]);
 
   assert.deepEqual(
     roles.map((item) => ({ name: item.name, scope: item.scope, description: item.description })),
     [
       { name: "reviewer", scope: "workspace", description: "workspace reviewer" },
-      { name: "architect", scope: "user", description: "architect role" },
+      { name: "architect", scope: "built-in", description: "built-in architect" },
     ],
   );
 });
@@ -71,4 +95,108 @@ test("buildConversationStatusPanelModel replaces Todo with Roles and respects of
   });
   assert.equal(officeModel.roles, null);
   assert.equal(officeModel.hasContent, false);
+});
+
+test("useSubagentsContextStore isolates host buckets on setAutoRoleDelegation rollback and refreshes all local buckets", async () => {
+  const localKeyA = getSubagentsContextKey("/ws/a", LCODE_AGENT_PROVIDER);
+  const localKeyB = getSubagentsContextKey("/ws/b", LCODE_AGENT_PROVIDER);
+  const remoteKey = getSubagentsContextKey("/srv/c", LCODE_AGENT_PROVIDER, "ssh:host:/srv/c");
+
+  useSubagentsContextStore.setState({
+    contexts: {
+      [localKeyA]: {
+        workspacePath: "/ws/a",
+        workspaceIdentity: null,
+        provider: LCODE_AGENT_PROVIDER,
+        agents: [],
+        autoRoleDelegation: true,
+        capability: { userScopeAvailable: true },
+        loading: false,
+        loaded: true,
+        error: null,
+      },
+      [localKeyB]: {
+        workspacePath: "/ws/b",
+        workspaceIdentity: null,
+        provider: LCODE_AGENT_PROVIDER,
+        agents: [],
+        autoRoleDelegation: true,
+        capability: { userScopeAvailable: true },
+        loading: false,
+        loaded: true,
+        error: null,
+      },
+      [remoteKey]: {
+        workspacePath: "/srv/c",
+        workspaceIdentity: "ssh:host:/srv/c",
+        provider: LCODE_AGENT_PROVIDER,
+        agents: [],
+        autoRoleDelegation: false,
+        capability: { userScopeAvailable: false },
+        loading: false,
+        loaded: true,
+        error: null,
+      },
+    },
+  });
+
+  const refreshedPaths: string[] = [];
+  const failingService: ISubagentsService = {
+    async list(params) {
+      refreshedPaths.push(params.workspacePath);
+      return {
+        agents: [makeAgent({ id: "built-in:built-in:reviewer", name: "reviewer" })],
+        userAgents: [],
+        pluginAgents: [],
+        autoRoleDelegation: true,
+        capability: { userScopeAvailable: true },
+      };
+    },
+    async setEnabled() {},
+    async setBuiltInModelOverride() {},
+    async setPluginAgentModelOverride() {},
+    async setWorkflowRoleModelOverride() {},
+    async setAutoRoleDelegation() {
+      // 断言失败前乐观更新仅作用于本地桶，绝不污染远端桶
+      const mid = useSubagentsContextStore.getState().contexts;
+      assert.equal(mid[localKeyA]?.autoRoleDelegation, false);
+      assert.equal(mid[localKeyB]?.autoRoleDelegation, false);
+      assert.equal(mid[remoteKey]?.autoRoleDelegation, false);
+      throw new Error("disk error");
+    },
+    async installRolePresets() {
+      return { installed: [], skipped: [], failed: [] };
+    },
+    async detectCodexAgents() {
+      return { sourceDir: "", found: false, agents: [], diagnostics: [] };
+    },
+    async importCodexAgents() {
+      return { sourceDir: "", imported: [], skipped: [], failed: [] };
+    },
+    async createAgent() {
+      return { agent: makeAgent({ id: "user:user:stub", name: "stub" }) };
+    },
+    async updateAgent() {
+      return { agent: makeAgent({ id: "user:user:stub", name: "stub" }) };
+    },
+    async deleteAgent() {},
+  };
+
+  await assert.rejects(
+    () =>
+      useSubagentsContextStore
+        .getState()
+        .setAutoRoleDelegation("/ws/a", LCODE_AGENT_PROVIDER, false, failingService),
+    /disk error/u,
+  );
+  // 失败后全部受影响的本地桶均完整回滚
+  const afterRollback = useSubagentsContextStore.getState().contexts;
+  assert.equal(afterRollback[localKeyA]?.autoRoleDelegation, true);
+  assert.equal(afterRollback[localKeyB]?.autoRoleDelegation, true);
+  assert.equal(afterRollback[remoteKey]?.autoRoleDelegation, false);
+
+  // refreshAllLocal 仅刷新本地桶，跳过远端桶
+  await useSubagentsContextStore.getState().refreshAllLocal(failingService);
+  assert.deepEqual(refreshedPaths.sort(), ["/ws/a", "/ws/b"]);
+  useSubagentsContextStore.setState({ contexts: {} });
 });

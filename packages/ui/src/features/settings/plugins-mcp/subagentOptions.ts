@@ -4,6 +4,10 @@ import type {
   BuiltInSubagentName,
   ModelSelection,
 } from "@lcode/shared";
+import {
+  isBuiltInSpecialistRoleName,
+  isBuiltInSubagentName,
+} from "@lcode/shared/specialist-role-presets";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
 import { encodeCustomModelValue } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
 
@@ -43,7 +47,10 @@ export function isEditableUserAgent(agent: AgentSummary): boolean {
 }
 
 export function supportsEnabledToggle(agent: AgentSummary): boolean {
-  return isEditableUserAgent(agent) && agent.scope === "user";
+  return (
+    (isEditableUserAgent(agent) && agent.scope === "user") ||
+    (isBuiltInAgent(agent) && isBuiltInSpecialistRoleName(agent.name))
+  );
 }
 
 export function isBuiltInAgent(agent: AgentSummary): boolean {
@@ -52,7 +59,8 @@ export function isBuiltInAgent(agent: AgentSummary): boolean {
 
 export function getBuiltInSubagentName(agent: AgentSummary): BuiltInSubagentName | null {
   if (!isBuiltInAgent(agent)) return null;
-  return agent.name === "general-purpose" || agent.name === "Explore" ? agent.name : null;
+  const trimmed = agent.name.trim();
+  return isBuiltInSubagentName(trimmed) ? trimmed : null;
 }
 
 export function supportsModelOverride(agent: AgentSummary): boolean {

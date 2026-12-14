@@ -12,7 +12,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.rolesReadyMini": "{count} 角色就绪",
   "chat.statusPanel.rolesReadyAutoMini": "{count} 角色 · 自动分工",
   "chat.statusPanel.rolesEmptyHint":
-    "安装 10 个研发专业角色或从 Codex 导入，即可自动分工与点名委派。",
+    "在设置中启用内置研发专业角色、创建自定义角色或从 Codex 导入，即可开启自动分工与点名委派。",
   "chat.statusPanel.configureRoles": "配置专业角色",
   "chat.statusPanel.manageRoles": "管理角色",
   "chat.statusPanel.mentionRoleAria": "点名委派角色 {name}",
@@ -23,11 +23,11 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.roleTeam.description":
     "开启后，遇到可并行拆分的多模块任务时，主智能体会按已启用的专业角色自动分工，默认继承当前会话的模型与推理强度。",
   "settings.subagents.roleTeam.autoDelegationToggle": "自动按专业角色分工",
-  "settings.subagents.roleTeam.installPresets": "安装 10 个专业角色预设",
-  "settings.subagents.roleTeam.installingPresets": "正在安装预设…",
+  "settings.subagents.roleTeam.installPresets": "导出可编辑副本（10 角色）",
+  "settings.subagents.roleTeam.installingPresets": "正在导出角色副本…",
   "settings.subagents.roleTeam.presetsInstalled":
-    "已安装 {installed} 个专业角色（跳过已存在 {skipped} 个）。",
-  "settings.subagents.roleTeam.presetsAllExist": "10 个专业角色均已存在，未覆盖现有配置。",
+    "已导出 {installed} 个可编辑专业角色副本（跳过已存在 {skipped} 个）。",
+  "settings.subagents.roleTeam.presetsAllExist": "10 个专业角色副本均已存在，未覆盖现有配置。",
   "settings.subagents.roleTeam.importCodex": "从 Codex 导入角色",
   "settings.subagents.roleTeam.importingCodex": "正在从 Codex 导入…",
   "settings.subagents.roleTeam.codexFoundCount": "发现 Codex 角色 {count} 个",
@@ -35,10 +35,10 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.roleTeam.codexImported":
     "已从 Codex 导入 {imported} 个角色（跳过已存在 {skipped} 个）。",
   "settings.subagents.roleTeam.codexAllExist": "Codex 角色均已存在于本地，未覆盖现有配置。",
-  "settings.subagents.roleTeam.presetsDialogTitle": "选择要安装的研发专业角色",
+  "settings.subagents.roleTeam.presetsDialogTitle": "导出内置专业角色为可编辑副本",
   "settings.subagents.roleTeam.presetsDialogDescription":
-    "默认动态继承当前会话模型与思考深度，不修改现有模型提示词绑定；分析与审查类角色自动启用只读保护。",
-  "settings.subagents.roleTeam.installSelected": "安装所选（{count}）",
+    "10 个增强版研发专业角色已内置开箱可用；导出到当前作用域后会生成独立 .md 文件并覆盖同名内置角色，方便按团队习惯自由改写提示词。",
+  "settings.subagents.roleTeam.installSelected": "导出所选（{count}）",
   "settings.subagents.roleTeam.selectAll": "全选",
   "settings.subagents.roleTeam.alreadyInstalled": "已存在",
   "settings.subagents.roleTeam.readOnlyBadge": "只读保护",
@@ -60,7 +60,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.rolesReadyMini": "{count} roles ready",
   "chat.statusPanel.rolesReadyAutoMini": "{count} roles · Auto",
   "chat.statusPanel.rolesEmptyHint":
-    "Install the 10 engineering role presets or import from Codex to enable auto-delegation and @mentions.",
+    "Enable built-in engineering roles, create custom roles, or import from Codex to use auto-delegation and @mentions.",
   "chat.statusPanel.configureRoles": "Set up specialist roles",
   "chat.statusPanel.manageRoles": "Manage roles",
   "chat.statusPanel.mentionRoleAria": "Mention role {name}",
@@ -71,12 +71,12 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.roleTeam.description":
     "When enabled, the main agent splits parallelizable multi-module work across enabled specialist roles while inheriting the current session model and reasoning level.",
   "settings.subagents.roleTeam.autoDelegationToggle": "Auto-delegate to specialist roles",
-  "settings.subagents.roleTeam.installPresets": "Install 10 engineering role presets",
-  "settings.subagents.roleTeam.installingPresets": "Installing presets…",
+  "settings.subagents.roleTeam.installPresets": "Export editable copies (10 roles)",
+  "settings.subagents.roleTeam.installingPresets": "Exporting copies…",
   "settings.subagents.roleTeam.presetsInstalled":
-    "Installed {installed} specialist roles ({skipped} existing skipped).",
+    "Exported {installed} editable role copies ({skipped} existing skipped).",
   "settings.subagents.roleTeam.presetsAllExist":
-    "All 10 specialist roles already exist; existing files were kept.",
+    "All 10 role copies already exist; existing files were kept.",
   "settings.subagents.roleTeam.importCodex": "Import from Codex",
   "settings.subagents.roleTeam.importingCodex": "Importing from Codex…",
   "settings.subagents.roleTeam.codexFoundCount": "{count} Codex roles detected",
@@ -86,10 +86,11 @@ export const roleTeamPanelEnUS: Record<string, string> = {
     "Imported {imported} roles from Codex ({skipped} existing skipped).",
   "settings.subagents.roleTeam.codexAllExist":
     "All Codex roles already exist locally; existing files were kept.",
-  "settings.subagents.roleTeam.presetsDialogTitle": "Select engineering role presets to install",
+  "settings.subagents.roleTeam.presetsDialogTitle":
+    "Export built-in specialist roles for customization",
   "settings.subagents.roleTeam.presetsDialogDescription":
-    "Roles inherit the current session model and reasoning level without changing model prompts. Analysis and review roles enable read-only tool protection by default.",
-  "settings.subagents.roleTeam.installSelected": "Install selected ({count})",
+    "All 10 enhanced engineering roles are already built in. Exporting writes editable .md copies to the current scope that cleanly override the built-in defaults.",
+  "settings.subagents.roleTeam.installSelected": "Export selected ({count})",
   "settings.subagents.roleTeam.selectAll": "Select all",
   "settings.subagents.roleTeam.alreadyInstalled": "Installed",
   "settings.subagents.roleTeam.readOnlyBadge": "Read-only",

@@ -1,4 +1,5 @@
 import type { WorkflowRoleModelSelectionOverrides } from "@lcode/shared";
+import { isCoreBuiltInSubagentName } from "@lcode/shared/specialist-role-presets";
 import type { AgentProfile, BuiltInSubagentModelSelectionOverrides } from "./profile.js";
 
 const MAX_ROSTER_ROLES = 32;
@@ -31,7 +32,8 @@ function formatCompactDescription(text: string): string {
 
 /**
  * 构造 KV-Cache 安全的 turn-local 角色协作提示（作为 runtime_local overlay 注入，不改写 system 前缀）。
- * - 没有任何非内置专业角色启用时返回 null，保持零额外 Token 开销；
+ * - 仅存在核心通用内置（general-purpose / Explore）且无专业角色启用时返回 null，保持零额外 Token 开销；
+ * - 包含内置增强版专业角色及用户/工作区/插件角色（同名按后覆盖前去重）；
  * - autoRoleDelegation=true 时提供角色路由表与并行分工边界；
  * - autoRoleDelegation=false 时明确暂停自动委派，仅响应显式 @角色名 或用户明确多智能体要求。
  */
@@ -39,8 +41,14 @@ export function buildRoleTeamRosterOverlay(input: {
   profiles: readonly AgentProfile[];
   autoRoleDelegation: boolean;
 }): string | null {
-  const specialists = input.profiles
-    .filter((profile) => profile.source !== "built-in")
+  const deduped = new Map<string, AgentProfile>();
+  for (const profile of input.profiles) {
+    if (isCoreBuiltInSubagentName(profile.name)) continue;
+    const key = profile.name.trim().toLowerCase();
+    if (!key) continue;
+    deduped.set(key, profile);
+  }
+  const specialists = [...deduped.values()]
     .sort((left, right) => left.name.localeCompare(right.name))
     .slice(0, MAX_ROSTER_ROLES);
 
@@ -67,9 +75,9 @@ export function buildRoleTeamRosterOverlay(input: {
     "# Specialist role team (auto-delegation enabled)",
     'When a software engineering task has 2 or more independent, parallelizable workstreams worth splitting, proactively delegate to matching specialist roles via `Agent` (`subagent_type: "<name>"`) or `CreateWorkflow`. Handle simple Q&A, small edits, or tightly sequential single-step tasks directly.',
     "Collaboration rules:",
-    "- Inherit the current session model and reasoning level by default unless the user specifies otherwise.",
-    "- Specify exact goals, `writablePaths`, constraints, and acceptance criteria; keep at most one writer per file at a time; treat `[read-only]` roles as analysis/review only.",
-    "- Integrate changes, resolve conflicts, run verification, and report concrete results and gaps directly to the user.",
+    "- Inherit the current session model and reasoning level by default unless the user or role override specifies otherwise.",
+    "- Specify exact goals, `writable_paths`, constraints, and acceptance criteria; keep at most one writer per file at a time; treat `[read-only]` roles as analysis/review only.",
+    "- Subagents report directly to the main agent and do not delegate further; integrate changes, resolve conflicts, run verification, and report concrete results and gaps.",
     "Available specialist roles:",
     ...rows,
   ].join("\n");

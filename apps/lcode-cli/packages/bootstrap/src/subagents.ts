@@ -18,10 +18,15 @@ import {
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 
+import { ALL_BUILT_IN_SUBAGENT_NAMES } from "@lcode/shared/specialist-role-presets";
+import { createBuiltInSpecialistProfiles } from "./built-in-specialists.js";
+
 interface LoadLCodeAgentProfilesInput {
   logger?: Logger;
   storageRoot: string;
   workingDirectory: string;
+  /** 热读路径跳过磁盘迁移检查，避免每轮重复扫描旧格式文件。 */
+  skipMigration?: boolean;
 }
 
 interface LoadLCodeAgentProfilesResult {
@@ -52,27 +57,29 @@ const RESERVED_AGENT_NAMES = new Set(["general-purpose", "Explore"]);
 export async function loadLCodeAgentProfiles(
   input: LoadLCodeAgentProfilesInput,
 ): Promise<LoadLCodeAgentProfilesResult> {
-  const migration = await migrateUserSubagentMarkdown(join(input.storageRoot, "agents"));
-  await migrateSubagentStateFile(join(input.storageRoot, "v2", "agents-state.json"));
+  const diagnostics: AgentProfileParseDiagnostic[] = [];
+  if (!input.skipMigration) {
+    const migration = await migrateUserSubagentMarkdown(join(input.storageRoot, "agents"));
+    await migrateSubagentStateFile(join(input.storageRoot, "v2", "agents-state.json"));
+    for (const failure of migration.failures) {
+      diagnostics.push({
+        code: "agent_read_failed",
+        message: "Subagent Markdown migration failed; original file preserved",
+        path: failure.path,
+      });
+      input.logger?.warn("Subagent Markdown migration failed", {
+        module: "bootstrap.subagents",
+        path: failure.path,
+        error: String(failure.error),
+      });
+    }
+  }
   const roots = [
     { path: join(input.storageRoot, "agents"), source: "user" as const },
     { path: join(input.workingDirectory, ".lcode", "agents"), source: "project" as const },
   ];
-  const diagnostics: AgentProfileParseDiagnostic[] = [];
-  for (const failure of migration.failures) {
-    diagnostics.push({
-      code: "agent_read_failed",
-      message: "Subagent Markdown migration failed; original file preserved",
-      path: failure.path,
-    });
-    input.logger?.warn("Subagent Markdown migration failed", {
-      module: "bootstrap.subagents",
-      path: failure.path,
-      error: String(failure.error),
-    });
-  }
   const agentState = readAgentState(input.storageRoot);
-  const profiles: AgentProfile[] = [];
+  const profilesByName = createBuiltInSpecialistProfiles(agentState);
 
   for (const root of roots) {
     for (const filePath of listMarkdownFiles(root.path)) {
@@ -93,13 +100,17 @@ export async function loadLCodeAgentProfiles(
       }
       if (result.profile) {
         const profile = sanitizeProjectAgentProfile(result.profile);
+        const key = profile.name.trim().toLowerCase();
         if (isDisabledUserProfile(profile, agentState.disabledAgentIds)) {
+          // 若用户在设置页显式禁用了同名用户/项目自定义角色，同时移除同名的内置回退项，避免“禁用反而回退内置生效”。
+          profilesByName.delete(key);
           continue;
         }
-        profiles.push(profile);
+        profilesByName.set(key, profile);
       }
     }
   }
+  const profiles = [...profilesByName.values()];
 
   input.logger?.debug("Agent profiles loaded", {
     diagnosticCount: diagnostics.length,
@@ -336,10 +347,10 @@ function normalizeBuiltInSelectionOverrides(
 ): BuiltInSubagentModelSelectionOverrides {
   const result: BuiltInSubagentModelSelectionOverrides = {};
   const structuredRecord = isRecord(structured) ? structured : {};
-  const generalPurpose = modelSelectionSchema.safeParse(structuredRecord["general-purpose"]);
-  const explore = modelSelectionSchema.safeParse(structuredRecord.Explore);
-  if (generalPurpose.success) result["general-purpose"] = generalPurpose.data;
-  if (explore.success) result.Explore = explore.data;
+  for (const name of ALL_BUILT_IN_SUBAGENT_NAMES) {
+    const parsed = modelSelectionSchema.safeParse(structuredRecord[name]);
+    if (parsed.success) result[name] = parsed.data;
+  }
   return result;
 }
 

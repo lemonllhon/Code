@@ -68,7 +68,11 @@ import {
   SubagentReasoningField,
   type SubagentReasoningFieldState,
 } from "./SubagentReasoningField.js";
-import { refreshLoadedSubagentsStoreForWorkspace } from "@/features/settings/plugins-mcp/store/subagentsStore.js";
+import {
+  refreshLoadedSubagentsStoreForWorkspace,
+  useSubagentsStore,
+} from "@/features/settings/plugins-mcp/store/subagentsStore.js";
+import { useSubagentsContextStore } from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
 import {
   PluginScopeMenu,
   getPluginWorkspaceKey,
@@ -397,9 +401,14 @@ function AgentListRow({
     model: toSubagentModelValue(agent.modelSelection),
   });
   const toolCount = agent.tools?.length ?? 0;
-  const toolsLabel = allowsAllTools(agent.tools)
-    ? intl.formatMessage({ id: "settings.subagents.tools.all" })
-    : intl.formatMessage({ id: "settings.subagents.toolsCount" }, { count: String(toolCount) });
+  const isReadOnlyDisallowed =
+    Boolean(agent.disallowedTools?.includes("Edit")) &&
+    Boolean(agent.disallowedTools?.includes("Write"));
+  const toolsLabel = isReadOnlyDisallowed
+    ? intl.formatMessage({ id: "settings.subagents.roleTeam.readOnlyBadge" })
+    : allowsAllTools(agent.tools)
+      ? intl.formatMessage({ id: "settings.subagents.tools.all" })
+      : intl.formatMessage({ id: "settings.subagents.toolsCount" }, { count: String(toolCount) });
   const displayName =
     agent.source === "plugin" && agent.name.includes(":")
       ? agent.name.slice(agent.name.indexOf(":") + 1)
@@ -1308,12 +1317,25 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   }, [loadAgents]);
 
   const refreshMentionStore = useCallback(async () => {
+    // 根因：用户作用域下 targetWorkspacePath 为空字符串，旧 refreshLoadedSubagentsStoreForWorkspace 直接 return，
+    // 导致在设置页导入 Codex 角色、安装预设或切换自动分工后，已打开的会话右上角角色面板与 @ 提及列表不刷新。
+    // 修复依据：用户作用域或全局变更时统一刷新全部本地已加载桶；工作区作用域仍只刷新对应工作区桶。
+    if (activeScope === "user" || !targetWorkspacePath) {
+      const legacyStore = useSubagentsStore.getState();
+      await Promise.all([
+        useSubagentsContextStore.getState().refreshAllLocal(subagentsService),
+        legacyStore.workspacePath && legacyStore.workspaceIdentity === null
+          ? legacyStore.refresh(subagentsService)
+          : Promise.resolve(),
+      ]);
+      return;
+    }
     await refreshLoadedSubagentsStoreForWorkspace({
       workspacePath: targetWorkspacePath,
       workspaceIdentity: targetWorkspaceIdentity,
       subagentsService,
     });
-  }, [subagentsService, targetWorkspaceIdentity, targetWorkspacePath]);
+  }, [activeScope, subagentsService, targetWorkspaceIdentity, targetWorkspacePath]);
 
   const handleSave = useCallback(
     async (config: SubAgentConfig) => {

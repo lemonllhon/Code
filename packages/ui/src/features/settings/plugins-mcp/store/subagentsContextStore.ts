@@ -34,6 +34,8 @@ interface SubagentsContextStoreState {
     subagentsService: ISubagentsService,
     workspaceIdentity?: string,
   ) => Promise<void>;
+  /** 刷新所有已加载的本地工作区桶（用户级设置变更或全局自动分工切换后同步全部本地对话窗格）。 */
+  refreshAllLocal: (subagentsService: ISubagentsService) => Promise<void>;
   setEnabled: (
     workspacePath: string,
     provider: LCodeProvider,
@@ -174,6 +176,17 @@ async function loadContext(
   }
 }
 
+function isSameHostBucket(
+  bucket: SubagentsContextSnapshot,
+  targetWorkspaceIdentity?: string,
+): boolean {
+  const normalizedTarget = targetWorkspaceIdentity?.trim() || null;
+  if (normalizedTarget === null) {
+    return bucket.workspaceIdentity === null;
+  }
+  return bucket.workspaceIdentity === normalizedTarget;
+}
+
 export const useSubagentsContextStore = create<SubagentsContextStoreState>((set, get) => ({
   contexts: {},
   async initialize(workspacePath, provider, subagentsService, workspaceIdentity) {
@@ -193,6 +206,26 @@ export const useSubagentsContextStore = create<SubagentsContextStoreState>((set,
       { workspacePath, provider, subagentsService, workspaceIdentity, bypassCache: true },
       set,
       get,
+    );
+  },
+  async refreshAllLocal(subagentsService) {
+    const localBuckets = Object.values(get().contexts).filter(
+      (snapshot) => snapshot.workspaceIdentity === null && snapshot.workspacePath.trim().length > 0,
+    );
+    await Promise.all(
+      localBuckets.map((snapshot) =>
+        loadContext(
+          {
+            workspacePath: snapshot.workspacePath,
+            provider: snapshot.provider,
+            subagentsService,
+            workspaceIdentity: undefined,
+            bypassCache: true,
+          },
+          set,
+          get,
+        ),
+      ),
     );
   },
   async setEnabled(workspacePath, provider, agentId, enabled, subagentsService, workspaceIdentity) {
@@ -217,22 +250,34 @@ export const useSubagentsContextStore = create<SubagentsContextStoreState>((set,
     subagentsService,
     workspaceIdentity,
   ) {
-    const key = getSubagentsContextKey(workspacePath, provider, workspaceIdentity);
-    const previous = get().contexts[key];
-    // 乐观更新当前桶并同步到所有使用同一主机存储的已加载桶，避免多窗格不同步。
+    // 根因：此前乐观更新遍历所有上下文桶，会把本地切换误写入远端工作区桶且失败时只回滚单桶。
+    // 修复依据：只更新同宿主机范围的桶，完整记录变更前快照并在失败时全量回滚。
+    const previousBuckets = new Map<string, SubagentsContextSnapshot>();
     set((state) => {
       const nextContexts = { ...state.contexts };
       for (const [bucketKey, snapshot] of Object.entries(nextContexts)) {
+        if (!isSameHostBucket(snapshot, workspaceIdentity)) continue;
+        previousBuckets.set(bucketKey, snapshot);
         nextContexts[bucketKey] = { ...snapshot, autoRoleDelegation: enabled };
       }
       return { contexts: nextContexts };
     });
     try {
       await subagentsService.setAutoRoleDelegation({ enabled });
-      await get().refresh(workspacePath, provider, subagentsService, workspaceIdentity);
+      if (!workspaceIdentity?.trim()) {
+        await get().refreshAllLocal(subagentsService);
+      } else {
+        await get().refresh(workspacePath, provider, subagentsService, workspaceIdentity);
+      }
     } catch (error) {
-      if (previous) {
-        set((state) => updateContext(state, key, previous));
+      if (previousBuckets.size > 0) {
+        set((state) => {
+          const restored = { ...state.contexts };
+          for (const [bucketKey, snapshot] of previousBuckets.entries()) {
+            restored[bucketKey] = snapshot;
+          }
+          return { contexts: restored };
+        });
       }
       throw error;
     }

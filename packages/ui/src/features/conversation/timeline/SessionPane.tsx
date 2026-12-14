@@ -1423,6 +1423,7 @@ export function SessionPane({
     workspacePath: executionWorkspacePath,
     workspaceIdentity: executionWorkspaceIdentity,
     enabled: !readOnly && !selectionSideChat,
+    focused,
   });
   const handleExternalTextInsertApplied = useCallback(
     (requestId: number) => {

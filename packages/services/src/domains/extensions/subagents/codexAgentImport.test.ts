@@ -8,9 +8,10 @@ import { SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
 import { parseCodexAgentToml } from "./codexAgentImport.js";
 import { createSubagentsService } from "./subagentsService.js";
 
-test("parseCodexAgentToml parses multiline TOML instructions and validates names", () => {
+test("parseCodexAgentToml parses multiline TOML instructions, arrays, and validates names", () => {
   const toml = [
     "# comment",
+    'tags = [\n  "analysis",\n  "spec",\n]',
     'name = "product_manager"',
     'description = "产品经理，梳理用户目标和验收标准。"',
     'developer_instructions = """',
@@ -24,6 +25,9 @@ test("parseCodexAgentToml parses multiline TOML instructions and validates names
   assert.equal(parsed.agent?.name, "product_manager");
   assert.equal(parsed.agent?.description, "产品经理，梳理用户目标和验收标准。");
   assert.match(parsed.agent?.developerInstructions ?? "", /提取目标并给出验收标准/u);
+
+  const malformed = parseCodexAgentToml('name = "unterminated\n', "/tmp/broken.toml");
+  assert.equal(malformed.diagnostic?.code, "codex_agent_invalid_toml");
 
   const reserved = parseCodexAgentToml(
     'name = "Explore"\ndescription = "x"\ndeveloper_instructions = "y"\n',
@@ -77,9 +81,40 @@ test("SubagentsService supports autoRoleDelegation, role presets, underscore nam
       isDesktopRuntime: true,
     });
 
-    // 1. 默认自动分工为 true，切换后持久化
+    // 1. 开箱即内置 10 个增强版专业角色 + 默认自动分工为 true，且支持单独启停与模型覆写
     const initial = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
     assert.equal(initial.autoRoleDelegation, true);
+    assert.equal(initial.agents.length, 2 + SPECIALIST_ROLE_PRESETS.length);
+    const builtInReviewer = initial.agents.find((agent) => agent.name === "reviewer");
+    assert.ok(builtInReviewer);
+    assert.equal(builtInReviewer.source, "built-in");
+    assert.equal(builtInReviewer.enabled, true);
+    assert.deepEqual(builtInReviewer.disallowedTools, ["Edit", "Write", "NotebookEdit"]);
+
+    await service.setEnabled({ agentId: builtInReviewer.id, enabled: false });
+    const afterDisableBuiltIn = await service.list({
+      workspacePath,
+      provider: LCODE_AGENT_PROVIDER,
+    });
+    assert.equal(
+      afterDisableBuiltIn.agents.find((agent) => agent.name === "reviewer")?.enabled,
+      false,
+    );
+    await service.setEnabled({ agentId: builtInReviewer.id, enabled: true });
+
+    await service.setBuiltInModelOverride({
+      agentName: "architect",
+      modelSelection: { providerId: "openai", modelId: "gpt-5.4" },
+    });
+    const afterModelOverride = await service.list({
+      workspacePath,
+      provider: LCODE_AGENT_PROVIDER,
+    });
+    assert.equal(
+      afterModelOverride.agents.find((agent) => agent.name === "architect")?.modelSelection
+        ?.modelId,
+      "gpt-5.4",
+    );
 
     await service.setAutoRoleDelegation({ enabled: false });
     const disabled = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
@@ -87,7 +122,7 @@ test("SubagentsService supports autoRoleDelegation, role presets, underscore nam
 
     await service.setAutoRoleDelegation({ enabled: true });
 
-    // 2. 探测并导入 Codex TOML 角色（只读角色自动带写工具黑名单，且不锁死模型）
+    // 2. 探测并导入 Codex TOML 角色（覆盖同名内置角色，settingsUserOnly 不重复展示）
     const detected = await service.detectCodexAgents();
     assert.equal(detected.found, true);
     assert.deepEqual(
@@ -98,6 +133,14 @@ test("SubagentsService supports autoRoleDelegation, role presets, underscore nam
     const imported = await service.importCodexAgents();
     assert.deepEqual(imported.imported.sort(), ["reviewer", "ui_designer"]);
     assert.deepEqual(imported.failed, []);
+
+    const settingsOnly = await service.list({
+      workspacePath: "",
+      provider: LCODE_AGENT_PROVIDER,
+      mode: "settingsUserOnly",
+    });
+    assert.equal(settingsOnly.agents.filter((agent) => agent.name === "reviewer").length, 1);
+    assert.equal(settingsOnly.agents.find((agent) => agent.name === "reviewer")?.source, "user");
 
     // 重复导入默认跳过不覆盖
     const secondImport = await service.importCodexAgents();

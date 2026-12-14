@@ -5,7 +5,21 @@ export type AgentScope = "built-in" | "workspace" | "user";
 
 export type AgentSource = "built-in" | "user" | "plugin";
 
-export type BuiltInSubagentName = "general-purpose" | "Explore";
+export type CoreBuiltInSubagentName = "general-purpose" | "Explore";
+
+export type BuiltInSpecialistRoleName =
+  | "product_manager"
+  | "architect"
+  | "ui_designer"
+  | "frontend"
+  | "backend"
+  | "database"
+  | "reviewer"
+  | "tester"
+  | "researcher"
+  | "devops";
+
+export type BuiltInSubagentName = CoreBuiltInSubagentName | BuiltInSpecialistRoleName;
 
 export type BuiltInSubagentModelSelectionOverrides = Partial<
   Record<BuiltInSubagentName, ModelSelection>

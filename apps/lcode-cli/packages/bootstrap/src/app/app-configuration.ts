@@ -128,6 +128,7 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       logger,
       storageRoot,
       workingDirectory,
+      skipMigration: true,
     });
     const latestPluginProfiles = loadPluginAgentProfiles({
       logger,

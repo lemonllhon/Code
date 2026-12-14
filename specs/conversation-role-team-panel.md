@@ -81,17 +81,22 @@ sequenceDiagram
 
 ## 3. 产品规则与接口契约
 
-### 3.1 角色命名与 10 个研发专业角色预设
+### 3.1 角色命名与 10 个内置增强版研发专业角色
 
-- 放宽用户自定义角色名称正则为 `/^[a-zA-Z0-9_-]+$/`（长度 `2..50`），兼容下划线命名（如 `product_manager`、`ui_designer`），与 Composer `@` 提及语法一致；继续禁止占用内置保留名 `general-purpose`、`Explore`。
-- 在 `packages/shared/src/domains/extensions/specialist-role-presets.ts`（独立子路径导出 `@lcode/shared/specialist-role-presets`，避免将角色提示词打入 provider OAuth 内嵌 Worker）提供 10 个开箱可选的研发专业角色预设（默认**不强制覆盖**已存在同名角色，全部不绑定固定模型以便动态继承当前会话模型与推理强度）：
-  - 只读分析/审查类（默认授予只读工具白名单 `Read, Glob, Grep, Outline, LSP, Bash, BashBatch, WebFetch, WebSearch, TodoWrite` 且 `disallowedTools: ["Edit", "Write", "NotebookEdit"]`）：`product_manager`、`architect`、`ui_designer`、`reviewer`、`researcher`。
-  - 工程实施/验证类（默认全工具可用，由委派契约与工作流写域约束并发写入）：`frontend`、`backend`、`database`、`tester`、`devops`。
+- 放宽用户自定义角色名称正则为 `/^[a-zA-Z0-9_-]+$/`（长度 `2..50`），兼容下划线命名（如 `product_manager`、`ui_designer`），与 Composer `@` 提及语法一致；继续仅保留核心通用名 `general-purpose`、`Explore` 为不可覆盖名称。
+- 在 `packages/shared/src/domains/extensions/specialist-role-presets.ts`（独立子路径导出 `@lcode/shared/specialist-role-presets`，避免将角色提示词打入 provider OAuth 内嵌 Worker）内置 10 个增强版研发专业角色（基于 Codex 10 角色职责增强 LCode 原生工具流、结构化输出契约与协作边界，全部默认动态继承当前会话模型与推理强度）：
+  - 只读分析/审查类（引擎层强制 `disallowedTools: ["Edit", "Write", "NotebookEdit"]`）：`product_manager`、`architect`、`ui_designer`、`reviewer`、`researcher`。
+  - 工程实施/验证类（遵守委派写域与单文件单写入者原则）：`frontend`、`backend`、`database`、`tester`、`devops`。
+- **开箱内置 + 可开关 + 可覆盖**：
+  - `SubagentsService` 与 CLI Bootstrap 开箱即加载这 10 个内置专业角色（无需手动安装即可在右上角「角色」面板点名或启用「自动分工」）。
+  - 每个内置专业角色均可在设置页单独开关（`v2/agents-state.json` `disabledAgentIds` 中的 `built-in:built-in:<name>`）及按需设置可选模型覆写（`builtInModelSelectionOverrides`，默认跟随会话模型）。
+  - 用户通过设置页「自定义副本」、新建同名 `.md` 或「从 Codex 导入」写入 `~/.lcode/agents/<name>.md` / `.lcode/agents/<name>.md` 时，按 `built-in < user < workspace` 优先级自动无损覆盖内置同名角色；删除自定义文件后自动回落内置增强版。
 
 ### 3.2 Codex 角色检测与一键导入（`ISubagentsService`）
 
-- 扫描目录：优先读 `process.env.CODEX_HOME`，回退 `join(homedir(), ".codex")`，读取其下 `agents/*.toml`（仅本机/对应宿主机文件系统，禁止泄露凭据或读取 `config.toml` 中的密钥字段）。
-- TOML 解析（纯函数模块，无额外第三方依赖）：解析 `name`、`description`、`developer_instructions`（支持 `"""..."""` 多行字符串、基本转义与单行字符串）。
+- 扫描目录：优先读 `process.env.CODEX_HOME`，回退 `join(homedir(), ".codex")`，读取其下 `agents/*.toml`（仅本机/对应宿主机文件系统，跳过软链接与超过 256 KB 的异常文件，禁止读取 `config.toml` 中的凭据字段）。
+- TOML 解析：复用 `@lcode/services` 已有依赖 `smol-toml` 做标准 TOML 语法解析，仅提取顶层字符串键 `name`、`description`、`developer_instructions`。
+- 落盘写入：通过 `isPathInsideRoot` 路径守卫、`atomicWriteText` 原子写入与 `SubagentsService` `writeQueue` 串行队列执行，杜绝并发写冲突与半截文件。
 - 映射规则：
   - `name` 经命名校验后落盘为 `<storageRoot>/agents/<name.toLowerCase()>.md`；
   - `systemPrompt` 取 `developer_instructions`；
@@ -162,11 +167,11 @@ sequenceDiagram
 ## 5. 验证结果
 
 - `pnpm typecheck`：通过（`apps/lcode-cli` 24/24 包 + 根工作区 18 个 `tsc -b` 工程全部 0 错误）。
-- `pnpm verify:pre-push`：通过（`verify:release-inputs` 3118 项、`scripts/desktop-agent-sync.test.mjs` 8/8、`verify:gates` 0 新增告警、`pnpm lint` 0 警告 0 错误、`pnpm architecture:check --changed` `violations: 0, baseline: 0, new: 0`）。
+- `pnpm verify:pre-push`：通过（`verify:release-inputs --source=HEAD` 同步 `third-party/inventory.json` 后通过、`scripts/desktop-agent-sync.test.mjs` 8/8、`verify:gates` 0 新增告警、`pnpm lint` 0 警告 0 错误、`pnpm architecture:check --changed` `violations: 0, baseline: 0, new: 0`）。
 - `pnpm fmt:check` 与 `apps/lcode-cli` 改动文件 `oxfmt --check`：通过。
-- 单元测试（共 51/51 通过）：
-  - Services（3/3）：`codexAgentImport.test.ts`、`subagentSpeed.test.ts`
-  - CLI Core & Bootstrap（15/15）：`role-roster-overlay.test.ts`、`subagents.role-roster.test.ts`、`subagent-capabilities.test.ts`、`subagent-speed.test.ts`、`subagent-workspace.test.ts`、`subagent-hydration-seed.test.ts`、`subagent-wave-projection.test.ts`
-  - UI Timeline & Settings（28/28）：`ConversationRoleTeamSection.test.ts`、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`ConversationExecutionCard.test.tsx`、`conversationExecutionCardModel.test.ts`、`agentCapabilitiesRemediation.test.ts`、`mcpSettingsShared.test.ts`
-  - Desktop Preload Bridge（5/5）：`renderer-platform-bridge.test.mjs`
-- 未执行项：桌面 Electron / 独立 Chromium 交互 E2E（本次未启动图形化浏览器进程，已完成静态挂载契约、状态模型、布局让位与运行时单测验证）。
+- 单元测试（全部通过）：
+  - Services & Shared（6/6）：`codexAgentImport.test.ts`、`subagentSpeed.test.ts`、`requestSessionSubagents` 等
+  - CLI Core & Bootstrap（47/47）：`apps/lcode-cli/packages/core/src/subagent/*.test.ts`（36/36）、`subagents.role-roster.test.ts`、`subagent-capabilities.test.ts`、`subagent-speed.test.ts`、`subagent-workspace.test.ts`、`subagent-hydration-seed.test.ts`、`subagent-wave-projection.test.ts`
+  - UI Timeline & Settings（29/29）：`ConversationRoleTeamSection.test.ts`（含 `useSubagentsContextStore` 宿主机桶隔离与失败回滚/本地全桶刷新）、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`ConversationExecutionCard.test.tsx`、`conversationExecutionCardModel.test.ts`、`agentCapabilitiesRemediation.test.ts`、`mcpSettingsShared.test.ts`
+  - Release Inputs & Desktop Preload Bridge（27/27）：`verify-release-inputs.test.mjs`、`notice-artifacts.test.mjs`、`renderer-platform-bridge.test.mjs`
+- 未执行项：桌面 Electron / 独立 Chromium 交互 E2E（本次未启动图形化浏览器进程，已完成静态挂载契约、状态模型、多窗格存储同步、运行时热读与单测验证）。
