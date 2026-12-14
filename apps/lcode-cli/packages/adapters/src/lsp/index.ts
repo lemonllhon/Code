@@ -12,7 +12,12 @@ import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LspError } from "./documents.js";
 import { resolveServerProjectRoot } from "./project-root.js";
-import { SLOT_LIMITS } from "./slot-context.js";
+import {
+  SLOT_LIMITS,
+  assertTargetFileUnchanged,
+  buildBatchBaseReadRequest,
+  type SlotCompletion,
+} from "./slot-context.js";
 import { lspBusyError, lspUnavailableError, ServerSlot, type EvictReason } from "./server-slot.js";
 import { isManifestPath } from "./workspace-watcher.js";
 import { relativeWithinWatchRoot } from "./workspace-watch-paths.js";
@@ -21,6 +26,17 @@ const GIB = 1024 * 1024 * 1024;
 const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
 const changed = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+
+// 仅在本机适配器内部移交校验能力，不能把源码、连接或闭包放入 LspResult 或遥测。
+export interface DeliveryCheck {
+  verifySource(): Promise<void>;
+  isCurrent(): boolean;
+  release(): void;
+}
+
+export interface LocalQueryOptions extends LspQueryOptions {
+  onDelivery?: (check: DeliveryCheck) => void;
+}
 
 export interface LspSlotLimits {
   maxServers: number;
@@ -94,6 +110,7 @@ export function createLspManager(
     trustedRoot: string | undefined;
     invalidatedReason: undefined | "shell" | "explicit";
     cargoLookup?: Promise<string>;
+    delivering?: boolean;
   };
   const pendingResolutions = new Set<Admission>();
   const matchesTargetRoot = (
@@ -129,8 +146,12 @@ export function createLspManager(
       LspQuery | LspBatchQuery,
       "workspaceRoot" | "filePath" | "workspaceIdentity" | "remoteSessionId"
     >,
-    options: LspQueryOptions | undefined,
-    run: (slot: ServerSlot, serverId: string) => Promise<T>,
+    options: LocalQueryOptions | undefined,
+    run: (
+      slot: ServerSlot,
+      serverId: string,
+      onSettled: (completion: SlotCompletion) => void,
+    ) => Promise<T>,
   ): Promise<T> {
     stopped.signal.throwIfAborted();
     const root = resolve(request.workspaceRoot);
@@ -145,12 +166,50 @@ export function createLspManager(
       ? AbortSignal.any([options.signal, stopped.signal])
       : stopped.signal;
     const pending: Admission = { root, trustedRoot, invalidatedReason: undefined };
+    // 槽内执行期间由槽位处理失效与重试。结算后同步接回原登记，覆盖 Live 的异步授权复核，
+    // 即使一次性槽已被释放也不能丢失通知。复核不占用槽位，撤权关闭不会等待自身。
+    const enter = (slot: ServerSlot) =>
+      run(slot, server.id, ({ meta, source, settledGeneration }) => {
+        if (options?.onDelivery) {
+          const valid = slot.deliveryGuard(settledGeneration);
+          pending.delivering = true;
+          pendingResolutions.add(pending);
+          options.onDelivery({
+            verifySource: () =>
+              assertTargetFileUnchanged(
+                pending,
+                buildBatchBaseReadRequest(request),
+                source,
+                signal,
+              ),
+            isCurrent: () => !pending.invalidatedReason && valid() && !signal.aborted,
+            release: () => {
+              pendingResolutions.delete(pending);
+            },
+          });
+        }
+        options?.onMeta?.(meta);
+      });
     pendingResolutions.add(pending);
     try {
-      for (let attempt = 0; ; attempt++) {
+      let retriedShell = false;
+      let serverRoot: string | undefined;
+      for (;;) {
         signal.throwIfAborted();
-        let serverRoot = root;
-        if (slotServer.projectRootMode) {
+        if (pending.invalidatedReason) {
+          if (
+            pending.invalidatedReason !== "shell" ||
+            retriedShell ||
+            limits?.hasActiveWrites?.(root)
+          )
+            throw changed();
+          pending.invalidatedReason = undefined;
+          retriedShell = true;
+          serverRoot = undefined;
+        }
+        if (trustedRootFor && trustedRootFor(root) !== trustedRoot)
+          throw new LspError("permission_denied", "The workspace root changed during navigation.");
+        if (!serverRoot && slotServer.projectRootMode) {
           if (
             slotServer.cargoPath &&
             [...pendingResolutions].filter((p) => p.cargoLookup).length >=
@@ -167,7 +226,9 @@ export function createLspManager(
           if (slotServer.cargoPath) pending.cargoLookup = lookup;
           serverRoot = await lookup;
           pending.cargoLookup = undefined;
+          continue;
         }
+        serverRoot ??= root;
         const key = JSON.stringify([
           request.workspaceIdentity?.trim() || root,
           root,
@@ -175,64 +236,43 @@ export function createLspManager(
           request.remoteSessionId,
           slotKey,
         ]);
-        for (;;) {
-          signal.throwIfAborted();
-          if (pending.invalidatedReason) {
-            if (
-              pending.invalidatedReason !== "shell" ||
-              attempt !== 0 ||
-              limits?.hasActiveWrites?.(root)
-            )
-              throw changed();
-            pending.invalidatedReason = undefined;
-            break;
-          }
-          if (trustedRootFor && trustedRootFor(root) !== trustedRoot)
-            throw new LspError(
-              "permission_denied",
-              "The workspace root changed during navigation.",
-            );
-          // 目录联接改向后逻辑键可能不变，但旧槽仍绑定原规范根，不能修改或复用它的授权。
-          const stale =
-            trustedRoot &&
-            [...slots].find(
-              ([, slot]) => !relative(root, slot.root) && slot.trustedRoot !== trustedRoot,
-            );
-          if (stale) {
-            await remove(stale[0], stale[1], "invalidated");
-            continue;
-          }
-          const current = slots.get(key);
-          if (current?.stoppedAccepting) {
-            await remove(key, current);
-            continue;
-          }
-          if (current) return run(current, server.id);
-          const victim = capacityVictim(slotServer);
-          if (victim) {
-            await remove(victim[0], victim[1], "capacity");
-            continue;
-          }
-          const slot = new ServerSlot(
-            slotServer,
-            root,
-            serverRoot,
-            trustedRoot,
-            (reason) => {
-              void remove(key, slot, reason).catch((_evictIgnored) => {
-                // 槽位异步淘汰时的关闭异常由下一次请求或 manager.close 统一收口。
-              });
-            },
-            underPressure,
-            onLspConnection,
-            onStderr,
-            onLifecycleEvent,
-            limits?.hasActiveWrites,
+        // 目录联接改向后逻辑键可能不变，但旧槽仍绑定原规范根，不能修改或复用它的授权。
+        const stale =
+          trustedRoot &&
+          [...slots].find(
+            ([, slot]) => !relative(root, slot.root) && slot.trustedRoot !== trustedRoot,
           );
-          slots.set(key, slot);
-          // 必须在同一微任务同步进入 slot.query/queryBatch 捕获 generation，避免与紧随其后的 invalidate 产生竞态。
-          return run(slot, server.id);
+        const current = slots.get(key);
+        if (stale) await remove(stale[0], stale[1], "invalidated");
+        else if (current?.stoppedAccepting) await remove(key, current);
+        else if (current) return enter(current);
+        else {
+          const victim = capacityVictim(slotServer);
+          if (!victim) {
+            const slot = new ServerSlot(
+              slotServer,
+              root,
+              serverRoot,
+              trustedRoot,
+              (reason) => {
+                void remove(key, slot, reason).catch((_evictIgnored) => {
+                  // 槽位异步淘汰时的关闭异常由下一次请求或 manager.close 统一收口。
+                });
+              },
+              underPressure,
+              onLspConnection,
+              onStderr,
+              onLifecycleEvent,
+              limits?.hasActiveWrites,
+            );
+            slots.set(key, slot);
+            // 必须在同一微任务同步进入 slot.query/queryBatch 捕获 generation，避免与紧随其后的 invalidate 产生竞态。
+            return enter(slot);
+          }
+          await remove(victim[0], victim[1], "capacity");
         }
+        // 等待释放时旧监视器已经停止，外部新增清单不会通知管理器。入槽前必须从磁盘重算根和键。
+        serverRoot = undefined;
       }
     } finally {
       pendingResolutions.delete(pending);
@@ -241,13 +281,13 @@ export function createLspManager(
 
   return {
     query(request, options) {
-      return dispatchSlot(request, options, (slot, serverId) =>
-        slot.query(request, options?.signal, serverId, options?.onMeta),
+      return dispatchSlot(request, options, (slot, serverId, onSettled) =>
+        slot.query(request, options?.signal, serverId, onSettled),
       );
     },
     queryBatch(request, options) {
-      return dispatchSlot(request, options, (slot, serverId) =>
-        slot.queryBatch(request, options?.signal, serverId, options?.onMeta),
+      return dispatchSlot(request, options, (slot, serverId, onSettled) =>
+        slot.queryBatch(request, options?.signal, serverId, onSettled),
       );
     },
     invalidate(workspaceRoot, reason = "explicit") {
@@ -292,7 +332,7 @@ export function createLspManager(
             hitsPending = true;
             break;
           }
-          hitsPending = invalidated;
+          hitsPending = pending.delivering || invalidated;
         }
         if (hitsPending) {
           pending.invalidatedReason =

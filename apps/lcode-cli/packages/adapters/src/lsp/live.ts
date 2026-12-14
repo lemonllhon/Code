@@ -1,4 +1,7 @@
+import type { LspQueryOptions, LspQueryExecutionMeta } from "@lcode/contracts";
 import type { UserLspManager } from "./discovery.js";
+import type { DeliveryCheck, LocalQueryOptions } from "./index.js";
+import { lspChangedError } from "./cursor-position.js";
 import { LspError } from "./documents.js";
 
 interface UserPolicy {
@@ -56,6 +59,48 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
     return tail;
   }
 
+  async function runAuthorized<T>(
+    options: LspQueryOptions | undefined,
+    run: (manager: UserLspManager, local: LocalQueryOptions) => Promise<T>,
+  ): Promise<T> {
+    options?.signal?.throwIfAborted();
+    await refresh();
+    options?.signal?.throwIfAborted();
+    const generation = active();
+    if (!generation) throw unavailable();
+    const revoked = generation.controller.signal;
+    const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
+    let delivery: DeliveryCheck | undefined;
+    let meta: LspQueryExecutionMeta | undefined;
+    try {
+      const result = await run(generation.manager, {
+        ...options,
+        signal,
+        onDelivery: (check) => {
+          delivery = check;
+        },
+        onMeta: (value) => {
+          meta = value;
+        },
+      });
+      // 配置不变并不意味着语义结果仍然有效。最终读盘之后同步裁决，失败不能上报成功统计。
+      signal.throwIfAborted();
+      await refresh();
+      signal.throwIfAborted();
+      if (delivery) {
+        if (!delivery.isCurrent()) throw lspChangedError();
+        await delivery.verifySource();
+        signal.throwIfAborted();
+        if (!delivery.isCurrent()) throw lspChangedError();
+      }
+      if (active() !== generation) throw unavailable();
+      if (meta) options?.onMeta?.(meta);
+      return result;
+    } finally {
+      delivery?.release();
+    }
+  }
+
   return {
     refresh,
     availableFor(root) {
@@ -65,40 +110,13 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
     extensionsFor: (root) => active()?.manager.extensionsFor(root) ?? [],
     invalidate: (root, reason) => active()?.manager.invalidate(root, reason),
     notifyFilesChanged: (paths, root) => active()?.manager.notifyFilesChanged?.(paths, root),
-    async query(request, options) {
-      options?.signal?.throwIfAborted();
-      await refresh();
-      options?.signal?.throwIfAborted();
-      const generation = active();
-      if (!generation) throw unavailable();
-      const revoked = generation.controller.signal;
-      const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
-      const result = await generation.manager.query(request, { ...options, signal });
-      // 文件可能在服务器运行期间被改写；即使无人触发下一轮也不能交付已撤销的结果。
-      signal.throwIfAborted();
-      await refresh();
-      signal.throwIfAborted();
-      if (active() !== generation) throw unavailable();
-      return result;
-    },
-    async queryBatch(request, options) {
-      options?.signal?.throwIfAborted();
-      await refresh();
-      options?.signal?.throwIfAborted();
-      const generation = active();
-      if (!generation) throw unavailable();
-      const revoked = generation.controller.signal;
-      const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
-      const runBatch = generation.manager.queryBatch;
-      if (!runBatch) throw unavailable();
-      const result = await runBatch(request, { ...options, signal });
-      // 与单查保持同一撤销一致性：批量执行期间授权变化时绝不交付已撤销结果。
-      signal.throwIfAborted();
-      await refresh();
-      signal.throwIfAborted();
-      if (active() !== generation) throw unavailable();
-      return result;
-    },
+    query: (request, options) =>
+      runAuthorized(options, (manager, local) => manager.query(request, local)),
+    queryBatch: (request, options) =>
+      runAuthorized(options, (manager, local) => {
+        if (!manager.queryBatch) throw unavailable();
+        return manager.queryBatch(request, local);
+      }),
     close() {
       closed = true;
       current?.controller.abort(unavailable());

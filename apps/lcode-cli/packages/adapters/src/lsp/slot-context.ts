@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   LspBatchItemOutcome,
   LspBatchQuery,
@@ -77,10 +78,19 @@ type SlotJobBase = {
   abort: () => void;
 };
 
-export interface SingleSlotRunResult {
-  result: LspResult;
+export function hashSource(text: string) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+export interface SlotCompletion {
   meta: LspQueryExecutionMeta;
   settledGeneration: number;
+  // 复核授权可能排队，不能让每个等待者滞留整份源码。
+  source: { uri: string; hash: string };
+}
+
+export interface SingleSlotRunResult extends SlotCompletion {
+  result: LspResult;
 }
 
 export type SlotFlight = {
@@ -89,10 +99,48 @@ export type SlotFlight = {
   waiters: number;
 };
 
-export interface BatchSlotRunResult {
+// 每个合并等待者都有自己的取消和交付检查，不能让一个等待者的撤销取消其余查询。
+export function joinSlotFlight(
+  flight: SlotFlight,
+  signal: AbortSignal | undefined,
+  release: () => void,
+  deliver: (value: SingleSlotRunResult) => LspResult,
+): Promise<LspResult> {
+  flight.waiters++;
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = () => {
+      if (done) return false;
+      done = true;
+      signal?.removeEventListener("abort", abort);
+      flight.waiters--;
+      release();
+      return true;
+    };
+    const abort = () => {
+      if (!finish()) return;
+      if (!flight.waiters) flight.controller.abort(signal?.reason);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    flight.promise.then(
+      (value) => {
+        if (!finish()) return;
+        try {
+          resolve(deliver(value));
+        } catch (error) {
+          reject(error);
+        }
+      },
+      (error) => {
+        if (finish()) reject(error);
+      },
+    );
+  });
+}
+
+export interface BatchSlotRunResult extends SlotCompletion {
   outcomes: LspBatchItemOutcome[];
-  meta: LspQueryExecutionMeta;
-  settledGeneration: number;
 }
 
 export type SingleJob = SlotJobBase & {
@@ -176,12 +224,12 @@ export interface BatchSlotContext {
 
 /** 仅复核目标文件磁盘内容与规范 URI 未变；供复用连接在依赖监视事件晚到时判断是否允许安全重试。 */
 export async function assertTargetFileUnchanged(
-  slot: BatchSlotContext,
+  slot: Pick<BatchSlotContext, "trustedRoot">,
   request: Pick<
     LspQuery,
     "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
   >,
-  source: Awaited<ReturnType<typeof readSource>>,
+  source: QueuedSourceSnapshot | SlotCompletion["source"],
   signal: AbortSignal,
 ) {
   const latest = await readSource(request, signal, slot.trustedRoot).catch(() => {
@@ -189,7 +237,9 @@ export async function assertTargetFileUnchanged(
     throw lspChangedError();
   });
   signal.throwIfAborted();
-  if (latest.uri !== source.uri || latest.text !== source.text) throw lspChangedError();
+  if (latest.uri !== source.uri) throw lspChangedError();
+  if ("hash" in source ? hashSource(latest.text) !== source.hash : latest.text !== source.text)
+    throw lspChangedError();
 }
 
 export function captureQueuedSourceSnapshot(

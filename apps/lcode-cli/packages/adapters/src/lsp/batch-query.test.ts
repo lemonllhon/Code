@@ -235,6 +235,62 @@ test("queryBatch spawns reuse:false server only once for all items and emits std
   assert.match(stderrEvent.stderr, /simulated fatal stderr/);
 });
 
+test("live final authorization still fences an already released one-shot slot", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-live-release-")));
+  const entry = join(root, "fixture.cjs");
+  const filePath = join(root, "sample.ts");
+  let released = false;
+  let metaCalls = 0;
+  const manager = createLspManager(
+    [
+      {
+        id: "oneshot",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+        reuse: false,
+      },
+    ],
+    undefined,
+    undefined,
+    () => () => {
+      released = true;
+    },
+  );
+  let change: () => Promise<void>;
+  const live = createLiveLsp(async () => {
+    if (released) {
+      released = false;
+      await change();
+    }
+    return {
+      revision: "initial",
+      load: async () => ({ ...manager, extensionsFor: () => [".ts"] }),
+    };
+  });
+  t.after(async () => {
+    await live.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  await writeFile(entry, batchFixture);
+  await writeFile(filePath, "const a = 1;");
+  const item = { operation: "hover" as const, position: { line: 0, character: 6 } };
+  const target = { workspaceRoot: root, filePath };
+  const options = { onMeta: () => metaCalls++ };
+  change = async () => {
+    live.notifyFilesChanged?.([join(root, "dependency.ts")]);
+  };
+  await assert.rejects(live.query({ ...target, ...item }, options), { code: "source_changed" });
+  change = () => writeFile(filePath, "const a = 2;");
+  await assert.rejects(live.queryBatch!({ ...target, items: [item] }, options), {
+    code: "source_changed",
+  });
+  assert.equal(metaCalls, 0);
+  change = async () => {};
+  assert.equal((await live.query({ ...target, ...item }, options)).status, "ok");
+  assert.equal(metaCalls, 1);
+});
+
 test("reuse:false disconnect rejects explicit invalidation and external target edits", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-batch-gen-")));
   const entry = join(root, "fixture.cjs");

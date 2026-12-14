@@ -27,9 +27,10 @@ LSP 单文件请求 → 权限和成员路由 → 管理器有界队列 → 文�
 - 槽位准入时序（不新增授权、协议或持久化，桌面和手机只接收最终结果）：
   ```text
   逻辑根 + 当前规范授权根 → LspManager 登记在途请求 → 解析工程根 → 等待旧槽释放
-    → 检查取消、失效和规范根 → 同步入槽捕获代次 → ServerSlot 读取并复核原文件
+    → 检查取消、失效和规范根 → 若等待过释放，重新按磁盘定位工程根并重算槽键
+    → 同步入槽捕获代次 → ServerSlot 读取并复核原文件 → [Live 最终复核](lsp-live.md)
   ```
-  已授权联接从 A 改向已授权 B 后，同一逻辑根的旧槽必须释放，新查询以 B 的授权重新准入；等待期间的改向不能沿用旧授权。未授权目标仍拒绝，工作区身份、远端会话及其他逻辑根的分区不变。
+  已授权联接从 A 改向已授权 B 后，同一逻辑根的旧槽必须释放，新查询以 B 的授权重新准入；等待期间的改向不能沿用旧授权。单查和批查在容量淘汰、旧授权槽退役和等待关闭后都不能复用等待前的工程根，即使没有收到文件事件。释放后再定位不消耗或重置 Shell 软重试预算。验收：旧槽退出时仅在磁盘新增内层 `go.work`，第一次查询即使用内层依赖。未授权目标仍拒绝，工作区身份、远端会话及其他逻辑根的分区不变。
 - `LspManager` 独占 stdio、实例池和文档版本。按需初始化，同实例串行，读当前磁盘、临时打开、请求、关闭文档；声明 `workspace.didChangeWatchedFiles` 并在经实测具备内核即时单句柄递归监视的平台（Windows `ReadDirectoryChangesW`；macOS `FSEvents` 存在合批延迟且未真机实测，Linux 无单句柄递归监视，二者维持保守单次策略）为需监视的复用槽位挂载轻量无保活监视器：
   - 通用忽略表仅排除确定非业务源码的 VCS/工具内部目录（`.git`/`.lcode`/`.idea`，且仅按目录段匹配不误杀同名末级文件），各语言专属依赖与构建缓存目录按服务实际范围精确配置（例如 `typescript`/`react`/`vue` 排除 `.next`/`.turbo`/`node_modules` 并启用 `watchNodeModulesTypes: true`，跳过 `node_modules/.cache` 同时监听类型声明、包元数据、源码入口 `.{ts,tsx,mts,cts,js,mjs,cjs,vue}` 与包目录整目录迁入/移出/替换事件触发整槽失效，启动快照跳过 `node_modules`；`phpantom` 移除无锚点 `vendor` 忽略，按位置/清单精确识别 Composer 依赖目录——工作区根 `vendor/`、同级含 `composer.json` 的 `vendor/` 或根 `composer.json` 声明的自定义 `config.vendor-dir`——在快照跳过但监听其中 `.php`/`.phtml`/`.stub`/`composer.json`/`installed.json`/`autoload*.php` 与目录替换触发整槽失效，若 `composer.json` 声明越出工作区根的本地 `path` 仓库则保守关闭复用，而普通业务目录如 `src/vendor/` 完整纳入快照与热同步；`clangd` 使用锚定到工程根的多段排除 `<serverRoot>/.cache/clangd/` 替代宽泛 `.cache`，确保 `.cache/compile_commands.json`、生成头文件及 `.cache/` 子工程不被误忽略；`gopls` 在源码快照超限或不完整时按[依赖监视规则](lsp-dependency-coverage.md)保守重建，将忽略目录内可能嵌入的 `.go` 及非构建 `.go` 嵌入文件如 `_*.go`/`.hidden.go`/`testdata/**/*.go`/`_*/**/*.go`/`.*/**/*.go` 及工作区内非 VCS 嵌入资源的增删重命名纳入结构失效，跟踪已知源码以区分 `FileChangeType.Created (1)`，并在连接重启/停止时清空 `selfNotified` 避免 300ms 窗口吞事件；`csharp-ls` 仅忽略 `obj`/`bin`；`rust-analyzer` 忽略 `target`；`basedpyright` 忽略 `__pycache__`/`.venv`/`venv`）；Vue 桥接服务对 TS Session 实际解析到的 `node_modules` 类型与源码入口同样登记内存 `stamp`；`Edit`/`Write` 主动调用 `notifyFilesChanged(paths)` 时不因构建目录名跳过匹配源码/清单文件；
   - 工程根与监视根分离：当 `projectRootMode` 将语言服务器启动在子模块目录（如 `project/app/go.mod`）时，文件监视器仍覆盖整个授权工作区根（`project/`），使同工作区内的兄弟本地替换模块（`replace => ../lib`）变更能正常热同步；检查外部替换时同步解析所选 `go.work` 的全部 `use` 子模块目录及其 `go.mod`（兼容空格、制表符与单行/块级括号语法，按各清单所在目录解析目标路径），若工作区内无 `go.work` 还须以只读 `lstat` 检查授权工作区上层祖先是否存在 `go.work`，凡存在越出授权工作区根的本地 `replace`/`use`、上层越界 `go.work`，或清单大小/模块数超过上限、无法完整读取时，一律保守关闭复用并在每次查询后释放；

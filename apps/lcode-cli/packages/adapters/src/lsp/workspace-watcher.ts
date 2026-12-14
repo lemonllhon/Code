@@ -107,6 +107,11 @@ export class SlotFileChangeTracker {
     return true;
   }
 
+  // 空闲时源码变更只入热同步队列，不推进槽位代次；等待授权的结果也需识别这些事件。
+  get revision() {
+    return this.seq;
+  }
+
   hasExternalDependencyRisk(): boolean {
     return this.externalDependencyRisk;
   }
@@ -140,6 +145,7 @@ export class SlotFileChangeTracker {
   private queueDirCheck(absPath: string) {
     const key = normalizeWatchPath(absPath);
     if (this.pendingDirChecks.has(key)) return;
+    this.seq++;
     this.pendingDirChecks.set(key, resolve(absPath));
     if (this.pendingDirChecks.size > MAX_PENDING_DIR_CHECKS) {
       this.pendingDirChecks.clear();

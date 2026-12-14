@@ -4,7 +4,6 @@ import type {
   LspConnectionObserver,
   LspLifecycleObserver,
   LspQuery,
-  LspQueryExecutionMeta,
 } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import {
@@ -26,10 +25,12 @@ import {
   enqueueBatchSlotJob,
   enqueueSingleSlotJob,
   flightKey,
+  joinSlotFlight,
   SLOT_LIMITS,
   type BatchSlotRunResult,
   type EvictReason,
   type SingleSlotRunResult,
+  type SlotCompletion,
   type SlotFlight,
   type SlotJob,
 } from "./slot-context.js";
@@ -100,7 +101,7 @@ export class ServerSlot {
     request: LspQuery,
     external?: AbortSignal,
     serverId = this.server.id,
-    onMeta?: (meta: LspQueryExecutionMeta) => void,
+    onSettled?: (completion: SlotCompletion) => void,
   ): Promise<LspResult> {
     external?.throwIfAborted();
     if (this.waiterCount >= SLOT_LIMITS.maxWaiting + 1) return Promise.reject(lspBusyError());
@@ -113,46 +114,28 @@ export class ServerSlot {
       this.flights.set(key, flight);
     }
     const active = flight;
-    active.waiters++;
     this.waiterCount++;
     const generation = this.generation;
-    return new Promise((resolve, reject) => {
-      let done = false;
-      const finish = () => {
-        if (done) return false;
-        done = true;
-        external?.removeEventListener("abort", abort);
+    return joinSlotFlight(
+      active,
+      external,
+      () => {
         this.waiterCount--;
-        if (--active.waiters === 0 && this.flights.get(key) === active) this.flights.delete(key);
-        return true;
-      };
-      const abort = () => {
-        if (!finish()) return;
-        if (!active.waiters) active.controller.abort(external?.reason);
-        reject(external?.reason);
-      };
-      external?.addEventListener("abort", abort, { once: true });
-      active.promise.then(
-        ({ result, meta, settledGeneration }) => {
-          if (!finish()) return;
-          if (this.isResultStale(generation, settledGeneration)) reject(lspChangedError());
-          else {
-            onMeta?.(meta);
-            resolve(structuredClone(result));
-          }
-        },
-        (error) => {
-          if (finish()) reject(error);
-        },
-      );
-    });
+        if (!active.waiters && this.flights.get(key) === active) this.flights.delete(key);
+      },
+      (completion) => {
+        if (this.isResultStale(generation, completion.settledGeneration)) throw lspChangedError();
+        onSettled?.(completion);
+        return structuredClone(completion.result);
+      },
+    );
   }
 
   queryBatch(
     request: LspBatchQuery,
     external?: AbortSignal,
     serverId = this.server.id,
-    onMeta?: (meta: LspQueryExecutionMeta) => void,
+    onSettled?: (completion: SlotCompletion) => void,
   ): Promise<LspBatchItemOutcome[]> {
     external?.throwIfAborted();
     if (
@@ -182,12 +165,13 @@ export class ServerSlot {
           signal,
           expectedGeneration: generation,
           queuedSource,
-          resolve: ({ outcomes, meta, settledGeneration }) => {
+          resolve: (completion) => {
             if (!release()) return;
-            if (this.isResultStale(generation, settledGeneration)) reject(lspChangedError());
+            if (this.isResultStale(generation, completion.settledGeneration))
+              reject(lspChangedError());
             else {
-              onMeta?.(meta);
-              resolve(outcomes);
+              onSettled?.(completion);
+              resolve(completion.outcomes);
             }
           },
           reject: (error) => {
@@ -279,6 +263,11 @@ export class ServerSlot {
         this.pump();
       },
     );
+  }
+
+  deliveryGuard(generation: number) {
+    const revision = this.changes.revision;
+    return () => this.generation === generation && this.changes.revision === revision;
   }
 
   private isResultStale(expectedGen: number, settledGen: number) {

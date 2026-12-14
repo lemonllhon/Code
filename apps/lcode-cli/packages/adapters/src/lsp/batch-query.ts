@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import type { LspBatchItemOutcome, LspBatchQuery, LspQuery } from "@lcode/contracts";
 import type { LanguageConnection } from "./connection.js";
@@ -17,6 +16,7 @@ import type { InstalledLspServer } from "./server.js";
 import {
   alignSoftGeneration,
   buildBatchBaseReadRequest,
+  hashSource,
   prepareSlotRun,
   validateSource,
   type BatchSlotContext,
@@ -223,13 +223,15 @@ export async function runSingleOnSlot(
       );
       if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
       await validateSource(slot, request, source, generation, signal);
+      const sourceHash = hashSource(source.text);
       return {
-        result: { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") },
+        result: { ...output, sourceHash },
         meta: {
           serverId,
           reused: reused && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
           batchMode: "single",
         },
+        source: { uri: source.uri, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {
@@ -294,7 +296,7 @@ export async function runBatchOnSlot(
       primary.explicitCharacter,
     );
   }
-  const sourceHash = createHash("sha256").update(source.text).digest("hex");
+  const sourceHash = hashSource(source.text);
   let initiallyReused = slot.hasConnection();
   for (;;) {
     // 每次尝试独占结果表；重试必须丢弃旧代的所有结果，不能按剩余索引拼接。
@@ -350,6 +352,7 @@ export async function runBatchOnSlot(
           reused: initiallyReused && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
           batchMode: "shared-open",
         },
+        source: { uri: source.uri, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {
