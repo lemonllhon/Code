@@ -55,12 +55,8 @@ export function parseSubagentMarkdown(
 
   const name = scalarString(frontmatter.name);
   const description = scalarString(frontmatter.description)?.replace(/\\n/gu, "\n");
-  if (!name) {
-    return missingRequiredDiagnostic("name", input.path);
-  }
-  if (!description) {
-    return missingRequiredDiagnostic("description", input.path);
-  }
+  if (!name) return missingRequiredDiagnostic("name", input.path);
+  if (!description) return missingRequiredDiagnostic("description", input.path);
 
   const source = input.scope === "built-in" ? "built-in" : "user";
   const modelSelection = parseSubagentMarkdownSelection(frontmatter);
@@ -118,6 +114,9 @@ export function serializeSubagentMarkdown(config: SubAgentConfig): string {
   appendList(frontmatterLines, "skills", config.skills);
   appendScalar(frontmatterLines, "permissionMode", config.permissionMode);
   if (config.maxTurns !== undefined) {
+    if (!Number.isInteger(config.maxTurns) || config.maxTurns < 1) {
+      throw new Error("maxTurns must be a positive integer");
+    }
     frontmatterLines.push(`maxTurns: ${config.maxTurns}`);
   }
   if (config.background !== undefined) {
@@ -269,11 +268,12 @@ function splitTopLevelList(value: string): string[] {
 }
 
 function unquoteScalar(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
+  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+    const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
+    return value.slice(1, -1).replace(/\\(["\\nrt])/gu, (_m, c: string) => escapes[c] ?? c);
+  }
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+    return value.slice(1, -1).replace(/''/gu, "'");
   }
   return value;
 }
@@ -300,19 +300,21 @@ function normalizeEnum<T extends string>(value: unknown, valid: Set<T>): T | und
 function parseOptionalBoolean(value: unknown): boolean | undefined {
   if (typeof value === "boolean") return value;
   if (typeof value === "string") {
-    if (value.toLowerCase() === "true") return true;
-    if (value.toLowerCase() === "false") return false;
+    const normalized = value.toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
   }
   return undefined;
 }
 
 function normalizePositiveInteger(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
-  if (typeof value === "string" && /^\d+$/u.test(value)) {
-    const parsed = Number(value);
-    return parsed > 0 ? parsed : undefined;
-  }
-  return undefined;
+  const num =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/u.test(value)
+        ? Number(value)
+        : NaN;
+  return Number.isInteger(num) && num > 0 ? num : undefined;
 }
 
 function parseStringList(value: unknown): string[] | undefined {
@@ -321,13 +323,14 @@ function parseStringList(value: unknown): string[] | undefined {
       value.filter((item): item is string => typeof item === "string").map((item) => item.trim()),
     );
   }
-  if (typeof value !== "string") return undefined;
-  return nonEmptyList(
-    value
-      .split(/[,\s]+/u)
-      .map((item) => item.trim())
-      .filter(Boolean),
-  );
+  return typeof value === "string"
+    ? nonEmptyList(
+        value
+          .split(/[,\s]+/u)
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )
+    : undefined;
 }
 
 function parseToolSpecList(value: unknown): string[] | undefined {
@@ -379,27 +382,23 @@ function appendUnknownList(
   values: readonly unknown[] | undefined,
 ): void {
   if (!values || values.length === 0) return;
-  if (isStringArray(values)) {
+  if (values.every((value): value is string => typeof value === "string")) {
     appendList(lines, key, values);
     return;
   }
-  // GUI 当前还没有 mcpServers 的结构化表单，但保存会重写整个
-  // frontmatter；对象数组必须按 YAML 结构写回，避免编辑其他字段时清空 MCP 配置。
-  const serialized = stringifyYaml({ [key]: values }, { lineWidth: 0 }).trimEnd();
-  lines.push(...serialized.split("\n"));
-}
-
-function isStringArray(values: readonly unknown[]): values is readonly string[] {
-  return values.every((value) => typeof value === "string");
+  // 对象数组按 YAML 结构写回，避免 GUI 保存其他字段时丢失 mcpServers，并拦截独立 `---` 行破坏 frontmatter。
+  const serializedLines = stringifyYaml({ [key]: values }, { lineWidth: 0 })
+    .trimEnd()
+    .split("\n");
+  if (serializedLines.some((line) => line.trim() === "---")) {
+    throw new Error(`Frontmatter field "${key}" cannot contain a standalone "---" line`);
+  }
+  lines.push(...serializedLines);
 }
 
 function formatYamlScalar(value: string): string {
-  // `*` 和包含 `: ` 的工具 pattern 在 YAML plain scalar 中会被当作
-  // alias/map，必须 quote 后再写入，保证保存出的 Markdown 可被 parser 重新读取。
-  if (isSafePlainYamlScalar(value)) {
-    return value;
-  }
-  return `"${escapeYamlString(value)}"`;
+  // `*` 和 `: ` 在 YAML plain scalar 中会被当作 alias/map，必须 quote 保证可重读。
+  return isSafePlainYamlScalar(value) ? value : `"${escapeYamlString(value)}"`;
 }
 
 function isSafePlainYamlScalar(value: string): boolean {

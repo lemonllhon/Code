@@ -2,8 +2,6 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.roles": "角色",
   "chat.statusPanel.standbyRoles": "待命角色",
   "chat.statusPanel.autoDelegation": "自动分工",
-  "chat.statusPanel.autoDelegationOn": "已开启自动分工",
-  "chat.statusPanel.autoDelegationOff": "已关闭自动分工（单智能体）",
   "chat.statusPanel.autoDelegationHintOn":
     "开启时，多模块可并行任务会自动委派给匹配的专业角色，默认继承当前模型与思考深度。",
   "chat.statusPanel.autoDelegationHintOff":
@@ -12,8 +10,14 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.roleActive": "运行中",
   "chat.statusPanel.activeRolesBadge": "{count} 活跃",
   "chat.statusPanel.roleDragHint": "点击 @点名，鼠标拖动可调整位置",
+  "chat.statusPanel.roleDragPausedHint": "点击 @点名（运行中暂不调整顺序）",
+  "chat.statusPanel.roleTooltipWithDescription": "@{name} · {description}（{hint}）",
+  "chat.statusPanel.roleTooltip": "@{name} · {hint}",
   "chat.statusPanel.rolesReadyMini": "{count} 角色就绪",
   "chat.statusPanel.rolesReadyAutoMini": "{count} 角色 · 自动分工",
+  "chat.statusPanel.rolesLoadingHint": "正在加载专业角色…",
+  "chat.statusPanel.rolesLoadErrorHint": "加载角色列表失败",
+  "chat.statusPanel.rolesRetry": "重试",
   "chat.statusPanel.rolesEmptyHint":
     "在设置中启用内置研发专业角色或新建自定义角色，即可开启自动分工与点名委派。",
   "chat.statusPanel.configureRoles": "配置专业角色",
@@ -29,6 +33,12 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.roleTeam.importRoles": "导入角色",
   "settings.subagents.roleTeam.exportRoles": "导出角色",
   "settings.subagents.roleTeam.customizeBuiltIn": "自定义副本（覆写内置）",
+  "settings.subagents.roleTeam.overridesBuiltIn": "已覆写内置",
+  "settings.subagents.roleTeam.willOverrideBuiltIn": "将覆写内置",
+  "settings.subagents.roleTeam.restoreBuiltIn": "恢复内置默认",
+  "settings.subagents.roleTeam.restoreBuiltInConfirmTitle": "恢复内置角色默认配置？",
+  "settings.subagents.roleTeam.restoreBuiltInConfirmDescription":
+    "将删除自定义副本「{name}」，并自动回落为 LCode 内置增强版角色配置。",
   "settings.subagents.roleTeam.exportDialogTitle": "导出 LCode 角色",
   "settings.subagents.roleTeam.exportDialogDescription":
     "可将内置或自定义的 LCode 角色导出为可移植的 JSON 文件，用于备份或在其他设备/项目中导入。",
@@ -51,6 +61,18 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.nameValidationUnderscore":
     "名称需为 2–50 位字母、数字、连字符（-）或下划线（_）。",
   "settings.subagents.form.model.default": "继承默认",
+  "settings.subagents.model.resetDefault": "恢复默认",
+  "settings.subagents.form.readOnlyLabel": "只读保护（Plan 模式）",
+  "settings.subagents.form.readOnlyDescription":
+    "禁止 Edit/Write/NotebookEdit/ApplyPatch，并在引擎层拦截写盘与破坏性 Shell 命令。",
+  "settings.subagents.form.maxTurnsLabel": "最大轮次预算（可选）",
+  "settings.subagents.form.maxTurnsPlaceholder": "留空使用默认（如 10–18）",
+  "settings.subagents.form.maxTurnsError": "最大轮次需为 1–200 的整数。",
+  "settings.subagents.form.nameDuplicateError": "当前作用域已存在同名角色。",
+  "settings.subagents.form.nameReservedError": "该名称为核心内置保留名，不可使用。",
+  "settings.subagents.form.discardChangesTitle": "放弃未保存的角色修改？",
+  "settings.subagents.form.discardChangesDescription": "当前表单有尚未保存的更改，关闭后将丢失。",
+  "settings.subagents.form.discardChangesConfirm": "放弃更改",
   "settings.subagents.tab.builtIn": "内置角色",
   "settings.subagents.tab.custom": "自定义",
   "settings.subagents.tab.plugin": "插件角色",
@@ -78,8 +100,6 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.roles": "Roles",
   "chat.statusPanel.standbyRoles": "Standby roles",
   "chat.statusPanel.autoDelegation": "Auto delegate",
-  "chat.statusPanel.autoDelegationOn": "Auto delegation enabled",
-  "chat.statusPanel.autoDelegationOff": "Auto delegation off (single-agent)",
   "chat.statusPanel.autoDelegationHintOn":
     "When on, multi-part parallelizable tasks are automatically delegated to matching specialist roles, inheriting the current session model and reasoning level.",
   "chat.statusPanel.autoDelegationHintOff":
@@ -88,8 +108,14 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.roleActive": "Active",
   "chat.statusPanel.activeRolesBadge": "{count} active",
   "chat.statusPanel.roleDragHint": "Click to @mention, drag with mouse to reorder",
+  "chat.statusPanel.roleDragPausedHint": "Click to @mention (reordering paused while active)",
+  "chat.statusPanel.roleTooltipWithDescription": "@{name} · {description} ({hint})",
+  "chat.statusPanel.roleTooltip": "@{name} · {hint}",
   "chat.statusPanel.rolesReadyMini": "{count} roles ready",
   "chat.statusPanel.rolesReadyAutoMini": "{count} roles · Auto",
+  "chat.statusPanel.rolesLoadingHint": "Loading specialist roles…",
+  "chat.statusPanel.rolesLoadErrorHint": "Failed to load roles",
+  "chat.statusPanel.rolesRetry": "Retry",
   "chat.statusPanel.rolesEmptyHint":
     "Enable built-in engineering roles or create custom roles in Settings to use auto-delegation and @mentions.",
   "chat.statusPanel.configureRoles": "Set up specialist roles",
@@ -105,6 +131,12 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.roleTeam.importRoles": "Import roles",
   "settings.subagents.roleTeam.exportRoles": "Export roles",
   "settings.subagents.roleTeam.customizeBuiltIn": "Customize copy (override built-in)",
+  "settings.subagents.roleTeam.overridesBuiltIn": "Overrides built-in",
+  "settings.subagents.roleTeam.willOverrideBuiltIn": "Overrides built-in",
+  "settings.subagents.roleTeam.restoreBuiltIn": "Restore built-in default",
+  "settings.subagents.roleTeam.restoreBuiltInConfirmTitle": "Restore built-in role default?",
+  "settings.subagents.roleTeam.restoreBuiltInConfirmDescription":
+    'This deletes your custom copy "{name}" and restores the built-in enhanced role.',
   "settings.subagents.roleTeam.exportDialogTitle": "Export LCode roles",
   "settings.subagents.roleTeam.exportDialogDescription":
     "Export built-in or custom LCode roles to a portable JSON file for backup or sharing across devices and workspaces.",
@@ -129,6 +161,20 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.nameValidationUnderscore":
     "Name must be 2–50 letters, numbers, hyphens (-), or underscores (_).",
   "settings.subagents.form.model.default": "Inherit default",
+  "settings.subagents.model.resetDefault": "Reset to default",
+  "settings.subagents.form.readOnlyLabel": "Read-only protection (Plan mode)",
+  "settings.subagents.form.readOnlyDescription":
+    "Disallows Edit/Write/NotebookEdit/ApplyPatch and blocks mutating or destructive shell commands in Plan mode.",
+  "settings.subagents.form.maxTurnsLabel": "Max turn budget (optional)",
+  "settings.subagents.form.maxTurnsPlaceholder": "Default if empty (e.g. 10–18)",
+  "settings.subagents.form.maxTurnsError": "Max turns must be an integer between 1 and 200.",
+  "settings.subagents.form.nameDuplicateError":
+    "A role with this name already exists in this scope.",
+  "settings.subagents.form.nameReservedError": "This name is reserved by a core built-in agent.",
+  "settings.subagents.form.discardChangesTitle": "Discard unsaved role changes?",
+  "settings.subagents.form.discardChangesDescription":
+    "You have unsaved changes in this form. Closing will discard them.",
+  "settings.subagents.form.discardChangesConfirm": "Discard",
   "settings.subagents.tab.builtIn": "Built-in",
   "settings.subagents.tab.custom": "Custom",
   "settings.subagents.tab.plugin": "Plugins",

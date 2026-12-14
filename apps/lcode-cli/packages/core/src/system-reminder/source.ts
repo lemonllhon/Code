@@ -178,7 +178,8 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
     true,
     "sr.project_directory_rules",
   ),
-  role_team_roster: descriptor("current_turn", "runtime_local", true, "sr.role_team_roster"),
+  // 角色协作清单按 canonical append-only 指纹增量写入（同 runtime_mode），不改写历史前缀以保 KV-Cache。
+  role_team_roster: descriptor("current_turn", "per_current_turn", true, "sr.role_team_roster"),
   turn_budget_wrapup: descriptor("current_turn", "runtime_local", true, "sr.turn_budget_wrapup"),
 };
 

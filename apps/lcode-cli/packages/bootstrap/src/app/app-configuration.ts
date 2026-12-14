@@ -143,8 +143,15 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
         ...latestPluginProfiles,
       ],
       autoRoleDelegation: latestLCode.autoRoleDelegation,
-      builtInModelSelectionOverrides: latestLCode.builtInModelSelectionOverrides,
-      workflowRoleModelSelectionOverrides: latestLCode.workflowRoleModelSelectionOverrides,
+      // 合并保留启动期显式传入的 runtimeConfig 覆写，避免热读磁盘后静默抹掉调用方注入的覆写。
+      builtInModelSelectionOverrides: {
+        ...latestLCode.builtInModelSelectionOverrides,
+        ...options.runtimeConfig?.subagents?.builtInModelSelectionOverrides,
+      },
+      workflowRoleModelSelectionOverrides: {
+        ...latestLCode.workflowRoleModelSelectionOverrides,
+        ...options.runtimeConfig?.subagents?.workflowRoleModelSelectionOverrides,
+      },
     };
   };
   const ownsSessionStore = options.sessionStore === undefined;

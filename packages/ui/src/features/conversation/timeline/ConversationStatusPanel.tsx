@@ -139,6 +139,8 @@ interface ConversationStatusPanelProps {
   roleAgents?: readonly AgentSummary[];
   autoRoleDelegation?: boolean;
   togglingAutoDelegation?: boolean;
+  rolesLoading?: boolean;
+  rolesError?: string | null;
   showRolesSection?: boolean;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly LCodeSessionRunningSubagent[];
@@ -182,6 +184,7 @@ interface ConversationStatusPanelProps {
   onToggleAutoDelegation?: (enabled: boolean) => void;
   onMentionRole?: (roleName: string) => void;
   onOpenRoleSettings?: () => void;
+  onRetryLoadRoles?: () => void;
   className?: string;
 }
 
@@ -1219,7 +1222,8 @@ function SubagentStatusSection({
               ) : null}
               <BotIcon className="pointer-events-none relative z-[1] mt-0.5 size-4 shrink-0 text-foreground-subtle" />
               <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col gap-1">
-                {subagent.subagentType ? (
+                {subagent.subagentType &&
+                subagent.subagentType.trim().toLowerCase() !== "subagent" ? (
                   <span
                     data-testid={`running-subagent-role-${subagent.subagentType}`}
                     className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-surface/80 px-2 py-0.5 text-ui-xs font-medium text-foreground"
@@ -1534,6 +1538,8 @@ function ConversationStatusPanelImpl({
   roleAgents = EMPTY_ROLE_AGENTS,
   autoRoleDelegation = true,
   togglingAutoDelegation = false,
+  rolesLoading = false,
+  rolesError = null,
   showRolesSection = false,
   backgroundWorks = EMPTY_BACKGROUND_WORKS,
   runningSubagents = EMPTY_RUNNING_SUBAGENTS,
@@ -1567,6 +1573,7 @@ function ConversationStatusPanelImpl({
   onToggleAutoDelegation,
   onMentionRole,
   onOpenRoleSettings,
+  onRetryLoadRoles,
   className,
 }: ConversationStatusPanelProps) {
   const isOfficeMode = useIsOfficeMode();
@@ -1668,6 +1675,17 @@ function ConversationStatusPanelImpl({
   const handleCollapseToMini = useCallback(() => {
     onVariantChange?.("mini");
   }, [onVariantChange]);
+  // 窄屏/移动端手动展开浮层（variant === "panel" 且非宽屏 inline 模式）时，点名角色后自动收起浮层，
+  // 避免 64dvh 浮层叠加软键盘遮挡刚聚焦的输入框。
+  const handleMentionRoleFromPanel = useMemo(() => {
+    if (!onMentionRole) return undefined;
+    return (roleName: string) => {
+      onMentionRole(roleName);
+      if (variant === "panel" && layoutMode !== "inline") {
+        onVariantChange?.("mini");
+      }
+    };
+  }, [layoutMode, onMentionRole, onVariantChange, variant]);
 
   useEffect(() => {
     const element = miniMeasureRef.current;
@@ -1744,14 +1762,15 @@ function ConversationStatusPanelImpl({
         className={cn(
           "pointer-events-auto relative overflow-hidden rounded-2xl border border-popover-border bg-popover text-foreground shadow-md transition-[border-radius,padding,background-color,box-shadow] duration-300 ease-in-out",
           variant === "mini"
-            ? "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-1.5rem)] flex-col"
+            ? "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-2rem)] flex-col"
             : variant === "panel"
-              ? "flex max-h-[min(64dvh,32rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col"
-              : "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-1.5rem)] flex-col @min-[1280px]/conversation:max-h-[min(64dvh,32rem)] @min-[1280px]/conversation:w-80",
+              ? "flex max-h-[min(64dvh,32rem)] w-80 max-w-[calc(100vw-2rem)] flex-col"
+              : "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-2rem)] flex-col @min-[1280px]/conversation:max-h-[min(64dvh,32rem)] @min-[1280px]/conversation:w-80",
         )}
       >
         {variant !== "mini" ? (
           <div
+            data-status-panel-chrome="true"
             className={cn(
               "absolute right-3 top-3 z-10 items-center gap-1",
               variant === "auto" ? "hidden @min-[1280px]/conversation:flex" : "flex",
@@ -1857,98 +1876,97 @@ function ConversationStatusPanelImpl({
               separated={canRenderGit || canRenderGoal}
             />
           ) : null}
-          {canRenderRoles && !hasActiveExecution ? (
+          {/* 保持单实例挂载并用 flex order 在常态（order-1）与运行态（order-3）之间重排，
+              避免任务启停时卸载重挂导致展开态与键盘焦点丢失。 */}
+          {canRenderRoles ? (
             <ConversationRoleTeamSection
               agents={roleAgents}
               activeRoleCounts={activeRoleCounts}
               autoRoleDelegation={autoRoleDelegation}
               togglingAutoDelegation={togglingAutoDelegation}
-              hasActiveExecution={false}
-              separated={canRenderGit || canRenderGoal || canRenderSessionPlans}
-              onToggleAutoDelegation={onToggleAutoDelegation}
-              onMentionRole={onMentionRole}
-              onOpenRoleSettings={onOpenRoleSettings}
-            />
-          ) : null}
-          {canRenderWorkflows ? (
-            <WorkflowStatusSection
-              title={intl.formatMessage({ id: "chat.statusPanel.workflows" })}
-              runs={model.runningWorkflowRuns}
-              endedRunCount={canRenderEndedWorkflows ? endedWorkflowRunCount : 0}
-              open={workflowSectionOpen}
-              onOpenChange={onWorkflowSectionOpenChange}
+              loading={rolesLoading}
+              error={rolesError}
+              hasActiveExecution={hasActiveExecution}
+              orderClassName={hasActiveExecution ? "order-3" : "order-1"}
               separated={
-                canRenderGit ||
-                canRenderGoal ||
-                canRenderSessionPlans ||
-                (canRenderRoles && !hasActiveExecution)
-              }
-              parentSessionId={parentSessionId}
-              onCancelBackgroundWork={onCancelBackgroundWork}
-              onOpenWorkflowRun={onOpenWorkflowRun}
-              onOpenDirectory={onOpenWorkflowRunDirectory}
-            />
-          ) : null}
-          {canRenderAgents ? (
-            <SubagentStatusSection
-              title={intl.formatMessage({ id: "chat.statusPanel.agents" })}
-              subagents={model.runningSubagentWorks}
-              roleAgents={roleAgents}
-              endedSubagentCount={canRenderEndedAgents ? endedSubagentCount : 0}
-              onCancelBackgroundWork={onCancelBackgroundWork}
-              open={agentSectionOpen}
-              onOpenChange={onAgentSectionOpenChange}
-              separated={
-                canRenderGit ||
-                canRenderGoal ||
-                canRenderSessionPlans ||
-                (canRenderRoles && !hasActiveExecution) ||
-                canRenderWorkflows
-              }
-              parentSessionId={parentSessionId}
-              rootSessionId={rootSessionId}
-              onOpenSubagentSession={onOpenSubagentSession}
-              onOpenSubagentDirectory={onOpenSubagentDirectory}
-            />
-          ) : null}
-          {canRenderTerminals ? (
-            <BackgroundWorkStatusSection
-              onOpenBackgroundBash={onOpenBackgroundBash}
-              section="terminal"
-              title={intl.formatMessage({ id: "chat.statusPanel.terminals" })}
-              works={model.runningBashWorks}
-              open={terminalSectionOpen}
-              onOpenChange={onTerminalSectionOpenChange}
-              separated={
-                canRenderGit ||
-                canRenderGoal ||
-                canRenderSessionPlans ||
-                (canRenderRoles && !hasActiveExecution) ||
-                canRenderWorkflows ||
-                canRenderAgents
-              }
-              onCancelBackgroundWork={onCancelBackgroundWork}
-            />
-          ) : null}
-          {canRenderRoles && hasActiveExecution ? (
-            <ConversationRoleTeamSection
-              agents={roleAgents}
-              activeRoleCounts={activeRoleCounts}
-              autoRoleDelegation={autoRoleDelegation}
-              togglingAutoDelegation={togglingAutoDelegation}
-              hasActiveExecution
-              separated={
-                canRenderGit ||
-                canRenderGoal ||
-                canRenderSessionPlans ||
-                canRenderWorkflows ||
-                canRenderAgents ||
-                canRenderTerminals
+                hasActiveExecution
+                  ? canRenderGit ||
+                    canRenderGoal ||
+                    canRenderSessionPlans ||
+                    canRenderWorkflows ||
+                    canRenderAgents ||
+                    canRenderTerminals
+                  : canRenderGit || canRenderGoal || canRenderSessionPlans
               }
               onToggleAutoDelegation={onToggleAutoDelegation}
-              onMentionRole={onMentionRole}
+              onMentionRole={handleMentionRoleFromPanel}
               onOpenRoleSettings={onOpenRoleSettings}
+              onRetryLoad={onRetryLoadRoles}
             />
+          ) : null}
+          {canRenderWorkflows || canRenderAgents || canRenderTerminals ? (
+            <div className="order-2 flex min-w-0 flex-none flex-col gap-2">
+              {canRenderWorkflows ? (
+                <WorkflowStatusSection
+                  title={intl.formatMessage({ id: "chat.statusPanel.workflows" })}
+                  runs={model.runningWorkflowRuns}
+                  endedRunCount={canRenderEndedWorkflows ? endedWorkflowRunCount : 0}
+                  open={workflowSectionOpen}
+                  onOpenChange={onWorkflowSectionOpenChange}
+                  separated={
+                    canRenderGit ||
+                    canRenderGoal ||
+                    canRenderSessionPlans ||
+                    (canRenderRoles && !hasActiveExecution)
+                  }
+                  parentSessionId={parentSessionId}
+                  onCancelBackgroundWork={onCancelBackgroundWork}
+                  onOpenWorkflowRun={onOpenWorkflowRun}
+                  onOpenDirectory={onOpenWorkflowRunDirectory}
+                />
+              ) : null}
+              {canRenderAgents ? (
+                <SubagentStatusSection
+                  title={intl.formatMessage({ id: "chat.statusPanel.agents" })}
+                  subagents={model.runningSubagentWorks}
+                  roleAgents={roleAgents}
+                  endedSubagentCount={canRenderEndedAgents ? endedSubagentCount : 0}
+                  onCancelBackgroundWork={onCancelBackgroundWork}
+                  open={agentSectionOpen}
+                  onOpenChange={onAgentSectionOpenChange}
+                  separated={
+                    canRenderGit ||
+                    canRenderGoal ||
+                    canRenderSessionPlans ||
+                    (canRenderRoles && !hasActiveExecution) ||
+                    canRenderWorkflows
+                  }
+                  parentSessionId={parentSessionId}
+                  rootSessionId={rootSessionId}
+                  onOpenSubagentSession={onOpenSubagentSession}
+                  onOpenSubagentDirectory={onOpenSubagentDirectory}
+                />
+              ) : null}
+              {canRenderTerminals ? (
+                <BackgroundWorkStatusSection
+                  onOpenBackgroundBash={onOpenBackgroundBash}
+                  section="terminal"
+                  title={intl.formatMessage({ id: "chat.statusPanel.terminals" })}
+                  works={model.runningBashWorks}
+                  open={terminalSectionOpen}
+                  onOpenChange={onTerminalSectionOpenChange}
+                  separated={
+                    canRenderGit ||
+                    canRenderGoal ||
+                    canRenderSessionPlans ||
+                    (canRenderRoles && !hasActiveExecution) ||
+                    canRenderWorkflows ||
+                    canRenderAgents
+                  }
+                  onCancelBackgroundWork={onCancelBackgroundWork}
+                />
+              ) : null}
+            </div>
           ) : null}
         </div>
         <div

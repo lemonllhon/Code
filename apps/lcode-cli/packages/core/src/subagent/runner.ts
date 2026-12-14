@@ -1012,6 +1012,7 @@ async function sendMessageToLocalAgent(
       task,
       request,
       message,
+      sendOptions,
     );
   });
 }
@@ -1043,9 +1044,12 @@ async function resumeTerminalAgentInBackground(
   task: RuntimeTaskSnapshot,
   request: SubagentSendMessageRequest,
   message: RuntimeTaskPendingMessage,
+  sendOptions?: SubagentSendMessageOptions,
 ): Promise<SubagentSendMessageResult> {
   assertSubagentRunAdmission(options);
-  const profile = profiles.find((candidate) => candidate.name === task.agentType);
+  const profile = profiles.find(
+    (candidate) => candidate.name.trim().toLowerCase() === task.agentType.trim().toLowerCase(),
+  );
   if (!profile) {
     return createSendMessageFailure(
       request,
@@ -1074,12 +1078,11 @@ async function resumeTerminalAgentInBackground(
       trace: request.trace,
     };
     const lifecycle = createSubagentLifecycleFromTask(options, resumeRequest, profile, task);
-    if (!lifecycle) {
+    if (!lifecycle)
       return createSendMessageFailure(
         request,
         `Cannot resume local agent ${task.agentId}: missing child session id.`,
       );
-    }
     const startedAt = new Date(lifecycle.startedAt);
     await writeAgentMetadataFile(lifecycle, resumeRequest, "running", {
       resumedAt: new Date().toISOString(),
@@ -1112,7 +1115,7 @@ async function resumeTerminalAgentInBackground(
       resumeRequest,
       lifecycle,
       registry,
-      { signal: taskAbort.signal },
+      { signal: taskAbort.signal, ...(sendOptions?.model ? { model: sendOptions.model } : {}) },
       {
         resumeFromStore: true,
         onSessionReady: async () => {
@@ -2500,9 +2503,8 @@ function resolveAllowedTools(
     : profile.tools;
   const baseTools = [...(profileTools ?? [])];
   const disallowed = new Set(profile.disallowedTools ?? []);
-  if (profile.skills && profile.skills.length > 0 && !disallowed.has("Skill")) {
+  if (profile.skills && profile.skills.length > 0 && !disallowed.has("Skill"))
     baseTools.push("Skill");
-  }
   return filterSubagentChildToolNames(baseTools, profile.disallowedTools);
 }
 

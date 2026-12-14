@@ -1,6 +1,7 @@
 /* eslint-disable max-lines */
-import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import {
   WORKFLOW_ACTOR_ROLES,
   createAgentStateId,
@@ -23,24 +24,28 @@ import {
   type ImportRolesResult,
   type PluginSubagentModelOverrideParams,
   type WorkflowRoleModelOverrideParams,
-  type SubAgentConfig,
   type SubagentsListMode,
   type LCodeProvider,
 } from "@lcode/shared";
 import {
-  SUBAGENT_NAME_MAX_LENGTH,
-  SUBAGENT_NAME_MIN_LENGTH,
-  SUBAGENT_NAME_PATTERN,
   isBuiltInSpecialistRoleName,
   isBuiltInSubagentName,
+  isCoreBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 import { createBuiltInSpecialistAgentSummaries, importRolesToDisk } from "./roleBundleTransfer.js";
+import {
+  assertSafeSubagentFilePathForDelete,
+  collectExistingAgentNamesInDir,
+  isSameFilePathOnDisk,
+  resolveDeleteAllowedRoots,
+  sanitizeAndValidateSubAgentConfig,
+} from "./subagentFileSafety.js";
 import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
 import { serializeSubagentMarkdown, parseSubagentMarkdown } from "./subagentMarkdown.js";
 import {
   isRecord,
+  mutateAgentStateFile,
   readAgentStateFile,
-  writeAgentStateFile,
   type AgentsStateFile,
 } from "./subagentStateFile.js";
 import {
@@ -88,7 +93,7 @@ interface PluginAgentDiscovery {
   runtimeAgents: AgentSummary[];
 }
 
-const BUILT_IN_AGENT_NAMES = new Set(["general-purpose", "Explore"]);
+const CORE_BUILT_IN_AGENT_NAME_KEYS = new Set(["general-purpose", "explore"]);
 const PLUGIN_MANIFEST_PATHS = [
   join(".lcode-plugin", "plugin.json"),
   join(".claude-plugin", "plugin.json"),
@@ -136,7 +141,19 @@ function createBuiltInAgents(
       modelSelection: exploreOverride,
       modelSelectionOverride: exploreOverride,
       systemPrompt: "",
-      tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
+      // 与 CLI profile.ts 内置 Explore 工具面保持一致，避免设置页工具数量漂移。
+      tools: [
+        "Bash",
+        "BashBatch",
+        "Glob",
+        "Grep",
+        "Outline",
+        "LSP",
+        "Read",
+        "WebFetch",
+        "WebSearch",
+        "TodoWrite",
+      ],
       path: "built-in:Explore",
       scope: "built-in",
       source: "built-in",
@@ -249,6 +266,7 @@ function attachEnabledState(agents: AgentSummary[], state: AgentsStateFile): Age
     ...agent,
     enabled:
       agent.scope === "user" ||
+      agent.scope === "workspace" ||
       (agent.scope === "built-in" && isBuiltInSpecialistRoleName(agent.name))
         ? !disabledSet.has(agent.id)
         : true,
@@ -256,9 +274,10 @@ function attachEnabledState(agents: AgentSummary[], state: AgentsStateFile): Age
 }
 
 function applyRuntimePrecedence(agents: AgentSummary[]): AgentSummary[] {
+  // 与 CLI bootstrap/src/subagents.ts 保持一致，按小写角色名去重避免混合大小写覆写造成 UI/CLI 分裂。
   const byName = new Map<string, AgentSummary>();
   for (const agent of agents) {
-    byName.set(agent.name, agent);
+    byName.set(agent.name.trim().toLowerCase(), agent);
   }
   return [...byName.values()];
 }
@@ -322,10 +341,14 @@ async function discoverPluginAgents(params: {
     }
   }
 
-  const reservedNames = new Set([...BUILT_IN_AGENT_NAMES, ...params.reservedNames]);
+  const reservedNames = new Set([
+    ...CORE_BUILT_IN_AGENT_NAME_KEYS,
+    ...[...params.reservedNames].map((name) => name.trim().toLowerCase()),
+  ]);
   const bareNameCounts = new Map<string, number>();
   for (const parsed of parsedAgents) {
-    bareNameCounts.set(parsed.bareName, (bareNameCounts.get(parsed.bareName) ?? 0) + 1);
+    const key = parsed.bareName.trim().toLowerCase();
+    bareNameCounts.set(key, (bareNameCounts.get(key) ?? 0) + 1);
   }
 
   const profiles: AgentSummary[] = [];
@@ -333,19 +356,20 @@ async function discoverPluginAgents(params: {
   for (const parsed of parsedAgents) {
     profiles.push(parsed.agent);
     runtimeAgents.push(parsed.agent);
-    if (bareNameCounts.get(parsed.bareName) === 1 && !reservedNames.has(parsed.bareName)) {
+    const bareKey = parsed.bareName.trim().toLowerCase();
+    if (bareNameCounts.get(bareKey) === 1 && !reservedNames.has(bareKey)) {
       runtimeAgents.push({
         ...parsed.agent,
         id: createPluginAgentStateId(`${parsed.agent.id}:alias`, parsed.bareName),
         name: parsed.bareName,
       });
-    } else if (reservedNames.has(parsed.bareName)) {
+    } else if (reservedNames.has(bareKey)) {
       params.diagnostics.push({
         code: "agent_ambiguous_name",
         message: `Plugin agent bare name conflicts with an existing profile; use ${parsed.pluginName}:${parsed.bareName}`,
         path: parsed.agent.path,
       });
-    } else if ((bareNameCounts.get(parsed.bareName) ?? 0) > 1) {
+    } else if ((bareNameCounts.get(bareKey) ?? 0) > 1) {
       params.diagnostics.push({
         code: "agent_ambiguous_name",
         message: `Plugin agent bare name is ambiguous; use ${parsed.pluginName}:${parsed.bareName}`,
@@ -510,8 +534,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     updater: (state: AgentsStateFile) => AgentsStateFile | Promise<AgentsStateFile>,
   ): Promise<void> =>
     runSerialized(async () => {
-      const next = await updater(await readAgentStateFile(storageOptions));
-      await writeAgentStateFile(next, storageOptions);
+      await mutateAgentStateFile(updater, storageOptions);
     });
 
   return {
@@ -612,7 +635,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
     async setBuiltInModelOverride(params: BuiltInSubagentModelOverrideParams): Promise<void> {
       if (!isBuiltInSubagentName(params.agentName)) {
-        throw new Error(`无效内置 Subagent 名称: ${String(params.agentName)}`);
+        throw new Error(`Invalid built-in subagent name: ${String(params.agentName)}`);
       }
       await mutateState((state) => {
         const builtInModelSelectionOverrides = { ...state.builtInModelSelectionOverrides };
@@ -625,7 +648,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
     async setPluginAgentModelOverride(params: PluginSubagentModelOverrideParams): Promise<void> {
       if (!params.agentId.startsWith("plugin:") || params.agentId.trim() !== params.agentId)
-        throw new Error("无效插件 Subagent 身份");
+        throw new Error("Invalid plugin subagent identity");
       await mutateState((state) => {
         const overrides = { ...state.pluginAgentModelSelectionOverrides };
         const selection = normalizeSubagentModelSelection(params.modelSelection);
@@ -637,7 +660,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
     async setWorkflowRoleModelOverride(params: WorkflowRoleModelOverrideParams): Promise<void> {
       if (!WORKFLOW_ROLE_SET.has(params.role)) {
-        throw new Error(`无效工作流角色: ${String(params.role)}`);
+        throw new Error(`Invalid workflow role: ${String(params.role)}`);
       }
       await mutateState((state) => {
         const overrides = { ...state.workflowRoleModelSelectionOverrides };
@@ -662,91 +685,109 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
     },
 
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {
-      validateUserAgentConfig(params.config);
-      assertNotBuiltInName(params.config.name);
+      const normalizedConfig = sanitizeAndValidateSubAgentConfig(params.config);
+      assertNotBuiltInName(normalizedConfig.name);
 
       const scope = params.scope ?? "user";
-      const agentDir =
-        scope === "workspace"
-          ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
-          : await resolveUserSubagentRoot(storageOptions);
-      const filePath = join(agentDir, `${params.config.name.trim().toLowerCase()}.md`);
-      await mkdir(agentDir, { recursive: true });
-      if (await exists(filePath)) {
-        throw new Error(`Agent file "${basename(filePath)}" already exists`);
+      if (scope === "user" && !resolveCapabilities(options).userScopeAvailable) {
+        throw new Error("User-scoped agent creation requires desktop runtime");
       }
 
-      const content = serializeSubagentMarkdown(normalizeConfig(params.config));
-      const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
-      // 先验证即将写入的 Markdown 可解析，避免 serializer 回归时把坏 profile 落盘。
-      await writeFile(filePath, content, { encoding: "utf-8", flag: "wx" });
-      return { agent };
+      return runSerialized(async () => {
+        const agentDir =
+          scope === "workspace"
+            ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
+            : await resolveUserSubagentRoot(storageOptions);
+        const filePath = join(agentDir, `${normalizedConfig.name.toLowerCase()}.md`);
+        await mkdir(agentDir, { recursive: true });
+        const existingNames = await collectExistingAgentNamesInDir(agentDir);
+        if ((await exists(filePath)) || existingNames.has(normalizedConfig.name.toLowerCase())) {
+          throw new Error(`Agent file "${basename(filePath)}" already exists`);
+        }
+
+        const content = serializeSubagentMarkdown(normalizedConfig);
+        const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
+        // 先验证即将写入的 Markdown 可解析，再以排他原子写落盘，防止 CLI 热读看到半写文件。
+        await atomicWriteText(filePath, content, { createOnly: true });
+        return { agent };
+      });
     },
 
     async updateAgent(params: AgentUpdateParams): Promise<{ agent: AgentSummary }> {
-      validateUserAgentConfig(params.config);
-      assertNotBuiltInName(params.config.name);
+      const normalizedConfig = sanitizeAndValidateSubAgentConfig(params.config);
+      assertNotBuiltInName(normalizedConfig.name);
 
       const scope = params.scope ?? "user";
-      const agentDir =
-        scope === "workspace"
-          ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
-          : await resolveUserSubagentRoot(storageOptions);
-      const filePath = join(agentDir, `${params.config.name.trim().toLowerCase()}.md`);
-      await mkdir(agentDir, { recursive: true });
-
-      if (params.oldFilePath && params.oldFilePath !== filePath && (await exists(filePath))) {
-        throw new Error(`Agent file "${basename(filePath)}" already exists`);
+      if (scope === "user" && !resolveCapabilities(options).userScopeAvailable) {
+        throw new Error("User-scoped agent update requires desktop runtime");
       }
 
-      const content = serializeSubagentMarkdown(normalizeConfig(params.config));
-      const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
-      // 更新时同样先 parse 再覆盖旧文件，避免失败保存破坏已有用户 agent。
-      await writeFile(filePath, content, "utf-8");
-      // enabled 状态按 agent id 存储；重命名会生成新 id，必须迁移旧禁用记录，
-      // 否则用户禁用的 agent 改名后会被 runtime 当成新启用 profile 重新加载。
-      await migrateDisabledAgentId(params.agentId, agent.id, storageOptions);
-      if (params.oldFilePath && params.oldFilePath !== filePath) {
-        await rm(params.oldFilePath, { force: true });
-      }
-      return { agent };
+      return runSerialized(async () => {
+        const agentDir =
+          scope === "workspace"
+            ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
+            : await resolveUserSubagentRoot(storageOptions);
+        const filePath = join(agentDir, `${normalizedConfig.name.toLowerCase()}.md`);
+        await mkdir(agentDir, { recursive: true });
+
+        const samePhysicalFile = params.oldFilePath
+          ? await isSameFilePathOnDisk(params.oldFilePath, filePath)
+          : false;
+        if (params.oldFilePath && !samePhysicalFile && (await exists(filePath))) {
+          throw new Error(`Agent file "${basename(filePath)}" already exists`);
+        }
+        const safeOldFilePath =
+          params.oldFilePath && !samePhysicalFile
+            ? await assertSafeSubagentFilePathForDelete(params.oldFilePath, [agentDir])
+            : undefined;
+
+        const content = serializeSubagentMarkdown(normalizedConfig);
+        const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
+        // 原子写入避免 CLI 每轮热读观察到截断/半写 Markdown。
+        await atomicWriteText(filePath, content);
+        // enabled 状态按 agent id 存储；重命名会生成新 id，在文件锁保护下迁移旧禁用记录。
+        await migrateDisabledAgentId(params.agentId, agent.id, storageOptions);
+        if (safeOldFilePath) {
+          await rm(safeOldFilePath, { force: true });
+        }
+        return { agent };
+      });
     },
 
     async deleteAgent(params: AgentDeleteParams): Promise<void> {
-      await rm(params.filePath, { force: true });
-
-      const state = await readAgentStateFile(storageOptions);
-      const disabledSet = new Set(state.disabledAgentIds);
-      disabledSet.delete(params.agentId);
-      state.disabledAgentIds = [...disabledSet].sort();
-      await writeAgentStateFile(state, storageOptions);
+      const capability = resolveCapabilities(options);
+      if (params.scope === "user" && !capability.userScopeAvailable) {
+        throw new Error("User-scoped agent deletion requires desktop runtime");
+      }
+      await runSerialized(async () => {
+        const allowedRoots = await resolveDeleteAllowedRoots({
+          scope: params.scope,
+          workspacePath: params.workspacePath,
+          userScopeAvailable: capability.userScopeAvailable,
+          resolveUserRoot: () => resolveUserSubagentRoot(storageOptions),
+          resolveWorkspaceRoot: resolveWorkspaceSubagentRoot,
+        });
+        // 根因：deleteAgent 过去直接对客户端传入的 filePath 执行 rm，存在任意文件删除风险；此处强制校验受控路径。
+        const safeFilePath = await assertSafeSubagentFilePathForDelete(
+          params.filePath,
+          allowedRoots,
+          {
+            allowAnyWorkspaceAgentsDir: params.scope === undefined && !params.workspacePath?.trim(),
+          },
+        );
+        await rm(safeFilePath, { force: true });
+        await mutateAgentStateFile((state) => {
+          const disabledSet = new Set(state.disabledAgentIds);
+          disabledSet.delete(params.agentId);
+          return { ...state, disabledAgentIds: [...disabledSet].sort() };
+        }, storageOptions);
+      });
     },
   };
 }
 
-function validateUserAgentConfig(config: SubAgentConfig): void {
-  const trimmedName = config.name.trim();
-  if (
-    trimmedName.length < SUBAGENT_NAME_MIN_LENGTH ||
-    trimmedName.length > SUBAGENT_NAME_MAX_LENGTH
-  ) {
-    throw new Error(
-      `Name must be between ${SUBAGENT_NAME_MIN_LENGTH} and ${SUBAGENT_NAME_MAX_LENGTH} characters`,
-    );
-  }
-  if (!SUBAGENT_NAME_PATTERN.test(trimmedName)) {
-    throw new Error("Name can only contain letters, numbers, hyphens, and underscores");
-  }
-  if (config.description.trim().length === 0) {
-    throw new Error("Description is required");
-  }
-  if (config.systemPrompt.trim().length === 0) {
-    throw new Error("System prompt is required");
-  }
-}
-
 function assertNotBuiltInName(name: string): void {
-  if (BUILT_IN_AGENT_NAMES.has(name.trim())) {
+  if (isCoreBuiltInSubagentName(name)) {
     throw new Error(`Agent name "${name.trim()}" is reserved by a built-in agent`);
   }
 }
@@ -756,33 +797,14 @@ async function migrateDisabledAgentId(
   nextAgentId: string,
   options?: SubagentStorageOptions,
 ): Promise<void> {
-  if (previousAgentId === nextAgentId) {
-    return;
-  }
-  const state = await readAgentStateFile(options);
-  const disabledSet = new Set(state.disabledAgentIds);
-  if (!disabledSet.has(previousAgentId)) {
-    return;
-  }
-  disabledSet.delete(previousAgentId);
-  disabledSet.add(nextAgentId);
-  await writeAgentStateFile(
-    {
-      ...state,
-      disabledAgentIds: [...disabledSet].sort(),
-    },
-    options,
-  );
-}
-
-function normalizeConfig(config: SubAgentConfig): SubAgentConfig {
-  return {
-    ...config,
-    name: config.name.trim(),
-    description: config.description.trim(),
-    systemPrompt: config.systemPrompt.trim(),
-    modelSelection: normalizeSubagentModelSelection(config.modelSelection),
-  };
+  if (previousAgentId === nextAgentId) return;
+  await mutateAgentStateFile((state) => {
+    const disabledSet = new Set(state.disabledAgentIds);
+    if (!disabledSet.has(previousAgentId)) return state;
+    disabledSet.delete(previousAgentId);
+    disabledSet.add(nextAgentId);
+    return { ...state, disabledAgentIds: [...disabledSet].sort() };
+  }, options);
 }
 
 function requireWorkspacePath(workspacePath: string | undefined): string {
@@ -797,16 +819,9 @@ function parseSavedAgent(
   scope: "user" | "workspace",
   workspacePath?: string,
 ): AgentSummary {
-  const parsed = parseSubagentMarkdown({
-    content,
-    path,
-    scope,
-  });
+  const parsed = parseSubagentMarkdown({ content, path, scope });
   if (parsed.diagnostic || !parsed.agent) {
     throw new Error(parsed.diagnostic?.message ?? `Failed to parse saved agent: ${path}`);
   }
-  return {
-    ...parsed.agent,
-    projectPath: scope === "workspace" ? workspacePath : undefined,
-  };
+  return { ...parsed.agent, projectPath: scope === "workspace" ? workspacePath : undefined };
 }

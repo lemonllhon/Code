@@ -96,7 +96,7 @@ export function useSubagents(
       // 这里先跳过 workspace RPC，避免 disconnected proxy 的内部错误码显示成红色子智能体提示。
       return;
     }
-    if (context) return;
+    if (context && (context.loaded || context.loading)) return;
     void initialize(workspacePath, provider, subagentsService, workspaceIdentity);
   }, [
     context,

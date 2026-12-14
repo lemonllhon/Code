@@ -1,10 +1,17 @@
 /* eslint-disable max-lines -- 子智能体管理页集中维护作用域列表、表单和启用状态，避免状态分散 */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bot, CopyPlus, Trash2 } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { RotateCcw, Trash2 } from "lucide-react";
 import { completeNewModelSelection } from "@lcode/provider";
 import {
   TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
-  TID_SUBAGENT_ROW,
   LCODE_AGENT_PROVIDER,
   WORKFLOW_ACTOR_ROLES,
   testId,
@@ -17,10 +24,12 @@ import {
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 import {
+  SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS,
   SUBAGENT_NAME_MAX_LENGTH,
   SUBAGENT_NAME_MIN_LENGTH,
   SUBAGENT_NAME_PATTERN,
   isBuiltInSpecialistRoleName,
+  isCoreBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
@@ -29,6 +38,7 @@ import {
   DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
@@ -45,7 +55,6 @@ import {
 } from "@/components/ui/select.js";
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
-import { SettingsFormActions } from "@/features/settings/shell/SettingsFormActions.js";
 import { toast } from "@/components/ui/toast.js";
 import {
   ModelConfigSelect,
@@ -54,7 +63,6 @@ import {
 } from "@/features/composer/ModelConfigSelect.js";
 import { cn } from "@/shared/lib/utils.js";
 import { logger } from "@/shared/lib/logger.js";
-import { settingsResourceRowInteraction } from "@/features/settings/shell/settingsResourceRowInteraction.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
@@ -71,7 +79,12 @@ import {
   refreshLoadedSubagentsStoreForWorkspace,
   useSubagentsStore,
 } from "@/features/settings/plugins-mcp/store/subagentsStore.js";
-import { useSubagentsContextStore } from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
+import {
+  broadcastSubagentsChanged,
+  useSubagentsContextStore,
+} from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
+import { isReadOnlyRoleAgent } from "@/features/conversation/timeline/roleTeamPanelModel.js";
+import { AgentListRow } from "./SubagentListRow.js";
 import {
   PluginScopeMenu,
   getPluginWorkspaceKey,
@@ -84,8 +97,6 @@ import {
   resolvePluginDisplayName,
   resolveUniquePluginListingByName,
 } from "./pluginStoreListing.js";
-import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
-import type { StorePluginItem } from "./pluginStoreListing.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
 import { RoleTeamToolbar } from "./RoleTeamToolbar.js";
 import { SubagentsCategoryView, type SubagentsCategoryTab } from "./SubagentsCategoryView.js";
@@ -94,7 +105,6 @@ import {
   MODEL_ITEM_NEVER_LOCKED,
   RISKY_TOOLS,
   TOOL_OPTIONS,
-  allowsAllTools,
   createSubagentFormInitialState,
   createSubagentFormInitialStateKey,
   getBuiltInSubagentName,
@@ -133,30 +143,7 @@ function FormFieldLabel({ children }: { children: string }) {
   );
 }
 
-function AgentColorDot({ color }: { color?: AgentColor }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-2 shrink-0 rounded-full",
-        color ? COLOR_DOT_CLASS[color] : "bg-foreground-subtlest",
-      )}
-      aria-hidden="true"
-    />
-  );
-}
-
-function AgentBadge({ children, className }: { children: string; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex min-h-5 items-center rounded-md bg-surface px-1.5 py-0.5 text-ui-sm text-foreground-subtle ring-1 ring-border",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
+const READ_ONLY_TOOL_NAME_SET = new Set<string>(SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS);
 
 function ToolCheckbox({
   checked,
@@ -186,178 +173,6 @@ function ToolCheckbox({
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       ) : null}
     </label>
-  );
-}
-
-function AgentListRow({
-  agent,
-  pluginIconItem,
-  isOperating,
-  modelGroups,
-  modelSelectionView,
-  modelSelectionLoading,
-  modelSelectGroups,
-  onModelOverrideChange,
-  onCustomizeBuiltIn,
-  onDelete,
-  onEdit,
-  onToggle,
-}: {
-  agent: AgentSummary;
-  pluginIconItem?: Pick<StorePluginItem, "name" | "listing">;
-  isOperating: boolean;
-  modelGroups: readonly ModelSelectGroup[];
-  modelSelectionView?: ModelSelectionView | null;
-  modelSelectionLoading: boolean;
-  modelSelectGroups: readonly ModelSelectGroup[];
-  onModelOverrideChange: (
-    agent: AgentSummary,
-    config: { model?: string; thoughtLevel?: string },
-  ) => Promise<void>;
-  onCustomizeBuiltIn?: (agent: AgentSummary) => void;
-  onDelete: (agent: AgentSummary) => void;
-  onEdit: (agent: AgentSummary) => void;
-  onToggle: (agent: AgentSummary, enabled: boolean) => void;
-}) {
-  const { intl } = useLCodeIntl();
-  const editable = isEditableUserAgent(agent);
-  const showEnabledToggle = supportsEnabledToggle(agent);
-  const rowEditable = editable && !isOperating;
-  const hasModelOverrideControl = supportsModelOverride(agent);
-  // 有覆盖控件的行由控件本身表达模型，不再重复显示模型徽标。
-  const showModelBadge = !hasModelOverrideControl;
-  const inheritModelLabel = intl.formatMessage({
-    id: "settings.subagents.model.inherit",
-  });
-  const modelLabel = resolveSubagentModelLabel({
-    inheritLabel: inheritModelLabel,
-    modelGroups: modelSelectGroups,
-    model: toSubagentModelValue(agent.modelSelection),
-  });
-  const toolCount = agent.tools?.length ?? 0;
-  const isReadOnlyDisallowed =
-    Boolean(agent.disallowedTools?.includes("Edit")) &&
-    Boolean(agent.disallowedTools?.includes("Write"));
-  const toolsLabel = isReadOnlyDisallowed
-    ? intl.formatMessage({ id: "settings.subagents.roleTeam.readOnlyBadge" })
-    : allowsAllTools(agent.tools)
-      ? intl.formatMessage({ id: "settings.subagents.tools.all" })
-      : intl.formatMessage({ id: "settings.subagents.toolsCount" }, { count: String(toolCount) });
-  const displayName =
-    agent.source === "plugin" && agent.name.includes(":")
-      ? agent.name.slice(agent.name.indexOf(":") + 1)
-      : agent.name;
-
-  return (
-    <div
-      data-testid={testId(TID_SUBAGENT_ROW, agent.name)}
-      className={cn(
-        "grid cursor-default items-center gap-3 px-4 py-3 transition-colors",
-        rowEditable && "hover:bg-hover",
-        hasModelOverrideControl
-          ? "grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto]"
-          : "grid-cols-[auto_minmax(0,1fr)_auto]",
-      )}
-      {...settingsResourceRowInteraction(rowEditable ? () => onEdit(agent) : undefined)}
-    >
-      <div className="relative shrink-0" aria-hidden="true">
-        {pluginIconItem ? (
-          <PluginStoreAvatar
-            item={pluginIconItem}
-            className="size-9 rounded-lg border border-border/60 bg-surface"
-            fallbackIcon={<Bot className="size-4" />}
-          />
-        ) : (
-          <div className="flex size-9 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle">
-            <Bot className="size-4" />
-          </div>
-        )}
-        {agent.color ? (
-          // 右下角颜色点之前溢出头像容器，会让列表行视觉高度变高。
-          <span className="absolute -bottom-1 -right-1 inline-flex size-3.5 items-center justify-center rounded-full border border-card bg-card p-px leading-none">
-            <AgentColorDot color={agent.color} />
-          </span>
-        ) : null}
-      </div>
-
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-ui-base font-medium text-foreground">{displayName}</span>
-        </div>
-        <p className="mt-0.5 line-clamp-2 text-ui-sm text-foreground-subtle">
-          {agent.description || intl.formatMessage({ id: "settings.subagents.noDescription" })}
-        </p>
-      </div>
-
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap",
-          hasModelOverrideControl ? "col-span-2 min-w-0 sm:col-span-1 sm:shrink-0" : "shrink-0",
-        )}
-      >
-        {/* 将模型与工具权限徽标放在右侧固定对齐列，避免紧跟变长角色名导致每行错位参差。 */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          {showModelBadge ? (
-            <AgentBadge className="min-w-20 max-w-40 justify-center truncate">
-              {modelLabel}
-            </AgentBadge>
-          ) : null}
-          <AgentBadge className="min-w-20 justify-center whitespace-nowrap">
-            {toolsLabel}
-          </AgentBadge>
-        </div>
-        {hasModelOverrideControl ? (
-          <SubagentModelOverrideControl
-            agent={agent}
-            disabled={isOperating}
-            modelGroups={modelGroups}
-            modelSelectionView={modelSelectionView}
-            modelSelectionLoading={modelSelectionLoading}
-            onModelOverrideChange={onModelOverrideChange}
-          />
-        ) : null}
-        {showEnabledToggle ? (
-          <Switch
-            checked={agent.enabled}
-            onCheckedChange={(enabled) => onToggle(agent, enabled)}
-            disabled={isOperating}
-            aria-label={intl.formatMessage(
-              { id: "settings.subagents.toggleAria" },
-              { name: agent.name },
-            )}
-          />
-        ) : null}
-        <div className="flex items-center gap-1">
-          {!editable &&
-          onCustomizeBuiltIn &&
-          isBuiltInAgent(agent) &&
-          isBuiltInSpecialistRoleName(agent.name) ? (
-            <TooltipButton
-              type="button"
-              variant="ghost"
-              size="icon-md"
-              onClick={() => onCustomizeBuiltIn(agent)}
-              disabled={isOperating}
-              hint={intl.formatMessage({ id: "settings.subagents.roleTeam.customizeBuiltIn" })}
-            >
-              <CopyPlus className="size-3.5" aria-hidden="true" />
-            </TooltipButton>
-          ) : null}
-          {editable ? (
-            <TooltipButton
-              type="button"
-              variant="ghost"
-              size="icon-md"
-              onClick={() => void onDelete(agent)}
-              disabled={isOperating}
-              hint={intl.formatMessage({ id: "common.delete" })}
-            >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-            </TooltipButton>
-          ) : null}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -548,6 +363,18 @@ function SubagentModelOverrideControl({
             void persistConfig({ model: config.model, thoughtLevel });
           }}
         />
+        {value !== INHERIT_MODEL_VALUE ? (
+          <TooltipButton
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={disabled || pending}
+            onClick={() => handleValueChange(INHERIT_MODEL_VALUE)}
+            hint={intl.formatMessage({ id: "settings.subagents.model.resetDefault" })}
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+          </TooltipButton>
+        ) : null}
       </div>
       {thoughtLevelInvalid ? (
         <span className="text-ui-sm text-destructive">
@@ -562,28 +389,34 @@ function SubagentModelOverrideControl({
 
 function SubagentForm({
   initial,
+  existingCustomNames,
+  includeUserScope = true,
   lockScope = Boolean(initial),
   modelSelectionView,
   modelSelectionLoading,
   modelSelectGroups,
   onManageModels,
-  saving,
+  onDirtyChange,
+  footerLeft,
   onCancel,
-  onDelete,
+  saving,
   onSave,
   scopeKey,
   workspaceTabs,
   onScopeKeyChange,
 }: {
   initial?: AgentSummary;
+  existingCustomNames: ReadonlySet<string>;
+  includeUserScope?: boolean;
   lockScope?: boolean;
   modelSelectionView?: ModelSelectionView | null;
   modelSelectionLoading: boolean;
   modelSelectGroups: readonly ModelSelectGroup[];
   onManageModels?: () => void;
-  saving: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  footerLeft?: ReactNode;
   onCancel: () => void;
-  onDelete?: (agent: AgentSummary) => void;
+  saving: boolean;
   onSave: (config: SubAgentConfig) => Promise<void>;
   scopeKey: string;
   workspaceTabs: WorkspaceTabState[];
@@ -595,6 +428,14 @@ function SubagentForm({
     () => createSubagentFormInitialState(initial),
     [initial, initialFormStateKey],
   );
+  const initialReadOnly = useMemo(
+    () => (initial ? isReadOnlyRoleAgent(initial) : false),
+    [initial],
+  );
+  const initialMaxTurnsText = useMemo(
+    () => (initial?.maxTurns !== undefined ? String(initial.maxTurns) : ""),
+    [initial],
+  );
   const previousInitialFormStateKeyRef = useRef(initialFormStateKey);
   const [name, setName] = useState(initialFormState.name);
   const [description, setDescription] = useState(initialFormState.description);
@@ -604,11 +445,14 @@ function SubagentForm({
   const [injectAgentsMd, setInjectAgentsMd] = useState(initialFormState.injectAgentsMd);
   const [inheritAllTools, setInheritAllTools] = useState(initialFormState.inheritAllTools);
   const [selectedTools, setSelectedTools] = useState<string[]>(initialFormState.selectedTools);
+  const [readOnlyProtection, setReadOnlyProtection] = useState(initialReadOnly);
+  const [maxTurnsText, setMaxTurnsText] = useState(initialMaxTurnsText);
   const [systemPrompt, setSystemPrompt] = useState(initialFormState.systemPrompt);
   const [nameError, setNameError] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+  const [maxTurnsError, setMaxTurnsError] = useState<string | null>(null);
   const inheritModelLabel = intl.formatMessage({
     id: "settings.subagents.model.inherit",
   });
@@ -663,16 +507,39 @@ function SubagentForm({
     modelAvailable &&
     !isSubagentThoughtLevelAvailable(thoughtLevelState, thoughtLevel),
   );
-  const trimmedName = name.trim();
-  const canSave = Boolean(
-    trimmedName.length >= SUBAGENT_NAME_MIN_LENGTH &&
-    trimmedName.length <= SUBAGENT_NAME_MAX_LENGTH &&
-    SUBAGENT_NAME_PATTERN.test(trimmedName) &&
-    description.trim() &&
-    systemPrompt.trim() &&
-    modelAvailable &&
-    !thoughtLevelInvalid,
+  const isDirty = useMemo(
+    () =>
+      name !== initialFormState.name ||
+      description !== initialFormState.description ||
+      color !== initialFormState.color ||
+      model !== initialFormState.model ||
+      thoughtLevel !== initialFormState.thoughtLevel ||
+      injectAgentsMd !== initialFormState.injectAgentsMd ||
+      inheritAllTools !== initialFormState.inheritAllTools ||
+      readOnlyProtection !== initialReadOnly ||
+      maxTurnsText !== initialMaxTurnsText ||
+      systemPrompt !== initialFormState.systemPrompt ||
+      selectedTools.join("\u0000") !== initialFormState.selectedTools.join("\u0000"),
+    [
+      color,
+      description,
+      inheritAllTools,
+      initialFormState,
+      initialMaxTurnsText,
+      initialReadOnly,
+      injectAgentsMd,
+      maxTurnsText,
+      model,
+      name,
+      readOnlyProtection,
+      selectedTools,
+      systemPrompt,
+      thoughtLevel,
+    ],
   );
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
   const selectedColorIndex = Math.max(0, AGENT_COLORS.indexOf(color));
 
   useEffect(() => {
@@ -692,15 +559,19 @@ function SubagentForm({
     setInjectAgentsMd(nextInitialState.injectAgentsMd);
     setInheritAllTools(nextInitialState.inheritAllTools);
     setSelectedTools(nextInitialState.selectedTools);
+    setReadOnlyProtection(initial ? isReadOnlyRoleAgent(initial) : false);
+    setMaxTurnsText(initial?.maxTurns !== undefined ? String(initial.maxTurns) : "");
     setSystemPrompt(nextInitialState.systemPrompt);
     setNameError(null);
     setDescriptionError(null);
     setPromptError(null);
     setModelError(null);
+    setMaxTurnsError(null);
   }, [initial, initialFormStateKey]);
 
   const validate = (): boolean => {
     const trimmedName = name.trim();
+    const loweredName = trimmedName.toLowerCase();
     let valid = true;
     if (
       trimmedName.length < SUBAGENT_NAME_MIN_LENGTH ||
@@ -719,6 +590,12 @@ function SubagentForm({
           id: "settings.subagents.nameValidationUnderscore",
         }),
       );
+      valid = false;
+    } else if (isCoreBuiltInSubagentName(trimmedName)) {
+      setNameError(intl.formatMessage({ id: "settings.subagents.form.nameReservedError" }));
+      valid = false;
+    } else if (existingCustomNames.has(loweredName)) {
+      setNameError(intl.formatMessage({ id: "settings.subagents.form.nameDuplicateError" }));
       valid = false;
     } else {
       setNameError(null);
@@ -743,6 +620,23 @@ function SubagentForm({
     } else {
       setPromptError(null);
     }
+    const trimmedTurns = maxTurnsText.trim();
+    if (trimmedTurns) {
+      const parsedTurns = Number(trimmedTurns);
+      if (
+        !/^\d+$/u.test(trimmedTurns) ||
+        !Number.isInteger(parsedTurns) ||
+        parsedTurns < 1 ||
+        parsedTurns > 200
+      ) {
+        setMaxTurnsError(intl.formatMessage({ id: "settings.subagents.form.maxTurnsError" }));
+        valid = false;
+      } else {
+        setMaxTurnsError(null);
+      }
+    } else {
+      setMaxTurnsError(null);
+    }
     // 不可用模型会展示为“选择模型”，保存时也必须阻止历史值被静默写回。
     if (!isSubagentModelAvailable(modelSelectGroups, model, modelSelectionLoading)) {
       setModelError(
@@ -762,16 +656,25 @@ function SubagentForm({
 
   const toggleTool = (tool: string) => {
     setInheritAllTools(false);
-    setSelectedTools((current) =>
-      current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool],
-    );
+    setSelectedTools((current) => {
+      const adding = !current.includes(tool);
+      // 显式勾选写工具时自动关闭只读保护，避免隐藏的 disallowedTools/plan 在运行时悄悄阻断用户选中的工具。
+      if (adding && READ_ONLY_TOOL_NAME_SET.has(tool)) {
+        setReadOnlyProtection(false);
+      }
+      return adding ? [...current, tool] : current.filter((item) => item !== tool);
+    });
   };
 
   const handleToolsModeChange = (value: string) => {
     const nextInheritAllTools = value === "all";
     setInheritAllTools(nextInheritAllTools);
     if (!nextInheritAllTools && selectedTools.length === 0) {
-      setSelectedTools([...TOOL_OPTIONS]);
+      setSelectedTools(
+        readOnlyProtection
+          ? TOOL_OPTIONS.filter((tool) => !READ_ONLY_TOOL_NAME_SET.has(tool))
+          : [...TOOL_OPTIONS],
+      );
     }
   };
 
@@ -785,6 +688,21 @@ function SubagentForm({
       thoughtLevel,
       initial?.modelSelection,
     );
+    const baseDisallowed = (initial?.disallowedTools ?? []).filter(
+      (tool) => !READ_ONLY_TOOL_NAME_SET.has(tool),
+    );
+    const nextDisallowed = readOnlyProtection
+      ? [...new Set([...baseDisallowed, ...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS])]
+      : baseDisallowed.length > 0
+        ? baseDisallowed
+        : undefined;
+    const nextPermissionMode = readOnlyProtection
+      ? "plan"
+      : initial?.permissionMode === "auto"
+        ? "auto"
+        : undefined;
+    const trimmedTurns = maxTurnsText.trim();
+    const parsedMaxTurns = trimmedTurns ? Number(trimmedTurns) : undefined;
     await onSave({
       name: name.trim(),
       description: description.trim(),
@@ -795,243 +713,288 @@ function SubagentForm({
       tools: inheritAllTools
         ? undefined
         : mergeTools(selectedTools, initialFormState.preservedTools),
-      disallowedTools: initial?.disallowedTools,
+      ...(nextDisallowed ? { disallowedTools: nextDisallowed } : {}),
       skills: initial?.skills,
-      permissionMode: initial?.permissionMode,
-      ...(initial?.maxTurns ? { maxTurns: initial.maxTurns } : {}),
+      ...(nextPermissionMode ? { permissionMode: nextPermissionMode } : {}),
+      ...(parsedMaxTurns !== undefined ? { maxTurns: parsedMaxTurns } : {}),
       ...(initial?.background !== undefined ? { background: initial.background } : {}),
       mcpServers: initial?.mcpServers,
     });
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
-      <div className="flex justify-end">
-        <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <span className="shrink-0 text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.scope.label" })}
-          </span>
-          <PluginScopeMenu
-            align="end"
-            disabled={lockScope}
-            selectedScopeKey={scopeKey}
-            workspaceTabs={workspaceTabs}
-            onScopeKeyChange={onScopeKeyChange}
-          />
-        </label>
-      </div>
-      <div className="grid gap-3 md:grid-cols-[minmax(12rem,14rem)_auto_minmax(0,1fr)] md:items-start">
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <DialogBody className="min-h-0 flex-1 space-y-3 overflow-y-auto pt-1">
+        <div className="flex justify-end">
+          <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+            <span className="shrink-0 text-ui-base text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.scope.label" })}
+            </span>
+            <PluginScopeMenu
+              align="end"
+              disabled={lockScope}
+              includeUser={includeUserScope}
+              selectedScopeKey={scopeKey}
+              workspaceTabs={workspaceTabs}
+              onScopeKeyChange={onScopeKeyChange}
+            />
+          </label>
+        </div>
+        <div className="grid gap-3 md:grid-cols-[minmax(12rem,14rem)_auto_minmax(0,1fr)] md:items-start">
+          <div className="space-y-1.5">
+            <FormFieldLabel>
+              {intl.formatMessage({ id: "settings.subagents.form.name.label" })}
+            </FormFieldLabel>
+            <Input
+              type="text"
+              size="lg"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (nameError) setNameError(null);
+              }}
+              placeholder={intl.formatMessage({ id: "settings.subagents.form.name.placeholder" })}
+            />
+            {nameError ? <p className="text-ui-base text-destructive">{nameError}</p> : null}
+          </div>
+          <div className="space-y-1.5">
+            <FormFieldLabel>
+              {intl.formatMessage({ id: "settings.subagents.form.color.label" })}
+            </FormFieldLabel>
+            <RadioGroup
+              aria-label={intl.formatMessage({ id: "settings.subagents.form.color.label" })}
+              value={color}
+              onValueChange={(next) => setColor(next as AgentColor)}
+              className="relative inline-grid w-full max-w-56 grid-cols-8 gap-0 rounded-lg border border-input-border bg-input p-1"
+            >
+              <span
+                className="pointer-events-none absolute top-1 size-6 rounded-full border border-border-hover bg-surface shadow-xs transition-[left]"
+                style={{
+                  left: `calc(0.25rem + ((100% - 0.5rem) / ${AGENT_COLORS.length}) * ${selectedColorIndex})`,
+                }}
+                aria-hidden="true"
+              />
+              {AGENT_COLORS.map((option) => (
+                <RadioGroupItem
+                  key={option}
+                  value={option}
+                  aria-label={intl.formatMessage({ id: `settings.subagents.color.${option}` })}
+                  className="relative z-10 flex size-6 items-center justify-center rounded-full hover:bg-hover"
+                >
+                  <span className={cn("size-3.5 rounded-full", COLOR_DOT_CLASS[option])} />
+                </RadioGroupItem>
+              ))}
+            </RadioGroup>
+          </div>
+          <div className="space-y-1.5">
+            <FormFieldLabel>
+              {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
+            </FormFieldLabel>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <ModelConfigSelect
+                modelGroups={modelSelectGroups}
+                normalizedValue={model}
+                triggerLabel={modelTriggerLabel}
+                showManageModelsAction={Boolean(onManageModels)}
+                lockReasonMessage=""
+                isItemLocked={MODEL_ITEM_NEVER_LOCKED}
+                onValueChange={handleModelChange}
+                footerActions={footerActions}
+                manageModelsLabel={intl.formatMessage({
+                  id: "chat.toolbar.model.manageModels",
+                })}
+                onManageModels={onManageModels}
+                // 聊天工具栏的模型菜单默认向上弹；Subagents add/edit 表单位于设置页正文，
+                // 菜单项应贴着按钮下方展开，避免覆盖上面的表单字段。
+                contentSide="bottom"
+                focusSelectorOnClose={null}
+                labelVisibilityClassName="inline-flex min-w-0"
+                triggerClassName="h-8 w-fit max-w-full min-w-0 justify-between rounded-lg border border-input-border bg-input bg-clip-border px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+                triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+              />
+              <SubagentReasoningField
+                intl={intl}
+                state={thoughtLevelState}
+                disabled={saving}
+                labelVisibilityClassName="inline-flex min-w-0"
+                onValueCommit={setThoughtLevel}
+              />
+            </div>
+            {modelError ? <p className="text-ui-base text-destructive">{modelError}</p> : null}
+            {thoughtLevelInvalid ? (
+              <p className="text-ui-base text-destructive">
+                {intl.formatMessage({
+                  id: "settings.subagents.form.validation.thoughtLevelUnavailable",
+                })}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <FormFieldLabel>
-            {intl.formatMessage({ id: "settings.subagents.form.name.label" })}
+            {intl.formatMessage({
+              id: "settings.subagents.form.description.label",
+            })}
           </FormFieldLabel>
           <Input
             type="text"
             size="lg"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={intl.formatMessage({ id: "settings.subagents.form.name.placeholder" })}
+            value={description}
+            onChange={(event) => {
+              setDescription(event.target.value);
+              if (descriptionError) setDescriptionError(null);
+            }}
+            placeholder={intl.formatMessage({
+              id: "settings.subagents.form.description.placeholder",
+            })}
           />
-          {nameError ? <p className="text-ui-base text-destructive">{nameError}</p> : null}
-        </div>
-        <div className="space-y-1.5">
-          <FormFieldLabel>
-            {intl.formatMessage({ id: "settings.subagents.form.color.label" })}
-          </FormFieldLabel>
-          <RadioGroup
-            aria-label={intl.formatMessage({ id: "settings.subagents.form.color.label" })}
-            value={color}
-            onValueChange={(next) => setColor(next as AgentColor)}
-            className="relative inline-grid w-full max-w-56 grid-cols-8 gap-0 rounded-lg border border-input-border bg-input p-1"
-          >
-            <span
-              className="pointer-events-none absolute top-1 size-6 rounded-full border border-border-hover bg-surface shadow-xs transition-[left]"
-              style={{
-                left: `calc(0.25rem + ((100% - 0.5rem) / ${AGENT_COLORS.length}) * ${selectedColorIndex})`,
-              }}
-              aria-hidden="true"
-            />
-            {AGENT_COLORS.map((option) => (
-              <RadioGroupItem
-                key={option}
-                value={option}
-                aria-label={intl.formatMessage({ id: `settings.subagents.color.${option}` })}
-                className="relative z-10 flex size-6 items-center justify-center rounded-full hover:bg-hover"
-              >
-                <span className={cn("size-3.5 rounded-full", COLOR_DOT_CLASS[option])} />
-              </RadioGroupItem>
-            ))}
-          </RadioGroup>
-        </div>
-        <div className="space-y-1.5">
-          <FormFieldLabel>
-            {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
-          </FormFieldLabel>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <ModelConfigSelect
-              modelGroups={modelSelectGroups}
-              normalizedValue={model}
-              triggerLabel={modelTriggerLabel}
-              showManageModelsAction={Boolean(onManageModels)}
-              lockReasonMessage=""
-              isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-              onValueChange={handleModelChange}
-              footerActions={footerActions}
-              manageModelsLabel={intl.formatMessage({
-                id: "chat.toolbar.model.manageModels",
-              })}
-              onManageModels={onManageModels}
-              // 聊天工具栏的模型菜单默认向上弹；Subagents add/edit 表单位于设置页正文，
-              // 菜单项应贴着按钮下方展开，避免覆盖上面的表单字段。
-              contentSide="bottom"
-              focusSelectorOnClose={null}
-              labelVisibilityClassName="inline-flex min-w-0"
-              triggerClassName="h-8 w-fit max-w-full min-w-0 justify-between rounded-lg border border-input-border bg-input bg-clip-border px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
-              triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-            />
-            <SubagentReasoningField
-              intl={intl}
-              state={thoughtLevelState}
-              disabled={saving}
-              labelVisibilityClassName="inline-flex min-w-0"
-              onValueCommit={setThoughtLevel}
-            />
-          </div>
-          {modelError ? <p className="text-ui-base text-destructive">{modelError}</p> : null}
-          {thoughtLevelInvalid ? (
-            <p className="text-ui-base text-destructive">
-              {intl.formatMessage({
-                id: "settings.subagents.form.validation.thoughtLevelUnavailable",
-              })}
-            </p>
+          {descriptionError ? (
+            <p className="text-ui-base text-destructive">{descriptionError}</p>
           ) : null}
         </div>
-      </div>
 
-      <div className="space-y-1.5">
-        <FormFieldLabel>
-          {intl.formatMessage({
-            id: "settings.subagents.form.description.label",
-          })}
-        </FormFieldLabel>
-        <Input
-          type="text"
-          size="lg"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder={intl.formatMessage({
-            id: "settings.subagents.form.description.placeholder",
-          })}
-        />
-        {descriptionError ? (
-          <p className="text-ui-base text-destructive">{descriptionError}</p>
-        ) : null}
-      </div>
-
-      <div className="space-y-2 pt-1">
-        <FormFieldLabel>
-          {intl.formatMessage({ id: "settings.subagents.form.tools.label" })}
-        </FormFieldLabel>
-        <div className="flex min-w-0 items-center gap-2">
-          <Select value={inheritAllTools ? "all" : "custom"} onValueChange={handleToolsModeChange}>
-            <SelectTrigger size="lg" className="w-fit justify-between">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {intl.formatMessage({
-                  id: "settings.subagents.form.tools.mode.all",
-                })}
-              </SelectItem>
-              <SelectItem value="custom">
-                {intl.formatMessage({
-                  id: "settings.subagents.form.tools.mode.custom",
-                })}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <span className="min-w-0 text-ui-base font-normal text-foreground-subtle">
-            {intl.formatMessage({
-              id: "settings.subagents.form.tools.card.title",
-            })}
-          </span>
-        </div>
-        {inheritAllTools ? null : (
-          <div className="rounded-lg border border-border bg-card p-1">
-            <div className="grid max-h-72 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-              {TOOL_OPTIONS.map((tool) => (
-                <ToolCheckbox
-                  key={tool}
-                  checked={selectedTools.includes(tool)}
-                  disabled={false}
-                  label={tool}
-                  onToggle={() => toggleTool(tool)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-1.5">
-        <FormFieldLabel>
-          {intl.formatMessage({
-            id: "settings.subagents.form.systemPrompt.label",
-          })}
-        </FormFieldLabel>
-        <SettingsFormTextarea
-          value={systemPrompt}
-          onChange={(event) => setSystemPrompt(event.target.value)}
-          rows={3}
-          className="max-h-56 min-h-16 resize-y overflow-y-auto text-ui-base"
-          placeholder={intl.formatMessage({
-            id: "settings.subagents.form.systemPrompt.placeholder",
-          })}
-        />
-        {promptError ? <p className="text-ui-base text-destructive">{promptError}</p> : null}
-      </div>
-
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card px-3 py-2.5">
-        <p className="min-w-0 text-ui-base font-medium text-foreground">
-          {intl.formatMessage({
-            id: "settings.subagents.form.injectAgentsMd.label",
-          })}
-        </p>
-        <Switch
-          checked={injectAgentsMd}
-          onCheckedChange={setInjectAgentsMd}
-          aria-label={intl.formatMessage({
-            id: "settings.subagents.form.injectAgentsMd.label",
-          })}
-        />
-      </div>
-
-      <SettingsFormActions
-        leadingAction={
-          initial && onDelete ? (
-            <Button
-              type="button"
-              variant="link"
-              size="lg"
-              className="px-0 text-destructive hover:text-destructive"
-              onClick={() => onDelete(initial)}
-              disabled={saving}
+        <div className="space-y-2 pt-1">
+          <FormFieldLabel>
+            {intl.formatMessage({ id: "settings.subagents.form.tools.label" })}
+          </FormFieldLabel>
+          <div className="flex min-w-0 items-center gap-2">
+            <Select
+              value={inheritAllTools ? "all" : "custom"}
+              onValueChange={handleToolsModeChange}
             >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-              {intl.formatMessage({ id: "common.delete" })}
-            </Button>
-          ) : undefined
-        }
-      >
-        <Button type="submit" variant="default" size="lg" disabled={!canSave || saving}>
-          {saving
-            ? intl.formatMessage({ id: "common.saving" })
-            : intl.formatMessage({ id: "common.save" })}
-        </Button>
-        <Button type="button" variant="ghost" size="lg" onClick={onCancel} disabled={saving}>
-          {intl.formatMessage({ id: "common.cancel" })}
-        </Button>
-      </SettingsFormActions>
+              <SelectTrigger size="lg" className="w-fit justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  {intl.formatMessage({
+                    id: "settings.subagents.form.tools.mode.all",
+                  })}
+                </SelectItem>
+                <SelectItem value="custom">
+                  {intl.formatMessage({
+                    id: "settings.subagents.form.tools.mode.custom",
+                  })}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="min-w-0 text-ui-base font-normal text-foreground-subtle">
+              {intl.formatMessage({
+                id: "settings.subagents.form.tools.card.title",
+              })}
+            </span>
+          </div>
+          {inheritAllTools ? null : (
+            <div className="rounded-lg border border-border bg-card p-1">
+              <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                {TOOL_OPTIONS.map((tool) => (
+                  <ToolCheckbox
+                    key={tool}
+                    checked={selectedTools.includes(tool)}
+                    disabled={false}
+                    label={tool}
+                    onToggle={() => toggleTool(tool)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_14rem] md:items-start">
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-ui-base font-medium text-foreground">
+                {intl.formatMessage({ id: "settings.subagents.form.readOnlyLabel" })}
+              </p>
+              <p className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "settings.subagents.form.readOnlyDescription" })}
+              </p>
+            </div>
+            <Switch
+              checked={readOnlyProtection}
+              onCheckedChange={(checked) => {
+                setReadOnlyProtection(checked);
+                if (checked && !inheritAllTools) {
+                  setSelectedTools((current) =>
+                    current.filter((tool) => !READ_ONLY_TOOL_NAME_SET.has(tool)),
+                  );
+                }
+              }}
+              aria-label={intl.formatMessage({ id: "settings.subagents.form.readOnlyLabel" })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <FormFieldLabel>
+              {intl.formatMessage({ id: "settings.subagents.form.maxTurnsLabel" })}
+            </FormFieldLabel>
+            <Input
+              type="text"
+              inputMode="numeric"
+              size="lg"
+              value={maxTurnsText}
+              onChange={(event) => {
+                setMaxTurnsText(event.target.value);
+                if (maxTurnsError) setMaxTurnsError(null);
+              }}
+              placeholder={intl.formatMessage({
+                id: "settings.subagents.form.maxTurnsPlaceholder",
+              })}
+            />
+            {maxTurnsError ? <p className="text-ui-sm text-destructive">{maxTurnsError}</p> : null}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <FormFieldLabel>
+            {intl.formatMessage({
+              id: "settings.subagents.form.systemPrompt.label",
+            })}
+          </FormFieldLabel>
+          <SettingsFormTextarea
+            value={systemPrompt}
+            onChange={(event) => {
+              setSystemPrompt(event.target.value);
+              if (promptError) setPromptError(null);
+            }}
+            rows={3}
+            className="max-h-56 min-h-16 resize-y overflow-y-auto text-ui-base"
+            placeholder={intl.formatMessage({
+              id: "settings.subagents.form.systemPrompt.placeholder",
+            })}
+          />
+          {promptError ? <p className="text-ui-base text-destructive">{promptError}</p> : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card px-3 py-2.5">
+          <p className="min-w-0 text-ui-base font-medium text-foreground">
+            {intl.formatMessage({
+              id: "settings.subagents.form.injectAgentsMd.label",
+            })}
+          </p>
+          <Switch
+            checked={injectAgentsMd}
+            onCheckedChange={setInjectAgentsMd}
+            aria-label={intl.formatMessage({
+              id: "settings.subagents.form.injectAgentsMd.label",
+            })}
+          />
+        </div>
+      </DialogBody>
+      <DialogFooter className="sm:items-center sm:justify-between">
+        <div>{footerLeft}</div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="lg" onClick={onCancel} disabled={saving}>
+            {intl.formatMessage({ id: "common.cancel" })}
+          </Button>
+          <Button type="submit" variant="default" size="lg" disabled={saving}>
+            {saving
+              ? intl.formatMessage({ id: "common.saving" })
+              : intl.formatMessage({ id: "common.save" })}
+          </Button>
+        </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -1080,13 +1043,15 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const [saving, setSaving] = useState(false);
   const [operatingAgentId, setOperatingAgentId] = useState<string | null>(null);
   const [selectedScopeKey, setSelectedScopeKey] = useState("user");
+  const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
+  const formDirtyRef = useRef(false);
   const selectedWorkspace = workspaceTabs.find(
     (tab) => getPluginWorkspaceKey(tab) === selectedScopeKey,
   );
   const targetWorkspacePath = selectedWorkspace?.workspacePath ?? "";
   const targetWorkspaceIdentity = undefined;
-  const { pluginManagementService, subagentsService } = localHostServices;
+  const { broadcastService, pluginManagementService, subagentsService } = localHostServices;
   const activeScope = selectedWorkspace ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
   const pluginInventoryWorkspacePath = targetWorkspacePath || workspaceTabs[0]?.workspacePath;
@@ -1173,26 +1138,31 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     await loadAgents(false);
   }, [loadAgents]);
 
-  const refreshMentionStore = useCallback(async () => {
-    // 根因：用户作用域下 targetWorkspacePath 为空字符串，旧 refreshLoadedSubagentsStoreForWorkspace 直接 return，
-    // 导致在设置页导入角色、自定义内置副本或切换自动分工后，已打开的会话右上角角色面板与 @ 提及列表不刷新。
-    // 修复依据：用户作用域或全局变更时统一刷新全部本地已加载桶；工作区作用域仍只刷新对应工作区桶。
-    if (activeScope === "user" || !targetWorkspacePath) {
-      const legacyStore = useSubagentsStore.getState();
-      await Promise.all([
-        useSubagentsContextStore.getState().refreshAllLocal(subagentsService),
-        legacyStore.workspacePath && legacyStore.workspaceIdentity === null
-          ? legacyStore.refresh(subagentsService)
-          : Promise.resolve(),
-      ]);
-      return;
-    }
-    await refreshLoadedSubagentsStoreForWorkspace({
-      workspacePath: targetWorkspacePath,
-      workspaceIdentity: targetWorkspaceIdentity,
-      subagentsService,
-    });
-  }, [activeScope, subagentsService, targetWorkspaceIdentity, targetWorkspacePath]);
+  const refreshMentionStore = useCallback(
+    async (forceHostWide = false) => {
+      // 用户作用域或全局自动分工变更刷新同宿主机全部已加载桶（含 worktree 与多开工作区），并广播跨窗口同步。
+      if (forceHostWide || activeScope === "user" || !targetWorkspacePath) {
+        const legacyStore = useSubagentsStore.getState();
+        await Promise.all([
+          useSubagentsContextStore
+            .getState()
+            .refreshHostBuckets(subagentsService, targetWorkspaceIdentity),
+          legacyStore.workspacePath && legacyStore.workspaceIdentity === null
+            ? legacyStore.refresh(subagentsService)
+            : Promise.resolve(),
+        ]);
+        broadcastSubagentsChanged(broadcastService, targetWorkspaceIdentity);
+        return;
+      }
+      await refreshLoadedSubagentsStoreForWorkspace({
+        workspacePath: targetWorkspacePath,
+        workspaceIdentity: targetWorkspaceIdentity,
+        subagentsService,
+      });
+      broadcastSubagentsChanged(broadcastService, targetWorkspaceIdentity);
+    },
+    [activeScope, broadcastService, subagentsService, targetWorkspaceIdentity, targetWorkspacePath],
+  );
 
   const handleSave = useCallback(
     async (config: SubAgentConfig) => {
@@ -1209,19 +1179,28 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
             workspaceIdentity: targetWorkspaceIdentity,
           });
         } else {
+          // 创建/自定义内置副本按弹框独立草稿作用域落盘，不污染外层页面的作用域选择。
+          const draftWorkspace = workspaceTabs.find(
+            (tab) => getPluginWorkspaceKey(tab) === draftScopeKey,
+          );
+          const createScope = draftWorkspace ? "workspace" : "user";
           await subagentsService.createAgent({
             config,
             provider: LCODE_AGENT_PROVIDER,
-            scope: activeScope,
-            workspacePath: targetWorkspacePath ?? undefined,
+            scope: createScope,
+            workspacePath: draftWorkspace?.workspacePath ?? targetWorkspacePath ?? undefined,
             workspaceIdentity: targetWorkspaceIdentity,
           });
+          if (draftScopeKey !== selectedScopeKey) {
+            setSelectedScopeKey(draftScopeKey);
+          }
         }
+        formDirtyRef.current = false;
         setShowForm(false);
         setEditingAgent(null);
         setCustomizingTemplate(null);
         setSelectedCategoryTab("custom");
-        await Promise.all([refresh(), refreshMentionStore()]);
+        await Promise.all([refresh(), refreshMentionStore(true)]);
       } catch (saveError) {
         toast(saveError instanceof Error ? saveError.message : String(saveError));
       } finally {
@@ -1229,13 +1208,15 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       }
     },
     [
-      activeScope,
+      draftScopeKey,
       editingAgent,
       refresh,
       refreshMentionStore,
+      selectedScopeKey,
       subagentsService,
       targetWorkspaceIdentity,
       targetWorkspacePath,
+      workspaceTabs,
     ],
   );
 
@@ -1244,13 +1225,24 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       if (!isEditableUserAgent(agent)) {
         return;
       }
+      const restoresBuiltIn = isBuiltInSpecialistRoleName(agent.name);
       const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "settings.subagents.delete.title" }),
+        title: intl.formatMessage({
+          id: restoresBuiltIn
+            ? "settings.subagents.roleTeam.restoreBuiltInConfirmTitle"
+            : "settings.subagents.delete.title",
+        }),
         description: intl.formatMessage(
-          { id: "settings.subagents.delete.description" },
+          {
+            id: restoresBuiltIn
+              ? "settings.subagents.roleTeam.restoreBuiltInConfirmDescription"
+              : "settings.subagents.delete.description",
+          },
           { name: agent.name },
         ),
-        confirmLabel: intl.formatMessage({ id: "common.delete" }),
+        confirmLabel: intl.formatMessage({
+          id: restoresBuiltIn ? "settings.subagents.roleTeam.restoreBuiltIn" : "common.delete",
+        }),
       });
       if (!confirmed) {
         return;
@@ -1260,18 +1252,22 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         await subagentsService.deleteAgent({
           agentId: agent.id,
           filePath: agent.path,
+          scope: agent.scope === "workspace" ? "workspace" : "user",
+          workspacePath:
+            agent.projectPath ?? (agent.scope === "workspace" ? targetWorkspacePath : undefined),
         });
+        formDirtyRef.current = false;
         setEditingAgent(null);
         setCustomizingTemplate(null);
         setShowForm(false);
-        await Promise.all([refresh(), refreshMentionStore()]);
+        await Promise.all([refresh(), refreshMentionStore(true)]);
       } catch (deleteError) {
         toast(deleteError instanceof Error ? deleteError.message : String(deleteError));
       } finally {
         setOperatingAgentId(null);
       }
     },
-    [confirmDialog, intl, refresh, refreshMentionStore, subagentsService],
+    [confirmDialog, intl, refresh, refreshMentionStore, subagentsService, targetWorkspacePath],
   );
 
   const handleToggle = useCallback(
@@ -1344,14 +1340,19 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     [refresh, subagentsService],
   );
 
-  const handleEdit = useCallback((agent: AgentSummary) => {
-    if (!isEditableUserAgent(agent)) {
-      return;
-    }
-    setCustomizingTemplate(null);
-    setEditingAgent(agent);
-    setShowForm(false);
-  }, []);
+  const handleEdit = useCallback(
+    (agent: AgentSummary) => {
+      if (!isEditableUserAgent(agent)) {
+        return;
+      }
+      formDirtyRef.current = false;
+      setDraftScopeKey(selectedScopeKey);
+      setCustomizingTemplate(null);
+      setEditingAgent(agent);
+      setShowForm(false);
+    },
+    [selectedScopeKey],
+  );
 
   const canManageUserAgents =
     activeScope === "workspace"
@@ -1361,27 +1362,47 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const handleCustomizeBuiltIn = useCallback(
     (agent: AgentSummary) => {
       if (!canManageUserAgents) return;
+      formDirtyRef.current = false;
+      setDraftScopeKey(selectedScopeKey);
       setEditingAgent(null);
       setCustomizingTemplate(agent);
       setShowForm(true);
     },
-    [canManageUserAgents],
+    [canManageUserAgents, selectedScopeKey],
   );
 
   const handleAddNew = useCallback(() => {
     if (!canManageUserAgents) {
       return;
     }
+    formDirtyRef.current = false;
+    setDraftScopeKey(selectedScopeKey);
     setEditingAgent(null);
     setCustomizingTemplate(null);
     setShowForm(true);
-  }, [canManageUserAgents]);
+  }, [canManageUserAgents, selectedScopeKey]);
 
   const handleCancelForm = useCallback(() => {
+    formDirtyRef.current = false;
     setEditingAgent(null);
     setCustomizingTemplate(null);
     setShowForm(false);
   }, []);
+
+  const handleRequestCloseForm = useCallback(async () => {
+    if (saving) return;
+    if (formDirtyRef.current) {
+      const confirmed = await confirmDialog({
+        title: intl.formatMessage({ id: "settings.subagents.form.discardChangesTitle" }),
+        description: intl.formatMessage({
+          id: "settings.subagents.form.discardChangesDescription",
+        }),
+        confirmLabel: intl.formatMessage({ id: "settings.subagents.form.discardChangesConfirm" }),
+      });
+      if (!confirmed) return;
+    }
+    handleCancelForm();
+  }, [confirmDialog, handleCancelForm, intl, saving]);
 
   const filteredAgents = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -1446,11 +1467,11 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     }
     return agents.find((agent) => agent.id === editingAgent.id) ?? editingAgent;
   }, [agents, editingAgent]);
-  const hasMatchingWorkflowRole = useMemo(() => {
-    if (activeScope !== "user") return false;
+  const matchingWorkflowRoleCount = useMemo(() => {
+    if (activeScope !== "user") return 0;
     const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) return true;
-    return WORKFLOW_ACTOR_ROLES.some((role) => {
+    if (!normalizedQuery) return WORKFLOW_ACTOR_ROLES.length;
+    return WORKFLOW_ACTOR_ROLES.filter((role) => {
       const name = intl.formatMessage({ id: `settings.subagents.workflowRole.${role}.name` });
       const desc = intl.formatMessage({
         id: `settings.subagents.workflowRole.${role}.description`,
@@ -1458,8 +1479,28 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       const sel = workflowRoleOverrides[role];
       const model = sel ? `${sel.providerId}/${sel.modelId}` : "";
       return `${role} ${name} ${desc} ${model}`.toLowerCase().includes(normalizedQuery);
-    });
+    }).length;
   }, [activeScope, intl, query, workflowRoleOverrides]);
+  const hasMatchingWorkflowRole = matchingWorkflowRoleCount > 0;
+  const headerTotalCount =
+    filteredAgentCount + (query.trim() && activeScope === "user" ? matchingWorkflowRoleCount : 0);
+  const existingCustomNamesForModal = useMemo(() => {
+    const names = new Set<string>();
+    const draftWorkspace = workspaceTabs.find(
+      (tab) => getPluginWorkspaceKey(tab) === draftScopeKey,
+    );
+    const targetScope = currentEditingAgent
+      ? currentEditingAgent.scope
+      : draftWorkspace
+        ? "workspace"
+        : "user";
+    for (const agent of agents) {
+      if (agent.source !== "user" || agent.scope !== targetScope) continue;
+      if (currentEditingAgent && agent.id === currentEditingAgent.id) continue;
+      names.add(agent.name.trim().toLowerCase());
+    }
+    return names;
+  }, [agents, currentEditingAgent, draftScopeKey, workspaceTabs]);
   const isFormDialogOpen = canManageUserAgents && (showForm || currentEditingAgent !== null);
   const dialogTitleId = currentEditingAgent
     ? "settings.subagents.editRoleTitle"
@@ -1490,11 +1531,19 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
                   : undefined
             }
             isOperating={operatingAgentId === agent.id || refreshing}
-            modelGroups={chatModelSelectGroups}
-            modelSelectionView={modelSelectionView}
-            modelSelectionLoading={modelSelectionLoading}
             modelSelectGroups={subagentModelSelectGroups}
-            onModelOverrideChange={handleModelOverrideChange}
+            modelOverrideControl={
+              supportsModelOverride(agent) ? (
+                <SubagentModelOverrideControl
+                  agent={agent}
+                  disabled={operatingAgentId === agent.id || refreshing}
+                  modelGroups={chatModelSelectGroups}
+                  modelSelectionView={modelSelectionView}
+                  modelSelectionLoading={modelSelectionLoading}
+                  onModelOverrideChange={handleModelOverrideChange}
+                />
+              ) : undefined
+            }
             onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
             onDelete={handleDelete}
             onEdit={handleEdit}
@@ -1520,7 +1569,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           <div className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
           <div className="flex h-7 items-center gap-1 px-3 text-ui-base font-medium text-foreground">
             <span>{intl.formatMessage({ id: "settings.subagents.title" })}</span>
-            <span className="text-ui-sm text-foreground-subtle">{filteredAgentCount}</span>
+            <span className="text-ui-sm text-foreground-subtle">{headerTotalCount}</span>
           </div>
         </div>
         <SettingsSearchInput
@@ -1576,7 +1625,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
                 if (reason === "roles") {
                   setSelectedCategoryTab("custom");
                 }
-                await Promise.all([refresh(), refreshMentionStore()]);
+                await Promise.all([refresh(), refreshMentionStore(reason === "delegation")]);
               }}
             />
           ) : null}
@@ -1619,42 +1668,70 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       <Dialog
         open={isFormDialogOpen}
         onOpenChange={(open) => {
-          if (!open && !saving) {
-            handleCancelForm();
+          if (!open) {
+            void handleRequestCloseForm();
           }
         }}
       >
-        <DialogContent className="max-w-3xl" data-testid="subagent-editor-dialog">
+        <DialogContent
+          className="flex max-h-[88dvh] max-w-3xl flex-col overflow-hidden"
+          data-testid="subagent-editor-dialog"
+        >
           <DialogHeader>
             <DialogTitle>{intl.formatMessage({ id: dialogTitleId })}</DialogTitle>
             <DialogDescription>{intl.formatMessage({ id: dialogDescriptionId })}</DialogDescription>
           </DialogHeader>
-          <DialogBody className="max-h-[75dvh] overflow-y-auto pt-1">
-            {isFormDialogOpen ? (
-              <SubagentForm
-                initial={currentEditingAgent ?? customizingTemplate ?? undefined}
-                lockScope={Boolean(currentEditingAgent)}
-                modelSelectionView={modelSelectionView}
-                modelSelectionLoading={modelSelectionLoading}
-                modelSelectGroups={subagentModelSelectGroups}
-                onManageModels={
-                  onManageModels
-                    ? () => {
-                        handleCancelForm();
-                        onManageModels();
-                      }
-                    : undefined
-                }
-                saving={saving}
-                onCancel={handleCancelForm}
-                onDelete={currentEditingAgent ? handleDelete : undefined}
-                onSave={handleSave}
-                scopeKey={selectedScopeKey}
-                workspaceTabs={workspaceTabs}
-                onScopeKeyChange={setSelectedScopeKey}
-              />
-            ) : null}
-          </DialogBody>
+          {isFormDialogOpen ? (
+            <SubagentForm
+              initial={currentEditingAgent ?? customizingTemplate ?? undefined}
+              existingCustomNames={existingCustomNamesForModal}
+              includeUserScope={capability?.userScopeAvailable === true}
+              lockScope={Boolean(currentEditingAgent)}
+              modelSelectionView={modelSelectionView}
+              modelSelectionLoading={modelSelectionLoading}
+              modelSelectGroups={subagentModelSelectGroups}
+              onManageModels={
+                onManageModels
+                  ? () => {
+                      handleCancelForm();
+                      onManageModels();
+                    }
+                  : undefined
+              }
+              onDirtyChange={(dirty) => {
+                formDirtyRef.current = dirty;
+              }}
+              footerLeft={
+                currentEditingAgent ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="lg"
+                    className="px-0 text-destructive hover:text-destructive"
+                    onClick={() => void handleDelete(currentEditingAgent)}
+                    disabled={saving}
+                  >
+                    {isBuiltInSpecialistRoleName(currentEditingAgent.name) ? (
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    )}
+                    {intl.formatMessage({
+                      id: isBuiltInSpecialistRoleName(currentEditingAgent.name)
+                        ? "settings.subagents.roleTeam.restoreBuiltIn"
+                        : "common.delete",
+                    })}
+                  </Button>
+                ) : null
+              }
+              onCancel={() => void handleRequestCloseForm()}
+              saving={saving}
+              onSave={handleSave}
+              scopeKey={draftScopeKey}
+              workspaceTabs={workspaceTabs}
+              onScopeKeyChange={setDraftScopeKey}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

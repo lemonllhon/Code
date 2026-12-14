@@ -56,6 +56,7 @@ export async function recheckPermissionHookModifiedInput(input: {
   decision = applyMemoryFilePermission({
     decision,
     executionInput: input.modifiedInput,
+    isChildRuntime: input.deps.runtimeScope === "subagent",
     memoryRoot: input.deps.getMemoryRoot?.(),
     toolName: input.toolCall.name,
     workingDirectory: input.deps.getWorkingDirectory(),

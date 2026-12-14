@@ -1422,6 +1422,7 @@ export function SessionPane({
   const roleTeam = useConversationRoleTeam({
     workspacePath: executionWorkspacePath,
     workspaceIdentity: executionWorkspaceIdentity,
+    remoteSessionId: remoteSessionId ?? undefined,
     enabled: !readOnly && !selectionSideChat,
     focused,
   });
@@ -5996,10 +5997,13 @@ export function SessionPane({
             roleAgents={roleTeam.agents}
             autoRoleDelegation={roleTeam.autoRoleDelegation}
             togglingAutoDelegation={roleTeam.togglingAutoDelegation}
+            rolesLoading={roleTeam.loading}
+            rolesError={roleTeam.error}
             showRolesSection={!readOnly && !selectionSideChat}
             onToggleAutoDelegation={roleTeam.onToggleAutoDelegation}
             onMentionRole={roleTeam.onMentionRole}
             onOpenRoleSettings={roleTeam.onOpenRoleSettings}
+            onRetryLoadRoles={roleTeam.onRetry}
             backgroundWorks={snapshot?.backgroundWorks ?? []}
             runningSubagents={subagents.running}
             workflowRuns={snapshot?.workflowRuns?.runs ?? []}

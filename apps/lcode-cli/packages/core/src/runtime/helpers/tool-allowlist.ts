@@ -52,6 +52,12 @@ const WORKFLOW_CHILD_DISALLOWED_TOOLS = [
 ] as const;
 
 const SUBAGENT_CHILD_DISALLOWED_TOOLS = [
+  // 子智能体同样禁止嵌套工作流编排与保存工作流文件（含 alwaysAsk 门禁的写盘路径），与 workflow_child 保持一致。
+  CREATE_WORKFLOW_TOOL_NAME,
+  AMEND_WORKFLOW_TOOL_NAME,
+  SAVE_WORKFLOW_TOOL_NAME,
+  RESUME_WORKFLOW_RUN_TOOL_NAME,
+  RESOLVE_WORKFLOW_QUESTION_TOOL_NAME,
   // 子智能体（runtimeScope === "subagent"）已被 assertInteractiveMemoryMutation 禁止执行记忆维护，
   // 构建期同步下架写维护入口，仅在记忆根可用时保留只读 MemorySearch / MemoryHistory。
   MEMORY_REVIEW_TOOL_NAME,

@@ -4,8 +4,8 @@ import {
   isValidSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 
-export const LCODE_ROLE_BUNDLE_FORMAT = "lcode-roles";
-export const LCODE_ROLE_BUNDLE_VERSION = 1;
+const LCODE_ROLE_BUNDLE_FORMAT = "lcode-roles";
+const LCODE_ROLE_BUNDLE_VERSION = 1;
 export const MAX_ROLE_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
 
 const VALID_COLORS = new Set<AgentColor>([
@@ -20,7 +20,7 @@ const VALID_COLORS = new Set<AgentColor>([
 ]);
 const VALID_PERMISSION_MODES = new Set<AgentPermissionMode>(["auto", "plan"]);
 
-export interface LCodeRoleBundleFile {
+interface LCodeRoleBundleFile {
   format: typeof LCODE_ROLE_BUNDLE_FORMAT;
   version: typeof LCODE_ROLE_BUNDLE_VERSION;
   exportedAt: string;
@@ -33,8 +33,8 @@ export interface ParsedRoleImportResult {
   error?: string;
 }
 
-/** 将 LCode 角色摘要转为可移植导出配置（剔除本机路径与单机 Provider 账号绑定）。 */
-export function agentSummaryToExportableConfig(agent: AgentSummary): SubAgentConfig {
+/** 将 LCode 角色摘要转为可移植导出配置（剔除本机路径与单机 Provider 账号绑定，保留 mcpServers 与只读权限）。 */
+function agentSummaryToExportableConfig(agent: AgentSummary): SubAgentConfig {
   return {
     name: agent.name.trim(),
     description: agent.description.trim(),
@@ -49,6 +49,9 @@ export function agentSummaryToExportableConfig(agent: AgentSummary): SubAgentCon
     ...(agent.permissionMode ? { permissionMode: agent.permissionMode } : {}),
     ...(agent.maxTurns !== undefined ? { maxTurns: agent.maxTurns } : {}),
     ...(agent.background !== undefined ? { background: agent.background } : {}),
+    ...(agent.mcpServers && agent.mcpServers.length > 0
+      ? { mcpServers: [...agent.mcpServers] }
+      : {}),
   };
 }
 
@@ -142,6 +145,46 @@ function parseImportedMarkdownRole(content: string): ParsedRoleImportResult {
   return { roles: [candidate], skippedInvalid: 0 };
 }
 
+function stripInlineYamlComment(value: string): string {
+  let quote: string | undefined;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if ((char === '"' || char === "'") && value[index - 1] !== "\\") {
+      quote = quote === char ? undefined : (quote ?? char);
+    }
+    if (!quote && char === "#" && /\s/u.test(value[index - 1] ?? "")) {
+      return value.slice(0, index).trimEnd();
+    }
+  }
+  return value;
+}
+
+/** 括号与引号感知的逗号分隔拆分，避免破坏 `Bash(git status, git diff)` 等带逗号工具模式。 */
+function splitCommaAwareList(value: string): string[] {
+  const items: string[] = [];
+  let current = "";
+  let quote: string | undefined;
+  let parenDepth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]!;
+    if ((char === '"' || char === "'") && value[index - 1] !== "\\") {
+      quote = quote === char ? undefined : (quote ?? char);
+      current += char;
+      continue;
+    }
+    if (!quote && char === "(") parenDepth += 1;
+    if (!quote && char === ")") parenDepth = Math.max(0, parenDepth - 1);
+    if (!quote && parenDepth === 0 && char === ",") {
+      if (current.trim()) items.push(unquoteScalar(current.trim()));
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) items.push(unquoteScalar(current.trim()));
+  return items.filter((item) => item.length > 0);
+}
+
 function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   let pendingListKey: string | null = null;
@@ -153,7 +196,8 @@ function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknow
       const current = Array.isArray(result[pendingListKey])
         ? (result[pendingListKey] as unknown[])
         : [];
-      current.push(unquoteScalar(listMatch[1]?.trim() ?? ""));
+      const itemVal = stripInlineYamlComment(listMatch[1]?.trim() ?? "");
+      if (itemVal) current.push(unquoteScalar(itemVal));
       result[pendingListKey] = current;
       continue;
     }
@@ -161,7 +205,7 @@ function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknow
     const kv = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/u.exec(trimmed);
     if (!kv) continue;
     const key = kv[1]!;
-    const rawVal = kv[2]?.trim() ?? "";
+    const rawVal = stripInlineYamlComment(kv[2]?.trim() ?? "");
     if (!rawVal) {
       result[key] = [];
       pendingListKey = key;
@@ -171,11 +215,7 @@ function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknow
     else if (rawVal === "false") result[key] = false;
     else if (/^\d+$/u.test(rawVal)) result[key] = Number(rawVal);
     else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
-      result[key] = rawVal
-        .slice(1, -1)
-        .split(",")
-        .map((part) => unquoteScalar(part.trim()))
-        .filter((part) => part.length > 0);
+      result[key] = splitCommaAwareList(rawVal.slice(1, -1));
     } else {
       result[key] = unquoteScalar(rawVal);
     }
@@ -184,11 +224,13 @@ function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknow
 }
 
 function unquoteScalar(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1).replace(/\\"/gu, '"').replace(/\\n/gu, "\n").replace(/\\\\/gu, "\\");
+  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+    // 一次性单遍反转义，避免把字面量 \\n 误替换为换行，也不把双引号转义套到单引号字符串。
+    const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
+    return value.slice(1, -1).replace(/\\(["\\nrt])/gu, (_m, ch: string) => escapes[ch] ?? ch);
+  }
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+    return value.slice(1, -1).replace(/''/gu, "'");
   }
   return value;
 }
@@ -213,11 +255,20 @@ function normalizeImportedRoleConfig(value: unknown): SubAgentConfig | null {
     VALID_PERMISSION_MODES.has(value.permissionMode as AgentPermissionMode)
       ? (value.permissionMode as AgentPermissionMode)
       : undefined;
-  const tools = toStringArray(value.tools);
-  const disallowedTools = toStringArray(value.disallowedTools);
-  const skills = toStringArray(value.skills);
+  // 与 CLI/Services 一致：支持 YAML 数组及逗号/空格分隔字符串，避免导入 `disallowedTools: Edit, Write` 时静默丢失只读约束。
+  const tools = toFlexibleStringArray(value.tools);
+  const disallowedTools = toFlexibleStringArray(value.disallowedTools);
+  const skills = toFlexibleStringArray(value.skills);
+  const mcpServers = Array.isArray(value.mcpServers)
+    ? value.mcpServers.length > 0
+      ? value.mcpServers
+      : undefined
+    : toFlexibleStringArray(value.mcpServers);
   const maxTurns =
-    typeof value.maxTurns === "number" && Number.isInteger(value.maxTurns) && value.maxTurns > 0
+    typeof value.maxTurns === "number" &&
+    Number.isInteger(value.maxTurns) &&
+    value.maxTurns > 0 &&
+    value.maxTurns <= 200
       ? value.maxTurns
       : undefined;
   const background = typeof value.background === "boolean" ? value.background : undefined;
@@ -232,6 +283,7 @@ function normalizeImportedRoleConfig(value: unknown): SubAgentConfig | null {
     ...(tools ? { tools } : {}),
     ...(disallowedTools ? { disallowedTools } : {}),
     ...(skills ? { skills } : {}),
+    ...(mcpServers ? { mcpServers } : {}),
     ...(permissionMode ? { permissionMode } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(background !== undefined ? { background } : {}),
@@ -239,13 +291,23 @@ function normalizeImportedRoleConfig(value: unknown): SubAgentConfig | null {
   };
 }
 
-function toStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const items = value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-  return items.length > 0 ? items : undefined;
+function toFlexibleStringArray(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    const items = value
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    return items.length > 0 ? items : undefined;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const parts = trimmed.includes(",")
+      ? splitCommaAwareList(trimmed)
+      : trimmed.split(/\s+/u).filter((item) => item.length > 0);
+    return parts.length > 0 ? parts : undefined;
+  }
+  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

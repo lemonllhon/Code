@@ -219,8 +219,12 @@ export async function consumeModelTextStream(
 
         case "tool_input_start": {
           const toolCallId = event.id as ToolCallId;
-          // 提供商图片没有本地工具终态，直接展示附件可避免留下误报失败的工具卡片。
-          if (event.providerExecuted && event.toolName === GENERATED_IMAGE_TOOL) {
+          // 根因：提供商图片或本地终止态（maxTurns 收口）下的幻觉工具都没有本地工具终态，
+          // 跳过流事件以避免时间线残留永不结束的工具卡片。
+          if (
+            options.suppressToolCallEvents ||
+            (event.providerExecuted && event.toolName === GENERATED_IMAGE_TOOL)
+          ) {
             generatedImageInputIds.add(toolCallId);
             break;
           }
@@ -279,17 +283,13 @@ export async function consumeModelTextStream(
               source: "streamText",
               traceContext: options.traceContext,
             }) ?? [];
-          if (!toolCall) {
-            break;
-          }
+          if (!toolCall) break;
           await flushToolInputDelta(toolCall.id as ToolCallId);
-          if (toolCallIds.has(toolCall.id)) {
-            // 防御原因：协议兼容或自定义 adapter 路径可能重复投递同 id 的 final tool_call；
-            // runtime 按 id 去重，避免同一次响应内重复执行。
-            break;
-          }
+          // 协议兼容或自定义 adapter 路径可能重复投递同 id 的 final tool_call，按 id 去重。
+          if (toolCallIds.has(toolCall.id)) break;
           toolCallIds.add(toolCall.id);
           toolCalls.push(toolCall);
+          if (options.suppressToolCallEvents) break;
           this.logger?.debug("Model streaming tool call completed", {
             ...traceContextToLogContext(options.traceContext),
             event: "model.streaming.tool_call",

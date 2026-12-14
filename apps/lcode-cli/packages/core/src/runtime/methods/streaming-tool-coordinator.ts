@@ -64,7 +64,17 @@ export function createStreamingToolCoordinator(
 
   return {
     accept(toolCall) {
-      if (closed || abortController.signal.aborted) return;
+      // 根因：maxTurns 收口步或 automation 达上限时 tools=[]，但流式提前执行器此前未拦截，
+      // 模型幻觉出的只读工具会在流中启动并留下孤立句柄与卡死的 running 工具项。
+      // 修复依据：在本地终止态直接拒绝接收任何流式工具调用。
+      if (
+        closed ||
+        abortController.signal.aborted ||
+        state.maxTurnsWrapUpActive === true ||
+        state.automationCreateLimitReached === true
+      ) {
+        return;
+      }
       // model.ts 已完成 runtime admission。这里必须保留空名原值，使正常 finish
       // 走 end-of-stream registry miss，同时让 finish 前断流保留 synthetic interrupted error。
       const normalizedToolCall = { ...toolCall };
@@ -144,6 +154,18 @@ export function createStreamingToolCoordinator(
 
     async drain(toolCalls) {
       closed = true;
+      const keptIds = new Set(toolCalls.map((toolCall) => toolCall.id));
+      const orphanHandles: Promise<StreamedToolExecutionResult | undefined>[] = [];
+      for (const [id, handle] of handles.entries()) {
+        if (!keptIds.has(id)) orphanHandles.push(handle);
+      }
+      if (orphanHandles.length > 0) {
+        abortController.abort();
+        await raceWithTimeout(
+          Promise.allSettled(orphanHandles),
+          STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS,
+        );
+      }
       const results: StreamedToolExecutionResult[] = [];
       for (const toolCall of toolCalls) {
         const handle = handles.get(toolCall.id);

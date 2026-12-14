@@ -8,7 +8,6 @@
 import {
   CoreErrorType,
   createCoreError,
-  isWorkspaceMutatingToolCall,
   type ContextSourceSnapshot,
   type CoreError,
   type Model,
@@ -25,11 +24,10 @@ import {
 import { nativeModelScope } from "../runtime/methods/compact-native-context.js";
 import { filterTurnRecallOverlayEntries } from "../runtime/methods/turn-loop-state.js";
 import { isSubagentDispatchToolName } from "../tool/compat.js";
-import { isRuntimeReadOnlyBashCommand } from "../tool/handlers/bash-semantics.js";
-import type { BashReadonlyRuntimeContext } from "../tool/handlers/bash-git-runtime-safety.js";
 import { normalizeToolNameAlias } from "../tool/tool-visibility.js";
 import {
   formatWritableScopePromptSection,
+  wrapToolOperationAdmissionWithReadOnlyGuard,
   wrapToolOperationAdmissionWithWriteScope,
 } from "./write-scope.js";
 
@@ -177,6 +175,13 @@ export function wrapToolOperationAdmissionForForkedChild(
           workspaceRoot: options.workspaceRoot,
         })
       : parentAdmission;
+  const guardedBase = options.snapshot.effectiveReadOnly
+    ? wrapToolOperationAdmissionWithReadOnlyGuard(scopedBase, {
+        agentId: options.agentId,
+        scopeLabel: "read-only forked subagent",
+        reasonPrefix: "fork_readonly",
+      })
+    : scopedBase;
 
   return {
     async acquire(input) {
@@ -189,43 +194,8 @@ export function wrapToolOperationAdmissionForForkedChild(
         throw blockedError;
       }
 
-      if (options.snapshot.effectiveReadOnly) {
-        if (isWorkspaceMutatingToolCall(input)) {
-          throw createCoreError(
-            CoreErrorType.PermissionDenied,
-            `Mutating tool "${input.toolName}" is blocked in read-only forked subagent ${options.agentId}. Report needed changes to the parent coordinator.`,
-            {
-              context: {
-                agentId: options.agentId,
-                reason: "fork_readonly_blocked",
-                toolName: input.toolName,
-              },
-              recoverable: true,
-            },
-          );
-        }
-        const unsafeCommand = findNonReadOnlyBashCommand(input.toolName, input.toolInput, {
-          workingDirectory: input.workingDirectory,
-          workspaceRoot: input.workspaceRoot,
-        });
-        if (unsafeCommand !== undefined) {
-          throw createCoreError(
-            CoreErrorType.PermissionDenied,
-            `Non-read-only Bash command is blocked in read-only forked subagent ${options.agentId}: "${unsafeCommand.slice(0, 120)}". Use strictly read-only inspection commands only.`,
-            {
-              context: {
-                agentId: options.agentId,
-                reason: "fork_readonly_bash_blocked",
-                toolName: input.toolName,
-              },
-              recoverable: true,
-            },
-          );
-        }
-      }
-
-      if (!scopedBase) return () => {};
-      return scopedBase.acquire(input);
+      if (!guardedBase) return () => {};
+      return guardedBase.acquire(input);
     },
   };
 }
@@ -261,39 +231,4 @@ export function buildForkedSubagentDelegationPrompt(options: {
 
   lines.push("", "## Assigned Task", options.prompt, "</forked_subagent_task>");
   return lines.join("\n");
-}
-
-function findNonReadOnlyBashCommand(
-  toolName: string,
-  toolInput: unknown,
-  context: BashReadonlyRuntimeContext,
-): string | undefined {
-  if (typeof toolInput !== "object" || toolInput === null) return undefined;
-  const record = toolInput as Record<string, unknown>;
-  if (toolName === "Bash") {
-    const cmd = typeof record.command === "string" ? record.command : "";
-    if (cmd.trim().length > 0 && !isRuntimeReadOnlyBashCommand(cmd, context)) {
-      return cmd;
-    }
-    return undefined;
-  }
-  if (toolName === "BashBatch") {
-    const items = Array.isArray(record.tasks)
-      ? record.tasks
-      : Array.isArray(record.commands)
-        ? record.commands
-        : [];
-    for (const item of items) {
-      const cmd =
-        typeof item === "string"
-          ? item
-          : typeof item === "object" && item !== null && typeof (item as { command?: unknown }).command === "string"
-            ? (item as { command: string }).command
-            : "";
-      if (cmd.trim().length > 0 && !isRuntimeReadOnlyBashCommand(cmd, context)) {
-        return cmd;
-      }
-    }
-  }
-  return undefined;
 }

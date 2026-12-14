@@ -1,5 +1,5 @@
 import { access, mkdir } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import {
   createAgentStateId,
@@ -12,21 +12,21 @@ import {
 import {
   SPECIALIST_ROLE_PRESETS,
   SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS,
-  isCoreBuiltInSubagentName,
-  isValidSubagentName,
 } from "@lcode/shared/specialist-role-presets";
-import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
 import { parseSubagentMarkdown, serializeSubagentMarkdown } from "./subagentMarkdown.js";
+import {
+  collectExistingAgentNamesInDir,
+  isPathInsideRoot,
+  sanitizeAndValidateSubAgentConfig,
+} from "./subagentFileSafety.js";
 import {
   resolveUserSubagentRoot,
   resolveWorkspaceSubagentRoot,
   type SubagentStorageOptions,
 } from "./subagentStorage.js";
 
-function isPathInsideRoot(rootDir: string, candidatePath: string): boolean {
-  const rel = relative(resolve(rootDir), resolve(candidatePath));
-  return rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
-}
+const MAX_IMPORT_ROLES_COUNT = 100;
+const MAX_IMPORT_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 async function fileExists(path: string): Promise<boolean> {
   try {
@@ -72,18 +72,27 @@ export function createBuiltInSpecialistAgentSummaries(
 
 /**
  * 批量导入 LCode 角色配置到目标作用域（用户目录或工作区 `.lcode/agents`）。
- * 逐条做名称合法性、核心内置保留名冲突、路径边界与 Markdown 往返校验，使用原子写落盘。
+ * 逐条做字段强校验、核心内置保留名防护、路径边界与 Markdown 往返校验，使用原子写落盘。
  */
 export async function importRolesToDisk(
   params: ImportRolesParams,
   options?: SubagentStorageOptions,
 ): Promise<ImportRolesResult> {
+  if (!Array.isArray(params.roles)) throw new Error("roles must be an array");
+  if (params.roles.length > MAX_IMPORT_ROLES_COUNT) {
+    throw new Error(`Cannot import more than ${MAX_IMPORT_ROLES_COUNT} roles in a single request`);
+  }
+  if (Buffer.byteLength(JSON.stringify(params.roles), "utf8") > MAX_IMPORT_PAYLOAD_BYTES) {
+    throw new Error("Role import payload exceeds maximum size limit (2 MiB)");
+  }
+
   const scope = params.scope ?? "user";
   const targetDir =
     scope === "workspace"
       ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
       : await resolveUserSubagentRoot(options);
   await mkdir(targetDir, { recursive: true });
+  const existingNames = await collectExistingAgentNamesInDir(targetDir);
 
   const imported: string[] = [];
   const skipped: string[] = [];
@@ -91,54 +100,49 @@ export async function importRolesToDisk(
   const seenInBatch = new Set<string>();
 
   for (const rawConfig of params.roles) {
-    const name = rawConfig.name.trim();
-    const key = name.toLowerCase();
-    if (!isValidSubagentName(name)) {
+    const rawName =
+      rawConfig &&
+      typeof rawConfig === "object" &&
+      typeof (rawConfig as { name?: unknown }).name === "string"
+        ? (rawConfig as { name: string }).name.trim()
+        : "";
+    let normalized: SubAgentConfig;
+    try {
+      normalized = sanitizeAndValidateSubAgentConfig(rawConfig);
+    } catch (error) {
       failed.push({
-        name: name || "(unnamed)",
-        error: "Name must be 2–50 letters, numbers, hyphens (-), or underscores (_)",
+        name: rawName || "(unnamed)",
+        error: error instanceof Error ? error.message : String(error),
       });
       continue;
     }
-    if (isCoreBuiltInSubagentName(name)) {
-      failed.push({
-        name,
-        error: `Agent name "${name}" is reserved by a core built-in agent`,
-      });
-      continue;
-    }
+
+    const key = normalized.name.toLowerCase();
     if (seenInBatch.has(key)) {
-      skipped.push(name);
+      skipped.push(normalized.name);
       continue;
     }
     seenInBatch.add(key);
 
-    const description = rawConfig.description.trim();
-    const systemPrompt = rawConfig.systemPrompt.trim();
-    if (!description || !systemPrompt) {
-      failed.push({
-        name,
-        error: "Both description and systemPrompt are required",
-      });
+    if (params.overwrite !== true && existingNames.has(key)) {
+      skipped.push(normalized.name);
       continue;
     }
 
-    const normalized: SubAgentConfig = {
-      ...rawConfig,
-      name,
-      description,
-      systemPrompt,
-      modelSelection: normalizeSubagentModelSelection(rawConfig.modelSelection),
-    };
     const outcome = await writeValidatedSubagentConfig({
       config: normalized,
       targetDir,
       scope,
       overwrite: params.overwrite === true,
     });
-    if (outcome.status === "written") imported.push(name);
-    else if (outcome.status === "skipped") skipped.push(name);
-    else failed.push({ name, error: outcome.error });
+    if (outcome.status === "written") {
+      existingNames.add(key);
+      imported.push(normalized.name);
+    } else if (outcome.status === "skipped") {
+      skipped.push(normalized.name);
+    } else {
+      failed.push({ name: normalized.name, error: outcome.error });
+    }
   }
 
   return { imported, skipped, failed };

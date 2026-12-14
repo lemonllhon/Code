@@ -32,10 +32,10 @@ function isRetryableRenameError(error: unknown): boolean {
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
 }
 
-async function renameWithRetry(
+export async function renameFileWithRetry(
   tempFile: string,
   filePath: string,
-  retryDelaysMs: readonly number[],
+  retryDelaysMs: readonly number[] = DEFAULT_RENAME_RETRY_DELAYS_MS,
 ): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -49,6 +49,14 @@ async function renameWithRetry(
       await sleep(delayMs);
     }
   }
+}
+
+async function renameWithRetry(
+  tempFile: string,
+  filePath: string,
+  retryDelaysMs: readonly number[],
+): Promise<void> {
+  return renameFileWithRetry(tempFile, filePath, retryDelaysMs);
 }
 
 /** 同步读取配置的兼容迁移只能试取得锁，不能阻塞同进程等待中的异步 writer。 */

@@ -15,6 +15,7 @@ import {
   ISettingsSyncService,
   ISkillsService,
   ISkillSyncService,
+  ISubagentsService,
   ISystemService,
   ITerminalService,
   IWorktreeService,
@@ -72,6 +73,9 @@ export function buildRemoteBridgeServiceCollection(
   }
   if (services.commandsService) {
     remoteServices.register(ICommandsService, services.commandsService);
+  }
+  if (services.subagentsService) {
+    remoteServices.register(ISubagentsService, services.subagentsService);
   }
   if (services.hooksService) {
     remoteServices.register(IHooksService, services.hooksService);

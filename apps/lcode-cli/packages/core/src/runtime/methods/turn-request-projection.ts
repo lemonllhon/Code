@@ -9,6 +9,7 @@ import {
 } from "./turn-loop-state.js";
 import {
   appendTurnRequestEntries,
+  commitTurnRequestEntries,
   filterOutputTokenContinuationEntries,
 } from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
@@ -112,6 +113,21 @@ export async function refreshLiveRoleRoster(
   }
 }
 
+const DISABLED_ROLE_TEAM_ROSTER_NOTICE =
+  "# Role team policy\nAll specialist roles are currently disabled; handle tasks directly as the main agent.";
+
+function findLatestRoleTeamRosterBody(
+  entries: readonly import("../../agent/message-history.js").RuntimeMessageEntry[],
+): string | null {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry && isRuntimeAttachmentEntry(entry) && entry.metadata.source === "role_team_roster") {
+      return entry.content;
+    }
+  }
+  return null;
+}
+
 export function beginTurnModelRequest(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
@@ -142,13 +158,19 @@ export function beginTurnModelRequest(
     runtime.config.subagents?.enabled !== false;
   if (allowsRoleRosterOverlay && !state.roleTeamRosterInjected) {
     state.roleTeamRosterInjected = true;
-    const roleRosterBody = buildRoleTeamRosterOverlay({
-      profiles: runtime.config.subagents?.profiles ?? [],
-      autoRoleDelegation: runtime.config.subagents?.autoRoleDelegation !== false,
-    });
-    if (roleRosterBody) {
-      appendTurnRequestEntries(state.turnRequestState, [
-        systemReminderAttachmentEntry("role_team_roster", roleRosterBody),
+    // 根因：role_team_roster 此前作为 turn-local overlay 每轮重插且下一轮被剥离，导致每轮 Turn N→N+1
+    // 都会移动/改写前序消息并使整段对话历史 KV-Cache 失效。
+    // 修复依据：改为与 runtime_mode 一致的 canonical append-only 指纹增量写入——仅在首次、正文变化或
+    // 全量压缩清空旧条目后追加一次，后续相同轮次零写入、完整保留跨轮 KV-Cache 前缀。
+    const latestRoleRosterBody = findLatestRoleTeamRosterBody(state.turnRequestState.entries);
+    const nextRoleRosterBody =
+      buildRoleTeamRosterOverlay({
+        profiles: runtime.config.subagents?.profiles ?? [],
+        autoRoleDelegation: runtime.config.subagents?.autoRoleDelegation !== false,
+      }) ?? (latestRoleRosterBody !== null ? DISABLED_ROLE_TEAM_ROSTER_NOTICE : null);
+    if (nextRoleRosterBody && nextRoleRosterBody !== latestRoleRosterBody) {
+      commitTurnRequestEntries(runtime, state.turnRequestState, [
+        systemReminderAttachmentEntry("role_team_roster", nextRoleRosterBody),
       ]);
     }
   }

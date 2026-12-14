@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { migrateSubagentMarkdownProvider } from "../domains/extensions/subagent-markdown-selection.js";
 import { importSubagentStateSelections } from "../domains/extensions/subagent-state-migration.js";
-import { withFileLock } from "./privateFilePersistence.js";
+import { renameFileWithRetry, withFileLock } from "./privateFilePersistence.js";
 
 interface SubagentMarkdownMigrationResult {
   migrated: string[];
@@ -57,7 +57,8 @@ async function migrateFile(
       ) {
         throw new Error("Subagent file changed during migration");
       }
-      await rename(temp, path);
+      // Windows 杀软或并发只读扫描可能短暂占用目标文件，统一走带退避的重命名重试。
+      await renameFileWithRetry(temp, path);
       return true;
     } finally {
       await rm(temp, { force: true });

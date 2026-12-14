@@ -79,6 +79,8 @@ export interface SubagentSendMessageRequest {
 
 export interface SubagentSendMessageOptions {
   signal?: AbortSignal;
+  /** 恢复已终结子智能体时透传父轮活跃模型，保持与首次派发一致的模型与故障切换路由。 */
+  model?: Model;
 }
 
 export type SubagentSendMessageDelivery = "queued" | "steered" | "resumed_background";

@@ -68,7 +68,9 @@ export function createAppDynamicWorkflowPort(
     resolveDynamicWorkflowJournalStore(sessionStore, logger);
   const workflowToolOperationAdmission =
     input.toolOperationAdmission ?? createWorkflowToolOperationAdmission();
-  const resolveAvailableSelection = (selection: ModelSelection | undefined): ModelSelection | undefined => {
+  const resolveAvailableSelection = (
+    selection: ModelSelection | undefined,
+  ): ModelSelection | undefined => {
     if (selection === undefined) return undefined;
     const defaults = completeNewModelSelection(options.providerRegistry.getView(), selection);
     if (defaults === undefined) return undefined;
@@ -220,6 +222,13 @@ export function createAppDynamicWorkflowPort(
                 ...(actorPolicy.toolAllowlist === undefined
                   ? {}
                   : { toolAllowlist: actorPolicy.toolAllowlist }),
+                // 根因：只读专业角色在动态工作流中未启用 planEnabled 且丢弃了 profile.maxTurns，
+                // 导致在 yolo/build 下可绕过只读边界且无限轮次执行。
+                // 修复依据：透传 planEnabled: true 与 profile.maxTurns，与 Agent 子代理保持同一硬约束。
+                ...(actorPolicy.effectiveReadOnly ? { planEnabled: true } : {}),
+                ...(actorPolicy.profile?.maxTurns !== undefined
+                  ? { maxTurns: actorPolicy.profile.maxTurns }
+                  : {}),
                 // launch 已把显式配置、同 run journal 绑定与 import seed 归约成一个选择。
                 // 缺席即沿用 child runtime 的父会话基线；provenance 单独决定是否加入父 failover。
                 ...(effectiveSelection === undefined ? {} : { modelSelection: effectiveSelection }),

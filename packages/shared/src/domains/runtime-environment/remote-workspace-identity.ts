@@ -105,3 +105,11 @@ export function replaceRemoteWorkspaceIdentityPath(
   if (!parsed) return null;
   return `${identity.slice(0, identity.length - parsed.workspacePath.length)}${normalizeWorkspacePathForIdentity(workspacePath)}`;
 }
+
+/** 提取远端 workspace identity 的宿主机权威前缀（不含路径），用于同宿主机共享用户级配置的同步分组。 */
+export function getRemoteWorkspaceHostAuthority(identity: string): string | null {
+  const parsed = parseRemoteWorkspaceIdentity(identity);
+  if (!parsed) return null;
+  const prefix = identity.slice(0, identity.length - parsed.workspacePath.length);
+  return prefix.endsWith(":") ? prefix.slice(0, -1) : prefix;
+}

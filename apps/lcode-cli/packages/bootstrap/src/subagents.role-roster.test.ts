@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
-import { loadLCodeAgentProfiles } from "./subagents.js";
+import { normalizeAgentProfiles } from "@lcode/core";
+import { loadLCodeAgentProfiles, readLatestSubagentModelOverrides } from "./subagents.js";
 
 test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects overrides/disables, and supports skipMigration hot-reads", async () => {
   const tempRoot = await mkdtemp(join(tmpdir(), "lcode-bootstrap-role-roster-"));
@@ -22,7 +23,12 @@ test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects ove
     assert.equal(initial.profiles.length, SPECIALIST_ROLE_PRESETS.length);
     const builtInReviewer = initial.profiles.find((p) => p.name === "reviewer");
     assert.equal(builtInReviewer?.source, "built-in");
-    assert.deepEqual(builtInReviewer?.disallowedTools, ["Edit", "Write", "NotebookEdit"]);
+    assert.deepEqual(builtInReviewer?.disallowedTools, [
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "ApplyPatch",
+    ]);
     assert.equal(builtInReviewer?.permissionMode, "plan");
     assert.equal(builtInReviewer?.maxTurns, 14);
     const builtInPm = initial.profiles.find((p) => p.name === "product_manager");
@@ -100,6 +106,63 @@ test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects ove
     // 内置 architect 读取到可选模型覆写
     const architect = refreshed.profiles.find((p) => p.name === "architect");
     assert.equal(architect?.modelSelection?.modelId, "gpt-5.4");
+
+    // 3. 项目级只读角色保留严格收紧的 permissionMode: "plan"，同时剥离非 plan 的宽松模式
+    await writeFile(
+      join(workingDirectory, ".lcode", "agents", "ws_auditor.md"),
+      [
+        "---",
+        "name: ws_auditor",
+        "description: 项目只读审计",
+        "permissionMode: plan",
+        "---",
+        "",
+        "仅做只读检查。",
+      ].join("\n"),
+      "utf8",
+    );
+    await writeFile(
+      join(workingDirectory, ".lcode", "agents", "ws_escalate.md"),
+      [
+        "---",
+        "name: ws_escalate",
+        "description: 尝试声明 auto 模式",
+        "permissionMode: auto",
+        "---",
+        "",
+        "项目级不应保留 auto。",
+      ].join("\n"),
+      "utf8",
+    );
+    const withProjectModes = await loadLCodeAgentProfiles({
+      storageRoot,
+      workingDirectory,
+      skipMigration: true,
+    });
+    assert.equal(
+      withProjectModes.profiles.find((p) => p.name === "ws_auditor")?.permissionMode,
+      "plan",
+    );
+    assert.equal(
+      withProjectModes.profiles.find((p) => p.name === "ws_escalate")?.permissionMode,
+      undefined,
+    );
+
+    // 4. normalizeAgentProfiles 同步应用并支持清除 10 个内置专业角色的模型覆写
+    const overridden = normalizeAgentProfiles(withProjectModes.profiles, {
+      builtInModelSelectionOverrides: {
+        reviewer: { providerId: "anthropic", modelId: "claude-opus-4-6" },
+      },
+    });
+    assert.equal(
+      overridden.find((p) => p.name === "reviewer")?.modelSelection?.modelId,
+      "claude-opus-4-6",
+    );
+    assert.equal(overridden.find((p) => p.name === "architect")?.modelSelection, undefined);
+
+    // 5. agents-state.json 损坏时 readLatestSubagentModelOverrides 返回 undefined 以触发安全回退而非清空为空对象
+    await writeFile(join(storageRoot, "v2", "agents-state.json"), "{corrupt json", "utf8");
+    assert.equal(readLatestSubagentModelOverrides(storageRoot), undefined);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

@@ -137,3 +137,57 @@ test("active unknown-path shell write does not starve concurrent readers, while 
     assert.equal(editAdmitted, true);
   }
 });
+
+test("non-Bash unknown-path writes (ApplyPatch) still block readers, while queued writes behind active Bash do not starve readers", async () => {
+  const gate = createWorkflowToolOperationAdmission();
+
+  // 1. 运行中的 ApplyPatch（非 Bash 的未知路径文件写）必须阻止并发只读，避免撕裂读
+  const releasePatch = await gate.acquire({
+    toolName: "ApplyPatch",
+    toolInput: { patch: "*** Begin Patch\n*** End Patch" },
+    readOnly: false,
+    sideEffectScope: "workspace",
+    workingDirectory: cwd,
+    workspaceRoot: cwd,
+  });
+  let readDuringPatch = false;
+  const pendingReadDuringPatch = gate
+    .acquire(file("Read", "package.json", true))
+    .then((release) => {
+      readDuringPatch = true;
+      return release;
+    });
+  await Promise.resolve();
+  assert.equal(readDuringPatch, false, "ApplyPatch must serialize with concurrent Read");
+  releasePatch();
+  (await pendingReadDuringPatch)();
+  assert.equal(readDuringPatch, true);
+
+  // 2. 长耗时 Bash 运行中，第二名写者（Edit）排队在其后时，新到达的只读 Grep 不应被该排队写者反过来卡死
+  const releaseShell = await gate.acquire({
+    ...file("Bash", "untrusted"),
+    toolInput: { command: "pnpm test" },
+  });
+  let editAdmitted = false;
+  const pendingEdit = gate.acquire(file("Edit", "package.json")).then((release) => {
+    editAdmitted = true;
+    return release;
+  });
+  await Promise.resolve();
+  assert.equal(editAdmitted, false);
+
+  const releaseGrep = await gate.acquire({
+    toolName: "Grep",
+    toolInput: { pattern: "admission" },
+    readOnly: true,
+    sideEffectScope: "none",
+    workingDirectory: cwd,
+    workspaceRoot: cwd,
+  });
+  releaseGrep();
+  assert.equal(editAdmitted, false);
+
+  releaseShell();
+  (await pendingEdit)();
+  assert.equal(editAdmitted, true);
+});

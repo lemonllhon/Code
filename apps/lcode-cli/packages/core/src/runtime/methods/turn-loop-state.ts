@@ -149,6 +149,8 @@ export interface RegularTurnLoopState {
   /** Core Server 的前台 child Selection override；优先于 profile 与父模型继承。 */
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
   modelStepCount: number;
+  /** 仅计入真实预算消耗的模型步（排除溢出压缩重试、故障切换丢弃、流恢复与截断/空响应续跑）。 */
+  budgetedModelStepCount?: number;
   /** Diagnostic ordinal only; never used for admission, retries or stopping the turn. */
   contextObservationCount?: number;
   /** 当前 query 已成功写入 provider 可见持久历史的 assistant/compact 产物数量。 */
@@ -278,7 +280,6 @@ function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
       entry.metadata.source === "session_recall" ||
       entry.metadata.source === "git_context" ||
       entry.metadata.source === "project_directory_rules" ||
-      entry.metadata.source === "role_team_roster" ||
       entry.metadata.source === "turn_budget_wrapup" ||
       entry.metadata.source === "read_budget_review")
   );

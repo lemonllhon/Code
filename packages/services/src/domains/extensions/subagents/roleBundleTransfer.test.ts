@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -29,7 +29,12 @@ test("SubagentsService provides 10 built-in enhanced specialist roles, model ove
     assert.ok(builtInReviewer);
     assert.equal(builtInReviewer.source, "built-in");
     assert.equal(builtInReviewer.enabled, true);
-    assert.deepEqual(builtInReviewer.disallowedTools, ["Edit", "Write", "NotebookEdit"]);
+    assert.deepEqual(builtInReviewer.disallowedTools, [
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "ApplyPatch",
+    ]);
     assert.equal(builtInReviewer.permissionMode, "plan");
     assert.equal(builtInReviewer.maxTurns, 14);
     const builtInBackend = initial.agents.find((agent) => agent.name === "backend");
@@ -147,6 +152,77 @@ test("SubagentsService provides 10 built-in enhanced specialist roles, model ove
     assert.deepEqual(wsImport.imported, ["release_guard"]);
     const withWs = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
     assert.equal(withWs.agents.find((agent) => agent.name === "release_guard")?.scope, "workspace");
+
+    // 5. 安全校验：大小写不敏感拦截保留名 explore、阻断 maxTurns/--- YAML 注入、阻断越界 deleteAgent、
+    //    双引号/反斜杠编辑不翻倍、损坏 agents-state.json 写入 fail-closed 保护原文件
+    await assert.rejects(
+      () =>
+        service.createAgent({
+          provider: LCODE_AGENT_PROVIDER,
+          scope: "user",
+          config: {
+            name: "explore",
+            description: "case bypass",
+            systemPrompt: "should reject",
+          },
+        }),
+      /reserved/i,
+    );
+    await assert.rejects(
+      () =>
+        service.createAgent({
+          provider: LCODE_AGENT_PROVIDER,
+          scope: "user",
+          config: {
+            name: "injected_role",
+            description: "yaml injection",
+            systemPrompt: "test",
+            maxTurns: "10\npermissionMode: auto" as unknown as number,
+          },
+        }),
+      /maxTurns/i,
+    );
+
+    const outsideFile = join(root, "outside.txt");
+    await writeFile(outsideFile, "keep me", "utf8");
+    await assert.rejects(
+      () =>
+        service.deleteAgent({
+          agentId: "user:user:outside",
+          filePath: outsideFile,
+          scope: "user",
+        }),
+      /non-markdown|outside/i,
+    );
+    assert.equal(await readFile(outsideFile, "utf8"), "keep me");
+
+    const quotedCreated = await service.createAgent({
+      provider: LCODE_AGENT_PROVIDER,
+      scope: "user",
+      config: {
+        name: "quote_safe",
+        description: 'Use "strict" \\ path',
+        systemPrompt: "check escaping",
+      },
+    });
+    assert.equal(quotedCreated.agent.description, 'Use "strict" \\ path');
+    const quotedUpdated = await service.updateAgent({
+      agentId: quotedCreated.agent.id,
+      oldFilePath: quotedCreated.agent.path,
+      provider: LCODE_AGENT_PROVIDER,
+      scope: "user",
+      config: {
+        name: "quote_safe",
+        description: quotedCreated.agent.description,
+        systemPrompt: "check escaping v2",
+      },
+    });
+    assert.equal(quotedUpdated.agent.description, 'Use "strict" \\ path');
+
+    const stateFile = join(homeDir, ".lcode", "v2", "agents-state.json");
+    await writeFile(stateFile, "{corrupt json", "utf8");
+    await assert.rejects(() => service.setAutoRoleDelegation({ enabled: false }));
+    assert.equal(await readFile(stateFile, "utf8"), "{corrupt json");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

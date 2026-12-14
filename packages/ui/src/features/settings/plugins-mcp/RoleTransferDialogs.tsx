@@ -1,5 +1,8 @@
 import type { AgentSummary, SubAgentConfig } from "@lcode/shared";
-import { findSpecialistRolePreset } from "@lcode/shared/specialist-role-presets";
+import {
+  findSpecialistRolePreset,
+  isBuiltInSpecialistRoleName,
+} from "@lcode/shared/specialist-role-presets";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
@@ -11,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
+import { resolveRoleDisplayDescription } from "@/features/conversation/timeline/roleTeamPanelModel.js";
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -103,13 +107,15 @@ export function RoleExportDialog({
                       })}
                     </span>
                   </div>
-                  <p className="text-ui-sm text-foreground-subtle">{agent.description}</p>
+                  <p className="text-ui-sm text-foreground-subtle">
+                    {resolveRoleDisplayDescription(agent, locale)}
+                  </p>
                 </div>
               </label>
             );
           })}
         </DialogBody>
-        <DialogFooter className="flex items-center justify-between gap-2">
+        <DialogFooter className="sm:items-center sm:justify-between">
           <Button
             type="button"
             variant="ghost"
@@ -162,7 +168,13 @@ export function RoleImportDialog({
   const isZh = locale.toLowerCase().startsWith("zh");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && importing) return;
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>
@@ -216,6 +228,12 @@ export function RoleImportDialog({
                             id: "settings.subagents.roleTeam.alreadyInstalled",
                           })}
                         </span>
+                      ) : isBuiltInSpecialistRoleName(role.name) ? (
+                        <span className="ml-auto rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle ring-1 ring-border">
+                          {intl.formatMessage({
+                            id: "settings.subagents.roleTeam.willOverrideBuiltIn",
+                          })}
+                        </span>
                       ) : null}
                     </div>
                     <p className="text-ui-sm text-foreground-subtle">{role.description}</p>
@@ -234,17 +252,24 @@ export function RoleImportDialog({
             </span>
           </label>
         </DialogBody>
-        <DialogFooter className="flex items-center justify-between gap-2">
+        <DialogFooter className="sm:items-center sm:justify-between">
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            disabled={importing}
             onClick={() => onSelectedNamesChange(roles.map((role) => role.name))}
           >
             {intl.formatMessage({ id: "settings.subagents.roleTeam.selectAll" })}
           </Button>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={importing}
+              onClick={() => onOpenChange(false)}
+            >
               {intl.formatMessage({ id: "common.cancel" })}
             </Button>
             <Button

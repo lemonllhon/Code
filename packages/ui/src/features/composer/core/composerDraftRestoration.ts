@@ -7,7 +7,7 @@ export interface ExternalTextInsertRequest {
   requestId: number;
   text: string;
   mention?: ComposerMentionPrefill;
-  mode?: "replace" | "prepend-if-missing" | "append";
+  mode?: "replace" | "prepend-if-missing" | "append" | "append-inline";
 }
 
 export interface ComposerRestoreRequest {
@@ -97,9 +97,11 @@ export function applyExternalTextInsertRequestToComposer({
   if (!inputApi) {
     return appliedRequestId;
   }
-  if (request.mode === "append") {
-    // 根因：失败预填不能替换现有富文本草稿；使用节点级追加保留提及、附件和当前编辑。
-    inputApi.appendText(`${inputApi.getMarkdown() ? "\n\n" : ""}${request.text}`);
+  if (request.mode === "append" || request.mode === "append-inline") {
+    // 根因：失败预填用段落换行追加，而点击角色卡片点名是行内插入 @角色名；
+    // append-inline 复用 Lexical appendText 的单空格分隔语义，避免连续点名插入空行 \n\n。
+    const prefix = request.mode === "append" && inputApi.getMarkdown() ? "\n\n" : "";
+    inputApi.appendText(`${prefix}${request.text}`);
     updateText(inputApi.getMarkdown());
     scheduleDraftPersist();
     requestFocus();

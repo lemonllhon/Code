@@ -6,11 +6,12 @@ import { createNodeWebFetchHttpClientAdapter } from "@lcode/adapters/http";
 import type { ConfigResult } from "@lcode/adapters/config";
 import {
   AgentRuntime,
+  defaultPermissionConfig,
+  PermissionService,
   type AgentRuntimeConfig,
   type AgentRuntimeDeps,
   type ExecutionFailoverPolicyPort,
   type ExecutionFailoverScope,
-  type PermissionService,
 } from "@lcode/core";
 import {
   type AgentExecutionTelemetryPort,
@@ -160,8 +161,11 @@ export function createScriptWorkflowAgentRuntime(input: {
           toolAllowlist: input.request.opts?.tools,
           workingDirectory: input.deps.workingDirectory,
           ...input.configOverrides,
-          // 脚本和动态工作流沿用生效的父权限，配置覆盖不能提升本次子任务的权限。
+          // 脚本和动态工作流沿用生效的父权限，配置覆盖不能提升本次子任务的权限；
+          // 但只读角色（effectiveReadOnly）可通过 configOverrides.planEnabled=true 进一步收紧为 plan 模式。
           mode: input.deps.runtime.getMode(),
+          planEnabled:
+            input.deps.runtime.getPlanEnabled() || input.configOverrides?.planEnabled === true,
         },
         {
           ...createRuntimeDeps(
@@ -173,6 +177,8 @@ export function createScriptWorkflowAgentRuntime(input: {
             (port) => {
               ownedExecutionPort = port;
             },
+            input.configOverrides?.planEnabled === true ||
+              input.configOverrides?.workflowActor?.readOnly === true,
           ),
           ...(input.workflowSubmitPort ? { workflowSubmitPort: input.workflowSubmitPort } : {}),
           ...(input.workflowSubmitPort && input.workflowSubmitSchema
@@ -226,6 +232,7 @@ function createRuntimeDeps(
   clientPorts: ClientFacingPorts,
   skillPortOverride?: SkillPort,
   onOwnedExecutionPort?: (port: import("@lcode/contracts").ExecutionPort) => void,
+  strictPlanReadOnly = false,
 ): ConstructorParameters<typeof AgentRuntime>[2] {
   return {
     agentTelemetry: deps.agentTelemetry,
@@ -303,7 +310,10 @@ function createRuntimeDeps(
     resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
     // permissionBroker + providerRuntimeHeadersPort 都在这里面：父 runtime 派生，路由身份已改写成父会话。
     ...clientPorts,
-    permissionService: deps.permissionService,
+    // 只读工作流 actor 使用独立 strictPlanReadOnly 权限实例，避免父会话 sessionRules 或 alwaysAsk 绕过 plan 只读阻断。
+    permissionService: strictPlanReadOnly
+      ? new PermissionService({ ...defaultPermissionConfig, strictPlanReadOnly: true })
+      : deps.permissionService,
     sessionStore: deps.sessionStore,
     // 主装配已纳入 plugin roots 与禁用路径，child 不重建缺少插件的扫描器；profile 可进一步收窄。
     skillPort: skillPortOverride ?? deps.skillPort,

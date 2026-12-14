@@ -5,6 +5,7 @@ import { formatExploreAllowedToolsForAgentDescription } from "./explore-tools.js
 import { parseAgentFrontmatter, splitMarkdownFrontmatter } from "./profile-frontmatter.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
 import type { BuiltInSubagentModelSelectionOverrides, ModelSelection } from "@lcode/shared";
+import { isBuiltInSpecialistRoleName } from "@lcode/shared/specialist-role-presets";
 import { resolveProfileModelSelection } from "./profile-model-selection.js";
 
 export const DEFAULT_SUBAGENT_TYPE = GENERAL_PURPOSE_AGENT_TYPE;
@@ -101,22 +102,38 @@ export function normalizeAgentProfiles(
     builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
   } = {},
 ): AgentProfile[] {
+  const hasExplicitOverrides = options.builtInModelSelectionOverrides !== undefined;
   const overrides = options.builtInModelSelectionOverrides ?? {};
   const active = new Map<string, AgentProfile>();
   active.set(
-    DEFAULT_SUBAGENT_TYPE,
+    DEFAULT_SUBAGENT_TYPE.toLowerCase(),
     createBuiltInGeneralPurposeAgentProfile({
       modelSelection: overrides[DEFAULT_SUBAGENT_TYPE],
     }),
   );
   active.set(
-    EXPLORE_AGENT_TYPE,
+    EXPLORE_AGENT_TYPE.toLowerCase(),
     createBuiltInExploreAgentProfile({
       modelSelection: overrides[EXPLORE_AGENT_TYPE],
     }),
   );
   for (const profile of profiles) {
-    active.set(profile.name, profile);
+    const key = profile.name.trim().toLowerCase();
+    if (!key) continue;
+    // 根因：normalizeAgentProfiles 此前仅把 builtInModelSelectionOverrides 应用于 general-purpose 与 Explore，
+    // 导致 10 个内置专业角色在动态工作流热读与 runtimeConfig 覆盖场景下忽略最新模型覆写或重置。
+    // 修复依据：对全部 source==="built-in" 的内置专业角色同步按最新 overrides 替换或清除 modelSelection。
+    if (
+      hasExplicitOverrides &&
+      profile.source === "built-in" &&
+      isBuiltInSpecialistRoleName(profile.name)
+    ) {
+      const override = overrides[profile.name];
+      const { modelSelection: _prevModelSelection, ...rest } = profile;
+      active.set(key, override ? { ...rest, modelSelection: override } : rest);
+      continue;
+    }
+    active.set(key, profile);
   }
   return Array.from(active.values());
 }
@@ -191,9 +208,14 @@ export function parseAgentProfileFromMarkdown(input: {
   const modelSelection = resolveProfileModelSelection(frontmatter);
   const color = normalizeColor(scalarString(frontmatter.color));
   const parsedPermissionMode = normalizePermissionMode(scalarString(frontmatter.permissionMode));
-  // 项目级 subagent markdown 属于仓库输入，不能通过 frontmatter 把
-  // child runtime 提升到 bypass/yolo；权限模式只接受用户级或受信插件配置。
-  const permissionMode = input.source === "project" ? undefined : parsedPermissionMode;
+  // 项目级 subagent markdown 属于仓库输入，禁止通过 frontmatter 把
+  // child runtime 提升为宽松模式；但严格收紧权限的只读 "plan" 必须保留以维持双保险并对齐 UI 徽标。
+  const permissionMode =
+    input.source === "project"
+      ? parsedPermissionMode === "plan"
+        ? "plan"
+        : undefined
+      : parsedPermissionMode;
   const maxTurns = normalizePositiveInteger(frontmatter.maxTurns);
   const memory = parseAgentMemoryScope(frontmatter.memory);
   const memoryDiagnostic =

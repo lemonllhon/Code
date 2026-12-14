@@ -78,6 +78,46 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           .getByTestId("status-panel-role-reviewer")
           .waitFor();
         assert.equal(await panel.isVisible(), true, "无 Git 时仍展示已启用的角色协作台");
+        // 回归验证：无 Git 时角色区位于顶部，右上角悬浮控制按钮不得遮挡自动分工开关
+        const autoToggle = panel.getByTestId("status-panel-auto-delegation-toggle");
+        await autoToggle.waitFor();
+        const overlapCheck = await panel.evaluate((element) => {
+          const toggle = element.querySelector(
+            '[data-testid="status-panel-auto-delegation-toggle"]',
+          );
+          const chromeButtons = Array.from(
+            element.querySelectorAll('[data-status-panel-chrome="true"] button'),
+          ).filter((btn) => {
+            const rect = btn.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          });
+          if (!toggle || chromeButtons.length < 2)
+            return {
+              ok: false,
+              reason: "missing visible chrome elements",
+              count: chromeButtons.length,
+            };
+          const tr = toggle.getBoundingClientRect();
+          const overlaps = chromeButtons.some((btn) => {
+            const br = btn.getBoundingClientRect();
+            return !(
+              tr.right <= br.left ||
+              tr.left >= br.right ||
+              tr.bottom <= br.top ||
+              tr.top >= br.bottom
+            );
+          });
+          return {
+            ok: !overlaps,
+            toggleRight: tr.right,
+            minChromeLeft: Math.min(...chromeButtons.map((b) => b.getBoundingClientRect().left)),
+          };
+        });
+        assert.equal(
+          overlapCheck.ok,
+          true,
+          `自动分工开关不得与右上角悬浮按钮重叠: ${JSON.stringify(overlapCheck)}`,
+        );
         const panelScrollMeta = await panel.evaluate((element) => {
           const cardScroller = element.querySelector(".lcode-panel-scroll.lcode-panel-scroll-card");
           const rolesScroller = element.querySelector(
@@ -104,6 +144,9 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           },
           "浮层状态卡片和内部滚动区块应挂载细轨样式、常态隐藏滑块且不被 scrollbar-color 触发经典粗滚动条",
         );
+        assert.equal(await autoToggle.getAttribute("aria-checked"), "true");
+        await autoToggle.click();
+        assert.equal(await autoToggle.getAttribute("aria-checked"), "false");
         const cardScroller = panel.locator(".lcode-panel-scroll.lcode-panel-scroll-card");
         await cardScroller.hover();
         const hoveredThumbVar = await cardScroller.evaluate((element) =>

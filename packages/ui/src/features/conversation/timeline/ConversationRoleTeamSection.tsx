@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
-  KeyboardSensor,
   MouseSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  rectSortingStrategy,
-  sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
+import { SortableContext, rectSortingStrategy } from "@dnd-kit/sortable";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  RefreshCwIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
 } from "lucide-react";
@@ -30,14 +26,15 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import {
   getEnabledSpecialistRoles,
+  getRoleActiveInstanceCount,
+  mergeReorderedSubsetIntoOrder,
   normalizeRoleKey,
-  reorderRoleNames,
   sortRolesWithActiveFirst,
   useRoleTeamOrderStore,
 } from "./roleTeamPanelModel.js";
 import { SortableRoleCard } from "./SortableRoleCard.js";
 
-export { getEnabledSpecialistRoles, isReadOnlyRoleAgent } from "./roleTeamPanelModel.js";
+export { getEnabledSpecialistRoles } from "./roleTeamPanelModel.js";
 
 const DEFAULT_VISIBLE_ROLE_COUNT = 6;
 const EMPTY_ACTIVE_ROLE_COUNTS: ReadonlyMap<string, number> = new Map();
@@ -48,12 +45,17 @@ export interface ConversationRoleTeamSectionProps {
   activeRoleCounts?: ReadonlyMap<string, number>;
   autoRoleDelegation: boolean;
   togglingAutoDelegation?: boolean;
+  loading?: boolean;
+  error?: string | null;
   /** 当存在运行中的工作流或子智能体时，待命角色区自动折叠成单行，不抢首屏运行进度高度。 */
   hasActiveExecution: boolean;
   separated: boolean;
+  /** 由外层 flex 容器控制常态/运行态重排顺序，保持单实例不卸载以保留展开态与焦点。 */
+  orderClassName?: string;
   onToggleAutoDelegation?: (enabled: boolean) => void;
   onMentionRole?: (roleName: string) => void;
   onOpenRoleSettings?: () => void;
+  onRetryLoad?: () => void;
 }
 
 export function ConversationRoleTeamSection({
@@ -61,11 +63,15 @@ export function ConversationRoleTeamSection({
   activeRoleCounts = EMPTY_ACTIVE_ROLE_COUNTS,
   autoRoleDelegation,
   togglingAutoDelegation = false,
+  loading = false,
+  error = null,
   hasActiveExecution,
   separated,
+  orderClassName,
   onToggleAutoDelegation,
   onMentionRole,
   onOpenRoleSettings,
+  onRetryLoad,
 }: ConversationRoleTeamSectionProps) {
   const { intl, locale } = useLCodeIntl();
   const [userOpenOverride, setUserOpenOverride] = useState<boolean | null>(null);
@@ -74,13 +80,11 @@ export function ConversationRoleTeamSection({
   const setCustomRoleOrder = useRoleTeamOrderStore((state) => state.setOrder);
   const suppressClickRef = useRef(false);
 
-  // 使用 MouseSensor(6px 阈值) + KeyboardSensor：桌面鼠标拖动顺手不误触点名，移动端触屏滚动不被劫持。
+  // 根因：在主点名 <button> 上挂载 KeyboardSensor 会劫持 Enter/Space 导致键盘用户无法点名。
+  // 修复依据：仅注册 MouseSensor(6px 阈值)，桌面鼠标拖动顺手不误触点名，键盘 Enter/Space 始终触发点名，触屏滚动不被劫持。
   const sensors = useSensors(
     useSensor(MouseSensor, {
       activationConstraint: { distance: 6 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
 
@@ -95,7 +99,7 @@ export function ConversationRoleTeamSection({
   const activeSpecialistInstances = useMemo(() => {
     let total = 0;
     for (const role of orderedSpecialistRoles) {
-      total += activeRoleCounts.get(normalizeRoleKey(role.name)) ?? 0;
+      total += getRoleActiveInstanceCount(role, activeRoleCounts);
     }
     return total;
   }, [activeRoleCounts, orderedSpecialistRoles]);
@@ -115,6 +119,8 @@ export function ConversationRoleTeamSection({
     () => visibleRoles.map((role) => normalizeRoleKey(role.name)),
     [visibleRoles],
   );
+  // 有活跃角色临时置顶时暂停拖拽，防止临时置顶位被写回持久化顺序并产生弹回。
+  const dragDisabled = !onMentionRole || activeSpecialistInstances > 0;
 
   const handleDragStart = () => {
     suppressClickRef.current = true;
@@ -123,9 +129,11 @@ export function ConversationRoleTeamSection({
   const handleDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id);
     const overId = event.over ? String(event.over.id) : null;
-    if (overId && activeId !== overId) {
-      const nextOrder = reorderRoleNames(
-        displayRoles.map((role) => role.name),
+    if (!dragDisabled && overId && activeId !== overId) {
+      // 合并回完整持久化顺序，保留已禁用与其他工作区角色的既有排位。
+      const nextOrder = mergeReorderedSubsetIntoOrder(
+        customRoleOrder,
+        orderedSpecialistRoles.map((role) => role.name),
         activeId,
         overId,
       );
@@ -160,10 +168,21 @@ export function ConversationRoleTeamSection({
       }}
       data-status-section="roles"
       data-role-team-compacted={String(hasActiveExecution && !isOpen)}
-      className={cn("min-w-0 flex-none", separated && "border-t border-border pt-2")}
+      className={cn(
+        "min-w-0 flex-none",
+        separated && "border-t border-border pt-2",
+        orderClassName,
+      )}
     >
       <section className="min-w-0 flex-none">
-        <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2">
+        {/* 根因：非 Git 空工作区下角色区位于面板最顶部时，右上角悬浮的 ... 与最小化按钮会遮挡并劫持自动分工开关点击。
+            修复依据：!separated（视觉首位）时为右侧预留 60px（pr-15）安全避让区，标题允许截断避免窄屏裁切开关。 */}
+        <div
+          className={cn(
+            "mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2",
+            !separated && "pr-15",
+          )}
+        >
           <CollapsibleTrigger asChild>
             <button
               type="button"
@@ -171,7 +190,9 @@ export function ConversationRoleTeamSection({
               data-status-section-trigger="roles"
               className="group flex min-w-0 flex-1 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             >
-              <span className="shrink-0 text-ui-base text-foreground-subtle">{sectionTitle}</span>
+              <span className="min-w-0 truncate text-ui-base text-foreground-subtle">
+                {sectionTitle}
+              </span>
               {displayRoles.length > 0 ? (
                 <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtlest">
                   {displayRoles.length}
@@ -245,15 +266,16 @@ export function ConversationRoleTeamSection({
                   onDragCancel={handleDragCancel}
                 >
                   <SortableContext items={visibleRoleIds} strategy={rectSortingStrategy}>
-                    {/* 使用等宽双列网格铺满状态面板宽度，并支持鼠标拖拽自定义摆放顺序。 */}
+                    {/* 使用等宽双列网格铺满状态面板宽度，并支持桌面鼠标拖拽自定义摆放顺序。 */}
                     <div className="grid grid-cols-2 gap-1.5 px-1">
                       {visibleRoles.map((agent) => (
                         <SortableRoleCard
                           key={agent.id}
                           agent={agent}
-                          activeCount={activeRoleCounts.get(normalizeRoleKey(agent.name)) ?? 0}
+                          activeCount={getRoleActiveInstanceCount(agent, activeRoleCounts)}
                           locale={locale}
                           canMention={Boolean(onMentionRole)}
+                          dragDisabled={dragDisabled}
                           suppressClickRef={suppressClickRef}
                           onMentionRole={onMentionRole}
                         />
@@ -293,6 +315,33 @@ export function ConversationRoleTeamSection({
                   </div>
                 ) : null}
               </>
+            ) : loading ? (
+              <div
+                data-testid="status-panel-roles-loading"
+                className="rounded-lg border border-border/60 bg-surface/40 px-2.5 py-2 text-ui-xs text-foreground-subtle"
+              >
+                {intl.formatMessage({ id: "chat.statusPanel.rolesLoadingHint" })}
+              </div>
+            ) : error ? (
+              <div
+                data-testid="status-panel-roles-error"
+                className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-ui-xs text-foreground-subtle"
+              >
+                <span className="min-w-0 truncate">
+                  {intl.formatMessage({ id: "chat.statusPanel.rolesLoadErrorHint" })}
+                </span>
+                {onRetryLoad ? (
+                  <button
+                    type="button"
+                    data-testid="status-panel-roles-retry"
+                    onClick={onRetryLoad}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 text-ui-xs font-medium text-foreground transition-colors hover:bg-hover"
+                  >
+                    <RefreshCwIcon className="size-3 shrink-0" aria-hidden="true" />
+                    <span>{intl.formatMessage({ id: "chat.statusPanel.rolesRetry" })}</span>
+                  </button>
+                ) : null}
+              </div>
             ) : (
               <div className="space-y-2 rounded-lg border border-dashed border-border/80 bg-surface/40 px-2.5 py-2">
                 <p className="text-ui-xs leading-4.5 text-foreground-subtle">

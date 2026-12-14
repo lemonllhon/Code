@@ -8,6 +8,8 @@ import {
 import { isTerminalRuntimeTask, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import { resolveWorkspacePath } from "../tool/path-policy.js";
 import { extractApplyPatchPaths } from "../tool/handlers/apply-patch-parser.js";
+import type { BashReadonlyRuntimeContext } from "../tool/handlers/bash-git-runtime-safety.js";
+import { isRuntimeReadOnlyBashCommand } from "../tool/handlers/bash-semantics.js";
 import { projectPathApi } from "../tool/project-routing.js";
 
 export interface WritableScopeConflict {
@@ -201,4 +203,91 @@ function trimTrailingSeparators(value: string, sep: "/" | "\\"): string {
     end -= 1;
   }
   return value.slice(0, end);
+}
+
+/**
+ * 只读子运行时（fork 只读子代理 / plan 权限子代理 / 动态工作流只读 actor）的共享准入纵深防线：
+ * 在进入底层执行前拦截所有工作区写工具与非只读 Bash/BashBatch 命令，避免权限规则或模式继承缺口导致写盘。
+ */
+export function wrapToolOperationAdmissionWithReadOnlyGuard(
+  base: ToolOperationAdmissionPort | undefined,
+  options: { agentId: string; scopeLabel?: string; reasonPrefix?: string },
+): ToolOperationAdmissionPort {
+  const scopeLabel = options.scopeLabel ?? "read-only subagent";
+  const reasonPrefix = options.reasonPrefix ?? "readonly";
+  return {
+    async acquire(input) {
+      if (isWorkspaceMutatingToolCall(input)) {
+        throw createCoreError(
+          CoreErrorType.PermissionDenied,
+          `Mutating tool "${input.toolName}" is blocked in ${scopeLabel} ${options.agentId}. Report needed changes to the parent coordinator.`,
+          {
+            context: {
+              agentId: options.agentId,
+              reason: `${reasonPrefix}_blocked`,
+              toolName: input.toolName,
+            },
+            recoverable: true,
+          },
+        );
+      }
+      const unsafeCommand = findNonReadOnlyBashCommand(input.toolName, input.toolInput, {
+        workingDirectory: input.workingDirectory,
+        workspaceRoot: input.workspaceRoot,
+      });
+      if (unsafeCommand !== undefined) {
+        throw createCoreError(
+          CoreErrorType.PermissionDenied,
+          `Non-read-only Bash command is blocked in ${scopeLabel} ${options.agentId}: "${unsafeCommand.slice(0, 120)}". Use strictly read-only inspection commands only.`,
+          {
+            context: {
+              agentId: options.agentId,
+              reason: `${reasonPrefix}_bash_blocked`,
+              toolName: input.toolName,
+            },
+            recoverable: true,
+          },
+        );
+      }
+      if (!base) return () => {};
+      return base.acquire(input);
+    },
+  };
+}
+
+function findNonReadOnlyBashCommand(
+  toolName: string,
+  toolInput: unknown,
+  context: BashReadonlyRuntimeContext,
+): string | undefined {
+  if (typeof toolInput !== "object" || toolInput === null) return undefined;
+  const record = toolInput as Record<string, unknown>;
+  if (toolName === "Bash") {
+    const cmd = typeof record.command === "string" ? record.command : "";
+    if (cmd.trim().length > 0 && !isRuntimeReadOnlyBashCommand(cmd, context)) {
+      return cmd;
+    }
+    return undefined;
+  }
+  if (toolName === "BashBatch") {
+    const items = Array.isArray(record.tasks)
+      ? record.tasks
+      : Array.isArray(record.commands)
+        ? record.commands
+        : [];
+    for (const item of items) {
+      const cmd =
+        typeof item === "string"
+          ? item
+          : typeof item === "object" &&
+              item !== null &&
+              typeof (item as { command?: unknown }).command === "string"
+            ? (item as { command: string }).command
+            : "";
+      if (cmd.trim().length > 0 && !isRuntimeReadOnlyBashCommand(cmd, context)) {
+        return cmd;
+      }
+    }
+  }
+  return undefined;
 }

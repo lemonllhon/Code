@@ -79,6 +79,8 @@ export interface PermissionConfig {
   disallowedTools: Set<string>;
   autoApproveHighRisk: boolean;
   allowMediumRiskInAutoMode: boolean;
+  /** 子代理只读 plan 隔离：在 alwaysAsk、project.ask 与非只读 MCP 之前执行严格 plan 拒绝。 */
+  strictPlanReadOnly?: boolean;
 }
 
 export const defaultPermissionConfig: PermissionConfig = {

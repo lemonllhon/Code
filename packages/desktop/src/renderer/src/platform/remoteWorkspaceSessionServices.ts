@@ -51,6 +51,8 @@ export function buildRemoteWorkspaceSessionServices(
     // 设置页插件管理与 pluginsService 同理，必须打到远端（插件目录在远端文件系统）。
     pluginManagementService: remoteServices.pluginManagementService,
     commandsService: remoteServices.commandsService,
+    // 远端工作区的专业角色定义与自动分工状态属于目标宿主机；不能沿用本机 baseServices 导致读写错宿主机。
+    subagentsService: remoteServices.subagentsService,
     // SSH/Docker 工作区的 hooks 声明、信任状态与待审项都位于远端文件系统。
     // hooksService 必须覆盖 baseServices 中的本机服务，否则会用远端路径扫描本机文件系统，
     // 无法读取远端待审 Hook。

@@ -5,7 +5,10 @@ import {
   type PermissionUpdate,
   type RiskLevel,
 } from "@lcode/contracts";
-import { resolvePlanModeTransitionPermission } from "./plan-mode-policy.js";
+import {
+  resolvePlanModePermission,
+  resolvePlanModeTransitionPermission,
+} from "./plan-mode-policy.js";
 import {
   resolveAlwaysAskMcpPlanDeny,
   resolveMcpAllowDecision,
@@ -129,6 +132,10 @@ export class PermissionService {
       );
     }
 
+    // 根因：只读子代理（strictPlanReadOnly）若先命中 project.ask，会把引擎硬拒绝降级为弹窗。
+    const strictPlanDeny = this.checkStrictPlanDeny(context, capability, planEnabled);
+    if (strictPlanDeny) return strictPlanDeny;
+
     if (matchesProjectRules(projectRules, "ask", context, capability, rulePolicy)) {
       return this.ask(
         context,
@@ -241,6 +248,13 @@ export class PermissionService {
     }
     const planDeny = resolveAlwaysAskMcpPlanDeny(context, capability);
     if (planDeny) return this.deny(context, capability, planDeny.ruleId, planDeny.reason);
+    // 根因：Bash({ keep_alive_after_task: true }) 等 alwaysAsk 在 strictPlanReadOnly 子代理下不可弱化 plan 硬拒绝。
+    const strictPlanDeny = this.checkStrictPlanDeny(
+      context,
+      capability,
+      context.planEnabled ?? context.mode === "plan",
+    );
+    if (strictPlanDeny) return strictPlanDeny;
     // 会话免确认：阻断分支之后、ask 之前。命中即放行，不发 permission 事件、不弹窗；
     // 与 gate 本身一样不看模式（yolo / plan / build 一致）。
     if (
@@ -287,48 +301,22 @@ export class PermissionService {
     return facts.owned_by_this_session === true && facts.stop_reason !== "user";
   }
 
+  private checkStrictPlanDeny(
+    context: PermissionContext,
+    capability: ResolvedPermissionCapability,
+    planEnabled: boolean,
+  ): PermissionDecisionResult | undefined {
+    if (!planEnabled || !this.config.strictPlanReadOnly) return undefined;
+    const decision = this.checkPlanMode(context, capability);
+    return decision.decision === "deny" ? decision : undefined;
+  }
+
   private checkPlanMode(
     context: PermissionContext,
     capability: ResolvedPermissionCapability,
   ): PermissionDecisionResult {
-    if (capability.readOnly && !capability.destructive) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.readOnly",
-        "Plan mode allows read-only tool execution",
-      );
-    }
-
-    if (capability.permissionName === "mcp" && !capability.destructive) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.mcp",
-        "Plan mode allows non-destructive MCP tool execution",
-      );
-    }
-
-    if (
-      capability.allowedInPlanMode &&
-      capability.sideEffectScope === "session" &&
-      !capability.destructive &&
-      !capability.needsApproval
-    ) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.explicitSessionCapability",
-        "Plan mode allows this explicit non-destructive session control action",
-      );
-    }
-
-    return this.deny(
-      context,
-      capability,
-      "mode.plan.nonReadOnly",
-      "Plan mode only allows read-only, non-destructive tools",
-    );
+    const decision = resolvePlanModePermission(capability, this.config.strictPlanReadOnly === true);
+    return this.result(decision.behavior, context, capability, decision.ruleId, decision.reason);
   }
 
   private checkBuildMode(

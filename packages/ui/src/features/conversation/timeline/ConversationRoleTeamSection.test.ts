@@ -5,8 +5,11 @@ import type { ISubagentsService } from "@lcode/services";
 import {
   countActiveRolesByKey,
   getEnabledSpecialistRoles,
+  getRoleActiveInstanceCount,
   isReadOnlyRoleAgent,
+  mergeReorderedSubsetIntoOrder,
   reorderRoleNames,
+  resolveRoleDisplayDescription,
   resolveRoleDisplayLabel,
   sortRolesWithActiveFirst,
 } from "./roleTeamPanelModel.js";
@@ -382,8 +385,116 @@ test("roleTeamPanelModel tracks active running roles, pins them first, and appli
     ["devops", "product_manager", "architect"],
   );
 
-  // 3. 展示名按语言本地化
+  // 3. 展示名与内置描述按语言本地化（en-US 不混出中文内置描述）
   assert.equal(resolveRoleDisplayLabel("reviewer", "zh-CN"), "代码审查专家");
   assert.equal(resolveRoleDisplayLabel("tester", "en-US"), "Tester");
   assert.equal(resolveRoleDisplayLabel("custom_ninja", "zh-CN"), "custom_ninja");
+  const builtInReviewer = agents.find((item) => item.name === "reviewer")!;
+  assert.match(resolveRoleDisplayDescription(builtInReviewer, "en-US"), /Code review/i);
+  assert.match(resolveRoleDisplayDescription(builtInReviewer, "zh-CN"), /代码审查/);
+});
+
+test("plugin alias dedupe, subset reorder merge, comma-separated Markdown import, and host-authority store recovery", async () => {
+  // 1. 插件合成别名条目不生成双卡片，且活跃计数同时匹配 canonical 与 bare 名称
+  const deduped = getEnabledSpecialistRoles([
+    makeAgent({
+      id: "plugin:acme@official:auditor",
+      name: "acme:auditor",
+      source: "plugin",
+      scope: "user",
+    }),
+    makeAgent({
+      id: "plugin:plugin:acme@official:auditor:alias:auditor",
+      name: "auditor",
+      source: "plugin",
+      scope: "user",
+    }),
+  ]);
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0]?.name, "acme:auditor");
+  const pluginActive = countActiveRolesByKey([{ subagentType: "auditor" }]);
+  assert.equal(getRoleActiveInstanceCount(deduped[0]!, pluginActive), 1);
+
+  // 2. 子集拖拽合并不抹除已禁用或其他工作区的自定义角色排位
+  const merged = mergeReorderedSubsetIntoOrder(
+    ["ws_a_only", "frontend", "disabled_role", "backend", "reviewer"],
+    ["frontend", "backend", "reviewer"],
+    "reviewer",
+    "frontend",
+  );
+  assert.deepEqual(merged, ["ws_a_only", "reviewer", "disabled_role", "frontend", "backend"]);
+
+  // 3. Markdown 导入支持逗号分隔 disallowedTools、括号感知内联列表、行内注释与 mcpServers
+  const richMd = [
+    "---",
+    'name: "sec_auditor"',
+    'description: "Safe \\"audit\\" \\\\ mode" # comment',
+    "color: orange # team color",
+    "permissionMode: plan # read-only",
+    "disallowedTools: Edit, Write, NotebookEdit, ApplyPatch",
+    "tools: [Read, Bash(git status, git diff)]",
+    "mcpServers: docs, github",
+    "---",
+    "",
+    "Audit only.",
+  ].join("\n");
+  const parsed = parseImportedRoleFile("sec_auditor.md", richMd);
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.roles[0]?.description, 'Safe "audit" \\ mode');
+  assert.equal(parsed.roles[0]?.color, "orange");
+  assert.equal(parsed.roles[0]?.permissionMode, "plan");
+  assert.deepEqual(parsed.roles[0]?.disallowedTools, [
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "ApplyPatch",
+  ]);
+  assert.deepEqual(parsed.roles[0]?.tools, ["Read", "Bash(git status, git diff)"]);
+  assert.deepEqual(parsed.roles[0]?.mcpServers, ["docs", "github"]);
+
+  // 4. subagentsContextStore 首次失败后可重试恢复，并按远端宿主机权威（不含路径）同步同主机多个工作区
+  useSubagentsContextStore.setState({ contexts: {} });
+  let shouldFail = true;
+  let remoteDelegation = true;
+  const remoteService = {
+    list: async () => {
+      if (shouldFail) throw new Error("transient disconnect");
+      return {
+        agents: [makeAgent({ id: "built-in:built-in:reviewer", name: "reviewer" })],
+        userAgents: [],
+        pluginAgents: [],
+        autoRoleDelegation: remoteDelegation,
+        capability: { userScopeAvailable: true },
+        diagnostics: [],
+      };
+    },
+    setAutoRoleDelegation: async ({ enabled }: { enabled: boolean }) => {
+      remoteDelegation = enabled;
+    },
+  } as unknown as ISubagentsService;
+
+  const idA = "remote:ssh:dev.example:22:alice:/repo-a";
+  const idB = "remote:ssh:dev.example:22:alice:/repo-b";
+  await useSubagentsContextStore
+    .getState()
+    .initialize("/repo-a", LCODE_AGENT_PROVIDER, remoteService, idA);
+  const keyA = getSubagentsContextKey("/repo-a", LCODE_AGENT_PROVIDER, idA);
+  const keyB = getSubagentsContextKey("/repo-b", LCODE_AGENT_PROVIDER, idB);
+  assert.equal(useSubagentsContextStore.getState().contexts[keyA]?.loaded, false);
+
+  shouldFail = false;
+  await useSubagentsContextStore
+    .getState()
+    .initialize("/repo-a", LCODE_AGENT_PROVIDER, remoteService, idA);
+  await useSubagentsContextStore
+    .getState()
+    .initialize("/repo-b", LCODE_AGENT_PROVIDER, remoteService, idB);
+  assert.equal(useSubagentsContextStore.getState().contexts[keyA]?.loaded, true);
+  assert.equal(useSubagentsContextStore.getState().contexts[keyB]?.loaded, true);
+
+  await useSubagentsContextStore
+    .getState()
+    .setAutoRoleDelegation("/repo-a", LCODE_AGENT_PROVIDER, false, remoteService, idA);
+  assert.equal(useSubagentsContextStore.getState().contexts[keyA]?.autoRoleDelegation, false);
+  assert.equal(useSubagentsContextStore.getState().contexts[keyB]?.autoRoleDelegation, false);
 });

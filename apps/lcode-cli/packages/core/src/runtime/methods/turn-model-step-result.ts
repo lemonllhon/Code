@@ -29,7 +29,10 @@ import {
 } from "./turn-stop.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordModelHistoryRound } from "./turn-loop-state.js";
-import { applyLocalTerminalToolSuppression } from "./turn-budget-wrapup.js";
+import {
+  ensureMaxTurnsWrapUpFallbackText,
+  suppressLocalTerminalToolCalls,
+} from "./turn-budget-wrapup.js";
 import { recordMainTurnCacheHitUsage, recordMainTurnModelUsage } from "./turn-model-step-usage.js";
 import {
   appendIncompleteEmptyContinuation,
@@ -82,16 +85,14 @@ export async function commitModelStepResult(
 
   const extractedToolCalls = this.extractToolCallsFromResult(result);
   const providerToolCallCount = extractedToolCalls.length;
-  const { localTerminalResponse, toolCalls } = applyLocalTerminalToolSuppression(
-    this,
-    state,
-    extractedToolCalls,
-  );
+  const { skipRecoveryForTerminal, maxTurnsTerminal, hallucinatedToolsDropped, toolCalls } =
+    suppressLocalTerminalToolCalls(this, state, extractedToolCalls);
   const usage = result.usage ?? {};
   const responseLength = state.modelResponse.length;
   const rawFinishReason = readRawFinishReason(result.providerMetadata);
-  // Automation create-limit 命中时不再续跑 output-token continuation。
-  const outputTokenContinuation = localTerminalResponse
+  // Automation create-limit 或幻觉工具被拦截时不续跑 output-token continuation；
+  // maxTurns 正常收口步仍允许因 length 截断续写，避免长报告腰斩。
+  const outputTokenContinuation = skipRecoveryForTerminal
     ? "none"
     : classifyOutputTokenContinuation({
         continuationCount: state.turnRequestState.outputTokenContinuationCount,
@@ -118,7 +119,7 @@ export async function commitModelStepResult(
     usageTotalTokens: usage.totalTokens,
   });
   if (
-    !localTerminalResponse &&
+    !skipRecoveryForTerminal &&
     outputTokenContinuation === "none" &&
     toolCalls.length === 0 &&
     isContextExceededFinishReason(result.finishReason, rawFinishReason)
@@ -157,7 +158,7 @@ export async function commitModelStepResult(
     throw contextError;
   }
   if (
-    !localTerminalResponse &&
+    !skipRecoveryForTerminal &&
     outputTokenContinuation === "none" &&
     isSuspiciousEmptyModelResult(result.finishReason, responseLength, toolCalls.length, usage)
   ) {
@@ -178,6 +179,30 @@ export async function commitModelStepResult(
       providerMetadata: result.providerMetadata,
       rawFinishReason,
     });
+  }
+  const incompleteEmptyContinuation =
+    skipRecoveryForTerminal || outputTokenContinuation !== "none"
+      ? "none"
+      : classifyIncompleteEmptyContinuation({
+          continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
+          finishReason: result.finishReason,
+          rawFinishReason,
+          responseLength,
+          toolCallCount: providerToolCallCount,
+        });
+  const activeContinuation =
+    outputTokenContinuation !== "none"
+      ? ({ kind: "output_limit", decision: outputTokenContinuation } as const)
+      : incompleteEmptyContinuation !== "none"
+        ? ({ kind: "incomplete_empty", decision: incompleteEmptyContinuation } as const)
+        : undefined;
+  // 仅当确认不再触发续跑且属于 maxTurns 收口终态（正常空回复或拦截幻觉工具后为空）时，在落盘与 ModelComplete 之前填充兜底文本。
+  if (
+    maxTurnsTerminal &&
+    !activeContinuation &&
+    (hallucinatedToolsDropped || responseLength === 0)
+  ) {
+    ensureMaxTurnsWrapUpFallbackText(this, state);
   }
   // AI SDK 可能把非标准 output-limit 归一化为 other；Runtime 已确认恢复语义后，
   // live 事件与持久化必须统一使用 length，同时由上方 diagnostics 保留 provider 原始事实。
@@ -277,22 +302,6 @@ export async function commitModelStepResult(
   const executableToolCalls = toolCalls.filter((toolCall) => !toolCall.providerExecuted);
   const streamedToolResults = await streamingToolCoordinator.drain(executableToolCalls);
   if (toolCalls.length > 0) state.continuedAnswerParts = undefined;
-  const incompleteEmptyContinuation =
-    localTerminalResponse || outputTokenContinuation !== "none"
-      ? "none"
-      : classifyIncompleteEmptyContinuation({
-          continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
-          finishReason: result.finishReason,
-          rawFinishReason,
-          responseLength,
-          toolCallCount: providerToolCallCount,
-        });
-  const activeContinuation =
-    outputTokenContinuation !== "none"
-      ? ({ kind: "output_limit", decision: outputTokenContinuation } as const)
-      : incompleteEmptyContinuation !== "none"
-        ? ({ kind: "incomplete_empty", decision: incompleteEmptyContinuation } as const)
-        : undefined;
   if (activeContinuation) {
     if (activeContinuation.kind === "incomplete_empty") {
       this.logger?.warn("Model response ended unexpectedly without text or tool calls", {
@@ -352,6 +361,8 @@ export async function commitModelStepResult(
     throw exhaustedError;
   }
   completeOutputTokenRecovery(state.turnRequestState);
+  // 只有跨过恢复/续跑分支真正进入终结或工具批次的步骤，才计入 maxTurns 预算消耗。
+  state.budgetedModelStepCount = (state.budgetedModelStepCount ?? 0) + 1;
   if (executableToolCalls.length === 0) {
     return await finishModelStepWithoutToolCalls.call(this, state, {
       assistantPersistenceAnchor,

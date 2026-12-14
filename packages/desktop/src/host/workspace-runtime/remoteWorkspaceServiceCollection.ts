@@ -58,7 +58,6 @@ import {
   createServiceLogger,
   createSettingService,
   createSettingsSyncService,
-  createSubagentsService,
   createUsageStatsService,
   registerBorrowedServiceResources,
   registerHostApiNetworkTransportForDispose,
@@ -324,7 +323,8 @@ export function createRemoteWorkspaceServiceCollection(params: {
     // 远端设置页插件管理也必须打到远端 agent（插件目录在远端文件系统）。
     .register(IPluginManagementService, params.connectionServices.pluginManagementService)
     .register(ICommandsService, params.connectionServices.commandsService)
-    .register(ISubagentsService, createSubagentsService({ isDesktopRuntime: true }))
+    // 远端工作区的专业角色与自动分工配置位于目标宿主机文件系统；必须直连远端 subagentsService，禁止回落本机磁盘。
+    .register(ISubagentsService, params.connectionServices.subagentsService)
     .register(IHooksService, params.connectionServices.hooksService)
     .register(IMemoryService, createMemoryService())
     // 远端工作区的外部 Agent 导入（技能/命令/MCP）必须扫描并写入远端主机文件系统；

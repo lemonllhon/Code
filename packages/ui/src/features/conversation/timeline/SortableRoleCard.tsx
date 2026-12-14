@@ -8,6 +8,7 @@ import {
   isReadOnlyRoleAgent,
   normalizeRoleKey,
   resolveRoleColorDotClass,
+  resolveRoleDisplayDescription,
   resolveRoleDisplayLabel,
 } from "./roleTeamPanelModel.js";
 
@@ -16,16 +17,19 @@ export interface SortableRoleCardProps {
   activeCount: number;
   locale: string;
   canMention: boolean;
+  /** 存在活跃置顶角色或只读不可交互时暂停拖拽，防止临时置顶位污染持久化摆放顺序。 */
+  dragDisabled: boolean;
   suppressClickRef: { current: boolean };
   onMentionRole?: (roleName: string) => void;
 }
 
-/** 角色协作台内的可拖拽角色卡片：点击向输入框插入 @角色，鼠标拖动 >=6px 调整摆放顺序。 */
+/** 角色协作台内的可拖拽角色卡片：点击或键盘 Enter/Space 插入 @角色，桌面鼠标拖动 >=6px 调整顺序。 */
 export function SortableRoleCard({
   agent,
   activeCount,
   locale,
   canMention,
+  dragDisabled,
   suppressClickRef,
   onMentionRole,
 }: SortableRoleCardProps) {
@@ -33,14 +37,21 @@ export function SortableRoleCard({
   const roleKey = normalizeRoleKey(agent.name);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: roleKey,
+    disabled: dragDisabled,
   });
   const label = resolveRoleDisplayLabel(agent.name, locale);
+  const description = resolveRoleDisplayDescription(agent, locale);
   const readOnly = isReadOnlyRoleAgent(agent);
   const isActive = activeCount > 0;
-  const dragHint = intl.formatMessage({ id: "chat.statusPanel.roleDragHint" });
-  const tooltipText = agent.description
-    ? `@${agent.name} · ${agent.description}（${dragHint}）`
-    : `@${agent.name} · ${dragHint}`;
+  const hint = intl.formatMessage({
+    id: dragDisabled ? "chat.statusPanel.roleDragPausedHint" : "chat.statusPanel.roleDragHint",
+  });
+  const tooltipText = description
+    ? intl.formatMessage(
+        { id: "chat.statusPanel.roleTooltipWithDescription" },
+        { name: agent.name, description, hint },
+      )
+    : intl.formatMessage({ id: "chat.statusPanel.roleTooltip" }, { name: agent.name, hint });
 
   // dnd-kit 变换可能携带 scale；钳回 1 避免双列网格卡片拖拽瞬间被拉伸变形。
   const style = transform
@@ -49,6 +60,11 @@ export function SortableRoleCard({
         transition,
       }
     : { transition };
+
+  // 根因：直接展开 {...attributes} 会覆写原生 <button> 的 role 与 tabIndex（甚至让 disabled 按钮可聚焦）。
+  // 修复依据：仅在允许拖拽时绑定鼠标监听，并剥离 role/tabIndex 保留原生按钮键盘激活（Enter/Space 点名）语义。
+  const { role: _role, tabIndex: _tabIndex, ...safeDragAttributes } = attributes;
+  const dragProps = dragDisabled ? {} : { ...safeDragAttributes, ...listeners };
 
   return (
     <div
@@ -80,11 +96,12 @@ export function SortableRoleCard({
             isDragging && "cursor-grabbing border-border shadow-md ring-1 ring-border",
             !isDragging &&
               (canMention
-                ? "cursor-grab hover:border-border hover:bg-hover active:cursor-grabbing"
+                ? dragDisabled
+                  ? "cursor-pointer hover:border-border hover:bg-hover"
+                  : "cursor-grab hover:border-border hover:bg-hover active:cursor-grabbing"
                 : "cursor-default opacity-70"),
           )}
-          {...attributes}
-          {...listeners}
+          {...dragProps}
         >
           <span
             aria-hidden="true"

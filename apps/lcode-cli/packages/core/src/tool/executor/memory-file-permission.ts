@@ -20,13 +20,17 @@ interface MemoryFileTargetInput {
 
 interface MemoryFilePermissionInput extends MemoryFileTargetInput {
   decision: PermissionDecisionResult;
+  /** 子代理只读 plan 模式下不得借受管记忆操作绕过 mode.plan.nonReadOnly 拒绝。 */
+  isChildRuntime?: boolean;
 }
 
 export function applyMemoryFilePermission(
   input: MemoryFilePermissionInput,
 ): PermissionDecisionResult {
   if (input.memoryRoot && isManagedMemoryOperation(input)) {
-    if (preservesExistingPermissionDecision(input.decision)) return input.decision;
+    if (preservesExistingPermissionDecision(input.decision, input.isChildRuntime)) {
+      return input.decision;
+    }
     return {
       ...input.decision,
       allowed: true,
@@ -51,7 +55,9 @@ export function applyMemoryFilePermission(
   ) {
     return input.decision;
   }
-  if (preservesExistingPermissionDecision(input.decision)) return input.decision;
+  if (preservesExistingPermissionDecision(input.decision, input.isChildRuntime)) {
+    return input.decision;
+  }
 
   return {
     ...input.decision,
@@ -99,9 +105,15 @@ function isManagedMemoryOperation(input: MemoryFileTargetInput): boolean {
   return false;
 }
 
-function preservesExistingPermissionDecision(decision: PermissionDecisionResult): boolean {
+function preservesExistingPermissionDecision(
+  decision: PermissionDecisionResult,
+  isChildRuntime = false,
+): boolean {
   if (decision.decision === "deny") {
-    return decision.ruleId !== "mode.plan.nonReadOnly";
+    if (decision.ruleId === "mode.plan.nonReadOnly") {
+      return isChildRuntime;
+    }
+    return true;
   }
   // alwaysAsk 是工具自报的"任何情况都要问"，这里不能把它放行掉。今天走不到这条分支
   // （只有 Write/Edit 会命中 memory 目标，二者都没声明 alwaysAsk），但一旦有人给它们加上，

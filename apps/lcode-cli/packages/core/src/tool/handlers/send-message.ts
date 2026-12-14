@@ -62,7 +62,7 @@ const sendMessageHandler: ToolHandler = async (input, context) => {
       workspaceRoot: context.workspaceRoot,
       trace: resolveToolTraceContext(context),
     },
-    { signal: context.abortSignal },
+    { signal: context.abortSignal, ...(context.model ? { model: context.model } : {}) },
   ) satisfies Promise<SendMessageOutput>;
 };
 

@@ -100,15 +100,16 @@ test("createExploreSubagentPort resolves newly added user roles dynamically via 
   }
 });
 
-test("filterTurnRecallOverlayEntries excludes role_team_roster turn-local overlay from persisted history", () => {
+test("filterTurnRecallOverlayEntries keeps canonical role_team_roster for KV-Cache while excluding turn_budget_wrapup", () => {
   const userEntry = {
     kind: "message" as const,
     message: { role: "user" as const, content: "implement feature" },
   };
-  const overlayEntry = systemReminderAttachmentEntry("role_team_roster", "Active specialist roles");
+  const rosterEntry = systemReminderAttachmentEntry("role_team_roster", "Active specialist roles");
+  const wrapUpEntry = systemReminderAttachmentEntry("turn_budget_wrapup", "Final turn budget");
 
-  const filtered = filterTurnRecallOverlayEntries([userEntry, overlayEntry]);
-  assert.deepEqual(filtered, [userEntry]);
+  const filtered = filterTurnRecallOverlayEntries([userEntry, rosterEntry, wrapUpEntry]);
+  assert.deepEqual(filtered, [userEntry, rosterEntry]);
 });
 
 test("buildRuntimeModeReminderBody emits concise read-only reminder for child runtimes without ExitPlanMode workflow", () => {

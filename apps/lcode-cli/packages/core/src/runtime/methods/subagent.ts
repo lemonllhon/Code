@@ -58,6 +58,7 @@ import {
 } from "../../subagent/child-skill-policy.js";
 import {
   formatWritableScopePromptSection,
+  wrapToolOperationAdmissionWithReadOnlyGuard,
   wrapToolOperationAdmissionWithWriteScope,
 } from "../../subagent/write-scope.js";
 import {
@@ -202,10 +203,18 @@ export function createDefaultSubagentPort(
       const childProjectMemoryAvailable = Boolean(
         childMemoryRoot && childFileSystemPort?.projectMemory,
       );
+      const childMode = resolveSubagentPermissionMode(
+        this.getPlanEnabled() ? "plan" : this.config.mode,
+        request.permissionMode,
+        builtInExplore,
+      );
+      const isReadOnlyChild = builtInExplore || childMode === "plan";
       // 自定义 profile 能显式列出 LSP，远端还可单独探测能力，必须把父会话的限制传到子任务。
+      // 只读 plan 子代理同时屏蔽 AskUserQuestion，防止只读分析/审查角色阻塞或打断主会话。
       const childToolDisallowlist = [
         ...(this.config.toolDisallowlist ?? []),
         ...(this.registry.has("LSP") ? [] : ["LSP"]),
+        ...(isReadOnlyChild ? ["AskUserQuestion"] : []),
         ...(childProjectMemoryAvailable
           ? []
           : [MEMORY_SEARCH_TOOL_NAME, MEMORY_HISTORY_TOOL_NAME, MEMORY_REVIEW_TOOL_NAME]),
@@ -218,11 +227,6 @@ export function createDefaultSubagentPort(
         childToolDisallowlist,
       );
       validateSubagentMcpRequirements(request, childToolAllowlist, childMcpAccess);
-      const childMode = resolveSubagentPermissionMode(
-        this.getPlanEnabled() ? "plan" : this.config.mode,
-        request.permissionMode,
-        builtInExplore,
-      );
       const forkRequested = request.forkContext === true && request.resumeFromStore !== true;
       const parentSelectionForFork = options?.model
         ? modelSelectionFromActiveModel(options.model)
@@ -450,13 +454,19 @@ export function createDefaultSubagentPort(
                     writablePaths: request.writablePaths,
                     workspaceRoot: request.workspaceRoot,
                   })
-                : request.writablePaths && request.writablePaths.length > 0
-                  ? wrapToolOperationAdmissionWithWriteScope(this.toolOperationAdmission, {
+                : isReadOnlyChild
+                  ? wrapToolOperationAdmissionWithReadOnlyGuard(this.toolOperationAdmission, {
                       agentId: request.agentId,
-                      writablePaths: request.writablePaths,
-                      workspaceRoot: request.workspaceRoot,
+                      scopeLabel: "read-only subagent",
+                      reasonPrefix: "subagent_readonly",
                     })
-                  : this.toolOperationAdmission,
+                  : request.writablePaths && request.writablePaths.length > 0
+                    ? wrapToolOperationAdmissionWithWriteScope(this.toolOperationAdmission, {
+                        agentId: request.agentId,
+                        writablePaths: request.writablePaths,
+                        workspaceRoot: request.workspaceRoot,
+                      })
+                    : this.toolOperationAdmission,
               modelFactory: childModelFactory,
               failoverModelFactory: this.failoverModelFactory,
               ...(parentForegroundExecutionId
@@ -487,9 +497,10 @@ export function createDefaultSubagentPort(
                     }),
                   }
                 : {}),
-              // Explore 使用独立只读权限配置；general-purpose 和自定义 agent 继承父权限服务。
-              permissionService: builtInExplore
-                ? new PermissionService(defaultPermissionConfig)
+              // 只读子代理（Explore 与 permissionMode=plan 的专业角色）使用独立 strictPlanReadOnly 权限实例，
+              // 既隔离父会话 sessionRules，又防止 alwaysAsk / project.ask / 非只读 MCP 绕过 plan 硬拒绝。
+              permissionService: isReadOnlyChild
+                ? new PermissionService({ ...defaultPermissionConfig, strictPlanReadOnly: true })
                 : this.permissionService,
               toolScheduler: deps.toolScheduler ?? defaultScheduler,
               executionPort:

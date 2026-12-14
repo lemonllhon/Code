@@ -25,8 +25,7 @@ import {
 } from "./subagentsCategoryTabs.js";
 import { WorkflowRoleModelsGroup } from "./WorkflowRoleModelsGroup.js";
 
-export { resolveSubagentsCategoryTabs } from "./subagentsCategoryTabs.js";
-export type { SubagentsCategoryTab, SubagentsCategoryTabItem } from "./subagentsCategoryTabs.js";
+export type { SubagentsCategoryTab } from "./subagentsCategoryTabs.js";
 
 const BUILT_IN_SPECIALIST_ORDER = new Map<string, number>(
   SPECIALIST_ROLE_PRESETS.map((preset, index) => [preset.name.toLowerCase(), index]),

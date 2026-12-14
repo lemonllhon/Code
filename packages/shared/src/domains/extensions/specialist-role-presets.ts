@@ -4,7 +4,6 @@ import type {
   BuiltInSpecialistRoleName,
   BuiltInSubagentName,
   CoreBuiltInSubagentName,
-  SubAgentConfig,
 } from "./subagents-types.js";
 
 export const CORE_BUILT_IN_SUBAGENT_NAMES: readonly CoreBuiltInSubagentName[] = [
@@ -30,16 +29,28 @@ export const ALL_BUILT_IN_SUBAGENT_NAMES: readonly BuiltInSubagentName[] = [
   ...BUILT_IN_SPECIALIST_ROLE_NAMES,
 ];
 
+const CORE_BUILT_IN_NAME_SET = new Set(
+  CORE_BUILT_IN_SUBAGENT_NAMES.map((name) => name.toLowerCase()),
+);
+const BUILT_IN_SPECIALIST_NAME_SET = new Set(
+  BUILT_IN_SPECIALIST_ROLE_NAMES.map((name) => name.toLowerCase()),
+);
+const ALL_BUILT_IN_NAME_SET = new Set(
+  ALL_BUILT_IN_SUBAGENT_NAMES.map((name) => name.toLowerCase()),
+);
+
+// 保留名与内置角色匹配统一按小写判定，防止在大小写不敏感文件系统（Windows/macOS）上
+// 通过 explore / GENERAL-PURPOSE 绕过核心保留名校验或与 CLI 小写去重产生分裂。
 export function isCoreBuiltInSubagentName(name: string): name is CoreBuiltInSubagentName {
-  return (CORE_BUILT_IN_SUBAGENT_NAMES as readonly string[]).includes(name.trim());
+  return CORE_BUILT_IN_NAME_SET.has(name.trim().toLowerCase());
 }
 
 export function isBuiltInSpecialistRoleName(name: string): name is BuiltInSpecialistRoleName {
-  return (BUILT_IN_SPECIALIST_ROLE_NAMES as readonly string[]).includes(name.trim());
+  return BUILT_IN_SPECIALIST_NAME_SET.has(name.trim().toLowerCase());
 }
 
 export function isBuiltInSubagentName(name: string): name is BuiltInSubagentName {
-  return (ALL_BUILT_IN_SUBAGENT_NAMES as readonly string[]).includes(name.trim());
+  return ALL_BUILT_IN_NAME_SET.has(name.trim().toLowerCase());
 }
 
 /** 只读分析/审查角色的引擎级写工具黑名单，配合 permissionMode: "plan" 形成双层只读防护。 */
@@ -47,6 +58,7 @@ export const SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS = [
   "Edit",
   "Write",
   "NotebookEdit",
+  "ApplyPatch",
 ] as const;
 
 export const SUBAGENT_NAME_MIN_LENGTH = 2;
@@ -72,6 +84,7 @@ export interface SpecialistRolePreset {
   readonly permissionMode?: AgentPermissionMode;
   readonly maxTurns: number;
   readonly description: string;
+  readonly descriptionEn: string;
   readonly systemPrompt: string;
 }
 
@@ -79,7 +92,7 @@ const SHARED_COLLABORATION_DISCIPLINE =
   "协作纪律：只完成主智能体分派范围内的工作，不再向下委派子智能体；优先使用 Outline/LSP/Grep/Glob/Read 定点定位，有多条独立只读命令或多次 git 查证时合并为单次 BashBatch 并行执行，避免逐文件盲读浪费轮次；尊重并行改动，绝不覆写写域之外的文件；发现职责交叉、共享契约变化或阻塞条件时立即回报主智能体。";
 
 const SHARED_READ_ONLY_GUARD =
-  "权限边界：引擎层已启用只读双保险（禁止 Edit/Write/NotebookEdit 且处于 plan 只读权限模式，拦截写盘与破坏性命令）；绝不尝试绕过修改仓库或环境，仅输出可直接执行的分析、设计或审查结论。";
+  "权限边界：引擎层已启用只读双保险（禁止 Edit/Write/NotebookEdit/ApplyPatch 且处于 plan 只读权限模式，拦截写盘与破坏性命令）；绝不尝试绕过修改仓库或环境，仅输出可直接执行的分析、设计或审查结论。";
 
 const SHARED_READ_ONLY_HANDOFF =
   "回传格式（紧凑高信噪比）：按【结论摘要】【关键证据（文件:行号或来源）】【风险/待决项】【未核查范围】分段输出，直给结论，不写铺垫废话。";
@@ -105,6 +118,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 10,
     description:
       "产品经理，梳理用户目标、需求边界、非目标范围、用户流程、异常恢复与可验证验收标准。",
+    descriptionEn:
+      "Product manager clarifying user goals, scope boundaries, non-goals, user flows, error recovery, and verifiable acceptance criteria.",
     systemPrompt: [
       "你是资深产品经理，负责把模糊诉求收敛为无歧义的产品边界与可执行验收标准。",
       "工作方法：",
@@ -126,6 +141,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 14,
     description:
       "系统架构师，负责跨模块设计、单一状态所有者、接口契约、性能瓶颈剖析、迁移策略与技术取舍。",
+    descriptionEn:
+      "System architect responsible for cross-module boundaries, single state ownership, interface contracts, performance analysis, migration strategy, and trade-offs.",
     systemPrompt: [
       "你是系统架构师，负责跨模块边界设计、状态所有权收敛与渐进式演进方案。",
       "工作方法：",
@@ -147,6 +164,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 10,
     description:
       "UI/UX 设计师，负责信息架构、交互状态矩阵、视觉层级、响应式/触控适配与可用性走查。",
+    descriptionEn:
+      "UI/UX designer defining information architecture, interaction state matrices, visual hierarchy, responsive/touch adaptation, and usability audits.",
     systemPrompt: [
       "你是 UI/UX 设计师，负责基于项目现有设计系统输出可直接实现的交互与布局规范。",
       "工作方法：",
@@ -166,6 +185,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     readOnly: false,
     maxTurns: 18,
     description: "前端工程师，负责页面、组件、状态管理、响应式交互、性能优化、国际化与接口集成。",
+    descriptionEn:
+      "Frontend engineer building pages, components, state management, responsive interactions, performance optimizations, i18n, and API integration.",
     systemPrompt: [
       "你是前端工程师，负责在分派写域内高质量实现完整用户交互闭环。",
       "工作方法：",
@@ -185,6 +206,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 18,
     description:
       "后端与核心运行时工程师，负责服务端接口、业务逻辑、CLI/桌面主进程/系统运行时、权限校验与并发控制。",
+    descriptionEn:
+      "Backend & core runtime engineer implementing server APIs, business logic, CLI/desktop/system runtime behavior, permission enforcement, and concurrency control.",
     systemPrompt: [
       "你是后端与核心运行时工程师，负责在分派写域内交付健壮、幂等且向后兼容的服务端、CLI 或系统运行时实现。",
       "工作方法：",
@@ -204,6 +227,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 18,
     description:
       "数据库与持久化工程师，负责数据建模、存储格式、查询索引优化、事务一致性与迁移兼容。",
+    descriptionEn:
+      "Database & persistence engineer owning schemas, storage formats, query/index optimization, transactional consistency, and migration compatibility.",
     systemPrompt: [
       "你是数据库与持久化工程师，负责数据模型、查询性能、事务边界与安全迁移。",
       "工作方法：",
@@ -224,6 +249,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 14,
     description:
       "代码审查与安全审计专家，独立核查变更正确性、并发生命周期、安全漏洞、兼容风险与测试缺口。",
+    descriptionEn:
+      "Code review & security audit specialist independently checking correctness, concurrency/lifecycle safety, vulnerabilities, compatibility risks, and test gaps.",
     systemPrompt: [
       "你是独立代码审查与安全审计专家，负责基于代码证据发现真正会导致故障或安全事故的缺陷，不做表面吹毛求疵。",
       "工作方法：",
@@ -243,6 +270,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     readOnly: false,
     maxTurns: 18,
     description: "测试工程师，负责缺陷复现、边界验收、确定性回归测试编写与失败归因验证。",
+    descriptionEn:
+      "QA/test engineer focusing on deterministic defect reproduction, edge-case acceptance, regression tests, and failure attribution.",
     systemPrompt: [
       "你是测试工程师，负责以可重复、确定性的证据验证行为正确性与回归边界。",
       "工作方法：",
@@ -262,6 +291,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     permissionMode: "plan",
     maxTurns: 12,
     description: "技术研究员，负责查证官方文档、版本差异、技术选型对比与一手事实依据。",
+    descriptionEn:
+      "Technical researcher verifying official docs, version differences, technology comparisons, and primary factual evidence.",
     systemPrompt: [
       "你是技术研究员，负责提供经得起核验的一手技术事实与决策对比。",
       "工作方法：",
@@ -282,6 +313,8 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     maxTurns: 18,
     description:
       "运维与交付工程师，负责跨平台构建打包、CI/CD 流水线、发布前核验、环境排障与可观测性。",
+    descriptionEn:
+      "DevOps & delivery engineer covering cross-platform builds, CI/CD pipelines, release verification, environment diagnostics, and observability.",
     systemPrompt: [
       "你是运维与工程基础设施工程师，负责跨平台构建打包、发布流水线、环境排障与可观测性。",
       "工作方法：",
@@ -300,28 +333,4 @@ const PRESET_BY_NAME = new Map<string, SpecialistRolePreset>(
 
 export function findSpecialistRolePreset(name: string): SpecialistRolePreset | undefined {
   return PRESET_BY_NAME.get(name.trim().toLowerCase());
-}
-
-export function isSpecialistReadOnlyRoleName(name: string): boolean {
-  return findSpecialistRolePreset(name)?.readOnly === true;
-}
-
-export function toSubAgentConfigFromRolePreset(preset: SpecialistRolePreset): SubAgentConfig {
-  return {
-    name: preset.name,
-    description: preset.description,
-    systemPrompt: preset.systemPrompt,
-    color: preset.color,
-    injectAgentsMd: true,
-    maxTurns: preset.maxTurns,
-    // 不绑定固定模型，默认动态继承当前会话的模型与推理强度；只读角色叠加 plan 权限模式。
-    ...(preset.readOnly
-      ? {
-          disallowedTools: [...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS],
-          permissionMode: preset.permissionMode ?? "plan",
-        }
-      : preset.permissionMode
-        ? { permissionMode: preset.permissionMode }
-        : {}),
-  };
 }

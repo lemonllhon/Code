@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AgentColor, AgentSummary } from "@lcode/shared";
+import type { AgentColor, AgentSummary, BuiltInSpecialistRoleName } from "@lcode/shared";
 import {
   findSpecialistRolePreset,
   isCoreBuiltInSubagentName,
@@ -10,10 +10,10 @@ import {
 } from "@/features/tool-calls/model/subagentColors.js";
 import { logger } from "@/shared/lib/logger.js";
 
-export const ROLE_TEAM_ORDER_STORAGE_KEY = "lcode:role-team-panel-order:v1";
+const ROLE_TEAM_ORDER_STORAGE_KEY = "lcode:role-team-panel-order:v1";
 
 /** 内置专业角色在面板中的默认展示顺序：将最常用的设计/研发/审查 6 角色置前，展开后接测试/数据/调研/运维。 */
-const DEFAULT_ROLE_DISPLAY_ORDER = new Map<string, number>([
+const DEFAULT_ROLE_DISPLAY_ORDER = new Map<BuiltInSpecialistRoleName, number>([
   ["product_manager", 0],
   ["architect", 1],
   ["ui_designer", 2],
@@ -57,8 +57,12 @@ function specialistScopePriority(agent: AgentSummary): number {
 function compareDefaultRoleOrder(left: AgentSummary, right: AgentSummary): number {
   if (left.scope === "workspace" && right.scope !== "workspace") return -1;
   if (right.scope === "workspace" && left.scope !== "workspace") return 1;
-  const leftPresetRank = DEFAULT_ROLE_DISPLAY_ORDER.get(normalizeRoleKey(left.name));
-  const rightPresetRank = DEFAULT_ROLE_DISPLAY_ORDER.get(normalizeRoleKey(right.name));
+  const leftPresetRank = DEFAULT_ROLE_DISPLAY_ORDER.get(
+    normalizeRoleKey(left.name) as BuiltInSpecialistRoleName,
+  );
+  const rightPresetRank = DEFAULT_ROLE_DISPLAY_ORDER.get(
+    normalizeRoleKey(right.name) as BuiltInSpecialistRoleName,
+  );
   // 用户自建的非内置命名角色排在内置 10 角色之前，内置角色按研发协作频次排序。
   if (leftPresetRank === undefined && rightPresetRank !== undefined) return -1;
   if (rightPresetRank === undefined && leftPresetRank !== undefined) return 1;
@@ -72,7 +76,37 @@ function compareDefaultRoleOrder(left: AgentSummary, right: AgentSummary): numbe
   return left.name.localeCompare(right.name);
 }
 
-/** 筛选当前已启用的专业角色（排除 general-purpose / Explore 核心通用内置，按工作区 > 用户 > 插件 > 内置去重，并支持用户自定义拖拽顺序）。 */
+/** 判断是否为 Services 为无歧义插件角色合成的裸名运行时别名条目（与 canonical `plugin:bare` 指向同一文件）。 */
+function isSyntheticPluginAliasAgent(agent: AgentSummary): boolean {
+  return agent.source === "plugin" && agent.id.includes(":alias:");
+}
+
+/** 提取某角色卡片对应的全部可匹配运行键（普通角色为自身小写名，插件角色同时匹配 `plugin:bare` 与 `bare`）。 */
+export function getRoleActiveMatchKeys(agent: Pick<AgentSummary, "name" | "source">): string[] {
+  const fullKey = normalizeRoleKey(agent.name);
+  if (!fullKey) return [];
+  if (agent.source === "plugin") {
+    const colonIdx = fullKey.indexOf(":");
+    if (colonIdx > 0 && colonIdx < fullKey.length - 1) {
+      return [fullKey, fullKey.slice(colonIdx + 1)];
+    }
+  }
+  return [fullKey];
+}
+
+export function getRoleActiveInstanceCount(
+  agent: Pick<AgentSummary, "name" | "source">,
+  activeRoleCounts?: ReadonlyMap<string, number>,
+): number {
+  if (!activeRoleCounts || activeRoleCounts.size === 0) return 0;
+  let total = 0;
+  for (const key of getRoleActiveMatchKeys(agent)) {
+    total += activeRoleCounts.get(key) ?? 0;
+  }
+  return total;
+}
+
+/** 筛选当前已启用的专业角色（排除核心通用内置与插件重复合成别名，按工作区 > 用户 > 插件 > 内置去重，并支持用户自定义拖拽顺序）。 */
 export function getEnabledSpecialistRoles(
   agents: readonly AgentSummary[],
   customOrder?: readonly string[],
@@ -80,6 +114,10 @@ export function getEnabledSpecialistRoles(
   const deduped = new Map<string, AgentSummary>();
   for (const agent of agents) {
     if (!agent.enabled || isCoreBuiltInSubagentName(agent.name)) continue;
+    // 根因：allRuntimeScopes 会为无歧义插件角色同时返回 canonical `plugin:role` 与合成别名 `role`，
+    // 直接按 name 去重会在面板渲染两张重复卡片并分裂活跃态高亮。
+    // 修复依据：面板跳过合成别名条目，并在活跃计数匹配中同时识别 canonical 与 bare 名称。
+    if (isSyntheticPluginAliasAgent(agent)) continue;
     const key = normalizeRoleKey(agent.name);
     if (!key) continue;
     const existing = deduped.get(key);
@@ -134,7 +172,7 @@ export function sortRolesWithActiveFirst(
   const active: AgentSummary[] = [];
   const idle: AgentSummary[] = [];
   for (const role of roles) {
-    if ((activeRoleCounts.get(normalizeRoleKey(role.name)) ?? 0) > 0) {
+    if (getRoleActiveInstanceCount(role, activeRoleCounts) > 0) {
       active.push(role);
     } else {
       idle.push(role);
@@ -171,10 +209,64 @@ export function reorderRoleNames(
   return next;
 }
 
+/**
+ * 将当前工作区可见角色的拖拽变更合并回全局持久化顺序，保留暂时禁用角色以及其他工作区专属角色的相对位置，
+ * 避免切换工作区或临时开关某个角色后拖拽导致其自定义位置被整表抹掉。
+ */
+export function mergeReorderedSubsetIntoOrder(
+  persistedOrder: readonly string[],
+  visibleOrderedNames: readonly string[],
+  activeName: string,
+  overName: string,
+): string[] {
+  const reorderedVisible = reorderRoleNames(visibleOrderedNames, activeName, overName);
+  const visibleSet = new Set(reorderedVisible);
+  const result: string[] = [];
+  const seen = new Set<string>();
+  let visibleCursor = 0;
+
+  for (const raw of persistedOrder) {
+    const key = normalizeRoleKey(raw);
+    if (!key || seen.has(key)) continue;
+    if (visibleSet.has(key)) {
+      const replacement = reorderedVisible[visibleCursor++];
+      if (replacement && !seen.has(replacement)) {
+        seen.add(replacement);
+        result.push(replacement);
+      }
+    } else {
+      seen.add(key);
+      result.push(key);
+    }
+  }
+  while (visibleCursor < reorderedVisible.length) {
+    const remaining = reorderedVisible[visibleCursor++]!;
+    if (!seen.has(remaining)) {
+      seen.add(remaining);
+      result.push(remaining);
+    }
+  }
+  return result;
+}
+
 export function resolveRoleDisplayLabel(name: string, locale: string): string {
   const preset = findSpecialistRolePreset(name);
   if (!preset) return name;
   return locale.toLowerCase().startsWith("zh") ? preset.labelZh : preset.labelEn;
+}
+
+/** 内置专业角色按当前界面语言展示对应描述，避免英文界面混出中文描述；自定义/覆写角色保留用户原文。 */
+export function resolveRoleDisplayDescription(
+  agent: Pick<AgentSummary, "name" | "description" | "source">,
+  locale: string,
+): string {
+  if (agent.source === "built-in") {
+    const preset = findSpecialistRolePreset(agent.name);
+    if (preset) {
+      return locale.toLowerCase().startsWith("zh") ? preset.description : preset.descriptionEn;
+    }
+  }
+  return agent.description;
 }
 
 export function resolveRoleColorDotClass(name: string, explicitColor?: AgentColor): string {
@@ -216,7 +308,6 @@ function persistRoleOrder(order: readonly string[]): void {
 interface RoleTeamOrderStoreState {
   order: string[];
   setOrder: (nextOrder: readonly string[]) => void;
-  resetOrder: () => void;
 }
 
 export const useRoleTeamOrderStore = create<RoleTeamOrderStoreState>((set) => ({
@@ -226,8 +317,13 @@ export const useRoleTeamOrderStore = create<RoleTeamOrderStoreState>((set) => ({
     persistRoleOrder(normalized);
     set({ order: normalized });
   },
-  resetOrder: () => {
-    persistRoleOrder([]);
-    set({ order: [] });
-  },
 }));
+
+// 跨同源窗口同步角色拖拽摆放顺序，避免多窗口各自持有过期顺序。
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === ROLE_TEAM_ORDER_STORAGE_KEY) {
+      useRoleTeamOrderStore.setState({ order: readStoredRoleOrder() });
+    }
+  });
+}

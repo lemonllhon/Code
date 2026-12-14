@@ -245,15 +245,18 @@ export function RoleTeamToolbar({
               <DownloadIcon className="size-3.5" aria-hidden />
               <span>{intl.formatMessage({ id: "settings.subagents.roleTeam.exportRoles" })}</span>
             </Button>
-            <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.subagents.roleTeam.autoDelegationToggle",
-              })}
-              checked={autoRoleDelegation}
-              disabled={togglingDelegation}
-              data-testid="settings-auto-role-delegation-switch"
-              onCheckedChange={(checked) => void handleToggleAutoDelegation(checked)}
-            />
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border/70 bg-surface/60 px-2.5 py-1 text-ui-sm text-foreground">
+              <span>{intl.formatMessage({ id: "chat.statusPanel.autoDelegation" })}</span>
+              <Switch
+                aria-label={intl.formatMessage({
+                  id: "settings.subagents.roleTeam.autoDelegationToggle",
+                })}
+                checked={autoRoleDelegation}
+                disabled={togglingDelegation}
+                data-testid="settings-auto-role-delegation-switch"
+                onCheckedChange={(checked) => void handleToggleAutoDelegation(checked)}
+              />
+            </label>
           </div>
         </div>
       </section>

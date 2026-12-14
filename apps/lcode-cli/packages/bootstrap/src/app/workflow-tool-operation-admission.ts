@@ -7,7 +7,13 @@ import {
   type ToolOperationAdmissionPort,
 } from "@lcode/contracts";
 
-type Intent = { path: string | undefined; write: boolean };
+type Intent = {
+  path: string | undefined;
+  write: boolean;
+  /** 仅运行中的壳命令写（Bash / BashBatch）允许并发只读查证；文件写工具（含 ApplyPatch / 新目录 Write）一律互斥防止撕裂读。 */
+  allowConcurrentReadersWhileActive: boolean;
+};
+
 type Waiter = {
   intent: Intent;
   resolve: (release: () => void) => void;
@@ -22,22 +28,18 @@ function pathOverlaps(left: Intent, right: Intent): boolean {
 
 /**
  * 已运行中的操作（active）是否阻塞新到操作（incoming）：
- * - 根因：过去未知路径写操作（如 tester 跑 3 分钟 Chromium 测试 Bash）与所有只读操作对称冲突，
- *   导致并发的只读 reviewer/Explore 连 Read/Grep/git log 都被硬卡死数分钟。
- * - 修复依据：
- *   1. 写-写依然严格互斥（未知路径写阻塞所有其他写，同路径写互斥），保护工作区不被并发写撕裂；
- *   2. 精确路径写（Edit/Write）仍阻塞同路径 Read 与全局 Grep，防止读到半写文件；
- *   3. 运行中的未知路径写（path===undefined，如测试/构建命令）不再阻塞新到只读查证；
- *   4. 仍在排队中的写操作沿用 queuedConflicts 阻止新读者插队，避免写操作被持续读流饿死。
+ * 1. 写-写依然严格互斥（未知路径写阻塞所有其他写，同路径写互斥），保护工作区不被并发写撕裂；
+ * 2. 文件写工具（Edit / Write / NotebookEdit / ApplyPatch，即使路径未知）持续阻塞并发读，防止读到半写文件；
+ * 3. 运行中的壳命令写（Bash / BashBatch，如数分钟测试/构建）不再阻塞新到只读查证，避免饿死并发只读子代理；
+ * 4. 仍在排队中的写操作沿用 queuedConflicts 阻止新读者插队，除非该排队写操作本身正被在途壳命令阻塞。
  */
 function activeConflicts(activeIntent: Intent, incoming: Intent): boolean {
   if (!activeIntent.write && !incoming.write) return false;
   if (activeIntent.write && incoming.write) return pathOverlaps(activeIntent, incoming);
   if (activeIntent.write && !incoming.write) {
-    // 精确路径写（毫秒级）继续阻塞同路径或全仓只读；运行中的未知路径 Shell 不再饿死并发只读角色。
-    return activeIntent.path !== undefined && pathOverlaps(activeIntent, incoming);
+    return !activeIntent.allowConcurrentReadersWhileActive && pathOverlaps(activeIntent, incoming);
   }
-  // active 是读、incoming 是写：等待在途读完成（保留测试契约，读操作仅数毫秒不会长阻塞）。
+  // active 是读、incoming 是写：等待在途读完成（读操作仅数毫秒，保持测试契约）。
   return pathOverlaps(activeIntent, incoming);
 }
 
@@ -62,6 +64,19 @@ async function canonicalPath(path: string, cwd: string): Promise<string | undefi
   return process.platform === "win32" ? result.toLowerCase() : result;
 }
 
+function extractKnownPath(toolName: string, toolInput: unknown): string | undefined {
+  if (typeof toolInput !== "object" || toolInput === null) return undefined;
+  if (toolName === "Read" || toolName === "Edit" || toolName === "Write") {
+    const filePath = (toolInput as Record<string, unknown>).file_path;
+    return typeof filePath === "string" && filePath.length > 0 ? filePath : undefined;
+  }
+  if (toolName === "NotebookEdit") {
+    const notebookPath = (toolInput as Record<string, unknown>).notebook_path;
+    return typeof notebookPath === "string" && notebookPath.length > 0 ? notebookPath : undefined;
+  }
+  return undefined;
+}
+
 async function operationIntent(
   input: Parameters<ToolOperationAdmissionPort["acquire"]>[0],
 ): Promise<Intent | undefined> {
@@ -72,17 +87,11 @@ async function operationIntent(
     input.sideEffectScope !== "session" &&
     input.sideEffectScope !== "userInteraction";
   if (!write && !read) return undefined;
-  const knownFile =
-    input.toolName === "Read" || input.toolName === "Edit" || input.toolName === "Write";
-  const path =
-    knownFile &&
-    typeof input.toolInput === "object" &&
-    input.toolInput !== null &&
-    "file_path" in input.toolInput &&
-    typeof input.toolInput.file_path === "string"
-      ? await canonicalPath(input.toolInput.file_path, input.workingDirectory)
-      : undefined;
-  return { path, write };
+  const rawPath = extractKnownPath(input.toolName, input.toolInput);
+  const path = rawPath ? await canonicalPath(rawPath, input.workingDirectory) : undefined;
+  const allowConcurrentReadersWhileActive =
+    write && (input.toolName === "Bash" || input.toolName === "BashBatch");
+  return { path, write, allowConcurrentReadersWhileActive };
 }
 
 export function createWorkflowToolOperationAdmission(): ToolOperationAdmissionPort {
@@ -90,13 +99,29 @@ export function createWorkflowToolOperationAdmission(): ToolOperationAdmissionPo
   const queued: Waiter[] = [];
 
   const drain = () => {
-    const preceding: Intent[] = [];
+    const preceding: Array<{ intent: Intent; blockedByActiveShellWrite: boolean }> = [];
     for (let i = 0; i < queued.length; ) {
       const waiter = queued[i]!;
-      const blockedByActive = [...active].some((intent) => activeConflicts(intent, waiter.intent));
-      const blockedByQueued = preceding.some((intent) => queuedConflicts(intent, waiter.intent));
+      const activeList = [...active];
+      const blockedByActive = activeList.some((intent) => activeConflicts(intent, waiter.intent));
+      const blockedByQueued = preceding.some((ahead) => {
+        // 根因：长耗时 Bash 运行期间若有第二名写者排在其后，旧逻辑仍让该已阻塞写者通过
+        // queuedConflicts 卡死后续全部只读操作。
+        // 修复依据：仅当先行排队写者未被在途壳命令阻塞时才阻止新读者插队；一旦在途壳命令结束，
+        // drain 重新评估时该写者不再受壳命令阻塞，立即恢复对新读者的防饿死保护。
+        if (!waiter.intent.write && ahead.intent.write && ahead.blockedByActiveShellWrite) {
+          return false;
+        }
+        return queuedConflicts(ahead.intent, waiter.intent);
+      });
       if (blockedByActive || blockedByQueued) {
-        preceding.push(waiter.intent);
+        const blockedByActiveShellWrite =
+          waiter.intent.write &&
+          activeList.some(
+            (intent) =>
+              intent.allowConcurrentReadersWhileActive && activeConflicts(intent, waiter.intent),
+          );
+        preceding.push({ intent: waiter.intent, blockedByActiveShellWrite });
         i += 1;
         continue;
       }
@@ -138,7 +163,6 @@ export function createWorkflowToolOperationAdmission(): ToolOperationAdmissionPo
         };
         queued.push(waiter);
         input.signal?.addEventListener("abort", waiter.onAbort, { once: true });
-        if (input.signal?.aborted) waiter.onAbort();
         drain();
       });
     },

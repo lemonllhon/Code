@@ -194,11 +194,23 @@ function stripInlineComment(value: string): string {
 }
 
 function unquoteScalar(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
+  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+    // 正确反转义双引号内的 \\ / \" / \n / \r / \t，避免每次保存/重读把反斜杠翻倍。
+    return value.slice(1, -1).replace(/\\(["\\nrt])/gu, (_match, escaped: string) => {
+      switch (escaped) {
+        case "n":
+          return "\n";
+        case "r":
+          return "\r";
+        case "t":
+          return "\t";
+        default:
+          return escaped;
+      }
+    });
+  }
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+    return value.slice(1, -1).replace(/''/gu, "'");
   }
   return value;
 }

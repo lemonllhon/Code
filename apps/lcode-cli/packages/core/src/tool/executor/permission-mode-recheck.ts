@@ -81,6 +81,7 @@ export function evaluateCurrentToolPermission(input: PermissionEvaluation) {
     decision: applyMemoryFilePermission({
       decision,
       executionInput,
+      isChildRuntime: deps.runtimeScope === "subagent",
       memoryRoot: deps.getMemoryRoot?.(),
       toolName: toolCall.name,
       workingDirectory: deps.getWorkingDirectory(),

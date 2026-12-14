@@ -33,6 +33,7 @@ import { resolveSubagentSkillPort } from "./child-skill-policy.js";
 import { createOfficialCuaPolicy } from "./computer-use-policy.js";
 import {
   normalizeSubagentWritablePaths,
+  wrapToolOperationAdmissionWithReadOnlyGuard,
   wrapToolOperationAdmissionWithWriteScope,
 } from "./write-scope.js";
 import type { SubagentEvidenceIndex } from "./evidence-summary.js";
@@ -147,8 +148,13 @@ export function resolveWorkflowActorRuntimePolicy(
         input.workspaceRoot,
       );
 
-  const toolOperationAdmission =
-    normalizedWritablePaths && normalizedWritablePaths.length > 0
+  const toolOperationAdmission = effectiveReadOnly
+    ? wrapToolOperationAdmissionWithReadOnlyGuard(input.parentToolOperationAdmission, {
+        agentId: input.actorId,
+        scopeLabel: "read-only workflow actor",
+        reasonPrefix: "workflow_readonly",
+      })
+    : normalizedWritablePaths && normalizedWritablePaths.length > 0
       ? wrapToolOperationAdmissionWithWriteScope(input.parentToolOperationAdmission, {
           agentId: input.actorId,
           writablePaths: normalizedWritablePaths,

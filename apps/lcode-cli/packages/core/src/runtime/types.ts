@@ -23,7 +23,7 @@ import type {
 } from "@lcode/contracts";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
-import type { PresentationSurface } from "../context/types.js";
+import type { PresentationSurface, WorkflowActorContext } from "../context/types.js";
 import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-runtime-admission.js";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { AgentProfile } from "../subagent/profile.js";
@@ -236,12 +236,8 @@ export interface AgentRuntimeConfig {
 
   // Context Builder config
   systemPrompt?: string;
-  /**
-   * 动态工作流子代理的身份输入：在场即让
-   * context builder 走「基座 + 工作流子代理契约 + persona 叠加」路径，而不是把 persona 当
-   * `systemPrompt` 整段替换。与 `systemPrompt` 互斥（builder 抛错）。
-   */
-  workflowActor?: { name?: string; persona?: string };
+  /** 动态工作流子代理身份输入：与 `systemPrompt` 互斥，用于基座 + 契约 + persona 叠加路径。 */
+  workflowActor?: WorkflowActorContext;
   /**
    * Selects the subagent-specific context builder for child runtimes. The
    * builder still receives env/date/model data through the normal runtime
@@ -901,6 +897,8 @@ export interface RunModelTextRequestOptions {
   onStreamReasoningDelta?: (text: string) => void;
   onStreamTextDelta?: (text: string) => void;
   onStreamToolCall?: (toolCall: ModelToolCall) => void;
+  /** 本地终止态（maxTurns 收口/定时任务上限）下拦截幻觉工具流事件，避免 UI 残留永不结束的卡片。 */
+  suppressToolCallEvents?: boolean;
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
   streamRecovery?: ModelStreamRecoveryStatus;
   tools: ModelToolContract[];

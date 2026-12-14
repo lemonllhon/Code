@@ -10,16 +10,15 @@ import type { Logger, PluginMetadata } from "@lcode/contracts";
 import {
   createAgentStateId,
   createPluginAgentStateId,
-  parsePluginSubagentModelSelectionOverrides,
-  parseWorkflowRoleModelSelectionOverrides,
-  modelSelectionSchema,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 
-import { ALL_BUILT_IN_SUBAGENT_NAMES } from "@lcode/shared/specialist-role-presets";
 import { createBuiltInSpecialistProfiles } from "./built-in-specialists.js";
+import { readAgentState, readLatestSubagentModelOverrides } from "./subagents-state.js";
+
+export { readLatestSubagentModelOverrides };
 
 interface LoadLCodeAgentProfilesInput {
   logger?: Logger;
@@ -83,7 +82,24 @@ export async function loadLCodeAgentProfiles(
 
   for (const root of roots) {
     for (const filePath of listMarkdownFiles(root.path)) {
-      const content = readFileSync(filePath, "utf8");
+      let content: string;
+      try {
+        content = readFileSync(filePath, "utf8");
+      } catch (error) {
+        // 并发删除或 Windows 瞬时文件锁不应中止整个角色加载链路，记录诊断后跳过该文件。
+        const message = error instanceof Error ? error.message : String(error);
+        diagnostics.push({
+          code: "agent_read_failed",
+          message: `Failed to read agent profile: ${message}`,
+          path: filePath,
+        });
+        input.logger?.warn("Failed to read agent profile file", {
+          error: message,
+          module: "bootstrap.subagents",
+          path: filePath,
+        });
+        continue;
+      }
       const result = parseAgentProfileFromMarkdown({
         content,
         path: filePath,
@@ -129,12 +145,16 @@ export async function loadLCodeAgentProfiles(
 }
 
 function sanitizeProjectAgentProfile(profile: AgentProfile): AgentProfile {
-  if (profile.source !== "project" || profile.permissionMode === undefined) {
+  if (
+    profile.source !== "project" ||
+    profile.permissionMode === undefined ||
+    profile.permissionMode === "plan"
+  ) {
     return profile;
   }
 
-  // 项目级 .lcode/agents/*.md 是仓库内容，不能通过 frontmatter
-  // 把 child runtime 切到 bypass/yolo；用户级与受信插件 profile 不受影响。
+  // 项目级 .lcode/agents/*.md 是仓库内容，禁止通过 frontmatter 放宽权限；
+  // 但严格收紧的只读 "plan" 必须保留，与内置/UI 只读标记保持一致。
   const { permissionMode: _permissionMode, ...safeProfile } = profile;
   return safeProfile;
 }
@@ -144,10 +164,11 @@ export function loadPluginAgentProfiles(
 ): LoadLCodeAgentProfilesResult {
   const diagnostics: AgentProfileParseDiagnostic[] = [];
   const parsedProfiles: ParsedPluginAgentProfile[] = [];
-  const reservedProfileNames = new Set([
-    ...RESERVED_AGENT_NAMES,
-    ...(input.reservedProfileNames ?? []),
-  ]);
+  const reservedProfileNames = new Set(
+    [...RESERVED_AGENT_NAMES, ...(input.reservedProfileNames ?? [])].map((name) =>
+      name.trim().toLowerCase(),
+    ),
+  );
 
   for (const plugin of input.plugins) {
     if (!plugin.enabled) continue;
@@ -173,15 +194,16 @@ export function loadPluginAgentProfiles(
     profiles.push(canonical);
 
     const bareName = parsed.bareName.trim();
-    if (bareNameCounts.get(bareName) === 1 && !reservedProfileNames.has(bareName)) {
+    const bareNameKey = bareName.toLowerCase();
+    if (bareNameCounts.get(bareNameKey) === 1 && !reservedProfileNames.has(bareNameKey)) {
       profiles.push({ ...canonical, name: bareName });
-    } else if (reservedProfileNames.has(bareName)) {
+    } else if (reservedProfileNames.has(bareNameKey)) {
       diagnostics.push({
         code: "agent_ambiguous_name",
         message: `Plugin agent bare name conflicts with an existing profile; use ${canonical.name}: ${bareName}`,
         path: canonical.path,
       });
-    } else if ((bareNameCounts.get(bareName) ?? 0) > 1) {
+    } else if ((bareNameCounts.get(bareNameKey) ?? 0) > 1) {
       diagnostics.push({
         code: "agent_ambiguous_name",
         message: `Plugin agent bare name is ambiguous; use ${canonical.name}: ${bareName}`,
@@ -256,102 +278,15 @@ function namespacePluginAgentProfile(parsed: ParsedPluginAgentProfile): AgentPro
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function countBareProfileNames(
   parsedProfiles: readonly ParsedPluginAgentProfile[],
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const parsed of parsedProfiles) {
-    const name = parsed.bareName.trim();
-    counts.set(name, (counts.get(name) ?? 0) + 1);
+    const key = parsed.bareName.trim().toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
-}
-
-function readAgentState(storageRoot: string): {
-  builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
-  pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
-  workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
-  autoRoleDelegation: boolean;
-  disabledAgentIds: Set<string>;
-} {
-  try {
-    const raw = readFileSync(join(storageRoot, "v2", "agents-state.json"), "utf8");
-    const parsed = JSON.parse(raw) as {
-      builtInModelSelectionOverrides?: unknown;
-      pluginAgentModelSelectionOverrides?: unknown;
-      workflowRoleModelSelectionOverrides?: unknown;
-      autoRoleDelegation?: unknown;
-      disabledAgentIds?: unknown;
-    };
-    return {
-      pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
-        parsed.pluginAgentModelSelectionOverrides,
-      ),
-      builtInModelSelectionOverrides: normalizeBuiltInSelectionOverrides(
-        parsed.builtInModelSelectionOverrides,
-      ),
-      workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
-        parsed.workflowRoleModelSelectionOverrides,
-      ),
-      autoRoleDelegation:
-        typeof parsed.autoRoleDelegation === "boolean" ? parsed.autoRoleDelegation : true,
-      disabledAgentIds: new Set(
-        Array.isArray(parsed.disabledAgentIds)
-          ? parsed.disabledAgentIds.filter(
-              (id): id is string => typeof id === "string" && id.trim().length > 0,
-            )
-          : [],
-      ),
-    };
-  } catch {
-    return {
-      builtInModelSelectionOverrides: {},
-      pluginAgentModelSelectionOverrides: {},
-      workflowRoleModelSelectionOverrides: {},
-      autoRoleDelegation: true,
-      disabledAgentIds: new Set(),
-    };
-  }
-}
-
-/**
- * 读取磁盘上最新的 `v2/agents-state.json` 模型覆盖快照（文件不存在或不可读时返回 undefined，
- * 以便调用方回退启动期/测试内存注入值；文件存在时以磁盘权威文件为准，支持设置页修改或重置立即生效）。
- */
-export function readLatestSubagentModelOverrides(storageRoot: string | undefined):
-  | {
-      builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
-      workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
-    }
-  | undefined {
-  if (!storageRoot) return undefined;
-  const statePath = join(storageRoot, "v2", "agents-state.json");
-  if (!existsSync(statePath)) return undefined;
-  try {
-    const state = readAgentState(storageRoot);
-    return {
-      builtInModelSelectionOverrides: state.builtInModelSelectionOverrides,
-      workflowRoleModelSelectionOverrides: state.workflowRoleModelSelectionOverrides,
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-function normalizeBuiltInSelectionOverrides(
-  structured: unknown,
-): BuiltInSubagentModelSelectionOverrides {
-  const result: BuiltInSubagentModelSelectionOverrides = {};
-  const structuredRecord = isRecord(structured) ? structured : {};
-  for (const name of ALL_BUILT_IN_SUBAGENT_NAMES) {
-    const parsed = modelSelectionSchema.safeParse(structuredRecord[name]);
-    if (parsed.success) result[name] = parsed.data;
-  }
-  return result;
 }
 
 function isDisabledUserProfile(
