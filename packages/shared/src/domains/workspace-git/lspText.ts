@@ -7,7 +7,7 @@ import {
 } from "./lspPathScan.js";
 
 const QUOTED_PROSE_AFTER_EXT_RE =
-  /\.[a-z][a-z0-9+_#-]{0,11}\s+(?:is|are|was|were|uses|from|in|not|cannot|failed|missing|error|expected|found|at|on|and|or)\b/iu;
+  /\.[a-z][a-z0-9+_#-]{0,11}(?::\d+){0,2}\s+(?:is|are|was|were|uses|from|in|not|cannot|failed|missing|error|expected|found|at|on|and|or)\b/iu;
 
 const OPEN_QUOTE_DELIMITERS = "\"'`<";
 

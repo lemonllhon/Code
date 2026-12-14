@@ -24,7 +24,16 @@ test("real TypeScript supports goToTypeDefinition, documentSymbol, workspaceSymb
     await manager.close();
     await rm(workspaceRoot, { recursive: true, force: true });
   });
+  const notes = [
+    ["找不到/库/例/样本.ts:3:12", "找不到[path redacted]"],
+    ["读取/用户/乙/应用/文件.ts:10:2失败", "读取[path redacted]失败"],
+    ["Open /tmp/project name/file with spaces.ts in editor", "Open [path redacted] in editor"],
+  ] as const;
   await Promise.all([
+    writeFile(
+      join(workspaceRoot, "notes.ts"),
+      notes.map(([doc], i) => `/** ${doc} */\nexport const note${i} = ${i};`).join("\n"),
+    ),
     writeFile(
       join(workspaceRoot, "tsconfig.json"),
       JSON.stringify({ compilerOptions: { strict: true, module: "ESNext" } }),
@@ -71,6 +80,21 @@ test("real TypeScript supports goToTypeDefinition, documentSymbol, workspaceSymb
   assert.ok(docHover.reasons?.includes("scope_filtered"));
   assert.doesNotMatch(docHover.hover?.text ?? "", /alice|keys\.txt|secret\.env/iu);
   assert.match(docHover.hover?.text ?? "", /\[path redacted\]/);
+
+  // 每条注释单独查询，避免其他路径已触发的 scope_filtered 掩盖漏判。
+  for (const [i, [, expected]] of notes.entries()) {
+    const result = await manager.query({
+      operation: "hover",
+      workspaceRoot,
+      filePath: "notes.ts",
+      position: { line: i * 2 + 1, character: 0 },
+      symbolName: `note${i}`,
+    });
+    assert.ok(result.hover?.text.endsWith(expected), result.hover?.text);
+    assert.equal(result.status, "partial");
+    assert.deepEqual(result.reasons, ["scope_filtered"]);
+    assert.equal(result.truncated, false);
+  }
 
   // missing symbolName on line fails cleanly before sending bogus column 0
   await assert.rejects(

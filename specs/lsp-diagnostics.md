@@ -22,7 +22,8 @@
 
 ## 输出与验收
 
-- 诊断和 Hover 统一由共享的 `redactLspDiagnosticText` 过滤。中文紧邻的全中文路径（如 `找不到/用户/项目/文件.ts`）和含连接词的多词目录（如 `/tmp/Research and Development/data/thing.ts`）不得泄漏任何路径段，Hover 须标为 `partial/scope_filtered`。仅有中文并列词（包括多个 `输入/输出`、`启用/禁用`）不能据此判定为路径；保留相邻正文、相对路径和包名。
+- 诊断和 Hover 统一由共享的 `redactLspDiagnosticText` 过滤。中文紧邻的全中文路径即使目录只有一个字，也应以文件扩展名及可选的 `:行`、`:行:列` 识别结尾，位置与路径一起替换。`找不到/库/例/样本.ts:3:12` → `找不到[path redacted]`；`读取/用户/乙/应用/文件.ts:10:2失败` → `读取[path redacted]失败`。
+- 含连接词的多词目录（如 `/tmp/Research and Development/data/thing.ts`）和以扩展名闭合的多词文件名（如 `/tmp/project name/file with spaces.ts`）均应整体替换为一个 `[path redacted]`。不跨入后续正文、相对路径或包名；仅有中文并列词（包括多个 `输入/输出`、`启用/禁用`）不判为路径。诊断与真实 TypeScript 文档注释 Hover 均须验证替换后的正文和 `partial/scope_filtered`，仅脱敏不标记截断。
 
 - 诊断引擎返回 `operation: diagnostics`、本次打开的正整数 `version`、`diagnostics` 及通用状态字段。每项仅保留 1 基 UTF-16 半开 `range`、1 至 4 的 `severity`（缺省按错误）、纯文本 `message` 和可选字符串 `code`、`source`。不透传绝对路径、文件 URI、关联位置、原始数据或服务日志；仅对命中的绝对路径、UNC 路径或带协议 URI 片段做定向脱敏并标明 `scope_filtered`，保留 `@scope/pkg`、`./relative`、`node:fs/promises` 等正常代码标识与其余错误正文。
 - 只有已收到本次有效的空报告才返回 `empty`。正常命中为 `ok`。按服务顺序至多返回 50 条、序列化后至多 64 KiB；消息最多 1024 个 UTF-16 码元，编号和来源各最多 80 个，不切开代理对。条数或输出超限为 `partial`，使用 `location_limit` 或 `output_limit`，`omitted` 只计整条省略数，`truncated` 区分实际裁剪与仅脱敏。

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { FrameReader } from "./connection.js";
+import { FrameReader, type LanguageConnection } from "./connection.js";
+import { queryDiagnostics } from "./diagnostics.js";
 import { translateResult } from "./documents.js";
 import { queryDocument } from "./query-document.js";
 
@@ -172,6 +173,35 @@ test("hover preserves signatures but never forwards source URIs from the target 
   );
   assert.equal(xmlDoc.status, "ok");
   assert.equal(xmlDoc.hover!.text, "<summary>Reads value from @lcode/shared</summary>");
+});
+
+test("diagnostics and hover filter complete paths and preserve surrounding prose", async () => {
+  const message =
+    "找不到/库/例/样本.ts:3:12，读取/用户/乙/应用/文件.ts:10:2失败。Open /tmp/project name/file with spaces.ts in editor。检查输入/输出、@scope/pkg 和 ./relative.ts";
+  const expected =
+    "找不到[path redacted]，读取[path redacted]失败。Open [path redacted] in editor。检查输入/输出、@scope/pkg 和 ./relative.ts";
+  const connection = {
+    async request(method: string, _params: unknown, current: AbortSignal): Promise<unknown> {
+      assert.equal(method, "textDocument/diagnostic");
+      assert.equal(current, signal);
+      return { kind: "full", items: [{ range: span(0), message }] };
+    },
+  } as LanguageConnection;
+  const report = await queryDiagnostics(
+    connection,
+    { diagnosticProvider: true },
+    "file:///test.ts",
+    1,
+    signal,
+  );
+  const hover = await translateResult("hover", { contents: message }, "", signal);
+  assert.equal(report.diagnostics?.[0]?.message, expected);
+  assert.equal(hover.hover?.text, expected);
+  for (const result of [report, hover]) {
+    assert.equal(result.status, "partial");
+    assert.deepEqual(result.reasons, ["scope_filtered"]);
+    assert.equal(result.truncated, false);
+  }
 });
 
 test("hover bounds Unicode and JSON expansion, empty and malformed responses remain distinct", async () => {

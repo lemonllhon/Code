@@ -152,6 +152,30 @@ test("LSP batch wire schemas and projectNativeOperationSchema enforce strict bat
   );
 });
 
+test("redaction distinguishes file locations and spaced leaf names from surrounding prose", () => {
+  const cases = [
+    ["找不到/库/例/样本.ts:3:12", "找不到[path redacted]"],
+    ["读取/用户/乙/应用/文件.ts:10:2失败", "读取[path redacted]失败"],
+    ["检查/甲/乙.ts:7，请重试", "检查[path redacted]，请重试"],
+    ["找不到/库/例/样本.ts:3:12: error", "找不到[path redacted]: error"],
+    ['"/tmp/file with spaces.ts:3:12 is missing"', '"[path redacted] is missing"'],
+    ["Open /tmp/project name/file with spaces.ts.", "Open [path redacted]."],
+    ["/tmp/dir with node:fs/promises", "[path redacted] with node:fs/promises"],
+    ["Open /tmp/project name/file with spaces.ts in editor", "Open [path redacted] in editor"],
+    ["查看/tmp/file with spaces.ts:4:2失败", "查看[path redacted]失败"],
+    [
+      "/tmp/project with @scope/pkg or ./relative.ts",
+      "[path redacted] with @scope/pkg or ./relative.ts",
+    ],
+    ["/tmp/project is missing helper.ts", "[path redacted] is missing helper.ts"],
+  ] as const;
+  for (const [input, text] of cases) {
+    assert.deepEqual(redactLspDiagnosticText(input), { text, redacted: true }, input);
+  }
+  const prose = "输入/输出与读/写/执行，使用 ./relative.ts:3:12、@scope/pkg 和 node:fs/promises";
+  assert.deepEqual(redactLspDiagnosticText(prose), { text: prose, redacted: false });
+});
+
 test("redactLspDiagnosticText redacts angle-bracketed and parenthesized absolute paths without swallowing trailing text", () => {
   assert.deepEqual(redactLspDiagnosticText("/opt/test/hello.ts"), {
     text: "[path redacted]",

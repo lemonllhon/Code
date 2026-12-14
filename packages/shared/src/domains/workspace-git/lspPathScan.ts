@@ -9,7 +9,6 @@ const PATH_PROSE_STOPWORDS = /* @__PURE__ */ new Set([
   "by",
   "for",
   "of",
-  "with",
   "is",
   "are",
   "was",
@@ -32,7 +31,8 @@ const PATH_PROSE_STOPWORDS = /* @__PURE__ */ new Set([
 export const CJK_CHAR_RE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 export const FULLWIDTH_PUNCT_RE = /[\u3000-\u303F\uFF00-\uFFEF]/u;
-export const FILE_EXT_RE = /\.[a-z][a-z0-9+_#-]{0,11}$/iu;
+// 编译器的行列定位属于文件尾，不能因目录只有单个汉字而漏判路径。
+export const FILE_EXT_RE = /\.[a-z][a-z0-9+_#-]{0,11}(?::\d+){0,2}$/iu;
 
 const BALANCED_PAIRS: Readonly<Record<string, string>> = {
   "(": ")",
@@ -125,7 +125,11 @@ function scanPathToken(text: string, start: number, outerQuote?: string): number
     }
     if (isPathStopChar(ch)) break;
     // 若当前段已形成 `.ts` 等文件扩展名且紧跟汉字（如 `/home/a.ts的错误`），在汉字前停止以保留中文下文。
-    if (CJK_CHAR_RE.test(ch) && FILE_EXT_RE.test(text.slice(start, i))) break;
+    if (
+      (CJK_CHAR_RE.test(ch) || (ch === ":" && text[i + 1] === " ")) &&
+      FILE_EXT_RE.test(text.slice(start, i))
+    )
+      break;
     i++;
   }
   return i;
@@ -200,7 +204,11 @@ export function scanFilesystemPath(
             : scanPathToken(text, nextStart, outerQuote);
         if (nextEnd === nextStart) break;
         const word = text.slice(nextStart, nextEnd);
-        if (/^[A-Za-z]:$/u.test(word) || word.includes("://") || /^(?:jar:)?file:/iu.test(word)) {
+        if (
+          /^[A-Za-z]:$/u.test(word) ||
+          word.includes("://") ||
+          /^(?:(?:jar:)?file|node):/iu.test(word)
+        ) {
           break;
         }
         if (PATH_PROSE_STOPWORDS.has(word.toLowerCase())) {
@@ -216,13 +224,11 @@ export function scanFilesystemPath(
           bridged = true;
           break;
         }
-        if (!segHasExt && !sawListPunct && FILE_EXT_RE.test(word)) {
+        // “with” 可位于多词文件名中；必须有明确后缀才跨空格，末尾句点留给正文。
+        if (!segHasExt && !sawListPunct && FILE_EXT_RE.test(word.replace(/[:.]$/u, ""))) {
           if (hasProseWord) break;
           segments.push(text.slice(segmentStart, probe));
-          pos = probe;
-          lastEnd = pos;
-          bridged = true;
-          break;
+          return { end: probe, slashCount, segments };
         }
       }
       if (bridged) continue;
