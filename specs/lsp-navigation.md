@@ -116,7 +116,7 @@ Monorepo 子工程根定位：对 Rust（`Cargo.toml`，优先按最近包的 `c
 
 提示词分工契约：共享执行引导（`FOCUSED_EXECUTION_PROMPT`）、会话指导（`buildSessionGuidanceSection`）与 `LSP` 工具说明在保持 KV-Cache 前缀稳定且不重复 `LSP` 参数说明的前提下，明确区分 `Outline`（快速单文件骨架与目录定义搜索）、`LSP`（可用时优先替代 `Grep` 执行语义引用、影响范围、实现、调用层级、悬停类型与单文件诊断，并纳入只读并行批处理）与 `Grep`（字面量/正则/配置/文档或降级路径），并明确可信边界：**LSP 正向命中可作语义依据，但 `empty`、`partial` 或单文件无诊断报错绝不能当作“全仓无引用或全仓无编译错误”的排他证明，删符号或改公共签名前须结合 `Grep` 与 `Read` 交叉核验**。
 
-Rust 的 `cargo.sysroot` 不能在缺源码时保持默认 `discover`：上游会自行运行 `rustup component add rust-src`。禁用 rustup 工具链自动安装；目标用户显式指定的本地 `RUST_SRC_PATH` 存在 `core` 时将其作为 `sysrootSrc`，否则关闭标准库加载，保留项目内符号分析。缺源码的回归必须验证不会新增 rustup 组件。
+Rust 的 `cargo.sysroot` 不能在缺源码时保持默认 `discover`：上游会自行运行 `rustup component add rust-src`。禁用 rustup 工具链自动安装；只在已授权工程的 Rust 连接启动时探测，设置或能力查询不派生工具进程。优先使用有效的本地绝对 `RUST_SRC_PATH`，否则在该工程用已发现的绝对 `rustc --print sysroot` 有界只读定位 `lib/rustlib/src/rust/library`。确认 core、alloc、std 源文件后才启用显式 `sysrootSrc`，初始化与 workspace/configuration 须一致；配置只属于本次连接。未找到或探测失败时设 `sysroot: null`，保留项目符号与诊断，但单查、批查均标 `partial/rust_workspace_incomplete`，不能把未知类型当作无错。取消必须终止探测。验收：临时工程中 `String::len()` 赋给 i32 的诊断与离线 Cargo E0308 一致。缺源码的回归必须验证不会新增 rustup 组件。
 
 P3：Volar 与固定版本的 Vue TypeScript 插件复用随包 SDK，关联进程属于同一工作区槽位，桥接仅允许 Vue 语义协议；不得转发任意服务端命令或编辑。打开、查询、取消、异常或关闭须释放关联资源。纯 TS 查询不启动 Volar。
 

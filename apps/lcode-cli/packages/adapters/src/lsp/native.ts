@@ -3,6 +3,7 @@ import { access, readFile, readdir, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { InstalledLspServer } from "./server.js";
+import { hasRustSource } from "./cargo-workspace.js";
 import { resolveClangdCompileCommandsDir } from "./project-root.js";
 import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
@@ -60,13 +61,7 @@ async function clangHeaders(root: string) {
 async function rustSettings(env: NodeJS.ProcessEnv) {
   // 上游 discover 在缺少标准库源码时会运行 rustup component add，Cargo 离线选项对此无效。
   const src = env.RUST_SRC_PATH;
-  const hasSource =
-    src &&
-    isAbsolute(src) &&
-    (await stat(join(src, "core")).then(
-      (s) => s.isDirectory(),
-      () => false,
-    ));
+  const hasSource = await hasRustSource(src);
   return {
     cargo: {
       ...(hasSource ? { sysroot: "discover", sysrootSrc: src } : { sysroot: null }),
@@ -97,6 +92,7 @@ export async function nativeServers(
   const ids = new Set(manifest.servers.map((entry) => entry.id));
   const rust = await rustSettings(env);
   const cargoPath = ids.has("rust-analyzer") ? await findTool(env, "cargo") : undefined;
+  const rustcPath = cargoPath ? await findTool(env, "rustc") : undefined;
   const candidates: InstalledLspServer[] = [
     {
       id: "phpantom",
@@ -128,6 +124,7 @@ export async function nativeServers(
       heavy: true,
       projectRootMode: "rust",
       cargoPath,
+      rustcPath,
       waitForRust: true,
       environment: { RUSTUP_AUTO_INSTALL: "0" },
       settings: { "rust-analyzer": rust },
@@ -174,8 +171,7 @@ export async function nativeServers(
   const installed = await Promise.all(
     candidates.map(async (server) => {
       if (!ids.has(server.id) || !(await executable(server.command))) return false;
-      if (server.id === "rust-analyzer")
-        return Boolean(cargoPath && (await findTool(env, "rustc")));
+      if (server.id === "rust-analyzer") return Boolean(cargoPath && rustcPath);
       if (server.id === "gopls") return Boolean(await findTool(env, "go"));
       if (server.id === "clangd") return clangHeaders(root);
       return true;

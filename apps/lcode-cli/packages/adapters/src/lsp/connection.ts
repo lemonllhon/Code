@@ -1,3 +1,4 @@
+import type { LspConnectionObserver } from "@lcode/contracts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -188,9 +189,12 @@ export class LanguageConnection {
     this.checkRust();
     // quiescent 只表示本轮加载结束。即使查询中途重载后恢复 ok，旧项目的结果也不能当作完整。
     const revision = this.rustRevision;
+    // 工程加载成功不代表标准库存在；此时未知类型可能隐藏真实的类型错误。
+    const cargo = sectionSettings(this.settings, "rust-analyzer.cargo");
+    const missingSource = isRecord(cargo) && cargo.sysroot === null;
     return () => {
       this.checkRust();
-      return this.rustStatus === "ok" && revision === this.rustRevision;
+      return !missingSource && this.rustStatus === "ok" && revision === this.rustRevision;
     };
   }
 
@@ -334,10 +338,15 @@ export class LanguageConnection {
     }
   }
 
-  registerServer(key: string, create: () => (() => void) | undefined) {
+  registerServer(
+    observer: LspConnectionObserver | undefined,
+    connection: Parameters<LspConnectionObserver>[0],
+  ) {
+    if (!observer) return;
+    const { serverId, workspaceIdentity, remoteSessionId } = connection;
+    const key = JSON.stringify([serverId, workspaceIdentity, remoteSessionId]);
     if (this.registrations.has(key)) return;
-    const release = create();
-    if (release) this.registrations.set(key, release);
+    this.registrations.set(key, observer(connection));
   }
 
   close(): Promise<void> {

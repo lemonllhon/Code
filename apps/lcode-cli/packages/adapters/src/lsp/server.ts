@@ -32,6 +32,7 @@ export interface InstalledLspServer extends LspServer {
   }>;
   /** 内置 Rust 服务从目标机工具链发现的绝对路径，不接受项目参数。 */
   cargoPath?: string;
+  rustcPath?: string;
   waitForRust?: boolean;
   /** 仅限内置且经实测验证 didClose 不产生幽灵推送、publishDiagnostics 省略 version 的服务（如 JDT LS）。 */
   allowUnversionedPushDiagnostics?: boolean;

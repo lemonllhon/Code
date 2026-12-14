@@ -15,6 +15,7 @@ import {
   runSingleOnSlot,
 } from "./batch-query.js";
 import { LanguageConnection } from "./connection.js";
+import { prepareRustServer } from "./cargo-workspace.js";
 import { hasExternalGoReplace, resolveServerProjectRoot } from "./project-root.js";
 import { initialize } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
@@ -330,8 +331,11 @@ export class ServerSlot {
       this.watcherFailed =
         Boolean(this.server.watchMode) && !this.changes.startWatching(sourceRoot);
       const initStartedAt = performance.now();
+      const server = this.server.rustcPath
+        ? await prepareRustServer(this.server, connectionRoot, signal)
+        : this.server;
       this.connection = await LanguageConnection.start(
-        this.server,
+        server,
         connectionRoot,
         signal,
         (sid, code, stderr) => {
@@ -339,7 +343,7 @@ export class ServerSlot {
           this.onLifecycleEvent?.({ type: "stderr", serverId: sid, code, stderr });
         },
       );
-      this.capabilities = await initialize(this.connection, signal, this.server);
+      this.capabilities = await initialize(this.connection, signal, server);
       this.loadedGeneration = generation;
       this.lastServerId = serverId;
       this.onLifecycleEvent?.({
@@ -352,16 +356,12 @@ export class ServerSlot {
     signal.throwIfAborted();
     if (generation !== this.generation) throw lspChangedError();
     if (this.connection.failure) throw this.connection.failure;
-    const identity = workspaceIdentity?.trim() || undefined;
-    const regKey = JSON.stringify([serverId, identity, remoteSessionId]);
-    this.connection.registerServer(regKey, () =>
-      this.onLspConnection?.({
-        root: sourceRoot,
-        serverId,
-        workspaceIdentity: identity,
-        remoteSessionId,
-      }),
-    );
+    this.connection.registerServer(this.onLspConnection, {
+      root: sourceRoot,
+      serverId,
+      workspaceIdentity: workspaceIdentity?.trim() || undefined,
+      remoteSessionId,
+    });
     return this.connection;
   }
 

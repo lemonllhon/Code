@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { open } from "node:fs/promises";
-import { dirname, isAbsolute } from "node:path";
+import { open, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { childEnvironment, type InstalledLspServer } from "./server.js";
 
-const locate = promisify(execFile);
-const CARGO_LOCATE_MS = 3000;
+const run = promisify(execFile);
+const TOOLCHAIN_PROBE_MS = 3000;
 
 const MAX_CARGO_INSPECT_BYTES = 64 * 1024;
 
@@ -33,29 +33,93 @@ export async function locateCargoWorkspace(
 ): Promise<string | undefined> {
   const cargo = server.cargoPath;
   if (!cargo || !isAbsolute(cargo)) return undefined;
+  const output = await probeToolchain(
+    server,
+    cargo,
+    ["locate-project", "--workspace", "--frozen", "--manifest-path", manifest],
+    dirname(manifest),
+    signal,
+  );
+  if (!output) return undefined;
+  try {
+    const path: unknown = JSON.parse(output)?.root;
+    return typeof path === "string" ? path : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function probeToolchain(
+  server: InstalledLspServer,
+  command: string,
+  args: string[],
+  cwd: string,
+  signal?: AbortSignal,
+) {
   signal?.throwIfAborted();
   try {
-    const lookup = locate(
-      cargo,
-      ["locate-project", "--workspace", "--frozen", "--manifest-path", manifest],
-      {
-        cwd: dirname(manifest),
-        env: childEnvironment(server),
-        signal,
-        timeout: CARGO_LOCATE_MS,
-        maxBuffer: MAX_CARGO_INSPECT_BYTES,
-        windowsHide: true,
-      },
-    );
+    const lookup = run(command, args, {
+      cwd,
+      env: childEnvironment(server),
+      signal,
+      timeout: TOOLCHAIN_PROBE_MS,
+      maxBuffer: MAX_CARGO_INSPECT_BYTES,
+      windowsHide: true,
+    });
     // execFile 的取消错误可能早于 close；释放定位任务前必须确认子进程已退出。
     const closed = new Promise<void>((resolve) => lookup.child.once("close", () => resolve()));
     const { stdout } = await lookup.finally(() => closed);
     signal?.throwIfAborted();
-    const path: unknown = JSON.parse(stdout)?.root;
-    return typeof path === "string" ? path : undefined;
+    return stdout.trim();
   } catch {
-    // 工具链不可用或清单尚不完整时保留最近包；取消不能作为解析失败恢复。
+    // 工具链不可用时由调用方降级，取消不能作为解析失败恢复。
     signal?.throwIfAborted();
     return undefined;
   }
+}
+
+export async function hasRustSource(src?: string) {
+  if (!src || !isAbsolute(src)) return false;
+  const entries = await Promise.all(
+    ["core", "alloc", "std"].map((name) =>
+      stat(join(src, name, "src", "lib.rs")).then(
+        (info) => info.isFile(),
+        () => false,
+      ),
+    ),
+  );
+  return entries.every(Boolean);
+}
+
+// rustup 的工具链可按工程覆盖。查询冷启动时才运行 rustc，不在设置探测时执行程序，
+// 也不把一个工程的标准库路径写回共享的服务定义。缺源码时禁止上游自行安装 rust-src。
+export async function prepareRustServer(
+  server: InstalledLspServer,
+  root: string,
+  signal: AbortSignal,
+) {
+  const rustc = server.rustcPath;
+  if (!rustc || !isAbsolute(rustc)) return server;
+  const options = server.initializationOptions;
+  const cargo = options?.cargo;
+  if (!cargo || typeof cargo !== "object" || !("sysroot" in cargo)) return server;
+  const explicit =
+    "sysrootSrc" in cargo && typeof cargo.sysrootSrc === "string" ? cargo.sysrootSrc : undefined;
+  if (explicit && (await hasRustSource(explicit))) return server;
+  const sysroot = await probeToolchain(server, rustc, ["--print", "sysroot"], root, signal);
+  const src =
+    sysroot && isAbsolute(sysroot)
+      ? join(sysroot, "lib", "rustlib", "src", "rust", "library")
+      : undefined;
+  const available = await hasRustSource(src);
+  signal.throwIfAborted();
+  const rust = {
+    ...options,
+    cargo: {
+      ...cargo,
+      sysroot: available ? sysroot : null,
+      sysrootSrc: available ? src : undefined,
+    },
+  };
+  return { ...server, initializationOptions: rust, settings: { "rust-analyzer": rust } };
 }
