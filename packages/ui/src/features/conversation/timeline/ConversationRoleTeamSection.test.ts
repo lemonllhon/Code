@@ -14,6 +14,7 @@ import {
   sortRolesWithActiveFirst,
 } from "./roleTeamPanelModel.js";
 import { buildConversationStatusPanelModel } from "./conversationStatusPanelModel.js";
+import { formatCompactElapsedDuration } from "@/features/conversation/cards/backgroundTaskElapsedFormat.js";
 import {
   getSubagentsContextKey,
   useSubagentsContextStore,
@@ -497,4 +498,30 @@ test("plugin alias dedupe, subset reorder merge, comma-separated Markdown import
     .setAutoRoleDelegation("/repo-a", LCODE_AGENT_PROVIDER, false, remoteService, idA);
   assert.equal(useSubagentsContextStore.getState().contexts[keyA]?.autoRoleDelegation, false);
   assert.equal(useSubagentsContextStore.getState().contexts[keyB]?.autoRoleDelegation, false);
+});
+
+test("formatCompactElapsedDuration omits verbose prefix, keeps at most two units, and adapts spacing by locale", () => {
+  const zhMessages: Record<string, string> = {
+    "chat.summaryPanel.duration.hours": "小时",
+    "chat.summaryPanel.duration.minutes": "分",
+    "chat.summaryPanel.duration.seconds": "秒",
+  };
+  const enMessages: Record<string, string> = {
+    "chat.summaryPanel.duration.hours": "h",
+    "chat.summaryPanel.duration.minutes": "m",
+    "chat.summaryPanel.duration.seconds": "s",
+  };
+  const zhFormat = ({ id }: { id: string }) => zhMessages[id] ?? id;
+  const enFormat = ({ id }: { id: string }) => enMessages[id] ?? id;
+
+  assert.equal(formatCompactElapsedDuration(0, zhFormat, "zh-CN"), "1秒");
+  assert.equal(formatCompactElapsedDuration(25_000, zhFormat, "zh-CN"), "25秒");
+  assert.equal(formatCompactElapsedDuration(60_000, zhFormat, "zh-CN"), "1分");
+  assert.equal(formatCompactElapsedDuration(85_000, zhFormat, "zh-CN"), "1分25秒");
+  assert.equal(formatCompactElapsedDuration(3_725_000, zhFormat, "zh-CN"), "1小时2分");
+
+  assert.equal(formatCompactElapsedDuration(0, enFormat, "en-US"), "1s");
+  assert.equal(formatCompactElapsedDuration(25_000, enFormat, "en-US"), "25s");
+  assert.equal(formatCompactElapsedDuration(85_000, enFormat, "en-US"), "1m 25s");
+  assert.equal(formatCompactElapsedDuration(3_725_000, enFormat, "en-US"), "1h 2m");
 });

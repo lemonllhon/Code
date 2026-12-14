@@ -85,3 +85,14 @@ test("workflow 次级摘要复用父投影与已有详情、停止入口", async
     /workflowProjectionDisplay\(\{ status: state\.status, syncing: state\.syncing \}\)/u,
   );
 });
+
+test("运行中智能体行采用两行紧凑布局、纯时长简写并保留完整 aria-label", () => {
+  const section = source.slice(
+    source.indexOf("function SubagentStatusSection("),
+    source.indexOf("function EndedDirectoryRow("),
+  );
+  assert.match(section, /formatCompactElapsedDuration\(/u);
+  assert.match(section, /aria-label=\{fullElapsed\}/u);
+  assert.match(section, /data-testid="running-subagent-elapsed"/u);
+  assert.match(section, /<RunningWorkCancelButton/u);
+});

@@ -147,6 +147,140 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
         assert.equal(await autoToggle.getAttribute("aria-checked"), "true");
         await autoToggle.click();
         assert.equal(await autoToggle.getAttribute("aria-checked"), "false");
+
+        // 回归验证：3 条并行运行中子智能体采用紧凑两行布局（角色徽标与纯时长同排、无“已运行”前缀），
+        // 且桌面与手机视口下 3 条可同屏完整展示、无元素重叠且打开/停止交互互不干扰。
+        await page.evaluate(() => {
+          const startedAt = Date.now() - 85_000;
+          globalThis.__gitCommitFixture.statusPanelSubagents(
+            [
+              {
+                agentId: "agent-1",
+                childSessionId: "child-backend-1",
+                subagentType: "backend",
+                title: "Rust 复查失效与恢复",
+                status: "running",
+                startedAt,
+              },
+              {
+                agentId: "agent-2",
+                childSessionId: "child-backend-2",
+                subagentType: "backend",
+                title: "兼容旧客户端符号消歧与长标题单行截断校验",
+                status: "running",
+                startedAt: startedAt + 1_000,
+              },
+              {
+                agentId: "agent-3",
+                childSessionId: "child-tester-3",
+                subagentType: "tester",
+                title: "验证桌面与远端回归",
+                status: "running",
+                startedAt: startedAt + 2_000,
+              },
+            ],
+            [
+              {
+                workId: "work-backend-2",
+                kind: "subagent",
+                childSessionId: "child-backend-2",
+                title: "兼容旧客户端符号消歧与长标题单行截断校验",
+                status: "running",
+                startedAt: startedAt + 1_000,
+                cancellable: true,
+              },
+            ],
+            true,
+          );
+        });
+        const agentItems = panel.locator('[data-background-task-kind="agent"]');
+        await agentItems.nth(2).waitFor({ state: "visible" });
+        // 等待折叠区展开/收起有限时长 CSS 动画落稳（跳过无限脉冲动画）后再截图，确保视觉复核拿到终态帧。
+        await panel.evaluate(async (element) => {
+          const finite = element
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+          await Promise.allSettled(finite.map((animation) => animation.finished));
+        });
+        await page.screenshot({
+          path: `.artifacts/conversation-status-panel/running-agents-${width}.png`,
+        });
+        const agentLayout = await panel.evaluate((element) => {
+          const scroller = element.querySelector('[data-status-section-scroll="agent"]');
+          const items = Array.from(element.querySelectorAll('[data-background-task-kind="agent"]'));
+          return {
+            nestedButtons: element.querySelectorAll("button button").length,
+            horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+            fitsAllThreeWithoutScroll: scroller
+              ? scroller.scrollHeight <= scroller.clientHeight + 1
+              : false,
+            scrollHeight: scroller?.scrollHeight ?? 0,
+            clientHeight: scroller?.clientHeight ?? 0,
+            rows: items.map((item) => {
+              const rect = item.getBoundingClientRect();
+              const roleEl = item.querySelector('[data-testid^="running-subagent-role-"]');
+              const elapsedEl = item.querySelector('[data-testid="running-subagent-elapsed"]');
+              const roleRect = roleEl?.getBoundingClientRect();
+              const elapsedRect = elapsedEl?.getBoundingClientRect();
+              const sameLine =
+                Boolean(roleRect && elapsedRect) &&
+                Math.abs(
+                  roleRect.top + roleRect.height / 2 - (elapsedRect.top + elapsedRect.height / 2),
+                ) <= 6;
+              const noOverlap =
+                Boolean(roleRect && elapsedRect) && roleRect.right <= elapsedRect.left + 1;
+              return {
+                height: Math.round(rect.height),
+                elapsedText: elapsedEl?.textContent?.trim() ?? "",
+                elapsedAria: elapsedEl?.getAttribute("aria-label") ?? "",
+                sameLine,
+                noOverlap,
+              };
+            }),
+          };
+        });
+        assert.equal(agentLayout.nestedButtons, 0, "智能体行不得存在嵌套 button");
+        assert.equal(agentLayout.horizontalOverflow, false, "智能体行不得触发横向溢出");
+        assert.equal(
+          agentLayout.fitsAllThreeWithoutScroll,
+          true,
+          `3 条运行中智能体应同屏可见无需滚动: ${JSON.stringify(agentLayout)}`,
+        );
+        for (const row of agentLayout.rows) {
+          assert.ok(row.height <= 64, `紧凑智能体行高度应 <= 64px，实测: ${JSON.stringify(row)}`);
+          assert.equal(row.sameLine, true, `角色徽标与时长应同排对齐: ${JSON.stringify(row)}`);
+          assert.equal(row.noOverlap, true, `角色徽标与时长不得重叠: ${JSON.stringify(row)}`);
+          assert.doesNotMatch(
+            row.elapsedText,
+            /已运行|Running for/u,
+            `视觉时长应省略冗余前缀: ${row.elapsedText}`,
+          );
+          assert.match(
+            row.elapsedText,
+            width === 1440 ? /^\d+分\d+秒$|^\d+秒$|^\d+分$/u : /^\d+m \d+s$|^\d+s$|^\d+m$/u,
+            `视觉时长应为纯紧凑时间格式: ${row.elapsedText}`,
+          );
+          assert.match(
+            row.elapsedAria,
+            width === 1440 ? /^已运行 /u : /^Running for /u,
+            `无障碍 aria-label 应保留完整朗读文案: ${row.elapsedAria}`,
+          );
+        }
+        // 点击行打开子会话，点击停止仅触发取消而不误开子会话
+        await agentItems.nth(0).locator('[data-running-subagent-session-trigger="true"]').click();
+        await agentItems.nth(1).getByTestId("v4-background-work-cancel-work-backend-2").click();
+        const interaction = await page.evaluate(() => ({
+          opened: globalThis.__gitCommitFixture.openedSubagentSessions(),
+          cancelled: globalThis.__gitCommitFixture.cancelledBackgroundWorkIds(),
+        }));
+        assert.deepEqual(interaction, {
+          opened: ["child-backend-1"],
+          cancelled: ["work-backend-2"],
+        });
+        await page.evaluate(() =>
+          globalThis.__gitCommitFixture.statusPanelSubagents([], [], false),
+        );
+
         const cardScroller = panel.locator(".lcode-panel-scroll.lcode-panel-scroll-card");
         await cardScroller.hover();
         const hoveredThumbVar = await cardScroller.evaluate((element) =>

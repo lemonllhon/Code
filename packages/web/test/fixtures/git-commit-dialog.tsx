@@ -14,9 +14,10 @@ import type {
   GitCommitReviewMode,
   GitFileChange,
   GitRepositorySummary,
+  LCodeSessionRunningSubagent,
 } from "@lcode/shared";
 import { gitCommitReviewModeSchema, replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
-import type { ConversationRow } from "@lcode/shared/lcode-protocol-v4";
+import type { BackgroundWorkSummary, ConversationRow } from "@lcode/shared/lcode-protocol-v4";
 import { useGitFailureDraftReceiver } from "@/features/git/hooks/useGitFailureHandoff.js";
 import { appendGitFailureDraft } from "@/features/git/action-menu/gitFailureDraft.js";
 import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
@@ -524,6 +525,15 @@ function FixtureApp() {
   const [panelRepositoryAvailable, setPanelRepositoryAvailable] = useState(true);
   const [panelRolesEnabled, setPanelRolesEnabled] = useState(false);
   const [panelAutoDelegation, setPanelAutoDelegation] = useState(true);
+  const [panelRunningSubagents, setPanelRunningSubagents] = useState<LCodeSessionRunningSubagent[]>(
+    [],
+  );
+  const [panelBackgroundWorks, setPanelBackgroundWorks] = useState<BackgroundWorkSummary[]>([]);
+  const [panelAgentSectionOpen, setPanelAgentSectionOpen] = useState<boolean | undefined>(
+    undefined,
+  );
+  const [openedSubagentSessions, setOpenedSubagentSessions] = useState<string[]>([]);
+  const [cancelledBackgroundWorkIds, setCancelledBackgroundWorkIds] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState("a");
   const [composerDraft, setComposerDraft] = useState("待发送的草稿不能改变");
   useGitFailureDraftReceiver(workspacePath, workspaceIdentity, sessionId, (text) =>
@@ -673,6 +683,17 @@ function FixtureApp() {
       setPanelRepositoryAvailable(repositoryAvailable);
     },
     statusPanelRoles: (value: boolean) => setPanelRolesEnabled(value),
+    statusPanelSubagents: (
+      subagents: LCodeSessionRunningSubagent[],
+      backgroundWorks: BackgroundWorkSummary[] = [],
+      open?: boolean,
+    ) => {
+      setPanelRunningSubagents(subagents);
+      setPanelBackgroundWorks(backgroundWorks);
+      setPanelAgentSectionOpen(open);
+    },
+    openedSubagentSessions: () => openedSubagentSessions,
+    cancelledBackgroundWorkIds: () => cancelledBackgroundWorkIds,
     reviewMode: (mode: GitCommitReviewMode) => update({ gitCommitReviewMode: mode }),
     logEpoch: (value: string) => setLogEpoch(value),
     dirty: (paths: string[]) => {
@@ -826,8 +847,42 @@ function FixtureApp() {
                       enabled: true,
                       readOnly: true,
                     },
+                    {
+                      id: "built-in:built-in:backend",
+                      name: "backend",
+                      description: "后端工程师",
+                      systemPrompt: "后端实现",
+                      color: "green",
+                      path: "built-in:backend",
+                      scope: "built-in",
+                      source: "built-in",
+                      enabled: true,
+                    },
+                    {
+                      id: "built-in:built-in:tester",
+                      name: "tester",
+                      description: "测试工程师",
+                      systemPrompt: "测试验证",
+                      color: "pink",
+                      path: "built-in:tester",
+                      scope: "built-in",
+                      source: "built-in",
+                      enabled: true,
+                    },
                   ]
                 : undefined
+            }
+            runningSubagents={panelRunningSubagents}
+            backgroundWorks={panelBackgroundWorks}
+            parentSessionId={sessionId}
+            rootSessionId={sessionId}
+            agentSectionOpen={panelAgentSectionOpen}
+            onAgentSectionOpenChange={setPanelAgentSectionOpen}
+            onOpenSubagentSession={(openReq) =>
+              setOpenedSubagentSessions((current) => [...current, openReq.childSessionId])
+            }
+            onCancelBackgroundWork={(workId) =>
+              setCancelledBackgroundWorkIds((current) => [...current, workId])
             }
             autoRoleDelegation={panelAutoDelegation}
             onToggleAutoDelegation={setPanelAutoDelegation}
