@@ -215,8 +215,7 @@ export async function callToolOnClient(
       ...(serverRequestId ? { serverRequestId } : {}),
     };
     if (isError) {
-      // 原因：此前仅记录 contentBlocks 数量而不含脱敏错误摘要，导致 REPL/MCP 工具失败在生产日志中无法定位。
-      // 修复依据：从 result.content 文本块提取受控折叠且限长 240 字符的 errorSummary 随 warn 记录。
+      // 工具正文可能混入凭据和用户输入，日志按字段名脱敏无法覆盖这类文本，只记录固定错误类别。
       const errorSummary = extractSanitizedMcpErrorSummary(result.content);
       this.logger?.warn("MCP tool returned an error", {
         ...outcome,
@@ -359,39 +358,14 @@ export async function recoverToolCallAuthorization(
   );
 }
 
-const MAX_MCP_ERROR_SUMMARY_CHARS = 240;
+const MCP_ERROR_CATEGORY =
+  /^\s*(ReferenceError|SyntaxError|TypeError|RangeError|TimeoutError|AbortError)\b/u;
 
 export function extractSanitizedMcpErrorSummary(content: unknown): string | undefined {
   if (!Array.isArray(content)) return undefined;
-  const parts: string[] = [];
   for (const block of content) {
     if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") continue;
-    const cleaned = stripControlCharsAndCollapseWhitespace(block.text);
-    if (cleaned) parts.push(cleaned);
-    if (parts.join(" | ").length > MAX_MCP_ERROR_SUMMARY_CHARS) break;
+    if (/\S/u.test(block.text)) return MCP_ERROR_CATEGORY.exec(block.text)?.[1] ?? "ToolError";
   }
-  const joined = parts.join(" | ").trim();
-  if (!joined) return undefined;
-  return joined.length > MAX_MCP_ERROR_SUMMARY_CHARS
-    ? `${joined.slice(0, MAX_MCP_ERROR_SUMMARY_CHARS - 1)}…`
-    : joined;
-}
-
-function stripControlCharsAndCollapseWhitespace(text: string): string {
-  let out = "";
-  let inSpace = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code === 9 || code === 10 || code === 13 || code === 32) {
-      if (!inSpace && out.length > 0) {
-        out += " ";
-        inSpace = true;
-      }
-      continue;
-    }
-    if (code < 32 || code === 127) continue;
-    out += text[i]!;
-    inSpace = false;
-  }
-  return out.trim();
+  return undefined;
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { extractSanitizedMcpErrorSummary } from "./adapter-calls.js";
 
-test("extractSanitizedMcpErrorSummary collapses whitespace/control chars and truncates to 240 chars", () => {
+test("MCP warning summaries only expose known categories and never echo tool text", () => {
   assert.equal(extractSanitizedMcpErrorSummary(undefined), undefined);
   assert.equal(extractSanitizedMcpErrorSummary([{ type: "image", data: "abc" }]), undefined);
   assert.equal(
@@ -10,12 +10,15 @@ test("extractSanitizedMcpErrorSummary collapses whitespace/control chars and tru
       { type: "text", text: "ReferenceError:\tfoo is not defined\n\u0007  at line 3" },
       { type: "text", text: "second detail" },
     ]),
-    "ReferenceError: foo is not defined at line 3 | second detail",
+    "ReferenceError",
   );
 
-  const huge = "E".repeat(500);
-  const truncated = extractSanitizedMcpErrorSummary([{ type: "text", text: huge }]);
-  assert.ok(truncated);
-  assert.equal(truncated.length, 240);
-  assert.ok(truncated.endsWith("…"));
+  assert.equal(extractSanitizedMcpErrorSummary([{ type: "text", text: "\n\t" }]), undefined);
+  for (const text of ["Authorization: Bearer fixture", "private user text", "E".repeat(500)]) {
+    assert.equal(extractSanitizedMcpErrorSummary([{ type: "text", text }]), "ToolError");
+  }
+  assert.equal(
+    extractSanitizedMcpErrorSummary([{ type: "text", text: "TypeError: password=fixture" }]),
+    "TypeError",
+  );
 });

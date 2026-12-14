@@ -202,10 +202,10 @@ Desktop continuous 和 mobile replayable 继续复用同一运行时及原结果
   - `node-repl-host` 中无论 `worker.terminate()` 成功或拒绝，必须通过 `finally` 或错误分支兜底调用 `memoryLease.release()`，且不改变正常等待进程真实退出再释放的边界。
   - `packages/shared/src/node/runtimeMemoryBudget.ts` 提供 `formatRuntimeMemoryBudgetDiagnostics(error)`，输出脱敏的结构化预算原因与关键 MiB/活跃数指标；保持 `RuntimeMemoryBudgetError` 原有类型、字段与面向用户的错误消息前缀兼容。
 - **MCP 工具失败日志脱敏摘要**（所有者：`apps/lcode-cli/packages/adapters/src/mcp/adapter-calls.ts`）：
-  - 当 MCP 工具返回 `isError === true` 时，从 `result.content` 文本块提取受控脱敏摘要 `errorSummary`（折叠控制字符与换行、截断至 `<= 240` 字符、不记录二进制数据与凭据字段）并写入 `"MCP tool returned an error"` 告警日志。
+  - 当 MCP 工具返回 `isError === true` 时，从 `result.content` 文本块提取受控脱敏摘要 `errorSummary`（仅使用预定义错误类别，未知文本记为 `ToolError`，不复制工具正文、凭据或二进制数据）并写入 `"MCP tool returned an error"` 告警日志。
 
 ### 验收
 
 - `node-repl-host` 回归验证：`worker.terminate()` 拒绝时 `memoryLease.release()` 仍被精确调用一次，后续请求不再误报预算耗尽。
 - `runtimeMemoryBudget` 回归验证：`formatRuntimeMemoryBudgetDiagnostics` 输出稳定 `reason` 与数值指标，不破坏既有 `RuntimeMemoryBudgetError` 断言。
-- `adapter-calls` 回归验证：MCP 返回 `isError: true` 且含文本错误内容时，warn 日志包含截断折叠后的 `errorSummary`；无文本块时优雅省略。
+- `adapter-calls` 回归验证：MCP 返回 `isError: true` 且含文本错误内容时，warn 日志仅包含固定类别，不泄漏混在错误正文里的凭据或用户内容；无有效文本时省略摘要。原工具结果保持不变。
