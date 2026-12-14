@@ -76,11 +76,20 @@ impl VaultARecord {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpstreamKind {
+    UnaryRead,
+    UnaryDispatch,
+    UnaryToolReply,
+    StreamOrMedia,
+}
+
 pub struct ExpandedUpstream {
     pub url: String,
     pub method: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub kind: UpstreamKind,
 }
 
 impl ExpandedUpstream {
@@ -290,11 +299,24 @@ pub fn expand_upstream_request(
         }
     }
 
+    // 按内部 opcode 区分只读、回合派发、工具回传与流/媒体类别，不引入任何上游协议明文标记。
+    let mut kind = if seal_url == "seal://u/1" {
+        UpstreamKind::UnaryRead
+    } else {
+        UpstreamKind::StreamOrMedia
+    };
+
     let out_body = if seal_url == "seal://u/1" && !in_body.is_empty() {
         match serde_json::from_slice::<Value>(in_body) {
             Ok(mut root) => {
                 if let Some(obj) = root.as_object_mut() {
                     if let Some(Value::String(m_tok)) = obj.get("method") {
+                        kind = match m_tok.as_str() {
+                            "#5" => UpstreamKind::StreamOrMedia,
+                            "#6" => UpstreamKind::UnaryDispatch,
+                            "#7" => UpstreamKind::UnaryToolReply,
+                            _ => UpstreamKind::UnaryRead,
+                        };
                         if let Some(real_rpc) = va.rpcs.get(m_tok) {
                             obj.insert(String::from("method"), Value::String(real_rpc.clone()));
                         }
@@ -317,5 +339,6 @@ pub fn expand_upstream_request(
         method: String::from(http_method),
         headers: out_headers,
         body: out_body,
+        kind,
     })
 }

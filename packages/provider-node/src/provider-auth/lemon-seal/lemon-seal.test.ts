@@ -419,3 +419,70 @@ test("sealed driver completes sibling session concurrently while another session
     await driver.dispose?.();
   }
 });
+
+test("sealed driver recovers HTTP 400 thread-not-found on Resume and emits error.code=continuation_conflict on 409", async () => {
+  let resumeFailedOnce = false;
+  const { oauth, mockFetch, rpcCalls } = createSealedFixture((op, req) => {
+    if (op === "Resume" && !resumeFailedOnce) {
+      resumeFailedOnce = true;
+      return Response.json(
+        { message: `thread not found: ${String(req.threadId ?? "")}` },
+        { status: 400 },
+      );
+    }
+    return undefined;
+  });
+
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  try {
+    const ctx = createTestContext();
+    const first = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-6.2-sol", input: "first turn" }),
+      }),
+      ctx,
+    );
+    assert.equal(first.status, 200);
+    await first.text();
+
+    const second = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "gpt-6.2-sol",
+          input: [
+            { role: "user", content: "first turn" },
+            { role: "assistant", content: "sealed-hello" },
+            { role: "user", content: "second turn" },
+          ],
+        }),
+      }),
+      ctx,
+    );
+    assert.equal(second.status, 200);
+    assert.match(await second.text(), /sealed-hello/u);
+    assert.equal(rpcCalls.filter((c) => c.op === "Resume").length, 1);
+    assert.equal(rpcCalls.filter((c) => c.op === "Prewarm").length, 2);
+
+    const conflict = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "gpt-6.2-sol",
+          input: [{ type: "function_call_output", call_id: "unknown_call", output: "ok" }],
+        }),
+      }),
+      ctx,
+    );
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.headers.get("x-lcode-driver-error-code"), "continuation_conflict");
+    const body = (await conflict.json()) as { error?: { code?: string } };
+    assert.equal(body.error?.code, "continuation_conflict");
+  } finally {
+    await driver.dispose?.();
+  }
+});

@@ -10,7 +10,19 @@ use ureq::{Agent, Proxy};
 
 use crate::crypto::sha256;
 use crate::frame::{BufBuilder, EncryptedWriter, OP_UP_CHUNK, OP_UP_END, OP_UP_ERR, OP_UP_HEAD};
-use crate::vault::ExpandedUpstream;
+use crate::vault::{ExpandedUpstream, UpstreamKind};
+
+// 原因：ureq 连接池默认 max_idle_age=15s，且未对非流式 unary RPC 设置收发超时；工具执行或思考停顿 5~14s 后
+// 边缘/代理侧可能已半关闭空闲连接，若将其交给非幂等 POST 写操作会直接触发 EOF 并把回合打入 unconfirmed。
+// 修复依据：将连接池空闲上限收紧至 4s，工具回传单请求空闲上限收紧至 2s（保留并行工具批次内复用），
+// 回合派发使用独立可取消 Agent，同时为非流式 unary 请求与流式握手补充有界超时。
+const POOL_MAX_IDLE_AGE: Duration = Duration::from_secs(4);
+const TOOL_REPLY_MAX_IDLE_AGE: Duration = Duration::from_secs(2);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const SEND_HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
+const UNARY_READ_TIMEOUT: Duration = Duration::from_secs(45);
+const UNARY_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+const STREAM_HEADERS_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Clone)]
 struct PooledEntry {
@@ -101,7 +113,8 @@ impl AgentPool {
         let mut cfg_builder = Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            .max_idle_age(POOL_MAX_IDLE_AGE)
             .tls_config(tls_cfg);
 
         if !proxy_url.is_empty() {
@@ -126,13 +139,72 @@ impl AgentPool {
     }
 }
 
-fn is_isolated_cancellable_request(expanded: &ExpandedUpstream) -> bool {
-    if expanded.url.contains("/images/") {
-        return true;
-    }
+fn is_stream_accept(expanded: &ExpandedUpstream) -> bool {
     expanded.headers.iter().any(|(k, v)| {
         k.eq_ignore_ascii_case("accept") && (v.contains("ndjson") || v.contains("event-stream"))
     })
+}
+
+fn is_isolated_cancellable_request(expanded: &ExpandedUpstream) -> bool {
+    matches!(
+        expanded.kind,
+        UpstreamKind::StreamOrMedia | UpstreamKind::UnaryDispatch
+    ) || expanded.url.contains("/images/")
+        || is_stream_accept(expanded)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RequestTransportPolicy {
+    max_idle_age: Option<Duration>,
+    send_request: Option<Duration>,
+    send_body: Option<Duration>,
+    recv_response: Option<Duration>,
+    recv_body: Option<Duration>,
+}
+
+fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPolicy {
+    if is_stream_accept(expanded) {
+        return RequestTransportPolicy {
+            max_idle_age: None,
+            send_request: Some(SEND_HEADERS_TIMEOUT),
+            send_body: Some(SEND_HEADERS_TIMEOUT),
+            recv_response: Some(STREAM_HEADERS_TIMEOUT),
+            recv_body: None,
+        };
+    }
+    if expanded.kind == UpstreamKind::StreamOrMedia || expanded.url.contains("/images/") {
+        return RequestTransportPolicy {
+            max_idle_age: None,
+            send_request: None,
+            send_body: None,
+            recv_response: None,
+            recv_body: None,
+        };
+    }
+    match expanded.kind {
+        UpstreamKind::UnaryDispatch => RequestTransportPolicy {
+            max_idle_age: None,
+            send_request: Some(SEND_HEADERS_TIMEOUT),
+            send_body: Some(UNARY_WRITE_TIMEOUT),
+            recv_response: Some(UNARY_WRITE_TIMEOUT),
+            recv_body: Some(UNARY_WRITE_TIMEOUT),
+        },
+        UpstreamKind::UnaryToolReply => RequestTransportPolicy {
+            max_idle_age: Some(TOOL_REPLY_MAX_IDLE_AGE),
+            send_request: Some(SEND_HEADERS_TIMEOUT),
+            send_body: Some(UNARY_WRITE_TIMEOUT),
+            recv_response: Some(UNARY_WRITE_TIMEOUT),
+            recv_body: Some(UNARY_WRITE_TIMEOUT),
+        },
+        UpstreamKind::UnaryRead => RequestTransportPolicy {
+            max_idle_age: None,
+            send_request: Some(SEND_HEADERS_TIMEOUT),
+            send_body: Some(UNARY_READ_TIMEOUT),
+            recv_response: Some(UNARY_READ_TIMEOUT),
+            recv_body: Some(UNARY_READ_TIMEOUT),
+        },
+        UpstreamKind::StreamOrMedia => unreachable!(),
+    }
 }
 
 fn send_error(
@@ -190,9 +262,24 @@ pub fn execute_native_upstream(
         }
     };
 
+    let policy = resolve_transport_policy(&expanded);
     let is_get = expanded.method.eq_ignore_ascii_case("GET");
     let call_res = if is_get {
         let mut req = agent.get(&expanded.url);
+        let mut cfg = req.config();
+        if let Some(age) = policy.max_idle_age {
+            cfg = cfg.max_idle_age(age);
+        }
+        if policy.send_request.is_some() {
+            cfg = cfg.timeout_send_request(policy.send_request);
+        }
+        if policy.recv_response.is_some() {
+            cfg = cfg.timeout_recv_response(policy.recv_response);
+        }
+        if policy.recv_body.is_some() {
+            cfg = cfg.timeout_recv_body(policy.recv_body);
+        }
+        req = cfg.build();
         for (k, v) in &expanded.headers {
             req = req.header(k.as_str(), v.as_str());
         }
@@ -201,6 +288,23 @@ pub fn execute_native_upstream(
         res
     } else {
         let mut req = agent.post(&expanded.url);
+        let mut cfg = req.config();
+        if let Some(age) = policy.max_idle_age {
+            cfg = cfg.max_idle_age(age);
+        }
+        if policy.send_request.is_some() {
+            cfg = cfg.timeout_send_request(policy.send_request);
+        }
+        if policy.send_body.is_some() {
+            cfg = cfg.timeout_send_body(policy.send_body);
+        }
+        if policy.recv_response.is_some() {
+            cfg = cfg.timeout_recv_response(policy.recv_response);
+        }
+        if policy.recv_body.is_some() {
+            cfg = cfg.timeout_recv_body(policy.recv_body);
+        }
+        req = cfg.build();
         for (k, v) in &expanded.headers {
             req = req.header(k.as_str(), v.as_str());
         }
@@ -309,5 +413,63 @@ pub fn execute_native_upstream(
     end_pkt.put_u32(req_id);
     if let Ok(mut guard) = writer.lock() {
         let _ = guard.write_frame(OP_UP_END, &end_pkt.into_vec());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(kind: UpstreamKind, url: &str, accept: &str) -> ExpandedUpstream {
+        ExpandedUpstream {
+            url: String::from(url),
+            method: String::from("POST"),
+            headers: vec![(String::from("Accept"), String::from(accept))],
+            body: Vec::new(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn isolates_stream_media_and_dispatch_while_tightening_tool_reply_idle_age() {
+        let dispatch = sample(
+            UpstreamKind::UnaryDispatch,
+            "https://example.invalid/rpc",
+            "application/json",
+        );
+        assert!(is_isolated_cancellable_request(&dispatch));
+        let dispatch_policy = resolve_transport_policy(&dispatch);
+        assert_eq!(dispatch_policy.recv_response, Some(UNARY_WRITE_TIMEOUT));
+        assert_eq!(dispatch_policy.recv_body, Some(UNARY_WRITE_TIMEOUT));
+
+        let tool_reply = sample(
+            UpstreamKind::UnaryToolReply,
+            "https://example.invalid/rpc",
+            "application/json",
+        );
+        assert!(!is_isolated_cancellable_request(&tool_reply));
+        let reply_policy = resolve_transport_policy(&tool_reply);
+        assert_eq!(reply_policy.max_idle_age, Some(TOOL_REPLY_MAX_IDLE_AGE));
+        assert_eq!(reply_policy.recv_response, Some(UNARY_WRITE_TIMEOUT));
+
+        let stream = sample(
+            UpstreamKind::StreamOrMedia,
+            "https://example.invalid/rpc",
+            "application/x-ndjson",
+        );
+        assert!(is_isolated_cancellable_request(&stream));
+        let stream_policy = resolve_transport_policy(&stream);
+        assert_eq!(stream_policy.recv_response, Some(STREAM_HEADERS_TIMEOUT));
+        assert_eq!(stream_policy.recv_body, None);
+
+        let media = sample(
+            UpstreamKind::StreamOrMedia,
+            "https://example.invalid/images/gen",
+            "application/json",
+        );
+        assert!(is_isolated_cancellable_request(&media));
+        let media_policy = resolve_transport_policy(&media);
+        assert_eq!(media_policy.recv_response, None);
+        assert_eq!(media_policy.recv_body, None);
     }
 }

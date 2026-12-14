@@ -143,11 +143,17 @@ sequenceDiagram
 1. **同 Host 并发准入与跨进程刷新锁共享（`ProviderAccounts` / `ProviderAccountRefreshOwner`）**：
    - `ProviderAccounts` 按 `connectionId` 对驱动冷启动构造做单飞去重，防止多会话并发首包重复拉起 `lcode-lemon-seal` 或重复实例化驱动。
    - 对凭据轮换已由 `NativeAccountRefresh` 内存单飞保护的驱动（`createLemonSealedAuthDriver`、`OpenAIAuthDriver`、`GoogleAuthDriver` 及显式声明 `concurrentAccountRequests: true` 的插件驱动），`ProviderAccountRefreshOwner` 在同一 Host 内复用同一跨进程文件锁租约（`${lockPath}.${connectionId}.request`）：多会话并发推理建链（`Prewarm` / `Attach` / `AddUserMessage` / `RespondServerRequest`）与后台 `quota()` 读取并行执行、互不排队；跨 Host 进程间仍通过系统文件锁互斥，且在所有活跃共享调用与 `retainRefreshCompletion` 登记的脱离刷新写回全部 settle 前不得释放系统文件锁。未声明该能力的驱动以及签到、目录强制刷新继续走独占锁。
-2. **`lcode-lemon-seal` 流取消即时断连（`OP_REQ_ABORT`）**：
-   - 短生命周期 unary `/grpc` 请求继续复用 `AgentPool` keep-alive 连接池；长连接流（`Accept: application/x-ndjson` 的 `ThreadService/Attach`）及慢速直连图片生成请求基于缓存 `Config`（共享 `TlsConfig`，无重复证书解析开销）创建独立可关闭 `Agent` 并登记取消句柄。
-   - 收到 `OP_REQ_ABORT`（含工具调用 `schedulePark` 250ms 挂起与客户端取消）时，原生层除置位 `aborted` 外立即调用该流专属 `Agent::shutdown()` 触发底层 socket `Shutdown::Both`，毫秒级唤醒阻塞 `reader.read()` 并关闭上游 `Attach` 连接与工作线程，避免挂起流累积阻塞同线程后续重挂或占满并发连接。
-3. **单请求故障作用域隔离、只读重挂与冷重放 UTF-8 字节上限**：
+2. **`lcode-lemon-seal` 连接保鲜、单向超时与流取消即时断连（`OP_REQ_ABORT`）**：
+   - 共享 `AgentPool` 将空闲连接最大存活时间收紧至 `4s`（替代底层默认 `15s`），避免工具执行或思考停顿后把代理/边缘已半关闭的空闲 keep-alive 连接交给后续 POST 请求；单次工具回传（`RespondServerRequest`）额外将单请求空闲复用上限收紧至 `2s`，既保证并行工具批次内连续回传复用新建热连接、又确保跨回合停顿后的首条回传使用新连接。
+   - 长连接流（`Accept: application/x-ndjson` 的 `ThreadService/Attach`）、单回合用户消息派发（`AddUserMessage`）及慢速直连图片生成请求基于缓存 `Config`（共享 `TlsConfig`，无重复证书解析开销）创建独立可关闭 `Agent` 并登记取消句柄；收到 `OP_REQ_ABORT`（含工具调用 `schedulePark` 250ms 挂起与客户端取消）时，原生层除置位 `aborted` 外立即调用该专属 `Agent::shutdown()` 触发底层 socket `Shutdown::Both`，毫秒级唤醒阻塞 I/O 并关闭上游连接与工作线程。
+   - 对非流式 unary `/grpc` 请求施加有界请求/响应超时（建连 `20s`、发头 `30s`、发体/收头/收体 `45s~60s`），对流式 `Attach` 仅限制握手收头超时（`45s`）而不限制流式读体时长，对直连生图保留长等待容忍，避免静默黑洞连接无限挂起。
+3. **单请求故障作用域隔离、只读传输重试、线程失效识别、409 快速失败与冷重放 UTF-8 字节上限**：
    - `x-lcode-rate-limit-scope` 支持 `"request"` 作用域（单请求/单会话线程级故障）：Lemon Codex 对账号配额限流（`429`）标注 `key`（仅冷却当前账号，允许切换其他已登录账号），对模型过载（`503`）标注 `model`，对其余单线程/单流 `5xx`（如 `502`）标注 `request`——由发起该请求的 CLI Runner 按退避预算自行决定是否重试，不把共享账号模型打入 `RoutingRecovery` 的全局 `cooling` / 单许可 `probing`，避免挤压同账号其他并发会话。gRPC `FAILED_PRECONDITION (9)` 与 `OUT_OF_RANGE (11)` 映射为 `400` 非重试错误。
+   - 在尚未提交用户消息或工具回执的只读建链阶段（Path 1 `Attach`、Path 2 `Resume` / `Attach`），除 HTTP `404` / `410` 外，上游返回的 HTTP `400` 且错误消息明确包含 `thread not found` 同样判定为缓存线程失效，按既有单次冷重建契约用完整历史新建线程并重放一次（已提交推理、已确认任意工具回执或增量 `previous_response_id` 请求仍禁止重放）。
+   - 对纯只读/无推理计费副作用的上游调用（`openAttach` 建流握手、`resumeThread`、`prewarmAeonChild`、`listLiveModels`、`readAccountRateLimits`），当且仅当请求未被取消且遭遇非 `AsbRpcError` 的纯传输中断（如 `io: unexpected end of file`、`TLS close_notify` 缺失等，不含无效代理配置错误）时，在驱动内部原地重试一次，避免把瞬态断流放大为 CLI 整包重传；`AddUserMessage` 与 `RespondServerRequest` 等写操作严禁自动重发。
    - `pumpAttachStream` 在尚未向调用方输出任何正文或推理增量且未被取消时，若底层 NDJSON 读取抛出非 `AsbRpcError` 的传输中断，与空 EOF 保持一致仅执行一次只读 `openAttach(threadId)` 重挂（零重复推理派发），降低瞬态流闪断清空 `pendingTurns` 的概率。
+   - 驱动自身返回的 `400` / `404` / `409` JSON 错误体必须在标准 `error.code` 字段同步写入机器可读错误码（与内部诊断头 `x-lcode-driver-error-code` 一致，如 `409` 写入 `continuation_conflict`），确保在 `ProviderAccountTransport` 剥离内部响应头后，CLI 仍能直接按业务错误码将确定性 `409` 判为不可重试并快速失败，不再触发 10 次退避重试风暴。
+   - 工具回传因断网或无法解析的 200 响应进入 `unconfirmed` 未知状态后，使用独立的短保护窗口（`unconfirmedPendingTtlMs = 30s`，而非完整 `pendingTtlMs = 10min`）：窗口期内继续拦截紧随其后的自动重试与并发重复请求返回不可重试 `409`（防止重复派发），窗口期满后由会话管理器清理该失效挂起记录并触发空闲通知，避免单次断网把同一会话锁死 10 分钟或长期阻塞驱动空闲回收。
+   - Responses 协议的 `completeToolBatch` 校验在回溯紧邻工具调用批次时，与 Chat / Anthropic 保持一致容忍同一助手回合内与工具调用穿插或后置的助手文本消息（`role: "assistant"` 且非工具结果/用户消息），避免冷恢复误报 `409`。
    - `formatConversationToInput` 同时受模型上下文窗口字符预算与单次 unary `AddUserMessage` UTF-8 JSON 安全字节预算（`MAX_UNARY_HISTORY_UTF8_BYTES = 2_800_000`，为 `4 MiB` gRPC 单帧上限预留指令、Schema 与信封余量）约束；多字节中文或高转义工具输出超出字节上限时复用既有三阶段历史裁剪（先压缩非最近 6 轮旧工具输出，再保留首轮用户问题与最近上下文并插入省略标记），防止跌落 `Path 2` 冷重放后因单次请求超限陷入连续 10 次 `502` 死循环。
    - `ProviderAccountTransport` 对 OAuth 驱动返回的 HTTP `>= 400` 响应输出脱敏 `warn` 诊断（仅记录 `channelId`、`responseStatus`、受限 ASCII 错误码与限流作用域，并在写回客户端前剥离内部错误码响应头）。

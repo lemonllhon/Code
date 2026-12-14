@@ -54,13 +54,16 @@ const routes = new Map([
   ["/v1/chat/completions", ["chat", parseChatRequest]],
   ["/v1/messages", ["anthropic", parseAnthropicRequest]],
 ]);
+// 原因：ProviderAccountTransport 会在转发前剥离内部头 x-lcode-driver-error-code，若 JSON 错误体缺少 error.code，
+// CLI 会跌回 SDK 默认策略把确定性 409 continuation_conflict 误判为可重试并连续退避重试 10 次（耗时约 5 分钟）。
+// 修复依据：在标准 OpenAI 错误体 error.code 同步写入机器可读错误码，使 CLI 业务失败分类器直接识别为不可重试并快速失败。
 const failure = (
   status,
   message,
   code = status === 409 ? "continuation_conflict" : "invalid_request_error",
 ) =>
   Response.json(
-    { error: { message, type: "invalid_request_error" } },
+    { error: { message, type: "invalid_request_error", code } },
     { status, headers: { "x-lcode-driver-error-code": code } },
   );
 const allowed = new Set(["browser", "device"]);
@@ -82,7 +85,16 @@ function completeToolBatch(protocol, input, received) {
     i -= received.size;
     for (; i >= 0; i--) {
       const item = input[i];
-      if (item?.type === "reasoning" || item?.type === "item_reference") continue;
+      // 原因：Responses API 把同一助手回合内的正文说明与工具调用展开为同级元素，正文位于工具调用之间或之后时
+      // 原回溯会提前 break 导致冷恢复误报 409；Chat / Anthropic 因同属单条 assistant 消息原本即允许二者并存。
+      // 修复依据：跳过同一助手回合内的普通文本消息与推理占位，仍在 user / developer / tool_output / compaction 边界立即截断。
+      if (
+        item?.type === "reasoning" ||
+        item?.type === "item_reference" ||
+        (item?.role === "assistant" && (!item.type || item.type === "message"))
+      ) {
+        continue;
+      }
       if (item?.type !== "function_call" && item?.type !== "custom_tool_call") break;
       calls.push(item.call_id);
     }
@@ -162,9 +174,11 @@ function principal(grant, context, service) {
     .digest("hex");
 }
 
-export function createDriver({ fetch: transport, oauth }) {
+export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs }) {
   const lifetime = new AbortController();
-  const sessions = new AeonChildSessionManager();
+  const sessions = new AeonChildSessionManager(
+    unconfirmedPendingTtlMs === undefined ? undefined : { unconfirmedPendingTtlMs },
+  );
   const idleListeners = new Set();
   // Host 在请求中传入所选账号模型，独立网关复用本驱动最近发现的目录。
   const catalogs = new Map();
@@ -177,7 +191,7 @@ export function createDriver({ fetch: transport, oauth }) {
     }
     const deadlines = [...sessions.pendingTurns.values()]
       .filter((p) => !p.inFlight)
-      .map((p) => p.updatedAt + sessions.pendingTtlMs);
+      .map((p) => sessions.pendingDeadline(p));
     if (deadlines.length)
       leaseTimer = setTimeout(
         () => sessions._prune(),
@@ -361,7 +375,12 @@ export function createDriver({ fetch: transport, oauth }) {
               (chain && chain.threadId !== pending.threadId) ||
               !sessions.acceptsToolResults(pending, parsed.toolResults)
             )
-              return failure(409, "Tool results do not match the active turn");
+              return failure(
+                409,
+                pending.unconfirmed
+                  ? "Previous tool acknowledgement outcome is uncertain; wait briefly and retry"
+                  : "Tool results do not match the active turn",
+              );
           } else if (
             chain ||
             !context.allowDetachedToolContinuation ||

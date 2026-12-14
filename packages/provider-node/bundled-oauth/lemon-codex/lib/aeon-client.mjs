@@ -310,80 +310,122 @@ function mapGrpcCodeToHttpStatus(grpcCode) {
   return 502;
 }
 
+// 原因：Codex Cloud 在临时线程被服务端回收后，Resume / Attach 可能返回 HTTP 400 + "thread not found: <id>"，
+// 而非 404/410；原实现仅匹配 404/410，导致持有完整历史的会话直接抛出不可重试 400 终止整轮。
+// 修复依据：在尚未提交用户消息或工具回执的只读建链阶段，把 HTTP 400 + "thread not found" 与 404/410 同等视为线程失效，
+// 允许按既有单次冷重建契约创建新线程并重放完整历史。
+export function isMissingThreadError(err) {
+  if (!(err instanceof AsbRpcError)) return false;
+  if (err.httpStatus === 404 || err.httpStatus === 410) return true;
+  if (err.httpStatus === 400) {
+    const msg = String(err.message || "");
+    const bodyMsg =
+      typeof err.body === "string"
+        ? err.body
+        : String(err.body?.message || err.body?.detail || err.body?.error?.message || "");
+    return /\bthread\s+not\s+found\b/i.test(msg) || /\bthread\s+not\s+found\b/i.test(bodyMsg);
+  }
+  return false;
+}
+
+// 原因：日志显示只读建链（Attach 握手、Resume、Prewarm、模型目录与额度查询）在代理/边缘侧偶发纯传输断流
+// （如 io: unexpected end of file / TLS close_notify 缺失），直接上抛 502 会触发 CLI 整包重传与退避。
+// 修复依据：仅对未取消、非 AsbRpcError、非代理配置错误且无推理计费副作用的只读操作允许原地重试一次。
+function isTransientTransportError(err, signal) {
+  if (!err || signal?.aborted) return false;
+  if (err instanceof AsbRpcError) return false;
+  if (err.name === "AbortError" || err.signIn) return false;
+  const msg = String(err.message || err);
+  if (/^E_PROXY:|invalid tool acknowledgement|unexpected redirect/i.test(msg)) return false;
+  return true;
+}
+
 export async function callAsbUnary(
   method,
   request,
   cred,
-  { fetchImpl = fetch, signal, grpcUrl = ASB_GRPC_URL } = {},
+  { fetchImpl = fetch, signal, grpcUrl = ASB_GRPC_URL, retryTransientTransport = false } = {},
 ) {
-  const res = await fetchImpl(grpcUrl, {
-    method: "POST",
-    headers: buildAsbHeaders(cred, "application/json"),
-    body: JSON.stringify({ method, request: request ?? {} }),
-    signal,
-    redirect: "error",
-  });
+  const maxAttempts = retryTransientTransport ? 2 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let res;
+    let rawText;
+    try {
+      res = await fetchImpl(grpcUrl, {
+        method: "POST",
+        headers: buildAsbHeaders(cred, "application/json"),
+        body: JSON.stringify({ method, request: request ?? {} }),
+        signal,
+        redirect: "error",
+      });
+      rawText = await res.text();
+    } catch (err) {
+      if (attempt + 1 < maxAttempts && isTransientTransportError(err, signal)) {
+        continue;
+      }
+      throw err;
+    }
 
-  const rawText = await res.text();
-  let parsed = null;
-  try {
-    parsed = rawText ? JSON.parse(rawText) : {};
-  } catch {
-    parsed = null;
-  }
+    let parsed = null;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      parsed = null;
+    }
 
-  if (!res.ok) {
-    const msg =
-      parsed?.message ||
-      parsed?.detail ||
-      parsed?.error?.message ||
-      rawText.slice(0, 300) ||
-      `HTTP ${res.status}`;
-    const signIn = res.status === 401 ? "expired" : undefined;
-    const retryAfter = res.headers?.get?.("retry-after") || "";
-    const codexErrorInfo = extractCodexErrorInfo(parsed?.error || parsed);
-    throw new AsbRpcError(`ASB ${method} failed (HTTP ${res.status}): ${msg}`, {
-      code: parsed?.code,
-      httpStatus: res.status,
-      body: parsed ?? rawText,
-      signIn,
-      codexErrorInfo,
-      retryAfter,
-    });
-  }
+    if (!res.ok) {
+      const msg =
+        parsed?.message ||
+        parsed?.detail ||
+        parsed?.error?.message ||
+        rawText.slice(0, 300) ||
+        `HTTP ${res.status}`;
+      const signIn = res.status === 401 ? "expired" : undefined;
+      const retryAfter = res.headers?.get?.("retry-after") || "";
+      const codexErrorInfo = extractCodexErrorInfo(parsed?.error || parsed);
+      throw new AsbRpcError(`ASB ${method} failed (HTTP ${res.status}): ${msg}`, {
+        code: parsed?.code,
+        httpStatus: res.status,
+        body: parsed ?? rawText,
+        signIn,
+        codexErrorInfo,
+        retryAfter,
+      });
+    }
 
-  if (
-    parsed &&
-    typeof parsed === "object" &&
-    "code" in parsed &&
-    parsed.code !== 0 &&
-    parsed.code !== "OK" &&
-    parsed.code !== null &&
-    parsed.code !== undefined &&
-    "message" in parsed &&
-    !("thread" in parsed) &&
-    !("data" in parsed)
-  ) {
-    const mappedStatus = mapGrpcCodeToHttpStatus(parsed.code);
-    const signIn = mappedStatus === 401 ? "expired" : undefined;
-    const codexErrorInfo = extractCodexErrorInfo(parsed?.error || parsed);
-    throw new AsbRpcError(`ASB ${method} RPC error (${parsed.code}): ${parsed.message}`, {
-      code: parsed.code,
-      httpStatus: mappedStatus,
-      body: parsed,
-      signIn,
-      codexErrorInfo,
-    });
-  }
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "code" in parsed &&
+      parsed.code !== 0 &&
+      parsed.code !== "OK" &&
+      parsed.code !== null &&
+      parsed.code !== undefined &&
+      "message" in parsed &&
+      !("thread" in parsed) &&
+      !("data" in parsed)
+    ) {
+      const mappedStatus = mapGrpcCodeToHttpStatus(parsed.code);
+      const signIn = mappedStatus === 401 ? "expired" : undefined;
+      const codexErrorInfo = extractCodexErrorInfo(parsed?.error || parsed);
+      throw new AsbRpcError(`ASB ${method} RPC error (${parsed.code}): ${parsed.message}`, {
+        code: parsed.code,
+        httpStatus: mappedStatus,
+        body: parsed,
+        signIn,
+        codexErrorInfo,
+      });
+    }
 
-  // 代理可能用 HTTP 200 返回 HTML。无法辨认的回执和断网一样属于结果未知，不能当作明确拒绝重试。
-  if (
-    method === RPC_METHODS.RESPOND_SERVER_REQUEST &&
-    (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-  ) {
-    throw new Error("Invalid tool acknowledgement");
+    // 代理可能用 HTTP 200 返回 HTML。无法辨认的回执和断网一样属于结果未知，不能当作明确拒绝重试。
+    if (
+      method === RPC_METHODS.RESPOND_SERVER_REQUEST &&
+      (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    ) {
+      throw new Error("Invalid tool acknowledgement");
+    }
+    return parsed ?? {};
   }
-  return parsed ?? {};
 }
 
 export async function listLiveModels(
@@ -394,6 +436,7 @@ export async function listLiveModels(
     fetchImpl,
     signal,
     grpcUrl,
+    retryTransientTransport: true,
   });
   const values = res?.data?.values;
   if (!Array.isArray(values)) throw new AsbRpcError("Invalid model catalog", { httpStatus: 502 });
@@ -477,6 +520,7 @@ export async function readAccountRateLimits(
     fetchImpl,
     signal,
     grpcUrl,
+    retryTransientTransport: true,
   });
   const rl = res?.rateLimits || res?.rateLimitsByLimitId?.values?.codex || null;
   if (!rl) return null;
@@ -686,7 +730,12 @@ export async function prewarmAeonChild(
   if (developerInstructions) req.developerInstructions = String(developerInstructions);
   if (baseInstructions) req.baseInstructions = String(baseInstructions);
 
-  const res = await callAsbUnary(RPC_METHODS.PREWARM, req, cred, { fetchImpl, signal, grpcUrl });
+  const res = await callAsbUnary(RPC_METHODS.PREWARM, req, cred, {
+    fetchImpl,
+    signal,
+    grpcUrl,
+    retryTransientTransport: true,
+  });
   const threadId = res?.thread?.id;
   if (!threadId) {
     throw new AsbRpcError("ASB ThreadService/Prewarm returned no thread.id", { body: res });
@@ -711,6 +760,7 @@ export async function resumeThread(
     fetchImpl,
     signal,
     grpcUrl,
+    retryTransientTransport: true,
   });
 }
 
@@ -799,6 +849,7 @@ export class AeonChildSessionManager {
     standbyTtlMs = 4 * 60 * 1000,
     maxChains = 200,
     pendingTtlMs = 10 * 60 * 1000,
+    unconfirmedPendingTtlMs = 30 * 1000,
     convTtlMs = 15 * 60 * 1000,
     maxConvThreads = 100,
   } = {}) {
@@ -806,6 +857,7 @@ export class AeonChildSessionManager {
     this.standbyTtlMs = standbyTtlMs;
     this.maxChains = maxChains;
     this.pendingTtlMs = pendingTtlMs;
+    this.unconfirmedPendingTtlMs = unconfirmedPendingTtlMs;
     this.convTtlMs = convTtlMs;
     this.maxConvThreads = maxConvThreads;
     this.standby = [];
@@ -865,6 +917,14 @@ export class AeonChildSessionManager {
     this.observedContextWindows.clear();
   }
 
+  // 原因：工具回传断网后进入 unconfirmed 未知状态且永远不可再恢复，若沿用 10 分钟 pendingTtlMs 会把同一会话锁死 10 分钟
+  // 并阻塞驱动空闲回收。修复依据：对 unconfirmed 使用独立的短保护窗口（默认 30s），拦截紧随其后的自动重试与并发重复后自动释放。
+  pendingDeadline(pending) {
+    return pending.unconfirmed
+      ? (pending.unconfirmedAt || pending.updatedAt) + this.unconfirmedPendingTtlMs
+      : pending.updatedAt + this.pendingTtlMs;
+  }
+
   _prune() {
     const now = Date.now();
     this.standby = this.standby.filter((x) => now - x.createdAt < this.standbyTtlMs);
@@ -875,7 +935,7 @@ export class AeonChildSessionManager {
       }
     }
     for (const [tid, pending] of this.pendingTurns.entries()) {
-      if (!pending.inFlight && now - pending.updatedAt > this.pendingTtlMs) {
+      if (!pending.inFlight && now >= this.pendingDeadline(pending)) {
         this.clearPendingTurn(tid);
       }
     }
@@ -1293,16 +1353,27 @@ export async function* executeAeonChildStream(
       : conversationPrefixHash;
 
   async function openAttach(tid, ctl) {
-    const attachRes = await fetchImpl(grpcUrl, {
-      method: "POST",
-      headers: buildAsbHeaders(cred, "application/x-ndjson"),
-      body: JSON.stringify({
-        method: RPC_METHODS.ATTACH,
-        request: { threadId: tid },
-      }),
-      signal: ctl.signal,
-      redirect: "error",
-    });
+    let attachRes;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        attachRes = await fetchImpl(grpcUrl, {
+          method: "POST",
+          headers: buildAsbHeaders(cred, "application/x-ndjson"),
+          body: JSON.stringify({
+            method: RPC_METHODS.ATTACH,
+            request: { threadId: tid },
+          }),
+          signal: ctl.signal,
+          redirect: "error",
+        });
+        break;
+      } catch (err) {
+        if (attempt === 0 && isTransientTransportError(err, ctl.signal)) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
     if (!attachRes.ok) {
       const errText = await attachRes.text().catch(() => "");
@@ -1857,7 +1928,10 @@ export async function* executeAeonChildStream(
       matchedPending.requestedModel !== model ||
       !sessionManager.acceptsToolResults(matchedPending, toolResults)
     ) {
-      throw new AsbRpcError("Tool results do not match the active turn", { httpStatus: 409 });
+      throw new AsbRpcError("Tool results do not match the active turn", {
+        httpStatus: 409,
+        errorCode: "continuation_conflict",
+      });
     }
     matchedPending.inFlight = true;
     const attachCtl = new AbortController();
@@ -1891,7 +1965,10 @@ export async function* executeAeonChildStream(
             grpcUrl,
           });
         } catch (error) {
-          if (!(error instanceof AsbRpcError)) matchedPending.unconfirmed = true;
+          if (!(error instanceof AsbRpcError)) {
+            matchedPending.unconfirmed = true;
+            matchedPending.unconfirmedAt = Date.now();
+          }
           throw error;
         }
         entry.answered = true;
@@ -1946,8 +2023,7 @@ export async function* executeAeonChildStream(
         !attaching ||
         signal?.aborted ||
         !canReplayFullHistory ||
-        !(error instanceof AsbRpcError) ||
-        ![404, 410].includes(error.httpStatus) ||
+        !isMissingThreadError(error) ||
         [...matchedPending.calls.values()].some((call) => call.answered)
       )
         throw error;
@@ -2129,7 +2205,7 @@ export async function* executeAeonChildStream(
     });
     return;
   } catch (err) {
-    const missing = err instanceof AsbRpcError && [404, 410].includes(err.httpStatus);
+    const missing = isMissingThreadError(err);
     if (selected.chained && (missing || dispatched)) sessionManager.deleteChain(previousResponseId);
     if (
       signal?.aborted ||

@@ -32,11 +32,12 @@ const outputs = ["a", "b"].map((call_id) => ({
   output: "sun",
 }));
 const failure = (status) => Response.json({ message: "thread not found" }, { status });
-function fixture(t, intercept) {
+function fixture(t, intercept, driverOpts = {}) {
   const requests = [];
   let threads = 0;
   const driver = createDriver({
     oauth: { codex: { fresh: async () => ({ access: "fixture" }) } },
+    ...driverOpts,
     async fetch(_, init) {
       const { method, request } = JSON.parse(init.body);
       const op = method.split("/").at(-1);
@@ -49,7 +50,7 @@ function fixture(t, intercept) {
         return new Response((custom ?? complete).map((e) => JSON.stringify(e) + "\n").join(""), {
           headers: { "content-type": "application/x-ndjson" },
         });
-      return Response.json({});
+      return Response.json(custom ?? {});
     },
   });
   t.after(() => driver.dispose());
@@ -327,7 +328,10 @@ for (const invalid of ["<html>offline</html>", "null", "[]"]) {
     });
     await send("first");
     assert.equal((await send(outputs)).status, 502);
-    assert.equal((await send(outputs)).status, 409);
+    const conflict = await send(outputs);
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.headers.get("x-lcode-driver-error-code"), "continuation_conflict");
+    assert.equal((await conflict.json()).error?.code, "continuation_conflict");
     assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
   });
 }
