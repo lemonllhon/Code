@@ -72,7 +72,7 @@ export function buildSessionGuidanceSection(
     // 根因：此前系统提示词完全未提及 LSP，且把调用点检索全部导向 Grep，导致模型在 TS 等仓库中几乎不主动调用 LSP。
     // 修复：仅在会话暴露 LSP 时补充简洁跨工具分工，保持 KV-Cache 稳定且不重复 LSP 参数说明。
     lines.push(
-      "- Use LSP instead of Grep for semantic symbol references, implementations, callers, inferred types, change impact, and single-file diagnostics; keep Outline for fast file skeletons and directory definition lookup.",
+      "- Use LSP instead of Grep for semantic symbol references, implementations, callers, inferred types, change impact, and single-file diagnostics; keep Outline for fast file skeletons and directory definition lookup; treat LSP empty/partial results and single-file clean diagnostics as non-exhaustive—cross-check with Grep and Read before deleting symbols or changing public signatures.",
     );
   }
 

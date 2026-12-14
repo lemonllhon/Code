@@ -95,6 +95,22 @@ test("Rust partials advise same-member verification even when only a batch item 
     assert.ok(output.length <= 16000 && Buffer.byteLength(output) <= 20480);
   }
   assert.deepEqual(JSON.parse(String(lspToolEntry.formatModelContent!(primary))), primary);
+
+  const genericIncomplete = {
+    operation: "findReferences",
+    locations: [],
+    status: "partial",
+    reasons: ["workspace_incomplete"],
+    truncated: false,
+    omitted: 0,
+  };
+  for (const value of [genericIncomplete, { ...primary, additionalResults: [genericIncomplete] }]) {
+    const output = String(lspToolEntry.formatModelContent!(value));
+    const result = JSON.parse(output);
+    assert.match(result.guidance, /incomplete/i);
+    assert.match(result.guidance, /Grep and Read/);
+    assert.ok(output.length <= 16000 && Buffer.byteLength(output) <= 20480);
+  }
 });
 
 test("diagnostics need no cursor, preserve the model budget and reject mismatched versions", async () => {

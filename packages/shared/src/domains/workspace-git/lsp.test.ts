@@ -12,18 +12,20 @@ import { projectNativeOperationSchema } from "./projectNative.js";
 const point = { line: 1, character: 1 };
 const range = { start: point, end: point };
 const base = { status: "ok", omitted: 0, truncated: false };
-test("Rust coverage is a fixed partial reason, never a raw analyzer message", () => {
-  const result = {
-    ...base,
-    operation: "impact",
-    status: "partial",
-    locations: [],
-    reasons: ["rust_workspace_incomplete"],
-  };
-  assert.ok(lspResultSchema.safeParse(result).success);
-  assert.ok(!lspResultSchema.safeParse({ ...result, status: "empty" }).success);
-  assert.ok(!lspResultSchema.safeParse({ ...result, message: "private" }).success);
-  assert.ok(!lspResultSchema.safeParse({ ...result, reasons: ["warning"] }).success);
+test("Rust and generic workspace incompleteness require partial status and fixed reasons", () => {
+  for (const reason of ["rust_workspace_incomplete", "workspace_incomplete"]) {
+    const result = {
+      ...base,
+      operation: "impact",
+      status: "partial",
+      locations: [],
+      reasons: [reason],
+    };
+    assert.ok(lspResultSchema.safeParse(result).success);
+    assert.ok(!lspResultSchema.safeParse({ ...result, status: "empty" }).success);
+    assert.ok(!lspResultSchema.safeParse({ ...result, message: "private" }).success);
+    assert.ok(!lspResultSchema.safeParse({ ...result, reasons: ["warning"] }).success);
+  }
 });
 
 test("diagnostics are bounded, distinct from navigation and versioned", () => {

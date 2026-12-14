@@ -320,12 +320,18 @@ function formatLspResult(output: unknown): string {
   const parsed = lspToolResultSchema.safeParse(output);
   if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
   const value = parsed.data;
-  const incomplete = [value, ...(value.additionalResults ?? [])].some(
+  const items = [value, ...(value.additionalResults ?? [])];
+  const rustIncomplete = items.some(
     (item) => !("error" in item) && item.reasons?.includes("rust_workspace_incomplete"),
   );
-  if (!incomplete) return JSON.stringify(fitResults(value, modelBytes, 16000));
-  const guidance =
-    "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning.";
+  const workspaceIncomplete = items.some(
+    (item) => !("error" in item) && item.reasons?.includes("workspace_incomplete"),
+  );
+  if (!rustIncomplete && !workspaceIncomplete)
+    return JSON.stringify(fitResults(value, modelBytes, 16000));
+  const guidance = rustIncomplete
+    ? "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning."
+    : "Workspace analysis or background indexing for this language server is incomplete. Positive hits are usable, but empty or partial results do not prove absence. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.";
   const reserve = JSON.stringify({ guidance }).length;
   return JSON.stringify({ ...fitResults(value, modelBytes - reserve, 16000 - reserve), guidance });
 }
@@ -336,7 +342,7 @@ export const lspToolEntry: ToolEntry = {
   metadata: {
     name: "LSP",
     description:
-      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to a symbol on that line. Batch related queries in the same file with additional_queries; compact limits output. Partial results are not exhaustive. If unsupported, use Outline, Grep and Read on the same member.",
+      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to an exact symbol on that line. Batch related queries in the same file with additional_queries; compact limits output. Positive hits are semantic evidence; empty, partial, or single-file clean diagnostics do not prove zero workspace references or repo-wide compile safety—verify with Grep and Read before deleting or changing public signatures. If unsupported, use Outline, Grep and Read on the same member.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,

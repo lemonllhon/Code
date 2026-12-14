@@ -81,7 +81,8 @@ export async function handleProjectNativeLspCall(params: {
         ...new Set(
           response.reasons.map((reason) => {
             if (reason === "request_limit") return "location_limit";
-            if (reason === "rust_workspace_incomplete") return "scope_filtered";
+            if (reason === "rust_workspace_incomplete" || reason === "workspace_incomplete")
+              return "scope_filtered";
             return reason;
           }),
         ),

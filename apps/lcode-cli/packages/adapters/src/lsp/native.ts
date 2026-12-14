@@ -130,6 +130,7 @@ export async function nativeServers(
       args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
       heavy: true,
       projectRootMode: "clangd",
+      workspaceIncompleteOps: "cross_file",
       extensions: {
         ".c": "c",
         ".h": "c",

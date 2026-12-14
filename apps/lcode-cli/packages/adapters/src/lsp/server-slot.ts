@@ -298,8 +298,11 @@ export class ServerSlot {
       getCapabilities: () => this.capabilities,
       nextVersion: () => ++this.version,
       ensureConnection: this.ensureConnection.bind(this),
-      flushWatchedChanges: (connection: LanguageConnection, signal: AbortSignal) =>
-        this.changes.flush(connection, signal),
+      flushWatchedChanges: (
+        connection: LanguageConnection,
+        activeTargetUri: string,
+        signal: AbortSignal,
+      ) => this.changes.flush(connection, signal, activeTargetUri),
       disconnect: this.disconnect.bind(this),
     };
   }
@@ -314,7 +317,7 @@ export class ServerSlot {
   ): Promise<LanguageConnection> {
     if (!this.connection) {
       const connectionRoot = this.server.projectRootMode ? this.serverRoot : sourceRoot;
-      this.changes.resetForNewConnection();
+      await this.changes.prepareForNewConnection(connectionRoot, signal);
       this.watcherFailed =
         Boolean(this.server.watchMode) && !this.changes.startWatching(connectionRoot);
       const initStartedAt = performance.now();

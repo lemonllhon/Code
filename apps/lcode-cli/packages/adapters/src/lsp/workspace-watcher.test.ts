@@ -59,7 +59,7 @@ process.stdin.on('data', (chunk) => {
 
 test("workspace watcher helpers classify platforms, manifests, and ignored directories", () => {
   assert.equal(supportsRecursiveWatch("win32"), true);
-  assert.equal(supportsRecursiveWatch("darwin"), true);
+  assert.equal(supportsRecursiveWatch("darwin"), false);
   assert.equal(supportsRecursiveWatch("linux"), false);
 
   for (const manifest of [
@@ -214,4 +214,125 @@ test("watchMode invalidate reuses across read-only queries and restarts after a 
   await manager.close();
   lines = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
   assert.equal(lines.filter((e) => e.startsWith("initialize:")).length, 2);
+});
+
+test("invalidateOnStructureChange hot-syncs existing files and restarts cleanly on created or deleted files", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-struct-"));
+  const entry = join(root, "fixture.cjs");
+  const readerFile = join(root, "Reader.cs");
+  const extraFile = join(root, "Extra.cs");
+  const newFile = join(root, "NewUse.cs");
+  await Promise.all([
+    writeFile(entry, watchedFixture),
+    writeFile(readerFile, "v1"),
+    writeFile(extraFile, "extra"),
+  ]);
+  const reusedFlags: boolean[] = [];
+  const manager = createLspManager([
+    {
+      id: "csharp-ls",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".cs": "csharp" },
+      reuse: true,
+      watchMode: supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined,
+      invalidateOnStructureChange: true,
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const queryReader = () =>
+    manager.query(
+      {
+        workspaceRoot: root,
+        filePath: readerFile,
+        operation: "hover",
+        position: { line: 0, character: 0 },
+      },
+      { onMeta: (meta) => reusedFlags.push(meta.reused) },
+    );
+
+  // 1. Cold start
+  assert.equal((await queryReader()).hover?.text, "v1");
+  // 2. Existing file edit hot-syncs without restart
+  await writeFile(readerFile, "v2");
+  manager.notifyFilesChanged?.([readerFile]);
+  assert.equal((await queryReader()).hover?.text, "v2");
+  assert.deepEqual(reusedFlags, [false, true]);
+
+  // 3. Creating a brand-new .cs file invalidates immediately and restarts on next query
+  await writeFile(newFile, "new");
+  manager.notifyFilesChanged?.([newFile]);
+  assert.equal((await queryReader()).hover?.text, "v2");
+  assert.equal(reusedFlags[2], false);
+
+  // 4. Deleting a tracked .cs file restarts cleanly inside flush without throwing source_changed
+  await unlink(extraFile);
+  manager.notifyFilesChanged?.([extraFile]);
+  assert.equal((await queryReader()).hover?.text, "v2");
+  assert.equal(reusedFlags[3], false);
+
+  await manager.close();
+  const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+  assert.equal(events.filter((e) => e.startsWith("initialize:")).length, 3);
+});
+
+test("allowUnversionedPushDiagnostics skips redundant self-URI didChangeWatchedFiles before didOpen", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-jdt-dedup-"));
+  const entry = join(root, "fixture.cjs");
+  const mainFile = join(root, "Main.java");
+  const depFile = join(root, "Dep.java");
+  await Promise.all([
+    writeFile(entry, watchedFixture),
+    writeFile(mainFile, "v1"),
+    writeFile(depFile, "dep1"),
+  ]);
+  const manager = createLspManager([
+    {
+      id: "jdtls",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".java": "java" },
+      reuse: true,
+      allowUnversionedPushDiagnostics: true,
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const queryMain = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: mainFile,
+      operation: "hover",
+      position: { line: 0, character: 0 },
+    });
+
+  assert.equal((await queryMain()).hover?.text, "v1");
+  await writeFile(mainFile, "v2");
+  await writeFile(depFile, "dep2");
+  manager.notifyFilesChanged?.([mainFile, depFile]);
+  assert.equal((await queryMain()).hover?.text, "v2");
+  await manager.close();
+
+  const watched = (await readFile(join(root, "events"), "utf8"))
+    .trim()
+    .split("\n")
+    .filter((line) => line.startsWith("watched:"))
+    .flatMap((line) => JSON.parse(line.slice("watched:".length)) as Array<{ uri: string }>);
+  assert.equal(
+    watched.some((c) => c.uri === pathToFileURL(mainFile).href),
+    false,
+    "self-URI Changed notification must be skipped before didOpen for unversioned push servers",
+  );
+  assert.equal(
+    watched.some((c) => c.uri === pathToFileURL(depFile).href),
+    true,
+    "dependency URI Changed notification must still be delivered",
+  );
 });

@@ -25,6 +25,16 @@ const INFERRED_PROJECT_OPS = new Set<LspQuery["operation"]>([
   "goToImplementation",
   "workspaceSymbol",
 ]);
+const CROSS_FILE_COMPLETENESS_OPS = new Set<LspQuery["operation"]>([
+  "findReferences",
+  "impact",
+  "goToImplementation",
+  "incomingCalls",
+  "outgoingCalls",
+  "supertypes",
+  "subtypes",
+  "workspaceSymbol",
+]);
 const operations = {
   goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
   goToTypeDefinition: {
@@ -190,9 +200,15 @@ export async function executeOpenedQuery(
     session.rustWaited = true;
   }
   const finish = (result: LspResult): LspResult => {
-    if (!session.rustComplete || session.rustComplete()) return result;
+    const rustIncomplete = Boolean(session.rustComplete && !session.rustComplete());
+    const workspaceIncomplete =
+      server.workspaceIncompleteOps === "all" ||
+      (server.workspaceIncompleteOps === "cross_file" &&
+        CROSS_FILE_COMPLETENESS_OPS.has(operation));
+    if (!rustIncomplete && !workspaceIncomplete) return result;
     const reasons = new Set(result.reasons);
-    reasons.add("rust_workspace_incomplete");
+    if (rustIncomplete) reasons.add("rust_workspace_incomplete");
+    if (workspaceIncomplete) reasons.add("workspace_incomplete");
     return { ...result, status: "partial", reasons: [...reasons] };
   };
   if (operation === "diagnostics")

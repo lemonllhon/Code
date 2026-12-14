@@ -304,12 +304,32 @@ test("queryBatch rejects stale generation invalidated during reuse:false disconn
   );
 });
 
-test("resolveCursorPosition respects Unicode identifier boundaries for CJK and Greek symbolName", () => {
+test("resolveCursorPosition enforces exact Unicode identifier boundaries and rejects substring or ambiguous snaps", () => {
   const line = 'const 中文值 = 1; const 值 = "right"; const αβ = 1; const β = 2;';
   const zh = resolveCursorPosition(line, { line: 0, character: 0 }, "值");
   assert.equal(zh.character, line.indexOf('值 = "right"'));
   const greek = resolveCursorPosition(line, { line: 0, character: 0 }, "β");
   assert.equal(greek.character, line.indexOf("β = 2"));
+
+  // Never fall back to substring matches like "id" inside "void" or "width"
+  assert.throws(
+    () => resolveCursorPosition("void render(int width) {}", { line: 0, character: 0 }, "id"),
+    { code: "invalid_position" },
+  );
+
+  // Ambiguous exact matches on one line require a disambiguating character position
+  const ambiguous = "  return merge(a.id, b.id);";
+  assert.throws(() => resolveCursorPosition(ambiguous, { line: 0, character: 0 }, "id"), {
+    code: "invalid_position",
+  });
+  assert.equal(
+    resolveCursorPosition(ambiguous, { line: 0, character: 22 }, "id").character,
+    ambiguous.lastIndexOf("id"),
+  );
+  assert.equal(
+    resolveCursorPosition("id = wrap(id);", { line: 0, character: 0 }, "id").character,
+    0,
+  );
 });
 
 test("configless TS inferred project handles goToImplementation, workspaceSymbol, and order-independent queryBatch", async (t) => {

@@ -233,3 +233,22 @@ test("inferred project closes all documents on request failure and cancellation"
     ]);
   }
 });
+
+test("inferred project marks targets inside excluded directories as scope_filtered instead of silent ok/empty", async (t) => {
+  const { root, put } = await workspace(t);
+  await put("dist/gen.mjs", "export const gen = 1;\n");
+  const { openInferredProject, withCoverage } = await import("./inferred-project.js");
+  const reasons = await openInferredProject(
+    server,
+    { root, uri: pathToFileURL(join(root, "dist", "gen.mjs")).href },
+    new AbortController().signal,
+    () => {},
+  );
+  assert.equal(reasons.has("scope_filtered"), true);
+  const downgraded = withCoverage(
+    { operation: "findReferences", status: "empty", locations: [], omitted: 0, truncated: false },
+    reasons,
+  );
+  assert.equal(downgraded.status, "partial");
+  assert.deepEqual(downgraded.reasons, ["scope_filtered"]);
+});

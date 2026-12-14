@@ -189,8 +189,10 @@ export function createProjectToolRouting(options: {
           { operation, filePath, position, includeSourceHash, query: q, symbolName },
           opts,
         ) {
-          // 无版本的旧导航响应只能表达过滤，Rust 单查也需要保留工程加载告警。
-          const revisioned = includeSourceHash || filePath.toLowerCase().endsWith(".rs");
+          // 无版本的旧导航响应只能表达过滤，Rust/Java/C#/C/C++ 单查需要保留工作区不完整原因。
+          const revisioned =
+            includeSourceHash ||
+            /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(filePath);
           const query = {
             operation,
             filePath,

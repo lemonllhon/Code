@@ -100,6 +100,7 @@ function javaServer(
     reuse: canWatch,
     ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
     allowUnversionedPushDiagnostics: true,
+    workspaceIncompleteOps: "cross_file",
     settings,
     environment: { JAVA_HOME: jdk.base },
     initializationOptions: { settings },
@@ -219,6 +220,8 @@ function csharpServer(sdk: Runtime, entry: string, env: NodeJS.ProcessEnv): Inst
     heavy: true,
     reuse: canWatch,
     ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+    invalidateOnStructureChange: true,
+    workspaceIncompleteOps: "cross_file",
     settings,
     initializationOptions: settings,
     environment: {

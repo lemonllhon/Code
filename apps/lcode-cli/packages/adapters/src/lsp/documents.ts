@@ -55,31 +55,51 @@ export function resolveCursorPosition(
   let targetCharacter = character;
   if (symbolName) {
     const exact: number[] = [];
-    const loose: number[] = [];
+    const checkLeft = /^[\p{ID_Continue}$]/u.test(symbolName);
+    const checkRight = /[\p{ID_Continue}$]$/u.test(symbolName);
     for (
       let at = current.indexOf(symbolName);
       at !== -1;
       at = current.indexOf(symbolName, at + 1)
     ) {
-      loose.push(at);
-      // 根因：JS 正则 \w 仅匹配 ASCII，导致中文/Unicode 复合标识符（如 中文值）的子串（值）被误判为独立标识符。
-      // 修复依据：使用 Unicode 标识符续接字符类 [\p{ID_Continue}$] 对前后切片做边界判定，兼顾代理对与非 ASCII 标识符。
-      const beforeIsIdent = at > 0 && /[\p{ID_Continue}$]$/u.test(current.slice(0, at));
+      // 根因：旧实现存在 loose 子串回退且多处同名时不报错，导致行号偏移时 id 静默吸附到 void/width 并返回错误 ok。
+      // 修复依据：仅接受完整 Unicode 标识符边界匹配；无精确匹配或存在多处歧义且无有效列提示时明确报 invalid_position。
+      const beforeIsIdent =
+        checkLeft && at > 0 && /[\p{ID_Continue}$]$/u.test(current.slice(0, at));
       const afterIsIdent =
+        checkRight &&
         at + symbolName.length < current.length &&
         /^[\p{ID_Continue}$]/u.test(current.slice(at + symbolName.length));
       if (!beforeIsIdent && !afterIsIdent) exact.push(at);
     }
-    const candidates = exact.length ? exact : loose;
-    if (!candidates.length) {
+    if (!exact.length) {
       throw new LspError(
         "invalid_position",
-        "Symbol not found on the given line. Read the file again.",
+        "Exact symbol not found on the given line. Read the file again.",
       );
     }
-    targetCharacter = candidates.reduce((best, candidate) =>
-      Math.abs(candidate - character) < Math.abs(best - character) ? candidate : best,
-    );
+    if (exact.length === 1) {
+      targetCharacter = exact[0]!;
+    } else {
+      const containing = exact.find((at) => character >= at && character <= at + symbolName.length);
+      if (containing !== undefined) {
+        targetCharacter = containing;
+      } else if (character > 0) {
+        const ranked = [...exact].sort((a, b) => Math.abs(a - character) - Math.abs(b - character));
+        if (Math.abs(ranked[0]! - character) === Math.abs(ranked[1]! - character)) {
+          throw new LspError(
+            "invalid_position",
+            "Ambiguous symbol_name on the given line; pass 1-based character to disambiguate.",
+          );
+        }
+        targetCharacter = ranked[0]!;
+      } else {
+        throw new LspError(
+          "invalid_position",
+          "Multiple exact matches for symbol_name on this line; pass 1-based character to disambiguate.",
+        );
+      }
+    }
   }
   if (
     !Number.isSafeInteger(targetCharacter) ||
@@ -204,14 +224,17 @@ function hoverResult(value: unknown): LspResult {
         : hoverText(contents)
       ).trim()
     : "";
-  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话。
-  const text = raw
-    .split("\n")
-    .filter((line) => !/\b(?:file|jdt|jar|vscode-remote):\//iu.test(line))
-    .join("\n")
-    .trim();
+  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话；若剔除后正文清空须标 partial+scope_filtered。
+  const rawLines = raw.split("\n");
+  const keptLines = rawLines.filter((line) => !/\b(?:file|jdt|jar|vscode-remote):\//iu.test(line));
+  const scopeFiltered = keptLines.length < rawLines.length;
+  const text = keptLines.join("\n").trim();
   const base = { operation: "hover" as const, omitted: 0 };
-  if (!text && !scanLimit) return { ...base, status: "empty", hover: null, truncated: false };
+  if (!text && !scanLimit) {
+    return scopeFiltered
+      ? { ...base, status: "partial", hover: null, truncated: false, reasons: ["scope_filtered"] }
+      : { ...base, status: "empty", hover: null, truncated: false };
+  }
   let rendered = text.slice(0, MAX_HOVER_CHARS);
   while (Buffer.byteLength(JSON.stringify(rendered)) > MAX_RESULT_BYTES - METADATA_RESERVE)
     rendered = rendered.slice(0, Math.floor(rendered.length * 0.8));

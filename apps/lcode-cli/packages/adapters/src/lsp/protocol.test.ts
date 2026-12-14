@@ -150,7 +150,67 @@ test("hover bounds Unicode and JSON expansion, empty and malformed responses rem
     assert.doesNotMatch(result.hover!.text, /[\uD800-\uDBFF]$/u);
   }
   assert.equal((await translateResult("hover", { contents: [] }, "", signal)).status, "empty");
+  const redactedOnly = await translateResult(
+    "hover",
+    { contents: { kind: "markdown", value: "[src](file:///private/Reader.java#1)" } },
+    "",
+    signal,
+  );
+  assert.equal(redactedOnly.status, "partial");
+  assert.equal(redactedOnly.hover, null);
+  assert.deepEqual(redactedOnly.reasons, ["scope_filtered"]);
   await assert.rejects(translateResult("hover", { contents: 42 }, "", signal), {
     code: "malformed_response",
   });
+});
+
+test("workspaceIncompleteOps degrades cross-file queries to partial while preserving single-file operations", async () => {
+  const connection = {
+    notify() {},
+    async request(method: string) {
+      if (method === "textDocument/hover") return { contents: "int fetch()" };
+      if (method === "textDocument/references") return [];
+      return null;
+    },
+  };
+  const incompleteServer = {
+    id: "jdtls",
+    command: "test",
+    args: [],
+    extensions: { ".java": "java" },
+    workspaceIncompleteOps: "cross_file" as const,
+  };
+  const refs = await queryDocument(
+    connection as never,
+    { referencesProvider: true, hoverProvider: true },
+    incompleteServer,
+    {
+      workspaceRoot: process.cwd(),
+      operation: "findReferences",
+      filePath: "Main.java",
+      position: { line: 0, character: 0 },
+    },
+    { root: process.cwd(), uri: "file:///Main.java", text: "class Main {}" } as never,
+    1,
+    signal,
+  );
+  assert.equal(refs.status, "partial");
+  assert.deepEqual(refs.reasons, ["workspace_incomplete"]);
+
+  const hover = await queryDocument(
+    connection as never,
+    { referencesProvider: true, hoverProvider: true },
+    incompleteServer,
+    {
+      workspaceRoot: process.cwd(),
+      operation: "hover",
+      filePath: "Main.java",
+      position: { line: 0, character: 0 },
+    },
+    { root: process.cwd(), uri: "file:///Main.java", text: "class Main {}" } as never,
+    2,
+    signal,
+  );
+  assert.equal(hover.status, "ok");
+  assert.equal(hover.reasons, undefined);
 });

@@ -52,7 +52,10 @@ async function* candidates(
 ) {
   const ancestors = new Set<string>();
   const start = dirname(file);
-  if (relative(root, start).split(sep).some(excluded)) return;
+  if (relative(root, start).split(sep).some(excluded)) {
+    reasons.add("scope_filtered");
+    return;
+  }
   let foundPackage = false;
   let inspected = 0;
   for (let dir = start; ; dir = dirname(dir)) {
@@ -121,13 +124,7 @@ export async function openInferredProject(
   const budget = { remainingBytes: MAX_BYTES };
   const extensions = server.inferredExtensions ?? server.extensions;
   let attempted = 0;
-  for await (const filePath of candidates(
-    root,
-    fileURLToPath(uri),
-    extensions,
-    reasons,
-    signal,
-  )) {
+  for await (const filePath of candidates(root, fileURLToPath(uri), extensions, reasons, signal)) {
     signal.throwIfAborted();
     if (++attempted > MAX_FILES) {
       reasons.add("request_limit");

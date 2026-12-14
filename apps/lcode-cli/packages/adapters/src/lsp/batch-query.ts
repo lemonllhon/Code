@@ -83,8 +83,9 @@ export interface BatchSlotContext {
   ) => Promise<LanguageConnection>;
   readonly flushWatchedChanges: (
     connection: LanguageConnection,
+    activeTargetUri: string,
     signal: AbortSignal,
-  ) => Promise<void>;
+  ) => Promise<"ok" | "restart">;
   readonly disconnect: (reason: "invalidated") => Promise<void>;
 }
 
@@ -217,7 +218,7 @@ export async function runSingleOnSlot(
   if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
     await slot.disconnect("invalidated");
   }
-  const reused = slot.hasConnection();
+  let reused = slot.hasConnection();
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     if (generation !== slot.getGeneration()) throw lspChangedError();
@@ -230,7 +231,11 @@ export async function runSingleOnSlot(
         request.remoteSessionId,
         signal,
       );
-      await slot.flushWatchedChanges(connection, signal);
+      if ((await slot.flushWatchedChanges(connection, source.uri, signal)) === "restart") {
+        await slot.disconnect("invalidated");
+        reused = false;
+        continue;
+      }
       const output = await queryDocument(
         connection,
         slot.getCapabilities(),
@@ -299,7 +304,7 @@ export async function runBatchOnSlot(
   if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
     await slot.disconnect("invalidated");
   }
-  const initiallyReused = slot.hasConnection();
+  let initiallyReused = slot.hasConnection();
   const outcomes: LspBatchItemOutcome[] = [];
   let attempt = 0;
 
@@ -315,7 +320,11 @@ export async function runBatchOnSlot(
         request.remoteSessionId,
         signal,
       );
-      await slot.flushWatchedChanges(connection, signal);
+      if ((await slot.flushWatchedChanges(connection, source.uri, signal)) === "restart") {
+        await slot.disconnect("invalidated");
+        initiallyReused = false;
+        continue;
+      }
       const batchRes = await queryDocumentBatch(
         connection,
         slot.getCapabilities(),

@@ -15,7 +15,7 @@ LSP 单文件请求 → 权限和成员路由 → 管理器有界队列 → 文�
 - P0：工具在已准入轮次内不扩大授权；下一轮重新探测，项目路由令牌不能缓存上次可用性。状态命令只接受一个绝对目录，不创建会话、不输出命令、参数和配置正文。CLI 状态是发现结果，不代表后台进程正在运行。
 - P1：`diagnostics` 使用当前文件，不必传光标。结果携带文档版本、源码摘要、最多 50 条有界诊断；未获得当前分析不能返回成功空列表。只对已授权的源文件比较前后诊断；写入结果独立于诊断成败。测试错误、修复、旧通知、取消与截断。
 - P2：`incomingCalls`、`outgoingCalls`、`supertypes`、`subtypes` 查一层相邻符号；`impact` 合并引用及可用实现，统计已显示的影响文件，不能将其等同于全部运行时影响；新增 `goToTypeDefinition`（变量/表达式跳转到类型定义）、`documentSymbol`（单文件语义符号列表与精确 1 基 UTF-16 选择区间，无需光标）与 `workspaceSymbol`（按 1..128 字符查询词在工作区内语义检索符号，无需光标，结果严格限制在可信根内）。过滤根外结果与服务端私有数据。能力缺失、越界、重复、过量各自验收。
-- P3：单次输入兼容原格式；定位类查询支持可选 `symbol_name`（1..256 字符）在指定 1 基行内自动吸附到符号起始列（优先按 Unicode 标识符字符集 `[\p{ID_Continue}$]` 匹配完整标识符，避免中文/Unicode 复合标识符的子串误吸，提供 `character` 时取距该列最近的匹配，未传 `character` 时可仅凭 `line` + `symbol_name` 定位）；可用 `additional_queries` 提交同一文件的最多 7 个附加操作，共享一份成员、文件授权和取消期限。相同操作与坐标去重；按输入顺序展示，部分失败可见，权限失效、文件变化及取消整体终止。当目标 `LspPort` 支持 `queryBatch` 时（包含本地管理器与宣告 `capabilities.supportsBatch: true` 的跨项目/远端 `ProjectNativeServer` 原生路由），同文件批量查询在目标 `ServerSlot` 内复用**单次磁盘读取、单次 `didOpen`/`didClose`、单次文档版本与单次无配置推断项目打开**（对 `reuse: false` 的语言服务也仅启动并释放一次进程），在入队时捕获槽位代次并在 `didClose` 与连接释放完成后再次复核代次与源文本（与单查严格一致，过期代次拒绝交付 `source_changed` 且不触发完成态 `onMeta`）；远端/旧端缺失 `supportsBatch` / `queryBatch` 时透明回退为逐项 `query()` 路径。`compact` 仅返回紧凑位置、类型摘要及有限诊断，不授予已读证据。总输出 64 KiB，模型 20 KiB/16000 字符，移动回放与桌面使用同一份可验证 JSON，不新增事件流。
+- P3：单次输入兼容原格式；定位类查询支持可选 `symbol_name`（1..256 字符）在指定 1 基行内自动吸附到符号起始列（严格按 Unicode 标识符字符集 `[\p{ID_Continue}$]` 匹配完整标识符，禁止静默回退到子串匹配以避免 `id` 误吸到 `void`/`width`；同一行存在多个精确匹配且调用方未提供可区分的 `character` 时直接报 `invalid_position` 要求消歧，而非静默挑选首个）；可用 `additional_queries` 提交同一文件的最多 7 个附加操作，共享一份成员、文件授权和取消期限。相同操作与坐标去重；按输入顺序展示，部分失败可见，权限失效、文件变化及取消整体终止。当目标 `LspPort` 支持 `queryBatch` 时（包含本地管理器与宣告 `capabilities.supportsBatch: true` 的跨项目/远端 `ProjectNativeServer` 原生路由），同文件批量查询在目标 `ServerSlot` 内复用**单次磁盘读取、单次 `didOpen`/`didClose`、单次文档版本与单次无配置推断项目打开**（对 `reuse: false` 的语言服务也仅启动并释放一次进程），在入队时捕获槽位代次并在 `didClose` 与连接释放完成后再次复核代次与源文本（与单查严格一致，过期代次拒绝交付 `source_changed` 且不触发完成态 `onMeta`）；远端/旧端缺失 `supportsBatch` / `queryBatch` 时透明回退为逐项 `query()` 路径。`compact` 仅返回紧凑位置、类型摘要及有限诊断，不授予已读证据。总输出 64 KiB，模型 20 KiB/16000 字符，移动回放与桌面使用同一份可验证 JSON，不新增事件流。
 - P4：缓存只在可证明一致的范围内生效。复用进程不等于复用旧语义结果，写入、配置代次、源码变化、进程退出、内存压力使已有状态失效。短期合并相同查询，按工作区身份、根、远端会话、服务分区，取消不能误伤其他等待者。大型项目限制位置处理及源文件开销，不无条件预热或扫描全仓。用大量文件及重复请求验证进程、尾部引用、失效、耗时，不以微型项目延迟代替大项目数据。
 
 ## 规则和归属
@@ -24,7 +24,13 @@ LSP 单文件请求 → 权限和成员路由 → 管理器有界队列 → 文�
 - 用户层 CLI 配置 `lsp.enabled` 和 `lsp.trustedRoots` 显式决定哪些根可运行语言服务器。默认关闭，按实际规范根精确匹配。只从目标用户配置文件读取；项目、模型和插件清单不能授予信任。随包服务自动发现，可通过 `servers` 指定服务器列表，使用绝对程序路径、参数数组、规范扩展名。显式列表替代发现。空表、冲突、无效或无可用服务时本地隐藏工具。即使工具可见也需复核目标权限。
 - 工具 `LSP` 输入示例 `{"operation":"findReferences","file_path":"src/app.ts","line":5,"character":3}`。另支持 `goToDefinition`、`goToImplementation`、`hover`。输入输出均 1 基 UTF-16，端口和跨设备请求为 0 基。引用包含声明。真实空结果、部分、失败、取消分开；绝对路径与不可读根外结果禁止透传。无可用能力时指引模型在同一成员使用 Outline/Grep/Read，不能把文本候选标成语义引用。内部读取不建立 Edit 的已读依据。
 - 工具调度和权限由现有执行器负责。本地应用拥有自己创建的 LSP 管理器，外部注入端口由注入者释放。多目录选择在权限前，选中目标后只能访问该成员。混合项目沿用签名路由，目标 ProjectNativeServer 按 owner 分配管理器，按 workspaceIdentity 或路径及真实 remoteSessionId 隔离。查询调用只传路径和位置，关闭、取消沿用现有协议。目标拒绝、旧版本或过期 attachment 不能改为源端执行。
-- `LspManager` 独占 stdio、实例池和文档版本。按需初始化，同实例串行，读当前磁盘、临时打开、请求、关闭文档；声明 `workspace.didChangeWatchedFiles` 并在支持原生递归监视的平台（Windows/macOS）为需监视的复用槽位挂载轻量无保活监视器（忽略 `.git`/`node_modules`/`target`/`dist`/`build`/`obj`/`bin` 等目录）。通过实测验证跨文件引用、重复诊断与 `workspace/didChangeWatchedFiles` 热更新一致性的服务（随包 `typescript`/`react`/`vue`/`gopls`/`phpantom`/`rust-analyzer`/`clangd` 及可选 `jdtls`/`csharp-ls`）在受支持平台复用进程（重型服务空闲 2 分钟回收，普通服务 5 分钟回收）；`Edit`/`Write` 变更普通源码文件时通过 `notifyFilesChanged(paths)` 向热槽推送 `workspace/didChangeWatchedFiles` 而不杀进程，使写前后自动诊断复用同一热进程；若变更涉及工程清单/依赖锁文件、监视器溢出/出错、或来自可能写盘的 Shell 执行，则仍调用 `invalidate()` 在下次查询前重建进程。`basedpyright@1.40.2` 实测在 `didClose` 后会将已关闭文件从跨文件引用索引剔除且快速重开可能跳过 `publishDiagnostics`，故保持单次进程（同文件批查仍通过 `queryBatch` 复用单进程单次 `didOpen`）。`dart`（待真机验证热同步）采用保守策略：在支持原生递归监视的平台仅在只读期复用、任意源码变更即 `invalidate` 重启；无原生递归监视平台（Linux）及显式 `lsp.servers` 维持逐次释放。上限、失败分类、故障和关闭验收按方案第 6 和 9 节。只读查询与任何后续文件编辑分开授权。只读协议不允许语言服务器通过客户端执行编辑或命令。
+- `LspManager` 独占 stdio、实例池和文档版本。按需初始化，同实例串行，读当前磁盘、临时打开、请求、关闭文档；声明 `workspace.didChangeWatchedFiles` 并在经实测具备内核即时单句柄递归监视的平台（Windows `ReadDirectoryChangesW`；macOS `FSEvents` 存在合批延迟且未真机实测，Linux 无单句柄递归监视，二者维持保守单次策略）为需监视的复用槽位挂载轻量无保活监视器（忽略 `.git`/`node_modules`/`target`/`dist`/`build`/`obj`/`bin` 等目录；`Edit`/`Write` 自身回声抑制收敛至 `300ms` 且至多消耗 2 次原子写事件）。通过实测验证跨文件引用、重复诊断与 `workspace/didChangeWatchedFiles` 热更新一致性的服务（随包 `typescript`/`react`/`vue`/`gopls`/`phpantom`/`rust-analyzer`/`clangd` 及可选 `jdtls`/`csharp-ls`）在受支持平台复用进程（重型服务空闲 2 分钟回收，普通服务 5 分钟回收）；`Edit`/`Write` 变更普通源码文件时通过 `notifyFilesChanged(paths)` 向热槽推送 `workspace/didChangeWatchedFiles` 而不杀进程，使写前后自动诊断复用同一热进程；其中：
+  - `csharp-ls` 启动期使用静态求值的临时 `Navigation.csproj`，启用 `invalidateOnStructureChange: true`（启动时有界扫描至多 4096 个 `.cs` 文件，超限则保守降级），新增或删除 `.cs` 文件立即失效重建而非热同步，彻底避免新建文件被静默漏掉返回假 `ok`；
+  - `jdtls`（`allowUnversionedPushDiagnostics: true`）在 `flush` 时跳过与即将 `didOpen` 的目标文件相同的 `Changed` 通知，避免同文件编辑触发双次无版本推送竞态；
+  - 若变更涉及工程清单/依赖锁文件、监视器溢出/出错、或来自可能写盘的 Shell 执行，则仍调用 `invalidate()` 在下次查询前重建进程。
+  - `basedpyright@1.40.2` 实测在 `didClose` 后会将已关闭文件从跨文件引用索引剔除且快速重开可能跳过 `publishDiagnostics`，故保持单次进程（同文件批查仍通过 `queryBatch` 复用单进程单次 `didOpen`）。`dart`（待真机验证热同步）采用保守策略：在受支持监视平台仅在只读期复用、任意源码变更即 `invalidate` 重启；未受支持平台及显式 `lsp.servers` 维持逐次释放。
+  - `hover` 剔除宿主机 URI 行导致正文清空时，返回 `status: "partial"` 与 `reasons: ["scope_filtered"]`，不伪装为 `empty`；无配置 JS/TS 推断项目若目标位于被排除目录（隐藏目录、`dist`/`build` 等），亦标记 `scope_filtered` 而非静默返回完整结果。
+  - 上限、失败分类、故障和关闭验收按方案第 6 和 9 节。只读查询与任何后续文件编辑分开授权。只读协议不允许语言服务器通过客户端执行编辑或命令。
 
 ```mermaid
 sequenceDiagram
@@ -52,6 +58,11 @@ sequenceDiagram
 - 协议只传固定原因，不转发服务器原文、依赖源、路径或环境。旧原生调用端按已有 `scope_filtered` 降级并保留 partial。桌面连续投递和手机重放使用同一结果，不从当前本机猜测历史工程状态。卡片提示检查工具链和 Cargo 依赖，模型在不完整时应以同成员 Grep / Read 交叉验证，不能把空列表当作未使用或无错误。不得用文本命中替代语义位置。
 - 依赖获取由[本机语言服务器设置](lsp-settings.md)统一管理；模型不应要求用户在会话中选择清单、确认下载或执行依赖命令。后台处理期间继续返回真实的部分结果，不阻塞或重放本次查询。
 - 验收：模拟 warning → ok、复用中途告警和 error，覆盖空/非空、已有截断、组合查询、旧协议和敏感告警原文隔离；真实缺依赖 Cargo 工程及本地双 crate 健康工程对照。
+
+## 已知非完备工作区降级（`workspace_incomplete`）与可信边界
+
+- 对因离线隔离或异步后台索引导致跨文件图谱天然不完备的内置服务——`jdtls`（禁用 `autobuild` 与 Maven/Gradle 导入）、`csharp-ls`（临时无 NuGet 工程）、`clangd`（异步 `--background-index` 无就绪屏障）——在跨文件完备性操作（`findReferences`、`impact`、`goToImplementation`、`incomingCalls`、`outgoingCalls`、`supertypes`、`subtypes`、`workspaceSymbol`）上统一保留已命中位置并标为 `status: "partial"`、`reasons` 合并去重 `workspace_incomplete`（不误伤单文件 `diagnostics`、`documentSymbol`、`hover`、`goToDefinition`、`goToTypeDefinition`）。
+- 协议与端侧呈现：新增固定原因枚举 `workspace_incomplete`（不透传服务端私有原文）；旧 v1 原生调用端（未传 `includeSourceHash`）自动按已有 `scope_filtered` 降级并保留 `partial`；跨项目原生路由对 `.java`/`.cs`/C/C++ 单查同步携带 `includeSourceHash: true` 以保留精确原因；桌面/Web 卡片展示工作区索引或工程依赖不完整提示；模型输出附加 `guidance`，明确“正向命中可用，但空结果/部分结果不证明全仓无引用，删代码或改公共签名前须在同成员用 `Grep` 与 `Read` 复核”。
 
 ## 无配置 JS/TS 项目的反向查询
 
@@ -89,7 +100,7 @@ Monorepo 子工程根定位：对 Rust（`Cargo.toml`，优先含 `[workspace]` 
 
 连接诊断可观测性：`LanguageConnection` 保留最近至多 4 KiB 的有界 stderr 环形缓冲，仅在进程异常退出、启动或初始化失败时写入本地受控诊断回调，绝不透传至模型内容或会话记录。`LspManager` 通过受控 `onLifecycleEvent` 发出低基数结构化事件：`lsp.server.started`（`serverId`/`initDurationMs`/`reuse`）与 `lsp.server.evicted`（`serverId`/`reason`）不含任何路径或命令正文；`lsp.server.stderr`（`serverId`/`code`/有界尾部摘要）在写入本地日志前经 `redactLspDiagnosticText` 脱敏绝对路径、UNC 路径与带协议 URI，由本地 `AppAdapters` 与跨项目 `ProjectNativeServer` 统一接入，避免把进程 stderr 误标为 `lsp.config.invalid`。`LSP` 工具完成时附加 `ToolExecutionTelemetry`（`backend: "lsp"` 与 `detail.kind: "lsp"`，记录 `operation`、`queryCount`、`serverId`、`reused`、`status`、`batchMode`），不修改 `LspResult` 线协议与模型 JSON 输出。
 
-提示词分工契约：共享执行引导（`FOCUSED_EXECUTION_PROMPT`）与会话指导（`buildSessionGuidanceSection`）在保持 KV-Cache 前缀稳定且不重复 `LSP` 参数说明的前提下，明确区分 `Outline`（快速单文件骨架与目录定义搜索）、`LSP`（可用时优先替代 `Grep` 执行语义引用、影响范围、实现、调用层级、悬停类型与单文件诊断，并纳入只读并行批处理）与 `Grep`（字面量/正则/配置/文档或降级路径）。
+提示词分工契约：共享执行引导（`FOCUSED_EXECUTION_PROMPT`）、会话指导（`buildSessionGuidanceSection`）与 `LSP` 工具说明在保持 KV-Cache 前缀稳定且不重复 `LSP` 参数说明的前提下，明确区分 `Outline`（快速单文件骨架与目录定义搜索）、`LSP`（可用时优先替代 `Grep` 执行语义引用、影响范围、实现、调用层级、悬停类型与单文件诊断，并纳入只读并行批处理）与 `Grep`（字面量/正则/配置/文档或降级路径），并明确可信边界：**LSP 正向命中可作语义依据，但 `empty`、`partial` 或单文件无诊断报错绝不能当作“全仓无引用或全仓无编译错误”的排他证明，删符号或改公共签名前须结合 `Grep` 与 `Read` 交叉核验**。
 
 Rust 的 `cargo.sysroot` 不能在缺源码时保持默认 `discover`：上游会自行运行 `rustup component add rust-src`。禁用 rustup 工具链自动安装；目标用户显式指定的本地 `RUST_SRC_PATH` 存在 `core` 时将其作为 `sysrootSrc`，否则关闭标准库加载，保留项目内符号分析。缺源码的回归必须验证不会新增 rustup 组件。
 
@@ -97,7 +108,7 @@ P3：Volar 与固定版本的 Vue TypeScript 插件复用随包 SDK，关联进�
 
 P4：目标用户在 `~/.lcode/language-servers` 下离线放置 Java/JDT LS 和 C#/csharp-ls，或通过[本机设置](lsp-settings.md)明确安装语言包和私有 SDK。不修改系统设置，不默认分发或下载这两套运行时。自动发现时 `lsp.disabledServers` 排除指定服务，保留状态探测。缓存、项目导入和索引不能跨工作区、远端会话混用。
 
-P5：实例池槽位上限按宿主机总内存自适应伸缩并设置重型服务（`heavy: true`）子上限：`< 8 GiB` 为 `4 / 2`、`8–16 GiB` 为 `6 / 3`、`16–32 GiB` 为 `8 / 4`、`>= 32 GiB` 为 `12 / 6`（支持 `LCODE_LSP_MAX_SERVERS` 与构造选项覆盖以便单测确定性验证）。重型槽满时优先淘汰最久未用的空闲重型槽，不误杀轻量 `tsserver`；沿用同槽串行、空闲淘汰、过期代次丢弃与低内存压力只回收空闲连接。Windows/macOS 上通过外部依赖变更与 `workspace/didChangeWatchedFiles` 热更新验证的内置与可选服务按上述策略复用（重型 2 分钟、TS 5 分钟回收）；Linux 无原生单句柄递归监视时未内置自监视的服务保持保守策略。无后台预热。控制新增 Windows x64 压缩体积约 100 MB，记录实测口径，不把归档体积当成安装包增量。
+P5：实例池槽位上限按宿主机总内存自适应伸缩并设置重型服务（`heavy: true`）子上限：`< 8 GiB` 为 `4 / 2`、`8–16 GiB` 为 `6 / 3`、`16–32 GiB` 为 `8 / 4`、`>= 32 GiB` 为 `12 / 6`（支持 `LCODE_LSP_MAX_SERVERS` 与构造选项覆盖以便单测确定性验证）。重型槽满时优先淘汰最久未用的空闲重型槽，不误杀轻量 `tsserver`；沿用同槽串行、空闲淘汰、过期代次丢弃与低内存压力只回收空闲连接。Windows 上通过外部依赖变更与 `workspace/didChangeWatchedFiles` 热更新验证的内置与可选服务按上述策略复用（重型 2 分钟、TS 5 分钟回收）；macOS 与 Linux 未内置自监视的服务保持保守策略。无后台预热。控制新增 Windows x64 压缩体积约 100 MB，记录实测口径，不把归档体积当成安装包增量。
 
 ```text
 用户启用 + 根信任 → 目标 owner 读取本机资源 → 发布可用扩展名

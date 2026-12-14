@@ -26,6 +26,8 @@ export const conversationHistoryEnUS = {
   "chat.toolCall.lsp.partial": "Partial results",
   "chat.toolCall.lsp.rustIncomplete":
     "Rust analysis incomplete. Check the toolchain and Cargo dependencies.",
+  "chat.toolCall.lsp.workspaceIncomplete":
+    "Workspace indexing or project dependencies are incomplete; verify results with Grep/Read.",
   "chat.toolCall.lsp.clipped": "Results truncated",
   "chat.toolCall.lsp.omitted":
     "{count, plural, one {# location omitted} other {# locations omitted}}",
@@ -111,6 +113,7 @@ export const conversationHistoryZhCN = {
   "chat.toolCall.lsp.filtered": "已过滤不可访问的位置",
   "chat.toolCall.lsp.partial": "仅显示部分结果",
   "chat.toolCall.lsp.rustIncomplete": "Rust 工程分析不完整，请检查工具链和 Cargo 依赖。",
+  "chat.toolCall.lsp.workspaceIncomplete": "工作区索引或工程依赖不完整，请结合 Grep/Read 复核。",
   "chat.toolCall.lsp.clipped": "结果已截断",
   "chat.toolCall.lsp.omitted": "已省略 {count} 个位置",
   "chat.toolCall.lsp.unreadable": "无法显示查询结果",

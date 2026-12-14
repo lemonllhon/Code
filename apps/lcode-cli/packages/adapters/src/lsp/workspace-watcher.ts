@@ -1,127 +1,24 @@
 import { watch, type FSWatcher } from "node:fs";
 import { stat } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LanguageConnection } from "./connection.js";
 import type { InstalledLspServer } from "./server.js";
+import {
+  collectKnownFiles,
+  isIgnoredWatchPath,
+  isManifestPath,
+  normalizeWatchPath,
+  relativeWithinWatchRoot,
+  supportsRecursiveWatch,
+} from "./workspace-watch-paths.js";
+
+export { isIgnoredWatchPath, isManifestPath, supportsRecursiveWatch };
 
 const MAX_PENDING_CHANGES = 128;
-const SELF_NOTIFY_ACTIVE_ECHO_MS = 1500;
-const SELF_NOTIFY_INVALIDATE_ECHO_MS = 500;
-const isWindows = process.platform === "win32";
-
-const IGNORED_WATCH_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "target",
-  "dist",
-  "build",
-  "out",
-  "coverage",
-  "__pycache__",
-  ".venv",
-  "venv",
-  "obj",
-  "bin",
-  ".dart_tool",
-  ".gradle",
-  ".idea",
-  ".lcode",
-  ".next",
-  ".turbo",
-]);
-
-const MANIFEST_FILENAMES = new Set([
-  "package.json",
-  "package-lock.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-  "bun.lock",
-  "bun.lockb",
-  "tsconfig.json",
-  "jsconfig.json",
-  "pyproject.toml",
-  "pyrightconfig.json",
-  "setup.py",
-  "setup.cfg",
-  "requirements.txt",
-  "poetry.lock",
-  "uv.lock",
-  "pdm.lock",
-  "pipfile",
-  "pipfile.lock",
-  "go.mod",
-  "go.sum",
-  "go.work",
-  "go.work.sum",
-  "cargo.toml",
-  "cargo.lock",
-  "rust-toolchain",
-  "rust-toolchain.toml",
-  "compile_commands.json",
-  "compile_flags.txt",
-  "cmakelists.txt",
-  "meson.build",
-  "composer.json",
-  "composer.lock",
-  "pom.xml",
-  "build.gradle",
-  "build.gradle.kts",
-  "settings.gradle",
-  "settings.gradle.kts",
-  "gradle.properties",
-  ".classpath",
-  ".project",
-  "global.json",
-  "directory.build.props",
-  "directory.build.targets",
-  "directory.packages.props",
-  "packages.lock.json",
-  "nuget.config",
-  "pubspec.yaml",
-  "pubspec.lock",
-  "analysis_options.yaml",
-]);
-
-const MANIFEST_EXTENSIONS = new Set([
-  ".csproj",
-  ".sln",
-  ".slnx",
-  ".fsproj",
-  ".vbproj",
-  ".props",
-  ".targets",
-]);
-
-/** 仅 Windows 与 macOS 提供原生单句柄递归 fs.watch；Linux 需遍历子目录占用 inotify 句柄故保守关闭。 */
-export function supportsRecursiveWatch(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === "win32" || platform === "darwin";
-}
-
-export function isIgnoredWatchPath(relPath: string): boolean {
-  const parts = relPath.split(/[/\\]+/u);
-  return parts.some((part) => part.length > 0 && IGNORED_WATCH_DIRS.has(part.toLowerCase()));
-}
-
-export function isManifestPath(filePath: string): boolean {
-  const name = basename(filePath).toLowerCase();
-  if (MANIFEST_FILENAMES.has(name)) return true;
-  if (/^(?:ts|js)config(?:\.[^.]+)?\.json$/u.test(name)) return true;
-  return MANIFEST_EXTENSIONS.has(extname(name));
-}
-
-function normalizeForCompare(filePath: string): string {
-  const resolved = resolve(filePath);
-  return isWindows ? resolved.toLowerCase() : resolved;
-}
-
-function relativeWithin(root: string, target: string): string | undefined {
-  const rel = relative(normalizeForCompare(root), normalizeForCompare(target));
-  if (rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`))) {
-    return rel;
-  }
-  return undefined;
-}
+const SELF_NOTIFY_ACTIVE_ECHO_MS = 300;
+const SELF_NOTIFY_INVALIDATE_ECHO_MS = 300;
+const SELF_NOTIFY_MAX_ECHOES = 2;
 
 function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
   const exts = new Set<string>();
@@ -138,13 +35,16 @@ function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
 /**
  * 槽位级工作区变更跟踪器：
  * - 在受支持平台挂载轻量无保活递归 fs.watch，把外部修改同步为 workspace/didChangeWatchedFiles；
- * - 接收 Edit/Write 写入路径通知，普通源码变更走热同步不杀进程，清单/锁文件或并发修改则失效重建。
+ * - 接收 Edit/Write 写入路径通知，普通源码变更走热同步不杀进程，清单/锁文件或并发修改则失效重建；
+ * - 对 invalidateOnStructureChange（如 csharp-ls 静态 MSBuild 文件集）跟踪启动期文件列表，新增/删除即重建。
  */
 export class SlotFileChangeTracker {
   private watcher?: FSWatcher;
   private readonly watchedExtensions: ReadonlySet<string>;
   private readonly pendingChanges = new Map<string, { absPath: string; seq: number }>();
-  private readonly selfNotified = new Map<string, number>();
+  private readonly selfNotified = new Map<string, { at: number; remaining: number }>();
+  private knownFiles?: Set<string>;
+  private structureTrackingExact = false;
   private seq = 0;
 
   constructor(
@@ -160,20 +60,31 @@ export class SlotFileChangeTracker {
   private markSelfNotified(absPath: string) {
     const now = performance.now();
     if (this.selfNotified.size >= 64) {
-      for (const [key, at] of this.selfNotified) {
-        if (now - at > SELF_NOTIFY_ACTIVE_ECHO_MS) this.selfNotified.delete(key);
+      for (const [key, entry] of this.selfNotified) {
+        if (now - entry.at > SELF_NOTIFY_ACTIVE_ECHO_MS) this.selfNotified.delete(key);
       }
     }
-    this.selfNotified.set(normalizeForCompare(absPath), now);
+    this.selfNotified.set(normalizeWatchPath(absPath), {
+      at: now,
+      remaining: SELF_NOTIFY_MAX_ECHOES,
+    });
   }
 
-  private wasRecentlySelfNotified(absPath: string, windowMs: number): boolean {
-    const key = normalizeForCompare(absPath);
-    const at = this.selfNotified.get(key);
-    if (at === undefined) return false;
-    if (performance.now() - at <= windowMs) return true;
-    this.selfNotified.delete(key);
-    return false;
+  private consumeSelfNotified(absPath: string, windowMs: number): boolean {
+    const key = normalizeWatchPath(absPath);
+    const entry = this.selfNotified.get(key);
+    if (!entry) return false;
+    if (performance.now() - entry.at > windowMs || entry.remaining <= 0) {
+      this.selfNotified.delete(key);
+      return false;
+    }
+    if (--entry.remaining <= 0) this.selfNotified.delete(key);
+    return true;
+  }
+
+  private isNewStructureFile(absPath: string): boolean {
+    if (!this.server.invalidateOnStructureChange) return false;
+    return !this.structureTrackingExact || !this.knownFiles?.has(normalizeWatchPath(absPath));
   }
 
   private queueChange(absPath: string): boolean {
@@ -187,9 +98,18 @@ export class SlotFileChangeTracker {
     return true;
   }
 
-  resetForNewConnection() {
+  async prepareForNewConnection(connectionRoot: string, signal: AbortSignal): Promise<void> {
     this.pendingChanges.clear();
     this.stopWatcher();
+    if (this.server.invalidateOnStructureChange) {
+      // 根因：csharp-ls 的临时 Navigation.csproj 在启动时按 <Compile Include> 静态求值，新建/删除 .cs 不会并入项目集。
+      // 修复依据：启动前记录有界已知文件集，后续任何不在集合内的 .cs 出现或已知文件消失即触发整槽重建。
+      this.knownFiles = await collectKnownFiles(connectionRoot, this.watchedExtensions, signal);
+      this.structureTrackingExact = this.knownFiles !== undefined;
+    } else {
+      this.knownFiles = undefined;
+      this.structureTrackingExact = false;
+    }
   }
 
   startWatching(connectionRoot: string): boolean {
@@ -210,21 +130,21 @@ export class SlotFileChangeTracker {
           if (!rel || isIgnoredWatchPath(rel)) return;
           const absPath = join(connectionRoot, rel);
           if (isManifestPath(rel)) {
-            if (!this.wasRecentlySelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
+            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
               this.onInvalidate();
             }
             return;
           }
           if (!this.watchedExtensions.has(extname(rel).toLowerCase())) return;
-          if (this.server.watchMode === "invalidate") {
-            if (!this.wasRecentlySelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
+          if (this.server.watchMode === "invalidate" || this.isNewStructureFile(absPath)) {
+            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
               this.onInvalidate();
             }
             return;
           }
-          // 正在执行查询时，仅忽略刚由本会话 Edit/Write 发出的自身回声；外部并发改写须立刻使在途结果失效。
+          // 正在执行查询时，仅忽略刚由本会话 Edit/Write 发出的自身回声（300ms/至多 2 次）；外部并发改写须立刻失效。
           if (this.isActive()) {
-            if (this.wasRecentlySelfNotified(absPath, SELF_NOTIFY_ACTIVE_ECHO_MS)) return;
+            if (this.consumeSelfNotified(absPath, SELF_NOTIFY_ACTIVE_ECHO_MS)) return;
             this.onInvalidate();
             return;
           }
@@ -243,15 +163,15 @@ export class SlotFileChangeTracker {
     }
   }
 
-  /** 返回 true 表示触发了整槽 invalidate（例如清单变更或活跃查询期并发修改）。 */
+  /** 返回 true 表示触发了整槽 invalidate（例如清单变更、结构增删或活跃查询期并发修改）。 */
   notifyFilesChanged(paths: readonly string[], hasConnection: boolean): boolean {
     if (!hasConnection && !this.isActive()) return false;
     let invalidated = false;
     for (const rawPath of paths) {
       if (!rawPath) continue;
       const absPath = resolve(rawPath);
-      const relRoot = relativeWithin(this.root, absPath);
-      const relServer = relativeWithin(this.serverRoot, absPath);
+      const relRoot = relativeWithinWatchRoot(this.root, absPath);
+      const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
       const rel = relServer ?? relRoot;
       if (rel === undefined) continue;
       if (rel && isIgnoredWatchPath(rel)) continue;
@@ -265,6 +185,7 @@ export class SlotFileChangeTracker {
       if (
         this.server.reuse === false ||
         this.server.watchMode === "invalidate" ||
+        this.isNewStructureFile(absPath) ||
         this.isActive()
       ) {
         this.onInvalidate();
@@ -278,28 +199,49 @@ export class SlotFileChangeTracker {
     return invalidated;
   }
 
-  async flush(connection: LanguageConnection, signal: AbortSignal): Promise<void> {
-    if (!this.pendingChanges.size) return;
+  /** 返回 "restart" 表示结构敏感服务检测到已跟踪文件被删除，调用方应在查询前重建连接。 */
+  async flush(
+    connection: LanguageConnection,
+    signal: AbortSignal,
+    activeTargetUri?: string,
+  ): Promise<"ok" | "restart"> {
+    if (!this.pendingChanges.size) return "ok";
     const snapshot = [...this.pendingChanges.entries()].map(([uri, item]) => ({
       uri,
       absPath: item.absPath,
       seq: item.seq,
     }));
-    const changes = await Promise.all(
+    const resolved = await Promise.all(
       snapshot.map(async ({ uri, absPath }) => {
         const exists = await stat(absPath).then(
           (info) => info.isFile(),
           () => false,
         );
-        return { uri, type: exists ? 2 : 3 };
+        return { uri, exists, type: exists ? 2 : 3 };
       }),
     );
     signal.throwIfAborted();
-    if (connection.failure) return;
+    if (connection.failure) return "ok";
     for (const { uri, seq } of snapshot) {
       if (this.pendingChanges.get(uri)?.seq === seq) this.pendingChanges.delete(uri);
     }
-    connection.notify("workspace/didChangeWatchedFiles", { changes });
+    if (this.server.invalidateOnStructureChange && resolved.some((item) => !item.exists)) {
+      this.pendingChanges.clear();
+      return "restart";
+    }
+    // 无版本推送诊断服务（如 JDT LS）在紧随其后的 didOpen 已携带最新正文，跳过同文件 Changed 通知避免双推送竞态。
+    const changes = resolved
+      .filter(
+        (item) =>
+          !(
+            this.server.allowUnversionedPushDiagnostics &&
+            item.exists &&
+            item.uri === activeTargetUri
+          ),
+      )
+      .map(({ uri, type }) => ({ uri, type }));
+    if (changes.length) connection.notify("workspace/didChangeWatchedFiles", { changes });
+    return "ok";
   }
 
   stopWatcher() {
@@ -317,5 +259,7 @@ export class SlotFileChangeTracker {
   stop() {
     this.stopWatcher();
     this.pendingChanges.clear();
+    this.knownFiles = undefined;
+    this.structureTrackingExact = false;
   }
 }
