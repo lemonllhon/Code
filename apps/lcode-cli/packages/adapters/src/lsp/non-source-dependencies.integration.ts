@@ -26,7 +26,11 @@ async function fixture(t: TestContext, id: string, filePath: string) {
   return { outer, root: workspaceRoot, manager, target, diagnostics };
 }
 
-for (const config of ["compile_flags.txt", "compile_commands.json"]) {
+for (const config of [
+  "compile_flags.txt",
+  "compile_commands.json",
+  ".cache/compile_commands.json",
+]) {
   test(`clangd observes external ${config} changes without a source edit`, async (t) => {
     const f = await fixture(t, "clangd", "main.cpp");
     if (!f) return;
@@ -43,13 +47,15 @@ for (const config of ["compile_flags.txt", "compile_commands.json"]) {
         "int main() { return value; }",
       ].join("\n"),
     );
-    const configure = (flag: string) =>
-      writeFile(
+    const configure = async (flag: string) => {
+      if (config.includes("/")) await mkdir(join(root, ".cache"), { recursive: true });
+      await writeFile(
         join(root, config),
         config === "compile_flags.txt"
           ? flag + "\n"
           : JSON.stringify([{ directory: root, file, arguments: ["clang++", flag, "-c", file] }]),
       );
+    };
     const query = (operation: "hover" | "goToDefinition") =>
       manager.query({ ...target, operation, position: { line: 5, character: 20 } });
     await configure("-DVALID=1");
@@ -61,6 +67,149 @@ for (const config of ["compile_flags.txt", "compile_commands.json"]) {
     assert.equal((await query("goToDefinition")).locations?.[0]?.range?.start.line, 4);
   });
 }
+
+test("gopls picks nearest nested go.work matching go compiler instead of outer go.work", async (t) => {
+  const f = await fixture(t, "gopls", "inner/app/main.go");
+  if (!f) return;
+  const { root, diagnostics } = f;
+  await mkdir(join(root, "outerlib"), { recursive: true });
+  await mkdir(join(root, "inner/innerlib"), { recursive: true });
+  await mkdir(join(root, "inner/app"), { recursive: true });
+  await Promise.all([
+    writeFile(join(root, "go.work"), "go 1.22\nuse (\n  ./outerlib\n  ./inner/app\n)\n"),
+    writeFile(join(root, "outerlib/go.mod"), "module example.test/shared\n\ngo 1.22\n"),
+    writeFile(join(root, "outerlib/val.go"), "package shared\nconst Value int = 42\n"),
+    writeFile(join(root, "inner/go.work"), "go 1.22\nuse (\n  ./innerlib\n  ./app\n)\n"),
+    writeFile(join(root, "inner/innerlib/go.mod"), "module example.test/shared\n\ngo 1.22\n"),
+    writeFile(join(root, "inner/innerlib/val.go"), 'package shared\nconst Value string = "oops"\n'),
+    writeFile(
+      join(root, "inner/app/go.mod"),
+      "module example.test/app\n\ngo 1.22\n\nrequire example.test/shared v0.0.0\n",
+    ),
+    writeFile(
+      join(root, "inner/app/main.go"),
+      'package main\nimport "example.test/shared"\nfunc main() {\n\tvar n int = shared.Value\n\t_ = n\n}\n',
+    ),
+  ]);
+  const result = await diagnostics();
+  assert.ok(
+    result.diagnostics?.some((item) => item.severity === 1),
+    `expected type mismatch diagnostic from innerlib, got ${JSON.stringify(result)}`,
+  );
+});
+
+test("gopls reloads special //go:embed resources (_*.go, .hidden.go, testdata/*.go, web/node_modules/*)", async (t) => {
+  const f = await fixture(t, "gopls", "main.go");
+  if (!f) return;
+  const { root, diagnostics } = f;
+  const embedGo = join(root, "assets", "_embed.go");
+  const nmAsset = join(root, "web", "node_modules", "pkg", "a.txt");
+  await mkdir(join(root, "assets"), { recursive: true });
+  await mkdir(join(root, "web", "node_modules", "pkg"), { recursive: true });
+  await Promise.all([
+    writeFile(join(root, "go.mod"), "module example.test/embedspecial\n\ngo 1.22\n"),
+    writeFile(embedGo, "package ignored\n"),
+    writeFile(nmAsset, "ok"),
+    writeFile(
+      join(root, "main.go"),
+      [
+        "package main",
+        'import _ "embed"',
+        "//go:embed assets/_embed.go",
+        "var src string",
+        "//go:embed web/node_modules/pkg/a.txt",
+        "var asset string",
+        "func main() { println(src, asset) }",
+      ].join("\n"),
+    ),
+  ]);
+  assert.equal((await diagnostics()).status, "empty");
+  await unlink(embedGo);
+  assert.ok(
+    (await diagnostics()).diagnostics?.some((item) => /no matching files/.test(item.message)),
+  );
+  await writeFile(embedGo, "package ignored\n");
+  assert.equal((await diagnostics()).status, "empty");
+  await unlink(nmAsset);
+  assert.ok(
+    (await diagnostics()).diagnostics?.some((item) => /no matching files/.test(item.message)),
+  );
+  await writeFile(nmAsset, "ok");
+  assert.equal((await diagnostics()).status, "empty");
+});
+
+test("phpantom invalidates Composer vendor dependency edits and hot-syncs src/vendor business code", async (t) => {
+  const f = await fixture(t, "phpantom", "src/App.php");
+  if (!f) return;
+  const { root, manager } = f;
+  await mkdir(join(root, "vendor/acme/pkg/src"), { recursive: true });
+  await mkdir(join(root, "src/vendor"), { recursive: true });
+  const vendorClass = join(root, "vendor/acme/pkg/src/Helper.php");
+  const bizClass = join(root, "src/vendor/OrderService.php");
+  const appFile = join(root, "src/App.php");
+  await Promise.all([
+    writeFile(
+      join(root, "composer.json"),
+      JSON.stringify({
+        autoload: {
+          "psr-4": { "App\\": "src/", "Acme\\Pkg\\": "vendor/acme/pkg/src/" },
+        },
+      }),
+    ),
+    writeFile(
+      vendorClass,
+      "<?php\nnamespace Acme\\Pkg;\nclass Helper { public static function val(): int { return 1; } }\n",
+    ),
+    writeFile(
+      bizClass,
+      "<?php\nnamespace App\\vendor;\nclass OrderService { public static function code(): int { return 7; } }\n",
+    ),
+    writeFile(
+      appFile,
+      [
+        "<?php",
+        "namespace App;",
+        "use Acme\\Pkg\\Helper;",
+        "use App\\vendor\\OrderService;",
+        "$a = Helper::val();",
+        "$b = OrderService::code();",
+      ].join("\n"),
+    ),
+  ]);
+  const hoverAt = (line: number, character: number) =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: appFile,
+      operation: "hover",
+      position: { line, character },
+    });
+  const waitForHover = async (line: number, character: number, pattern: RegExp) => {
+    const deadline = Date.now() + 2500;
+    let last = "";
+    while (Date.now() < deadline) {
+      last = (await hoverAt(line, character)).hover?.text ?? "";
+      if (pattern.test(last)) return last;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    return last;
+  };
+  assert.match((await hoverAt(4, 15)).hover?.text ?? "", /int/i);
+  assert.match((await hoverAt(5, 21)).hover?.text ?? "", /int/i);
+
+  // 外部更新 Composer vendor 依赖返回类型后，必须触发重建并反映新类型
+  await writeFile(
+    vendorClass,
+    '<?php\nnamespace Acme\\Pkg;\nclass Helper { public static function val(): string { return "ok"; } }\n',
+  );
+  assert.match(await waitForHover(4, 15, /string/i), /string/i);
+
+  // 普通业务目录 src/vendor/ 改动不得被忽略，必须实时反映新类型
+  await writeFile(
+    bizClass,
+    '<?php\nnamespace App\\vendor;\nclass OrderService { public static function code(): string { return "x"; } }\n',
+  );
+  assert.match(await waitForHover(5, 21, /string/i), /string/i);
+});
 
 test("Go explicit notifications cover assets independently of filesystem events", () => {
   const root = join(tmpdir(), "go-workspace");

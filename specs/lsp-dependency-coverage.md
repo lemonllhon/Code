@@ -11,6 +11,7 @@
 ```
 
 - 保留现有工作区身份和槽位代次；同一写入的监视回声不重复重启。监视失败、跨根依赖或无法确认覆盖时不继续复用。不对失效结果做空结果回退，沿用目标复核、取消和有界重试。
-- clangd 只在原已验证平台允许复用，必须有工作区监视。工程清单、编译参数或数据库（含 `build/compile_commands.json`）变化后重建；不得因 clangd 自身后台索引输出反复重建。验收：改动 `compile_flags.txt` 或 `compile_commands.json` 中的宏定义后，诊断、悬停和跳转使用新的预处理分支。
-- gopls 的 `//go:embed` 匹配不限扩展名。授权根内潜在嵌入资源的增、删、重命名和不能区分增删的主动通知使槽位失效，保留普通 Go 源码的热同步。验收：删除已匹配文件后诊断出现，恢复后消失，外部操作和主动通知均适用。
+- clangd 只在原已验证平台允许复用，必须有工作区监视。工程清单、编译参数或数据库（含 `build/compile_commands.json` 与 `.cache/compile_commands.json`）变化后重建；仅锚定排除工程根内 `<serverRoot>/.cache/clangd/` 后台索引输出，不得误忽略 `.cache/compile_commands.json`、生成头文件或 `.cache/` 子工程。验收：改动 `compile_flags.txt`、`compile_commands.json` 或 `.cache/compile_commands.json` 中的宏定义后，诊断、悬停和跳转使用新的预处理分支。
+- gopls 的 `//go:embed` 匹配不限扩展名（包含 `_*.go`/`.hidden.go`/`testdata/**/*.go` 等非构建 `.go` 文件及非 VCS 目录下的资源）。授权根内潜在嵌入资源的增、删、重命名和不能区分增删的主动通知使槽位失效，保留普通 Go 源码的热同步并在连接重启时重置自身写入回声表；工作区内无 `go.work` 时检查工作区上层是否存在越界 `go.work`，存在或无法排除则保守按单次连接处理。验收：增删已匹配资源（含 `_embed.go`/`.hidden.go`/`testdata/*.go` 等）后诊断准确出现与消失，嵌套 `go.work` 严格选中最近工作区与 `go build` 一致。
+- phpantom 仅按位置/清单识别 Composer 依赖目录（根 `vendor/`、同级含 `composer.json` 的 `vendor/` 或根 `composer.json` 声明的自定义 `config.vendor-dir`），快照跳过以控制体积但监听其 `.php`/`.phtml`/`.stub`/`composer.json`/`installed.json`/`autoload*.php` 与目录替换触发整槽失效（声明越出工作区根的本地 `path` 仓库时保守关闭复用）；普通业务目录（如 `src/vendor/`）完整纳入快照与热同步。验收：修改根 `vendor/` 内依赖类型后下次查询立即反映新类型，修改或重命名 `src/vendor/` 业务文件正常热更新。
 - TypeScript、React、Vue 可能向上解析共享包。每次准备复用时检查祖先目录的 `node_modules` 是否可能存在（仅固定名称的元数据，不枚举、不读取包内容、不跟随链接、不在根外挂监视器）；一旦存在或无法排除，按单次连接处理，同一批仍共用一次启动。不得缓存“没有外部包”，以便发现后续安装。验收：只打开子目录，外部类型由 number 改为 string 后三种文件均报告 TS2322；无外部包且监视可靠时仍可复用。

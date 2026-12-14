@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { isSea } from "node:sea";
@@ -9,6 +9,7 @@ import {
   lspManagedIdSchema,
   lspServerSchema,
   lspStatusSchema,
+  redactLspDiagnosticText,
 } from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
@@ -265,19 +266,32 @@ async function discover(
     if (!servers.length) return;
     const trusted = await canonicalRoots(config.trustedRoots);
     if (!trusted.size) return;
+    const trustedCanonicalValues = new Set(trusted.values());
+    // 实时按 realpath 对齐逻辑工作区与规范授权根：支持经目录联接打开已授权规范根，同时拒绝改向未授权目标的陈旧联接。
+    const resolveTrustedCanonical = (root: string): string | undefined => {
+      if (!isAbsolute(root)) return undefined;
+      try {
+        const canonical = key(realpathSync(root));
+        return trustedCanonicalValues.has(canonical) ? canonical : undefined;
+      } catch {
+        return undefined;
+      }
+    };
     const manager = createLspManager(
       servers,
-      (root) => trusted.get(key(root)),
+      resolveTrustedCanonical,
       undefined,
       options.onLspConnection,
       !options.onLifecycleEvent && options.warn
         ? (serverId, code, stderr) =>
-            options.warn?.(`LSP ${serverId} (${code}) stderr: ${stderr.slice(-512)}`)
+            options.warn?.(
+              `LSP ${serverId} (${code}) stderr: ${redactLspDiagnosticText(stderr.slice(-512)).text}`,
+            )
         : undefined,
       options.onLifecycleEvent,
     );
     const extensions = servers.flatMap((server) => Object.keys(server.extensions));
-    const availableFor = (root: string) => isAbsolute(root) && trusted.has(key(root));
+    const availableFor = (root: string) => Boolean(resolveTrustedCanonical(root));
     return {
       availableFor,
       extensionsFor: (root) => (availableFor(root) ? extensions : []),

@@ -893,3 +893,186 @@ test("Rust dependency recheck failure during schedule never reports false ready 
   });
   assert.equal(calls, 2);
 });
+
+test("Rust activation cancel race: stale pre-cancel activate cannot delete or sabotage re-enabled job", async (t) => {
+  const { target, settings, path } = await fixture(t);
+  await updateConfigDocument(path, () => ({
+    lspAutoFetchDependencies: true,
+    lsp: { enabled: true, trustedRoots: [target.root] },
+  }));
+  await writeFile(join(target.root, "Cargo.toml"), "[workspace]");
+  await writeFile(join(target.root, "Cargo.lock"), "v1");
+
+  const holdFirstActivate = Promise.withResolvers<void>();
+  const firstActivateEntered = Promise.withResolvers<void>();
+  let holdOnce = true;
+  let calls = 0;
+  const service = createLspSettings(
+    async () => {
+      if (holdOnce) {
+        holdOnce = false;
+        firstActivateEntered.resolve();
+        await holdFirstActivate.promise;
+      }
+      return settings;
+    },
+    async () => null,
+    undefined,
+    async () => async () => {
+      calls++;
+      return "ok";
+    },
+  );
+  t.after(() => service.dispose());
+
+  // 1. 激活停在 localRoot(getSettings) 阶段
+  const staleActivate = service.notifyLspWorkspaceActivated({
+    workspacePath: target.workspacePath,
+  });
+  await firstActivateEntered.promise;
+
+  // 2. 用户先关闭 autoFetchDependencies（触发 cancel），再立即重新开启
+  await service.updateLspSettings({ ...target, kind: "autoFetchDependencies", value: false });
+  await service.updateLspSettings({
+    ...target,
+    kind: "autoFetchDependencies",
+    value: true,
+    confirmed: true,
+  });
+
+  // 3. 放行取消前挂起的旧激活：单调取消代次必须直接拦截旧激活，不得删掉或污染新开启的任务
+  holdFirstActivate.resolve();
+  await staleActivate;
+  await t.waitFor(async () => {
+    const snap = await service.getLspSettings({ workspacePath: target.workspacePath });
+    assert.equal(snap.dependencyStatus, "ready");
+  });
+  assert.equal(calls, 1);
+});
+
+test("Rust overlapping scan coalesces into pendingRecheck and observes newly created Cargo.lock", async (t) => {
+  const { target, settings, path } = await fixture(t);
+  await updateConfigDocument(path, () => ({
+    lspAutoFetchDependencies: true,
+    lsp: { enabled: true, trustedRoots: [target.root] },
+  }));
+  await writeFile(join(target.root, "Cargo.toml"), "[workspace]");
+  // 初始尚无 Cargo.lock；模拟首轮扫描进入 scanning 期后才落盘 Cargo.lock 且触发第二次激活。
+
+  const scanAllowedEntered = Promise.withResolvers<void>();
+  const releaseFirstScan = Promise.withResolvers<void>();
+  let getSettingsCount = 0;
+  let calls = 0;
+  const service = createLspSettings(
+    async () => {
+      getSettingsCount++;
+      // 第 1 次是 notifyLspWorkspaceActivated -> localRoot，第 2 次是 schedule -> allowed()（此时已处于 scanning 期）
+      if (getSettingsCount === 2) {
+        scanAllowedEntered.resolve();
+        await releaseFirstScan.promise;
+      }
+      return settings;
+    },
+    async () => null,
+    undefined,
+    async () => async () => {
+      calls++;
+      return "ok";
+    },
+  );
+  t.after(() => service.dispose());
+
+  const firstActivate = service.notifyLspWorkspaceActivated({
+    workspacePath: target.workspacePath,
+  });
+  await scanAllowedEntered.promise;
+
+  // 在首轮 scanning 期间生成 Cargo.lock 并触发重叠激活（合并进 pendingRecheck）
+  await writeFile(join(target.root, "Cargo.lock"), "fresh-lock");
+  const secondActivate = service.notifyLspWorkspaceActivated({
+    workspacePath: target.workspacePath,
+  });
+  releaseFirstScan.resolve();
+  await Promise.all([firstActivate, secondActivate]);
+
+  await t.waitFor(async () => {
+    const snap = await service.getLspSettings({ workspacePath: target.workspacePath });
+    assert.equal(snap.dependencyStatus, "ready");
+  });
+  assert.equal(calls, 1);
+});
+
+test("Rust directory junction redirect isolates canonical root state and never corrupts old target", async (t) => {
+  const { target, other, settings, path } = await fixture(t);
+  const rootA = target.root;
+  const rootB = await realpath(other);
+  const alias = join(dirname(rootA), "rust-junction");
+  await symlink(rootA, alias, "junction");
+  await writeFile(join(rootA, "Cargo.toml"), "[workspace]");
+  await writeFile(join(rootA, "Cargo.lock"), "lock-a");
+  await writeFile(join(rootB, "Cargo.toml"), "[workspace]");
+  await writeFile(join(rootB, "Cargo.lock"), "lock-b");
+
+  settings.recentProjects.push(alias, rootB);
+  await updateConfigDocument(path, () => ({
+    lspAutoFetchDependencies: true,
+    lsp: { enabled: true, trustedRoots: [rootA, rootB] },
+  }));
+
+  let failNextSettings = false;
+  const service = createLspSettings(
+    async () => {
+      if (failNextSettings) {
+        failNextSettings = false;
+        throw new Error("settings unavailable");
+      }
+      return settings;
+    },
+    async () => null,
+    undefined,
+    async () => async () => "ok",
+  );
+  t.after(() => service.dispose());
+
+  // 1. alias -> rootA 就绪
+  await service.notifyLspWorkspaceActivated({ workspacePath: alias });
+  await t.waitFor(async () => {
+    assert.equal(
+      (await service.getLspSettings({ workspacePath: rootA })).dependencyStatus,
+      "ready",
+    );
+  });
+
+  // 2. 联接改向 alias -> rootB 并就绪
+  await rm(alias, { recursive: true, force: true });
+  await symlink(rootB, alias, "junction");
+  await service.notifyLspWorkspaceActivated({ workspacePath: alias });
+  await t.waitFor(async () => {
+    assert.equal(
+      (await service.getLspSettings({ workspacePath: rootB })).dependencyStatus,
+      "ready",
+    );
+  });
+
+  // 3. 对 alias 注入设置读故障：只应将当前绑定目标 rootB 标为 failed，绝不能连坐旧目标 rootA
+  failNextSettings = true;
+  await assert.rejects(service.notifyLspWorkspaceActivated({ workspacePath: alias }));
+  assert.equal((await service.getLspSettings({ workspacePath: rootA })).dependencyStatus, "ready");
+  assert.equal((await service.getLspSettings({ workspacePath: rootB })).dependencyStatus, "failed");
+
+  // 4. 恢复 rootB 就绪后，把 alias 指向已删除目标：损坏联接不得把健康的 rootB 标为 failed
+  await service.updateLspSettings({
+    workspacePath: rootB,
+    root: rootB,
+    kind: "retryDependencies",
+  });
+  await t.waitFor(async () => {
+    assert.equal(
+      (await service.getLspSettings({ workspacePath: rootB })).dependencyStatus,
+      "ready",
+    );
+  });
+  await rm(alias, { recursive: true, force: true });
+  await assert.rejects(service.notifyLspWorkspaceActivated({ workspacePath: alias }));
+  assert.equal((await service.getLspSettings({ workspacePath: rootB })).dependencyStatus, "ready");
+});

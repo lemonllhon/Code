@@ -1,4 +1,4 @@
-import { lstat, open, realpath } from "node:fs/promises";
+import { lstat, open, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { InstalledLspServer } from "./server.js";
 
@@ -13,6 +13,19 @@ async function isRegularFile(path: string) {
   try {
     const info = await lstat(path);
     return info.isFile() && (await realpath(path)) === path;
+  } catch {
+    return false;
+  }
+}
+
+/** 校验工作区可信根内的普通文件或指向工作区根内普通文件的安全软链接（用于 compile_commands.json 等编译数据库）。 */
+async function isTrustedFile(path: string, canonicalRoot: string) {
+  try {
+    const info = await lstat(path);
+    if (info.isFile()) return (await realpath(path)) === path;
+    if (!info.isSymbolicLink()) return false;
+    const real = await realpath(path);
+    return within(canonicalRoot, real) && (await stat(real)).isFile();
   } catch {
     return false;
   }
@@ -78,23 +91,59 @@ export async function resolveServerProjectRoot(
   }
   if (mode === "go") {
     let nearestMod: string | undefined;
-    let highestWork: string | undefined;
     for (const dir of chain) {
-      if (await isRegularFile(join(dir, "go.work"))) highestWork = dir;
+      // 根因：此前 highestWork 无条件被外层覆盖，嵌套 go.work 时会选中外层工作区而与原生 go list/go build 冲突。
+      // 修复依据：与 Go 工具链 findWorkspaceFile 一致，自目标文件向上命中最近一个 go.work 即返回。
+      if (await isRegularFile(join(dir, "go.work"))) return dir;
       if (!nearestMod && (await isRegularFile(join(dir, "go.mod")))) nearestMod = dir;
     }
-    return highestWork ?? nearestMod ?? canonicalRoot;
+    return nearestMod ?? canonicalRoot;
   }
   for (const dir of chain) {
     if (
-      (await isRegularFile(join(dir, "compile_commands.json"))) ||
-      (await isRegularFile(join(dir, "build", "compile_commands.json"))) ||
-      (await isRegularFile(join(dir, "compile_flags.txt")))
+      (await isTrustedFile(join(dir, "compile_commands.json"), canonicalRoot)) ||
+      (await isTrustedFile(join(dir, "build", "compile_commands.json"), canonicalRoot)) ||
+      (await isTrustedFile(join(dir, ".cache", "compile_commands.json"), canonicalRoot)) ||
+      (await isTrustedFile(join(dir, "compile_flags.txt"), canonicalRoot))
     ) {
       return dir;
     }
   }
   return canonicalRoot;
+}
+
+/** 若 clangd 工程根仅在 .cache/ 下存在编译数据库，返回该目录以透传 --compile-commands-dir。 */
+export async function resolveClangdCompileCommandsDir(
+  serverRoot: string,
+  workspaceRoot: string = serverRoot,
+): Promise<string | undefined> {
+  const canonicalRoot = await realpath(workspaceRoot).catch(() => resolve(workspaceRoot));
+  if (
+    (await isTrustedFile(join(serverRoot, "compile_commands.json"), canonicalRoot)) ||
+    (await isTrustedFile(join(serverRoot, "build", "compile_commands.json"), canonicalRoot))
+  ) {
+    return undefined;
+  }
+  const cacheDir = join(serverRoot, ".cache");
+  if (await isTrustedFile(join(cacheDir, "compile_commands.json"), canonicalRoot)) {
+    return cacheDir;
+  }
+  return undefined;
+}
+
+/** 只读检查授权工作区上层是否存在 go.work（不读内容、不跟随链接）；无法排除时保守返回 true。 */
+async function hasAncestorGoWork(canonicalWorkspace: string): Promise<boolean> {
+  let dir = canonicalWorkspace;
+  while (dirname(dir) !== dir) {
+    dir = dirname(dir);
+    try {
+      await lstat(join(dir, "go.work"));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+    }
+  }
+  return false;
 }
 
 const MAX_GO_MANIFEST_BYTES = 256 * 1024;
@@ -190,7 +239,9 @@ export async function hasExternalGoReplace(
   };
 
   const rootWork = join(connectionRoot, "go.work");
-  if (await isRegularFile(rootWork)) enqueue(rootWork, true);
+  const hasRootWork = await isRegularFile(rootWork);
+  if (hasRootWork) enqueue(rootWork, true);
+  else if (await hasAncestorGoWork(canonicalWorkspace)) return true;
   const rootMod = join(connectionRoot, "go.mod");
   if (await isRegularFile(rootMod)) enqueue(rootMod, false);
 
@@ -209,16 +260,22 @@ export async function hasExternalGoReplace(
           blockKind = undefined;
           continue;
         }
-        if (blockKind === "use") {
-          const useTarget = parseGoPathToken(line);
-          if (!useTarget) continue;
-          if (!(await withinWorkspace(baseDir, useTarget))) return true;
-          const childMod = join(resolve(baseDir, useTarget), "go.mod");
-          if ((await isRegularFile(childMod)) && !enqueue(childMod, false)) return true;
+        const activeKind = blockKind;
+        const closesBlock = line.endsWith(")");
+        const entry = closesBlock ? line.slice(0, -1).trim() : line;
+        if (closesBlock) blockKind = undefined;
+        if (!entry) continue;
+        if (activeKind === "use") {
+          const useTarget = parseGoPathToken(entry);
+          if (useTarget) {
+            if (!(await withinWorkspace(baseDir, useTarget))) return true;
+            const childMod = join(resolve(baseDir, useTarget), "go.mod");
+            if ((await isRegularFile(childMod)) && !enqueue(childMod, false)) return true;
+          }
         } else {
-          const arrow = line.indexOf("=>");
+          const arrow = entry.indexOf("=>");
           if (arrow !== -1) {
-            const target = parseGoPathToken(line.slice(arrow + 2));
+            const target = parseGoPathToken(entry.slice(arrow + 2));
             if (
               target &&
               isLocalGoReplaceTarget(target) &&

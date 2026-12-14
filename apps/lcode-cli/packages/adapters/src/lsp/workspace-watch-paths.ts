@@ -1,5 +1,14 @@
-import { lstat, opendir } from "node:fs/promises";
+import { lstat, opendir, realpath } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  hasRootComposerVendorLayout,
+  inspectComposerManifest,
+  isComposerVendorPath,
+  isIgnoredWatchPrefix,
+  normalizeWatchPrefix,
+} from "./workspace-watch-composer.js";
+
+export { isComposerVendorPath, isIgnoredWatchPrefix, normalizeWatchPrefix };
 
 const MAX_TRACKED_FILES = 4096;
 const MAX_TRACKED_DIRS = 4096;
@@ -186,10 +195,46 @@ export function relativeWithinWatchRoot(root: string, target: string): string | 
   return undefined;
 }
 
+const GO_VCS_IGNORED_DIRS = new Set([".git", ".lcode"]);
+
+/**
+ * 识别 Go `//go:embed` 潜在资源路径：
+ * - 仅跳过 `.git`/`.lcode` 目录段（不误伤嵌入的 `node_modules`/`.next`/`.turbo`/`.idea` 或同名末级文件）；
+ * - 覆盖任意非 `.go` 资源文件以及 gopls 忽略构建但可被 embed 的非构建 `.go` 文件（`_*`/`.*`/`testdata/**`）。
+ */
+export function isGoEmbedResourcePath(relPath: string, eventType?: string): boolean {
+  if (eventType === "change") return false;
+  const parts = relPath.split(/[/\\]+/u).filter(Boolean);
+  if (!parts.length) return false;
+  if (parts.length === 1 && GO_VCS_IGNORED_DIRS.has(parts[0]!.toLowerCase())) return false;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (GO_VCS_IGNORED_DIRS.has(parts[i]!.toLowerCase())) return false;
+  }
+  const leaf = parts.at(-1)!;
+  const ext = extname(leaf).toLowerCase();
+  if (ext !== ".go") return true;
+  if (leaf.startsWith("_") || leaf.startsWith(".")) return true;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const seg = parts[i]!;
+    if (seg.toLowerCase() === "testdata" || seg.startsWith("_") || seg.startsWith(".")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface WorkspaceWatchSnapshot {
   dirs: Set<string>;
   dirsTruncated: boolean;
   files?: Set<string>;
+  composerVendorPrefixes?: string[];
+  hasExternalComposerDep?: boolean;
+}
+
+export interface WorkspaceWatchSnapshotOptions {
+  serverRoot?: string;
+  ignoredPaths?: readonly string[];
+  watchComposerVendorTypes?: boolean;
 }
 
 export async function collectWorkspaceSnapshot(
@@ -198,12 +243,37 @@ export async function collectWorkspaceSnapshot(
   ignoredDirs: ReadonlySet<string>,
   collectFiles: boolean,
   signal: AbortSignal,
+  options?: WorkspaceWatchSnapshotOptions,
 ): Promise<WorkspaceWatchSnapshot> {
+  const resolvedRoot = resolve(root);
+  const canonicalRoot = options?.watchComposerVendorTypes
+    ? await realpath(resolvedRoot).catch(() => resolvedRoot)
+    : resolvedRoot;
+  const serverRoot = options?.serverRoot ? resolve(options.serverRoot) : resolvedRoot;
+  const ignoredPaths = options?.ignoredPaths;
+  const composerVendorSet = new Set<string>();
+  let hasExternalComposerDep = false;
+
+  if (options?.watchComposerVendorTypes) {
+    const rootComposer = join(canonicalRoot, "composer.json");
+    const hasRootComposer = await lstat(rootComposer).then(
+      (info) => info.isFile(),
+      () => false,
+    );
+    if (hasRootComposer) {
+      const inspected = await inspectComposerManifest(rootComposer, canonicalRoot);
+      if (inspected.vendorPrefix) composerVendorSet.add(inspected.vendorPrefix);
+      if (inspected.hasExternalPathRepo) hasExternalComposerDep = true;
+    } else if (await hasRootComposerVendorLayout(canonicalRoot)) {
+      composerVendorSet.add("vendor");
+    }
+  }
+
   const dirs = new Set<string>();
   const files = collectFiles ? new Set<string>() : undefined;
   let dirsTruncated = false;
   let filesTruncated = false;
-  const queue = [resolve(root)];
+  const queue = [resolvedRoot];
   while (queue.length) {
     signal.throwIfAborted();
     const dir = queue.shift()!;
@@ -211,21 +281,32 @@ export async function collectWorkspaceSnapshot(
     try {
       handle = await opendir(dir);
     } catch {
-      return { dirs, dirsTruncated: true, files: undefined };
+      return {
+        dirs,
+        dirsTruncated: true,
+        files: undefined,
+        composerVendorPrefixes: [...composerVendorSet],
+        hasExternalComposerDep,
+      };
     }
+    const pendingDirs: Array<{ name: string; abs: string }> = [];
     try {
       for await (const entry of handle) {
         signal.throwIfAborted();
-        if (ignoredDirs.has(entry.name.toLowerCase())) continue;
         const abs = join(dir, entry.name);
+        if (
+          options?.watchComposerVendorTypes &&
+          dir !== resolvedRoot &&
+          entry.isFile() &&
+          entry.name.toLowerCase() === "composer.json"
+        ) {
+          const inspected = await inspectComposerManifest(abs, canonicalRoot);
+          if (inspected.vendorPrefix) composerVendorSet.add(inspected.vendorPrefix);
+          if (inspected.hasExternalPathRepo) hasExternalComposerDep = true;
+        }
         if (entry.isDirectory()) {
-          if (dirs.size < MAX_TRACKED_DIRS) {
-            dirs.add(normalizeWatchPath(abs));
-            queue.push(abs);
-          } else {
-            dirsTruncated = true;
-            filesTruncated = true;
-          }
+          if (ignoredDirs.has(entry.name.toLowerCase())) continue;
+          pendingDirs.push({ name: entry.name, abs });
         } else if (
           files &&
           !filesTruncated &&
@@ -237,12 +318,38 @@ export async function collectWorkspaceSnapshot(
         }
       }
     } catch {
-      return { dirs, dirsTruncated: true, files: undefined };
+      return {
+        dirs,
+        dirsTruncated: true,
+        files: undefined,
+        composerVendorPrefixes: [...composerVendorSet],
+        hasExternalComposerDep,
+      };
+    }
+    const vendorPrefixes = composerVendorSet.size ? [...composerVendorSet] : undefined;
+    for (const child of pendingDirs) {
+      if (ignoredPaths?.length) {
+        const relServer = relativeWithinWatchRoot(serverRoot, child.abs);
+        if (relServer && isIgnoredWatchPrefix(relServer, ignoredPaths)) continue;
+      }
+      if (vendorPrefixes) {
+        const relRoot = relativeWithinWatchRoot(resolvedRoot, child.abs);
+        if (relRoot && isIgnoredWatchPrefix(relRoot, vendorPrefixes)) continue;
+      }
+      if (dirs.size < MAX_TRACKED_DIRS) {
+        dirs.add(normalizeWatchPath(child.abs));
+        queue.push(child.abs);
+      } else {
+        dirsTruncated = true;
+        filesTruncated = true;
+      }
     }
   }
   return {
     dirs,
     dirsTruncated,
     files: files && !filesTruncated ? files : undefined,
+    composerVendorPrefixes: [...composerVendorSet],
+    hasExternalComposerDep,
   };
 }

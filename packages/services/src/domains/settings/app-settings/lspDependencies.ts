@@ -1,123 +1,34 @@
-import { createHash, randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import type { LspSettingsSnapshot } from "@lcode/shared";
-import { acquireFileLock, withFileLock } from "@lcode/shared/node";
+import { readConfigDocument } from "#src/domains/extensions/remote-sync/configDocument.js";
+import type { prepareCargo } from "./lspCargo.js";
 import {
-  readConfigDocument,
-  updateConfigDocument,
-} from "#src/domains/extensions/remote-sync/configDocument.js";
-import { cargoManifestPath, listCargoManifests, type prepareCargo } from "./lspCargo.js";
+  checkCargoProjects,
+  scanCargoProjects,
+  type CargoProjectSnapshot,
+  type DependencyTarget,
+} from "./lspDependencyRunner.js";
+import { pathKey } from "./lspSettingsHelpers.js";
 
 export function autoFetch(document: Record<string, unknown>) {
   return document.lspAutoFetchDependencies === true;
 }
 
-type Target = {
-  path: string;
-  root: string;
-  workspaceKeys: string[];
-  allowed: (document: Record<string, unknown>) => Promise<boolean>;
+type PendingRecheck = {
+  target: DependencyTarget;
+  retry: boolean;
+  startedAt: number;
 };
+
 type Job = {
+  phase: "scanning" | "running" | "settled";
   status?: LspSettingsSnapshot["dependencyStatus"];
-  workspaceKeys: Set<string>;
   controller: AbortController;
   revision: string;
   path: string;
   root: string;
-  /** 检查/拉取进行中再次收到激活通知时挂起待复核目标，当前轮次结束后自动比对最新 Cargo.lock。 */
-  pendingTarget?: Target;
+  /** 扫描期与检查/拉取期统一合并挂起的复核请求，避免并发重叠扫描丢弃新建 Cargo.lock。 */
+  pendingRecheck?: PendingRecheck;
 };
-
-async function version(root: string, manifest: string) {
-  const file = await cargoManifestPath(root, manifest);
-  if (!file) return;
-  const stamps = await Promise.all(
-    [file, join(dirname(file), "Cargo.lock")].map(async (path) => {
-      const stat = await lstat(path, { bigint: true });
-      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-    }),
-  );
-  return { manifest, file, stamps: stamps.join(":") };
-}
-
-type Project = NonNullable<Awaited<ReturnType<typeof version>>>;
-
-async function scanProjects(root: string) {
-  let incomplete = false;
-  // 发现与指纹读取之间文件可能被移除。真实 I/O 故障须保留失败事实，但不能阻断其他工程。
-  function unavailable(error: unknown) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") incomplete = true;
-    return undefined;
-  }
-  const manifests = (await listCargoManifests(root, unavailable)).sort();
-  const projects = (
-    await Promise.all(manifests.map((name) => version(root, name).catch(unavailable)))
-  ).filter((p): p is Project => Boolean(p));
-  return { projects, incomplete };
-}
-
-async function checkProjects(
-  target: Target,
-  job: Job,
-  projects: Project[],
-  prepare: typeof prepareCargo,
-  onStatusChange?: () => void,
-  onReloadPublished?: () => void,
-) {
-  const { path, root, allowed } = target;
-  const { signal } = job.controller;
-  const key = createHash("sha256").update(root).digest("hex");
-  const release = await acquireFileLock(`${path}.cargo-${key}`, [], 0, 0, {
-    reclaimDeadOwners: true,
-  });
-  try {
-    const run = await prepare(root);
-    if (!run) return false;
-    async function current(project: Project) {
-      // 启动前单项复核失败等同于该项失效，不能放行命令，也不能中断其余工程。
-      const verified = await version(root, project.manifest).catch(() => undefined);
-      return verified?.stamps === project.stamps;
-    }
-    const start = async (project: Project, offline: boolean) => {
-      // 只在配置锁内完成复核和启动。等待子进程时必须允许用户关闭开关或撤权。
-      const started = await withFileLock(path, async () => {
-        if (
-          !(await allowed(await readConfigDocument(path))) ||
-          !(await current(project)) ||
-          signal.aborted
-        )
-          return;
-        job.status = offline ? "checking" : "fetching";
-        onStatusChange?.();
-        return { completion: run(project.file, offline, signal).catch(() => "aborted" as const) };
-      });
-      return started?.completion;
-    };
-    let failed = false;
-    const downloaded: Project[] = [];
-    for (const project of projects) {
-      if (signal.aborted) return false;
-      const probe = await start(project, true);
-      if (probe === "ok") continue;
-      if (probe === "failed" && (await start(project, false)) === "ok") downloaded.push(project);
-      else failed = true;
-    }
-    if (downloaded.length) {
-      const written = await updateConfigDocument(path, async (doc) => {
-        if (!(await allowed(doc))) return;
-        for (const project of downloaded) if (!(await current(project))) return;
-        if (!signal.aborted) return { ...doc, lspReloadToken: randomUUID() };
-      });
-      if (!written) return false;
-      onReloadPublished?.();
-    }
-    return !failed;
-  } finally {
-    await release();
-  }
-}
 
 export function createLspDependencies(
   prepare: typeof prepareCargo,
@@ -125,130 +36,284 @@ export function createLspDependencies(
   onReloadPublished?: () => void,
 ) {
   const jobs = new Map<string, Job>();
+  // 1:1 反向索引：(configPathKey, workspaceKey) -> jobId；目录联接改向时自动驱逐旧根别名，防止错伤无关就绪项目。
+  const aliasToJobId = new Map<string, string>();
+  const activeScans = new Set<Promise<unknown>>();
   let tail = Promise.resolve();
   let disposed = false;
-  const key = (path: string, root: string) => JSON.stringify([path, root]);
+
+  // 单调递增取消水位线：覆盖全局/配置级/单根取消，用于拦截 activate 与 updateLspSettings 中 await 后的迟到调度。
+  let cancelSeq = 0;
+  let globalCanceledAt = 0;
+  const pathCanceledAt = new Map<string, number>();
+  const rootCanceledAt = new Map<string, number>();
+
+  const key = (path: string, root: string) => JSON.stringify([pathKey(path), pathKey(root)]);
+  const aliasKey = (path: string, workspaceKey: string) =>
+    JSON.stringify([pathKey(path), workspaceKey]);
+
+  function isSeqValid(startedAt: number, path: string, root?: string): boolean {
+    if (disposed || globalCanceledAt > startedAt) return false;
+    if ((pathCanceledAt.get(pathKey(path)) ?? 0) > startedAt) return false;
+    if (root !== undefined && (rootCanceledAt.get(key(path, root)) ?? 0) > startedAt) return false;
+    return true;
+  }
+
+  function bindAliases(path: string, root: string, workspaceKeys: readonly string[]) {
+    const id = key(path, root);
+    for (const wk of workspaceKeys) aliasToJobId.set(aliasKey(path, wk), id);
+  }
+
+  function deleteJob(id: string, job: Job) {
+    if (jobs.get(id) !== job) return false;
+    jobs.delete(id);
+    return true;
+  }
+
   function cancel(path?: string, root?: string) {
+    const seq = ++cancelSeq;
+    if (!path && !root) globalCanceledAt = seq;
+    else if (path && !root) pathCanceledAt.set(pathKey(path), seq);
+    else if (path && root) rootCanceledAt.set(key(path, root), seq);
+    const pKey = path ? pathKey(path) : undefined;
+    const rKey = root ? pathKey(root) : undefined;
     for (const [id, job] of jobs) {
-      if ((path && job.path !== path) || (root && job.root !== root)) continue;
+      if ((pKey && pathKey(job.path) !== pKey) || (rKey && pathKey(job.root) !== rKey)) continue;
       jobs.delete(id);
       job.controller.abort();
       if (job.status) onStatusChange?.();
     }
   }
+
   function failReady(job: Job) {
-    if (jobs.get(key(job.path, job.root)) !== job || job.status !== "ready") return;
+    const id = key(job.path, job.root);
+    if (jobs.get(id) !== job || job.status !== "ready") return;
+    job.phase = "settled";
     job.status = "failed";
     job.revision = "";
     onStatusChange?.();
   }
-  async function schedule(target: Target, retry = false, replacing?: Job): Promise<boolean> {
-    const { path, root, allowed } = target;
-    const id = key(path, root);
-    const previous = jobs.get(id);
-    if (disposed || (retry && previous?.status !== "failed")) return false;
-    if (!replacing && (previous?.status === "checking" || previous?.status === "fetching")) {
-      // 根因：任务运行期间再次触发 schedule 直接返回，导致中途修改的 Cargo.lock 新版本被忽略且旧检查结束后误报 ready。
-      // 修复依据：记录待复核目标，在当前轮次结束时保持 checking 状态复查最新指纹，未变再提交终态，有变则无缝衔接新轮次。
-      previous.pendingTarget = target;
-      return true;
-    }
-    // 首次扫描之前若表中没有记录，关闭再开启后旧扫描仍会看到 undefined === undefined，
-    // 从而抢占新轮次。先登记不对外展示的占位，取消和提交均按同一任务身份判定。
-    const owner: Job = previous ?? {
-      path,
-      root,
-      workspaceKeys: new Set(),
-      controller: new AbortController(),
-      revision: "",
-    };
-    jobs.set(id, owner);
-    let scan;
-    try {
-      const eligible = await allowed(await readConfigDocument(path));
-      if (jobs.get(id) !== owner) return false;
-      if (!eligible) {
-        if (jobs.delete(id) && owner.status) onStatusChange?.();
-        return false;
-      }
-      for (const workspaceKey of target.workspaceKeys) owner.workspaceKeys.add(workspaceKey);
-      scan = await scanProjects(root);
-    } catch (error) {
-      if (jobs.get(id) !== owner) return false;
-      if (!owner.status) jobs.delete(id);
-      else failReady(owner);
-      throw error;
-    }
-    if (jobs.get(id) !== owner) return false;
-    const { projects, incomplete } = scan;
-    if (!projects.length && !incomplete) {
-      // 根因：移除 Cargo 清单或锁文件后删除任务记录却未广播，导致设置页与侧栏保留过期状态。
-      // 修复依据：仅在确实移除了旧任务记录时触发 onStatusChange 通知客户端同步清空。
-      if (jobs.delete(id) && owner.status) onStatusChange?.();
-      return true;
-    }
-    const revision = incomplete ? "" : JSON.stringify(projects);
-    if (!retry && !incomplete && previous?.revision === revision) return true;
-    const job: Job = {
-      ...owner,
-      controller: new AbortController(),
-      status: "checking",
-      revision,
-      pendingTarget: replacing?.pendingTarget,
-    };
-    if (replacing) replacing.pendingTarget = undefined;
-    jobs.set(id, job);
-    onStatusChange?.();
+
+  function enqueueRun(
+    id: string,
+    job: Job,
+    initialTarget: DependencyTarget,
+    initialProjects: CargoProjectSnapshot[],
+    initialIncomplete: boolean,
+    initialSeq: number,
+  ) {
     tail = tail.then(async () => {
-      if (job.controller.signal.aborted) return;
+      if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+      let activeSeq = initialSeq;
       const ok =
-        projects.length > 0 &&
-        (await checkProjects(
-          target,
+        initialProjects.length > 0 &&
+        (await checkCargoProjects(
+          initialTarget,
           job,
-          projects,
+          initialProjects,
           prepare,
           onStatusChange,
           onReloadPublished,
         ).catch(() => false));
       if (job.controller.signal.aborted || jobs.get(id) !== job) return;
-      let finalOk = ok && !incomplete;
-      while (job.pendingTarget && !disposed) {
-        const recheck = job.pendingTarget;
-        job.pendingTarget = undefined;
+      let finalOk = ok && !initialIncomplete;
+
+      while (job.pendingRecheck && !disposed) {
+        const next = job.pendingRecheck;
+        job.pendingRecheck = undefined;
+        activeSeq = Math.max(activeSeq, next.startedAt);
+        if (!isSeqValid(activeSeq, job.path, job.root)) return;
+        let scan;
         try {
-          await schedule(recheck, false, job);
+          const eligible = await next.target.allowed(await readConfigDocument(job.path));
+          if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+          if (!eligible) {
+            if (deleteJob(id, job)) onStatusChange?.();
+            return;
+          }
+          bindAliases(job.path, job.root, next.target.workspaceKeys);
+          scan = await scanCargoProjects(job.root, job.controller.signal);
         } catch {
-          if (jobs.get(id) !== job) return;
-          // 根因：复查阶段读取配置或清单异常时若吞错沿用旧轮次 ok=true，会误报 ready 且使手动 retryDependencies 返回 conflict。
-          // 修复依据：无法核实待复查目标时必须置为 failed 并清除旧指纹，允许手动重试或下次激活自动重检。
+          if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+          // 复查阶段读取配置或清单异常时不能沿用旧轮次 ok=true，置为 failed 并清指纹以允许重试。
           finalOk = false;
           job.revision = "";
           break;
         }
         if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+        if (job.pendingRecheck) continue;
+        const { projects, incomplete } = scan;
+        if (!projects.length && !incomplete) {
+          if (deleteJob(id, job)) onStatusChange?.();
+          return;
+        }
+        const revision = incomplete ? "" : JSON.stringify(projects);
+        if (!next.retry && !incomplete && job.revision === revision) continue;
+        job.revision = revision;
+        job.status = "checking";
+        onStatusChange?.();
+        const recheckOk =
+          projects.length > 0 &&
+          (await checkCargoProjects(
+            next.target,
+            job,
+            projects,
+            prepare,
+            onStatusChange,
+            onReloadPublished,
+          ).catch(() => false));
+        if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+        finalOk = recheckOk && !incomplete;
       }
+
+      if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+      job.phase = "settled";
       job.status = finalOk ? "ready" : "failed";
       onStatusChange?.();
     });
-    return true;
   }
-  return {
-    async activate(path: string, workspaceKey: string, resolve: () => Promise<Target>) {
-      // 初次读取配置或本机设置可能在 schedule 前失败。仅失效此前核实过的同一就绪任务，
-      // 不在读取失败时解析陌生路径，也不允许迟到的异常覆盖撤权或重开后的任务。
-      const ready = [...jobs.values()].find(
-        (job) => job.path === path && job.status === "ready" && job.workspaceKeys.has(workspaceKey),
-      );
-      let target;
+
+  async function schedule(
+    target: DependencyTarget,
+    retry = false,
+    startedAt = cancelSeq,
+  ): Promise<boolean> {
+    const { path, root } = target;
+    if (!isSeqValid(startedAt, path, root)) return false;
+    const id = key(path, root);
+    const existing = jobs.get(id);
+    if (retry && existing?.status !== "failed") return false;
+    if (existing && (existing.phase === "scanning" || existing.phase === "running")) {
+      // 根因：此前仅在 checking/fetching 合并 pendingTarget，扫描期重叠调度会共享占位并静默丢弃新 Cargo.lock。
+      // 修复依据：扫描期与运行期统一合并到单一状态机槽位的 pendingRecheck，禁止启动并行扫描。
+      existing.pendingRecheck = {
+        target,
+        retry: retry || Boolean(existing.pendingRecheck?.retry),
+        startedAt: Math.max(startedAt, existing.pendingRecheck?.startedAt ?? 0),
+      };
+      return true;
+    }
+
+    const job: Job = {
+      path,
+      root,
+      phase: "scanning",
+      status: existing?.status,
+      revision: existing?.revision ?? "",
+      controller: new AbortController(),
+    };
+    jobs.set(id, job);
+
+    const runScan = (async (): Promise<boolean> => {
+      let activeTarget = target;
+      let activeRetry = retry;
+      let activeSeq = startedAt;
       try {
-        if (!autoFetch(await readConfigDocument(path))) return;
-        target = await resolve();
+        for (;;) {
+          const eligible = await activeTarget.allowed(await readConfigDocument(path));
+          if (
+            job.controller.signal.aborted ||
+            jobs.get(id) !== job ||
+            !isSeqValid(activeSeq, path, root)
+          ) {
+            return false;
+          }
+          if (!eligible) {
+            if (deleteJob(id, job) && job.status) onStatusChange?.();
+            return false;
+          }
+          bindAliases(path, root, activeTarget.workspaceKeys);
+          const scan = await scanCargoProjects(root, job.controller.signal);
+          if (
+            job.controller.signal.aborted ||
+            jobs.get(id) !== job ||
+            !isSeqValid(activeSeq, path, root)
+          ) {
+            return false;
+          }
+          // 扫描途中若又收到激活/调度通知，必须在删除/复用/启动前立刻重扫以捕获新建的 Cargo.lock。
+          if (job.pendingRecheck) {
+            const next = job.pendingRecheck;
+            job.pendingRecheck = undefined;
+            activeTarget = next.target;
+            activeRetry = activeRetry || next.retry;
+            activeSeq = Math.max(activeSeq, next.startedAt);
+            continue;
+          }
+          const { projects, incomplete } = scan;
+          if (!projects.length && !incomplete) {
+            if (deleteJob(id, job) && job.status) onStatusChange?.();
+            return true;
+          }
+          const revision = incomplete ? "" : JSON.stringify(projects);
+          if (!activeRetry && !incomplete && job.revision === revision && job.status) {
+            job.phase = "settled";
+            return true;
+          }
+          job.phase = "running";
+          job.status = "checking";
+          job.revision = revision;
+          onStatusChange?.();
+          enqueueRun(id, job, activeTarget, projects, incomplete, activeSeq);
+          return true;
+        }
       } catch (error) {
-        if (ready) failReady(ready);
+        if (
+          job.controller.signal.aborted ||
+          jobs.get(id) !== job ||
+          !isSeqValid(activeSeq, path, root)
+        ) {
+          return false;
+        }
+        if (!job.status) deleteJob(id, job);
+        else {
+          job.phase = "settled";
+          failReady(job);
+        }
         throw error;
       }
-      await schedule(target);
+    })();
+
+    activeScans.add(runScan);
+    try {
+      return await runScan;
+    } finally {
+      activeScans.delete(runScan);
+    }
+  }
+
+  return {
+    currentCancelSeq: () => cancelSeq,
+    async activate(
+      path: string,
+      workspaceKey: string,
+      resolveTarget: () => Promise<DependencyTarget>,
+      verifyAliasTarget?: (expectedRoot: string) => Promise<boolean>,
+    ) {
+      const startedAt = cancelSeq;
+      const aKey = aliasKey(path, workspaceKey);
+      const boundId = aliasToJobId.get(aKey);
+      const boundJob = boundId ? jobs.get(boundId) : undefined;
+      const ready = boundJob?.status === "ready" ? boundJob : undefined;
+      let target: DependencyTarget;
+      try {
+        if (!autoFetch(await readConfigDocument(path))) return;
+        if (!isSeqValid(startedAt, path)) return;
+        target = await resolveTarget();
+      } catch (error) {
+        if (ready && isSeqValid(startedAt, path, ready.root)) {
+          // 联接失效或改向到其他目标时，仅清理旧别名映射，绝不将健康的原规范根置为 failed。
+          const stillBoundToRoot = verifyAliasTarget
+            ? await verifyAliasTarget(ready.root).catch(() => false)
+            : true;
+          if (stillBoundToRoot) failReady(ready);
+          else if (aliasToJobId.get(aKey) === boundId) aliasToJobId.delete(aKey);
+        }
+        throw error;
+      }
+      if (!isSeqValid(startedAt, path, target.root)) return;
+      bindAliases(path, target.root, target.workspaceKeys);
+      await schedule(target, false, startedAt);
     },
     status(path: string, root: string) {
       return jobs.get(key(path, root))?.status;
@@ -257,6 +322,7 @@ export function createLspDependencies(
     async dispose() {
       disposed = true;
       cancel();
+      await Promise.allSettled([...activeScans]);
       await tail;
     },
     schedule,

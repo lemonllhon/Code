@@ -79,6 +79,7 @@ type SlotJobBase = {
 
 export interface SingleSlotRunResult {
   result: LspResult;
+  meta: LspQueryExecutionMeta;
   settledGeneration: number;
 }
 
@@ -99,7 +100,6 @@ export type SingleJob = SlotJobBase & {
   request: LspQuery;
   expectedGeneration: number;
   queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
-  onMeta?: (meta: LspQueryExecutionMeta) => void;
   resolve: (value: SingleSlotRunResult) => void;
 };
 
@@ -168,6 +168,8 @@ export interface BatchSlotContext {
     activeTargetUri: string,
     signal: AbortSignal,
   ) => Promise<"ok" | "restart">;
+  /** 软失效重试前复核工程根是否因外部新建/删除清单而改变，防止在过期 serverRoot 上盲目重试。 */
+  readonly verifyServerRootUnchanged?: (filePath: string, signal: AbortSignal) => Promise<boolean>;
   readonly shouldDisconnectAfterRun: () => boolean;
   readonly disconnect: (reason: "invalidated" | "closed") => Promise<void>;
 }
@@ -208,7 +210,36 @@ export function captureQueuedSourceSnapshot(
     .catch(() => undefined);
 }
 
-/** 排队期间若发生失效：显式失效直接前置短路；仅软失效（dependency_watch / shell）且核实入队前目标文件字节未变时对齐新代次。 */
+/**
+ * 原子软失效对齐：await disconnect/磁盘复核/工程根复核前后均校验期间未插入显式失效，
+ * 杜绝显式失效落入 await 窗口时浪费冷启或旧 serverRoot 盲目重试。
+ */
+export async function alignSoftGeneration(
+  slot: BatchSlotContext,
+  baseGeneration: number,
+  request: Pick<
+    LspQuery,
+    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
+  >,
+  source: QueuedSourceSnapshot,
+  signal: AbortSignal,
+  options?: { disconnectFirst?: boolean },
+): Promise<number> {
+  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
+  if (options?.disconnectFirst) await slot.disconnect("invalidated");
+  signal.throwIfAborted();
+  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
+  await assertTargetFileUnchanged(slot, request, source, signal);
+  if (slot.verifyServerRootUnchanged) {
+    const unchanged = await slot.verifyServerRootUnchanged(request.filePath, signal);
+    signal.throwIfAborted();
+    if (!unchanged) throw lspChangedError();
+  }
+  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
+  return slot.getGeneration();
+}
+
+/** 排队期间若发生失效：显式失效直接前置短路；仅软失效（dependency_watch / shell）且核实目标文件与工程根均未变时对齐新代次。 */
 export async function resolveQueuedGeneration(
   slot: BatchSlotContext,
   request: Pick<
@@ -224,8 +255,39 @@ export async function resolveQueuedGeneration(
   const preWaitSource = await queuedSource;
   signal.throwIfAborted();
   if (!preWaitSource) throw lspChangedError();
-  await assertTargetFileUnchanged(slot, request, preWaitSource, signal);
-  return slot.getGeneration();
+  return alignSoftGeneration(slot, expectedGeneration, request, preWaitSource, signal);
+}
+
+/** 单查与批查共用的入槽预备阶段：对齐排队代次、读取磁盘源码、吸收预读期软失效并清理错代连接。 */
+export async function prepareSlotRun(
+  slot: BatchSlotContext,
+  request: Pick<
+    LspQuery,
+    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
+  >,
+  expectedGeneration: number,
+  queuedSource: Promise<QueuedSourceSnapshot | undefined> | undefined,
+  signal: AbortSignal,
+) {
+  let generation = await resolveQueuedGeneration(
+    slot,
+    request,
+    expectedGeneration,
+    queuedSource,
+    signal,
+  );
+  const source = await readSource(request, signal, slot.trustedRoot);
+  let softRetriesUsed = 0;
+  if (slot.isOnlySoftInvalidation(generation)) {
+    generation = await alignSoftGeneration(slot, generation, request, source, signal, {
+      disconnectFirst: slot.hasConnection(),
+    });
+    softRetriesUsed++;
+  }
+  if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
+    await slot.disconnect("invalidated");
+  }
+  return { generation, source, softRetriesUsed };
 }
 
 export async function validateSource(

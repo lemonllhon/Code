@@ -15,7 +15,7 @@ import {
   runSingleOnSlot,
 } from "./batch-query.js";
 import { LanguageConnection } from "./connection.js";
-import { hasExternalGoReplace } from "./project-root.js";
+import { hasExternalGoReplace, resolveServerProjectRoot } from "./project-root.js";
 import { initialize } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
 import {
@@ -80,7 +80,6 @@ export class ServerSlot {
   get stoppedAccepting() {
     return this.stopped.signal.aborted;
   }
-
   get idle() {
     return !this.active && !this.closing;
   }
@@ -105,10 +104,9 @@ export class ServerSlot {
     if (this.waiterCount >= SLOT_LIMITS.maxWaiting + 1) return Promise.reject(lspBusyError());
     const key = flightKey(request);
     let flight = this.flights.get(key);
-    const coalesced = Boolean(flight);
     if (!flight) {
       const controller = new AbortController();
-      const promise = this.enqueueSingle(request, controller.signal, serverId, onMeta);
+      const promise = this.enqueueSingle(request, controller.signal, serverId);
       flight = { controller, promise, waiters: 0 };
       this.flights.set(key, flight);
     }
@@ -133,11 +131,11 @@ export class ServerSlot {
       };
       external?.addEventListener("abort", abort, { once: true });
       active.promise.then(
-        ({ result, settledGeneration }) => {
+        ({ result, meta, settledGeneration }) => {
           if (!finish()) return;
           if (this.isResultStale(generation, settledGeneration)) reject(lspChangedError());
           else {
-            if (coalesced) onMeta?.({ serverId, reused: true, batchMode: "single" });
+            onMeta?.(meta);
             resolve(structuredClone(result));
           }
         },
@@ -212,7 +210,6 @@ export class ServerSlot {
     clearTimeout(this.idleTimer);
     clearInterval(this.pressureTimer);
   }
-
   private prepareEnqueue() {
     this.clearTimers();
     if (this.idle && this.connection && this.underPressure()) this.invalidate();
@@ -222,7 +219,6 @@ export class ServerSlot {
     request: LspQuery,
     external: AbortSignal,
     serverId: string,
-    onMeta?: (meta: LspQueryExecutionMeta) => void,
   ): Promise<SingleSlotRunResult> {
     if (this.queue.length >= SLOT_LIMITS.maxWaiting) return Promise.reject(lspBusyError());
     const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
@@ -240,7 +236,7 @@ export class ServerSlot {
     return new Promise((resolve, reject) =>
       enqueueSingleSlotJob(
         this.queue,
-        { request, serverId, signal, expectedGeneration, queuedSource, onMeta, resolve, reject },
+        { request, serverId, signal, expectedGeneration, queuedSource, resolve, reject },
         () => this.pump(),
       ),
     );
@@ -268,21 +264,23 @@ export class ServerSlot {
     // 未开启复用或工作区监视器未能挂载的服务在每次查询后释放，防止返回过期依赖状态。
     const ctx = this.createBatchContext();
     const execution = job.kind === "batch" ? runBatchOnSlot(ctx, job) : runSingleOnSlot(ctx, job);
-    this.active = execution
-      .finally(async () => {
-        if (this.shouldDisconnectAfterRun()) await this.disconnect("closed");
-      })
-      .finally(() => {
+    // 先交付当前结果再推进下一队列任务，消除重复 disconnect("closed") 与 pump 早于 resolve 带来的微任务竞态。
+    this.active = execution.then(
+      (value) => {
         this.active = undefined;
+        if (job.kind === "batch") job.resolve(value as BatchSlotRunResult);
+        else job.resolve(value as SingleSlotRunResult);
         this.pump();
-      })
-      .then(
-        (value) => {
-          if (job.kind === "batch") job.resolve(value as BatchSlotRunResult);
-          else job.resolve(value as SingleSlotRunResult);
-        },
-        (error) => job.reject(error),
-      );
+      },
+      async (error) => {
+        if (this.shouldDisconnectAfterRun() && this.connection) {
+          await this.disconnect("closed").catch(() => undefined);
+        }
+        this.active = undefined;
+        job.reject(error);
+        this.pump();
+      },
+    );
   }
 
   private isResultStale(expectedGen: number, settledGen: number) {
@@ -304,6 +302,10 @@ export class ServerSlot {
       ensureConnection: this.ensureConnection.bind(this),
       flushWatchedChanges: (c: LanguageConnection, u: string, s: AbortSignal) =>
         this.changes.flush(c, s, u),
+      verifyServerRootUnchanged: this.server.projectRootMode
+        ? async (filePath: string) =>
+            (await resolveServerProjectRoot(this.root, filePath, this.server)) === this.serverRoot
+        : undefined,
       shouldDisconnectAfterRun: () => this.shouldDisconnectAfterRun(),
       disconnect: this.disconnect.bind(this),
     };
@@ -323,12 +325,11 @@ export class ServerSlot {
   ): Promise<LanguageConnection> {
     if (!this.connection) {
       const connectionRoot = this.server.projectRootMode ? this.serverRoot : sourceRoot;
-      // 根因：gopls 在子模块目录 app/ 启动时，此前监视器仅覆盖 app/，导致同授权工作区内 replace => ../lib 的兄弟模块改动被漏监。
-      // 修复依据：启动根与监视根（sourceRoot 授权根）解耦；越出授权根的外部本地 replace 保守关闭复用。
       this.externalReplaceDetected =
         this.server.projectRootMode === "go" &&
         (await hasExternalGoReplace(connectionRoot, sourceRoot));
       await this.changes.prepareForNewConnection(sourceRoot, signal);
+      this.externalReplaceDetected ||= this.changes.hasExternalDependencyRisk();
       this.watcherFailed =
         Boolean(this.server.watchMode) && !this.changes.startWatching(sourceRoot);
       const initStartedAt = performance.now();

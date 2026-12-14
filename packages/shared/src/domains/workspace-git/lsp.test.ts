@@ -231,4 +231,60 @@ test("redactLspDiagnosticText redacts angle-bracketed and parenthesized absolute
     text: "See [[path redacted]] here",
     redacted: true,
   });
+
+  // Special URIs (spaces, brackets, single-slash file:/, jar:file:/), compiler flags, tilde, Windows root-relative,
+  // JSON-escaped paths, quoted extensionless paths, apostrophes/braces/commas/fullwidth parens, CJK extensionless dirs, and //comment preservation
+  assert.deepEqual(
+    redactLspDiagnosticText("See file:///C:/Program Files (x86)/O'Brien/{tenant}/app.ts now"),
+    { text: "See [path redacted] now", redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText("jar:file:/Users/alice/my app.jar!/com/example/Main.class"),
+    { text: "[path redacted]", redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText("clang -I/Users/alice/inc -IC:\\Users\\alice\\inc -isystem/opt/sys"),
+    { text: "clang -I[path redacted] -I[path redacted] -isystem[path redacted]", redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText("Home ~/secret/a.ts and ~alice/proj/b.rs and ~\\AppData\\c.json"),
+    {
+      text: "Home [path redacted] and [path redacted] and [path redacted]",
+      redacted: true,
+    },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText("Root-rel \\Users\\Alice\\My App\\index.ts and escape \\r\\n"),
+    { text: "Root-rel [path redacted] and escape \\r\\n", redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText('JSON path "C:\\\\Users\\\\Alice\\\\My Secret Folder\\\\README" ok'),
+    { text: 'JSON path "[path redacted]" ok', redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText(
+      "See /Users/O'Brien/report (final, v2)/node.js projects/2026 - Alpha/a.ts",
+    ),
+    { text: "See [path redacted]", redacted: true },
+  );
+  assert.deepEqual(
+    redactLspDiagnosticText("目录/Users/alice/项目（二期）/文档【终版】/main.go错误"),
+    { text: "目录[path redacted]错误", redacted: true },
+  );
+  assert.deepEqual(redactLspDiagnosticText("找不到/用户/项目/秘密目录"), {
+    text: "找不到[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("选择读/写/执行权限与增/删/改/查"), {
+    text: "选择读/写/执行权限与增/删/改/查",
+    redacted: false,
+  });
+  assert.deepEqual(redactLspDiagnosticText("//go:embed assets\n//comment about foo"), {
+    text: "//go:embed assets\n//comment about foo",
+    redacted: false,
+  });
+  assert.deepEqual(redactLspDiagnosticText('"/home/alice/a.ts is missing"'), {
+    text: '"[path redacted] is missing"',
+    redacted: true,
+  });
 });

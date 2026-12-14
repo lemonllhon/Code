@@ -1,15 +1,18 @@
 import { watch, type FSWatcher } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LanguageConnection } from "./connection.js";
 import type { InstalledLspServer } from "./server.js";
+import { flushPendingWatchUpdates } from "./workspace-watch-flush.js";
 import {
   buildWatchIgnoredDirs,
   collectWorkspaceSnapshot,
   COMMON_IGNORED_DIRS,
   hasAncestorNodeModules,
+  isComposerVendorPath,
+  isGoEmbedResourcePath,
   isIgnoredWatchPath,
+  isIgnoredWatchPrefix,
   isManifestPath,
   isNodeModulesTypePath,
   normalizeWatchPath,
@@ -19,7 +22,10 @@ import {
 
 export {
   buildWatchIgnoredDirs,
+  isComposerVendorPath,
+  isGoEmbedResourcePath,
   isIgnoredWatchPath,
+  isIgnoredWatchPrefix,
   isManifestPath,
   isNodeModulesTypePath,
   supportsRecursiveWatch,
@@ -52,6 +58,8 @@ function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
 export class SlotFileChangeTracker {
   private watcher?: FSWatcher;
   private nodeModulesRoot?: string;
+  private composerVendorPrefixes: string[] = [];
+  private externalDependencyRisk = false;
   private readonly watchedExtensions: ReadonlySet<string>;
   private readonly watchIgnoredDirs: ReadonlySet<string>;
   private readonly pendingChanges = new Map<string, { absPath: string; seq: number }>();
@@ -99,18 +107,24 @@ export class SlotFileChangeTracker {
     return true;
   }
 
+  hasExternalDependencyRisk(): boolean {
+    return this.externalDependencyRisk;
+  }
+
   private isResourceChange(path: string, eventType?: string): boolean {
-    // go:embed 匹配任意后缀，增删和重命名会改变匹配集合；显式通知无法区分增删。
-    return (
-      this.server.projectRootMode === "go" &&
-      eventType !== "change" &&
-      !this.watchedExtensions.has(extname(path).toLowerCase())
-    );
+    return this.server.projectRootMode === "go" && isGoEmbedResourcePath(path, eventType);
   }
 
   private isNewStructureFile(absPath: string): boolean {
-    if (!this.server.invalidateOnStructureChange) return false;
-    return !this.structureTrackingExact || !this.knownFiles?.has(normalizeWatchPath(absPath));
+    if (this.server.invalidateOnStructureChange) {
+      return !this.structureTrackingExact || !this.knownFiles?.has(normalizeWatchPath(absPath));
+    }
+    // Go 在跟踪精确时拦截新建 .go 文件以覆盖 //go:embed *.go；超限大仓继续允许已有文件热同步。
+    return (
+      this.server.projectRootMode === "go" &&
+      this.structureTrackingExact &&
+      !this.knownFiles?.has(normalizeWatchPath(absPath))
+    );
   }
 
   private queueChange(absPath: string): boolean {
@@ -153,29 +167,38 @@ export class SlotFileChangeTracker {
   async prepareForNewConnection(connectionRoot: string, signal: AbortSignal): Promise<void> {
     this.pendingChanges.clear();
     this.pendingDirChecks.clear();
+    // 连接重建时清空自身回声表，防止前一次连接的 300ms 抑制窗口吞掉新连接后的外部删改事件。
+    this.selfNotified.clear();
     this.stopWatcher();
     const shouldTrack =
       (this.server.reuse !== false && Boolean(this.server.watchMode)) ||
       Boolean(this.server.invalidateOnStructureChange);
     this.nodeModulesRoot = undefined;
+    this.composerVendorPrefixes = [];
+    this.externalDependencyRisk = false;
     if (shouldTrack && this.server.watchNodeModulesTypes) {
       if (await hasAncestorNodeModules(connectionRoot, signal)) return;
       this.nodeModulesRoot = connectionRoot;
     }
     if (shouldTrack) {
-      // 根因：仅按文件扩展名过滤 fs.watch 会静默跳过整目录重命名/移动/删除，且 csharp-ls 临时工程在启动时静态求值 .cs 列表。
-      // 修复依据：单次受限遍历记录已知目录集（以及结构敏感服务的已知文件集），目录级重命名可直接识别并失效重建。
       const snapshot = await collectWorkspaceSnapshot(
         connectionRoot,
         this.watchedExtensions,
         this.watchIgnoredDirs,
-        Boolean(this.server.invalidateOnStructureChange),
+        Boolean(this.server.invalidateOnStructureChange) || this.server.projectRootMode === "go",
         signal,
+        {
+          serverRoot: this.serverRoot,
+          ignoredPaths: this.server.watchIgnoredPaths,
+          watchComposerVendorTypes: this.server.watchComposerVendorTypes,
+        },
       );
       this.knownDirs = snapshot.dirs;
       this.knownDirsTruncated = snapshot.dirsTruncated;
       this.knownFiles = snapshot.files;
       this.structureTrackingExact = snapshot.files !== undefined;
+      this.composerVendorPrefixes = snapshot.composerVendorPrefixes ?? [];
+      this.externalDependencyRisk = Boolean(snapshot.hasExternalComposerDep);
     } else {
       this.knownDirs = undefined;
       this.knownDirsTruncated = false;
@@ -201,10 +224,20 @@ export class SlotFileChangeTracker {
           }
           const rel = filename;
           const absPath = join(connectionRoot, rel);
-          const packageChange =
-            this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType);
-          if (!packageChange && isIgnoredWatchPath(rel, this.watchIgnoredDirs)) return;
-          if (packageChange || this.isResourceChange(rel, eventType) || isManifestPath(rel)) {
+          if (this.server.watchIgnoredPaths?.length) {
+            const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
+            if (relServer && isIgnoredWatchPrefix(relServer, this.server.watchIgnoredPaths)) return;
+          }
+          const packageChange = Boolean(
+            (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType)) ||
+            (this.server.watchComposerVendorTypes &&
+              isComposerVendorPath(rel, this.composerVendorPrefixes, eventType)),
+          );
+          const resourceChange = this.isResourceChange(rel, eventType);
+          if (!packageChange && !resourceChange && isIgnoredWatchPath(rel, this.watchIgnoredDirs)) {
+            return;
+          }
+          if (packageChange || resourceChange || isManifestPath(rel)) {
             if (this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) return;
             const dependency =
               packageChange || !isManifestPath(rel) || this.server.projectRootMode === "clangd";
@@ -263,18 +296,29 @@ export class SlotFileChangeTracker {
       const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
       const rel = relServer ?? relRoot;
       if (rel === undefined) continue;
-      if (this.server.watchNodeModulesTypes && rel && isNodeModulesTypePath(rel, "rename")) {
+      if (relServer && isIgnoredWatchPrefix(relServer, this.server.watchIgnoredPaths)) continue;
+      const packageChange = Boolean(
+        (this.server.watchNodeModulesTypes && rel && isNodeModulesTypePath(rel, "rename")) ||
+        (this.server.watchComposerVendorTypes &&
+          (relRoot ?? rel) &&
+          isComposerVendorPath(relRoot ?? rel, this.composerVendorPrefixes, "rename")),
+      );
+      if (packageChange) {
         this.markSelfNotified(absPath);
         this.onInvalidate();
         return true;
       }
-      // 显式写入通知仅跳过通用 VCS/依赖/IDE 目录，不因语言构建目录名（如 bin/build）吞掉明确写入的源码路径。
+      if (this.isResourceChange(relRoot ?? rel)) {
+        this.markSelfNotified(absPath);
+        this.onInvalidate();
+        return true;
+      }
       if (rel && isIgnoredWatchPath(rel, COMMON_IGNORED_DIRS)) continue;
       if (this.knownDirs?.has(normalizeWatchPath(absPath))) {
         this.onInvalidate();
         return true;
       }
-      if (isManifestPath(absPath) || this.isResourceChange(absPath)) {
+      if (isManifestPath(absPath)) {
         this.markSelfNotified(absPath);
         this.onInvalidate();
         return true;
@@ -299,79 +343,25 @@ export class SlotFileChangeTracker {
   }
 
   /** 返回 "restart" 表示结构敏感服务检测到已跟踪文件被删除或工作区发生目录级迁入/变更，调用方应在查询前重建连接。 */
-  async flush(
+  flush(
     connection: LanguageConnection,
     signal: AbortSignal,
     activeTargetUri?: string,
   ): Promise<"ok" | "restart"> {
-    // 根外安装不会产生本槽的监视事件，热查询前必须重新判断覆盖范围。
-    if (this.nodeModulesRoot && (await hasAncestorNodeModules(this.nodeModulesRoot, signal))) {
-      return "restart";
-    }
-    if (this.pendingDirChecks.size) {
-      const checks = [...this.pendingDirChecks.entries()];
-      this.pendingDirChecks.clear();
-      const probed = await Promise.all(
-        checks.map(async ([key, absPath]) => {
-          const info = await stat(absPath).catch(() => undefined);
-          if (!info) return { key, kind: "missing" as const, nonEmpty: false };
-          if (!info.isDirectory()) return { key, kind: "file" as const, nonEmpty: false };
-          const entries = await readdir(absPath).catch(() => []);
-          return { key, kind: "dir" as const, nonEmpty: entries.length > 0 };
-        }),
-      );
-      signal.throwIfAborted();
-      if (connection.failure) return "ok";
-      for (const item of probed) {
-        if (item.kind === "dir") {
-          this.knownDirs?.add(item.key);
-          if (item.nonEmpty) {
-            this.pendingChanges.clear();
-            return "restart";
-          }
-        } else if (item.kind === "missing" && this.knownDirsTruncated) {
-          this.pendingChanges.clear();
-          return "restart";
-        }
-      }
-    }
-    if (!this.pendingChanges.size) return "ok";
-    const snapshot = [...this.pendingChanges.entries()].map(([uri, item]) => ({
-      uri,
-      absPath: item.absPath,
-      seq: item.seq,
-    }));
-    const resolved = await Promise.all(
-      snapshot.map(async ({ uri, absPath }) => {
-        const exists = await stat(absPath).then(
-          (info) => info.isFile(),
-          () => false,
-        );
-        return { uri, exists, type: exists ? 2 : 3 };
-      }),
+    return flushPendingWatchUpdates(
+      {
+        server: this.server,
+        nodeModulesRoot: this.nodeModulesRoot,
+        pendingDirChecks: this.pendingDirChecks,
+        pendingChanges: this.pendingChanges,
+        knownDirs: this.knownDirs,
+        knownDirsTruncated: this.knownDirsTruncated,
+        knownFiles: this.knownFiles,
+      },
+      connection,
+      signal,
+      activeTargetUri,
     );
-    signal.throwIfAborted();
-    if (connection.failure) return "ok";
-    for (const { uri, seq } of snapshot) {
-      if (this.pendingChanges.get(uri)?.seq === seq) this.pendingChanges.delete(uri);
-    }
-    if (this.server.invalidateOnStructureChange && resolved.some((item) => !item.exists)) {
-      this.pendingChanges.clear();
-      return "restart";
-    }
-    // 无版本推送诊断服务（如 JDT LS）在紧随其后的 didOpen 已携带最新正文，跳过同文件 Changed 通知避免双推送竞态。
-    const changes = resolved
-      .filter(
-        (item) =>
-          !(
-            this.server.allowUnversionedPushDiagnostics &&
-            item.exists &&
-            item.uri === activeTargetUri
-          ),
-      )
-      .map(({ uri, type }) => ({ uri, type }));
-    if (changes.length) connection.notify("workspace/didChangeWatchedFiles", { changes });
-    return "ok";
   }
 
   stopWatcher() {
@@ -390,6 +380,9 @@ export class SlotFileChangeTracker {
     this.stopWatcher();
     this.pendingChanges.clear();
     this.pendingDirChecks.clear();
+    this.selfNotified.clear();
+    this.composerVendorPrefixes = [];
+    this.externalDependencyRisk = false;
     this.knownDirs = undefined;
     this.knownDirsTruncated = false;
     this.knownFiles = undefined;

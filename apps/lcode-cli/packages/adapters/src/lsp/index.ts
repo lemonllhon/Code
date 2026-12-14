@@ -92,7 +92,7 @@ export function createLspManager(
   const pendingResolutions = new Set<{
     root: string;
     trustedRoot: string | undefined;
-    invalidated: boolean;
+    invalidatedReason: undefined | "shell" | "explicit";
   }>();
   const matchesTargetRoot = (
     entry: { root: string; trustedRoot: string | undefined },
@@ -124,17 +124,27 @@ export function createLspManager(
     if (!server || !isAbsolute(request.workspaceRoot)) throw lspUnavailableError();
     const slotKey = server.slotId ?? server.id;
     const slotServer = slotServers.get(slotKey)!;
-    const pending = { root, trustedRoot, invalidated: false };
-    pendingResolutions.add(pending);
-    let serverRoot: string;
-    try {
-      serverRoot = slotServer.projectRootMode
-        ? await resolveServerProjectRoot(root, request.filePath, slotServer)
-        : root;
-    } finally {
-      pendingResolutions.delete(pending);
+    let serverRoot = root;
+    // 若仅在工程根解析期间收到并发非只读 Shell 的软失效，重算一次最新 serverRoot；显式失效或二次失效立即拒绝。
+    for (let rootAttempt = 0; ; rootAttempt++) {
+      options?.signal?.throwIfAborted();
+      const pending = {
+        root,
+        trustedRoot,
+        invalidatedReason: undefined as undefined | "shell" | "explicit",
+      };
+      pendingResolutions.add(pending);
+      try {
+        serverRoot = slotServer.projectRootMode
+          ? await resolveServerProjectRoot(root, request.filePath, slotServer)
+          : root;
+      } finally {
+        pendingResolutions.delete(pending);
+      }
+      if (!pending.invalidatedReason) break;
+      if (pending.invalidatedReason === "shell" && rootAttempt === 0) continue;
+      throw changed();
     }
-    if (pending.invalidated) throw changed();
     const key = JSON.stringify([
       request.workspaceIdentity?.trim() || root,
       root,
@@ -207,7 +217,12 @@ export function createLspManager(
       const root = workspaceRoot && resolve(workspaceRoot);
       const canonical = root && trustedRootFor?.(root);
       for (const pending of pendingResolutions) {
-        if (matchesTargetRoot(pending, root, canonical)) pending.invalidated = true;
+        if (matchesTargetRoot(pending, root, canonical)) {
+          pending.invalidatedReason =
+            pending.invalidatedReason === "explicit" || reason === "explicit"
+              ? "explicit"
+              : "shell";
+        }
       }
       for (const slot of slots.values()) {
         if (matchesTargetRoot(slot, root, canonical)) slot.invalidate(reason);
@@ -234,7 +249,7 @@ export function createLspManager(
               relativeWithinWatchRoot(pending.trustedRoot, abs) !== undefined);
           return inRoot && (invalidated || isManifestPath(abs));
         });
-        if (hitsPending) pending.invalidated = true;
+        if (hitsPending) pending.invalidatedReason = "explicit";
       }
     },
     async close() {

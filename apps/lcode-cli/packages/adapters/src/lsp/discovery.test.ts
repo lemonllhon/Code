@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, rm, mkdir, symlink, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -146,7 +146,10 @@ process.stdin.on("data", (chunk) => {
     position: { line: 0, character: 13 },
   });
   assert.deepEqual([...active].sort(), ["react", "typescript"]);
-  assert.equal((await import("node:fs/promises").then((f) => f.readFile(counterPath, "utf8"))).length, 1);
+  assert.equal(
+    (await import("node:fs/promises").then((f) => f.readFile(counterPath, "utf8"))).length,
+    1,
+  );
   await manager.close();
   assert.equal(active.size, 0);
 });
@@ -321,4 +324,54 @@ test("live LSP reads the user file on every admission and recovers after revocat
     await assert.rejects(query(), { code: "unavailable" });
     assert.equal(live.availableFor?.(root), false);
   }
+});
+
+test("discovery aligns junction aliases with canonical trustedRoots and rejects redirected untrusted targets", async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-junction-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const trustedDir = join(base, "trusted");
+  const untrustedDir = join(base, "untrusted");
+  const alias = join(base, "alias");
+  await mkdir(trustedDir);
+  await mkdir(untrustedDir);
+  await symlink(trustedDir, alias, "junction");
+  const configPath = join(base, "config.json");
+  const entry = join(base, "server.js");
+  await writeFile(entry, 'throw Error("discovery only")');
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      lsp: {
+        enabled: true,
+        trustedRoots: [trustedDir],
+        servers: [
+          {
+            id: "test",
+            command: process.execPath,
+            args: [entry],
+            extensions: { ".ts": "typescript" },
+          },
+        ],
+      },
+    }),
+  );
+  const manager = await loadUserLsp({ configPath });
+  assert.ok(manager);
+  t.after(() => manager.close());
+  // 经目录联接打开已授权的规范根，availableFor 与 extensionsFor 均应命中授权
+  assert.equal(manager.availableFor?.(alias), true);
+  assert.deepEqual(manager.extensionsFor(alias), [".ts"]);
+  // 联接改向未授权目录后，实时 realpath 校验必须立刻拒绝
+  await rm(alias, { recursive: true, force: true });
+  await symlink(untrustedDir, alias, "junction");
+  assert.equal(manager.availableFor?.(alias), false);
+  await assert.rejects(
+    manager.query({
+      operation: "hover",
+      workspaceRoot: alias,
+      filePath: "a.ts",
+      position: { line: 0, character: 0 },
+    }),
+    { code: "permission_denied" },
+  );
 });

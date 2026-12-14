@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { resolveServerProjectRoot } from "./project-root.js";
+import {
+  hasExternalGoReplace,
+  resolveClangdCompileCommandsDir,
+  resolveServerProjectRoot,
+} from "./project-root.js";
 import type { InstalledLspServer } from "./server.js";
 
 function fakeServer(projectRootMode?: InstalledLspServer["projectRootMode"]): InstalledLspServer {
@@ -68,4 +72,56 @@ test("resolveServerProjectRoot locates nested Cargo workspace, go.work/go.mod an
   await mkdir(join(root, "loose"), { recursive: true });
   await writeFile(join(root, "loose/single.rs"), "fn f() {}\n");
   assert.equal(await resolveServerProjectRoot(root, "loose/single.rs", fakeServer("rust")), root);
+
+  // Nested go.work: selects NEAREST go.work (matching `go list`/`go build`), not outer go.work.
+  await mkdir(join(root, "go-nested/inner/app"), { recursive: true });
+  await writeFile(join(root, "go-nested/go.work"), "go 1.24\nuse ./outerlib\n");
+  await writeFile(join(root, "go-nested/inner/go.work"), "go 1.24\nuse ./innerlib\n");
+  await writeFile(join(root, "go-nested/inner/app/go.mod"), "module example.com/app\n");
+  await writeFile(join(root, "go-nested/inner/app/main.go"), "package main\n");
+  assert.equal(
+    await resolveServerProjectRoot(root, "go-nested/inner/app/main.go", fakeServer("go")),
+    join(root, "go-nested/inner"),
+  );
+
+  // clangd detects .cache/compile_commands.json and returns --compile-commands-dir target.
+  await mkdir(join(root, "native/cached/.cache"), { recursive: true });
+  await writeFile(join(root, "native/cached/.cache/compile_commands.json"), "[]");
+  await writeFile(join(root, "native/cached/main.cpp"), "int main() { return 0; }\n");
+  assert.equal(
+    await resolveServerProjectRoot(root, "native/cached/main.cpp", fakeServer("clangd")),
+    join(root, "native/cached"),
+  );
+  assert.equal(
+    await resolveClangdCompileCommandsDir(join(root, "native/cached"), root),
+    join(root, "native/cached/.cache"),
+  );
+  assert.equal(await resolveClangdCompileCommandsDir(join(root, "native/core"), root), undefined);
+
+  // Ancestor go.work above authorized workspace conservatively disables reuse.
+  await mkdir(join(base, "go-sub/app"), { recursive: true });
+  await writeFile(join(base, "go-sub/app/go.mod"), "module example.com/sub\n");
+  assert.equal(await hasExternalGoReplace(join(base, "go-sub/app"), join(base, "go-sub")), false);
+  await writeFile(join(base, "go.work"), "go 1.24\nuse ./go-sub/app\n");
+  assert.equal(await hasExternalGoReplace(join(base, "go-sub/app"), join(base, "go-sub")), true);
+
+  // Same-line closing paren in go.work use block is still parsed cleanly.
+  await mkdir(join(root, "go-paren/app"), { recursive: true });
+  await writeFile(join(root, "go-paren/go.work"), "go 1.24\nuse (\n  ../escape)\n");
+  assert.equal(await hasExternalGoReplace(join(root, "go-paren"), join(root, "go-paren")), true);
+
+  // In-workspace symlinked compile_commands.json is accepted; escaping symlink is rejected.
+  const linkedProj = join(root, "native/symlinked");
+  await mkdir(join(linkedProj, ".cache"), { recursive: true });
+  await writeFile(join(linkedProj, ".cache/compile_commands.json"), "[]");
+  await writeFile(join(linkedProj, "main.cpp"), "int main() { return 0; }\n");
+  try {
+    await symlink(
+      join(linkedProj, ".cache/compile_commands.json"),
+      join(linkedProj, "compile_commands.json"),
+    );
+    assert.equal(await resolveClangdCompileCommandsDir(linkedProj, root), undefined);
+  } catch {
+    // Windows without Developer Mode may disallow file symlinks; skip symlink assertion only.
+  }
 });

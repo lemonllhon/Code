@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -778,6 +778,156 @@ test("concurrent shell soft-invalidation still rejects when target file mutated 
       events.filter((e) => e === "initialize").length,
       1,
       "explicit invalidation must short-circuit queued single query before spawning a server",
+    );
+  }
+});
+
+test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation during disconnect, and handles reuse:false batch teardown", async (t) => {
+  // 1. Shell 新建嵌套 go.work 改变了工程根时，软重试必须拒绝 source_changed 而非在旧 serverRoot 上盲目重试。
+  {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-rootdrift-")));
+    const subDir = join(root, "sub");
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(subDir, "main.go");
+    await mkdir(subDir, { recursive: true });
+    await Promise.all([
+      writeFile(entry, gatedFixture),
+      writeFile(join(root, "go.mod"), "module example.test/root\n"),
+      writeFile(filePath, "package main\nfunc alpha() {}\n"),
+      writeFile(join(root, "gate"), "1"),
+    ]);
+    const manager = createLspManager([
+      {
+        id: "fake-go",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".go": "go" },
+        projectRootMode: "go",
+        reuse: true,
+      },
+    ]);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const q = manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "goToDefinition",
+      position: { line: 1, character: 5 },
+    });
+    await waitForFile(join(root, "entered"));
+    await rm(join(root, "gate"), { force: true });
+    // Shell 未改 main.go，但新建了 sub/go.work 改变了应命中的 serverRoot
+    await writeFile(join(subDir, "go.work"), "go 1.22\nuse .\n");
+    manager.invalidate(root, "shell");
+    await writeFile(join(root, "release"), "1");
+    await assert.rejects(q, { code: "source_changed" });
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(
+      events.filter((e) => e === "initialize").length,
+      1,
+      "serverRoot drift must abort before spawning a cold server at the stale root",
+    );
+  }
+
+  // 2. reuse: false 的批查在退出窗口收到并发非只读 Shell 软失效时，应与单查一致安全重试一次。
+  {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-batch-once-")));
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(root, "sample.ts");
+    await Promise.all([
+      writeFile(entry, gatedFixture),
+      writeFile(filePath, "export const alpha = 1;\n"),
+      writeFile(join(root, "gate"), "1"),
+    ]);
+    const manager = createLspManager([
+      {
+        id: "fake-once",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+        reuse: false,
+      },
+    ]);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    let metaCount = 0;
+    const batch = manager.queryBatch!(
+      {
+        workspaceRoot: root,
+        filePath,
+        items: [
+          { operation: "goToDefinition", position: { line: 0, character: 13 } },
+          { operation: "findReferences", position: { line: 0, character: 13 } },
+        ],
+      },
+      { onMeta: () => metaCount++ },
+    );
+    await waitForFile(join(root, "entered"));
+    await rm(join(root, "gate"), { force: true });
+    manager.invalidate(root, "shell");
+    await writeFile(join(root, "release"), "1");
+    const outcomes = await batch;
+    assert.equal(outcomes.length, 2);
+    assert.equal(outcomes[0]?.ok, true);
+    assert.equal(outcomes[1]?.ok, true);
+    assert.equal(metaCount, 1);
+  }
+
+  // 3. 软失效触发 disconnect 期间若插入显式失效，必须拒绝且不得冷启动新服务或误发 onMeta。
+  {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-explicit-race-")));
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(root, "sample.ts");
+    const slowShutdownFixture = gatedFixture.replace(
+      "  } else if (method === 'shutdown') {\n    send({ id, result: null });",
+      "  } else if (method === 'shutdown') {\n    fs.writeFileSync(path.join(process.cwd(), 'shutting'), '1');\n    setTimeout(() => send({ id, result: null }), 120);",
+    );
+    await Promise.all([
+      writeFile(entry, slowShutdownFixture),
+      writeFile(filePath, "export const alpha = 1;\n"),
+      writeFile(join(root, "gate"), "1"),
+    ]);
+    const manager = createLspManager([
+      {
+        id: "fake-ts",
+        command: process.execPath,
+        args: [entry],
+        extensions: { ".ts": "typescript" },
+        reuse: true,
+      },
+    ]);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    let metaCount = 0;
+    const q = manager.query(
+      {
+        workspaceRoot: root,
+        filePath,
+        operation: "goToDefinition",
+        position: { line: 0, character: 13 },
+      },
+      { onMeta: () => metaCount++ },
+    );
+    await waitForFile(join(root, "entered"));
+    await rm(join(root, "gate"), { force: true });
+    manager.invalidate(root, "shell");
+    await writeFile(join(root, "release"), "1");
+    await waitForFile(join(root, "shutting"));
+    manager.invalidate(root, "explicit");
+    await assert.rejects(q, { code: "source_changed" });
+    assert.equal(metaCount, 0, "explicit invalidation during disconnect must never emit onMeta");
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(
+      events.filter((e) => e === "initialize").length,
+      1,
+      "explicit invalidation during disconnect must not spawn a second cold server",
     );
   }
 });

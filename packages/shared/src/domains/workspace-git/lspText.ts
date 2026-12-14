@@ -1,225 +1,114 @@
-const PATH_PROSE_STOPWORDS = /* @__PURE__ */ new Set([
-  "and",
-  "or",
-  "uses",
-  "from",
-  "in",
-  "to",
-  "at",
-  "by",
-  "for",
-  "of",
-  "with",
-  "is",
-  "are",
-  "was",
-  "were",
-  "has",
-  "have",
-  "not",
-  "but",
-  "on",
-  "as",
-  "imports",
-  "requires",
-  "exports",
-  "found",
-  "missing",
-  "cannot",
-  "see",
-]);
+import {
+  CJK_CHAR_RE,
+  FILE_EXT_RE,
+  findMatchingQuoteEnd,
+  scanFilesystemPath,
+  scanGenericUri,
+} from "./lspPathScan.js";
 
-const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const FULLWIDTH_PUNCT_RE = /[\u3000-\u303F\uFF00-\uFFEF]/u;
-const FILE_EXT_RE = /\.[a-z][a-z0-9]{0,7}$/iu;
+const QUOTED_PROSE_AFTER_EXT_RE =
+  /\.[a-z][a-z0-9+_#-]{0,11}\s+(?:is|are|was|were|uses|from|in|not|cannot|failed|missing|error|expected|found|at|on|and|or)\b/iu;
 
-function isPathStopChar(ch: string): boolean {
-  return (
-    ch <= " " ||
-    ch === '"' ||
-    ch === "'" ||
-    ch === "`" ||
-    ch === "<" ||
-    ch === ">" ||
-    ch === "(" ||
-    ch === ")" ||
-    ch === "[" ||
-    ch === "]" ||
-    ch === "{" ||
-    ch === "}" ||
-    ch === "," ||
-    ch === ";" ||
-    ch === "/" ||
-    ch === "\\" ||
-    FULLWIDTH_PUNCT_RE.test(ch)
-  );
-}
+const OPEN_QUOTE_DELIMITERS = "\"'`<";
 
-function scanBalancedGroup(text: string, start: number, openCh: string, closeCh: string): number {
-  let depth = 0;
-  let i = start;
-  while (i < text.length) {
-    const ch = text[i]!;
-    if (ch === openCh) {
-      depth++;
-      i++;
-      continue;
-    }
-    if (ch === closeCh) {
-      depth--;
-      i++;
-      if (depth === 0) return i > start + 2 ? i : start;
-      continue;
-    }
-    if (isPathStopChar(ch)) return start;
-    i++;
-  }
-  return start;
-}
-
-/** 从段起点扫描一个路径原子（允许内部平衡 `(x86)` 与 `[group]`/`[[...slug]]`，不吞噬外层闭合括号或紧随扩展名后的中文正文）。 */
-function scanPathToken(text: string, start: number): number {
-  let i = start;
-  while (i < text.length) {
-    const ch = text[i]!;
-    if (ch === "(") {
-      const closed = scanBalancedGroup(text, i, "(", ")");
-      if (closed > i) {
-        i = closed;
-        continue;
-      }
-      break;
-    }
-    if (ch === "[") {
-      const closed = scanBalancedGroup(text, i, "[", "]");
-      if (closed > i) {
-        i = closed;
-        continue;
-      }
-      break;
-    }
-    if (isPathStopChar(ch)) break;
-    // 若当前段已形成 `.ts` 等文件扩展名且紧跟汉字（如 `/home/a.ts的错误`），在汉字前停止以保留中文下文。
-    if (CJK_CHAR_RE.test(ch) && FILE_EXT_RE.test(text.slice(start, i))) break;
-    i++;
-  }
-  return i;
-}
-
-/**
- * 扫描文件系统绝对路径主体：
- * - 允许目录名含空格（直达下一 `/` 或 `\`，如 `Program Files (x86)/`、`project name/`）；
- * - 允许末级文件名含有限非停用词空格并闭合于文件扩展名（如 `/tmp/my secret document.txt`）；
- * - 绝不跨空格吞噬后续英文正文、`@scope/pkg` 或 `./relative`。
- */
-function scanFilesystemPath(text: string, start: number): { end: number; sawSlash: boolean } {
-  let pos = start;
-  let lastEnd = start;
-  let sawSlash = false;
-  while (pos < text.length) {
-    const tokenEnd = scanPathToken(text, pos);
-    if (tokenEnd === pos) break;
-    const segment = text.slice(pos, tokenEnd);
-    pos = tokenEnd;
-    lastEnd = pos;
-    if (pos < text.length && (text[pos] === "/" || text[pos] === "\\")) {
-      sawSlash = true;
-      pos++;
-      lastEnd = pos;
-      continue;
-    }
-    if (pos < text.length && text[pos] === " " && !FILE_EXT_RE.test(segment)) {
-      let probe = pos;
-      let bridged = false;
-      let hasProseWord = false;
-      for (let words = 0; words < 5 && probe < text.length && text[probe] === " "; words++) {
-        const nextStart = probe + 1;
-        const first = text[nextStart];
-        if (!first || first === "@" || first === "." || first === "-") break;
-        const nextEnd = scanPathToken(text, nextStart);
-        if (nextEnd === nextStart) break;
-        const word = text.slice(nextStart, nextEnd);
-        // Research and Development/ 等目录中也有停用词。延后判断，只有后续分隔符
-        // 证实目录边界时才跨过停用词，不把 "in editor.ts" 等正文并入文件名。
-        if (PATH_PROSE_STOPWORDS.has(word.toLowerCase())) hasProseWord = true;
-        probe = nextEnd;
-        if (probe < text.length && (text[probe] === "/" || text[probe] === "\\")) {
-          sawSlash = true;
-          pos = probe + 1;
-          lastEnd = pos;
-          bridged = true;
-          break;
-        }
-        if (FILE_EXT_RE.test(word)) {
-          if (hasProseWord) break;
-          pos = probe;
-          lastEnd = pos;
-          bridged = true;
-          break;
-        }
-      }
-      if (bridged) continue;
-    }
-    break;
-  }
-  return { end: lastEnd, sawSlash };
-}
-
-/** 仅脱敏绝对路径、UNC 路径与带协议 URI 片段，保留相对路径、scoped 包名、XML/JSX 闭合标签、普通中文斜杠词与后续正文。 */
+/** 仅脱敏绝对路径、UNC/根相对路径、波浪号路径、编译器路径标志与 URI，保留相对路径、注释、XML 闭合标签与中文并列词。 */
 export function redactLspDiagnosticText(
   value: string,
   isLabel = false,
 ): { text: string; redacted: boolean } {
-  // 根因：此前 `(?<![\p{L}...])` 将中文字符视为标识符前缀导致 `找不到/home/...` 漏检，`[`/`]` 终止符截断 `[group]`，且未桥接多词空格文件名。
-  // 修复依据：仅排除 ASCII 标识符/包名前缀字符；中文紧邻 `/` 时要求具备多段斜杠或文件扩展名以保留 `输入/输出`；支持平衡 `[...]` 与末级带后缀空格文件名。
+  // 根因：此前未覆盖 file:/ 与含空格/括号的 file://、编译器 -I/-L/-F/-isystem、~user/、Windows 根相对路径、
+  // 引号内无后缀多词路径、O'Brien/{tenant}/node.js projects/ 等特殊字符及中文无后缀多段路径，且误伤 `//comment`。
+  // 修复依据：统一按上下文边界（引号定界 + 标志前缀 + URI/文件系统扫描）解析并在 POSIX 分支排除 `//` 前缀。
   const startPattern =
-    /(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\\\[^\s"'`<>()[\]{},;/\\]+[/\\]|(?<![A-Za-z0-9_@.-])[a-z]:[/\\]|(?<![A-Za-z0-9_@.-])\/(?![/*\s"'`<>()[\]{}])/giu;
+    /(?<=^|[\s"'`(=,;])(-(?:I|L|F|isystem|iquote|idirafter))(?=[a-z]:[/\\]|\/|~(?:[A-Za-z0-9._-]{1,32})?[/\\]|\\\\)|(?:jar:)?file:\/(?:\/\/?)?|(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\{2,4}[^\s"'`<>()[\]{},;/\\]+[/\\]+|(?<![A-Za-z0-9_@.-])~(?:[A-Za-z0-9._-]{1,32})?[/\\]+|(?<![A-Za-z0-9_@.-])[a-z]:[/\\]+|(?<![A-Za-z0-9_@./-])\/(?![/*\s"'`<>()[\]{}])|(?<![A-Za-z0-9_@.\\-])\\(?![\s"'`<>()[\]{},;/\\])/giu;
   let cursor = 0;
   let out = "";
   let redacted = false;
   for (let match = startPattern.exec(value); match; match = startPattern.exec(value)) {
     const matchStart = match.index;
-    const prefix = match[0];
-    let end = matchStart + prefix.length;
-    if (prefix.includes("://")) {
-      while (
-        end < value.length &&
-        !/[\s"'`<>()[\]{}]/u.test(value[end]!) &&
-        !FULLWIDTH_PUNCT_RE.test(value[end]!)
-      ) {
-        end++;
-      }
+    const flagPrefix = match[1] ?? "";
+    const pathStart = matchStart + flagPrefix.length;
+    const prefix = flagPrefix ? "" : match[0];
+    const openQuote =
+      matchStart > 0 && OPEN_QUOTE_DELIMITERS.includes(value[matchStart - 1]!)
+        ? value[matchStart - 1]!
+        : undefined;
+    const isFileUri = /^(?:jar:)?file:\//iu.test(prefix);
+    const isGenericUri = !isFileUri && prefix.includes("://");
+    let end = matchStart + match[0].length;
+    if (flagPrefix) {
+      const rest = value.slice(pathStart);
+      const subPrefix =
+        /^(?:\\{2,4}[^\s"'`<>()[\]{},;/\\]+[/\\]+|~(?:[A-Za-z0-9._-]{1,32})?[/\\]+|[a-z]:[/\\]+|\/+)/iu.exec(
+          rest,
+        )?.[0] ?? "";
+      end = pathStart + subPrefix.length;
+    }
+
+    const quoteClose =
+      openQuote !== undefined ? findMatchingQuoteEnd(value, pathStart, openQuote) : -1;
+    const insideQuote = quoteClose > pathStart ? value.slice(pathStart, quoteClose) : undefined;
+    const isXmlCloseTag =
+      openQuote === "<" &&
+      prefix === "/" &&
+      insideQuote !== undefined &&
+      !/[/\\]/u.test(insideQuote.slice(1)) &&
+      !FILE_EXT_RE.test(insideQuote.slice(1));
+    if (isXmlCloseTag) {
+      startPattern.lastIndex = matchStart + 1;
+      continue;
+    }
+
+    const useQuotedSpan =
+      insideQuote !== undefined &&
+      !insideQuote.includes(": ") &&
+      !QUOTED_PROSE_AFTER_EXT_RE.test(insideQuote) &&
+      (prefix !== "\\" ||
+        (insideQuote.slice(1).includes("\\") &&
+          (insideQuote.slice(1).split("\\")[0]?.length ?? 0) >= 2));
+
+    if (useQuotedSpan) {
+      end = quoteClose;
+    } else if (isGenericUri) {
+      end = scanGenericUri(value, end);
     } else {
-      const scanned = scanFilesystemPath(value, end);
+      const scanned = scanFilesystemPath(value, end, openQuote);
       end = scanned.end;
+      if (prefix === "\\") {
+        const firstSeg = scanned.segments[0] ?? "";
+        if (scanned.slashCount === 0 || firstSeg.length < 2) {
+          startPattern.lastIndex = matchStart + 1;
+          continue;
+        }
+      }
       if (prefix === "/" && matchStart > 0) {
         const prev = value[matchStart - 1]!;
-        // `<` 后单段 `/tag` 为 XML/JSX 闭合标签（如 `</summary>`）；汉字后单段无扩展名 `/词` 为中文并列词（如 `输入/输出`）。
-        if (prev === "<" && !scanned.sawSlash) {
+        if (prev === "<" && scanned.slashCount === 0) {
           startPattern.lastIndex = matchStart + 1;
           continue;
         }
-        // 全中文目录不具备 ASCII 前缀，末段文件扩展名仍可消歧；不能仅因
-        // 并列词中出现第二个斜杠就把“输入/输出与启用/禁用”当成路径。
-        if (
-          CJK_CHAR_RE.test(prev) &&
-          !FILE_EXT_RE.test(value.slice(matchStart + 1, end).replace(/\.$/u, "")) &&
-          (!scanned.sawSlash || !/[A-Za-z0-9_.-]/u.test(value[matchStart + 1] ?? ""))
-        ) {
-          startPattern.lastIndex = matchStart + 1;
-          continue;
+        if (CJK_CHAR_RE.test(prev)) {
+          const hasExt = FILE_EXT_RE.test(value.slice(matchStart + 1, end).replace(/\.$/u, ""));
+          const asciiMultiSeg =
+            scanned.slashCount >= 1 && /[A-Za-z0-9_.-]/u.test(value[matchStart + 1] ?? "");
+          const cjkMultiDir =
+            scanned.slashCount >= 2 &&
+            scanned.segments.length >= 3 &&
+            scanned.segments.slice(0, 2).every((seg) => seg.length >= 2);
+          if (!hasExt && !asciiMultiSeg && !cjkMultiDir) {
+            startPattern.lastIndex = matchStart + 1;
+            continue;
+          }
         }
       }
     }
-    while (
-      end > matchStart + prefix.length + 1 &&
-      value[end - 1] === "." &&
-      !/[/\\.]/u.test(value[end - 2]!)
-    ) {
-      end--;
+    if (!useQuotedSpan) {
+      while (end > pathStart + 1 && value[end - 1] === "." && !/[/\\.]/u.test(value[end - 2]!)) {
+        end--;
+      }
     }
     if (isLabel) return { text: "[path redacted]", redacted: true };
-    out += value.slice(cursor, matchStart) + "[path redacted]";
+    out += value.slice(cursor, matchStart) + flagPrefix + "[path redacted]";
     cursor = end;
     redacted = true;
     startPattern.lastIndex = end;

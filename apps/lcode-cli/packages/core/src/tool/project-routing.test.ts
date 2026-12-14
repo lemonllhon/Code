@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   buildRemoteWorkspaceIdentity,
   encodeProjectNativeValue,
@@ -648,6 +649,7 @@ test("project routing exposes queryBatch only when target advertises supportsBat
           : { version: 1, extensions: [".ts"] };
       }
       assert.equal(operation.method, "queryBatch");
+      const reqItems = (operation.args[0] as { items: unknown[] }).items;
       return [
         {
           ok: true,
@@ -661,7 +663,7 @@ test("project routing exposes queryBatch only when target advertises supportsBat
           },
         },
         { ok: false, code: "unsupported_operation" },
-      ];
+      ].slice(0, reqItems.length);
     },
   });
 
@@ -706,26 +708,27 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
   let targetVersion: "6.4.4" | "6.4.5" | "6.4.6" | "6.4.7" = "6.4.4";
   const seenLspPayloads: unknown[] = [];
   const capArgsLog: unknown[][] = [];
-  const fileLines = ["let uniqueSym = 1;", "foo.foo;", "  foo.foo;"];
+  let binaryReadCount = 0;
+  let fileBytes = Buffer.from("let uniqueSym = 1;\nfoo.foo;\n  foo.foo;", "utf8");
+  let serverHashOverride: string | undefined;
+  const currentTextHash = () =>
+    serverHashOverride ??
+    createHash("sha256")
+      .update(new TextDecoder("utf-8", { fatal: true }).decode(fileBytes))
+      .digest("hex");
   const routing = createProjectToolRouting({
     ownerId: "lsp-compat",
     snapshot: () => snapshot,
     call: async ({ operation }) => {
-      if (operation.port === "filesystem" && operation.method === "readTextFileRange") {
-        const req = operation.args[0] as { offsetLine?: number; limitLines?: number; path: string };
-        const offset = req.offsetLine ?? 0;
-        const slice = fileLines.slice(offset, offset + (req.limitLines ?? 1));
-        return {
+      if (operation.port === "filesystem" && operation.method === "readBinaryFile") {
+        binaryReadCount++;
+        const req = operation.args[0] as { path: string };
+        return encodeProjectNativeValue({
           path: req.path,
-          content: slice.join("\n"),
-          encoding: "utf8",
-          bytesRead: 16,
-          sizeBytes: 32,
-          truncated: false,
-          startLine: offset + 1,
-          lineCount: slice.length,
-          totalLines: fileLines.length,
-        };
+          content: new Uint8Array(fileBytes),
+          bytesRead: fileBytes.length,
+          sizeBytes: fileBytes.length,
+        });
       }
       if (operation.method === "capabilities") {
         capArgsLog.push(operation.args);
@@ -761,6 +764,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
           throw new Error('Unrecognized key: "explicitCharacter"');
         }
       }
+      const withHash = payload.includeSourceHash === true ? { sourceHash: currentTextHash() } : {};
       if (operation.method === "queryBatch") {
         const items = payload.items as Array<unknown>;
         return items.map(() => ({
@@ -771,6 +775,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
             hover: { text: "ok" },
             truncated: false,
             omitted: 0,
+            ...withHash,
           },
         }));
       }
@@ -780,11 +785,12 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
         hover: { text: "ok" },
         truncated: false,
         omitted: 0,
+        ...withHash,
       };
     },
   });
 
-  // 1. Current client -> 6.4.4 target: falls back from [{ negotiate: true }] to [], strips explicitCharacter, resolves unique symbol, and rejects foo.foo
+  // 1. Current client -> 6.4.4 target: falls back from [{ negotiate: true }] to [], strips explicitCharacter, resolves unique symbol, strips unsolicited sourceHash, and rejects foo.foo
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
   assert.ok(capArgsLog.some((args) => args.length === 1));
   assert.ok(capArgsLog.some((args) => args.length === 0));
@@ -799,11 +805,61 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
     explicitCharacter: false,
   });
   assert.equal(singleRes.status, "ok");
+  assert.equal(singleRes.sourceHash, undefined, "unsolicited sourceHash must be stripped");
+  assert.equal((seenLspPayloads[0] as { includeSourceHash?: boolean }).includeSourceHash, true);
   assert.equal("explicitCharacter" in (seenLspPayloads[0] as Record<string, unknown>), false);
   assert.deepEqual((seenLspPayloads[0] as { position: unknown }).position, {
     line: 0,
     character: 4,
   });
+
+  // UTF-8 BOM + standalone CR line endings must compute exact line/column matching documents.ts
+  fileBytes = Buffer.concat([
+    Buffer.from([0xef, 0xbb, 0xbf]),
+    Buffer.from("let bomSym = 1;\rlet crSym = 2;", "utf8"),
+  ]);
+  const bomRes = await port644.query({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    operation: "hover",
+    position: { line: 0, character: 0 },
+    symbolName: "bomSym",
+    explicitCharacter: false,
+  });
+  assert.equal(bomRes.status, "ok");
+  assert.deepEqual((seenLspPayloads.at(-1) as { position: unknown }).position, {
+    line: 0,
+    character: 4,
+  });
+  const crRes = await port644.query({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    operation: "hover",
+    position: { line: 1, character: 0 },
+    symbolName: "crSym",
+    explicitCharacter: false,
+  });
+  assert.equal(crRes.status, "ok");
+  assert.deepEqual((seenLspPayloads.at(-1) as { position: unknown }).position, {
+    line: 1,
+    character: 4,
+  });
+
+  // T1 -> T2 snapshot mismatch between client disambiguation and remote LSP query MUST reject source_changed
+  serverHashOverride = "0".repeat(64);
+  await assert.rejects(
+    port644.query({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      operation: "hover",
+      position: { line: 0, character: 0 },
+      symbolName: "bomSym",
+      explicitCharacter: false,
+    }),
+    { code: "source_changed" },
+  );
+  serverHashOverride = undefined;
+  fileBytes = Buffer.from("let uniqueSym = 1;\nfoo.foo;\n  foo.foo;", "utf8");
 
   // Line-start foo.foo without explicit column on 6.4.4 MUST reject with invalid_position
   await assert.rejects(
@@ -819,7 +875,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
   );
 
   // 2. Current client -> 6.4.5 target: line-start foo.foo without column MUST also reject instead of silently picking first foo,
-  // and secondary batch item failure is isolated without aborting valid primary item!
+  // and multi-line batch shares ONE atomic readBinaryFile snapshot + enforces sourceHash match!
   targetVersion = "6.4.5";
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
   const port645 = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
@@ -834,6 +890,7 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
     }),
     { code: "invalid_position" },
   );
+  const readsBeforeBatch = binaryReadCount;
   const mixedBatch = await port645.queryBatch!({
     workspaceRoot: "/app",
     filePath: "/app/a.ts",
@@ -852,9 +909,34 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
       },
     ],
   });
+  assert.equal(
+    binaryReadCount - readsBeforeBatch,
+    1,
+    "multi-item legacy batch must share a single atomic readBinaryFile snapshot",
+  );
   assert.equal(mixedBatch.length, 2);
   assert.equal(mixedBatch[0]!.ok, true);
+  assert.equal(mixedBatch[0]!.ok ? mixedBatch[0]!.result.sourceHash : "x", undefined);
   assert.deepEqual(mixedBatch[1], { ok: false, code: "invalid_position" });
+
+  // Batch snapshot mismatch must also reject source_changed
+  serverHashOverride = "f".repeat(64);
+  await assert.rejects(
+    port645.queryBatch!({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      items: [
+        {
+          operation: "hover",
+          position: { line: 0, character: 0 },
+          symbolName: "uniqueSym",
+          explicitCharacter: false,
+        },
+      ],
+    }),
+    { code: "source_changed" },
+  );
+  serverHashOverride = undefined;
 
   // 3. 6.4.6 目标只接受无参探测但会返回扩展标志；6.4.7+ 支持协商和未来未知位。
   for (const nextVer of ["6.4.6", "6.4.7"] as const) {

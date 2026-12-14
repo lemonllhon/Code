@@ -59,7 +59,11 @@ export async function cargoManifestPath(root: string, manifest: string) {
   }
 }
 
-export async function listCargoManifests(root: string, onError?: (error: unknown) => void) {
+export async function listCargoManifests(
+  root: string,
+  onError?: (error: unknown) => void,
+  signal?: AbortSignal,
+) {
   const result: string[] = [];
   let inspected = 0;
   function report(error: unknown) {
@@ -67,12 +71,14 @@ export async function listCargoManifests(root: string, onError?: (error: unknown
     if (!onError) throw error;
     onError(error);
   }
+  if (signal?.aborted) return result;
   try {
     if ((await realpath(root)) !== root) return result;
   } catch (error) {
     report(error);
     return result;
   }
+  if (signal?.aborted) return result;
   try {
     if (await cargoManifestPath(root, "Cargo.toml")) result.push("Cargo.toml");
   } catch (error) {
@@ -81,12 +87,14 @@ export async function listCargoManifests(root: string, onError?: (error: unknown
   // 广度优先扫描最多三级普通子目录（覆盖 crates/foo/Cargo.toml、apps/app/src-tauri/Cargo.toml）。
   const queue: Array<{ rel: string; depth: number }> = [{ rel: "", depth: 0 }];
   for (const current of queue) {
-    if (result.length >= manifestLimit || inspected >= maxInspectedEntries) break;
+    if (signal?.aborted || result.length >= manifestLimit || inspected >= maxInspectedEntries) {
+      break;
+    }
     const abs = current.rel ? join(root, current.rel) : root;
     const entries: string[] = [];
     try {
       for await (const entry of await opendir(abs)) {
-        if (++inspected > maxInspectedEntries) break;
+        if (signal?.aborted || ++inspected > maxInspectedEntries) break;
         if (!entry.isDirectory() || !isValidFolderSegment(entry.name)) continue;
         entries.push(entry.name);
       }
@@ -95,7 +103,7 @@ export async function listCargoManifests(root: string, onError?: (error: unknown
     }
     entries.sort();
     for (const name of entries) {
-      if (result.length >= manifestLimit) break;
+      if (signal?.aborted || result.length >= manifestLimit) break;
       const relDir = current.rel ? `${current.rel}/${name}` : name;
       const nextDepth = current.depth + 1;
       const manifest = `${relDir}/Cargo.toml`;
@@ -130,10 +138,12 @@ export async function prepareCargo(
   root: string,
   source: NodeJS.ProcessEnv = process.env,
   timeoutMs = 120_000,
+  signal?: AbortSignal,
 ) {
   let executable: string | undefined;
   const paths = new Set<string>();
   for (const entry of (source.PATH ?? source.Path ?? "").split(delimiter)) {
+    if (signal?.aborted) return;
     if (!isAbsolute(entry) || !outside(root, entry)) continue;
     if (process.platform === "win32" && entry[1] !== ":") continue;
     const dir = await realpath(entry).catch(() => undefined);

@@ -3,6 +3,7 @@ import { access, readFile, readdir, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { InstalledLspServer } from "./server.js";
+import { resolveClangdCompileCommandsDir } from "./project-root.js";
 import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const target = `${process.platform}-${process.arch}`;
@@ -100,7 +101,8 @@ export async function nativeServers(
       command: join(root, "phpantom", "phpantom_lsp" + suffix),
       args: [],
       extensions: { ".php": "php", ".phtml": "php" },
-      watchIgnoredDirs: ["vendor"],
+      // 按 Composer 根/清单精确区分 vendor 依赖目录（触发失效）与普通业务目录如 src/vendor/（正常热同步）。
+      watchComposerVendorTypes: true,
     },
     {
       id: "gopls",
@@ -130,6 +132,20 @@ export async function nativeServers(
       command: join(root, "clangd", "bin", "clangd" + suffix),
       // 关闭后台索引时头文件查询只会返回自身声明。保留编译数据库索引，限制并行度。
       args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
+      prepare: async (serverRoot) => {
+        const baseArgs = [
+          "-j=2",
+          "--background-index",
+          "--enable-config=false",
+          "--clang-tidy=false",
+        ];
+        // 当编译数据库位于 .cache/compile_commands.json 且关闭 .clangd 配置时，显式透传 --compile-commands-dir 保持与工程根探测一致。
+        const dbDir = await resolveClangdCompileCommandsDir(serverRoot);
+        return {
+          args: dbDir ? [...baseArgs, `--compile-commands-dir=${dbDir}`] : baseArgs,
+          cleanup: async () => {},
+        };
+      },
       heavy: true,
       projectRootMode: "clangd",
       workspaceIncompleteOps: "cross_file",
@@ -175,8 +191,13 @@ export async function nativeServers(
       const reuse = target === "win32-x64";
       if (server.id === "clangd" && reuse) {
         // clangd 不会在下一次 didOpen 前可靠重读编译数据库；配置和源码变化都须重建，
-        // 但其后台索引写入 .cache/clangd 不应使正在运行的查询失效。
-        return { ...server, reuse, watchMode: "invalidate" as const, watchIgnoredDirs: [".cache"] };
+        // 仅锚定排除工程根下的 .cache/clangd 后台索引目录，避免误忽略 .cache/compile_commands.json 或 .cache/ 子工程。
+        return {
+          ...server,
+          reuse,
+          watchMode: "invalidate" as const,
+          watchIgnoredPaths: [".cache/clangd"],
+        };
       }
       return { ...server, reuse: reuse && server.id === "rust-analyzer" };
     });

@@ -300,6 +300,7 @@ export function createProjectToolRouting(options: {
         },
         lspPort: {
           async query(request, opts) {
+            if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
             const value = await ports.lsp.query(request, opts);
             if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
             return value;
@@ -307,6 +308,7 @@ export function createProjectToolRouting(options: {
           ...(ports.supportsLspBatch && ports.lsp.queryBatch
             ? {
                 async queryBatch(request, opts) {
+                  if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
                   const value = await ports.lsp.queryBatch!(request, opts);
                   if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
                   return value;
