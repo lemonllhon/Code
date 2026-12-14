@@ -340,12 +340,15 @@ function isTransientTransportError(err, signal) {
   return true;
 }
 
+class ToolAcknowledgementReadError extends Error {}
+
 // 原因：日志确认 4/6 次“工具确认结果不确定”由建连超时（timeout: connect）等零字节发包前失败引起，
 // 远端从未收到该次工具回传，将其误标为 unconfirmed 会引发 409 冲突并锁死当前会话 30 秒。
 // 修复依据：仅对原生传输层明确标注的 PRE_SEND: 或确定性发包前建连/DNS 失败放行，
 // 发包后断流、收包超时或无法解析的 200 响应仍严格进入 unconfirmed 防重发保护。
 export function isPreSendTransportError(err) {
-  if (!err || err instanceof AsbRpcError) return false;
+  if (!err || err instanceof AsbRpcError || err instanceof ToolAcknowledgementReadError)
+    return false;
   if (err.name === "AbortError" || err.signIn) return false;
   const causeCode = String(err.cause?.code || "").trim();
   if (/^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)$/i.test(causeCode)) {
@@ -381,6 +384,12 @@ export async function callAsbUnary(
       });
       rawText = await res.text();
     } catch (err) {
+      // 已收到响应头，读体错误即使带有建连错误码也不能证明未发送；保留未知回执保护。
+      if (res && method === RPC_METHODS.RESPOND_SERVER_REQUEST && err?.name !== "AbortError") {
+        throw new ToolAcknowledgementReadError("Failed to read tool acknowledgement", {
+          cause: err,
+        });
+      }
       if (attempt + 1 < maxAttempts && isTransientTransportError(err, signal)) {
         continue;
       }

@@ -296,6 +296,28 @@ test("detached Responses recovery tolerates assistant commentary interleaved wit
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 });
 
+test("response body errors with connection codes never allow a second tool acknowledgement", async (t) => {
+  let attach = 0;
+  const { send, requests } = fixture(t, (op) => {
+    if (op === "Attach" && !attach++) return calls;
+    if (op === "RespondServerRequest") {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(Object.assign(new Error("read ENETUNREACH"), { code: "ENETUNREACH" }));
+          },
+        }),
+      );
+    }
+  });
+  await send("first");
+  assert.equal((await send(outputs)).status, 502);
+  const conflict = await send(outputs);
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error.code, "continuation_conflict");
+  assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
+});
+
 for (const errMsg of ["PRE_SEND: timeout: connect", "timeout: connect"]) {
   test(`pre-send tool-ack failure (${errMsg}) keeps active turn alive so retry resumes without 409`, async (t) => {
     let attach = 0;
