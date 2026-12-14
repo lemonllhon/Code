@@ -29,11 +29,14 @@ query / queryBatch → 目标 ProjectNativeServer 校验 → 逐项归一列标�
 ## 旧目标的源码绑定与旧客户端的符号位置兼容
 
 ```text
-源端路由 → 同一目标预读一次 → 在该快照消歧 → 目标 LSP 单查或批查 → 源端逐项核对摘要
-源端路由 → 能力探测（经过严格转发层）→ 按能力在每次查询声明可接受的结果
+源端路由 → 通过同一中继探测 → 本次单查或批查采用同一份路由能力
+  列标志协商成功 → 目标按 symbolName 和 explicitCharacter 消歧
+  未确认 → 同一目标预读一次 → 源端消歧 → 只发已确定的坐标 → 源端逐项核对摘要
 目标管理器 → 原生端口校验原始结果 → 按本次请求投影 → 源端严格校验
 ```
 
-- 目标未宣告 `supportsExplicitCharacter` 时，所有需要光标且带 `symbolName` 的查询都绑定同一文件的有界快照，包括显式非首列。不能在所选根内解析路径时拒绝请求。单查或同文件一批只预读一次，强制请求 `includeSourceHash: true`，不附加旧端不识别的列标志。任一成功结果缺少摘要或与快照不符时整次报 `source_changed`，不重试；不得向未请求摘要的调用方泄漏为此额外取得的摘要。验收：在 `foo.foo` 第 5 列查 `foo`，预读后变为 `foo.bar`，不能接受旧端重新吸附到首个 `foo` 的结果。无光标操作、无符号名和支持列标志的目标不为此预读。
+- 源端路由仅在带 `negotiate: true` 的扩展或基础探测成功且响应声明 `supportsExplicitCharacter: true` 时发送列标志。6.4.6 的无参响应即使包含该位，也不能证明 6.4.4 严格中继接受新字段；直连且只能无参探测的目标同样走兼容路径。批查能力仍独立按 `supportsBatch` 判断。
+- 未确认整条路由支持列标志时，所有需要光标且带 `symbolName` 的查询都绑定同一文件的有界快照，包括显式非首列。不能在所选根内解析路径时拒绝请求。单查或同文件一批只预读一次，逐项严格消歧后去掉 `symbolName` 和 `explicitCharacter`，防止目标把已选首列当成未传列再次消歧。强制请求 `includeSourceHash: true`，任一成功结果缺少摘要或与快照不符时整次报 `source_changed`，不重试；不得向未请求摘要的调用方泄漏为此额外取得的摘要。无光标操作、无符号名和协商成功的路由不为此预读。
+- 验收：当前客户端经 6.4.4 严格中继访问 6.4.6 或当前目标，单查和批查 `foo.foo` 的第 1、5 列均选中对应的 `foo`。未传列（含缺标志的零基第 0 列）仍报 `invalid_position`，主项失败不发查询，附加项失败保留原序。预读后变成 `foo.bar` 时拒绝接受与原快照不符的结果。
 - 6.4.4 严格要求每个 location 的 `range`，6.4.5 起允许 `workspaceSymbol` 无位置，但两者请求可能完全相同，`includeSourceHash` 不能证明结果能力。新客户端先探测 `[{ negotiate: true, acceptPositionlessWorkspaceSymbol: true }]`，仅此时新目标额外返回 `supportsPositionlessWorkspaceSymbol: true`。为兼容严格校验请求的中间层和目标，探测被拒时依次回退到原有 `[{ negotiate: true }]`、`[]`，两者响应形状不变；只回退只读探测，不重发查询。
 - 仅在协商确认后，源端在包含 `workspaceSymbol` 的 `query` 或 `queryBatch` 顶层发送 `acceptPositionlessWorkspaceSymbol: true`。目标不按 owner 或上次探测记录客户端能力；仅当前请求声明接受时原样返回无位置符号。未声明的调用方（包括可接受但无法区分的旧版本）只收到真实有位置的条目。发生过滤时设 `status: "partial"`、`truncated: true`，累加 `omitted`，合并去重 `scope_filtered`；全部无位置时保留空数组而非假报无匹配。保留已有原因、摘要、批次顺序和各项失败，不伪造坐标；其他操作缺少区间仍拒绝。无新缓存、持久化或投递链路，桌面连续投递和手机重放共用工具结果。

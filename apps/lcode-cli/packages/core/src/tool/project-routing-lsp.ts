@@ -4,11 +4,15 @@ import {
   lspCapabilitiesSchema,
   lspResultSchema,
   resolveLspLineSymbolCharacter,
-  type LspOperation,
   type LspResult,
   type ProjectNativeOperation,
 } from "@lcode/shared";
-import type { FileSystemPort, LspBatchItemOutcome, LspPort } from "@lcode/contracts";
+import type {
+  FileSystemPort,
+  LspBatchItemOutcome,
+  LspBatchQueryItem,
+  LspPort,
+} from "@lcode/contracts";
 import { projectPathApi } from "./project-routing-member.js";
 
 const CURSOR_FREE_OPS = new Set<string>(["diagnostics", "documentSymbol", "workspaceSymbol"]);
@@ -22,6 +26,11 @@ const lspSourceChanged = () => lspError("source_changed", "The source changed. R
 interface LegacySourceSnapshot {
   lines: string[];
   sourceHash: string;
+}
+
+interface LegacyCursor {
+  position: LspBatchQueryItem["position"];
+  snapshotHash?: string;
 }
 
 function stripUnsolicitedSourceHash(result: LspResult, keepSourceHash: boolean): LspResult {
@@ -47,7 +56,7 @@ export interface RoutedLspTarget {
 /**
  * 构建跨项目/远端 LSP 路由目标：
  * - 仅在整条路由支持无坐标符号时请求该格式，探测兼容严格旧中继与目标；
- * - 对未宣告 supportsExplicitCharacter 的旧目标，在携带 symbolName 时先经同目标 readBinaryFile 严格消歧，
+ * - 对未协商确认列标志的路由，在携带 symbolName 时先经同目标 readBinaryFile 严格消歧，
  *   消除 6.4.4/6.4.5 在行首第 0 列重复符号（如 foo.foo）时静默误选首个匹配的缺陷，无法可靠消歧时明确报 invalid_position。
  */
 export function createRoutedLspTarget(params: {
@@ -136,19 +145,14 @@ export function createRoutedLspTarget(params: {
 
   const disambiguateLegacyItem = async (
     filePath: string,
-    item: {
-      operation: LspOperation;
-      position: { line: number; character: number };
-      explicitCharacter?: boolean;
-      symbolName?: string;
-    },
+    item: LspBatchQueryItem,
     getSnapshot: (absPath: string) => Promise<LegacySourceSnapshot>,
     signal?: AbortSignal,
-  ): Promise<{ position: { line: number; character: number }; snapshotHash?: string }> => {
+  ): Promise<LegacyCursor> => {
     if (!item.symbolName || CURSOR_FREE_OPS.has(item.operation)) {
       return { position: item.position };
     }
-    // 显式列号也可能在预读后因文件变化而被旧端吸附到另一处，必须绑定同一摘要。
+    // 即使列号显式给出，预读后改盘也可能让该坐标指向别处，必须绑定同一摘要。
     const absPath = resolveTargetPath(filePath);
     if (!absPath)
       throw lspError("permission_denied", "LSP needs a source inside the selected workspace.");
@@ -166,7 +170,8 @@ export function createRoutedLspTarget(params: {
       lineText,
       item.position.character,
       item.symbolName,
-      item.explicitCharacter,
+      // 与目标端一致：缺标志的零列无法证明调用方明确选中了首列。
+      item.explicitCharacter ?? item.position.character > 0,
     );
     if (!outcome.ok) throw lspInvalidPosition(outcome.message);
     return {
@@ -175,23 +180,17 @@ export function createRoutedLspTarget(params: {
     };
   };
 
-  const wireItem = (
-    item: {
-      operation: LspOperation;
-      position: { line: number; character: number };
-      explicitCharacter?: boolean;
-      query?: string;
-      symbolName?: string;
-    },
-    position = item.position,
-  ) => ({
+  const wireItem = (item: LspBatchQueryItem, legacy?: LegacyCursor) => ({
     operation: item.operation,
-    position,
-    ...(targetState.supportsExplicitCharacter && item.explicitCharacter !== undefined
+    position: legacy?.position ?? item.position,
+    ...(!legacy && item.explicitCharacter !== undefined
       ? { explicitCharacter: item.explicitCharacter }
       : {}),
     ...(item.query ? { query: item.query } : {}),
-    ...(item.symbolName ? { symbolName: item.symbolName } : {}),
+    // 本地已按快照消歧，保留符号名会让新目标把无标志的首列当成未传列，再次拒绝 foo.foo。
+    ...(item.symbolName && legacy?.snapshotHash === undefined
+      ? { symbolName: item.symbolName }
+      : {}),
   });
 
   const targetState: RoutedLspTarget = {
@@ -202,10 +201,11 @@ export function createRoutedLspTarget(params: {
         let snapshotPromise: Promise<LegacySourceSnapshot> | undefined;
         const getSnapshot = (absPath: string) =>
           (snapshotPromise ??= readLegacySnapshot(absPath, opts?.signal));
-        const disambiguated = targetState.supportsExplicitCharacter
-          ? { position: req.position, snapshotHash: undefined }
+        const acceptSymbols = supportsPositionless && req.operation === "workspaceSymbol";
+        const legacy = targetState.supportsExplicitCharacter
+          ? undefined
           : await disambiguateLegacyItem(req.filePath, req, getSnapshot, opts?.signal);
-        const expectedSourceHash = disambiguated.snapshotHash;
+        const expectedSourceHash = legacy?.snapshotHash;
         // 无版本的旧导航响应只能表达过滤，Rust/Java/C#/C/C++ 单查需要保留工作区不完整原因；
         // 旧目标本地消歧时也强制请求 sourceHash 以绑定同一源码快照。
         const revisionedByCallerOrLang =
@@ -213,10 +213,8 @@ export function createRoutedLspTarget(params: {
           /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(req.filePath);
         const needWireHash = revisionedByCallerOrLang || expectedSourceHash !== undefined;
         const payload = {
-          ...wireItem(req, disambiguated.position),
-          ...(supportsPositionless && req.operation === "workspaceSymbol"
-            ? acceptPositionless
-            : {}),
+          ...wireItem(req, legacy),
+          ...(acceptSymbols ? acceptPositionless : {}),
           filePath: req.filePath,
           ...(needWireHash ? { includeSourceHash: true as const } : {}),
         };
@@ -237,25 +235,24 @@ export function createRoutedLspTarget(params: {
           expectedSourceHash = snap.sourceHash;
           return snap;
         };
+        // 预读期间同一路由可能再次探测，整批必须使用同一份协商结果。
+        const { supportsExplicitCharacter } = targetState;
+        const acceptSymbols =
+          supportsPositionless && items.some((item) => item.operation === "workspaceSymbol");
         const outcomes = Array.from<LspBatchItemOutcome | undefined>({ length: items.length });
         const wireItems: Array<ReturnType<typeof wireItem>> = [];
         const wireToOriginalIndex: number[] = [];
 
         for (let index = 0; index < items.length; index++) {
           const item = items[index]!;
-          if (targetState.supportsExplicitCharacter) {
+          if (supportsExplicitCharacter) {
             wireItems.push(wireItem(item));
             wireToOriginalIndex.push(index);
             continue;
           }
           try {
-            const { position } = await disambiguateLegacyItem(
-              filePath,
-              item,
-              getSnapshot,
-              opts?.signal,
-            );
-            wireItems.push(wireItem(item, position));
+            const legacy = await disambiguateLegacyItem(filePath, item, getSnapshot, opts?.signal);
+            wireItems.push(wireItem(item, legacy));
             wireToOriginalIndex.push(index);
           } catch (error) {
             opts?.signal?.throwIfAborted();
@@ -278,10 +275,7 @@ export function createRoutedLspTarget(params: {
             filePath,
             ...(needWireHash ? { includeSourceHash: true as const } : {}),
             items: wireItems,
-            ...(supportsPositionless &&
-            wireItems.some((item) => item.operation === "workspaceSymbol")
-              ? acceptPositionless
-              : {}),
+            ...(acceptSymbols ? acceptPositionless : {}),
           };
           const value = await invoke("lsp", "queryBatch", [payload], opts?.signal);
           opts?.signal?.throwIfAborted();
@@ -329,7 +323,9 @@ export function createRoutedLspTarget(params: {
         supportsPositionless =
           args === extended && result.supportsPositionlessWorkspaceSymbol === true;
         targetState.supportsLspBatch = result.supportsBatch === true;
-        targetState.supportsExplicitCharacter = result.supportsExplicitCharacter === true;
+        // 6.4.6 无参也宣告列标志，但 6.4.4 中继会拒绝该字段。只有带参协商通过才能证明整条路由支持。
+        targetState.supportsExplicitCharacter =
+          args.length > 0 && result.supportsExplicitCharacter === true;
         return result.extensions.length > 0;
       }
       throw lspUnavailable();

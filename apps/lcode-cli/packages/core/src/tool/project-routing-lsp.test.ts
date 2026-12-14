@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import type { FileSystemPort } from "@lcode/contracts";
+import type { FileSystemPort, LspBatchQueryItem } from "@lcode/contracts";
 import { createRoutedLspTarget } from "./project-routing-lsp.js";
 
 const file = { workspaceRoot: "/app", filePath: "example.ts" };
@@ -21,7 +21,7 @@ const optIn = { acceptPositionlessWorkspaceSymbol: true };
 const caps = { version: 1, extensions: [".ts"], supportsBatch: true };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
-function legacy(afterRead: string, omitLastHash = false) {
+function legacy(afterRead: string, { omitLastHash = false, advertiseColumn = false } = {}) {
   const calls: string[] = [];
   const requests: unknown[] = [];
   let text = "foo.foo";
@@ -40,32 +40,91 @@ function legacy(afterRead: string, omitLastHash = false) {
     async invoke(_port, method, args) {
       if (method === "capabilities") {
         if (args.length) throw new Error("strict v1");
-        return caps;
+        return advertiseColumn ? { ...caps, supportsExplicitCharacter: true } : caps;
       }
       calls.push(method);
       requests.push(args[0]);
-      const request = args[0] as { includeSourceHash?: true; items?: unknown[] };
-      const result = (last: boolean) => ({
-        operation: "hover",
-        status: "ok",
-        hover: { text: text === "foo.foo" ? "second" : "first" },
-        truncated: false,
-        omitted: 0,
-        ...(request.includeSourceHash && !(last && omitLastHash) ? { sourceHash: hash(text) } : {}),
-      });
+      const request = args[0] as LspBatchQueryItem & {
+        includeSourceHash?: true;
+        items?: LspBatchQueryItem[];
+      };
+      const result = (item: LspBatchQueryItem, last: boolean) => {
+        assert.ok(!("explicitCharacter" in item), "6.4.4 relay rejects explicitCharacter");
+        return {
+          operation: "hover",
+          status: "ok",
+          hover: { text: item.position.character === 4 ? "second" : "first" },
+          truncated: false,
+          omitted: 0,
+          ...(request.includeSourceHash && !(last && omitLastHash)
+            ? { sourceHash: hash(text) }
+            : {}),
+        };
+      };
       return (
-        request.items?.map((_, i, items) => ({
+        request.items?.map((item, i, items) => ({
           ok: true,
-          result: result(i === items.length - 1),
-        })) ?? result(true)
+          result: result(item, i === items.length - 1),
+        })) ?? result(request, true)
       );
     },
   });
   return { target, calls, requests };
 }
 
+const first = { ...explicit, position: { line: 0, character: 0 } };
+const ambiguous = { ...first, explicitCharacter: false };
+
+for (const version of ["6.4.6", "current"]) {
+  test(`6.4.4 relay to ${version}: single and batch send only verified coordinates for both foo matches`, async () => {
+    const { target, calls, requests } = legacy("foo.foo", { advertiseColumn: version === "6.4.6" });
+    assert.ok(await target.probeLsp(new AbortController().signal));
+    assert.ok(target.supportsLspBatch);
+    for (const [item, expected] of [
+      [first, "first"],
+      [explicit, "second"],
+    ] as const) {
+      const result = await target.lsp.query({ ...file, ...item });
+      assert.equal(result.hover?.text, expected);
+      assert.equal(result.sourceHash, undefined);
+    }
+    const batch = await target.lsp.queryBatch!({ ...file, items: [first, ambiguous, explicit] });
+    assert.deepEqual(
+      batch.map((item) => (item.ok ? item.result.hover?.text : item.code)),
+      ["first", "invalid_position", "second"],
+    );
+    assert.deepEqual(calls, ["read", "query", "read", "query", "read", "queryBatch"]);
+    const common = { filePath: file.filePath, includeSourceHash: true };
+    const left = { operation: "hover", position: first.position };
+    const right = { operation: "hover", position };
+    assert.deepEqual(requests, [
+      { ...common, ...left },
+      { ...common, ...right },
+      { ...common, items: [left, right] },
+    ]);
+    assert.equal(target.supportsExplicitCharacter, false);
+  });
+}
+
 for (const method of ["query", "queryBatch"] as const) {
-  test(`6.4.4/5 ${method} binds explicit column five to the pre-read even when the target re-snaps foo`, async () => {
+  test(`strict relay ${method} rejects ambiguous primary zero columns without dispatch`, async () => {
+    const { target, calls } = legacy("foo.foo", { advertiseColumn: true });
+    assert.ok(await target.probeLsp(new AbortController().signal));
+    for (const item of [
+      ambiguous,
+      { operation: first.operation, position: first.position, symbolName: "foo" },
+    ]) {
+      await assert.rejects(
+        method === "query"
+          ? target.lsp.query({ ...file, ...item })
+          : target.lsp.queryBatch!({ ...file, items: [item, explicit] }),
+        { code: "invalid_position" },
+      );
+    }
+    assert.deepEqual(calls, ["read", "read"]);
+  });
+
+  test(`6.4.4/5 ${method} binds explicit column five to the pre-read even when the source changes`, async () => {
     const { target, calls, requests } = legacy("foo.bar");
     assert.ok(await target.probeLsp(new AbortController().signal));
     const plain = { operation: "hover" as const, position: { line: 0, character: 0 } };
@@ -76,7 +135,7 @@ for (const method of ["query", "queryBatch"] as const) {
       { code: "source_changed" },
     );
     assert.deepEqual(calls, ["read", method]);
-    const wire = { operation: "hover", position, symbolName: "foo" };
+    const wire = { operation: "hover", position };
     assert.deepEqual(requests, [
       {
         filePath: file.filePath,
@@ -92,7 +151,7 @@ test("legacy explicit batch checks each hash, shares one read and strips interna
     ...file,
     items: [explicit, { ...explicit, position: { line: 0, character: 5 } }],
   };
-  const missing = legacy("foo.foo", true);
+  const missing = legacy("foo.foo", { omitLastHash: true });
   await assert.rejects(missing.target.lsp.queryBatch!(batch), { code: "source_changed" });
   const stable = legacy("foo.foo");
   const outcomes = await stable.target.lsp.queryBatch!(batch);
@@ -166,5 +225,13 @@ test("workspaceSymbol opts in only on confirmed routes, including batch, and fal
       { ...common, ...symbol },
       { ...common, items: [symbol] },
     ]);
+    if (mode !== "v1") {
+      await target.lsp.query({ ...file, ...first });
+      await target.lsp.queryBatch!({ ...file, items: [explicit] });
+      assert.deepEqual(requests.splice(0), [
+        { filePath: file.filePath, ...first },
+        { filePath: file.filePath, items: [explicit] },
+      ]);
+    }
   }
 });

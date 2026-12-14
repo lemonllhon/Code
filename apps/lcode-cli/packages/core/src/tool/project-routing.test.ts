@@ -938,22 +938,27 @@ test("project routing negotiates explicitCharacter bidirectionally and disambigu
   );
   serverHashOverride = undefined;
 
-  // 3. 6.4.6 目标只接受无参探测但会返回扩展标志；6.4.7+ 支持协商和未来未知位。
-  for (const nextVer of ["6.4.6", "6.4.7"] as const) {
-    targetVersion = nextVer;
-    assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
-    const modernPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
-    await modernPort.query({
-      workspaceRoot: "/app",
-      filePath: "/app/a.ts",
-      operation: "hover",
-      position: { line: 1, character: 0 },
-      symbolName: "foo",
-      explicitCharacter: false,
-    });
-    assert.equal(
-      (seenLspPayloads.at(-1) as { explicitCharacter?: boolean }).explicitCharacter,
-      false,
-    );
-  }
+  // 6.4.6 的无参响应不能证明中继支持列标志，仍须在源端拒绝歧义。
+  const duplicate = {
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    operation: "hover" as const,
+    position: { line: 1, character: 0 },
+    symbolName: "foo",
+    explicitCharacter: false,
+  };
+  targetVersion = "6.4.6";
+  assert.ok(await routing.probeLsp(snapshot, new AbortController().signal));
+  const port646 = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  await assert.rejects(port646.query(duplicate), { code: "invalid_position" });
+
+  // 协商成功后由目标消歧，保留显式 false 和符号名，不预读。
+  targetVersion = "6.4.7";
+  assert.ok(await routing.probeLsp(snapshot, new AbortController().signal));
+  const readsBeforeModern = binaryReadCount;
+  const modernPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  await modernPort.query(duplicate);
+  assert.equal(binaryReadCount, readsBeforeModern);
+  const { workspaceRoot: _root, ...wire } = duplicate;
+  assert.deepEqual(seenLspPayloads.at(-1), wire);
 });
