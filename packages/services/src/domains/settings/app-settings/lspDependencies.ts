@@ -21,6 +21,7 @@ type PendingRecheck = {
 
 type Job = {
   phase: "scanning" | "running" | "settled";
+  admittedAt: number;
   status?: LspSettingsSnapshot["dependencyStatus"];
   controller: AbortController;
   revision: string;
@@ -41,6 +42,8 @@ export function createLspDependencies(
   const activeScans = new Set<Promise<unknown>>();
   let tail = Promise.resolve();
   let disposed = false;
+  // 合并复核时仍是同一个 Job，不能只凭对象身份判断迟到的激活错误是否还能使它失效。
+  let admissionSeq = 0;
 
   // 单调递增取消水位线：覆盖全局/配置级/单根取消，用于拦截 activate 与 updateLspSettings 中 await 后的迟到调度。
   let cancelSeq = 0;
@@ -85,12 +88,15 @@ export function createLspDependencies(
     }
   }
 
-  function failReady(job: Job) {
-    const id = key(job.path, job.root);
-    if (jobs.get(id) !== job || job.status !== "ready") return;
+  function failJob(job: Job) {
+    if (jobs.get(key(job.path, job.root)) !== job) return;
+    if (job.phase === "settled" && job.status === "failed") return;
+    // 首次读配置失败时旧锁检查可能仍在运行。保留可重试记录，但撤销旧轮次的写回资格。
     job.phase = "settled";
     job.status = "failed";
     job.revision = "";
+    job.pendingRecheck = undefined;
+    job.controller.abort();
     onStatusChange?.();
   }
 
@@ -175,8 +181,8 @@ export function createLspDependencies(
 
   async function schedule(
     target: DependencyTarget,
-    retry = false,
-    startedAt = cancelSeq,
+    retry: boolean,
+    startedAt: number,
   ): Promise<boolean> {
     const { path, root } = target;
     if (!isSeqValid(startedAt, path, root)) return false;
@@ -186,6 +192,7 @@ export function createLspDependencies(
     if (existing && (existing.phase === "scanning" || existing.phase === "running")) {
       // 根因：此前仅在 checking/fetching 合并 pendingTarget，扫描期重叠调度会共享占位并静默丢弃新 Cargo.lock。
       // 修复依据：扫描期与运行期统一合并到单一状态机槽位的 pendingRecheck，禁止启动并行扫描。
+      existing.admittedAt = ++admissionSeq;
       existing.pendingRecheck = {
         target,
         retry: retry || Boolean(existing.pendingRecheck?.retry),
@@ -198,6 +205,7 @@ export function createLspDependencies(
       path,
       root,
       phase: "scanning",
+      admittedAt: ++admissionSeq,
       status: existing?.status,
       revision: existing?.revision ?? "",
       controller: new AbortController(),
@@ -266,10 +274,7 @@ export function createLspDependencies(
           return false;
         }
         if (!job.status) deleteJob(id, job);
-        else {
-          job.phase = "settled";
-          failReady(job);
-        }
+        else failJob(job);
         throw error;
       }
     })();
@@ -288,26 +293,29 @@ export function createLspDependencies(
       path: string,
       workspaceKey: string,
       resolveTarget: () => Promise<DependencyTarget>,
-      verifyAliasTarget?: (expectedRoot: string) => Promise<boolean>,
+      resolveAliasRoot: () => Promise<string>,
     ) {
       const startedAt = cancelSeq;
       const aKey = aliasKey(path, workspaceKey);
       const boundId = aliasToJobId.get(aKey);
-      const boundJob = boundId ? jobs.get(boundId) : undefined;
-      const ready = boundJob?.status === "ready" ? boundJob : undefined;
+      const observed = admissionSeq;
       let target: DependencyTarget;
       try {
         if (!autoFetch(await readConfigDocument(path))) return;
         if (!isSeqValid(startedAt, path)) return;
         target = await resolveTarget();
       } catch (error) {
-        if (ready && isSeqValid(startedAt, path, ready.root)) {
-          // 联接失效或改向到其他目标时，仅清理旧别名映射，绝不将健康的原规范根置为 failed。
-          const stillBoundToRoot = verifyAliasTarget
-            ? await verifyAliasTarget(ready.root).catch(() => false)
-            : true;
-          if (stillBoundToRoot) failReady(ready);
-          else if (aliasToJobId.get(aKey) === boundId) aliasToJobId.delete(aKey);
+        if (boundId && isSeqValid(startedAt, path)) {
+          // 联接可能已从 A 改向 B。只对已识别的路径复核当前目录，不能凭历史绑定处罚 A 或新建任务。
+          const root = await resolveAliasRoot().catch(() => undefined);
+          if (aliasToJobId.get(aKey) === boundId && isSeqValid(startedAt, path, root)) {
+            const job = root && jobs.get(key(path, root));
+            if (!job) aliasToJobId.delete(aKey);
+            else if (job.admittedAt <= observed) {
+              bindAliases(path, job.root, [workspaceKey]);
+              failJob(job);
+            }
+          }
         }
         throw error;
       }
@@ -322,7 +330,7 @@ export function createLspDependencies(
     async dispose() {
       disposed = true;
       cancel();
-      await Promise.allSettled([...activeScans]);
+      await Promise.allSettled(activeScans);
       await tail;
     },
     schedule,

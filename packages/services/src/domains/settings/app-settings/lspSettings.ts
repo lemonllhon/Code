@@ -74,6 +74,10 @@ export function createLspSettings(
     }
     if (!(known ?? localWorkspaceKeys(await getSettings())).has(pathKey(workspacePath)))
       throw new Error("Unknown local workspace");
+    return canonicalDirectory(workspacePath);
+  }
+
+  async function canonicalDirectory(workspacePath: string) {
     const root = await realpath(workspacePath);
     if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace directory");
     return root;
@@ -205,14 +209,7 @@ export function createLspSettings(
         path,
         pathKey(workspacePath),
         async () => dependencyTarget(workspacePath, await localRoot(workspacePath), path),
-        async (expectedRoot) => {
-          const resolved = await realpath(workspacePath).catch(() => undefined);
-          if (!resolved || pathKey(resolved) !== pathKey(expectedRoot)) return false;
-          return stat(resolved).then(
-            (info) => info.isDirectory(),
-            () => false,
-          );
-        },
+        () => canonicalDirectory(workspacePath),
       );
     },
     async getLspSettings(target) {
@@ -281,8 +278,16 @@ export function createLspSettings(
           throw new Error("Workspace changed");
       };
       if (kind === "retryDependencies") {
+        // 校验目录期间可能关闭再开启；旧重试不能借用新一代的失败记录。
+        const startedAt = dependencies.currentCancelSeq();
         await checkRoot();
-        if (!(await dependencies.schedule(dependencyTarget(workspacePath, root, path), true)))
+        if (
+          !(await dependencies.schedule(
+            dependencyTarget(workspacePath, root, path),
+            true,
+            startedAt,
+          ))
+        )
           return "conflict";
         return;
       }

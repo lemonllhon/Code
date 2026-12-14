@@ -485,6 +485,154 @@ test("Rust activation invalidates ready on the first settings read failure and p
   assert.equal(calls.length, 3);
 });
 
+async function twoRustRoots(t: TestContext) {
+  const data = await rustFixture(t);
+  const { other, settings, add, path, target, lsp } = data;
+  const rootB = await realpath(other);
+  settings.recentProjects.push(other);
+  const second = await add(rootB);
+  await updateConfigDocument(path, (doc) => ({
+    ...doc,
+    lsp: { ...lsp, trustedRoots: [target.root, rootB] },
+  }));
+  data.setRun(async () => "ok");
+  return { ...data, rootB, second };
+}
+
+async function failActivationConfig(path: string, activate: () => Promise<void>) {
+  const saved = await readFile(path, "utf8");
+  try {
+    await writeFile(path, "{");
+    await assert.rejects(activate(), /无法解析配置文件/);
+  } finally {
+    await writeFile(path, saved);
+  }
+}
+
+test("Rust activation config failure fences an old lock check until manual retry", async (t) => {
+  const { path, file, second, other, calls, get, enable, activate, wait, retry, setRun } =
+    await twoRustRoots(t);
+  const checking = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<"ok">();
+  setRun(async () => {
+    checking.resolve();
+    return release.promise;
+  });
+  await enable();
+  await checking.promise;
+  try {
+    await writeFile(join(dirname(file), "Cargo.lock"), "locked-v2");
+    await failActivationConfig(path, activate);
+  } finally {
+    release.resolve("ok");
+  }
+
+  // 同一 Host 的 Cargo 队列串行，第二根完成即证明旧检查及其结果提交已经收敛。
+  await activate(other);
+  await wait("ready", other);
+  assert.equal((await get()).dependencyStatus, "failed");
+  assert.deepEqual(calls, [
+    [file, true],
+    [second, true],
+  ]);
+  assert.equal(await retry(), undefined);
+  await wait("ready");
+  assert.deepEqual(calls.slice(2), [[file, true]]);
+});
+
+test("Rust late activation failure preserves a newer recheck merged into the same job", async (t) => {
+  const { file, calls, getSettings, enable, activate, wait, setRun, get } = await rustFixture(t);
+  const checking = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<"ok">();
+  setRun(async () => {
+    checking.resolve();
+    return release.promise;
+  });
+  await enable();
+  await checking.promise;
+  const reading = Promise.withResolvers<void>();
+  const fail = Promise.withResolvers<void>();
+  getSettings.mock.mockImplementationOnce(async () => {
+    reading.resolve();
+    await fail.promise;
+    throw new Error("settings unavailable");
+  });
+  const stale = assert.rejects(activate(), /settings unavailable/);
+  try {
+    await reading.promise;
+    await writeFile(join(dirname(file), "Cargo.lock"), "locked-v2");
+    await activate();
+    fail.resolve();
+    await stale;
+    assert.equal((await get()).dependencyStatus, "checking");
+  } finally {
+    fail.resolve();
+    release.resolve("ok");
+  }
+  await wait("ready");
+  assert.deepEqual(calls, [
+    [file, true],
+    [file, true],
+  ]);
+});
+
+test("Rust manual retry cannot cross opt-out and retry a newly failed generation", async (t) => {
+  const { target, settings, service, calls, getSettings, enable, wait, retry, setRun } =
+    await rustFixture(t);
+  setRun(async () => "aborted");
+  await enable();
+  await wait("failed");
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  getSettings.mock.mockImplementationOnce(async () => {
+    entered.resolve();
+    await resume.promise;
+    return settings;
+  });
+  const stale = retry();
+  await entered.promise;
+  try {
+    await service.updateLspSettings({ ...target, kind: "autoFetchDependencies", value: false });
+    await enable();
+    await wait("failed");
+  } finally {
+    resume.resolve();
+  }
+  assert.equal(await stale, "conflict");
+  assert.equal(calls.length, 2);
+  setRun(async () => "ok");
+  assert.equal(await retry(), undefined);
+  await wait("ready");
+  assert.equal(calls.length, 3);
+});
+
+test("Rust first config failure after junction redirect invalidates only its current root", async (t) => {
+  const { alias, other, rootB, path, service, enable, wait, activate, get, calls, second } =
+    await twoRustRoots(t);
+  await enable();
+  await wait("ready");
+  await activate(alias);
+  await activate(other);
+  await wait("ready", other);
+
+  await unlink(alias);
+  await symlink(rootB, alias, "junction");
+  await failActivationConfig(path, () => activate(alias));
+  assert.equal((await get()).dependencyStatus, "ready");
+  assert.equal((await get(other)).dependencyStatus, "failed");
+  assert.equal((await get(alias)).dependencyStatus, "failed");
+  assert.equal(
+    await service.updateLspSettings({
+      workspacePath: alias,
+      root: rootB,
+      kind: "retryDependencies",
+    }),
+    undefined,
+  );
+  await wait("ready", other);
+  assert.deepEqual(calls.slice(2), [[second, true]]);
+});
+
 test("global opt-in does not trust projects; only the active authorized local root is considered", async (t) => {
   const {
     service,
