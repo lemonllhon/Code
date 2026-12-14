@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -186,4 +187,81 @@ test("Agent bundle resolves the public model catalog subpath and rejects invalid
     }),
     { kind: "multiplier", multiplier: 0.71 },
   );
+});
+
+test("resolveBuildAliases dynamically covers all shared, provider-node and core subpath exports before root aliases", async () => {
+  const aliases = resolveBuildAliases();
+  const keys = Object.keys(aliases);
+  const sharedRootIndex = keys.indexOf("@lcode/shared");
+  const coreRootIndex = keys.indexOf("@lcode/core");
+  assert.ok(sharedRootIndex > 0, "@lcode/shared root alias must exist after subpath aliases");
+  assert.ok(coreRootIndex > 0, "@lcode/core root alias must exist after subpath aliases");
+  assert.equal(
+    "@lcode/provider-node" in aliases,
+    false,
+    "provider-node root keeps native resolution",
+  );
+
+  const checkManifest = async (relativeManifestPath, rootIndex, checkFileExists) => {
+    const manifest = JSON.parse(
+      await readFile(new URL(relativeManifestPath, import.meta.url), "utf8"),
+    );
+    for (const key of Object.keys(manifest.exports ?? {})) {
+      if (key === "." || !key.startsWith("./") || key.includes("*")) continue;
+      const aliasKey = `${manifest.name}/${key.slice(2)}`;
+      const index = keys.indexOf(aliasKey);
+      assert.ok(index >= 0, `missing alias for ${aliasKey}`);
+      if (rootIndex >= 0) {
+        assert.ok(index < rootIndex, `${aliasKey} must appear before ${manifest.name} root alias`);
+      }
+      if (checkFileExists) {
+        await access(aliases[aliasKey]);
+      }
+    }
+  };
+
+  await checkManifest("../packages/shared/package.json", sharedRootIndex, true);
+  await checkManifest("../packages/provider-node/package.json", -1, true);
+  await checkManifest("../apps/lcode-cli/packages/core/package.json", coreRootIndex, false);
+});
+
+test("Desktop Agent CJS build resolves @lcode/shared/specialist-role-presets without pulling in shared root", async () => {
+  const cliDirectory = fileURLToPath(new URL("../apps/lcode-cli/packages/cli/", import.meta.url));
+  const result = await build({
+    absWorkingDir: cliDirectory,
+    stdin: {
+      contents:
+        'export { ALL_BUILT_IN_SUBAGENT_NAMES, SPECIALIST_ROLE_PRESETS, isCoreBuiltInSubagentName } from "@lcode/shared/specialist-role-presets";',
+      resolveDir: cliDirectory,
+    },
+    alias: resolveBuildAliases(),
+    bundle: true,
+    platform: "node",
+    target: "node24",
+    format: "cjs",
+    minify: true,
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+  });
+  const module = { exports: {} };
+  new Function("module", "exports", "require", result.outputFiles[0].text)(
+    module,
+    module.exports,
+    requireFromCli,
+  );
+  const contract = module.exports;
+  assert.ok(
+    Array.isArray(contract.SPECIALIST_ROLE_PRESETS) &&
+      contract.SPECIALIST_ROLE_PRESETS.length >= 10,
+  );
+  assert.ok(Array.isArray(contract.ALL_BUILT_IN_SUBAGENT_NAMES));
+  assert.equal(typeof contract.isCoreBuiltInSubagentName, "function");
+  const inputs = Object.keys(result.metafile.inputs).map((input) => input.replaceAll("\\", "/"));
+  assert.ok(
+    inputs.some((input) =>
+      input.endsWith("shared/src/domains/extensions/specialist-role-presets.ts"),
+    ),
+  );
+  assert.ok(inputs.every((input) => !input.endsWith("shared/src/index.ts")));
 });

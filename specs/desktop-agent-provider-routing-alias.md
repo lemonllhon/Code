@@ -39,3 +39,22 @@
 ## 目录规则契约
 
 CLI 的打包构建显式解析 `@lcode/shared/instruction-file-contract`，供工具暂缓原因与冷恢复共用。公开入口继续由 shared 维护。验收在内存构建中同时检查目录规则、执行策略与隐私子入口。
+
+## 单一事实源自动派生（根治子路径 alias 漂移）
+
+2026-12-14 新增 `@lcode/shared/specialist-role-presets` 后，再次出现类型检查通过但 `build:desktop-agent` 因遗漏手工 alias 而拼出 `packages/shared/src/index.ts/specialist-role-presets` 的同类失败。根因是 `apps/lcode-cli/packages/cli/scripts/build.mjs` 中的 `resolveBuildAliases()` 长期手工复制 `packages/shared/package.json` 的 `exports` 列表，导致二者必然随新子路径漂移。
+
+### 规则与所有权
+
+- 公开子路径映射的唯一事实源为各工作区包的 `package.json#exports`：`packages/shared/package.json`、`packages/provider-node/package.json` 与 `apps/lcode-cli/packages/core/package.json`。
+- `resolveBuildAliases()` 动态读取上述 `package.json#exports` 派生精确子路径 alias：
+  - 所有非通配子路径按名称长度降序排列并置于对应包根入口（`@lcode/shared`、`@lcode/core`）之前，杜绝 esbuild 前缀匹配改写任何公开子路径；
+  - `@lcode/provider-node` 仅派生其公开子路径（`includeRoot: false`），保留根包既有解析路径；
+  - `@lcode/shared` 与 `@lcode/core` 派生全部公开子路径并保留根入口指向。
+- `apps/lcode-cli/turbo.json` 中 `build:desktop-agent` 与 `@lcode/cli#build` 的 `inputs` 均显式追踪 `packages/shared/package.json` 与 `packages/provider-node/package.json`，确保新增 `exports` 时不会命中过期 Turbo 缓存。
+
+### 验收场景
+
+1. `resolveBuildAliases()` 自动覆盖 `packages/shared/package.json`、`packages/provider-node/package.json`、`apps/lcode-cli/packages/core/package.json` 的全部非通配子路径，且所有子路径顺序严格先于其根入口。
+2. 从 CLI 目录打包并执行 `@lcode/shared/specialist-role-presets` 成功，且 metafile 仅包含 `specialist-role-presets.ts`、不引入 `packages/shared/src/index.ts`。
+3. 实际执行 `build:desktop-agent` 与全仓 `typecheck`、`lint`、`verify:pre-push` 及 `scripts/desktop-agent-network-alias.test.mjs` 全部通过。

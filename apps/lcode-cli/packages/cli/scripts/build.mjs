@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import {
   agentBuildProvenance,
@@ -145,111 +146,65 @@ export const resolveBuildOptions = (args = [], env = process.env) => {
   };
 };
 
+function readPackageExportTarget(target, manifestPath, subpath) {
+  if (typeof target === "string") return target;
+  if (target && typeof target === "object") {
+    const candidate = target.import ?? target.default;
+    if (typeof candidate === "string") return candidate;
+  }
+  throw new Error(`Unsupported export target for "${subpath}" in ${manifestPath}`);
+}
+
+/**
+ * 以工作区包的 package.json#exports 为单一事实源派生 esbuild 精确 alias：
+ * 所有公开子路径按长度降序排在根入口之前，避免 esbuild 前缀改写将新增子路径错拼为 `index.ts/<subpath>`。
+ */
+function readPackageExportAliases(packageDirectory, { includeRoot = true } = {}) {
+  const manifestPath = resolve(packageDirectory, packageJsonFile);
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (
+    typeof manifest.name !== "string" ||
+    !manifest.exports ||
+    typeof manifest.exports !== "object"
+  ) {
+    throw new Error(`Invalid package exports metadata: ${manifestPath}`);
+  }
+  const subpaths = [];
+  let rootTarget;
+  for (const [key, rawTarget] of Object.entries(manifest.exports)) {
+    if (key === ".") {
+      rootTarget = readPackageExportTarget(rawTarget, manifestPath, key);
+      continue;
+    }
+    if (!key.startsWith("./") || key.includes("*")) continue;
+    subpaths.push([
+      `${manifest.name}/${key.slice(2)}`,
+      resolve(packageDirectory, readPackageExportTarget(rawTarget, manifestPath, key)),
+    ]);
+  }
+  subpaths.sort(([a], [b]) => b.length - a.length || a.localeCompare(b));
+  const aliases = Object.fromEntries(subpaths);
+  if (includeRoot && rootTarget) {
+    aliases[manifest.name] = resolve(packageDirectory, rootTarget);
+  }
+  return aliases;
+}
+
 export const resolveBuildAliases = ({
   cliDirectory = cliRoot,
   rootDirectory = projectRoot,
 } = {}) => ({
-  "@lcode/provider-node/network": resolve(
-    rootDirectory,
-    "../../packages/provider-node/src/network.ts",
-  ),
-  // plugin-host 启动只需这些独立入口，不能经通用 alias 重新求值 shared 总入口。
-  // 目录规则原因由公开子入口共享，不能被根 alias 改写为 index.ts/<子路径>。
-  "@lcode/shared/instruction-file-contract": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/extensions/instructionFileContract.ts",
-  ),
-  "@lcode/shared/runtime-env": resolve(rootDirectory, "../../packages/shared/src/domains/runtime-environment/runtimeEnv.ts"),
-  "@lcode/shared/mcp": resolve(rootDirectory, "../../packages/shared/src/domains/extensions/mcp.ts"),
-  "@lcode/shared/runtime-tool-runtime": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/runtime-environment/runtime-tool-runtime.ts",
-  ),
-  // esbuild alias 按前缀改写导入路径。所有 shared subpath 必须在通用入口前精确声明，
-  // 否则会被错误解析为 `src/index.ts/<subpath>` 并让 Desktop agent/SEA 打包失败。
-  "@lcode/shared/lcode-protocol-v4": resolve(
-    rootDirectory,
-    "../../packages/shared/src/lcode-protocol-v4/index.ts",
-  ),
-  // ModelSelection schema 改为 shared 单一事实源后新增了本子路径引用。
-  // esbuild alias 按前缀改写；若不在通用入口前精确声明，会错误拼到
-  // `src/index.ts/model-selection`，导致 Desktop agent 打包失败。
-  "@lcode/shared/model-selection": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/model-selection.ts",
-  ),
-  // 渠道改名使用独立身份契约；缺少精确 alias 时会错拼为 index.ts/provider-auth-identity。
-  "@lcode/shared/provider-auth-identity": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/provider-auth-identity.ts",
-  ),
-  // 共享 Model Schema 新增的子路径不能被通用 alias 拼到 index.ts 后面。
-  "@lcode/shared/model-config": resolve(rootDirectory, "../../packages/shared/src/domains/providers/model-config.ts"),
-  // 目录安全元数据使用独立公共子入口；不能让根 alias 将它拼接到 index.ts 后。
-  "@lcode/shared/model-catalog": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/model-catalog.ts",
-  ),
-  // 路由公开子入口必须精确映射；通用前缀会将它错拼为 index.ts/provider-routing，类型检查无法发现。
-  "@lcode/shared/provider-routing": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/provider-routing.ts",
-  ),
-  // 策略与隐私契约通过公开子入口导入；遗漏精确 alias 会被根映射错拼成 index.ts/<子路径>。
-  "@lcode/shared/provider-execution-policy": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/provider-execution-policy.ts",
-  ),
-  "@lcode/shared/privacy-rules": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/providers/privacy-rules.ts",
-  ),
-  // 进程异常边界在 bootstrap 之前使用该轻量契约，不能落入 shared 的通用前缀 alias。
-  "@lcode/shared/process-diagnostic": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/telemetry/process-diagnostic.ts",
-  ),
-  "@lcode/shared/config-schema": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/settings/config-schema.ts",
-  ),
-  // 代理协议新增公开子入口；缺少精确 alias 会被通用前缀拼成
-  // `src/index.ts/network-proxy`，类型检查通过但 Desktop Agent/SEA 打包失败。
-  "@lcode/shared/network-proxy": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/runtime-environment/networkProxy.ts",
-  ),
-  "@lcode/shared/workspace-hook-discovery": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/extensions/workspace-hook-discovery.ts",
-  ),
-  // review controller 直连 WorkspaceHookMutationError 需要本精确
-  // alias（esbuild 前缀改写规则同上，漏声明会在 Desktop agent/SEA 打包失败）。
-  "@lcode/shared/workspace-hook-mutation": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/extensions/workspace-hook-mutation.ts",
-  ),
-  // verdict 直连 import 需要本精确 alias；漏声明会被通用
-  // "@lcode/shared" 前缀改写成 `src/index.ts/workspace-hook-review-monotonicity`，
-  // Desktop agent/SEA 打包直接失败。
-  "@lcode/shared/workspace-hook-review-monotonicity": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/extensions/workspace-hook-review-monotonicity.ts",
-  ),
-  // trust store 文件 schema 单源下沉后的新 subpath；漏声明会被通用
-  // "@lcode/shared" 前缀改写成 `src/index.ts/workspace-hook-trust-store-file`，
-  // Desktop agent/SEA 打包失败（同上两类既有规则）。
-  "@lcode/shared/workspace-hook-trust-store-file": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/extensions/workspace-hook-trust-store-file.ts",
-  ),
-  "@lcode/shared/lcodeEndpoint": resolve(
-    rootDirectory,
-    "../../packages/shared/src/domains/runtime-environment/lcodeEndpoint.ts",
-  ),
-  "@lcode/shared/node": resolve(rootDirectory, "../../packages/shared/src/node.ts"),
-  "@lcode/shared": resolve(rootDirectory, "../../packages/shared/src/index.ts"),
-  "@lcode/core": resolve(cliDirectory, "../core/dist/index.js"),
+  // 根因：手工维护 @lcode/shared/* alias 列表在每次新增 exports 子路径时必然漂移，导致 tsc 通过但 Desktop Agent/SEA 打包报错。
+  // 修复依据：直接从 provider-node、shared 与 core 的 package.json#exports 动态生成精确子路径映射（子路径均先于根入口）。
+  ...readPackageExportAliases(resolve(rootDirectory, "../../packages/provider-node"), {
+    includeRoot: false,
+  }),
+  ...readPackageExportAliases(resolve(rootDirectory, "../../packages/shared"), {
+    includeRoot: true,
+  }),
+  ...readPackageExportAliases(resolve(cliDirectory, "../core"), {
+    includeRoot: true,
+  }),
 });
 
 export const buildCli = async ({
