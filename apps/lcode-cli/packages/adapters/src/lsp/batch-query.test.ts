@@ -9,6 +9,7 @@ import type { LspLifecycleEvent, LspQueryExecutionMeta } from "@lcode/contracts"
 import { resolveCursorPosition } from "./documents.js";
 import { createLspManager } from "./index.js";
 import { createLiveLsp } from "./live.js";
+import { ServerSlot } from "./server-slot.js";
 
 const batchFixture = String.raw`
 const fs = require('node:fs');
@@ -44,7 +45,7 @@ function handle({ id, method, params }) {
       process.stderr.write('simulated fatal stderr\n');
       process.exit(2);
     }
-    send({ id, result: { contents: 'const alpha: number' } });
+    send({ id, result: { contents: 'version ' + open.version + ' line ' + params.position.line } });
   } else if (method === 'textDocument/references') {
     const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } };
     send({ id, result: [{ uri: open.uri, range }] });
@@ -234,7 +235,7 @@ test("queryBatch spawns reuse:false server only once for all items and emits std
   assert.match(stderrEvent.stderr, /simulated fatal stderr/);
 });
 
-test("queryBatch rejects stale generation invalidated during reuse:false disconnect or queue wait", async (t) => {
+test("reuse:false disconnect rejects explicit invalidation and external target edits", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-batch-gen-")));
   const entry = join(root, "fixture.cjs");
   const filePath = join(root, "sample.ts");
@@ -262,7 +263,7 @@ test("queryBatch rejects stale generation invalidated during reuse:false disconn
     await rm(root, { recursive: true, force: true });
   });
 
-  // Invalidate + mutate file inside the reuse:false disconnect callback: batch MUST reject with source_changed
+  // Explicit invalidation must reject even without a disk edit.
   onDisconnect = () => {
     manager.invalidate(root);
   };
@@ -353,6 +354,106 @@ test("queryBatch rejects stale generation invalidated during reuse:false disconn
   assert.equal(batchMeta, 0, "stale batch edited during exit must not emit metadata");
   onDisconnect = () => {};
 });
+
+for (const scenario of ["single", "batch", "explicit", "rewrite", "abort", "twice"] as const) {
+  test(`reuse:false shell invalidation in connection release: ${scenario}`, async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-release-")));
+    const entry = join(root, "fixture.cjs");
+    const filePath = join(root, "sample.ts");
+    const controller = new AbortController();
+    const metas: LspQueryExecutionMeta[] = [];
+    let releases = 0;
+    const manager = createLspManager(
+      [
+        {
+          id: "oneshot",
+          command: process.execPath,
+          args: [entry],
+          extensions: { ".ts": "typescript" },
+          reuse: false,
+        },
+      ],
+      undefined,
+      undefined,
+      // 连接注销发生在语义结果全部返回后的 close 中；不能用首项请求的门闩代替这个窗口。
+      () => () => {
+        releases++;
+        if (releases !== 1 && scenario !== "twice") return;
+        manager.invalidate(root, "shell");
+        if (scenario === "explicit") manager.invalidate(root, "explicit");
+        if (scenario === "rewrite") writeFileSync(filePath, "export const other = 2;\n");
+        if (scenario === "abort") controller.abort();
+      },
+    );
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    await Promise.all([
+      writeFile(entry, batchFixture),
+      writeFile(filePath, "export const alpha = 1;\nexport const beta = alpha;\n"),
+    ]);
+
+    const options = {
+      signal: controller.signal,
+      onMeta: (meta: LspQueryExecutionMeta) => metas.push(meta),
+    };
+    const target = { workspaceRoot: root, filePath };
+    const hover = { operation: "hover", position: { line: 0, character: 13 } } as const;
+    const success = scenario === "single" || scenario === "batch";
+    if (scenario === "single") {
+      const result = await manager.query({ ...target, ...hover }, options);
+      assert.equal(result.hover?.text, "version 2 line 0");
+    } else {
+      const batch = manager.queryBatch!(
+        {
+          ...target,
+          items: [hover, { operation: "hover", position: { line: 1, character: 13 } }],
+        },
+        options,
+      );
+      if (scenario === "batch") {
+        const outcomes = await batch;
+        assert.deepEqual(
+          outcomes.map((item) => item.ok && item.result.hover?.text),
+          ["version 2 line 0", "version 2 line 1"],
+        );
+      } else {
+        await assert.rejects(
+          batch,
+          scenario === "abort" ? { name: "AbortError" } : { code: "source_changed" },
+        );
+      }
+    }
+    assert.deepEqual(
+      metas,
+      success
+        ? [
+            {
+              serverId: "oneshot",
+              reused: false,
+              batchMode: scenario === "single" ? "single" : "shared-open",
+            },
+          ]
+        : [],
+    );
+    const attempts = success || scenario === "twice" ? 2 : 1;
+    assert.equal(releases, attempts);
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    for (const method of [
+      "initialize",
+      "textDocument/didOpen",
+      "textDocument/didClose",
+      "shutdown",
+    ]) {
+      assert.equal(events.filter((e) => e === method).length, attempts, method);
+    }
+    assert.equal(
+      events.filter((e) => e === "textDocument/hover").length,
+      attempts * (scenario === "single" ? 1 : 2),
+    );
+  });
+}
 
 test("resolveCursorPosition enforces exact Unicode identifier boundaries and rejects substring or ambiguous snaps", () => {
   const line = 'const 中文值 = 1; const 值 = "right"; const αβ = 1; const β = 2;';
@@ -623,166 +724,60 @@ async function waitForFile(filePath: string, timeoutMs = 5000): Promise<void> {
   throw new Error(`Timed out waiting for ${filePath}`);
 }
 
-test("concurrent shell soft-invalidation retries unchanged target once and lets queued single query reuse fresh server", async (t) => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-soft-")));
-  const entry = join(root, "fixture.cjs");
-  const filePath = join(root, "sample.ts");
-  await Promise.all([
-    writeFile(entry, gatedFixture),
-    writeFile(filePath, "export const alpha = 1;\nexport const beta = alpha;\n"),
-    writeFile(join(root, "gate"), "1"),
-  ]);
-  const manager = createLspManager([
-    {
-      id: "fake-ts",
-      command: process.execPath,
-      args: [entry],
-      extensions: { ".ts": "typescript" },
-    },
-  ]);
-  t.after(async () => {
-    await manager.close();
-    await rm(root, { recursive: true, force: true });
-  });
-
-  const q1 = manager.query({
-    workspaceRoot: root,
-    filePath,
-    operation: "goToDefinition",
-    position: { line: 0, character: 13 },
-  });
-  await waitForFile(join(root, "entered"));
-  const q2 = manager.query({
-    workspaceRoot: root,
-    filePath,
-    operation: "findReferences",
-    position: { line: 0, character: 13 },
-  });
-  // 等待 q2 的入队前目标文件快照读盘完成。
-  await new Promise((r) => setTimeout(r, 40));
-
-  // 模拟兄弟子代理完成非只读 Shell（如跑单测）但未改动目标文件。
-  await rm(join(root, "gate"), { force: true });
-  manager.invalidate(root, "shell");
-  await writeFile(join(root, "release"), "1");
-
-  const [r1, r2] = await Promise.all([q1, q2]);
-  assert.equal(r1.status, "ok");
-  assert.equal(r2.status, "ok");
-  const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
-  assert.equal(
-    events.filter((e) => e === "initialize").length,
-    2,
-    "old pre-shell server must be evicted and replaced once, with queued q2 reusing the fresh server",
-  );
-});
-
-test("concurrent shell soft-invalidation still rejects when target file mutated on disk, and explicit invalidation short-circuits queued single query without cold restart", async (t) => {
-  // 场景 1：shell 修改了目标文件，在途与排队查询都必须报 source_changed 且不额外重启。
-  {
-    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-mut-")));
+for (const scenario of ["unchanged", "rewrite", "explicit"] as const) {
+  test(`queued query after invalidation: ${scenario}`, async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-queued-")));
     const entry = join(root, "fixture.cjs");
     const filePath = join(root, "sample.ts");
-    await Promise.all([
-      writeFile(entry, gatedFixture),
-      writeFile(filePath, "export const alpha = 1;\n"),
-      writeFile(join(root, "gate"), "1"),
-    ]);
-    const manager = createLspManager([
+    const source = "export const alpha = 1;\n";
+    const slot = new ServerSlot(
       {
         id: "fake-ts",
         command: process.execPath,
         args: [entry],
         extensions: { ".ts": "typescript" },
       },
-    ]);
+      root,
+      root,
+      undefined,
+      () => {},
+      () => false,
+    );
     t.after(async () => {
-      await manager.close();
+      await slot.close();
       await rm(root, { recursive: true, force: true });
     });
-
-    const q1 = manager.query({
-      workspaceRoot: root,
-      filePath,
-      operation: "goToDefinition",
-      position: { line: 0, character: 13 },
-    });
-    await waitForFile(join(root, "entered"));
-    const q2 = manager.query({
-      workspaceRoot: root,
-      filePath,
-      operation: "findReferences",
-      position: { line: 0, character: 13 },
-    });
-    await new Promise((r) => setTimeout(r, 40));
-
-    writeFileSync(filePath, "export const alpha = 2;\n");
-    manager.invalidate(root, "shell");
-    await writeFile(join(root, "release"), "1");
-
-    await assert.rejects(q1, { code: "source_changed" });
-    await assert.rejects(q2, { code: "source_changed" });
-    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
-    assert.equal(
-      events.filter((e) => e === "initialize").length,
-      1,
-      "mutated target file must reject both q1 and q2 without spawning a second server",
-    );
-  }
-
-  // 场景 2：显式 invalidate 时，排队中的单查 q2 必须在冷启动新 LSP 之前前置短路。
-  {
-    const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-explicit-q-")));
-    const entry = join(root, "fixture.cjs");
-    const filePath = join(root, "sample.ts");
     await Promise.all([
       writeFile(entry, gatedFixture),
-      writeFile(filePath, "export const alpha = 1;\n"),
+      writeFile(filePath, source),
       writeFile(join(root, "gate"), "1"),
     ]);
-    const manager = createLspManager([
-      {
-        id: "fake-ts",
-        command: process.execPath,
-        args: [entry],
-        extensions: { ".ts": "typescript" },
-      },
-    ]);
-    t.after(async () => {
-      await manager.close();
-      await rm(root, { recursive: true, force: true });
-    });
-
-    const q1 = manager.query({
-      workspaceRoot: root,
-      filePath,
-      operation: "goToDefinition",
-      position: { line: 0, character: 13 },
-    });
+    const target = { workspaceRoot: root, filePath, position: { line: 0, character: 13 } };
+    const first = slot.query({ ...target, operation: "goToDefinition" });
     await waitForFile(join(root, "entered"));
-    const q2 = manager.query({
-      workspaceRoot: root,
-      filePath,
-      operation: "findReferences",
-      position: { line: 0, character: 13 },
-    });
-    await new Promise((r) => setTimeout(r, 40));
-
-    manager.invalidate(root, "explicit");
+    const second = slot.query({ ...target, operation: "findReferences" });
+    // 不靠固定延时猜测磁盘速度；首项仍由夹具阻塞，排队项必须已经取得失效前的正文。
+    assert.equal((await slot["queue"][0]?.queuedSource)?.text, source);
+    const settled = Promise.allSettled([first, second]);
+    await rm(join(root, "gate"));
+    if (scenario === "rewrite") await writeFile(filePath, "export const alpha = 2;\n");
+    slot.invalidate(scenario === "explicit" ? "explicit" : "shell");
     await writeFile(join(root, "release"), "1");
-
-    await assert.rejects(q1, { code: "source_changed" });
-    await assert.rejects(q2, { code: "source_changed" });
+    for (const outcome of await settled) {
+      if (scenario === "unchanged") {
+        assert.equal(outcome.status, "fulfilled");
+        assert.equal(outcome.value.status, "ok");
+      } else {
+        assert.equal(outcome.status, "rejected");
+        assert.equal(outcome.reason.code, "source_changed");
+      }
+    }
     const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
-    assert.equal(
-      events.filter((e) => e === "initialize").length,
-      1,
-      "explicit invalidation must short-circuit queued single query before spawning a server",
-    );
-  }
-});
+    assert.equal(events.filter((e) => e === "initialize").length, scenario === "unchanged" ? 2 : 1);
+  });
+}
 
-test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation during disconnect, and handles reuse:false batch teardown", async (t) => {
+test("soft-invalidation retry rejects on serverRoot drift", async (t) => {
   // 1. Shell 新建嵌套 go.work 改变了工程根时，软重试必须拒绝 source_changed 而非在旧 serverRoot 上盲目重试。
   {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-rootdrift-")));
@@ -831,9 +826,10 @@ test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation
       "serverRoot drift must abort before spawning a cold server at the stale root",
     );
   }
+});
 
-  // 2. reuse: false 的批查在退出窗口收到并发非只读 Shell 软失效时，应与单查一致安全重试一次。
-  {
+for (const partial of [false, true]) {
+  test(`shell invalidation while a batch item is in flight: partial=${partial}`, async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-batch-once-")));
     const entry = join(root, "fixture.cjs");
     const filePath = join(root, "sample.ts");
@@ -856,14 +852,15 @@ test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation
       await rm(root, { recursive: true, force: true });
     });
     let metaCount = 0;
+    // 夹具只阻塞 definition；把 references 放在它之前，才能证明已有部分结果时不会整批重放。
+    const position = { line: 0, character: 13 };
+    const definition = { operation: "goToDefinition", position } as const;
+    const references = { operation: "findReferences", position } as const;
     const batch = manager.queryBatch!(
       {
         workspaceRoot: root,
         filePath,
-        items: [
-          { operation: "goToDefinition", position: { line: 0, character: 13 } },
-          { operation: "findReferences", position: { line: 0, character: 13 } },
-        ],
+        items: partial ? [references, definition] : [definition, references],
       },
       { onMeta: () => metaCount++ },
     );
@@ -871,36 +868,51 @@ test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation
     await rm(join(root, "gate"), { force: true });
     manager.invalidate(root, "shell");
     await writeFile(join(root, "release"), "1");
-    const outcomes = await batch;
-    assert.equal(outcomes.length, 2);
-    assert.equal(outcomes[0]?.ok, true);
-    assert.equal(outcomes[1]?.ok, true);
-    assert.equal(metaCount, 1);
-  }
+    if (partial) {
+      await assert.rejects(batch, { code: "source_changed" });
+      assert.equal(metaCount, 0);
+    } else {
+      const outcomes = await batch;
+      assert.deepEqual(
+        outcomes.map((item) => item.ok),
+        [true, true],
+      );
+      assert.equal(metaCount, 1);
+    }
+    const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
+    assert.equal(events.filter((e) => e === "initialize").length, partial ? 1 : 2);
+    assert.equal(events.filter((e) => e === "textDocument/references").length, 1);
+  });
+}
 
-  // 3. 软失效触发 disconnect 期间若插入显式失效，必须拒绝且不得冷启动新服务或误发 onMeta。
+test("explicit invalidation during soft retry disconnect rejects before a cold start", async (t) => {
   {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-shell-explicit-race-")));
     const entry = join(root, "fixture.cjs");
     const filePath = join(root, "sample.ts");
-    const slowShutdownFixture = gatedFixture.replace(
-      "  } else if (method === 'shutdown') {\n    send({ id, result: null });",
-      "  } else if (method === 'shutdown') {\n    fs.writeFileSync(path.join(process.cwd(), 'shutting'), '1');\n    setTimeout(() => send({ id, result: null }), 120);",
-    );
+    let closed = false;
     await Promise.all([
-      writeFile(entry, slowShutdownFixture),
+      writeFile(entry, gatedFixture),
       writeFile(filePath, "export const alpha = 1;\n"),
       writeFile(join(root, "gate"), "1"),
     ]);
-    const manager = createLspManager([
-      {
-        id: "fake-ts",
-        command: process.execPath,
-        args: [entry],
-        extensions: { ".ts": "typescript" },
-        reuse: true,
+    const manager = createLspManager(
+      [
+        {
+          id: "fake-ts",
+          command: process.execPath,
+          args: [entry],
+          extensions: { ".ts": "typescript" },
+          reuse: true,
+        },
+      ],
+      undefined,
+      undefined,
+      () => () => {
+        closed = true;
+        manager.invalidate(root, "explicit");
       },
-    ]);
+    );
     t.after(async () => {
       await manager.close();
       await rm(root, { recursive: true, force: true });
@@ -919,9 +931,8 @@ test("soft-invalidation retry rejects on serverRoot drift, explicit invalidation
     await rm(join(root, "gate"), { force: true });
     manager.invalidate(root, "shell");
     await writeFile(join(root, "release"), "1");
-    await waitForFile(join(root, "shutting"));
-    manager.invalidate(root, "explicit");
     await assert.rejects(q, { code: "source_changed" });
+    assert.equal(closed, true);
     assert.equal(metaCount, 0, "explicit invalidation during disconnect must never emit onMeta");
     const events = (await readFile(join(root, "events"), "utf8")).trim().split("\n");
     assert.equal(

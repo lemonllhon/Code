@@ -16,6 +16,7 @@ import {
 import type { InstalledLspServer } from "./server.js";
 import {
   alignSoftGeneration,
+  buildBatchBaseReadRequest,
   prepareSlotRun,
   validateSource,
   type BatchSlotContext,
@@ -56,6 +57,7 @@ export async function queryDocumentBatch(
   version: number,
   pendingIndices: readonly number[],
   signal: AbortSignal,
+  onItemComplete?: () => void,
 ): Promise<DocumentBatchExecutionResult> {
   const { uri, text } = source;
   const languageId = server.extensions[extname(request.filePath).toLowerCase()];
@@ -121,6 +123,14 @@ export async function queryDocumentBatch(
     }
   };
 
+  const runIndices = async (indices: readonly number[]) => {
+    for (const index of indices) {
+      const keepGoing = await runIndex(index);
+      onItemComplete?.();
+      if (!keepGoing) break;
+    }
+  };
+
   try {
     // 根因：无配置 TypeScript 工程中，混批提前打开辅助文件会把同级脚本并入全局作用域，导致 diagnostics/hover 结果随批查组合漂移。
     // 修复依据：在同一次 didOpen 内分两阶段执行——阶段 1 先在单文档作用域跑非推断操作，阶段 2 再统一打开辅助文件跑跨文件操作并按原索引回填。
@@ -132,14 +142,14 @@ export async function queryDocumentBatch(
         : isolatedIndices
       ).push(i);
     }
-    for (const index of isolatedIndices) if (!(await runIndex(index))) break;
+    await runIndices(isolatedIndices);
     if (!tainted && inferredIndices.length) {
       await ensureInferredProject(
         session,
         source,
         AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
       );
-      for (const index of inferredIndices) if (!(await runIndex(index))) break;
+      await runIndices(inferredIndices);
     }
     return { entries, tainted };
   } finally {
@@ -148,6 +158,20 @@ export async function queryDocumentBatch(
         connection.notify("textDocument/didClose", { textDocument: { uri: documentUri } });
     }
   }
+}
+
+function canRetrySoft(
+  slot: BatchSlotContext,
+  generation: number,
+  softRetriesUsed: number,
+  error: unknown,
+) {
+  return (
+    softRetriesUsed === 0 &&
+    error instanceof LspError &&
+    error.code === "source_changed" &&
+    slot.isOnlySoftInvalidation(generation)
+  );
 }
 
 export async function runSingleOnSlot(
@@ -215,16 +239,12 @@ export async function runSingleOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
-      const canRetrySoft =
-        softRetriesUsed === 0 &&
-        error instanceof LspError &&
-        error.code === "source_changed" &&
-        slot.isOnlySoftInvalidation(generation);
+      const retrySoft = canRetrySoft(slot, generation, softRetriesUsed, error);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
-      if (canRetrySoft) {
+      if (retrySoft) {
         generation = await alignSoftGeneration(slot, generation, request, source, signal);
         softRetriesUsed++;
         reused = false;
@@ -255,11 +275,7 @@ export async function runBatchOnSlot(
   },
 ): Promise<BatchSlotRunResult> {
   const { request, serverId, signal } = params;
-  const baseReadRequest = {
-    workspaceRoot: request.workspaceRoot,
-    filePath: request.filePath,
-    position: { line: 0, character: 0 },
-  };
+  const baseReadRequest = buildBatchBaseReadRequest(request);
   let { generation, source, softRetriesUsed } = await prepareSlotRun(
     slot,
     baseReadRequest,
@@ -280,14 +296,13 @@ export async function runBatchOnSlot(
   }
   const sourceHash = createHash("sha256").update(source.text).digest("hex");
   let initiallyReused = slot.hasConnection();
-  const outcomesByIndex = Array.from<LspBatchItemOutcome | undefined>({
-    length: request.items.length,
-  });
-  let pendingIndices = request.items.map((_, index) => index);
-  let completedCount = 0;
-
   for (;;) {
-    signal.throwIfAborted();
+    // 每次尝试独占结果表；重试必须丢弃旧代的所有结果，不能按剩余索引拼接。
+    const outcomesByIndex = Array.from<LspBatchItemOutcome | undefined>({
+      length: request.items.length,
+    });
+    let pendingIndices = request.items.map((_, index) => index);
+    let completedCount = 0;
     try {
       while (pendingIndices.length > 0) {
         signal.throwIfAborted();
@@ -315,30 +330,13 @@ export async function runBatchOnSlot(
           slot.nextVersion(),
           pendingIndices,
           signal,
+          () => {
+            // 整段返回后才计数会漏掉中途失效；只计入失效前已完成的项，迟到结果不能补齐半批。
+            if (generation !== slot.getGeneration()) throw lspChangedError();
+            completedCount++;
+          },
         );
-        if (
-          completedCount === 0 &&
-          softRetriesUsed === 0 &&
-          slot.isOnlySoftInvalidation(generation)
-        ) {
-          generation = await alignSoftGeneration(
-            slot,
-            generation,
-            baseReadRequest,
-            source,
-            signal,
-            {
-              disconnectFirst: true,
-            },
-          );
-          softRetriesUsed++;
-          initiallyReused = false;
-          continue;
-        }
-        for (const { index, outcome } of batchRes.entries) {
-          if (outcomesByIndex[index] === undefined) completedCount++;
-          outcomesByIndex[index] = outcome;
-        }
+        for (const { index, outcome } of batchRes.entries) outcomesByIndex[index] = outcome;
         pendingIndices = pendingIndices.filter((index) => outcomesByIndex[index] === undefined);
         if (batchRes.tainted) await slot.disconnect("invalidated");
       }
@@ -361,21 +359,16 @@ export async function runBatchOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
-      const canRetrySoft =
-        completedCount === 0 &&
-        softRetriesUsed === 0 &&
-        error instanceof LspError &&
-        error.code === "source_changed" &&
-        slot.isOnlySoftInvalidation(generation);
+      // reuse:false 关闭连接时整批已算完但尚未交付，不能像中途仅完成部分项那样禁止重试。
+      const retrySoft =
+        (completedCount === 0 || completedCount === request.items.length) &&
+        canRetrySoft(slot, generation, softRetriesUsed, error);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
-      if (canRetrySoft) {
+      if (retrySoft) {
         generation = await alignSoftGeneration(slot, generation, baseReadRequest, source, signal);
-        outcomesByIndex.fill(undefined);
-        pendingIndices = request.items.map((_, index) => index);
-        completedCount = 0;
         softRetriesUsed++;
         initiallyReused = false;
         continue;
