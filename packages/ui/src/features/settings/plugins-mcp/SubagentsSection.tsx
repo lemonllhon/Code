@@ -16,6 +16,11 @@ import {
   type WorkflowActorRole,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
+import {
+  SUBAGENT_NAME_MAX_LENGTH,
+  SUBAGENT_NAME_MIN_LENGTH,
+  SUBAGENT_NAME_PATTERN,
+} from "@lcode/shared/specialist-role-presets";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
@@ -84,6 +89,7 @@ import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import type { StorePluginItem } from "./pluginStoreListing.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
 import { WorkflowRoleModelsGroup } from "./WorkflowRoleModelsGroup.js";
+import { RoleTeamToolbar } from "./RoleTeamToolbar.js";
 import {
   INHERIT_MODEL_VALUE,
   MODEL_ITEM_NEVER_LOCKED,
@@ -792,9 +798,9 @@ function SubagentForm({
   );
   const trimmedName = name.trim();
   const canSave = Boolean(
-    trimmedName.length >= 3 &&
-    trimmedName.length <= 50 &&
-    /^[a-zA-Z0-9-]+$/u.test(trimmedName) &&
+    trimmedName.length >= SUBAGENT_NAME_MIN_LENGTH &&
+    trimmedName.length <= SUBAGENT_NAME_MAX_LENGTH &&
+    SUBAGENT_NAME_PATTERN.test(trimmedName) &&
     description.trim() &&
     systemPrompt.trim() &&
     modelAvailable &&
@@ -829,18 +835,21 @@ function SubagentForm({
   const validate = (): boolean => {
     const trimmedName = name.trim();
     let valid = true;
-    if (trimmedName.length < 3 || trimmedName.length > 50) {
+    if (
+      trimmedName.length < SUBAGENT_NAME_MIN_LENGTH ||
+      trimmedName.length > SUBAGENT_NAME_MAX_LENGTH
+    ) {
       setNameError(
         intl.formatMessage(
           { id: "settings.subagents.form.validation.nameLength" },
-          { min: "3", max: "50" },
+          { min: String(SUBAGENT_NAME_MIN_LENGTH), max: String(SUBAGENT_NAME_MAX_LENGTH) },
         ),
       );
       valid = false;
-    } else if (!/^[a-zA-Z0-9-]+$/u.test(trimmedName)) {
+    } else if (!SUBAGENT_NAME_PATTERN.test(trimmedName)) {
       setNameError(
         intl.formatMessage({
-          id: "settings.subagents.form.validation.nameCharacters",
+          id: "settings.subagents.nameValidationUnderscore",
         }),
       );
       valid = false;
@@ -1195,6 +1204,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [workflowRoleOverrides, setWorkflowRoleOverrides] =
     useState<WorkflowRoleModelSelectionOverrides>({});
+  const [autoRoleDelegation, setAutoRoleDelegation] = useState(true);
   const [capability, setCapability] = useState<AgentsCapability | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -1242,6 +1252,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         // 插件 agent 是运行时 profile 的只读投影；设置页展示它们，但仍不展示工作区级编辑入口。
         setAgents(projectSettingsSubagents(result));
         setWorkflowRoleOverrides(result.workflowRoleModelOverrides ?? {});
+        setAutoRoleDelegation(result.autoRoleDelegation !== false);
         setCapability(result.capability);
         setLoading(false);
         setRefreshing(false);
@@ -1697,6 +1708,19 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         <PluginSearchEmptyState label={intl.formatMessage({ id: "settings.subagents.empty" })} />
       ) : (
         <div className="space-y-6">
+          {!query.trim() ? (
+            <RoleTeamToolbar
+              activeScope={activeScope}
+              workspacePath={targetWorkspacePath}
+              userScopeAvailable={capability?.userScopeAvailable === true}
+              agents={agents}
+              autoRoleDelegation={autoRoleDelegation}
+              subagentsService={subagentsService}
+              onChanged={async () => {
+                await Promise.all([refresh(), refreshMentionStore()]);
+              }}
+            />
+          ) : null}
           <section
             className={query.trim() && groupedAgents.user.length === 0 ? "hidden" : "space-y-4"}
           >

@@ -1,5 +1,5 @@
 import type { RuntimeInputPresentation, ToolOperationAdmissionPort } from "@lcode/contracts";
-import type { ProjectNativeRequest, ProjectNativeResult } from "@lcode/shared";
+import type { LCodeWorkspaceRef, ProjectNativeRequest, ProjectNativeResult } from "@lcode/shared";
 import type { ProjectPromptConfigPort } from "../tool/handlers/manage-prompt-config.js";
 /* eslint-disable max-lines -- Runtime 类型集中承载 core/runtime 对外结构，拆分需要单独迁移。 */
 import type {
@@ -21,13 +21,13 @@ import type {
   WorkspaceHookBundleSnapshot,
   WorkspaceId,
 } from "@lcode/contracts";
-import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { PresentationSurface } from "../context/types.js";
 import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-runtime-admission.js";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { AgentProfile } from "../subagent/profile.js";
+import type { LiveRoleRosterSnapshot } from "../subagent/role-roster-overlay.js";
 import type { BashTimeoutPolicy } from "../tool/bash-timeout-policy.js";
 import type { ProviderRuntimeHeadersPort } from "./provider-runtime-headers-types.js";
 import type {
@@ -147,15 +147,15 @@ export interface AgentRuntimeConfig {
   };
   subagents?: {
     enabled?: boolean;
-    // foreground subagent 没有任何 child 事件的最大静默时间；默认对齐模型流 idle timeout。
     inactivityTimeoutMs?: number;
     autoBackgroundMs?: number;
     backgroundBashMaxMs?: number;
-    /** 同波次后台子代理通知汇聚的最长防长尾等待时间（ms）；0 表示不汇聚立即唤醒。 */
     waveCoalesceMaxWaitMs?: number;
     maxTurns?: number;
     outputRootDir?: string;
     profiles?: readonly AgentProfile[];
+    autoRoleDelegation?: boolean;
+    readLiveRoleRoster?: () => Promise<LiveRoleRosterSnapshot>;
     builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore", ModelSelection>>;
     workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   };

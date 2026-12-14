@@ -41,6 +41,8 @@ export function resolveAppRuntimeConfig(input: {
   builtInMcpServers?: Record<string, McpServerConfig>;
   builtInSubagentModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
+  autoRoleDelegation?: boolean;
+  readLiveRoleRoster?: NonNullable<AgentRuntimeConfig["subagents"]>["readLiveRoleRoster"];
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
   pluginMcpServers?: Record<string, McpServerConfig>;
   pluginRuntimeFeatures?: AgentRuntimeConfig["runtimeFeatures"];
@@ -198,6 +200,14 @@ export function resolveAppRuntimeConfig(input: {
         ...input.workflowRoleModelSelectionOverrides,
         ...runtimeWorkflowRoleModelSelectionOverrides,
       },
+      autoRoleDelegation:
+        options.runtimeConfig?.subagents?.autoRoleDelegation ?? input.autoRoleDelegation ?? true,
+      ...((options.runtimeConfig?.subagents?.readLiveRoleRoster ?? input.readLiveRoleRoster)
+        ? {
+            readLiveRoleRoster:
+              options.runtimeConfig?.subagents?.readLiveRoleRoster ?? input.readLiveRoleRoster,
+          }
+        : {}),
       profiles: [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
     },
     memory: {

@@ -38,6 +38,7 @@ import {
   type SubagentWaitOptions,
   type TraceContext,
 } from "@lcode/contracts";
+import type { BuiltInSubagentModelSelectionOverrides } from "@lcode/shared";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -125,9 +126,9 @@ export interface ExploreSubagentPortOptions {
   enqueueParentTaskNotification?: EnqueueParentTaskNotification;
   outputRootDir?: string;
   profiles?: readonly AgentProfile[];
-  builtInModelSelectionOverrides?: Partial<
-    Record<"general-purpose" | "Explore", import("@lcode/shared").ModelSelection>
-  >;
+  getProfiles?: () => readonly AgentProfile[];
+  builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
+  getBuiltInModelSelectionOverrides?: () => BuiltInSubagentModelSelectionOverrides | undefined;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   createAgentId?: () => string;
   getAllowedTools?: (profile: AgentProfile) => readonly string[];
@@ -163,9 +164,16 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
   const registry = options.runtimeTaskRegistry ?? new InMemoryRuntimeTaskRegistry();
   const abortControllers = new Map<string, AbortController>();
   const borrowedForegroundAgentIds = new Set<string>();
-  const profiles = normalizeAgentProfiles(options.profiles ?? [], {
+  const staticProfiles = normalizeAgentProfiles(options.profiles ?? [], {
     builtInModelSelectionOverrides: options.builtInModelSelectionOverrides,
   });
+  const getActiveProfiles = (): AgentProfile[] =>
+    options.getProfiles || options.getBuiltInModelSelectionOverrides
+      ? normalizeAgentProfiles(options.getProfiles?.() ?? options.profiles ?? [], {
+          builtInModelSelectionOverrides:
+            options.getBuiltInModelSelectionOverrides?.() ?? options.builtInModelSelectionOverrides,
+        })
+      : staticProfiles;
   const autoBackgroundMs = normalizeAutoBackgroundMs(options.autoBackgroundMs);
 
   const port: SubagentPort & { start: NonNullable<SubagentPort["start"]> } = {
@@ -173,7 +181,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       rawRequest: SubagentLaunchRequest,
       launchOptions?: SubagentLaunchOptions,
     ): Promise<AgentOutput> {
-      const { profile, request } = resolveAgentProfileForRequest(profiles, rawRequest);
+      const { profile, request } = resolveAgentProfileForRequest(getActiveProfiles(), rawRequest);
       const executionRequest = toSubagentExecutionRequest(request);
       const backgroundRequested =
         rawRequest.runInBackground === true || profile.background === true;
@@ -207,7 +215,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<AgentOutput> {
       assertSubagentRunAdmission(options);
       const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
-        profiles,
+        getActiveProfiles(),
         rawRequest,
       );
       const writablePaths = normalizeSubagentWritablePaths(
@@ -496,7 +504,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<AgentBackgroundedOutput> {
       assertSubagentRunAdmission(options);
       const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
-        profiles,
+        getActiveProfiles(),
         rawRequest,
       );
       const writablePaths = normalizeSubagentWritablePaths(
@@ -644,7 +652,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<SubagentSendMessageResult> {
       return sendMessageToLocalAgent(
         options,
-        profiles,
+        getActiveProfiles(),
         registry,
         abortControllers,
         request,

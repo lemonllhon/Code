@@ -16,6 +16,8 @@ export interface AgentsStateFile {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
+  /** 多专业角色自动分工开关；旧文件缺省时按 true 处理。 */
+  autoRoleDelegation: boolean;
   disabledAgentIds: string[];
   // 仅供旧版本回滚保留；新版存在选择字段后，禁止再从这两个字段恢复覆盖。
   builtInModelOverrides?: unknown;
@@ -43,6 +45,7 @@ export function emptyAgentsState(): AgentsStateFile {
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
     workflowRoleModelSelectionOverrides: {},
+    autoRoleDelegation: true,
     disabledAgentIds: [],
   };
 }
@@ -57,6 +60,7 @@ export async function readAgentStateFile(
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
       workflowRoleModelSelectionOverrides?: unknown;
+      autoRoleDelegation?: unknown;
       builtInModelOverrides?: unknown;
       builtInThoughtLevelOverrides?: unknown;
       disabledAgentIds?: unknown;
@@ -71,6 +75,8 @@ export async function readAgentStateFile(
       workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
         parsed.workflowRoleModelSelectionOverrides,
       ),
+      autoRoleDelegation:
+        typeof parsed.autoRoleDelegation === "boolean" ? parsed.autoRoleDelegation : true,
       disabledAgentIds: Array.isArray(parsed.disabledAgentIds)
         ? parsed.disabledAgentIds.filter(
             (id): id is string => typeof id === "string" && id.trim().length > 0,

@@ -14,6 +14,7 @@ import { mcpApprovalEnUS } from "./mcpApproval.js";
 import { usageStatsEnUS } from "./usageStats.js";
 import { settingsLayoutEnUS } from "./settingsLayout.js";
 import { workflowRoleRoutingEnUS } from "./workflowRoleRouting.js";
+import { roleTeamPanelEnUS } from "./roleTeamPanel.js";
 import { previewCardsEnUS } from "./previewCards.js";
 const enUS: Record<string, string> = {
   ...previewCardsEnUS,
@@ -31,6 +32,7 @@ const enUS: Record<string, string> = {
   ...usageStatsEnUS,
   ...settingsLayoutEnUS,
   ...workflowRoleRoutingEnUS,
+  ...roleTeamPanelEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",
   "settings.gitManagement.title": "Git management",

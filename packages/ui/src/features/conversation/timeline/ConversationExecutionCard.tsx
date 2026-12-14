@@ -51,6 +51,8 @@ export function ConversationExecutionCard({
   const { intl } = useLCodeIntl();
   const running = state === "running";
   const showFoldedRunningBody = running && !open && !reviewing;
+  const completedStepCount = planSteps.filter((step) => step.status === "completed").length;
+  const showSettledTodoSummary = !running && !open && !reviewing && planSteps.length > 0;
   const liveFallbackLabel =
     fallbackPhaseText ?? intl.formatMessage({ id: "chat.history.card.updatingStatus" });
   const foldedLiveStatus = liveRow ? (
@@ -148,6 +150,27 @@ export function ConversationExecutionCard({
             </div>
           ) : null}
         </>
+      ) : null}
+
+      {showSettledTodoSummary ? (
+        <div
+          data-testid="conversation-work-card-settled-todo-summary"
+          className="flex min-h-8 min-w-0 items-center gap-2 border-t border-border/50 bg-surface/25 px-3 py-1.5 text-ui-sm @sm/work-card:px-3.5"
+        >
+          <CheckCircle2Icon
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0",
+              completedStepCount >= planSteps.length ? "text-success" : "text-foreground-subtle",
+            )}
+          />
+          <span className="tabular-nums text-foreground-subtle">
+            {intl.formatMessage(
+              { id: "chat.executionCard.todoSummary" },
+              { completed: String(completedStepCount), total: String(planSteps.length) },
+            )}
+          </span>
+        </div>
       ) : null}
 
       {open && !reviewing && expandedContent ? (

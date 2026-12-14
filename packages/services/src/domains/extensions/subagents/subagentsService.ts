@@ -16,14 +16,30 @@ import {
   type AgentUpdateParams,
   type AgentsCapability,
   type AgentsListResult,
+  type AutoRoleDelegationParams,
   type BuiltInSubagentModelOverrideParams,
   type BuiltInSubagentModelSelectionOverrides,
+  type CodexAgentsDetectResult,
+  type ImportCodexAgentsParams,
+  type ImportCodexAgentsResult,
+  type InstallRolePresetsParams,
+  type InstallRolePresetsResult,
   type PluginSubagentModelOverrideParams,
   type WorkflowRoleModelOverrideParams,
   type SubAgentConfig,
   type SubagentsListMode,
   type LCodeProvider,
 } from "@lcode/shared";
+import {
+  SUBAGENT_NAME_MAX_LENGTH,
+  SUBAGENT_NAME_MIN_LENGTH,
+  SUBAGENT_NAME_PATTERN,
+} from "@lcode/shared/specialist-role-presets";
+import {
+  detectCodexAgentsOnDisk,
+  importCodexAgentsToDisk,
+  installRolePresetsToDisk,
+} from "./codexAgentImport.js";
 import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
 import { serializeSubagentMarkdown, parseSubagentMarkdown } from "./subagentMarkdown.js";
 import {
@@ -70,6 +86,7 @@ interface InstalledPluginRecord {
 
 interface SubagentsServiceOptions extends SubagentStorageOptions {
   isDesktopRuntime?: boolean;
+  codexHomeDir?: string;
 }
 
 interface PluginAgentDiscovery {
@@ -481,6 +498,18 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
   let writeQueue = Promise.resolve();
   const storageOptions: SubagentsServiceOptions = {
     homeDir: options?.homeDir,
+    codexHomeDir: options?.codexHomeDir,
+  };
+  const mutateState = async (
+    updater: (state: AgentsStateFile) => AgentsStateFile | Promise<AgentsStateFile>,
+  ): Promise<void> => {
+    const runUpdate = async () => {
+      const next = await updater(await readAgentStateFile(storageOptions));
+      await writeAgentStateFile(next, storageOptions);
+    };
+    const queued = writeQueue.then(runUpdate, runUpdate);
+    writeQueue = queued.catch(() => {});
+    await queued;
   };
 
   return {
@@ -559,92 +588,83 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         userAgents: agents.filter((agent) => agent.source === "user"),
         pluginAgents: attachEnabledState(pluginAgentDiscovery.profiles, state),
         workflowRoleModelOverrides: state.workflowRoleModelSelectionOverrides,
+        autoRoleDelegation: state.autoRoleDelegation,
         capability,
         diagnostics,
       };
     },
 
     async setEnabled(params: { agentId: string; enabled: boolean }): Promise<void> {
-      const runUpdate = async () => {
-        const state = await readAgentStateFile(storageOptions);
+      await mutateState((state) => {
         const previous = new Set(state.disabledAgentIds);
-        if (params.enabled) {
-          previous.delete(params.agentId);
-        } else {
-          previous.add(params.agentId);
-        }
-        state.disabledAgentIds = [...previous].sort();
-        await writeAgentStateFile(state, storageOptions);
-      };
-
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+        if (params.enabled) previous.delete(params.agentId);
+        else previous.add(params.agentId);
+        return { ...state, disabledAgentIds: [...previous].sort() };
+      });
     },
 
     async setBuiltInModelOverride(params: BuiltInSubagentModelOverrideParams): Promise<void> {
-      const runUpdate = async () => {
-        const state = await readAgentStateFile(storageOptions);
-        const builtInModelSelectionOverrides = {
-          ...state.builtInModelSelectionOverrides,
-        };
+      await mutateState((state) => {
+        const builtInModelSelectionOverrides = { ...state.builtInModelSelectionOverrides };
         const modelSelection = normalizeSubagentModelSelection(params.modelSelection);
-        if (modelSelection) {
-          builtInModelSelectionOverrides[params.agentName] = modelSelection;
-        } else {
-          delete builtInModelSelectionOverrides[params.agentName];
-        }
-        await writeAgentStateFile(
-          {
-            ...state,
-            builtInModelSelectionOverrides,
-          },
-          storageOptions,
-        );
-      };
-
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+        if (modelSelection) builtInModelSelectionOverrides[params.agentName] = modelSelection;
+        else delete builtInModelSelectionOverrides[params.agentName];
+        return { ...state, builtInModelSelectionOverrides };
+      });
     },
 
     async setPluginAgentModelOverride(params: PluginSubagentModelOverrideParams): Promise<void> {
       if (!params.agentId.startsWith("plugin:") || params.agentId.trim() !== params.agentId)
         throw new Error("无效插件 Subagent 身份");
-      const runUpdate = async () => {
-        const state = await readAgentStateFile(storageOptions);
+      await mutateState((state) => {
         const overrides = { ...state.pluginAgentModelSelectionOverrides };
         const selection = normalizeSubagentModelSelection(params.modelSelection);
         if (selection) overrides[params.agentId] = selection;
         else delete overrides[params.agentId];
-        await writeAgentStateFile(
-          { ...state, pluginAgentModelSelectionOverrides: overrides },
-          storageOptions,
-        );
-      };
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+        return { ...state, pluginAgentModelSelectionOverrides: overrides };
+      });
     },
 
     async setWorkflowRoleModelOverride(params: WorkflowRoleModelOverrideParams): Promise<void> {
       if (!WORKFLOW_ROLE_SET.has(params.role)) {
         throw new Error(`无效工作流角色: ${String(params.role)}`);
       }
-      const runUpdate = async () => {
-        const state = await readAgentStateFile(storageOptions);
+      await mutateState((state) => {
         const overrides = { ...state.workflowRoleModelSelectionOverrides };
         const selection = normalizeSubagentModelSelection(params.modelSelection);
         if (selection) overrides[params.role] = selection;
         else delete overrides[params.role];
-        await writeAgentStateFile(
-          { ...state, workflowRoleModelSelectionOverrides: overrides },
-          storageOptions,
-        );
-      };
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+        return { ...state, workflowRoleModelSelectionOverrides: overrides };
+      });
+    },
+
+    async setAutoRoleDelegation(params: AutoRoleDelegationParams): Promise<void> {
+      await mutateState((state) => ({
+        ...state,
+        autoRoleDelegation: Boolean(params.enabled),
+      }));
+    },
+
+    async installRolePresets(
+      params: InstallRolePresetsParams = {},
+    ): Promise<InstallRolePresetsResult> {
+      if ((params.scope ?? "user") === "user" && !resolveCapabilities(options).userScopeAvailable)
+        throw new Error("User-scoped role presets require desktop runtime");
+      return installRolePresetsToDisk(params, storageOptions);
+    },
+
+    async detectCodexAgents(): Promise<CodexAgentsDetectResult> {
+      if (!resolveCapabilities(options).userScopeAvailable)
+        return { sourceDir: "", found: false, agents: [], diagnostics: [] };
+      return (await detectCodexAgentsOnDisk(storageOptions)).result;
+    },
+
+    async importCodexAgents(
+      params: ImportCodexAgentsParams = {},
+    ): Promise<ImportCodexAgentsResult> {
+      if (!resolveCapabilities(options).userScopeAvailable)
+        throw new Error("Codex role import requires desktop runtime");
+      return importCodexAgentsToDisk(params, storageOptions);
     },
 
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {
@@ -712,14 +732,16 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
 function validateUserAgentConfig(config: SubAgentConfig): void {
   const trimmedName = config.name.trim();
-  const nameRegex = /^[a-zA-Z0-9-]+$/;
-  const minNameLength = 3;
-  const maxNameLength = 50;
-  if (trimmedName.length < minNameLength || trimmedName.length > maxNameLength) {
-    throw new Error(`Name must be between ${minNameLength} and ${maxNameLength} characters`);
+  if (
+    trimmedName.length < SUBAGENT_NAME_MIN_LENGTH ||
+    trimmedName.length > SUBAGENT_NAME_MAX_LENGTH
+  ) {
+    throw new Error(
+      `Name must be between ${SUBAGENT_NAME_MIN_LENGTH} and ${SUBAGENT_NAME_MAX_LENGTH} characters`,
+    );
   }
-  if (!nameRegex.test(trimmedName)) {
-    throw new Error("Name can only contain letters, numbers, and hyphens");
+  if (!SUBAGENT_NAME_PATTERN.test(trimmedName)) {
+    throw new Error("Name can only contain letters, numbers, hyphens, and underscores");
   }
   if (config.description.trim().length === 0) {
     throw new Error("Description is required");

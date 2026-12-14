@@ -14,3 +14,4 @@ export * from "./write-scope.js";
 export * from "./evidence-summary.js";
 export * from "./policy-mixins.js";
 export * from "./child-runtime-kernel.js";
+export * from "./role-roster-overlay.js";

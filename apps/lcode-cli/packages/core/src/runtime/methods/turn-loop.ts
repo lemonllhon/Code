@@ -55,6 +55,7 @@ import { projectTurnRequestTools } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
 import {
   beginTurnModelRequest,
+  refreshLiveRoleRoster,
   refreshRunningPromptInstruction,
 } from "./turn-request-projection.js";
 import { ensureNativeContextCompatible } from "./compact-native-context.js";
@@ -237,6 +238,7 @@ async function runModelLoop(
       ]);
     }
     await refreshRunningPromptInstruction(this, state);
+    await refreshLiveRoleRoster(this, state);
     throwIfTurnAborted(state.turnAbortSignal);
     const archiveReadAvailable = canReadArchivedResults(state, tools);
     const {

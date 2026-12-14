@@ -204,6 +204,7 @@ import { projectPendingGuideQueue } from "./pendingGuideProjection.js";
 import { PendingCommandRecoveryBanner } from "./PendingCommandRecoveryBanner.js";
 import { WorkspaceHookPendingBanner } from "./WorkspaceHookPendingBanner.js";
 import { ConversationStatusPanel } from "./ConversationStatusPanel.js";
+import { useConversationRoleTeam } from "./useConversationRoleTeam.js";
 import { SessionSubscriptionErrorPanel } from "./SessionSubscriptionErrorPanel.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { ConversationTimeline } from "./ConversationTimeline.js";
@@ -1418,14 +1419,20 @@ export function SessionPane({
     sessionId,
     focused && !readOnly,
   );
+  const roleTeam = useConversationRoleTeam({
+    workspacePath: executionWorkspacePath,
+    workspaceIdentity: executionWorkspaceIdentity,
+    enabled: !readOnly && !selectionSideChat,
+  });
   const handleExternalTextInsertApplied = useCallback(
     (requestId: number) => {
       gitFailureComposer.consume(requestId);
+      roleTeam.consumeMentionRequest(requestId);
       useLCodeSessionStore
         .getState()
         .clearComposerTextInsertRequest(workspacePath, requestId, workspaceIdentity);
     },
-    [workspaceIdentity, workspacePath, gitFailureComposer.consume],
+    [workspaceIdentity, workspacePath, gitFailureComposer.consume, roleTeam.consumeMentionRequest],
   );
   const composerBindingRef = useRef({ sessionId, workspaceKey });
   composerBindingRef.current = { sessionId, workspaceKey };
@@ -5038,7 +5045,9 @@ export function SessionPane({
         gitWorktreeChangeSummary,
         goal: selectionSideChat ? null : (snapshot?.goal ?? null),
         sessionPlans: state.sessionPlans,
-        plan: snapshot?.plan ?? null,
+        roleAgents: roleTeam.agents,
+        autoRoleDelegation: roleTeam.autoRoleDelegation,
+        showRolesSection: !readOnly && !selectionSideChat,
         backgroundWorks: snapshot?.backgroundWorks ?? [],
         runningSubagents: subagents.running,
         workflowRuns: snapshot?.workflowRuns?.runs ?? [],
@@ -5049,9 +5058,11 @@ export function SessionPane({
       gitDirtyFileCount,
       effectiveGitSummary,
       gitWorktreeChangeSummary,
+      readOnly,
+      roleTeam.agents,
+      roleTeam.autoRoleDelegation,
       snapshot?.backgroundWorks,
       snapshot?.goal,
-      snapshot?.plan,
       snapshot?.workflowRuns,
       state.sessionPlans,
       selectionSideChat,
@@ -5077,16 +5088,14 @@ export function SessionPane({
       setTerminalSectionOpen(false);
     }
   }, [runningTerminalCount]);
+  const hasRunningWorkflow = runningWorkflowCount > 0;
+  const hasRunningAgent = runningAgentCount > 0;
   useEffect(() => {
-    if (runningWorkflowCount === 0) {
-      setWorkflowSectionOpen(false);
-    }
-  }, [runningWorkflowCount]);
+    setWorkflowSectionOpen(hasRunningWorkflow);
+  }, [hasRunningWorkflow]);
   useEffect(() => {
-    if (runningAgentCount === 0) {
-      setAgentSectionOpen(false);
-    }
-  }, [runningAgentCount]);
+    setAgentSectionOpen(hasRunningAgent);
+  }, [hasRunningAgent]);
   // composer 徽标直达：唯一在跑的是一条可开
   // 详情页的 workflow run 时，徽标点击直接开它的 side tab，胶囊不动。判定吃胶囊的同一份模型；
   // 宿主没给 onOpenWorkflowRun（面板行同样不可点）时不直达。
@@ -5620,7 +5629,9 @@ export function SessionPane({
       listenAddToChatEvents={focused}
       externalTextInsertRequest={
         focused
-          ? (gitFailureComposer.request ?? (sessionId === null ? composerTextInsertRequest : null))
+          ? (gitFailureComposer.request ??
+            roleTeam.mentionRequest ??
+            (sessionId === null ? composerTextInsertRequest : null))
           : null
       }
       onExternalTextInsertApplied={handleExternalTextInsertApplied}
@@ -5981,8 +5992,13 @@ export function SessionPane({
             }
             goal={selectionSideChat ? null : (snapshot?.goal ?? null)}
             sessionPlans={state.sessionPlans}
-            plan={snapshot?.plan ?? null}
-            executionPhase={snapshot?.control.phase}
+            roleAgents={roleTeam.agents}
+            autoRoleDelegation={roleTeam.autoRoleDelegation}
+            togglingAutoDelegation={roleTeam.togglingAutoDelegation}
+            showRolesSection={!readOnly && !selectionSideChat}
+            onToggleAutoDelegation={roleTeam.onToggleAutoDelegation}
+            onMentionRole={roleTeam.onMentionRole}
+            onOpenRoleSettings={roleTeam.onOpenRoleSettings}
             backgroundWorks={snapshot?.backgroundWorks ?? []}
             runningSubagents={subagents.running}
             workflowRuns={snapshot?.workflowRuns?.runs ?? []}

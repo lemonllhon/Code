@@ -34,7 +34,8 @@
     "./workspace-hook-review-monotonicity": "./src/domains/extensions/workspace-hook-review-monotonicity.ts",
     "./workspace-hook-trust-store-file": "./src/domains/extensions/workspace-hook-trust-store-file.ts",
     "./provider-execution-policy": "./src/domains/providers/provider-execution-policy.ts",
-    "./privacy-rules": "./src/domains/providers/privacy-rules.ts"
+    "./privacy-rules": "./src/domains/providers/privacy-rules.ts",
+    "./specialist-role-presets": "./src/domains/extensions/specialist-role-presets.ts"
   },
   "scripts": {
     "lint": "oxlint",

@@ -3,28 +3,23 @@ import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
 import { useForegroundNow } from "@/shared/hooks/useForegroundNow.js";
 import { GoalEvidenceSummaryView } from "./GoalEvidenceSummary.js";
 import {
-  forwardRef,
   memo,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ComponentPropsWithoutRef,
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
 } from "react";
 import {
   ActivityIcon,
-  ArrowRightIcon,
   BotIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
-  CircleIcon,
   EllipsisIcon,
   FileDiffIcon,
   GoalIcon,
@@ -35,6 +30,7 @@ import {
   PlayIcon,
   SquareIcon,
   SquareTerminalIcon,
+  UsersIcon,
   Workflow,
 } from "lucide-react";
 import {
@@ -44,6 +40,7 @@ import {
   testId,
 } from "@lcode/shared";
 import type {
+  AgentSummary,
   GitChangeSourceId,
   GitCommitMessageConversationContext,
   GitRepositorySummary,
@@ -53,8 +50,6 @@ import type {
 import type {
   BackgroundWorkSummary,
   GoalState,
-  PlanState,
-  SessionPhase,
   ToolCallRow,
   WorkflowRunState,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -79,8 +74,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
+import { ConversationRoleTeamSection } from "./ConversationRoleTeamSection.js";
 import { formatBackgroundTaskElapsedLabel } from "@/features/conversation/cards/backgroundTaskElapsedFormat.js";
 import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
 import type {
@@ -135,8 +130,10 @@ interface ConversationStatusPanelProps {
   commitMessageConversationContext?: GitCommitMessageConversationContext | null;
   goal?: GoalState | null;
   sessionPlans?: readonly ToolCallRow[];
-  plan?: PlanState | null;
-  executionPhase?: SessionPhase;
+  roleAgents?: readonly AgentSummary[];
+  autoRoleDelegation?: boolean;
+  togglingAutoDelegation?: boolean;
+  showRolesSection?: boolean;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly LCodeSessionRunningSubagent[];
   /** 本会话 `snapshot.workflowRuns.runs`；与 backgroundWorks 在模型层按 workId ≡ runId 联接。 */
@@ -176,6 +173,9 @@ interface ConversationStatusPanelProps {
   onOpenSubagentDirectory?: (request: OpenSubagentDirectorySideTabRequest) => void;
   onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
   onOpenWorkflowRunDirectory?: (request: OpenWorkflowRunDirectorySideTabRequest) => void;
+  onToggleAutoDelegation?: (enabled: boolean) => void;
+  onMentionRole?: (roleName: string) => void;
+  onOpenRoleSettings?: () => void;
   className?: string;
 }
 
@@ -183,6 +183,7 @@ interface ConversationStatusPanelProps {
 const EMPTY_BACKGROUND_WORKS: readonly BackgroundWorkSummary[] = [];
 const EMPTY_RUNNING_SUBAGENTS: readonly LCodeSessionRunningSubagent[] = [];
 const EMPTY_WORKFLOW_RUNS: readonly WorkflowRunState[] = [];
+const EMPTY_ROLE_AGENTS: readonly AgentSummary[] = [];
 
 function formatDurationUnits(
   totalSeconds: number,
@@ -257,7 +258,6 @@ type StatusSectionKind =
   | "environment"
   | "goal"
   | "sessionPlans"
-  | "plan"
   | "terminal"
   | "workflow"
   | "agent";
@@ -266,8 +266,6 @@ const STATUS_SECTION_SCROLL_POLICY = {
   environment: null,
   goal: "max-h-48",
   sessionPlans: "max-h-48",
-  // 六个双行 Todo（6 × 52px）需要约 20rem；超过后只滚动进程区块。
-  plan: "max-h-80",
   terminal: "max-h-48",
   // workflow 行与 terminal / agent 行同高（两行 + 控制），限高沿用同一档。
   workflow: "max-h-48",
@@ -643,212 +641,6 @@ function GoalStatusSection({
   );
 }
 
-function PlanStatusIcon({ status }: { status: PlanState["items"][number]["status"] }) {
-  if (status === "completed") {
-    return <CheckCircle2Icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />;
-  }
-  if (status === "inProgress") {
-    return <ArrowRightIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground" />;
-  }
-  return <CircleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground-subtlest" />;
-}
-
-const COMPACT_TODO_THRESHOLD = 6;
-const TODO_FOCUS_WINDOW_SIZE = 3;
-
-interface StatusPanelTodoFocusWindow {
-  compact: boolean;
-  precedingItems: PlanState["items"];
-  focusItems: PlanState["items"];
-  followingItems: PlanState["items"];
-}
-
-function getStatusPanelTodoFocusWindow(items: PlanState["items"]): StatusPanelTodoFocusWindow {
-  if (items.length <= COMPACT_TODO_THRESHOLD) {
-    return {
-      compact: false,
-      precedingItems: [],
-      focusItems: items,
-      followingItems: [],
-    };
-  }
-
-  const runningIndex = items.findIndex((item) => item.status === "inProgress");
-  const firstUnfinishedIndex = items.findIndex((item) => item.status !== "completed");
-  const focusIndex =
-    runningIndex >= 0
-      ? runningIndex
-      : firstUnfinishedIndex >= 0
-        ? firstUnfinishedIndex
-        : Math.max(0, items.length - TODO_FOCUS_WINDOW_SIZE);
-  // 只取“当前 + 后两条”会让靠近列表末尾的当前项只剩一两条上下文。
-  // 从前面回补可以让精简窗口在项目数足够时始终保持三条，同时不改变 snapshot 原序。
-  const focusStartIndex = Math.max(0, Math.min(focusIndex, items.length - TODO_FOCUS_WINDOW_SIZE));
-  const focusEndIndex = Math.min(items.length, focusStartIndex + TODO_FOCUS_WINDOW_SIZE);
-
-  return {
-    compact: true,
-    precedingItems: items.slice(0, focusStartIndex),
-    focusItems: items.slice(focusStartIndex, focusEndIndex),
-    followingItems: items.slice(focusEndIndex),
-  };
-}
-
-function PlanStatusItemRows({ items }: { items: PlanState["items"] }) {
-  return items.map((item) => (
-    <li
-      key={item.id}
-      data-plan-status={item.status}
-      className="flex min-h-8 items-start gap-2 rounded-lg px-2 py-1.5 text-ui-base hover:bg-hover"
-    >
-      <PlanStatusIcon status={item.status} />
-      <span
-        title={item.content}
-        className={cn(
-          "line-clamp-2 min-w-0 flex-1 break-words leading-5",
-          item.status === "completed" ? "text-foreground-subtlest line-through" : "text-foreground",
-        )}
-      >
-        {item.content}
-      </span>
-    </li>
-  ));
-}
-
-const TodoPreviewTrigger = forwardRef<
-  HTMLButtonElement,
-  ComponentPropsWithoutRef<"button"> & {
-    group: "preceding" | "following";
-    label: string;
-    open: boolean;
-    onTouchOpen: () => void;
-  }
->(function TodoPreviewTrigger({ group, label, onClick, onTouchOpen, open, ...buttonProps }, ref) {
-  return (
-    <button
-      {...buttonProps}
-      ref={ref}
-      type="button"
-      aria-expanded={open}
-      data-status-todo-preview-trigger={group}
-      className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-ui-base text-foreground-subtle hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-input-border-focused"
-      onClick={(event) => {
-        onClick?.(event);
-        // HoverCard 在桌面由 hover/focus 驱动；仅无 hover 输入补充点击打开，
-        // 避免桌面点击把已经由 hover 打开的预览反向关闭。
-        if (
-          !event.defaultPrevented &&
-          typeof window !== "undefined" &&
-          window.matchMedia?.("(hover: none)").matches
-        ) {
-          onTouchOpen();
-        }
-      }}
-    >
-      <ChevronLeftIcon className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{label}</span>
-    </button>
-  );
-});
-
-type TodoPreviewGroup = "preceding" | "following";
-
-function TodoHiddenGroupPreview({
-  group,
-  items,
-  onOpenChange,
-  open,
-  popoverSide,
-}: {
-  group: TodoPreviewGroup;
-  items: PlanState["items"];
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
-  popoverSide: "bottom" | "left";
-}) {
-  const { intl } = useLCodeIntl();
-  const messageId =
-    group === "preceding"
-      ? items.every((item) => item.status === "completed")
-        ? "chat.statusPanel.todoCompletedFold"
-        : "chat.statusPanel.todoEarlierFold"
-      : items.every((item) => item.status === "pending")
-        ? "chat.statusPanel.todoWaitingFold"
-        : "chat.statusPanel.todoLaterFold";
-  const label = intl.formatMessage({ id: messageId }, { count: String(items.length) });
-
-  return (
-    <HoverCard closeDelay={80} open={open} openDelay={120} onOpenChange={onOpenChange}>
-      <HoverCardTrigger asChild>
-        <TodoPreviewTrigger
-          group={group}
-          label={label}
-          open={open}
-          onTouchOpen={() => onOpenChange(true)}
-        />
-      </HoverCardTrigger>
-      <HoverCardContent
-        align="start"
-        side={popoverSide}
-        sideOffset={4}
-        data-status-todo-preview-content={group}
-        className="w-80 max-w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-popover-border bg-menu p-3 shadow-md ring-0"
-      >
-        <div className="flex max-h-[min(24rem,calc(100dvh-2rem))] min-w-0 flex-col">
-          <p className="flex h-8 shrink-0 items-center px-2 text-ui-base text-foreground-subtle">
-            {label}
-          </p>
-          <ul className="lcode-panel-scroll min-h-0 space-y-0 overflow-y-auto pr-1">
-            <PlanStatusItemRows items={items} />
-          </ul>
-        </div>
-      </HoverCardContent>
-    </HoverCard>
-  );
-}
-
-function PlanStatusItems({
-  plan,
-  popoverSide,
-}: {
-  plan: NonNullable<ConversationStatusPanelModel["plan"]>;
-  popoverSide: "bottom" | "left";
-}) {
-  const [openPreviewGroup, setOpenPreviewGroup] = useState<TodoPreviewGroup | null>(null);
-  const window = getStatusPanelTodoFocusWindow(plan.displayItems);
-  const handlePreviewOpenChange = (group: TodoPreviewGroup, open: boolean) => {
-    setOpenPreviewGroup((current) => (open ? group : current === group ? null : current));
-  };
-
-  return (
-    <ul className="space-y-0 pb-1">
-      {window.compact && window.precedingItems.length > 0 ? (
-        <li>
-          <TodoHiddenGroupPreview
-            group="preceding"
-            items={window.precedingItems}
-            open={openPreviewGroup === "preceding"}
-            onOpenChange={(open) => handlePreviewOpenChange("preceding", open)}
-            popoverSide={popoverSide}
-          />
-        </li>
-      ) : null}
-      <PlanStatusItemRows items={window.focusItems} />
-      {window.compact && window.followingItems.length > 0 ? (
-        <li>
-          <TodoHiddenGroupPreview
-            group="following"
-            items={window.followingItems}
-            open={openPreviewGroup === "following"}
-            onOpenChange={(open) => handlePreviewOpenChange("following", open)}
-            popoverSide={popoverSide}
-          />
-        </li>
-      ) : null}
-    </ul>
-  );
-}
-
 function SessionPlansStatusSection({
   model,
   onOpenPlanDetail,
@@ -911,62 +703,6 @@ function buildSessionPlanOpenRequest(
     markdown: item.markdown,
     ...(item.planFilePath ? { planFilePath: item.planFilePath } : {}),
   };
-}
-
-function PlanStatusSection({
-  model,
-  executionPhase,
-  popoverSide,
-  separated,
-}: {
-  model: ConversationStatusPanelModel;
-  executionPhase?: SessionPhase;
-  popoverSide: "bottom" | "left";
-  separated: boolean;
-}) {
-  const { intl } = useLCodeIntl();
-  const plan = model.plan;
-  if (!plan) return null;
-  const isCompleted = plan.totalCount > 0 && plan.completedCount >= plan.totalCount;
-  // 待办是 CLI 保存的独立事实；主轮结束或 Git 提交均不代表 TodoWrite 已标记全部完成。
-  const executionEnded =
-    executionPhase === "completedSuccess" ||
-    executionPhase === "completedInterrupted" ||
-    executionPhase === "error";
-
-  return (
-    <StatusSection
-      section="plan"
-      separated={separated}
-      title={intl.formatMessage({ id: "chat.statusPanel.todo" })}
-      trailing={() => (
-        <span
-          className={cn("tabular-nums", isCompleted ? "text-success" : "text-foreground-subtle")}
-        >
-          {plan.completedCount}/{plan.totalCount}
-        </span>
-      )}
-    >
-      {executionEnded && !isCompleted ? (
-        <p
-          data-testid="todo-execution-ended"
-          className="px-2 pb-2 text-ui-sm text-foreground-subtle"
-        >
-          {intl.formatMessage(
-            { id: "chat.statusPanel.todoExecutionEnded" },
-            { count: plan.waitingCount },
-          )}
-        </p>
-      ) : null}
-      <PlanStatusItems
-        key={plan.displayItems
-          .map((item) => `${item.id}\u0000${item.content}\u0000${item.status}`)
-          .join("\u0001")}
-        plan={plan}
-        popoverSide={popoverSide}
-      />
-    </StatusSection>
-  );
 }
 
 function RunningWorkCancelButton({
@@ -1590,18 +1326,6 @@ function StatusSummaryMetric({ children, icon }: { children: ReactNode; icon: Re
   );
 }
 
-function getCurrentPlanItem(plan: ConversationStatusPanelModel["plan"]) {
-  return (
-    plan?.items.find((item) => item.status === "inProgress") ??
-    plan?.items.find((item) => item.status === "pending") ??
-    null
-  );
-}
-
-function getCompletedPlanItem(plan: ConversationStatusPanelModel["plan"]) {
-  return [...(plan?.items ?? [])].reverse().find((item) => item.status === "completed") ?? null;
-}
-
 function StatusSummaryRow({
   canRenderGit,
   executionBindingId,
@@ -1622,8 +1346,6 @@ function StatusSummaryRow({
 }) {
   const { intl } = useLCodeIntl();
   const expandLabel = intl.formatMessage({ id: "chat.summaryPanel.showPanel" });
-  const currentPlanItem = getCurrentPlanItem(model.plan);
-  const completedPlanItem = getCompletedPlanItem(model.plan);
   const latestSessionPlan = model.sessionPlans?.items[0] ?? null;
   const goal = model.goal;
   const goalTitle = goal ? goal.summaryTitle?.trim() || goal.objective.trim() || null : null;
@@ -1640,9 +1362,7 @@ function StatusSummaryRow({
   const removed = gitWorktreeChangeSummary?.removed ?? 0;
   const hasGitMiniSummary = Boolean(model.git && added + removed > 0);
 
-  // 胶囊摘要过去把所有后台任务都写死成 Activity，纯 Subagent 因而没有复用
-  // Running 明细的 Bot 语义。规则现在是三类的：**恰好一类**沿用该类图标，混合才是 Activity
-  // （两类矩阵在 workflow 加入后就不够用了，硬写下去会漏掉 workflow+agent 这种组合）。
+  // 胶囊摘要按三类实时活动裁决图标：恰好一类沿用该类图标，混合才是 Activity。
   const hasRunningBash = model.runningBashWorks.length > 0;
   const hasRunningSubagent = model.runningSubagentWorks.length > 0;
   const hasRunningWorkflow = model.runningWorkflowRuns.length > 0;
@@ -1661,84 +1381,81 @@ function StatusSummaryRow({
         : hasRunningBash
           ? SquareTerminalIcon
           : BotIcon;
-  const summaryMetric = currentPlanItem ? (
-    <StatusSummaryMetric icon={<ArrowRightIcon className="size-4 text-foreground" />}>
-      <span className="min-w-0 truncate">{currentPlanItem.content}</span>
-    </StatusSummaryMetric>
-  ) : goalTitle && isActiveGoal ? (
-    <StatusSummaryMetric icon={<GoalIcon className="size-4 text-foreground" />}>
-      <span className="min-w-0 truncate">{goalTitle}</span>
-    </StatusSummaryMetric>
-  ) : hasGitMiniSummary ? (
-    <StatusSummaryMetric icon={<FileDiffIcon className="size-4 text-foreground" />}>
-      <span className="min-w-0 truncate">
-        {intl.formatMessage({ id: "chat.statusPanel.changes" })}
-      </span>
-      <span className="shrink-0 text-diff-added">+{added}</span>
-      <span className="shrink-0 text-diff-removed">-{removed}</span>
-    </StatusSummaryMetric>
-  ) : goalTitle && isDoneGoal ? (
-    <StatusSummaryMetric icon={<GoalIcon className="size-4 text-foreground" />}>
-      <span className="min-w-0 truncate">{goalTitle}</span>
-    </StatusSummaryMetric>
-  ) : completedPlanItem ? (
-    <StatusSummaryMetric icon={<CheckCircle2Icon className="size-4 text-success" />}>
-      <span className="min-w-0 truncate">{completedPlanItem.content}</span>
-    </StatusSummaryMetric>
-  ) : model.plan ? (
-    <StatusSummaryMetric icon={<ListChecksIcon className="size-4 text-foreground-subtle" />}>
-      <span className="min-w-0 truncate">
-        {intl.formatMessage({ id: "chat.statusPanel.todo" })}
-      </span>
-      <span className="shrink-0 text-foreground-subtle">
-        {model.plan.completedCount}/{model.plan.totalCount}
-      </span>
-    </StatusSummaryMetric>
-  ) : latestSessionPlan ? (
-    <StatusSummaryMetric icon={<ListChecksIcon className="size-4 text-foreground" />}>
-      <span className="min-w-0 truncate">
-        {latestSessionPlan.title ?? intl.formatMessage({ id: "chat.statusPanel.planFallback" })}
-      </span>
-    </StatusSummaryMetric>
-  ) : runningCount > 0 ? (
-    <StatusSummaryMetric icon={<RunningSummaryIcon className="size-4 text-foreground" />}>
-      {/* 产品规则：实时活动只能在没有 Goal/Todo/Git 等主状态时兜底，
-          避免胶囊把主状态和输入框已展示的实时计数重复拼接。 */}
-      <span className="shrink-0">
-        {hasRunningSubagent
-          ? formatRunningSubagentCount(intl.formatMessage, runningCount)
-          : formatRunningCount(intl.formatMessage, runningCount)}
-      </span>
-    </StatusSummaryMetric>
-  ) : endedWorkflowRunCount > 0 ? (
-    // 胶囊的兜底链止步于「活动计数」，而面板级的卸载闸门（!hasContent &&
-    // !canRenderEndedWorkflows）为了保住 run 目录入口，会在**只剩已结束 run**时仍保留
-    // 整个壳——工作区无 Git 变更时 workflow 一结束，胶囊各分支全 null，只剩一条 2px
-    // 空壳线（与 goal notSatisfied 那次是同一个失效形状）。这里补上最低优先级的终态
-    // 分支：图标沿用 Workflow 域，文案与 Workflows 分区页脚同 key，点开即展开面板。
-    <StatusSummaryMetric icon={<Workflow className="size-4 text-foreground-subtle" />}>
-      <span className="min-w-0 truncate">
-        {intl.formatMessage({ id: "chat.statusPanel.endedWorkflows" })}
-      </span>
-      <span className="shrink-0 text-foreground-subtle">{endedWorkflowRunCount}</span>
-    </StatusSummaryMetric>
-  ) : endedSubagentCount > 0 ? (
-    <StatusSummaryMetric icon={<BotIcon className="size-4 text-foreground-subtle" />}>
-      <span className="min-w-0 truncate">
-        {intl.formatMessage({ id: "chat.statusPanel.endedAgents" })}
-      </span>
-      <span className="shrink-0 text-foreground-subtle">{endedSubagentCount}</span>
-    </StatusSummaryMetric>
-  ) : canRenderGit ? (
-    // 干净仓库没有统计投影，mini 仍需可点击的最低优先级摘要，不能只剩空壳。
-    <StatusSummaryMetric icon={<FileDiffIcon className="size-4 text-foreground-subtle" />}>
-      <span className="min-w-0 truncate">
-        {intl.formatMessage({
-          id: `git.commitWorkflow.${executionBindingId ? "worktree" : "local"}.title`,
-        })}
-      </span>
-    </StatusSummaryMetric>
-  ) : null;
+  const rolesSummary = model.roles;
+  const summaryMetric =
+    runningCount > 0 ? (
+      <StatusSummaryMetric icon={<RunningSummaryIcon className="size-4 text-foreground" />}>
+        <span className="shrink-0">
+          {hasRunningSubagent
+            ? formatRunningSubagentCount(intl.formatMessage, runningCount)
+            : formatRunningCount(intl.formatMessage, runningCount)}
+        </span>
+      </StatusSummaryMetric>
+    ) : goalTitle && isActiveGoal ? (
+      <StatusSummaryMetric icon={<GoalIcon className="size-4 text-foreground" />}>
+        <span className="min-w-0 truncate">{goalTitle}</span>
+      </StatusSummaryMetric>
+    ) : hasGitMiniSummary ? (
+      <StatusSummaryMetric icon={<FileDiffIcon className="size-4 text-foreground" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({ id: "chat.statusPanel.changes" })}
+        </span>
+        <span className="shrink-0 text-diff-added">+{added}</span>
+        <span className="shrink-0 text-diff-removed">-{removed}</span>
+      </StatusSummaryMetric>
+    ) : goalTitle && isDoneGoal ? (
+      <StatusSummaryMetric icon={<GoalIcon className="size-4 text-foreground" />}>
+        <span className="min-w-0 truncate">{goalTitle}</span>
+      </StatusSummaryMetric>
+    ) : latestSessionPlan ? (
+      <StatusSummaryMetric icon={<ListChecksIcon className="size-4 text-foreground" />}>
+        <span className="min-w-0 truncate">
+          {latestSessionPlan.title ?? intl.formatMessage({ id: "chat.statusPanel.planFallback" })}
+        </span>
+      </StatusSummaryMetric>
+    ) : rolesSummary && rolesSummary.enabledCount > 0 ? (
+      <StatusSummaryMetric icon={<UsersIcon className="size-4 text-foreground" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage(
+            {
+              id: rolesSummary.autoRoleDelegation
+                ? "chat.statusPanel.rolesReadyAutoMini"
+                : "chat.statusPanel.rolesReadyMini",
+            },
+            { count: String(rolesSummary.enabledCount) },
+          )}
+        </span>
+      </StatusSummaryMetric>
+    ) : endedWorkflowRunCount > 0 ? (
+      <StatusSummaryMetric icon={<Workflow className="size-4 text-foreground-subtle" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({ id: "chat.statusPanel.endedWorkflows" })}
+        </span>
+        <span className="shrink-0 text-foreground-subtle">{endedWorkflowRunCount}</span>
+      </StatusSummaryMetric>
+    ) : endedSubagentCount > 0 ? (
+      <StatusSummaryMetric icon={<BotIcon className="size-4 text-foreground-subtle" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({ id: "chat.statusPanel.endedAgents" })}
+        </span>
+        <span className="shrink-0 text-foreground-subtle">{endedSubagentCount}</span>
+      </StatusSummaryMetric>
+    ) : canRenderGit ? (
+      // 干净仓库没有统计投影，mini 仍需可点击的最低优先级摘要，不能只剩空壳。
+      <StatusSummaryMetric icon={<FileDiffIcon className="size-4 text-foreground-subtle" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({
+            id: `git.commitWorkflow.${executionBindingId ? "worktree" : "local"}.title`,
+          })}
+        </span>
+      </StatusSummaryMetric>
+    ) : rolesSummary ? (
+      <StatusSummaryMetric icon={<UsersIcon className="size-4 text-foreground-subtle" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({ id: "chat.statusPanel.roles" })}
+        </span>
+      </StatusSummaryMetric>
+    ) : null;
 
   if (!summaryMetric) {
     return null;
@@ -1779,8 +1496,10 @@ function ConversationStatusPanelImpl({
   commitMessageConversationContext,
   goal,
   sessionPlans,
-  plan,
-  executionPhase,
+  roleAgents = EMPTY_ROLE_AGENTS,
+  autoRoleDelegation = true,
+  togglingAutoDelegation = false,
+  showRolesSection = false,
   backgroundWorks = EMPTY_BACKGROUND_WORKS,
   runningSubagents = EMPTY_RUNNING_SUBAGENTS,
   workflowRuns = EMPTY_WORKFLOW_RUNS,
@@ -1810,6 +1529,9 @@ function ConversationStatusPanelImpl({
   onOpenSubagentDirectory,
   onOpenWorkflowRun,
   onOpenWorkflowRunDirectory,
+  onToggleAutoDelegation,
+  onMentionRole,
+  onOpenRoleSettings,
   className,
 }: ConversationStatusPanelProps) {
   const isOfficeMode = useIsOfficeMode();
@@ -1825,7 +1547,9 @@ function ConversationStatusPanelImpl({
         goal,
         sessionPlans,
         workspacePath,
-        plan,
+        roleAgents,
+        autoRoleDelegation,
+        showRolesSection,
         backgroundWorks,
         runningSubagents,
         workflowRuns,
@@ -1833,13 +1557,15 @@ function ConversationStatusPanelImpl({
       }),
     [
       isOfficeMode,
+      autoRoleDelegation,
       backgroundWorks,
       gitDirtyFileCount,
       gitSummary,
       gitWorktreeChangeSummary,
       goal,
+      roleAgents,
       sessionPlans,
-      plan,
+      showRolesSection,
       runningSubagents,
       workflowRuns,
       workflowDisplay,
@@ -1850,7 +1576,6 @@ function ConversationStatusPanelImpl({
     variantOverride: summaryPanelVariantOverride ?? null,
   });
   const isVariantAutomatic = summaryPanelVariantOverride == null;
-  const useVerticalFloatingPanels = false;
   const panelModeValue = isVariantAutomatic ? "auto" : variant;
   const { intl } = useLCodeIntl();
   const panelMenuLabel = intl.formatMessage({
@@ -1872,7 +1597,7 @@ function ConversationStatusPanelImpl({
   );
   const canRenderGoal = Boolean(model.goal);
   const canRenderSessionPlans = Boolean(model.sessionPlans);
-  const canRenderPlan = Boolean(model.plan);
+  const canRenderRoles = Boolean(model.roles);
   const canRenderTerminals = model.runningBashWorks.length > 0;
   // 已结束的 run 也开门（与 canRenderAgents 同判断）：重启后活动数为零，若只按它开门，
   // 通往 run 目录的唯一入口会连带消失。
@@ -1886,6 +1611,9 @@ function ConversationStatusPanelImpl({
   // 已结束目录入口过去渲染在 Agent StatusSection 之后，视觉和 DOM 都被提升成
   // 并列顶层 section。Agent 的运行态和已结束目录属于同一领域，统一由 Agent 折叠分组承载。
   const canRenderAgents = model.runningSubagentWorks.length > 0 || canRenderEndedAgents;
+  // 存在运行中工作流或子智能体时，动态把活动区提到待命角色上方，并将待命角色压紧成单行。
+  const hasActiveExecution =
+    model.runningWorkflowRuns.length > 0 || model.runningSubagentWorks.length > 0;
   const handlePanelModeChange = useCallback(
     (value: string) => {
       if (value === "auto") {
@@ -2090,24 +1818,16 @@ function ConversationStatusPanelImpl({
               separated={canRenderGit || canRenderGoal}
             />
           ) : null}
-          {canRenderPlan ? (
-            <PlanStatusSection
-              model={model}
-              executionPhase={executionPhase}
-              popoverSide={useVerticalFloatingPanels ? "bottom" : "left"}
+          {canRenderRoles && !hasActiveExecution ? (
+            <ConversationRoleTeamSection
+              agents={roleAgents}
+              autoRoleDelegation={autoRoleDelegation}
+              togglingAutoDelegation={togglingAutoDelegation}
+              hasActiveExecution={false}
               separated={canRenderGit || canRenderGoal || canRenderSessionPlans}
-            />
-          ) : null}
-          {canRenderTerminals ? (
-            <BackgroundWorkStatusSection
-              onOpenBackgroundBash={onOpenBackgroundBash}
-              section="terminal"
-              title={intl.formatMessage({ id: "chat.statusPanel.terminals" })}
-              works={model.runningBashWorks}
-              open={terminalSectionOpen}
-              onOpenChange={onTerminalSectionOpenChange}
-              separated={canRenderGit || canRenderGoal || canRenderSessionPlans || canRenderPlan}
-              onCancelBackgroundWork={onCancelBackgroundWork}
+              onToggleAutoDelegation={onToggleAutoDelegation}
+              onMentionRole={onMentionRole}
+              onOpenRoleSettings={onOpenRoleSettings}
             />
           ) : null}
           {canRenderWorkflows ? (
@@ -2121,8 +1841,7 @@ function ConversationStatusPanelImpl({
                 canRenderGit ||
                 canRenderGoal ||
                 canRenderSessionPlans ||
-                canRenderPlan ||
-                canRenderTerminals
+                (canRenderRoles && !hasActiveExecution)
               }
               parentSessionId={parentSessionId}
               onCancelBackgroundWork={onCancelBackgroundWork}
@@ -2142,14 +1861,51 @@ function ConversationStatusPanelImpl({
                 canRenderGit ||
                 canRenderGoal ||
                 canRenderSessionPlans ||
-                canRenderPlan ||
-                canRenderTerminals ||
+                (canRenderRoles && !hasActiveExecution) ||
                 canRenderWorkflows
               }
               parentSessionId={parentSessionId}
               rootSessionId={rootSessionId}
               onOpenSubagentSession={onOpenSubagentSession}
               onOpenSubagentDirectory={onOpenSubagentDirectory}
+            />
+          ) : null}
+          {canRenderTerminals ? (
+            <BackgroundWorkStatusSection
+              onOpenBackgroundBash={onOpenBackgroundBash}
+              section="terminal"
+              title={intl.formatMessage({ id: "chat.statusPanel.terminals" })}
+              works={model.runningBashWorks}
+              open={terminalSectionOpen}
+              onOpenChange={onTerminalSectionOpenChange}
+              separated={
+                canRenderGit ||
+                canRenderGoal ||
+                canRenderSessionPlans ||
+                (canRenderRoles && !hasActiveExecution) ||
+                canRenderWorkflows ||
+                canRenderAgents
+              }
+              onCancelBackgroundWork={onCancelBackgroundWork}
+            />
+          ) : null}
+          {canRenderRoles && hasActiveExecution ? (
+            <ConversationRoleTeamSection
+              agents={roleAgents}
+              autoRoleDelegation={autoRoleDelegation}
+              togglingAutoDelegation={togglingAutoDelegation}
+              hasActiveExecution
+              separated={
+                canRenderGit ||
+                canRenderGoal ||
+                canRenderSessionPlans ||
+                canRenderWorkflows ||
+                canRenderAgents ||
+                canRenderTerminals
+              }
+              onToggleAutoDelegation={onToggleAutoDelegation}
+              onMentionRole={onMentionRole}
+              onOpenRoleSettings={onOpenRoleSettings}
             />
           ) : null}
         </div>

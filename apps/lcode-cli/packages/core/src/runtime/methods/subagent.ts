@@ -84,7 +84,9 @@ export function createDefaultSubagentPort(
     autoBackgroundMs: this.config.subagents?.autoBackgroundMs,
     outputRootDir: this.config.subagents?.outputRootDir,
     profiles: this.config.subagents?.profiles,
+    getProfiles: () => this.config.subagents?.profiles ?? [],
     builtInModelSelectionOverrides: this.config.subagents?.builtInModelSelectionOverrides,
+    getBuiltInModelSelectionOverrides: () => this.config.subagents?.builtInModelSelectionOverrides,
     runtimeTaskRegistry: this.runtimeTaskRegistry,
     retainBackgroundRunSettlement: (work) => {
       retainSessionStoreDependentCloseWork(this, work);
@@ -208,11 +210,7 @@ export function createDefaultSubagentPort(
           ? []
           : [MEMORY_SEARCH_TOOL_NAME, MEMORY_HISTORY_TOOL_NAME, MEMORY_REVIEW_TOOL_NAME]),
       ];
-      const childMcpAccess = await resolveSubagentMcpAccess(
-        this,
-        request,
-        officialCuaServerNames,
-      );
+      const childMcpAccess = await resolveSubagentMcpAccess(this, request, officialCuaServerNames);
       const childToolAllowlist = resolveSubagentToolAllowlist.call(
         this,
         request,

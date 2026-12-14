@@ -1,4 +1,4 @@
-import type { GitRepositorySummary } from "@lcode/shared";
+import type { AgentSummary, GitRepositorySummary } from "@lcode/shared";
 import type {
   BackgroundWorkSummary,
   GoalState,
@@ -7,6 +7,7 @@ import type {
   ToolCallRow,
   WorkflowRunState,
 } from "@lcode/shared/lcode-protocol-v4";
+import { getEnabledSpecialistRoles } from "./ConversationRoleTeamSection.js";
 import {
   extractPlanToolCallContent,
   getPlanDirectoryTitle,
@@ -27,14 +28,6 @@ interface ConversationStatusPanelGitModel {
   ahead: number;
   behind: number;
   isClean: boolean;
-}
-
-interface ConversationStatusPanelPlanModel {
-  items: PlanState["items"];
-  displayItems: PlanState["items"];
-  completedCount: number;
-  waitingCount: number;
-  totalCount: number;
 }
 
 export interface ConversationStatusPanelSessionPlanItem {
@@ -116,12 +109,17 @@ export function workflowRunOpenTarget(
   };
 }
 
+export interface ConversationStatusPanelRolesModel {
+  enabledCount: number;
+  autoRoleDelegation: boolean;
+}
+
 export interface ConversationStatusPanelModel {
   hasContent: boolean;
   git: ConversationStatusPanelGitModel | null;
   goal: GoalState | null;
   sessionPlans: ConversationStatusPanelSessionPlansModel | null;
-  plan: ConversationStatusPanelPlanModel | null;
+  roles: ConversationStatusPanelRolesModel | null;
   runningBashWorks: BackgroundWorkSummary[];
   runningSubagentWorks: ConversationStatusPanelRunningSubagent[];
   runningWorkflowRuns: ConversationStatusPanelWorkflowRun[];
@@ -135,7 +133,11 @@ interface BuildConversationStatusPanelModelInput {
   goal?: GoalState | null;
   sessionPlans?: readonly ToolCallRow[];
   workspacePath?: string;
+  /** 保留可选入参以兼容既有调用方；待办清单改由正文执行卡直接呈现，不再在右上角重复渲染。 */
   plan?: PlanState | null;
+  roleAgents?: readonly AgentSummary[];
+  autoRoleDelegation?: boolean;
+  showRolesSection?: boolean;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly RunningSubagentSummary[];
   workflowRuns?: readonly WorkflowRunState[];
@@ -176,22 +178,6 @@ function buildGitModel({
     ahead: gitSummary.ahead,
     behind: gitSummary.behind,
     isClean,
-  };
-}
-
-function buildPlanModel(plan: PlanState | null | undefined) {
-  if (!plan || plan.items.length === 0) {
-    return null;
-  }
-  const completed = plan.items.filter((item) => item.status === "completed");
-  return {
-    items: plan.items,
-    // 按状态重新分组会让 Todo 完成时从原位置跳到列表末尾，破坏 TodoWrite
-    // snapshot 的权威顺序。这里完整保留原数组，只由 renderer 负责滚动和状态样式。
-    displayItems: plan.items,
-    completedCount: completed.length,
-    waitingCount: plan.items.length - completed.length,
-    totalCount: plan.items.length,
   };
 }
 
@@ -312,7 +298,14 @@ export function buildConversationStatusPanelModel(
   const git = input.isOfficeMode ? null : buildGitModel(input);
   const goal = input.goal ?? null;
   const sessionPlans = buildSessionPlansModel(input.sessionPlans, input.workspacePath);
-  const plan = buildPlanModel(input.plan);
+  const enabledSpecialistRoles = getEnabledSpecialistRoles(input.roleAgents ?? []);
+  const roles =
+    input.showRolesSection === true && !input.isOfficeMode
+      ? {
+          enabledCount: enabledSpecialistRoles.length,
+          autoRoleDelegation: input.autoRoleDelegation !== false,
+        }
+      : null;
   const runningBashWorks: BackgroundWorkSummary[] = [];
   const workflowWorkByWorkId = new Map<string, BackgroundWorkSummary>();
   const subagentControlByChildSessionId = new Map<string, BackgroundWorkSummary | null>();
@@ -383,7 +376,7 @@ export function buildConversationStatusPanelModel(
     git,
     goal,
     sessionPlans,
-    plan,
+    roles,
     runningBashWorks,
     runningSubagentWorks,
     runningWorkflowRuns,
@@ -391,7 +384,7 @@ export function buildConversationStatusPanelModel(
       git ||
       goal ||
       sessionPlans ||
-      plan ||
+      roles ||
       runningBashWorks.length > 0 ||
       runningSubagentWorks.length > 0 ||
       runningWorkflowRuns.length > 0,

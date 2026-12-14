@@ -123,6 +123,29 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
   });
   // 用户目录已在 loader 前完成原地迁移；不能给项目/插件旧身份加内存兼容旁路。
   const subagentProfiles = [...lcodeSubagentProfiles, ...pluginSubagentProfiles];
+  const readLiveRoleRoster = async () => {
+    const latestLCode = await loadLCodeAgentProfiles({
+      logger,
+      storageRoot,
+      workingDirectory,
+    });
+    const latestPluginProfiles = loadPluginAgentProfiles({
+      logger,
+      plugins: pluginOutcome.plugins,
+      reservedProfileNames: latestLCode.profiles.map((profile) => profile.name),
+      modelSelectionOverrides: latestLCode.pluginAgentModelSelectionOverrides,
+    }).profiles;
+    return {
+      profiles: [
+        ...(options.runtimeConfig?.subagents?.profiles ?? []),
+        ...latestLCode.profiles,
+        ...latestPluginProfiles,
+      ],
+      autoRoleDelegation: latestLCode.autoRoleDelegation,
+      builtInModelSelectionOverrides: latestLCode.builtInModelSelectionOverrides,
+      workflowRoleModelSelectionOverrides: latestLCode.workflowRoleModelSelectionOverrides,
+    };
+  };
   const ownsSessionStore = options.sessionStore === undefined;
   const sessionStore =
     options.sessionStore ?? (await openStartupSessionStore(configResult, startupTimer));
@@ -145,6 +168,8 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
         lcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
       workflowRoleModelSelectionOverrides:
         lcodeSubagentProfileOutcome.workflowRoleModelSelectionOverrides,
+      autoRoleDelegation: lcodeSubagentProfileOutcome.autoRoleDelegation,
+      readLiveRoleRoster,
       subagentOutputRootDir: join(cliStorageRoot, "agents"),
       subagentProfiles,
       storageRoot,

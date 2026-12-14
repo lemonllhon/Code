@@ -13,6 +13,7 @@ interface SubagentsContextSnapshot {
   workspaceIdentity: string | null;
   provider: LCodeProvider;
   agents: AgentSummary[];
+  autoRoleDelegation: boolean;
   capability: AgentsCapability | null;
   loading: boolean;
   loaded: boolean;
@@ -37,6 +38,13 @@ interface SubagentsContextStoreState {
     workspacePath: string,
     provider: LCodeProvider,
     agentId: string,
+    enabled: boolean,
+    subagentsService: ISubagentsService,
+    workspaceIdentity?: string,
+  ) => Promise<void>;
+  setAutoRoleDelegation: (
+    workspacePath: string,
+    provider: LCodeProvider,
     enabled: boolean,
     subagentsService: ISubagentsService,
     workspaceIdentity?: string,
@@ -109,6 +117,7 @@ async function loadContext(
       workspaceIdentity: workspaceIdentity ?? null,
       provider,
       agents: existing?.agents ?? [],
+      autoRoleDelegation: existing?.autoRoleDelegation ?? true,
       capability: existing?.capability ?? null,
       loading: existing?.loaded !== true,
       loaded: existing?.loaded ?? false,
@@ -131,6 +140,7 @@ async function loadContext(
         workspaceIdentity: workspaceIdentity ?? null,
         provider,
         agents: result.agents,
+        autoRoleDelegation: result.autoRoleDelegation !== false,
         capability: result.capability,
         loading: false,
         loaded: true,
@@ -153,6 +163,7 @@ async function loadContext(
           workspaceIdentity: workspaceIdentity ?? null,
           provider,
           agents: [],
+          autoRoleDelegation: true,
           capability: null,
           loaded: false,
         }),
@@ -197,6 +208,33 @@ export const useSubagentsContextStore = create<SubagentsContextStoreState>((set,
           ? updateContext(state, key, { ...existing, loading: false, error: message })
           : {};
       });
+    }
+  },
+  async setAutoRoleDelegation(
+    workspacePath,
+    provider,
+    enabled,
+    subagentsService,
+    workspaceIdentity,
+  ) {
+    const key = getSubagentsContextKey(workspacePath, provider, workspaceIdentity);
+    const previous = get().contexts[key];
+    // 乐观更新当前桶并同步到所有使用同一主机存储的已加载桶，避免多窗格不同步。
+    set((state) => {
+      const nextContexts = { ...state.contexts };
+      for (const [bucketKey, snapshot] of Object.entries(nextContexts)) {
+        nextContexts[bucketKey] = { ...snapshot, autoRoleDelegation: enabled };
+      }
+      return { contexts: nextContexts };
+    });
+    try {
+      await subagentsService.setAutoRoleDelegation({ enabled });
+      await get().refresh(workspacePath, provider, subagentsService, workspaceIdentity);
+    } catch (error) {
+      if (previous) {
+        set((state) => updateContext(state, key, previous));
+      }
+      throw error;
     }
   },
 }));

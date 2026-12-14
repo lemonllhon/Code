@@ -118,6 +118,8 @@ export interface RegularTurnLoopState {
   imageGeneration?: { prompt: string; model: Model };
   /** 当前真实用户 query 的 Project Memory recall 最多尝试一次。 */
   memoryRecallAttempted: boolean;
+  /** 本轮是否已注入 turn-local 角色协作清单 overlay，保证轮内多步工具循环前缀稳定。 */
+  roleTeamRosterInjected?: boolean;
   /** Frozen actual attachment refs, never memory text or query. */
   memoryEffectInjection?: MemoryEffectTurn["entries"];
   memoryEffectScope?: { rootDir: string; workspaceKey: string };
@@ -272,6 +274,7 @@ function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
       entry.metadata.source === "session_recall" ||
       entry.metadata.source === "git_context" ||
       entry.metadata.source === "project_directory_rules" ||
+      entry.metadata.source === "role_team_roster" ||
       entry.metadata.source === "read_budget_review")
   );
 }

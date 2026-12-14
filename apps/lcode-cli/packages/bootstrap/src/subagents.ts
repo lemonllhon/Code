@@ -28,6 +28,7 @@ interface LoadLCodeAgentProfilesResult {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
+  autoRoleDelegation: boolean;
   diagnostics: AgentProfileParseDiagnostic[];
   profiles: AgentProfile[];
 }
@@ -110,6 +111,7 @@ export async function loadLCodeAgentProfiles(
     builtInModelSelectionOverrides: agentState.builtInModelSelectionOverrides,
     pluginAgentModelSelectionOverrides: agentState.pluginAgentModelSelectionOverrides,
     workflowRoleModelSelectionOverrides: agentState.workflowRoleModelSelectionOverrides,
+    autoRoleDelegation: agentState.autoRoleDelegation,
     diagnostics,
     profiles,
   };
@@ -187,6 +189,7 @@ export function loadPluginAgentProfiles(
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
     workflowRoleModelSelectionOverrides: {},
+    autoRoleDelegation: true,
     diagnostics,
     profiles,
   };
@@ -261,6 +264,7 @@ function readAgentState(storageRoot: string): {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
+  autoRoleDelegation: boolean;
   disabledAgentIds: Set<string>;
 } {
   try {
@@ -269,6 +273,7 @@ function readAgentState(storageRoot: string): {
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
       workflowRoleModelSelectionOverrides?: unknown;
+      autoRoleDelegation?: unknown;
       disabledAgentIds?: unknown;
     };
     return {
@@ -281,6 +286,8 @@ function readAgentState(storageRoot: string): {
       workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
         parsed.workflowRoleModelSelectionOverrides,
       ),
+      autoRoleDelegation:
+        typeof parsed.autoRoleDelegation === "boolean" ? parsed.autoRoleDelegation : true,
       disabledAgentIds: new Set(
         Array.isArray(parsed.disabledAgentIds)
           ? parsed.disabledAgentIds.filter(
@@ -294,6 +301,7 @@ function readAgentState(storageRoot: string): {
       builtInModelSelectionOverrides: {},
       pluginAgentModelSelectionOverrides: {},
       workflowRoleModelSelectionOverrides: {},
+      autoRoleDelegation: true,
       disabledAgentIds: new Set(),
     };
   }
@@ -339,13 +347,13 @@ function isDisabledUserProfile(
   profile: AgentProfile,
   disabledAgentIds: ReadonlySet<string>,
 ): boolean {
-  if (profile.source !== "user") {
+  if (profile.source !== "user" && profile.source !== "project") {
     return false;
   }
   return disabledAgentIds.has(
     createAgentStateId({
       name: profile.name,
-      scope: "user",
+      scope: profile.source === "project" ? "workspace" : "user",
       source: "user",
     }),
   );

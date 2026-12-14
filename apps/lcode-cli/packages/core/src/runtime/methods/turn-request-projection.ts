@@ -17,6 +17,7 @@ import {
   isRuntimeAttachmentEntry,
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
+import { buildRoleTeamRosterOverlay } from "../../subagent/role-roster-overlay.js";
 
 export async function refreshRunningPromptInstruction(
   runtime: AgentRuntimeInternal,
@@ -71,6 +72,46 @@ export async function refreshRunningPromptInstruction(
   }
 }
 
+/**
+ * 每轮首步热读磁盘最新角色列表、自动分工开关与模型覆写，确保设置页新建/导入角色或切换
+ * 「自动分工」后无需重启 CLI 即可在下一轮主会话及后续工作流 Actor 生效。
+ */
+export async function refreshLiveRoleRoster(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<void> {
+  if (state.modelStepCount > 0) return;
+  const reader = runtime.config.subagents?.readLiveRoleRoster;
+  const taskType = runtime.config.taskType;
+  if (
+    !reader ||
+    (taskType && taskType !== "interactive" && taskType !== "fork") ||
+    isAutomationMutationRestrictedTurn(state)
+  ) {
+    return;
+  }
+  try {
+    const live = await reader();
+    runtime.config.subagents = {
+      ...runtime.config.subagents,
+      profiles: live.profiles,
+      autoRoleDelegation: live.autoRoleDelegation,
+      ...(live.builtInModelSelectionOverrides
+        ? { builtInModelSelectionOverrides: live.builtInModelSelectionOverrides }
+        : {}),
+      ...(live.workflowRoleModelSelectionOverrides
+        ? { workflowRoleModelSelectionOverrides: live.workflowRoleModelSelectionOverrides }
+        : {}),
+    };
+  } catch {
+    runtime.logger?.warn("Unable to refresh live role team roster", {
+      event: "runtime.turn.role_team_roster_refresh_failed",
+      module: "core.runtime",
+      sessionId: runtime.sessionId,
+    });
+  }
+}
+
 export function beginTurnModelRequest(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
@@ -93,6 +134,23 @@ export function beginTurnModelRequest(
     appendTurnRequestEntries(state.turnRequestState, [
       systemReminderAttachmentEntry("project_directory_rules", directoryRuleAttachmentBody),
     ]);
+  }
+  const taskType = runtime.config.taskType;
+  const allowsRoleRosterOverlay =
+    (!taskType || taskType === "interactive" || taskType === "fork") &&
+    !isAutomationMutationRestrictedTurn(state) &&
+    runtime.config.subagents?.enabled !== false;
+  if (allowsRoleRosterOverlay && !state.roleTeamRosterInjected) {
+    state.roleTeamRosterInjected = true;
+    const roleRosterBody = buildRoleTeamRosterOverlay({
+      profiles: runtime.config.subagents?.profiles ?? [],
+      autoRoleDelegation: runtime.config.subagents?.autoRoleDelegation !== false,
+    });
+    if (roleRosterBody) {
+      appendTurnRequestEntries(state.turnRequestState, [
+        systemReminderAttachmentEntry("role_team_roster", roleRosterBody),
+      ]);
+    }
   }
   const readReview = prepareReadBudget(
     state.turnRequestState.entries,

@@ -111,8 +111,56 @@ export interface AgentsListResult {
   userAgents: AgentSummary[];
   pluginAgents: AgentSummary[];
   workflowRoleModelOverrides?: WorkflowRoleModelSelectionOverrides;
+  /** 多专业角色自动分工开关；缺席时按 true 兼容旧版远端服务端。 */
+  autoRoleDelegation?: boolean;
   capability: AgentsCapability;
   diagnostics?: AgentDiagnostic[];
+}
+
+export interface AutoRoleDelegationParams {
+  enabled: boolean;
+}
+
+export interface InstallRolePresetsParams {
+  /** 指定要安装的预设名；省略时安装全部 10 个预设。 */
+  presetNames?: string[];
+  scope?: "user" | "workspace";
+  workspacePath?: string;
+  overwrite?: boolean;
+}
+
+export interface InstallRolePresetsResult {
+  installed: string[];
+  skipped: string[];
+  failed: Array<{ name: string; error: string }>;
+}
+
+export interface CodexDetectedAgent {
+  name: string;
+  description: string;
+  filePath: string;
+  readOnly: boolean;
+  alreadyExists: boolean;
+}
+
+export interface CodexAgentsDetectResult {
+  sourceDir: string;
+  found: boolean;
+  agents: CodexDetectedAgent[];
+  diagnostics: AgentDiagnostic[];
+}
+
+export interface ImportCodexAgentsParams {
+  /** 指定要导入的角色名；省略时导入全部可解析角色。 */
+  names?: string[];
+  overwrite?: boolean;
+}
+
+export interface ImportCodexAgentsResult {
+  sourceDir: string;
+  imported: string[];
+  skipped: string[];
+  failed: Array<{ name: string; error: string }>;
 }
 
 /** Agent 配置，用于创建/更新 agent */
