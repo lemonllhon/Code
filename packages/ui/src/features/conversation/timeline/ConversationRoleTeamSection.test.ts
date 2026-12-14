@@ -61,6 +61,33 @@ test("getEnabledSpecialistRoles excludes core built-ins and disabled roles, incl
       { name: "architect", scope: "built-in", description: "built-in architect" },
     ],
   );
+
+  // 内置 10 角色按研发协作频次排序：产品/架构/设计/前端/后端/审查排在前 6 个，不再按英文首字母把审查与设计挤到折叠区
+  const orderedBuiltIns = getEnabledSpecialistRoles(
+    [
+      "devops",
+      "database",
+      "tester",
+      "reviewer",
+      "backend",
+      "frontend",
+      "ui_designer",
+      "architect",
+      "product_manager",
+      "researcher",
+    ].map((name) =>
+      makeAgent({
+        id: `built-in:built-in:${name}`,
+        name,
+        scope: "built-in",
+        source: "built-in",
+      }),
+    ),
+  );
+  assert.deepEqual(
+    orderedBuiltIns.slice(0, 6).map((item) => item.name),
+    ["product_manager", "architect", "ui_designer", "frontend", "backend", "reviewer"],
+  );
 });
 
 test("isReadOnlyRoleAgent detects write tool disallowlist and explicit read-only tool sets", () => {

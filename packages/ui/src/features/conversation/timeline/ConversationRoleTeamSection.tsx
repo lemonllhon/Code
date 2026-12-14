@@ -25,6 +25,20 @@ import {
 
 const DEFAULT_VISIBLE_ROLE_COUNT = 6;
 
+/** 内置专业角色在面板中的展示顺序：将最常用的设计/研发/审查 6 角色置前，展开后接测试/数据/调研/运维。 */
+const ROLE_DISPLAY_ORDER = new Map<string, number>([
+  ["product_manager", 0],
+  ["architect", 1],
+  ["ui_designer", 2],
+  ["frontend", 3],
+  ["backend", 4],
+  ["reviewer", 5],
+  ["tester", 6],
+  ["database", 7],
+  ["researcher", 8],
+  ["devops", 9],
+]);
+
 export function isReadOnlyRoleAgent(
   agent: Pick<AgentSummary, "tools" | "disallowedTools">,
 ): boolean {
@@ -61,6 +75,18 @@ export function getEnabledSpecialistRoles(agents: readonly AgentSummary[]): Agen
   return [...deduped.values()].sort((left, right) => {
     if (left.scope === "workspace" && right.scope !== "workspace") return -1;
     if (right.scope === "workspace" && left.scope !== "workspace") return 1;
+    const leftPresetRank = ROLE_DISPLAY_ORDER.get(left.name.trim().toLowerCase());
+    const rightPresetRank = ROLE_DISPLAY_ORDER.get(right.name.trim().toLowerCase());
+    // 用户自建的非内置命名角色排在内置 10 角色之前，内置角色按研发协作频次排序，避免按英文首字母把审查/测试/设计挤到折叠区。
+    if (leftPresetRank === undefined && rightPresetRank !== undefined) return -1;
+    if (rightPresetRank === undefined && leftPresetRank !== undefined) return 1;
+    if (
+      leftPresetRank !== undefined &&
+      rightPresetRank !== undefined &&
+      leftPresetRank !== rightPresetRank
+    ) {
+      return leftPresetRank - rightPresetRank;
+    }
     return left.name.localeCompare(right.name);
   });
 }
@@ -178,7 +204,7 @@ export function ConversationRoleTeamSection({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "size-1.5 shrink-0 rounded-full",
+                    "size-2 shrink-0 rounded-full",
                     autoRoleDelegation ? "bg-success" : "bg-foreground-subtlest/60",
                   )}
                 />
@@ -192,7 +218,8 @@ export function ConversationRoleTeamSection({
           <div className="lcode-panel-scroll max-h-60 min-h-0 space-y-1.5 overflow-x-hidden overflow-y-auto px-1 pb-1">
             {specialistRoles.length > 0 ? (
               <>
-                <div className="flex flex-wrap gap-1 px-1">
+                {/* 使用等宽双列网格铺满状态面板宽度，消除 flex-wrap 折行后右侧留白，并与标题行左右对齐。 */}
+                <div className="grid grid-cols-2 gap-1.5 px-1">
                   {visibleRoles.map((agent) => {
                     const label = resolveRoleDisplayLabel(agent, locale);
                     const readOnly = isReadOnlyRoleAgent(agent);
@@ -211,7 +238,7 @@ export function ConversationRoleTeamSection({
                           )}
                           onClick={() => onMentionRole?.(agent.name)}
                           className={cn(
-                            "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-surface/65 px-2 py-1 text-left text-ui-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+                            "flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-lg border border-border/70 bg-surface/65 px-2 text-left text-ui-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
                             onMentionRole
                               ? "cursor-pointer hover:border-border hover:bg-hover"
                               : "cursor-default opacity-70",
@@ -224,7 +251,7 @@ export function ConversationRoleTeamSection({
                               resolveRoleDotClass(agent),
                             )}
                           />
-                          <span className="truncate font-medium">{label}</span>
+                          <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                           {readOnly ? (
                             <span className="shrink-0 text-ui-xs text-foreground-subtlest">
                               {intl.formatMessage({ id: "chat.statusPanel.roleReadOnly" })}
@@ -236,36 +263,43 @@ export function ConversationRoleTeamSection({
                   })}
                 </div>
 
-                {hiddenCount > 0 || showAllRoles ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllRoles((prev) => !prev)}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-left text-ui-xs text-foreground-subtle hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                  >
-                    <span>
-                      {showAllRoles
-                        ? intl.formatMessage({ id: "chat.statusPanel.showLessRoles" })
-                        : intl.formatMessage(
-                            { id: "chat.statusPanel.showMoreRoles" },
-                            { count: String(hiddenCount) },
-                          )}
-                    </span>
-                  </button>
-                ) : null}
+                {hiddenCount > 0 || showAllRoles || onOpenRoleSettings ? (
+                  <div className="flex items-center justify-between gap-1 px-0.5">
+                    {hiddenCount > 0 || showAllRoles ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRoles((prev) => !prev)}
+                        className="inline-flex h-7 min-w-0 items-center gap-1 rounded-lg px-1.5 text-left text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                      >
+                        <span className="truncate">
+                          {showAllRoles
+                            ? intl.formatMessage({ id: "chat.statusPanel.showLessRoles" })
+                            : intl.formatMessage(
+                                { id: "chat.statusPanel.showMoreRoles" },
+                                { count: String(hiddenCount) },
+                              )}
+                        </span>
+                      </button>
+                    ) : null}
 
-                {onOpenRoleSettings ? (
-                  <button
-                    type="button"
-                    data-testid="status-panel-manage-roles"
-                    onClick={onOpenRoleSettings}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-left text-ui-sm text-foreground-subtle hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                  >
-                    <SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {intl.formatMessage({ id: "chat.statusPanel.manageRoles" })}
-                    </span>
-                    <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                  </button>
+                    {onOpenRoleSettings ? (
+                      <button
+                        type="button"
+                        data-testid="status-panel-manage-roles"
+                        onClick={onOpenRoleSettings}
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-left text-ui-sm text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+                          !(hiddenCount > 0 || showAllRoles) && "w-full",
+                        )}
+                      >
+                        <SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">
+                          {intl.formatMessage({ id: "chat.statusPanel.manageRoles" })}
+                        </span>
+                        <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
               </>
             ) : (
