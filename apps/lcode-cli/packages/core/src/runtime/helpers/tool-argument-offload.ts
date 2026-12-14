@@ -202,6 +202,23 @@ function hasAnyWriteToolCall(messages: readonly ModelInputMessage[]): boolean {
   return false;
 }
 
+// 用户消息的标准内容块不包含 tool_result；兼容数据必须逐字段验证，不能靠强制转换认定写入成功。
+function succeededToolResultId(block: unknown): string | undefined {
+  if (
+    !block ||
+    typeof block !== "object" ||
+    !("type" in block) ||
+    block.type !== "tool_result" ||
+    ("isError" in block && block.isError === true) ||
+    ("is_error" in block && block.is_error === true) ||
+    !("toolCallId" in block) ||
+    typeof block.toolCallId !== "string"
+  ) {
+    return undefined;
+  }
+  return block.toolCallId;
+}
+
 function collectSucceededToolCallIds(messages: readonly ModelInputMessage[]): Set<string> {
   const succeeded = new Set<string>();
   for (const message of messages) {
@@ -217,16 +234,8 @@ function collectSucceededToolCallIds(messages: readonly ModelInputMessage[]): Se
     }
     if (message.role === "user" && Array.isArray(message.content)) {
       for (const block of message.content) {
-        const record = block as unknown as Record<string, unknown>;
-        if (
-          record.type === "tool_result" &&
-          record.isError !== true &&
-          record.is_error !== true &&
-          typeof record.toolCallId === "string" &&
-          record.toolCallId
-        ) {
-          succeeded.add(record.toolCallId);
-        }
+        const id = succeededToolResultId(block);
+        if (id) succeeded.add(id);
       }
     }
   }
