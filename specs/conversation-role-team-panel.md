@@ -123,7 +123,7 @@ sequenceDiagram
   - `subagent_child` 与全部工作流子运行时（动态工作流 `app-dynamic-workflow` / 脚本工作流 `script-workflow-child-runtime` / 专家工作流 `workflow-facade`）统一继承宿主的 `executionPort`（`lcode-execd`）与 `lspPort`（以及 `modelIoDir`），确保主会话开启 LSP 时，任意渠道拉起的专业角色均自动获得 `LSP` 工具；
   - `SubagentContextBuilder`（接收 `guidanceToolNames`）与 `buildWorkflowActorIdentitySection` 在实际暴露 `LSP` 工具时注入与主会话同源的 `LSP_CROSS_TOOL_GUIDANCE` 跨工具分工提示，引导模型在符号引用、实现类、调用链、类型推断与单文件诊断场景优先调用 `LSP`。
 - **只读 Git 与检索命令白名单补齐（减少 `plan` 模式误拒）**：
-  - 为 `git diff` / `git log` / `git show` / `git stash show` 补齐 `-U` / `--unified`、`--stat-width` / `--stat-name-width` / `--stat-graph-width` / `--stat-count`、`--stat=...`、`--color=...`、`--word-diff=...`、`-b` / `-w` / `--ignore-*`、`--no-prefix`、`--abbrev`、`--raw` 及 `git status --porcelain=...` 等纯只读输出格式参数；
+  - `git diff`、`git log`、`git show` 和 `git stash show` 允许 `-U` / `--unified`、`--stat-width` / `--stat-name-width` / `--stat-graph-width` / `--stat-count`、`--stat=...`、`--color=...`、`-b` / `-w`、`--no-prefix`、`--raw` 等只读输出参数。`git diff` 和 `git show` 允许 `--word-diff=...`，`git stash show` 仅允许不带值的 `--word-diff`。`git status` 允许 `--porcelain=...`；
   - 同步为 `rg` 补齐 `-o` / `--only-matching`、`-P`、`-U` / `--multiline`、`--color=...`、`--heading` / `--no-heading`、`--max-columns`、`--stats`、`--vimgrep` 等只读参数，并将 `grep --color/--colour` 放宽为 `optionalString`。
 - **子智能体 `maxTurns` 三层预算收口（保缓存 + 禁工具 + 0 字抢救）**：当运行时显式配置了正整数 `maxTurns`（涵盖 `Agent` 子智能体与动态工作流 Actor）时，按真实预算步数（不计入上下文溢出压缩重试、故障切换丢弃、流恢复重试、输出截断/异常空续跑与收口抢救步）依次执行：
   - **提前 1 步软预警**（当 `maxTurns >= 3` 且 `budgetedSteps === maxTurns - 2`）：纯 turn-local 注入 1 条剩余 1 个工具步的预算提醒，避免正常短任务产生额外 Token 开销，同时让长审查任务提前收敛；
