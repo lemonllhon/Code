@@ -225,7 +225,6 @@ export async function runSingleOnSlot(
       )
         throw error;
       const canRetryLateWatch =
-        reused &&
         attempt === 0 &&
         error instanceof LspError &&
         error.code === "source_changed" &&
@@ -331,12 +330,7 @@ export async function runBatchOnSlot(
         pendingIndices,
         signal,
       );
-      if (
-        initiallyReused &&
-        completedCount === 0 &&
-        attempt === 0 &&
-        slot.isOnlyDependencyWatchChange(generation)
-      ) {
+      if (completedCount === 0 && attempt === 0 && slot.isOnlyDependencyWatchChange(generation)) {
         await slot.disconnect("invalidated");
         await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
         generation = slot.getGeneration();
@@ -358,7 +352,6 @@ export async function runBatchOnSlot(
       )
         throw error;
       const canRetryLateWatch =
-        initiallyReused &&
         completedCount === 0 &&
         attempt === 0 &&
         error instanceof LspError &&

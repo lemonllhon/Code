@@ -94,18 +94,22 @@ export function useAllLocalLspProjects(currentTab?: WorkspaceTabState): LocalLsp
 
 const empty: ReadonlyMap<string, LspWorkspaceStatus> = new Map();
 
+export type LspWorkspaceStatusesPhase = "unsupported" | "loading" | "ready" | "error";
+
 export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
   const { settingService } = useBaseWorkspaceServices();
+  const supportsLiveStatuses = typeof settingService.getLspWorkspaceStatuses === "function";
   const key = JSON.stringify([...new Set(workspacePaths)]);
   const sequence = useRef(0);
   const [result, setResult] = useState<{
     owner: typeof settingService;
     key: string;
+    phase: "ready" | "error";
     statuses: typeof empty;
   }>();
   const refresh = useCallback((): Promise<void> => {
     const paths: string[] = JSON.parse(key);
-    if (!paths.length) return Promise.resolve();
+    if (!paths.length || !settingService.getLspWorkspaceStatuses) return Promise.resolve();
     const request = ++sequence.current;
     async function read() {
       const statuses = new Map<string, LspWorkspaceStatus>();
@@ -119,14 +123,15 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
             statuses.set(parsed.data.workspacePath, parsed.data);
         });
       }
-      setResult({ owner: settingService, key, statuses });
+      setResult({ owner: settingService, key, phase: "ready", statuses });
     }
     return read().catch(() => {
-      if (sequence.current === request) setResult({ owner: settingService, key, statuses: empty });
+      if (sequence.current === request)
+        setResult({ owner: settingService, key, phase: "error", statuses: empty });
     });
   }, [key, settingService]);
   useEffect(() => {
-    if (key === "[]") return;
+    if (key === "[]" || !supportsLiveStatuses) return;
     let subscription: { dispose(): void } | undefined;
     try {
       subscription = settingService.onDynamicLspWorkspaceStatusesChanged?.()(() => {
@@ -140,9 +145,14 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
       sequence.current++;
       subscription?.dispose();
     };
-  }, [key, refresh, settingService]);
+  }, [key, refresh, settingService, supportsLiveStatuses]);
+  const matched = result?.key === key && result.owner === settingService ? result : undefined;
+  const livePhase: LspWorkspaceStatusesPhase = !supportsLiveStatuses
+    ? "unsupported"
+    : (matched?.phase ?? "loading");
   return {
-    statuses: result?.key === key && result.owner === settingService ? result.statuses : empty,
+    statuses: matched ? matched.statuses : empty,
+    livePhase,
     refresh,
   };
 }

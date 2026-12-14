@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -278,12 +288,14 @@ test("Vue bridge degrades past 2048 watched files, refreshes same-size/mtime edi
   await writeFile(zFile, 'export const valZ = "externalZ";\n');
   assert.match((await hoverLarge(4, "valZ")).hover?.text ?? "", /externalZ/);
 
-  // 2. 同大小同 mtime 修改依赖文件 + node_modules 类型声明变更均不得沿用旧类型
+  // 2. 同大小同 mtime 修改依赖文件 + node_modules 类型声明/源码入口变更 + 整包目录替换均不得沿用旧类型
   const smallWs = join(fixture, "small");
   const pkgDir = join(smallWs, "node_modules", "demo-types");
-  await mkdir(pkgDir, { recursive: true });
+  const srcPkgDir = join(smallWs, "node_modules", "src-pkg");
+  await Promise.all([mkdir(pkgDir, { recursive: true }), mkdir(srcPkgDir, { recursive: true })]);
   const depFile = join(smallWs, "dep.ts");
   const dtsFile = join(pkgDir, "index.d.ts");
+  const srcEntryFile = join(srcPkgDir, "index.ts");
   await Promise.all([
     writeFile(depFile, 'export const tag = "111" as const;\n'),
     writeFile(
@@ -292,15 +304,22 @@ test("Vue bridge degrades past 2048 watched files, refreshes same-size/mtime edi
     ),
     writeFile(dtsFile, "export declare const pkgVal: number;\n"),
     writeFile(
+      join(srcPkgDir, "package.json"),
+      JSON.stringify({ name: "src-pkg", types: "index.ts", exports: "./index.ts" }),
+    ),
+    writeFile(srcEntryFile, "export const srcVal: number = 7;\n"),
+    writeFile(
       join(smallWs, "App.vue"),
       [
         '<script setup lang="ts">',
         'import { tag } from "./dep";',
         'import { pkgVal } from "demo-types";',
+        'import { srcVal } from "src-pkg";',
         "const current = tag;",
         "const count: number = pkgVal;",
+        "const fromSrc: number = srcVal;",
         "</script>",
-        "<template><p>{{ current }} {{ count }}</p></template>",
+        "<template><p>{{ current }} {{ count }} {{ fromSrc }}</p></template>",
       ].join("\n"),
     ),
     writeFile(
@@ -317,7 +336,7 @@ test("Vue bridge degrades past 2048 watched files, refreshes same-size/mtime edi
       operation: "hover",
       workspaceRoot: smallWs,
       filePath: "App.vue",
-      position: { line: 3, character: 0 },
+      position: { line: 4, character: 0 },
       symbolName: "current",
     });
   const diagSmall = () =>
@@ -350,5 +369,44 @@ test("Vue bridge degrades past 2048 watched files, refreshes same-size/mtime edi
   assert.ok(
     pkgBroken.diagnostics?.some((d) => /string.*number/i.test(d.message)),
     JSON.stringify(pkgBroken),
+  );
+
+  // 整个依赖包目录替换（移出旧包目录，将新包目录整体移入 node_modules/demo-types）
+  const replacementPkg = join(fixture, "demo-types-v2");
+  await mkdir(replacementPkg, { recursive: true });
+  await Promise.all([
+    writeFile(
+      join(replacementPkg, "package.json"),
+      JSON.stringify({ name: "demo-types", types: "index.d.ts" }),
+    ),
+    writeFile(join(replacementPkg, "index.d.ts"), "export declare const pkgVal: boolean;\n"),
+  ]);
+  await rename(pkgDir, join(fixture, "demo-types-old"));
+  await rename(replacementPkg, pkgDir);
+  if (supportsRecursiveWatch()) {
+    await delay(150);
+  } else {
+    manager.notifyFilesChanged?.([pkgDir], smallWs);
+  }
+  const replacedDiag = await diagSmall();
+  assert.equal(replacedDiag.status, "ok", JSON.stringify(replacedDiag));
+  assert.ok(
+    replacedDiag.diagnostics?.some((d) => /boolean.*number/i.test(d.message)),
+    `whole-directory package replacement must update Vue types: ${JSON.stringify(replacedDiag)}`,
+  );
+
+  // 修改包内作为类型入口的 index.ts（非 .d.ts）同样必须失效更新
+  await writeFile(join(pkgDir, "index.d.ts"), "export declare const pkgVal: number;\n");
+  await writeFile(srcEntryFile, 'export const srcVal: string = "changed-src";\n');
+  if (supportsRecursiveWatch()) {
+    await delay(150);
+  } else {
+    manager.notifyFilesChanged?.([join(pkgDir, "index.d.ts"), srcEntryFile], smallWs);
+  }
+  const srcEntryDiag = await diagSmall();
+  assert.equal(srcEntryDiag.status, "ok", JSON.stringify(srcEntryDiag));
+  assert.ok(
+    srcEntryDiag.diagnostics?.some((d) => /string.*number/i.test(d.message)),
+    `editing package index.ts type entry must update Vue types: ${JSON.stringify(srcEntryDiag)}`,
   );
 });

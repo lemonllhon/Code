@@ -701,16 +701,47 @@ test("project routing exposes queryBatch only when target advertises supportsBat
   );
 });
 
-test("project routing negotiates explicitCharacter so legacy 6.4.4 targets never receive unrecognized keys", async () => {
+test("project routing negotiates explicitCharacter bidirectionally and disambiguates duplicate line-start symbols on legacy 6.4.4/6.4.5 targets", async () => {
   const snapshot = fixture();
-  let supportsExplicitCharacter = false;
-  const seenPayloads: unknown[] = [];
+  let targetVersion: "6.4.4" | "6.4.5" | "6.4.6" | "6.4.7" = "6.4.4";
+  const seenLspPayloads: unknown[] = [];
+  const capArgsLog: unknown[][] = [];
+  const fileLines = ["let uniqueSym = 1;", "foo.foo;", "  foo.foo;"];
   const routing = createProjectToolRouting({
     ownerId: "lsp-compat",
     snapshot: () => snapshot,
     call: async ({ operation }) => {
+      if (operation.port === "filesystem" && operation.method === "readTextFileRange") {
+        const req = operation.args[0] as { offsetLine?: number; limitLines?: number; path: string };
+        const offset = req.offsetLine ?? 0;
+        const slice = fileLines.slice(offset, offset + (req.limitLines ?? 1));
+        return {
+          path: req.path,
+          content: slice.join("\n"),
+          encoding: "utf8",
+          bytesRead: 16,
+          sizeBytes: 32,
+          truncated: false,
+          startLine: offset + 1,
+          lineCount: slice.length,
+          totalLines: fileLines.length,
+        };
+      }
       if (operation.method === "capabilities") {
-        return supportsExplicitCharacter
+        capArgsLog.push(operation.args);
+        if ((targetVersion === "6.4.4" || targetVersion === "6.4.5") && operation.args.length > 0) {
+          throw new Error("Invalid project native LSP operation");
+        }
+        if (targetVersion === "6.4.7") {
+          return {
+            version: 1,
+            extensions: [".ts"],
+            supportsBatch: true,
+            supportsExplicitCharacter: true,
+            futureExperimentalFlag: true,
+          };
+        }
+        return targetVersion === "6.4.6"
           ? {
               version: 1,
               extensions: [".ts"],
@@ -720,9 +751,9 @@ test("project routing negotiates explicitCharacter so legacy 6.4.4 targets never
           : { version: 1, extensions: [".ts"], supportsBatch: true };
       }
       const payload = operation.args[0] as Record<string, unknown>;
-      seenPayloads.push(payload);
-      // 模拟 6.4.4 远端严格对象校验：未声明 supportsExplicitCharacter 时拒绝 explicitCharacter 字段
-      if (!supportsExplicitCharacter) {
+      seenLspPayloads.push(payload);
+      // 模拟 6.4.4 严格对象校验：不接受 explicitCharacter
+      if (targetVersion === "6.4.4") {
         if ("explicitCharacter" in payload)
           throw new Error('Unrecognized key: "explicitCharacter"');
         const items = payload.items as Array<Record<string, unknown>> | undefined;
@@ -731,18 +762,17 @@ test("project routing negotiates explicitCharacter so legacy 6.4.4 targets never
         }
       }
       if (operation.method === "queryBatch") {
-        return [
-          {
-            ok: true,
-            result: {
-              operation: "hover",
-              status: "ok",
-              hover: { text: "ok" },
-              truncated: false,
-              omitted: 0,
-            },
+        const items = payload.items as Array<unknown>;
+        return items.map(() => ({
+          ok: true,
+          result: {
+            operation: "hover",
+            status: "ok",
+            hover: { text: "ok" },
+            truncated: false,
+            omitted: 0,
           },
-        ];
+        }));
       }
       return {
         operation: "hover",
@@ -754,67 +784,94 @@ test("project routing negotiates explicitCharacter so legacy 6.4.4 targets never
     },
   });
 
-  // 1. Legacy 6.4.4 target: strips explicitCharacter on both single and batch RPCs
+  // 1. 6.4.6 client -> 6.4.4 target: falls back from [{ negotiate: true }] to [], strips explicitCharacter, resolves unique symbol, and rejects foo.foo
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
-  const legacyPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
-  const singleRes = await legacyPort.query({
+  assert.ok(capArgsLog.some((args) => args.length === 1));
+  assert.ok(capArgsLog.some((args) => args.length === 0));
+
+  const port644 = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  const singleRes = await port644.query({
     workspaceRoot: "/app",
     filePath: "/app/a.ts",
     operation: "hover",
-    position: { line: 1, character: 0 },
-    symbolName: "nameX",
+    position: { line: 0, character: 0 },
+    symbolName: "uniqueSym",
     explicitCharacter: false,
   });
   assert.equal(singleRes.status, "ok");
-  assert.equal("explicitCharacter" in (seenPayloads[0] as Record<string, unknown>), false);
-
-  const batchRes = await legacyPort.queryBatch!({
-    workspaceRoot: "/app",
-    filePath: "/app/a.ts",
-    items: [
-      {
-        operation: "hover",
-        position: { line: 1, character: 0 },
-        symbolName: "nameX",
-        explicitCharacter: true,
-      },
-    ],
+  assert.equal("explicitCharacter" in (seenLspPayloads[0] as Record<string, unknown>), false);
+  assert.deepEqual((seenLspPayloads[0] as { position: unknown }).position, {
+    line: 0,
+    character: 4,
   });
-  assert.equal(batchRes[0]!.ok, true);
-  assert.equal(
-    "explicitCharacter" in (seenPayloads[1] as { items: Array<Record<string, unknown>> }).items[0]!,
-    false,
+
+  // Line-start foo.foo without explicit column on 6.4.4 MUST reject with invalid_position
+  await assert.rejects(
+    port644.query({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      operation: "hover",
+      position: { line: 1, character: 0 },
+      symbolName: "foo",
+      explicitCharacter: false,
+    }),
+    { code: "invalid_position" },
   );
 
-  // 2. Modern 6.4.5+ target advertising supportsExplicitCharacter: forwards explicitCharacter
-  supportsExplicitCharacter = true;
+  // 2. 6.4.6 client -> 6.4.5 target: line-start foo.foo without column MUST also reject instead of silently picking first foo,
+  // and secondary batch item failure is isolated without aborting valid primary item!
+  targetVersion = "6.4.5";
   assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
-  const modernPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
-  await modernPort.query({
-    workspaceRoot: "/app",
-    filePath: "/app/a.ts",
-    operation: "hover",
-    position: { line: 1, character: 0 },
-    symbolName: "nameX",
-    explicitCharacter: false,
-  });
-  assert.equal((seenPayloads[2] as { explicitCharacter?: boolean }).explicitCharacter, false);
-
-  await modernPort.queryBatch!({
+  const port645 = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  await assert.rejects(
+    port645.query({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      operation: "hover",
+      position: { line: 1, character: 0 },
+      symbolName: "foo",
+      explicitCharacter: false,
+    }),
+    { code: "invalid_position" },
+  );
+  const mixedBatch = await port645.queryBatch!({
     workspaceRoot: "/app",
     filePath: "/app/a.ts",
     items: [
       {
         operation: "hover",
+        position: { line: 0, character: 0 },
+        symbolName: "uniqueSym",
+        explicitCharacter: false,
+      },
+      {
+        operation: "goToDefinition",
         position: { line: 1, character: 0 },
-        symbolName: "nameX",
-        explicitCharacter: true,
+        symbolName: "foo",
+        explicitCharacter: false,
       },
     ],
   });
-  assert.equal(
-    (seenPayloads[3] as { items: Array<{ explicitCharacter?: boolean }> }).items[0]!
-      .explicitCharacter,
-    true,
-  );
+  assert.equal(mixedBatch.length, 2);
+  assert.equal(mixedBatch[0]!.ok, true);
+  assert.deepEqual(mixedBatch[1], { ok: false, code: "invalid_position" });
+
+  // 3. 6.4.6 client -> 6.4.6 & future 6.4.7+ target: forwards explicitCharacter directly and tolerates unknown future capability flags
+  for (const nextVer of ["6.4.6", "6.4.7"] as const) {
+    targetVersion = nextVer;
+    assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
+    const modernPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+    await modernPort.query({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      operation: "hover",
+      position: { line: 1, character: 0 },
+      symbolName: "foo",
+      explicitCharacter: false,
+    });
+    assert.equal(
+      (seenLspPayloads.at(-1) as { explicitCharacter?: boolean }).explicitCharacter,
+      false,
+    );
+  }
 });

@@ -722,3 +722,70 @@ test("Rust dependency check rechecks Cargo.lock edits made while checking withou
   });
   assert.equal(liveAfterRemove?.dependencyStatus, undefined);
 });
+
+test("Rust dependency recheck failure during schedule never reports false ready and allows retryDependencies", async (t) => {
+  const { target, settings, path } = await fixture(t);
+  const lsp = { enabled: true, trustedRoots: [target.root] };
+  await updateConfigDocument(path, () => ({ keep: true, lsp, lspReloadToken: "before" }));
+  const rustDir = join(target.root, "rust-recheck");
+  await mkdir(rustDir, { recursive: true });
+  const cargoToml = join(rustDir, "Cargo.toml");
+  const cargoLock = join(rustDir, "Cargo.lock");
+  await writeFile(cargoToml, "[workspace]");
+  await writeFile(cargoLock, "lock-v1");
+
+  let failNextSettingsRead = false;
+  let calls = 0;
+  const firstRun = Promise.withResolvers<"ok">();
+  const service = createLspSettings(
+    async () => {
+      if (failNextSettingsRead) {
+        failNextSettingsRead = false;
+        throw new Error("transient settings read failure");
+      }
+      return settings;
+    },
+    async () => null,
+    undefined,
+    async () => async () => {
+      calls++;
+      return calls === 1 ? firstRun.promise : "ok";
+    },
+  );
+  t.after(() => service.dispose());
+
+  // 1. Enable autoFetchDependencies and pause first Cargo check
+  await service.updateLspSettings({
+    ...target,
+    kind: "autoFetchDependencies",
+    value: true,
+    confirmed: true,
+  });
+  await t.waitFor(() => assert.equal(calls, 1));
+
+  // 2. Mutate Cargo.lock and queue a pending recheck while v1 is checking
+  await writeFile(cargoLock, "lock-v2");
+  await service.notifyLspWorkspaceActivated({ workspacePath: target.workspacePath });
+
+  // 3. Inject one-shot settings read failure during the recheck phase when v1 finishes
+  const statusSettled = Promise.withResolvers<void>();
+  const sub = service.onDynamicLspWorkspaceStatusesChanged()(() => statusSettled.resolve());
+  failNextSettingsRead = true;
+  firstRun.resolve("ok");
+  await statusSettled.promise;
+  sub.dispose();
+  const failedSnap = await service.getLspSettings({ workspacePath: target.workspacePath });
+  assert.equal(failedSnap.dependencyStatus, "failed");
+
+  // 4. Manual retryDependencies MUST NOT return "conflict" and must verify v2 to "ready"
+  const retryOutcome = await service.updateLspSettings({
+    ...target,
+    kind: "retryDependencies",
+  });
+  assert.equal(retryOutcome, undefined);
+  await t.waitFor(async () => {
+    const snap = await service.getLspSettings({ workspacePath: target.workspacePath });
+    assert.equal(snap.dependencyStatus, "ready");
+  });
+  assert.equal(calls, 2);
+});

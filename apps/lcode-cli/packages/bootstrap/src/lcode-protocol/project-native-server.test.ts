@@ -388,13 +388,13 @@ test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a 
       },
     });
   try {
-    const caps = (await call("lsp", "capabilities")) as {
-      version: number;
-      extensions: string[];
-      supportsBatch?: boolean;
-      supportsExplicitCharacter?: boolean;
-    };
-    assert.deepEqual(caps, {
+    // Legacy 6.4.4 / 6.4.5 capabilities([]) must receive strict v1 3-key shape without extra keys
+    const legacyCaps = (await call("lsp", "capabilities")) as Record<string, unknown>;
+    assert.deepEqual(legacyCaps, { version: 1, extensions: [".ts"], supportsBatch: true });
+
+    // Negotiated 6.4.6+ capabilities([{ negotiate: true }]) receives extended capability flags
+    const negotiatedCaps = await call("lsp", "capabilities", [{ negotiate: true }]);
+    assert.deepEqual(negotiatedCaps, {
       version: 1,
       extensions: [".ts"],
       supportsBatch: true,

@@ -106,17 +106,47 @@ export function isIgnoredWatchPath(
   return parts.some((part) => part.length > 0 && ignoredDirs.has(part.toLowerCase()));
 }
 
-/** 识别 node_modules 中的类型声明与包元数据变更，避免大型依赖目录拖慢启动遍历的同时拦截类型更新。 */
-export function isNodeModulesTypePath(relPath: string): boolean {
+const NODE_MODULES_CACHE_DIRS = new Set([
+  ".cache",
+  ".vite",
+  ".tmp",
+  ".turbo",
+  ".parcel-cache",
+  ".nuxt",
+  ".astro",
+]);
+
+const NODE_MODULES_SOURCE_EXTENSIONS = new Set([
+  ".json",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+]);
+
+/**
+ * 识别 node_modules 中的类型声明、包元数据、源码类型入口以及整包目录替换/迁入/移出事件：
+ * - 跳过 node_modules/.cache 等构建缓存噪音；
+ * - 覆盖整包目录重命名（eventType === "rename" 或无扩展名目录路径）以及 .d.ts / .ts / package.json 等入口修改。
+ */
+export function isNodeModulesTypePath(relPath: string, eventType?: string): boolean {
   const parts = relPath.split(/[/\\]+/u).filter(Boolean);
-  if (!parts.some((part) => part.toLowerCase() === "node_modules")) return false;
+  const nmIndex = parts.findIndex((part) => part.toLowerCase() === "node_modules");
+  if (nmIndex === -1) return false;
+  for (let i = nmIndex + 1; i < parts.length; i++) {
+    const part = parts[i]!.toLowerCase();
+    if (NODE_MODULES_CACHE_DIRS.has(part) || part === ".eslintcache") return false;
+  }
+  if (eventType === "rename") return true;
   const leaf = parts.at(-1)?.toLowerCase() ?? "";
-  return (
-    leaf === "package.json" ||
-    leaf.endsWith(".d.ts") ||
-    leaf.endsWith(".d.mts") ||
-    leaf.endsWith(".d.cts")
-  );
+  const ext = extname(leaf);
+  if (!ext) return true;
+  return NODE_MODULES_SOURCE_EXTENSIONS.has(ext);
 }
 
 export function isManifestPath(filePath: string): boolean {

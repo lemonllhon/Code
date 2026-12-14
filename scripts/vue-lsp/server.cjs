@@ -10,7 +10,7 @@ const pluginName = "@vue/typescript-plugin";
 const noop = () => {};
 const isWindows = process.platform === "win32";
 const MAX_WATCHED_FILES = 2048;
-const MAX_WATCHED_DIRS = 256;
+const MAX_WATCHED_DIRS = 512;
 const watchedFiles = new Map();
 const watchedDirs = new Map();
 let watchedFileCount = 0;
@@ -25,7 +25,12 @@ function normalizePathKey(filePath) {
 }
 
 function skipWatch(path) {
-  return /(?:^|[/\\])node_modules(?:[/\\]|$)/i.test(path);
+  // 仅跳过只读内置 TS 标准库与构建缓存目录；保留项目依赖包（node_modules/<pkg>）的内存指纹跟踪，
+  // 使整包目录替换与包内 .ts/.d.ts 入口修改即使在未收到精确文件事件时也能由 syncWatched 检出。
+  return (
+    /(?:^|[/\\])(?:\.git|language-servers[/\\]typescript[/\\]lib)(?:[/\\]|$)/i.test(path) ||
+    /(?:^|[/\\])node_modules[/\\]\.(?:cache|vite|tmp|turbo|parcel-cache)(?:[/\\]|$)/i.test(path)
+  );
 }
 
 function stampFile(path) {

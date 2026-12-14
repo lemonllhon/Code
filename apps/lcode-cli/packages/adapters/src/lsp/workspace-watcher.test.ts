@@ -6,6 +6,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createLspManager } from "./index.js";
+import { bundledServers } from "./discovery.js";
 import { nativeServers } from "./native.js";
 import { optionalServers } from "./optional.js";
 import { hasExternalGoReplace } from "./project-root.js";
@@ -13,6 +14,7 @@ import {
   buildWatchIgnoredDirs,
   isIgnoredWatchPath,
   isManifestPath,
+  isNodeModulesTypePath,
   supportsRecursiveWatch,
 } from "./workspace-watcher.js";
 
@@ -105,6 +107,15 @@ test("workspace watcher helpers classify platforms, manifests, and ignored direc
   assert.equal(isIgnoredWatchPath("target/debug/main.rs", rustIgnored), true);
   const pyIgnored = buildWatchIgnoredDirs(["__pycache__", ".venv", "venv"]);
   assert.equal(isIgnoredWatchPath("__pycache__/mod.py", pyIgnored), true);
+
+  assert.equal(isNodeModulesTypePath("node_modules/example/index.d.ts"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/example/index.ts"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/example/package.json"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/example", "rename"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/@scope/example", "rename"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/.pnpm/example@2.0.0", "rename"), true);
+  assert.equal(isNodeModulesTypePath("node_modules/.cache/tsbuildinfo.json", "rename"), false);
+  assert.equal(isNodeModulesTypePath("node_modules/.vite/deps/pkg.js", "change"), false);
 });
 
 test("notifyFilesChanged hot-syncs ordinary edits/deletes without restart and invalidates on manifest edits", async (t) => {
@@ -644,6 +655,43 @@ test("hasExternalGoReplace detects local replace targets escaping workspaceRoot 
   );
   assert.equal(await hasExternalGoReplace(app, ws), true);
 
+  // 2b. go.work at workspace root referencing ./app whose go.mod uses tab-separated external replace
+  await writeFile(join(ws, "go.work"), "go 1.22\n\nuse (\n\t./app\n\t./lib\n)\n");
+  await writeFile(
+    join(app, "go.mod"),
+    "module demo.test/app\n\ngo 1.22\n\nreplace\tdemo.test/ext => ../../outside\n",
+  );
+  assert.equal(
+    await hasExternalGoReplace(ws, ws),
+    true,
+    "go.work child module with tab-separated external replace must be detected",
+  );
+
+  // 2c. go.work with only in-workspace child replace stays reusable (false)
+  await writeFile(
+    join(app, "go.mod"),
+    "module demo.test/app\n\ngo 1.22\n\nreplace\tdemo.test/lib => ../lib\n",
+  );
+  assert.equal(await hasExternalGoReplace(ws, ws), false);
+  await unlink(join(ws, "go.work"));
+
+  // 2d. > 64 KiB go.mod with external replace after 64 KiB offset & > 256 KiB oversized manifest
+  const padding = "// " + "x".repeat(72) + "\n";
+  const over64k =
+    "module demo.test/app\n\ngo 1.22\n" +
+    padding.repeat(1000) +
+    "replace demo.test/ext => ../../outside\n";
+  await writeFile(join(app, "go.mod"), over64k);
+  assert.equal(await hasExternalGoReplace(app, ws), true);
+
+  const over256k = "module demo.test/app\n\ngo 1.22\n" + padding.repeat(4000);
+  await writeFile(join(app, "go.mod"), over256k);
+  assert.equal(
+    await hasExternalGoReplace(app, ws),
+    true,
+    "manifests exceeding MAX_GO_MANIFEST_BYTES must conservatively disable reuse",
+  );
+
   // 3. Slot degrades conservatively (reuse: false after run) when go.mod replaces outside workspaceRoot
   const entry = join(ws, "fixture.cjs");
   const mainGo = join(app, "main.go");
@@ -862,4 +910,196 @@ process.stdin.on('data', (chunk) => {
   await delay(15);
   manager.invalidate(root);
   await assert.rejects(explicitInvFlight, { code: "source_changed" });
+});
+
+test("real TypeScript and React invalidate reused tsserver after node_modules .d.ts edits and package directory replacement", async (t) => {
+  const bundled = await bundledServers(process.env);
+  const tsAndReact = bundled.filter((s) => s.id === "typescript" || s.id === "react");
+  if (tsAndReact.length < 2) return t.skip("bundled typescript/react servers unavailable");
+  const outer = await mkdtemp(join(tmpdir(), "lcode-real-ts-nm-"));
+  const root = join(outer, "project");
+  const pkgDir = join(root, "node_modules", "example");
+  await mkdir(pkgDir, { recursive: true });
+  await Promise.all([
+    writeFile(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ name: "example", types: "index.d.ts" }),
+    ),
+    writeFile(join(pkgDir, "index.d.ts"), "export declare function useValue(): number;\n"),
+    writeFile(
+      join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "preserve",
+        },
+        include: ["*.ts", "*.tsx"],
+      }),
+    ),
+    writeFile(
+      join(root, "app.ts"),
+      [
+        'import { useValue } from "example";',
+        "const answer = useValue();",
+        "export const check: number = answer;",
+      ].join("\n"),
+    ),
+    writeFile(
+      join(root, "View.tsx"),
+      [
+        'import { useValue } from "example";',
+        "export function View() {",
+        "  const val = useValue();",
+        "  const checked: number = val;",
+        "  return checked;",
+        "}",
+      ].join("\n"),
+    ),
+  ]);
+  const manager = createLspManager(tsAndReact);
+  t.after(async () => {
+    await manager.close();
+    await rm(outer, { recursive: true, force: true });
+  });
+
+  const diag = (filePath: string) =>
+    manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "diagnostics",
+      position: { line: 0, character: 0 },
+    });
+  const hover = (filePath: string, line: number, symbolName: string) =>
+    manager.query({
+      workspaceRoot: root,
+      filePath,
+      operation: "hover",
+      position: { line, character: 0 },
+      symbolName,
+    });
+
+  // Baseline: both .ts and .tsx report number and clean diagnostics
+  assert.equal((await diag("app.ts")).status, "empty");
+  assert.equal((await diag("View.tsx")).status, "empty");
+  assert.match((await hover("app.ts", 1, "answer")).hover?.text ?? "", /number/);
+  assert.match((await hover("View.tsx", 2, "val")).hover?.text ?? "", /number/);
+
+  // 1. Update node_modules/example/index.d.ts from number -> string
+  const dtsPath = join(pkgDir, "index.d.ts");
+  await writeFile(dtsPath, "export declare function useValue(): string;\n");
+  if (supportsRecursiveWatch()) {
+    await delay(150);
+  } else {
+    manager.notifyFilesChanged?.([dtsPath], root);
+  }
+  const tsDiag = await diag("app.ts");
+  assert.equal(tsDiag.status, "ok", JSON.stringify(tsDiag));
+  assert.ok(
+    tsDiag.diagnostics?.some((d) => String(d.code) === "2322"),
+    JSON.stringify(tsDiag),
+  );
+  assert.match((await hover("app.ts", 1, "answer")).hover?.text ?? "", /string/);
+
+  const tsxDiag = await diag("View.tsx");
+  assert.equal(tsxDiag.status, "ok", JSON.stringify(tsxDiag));
+  assert.ok(
+    tsxDiag.diagnostics?.some((d) => String(d.code) === "2322"),
+    JSON.stringify(tsxDiag),
+  );
+  assert.match((await hover("View.tsx", 2, "val")).hover?.text ?? "", /string/);
+
+  // 2. Whole-directory package replacement back to boolean via notifyFilesChanged / fs.watch
+  const nextPkg = join(outer, "example-v2");
+  await mkdir(nextPkg, { recursive: true });
+  await Promise.all([
+    writeFile(
+      join(nextPkg, "package.json"),
+      JSON.stringify({ name: "example", types: "index.d.ts" }),
+    ),
+    writeFile(join(nextPkg, "index.d.ts"), "export declare function useValue(): boolean;\n"),
+  ]);
+  await rename(pkgDir, join(outer, "example-old"));
+  await rename(nextPkg, pkgDir);
+  if (supportsRecursiveWatch()) {
+    await delay(150);
+  } else {
+    manager.notifyFilesChanged?.([pkgDir], root);
+  }
+  assert.match((await hover("app.ts", 1, "answer")).hover?.text ?? "", /boolean/);
+  assert.match((await hover("View.tsx", 2, "val")).hover?.text ?? "", /boolean/);
+});
+
+test("real gopls disables unsafe reuse when go.work child module declares tab-separated external replace", async (t) => {
+  if (!supportsRecursiveWatch()) return t.skip("recursive fs.watch reuse is Windows-only");
+  const assets = resolve(import.meta.dirname, "../../../cli/dist/packages/language-servers");
+  const gopls = (await nativeServers(assets, process.env)).find((s) => s.id === "gopls");
+  if (!gopls) return t.skip("bundled gopls or go toolchain unavailable");
+  const outer = await mkdtemp(join(tmpdir(), "lcode-real-go-extwork-"));
+  const ws = join(outer, "project");
+  const appDir = join(ws, "app");
+  const extLib = join(outer, "lib");
+  await Promise.all([mkdir(appDir, { recursive: true }), mkdir(extLib, { recursive: true })]);
+  await Promise.all([
+    writeFile(join(ws, "go.work"), "go 1.22\n\nuse ./app\n"),
+    writeFile(
+      join(appDir, "go.mod"),
+      [
+        "module demo.test/app",
+        "",
+        "go 1.22",
+        "",
+        "require demo.test/lib v0.0.0",
+        "",
+        "replace\tdemo.test/lib => ../../lib",
+        "",
+      ].join("\n"),
+    ),
+    writeFile(
+      join(appDir, "main.go"),
+      [
+        "package main",
+        "",
+        'import "demo.test/lib"',
+        "",
+        "func run() int {",
+        "\treturn lib.Num",
+        "}",
+      ].join("\n"),
+    ),
+    writeFile(join(extLib, "go.mod"), "module demo.test/lib\n\ngo 1.22\n"),
+    writeFile(join(extLib, "value.go"), "package lib\n\nconst Num = 42\n"),
+  ]);
+  const manager = createLspManager([gopls]);
+  t.after(async () => {
+    await manager.close();
+    await rm(outer, { recursive: true, force: true });
+  });
+
+  const diag = () =>
+    manager.query({
+      workspaceRoot: ws,
+      filePath: "app/main.go",
+      operation: "diagnostics",
+      position: { line: 0, character: 0 },
+    });
+  const hoverNum = () =>
+    manager.query({
+      workspaceRoot: ws,
+      filePath: "app/main.go",
+      operation: "hover",
+      position: { line: 5, character: 0 },
+      symbolName: "Num",
+    });
+
+  assert.equal((await diag()).status, "empty");
+  assert.match((await hoverNum()).hover?.text ?? "", /42/);
+
+  // Mutate external ../../lib/value.go outside workspaceRoot without invalidating
+  await writeFile(join(extLib, "value.go"), 'package lib\n\nconst Num = "wrong"\n');
+  const afterDiag = await diag();
+  assert.equal(afterDiag.status, "ok", JSON.stringify(afterDiag));
+  assert.ok((afterDiag.diagnostics?.length ?? 0) > 0, JSON.stringify(afterDiag));
+  assert.match((await hoverNum()).hover?.text ?? "", /wrong/);
 });

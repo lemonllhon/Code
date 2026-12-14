@@ -57,8 +57,8 @@ export function SidebarLspProvider({
     });
   }, [definitions, projects, visible]);
   const paths = localProjects.flatMap((entry) => (isOpen(entry.tab) ? entry.paths : []));
-  const { statuses, refresh } = useLspWorkspaceStatuses(paths);
-  const value = useMemo(() => ({ statuses, refresh }), [statuses, refresh]);
+  const { statuses, livePhase, refresh } = useLspWorkspaceStatuses(paths);
+  const value = useMemo(() => ({ statuses, livePhase, refresh }), [statuses, livePhase, refresh]);
   return <SidebarLspContext.Provider value={value}>{children}</SidebarLspContext.Provider>;
 }
 

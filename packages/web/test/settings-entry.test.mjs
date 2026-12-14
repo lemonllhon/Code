@@ -41,6 +41,25 @@ test("语言服务器设置：单目录主工作区自动订阅动态依赖状�
     );
   });
   await panel.getByText(/项目依赖已就绪/).waitFor({ state: "detached" });
+
+  // 动态状态查询失败时，绝不能回退展示初始快照中的历史“已就绪”或“正在获取”状态
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", { detail: { failLiveStatuses: true } }),
+    );
+  });
+  await page.waitForTimeout(150);
+  assert.equal(await panel.getByText(/项目依赖已就绪|正在获取项目依赖/).count(), 0);
+
+  // 动态查询恢复后可继续正常接收新的实时状态
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", {
+        detail: { failLiveStatuses: false, dependencyStatus: "ready" },
+      }),
+    );
+  });
+  await panel.getByText(/项目依赖已就绪/).waitFor();
   assert.deepEqual(errors, [], diagnostics());
 });
 

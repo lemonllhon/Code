@@ -67,6 +67,21 @@ test("LSP batch wire schemas and projectNativeOperationSchema enforce strict bat
       extensions: [".ts"],
       supportsBatch: true,
       supportsExplicitCharacter: true,
+      futureCapabilityFlag: true,
+    }).success,
+  );
+  assert.ok(
+    projectNativeOperationSchema.safeParse({
+      port: "lsp",
+      method: "capabilities",
+      args: [{ negotiate: true }],
+    }).success,
+  );
+  assert.ok(
+    !projectNativeOperationSchema.safeParse({
+      port: "lsp",
+      method: "capabilities",
+      args: [{ unknown: true }],
     }).success,
   );
   const validBatch = {
@@ -167,6 +182,39 @@ test("redactLspDiagnosticText redacts angle-bracketed and parenthesized absolute
   });
   assert.deepEqual(redactLspDiagnosticText("See file:///private/f.ts and \\\\host\\share\\a.ts."), {
     text: "See [path redacted] and [path redacted].",
+    redacted: true,
+  });
+  // CJK-adjacent paths, multi-word spaced leaf filenames, and bracketed route directories
+  assert.deepEqual(redactLspDiagnosticText("找不到/home/alice/project/a.ts"), {
+    text: "找不到[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("文件位于C:/Users/Alice/Desktop/a.ts，请检查"), {
+    text: "文件位于[path redacted]，请检查",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("读取/home/alice/a.ts的错误"), {
+    text: "读取[path redacted]的错误",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("支持输入/输出与启用/禁用切换"), {
+    text: "支持输入/输出与启用/禁用切换",
+    redacted: false,
+  });
+  assert.deepEqual(redactLspDiagnosticText("/tmp/my secret document.txt"), {
+    text: "[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("Cannot open /tmp/my secret document.txt in editor"), {
+    text: "Cannot open [path redacted] in editor",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("/home/demo/[group]/src/index.ts"), {
+    text: "[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("See [/home/demo/[group]/src/index.ts] here"), {
+    text: "See [[path redacted]] here",
     redacted: true,
   });
 });

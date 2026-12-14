@@ -164,13 +164,22 @@ export function createLspDependencies(
         onReloadPublished,
       ).catch(() => false);
       if (job.controller.signal.aborted || jobs.get(id) !== job) return;
+      let finalOk = ok;
       while (job.pendingTarget && !disposed) {
         const recheck = job.pendingTarget;
         job.pendingTarget = undefined;
-        await schedule(recheck, false, job).catch(() => undefined);
+        try {
+          await schedule(recheck, false, job);
+        } catch {
+          // 根因：复查阶段读取配置或清单异常时若吞错沿用旧轮次 ok=true，会误报 ready 且使手动 retryDependencies 返回 conflict。
+          // 修复依据：无法核实待复查目标时必须置为 failed 并清除旧指纹，允许手动重试或下次激活自动重检。
+          finalOk = false;
+          job.revision = "";
+          break;
+        }
         if (job.controller.signal.aborted || jobs.get(id) !== job) return;
       }
-      job.status = ok ? "ready" : "failed";
+      job.status = finalOk ? "ready" : "failed";
       onStatusChange?.();
     });
     return true;

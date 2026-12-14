@@ -1,7 +1,4 @@
 import {
-  lspBatchResultSchema,
-  lspCapabilitiesSchema,
-  lspResultSchema,
   gitAccountOperationResultSchema,
   decodeProjectNativeValue,
   directoryInstructionSchema,
@@ -14,6 +11,7 @@ import type { AgentRuntimeDeps } from "../runtime/types.js";
 import { workspaceReadState } from "./read-file-state.js";
 import type { ReadFileStateMap } from "./types.js";
 import type { ToolExecutorDeps } from "./executor/types.js";
+import { createRoutedLspTarget, type RoutedLspTarget } from "./project-routing-lsp.js";
 import {
   PROJECT_NATIVE_TOOLS,
   projectEnvironmentKey as environmentKey,
@@ -35,11 +33,7 @@ export function createProjectToolRouting(options: {
   let activeSnapshot: ProjectContextSnapshot | undefined;
   const targets = new Map<
     string,
-    {
-      lsp: NonNullable<ToolExecutorDeps["lspPort"]>;
-      supportsLspBatch: boolean;
-      supportsExplicitCharacter: boolean;
-      probeLsp(signal: AbortSignal): Promise<boolean>;
+    RoutedLspTarget & {
       filesystem: FileSystemPort;
       execution: ExecutionPort;
       cwd: string;
@@ -183,70 +177,28 @@ export function createProjectToolRouting(options: {
           return result;
         },
     });
-    const lspUnavailable = () =>
-      Object.assign(new Error("Target language service unavailable"), { code: "unavailable" });
-    // 仅向宣告 supportsExplicitCharacter 的目标端透传该字段，兼容 6.4.4 严格校验。
-    const wireLspItem = ({
-      operation,
-      position,
-      explicitCharacter,
-      query: q,
-      symbolName,
-    }: {
-      operation: string;
-      position: { line: number; character: number };
-      explicitCharacter?: boolean;
-      query?: string;
-      symbolName?: string;
-    }) => ({
-      operation,
-      position,
-      ...(existing!.supportsExplicitCharacter && explicitCharacter !== undefined
-        ? { explicitCharacter }
-        : {}),
-      ...(q ? { query: q } : {}),
-      ...(symbolName ? { symbolName } : {}),
+    const routedLsp = createRoutedLspTarget({
+      workspacePath: member.workspacePath,
+      invoke,
+      filesystem,
     });
     existing = {
-      supportsLspBatch: false,
-      supportsExplicitCharacter: false,
-      lsp: {
-        async query(req, opts) {
-          // 无版本的旧导航响应只能表达过滤，Rust/Java/C#/C/C++ 单查需要保留工作区不完整原因。
-          const revisioned =
-            req.includeSourceHash ||
-            /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(req.filePath);
-          const payload = {
-            ...wireLspItem(req),
-            filePath: req.filePath,
-            ...(revisioned ? { includeSourceHash: true } : {}),
-          };
-          const value = await invoke("lsp", "query", [payload], opts?.signal);
-          opts?.signal?.throwIfAborted();
-          const parsed = lspResultSchema.safeParse(value);
-          if (!parsed.success) throw lspUnavailable();
-          return parsed.data;
-        },
-        async queryBatch({ filePath, includeSourceHash, items }, opts) {
-          const payload = {
-            filePath,
-            ...(includeSourceHash ? { includeSourceHash: true as const } : {}),
-            items: items.map(wireLspItem),
-          };
-          const value = await invoke("lsp", "queryBatch", [payload], opts?.signal);
-          opts?.signal?.throwIfAborted();
-          const parsed = lspBatchResultSchema.safeParse(value);
-          if (!parsed.success) throw lspUnavailable();
-          return parsed.data;
-        },
+      get lsp() {
+        return routedLsp.lsp;
       },
-      async probeLsp(signal) {
-        // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
-        const result = lspCapabilitiesSchema.parse(await invoke("lsp", "capabilities", [], signal));
-        existing!.supportsLspBatch = result.supportsBatch === true;
-        existing!.supportsExplicitCharacter = result.supportsExplicitCharacter === true;
-        return result.extensions.length > 0;
+      get supportsLspBatch() {
+        return routedLsp.supportsLspBatch;
       },
+      set supportsLspBatch(v: boolean) {
+        routedLsp.supportsLspBatch = v;
+      },
+      get supportsExplicitCharacter() {
+        return routedLsp.supportsExplicitCharacter;
+      },
+      set supportsExplicitCharacter(v: boolean) {
+        routedLsp.supportsExplicitCharacter = v;
+      },
+      probeLsp: (signal) => routedLsp.probeLsp(signal),
       filesystem,
       execution,
       cwd: member.workspacePath,

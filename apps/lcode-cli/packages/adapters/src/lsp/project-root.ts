@@ -97,10 +97,13 @@ export async function resolveServerProjectRoot(
   return canonicalRoot;
 }
 
-const MAX_GO_MANIFEST_BYTES = 64 * 1024;
+const MAX_GO_MANIFEST_BYTES = 256 * 1024;
+const MAX_GO_WORK_MODULES = 64;
 
 function isLocalGoReplaceTarget(target: string): boolean {
   return (
+    target === "." ||
+    target === ".." ||
     target.startsWith("./") ||
     target.startsWith("../") ||
     target.startsWith(".\\") ||
@@ -109,63 +112,171 @@ function isLocalGoReplaceTarget(target: string): boolean {
   );
 }
 
+function stripGoComment(rawLine: string): string {
+  let quote: '"' | "`" | undefined;
+  for (let i = 0; i < rawLine.length; i++) {
+    const ch = rawLine[i]!;
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = undefined;
+    } else if (ch === '"' || ch === "`") {
+      quote = ch;
+    } else if (ch === "/" && rawLine[i + 1] === "/") {
+      return rawLine.slice(0, i).trim();
+    }
+  }
+  return rawLine.trim();
+}
+
+function parseGoPathToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"') || trimmed.startsWith("`")) {
+    const q = trimmed[0]!;
+    const end = trimmed.indexOf(q, 1);
+    return end > 1 ? trimmed.slice(1, end) : "";
+  }
+  return trimmed.split(/\s+/u)[0] ?? "";
+}
+
+async function readBoundedGoManifest(manifestPath: string): Promise<string | null> {
+  try {
+    const handle = await open(manifestPath, "r");
+    try {
+      const buffer = Buffer.allocUnsafe(MAX_GO_MANIFEST_BYTES + 1);
+      let total = 0;
+      while (total < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+      }
+      // 超过读取上限时无法完整确认后续是否包含外部 replace/use，须保守关闭复用。
+      if (total > MAX_GO_MANIFEST_BYTES) return null;
+      return buffer.subarray(0, total).toString("utf8");
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 检查 Go 模块（go.mod / go.work）是否存在指向授权工作区外部的本地 replace；
- * 若存在越出可信根的本地替换，复用槽位无法监视外部目录，须保守退回单次进程。
+ * 检查 Go 工程（go.work 及其全部 use 子模块 go.mod，或单模块 go.mod）是否存在越出授权工作区根的本地依赖：
+ * - 覆盖制表符分隔（`replace\t...`）、紧凑括号（`replace(`）与引号路径；
+ * - 清单体积超限、读取失败或子模块越界时一律返回 true，由槽位保守退回单次进程。
  */
 export async function hasExternalGoReplace(
   connectionRoot: string,
   workspaceRoot: string,
 ): Promise<boolean> {
   const canonicalWorkspace = await realpath(workspaceRoot).catch(() => resolve(workspaceRoot));
-  for (const name of ["go.work", "go.mod"]) {
-    const manifestPath = join(connectionRoot, name);
-    if (!(await isRegularFile(manifestPath))) continue;
-    let text: string;
-    try {
-      const handle = await open(manifestPath, "r");
-      try {
-        const buffer = Buffer.alloc(MAX_GO_MANIFEST_BYTES);
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-        text = buffer.subarray(0, bytesRead).toString("utf8");
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      return true;
-    }
-    let inReplaceBlock = false;
+  const withinWorkspace = async (baseDir: string, rawTarget: string): Promise<boolean> => {
+    const resolvedTarget = resolve(baseDir, rawTarget);
+    const canonicalTarget = await realpath(resolvedTarget).catch(() => resolvedTarget);
+    return (
+      within(canonicalWorkspace, resolvedTarget) && within(canonicalWorkspace, canonicalTarget)
+    );
+  };
+
+  const queue: Array<{ path: string; isWork: boolean }> = [];
+  const seen = new Set<string>();
+  const enqueue = (manifestPath: string, isWork: boolean): boolean => {
+    const key = resolve(manifestPath);
+    if (seen.has(key)) return true;
+    if (seen.size >= MAX_GO_WORK_MODULES + 2) return false;
+    seen.add(key);
+    queue.push({ path: key, isWork });
+    return true;
+  };
+
+  const rootWork = join(connectionRoot, "go.work");
+  if (await isRegularFile(rootWork)) enqueue(rootWork, true);
+  const rootMod = join(connectionRoot, "go.mod");
+  if (await isRegularFile(rootMod)) enqueue(rootMod, false);
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const text = await readBoundedGoManifest(current.path);
+    if (text === null) return true;
+    const baseDir = dirname(current.path);
+    let blockKind: "replace" | "use" | undefined;
+
     for (const rawLine of text.split(/\r?\n/u)) {
-      const line = rawLine.replace(/\/\/.*$/u, "").trim();
+      const line = stripGoComment(rawLine);
       if (!line) continue;
-      if (/^replace\s*\($/u.test(line)) {
-        inReplaceBlock = true;
+      if (blockKind) {
+        if (line === ")") {
+          blockKind = undefined;
+          continue;
+        }
+        if (blockKind === "use") {
+          const useTarget = parseGoPathToken(line);
+          if (!useTarget) continue;
+          if (!(await withinWorkspace(baseDir, useTarget))) return true;
+          const childMod = join(resolve(baseDir, useTarget), "go.mod");
+          if ((await isRegularFile(childMod)) && !enqueue(childMod, false)) return true;
+        } else {
+          const arrow = line.indexOf("=>");
+          if (arrow !== -1) {
+            const target = parseGoPathToken(line.slice(arrow + 2));
+            if (
+              target &&
+              isLocalGoReplaceTarget(target) &&
+              !(await withinWorkspace(baseDir, target))
+            )
+              return true;
+          }
+        }
         continue;
       }
-      if (inReplaceBlock && line === ")") {
-        inReplaceBlock = false;
+      const blockMatch = /^(replace|use)\s*\(\s*(.*)$/u.exec(line);
+      if (blockMatch) {
+        const kind = blockMatch[1] as "replace" | "use";
+        const inlineRest = blockMatch[2]!.trim();
+        if (!inlineRest) {
+          blockKind = kind;
+          continue;
+        }
+        const inner = inlineRest.endsWith(")") ? inlineRest.slice(0, -1).trim() : inlineRest;
+        if (!inlineRest.endsWith(")")) blockKind = kind;
+        if (!inner) continue;
+        if (kind === "use") {
+          const useTarget = parseGoPathToken(inner);
+          if (useTarget) {
+            if (!(await withinWorkspace(baseDir, useTarget))) return true;
+            const childMod = join(resolve(baseDir, useTarget), "go.mod");
+            if ((await isRegularFile(childMod)) && !enqueue(childMod, false)) return true;
+          }
+        } else {
+          const arrow = inner.indexOf("=>");
+          if (arrow !== -1) {
+            const target = parseGoPathToken(inner.slice(arrow + 2));
+            if (
+              target &&
+              isLocalGoReplaceTarget(target) &&
+              !(await withinWorkspace(baseDir, target))
+            )
+              return true;
+          }
+        }
         continue;
       }
-      const body = inReplaceBlock
-        ? line
-        : line.startsWith("replace ")
-          ? line.slice("replace ".length).trim()
-          : "";
-      if (!body) continue;
-      const arrow = body.indexOf("=>");
-      if (arrow === -1) continue;
-      const rhs = body.slice(arrow + 2).trim();
-      const rawTarget = rhs.startsWith('"')
-        ? rhs.slice(1, rhs.indexOf('"', 1))
-        : (rhs.split(/\s+/u)[0] ?? "");
-      if (!rawTarget || !isLocalGoReplaceTarget(rawTarget)) continue;
-      const resolvedTarget = resolve(connectionRoot, rawTarget);
-      const canonicalTarget = await realpath(resolvedTarget).catch(() => resolvedTarget);
-      if (
-        !within(canonicalWorkspace, resolvedTarget) ||
-        !within(canonicalWorkspace, canonicalTarget)
-      ) {
-        return true;
+      const singleMatch = /^(replace|use)(?:\s+)(.+)$/u.exec(line);
+      if (!singleMatch) continue;
+      const kind = singleMatch[1] as "replace" | "use";
+      const body = singleMatch[2]!.trim();
+      if (kind === "use" && current.isWork) {
+        const useTarget = parseGoPathToken(body);
+        if (!useTarget) continue;
+        if (!(await withinWorkspace(baseDir, useTarget))) return true;
+        const childMod = join(resolve(baseDir, useTarget), "go.mod");
+        if ((await isRegularFile(childMod)) && !enqueue(childMod, false)) return true;
+      } else if (kind === "replace") {
+        const arrow = body.indexOf("=>");
+        if (arrow === -1) continue;
+        const target = parseGoPathToken(body.slice(arrow + 2));
+        if (target && isLocalGoReplaceTarget(target) && !(await withinWorkspace(baseDir, target)))
+          return true;
       }
     }
   }

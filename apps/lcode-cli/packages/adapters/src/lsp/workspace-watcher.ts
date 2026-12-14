@@ -16,7 +16,13 @@ import {
   supportsRecursiveWatch,
 } from "./workspace-watch-paths.js";
 
-export { buildWatchIgnoredDirs, isIgnoredWatchPath, isManifestPath, supportsRecursiveWatch };
+export {
+  buildWatchIgnoredDirs,
+  isIgnoredWatchPath,
+  isManifestPath,
+  isNodeModulesTypePath,
+  supportsRecursiveWatch,
+};
 
 const MAX_PENDING_CHANGES = 128;
 const MAX_PENDING_DIR_CHECKS = 64;
@@ -179,9 +185,9 @@ export class SlotFileChangeTracker {
           const rel = filename;
           if (!rel) return;
           const absPath = join(connectionRoot, rel);
-          if (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel)) {
+          if (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType)) {
             if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
-              this.onInvalidate();
+              this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
             }
             return;
           }
@@ -244,7 +250,7 @@ export class SlotFileChangeTracker {
       const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
       const rel = relServer ?? relRoot;
       if (rel === undefined) continue;
-      if (this.server.watchNodeModulesTypes && rel && isNodeModulesTypePath(rel)) {
+      if (this.server.watchNodeModulesTypes && rel && isNodeModulesTypePath(rel, "rename")) {
         this.markSelfNotified(absPath);
         this.onInvalidate();
         return true;

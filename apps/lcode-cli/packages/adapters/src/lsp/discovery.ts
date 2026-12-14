@@ -16,6 +16,7 @@ import { createLiveLsp, type LiveUserLsp } from "./live.js";
 import { nativeServers } from "./native.js";
 import { probeOptionalServers } from "./optional.js";
 import { vueServer } from "./vue.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const settingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -46,7 +47,7 @@ async function isInstalled(server: InstalledLspServer) {
   return !server.tsserverPath || (await isFile(server.tsserverPath));
 }
 
-async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServer[]> {
+export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServer[]> {
   if (isSea()) return [];
   // ESM 适配器与 CLI 分包，CJS 构建则直接从入口目录加载资源。
   const dist = import.meta.dirname ? resolve(import.meta.dirname, "../../../cli/dist") : __dirname;
@@ -64,13 +65,17 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
     ".tsx": "typescriptreact",
     ".jsx": "javascriptreact",
   };
-  // React 与 TypeScript / JavaScript 保持独立开关，同时共用同一 tsserver 实例槽与零配置推断范围。
+  // React 与 TypeScript / JavaScript 保持独立开关，同时共用同一 tsserver 实例槽与零配置推断范围；
+  // 启用 watchNodeModulesTypes 确保第三方依赖类型（.d.ts / package.json / 包源码入口 / 整包替换）更新后失效重建。
+  const canWatch = supportsRecursiveWatch();
   const tsServerBase = {
     slotId: "tsserver",
     command: process.execPath,
     args: [join(root, "typescript-language-server", "lib", "cli.mjs"), "--stdio"],
     tsserverPath: join(root, "typescript", "lib", "tsserver.js"),
     inferredExtensions: { ...tsExtensions, ...reactExtensions },
+    watchNodeModulesTypes: true,
+    ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
   };
   const candidates: InstalledLspServer[] = [
     {

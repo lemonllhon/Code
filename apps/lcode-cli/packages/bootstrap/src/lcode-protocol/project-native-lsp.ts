@@ -3,6 +3,7 @@ import {
   encodeProjectNativeValue,
   lspBatchQuerySchema,
   lspBatchResultSchema,
+  lspCapabilitiesRequestSchema,
   lspCapabilitiesSchema,
   lspQuerySchema,
   lspResultSchema,
@@ -28,12 +29,17 @@ export async function handleProjectNativeLspCall(params: {
     // 同一 owner 的首个探测可能发生在启用前，不能把当时的空结果当作永久授权快照。
     await manager?.refresh?.();
     signal.throwIfAborted();
+    // 根因：6.4.4 / 6.4.5 客户端对 capabilities 响应执行 z.strictObject 严格校验，无条件附加新键会导致旧客户端探测失败并隐藏 LSP。
+    // 修复依据：默认无参 capabilities([]) 仅返回严格 v1 三字段；仅当新客户端传入 { negotiate: true } 协商标记时返回扩展能力。
+    const parsedReq =
+      payload !== undefined ? lspCapabilitiesRequestSchema.safeParse(payload) : undefined;
+    const negotiated = parsedReq?.success === true && parsedReq.data.negotiate === true;
     return encodeProjectNativeValue(
       lspCapabilitiesSchema.parse({
         version: 1,
         extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
         supportsBatch: Boolean(manager?.queryBatch),
-        supportsExplicitCharacter: true,
+        ...(negotiated ? { supportsExplicitCharacter: true } : {}),
       }),
     );
   }

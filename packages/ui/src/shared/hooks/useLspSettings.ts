@@ -47,10 +47,14 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   const { settingService } = useBaseWorkspaceServices();
   // 根因：此前仅订阅非主目录路径，单目录或主目录在后台完成依赖检查/拉取或服务启停时设置页主状态不会自动刷新。
   // 修复依据：始终把主目录纳入动态状态订阅集合，并把主目录的实时依赖与授权/运行态合入展示快照。
-  const { statuses, refresh: refreshMembers } = useLspWorkspaceStatuses([
-    workspacePath,
-    ...otherPaths,
-  ]);
+  const {
+    statuses,
+    livePhase,
+    refresh: refreshMembers,
+  } = useLspWorkspaceStatuses([workspacePath, ...otherPaths]);
+  const seenLiveRef = useRef<{ owner: typeof settingService; workspacePath: string } | undefined>(
+    undefined,
+  );
   const selectDirectory = useSelectDirectory();
   const sequence = useRef(0);
   const [state, setState] = useState<{
@@ -143,9 +147,21 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   }, [load]);
 
   const current = state.owner === settingService;
+  if (livePhase === "ready" || livePhase === "error") {
+    seenLiveRef.current = { owner: settingService, workspacePath };
+  }
+  const hasSettledLiveOnce =
+    seenLiveRef.current?.owner === settingService &&
+    seenLiveRef.current.workspacePath === workspacePath;
   const primaryLive = statuses.get(workspacePath);
   const hasPrimaryLive = primaryLive?.root !== undefined;
   const supportsAutoFetch = current && state.supportsAutoFetch;
+  // 区分三类动态阶段：未首次拿到实时状态（loading 且未曾结算，或旧 Host unsupported）可使用初始快照；
+  // 已确认实时状态（含清空）或动态查询异常（error）时，绝不回退展示初始快照中的历史 ready 状态。
+  const useLiveDependencyAuthority =
+    Boolean(supportsAutoFetch) &&
+    livePhase !== "unsupported" &&
+    (livePhase === "ready" || livePhase === "error" || hasSettledLiveOnce);
   const snapshot =
     current && state.snapshot
       ? hasPrimaryLive
@@ -153,16 +169,21 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
             ...state.snapshot,
             ...(primaryLive.enabled !== undefined ? { enabled: primaryLive.enabled } : {}),
             ...(primaryLive.trusted !== undefined ? { trusted: primaryLive.trusted } : {}),
-            // 根因：Cargo 清单移除后实时快照不再返回 dependencyStatus，沿用 ?? state.snapshot.dependencyStatus 会残留旧态。
-            // 修复依据：在支持自动依赖的本机 Host 上直接以主目录实时快照的 dependencyStatus 为准，清空即实时清空。
             dependencyStatus:
               primaryLive.trusted === false || primaryLive.enabled === false
                 ? undefined
-                : supportsAutoFetch
-                  ? primaryLive.dependencyStatus
+                : useLiveDependencyAuthority
+                  ? livePhase === "ready"
+                    ? primaryLive.dependencyStatus
+                    : undefined
                   : state.snapshot.dependencyStatus,
           }
-        : state.snapshot
+        : useLiveDependencyAuthority
+          ? {
+              ...state.snapshot,
+              dependencyStatus: undefined,
+            }
+          : state.snapshot
       : undefined;
   const pending = !current || state.pending;
   const target = snapshot && { workspacePath, root: snapshot.root };

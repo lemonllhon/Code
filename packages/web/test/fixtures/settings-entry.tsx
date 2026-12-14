@@ -53,12 +53,21 @@ if (lsp) {
   )
     ? "fetching"
     : undefined;
+  let failLiveStatuses = false;
   const dynamicStatusListeners = new Set<() => void>();
   window.addEventListener("push-lsp-primary-status", (event) => {
     const detail = (
-      event as CustomEvent<{ dependencyStatus?: LspSettingsSnapshot["dependencyStatus"] }>
+      event as CustomEvent<{
+        dependencyStatus?: LspSettingsSnapshot["dependencyStatus"];
+        failLiveStatuses?: boolean;
+      }>
     ).detail;
-    livePrimaryDependencyStatus = detail?.dependencyStatus;
+    if (detail && "failLiveStatuses" in detail) {
+      failLiveStatuses = Boolean(detail.failLiveStatuses);
+    }
+    if (detail && "dependencyStatus" in detail) {
+      livePrimaryDependencyStatus = detail.dependencyStatus;
+    }
     dynamicStatusListeners.forEach((listener) => listener());
   });
   let failRecheck = params.has("failRecheck");
@@ -136,6 +145,7 @@ if (lsp) {
       return { dispose: () => dynamicStatusListeners.delete(listener) };
     },
     async getLspWorkspaceStatuses({ workspacePaths }) {
+      if (failLiveStatuses) throw new Error("live status read error");
       return workspacePaths.map((workspacePath) => {
         if (workspacePath !== sdkPath && workspacePath !== origin && !extraPaths.has(workspacePath))
           throw new Error("outside project");

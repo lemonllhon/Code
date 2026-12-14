@@ -36,8 +36,14 @@ export const lspQuerySchema = /* @__PURE__ */ (() =>
     query: z.string().min(1).max(128).optional(),
     symbolName: z.string().min(1).max(256).optional(),
   }))();
-export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
+export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    negotiate: z.literal(true).optional(),
+  }))();
+export type LspCapabilitiesRequest = z.infer<typeof lspCapabilitiesRequestSchema>;
+// 客户端解析目标 capabilities 采用非严格对象，确保未来版本新增能力布尔位时旧客户端不会因未知键整体隐藏 LSP。
+export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
+  z.object({
     version: z.literal(1),
     extensions: z.array(z.string().min(2)).max(256),
     supportsBatch: z.boolean().optional(),
@@ -211,162 +217,4 @@ export const lcodeLspConnectionsChangedSchema = /* @__PURE__ */ (() => {
 })();
 export type LCodeLspConnectionsChanged = z.infer<typeof lcodeLspConnectionsChangedSchema>;
 
-const PATH_PROSE_STOPWORDS = new Set([
-  "and",
-  "or",
-  "uses",
-  "from",
-  "in",
-  "to",
-  "at",
-  "by",
-  "for",
-  "of",
-  "with",
-  "is",
-  "are",
-  "was",
-  "were",
-  "has",
-  "have",
-  "not",
-  "but",
-  "on",
-  "as",
-  "imports",
-  "requires",
-  "exports",
-  "found",
-  "missing",
-  "cannot",
-  "see",
-]);
-
-function isPathStopChar(ch: string): boolean {
-  return (
-    ch <= " " ||
-    ch === '"' ||
-    ch === "'" ||
-    ch === "`" ||
-    ch === "<" ||
-    ch === ">" ||
-    ch === "(" ||
-    ch === ")" ||
-    ch === "[" ||
-    ch === "]" ||
-    ch === "{" ||
-    ch === "}" ||
-    ch === "," ||
-    ch === ";" ||
-    ch === "/" ||
-    ch === "\\"
-  );
-}
-
-/** 从段起点扫描一个路径原子（允许内部平衡括号如 `(x86)`，不吞噬外层调用的闭合 `)` 或 `,` `;`）。 */
-function scanPathToken(text: string, start: number): number {
-  let i = start;
-  while (i < text.length) {
-    const ch = text[i]!;
-    if (ch === "(") {
-      let j = i + 1;
-      while (j < text.length && !isPathStopChar(text[j]!)) j++;
-      if (j > i + 1 && text[j] === ")") {
-        i = j + 1;
-        continue;
-      }
-      break;
-    }
-    if (isPathStopChar(ch)) break;
-    i++;
-  }
-  return i;
-}
-
-/** 扫描文件系统绝对路径主体：仅在明确通往下一级目录分隔符时允许有限空格（如 `Program Files (x86)/`、`project name/`），绝不跨空格吞噬后续正文。 */
-function scanFilesystemPath(text: string, start: number): { end: number; sawSlash: boolean } {
-  let pos = start;
-  let lastEnd = start;
-  let sawSlash = false;
-  while (pos < text.length) {
-    const tokenEnd = scanPathToken(text, pos);
-    if (tokenEnd === pos) break;
-    const segment = text.slice(pos, tokenEnd);
-    pos = tokenEnd;
-    lastEnd = pos;
-    if (pos < text.length && (text[pos] === "/" || text[pos] === "\\")) {
-      sawSlash = true;
-      pos++;
-      lastEnd = pos;
-      continue;
-    }
-    if (pos < text.length && text[pos] === " " && !/\.[a-z]{1,6}$/iu.test(segment)) {
-      let probe = pos;
-      let bridged = false;
-      for (let words = 0; words < 2 && probe < text.length && text[probe] === " "; words++) {
-        const nextStart = probe + 1;
-        const first = text[nextStart];
-        if (!first || first === "@" || first === ".") break;
-        const nextEnd = scanPathToken(text, nextStart);
-        if (nextEnd === nextStart) break;
-        const word = text.slice(nextStart, nextEnd);
-        if (PATH_PROSE_STOPWORDS.has(word.toLowerCase())) break;
-        probe = nextEnd;
-        if (probe < text.length && (text[probe] === "/" || text[probe] === "\\")) {
-          sawSlash = true;
-          pos = probe + 1;
-          lastEnd = pos;
-          bridged = true;
-          break;
-        }
-      }
-      if (bridged) continue;
-    }
-    break;
-  }
-  return { end: lastEnd, sawSlash };
-}
-
-/** 仅脱敏绝对路径、UNC 路径与带协议 URI 片段，保留相对路径、scoped 包名、XML/JSX 闭合标签与后续普通文本。 */
-export function redactLspDiagnosticText(
-  value: string,
-  isLabel = false,
-): { text: string; redacted: boolean } {
-  // 根因：旧正则用贪婪通配跨空格匹配到行尾斜杠，导致吞噬后续 `@scope/pkg` 与 `./relative`，并在 `(x86)` 截断、对 `</opt/...>` 漏匹配。
-  // 修复依据：改为线性扫描器：URI 与文件系统路径分段扫描，`<` 后仅脱敏多段 POSIX 路径（保留 `</summary>`），目录空格仅在直达下一斜杠时放行。
-  const startPattern =
-    /(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\\\[^\s"'`<>()[\]{},;/\\]+[/\\]|(?<![\p{L}\p{N}_.-])[a-z]:[/\\]|(?<![\p{L}\p{N}_.-])\/(?![/*\s"'`<>()[\]{}])/giu;
-  let cursor = 0;
-  let out = "";
-  let redacted = false;
-  for (let match = startPattern.exec(value); match; match = startPattern.exec(value)) {
-    const matchStart = match.index;
-    const prefix = match[0];
-    let end = matchStart + prefix.length;
-    if (prefix.includes("://")) {
-      while (end < value.length && !/[\s"'`<>()[\]{}]/u.test(value[end]!)) end++;
-    } else {
-      const scanned = scanFilesystemPath(value, end);
-      end = scanned.end;
-      // 紧跟 `<` 的单段 `/tag` 属于 XML/JSX 闭合标签（如 `</summary>`），不误判为 POSIX 路径；多段 `</opt/dir/file.ts>` 正常脱敏。
-      if (prefix === "/" && matchStart > 0 && value[matchStart - 1] === "<" && !scanned.sawSlash) {
-        startPattern.lastIndex = matchStart + 1;
-        continue;
-      }
-    }
-    while (
-      end > matchStart + prefix.length + 1 &&
-      value[end - 1] === "." &&
-      !/[/\\.]/u.test(value[end - 2]!)
-    ) {
-      end--;
-    }
-    if (isLabel) return { text: "[path redacted]", redacted: true };
-    out += value.slice(cursor, matchStart) + "[path redacted]";
-    cursor = end;
-    redacted = true;
-    startPattern.lastIndex = end;
-  }
-  if (!redacted) return { text: value, redacted: false };
-  return { text: out + value.slice(cursor), redacted: true };
-}
+export * from "./lspText.js";

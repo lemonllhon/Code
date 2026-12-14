@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lspBatchQuerySchema, lspQuerySchema } from "./lsp.js";
+import { lspBatchQuerySchema, lspCapabilitiesRequestSchema, lspQuerySchema } from "./lsp.js";
 export * from "./lsp.js";
 
 export const PROJECT_NATIVE_METHOD = "project/native";
@@ -49,7 +49,11 @@ export const projectNativeOperationSchema = z
   .refine(({ port, method, args }) => {
     if (port !== "lsp")
       return method !== "query" && method !== "queryBatch" && method !== "capabilities";
-    if (method === "capabilities") return args.length === 0;
+    if (method === "capabilities")
+      return (
+        args.length === 0 ||
+        (args.length === 1 && lspCapabilitiesRequestSchema.safeParse(args[0]).success)
+      );
     if (method === "query") return args.length === 1 && lspQuerySchema.safeParse(args[0]).success;
     return (
       method === "queryBatch" && args.length === 1 && lspBatchQuerySchema.safeParse(args[0]).success
