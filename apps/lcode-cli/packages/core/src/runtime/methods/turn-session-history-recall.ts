@@ -18,6 +18,7 @@ import {
   appendTurnRequestEntries,
   isTurnContinuationRecoveryActive,
 } from "./turn-output-token-continuation.js";
+import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 
 const INFO_SUMMARY_LATENCY_THRESHOLD_MS = 50;
 
@@ -168,9 +169,14 @@ export function commitPreparedSessionHistoryRecall(
   prepared: PreparedSessionHistoryRecall,
 ): void {
   if (!prepared.attachment) return;
-  appendTurnRequestEntries(state.turnRequestState, [
-    systemReminderAttachmentEntry("session_recall", prepared.attachment),
-  ]);
+  // 跨轮实时 overlay 已原位保活同一历史召回正文时跳过重复追加；正文变更时追加最新结果。
+  if (
+    !hasLatestOverlayContent(state.turnRequestState.entries, "session_recall", prepared.attachment)
+  ) {
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry("session_recall", prepared.attachment),
+    ]);
+  }
 }
 
 export async function appendSessionHistoryRecallForTurn(

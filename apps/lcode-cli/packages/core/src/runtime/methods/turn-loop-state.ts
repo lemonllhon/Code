@@ -67,6 +67,8 @@ export interface TurnRequestState {
   /** 捕获的写入资格；Runtime 是代次唯一所有者，rewind 后旧轮不得回写新历史。 */
   readonly branchGeneration: number;
   entries: readonly RuntimeMessageEntry[];
+  /** 仅跨轮 KV-Cache 锚点保活带入的历史 overlay 引用；全量 compact 替换其锚点时自动丢弃，不追到新摘要尾部。 */
+  carriedOverlayEntries?: ReadonlySet<RuntimeMessageEntry>;
   outputTokenContinuationCount: number;
   /** 连续非正常空回复（other/unknown/error 且无可见正文与工具调用）的自动续跑次数。 */
   incompleteEmptyContinuationCount?: number;
@@ -260,9 +262,12 @@ export async function withTurnRecallOverlaysDetached<TResult>(
           const list = insertedAfterAnchor.get(anchor) ?? [];
           list.push(entry);
           insertedAfterAnchor.set(anchor, list);
-        } else if (entry.kind !== "attachment" || entry.metadata.source !== "read_budget_review") {
-          // read_budget_review 仅针对压缩前的旧阅读上下文；若全量 compact 已替换其原锚点，
-          // 自动释放该提示，不再将其追到压缩后的新历史尾部。
+        } else if (
+          !state.carriedOverlayEntries?.has(entry) &&
+          (entry.kind !== "attachment" || entry.metadata.source !== "read_budget_review")
+        ) {
+          // 跨轮携带的历史 overlay 与 read_budget_review 仅依附其原锚点；
+          // 全量 compact 替换原锚点后自动释放，避免陈旧历史召回或旧规则碎片被搬运到新摘要尾部。
           trailing.push(entry);
         }
       }
@@ -278,7 +283,7 @@ export async function withTurnRecallOverlaysDetached<TResult>(
   }
 }
 
-function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
+export function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
   return (
     entry.kind === "attachment" &&
     (entry.metadata.source === "memory_recall" ||
@@ -292,7 +297,7 @@ function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
 
 export function isAutomationMutationRestrictedTurn(state: RegularTurnLoopState): boolean {
   if (state.automationId?.trim()) return true;
-  if (state.turnTraceContext.queryId?.trim().startsWith(AUTOMATION_QUERY_ID_PREFIX)) return true;
+  if (state.turnTraceContext?.queryId?.trim().startsWith(AUTOMATION_QUERY_ID_PREFIX)) return true;
 
   const disallowedTools = new Set(state.toolDisallowlist ?? []);
   // active/busy automation 输入会把 turn-scoped denylist 合并进当前 loop；即使原始

@@ -2,7 +2,6 @@ import { toolInstructionDirectories } from "./tool-instruction-directories.js";
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
   canDeferForDirectoryInstructions,
-  replaceRemoteWorkspaceIdentityPath,
   type AppliedDirectoryInstruction,
   type DirectoryInstruction,
   type DirectoryInstructionSnapshot,
@@ -10,6 +9,14 @@ import {
 import type { TraceContext, TurnInputIntentMetadata } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { PROJECT_NATIVE_TOOLS, projectPathApi } from "../../tool/project-routing.js";
+import {
+  createDeliveredDirectoryInstructionsCollector,
+  directoryInstructionFileKey as fileKey,
+  directoryInstructionTargetKey as targetKey,
+  directoryInstructionTargetLabel as targetLabel,
+  isCoveredByLiveDeliveredDirectoryRule,
+  type DeliveredDirectoryInstructionsState,
+} from "./turn-directory-instructions-delivered.js";
 
 const MAX_CONTENT_BYTES = 128 * 1024;
 // 为后到的修改目标预留少量正文预算，保留按实际路径回读的入口。
@@ -30,40 +37,14 @@ export type DirectoryInstructionTarget = Pick<
   inspect?: (directory: string, signal?: AbortSignal) => Promise<DirectoryInstruction>;
 };
 
-function targetKey(target: DirectoryInstructionTarget, directory: string): string {
-  return JSON.stringify([
-    target.workspaceIdentity?.trim() || target.memberRoot,
-    target.memberRoot,
-    target.memberId,
-    target.bindingId,
-    directory,
-  ]);
-}
-
-function fileKey(source: DirectoryInstructionSnapshot): string | undefined {
-  if (!source.path) return;
-  const identity = source.workspaceIdentity?.trim() || source.memberRoot;
-  return JSON.stringify([
-    identity === source.memberRoot
-      ? undefined
-      : (replaceRemoteWorkspaceIdentityPath(identity, "/") ?? identity),
-    source.path,
-    source.revision,
-  ]);
-}
-
 export class TurnDirectoryInstructions {
   private readonly pending = new Map<string, Promise<DirectoryInstructionSnapshot | undefined>>();
   private readonly resolved = new Map<string, DirectoryInstructionSnapshot>();
   private readonly bodies = new Map<string, DirectoryInstructionSnapshot>();
   private readonly published = new Set<string>();
   private readonly recorded = new Set<string>();
-  private readonly deliveredBodies = new Set<string>();
-  private readonly deliveredTargets = new Set<string>();
-  private readonly deliveredLimitedTargets = new Set<string>();
-  private readonly deliveredFacts = new Set<string>();
-  private deliveredHeader = false;
-  private deliveredLimitNotice = false;
+  private readonly delivered = createDeliveredDirectoryInstructionsCollector();
+  private liveDelivered?: DeliveredDirectoryInstructionsState;
   private remaining = MAX_CONTENT_BYTES;
   private targetsLimited = false;
   private limitNoticePublished = false;
@@ -146,6 +127,7 @@ export class TurnDirectoryInstructions {
   private coveredByPublishedAncestor(source: DirectoryInstructionSnapshot): boolean {
     if (source.status !== "loaded" || !source.path || !source.revision) return false;
     const api = projectPathApi(source.directory);
+    const expectedFileKey = fileKey(source);
     // 逐级检查同一成员和绑定的已交付范围，避免前缀相似的兄弟目录或中间覆盖规则串用。
     for (let directory = source.directory; ; ) {
       const parent = api.dirname(directory);
@@ -153,44 +135,47 @@ export class TurnDirectoryInstructions {
       directory = parent;
       const key = targetKey(source, directory);
       const ancestor = this.resolved.get(key);
-      if (!ancestor?.path) continue;
-      if (
-        ancestor.status !== "loaded" ||
-        ancestor.path !== source.path ||
-        ancestor.revision !== source.revision
-      )
-        return false;
-      if (this.published.has(key)) return true;
+      if (ancestor?.path) {
+        if (
+          ancestor.status !== "loaded" ||
+          ancestor.path !== source.path ||
+          ancestor.revision !== source.revision
+        )
+          return false;
+        if (this.published.has(key)) return true;
+        continue;
+      }
+      const liveFileKey = this.liveDelivered?.loadedTargetFiles.get(key);
+      if (liveFileKey) return liveFileKey === expectedFileKey;
     }
   }
 
   hasUnpublishedRules(source: DirectoryInstructionSnapshot | undefined): boolean {
     if (!source) return this.targetsLimited && !this.limitNoticePublished;
     const key = fileKey(source);
-    // 相同版本的完整规则已覆盖子目录时无需模型重发工具；独立范围仍须先交付。
+    // 相同版本的完整规则已覆盖子目录或已由跨轮保活 overlay 交付时无需模型重发工具；独立或修订变更范围仍须先交付。
     return Boolean(
       key &&
       (source.status === "limited" || this.bodies.get(key)?.content?.trim()) &&
       !this.published.has(targetKey(source, source.directory)) &&
-      !this.coveredByPublishedAncestor(source),
+      !this.coveredByPublishedAncestor(source) &&
+      !isCoveredByLiveDeliveredDirectoryRule(this.liveDelivered, source, key),
     );
   }
 
-  private markDelivered(sources: readonly DirectoryInstructionSnapshot[]): void {
-    for (const source of sources) {
-      const key = targetKey(source, source.directory);
-      this.deliveredTargets.add(key);
-      if (source.status === "limited") this.deliveredLimitedTargets.add(key);
-    }
-  }
-
-  publish(): {
+  publish(liveDelivered?: DeliveredDirectoryInstructionsState): {
     body: string;
-    /** 仅包含自上次交付以来新增的目录规则/目标扩展/事实，供常规步骤原地缓存复用。 */
+    /** 仅包含自上次交付以来新增的目录规则/目标扩展/事实，供常规步骤与跨轮原地缓存复用。 */
     deltaBody: string;
     sources: AppliedDirectoryInstruction[];
     snapshots: DirectoryInstructionSnapshot[];
+    fullDelivered: DeliveredDirectoryInstructionsState;
+    deltaDelivered: DeliveredDirectoryInstructionsState;
   } {
+    this.liveDelivered = liveDelivered;
+    const delivered = liveDelivered ?? this.delivered.snapshot();
+    const fullCollector = createDeliveredDirectoryInstructionsCollector();
+    const deltaCollector = createDeliveredDirectoryInstructionsCollector();
     const snapshots = [...this.resolved.values()];
     const sections: string[] = [];
     const deltaSections: string[] = [];
@@ -206,17 +191,18 @@ export class TurnDirectoryInstructions {
           : targetLabel(source);
       const full = `${JSON.stringify({ appliesTo: visible.map(toLabel), source: rule.path, layers: rule.sources?.map((layer) => layer.path), status: rule.status })}\n${rule.content ?? ""}${hasLimited ? LIMITED_SUFFIX : ""}`;
       sections.push(full);
-      if (!this.deliveredBodies.has(key)) {
+      fullCollector.recordRule(key, visible);
+      if (!delivered.bodies.has(key)) {
         deltaSections.push(full);
-        this.deliveredBodies.add(key);
-        this.markDelivered(visible);
+        this.delivered.recordRule(key, visible);
+        deltaCollector.recordRule(key, visible);
         continue;
       }
       const added = visible.filter((source) => {
         const tKey = targetKey(source, source.directory);
         return (
-          !this.deliveredTargets.has(tKey) ||
-          (source.status === "limited" && !this.deliveredLimitedTargets.has(tKey))
+          !delivered.targets.has(tKey) ||
+          (source.status === "limited" && !delivered.limitedTargets.has(tKey))
         );
       });
       if (added.length > 0) {
@@ -224,47 +210,56 @@ export class TurnDirectoryInstructions {
         deltaSections.push(
           `${JSON.stringify({ appliesTo: added.map(toLabel), source: rule.path, layers: rule.sources?.map((layer) => layer.path), status: rule.status, reusedEarlierRuleContent: true })}${addedLimited ? LIMITED_SUFFIX : ""}`,
         );
-        this.markDelivered(added);
+        this.delivered.recordTargets(added);
+        deltaCollector.recordTargets(added);
       }
     }
     const formatFacts = (items: readonly DirectoryInstructionSnapshot[]) =>
       `${FACTS_PREFIX}${JSON.stringify(items.map((item) => ({ target: targetLabel(item), evidence: item.facts })))}`;
     const withFacts = snapshots.filter((item) => item.facts);
-    if (withFacts.length) sections.push(formatFacts(withFacts));
+    if (withFacts.length) {
+      sections.push(formatFacts(withFacts));
+      fullCollector.recordFacts(withFacts);
+    }
     const freshFacts = withFacts.filter(
-      (item) => !this.deliveredFacts.has(targetKey(item, item.directory)),
+      (item) => !delivered.facts.has(targetKey(item, item.directory)),
     );
     if (freshFacts.length) {
-      for (const item of freshFacts) this.deliveredFacts.add(targetKey(item, item.directory));
+      this.delivered.recordFacts(freshFacts);
       deltaSections.push(formatFacts(freshFacts));
+      deltaCollector.recordFacts(freshFacts);
     }
     if (this.targetsLimited) {
       this.limitNoticePublished = true;
       sections.push(LIMIT_NOTICE);
-      if (!this.deliveredLimitNotice) {
-        this.deliveredLimitNotice = true;
+      fullCollector.markLimitNotice();
+      if (!delivered.limitNotice) {
+        this.delivered.markLimitNotice();
         deltaSections.push(LIMIT_NOTICE);
+        deltaCollector.markLimitNotice();
       }
     }
     const fresh = snapshots.filter(
       (source) => !this.recorded.has(targetKey(source, source.directory)),
     );
     for (const source of fresh) this.recorded.add(targetKey(source, source.directory));
+    if (sections.length) fullCollector.markHeader();
     const deltaBody = deltaSections.length
-      ? (this.deliveredHeader ? deltaSections : [RULES_HEADER, ...deltaSections]).join("\n\n")
+      ? (delivered.header ? deltaSections : [RULES_HEADER, ...deltaSections]).join("\n\n")
       : "";
-    if (deltaSections.length) this.deliveredHeader = true;
+    if (deltaSections.length) {
+      this.delivered.markHeader();
+      deltaCollector.markHeader();
+    }
     return {
       body: sections.length ? [RULES_HEADER, ...sections].join("\n\n") : "",
       deltaBody,
       sources: fresh.map(({ content: _content, ...source }) => source),
       snapshots: fresh,
+      fullDelivered: fullCollector.snapshot(),
+      deltaDelivered: deltaCollector.snapshot(),
     };
   }
-}
-
-function targetLabel(target: DirectoryInstructionSnapshot) {
-  return { member: target.memberId, label: target.label, directory: target.directory };
 }
 
 export function usesAutomaticDirectoryInstructions(runtime: AgentRuntimeInternal): boolean {

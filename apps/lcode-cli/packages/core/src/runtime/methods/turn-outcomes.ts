@@ -13,6 +13,7 @@ import { type RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { cleanupTurnBackgroundBash } from "./background.js";
 import { recordMemoryEffectTurn } from "./memory-effect-observation.js";
+import { captureLiveTurnOverlays } from "./turn-live-overlay-cache.js";
 import type { TraceContext, TraceId, TurnId } from "../deps.js";
 
 /**
@@ -156,6 +157,8 @@ export async function failRegularTurn(
     turnTraceContext,
     userMessageId,
   } = context;
+  // 中途取消/失败但已提交过前序工具步骤的轮次同样保活其历史 overlay 锚点，避免下轮续聊冷重灌。
+  captureLiveTurnOverlays(this, loopState);
   // 临时预览在失败/取消时同样属于本轮资源，不能只在成功路径清理后留住后台服务。
   await cleanupTurnBackgroundBash(this, turnId, turnTraceContext);
   const coreError = createTurnFailureError(error, turnAbortSignal, "Turn execution failed");

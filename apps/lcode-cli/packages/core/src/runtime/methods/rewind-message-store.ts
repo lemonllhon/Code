@@ -13,6 +13,7 @@ import {
 import { getLatestActiveSessionMessageId } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
+import { clearLiveTurnOverlays } from "./turn-live-overlay-cache.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 
 export interface RewindPlanningMessagesLoad {
@@ -131,6 +132,7 @@ export async function rebuildConversationDerivedState(
   });
 
   // branch 重建，避免 compact/microcompact/read cache 或 provider usage 泄漏旧分支。
+  clearLiveTurnOverlays(runtime);
   runtime.messageHistory.reset();
   await hydrateMessageHistoryFromSession({
     artifactStore: runtime.artifactStore,

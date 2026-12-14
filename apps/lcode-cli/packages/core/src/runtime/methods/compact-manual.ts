@@ -12,6 +12,7 @@ import type { TurnResult } from "../types.js";
 import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
+import { clearLiveTurnOverlays } from "./turn-live-overlay-cache.js";
 import { failSubcommandTurn } from "./turn-outcomes.js";
 
 export async function executeManualCompact(
@@ -70,6 +71,7 @@ export async function executeManualCompact(
         },
       );
       throwIfTurnAborted(abortSignal);
+      clearLiveTurnOverlays(this);
 
       const turnUsage = createModelUsageSummaryFromEvents(events);
       const completeEvent = this.createEvent(

@@ -18,6 +18,11 @@ import {
   isRuntimeAttachmentEntry,
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
+import {
+  collectLiveDeliveredDirectoryInstructions,
+  recordDeliveredDirectoryInstructions,
+} from "./turn-directory-instructions-delivered.js";
+import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 import { buildRoleTeamRosterOverlay } from "../../subagent/role-roster-overlay.js";
 
 export async function refreshRunningPromptInstruction(
@@ -138,7 +143,10 @@ export function beginTurnModelRequest(
   // 修复依据：改为 turn-local overlay 写入 state.turnRequestState.entries 原地锁定（由
   // filterTurnRecallOverlayEntries/withTurnRecallOverlaysDetached 排除持久化和压缩并在全量压缩后恢复）；
   // 后续步骤仅在加载到未交付的新目录规则/目标扩展/事实时增量追加。
-  const directoryRules = runtime.turnDirectoryInstructions?.publish();
+  const liveDeliveredDirectoryRules = collectLiveDeliveredDirectoryInstructions(
+    state.turnRequestState.entries,
+  );
+  const directoryRules = runtime.turnDirectoryInstructions?.publish(liveDeliveredDirectoryRules);
   const hasDirectoryRulesOverlay = state.turnRequestState.entries.some(
     (entry) =>
       isRuntimeAttachmentEntry(entry) && entry.metadata.source === "project_directory_rules",
@@ -147,9 +155,17 @@ export function beginTurnModelRequest(
     ? directoryRules?.deltaBody
     : directoryRules?.body;
   if (directoryRuleAttachmentBody) {
-    appendTurnRequestEntries(state.turnRequestState, [
-      systemReminderAttachmentEntry("project_directory_rules", directoryRuleAttachmentBody),
-    ]);
+    const directoryRulesEntry = systemReminderAttachmentEntry(
+      "project_directory_rules",
+      directoryRuleAttachmentBody,
+    );
+    const deliveredDelta = hasDirectoryRulesOverlay
+      ? directoryRules?.deltaDelivered
+      : directoryRules?.fullDelivered;
+    if (deliveredDelta) {
+      recordDeliveredDirectoryInstructions(directoryRulesEntry, deliveredDelta);
+    }
+    appendTurnRequestEntries(state.turnRequestState, [directoryRulesEntry]);
   }
   const taskType = runtime.config.taskType;
   const allowsRoleRosterOverlay =
@@ -188,7 +204,7 @@ export function beginTurnModelRequest(
   // 修复依据：改为 turn-local overlay 原地写入 state.turnRequestState.entries（由
   // filterTurnRecallOverlayEntries 排除持久化、accepted history 与压缩摘要；
   // 全量压缩替换其锚点时自动释放），确保同轮后续步骤前缀与缓存断点连续稳定。
-  if (notice) {
+  if (notice && !hasLatestOverlayContent(state.turnRequestState.entries, "read_budget_review", notice)) {
     appendTurnRequestEntries(state.turnRequestState, [
       systemReminderAttachmentEntry("read_budget_review", notice),
     ]);

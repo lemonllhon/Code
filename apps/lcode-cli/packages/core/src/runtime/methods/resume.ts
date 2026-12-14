@@ -37,6 +37,7 @@ import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.j
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
 import { prepareTurnProjectContext } from "./turn-project-context.js";
 import { restoreStoredMicrocompact } from "./microcompact-store.js";
+import { clearLiveTurnOverlays } from "./turn-live-overlay-cache.js";
 import {
   syncPersistedSessionTitleForResume,
   extractPersistedEnvInfo,
@@ -68,6 +69,7 @@ export async function resumeFromStore(
 ): Promise<ResumeSessionResult> {
   this.backgroundCompact?.dispose();
   cancelIdleBackgroundCompact(this);
+  clearLiveTurnOverlays(this);
   this.nativeCompactFallbackRequired = false;
   this.latestMainRequestTools = undefined;
   if (!this.sessionStore) {

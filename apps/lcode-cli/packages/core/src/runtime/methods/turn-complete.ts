@@ -27,6 +27,7 @@ import { recordTurnUsageFact } from "./usage-observability.js";
 import { scheduleProjectMemoryExtraction } from "../helpers/project-memory-extraction.js";
 import { markComposerPredictionBoundary } from "./composer-prediction.js";
 import { scheduleIdleBackgroundCompact } from "./compact-background-idle.js";
+import { captureLiveTurnOverlays } from "./turn-live-overlay-cache.js";
 
 export async function completeRegularTurn(
   this: AgentRuntimeInternal,
@@ -50,6 +51,8 @@ export async function completeRegularTurn(
     turnStartedAtMs,
     turnTraceContext,
   } = completion;
+  // 轮次结束后将已命中模型回合的实时 overlay 锚点登记到进程内账本，供下一轮原位复原以保活跨轮 KV-Cache。
+  captureLiveTurnOverlays(this, loopState);
   // guide 只推进下一次模型请求的 queryId；轮次收尾仍使用 admission 时的 trace，不能借 loop 的新 query。
   const { events, traceId, turnId, turnMachine, userMessageId } = loopState;
   const turnUsage = createModelUsageSummaryFromEvents(events);

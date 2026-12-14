@@ -1,6 +1,36 @@
 import type { AuthWireProtocol } from "../driver.js";
-import { list, number, record, text, type Json } from "./common.js";
+import { digest, list, number, record, text, type Json } from "./common.js";
 import { prepareToolSchemas } from "./tool-schema.js";
+
+export function copilotWireProtocolForPath(path: string): AuthWireProtocol {
+  return path.endsWith("/messages")
+    ? "anthropic-messages"
+    : path.endsWith("/responses")
+      ? "openai-responses"
+      : "openai-chat-completions";
+}
+
+export function copilotResponsesCacheKey(requestSessionKey?: string): string | undefined {
+  const scoped = text(requestSessionKey).trim();
+  return scoped ? digest(JSON.stringify(["copilot", scoped])) : undefined;
+}
+
+export function prepareCopilotRequestBody(
+  rawBody: string,
+  path: string,
+  requestSessionKey?: string,
+): Json {
+  const protocol = copilotWireProtocolForPath(path);
+  const parsed = prepareToolSchemas(record(JSON.parse(rawBody)), protocol, { objectRoots: true });
+  // 根因：原生 Copilot /responses 未注入会话级 prompt_cache_key 时，OpenAI 后端缺少跨轮缓存路由亲和键。
+  // 修复依据：仅对 /responses 协议在未显式指定时基于 Host 冻结的 requestSessionKey 派生稳定哈希，
+  // 不改写 /chat/completions 与 /v1/messages 请求体。
+  if (protocol === "openai-responses" && !text(parsed.prompt_cache_key)) {
+    const cacheKey = copilotResponsesCacheKey(requestSessionKey);
+    if (cacheKey) parsed.prompt_cache_key = cacheKey;
+  }
+  return parsed;
+}
 
 function parts(value: unknown, protocol: AuthWireProtocol, role: string): Json[] {
   if (typeof value === "string")
@@ -64,6 +94,7 @@ export function autoRequest(
   body: Json,
   model: string,
   protocol: AuthWireProtocol,
+  requestSessionKey?: string,
 ): { path: string; body: Json } {
   // Auto 后续可能切到 Messages/Responses，所有目标共用合法的函数 object 根。
   body = prepareToolSchemas(body, "openai-chat-completions", { objectRoots: true });
@@ -75,6 +106,8 @@ export function autoRequest(
   const max = number(body.max_completion_tokens) ?? number(body.max_tokens);
   if (body.tools) result.tools = tools(body, protocol);
   if (protocol === "openai-responses") {
+    const cacheKey = text(body.prompt_cache_key) || copilotResponsesCacheKey(requestSessionKey);
+    if (cacheKey) result.prompt_cache_key = cacheKey;
     if (max !== undefined) result.max_output_tokens = max;
     if (body.reasoning_effort) result.reasoning = { effort: body.reasoning_effort };
     if (typeof body.parallel_tool_calls === "boolean")

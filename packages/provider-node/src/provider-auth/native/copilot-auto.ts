@@ -6,6 +6,7 @@ import { joinedSignal, list, number, record, text, type Fetcher, type Json } fro
 
 interface AutoOptions {
   singleAttempt?: boolean;
+  requestSessionKey?: string;
   base: string;
   headers: Record<string, string>;
   signal: AbortSignal;
@@ -255,7 +256,12 @@ export class CopilotAutoRouter {
       options.signal.throwIfAborted();
       const policy = await options.beforeSend?.(selected.model);
       if (policy) return policy;
-      const outbound = autoRequest(body, selected.model, selected.protocol);
+      const outbound = autoRequest(
+        body,
+        selected.model,
+        selected.protocol,
+        options.requestSessionKey,
+      );
       const headers = new Headers(options.headers);
       headers.set("content-type", "application/json");
       headers.delete("Copilot-Session-Token");

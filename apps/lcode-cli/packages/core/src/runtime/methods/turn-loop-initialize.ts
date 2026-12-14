@@ -9,6 +9,7 @@ import {
   modelSelectionFromModel,
 } from "./model-failover-router.js";
 import { resolveTurnRecallQuery, type RegularTurnLoopState } from "./turn-loop-state.js";
+import { hydrateTurnRequestStateWithLiveOverlays } from "./turn-live-overlay-cache.js";
 import { updateForegroundModelSelection } from "./turn-model.js";
 
 export function createRegularTurnLoopState(
@@ -57,6 +58,7 @@ export function createRegularTurnLoopState(
     updateForegroundModelSelection(this.activeForegroundExecution, executionSelection);
   }
   const turnRecallQuery = resolveTurnRecallQuery(displayInput, options);
+  const hydratedTurnRequest = hydrateTurnRequestStateWithLiveOverlays(this);
   return {
     foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
     promptInstruction: options?.intent?.promptInstruction,
@@ -114,9 +116,12 @@ export function createRegularTurnLoopState(
     toolCallCount: 0,
     turnRequestState: {
       branchGeneration: this.branchGeneration,
-      // Turn 只借一次 canonical 成员集合，之后由显式 commit 推进；entry 本身
-      // 遵循 MessageHistory 的不可变约定。
-      entries: [...this.messageHistory.borrowReadOnlyRuntimeEntries()],
+      // Turn 只借一次 canonical 成员集合，之后由显式 commit 推进；跨轮实时 overlay 仅按原锚点回挂到
+      // live provider projection，不写入 MessageHistory、持久化事件或压缩摘要。
+      entries: hydratedTurnRequest.entries,
+      ...(hydratedTurnRequest.carriedOverlayEntries
+        ? { carriedOverlayEntries: hydratedTurnRequest.carriedOverlayEntries }
+        : {}),
       outputTokenContinuationCount: 0,
     },
     toolDisallowlist: options?.toolDisallowlist,

@@ -1455,19 +1455,19 @@
     "packages/provider-node/src/provider-auth/native/common.ts": "21dd9ef51990bf759cdd5a1ea53311a69417a3f97694df5d180c37f80239862b",
     "packages/provider-node/src/provider-auth/native/copilot-auth-facts.ts": "13aff0a7af267f7758131cff9db3dcc8b91bf5f80f9c1ddb5544467d473eda0c",
     "packages/provider-node/src/provider-auth/native/copilot-auto-lifecycle.test.ts": "c742b5ad441010450db8eec13ebc564dcd3a7c439f5ad1bb2cc8c3b8ba5edf96",
-    "packages/provider-node/src/provider-auth/native/copilot-auto-request.ts": "83016bdff4dd4c4e49bcf8fa1dc4e193b1343d847b2527501f418706929c13f9",
+    "packages/provider-node/src/provider-auth/native/copilot-auto-request.ts": "5b8c720ad98617d03a3fa781d5efb921c951120f6385540945efbc7e46c0e0d7",
     "packages/provider-node/src/provider-auth/native/copilot-auto-response.ts": "e932a8783eab7f8ad8e10040801a0941cb74d537ef76a6735946ddd946839520",
     "packages/provider-node/src/provider-auth/native/copilot-auto.test.ts": "eeb4899a776262b144ad403dd4f65a854e7b698248027ec78ad09d7dcbbf5bcd",
-    "packages/provider-node/src/provider-auth/native/copilot-auto.ts": "74596bae38cefa097bf16b6b3bf1cbbb426bda9be6218dc79efd5e5907b57244",
+    "packages/provider-node/src/provider-auth/native/copilot-auto.ts": "3fabeabeea49ffdd3fd18ce937b0effc45cb7ccb25a636133fba184cb96beb50",
     "packages/provider-node/src/provider-auth/native/copilot-billing.test.ts": "dbd4327d78ee7cf89e82150394b95c28cf3b2607821ec062f9cf209291dc0d1b",
     "packages/provider-node/src/provider-auth/native/copilot-billing.ts": "5066143a6553fe1b11dbd4e113be2be077a328c5de36c529aab8d825e134ffe2",
     "packages/provider-node/src/provider-auth/native/copilot-cache-usage.test.ts": "5a3bff1a9493a83915c03a03bdc0459f74c8c41cc2036095f7c08d03afc9767e",
     "packages/provider-node/src/provider-auth/native/copilot-cancellation.test.ts": "d4ecf0feab028c0411a26467cc7ba84ef8dd12c580d93d5e9aa5b8ffdbab1595",
-    "packages/provider-node/src/provider-auth/native/copilot-manual.test.ts": "54f38563fd75b4d7b9430a6aaf7de3fff2c06bf81132930ce0e89a72864026f9",
+    "packages/provider-node/src/provider-auth/native/copilot-manual.test.ts": "5057fc070cdc89b7aae875393de453c42d3525e7321a67ce681f54d5e18c7210",
     "packages/provider-node/src/provider-auth/native/copilot-models.ts": "3179be5d043f6cfc92c8eac29a175092306283e76311603f6daab2ab51a6498e",
     "packages/provider-node/src/provider-auth/native/copilot-signin-facts.test.ts": "0fb9bddce005a61dc76f67e0b3d64d51b15b01676643e3047516d18c077e9669",
     "packages/provider-node/src/provider-auth/native/copilot-version.test.ts": "f467bf65a112df45f4d50abd97d9428c5e03c8e321b40a7a11adc24f71823e26",
-    "packages/provider-node/src/provider-auth/native/copilot.ts": "4b7b194a279e7c096670485fd029457f682bef9dead2038dac6dfa0f99c1a3bb",
+    "packages/provider-node/src/provider-auth/native/copilot.ts": "36d41db4852118db676f2627ac684adf6922c5c4e2f72933cdc9cabb46de9caf",
     "packages/provider-node/src/provider-auth/native/google-capabilities.ts": "41b5f4bf9106578eb0eb1da90ff3f95ac343f9eab8fd642d7219b3d4e6460211",
     "packages/provider-node/src/provider-auth/native/google-catalog-consistency.test.ts": "d4c19698226423863b1e65866b82aa56bd8eab1f17473a6ccc21a8f53e3e663e",
     "packages/provider-node/src/provider-auth/native/google-models.ts": "675637f2378f068187a135baf704b0aa2634c2d34bbe9d5733a187a8b2f33405",
@@ -29167,7 +29167,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-auto-request.ts",
-          "sha256": "83016bdff4dd4c4e49bcf8fa1dc4e193b1343d847b2527501f418706929c13f9"
+          "sha256": "5b8c720ad98617d03a3fa781d5efb921c951120f6385540945efbc7e46c0e0d7"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-auto-response.ts",
@@ -29179,7 +29179,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-auto.ts",
-          "sha256": "74596bae38cefa097bf16b6b3bf1cbbb426bda9be6218dc79efd5e5907b57244"
+          "sha256": "3fabeabeea49ffdd3fd18ce937b0effc45cb7ccb25a636133fba184cb96beb50"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-billing.test.ts",
@@ -29199,7 +29199,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-manual.test.ts",
-          "sha256": "54f38563fd75b4d7b9430a6aaf7de3fff2c06bf81132930ce0e89a72864026f9"
+          "sha256": "5057fc070cdc89b7aae875393de453c42d3525e7321a67ce681f54d5e18c7210"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-models.ts",
@@ -29215,7 +29215,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot.ts",
-          "sha256": "4b7b194a279e7c096670485fd029457f682bef9dead2038dac6dfa0f99c1a3bb"
+          "sha256": "36d41db4852118db676f2627ac684adf6922c5c4e2f72933cdc9cabb46de9caf"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-capabilities.ts",

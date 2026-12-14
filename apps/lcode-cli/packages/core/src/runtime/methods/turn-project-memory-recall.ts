@@ -11,6 +11,7 @@ import {
   appendTurnRequestEntries,
   isTurnContinuationRecoveryActive,
 } from "./turn-output-token-continuation.js";
+import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 
 export interface PreparedProjectMemoryRecall {
   attachment?: string;
@@ -114,9 +115,12 @@ export function commitPreparedProjectMemoryRecall(
   prepared: PreparedProjectMemoryRecall,
 ): void {
   if (!prepared.attachment) return;
-  appendTurnRequestEntries(state.turnRequestState, [
-    systemReminderAttachmentEntry("memory_recall", prepared.attachment),
-  ]);
+  // 跨轮实时 overlay 已原位保活同一记忆召回正文时跳过重复追加，避免污染尾部与浪费 Token；正文变更时仍追加最新结果。
+  if (!hasLatestOverlayContent(state.turnRequestState.entries, "memory_recall", prepared.attachment)) {
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry("memory_recall", prepared.attachment),
+    ]);
+  }
   if (prepared.injection) state.memoryEffectInjection = prepared.injection;
   if (prepared.scope) state.memoryEffectScope = prepared.scope;
 }

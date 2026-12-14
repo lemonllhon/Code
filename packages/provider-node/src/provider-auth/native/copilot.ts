@@ -13,7 +13,7 @@ import { copilotUserIdentity } from "./identity.js";
 import { CopilotAutoRouter } from "./copilot-auto.js";
 import { copilotCatalog } from "./copilot-models.js";
 import { readCopilotAuthFacts } from "./copilot-auth-facts.js";
-import { prepareToolSchemas } from "./tool-schema.js";
+import { prepareCopilotRequestBody } from "./copilot-auto-request.js";
 import {
   checkEndpoint,
   joinedSignal,
@@ -314,14 +314,7 @@ export class CopilotAuthDriver implements AuthDriver {
     checkEndpoint(request, requestedBase, ["/responses", "/chat/completions", "/v1/messages"]);
     if (request.method !== "POST") throw new Error("Provider endpoint requires POST");
     const path = new URL(request.url).pathname;
-    const protocol = path.endsWith("/messages")
-      ? "anthropic-messages"
-      : path.endsWith("/responses")
-        ? "openai-responses"
-        : "openai-chat-completions";
-    const parsed = prepareToolSchemas(record(JSON.parse(await request.text())), protocol, {
-      objectRoots: true,
-    });
+    const parsed = prepareCopilotRequestBody(await request.text(), path, context.requestSessionKey);
     const body = JSON.stringify(parsed);
     let grant = await this.session(context);
     const model = text(parsed.model);
@@ -343,10 +336,11 @@ export class CopilotAuthDriver implements AuthDriver {
       if (/"(?:image_url|input_image|image)"/.test(body))
         headers.set("Copilot-Vision-Request", "true");
       if (model === "auto") {
-        if (new URL(request.url).pathname !== "/chat/completions")
+        if (path !== "/chat/completions")
           throw new Error("Copilot Auto requires the chat protocol");
         return this.auto.request(parsed, {
           singleAttempt: context.routingSingleAttempt,
+          requestSessionKey: context.requestSessionKey,
           base,
           headers: Object.fromEntries(headers),
           signal,
@@ -357,9 +351,8 @@ export class CopilotAuthDriver implements AuthDriver {
       }
       const policy = await this.acceptPolicy(model, auth, signal);
       if (policy) return policy;
-      if (new URL(request.url).pathname === "/v1/messages")
-        headers.set("anthropic-version", "2023-06-01");
-      return this.request(base + new URL(request.url).pathname, {
+      if (path === "/v1/messages") headers.set("anthropic-version", "2023-06-01");
+      return this.request(base + path, {
         method: "POST",
         headers,
         body,

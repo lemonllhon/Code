@@ -29,8 +29,8 @@
 - **`lemon-codex` 跨轮前缀哈希忽略瞬态 Harness Overlay**：
   - 在 `packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs` 中识别会话中段由 Harness 注入的瞬态提醒块（`Project memory recall:`、跨会话自动历史召回 `Potentially relevant prior-session previews`、目录规则增量 `Rules cover targets` / `Observed project files and declared script names` / `{"appliesTo":[`、阅读与轮次预算提醒 `Reading review:` / `Turn budget notice:` / `Final turn budget reached`、Git 瞬态快照 `Current Host Git` 及输出续写提示）。
   - 瞬态条目**完整保留**在 `inputItems`、`chainedInputItems` 与 `latestInputItems` 中发往模型，确保当轮召回上下文零丢失；仅在 `computeTurnChainInfo` 与 `computeCompletedThreadHash` 计算跨轮线程匹配指纹时经 `normalizeTurnsForHash` 剔除瞬态块（纯用户自由文本即使含同名短语也不剥离），使 Turn N 结束时的 `completedThreadHash` 与 Turn N+1 剥离上轮瞬态 overlay 后的 `conversationPrefixHash` 严格一致，命中 `checkoutConversationThread` 增量续写（仅发送 `latestInputItems`，线程过期时沿既有 `isMissingThreadError` 自动回退全量重放，不产生 `409`）。
-- **原生 OpenAI Responses、OAuth 插件 Worker 与代理流转会话亲和及零冗余序列化**：
-  - 在 `packages/provider-node/src/provider-auth/native/openai-request.ts` 与 `packages/provider-node/src/provider-auth/plugins/worker-fetch.mjs` 中，基于 Host 冻结的可信 `requestSessionKey`（绝不信任调用方伪造头），为未显式设置 `prompt_cache_key` 的 `/responses`（及 `grok`）请求派生稳定 `sha256(JSON.stringify([channel, requestSessionKey]))`，并在 `x-lcode-session-id` 被安全层剥离后派生稳定的 `providerSession` 供插件 `hooks["chat.headers"]` 使用。
+- **原生 OpenAI Responses、Copilot Responses、OAuth 插件 Worker 与代理流转会话亲和及零冗余序列化**：
+  - 在 `packages/provider-node/src/provider-auth/native/openai-request.ts`、`packages/provider-node/src/provider-auth/native/copilot-auto-request.ts`（覆盖 `copilot.ts` 直连 `/responses` 与 `CopilotAutoRouter` 路由到 `/responses` 的两条链路）与 `packages/provider-node/src/provider-auth/plugins/worker-fetch.mjs` 中，基于 Host 冻结的可信 `requestSessionKey`（绝不信任调用方伪造头），为未显式设置 `prompt_cache_key` 的 `/responses`（及 `grok`）请求派生稳定 `sha256(JSON.stringify([channel, requestSessionKey]))`（`/chat/completions` 与 `/v1/messages` 请求体保持不变），并在 `x-lcode-session-id` 被安全层剥离后派生稳定的 `providerSession` 供插件 `hooks["chat.headers"]` 使用。
   - 合并 `worker.mjs` 与 `fetchPluginModel` 的请求体解析并收口为单次 `JSON.stringify`；`PluginWorkerTransport` 仅对 `antigravity-cli` / `cursor` 解析尾部工具续接；`ProviderAccountTransport` 与 `providerAccountPool` 复用单份请求缓冲，消除数兆请求体的重复流克隆与 JSON 编解码。
 
 ### 3.2 热工作集折叠覆盖与失效后台压缩候选自动清理（Core Compaction）
@@ -60,6 +60,22 @@
 - **回合首步准备并行化与非必需 MCP 软超时**：
   - `runModelLoop` 中首阶段改为 `mcp`、`project_memory`、`session_history` 三路并发准备，随后执行 `compaction`（确保包含已注册 MCP 工具的精确容量预算）并按固定顺序提交 `project_memory` → `session_history`。
   - `initializeMcp` 对无 `required: true` 约束的慢启动 MCP 增加软等待上限（默认 `2_500 ms`）：超时未完成握手的非必需 Server 不取消后台连接任务，当前模型步先行放行并在后台握手完成后标记后续边界注册工具；含 `required: true` 的 Server 仍严格等待完成并在失败时按原契约报错。
+
+### 3.5 跨轮实时 Overlay 锚点保活（全供应商通用 Core 前缀稳定化）
+
+- **单进程内存锚点账本（`apps/lcode-cli/packages/core/src/runtime/methods/turn-live-overlay-cache.ts`）**：
+  - 问题根因：除 `lemon-codex` 以外的无状态前缀缓存供应商（Claude / Anthropic Messages、OpenAI Codex / ChatGPT API、GitHub Copilot、Gemini、BigModel / Z.AI、MiniMax、Qoder、Trae、WorkBuddy、Factory、Zed、Cursor 等）均严格依赖请求 `messages` 的逐字节前缀一致。此前 Turn N 注入的 `memory_recall`、`session_recall`、`project_directory_rules`、`read_budget_review` 仅存在于 `state.turnRequestState.entries` 中，Turn N+1 重新从 `runtime.messageHistory` 初始化时被全部剥离，导致无论是否启用 `mid-conversation system`，Turn N+1 Step 0 的请求数组均在 Turn N 起点发生消息内容或下标偏移，令整轮 Turn N 的工具调用与输出全部失去 KV-Cache。
+  - 状态所有权与纯度不变量：
+    - `turn-live-overlay-cache.ts` 通过 `WeakMap<AgentRuntimeInternal, LiveTurnOverlayLedger>` 成为进程内实时跨轮 overlay 锚点的唯一所有者；`AgentRuntime.messageHistory`、`recordedMessages`、`ModelRequest` 持久化事件、`SessionStore`（SQLite）、压缩摘要与分叉上下文仍 100% 不包含任何 turn-local overlay 正文。
+    - 仅保活 4 类前缀相关 overlay（`memory_recall`、`session_recall`、`project_directory_rules`、`read_budget_review`）；`git_context`、`turn_budget_wrapup` 与 `output_token_continuation` 绝不跨轮延续。
+  - 锚点绑定与自动失效：
+    - 当一轮已至少提交过 1 个历史回合（`historyRoundCount > 0`）且分支代次未过期（`turnRequestState.branchGeneration === runtime.branchGeneration`）时，在 `completeRegularTurn` / `failRegularTurn` 中将存活的可保活 overlay 绑定到其在 `runtime.messageHistory.borrowReadOnlyRuntimeEntries()` 中的紧邻前驱 canonical entry 对象引用（通过前向结构匹配 fail-closed 校验）。
+    - 下一轮 `createRegularTurnLoopState` 初始化 `turnRequestState` 时，仅把锚点对象仍存在于当前 `messageHistory` 且 `branchGeneration` 一致的 overlay 按原锚点位置插回 `turnRequestState.entries`，并记录到 `turnRequestState.carriedOverlayEntries`。`resumeFromStore`、`rewind`（`rebuildConversationDerivedState`）、手动 `/compact` 与前缀重建（`rebuildContextPrefix`）均主动清理或因锚点对象替换自动淘汰旧账本。
+  - 压缩协同：
+    - `withTurnRecallOverlaysDetached` 在无压缩或仅折叠无关历史条目的 microcompact 后将 `carriedOverlayEntries` 保持在原锚点位置；一旦全量 compact 移除了某条跨轮携带 overlay 的锚点，该历史 overlay 立即丢弃而不被搬运到摘要尾部（本轮新产生的 overlay 维持原有压缩后回挂语义）。
+  - 跨轮零重复增量注入：
+    - `memory_recall`、`session_recall` 与 `read_budget_review` 仍按原契约每轮重新校验磁盘/SQLite 或阅读预算；仅当新正文与当前 `turnRequestState.entries` 中同源最新一条 overlay 完全一致时跳过重复追加，正文变化时追加到本轮尾部，不扰动历史前缀。
+    - `project_directory_rules` 为每条已写入的 overlay 对象在 `WeakMap` 中记录其已交付目录键集合（`bodies`、`targets`、`limitedTargets`、`facts`、`header`、`limitNotice`、`loadedTargetFiles`）；`TurnDirectoryInstructions.publish(liveDelivered)` 以当前仍存活在 `turnRequestState.entries` 中的规则 overlay 为唯一事实源：磁盘规则 `revision` 未变时跨轮零重复注入且免除对已覆盖目录的重复工具延后；`revision` 变更、访问新目录或全量压缩清掉旧 overlay 时精确下发增量或全量规则。
 
 ## 4. 状态所有者与目标事件时序
 
@@ -102,3 +118,5 @@ sequenceDiagram
 3. **`Read-First` 桌面后台预热与双端隔离**：`desktop-continuous` 订阅冷会话立即返回 `cold` 快照，`200 ms` 后后台自动单飞激活且不产生多余快照帧；`200 ms` 内退订零激活；`web-remote-replayable` 订阅不触发后台预热。`SessionResidentPool` 在驻留数 `<= targetCount` 时 10 分钟后仍保持驻留，超出 `targetCount` 或执行 `workspaceIdleProbe` 时按原契约立即回收。
 4. **`Edit/Write` `readFileState` 哈希瘦身与水合性能**：`> 16 KiB` 文件经 `Edit` / `Write` 持久化后的 `readFileState.content` 为空字符串且含 `normalizedContentSha256`；冷恢复后未改动或仅 CRLF 转换的文件可继续 `Edit`，等长且保留 `mtime` 的外部修改被准确拦截为 `STALE_FILE`；同一文件连续 15 次历史 `Edit` 冷恢复仅物化最新一次状态。
 5. **MCP 并行准备与非必需软超时**：`mcp`、`project_memory`、`session_history` 并发计时总耗时接近三者最大值而非累加值；已连接过的非必需 MCP Server 在池重连期间通过缓存目录 `<10 ms` 放行；慢启动非必需 MCP Server 超过软超时后不阻塞首轮模型请求，而 `required: true` 的 Server 继续严格等待并在失败时报错。
+6. **跨轮实时 Overlay 锚点保活（全无状态前缀缓存供应商）**：多轮 `executeTurnCommand` 中 Turn 1 注入 `memory_recall`、`session_recall`、`project_directory_rules`（含子目录工具触发的增量规则）与 `read_budget_review` 并完成工具调用与回复，Turn 2 在 `supportsMidConversationSystem = true` 与 `false` 两种模式下发往模型的 `messages` 前缀均与 Turn 1 末步加回复逐字节一致（仅末条动态 `cacheControl` 前移）；未变更的 `AGENTS.md`、记忆召回与阅读复核不在 Turn 2 重复追加，变更后的规则版本或新召回仅追加到 Turn 2 尾部；全量 compact、`/rewind`、手动 `/compact` 与 `resumeFromStore` 干净释放旧锚点；`git_context` 与 `turn_budget_wrapup` 绝不跨轮延续；`runtime.messageHistory`、`recordedMessages` 与持久化 `ModelRequest` 事件零泄漏 overlay 正文。
+7. **原生 Copilot `/responses` 会话缓存亲和**：`CopilotAuthDriver` 直连 `/responses` 及 `CopilotAutoRouter` 路由到 `/responses` 时，对未显式携带 `prompt_cache_key` 的请求按 Host 可信 `context.requestSessionKey` 派生跨轮稳定哈希，不同会话键派生不同哈希，保留调用方已显式提供的 `prompt_cache_key`，且不向 `/chat/completions` 与 `/v1/messages` 请求体注入该字段。
