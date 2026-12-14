@@ -25,6 +25,8 @@ function harness() {
     getSessionModelSelection: () => undefined,
     getSessionShellSelection: () => undefined,
     getMode: () => "edit",
+    getPlanEnabled: () => false,
+    trackResidencyBlockingWork: <T>(work: Promise<T>) => work,
     ensureSessionPersistedForExternalActivity: async () => {},
   } as unknown as AgentRuntime;
   const deps = {
