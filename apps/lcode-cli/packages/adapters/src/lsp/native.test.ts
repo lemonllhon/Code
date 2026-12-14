@@ -79,7 +79,8 @@ test("native discovery is platform-specific and skips missing toolchains and inc
   const incomplete = (
     await nativeServers(root, { PATH: root, RUST_SRC_PATH: join(root, "library") })
   ).find((s) => s.id === "rust-analyzer")!;
-  assert.equal((incomplete.initializationOptions?.cargo as { sysroot: unknown }).sysroot, null);
+  assert.ok(incomplete.initializationOptions);
+  assert.equal((incomplete.initializationOptions.cargo as { sysroot: unknown }).sysroot, null);
   for (const name of ["core", "std", "alloc"]) await file("library/" + name + "/src/lib.rs");
   const local = await nativeServers(root, { PATH: root, RUST_SRC_PATH: join(root, "library") });
   const selected = local.find((s) => s.id === "rust-analyzer")!;
