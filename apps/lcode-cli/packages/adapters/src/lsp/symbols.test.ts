@@ -136,6 +136,43 @@ test("real TypeScript supports goToTypeDefinition, documentSymbol, workspaceSymb
   );
 });
 
+test("real TypeScript hover preserves deprecation advice and literal declarations with URIs", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode-lsp-hover-"));
+  const manager = createLspManager([tsServer]);
+  t.after(async () => {
+    await manager.close();
+    await rm(workspaceRoot, { recursive: true, force: true });
+  });
+  const filePath = "inline.ts";
+  await writeFile(
+    join(workspaceRoot, filePath),
+    [
+      "/** @deprecated use newFn instead file:///private/old.ts */",
+      "export function oldFn() {}",
+      'export const uri = "file:///private/value.ts";',
+    ].join("\n"),
+  );
+  for (const [line, symbolName, expected] of [
+    [1, "oldFn", /@deprecated.*use newFn instead \[path redacted\]/u],
+    [2, "uri", /const uri: "\[path redacted\]"/u],
+  ] as const) {
+    await t.test(symbolName, async () => {
+      const result = await manager.query({
+        operation: "hover",
+        workspaceRoot,
+        filePath,
+        position: { line, character: 0 },
+        symbolName,
+      });
+      assert.match(result.hover?.text ?? "", expected);
+      assert.doesNotMatch(JSON.stringify(result), /file:|private|old\.ts|value\.ts/iu);
+      assert.equal(result.status, "partial");
+      assert.deepEqual(result.reasons, ["scope_filtered"]);
+      assert.equal(result.truncated, false);
+    });
+  }
+});
+
 test("workspaceSymbol preserves multiple positionless symbols in one file without fabricating 1:1", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-lsp-ws-norng-"));
   t.after(() => rm(root, { recursive: true, force: true }));

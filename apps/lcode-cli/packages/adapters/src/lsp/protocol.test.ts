@@ -133,8 +133,19 @@ test("hover preserves signatures but never forwards source URIs from the target 
     "",
     signal,
   );
-  assert.match(result.hover!.text, /Reader\.read/u);
-  assert.doesNotMatch(result.hover!.text, /file:|jdt:|private|workspace_hash/iu);
+  assert.equal(result.hover?.text, "int Reader.read()");
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.reasons, ["scope_filtered"]);
+  assert.equal(result.truncated, false);
+
+  const inlineSource = await translateResult(
+    "hover",
+    { contents: "int read() Source: *[workspace_hash](file:///private/Reader.java#1)*" },
+    "",
+    signal,
+  );
+  assert.equal(inlineSource.hover?.text, "int read()");
+  assert.deepEqual(inlineSource.reasons, ["scope_filtered"]);
 
   // Ordinary Windows, POSIX, and UNC paths inside hover docs are redacted uniformly with scope_filtered
   const withPaths = await translateResult(
@@ -173,6 +184,54 @@ test("hover preserves signatures but never forwards source URIs from the target 
   );
   assert.equal(xmlDoc.status, "ok");
   assert.equal(xmlDoc.hover!.text, "<summary>Reads value from @lcode/shared</summary>");
+});
+
+test("hover redacts inline source URIs without dropping deprecation advice or code", async () => {
+  for (const uri of [
+    "file:///private/src.ts",
+    "jdt://contents/private/Reader.class",
+    "jar:file:/private/lib.jar!/Reader.class",
+    "vscode-remote://ssh-remote+example/private/src.ts",
+    "jdt:/private/Reader.class",
+    "jar:/private/lib.jar",
+    "vscode-remote:/private/src.ts",
+  ]) {
+    const contents = `@deprecated ${uri} use newFn instead`;
+    const result = await translateResult("hover", { contents }, "", signal);
+    assert.equal(result.hover?.text, "@deprecated [path redacted] use newFn instead", uri);
+    assert.equal(result.status, "partial");
+    assert.deepEqual(result.reasons, ["scope_filtered"]);
+    assert.equal(result.truncated, false);
+  }
+  const code = { language: "typescript", value: 'const uri: "file:///private/code.ts"' };
+  const mixed = await translateResult("hover", { contents: [code, "More docs"] }, "", signal);
+  assert.equal(mixed.hover?.text, 'const uri: "[path redacted]"\n\nMore docs');
+  assert.deepEqual(mixed.reasons, ["scope_filtered"]);
+});
+
+test("hover distinguishes URI-only content from genuinely empty code fences", async () => {
+  for (const value of [
+    "file:///private/src.ts",
+    "<jdt://contents/private/Reader.class>",
+    "```ts\nfile:///private/src.ts\n```",
+    "Source: *[workspace_hash](file:///private/Reader.java#1)*",
+    "file:///private/a.ts, file:///private/b.ts",
+    "```ts\n\n```\n---\nfile:///private/src.ts",
+  ]) {
+    const contents = { kind: "markdown", value };
+    const result = await translateResult("hover", { contents }, "", signal);
+    assert.equal(result.hover, null, value);
+    assert.equal(result.status, "partial");
+    assert.deepEqual(result.reasons, ["scope_filtered"]);
+    assert.equal(result.truncated, false);
+  }
+  for (const value of ["```typescript\r\n  \r\n```", "~~~ts\n~~~"]) {
+    const contents = { kind: "markdown", value };
+    const result = await translateResult("hover", { contents }, "", signal);
+    assert.equal(result.status, "empty");
+    assert.equal(result.hover, null);
+    assert.equal(result.reasons, undefined);
+  }
 });
 
 test("diagnostics and hover filter complete paths and preserve surrounding prose", async () => {

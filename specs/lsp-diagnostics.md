@@ -25,6 +25,8 @@
 - 诊断和 Hover 统一由共享的 `redactLspDiagnosticText` 过滤。中文紧邻的全中文路径即使目录只有一个字，也应以文件扩展名及可选的 `:行`、`:行:列` 识别结尾，位置与路径一起替换。`找不到/库/例/样本.ts:3:12` → `找不到[path redacted]`；`读取/用户/乙/应用/文件.ts:10:2失败` → `读取[path redacted]失败`。
 - 含连接词的多词目录（如 `/tmp/Research and Development/data/thing.ts`）和以扩展名闭合的多词文件名（如 `/tmp/project name/file with spaces.ts`）均应整体替换为一个 `[path redacted]`。不跨入后续正文、相对路径或包名；仅有中文并列词（包括多个 `输入/输出`、`启用/禁用`）不判为路径。诊断与真实 TypeScript 文档注释 Hover 均须验证替换后的正文和 `partial/scope_filtered`，仅脱敏不标记截断。
 
+- Hover 由目标端 `documents.ts` 归一化：复用共享脱敏替换 URI 片段，不丢弃同行的弃用建议、类型签名或代码。`file:`、`jdt:`、`jar:`、`vscode-remote:` 等来源 URI 及 JDT 来源脚注中的工作区标签不得透传。发生过滤即标 `partial/scope_filtered`，仅过滤不算截断；若只剩 URI 占位、来源脚注或空代码围栏，返回 `hover: null`。未经脱敏的空代码块为 `empty`。协议夹具和真实 TypeScript Hover 验证保留 `@deprecated`、`use newFn instead` 与 `const uri`。
+
 - 诊断引擎返回 `operation: diagnostics`、本次打开的正整数 `version`、`diagnostics` 及通用状态字段。每项仅保留 1 基 UTF-16 半开 `range`、1 至 4 的 `severity`（缺省按错误）、纯文本 `message` 和可选字符串 `code`、`source`。不透传绝对路径、文件 URI、关联位置、原始数据或服务日志；仅对命中的绝对路径、UNC 路径或带协议 URI 片段做定向脱敏并标明 `scope_filtered`，保留 `@scope/pkg`、`./relative`、`node:fs/promises` 等正常代码标识与其余错误正文。
 - 只有已收到本次有效的空报告才返回 `empty`。正常命中为 `ok`。按服务顺序至多返回 50 条、序列化后至多 64 KiB；消息最多 1024 个 UTF-16 码元，编号和来源各最多 80 个，不切开代理对。条数或输出超限为 `partial`，使用 `location_limit` 或 `output_limit`，`omitted` 只计整条省略数，`truncated` 区分实际裁剪与仅脱敏。
 - 协议夹具覆盖拉取优先级、错误响应、同文件多版本及其他 URI、延后读取、取消和异常退出；验证输出字段、路径脱敏、中文与转义字节边界。真实 TS 及 Python 在临时工程按错误、修复、再次引入错误的顺序查询，校验代码、范围、版本与空结果。未实测的服务与平台不宣称可用。

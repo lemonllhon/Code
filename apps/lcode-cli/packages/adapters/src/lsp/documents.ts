@@ -14,6 +14,10 @@ const MAX_LOCATIONS = 100;
 const MAX_RESULT_BYTES = 64 * 1024;
 const METADATA_RESERVE = 1024;
 const MAX_HOVER_CHARS = 16_000;
+const HOVER_SOURCE_FOOTNOTE = /\bSource:[ \t]*\*?\[[^[\]\r\n]*\]\(\[path redacted\]\)\*?/giu;
+const HOVER_SOURCE_ONLY =
+  /^(?:Source:\s*)?(?:(?:\*?\[[^\]]*\]\(\[path redacted\]\)\*?|["'`<]?\[path redacted\]["'`>]?)(?:[\s,;]+|$))+$/iu;
+const HOVER_MARKUP_ONLY = /^(?:(?:`{3,}|~{3,})[^`~]*|---)$/u;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -140,17 +144,21 @@ function hoverResult(value: unknown): LspResult {
         : hoverText(contents)
       ).trim()
     : "";
-  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话；
-  // 根因：此前仅过滤含 URI 协议的行，文档注释中的普通 Windows/POSIX/UNC 绝对路径会直接进入模型输出。
-  // 修复依据：先剔除 URI 尾注行，再复用 redactLspDiagnosticText 对剩余悬停正文做统一路径脱敏并标记 scope_filtered。
-  const rawLines = raw.split("\n");
-  const keptLines = rawLines.filter((line) => !/\b(?:file|jdt|jar|vscode-remote):\//iu.test(line));
-  const uriLineFiltered = keptLines.length < rawLines.length;
-  const keptText = keptLines.join("\n").trim();
-  const { text, redacted } = redactLspDiagnosticText(keptText);
+  // 按 URI 整行删除会吞掉同行的弃用建议和字面量声明。单斜杠的私有协议先按 file:/ 处理，
+  // 让共享扫描器统一决定 URI 与普通绝对路径的边界，避免漏出协议或路径片段。
+  const { text: sanitized, redacted } = redactLspDiagnosticText(
+    raw.replace(/\b(?:jdt|jar|vscode-remote):\/(?!\/)/giu, "file:/"),
+  );
+  // JDT 来源脚注会夹带工作区名，同行有签名时也只剔除脚注。空围栏和分隔线不算正文。
+  const lines = (redacted ? sanitized.replace(HOVER_SOURCE_FOOTNOTE, "") : sanitized)
+    .split("\n")
+    .filter((line) => !redacted || !HOVER_SOURCE_ONLY.test(line.trim()));
+  const text = lines.some((line) => line.trim() && !HOVER_MARKUP_ONLY.test(line.trim()))
+    ? lines.join("\n").trim()
+    : "";
   const base = { operation: "hover" as const, omitted: 0 };
   if (!text && !scanLimit) {
-    return uriLineFiltered || redacted
+    return redacted
       ? { ...base, status: "partial", hover: null, truncated: false, reasons: ["scope_filtered"] }
       : { ...base, status: "empty", hover: null, truncated: false };
   }
