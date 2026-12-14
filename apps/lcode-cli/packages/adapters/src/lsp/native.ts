@@ -81,7 +81,6 @@ async function rustSettings(env: NodeJS.ProcessEnv) {
   };
 }
 const go = {
-  buildFlags: ["-mod=readonly"],
   staticcheck: false,
   vulncheck: "Off",
   telemetryPrompt: false,
@@ -114,6 +113,9 @@ export async function nativeServers(
       extensions: { ".go": "go" },
       heavy: true,
       projectRootMode: "go",
+      // 固定 -mod=readonly 会绕过模块和工作区的自动 vendor，读到不同于 go build 的依赖。
+      // 由现代 Go 默认选择 vendor 或 readonly；禁读用户 go env，避免持久化的 GOFLAGS=-mod=mod 改写清单。
+      environment: { GOENV: "off" },
       settings: { gopls: go },
       initializationOptions: go,
     },

@@ -10,6 +10,7 @@ import { bundledServers } from "./discovery.js";
 import { nativeServers } from "./native.js";
 import { optionalServers } from "./optional.js";
 import { hasExternalGoReplace } from "./project-root.js";
+import { isGoDependencyContentPath, isGoEmbedResourcePath } from "./workspace-watch-paths.js";
 import {
   buildWatchIgnoredDirs,
   isIgnoredWatchPath,
@@ -116,6 +117,38 @@ test("workspace watcher helpers classify platforms, manifests, and ignored direc
   assert.equal(isNodeModulesTypePath("node_modules/.pnpm/example@2.0.0", "rename"), true);
   assert.equal(isNodeModulesTypePath("node_modules/.cache/tsbuildinfo.json", "rename"), false);
   assert.equal(isNodeModulesTypePath("node_modules/.vite/deps/pkg.js", "change"), false);
+});
+
+test("Go content changes bypass only snapshot exclusions for possible dependencies", () => {
+  for (const dir of ["node_modules", ".next", ".turbo", ".idea"]) {
+    for (const name of [
+      "lib.go",
+      "go.mod",
+      "go.sum",
+      "go.work",
+      "go.work.sum",
+      "vendor/modules.txt",
+    ]) {
+      const file = `app/${dir}/foo/${name}`;
+      assert.equal(isGoDependencyContentPath(file), true, file);
+    }
+    for (const name of ["_embed.go", ".hidden.go", "asset.txt", "package.json"]) {
+      const file = `app/${dir}/foo/${name}`;
+      assert.equal(isGoDependencyContentPath(file), false, file);
+      assert.equal(isGoEmbedResourcePath(file, "rename"), true, file);
+    }
+  }
+  assert.equal(isGoDependencyContentPath("vendor\\modules.txt"), true);
+  for (const file of ["src/app.go", "src/modules.txt", "vendor/foo.go", "testdata/file.go"]) {
+    assert.equal(isGoDependencyContentPath(file), false, file);
+  }
+  for (const dir of [".git", ".lcode"]) {
+    for (const name of ["node_modules/lib.go", "vendor/modules.txt", "go.mod"]) {
+      const file = `app/${dir}/${name}`;
+      assert.equal(isGoDependencyContentPath(file), false, file);
+      assert.equal(isGoEmbedResourcePath(file, "rename"), false, file);
+    }
+  }
 });
 
 test("notifyFilesChanged hot-syncs ordinary edits/deletes without restart and invalidates on manifest edits", async (t) => {

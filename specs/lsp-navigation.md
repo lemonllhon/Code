@@ -100,7 +100,7 @@ sequenceDiagram
 
 P0：标准 CLI 目录、桌面及远端沿用 `packages/language-servers`。构建期锁定版本、来源、许可和摘要，按目标 OS/CPU 选择原生程序（Windows、Linux、macOS 各 x64/arm64；远端仅后两种系统），保留可执行位与附属文件。禁止把构建机平台冒充目标。发行缺失或校验失败应中止并指出资源，单文件 SEA 不承诺自动内置。清单是构建输出，不允许把项目配置当作可执行命令。`lsp.servers` 存在时仍完全替换默认集合（包括空表）；否则随包服务和目标用户离线包合并，缺失或损坏的单包不影响其余服务。发现不启动服务，运行期间不下载或安装工具链。
 
-P1/P2：增加 PHPantom、gopls、rust-analyzer 和 clangd。Go/Rust 使用目标设备已有工具链和缓存，禁止自动补依赖，Rust 默认关闭构建脚本、过程宏与保存检查，但开启原生内存语义诊断（`diagnostics.enable: true`）；clangd 随附版本匹配的内置头，限定线程和索引，完整语义仍取决于项目编译参数。工具链或索引未就绪不得冒充完整的空结果。离线选项不等价于系统网络沙箱。
+P1/P2：增加 PHPantom、gopls、rust-analyzer 和 clangd。gopls 的模块和工作区 vendor 选择交给本机 Go 默认规则，忽略目录内的实际 Go 依赖变更按[依赖监视规则](lsp-dependency-coverage.md)使槽位失效。Go/Rust 使用目标设备已有工具链和缓存，禁止自动补依赖，Rust 默认关闭构建脚本、过程宏与保存检查，但开启原生内存语义诊断（`diagnostics.enable: true`）；clangd 随附版本匹配的内置头，限定线程和索引，完整语义仍取决于项目编译参数。工具链或索引未就绪不得冒充完整的空结果。离线选项不等价于系统网络沙箱。
 
 Monorepo 子工程根定位：对 Rust（`Cargo.toml`，优先按最近包的 `cargo locate-project --workspace --frozen` 确认所属工作区，不由外层清单覆盖内层独立工程）、Go（优先**最近** `go.work` 以与 `go list`/`go build` 保持一致，其次最近 `go.mod`）和 C/C++（`compile_commands.json`、`build/compile_commands.json`、`.cache/compile_commands.json` 或 `compile_flags.txt`，允许指向规范工作区根内普通文件的软链接；当命中的编译数据库位于 `.cache/` 时启动 `clangd` 自动附加 `--compile-commands-dir=<dir>` 使 `--enable-config=false` 下仍正确生效），启动语言服务前从目标文件所在目录向上扫描至规范工作区根（不越出可信根，不跨越越界符号链接），将命中的子工程目录作为服务的 `cwd`/`rootUri` 与槽位键的一部分；返回给调用方的相对路径仍统一相对工作区根归一化，连接状态事件仍汇报工作区根。
 

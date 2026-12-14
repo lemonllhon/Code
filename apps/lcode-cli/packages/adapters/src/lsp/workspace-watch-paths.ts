@@ -37,6 +37,8 @@ export function buildWatchIgnoredDirs(extra?: readonly string[]): ReadonlySet<st
   return merged;
 }
 
+const GO_MANIFEST_FILENAMES = new Set(["go.mod", "go.sum", "go.work", "go.work.sum"]);
+
 const MANIFEST_FILENAMES = new Set([
   "package.json",
   "package-lock.json",
@@ -56,10 +58,7 @@ const MANIFEST_FILENAMES = new Set([
   "pdm.lock",
   "pipfile",
   "pipfile.lock",
-  "go.mod",
-  "go.sum",
-  "go.work",
-  "go.work.sum",
+  ...GO_MANIFEST_FILENAMES,
   "cargo.toml",
   "cargo.lock",
   "rust-toolchain",
@@ -196,6 +195,20 @@ export function relativeWithinWatchRoot(root: string, target: string): string | 
 }
 
 const GO_VCS_IGNORED_DIRS = new Set([".git", ".lcode"]);
+
+// 通用忽略目录不进快照，但 replace/use 可直接指向其中的包。仅靠 embed 的结构事件会漏掉
+// 原地改写的普通源码；vendor/modules.txt 的首行变化也能单独切换 Go 的默认依赖来源。
+export function isGoDependencyContentPath(relPath: string): boolean {
+  const dirs = relPath.toLowerCase().split(/[/\\]+/u);
+  const leaf = dirs.pop()!;
+  if (dirs.some((dir) => GO_VCS_IGNORED_DIRS.has(dir))) return false;
+  if (leaf === "modules.txt" && dirs.at(-1) === "vendor") return true;
+  if (!dirs.some((dir) => COMMON_IGNORED_DIRS.has(dir))) return false;
+  return (
+    GO_MANIFEST_FILENAMES.has(leaf) ||
+    (leaf.endsWith(".go") && !leaf.startsWith("_") && !leaf.startsWith("."))
+  );
+}
 
 /**
  * 识别 Go `//go:embed` 潜在资源路径：

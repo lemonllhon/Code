@@ -10,6 +10,7 @@ import {
   COMMON_IGNORED_DIRS,
   hasAncestorNodeModules,
   isComposerVendorPath,
+  isGoDependencyContentPath,
   isGoEmbedResourcePath,
   isIgnoredWatchPath,
   isIgnoredWatchPrefix,
@@ -111,7 +112,8 @@ export class SlotFileChangeTracker {
   }
 
   private isResourceChange(path: string, eventType?: string): boolean {
-    return this.server.projectRootMode === "go" && isGoEmbedResourcePath(path, eventType);
+    if (this.server.projectRootMode !== "go") return false;
+    return eventType === "change" ? isGoDependencyContentPath(path) : isGoEmbedResourcePath(path);
   }
 
   private tracksStructure(): boolean {
