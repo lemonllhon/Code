@@ -1,8 +1,7 @@
 import { lstat, open, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isCargoWorkspace, locateCargoWorkspace } from "./cargo-workspace.js";
 import type { InstalledLspServer } from "./server.js";
-
-const MAX_CARGO_INSPECT_BYTES = 64 * 1024;
 
 function within(root: string, candidate: string) {
   const rel = relative(root, candidate);
@@ -31,21 +30,6 @@ async function isTrustedFile(path: string, canonicalRoot: string) {
   }
 }
 
-async function isCargoWorkspace(file: string) {
-  try {
-    const handle = await open(file, "r");
-    try {
-      const buffer = Buffer.alloc(MAX_CARGO_INSPECT_BYTES);
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return /^\s*\[workspace\]/m.test(buffer.subarray(0, bytesRead).toString("utf8"));
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return false;
-  }
-}
-
 async function ancestorsWithin(root: string, file: string) {
   const result: string[] = [];
   for (let dir = dirname(file); within(root, dir); dir = dirname(dir)) {
@@ -65,6 +49,8 @@ export async function resolveServerProjectRoot(
   workspaceRoot: string,
   filePath: string,
   server: InstalledLspServer,
+  signal?: AbortSignal,
+  trustedRoot?: string,
 ): Promise<string> {
   const mode = server.projectRootMode;
   if (!mode) return workspaceRoot;
@@ -74,20 +60,40 @@ export async function resolveServerProjectRoot(
     realpath(workspaceRoot).catch(() => undefined),
     realpath(resolvedFile).catch(() => undefined),
   ]);
-  if (!canonicalRoot || !canonicalFile || !within(canonicalRoot, canonicalFile)) {
+  if (
+    !canonicalRoot ||
+    !canonicalFile ||
+    (trustedRoot && relative(trustedRoot, canonicalRoot)) ||
+    !within(canonicalRoot, canonicalFile)
+  ) {
     return workspaceRoot;
   }
   const chain = await ancestorsWithin(canonicalRoot, canonicalFile);
   if (mode === "rust") {
     let nearest: string | undefined;
-    let workspace: string | undefined;
+    signal?.throwIfAborted();
     for (const dir of chain) {
       const manifest = join(dir, "Cargo.toml");
       if (!(await isRegularFile(manifest))) continue;
+      if (server.cargoPath) {
+        if (dir === canonicalRoot) return dir;
+        const path = await locateCargoWorkspace(server, manifest, signal);
+        signal?.throwIfAborted();
+        if (
+          path &&
+          isAbsolute(path) &&
+          within(canonicalRoot, path) &&
+          path === join(dirname(path), "Cargo.toml") &&
+          (await isRegularFile(path))
+        ) {
+          return dirname(path);
+        }
+        return dir;
+      }
       nearest ??= dir;
-      if (await isCargoWorkspace(manifest)) workspace = dir;
+      if (await isCargoWorkspace(manifest)) return dir;
     }
-    return workspace ?? nearest ?? canonicalRoot;
+    return nearest ?? canonicalRoot;
   }
   if (mode === "go") {
     let nearestMod: string | undefined;

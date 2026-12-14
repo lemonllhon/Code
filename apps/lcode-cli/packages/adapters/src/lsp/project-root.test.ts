@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  watch,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +17,7 @@ import {
   resolveClangdCompileCommandsDir,
   resolveServerProjectRoot,
 } from "./project-root.js";
+import { createLspManager } from "./index.js";
 import type { InstalledLspServer } from "./server.js";
 
 function fakeServer(projectRootMode?: InstalledLspServer["projectRootMode"]): InstalledLspServer {
@@ -19,6 +29,48 @@ function fakeServer(projectRootMode?: InstalledLspServer["projectRootMode"]): In
     projectRootMode,
   };
 }
+
+test("manager close waits for in-flight Cargo root lookup and prevents a late server start", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-cargo-stop-")));
+  const dir = join(root, "app");
+  const server = { ...fakeServer("rust"), cargoPath: process.execPath };
+  const manager = createLspManager([server]);
+  const stop = new AbortController();
+  t.after(async () => {
+    stop.abort();
+    await manager.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  await mkdir(dir);
+  await writeFile(join(dir, "Cargo.toml"), "[package]\n");
+  await writeFile(join(dir, "lib.rs"), "pub fn check() {}\n");
+  // 用 Node 充当 Cargo；只在进程已经进入定位命令后关闭管理器，不能碰运气等超时。
+  await writeFile(
+    join(dir, "locate-project"),
+    `
+    const fs = require("node:fs");
+    fs.writeFileSync("pid", String(process.pid));
+    fs.writeFileSync("entered", "");
+    setInterval(() => {}, 1000);
+  `,
+  );
+  const entered = (async () => {
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(10000)]);
+    for await (const event of watch(dir, { signal })) if (event.filename === "entered") return;
+  })();
+  const query = manager.query({
+    workspaceRoot: root,
+    filePath: "app/lib.rs",
+    operation: "hover",
+    position: { line: 0, character: 7 },
+  });
+  const rejected = assert.rejects(query, { code: "unavailable" });
+  await entered;
+  const pid = Number(await readFile(join(dir, "pid"), "utf8"));
+  await manager.close();
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  await rejected;
+});
 
 test("resolveServerProjectRoot locates nested Cargo workspace, go.work/go.mod and clangd roots within workspace", async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-root-")));
@@ -38,6 +90,17 @@ test("resolveServerProjectRoot locates nested Cargo workspace, go.work/go.mod an
     fakeServer("rust"),
   );
   assert.equal(rustRoot, join(root, "crates/execd"));
+
+  await writeFile(join(root, "Cargo.toml"), '[workspace]\nexclude = ["crates/execd"]\n');
+  assert.equal(
+    await resolveServerProjectRoot(
+      root,
+      "crates/execd/crates/builtins/src/lib.rs",
+      fakeServer("rust"),
+    ),
+    rustRoot,
+  );
+  await rm(join(root, "Cargo.toml"));
 
   // Without a [workspace] ancestor, selects nearest Cargo.toml.
   await mkdir(join(root, "tools/cli/src"), { recursive: true });

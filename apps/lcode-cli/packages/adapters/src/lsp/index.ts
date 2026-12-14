@@ -12,6 +12,7 @@ import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LspError } from "./documents.js";
 import { resolveServerProjectRoot } from "./project-root.js";
+import { SLOT_LIMITS } from "./slot-context.js";
 import { lspBusyError, lspUnavailableError, ServerSlot, type EvictReason } from "./server-slot.js";
 import { isManifestPath } from "./workspace-watcher.js";
 import { relativeWithinWatchRoot } from "./workspace-watch-paths.js";
@@ -86,13 +87,14 @@ export function createLspManager(
       inferredExtensions: server.inferredExtensions ?? merged,
     });
   }
-  let closed = false;
+  const stopped = new AbortController();
   // 根因：此前使用单一全局 invalidationCount，B 工作区失效或 notifyFilesChanged 会误中断 A 工作区正在执行的工程根解析。
   // 修复依据：仅按工作区根跟踪当前在途的根解析请求，只对命中相同根或路径落入该根的解析标记失效。
   const pendingResolutions = new Set<{
     root: string;
     trustedRoot: string | undefined;
     invalidatedReason: undefined | "shell" | "explicit";
+    cargoLookup?: Promise<string>;
   }>();
   const matchesTargetRoot = (
     entry: { root: string; trustedRoot: string | undefined },
@@ -116,6 +118,7 @@ export function createLspManager(
     options: LspQueryOptions | undefined,
     run: (slot: ServerSlot, serverId: string) => Promise<T>,
   ): Promise<T> {
+    stopped.signal.throwIfAborted();
     const root = resolve(request.workspaceRoot);
     const server = providers.get(extname(request.filePath).toLowerCase());
     const trustedRoot = trustedRootFor?.(root);
@@ -126,18 +129,33 @@ export function createLspManager(
     const slotServer = slotServers.get(slotKey)!;
     let serverRoot = root;
     // 若仅在工程根解析期间收到并发非只读 Shell 的软失效，重算一次最新 serverRoot；显式失效或二次失效立即拒绝。
-    for (let rootAttempt = 0; ; rootAttempt++) {
-      options?.signal?.throwIfAborted();
+    for (let rootAttempt = 0; slotServer.projectRootMode; rootAttempt++) {
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, stopped.signal])
+        : stopped.signal;
+      signal.throwIfAborted();
+      // 工程根定位先于入槽，不能让并发调用绕过槽位上限无限启动 Cargo。
+      if (
+        slotServer.cargoPath &&
+        [...pendingResolutions].filter((p) => p.cargoLookup).length >= SLOT_LIMITS.maxWaiting + 1
+      )
+        throw lspBusyError();
+      const lookup = resolveServerProjectRoot(
+        root,
+        request.filePath,
+        slotServer,
+        signal,
+        trustedRoot,
+      );
       const pending = {
         root,
         trustedRoot,
+        cargoLookup: slotServer.cargoPath ? lookup : undefined,
         invalidatedReason: undefined as undefined | "shell" | "explicit",
       };
       pendingResolutions.add(pending);
       try {
-        serverRoot = slotServer.projectRootMode
-          ? await resolveServerProjectRoot(root, request.filePath, slotServer)
-          : root;
+        serverRoot = await lookup;
       } finally {
         pendingResolutions.delete(pending);
       }
@@ -154,7 +172,7 @@ export function createLspManager(
     ]);
     for (;;) {
       options?.signal?.throwIfAborted();
-      if (closed) throw lspUnavailableError();
+      stopped.signal.throwIfAborted();
       const current = slots.get(key);
       if (current?.stoppedAccepting) {
         await remove(key, current, "closed");
@@ -253,10 +271,13 @@ export function createLspManager(
       }
     },
     async close() {
-      closed = true;
-      const results = await Promise.allSettled(
-        [...slots].map(([key, slot]) => remove(key, slot, "closed")),
-      );
+      stopped.abort(lspUnavailableError());
+      const releases = [...slots].map(([key, slot]) => remove(key, slot, "closed"));
+      // 取消错误属于原查询；close 只等待定位结束，保留槽位清理自身的失败。
+      const [results] = await Promise.all([
+        Promise.allSettled(releases),
+        Promise.allSettled([...pendingResolutions].map((p) => p.cargoLookup)),
+      ]);
       const failure = results.find((result) => result.status === "rejected");
       if (failure) throw failure.reason;
     },

@@ -159,17 +159,8 @@ export class ServerSlot {
     )
       return Promise.reject(lspBusyError());
     const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
-    signal.throwIfAborted();
-    this.prepareEnqueue();
-    // 根因：reuse: false 在 finally disconnect("closed") 期间触发 invalidate 时，queryBatch 此前未做终态代次复核，会交付过期结果。
-    // 修复依据：与单查对齐，在 prepareEnqueue 后捕获代次并在 disconnect 完成后的 resolve 阶段复核，过期即拒绝且不触发 onMeta。
-    const generation = this.generation;
-    const queuedSource = captureQueuedSourceSnapshot(
-      Boolean(this.active),
+    const { generation, queuedSource } = this.prepareEnqueue(
       buildBatchBaseReadRequest(request),
-      generation,
-      () => this.generation,
-      this.trustedRoot,
       signal,
     );
     this.waiterCount++;
@@ -210,9 +201,24 @@ export class ServerSlot {
     clearTimeout(this.idleTimer);
     clearInterval(this.pressureTimer);
   }
-  private prepareEnqueue() {
+  private prepareEnqueue(
+    request: LspQuery | ReturnType<typeof buildBatchBaseReadRequest>,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted();
     this.clearTimers();
     if (this.idle && this.connection && this.underPressure()) this.invalidate();
+    // 单查和批查均须在压力淘汰后、入队前绑定同一代次与快照。
+    const generation = this.generation;
+    const queuedSource = captureQueuedSourceSnapshot(
+      Boolean(this.active),
+      request,
+      generation,
+      () => this.generation,
+      this.trustedRoot,
+      signal,
+    );
+    return { generation, queuedSource };
   }
 
   private enqueueSingle(
@@ -222,17 +228,7 @@ export class ServerSlot {
   ): Promise<SingleSlotRunResult> {
     if (this.queue.length >= SLOT_LIMITS.maxWaiting) return Promise.reject(lspBusyError());
     const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
-    signal.throwIfAborted();
-    this.prepareEnqueue();
-    const expectedGeneration = this.generation;
-    const queuedSource = captureQueuedSourceSnapshot(
-      Boolean(this.active),
-      request,
-      expectedGeneration,
-      () => this.generation,
-      this.trustedRoot,
-      signal,
-    );
+    const { generation: expectedGeneration, queuedSource } = this.prepareEnqueue(request, signal);
     return new Promise((resolve, reject) =>
       enqueueSingleSlotJob(
         this.queue,
@@ -288,9 +284,10 @@ export class ServerSlot {
   }
 
   private createBatchContext() {
+    const { root, serverRoot, server, trustedRoot } = this;
     return {
-      server: this.server,
-      trustedRoot: this.trustedRoot,
+      server,
+      trustedRoot,
       getGeneration: () => this.generation,
       isOnlySoftInvalidation: (since: number) =>
         this.generation > since && this.lastExplicitInvalidationGen <= since,
@@ -302,9 +299,9 @@ export class ServerSlot {
       ensureConnection: this.ensureConnection.bind(this),
       flushWatchedChanges: (c: LanguageConnection, u: string, s: AbortSignal) =>
         this.changes.flush(c, s, u),
-      verifyServerRootUnchanged: this.server.projectRootMode
-        ? async (filePath: string) =>
-            (await resolveServerProjectRoot(this.root, filePath, this.server)) === this.serverRoot
+      verifyServerRootUnchanged: server.projectRootMode
+        ? async (file: string, signal: AbortSignal) =>
+            (await resolveServerProjectRoot(root, file, server, signal, trustedRoot)) === serverRoot
         : undefined,
       shouldDisconnectAfterRun: () => this.shouldDisconnectAfterRun(),
       disconnect: this.disconnect.bind(this),

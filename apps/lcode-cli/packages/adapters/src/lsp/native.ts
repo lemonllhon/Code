@@ -31,11 +31,13 @@ async function executable(file: string) {
   }
 }
 
-async function hasTool(env: NodeJS.ProcessEnv, name: string) {
+async function findTool(env: NodeJS.ProcessEnv, name: string) {
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
-    if (isAbsolute(dir) && (await executable(join(dir, name + suffix)))) return true;
+    if (!isAbsolute(dir)) continue;
+    const path = join(dir, name + suffix);
+    if (await executable(path)) return path;
   }
-  return false;
+  return undefined;
 }
 
 async function clangHeaders(root: string) {
@@ -95,6 +97,7 @@ export async function nativeServers(
   if (!manifest) return [];
   const ids = new Set(manifest.servers.map((entry) => entry.id));
   const rust = await rustSettings(env);
+  const cargoPath = ids.has("rust-analyzer") ? await findTool(env, "cargo") : undefined;
   const candidates: InstalledLspServer[] = [
     {
       id: "phpantom",
@@ -122,6 +125,7 @@ export async function nativeServers(
       watchIgnoredDirs: ["target"],
       heavy: true,
       projectRootMode: "rust",
+      cargoPath,
       waitForRust: true,
       environment: { RUSTUP_AUTO_INSTALL: "0" },
       settings: { "rust-analyzer": rust },
@@ -169,8 +173,8 @@ export async function nativeServers(
     candidates.map(async (server) => {
       if (!ids.has(server.id) || !(await executable(server.command))) return false;
       if (server.id === "rust-analyzer")
-        return (await hasTool(env, "cargo")) && hasTool(env, "rustc");
-      if (server.id === "gopls") return hasTool(env, "go");
+        return Boolean(cargoPath && (await findTool(env, "rustc")));
+      if (server.id === "gopls") return Boolean(await findTool(env, "go"));
       if (server.id === "clangd") return clangHeaders(root);
       return true;
     }),
