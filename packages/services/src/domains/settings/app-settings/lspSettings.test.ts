@@ -400,9 +400,12 @@ function interceptLock(t: TestContext, file: string, beforeStat: () => Promise<v
   });
 }
 
-function pauseFailingScan(
+type ScanOutcome = "error" | "denied";
+
+function pauseScan(
   getSettings: Awaited<ReturnType<typeof rustFixture>>["getSettings"],
   skipRootCheck: boolean,
+  outcome: ScanOutcome,
 ) {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -411,6 +414,8 @@ function pauseFailingScan(
     async () => {
       entered.resolve();
       await release.promise;
+      // 只让旧轮次看见不含当前根的本机项目列表，使 allowed() 正常返回 false。
+      if (outcome === "denied") return { locale: "en-US", recentProjects: [], localProjects: [] };
       throw new Error("scan settings unavailable");
     },
     getSettings.mock.callCount() + (skipRootCheck ? 1 : 0),
@@ -418,7 +423,14 @@ function pauseFailingScan(
   return { entered: entered.promise, release: release.resolve };
 }
 
-test("Rust stale scan error preserves an admitted recheck only in the same generation", async (t) => {
+for (const outcome of ["error", "denied"] as const) {
+  test(`Rust stale scan ${outcome} preserves an admitted recheck only in the same generation`, (t) =>
+    staleInitialScan(t, outcome));
+  test(`Rust stale scan ${outcome} during a running recheck cannot strand a newer activation`, (t) =>
+    staleRunningScan(t, outcome));
+}
+
+async function staleInitialScan(t: TestContext, outcome: ScanOutcome) {
   for (const phase of ["initial", "ready", "cancelled"]) {
     await t.test(phase, async (t) => {
       const { target, service, file, calls, getSettings, get, enable, activate, wait, setRun } =
@@ -433,7 +445,7 @@ test("Rust stale scan error preserves an admitted recheck only in the same gener
         await enable();
         await wait("ready");
       }
-      const scan = pauseFailingScan(getSettings, true);
+      const scan = pauseScan(getSettings, true, outcome);
       const old = phase === "ready" ? activate() : enable();
       let changes = 0;
       try {
@@ -455,7 +467,8 @@ test("Rust stale scan error preserves an admitted recheck only in the same gener
         scan.release();
         await old;
       }
-      assert.equal(changes, 0, "late failure cannot change the new generation");
+      assert.equal(changes, 0, "late result cannot change the new generation");
+      assert.ok((await get()).dependencyStatus, "an admitted recheck must retain the job");
       await wait("ready");
       assert.deepEqual(checked, phase === "ready" ? ["locked", "latest-lock"] : ["latest-lock"]);
       assert.ok(calls.every(([manifest, offline]) => manifest === file && offline));
@@ -463,9 +476,9 @@ test("Rust stale scan error preserves an admitted recheck only in the same gener
       assert.equal((await get()).dependencyStatus, "ready", "latest fingerprint is cached");
     });
   }
-});
+}
 
-test("Rust stale scan error during a running recheck cannot strand a newer activation", async (t) => {
+async function staleRunningScan(t: TestContext, outcome: ScanOutcome) {
   const { file, calls, getSettings, get, enable, activate, setRun } = await rustFixture(t);
   const lock = join(dirname(file), "Cargo.lock");
   const checked: string[] = [];
@@ -478,7 +491,7 @@ test("Rust stale scan error during a running recheck cannot strand a newer activ
   try {
     await t.waitFor(() => assert.deepEqual(checked, ["locked"]));
     await activate();
-    const scan = pauseFailingScan(getSettings, false);
+    const scan = pauseScan(getSettings, false, outcome);
     first.resolve("ok");
     try {
       await scan.entered;
@@ -498,6 +511,35 @@ test("Rust stale scan error during a running recheck cannot strand a newer activ
     [file, true],
   ]);
   assert.equal((await get()).dependencyStatus, "ready");
+}
+
+test("Rust denied scan stops without a new request and revalidates an admitted one", async (t) => {
+  for (const overlap of [false, true]) {
+    await t.test(overlap ? "latest also denied" : "no newer request", async (t) => {
+      const { calls, getSettings, get, enable, activate } = await rustFixture(t);
+      const scan = pauseScan(getSettings, true, "denied");
+      const initial = enable();
+      let beforeRelease: number;
+      try {
+        await scan.entered;
+        if (overlap) {
+          await activate();
+          getSettings.mock.mockImplementationOnce(async () => ({
+            locale: "en-US",
+            recentProjects: [],
+            localProjects: [],
+          }));
+        }
+        beforeRelease = getSettings.mock.callCount();
+      } finally {
+        scan.release();
+        await initial;
+      }
+      assert.equal(getSettings.mock.callCount() - beforeRelease, overlap ? 1 : 0);
+      assert.equal((await get()).dependencyStatus, undefined);
+      assert.deepEqual(calls, []);
+    });
+  }
 });
 
 test("Rust opt-out invalidates a scan before it can register a job or block re-enable", async (t) => {

@@ -134,6 +134,8 @@ export function createLspDependencies(
           const eligible = await next.target.allowed(await readConfigDocument(job.path));
           if (job.controller.signal.aborted || jobs.get(id) !== job) return;
           if (!eligible) {
+            // 等待资格时可能又受理了激活；旧否决只对本轮有效，下一轮必须重新核验。
+            if (job.pendingRecheck) continue;
             if (deleteJob(id, job)) onStatusChange?.();
             return;
           }
@@ -231,6 +233,8 @@ export function createLspDependencies(
           const eligible = await activeTarget.allowed(await readConfigDocument(path));
           if (!current()) return false;
           if (!eligible) {
+            // 直接删除占位会丢失等待期间合并的请求，交回原循环按最新目标和配置复核。
+            if (job.pendingRecheck) continue;
             if (deleteJob(id, job) && job.status) onStatusChange?.();
             return false;
           }
