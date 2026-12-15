@@ -1658,7 +1658,9 @@ export function SettingsPage({
                         ) : activeSection === "remoteDevices" ? (
                           <RemoteDevicesSection management={remoteDevices} />
                         ) : activeSection === "remoteControl" ? (
-                          <RemoteControlSettingsSection />
+                          <RemoteControlSettingsSection
+                            mirrorWorkspace={activeWorkspaceTab ?? undefined}
+                          />
                         ) : activeSection === "gitManagement" ? (
                           <GitManagementSection />
                         ) : activeSection === "gitBackup" ? (

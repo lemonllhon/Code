@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.js";
 import type { RemotePairingStateEvent } from "./remoteControlBridge.js";
+import { RemotePairingConnectionsList } from "./RemotePairingConnectionsList.js";
 import { RemotePairingQrCode } from "./RemotePairingQrCode.js";
 import { formatDateTime } from "@/features/settings/automations/automationFormat.js";
 import { Button } from "@/components/ui/button.js";
@@ -31,9 +32,13 @@ interface RemotePairingPanelProps {
   pairingUrl: string | null;
   startingPairing: boolean;
   stoppingPairing: boolean;
+  /** 设置页已内置完整设备列表时可置 false 避免重复展示在线连接行。 */
+  showConnections?: boolean;
+  deviceActionPendingId?: string | null;
   onStart: () => Promise<void>;
   onStop: () => Promise<void>;
-  onDecide: (requestId: string, accept: boolean) => Promise<void>;
+  onDecide: (requestId: string, accept: boolean, deviceName?: string) => Promise<void>;
+  onDisconnectDevice?: (deviceId: string) => Promise<void>;
 }
 
 type PairingDotTone = "green" | "amber" | "red" | "subtle";
@@ -91,9 +96,12 @@ export function RemotePairingPanel({
   pairingUrl,
   startingPairing,
   stoppingPairing,
+  showConnections = true,
+  deviceActionPendingId = null,
   onStart,
   onStop,
   onDecide,
+  onDisconnectDevice,
 }: RemotePairingPanelProps) {
   const { intl } = useLCodeIntl();
   // 状态未知(pairing=null)时的「开启等待」会 stop 当前房间:若手机正镜像中会立即断开,
@@ -317,28 +325,12 @@ export function RemotePairingPanel({
         </div>
       ) : null}
 
-      {pairing?.connections?.length ? (
-        <ul className="space-y-2" data-testid="remote-control-connections">
-          {pairing.connections.map((device) => (
-            <li
-              key={device.deviceId}
-              className="flex min-w-0 items-center gap-2 rounded-lg border border-border px-3 py-2"
-            >
-              <StatusDot tone={device.connected ? "green" : "amber"} />
-              <span className="min-w-0 flex-1 truncate text-ui-base">
-                {device.deviceName ||
-                  intl.formatMessage({ id: "settings.remoteControl.pairing.unknownDevice" })}
-              </span>
-              <span className="text-ui-xs text-foreground-subtle">
-                {intl.formatMessage({
-                  id: device.connected
-                    ? "settings.remoteControl.pairing.deviceConnected"
-                    : "settings.remoteControl.pairing.deviceReconnecting",
-                })}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {showConnections && pairing?.connections?.length ? (
+        <RemotePairingConnectionsList
+          connections={pairing.connections}
+          deviceActionPendingId={deviceActionPendingId}
+          onDisconnectDevice={onDisconnectDevice}
+        />
       ) : null}
 
       {phase.state === "reconnecting" && !sharedQr ? (

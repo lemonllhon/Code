@@ -1,9 +1,13 @@
-// 每个接入请求只持有自己的按钮等待态；授权事实由 Main 投影提供。
+// 每个接入请求只持有自己的按钮等待态与命名草稿；授权事实由 Main 投影提供。
 import { useState } from "react";
 import { LoaderCircle } from "lucide-react";
+import { REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH } from "@lcode/shared";
 import type { RemotePairingPendingDevice } from "./remoteControlBridge.js";
+import { formatRemoteClientKindLabel } from "./remoteControlClientKindLabel.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
+
 export function RemotePairingDeviceRequest({
   pendingDevice,
   busy,
@@ -11,14 +15,21 @@ export function RemotePairingDeviceRequest({
 }: {
   pendingDevice: RemotePairingPendingDevice;
   busy: boolean;
-  onDecide: (requestId: string, accept: boolean) => Promise<void>;
+  onDecide: (requestId: string, accept: boolean, deviceName?: string) => Promise<void>;
 }) {
   const { intl } = useLCodeIntl();
   const [decidePending, setDecidePending] = useState(false);
+  const [nameDraft, setNameDraft] = useState(() => pendingDevice.deviceName?.trim() ?? "");
+  const clientKindLabel = formatRemoteClientKindLabel(pendingDevice.clientKind, intl);
+
   async function handleDecide(accept: boolean) {
     setDecidePending(true);
     try {
-      await onDecide(pendingDevice.requestId, accept);
+      await onDecide(
+        pendingDevice.requestId,
+        accept,
+        accept ? nameDraft.trim() || undefined : undefined,
+      );
     } finally {
       setDecidePending(false);
     }
@@ -29,9 +40,16 @@ export function RemotePairingDeviceRequest({
       data-testid="remote-control-pairing-device-request"
     >
       <div className="min-w-0">
-        <p className="mb-1 text-ui-xs text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.remoteControl.pairing.status.pairing" })}
-        </p>
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <p className="text-ui-xs text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.remoteControl.pairing.status.pairing" })}
+          </p>
+          {clientKindLabel ? (
+            <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+              {clientKindLabel}
+            </span>
+          ) : null}
+        </div>
         <div className="text-ui-base font-medium text-foreground">
           {pendingDevice.deviceName?.trim() ||
             intl.formatMessage({ id: "settings.remoteControl.pairing.unknownDevice" })}
@@ -41,6 +59,20 @@ export function RemotePairingDeviceRequest({
             {pendingDevice.ua}
           </div>
         ) : null}
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="text-ui-xs text-foreground-subtle">
+          {intl.formatMessage({ id: "settings.remoteControl.pairing.nameLabel" })}
+        </label>
+        <Input
+          size="sm"
+          maxLength={REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH}
+          value={nameDraft}
+          disabled={busy || decidePending}
+          placeholder={intl.formatMessage({ id: "settings.remoteControl.pairing.namePlaceholder" })}
+          data-testid={`remote-control-pairing-name-${pendingDevice.requestId}`}
+          onChange={(event) => setNameDraft(event.currentTarget.value)}
+        />
       </div>
       <p className="text-ui-base text-foreground-subtle">
         {intl.formatMessage({ id: "settings.remoteControl.pairing.deviceRequestDescription" })}

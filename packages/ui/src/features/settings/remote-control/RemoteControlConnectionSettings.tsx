@@ -1,18 +1,16 @@
-// 远程控制「连接」卡片：启用开关、Worker 域名、接入 Key、测试连接。
-// 域名/Key 的草稿是卡片局部状态；保存一律经 useRemoteControl.saveConfig，
-// 以 Main 回读（config-get）为准，不在 Renderer 维护第二份配置事实。
-// 接入 Key 明文只允许停留在输入框里直到保存动作结束，成功/失败都立即清空，
-// 界面只回显 Main 给出的 hasAccessKey（契约 PROTOCOL.md §6.3：永不回明文）。
+// 远程控制「服务配置」标签页：本机显示名称、Worker 域名、接入 Key、测试连接。
+// 草稿状态仅留在组件局部；保存一律经 useRemoteControl.saveConfig 以 Main 回读为准。
+// 接入 Key 明文只停留在输入框里直到保存结束，成功/失败都立即清空（PROTOCOL.md §6.3）。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link2, LoaderCircle } from "lucide-react";
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
   isDefaultRemoteControlWorkerBaseUrl,
   normalizeRemoteControlWorkerBaseUrl,
+  REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { Switch } from "@/components/ui/switch.js";
 import { toast } from "@/components/ui/toast.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { logger } from "@/shared/lib/logger.js";
@@ -28,7 +26,6 @@ import type {
 
 interface RemoteControlConnectionSettingsProps {
   config: RemoteControlConfig | null;
-  configLoading: boolean;
   configSaving: boolean;
   saveConfig: (patch: RemoteControlConfigPatch) => Promise<{ success: boolean; error?: string }>;
   testConnection: () => Promise<RemoteControlTestResult | null>;
@@ -39,7 +36,6 @@ interface RemoteControlConnectionSettingsProps {
 
 export function RemoteControlConnectionSettings({
   config,
-  configLoading,
   configSaving,
   saveConfig,
   testConnection,
@@ -47,6 +43,8 @@ export function RemoteControlConnectionSettings({
   testSupported,
 }: RemoteControlConnectionSettingsProps) {
   const { intl } = useLCodeIntl();
+  const [desktopNameDraft, setDesktopNameDraft] = useState("");
+  const desktopNameTouched = useRef(false);
   const [workerBaseUrlDraft, setWorkerBaseUrlDraft] = useState(
     DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
   );
@@ -54,13 +52,18 @@ export function RemoteControlConnectionSettings({
   const [accessKeyDraft, setAccessKeyDraft] = useState("");
   const [testResult, setTestResult] = useState<RemoteControlTestResult | null>(null);
 
-  // 配置以 Main 回读为准；用户尚未编辑时回填，不覆盖正在编辑的内容，
-  // 避免设置页开着时 Main 的回读把输入冲掉。
+  // 配置以 Main 回读为准；用户尚未编辑时回填，不覆盖正在编辑的内容。
   useEffect(() => {
     if (config && !workerBaseUrlTouched.current) {
       setWorkerBaseUrlDraft(config.workerBaseUrl);
     }
+    if (config && !desktopNameTouched.current) {
+      setDesktopNameDraft(config.desktopName ?? "");
+    }
   }, [config]);
+
+  const trimmedDesktopNameDraft = desktopNameDraft.trim();
+  const desktopNameDirty = trimmedDesktopNameDraft !== (config?.desktopName ?? "");
 
   // 空输入明确表示恢复官方托管地址，不把“空”持久化为第二种默认状态。
   const normalizedWorkerBaseUrlDraft = workerBaseUrlDraft.trim()
@@ -73,52 +76,20 @@ export function RemoteControlConnectionSettings({
     normalizedWorkerBaseUrlDraft ?? workerBaseUrlDraft,
   );
 
-  const handleEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      if (!config) return;
-      // 官方托管服务不分发共享 Key；自建 Worker 仍须先保存部署 Key。
-      if (
-        enabled &&
-        !(
-          config.workerBaseUrl &&
-          (isDefaultRemoteControlWorkerBaseUrl(config.workerBaseUrl) || config.hasAccessKey)
-        )
-      ) {
-        toast(intl.formatMessage({ id: "settings.remoteControl.enable.missingPrerequisites" }));
-        return;
-      }
-      const trace = startUserAction({
-        featureId: "settings.remoteControl",
-        action: "toggle_enable",
-        trigger: "switch",
-      });
-      const result = await saveConfig({ enabled });
-      if (result.success) {
-        trace.complete({
-          resultSource: "platform_result",
-          stateAfter: enabled ? "enabled" : "disabled",
-        });
-        toast(
-          intl.formatMessage({
-            id: enabled
-              ? "settings.remoteControl.enable.enabledToast"
-              : "settings.remoteControl.enable.disabledToast",
-          }),
-        );
-        return;
-      }
-      trace.fail({ failureStage: "settings_commit" });
-      toast(
-        result.error
-          ? intl.formatMessage(
-              { id: "settings.remoteControl.config.saveFailedWithReason" },
-              { error: result.error },
-            )
-          : intl.formatMessage({ id: "settings.remoteControl.config.saveFailed" }),
-      );
-    },
-    [config, intl, saveConfig],
-  );
+  const handleSaveDesktopName = useCallback(async () => {
+    const saved = await commitRemoteControlConfig({
+      intl,
+      saveConfig,
+      patch: { desktopName: trimmedDesktopNameDraft },
+      action: "save_desktop_name",
+      trigger: "button",
+      successMessageId: "settings.remoteControl.desktopName.saved",
+    });
+    if (saved) {
+      desktopNameTouched.current = false;
+      setDesktopNameDraft(trimmedDesktopNameDraft);
+    }
+  }, [intl, saveConfig, trimmedDesktopNameDraft]);
 
   const handleSaveWorkerBaseUrl = useCallback(async () => {
     // 与 Main/Worker 同口径（@lcode/shared）：仅接受 https，或 localhost 系的 http。
@@ -196,15 +167,44 @@ export function RemoteControlConnectionSettings({
       title={intl.formatMessage({ id: "settings.remoteControl.group.connection" })}
     >
       <SettingsRow
-        label={intl.formatMessage({ id: "settings.remoteControl.enable.title" })}
-        description={intl.formatMessage({ id: "settings.remoteControl.enable.description" })}
+        label={intl.formatMessage({ id: "settings.remoteControl.desktopName.title" })}
+        description={intl.formatMessage({ id: "settings.remoteControl.desktopName.description" })}
         control={
-          <Switch
-            aria-label={intl.formatMessage({ id: "settings.remoteControl.enable.title" })}
-            data-testid="remote-control-enabled-switch"
-            checked={config?.enabled === true}
-            disabled={configLoading || configSaving || !config}
-            onCheckedChange={(checked) => void handleEnabledChange(checked)}
+          <Button
+            type="button"
+            size="lg"
+            disabled={configSaving || !desktopNameDirty}
+            onClick={() => void handleSaveDesktopName()}
+          >
+            {intl.formatMessage({ id: "settings.remoteControl.config.save" })}
+          </Button>
+        }
+        detail={
+          <Input
+            size="lg"
+            maxLength={REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH}
+            value={desktopNameDraft}
+            placeholder={
+              config?.defaultDesktopName
+                ? intl.formatMessage(
+                    { id: "settings.remoteControl.desktopName.placeholder" },
+                    { host: config.defaultDesktopName },
+                  )
+                : intl.formatMessage({
+                    id: "settings.remoteControl.desktopName.placeholderDefault",
+                  })
+            }
+            data-testid="remote-control-desktop-name"
+            onChange={(event) => {
+              desktopNameTouched.current = true;
+              setDesktopNameDraft(event.currentTarget.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && desktopNameDirty) {
+                void handleSaveDesktopName();
+              }
+            }}
+            className="max-w-lg"
           />
         }
       />

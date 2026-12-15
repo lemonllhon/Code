@@ -11,7 +11,11 @@ import {
 } from "./features/remote-pairing/MobilePairingPage.js";
 import { PairingActionButton, PairingShell } from "./features/remote-pairing/PairingShell.js";
 import { loadStoredPairingCredential } from "./features/remote-pairing/pairingCredentialStore.js";
-import type { MobileDataServices } from "./features/remote-pairing/pairingSockets.js";
+import type { PairingFailureKey } from "./features/remote-pairing/pairingFrames.js";
+import type {
+  MobileBridgeMetadata,
+  MobileDataServices,
+} from "./features/remote-pairing/pairingSockets.js";
 
 type WorkspaceShellModule = typeof import("./app/webWorkspaceShell.js");
 
@@ -29,6 +33,23 @@ const SHELL_COPY = {
     failedTitle: "工作区界面加载失败",
     failedHint: "网络连接可能中断，请重试加载；如使用直连较慢，可在移动端配置代理加速。",
     retry: "重试加载",
+    reconnect: "重新连接",
+    disconnectTitles: {
+      disconnected: "桌面端已断开此次连接",
+      replaced: "已在其他标签页或新连接中接管",
+      revoked: "此设备授权已被撤销",
+      stopped: "桌面端已停止远程控制",
+      "room-missing": "桌面端当前离线",
+      default: "远程连接已断开",
+    },
+    disconnectHints: {
+      disconnected: "设备授权已保留，点击下方按钮即可直接重新连接，无需重新扫码。",
+      replaced: "当前页面已停止同步；如需切回本页继续控制，请点击重新连接。",
+      revoked: "桌面端已移除该设备的授权记录，请回到桌面重新扫码配对。",
+      stopped: "请在桌面端重新开启远程控制后点击重新连接，无需重新扫码。",
+      "room-missing": "请确认桌面端已运行并开启远程控制，随后点击重新连接。",
+      default: "网络连接可能已中断，点击重新连接以恢复当前工作区会话。",
+    },
   },
   "en-US": {
     loadingTitle: "Authorized. Loading workspace UI…",
@@ -36,8 +57,76 @@ const SHELL_COPY = {
     failedTitle: "Failed to load workspace UI",
     failedHint: "Network connection may have been interrupted. Retry loading the workspace.",
     retry: "Retry",
+    reconnect: "Reconnect",
+    disconnectTitles: {
+      disconnected: "Disconnected by desktop",
+      replaced: "Connected from another tab or session",
+      revoked: "Device authorization revoked",
+      stopped: "Remote control stopped on desktop",
+      "room-missing": "Desktop is currently offline",
+      default: "Remote connection lost",
+    },
+    disconnectHints: {
+      disconnected:
+        "Your device authorization is still valid. Tap Reconnect without scanning again.",
+      replaced: "This tab stopped syncing. Tap Reconnect to take over from here.",
+      revoked:
+        "This device was revoked on the desktop. Scan a new QR code on the desktop to pair again.",
+      stopped: "Re-enable Remote Control on the desktop, then tap Reconnect.",
+      "room-missing":
+        "Ensure LCode is running on the desktop with Remote Control enabled, then retry.",
+      default: "The connection was interrupted. Tap Reconnect to resume your workspace session.",
+    },
   },
 } as const;
+
+function RemoteDisconnectOverlay({
+  closeKey,
+  locale,
+}: {
+  closeKey: PairingFailureKey;
+  locale: keyof typeof SHELL_COPY;
+}) {
+  const copy = SHELL_COPY[locale];
+  const key =
+    closeKey === "disconnected" ||
+    closeKey === "replaced" ||
+    closeKey === "revoked" ||
+    closeKey === "stopped" ||
+    closeKey === "room-missing"
+      ? closeKey
+      : "default";
+  const canReconnect = closeKey !== "revoked" && closeKey !== "auth";
+  return (
+    <div
+      data-lcode-disconnect-state={closeKey}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 9999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "16px",
+        background: "rgba(0, 0, 0, 0.56)",
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div className="lcode-pairing-card" style={{ maxWidth: "420px" }}>
+        <div className="lcode-pairing-header">
+          <span className="lcode-pairing-dot lcode-pairing-dot--error" />
+          <h2 className="lcode-pairing-title">{copy.disconnectTitles[key]}</h2>
+        </div>
+        <p className="lcode-pairing-text">{copy.disconnectHints[key]}</p>
+        {canReconnect ? (
+          <PairingActionButton onClick={() => window.location.reload()}>
+            {copy.reconnect}
+          </PairingActionButton>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 let workspaceShellPromise: Promise<WorkspaceShellModule> | null = null;
 
@@ -64,8 +153,26 @@ function MobilePairingGate({ route }: { route: PairingDeepLinkRoute }) {
   const [shellModule, setShellModule] = useState<WorkspaceShellModule | null>(null);
   const [shellError, setShellError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [bridgeMeta, setBridgeMeta] = useState<MobileBridgeMetadata | null>(null);
+  const [disconnectKey, setDisconnectKey] = useState<PairingFailureKey | null>(null);
   const locale = resolvePairingLocale();
   const copy = SHELL_COPY[locale];
+
+  const handleBridgeMetadata = useCallback((metadata: MobileBridgeMetadata) => {
+    setBridgeMeta((prev) => ({
+      desktopName: metadata.desktopName ?? prev?.desktopName,
+      deviceName: metadata.deviceName ?? prev?.deviceName,
+    }));
+  }, []);
+
+  const handleSessionDisconnected = useCallback((closeKey: PairingFailureKey) => {
+    setDisconnectKey(closeKey);
+  }, []);
+
+  useEffect(() => {
+    if (!services || !bridgeMeta?.desktopName) return;
+    document.title = `${bridgeMeta.desktopName} · LCode`;
+  }, [services, bridgeMeta?.desktopName]);
 
   const handlePhaseChange = useCallback((phase: PairingPhaseKind) => {
     // 仅在配对套接字已打开（等待桌面点击允许）或已进入数据建桥后后台预热工作区包，
@@ -105,10 +212,17 @@ function MobilePairingGate({ route }: { route: PairingDeepLinkRoute }) {
   }, [services, shellModule, loadAttempt]);
 
   if (services && shellModule) {
-    return shellModule.buildAppShellElement(services, {
-      remoteBrowserNavigationScope:
-        loadStoredPairingCredential()?.deviceId ?? route.roomId ?? undefined,
-    });
+    return (
+      <>
+        {shellModule.buildAppShellElement(services, {
+          remoteBrowserNavigationScope:
+            loadStoredPairingCredential()?.deviceId ?? route.roomId ?? undefined,
+        })}
+        {disconnectKey ? (
+          <RemoteDisconnectOverlay closeKey={disconnectKey} locale={locale} />
+        ) : null}
+      </>
+    );
   }
 
   if (services) {
@@ -139,7 +253,13 @@ function MobilePairingGate({ route }: { route: PairingDeepLinkRoute }) {
   }
 
   return (
-    <MobilePairingPage route={route} onConnected={onConnected} onPhaseChange={handlePhaseChange} />
+    <MobilePairingPage
+      route={route}
+      onConnected={onConnected}
+      onPhaseChange={handlePhaseChange}
+      onBridgeMetadata={handleBridgeMetadata}
+      onSessionDisconnected={handleSessionDisconnected}
+    />
   );
 }
 

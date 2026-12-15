@@ -8,6 +8,13 @@ import {
 } from "./pairingCredentialStore.js";
 import type { PairingFailureKey } from "./pairingFrames.js";
 import {
+  FAILURE_COPY,
+  PAIRING_COPY,
+  resolvePairingLocale,
+  type PairingLocale,
+} from "./pairingCopy.js";
+export { resolvePairingLocale, type PairingLocale };
+import {
   finishRootRecovery,
   isRootRecoveryEntry,
   returnRootRecoveryToWebsite,
@@ -27,6 +34,7 @@ import {
   MobileBridgeError,
   openPairingSocket,
   preloadMobileClient,
+  type MobileBridgeMetadata,
   type MobileDataServices,
   type PairingSocketOutcome,
 } from "./pairingSockets.js";
@@ -47,91 +55,9 @@ const RETRYABLE_KEYS: ReadonlySet<PairingFailureKey> = new Set([
   "heartbeat",
   "bridge-timeout",
   "busy",
+  "disconnected",
+  "replaced",
 ]);
-
-// 配对页位于 LCodeIntlProvider 之外(services 尚未建立),与 main.tsx 的
-// WebBootstrapErrorScreen 一致用 navigator.language 分流中英文;zh-* 一律落 zh-CN
-// 与 packages/ui IntlProvider 的既有判定一致(IntlProvider.tsx:167)。
-// 授权完成进入 app shell 后由既有 i18n 体系接管。
-const PAIRING_COPY = {
-  "zh-CN": {
-    documentTitle: "LCode 远程配对",
-    connecting: "正在连接配对通道…",
-    waitingTitle: "等待桌面确认",
-    waitingHint: "请在桌面端「远程控制」面板选择“允许此设备”。",
-    bridgingTitle: "双方授权完成,正在接入工作区…",
-    failedTitle: "配对失败",
-    staleLinkHint: "请在桌面端重新生成配对链接(扫码或复制链接)后再试。",
-    retryHint: "可点击重试;若仍失败,请在桌面端重新生成配对链接。",
-    rememberedRetryHint: "请在桌面开启远程控制后，从原入口重试，无需重新扫码。",
-    retry: "重试",
-  },
-  "en-US": {
-    documentTitle: "LCode Remote Pairing",
-    connecting: "Connecting to the pairing channel…",
-    waitingTitle: "Waiting for desktop confirmation",
-    waitingHint: "Choose “Allow this device” in the desktop Remote Control panel.",
-    bridgingTitle: "Authorized. Connecting to your workspace…",
-    failedTitle: "Pairing failed",
-    staleLinkHint:
-      "Generate a new pairing link (QR code or copied URL) on the desktop and try again.",
-    retryHint: "You can retry; if it keeps failing, generate a new pairing link on the desktop.",
-    rememberedRetryHint:
-      "Enable Remote Control on the desktop, then retry this address. No new QR scan is needed.",
-    retry: "Retry",
-  },
-} as const;
-
-export type PairingLocale = keyof typeof PAIRING_COPY;
-
-const FAILURE_COPY: Record<PairingFailureKey, Record<PairingLocale, string>> = {
-  network: { "zh-CN": "网络连接失败。", "en-US": "Network connection failed." },
-  timeout: { "zh-CN": "等待超时。", "en-US": "Timed out while waiting." },
-  auth: {
-    "zh-CN": "配对凭据无效、已被使用或已过期。",
-    "en-US": "The pairing credential is invalid, already used, or expired.",
-  },
-  protocol: { "zh-CN": "连接出现协议违规。", "en-US": "A protocol violation occurred." },
-  "room-missing": {
-    "zh-CN": "配对房间不存在,链接可能已失效。",
-    "en-US": "The pairing room does not exist; the link may be stale.",
-  },
-  expired: { "zh-CN": "配对链接已过期。", "en-US": "The pairing link has expired." },
-  invalidated: {
-    "zh-CN": "多次配对失败,房间已作废。",
-    "en-US": "Too many failed attempts; the room was invalidated.",
-  },
-  stopped: {
-    "zh-CN": "桌面已停止远程控制,或此设备已被吊销。",
-    "en-US": "Remote control was stopped on the desktop, or this device was revoked.",
-  },
-  revoked: {
-    "zh-CN": "此设备的授权已被桌面撤销，请重新配对。",
-    "en-US": "The desktop revoked this device. Pair it again to reconnect.",
-  },
-  busy: {
-    "zh-CN": "连接暂时被占用，请稍后重试。",
-    "en-US": "This connection is temporarily busy. Please try again shortly.",
-  },
-  heartbeat: { "zh-CN": "连接心跳超时。", "en-US": "The connection heartbeat timed out." },
-  "bridge-timeout": {
-    "zh-CN": "建立数据通道超时。",
-    "en-US": "Timed out while establishing the data bridge.",
-  },
-  "invalid-link": {
-    "zh-CN": "配对链接缺少有效凭据。",
-    "en-US": "This pairing link is missing a valid credential.",
-  },
-  rejected: { "zh-CN": "桌面端拒绝了本次配对。", "en-US": "The desktop rejected this pairing." },
-  "worker-error": {
-    "zh-CN": "配对服务返回错误。",
-    "en-US": "The pairing service returned an error.",
-  },
-};
-
-export function resolvePairingLocale(): PairingLocale {
-  return /^zh\b/i.test(navigator.language) ? "zh-CN" : "en-US";
-}
 
 function outcomeToFailureKey(
   outcome: Exclude<PairingSocketOutcome, { kind: "accepted" }>,
@@ -150,10 +76,14 @@ export function MobilePairingPage({
   route,
   onConnected,
   onPhaseChange,
+  onBridgeMetadata,
+  onSessionDisconnected,
 }: {
   route: PairingDeepLinkRoute;
   onConnected: (services: MobileDataServices) => void;
   onPhaseChange?: (phase: PairingPhaseKind) => void;
+  onBridgeMetadata?: (metadata: MobileBridgeMetadata) => void;
+  onSessionDisconnected?: (closeKey: PairingFailureKey) => void;
 }) {
   const [phase, setPhase] = useState<PairingPhase>({ kind: "connecting" });
   const locale = resolvePairingLocale();
@@ -200,8 +130,9 @@ export function MobilePairingPage({
       try {
         const services = await connectBridgedDataSocket(
           buildDataSocketUrl(roomId, deviceCredential),
-          // 接管后断链:网络类死亡在 Worker 宽限窗口内自动刷新重连(§3.3),
-          // 刷新后回到本页凭已保存设备凭据走 resumed 重连,bridging 界面即重连提示
+          // 接管后断链:网络类死亡在 Worker 宽限窗口内自动刷新重连(§3.3)；
+          // 桌面主动断开(4009)/停止/吊销(4007)/被新连接接管(4008 replaced)或刷新预算耗尽时，
+          // 交由上层展示非破坏性断链浮层，避免工作区静默僵死。
           (key) => {
             if (!handedOff) return;
             if (CREDENTIAL_DEATH_KEYS.has(key))
@@ -209,7 +140,13 @@ export function MobilePairingPage({
                 key === "revoked" ? undefined : roomId,
                 deviceCredential,
               );
-            scheduleMirrorReconnectReload(key);
+            const reloaded = scheduleMirrorReconnectReload(key);
+            if (!reloaded) {
+              onSessionDisconnected?.(key);
+            }
+          },
+          (metadata) => {
+            if (!disposed) onBridgeMetadata?.(metadata);
           },
         );
         if (!disposed) {
@@ -351,7 +288,7 @@ export function MobilePairingPage({
     return () => {
       disposed = true;
     };
-  }, [route, onConnected]);
+  }, [route, onConnected, onBridgeMetadata, onSessionDisconnected]);
 
   if (phase.kind === "failed") {
     // 稳定房间离线/停止并不撤销设备；旧提示要求重新扫码，会把恢复误导成再次授权。
@@ -360,7 +297,7 @@ export function MobilePairingPage({
       !CREDENTIAL_DEATH_KEYS.has(phase.key);
     const retryable =
       RETRYABLE_KEYS.has(phase.key) ||
-      (remembered && ["room-missing", "stopped", "expired"].includes(phase.key));
+      (remembered && ["room-missing", "stopped", "expired", "disconnected"].includes(phase.key));
     return (
       <PairingShell phase="failed">
         <div className="lcode-pairing-header">

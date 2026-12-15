@@ -139,8 +139,40 @@ sequenceDiagram
 - `/p/<roomId>` 入口必须在加载完整 `@lcode/ui` 工作区包之前渲染 `MobilePairingPage` 并建立 `/ws/pair`（或已授权 `/ws`）连接；配对壳不依赖 `@lcode/ui` 根入口或全量 `styles.css`，只使用内联主题种子变量自包含渲染。
 - 完整工作区壳（`Root`、`LCodeIntlProvider`、`@lcode/ui/styles.css` 等）拆为按需异步模块：进入等待桌面确认或建桥阶段后再在后台并行预加载，避免与配对握手争抢首包带宽；若数据通道已就绪但工作区壳尚未加载完成，配对页展示“正在加载工作区界面…”状态；若工作区脚本加载失败，展示可重试提示而不丢失已建立的连接或凭据。
 - `packages/web/index.html` 启动壳在入口脚本执行前展示本地化加载提示；当入口脚本加载失败或长时间未启动时，直接在页内显示错误提示与重试按钮，不再静默停留在静态图标。
-- `cfworker-remote` 入口对内容哈希静态资源路径 `/assets/*`（仅 `200` 且非 HTML 响应）设置 `Cache-Control: public, max-age=31536000, immutable` 与 `X-Content-Type-Options: nosniff`；HTML 回退响应保持无长缓存以便部署即时生效。
+- `cfworker-remote` 入口对内容哈希静态资源路径 `/assets/*`（仅 `200` 且非 HTML 响应）设置 `Cache-Control: public, max-age=31536000, immutable` 与 `X-Content-Type-Options: nosniff`；HTML 回退响应保持 `Cache-Control: no-cache` 以便部署即时生效。
 - 拆分后的工作区壳仍经由 Vite 统一 `@lcode/ui` 别名解析，保持单一 `LCodeIntlProvider` 上下文实例不变。
+
+### 桌面端在线状态、设备管理与标签化设置页重构（2026-12-15）
+
+- **唯一状态所有者与实时投影**：Desktop Main 持有远控配置（含可选自定义 `desktopName`）、加密授权设备表（含桌面权威 `deviceName` 与 `clientKind`）和实时桥接表；每次连接/断连/重连/审批/重命名/断开/撤销均经 `lcode:remote-pairing-state` 广播含完整 `devices` 实时投影（`online` / `reconnecting` / `offline`、`connectedAt`、`clientKind`）与 `connections` 列表。`getConfigSnapshot` 在房间未运行时明确返回 `pairing: { state: "stopped" }` 与完整 `devices` 快照，不再把初始空闲态误报为「状态未知」。
+- **单设备操作全集**：
+  - 审批卡片支持直接编辑设备名称后允许（`decidePairing({ requestId, accept: true, deviceName? })`）；
+  - 已授权/在线设备列表支持随时**重命名**（`lcode:remote-device-rename`，持久化并同步 Worker `device.rename`）、**断开本次连接**（`lcode:remote-device-disconnect`，以 `4009` 断开传输但保留授权）、**撤销授权**（`lcode:remote-device-revoke`，以 `4007` 永久撤销）。
+- **设置页三标签页与顶部状态栏**：
+  - 顶部固定状态头栏展示「启用远程控制」主开关、实时房间状态、当前在线设备名称摘要与「开启/停止监听」快捷按钮；打开主开关且存在可用镜像 target 时自动启动配对房间，关闭主开关立即停止。
+  - 下方拆为 3 个标签页避免长页滚动：**「设备与配对」**（默认：待确认审批 + 按在线优先排序的统一设备列表 + 紧凑扫码卡片）、**「服务配置」**（本机显示名称、Worker 地址、接入 Key、测试连接）、**「安全策略」**（允许新设备、配对有效期、空闲自动断开、隐私说明）。修改 `idleDisconnectMs` 热更新空闲定时器，修改 `workerBaseUrl`/`accessKey`/`desktopName` 同步生效。
+- **侧栏快捷入口实时感知**：`WorkspaceSidebarRemoteControl` 显示在线设备数角标或待审批提示点，Tooltip 直接展示当前在线设备名称列表，弹框共享同一份 Main 状态并支持快速审批命名、查看在线设备与单设备断开。
+- **手机浏览器（`packages/web`）断链与桌面名体验**：消费 `bridge.open.desktopName` 更新文档标题；已接管工作区收到 `4009`（桌面主动断开）、`4007`（桌面停止/授权撤销）、`4008 replaced`（同设备新连接接管）或 `4004` 时渲染非破坏性状态浮层与一键重连，不再静默僵死。
+
+```mermaid
+sequenceDiagram
+  participant C as 手机浏览器 / LLink
+  participant W as Worker Room DO
+  participant M as Desktop Main
+  participant UI as 设置页三标签 & 侧栏
+  C->>W: /ws/pair (UA 识别 clientKind)
+  W->>M: pairing.requested { deviceName, clientKind }
+  M-->>UI: 实时推送待审批
+  UI->>M: 允许并可自定义 deviceName
+  M->>W: pairing.accept { requestId, deviceName }
+  W-->>C: pairing.accepted
+  C->>W: /ws (同 deviceId 重连可抢占旧半开连接)
+  W-->>C: bridge.open { desktopName, deviceName }
+  W->>M: bridge.open { deviceId, connected: true, clientKind }
+  M-->>UI: 实时推送在线设备与全量 devices 投影
+  UI->>M: renameDevice / disconnectDevice(4009) / revokeDevice(4007)
+  M->>W: device.rename / bridge.close(4009) / device.revoke
+```
 
 ## 复用现有构件对照
 

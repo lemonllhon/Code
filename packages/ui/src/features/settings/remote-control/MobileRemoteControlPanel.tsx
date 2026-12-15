@@ -43,9 +43,12 @@ export function MobileRemoteControlPanel({
     pairingUrl,
     startingPairing,
     stoppingPairing,
+    deviceActionPendingId,
     startPairing,
     stopPairing,
     decidePairing,
+    disconnectDevice,
+    canDisconnectDevice,
   } = remote;
 
   // target.windowId 是占位值(Main handler 按可信 IPC sender 权威覆盖,见
@@ -102,14 +105,14 @@ export function MobileRemoteControlPanel({
   }, [intl, stopPairing]);
 
   const handleDecidePairing = useCallback(
-    async (requestId: string, accept: boolean) => {
+    async (requestId: string, accept: boolean, deviceName?: string) => {
       const trace = startUserAction({
         featureId: "settings.remoteControl",
         action: "pairing_decide",
         trigger: "button",
       });
       try {
-        await decidePairing(requestId, accept);
+        await decidePairing(requestId, accept, deviceName);
         // 裁决后的面板状态以 Main 推送为准（accepted/rejected → bridged/waiting）。
         trace.complete({ resultSource: "platform_result" });
       } catch (error) {
@@ -121,6 +124,28 @@ export function MobileRemoteControlPanel({
       }
     },
     [decidePairing, intl],
+  );
+
+  const handleDisconnectDevice = useCallback(
+    async (deviceId: string) => {
+      const trace = startUserAction({
+        featureId: "settings.remoteControl",
+        action: "disconnect_device",
+        trigger: "button",
+      });
+      try {
+        await disconnectDevice(deviceId);
+        trace.complete({ resultSource: "platform_result" });
+        toast(intl.formatMessage({ id: "settings.remoteControl.devices.disconnectedToast" }));
+      } catch (error) {
+        trace.fail({ failureStage: "device_disconnect_failed" });
+        logger.warn("[remote-control] 断开设备连接失败", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        toast(intl.formatMessage({ id: "settings.remoteControl.devices.disconnectFailed" }));
+      }
+    },
+    [disconnectDevice, intl],
   );
 
   return (
@@ -167,9 +192,11 @@ export function MobileRemoteControlPanel({
                 pairingUrl={pairingUrl}
                 startingPairing={startingPairing}
                 stoppingPairing={stoppingPairing}
+                deviceActionPendingId={deviceActionPendingId}
                 onStart={handleStartPairing}
                 onStop={handleStopPairing}
                 onDecide={handleDecidePairing}
+                onDisconnectDevice={canDisconnectDevice ? handleDisconnectDevice : undefined}
               />
             ) : (
               // 主开关是功能总闸：关闭时 Main 不产生任何出站请求，弹框只给去开启的出口。

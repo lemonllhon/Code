@@ -92,6 +92,12 @@ export function createDesktopPlatform(options: {
     revokeRemoteDevice: window.lcode.revokeRemoteDevice
       ? (deviceId) => window.lcode.revokeRemoteDevice!(deviceId)
       : async () => {},
+    renameRemoteDevice: window.lcode.renameRemoteDevice
+      ? (request) => window.lcode.renameRemoteDevice!(request)
+      : undefined,
+    disconnectRemoteDevice: window.lcode.disconnectRemoteDevice
+      ? (deviceId) => window.lcode.disconnectRemoteDevice!(deviceId)
+      : undefined,
     getRemoteControlConfig: window.lcode.getRemoteControlConfig
       ? () => window.lcode.getRemoteControlConfig!()
       : async () => ({

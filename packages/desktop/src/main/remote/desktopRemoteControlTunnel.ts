@@ -3,20 +3,20 @@
  * §2(控制帧/桥接)、§3.3(host socket 断开 30s 宽限重连)、§3.4(30s 心跳)、§3.2(close code)。
  * 本模块只维护传输与控制帧;配对裁决/attachment 调度/持久化都在 controller。 */
 /* eslint-disable max-lines -- 房间/配对/心跳/重连共用同一条 socket 的生命周期闭包,集中维护避免事件时序拆散。 */
-import { hostname } from "node:os";
 import {
-  REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
   remoteControlHostSocketFrameSchema,
   remoteControlPairingAcceptFrameSchema,
   remoteControlPairingRejectFrameSchema,
   remoteControlRoomCreateFrameSchema,
   remoteControlRoomStopFrameSchema,
+  remoteControlDeviceRenameFrameSchema,
   remoteControlDeviceRevokeFrameSchema,
   remoteControlPingFrameSchema,
   encodeRemoteControlBridgeFrame,
   decodeRemoteControlBridgeFrame,
   remoteControlPairingRefreshFrameSchema,
   remoteControlBridgeCloseFrameSchema,
+  type RemoteControlClientKind,
   type RemoteControlPairingCancelledFrame,
   type RemoteControlBridgeDetachedFrame,
   type RemoteControlBridgeOpenFrame,
@@ -28,6 +28,15 @@ import {
   type RemoteControlRoomInvalidatedFrame,
   type RemoteControlRoomReadyFrame,
 } from "@lcode/shared";
+import {
+  buildHostUpgradeHeaders,
+  isPermanentHostTunnelClose,
+  isTransientRegistrationFailure,
+  mergeAcceptedLiveDevice,
+  readDefaultDesktopName,
+  sanitizeDesktopDisplayName,
+} from "./desktopRemoteControlTunnelHelpers.js";
+export { readDefaultDesktopName };
 import {
   createWsTunnelSocket,
   type RemoteControlTunnelSocket,
@@ -42,13 +51,7 @@ const REMOTE_CONTROL_RECONNECT_RETRY_DELAY_MS = 2_000;
 const REMOTE_CONTROL_REGISTRATION_ATTEMPT_MS = 10_000;
 /** bridge.open 之前 host socket BINARY 帧的违规断开阈值(对齐 §6.4 "计数+断开")。 */
 const REMOTE_CONTROL_PRE_BRIDGE_BINARY_LIMIT = 5;
-const CLOSE_AUTH_FAILED = 4002;
 const CLOSE_PROTOCOL_VIOLATION = 4003;
-const CLOSE_ROOM_MISSING = 4004;
-const CLOSE_ROOM_EXPIRED = 4005;
-const CLOSE_ROOM_INVALIDATED = 4006;
-const CLOSE_ROOM_STOPPED = 4007;
-const CLOSE_ROOM_BUSY = 4008;
 
 export interface RemoteControlTunnelDelegate {
   /** 每条 socket 的首个同房间 ACK 负责注册协商，其余 ACK 对应二维码刷新。 */
@@ -88,14 +91,25 @@ export interface RemoteControlTunnelStartParams {
   capHash: string;
   ttlMs: number;
   multiDevice?: true;
-  devices: Array<{ deviceId: string; credHash: string; deviceName: string }>;
+  /** 可选自定义桌面显示名称(§12);缺省或空串回落宿主机 hostname。 */
+  desktopName?: string;
+  devices: Array<{
+    deviceId: string;
+    credHash: string;
+    deviceName: string;
+    clientKind?: RemoteControlClientKind;
+  }>;
 }
 
 export interface RemoteControlTunnelSession {
   readonly roomId: string;
-  /** 对 pairing.requested 的裁决;同一 requestId 只生效一次(§2.2)。 */
-  decide(requestId: string, accept: boolean, rejectReason?: string): void;
+  /** 对 pairing.requested 的裁决;同一 requestId 只生效一次(§2.2/§12)。 */
+  decide(requestId: string, accept: boolean, rejectReason?: string, deviceName?: string): void;
   revokeDevice(deviceId: string): void;
+  /** 重命名已授权设备并同步到 Worker(§12)。 */
+  renameDevice?(deviceId: string, deviceName: string): void;
+  /** 热更新本机展示名称并幂等刷新房间元数据(§12)。 */
+  updateDesktopName?(desktopName?: string): void;
   refreshPairing(capHash: string, ttlMs: number): void;
   closeBridge(deviceId: string, code?: number): void;
   /** 发 room.stop 并正常关闭;立即断开现有连接且不再重连(验收:停止语义)。 */
@@ -121,30 +135,6 @@ export interface RemoteControlTunnelOptions {
   nowImpl?: () => number;
 }
 
-function readDesktopName(): string | undefined {
-  try {
-    return (
-      hostname()
-        .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
-        .trim()
-        .slice(0, REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH)
-        .replace(/[\uD800-\uDBFF]$/u, "")
-        .trimEnd() || undefined
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-function isTransientRegistrationFailure(code: number, upgradeRejected: boolean): boolean {
-  if (upgradeRejected) {
-    return (
-      code === 408 || code === 429 || (code >= 500 && code <= 599 && code !== 501 && code !== 505)
-    );
-  }
-  return [1001, 1006, 1011, 1012, 1013, 1014, 4001].includes(code);
-}
-
 export function createRemoteControlTunnelSession(
   params: RemoteControlTunnelStartParams,
   delegate: RemoteControlTunnelDelegate,
@@ -160,13 +150,7 @@ export function createRemoteControlTunnelSession(
   const createSocket = options.createSocket ?? createWsTunnelSocket;
 
   const upgradeUrl = `${params.workerBaseUrl}/connect/host?roomId=${encodeURIComponent(params.roomId)}`;
-  const upgradeHeaders: Record<string, string> = {
-    "x-lcode-client-id": params.clientId,
-    "x-lcode-host-token": params.hostToken,
-  };
-  if (params.accessKey) {
-    upgradeHeaders["x-lcode-remote-access-key"] = params.accessKey;
-  }
+  const upgradeHeaders = buildHostUpgradeHeaders(params);
   /**
    * 房间设备表的可变快照:吊销即移除,重连重发的 room.create 不再携带被吊销设备的
    * credHash——否则 host socket 断开窗口内丢失的 device.revoke 会让 Worker 侧凭据
@@ -177,7 +161,7 @@ export function createRemoteControlTunnelSession(
   let multiDevice = false;
   const bridgeDevices = new Set<string>();
   const liveDevices = params.devices.map((device) => ({ ...device }));
-  const desktopName = readDesktopName();
+  let liveDesktopName = sanitizeDesktopDisplayName(params.desktopName) ?? readDefaultDesktopName();
   function buildRoomCreateFrame(): Record<string, unknown> {
     return remoteControlRoomCreateFrameSchema.parse({
       type: "room.create",
@@ -187,7 +171,7 @@ export function createRemoteControlTunnelSession(
       ttlMs: liveTtlMs,
       ...(params.multiDevice ? { multiDevice: true } : {}),
       ...(params.persistentRoom ? { persistentRoom: true } : {}),
-      ...(desktopName ? { desktopName } : {}),
+      ...(liveDesktopName ? { desktopName: liveDesktopName } : {}),
       devices: liveDevices,
     });
   }
@@ -327,22 +311,7 @@ export function createRemoteControlTunnelSession(
         delegate.onPairingRequested(frame);
         break;
       case "pairing.accepted":
-        // 会话中途新配对的设备会进入 Worker 本房间的凭据表;同步进本地设备表,
-        // 重连重发的 room.create 才不会把刚配对设备的哈希刷掉。
-        if (!liveDevices.some((device) => device.deviceId === frame.deviceId)) {
-          if (liveDevices.length >= 64) {
-            // 新授权不能让重连 room.create 超出上限，也不能挤掉仍有活桥的凭据。
-            const index = liveDevices.findLastIndex(
-              (device) => !bridgeDevices.has(device.deviceId),
-            );
-            if (index >= 0) liveDevices.splice(index, 1);
-          }
-          liveDevices.push({
-            deviceId: frame.deviceId,
-            credHash: frame.credHash,
-            deviceName: frame.deviceName,
-          });
-        }
+        mergeAcceptedLiveDevice(liveDevices, bridgeDevices, frame);
         delegate.onPairingAccepted(frame);
         break;
       case "pairing.cancelled":
@@ -476,15 +445,7 @@ export function createRemoteControlTunnelSession(
     }
     // 4001 只表示传输心跳超时。误当终态会使 Host 放弃恢复，Worker 30s 后清房，手机随后收到 4004。
     // 已注册房间沿用有界重连；启动恢复首次注册只重试明确的传输/服务暂时故障。
-    const permanent =
-      code === CLOSE_AUTH_FAILED ||
-      code === CLOSE_PROTOCOL_VIOLATION ||
-      code === CLOSE_ROOM_MISSING ||
-      code === CLOSE_ROOM_EXPIRED ||
-      code === CLOSE_ROOM_INVALIDATED ||
-      code === CLOSE_ROOM_STOPPED ||
-      code === CLOSE_ROOM_BUSY ||
-      code === 1000;
+    const permanent = isPermanentHostTunnelClose(code);
     const canRetry = registered
       ? !upgradeRejected && !permanent
       : params.retryInitialRegistration && isTransientRegistrationFailure(code, upgradeRejected);
@@ -532,14 +493,16 @@ export function createRemoteControlTunnelSession(
 
   return {
     roomId: params.roomId,
-    decide(requestId, accept, rejectReason = "rejected by desktop user") {
+    decide(requestId, accept, rejectReason = "rejected by desktop user", deviceName) {
       if (decidedRequestIds.has(requestId)) return;
       decidedRequestIds.add(requestId);
       if (accept) {
+        const sanitizedName = sanitizeDesktopDisplayName(deviceName);
         sendOrQueueControlFrame(
           remoteControlPairingAcceptFrameSchema.parse({
             type: "pairing.accept",
             requestId,
+            ...(sanitizedName ? { deviceName: sanitizedName } : {}),
           }),
         );
         return;
@@ -551,6 +514,26 @@ export function createRemoteControlTunnelSession(
           reason: rejectReason.slice(0, 256),
         }),
       );
+    },
+    renameDevice(deviceId, deviceName) {
+      const sanitizedName = sanitizeDesktopDisplayName(deviceName);
+      if (!sanitizedName) return;
+      const existing = liveDevices.find((device) => device.deviceId === deviceId);
+      if (existing) existing.deviceName = sanitizedName;
+      if (!multiDevice) return;
+      sendOrQueueControlFrame(
+        remoteControlDeviceRenameFrameSchema.parse({
+          type: "device.rename",
+          deviceId,
+          deviceName: sanitizedName,
+        }),
+      );
+    },
+    updateDesktopName(nextDesktopName) {
+      liveDesktopName = sanitizeDesktopDisplayName(nextDesktopName) ?? readDefaultDesktopName();
+      if (multiDevice && registered && running && !stopRequested) {
+        sendOrQueueControlFrame(buildRoomCreateFrame());
+      }
     },
     refreshPairing(capHash, ttlMs) {
       if (!multiDevice) return;
@@ -572,7 +555,7 @@ export function createRemoteControlTunnelSession(
         remoteControlBridgeCloseFrameSchema.parse({
           type: "bridge.close",
           deviceId,
-          code: code === 1013 ? 1013 : 4003,
+          code: code === 1013 ? 1013 : code === 4009 ? 4009 : 4003,
         }),
       );
     },

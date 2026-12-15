@@ -48,6 +48,9 @@ describe("describePairingClose", () => {
     assert.equal(describePairingClose(4006), "invalidated");
     assert.equal(describePairingClose(4007), "stopped");
     assert.equal(describePairingClose(4008), "busy");
+    assert.equal(describePairingClose(4008, "replaced by newer connection"), "replaced");
+    assert.equal(describePairingClose(4009), "disconnected");
+    assert.equal(describePairingClose(4009, "disconnected by desktop"), "disconnected");
   });
 
   it("未知/网络层关闭码统一按 network,不区分具体原因(§4.3 防枚举)", () => {

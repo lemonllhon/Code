@@ -7,6 +7,7 @@ import { backupZhCN } from "./backup.js";
 import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
+import { remoteControlEnhancementsZhCN } from "./remoteControl.js";
 import { promptManagementZhCN } from "./promptManagement.js";
 import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
@@ -26,6 +27,7 @@ const zhCN: Record<string, string> = {
   ...quickConversationZhCN,
   ...petMarketZhCN,
   ...remoteDevicesZhCN,
+  ...remoteControlEnhancementsZhCN,
   ...promptManagementZhCN,
   ...themeModesZhCN,
   ...mcpApprovalZhCN,
@@ -3447,7 +3449,7 @@ const zhCN: Record<string, string> = {
   "settings.remoteControl.devices.revokedToast": "已吊销该设备",
   "settings.remoteControl.devices.revokeFailed": "吊销失败，请重试",
   "settings.remoteControl.devices.refresh": "刷新",
-  "settings.remoteControl.devices.refreshHint": "列表保存在桌面端，配对成功后自动更新。",
+  "settings.remoteControl.devices.refreshHint": "列表保存在桌面端，设备上下线与授权变化实时同步。",
   "settings.browser.title": "浏览器控制",
   "settings.browser.control.title": "开启内置浏览器控制",
   "settings.browser.control.description":

@@ -14,6 +14,8 @@ export type PairingFailureKey =
   | "invalidated"
   | "stopped"
   | "revoked"
+  | "disconnected"
+  | "replaced"
   | "busy"
   | "heartbeat"
   | "bridge-timeout"
@@ -26,6 +28,8 @@ export interface PairingWorkerFrame {
   requestId?: unknown;
   deviceId?: unknown;
   deviceCredential?: unknown;
+  desktopName?: unknown;
+  deviceName?: unknown;
   reason?: unknown;
   code?: unknown;
   message?: unknown;
@@ -73,7 +77,10 @@ export function describePairingClose(code: number, reason?: string): PairingFail
       // 停止房间与吊销设备共用 4007，但只有 Worker 的明确吊销原因会撤销持久凭据。
       return reason === "device revoked" ? "revoked" : "stopped";
     case 4008:
-      return "busy";
+      // 同设备新连接无缝顶替旧连接时不再触发旧标签页循环重试。
+      return reason === "replaced by newer connection" ? "replaced" : "busy";
+    case 4009:
+      return "disconnected";
     default:
       return "network";
   }

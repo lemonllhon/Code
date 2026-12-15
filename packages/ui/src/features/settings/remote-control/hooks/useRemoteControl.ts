@@ -21,6 +21,7 @@ import {
   type RemoteControlDevice,
   type RemoteControlPlatformBridge,
   type RemoteControlTestResult,
+  type RemoteDeviceRenameResult,
   type RemotePairingPhase,
   type RemotePairingStartRequest,
   type RemotePairingStartResult,
@@ -60,6 +61,10 @@ export function useRemoteControl(platform: IPlatformService) {
       const snapshot = await bridge.getRemoteControlConfig();
       if (configRequestSeqRef.current !== requestSeq) return;
       setConfig(snapshot);
+      if (snapshot.devices) {
+        setDevices(snapshot.devices);
+        setDevicesLoading(false);
+      }
       // 推送通道只在状态变化时广播(§6.3);重挂载后面板的初始状态以 Main 快照为准,
       // 否则会把 waiting/pairing/bridged 误显示成"未在等待",诱导用户误触 stopPairing。
       if (pairingEventSeqRef.current === pairingSeq) {
@@ -106,6 +111,10 @@ export function useRemoteControl(platform: IPlatformService) {
       }
       previousState = event.state;
       setPairing(event);
+      if (event.devices) {
+        setDevices(event.devices);
+        setDevicesLoading(false);
+      }
       // 另一窗口刷新同一房间时 capability 也会变化；链接从 Main 回读，不能沿用旧 URL。
       // 禁用也会终止房间。回读开关区分禁用和手动停止。
       if (event.multiDevice || event.state === "stopped") void loadConfig();
@@ -118,8 +127,8 @@ export function useRemoteControl(platform: IPlatformService) {
         // 二维码与复制链接不再可用，立即回收内存中的明文链接。
         setPairingUrl(null);
       }
-      if (event.state === "bridged") {
-        // 新设备完成双方授权后马上回读列表，保证「已授权设备」看到刚授权的设备。
+      if (!event.devices && event.state === "bridged") {
+        // 兼容旧 preload（未随状态推送 devices）：新设备授权后回读设备列表。
         void refreshDevices();
       }
       if (event.multiDevice && event.expiresAt && event.expiresAt <= Date.now())
@@ -228,12 +237,52 @@ export function useRemoteControl(platform: IPlatformService) {
   }, [bridge]);
 
   const decidePairing = useCallback(
-    async (requestId: string, accept: boolean): Promise<void> => {
+    async (requestId: string, accept: boolean, deviceName?: string): Promise<void> => {
       if (!bridge) return;
-      await bridge.decideRemotePairing({ requestId, accept });
+      const trimmed = deviceName?.trim();
+      await bridge.decideRemotePairing({
+        requestId,
+        accept,
+        ...(accept && trimmed ? { deviceName: trimmed } : {}),
+      });
       // 裁决结果（accepted/rejected → bridged/waiting）同样以 Main 推送为准。
     },
     [bridge],
+  );
+
+  const renameDevice = useCallback(
+    async (deviceId: string, deviceName: string): Promise<RemoteDeviceRenameResult> => {
+      if (!bridge?.renameRemoteDevice) {
+        return { success: false, error: "not_supported" };
+      }
+      setDeviceActionPendingId(deviceId);
+      try {
+        const result = await bridge.renameRemoteDevice({ deviceId, deviceName });
+        if (result.success) {
+          await refreshDevices();
+        }
+        return result;
+      } catch (error) {
+        return { success: false, error: describeError(error) };
+      } finally {
+        setDeviceActionPendingId(null);
+      }
+    },
+    [bridge, refreshDevices],
+  );
+
+  const disconnectDevice = useCallback(
+    async (deviceId: string): Promise<void> => {
+      if (!bridge?.disconnectRemoteDevice) return;
+      setDeviceActionPendingId(deviceId);
+      try {
+        await bridge.disconnectRemoteDevice(deviceId);
+        await refreshDevices();
+      } finally {
+        setDeviceActionPendingId(null);
+      }
+    },
+    [bridge, refreshDevices],
   );
 
   const revokeDevice = useCallback(
@@ -281,7 +330,11 @@ export function useRemoteControl(platform: IPlatformService) {
     startPairing,
     stopPairing,
     decidePairing,
+    renameDevice,
+    disconnectDevice,
     revokeDevice,
     testConnection,
+    canRenameDevice: bridge?.renameRemoteDevice !== undefined,
+    canDisconnectDevice: bridge?.disconnectRemoteDevice !== undefined,
   };
 }

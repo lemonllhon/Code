@@ -48,10 +48,31 @@ export function WorkspaceSidebarRemoteControl(props: WorkspaceSidebarRemoteContr
   const remote = useRemoteControl(usePlatform());
   const status = resolveStatus(remote.config?.enabled, remote.pairing?.state);
   const [Icon, iconClass] = STATUS_ICONS[status];
-  const label = intl.formatMessage(
-    { id: "remoteControl.quick.statusLabel" },
-    { status: intl.formatMessage({ id: `remoteControl.quick.status.${status}` }) },
-  );
+  const onlineDevices = (remote.pairing?.connections ?? []).filter((item) => item.connected);
+  const pendingCount = (
+    remote.pairing?.pendingDevices ??
+    (remote.pairing?.pendingDevice ? [remote.pairing.pendingDevice] : [])
+  ).length;
+  const label =
+    pendingCount > 0
+      ? intl.formatMessage({ id: "remoteControl.quick.pendingDevices" }, { count: pendingCount })
+      : onlineDevices.length > 0
+        ? intl.formatMessage(
+            { id: "remoteControl.quick.connectedDevices" },
+            {
+              names: onlineDevices
+                .map(
+                  (item) =>
+                    item.deviceName?.trim() ||
+                    intl.formatMessage({ id: "settings.remoteControl.pairing.unknownDevice" }),
+                )
+                .join("、"),
+            },
+          )
+        : intl.formatMessage(
+            { id: "remoteControl.quick.statusLabel" },
+            { status: intl.formatMessage({ id: `remoteControl.quick.status.${status}` }) },
+          );
 
   return (
     <Popover>
@@ -61,10 +82,26 @@ export function WorkspaceSidebarRemoteControl(props: WorkspaceSidebarRemoteContr
             type="button"
             variant="ghost"
             size="icon-lg"
+            className="relative"
             data-testid={TID_FOOTER_REMOTE_CONTROL_BUTTON}
             aria-label={label}
           >
             <Icon aria-hidden="true" className={cn("size-4", iconClass)} />
+            {pendingCount > 0 ? (
+              <span
+                aria-hidden="true"
+                data-testid="footer-remote-control-pending-dot"
+                className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warning"
+              />
+            ) : onlineDevices.length > 0 ? (
+              <span
+                aria-hidden="true"
+                data-testid="footer-remote-control-online-badge"
+                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-success px-1 text-ui-xs leading-none font-semibold text-primary-foreground"
+              >
+                {onlineDevices.length}
+              </span>
+            ) : null}
           </Button>
         </PopoverTrigger>
       </ControlHintTooltip>

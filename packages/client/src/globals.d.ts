@@ -79,6 +79,8 @@ export type DesktopPreloadBridge = Required<
       | "onRemotePairingState"
       | "listRemoteDevices"
       | "revokeRemoteDevice"
+      | "renameRemoteDevice"
+      | "disconnectRemoteDevice"
       | "getRemoteControlConfig"
       | "setRemoteControlConfig"
       | "testRemoteControlConnection"

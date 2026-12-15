@@ -257,8 +257,10 @@ interface FakeTunnel {
   session: RemoteControlTunnelSession;
   delegate: RemoteControlTunnelDelegate;
   params: RemoteControlTunnelStartParams;
-  decided: Array<{ requestId: string; accept: boolean }>;
+  decided: Array<{ requestId: string; accept: boolean; deviceName?: string }>;
   revoked: string[];
+  renamed: Array<{ deviceId: string; deviceName: string }>;
+  updatedDesktopNames: Array<string | undefined>;
   stopped: boolean;
   sentBinary: Uint8Array[];
   sentDeviceIds: Array<string | undefined>;
@@ -277,6 +279,8 @@ function makeTunnelFactory() {
       delegate,
       decided: [],
       revoked: [],
+      renamed: [],
+      updatedDesktopNames: [],
       stopped: false,
       sentBinary: [],
       sentDeviceIds: [],
@@ -284,11 +288,19 @@ function makeTunnelFactory() {
       closes: [],
       session: {
         roomId: params.roomId,
-        decide: (requestId, accept) => {
-          tunnel.decided.push({ requestId, accept });
+        decide: (requestId, accept, _rejectReason, deviceName) => {
+          tunnel.decided.push(
+            deviceName !== undefined ? { requestId, accept, deviceName } : { requestId, accept },
+          );
         },
         revokeDevice: (deviceId) => {
           tunnel.revoked.push(deviceId);
+        },
+        renameDevice: (deviceId, deviceName) => {
+          tunnel.renamed.push({ deviceId, deviceName });
+        },
+        updateDesktopName: (desktopName) => {
+          tunnel.updatedDesktopNames.push(desktopName);
         },
         stopRoom: () => {
           tunnel.stopped = true;
@@ -738,7 +750,14 @@ test("pairing.requested → 用户 accept → 设备凭据哈希持久化;吊销
 
   const devices = await controller.refreshDevices();
   assert.deepEqual(devices.devices, [
-    { deviceId: "device-1", deviceName: "Phone", grantedAt: 111, lastSeenAt: 111 },
+    {
+      deviceId: "device-1",
+      deviceName: "Phone",
+      grantedAt: 111,
+      lastSeenAt: 111,
+      status: "offline",
+      connectedAt: null,
+    },
   ]);
   await controller.revokeDevice("device-1");
   assert.deepEqual(tunnel.revoked, ["device-1"]);
@@ -1151,4 +1170,105 @@ test("setConfig(enabled:false) 立即停止会话;getConfig 只回 hasAccessKey"
   const after = await controller.getConfig();
   assert.equal(after.enabled, false);
   assert.equal(after.hasAccessKey, true);
+});
+
+test("实时在线状态投影、审批命名、重命名同步、4009 单设备断开与自定义桌面名热更新", async () => {
+  const { controller, tunnels, broadcasts } = makeController();
+  const start = await enableAndStart(controller, MIRROR_TARGET);
+  assert.ok(start.success);
+  if (!start.success) return;
+  const tunnel = tunnels[0]!;
+  tunnel.delegate.onRoomReady({
+    type: "room.ready",
+    proto: 1,
+    roomId: start.roomId,
+    expiresAt: 9_000_000,
+    multiDevice: true,
+  });
+
+  // 1. 新设备请求接入，桌面在审批时自定义别名
+  tunnel.delegate.onPairingRequested({
+    type: "pairing.requested",
+    proto: 1,
+    roomId: start.roomId,
+    requestId: "req-llink",
+    deviceName: "Android · LLink",
+    clientKind: "llink",
+    ua: "Android LLink/3.0.6",
+  });
+  await controller.decidePairing({
+    requestId: "req-llink",
+    accept: true,
+    deviceName: "我的小米14",
+  });
+  assert.deepEqual(tunnel.decided.at(-1), {
+    requestId: "req-llink",
+    accept: true,
+    deviceName: "我的小米14",
+  });
+
+  // 即使旧 Worker 忽略 accept 中的 deviceName，桌面权威别名仍落盘并回补 rename
+  tunnel.delegate.onPairingAccepted({
+    type: "pairing.accepted",
+    requestId: "req-llink",
+    roomId: start.roomId,
+    deviceId: "dev-llink",
+    deviceName: "Android · LLink",
+    clientKind: "llink",
+    credHash: "credhash-llink",
+    grantedAt: 1000,
+  });
+  assert.deepEqual(tunnel.renamed, [{ deviceId: "dev-llink", deviceName: "我的小米14" }]);
+
+  // 2. 上线后实时投影为 online，且 Worker 旧 deviceName 不能覆盖桌面权威别名
+  tunnel.delegate.onBridgeOpen({
+    type: "bridge.open",
+    proto: 1,
+    deviceId: "dev-llink",
+    resumed: false,
+    connected: true,
+    deviceName: "Android · LLink",
+    clientKind: "llink",
+  });
+  const livePush = broadcasts.at(-1)!.payload;
+  assert.equal(livePush.connections?.[0]?.deviceName, "我的小米14");
+  assert.equal(livePush.connections?.[0]?.clientKind, "llink");
+  assert.equal(livePush.devices?.[0]?.status, "online");
+  assert.equal(livePush.devices?.[0]?.deviceName, "我的小米14");
+  assert.ok((livePush.devices?.[0]?.connectedAt ?? 0) > 0);
+
+  // 3. 随时重命名立即落盘、同步 Worker 并广播
+  const badRename = await controller.renameDevice({
+    deviceId: "dev-llink",
+    deviceName: "   ",
+  });
+  assert.equal(badRename.success, false);
+  const renamed = await controller.renameDevice({
+    deviceId: "dev-llink",
+    deviceName: "主力手机",
+  });
+  assert.deepEqual(renamed, { success: true, deviceName: "主力手机" });
+  assert.deepEqual(tunnel.renamed.at(-1), { deviceId: "dev-llink", deviceName: "主力手机" });
+  assert.equal(broadcasts.at(-1)!.payload.connections?.[0]?.deviceName, "主力手机");
+  assert.equal(broadcasts.at(-1)!.payload.devices?.[0]?.deviceName, "主力手机");
+
+  // 4. 单设备主动断开（4009）：拆桥但保留授权，状态切为 offline
+  await controller.disconnectDevice("dev-llink");
+  assert.deepEqual(tunnel.closedBridges.at(-1), { deviceId: "dev-llink", code: 4009 });
+  assert.equal(broadcasts.at(-1)!.payload.connections?.length, 0);
+  assert.equal(broadcasts.at(-1)!.payload.devices?.length, 1);
+  assert.equal(broadcasts.at(-1)!.payload.devices?.[0]?.status, "offline");
+  assert.equal(broadcasts.at(-1)!.payload.devices?.[0]?.deviceName, "主力手机");
+
+  // 5. 修改桌面显示名称热更新活隧道，修改服务地址触发重建
+  const renameDesktop = await controller.setConfig({ desktopName: "公司工作站" });
+  assert.deepEqual(renameDesktop, { success: true });
+  assert.deepEqual(tunnel.updatedDesktopNames, ["公司工作站"]);
+  assert.equal((await controller.getConfig()).desktopName, "公司工作站");
+
+  const changeUrl = await controller.setConfig({ workerBaseUrl: "https://code.lemon.vin" });
+  assert.deepEqual(changeUrl, { success: true });
+  assert.equal(tunnels.length, 2);
+  assert.equal(tunnels[1]!.params.desktopName, "公司工作站");
+  controller.dispose("test");
 });

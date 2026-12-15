@@ -159,9 +159,15 @@ export class MobileBridgeError extends Error {
  * Worker 下发的 TEXT 帧(bridge.open/pong)经 wrapBrowserWebSocket 的
  * `new Uint8Array(string)` 得到 0 长度 buffer,SocketProtocol 视为空分片,无副作用。
  */
+export interface MobileBridgeMetadata {
+  desktopName?: string;
+  deviceName?: string;
+}
+
 export function connectBridgedDataSocket(
   url: string,
   onDisconnected?: (closeKey: PairingFailureKey) => void,
+  onBridgeMetadata?: (metadata: MobileBridgeMetadata) => void,
 ): Promise<MobileDataServices> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -220,7 +226,19 @@ export function connectBridgedDataSocket(
               }
             }, HEARTBEAT_INTERVAL_MS);
             ws.addEventListener("message", (event) => {
-              if (parsePairingControlFrame(event.data)?.type === "bridge.open") {
+              const frame = parsePairingControlFrame(event.data);
+              if (frame?.type === "bridge.open") {
+                const desktopName =
+                  typeof frame.desktopName === "string" && frame.desktopName.trim()
+                    ? frame.desktopName.trim().slice(0, 64)
+                    : undefined;
+                const deviceName =
+                  typeof frame.deviceName === "string" && frame.deviceName.trim()
+                    ? frame.deviceName.trim().slice(0, 64)
+                    : undefined;
+                if (desktopName || deviceName) {
+                  onBridgeMetadata?.({ desktopName, deviceName });
+                }
                 resolveBridgeOpen?.();
               }
             });

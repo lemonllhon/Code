@@ -77,6 +77,55 @@ test("协商多设备后按设备收发，拆 B 不影响 A，刷新哈希贯穿
   tunnel.dispose();
 });
 
+test("隧道支持审批命名、device.rename、4009 断开与桌面名热更新", () => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const { delegate } = makeDelegate();
+  const tunnel = createRemoteControlTunnelSession(
+    {
+      ...baseParams(),
+      multiDevice: true,
+      desktopName: "实验室电脑",
+      devices: [{ deviceId: "d1", credHash: "h1", deviceName: "旧名", clientKind: "llink" }],
+    },
+    delegate,
+    {
+      createSocket: factory.createSocket,
+      setTimeoutImpl: clock.setTimeout,
+      clearTimeoutImpl: clock.clearTimeout,
+      nowImpl: clock.now,
+    },
+  );
+  const socket = factory.sockets[0]!;
+  socket.emitOpen();
+  const firstCreate = JSON.parse(socket.sentText[0]!);
+  assert.equal(firstCreate.desktopName, "实验室电脑");
+  assert.equal(firstCreate.devices[0].clientKind, "llink");
+  socket.emitText(
+    JSON.stringify({
+      type: "room.ready",
+      proto: 1,
+      roomId: baseParams().roomId,
+      expiresAt: 123,
+      multiDevice: true,
+    }),
+  );
+
+  tunnel.decide("req-1", true, undefined, "新手机");
+  tunnel.renameDevice?.("d1", "新名称");
+  tunnel.closeBridge("d1", 4009);
+  tunnel.updateDesktopName?.("家里笔记本");
+
+  const sent = socket.sentText.slice(1).map((line) => JSON.parse(line));
+  assert.deepEqual(sent[0], { type: "pairing.accept", requestId: "req-1", deviceName: "新手机" });
+  assert.deepEqual(sent[1], { type: "device.rename", deviceId: "d1", deviceName: "新名称" });
+  assert.deepEqual(sent[2], { type: "bridge.close", deviceId: "d1", code: 4009 });
+  assert.equal(sent[3].type, "room.create");
+  assert.equal(sent[3].desktopName, "家里笔记本");
+  assert.equal(sent[3].devices[0].deviceName, "新名称");
+  tunnel.dispose();
+});
+
 import {
   createRemoteControlTunnelSession,
   type RemoteControlTunnelDelegate,

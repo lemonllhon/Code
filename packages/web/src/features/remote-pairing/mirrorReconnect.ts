@@ -65,20 +65,21 @@ export function planMirrorReconnectReload(
   return { reload: true, next: [...recent, now] };
 }
 
-/** 接管后断链的自动刷新入口;凭据/房间类死亡直接忽略。 */
-export function scheduleMirrorReconnectReload(closeKey: PairingFailureKey): void {
+/** 接管后断链的自动刷新入口;凭据/房间类死亡或主动断开返回 false，交由浮层提示用户。 */
+export function scheduleMirrorReconnectReload(closeKey: PairingFailureKey): boolean {
   if (!MIRROR_RECONNECT_KEYS.has(closeKey)) {
-    return;
+    return false;
   }
   try {
     const raw = window.sessionStorage.getItem(MIRROR_RELOAD_BUDGET_KEY);
     const plan = planMirrorReconnectReload(raw ? JSON.parse(raw) : [], Date.now());
     if (!plan.reload) {
-      return;
+      return false;
     }
     window.sessionStorage.setItem(MIRROR_RELOAD_BUDGET_KEY, JSON.stringify(plan.next));
   } catch {
     // 存储不可用(JSON 损坏/隐私模式):跳过预算检查,仍执行一次重连刷新
   }
   window.location.reload();
+  return true;
 }

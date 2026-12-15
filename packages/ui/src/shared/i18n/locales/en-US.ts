@@ -7,6 +7,7 @@ import { backupEnUS } from "./backup.js";
 import { quickConversationEnUS } from "./quickConversation.js";
 import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
+import { remoteControlEnhancementsEnUS } from "./remoteControl.js";
 import { promptManagementEnUS } from "./promptManagement.js";
 import { conversationHistoryEnUS } from "./conversationHistory.js";
 import { themeModesEnUS } from "./themeModes.js";
@@ -26,6 +27,7 @@ const enUS: Record<string, string> = {
   ...quickConversationEnUS,
   ...petMarketEnUS,
   ...remoteDevicesEnUS,
+  ...remoteControlEnhancementsEnUS,
   ...promptManagementEnUS,
   ...themeModesEnUS,
   ...mcpApprovalEnUS,
@@ -3672,7 +3674,7 @@ const enUS: Record<string, string> = {
   "settings.remoteControl.devices.revokeFailed": "Failed to revoke, please try again",
   "settings.remoteControl.devices.refresh": "Refresh",
   "settings.remoteControl.devices.refreshHint":
-    "The list is kept on the desktop and updates automatically after pairing.",
+    "Stored on the desktop and updated live as devices connect, disconnect, or change.",
   "settings.browser.title": "Browser Use",
   "settings.browser.control.title": "Enable built-in browser control",
   "settings.browser.control.description":

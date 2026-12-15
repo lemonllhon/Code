@@ -7,9 +7,16 @@ import {
   REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
   remoteControlDisplayNameSchema,
 } from "./remoteControlDisplayName.js";
+import {
+  REMOTE_CONTROL_MAX_PERSISTED_DEVICES,
+  remoteControlClientKindSchema,
+  remoteControlConfigSchema,
+  remoteControlDeviceSchema,
+} from "./remoteControlDeviceContracts.js";
 import { nonEmptyStringSchema } from "../../protocol/ipc/validation.js";
 
-export { REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH };
+export { REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH, remoteControlDisplayNameSchema };
+export * from "./remoteControlDeviceContracts.js";
 
 /** 控制帧协议版本位;每条 socket 的第一个控制帧必须携带 proto:1(PROTOCOL.md §1.2)。 */
 export const REMOTE_CONTROL_PROTO_VERSION = 1;
@@ -17,8 +24,6 @@ export const REMOTE_CONTROL_PROTO_VERSION = 1;
 export const DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL = "https://code.lemon.vin";
 /** 配对链接默认有效期 = 房间 TTL(PROTOCOL.md §4.2;不是 hostCapability 的 30s)。 */
 export const DEFAULT_REMOTE_CONTROL_PAIRING_TTL_MS = 300_000;
-/** room.create 携带的已授权设备凭据哈希上限(PROTOCOL.md §4.3.2)。 */
-export const REMOTE_CONTROL_MAX_PERSISTED_DEVICES = 64;
 export const REMOTE_CONTROL_UA_MAX_LENGTH = 256;
 /** 配对 URL 的 capability 固定经 fragment 传递,键名 c= 留扩展位(PROTOCOL.md §5)。 */
 export const REMOTE_CONTROL_PAIRING_FRAGMENT_KEY = "c";
@@ -52,6 +57,7 @@ export const remoteControlRoomCreateFrameSchema = z
             deviceId: nonEmptyStringSchema,
             credHash: base64UrlSchema,
             deviceName: z.string().max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH),
+            clientKind: remoteControlClientKindSchema.optional(),
           })
           .strict(),
       )
@@ -70,9 +76,23 @@ export const remoteControlDeviceRevokeFrameSchema = z
   .strict();
 export type RemoteControlDeviceRevokeFrame = z.infer<typeof remoteControlDeviceRevokeFrameSchema>;
 
-/** 桌面 → Worker:接受配对;requestId 由 Worker 生成,accept/reject 只生效一次(§2.2)。 */
+/** 桌面 → Worker:重命名已授权设备(§12);同步 DO 元数据,避免重连后名称漂移。 */
+export const remoteControlDeviceRenameFrameSchema = z
+  .object({
+    type: z.literal("device.rename"),
+    deviceId: nonEmptyStringSchema,
+    deviceName: remoteControlDisplayNameSchema,
+  })
+  .strict();
+export type RemoteControlDeviceRenameFrame = z.infer<typeof remoteControlDeviceRenameFrameSchema>;
+
+/** 桌面 → Worker:接受配对;requestId 由 Worker 生成,accept/reject 只生效一次(§2.2/§12)。 */
 export const remoteControlPairingAcceptFrameSchema = z
-  .object({ type: z.literal("pairing.accept"), requestId: nonEmptyStringSchema })
+  .object({
+    type: z.literal("pairing.accept"),
+    requestId: nonEmptyStringSchema,
+    deviceName: remoteControlDisplayNameSchema.optional(),
+  })
   .strict();
 export type RemoteControlPairingAcceptFrame = z.infer<typeof remoteControlPairingAcceptFrameSchema>;
 
@@ -97,7 +117,7 @@ export const remoteControlBridgeCloseFrameSchema = z
   .object({
     type: z.literal("bridge.close"),
     deviceId: nonEmptyStringSchema,
-    code: z.union([z.literal(4003), z.literal(1013)]),
+    code: z.union([z.literal(4003), z.literal(1013), z.literal(4009)]),
   })
   .strict();
 export const remoteControlPairingCancelledFrameSchema = z
@@ -140,6 +160,7 @@ export const remoteControlPairingRequestedFrameSchema = z
     requestId: nonEmptyStringSchema,
     roomId: base64UrlSchema,
     deviceName: remoteControlDisplayNameSchema,
+    clientKind: remoteControlClientKindSchema.optional(),
     ua: z
       .string()
       .max(REMOTE_CONTROL_UA_MAX_LENGTH)
@@ -158,6 +179,7 @@ export const remoteControlPairingAcceptedFrameSchema = z
     roomId: base64UrlSchema,
     deviceId: nonEmptyStringSchema,
     deviceName: z.string().max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH),
+    clientKind: remoteControlClientKindSchema.optional(),
     credHash: base64UrlSchema,
     grantedAt: z.number().int().positive(),
   })
@@ -194,6 +216,7 @@ export const remoteControlBridgeOpenFrameSchema = z
     resumed: z.boolean(),
     connected: z.boolean().optional(),
     deviceName: z.string().max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH).optional(),
+    clientKind: remoteControlClientKindSchema.optional(),
   })
   .strict();
 export type RemoteControlBridgeOpenFrame = z.infer<typeof remoteControlBridgeOpenFrameSchema>;
@@ -347,11 +370,15 @@ export const remotePairingStartResultSchema = z.discriminatedUnion("success", [
 export type RemotePairingStartResult = z.infer<typeof remotePairingStartResultSchema>;
 
 export const remotePairingDecideRequestSchema = z
-  .object({ requestId: nonEmptyStringSchema, accept: z.boolean() })
+  .object({
+    requestId: nonEmptyStringSchema,
+    accept: z.boolean(),
+    deviceName: remoteControlDisplayNameSchema.optional(),
+  })
   .strict();
 export type RemotePairingDecideRequest = z.infer<typeof remotePairingDecideRequestSchema>;
 
-/** 配对面板状态唯一来源;Renderer 不自行推断(PROTOCOL.md §6.3)。 */
+/** 配对面板状态唯一来源;Renderer 不自行推断(PROTOCOL.md §6.3/§12)。 */
 export const remotePairingStatePushSchema = z
   .object({
     state: z.enum(["waiting", "pairing", "bridged", "reconnecting", "stopped", "error"]),
@@ -361,6 +388,7 @@ export const remotePairingStatePushSchema = z
       .object({
         requestId: nonEmptyStringSchema,
         deviceName: z.string(),
+        clientKind: remoteControlClientKindSchema.optional(),
         ua: z.string(),
       })
       .strict()
@@ -373,6 +401,7 @@ export const remotePairingStatePushSchema = z
           .object({
             requestId: nonEmptyStringSchema,
             deviceName: z.string(),
+            clientKind: remoteControlClientKindSchema.optional(),
             ua: z.string(),
           })
           .strict(),
@@ -385,96 +414,27 @@ export const remotePairingStatePushSchema = z
           .object({
             deviceId: nonEmptyStringSchema,
             deviceName: z.string(),
+            clientKind: remoteControlClientKindSchema.optional(),
             connected: z.boolean(),
+            connectedAt: z.number().int().positive().nullable().optional(),
           })
           .strict(),
       )
+      .max(REMOTE_CONTROL_MAX_PERSISTED_DEVICES)
+      .optional(),
+    devices: z
+      .array(remoteControlDeviceSchema)
       .max(REMOTE_CONTROL_MAX_PERSISTED_DEVICES)
       .optional(),
   })
   .strict();
 export type RemotePairingStatePush = z.infer<typeof remotePairingStatePushSchema>;
 
-/** 已授权设备列表条目;凭据本身不落桌面,只有哈希与元数据(§4.3)。 */
-export const remoteControlDeviceSchema = z
-  .object({
-    deviceId: nonEmptyStringSchema,
-    deviceName: z.string(),
-    grantedAt: z.number().int().positive(),
-    lastSeenAt: z.number().int().positive(),
-  })
-  .strict();
-export type RemoteControlDevice = z.infer<typeof remoteControlDeviceSchema>;
-
-/** 跨房间免二次确认重连所需的持久化形态(含 credHash;§4.3.2)。 */
-export const remoteControlPersistedDeviceSchema = remoteControlDeviceSchema.extend({
-  credHash: base64UrlSchema,
-});
-export type RemoteControlPersistedDevice = z.infer<typeof remoteControlPersistedDeviceSchema>;
-
-export const remoteDevicesRefreshResultSchema = z
-  .object({ devices: z.array(remoteControlDeviceSchema).max(REMOTE_CONTROL_MAX_PERSISTED_DEVICES) })
-  .strict();
-export type RemoteDevicesRefreshResult = z.infer<typeof remoteDevicesRefreshResultSchema>;
-
-export const remoteDeviceRevokeRequestSchema = z
-  .object({ deviceId: nonEmptyStringSchema })
-  .strict();
-export type RemoteDeviceRevokeRequest = z.infer<typeof remoteDeviceRevokeRequestSchema>;
-
-/**
- * 远程控制配置;Main 是 owner,Renderer 只经 IPC 读写。
- * 接入 Key 只回 hasAccessKey,永不回明文(PROTOCOL.md §6.3)。
- */
-export const remoteControlConfigSchema = z
-  .object({
-    enabled: z.boolean(),
-    workerBaseUrl: z.string(),
-    hasAccessKey: z.boolean(),
-    pairingTtlMs: z.number().int().positive(),
-    allowNewDevices: z.boolean(),
-    /** 空闲自动断开(桌面本地策略,§3.4);0 = 关闭。 */
-    idleDisconnectMs: z.number().int().nonnegative(),
-  })
-  .strict();
-export type RemoteControlConfig = z.infer<typeof remoteControlConfigSchema>;
-
-/** config-get 响应:配置 + 配对状态快照。Renderer 挂载/重挂载时一次取全,
- * 弥补推送通道"仅在状态变化时广播"导致的状态未知(评审 high:重挂载误判"未在等待",
- * 可能误触发 stopPairing 断开正在镜像的会话)。pairingUrl 仅在 waiting 态返回
- * (capability 未消费,可恢复二维码);其余状态已 consume-once,置空(§2.2)。 */
+/** config-get 响应:配置 + 配对状态快照 + 已授权设备实时投影。 */
 export const remoteControlConfigSnapshotSchema = remoteControlConfigSchema.extend({
   pairing: remotePairingStatePushSchema.nullable(),
   pairingUrl: nonEmptyStringSchema.nullable(),
+  defaultDesktopName: z.string().max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH).optional(),
+  devices: z.array(remoteControlDeviceSchema).max(REMOTE_CONTROL_MAX_PERSISTED_DEVICES).optional(),
 });
 export type RemoteControlConfigSnapshot = z.infer<typeof remoteControlConfigSnapshotSchema>;
-
-/** accessKey 为 write-only:写入凭据集中存储,不落明文配置、不进日志、不回读(§6.3)。
- * 下限 32 字符对齐 §4.1 "≥32 字节熵" 的接入 Key 强度约定。 */
-export const remoteControlConfigSetRequestSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    workerBaseUrl: z.string().optional(),
-    accessKey: z.string().min(32).max(256).optional(),
-    pairingTtlMs: z.number().int().positive().optional(),
-    allowNewDevices: z.boolean().optional(),
-    idleDisconnectMs: z.number().int().nonnegative().optional(),
-  })
-  .strict();
-export type RemoteControlConfigSetRequest = z.infer<typeof remoteControlConfigSetRequestSchema>;
-
-export const remoteControlConfigSetResultSchema = z
-  .object({ success: z.boolean(), error: z.string().optional() })
-  .strict();
-export type RemoteControlConfigSetResult = z.infer<typeof remoteControlConfigSetResultSchema>;
-
-/** 测试连接结果:Main 持接入 Key 调 Worker `POST /api/health`(§1);错误码 fail-closed 语义:
- * AUTH_REJECTED=401(Key 不对或 Worker 侧 secret 未配置),NETWORK:*=网络不可达。 */
-export const remoteControlTestResultSchema = z
-  .object({
-    success: z.boolean(),
-    error: z.string().optional(),
-    latencyMs: z.number().int().nonnegative().optional(),
-  })
-  .strict();
-export type RemoteControlTestResult = z.infer<typeof remoteControlTestResultSchema>;

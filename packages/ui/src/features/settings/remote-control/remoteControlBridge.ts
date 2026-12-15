@@ -15,6 +15,8 @@ import type {
   RemoteControlConfigSetResult,
   RemoteControlConfigSnapshot,
   RemoteControlTestResult,
+  RemoteDeviceRenameRequest,
+  RemoteDeviceRenameResult,
   RemoteDevicesRefreshResult,
   RemotePairingDecideRequest,
   RemotePairingStartRequest,
@@ -23,11 +25,15 @@ import type {
 } from "@lcode/shared";
 
 export type {
+  RemoteControlClientKind,
   RemoteControlConfigSnapshot,
   RemoteControlConfigSnapshot as RemoteControlConfig,
   RemoteControlConfigSetRequest,
   RemoteControlConfigSetResult,
   RemoteControlDevice,
+  RemoteControlDeviceStatus,
+  RemoteDeviceRenameRequest,
+  RemoteDeviceRenameResult,
   RemoteDevicesRefreshResult,
   RemotePairingDecideRequest,
   RemotePairingStartRequest,
@@ -67,6 +73,10 @@ export interface RemoteControlPlatformBridge {
   onRemotePairingState(handler: (state: RemotePairingStatePush) => void): () => void;
   listRemoteDevices(): Promise<RemoteDevicesRefreshResult>;
   revokeRemoteDevice(deviceId: string): Promise<void>;
+  /** 可选：重命名已授权设备并同步到 Worker（契约 §12）。 */
+  renameRemoteDevice?(request: RemoteDeviceRenameRequest): Promise<RemoteDeviceRenameResult>;
+  /** 可选：主动断开指定设备的本次连接（4009），保留永久授权（契约 §12）。 */
+  disconnectRemoteDevice?(deviceId: string): Promise<void>;
   /** 配置 + 配对状态快照：挂载/保存后调用，pairing 为 Main 最近一次推送(null=无进行中配对)。 */
   getRemoteControlConfig(): Promise<RemoteControlConfigSnapshot>;
   setRemoteControlConfig(

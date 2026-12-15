@@ -10,7 +10,9 @@
   或禁用配置才关闭全部。拒绝、超时和“禁止新设备”不重建房间。
 - 每设备拥有独立桥、socket generation、心跳、60 秒恢复宽限、帧泵、内存 transport
   缓冲和 Host attachment。断线、撤销、协议错误或初始化失败只影响该设备。同一设备
-  凭据仍最多一条在线数据连接。旧 socket/port/房间回调不能拆新连接。
+  凭据最多保持一条在线数据连接；同一已验证 `deviceId` 发起新连接时以新 `dataGen`
+  抢占接管并温和关闭旧套接字（`4008`, `"replaced by newer connection"`），避免切网
+  半开连接卡死等待心跳回收。旧 socket/port/房间回调不能拆新连接。
 - 保留 64 台设备、单条中转 BINARY 的 1 MiB payload、64 KiB 控制帧上限和鉴权规则。
   Host→设备的大逻辑响应按[有界传输规则](./remote-control-large-rpc-response.md)连续切片，
   手机→Host 的完整帧校验不变。活桥凭据不能被挤出，活桥满额时拒绝新增授权。

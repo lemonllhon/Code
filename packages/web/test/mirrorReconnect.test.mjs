@@ -81,9 +81,10 @@ describe("mirrorReconnect policy", () => {
     assert.equal(MIRROR_RECONNECT_KEYS.has("network"), true);
     assert.equal(MIRROR_RECONNECT_KEYS.has("heartbeat"), true);
     assert.equal(MIRROR_RECONNECT_KEYS.has("busy"), true);
-    // 桌面停止/吊销(4007)、凭据失效(4002)、房间关闭(4004/4005/4006)不重连:
-    // 重连必然失败且白耗 §3.1 失败计数
+    // 桌面停止/吊销(4007)、主动断开(4009)、同设备新连接顶替(4008 replaced)、凭据失效(4002)、房间关闭(4004/4005/4006)不自动重连
     assert.equal(MIRROR_RECONNECT_KEYS.has("stopped"), false);
+    assert.equal(MIRROR_RECONNECT_KEYS.has("disconnected"), false);
+    assert.equal(MIRROR_RECONNECT_KEYS.has("replaced"), false);
     assert.equal(MIRROR_RECONNECT_KEYS.has("auth"), false);
     assert.equal(MIRROR_RECONNECT_KEYS.has("room-missing"), false);
     assert.equal(MIRROR_RECONNECT_KEYS.has("expired"), false);
@@ -96,6 +97,8 @@ describe("mirrorReconnect policy", () => {
     assert.equal(DATA_SOCKET_RETRY_KEYS.has("heartbeat"), true);
     assert.equal(DATA_SOCKET_RETRY_KEYS.has("auth"), false);
     assert.equal(DATA_SOCKET_RETRY_KEYS.has("stopped"), false);
+    assert.equal(DATA_SOCKET_RETRY_KEYS.has("disconnected"), false);
+    assert.equal(DATA_SOCKET_RETRY_KEYS.has("replaced"), false);
     assert.ok(DATA_SOCKET_RETRY_DEADLINE_MS >= 75_000);
   });
 

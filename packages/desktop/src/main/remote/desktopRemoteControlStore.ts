@@ -4,6 +4,7 @@
  * 与 packages/ui/src/root/useRemoteWorkspaceHistory.ts 的 credentialService 是同一存储契约。 */
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
+  REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
   remoteControlPersistedDeviceSchema,
   REMOTE_CONTROL_MAX_PERSISTED_DEVICES,
   DEFAULT_REMOTE_CONTROL_PAIRING_TTL_MS,
@@ -49,6 +50,7 @@ const remoteControlPersistedConfigSchema = z
     pairingTtlMs: z.number().int().positive().default(DEFAULT_REMOTE_CONTROL_PAIRING_TTL_MS),
     allowNewDevices: z.boolean().default(true),
     idleDisconnectMs: z.number().int().nonnegative().default(0),
+    desktopName: z.string().max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH).optional(),
   })
   .strict();
 type RemoteControlPersistedConfig = z.infer<typeof remoteControlPersistedConfigSchema>;

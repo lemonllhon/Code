@@ -8,6 +8,7 @@ import enUS from "@/shared/i18n/locales/en-US.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import { resolveSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
 import { RemoteControlSettingsSection } from "./RemoteControlSettingsSection.js";
+import { RemoteControlDevicesPanel } from "./RemoteControlDevicesPanel.js";
 import { RemotePairingPanel } from "./RemotePairingPanel.js";
 import {
   buildRemotePairingMirrorTarget,
@@ -112,16 +113,22 @@ test("平台能力缺失时渲染 desktopOnly 提示，不渲染任何控件", (
   assert.doesNotMatch(markup, /remote-control-enabled-switch/);
 });
 
-test("默认域名允许粘贴可选 Key，自建入口与安全隐私仍可见", () => {
+test("设置页分三标签页展示，默认域名允许粘贴可选 Key，含本机名称与隐私说明", () => {
   const markup = renderSection(bridgePlatformStub);
-  // 启用开关 + Worker 域名 + 接入 Key + 测试连接。
+  // 顶部状态头栏 + 三标签页（设备与配对 / 服务配置 / 安全策略）。
+  assert.match(markup, /data-testid="remote-control-status-header"/);
+  assert.match(markup, /data-testid="remote-control-tabs"/);
+  assert.match(markup, /data-testid="remote-control-tab-devices"/);
+  assert.match(markup, /data-testid="remote-control-tab-service"/);
+  assert.match(markup, /data-testid="remote-control-tab-security"/);
+  // 启用开关 + 本机显示名称 + Worker 域名 + 接入 Key + 测试连接。
   assert.match(markup, /data-testid="remote-control-enabled-switch"/);
+  assert.match(markup, /data-testid="remote-control-desktop-name"/);
   assert.match(markup, /data-testid="remote-control-worker-base-url"/);
   assert.match(markup, /data-testid="remote-control-access-key"/);
   assert.match(markup, /data-testid="remote-control-access-key-state"/);
   assert.match(markup, /data-testid="remote-control-test-connection"/);
   // 已授权设备区处于加载态；隐私说明如实标注无端到端加密。
-  // （renderToStaticMarkup 不执行 effect，devicesLoading 保持初始 true，空态在交互后才可达。）
   assert.match(markup, /data-testid="remote-control-allow-new-devices"/);
   assert.match(markup, /正在读取已授权设备/);
   assert.match(markup, /未做端到端加密/);
@@ -133,9 +140,75 @@ test("默认域名允许粘贴可选 Key，自建入口与安全隐私仍可见"
   )?.[0];
   assert.ok(accessKeyInput);
   assert.doesNotMatch(accessKeyInput, /disabled=""/);
-  // 手机配对已独立为 MobileRemoteControlPanel（侧栏 footer 弹框），设置段不再渲染配对 UI。
-  assert.doesNotMatch(markup, /data-testid="remote-control-pairing-panel"/);
-  assert.doesNotMatch(markup, /在这里生成二维码/);
+});
+
+test("设备与配对标签页展示在线/离线状态、客户端形态、重命名与单设备断开按钮", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <RemoteControlDevicesPanel
+        enabled
+        canStart
+        noMirrorTargetHint=""
+        pairing={{
+          state: "bridged",
+          roomId: "room-1",
+          multiDevice: true,
+          connections: [
+            {
+              deviceId: "dev-1",
+              deviceName: "我的小米14",
+              clientKind: "llink",
+              connected: true,
+              connectedAt: 1_700_000_000_000,
+            },
+          ],
+        }}
+        pairingUrl={null}
+        startingPairing={false}
+        stoppingPairing={false}
+        devices={[
+          {
+            deviceId: "dev-1",
+            deviceName: "我的小米14",
+            clientKind: "llink",
+            grantedAt: 1_700_000_000_000,
+            lastSeenAt: 1_700_000_001_000,
+            status: "online",
+            connectedAt: 1_700_000_000_000,
+          },
+          {
+            deviceId: "dev-2",
+            deviceName: "iPhone · Safari",
+            clientKind: "mobile-browser",
+            grantedAt: 1_700_000_000_000,
+            lastSeenAt: 1_700_000_000_500,
+            status: "offline",
+            connectedAt: null,
+          },
+        ]}
+        devicesLoading={false}
+        deviceActionPendingId={null}
+        canRenameDevice
+        canDisconnectDevice
+        onStartPairing={async () => {}}
+        onStopPairing={async () => {}}
+        onDecidePairing={async () => {}}
+        onRefreshDevices={async () => {}}
+        onRenameDevice={async () => ({ success: true })}
+        onDisconnectDevice={async () => {}}
+        onRevokeDevice={async () => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /data-testid="remote-control-devices-online-count"/);
+  assert.match(markup, /1 台在线/);
+  assert.match(markup, /我的小米14/);
+  assert.match(markup, /LLink 客户端/);
+  assert.match(markup, /手机浏览器/);
+  assert.match(markup, /data-testid="remote-control-device-rename-dev-1"/);
+  assert.match(markup, /data-testid="remote-control-device-disconnect-dev-1"/);
+  assert.doesNotMatch(markup, /data-testid="remote-control-device-disconnect-dev-2"/);
+  assert.match(markup, /data-testid="remote-control-pairing-panel"/);
 });
 
 test("配对面板按 Main 推送的状态投影：等待/裁决/已就绪", () => {

@@ -7,20 +7,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   buildRemotePairingUrl,
-  DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
   isDefaultRemoteControlWorkerBaseUrl,
   HostMessageTypes,
   normalizeRemoteControlWorkerBaseUrl,
   PlatformChannels,
   remoteControlConfigSchema,
-  remotePairingStatePushSchema,
+  type RemoteControlClientKind,
   type RemoteControlConfig,
   type RemoteControlConfigSetRequest,
   type RemoteControlConfigSetResult,
   type RemoteControlConfigSnapshot,
+  type RemoteControlPersistedDevice,
   type RemoteControlTestResult,
   type RemoteControlDevice,
-  type RemoteDevicesRefreshResult,
   type RemotePairingDecideRequest,
   type RemotePairingMirrorTarget,
   type RemotePairingStartRequest,
@@ -33,6 +32,7 @@ import {
 } from "./desktopRemoteControlFramePump.js";
 import {
   createRemoteControlTunnelSession,
+  readDefaultDesktopName,
   type RemoteControlTunnelSession,
 } from "./desktopRemoteControlTunnel.js";
 import {
@@ -40,6 +40,15 @@ import {
   type RemoteControlCredentialService,
   type RemoteControlStore,
 } from "./desktopRemoteControlStore.js";
+import {
+  buildRemoteControlConfigSnapshot,
+  buildRemotePairingStatePush,
+  projectRemoteControlDevices,
+  releasePartialRemoteAttachment,
+  resolveRemoteControlConfigPatch,
+  testRemoteControlWorkerConnection,
+} from "./desktopRemoteControlProjection.js";
+import { createRemoteControlDeviceActions } from "./desktopRemoteControlDeviceActions.js";
 
 /** pairing.requested 的桌面侧裁决窗口;超时只撤面板 pending 态,Worker 侧自带配对超时。 */
 const PAIRING_DECISION_TIMEOUT_MS = 120_000;
@@ -115,6 +124,7 @@ interface ActivePairingSession {
 interface PendingPairingRequest {
   requestId: string;
   deviceName: string;
+  clientKind?: RemoteControlClientKind;
   ua: string;
   deadlineAt: number;
 }
@@ -122,7 +132,9 @@ interface PendingPairingRequest {
 interface ActiveBridge {
   deviceId: string;
   deviceName: string;
+  clientKind?: RemoteControlClientKind;
   connected: boolean;
+  connectedAt: number | null;
   attachmentId: string;
   port: RemoteControlAttachmentPort;
   process: RemoteControlAttachmentHostProcess;
@@ -141,6 +153,10 @@ export function createRemoteControlController(options: RemoteControlControllerOp
   const bridges = new Map<string, ActiveBridge>();
   const pendingRequests = new Map<string, PendingPairingRequest>();
   const pendingTimers = new Map<string, NodeJS.Timeout>();
+  /** 审批时用户指定的自定义别名（兼容旧 Worker 未回显 pairing.accept.deviceName 的场景）。 */
+  const pendingCustomNames = new Map<string, string>();
+  /** 已授权设备的内存镜像：供实时状态广播与 bridge.open 名称权威合并使用，唯一持久来源仍是 store。 */
+  let cachedDevices: RemoteControlPersistedDevice[] = [];
   let pendingRequest: PendingPairingRequest | null = null;
   let pendingRequestTimer: NodeJS.Timeout | null = null;
   let idleDisconnectTimer: NodeJS.Timeout | null = null;
@@ -164,41 +180,24 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     return clientIdPromise;
   }
 
+  function projectDevices(
+    persisted: RemoteControlPersistedDevice[] = cachedDevices,
+  ): RemoteControlDevice[] {
+    return projectRemoteControlDevices(persisted, bridges);
+  }
+
   function pushState(state: RemotePairingStatePush): void {
-    if (session?.multiDevice && !["stopped", "error"].includes(state.state)) {
-      const pendingDevices = [...pendingRequests.values()].map(({ requestId, deviceName, ua }) => ({
-        requestId,
-        deviceName,
-        ua,
-      }));
-      const connections = [...bridges.values()].map(({ deviceId, deviceName, connected }) => ({
-        deviceId,
-        deviceName,
-        connected,
-      }));
-      state = {
-        ...state,
-        roomId: session.roomId,
-        expiresAt: session.expiresAt,
-        multiDevice: true,
-        pendingDevices,
-        pendingDevice: pendingDevices[0],
-        connections,
-        state: connections.some((device) => device.connected)
-          ? "bridged"
-          : pendingDevices.length
-            ? "pairing"
-            : connections.length
-              ? "reconnecting"
-              : "waiting",
-      };
-    } else if (session) state = { ...state, multiDevice: false };
-    const validated = remotePairingStatePushSchema.parse(state);
+    const validated = buildRemotePairingStatePush({
+      state,
+      session,
+      cachedDevices,
+      bridges,
+      pendingRequests,
+    });
     lastPairingStatePush = validated;
     try {
       options.broadcast(PlatformChannels.RemotePairingState, validated);
     } catch (error) {
-      // 状态推送是旁路;广播失败不影响隧道/attachment 生命周期。
       options.logger.warn("[remote-control] push pairing state failed:", error);
     }
   }
@@ -264,39 +263,30 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       armIdleDisconnectTimer(activeIdleDisconnectMs);
   }
 
-  async function persistDevice(entry: {
-    deviceId: string;
-    deviceName: string;
-    credHash: string;
-    grantedAt: number;
-  }): Promise<void> {
-    try {
-      await store.updateDevices(
-        (devices) => [
-          ...devices.filter((device) => device.deviceId !== entry.deviceId),
-          { ...entry, lastSeenAt: entry.grantedAt },
-        ],
-        [...bridges.keys()],
-      );
-    } catch (error) {
-      // 设备持久化失败只影响"免二次确认重连",不能回滚已建立的桥。
-      options.logger.warn("[remote-control] persist paired device failed:", error);
-    }
-  }
-
-  async function touchDeviceLastSeen(deviceId: string): Promise<void> {
-    try {
-      await store.updateDevices(
-        (devices) =>
-          devices.map((device) =>
-            device.deviceId === deviceId ? { ...device, lastSeenAt: now() } : device,
-          ),
-        [...bridges.keys()],
-      );
-    } catch (error) {
-      options.logger.warn("[remote-control] touch device lastSeenAt failed:", error);
-    }
-  }
+  const deviceActions = createRemoteControlDeviceActions({
+    store,
+    logger: options.logger,
+    now,
+    getCachedDevices: () => cachedDevices,
+    setCachedDevices: (devices) => {
+      cachedDevices = devices;
+    },
+    projectDevices,
+    getBridge: (deviceId) => bridges.get(deviceId),
+    getBridgeDeviceIds: () => [...bridges.keys()],
+    getSession: () => session,
+    getLastPairingStatePush: () => lastPairingStatePush,
+    teardownBridge,
+    pushState,
+  });
+  const {
+    persistDevice,
+    touchDeviceLastSeen,
+    refreshDevices,
+    renameDevice,
+    disconnectDevice,
+    revokeDevice,
+  } = deviceActions;
 
   async function stopPairingInternal(
     reason: string,
@@ -306,6 +296,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     clearPendingRequestTimer();
     pendingRequest = null;
     pendingRequests.clear();
+    pendingCustomNames.clear();
     // teardownBridge 会按 activeIdleDisconnectMs 重新布防空闲定时器;
     // 必须在其之后再清除并复位时长,避免刚终止的会话留下存活定时器。
     teardownBridge(reason);
@@ -360,6 +351,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     }
 
     const devices = await store.loadDevices();
+    cachedDevices = devices;
     const recovery = await store.loadRecovery();
     if (!isCurrentOperation()) return superseded();
     const reusable =
@@ -427,11 +419,13 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         ttlMs: persistedConfig.pairingTtlMs,
         multiDevice: true,
         persistentRoom: true,
+        desktopName: persistedConfig.desktopName,
         retryInitialRegistration: restoreOnly,
         devices: devices.map((device) => ({
           deviceId: device.deviceId,
           credHash: device.credHash,
           deviceName: device.deviceName,
+          ...(device.clientKind ? { clientKind: device.clientKind } : {}),
         })),
       },
       {
@@ -518,6 +512,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
           pendingRequest = {
             requestId: frame.requestId,
             deviceName: frame.deviceName,
+            ...(frame.clientKind ? { clientKind: frame.clientKind } : {}),
             ua: frame.ua,
             deadlineAt: now() + PAIRING_DECISION_TIMEOUT_MS,
           };
@@ -537,26 +532,40 @@ export function createRemoteControlController(options: RemoteControlControllerOp
             pendingDevice: {
               requestId: frame.requestId,
               deviceName: frame.deviceName,
+              ...(frame.clientKind ? { clientKind: frame.clientKind } : {}),
               ua: frame.ua,
             },
           });
         },
         onPairingAccepted: (frame) => {
           if (session?.generation !== generation) return;
+          const pendingSnapshot = pendingRequests.get(frame.requestId);
           pendingRequests.delete(frame.requestId);
+          const customName = pendingCustomNames.get(frame.requestId);
+          pendingCustomNames.delete(frame.requestId);
           const timer = pendingTimers.get(frame.requestId);
           if (timer) clearTimeout(timer);
           pendingTimers.delete(frame.requestId);
+          const resolvedName = customName || frame.deviceName;
+          const resolvedClientKind = frame.clientKind ?? pendingSnapshot?.clientKind;
           void persistDevice({
             deviceId: frame.deviceId,
-            deviceName: frame.deviceName,
+            deviceName: resolvedName,
+            clientKind: resolvedClientKind,
             credHash: frame.credHash,
             grantedAt: frame.grantedAt,
           });
+          if (customName && customName !== frame.deviceName) {
+            tunnel.renameDevice?.(frame.deviceId, customName);
+          }
+          if (session?.multiDevice) {
+            pushState({ state: "waiting", roomId });
+          }
         },
         onPairingCancelled: (frame) => {
           if (session?.generation !== generation || frame.roomId !== roomId) return;
           pendingRequests.delete(frame.requestId);
+          pendingCustomNames.delete(frame.requestId);
           const timer = pendingTimers.get(frame.requestId);
           if (timer) clearTimeout(timer);
           pendingTimers.delete(frame.requestId);
@@ -570,6 +579,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
             frame.resumed,
             frame.connected ?? true,
             frame.deviceName ?? "",
+            frame.clientKind,
           );
         },
         onBridgeDetached: (frame) => {
@@ -583,7 +593,9 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         },
         onPeerDisconnected: (frame) => {
           if (session?.generation !== generation || !bridges.has(frame.deviceId)) return;
-          bridges.get(frame.deviceId)!.connected = false;
+          const active = bridges.get(frame.deviceId)!;
+          active.connected = false;
+          active.connectedAt = null;
           if (![...bridges.values()].some((bridge) => bridge.connected))
             armIdleDisconnectTimer(activeIdleDisconnectMs);
           // 手机 60s 重连宽限内保持 attachment,由 v4 replayable 订阅缓冲补齐断口(§3.3)。
@@ -636,7 +648,10 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         onTransportSuspended: (info) => {
           if (session?.generation !== generation) return;
           if (session.multiDevice) {
-            for (const bridge of bridges.values()) bridge.connected = false;
+            for (const bridge of bridges.values()) {
+              bridge.connected = false;
+              bridge.connectedAt = null;
+            }
             pushState({ state: "reconnecting", roomId });
           }
           // host socket 闪断:DO 保留房间/桥 30s,帧泵自然静默,重连成功后恢复(§3.3)。
@@ -712,14 +727,21 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     resumed: boolean,
     connected = true,
     deviceName = "",
+    clientKind?: RemoteControlClientKind,
   ): void {
     const current = session;
     if (!current || disposed || current.roomId !== roomId) return;
+    const persisted = cachedDevices.find((device) => device.deviceId === deviceId);
+    const resolvedName = persisted?.deviceName || deviceName;
+    const resolvedClientKind = clientKind ?? persisted?.clientKind;
     const bridge = bridges.get(deviceId);
     if (bridge) {
       // 同设备复用 attachment；浏览器 reload 后显式重发 Initialize，避免永久排队。
       bridge.connected = connected;
-      if (deviceName) bridge.deviceName = deviceName;
+      bridge.connectedAt = connected ? (bridge.connectedAt ?? now()) : null;
+      // 桌面持久化名称优先于 Worker 旧元数据，防止重连后覆盖用户已保存的别名。
+      if (resolvedName) bridge.deviceName = resolvedName;
+      if (resolvedClientKind) bridge.clientKind = resolvedClientKind;
       clearIdleDisconnectTimer();
       void touchDeviceLastSeen(deviceId);
       try {
@@ -779,7 +801,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
               clientMode: "web-remote-replayable",
             });
       partialAttachment = attached;
-      const closeBridge = (code: number, reason: string): void => {
+      const closeBridge = (code: 4003 | 1013 | 4009, reason: string): void => {
         if (session !== current || bridges.get(deviceId)?.port !== attached.port) return;
         if (code === 1013) {
           // 残帧必须随 transport 丢弃；兼容旧 Worker 也走可恢复关桥，保留房间与监听意图。
@@ -793,7 +815,8 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       const pump = createRemoteControlFramePump({
         ws: {
           sendBinary: (data) => current.tunnel.sendBridgeBinary(data, deviceId),
-          close: closeBridge,
+          close: (code, reason) =>
+            closeBridge(code === 1013 ? 1013 : code === 4009 ? 4009 : 4003, reason),
         },
         port: { postMessage: (data) => attached.port.postMessage(data) },
         setTransportPaused: (paused) => {
@@ -829,8 +852,10 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       });
       bridges.set(deviceId, {
         deviceId,
-        deviceName,
+        deviceName: resolvedName,
+        ...(resolvedClientKind ? { clientKind: resolvedClientKind } : {}),
         connected,
+        connectedAt: connected ? now() : null,
         attachmentId: attached.attachmentId,
         port: attached.port,
         process: attached.process,
@@ -849,22 +874,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       pushState({ state: "bridged", roomId: current.roomId });
     } catch (error) {
       if (bridges.has(deviceId)) teardownBridge("attach-start-failed", deviceId);
-      else if (partialAttachment) {
-        // attach 成功但端口启动失败时仍需释放，不能遗留未登记的 Host attachment。
-        try {
-          partialAttachment.process.postMessage({
-            type: HostMessageTypes.DetachServicePort,
-            attachmentId: partialAttachment.attachmentId,
-          });
-        } catch {
-          /* Host 已退出 */
-        }
-        try {
-          partialAttachment.port.close();
-        } catch {
-          /* 端口已关闭 */
-        }
-      }
+      else if (partialAttachment) releasePartialRemoteAttachment(partialAttachment);
       // 四类 fail-closed code 原样映射到 UI(PROTOCOL.md §6.2)。
       const code = (error as { code?: string }).code;
       const normalized = code ?? "ATTACH_FAILED";
@@ -885,12 +895,16 @@ export function createRemoteControlController(options: RemoteControlControllerOp
   async function decidePairing(request: RemotePairingDecideRequest): Promise<void> {
     const current = session;
     if (!current) return;
+    const customName = request.deviceName?.trim() || undefined;
     if (current.multiDevice) {
       if (!pendingRequests.delete(request.requestId)) return;
       const timer = pendingTimers.get(request.requestId);
       if (timer) clearTimeout(timer);
       pendingTimers.delete(request.requestId);
-      current.tunnel.decide(request.requestId, request.accept);
+      if (request.accept && customName) {
+        pendingCustomNames.set(request.requestId, customName);
+      }
+      current.tunnel.decide(request.requestId, request.accept, undefined, customName);
       pushState({ state: "waiting", roomId: current.roomId });
       return;
     }
@@ -899,7 +913,10 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     pendingRequest = null;
     pendingRequests.clear();
     clearPendingRequestTimer();
-    current.tunnel.decide(request.requestId, request.accept);
+    if (request.accept && customName) {
+      pendingCustomNames.set(request.requestId, customName);
+    }
+    current.tunnel.decide(request.requestId, request.accept, undefined, customName);
     if (request.accept) {
       // accept 后等 Worker 的 bridge.open;面板保持 pairing 态。
       pushState({ state: "pairing", roomId: current.roomId });
@@ -918,34 +935,8 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     }
   }
 
-  async function refreshDevices(): Promise<RemoteDevicesRefreshResult> {
-    const devices = await store.loadDevices();
-    return {
-      devices: devices.map(
-        (device): RemoteControlDevice => ({
-          deviceId: device.deviceId,
-          deviceName: device.deviceName,
-          grantedAt: device.grantedAt,
-          lastSeenAt: device.lastSeenAt,
-        }),
-      ),
-    };
-  }
-
-  async function revokeDevice(deviceId: string): Promise<void> {
-    await store.updateDevices(
-      (devices) => devices.filter((device) => device.deviceId !== deviceId),
-      [...bridges.keys()],
-    );
-    teardownBridge("device-revoked", deviceId);
-    session?.tunnel.revokeDevice(deviceId);
-    if (session?.multiDevice) pushState({ state: "waiting", roomId: session.roomId });
-    options.logger.info("[remote-control] device revoked", { deviceId });
-  }
-
   async function getConfig(): Promise<RemoteControlConfig> {
-    const persisted = await store.loadConfig();
-    const accessKey = await store.loadAccessKey();
+    const [persisted, accessKey] = await Promise.all([store.loadConfig(), store.loadAccessKey()]);
     return remoteControlConfigSchema.parse({
       enabled: persisted.enabled,
       workerBaseUrl: persisted.workerBaseUrl,
@@ -953,98 +944,75 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       pairingTtlMs: persisted.pairingTtlMs,
       allowNewDevices: persisted.allowNewDevices,
       idleDisconnectMs: persisted.idleDisconnectMs,
+      ...(persisted.desktopName ? { desktopName: persisted.desktopName } : {}),
     });
   }
 
   async function getConfigSnapshot(): Promise<RemoteControlConfigSnapshot> {
-    const config = await getConfig();
-    // waiting 态的 capability 尚未消费(§2.2),快照附带配对链接以恢复二维码/复制;
-    // 其余状态 capability 已作废,链接置空,重挂载面板走"刷新二维码"。
-    const pairingUrl =
-      session &&
-      (session.multiDevice
-        ? session.expiresAt !== null && session.expiresAt > now()
-        : lastPairingStatePush?.state === "waiting")
-        ? buildRemotePairingUrl({
-            workerBaseUrl: config.workerBaseUrl,
-            roomId: session.roomId,
-            capability: session.capability,
-          })
-        : null;
-    return { ...config, pairing: lastPairingStatePush, pairingUrl };
+    const [persistedConfig, accessKey, persistedDevices] = await Promise.all([
+      store.loadConfig(),
+      store.loadAccessKey(),
+      store.loadDevices(),
+    ]);
+    cachedDevices = persistedDevices;
+    return buildRemoteControlConfigSnapshot({
+      persistedConfig,
+      hasAccessKey: accessKey !== null,
+      defaultDesktopName: readDefaultDesktopName(),
+      devices: projectDevices(persistedDevices),
+      session,
+      lastPairingStatePush,
+      now: now(),
+    });
   }
 
   /** 「测试连接」:Main 持接入 Key 调 Worker `POST /api/health`(§1),Renderer 不自行直连。 */
   async function testConnection(): Promise<RemoteControlTestResult> {
-    const config = await getConfig();
-    if (!config.enabled) return { success: false, error: "DISABLED" };
-    const base = normalizeRemoteControlWorkerBaseUrl(config.workerBaseUrl);
-    if (!base) return { success: false, error: "WORKER_BASE_URL_INVALID" };
-    const managedService = isDefaultRemoteControlWorkerBaseUrl(base);
-    // 与 host 隧道共用同一凭据规则，避免“保存成功但测试连接未携带”的分叉行为。
-    const accessKey = await store.loadAccessKey();
-    if (!managedService && !accessKey) return { success: false, error: "ACCESS_KEY_MISSING" };
-    const clientId = await loadOrCreateClientId();
-    const startedAt = now();
-    try {
-      const fetchHealth = options.fetchHealth ?? ((url, init) => fetch(url, init));
-      const response = await fetchHealth(`${base}/api/health`, {
-        method: "POST",
-        headers: {
-          "x-lcode-client-id": clientId,
-          ...(accessKey ? { "x-lcode-remote-access-key": accessKey } : {}),
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-      const latencyMs = Math.max(0, now() - startedAt);
-      if (response.ok) return { success: true, latencyMs };
-      if (response.status === 401) {
-        // 401 同时覆盖"Key 不对"与"Worker 侧 secret 未配置",提示需两端核对
-        return { success: false, error: "AUTH_REJECTED", latencyMs };
-      }
-      return { success: false, error: `HTTP_${response.status}`, latencyMs };
-    } catch (error) {
-      return {
-        success: false,
-        error: `NETWORK:${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
+    const [config, accessKey, clientId] = await Promise.all([
+      getConfig(),
+      store.loadAccessKey(),
+      loadOrCreateClientId(),
+    ]);
+    return testRemoteControlWorkerConnection({
+      config,
+      accessKey,
+      clientId,
+      now,
+      fetchHealth: options.fetchHealth,
+    });
   }
 
   async function setConfig(
     request: RemoteControlConfigSetRequest,
   ): Promise<RemoteControlConfigSetResult> {
     const persisted = await store.loadConfig();
-    let requestedWorkerBaseUrl: string | undefined;
-    if (request.workerBaseUrl !== undefined) {
-      requestedWorkerBaseUrl = request.workerBaseUrl.trim()
-        ? (normalizeRemoteControlWorkerBaseUrl(request.workerBaseUrl) ?? undefined)
-        : DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL;
-      if (!requestedWorkerBaseUrl) {
-        return { success: false, error: "WORKER_BASE_URL_INVALID" };
-      }
+    const patch = resolveRemoteControlConfigPatch(request, persisted);
+    if (!patch.ok) return { success: false, error: patch.error };
+    if (patch.accessKey !== undefined) {
+      await store.saveAccessKey(patch.accessKey);
     }
-    if (request.accessKey !== undefined) {
-      // 接入 Key 只进凭据集中存储:不落明文配置、不进日志、不回读(§6.3)。
-      // 存前 trim:粘贴时常带入首尾空白/换行,会导致与 Worker secret 恒定时间比较 401。
-      const accessKey = request.accessKey.trim();
-      if (accessKey.length < 32) {
-        return { success: false, error: "ACCESS_KEY_INVALID" };
-      }
-      await store.saveAccessKey(accessKey);
-    }
-    const next = {
-      enabled: request.enabled ?? persisted.enabled,
-      workerBaseUrl: requestedWorkerBaseUrl ?? persisted.workerBaseUrl,
-      pairingTtlMs: request.pairingTtlMs ?? persisted.pairingTtlMs,
-      allowNewDevices: request.allowNewDevices ?? persisted.allowNewDevices,
-      idleDisconnectMs: request.idleDisconnectMs ?? persisted.idleDisconnectMs,
-    };
+    const next = patch.next;
     await store.saveConfig(next);
-    if (session) session.allowNewDevices = next.allowNewDevices;
+    const activeSession = session;
+    if (activeSession) {
+      activeSession.allowNewDevices = next.allowNewDevices;
+      activeIdleDisconnectMs = next.idleDisconnectMs;
+      if (!disposed && ![...bridges.values()].some((bridge) => bridge.connected)) {
+        armIdleDisconnectTimer(activeIdleDisconnectMs);
+      }
+    }
     // 设置禁用后立即断开出站且不再重连(验收 specs/mobile-remote-control-cf-workers.md:88)。
     if (!next.enabled) {
       await stopPairing("remote-control-disabled");
+    } else if (activeSession) {
+      const transportChanged =
+        next.workerBaseUrl !== persisted.workerBaseUrl || request.accessKey !== undefined;
+      if (transportChanged) {
+        // 切换服务地址或更新接入 Key 时重建房间，确保新配置立即生效而非继续连旧 Worker。
+        await startPairing({ target: activeSession.mirrorTarget });
+      } else if (next.desktopName !== persisted.desktopName) {
+        activeSession.tunnel.updateDesktopName?.(next.desktopName);
+      }
     }
     return { success: true };
   }
@@ -1078,6 +1046,8 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     stopPairing,
     decidePairing,
     refreshDevices,
+    renameDevice,
+    disconnectDevice,
     revokeDevice,
     getConfig,
     getConfigSnapshot,
