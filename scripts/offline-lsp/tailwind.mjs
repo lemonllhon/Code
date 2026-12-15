@@ -1,3 +1,4 @@
+import { clean, cssTheme, configTheme, customRule } from "./tailwind-theme.mjs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { __unstable__loadDesignSystem as loadDesignSystem } from "tailwindcss";
@@ -21,6 +22,10 @@ function scope(doc) {
 
 const styles = [
   "style.css",
+  "tailwind.css",
+  "src/styles/tailwind.css",
+  "src/styles/globals.css",
+  "src/assets/css/main.css",
   "styles.css",
   "index.css",
   "app.css",
@@ -37,45 +42,39 @@ const styles = [
 const marker =
   /@import\s+["']tailwindcss(?:\/[^"']+)?["']|@tailwind\s+(?:base|utilities|components)\b/;
 const standard = loadDesignSystem(defaults);
-function clean(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (s) => " ".repeat(s.length));
-}
-function theme(doc) {
-  const locations = new Map();
-  const { rangeAt } = createLineIndex(doc.text);
-  for (const block of clean(doc.text).matchAll(/@theme\b[^{}]*\{([^{}]*)\}/g)) {
-    const start = block.index + block[0].indexOf("{") + 1;
-    for (const token of block[1].matchAll(/(--[\w-]+)\s*:/g)) {
-      const at = start + token.index;
-      locations.set(token[1], { uri: doc.uri, range: rangeAt(at, at + token[1].length) });
-    }
-  }
-  return locations;
-}
 async function project(doc, ctx) {
-  if (/\.(css|vue)$/i.test(doc.uri) && marker.test(clean(doc.text))) return theme(doc);
+  // v3 的 @tailwind 指令只标识入口，实际主题仍来自同包配置。
+  const local = clean(doc.text);
+  if (/\.(css|vue)$/i.test(doc.uri) && /@(?:import\s+["']tailwindcss|config\b|theme\b)/.test(local))
+    return cssTheme(doc, ctx);
+  let legacy = marker.test(local);
   const dir = dirname(fileURLToPath(doc.uri));
   let folder = dir;
   for (let depth = 0; depth < 10; depth++) {
     const read = (name) => readRelative(doc, ctx, relative(dir, join(folder, name)));
     for (const path of styles) {
       const source = await read(path);
-      if (source && marker.test(clean(source.text))) return theme(source);
+      if (!source) continue;
+      const text = clean(source.text);
+      if (/@(?:import\s+["']tailwindcss|config\b)/.test(text)) return cssTheme(source, ctx);
+      legacy ||= marker.test(text);
     }
     for (const ext of ["js", "ts", "mjs", "cjs", "mts", "cts"]) {
-      if (await read("tailwind.config." + ext)) return new Map();
+      const config = await read("tailwind.config." + ext);
+      if (config) return configTheme(config);
     }
     if (!relative(folder, ctx.workspaceRoot) || (await read("package.json"))) break;
     folder = dirname(folder);
   }
-  return null;
+  return legacy ? new Map() : null;
 }
 
 function* groups(doc) {
   const text = clean(doc.text);
   const patterns = [];
-  if (doc.classes) yield* doc.classes;
-  else if (!/\.css$/i.test(doc.uri)) patterns.push(/\sclass(?:Name)?\s*=\s*(["'])([\s\S]*?)\1/g);
+  if (doc.classes) {
+    for (const group of doc.classes) yield group.filter((token) => !token.module);
+  } else if (!/\.css$/i.test(doc.uri)) patterns.push(/\sclass(?:Name)?\s*=\s*(["'])([\s\S]*?)\1/g);
   if (/\.(css|vue)$/i.test(doc.uri)) patterns.push(/@apply(\s+)([^;{}]*)/g);
   for (const pattern of patterns) {
     for (const match of text.matchAll(pattern)) {
@@ -96,18 +95,13 @@ async function resolve(input, pos, ctx) {
     if (!token || token.name.length > 160) continue;
     const locations = await project(doc, ctx);
     if (!locations) return;
-    const name = token.name.split(":").at(-1);
-    const color = /^(bg|text|border)-([\w-]+)$/.exec(name);
-    const key = color && "--color-" + color[2];
-    const location = locations.get(key);
-    let css;
-    if (location) {
-      const property = { bg: "background-color", text: "color", border: "border-color" }[color[1]];
-      css = property + ": var(" + key + ");";
-    } else {
-      [css] = (await standard).candidatesToCss([token.name]);
-    }
-    return { css, location, range: rangeAt(token.at, token.at + token.name.length) };
+    const custom = customRule(token.name, locations);
+    const css = custom?.css ?? (await standard).candidatesToCss([token.name])[0];
+    return {
+      css,
+      location: custom?.location,
+      range: rangeAt(token.at, token.at + token.name.length),
+    };
   }
 }
 
@@ -126,7 +120,8 @@ export default {
   async diagnostics(input, ctx) {
     const doc = scope(input);
     const { rangeAt } = createLineIndex(doc.text);
-    if (!(await project(doc, ctx)))
+    const theme = await project(doc, ctx);
+    if (!theme)
       return [
         {
           severity: 3,
@@ -141,11 +136,13 @@ export default {
     let remaining = 2048;
     for (const tokens of groups(doc)) {
       const seen = new Map();
-      for (const { name, at } of tokens) {
+      for (const { name, at, conditional } of tokens) {
+        if (conditional) continue;
         if (--remaining < 0) return issues;
         if (!/^[\w:-]{1,160}$/.test(name)) continue;
         const variant = name.slice(0, name.lastIndexOf(":") + 1);
-        const [css] = system.candidatesToCss([name.slice(variant.length)]);
+        const base = name.slice(variant.length);
+        const css = customRule(base, theme)?.css ?? system.candidatesToCss([base])[0];
         if (!css) continue;
         const properties = [...css.matchAll(/^\s*([a-z][\w-]*):/gm)].map((m) => m[1]).sort();
         if (!properties.length) continue;

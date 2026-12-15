@@ -1,3 +1,5 @@
+import { service } from "./catalog.mjs";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import { parse } from "smol-toml";
 import { createLineIndex } from "../config-lsp/stdio-rpc.mjs";
 
@@ -39,93 +41,35 @@ function fields(doc) {
   }
   return symbols;
 }
-function isTable(value) {
-  return (
-    value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)
-  );
-}
-function cargoIssues(data, doc) {
-  const symbols = fields(doc);
-  const issues = [];
-  function report(section, key, type) {
-    const table = symbols.find((s) => s.name === section);
-    const path = key ? section + "." + key : section;
-    const field =
-      table?.children?.find((s) => s.name === key || s.name.startsWith(key + ".")) ??
-      symbols.find((s) => s.name === path) ??
-      table;
-    issues.push({
-      range: field?.selectionRange ?? createLineIndex(doc.text).rangeAt(0),
-      severity: 1,
-      source: "cargo",
-      message: path + " must be " + type,
-    });
-  }
-  for (const [section, pkg] of [
-    ["package", data.package],
-    ["workspace.package", data.workspace?.package],
-  ]) {
-    if (pkg === undefined) continue;
-    if (!isTable(pkg)) {
-      report(section, "", "a table");
-      continue;
-    }
-    for (const key of [
-      "name",
-      "version",
-      "edition",
-      "rust-version",
-      "license",
-      "description",
-      "repository",
-      "homepage",
-    ]) {
-      const value = pkg[key];
-      if (value === undefined || typeof value === "string") continue;
-      if (section === "package" && key !== "name" && value?.workspace === true) continue;
-      report(section, key, "a string");
+
+// 用等价 JSON 的 AST 路径回查 TOML 键，数组成员回落到所属声明。
+async function validate(doc, data) {
+  const file = TextDocument.create(doc.uri, "json", doc.version, JSON.stringify(data));
+  const tree = service.parseJSONDocument(file);
+  const issues = await service.doValidation(file, tree);
+  if (!issues.length) return [];
+  const positions = new Map();
+  function index(symbols, parent = "") {
+    for (const symbol of symbols) {
+      const key = parent + symbol.name.replace(/["']/g, "").replace(/\s*\.\s*/g, ".");
+      positions.set(key, symbol.selectionRange);
+      if (symbol.children) index(symbol.children, key + ".");
     }
   }
-  for (const section of [
-    "dependencies",
-    "dev-dependencies",
-    "build-dependencies",
-    "workspace.dependencies",
-  ]) {
-    const deps =
-      section === "workspace.dependencies" ? data.workspace?.dependencies : data[section];
-    if (deps === undefined) continue;
-    if (!isTable(deps)) {
-      report(section, "", "a table");
-      continue;
+  index(fields(doc));
+  const first = createLineIndex(doc.text).rangeAt(0);
+  return issues.map((issue) => {
+    const path = [];
+    for (
+      let node = tree.getNodeFromOffset(file.offsetAt(issue.range.start));
+      node;
+      node = node.parent
+    ) {
+      if (node.type === "property") path.unshift(node.keyNode.value);
     }
-    for (const [name, spec] of Object.entries(deps)) {
-      if (typeof spec === "string") continue;
-      if (!isTable(spec)) {
-        report(section, name, "a version string or table");
-        continue;
-      }
-      for (const key of [
-        "version",
-        "path",
-        "git",
-        "package",
-        "branch",
-        "tag",
-        "rev",
-        "workspace",
-        "optional",
-        "default-features",
-      ]) {
-        const type = ["workspace", "optional", "default-features"].includes(key)
-          ? "boolean"
-          : "string";
-        if (key in spec && typeof spec[key] !== type)
-          report(section, name, "a dependency with " + type + " " + key);
-      }
-    }
-  }
-  return issues;
+    while (path.length && !positions.has(path.join("."))) path.pop();
+    return { ...issue, source: "toml", range: positions.get(path.join(".")) ?? first };
+  });
 }
 export default {
   documentSymbols: fields,
@@ -140,6 +84,6 @@ export default {
         { range: rangeAt(offset, offset + 1), severity: 1, source: "toml", message: error.message },
       ];
     }
-    return /\/Cargo\.toml$/i.test(doc.uri) ? cargoIssues(data, doc) : [];
+    return /\/(?:Cargo|pyproject)\.toml$/i.test(doc.uri) ? validate(doc, data) : [];
   },
 };

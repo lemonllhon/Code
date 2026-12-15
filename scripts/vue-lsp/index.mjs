@@ -43,7 +43,12 @@ export async function stageVueServer(root, cliRoot, installed) {
 
 async function bundleVue(root, { directory, packages }) {
   const styleLicenses = await bundleVueStyles(join(directory, "vue-styles.cjs"));
-  for (const module of ["handlers.cjs", "component-contracts.cjs", "vue-source.cjs"])
+  for (const module of [
+    "handlers.cjs",
+    "component-contracts.cjs",
+    "vue-source.cjs",
+    "class-bindings.cjs",
+  ])
     await cp(join(import.meta.dirname, module), join(directory, module));
   // esbuild 工作目录是临时依赖目录，输出必须锚定调用方提供的资源根。
   const file = resolve(root, entry);

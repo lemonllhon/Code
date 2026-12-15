@@ -193,7 +193,14 @@ export async function executeOpenedQuery(
     const brokenGoImport =
       server.projectRootMode === "go" &&
       result.diagnostics?.some((item) => item.code === "BrokenImport");
+    // 样式消费者按导入链有界扫描，不能将命中结果提升为全工作区证据。
+    const styleScan =
+      (operation === "findReferences" || operation === "impact") &&
+      (server.id === "css" ||
+        (server.id === "vue" &&
+          result.locations?.some((item) => /\.(css|scss|less)$/i.test(item.file_path))));
     const workspaceIncomplete =
+      styleScan ||
       brokenGoImport ||
       javaIncomplete ||
       server.workspaceIncompleteOps === "all" ||

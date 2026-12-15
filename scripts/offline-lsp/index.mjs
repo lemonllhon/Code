@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -68,7 +69,7 @@ async function bundle(outfile, entry) {
     // VS Code 语言服务的 UMD 入口会动态 require 相对文件，离线单文件必须解析 ESM 入口。
     mainFields: ["module", "main"],
     format: "cjs",
-    loader: { ".css": "text" },
+    loader: { ".css": "text", ".gz": "base64" },
     metafile: true,
     minify: true,
     outfile,
@@ -93,14 +94,38 @@ export async function stageOfflineServers(root, installed) {
   return installed ? stage(installed) : withVueDependencies(stage);
 }
 
+async function schemaNotice() {
+  const read = (file) => readFile(join(import.meta.dirname, "schemas", file));
+  const manifest = JSON.parse(await read("manifest.json"));
+  const license = (await read("LICENSE")).toString().replaceAll("\r\n", "\n");
+  const catalog = JSON.parse(gunzipSync(await read("catalog.gz")));
+  function verify(name, text, digest) {
+    if (!text || createHash("sha256").update(text).digest("hex") !== digest)
+      throw new Error("Invalid offline schema: " + name);
+  }
+  verify("LICENSE", license, manifest.license);
+  if (Object.keys(catalog).length !== Object.keys(manifest.files).length)
+    throw new Error("Schema catalog mismatch");
+  for (const [name, digest] of Object.entries(manifest.files)) verify(name, catalog[name], digest);
+  return (
+    "\n\nSchemaStore · https://github.com/SchemaStore/schemastore/tree/" +
+    manifest.revision +
+    "/src/schemas/json\n" +
+    Object.keys(catalog).join(", ") +
+    "\n" +
+    license
+  );
+}
 async function bundleOfflineServers(root, vueDirectory) {
+  const schemas = await schemaNotice();
   const servers = [];
   for (const [id, name] of Object.entries(packages)) {
     const outfile = resolve(root, offlineEntries[id]);
     const inputs = await bundle(outfile, {
-      ...(id === "tailwind"
+      ...(["css", "tailwind"].includes(id)
         ? {
             alias: {
+              "@babel/parser": join(vueDirectory, "node_modules/@babel/parser/lib/index.js"),
               "@vue/compiler-dom": join(vueDirectory, "node_modules/@vue/compiler-dom/index.js"),
             },
             define: { "process.env.NODE_ENV": '"production"' },
@@ -110,12 +135,15 @@ async function bundleOfflineServers(root, vueDirectory) {
         resolveDir: import.meta.dirname,
         contents:
           'import handlers from "./' +
-          id +
+          (id === "css" ? "css-entry" : id) +
           '.mjs"; import {startStdioLspServer} from "../config-lsp/stdio-rpc.mjs"; startStdioLspServer(handlers);',
       },
     });
     const { version, license, text } = await notices(inputs, name);
-    await writeFile(join(root, id, "LICENSES.txt"), text);
+    await writeFile(
+      join(root, id, "LICENSES.txt"),
+      text + (id === "json" || id === "toml" ? schemas : ""),
+    );
     servers.push({
       id,
       version,

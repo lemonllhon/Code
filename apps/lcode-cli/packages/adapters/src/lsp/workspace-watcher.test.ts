@@ -564,9 +564,11 @@ test("real gopls invalidates after whole-directory rename and hot-syncs bin/ pac
   await rename(libDir, join(root, "moved"));
   await delay(150);
   const movedDiag = await diag();
-  assert.equal(movedDiag.status, "ok", JSON.stringify(movedDiag));
+  // 目录迁出触发 BrokenImport，导入图已不完整，必须同时保留具体诊断和部分结果标记。
+  assert.equal(movedDiag.status, "partial", JSON.stringify(movedDiag));
+  assert.ok(movedDiag.reasons?.includes("workspace_incomplete"));
   assert.ok(
-    (movedDiag.diagnostics?.length ?? 0) > 0,
+    movedDiag.diagnostics?.some((d) => d.code === "BrokenImport"),
     "renaming lib/ -> moved/ must immediately surface broken import diagnostic",
   );
   const movedHover = await hoverSymbol("Num");
@@ -589,7 +591,7 @@ test("real csharp-ls detects build/ source additions and invalidates after whole
   await Promise.all([
     writeFile(
       join(root, "Program.cs"),
-      "public static class Program { public static int Run() => LibHelper.Value; }\n",
+      "public static class Program { public static int Run() => LibHelper.Value + BuildHelper.Extra; }\n",
     ),
     writeFile(
       join(libDir, "LibHelper.cs"),
@@ -610,17 +612,18 @@ test("real csharp-ls detects build/ source additions and invalidates after whole
       position: { line: 0, character: 0 },
     });
 
-  // Baseline clean
-  assert.equal((await diag()).status, "empty");
+  // Windows 上 Roslyn 读取期间重写 Program.cs 会触发 EBUSY，且会掩盖新增文件是否独立触发了刷新。
+  const beforeBuild = await diag();
+  assert.ok(
+    beforeBuild.diagnostics?.some((d) => d.message.includes("BuildHelper")),
+    JSON.stringify(beforeBuild),
+  );
+  assert.ok(!beforeBuild.diagnostics?.some((d) => d.message.includes("LibHelper")));
 
   // Adding build/Helper.cs must NOT be ignored by watcher
   await writeFile(
     join(buildDir, "Helper.cs"),
     "public static class BuildHelper { public static int Extra => 7; }\n",
-  );
-  await writeFile(
-    join(root, "Program.cs"),
-    "public static class Program { public static int Run() => LibHelper.Value + BuildHelper.Extra; }\n",
   );
   await delay(150);
   const withBuild = await diag();
@@ -634,9 +637,10 @@ test("real csharp-ls detects build/ source additions and invalidates after whole
   const afterMove = await diag();
   assert.equal(afterMove.status, "ok", JSON.stringify(afterMove));
   assert.ok(
-    afterMove.diagnostics?.some((d) => d.code === "CS0103" || d.message.includes("LibHelper")),
+    afterMove.diagnostics?.some((d) => d.code === "CS0103" && d.message.includes("LibHelper")),
     JSON.stringify(afterMove),
   );
+  assert.ok(!afterMove.diagnostics?.some((d) => d.message.includes("BuildHelper")));
 });
 
 test("hasExternalGoReplace detects local replace targets escaping workspaceRoot while allowing in-workspace siblings", async (t) => {

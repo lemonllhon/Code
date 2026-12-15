@@ -29,7 +29,7 @@ test("offline services resolve scoped references and report invalid inputs", asy
     "missing.scss": '@import "./absent.scss";',
     "nested.scss": "$tone: red;\n.a { $tone: blue;\ncolor: $tone; }",
     "child/Cargo.toml":
-      "[package]\nversion.workspace = true\n[dependencies]\nfoo = { workspace=true }",
+      '[package]\nname = "child"\nversion.workspace = true\n[dependencies]\nfoo = { workspace=true }',
     "other/Cargo.toml": "[dependencies]\nfoo=42",
     "page.html": '<div class="grid"></div>',
     "view.jsx": '<div className="flex"/>',

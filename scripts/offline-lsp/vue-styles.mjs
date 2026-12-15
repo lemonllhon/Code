@@ -1,4 +1,11 @@
-import { NodeType } from "vscode-css-languageservice/lib/esm/parser/cssNodes.js";
+import {
+  styleReader,
+  classSelectors,
+  consumers,
+  externalStyles,
+  dependencies,
+  definitions,
+} from "./style-links.mjs";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { parse } from "./css.mjs";
 
@@ -14,15 +21,7 @@ function stylesheet(doc, source, block) {
     end: position(file.offsetAt(range.end)),
   });
   const location = (range) => ({ uri: doc.uri, range: map(range) });
-  const selectors = [];
-  if (!block.module) {
-    tree.accept((node) => {
-      if (node.type === NodeType.ClassSelector && /^\.[\p{L}\p{N}_-]+$/u.test(node.getText())) {
-        selectors.push({ name: node.getText().slice(1), at: block.start + node.offset + 1, block });
-      }
-      return true;
-    });
-  }
+  const selectors = classSelectors(tree, block);
   return {
     block,
     selectors,
@@ -63,11 +62,56 @@ function stylesheet(doc, source, block) {
   };
 }
 
-export function createStyles(doc, sfc) {
+export function createStyles(doc, sfc, vueSource) {
   const source = TextDocument.create(doc.uri, "vue", doc.version, doc.text);
   const sheets = sfc.styles.map((block) => stylesheet(doc, source, block));
   const selectors = sheets.flatMap((sheet) => sheet.selectors);
   const tokens = [...sfc.classes.flat(), ...selectors];
+  const imports = dependencies(sfc);
+  const ctx = { workspaceRoot: process.cwd() };
+  async function classLookup(operation, token) {
+    const same = (item) => item.name === token.name && item.module === token.module;
+    const local = selectors.filter(same);
+    const read = styleReader(ctx);
+    const blocks = await externalStyles(
+      doc,
+      ctx,
+      imports.filter((link) => link.module === token.module),
+      read,
+    );
+    const external = blocks.flatMap((block) => definitions(block, token.name));
+    if (!local.length && !external.length) return operation === "hover" ? null : [];
+    if (operation === "hover") {
+      const lines = local.map(
+        (item) =>
+          "." +
+          item.name +
+          " · " +
+          item.block.language +
+          (item.block.scoped ? " scoped" : "") +
+          " · L" +
+          (range(item).start.line + 1),
+      );
+      for (const loc of external)
+        lines.push(
+          "." +
+            token.name +
+            " · " +
+            loc.uri.split("/").at(-1) +
+            " · L" +
+            (loc.range.start.line + 1),
+        );
+      if (token.conditional) lines.unshift("Conditional class candidate");
+      return { contents: { kind: "plaintext", value: lines.join("\n") }, range: range(token) };
+    }
+    const hits = operation === "definition" ? local : tokens.filter(same);
+    const locations = hits.map((item) => ({ uri: doc.uri, range: range(item) }));
+    if (operation === "references" && external.length) {
+      const targets = new Set(external.map((loc) => loc.uri));
+      locations.push(...(await consumers(doc, ctx, targets, token.name, vueSource, read)));
+    }
+    return [...locations, ...external];
+  }
   function range(token) {
     return {
       start: source.positionAt(token.at),
@@ -83,31 +127,15 @@ export function createStyles(doc, sfc) {
         (item) =>
           item.at - Number(Boolean(item.block)) <= offset && offset < item.at + item.name.length,
       );
-      if (token) {
-        const definitions = selectors.filter((item) => item.name === token.name);
-        if (definitions.length) {
-          if (operation === "hover") {
-            const lines = definitions.map(
-              (item) =>
-                "." +
-                item.name +
-                " · " +
-                item.block.language +
-                (item.block.scoped ? " scoped" : "") +
-                " · L" +
-                (range(item).start.line + 1),
-            );
-            return {
-              contents: { kind: "plaintext", value: lines.join("\n") },
-              range: range(token),
-            };
-          }
-          const hits =
-            operation === "definition"
-              ? definitions
-              : tokens.filter((item) => item.name === token.name);
-          return hits.map((item) => ({ uri: doc.uri, range: range(item) }));
-        }
+      if (token) return classLookup(operation, token);
+      const imported = imports.find(
+        (link) => link.at <= offset && offset < link.at + link.path.length,
+      );
+      if (imported && operation === "definition") {
+        return externalStyles(doc, ctx, [imported]).then(([target]) => {
+          const start = { line: 0, character: 0 };
+          return target ? [{ uri: target.uri, range: { start, end: start } }] : [];
+        });
       }
       const sheet = sheets.find(({ block }) => block.start <= offset && offset < block.end);
       if (!sheet) return undefined;

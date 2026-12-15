@@ -162,12 +162,15 @@ module.exports = function registerHandlers({
       state = {
         root: source.root,
         styles: (cursor) => {
-          if (!source.styles.length) return undefined;
+          if (!source.styles.length && !source.imports.length) return undefined;
           // 脚本和普通模板表达式不需要创建 CSS 语法树。
           if (cursor && !styles) {
             starts ??= ts.computeLineStarts(doc.text);
             const offset = starts[cursor.line] + cursor.character;
             if (
+              !source.imports.some(
+                (item) => offset >= item.at && offset < item.at + item.path.length,
+              ) &&
               !source.styles.some((block) => offset >= block.start && offset < block.end) &&
               !source.classes.some((group) =>
                 group.some((token) => offset >= token.at && offset < token.at + token.name.length),
@@ -175,7 +178,7 @@ module.exports = function registerHandlers({
             )
               return undefined;
           }
-          styles ??= require("./vue-styles.cjs").createStyles(doc, source);
+          styles ??= require("./vue-styles.cjs").createStyles(doc, source, vueSource);
           return styles;
         },
       };
