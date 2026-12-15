@@ -59,6 +59,28 @@ test("framework evidence stays scoped to a complete authorized package manifest"
     ],
   });
   assert.match(JSON.parse(batch).guidance, /update:/);
+  const reactive = formatLspResult({
+    ...base,
+    operation: "documentSymbol",
+    locations: ["vue.computed", "pinia.storeToRefs", "router.onBeforeRouteLeave"].map((name) => ({
+      name,
+      kind: "function",
+      file_path: "Panel.vue",
+      range,
+    })),
+  });
+  assert.match(JSON.parse(reactive).guidance, /unwrapping/);
+  assert.match(JSON.parse(reactive).guidance, /storeToRefs/);
+  assert.match(JSON.parse(reactive).guidance, /redirects/);
+  const generated = formatLspResult({
+    ...base,
+    operation: "goToDefinition",
+    locations: [
+      { file_path: ".nuxt/types/imports.d.ts", range },
+      { file_path: "app/composables/useTag.ts", range },
+    ],
+  });
+  assert.match(JSON.parse(generated).guidance, /generated/);
 });
 
 const point = { line: 1, character: 1 };

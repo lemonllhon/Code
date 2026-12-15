@@ -78,3 +78,32 @@ Read 在完整包清单声明 Pinia、Vue Router、Nuxt 时给出依赖专项检
 随包 Vue 服务在临时工程中返回了 `prop.displayName` 和 `UserCard.bind.display-name` 各自的 UTF-16 坐标。查询时使用返回位置与原文标识符。命名模型同时核对 `model.title`、`UserCard.model.title` 和 `update:title`。普通 script 中的同名调用、原生输入控件事件、动态参数均未计入组件契约。
 
 缺失声明时，诊断包含 pinia、vue-router 和 useRuntimeConfig。增加最小模拟声明并通知工程后，错误清零，三个定义可回到声明文件，路径别名可回到 stores/account.ts。此项验证覆盖 TS 工程加载与变更失效。实际 Nuxt 构建、Pinia 状态传播、路由守卫和真实远端工程仍待应用级验证。
+
+## P2 第二批实施约定
+
+真实工程中 storeToRefs 常经解构读取。文档符号保留对象、数组、重命名及嵌套解构的本地名称与位置。定义查询落在 .nuxt 或 node_modules 时提示核对项目源文件，避免将生成文件当作修改入口。
+
+沿用 documentSymbol 的有界静态候选。支持普通 script 默认导出的 Options API 对象和从 vue 导入的 defineComponent（含别名），提取 props、emits、expose。识别直接导入及别名形式的 Vue 响应式调用、Pinia storeToRefs、Router 组合函数与守卫。保留原变量名与调用点坐标，跳过本地同名函数、动态名称、展开和嵌套作用域。父模板补充字面量属性。所有候选仅供核查，禁止据此自动重命名。
+
+隔离验收使用真实 Pinia 状态与计算属性、内存路由守卫、Nuxt 生成类型和大批组件。通过 ProjectNativeServer 调用已构建 Vue 入口，验证不同远端身份与会话参数和批量结果。测试配置只写入临时目录。远端实机与本机协议回环分别记录。
+
+```mermaid
+sequenceDiagram
+    participant R as 远端调用方
+    participant P as ProjectNativeServer
+    participant M as 目标 LspManager
+    participant V as Vue 桥接
+    R->>P: owner 与 workspace 身份、会话、请求
+    P->>M: 绑定目标目录与身份，按代次准入
+    M->>V: 打开当前版本并查询
+    V-->>M: 原文符号与语义结果
+    M-->>P: 校验来源和失效状态
+    P-->>R: 协议编码结果
+```
+
+### 第二批验证结果
+
+- 在 Windows 临时工程安装 Nuxt 4.2.2、Vue 3.5.26、Pinia 3.0.4、Vue Router 4.6.4、TypeScript 5.9.3。生成 300 个简单 SFC，根 tsconfig 引用 .nuxt/tsconfig.app.json 和 .nuxt/tsconfig.server.json。nuxt prepare 与生产构建通过。组件数量用于观察工程加载，单页业务逻辑只覆盖一个 store 和一个 composable。
+- 实际 Pinia action 让 storeToRefs 取出的 double 从 2 更新到 4。内存 Router 动态注册 cart，beforeEach 在更新前重定向至首页，更新后允许进入 cart。Vue 入口能从模板 inc 定位到 stores/cart.ts，自动导入 useTag 同时定位到生成声明和 composables/useTag.ts。页面诊断仅提示未使用的 router。修复后 documentSymbol 包含解构变量 double，其悬停为 ComputedRef<number>。
+- 最终构建在上述工程冷查文档符号 4846 ms，接着诊断 715 ms，后续定义 34–50 ms、悬停 37–103 ms。与回归并行运行的单次采样，冷查包含工程加载。
+- CLI 构建后，在 apps/lcode-cli 下运行 `node --import tsx --test packages/bootstrap/src/lcode-protocol/project-native-lsp-vue.integration.ts`。同路径、不同 owner 和远程身份的批量请求返回组件属性和悬停信息，目标端收到各自身份和会话。此项覆盖本机协议回环。跨机传输、网络断线恢复和 Dart SDK 仍待有对应环境时验证。

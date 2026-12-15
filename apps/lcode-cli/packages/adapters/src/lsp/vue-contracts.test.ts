@@ -57,6 +57,30 @@ test("Vue document symbols distinguish public contracts, template consumers and 
       "</script>",
     ],
     "Plain.vue": ['<script>function defineProps() {} defineProps(["fake"])</script>'],
+    "Classic.vue": [
+      "<script>",
+      'import { defineComponent as component } from "vue"',
+      'export default component({ props: ["title"], emits: {save: null}, expose: ["focus"] })',
+      "</script>",
+      '<template><user-card display-name="test" ref="card" class="wide" /></template>',
+    ],
+    "Bindings.vue": [
+      '<script setup lang="ts">',
+      'import { computed as derive, ref, reactive, watch } from "vue"',
+      'import { storeToRefs } from "pinia"',
+      'import { useRouter, onBeforeRouteLeave } from "vue-router"',
+      "const count = ref(0), state = reactive({ text: '' })",
+      "const double = derive(() => count.value * 2)",
+      "const { user, count: total } = storeToRefs(store)",
+      "const [first, , { nested: alias }] = values",
+      "const router = useRouter()",
+      "watch(count, update)",
+      "onBeforeRouteLeave(check)",
+      "function computed() {}",
+      "computed()",
+      "function nested() { ref(1) }",
+      "</script>",
+    ],
     "Typed.vue": [
       '<script setup lang="ts">',
       "type Events = { (event: 'accept' | 'cancel'): void }",
@@ -117,6 +141,27 @@ test("Vue document symbols distinguish public contracts, template consumers and 
     "prop.ready",
   ]);
   assert.ok(!(await symbols("Plain.vue")).has("prop.fake"));
+  assert.deepEqual([...(await symbols("Classic.vue")).keys()].sort(), [
+    "emit.save",
+    "expose.focus",
+    "prop.title",
+    "user-card.bind.display-name",
+  ]);
+  const bindings = await symbols("Bindings.vue");
+  assert.deepEqual(bindings.get("user"), { line: 7, character: 9 });
+  assert.deepEqual(bindings.get("total"), { line: 7, character: 22 });
+  assert.ok(bindings.has("first") && bindings.has("alias"));
+  assert.deepEqual(bindings.get("vue.computed"), { line: 6, character: 16 });
+  assert.deepEqual(bindings.get("vue.ref"), { line: 5, character: 15 });
+  for (const name of [
+    "double",
+    "vue.reactive",
+    "vue.watch",
+    "pinia.storeToRefs",
+    "router.useRouter",
+    "router.onBeforeRouteLeave",
+  ])
+    assert.ok(bindings.has(name), name);
 
   // 用最小声明隔离缺依赖与源码类型错误，验证 Nuxt 生成声明和别名被 TS 工程读取。
   const page = [

@@ -10,7 +10,49 @@ const roles = new Map([
   ["defineExpose", "expose"],
 ]);
 
-function scriptContracts(source, offset, record) {
+const frameworkCalls = new Map([
+  [
+    "vue",
+    [
+      "ref",
+      "shallowRef",
+      "reactive",
+      "shallowReactive",
+      "computed",
+      "watch",
+      "watchEffect",
+      "toRef",
+      "toRefs",
+      "defineComponent",
+    ],
+  ],
+  ["pinia", ["storeToRefs", "defineStore"]],
+  ["vue-router", ["useRouter", "useRoute", "onBeforeRouteLeave", "onBeforeRouteUpdate"]],
+]);
+
+// 从导入声明确认来源，避免将同名的业务函数或其他框架的 API 当成 Vue 调用。
+function importedCalls(source) {
+  const calls = new Map();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const moduleName = statement.moduleSpecifier.text;
+    const allowed = frameworkCalls.get(moduleName);
+    for (const specifier of bindings.elements) {
+      const name = (specifier.propertyName ?? specifier.name).text;
+      if (!specifier.isTypeOnly && allowed?.includes(name))
+        calls.set(specifier.name.text, {
+          name,
+          role: moduleName === "vue-router" ? "router" : moduleName,
+        });
+    }
+  }
+  return calls;
+}
+
+function scriptContracts(source, offset, record, setup) {
+  const imports = importedCalls(source);
   const types = new Map();
   for (const statement of source.statements) {
     if (ts.isInterfaceDeclaration(statement)) types.set(statement.name.text, statement.members);
@@ -27,8 +69,45 @@ function scriptContracts(source, offset, record) {
       record(role + "." + (label ?? node.text), role === "emit" ? 24 : 7, start, end);
   }
 
+  function runtimeMembers(role, arg) {
+    if (arg && ts.isArrayLiteralExpression(arg)) {
+      for (const entry of arg.elements) if (ts.isStringLiteralLike(entry)) add(role, entry);
+    } else if (arg && ts.isObjectLiteralExpression(arg)) {
+      for (const property of arg.properties) add(role, property.name);
+    }
+  }
+
+  function options(expression) {
+    if (
+      ts.isCallExpression(expression) &&
+      ts.isIdentifier(expression.expression) &&
+      imports.get(expression.expression.text)?.name === "defineComponent"
+    )
+      expression = expression.arguments[0];
+    if (!expression || !ts.isObjectLiteralExpression(expression)) return;
+    for (const property of expression.properties) {
+      if (!ts.isPropertyAssignment(property)) continue;
+      const key = property.name.text;
+      if (key === "props") runtimeMembers("prop", property.initializer);
+      if (key === "emits") runtimeMembers("emit", property.initializer);
+      if (key === "expose") runtimeMembers("expose", property.initializer);
+    }
+  }
+
   function inspect(call) {
     if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return;
+    const imported = imports.get(call.expression.text);
+    if (imported) {
+      if (imported.name !== "defineComponent")
+        record(
+          imported.role + "." + imported.name,
+          12,
+          offset + call.expression.getStart(source),
+          offset + call.expression.end,
+        );
+      return;
+    }
+    if (!setup) return;
     if (call.expression.text === "withDefaults") {
       call = call.arguments[0];
       if (
@@ -47,11 +126,7 @@ function scriptContracts(source, offset, record) {
       else if (ts.isStringLiteralLike(arg)) add(role, arg);
       return;
     }
-    if (arg && ts.isArrayLiteralExpression(arg)) {
-      for (const entry of arg.elements) if (ts.isStringLiteralLike(entry)) add(role, entry);
-    } else if (arg && ts.isObjectLiteralExpression(arg)) {
-      for (const property of arg.properties) add(role, property.name);
-    }
+    runtimeMembers(role, arg);
     const type = call.typeArguments?.[0];
     if (!type) return;
     const members = ts.isTypeLiteralNode(type)
@@ -71,6 +146,8 @@ function scriptContracts(source, offset, record) {
     }
   }
   for (const statement of source.statements) {
+    if (!setup && ts.isExportAssignment(statement) && !statement.isExportEquals)
+      options(statement.expression);
     if (ts.isExpressionStatement(statement)) inspect(statement.expression);
     if (ts.isVariableStatement(statement))
       for (const declaration of statement.declarationList.declarations)
@@ -84,6 +161,14 @@ function templateBindings(template, record) {
     if (node.type !== NodeTypes.ELEMENT) return;
     const component = node.tagType === ElementTypes.COMPONENT ? node.tag : undefined;
     for (const directive of node.props) {
+      if (
+        component &&
+        directive.type === NodeTypes.ATTRIBUTE &&
+        !["key", "ref", "class", "style", "is", "slot"].includes(directive.name)
+      ) {
+        const start = directive.loc.start.offset;
+        record(component + ".bind." + directive.name, 7, start, start + directive.name.length);
+      }
       if (directive.type !== NodeTypes.DIRECTIVE) continue;
       const { name, arg } = directive;
       const owner =

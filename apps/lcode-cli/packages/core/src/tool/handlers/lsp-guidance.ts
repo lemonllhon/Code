@@ -70,11 +70,34 @@ export function judgmentGuidance(value: LspToolResult) {
       hints.add(
         "Check Vue script and template, parent props/emits, slots, v-model, kebab-case and dynamic registrations. Verify Nuxt auto-imports and aliases against config. Use impact then scan affected files in groups of up to 20.",
       );
-      if (op === "documentSymbol")
+      if (op === "documentSymbol") {
+        const calls = item.locations?.filter(
+          (location) => /\.vue$/i.test(location.file_path) && location.kind === "function",
+        );
+        if (calls?.some((call) => call.name?.startsWith("vue.")))
+          hints.add(
+            "Trace ref unwrapping in templates, computed inputs and watcher side effects before editing state.",
+          );
+        if (calls?.some((call) => call.name?.startsWith("pinia.")))
+          hints.add(
+            "Follow storeToRefs back to store state and getters. Check actions separately.",
+          );
+        if (calls?.some((call) => call.name?.startsWith("router.")))
+          hints.add("Check named route registration, guard redirects and cancelled navigation.");
         hints.add(
           "Vue contract and binding labels are static candidates. Use source coordinates, not qualified labels, for lookup. Match v-model to its prop and update:<name> event. Check exposed methods via template refs and scoped slots at the parent. Verify imported types and spreads separately.",
         );
+      }
     }
+    if (
+      (op === "goToDefinition" || op === "goToTypeDefinition") &&
+      item.locations?.some(({ file_path }) =>
+        /(?:^|[\\/])(?:\.nuxt|node_modules)[\\/]/i.test(file_path),
+      )
+    )
+      hints.add(
+        "Definitions include generated or dependency files. Trace imports and aliases to project source before editing.",
+      );
     const reasons = item.reasons ?? [];
     if (reasons.includes("unsupported")) unavailable.add(op);
     if (reasons.includes("scope_filtered"))

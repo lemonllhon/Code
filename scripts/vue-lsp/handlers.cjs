@@ -124,9 +124,19 @@ module.exports = function registerHandlers({
         jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
       );
       const offset = content.start.offset;
-      if (block.props.some((prop) => prop.name === "setup"))
-        scriptContracts(source, offset, record);
+      scriptContracts(
+        source,
+        offset,
+        record,
+        block.props.some((prop) => prop.name === "setup"),
+      );
       function add(node, kind) {
+        // storeToRefs 等调用常返回解构绑定，实际使用点引用的是本地别名。
+        if (node.name && ts.isBindingPattern(node.name)) {
+          for (const element of node.name.elements)
+            if (ts.isBindingElement(element)) add(element, kind);
+          return;
+        }
         if (!node.name || !ts.isIdentifier(node.name)) return;
         record(node.name.text, kind, offset + node.name.getStart(source), offset + node.name.end);
       }
