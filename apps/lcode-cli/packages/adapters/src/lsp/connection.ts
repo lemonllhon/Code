@@ -1,3 +1,4 @@
+import { PythonDocuments } from "./python-snapshot.js";
 import type { LspConnectionObserver } from "@lcode/contracts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename } from "node:path";
@@ -286,6 +287,7 @@ export class LanguageConnection {
     }
   }
 
+  readonly python = new PythonDocuments();
   notify(method: string, params?: unknown) {
     // Rust 就绪前可能已推送诊断。只在 didOpen 与 didClose 之间保留本版本的最新通知。
     if (method === "textDocument/didOpen") {
@@ -312,7 +314,8 @@ export class LanguageConnection {
         this.analysis = undefined;
       }
     }
-    this.write({ method, params });
+    const message = this.python.notification(method, params);
+    if (message) this.write(message);
   }
 
   async request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {

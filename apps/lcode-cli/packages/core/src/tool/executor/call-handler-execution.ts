@@ -40,6 +40,7 @@ import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateOutput } from "./validation.js";
 import { errorCategoryForToolError, resolveModelOutputEntry } from "./call-result-policy.js";
 import { createToolExecutionContext } from "./call-execution-context.js";
+import { admitEditDiagnostics } from "./edit-diagnostic-admission.js";
 import { prepareEditFeedback } from "./edit-diagnostic-feedback.js";
 import {
   acquireAuthorizedToolResources,
@@ -202,6 +203,20 @@ export async function executeAdmittedToolHandler(
       context.onBashContentDelivery = (commit) => {
         (bashReadCandidates ??= []).push(commit);
       };
+    if (canonicalToolCall.name === "LSP" || canonicalToolCall.name === "ApplyPatch") {
+      context.allowLspRead = async (path) =>
+        (await admitEditDiagnostics(
+          {
+            context,
+            deps,
+            options,
+            toolName: canonicalToolCall.name,
+            executionInput: executionInput as Record<string, unknown>,
+          },
+          path,
+          context.abortSignal,
+        )) === "allow";
+    }
     const feedback = prepareEditFeedback(deps, context, options, entry, executionInput);
     const output = await executeWithTimeout(
       async (input, context) => {

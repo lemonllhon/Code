@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -125,10 +126,7 @@ function createRealFsPort(onMutate?: (path: string) => void): FileSystemPort {
   } as FileSystemPort;
 }
 
-async function seedReadState(
-  readFileState: ReadFileStateMap,
-  filePath: string,
-): Promise<void> {
+async function seedReadState(readFileState: ReadFileStateMap, filePath: string): Promise<void> {
   const content = (await readFile(filePath, "utf8")).replace(/\r\n/gu, "\n");
   const info = await stat(filePath);
   readFileState.set(createReadFileStateKey(filePath, 1, undefined), {
@@ -174,7 +172,8 @@ test("ApplyPatch atomically adds, updates (4-pass matching), moves, and deletes 
     const addedPath = join(dir, "src", "added.ts");
 
     await mkdir(join(dir, "src"), { recursive: true });
-    const initialEdit = 'export const title = \u201CHello World\u201D;   \nexport const count = 1;\n';
+    const initialEdit =
+      "export const title = \u201CHello World\u201D;   \nexport const count = 1;\n";
     const initialOld = "export function legacyName() {\n  return 41;\n}\n";
     const initialObsolete = "// temporary file\nexport const dead = true;\n";
     await writeFile(editPath, initialEdit, "utf8");
@@ -322,6 +321,107 @@ test("ApplyPatch atomically adds, updates (4-pass matching), moves, and deletes 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("semantic patch reports a second-file failure without repeating earlier writes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "semantic-conflict-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const state: ReadFileStateMap = new Map();
+  const paths = ["one.ts", "two.ts", "three.ts"];
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  for (const name of paths) {
+    await writeFile(join(root, name), "let old;\n");
+    await seedReadState(state, join(root, name));
+  }
+  const port = createRealFsPort();
+  const write = port.writeTextFile.bind(port);
+  port.writeTextFile = async (req, options) => {
+    if (req.path.endsWith("two.ts")) throw new Error("revision changed");
+    return write(req, options);
+  };
+  const context = createExecContext(root, port, state, []);
+  context.allowLspRead = async () => true;
+  const patch = [
+    "*** Begin Patch",
+    ...paths.map((name) => "*** Update File: " + name + "\n@@\n-let old;\n+let fresh;"),
+    "*** End Patch",
+  ].join("\n");
+  const semantic = {
+    operation: "previewRename",
+    file_path: "one.ts",
+    line: 1,
+    character: 5,
+    query: "fresh",
+    digest: hash(patch),
+  };
+  context.lspPort = {
+    query: async () => ({
+      operation: "previewRename",
+      status: "ok",
+      omitted: 0,
+      truncated: false,
+      preview: {
+        text: "fresh",
+        patch,
+        digest: semantic.digest,
+        files: paths.map((file_path) => ({
+          file_path,
+          before: hash("let old;\n"),
+          after: hash("let fresh;\n"),
+        })),
+      },
+    }),
+  };
+  const outcome = await applyPatchToolEntry.handler({ patch, semantic }, context);
+  assert.deepEqual(JSON.parse((outcome as { message: string }).message), {
+    committed: ["one.ts"],
+    failed: "two.ts",
+    pending: ["three.ts"],
+  });
+  assert.equal(await readFile(join(root, "one.ts"), "utf8"), "let fresh;\n");
+  assert.equal(await readFile(join(root, "three.ts"), "utf8"), "let old;\n");
+});
+
+test("semantic patch rechecks preview, read authorization, exact content and stale retry", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "semantic-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "a.ts");
+  await writeFile(path, "let old;");
+  const state: ReadFileStateMap = new Map();
+  await seedReadState(state, path);
+  const context = createExecContext(root, createRealFsPort(), state, []);
+  const patch = "*** Begin Patch\n*** Update File: a.ts\n@@\n-let old;\n+let fresh;\n*** End Patch";
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const semantic = {
+    operation: "previewRename",
+    file_path: "a.ts",
+    line: 1,
+    character: 5,
+    query: "fresh",
+    digest: hash(patch),
+  };
+  context.lspPort = {
+    query: async () => ({
+      operation: "previewRename",
+      status: "ok",
+      omitted: 0,
+      truncated: false,
+      preview: {
+        text: "fresh",
+        patch,
+        digest: semantic.digest,
+        files: [{ file_path: "a.ts", before: hash("let old;"), after: hash("let fresh;") }],
+      },
+    }),
+  };
+  const apply = () => applyPatchToolEntry.handler({ patch, semantic }, context);
+  await apply();
+  assert.equal(await readFile(path, "utf8"), "let old;");
+  context.allowLspRead = async () => true;
+  await apply();
+  assert.equal(await readFile(path, "utf8"), "let fresh;");
+  await apply();
+  assert.equal(await readFile(path, "utf8"), "let fresh;");
 });
 
 test("ApplyPatch preflight guarantees zero disk writes if any file is unread, stale, or fails hunk matching", async () => {

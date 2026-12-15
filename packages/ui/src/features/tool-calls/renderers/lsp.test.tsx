@@ -164,6 +164,21 @@ test("Rust and workspace_incomplete partials retain positions and never imply a 
   }
 });
 
+test("LSP replays inert semantic suggestions and scope", () => {
+  const html = render({
+    operation: "codeActions",
+    result: { preview: { text: "<img> import", files: [] } },
+  });
+  assert.match(html, /&lt;img&gt; import/);
+  assert.match(
+    render({
+      operation: "workspaceDiagnostics",
+      result: { workspace: { scope: "files", files: ["a.ts"], items: [] }, status: "empty" },
+    }),
+    /a.ts/,
+  );
+});
+
 test("LSP hover is inert plain text and never creates links or loads resources", () => {
   const hover = { text: 'User<T> <img src="https://example.test"> [run](command:test)' };
   const html = render({ operation: "hover", result: { hover } });

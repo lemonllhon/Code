@@ -14,6 +14,12 @@ export const lspOperations = [
   "supertypes",
   "subtypes",
   "impact",
+  "goToDeclaration",
+  "signatureHelp",
+  "listMembers",
+  "previewRename",
+  "codeActions",
+  "workspaceDiagnostics",
 ] as const;
 // shared 也被 OAuth Worker 引用，未使用的 LSP Zod schema 需标记 /* @__PURE__ */ 避免进入 Worker 产物。
 export const lspOperationSchema = /* @__PURE__ */ z.enum(lspOperations);
@@ -47,11 +53,13 @@ export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
     .strictObject({
       negotiate: z.literal(true).optional(),
       acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+      acceptAgentQueries: z.literal(true).optional(),
       acceptOffset: z.literal(true).optional(),
     })
     .refine(
       (req) =>
-        (!req.acceptPositionlessWorkspaceSymbol && !req.acceptOffset) || req.negotiate === true,
+        (!req.acceptPositionlessWorkspaceSymbol && !req.acceptOffset && !req.acceptAgentQueries) ||
+        req.negotiate === true,
     ))();
 export type LspCapabilitiesRequest = z.infer<typeof lspCapabilitiesRequestSchema>;
 // 客户端解析目标 capabilities 采用非严格对象，确保未来版本新增能力布尔位时旧客户端不会因未知键整体隐藏 LSP。
@@ -62,6 +70,7 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
     supportsBatch: z.boolean().optional(),
     supportsExplicitCharacter: z.boolean().optional(),
     supportsPositionlessWorkspaceSymbol: z.boolean().optional(),
+    supportsAgentQueries: z.boolean().optional(),
     supportsOffset: z.boolean().optional(),
   }))();
 export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
@@ -119,6 +128,45 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
         .optional(),
       version: z.int().positive().optional(),
       diagnostics: z.array(diagnostic).max(50).optional(),
+      preview: z
+        .strictObject({
+          text: z.string().max(4096),
+          patch: z.string().max(16000).optional(),
+          digest: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional(),
+          files: z
+            .array(
+              z.strictObject({
+                file_path: z.string().min(1).max(1024).refine(isRelativeLspPath),
+                before: z.string().regex(/^[a-f0-9]{64}$/),
+                after: z.string().regex(/^[a-f0-9]{64}$/),
+              }),
+            )
+            .max(20),
+        })
+        .optional(),
+      workspace: z
+        .strictObject({
+          scope: z.enum(["workspace", "files", "impact"]),
+          files: z.array(z.string().min(1).max(1024).refine(isRelativeLspPath)).max(200),
+          items: z
+            .array(
+              diagnostic.extend({
+                file_path: z.string().min(1).max(1024).refine(isRelativeLspPath),
+              }),
+            )
+            .max(100),
+          comparison: z
+            .strictObject({
+              added: z.int().nonnegative(),
+              existing: z.int().nonnegative(),
+              resolved: z.int().nonnegative(),
+            })
+            .optional(),
+        })
+        .optional(),
       status: z.enum(["ok", "empty", "partial"]),
       locations: z
         .array(
@@ -155,12 +203,48 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
         .max(7)
         .optional(),
     })
-    .refine(({ status, locations, diagnostics, hover, truncated, omitted, reasons }) => {
-      if (status === "partial") return true;
-      const found = Boolean(locations?.length || hover?.text || diagnostics?.length);
-      return !truncated && omitted === 0 && !reasons?.length && (status === "ok") === found;
-    })
+    .refine(
+      ({
+        status,
+        locations,
+        diagnostics,
+        hover,
+        preview,
+        workspace,
+        truncated,
+        omitted,
+        reasons,
+      }) => {
+        if (status === "partial") return true;
+        const found = Boolean(
+          locations?.length ||
+          hover?.text ||
+          diagnostics?.length ||
+          preview?.text ||
+          workspace?.items.length,
+        );
+        return !truncated && omitted === 0 && !reasons?.length && (status === "ok") === found;
+      },
+    )
     .refine((value) => {
+      if (
+        value.preview ||
+        value.workspace ||
+        ["previewRename", "codeActions", "workspaceDiagnostics"].includes(value.operation)
+      ) {
+        if (
+          value.hover !== undefined ||
+          value.locations ||
+          value.diagnostics ||
+          value.version !== undefined
+        )
+          return false;
+        return value.operation === "workspaceDiagnostics"
+          ? !!value.workspace && !value.preview
+          : ["previewRename", "codeActions"].includes(value.operation) &&
+              !!value.preview &&
+              !value.workspace;
+      }
       if (value.operation === "diagnostics")
         return (
           value.version !== undefined &&
@@ -169,7 +253,7 @@ export const lspResultSchema = /* @__PURE__ */ (() =>
           value.hover === undefined
         );
       if (value.diagnostics !== undefined || value.version !== undefined) return false;
-      return value.operation === "hover"
+      return ["hover", "signatureHelp", "listMembers"].includes(value.operation)
         ? value.hover !== undefined && value.locations === undefined
         : value.locations !== undefined && value.hover === undefined;
     })

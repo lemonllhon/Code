@@ -24,6 +24,7 @@ import {
 
 const MAX_PATCH_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
 
+import { projectPathApi } from "../project-routing.js";
 export interface SimulatedFileEntry {
   currentLfContent: string | null;
   encoding?: FileSystemTextEncoding;
@@ -128,7 +129,10 @@ export async function loadInitialSimulatedFile(
     // 根因：FileSystemPort 对二进制文件在解码前即抛 unsupported，此前跳过下方 \0 判定直接泄漏裸异常。
     if (isFileSystemPortError(error) && error.code === "unsupported") {
       return {
-        failure: patchFailure(EditErrorCode.INVALID_PATH, `Cannot patch binary file: "${filePath}".`),
+        failure: patchFailure(
+          EditErrorCode.INVALID_PATH,
+          `Cannot patch binary file: "${filePath}".`,
+        ),
         ok: false,
       };
     }
@@ -136,10 +140,7 @@ export async function loadInitialSimulatedFile(
   }
   if (read.content.includes("\0")) {
     return {
-      failure: patchFailure(
-        EditErrorCode.INVALID_PATH,
-        `Cannot patch binary file: "${filePath}".`,
-      ),
+      failure: patchFailure(EditErrorCode.INVALID_PATH, `Cannot patch binary file: "${filePath}".`),
       ok: false,
     };
   }
@@ -173,6 +174,7 @@ export function checkUntouchedExistingReadState(
 }
 
 export async function commitSimulatedApplyPatch(params: {
+  semantic?: boolean;
   appliedOperations: number;
   context: ToolExecutionContext;
   orderedTouchedPaths: readonly string[];
@@ -215,28 +217,47 @@ export async function commitSimulatedApplyPatch(params: {
     const finalContent =
       entry.lineEndings === "CRLF" ? stampedLf.replace(/\r?\n/gu, "\r\n") : stampedLf;
 
-    const writeResult = await context.fileSystemPort!.writeTextFile(
-      {
-        atomic: true,
-        content: finalContent,
-        createParents: true,
-        encoding: entry.encoding,
-        lineEndings: entry.lineEndings,
+    try {
+      if (
+        params.semantic &&
+        (!(await context.allowLspRead?.(path)) || stampedLf !== entry.currentLfContent)
+      )
+        throw new Error("Semantic edit invalidated");
+      const writeResult = await context.fileSystemPort!.writeTextFile(
+        {
+          atomic: true,
+          content: finalContent,
+          createParents: true,
+          encoding: entry.encoding,
+          lineEndings: entry.lineEndings,
+          path,
+          ...(entry.originalContent !== null
+            ? { expectedRevision: entry.rawRead?.revision }
+            : { expectedMissing: true }),
+          trace,
+        },
+        { signal: context.abortSignal },
+      );
+      updateReadStateAfterPatchWrite(
+        context.readFileState,
         path,
-        ...(entry.originalContent !== null
-          ? { expectedRevision: entry.rawRead?.revision }
-          : { expectedMissing: true }),
-        trace,
-      },
-      { signal: context.abortSignal },
-    );
-    updateReadStateAfterPatchWrite(
-      context.readFileState,
-      path,
-      normalizeLineEndings(finalContent),
-      writeResult.revision,
-    );
-    context.recordFileMutation?.(path);
+        normalizeLineEndings(finalContent),
+        writeResult.revision,
+      );
+      context.recordFileMutation?.(path);
+    } catch (error) {
+      if (!params.semantic) throw error;
+      const relative = (name: string) =>
+        projectPathApi(context.workspaceRoot).relative(context.workspaceRoot, name);
+      return patchFailure(
+        EditErrorCode.INVALID_PATH,
+        JSON.stringify({
+          committed: committedFiles.map((file) => relative(file.filePath)),
+          failed: relative(path),
+          pending: orderedTouchedPaths.slice(committedFiles.length + 1).map(relative),
+        }),
+      );
+    }
 
     committedFiles.push({
       content: finalContent,

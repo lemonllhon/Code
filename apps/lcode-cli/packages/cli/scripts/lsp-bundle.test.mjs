@@ -129,6 +129,12 @@ test(
       }
     }
     const advertised = await call("lsp", "capabilities");
+    assert.equal(advertised.supportsAgentQueries, undefined);
+    const negotiated = await call("lsp", "capabilities", {
+      negotiate: true,
+      acceptAgentQueries: true,
+    });
+    assert.equal(negotiated.supportsAgentQueries, true);
     assert.ok(
       advertised.extensions.includes(".ts") &&
         advertised.extensions.includes(".tsx") &&
@@ -165,6 +171,16 @@ test(
       position: { line: 0, character: 14 },
     });
     assert.ok(impact.locations.some((item) => item.file_path === "use.ts"));
+    const rename = await call("lsp", "query", {
+      operation: "previewRename",
+      filePath: "lib.ts",
+      position: { line: 0, character: 14 },
+      query: "answer",
+    });
+    assert.equal(rename.status, "ok");
+    assert.equal(rename.preview.files.length, 2);
+    assert.match(rename.preview.patch, /item = answer/);
+    assert.match((await hover("use.ts", 1, 6)).hover.text, /123/);
     const inspect = () =>
       call("lsp", "query", {
         operation: "diagnostics",

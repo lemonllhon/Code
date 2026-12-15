@@ -1,3 +1,4 @@
+import { pythonSnapshot } from "./python-snapshot.js";
 import type { LspBatchItemOutcome, LspBatchQuery, LspQuery } from "@lcode/contracts";
 import type { LanguageConnection } from "./connection.js";
 import {
@@ -210,6 +211,16 @@ export async function runSingleOnSlot(
         reused = false;
         continue;
       }
+      const python = slot.server.basedpyright && slot.server.reuse;
+      const snapshot = python ? await pythonSnapshot(source.root, signal) : undefined;
+      if (
+        python &&
+        !connection.python.prepare(snapshot, source.uri, Buffer.byteLength(source.text))
+      ) {
+        await slot.disconnect("invalidated");
+        reused = false;
+        continue;
+      }
       const output = await queryDocument(
         connection,
         slot.getCapabilities(),
@@ -219,7 +230,9 @@ export async function runSingleOnSlot(
         slot.nextVersion(),
         signal,
       );
-      if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
+      if (slot.shouldDisconnectAfterRun() || (python && !snapshot)) await slot.disconnect("closed");
+      if (snapshot && snapshot !== (await pythonSnapshot(source.root, signal)))
+        throw lspChangedError();
       await validateSource(slot, request, source, generation, signal);
       const sourceHash = hashSource(source.text);
       return {
@@ -302,6 +315,11 @@ export async function runBatchOnSlot(
           request.remoteSessionId,
           signal,
         );
+        if (slot.server.basedpyright && !connection.python.prepare(undefined, source.uri, 0)) {
+          await slot.disconnect("invalidated");
+          initiallyReused = false;
+          continue;
+        }
         if ((await slot.flushWatchedChanges(connection, source.uri, signal)) === "restart") {
           await slot.disconnect("invalidated");
           initiallyReused = false;
@@ -328,7 +346,8 @@ export async function runBatchOnSlot(
         if (batchRes.tainted) await slot.disconnect("invalidated");
       }
       // 与单查完全对齐：将 reuse: false 退出窗口与终态 validateSource 纳入统一软重试与显式失效断连边界。
-      if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
+      if (slot.shouldDisconnectAfterRun() || slot.server.basedpyright)
+        await slot.disconnect("closed");
       await validateSource(slot, baseReadRequest, source, generation, signal);
       return {
         outcomes: outcomesByIndex as LspBatchItemOutcome[],

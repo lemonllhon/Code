@@ -17,7 +17,7 @@ type Intl = ReturnType<typeof useLCodeIntl>["intl"];
 
 function resultNotice(intl: Intl, result: LspResult | undefined) {
   if (!result) return intl.formatMessage({ id: "chat.toolCall.lsp.unreadable" });
-  if (result.status === "empty")
+  if (result.status === "empty" && !result.workspace)
     return intl.formatMessage({
       id:
         result.operation === "diagnostics" ? "chat.toolCall.lsp.clean" : "chat.toolCall.lsp.empty",
@@ -66,19 +66,52 @@ function failureLabel(intl: Intl, error: string | undefined) {
 function ResultDetails({ result, intl }: { result: LspResult; intl: Intl }) {
   const notice = resultNotice(intl, result);
   const locations = result.locations;
+  const diagnostics = result.workspace?.items ?? result.diagnostics;
   return (
     <>
       {notice && <p>{notice}</p>}
+      {result.preview && (
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono">
+          {[result.preview.text, result.preview.patch].filter(Boolean).join("\n")}
+        </pre>
+      )}
+      {result.workspace && (
+        <>
+          <p>
+            {intl.formatMessage(
+              { id: "chat.toolCall.lsp.coverage" },
+              {
+                scope: result.workspace.scope,
+                count: result.workspace.files.length,
+                issues: result.workspace.items.length,
+              },
+            )}
+          </p>
+          {result.workspace.comparison && (
+            <p>
+              {intl.formatMessage(
+                { id: "chat.toolCall.lsp.comparison" },
+                { ...result.workspace.comparison },
+              )}
+            </p>
+          )}
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono">
+            {result.workspace.files.join("\n")}
+          </pre>
+        </>
+      )}
       {result.hover && (
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono">
           {result.hover.text}
         </pre>
       )}
-      {result.diagnostics?.length ? (
+      {diagnostics?.length ? (
         <ul className="max-h-80 space-y-1 overflow-auto">
-          {result.diagnostics.map(({ range, severity, code, source, message }, i) => (
+          {diagnostics.map(({ range, severity, code, source, message }, i) => (
             <li key={i}>
               <span className="font-mono">
+                {result.workspace?.items[i]?.file_path &&
+                  result.workspace.items[i]!.file_path + ":"}
                 {range.start.line}:{range.start.character}
               </span>{" "}
               <span className={severity === 1 ? "text-destructive" : "text-foreground"}>

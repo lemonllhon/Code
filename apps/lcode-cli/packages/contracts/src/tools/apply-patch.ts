@@ -26,6 +26,20 @@ export const ApplyPatchInputObjectSchema = z
       .describe(
         "Patch body delimited by `*** Begin Patch` and `*** End Patch`, containing `*** Add File:`, `*** Update File:` (optional `*** Move to:`), and `*** Delete File:` sections.",
       ),
+    semantic: z
+      .object({
+        operation: z.enum(["previewRename", "codeActions"]),
+        file_path: z.string().min(1).max(32768),
+        line: z.number().int().positive(),
+        character: z.number().int().positive(),
+        query: z.string().min(1).max(128),
+        digest: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "Bind an exact LSP preview patch to the original position, new name or action number (query), and preview digest.",
+      ),
     projectMemberId: z
       .string()
       .trim()

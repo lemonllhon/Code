@@ -1,3 +1,4 @@
+import { requireAgentQueries } from "./agent-query-capabilities.js";
 import { createHash } from "node:crypto";
 import {
   lspBatchResultSchema,
@@ -39,7 +40,7 @@ function stripUnsolicitedSourceHash(result: LspResult, keepSourceHash: boolean):
   return rest;
 }
 
-type NativeInvoke = (
+export type NativeInvoke = (
   port: ProjectNativeOperation["port"],
   method: ProjectNativeOperation["method"],
   args: unknown[],
@@ -180,11 +181,7 @@ export function createRoutedLspTarget(params: {
     };
   };
 
-  const wireItem = (
-    item: LspBatchQueryItem,
-    legacy?: LegacyCursor,
-    forwardOffset = false,
-  ) => ({
+  const wireItem = (item: LspBatchQueryItem, legacy?: LegacyCursor, forwardOffset = false) => ({
     operation: item.operation,
     position: legacy?.position ?? item.position,
     ...(!legacy && item.explicitCharacter !== undefined
@@ -203,7 +200,12 @@ export function createRoutedLspTarget(params: {
     if (!targetState.supportsExplicitCharacter) return false;
     if (supportsOffset !== undefined) return supportsOffset;
     try {
-      const raw = await invoke("lsp", "capabilities", [{ negotiate: true, acceptOffset: true }], signal);
+      const raw = await invoke(
+        "lsp",
+        "capabilities",
+        [{ negotiate: true, acceptOffset: true }],
+        signal,
+      );
       signal?.throwIfAborted();
       supportsOffset = lspCapabilitiesSchema.parse(raw).supportsOffset === true;
     } catch {
@@ -217,11 +219,19 @@ export function createRoutedLspTarget(params: {
     if (!offset || offset <= 0) return res;
     if (res.diagnostics) {
       const sliced = res.diagnostics.slice(offset);
-      return { ...res, diagnostics: sliced, status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty" };
+      return {
+        ...res,
+        diagnostics: sliced,
+        status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty",
+      };
     }
     if (res.locations) {
       const sliced = res.locations.slice(offset);
-      return { ...res, locations: sliced, status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty" };
+      return {
+        ...res,
+        locations: sliced,
+        status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty",
+      };
     }
     return res;
   };
@@ -231,6 +241,7 @@ export function createRoutedLspTarget(params: {
     supportsExplicitCharacter: false,
     lsp: {
       async query(req, opts) {
+        await requireAgentQueries(invoke, req.operation, opts?.signal);
         let snapshotPromise: Promise<LegacySourceSnapshot> | undefined;
         const getSnapshot = (absPath: string) =>
           (snapshotPromise ??= readLegacySnapshot(absPath, opts?.signal));

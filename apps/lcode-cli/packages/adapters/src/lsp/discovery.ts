@@ -95,8 +95,9 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
       basedpyright: true,
       // 实测 basedpyright@1.40.2 在 didClose(file) 后会将已关闭文件从跨文件引用索引中剔除，
       // 且快速连续 didClose/didOpen 同文件可能跳过 publishDiagnostics 导致等待超时；
-      // 因此保持单次进程（同文件多查仍通过 queryBatch 复用单次进程与单次 didOpen）。
-      reuse: false,
+      // 仅对可校验快照保留打开文档，复查使用 didChange，其余走单次进程。
+      reuse: canWatch,
+      ...(canWatch ? { watchMode: "invalidate" as const } : {}),
       command: process.execPath,
       args: [join(root, "basedpyright", "langserver.index.js"), "--stdio"],
       extensions: { ".py": "python", ".pyi": "python" },

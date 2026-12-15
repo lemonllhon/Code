@@ -72,6 +72,14 @@ const validPosition = ({
   );
 };
 
+const standalone = new Set([
+  "goToDeclaration",
+  "signatureHelp",
+  "listMembers",
+  "previewRename",
+  "codeActions",
+  "workspaceDiagnostics",
+]);
 const LspJsonBaseSchema = cursor
   .extend({
     file_path: z
@@ -79,6 +87,31 @@ const LspJsonBaseSchema = cursor
       .min(1)
       .max(32768)
       .describe("Source file in the selected workspace (anchor file for workspaceSymbol)."),
+    new_name: z
+      .string()
+      .regex(/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u)
+      .max(128)
+      .optional(),
+    action: z.number().int().min(1).max(5).optional().describe("1-based quick fix to preview"),
+    prefix: z.string().trim().min(1).max(128).optional(),
+    files: z.array(z.string().min(1).max(1024)).min(1).max(20).optional(),
+    baseline: z
+      .strictObject({
+        files: z.array(z.string().min(1).max(1024)).max(200),
+        items: z
+          .array(
+            z.object({
+              file_path: z.string().max(1024),
+              source: z.string().max(80).optional(),
+              code: z.string().max(80).optional(),
+              severity: z.number().int().min(1).max(4),
+              message: z.string().max(1024),
+            }),
+          )
+          .max(100),
+      })
+      .optional()
+      .describe("Files and diagnostic identities from a complete prior scan"),
     additional_queries: z
       .array(cursor.refine(validPosition))
       .min(1)
@@ -92,7 +125,35 @@ const LspJsonBaseSchema = cursor
         "Limit each result to 12 locations or diagnostics, or 1024 characters of hover text.",
       ),
   })
-  .refine(validPosition);
+  .refine((input) => {
+    const op = input.operation;
+    if (
+      input.additional_queries?.some((q) => standalone.has(q.operation)) ||
+      (standalone.has(op) && input.additional_queries)
+    )
+      return false;
+    if (
+      (op === "previewRename") !== (input.new_name !== undefined) ||
+      (input.action !== undefined && op !== "codeActions") ||
+      (input.prefix !== undefined && op !== "listMembers")
+    )
+      return false;
+    if (op === "workspaceDiagnostics")
+      return (
+        input.query === undefined &&
+        (input.line === undefined
+          ? input.character === undefined && !input.symbol_name
+          : !input.files && validPosition(input))
+      );
+    if (input.files || input.baseline) return false;
+    if (
+      standalone.has(op) &&
+      op !== "goToDeclaration" &&
+      (input.character === undefined || input.symbol_name || input.offset !== undefined)
+    )
+      return false;
+    return validPosition(input);
+  });
 
 const LSP_OPTIONAL_KEYS = [
   "line",
@@ -101,6 +162,11 @@ const LSP_OPTIONAL_KEYS = [
   "query",
   "offset",
   "compact",
+  "action",
+  "new_name",
+  "prefix",
+  "files",
+  "baseline",
 ] as const;
 
 function normalizeLspCursorRecord(

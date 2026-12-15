@@ -98,7 +98,7 @@ function fromTypeScript(value: Record<string, unknown>) {
   };
 }
 
-class Report {
+export class Report {
   private readonly diagnostics: Diagnostic[] = [];
   private readonly reasons = new Set<Reason>();
   private bytes = METADATA_RESERVE;

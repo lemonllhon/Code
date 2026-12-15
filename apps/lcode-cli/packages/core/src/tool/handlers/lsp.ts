@@ -12,6 +12,8 @@ import {
   type LspResult,
   type LspToolResult,
 } from "@lcode/shared";
+import { workspaceScan } from "./workspace-scan.js";
+import { projectPathApi } from "../project-routing.js";
 import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import {
@@ -29,7 +31,8 @@ const suggestions: Record<string, string> = {
   permission_denied: "Stop and check access to this workspace.",
   unavailable: "Use Outline, Grep or Read on the same project member.",
   unsupported_operation: "Use Outline or Grep on this member to find candidates.",
-  server_error: "The language server failed on this symbol; check sibling results or fall back to Outline/Grep.",
+  server_error:
+    "The language server failed on this symbol; check sibling results or fall back to Outline/Grep.",
 };
 
 type BatchItemErrorCode =
@@ -101,7 +104,16 @@ const lspHandler: ToolHandler = async (input, context) => {
     let extra: NonNullable<LspToolResult["additionalResults"]> = [];
     let batchMode: "single" | "shared-open" | "sequential" = "single";
 
-    if (additional_queries.length > 0 && port.queryBatch) {
+    if (operation === "workspaceDiagnostics") {
+      first = await workspaceScan(context, port, params, {
+        operation,
+        filePath,
+        position: { line: 0, character: 0 },
+        workspaceRoot,
+        workspaceIdentity,
+        remoteSessionId,
+      });
+    } else if (additional_queries.length > 0 && port.queryBatch) {
       batchMode = "shared-open";
       const allRequests = [params, ...additional_queries];
       const uniqueItems: LspBatchQueryItem[] = [];
@@ -238,7 +250,20 @@ const lspHandler: ToolHandler = async (input, context) => {
       let primaryErrorCode: BatchItemErrorCode | undefined;
       let resolvedFirst: LspResult | undefined;
       try {
-        resolvedFirst = await query(params);
+        const argument =
+          params.new_name ?? params.prefix ?? params.action?.toString() ?? params.query;
+        resolvedFirst = await query({ ...params, query: argument });
+        if (resolvedFirst.preview) {
+          const api = projectPathApi(workspaceRoot);
+          for (const file of resolvedFirst.preview.files) {
+            if (!(await context.allowLspRead?.(api.resolve(workspaceRoot, file.file_path))))
+              throw Object.assign(new Error(), { code: "permission_denied" });
+          }
+          if (resolvedFirst.status === "partial") {
+            delete resolvedFirst.preview.patch;
+            delete resolvedFirst.preview.digest;
+          }
+        }
       } catch (error) {
         signal.throwIfAborted();
         const code = (error as { code?: unknown })?.code;
@@ -318,7 +343,7 @@ export const lspToolEntry: ToolEntry = {
   metadata: {
     name: "LSP",
     description:
-      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to an exact symbol on that line. Batch related queries in the same file with additional_queries; compact limits output; pass 0-based offset to paginate truncated results. Positive hits are semantic evidence; empty, partial, or single-file clean diagnostics do not prove zero workspace references or repo-wide compile safety—verify with Grep and Read before deleting or changing public signatures. If unsupported, use Outline, Grep and Read on the same member.",
+      "Use standalone signatureHelp, listMembers (optional prefix), goToDeclaration, previewRename (new_name), codeActions (omit action to list, then choose 1-based action) with exact line+character. For preview.patch, Read all targets then use ApplyPatch with exact patch and semantic {operation,file_path,line,character,query:new name or action number as string,digest:preview.digest}. Recheck diagnostics. workspaceDiagnostics scans service scope, or files (up to 20 workspace-relative paths), or falls back to impact at a supplied position. Pass baseline files and item identities from a complete scan for comparison. Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to an exact symbol on that line. Batch related queries in the same file with additional_queries; compact limits output; pass 0-based offset to paginate truncated results. Positive hits are semantic evidence; empty, partial, or single-file clean diagnostics do not prove zero workspace references or repo-wide compile safety—verify with Grep and Read before deleting or changing public signatures. If unsupported, use Outline, Grep and Read on the same member.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,

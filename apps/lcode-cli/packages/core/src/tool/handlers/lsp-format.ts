@@ -43,6 +43,33 @@ export function fitOne(
     const text = JSON.stringify(item);
     return text.length <= chars && Buffer.byteLength(text) <= bytes;
   };
+  if (result.preview) {
+    if (fits(result)) return result;
+    return {
+      ...result,
+      status: "partial",
+      preview: { text: "Preview exceeds output limit", files: [] },
+      truncated: true,
+      reasons: ["output_limit"],
+    };
+  }
+  if (result.workspace) {
+    const workspace = {
+      ...result.workspace,
+      items: [...result.workspace.items],
+      files: [...result.workspace.files],
+    };
+    const fitted = { ...result, workspace };
+    while (!fits(fitted) || (compact && workspace.items.length > compactRows)) {
+      fitted.status = "partial";
+      fitted.truncated = true;
+      fitted.reasons = ["output_limit"];
+      delete workspace.comparison;
+      if (workspace.items.pop()) fitted.omitted++;
+      else if (!workspace.files.pop()) break;
+    }
+    return fitted;
+  }
   const count = result.diagnostics?.length ?? result.locations?.length ?? 0;
   if (
     (!compact || (count <= compactRows && (result.hover?.text.length ?? 0) <= compactChars)) &&
@@ -104,7 +131,9 @@ export function formatLspResult(output: unknown): string {
   const workspaceIncomplete = items.some(
     (item) => !("error" in item) && item.reasons?.includes("workspace_incomplete"),
   );
-  const hasTruncated = items.some((item) => !("error" in item) && item.truncated && item.omitted > 0);
+  const hasTruncated = items.some(
+    (item) => !("error" in item) && item.truncated && item.omitted > 0,
+  );
   const parts: string[] = [];
   if (rustIncomplete) {
     parts.push(
@@ -115,8 +144,10 @@ export function formatLspResult(output: unknown): string {
       "Workspace analysis or external dependencies for this language server are incomplete. Positive hits are usable, but empty or partial results do not prove absence, and unresolved import/type diagnostics may come from uncached external dependencies (such as Maven or NuGet packages) rather than project code defects. Project dependency downloads are managed in settings—do not fetch dependencies or ask for download approval in chat. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.",
     );
   }
-  if (hasTruncated) {
-    parts.push("Pass offset (0-based) to paginate remaining truncated symbols, locations, or diagnostics.");
+  if (hasTruncated && !value.preview && !value.hover) {
+    parts.push(
+      "Pass offset (0-based) to paginate remaining truncated symbols, locations, or diagnostics.",
+    );
   }
   if (parts.length === 0) return JSON.stringify(fitResults(value, LSP_MODEL_BYTES, 16000));
   const guidance = parts.join(" ");

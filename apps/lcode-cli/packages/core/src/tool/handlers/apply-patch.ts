@@ -14,6 +14,8 @@ import {
   type ApplyPatchInput,
   type ModelMessageContent,
 } from "@lcode/contracts";
+import { createHash } from "node:crypto";
+import { projectPathApi } from "../project-routing.js";
 import { normalizeLineEndings } from "../edit-matchers.js";
 import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
 import { resolveWorkspacePath } from "../path-policy.js";
@@ -26,11 +28,7 @@ import {
   patchFailure,
   type SimulatedFileEntry,
 } from "./apply-patch-commit.js";
-import {
-  ApplyPatchParseError,
-  applyPatchHunks,
-  parseApplyPatch,
-} from "./apply-patch-parser.js";
+import { ApplyPatchParseError, applyPatchHunks, parseApplyPatch } from "./apply-patch-parser.js";
 import { createMissingEditFileMessage } from "./edit-file-access.js";
 
 const APPLY_PATCH_MAX_OUTPUT_BYTES = 32_000;
@@ -174,7 +172,76 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
     }
   }
 
+  if (parsed.semantic) {
+    const { operation, file_path, line, character, query, digest } = parsed.semantic;
+    const {
+      workspaceRoot,
+      workingDirectory,
+      workspaceIdentity,
+      remoteSessionId,
+      abortSignal: signal,
+    } = context;
+    const api = projectPathApi(workspaceRoot);
+    const filePath = resolveWorkspacePath({
+      workingDirectory,
+      workspaceRoot,
+      inputPath: file_path,
+      operation: "read",
+    });
+    const stale = () =>
+      patchFailure(
+        EditErrorCode.INVALID_PATH,
+        "Semantic preview unavailable or stale. Read and preview again.",
+      );
+    if (!context.lspPort || !(await context.allowLspRead?.(filePath))) return stale();
+    for (const path of orderedTouchedPaths)
+      if (!(await context.allowLspRead?.(path))) return stale();
+    const result = await context.lspPort.query(
+      {
+        operation,
+        filePath,
+        workspaceRoot,
+        workspaceIdentity,
+        remoteSessionId,
+        position: { line: line - 1, character: character - 1 },
+        query,
+      },
+      { signal },
+    );
+    const preview = result.preview;
+    if (
+      result.operation !== operation ||
+      result.status !== "ok" ||
+      preview?.digest !== digest ||
+      parsed.patch !== preview.patch ||
+      preview.files.length !== states.size
+    )
+      return stale();
+    const hash = (text: string) =>
+      createHash("sha256").update(normalizeLineEndings(text)).digest("hex");
+    for (const file of preview.files) {
+      const path = api.resolve(workspaceRoot, file.file_path);
+      const entry = states.get(path);
+      if (
+        !entry?.rawRead?.revision ||
+        entry.originalContent == null ||
+        entry.currentLfContent === null ||
+        hash(entry.originalContent) !== file.before
+      )
+        return stale();
+      if (hash(entry.currentLfContent) !== file.after) {
+        // ApplyPatch 默认补尾换行，语义编辑须与服务预览的精确文本一致。
+        if (
+          !entry.currentLfContent.endsWith("\n") ||
+          hash(entry.currentLfContent.slice(0, -1)) !== file.after
+        )
+          return stale();
+        entry.currentLfContent = entry.currentLfContent.slice(0, -1);
+      }
+    }
+  }
   return await commitSimulatedApplyPatch({
+    semantic: !!parsed.semantic,
     appliedOperations: operations.length,
     context,
     orderedTouchedPaths,
@@ -198,7 +265,8 @@ function formatApplyPatchModelContent(output: unknown): ModelMessageContent {
 }
 
 export const applyPatchToolEntry: ToolEntry = {
-  capability: "Apply multi-file atomic additions, updates, moves, and deletions from a structured patch",
+  capability:
+    "Apply multi-file atomic additions, updates, moves, and deletions from a structured patch",
   metadata: {
     name: APPLY_PATCH_TOOL_NAME,
     description: APPLY_PATCH_DESCRIPTION,

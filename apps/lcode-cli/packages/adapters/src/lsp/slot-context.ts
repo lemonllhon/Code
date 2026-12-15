@@ -354,3 +354,8 @@ export async function validateSource(
   await assertTargetFileUnchanged(slot, request, source, signal);
   if (generation !== slot.getGeneration()) throw lspChangedError();
 }
+
+export function idleDelay(server: { heavy?: boolean; basedpyright?: boolean }) {
+  if (server.basedpyright) return 60000;
+  return server.heavy ? SLOT_LIMITS.heavyIdleMs : SLOT_LIMITS.idleMs;
+}

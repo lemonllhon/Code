@@ -27,6 +27,7 @@ import {
   flightKey,
   joinSlotFlight,
   SLOT_LIMITS,
+  idleDelay,
   type BatchSlotRunResult,
   type EvictReason,
   type SingleSlotRunResult,
@@ -35,7 +36,6 @@ import {
   type SlotJob,
 } from "./slot-context.js";
 import { SlotFileChangeTracker } from "./workspace-watcher.js";
-
 export { lspBusyError, lspUnavailableError, type EvictReason };
 
 export class ServerSlot {
@@ -239,7 +239,7 @@ export class ServerSlot {
       this.lastUsed = performance.now();
       if (!this.connection) this.evict("closed");
       else if (this.underPressure()) this.evict("pressure");
-      else this.scheduleIdle(this.server.heavy ? SLOT_LIMITS.heavyIdleMs : SLOT_LIMITS.idleMs);
+      else this.scheduleIdle(idleDelay(this.server));
       return;
     }
     job.signal.removeEventListener("abort", job.abort);

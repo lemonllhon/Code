@@ -1,0 +1,125 @@
+import { pathToFileURL } from "node:url";
+import { queryEditPreview, textPreview } from "./edit-preview.js";
+import type { LanguageConnection } from "./connection.js";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LspInputSchema } from "@lcode/contracts";
+import { lspOperations } from "@lcode/shared";
+import { bundledServers } from "./discovery.js";
+import { createLspManager } from "./index.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("quick fix preview rejects commands, external edits, stale versions and overlapping ranges", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lsp-action-"));
+  t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
+  const filePath = join(workspaceRoot, "a.ts");
+  const uri = pathToFileURL(filePath).href;
+  const position = { line: 0, character: 0 };
+  const text = "bad();\r\n";
+  await writeFile(filePath, text);
+  const signal = new AbortController().signal;
+  const request = {
+    workspaceRoot,
+    filePath,
+    position,
+    query: "1",
+    operation: "codeActions" as const,
+  };
+  const change = { range: { start: position, end: { line: 0, character: 3 } }, newText: "fixed" };
+  const edit = { changes: { [uri]: [change] } };
+  const connection = {
+    request: async (method: string) =>
+      method === "textDocument/diagnostic"
+        ? { kind: "full", items: [{ range: change.range, message: "Unknown name" }] }
+        : [{ title: "Correct name", edit }],
+  } as unknown as LanguageConnection;
+  const result = await queryEditPreview(
+    connection,
+    { diagnosticProvider: true, codeActionProvider: true },
+    request,
+    uri,
+    1,
+    text,
+    signal,
+  );
+  assert.match(result.preview!.patch!, /\+fixed\(\);/);
+  await assert.rejects(
+    textPreview({ changes: { [uri]: [change, change] } }, request, signal, "fix"),
+  );
+  await assert.rejects(
+    textPreview(
+      { documentChanges: [{ textDocument: { uri, version: 2 }, edits: [change] }] },
+      request,
+      signal,
+      "fix",
+      uri,
+      1,
+    ),
+  );
+  await assert.rejects(
+    textPreview(
+      { changes: { [pathToFileURL(join(workspaceRoot, "..", "outside.ts")).href]: [change] } },
+      request,
+      signal,
+      "fix",
+    ),
+  );
+});
+test("agent lookups validate exact coordinates and independent edit requests", () => {
+  assert.equal(lspOperations.length, 19);
+  const input = { file_path: "a.ts", operation: "previewRename", line: 1, character: 1 };
+  assert.throws(() => LspInputSchema.parse(input));
+  LspInputSchema.parse({ ...input, new_name: "load" });
+  assert.throws(() => LspInputSchema.parse({ ...input, new_name: "foo\nbar" }));
+  assert.throws(() =>
+    LspInputSchema.parse({
+      ...input,
+      operation: "signatureHelp",
+      character: undefined,
+      symbol_name: "foo",
+    }),
+  );
+  LspInputSchema.parse({ operation: "workspaceDiagnostics", file_path: "a.ts", files: ["b.ts"] });
+});
+test("real TS: overload, members, rename excludes unrelated symbol, quick fix", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode-agent-"));
+  const manager = createLspManager(await bundledServers(process.env));
+  t.after(async () => {
+    await manager.close();
+    await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5 });
+  });
+  await writeFile(join(workspaceRoot, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+  await writeFile(
+    join(workspaceRoot, "a.ts"),
+    "export function read(value: string){return value;}\n",
+  );
+  await writeFile(
+    join(workspaceRoot, "b.ts"),
+    "import {read} from './a';\nread('a');\nconst obj={read:1};\nobj.read;\n",
+  );
+  await writeFile(join(workspaceRoot, "c.ts"), "export {};\nread('b');\n");
+  const query = (
+    operation: (typeof lspOperations)[number],
+    filePath: string,
+    line: number,
+    character: number,
+    query?: string,
+  ) => manager.query({ operation, workspaceRoot, filePath, position: { line, character }, query });
+  assert.match((await query("signatureHelp", "b.ts", 1, 5)).hover?.text ?? "", /value: string/);
+  assert.match((await query("listMembers", "b.ts", 3, 4, "re")).hover?.text ?? "", /read/);
+  const result = await query("previewRename", "a.ts", 0, 16, "load");
+  assert.match(result.preview?.patch ?? "", /load\('a'\)/);
+  assert.doesNotMatch(result.preview?.patch ?? "", /obj.load/);
+  const actions = await query("codeActions", "c.ts", 1, 1);
+  assert.match(actions.preview?.text ?? "", /import/i);
+  t.diagnostic(actions.preview!.text);
+  if (actions.preview!.text.split("\n")[0]!.includes("[command]")) {
+    await assert.rejects(query("codeActions", "c.ts", 1, 1, "1"), {
+      code: "unsupported_operation",
+    });
+    return;
+  }
+  const selected = await query("codeActions", "c.ts", 1, 1, "1");
+  assert.match(selected.preview?.patch ?? "", /import/);
+});

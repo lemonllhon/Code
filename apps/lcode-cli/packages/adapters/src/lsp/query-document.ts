@@ -1,3 +1,6 @@
+import { queryAgentLookup } from "./agent-lookup.js";
+import { queryEditPreview } from "./edit-preview.js";
+import { queryWorkspaceDiagnostics } from "./workspace-diagnostics.js";
 import { extname } from "node:path";
 import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
@@ -17,9 +20,10 @@ import { openInferredProject, withCoverage } from "./inferred-project.js";
 import { maybeRecoverIncompleteJavaSemanticResult } from "./java-incomplete-recovery.js";
 import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
-const INITIALIZE_MS = 15_000;
 export const REQUEST_MS = 30_000;
 const INFERRED_PROJECT_OPS = new Set<LspQuery["operation"]>([
+  "previewRename",
+  "codeActions",
   "findReferences",
   "impact",
   "incomingCalls",
@@ -27,6 +31,9 @@ const INFERRED_PROJECT_OPS = new Set<LspQuery["operation"]>([
   "workspaceSymbol",
 ]);
 const CROSS_FILE_COMPLETENESS_OPS = new Set<LspQuery["operation"]>([
+  "previewRename",
+  "codeActions",
+  "workspaceDiagnostics",
   "findReferences",
   "impact",
   "goToImplementation",
@@ -37,6 +44,7 @@ const CROSS_FILE_COMPLETENESS_OPS = new Set<LspQuery["operation"]>([
   "workspaceSymbol",
 ]);
 const operations = {
+  goToDeclaration: { method: "textDocument/declaration", capability: "declarationProvider" },
   goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
   goToTypeDefinition: {
     method: "textDocument/typeDefinition",
@@ -50,67 +58,7 @@ const operations = {
   hover: { method: "textDocument/hover", capability: "hoverProvider" },
 };
 
-export async function initialize(
-  connection: LanguageConnection,
-  signal: AbortSignal,
-  server: InstalledLspServer,
-) {
-  const { workspaceFolders } = connection;
-  const response = await connection.request(
-    "initialize",
-    {
-      processId: process.pid,
-      rootUri: workspaceFolders[0]!.uri,
-      workspaceFolders,
-      capabilities: {
-        general: { positionEncodings: ["utf-16"] },
-        ...(server.waitForRust ? { experimental: { serverStatusNotification: true } } : {}),
-        workspace: {
-          configuration: true,
-          workspaceFolders: true,
-          didChangeWatchedFiles: { dynamicRegistration: false },
-          symbol: { dynamicRegistration: false },
-        },
-        textDocument: {
-          diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
-          publishDiagnostics: { versionSupport: true },
-          documentSymbol: {
-            dynamicRegistration: false,
-            hierarchicalDocumentSymbolSupport: true,
-          },
-          callHierarchy: { dynamicRegistration: false },
-          typeHierarchy: { dynamicRegistration: false },
-          definition: { linkSupport: true },
-          typeDefinition: { linkSupport: true },
-          implementation: { linkSupport: true },
-          hover: { contentFormat: ["plaintext", "markdown"] },
-        },
-      },
-      initializationOptions:
-        connection.initializationOptions ??
-        server.initializationOptions ?? {
-          disableAutomaticTypingAcquisition: true,
-          ...(server.tsserverPath
-            ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
-            : {}),
-        },
-    },
-    AbortSignal.any([signal, AbortSignal.timeout(INITIALIZE_MS)]),
-  );
-  if (!isRecord(response) || !isRecord(response.capabilities)) return malformed();
-  const caps = response.capabilities;
-  if (caps.positionEncoding !== undefined && caps.positionEncoding !== "utf-16")
-    throw new LspError("unsupported_encoding", "The server must support UTF-16 coordinates.");
-  const sync = caps.textDocumentSync;
-  if (sync !== 1 && sync !== 2 && !(isRecord(sync) && sync.openClose === true))
-    throw new LspError(
-      "unsupported_operation",
-      "The server must support opening and closing documents.",
-    );
-  connection.notify("initialized", {});
-  return caps;
-}
-
+export { initialize } from "./initialize.js";
 export type OpenedSource = Omit<Awaited<ReturnType<typeof readSource>>, "position"> & {
   position?: LspQuery["position"];
 };
@@ -283,6 +231,27 @@ export async function executeOpenedQuery(
   }
   if (inferred) await ensureInferredProject(session, source, deadline);
   const coverage = inferred ? session.inferredCoverage : undefined;
+  if (operation === "signatureHelp" || operation === "listMembers")
+    return finish(
+      await queryAgentLookup(connection, caps, { ...request, position }, uri, deadline),
+    );
+  if (operation === "previewRename" || operation === "codeActions")
+    return finish(
+      withCoverage(
+        await queryEditPreview(
+          connection,
+          caps,
+          { ...request, position, workspaceRoot: root },
+          uri,
+          version,
+          source.text,
+          deadline,
+        ),
+        coverage,
+      ),
+    );
+  if (operation === "workspaceDiagnostics")
+    return finish(await queryWorkspaceDiagnostics(connection, caps, root, deadline));
   if (!(operation in operations)) {
     const hierarchyPrimary = await queryHierarchy(
       connection,
