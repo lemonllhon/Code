@@ -189,7 +189,17 @@ export function judgmentGuidance(value: LspToolResult) {
     if (reasons.includes("scope_filtered"))
       hints.add("Some data was filtered. Stay within authorized scope.");
     if (reasons.includes("request_limit")) hints.add("Split the request into smaller file sets.");
-    if (reasons.includes("rust_workspace_incomplete") || reasons.includes("workspace_incomplete"))
+    if (
+      reasons.includes("workspace_incomplete") &&
+      item.locations?.some((loc) => /\.(css|scss|less)$/i.test(loc.file_path))
+    )
+      hints.add(
+        "Style references are bounded candidates. Check each package's imports, class prefixes and runtime values with Grep and Read. A missing match cannot rule out a consumer.",
+      );
+    else if (
+      reasons.includes("rust_workspace_incomplete") ||
+      reasons.includes("workspace_incomplete")
+    )
       hints.add(
         "Incomplete analysis may reflect project loading or uncached external dependencies (Go, Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
       );

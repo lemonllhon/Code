@@ -48,6 +48,7 @@ async function bundleVue(root, { directory, packages }) {
     "component-contracts.cjs",
     "vue-source.cjs",
     "class-bindings.cjs",
+    "finite-classes.cjs",
   ])
     await cp(join(import.meta.dirname, module), join(directory, module));
   // esbuild 工作目录是临时依赖目录，输出必须锚定调用方提供的资源根。

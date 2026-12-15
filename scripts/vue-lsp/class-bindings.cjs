@@ -1,4 +1,5 @@
 const { parseExpression, parse } = require("@babel/parser");
+const finiteClasses = require("./finite-classes.cjs");
 
 function literalClasses(source, offset, conditional = false) {
   return Array.from(source.matchAll(/\S+/gu), (match) => ({
@@ -7,7 +8,7 @@ function literalClasses(source, offset, conditional = false) {
     conditional,
   }));
 }
-function bindings(loc) {
+function bindings(loc, constants) {
   const groups = [];
   const text = loc.source;
   const base = loc.start.offset;
@@ -38,7 +39,15 @@ function bindings(loc) {
         literal(node, conditional);
         break;
       case "TemplateLiteral":
-        if (!node.expressions.length) literal(node, conditional);
+        if (!node.expressions.length) {
+          literal(node, conditional);
+          break;
+        }
+        groups.push(finiteClasses(node, constants, base));
+        break;
+      case "Identifier":
+      case "BinaryExpression":
+        groups.push(finiteClasses(node, constants, base));
         break;
       case "ConditionalExpression":
         visit(node.consequent, true);
@@ -90,8 +99,8 @@ function bindings(loc) {
   return groups;
 }
 
-function styleImports(content, lang, aliases) {
-  if (!content || !/\b(import|useCssModule)\b/.test(content.source)) return [];
+function styleImports(content, lang, aliases, constants) {
+  if (!content || !/\b(import|useCssModule|const)\b/.test(content.source)) return [];
   try {
     const plugins = [];
     if (lang === "ts" || lang === "tsx") plugins.push("typescript");
@@ -103,6 +112,8 @@ function styleImports(content, lang, aliases) {
       if (node.type === "VariableDeclaration") {
         for (const item of node.declarations) {
           const init = item.init;
+          if (constants && node.kind === "const" && item.id.type === "Identifier")
+            constants.set(item.id.name, init);
           if (
             item.id.type !== "Identifier" ||
             init?.type !== "CallExpression" ||

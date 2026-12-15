@@ -173,7 +173,12 @@ module.exports = function registerHandlers({
               ) &&
               !source.styles.some((block) => offset >= block.start && offset < block.end) &&
               !source.classes.some((group) =>
-                group.some((token) => offset >= token.at && offset < token.at + token.name.length),
+                group.some(
+                  (token) =>
+                    !token.reverseOnly &&
+                    offset >= token.at &&
+                    offset < token.at + (token.length ?? token.name.length),
+                ),
               )
             )
               return undefined;

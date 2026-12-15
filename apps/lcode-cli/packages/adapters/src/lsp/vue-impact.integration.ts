@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, rm, mkdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -33,8 +33,88 @@ async function fixture(t: TestContext, files: Record<string, string>) {
       ...(tw ? { query: "tailwind" } : {}),
     });
   }
-  return { query, put };
+  return { query, put, remove: (file: string) => unlink(join(workspaceRoot, file)) };
 }
+test("finite Vue bindings preserve source positions, alternatives and Volar identifiers", async (t) => {
+  const { query } = await fixture(t, {
+    "App.vue": [
+      "<template>𠮷<div :class=\"['card-' + tone, `bg-${on ? 'red' : 'blue'}`, 'raw-' + user()]\"/></template>",
+      '<script setup lang="ts">const tone = on ? "good" : "bad" as const</script>',
+      "<style>.card-good{}\n.card-bad{}\n.raw-user{}</style>",
+    ].join("\r\n"),
+    "style.css": '@import "tailwindcss"; @theme { --color-red: red; --color-blue: blue; }',
+  });
+  const defs = await query("App.vue", "goToDefinition", "card-");
+  assert.deepEqual(defs.locations?.map((l) => l.range?.start.line).sort(), [3, 4]);
+  const refs = await query("App.vue", "findReferences", "card-good");
+  const hit = refs.locations?.find((l) => l.range?.start.line === 1);
+  assert.ok(hit?.range);
+  assert.equal(hit.range.end.character - hit.range.start.character, 5);
+  assert.equal(
+    (await query("App.vue", "goToDefinition", "tone")).locations?.[0]?.range?.start.line,
+    2,
+  );
+  assert.equal((await query("App.vue", "findReferences", "raw-user")).locations?.length, 1);
+  const hover = await query("App.vue", "hover", "bg-", true);
+  assert.match(hover.hover?.text ?? "", /red/);
+  assert.match(hover.hover?.text ?? "", /blue/);
+  assert.equal((await query("App.vue", "goToDefinition", "bg-", true)).locations?.length, 2);
+});
+
+test("Vue typed prop alternatives respect scope and reject uncertain or over-budget combinations", async (t) => {
+  const { query } = await fixture(t, {
+    "Typed.vue": [
+      '<script setup lang="ts">const props = defineProps<{size:"sm"|"lg"; mode?: "dark"; name: string}>()</script>',
+      '<template><i :class="`base card-${props.size}`"/>',
+      '<i v-for="props in rows" :class="`card-${props.size}`"/>',
+      '<i :class="[`mode-${props.mode}`, `name-${props.name}`, `x-${props.size}${props.size}${props.size}${props.size}${props.size}`]"/></template>',
+      "<style>.base{} .card-sm{} .card-lg{} .mode-dark{} .name-a{} .x-smsmsmsmsm{}</style>",
+    ].join("\n"),
+  });
+  const defs = await query("Typed.vue", "goToDefinition", "card-");
+  assert.equal(defs.locations?.length, 2, JSON.stringify(defs));
+  assert.equal((await query("Typed.vue", "goToDefinition", "base")).locations?.length, 1);
+  for (const [token, expected] of [
+    ["card-sm", 2],
+    ["mode-dark", 1],
+    ["name-a", 1],
+    ["x-smsmsmsmsm", 1],
+  ] as const)
+    assert.equal(
+      (await query("Typed.vue", "findReferences", token)).locations?.length,
+      expected,
+      token,
+    );
+});
+
+test("large Vue search finds late computed consumers and refreshes their dependencies", async (t) => {
+  const files: Record<string, string> = { "shared.css": ".card-good{color:red}" };
+  for (let i = 0; i < 2000; i++)
+    files["dir" + (i % 200) + "/Other" + i + ".vue"] =
+      '<template><i class="card-good"/></template><style src="./unrelated.css"/>' +
+      " ".repeat(1100);
+  const late = "zz/src/Late.vue";
+  files[late] =
+    "<template><i :class=\"`card-${active ? 'good' : 'bad'}`\"/></template><style src=\"../../shared.css\"/>";
+  const { query, put, remove } = await fixture(t, files);
+  const refs = () => query("shared.css", "findReferences", "card-good");
+  const start = performance.now();
+  const result = await refs();
+  t.diagnostic("2001 components, first query " + Math.round(performance.now() - start) + " ms");
+  assert.ok(result.reasons?.includes("workspace_incomplete"));
+  assert.deepEqual(result.locations?.map((l) => l.file_path).sort(), ["shared.css", late]);
+  await put(late, files[late]!.replace("shared.css", "absent.css"));
+  assert.deepEqual(
+    (await refs()).locations?.map((l) => l.file_path),
+    ["shared.css"],
+  );
+  await remove(late);
+  assert.deepEqual(
+    (await refs()).locations?.map((l) => l.file_path),
+    ["shared.css"],
+  );
+});
+
 test("Vue literal bindings, CSS modules, scoped imports and reverse impact", async (t) => {
   const { query, put } = await fixture(t, {
     "Alias.vue":

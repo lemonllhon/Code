@@ -91,16 +91,25 @@ async function resolve(input, pos, ctx) {
   const { offsetAt, rangeAt } = createLineIndex(doc.text);
   const offset = offsetAt(pos);
   for (const tokens of groups(doc)) {
-    const token = tokens.find((t) => t.at <= offset && offset < t.at + t.name.length);
-    if (!token || token.name.length > 160) continue;
+    const matches = tokens.filter(
+      (t) => t.at <= offset && offset < t.at + (t.length ?? t.name.length) && t.name.length <= 160,
+    );
+    if (!matches.length) continue;
     const locations = await project(doc, ctx);
     if (!locations) return;
-    const custom = customRule(token.name, locations);
-    const css = custom?.css ?? (await standard).candidatesToCss([token.name])[0];
+    const lines = [];
+    const definitions = [];
+    for (const item of matches) {
+      const custom = customRule(item.name, locations);
+      const css = custom?.css ?? (await standard).candidatesToCss([item.name])[0];
+      if (css) lines.push(item.conditional ? "Candidate: " + item.name + "\n" + css : css);
+      if (custom?.location) definitions.push(custom.location);
+    }
+    const token = matches[0];
     return {
-      css,
-      location: custom?.location,
-      range: rangeAt(token.at, token.at + token.name.length),
+      css: lines.join("\n\n"),
+      definitions,
+      range: rangeAt(token.at, token.at + (token.length ?? token.name.length)),
     };
   }
 }
@@ -115,7 +124,7 @@ export default {
       };
   },
   async definition(doc, pos, ctx) {
-    return (await resolve(doc, pos, ctx))?.location;
+    return (await resolve(doc, pos, ctx))?.definitions;
   },
   async diagnostics(input, ctx) {
     const doc = scope(input);

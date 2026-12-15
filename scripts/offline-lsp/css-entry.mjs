@@ -12,7 +12,12 @@ export default {
       (t) => t.at - 1 <= at && at < t.at + t.name.length,
     );
     if (!token) return local;
-    const usages = await consumers(doc, ctx, new Set([doc.uri]), token.name, vueSource);
+    const usages = await consumers(
+      doc,
+      ctx,
+      new Map([[doc.uri, new Set([token.name])]]),
+      vueSource,
+    );
     return [...local, ...usages];
   },
   async definition(doc, pos, ctx) {
