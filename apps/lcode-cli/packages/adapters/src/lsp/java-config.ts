@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { envVariable, requireNonEmptyFile } from "./optional-runtime.js";
@@ -12,22 +22,10 @@ import {
 } from "./java-eclipse-fallback.js";
 
 const EIGHT_GIB = 8 * 1024 * 1024 * 1024;
-const activeJavaDataDirs = new Set<string>();
 
 function normalizeKey(filePath: string): string {
   const resolved = resolve(filePath);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
-function isProcessAlive(pid: unknown): boolean {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
-  if (pid === process.pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function escapeXml(text: string): string {
@@ -123,9 +121,7 @@ export async function discoverJavaMavenSettings(
   env: NodeJS.ProcessEnv,
   scratchDir: string,
 ): Promise<JavaMavenSettings> {
-  const realHome = await isDirectory(
-    envVariable(env, "USERPROFILE") || envVariable(env, "HOME"),
-  );
+  const realHome = await isDirectory(envVariable(env, "USERPROFILE") || envVariable(env, "HOME"));
   const globalSettings = await discoverGlobalMavenSettings(env);
   let userSettings: string | undefined;
   if (realHome) {
@@ -137,10 +133,7 @@ export async function discoverJavaMavenSettings(
     } catch {
       userSettings = undefined;
     }
-    if (
-      !userSettings &&
-      !(globalSettings && (await hasExplicitLocalRepository(globalSettings)))
-    ) {
+    if (!userSettings && !(globalSettings && (await hasExplicitLocalRepository(globalSettings)))) {
       const defaultRepo = await isDirectory(join(realHome, ".m2", "repository"));
       if (defaultRepo) {
         const generated = join(scratchDir, "m2-settings.xml");
@@ -159,10 +152,7 @@ export async function discoverJavaMavenSettings(
   };
 }
 
-export function buildJavaServerSettings(
-  maven?: JavaMavenSettings,
-  mavenImportEnabled = true,
-) {
+export function buildJavaServerSettings(maven?: JavaMavenSettings, mavenImportEnabled = true) {
   return {
     java: {
       autobuild: { enabled: true },
@@ -193,26 +183,38 @@ export function buildJavaServerSettings(
   };
 }
 
+// 读取旧 PID 后再删除锁会误删新持有者的锁。抢占失败只回退，清理旧索引也须先独占。
+async function lockJavaEntry(entryDir: string) {
+  const path = join(entryDir, ".lcode.lock");
+  const payload = JSON.stringify({ pid: process.pid, token: randomUUID() });
+  await writeFile(path, payload, { flag: "wx" });
+  return async () => {
+    const current = await readFile(path, "utf8").catch(() => undefined);
+    if (current === payload) await rm(path, { force: true }).catch(() => undefined);
+  };
+}
+
 async function pruneStaleJavaCacheSiblings(
   cacheRoot: string,
   rootPrefix: string,
-  legacyName: string,
   keepName: string,
 ): Promise<void> {
   const entries = await readdir(cacheRoot, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name === keepName) continue;
-    if (!entry.name.startsWith(`${rootPrefix}-`) && entry.name !== legacyName) continue;
+    if (!entry.isDirectory() || entry.name === keepName || !entry.name.startsWith(rootPrefix + "-"))
+      continue;
     const siblingDir = join(cacheRoot, entry.name);
-    const siblingDataKey = normalizeKey(join(siblingDir, "data"));
-    if (activeJavaDataDirs.has(siblingDataKey)) continue;
-    const lockPath = join(siblingDir, ".lcode.lock");
-    const locked = await readFile(lockPath, "utf8")
-      .then((raw) => isProcessAlive((JSON.parse(raw) as { pid?: unknown })?.pid))
-      .catch(() => false);
-    if (!locked) {
-      await rm(siblingDir, { recursive: true, force: true, maxRetries: 2 }).catch(() => undefined);
+    const release = await lockJavaEntry(siblingDir).catch(() => undefined);
+    if (!release) continue;
+    // 先原子移走持锁目录，避免递归删除期间另一进程在同一路径创建新索引。
+    const retired = join(cacheRoot, ".retired-" + randomUUID());
+    try {
+      await rename(siblingDir, retired);
+    } catch {
+      await release();
+      continue;
     }
+    await rm(retired, { recursive: true, force: true, maxRetries: 2 }).catch(() => undefined);
   }
 }
 
@@ -221,64 +223,40 @@ async function acquirePersistentJavaDataDir(
   serverRoot: string,
   configDir: string,
   modeTag: string,
+  workspaceKey: string,
+  remoteSessionId?: string,
 ): Promise<{ entryDir: string; dataDir: string; release: () => Promise<void> } | undefined> {
-  const canonicalRoot = await realpath(serverRoot).catch(() => resolve(serverRoot));
-  const fullHash = createHash("sha256")
-    .update(JSON.stringify([normalizeKey(canonicalRoot), normalizeKey(configDir)]))
-    .digest("hex");
-  // 修复依据：按导入模式（m2e 与 synthetic:<jarSignature>）严格分区 -data 缓存目录，
-  // 并在切换模式后清理已解锁的旧合成工程缓存，确保 Maven 依赖下载完成后自动触发原生 m2e 完整重导入。
-  const rootPrefix = fullHash.slice(0, 16);
-  const legacyName = fullHash.slice(0, 24);
+  const canonicalRoot = await realpath(serverRoot);
+  const rootPrefix = createHash("sha256")
+    .update(
+      JSON.stringify([
+        normalizeKey(canonicalRoot),
+        normalizeKey(configDir),
+        workspaceKey,
+        remoteSessionId,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 24);
   const entryName = `${rootPrefix}-${modeTag}`;
   const entryDir = join(cacheRoot, entryName);
   const dataDir = join(entryDir, "data");
-  const lockKey = normalizeKey(dataDir);
-  if (activeJavaDataDirs.has(lockKey)) return undefined;
-
-  const token = randomUUID();
-  const lockPath = join(entryDir, ".lcode.lock");
-  const payload = JSON.stringify({ pid: process.pid, token });
-
+  let release: (() => Promise<void>) | undefined;
   try {
     await mkdir(entryDir, { recursive: true });
-    await pruneStaleJavaCacheSiblings(cacheRoot, rootPrefix, legacyName, entryName);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        await writeFile(lockPath, payload, { flag: "wx" });
-        activeJavaDataDirs.add(lockKey);
-        await mkdir(dataDir, { recursive: true });
-        return {
-          entryDir,
-          dataDir,
-          release: async () => {
-            activeJavaDataDirs.delete(lockKey);
-            const current = await readFile(lockPath, "utf8")
-              .then((raw) => JSON.parse(raw) as { token?: string })
-              .catch(() => undefined);
-            if (current?.token === token) {
-              await rm(lockPath, { force: true }).catch(() => undefined);
-            }
-          },
-        };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) return undefined;
-        try {
-          const existing = JSON.parse(await readFile(lockPath, "utf8")) as { pid?: unknown };
-          if (isProcessAlive(existing?.pid)) return undefined;
-          await rm(lockPath, { force: true });
-        } catch {
-          return undefined;
-        }
-      }
-    }
+    release = await lockJavaEntry(entryDir);
+    await mkdir(dataDir, { recursive: true });
+    await pruneStaleJavaCacheSiblings(cacheRoot, rootPrefix, entryName);
+    return { entryDir, dataDir, release };
   } catch {
+    await release?.();
     return undefined;
   }
-  return undefined;
 }
 
 export async function prepareJavaLaunch(params: {
+  workspaceKey?: string;
+  remoteSessionId?: string | undefined;
   packsRoot: string;
   serverRoot: string;
   configDir: string;
@@ -314,14 +292,14 @@ export async function prepareJavaLaunch(params: {
     const m2eDeps = useMavenImporter
       ? await inspectJavaExternalDependencies(params.serverRoot, localRepoDir)
       : undefined;
-    const modeTag = useMavenImporter
-      ? "m2e"
-      : `syn-${inspectedSynthetic?.jarSignature ?? "plain"}`;
+    const modeTag = useMavenImporter ? "m2e" : `syn-${inspectedSynthetic?.jarSignature ?? "plain"}`;
     persistent = await acquirePersistentJavaDataDir(
       cacheRoot,
       params.serverRoot,
       params.configDir,
       modeTag,
+      params.workspaceKey ?? params.serverRoot,
+      params.remoteSessionId,
     );
     const synthetic = inspectedSynthetic
       ? await writeSyntheticEclipseWorkspace(

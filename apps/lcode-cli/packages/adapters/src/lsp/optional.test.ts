@@ -7,11 +7,13 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { prepareSyntheticEclipseWorkspace } from "./java-eclipse-fallback.js";
 import { optionalServers } from "./optional.js";
 import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
 import { supportsRecursiveWatch } from "./workspace-watcher.js";
@@ -366,6 +368,67 @@ test("JDT enables offline Maven import, discovers Maven settings, and persists l
   t.after(c.cleanup);
   assert.equal(c.args[c.args.indexOf("-data") + 1], dataA);
 });
+
+test("JDT separates cache by workspace identity, fallback root and remote session", async (t) => {
+  const { root, env, java, project } = await fixture(t);
+  await java();
+  const [server] = await optionalServers(root, env);
+  assert.ok(server?.prepare);
+  const prepare = server.prepare;
+  const path = async (identity: string, remoteSessionId: string, sourceRoot = project) => {
+    const launch = await prepare(project, sourceRoot, {
+      workspaceIdentity: identity,
+      remoteSessionId,
+    });
+    await launch.cleanup();
+    return launch.args[launch.args.indexOf("-data") + 1];
+  };
+  const first = await path("a", "one");
+  assert.equal(await path(" a ", "one"), first);
+  assert.notEqual(await path("b", "one"), first);
+  assert.notEqual(await path("a", "two"), first);
+  assert.notEqual(await path("", "one"), await path("", "one", root));
+});
+
+test("JDT never takes over another owner's lock based on a stale PID", async (t) => {
+  const { root, env, java, project } = await fixture(t);
+  await java();
+  const [server] = await optionalServers(root, env);
+  assert.ok(server?.prepare);
+  const first = await server.prepare(project);
+  const data = first.args[first.args.indexOf("-data") + 1]!;
+  await first.cleanup();
+  const lock = join(dirname(data), ".lcode.lock");
+  const marker = JSON.stringify({ pid: 0, token: "fixture" });
+  await writeFile(lock, marker, { flag: "wx" });
+  const second = await server.prepare(project);
+  t.after(second.cleanup);
+  assert.equal(second.args[second.args.indexOf("-data") + 1], join(second.cwd!, "data"));
+  assert.equal(await readFile(lock, "utf8"), marker);
+});
+
+for (const source of [
+  "src",
+  "target/generated-sources/annotations",
+  "build/generated/sources/annotationProcessor/java/main",
+]) {
+  test(`synthetic Java workspace rejects external ${source} links`, async (t) => {
+    const { root, project } = await fixture(t);
+    await file(join(project, "pom.xml"), "<project/>");
+    const outside = join(root, "external");
+    await mkdir(outside);
+    const link = join(project, source);
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(
+      prepareSyntheticEclipseWorkspace({
+        serverRoot: project,
+        projectDir: join(root, "generated"),
+      }),
+      { code: "EACCES" },
+    );
+  });
+}
 
 test("C# uses a temporary SDK project without user MSBuild imports or restore", async (t) => {
   const { root, env, csharp, project } = await fixture(t);

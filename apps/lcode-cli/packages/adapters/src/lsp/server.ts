@@ -28,6 +28,7 @@ export interface InstalledLspServer extends LspServer {
   prepare?: (
     serverRoot: string,
     sourceRoot?: string,
+    scope?: { workspaceIdentity?: string | undefined; remoteSessionId?: string | undefined },
   ) => Promise<{
     args: string[];
     cwd?: string;

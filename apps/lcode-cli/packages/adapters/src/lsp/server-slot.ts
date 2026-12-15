@@ -345,6 +345,7 @@ export class ServerSlot {
           this.onLifecycleEvent?.({ type: "stderr", serverId: sid, code, stderr });
         },
         sourceRoot,
+        { workspaceIdentity, remoteSessionId },
       );
       this.capabilities = await initialize(this.connection, signal, server);
       this.loadedGeneration = generation;

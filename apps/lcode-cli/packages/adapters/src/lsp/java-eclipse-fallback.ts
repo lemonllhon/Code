@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, opendir, realpath, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   canImportMavenOffline,
@@ -34,7 +34,7 @@ export interface WorkspaceJavaScan {
 }
 
 export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<WorkspaceJavaScan> {
-  const canonicalRoot = await realpath(serverRoot).catch(() => resolve(serverRoot));
+  const canonicalRoot = await realpath(serverRoot);
   const sourceCandidates: string[] = [];
   const pomPaths: string[] = [];
   const localJars: string[] = [];
@@ -83,12 +83,24 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
         if (!entry.isDirectory() || SCAN_IGNORED_DIRS.has(nameLower)) continue;
         if (nameLower === "target") {
           const gen = join(full, "generated-sources", "annotations");
-          if (await stat(gen).then((s) => s.isDirectory(), () => false)) sourceCandidates.push(gen);
+          if (
+            await stat(gen).then(
+              (s) => s.isDirectory(),
+              () => false,
+            )
+          )
+            sourceCandidates.push(gen);
           continue;
         }
         if (nameLower === "build") {
           const gen = join(full, "generated", "sources", "annotationProcessor", "java", "main");
-          if (await stat(gen).then((s) => s.isDirectory(), () => false)) sourceCandidates.push(gen);
+          if (
+            await stat(gen).then(
+              (s) => s.isDirectory(),
+              () => false,
+            )
+          )
+            sourceCandidates.push(gen);
           continue;
         }
         subDirs.push(full);
@@ -110,7 +122,12 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
 
   if (sourceCandidates.length === 0) {
     const plainSrc = join(canonicalRoot, "src");
-    if (await stat(plainSrc).then((s) => s.isDirectory(), () => false)) {
+    if (
+      await stat(plainSrc).then(
+        (s) => s.isDirectory(),
+        () => false,
+      )
+    ) {
       sourceCandidates.push(plainSrc);
     } else if (rootHasJavaFiles) {
       sourceCandidates.push(canonicalRoot);
@@ -119,7 +136,12 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
 
   sourceCandidates.sort((a, b) => a.length - b.length || a.localeCompare(b));
   const pruned: string[] = [];
-  for (const dir of sourceCandidates) {
+  for (const candidate of sourceCandidates) {
+    // 生成目录和兜底 src 可能经过联接，stat 成功不代表可将其授权给 JDT。
+    const dir = await realpath(candidate);
+    if (dir !== canonicalRoot && !isNestedDir(canonicalRoot, dir)) {
+      throw Object.assign(new Error("Java source directory outside project"), { code: "EACCES" });
+    }
     if (!pruned.some((existing) => existing === dir || isNestedDir(existing, dir))) {
       pruned.push(dir);
     }
@@ -157,7 +179,10 @@ export async function inspectSyntheticEclipseWorkspace(params: {
   if ((!layout.hasBuildManifest && layout.sourceDirs.length <= 1) || layout.sourceDirs.length === 0)
     return undefined;
   const allJars = [...new Set([...layout.localJars, ...repoJars])].sort();
-  const jarSignature = createHash("sha256").update(JSON.stringify(allJars)).digest("hex").slice(0, 8);
+  const jarSignature = createHash("sha256")
+    .update(JSON.stringify(allJars))
+    .digest("hex")
+    .slice(0, 8);
   return { sourceDirs: layout.sourceDirs, allJars, hasMissingExternalDeps, jarSignature };
 }
 

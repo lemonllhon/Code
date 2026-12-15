@@ -100,8 +100,10 @@ function javaServer(
       settings,
       extendedClientCapabilities: { shouldLanguageServerExitOnShutdown: true },
     },
-    prepare: (serverRoot) =>
+    prepare: (serverRoot, sourceRoot, scope) =>
       prepareJavaLaunch({
+        workspaceKey: scope?.workspaceIdentity?.trim() || sourceRoot || serverRoot,
+        remoteSessionId: scope?.remoteSessionId,
         packsRoot,
         serverRoot,
         configDir: config,
