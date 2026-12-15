@@ -8,9 +8,11 @@ import { readRelative } from "./relative.mjs";
 import vueSource from "../vue-lsp/vue-source.cjs";
 
 // 仅保留 SFC 中的样式内容，其他字符按 UTF-16 等长遮盖以保留行列。
-function scope(doc) {
+async function scope(doc, ctx) {
   if (!/\.vue$/i.test(doc.uri)) return doc;
-  const { classes, styles } = vueSource(doc.text);
+  const { classes, styles } = await vueSource.withImports(doc, ctx, (owner, path) =>
+    readRelative(owner, ctx, path),
+  );
   const mask = (text) => text.replace(/[^\r\n]/g, " ");
   let text = "";
   for (const block of styles) {
@@ -87,7 +89,7 @@ function* groups(doc) {
 }
 
 async function resolve(input, pos, ctx) {
-  const doc = scope(input);
+  const doc = await scope(input, ctx);
   const { offsetAt, rangeAt } = createLineIndex(doc.text);
   const offset = offsetAt(pos);
   for (const tokens of groups(doc)) {
@@ -127,7 +129,7 @@ export default {
     return (await resolve(doc, pos, ctx))?.definitions;
   },
   async diagnostics(input, ctx) {
-    const doc = scope(input);
+    const doc = await scope(input, ctx);
     const { rangeAt } = createLineIndex(doc.text);
     const theme = await project(doc, ctx);
     if (!theme)

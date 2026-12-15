@@ -3,6 +3,8 @@ const { fileURLToPath, pathToFileURL } = require("node:url");
 const vueSource = require("./vue-source.cjs");
 const { scriptContracts, templateBindings } = require("./component-contracts.cjs");
 const ts = require("typescript");
+
+const componentCandidates = require("./component-candidates.cjs");
 module.exports = function registerHandlers({
   connection,
   currentDocument,
@@ -191,8 +193,14 @@ module.exports = function registerHandlers({
     }
     return state;
   }
-  function styleLookup(params, operation) {
+  async function styleLookup(params, operation) {
     const doc = requireOpened(params.textDocument.uri);
+    if (/\bdefineProps\s*</.test(doc.text) && /\bimport\b/.test(doc.text)) {
+      const styles = require("./vue-styles.cjs");
+      const ctx = { workspaceRoot: process.cwd() };
+      const source = await vueSource.withImports(doc, ctx, styles.styleReader(ctx));
+      return styles.createStyles(doc, source, vueSource).lookup(operation, params.position);
+    }
     return snapshot(doc).styles(params.position)?.lookup(operation, params.position);
   }
   connection.onDocumentSymbol(({ textDocument }) => {
@@ -298,18 +306,23 @@ module.exports = function registerHandlers({
     }
     return actions;
   });
-  connection.onDefinition(
-    (params) =>
-      styleLookup(params, "definition") ?? locations(request("definition", location(params))),
-  );
+  connection.onDefinition(async (params) => {
+    const style = await styleLookup(params, "definition");
+    if (style != null) return style;
+    const resolved = locations(request("definition", location(params)));
+    if (resolved?.length) return resolved;
+    const doc = requireOpened(params.textDocument.uri);
+    return componentCandidates(doc, snapshot(doc).root, params.position);
+  });
   connection.onTypeDefinition((params) => locations(request("typeDefinition", location(params))));
   connection.onImplementation((params) => locations(request("implementation", location(params))));
   connection.onReferences(
-    (params) =>
-      styleLookup(params, "references") ?? locations(request("references", location(params))?.refs),
+    async (params) =>
+      (await styleLookup(params, "references")) ??
+      locations(request("references", location(params))?.refs),
   );
-  connection.onHover((params) => {
-    const embedded = styleLookup(params, "hover");
+  connection.onHover(async (params) => {
+    const embedded = await styleLookup(params, "hover");
     if (embedded !== undefined) return embedded;
     const info = request("_vue:quickinfo", location(params));
     if (!info) return null;

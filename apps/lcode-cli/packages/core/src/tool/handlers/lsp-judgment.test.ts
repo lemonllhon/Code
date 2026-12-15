@@ -86,7 +86,73 @@ test("framework evidence stays scoped to a complete authorized package manifest"
 const point = { line: 1, character: 1 };
 const range = { start: point, end: point };
 const base = { status: "ok", truncated: false, omitted: 0 };
+
+test("grade each delivered item and reserve A for verified comparisons", () => {
+  const value = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "hover",
+      hover: { text: "abc" },
+      additionalResults: [
+        {
+          ...base,
+          operation: "workspaceSymbol",
+          locations: [{ file_path: "main.go", kind: "link.go", range }],
+          status: "partial",
+          reasons: ["workspace_incomplete"],
+        },
+        { operation: "hover", error: "busy" },
+        { ...base, operation: "goToDefinition", locations: [{ file_path: "main.vue", range }] },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    value.evidence.map((e: { level: string }) => e.level),
+    ["B", "D", "U", "C"],
+  );
+  const scan = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "workspaceDiagnostics",
+      status: "empty",
+      workspace: {
+        scope: "files",
+        files: ["a.ts"],
+        items: [],
+        comparison: { added: 0, resolved: 1, existing: 0 },
+      },
+    }),
+  );
+  assert.equal(scan.evidence[0].level, "A");
+});
 const issue = { severity: 1 as const, message: "Cannot find module 'pkg'", range };
+test("repeat failures and conflicting lookups remain local to the remote session", async () => {
+  const { observeLookup } = await import("./lsp-evidence.js");
+  const ask = (remoteSessionId = "one") =>
+    observeLookup(
+      {
+        sessionId: "test",
+        workspaceRoot: "project",
+        remoteSessionId,
+      } as unknown as ToolExecutionContext,
+      "a.ts",
+      { operation: "goToDefinition" },
+    );
+  assert.equal(ask()("timeout"), undefined);
+  assert.equal(ask("two")("timeout"), undefined);
+  assert.match(ask()("timeout") ?? "", /Repeated/);
+  const old = ask();
+  const hit = {
+    status: "ok",
+    operation: "goToDefinition",
+    locations: [{ file_path: "a.ts", range }],
+    omitted: 0,
+    truncated: false,
+  } as const;
+  assert.equal(ask()({ ...hit, locations: [...hit.locations] }), undefined);
+  old("timeout");
+  assert.match(ask()({ ...hit, status: "empty", locations: [] }) ?? "", /differ/);
+});
 
 test("framework evidence follows the current source across mixed workspaces", () => {
   const read = (filePath: string, content: string, truncated = false) => {

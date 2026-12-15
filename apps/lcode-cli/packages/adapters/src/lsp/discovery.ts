@@ -94,6 +94,7 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
         extensions,
         command: process.execPath,
         args: [join(root, id, "lib", "server.cjs"), "--stdio"],
+        ...(id === "css" ? { watchedExtensions: [".vue", ".ts"] } : {}),
         ...(id === "tailwind"
           ? { auxiliary: "tailwind" as const, workspaceIncompleteOps: "all" as const }
           : {}),

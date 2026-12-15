@@ -1,5 +1,6 @@
 import { judgmentGuidance, type LspGuidanceContext } from "./lsp-guidance.js";
 import {
+  lspResultSchema,
   lspToolResultSchema,
   type LspOperation,
   type LspResult,
@@ -141,20 +142,67 @@ export function fitResults(
   };
 }
 
+// 只依据交付窗口判定强度。路径或服务名本身不能证明工程覆盖完整。
+function modelEvidence(value: LspToolResult, context?: LspGuidanceContext) {
+  return [value, ...(value.additionalResults ?? [])].map((item, index) => {
+    const linked =
+      context?.linked?.[index] ||
+      ("locations" in item && item.locations?.some((loc) => loc.kind?.startsWith("link.")));
+    const origin = linked ? "text-link" : context?.tailwind ? "tailwind" : "server";
+    if ("error" in item || (index === 0 && context?.primaryErrorCode))
+      return { level: "U", source: "failure", coverage: "unknown", requiresVerification: true };
+    const partial =
+      item.status === "partial" ||
+      item.truncated ||
+      item.omitted > 0 ||
+      linked ||
+      !!context?.offsets[index];
+    const coverage = partial ? "partial" : item.workspace ? "listed-files" : "query";
+    const visible =
+      item.locations?.length ||
+      item.hover?.text ||
+      item.diagnostics?.length ||
+      item.workspace?.items.length ||
+      item.preview?.text;
+    if (
+      !partial &&
+      item.workspace?.comparison &&
+      item.workspace.files.length &&
+      item.workspace.scope !== "impact"
+    )
+      return { level: "A", source: "verified-delta", coverage, requiresVerification: false };
+    if (!visible) return { level: "U", source: origin, coverage, requiresVerification: true };
+    if (linked) return { level: "D", source: origin, coverage, requiresVerification: true };
+    const style = item.locations?.some((loc) => /\.(css|scss|less|vue)$/i.test(loc.file_path));
+    const candidate =
+      context?.tailwind ||
+      context?.vue ||
+      context?.stylesheet ||
+      style ||
+      item.operation === "workspaceSymbol" ||
+      item.operation === "listMembers";
+    return { level: candidate ? "C" : "B", source: origin, coverage, requiresVerification: true };
+  });
+}
 // 固定保留 ASCII 提示和 JSON 外壳，基线判断与模型实际收到的窗口保持一致。
 export function fitForModel(result: LspToolResult, compact = false) {
   // 单项编辑预览不可分页，完整时只扣除实际提示，以免额外丢失可用补丁。
   if (result.preview && !result.additionalResults && result.status === "ok") {
-    const text = JSON.stringify({ ...result, guidance: judgmentGuidance(result) });
+    const text = JSON.stringify({
+      ...result,
+      evidence: modelEvidence(result),
+      guidance: judgmentGuidance(result),
+    });
     if (text.length <= 16000 && Buffer.byteLength(text) <= LSP_MODEL_BYTES) return result;
   }
-  return fitResults(result, LSP_MODEL_BYTES - 1800, 16000 - 1800, compact);
+  const reserve = 1800 + 120 * (1 + (result.additionalResults?.length ?? 0));
+  return fitResults(result, LSP_MODEL_BYTES - reserve, 16000 - reserve, compact);
 }
 
 // 格式化器只接收输出。随本次结果传递最小请求信息，避免序列化到端口、日志或历史。
 const guidanceContext = Symbol("lspGuidanceContext");
 export function attachLspGuidanceContext(result: LspToolResult, context: LspGuidanceContext) {
-  Object.defineProperty(result, guidanceContext, { value: context });
+  Object.defineProperty(result, guidanceContext, { value: context, configurable: true });
 }
 
 export function formatLspResult(output: unknown): string {
@@ -163,5 +211,31 @@ export function formatLspResult(output: unknown): string {
   const value = fitForModel(parsed.data);
   const context = (output as { [guidanceContext]?: LspGuidanceContext })[guidanceContext];
   const guidance = judgmentGuidance(value, context);
-  return JSON.stringify(guidance ? { ...value, guidance } : value);
+  return JSON.stringify({
+    ...value,
+    evidence: modelEvidence(value, context),
+    ...(guidance ? { guidance } : {}),
+  });
 }
+
+export const validateOne = (
+  response: unknown,
+  expectedOperation: LspOperation,
+  requireHash: boolean,
+  currentHash: string | undefined,
+): { data: LspResult; nextHash: string | undefined } => {
+  const result = lspResultSchema.safeParse(response);
+  if (
+    !result.success ||
+    result.data.operation !== expectedOperation ||
+    Buffer.byteLength(JSON.stringify(result.data)) > LSP_RESULT_BYTES
+  )
+    throw Object.assign(new Error(), { code: "malformed_response" });
+  if (requireHash && !result.data.sourceHash)
+    throw Object.assign(new Error(), { code: "unavailable" });
+  if (currentHash && result.data.sourceHash !== currentHash)
+    throw Object.assign(new Error(), { code: "source_changed" });
+  const nextHash = result.data.sourceHash ?? currentHash;
+  delete result.data.sourceHash;
+  return { data: result.data, nextHash };
+};

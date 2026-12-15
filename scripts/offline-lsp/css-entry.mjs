@@ -1,9 +1,16 @@
 import css, { parse } from "./css.mjs";
 import vueSource from "../vue-lsp/vue-source.cjs";
-import { classSelectors, consumers, externalStyles, dependencies } from "./style-links.mjs";
+import {
+  invalidateConsumers,
+  classSelectors,
+  consumers,
+  externalStyles,
+  dependencies,
+} from "./style-links.mjs";
 
 export default {
   ...css,
+  onWatchedFilesChanged: invalidateConsumers,
   async references(doc, pos, ctx) {
     const local = css.references(doc, pos);
     const { file, tree } = parse(doc);

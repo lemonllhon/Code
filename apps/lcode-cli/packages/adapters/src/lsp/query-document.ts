@@ -1,3 +1,4 @@
+import { queryLinks } from "./links.js";
 import { queryAgentLookup } from "./agent-lookup.js";
 import { queryEditPreview } from "./edit-preview.js";
 import { queryWorkspaceDiagnostics } from "./workspace-diagnostics.js";
@@ -10,7 +11,6 @@ import {
   isRecord,
   LocationResults,
   LspError,
-  malformed,
   translateResult,
   type readSource,
 } from "./documents.js";
@@ -220,6 +220,7 @@ export async function executeOpenedQuery(
   if (operation === "workspaceSymbol") {
     if (!request.query)
       throw new LspError("invalid_position", "workspaceSymbol requires a non-empty query.");
+    if (request.query.startsWith("link:")) return queryLinks(request.query, root, deadline, offset);
     if (server.basedpyright && !session.basedpyrightWaited) {
       await connection.waitForAnalysis(uri, version, deadline);
       session.basedpyrightWaited = true;
@@ -302,8 +303,7 @@ export async function executeOpenedQuery(
       deadline,
     );
   } catch (error) {
-    // 修复依据：当外部依赖缺失导致变量类型未解析时，JDT LS TypeDefinitionHandler 会返回 JSON-RPC -32603 (server_error)；
-    // 降级为结构化 partial 结果（不完整工作区标 workspace_incomplete，其余标 unsupported），避免整个请求或批查崩溃。
+    // 已确认工程不完整时保留降级信息。其余内部错误继续上抛，避免误判为能力缺失。
     if (
       operation === "goToTypeDefinition" &&
       error instanceof LspError &&
@@ -316,11 +316,12 @@ export async function executeOpenedQuery(
         truncated: false,
         omitted: 0,
       });
-      const reasons = new Set(degraded.reasons);
-      if (!reasons.has("workspace_incomplete") && !reasons.has("rust_workspace_incomplete")) {
-        reasons.add("unsupported");
-      }
-      return { ...degraded, status: "partial", reasons: [...reasons] };
+      if (
+        degraded.reasons?.some(
+          (reason) => reason === "workspace_incomplete" || reason === "rust_workspace_incomplete",
+        )
+      )
+        return degraded;
     }
     throw error;
   }

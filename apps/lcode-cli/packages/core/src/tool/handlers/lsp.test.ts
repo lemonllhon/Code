@@ -534,6 +534,7 @@ test("executor preserves Tailwind evidence on empty diagnostics without leaking 
   });
   assert.equal(result.success, true);
   const { guidance } = JSON.parse(String(result.modelContent));
+  assert.equal(JSON.parse(String(result.modelContent)).evidence[0].level, "U");
   assert.match(guidance, /Tailwind.*runtime/);
   assert.doesNotMatch(guidance, /Maven|NuGet|No diagnostics returned/);
   assert.doesNotMatch(JSON.stringify(result.output), /private.vue|tailwind/i);
@@ -618,4 +619,41 @@ test("executor normalizes strict-decoding optional nulls, empty batch arrays, du
     },
   });
   assert.equal(batchRes.success, true, JSON.stringify(batchRes));
+});
+
+test("link candidates never downgrade adjacent semantic results in a mixed batch", async () => {
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query({ operation }: { operation: string }) {
+        return {
+          operation,
+          status: "ok",
+          sourceHash: "a".repeat(64),
+          truncated: false,
+          omitted: 0,
+          ...(operation === "hover"
+            ? { hover: { text: "type" } }
+            : { locations: [{ file_path: "App.java", name: "users", kind: "link.http" }] }),
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+  const result = await lspToolEntry.handler(
+    {
+      file_path: "app.ts",
+      operation: "workspaceSymbol",
+      query: "link:http:/users",
+      additional_queries: [{ operation: "hover", line: 1, character: 1 }],
+    },
+    context,
+  );
+  const output = JSON.parse(String(lspToolEntry.formatModelContent!(result)));
+  assert.deepEqual(
+    output.evidence.map((e: { level: string }) => e.level),
+    ["D", "B"],
+  );
+  assert.match(output.guidance, /both endpoints/);
 });

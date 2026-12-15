@@ -341,3 +341,29 @@ test("workspaceIncompleteOps degrades cross-file queries to partial while preser
   assert.equal(hover.status, "ok");
   assert.equal(hover.reasons, undefined);
 });
+
+test("a type definition server fault does not establish unsupported capability", async () => {
+  const { LspError } = await import("./documents.js");
+  await assert.rejects(
+    queryDocument(
+      {
+        notify() {},
+        async request() {
+          throw new LspError("server_error", "fault");
+        },
+      } as never,
+      { typeDefinitionProvider: true },
+      { id: "example", command: "test", args: [], extensions: { ".java": "java" } },
+      {
+        workspaceRoot: process.cwd(),
+        filePath: "Main.java",
+        operation: "goToTypeDefinition",
+        position: { line: 0, character: 0 },
+      },
+      { root: process.cwd(), uri: "file:///Main.java", text: "class Main {}" } as never,
+      1,
+      signal,
+    ),
+    { code: "server_error" },
+  );
+});

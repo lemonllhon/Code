@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm, mkdir, unlink } from "node:fs/promises";
+import { rename, mkdtemp, writeFile, rm, mkdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -33,7 +33,20 @@ async function fixture(t: TestContext, files: Record<string, string>) {
       ...(tw ? { query: "tailwind" } : {}),
     });
   }
-  return { query, put, remove: (file: string) => unlink(join(workspaceRoot, file)) };
+  return {
+    query,
+    put,
+    move: (a: string, b: string) => rename(join(workspaceRoot, a), join(workspaceRoot, b)),
+    link: (filePath: string, query: string) =>
+      manager.query({
+        workspaceRoot,
+        filePath,
+        query,
+        operation: "workspaceSymbol",
+        position: { line: 0, character: 0 },
+      }),
+    remove: (file: string) => unlink(join(workspaceRoot, file)),
+  };
 }
 test("finite Vue bindings preserve source positions, alternatives and Volar identifiers", async (t) => {
   const { query } = await fixture(t, {
@@ -87,6 +100,45 @@ test("Vue typed prop alternatives respect scope and reject uncertain or over-bud
     );
 });
 
+test("setup imports, ref, reactive, computed and class helpers remain static candidates", async (t) => {
+  const { query, put } = await fixture(t, {
+    "types.ts": 'export interface Shape { size:"sm"|"lg" }',
+    "Rich.vue": [
+      '<script setup lang="ts">',
+      'import type { Shape as Props } from "./types"',
+      'import {computed, reactive, ref} from "vue"',
+      'import cx from "clsx"; import {cva} from "class-variance-authority"',
+      "const props=defineProps<Props>()",
+      'const state=reactive({tone:"red"})',
+      'const weight=ref("bold")',
+      "const look=computed(()=>`card-${props.size}`)",
+      'const button=cva ("btn",{variants:{tone:{primary:"primary",danger:"danger"}}})',
+      "</script>",
+      '<template><p :class="cx(look, weight, state.tone, button({tone:t}), {active:ok})"/>',
+      '<i :class="`box-${props.size}`"/></template>',
+      "<style>.red{} .bold{} .card-sm{} .card-lg{} .active{} .btn{} .primary{} .danger{} .box-sm{} .box-lg{}</style>",
+    ].join("\n"),
+  });
+  for (const name of [
+    "card-sm",
+    "card-lg",
+    ".red",
+    ".bold",
+    ".primary",
+    ".danger",
+    ".btn",
+    ".active",
+  ]) {
+    const result = await query("Rich.vue", "findReferences", name);
+    assert.ok(
+      result.locations?.some((loc) => loc.range?.start.line === 11),
+      name + JSON.stringify(result),
+    );
+  }
+  assert.equal((await query("Rich.vue", "goToDefinition", "box-")).locations?.length, 2);
+  await put("types.ts", 'export interface Shape {size:"sm"}');
+  assert.equal((await query("Rich.vue", "goToDefinition", "box-")).locations?.length, 1);
+});
 test("large Vue search finds late computed consumers and refreshes their dependencies", async (t) => {
   const files: Record<string, string> = { "shared.css": ".card-good{color:red}" };
   for (let i = 0; i < 2000; i++)
@@ -244,4 +296,47 @@ test("offline schema closure validates nested fields and keeps unrelated files s
   }
   for (const file of ["valid/Cargo.toml", "valid/pyproject.toml", "other.toml", "other.json"])
     assert.deepEqual((await query(file, "diagnostics")).diagnostics, [], file);
+});
+
+test("dynamic and implicit components are bounded local candidates", async (t) => {
+  const { query } = await fixture(t, {
+    "Main.vue": "<template><component :is=\"ok ? 'HelloCard' : 'Other'\"/><MyPanel/></template>",
+    "components/HelloCard.vue": "<template>hello</template>",
+    "components/MyPanel.vue": "<template>panel</template>",
+  });
+  for (const name of ["HelloCard", "MyPanel"])
+    assert.ok(
+      (await query("Main.vue", "goToDefinition", name)).locations?.some(
+        (loc) => loc.file_path === "components/" + name + ".vue",
+      ),
+    );
+});
+
+test("typed class consumers follow type edits and directory moves", async (t) => {
+  const { query, put, move } = await fixture(t, {
+    "shared.css": ".btn-sm{} .btn-lg{}",
+    "src/Card.vue":
+      '<script setup lang="ts">import type { Props } from "../types";const props=defineProps<Props>()</script><template><i :class="`btn-${props.size}`"/></template><style src="../shared.css"/>',
+    "types.ts": 'export type Props = { size:"sm" }',
+  });
+  const consumers = async (token: string) =>
+    (await query("shared.css", "findReferences", token)).locations
+      ?.filter((l) => l.file_path.endsWith(".vue"))
+      .map((l) => l.file_path);
+  assert.deepEqual(await consumers("btn-sm"), ["src/Card.vue"]);
+  await put("types.ts", 'export type Props = { size:"lg" }');
+  assert.deepEqual(await consumers("btn-sm"), []);
+  assert.deepEqual(await consumers("btn-lg"), ["src/Card.vue"]);
+  await move("src", "other");
+  assert.deepEqual(await consumers("btn-lg"), ["other/Card.vue"]);
+});
+test("link query through an authorized anchor returns bounded cross-language candidates", async (t) => {
+  const { link } = await fixture(t, {
+    "app.css": ".ok{}",
+    "api.ts": 'fetch("/users")',
+    "App.java": '@GetMapping("/users")',
+  });
+  const result = await link("app.css", "link:http:/users");
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.locations?.map((l) => l.file_path).sort(), ["App.java", "api.ts"]);
 });

@@ -21,6 +21,12 @@ function finiteClasses(expression, constants, base) {
       case "MemberExpression": {
         if (node.computed || node.object.type !== "Identifier") return;
         const init = constants.get(node.object.name);
+        if (init?.type === "ObjectExpression") {
+          if (init.properties.some((p) => p.type !== "ObjectProperty" || p.computed)) return;
+          const props = init.properties.filter((p) => p.key.name === node.property.name);
+          if (props.length === 1) return evaluate(props[0].value, depth + 1, true);
+          return;
+        }
         if (init?.type !== "CallExpression" || init.callee.name !== "defineProps") return;
         const props = init.typeParameters?.params[0];
         if (props?.type !== "TSTypeLiteral") return;

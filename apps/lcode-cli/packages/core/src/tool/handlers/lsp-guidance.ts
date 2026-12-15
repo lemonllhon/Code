@@ -83,6 +83,8 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
 }
 
 export interface LspGuidanceContext {
+  linked?: boolean[];
+  history?: string;
   tailwind: boolean;
   vue: boolean;
   script: boolean;
@@ -95,6 +97,11 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
   const outcomes: string[] = [];
   const limits = new Set<string>();
   const hints = new Set<string>();
+  if (context?.history) limits.add(context.history);
+  if (context?.linked?.some(Boolean))
+    limits.add(
+      "Text links are bounded candidates. Read both endpoints and verify naming, package, route prefixes and configuration before editing.",
+    );
   const primary = context?.primaryErrorCode
     ? { operation: value.operation, error: context.primaryErrorCode }
     : value;
@@ -136,7 +143,9 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
     else if (
       context?.vue &&
       op === "goToDefinition" &&
-      (item.locations?.length !== 1 || styleTarget)
+      (item.locations?.length !== 1 ||
+        styleTarget ||
+        item.locations.some((loc) => /\.vue$/i.test(loc.file_path)))
     )
       limits.add(
         "Treat Vue targets as candidates. For class bindings verify branches, props and module imports. Check impact on each resolved selector.",
@@ -252,6 +261,7 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
         "Check Vue template consumers and script exports. For styles, verify class prefixes and runtime values in each importing package.",
       );
     else if (
+      !context?.linked?.[index] &&
       !context?.tailwind &&
       !item.workspace &&
       (context?.vue || context?.script) &&
@@ -261,6 +271,7 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
         "Check the nearest tsconfig or jsconfig, aliases, exports and inferred project scope. Verify missing consumers with Grep and Read on the same member.",
       );
     else if (
+      !context?.linked?.[index] &&
       !context?.tailwind &&
       !item.workspace &&
       (reasons.includes("rust_workspace_incomplete") || reasons.includes("workspace_incomplete"))

@@ -217,6 +217,7 @@ connection.onInitialize(() => {
 // 超过 2048 监视上限、同大小同时间戳改写或 node_modules 类型变更后复用会话持续交付旧结果。
 // 修复依据：对已登记文件无条件回调 TS watcher（绕过时间戳碰撞），对未登记/溢出/node_modules 路径标记整会话重建。
 connection.onDidChangeWatchedFiles(({ changes }) => {
+  if (Array.isArray(changes)) require("./vue-styles.cjs").invalidateConsumers(changes);
   if (!Array.isArray(changes) || !session) return;
   let unmatched = false;
   for (const change of changes) {

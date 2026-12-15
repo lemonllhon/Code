@@ -46,6 +46,7 @@ async function bundleVue(root, { directory, packages }) {
   for (const module of [
     "handlers.cjs",
     "component-contracts.cjs",
+    "component-candidates.cjs",
     "vue-source.cjs",
     "class-bindings.cjs",
     "finite-classes.cjs",

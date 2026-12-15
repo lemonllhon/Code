@@ -1,3 +1,6 @@
+export { styleReader };
+export { readRelative } from "./relative.mjs";
+export { invalidateConsumers } from "./style-links.mjs";
 import {
   styleReader,
   classSelectors,

@@ -119,60 +119,170 @@ async function* componentPaths(root) {
     for (const entry of entries) {
       if (entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
       const path = join(dirs[i], entry.name);
-      if (entry.isDirectory() && !excluded.has(entry.name) && dirs.length < 4096) dirs.push(path);
+      if (entry.isDirectory() && !excluded.has(entry.name) && dirs.length < 8192) dirs.push(path);
       if (!entry.isFile() || !/\.vue$/i.test(path)) continue;
       yield path;
-      if (++files >= 8192) return;
+      if (++files >= 32768) return;
     }
   }
 }
 
-// 多个条件分支共用一次目录扫描。分批并发读取，按稳定顺序消费，避免完成次序影响分页。
-export async function consumers(doc, ctx, targets, vueSource, read = styleReader(ctx)) {
-  const out = [];
-  const names = new Set([...targets.values()].flatMap((set) => [...set]));
-  const base = dirname(fileURLToPath(doc.uri));
-  const paths = componentPaths(ctx.workspaceRoot);
-  let bytes = 0;
-  while (bytes < 64 * 1024 * 1024) {
-    const batch = [];
-    for (let i = 0; i < 16; i++) {
-      const { value, done } = await paths.next();
-      if (done) break;
-      batch.push(relative(base, value));
+// 每个服务进程只持有一个已授权根的紧凑反向索引。原文和完整语法树在批次结束后释放。
+let current;
+function newIndex(root) {
+  return {
+    root,
+    files: new Map(),
+    dependents: new Map(),
+    names: new Map(),
+    dirty: new Set(),
+    count: 0,
+    pending: null,
+  };
+}
+export function invalidateConsumers(changes) {
+  if (!current) return;
+  for (const { uri } of changes) {
+    const path = fileURLToPath(uri);
+    if (/\.ts$/i.test(uri)) {
+      for (const owner of current.dependents.get(path) ?? []) current.dirty.add(owner);
+    } else if (/\.vue$/i.test(uri)) {
+      const parts = relative(current.root, path).split(/[\\/]/);
+      if (parts.some((part) => part.startsWith(".") || excluded.has(part))) continue;
+      current.dirty.add(path);
     }
-    if (!batch.length) break;
-    const docs = await Promise.all(batch.map((path) => readRelative(doc, ctx, path)));
-    for (const other of docs) {
-      if (!other || other.uri === doc.uri) continue;
+    if (current.dirty.size > 2048) {
+      current = undefined;
+      return;
+    }
+  }
+}
+
+function removeComponent(index, path) {
+  const old = index.files.get(path);
+  if (!old) return;
+  index.files.delete(path);
+  index.count -= old.count;
+  for (const dependency of old.types) {
+    const owners = index.dependents.get(dependency);
+    owners.delete(path);
+    if (!owners.size) index.dependents.delete(dependency);
+  }
+  for (const name of old.names) {
+    const paths = index.names.get(name);
+    paths.delete(path);
+    if (!paths.size) index.names.delete(name);
+  }
+}
+
+async function update(index, doc, ctx, paths, vueSource) {
+  const base = dirname(fileURLToPath(doc.uri));
+  let bytes = 0;
+  const read = styleReader(ctx);
+  async function batch(items) {
+    const docs = await Promise.all(
+      items.map((path) => readRelative(doc, ctx, relative(base, path))),
+    );
+    for (const [i, other] of docs.entries()) {
+      const path = items[i];
+      removeComponent(index, path);
+      if (!other) continue;
       bytes += Buffer.byteLength(other.text);
-      if (!other.text.includes(":class") && ![...names].some((name) => other.text.includes(name)))
-        continue;
-      const sfc = vueSource(other.text);
-      const tokens = sfc.classes.flat().filter((item) => names.has(item.name));
-      if (!tokens.length) continue;
-      const imports = dependencies(sfc).filter((link) =>
-        tokens.some((t) => t.module === link.module),
-      );
-      if (!imports.length) continue;
-      const blocks = await externalStyles(other, ctx, imports, read);
+      if (!/@(?:import|use|forward)|\bsrc\s*=|\bimport\b/.test(other.text)) continue;
+      const types = new Set();
+      // 缺失文件也建立依赖，首次创建或替换类型时才能重新解析原组件。
+      const sfc = await vueSource.withImports(other, ctx, async (owner, link) => {
+        types.add(resolve(dirname(path), link));
+        const target = await read(owner, link);
+        if (target) types.add(fileURLToPath(target.uri));
+        return target;
+      });
+      const imports = dependencies(sfc);
+      const tokens = sfc.classes.flat();
+      if (!imports.length || (!tokens.length && !types.size)) continue;
+      const count = tokens.length + imports.length + types.size;
+      if (index.count + count > 150000 || index.files.size >= 32768) continue;
+      const names = new Set(tokens.map((token) => token.name));
       const { rangeAt } = createLineIndex(other.text);
-      const seen = new Set();
-      for (const token of tokens) {
-        if (seen.has(token.at)) continue;
-        if (
-          !blocks.some(
-            (block) => targets.get(block.uri)?.has(token.name) && block.module === token.module,
-          )
-        )
-          continue;
-        seen.add(token.at);
-        out.push({
-          uri: other.uri,
-          range: rangeAt(token.at, token.at + (token.length ?? token.name.length)),
-        });
-        if (out.length >= 4096) return out;
+      const positions = tokens.map((token) => ({
+        ...token,
+        range: rangeAt(token.at, token.at + (token.length ?? token.name.length)),
+      }));
+      index.files.set(path, { uri: other.uri, names, imports, positions, count, types });
+      for (const dependency of types) {
+        if (!index.dependents.has(dependency)) index.dependents.set(dependency, new Set());
+        index.dependents.get(dependency).add(path);
       }
+      index.count += count;
+      for (const name of names) {
+        if (!index.names.has(name)) index.names.set(name, new Set());
+        index.names.get(name).add(path);
+      }
+    }
+  }
+  let items = [];
+  for await (const path of paths) {
+    items.push(path);
+    if (items.length === 24) {
+      await batch(items);
+      items = [];
+      if (bytes >= 128 * 1024 * 1024) break;
+    }
+  }
+  if (items.length) await batch(items);
+}
+
+async function indexFor(doc, ctx, vueSource) {
+  const root = ctx.workspaceRoot;
+  const fresh = current?.root !== root;
+  if (fresh) current = newIndex(root);
+  const index = current;
+  const paths = fresh ? componentPaths(root) : index.dirty;
+  index.dirty = new Set();
+  if (fresh || paths.size) {
+    // 多个查询共用一次建表，更新期间收到的通知留给下一批。
+    index.pending = Promise.resolve(index.pending).then(() =>
+      update(index, doc, ctx, paths, vueSource),
+    );
+  }
+  try {
+    await index.pending;
+  } catch (error) {
+    if (current === index) current = undefined;
+    throw error;
+  }
+  return index;
+}
+
+export async function consumers(doc, ctx, targets, vueSource, read = styleReader(ctx)) {
+  const index = await indexFor(doc, ctx, vueSource);
+  const names = new Set([...targets.values()].flatMap((set) => [...set]));
+  const paths = new Set();
+  for (const name of names) for (const path of index.names.get(name) ?? []) paths.add(path);
+  const out = [];
+  for (const path of [...paths].sort()) {
+    const entry = index.files.get(path);
+    if (!entry || entry.uri === doc.uri) continue;
+    const tokens = entry.positions.filter((token) => names.has(token.name));
+    const modules = new Set(tokens.map((token) => token.module));
+    const blocks = await externalStyles(
+      entry,
+      ctx,
+      entry.imports.filter((link) => modules.has(link.module)),
+      read,
+    );
+    const seen = new Set();
+    for (const token of tokens) {
+      if (
+        seen.has(token.at) ||
+        !blocks.some(
+          (block) => block.module === token.module && targets.get(block.uri)?.has(token.name),
+        )
+      )
+        continue;
+      seen.add(token.at);
+      out.push({ uri: entry.uri, range: token.range });
+      if (out.length >= 4096) return out;
     }
   }
   return out;
