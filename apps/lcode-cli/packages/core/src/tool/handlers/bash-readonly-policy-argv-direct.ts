@@ -91,8 +91,7 @@ const READONLY_EXACT_ARGV_COMMANDS = [
   ["java", "--version"],
   ["javac", "-version"],
   ["javac", "--version"],
-  ["mvn", "-v"],
-  ["mvn", "--version"],
+  // Maven 启动器即使仅查询版本也会加载工程启动参数，不能免审批。
   ["gradle", "-v"],
   ["gradle", "--version"],
   ["dotnet", "--version"],
@@ -104,11 +103,7 @@ const READONLY_EXACT_ARGV_COMMANDS = [
   ["cargo", "--version"],
   ["jps"],
   ["jps", "-l"],
-  ["jps", "-v"],
-  ["jps", "-m"],
-  ["jps", "-lv"],
-  ["jps", "-lm"],
-  ["jps", "-lvm"],
+  // jps 的 -m 和 -v 可能打印含凭据的应用及 JVM 参数。
 ] as const;
 
 function argvMatchesAny(
