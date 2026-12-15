@@ -204,6 +204,12 @@ connection.onInitialize(() => {
       implementationProvider: true,
       referencesProvider: true,
       hoverProvider: true,
+      signatureHelpProvider: { triggerCharacters: ["(", ","] },
+      completionProvider: { triggerCharacters: ["."] },
+      documentSymbolProvider: true,
+      workspaceSymbolProvider: true,
+      renameProvider: { prepareProvider: true },
+      codeActionProvider: { codeActionKinds: ["quickfix"] },
       callHierarchyProvider: true,
       diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
     },
@@ -276,14 +282,47 @@ connection.onDidOpenTextDocument(({ textDocument }) => {
   });
   // 同时兼容含 tsconfig.json 与无配置推断项目的 Vue 工程；仅当插件未加载或显式禁用时拒绝。
   const project = request("_vue:projectInfo", { file, needFileNameList: false });
-  if (project && !project.languageServiceDisabled) opened = { uri, file };
+  if (project && !project.languageServiceDisabled)
+    opened = { uri, file, version: textDocument.version, text };
+  else needsProjectReload = true;
+});
+
+// 仅声明 Full 但忽略 didChange 会让复用中的诊断读取旧快照。TS change 使用旧文本的一基结束位置。
+connection.onDidChangeTextDocument(({ textDocument, contentChanges }) => {
+  if (
+    !opened ||
+    opened.uri !== textDocument.uri ||
+    !Number.isSafeInteger(textDocument.version) ||
+    textDocument.version <= opened.version
+  )
+    return;
+  const current = opened;
+  const reload = needsProjectReload;
+  opened = undefined;
+  needsProjectReload = true;
+  const [change] = contentChanges;
+  if (contentChanges.length !== 1 || change.range != null || typeof change.text !== "string")
+    return;
+  const lines = current.text.split(/\r\n?|\n/);
+  request("change", {
+    file: current.file,
+    line: 1,
+    offset: 1,
+    endLine: lines.length,
+    endOffset: lines.at(-1).length + 1,
+    insertString: change.text,
+  });
+  opened = { ...current, version: textDocument.version, text: change.text };
+  needsProjectReload = reload;
 });
 
 function closeDocument() {
   if (opened) request("close", { file: opened.file });
   opened = undefined;
 }
-connection.onDidCloseTextDocument(closeDocument);
+connection.onDidCloseTextDocument(({ textDocument }) => {
+  if (opened?.uri === textDocument.uri) closeDocument();
+});
 connection.onShutdown(closeDocument);
 
 function requireOpened(uri) {
@@ -301,107 +340,14 @@ const range = ({ start, end }) => ({ start: position(start), end: position(end) 
 const locations = (items) =>
   items?.map((item) => ({ uri: pathToFileURL(item.file).href, range: range(item) })) ?? [];
 
-const SYMBOL_KINDS = {
-  module: 2,
-  class: 5,
-  method: 6,
-  property: 7,
-  constructor: 9,
-  enum: 10,
-  interface: 11,
-  function: 12,
-  var: 13,
-  let: 13,
-  const: 14,
-  "local var": 13,
-  "local function": 12,
-  type: 26,
-};
-const symbolKind = (kind) => SYMBOL_KINDS[kind] ?? 13;
-
-function toCallItem(item) {
-  if (!item?.file || !item.span || !item.selectionSpan) return null;
-  return {
-    name: item.name,
-    kind: symbolKind(item.kind),
-    uri: pathToFileURL(item.file).href,
-    range: range(item.span),
-    selectionRange: range(item.selectionSpan),
-  };
-}
-
-function callLocation(item) {
-  if (!item?.uri || !item.selectionRange?.start) throw new Error("Invalid call hierarchy item");
-  const file = fileURLToPath(item.uri);
-  const local = relative(process.cwd(), file);
-  if (isAbsolute(local) || local.startsWith(`..${sep}`))
-    throw new Error("Call hierarchy item outside workspace");
-  return {
-    file: file.replaceAll("\\", "/"),
-    line: item.selectionRange.start.line + 1,
-    offset: item.selectionRange.start.character + 1,
-  };
-}
-
-const DIAGNOSTIC_PHASES = [
-  "syntacticDiagnosticsSync",
-  "semanticDiagnosticsSync",
-  "suggestionDiagnosticsSync",
-];
-const SEVERITY = { error: 1, warning: 2, message: 3, suggestion: 4 };
-
-// Never accept tsserver command names or argument objects from JSON-RPC.
-connection.onDefinition((params) => locations(request("definition", location(params))));
-connection.onTypeDefinition((params) => locations(request("typeDefinition", location(params))));
-connection.onImplementation((params) => locations(request("implementation", location(params))));
-connection.onReferences((params) => locations(request("references", location(params))?.refs));
-connection.onHover((params) => {
-  const info = request("_vue:quickinfo", location(params));
-  if (!info) return null;
-  const value = [info.displayString, info.documentation].filter(Boolean).join("\n");
-  return { contents: { kind: "plaintext", value }, range: range(info) };
-});
-connection.onRequest("textDocument/prepareCallHierarchy", (params) => {
-  const raw = request("prepareCallHierarchy", location(params));
-  const list = !raw ? [] : Array.isArray(raw) ? raw : [raw];
-  return list.map(toCallItem).filter(Boolean);
-});
-connection.onRequest("callHierarchy/incomingCalls", ({ item }) => {
-  const raw = request("provideCallHierarchyIncomingCalls", callLocation(item)) ?? [];
-  return raw
-    .map((entry) => {
-      const from = toCallItem(entry.from);
-      return from ? { from, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
-    })
-    .filter(Boolean);
-});
-connection.onRequest("callHierarchy/outgoingCalls", ({ item }) => {
-  const raw = request("provideCallHierarchyOutgoingCalls", callLocation(item)) ?? [];
-  return raw
-    .map((entry) => {
-      const to = toCallItem(entry.to);
-      return to ? { to, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
-    })
-    .filter(Boolean);
-});
-connection.onRequest("textDocument/diagnostic", (params) => {
-  const current = requireOpened(params.textDocument.uri);
-  const items = [];
-  for (const phase of DIAGNOSTIC_PHASES) {
-    const entries = request(phase, { file: current.file, includeLinePosition: true }) ?? [];
-    for (const entry of entries) {
-      if (!entry?.startLocation || !entry?.endLocation) continue;
-      const message = entry.message ?? entry.text;
-      if (typeof message !== "string" || !message) continue;
-      items.push({
-        range: { start: position(entry.startLocation), end: position(entry.endLocation) },
-        severity: SEVERITY[entry.category] ?? 1,
-        code: entry.code,
-        source: "vue",
-        message,
-      });
-    }
-  }
-  return { kind: "full", items };
+require("./handlers.cjs")({
+  connection,
+  currentDocument: () => opened,
+  requireOpened,
+  location,
+  request,
+  position,
+  range,
+  locations,
 });
 connection.listen();

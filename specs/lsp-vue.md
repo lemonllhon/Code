@@ -15,6 +15,10 @@
 
 桥接只接受当前打开的 Vue 文档，同时兼容有 `tsconfig.json`/`jsconfig.json` 与无配置（推断项目）的 Vue 工程。LSP 的 UTF-16 位置与 TS 协议的一基行列在入口转换。TS 会话只加载固定的 `@vue/typescript-plugin`，由其 `@volar/typescript` 实现模板及脚本的双向位置映射。除定义、引用、实现、快速信息外，支持 `textDocument/diagnostic` 拉取诊断（同步返回语法/语义/建议诊断）与 `callHierarchy`（`prepareCallHierarchy`、`incomingCalls`、`outgoingCalls`）；不接受外部命令名、编辑、安装、自动类型获取或任意 `tsserver/request` 转发。插件未加载、项目禁用或协议错误不得当作有效空结果。
 
+## 按需语义查询
+
+同一连接仅接收当前 URI 和递增版本的全文更新。TS 内存快照同步成功后才提供查询。按 [增强方案](lsp-framework-and-vue.md) 提供签名、成员、脚本顶层符号和工程符号，以及重命名和快速修复的纯文本预览。桥接拒绝命令、新建文件和虚拟文件编辑。实际写入沿用工具层审批与摘要复核。
+
 ## 构建与验收
 
 构建期在独立临时目录按 `scripts/vue-lsp/npm-shrinkwrap.json` 从 npm 官方源安装锁定依赖并禁用安装脚本，保留许可和来源；复用 `packages/language-servers/typescript`，不另装 SDK。`stageVueServer` 检查 SDK 与 CLI 固定版本匹配，提供实际运行入口的 SHA-256，`vueRequiredFiles` 相对语言包目录。构建失败应明确报错。目标端只运行随包入口，不要求安装 Vue 开发工具；完整项目类型仍取决于工作区已有依赖和配置。

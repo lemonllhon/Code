@@ -134,6 +134,47 @@ test("offline Vue bundle navigates script setup and template expressions through
       ["reader.ts"],
     );
     assert.match((await query("hover", 2, "title")).hover!.text, /42/);
+    const lookup = (operation: LspOperation, token: string, query?: string) =>
+      manager.query({
+        operation,
+        workspaceRoot,
+        filePath: "App.vue",
+        position: { line: 4, character: component[4]!.indexOf(token) + token.length },
+        query,
+      });
+    assert.match((await lookup("signatureHelp", "read(")).hover?.text ?? "", /read\(/);
+    assert.match((await lookup("listMembers", "reader.")).hover?.text ?? "", /read/);
+    const symbols = await lookup("documentSymbol", "");
+    assert.deepEqual(symbols.locations?.find((item) => item.name === "result")?.range?.start, {
+      line: 5,
+      character: 7,
+    });
+    assert.equal((await lookup("workspaceSymbol", "", "useTitle")).status, "ok");
+    const rename = await lookup("previewRename", "res", "nextResult");
+    assert.equal(rename.status, "ok", JSON.stringify(rename));
+    assert.match(rename.preview!.text, /nextResult/);
+    assert.match(rename.preview!.patch!, /\{\{ nextResult \}\}/);
+    const templateRename = await manager.query({
+      operation: "previewRename",
+      workspaceRoot,
+      filePath: "App.vue",
+      position: { line: 6, character: component[6]!.indexOf("result") },
+      query: "nextResult",
+    });
+    assert.equal(templateRename.preview?.patch, rename.preview!.patch);
+    const invalidRename = await lookup("previewRename", "const result =", "nope");
+    assert.equal(invalidRename.status, "empty", JSON.stringify(invalidRename));
+    assert.equal((await lookup("previewRename", "", "nope")).status, "empty");
+    await writeFile(
+      join(workspaceRoot, "App.vue"),
+      component.join("\r\n").replace("reader.read()", "reader.reed()"),
+    );
+    const fixes = await lookup("codeActions", "reader.re");
+    assert.match(fixes.preview!.text, /Declare method 'reed'/);
+    const fix = await lookup("codeActions", "reader.re", "1");
+    assert.match(fix.preview!.patch!, /composable\.ts[\s\S]*reed\(/);
+    assert.equal(await readFile(dependency, "utf8"), source("42"));
+    await writeFile(join(workspaceRoot, "App.vue"), component.join("\r\n"));
     const cleanDiag = await manager.query({
       operation: "diagnostics",
       workspaceRoot,
@@ -184,6 +225,24 @@ test("offline Vue bundle navigates script setup and template expressions through
     connection.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: "vue", version: 1, text: component.join("\r\n") },
     });
+    const change = (version: number, value: string, target = uri) =>
+      connection.notify("textDocument/didChange", {
+        textDocument: { uri: target, version },
+        contentChanges: [{ text: component.join("\r\n").replace("useTitle();", value) }],
+      });
+    const inspect = () => connection.request("textDocument/hover", params, signal);
+    const diagnostics = () =>
+      connection.request("textDocument/diagnostic", { textDocument: { uri } }, signal);
+    change(2, "123 as const; const invalid: number = 'bad';");
+    assert.match(JSON.stringify(await diagnostics()), /2322/);
+    assert.match(JSON.stringify(await inspect()), /123/);
+    change(3, "456 as const;");
+    change(2, "789 as const;");
+    change(4, "789 as const;", uri + ".vue");
+    assert.match(JSON.stringify(await inspect()), /456/);
+    assert.doesNotMatch(JSON.stringify(await diagnostics()), /2322/);
+    change(4, "456 as const; const invalid: number = 'bad';");
+    assert.match(JSON.stringify(await diagnostics()), /2322/);
     const controller = new AbortController();
     const pending = connection.request("textDocument/hover", params, controller.signal);
     controller.abort();

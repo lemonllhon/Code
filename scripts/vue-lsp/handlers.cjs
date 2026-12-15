@@ -1,0 +1,290 @@
+const { isAbsolute, relative, sep } = require("node:path");
+const { fileURLToPath, pathToFileURL } = require("node:url");
+const { parse } = require("@vue/compiler-dom");
+const ts = require("typescript");
+module.exports = function registerHandlers({
+  connection,
+  currentDocument,
+  requireOpened,
+  location,
+  request,
+  position,
+  range,
+  locations,
+}) {
+  const SYMBOL_KINDS = {
+    module: 2,
+    class: 5,
+    method: 6,
+    property: 7,
+    constructor: 9,
+    enum: 10,
+    interface: 11,
+    function: 12,
+    var: 13,
+    let: 13,
+    const: 14,
+    "local var": 13,
+    "local function": 12,
+    type: 26,
+  };
+  const symbolKind = (kind) => SYMBOL_KINDS[kind] ?? 13;
+
+  function toCallItem(item) {
+    if (!item?.file || !item.span || !item.selectionSpan) return null;
+    return {
+      name: item.name,
+      kind: symbolKind(item.kind),
+      uri: pathToFileURL(item.file).href,
+      range: range(item.span),
+      selectionRange: range(item.selectionSpan),
+    };
+  }
+
+  function callLocation(item) {
+    if (!item?.uri || !item.selectionRange?.start) throw new Error("Invalid call hierarchy item");
+    const file = fileURLToPath(item.uri);
+    const local = relative(process.cwd(), file);
+    if (isAbsolute(local) || local.startsWith(`..${sep}`))
+      throw new Error("Call hierarchy item outside workspace");
+    return {
+      file: file.replaceAll("\\", "/"),
+      line: item.selectionRange.start.line + 1,
+      offset: item.selectionRange.start.character + 1,
+    };
+  }
+
+  const DIAGNOSTIC_PHASES = [
+    "syntacticDiagnosticsSync",
+    "semanticDiagnosticsSync",
+    "suggestionDiagnosticsSync",
+  ];
+  const SEVERITY = { error: 1, warning: 2, message: 3, suggestion: 4 };
+
+  // Never accept tsserver command names or argument objects from JSON-RPC.
+  const display = (parts) => parts?.map((part) => part.text).join("") ?? "";
+  connection.onSignatureHelp((params) => {
+    const result = request("signatureHelp", location(params));
+    if (!result) return null;
+    return {
+      activeSignature: result.selectedItemIndex,
+      activeParameter: result.argumentIndex,
+      signatures: result.items.map((item) => {
+        const parameters = item.parameters.map((param) => ({
+          label: display(param.displayParts),
+          documentation: display(param.documentation),
+        }));
+        return {
+          label:
+            display(item.prefixDisplayParts) +
+            parameters.map((param) => param.label).join(display(item.separatorDisplayParts)) +
+            display(item.suffixDisplayParts),
+          parameters,
+          documentation: display(item.documentation),
+        };
+      }),
+    };
+  });
+  connection.onCompletion((params) => {
+    const result = request("completionInfo", location(params));
+    if (!result?.isMemberCompletion) return [];
+    const kinds = { method: 2, function: 3, property: 10, "enum member": 20 };
+    return {
+      isIncomplete: !!result.isIncomplete,
+      items: result.entries
+        .filter((entry) => !entry.name.startsWith("__VLS_"))
+        .map((entry) => ({ label: entry.name, kind: kinds[entry.kind] ?? 6 })),
+    };
+  });
+
+  // Volar 的 navtree 对 script setup 可返回空树。直接解析 SFC 源块，保留原始 UTF-16 坐标。
+  function scriptSymbols({ text, uri }) {
+    const symbols = [];
+    const root = parse(text, { parseMode: "sfc", onError: () => {} });
+    const lineStarts = ts.computeLineStarts(text);
+    for (const block of root.children) {
+      if (block.tag !== "script") continue;
+      const content = block.children[0]?.loc;
+      if (!content) continue;
+      const jsx = block.props.some(
+        (prop) => prop.name === "lang" && /^(t|j)sx$/.test(prop.value?.content),
+      );
+      const source = ts.createSourceFile(
+        "script.ts",
+        content.source,
+        ts.ScriptTarget.Latest,
+        false,
+        jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      const point = (index) =>
+        ts.computeLineAndCharacterOfPosition(lineStarts, content.start.offset + index);
+      function add(node, kind) {
+        if (!node.name || !ts.isIdentifier(node.name)) return;
+        const span = { start: point(node.name.getStart(source)), end: point(node.name.end) };
+        symbols.push({ name: node.name.text, kind, location: { uri, range: span } });
+      }
+      for (const node of source.statements) {
+        if (ts.isVariableStatement(node)) {
+          for (const decl of node.declarationList.declarations) add(decl, 13);
+        } else if (ts.isFunctionDeclaration(node)) add(node, 12);
+        else if (ts.isClassDeclaration(node)) add(node, 5);
+        else if (ts.isInterfaceDeclaration(node)) add(node, 11);
+        else if (ts.isTypeAliasDeclaration(node)) add(node, 26);
+        else if (ts.isEnumDeclaration(node)) add(node, 10);
+      }
+    }
+    return symbols;
+  }
+  connection.onDocumentSymbol(({ textDocument }) => scriptSymbols(requireOpened(textDocument.uri)));
+  connection.onWorkspaceSymbol(({ query }) => {
+    const opened = currentDocument();
+    if (!opened || !query.trim()) return [];
+    const items = request("navto", {
+      file: opened.file,
+      searchValue: query,
+      excludeDtsFiles: true,
+    });
+    return (items ?? [])
+      .filter((item) => !item.name.startsWith("__VLS_"))
+      .map((item) => ({
+        name: item.name,
+        kind: symbolKind(item.kind),
+        location: { uri: pathToFileURL(item.file).href, range: range(item) },
+      }));
+  });
+
+  // 只映射原文件文本编辑。拒绝整个不完整建议，范围、越界、重叠和摘要由统一预览入口复核。
+  function sourceEdits(groups) {
+    const changes = Object.create(null);
+    for (const { fileName, textChanges, isNewFile } of groups) {
+      const local = relative(process.cwd(), fileName);
+      if (
+        isNewFile ||
+        isAbsolute(local) ||
+        local.startsWith(`..${sep}`) ||
+        /\.vue\.|__VLS_|(?:^|[\\/])node_modules[\\/]/i.test(local) ||
+        !/\.(vue|[cm]?[jt]sx?)$/i.test(local)
+      )
+        return null;
+      const uri = pathToFileURL(fileName).href;
+      for (const edit of textChanges) {
+        if (edit.newText.includes("__VLS_")) return null;
+        (changes[uri] ??= []).push({ range: range(edit), newText: edit.newText });
+      }
+    }
+    return Object.keys(changes).length ? { changes } : null;
+  }
+  function renameTarget(params) {
+    const cursor = location(params);
+    const result = request("rename", cursor);
+    const info = result?.info;
+    if (!info?.canRename || info.fileToRename || !info.triggerSpan) return null;
+    // TS 在关键字上也可能返回相邻声明。仅允许光标实际落在映射回源码的标识符上。
+    const { start, end } = info.triggerSpan;
+    if (
+      cursor.line !== start.line ||
+      start.line !== end.line ||
+      cursor.offset < start.offset ||
+      cursor.offset >= end.offset
+    )
+      return null;
+    const token = requireOpened(params.textDocument.uri)
+      .text.split(/\r\n?|\n/)
+      [start.line - 1]?.slice(start.offset - 1, end.offset - 1);
+    if (!token || token !== info.displayName || !ts.isIdentifierText(token, ts.ScriptTarget.Latest))
+      return null;
+    return result;
+  }
+  connection.onPrepareRename((params) => {
+    const target = renameTarget(params);
+    return target ? range(target.info.triggerSpan) : null;
+  });
+  connection.onRenameRequest((params) => {
+    const result = renameTarget(params);
+    if (!result) return null;
+    return sourceEdits(
+      result.locs.map(({ file, locs }) => ({
+        fileName: file,
+        textChanges: locs.map((loc) => ({
+          ...loc,
+          newText: (loc.prefixText ?? "") + params.newName + (loc.suffixText ?? ""),
+        })),
+      })),
+    );
+  });
+  connection.onCodeAction(({ textDocument, context }) => {
+    const { file } = requireOpened(textDocument.uri);
+    const actions = [];
+    for (const diagnostic of context.diagnostics) {
+      if (!Number.isSafeInteger(diagnostic.code)) continue;
+      const { start, end } = diagnostic.range;
+      const fixes = request("getCodeFixes", {
+        file,
+        startLine: start.line + 1,
+        startOffset: start.character + 1,
+        endLine: end.line + 1,
+        endOffset: end.character + 1,
+        errorCodes: [diagnostic.code],
+      });
+      for (const fix of fixes ?? []) {
+        if (fix.commands?.length) continue;
+        const edit = sourceEdits(fix.changes);
+        if (edit) actions.push({ title: fix.description, kind: "quickfix", edit });
+      }
+    }
+    return actions;
+  });
+  connection.onDefinition((params) => locations(request("definition", location(params))));
+  connection.onTypeDefinition((params) => locations(request("typeDefinition", location(params))));
+  connection.onImplementation((params) => locations(request("implementation", location(params))));
+  connection.onReferences((params) => locations(request("references", location(params))?.refs));
+  connection.onHover((params) => {
+    const info = request("_vue:quickinfo", location(params));
+    if (!info) return null;
+    const value = [info.displayString, info.documentation].filter(Boolean).join("\n");
+    return { contents: { kind: "plaintext", value }, range: range(info) };
+  });
+  connection.onRequest("textDocument/prepareCallHierarchy", (params) => {
+    const raw = request("prepareCallHierarchy", location(params));
+    const list = !raw ? [] : Array.isArray(raw) ? raw : [raw];
+    return list.map(toCallItem).filter(Boolean);
+  });
+  connection.onRequest("callHierarchy/incomingCalls", ({ item }) => {
+    const raw = request("provideCallHierarchyIncomingCalls", callLocation(item)) ?? [];
+    return raw
+      .map((entry) => {
+        const from = toCallItem(entry.from);
+        return from ? { from, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
+      })
+      .filter(Boolean);
+  });
+  connection.onRequest("callHierarchy/outgoingCalls", ({ item }) => {
+    const raw = request("provideCallHierarchyOutgoingCalls", callLocation(item)) ?? [];
+    return raw
+      .map((entry) => {
+        const to = toCallItem(entry.to);
+        return to ? { to, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
+      })
+      .filter(Boolean);
+  });
+  connection.onRequest("textDocument/diagnostic", (params) => {
+    const current = requireOpened(params.textDocument.uri);
+    const items = [];
+    for (const phase of DIAGNOSTIC_PHASES) {
+      const entries = request(phase, { file: current.file, includeLinePosition: true }) ?? [];
+      for (const entry of entries) {
+        if (!entry?.startLocation || !entry?.endLocation) continue;
+        const message = entry.message ?? entry.text;
+        if (typeof message !== "string" || !message) continue;
+        items.push({
+          range: { start: position(entry.startLocation), end: position(entry.endLocation) },
+          severity: SEVERITY[entry.category] ?? 1,
+          code: entry.code,
+          source: "vue",
+          message,
+        });
+      }
+    }
+    return { kind: "full", items };
+  });
+};

@@ -51,8 +51,10 @@ for (const [filePath, text] of Object.entries(fixtures)) {
     const lines = text.split("\n");
     const line = lines.findLastIndex((value) => value.includes("lookup"));
     const character = lines[line]!.lastIndexOf("lookup");
-    const states: Record<string, string> = {};
+    const states: Record<string, unknown> = {};
     for (const operation of [
+      "goToDefinition",
+      "goToDefinition",
       "goToDeclaration",
       "signatureHelp",
       "listMembers",
@@ -60,6 +62,9 @@ for (const [filePath, text] of Object.entries(fixtures)) {
       "codeActions",
       "workspaceDiagnostics",
     ] satisfies LspOperation[]) {
+      const start = performance.now();
+      const key =
+        operation === "goToDefinition" && states[operation] ? "repeatDefinition" : operation;
       try {
         const result = await manager.query(
           {
@@ -80,9 +85,41 @@ for (const [filePath, text] of Object.entries(fixtures)) {
           },
           { signal: AbortSignal.timeout(35000) },
         );
-        states[operation] = result.status;
+        states[key] = {
+          status: result.status,
+          ms: Math.round(performance.now() - start),
+          bytes: Buffer.byteLength(JSON.stringify(result)),
+          count: result.locations?.length,
+        };
       } catch (error) {
-        states[operation] = String((error as { code?: string }).code ?? "error");
+        states[key] = String((error as { code?: string }).code ?? "error");
+      }
+    }
+    // 正常代码上的空建议无法区分未命中和服务不支持。再用独立错误样例检验诊断及修复。
+    const broken = filePath.endsWith(".yaml")
+      ? "lookup: ["
+      : filePath.endsWith(".xml")
+        ? "<lookup>"
+        : text.replace(/lookup\(1\)/, "lookupp(1)");
+    await writeFile(join(workspaceRoot, filePath), broken);
+    manager.notifyFilesChanged?.([join(workspaceRoot, filePath)], workspaceRoot);
+    for (const operation of ["diagnostics", "codeActions"] as const) {
+      try {
+        const result = await manager.query(
+          {
+            workspaceRoot,
+            filePath,
+            operation,
+            position:
+              operation === "diagnostics"
+                ? { line: 0, character: 0 }
+                : { line, character: broken.split("\n")[line]!.indexOf("lookup") },
+          },
+          { signal: AbortSignal.timeout(35000) },
+        );
+        states["errorSample_" + operation] = result.status;
+      } catch (error) {
+        states["errorSample_" + operation] = String((error as { code?: string }).code ?? "error");
       }
     }
     console.info(server.id, JSON.stringify(states));
