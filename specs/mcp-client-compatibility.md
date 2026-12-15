@@ -77,3 +77,10 @@ Main 截图 prepare → Renderer 暂存 → 目标标签到达 → 原有 ready 
 ```
 
 验收覆盖齿轮和行点击、逐项添加修改删除、含空格参数往返、空环境值、重复键、插件声明项 patch 与只读详情，以及工具卡展示具体超时原因。
+
+## 存活探测与 `2026-07-28` 协议时代兼容
+
+`pingServer`（所有者：`apps/lcode-cli/packages/adapters/src/mcp/adapter-connections.ts`、`adapter-protocol.ts`）通过轻量化读探测核验已连接 MCP server 的 transport 存活性。在 `2026-07-28` 协议时代，`ping` 方法已被移除，`@modelcontextprotocol/client` 会在触达传输层前本地抛出结构化 `SdkError(SdkErrorCode.MethodNotSupportedByProtocolVersion)`。
+
+- **规则**：当 `record.client.ping()` 抛出结构化 `MethodNotSupportedByProtocolVersion`（禁止匹配英文文案）时，`pingServer` 不得直接将健康连接判死或记 `mcp.server.ping.failed`，而应在同一超时预算内回退调用 `2026-07-28` 协议原生只读探测 `record.client.discover({ timeout: timeoutMs })`；若对端正常应答或返回任意 JSON-RPC 错误（`isPeerAnsweredError`），判定连接存活并返回 `true`；仅当回退探测遭遇真实传输断链、超时等非对端应答故障时，才按原逻辑标记 `disconnected` 并记录 `mcp.server.ping.failed`。
+- **验收**：单测覆盖 `ping()` 抛出 `SdkError(MethodNotSupportedByProtocolVersion)` 后 `discover()` 成功返回 `true` 且保持 `connected`、`discover()` 返回 JSON-RPC `ProtocolError` 仍返回 `true`、以及 `discover()` 遭遇真实超时/断链时正确标记 `disconnected` 并记告警。

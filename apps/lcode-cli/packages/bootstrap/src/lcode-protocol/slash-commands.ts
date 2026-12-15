@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES, type LCodeSlashCommand } from "@lcode/shared";
 import {
   listLCodeCustomCommands,
@@ -15,7 +16,28 @@ import {
  */
 const DYNAMIC_WORKFLOW_SLASH_COMMAND_NAMES = new Set(["workflow", "lemon"]);
 
+const DEFAULT_PROTOCOL_SLASH_COMMANDS_CACHE_TTL_MS = 5_000;
+const MAX_PROTOCOL_SLASH_COMMANDS_CACHE_ENTRIES = 32;
+
+interface SlashCommandsCacheEntry {
+  commands: LCodeSlashCommand[];
+  expiresAt: number;
+  workingDirectory: string;
+}
+
+const protocolSlashCommandsCache = new Map<string, SlashCommandsCacheEntry>();
+const protocolSlashCommandsInFlight = new Map<
+  string,
+  Promise<{ commands: LCodeSlashCommand[]; cacheable: boolean }>
+>();
+let protocolSlashCommandsCacheGeneration = 0;
+
 export interface ListProtocolSlashCommandsOptions extends ListLCodeCustomCommandsOptions {
+  /**
+   * 进程内短 TTL 缓存时长（毫秒，默认 5000ms）。传 0 显式绕过缓存实时重扫；
+   * 显式传入自定义 env 时始终绕过缓存以保证多环境与测试隔离。
+   */
+  cacheTtlMs?: number;
   /**
    * 动态工作流灰度门。**只有显式 false
    * 才剔除**依赖工作流的命令：CLI 自身的目录装配（TUI / 未参与灰度的调用方）缺席该字段，
@@ -24,20 +46,100 @@ export interface ListProtocolSlashCommandsOptions extends ListLCodeCustomCommand
   dynamicWorkflowEnabled?: boolean;
 }
 
+export function invalidateProtocolSlashCommandsCache(workingDirectory?: string): void {
+  protocolSlashCommandsCacheGeneration += 1;
+  if (!workingDirectory) {
+    protocolSlashCommandsCache.clear();
+    protocolSlashCommandsInFlight.clear();
+    return;
+  }
+  const normalizedDir = resolve(workingDirectory);
+  for (const [key, entry] of protocolSlashCommandsCache.entries()) {
+    if (entry.workingDirectory === normalizedDir) {
+      protocolSlashCommandsCache.delete(key);
+    }
+  }
+  for (const key of protocolSlashCommandsInFlight.keys()) {
+    if (key.includes(JSON.stringify(normalizedDir))) {
+      protocolSlashCommandsInFlight.delete(key);
+    }
+  }
+}
+
 export async function listProtocolSlashCommands(
   options: ListProtocolSlashCommandsOptions = {},
 ): Promise<LCodeSlashCommand[]> {
-  const builtins = listAppProtocolBuiltinSlashCommands();
-  let customCommands: Awaited<ReturnType<typeof listLCodeCustomCommands>>["commands"] = [];
-  try {
-    const outcome = await listLCodeCustomCommands(options);
-    customCommands = outcome.commands;
-  } catch {
-    // 自定义命令发现失败不应阻断 session snapshot；保留可执行的内置协议命令。
-    customCommands = [];
+  const ttlMs =
+    options.cacheTtlMs === undefined
+      ? DEFAULT_PROTOCOL_SLASH_COMMANDS_CACHE_TTL_MS
+      : Math.max(0, Math.floor(options.cacheTtlMs));
+  // 原因：server-operations 与 v4-workspace-config 常直接透传 context.deps.env（生产中即为 process.env），
+  // 仅允许 undefined 会导致生产热路径全部绕过缓存；同时保留对自定义 env 对象的隔离绕过。
+  const isDefaultEnv = options.env === undefined || options.env === process.env;
+  const useCache = ttlMs > 0 && isDefaultEnv;
+  if (!useCache) {
+    const outcome = await computeProtocolSlashCommands(options);
+    return cloneSlashCommands(outcome.commands);
   }
 
-  return pinWorkflowAfterGoal([
+  const workingDirectory = resolve(options.workingDirectory ?? process.cwd());
+  const cacheKey = buildSlashCommandsCacheKey(workingDirectory, options);
+  const now = Date.now();
+  const cached = protocolSlashCommandsCache.get(cacheKey);
+  if (cached) {
+    if (now < cached.expiresAt) {
+      // LRU 触碰保鲜，确保高频活跃工作区留在有界缓存内。
+      protocolSlashCommandsCache.delete(cacheKey);
+      protocolSlashCommandsCache.set(cacheKey, cached);
+      return cloneSlashCommands(cached.commands);
+    }
+    protocolSlashCommandsCache.delete(cacheKey);
+  }
+
+  const existingInFlight = protocolSlashCommandsInFlight.get(cacheKey);
+  if (existingInFlight) {
+    const shared = await existingInFlight;
+    return cloneSlashCommands(shared.commands);
+  }
+
+  // 原因：buildSessionSnapshot 每次打开/切换会话都会同步调用 listProtocolSlashCommands 重扫配置与全部插件目录，
+  // 生产慢日志显示该单阶段耗时 350~726ms（占 buildSnapshot 97%~99%）。
+  // 修复依据：在唯一所有者处增加有界短 TTL 缓存与同键并发单飞合并，并按代次防止失效前的旧扫描回写脏结果。
+  const startedGeneration = protocolSlashCommandsCacheGeneration;
+  const pending = computeProtocolSlashCommands(options);
+  protocolSlashCommandsInFlight.set(cacheKey, pending);
+  try {
+    const result = await pending;
+    if (result.cacheable && protocolSlashCommandsCacheGeneration === startedGeneration) {
+      writeSlashCommandsCacheEntry(cacheKey, {
+        commands: cloneSlashCommands(result.commands),
+        expiresAt: Date.now() + ttlMs,
+        workingDirectory,
+      });
+    }
+    return cloneSlashCommands(result.commands);
+  } finally {
+    if (protocolSlashCommandsInFlight.get(cacheKey) === pending) {
+      protocolSlashCommandsInFlight.delete(cacheKey);
+    }
+  }
+}
+
+async function computeProtocolSlashCommands(
+  options: ListProtocolSlashCommandsOptions,
+): Promise<{ commands: LCodeSlashCommand[]; cacheable: boolean }> {
+  const builtins = listAppProtocolBuiltinSlashCommands();
+  let customCommands: Awaited<ReturnType<typeof listLCodeCustomCommands>>["commands"] = [];
+  let cacheable = true;
+  try {
+    customCommands = (await listLCodeCustomCommands(options)).commands;
+  } catch {
+    // 自定义命令发现失败不应阻断 session snapshot；保留可执行的内置协议命令，且不缓存失败态。
+    customCommands = [];
+    cacheable = false;
+  }
+
+  const commands = pinWorkflowAfterGoal([
     ...builtins,
     ...customCommands
       .filter((command) => !command.disableNonInteractive)
@@ -55,6 +157,37 @@ export async function listProtocolSlashCommands(
         source: "custom" as const,
       })),
   ]);
+  return { commands, cacheable };
+}
+
+function buildSlashCommandsCacheKey(
+  workingDirectory: string,
+  options: ListProtocolSlashCommandsOptions,
+): string {
+  return JSON.stringify([
+    workingDirectory,
+    options.homeDirectory ?? "",
+    options.projectConfigPath ?? "",
+    options.userConfigPath ?? "",
+    options.skipUserConfig === true,
+    options.dynamicWorkflowEnabled === false,
+  ]);
+}
+
+function writeSlashCommandsCacheEntry(key: string, entry: SlashCommandsCacheEntry): void {
+  if (protocolSlashCommandsCache.has(key)) {
+    protocolSlashCommandsCache.delete(key);
+  }
+  protocolSlashCommandsCache.set(key, entry);
+  while (protocolSlashCommandsCache.size > MAX_PROTOCOL_SLASH_COMMANDS_CACHE_ENTRIES) {
+    const oldestKey = protocolSlashCommandsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    protocolSlashCommandsCache.delete(oldestKey);
+  }
+}
+
+function cloneSlashCommands(commands: readonly LCodeSlashCommand[]): LCodeSlashCommand[] {
+  return commands.map((command) => ({ ...command }));
 }
 
 /**

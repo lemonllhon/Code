@@ -125,3 +125,12 @@ sequenceDiagram
 - 根 `pnpm typecheck`、`pnpm lint` 通过；CLI `pnpm --dir apps/lcode-cli typecheck`（27 任务）及 `lint`（14 任务）退出码为 0。CLI 保留两条既有警告：`tool/registry.ts` 的空 spread fallback、`background-compact-durable.integration.test.ts` 的可选链；Turbo 仍有既有 workspace lockfile 闭包提示，本次未改依赖。
 - 最终测试通过 `pnpm exec node` 使用仓库固定的 Node 24.21.0。架构检查 0 violations / 0 baseline / 0 new；修改文件格式和 `git diff --check` 通过。模块为 `shared`、`services`（仅 Git 集成测试）、`lcode-cli`，状态 owner、admission 和交付时序未变。
 - 本轮修改源码及测试，未替换安装版；需新构建启动后生效。自动记忆的最大输出空间增加，仍按模型能力截小且不新增请求；未进行付费模型、macOS/Linux 或手机实机回归，不保证供应商永不截断。独立核验、来源检查及 CAS 保持严格拒绝规则。
+
+## 2026-12-15：`turn.failed` 无归因故障补充脱敏结构化诊断字段
+
+生产日志中出现无上游 `model.request.failed` 的 `turn.failed`（仅记录 `reason: "unknown", turnPhase: "processing_input"`），因 `executionFailureLogFields` 仅投影 `projection.attribution`，导致非模型内部异常缺少最小可定位分类事实。
+
+- **规则与所有权**（`apps/lcode-cli/packages/core/src/errors/execution-failure-log.ts`、`apps/lcode-cli/packages/core/src/runtime/helpers/turn-errors.ts`）：
+  - 严格维持隐私红线：绝不写入原始 `error.message`、`detail`、`stack`、路径、URL 或用户正文。
+  - 在 `turn.failed` 日志上下文补充受白名单/格式约束的机器可读诊断字段：`errorType`（`CoreErrorType` 枚举值）、`externalFaultCode`（若为受控外部故障且匹配受限 ASCII code）、以及沿 `cause` 链（最多 6 层、防环）提取的最内层异常类名 `causeErrorName`（匹配 `/^[A-Z][A-Za-z0-9_]{1,47}$/`）与受限错误码 `causeErrorCode`（匹配 `/^[A-Za-z0-9_.:-]{1,64}$/`，跳过纯数字与空白/路径字符）。
+- **验收**：`turn-outcome-logging.test.ts` 验证普通内部异常（如 `TypeError` 或带 `ERR_STREAM_PREMATURE_CLOSE` 的错误）在 `turn.failed` 中稳定输出 `errorType`、`causeErrorName` 与 `causeErrorCode`，且原始 `message` 隐私断言继续 100% 通过。

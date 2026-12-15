@@ -219,7 +219,10 @@ export function truncateCompactSummaryRequestEntriesAfterPromptTooLong(options: 
   const truncated = truncateRuntimeEntriesForCompactRetry(
     options.entriesForSummary,
     options.cause,
-    { useMidConversationSystem: options.useMidConversationSystem },
+    {
+      attempt: options.attempt,
+      useMidConversationSystem: options.useMidConversationSystem,
+    },
   );
   if (!truncated) {
     return null;
@@ -265,7 +268,9 @@ function countRecentGroupsToPreserveAfterPromptTooLong(
 ): number {
   const tokenGap = getPromptTooLongTokenGap(promptTooLongCause);
   if (tokenGap === undefined) {
-    return 1;
+    // 原因：供应商不返回精确超窗 token 差值时按 1 组步进，会在 50+ 轮会话上慢爬数十次。
+    // 修复依据：缺精确差值时按待摘要组数的 25% 向上取整跳组，由 maxPreservedTokens 硬上限控制尾预算。
+    return Math.max(1, Math.ceil(groupsForSummary.length * 0.25));
   }
 
   const groupTokenEstimates = estimateCompactGroupTokens(groupsForSummary, {
@@ -288,7 +293,7 @@ function estimateCompactGroupTokens(
 function truncateRuntimeEntriesForCompactRetry(
   entries: readonly RuntimeMessageEntry[],
   promptTooLongCause: unknown,
-  options: { useMidConversationSystem?: boolean } = {},
+  options: { attempt?: number; useMidConversationSystem?: boolean } = {},
 ): RuntimeMessageEntry[] | null {
   const prefix: RuntimeMessageEntry[] = [];
   let index = 0;
@@ -316,7 +321,11 @@ function truncateRuntimeEntriesForCompactRetry(
       if (droppedTokens >= tokenGap) break;
     }
   } else {
-    dropCount = Math.max(1, Math.floor(groups.length * 0.2));
+    // 无精确 token 差值时按重试轮次逐步加大旧轮丢弃比例（25% → 40% → 60%），保证 3 次内收敛。
+    const fallbackRatios = [0.25, 0.4, 0.6];
+    const ratio =
+      fallbackRatios[Math.min(Math.max(0, options.attempt ?? 0), fallbackRatios.length - 1)] ?? 0.6;
+    dropCount = Math.max(1, Math.floor(groups.length * ratio));
     // 原因：首组往往只有极短的初始 user 提示；仅丢弃首组并插入重试标记反而无法缩减摘要体积。
     if (
       dropCount === 1 &&

@@ -94,3 +94,44 @@ test("cancelled turn and network logs retain lifecycle facts without error sever
   assert.equal(logs[3]?.context?.streamOutputCommitted, true);
   assert.doesNotMatch(JSON.stringify(logs), /PRIVATE_FAILURE/);
 });
+
+test("turn.failed emits bounded non-PII errorType, causeErrorName, and causeErrorCode without leaking raw messages", async () => {
+  const logs: { level: string; message: string; context?: LogContext }[] = [];
+  const logger: Logger = {
+    child: () => logger,
+    debug: () => {},
+    info: () => {},
+    warn: () => {},
+    error: (message, _error, context) => {
+      logs.push({ level: "error", message, context });
+    },
+  };
+  const traceContext = { traceId: "trace-diag", spanId: "span-diag" } as TraceContext;
+  const runtime = {
+    logger,
+    createEvent: (type: SessionEvent["type"], payload: unknown) => ({ type, payload }),
+    appendEvent: async () => {},
+  } as unknown as AgentRuntimeInternal;
+
+  const inner = Object.assign(new TypeError("SECRET_PROMPT_BODY /home/alice/secret.txt"), {
+    code: "ERR_STREAM_PREMATURE_CLOSE",
+  });
+  await appendTurnOutcomeEvent(runtime, {
+    coreError: createTurnFailureError(inner, undefined, "Turn execution failed"),
+    events: [],
+    durationMs: 25,
+    turnPhase: "processing_input",
+    traceContext,
+    fallbackMessage: "Turn execution failed",
+    logEvent: "turn.failed",
+    logLabel: "Turn",
+  });
+
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]?.context?.event, "turn.failed");
+  assert.equal(logs[0]?.context?.reason, "unknown");
+  assert.equal(logs[0]?.context?.errorType, "unknown_error");
+  assert.equal(logs[0]?.context?.causeErrorName, "TypeError");
+  assert.equal(logs[0]?.context?.causeErrorCode, "ERR_STREAM_PREMATURE_CLOSE");
+  assert.doesNotMatch(JSON.stringify(logs), /SECRET_PROMPT_BODY|secret\.txt/);
+});

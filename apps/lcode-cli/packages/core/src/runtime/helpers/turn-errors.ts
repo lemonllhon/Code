@@ -13,7 +13,10 @@ import {
   projectExecutionErrorPayload,
   withErrorPayloadRole,
 } from "../../errors/error-payload.js";
-import { executionFailureLogFields } from "../../errors/execution-failure-log.js";
+import {
+  executionFailureLogFields,
+  extractSafeTurnErrorDiagnostics,
+} from "../../errors/execution-failure-log.js";
 import { isModelContextExceededError } from "./model-errors.js";
 
 export { projectExecutionErrorPayload } from "../../errors/error-payload.js";
@@ -222,6 +225,7 @@ export async function appendTurnOutcomeEvent(
   runtime.logger?.error(`${params.logLabel} failed`, undefined, {
     ...traceContextToLogContext(traceContext),
     ...executionFailureLogFields(projection),
+    ...extractSafeTurnErrorDiagnostics(coreError, externalFault?.code),
     event: params.logEvent,
     module: "core.runtime",
     status: cancelled ? "cancelled" : "failed",

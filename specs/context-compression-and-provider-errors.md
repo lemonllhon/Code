@@ -317,3 +317,33 @@ sequenceDiagram
   - 压缩预算回归验证：构造 3 轮总计 >1.2M 估算 tokens 的巨型工具历史，触发自动/被动压缩与后台预压缩后，摘要请求成功不超窗，且 `truePostCompactTokenCount < inputBudgetTokens`（不再出现越压越超限）。
   - 摘要请求首次返回 `context_exceeded` 时先触发激进折叠重试；保留尾受 `maxPreservedTokens` 限制无法再扩时，`Auto`/`Reactive` 正常回退到有序截断并完成压缩。
   - `compact.background.unavailable` 在不可用分支记录结构化 `reason`。
+
+## 2026-12-15：摘要超窗重试有界收敛、比例跳组与激进折叠全局预算
+
+生产长会话复盘（51 轮、1,363 条消息、约 `2.85M` 字符）发现：摘要请求启用激进单块折叠后仍可能因海量中等体积工具输出/中文内容超窗，随后 `reselectEntriesAfterPromptTooLong` 在供应商未返回精确 token 差值时按 `1` 组步进、无重试上限，并与 `truncateCompactSummaryRequestEntriesAfterPromptTooLong` 共用同一 `compactPromptTooLongAttempts` 计数器，导致连续 25 次（21+ 分钟）失败慢爬且彻底饿死截断兜底。
+
+### 规则与所有权
+
+```mermaid
+flowchart LR
+  A["摘要请求首次超窗"] --> B["1. 启用激进折叠 + 全局总字符预算收敛 (至多 1 次)"]
+  B -->|仍超窗| C["2. 比例跳组 reselect (至多 2 次，严守 maxPreservedTokens)"]
+  C -->|仍超窗或触顶| D["3. 独立计数器 truncate (至多 3 次，25%→40%→60% 丢弃旧轮)"]
+  D -->|仍超窗| E["明确结束并抛出 compact prompt-too-long"]
+```
+
+- **解耦重试预算并强制上限**（所有者：`apps/lcode-cli/packages/core/src/runtime/methods/compact-active-request.ts`）：
+  - `reselectEntriesAfterPromptTooLong` 使用独立计数 `compactReselectAttempts`，上限为 `MAX_COMPACT_RESELECT_ATTEMPTS = 2`；达到上限或无法继续扩尾时立即转入截断兜底，不再无界慢爬。
+  - `truncateEntriesAfterPromptTooLong` 使用独立计数 `compactTruncationAttempts`，上限沿用 `MAX_COMPACT_PROMPT_TOO_LONG_RETRIES = 3`，绝不被前序 `reselect` 次数饿死。
+- **缺精确 token 差值时的比例步进**（所有者：`apps/lcode-cli/packages/core/src/runtime/helpers/compact-selection.ts`）：
+  - `countRecentGroupsToPreserveAfterPromptTooLong` 当 `getPromptTooLongTokenGap(cause) === undefined` 时，按 `max(1, ceil(groupsForSummary.length * 0.25))` 比例移入保留尾（继续严格受 `maxPreservedTokens` 硬上限约束），避免在 50+ 轮会话上按 1 组慢爬。
+  - `truncateRuntimeEntriesForCompactRetry` 当 `tokenGap === undefined` 时按尝试次序递增丢弃最早待摘要轮次的比例（`0.25` → `0.40` → `0.60`，至少保留可摘要尾组），确保 3 次内可覆盖 80%+ 缩减幅度。
+- **激进摘要转录全局字符预算**（所有者：`apps/lcode-cli/packages/core/src/runtime/helpers/compact-summary-transcript.ts`、`compact-active-helpers.ts`、`compact-active-request.ts`）：
+  - `compact-active-request.ts` 向 `buildCompactSummaryRequestMessages` 传入当前目标模型的 `targetInputBudgetTokens`（来自 `context.inputBudgetTokens`）。
+  - 当 `aggressive === true` 且传入正整数 `targetInputBudgetTokens` 时，`projectCompactSummaryTranscript` 在单块折叠之后检查正文总字符是否超出保守预算 `max(24_000, floor(targetInputBudgetTokens * 1.5))`（兼顾中文/高密度 JSON 的字符-token 换算）；若仍超额，保护系统前缀、最近 4 条历史消息与末尾摘要指令，按比例收紧其余历史长文本块并附带明确省略计数，确保不破坏原始 `MessageHistory` / `SessionStore` 的前提下一次压入窗口。
+
+### 验收
+
+- **C14**：
+  - 构造 40+ 轮会话且模拟无精确 token 差值的持续 `context_exceeded`：验证 `reselect` 最多执行 2 次且按比例跳组，随后必定触发最多 3 次 `truncate` 兜底，总请求数严格有界（`<= 7` 次，杜绝 25 次死循环）。
+  - 构造 200+ 条中等长度（4k～8k 字符）中文/工具输出的超长历史，验证启用 `aggressive: true` + `targetInputBudgetTokens` 后总字符确定性收敛到预算内，同时保留末尾摘要指令与近期 4 条消息完整。

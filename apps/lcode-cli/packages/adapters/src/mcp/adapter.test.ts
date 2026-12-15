@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Client } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { createMcpAdapter } from "./index.js";
 
 const config = { type: "stdio" as const, command: "unused-fixture-command", timeoutMs: 1_000 };
@@ -105,6 +105,76 @@ test("a stale connection completion cannot overwrite the replacement generation"
     assert.deepEqual(await adapter.listTools(), []);
   } finally {
     release.resolve();
+    await adapter.close();
+  }
+});
+
+test("pingServer probes 2026-07-28 peers via discover when ping is unsupported by wire era", async (t) => {
+  const warnings: Array<{ message: string; context?: Record<string, unknown> }> = [];
+  const logger = {
+    child: () => logger,
+    debug: () => {},
+    info: () => {},
+    warn: (message: string, context?: Record<string, unknown>) => {
+      warnings.push({ message, context });
+    },
+    error: () => {},
+  };
+
+  t.mock.method(Client.prototype, "connect", async () => {});
+  t.mock.method(Client.prototype, "close", async () => {});
+  t.mock.method(Client.prototype, "listTools", async () => ({ tools: [] }));
+  t.mock.method(Client.prototype, "getProtocolEra", () => "2026-07-28");
+  t.mock.method(Client.prototype, "getNegotiatedProtocolVersion", () => "2026-07-28");
+  t.mock.method(Client.prototype, "ping", async () => {
+    throw new SdkError(
+      SdkErrorCode.MethodNotSupportedByProtocolVersion,
+      "Method 'ping' is not supported by the negotiated protocol version (wire era 2026-07-28)",
+    );
+  });
+
+  let discoverMode: "ok" | "protocol_error" | "timeout" = "ok";
+  let discoverCalls = 0;
+  t.mock.method(Client.prototype, "discover", async () => {
+    discoverCalls += 1;
+    if (discoverMode === "protocol_error") {
+      throw new ProtocolError(-32601, "Method not found");
+    }
+    if (discoverMode === "timeout") {
+      throw new SdkError(SdkErrorCode.RequestTimeout, "Request timed out");
+    }
+    return { protocolVersion: "2026-07-28", serverInfo: { name: "fixture", version: "1.0.0" } };
+  });
+
+  const adapter = createMcpAdapter({ logger });
+  try {
+    assert.equal(
+      (await adapter.connectServer("modern-peer", { ...config, protocolVersion: "2026-07-28" }))
+        .status,
+      "connected",
+    );
+
+    // 1. discover succeeds -> peer stays connected, 0 warn logs.
+    assert.equal(await adapter.pingServer?.("modern-peer"), true);
+    assert.equal(discoverCalls, 1);
+    assert.equal((await adapter.status())["modern-peer"]?.status, "connected");
+    assert.equal(warnings.length, 0);
+
+    // 2. discover answers with JSON-RPC ProtocolError -> transport still alive.
+    discoverMode = "protocol_error";
+    assert.equal(await adapter.pingServer?.("modern-peer"), true);
+    assert.equal(discoverCalls, 2);
+    assert.equal((await adapter.status())["modern-peer"]?.status, "connected");
+    assert.equal(warnings.length, 0);
+
+    // 3. discover hits real transport timeout -> marks disconnected and emits warn.
+    discoverMode = "timeout";
+    assert.equal(await adapter.pingServer?.("modern-peer"), false);
+    assert.equal(discoverCalls, 3);
+    assert.equal((await adapter.status())["modern-peer"]?.status, "disconnected");
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0]?.context?.event, "mcp.server.ping.failed");
+  } finally {
     await adapter.close();
   }
 });

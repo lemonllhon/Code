@@ -1,15 +1,19 @@
 import {
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE,
+  CompactTrigger,
   CoreErrorType,
+  MAX_OUTPUT_TOKENS_FOR_SUMMARY,
   createCoreError,
   formatCompactSummary,
 } from "../deps.js";
 import type {
   CompactTimelinePayload,
+  Model,
   SessionEvent,
   SessionEventType,
   TraceContext,
 } from "../deps.js";
+import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import {
   buildProviderRequestMessages,
   createModelContextExceededFinishError,
@@ -84,6 +88,7 @@ export function buildCompactSummaryRequestMessages(
   options: {
     aggressiveSummaryTranscript?: boolean;
     archiveReadAvailable?: boolean;
+    targetInputBudgetTokens?: number;
     useMidConversationSystem?: boolean;
   } = {},
 ): RunModelTextRequestOptions["messages"] {
@@ -98,7 +103,10 @@ export function buildCompactSummaryRequestMessages(
       archiveReadAvailable: options.archiveReadAvailable,
       useMidConversationSystem: options.useMidConversationSystem,
     }).messages,
-    { aggressive: options.aggressiveSummaryTranscript },
+    {
+      aggressive: options.aggressiveSummaryTranscript,
+      targetInputBudgetTokens: options.targetInputBudgetTokens,
+    },
   );
 }
 
@@ -149,4 +157,25 @@ export function formatCompactSummaryOrThrow(
     });
   }
   return summary;
+}
+
+export function canUseCompactSummaryTruncationFallback(
+  trigger: CompactTrigger,
+  reselectExhausted: boolean,
+): boolean {
+  if (trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive) {
+    return true;
+  }
+  return reselectExhausted;
+}
+
+export function capCompactSummaryMaxOutputTokens(model: Model): number {
+  // Compact 是独立执行链，在这里显式选择模型上限与 summary 20K 上限中的较小值。
+  const desired = Math.min(
+    resolveNormalRequestMaxOutputTokens({
+      modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+    }),
+    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+  );
+  return Math.min(desired, model.optionSpecs.maxOutputTokens.max);
 }

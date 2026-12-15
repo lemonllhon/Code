@@ -10,7 +10,10 @@ import {
   MCP_PING_TIMEOUT_MS,
   type McpServerRecord,
 } from "./adapter-types.js";
-import { isPeerAnsweredError } from "./adapter-protocol.js";
+import {
+  isMethodNotSupportedByProtocolVersionError,
+  isPeerAnsweredError,
+} from "./adapter-protocol.js";
 import { isMcpToolAllowed, normalizeMcpToolDescriptor } from "./descriptor.js";
 
 import type { McpAdapterOwner } from "./adapter-owner.js";
@@ -253,6 +256,7 @@ export async function pingServer(
     record.config.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS,
   );
   const generation = this.connectionGenerations.get(name) ?? 0;
+  let failureError: unknown;
   try {
     await record.client.ping({ timeout: timeoutMs });
     return true;
@@ -261,24 +265,47 @@ export async function pingServer(
     if (isPeerAnsweredError(error)) {
       return true;
     }
-    if (!this.isCurrentConnection(name, generation)) return false;
-    const current = this.records.get(name);
-    if (current && current.client === record.client) {
-      current.status = this.createStatus(current.config, "disconnected", {
-        error: "MCP server did not answer ping",
-        failureKind: "unexpected_disconnect",
-      });
+    if (isMethodNotSupportedByProtocolVersionError(error)) {
+      // 原因：MCP 2026-07-28 协议时代已移除 ping，SDK 会在触达传输层前本地抛出
+      // MethodNotSupportedByProtocolVersion；此前直接判死会误拆健康连接并记录告警。
+      // 修复依据：在同一超时预算内回退调用 2026-07-28 原生只读探测 server/discover 核验连接存活性。
+      if (typeof record.client.discover === "function") {
+        try {
+          await record.client.discover({ timeout: timeoutMs });
+          return true;
+        } catch (discoverError) {
+          if (
+            isPeerAnsweredError(discoverError) ||
+            isMethodNotSupportedByProtocolVersionError(discoverError)
+          ) {
+            return true;
+          }
+          failureError = discoverError;
+        }
+      } else {
+        return true;
+      }
+    } else {
+      failureError = error;
     }
-    this.logger?.warn("MCP server ping failed", {
-      ...this.connectionContext,
-      error: error instanceof Error ? error.message : String(error),
-      event: "mcp.server.ping.failed",
-      mcpServerName: name,
-      status: "failed",
-      transport: record.config.type,
-    });
-    return false;
   }
+  if (!this.isCurrentConnection(name, generation)) return false;
+  const current = this.records.get(name);
+  if (current && current.client === record.client) {
+    current.status = this.createStatus(current.config, "disconnected", {
+      error: "MCP server did not answer ping",
+      failureKind: "unexpected_disconnect",
+    });
+  }
+  this.logger?.warn("MCP server ping failed", {
+    ...this.connectionContext,
+    error: failureError instanceof Error ? failureError.message : String(failureError),
+    event: "mcp.server.ping.failed",
+    mcpServerName: name,
+    status: "failed",
+    transport: record.config.type,
+  });
+  return false;
 }
 
 export function waitForSharedConnection(

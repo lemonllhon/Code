@@ -1,6 +1,4 @@
 import {
-  CompactTrigger,
-  MAX_OUTPUT_TOKENS_FOR_SUMMARY,
   SessionEventType,
   createChildTraceContext,
   traceContextToLogContext,
@@ -21,10 +19,11 @@ import {
   logCompactMediaRetryProjection,
 } from "../helpers/index.js";
 import type { RuntimeModelTextResult } from "../types.js";
-import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   buildCompactSummaryRequestMessages,
+  canUseCompactSummaryTruncationFallback,
+  capCompactSummaryMaxOutputTokens,
   createCompactContextExceededFinishError,
   createCompactPromptTooLongError,
 } from "./compact-active-helpers.js";
@@ -32,7 +31,6 @@ import {
   runCompactSummaryModelRequest,
   compactSummaryInvocationContext,
 } from "./compact-summary-model-request.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
@@ -76,7 +74,10 @@ export async function requestCompactConversationSummary(
   });
   const compactPrompt = buildCompactPrompt(customInstructions);
   let result: RuntimeModelTextResult;
+  const MAX_COMPACT_RESELECT_ATTEMPTS = 2;
   let compactPromptTooLongAttempts = 0;
+  let compactReselectAttempts = 0;
+  let compactTruncationAttempts = 0;
   let stripMediaForSummary = false;
   let aggressiveSummaryTranscript = false;
   const enableAggressiveSummaryTranscript = (useNative: boolean): boolean => {
@@ -90,6 +91,10 @@ export async function requestCompactConversationSummary(
     return true;
   };
   const reselectEntriesAfterPromptTooLong = (cause: unknown): boolean => {
+    // 原因：此前 reselect 既没有重试上限又与 truncate 共用 compactPromptTooLongAttempts，
+    // 导致长会话连续失败慢爬 25 次（21+ 分钟）并永久饿死截断兜底（attempt >= 3 返回 null）。
+    // 修复依据：reselect 与 truncate 各自维护独立有界计数，reselect 最多尝试 2 次后即转入截断兜底。
+    if (compactReselectAttempts >= MAX_COMPACT_RESELECT_ATTEMPTS) return false;
     const reselected = selectCompactEntriesAfterPromptTooLong({
       currentGroupsPreserved: currentSelection.groupsPreserved,
       entries: activeEntries,
@@ -100,6 +105,7 @@ export async function requestCompactConversationSummary(
     });
     if (!reselected) return false;
 
+    compactReselectAttempts += 1;
     compactPromptTooLongAttempts += 1;
     currentSelection = reselected;
     preservedEntries = reselected.preservedEntries;
@@ -114,7 +120,7 @@ export async function requestCompactConversationSummary(
     if (!canUseCompactSummaryTruncationFallback(trigger, reselectExhausted)) return false;
 
     const truncated = truncateCompactSummaryRequestEntriesAfterPromptTooLong({
-      attempt: compactPromptTooLongAttempts,
+      attempt: compactTruncationAttempts,
       cause,
       entriesForSummary,
       logger: this.logger,
@@ -123,6 +129,7 @@ export async function requestCompactConversationSummary(
     });
     if (!truncated) return false;
 
+    compactTruncationAttempts += 1;
     compactPromptTooLongAttempts += 1;
     entriesForSummary = truncated;
     entriesToSummarize = getRuntimeEntriesToSummarize(entriesForSummary);
@@ -161,6 +168,7 @@ export async function requestCompactConversationSummary(
           aggressiveSummaryTranscript,
           useMidConversationSystem,
           archiveReadAvailable: options.archiveReadAvailable,
+          targetInputBudgetTokens: context.inputBudgetTokens,
         });
     const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
     const recordableRequestMessages =
@@ -170,6 +178,7 @@ export async function requestCompactConversationSummary(
             aggressiveSummaryTranscript,
             useMidConversationSystem,
             archiveReadAvailable: options.archiveReadAvailable,
+            targetInputBudgetTokens: context.inputBudgetTokens,
           });
     // Compact 曾只执行 capability projection，漏掉普通 turn 共用的聚合
     // 媒体预算；统一走模型媒体策略，避免 summary 请求绕过全局请求上限。
@@ -368,25 +377,4 @@ export async function requestCompactConversationSummary(
   }
 
   return { currentSelection, entriesToSummarize, modelTraceContext, preservedEntries, result };
-}
-
-function canUseCompactSummaryTruncationFallback(
-  trigger: CompactTrigger,
-  reselectExhausted: boolean,
-): boolean {
-  if (trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive) {
-    return true;
-  }
-  return reselectExhausted;
-}
-
-function capCompactSummaryMaxOutputTokens(model: Model): number {
-  // Compact 是独立执行链，在这里显式选择模型上限与 summary 20K 上限中的较小值。
-  const desired = Math.min(
-    resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
-    }),
-    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
-  );
-  return Math.min(desired, model.optionSpecs.maxOutputTokens.max);
 }

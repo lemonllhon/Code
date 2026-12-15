@@ -107,3 +107,18 @@ sequenceDiagram
 ### 验收
 
 - 单测验证 `buildSessionSnapshot` 并发调度 `getProjection` 与 `listProtocolSlashCommands`（总墙钟时间显著低于二者串行之和），且 `onPhaseDurations` 准确上报 4 个子阶段毫秒耗时，返回快照内容与原串行结果完全一致。
+
+## 2026-12-15：`listProtocolSlashCommands` 短 TTL 进程内缓存与并发单飞合并
+
+生产日志经上述 `buildSnapshotSubPhases` 观测确认，剩余快照耗时几乎全部集中在 `slashCommands`（`350 ms / 726 ms`，占 `buildSnapshot` 的 97%～99%），因每次打开/切换会话都会同步重扫配置与全部插件命令目录。
+
+### 规则与所有权
+
+- **唯一所有者**：`apps/lcode-cli/packages/bootstrap/src/lcode-protocol/slash-commands.ts`。
+- 进程内维护有界（上限 `32` 项、FIFO/LRU 淘汰）、短 TTL（默认 `5,000 ms`，可通过可选 `cacheTtlMs` 覆盖或传 `0` 显式绕过）的 `listProtocolSlashCommands` 目录缓存，并对同键并发调用执行在途单飞合并（in-flight coalescing）。
+- 缓存键覆盖规范化后的 `workingDirectory`、`homeDirectory`、`projectConfigPath`、`userConfigPath`、`skipUserConfig` 与 `dynamicWorkflowEnabled`；调用方显式传入自定义 `env` 时自动绕过缓存以保证测试与多环境隔离。
+- 命中缓存返回浅拷贝数组，防止调用方原地修改污染缓存；仅缓存成功发现结果，失败不缓存；导出 `invalidateProtocolSlashCommandsCache(workingDirectory?)` 供显式刷新/插件重载后立即失效，不改变桌面 `desktop-continuous` 与手机 `web-remote-replayable` 协议语义。
+
+### 验收
+
+- 单测验证同参数在 TTL 内连续或并发调用 `listProtocolSlashCommands` 只触发一次底层发现、返回等值独立副本；`cacheTtlMs: 0`、传入自定义 `env`、调用 `invalidateProtocolSlashCommandsCache()` 或 TTL 过期后均重新扫描；返回数组修改不影响缓存；超上限条目自动有界淘汰。

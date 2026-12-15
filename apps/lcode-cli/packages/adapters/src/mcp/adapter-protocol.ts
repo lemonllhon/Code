@@ -163,3 +163,17 @@ export function isPeerAnsweredError(error: unknown): boolean {
   if (error instanceof ProtocolError) return true;
   return isRecord(error) && typeof error.code === "number";
 }
+
+/**
+ * 识别 SDK 本地抛出的协议时代不支持方法错误（如在 2026-07-28 协议时代调用已移除的 ping）。
+ * 严格使用结构化 SdkErrorCode 判定，禁止匹配英文错误文案；同时兼容多份 SDK 实例。
+ */
+export function isMethodNotSupportedByProtocolVersionError(error: unknown): boolean {
+  if (
+    SdkError.isInstance(error) &&
+    error.code === SdkErrorCode.MethodNotSupportedByProtocolVersion
+  ) {
+    return true;
+  }
+  return isRecord(error) && error.code === SdkErrorCode.MethodNotSupportedByProtocolVersion;
+}
