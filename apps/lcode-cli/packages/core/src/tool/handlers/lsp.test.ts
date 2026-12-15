@@ -47,6 +47,17 @@ test("LSP batches only within one approved path, reuses duplicate positions and 
   assert.ok(output.hover.text.length <= 1024 && output.truncated);
   assert.equal(output.additionalResults[0].hover.text, output.hover.text);
   assert.equal(output.additionalResults[1].error, "unsupported_operation");
+  calls.length = 0;
+  const failed = { ...query, operation: "incomingCalls" };
+  const repeat = await lspToolEntry.handler(
+    { ...input, additional_queries: [failed, failed] },
+    context,
+  );
+  assert.deepEqual(calls, ["hover", "incomingCalls"]);
+  assert.equal(
+    JSON.parse(String(lspToolEntry.formatModelContent!(repeat))).additionalResults.length,
+    2,
+  );
   for (const invalid of [[{ ...query, file_path: "b.ts" }], Array(8).fill(query)])
     await assert.rejects(async () =>
       lspToolEntry.handler({ ...input, additional_queries: invalid }, context),
@@ -175,6 +186,38 @@ test("diagnostics need no cursor, preserve the model budget and reject mismatche
       ),
     /source_changed/,
   );
+});
+
+test("workspace telemetry counts attempted queries and omits denied files", async () => {
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    allowLspRead: async (path: string) => !path.endsWith("denied.ts"),
+    lspPort: {
+      async query() {
+        return {
+          operation: "diagnostics",
+          version: 1,
+          status: "empty",
+          diagnostics: [],
+          omitted: 0,
+          truncated: false,
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+  const run = async (files: string[]) =>
+    readToolExecutionTelemetry(
+      await lspToolEntry.handler(
+        { operation: "workspaceDiagnostics", file_path: "a.ts", files },
+        context,
+      ),
+    );
+  const result = toolExecutionLogFields(await run(["a.ts", "b.ts", "denied.ts"]));
+  assert.equal(result.lspQueryCount, 2);
+  assert.equal(result.lspBatchMode, "sequential");
+  assert.equal(await run(["denied.ts"]), undefined);
 });
 
 test("LSP registration follows the runtime capability and tool policy", () => {

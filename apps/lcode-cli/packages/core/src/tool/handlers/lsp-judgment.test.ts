@@ -88,6 +88,25 @@ const range = { start: point, end: point };
 const base = { status: "ok", truncated: false, omitted: 0 };
 const issue = { severity: 1 as const, message: "Cannot find module 'pkg'", range };
 
+test("language-specific diagnostics and unsupported lookups point to evidence", () => {
+  const report = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "diagnostics",
+      version: 1,
+      diagnostics: ["CS0246", "E0432", "reportMissingImports", "2307"].map((code) => ({
+        ...issue,
+        code,
+      })),
+    }),
+  );
+  for (const term of ["NuGet", "Cargo", "interpreter", "tsconfig"])
+    assert.ok(report.guidance.includes(term), term);
+  assert.match(failureGuidance("signatureHelp", "unsupported_operation"), /hover/);
+  assert.match(failureGuidance("listMembers", "unsupported_operation"), /goToTypeDefinition/);
+  assert.match(failureGuidance("incomingCalls", "unsupported_operation"), /findReferences/);
+});
+
 test("model sees limits for each outcome including truncation introduced during delivery", () => {
   const text = formatLspResult({
     ...base,
@@ -210,7 +229,10 @@ test("only the latest complete same-service scan within a session can establish 
   context.lspMemberId = "other";
   assert.equal(await run(), undefined);
   assert.equal(await run({ files: ["b.ts"] }), undefined);
-  assert.equal(await run(), undefined);
+  assert.deepEqual(await run(), { added: 0, existing: 0, resolved: 0 });
+  rows = [issue];
+  assert.deepEqual(await run({ files: ["b.ts"] }), { added: 1, existing: 0, resolved: 0 });
+  rows = [];
   context.remoteSessionId = "other";
   assert.equal(await run(), undefined);
   assert.equal(await run({ offset: 1 }), undefined);
@@ -230,4 +252,12 @@ test("only the latest complete same-service scan within a session can establish 
   release.resolve();
   assert.equal(await late, undefined);
   assert.deepEqual(await run(), { added: 0, existing: 0, resolved: 0 });
+});
+
+test("impact counts visible files and gives bounded follow-up groups", () => {
+  const locations = Array.from({ length: 21 }, (_, i) => ({ file_path: i + ".ts", range }));
+  const report = JSON.parse(
+    formatLspResult({ ...base, operation: "impact", locations: [...locations, locations[0]] }),
+  );
+  assert.match(report.guidance, /21 distinct files.*2 groups/);
 });

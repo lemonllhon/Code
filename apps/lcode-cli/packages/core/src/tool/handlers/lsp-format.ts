@@ -12,6 +12,17 @@ export const LSP_RESULT_BYTES = 64 * 1024;
 const compactRows = 12;
 const compactChars = 1024;
 
+const isolatedErrors = [
+  "unsupported_operation",
+  "invalid_position",
+  "busy",
+  "timeout",
+  "server_error",
+] as const;
+export function isIsolatableItemError(code: unknown): code is (typeof isolatedErrors)[number] {
+  return isolatedErrors.some((value) => value === code);
+}
+
 export function buildDegradedPrimaryResult(
   operation: LspOperation,
   code?: string,
@@ -49,21 +60,36 @@ export function fitOne(
     };
   }
   if (result.workspace) {
-    const workspace = {
-      ...result.workspace,
-      items: [...result.workspace.items],
-      files: [...result.workspace.files],
-    };
-    const fitted = { ...result, workspace };
-    while (!fits(fitted) || (compact && workspace.items.length > compactRows)) {
-      fitted.status = "partial";
-      fitted.truncated = true;
-      fitted.reasons = [...new Set([...(result.reasons ?? []), "output_limit" as const])];
+    const source = result.workspace;
+    if ((!compact || source.items.length <= compactRows) && fits(result)) return result;
+    // 原先每删一行就序列化整份报告。按文件在前、诊断在后的顺序二分，保留相同的裁剪优先级。
+    const render = (length: number): LspResult => {
+      const count = Math.max(0, length - source.files.length);
+      const workspace = {
+        ...source,
+        files: source.files.slice(0, length),
+        items: source.items.slice(0, count),
+      };
       delete workspace.comparison;
-      if (workspace.items.pop()) fitted.omitted++;
-      else if (!workspace.files.pop()) break;
+      return {
+        ...result,
+        workspace,
+        status: "partial",
+        truncated: true,
+        omitted: result.omitted + source.items.length - count,
+        reasons: [...new Set([...(result.reasons ?? []), "output_limit" as const])],
+      };
+    };
+    let low = 0;
+    let high =
+      source.files.length +
+      (compact ? Math.min(compactRows, source.items.length) : source.items.length);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (fits(render(mid))) low = mid;
+      else high = mid - 1;
     }
-    return fitted;
+    return render(low);
   }
   const count = result.diagnostics?.length ?? result.locations?.length ?? 0;
   if (

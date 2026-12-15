@@ -1,8 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { workspaceScan } from "./workspace-scan.js";
+import { fitOne } from "./lsp-format.js";
 import type { ToolExecutionContext } from "../execution-context.js";
 import { resolve } from "node:path";
+
+test("workspace output keeps the longest prefix and drops an unverifiable delta", () => {
+  const files = Array.from({ length: 20 }, (_, i) => "src/" + i + ".ts");
+  const point = { line: 1, character: 1 };
+  const items = Array.from({ length: 100 }, () => ({
+    file_path: files[0]!,
+    message: "中".repeat(320),
+    severity: 1 as const,
+    range: { start: point, end: point },
+  }));
+  const report = {
+    operation: "workspaceDiagnostics" as const,
+    status: "ok" as const,
+    omitted: 0,
+    truncated: false,
+    workspace: {
+      scope: "files" as const,
+      files,
+      items,
+      comparison: { added: 100, resolved: 0, existing: 0 },
+    },
+  };
+  const result = fitOne(report, 5000, 5000, false);
+  assert.equal(result.status, "partial");
+  assert.equal(result.workspace?.comparison, undefined);
+  assert.equal(result.omitted + result.workspace!.items.length, 100);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 5000);
+  result.workspace!.items.push(items[0]!);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) > 5000);
+  assert.equal(fitOne(report, 200000, 200000, true).workspace?.items.length, 12);
+  const tiny = fitOne(report, 260, 260, false);
+  assert.ok(tiny.workspace!.files.length < 20 && !tiny.workspace!.items.length);
+  assert.ok(Buffer.byteLength(JSON.stringify(tiny)) <= 260);
+  assert.equal(report.workspace.items.length, 100);
+});
 
 test("bounded diagnostics compare complete scopes only and omit denied files", async () => {
   const workspaceRoot = resolve(".");

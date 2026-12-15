@@ -20,6 +20,14 @@ export function failureGuidance(operation: LspOperation, code: string) {
       return "Query goToDefinition separately and label the result as a definition. Verify declarations in source.";
     if (operation === "workspaceDiagnostics")
       return "Pass files for a bounded scan, or query diagnostics per file.";
+    if (operation === "signatureHelp")
+      return "Use hover on the callee, then goToDefinition and Read overloads and actual arguments.";
+    if (operation === "listMembers")
+      return "Use goToTypeDefinition on the receiver. Check inherited members and visibility in source.";
+    if (operation === "incomingCalls" || operation === "outgoingCalls")
+      return "Use findReferences for candidate callers and Read the function body for outgoing calls.";
+    if (operation === "supertypes" || operation === "subtypes")
+      return "Use goToTypeDefinition and findReferences. Check explicit inheritance and structural matches.";
     if (operation === "goToImplementation")
       return "Find explicit implementers with findReferences and same-member Grep. Read structural candidates too.";
     if (operation === "previewRename" || operation === "codeActions")
@@ -31,6 +39,19 @@ export function failureGuidance(operation: LspOperation, code: string) {
 function diagnosticAdvice(rows: LspDiagnostic[]) {
   const advice = new Set<string>();
   for (const row of rows) {
+    const code = row.code ?? "";
+    if (/^(2307|2688)$/i.test(code)) advice.add("Check package exports and tsconfig paths.");
+    if (/^CS0246$/i.test(code))
+      advice.add("Check solution references, target framework and NuGet cache.");
+    if (/^E043[23]$/i.test(code)) advice.add("Check Cargo workspace members and enabled features.");
+    if (/^reportMissingImports$/i.test(code))
+      advice.add("Check the Python interpreter and import roots.");
+    if (/not on the classpath|cannot be resolved to a type/i.test(row.message))
+      advice.add("Check Maven or Gradle module membership and classpath.");
+    if (/could not import|no required module provides package/i.test(row.message))
+      advice.add("Check go.work, go.mod and local replacements.");
+    if (/file not found|include file/i.test(row.message) && /clang/i.test(row.source ?? ""))
+      advice.add("Check compile_commands.json and include directories.");
     if (
       /^(2307|2688|CS0246|reportMissingImports|E0432|E0433)$/i.test(row.code ?? "") ||
       /cannot find (module|package)|no module named|unresolved import|could not import|not on the classpath|toolchain|sdk not found|找不到模块/i.test(
@@ -99,6 +120,19 @@ export function judgmentGuidance(value: LspToolResult) {
         "Definitions include generated or dependency files. Trace imports and aliases to project source before editing.",
       );
     const reasons = item.reasons ?? [];
+    if ((op === "impact" || op === "findReferences") && item.locations?.length) {
+      const count = new Set(item.locations.map((location) => location.file_path)).size;
+      const groups = Math.ceil(count / 20);
+      hints.add(
+        "Visible hits cover " +
+          count +
+          (count === 1 ? " distinct file" : " distinct files") +
+          ". Include the source and verified consumers in workspaceDiagnostics before and after changes. Use at least " +
+          groups +
+          (groups === 1 ? " group" : " groups") +
+          " of up to 20 files with the same anchor.",
+      );
+    }
     if (reasons.includes("unsupported")) unavailable.add(op);
     if (reasons.includes("scope_filtered"))
       hints.add("Some data was filtered. Stay within authorized scope.");
@@ -121,6 +155,12 @@ export function judgmentGuidance(value: LspToolResult) {
           : "Single file only. Verify project health separately.",
       );
       if (rows.length) hints.add(diagnosticAdvice(rows));
+      if (item.workspace?.comparison?.added)
+        hints.add(
+          "Inspect newly reported diagnostics first. Check changed contracts and callers before retrying.",
+        );
+      if (item.workspace?.scope === "impact")
+        hints.add("Impact is a candidate set. Pass explicit files for a repeatable comparison.");
       if (item.workspace)
         hints.add(
           item.workspace.comparison
@@ -154,6 +194,8 @@ export function judgmentGuidance(value: LspToolResult) {
       [...unavailable].join(",") +
         ": failed or unsupported. Try Outline, Grep and Read on the same member.",
     );
+  if (unavailable.has("goToDeclaration"))
+    messages.push(failureGuidance("goToDeclaration", "unsupported_operation"));
   if (partial.size) messages.push([...partial].join(",") + ": partial evidence only.");
   if (empty.size)
     messages.push([...empty].join(",") + ": no hits here. Check position, scope and Read source.");

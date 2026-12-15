@@ -43,10 +43,15 @@ export async function workspaceScan(
   port: LspPort,
   input: Input,
   anchor: LspQuery,
+  onDispatch?: () => void,
 ): Promise<LspResult> {
   const { workspaceRoot, abortSignal: signal } = context;
   const api = projectPathApi(workspaceRoot);
-  const key = createHash("sha256").update(evidenceKey(context, anchor.filePath)).digest("hex");
+  // 同一入口的分组复查会交错进行，按请求文件集合隔离票据，避免后一组撤销前一组基线。
+  const group = input.files ? [...new Set(input.files)].sort() : null;
+  const key = createHash("sha256")
+    .update(JSON.stringify([evidenceKey(context, anchor.filePath), group]))
+    .digest("hex");
   const prior = scans.get(key);
   const ticket: { time: number; scan?: Scan } = { time: performance.now() };
   scans.delete(key);
@@ -56,6 +61,8 @@ export async function workspaceScan(
   const workspace: Workspace = { scope: "files", items: [], files: [] };
   const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
   const query = async (req: LspQuery) => {
+    signal.throwIfAborted();
+    onDispatch?.();
     const result = lspResultSchema.parse(
       await port.query(req, {
         signal,
@@ -63,6 +70,7 @@ export async function workspaceScan(
         onMeta: ({ serverId }) => services.set(req.filePath, serverId),
       }),
     );
+    signal.throwIfAborted();
     if (result.operation !== req.operation)
       throw Object.assign(new Error(), { code: "malformed_response" });
     if (result.status === "partial") {

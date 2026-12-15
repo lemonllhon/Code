@@ -19,6 +19,7 @@ import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import {
   buildDegradedPrimaryResult,
+  isIsolatableItemError,
   fitResults,
   formatLspResult,
   LSP_MODEL_BYTES,
@@ -26,23 +27,6 @@ import {
 } from "./lsp-format.js";
 import { failureGuidance } from "./lsp-guidance.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
-
-type BatchItemErrorCode =
-  | "unsupported_operation"
-  | "invalid_position"
-  | "busy"
-  | "timeout"
-  | "server_error";
-
-function isIsolatableItemError(code: unknown): code is BatchItemErrorCode {
-  return (
-    code === "unsupported_operation" ||
-    code === "invalid_position" ||
-    code === "busy" ||
-    code === "timeout" ||
-    code === "server_error"
-  );
-}
 
 const lspHandler: ToolHandler = async (input, context) => {
   const params = LspInputSchema.parse(input);
@@ -95,16 +79,27 @@ const lspHandler: ToolHandler = async (input, context) => {
     let first: LspResult;
     let extra: NonNullable<LspToolResult["additionalResults"]> = [];
     let batchMode: "single" | "shared-open" | "sequential" = "single";
+    let queryCount = 1 + additional_queries.length;
 
     if (operation === "workspaceDiagnostics") {
-      first = await workspaceScan(context, port, params, {
-        operation,
-        filePath,
-        position: { line: 0, character: 0 },
-        workspaceRoot,
-        workspaceIdentity,
-        remoteSessionId,
-      });
+      queryCount = 0;
+      first = await workspaceScan(
+        context,
+        port,
+        params,
+        {
+          operation,
+          filePath,
+          position: { line: 0, character: 0 },
+          workspaceRoot,
+          workspaceIdentity,
+          remoteSessionId,
+        },
+        () => {
+          queryCount++;
+        },
+      );
+      if (queryCount > 1) batchMode = "sequential";
     } else if (additional_queries.length > 0 && port.queryBatch) {
       batchMode = "shared-open";
       const allRequests = [params, ...additional_queries];
@@ -185,7 +180,8 @@ const lspHandler: ToolHandler = async (input, context) => {
       }
     } else {
       batchMode = additional_queries.length > 0 ? "sequential" : "single";
-      const seen = new Map<string, LspResult>();
+      // 旧端逐项查询也要合并同批失败，避免重复等待同一超时。仅本次工具调用共享。
+      const seen = new Map<string, Promise<LspResult>>();
       let sourceHash: string | undefined;
       const query = async ({
         operation,
@@ -211,36 +207,40 @@ const lspHandler: ToolHandler = async (input, context) => {
         ]);
         const cached = seen.get(key);
         if (cached) return cached;
-        const response = await port.query(
-          {
+        const execute = async () => {
+          const response = await port.query(
+            {
+              operation,
+              filePath,
+              ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
+              ...(!isCursorFree(operation) && symbol_name ? { explicitCharacter } : {}),
+              ...(symbolQuery ? { query: symbolQuery } : {}),
+              ...(symbol_name ? { symbolName: symbol_name } : {}),
+              ...(offset > 0 ? { offset } : {}),
+              workspaceRoot,
+              workspaceIdentity,
+              remoteSessionId,
+              position: isCursorFree(operation)
+                ? { line: 0, character: 0 }
+                : { line: line - 1, character: character - 1 },
+            },
+            { signal, trace: context.traceContext, onMeta },
+          );
+          signal.throwIfAborted();
+          const validated = validateOne(
+            response,
             operation,
-            filePath,
-            ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
-            ...(!isCursorFree(operation) && symbol_name ? { explicitCharacter } : {}),
-            ...(symbolQuery ? { query: symbolQuery } : {}),
-            ...(symbol_name ? { symbolName: symbol_name } : {}),
-            ...(offset > 0 ? { offset } : {}),
-            workspaceRoot,
-            workspaceIdentity,
-            remoteSessionId,
-            position: isCursorFree(operation)
-              ? { line: 0, character: 0 }
-              : { line: line - 1, character: character - 1 },
-          },
-          { signal, trace: context.traceContext, onMeta },
-        );
-        signal.throwIfAborted();
-        const validated = validateOne(
-          response,
-          operation,
-          additional_queries.length > 0,
-          sourceHash,
-        );
-        sourceHash = validated.nextHash;
-        seen.set(key, validated.data);
-        return validated.data;
+            additional_queries.length > 0,
+            sourceHash,
+          );
+          sourceHash = validated.nextHash;
+          return validated.data;
+        };
+        const pending = execute();
+        seen.set(key, pending);
+        return pending;
       };
-      let primaryErrorCode: BatchItemErrorCode | undefined;
+      let primaryErrorCode: string | undefined;
       let resolvedFirst: LspResult | undefined;
       try {
         const argument =
@@ -305,13 +305,14 @@ const lspHandler: ToolHandler = async (input, context) => {
       LSP_RESULT_BYTES,
       compact,
     );
+    if (!queryCount) return fitted;
     return attachToolExecutionTelemetry(fitted, {
       backend: "lsp",
       detail: {
         kind: "lsp",
         lsp: {
           operation,
-          queryCount: 1 + additional_queries.length,
+          queryCount,
           ...(executionMeta?.serverId ? { serverId: executionMeta.serverId } : {}),
           ...(executionMeta?.reused !== undefined ? { reused: executionMeta.reused } : {}),
           status: fitted.status,
