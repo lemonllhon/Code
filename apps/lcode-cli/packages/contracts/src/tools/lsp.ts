@@ -31,7 +31,7 @@ const cursor = z
       .max(128)
       .optional()
       .describe(
-        "Search text for workspaceSymbol. Set to tailwind only for standalone hover, diagnostics or goToDefinition on static classes.",
+        "Search text for workspaceSymbol. Use tailwind for standalone hover, diagnostics or goToDefinition on static classes or enumerable Vue bindings.",
       ),
     offset: z
       .number()

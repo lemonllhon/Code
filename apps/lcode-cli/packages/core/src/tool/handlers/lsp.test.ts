@@ -502,6 +502,43 @@ test("LSP forwards explicitCharacter for symbol_name disambiguation in single an
   ]);
 });
 
+test("executor preserves Tailwind evidence on empty diagnostics without leaking the request", async () => {
+  const registry = createToolRegistry();
+  registry.register(lspToolEntry);
+  const executor = createToolExecutor({
+    registry,
+    sessionId: "tailwind" as never,
+    getMode: () => "yolo",
+    permissionService: new PermissionService(),
+    emitEvent: async () => {},
+    getWorkingDirectory: () => process.cwd(),
+    getWorkspaceRoot: () => process.cwd(),
+    lspPort: {
+      async query() {
+        return {
+          operation: "diagnostics",
+          status: "partial",
+          version: 1,
+          diagnostics: [],
+          reasons: ["workspace_incomplete"],
+          truncated: false,
+          omitted: 0,
+        };
+      },
+    },
+  });
+  const result = await executor.execute({
+    id: "static",
+    name: "LSP",
+    input: { operation: "diagnostics", file_path: "private.vue", query: "tailwind" },
+  });
+  assert.equal(result.success, true);
+  const { guidance } = JSON.parse(String(result.modelContent));
+  assert.match(guidance, /Tailwind.*runtime/);
+  assert.doesNotMatch(guidance, /Maven|NuGet|No diagnostics returned/);
+  assert.doesNotMatch(JSON.stringify(result.output), /private.vue|tailwind/i);
+});
+
 test("executor normalizes strict-decoding optional nulls, empty batch arrays, dummy diagnostics cursor, and sub-item compact", async () => {
   const registry = createToolRegistry();
   registerBuiltInTools(registry, { includeLsp: true });

@@ -82,19 +82,65 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
   return [...advice].join(" ");
 }
 
-export function judgmentGuidance(value: LspToolResult) {
+export interface LspGuidanceContext {
+  tailwind: boolean;
+  vue: boolean;
+  script: boolean;
+  stylesheet: boolean;
+  offsets: number[];
+  primaryErrorCode: string | undefined;
+}
+
+export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceContext) {
+  const outcomes: string[] = [];
+  const limits = new Set<string>();
   const hints = new Set<string>();
-  const unavailable = new Set<LspOperation>();
-  const empty = new Set<LspOperation>();
-  const partial = new Set<LspOperation>();
-  for (const item of [value, ...(value.additionalResults ?? [])]) {
+  const primary = context?.primaryErrorCode
+    ? { operation: value.operation, error: context.primaryErrorCode }
+    : value;
+  const items = [primary, ...(value.additionalResults ?? [])];
+  for (const [index, item] of items.entries()) {
     const op = item.operation;
+    // 同名操作可能位于不同光标。保留请求序号，避免把单项超时归因于服务能力。
+    const label = items.length > 1 ? "#" + (index + 1) + " " + op : op;
     if ("error" in item) {
-      if (item.error === "invalid_position")
-        hints.add("Read the line and disambiguate the UTF-16 column.");
-      unavailable.add(op);
+      outcomes.push(label + ": " + item.error + (index === 0 ? " (partial)." : "."));
+      limits.add(failureGuidance(op, item.error));
       continue;
     }
+    const offset = context?.offsets[index];
+    const page = item.locations ?? item.diagnostics ?? item.workspace?.items;
+    const laterPage = !!offset && !!page;
+    const notes: string[] = [];
+    if (item.status === "partial") notes.push("partial evidence only");
+    if (laterPage) notes.push("page at offset=" + offset + " only");
+    else if (item.status === "empty" && !item.diagnostics && !item.workspace)
+      notes.push("no hits here. Check position, scope and Read source");
+    // 分页从模型实际收到的行数推进。零行和扫描预算耗尽时重复同一请求没有新证据。
+    if (item.truncated && item.omitted && page) {
+      const next = offset === undefined ? undefined : offset + page.length;
+      if (!page.length || (next !== undefined && next > 10000)) {
+        notes.push("narrow scope or split file groups");
+      } else {
+        limits.add("Pass offset (0-based) to paginate by rows received on unchanged source.");
+        if (next !== undefined) notes.push("next offset=" + next);
+      }
+    }
+    if (notes.length) outcomes.push(label + ": " + notes.join(", ") + ".");
+    const references = op === "impact" || op === "findReferences";
+    const styleTarget = item.locations?.some((loc) => /\.(css|scss|less)$/i.test(loc.file_path));
+    if (context?.tailwind)
+      limits.add(
+        "Tailwind static candidates only. Verify the CSS entry, theme, plugins and runtime class branches. Missing hits or conflicts cannot establish coverage.",
+      );
+    else if (
+      context?.vue &&
+      op === "goToDefinition" &&
+      (item.locations?.length !== 1 || styleTarget)
+    )
+      limits.add(
+        "Treat Vue targets as candidates. For class bindings verify branches, props and module imports. Check impact on each resolved selector.",
+      );
     if (op === "codeActions" && item.preview?.text) {
       hints.add(
         "Keep original action numbers. Verify the diagnostic and receiver first. Prefer confirmed spelling or import fixes over creating methods. Commands are display-only. Suppressing a diagnostic does not fix its cause.",
@@ -152,8 +198,8 @@ export function judgmentGuidance(value: LspToolResult) {
         "Definitions include generated or dependency files. Trace imports and aliases to project source before editing.",
       );
     const reasons = item.reasons ?? [];
-    if (op === "goToDeclaration" && item.status === "partial" && !item.locations?.length)
-      hints.add(failureGuidance(op, "unsupported_operation"));
+    if (op === "goToDeclaration" && !item.locations?.length && !laterPage)
+      limits.add(failureGuidance(op, "unsupported_operation"));
     if (reasons.includes("rust_workspace_incomplete"))
       hints.add(
         "Check Cargo metadata, rust-src and active features. Build scripts and procedural macros are disabled.",
@@ -172,7 +218,7 @@ export function judgmentGuidance(value: LspToolResult) {
       hints.add(
         "Check the Maven reactor and cached JARs. Gradle source roots do not establish a complete classpath.",
       );
-    if ((op === "impact" || op === "findReferences") && item.locations?.length) {
+    if (references && item.locations?.length) {
       const count = new Set(item.locations.map((location) => location.file_path)).size;
       const groups = Math.ceil(count / 20);
       hints.add(
@@ -185,29 +231,42 @@ export function judgmentGuidance(value: LspToolResult) {
           " of up to 20 files with the same anchor.",
       );
     }
-    if (reasons.includes("unsupported")) unavailable.add(op);
+    if (reasons.includes("unsupported")) {
+      // impact 先查询引用，实现提供器缺失时已经返回的引用仍有效。
+      if (op === "impact" && item.locations?.some((loc) => loc.relation === "reference"))
+        limits.add("Use returned references. Check implementations separately in source.");
+      else if (item.workspace)
+        limits.add("Part of the scan is unsupported. Check affected files individually.");
+      else limits.add(failureGuidance(op, "unsupported_operation"));
+    }
     if (reasons.includes("scope_filtered"))
-      hints.add("Some data was filtered. Stay within authorized scope.");
-    if (reasons.includes("request_limit")) hints.add("Split the request into smaller file sets.");
-    if (
-      reasons.includes("workspace_incomplete") &&
-      item.locations?.some((loc) => /\.(css|scss|less)$/i.test(loc.file_path))
-    )
-      hints.add(
+      limits.add("Some data was filtered. Stay within authorized scope.");
+    if (reasons.includes("request_limit"))
+      limits.add("Scan limit reached. Pagination cannot recover unscanned data. Narrow the scope.");
+    if (references && (context?.stylesheet || styleTarget))
+      limits.add(
         "Style references are bounded candidates. Check each package's imports, class prefixes and runtime values with Grep and Read. A missing match cannot rule out a consumer.",
       );
+    else if (context?.vue && references && item.status !== "ok")
+      limits.add(
+        "Check Vue template consumers and script exports. For styles, verify class prefixes and runtime values in each importing package.",
+      );
     else if (
-      reasons.includes("rust_workspace_incomplete") ||
+      !context?.tailwind &&
+      !item.workspace &&
+      (context?.vue || context?.script) &&
       reasons.includes("workspace_incomplete")
     )
-      hints.add(
-        "Incomplete analysis may reflect project loading or uncached external dependencies (Go, Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
+      limits.add(
+        "Check the nearest tsconfig or jsconfig, aliases, exports and inferred project scope. Verify missing consumers with Grep and Read on the same member.",
       );
-    if (item.status === "partial") partial.add(op);
-    if (item.status === "empty" && !item.diagnostics && !item.workspace) empty.add(op);
-    if (item.truncated && item.omitted && (item.locations || item.diagnostics || item.workspace))
-      hints.add(
-        "Pass offset (0-based) to paginate by rows received. If zero fit, narrow the query.",
+    else if (
+      !context?.tailwind &&
+      !item.workspace &&
+      (reasons.includes("rust_workspace_incomplete") || reasons.includes("workspace_incomplete"))
+    )
+      limits.add(
+        "Incomplete analysis may reflect project loading or uncached external dependencies (Go, Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
       );
     if (item.diagnostics || item.workspace) {
       const rows = item.diagnostics ?? item.workspace!.items;
@@ -217,6 +276,10 @@ export function judgmentGuidance(value: LspToolResult) {
           : "Single file only. Verify project health separately.",
       );
       if (rows.length) hints.add(diagnosticAdvice(rows));
+      else if (item.status === "partial" || laterPage)
+        limits.add(
+          "No visible diagnostics on this page. Coverage is unverified. Check affected files directly.",
+        );
       else
         hints.add(
           "No diagnostics returned for this sample. Verify changed callers and run focused checks.",
@@ -238,7 +301,7 @@ export function judgmentGuidance(value: LspToolResult) {
             : "No verified delta. Do not claim resolution.",
         );
     }
-    if (op === "findReferences" || op === "impact")
+    if (references)
       hints.add(
         "Hits may include the declaration. Check actual callers, exports and dynamic registrations before removal.",
       );
@@ -266,22 +329,11 @@ export function judgmentGuidance(value: LspToolResult) {
     if (["incomingCalls", "outgoingCalls", "supertypes", "subtypes"].includes(op))
       hints.add("Direct relations only. Follow relevant edges.");
   }
-  const messages: string[] = [];
-  if (unavailable.size)
-    messages.push(
-      [...unavailable].join(",") +
-        ": failed or unsupported. Try Outline, Grep and Read on the same member.",
-    );
-  if (unavailable.has("goToDeclaration") || empty.has("goToDeclaration"))
-    messages.push(failureGuidance("goToDeclaration", "unsupported_operation"));
-  if (partial.size) messages.push([...partial].join(",") + ": partial evidence only.");
-  if (empty.size)
-    messages.push([...empty].join(",") + ": no hits here. Check position, scope and Read source.");
-  if (unavailable.size || partial.size || empty.size)
-    messages.push("If evidence repeats, change query or source.");
-  for (const hint of hints) {
-    if (messages.join(" ").length + hint.length > 1750) break;
-    messages.push(hint);
+  if (outcomes.length) hints.add("If evidence repeats, change query or source.");
+  let message = "";
+  for (const hint of [...outcomes, ...limits, ...hints]) {
+    const candidate = message ? message + " " + hint : hint;
+    if (candidate.length <= 1750) message = candidate;
   }
-  return messages.join(" ");
+  return message;
 }

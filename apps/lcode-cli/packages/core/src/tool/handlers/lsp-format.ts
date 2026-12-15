@@ -1,4 +1,4 @@
-import { judgmentGuidance } from "./lsp-guidance.js";
+import { judgmentGuidance, type LspGuidanceContext } from "./lsp-guidance.js";
 import {
   lspToolResultSchema,
   type LspOperation,
@@ -151,10 +151,17 @@ export function fitForModel(result: LspToolResult, compact = false) {
   return fitResults(result, LSP_MODEL_BYTES - 1800, 16000 - 1800, compact);
 }
 
+// 格式化器只接收输出。随本次结果传递最小请求信息，避免序列化到端口、日志或历史。
+const guidanceContext = Symbol("lspGuidanceContext");
+export function attachLspGuidanceContext(result: LspToolResult, context: LspGuidanceContext) {
+  Object.defineProperty(result, guidanceContext, { value: context });
+}
+
 export function formatLspResult(output: unknown): string {
   const parsed = lspToolResultSchema.safeParse(output);
   if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
   const value = fitForModel(parsed.data);
-  const guidance = judgmentGuidance(value);
+  const context = (output as { [guidanceContext]?: LspGuidanceContext })[guidanceContext];
+  const guidance = judgmentGuidance(value, context);
   return JSON.stringify(guidance ? { ...value, guidance } : value);
 }

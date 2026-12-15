@@ -68,6 +68,7 @@ test("session guidance emits balanced Agent delegation rules only when Agent is 
   assert.match(withLsp.content, /Read, LSP, Grep, and Glob directly/u);
   assert.match(withLsp.content, /Use LSP instead of Grep for semantic symbol references/u);
   assert.match(withLsp.content, /impact.*workspaceDiagnostics/);
+  assert.match(withLsp.content, /each batch item.*page.*source changes/u);
   assert.match(withLsp.content, /non-exhaustive.*Grep and Read/u);
 
   const focused = buildContextManagementSection().content;

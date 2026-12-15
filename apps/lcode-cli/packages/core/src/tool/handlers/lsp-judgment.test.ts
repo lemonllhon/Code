@@ -323,6 +323,65 @@ test("language-specific diagnostics and unsupported lookups point to evidence", 
   assert.match(failureGuidance("incomingCalls", "unsupported_operation"), /findReferences/);
 });
 
+test("impact keeps references when implementation lookup is unavailable", () => {
+  const { guidance } = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "impact",
+      status: "partial",
+      reasons: ["unsupported"],
+      locations: [{ file_path: "worker.ts", range, relation: "reference" }],
+    }),
+  );
+  assert.match(guidance, /references.*implementation/i);
+  assert.doesNotMatch(guidance, /failed or unsupported/);
+});
+
+test("a clipped workspace with no visible rows is not a clean scan or a pageable zero", () => {
+  const result = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "workspaceDiagnostics",
+      workspace: {
+        scope: "workspace",
+        files: Array.from({ length: 40 }, (_, i) => i + "a".repeat(900)),
+        items: [{ ...issue, file_path: "0" + "a".repeat(900) }],
+      },
+    }),
+  );
+  assert.equal(result.workspace.items.length, 0);
+  assert.equal(result.omitted, 1);
+  assert.match(result.guidance, /no visible diagnostics/i);
+  assert.doesNotMatch(result.guidance, /No diagnostics returned|Pass offset/);
+});
+
+test("coverage and error recovery survive verbose Vue batches and late clipping", () => {
+  const symbols = ["vue.computed", "pinia.storeToRefs", "router.push", "dynamic.component"];
+  const text = formatLspResult({
+    ...base,
+    operation: "documentSymbol",
+    locations: symbols.map((name) => ({ name, kind: "function", file_path: "Page.vue", range })),
+    additionalResults: [
+      { ...base, operation: "impact", locations: [{ file_path: "index.tsx", range }] },
+      { operation: "incomingCalls", error: "unsupported_operation" },
+      { operation: "hover", error: "timeout" },
+      {
+        ...base,
+        operation: "findReferences",
+        status: "partial",
+        reasons: ["workspace_incomplete"],
+        locations: Array(85).fill({ file_path: "shared.css", range }),
+      },
+    ],
+  });
+  const { guidance } = JSON.parse(text);
+  assert.match(guidance, /#3 incomingCalls.*findReferences/);
+  assert.match(guidance, /#4 hover.*timeout/);
+  assert.match(guidance, /class prefixes and runtime values/);
+  assert.match(guidance, /offset/);
+  assert.ok(text.length <= 16000 && Buffer.byteLength(text) <= 20480);
+});
+
 test("model sees limits for each outcome including truncation introduced during delivery", () => {
   const text = formatLspResult({
     ...base,
