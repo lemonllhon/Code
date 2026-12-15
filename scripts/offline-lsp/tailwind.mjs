@@ -4,6 +4,20 @@ import { __unstable__loadDesignSystem as loadDesignSystem } from "tailwindcss";
 import defaults from "tailwindcss/theme.css";
 import { createLineIndex } from "../config-lsp/stdio-rpc.mjs";
 import { readRelative } from "./relative.mjs";
+import vueSource from "../vue-lsp/vue-source.cjs";
+
+// 仅保留 SFC 中的样式内容，其他字符按 UTF-16 等长遮盖以保留行列。
+function scope(doc) {
+  if (!/\.vue$/i.test(doc.uri)) return doc;
+  const { classes, styles } = vueSource(doc.text);
+  const mask = (text) => text.replace(/[^\r\n]/g, " ");
+  let text = "";
+  for (const block of styles) {
+    text += mask(doc.text.slice(text.length, block.start)) + block.text;
+  }
+  text += mask(doc.text.slice(text.length));
+  return { ...doc, text, classes };
+}
 
 const styles = [
   "style.css",
@@ -60,7 +74,8 @@ async function project(doc, ctx) {
 function* groups(doc) {
   const text = clean(doc.text);
   const patterns = [];
-  if (!/\.css$/i.test(doc.uri)) patterns.push(/\sclass(?:Name)?\s*=\s*(["'])([\s\S]*?)\1/g);
+  if (doc.classes) yield* doc.classes;
+  else if (!/\.css$/i.test(doc.uri)) patterns.push(/\sclass(?:Name)?\s*=\s*(["'])([\s\S]*?)\1/g);
   if (/\.(css|vue)$/i.test(doc.uri)) patterns.push(/@apply(\s+)([^;{}]*)/g);
   for (const pattern of patterns) {
     for (const match of text.matchAll(pattern)) {
@@ -72,7 +87,8 @@ function* groups(doc) {
   }
 }
 
-async function resolve(doc, pos, ctx) {
+async function resolve(input, pos, ctx) {
+  const doc = scope(input);
   const { offsetAt, rangeAt } = createLineIndex(doc.text);
   const offset = offsetAt(pos);
   for (const tokens of groups(doc)) {
@@ -107,7 +123,8 @@ export default {
   async definition(doc, pos, ctx) {
     return (await resolve(doc, pos, ctx))?.location;
   },
-  async diagnostics(doc, ctx) {
+  async diagnostics(input, ctx) {
+    const doc = scope(input);
     const { rangeAt } = createLineIndex(doc.text);
     if (!(await project(doc, ctx)))
       return [

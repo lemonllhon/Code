@@ -1,6 +1,6 @@
 const { isAbsolute, relative, sep } = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
-const { parse } = require("@vue/compiler-dom");
+const vueSource = require("./vue-source.cjs");
 const { scriptContracts, templateBindings } = require("./component-contracts.cjs");
 const ts = require("typescript");
 module.exports = function registerHandlers({
@@ -99,9 +99,8 @@ module.exports = function registerHandlers({
   });
 
   // Volar 的 navtree 对 script setup 可返回空树。直接解析 SFC 源块，保留原始 UTF-16 坐标。
-  function scriptSymbols({ text, uri }) {
+  function scriptSymbols({ text, uri }, root) {
     const symbols = [];
-    const root = parse(text, { parseMode: "sfc", onError: () => {} });
     const lineStarts = ts.computeLineStarts(text);
     const coordinate = (index) => ts.computeLineAndCharacterOfPosition(lineStarts, index);
     function record(name, kind, start, end) {
@@ -152,7 +151,47 @@ module.exports = function registerHandlers({
     }
     return symbols;
   }
-  connection.onDocumentSymbol(({ textDocument }) => scriptSymbols(requireOpened(textDocument.uri)));
+  // didChange 会替换打开的快照对象。按对象缓存，防止旧块坐标污染同 URI 的新版本。
+  const snapshots = new WeakMap();
+  function snapshot(doc) {
+    let state = snapshots.get(doc);
+    if (!state) {
+      const source = vueSource(doc.text);
+      let styles;
+      let starts;
+      state = {
+        root: source.root,
+        styles: (cursor) => {
+          if (!source.styles.length) return undefined;
+          // 脚本和普通模板表达式不需要创建 CSS 语法树。
+          if (cursor && !styles) {
+            starts ??= ts.computeLineStarts(doc.text);
+            const offset = starts[cursor.line] + cursor.character;
+            if (
+              !source.styles.some((block) => offset >= block.start && offset < block.end) &&
+              !source.classes.some((group) =>
+                group.some((token) => offset >= token.at && offset < token.at + token.name.length),
+              )
+            )
+              return undefined;
+          }
+          styles ??= require("./vue-styles.cjs").createStyles(doc, source);
+          return styles;
+        },
+      };
+      snapshots.set(doc, state);
+    }
+    return state;
+  }
+  function styleLookup(params, operation) {
+    const doc = requireOpened(params.textDocument.uri);
+    return snapshot(doc).styles(params.position)?.lookup(operation, params.position);
+  }
+  connection.onDocumentSymbol(({ textDocument }) => {
+    const doc = requireOpened(textDocument.uri);
+    const state = snapshot(doc);
+    return [...scriptSymbols(doc, state.root), ...(state.styles()?.symbols() ?? [])];
+  });
   connection.onWorkspaceSymbol(({ query }) => {
     const opened = currentDocument();
     if (!opened || !query.trim()) return [];
@@ -251,11 +290,19 @@ module.exports = function registerHandlers({
     }
     return actions;
   });
-  connection.onDefinition((params) => locations(request("definition", location(params))));
+  connection.onDefinition(
+    (params) =>
+      styleLookup(params, "definition") ?? locations(request("definition", location(params))),
+  );
   connection.onTypeDefinition((params) => locations(request("typeDefinition", location(params))));
   connection.onImplementation((params) => locations(request("implementation", location(params))));
-  connection.onReferences((params) => locations(request("references", location(params))?.refs));
+  connection.onReferences(
+    (params) =>
+      styleLookup(params, "references") ?? locations(request("references", location(params))?.refs),
+  );
   connection.onHover((params) => {
+    const embedded = styleLookup(params, "hover");
+    if (embedded !== undefined) return embedded;
     const info = request("_vue:quickinfo", location(params));
     if (!info) return null;
     const value = [info.displayString, info.documentation].filter(Boolean).join("\n");
@@ -302,6 +349,7 @@ module.exports = function registerHandlers({
         });
       }
     }
+    for (const issue of snapshot(current).styles()?.diagnostics() ?? []) items.push(issue);
     return { kind: "full", items };
   });
 };

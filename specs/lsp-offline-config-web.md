@@ -29,7 +29,7 @@ Windows x64 本地临时工程，使用真实 stdio 进程。新增六项可单�
 | P4.9 YAML            | 多文档、最近锚点、别名及同文档 Spring 键                    | 重名锚点、带默认值的占位符、非法结构                                     | 不求值环境变量和跨配置优先级                                                              |
 | P4.9 XML             | 父 POM 属性和模块、MyBatis 命名空间                         | 本地覆盖、空 relativePath、跨 mapper 同名 resultMap、畸形 XML            | 有界枚举工作区；无 parent 时保留原聚合模块定位线索，需核对实际继承                        |
 | N1 JSON / JSONC      | VS Code JSON 语言服务，语法、大纲、悬停、listMembers 键候选 | 注释、尾逗号、scripts 与 strict 类型、未知和自引用 schema                | 内置 package、tsconfig 和 jsconfig 常用字段，禁止远程 schema；候选去除插入片段            |
-| N2 CSS / SCSS / Less | VS Code CSS 语言服务，单文件大纲、语法、定义、引用、悬停    | 自定义属性、三种变量、嵌套遮蔽、相对路径缺失                             | 独立文件；Vue 内嵌样式映射另验                                                            |
+| N2 CSS / SCSS / Less | VS Code CSS 语言服务，单文件大纲、语法、定义、引用、悬停    | 自定义属性、三种变量、嵌套遮蔽、相对路径缺失                             | 独立文件及 Vue 内嵌样式，见下文                                                           |
 | N3 TOML              | smol-toml 解析，表和键大纲、Cargo 常用字段规则              | 重复键、依赖类型、workspace 继承写法                                     | 无在线目录，未解析完整 Cargo 工作区继承；不接管 Cargo.lock                                |
 | N4 Tailwind          | 固定版本 Tailwind 引擎，静态悬停、同属性冲突、颜色定位      | v3 配置线索、v4 导入、CSS @apply 到 @theme、Vue/TSX/JSX/HTML、无配置子包 | 检查常见入口，v3 项目也按随包 v4 默认规则解释，项目插件、动态类名均需复核，结果标 partial |
 | N5 Markdown          | marked 词法树，标题、相对链接和坏链                         | 中文重名标题、同页锚点、跨文件、代码围栏、外链和越界                     | 单次诊断至多核查 32 个不同相对路径，标题重命名暂缓                                        |
@@ -47,6 +47,25 @@ Windows x64 本地临时工程，使用真实 stdio 进程。新增六项可单�
 
 ```powershell
 pnpm -C apps/lcode-cli/packages/cli build
-pnpm -C apps/lcode-cli exec node --import tsx --test packages/adapters/src/lsp/offline-services.integration.ts packages/adapters/src/lsp/config-lsp.test.ts packages/adapters/src/lsp/discovery.test.ts packages/core/src/tool/project-routing-lsp.test.ts packages/bootstrap/src/lcode-protocol/project-native-lsp.test.ts packages/cli/scripts/lsp-bundle.test.mjs
+pnpm -C apps/lcode-cli exec node --import tsx --test packages/adapters/src/lsp/offline-services.integration.ts packages/adapters/src/lsp/vue-styles.integration.ts packages/adapters/src/lsp/config-lsp.test.ts packages/adapters/src/lsp/discovery.test.ts packages/core/src/tool/project-routing-lsp.test.ts packages/bootstrap/src/lcode-protocol/project-native-lsp.test.ts packages/cli/scripts/lsp-bundle.test.mjs
 node --test scripts/language-server-assets.test.mjs
 ```
+
+## N7 Vue 单文件组件联合查询
+
+Vue 进程独占当前打开的 SFC 快照。Vue 内置桥复用 CSS 语言库，独立 CSS 进程只负责独立文件。每次按块解析 CSS、SCSS 或 Less，所有结果恢复到原始 UTF-16 坐标。模板静态 class 和同一组件内的选择器支持双向引用、定义和来源提示，返回所有同名候选。排除 module 样式的普通类名关联、外部 src、未知方言、动态绑定和注释。变量只在本块解析。组合诊断保留 TypeScript 与样式来源，跳过 Vue 及 Tailwind 合法扩展的未知规则提示。脚本、模板表达式和 CSS v-bind() 内的脚本变量继续使用 Volar。Tailwind 辅助查询复用 SFC 结构，仅处理真实模板属性和样式块。
+
+```mermaid
+sequenceDiagram
+  participant M as LspManager
+  participant V as Vue 桥
+  participant C as 内嵌 CSS 库
+  M->>V: 打开或更新完整源码与版本
+  V->>V: 从当前快照解析 SFC 和模板类名
+  V->>C: 按需传入独立样式块
+  C-->>V: 块内范围
+  V-->>M: 映射到源码，按操作合并结果
+  M->>M: 复核代次和源码
+```
+
+验收包括 CRLF、非 BMP、同一行块起点、多块、scoped、module、动态模板、脚本伪标签、样式与 TS 同时报错、更新后旧坐标失效。样式库随 Vue 桥打包并按需初始化。Vue 与 Tailwind 在制备期间共用锁定的编译器依赖，运行时分别独立。回退使用上一版 Vue 与 Tailwind 服务资源。

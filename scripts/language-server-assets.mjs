@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, relative } from "node:path";
 import { stageConfigServers, xmlRequiredFiles, yamlRequiredFiles } from "./config-lsp/index.mjs";
 import { nativeRequiredFiles, stageNativeServers } from "./native-lsp/index.mjs";
+import { withVueDependencies } from "./vue-lsp/dependencies.mjs";
 import { stageVueServer, vueRequiredFiles } from "./vue-lsp/index.mjs";
 
 import { offlineEntries, stageOfflineServers } from "./offline-lsp/index.mjs";
@@ -143,9 +144,11 @@ export async function buildLanguageServers(cliRoot, dist) {
       });
     }
   }
-  servers.push(await stageVueServer(root, cliRoot));
-  servers.push(...(await stageConfigServers(root)));
-  servers.push(...(await stageOfflineServers(root)));
+  await withVueDependencies(async (installed) => {
+    servers.push(await stageVueServer(root, cliRoot, installed));
+    servers.push(...(await stageConfigServers(root)));
+    servers.push(...(await stageOfflineServers(root, installed)));
+  });
   servers.push(...(await stageNativeServers(root, localTarget)));
   await writeManifest(dist, localTarget, servers);
 }

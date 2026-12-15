@@ -3,6 +3,7 @@ import { readFile, writeFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isBuiltin } from "node:module";
 import { build } from "esbuild";
+import { withVueDependencies } from "../vue-lsp/dependencies.mjs";
 
 const packages = {
   json: "vscode-json-languageservice",
@@ -58,12 +59,53 @@ async function notices(inputs, primary) {
   return { ...metadata, text: result.join("\n\n") };
 }
 
-export async function stageOfflineServers(root) {
+async function bundle(outfile, entry) {
+  const { metafile } = await build({
+    absWorkingDir: import.meta.dirname,
+    ...entry,
+    bundle: true,
+    platform: "node",
+    // VS Code 语言服务的 UMD 入口会动态 require 相对文件，离线单文件必须解析 ESM 入口。
+    mainFields: ["module", "main"],
+    format: "cjs",
+    loader: { ".css": "text" },
+    metafile: true,
+    minify: true,
+    outfile,
+  });
+  for (const output of Object.values(metafile.outputs)) {
+    for (const dependency of output.imports) {
+      if (!isBuiltin(dependency.path))
+        throw new Error("Unbundled LSP dependency: " + dependency.path);
+    }
+  }
+  // pnpm hoisted 下依赖可位于上级目录，清单取实际打入产物的包。
+  return metafile.inputs;
+}
+
+export async function bundleVueStyles(outfile) {
+  const inputs = await bundle(outfile, { entryPoints: ["vue-styles.mjs"] });
+  return (await notices(inputs, packages.css)).text;
+}
+
+export async function stageOfflineServers(root, installed) {
+  const stage = ({ directory }) => bundleOfflineServers(root, directory);
+  return installed ? stage(installed) : withVueDependencies(stage);
+}
+
+async function bundleOfflineServers(root, vueDirectory) {
   const servers = [];
   for (const [id, name] of Object.entries(packages)) {
     const outfile = resolve(root, offlineEntries[id]);
-    const { metafile } = await build({
-      absWorkingDir: import.meta.dirname,
+    const inputs = await bundle(outfile, {
+      ...(id === "tailwind"
+        ? {
+            alias: {
+              "@vue/compiler-dom": join(vueDirectory, "node_modules/@vue/compiler-dom/index.js"),
+            },
+            define: { "process.env.NODE_ENV": '"production"' },
+          }
+        : {}),
       stdin: {
         resolveDir: import.meta.dirname,
         contents:
@@ -71,24 +113,8 @@ export async function stageOfflineServers(root) {
           id +
           '.mjs"; import {startStdioLspServer} from "../config-lsp/stdio-rpc.mjs"; startStdioLspServer(handlers);',
       },
-      bundle: true,
-      platform: "node",
-      // VS Code 语言服务的 UMD 入口会动态 require 相对文件，离线单文件必须解析 ESM 入口。
-      mainFields: ["module", "main"],
-      format: "cjs",
-      loader: { ".css": "text" },
-      metafile: true,
-      minify: true,
-      outfile,
     });
-    for (const output of Object.values(metafile.outputs)) {
-      for (const dependency of output.imports) {
-        if (!isBuiltin(dependency.path))
-          throw new Error("Unbundled LSP dependency: " + dependency.path);
-      }
-    }
-    // pnpm hoisted 下依赖可位于上级目录，清单取实际打入产物的包。
-    const { version, license, text } = await notices(metafile.inputs, name);
+    const { version, license, text } = await notices(inputs, name);
     await writeFile(join(root, id, "LICENSES.txt"), text);
     servers.push({
       id,

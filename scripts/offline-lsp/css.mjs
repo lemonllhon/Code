@@ -11,7 +11,7 @@ const services = {
   scss: getSCSSLanguageService(),
   less: getLESSLanguageService(),
 };
-function parse(doc) {
+export function parse(doc) {
   const language = /\.(scss|less)$/i.exec(doc.uri)?.[1].toLowerCase() ?? "css";
   const file = TextDocument.create(doc.uri, language, doc.version, doc.text);
   const service = services[language];
