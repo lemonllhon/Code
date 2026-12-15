@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { RemoteProjectDevicesProvider } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { projectCombinationId, type LspOptionalId, type LspSettingsSnapshot } from "@lcode/shared";
 import { WorkspaceSidebarFooter } from "@/features/sidebar/WorkspaceSidebarFooter.js";
 import {
@@ -466,6 +468,57 @@ function Fixture() {
   );
 }
 
+function ProjectManagementFixture() {
+  const tabStore = useTabStoreApi();
+  const noopAsync = async () => {};
+  const reconnectWorkspace = async (key: string) => {
+    const ready = Promise.withResolvers<void>();
+    Object.assign(globalThis, { reconnectKey: key, finishReconnect: ready.resolve });
+    await ready.promise;
+    if (!key.includes("fixture-ssh")) throw new Error("Offline");
+    const registry = useRemoteWorkspaceSessionStore.getState();
+    const sessionId = "project-management-session";
+    registry.registerSession({
+      sessionId,
+      services: {
+        ...services,
+        lcodeTaskService: {
+          ...services.lcodeTaskService,
+          releaseWorkspacePreparation: async () => {
+            const open = tabStore
+              .getState()
+              .tabs.some((tab) => "workspaceIdentity" in tab && tab.workspaceIdentity === key);
+            Object.assign(globalThis, { releasedBeforeClose: open });
+          },
+        },
+      },
+    });
+    registry.bindWorkspaceIdentity(key, sessionId);
+  };
+  return (
+    <RemoteProjectDevicesProvider
+      value={{
+        suspended: true,
+        manage() {},
+        reconnectWorkspace,
+        model: {
+          devices: [],
+          connectingKeys: [],
+          logs: {},
+          onNew() {},
+          onConfigure: noopAsync,
+          onReconnect: noopAsync,
+          onDisconnect: noopAsync,
+          onRemove: noopAsync,
+          onOpenProject: noopAsync,
+        },
+      }}
+    >
+      <Fixture />
+    </RemoteProjectDevicesProvider>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <PlatformProvider platform={platform}>
     <ServiceProvider services={services}>
@@ -473,7 +526,7 @@ createRoot(document.getElementById("root")!).render(
         <TabStoreProvider>
           <LCodeIntlProvider initialLocale={locale}>
             <TooltipProvider>
-              <Fixture />
+              {projectManagement ? <ProjectManagementFixture /> : <Fixture />}
               {(projectManagement || lsp) && <ConfirmDialogHost />}
             </TooltipProvider>
           </LCodeIntlProvider>

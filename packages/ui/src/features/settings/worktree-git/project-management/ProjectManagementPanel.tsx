@@ -9,7 +9,10 @@ import {
   SettingsNotice,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { useProjectDeletionCommand } from "@/features/sidebar/hooks/useProjectDeletion.js";
+import {
+  useProjectDeletionCommand,
+  type RemoteDeletionStage,
+} from "@/features/sidebar/hooks/useProjectDeletion.js";
 import { useProjectNavigationActions } from "@/features/sidebar/hooks/useProjectNavigationActions.js";
 import { useRemoteProjectDevices } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
 import { useOpenWorktreeSettings } from "@/features/settings/worktree-git/hooks/useOpenWorktreeSettings.js";
@@ -60,6 +63,8 @@ export function ProjectManagementPanel({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<PendingChange>();
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<RemoteDeletionStage>();
+  const [recordsOnly, setRecordsOnly] = useState(false);
   const [visibilityError, setVisibilityError] = useState("");
   const [offlineRemovals, setOfflineRemovals] = useState(0);
   const switching = useRef(false);
@@ -103,6 +108,7 @@ export function ProjectManagementPanel({
     if (!targets.length) return;
     anchor.current = control ?? search.current;
     setOfflineRemovals(0);
+    setRecordsOnly(false);
     // 基础项目与项目组合一同选中时，先处理组合，否则同目录依赖会阻止基础项目删除。
     const ordered =
       action === "delete"
@@ -122,13 +128,17 @@ export function ProjectManagementPanel({
     try {
       // 确认后只遍历已冻结的项目标识。失败时保留同一批次的未成功项。
       for (const row of pending.rows) {
+        setStage(undefined);
         try {
           if (pending.action === "delete") {
-            const offline = await deleteProject(row.target, {
+            const outcome = await deleteProject(row.target, {
               archived: row.state === "archived",
               fromManagement: true,
+              recordsOnly,
+              onStage: setStage,
             });
-            if (offline) offlineCount++;
+            if (outcome === "cancelled") break;
+            if (outcome || recordsOnly) offlineCount++;
           } else {
             await changeProject(row.target, pending.action, true);
           }
@@ -143,6 +153,7 @@ export function ProjectManagementPanel({
       setOfflineRemovals((previous) => previous + offlineCount);
     } finally {
       switching.current = false;
+      setStage(undefined);
       setBusy(false);
     }
   }
@@ -248,7 +259,7 @@ export function ProjectManagementPanel({
       )}
       {offlineRemovals > 0 && (
         <SettingsNotice tone="neutral" role="status">
-          {text("offlineRemoved")} · {offlineRemovals}
+          {text(recordsOnly ? "recordsRemoved" : "offlineRemoved")} · {offlineRemovals}
         </SettingsNotice>
       )}
       {loading ? (
@@ -364,6 +375,9 @@ export function ProjectManagementPanel({
       <ProjectManagementConfirmation
         pending={pending}
         busy={busy}
+        stage={stage}
+        recordsOnly={recordsOnly}
+        onRecordsOnlyChange={setRecordsOnly}
         anchor={anchor}
         fallback={search}
         onClose={() => setPending(undefined)}

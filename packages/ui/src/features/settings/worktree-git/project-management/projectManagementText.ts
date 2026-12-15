@@ -48,6 +48,24 @@ const messages = {
   cancel: ["取消", "Cancel"],
   close: ["关闭", "Close"],
   processing: ["正在更新项目", "Updating projects"],
+  cancelDeletion: ["取消删除", "Cancel deletion"],
+  recordsOnly: ["仅移除本机记录，跳过远端连接", "Remove local records only and skip connecting"],
+  removeRecords: ["移除记录", "Remove records"],
+  recordsNote: [
+    "仅移除当前 LCode 的项目登记和恢复记录。远端会话、目录和文件均会保留。",
+    "Remove project and restore records from this LCode configuration. Remote chats, folders and files will be kept.",
+  ],
+  recordsRemoved: [
+    "已移除本机项目记录，远端会话已保留",
+    "Local records removed. Remote chats were kept",
+  ],
+  connectingRemote: [
+    "正在连接远端工作区。首次连接或版本升级可能需要上传运行环境。",
+    "Connecting to the remote workspace. Initial setup or upgrades may require uploading runtime files.",
+  ],
+  checkingRemote: ["正在检查远端工作树和工作集…", "Checking remote worktrees and worksets…"],
+  deletingRemote: ["正在删除远端会话…", "Deleting remote chats…"],
+  finishingRemote: ["正在清理项目记录…", "Removing project records…"],
   archiveNote: [
     "归档会将项目移到已归档列表。现有会话、目录、工作树和工作集均会保留。",
     "Archiving moves projects to the archived list and keeps their sessions, folders, worktrees, and worksets.",

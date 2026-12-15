@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import type { RemoteDeletionStage } from "@/features/sidebar/hooks/useProjectDeletion.js";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -28,6 +30,9 @@ export type PendingProjectManagementChange = {
 export function ProjectManagementConfirmation({
   pending,
   busy,
+  stage,
+  recordsOnly,
+  onRecordsOnlyChange,
   anchor,
   fallback,
   onClose,
@@ -35,6 +40,9 @@ export function ProjectManagementConfirmation({
 }: {
   pending?: PendingProjectManagementChange;
   busy: boolean;
+  stage?: RemoteDeletionStage;
+  recordsOnly: boolean;
+  onRecordsOnlyChange: (checked: boolean) => void;
   anchor: RefObject<HTMLElement | null>;
   fallback: RefObject<HTMLInputElement | null>;
   onClose: () => void;
@@ -62,11 +70,13 @@ export function ProjectManagementConfirmation({
         >
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {text(pending.action)} · {pending.rows.length}
+              {text(recordsOnly ? "removeRecords" : pending.action)} · {pending.rows.length}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {text(confirmationNotes[pending.action])}
-              {includesRemote && <span className="mt-1 block">{text("deleteOfflineNote")}</span>}
+              {text(recordsOnly ? "recordsNote" : confirmationNotes[pending.action])}
+              {includesRemote && !recordsOnly && (
+                <span className="mt-1 block">{text("deleteOfflineNote")}</span>
+              )}
               {includesLocalMixed && (
                 <span className="mt-1 block">{text("deleteLocalMixedNote")}</span>
               )}
@@ -90,17 +100,46 @@ export function ProjectManagementConfirmation({
               </li>
             ))}
           </ul>
+          {deleting && pending.rows.every((row) => row.offline) && (
+            <label className="flex items-center gap-2 text-ui-sm">
+              <Checkbox
+                checked={recordsOnly}
+                disabled={busy || !!pending.failures}
+                onCheckedChange={(checked) => onRecordsOnlyChange(checked === true)}
+              />
+              {text("recordsOnly")}
+            </label>
+          )}
+          {busy && stage && (
+            <p role="status" className="text-ui-sm text-foreground-subtle">
+              <span>{text(stage.name)}</span>
+            </p>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>
-              {text(pending.failures ? "close" : "cancel")}
-            </AlertDialogCancel>
+            {stage?.name === "connectingRemote" ? (
+              <Button variant="outline" onClick={stage.cancel}>
+                {text("cancelDeletion")}
+              </Button>
+            ) : (
+              <AlertDialogCancel disabled={busy}>
+                {text(pending.failures ? "close" : "cancel")}
+              </AlertDialogCancel>
+            )}
             <Button
               disabled={busy}
               variant={deleting ? "destructive" : "default"}
               data-testid="project-management-confirm-submit"
               onClick={onConfirm}
             >
-              {text(busy ? "processing" : pending.failures ? "retry" : pending.action)}
+              {text(
+                busy
+                  ? "processing"
+                  : pending.failures
+                    ? "retry"
+                    : recordsOnly
+                      ? "removeRecords"
+                      : pending.action,
+              )}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

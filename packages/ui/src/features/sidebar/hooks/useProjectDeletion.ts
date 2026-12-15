@@ -9,6 +9,7 @@ import {
   type LocalProjectRemoveRequest,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { resolveWorkspaceServices } from "@/features/app-shell/model/workspaceServiceResolver.js";
 import {
   ProjectDeletionHostUnavailableError,
   resolveProjectDeletionServices,
@@ -42,6 +43,17 @@ interface ProjectDeletionCallbacks {
   forgetCommittedWorkspaceHistory?: (key: string) => Promise<void>;
 }
 
+export type RemoteDeletionStage =
+  | { name: "connectingRemote"; cancel: () => void }
+  | { name: "checkingRemote" | "deletingRemote" | "finishingRemote" };
+
+interface DeletionOptions {
+  archived?: boolean;
+  fromManagement?: boolean;
+  recordsOnly?: boolean;
+  onStage?: (stage: RemoteDeletionStage) => void;
+}
+
 /** 两处入口各自确认，再共用同一清理流程和身份门禁。 */
 export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = {}) {
   const base = useBaseWorkspaceServices();
@@ -51,7 +63,7 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
   const organization = useSidebarOrganization();
   return async (
     target: WorkspaceProjectMenuTab,
-    { archived = false, fromManagement = false } = {},
+    { archived = false, fromManagement = false, recordsOnly, onStage }: DeletionOptions = {},
   ) => {
     const workspaceIdentity =
       target.workspaceIdentity?.trim() ||
@@ -103,14 +115,25 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
       !isRemoteTarget && !combinationId && project && getProjectSourceKind(project) === "mixed";
     let services: Awaited<ReturnType<typeof resolveProjectDeletionServices>> | undefined;
     let remoteUnavailable = false;
-    if (!preservesLocalWorkspace) {
+    if (recordsOnly) {
+      // 离线项目完整删除可能需要重新部署整个远端运行时。仅移除登记时跳过连接，复查实时绑定以免绕过在线门禁。
+      if (
+        !fromManagement ||
+        !workspaceIdentity ||
+        resolveWorkspaceServices(scope, base, useRemoteWorkspaceSessionStore.getState())
+      )
+        throw new Error(text("projectActionFailed"));
+    } else if (!preservesLocalWorkspace) {
       try {
-        services = await resolveProjectDeletionServices(
+        // 重连归窗口所有，取消只终止本次删除的准入。迟到的连接结果不可触发远端清理或离线回退。
+        const cancelled = Promise.withResolvers<undefined>();
+        const resolving = resolveProjectDeletionServices(
           { ...target, workspaceIdentity },
           base,
           useRemoteWorkspaceSessionStore.getState,
           callbacks.onReconnectRemoteWorkspace
             ? async (key, options) => {
+                onStage?.({ name: "connectingRemote", cancel: () => cancelled.resolve(undefined) });
                 // 中文依据：关闭标签页后的项目仍在注册表；重连 owner 需要原 identity 的窗口入口。
                 tabs.getState().ensureWorkspaceTab(target.workspacePath, {
                   workspaceIdentity,
@@ -122,6 +145,9 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
             : undefined,
           text("deleteProjectOffline"),
         );
+        services = await Promise.race([resolving, cancelled.promise]);
+        if (!services) return "cancelled";
+        if (isRemoteTarget) onStage?.({ name: "checkingRemote" });
         // 中文依据：确认框打开期间依赖可能改变，不能只信任菜单的旧禁用态；归档项也走同一门禁。
         if (!services.worktreeService) throw new Error(text("deleteProjectUpgrade"));
         const bindings = await services.worktreeService.list(scope);
@@ -151,6 +177,7 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
         project = latestProject;
         if (typeof services.lcodeTaskService.deleteWorkspaceTasks !== "function")
           throw new Error(text("deleteProjectUpgrade"));
+        if (isRemoteTarget) onStage?.({ name: "deletingRemote" });
         await services.lcodeTaskService.deleteWorkspaceTasks({
           ...scope,
           ...(combinationId ? { projectCombinationId: combinationId } : {}),
@@ -171,6 +198,7 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
         remoteUnavailable = true;
       }
     }
+    if (isRemoteTarget) onStage?.({ name: "finishingRemote" });
     if (!combinationId && services && isRemoteTarget && callbacks.onRemoveRemoteProject) {
       await callbacks.onRemoveRemoteProject(scope.workspaceIdentity || scope.workspacePath);
     } else if (!combinationId && services && !isRemoteTarget && callbacks.onRemoveLocalProject) {
@@ -199,6 +227,13 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
     }
     const key = scope.workspaceIdentity?.trim() || scope.workspacePath;
     const projectOnlyId = combinationId || (preservesLocalWorkspace ? project?.id : undefined);
+    // 关闭最后一个远端标签会拆除 RPC 端口。先等原连接释放完成，避免在已销毁的端口上等待回执。
+    if (fromManagement && workspaceIdentity && services && !projectOnlyId) {
+      await releaseWorkspaceRuntimeAfterProjectRemoval({
+        tab: scope,
+        lcodeTaskService: services.lcodeTaskService,
+      });
+    }
     for (const tab of tabs.getState().tabs)
       if (
         isWorkspaceTab(tab) &&
@@ -230,11 +265,11 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
         { reconcile: true },
       );
     if (!preservesLocalWorkspace) invalidateTaskQueryCacheByScopes([scope]);
-    if (!projectOnlyId) {
+    if (!projectOnlyId && !services) {
       closeCrossWorkspacePanesForWorkspaceKey(key);
       evictWorkspaceConnection(scope);
     }
-    if (!combinationId && !preservesLocalWorkspace && services) {
+    if (!projectOnlyId && services && !(fromManagement && workspaceIdentity)) {
       await releaseWorkspaceRuntimeAfterProjectRemoval({
         tab: scope,
         lcodeTaskService: services.lcodeTaskService,

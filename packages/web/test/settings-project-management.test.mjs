@@ -342,10 +342,23 @@ test(
             );
             await openPermanentDeletion(offlineRow);
             assert.equal(await offlineNotice.count(), 0);
-            await permanentDelete.click();
+            if (kind === "remote") {
+              await dialog.getByRole("checkbox", { name: /Remove local records only/ }).click();
+              await dialog.getByRole("button", { name: "Remove records", exact: true }).click();
+            } else {
+              await permanentDelete.click();
+              await dialog
+                .getByRole("status")
+                .getByText(/Connecting to the remote workspace/)
+                .waitFor();
+              await page.evaluate(() => globalThis.finishReconnect());
+            }
             await dialog.waitFor({ state: "detached" });
             await offlineRow.waitFor({ state: "hidden" });
-            await offlineNotice.waitFor();
+            if (kind === "remote") {
+              assert.equal(await page.evaluate(() => globalThis.reconnectKey), undefined);
+              await projects.getByText(/Remote chats were kept/).waitFor();
+            } else await offlineNotice.waitFor();
             assert.ok(
               !(await history()).some(
                 (entry) => entry.workspaceIdentity === target.workspaceIdentity,
@@ -362,6 +375,25 @@ test(
           assert.deepEqual(
             await history(),
             historyBeforeOfflineDelete.filter((entry) => entry.kind === "local"),
+          );
+          await openPermanentDeletion(remote);
+          await permanentDelete.click();
+          await page.waitForFunction(() => globalThis.reconnectKey?.includes("fixture-ssh"));
+          await dialog.getByRole("button", { name: "Cancel deletion" }).click();
+          await dialog.waitFor({ state: "detached" });
+          await page.evaluate(() => globalThis.finishReconnect());
+          await remote.getByText("Sessions · 0", { exact: true }).waitFor();
+          assert.deepEqual(await cleanupCalls(), cleanupBeforeOfflineDelete);
+          assert.ok((await state()).some(({ id }) => id === "remote-shared"));
+          await openPermanentDeletion(remote);
+          assert.equal(await dialog.getByRole("checkbox").count(), 0);
+          await permanentDelete.click();
+          await dialog.waitFor({ state: "detached" });
+          await remote.waitFor({ state: "hidden" });
+          assert.equal(await page.evaluate(() => globalThis.releasedBeforeClose), true);
+          assert.equal(
+            (await cleanupCalls()).at(-1).workspaceIdentity,
+            beforeRemote.workspaceIdentity,
           );
           assert.deepEqual(errors, [], diagnostics());
         } finally {
