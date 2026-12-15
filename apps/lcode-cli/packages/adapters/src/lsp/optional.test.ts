@@ -317,10 +317,12 @@ test("JDT enables offline Maven import, discovers Maven settings, and persists l
   assert.equal(server.watchMode, supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined);
   const settings = server.settings?.java as {
     autobuild: { enabled: boolean };
+    signatureHelp: { enabled: boolean };
     import: Record<string, { enabled: boolean; offline?: { enabled: boolean } }>;
     configuration: { updateBuildConfiguration: string };
   };
   assert.equal(settings.autobuild.enabled, true);
+  assert.equal(settings.signatureHelp.enabled, true);
   assert.equal(settings.import.maven!.enabled, true);
   assert.equal(settings.import.maven!.offline?.enabled, true);
   assert.equal(settings.import.gradle!.enabled, false);

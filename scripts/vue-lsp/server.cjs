@@ -17,7 +17,6 @@ let watchedFileCount = 0;
 let watchedDirCount = 0;
 let watchOverflowed = false;
 let needsProjectReload = false;
-let hasOpenedOnce = false;
 
 function normalizePathKey(filePath) {
   const unified = String(filePath).replaceAll("\\", "/");
@@ -194,8 +193,6 @@ function request(command, args) {
 }
 
 connection.onInitialize(() => {
-  hasOpenedOnce = false;
-  session = createTsSession();
   return {
     capabilities: {
       textDocumentSync: TextDocumentSyncKind.Full,
@@ -267,14 +264,25 @@ connection.onDidOpenTextDocument(({ textDocument }) => {
     local.startsWith(`..${sep}`)
   )
     throw new Error("Expected a workspace Vue component");
-  // 若收到未登记/溢出文件变更，或内部监视表超出容量上限，均直接重建 TS Session 降级，绝不静默复用不完整监视状态。
-  if (needsProjectReload || (watchOverflowed && hasOpenedOnce)) {
+  opened = {
+    uri,
+    file: path.replaceAll("\\", "/"),
+    version: textDocument.version,
+    text,
+    semantic: false,
+  };
+});
+
+// documentSymbol 只读当前 SFC。原先 didOpen 强制构建整个工程，首查符号也要等待依赖索引。
+function openSemanticProject(current) {
+  if (!session || needsProjectReload || watchOverflowed) {
     session = createTsSession();
   } else {
     syncWatched();
   }
-  hasOpenedOnce = true;
-  const file = path.replaceAll("\\", "/");
+  // 只有打开和插件校验均成功后才允许复用，异常时下一请求须重建。
+  needsProjectReload = true;
+  const { file, text } = current;
   request("open", {
     file,
     fileContent: text,
@@ -282,10 +290,16 @@ connection.onDidOpenTextDocument(({ textDocument }) => {
   });
   // 同时兼容含 tsconfig.json 与无配置推断项目的 Vue 工程；仅当插件未加载或显式禁用时拒绝。
   const project = request("_vue:projectInfo", { file, needFileNameList: false });
-  if (project && !project.languageServiceDisabled)
-    opened = { uri, file, version: textDocument.version, text };
-  else needsProjectReload = true;
-});
+  if (!project || project.languageServiceDisabled) throw new Error("Vue project is not ready");
+  current.semantic = true;
+  needsProjectReload = false;
+}
+
+function semanticRequest(command, args) {
+  if (!opened) throw new Error("Expected an open Vue component");
+  if (!opened.semantic) openSemanticProject(opened);
+  return request(command, args);
+}
 
 // 仅声明 Full 但忽略 didChange 会让复用中的诊断读取旧快照。TS change 使用旧文本的一基结束位置。
 connection.onDidChangeTextDocument(({ textDocument, contentChanges }) => {
@@ -303,21 +317,23 @@ connection.onDidChangeTextDocument(({ textDocument, contentChanges }) => {
   const [change] = contentChanges;
   if (contentChanges.length !== 1 || change.range != null || typeof change.text !== "string")
     return;
-  const lines = current.text.split(/\r\n?|\n/);
-  request("change", {
-    file: current.file,
-    line: 1,
-    offset: 1,
-    endLine: lines.length,
-    endOffset: lines.at(-1).length + 1,
-    insertString: change.text,
-  });
+  if (current.semantic) {
+    const lines = current.text.split(/\r\n?|\n/);
+    request("change", {
+      file: current.file,
+      line: 1,
+      offset: 1,
+      endLine: lines.length,
+      endOffset: lines.at(-1).length + 1,
+      insertString: change.text,
+    });
+  }
   opened = { ...current, version: textDocument.version, text: change.text };
   needsProjectReload = reload;
 });
 
 function closeDocument() {
-  if (opened) request("close", { file: opened.file });
+  if (opened?.semantic) request("close", { file: opened.file });
   opened = undefined;
 }
 connection.onDidCloseTextDocument(({ textDocument }) => {
@@ -345,7 +361,7 @@ require("./handlers.cjs")({
   currentDocument: () => opened,
   requireOpened,
   location,
-  request,
+  request: semanticRequest,
   position,
   range,
   locations,

@@ -231,9 +231,19 @@ test("offline Vue bundle navigates script setup and template expressions through
         contentChanges: [{ text: component.join("\r\n").replace("useTitle();", value) }],
       });
     const inspect = () => connection.request("textDocument/hover", params, signal);
+    const symbols = () =>
+      connection.request("textDocument/documentSymbol", { textDocument: { uri } }, signal);
+    assert.match(JSON.stringify(await symbols()), /title/);
+    connection.notify("textDocument/didClose", { textDocument: { uri } });
+    await assert.rejects(symbols(), { code: "server_error" });
+    connection.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "vue", version: 1, text: component.join("\r\n") },
+    });
     const diagnostics = () =>
       connection.request("textDocument/diagnostic", { textDocument: { uri } }, signal);
     change(2, "123 as const; const invalid: number = 'bad';");
+    change(1, "789 as const;");
+    assert.match(JSON.stringify(await symbols()), /invalid/);
     assert.match(JSON.stringify(await diagnostics()), /2322/);
     assert.match(JSON.stringify(await inspect()), /123/);
     change(3, "456 as const;");

@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { queryEditPreview, textPreview } from "./edit-preview.js";
+import { queryAgentLookup } from "./agent-lookup.js";
 import type { LanguageConnection } from "./connection.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -44,6 +45,24 @@ test("quick fix preview rejects commands, external edits, stale versions and ove
     signal,
   );
   assert.match(result.preview!.patch!, /\+fixed\(\);/);
+  if (process.platform === "win32") {
+    const alternate = uri.replace(/^file:\/\/\/[a-z]:/i, (drive) =>
+      drive === drive.toLowerCase()
+        ? drive.slice(0, -2) + drive.slice(-2).toUpperCase()
+        : drive.toLowerCase(),
+    );
+    assert.notEqual(uri, alternate);
+    const changeFor = (target: string, version = 1) => ({
+      textDocument: { uri: target, version },
+      edits: [change],
+    });
+    const preview = (...documentChanges: ReturnType<typeof changeFor>[]) =>
+      textPreview({ documentChanges }, request, signal, "fix", uri, 1);
+    assert.match((await preview(changeFor(alternate))).patch!, /\+fixed\(\);/);
+    await assert.rejects(preview(changeFor(alternate, 2)));
+    await assert.rejects(preview(changeFor(alternate.replace("a.ts", "A.ts"))));
+    await assert.rejects(preview(changeFor(alternate), changeFor(uri)));
+  }
   await assert.rejects(
     textPreview({ changes: { [uri]: [change, change] } }, request, signal, "fix"),
   );
@@ -66,6 +85,32 @@ test("quick fix preview rejects commands, external edits, stale versions and ove
     ),
   );
 });
+test("member prefixes match clangd filter text and skip plain text and snippets", async () => {
+  const connection = {
+    request: async () => [
+      { kind: 2, label: " lookup(int x)", filterText: "lookup" },
+      { kind: 5, label: " local", filterText: ".local" },
+      { kind: 1, label: "log" },
+      { kind: 2, label: "loop", insertTextFormat: 2 },
+      { kind: 2, label: "other" },
+    ],
+  } as unknown as LanguageConnection;
+  const result = await queryAgentLookup(
+    connection,
+    { completionProvider: {} },
+    {
+      operation: "listMembers",
+      query: "lo",
+      workspaceRoot: process.cwd(),
+      filePath: "main.cpp",
+      position: { line: 0, character: 2 },
+    },
+    "file:///main.cpp",
+    new AbortController().signal,
+  );
+  assert.equal(result.hover?.text, "method lookup(int x)\nfield local");
+});
+
 test("agent lookups validate exact coordinates and independent edit requests", () => {
   assert.equal(lspOperations.length, 19);
   const input = { file_path: "a.ts", operation: "previewRename", line: 1, character: 1 };

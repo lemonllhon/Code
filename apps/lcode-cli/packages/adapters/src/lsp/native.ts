@@ -93,6 +93,14 @@ export async function nativeServers(
   const rust = await rustSettings(env);
   const cargoPath = ids.has("rust-analyzer") ? await findTool(env, "cargo") : undefined;
   const rustcPath = cargoPath ? await findTool(env, "rustc") : undefined;
+  // clangd 默认在预编译头未就绪时返回文本猜测，成员查询需要语义解析以排除无关标识符。
+  const clangArgs = [
+    "-j=2",
+    "--background-index",
+    "--enable-config=false",
+    "--clang-tidy=false",
+    "--completion-parse=always",
+  ];
   const candidates: InstalledLspServer[] = [
     {
       id: "phpantom",
@@ -134,18 +142,12 @@ export async function nativeServers(
       id: "clangd",
       command: join(root, "clangd", "bin", "clangd" + suffix),
       // 关闭后台索引时头文件查询只会返回自身声明。保留编译数据库索引，限制并行度。
-      args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
+      args: clangArgs,
       prepare: async (serverRoot, sourceRoot) => {
-        const baseArgs = [
-          "-j=2",
-          "--background-index",
-          "--enable-config=false",
-          "--clang-tidy=false",
-        ];
         // 仅按子工程根复核会漏掉指向工作区内同级输出目录的链接；关闭 .clangd 配置后必须显式指定 .cache。
         const dbDir = await resolveClangdCompileCommandsDir(serverRoot, sourceRoot);
         return {
-          args: dbDir ? [...baseArgs, `--compile-commands-dir=${dbDir}`] : baseArgs,
+          args: dbDir ? [...clangArgs, `--compile-commands-dir=${dbDir}`] : clangArgs,
           cleanup: async () => {},
         };
       },

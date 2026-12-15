@@ -64,9 +64,16 @@ function members(value: unknown, prefix: string) {
   const labels = new Set<string>();
   for (const entry of items.slice(0, 2048)) {
     if (!isRecord(entry) || typeof entry.label !== "string") return malformed();
-    if (!entry.label.startsWith(prefix) || entry.insertTextFormat === 2) continue;
+    // clangd 的显示标签带前导空格，TS 的过滤键可能带访问符。两者都要保留按成员名检索的能力。
+    const label = entry.label.trimStart();
+    if (!label || entry.insertTextFormat === 2) continue;
+    if (
+      !label.startsWith(prefix) &&
+      !(typeof entry.filterText === "string" && entry.filterText.startsWith(prefix))
+    )
+      continue;
     const kind = typeof entry.kind === "number" ? kinds.get(entry.kind) : "candidate";
-    if (kind) labels.add([kind, clean(entry.label), doc(entry.detail)].filter(Boolean).join(" "));
+    if (kind) labels.add([kind, clean(label), doc(entry.detail)].filter(Boolean).join(" "));
   }
   return {
     labels: [...labels].slice(0, 20),

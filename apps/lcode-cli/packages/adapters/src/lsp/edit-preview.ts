@@ -11,6 +11,14 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 function unsupported(): never {
   throw new LspError("unsupported_operation", "A complete text-only edit is required.");
 }
+// rust-analyzer 在 Windows 回传小写盘符。只统一盘符，路径其余部分仍精确匹配，防止混淆区分大小写的目录。
+function anchorUri(uri: string, anchor?: string) {
+  if (process.platform !== "win32" || !anchor || !/^file:\/\/\/[a-z]:\//i.test(uri)) return uri;
+  const normalizeDrive = (value: string) =>
+    value.replace(/^file:\/\/\/[A-Z]:\//, (drive) => drive.toLowerCase());
+  return normalizeDrive(uri) === normalizeDrive(anchor) ? anchor : uri;
+}
+
 function changeSet(edit: unknown, anchor?: string, version?: number) {
   if (!isRecord(edit) || edit.changeAnnotations) return unsupported();
   const changes = new Map<string, unknown[]>();
@@ -21,18 +29,24 @@ function changeSet(edit: unknown, anchor?: string, version?: number) {
         item.kind ||
         !isRecord(item.textDocument) ||
         typeof item.textDocument.uri !== "string" ||
-        (item.textDocument.version != null &&
-          (item.textDocument.uri !== anchor || item.textDocument.version !== version)) ||
-        !Array.isArray(item.edits) ||
-        changes.has(item.textDocument.uri)
+        !Array.isArray(item.edits)
       )
         return unsupported();
-      changes.set(item.textDocument.uri, item.edits);
+      const uri = anchorUri(item.textDocument.uri, anchor);
+      if (
+        changes.has(uri) ||
+        (item.textDocument.version != null &&
+          (uri !== anchor || item.textDocument.version !== version))
+      )
+        return unsupported();
+      changes.set(uri, item.edits);
     }
   } else if (isRecord(edit.changes) && edit.documentChanges === undefined) {
     for (const [uri, list] of Object.entries(edit.changes)) {
       if (!Array.isArray(list)) return malformed();
-      changes.set(uri, list);
+      const target = anchorUri(uri, anchor);
+      if (changes.has(target)) return unsupported();
+      changes.set(target, list);
     }
   } else return unsupported();
   if (changes.size > 20) return unsupported();

@@ -68,6 +68,7 @@ test("native discovery is platform-specific and skips missing toolchains and inc
   }
   assert.ok(all.filter((s) => !s.reuse).every((s) => s.reuse === false));
   assert.equal(all.find((s) => s.id === "clangd")?.extensions[".hpp"], "cpp");
+  assert.ok(all.find((s) => s.id === "clangd")?.args.includes("--completion-parse=always"));
   assert.deepEqual(all.find((s) => s.id === "rust-analyzer")?.initializationOptions?.procMacro, {
     enable: false,
   });

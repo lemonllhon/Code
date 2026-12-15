@@ -156,6 +156,8 @@ export function buildJavaServerSettings(maven?: JavaMavenSettings, mavenImportEn
   return {
     java: {
       autobuild: { enabled: true },
+      // JDT LS 可声明签名能力但默认返回空列表，初始化和工程更新均需显式启用。
+      signatureHelp: { enabled: true },
       import: {
         gradle: { enabled: false, wrapper: { enabled: false }, offline: { enabled: true } },
         maven: { enabled: mavenImportEnabled, offline: { enabled: true } },

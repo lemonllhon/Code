@@ -6,12 +6,12 @@
 
 ```text
 目标端 LspManager 单槽 → 一个 stdio Node 进程 → 进程内 TypeScript Session
-    initialize / didOpen → 注册 .vue 与固定 Vue 插件 → Volar 生成、映射虚拟文件
-    只读请求 → 插件项目就绪检查 → 定义 / 引用 / 实现 / 快速信息 → 原文件位置
-    didClose / shutdown / exit，或取消、超时、异常 → 回收整个进程
+    initialize / didOpen → 保存当前 Vue 源文档 → documentSymbol 直接解析语法树
+    首次语义请求 → 同步 TS 工程、打开最新全文并检查固定插件 → Volar 映射原文件位置
+    didClose → 释放当前文档；进程回收与取消由管理器负责
 ```
 
-只有现有管理器拥有队列、文档版本、代次和回收。Vue 桥接内置按需 `stat` 校验器（不创建 OS 文件监视器句柄）：复用进程时在每次 `didOpen` 前校验已登记项目源码与依赖文件的 `mtime`/`size`，发现变化立即通知进程内 TS Session 失效重载，从而支持安全复用（`reuse: true`）同时保证外部文件修改在下一次查询立即可见。无额外子进程、后台预热、跨项目缓存或重放队列。迟到响应沿用管理器的取消和代次判定；桌面连续投递与手机快照恢复沿用同一工具结果。不增加 RPC 或配置项。
+只有现有管理器拥有队列、文档版本、代次和回收。Vue 桥接内置按需 `stat` 校验器。复用进程时，每次打开文档后的首个语义查询会校验已登记项目源码与依赖文件的指纹，发现变化通知进程内 TS Session 失效重载。只查文档符号时跳过工程创建与校验。迟到响应沿用管理器的取消和代次判定，桌面连续投递与手机快照恢复沿用同一工具结果。
 
 桥接只接受当前打开的 Vue 文档，同时兼容有 `tsconfig.json`/`jsconfig.json` 与无配置（推断项目）的 Vue 工程。LSP 的 UTF-16 位置与 TS 协议的一基行列在入口转换。TS 会话只加载固定的 `@vue/typescript-plugin`，由其 `@volar/typescript` 实现模板及脚本的双向位置映射。除定义、引用、实现、快速信息外，支持 `textDocument/diagnostic` 拉取诊断（同步返回语法/语义/建议诊断）与 `callHierarchy`（`prepareCallHierarchy`、`incomingCalls`、`outgoingCalls`）；不接受外部命令名、编辑、安装、自动类型获取或任意 `tsserver/request` 转发。插件未加载、项目禁用或协议错误不得当作有效空结果。
 
