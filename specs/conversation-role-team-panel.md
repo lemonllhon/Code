@@ -88,6 +88,7 @@ sequenceDiagram
   - 只读分析/审查类（引擎层全链路双保险：`disallowedTools: ["Edit", "Write", "NotebookEdit", "ApplyPatch"]` + `permissionMode: "plan"`，同时在 `PermissionService` 中确保 `planEnabled` 对非只读工具的硬阻断优先于 `alwaysAsk`（含 `Bash(keep_alive_after_task)`）与 `project.ask`、在子代理 `plan` 模式下阻断非只读 MCP 与 `MemoryHistory(undo)`、在 `SUBAGENT_CHILD_DISALLOWED_TOOLS` 屏蔽工作流改写与交互工具、在动态工作流 `effectiveReadOnly` Actor 强制开启 `planEnabled: true` 与只读 admission 门禁、且项目作用域 `.lcode/agents/*.md` 保留严格收紧的 `permissionMode: "plan"`）：`product_manager`（12 轮）、`architect`（18 轮）、`ui_designer`（12 轮）、`reviewer`（20 轮，含专项安全审计维度）、`researcher`（14 轮，含 `WebSearch`/`WebFetch` 核查与离线降级）。
   - 工程实施/验证类（遵守委派写域、单文件单写入者原则、性能基线先于优化与紧凑交付回传，各 28 轮以充裕覆盖“读规范→改规格→写红灯测试→实现→回归验证→格式化与诊断”完整工程闭环）：`frontend`、`backend`（覆盖服务端接口、CLI/桌面主进程与系统核心运行时）、`database`、`tester`、`devops`（覆盖跨平台打包构建与发布前校验）。
   - 所有内置专业角色与子代理上下文统一倡导 `Outline`（快速文件骨架与目录符号定位）、`LSP`（开启时优先替代 `Grep` 进行符号引用/实现/调用方/类型推断/单文件诊断）与 `BashBatch`（合并独立只读命令）；`Bash` 与 `BashBatch` 的只读 Git 判定允许指向当前已授权工作区内部安全 Git 上下文的静态 `git -C <in-workspace-path>` 只读子命令，越出工作区或落入不安全 `.git` 目录的 `-C` 继续严格拦截。
+  - BashBatch 的只读能力与规则匹配均按执行端的批次、子任务两级 `cwd` 解析。Git 的每个 `-C` 目标均须在工作区内；为避免链接与父目录组合导致检查的路径偏离实际目标，含 `..` 路径段的 `-C` 不授予只读免审批，可改用工作区内明确的绝对路径。验收覆盖批次和子任务目录、不安全仓库、链接越界与普通工作区子目录。
 - **开箱内置 + 可开关 + 可覆盖**：
   - `SubagentsService` 与 CLI Bootstrap 开箱即加载这 10 个内置专业角色（无需手动安装即可在右上角「角色」面板点名或启用「自动分工」）。
   - 每个内置专业角色均可在设置页单独开关（`v2/agents-state.json` `disabledAgentIds` 中的 `built-in:built-in:<name>`）及按需设置可选模型覆写（`builtInModelSelectionOverrides`，`normalizeAgentProfiles` 覆盖全部 12 个内置角色，默认跟随会话模型）。

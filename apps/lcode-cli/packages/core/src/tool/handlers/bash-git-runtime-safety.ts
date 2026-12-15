@@ -71,22 +71,25 @@ export function isTrustedInWorkspaceGitDirChain(
 ): boolean {
   const cwd = context?.workingDirectory;
   if (!cwd || !isAbsolute(cwd) || dirArgs.length === 0) return false;
+  const anchor = resolve(context?.workspaceRoot ?? cwd);
+  const anchorCanon = canonicalPath(anchor);
+  if (!anchorCanon) return false;
   let current = resolve(cwd);
   for (const arg of dirArgs) {
     if (!arg || arg === "-" || arg.startsWith("~")) return false;
     const host =
       process.platform === "win32" && arg.startsWith("/") ? gitBashPathToWindowsPath(arg) : arg;
-    current = isAbsolute(host) ? resolve(host) : resolve(current, host);
+    // Git 逐次切换目录，不能先用 resolve 折叠链接后的父目录再只检查最后一个目标。
+    if (host.split(/[\\/]/u).includes("..")) return false;
+    current = resolve(current, host);
+    if (!pathIsSameOrInside(normalizeLogicalPath(current), normalizeLogicalPath(anchor)))
+      return false;
+    const target = canonicalPath(current);
+    if (!target || !pathIsSameOrInside(target, anchorCanon)) return false;
+    if (isGitRuntimeContextUnsafe({ workingDirectory: target, workspaceRoot: anchorCanon }))
+      return false;
   }
-  const anchor = resolve(context?.workspaceRoot ?? cwd);
-  if (!pathIsSameOrInside(normalizeLogicalPath(current), normalizeLogicalPath(anchor)))
-    return false;
-  const [targetCanon, anchorCanon] = [canonicalPath(current), canonicalPath(anchor)];
-  if (!targetCanon || !anchorCanon || !pathIsSameOrInside(targetCanon, anchorCanon)) return false;
-  return !isGitRuntimeContextUnsafe({
-    workingDirectory: current,
-    workspaceRoot: context?.workspaceRoot,
-  });
+  return true;
 }
 
 function isStaticSameWorkingDirectoryCd(

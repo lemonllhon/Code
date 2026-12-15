@@ -1,4 +1,5 @@
 import { BASH_BATCH_MAX_JOBS, BashBatchInputSchema } from "@lcode/contracts";
+import { resolveToolWorkingDirectory } from "../path-policy.js";
 import type {
   ToolPermissionRulePolicy,
   ToolRuntimePermissionCapability,
@@ -8,16 +9,32 @@ import { resolveBashPermissionRulePolicy } from "./bash-command-permission-polic
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
 import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
 
-function extractBashBatchCommands(input: unknown): string[] | undefined {
+// 仅按父会话目录判断会把其他目录的 Git 上下文误判为只读。沿用执行端的两级 cwd 解析。
+function withDirectory(context: ToolRuntimePermissionCapabilityContext | undefined, cwd?: string) {
+  if (!cwd || !context?.workingDirectory) return context;
+  const workspaceRoot = context.workspaceRoot ?? context.workingDirectory;
+  const workingDirectory = resolveToolWorkingDirectory(cwd, {
+    operation: "execute",
+    workingDirectory: context.workingDirectory,
+    workspaceRoot,
+  });
+  return { ...context, workingDirectory, workspaceRoot };
+}
+
+function extractBashBatchCommands(
+  input: unknown,
+  context?: ToolRuntimePermissionCapabilityContext,
+) {
   const parsed = BashBatchInputSchema.safeParse(input);
   if (!parsed.success) return undefined;
-  const commands: string[] = [];
-  for (const cmd of parsed.data.cmds ?? []) {
-    commands.push(cmd);
-  }
-  for (const job of parsed.data.jobs ?? []) {
-    commands.push(job.cmd);
-  }
+  const base = withDirectory(context, parsed.data.cwd);
+  const commands = [
+    ...(parsed.data.cmds ?? []).map((command) => ({ command, context: base })),
+    ...(parsed.data.jobs ?? []).map((job) => ({
+      command: job.cmd,
+      context: withDirectory(base, job.cwd),
+    })),
+  ];
   if (commands.length === 0 || commands.length > BASH_BATCH_MAX_JOBS) {
     return undefined;
   }
@@ -29,11 +46,11 @@ export function resolveBashBatchPermissionCapability(
   context?: ToolRuntimePermissionCapabilityContext,
 ): ToolRuntimePermissionCapability | undefined {
   if (!supportsPosixCommandAnalysis(context?.bashShellSelection)) return undefined;
-  const commands = extractBashBatchCommands(input);
+  const commands = extractBashBatchCommands(input, context);
   if (!commands || commands.length === 0) return undefined;
 
-  for (const cmd of commands) {
-    if (!isRuntimeReadOnlyBashCommand(cmd, context)) {
+  for (const { command, context: jobContext } of commands) {
+    if (!isRuntimeReadOnlyBashCommand(command, jobContext)) {
       return undefined;
     }
   }
@@ -57,16 +74,16 @@ export function resolveBashBatchPermissionRulePolicy(
   input: unknown,
   context?: ToolRuntimePermissionCapabilityContext,
 ): ToolPermissionRulePolicy | undefined {
-  const commands = extractBashBatchCommands(input);
+  const commands = extractBashBatchCommands(input, context);
   if (!commands || commands.length === 0) return undefined;
 
   const subPolicies = commands
-    .map((command) => ({
+    .map(({ command, context: jobContext }) => ({
       command,
       readOnly:
-        supportsPosixCommandAnalysis(context?.bashShellSelection) &&
-        isRuntimeReadOnlyBashCommand(command, context),
-      policy: resolveBashPermissionRulePolicy({ command }, context),
+        supportsPosixCommandAnalysis(jobContext?.bashShellSelection) &&
+        isRuntimeReadOnlyBashCommand(command, jobContext),
+      policy: resolveBashPermissionRulePolicy({ command }, jobContext),
     }))
     .filter(
       (

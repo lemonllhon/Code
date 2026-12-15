@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,6 +10,10 @@ import {
 } from "@lcode/contracts";
 import { DEFAULT_BASH_TIMEOUT_POLICY } from "../bash-timeout-policy.js";
 import { executeBashBatchHandler } from "./bash-batch-execution.js";
+import {
+  resolveBashBatchPermissionCapability,
+  resolveBashBatchPermissionRulePolicy,
+} from "./bash-batch-permission.js";
 import {
   executeBashHandler,
   isDaemonLifecycleBashCommand,
@@ -415,6 +419,45 @@ test("Bash, BashBatch, and Git tools tag strictly read-only executions with read
     )?.readOnly,
     undefined,
   );
+});
+
+test("Git batch permissions use the actual batch and job directories", async (t) => {
+  const ws = await mkdtemp(join(tmpdir(), "LCode-Batch-Cwd-"));
+  t.after(() => rm(ws, { recursive: true, force: true }));
+  await mkdir(join(ws, "sub", "invalid", ".git"), { recursive: true });
+  const ctx = { workingDirectory: ws, workspaceRoot: ws };
+  const cmd = "git -C . status --short";
+  const safe = { cwd: "sub", jobs: [{ id: "check", cmd, cwd: "." }] };
+  assert.equal(resolveBashBatchPermissionCapability(safe, ctx)?.readOnly, true);
+  assert.equal(resolveBashBatchPermissionRulePolicy(safe, ctx)?.evaluateRules("allow", []), true);
+  for (const input of [
+    { cwd: "sub/invalid", cmds: [cmd] },
+    { cwd: "sub", jobs: [{ id: "check", cmd, cwd: "invalid" }] },
+  ]) {
+    assert.equal(resolveBashBatchPermissionCapability(input, ctx), undefined);
+    assert.equal(
+      resolveBashBatchPermissionRulePolicy(input, ctx)?.evaluateRules("allow", []),
+      false,
+    );
+  }
+});
+
+test("Git directory checks reject ambiguous parent traversal and out-of-scope intermediate targets", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "LCode-Git-Boundary-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ws = join(root, "workspace");
+  const other = join(root, "outside", "child");
+  await mkdir(ws);
+  await mkdir(other, { recursive: true });
+  await symlink(other, join(ws, "link"), process.platform === "win32" ? "junction" : "dir");
+  const ctx = { workingDirectory: ws, workspaceRoot: ws };
+  for (const cmd of [
+    "git -C link/.. status",
+    "git -C link -C .. status",
+    "git -C .. -C workspace status",
+  ]) {
+    assert.equal(isRuntimeReadOnlyBashCommand(cmd, ctx), false);
+  }
 });
 
 test("in-workspace git -C read-only commands are permitted in Bash and Plan-mode BashBatch while outside or unsafe -C is denied", async (t) => {
