@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import { lspResultSchema, type LspResult } from "@lcode/shared";
 import { compareEditDiagnostics } from "../handlers/edit-diagnostics.js";
 import { editToolEntry } from "../handlers/edit.js";
+import { applyPatchToolEntry } from "../handlers/apply-patch.js";
 import { writeToolEntry } from "../handlers/write.js";
 import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolExecutionContext } from "../types.js";
@@ -57,13 +58,17 @@ async function snapshot(
   filePath: string,
   expected: string | null,
   after: boolean,
+  deadline?: number,
 ): Promise<Snapshot> {
   const { context, deps } = call;
   const { workspaceRoot, workingDirectory, workspaceIdentity, remoteSessionId, lspPort } = context;
   if (!lspPort || context.abortSignal.aborted) return "skip";
   const timeout = new AbortController();
   const signal = AbortSignal.any([context.abortSignal, timeout.signal]);
-  const timer = setTimeout(() => timeout.abort(), resolveSnapshotTimeoutMs(filePath));
+  const budget =
+    deadline === undefined ? resolveSnapshotTimeoutMs(filePath) : deadline - performance.now();
+  if (budget <= 0) return "unavailable";
+  const timer = setTimeout(() => timeout.abort(), budget);
   const cancelled = Promise.withResolvers<"unavailable">();
   const abort = () => cancelled.resolve("unavailable");
   signal.addEventListener("abort", abort, { once: true });
@@ -94,6 +99,7 @@ async function snapshot(
     const value = await lspPort.query(
       {
         operation: "diagnostics",
+        includeSourceHash: true,
         filePath,
         position: { line: 0, character: 0 },
         workspaceRoot,
@@ -130,8 +136,14 @@ export function prepareEditFeedback(
   executionInput: unknown,
 ) {
   const toolName = entry.metadata.name;
+  const semantic =
+    toolName === "ApplyPatch" &&
+    entry.handler === applyPatchToolEntry.handler &&
+    isRecord(executionInput) &&
+    isRecord(executionInput.semantic);
   if (
     !(
+      semantic ||
       (toolName === "Edit" && entry.handler === editToolEntry.handler) ||
       (toolName === "Write" && entry.handler === writeToolEntry.handler)
     ) ||
@@ -142,50 +154,70 @@ export function prepareEditFeedback(
   )
     return;
   const call: DiagnosticCall = { deps, context, options, toolName, executionInput };
-  let before: Snapshot = "skip";
-  let target: string | undefined;
-  let nextHash: string;
+  const prepared = new Map<string, { before: Snapshot; nextHash: string }>();
+  let beforeDeadline: number | undefined;
   context.prepareEditDiagnostics = async (path, original, next, endings) => {
     try {
       if (
-        typeof executionInput.file_path !== "string" ||
-        target ||
+        prepared.has(path) ||
         (original?.length ?? 0) > MAX_SOURCE_LENGTH ||
-        next.length > MAX_SOURCE_LENGTH ||
-        path !==
-          resolveWorkspacePath({
-            ...context,
-            inputPath: executionInput.file_path,
-            operation: "read",
-          })
+        next.length > MAX_SOURCE_LENGTH
       )
         return;
-      target = path;
-      before = await snapshot(
+      if (
+        !semantic &&
+        (typeof executionInput.file_path !== "string" ||
+          prepared.size ||
+          path !==
+            resolveWorkspacePath({
+              ...context,
+              inputPath: executionInput.file_path,
+              operation: "read",
+            }))
+      )
+        return;
+      // 多文件共享每阶段的预算，避免在写锁内逐文件累加冷启动超时。
+      if (semantic) beforeDeadline ??= performance.now() + STANDARD_SNAPSHOT_TIMEOUT_MS;
+      const before = await snapshot(
         call,
         path,
         original === null ? null : sourceHash(original, endings),
         false,
+        beforeDeadline,
       );
-      if (Array.isArray(before)) nextHash = sourceHash(next, endings);
+      prepared.set(path, {
+        before,
+        nextHash: Array.isArray(before) ? sourceHash(next, endings) : "",
+      });
     } catch {
-      before = "unavailable";
+      prepared.set(path, { before: "unavailable", nextHash: "" });
     }
   };
   return async (output: unknown, committedPath?: string) => {
-    if (!target || target !== committedPath || before === "skip" || !isRecord(output)) return;
-    // 仅追加字段，保留 handler 附在原对象上的非枚举性能元数据。
-    try {
-      const after = Array.isArray(before)
-        ? await snapshot(call, target, nextHash, true)
-        : "unavailable";
-      if (after === "skip") return;
-      output.diagnostics =
-        Array.isArray(before) && Array.isArray(after)
-          ? compareEditDiagnostics(before, after)
-          : { status: "unavailable" };
-    } catch {
-      output.diagnostics = { status: "unavailable" };
+    if (!isRecord(output) || !committedPath) return;
+    const afterDeadline = semantic ? performance.now() + STANDARD_SNAPSHOT_TIMEOUT_MS : undefined;
+    const check = async (path: string, target: Record<string, unknown>) => {
+      const saved = prepared.get(path);
+      if (semantic) target.diagnostics = { status: "unavailable" };
+      if (!saved || saved.before === "skip") return;
+      const { before, nextHash } = saved;
+      try {
+        const after = Array.isArray(before)
+          ? await snapshot(call, path, nextHash, true, afterDeadline)
+          : "unavailable";
+        if (after === "skip") return;
+        target.diagnostics =
+          Array.isArray(before) && Array.isArray(after)
+            ? compareEditDiagnostics(before, after)
+            : { status: "unavailable" };
+      } catch {
+        target.diagnostics = { status: "unavailable" };
+      }
+    };
+    if (!semantic) return check(committedPath, output);
+    if (!Array.isArray(output.files)) return;
+    for (const file of output.files) {
+      if (isRecord(file) && typeof file.filePath === "string") await check(file.filePath, file);
     }
   };
 }

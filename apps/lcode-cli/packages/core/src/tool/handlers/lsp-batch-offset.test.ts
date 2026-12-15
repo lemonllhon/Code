@@ -76,6 +76,8 @@ test("LSP tool isolates server_error in additional_queries and preserves sibling
   const rendered2 = JSON.parse(String(lspToolEntry.formatModelContent!(primaryFail)));
   assert.equal(rendered2.operation, "goToTypeDefinition");
   assert.equal(rendered2.status, "partial");
+  assert.ok(!rendered2.reasons?.includes("unsupported"));
+  assert.match(rendered2.guidance, /partial/);
   assert.equal(rendered2.additionalResults[0].operation, "goToDefinition");
   assert.equal(rendered2.additionalResults[0].locations.length, 1);
 });

@@ -3,6 +3,7 @@
 // ============================================================
 
 import { z } from "zod";
+import { EditDiagnosticsSchema } from "./edit.js";
 import { toToolJsonSchema } from "./json-schema.js";
 import { ToolExecutionTelemetrySchema } from "./performance.js";
 
@@ -61,6 +62,7 @@ export const ApplyPatchFileChangeSchema = z
     originalFile: z.string().nullable(),
     content: z.string().nullable(),
     structuredPatch: z.array(applyPatchDiffHunkSchema),
+    diagnostics: EditDiagnosticsSchema.optional(),
   })
   .strict();
 

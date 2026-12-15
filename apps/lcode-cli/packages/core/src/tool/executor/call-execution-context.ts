@@ -124,6 +124,7 @@ export function createToolExecutionContext(input: {
     workspaceRoot,
     workspaceIdentity: deps.workspaceIdentity,
     remoteSessionId: deps.remoteSessionId,
+    lspMemberId: deps.directoryInstructionTarget?.memberId,
     clientMode: deps.clientMode,
     deliveryKind: deps.deliveryKind,
     memoryRoot: deps.getMemoryRoot?.(),

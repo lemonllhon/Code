@@ -94,7 +94,7 @@ test("Rust partials advise same-member verification even when only a batch item 
     assert.match(result.guidance, /Grep.*Read.*same (?:project )?member/);
     assert.ok(output.length <= 16000 && Buffer.byteLength(output) <= 20480);
   }
-  assert.deepEqual(JSON.parse(String(lspToolEntry.formatModelContent!(primary))), primary);
+  assert.match(JSON.parse(String(lspToolEntry.formatModelContent!(primary))).guidance, /Read/);
 
   const genericIncomplete = {
     operation: "findReferences",

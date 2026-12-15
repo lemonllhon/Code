@@ -35,7 +35,7 @@ test("bounded diagnostics compare complete scopes only and omit denied files", a
       { ...input, baseline: { files: input.files, items: [] } },
       anchor,
     );
-  assert.equal((await run()).workspace?.comparison?.added, 2);
+  assert.equal((await run()).workspace?.comparison, undefined);
   context.allowLspRead = async (path) => path.endsWith("a.ts");
   const partial = await run();
   assert.equal(partial.status, "partial");

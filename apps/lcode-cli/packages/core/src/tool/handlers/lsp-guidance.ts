@@ -1,0 +1,128 @@
+import type { LspOperation, LspToolResult, LspDiagnostic } from "@lcode/shared";
+
+const suggestions: Record<string, string> = {
+  invalid_position: "Read the file again and check the 1-based UTF-16 position.",
+  source_changed: "Read the updated file before querying again.",
+  permission_denied: "Stop and check access to this workspace.",
+  unavailable: "Use Outline, Grep or Read on the same project member.",
+  timeout: "Narrow the request or use Grep and Read on this member. Avoid identical retries.",
+  busy: "Use existing evidence or read relevant source while the server is busy.",
+  unsupported_operation: "Use Outline or Grep on this member to find candidates.",
+  server_error:
+    "The language server failed on this symbol; check sibling results or fall back to Outline/Grep.",
+};
+
+export function failureGuidance(operation: LspOperation, code: string) {
+  if (code === "cancelled") return "Query cancelled.";
+  if (code === "unsupported_operation") {
+    if (operation === "workspaceDiagnostics")
+      return "Pass files for a bounded scan, or query diagnostics per file.";
+    if (operation === "goToImplementation")
+      return "Find explicit implementers with findReferences and same-member Grep. Read structural candidates too.";
+    if (operation === "previewRename" || operation === "codeActions")
+      return "Read the source and assess a manual edit. Verify references and diagnostics.";
+  }
+  return suggestions[code] ?? "Check the target language server and the file position.";
+}
+
+function diagnosticAdvice(rows: LspDiagnostic[]) {
+  const advice = new Set<string>();
+  for (const row of rows) {
+    if (
+      /^(2307|2688|CS0246|reportMissingImports|E0432|E0433)$/i.test(row.code ?? "") ||
+      /cannot find (module|package)|no module named|unresolved import|could not import|not on the classpath|toolchain|sdk not found|找不到模块/i.test(
+        row.message,
+      )
+    )
+      advice.add("Check dependencies, paths and toolchain before changing logic.");
+    else if (/syntax|parse error|unexpected token|语法/i.test(row.message))
+      advice.add("Check syntax first and rescan for cascading errors.");
+    else if (
+      /assignable|type mismatch|mismatched types|incompatible type|类型不匹配/i.test(row.message)
+    )
+      advice.add("Check inferred types against declarations.");
+    else advice.add("Inspect source before attributing the cause.");
+  }
+  return [...advice].join(" ");
+}
+
+export function judgmentGuidance(value: LspToolResult) {
+  const hints = new Set<string>();
+  const unavailable = new Set<LspOperation>();
+  const empty = new Set<LspOperation>();
+  const partial = new Set<LspOperation>();
+  for (const item of [value, ...(value.additionalResults ?? [])]) {
+    const op = item.operation;
+    if ("error" in item) {
+      if (item.error === "invalid_position")
+        hints.add("Read the line and disambiguate the UTF-16 column.");
+      unavailable.add(op);
+      continue;
+    }
+    const reasons = item.reasons ?? [];
+    if (reasons.includes("unsupported")) unavailable.add(op);
+    if (reasons.includes("scope_filtered"))
+      hints.add("Some data was filtered. Stay within authorized scope.");
+    if (reasons.includes("request_limit")) hints.add("Split the request into smaller file sets.");
+    if (reasons.includes("rust_workspace_incomplete") || reasons.includes("workspace_incomplete"))
+      hints.add(
+        "Incomplete analysis may reflect uncached external dependencies (Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
+      );
+    if (item.status === "partial") partial.add(op);
+    if (item.status === "empty" && !item.diagnostics && !item.workspace) empty.add(op);
+    if (item.truncated && item.omitted && (item.locations || item.diagnostics || item.workspace))
+      hints.add(
+        "Pass offset (0-based) to paginate by rows received. If zero fit, narrow the query.",
+      );
+    if (item.diagnostics || item.workspace) {
+      const rows = item.diagnostics ?? item.workspace!.items;
+      hints.add(
+        item.workspace
+          ? "Only listed files are covered."
+          : "Single file only. Verify project health separately.",
+      );
+      if (rows.length) hints.add(diagnosticAdvice(rows));
+      if (item.workspace)
+        hints.add(
+          item.workspace.comparison
+            ? "Delta covers reported identities only. Check remaining issues and run relevant tests."
+            : "No verified delta. Do not claim resolution.",
+        );
+    }
+    if (op === "findReferences" || op === "impact")
+      hints.add(
+        "Hits may include the declaration. Check actual callers, exports and dynamic registrations before removal.",
+      );
+    if (op === "goToImplementation")
+      hints.add("Verify dispatch and structural or dynamic implementations in source.");
+    if (op === "signatureHelp") hints.add("Check overloads against argument types.");
+    if (op === "listMembers") hints.add("Candidates only. Verify receiver type and accessibility.");
+    if (op === "workspaceSymbol")
+      hints.add("Confirm symbol identity and range with documentSymbol or Read.");
+    if (item.preview)
+      hints.add(
+        item.preview.patch && item.status === "ok"
+          ? "Review all edits and verify diagnostics after applying."
+          : "No applicable patch here. Inspect candidates or narrow the change.",
+      );
+    if (item.hover && item.truncated) hints.add("Read the declaration for full type information.");
+    if (["incomingCalls", "outgoingCalls", "supertypes", "subtypes"].includes(op))
+      hints.add("Direct relations only. Follow relevant edges.");
+  }
+  const messages: string[] = [];
+  if (unavailable.size)
+    messages.push(
+      [...unavailable].join(",") +
+        ": failed or unsupported. Try Outline, Grep and Read on the same member.",
+    );
+  if (partial.size) messages.push([...partial].join(",") + ": partial evidence only.");
+  if (empty.size)
+    messages.push([...empty].join(",") + ": no hits here. Check position, scope and Read source.");
+  if (unavailable.size || partial.size || empty.size)
+    messages.push("If evidence repeats, change query or source.");
+  for (const hint of hints) {
+    if (messages.join(" ").length + hint.length > 1750) break;
+    messages.push(hint);
+  }
+  return messages.join(" ");
+}

@@ -15,6 +15,7 @@ import {
   type ModelMessageContent,
 } from "@lcode/contracts";
 import { createHash } from "node:crypto";
+import { previewDigest } from "./lsp-evidence.js";
 import { projectPathApi } from "../project-routing.js";
 import { normalizeLineEndings } from "../edit-matchers.js";
 import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
@@ -212,15 +213,20 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
     if (
       result.operation !== operation ||
       result.status !== "ok" ||
-      preview?.digest !== digest ||
+      !preview?.digest ||
+      previewDigest(context, filePath, operation, line, character, query, preview.digest) !==
+        digest ||
       parsed.patch !== preview.patch ||
       preview.files.length !== states.size
     )
       return stale();
     const hash = (text: string) =>
       createHash("sha256").update(normalizeLineEndings(text)).digest("hex");
+    const verified = new Set<string>();
     for (const file of preview.files) {
       const path = api.resolve(workspaceRoot, file.file_path);
+      if (verified.has(path)) return stale();
+      verified.add(path);
       const entry = states.get(path);
       if (
         !entry?.rawRead?.revision ||
@@ -237,6 +243,17 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
         )
           return stale();
         entry.currentLfContent = entry.currentLfContent.slice(0, -1);
+      }
+    }
+    if (context.prepareEditDiagnostics) {
+      for (const path of orderedTouchedPaths.slice(0, 3)) {
+        const entry = states.get(path)!;
+        await context.prepareEditDiagnostics(
+          path,
+          entry.originalContent,
+          entry.currentLfContent!,
+          entry.lineEndings,
+        );
       }
     }
   }
@@ -258,10 +275,19 @@ function formatApplyPatchModelContent(output: unknown): ModelMessageContent {
         return `M ${file.movedFrom} -> ${file.filePath}`;
       }
       const tag = file.kind === "add" ? "A" : file.kind === "delete" ? "D" : "U";
-      return `${tag} ${file.filePath}`;
+      const diagnostics = file.diagnostics;
+      if (!diagnostics) return `${tag} ${file.filePath}`;
+      const delta =
+        diagnostics.status === "compared"
+          ? `added=${diagnostics.added.count} existing=${diagnostics.existing.count} resolved=${diagnostics.resolved.count}`
+          : "unverified";
+      return `${tag} ${file.filePath} (LSP ${delta})`;
     })
     .join("\n");
-  return `Applied patch across ${parsed.data.files.length} file(s):\n${summary}${COMMITTED_FILE_READ_NOTICE}`;
+  const advice = parsed.data.files.some((file) => file.diagnostics)
+    ? "\nCheck unverified files and remaining diagnostics. If the issue persists, reassess the cause before retrying. Verify public changes with tests or typecheck."
+    : "";
+  return `Applied patch across ${parsed.data.files.length} file(s):\n${summary}${advice}${COMMITTED_FILE_READ_NOTICE}`;
 }
 
 export const applyPatchToolEntry: ToolEntry = {

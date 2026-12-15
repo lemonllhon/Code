@@ -1,3 +1,4 @@
+import { judgmentGuidance } from "./lsp-guidance.js";
 import {
   lspToolResultSchema,
   type LspOperation,
@@ -11,25 +12,19 @@ export const LSP_RESULT_BYTES = 64 * 1024;
 const compactRows = 12;
 const compactChars = 1024;
 
-export function buildDegradedPrimaryResult(operation: LspOperation): LspResult | undefined {
+export function buildDegradedPrimaryResult(
+  operation: LspOperation,
+  code?: string,
+): LspResult | undefined {
   if (operation === "diagnostics") return undefined;
-  if (operation === "hover") {
-    return {
-      operation: "hover",
-      status: "partial",
-      hover: null,
-      truncated: false,
-      omitted: 0,
-      reasons: ["unsupported"],
-    };
-  }
+  // 超时、忙碌与服务异常只能证明本次查询失败，不能推断服务不支持该能力。
   return {
     operation,
     status: "partial",
-    locations: [],
+    ...(operation === "hover" ? { hover: null } : { locations: [] }),
     truncated: false,
     omitted: 0,
-    reasons: ["unsupported"],
+    ...(code === "unsupported_operation" ? { reasons: ["unsupported" as const] } : {}),
   };
 }
 
@@ -50,7 +45,7 @@ export function fitOne(
       status: "partial",
       preview: { text: "Preview exceeds output limit", files: [] },
       truncated: true,
-      reasons: ["output_limit"],
+      reasons: [...new Set([...(result.reasons ?? []), "output_limit" as const])],
     };
   }
   if (result.workspace) {
@@ -63,7 +58,7 @@ export function fitOne(
     while (!fits(fitted) || (compact && workspace.items.length > compactRows)) {
       fitted.status = "partial";
       fitted.truncated = true;
-      fitted.reasons = ["output_limit"];
+      fitted.reasons = [...new Set([...(result.reasons ?? []), "output_limit" as const])];
       delete workspace.comparison;
       if (workspace.items.pop()) fitted.omitted++;
       else if (!workspace.files.pop()) break;
@@ -120,40 +115,20 @@ export function fitResults(
   };
 }
 
+// 固定保留 ASCII 提示和 JSON 外壳，基线判断与模型实际收到的窗口保持一致。
+export function fitForModel(result: LspToolResult, compact = false) {
+  // 单项编辑预览不可分页，完整时只扣除实际提示，以免额外丢失可用补丁。
+  if (result.preview && !result.additionalResults && result.status === "ok") {
+    const text = JSON.stringify({ ...result, guidance: judgmentGuidance(result) });
+    if (text.length <= 16000 && Buffer.byteLength(text) <= LSP_MODEL_BYTES) return result;
+  }
+  return fitResults(result, LSP_MODEL_BYTES - 1800, 16000 - 1800, compact);
+}
+
 export function formatLspResult(output: unknown): string {
   const parsed = lspToolResultSchema.safeParse(output);
   if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
-  const value = parsed.data;
-  const items = [value, ...(value.additionalResults ?? [])];
-  const rustIncomplete = items.some(
-    (item) => !("error" in item) && item.reasons?.includes("rust_workspace_incomplete"),
-  );
-  const workspaceIncomplete = items.some(
-    (item) => !("error" in item) && item.reasons?.includes("workspace_incomplete"),
-  );
-  const hasTruncated = items.some(
-    (item) => !("error" in item) && item.truncated && item.omitted > 0,
-  );
-  const parts: string[] = [];
-  if (rustIncomplete) {
-    parts.push(
-      "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning.",
-    );
-  } else if (workspaceIncomplete) {
-    parts.push(
-      "Workspace analysis or external dependencies for this language server are incomplete. Positive hits are usable, but empty or partial results do not prove absence, and unresolved import/type diagnostics may come from uncached external dependencies (such as Maven or NuGet packages) rather than project code defects. Project dependency downloads are managed in settings—do not fetch dependencies or ask for download approval in chat. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.",
-    );
-  }
-  if (hasTruncated && !value.preview && !value.hover) {
-    parts.push(
-      "Pass offset (0-based) to paginate remaining truncated symbols, locations, or diagnostics.",
-    );
-  }
-  if (parts.length === 0) return JSON.stringify(fitResults(value, LSP_MODEL_BYTES, 16000));
-  const guidance = parts.join(" ");
-  const reserve = JSON.stringify({ guidance }).length;
-  return JSON.stringify({
-    ...fitResults(value, LSP_MODEL_BYTES - reserve, 16000 - reserve),
-    guidance,
-  });
+  const value = fitForModel(parsed.data);
+  const guidance = judgmentGuidance(value);
+  return JSON.stringify(guidance ? { ...value, guidance } : value);
 }

@@ -111,7 +111,7 @@ const LspJsonBaseSchema = cursor
           .max(100),
       })
       .optional()
-      .describe("Files and diagnostic identities from a complete prior scan"),
+      .describe("Legacy only. Omit for automatic comparison with the last verified scan."),
     additional_queries: z
       .array(cursor.refine(validPosition))
       .min(1)

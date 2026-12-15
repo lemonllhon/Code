@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { resolve } from "node:path";
+import type { LspPort } from "@lcode/contracts";
+import type { ToolExecutionContext } from "../types.js";
+import { formatLspResult } from "./lsp-format.js";
+import { lspToolEntry } from "./lsp.js";
+
+const point = { line: 1, character: 1 };
+const range = { start: point, end: point };
+const base = { status: "ok", truncated: false, omitted: 0 };
+const issue = { severity: 1 as const, message: "Cannot find module 'pkg'", range };
+
+test("model sees limits for each outcome including truncation introduced during delivery", () => {
+  const text = formatLspResult({
+    ...base,
+    operation: "findReferences",
+    locations: [{ file_path: "a.ts", range }],
+    additionalResults: [
+      { operation: "incomingCalls", error: "unsupported_operation" },
+      { ...base, operation: "diagnostics", version: 1, diagnostics: [issue] },
+      {
+        ...base,
+        operation: "impact",
+        locations: Array(90).fill({ file_path: "字".repeat(150), range }),
+      },
+    ],
+  });
+  const { guidance, additionalResults } = JSON.parse(text);
+  assert.match(guidance, /declaration/);
+  assert.match(guidance, /incomingCalls/);
+  assert.match(guidance, /dependencies/);
+  assert.match(guidance, /offset/);
+  assert.ok(additionalResults[2].truncated);
+  assert.ok(text.length <= 16000 && Buffer.byteLength(text) <= 20480);
+});
+
+test("empty references, filtered results and unsupported implementations require a different check", async () => {
+  const report = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "findReferences",
+      status: "empty",
+      locations: [],
+      additionalResults: [
+        {
+          ...base,
+          operation: "impact",
+          status: "partial",
+          locations: [],
+          reasons: ["scope_filtered"],
+        },
+      ],
+    }),
+  );
+  assert.match(report.guidance, /no hits/);
+  assert.match(report.guidance, /filtered/);
+  assert.match(report.guidance, /dynamic registrations/);
+  let attempts = 0;
+  const context = {
+    workingDirectory: resolve("."),
+    workspaceRoot: resolve("."),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query() {
+        attempts++;
+        if (attempts === 1) throw Object.assign(new Error(), { code: "unsupported_operation" });
+        return {
+          ...base,
+          operation: "goToImplementation",
+          locations: [{ file_path: "impl.py", range }],
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+  const query = () =>
+    lspToolEntry.handler(
+      { operation: "goToImplementation", file_path: "a.py", line: 1, character: 1 },
+      context,
+    );
+  await assert.rejects(async () => query(), /findReferences.*Grep/);
+  assert.match(formatLspResult(await query()), /impl.py/);
+});
+
+test("only the latest complete same-service scan within a session can establish a delta", async () => {
+  let serverId = "ts";
+  let rows = [issue];
+  let hold: Promise<void> | undefined;
+  const entered = Promise.withResolvers<void>();
+  const port: LspPort = {
+    async query(_, options) {
+      options?.onMeta?.({ serverId, reused: true });
+      const snapshot = rows;
+      if (hold) {
+        entered.resolve();
+        await hold;
+      }
+      return {
+        operation: "diagnostics",
+        status: snapshot.length ? "ok" : "empty",
+        version: 1,
+        diagnostics: snapshot,
+        truncated: false,
+        omitted: 0,
+      };
+    },
+  };
+  const context = {
+    workspaceRoot: resolve("."),
+    workingDirectory: resolve("."),
+    sessionId: "scan",
+    remoteSessionId: "r",
+    lspPort: port,
+    allowLspRead: async () => true,
+    abortSignal: new AbortController().signal,
+  } as unknown as ToolExecutionContext;
+  const run = async (extra = {}) => {
+    const result = await lspToolEntry.handler(
+      { operation: "workspaceDiagnostics", file_path: "a.ts", files: ["a.ts"], ...extra },
+      context,
+    );
+    return JSON.parse(formatLspResult(result)).workspace.comparison;
+  };
+  assert.equal(await run(), undefined);
+  rows = [];
+  assert.deepEqual(await run(), { added: 0, existing: 0, resolved: 1 });
+  assert.equal(
+    await run({ baseline: { files: ["a.ts"], items: [{ ...issue, file_path: "a.ts" }] } }),
+    undefined,
+  );
+  serverId = "other";
+  assert.equal(await run(), undefined);
+  context.lspMemberId = "other";
+  assert.equal(await run(), undefined);
+  assert.equal(await run({ files: ["b.ts"] }), undefined);
+  assert.equal(await run(), undefined);
+  context.remoteSessionId = "other";
+  assert.equal(await run(), undefined);
+  assert.equal(await run({ offset: 1 }), undefined);
+  assert.equal(await run(), undefined);
+  rows = Array(20).fill({ ...issue, message: "中".repeat(900) });
+  assert.equal(await run(), undefined);
+  rows = [];
+  assert.equal(await run(), undefined);
+  const release = Promise.withResolvers<void>();
+  hold = release.promise;
+  rows = [issue];
+  const late = run();
+  await entered.promise;
+  hold = undefined;
+  rows = [];
+  assert.equal(await run(), undefined);
+  release.resolve();
+  assert.equal(await late, undefined);
+  assert.deepEqual(await run(), { added: 0, existing: 0, resolved: 0 });
+});

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
+import { previewDigest } from "./lsp-evidence.js";
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -352,7 +353,15 @@ test("semantic patch reports a second-file failure without repeating earlier wri
     line: 1,
     character: 5,
     query: "fresh",
-    digest: hash(patch),
+    digest: previewDigest(
+      context,
+      join(root, "one.ts"),
+      "previewRename",
+      1,
+      5,
+      "fresh",
+      hash(patch),
+    ),
   };
   context.lspPort = {
     query: async () => ({
@@ -363,7 +372,7 @@ test("semantic patch reports a second-file failure without repeating earlier wri
       preview: {
         text: "fresh",
         patch,
-        digest: semantic.digest,
+        digest: hash(patch),
         files: paths.map((file_path) => ({
           file_path,
           before: hash("let old;\n"),
@@ -398,7 +407,7 @@ test("semantic patch rechecks preview, read authorization, exact content and sta
     line: 1,
     character: 5,
     query: "fresh",
-    digest: hash(patch),
+    digest: previewDigest(context, join(root, "a.ts"), "previewRename", 1, 5, "fresh", hash(patch)),
   };
   context.lspPort = {
     query: async () => ({
@@ -409,7 +418,7 @@ test("semantic patch rechecks preview, read authorization, exact content and sta
       preview: {
         text: "fresh",
         patch,
-        digest: semantic.digest,
+        digest: hash(patch),
         files: [{ file_path: "a.ts", before: hash("let old;"), after: hash("let fresh;") }],
       },
     }),
@@ -418,6 +427,9 @@ test("semantic patch rechecks preview, read authorization, exact content and sta
   await apply();
   assert.equal(await readFile(path, "utf8"), "let old;");
   context.allowLspRead = async () => true;
+  const other = { ...context, remoteSessionId: "other" };
+  await applyPatchToolEntry.handler({ patch, semantic }, other);
+  assert.equal(await readFile(path, "utf8"), "let old;");
   await apply();
   assert.equal(await readFile(path, "utf8"), "let fresh;");
   await apply();

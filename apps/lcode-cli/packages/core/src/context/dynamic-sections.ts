@@ -44,7 +44,7 @@ const CONTEXT_MANAGEMENT_PROMPTS = {
 
 /** 仅在运行时实际暴露 LSP 工具时注入的跨工具语义检索分工提示（主会话/子代理/工作流共用单一事实源）。 */
 export const LSP_CROSS_TOOL_GUIDANCE =
-  "- Use LSP instead of Grep for semantic symbol references, implementations, callers, inferred types, change impact, and single-file diagnostics; keep Outline for fast file skeletons and directory definition lookup; treat LSP empty/partial results and single-file clean diagnostics as non-exhaustive—cross-check with Grep and Read before deleting symbols or changing public signatures.";
+  "- Use LSP instead of Grep for semantic symbol references, callers, implementations and types. Treat empty or partial results as non-exhaustive. Before deletion, rename or public API changes, check callers and implementations plus same-member Grep and Read for exports, dynamic keys, reflection, registries and config. Verify with tests or typecheck.";
 
 export function buildSessionGuidanceSection(
   toolNames: readonly string[],

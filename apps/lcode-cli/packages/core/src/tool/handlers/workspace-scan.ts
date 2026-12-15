@@ -1,34 +1,42 @@
-import type { LspInputSchema } from "@lcode/contracts";
-import type { LspQuery, LspPort } from "@lcode/contracts";
+import { createHash } from "node:crypto";
+import type { LspInputSchema, LspQuery, LspPort } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import { isRelativeLspPath, lspResultSchema } from "@lcode/shared";
 import type { ToolExecutionContext } from "../execution-context.js";
 import { projectPathApi } from "../project-routing.js";
+import { evidenceKey } from "./lsp-evidence.js";
+import { fitForModel } from "./lsp-format.js";
 
 type Input = ReturnType<typeof LspInputSchema.parse>;
 type Workspace = NonNullable<LspResult["workspace"]>;
 type Baseline = NonNullable<Input["baseline"]>;
 
-export function compareDiagnostics(previous: Baseline, current: Workspace) {
-  if (JSON.stringify([...previous.files].sort()) !== JSON.stringify([...current.files].sort()))
-    return;
-  const key = ({ file_path, source, code, severity, message }: Baseline["items"][number]) =>
-    JSON.stringify([file_path, source, code, severity, message]);
-  const counts = new Map<string, number>();
-  for (const item of previous.items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
+// 只保留诊断身份的摘要。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
+type Scan = { scope: string; items: string[] };
+const scans = new Map<string, { time: number; scan?: Scan }>();
+
+function identities(report: Baseline) {
+  return report.items
+    .map(({ file_path, source, code, severity, message }) =>
+      createHash("sha256")
+        .update(JSON.stringify([file_path, source, code, severity, message]))
+        .digest("hex"),
+    )
+    .sort();
+}
+
+function compareDiagnostics(previous: string[], current: string[]) {
+  const remaining = new Map<string, number>();
+  for (const item of previous) remaining.set(item, (remaining.get(item) ?? 0) + 1);
   let existing = 0;
-  for (const item of current.items) {
-    const count = counts.get(key(item)) ?? 0;
+  for (const item of current) {
+    const count = remaining.get(item) ?? 0;
     if (count) {
+      remaining.set(item, count - 1);
       existing++;
-      counts.set(key(item), count - 1);
     }
   }
-  return {
-    added: current.items.length - existing,
-    existing,
-    resolved: previous.items.length - existing,
-  };
+  return { added: current.length - existing, existing, resolved: previous.length - existing };
 }
 export async function workspaceScan(
   context: ToolExecutionContext,
@@ -38,15 +46,29 @@ export async function workspaceScan(
 ): Promise<LspResult> {
   const { workspaceRoot, abortSignal: signal } = context;
   const api = projectPathApi(workspaceRoot);
+  const key = createHash("sha256").update(evidenceKey(context, anchor.filePath)).digest("hex");
+  const prior = scans.get(key);
+  const ticket: { time: number; scan?: Scan } = { time: performance.now() };
+  scans.delete(key);
+  if (scans.size >= 64) scans.delete(scans.keys().next().value!);
+  scans.set(key, ticket);
+  const services = new Map<string, string>();
   const workspace: Workspace = { scope: "files", items: [], files: [] };
   const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
   const query = async (req: LspQuery) => {
     const result = lspResultSchema.parse(
-      await port.query(req, { signal, trace: context.traceContext }),
+      await port.query(req, {
+        signal,
+        trace: context.traceContext,
+        onMeta: ({ serverId }) => services.set(req.filePath, serverId),
+      }),
     );
     if (result.operation !== req.operation)
       throw Object.assign(new Error(), { code: "malformed_response" });
-    if (result.status === "partial") reasons.add("workspace_incomplete");
+    if (result.status === "partial") {
+      reasons.add("workspace_incomplete");
+      for (const reason of result.reasons ?? []) reasons.add(reason);
+    }
     return result;
   };
   let paths = input.files;
@@ -60,6 +82,12 @@ export async function workspaceScan(
       });
       native = result.workspace!;
       paths = native.files;
+      if (
+        native.scope !== "workspace" ||
+        new Set(paths).size !== paths.length ||
+        native.items.some((item) => !native!.files.includes(item.file_path))
+      )
+        reasons.add("workspace_incomplete");
       workspace.scope = "workspace";
     } catch (error) {
       if ((error as { code?: string }).code !== "unsupported_operation" || !input.line) throw error;
@@ -128,13 +156,11 @@ export async function workspaceScan(
   );
   const offset = input.offset ?? 0;
   const size = workspace.items.length;
-  if (!reasons.size && input.baseline && !offset && size <= 100)
-    workspace.comparison = compareDiagnostics(input.baseline, workspace);
   workspace.items = workspace.items.slice(offset, offset + 100);
   const omitted = Math.max(0, size - offset - workspace.items.length);
   if (omitted || offset) reasons.add("location_limit");
   signal.throwIfAborted();
-  return {
+  const result: LspResult = {
     operation: "workspaceDiagnostics",
     workspace,
     status: reasons.size ? "partial" : size ? "ok" : "empty",
@@ -142,4 +168,28 @@ export async function workspaceScan(
     truncated: !!omitted,
     ...(reasons.size ? { reasons: [...reasons] } : {}),
   };
+  if (reasons.size || !context.sessionId || scans.get(key) !== ticket) return result;
+  const servers = native
+    ? [services.get(anchor.filePath)]
+    : workspace.files.map((name) => services.get(api.resolve(workspaceRoot, name)));
+  if (!servers.every(Boolean)) return result;
+  const scope = createHash("sha256")
+    .update(JSON.stringify([workspace.scope, workspace.files, servers]))
+    .digest("hex");
+  const items = identities(workspace);
+  const previous = prior?.scan;
+  const legacy = input.baseline;
+  if (
+    previous &&
+    previous.scope === scope &&
+    performance.now() - prior.time < 600_000 &&
+    (!legacy ||
+      (JSON.stringify([...legacy.files].sort()) === JSON.stringify(workspace.files) &&
+        JSON.stringify(identities(legacy)) === JSON.stringify(previous.items)))
+  ) {
+    workspace.comparison = compareDiagnostics(previous.items, items);
+  }
+  if (fitForModel(result, input.compact).status !== "partial") ticket.scan = { scope, items };
+  else delete workspace.comparison;
+  return result;
 }

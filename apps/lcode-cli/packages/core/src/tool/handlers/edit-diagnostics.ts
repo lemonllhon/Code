@@ -74,5 +74,9 @@ export function formatEditDiagnostics(value: unknown): string {
   if (!parsed.success) return "";
   if (parsed.data.status === "unavailable")
     return `\nNo reliable diagnostic comparison. If permitted, call LSP {"operation":"diagnostics","file_path":"<same file>"} on the same member now and before and after subsequent edits.`;
-  return `\nLSP diagnostics (same file; resolved positions refer to the previous text): ${JSON.stringify(parsed.data)}`;
+  const advice =
+    parsed.data.added.count || parsed.data.existing.count
+      ? " Inspect remaining issues. If the same fix failed, check assumptions and dependencies before retrying."
+      : " This covers only the edited file.";
+  return `\nLSP diagnostics (same file; resolved positions refer to the previous text): ${JSON.stringify(parsed.data)}${advice}`;
 }

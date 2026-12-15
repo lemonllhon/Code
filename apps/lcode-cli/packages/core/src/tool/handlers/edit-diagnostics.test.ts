@@ -38,6 +38,7 @@ const issue = (message: string, line = 1) => ({
 
 function fixture(
   options: {
+    previewPatch?: string;
     create?: boolean;
     crlf?: boolean;
     path?: string;
@@ -93,6 +94,8 @@ function fixture(
   const lspPort: LspPort = {
     availableFor: (path) => path === root,
     async query(request, queryOptions) {
+      if (request.operation === "previewRename" && options.previewPatch)
+        return previewResult(options.previewPatch);
       calls.push(written ? "after" : "before");
       queries.push(request);
       traces.push(queryOptions?.trace?.traceId);
@@ -129,7 +132,73 @@ function fixture(
     const input = { file_path: target, ...(name === "Edit" ? edit : write), ...extra };
     return executor.execute({ id: "change", name, input }, settings);
   };
-  return { calls, queries, traces, readFileState, registry, run };
+  return { calls, queries, traces, readFileState, registry, run, executor };
+}
+
+test("semantic patch verifies committed text without conflating post-check failures with writes", async () => {
+  const patch =
+    "*** Begin Patch\n*** Update File: source.ts\n@@\n-alpha\n+ALPHA\n beta\n*** End Patch";
+  for (const outcome of ["resolved", "added", "failed", "partial", "cancelled"]) {
+    const f = fixture({
+      previewPatch: patch,
+      response: async (value, written) => {
+        if (written && outcome === "failed") throw new Error("server failed");
+        if (written && outcome === "cancelled")
+          throw Object.assign(new Error(), { code: "cancelled" });
+        if (written && outcome === "partial")
+          return { ...value, status: "partial", diagnostics: [] };
+        if (outcome === "added") return value;
+        return written ? { ...value, status: "empty", diagnostics: [] } : value;
+      },
+    });
+    const input = {
+      operation: "previewRename",
+      file_path: file,
+      line: 1,
+      character: 1,
+      new_name: "ALPHA",
+    };
+    const preview = await f.executor.execute({ id: "preview", name: "LSP", input });
+    const digest = JSON.parse(String(preview.modelContent)).preview.digest;
+    assert.notEqual(digest, hash(patch));
+    const semantic = {
+      operation: input.operation,
+      file_path: file,
+      line: 1,
+      character: 1,
+      query: "ALPHA",
+      digest,
+    };
+    const result = await f.executor.execute({
+      id: "patch",
+      name: "ApplyPatch",
+      input: { patch, semantic },
+    });
+    assert.equal(result.success, true, JSON.stringify(result.error));
+    assert.deepEqual(f.calls, ["before", "write", "after"]);
+    const expected =
+      outcome === "resolved"
+        ? /resolved=3/
+        : outcome === "added"
+          ? /added=1 existing=1 resolved=2/
+          : /unverified/i;
+    assert.match(String(result.modelContent), expected);
+  }
+});
+
+function previewResult(patch: string): LspResult {
+  return {
+    operation: "previewRename",
+    status: "ok",
+    omitted: 0,
+    truncated: false,
+    preview: {
+      text: "ALPHA",
+      patch,
+      digest: hash(patch),
+      files: [{ file_path: "source.ts", before: hash(initial), after: hash("ALPHA\nbeta\n") }],
+    },
+  };
 }
 
 test("Edit batch and Write compare a single committed version and expose the delta to the model", async () => {
@@ -146,6 +215,7 @@ test("Edit batch and Write compare a single committed version and expose the del
       assert.deepEqual(query, {
         filePath: file,
         operation: "diagnostics",
+        includeSourceHash: true,
         position: { line: 0, character: 0 },
         ...route,
       });
