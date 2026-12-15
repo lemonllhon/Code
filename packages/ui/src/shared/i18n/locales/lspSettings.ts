@@ -79,6 +79,10 @@ export const lspZhCN = {
   "settings.lsp.mavenDependenciesMissingWhenAutoFetchOn":
     "检测到当前工作区仍有未缓存的 Maven 依赖，当前仅分析项目内源码。",
   "settings.lsp.enableMavenAutoFetch": "开启依赖获取",
+  "settings.lsp.mavenRepoLabel": "Maven 仓库：{repo}",
+  "settings.lsp.mavenMode.m2e": "原生 m2e 索引",
+  "settings.lsp.mavenMode.synthetic": "合成离线源码索引",
+  "settings.lsp.mavenMissingSummary": "缺失依赖（共 {count} 项）：{examples}",
   "settings.lsp.dependencies.checking": "正在离线检查依赖…",
   "settings.lsp.dependencies.fetching": "正在获取项目依赖…",
   "settings.lsp.dependencies.ready": "项目依赖已就绪。",
@@ -214,6 +218,10 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.mavenDependenciesMissingWhenAutoFetchOn":
     "Some Maven dependencies are still uncached for this workspace (analyzing project sources only).",
   "settings.lsp.enableMavenAutoFetch": "Enable dependency fetch",
+  "settings.lsp.mavenRepoLabel": "Maven repo: {repo}",
+  "settings.lsp.mavenMode.m2e": "Native m2e index",
+  "settings.lsp.mavenMode.synthetic": "Synthetic source-only index",
+  "settings.lsp.mavenMissingSummary": "Missing ({count}): {examples}",
   "settings.lsp.dependencies.checking": "Checking dependencies offline…",
   "settings.lsp.dependencies.fetching": "Fetching dependencies…",
   "settings.lsp.dependencies.ready": "Dependencies ready.",

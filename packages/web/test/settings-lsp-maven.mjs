@@ -19,6 +19,14 @@ export async function runLspMavenMissingCases({
       await notice.innerText(),
       english ? /Local Maven dependencies are missing/ : /缺少本地 Maven 依赖缓存/,
     );
+    const observability = java.getByTestId("lsp-maven-observability");
+    await observability.waitFor();
+    assert.match(
+      await observability.innerText(),
+      english ? /Synthetic source-only index/ : /合成离线源码索引/,
+    );
+    assert.match(await observability.innerText(), /\/fixture\/m2\/repository/);
+    assert.match(await observability.innerText(), /org\.slf4j:slf4j-api/);
     await checkWidth(panel);
 
     await tab(panel, "runtime").click();
@@ -46,6 +54,7 @@ export async function runLspMavenMissingCases({
     await notice.waitFor();
     await button(notice, english ? "Retry fetch" : "重试获取").click();
     await notice.waitFor({ state: "detached" });
+    assert.match(await observability.innerText(), english ? /Native m2e index/ : /原生 m2e 索引/);
     await tab(panel, "runtime").click();
     await panel
       .getByRole("status")

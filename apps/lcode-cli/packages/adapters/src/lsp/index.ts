@@ -31,6 +31,7 @@ const changed = () =>
 export interface DeliveryCheck {
   verifySource(): Promise<void>;
   isCurrent(): boolean;
+  canRetrySoft?(): boolean;
   release(): void;
 }
 
@@ -172,6 +173,7 @@ export function createLspManager(
       run(slot, server.id, ({ meta, source, settledGeneration }) => {
         if (options?.onDelivery) {
           const valid = slot.deliveryGuard(settledGeneration);
+          const softRetry = slot.canSoftRetryDelivery(settledGeneration);
           pending.delivering = true;
           pendingResolutions.add(pending);
           options.onDelivery({
@@ -183,6 +185,8 @@ export function createLspManager(
                 signal,
               ),
             isCurrent: () => !pending.invalidatedReason && valid() && !signal.aborted,
+            canRetrySoft: () =>
+              pending.invalidatedReason === "shell" && softRetry() && !signal.aborted,
             release: () => {
               pendingResolutions.delete(pending);
             },

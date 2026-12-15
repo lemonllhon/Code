@@ -1,6 +1,12 @@
 import type { LspBatchItemOutcome, LspBatchQuery, LspQuery } from "@lcode/contracts";
 import type { LanguageConnection } from "./connection.js";
-import { lspBusyError, lspChangedError, lspUnavailableError } from "./cursor-position.js";
+import {
+  CURSOR_FREE_OPS,
+  lspBusyError,
+  lspChangedError,
+  lspUnavailableError,
+  RECOVERABLE_ITEM_CODES,
+} from "./cursor-position.js";
 import { LspError, resolveCursorPosition } from "./documents.js";
 import {
   ensureInferredProject,
@@ -13,7 +19,6 @@ import {
 } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
 import {
-  alignSoftGeneration,
   buildBatchBaseReadRequest,
   hashSource,
   prepareSlotRun,
@@ -24,6 +29,7 @@ import {
   type QueuedSourceSnapshot,
   type SingleSlotRunResult,
 } from "./slot-context.js";
+import { settleSlotAttemptFailure } from "./slot-failure.js";
 
 export { lspBusyError, lspChangedError, lspUnavailableError };
 export type {
@@ -37,9 +43,6 @@ export type {
   SingleSlotRunResult,
   SlotJob,
 } from "./slot-context.js";
-
-const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymbol"]);
-const RECOVERABLE_ITEM_CODES = new Set(["unsupported_operation", "invalid_position", "busy"]);
 
 /**
  * 根因：此前 additional_queries 在工具层逐项调用 port.query，导致同文件每项操作都重复 didOpen/didClose、
@@ -90,6 +93,7 @@ export async function queryDocumentBatch(
           : {}),
         ...(item.query !== undefined ? { query: item.query } : {}),
         ...(item.symbolName !== undefined ? { symbolName: item.symbolName } : {}),
+        ...(item.offset ? { offset: item.offset } : {}),
         ...(request.includeSourceHash ? { includeSourceHash: true as const } : {}),
         workspaceRoot: request.workspaceRoot,
         workspaceIdentity: request.workspaceIdentity,
@@ -111,11 +115,15 @@ export async function queryDocumentBatch(
       return true;
     } catch (error) {
       signal.throwIfAborted();
-      if (isPrimary) throw error;
-      if (error instanceof LspError && RECOVERABLE_ITEM_CODES.has(error.code)) {
+      if (
+        error instanceof LspError &&
+        RECOVERABLE_ITEM_CODES.has(error.code) &&
+        (!isPrimary || (request.items.length > 1 && error.code !== "invalid_position"))
+      ) {
         entries.push({ index, outcome: { ok: false, code: error.code } });
         return true;
       }
+      if (isPrimary) throw error;
       if (
         (error instanceof Error && error.name === "TimeoutError") ||
         (error instanceof LspError && error.code === "timeout")
@@ -165,20 +173,6 @@ export async function queryDocumentBatch(
   }
 }
 
-function canRetrySoft(
-  slot: BatchSlotContext,
-  generation: number,
-  softRetriesUsed: number,
-  error: unknown,
-) {
-  return (
-    softRetriesUsed === 0 &&
-    error instanceof LspError &&
-    error.code === "source_changed" &&
-    slot.isOnlySoftInvalidation(generation)
-  );
-}
-
 export async function runSingleOnSlot(
   slot: BatchSlotContext,
   params: {
@@ -190,7 +184,7 @@ export async function runSingleOnSlot(
   },
 ): Promise<SingleSlotRunResult> {
   const { request, serverId, signal } = params;
-  let { generation, source, softRetriesUsed } = await prepareSlotRun(
+  let { generation, source, preReadAligned, softRetriesUsed } = await prepareSlotRun(
     slot,
     request,
     params.expectedGeneration,
@@ -212,7 +206,6 @@ export async function runSingleOnSlot(
         signal,
       );
       if ((await slot.flushWatchedChanges(connection, source.uri, signal)) === "restart") {
-        // flushWatchedChanges 要求重建不消耗软失效或 server_exited 重试配额（与批查一致）。
         await slot.disconnect("invalidated");
         reused = false;
         continue;
@@ -233,40 +226,27 @@ export async function runSingleOnSlot(
         result: { ...output, sourceHash },
         meta: {
           serverId,
-          reused: reused && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
+          reused: reused && !preReadAligned && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
           batchMode: "single",
         },
         source: { uri: source.uri, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {
-      if (
-        error instanceof LspError &&
-        error.code === "unsupported_operation" &&
-        slot.getLoadedGeneration() === generation
-      )
-        throw error;
-      const retrySoft = canRetrySoft(slot, generation, softRetriesUsed, error);
-      await slot.disconnect("invalidated");
-      signal.throwIfAborted();
-      if (error instanceof Error && error.name === "TimeoutError")
-        throw new LspError("timeout", "Language server request timed out.");
-      if (retrySoft) {
-        generation = await alignSoftGeneration(slot, generation, request, source, signal);
-        softRetriesUsed++;
-        reused = false;
-        continue;
-      }
-      if (
-        !reused ||
-        serverExitRetriesUsed > 0 ||
-        !(error instanceof LspError && error.code === "server_exited")
-      )
-        throw error;
-      serverExitRetriesUsed++;
-      reused = false;
-      // 只读恢复也必须绑定原文件版本与实例代次，不能沿用切换后的目标。
-      await validateSource(slot, request, source, generation, signal);
+      ({ generation, reused, softRetriesUsed, serverExitRetriesUsed } =
+        await settleSlotAttemptFailure({
+          slot,
+          request,
+          source,
+          generation,
+          reused,
+          allowSoftRetry: true,
+          allowServerExitRetry: true,
+          softRetriesUsed,
+          serverExitRetriesUsed,
+          error,
+          signal,
+        }));
     }
   }
 }
@@ -283,7 +263,7 @@ export async function runBatchOnSlot(
 ): Promise<BatchSlotRunResult> {
   const { request, serverId, signal } = params;
   const baseReadRequest = buildBatchBaseReadRequest(request);
-  let { generation, source, softRetriesUsed } = await prepareSlotRun(
+  let { generation, source, preReadAligned, softRetriesUsed } = await prepareSlotRun(
     slot,
     baseReadRequest,
     params.expectedGeneration,
@@ -354,43 +334,35 @@ export async function runBatchOnSlot(
         outcomes: outcomesByIndex as LspBatchItemOutcome[],
         meta: {
           serverId,
-          reused: initiallyReused && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
+          reused:
+            initiallyReused &&
+            !preReadAligned &&
+            softRetriesUsed === 0 &&
+            serverExitRetriesUsed === 0,
           batchMode: "shared-open",
         },
         source: { uri: source.uri, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {
-      if (
-        error instanceof LspError &&
-        (error.code === "unsupported_operation" || error.code === "invalid_position") &&
-        slot.getLoadedGeneration() === generation
-      )
-        throw error;
-      // reuse:false 关闭连接时整批已算完但尚未交付，不能像中途仅完成部分项那样禁止重试。
-      const retrySoft =
-        (completedCount === 0 || completedCount === request.items.length) &&
-        canRetrySoft(slot, generation, softRetriesUsed, error);
-      await slot.disconnect("invalidated");
-      signal.throwIfAborted();
-      if (error instanceof Error && error.name === "TimeoutError")
-        throw new LspError("timeout", "Language server request timed out.");
-      if (retrySoft) {
-        generation = await alignSoftGeneration(slot, generation, baseReadRequest, source, signal);
-        softRetriesUsed++;
-        initiallyReused = false;
-        continue;
-      }
-      if (
-        !initiallyReused ||
-        completedCount > 0 ||
-        serverExitRetriesUsed > 0 ||
-        !(error instanceof LspError && error.code === "server_exited")
-      )
-        throw error;
-      serverExitRetriesUsed++;
-      initiallyReused = false;
-      await validateSource(slot, baseReadRequest, source, generation, signal);
+      ({
+        generation,
+        reused: initiallyReused,
+        softRetriesUsed,
+        serverExitRetriesUsed,
+      } = await settleSlotAttemptFailure({
+        slot,
+        request: baseReadRequest,
+        source,
+        generation,
+        reused: initiallyReused,
+        allowSoftRetry: completedCount === 0 || completedCount === request.items.length,
+        allowServerExitRetry: completedCount === 0,
+        softRetriesUsed,
+        serverExitRetriesUsed,
+        error,
+        signal,
+      }));
     }
   }
 }

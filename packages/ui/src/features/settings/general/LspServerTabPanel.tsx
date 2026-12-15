@@ -136,6 +136,37 @@ export function LspServerTabPanel({
                 {optional ? (
                   <LspPackageControls id={id} server={server} settings={settings} />
                 ) : null}
+                {id === "jdtls" &&
+                snapshot?.mavenStatus &&
+                !server.switchedOff &&
+                status === "available" ? (
+                  <p
+                    data-testid="lsp-maven-observability"
+                    className="min-w-0 break-all text-ui-sm text-foreground-subtle"
+                  >
+                    {[
+                      message(`mavenMode.${snapshot.mavenStatus.mode}`),
+                      snapshot.mavenStatus.localRepository
+                        ? intl.formatMessage(
+                            { id: "settings.lsp.mavenRepoLabel" },
+                            { repo: snapshot.mavenStatus.localRepository },
+                          )
+                        : null,
+                      snapshot.mavenStatus.missingCount > 0 &&
+                      snapshot.mavenStatus.missingExamples.length > 0
+                        ? intl.formatMessage(
+                            { id: "settings.lsp.mavenMissingSummary" },
+                            {
+                              count: snapshot.mavenStatus.missingCount,
+                              examples: snapshot.mavenStatus.missingExamples.join(", "),
+                            },
+                          )
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : null}
                 {id === "jdtls" && mavenMissing && !server.switchedOff && status === "available" ? (
                   <div
                     data-testid="lsp-maven-missing-notice"

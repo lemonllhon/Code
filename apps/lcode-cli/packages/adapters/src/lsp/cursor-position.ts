@@ -21,6 +21,37 @@ export const lspBusyError = () =>
 export const lspChangedError = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
 
+export const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymbol"]);
+export const RECOVERABLE_ITEM_CODES = new Set([
+  "unsupported_operation",
+  "invalid_position",
+  "busy",
+  "server_error",
+]);
+const NON_FATAL_REQUEST_CODES = new Set([
+  "unsupported_operation",
+  "invalid_position",
+  "server_error",
+]);
+
+/**
+ * 修复依据：JSON-RPC 正常帧返回的请求级业务错误（server_error / unsupported_operation / invalid_position）
+ * 已在 queryDocument/queryDocumentBatch finally 中完成 didClose 且传输流健康，严禁误杀复用中的热语言服务进程。
+ */
+export function isNonFatalSlotRequestError(
+  error: unknown,
+  hasConnectionFailure: boolean,
+  loadedGeneration: number,
+  generation: number,
+): boolean {
+  return (
+    error instanceof LspError &&
+    NON_FATAL_REQUEST_CODES.has(error.code) &&
+    !hasConnectionFailure &&
+    loadedGeneration === generation
+  );
+}
+
 export function resolveCursorPosition(
   text: string,
   { line, character }: LspQuery["position"],

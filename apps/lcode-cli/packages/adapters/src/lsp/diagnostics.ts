@@ -103,6 +103,9 @@ class Report {
   private readonly reasons = new Set<Reason>();
   private bytes = METADATA_RESERVE;
   private count = 0;
+  private skipped = 0;
+
+  constructor(private readonly offset = 0) {}
 
   private text(value: unknown, limit: number, isLabel = false) {
     if (typeof value !== "string") return malformed();
@@ -118,10 +121,6 @@ class Report {
     if (!Array.isArray(items)) return malformed();
     this.count += items.length;
     for (const raw of items) {
-      if (this.diagnostics.length === MAX_DIAGNOSTICS) {
-        this.reasons.add("location_limit");
-        break;
-      }
       if (!isRecord(raw)) return malformed();
       const { range: span, message, severity = 1, source, code } = ts ? fromTypeScript(raw) : raw;
       if (severity !== 1 && severity !== 2 && severity !== 3 && severity !== 4) return malformed();
@@ -130,8 +129,17 @@ class Report {
       // 此前 diagnostics 仍返回 status: "ok"，误导调用方以为类型检查已通过。
       // 修复依据：命中非项目文件告警时强制标记 workspace_incomplete，使结果降级为 partial 并附带交叉核验提示。
       if (!ts && isJavaNonProjectDiagnostic(raw)) this.reasons.add("workspace_incomplete");
+      const parsedRange = range(span);
+      if (this.skipped < this.offset) {
+        this.skipped++;
+        continue;
+      }
+      if (this.diagnostics.length === MAX_DIAGNOSTICS) {
+        this.reasons.add("location_limit");
+        break;
+      }
       const item: Diagnostic = {
-        range: range(span),
+        range: parsedRange,
         severity,
         message: this.text(message, MAX_MESSAGE),
         ...(source !== undefined ? { source: this.text(source, MAX_LABEL, true) } : {}),
@@ -150,7 +158,7 @@ class Report {
 
   finish(version: number): LspResult {
     const { diagnostics, reasons } = this;
-    const omitted = this.count - diagnostics.length;
+    const omitted = Math.max(0, this.count - (this.skipped + diagnostics.length));
     return {
       operation: "diagnostics",
       version,
@@ -169,9 +177,10 @@ export async function queryDiagnostics(
   uri: string,
   version: number,
   signal: AbortSignal,
+  offset = 0,
 ): Promise<LspResult> {
   signal.throwIfAborted();
-  const report = new Report();
+  const report = new Report(offset);
   const { diagnosticProvider: provider, executeCommandProvider: commands } = caps;
   if (isRecord(provider) || provider === true) {
     const identifier = isRecord(provider) ? provider.identifier : undefined;

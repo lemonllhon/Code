@@ -14,6 +14,7 @@ import {
 import { queryDiagnostics } from "./diagnostics.js";
 import { isDeclarationLocation, queryHierarchy } from "./hierarchy.js";
 import { openInferredProject, withCoverage } from "./inferred-project.js";
+import { maybeRecoverIncompleteJavaSemanticResult } from "./java-incomplete-recovery.js";
 import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
 const INITIALIZE_MS = 15_000;
@@ -211,7 +212,7 @@ export async function executeOpenedQuery(
   deadline: AbortSignal,
 ): Promise<LspResult> {
   const { connection, caps, server, uri, root, version } = session;
-  const { operation } = request;
+  const { operation, offset = 0 } = request;
   const position = source.position ?? request.position;
   if (server.waitForRust && !session.rustWaited) {
     session.rustComplete = await connection.waitForRust(deadline);
@@ -252,9 +253,9 @@ export async function executeOpenedQuery(
     return { ...result, status: "partial", reasons: [...reasons] };
   };
   if (operation === "diagnostics")
-    return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
+    return finish(await queryDiagnostics(connection, caps, uri, version, deadline, offset));
   if (operation === "documentSymbol")
-    return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline));
+    return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline, offset));
   const inferred = needsInferredProject(server, operation);
   if (operation === "workspaceSymbol") {
     if (!request.query)
@@ -266,7 +267,7 @@ export async function executeOpenedQuery(
     if (inferred) await ensureInferredProject(session, source, deadline);
     return finish(
       withCoverage(
-        await queryWorkspaceSymbols(connection, caps, request.query, root, deadline),
+        await queryWorkspaceSymbols(connection, caps, request.query, root, deadline, offset),
         inferred ? session.inferredCoverage : undefined,
       ),
     );
@@ -282,21 +283,26 @@ export async function executeOpenedQuery(
   }
   if (inferred) await ensureInferredProject(session, source, deadline);
   const coverage = inferred ? session.inferredCoverage : undefined;
-  if (!(operation in operations))
-    return finish(
-      withCoverage(
-        await queryHierarchy(
-          connection,
-          caps,
-          { ...request, position },
-          uri,
-          root,
-          deadline,
-          Boolean(server.basedpyright),
-        ),
-        coverage,
-      ),
+  if (!(operation in operations)) {
+    const hierarchyPrimary = await queryHierarchy(
+      connection,
+      caps,
+      { ...request, position },
+      uri,
+      root,
+      deadline,
+      Boolean(server.basedpyright),
     );
+    const recovered = await maybeRecoverIncompleteJavaSemanticResult(
+      session,
+      { ...request, position },
+      source.text,
+      position,
+      hierarchyPrimary,
+      deadline,
+    );
+    return finish(withCoverage(recovered, coverage));
+  }
   const { method, capability } = operations[operation as keyof typeof operations];
   if (caps[capability] !== true && !isRecord(caps[capability]))
     throw new LspError(
@@ -304,14 +310,39 @@ export async function executeOpenedQuery(
       "The selected language server does not support this operation.",
     );
   const params = { textDocument: { uri }, position };
-  const value = await connection.request(
-    method,
-    {
-      ...params,
-      ...(operation === "findReferences" ? { context: { includeDeclaration: true } } : {}),
-    },
-    deadline,
-  );
+  let value: unknown;
+  try {
+    value = await connection.request(
+      method,
+      {
+        ...params,
+        ...(operation === "findReferences" ? { context: { includeDeclaration: true } } : {}),
+      },
+      deadline,
+    );
+  } catch (error) {
+    // 修复依据：当外部依赖缺失导致变量类型未解析时，JDT LS TypeDefinitionHandler 会返回 JSON-RPC -32603 (server_error)；
+    // 降级为结构化 partial 结果（不完整工作区标 workspace_incomplete，其余标 unsupported），避免整个请求或批查崩溃。
+    if (
+      operation === "goToTypeDefinition" &&
+      error instanceof LspError &&
+      error.code === "server_error"
+    ) {
+      const degraded = await finish({
+        operation,
+        status: "partial",
+        locations: [],
+        truncated: false,
+        omitted: 0,
+      });
+      const reasons = new Set(degraded.reasons);
+      if (!reasons.has("workspace_incomplete") && !reasons.has("rust_workspace_incomplete")) {
+        reasons.add("unsupported");
+      }
+      return { ...degraded, status: "partial", reasons: [...reasons] };
+    }
+    throw error;
+  }
   if (server.basedpyright && operation === "goToImplementation" && Array.isArray(value)) {
     // basedpyright 将接口本身也视为可赋值类型，按定义位置排除声明。
     const definition = await connection.request("textDocument/definition", params, deadline);
@@ -320,11 +351,20 @@ export async function executeOpenedQuery(
       Array.isArray(definition) ? definition : definition ? [definition] : [],
     );
     if (!results.canRequest() || results.reasons.has("request_limit"))
-      return results.finish(operation);
+      return results.finish(operation, offset);
     await results.navigation(value, false, undefined, isDeclarationLocation(declarations));
-    return results.finish(operation);
+    return results.finish(operation, offset);
   }
-  return finish(withCoverage(await translateResult(operation, value, root, deadline), coverage));
+  const translated = await translateResult(operation, value, root, deadline, offset);
+  const recovered = await maybeRecoverIncompleteJavaSemanticResult(
+    session,
+    { ...request, position },
+    source.text,
+    position,
+    translated,
+    deadline,
+  );
+  return finish(withCoverage(recovered, coverage));
 }
 
 export async function queryDocument(

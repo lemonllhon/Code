@@ -48,6 +48,8 @@ export interface LspQuery {
   explicitCharacter?: boolean;
   query?: string;
   symbolName?: string;
+  /** 0-based pagination offset for truncated location or diagnostic lists. */
+  offset?: number;
   workspaceRoot: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -55,7 +57,7 @@ export interface LspQuery {
 
 export type LspBatchQueryItem = Pick<
   LspQuery,
-  "operation" | "position" | "explicitCharacter" | "query" | "symbolName"
+  "operation" | "position" | "explicitCharacter" | "query" | "symbolName" | "offset"
 >;
 
 export interface LspBatchQuery {

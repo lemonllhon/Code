@@ -63,41 +63,47 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
     options: LspQueryOptions | undefined,
     run: (manager: UserLspManager, local: LocalQueryOptions) => Promise<T>,
   ): Promise<T> {
-    options?.signal?.throwIfAborted();
-    await refresh();
-    options?.signal?.throwIfAborted();
-    const generation = active();
-    if (!generation) throw unavailable();
-    const revoked = generation.controller.signal;
-    const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
-    let delivery: DeliveryCheck | undefined;
-    let meta: LspQueryExecutionMeta | undefined;
-    try {
-      const result = await run(generation.manager, {
-        ...options,
-        signal,
-        onDelivery: (check) => {
-          delivery = check;
-        },
-        onMeta: (value) => {
-          meta = value;
-        },
-      });
-      // 配置不变并不意味着语义结果仍然有效。最终读盘之后同步裁决，失败不能上报成功统计。
-      signal.throwIfAborted();
+    for (let attempt = 0; ; attempt++) {
+      options?.signal?.throwIfAborted();
       await refresh();
-      signal.throwIfAborted();
-      if (delivery) {
-        if (!delivery.isCurrent()) throw lspChangedError();
-        await delivery.verifySource();
+      options?.signal?.throwIfAborted();
+      const generation = active();
+      if (!generation) throw unavailable();
+      const revoked = generation.controller.signal;
+      const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
+      let delivery: DeliveryCheck | undefined;
+      let meta: LspQueryExecutionMeta | undefined;
+      try {
+        const result = await run(generation.manager, {
+          ...options,
+          signal,
+          onDelivery: (check) => {
+            delivery = check;
+          },
+          onMeta: (value) => {
+            meta = value;
+          },
+        });
+        // 配置不变并不意味着语义结果仍然有效。最终读盘之后同步裁决，失败不能上报成功统计。
         signal.throwIfAborted();
-        if (!delivery.isCurrent()) throw lspChangedError();
+        await refresh();
+        signal.throwIfAborted();
+        if (delivery) {
+          await delivery.verifySource();
+          signal.throwIfAborted();
+          if (!delivery.isCurrent()) {
+            if (attempt === 0 && delivery.canRetrySoft?.() && active() === generation) {
+              continue;
+            }
+            throw lspChangedError();
+          }
+        }
+        if (active() !== generation) throw unavailable();
+        if (meta) options?.onMeta?.(meta);
+        return result;
+      } finally {
+        delivery?.release();
       }
-      if (active() !== generation) throw unavailable();
-      if (meta) options?.onMeta?.(meta);
-      return result;
-    } finally {
-      delivery?.release();
     }
   }
 

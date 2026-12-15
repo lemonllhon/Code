@@ -70,12 +70,24 @@ export function LspDependencySettings({ settings }: { settings: Settings }) {
             data-testid="lsp-runtime-maven-missing"
             className="flex min-w-0 flex-wrap items-center gap-2 text-ui-sm"
           >
-            <p role="status" className="min-w-0 flex-1 text-warning">
+            <p role="status" className="min-w-0 flex-1 break-all text-warning">
               {message(
                 snapshot?.autoFetchDependencies
                   ? "mavenDependenciesMissingWhenAutoFetchOn"
                   : "mavenDependenciesMissing",
               )}
+              {snapshot?.mavenStatus?.localRepository
+                ? ` · ${intl.formatMessage({ id: "settings.lsp.mavenRepoLabel" }, { repo: snapshot.mavenStatus.localRepository })}`
+                : ""}
+              {snapshot?.mavenStatus?.missingExamples?.length
+                ? ` · ${intl.formatMessage(
+                    { id: "settings.lsp.mavenMissingSummary" },
+                    {
+                      count: snapshot.mavenStatus.missingCount,
+                      examples: snapshot.mavenStatus.missingExamples.join(", "),
+                    },
+                  )}`
+                : ""}
             </p>
             {!snapshot?.autoFetchDependencies && supportsAutoFetch ? (
               <Button

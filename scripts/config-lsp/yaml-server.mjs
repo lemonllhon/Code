@@ -33,12 +33,22 @@ function nodeSpan(node, textLength) {
   return [start, end];
 }
 
-function scalarKindAndPreview(node) {
+const MAVEN_PLACEHOLDER_PATTERN = /@([A-Za-z0-9_.-]+)@/gu;
+
+function scalarKindAndPreview(node, rawText, sanitizedText) {
   if (isAlias(node)) return { kind: KIND.Key, type: "alias", preview: `*${node.source}` };
   if (isMap(node)) return { kind: KIND.Object, type: "mapping", preview: `{${node.items.length}}` };
   if (isSeq(node)) return { kind: KIND.Array, type: "sequence", preview: `[${node.items.length}]` };
   if (!isScalar(node)) return { kind: KIND.Field, type: "value", preview: "" };
-  const val = node.value;
+  const [s, e] = rawText ? nodeSpan(node, rawText.length) : [0, 0];
+  const hasMavenToken =
+    rawText && sanitizedText && e > s && rawText.slice(s, e) !== sanitizedText.slice(s, e);
+  const val = hasMavenToken
+    ? rawText
+        .slice(s, e)
+        .trim()
+        .replace(/^(['"])([\s\S]*)\1$/u, "$2")
+    : node.value;
   if (val === null || val === undefined) return { kind: KIND.Null, type: "null", preview: "null" };
   if (typeof val === "boolean")
     return { kind: KIND.Boolean, type: "boolean", preview: String(val) };
@@ -70,7 +80,9 @@ function sequenceItemLabel(item, index) {
 
 function analyzeYaml(text) {
   const lines = createLineIndex(text);
-  const docs = parseAllDocuments(text, {
+  // 兼容 Spring Boot / Maven 资源过滤占位符（如 name: @artifactId@）：等长替换以保持 1:1 UTF-16 行列区间，单侧非法 @ 仍原样报错。
+  const sanitizedText = text.replace(MAVEN_PLACEHOLDER_PATTERN, "_$1_");
+  const docs = parseAllDocuments(sanitizedText, {
     keepSourceTokens: true,
     uniqueKeys: true,
     strict: true,
@@ -125,7 +137,13 @@ function analyzeYaml(text) {
     if (!node || depth > MAX_SYMBOL_DEPTH) return [];
     if (node.anchor) {
       const [s, e] = nodeSpan(node, text.length);
-      recordAnchor(node.anchor, searchAnchorFrom, s, e, scalarKindAndPreview(node));
+      recordAnchor(
+        node.anchor,
+        searchAnchorFrom,
+        s,
+        e,
+        scalarKindAndPreview(node, text, sanitizedText),
+      );
     }
     if (isAlias(node)) {
       const [s, e] = nodeSpan(node, text.length);
@@ -161,7 +179,7 @@ function analyzeYaml(text) {
         const selectionRange = lines.rangeAt(ks, ke);
         const fullRange = lines.rangeAt(ks, fullEnd);
         const meta = pair.value
-          ? scalarKindAndPreview(pair.value)
+          ? scalarKindAndPreview(pair.value, text, sanitizedText)
           : { kind: KIND.Null, type: "null", preview: "null" };
         const children = pair.value ? buildSymbols(pair.value, nextPath, depth + 1, ke) : [];
         const dotted = nextPath.join(".").replace(/\.\[/gu, "[");
@@ -200,7 +218,7 @@ function analyzeYaml(text) {
         const [cs, ce] = nodeSpan(child, text.length);
         const label = sequenceItemLabel(child, idx);
         const nextPath = [...pathParts, `[${idx}]`];
-        const meta = scalarKindAndPreview(child);
+        const meta = scalarKindAndPreview(child, text, sanitizedText);
         const children = buildSymbols(child, nextPath, depth + 1, cs);
         const range = lines.rangeAt(cs, ce);
         hoverNodes.push({

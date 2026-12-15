@@ -12,6 +12,7 @@ import {
   hasCachedDependencyPlugin381,
   hasCachedLifecyclePlugins,
   inspectMavenWorkspaceMissingDeps,
+  inspectMavenWorkspaceStatus,
   isMavenReactorOfflineReady,
   SKIP_DIRS,
 } from "./lspMavenInspect.js";
@@ -25,7 +26,7 @@ import {
   type MavenClassworldsLauncher,
 } from "./lspMavenRuntime.js";
 
-export { hasJavaLspRuntime, inspectMavenWorkspaceMissingDeps };
+export { hasJavaLspRuntime, inspectMavenWorkspaceMissingDeps, inspectMavenWorkspaceStatus };
 
 const manifestLimit = 32;
 const maxManifestDepth = 3;
@@ -326,7 +327,9 @@ export async function prepareMaven(
       if (!(await hasCachedDependencyPlugin381(settings.localRepoDir))) return "ok";
     }
 
-    const isolatedCwd = await mkdtemp(join(tmpdir(), "lcode-mvn-"));
+    const rawTemp = await mkdtemp(join(tmpdir(), "lcode-mvn-"));
+    // macOS 下 tmpdir() 为 /var/folders 软链，经 realpath 对齐 /private/var/folders 以与 JVM user.dir 完全一致。
+    const isolatedCwd = await realpath(rawTemp).catch(() => rawTemp);
     try {
       const goOfflineArgs = [
         ...(offline ? ["-o"] : []),

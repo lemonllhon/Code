@@ -31,6 +31,13 @@ const cursor = z
       .max(128)
       .optional()
       .describe("Symbol search text. Required for workspaceSymbol."),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .describe("0-based item offset to paginate truncated symbols, locations, or diagnostics."),
   })
   .strict();
 
@@ -87,7 +94,14 @@ const LspJsonBaseSchema = cursor
   })
   .refine(validPosition);
 
-const LSP_OPTIONAL_KEYS = ["line", "character", "symbol_name", "query", "compact"] as const;
+const LSP_OPTIONAL_KEYS = [
+  "line",
+  "character",
+  "symbol_name",
+  "query",
+  "offset",
+  "compact",
+] as const;
 
 function normalizeLspCursorRecord(
   record: Record<string, unknown>,

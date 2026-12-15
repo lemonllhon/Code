@@ -83,10 +83,18 @@ export const lspStatusSchema = z.strictObject({
     .max(64),
 });
 
+export const lspMavenStatusSchema = /* @__PURE__ */ z.strictObject({
+  localRepository: path.optional(),
+  mode: z.enum(["m2e", "synthetic"]),
+  missingCount: z.int().nonnegative(),
+  missingExamples: z.array(z.string().min(1).max(160)).max(5),
+});
+
 export const lspSettingsSnapshotSchema = lspStatusSchema.extend({
   autoFetchDependencies: z.boolean().optional(),
   dependencyStatus: z.enum(["checking", "fetching", "ready", "failed"]).optional(),
   mavenDependenciesMissing: z.boolean().optional(),
+  mavenStatus: lspMavenStatusSchema.optional(),
   revision: revision.optional(),
   servers: lspStatusSchema.shape.servers.nullable(),
 });

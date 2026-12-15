@@ -58,6 +58,7 @@ export async function queryDocumentSymbols(
   uri: string,
   root: string,
   signal: AbortSignal,
+  offset = 0,
 ): Promise<LspResult> {
   signal.throwIfAborted();
   if (!supported(caps.documentSymbolProvider))
@@ -71,7 +72,7 @@ export async function queryDocumentSymbols(
     signal,
   );
   const results = new LocationResults(root, signal);
-  if (value === null) return results.finish("documentSymbol");
+  if (value === null) return results.finish("documentSymbol", offset);
   if (!Array.isArray(value)) return malformed();
   const targetFile = await results.resolveFile(uri);
   const targetPath = targetFile?.file_path;
@@ -121,7 +122,7 @@ export async function queryDocumentSymbols(
   }
 
   await walk(value, "", 0);
-  return results.finish("documentSymbol");
+  return results.finish("documentSymbol", offset);
 }
 
 export async function queryWorkspaceSymbols(
@@ -130,6 +131,7 @@ export async function queryWorkspaceSymbols(
   query: string,
   root: string,
   signal: AbortSignal,
+  offset = 0,
 ): Promise<LspResult> {
   signal.throwIfAborted();
   if (!supported(caps.workspaceSymbolProvider))
@@ -139,7 +141,7 @@ export async function queryWorkspaceSymbols(
     );
   const value = await connection.request("workspace/symbol", { query }, signal);
   const results = new LocationResults(root, signal);
-  if (value === null) return results.finish("workspaceSymbol");
+  if (value === null) return results.finish("workspaceSymbol", offset);
   if (!Array.isArray(value)) return malformed();
   for (const item of results.scan(value)) {
     if (!isRecord(item) || typeof item.name !== "string" || !isRecord(item.location))
@@ -159,5 +161,5 @@ export async function queryWorkspaceSymbols(
       ...(kind ? { kind } : {}),
     });
   }
-  return results.finish("workspaceSymbol");
+  return results.finish("workspaceSymbol", offset);
 }

@@ -65,6 +65,7 @@ export async function handleProjectNativeLspCall(params: {
         ...(request?.acceptPositionlessWorkspaceSymbol
           ? { supportsPositionlessWorkspaceSymbol: true }
           : {}),
+        ...(request?.acceptOffset ? { supportsOffset: true } : {}),
       }),
     );
   }

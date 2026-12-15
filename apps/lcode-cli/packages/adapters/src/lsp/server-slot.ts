@@ -270,6 +270,19 @@ export class ServerSlot {
     return () => this.generation === generation && this.changes.revision === revision;
   }
 
+  canSoftRetryDelivery(generation: number) {
+    const revision = this.changes.revision;
+    return () => this.changes.revision === revision && this.isOnlySoftInvalidation(generation);
+  }
+
+  private isOnlySoftInvalidation(since: number) {
+    return (
+      this.generation > since &&
+      this.lastExplicitInvalidationGen <= since &&
+      !this.hasActiveWrites?.(this.root)
+    );
+  }
+
   private isResultStale(expectedGen: number, settledGen: number) {
     return settledGen !== this.generation || this.lastExplicitInvalidationGen > expectedGen;
   }
@@ -280,10 +293,7 @@ export class ServerSlot {
       server,
       trustedRoot,
       getGeneration: () => this.generation,
-      isOnlySoftInvalidation: (since: number) =>
-        this.generation > since &&
-        this.lastExplicitInvalidationGen <= since &&
-        !this.hasActiveWrites?.(root),
+      isOnlySoftInvalidation: (since: number) => this.isOnlySoftInvalidation(since),
       getLoadedGeneration: () => this.loadedGeneration,
       hasConnection: () => Boolean(this.connection),
       hasConnectionFailure: () => Boolean(this.connection?.failure),

@@ -1413,9 +1413,9 @@
     "packages/lcode-cua/package.json": "959c5ac1b930f887c72cb43daba0c0e64363709b75972d2a78e0aaea0cf338a5",
     "packages/lcode-server-cli/package.json": "9d824802017245a14e355315d5e659a572e7a94fcd540ca9437c189df8614b85",
     "packages/model-option-map/package.json": "a9f720efdb353f556d01ea866bb15ac0201c155fb305a4246e6a323384770aba",
-    "packages/provider-node/bundled-oauth/lemon-codex/index.mjs": "3e291f0c268f28e4cfbd50d0ea0dc05352af11e7aa77fd408d2870f6e8bb08c0",
+    "packages/provider-node/bundled-oauth/lemon-codex/index.mjs": "624482d42797aa294d5dde4338b56c61c3b27ffe39e39021d8ca2de0da2269d8",
     "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json": "f70b3dcf12cf74f1e7b71e6b71ca60eb934e55b45daf908e97f1354d043d5893",
-    "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs": "3c8d7802336820a8ae028e91015ff3b1e751a659dad0a2db861fe391bf591579",
+    "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs": "6ca7135f0886d9dd6411199b6a1b08c558a02513dd25d97d8e7f5a5fb59116bd",
     "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs": "5abb9521750ca188a7f90319286befaa8fc00f5686c3e8b66c975c02d61da11e",
     "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs": "f45696e9e321a61e094a6afa4e18541a31b0de8b45f903617636e0a36bcae14b",
     "packages/provider-node/bundled-oauth/lemon-codex/LICENSE": "5d574888d41dd9fe61412489c3c7bfbd78d7fb254fa6ff1298c62c40d15ae874",
@@ -1536,7 +1536,7 @@
     "packages/provider-node/src/provider-auth/plugins/vendor-remaining-providers-patch.mjs": "36632345e096891ca693ba8da1efbfe2e6512cb4b56132998ca4a1efdcbdc6c5",
     "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs": "50b901d64cfd53a4d149c875b65235b5ba86de8dbf1a119b2d747363a78cf3c3",
     "packages/provider-node/src/provider-auth/plugins/vendor-workbuddy-carryover-patch.mjs": "893f050c3421e4f944c49e564ba80a8250d01ee3fe652c6fc117fb53bb51380e",
-    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2",
+    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318",
     "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": "28fd1985d542c2f450f246a5d25b0ceade0568f21919d6fc0dce0bd499f7d0f2",
     "packages/provider-node/src/provider-auth/vendor/agy-cli/account.mjs.source": "9c527d3633776a8d1408fb4d682e8ba4dba67fcc9cd329df684d0f75c088c36a",
     "packages/provider-node/src/provider-auth/vendor/agy-cli/array-items.mjs.source": "3011ff536942008a83c290c33cda9f9fcb18c2db90cb7de810d7bd816e0aa563",
@@ -29395,7 +29395,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -29729,7 +29729,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -29758,7 +29758,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -29783,7 +29783,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -29823,7 +29823,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30127,7 +30127,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30161,7 +30161,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30191,7 +30191,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30225,7 +30225,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30255,7 +30255,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30285,7 +30285,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30472,7 +30472,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30541,7 +30541,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -30685,7 +30685,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -31181,7 +31181,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -31530,7 +31530,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -31637,7 +31637,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -31883,7 +31883,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -32359,7 +32359,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "b38e9236416ed0c62cbc8f42d1868efcb505607ed7f27fd915b41b9e53678fe2"
+          "sha256": "c2260b7d5f0d3389f5cec297889542d7fd223f45689b9781ae7a2fafdb739318"
         }
       ]
     },
@@ -32380,11 +32380,11 @@
       "files": [
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/index.mjs",
-          "sha256": "3e291f0c268f28e4cfbd50d0ea0dc05352af11e7aa77fd408d2870f6e8bb08c0"
+          "sha256": "624482d42797aa294d5dde4338b56c61c3b27ffe39e39021d8ca2de0da2269d8"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs",
-          "sha256": "3c8d7802336820a8ae028e91015ff3b1e751a659dad0a2db861fe391bf591579"
+          "sha256": "6ca7135f0886d9dd6411199b6a1b08c558a02513dd25d97d8e7f5a5fb59116bd"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs",

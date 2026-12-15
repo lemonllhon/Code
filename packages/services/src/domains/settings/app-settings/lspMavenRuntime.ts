@@ -46,7 +46,7 @@ export function readEnvVar(env: NodeJS.ProcessEnv, name: string): string | undef
   return undefined;
 }
 
-async function safeExternalRealpath(
+export async function safeExternalRealpath(
   root: string,
   candidate: string | undefined,
 ): Promise<string | undefined> {
@@ -111,10 +111,13 @@ async function collectWellKnownJdkBases(env: NodeJS.ProcessEnv): Promise<string[
     ]) {
       for (const bundle of await listChildDirs(vmDir)) bases.push(join(bundle, "Contents", "Home"));
     }
-    bases.push("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home");
-    bases.push("/usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home");
+    for (const formula of ["openjdk", "openjdk@25", "openjdk@21"]) {
+      bases.push(`/opt/homebrew/opt/${formula}/libexec/openjdk.jdk/Contents/Home`);
+      bases.push(`/usr/local/opt/${formula}/libexec/openjdk.jdk/Contents/Home`);
+    }
   } else {
     bases.push(...(await listChildDirs("/usr/lib/jvm")));
+    bases.push("/home/linuxbrew/.linuxbrew/opt/openjdk/libexec");
   }
   return bases;
 }
@@ -160,10 +163,14 @@ export async function resolveExternalJdk21(
   packsRoot: string,
   env: NodeJS.ProcessEnv,
 ): Promise<VerifiedJdk | undefined> {
+  const javaExe = process.platform === "win32" ? "java.exe" : "java";
   const candidates: Array<string | undefined> = [readEnvVar(env, "JAVA_HOME")];
   for (const dir of (readEnvVar(env, "PATH") ?? "").split(delimiter)) {
     const trimmed = dir.trim();
-    if (trimmed && isAbsolute(trimmed)) candidates.push(dirname(trimmed));
+    if (!trimmed || !isAbsolute(trimmed)) continue;
+    const realJava = await safeExternalRealpath(root, join(trimmed, javaExe));
+    if (realJava) candidates.push(dirname(dirname(realJava)));
+    candidates.push(dirname(trimmed));
   }
   candidates.push(...(await collectWellKnownJdkBases(env)));
   const managedJdk = join(packsRoot, "runtimes", "jdk");
@@ -255,7 +262,7 @@ export async function resolveSystemMavenLauncher(
   const homes: string[] = [];
   for (const key of ["M2_HOME", "MAVEN_HOME"]) {
     const val = readEnvVar(env, key);
-    if (val && isAbsolute(val)) homes.push(val, join(val, "mvn"));
+    if (val && isAbsolute(val)) homes.push(val, join(val, "mvn"), join(val, "libexec"));
   }
   const binNames = process.platform === "win32" ? ["mvn.cmd", "mvn.bat", "mvn"] : ["mvn"];
   for (const dir of (readEnvVar(env, "PATH") ?? "").split(delimiter)) {
@@ -270,7 +277,8 @@ export async function resolveSystemMavenLauncher(
           () => false,
         ))
       ) {
-        homes.push(dirname(dirname(resolvedBin)));
+        const base = dirname(dirname(resolvedBin));
+        homes.push(base, join(base, "libexec"));
       }
     }
   }

@@ -37,6 +37,7 @@ export const lspQuerySchema = /* @__PURE__ */ (() =>
       explicitCharacter: z.boolean().optional(),
       query: z.string().min(1).max(128).optional(),
       symbolName: z.string().min(1).max(256).optional(),
+      offset: z.int().nonnegative().max(10000).optional(),
     })
     .refine(
       (req) => !req.acceptPositionlessWorkspaceSymbol || req.operation === "workspaceSymbol",
@@ -46,8 +47,12 @@ export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
     .strictObject({
       negotiate: z.literal(true).optional(),
       acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+      acceptOffset: z.literal(true).optional(),
     })
-    .refine((req) => !req.acceptPositionlessWorkspaceSymbol || req.negotiate === true))();
+    .refine(
+      (req) =>
+        (!req.acceptPositionlessWorkspaceSymbol && !req.acceptOffset) || req.negotiate === true,
+    ))();
 export type LspCapabilitiesRequest = z.infer<typeof lspCapabilitiesRequestSchema>;
 // 客户端解析目标 capabilities 采用非严格对象，确保未来版本新增能力布尔位时旧客户端不会因未知键整体隐藏 LSP。
 export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
@@ -57,6 +62,7 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
     supportsBatch: z.boolean().optional(),
     supportsExplicitCharacter: z.boolean().optional(),
     supportsPositionlessWorkspaceSymbol: z.boolean().optional(),
+    supportsOffset: z.boolean().optional(),
   }))();
 export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -65,6 +71,7 @@ export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
     explicitCharacter: z.boolean().optional(),
     query: z.string().min(1).max(128).optional(),
     symbolName: z.string().min(1).max(256).optional(),
+    offset: z.int().nonnegative().max(10000).optional(),
   }))();
 export const lspBatchQuerySchema = /* @__PURE__ */ (() =>
   z
@@ -179,7 +186,14 @@ export const lspBatchItemOutcomeSchema = /* @__PURE__ */ (() =>
     z.strictObject({ ok: z.literal(true), result: lspResultSchema }),
     z.strictObject({
       ok: z.literal(false),
-      code: z.enum(["unsupported_operation", "invalid_position", "unavailable", "timeout", "busy"]),
+      code: z.enum([
+        "unsupported_operation",
+        "invalid_position",
+        "unavailable",
+        "timeout",
+        "busy",
+        "server_error",
+      ]),
     }),
   ]))();
 export const lspBatchResultSchema = /* @__PURE__ */ (() =>
@@ -200,6 +214,7 @@ export const lspToolResultSchema = /* @__PURE__ */ (() =>
               "unavailable",
               "timeout",
               "busy",
+              "server_error",
             ]),
           }),
         ]),

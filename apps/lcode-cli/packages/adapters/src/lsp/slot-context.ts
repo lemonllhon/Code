@@ -170,6 +170,7 @@ export function flightKey(request: LspQuery): string {
     request.explicitCharacter ?? null,
     request.query,
     request.symbolName,
+    request.offset ?? 0,
   ]);
 }
 
@@ -327,17 +328,17 @@ export async function prepareSlotRun(
     signal,
   );
   const source = await readSource(request, signal, slot.trustedRoot);
-  let softRetriesUsed = 0;
+  let preReadAligned = false;
   if (slot.isOnlySoftInvalidation(generation)) {
     generation = await alignSoftGeneration(slot, generation, request, source, signal, {
       disconnectFirst: slot.hasConnection(),
     });
-    softRetriesUsed++;
+    preReadAligned = true;
   }
   if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
     await slot.disconnect("invalidated");
   }
-  return { generation, source, softRetriesUsed };
+  return { generation, source, preReadAligned, softRetriesUsed: 0 };
 }
 
 export async function validateSource(

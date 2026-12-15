@@ -20,7 +20,7 @@ import {
 import type { ISettingService } from "./setting.js";
 import { prepareCargo } from "./lspCargo.js";
 import { autoFetch, createLspDependencies } from "./lspDependencies.js";
-import { hasJavaLspRuntime, inspectMavenWorkspaceMissingDeps, prepareMaven } from "./lspMaven.js";
+import { hasJavaLspRuntime, inspectMavenWorkspaceStatus, prepareMaven } from "./lspMaven.js";
 import {
   installLspPackage,
   managedPack,
@@ -224,15 +224,17 @@ export function createLspSettings(
         automaticJava(config) &&
         servers?.some((s) => s.id === "jdtls" && s.status === "available"),
       );
-      const mavenDependenciesMissing = jdtlsReady
-        ? await inspectMavenWorkspaceMissingDeps(root).catch(() => false)
-        : false;
+      const mavenStatus = jdtlsReady
+        ? await inspectMavenWorkspaceStatus(root).catch(() => undefined)
+        : undefined;
+      const mavenDependenciesMissing = Boolean(mavenStatus && mavenStatus.missingCount > 0);
       return {
         root,
         trusted,
         autoFetchDependencies,
         ...(dependencyStatus ? { dependencyStatus } : {}),
         ...(mavenDependenciesMissing ? { mavenDependenciesMissing: true } : {}),
+        ...(mavenStatus ? { mavenStatus } : {}),
         enabled: config.enabled,
         source,
         ...(source === "explicit" ? { revision: serverRevision(config) } : {}),

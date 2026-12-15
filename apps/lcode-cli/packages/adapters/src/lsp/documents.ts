@@ -206,12 +206,13 @@ export async function translateResult(
   value: unknown,
   root: string,
   signal: AbortSignal,
+  offset = 0,
 ): Promise<LspResult> {
   signal.throwIfAborted();
   if (operation === "hover") return hoverResult(value);
   const results = new LocationResults(root, signal);
   await results.navigation(value, operation === "findReferences");
-  return results.finish(operation);
+  return results.finish(operation, offset);
 }
 
 type Location = NonNullable<LspResult["locations"]>[number];
@@ -296,7 +297,7 @@ export class LocationResults {
     }
   }
 
-  finish(operation: LspQuery["operation"]): LspResult {
+  finish(operation: LspQuery["operation"], offset = 0): LspResult {
     this.signal.throwIfAborted();
     const { unique, reasons } = this;
     const ordered = [...unique.values()].sort(
@@ -309,9 +310,11 @@ export class LocationResults {
         (a.name ?? "").localeCompare(b.name ?? "") ||
         (a.kind ?? "").localeCompare(b.kind ?? ""),
     );
+    const start = offset > 0 ? Math.min(offset, ordered.length) : 0;
     const locations: typeof ordered = [];
     let bytes = METADATA_RESERVE;
-    for (const location of ordered) {
+    for (let i = start; i < ordered.length; i++) {
+      const location = ordered[i]!;
       if (locations.length >= MAX_LOCATIONS) {
         reasons.add("location_limit");
         break;
@@ -323,7 +326,7 @@ export class LocationResults {
       }
       locations.push(location);
     }
-    const omitted = ordered.length - locations.length;
+    const omitted = Math.max(0, ordered.length - (start + locations.length));
     return {
       operation,
       status: reasons.size ? "partial" : locations.length ? "ok" : "empty",

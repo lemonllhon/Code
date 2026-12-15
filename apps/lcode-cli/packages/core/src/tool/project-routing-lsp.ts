@@ -180,7 +180,11 @@ export function createRoutedLspTarget(params: {
     };
   };
 
-  const wireItem = (item: LspBatchQueryItem, legacy?: LegacyCursor) => ({
+  const wireItem = (
+    item: LspBatchQueryItem,
+    legacy?: LegacyCursor,
+    forwardOffset = false,
+  ) => ({
     operation: item.operation,
     position: legacy?.position ?? item.position,
     ...(!legacy && item.explicitCharacter !== undefined
@@ -191,7 +195,36 @@ export function createRoutedLspTarget(params: {
     ...(item.symbolName && legacy?.snapshotHash === undefined
       ? { symbolName: item.symbolName }
       : {}),
+    ...(forwardOffset && item.offset ? { offset: item.offset } : {}),
   });
+
+  let supportsOffset: boolean | undefined;
+  const ensureOffsetCapability = async (signal?: AbortSignal): Promise<boolean> => {
+    if (!targetState.supportsExplicitCharacter) return false;
+    if (supportsOffset !== undefined) return supportsOffset;
+    try {
+      const raw = await invoke("lsp", "capabilities", [{ negotiate: true, acceptOffset: true }], signal);
+      signal?.throwIfAborted();
+      supportsOffset = lspCapabilitiesSchema.parse(raw).supportsOffset === true;
+    } catch {
+      signal?.throwIfAborted();
+      supportsOffset = false;
+    }
+    return supportsOffset;
+  };
+
+  const applyLocalOffsetFallback = (res: LspResult, offset?: number): LspResult => {
+    if (!offset || offset <= 0) return res;
+    if (res.diagnostics) {
+      const sliced = res.diagnostics.slice(offset);
+      return { ...res, diagnostics: sliced, status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty" };
+    }
+    if (res.locations) {
+      const sliced = res.locations.slice(offset);
+      return { ...res, locations: sliced, status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty" };
+    }
+    return res;
+  };
 
   const targetState: RoutedLspTarget = {
     supportsLspBatch: false,
@@ -212,8 +245,9 @@ export function createRoutedLspTarget(params: {
           Boolean(req.includeSourceHash) ||
           /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(req.filePath);
         const needWireHash = revisionedByCallerOrLang || expectedSourceHash !== undefined;
+        const forwardOffset = req.offset ? await ensureOffsetCapability(opts?.signal) : false;
         const payload = {
-          ...wireItem(req, legacy),
+          ...wireItem(req, legacy, forwardOffset),
           ...(acceptSymbols ? acceptPositionless : {}),
           filePath: req.filePath,
           ...(needWireHash ? { includeSourceHash: true as const } : {}),
@@ -225,7 +259,8 @@ export function createRoutedLspTarget(params: {
         if (expectedSourceHash !== undefined && parsed.data.sourceHash !== expectedSourceHash) {
           throw lspSourceChanged();
         }
-        return stripUnsolicitedSourceHash(parsed.data, revisionedByCallerOrLang);
+        const stripped = stripUnsolicitedSourceHash(parsed.data, revisionedByCallerOrLang);
+        return forwardOffset ? stripped : applyLocalOffsetFallback(stripped, req.offset);
       },
       async queryBatch({ filePath, includeSourceHash, items }, opts) {
         let snapshotPromise: Promise<LegacySourceSnapshot> | undefined;
@@ -243,16 +278,18 @@ export function createRoutedLspTarget(params: {
         const wireItems: Array<ReturnType<typeof wireItem>> = [];
         const wireToOriginalIndex: number[] = [];
 
+        const anyOffset = items.some((item) => Boolean(item.offset));
+        const forwardOffset = anyOffset ? await ensureOffsetCapability(opts?.signal) : false;
         for (let index = 0; index < items.length; index++) {
           const item = items[index]!;
           if (supportsExplicitCharacter) {
-            wireItems.push(wireItem(item));
+            wireItems.push(wireItem(item, undefined, forwardOffset));
             wireToOriginalIndex.push(index);
             continue;
           }
           try {
             const legacy = await disambiguateLegacyItem(filePath, item, getSnapshot, opts?.signal);
-            wireItems.push(wireItem(item, legacy));
+            wireItems.push(wireItem(item, legacy, forwardOffset));
             wireToOriginalIndex.push(index);
           } catch (error) {
             opts?.signal?.throwIfAborted();
@@ -291,9 +328,16 @@ export function createRoutedLspTarget(params: {
               ) {
                 throw lspSourceChanged();
               }
-              outcomes[wireToOriginalIndex[i]!] = {
+              const origIdx = wireToOriginalIndex[i]!;
+              const stripped = stripUnsolicitedSourceHash(
+                itemOutcome.result,
+                Boolean(includeSourceHash),
+              );
+              outcomes[origIdx] = {
                 ok: true,
-                result: stripUnsolicitedSourceHash(itemOutcome.result, Boolean(includeSourceHash)),
+                result: forwardOffset
+                  ? stripped
+                  : applyLocalOffsetFallback(stripped, items[origIdx]?.offset),
               };
             } else {
               outcomes[wireToOriginalIndex[i]!] = itemOutcome;
@@ -322,6 +366,7 @@ export function createRoutedLspTarget(params: {
         const result = lspCapabilitiesSchema.parse(rawCaps);
         supportsPositionless =
           args === extended && result.supportsPositionlessWorkspaceSymbol === true;
+        supportsOffset = undefined;
         targetState.supportsLspBatch = result.supportsBatch === true;
         // 6.4.6 无参也宣告列标志，但 6.4.4 中继会拒绝该字段。只有带参协商通过才能证明整条路由支持。
         targetState.supportsExplicitCharacter =

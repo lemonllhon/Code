@@ -64,8 +64,11 @@ async function discoverGlobalMavenSettings(env: NodeJS.ProcessEnv): Promise<stri
   for (const key of ["M2_HOME", "MAVEN_HOME"]) {
     const value = envVariable(env, key);
     if (value && isAbsolute(value)) {
-      candidates.push(join(value, "conf", "settings.xml"));
-      candidates.push(join(value, "mvn", "conf", "settings.xml"));
+      candidates.push(
+        join(value, "conf", "settings.xml"),
+        join(value, "mvn", "conf", "settings.xml"),
+        join(value, "libexec", "conf", "settings.xml"),
+      );
     }
   }
   const pathRaw = envVariable(env, "PATH") ?? "";
@@ -78,7 +81,11 @@ async function discoverGlobalMavenSettings(env: NodeJS.ProcessEnv): Promise<stri
       try {
         const canonicalBin = await realpath(binPath);
         if ((await stat(canonicalBin)).isFile()) {
-          candidates.push(join(dirname(dirname(canonicalBin)), "conf", "settings.xml"));
+          const base = dirname(dirname(canonicalBin));
+          candidates.push(
+            join(base, "conf", "settings.xml"),
+            join(base, "libexec", "conf", "settings.xml"),
+          );
         }
       } catch {
         continue;
@@ -280,7 +287,8 @@ export async function prepareJavaLaunch(params: {
   env: NodeJS.ProcessEnv;
   totalMemoryBytes?: number;
 }) {
-  const cwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
+  const rawCwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
+  const cwd = await realpath(rawCwd).catch(() => rawCwd);
   const cacheRoot = join(params.packsRoot, "java", ".cache");
   let persistent: Awaited<ReturnType<typeof acquirePersistentJavaDataDir>>;
   let cleaned = false;

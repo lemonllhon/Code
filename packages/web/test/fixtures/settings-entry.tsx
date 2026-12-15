@@ -220,11 +220,30 @@ if (lsp) {
         !switchedOff.has("jdtls") &&
         installed.has("jdtls") &&
         sdk.has("jdtls");
+      const showMavenObservability =
+        params.has("mavenMissing") &&
+        enabled &&
+        trusted &&
+        !switchedOff.has("jdtls") &&
+        installed.has("jdtls") &&
+        sdk.has("jdtls");
       return {
         ...base,
         source: "automatic",
         dependencyStatus: livePrimaryDependencyStatus,
         ...(showMavenMissing ? { mavenDependenciesMissing: true } : {}),
+        ...(showMavenObservability
+          ? {
+              mavenStatus: {
+                localRepository: "/fixture/m2/repository",
+                mode: showMavenMissing ? ("synthetic" as const) : ("m2e" as const),
+                missingCount: showMavenMissing ? 3 : 0,
+                missingExamples: showMavenMissing
+                  ? ["org.springframework.boot:spring-boot-starter-web", "org.slf4j:slf4j-api"]
+                  : [],
+              },
+            }
+          : {}),
         servers: [
           ...builtIn.map((id) =>
             status(

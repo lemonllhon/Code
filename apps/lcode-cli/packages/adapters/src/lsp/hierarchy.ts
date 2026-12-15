@@ -85,7 +85,7 @@ export async function queryHierarchy(
   basedpyright = false,
 ): Promise<LspResult> {
   signal.throwIfAborted();
-  const { operation, position } = request;
+  const { operation, position, offset = 0 } = request;
   const params = { textDocument: { uri }, position };
   const results = new LocationResults(root, signal);
   if (operation === "impact") {
@@ -112,13 +112,13 @@ export async function queryHierarchy(
           Array.isArray(definition) ? definition : definition ? [definition] : [],
         );
         if (!results.canRequest() || results.reasons.has("request_limit")) {
-          return results.finish(operation);
+          return results.finish(operation, offset);
         }
         exclude = isDeclarationLocation(declarations);
       }
       await results.navigation(implementations, false, "implementation", exclude);
     }
-    return results.finish(operation);
+    return results.finish(operation, offset);
   }
 
   const { field, relation } = direction(operation);
@@ -146,5 +146,5 @@ export async function queryHierarchy(
       if (location) results.add({ ...location, relation });
     }
   }
-  return results.finish(operation);
+  return results.finish(operation, offset);
 }

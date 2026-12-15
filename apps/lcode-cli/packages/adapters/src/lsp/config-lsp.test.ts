@@ -192,6 +192,49 @@ test("built-in YAML and XML language servers support symbols, diagnostics, hover
   assert.equal(badYamlDiag.status, "ok");
   assert.ok((badYamlDiag.diagnostics?.length ?? 0) >= 1);
 
+  // Spring Boot / Maven @...@ resource-filtering placeholders produce 0 false errors and keep raw hover preview
+  const mavenYaml = join(root, "application-maven.yaml");
+  await writeFile(
+    mavenYaml,
+    [
+      "spring:",
+      "  application:",
+      "    name: @artifactId@ # from pom.xml",
+      "  profiles:",
+      "    active: @environment.active@",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const mavenYamlDiag = await manager.query({
+    workspaceRoot: root,
+    filePath: mavenYaml,
+    operation: "diagnostics",
+    position: { line: 0, character: 0 },
+  });
+  assert.equal(mavenYamlDiag.status, "empty");
+
+  const mavenYamlHover = await manager.query({
+    workspaceRoot: root,
+    filePath: mavenYaml,
+    operation: "hover",
+    position: { line: 2, character: 5 },
+  });
+  assert.equal(mavenYamlHover.status, "ok");
+  assert.match(mavenYamlHover.hover?.text ?? "", /@artifactId@/);
+
+  // Negative control: unclosed leading @ token must still report a YAML parse error
+  const unclosedAtYaml = join(root, "unclosed-at.yaml");
+  await writeFile(unclosedAtYaml, "spring:\n  name: @unclosed_token\n", "utf8");
+  const unclosedAtDiag = await manager.query({
+    workspaceRoot: root,
+    filePath: unclosedAtYaml,
+    operation: "diagnostics",
+    position: { line: 0, character: 0 },
+  });
+  assert.equal(unclosedAtDiag.status, "ok");
+  assert.ok((unclosedAtDiag.diagnostics?.length ?? 0) >= 1);
+
   // 2. XML / Maven POM documentSymbol, cross-POM ${property} definition/references/hover, <module> jump, MyBatis resultMap jump, diagnostics
   const pomSyms = await manager.query({
     workspaceRoot: root,

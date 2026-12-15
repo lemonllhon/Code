@@ -91,7 +91,7 @@ export class LanguageConnection {
     private readonly serverId: string,
     readonly bundledTypeScript: boolean,
     private readonly rustStatusEnabled: boolean,
-    javaStatusEnabled: boolean,
+    private readonly javaStatusEnabled: boolean,
     private readonly allowUnversionedPushDiagnostics: boolean,
     private readonly settings?: InstalledLspServer["settings"],
     initializationOptions?: Record<string, unknown>,
@@ -245,10 +245,12 @@ export class LanguageConnection {
     }
     const hasResult = "result" in value;
     const hasError = "error" in value;
+    // 修复依据：Eclipse LSP4J 的 Gson 默认不序列化 null 字段，当 goToTypeDefinition 等返回 null 时发出 {"jsonrpc":"2.0","id":N}；
+    // 仅当同时携带 result 与 error 或 error 结构非法时判为协议帧损坏，合法省略的 result 按 null 交付。
     if (
       typeof id !== "number" ||
       !Number.isSafeInteger(id) ||
-      hasResult === hasError ||
+      (hasResult && hasError) ||
       (hasError &&
         (!isRecord(value.error) ||
           !Number.isSafeInteger(value.error.code) ||
@@ -258,9 +260,9 @@ export class LanguageConnection {
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
-    if ("error" in value)
+    if (hasError)
       pending.reject(new LspError("server_error", "The language server rejected the request."));
-    else pending.resolve(value.result);
+    else pending.resolve(hasResult ? value.result : null);
   }
 
   private write(payload: unknown) {
@@ -296,7 +298,11 @@ export class LanguageConnection {
           doc.version,
           this.allowUnversionedPushDiagnostics,
         );
-      else if (!this.bundledTypeScript || this.analysis.uri === doc.uri) throw protocolError();
+      else if (
+        (!this.bundledTypeScript && !this.javaStatusEnabled) ||
+        this.analysis.uri === doc.uri
+      )
+        throw protocolError();
     } else if (method === "textDocument/didClose") {
       const doc = isRecord(params) && params.textDocument;
       if (!isRecord(doc) || typeof doc.uri !== "string") throw protocolError();

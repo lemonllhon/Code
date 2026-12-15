@@ -14,17 +14,40 @@ import {
 } from "@lcode/shared";
 import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
+import {
+  buildDegradedPrimaryResult,
+  fitResults,
+  formatLspResult,
+  LSP_MODEL_BYTES,
+  LSP_RESULT_BYTES,
+} from "./lsp-format.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
-const modelBytes = 20 * 1024;
-const resultBytes = 64 * 1024;
 const suggestions: Record<string, string> = {
   invalid_position: "Read the file again and check the 1-based UTF-16 position.",
   source_changed: "Read the updated file before querying again.",
   permission_denied: "Stop and check access to this workspace.",
   unavailable: "Use Outline, Grep or Read on the same project member.",
   unsupported_operation: "Use Outline or Grep on this member to find candidates.",
+  server_error: "The language server failed on this symbol; check sibling results or fall back to Outline/Grep.",
 };
+
+type BatchItemErrorCode =
+  | "unsupported_operation"
+  | "invalid_position"
+  | "busy"
+  | "timeout"
+  | "server_error";
+
+function isIsolatableItemError(code: unknown): code is BatchItemErrorCode {
+  return (
+    code === "unsupported_operation" ||
+    code === "invalid_position" ||
+    code === "busy" ||
+    code === "timeout" ||
+    code === "server_error"
+  );
+}
 
 const lspHandler: ToolHandler = async (input, context) => {
   const params = LspInputSchema.parse(input);
@@ -62,10 +85,9 @@ const lspHandler: ToolHandler = async (input, context) => {
       if (
         !result.success ||
         result.data.operation !== expectedOperation ||
-        Buffer.byteLength(JSON.stringify(result.data)) > resultBytes
+        Buffer.byteLength(JSON.stringify(result.data)) > LSP_RESULT_BYTES
       )
         throw Object.assign(new Error(), { code: "malformed_response" });
-      // 旧目标没有摘要，仍可独立查询，但不能把多份未知版本组合成一个快照。
       if (requireHash && !result.data.sourceHash)
         throw Object.assign(new Error(), { code: "unavailable" });
       if (currentHash && result.data.sourceHash !== currentHash)
@@ -89,12 +111,14 @@ const lspHandler: ToolHandler = async (input, context) => {
         const line = item.line ?? 1;
         const explicitCharacter = item.character !== undefined;
         const character = item.character ?? 1;
+        const offset = item.offset ?? 0;
         const key = JSON.stringify([
           item.operation,
           line,
           explicitCharacter ? character : null,
           item.symbol_name ?? "",
           item.query ?? "",
+          offset,
         ]);
         let idx = indexByKey.get(key);
         if (idx === undefined) {
@@ -108,6 +132,7 @@ const lspHandler: ToolHandler = async (input, context) => {
             ...(!isCursorFree(item.operation) && item.symbol_name ? { explicitCharacter } : {}),
             ...(item.query ? { query: item.query } : {}),
             ...(item.symbol_name ? { symbolName: item.symbol_name } : {}),
+            ...(offset > 0 ? { offset } : {}),
           });
         }
         requestIndices.push(idx);
@@ -137,22 +162,22 @@ const lspHandler: ToolHandler = async (input, context) => {
           resolved.push(validated.data);
         } else {
           const code = outcome.code;
-          if (
-            i === 0 ||
-            (code !== "unsupported_operation" &&
-              code !== "invalid_position" &&
-              code !== "busy" &&
-              code !== "timeout")
-          )
+          if (!isIsolatableItemError(code) || (i === 0 && code === "invalid_position")) {
             throw Object.assign(new Error(), { code });
+          }
           resolved.push({ operation: op, error: code });
         }
       }
-      const primaryResolved = resolved[requestIndices[0]!]!;
-      if ("error" in primaryResolved)
-        throw Object.assign(new Error(), { code: primaryResolved.error });
-      first = primaryResolved;
       extra = requestIndices.slice(1).map((idx) => resolved[idx]!);
+      const primaryResolved = resolved[requestIndices[0]!]!;
+      if ("error" in primaryResolved) {
+        const degraded =
+          extra.some((item) => !("error" in item)) && buildDegradedPrimaryResult(params.operation);
+        if (!degraded) throw Object.assign(new Error(), { code: primaryResolved.error });
+        first = degraded;
+      } else {
+        first = primaryResolved;
+      }
     } else {
       batchMode = additional_queries.length > 0 ? "sequential" : "single";
       const seen = new Map<string, LspResult>();
@@ -163,7 +188,11 @@ const lspHandler: ToolHandler = async (input, context) => {
         character: rawCharacter,
         symbol_name,
         query: symbolQuery,
-      }: Pick<typeof params, "operation" | "line" | "character" | "symbol_name" | "query">) => {
+        offset = 0,
+      }: Pick<
+        typeof params,
+        "operation" | "line" | "character" | "symbol_name" | "query" | "offset"
+      >) => {
         signal.throwIfAborted();
         const explicitCharacter = rawCharacter !== undefined;
         const character = rawCharacter ?? 1;
@@ -173,6 +202,7 @@ const lspHandler: ToolHandler = async (input, context) => {
           explicitCharacter ? character : null,
           symbol_name ?? "",
           symbolQuery ?? "",
+          offset,
         ]);
         const cached = seen.get(key);
         if (cached) return cached;
@@ -184,6 +214,7 @@ const lspHandler: ToolHandler = async (input, context) => {
             ...(!isCursorFree(operation) && symbol_name ? { explicitCharacter } : {}),
             ...(symbolQuery ? { query: symbolQuery } : {}),
             ...(symbol_name ? { symbolName: symbol_name } : {}),
+            ...(offset > 0 ? { offset } : {}),
             workspaceRoot,
             workspaceIdentity,
             remoteSessionId,
@@ -204,28 +235,45 @@ const lspHandler: ToolHandler = async (input, context) => {
         seen.set(key, validated.data);
         return validated.data;
       };
-      first = await query(params);
+      let primaryErrorCode: BatchItemErrorCode | undefined;
+      let resolvedFirst: LspResult | undefined;
+      try {
+        resolvedFirst = await query(params);
+      } catch (error) {
+        signal.throwIfAborted();
+        const code = (error as { code?: unknown })?.code;
+        if (
+          additional_queries.length === 0 ||
+          !isIsolatableItemError(code) ||
+          code === "invalid_position"
+        ) {
+          throw error;
+        }
+        primaryErrorCode = code;
+      }
       for (const next of additional_queries) {
         try {
           extra.push(await query(next));
         } catch (error) {
           signal.throwIfAborted();
           const code = (error as { code?: unknown })?.code;
-          if (
-            code !== "unsupported_operation" &&
-            code !== "invalid_position" &&
-            code !== "busy" &&
-            code !== "timeout"
-          )
-            throw error;
+          if (!isIsolatableItemError(code)) throw error;
           extra.push({ operation: next.operation, error: code });
         }
+      }
+      if (!resolvedFirst) {
+        const degraded =
+          extra.some((item) => !("error" in item)) && buildDegradedPrimaryResult(params.operation);
+        if (!degraded) throw Object.assign(new Error(), { code: primaryErrorCode });
+        first = degraded;
+      } else {
+        first = resolvedFirst;
       }
     }
     const fitted = fitResults(
       { ...first, ...(extra.length ? { additionalResults: extra } : {}) },
-      resultBytes,
-      resultBytes,
+      LSP_RESULT_BYTES,
+      LSP_RESULT_BYTES,
       compact,
     );
     return attachToolExecutionTelemetry(fitted, {
@@ -264,95 +312,18 @@ const lspHandler: ToolHandler = async (input, context) => {
   }
 };
 
-const compactRows = 12;
-const compactChars = 1024;
-function fitOne(result: LspResult, bytes: number, chars: number, compact: boolean): LspResult {
-  const fits = (item: LspResult) => {
-    const text = JSON.stringify(item);
-    return text.length <= chars && Buffer.byteLength(text) <= bytes;
-  };
-  const count = result.diagnostics?.length ?? result.locations?.length ?? 0;
-  if (
-    (!compact || (count <= compactRows && (result.hover?.text.length ?? 0) <= compactChars)) &&
-    fits(result)
-  )
-    return result;
-  const text = result.hover ? Array.from(result.hover.text) : [];
-  const reasons = new Set(result.reasons);
-  reasons.add("output_limit");
-  const render = (length: number): LspResult => ({
-    ...result,
-    status: "partial",
-    truncated: true,
-    reasons: [...reasons],
-    omitted: result.omitted + (result.hover ? 0 : count - length),
-    ...(result.hover
-      ? { hover: { ...result.hover, text: text.slice(0, length).join("") } }
-      : result.diagnostics
-        ? { diagnostics: result.diagnostics.slice(0, length) }
-        : { locations: result.locations?.slice(0, length) }),
-  });
-  let lo = 0,
-    hi = result.hover ? text.length : count;
-  if (compact) hi = Math.min(hi, result.hover ? compactChars : compactRows);
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (fits(render(mid))) lo = mid;
-    else hi = mid - 1;
-  }
-  return render(lo);
-}
-
-function fitResults(
-  { additionalResults, ...first }: LspToolResult,
-  bytes: number,
-  chars: number,
-  compact = false,
-): LspToolResult {
-  if (!additionalResults) return fitOne(first, bytes, chars, compact);
-  // 为每项保留独立预算，避免首个长悬停挤掉后续结果及其错误。
-  const count = additionalResults.length + 1;
-  const envelope = 64;
-  const fit = (item: LspResult) =>
-    fitOne(item, (bytes - envelope) / count, (chars - envelope) / count, compact);
-  return {
-    ...fit(first),
-    additionalResults: additionalResults.map((item) => ("error" in item ? item : fit(item))),
-  };
-}
-
-function formatLspResult(output: unknown): string {
-  const parsed = lspToolResultSchema.safeParse(output);
-  if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
-  const value = parsed.data;
-  const items = [value, ...(value.additionalResults ?? [])];
-  const rustIncomplete = items.some(
-    (item) => !("error" in item) && item.reasons?.includes("rust_workspace_incomplete"),
-  );
-  const workspaceIncomplete = items.some(
-    (item) => !("error" in item) && item.reasons?.includes("workspace_incomplete"),
-  );
-  if (!rustIncomplete && !workspaceIncomplete)
-    return JSON.stringify(fitResults(value, modelBytes, 16000));
-  const guidance = rustIncomplete
-    ? "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning."
-    : "Workspace analysis or external dependencies for this language server are incomplete. Positive hits are usable, but empty or partial results do not prove absence, and unresolved import/type diagnostics may come from uncached external dependencies (such as Maven or NuGet packages) rather than project code defects. Project dependency downloads are managed in settings—do not fetch dependencies or ask for download approval in chat. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.";
-  const reserve = JSON.stringify({ guidance }).length;
-  return JSON.stringify({ ...fitResults(value, modelBytes - reserve, 16000 - reserve), guidance });
-}
-
 export const lspToolEntry: ToolEntry = {
   capability:
     "Find definitions, references, implementations, callers, type hierarchy, change impact and current diagnostics",
   metadata: {
     name: "LSP",
     description:
-      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to an exact symbol on that line. Batch related queries in the same file with additional_queries; compact limits output. Positive hits are semantic evidence; empty, partial, or single-file clean diagnostics do not prove zero workspace references or repo-wide compile safety—verify with Grep and Read before deleting or changing public signatures. If unsupported, use Outline, Grep and Read on the same member.",
+      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to an exact symbol on that line. Batch related queries in the same file with additional_queries; compact limits output; pass 0-based offset to paginate truncated results. Positive hits are semantic evidence; empty, partial, or single-file clean diagnostics do not prove zero workspace references or repo-wide compile safety—verify with Grep and Read before deleting or changing public signatures. If unsupported, use Outline, Grep and Read on the same member.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,
     timeoutMs: 60_000,
-    maxOutputBytes: resultBytes,
+    maxOutputBytes: LSP_RESULT_BYTES,
     sideEffectScope: "none",
     riskLevel: "low",
     needsApproval: false,
@@ -374,10 +345,10 @@ export const lspToolEntry: ToolEntry = {
     denyPriority: "beforeAsk",
   },
   resultBudget: {
-    maxInlineBytes: resultBytes,
-    maxModelBytes: modelBytes,
+    maxInlineBytes: LSP_RESULT_BYTES,
+    maxModelBytes: LSP_MODEL_BYTES,
     strategy: "truncate",
-    preview: { maxBytes: modelBytes, direction: "head" },
+    preview: { maxBytes: LSP_MODEL_BYTES, direction: "head" },
     artifact: { enabled: false, retention: "temporary" },
   },
   timeout: { defaultMs: 60_000, maxMs: 60_000, allowCallOverride: false },

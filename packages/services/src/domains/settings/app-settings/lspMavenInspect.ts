@@ -1,48 +1,27 @@
 import { lstat, opendir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { isOutsideWorkspace, readEnvVar } from "./lspMavenRuntime.js";
+import { isOutsideWorkspace, readEnvVar, safeExternalRealpath } from "./lspMavenRuntime.js";
 
 const stripXmlComments = (xml: string) => xml.replace(/<!--[\s\S]*?-->/gu, "");
 const extractXmlTag = (xml: string, tag: string) =>
   new RegExp(`<${tag}>\\s*([^<]+?)\\s*</${tag}>`, "iu").exec(xml)?.[1]?.trim() || undefined;
 
-export const SKIP_DIRS = new Set([
-  "target",
-  "vendor",
-  "node_modules",
-  "build",
-  "dist",
-  "out",
-  "obj",
-  "deps",
-  "third_party",
-  "third-party",
-  "coverage",
-  "__pycache__",
-]);
+export const SKIP_DIRS = new Set(
+  "target,vendor,node_modules,build,dist,out,obj,deps,third_party,third-party,coverage,__pycache__".split(
+    ",",
+  ),
+);
 
-async function safeExternalPath(
-  root: string,
-  candidate: string | undefined,
-): Promise<string | undefined> {
-  if (!candidate || !isAbsolute(candidate) || !isOutsideWorkspace(root, candidate))
-    return undefined;
-  if (process.platform === "win32" && candidate[1] !== ":") return undefined;
-  try {
-    const resolved = await realpath(candidate);
-    return isOutsideWorkspace(root, resolved) ? resolved : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function isRegularFile(filePath: string): Promise<boolean> {
-  try {
-    return (await lstat(filePath)).isFile();
-  } catch {
-    return false;
-  }
-}
+const isRegularFile = async (p: string) =>
+  lstat(p).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+const isNonEmptyFile = async (p: string) =>
+  stat(p).then(
+    (s) => s.isFile() && s.size > 0,
+    () => false,
+  );
 
 async function readLocalRepoTag(settingsFile: string | undefined): Promise<string | undefined> {
   if (!settingsFile) return undefined;
@@ -68,58 +47,44 @@ export async function discoverMavenSettingsAndRepo(
   env: NodeJS.ProcessEnv,
   systemMavenHome?: string,
 ): Promise<MavenSettingsPaths | undefined> {
-  const home = await safeExternalPath(
+  const home = await safeExternalRealpath(
     root,
     readEnvVar(env, "USERPROFILE") || readEnvVar(env, "HOME"),
   );
   const globalCandidates: string[] = [];
-  if (systemMavenHome) globalCandidates.push(join(systemMavenHome, "conf", "settings.xml"));
+  const pushSettings = (base: string) =>
+    globalCandidates.push(
+      join(base, "conf", "settings.xml"),
+      join(base, "mvn", "conf", "settings.xml"),
+      join(base, "libexec", "conf", "settings.xml"),
+    );
+  if (systemMavenHome) pushSettings(systemMavenHome);
   for (const key of ["M2_HOME", "MAVEN_HOME"]) {
     const v = readEnvVar(env, key);
-    if (v && isAbsolute(v)) {
-      globalCandidates.push(
-        join(v, "conf", "settings.xml"),
-        join(v, "mvn", "conf", "settings.xml"),
-      );
-    }
+    if (v && isAbsolute(v)) pushSettings(v);
   }
   const binNames = process.platform === "win32" ? ["mvn.cmd", "mvn.bat", "mvn"] : ["mvn"];
   for (const dir of (readEnvVar(env, "PATH") ?? "").split(delimiter)) {
     const trimmed = dir.trim();
     if (!trimmed || !isAbsolute(trimmed)) continue;
     for (const bin of binNames) {
-      const resolvedBin = await safeExternalPath(root, join(trimmed, bin));
-      if (resolvedBin)
-        globalCandidates.push(join(dirname(dirname(resolvedBin)), "conf", "settings.xml"));
+      const resolvedBin = await safeExternalRealpath(root, join(trimmed, bin));
+      if (resolvedBin) pushSettings(dirname(dirname(resolvedBin)));
     }
   }
   let globalSettings: string | undefined;
   for (const candidate of globalCandidates) {
-    const resolved = await safeExternalPath(root, candidate);
-    if (
-      resolved &&
-      (await stat(resolved).then(
-        (s) => s.isFile() && s.size > 0,
-        () => false,
-      ))
-    ) {
+    const resolved = await safeExternalRealpath(root, candidate);
+    if (resolved && (await isNonEmptyFile(resolved))) {
       globalSettings = resolved;
       break;
     }
   }
-  let userSettings: string | undefined;
-  if (home) {
-    const candidate = await safeExternalPath(root, join(home, ".m2", "settings.xml"));
-    if (
-      candidate &&
-      (await stat(candidate).then(
-        (s) => s.isFile() && s.size > 0,
-        () => false,
-      ))
-    ) {
-      userSettings = candidate;
-    }
-  }
+  const userCandidate = home
+    ? await safeExternalRealpath(root, join(home, ".m2", "settings.xml"))
+    : undefined;
+  const userSettings =
+    userCandidate && (await isNonEmptyFile(userCandidate)) ? userCandidate : undefined;
   const localRepoCandidate =
     (await readLocalRepoTag(userSettings)) ??
     (await readLocalRepoTag(globalSettings)) ??
@@ -260,12 +225,34 @@ export async function collectRegularReactorPoms(
   return poms;
 }
 
-export async function isMavenReactorOfflineReady(
+export interface MavenWorkspaceStatusSummary {
+  localRepository?: string;
+  mode: "m2e" | "synthetic";
+  missingCount: number;
+  missingExamples: string[];
+}
+
+export async function inspectMavenReactorDetail(
   pomPaths: readonly string[],
   localRepoDir: string | undefined,
-): Promise<boolean> {
-  if (pomPaths.length === 0) return true;
-  if (!localRepoDir || !(await hasCachedLifecyclePlugins(localRepoDir))) return false;
+): Promise<{
+  ready: boolean;
+  canUseM2e: boolean;
+  missingCount: number;
+  missingExamples: string[];
+}> {
+  if (pomPaths.length === 0)
+    return { ready: true, canUseM2e: true, missingCount: 0, missingExamples: [] };
+  const missing = new Set<string>();
+  const pluginsBase = localRepoDir ? join(localRepoDir, "org", "apache", "maven", "plugins") : "";
+  const [hasRes, hasCmp] = localRepoDir
+    ? await Promise.all([
+        directoryHasExtension(join(pluginsBase, "maven-resources-plugin"), ".jar"),
+        directoryHasExtension(join(pluginsBase, "maven-compiler-plugin"), ".jar"),
+      ])
+    : [false, false];
+  if (!hasRes) missing.add("org.apache.maven.plugins:maven-resources-plugin");
+  if (!hasCmp) missing.add("org.apache.maven.plugins:maven-compiler-plugin");
 
   const props = new Map<string, string>();
   const workspaceArtifacts = new Set<string>();
@@ -298,11 +285,13 @@ export async function isMavenReactorOfflineReady(
       collectXmlProperties(xml, props);
       parsed.push({ pom, xml, groupId, version, parentBlock });
     } catch {
-      return false;
+      missing.add("pom.xml");
     }
   }
 
-  for (const rec of parsed) {
+  let rootParentReady = true;
+  for (let idx = 0; idx < parsed.length; idx++) {
+    const rec = parsed[idx]!;
     const resolveForPom = (raw: string | undefined) =>
       raw?.replace(/\$\{([A-Za-z0-9_.-]+)\}/gu, (full, key: string) => {
         if ((key === "project.groupId" || key === "pom.groupId") && rec.groupId) return rec.groupId;
@@ -320,11 +309,17 @@ export async function isMavenReactorOfflineReady(
           ? resolve(dirname(rec.pom), relPath.endsWith(".xml") ? relPath : join(relPath, "pom.xml"))
           : undefined;
         const hasLocal = localParent ? await isRegularFile(localParent) : false;
-        if (
-          !hasLocal &&
-          !(pg && pv && (await verifyParentChainInRepo(localRepoDir, pg, pa, pv, props)))
-        ) {
-          return false;
+        const ok =
+          hasLocal ||
+          Boolean(
+            localRepoDir &&
+            pg &&
+            pv &&
+            (await verifyParentChainInRepo(localRepoDir, pg, pa, pv, props)),
+          );
+        if (!ok) {
+          if (idx === 0) rootParentReady = false;
+          missing.add([pg ?? "parent", pa, pv].filter(Boolean).join(":"));
         }
       }
     }
@@ -344,26 +339,53 @@ export async function isMavenReactorOfflineReady(
       const v = resolveForPom(extractXmlTag(block, "version"));
       const depType = resolveForPom(extractXmlTag(block, "type"))?.toLowerCase();
       if (!a || workspaceArtifacts.has(a)) continue;
-      if (!g || g.includes("${") || a.includes("${")) return false;
+      const coord = [g ?? "external", a, v && !v.includes("${") ? v : undefined]
+        .filter(Boolean)
+        .join(":");
+      if (!localRepoDir || !g || g.includes("${") || a.includes("${")) {
+        missing.add(coord);
+        continue;
+      }
       const ext = depType === "pom" ? ".pom" : ".jar";
       if (v && !v.includes("${")) {
-        const exact = join(localRepoDir, ...g.split("."), a, v, `${a}-${v}${ext}`);
-        if (!(await isRegularFile(exact))) return false;
-      } else {
-        const artifactDir = join(localRepoDir, ...g.split("."), a);
-        if (!(await directoryHasExtension(artifactDir, ext))) return false;
+        if (!(await isRegularFile(join(localRepoDir, ...g.split("."), a, v, `${a}-${v}${ext}`))))
+          missing.add(coord);
+      } else if (!(await directoryHasExtension(join(localRepoDir, ...g.split("."), a), ext))) {
+        missing.add(coord);
       }
     }
   }
-  return true;
+  const list = [...missing];
+  return {
+    ready: list.length === 0,
+    canUseM2e: hasRes && hasCmp && rootParentReady,
+    missingCount: list.length,
+    missingExamples: list.slice(0, 3),
+  };
+}
+
+export const isMavenReactorOfflineReady = async (poms: readonly string[], repo?: string) =>
+  (await inspectMavenReactorDetail(poms, repo)).ready;
+
+export async function inspectMavenWorkspaceStatus(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<MavenWorkspaceStatusSummary | undefined> {
+  const poms = await collectRegularReactorPoms(root, 4);
+  if (poms.length === 0) return undefined;
+  const settings = await discoverMavenSettingsAndRepo(root, env);
+  const detail = await inspectMavenReactorDetail(poms, settings?.localRepoDir);
+  return {
+    ...(settings?.localRepoDir ? { localRepository: settings.localRepoDir } : {}),
+    mode: detail.canUseM2e ? "m2e" : "synthetic",
+    missingCount: detail.missingCount,
+    missingExamples: detail.missingExamples,
+  };
 }
 
 export async function inspectMavenWorkspaceMissingDeps(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
-  const poms = await collectRegularReactorPoms(root, 4);
-  if (poms.length === 0) return false;
-  const settings = await discoverMavenSettingsAndRepo(root, env);
-  return !(await isMavenReactorOfflineReady(poms, settings?.localRepoDir));
+  return Boolean((await inspectMavenWorkspaceStatus(root, env))?.missingCount);
 }

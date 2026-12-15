@@ -339,6 +339,10 @@ test("createLspSettings reports mavenDependenciesMissing, fetches authorized Mav
   assert.ok(resolveCliDataBaseDir());
   const before = await service.getLspSettings({ workspacePath: root });
   assert.equal(before.mavenDependenciesMissing, true);
+  assert.equal(before.mavenStatus?.localRepository, repo);
+  assert.equal(before.mavenStatus?.mode, "synthetic");
+  assert.ok((before.mavenStatus?.missingCount ?? 0) >= 1);
+  assert.ok(before.mavenStatus?.missingExamples.includes("org.slf4j:slf4j-api:2.0.16"));
   assert.deepEqual(mavenCalls, []);
 
   // 2. 用户确认开启「自动获取项目依赖」：先离线探测再联网拉取，成功后清除缺依赖标记并广播重载重建索引
@@ -354,6 +358,8 @@ test("createLspSettings reports mavenDependenciesMissing, fetches authorized Mav
     const snap = await service.getLspSettings({ workspacePath: root });
     assert.equal(snap.dependencyStatus, "ready");
     assert.equal(snap.mavenDependenciesMissing, undefined);
+    assert.equal(snap.mavenStatus?.mode, "m2e");
+    assert.equal(snap.mavenStatus?.missingCount, 0);
   });
   assert.deepEqual(mavenCalls, [
     [pomFile, true],
