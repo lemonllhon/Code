@@ -103,7 +103,10 @@ interface CapturedCall {
 
 function createScriptedModel(
   selection: ModelSelection,
-  onGenerate: (request: ModelRequest, selection: ModelSelection) => Promise<{
+  onGenerate: (
+    request: ModelRequest,
+    selection: ModelSelection,
+  ) => Promise<{
     text: string;
     toolCalls?: Array<{ id: string; name: string; input: Record<string, unknown> }>;
   }>,
@@ -456,8 +459,7 @@ test("fork_context shares byte-identical [tools + system + completed turns] pref
     assert.equal(
       childCall.request.messages.some(
         (msg) =>
-          msg.role === "assistant" &&
-          msg.toolCalls?.some((tc) => tc.id === "parent-fork-explore"),
+          msg.role === "assistant" && msg.toolCalls?.some((tc) => tc.id === "parent-fork-explore"),
       ),
       false,
       "Forked child must exclude parent's unclosed assistant tool_use message",
@@ -497,6 +499,108 @@ test("fork_context shares byte-identical [tools + system + completed turns] pref
       (record) => record.file_path === join(root, "src", "b", "target.ts") && record.modified,
     ),
   );
+});
+
+test("live delegation policy switches across turns and tester file limits survive fork", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-tester-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profiles = [
+    { name: "tester", source: "built-in" as const, systemPrompt: "Verify", description: "QA" },
+  ];
+  let autoRoleDelegation = true;
+  const events: SessionEvent[] = [];
+  const requests: ModelRequest[] = [];
+  let step = 0;
+  const runtime = new AgentRuntime(
+    createSessionId("tester-parent"),
+    {
+      workingDirectory: root,
+      workspacePath: root,
+      mode: "yolo",
+      modelStreaming: "off",
+      compact: { enabled: false },
+      memory: { enabled: false },
+      mcp: { enabled: false },
+      titleGeneration: { enabled: false },
+      modelSelection: { providerId: "test", modelId: "test-model" },
+      subagents: {
+        enabled: true,
+        profiles,
+        outputRootDir: join(root, ".agents-out"),
+        readLiveRoleRoster: async () => ({ profiles, autoRoleDelegation }),
+      },
+    },
+    {
+      fileSystemPort: createLocalTestFileSystemPort(),
+      eventStore: {
+        append: async (event: SessionEvent) => {
+          const stored = { ...event, sequenceNumber: events.length + 1 };
+          events.push(stored);
+          return stored;
+        },
+        getEvents: async () => events,
+      } as never,
+      modelFactory: ({ selection }) =>
+        createScriptedModel(selection, async (request) => {
+          requests.push(request);
+          step += 1;
+          if (step === 1 || step === 5) {
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  id: "delegate-" + step,
+                  name: "Agent",
+                  input: {
+                    subagent_type: "tester",
+                    prompt: "Verify only",
+                    description: "Verify",
+                    fork_context: step === 5,
+                  },
+                },
+              ],
+            };
+          }
+          if (step === 2 || step === 6) {
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  id: "write-" + step,
+                  name: "Write",
+                  input: {
+                    file_path: join(root, "unauthorized-" + step + ".test.ts"),
+                    content: "forbidden",
+                  },
+                },
+              ],
+            };
+          }
+          return { text: "Done." };
+        }),
+    },
+  );
+  await runtime.executeTurn("Use tester to verify.");
+  autoRoleDelegation = false;
+  await runtime.executeTurn("@tester Verify again.");
+  autoRoleDelegation = true;
+  await runtime.executeTurn("Report.");
+  assert.equal(requests.length, 9);
+  assert.equal(
+    requests[1]?.tools?.some((tool) => tool.name === "Write"),
+    false,
+  );
+  assert.ok(
+    requests[5]?.tools?.some((tool) => tool.name === "Write"),
+    "fork retains parent schemas",
+  );
+  for (const n of [2, 6]) {
+    await assert.rejects(stat(join(root, "unauthorized-" + n + ".test.ts")), { code: "ENOENT" });
+  }
+  const policies = requests[8]!.messages
+    .map((message) => modelMessageContentToText(message.content))
+    .flatMap((text) => text.match(/auto-delegation enabled|manual mode/gu) ?? []);
+  assert.deepEqual(policies, ["auto-delegation enabled", "manual mode", "auto-delegation enabled"]);
 });
 
 test("fork_context falls back cleanly to standard SubagentContextBuilder when parent has zero completed turns", async (t) => {

@@ -79,6 +79,11 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           .waitFor();
         assert.equal(await panel.isVisible(), true, "无 Git 时仍展示已启用的角色协作台");
         // 回归验证：无 Git 时角色区位于顶部，右上角悬浮控制按钮不得遮挡自动分工开关
+        const badge = width === 1440 ? "只读" : "Read-only";
+        const reviewer = panel.getByTestId("status-panel-role-reviewer");
+        const backend = panel.getByTestId("status-panel-role-backend");
+        assert.equal(await reviewer.getByText(badge, { exact: true }).isVisible(), true);
+        assert.equal(await backend.getByText(badge, { exact: true }).count(), 0);
         const autoToggle = panel.getByTestId("status-panel-auto-delegation-toggle");
         await autoToggle.waitFor();
         const overlapCheck = await panel.evaluate((element) => {

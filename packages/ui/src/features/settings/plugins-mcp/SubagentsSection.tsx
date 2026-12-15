@@ -688,9 +688,12 @@ function SubagentForm({
       thoughtLevel,
       initial?.modelSelection,
     );
-    const baseDisallowed = (initial?.disallowedTools ?? []).filter(
-      (tool) => !READ_ONLY_TOOL_NAME_SET.has(tool),
-    );
+    // 只有主动解除 plan 保护才移除其配套禁令，普通编辑须保留自定义工具限制。
+    const previousDisallowed = initial?.disallowedTools ?? [];
+    const baseDisallowed =
+      initialReadOnly && !readOnlyProtection
+        ? previousDisallowed.filter((tool) => !READ_ONLY_TOOL_NAME_SET.has(tool))
+        : previousDisallowed;
     const nextDisallowed = readOnlyProtection
       ? [...new Set([...baseDisallowed, ...SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS])]
       : baseDisallowed.length > 0

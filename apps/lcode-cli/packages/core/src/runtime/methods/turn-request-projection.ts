@@ -118,9 +118,6 @@ export async function refreshLiveRoleRoster(
   }
 }
 
-const DISABLED_ROLE_TEAM_ROSTER_NOTICE =
-  "# Role team policy\nAll specialist roles are currently disabled; handle tasks directly as the main agent.";
-
 function findLatestRoleTeamRosterBody(
   entries: readonly import("../../agent/message-history.js").RuntimeMessageEntry[],
 ): string | null {
@@ -179,12 +176,11 @@ export function beginTurnModelRequest(
     // 修复依据：改为与 runtime_mode 一致的 canonical append-only 指纹增量写入——仅在首次、正文变化或
     // 全量压缩清空旧条目后追加一次，后续相同轮次零写入、完整保留跨轮 KV-Cache 前缀。
     const latestRoleRosterBody = findLatestRoleTeamRosterBody(state.turnRequestState.entries);
-    const nextRoleRosterBody =
-      buildRoleTeamRosterOverlay({
-        profiles: runtime.config.subagents?.profiles ?? [],
-        autoRoleDelegation: runtime.config.subagents?.autoRoleDelegation !== false,
-      }) ?? (latestRoleRosterBody !== null ? DISABLED_ROLE_TEAM_ROSTER_NOTICE : null);
-    if (nextRoleRosterBody && nextRoleRosterBody !== latestRoleRosterBody) {
+    const nextRoleRosterBody = buildRoleTeamRosterOverlay({
+      profiles: runtime.config.subagents?.profiles ?? [],
+      autoRoleDelegation: runtime.config.subagents?.autoRoleDelegation !== false,
+    });
+    if (nextRoleRosterBody !== latestRoleRosterBody) {
       commitTurnRequestEntries(runtime, state.turnRequestState, [
         systemReminderAttachmentEntry("role_team_roster", nextRoleRosterBody),
       ]);
@@ -204,7 +200,10 @@ export function beginTurnModelRequest(
   // 修复依据：改为 turn-local overlay 原地写入 state.turnRequestState.entries（由
   // filterTurnRecallOverlayEntries 排除持久化、accepted history 与压缩摘要；
   // 全量压缩替换其锚点时自动释放），确保同轮后续步骤前缀与缓存断点连续稳定。
-  if (notice && !hasLatestOverlayContent(state.turnRequestState.entries, "read_budget_review", notice)) {
+  if (
+    notice &&
+    !hasLatestOverlayContent(state.turnRequestState.entries, "read_budget_review", notice)
+  ) {
     appendTurnRequestEntries(state.turnRequestState, [
       systemReminderAttachmentEntry("read_budget_review", notice),
     ]);

@@ -17,6 +17,10 @@ import {
   type WorkflowSeedEvidence,
   type WorkflowSeedEvidenceFile,
 } from "@lcode/contracts";
+import {
+  isStrictReadOnlyRole,
+  SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS,
+} from "@lcode/shared/specialist-role-presets";
 import type { ReadFileStateMap } from "../tool/types.js";
 import { createReadFileStateKey } from "../tool/read-file-state.js";
 import { resolveWorkspacePath } from "../tool/path-policy.js";
@@ -33,6 +37,7 @@ import { resolveSubagentSkillPort } from "./child-skill-policy.js";
 import { createOfficialCuaPolicy } from "./computer-use-policy.js";
 import {
   normalizeSubagentWritablePaths,
+  resolveTesterFiles,
   wrapToolOperationAdmissionWithReadOnlyGuard,
   wrapToolOperationAdmissionWithWriteScope,
 } from "./write-scope.js";
@@ -40,7 +45,7 @@ import type { SubagentEvidenceIndex } from "./evidence-summary.js";
 import { isWorkflowActorRole, type WorkflowActorRole } from "./policy-mixins.js";
 
 /** 硬只读模式下必须在工具池层剔除的文件修改工具。 */
-export const READ_ONLY_MUTATING_TOOLS = ["Edit", "Write", "ApplyPatch", "NotebookEdit"] as const;
+export const READ_ONLY_MUTATING_TOOLS = SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS;
 
 export interface WorkflowActorPersonaInput {
   name?: string;
@@ -117,20 +122,14 @@ export function resolveWorkflowActorRuntimePolicy(
   }
 
   const builtInExplore = profile !== undefined && isBuiltInExploreAgentProfile(profile);
+  // 脚本只能收紧权限，显式 false 不能取消角色自身的只读保护。
   const effectiveReadOnly =
-    input.persona.readOnly === true ||
-    (input.persona.readOnly !== false && (builtInExplore || profile?.permissionMode === "plan"));
+    input.persona.readOnly === true || (profile !== undefined && isStrictReadOnlyRole(profile));
 
   const disallowed = new Set<string>(input.mandatoryDisallowedTools);
   for (const toolName of profile?.disallowedTools ?? []) {
     disallowed.add(toolName);
   }
-  if (effectiveReadOnly) {
-    for (const toolName of READ_ONLY_MUTATING_TOOLS) {
-      disallowed.add(toolName);
-    }
-  }
-
   let toolAllowlist: readonly string[] | undefined;
   if (builtInExplore) {
     toolAllowlist = buildExploreAllowedTools({
@@ -140,7 +139,7 @@ export function resolveWorkflowActorRuntimePolicy(
     toolAllowlist = [...profile.tools];
   }
 
-  const normalizedWritablePaths = effectiveReadOnly
+  const requestedPaths = effectiveReadOnly
     ? undefined
     : normalizeSubagentWritablePaths(
         input.persona.writablePaths,
@@ -148,16 +147,23 @@ export function resolveWorkflowActorRuntimePolicy(
         input.workspaceRoot,
       );
 
+  const testerFiles = resolveTesterFiles(profile, requestedPaths, input.workspaceRoot);
+  const normalizedWritablePaths = effectiveReadOnly ? undefined : (testerFiles ?? requestedPaths);
+  if (effectiveReadOnly || testerFiles?.length === 0) {
+    for (const toolName of READ_ONLY_MUTATING_TOOLS) disallowed.add(toolName);
+  }
+
   const toolOperationAdmission = effectiveReadOnly
     ? wrapToolOperationAdmissionWithReadOnlyGuard(input.parentToolOperationAdmission, {
         agentId: input.actorId,
         scopeLabel: "read-only workflow actor",
         reasonPrefix: "workflow_readonly",
       })
-    : normalizedWritablePaths && normalizedWritablePaths.length > 0
+    : normalizedWritablePaths
       ? wrapToolOperationAdmissionWithWriteScope(input.parentToolOperationAdmission, {
           agentId: input.actorId,
           writablePaths: normalizedWritablePaths,
+          exactFiles: testerFiles !== undefined,
           workspaceRoot: input.workspaceRoot,
         })
       : input.parentToolOperationAdmission;

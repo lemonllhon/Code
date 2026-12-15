@@ -6,12 +6,103 @@ import test from "node:test";
 import { AgentErrorCode, createRootTraceContext, createSessionId } from "@lcode/contracts";
 import { InMemoryRuntimeTaskRegistry } from "../runtime-task/registry.js";
 import { resolveSubagentMaxTurns } from "../runtime/methods/subagent.js";
+import { resolveWorkflowActorRuntimePolicy } from "./child-runtime-kernel.js";
 import { createExploreSubagentPort } from "./runner.js";
 import {
   findWritableScopeConflict,
   normalizeSubagentWritablePaths,
+  resolveTesterFiles,
   wrapToolOperationAdmissionWithWriteScope,
 } from "./write-scope.js";
+
+function actorPolicy(writablePaths?: string[], plan = false) {
+  return resolveWorkflowActorRuntimePolicy({
+    actorId: "qa",
+    profiles: [
+      {
+        name: "tester",
+        source: "built-in",
+        description: "test",
+        systemPrompt: "",
+        ...(plan ? { permissionMode: "plan" as const } : {}),
+      },
+    ],
+    persona: { profile: "tester", readOnly: false, writablePaths },
+    mandatoryDisallowedTools: [],
+    workingDirectory: "/workspace",
+    workspaceRoot: "/workspace",
+  });
+}
+
+test("tester matches workspace-relative test files and preserves custom role semantics", () => {
+  const tester = {
+    name: "tester",
+    description: "QA",
+    systemPrompt: "",
+    source: "built-in" as const,
+  };
+  const root = "C:/tests/project";
+  const files = [
+    "src/app.ts",
+    "specs/feature.md",
+    "../other/test_main.py",
+    "src/item_test.go",
+    "tests/main.rs",
+  ];
+  const paths = files.map((file) => root + "/" + file);
+  assert.deepEqual(resolveTesterFiles(tester, paths, root), paths.slice(3));
+  assert.equal(resolveTesterFiles({ ...tester, source: "user" }, paths, root), undefined);
+});
+
+test("workflow cannot weaken a plan profile with readOnly=false", () => {
+  assert.equal(actorPolicy(undefined, true).effectiveReadOnly, true);
+});
+
+test("built-in tester can run tests but edits only individually assigned test files", async () => {
+  const verify = actorPolicy();
+  assert.ok(verify.toolDisallowlist.includes("ApplyPatch"));
+  assert.ok(!verify.toolDisallowlist.includes("Bash"));
+  const request = {
+    toolName: "Edit",
+    toolInput: { file_path: "src/a.test.ts" },
+    readOnly: false,
+    sideEffectScope: "workspace" as const,
+    workingDirectory: "/workspace",
+    workspaceRoot: "/workspace",
+  };
+  assert.ok(verify.toolOperationAdmission);
+  const releaseRun = await verify.toolOperationAdmission.acquire({
+    ...request,
+    toolName: "Bash",
+    toolInput: { command: "pnpm test" },
+  });
+  releaseRun();
+  await assert.rejects(verify.toolOperationAdmission.acquire(request), /writable_paths/u);
+  const scoped = actorPolicy(["src/a.test.ts", "tests", "src/a.ts", "tests/test_a.py"]);
+  const admission = scoped.toolOperationAdmission;
+  assert.ok(admission);
+  for (const file_path of ["src/a.test.ts", "tests/test_a.py"]) {
+    const release = await admission.acquire({ ...request, toolInput: { file_path } });
+    release();
+  }
+  for (const file_path of ["tests/unassigned.ts", "src/a.ts", "src/a.test.ts/child.ts"]) {
+    await assert.rejects(
+      admission.acquire({ ...request, toolInput: { file_path } }),
+      /writable_paths/u,
+    );
+  }
+  await assert.rejects(
+    admission.acquire({
+      ...request,
+      toolName: "ApplyPatch",
+      toolInput: {
+        patch:
+          "*** Begin Patch\n*** Update File: src/a.test.ts\n*** Move to: src/a.ts\n*** End Patch",
+      },
+    }),
+    /writable_paths/u,
+  );
+});
 
 test("tiered default maxTurns gives Explore 10 and general-purpose 16 while preserving overrides", () => {
   assert.equal(resolveSubagentMaxTurns(undefined, undefined, true), 10);

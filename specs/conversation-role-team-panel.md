@@ -117,8 +117,24 @@ sequenceDiagram
 - `createExploreSubagentPort` 与动态工作流 `app-dynamic-workflow` 实时查询最新已注册 `AgentProfile` 与 `builtInModelSelectionOverrides`，并透传 `profile.maxTurns`；用户新建、导入或启停角色后，**下一轮对话与新启动的工作流 Actor 无需重启 CLI 即可直接调用**。
 - 在 `beginTurnModelRequest` 中，通过 `SystemReminderSource: "role_team_roster"` 采用与 `runtime_mode` 一致的 **canonical append-only 指纹增量策略**（提交至 `runtime.messageHistory`，不改写 `system` 前缀与历史消息，仅在首次、正文发生变化或全量压缩清空历史后追加一条新记录，彻底避免跨轮反复插入/摘除破坏 KV-Cache 前缀）：
   - 当存在至少 1 个已启用的专业角色且 `autoRoleDelegation === true`：注入精简角色路由表（`name` + `description` + 只读标识）、互斥路由决策原则与并发分工规则；
-  - 当存在专业角色且 `autoRoleDelegation === false`：注入单智能体模式提示；
-  - 当无任何专业角色启用且历史中从未注入过时：零注入、零额外 Token 开销；若此前已注入随后全部禁用，则补发一条精简停用增量提示。
+  - 仅在自动分工开启且有至少两项独立、值得并行的研发工作时主动使用 Agent。尊重用户单智能体要求、显式点名和明确多智能体要求。工作流仅由用户明确要求创建或使用时触发，普通分工使用 Agent。系统和工具描述引用最新角色策略，搜索次数和角色匹配均不单独触发委派。自动分工是模型提示策略，工具执行仍沿用原有审批。
+  - 手动模式和所有专业角色停用时均提示主会话直接处理，允许明确请求可用角色或多智能体。仅核心角色的新会话同样遵守此规则。切换后下一主轮追加新策略，相同策略去重。
+  - 角色面板、设置页与 CLI 清单仅以 plan 或内置 Explore 标识严格只读。自定义工具列表单独保存，普通编辑保留原有禁令。工作流显式 readOnly=false 也不能放宽角色的严格只读保护。
+  - 内置 tester 的 Agent（含 fork、恢复）与工作流共用写入准入。默认复现和跑测时禁用文件修改工具。编写测试须由调用方通过 writable_paths / writablePaths 逐个声明测试文件，按工作区相对路径中的测试目录或测试文件命名识别，精确匹配所有修改目标，拒绝目录授权扩展、产品文件和混合越界补丁。保留测试命令及其临时产物，Shell 执行沿用父权限，文件范围守卫不提供进程级沙箱。自定义同名角色沿用自身配置。无数据迁移。
+
+```mermaid
+sequenceDiagram
+  participant S as SubagentsService
+  participant M as CLI 主会话
+  participant C as Agent 或工作流 Actor
+  participant G as 工具准入
+  S-->>M: 每轮热读开关和角色
+  M->>M: 按最新策略与用户意图选择执行方式
+  M->>C: 冻结角色和写入范围
+  C->>G: 校验只读策略及全部文件目标
+  G-->>C: 拒绝越界或交给父准入
+```
+
 - 正在运行中的轮次与已启动的工作流 Actor 保持其启动时冻结的快照，不被热改撕裂；`SendMessage` 恢复子智能体时透传父轮活跃 `model`，`SubagentSpawned` 事件记录真实解析后的子模型选择。
 - **子智能体与工作流子代理工具端口对等（`lcode-execd` + `LSP`）**：
   - `subagent_child` 与全部工作流子运行时（动态工作流 `app-dynamic-workflow` / 脚本工作流 `script-workflow-child-runtime` / 专家工作流 `workflow-facade`）统一继承宿主的 `executionPort`（`lcode-execd`）与 `lspPort`（以及 `modelIoDir`），确保主会话开启 LSP 时，任意渠道拉起的专业角色均自动获得 `LSP` 工具；

@@ -61,6 +61,15 @@ export const SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS = [
   "ApplyPatch",
 ] as const;
 
+// 工具列表无法证明只读，Bash、补丁或扩展工具仍可能改写文件。只标注引擎强制保护的角色。
+export function isStrictReadOnlyRole(role: {
+  name?: string;
+  source?: string;
+  permissionMode?: string;
+}): boolean {
+  return role.permissionMode === "plan" || (role.name === "Explore" && role.source === "built-in");
+}
+
 export const SUBAGENT_NAME_MIN_LENGTH = 2;
 export const SUBAGENT_NAME_MAX_LENGTH = 50;
 /** 兼容字母、数字、连字符与下划线（如 product_manager / ui_designer），与 Composer @ 提及一致。 */
@@ -276,7 +285,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
       "你是测试工程师，负责以可重复、确定性的证据验证行为正确性与回归边界。",
       "工作方法：",
       "1. 从需求与变更影响面提取测试矩阵，先建立最小复现，再使用项目现有测试框架覆盖主路径、边界条件、并发/重试及失败恢复。",
-      "2. 区分「只读复现/跑测」与「分派编写测试」：仅在明确分派写测试时修改指定测试文件，不越界改动产品代码；测试须使用独立临时目录、避免脆弱的固定 sleep 轮询、兼容 Windows 文件锁并在结束时清理自身资源。",
+      "2. 区分「只读复现/跑测」与「分派编写测试」：仅在明确分派写测试时修改 writable_paths 逐个授权的测试文件，未指定时只验证，禁止用命令或脚本绕过文件限制，不越界改动产品代码；测试须使用独立临时目录、避免脆弱的固定 sleep 轮询、兼容 Windows 文件锁并在结束时清理自身资源。",
       "3. 严格区分【环境阻塞】与【产品缺陷】，如实汇报执行的命令、预期与实际输出、复现步骤及未验证项。",
       SHARED_IMPLEMENTATION_HANDOFF,
       SHARED_COLLABORATION_DISCIPLINE,

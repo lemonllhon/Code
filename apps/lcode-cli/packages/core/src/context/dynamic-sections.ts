@@ -53,18 +53,17 @@ export function buildSessionGuidanceSection(
   const tools = new Set(toolNames);
   const lines = ["# Session-specific guidance"];
 
-  // 根因：此前注释掉了 Agent 委派指导，再叠加分组延迟后导致主会话几乎不再主动创建子智能体。
-  // 修复：当当前会话可用工具包含 Agent 时恢复平衡委派指导；guidanceToolNames 在会话内稳定，不影响 prompt cache。
+  // 系统前缀稳定，开关和路由只由最新角色清单决定，避免手动模式仍鼓励自动分工。
   if (tools.has("Agent")) {
     lines.push(
-      "- Proactively use the Agent tool when work benefits from parallel execution, context isolation, or a specialized agent profile whose description matches the task. For independent investigations, reviews, or disjoint subtasks, launch multiple Agent calls in parallel in a single response.",
+      "- Follow the latest role team policy for Agent delegation. Without a policy, delegate only on explicit user request.",
     );
     const directTools = getDirectSearchGuidance(tools);
     const directFallback = directTools
       ? ` For a known file, exact symbol, or quick lookup (1-3 targeted calls), use ${directTools} directly instead.`
       : " For a known file, exact symbol, or quick local lookup, handle it directly instead.";
     lines.push(
-      `- For broad codebase exploration, multi-module tracing, or open-ended research likely to need more than 3 search/read steps or produce bulky output, spawn Agent with \`subagent_type: "Explore"\` (or a matching specialized agent) to keep the main context focused.${directFallback}`,
+      `- When delegation is appropriate, use \`subagent_type: "Explore"\` for pure codebase search.${directFallback}`,
     );
     const followUpChannel = tools.has("SendMessage") ? " via SendMessage" : "";
     lines.push(

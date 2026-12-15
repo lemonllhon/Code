@@ -43,7 +43,8 @@ test("session guidance emits balanced Agent delegation rules only when Agent is 
   );
   assert.ok(withAgent);
   assert.match(withAgent.content, /# Session-specific guidance/u);
-  assert.match(withAgent.content, /Proactively use the Agent tool/u);
+  assert.match(withAgent.content, /latest role team policy/u);
+  assert.doesNotMatch(withAgent.content, /Proactively use|3 search\/read/u);
   assert.match(withAgent.content, /subagent_type: "Explore"/u);
   assert.match(withAgent.content, /Read, Grep, and Glob directly/u);
   assert.match(withAgent.content, /investigation/u);
@@ -110,7 +111,9 @@ test("ContextBuilder injects Agent guidance for interactive sessions and suppres
   assert.ok(!workflowActor.sections.some((section) => section.source === "session_guidance"));
 
   const agentDescription = createAgentToolEntry().metadata.description ?? "";
-  assert.match(agentDescription, /multi-file exploration/iu);
+  assert.match(agentDescription, /latest role team policy/u);
+  assert.doesNotMatch(agentDescription, /3 search\/read/u);
+  assert.match(agentDescription, /explicitly asks for a workflow/u);
   assert.match(agentDescription, /SendMessage/u);
   assert.match(createBuiltInExploreAgentProfile().description, /broad codebase exploration/iu);
 

@@ -107,9 +107,11 @@ test("getEnabledSpecialistRoles excludes core built-ins and disabled roles, incl
   );
 });
 
-test("isReadOnlyRoleAgent detects write tool disallowlist and explicit read-only tool sets", () => {
-  assert.equal(isReadOnlyRoleAgent({ disallowedTools: ["Edit", "Write", "NotebookEdit"] }), true);
-  assert.equal(isReadOnlyRoleAgent({ tools: ["Read", "Grep", "Glob"] }), true);
+test("isReadOnlyRoleAgent only labels enforced read-only roles", () => {
+  assert.equal(isReadOnlyRoleAgent({ permissionMode: "plan" }), true);
+  assert.equal(isReadOnlyRoleAgent({ name: "Explore", source: "built-in" }), true);
+  assert.equal(isReadOnlyRoleAgent({ disallowedTools: ["Edit", "Write", "NotebookEdit"] }), false);
+  assert.equal(isReadOnlyRoleAgent({ tools: ["Read", "Bash"] }), false);
   assert.equal(isReadOnlyRoleAgent({ tools: ["*"] }), false);
   assert.equal(isReadOnlyRoleAgent({}), false);
 });

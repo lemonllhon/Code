@@ -15,10 +15,13 @@ import { systemReminderAttachmentEntry } from "../agent/message-history.js";
 import { buildRuntimeModeReminderBody } from "../runtime/helpers/runtime-reminders.js";
 import { filterTurnRecallOverlayEntries } from "../runtime/methods/turn-loop-state.js";
 
-test("buildRoleTeamRosterOverlay emits nothing when only built-in profiles exist", () => {
+test("buildRoleTeamRosterOverlay keeps direct handling even in fresh sessions with no specialists", () => {
   const builtIns = [createBuiltInGeneralPurposeAgentProfile(), createBuiltInExploreAgentProfile()];
-  assert.equal(buildRoleTeamRosterOverlay({ profiles: builtIns, autoRoleDelegation: true }), null);
-  assert.equal(buildRoleTeamRosterOverlay({ profiles: builtIns, autoRoleDelegation: false }), null);
+  for (const autoRoleDelegation of [true, false]) {
+    const body = buildRoleTeamRosterOverlay({ profiles: builtIns, autoRoleDelegation });
+    assert.match(body, /Handle tasks directly/u);
+    assert.doesNotMatch(body, /auto-delegation enabled/u);
+  }
 });
 
 test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects auto/manual modes, and uses writable_paths", () => {
@@ -28,6 +31,7 @@ test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects au
       name: "reviewer",
       description: "代码审查专家",
       source: "built-in",
+      permissionMode: "plan",
       systemPrompt: "只读审查",
       disallowedTools: ["Edit", "Write", "NotebookEdit"],
     },
@@ -35,6 +39,7 @@ test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects au
       name: "frontend",
       description: "前端工程师",
       source: "project",
+      tools: ["Bash", "ApplyPatch"],
       systemPrompt: "实现页面与组件",
     },
   ];
@@ -42,7 +47,11 @@ test("buildRoleTeamRosterOverlay includes built-in specialist roles, reflects au
   const autoBody = buildRoleTeamRosterOverlay({ profiles, autoRoleDelegation: true });
   assert.ok(autoBody);
   assert.match(autoBody, /auto-delegation enabled/u);
+  assert.match(autoBody, /2 or more independent/u);
+  assert.match(autoBody, /single-agent/u);
+  assert.doesNotMatch(autoBody, /CreateWorkflow/u);
   assert.match(autoBody, /Routing discipline:/u);
+  assert.doesNotMatch(autoBody, /`(?:tester|architect|researcher)`/u);
   assert.match(autoBody, /writable_paths/u);
   assert.match(autoBody, /- reviewer \[read-only\]: 代码审查专家/u);
   assert.match(autoBody, /- frontend: 前端工程师/u);

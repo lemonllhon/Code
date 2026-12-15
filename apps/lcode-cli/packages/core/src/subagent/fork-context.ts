@@ -164,14 +164,16 @@ export function wrapToolOperationAdmissionForForkedChild(
     agentId: string;
     snapshot: ForkedParentContextSnapshot;
     writablePaths?: readonly string[];
+    exactFiles?: boolean;
     workspaceRoot: string;
   },
 ): ToolOperationAdmissionPort {
   const scopedBase =
-    !options.snapshot.effectiveReadOnly && options.writablePaths && options.writablePaths.length > 0
+    !options.snapshot.effectiveReadOnly && options.writablePaths
       ? wrapToolOperationAdmissionWithWriteScope(parentAdmission, {
           agentId: options.agentId,
           writablePaths: options.writablePaths,
+          exactFiles: options.exactFiles === true,
           workspaceRoot: options.workspaceRoot,
         })
       : parentAdmission;

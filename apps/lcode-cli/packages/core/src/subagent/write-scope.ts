@@ -5,6 +5,8 @@ import {
   isWorkspaceMutatingToolCall,
   type ToolOperationAdmissionPort,
 } from "@lcode/contracts";
+import { SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS } from "@lcode/shared/specialist-role-presets";
+import type { AgentProfile } from "./profile.js";
 import { isTerminalRuntimeTask, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import { resolveWorkspacePath } from "../tool/path-policy.js";
 import { extractApplyPatchPaths } from "../tool/handlers/apply-patch-parser.js";
@@ -19,7 +21,28 @@ export interface WritableScopeConflict {
   heldPath: string;
 }
 
-const FILE_TARGET_WRITE_TOOLS = new Set(["Edit", "Write", "ApplyPatch", "NotebookEdit"]);
+const FILE_TARGET_WRITE_TOOLS = new Set<string>(SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS);
+
+// tester 跑测需要保留命令执行权限，不能用 plan 代替文件范围。仅授权明确列出的测试文件，
+// 目录名按工作区相对路径判断，避免工作区本身位于 tests 下时放开所有产品文件。
+export function resolveTesterFiles(
+  profile: AgentProfile | undefined,
+  paths: readonly string[] | undefined,
+  workspaceRoot: string,
+): readonly string[] | undefined {
+  if (profile?.source !== "built-in" || profile.name !== "tester") return undefined;
+  const api = projectPathApi(workspaceRoot);
+  return (paths ?? []).filter((path) => {
+    const relative = api.relative(workspaceRoot, path);
+    const parts = relative.split(api.sep);
+    const file = parts.pop() ?? "";
+    if (api.isAbsolute(relative) || parts.includes("..") || !api.extname(file)) return false;
+    return (
+      parts.some((part) => /^(?:tests?|__tests__|spec|e2e|integration-tests)$/iu.test(part)) ||
+      /(?:^test_|[._-](?:test|spec|e2e)\.|Tests?\.)/u.test(file)
+    );
+  });
+}
 
 /** 将子代理声明的 writable_paths 规范为去重绝对路径，保持平台大小写语义。 */
 export function normalizeSubagentWritablePaths(
@@ -115,22 +138,38 @@ export function wrapToolOperationAdmissionWithWriteScope(
   options: {
     agentId: string;
     writablePaths: readonly string[];
+    exactFiles?: boolean;
     workspaceRoot: string;
   },
 ): ToolOperationAdmissionPort {
   return {
     async acquire(input) {
       if (isWorkspaceMutatingToolCall(input) && FILE_TARGET_WRITE_TOOLS.has(input.toolName)) {
-        for (const rawTarget of extractMutatedFilePaths(input.toolName, input.toolInput)) {
+        const targets = extractMutatedFilePaths(input.toolName, input.toolInput);
+        if (options.exactFiles && targets.length === 0) {
+          throw createCoreError(
+            CoreErrorType.PermissionDenied,
+            "Cannot verify target against writable_paths.",
+          );
+        }
+        for (const rawTarget of targets) {
           const resolvedTarget = resolveWorkspacePath({
             inputPath: rawTarget,
             operation: "write",
             workingDirectory: input.workingDirectory,
             workspaceRoot: input.workspaceRoot,
           });
-          if (
-            !isPathWithinWritableScope(resolvedTarget, options.writablePaths, options.workspaceRoot)
-          ) {
+          const sep = projectPathApi(options.workspaceRoot).sep;
+          const allowed = options.exactFiles
+            ? options.writablePaths.some(
+                (file) => comparisonKey(file, sep) === comparisonKey(resolvedTarget, sep),
+              )
+            : isPathWithinWritableScope(
+                resolvedTarget,
+                options.writablePaths,
+                options.workspaceRoot,
+              );
+          if (!allowed) {
             throw createCoreError(
               CoreErrorType.ToolExecutionFailed,
               `Write blocked for subagent ${options.agentId}: "${resolvedTarget}" is outside its declared writable_paths (${options.writablePaths.join(", ")}). Only modify files within your assigned scope or report the needed cross-scope change to the coordinator.`,

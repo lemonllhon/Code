@@ -90,7 +90,7 @@ export const AgentInputSchema = z.object({
     .max(16)
     .optional()
     .describe(
-      "Optional exclusive write scope (file or directory paths) for concurrent writable subagents. Overlaps with active subagents are rejected fail-fast, and out-of-scope Edit/Write calls are blocked while read-only tools remain allowed.",
+      "Optional exclusive write scope (file or directory paths) for concurrent writable subagents. Overlaps with active subagents are rejected fail-fast, and out-of-scope file edits are blocked. Built-in tester defaults to verification without file editing. To author tests, list individual test files, not directories.",
     ),
 });
 

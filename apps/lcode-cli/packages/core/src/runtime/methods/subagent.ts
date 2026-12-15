@@ -38,6 +38,7 @@ import {
 } from "../../subagent/subagent-mcp-access.js";
 import { createSubagentMessageSink } from "../../subagent/message-steering.js";
 import { mirrorSubagentToolEvent } from "../../subagent/tool-event-mirror.js";
+import { SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS } from "@lcode/shared/specialist-role-presets";
 import { isBuiltInExploreAgentProfile } from "../../subagent/profile.js";
 import {
   buildSubagentChildDisallowRules,
@@ -58,6 +59,7 @@ import {
 } from "../../subagent/child-skill-policy.js";
 import {
   formatWritableScopePromptSection,
+  resolveTesterFiles,
   wrapToolOperationAdmissionWithReadOnlyGuard,
   wrapToolOperationAdmissionWithWriteScope,
 } from "../../subagent/write-scope.js";
@@ -169,7 +171,14 @@ export function createDefaultSubagentPort(
       });
       // 空 agent prompt 不是一个语义段；先硬拼 `\n\n` 会把缺失段的边界
       // 泄漏到 persistent Memory 开头。这里只组合非空正文，block 左边界由 builder 统一添加。
-      const writeScopePrompt = formatWritableScopePromptSection(request.writablePaths);
+      // 普通、恢复及 fork 子代理使用同一份测试文件授权，空列表表示仅跑测。
+      const testerFiles = resolveTesterFiles(
+        request.profile,
+        request.writablePaths,
+        request.workspaceRoot,
+      );
+      const writablePaths = testerFiles ?? request.writablePaths;
+      const writeScopePrompt = formatWritableScopePromptSection(writablePaths);
       const agentPrompt = [baseAgentPrompt, writeScopePrompt, persistentMemory?.prompt]
         .filter((part): part is string => typeof part === "string" && part.length > 0)
         .join("\n\n");
@@ -215,6 +224,7 @@ export function createDefaultSubagentPort(
         ...(this.config.toolDisallowlist ?? []),
         ...(this.registry.has("LSP") ? [] : ["LSP"]),
         ...(isReadOnlyChild ? ["AskUserQuestion"] : []),
+        ...(testerFiles?.length === 0 ? SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS : []),
         ...(childProjectMemoryAvailable
           ? []
           : [MEMORY_SEARCH_TOOL_NAME, MEMORY_HISTORY_TOOL_NAME, MEMORY_REVIEW_TOOL_NAME]),
@@ -451,7 +461,8 @@ export function createDefaultSubagentPort(
                 ? wrapToolOperationAdmissionForForkedChild(this.toolOperationAdmission, {
                     agentId: request.agentId,
                     snapshot: forkSnapshot,
-                    writablePaths: request.writablePaths,
+                    writablePaths,
+                    exactFiles: testerFiles !== undefined,
                     workspaceRoot: request.workspaceRoot,
                   })
                 : isReadOnlyChild
@@ -460,10 +471,11 @@ export function createDefaultSubagentPort(
                       scopeLabel: "read-only subagent",
                       reasonPrefix: "subagent_readonly",
                     })
-                  : request.writablePaths && request.writablePaths.length > 0
+                  : writablePaths
                     ? wrapToolOperationAdmissionWithWriteScope(this.toolOperationAdmission, {
                         agentId: request.agentId,
-                        writablePaths: request.writablePaths,
+                        writablePaths,
+                        exactFiles: testerFiles !== undefined,
                         workspaceRoot: request.workspaceRoot,
                       })
                     : this.toolOperationAdmission,
@@ -607,7 +619,7 @@ export function createDefaultSubagentPort(
               agentType: request.agentType,
               prompt: request.prompt,
               effectiveReadOnly: forkSnapshot.effectiveReadOnly,
-              writablePaths: request.writablePaths,
+              writablePaths,
               ...(forkGuidance ? { agentGuidance: forkGuidance } : {}),
             })
           : request.prompt;

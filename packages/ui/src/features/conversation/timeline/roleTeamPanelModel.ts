@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { AgentColor, AgentSummary, BuiltInSpecialistRoleName } from "@lcode/shared";
 import {
   findSpecialistRolePreset,
+  isStrictReadOnlyRole,
   isCoreBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 import {
@@ -31,20 +32,10 @@ export function normalizeRoleKey(name: string): string {
 }
 
 export function isReadOnlyRoleAgent(
-  agent: Pick<AgentSummary, "tools" | "disallowedTools" | "permissionMode">,
+  agent: Pick<AgentSummary, "tools" | "disallowedTools" | "permissionMode"> &
+    Partial<Pick<AgentSummary, "name" | "source">>,
 ): boolean {
-  if (agent.permissionMode === "plan") {
-    return true;
-  }
-  const disallowed = new Set(agent.disallowedTools ?? []);
-  if (disallowed.has("Edit") && disallowed.has("Write")) {
-    return true;
-  }
-  if (agent.tools && !agent.tools.includes("*")) {
-    const allowed = new Set(agent.tools);
-    return !allowed.has("Edit") && !allowed.has("Write");
-  }
-  return false;
+  return isStrictReadOnlyRole(agent);
 }
 
 function specialistScopePriority(agent: AgentSummary): number {
