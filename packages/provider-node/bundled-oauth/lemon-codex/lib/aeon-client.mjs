@@ -312,7 +312,9 @@ function mapGrpcCodeToHttpStatus(grpcCode) {
 
 // 原因：Codex Cloud 在临时线程被服务端回收后，Resume / Attach 可能返回 HTTP 400 + "thread not found: <id>"，
 // 而非 404/410；原实现仅匹配 404/410，导致持有完整历史的会话直接抛出不可重试 400 终止整轮。
-// 修复依据：在尚未提交用户消息或工具回执的只读建链阶段，把 HTTP 400 + "thread not found" 与 404/410 同等视为线程失效，
+// 原因：Codex Cloud 在旧线程过期时既可能返回 HTTP 404/410，也可能返回 HTTP 400 + "thread not found" 或 "unknown thread"；
+// 此前仅匹配 "thread not found"，导致 "unknown thread" 既不淘汰缓存线程也不触发冷重建，会话连续锁死在同一死亡 threadId。
+// 修复依据：在尚未提交用户消息或工具回执的只读建链阶段，将 HTTP 400 + "thread not found" / "unknown thread" 与 404/410 同等视为线程失效，
 // 允许按既有单次冷重建契约创建新线程并重放完整历史。
 export function isMissingThreadError(err) {
   if (!(err instanceof AsbRpcError)) return false;
@@ -323,9 +325,27 @@ export function isMissingThreadError(err) {
       typeof err.body === "string"
         ? err.body
         : String(err.body?.message || err.body?.detail || err.body?.error?.message || "");
-    return /\bthread\s+not\s+found\b/i.test(msg) || /\bthread\s+not\s+found\b/i.test(bodyMsg);
+    const pattern = /\b(thread\s+not\s+found|unknown\s+thread)\b/i;
+    return pattern.test(msg) || pattern.test(bodyMsg);
   }
   return false;
+}
+
+// 原因：本地工具耗时较长或经历路由冷却后，Path 1 Attach 可能成功，但首个 RespondServerRequest (#7) 会收到
+// HTTP 404/410 "pending server request not found"；此时本批 0 条结果已被服务端受理，原分支仅在 attaching=true 时允许冷重放。
+// 修复依据：仅对 404/410 且服务端明确报告挂起请求或线程缺失的 AsbRpcError 判定为挂起回合已过期，
+// 配合 !anyAnswered 与 !responsesComplete 守卫允许清理旧 pending 并执行一次完整历史冷重放。
+export function isMissingPendingServerRequestError(err) {
+  if (!(err instanceof AsbRpcError)) return false;
+  if (err.httpStatus !== 404 && err.httpStatus !== 410) return false;
+  const msg = String(err.message || "");
+  const bodyMsg =
+    typeof err.body === "string"
+      ? err.body
+      : String(err.body?.message || err.body?.detail || err.body?.error?.message || "");
+  const pattern =
+    /\b(pending\s+server\s+request\s+not\s+found|thread\s+not\s+found|unknown\s+thread)\b/i;
+  return pattern.test(msg) || pattern.test(bodyMsg);
 }
 
 // 原因：日志显示只读建链（Attach 握手、Resume、Prewarm、模型目录与额度查询）在代理/边缘侧偶发纯传输断流
@@ -2052,14 +2072,13 @@ export async function* executeAeonChildStream(
       }
       return;
     } catch (error) {
-      // 工具回合在 Attach 时已消失，且本批没有回传过任何结果，才允许用完整历史新建一次。
-      if (
-        !attaching ||
-        signal?.aborted ||
-        !canReplayFullHistory ||
-        !isMissingThreadError(error) ||
-        [...matchedPending.calls.values()].some((call) => call.answered)
-      )
+      // 工具回合在 Attach 阶段已消失，或在首个 RespondServerRequest 明确返回 404/410 挂起请求不存在，
+      // 且本批没有任何结果已确认、尚未进入应答流时，才允许清理旧挂起回合并用完整历史新建一次。
+      const anyAnswered = [...matchedPending.calls.values()].some((call) => call.answered);
+      const canColdReplayMissingPending =
+        (attaching && isMissingThreadError(error)) ||
+        (!attaching && !responsesComplete && isMissingPendingServerRequestError(error));
+      if (signal?.aborted || !canReplayFullHistory || anyAnswered || !canColdReplayMissingPending)
         throw error;
       sessionManager.clearPendingTurn(threadId);
       if (previousResponseId) sessionManager.deleteChain(previousResponseId);
@@ -2241,10 +2260,11 @@ export async function* executeAeonChildStream(
   } catch (err) {
     const missing = isMissingThreadError(err);
     if (selected.chained && (missing || dispatched)) sessionManager.deleteChain(previousResponseId);
+    // 原因：不仅是复用线程，刚预热/待机池取出的线程也可能在 Attach 前被上游回收并返回 unknown thread；
+    // 此时 AddUserMessage 尚未派发（dispatched=false），允许按 warmPool=false 冷重建一次且至多一次。
     if (
       signal?.aborted ||
       dispatched ||
-      !selected.reused ||
       explicitThreadId ||
       !missing ||
       !canReplayFullHistory ||

@@ -374,32 +374,48 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
               pending.requestedModel !== parsed.model ||
               (chain && chain.threadId !== pending.threadId) ||
               !sessions.acceptsToolResults(pending, parsed.toolResults)
-            )
-              return failure(
-                409,
-                pending.unconfirmed
-                  ? "Previous tool acknowledgement outcome is uncertain; wait briefly and retry"
-                  : "Tool results do not match the active turn",
-              );
-            const toolsExplicitlyCleared =
-              parsed.toolChoiceNone === true ||
-              (Array.isArray(body.tools) &&
-                body.tools.length === 0 &&
-                (pending.toolMetaMap?.size ?? 0) > 0);
-            if (toolsExplicitlyCleared && parsed.canReplayFullHistory) {
-              // 原因：已挂起线程在首轮建链时已注册动态工具表，续写回传工具结果无法卸载已注册工具，模型在收口步仍会继续发工具调用；
-              // 修复依据：在核验通过当前活跃工具租约后主动释放挂起回合，切入 dynamicTools=[] 的无工具线程完成纯文本收口。
-              sessions.clearPendingTurn(pending.threadId);
-              if (parsed.previousResponseId) {
-                sessions.deleteChain(parsed.previousResponseId);
-                parsed.previousResponseId = "";
-                parsed.chainedInputItems = null;
+            ) {
+              // 原因：异常轮次残留的 pendingTurns TTL 长达 10 分钟；用户开启新回合、rewind/改写或切换模型时，
+              // translator 倒扫历史 tool_result 仍会命中该空闲旧 pending 并因结果/模型失配持续报 409。
+              // 修复依据：严格保留并发在途（inFlight）、发后未知（unconfirmed）、显式响应链（chain）及无宿主授权的
+              // 409 防护；仅当旧 pending 空闲且非 unconfirmed、无 chain、宿主授权 detached 恢复且历史完整时退役旧 pending。
+              const canRetireStalePending =
+                !pending.inFlight &&
+                !pending.unconfirmed &&
+                !chain &&
+                context.allowDetachedToolContinuation === true &&
+                parsed.canReplayFullHistory === true;
+              if (canRetireStalePending) {
+                sessions.clearPendingTurn(pending.threadId);
+              } else {
+                return failure(
+                  409,
+                  pending.unconfirmed
+                    ? "Previous tool acknowledgement outcome is uncertain; wait briefly and retry"
+                    : "Tool results do not match the active turn",
+                );
               }
-            } else if (parsed.toolChoiceNone === true && parsed.toolResults.length > 0) {
-              const lastRes = parsed.toolResults[parsed.toolResults.length - 1];
-              const directive =
-                "\n\n[System directive: Tool execution is disabled for this turn (tool_choice=none). Do NOT invoke any tools; respond directly in plain text.]";
-              if (typeof lastRes.content === "string") lastRes.content += directive;
+            } else {
+              const toolsExplicitlyCleared =
+                parsed.toolChoiceNone === true ||
+                (Array.isArray(body.tools) &&
+                  body.tools.length === 0 &&
+                  (pending.toolMetaMap?.size ?? 0) > 0);
+              if (toolsExplicitlyCleared && parsed.canReplayFullHistory) {
+                // 原因：已挂起线程在首轮建链时已注册动态工具表，续写回传工具结果无法卸载已注册工具，模型在收口步仍会继续发工具调用；
+                // 修复依据：在核验通过当前活跃工具租约后主动释放挂起回合，切入 dynamicTools=[] 的无工具线程完成纯文本收口。
+                sessions.clearPendingTurn(pending.threadId);
+                if (parsed.previousResponseId) {
+                  sessions.deleteChain(parsed.previousResponseId);
+                  parsed.previousResponseId = "";
+                  parsed.chainedInputItems = null;
+                }
+              } else if (parsed.toolChoiceNone === true && parsed.toolResults.length > 0) {
+                const lastRes = parsed.toolResults[parsed.toolResults.length - 1];
+                const directive =
+                  "\n\n[System directive: Tool execution is disabled for this turn (tool_choice=none). Do NOT invoke any tools; respond directly in plain text.]";
+                if (typeof lastRes.content === "string") lastRes.content += directive;
+              }
             }
           } else if (
             chain ||
