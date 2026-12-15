@@ -1608,3 +1608,36 @@ test("offline ticket wait stops at its remaining deadline even when no relay att
     clearTimeout(keepAlive);
   }
 });
+
+test("offline ticket wait re-arms when the OS millisecond timer wakes slightly before monotonic expiry", async () => {
+  // 确定性复现 Linux/Windows libuv uv_now() 整数毫秒截断提前 <=1ms 唤醒：
+  // 首次定时器唤醒时 remainingMs 仍 > 0（assertFresh 未到期），必须重排等待而非直接抛出 TimeoutError。
+  let remaining = 2;
+  let assertCalls = 0;
+  const remainingMs = () => remaining;
+  const wait = waitForTicketRelay(
+    () => new Promise<never>(() => {}),
+    new AbortController().signal,
+    (stage) => {
+      assert.equal(stage, "relay-wait");
+      assertCalls += 1;
+      if (assertCalls === 2) {
+        // 首次定时器唤醒时模拟仅提前 0.3ms，尚未跨越单调过期边界。
+        remaining = 0.3;
+        return;
+      }
+      if (assertCalls >= 3) {
+        remaining = 0;
+        throw new Error("fixture expired");
+      }
+    },
+    remainingMs,
+  );
+  const keepAlive = setTimeout(() => {}, 500);
+  try {
+    await assert.rejects(wait, /fixture expired/);
+    assert.equal(assertCalls, 3);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});

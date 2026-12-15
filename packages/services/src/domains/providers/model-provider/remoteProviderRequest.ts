@@ -24,27 +24,82 @@ export async function waitForTicketRelay<T>(
   stage = "relay-wait",
 ): Promise<T> {
   assertFresh(stage);
-  const deadline = AbortSignal.timeout(Math.max(1, Math.ceil(remainingMs())));
-  const waiting = AbortSignal.any([signal, deadline]);
   return new Promise((resolve, reject) => {
-    const abort = () => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      signal.removeEventListener("abort", onAbort);
+    };
+    const settleResolve = (value: T) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const settleReject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const onAbort = () => {
       try {
         signal.throwIfAborted();
         assertFresh(stage);
-        reject(waiting.reason);
+        settleReject(signal.reason);
       } catch (error) {
-        reject(error);
+        settleReject(error);
       }
     };
-    waiting.addEventListener("abort", abort, { once: true });
-    if (waiting.aborted) {
-      abort();
+    const scheduleDeadline = () => {
+      if (settled) return;
+      const left = remainingMs();
+      // 根因：Node/libuv 的毫秒定时器使用整数毫秒 uv_now() 截断，可能比亚毫秒 performance.now()
+      // 提前 <=1ms 唤醒；原实现使用一次性 AbortSignal.timeout，提前唤醒后 assertFresh 尚未到期，
+      // 随即直接 reject(TimeoutError) 吞掉 OAuthTicketExpired（409 票据过期确认）。
+      // 修复依据：唤醒时按同一单调时钟复核，若 remainingMs() 仍 > 0 则按剩余时间重排等待，
+      // 仅在真正到期由 assertFresh 抛错（或无剩余期限兜底）时终止，并在结算时显式 clearTimeout。
+      if (!(left > 0)) {
+        try {
+          signal.throwIfAborted();
+          assertFresh(stage);
+          settleReject(
+            new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+          );
+        } catch (error) {
+          settleReject(error);
+        }
+        return;
+      }
+      timer = setTimeout(
+        () => {
+          timer = undefined;
+          if (settled) return;
+          try {
+            signal.throwIfAborted();
+            assertFresh(stage);
+          } catch (error) {
+            settleReject(error);
+            return;
+          }
+          scheduleDeadline();
+        },
+        Math.max(1, Math.ceil(left)),
+      );
+      timer.unref?.();
+    };
+
+    if (signal.aborted) {
+      onAbort();
       return;
     }
-    void Promise.resolve()
-      .then(ready)
-      .then(resolve, reject)
-      .finally(() => waiting.removeEventListener("abort", abort));
+    signal.addEventListener("abort", onAbort, { once: true });
+    scheduleDeadline();
+    void Promise.resolve().then(ready).then(settleResolve, settleReject);
   });
 }
 
