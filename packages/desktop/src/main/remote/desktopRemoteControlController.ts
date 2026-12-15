@@ -344,7 +344,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     }
     const managedService = isDefaultRemoteControlWorkerBaseUrl(workerBaseUrl);
     // 修复依据：默认域名也可能由用户配置私有接入 Key；只允许空 Key，不应丢弃已保存凭据。
-    const accessKey = await store.loadAccessKey();
+    const accessKey = await store.loadAccessKey(workerBaseUrl);
     if (!isCurrentOperation()) return superseded();
     if (!managedService && !accessKey) {
       return { success: false, error: "ACCESS_KEY_MISSING" };
@@ -936,7 +936,8 @@ export function createRemoteControlController(options: RemoteControlControllerOp
   }
 
   async function getConfig(): Promise<RemoteControlConfig> {
-    const [persisted, accessKey] = await Promise.all([store.loadConfig(), store.loadAccessKey()]);
+    const persisted = await store.loadConfig();
+    const accessKey = await store.loadAccessKey(persisted.workerBaseUrl);
     return remoteControlConfigSchema.parse({
       enabled: persisted.enabled,
       workerBaseUrl: persisted.workerBaseUrl,
@@ -949,9 +950,9 @@ export function createRemoteControlController(options: RemoteControlControllerOp
   }
 
   async function getConfigSnapshot(): Promise<RemoteControlConfigSnapshot> {
-    const [persistedConfig, accessKey, persistedDevices] = await Promise.all([
-      store.loadConfig(),
-      store.loadAccessKey(),
+    const persistedConfig = await store.loadConfig();
+    const [accessKey, persistedDevices] = await Promise.all([
+      store.loadAccessKey(persistedConfig.workerBaseUrl),
       store.loadDevices(),
     ]);
     cachedDevices = persistedDevices;
@@ -968,9 +969,9 @@ export function createRemoteControlController(options: RemoteControlControllerOp
 
   /** 「测试连接」:Main 持接入 Key 调 Worker `POST /api/health`(§1),Renderer 不自行直连。 */
   async function testConnection(): Promise<RemoteControlTestResult> {
-    const [config, accessKey, clientId] = await Promise.all([
-      getConfig(),
-      store.loadAccessKey(),
+    const config = await getConfig();
+    const [accessKey, clientId] = await Promise.all([
+      store.loadAccessKey(config.workerBaseUrl),
       loadOrCreateClientId(),
     ]);
     return testRemoteControlWorkerConnection({
@@ -988,11 +989,8 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     const persisted = await store.loadConfig();
     const patch = resolveRemoteControlConfigPatch(request, persisted);
     if (!patch.ok) return { success: false, error: patch.error };
-    if (patch.accessKey !== undefined) {
-      await store.saveAccessKey(patch.accessKey);
-    }
     const next = patch.next;
-    await store.saveConfig(next);
+    await store.saveConfig(next, persisted.workerBaseUrl, patch.accessKey);
     const activeSession = session;
     if (activeSession) {
       activeSession.allowNewDevices = next.allowNewDevices;
@@ -1004,15 +1002,17 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     // 设置禁用后立即断开出站且不再重连(验收 specs/mobile-remote-control-cf-workers.md:88)。
     if (!next.enabled) {
       await stopPairing("remote-control-disabled");
-    } else if (activeSession) {
-      const transportChanged =
-        next.workerBaseUrl !== persisted.workerBaseUrl || request.accessKey !== undefined;
-      if (transportChanged) {
-        // 切换服务地址或更新接入 Key 时重建房间，确保新配置立即生效而非继续连旧 Worker。
-        await startPairing({ target: activeSession.mirrorTarget });
-      } else if (next.desktopName !== persisted.desktopName) {
-        activeSession.tunnel.updateDesktopName?.(next.desktopName);
+    } else if (next.workerBaseUrl !== persisted.workerBaseUrl || patch.accessKey !== undefined) {
+      // 新地址可能缺 Key，同地址换 Key 又会命中刷新分支；先作废旧启动和房间再检查新配置。
+      const generation = ++pairingOperationGeneration;
+      if (activeSession) {
+        await stopPairingInternal("transport-changed", false);
+        if (!disposed && generation === pairingOperationGeneration) {
+          await startPairing({ target: activeSession.mirrorTarget });
+        }
       }
+    } else if (activeSession && next.desktopName !== persisted.desktopName) {
+      activeSession.tunnel.updateDesktopName?.(next.desktopName);
     }
     return { success: true };
   }

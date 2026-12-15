@@ -604,6 +604,70 @@ test("默认域名允许用户 Key，并同时用于健康检查与 host 隧道"
   ]);
 });
 
+test("Worker 切换不向其他站点发送原接入 Key，切回原站仍可用", async (t) => {
+  const headers: Record<string, string>[] = [];
+  const { controller, tunnels, map } = makeController({
+    fetchHealth: async (_url, init) => {
+      headers.push(init.headers);
+      return { ok: true, status: 200 };
+    },
+  });
+  t.after(() => controller.dispose("test"));
+  const origin = "https://tunnel.example.com";
+  for (const legacy of [false, true]) {
+    await controller.setConfig({ enabled: true, workerBaseUrl: origin });
+    const key = "synthetic-only-credential-for-origin-" + String(legacy);
+    if (legacy) map.set(REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY, key);
+    else await controller.setConfig({ accessKey: key });
+    assert.ok((await controller.startPairing({})).success);
+    assert.equal(tunnels.at(-1)?.params.accessKey, key);
+    await controller.setConfig({ workerBaseUrl: "" });
+    assert.equal(tunnels.at(-1)?.params.workerBaseUrl, DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL);
+    assert.equal(tunnels.at(-1)?.params.accessKey, undefined);
+    assert.equal((await controller.getConfig()).hasAccessKey, false);
+    assert.ok((await controller.testConnection()).success);
+    assert.equal(headers.at(-1)?.["x-lcode-remote-access-key"], undefined);
+    await controller.setConfig({ workerBaseUrl: origin });
+    assert.equal(tunnels.at(-1)?.params.accessKey, key);
+    await controller.stopPairing("test");
+  }
+});
+
+test("Worker 切至无 Key 的自建服务后停止旧房间，不生成跨域配对链接", async (t) => {
+  const { controller, tunnels } = makeController();
+  t.after(() => controller.dispose("test"));
+  await controller.setConfig({ enabled: true });
+  assert.ok((await controller.startPairing({})).success);
+  assert.ok((await controller.getConfigSnapshot()).pairingUrl);
+  await controller.setConfig({ workerBaseUrl: "https://new.example.com" });
+  const snapshot = await controller.getConfigSnapshot();
+  assert.equal(snapshot.pairingUrl, null);
+  assert.equal(tunnels[0]!.stopped, true);
+  assert.equal(tunnels.length, 1);
+  assert.deepEqual(await controller.testConnection(), {
+    success: false,
+    error: "ACCESS_KEY_MISSING",
+  });
+});
+
+test("Worker 同地址换 Key 后不能复用旧多设备隧道", async (t) => {
+  const { controller, tunnels } = makeController();
+  t.after(() => controller.dispose("test"));
+  const start = await enableAndStart(controller);
+  assert.ok(start.success);
+  tunnels[0]!.delegate.onRoomReady({
+    type: "room.ready",
+    proto: 1,
+    roomId: start.roomId,
+    expiresAt: 9_000_000,
+    multiDevice: true,
+  });
+  const accessKey = "synthetic-only-replacement-credential";
+  await controller.setConfig({ accessKey });
+  assert.equal(tunnels[0]!.stopped, true);
+  assert.equal(tunnels[1]?.params.accessKey, accessKey);
+});
+
 test("多窗口并发开启时仅最后一次请求创建房间，不遗留孤儿隧道", async () => {
   const { controller, tunnels } = makeController();
   assert.deepEqual(await controller.setConfig({ enabled: true }), { success: true });

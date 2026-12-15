@@ -131,6 +131,7 @@ export function buildRemoteControlConfigSnapshot(params: {
   defaultDesktopName?: string;
   devices: RemoteControlDevice[];
   session: {
+    workerBaseUrl: string;
     roomId: string;
     capability: string;
     expiresAt: number | null;
@@ -152,6 +153,7 @@ export function buildRemoteControlConfigSnapshot(params: {
   });
   const pairingUrl =
     params.session &&
+    params.session.workerBaseUrl === config.workerBaseUrl &&
     (params.session.multiDevice
       ? params.session.expiresAt !== null && params.session.expiresAt > params.now
       : params.lastPairingStatePush?.state === "waiting")
@@ -284,7 +286,8 @@ export async function testRemoteControlWorkerConnection(params: {
   if (!managedService && !params.accessKey) return { success: false, error: "ACCESS_KEY_MISSING" };
   const startedAt = params.now();
   try {
-    const fetchHealth = params.fetchHealth ?? ((url, init) => fetch(url, init));
+    const fetchHealth =
+      params.fetchHealth ?? ((url, init) => fetch(url, { ...init, redirect: "error" }));
     const response = await fetchHealth(`${base}/api/health`, {
       method: "POST",
       headers: {

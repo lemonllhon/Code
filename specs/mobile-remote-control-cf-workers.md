@@ -82,6 +82,9 @@
 
 ### 可选接入 Key 的状态与发送时序
 
+- Main 按规范化的 Worker origin 使用接入 Key。旧格式 Key 仅沿用当前地址，首次切换前由凭据存储绑定原地址；保存新 Key 时绑定本次地址。切换地址不能将原 Key 用于新站点的健康检查或握手，缺少 Key 的自建站点须重新提供。
+- 保存服务地址或 Key → Main 使旧启动失效并停止旧房间 → 以新配置重新检查资格。快照只为地址一致的房间生成链接。验收覆盖地址切换、旧格式 Key、无 Key 的自建地址及同地址换 Key。
+
 ```mermaid
 sequenceDiagram
   participant U as 用户

@@ -4,6 +4,7 @@
  * 与 packages/ui/src/root/useRemoteWorkspaceHistory.ts 的 credentialService 是同一存储契约。 */
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
+  normalizeRemoteControlWorkerBaseUrl,
   REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
   remoteControlPersistedDeviceSchema,
   REMOTE_CONTROL_MAX_PERSISTED_DEVICES,
@@ -56,12 +57,15 @@ const remoteControlPersistedConfigSchema = z
 type RemoteControlPersistedConfig = z.infer<typeof remoteControlPersistedConfigSchema>;
 
 export interface RemoteControlStore {
-  loadAccessKey(): Promise<string | null>;
-  saveAccessKey(accessKey: string): Promise<void>;
+  loadAccessKey(workerBaseUrl: string): Promise<string | null>;
   loadClientId(): Promise<string | null>;
   saveClientId(clientId: string): Promise<void>;
   loadConfig(): Promise<RemoteControlPersistedConfig>;
-  saveConfig(config: RemoteControlPersistedConfig): Promise<void>;
+  saveConfig(
+    config: RemoteControlPersistedConfig,
+    previousUrl: string,
+    accessKey?: string,
+  ): Promise<void>;
   loadRecovery(): Promise<RemoteControlRecovery | null>;
   updateRecovery(
     update: (current: RemoteControlRecovery | null) => RemoteControlRecovery | null,
@@ -158,18 +162,20 @@ export function createRemoteControlStore(options: {
     async flush() {
       await Promise.all([deviceWrites, recoveryWrites]);
     },
-    async loadAccessKey() {
+    async loadAccessKey(workerBaseUrl) {
       try {
+        const origin = normalizeRemoteControlWorkerBaseUrl(workerBaseUrl);
+        if (!origin) return null;
         const value = await credentialService.load(REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY);
-        return value && value.length > 0 ? value : null;
+        if (!value) return null;
+        // 旧 Key 是单行 HTTP 头值，换行分隔的绑定记录不能被旧客户端当作合法请求头。
+        const separator = value.indexOf("\n");
+        if (separator < 0) return value;
+        return value.slice(0, separator) === origin ? value.slice(separator + 1) || null : null;
       } catch (error) {
         logger.warn("[remote-control-store] load access key failed:", error);
         return null;
       }
-    },
-
-    async saveAccessKey(accessKey) {
-      await credentialService.save(REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY, accessKey);
     },
 
     async loadClientId() {
@@ -209,8 +215,27 @@ export function createRemoteControlStore(options: {
       }
     },
 
-    async saveConfig(config) {
+    async saveConfig(config, previousUrl, accessKey) {
       const validated = remoteControlPersistedConfigSchema.parse(config);
+      const origin = normalizeRemoteControlWorkerBaseUrl(validated.workerBaseUrl);
+      const previous = normalizeRemoteControlWorkerBaseUrl(previousUrl);
+      if (accessKey !== undefined) {
+        if (!origin) throw new Error("WORKER_BASE_URL_INVALID");
+        await credentialService.save(
+          REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY,
+          origin + "\n" + accessKey,
+        );
+      } else if (origin !== previous) {
+        // 先绑定旧凭据再切换地址；读取或写入失败时不得提交新地址。
+        const old = await credentialService.load(REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY);
+        if (old && !old.includes("\n")) {
+          if (!previous) throw new Error("WORKER_BASE_URL_INVALID");
+          await credentialService.save(
+            REMOTE_CONTROL_ACCESS_KEY_CREDENTIAL_KEY,
+            previous + "\n" + old,
+          );
+        }
+      }
       await credentialService.save(REMOTE_CONTROL_CONFIG_CREDENTIAL_KEY, JSON.stringify(validated));
     },
 
