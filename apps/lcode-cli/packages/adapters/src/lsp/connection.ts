@@ -3,61 +3,21 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DocumentAnalysis } from "./diagnostics.js";
+import {
+  FrameReader,
+  JavaServerStatusTracker,
+  MAX_MESSAGE_BYTES,
+  protocolError,
+} from "./connection-status.js";
 import { childEnvironment, sectionSettings, type InstalledLspServer } from "./server.js";
 import { StderrBuffer } from "./stderr-buffer.js";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
 
-const MAX_HEADER_BYTES = 8192;
-const MAX_MESSAGE_BYTES = 16_000_000;
+export { FrameReader };
+
 const SHUTDOWN_MS = 2000;
-const protocolError = () =>
-  new LspError("protocol_error", "Invalid language server protocol frame.");
 const exited = () => new LspError("server_exited", "The language server stopped responding.");
-
-// 字节边界可能落在 UTF-8 序列中间。只在完整帧到达后解码，限制头和正文各自的分配。
-export class FrameReader {
-  private header = Buffer.alloc(0);
-  private body?: Buffer;
-  private used = 0;
-
-  push(chunk: Buffer, dispatch: (value: unknown) => void) {
-    while (chunk.length) {
-      if (!this.body) {
-        const next = chunk.subarray(0, MAX_HEADER_BYTES - this.header.length);
-        const buffer = Buffer.concat([this.header, next]);
-        const at = buffer.indexOf("\r\n\r\n");
-        if (at < 0) {
-          if (buffer.length >= MAX_HEADER_BYTES) throw protocolError();
-          this.header = buffer;
-          return;
-        }
-        const lines = buffer.subarray(0, at).toString("latin1").split("\r\n");
-        const fields = lines.filter((line) => /^content-length\s*:/i.test(line));
-        const size = Number(/^content-length:\s*(\d+)\s*$/i.exec(fields[0] ?? "")?.[1]);
-        if (
-          fields.length !== 1 ||
-          !Number.isSafeInteger(size) ||
-          size <= 0 ||
-          size > MAX_MESSAGE_BYTES
-        )
-          throw protocolError();
-        chunk = chunk.subarray(at + 4 - this.header.length);
-        this.header = Buffer.alloc(0);
-        this.body = Buffer.allocUnsafe(size);
-        this.used = 0;
-      }
-      const taken = chunk.copy(this.body, this.used);
-      this.used += taken;
-      chunk = chunk.subarray(taken);
-      if (this.used === this.body.length) {
-        const body = this.body;
-        this.body = undefined;
-        dispatch(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
-      }
-    }
-  }
-}
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
 
@@ -68,12 +28,15 @@ export class LanguageConnection {
   private rustStatus?: "ok" | "warning" | "error";
   private rustRevision = 0;
   private onRustStatus?: () => void;
+  private readonly javaStatus: JavaServerStatusTracker;
   private readonly closed: Promise<void>;
   private readonly stderr = new StderrBuffer();
   private stopping?: Promise<void>;
   private readonly registrations = new Map<string, () => void>();
   failure?: LspError;
   readonly workspaceFolders;
+  readonly initializationOptions?: Record<string, unknown>;
+  readonly preparedWorkspaceIncomplete: boolean;
 
   static async start(
     server: InstalledLspServer,
@@ -99,12 +62,15 @@ export class LanguageConnection {
       const connection = new LanguageConnection(
         child,
         owner,
-        root,
+        prepared?.workspaceFolderRoot ?? root,
         server.id,
         Boolean(server.tsserverPath),
         Boolean(server.waitForRust),
+        Boolean(server.waitForJava),
         Boolean(server.allowUnversionedPushDiagnostics),
-        server.settings,
+        prepared?.settings ?? server.settings,
+        prepared?.initializationOptions ?? server.initializationOptions,
+        Boolean(prepared?.workspaceIncomplete),
         prepared?.cleanup,
         onStderr,
       );
@@ -125,11 +91,17 @@ export class LanguageConnection {
     private readonly serverId: string,
     readonly bundledTypeScript: boolean,
     private readonly rustStatusEnabled: boolean,
+    javaStatusEnabled: boolean,
     private readonly allowUnversionedPushDiagnostics: boolean,
     private readonly settings?: InstalledLspServer["settings"],
+    initializationOptions?: Record<string, unknown>,
+    preparedWorkspaceIncomplete = false,
     private readonly cleanup?: () => Promise<void>,
     private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
   ) {
+    this.javaStatus = new JavaServerStatusTracker(javaStatusEnabled);
+    this.initializationOptions = initializationOptions;
+    this.preparedWorkspaceIncomplete = preparedWorkspaceIncomplete;
     this.workspaceFolders = [{ name: basename(root), uri: pathToFileURL(root).href }];
     this.closed = new Promise((resolve) => child.once("close", () => resolve()));
     const reader = new FrameReader();
@@ -159,6 +131,7 @@ export class LanguageConnection {
       if (output) this.onStderr?.(this.serverId, error.code, output);
     }
     this.onRustStatus?.();
+    this.javaStatus.notifyFailure();
     this.analysis?.close(error);
     this.analysis = undefined;
     for (const pending of this.pending.values()) pending.reject(error);
@@ -170,6 +143,25 @@ export class LanguageConnection {
     if (this.failure) throw this.failure;
     if (this.analysis?.uri !== uri || this.analysis.version !== version) throw protocolError();
     return this.analysis.wait(signal);
+  }
+
+  async peekAnalysis(uri: string, version: number, signal: AbortSignal): Promise<void> {
+    if (this.failure || this.analysis?.uri !== uri || this.analysis.version !== version) return;
+    if (this.analysis.hasReport) return;
+    const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(150)]);
+    try {
+      await this.analysis.wait(probeSignal);
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+
+  waitForJava(signal: AbortSignal): Promise<() => boolean> {
+    return this.javaStatus.waitUntilReady(signal, () => this.failure);
+  }
+
+  isJavaNonProjectUri(uri: string): boolean {
+    return this.javaStatus.isNonProjectUri(uri);
   }
 
   async waitForRust(signal: AbortSignal) {
@@ -221,7 +213,12 @@ export class LanguageConnection {
       if (this.rustStatus) this.onRustStatus?.();
       return;
     }
+    if (method === "language/status" && id === undefined && isRecord(params)) {
+      this.javaStatus.handleStatusNotification(params);
+      return;
+    }
     if (method === "textDocument/publishDiagnostics" && id === undefined) {
+      this.javaStatus.recordPublishedDiagnostics(params);
       this.analysis?.publish(params);
       return;
     }

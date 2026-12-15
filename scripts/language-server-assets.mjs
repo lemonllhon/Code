@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { cp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative } from "node:path";
+import { stageConfigServers, xmlRequiredFiles, yamlRequiredFiles } from "./config-lsp/index.mjs";
 import { nativeRequiredFiles, stageNativeServers } from "./native-lsp/index.mjs";
 import { stageVueServer, vueRequiredFiles } from "./vue-lsp/index.mjs";
 
@@ -18,6 +19,8 @@ const portableEntries = {
   typescript: "typescript-language-server/lib/cli.mjs",
   basedpyright: "basedpyright/langserver.index.js",
   vue: vueRequiredFiles[0],
+  yaml: yamlRequiredFiles[0],
+  xml: xmlRequiredFiles[0],
 };
 const packageFiles = {
   "typescript-language-server": ["lib/cli.mjs", "LICENSE"],
@@ -28,6 +31,8 @@ const packageFiles = {
 export const languageServerRequiredPaths = [
   "manifest.json",
   ...vueRequiredFiles,
+  ...yamlRequiredFiles,
+  ...xmlRequiredFiles,
   "typescript-language-server/lib/cli.mjs",
   "typescript/lib/tsserver.js",
   "typescript/lib/_tsserver.js",
@@ -135,6 +140,7 @@ export async function buildLanguageServers(cliRoot, dist) {
     }
   }
   servers.push(await stageVueServer(root, cliRoot));
+  servers.push(...(await stageConfigServers(root)));
   servers.push(...(await stageNativeServers(root, localTarget)));
   await writeManifest(dist, localTarget, servers);
 }

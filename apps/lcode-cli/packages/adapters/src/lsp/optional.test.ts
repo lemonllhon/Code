@@ -292,28 +292,52 @@ test("reject old Java, relative PATH, missing runtime, and runtime without an SD
   assert.deepEqual(await optionalServers(root, env), []);
 });
 
-test("JDT disables builds and owns fresh data and configuration per start", async (t) => {
+test("JDT enables offline Maven import, discovers Maven settings, and persists locked -data cache", async (t) => {
   const { root, env, java, project } = await fixture(t);
   await java();
-  const [server] = await optionalServers(root, env);
+  const mavenHome = join(root, "maven-home");
+  const globalSettings = join(mavenHome, "mvn", "conf", "settings.xml");
+  const userHome = join(root, "user-home");
+  const m2Repo = join(userHome, ".m2", "repository");
+  await mkdir(m2Repo, { recursive: true });
+  await file(globalSettings, "<settings><offline>true</offline></settings>");
+  const [server] = await optionalServers(root, {
+    ...env,
+    MAVEN_HOME: mavenHome,
+    USERPROFILE: userHome,
+    HOME: userHome,
+  });
   assert.ok(server?.prepare);
   assert.deepEqual(server.extensions, { ".java": "java" });
+  assert.equal(server.projectRootMode, "java");
+  assert.equal(server.waitForJava, true);
   assert.equal(server.reuse, supportsRecursiveWatch());
   assert.equal(server.watchMode, supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined);
-  assert.deepEqual(server.initializationOptions?.settings, server.settings);
   const settings = server.settings?.java as {
     autobuild: { enabled: boolean };
-    import: Record<string, { enabled: boolean }>;
+    import: Record<string, { enabled: boolean; offline?: { enabled: boolean } }>;
+    configuration: { updateBuildConfiguration: string };
   };
-  assert.equal(settings.autobuild.enabled, false);
-  assert.equal(settings.import.maven!.enabled, false);
+  assert.equal(settings.autobuild.enabled, true);
+  assert.equal(settings.import.maven!.enabled, true);
+  assert.equal(settings.import.maven!.offline?.enabled, true);
   assert.equal(settings.import.gradle!.enabled, false);
+  assert.equal(settings.configuration.updateBuildConfiguration, "automatic");
   const a = await server.prepare(project);
   t.after(a.cleanup);
   const b = await server.prepare(project);
   t.after(b.cleanup);
   assert.ok(a.cwd && b.cwd);
   assert.notEqual(a.cwd, b.cwd);
+  const preparedMaven = (
+    a.settings?.java as
+      | {
+          configuration: { maven: { userSettings?: string; globalSettings?: string } };
+        }
+      | undefined
+  )?.configuration.maven;
+  assert.ok(preparedMaven?.globalSettings?.endsWith(join("mvn", "conf", "settings.xml")));
+  assert.equal(preparedMaven?.userSettings, join(a.cwd, "m2-settings.xml"));
   for (const variable of [
     "APPDATA",
     "LOCALAPPDATA",
@@ -329,11 +353,18 @@ test("JDT disables builds and owns fresh data and configuration per start", asyn
     assert.ok(index > 0);
     assert.notEqual(a.args[index + 1], b.args[index + 1]);
   }
-  const data = a.args[a.args.indexOf("-data") + 1]!;
+  const dataA = a.args[a.args.indexOf("-data") + 1]!;
+  const configA = a.args[a.args.indexOf("-configuration") + 1]!;
+  const dataB = b.args[b.args.indexOf("-data") + 1]!;
   await a.cleanup();
   await a.cleanup();
-  await assert.rejects(readdir(dirname(data)), { code: "ENOENT" });
-  await readdir(dirname(b.args[b.args.indexOf("-data") + 1]!));
+  await assert.rejects(readdir(dirname(configA)), { code: "ENOENT" });
+  await readdir(dataA);
+  await b.cleanup();
+  await assert.rejects(readdir(dirname(dataB)), { code: "ENOENT" });
+  const c = await server.prepare(project);
+  t.after(c.cleanup);
+  assert.equal(c.args[c.args.indexOf("-data") + 1], dataA);
 });
 
 test("C# uses a temporary SDK project without user MSBuild imports or restore", async (t) => {

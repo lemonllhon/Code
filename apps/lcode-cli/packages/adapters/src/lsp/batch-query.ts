@@ -1,13 +1,12 @@
-import { extname } from "node:path";
 import type { LspBatchItemOutcome, LspBatchQuery, LspQuery } from "@lcode/contracts";
 import type { LanguageConnection } from "./connection.js";
 import { lspBusyError, lspChangedError, lspUnavailableError } from "./cursor-position.js";
 import { LspError, resolveCursorPosition } from "./documents.js";
 import {
-  createOpenedDocumentSession,
   ensureInferredProject,
   executeOpenedQuery,
   needsInferredProject,
+  openTrackedDocumentSession,
   queryDocument,
   REQUEST_MS,
   type OpenedSource,
@@ -59,11 +58,17 @@ export async function queryDocumentBatch(
   signal: AbortSignal,
   onItemComplete?: () => void,
 ): Promise<DocumentBatchExecutionResult> {
-  const { uri, text } = source;
-  const languageId = server.extensions[extname(request.filePath).toLowerCase()];
-  connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
-  const opened = [uri];
-  const session = createOpenedDocumentSession(connection, caps, server, source, version, opened);
+  const { text } = source;
+  const session = await openTrackedDocumentSession(
+    connection,
+    caps,
+    server,
+    request.filePath,
+    source,
+    version,
+    signal,
+  );
+  const { opened } = session;
   const entries: Array<{ index: number; outcome: LspBatchItemOutcome }> = [];
   let tainted = false;
 

@@ -108,6 +108,24 @@ export async function resolveServerProjectRoot(
     }
     return nearestMod ?? canonicalRoot;
   }
+  if (mode === "java") {
+    // 根因：多模块 Maven 工程每个子模块均带 pom.xml，若停在内层子模块会导致跨模块源码与实现类漏报。
+    // 修复依据：在规范可信工作区根内向上选取最外层祖先 pom.xml（聚合根）以单实例完整导入全部子模块；无 pom.xml 时回退最外层 Gradle 清单或工作区根。
+    let highestPom: string | undefined;
+    let highestGradle: string | undefined;
+    for (const dir of chain) {
+      if (await isRegularFile(join(dir, "pom.xml"))) highestPom = dir;
+      else if (
+        (await isRegularFile(join(dir, "settings.gradle"))) ||
+        (await isRegularFile(join(dir, "settings.gradle.kts"))) ||
+        (await isRegularFile(join(dir, "build.gradle"))) ||
+        (await isRegularFile(join(dir, "build.gradle.kts")))
+      ) {
+        highestGradle = dir;
+      }
+    }
+    return highestPom ?? highestGradle ?? canonicalRoot;
+  }
   for (const dir of chain) {
     if (
       (await isTrustedFile(join(dir, "compile_commands.json"), canonicalRoot)) ||

@@ -253,8 +253,9 @@ async function changePackage(
   } finally {
     await cleanup(stage);
   }
-  // 配置已提交，清理残留失败不能触发回滚或用户重试。
+  // 配置已提交，清理残留失败不能触发回滚或用户重试；卸载 jdtls 时一并回收工作区持久化索引缓存。
   if (moved) await cleanup(backup);
+  if (removing && !sdk && id === "jdtls") await cleanup(join(base, "java", ".cache"));
 }
 
 export const installLspPackage: PackageInstaller = async (base, request, publish) => {

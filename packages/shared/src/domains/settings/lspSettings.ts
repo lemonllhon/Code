@@ -14,6 +14,8 @@ export const lspManagedIdSchema = /* @__PURE__ */ z.enum([
   "react",
   "basedpyright",
   "vue",
+  "yaml",
+  "xml",
   "phpantom",
   "gopls",
   "rust-analyzer",

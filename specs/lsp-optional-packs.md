@@ -30,13 +30,18 @@ node scripts/optional-lsp/prepare.mjs all ./downloads ./language-servers
 
 ```text
 目标端 discovery → optionalServers(root, env) 只检查文件 → 合并可用扩展名
-合规查询 → LspManager 获槽 → prepare 创建独占临时目录 → 启动 → 请求
-完成、取消、失效或异常 → 连接所有者停止进程 → 幂等 cleanup；过期响应按原有代次丢弃
+合规查询 → LspManager 获槽 → projectRootMode 定位工程根 → prepare 创建隔离临时配置与工作区专属持久化 -data 缓存
+  → 启动与 ServiceReady 就绪屏障 → 请求 → 释放临时配置（保留 -data 索引缓存，并发冲突自动回退临时 -data）
 ```
 
 - 优先检查目标用户的 `JAVA_HOME` 和 `DOTNET_ROOT`，再检查 `PATH` 中的绝对目录，以及基于环境变量推导的本机常见系统/用户级工具链目录（如 SDKMAN `~/.sdkman`、JetBrains `~/.jdks`、Scoop、Windows `Program Files` 下各主流 JDK 发行版与 `dotnet`、macOS `/Library/Java/JavaVirtualMachines` 与 `~/Library/Java/JavaVirtualMachines` 及 Homebrew、Linux `/usr/lib/jvm` 与 `~/.dotnet` / `/usr/share/dotnet`，多版本按高版本优先筛选），最后才回退 `~/.lcode/language-servers/runtimes/`，解析真实路径。发现不调用 `java` 或 `dotnet`，不创建索引；缺包、关键文件不完整或工具链不兼容只隐藏相应语言。制备时校验完整归档，运行时结构检查不代替可信分发或运行时健康检查。
-- 两种服务均逐次释放，临时配置、缓存和索引不跨 owner、工作区或远端会话共享。没有单独的状态库、设备协议或界面投递路径。启动和查询失败沿用 `LspManager` 的错误，不在后台修复、恢复依赖或切换目标。
-- Java 探测 `plugins/` 下满足前缀匹配且非空的 `org.eclipse.equinox.launcher_*.jar`、`org.eclipse.jdt.ls.core_*.jar`、`org.eclipse.osgi_*.jar`（不硬编码构建时间戳文件名），使用独立 Eclipse 配置和数据目录，禁用自动构建、Gradle/Maven 导入、包装器和源码下载。C# 用独立的临时解决方案和 SDK 工程引用工作区源码，避免加载项目提供的 MSBuild 脚本、分析器和生成器，不执行还原或编译；启动前仅通过只读文本扫描工作区 `.csproj` 推断安全白名单内的 `<TargetFramework>`（如 `net8.0`/`net9.0`/`net10.0`，缺省回退 `net10.0`）。只适合源码级导航；外部依赖、生成代码、条件编译和多工程边界可能导致缺失或不准确的结果。离线设置不是操作系统级网络隔离，仅在可信根使用。
+- 临时运行配置与缓存严格按工作区隔离，不跨工作区或远端会话混用。没有单独的状态库、设备协议或界面投递路径。启动和查询失败沿用 `LspManager` 的错误，不在后台修复、恢复依赖或切换目标。
+- Java 探测 `plugins/` 下满足前缀匹配且非空的 `org.eclipse.equinox.launcher_*.jar`、`org.eclipse.jdt.ls.core_*.jar`、`org.eclipse.osgi_*.jar`（不硬编码构建时间戳文件名），在可信工作区根内按**最外层祖先 `pom.xml`**（无 Maven 清单时回退最外层 Gradle 清单或工作区根）定位多模块聚合工程根（`projectRootMode: "java"`）：
+  - **离线多模块 Maven 导入、零依赖合成 `<linkedResources>` 兜底与安全边界**：当目标机本地 Maven 仓库已缓存生命周期核心插件（`maven-resources-plugin`、`maven-compiler-plugin`）及外部父 POM 时，开启原生 `m2e` 离线导入（`java.import.maven.enabled: true`、`java.import.maven.offline.enabled: true`、`java.autobuild.enabled: true`、`java.configuration.updateBuildConfiguration: "automatic"`、`defaultMojoExecutionAction: "ignore"`、`notCoveredPluginExecutionSeverity: "ignore"`，并关闭 Aether `_remote.repositories` 镜像来源强校验以复用任意镜像已缓存 JAR）；当目标机尚未执行过 Maven 拉包（本地仓库为空、缺生命周期插件或外部父 POM）或为禁用脚本求值的多模块 Gradle 工程时，自动在隔离目录生成基于 `<linkedResources>` 的合成多模块 Eclipse 工程（挂载全部模块的 `src/main/java`、`src/test/java`、注解生成目录及本地已缓存依赖 JAR，编译输出留在隔离目录，零文件写入用户 Git 工作树或空 Maven 仓库），若 `pom.xml` 声明了尚未落盘的外部三方依赖则对跨文件与 `empty` 查询诚实标记 `workspace_incomplete`。全程保持 Gradle 导入与包装器禁用（`gradle.enabled: false`、`gradle.wrapper.enabled: false`）并禁用源码与快照远程拉取（`maven.downloadSources: false`、`maven.updateSnapshots: false`、`eclipse.downloadSources: false`）；
+  - **本机 Maven 配置与本地仓库自动发现**：保持 `-Duser.home`、`HOME`/`USERPROFILE` 等环境变量隔离在每次启动的独占临时目录，同时只读探测目标用户的 `~/.m2/settings.xml`（或默认 `~/.m2/repository` 的只读离线映射配置）以及 `M2_HOME` / `MAVEN_HOME` / `PATH` 中 `mvn` 对应的 `<mavenHome>/conf/settings.xml`（兼容 Maven 3 与 Maven 4 目录布局），注入 `java.configuration.maven.userSettings` 与 `globalSettings`；通过 `-Djava.import.generatesMetadataFilesAtProjectRoot=false` 将 `.project`/`.classpath`/`.settings` 重定向至 `-data` 元数据区，不污染用户 Git 工作树；按宿主内存自适应设置 JVM 堆上限（`>= 8 GiB` 用 `-Xmx2G`，否则 `-Xmx1024m`）并在 Windows 关闭 ZIP 内存映射锁；
+  - **按工作区隔离的持久化 `-data` 缓存与并发回退**：在 `~/.lcode/language-servers/java/.cache/<sha256>/data` 下按规范工程根与语言包路径哈希持久化 JDT LS `-data` 工作区索引，通过进程 PID 锁文件保证单实例独占并在连接关闭后保留索引以加速后续热重启（并发第二个进程若遇锁占用则无损回退至独占临时 `-data` 并在退出时清理；卸载 `jdtls` 语言包时同步清理 `java/.cache`）；
+  - **`ServiceReady` 索引就绪屏障与非项目文件可靠性**：`didOpen` 前有界等待 `language/status` 通知到达 `ServiceReady`（冷导入上限 `25s`，已就绪连接 `0ms` 直通）；若超时未就绪、`ProjectStatus` 报告异常，或目标文件诊断出现 JDT 非项目文件告警（代码 `16` / `is a non-project file, only syntax errors are reported`），将该次查询（含 `empty` 空结果、跨文件跳转与诊断）统一标记为 `status: "partial"` 与 `reasons: ["workspace_incomplete"]`，而健康完成导入的工程文件直接返回真实 `ok` / `empty`。
+- C# 用独立的临时解决方案和 SDK 工程引用工作区源码，避免加载项目提供的 MSBuild 脚本、分析器和生成器，不执行还原或编译；启动前仅通过只读文本扫描工作区 `.csproj` 推断安全白名单内的 `<TargetFramework>`（如 `net8.0`/`net9.0`/`net10.0`，缺省回退 `net10.0`）。离线设置不是操作系统级网络隔离，仅在可信根使用。
 
 ## 验收
 

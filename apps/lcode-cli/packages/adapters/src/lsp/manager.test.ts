@@ -368,7 +368,7 @@ test("pressure evicts only idle servers; queued work stays serialized", async (t
   assert.equal(lines.filter((x) => x === "shutdown").length, 2);
 });
 
-test("heavy reusable server is reaped after two idle minutes", async (t) => {
+test("heavy reusable server is reaped after five idle minutes", async (t) => {
   const { query, events } = await setup(t);
   const manager = createLspManager(
     [
@@ -387,7 +387,7 @@ test("heavy reusable server is reaped after two idle minutes", async (t) => {
   t.after(() => manager.close());
   t.mock.timers.enable({ apis: ["setTimeout"] });
   await manager.query(query);
-  t.mock.timers.tick(119_999);
+  t.mock.timers.tick(299_999);
   assert.ok(!(await events()).includes("shutdown"));
   t.mock.timers.tick(1);
   t.mock.timers.reset();

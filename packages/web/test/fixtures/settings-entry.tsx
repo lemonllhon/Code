@@ -37,9 +37,8 @@ if (lsp) {
   const installed = new Set<LspOptionalId>();
   const sdk = new Map<LspOptionalId, string>([["csharp-ls", "10.0.405"]]);
   const managedSdks = new Set<LspOptionalId>();
-  const builtIn = "typescript,react,vue,basedpyright,phpantom,gopls,rust-analyzer,clangd".split(
-    ",",
-  );
+  const builtIn =
+    "typescript,react,vue,yaml,xml,basedpyright,phpantom,gopls,rust-analyzer,clangd".split(",");
   const optional: LspOptionalId[] = ["jdtls", "csharp-ls", "dart"];
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;

@@ -1,6 +1,6 @@
-import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
+import { isJavaNonProjectDiagnostic, isSameDocumentUri } from "./connection-status.js";
 import type { LanguageConnection } from "./connection.js";
 import { isRecord, LspError, malformed, range } from "./documents.js";
 
@@ -18,18 +18,6 @@ const TS_PHASES = [
 type Diagnostic = NonNullable<LspResult["diagnostics"]>[number];
 type Reason = NonNullable<LspResult["reasons"]>[number];
 
-function sameDocument(uri: unknown, expected: string) {
-  if (typeof uri !== "string") return false;
-  if (uri === expected) return true;
-  try {
-    const url = new URL(uri);
-    return !url.search && !url.hash && !relative(fileURLToPath(url), fileURLToPath(expected));
-  } catch {
-    // 其他文档可能使用非文件 URI，不能因此终止当前连接。
-    return false;
-  }
-}
-
 // 属于单次 didOpen，既允许项目就绪检查之前的推送，也允许等待期间的推送。
 export class DocumentAnalysis {
   private report?: Record<string, unknown>;
@@ -42,8 +30,12 @@ export class DocumentAnalysis {
     private readonly allowUnversioned = false,
   ) {}
 
+  get hasReport(): boolean {
+    return this.report !== undefined;
+  }
+
   publish(params: unknown) {
-    if (!isRecord(params) || !sameDocument(params.uri, this.uri)) return;
+    if (!isRecord(params) || !isSameDocumentUri(params.uri, this.uri)) return;
     // 根因：Eclipse JDT LS 在 textDocument/publishDiagnostics 中省略 version 字段，此前严格等值比较导致 Java diagnostics 恒超时 30s。
     // 修复依据：实测 JDT LS 连续多轮复用时 didClose 不产生幽灵空推送、每次 didOpen 均按当前正文发出唯一通知，故对显式声明 allowUnversionedPushDiagnostics 的内置服务接受缺失 version；任何错误显式版本及未声明服务仍严格拒绝。
     const versionMatched =
@@ -134,6 +126,10 @@ class Report {
       const { range: span, message, severity = 1, source, code } = ts ? fromTypeScript(raw) : raw;
       if (severity !== 1 && severity !== 2 && severity !== 3 && severity !== 4) return malformed();
       if (!message) return malformed();
+      // 根因：JDT LS 未把源文件纳入已导入工程时，仅推送 warning 16 "is a non-project file, only syntax errors are reported"，
+      // 此前 diagnostics 仍返回 status: "ok"，误导调用方以为类型检查已通过。
+      // 修复依据：命中非项目文件告警时强制标记 workspace_incomplete，使结果降级为 partial 并附带交叉核验提示。
+      if (!ts && isJavaNonProjectDiagnostic(raw)) this.reasons.add("workspace_incomplete");
       const item: Diagnostic = {
         range: range(span),
         severity,

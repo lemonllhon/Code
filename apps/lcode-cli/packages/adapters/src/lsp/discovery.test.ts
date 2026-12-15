@@ -49,8 +49,10 @@ test("status distinguishes explicit, disabled, conflicting and missing services 
   assert.deepEqual(manager.extensionsFor(root), [".ts"]);
   await manager.close();
   const automatic = await save({ servers: undefined });
-  assert.equal(automatic.length, 11);
+  assert.equal(automatic.length, 13);
   assert.ok(automatic.some((item) => item.id === "react"));
+  assert.ok(automatic.some((item) => item.id === "yaml"));
+  assert.ok(automatic.some((item) => item.id === "xml"));
   for (const id of ["jdtls", "csharp-ls", "gopls", "dart"])
     assert.equal(automatic.find((item) => item.id === id)?.status, "missing");
   await assert.rejects(inspectUserLsp(".", env));

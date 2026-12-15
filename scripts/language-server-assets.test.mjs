@@ -32,6 +32,8 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     "rust-analyzer",
     "typescript",
     "vue",
+    "xml",
+    "yaml",
   ]);
   for (const item of manifest.servers) assert.match(item.sha256, /^[0-9a-f]{64}$/u);
   for (const path of [
@@ -59,6 +61,8 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   for (const file of [
     "manifest.json",
     "vue/lib/server.cjs",
+    "yaml/lib/server.cjs",
+    "xml/lib/server.cjs",
     "typescript-language-server/lib/cli.mjs",
     "typescript/lib/tsserver.js",
     "basedpyright/langserver.index.js",
@@ -94,6 +98,8 @@ async function checkBundledDiscovery(cliRoot, glm, cwd) {
   await writeFile(configPath, JSON.stringify({ lsp: { enabled: true, trustedRoots: [cwd] } }));
   await writeFile(join(cwd, "hello.ts"), "const hello = 1;");
   await writeFile(join(cwd, "hello.py"), "hello = 1");
+  await writeFile(join(cwd, "hello.yaml"), "hello: world\n");
+  await writeFile(join(cwd, "hello.xml"), "<hello>world</hello>\n");
   const outfile = join(glm, "lcode.cjs");
   await build({
     stdin: {
@@ -103,7 +109,7 @@ import { loadUserLsp } from './src/lsp/discovery.ts';
   const manager = await loadUserLsp({configPath: process.argv[2]});
   assert.ok(manager);
   try {
-    for (const [filePath, character] of [['hello.ts', 6], ['hello.py', 0]]) {
+    for (const [filePath, character] of [['hello.ts', 6], ['hello.py', 0], ['hello.yaml', 1], ['hello.xml', 2]]) {
       const result = await manager.query({operation:'hover', workspaceRoot:process.cwd(), filePath, position:{line:0,character}});
       assert.match(result.hover.text, /hello/);
     }

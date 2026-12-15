@@ -85,12 +85,14 @@ export async function initialize(
           hover: { contentFormat: ["plaintext", "markdown"] },
         },
       },
-      initializationOptions: server.initializationOptions ?? {
-        disableAutomaticTypingAcquisition: true,
-        ...(server.tsserverPath
-          ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
-          : {}),
-      },
+      initializationOptions:
+        connection.initializationOptions ??
+        server.initializationOptions ?? {
+          disableAutomaticTypingAcquisition: true,
+          ...(server.tsserverPath
+            ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
+            : {}),
+        },
     },
     AbortSignal.any([signal, AbortSignal.timeout(INITIALIZE_MS)]),
   );
@@ -121,6 +123,7 @@ export interface OpenedDocumentSession {
   readonly version: number;
   readonly opened: string[];
   rustComplete?: () => boolean;
+  javaComplete?: () => boolean;
   rustWaited: boolean;
   basedpyrightWaited: boolean;
   inferredChecked: boolean;
@@ -134,6 +137,7 @@ export function createOpenedDocumentSession(
   source: Pick<OpenedSource, "uri" | "root">,
   version: number,
   opened: string[],
+  javaComplete?: () => boolean,
 ): OpenedDocumentSession {
   return {
     connection,
@@ -143,10 +147,40 @@ export function createOpenedDocumentSession(
     root: source.root,
     version,
     opened,
+    javaComplete,
     rustWaited: false,
     basedpyrightWaited: false,
     inferredChecked: false,
   };
+}
+
+export async function openTrackedDocumentSession(
+  connection: LanguageConnection,
+  caps: Record<string, unknown>,
+  server: InstalledLspServer,
+  filePath: string,
+  source: OpenedSource,
+  version: number,
+  signal: AbortSignal,
+): Promise<OpenedDocumentSession> {
+  // JDT LS 须在 didOpen 前等待 ServiceReady 完成 Maven 多模块导入，否则早期 didOpen 会把模块文件误判为 non-project file。
+  const javaComplete = server.waitForJava
+    ? await connection.waitForJava(AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]))
+    : undefined;
+  const languageId = server.extensions[extname(filePath).toLowerCase()];
+  connection.notify("textDocument/didOpen", {
+    textDocument: { uri: source.uri, text: source.text, languageId, version },
+  });
+  const opened = [source.uri];
+  return createOpenedDocumentSession(
+    connection,
+    caps,
+    server,
+    source,
+    version,
+    opened,
+    javaComplete,
+  );
 }
 
 export function needsInferredProject(
@@ -183,9 +217,31 @@ export async function executeOpenedQuery(
     session.rustComplete = await connection.waitForRust(deadline);
     session.rustWaited = true;
   }
-  const finish = (result: LspResult): LspResult => {
+  const finish = async (result: LspResult): Promise<LspResult> => {
+    if (
+      server.waitForJava &&
+      operation !== "documentSymbol" &&
+      operation !== "diagnostics" &&
+      (result.status === "empty" || CROSS_FILE_COMPLETENESS_OPS.has(operation))
+    ) {
+      await connection.peekAnalysis?.(uri, version, deadline);
+    }
     const rustIncomplete = Boolean(session.rustComplete && !session.rustComplete());
+    const javaNotReady = Boolean(session.javaComplete && !session.javaComplete());
+    const javaNonProject = Boolean(
+      operation !== "documentSymbol" && connection.isJavaNonProjectUri?.(uri),
+    );
+    const preparedIncomplete = Boolean(
+      connection.preparedWorkspaceIncomplete &&
+        operation !== "documentSymbol" &&
+        (CROSS_FILE_COMPLETENESS_OPS.has(operation) || result.status === "empty"),
+    );
+    const javaIncomplete =
+      (javaNotReady && (operation !== "documentSymbol" || result.status === "empty")) ||
+      javaNonProject ||
+      preparedIncomplete;
     const workspaceIncomplete =
+      javaIncomplete ||
       server.workspaceIncompleteOps === "all" ||
       (server.workspaceIncompleteOps === "cross_file" &&
         CROSS_FILE_COMPLETENESS_OPS.has(operation));
@@ -280,17 +336,21 @@ export async function queryDocument(
   version: number,
   signal: AbortSignal,
 ): Promise<LspResult> {
-  const { uri, text } = source;
-  const languageId = server.extensions[extname(request.filePath).toLowerCase()];
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-  connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
-  const opened = [uri];
-  const session = createOpenedDocumentSession(connection, caps, server, source, version, opened);
+  const session = await openTrackedDocumentSession(
+    connection,
+    caps,
+    server,
+    request.filePath,
+    source,
+    version,
+    signal,
+  );
   try {
     return await executeOpenedQuery(session, request, source, deadline);
   } finally {
     if (!connection.failure)
-      for (const documentUri of opened.reverse())
+      for (const documentUri of session.opened.reverse())
         connection.notify("textDocument/didClose", { textDocument: { uri: documentUri } });
   }
 }

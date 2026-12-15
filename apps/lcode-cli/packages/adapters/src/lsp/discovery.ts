@@ -102,6 +102,28 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
       extensions: { ".py": "python", ".pyi": "python" },
       watchIgnoredDirs: ["__pycache__", ".venv", "venv"],
     },
+    {
+      id: "yaml",
+      command: process.execPath,
+      args: [join(root, "yaml", "lib", "server.cjs"), "--stdio"],
+      extensions: { ".yaml": "yaml", ".yml": "yaml" },
+      reuse: canWatch,
+      ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+    },
+    {
+      id: "xml",
+      command: process.execPath,
+      args: [join(root, "xml", "lib", "server.cjs"), "--stdio"],
+      extensions: {
+        ".xml": "xml",
+        ".xsd": "xml",
+        ".xsl": "xml",
+        ".xslt": "xml",
+        ".pom": "xml",
+      },
+      reuse: canWatch,
+      ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+    },
     ...native,
     ...(vue ? [vue] : []),
   ];

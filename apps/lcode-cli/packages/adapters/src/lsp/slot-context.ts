@@ -15,7 +15,7 @@ import type { InstalledLspServer } from "./server.js";
 export const SLOT_LIMITS = {
   maxWaiting: 8,
   idleMs: 300_000,
-  heavyIdleMs: 120_000,
+  heavyIdleMs: 300_000,
   pressureCheckMs: 30_000,
   toolMs: 60_000,
 } as const;

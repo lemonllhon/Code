@@ -23,6 +23,7 @@ for (const [id, name, ext] of [
     assert.ok(server, `${id} or its SDK not found`);
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode offline smoke "));
     const scratch = [];
+    const cacheParents = [];
     let cancel;
     const manager = createLspManager([
       {
@@ -30,6 +31,10 @@ for (const [id, name, ext] of [
         async prepare(root) {
           const prepared = await server.prepare(root);
           scratch.push(prepared.cwd);
+          const dataIdx = prepared.args.indexOf("-data");
+          if (dataIdx >= 0 && prepared.args[dataIdx + 1]) {
+            cacheParents.push(resolve(prepared.args[dataIdx + 1], ".."));
+          }
           if (cancel) setImmediate(() => cancel.abort());
           return prepared;
         },
@@ -39,6 +44,8 @@ for (const [id, name, ext] of [
       await manager.close();
       await rm(workspaceRoot, { recursive: true, force: true });
       for (const dir of scratch) await assert.rejects(readdir(dir), { code: "ENOENT" });
+      for (const dir of cacheParents)
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
     });
     const files = {
       Reader: "public interface Reader { int read(); }",
@@ -64,7 +71,11 @@ for (const [id, name, ext] of [
         position: { line: 0, character: files[file].indexOf("read()") + 1 },
       });
       t.diagnostic(`${operation} ${Math.round(performance.now() - start)} ms, ${result.status}`);
-      assert.equal(result.status, "ok");
+      const allowedPartial =
+        (operation === "hover" && result.reasons?.includes("scope_filtered")) ||
+        (server.workspaceIncompleteOps === "cross_file" &&
+          result.reasons?.includes("workspace_incomplete"));
+      assert.equal(result.status, allowedPartial ? "partial" : "ok");
       assert.doesNotMatch(result.hover?.text ?? "", /\b(?:file|jdt|jar):\//iu);
       return result;
     };
@@ -95,6 +106,7 @@ for (const [id, name, ext] of [
       assert.match((await query("hover", "Use")).hover?.text ?? "", /long/i);
     });
     await t.test("cancel during initialization", async () => {
+      manager.invalidate(workspaceRoot);
       cancel = new AbortController();
       await assert.rejects(
         manager.query(

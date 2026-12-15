@@ -152,7 +152,7 @@ export async function runLspSettingsCases(t) {
     const auto = autoFetch(panel, english);
     const retry = button(panel, english ? "Retry fetch" : "重试获取");
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
-    assert.equal(await panel.getByRole("listitem").count(), 8);
+    assert.equal(await panel.getByRole("listitem").count(), 10);
     assert.equal(await reactSwitch.isChecked(), true);
     assert.doesNotMatch(
       await panel.innerText(),

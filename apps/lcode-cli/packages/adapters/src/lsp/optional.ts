@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import type { LspOptionalId } from "@lcode/shared";
 import { probeDartServer } from "./dart.js";
+import { buildJavaServerSettings, prepareJavaLaunch } from "./java-config.js";
 import {
   envVariable,
   probeRuntimeSdk,
@@ -54,7 +55,7 @@ async function findPluginJar(plugins: string, entries: readonly string[], prefix
   throw new Error(`Missing required JDT LS plugin: ${prefix}`);
 }
 
-async function javaPack(dir: string) {
+async function javaPack(packsRoot: string, dir: string, env: NodeJS.ProcessEnv) {
   const platform =
     process.platform === "win32" ? "win" : process.platform === "darwin" ? "mac" : "linux";
   const suffix = process.arch === "arm64" && platform !== "win" ? "_arm" : "";
@@ -68,64 +69,46 @@ async function javaPack(dir: string) {
   ]);
   const ini = await readFile(join(config, "config.ini"), "utf8");
   if (!ini.includes("eclipse.application=org.eclipse.jdt.ls.core.id1")) return;
-  return (jdk: Runtime) => javaServer(jdk, config, plugins, launcherJar);
+  return (jdk: Runtime) => javaServer(jdk, packsRoot, config, plugins, launcherJar, env);
 }
 
 function javaServer(
   jdk: Runtime,
+  packsRoot: string,
   config: string,
   plugins: string,
   launcherJar: string,
+  env: NodeJS.ProcessEnv,
 ): InstalledLspServer {
-  const settings = {
-    java: {
-      autobuild: { enabled: false },
-      import: {
-        gradle: { enabled: false, wrapper: { enabled: false }, offline: { enabled: true } },
-        maven: { enabled: false, offline: { enabled: true } },
-      },
-      maven: { downloadSources: false },
-      eclipse: { downloadSources: false },
-      telemetry: { enabled: false },
-      configuration: { updateBuildConfiguration: "disabled" },
-    },
-  };
+  const settings = buildJavaServerSettings();
   const canWatch = supportsRecursiveWatch();
   return {
     id: "jdtls",
     command: jdk.command,
     args: [],
     extensions: { ".java": "java" },
-    watchIgnoredDirs: ["target", "build", ".gradle"],
+    watchIgnoredDirs: ["target", "build", ".gradle", ".settings"],
+    projectRootMode: "java",
     heavy: true,
     reuse: canWatch,
     ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+    waitForJava: true,
     allowUnversionedPushDiagnostics: true,
-    workspaceIncompleteOps: "cross_file",
     settings,
     environment: { JAVA_HOME: jdk.base },
-    initializationOptions: { settings },
-    prepare: () =>
-      temporary(async (cwd) => [
-        "-Declipse.application=org.eclipse.jdt.ls.core.id1",
-        "-Declipse.product=org.eclipse.jdt.ls.core.product",
-        "-Dosgi.bundles.defaultStartLevel=4",
-        `-Dosgi.sharedConfiguration.area=${config}`,
-        "-Dosgi.sharedConfiguration.area.readOnly=true",
-        "-Dosgi.configuration.cascaded=true",
-        `-Duser.home=${cwd}`,
-        `-Djava.io.tmpdir=${cwd}`,
-        "-Xmx768m",
-        "--add-modules=ALL-SYSTEM",
-        "--add-opens=java.base/java.util=ALL-UNNAMED",
-        "--add-opens=java.base/java.lang=ALL-UNNAMED",
-        "-jar",
-        join(plugins, launcherJar),
-        "-configuration",
-        join(cwd, "configuration"),
-        "-data",
-        join(cwd, "data"),
-      ]),
+    initializationOptions: {
+      settings,
+      extendedClientCapabilities: { shouldLanguageServerExitOnShutdown: true },
+    },
+    prepare: (serverRoot) =>
+      prepareJavaLaunch({
+        packsRoot,
+        serverRoot,
+        configDir: config,
+        pluginsDir: plugins,
+        launcherJar,
+        env,
+      }),
   };
 }
 
@@ -260,7 +243,7 @@ export async function probeOptionalServers(
     const java = id === "jdtls";
     const pack = await (
       java
-        ? javaPack(join(root, "java", "jdtls"))
+        ? javaPack(root, join(root, "java", "jdtls"), env)
         : csharpPack(join(root, "csharp", "csharp-ls"), env)
     ).catch(() => undefined);
     // 状态页在缺包时也要独立报告 SDK；运行时则不为缺失的语言包遍历 PATH。

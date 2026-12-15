@@ -24,6 +24,8 @@ const languages: Record<LspManagedId, string> = {
   react: "React (JSX / TSX)",
   basedpyright: "Python",
   vue: "Vue",
+  yaml: "YAML",
+  xml: "XML / Maven POM",
   phpantom: "PHP",
   gopls: "Go",
   "rust-analyzer": "Rust",

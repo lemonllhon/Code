@@ -31,17 +31,23 @@ export interface InstalledLspServer extends LspServer {
   ) => Promise<{
     args: string[];
     cwd?: string;
+    workspaceFolderRoot?: string;
+    workspaceIncomplete?: boolean;
     environment?: Record<string, string>;
+    initializationOptions?: Record<string, unknown>;
+    settings?: Record<string, unknown>;
     cleanup: () => Promise<void>;
   }>;
   /** 内置 Rust 服务从目标机工具链发现的绝对路径，不接受项目参数。 */
   cargoPath?: string;
   rustcPath?: string;
   waitForRust?: boolean;
+  /** 启用 Eclipse JDT LS 的 language/status (ServiceReady) 工程导入与索引就绪屏障。 */
+  waitForJava?: boolean;
   /** 仅限内置且经实测验证 didClose 不产生幽灵推送、publishDiagnostics 省略 version 的服务（如 JDT LS）。 */
   allowUnversionedPushDiagnostics?: boolean;
   heavy?: boolean;
-  projectRootMode?: "rust" | "go" | "clangd";
+  projectRootMode?: "rust" | "go" | "clangd" | "java";
 }
 
 export function sectionSettings(settings: InstalledLspServer["settings"], section: unknown) {
