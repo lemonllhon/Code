@@ -1,13 +1,89 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { LspOperation } from "@lcode/shared";
 import { createLspManager, type InstalledLspServer } from "./index.js";
 
 const require = createRequire(new URL("../../../cli/package.json", import.meta.url));
+
+test("TS follows aliased React props, context, hooks and JSDoc across JSX, TSX and CJS", async (t) => {
+  const query = await project(
+    t,
+    {
+      id: "typescript",
+      command: process.execPath,
+      args: [require.resolve("typescript-language-server/lib/cli.mjs"), "--stdio"],
+      tsserverPath: require.resolve("lcode-typescript-sdk/lib/tsserver.js"),
+      extensions: {
+        ".tsx": "typescriptreact",
+        ".jsx": "javascriptreact",
+        ".ts": "typescript",
+        ".js": "javascript",
+        ".cjs": "javascript",
+      },
+    },
+    {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          allowJs: true,
+          checkJs: true,
+          jsx: "preserve",
+          strict: true,
+          paths: { "@card": ["./Card.tsx"] },
+        },
+        include: ["*.*"],
+        references: [{ path: "./shared" }],
+      }),
+      "shared/tsconfig.json": JSON.stringify({ compilerOptions: { composite: true } }),
+      "shared/model.ts": "export interface Model { title: string }",
+      "react.d.ts":
+        "declare module 'react' { export function createContext<T>(x:T): {value:T}; export function useContext<T>(x:{value:T}): T }",
+      "theme.ts":
+        "import {createContext, useContext} from 'react';\nexport const Theme = createContext('light');\nexport const useTheme = () => useContext(Theme);",
+      "Card.tsx":
+        "import {useTheme} from './theme'; import type { Model } from './shared/model';\nexport function Card(props: Model) { const theme = useTheme(); return <div>{props.title}{theme}</div>; }",
+      "page.jsx":
+        "import {Card as Panel} from '@card';\nexport const panel = <Panel title={42} />;",
+      "other.tsx": "function Other(props:{title:number}) { return props.title; }",
+      "lib.cjs": "/** @param {string} name */\nexports.greet = function(name){return name};",
+      "consumer.js": "const {greet} = require('./lib.cjs');\ngreet(42);",
+    },
+  );
+  const refs = await query("findReferences", "Card.tsx", 1, "title");
+  assert.ok(
+    refs.locations?.some((loc) => loc.file_path.replaceAll("\\", "/") === "shared/model.ts"),
+    JSON.stringify(refs),
+  );
+  assert.ok(
+    refs.locations?.some((loc) => loc.file_path === "page.jsx"),
+    JSON.stringify(refs),
+  );
+  assert.ok(!refs.locations?.some((loc) => loc.file_path === "other.tsx"));
+  const rename = await query("previewRename", "Card.tsx", 1, "title", "caption");
+  assert.match(rename.preview?.patch ?? "", /Panel caption=/);
+  assert.match(rename.preview?.patch ?? "", /props\.caption/);
+  assert.doesNotMatch(rename.preview?.patch ?? "", /other\.tsx/);
+  assert.ok(
+    (await query("goToDefinition", "Card.tsx", 1, "useTheme")).locations?.some(
+      (loc) => loc.file_path === "theme.ts",
+    ),
+  );
+  assert.ok(
+    (await query("findReferences", "theme.ts", 1, "Theme")).locations?.some(
+      (loc) => loc.range?.start.line === 3,
+    ),
+  );
+  assert.match((await query("hover", "consumer.js", 1, "greet")).hover?.text ?? "", /string/);
+  for (const file of ["page.jsx", "consumer.js"])
+    assert.ok(
+      (await query("diagnostics", file, 0, "")).diagnostics?.some((row) =>
+        /number.*string/i.test(row.message),
+      ),
+    );
+});
 
 async function project(t: TestContext, server: InstalledLspServer, files: Record<string, string>) {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode-real-lsp-"));
@@ -17,14 +93,25 @@ async function project(t: TestContext, server: InstalledLspServer, files: Record
     await rm(workspaceRoot, { recursive: true, force: true });
   });
   await Promise.all(
-    Object.entries(files).map(([name, text]) => writeFile(join(workspaceRoot, name), text)),
+    Object.entries(files).map(async ([name, text]) => {
+      const path = join(workspaceRoot, name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text);
+    }),
   );
-  return async (operation: LspOperation, filePath: string, line: number, token: string) => {
+  return async (
+    operation: LspOperation,
+    filePath: string,
+    line: number,
+    token: string,
+    query?: string,
+  ) => {
     const character = files[filePath]!.split("\n")[line]!.indexOf(token);
     assert.ok(character >= 0);
     const start = performance.now();
     const result = await manager.query({
       operation,
+      query,
       workspaceRoot,
       filePath,
       position: { line, character },

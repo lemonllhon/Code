@@ -19,10 +19,76 @@ export function formatReadModelContent(output: unknown): ModelMessageContent {
   return formatReadOutput(parsed.data);
 }
 
-// JSX/TSX 的协议名含 react，不能据此推断框架。仅从本次完整读取的清单提取固定标签。
+// 根清单的依赖可能被多个包共享。只解释本次已读文件，不把兄弟包的证据带到当前入口。
+function sourceFrameworkHint(filePath: string, content: string) {
+  if (/\.vue$/i.test(filePath))
+    return "Vue SFC. Check the nearest package and both template and script before tracing bindings.\n";
+  if (!/\.[cm]?[jt]sx?$/i.test(filePath)) return "";
+
+  // 仅消费开头连续的静态导入，遇到未知语句即停，避免从注释、示例字符串或动态加载猜框架。
+  const source = content.slice(0, 16384);
+  const trivia = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|["']use (?:client|server|strict)["'];?/y;
+  const statement =
+    /import\b\s*(?:((?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\*\s+as\s+[\w$]+|\{[^{};]*\}|[\w$]+))\s*\bfrom\s*)?["']([^"'\r\n]+)["'];?/y;
+  const commonJS =
+    /(?:const|let|var)\s+(?:[\w$]+|\{[^{};]*\})\s*=\s*require\(\s*["']([^"'\r\n]+)["']\s*\);?/y;
+  const modules = new Set<string>();
+  let offset = 0;
+  while (offset < source.length) {
+    trivia.lastIndex = offset;
+    if (trivia.test(source)) {
+      offset = trivia.lastIndex;
+      continue;
+    }
+    statement.lastIndex = offset;
+    const match = statement.exec(source);
+    if (!match) {
+      commonJS.lastIndex = offset;
+      const required = commonJS.exec(source);
+      if (!required) break;
+      modules.add(required[1]!);
+      offset = commonJS.lastIndex;
+      continue;
+    }
+    offset = statement.lastIndex;
+    if (/^type\s/.test(match[1] ?? "")) continue;
+    if (
+      match[1]?.startsWith("{") &&
+      match[1]
+        .slice(1, -1)
+        .split(",")
+        .every((name) => !name.trim() || /^\s*type\s/.test(name))
+    )
+      continue;
+    modules.add(match[2]!);
+  }
+  const vue = ["vue", "vue-router", "pinia", "@vitejs/plugin-vue", "@vitejs/plugin-vue-jsx"].some(
+    (name) => modules.has(name),
+  );
+  const react = [
+    "react",
+    "react-dom",
+    "react-dom/client",
+    "@vitejs/plugin-react",
+    "@vitejs/plugin-react-swc",
+  ].some((name) => modules.has(name));
+  if (!vue && !react)
+    return /\.[jt]sx$/i.test(filePath)
+      ? "JSX framework unknown. Check the nearest package and JSX runtime.\n"
+      : "";
+  const tags = [vue && "Vue", react && "React"].filter(Boolean).join(", ");
+  return (
+    "File import signals: " +
+    tags +
+    ". Verify the nearest package and entry before generalizing." +
+    (vue ? " Trace props, emits and slot consumers." : "") +
+    (react ? " Trace component aliases, props, Hooks and Context providers." : "") +
+    "\n"
+  );
+}
+
 function frameworkHint(output: ReadTextOutput): string {
   if (
-    !/(^|[\\/])package\.json$/.test(output.filePath) ||
     output.startLine !== 1 ||
     output.numLines !== output.totalLines ||
     output.truncated ||
@@ -30,6 +96,8 @@ function frameworkHint(output: ReadTextOutput): string {
     output.partialViewNotice
   )
     return "";
+  if (!/(^|[\\/])package\.json$/.test(output.filePath))
+    return sourceFrameworkHint(output.filePath, output.content);
   let manifest: Record<string, unknown>;
   try {
     manifest = JSON.parse(output.content.replace(/^\uFEFF/, ""));
@@ -37,6 +105,8 @@ function frameworkHint(output: ReadTextOutput): string {
     return "";
   }
   if (!manifest || typeof manifest !== "object") return "";
+  if (manifest.workspaces)
+    return "Workspace root. Resolve the nearest package for the current file; verify its imports and build config before assigning a framework.\n";
   const groups = [
     manifest.dependencies,
     manifest.devDependencies,
@@ -67,7 +137,7 @@ function frameworkHint(output: ReadTextOutput): string {
     checks.push(
       "Nuxt: verify auto-imports and aliases against nuxt.config and available .nuxt type declarations.",
     );
-  if (!tags.length && !manifest.workspaces && !checks.length) return "";
+  if (!tags.length && !checks.length) return "";
   const signals = tags.length ? "Package framework signals: " + tags.join(", ") + ". " : "";
   return (
     signals +

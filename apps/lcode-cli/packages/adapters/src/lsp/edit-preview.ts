@@ -255,10 +255,22 @@ export async function queryEditPreview(
           ? "no edit"
           : "";
     const title = redactLspDiagnosticText(action.title).text.slice(0, 400);
+    // 同一个拼写错误可能得到新建方法或压制告警的建议。保留服务序号，不按标题自动执行。
+    const category = /ignore|suppress|noqa|disable|忽略|禁用/i.test(title)
+      ? "suppression"
+      : /^(create|declare|generate)\b|^(创建|生成|声明)/i.test(title)
+        ? "creation"
+        : /change spelling|change to |更改为/i.test(title)
+          ? "correction"
+          : "";
     return {
       action,
       blocked,
-      title: (action.isPreferred ? "* " : "") + title + (blocked ? " [" + blocked + "]" : ""),
+      title:
+        (action.isPreferred ? "* " : "") +
+        title +
+        (category ? " [" + category + "]" : "") +
+        (blocked ? " [" + blocked + "]" : ""),
     };
   });
   if (!query) {

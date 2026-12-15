@@ -55,9 +55,27 @@ function scriptContracts(source, offset, record, setup) {
   const imports = importedCalls(source);
   const types = new Map();
   for (const statement of source.statements) {
-    if (ts.isInterfaceDeclaration(statement)) types.set(statement.name.text, statement.members);
-    if (ts.isTypeAliasDeclaration(statement) && ts.isTypeLiteralNode(statement.type))
-      types.set(statement.name.text, statement.type.members);
+    if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement))
+      types.set(statement.name.text, statement);
+  }
+
+  // 泛型参数决定类型值，静态契约只取本地声明的键。限制展开量，避免循环继承或交叉别名重复遍历。
+  function* localMembers(type, visited = new Set(), depth = 0) {
+    if (!type || depth > 16 || visited.size >= 128 || visited.has(type)) return;
+    visited.add(type);
+    if (ts.isTypeLiteralNode(type) || ts.isInterfaceDeclaration(type)) {
+      yield* type.members;
+      for (const clause of type.heritageClauses ?? [])
+        for (const base of clause.types)
+          if (ts.isIdentifier(base.expression))
+            yield* localMembers(types.get(base.expression.text), visited, depth + 1);
+    } else if (ts.isParenthesizedTypeNode(type) || ts.isTypeAliasDeclaration(type)) {
+      yield* localMembers(type.type, visited, depth + 1);
+    } else if (ts.isIntersectionTypeNode(type)) {
+      for (const part of type.types) yield* localMembers(part, visited, depth + 1);
+    } else if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+      yield* localMembers(types.get(type.typeName.text), visited, depth + 1);
+    }
   }
 
   function add(role, node, label) {
@@ -129,12 +147,7 @@ function scriptContracts(source, offset, record, setup) {
     runtimeMembers(role, arg);
     const type = call.typeArguments?.[0];
     if (!type) return;
-    const members = ts.isTypeLiteralNode(type)
-      ? type.members
-      : ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)
-        ? types.get(type.typeName.text)
-        : undefined;
-    for (const member of members ?? []) {
+    for (const member of localMembers(type)) {
       if (role === "emit" && ts.isCallSignatureDeclaration(member)) {
         const event = member.parameters[0]?.type;
         if (!event) continue;
@@ -159,7 +172,22 @@ function scriptContracts(source, offset, record, setup) {
 function templateBindings(template, record) {
   function visit(node, parentComponent) {
     if (node.type !== NodeTypes.ELEMENT) return;
-    const component = node.tagType === ElementTypes.COMPONENT ? node.tag : undefined;
+    let component = node.tagType === ElementTypes.COMPONENT ? node.tag : undefined;
+    // <component :is> 的实际对象由运行时决定，避免把 component 当作已解析的父子绑定。
+    if (component === "component" || component === "Component") {
+      const selector = node.props.find((prop) =>
+        prop.type === NodeTypes.ATTRIBUTE
+          ? prop.name === "is"
+          : prop.name === "bind" && prop.arg?.isStatic && prop.arg.content === "is",
+      );
+      if (selector?.type === NodeTypes.ATTRIBUTE && selector.value?.content) {
+        component = selector.value.content;
+      } else {
+        const location = selector?.exp?.loc ?? selector?.loc ?? node.loc;
+        record("dynamic.component", 7, location.start.offset, location.end.offset);
+        component = undefined;
+      }
+    }
     for (const directive of node.props) {
       if (
         component &&

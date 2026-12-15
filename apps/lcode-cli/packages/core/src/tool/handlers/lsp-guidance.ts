@@ -83,6 +83,26 @@ export function judgmentGuidance(value: LspToolResult) {
       unavailable.add(op);
       continue;
     }
+    if (op === "codeActions" && item.preview?.text) {
+      hints.add(
+        "Keep original action numbers. Verify the diagnostic and receiver first. Prefer confirmed spelling or import fixes over creating methods. Commands are display-only. Suppressing a diagnostic does not fix its cause.",
+      );
+      if (
+        /ignore|suppress|noqa|disable|忽略|禁用/i.test(item.preview.text) ||
+        /^\+.*(?:@ts-|pyright:|noqa|eslint-disable|noinspection)/m.test(item.preview.patch ?? "")
+      )
+        hints.add(
+          "Possible suppression: inspect the diff and resolve the underlying issue instead.",
+        );
+    }
+    if (item.locations?.some(({ file_path }) => /\.[jt]sx$/i.test(file_path)))
+      hints.add(
+        "JSX does not identify React. Verify the package and runtime. For React, trace prop aliases, Hook consumers and Context providers; for Vue JSX check emits and slots.",
+      );
+    if (item.locations?.some(({ name }) => name === "dynamic.component"))
+      hints.add(
+        "Resolve dynamic component choices and registrations manually before renaming props.",
+      );
     // 同批次的主查询可能仅返回 hover，组件证据常在附加符号或引用结果中。
     if (
       item.locations?.some((location) => /\.vue$/i.test(location.file_path)) ||
@@ -155,6 +175,14 @@ export function judgmentGuidance(value: LspToolResult) {
           : "Single file only. Verify project health separately.",
       );
       if (rows.length) hints.add(diagnosticAdvice(rows));
+      else
+        hints.add(
+          "No diagnostics returned for this sample. Verify changed callers and run focused checks.",
+        );
+      if (item.workspace?.scope === "workspace" && item.status === "partial")
+        hints.add(
+          "Native coverage may disagree with file diagnostics. Recheck affected paths with explicit files before comparing.",
+        );
       if (item.workspace?.comparison?.added)
         hints.add(
           "Inspect newly reported diagnostics first. Check changed contracts and callers before retrying.",
@@ -175,7 +203,15 @@ export function judgmentGuidance(value: LspToolResult) {
     if (op === "goToImplementation")
       hints.add("Verify dispatch and structural or dynamic implementations in source.");
     if (op === "signatureHelp") hints.add("Check overloads against argument types.");
-    if (op === "listMembers") hints.add("Candidates only. Verify receiver type and accessibility.");
+    if (op === "listMembers") {
+      hints.add("Candidates only. Verify receiver type and accessibility.");
+      if (item.status === "partial")
+        hints.add(
+          item.truncated
+            ? "Output clipped. Narrow by prefix and check the declaration."
+            : "Server candidates may be incomplete. Verify missing members at the type definition.",
+        );
+    }
     if (op === "workspaceSymbol")
       hints.add("Confirm symbol identity and range with documentSymbol or Read.");
     if (item.preview)
@@ -194,7 +230,7 @@ export function judgmentGuidance(value: LspToolResult) {
       [...unavailable].join(",") +
         ": failed or unsupported. Try Outline, Grep and Read on the same member.",
     );
-  if (unavailable.has("goToDeclaration"))
+  if (unavailable.has("goToDeclaration") || empty.has("goToDeclaration"))
     messages.push(failureGuidance("goToDeclaration", "unsupported_operation"));
   if (partial.size) messages.push([...partial].join(",") + ": partial evidence only.");
   if (empty.size)

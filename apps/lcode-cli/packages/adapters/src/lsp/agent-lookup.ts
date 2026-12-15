@@ -78,7 +78,8 @@ function members(value: unknown, prefix: string) {
   return {
     labels: [...labels].slice(0, 20),
     omitted: Math.max(0, labels.size - 20),
-    incomplete: items.length > 2048 || (isRecord(value) && value.isIncomplete === true),
+    incomplete: isRecord(value) && value.isIncomplete === true,
+    clipped: items.length > 2048,
   };
 }
 export async function queryAgentLookup(
@@ -97,17 +98,20 @@ export async function queryAgentLookup(
     { textDocument: { uri }, position },
     signal,
   );
-  const { labels, omitted, incomplete } =
+  const lookup =
     result === null
       ? { labels: [], omitted: 0, incomplete: false }
       : method === "completion"
         ? members(result, request.query ?? "")
         : signatures(result);
+  const { labels, omitted, incomplete } = lookup;
   const joined = labels.join("\n");
-  const truncated = !!omitted || incomplete || joined.length > 10000;
+  // isIncomplete 表示服务还可能返回更多候选，不能据此声称本地丢弃了内容。
+  const truncated =
+    !!omitted || ("clipped" in lookup && lookup.clipped === true) || joined.length > 10000;
   return {
     operation,
-    status: truncated ? "partial" : joined ? "ok" : "empty",
+    status: truncated || incomplete ? "partial" : joined ? "ok" : "empty",
     hover: joined ? { text: joined.slice(0, 10000) } : null,
     omitted,
     truncated,

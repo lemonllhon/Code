@@ -88,6 +88,190 @@ const range = { start: point, end: point };
 const base = { status: "ok", truncated: false, omitted: 0 };
 const issue = { severity: 1 as const, message: "Cannot find module 'pkg'", range };
 
+test("framework evidence follows the current source across mixed workspaces", () => {
+  const read = (filePath: string, content: string, truncated = false) => {
+    const totalLines = content.split("\n").length;
+    return String(
+      formatReadModelContent({
+        type: "text",
+        filePath,
+        content,
+        startLine: 1,
+        numLines: totalLines,
+        totalLines,
+        truncated,
+      }),
+    ).split("\n")[0]!;
+  };
+  assert.match(
+    read("package.json", '{"workspaces":["apps/*"],"dependencies":{"react":"19"}}'),
+    /workspace root/i,
+  );
+  const vue = 'import { defineComponent } from "vue";\nexport default defineComponent({})';
+  for (const file of ["admin/src/Card.tsx", "admin/src/main.ts"]) {
+    assert.match(read(file, vue), /signals: Vue\./);
+    assert.match(
+      read("site/index.jsx", 'import { useContext } from "react";'),
+      /signals: React\..*Context/,
+    );
+    assert.match(read(file, vue), /signals: Vue\./);
+  }
+  assert.match(read("admin/App.vue", "<template />"), /Vue SFC/);
+  assert.match(read("site/entry.cjs", "const React = require('react');"), /signals: React/);
+  assert.match(read("admin/a.tsx", "import{ref}from'vue';"), /signals: Vue/);
+  assert.match(
+    read("a.ts", "import type { FC } from 'react'; import {ref} from 'vue'"),
+    /signals: Vue\./,
+  );
+  assert.match(
+    read(
+      "vite.config.ts",
+      'import v from "@vitejs/plugin-vue-jsx";\nimport r from "@vitejs/plugin-react"',
+    ),
+    /Vue, React/,
+  );
+  assert.match(read("shared/View.tsx", "export const el = <div />"), /unknown/i);
+  assert.doesNotMatch(read("Card.tsx", vue, true), /signals:/);
+  for (const text of [
+    '/*\nimport React from "react"\n*/',
+    'import type { FC } from "react"',
+    'const fake = "react"',
+  ])
+    assert.doesNotMatch(read("shared/a.ts", text), /signals: React/);
+});
+
+test("native empty reports are checked against authorized files before recording a delta", async () => {
+  let files = ["a.ts", "b.ts"];
+  let items = [{ ...issue, file_path: "b.ts" }];
+  let denied = false;
+  const calls: string[] = [];
+  const port: LspPort = {
+    async query(req, options) {
+      options?.onMeta?.({ serverId: "test", reused: true });
+      if (req.operation === "workspaceDiagnostics")
+        return {
+          ...base,
+          operation: req.operation,
+          status: items.length ? "ok" : "empty",
+          workspace: { scope: "workspace", files, items },
+        };
+      calls.push(req.filePath);
+      const diagnostics = req.filePath.endsWith("b.ts") ? [issue] : [];
+      return {
+        ...base,
+        operation: "diagnostics",
+        version: 1,
+        diagnostics,
+        status: diagnostics.length ? "ok" : "empty",
+      };
+    },
+  };
+  const context = {
+    workspaceRoot: resolve("."),
+    workingDirectory: resolve("."),
+    sessionId: "native-probe",
+    lspPort: port,
+    allowLspRead: async (path: string) => !denied || !path.endsWith("a.ts"),
+    abortSignal: new AbortController().signal,
+  } as unknown as ToolExecutionContext;
+  const run = async () =>
+    JSON.parse(
+      formatLspResult(
+        await lspToolEntry.handler(
+          { operation: "workspaceDiagnostics", file_path: "a.ts" },
+          context,
+        ),
+      ),
+    );
+  assert.equal((await run()).status, "ok");
+  items = [];
+  const conflict = await run();
+  assert.equal(conflict.status, "partial");
+  assert.equal(conflict.workspace.items[0].file_path, "b.ts");
+  assert.equal(conflict.workspace.comparison, undefined);
+  assert.match(conflict.guidance, /explicit files/);
+  files = ["b.ts"];
+  const missing = await run();
+  assert.equal(missing.status, "partial");
+  assert.ok(missing.workspace.files.includes("a.ts"));
+  denied = true;
+  calls.length = 0;
+  const filtered = await run();
+  assert.ok(!filtered.workspace.files.includes("a.ts"));
+  assert.equal(calls.length, 0);
+});
+
+test("empty declarations and mixed actions guide separate verification", () => {
+  const guidance = (data: object) => JSON.parse(formatLspResult({ ...base, ...data })).guidance;
+  assert.match(
+    guidance({ operation: "goToDeclaration", status: "empty", locations: [] }),
+    /goToDefinition/,
+  );
+  const advice = guidance({
+    operation: "codeActions",
+    preview: { files: [], text: "1. Change spelling\n2. Create method\n3. pyright: ignore" },
+  });
+  assert.match(advice, /spelling/);
+  assert.match(advice, /suppress/i);
+});
+
+test("native probes reject changed snapshots, mismatched services and revoked paths", async () => {
+  let service = "ts";
+  let hash = "b";
+  let checks = 0;
+  const port: LspPort = {
+    async query(req, options) {
+      if (req.operation === "workspaceDiagnostics") {
+        options?.onMeta?.({ serverId: "ts", reused: true });
+        return {
+          ...base,
+          operation: req.operation,
+          status: "empty",
+          sourceHash: "a".repeat(64),
+          workspace: { scope: "workspace", files: ["a.ts"], items: [] },
+        };
+      }
+      options?.onMeta?.({ serverId: service, reused: true });
+      return {
+        ...base,
+        operation: "diagnostics",
+        version: 1,
+        diagnostics: [],
+        status: "empty",
+        sourceHash: hash.repeat(64),
+      };
+    },
+  };
+  const context = {
+    workspaceRoot: resolve("."),
+    workingDirectory: resolve("."),
+    sessionId: "probe-revoke",
+    lspPort: port,
+    allowLspRead: async () => true,
+    abortSignal: new AbortController().signal,
+  } as unknown as ToolExecutionContext;
+  const run = async () =>
+    JSON.parse(
+      formatLspResult(
+        await lspToolEntry.handler(
+          { operation: "workspaceDiagnostics", file_path: "a.ts" },
+          context,
+        ),
+      ),
+    );
+  await assert.rejects(run(), /source_changed/);
+  hash = "a";
+  service = "another";
+  assert.equal((await run()).status, "partial");
+  service = "ts";
+  assert.equal((await run()).workspace.comparison, undefined);
+  assert.deepEqual((await run()).workspace.comparison, { added: 0, existing: 0, resolved: 0 });
+  context.allowLspRead = async () => ++checks < 3;
+  const revoked = await run();
+  assert.deepEqual(revoked.workspace.files, []);
+  assert.equal(revoked.workspace.comparison, undefined);
+});
+
 test("language-specific diagnostics and unsupported lookups point to evidence", () => {
   const report = JSON.parse(
     formatLspResult({

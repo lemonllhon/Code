@@ -11,8 +11,8 @@ type Input = ReturnType<typeof LspInputSchema.parse>;
 type Workspace = NonNullable<LspResult["workspace"]>;
 type Baseline = NonNullable<Input["baseline"]>;
 
-// 只保留诊断身份的摘要。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
-type Scan = { scope: string; items: string[] };
+// 仅留诊断摘要和原生报告的问题路径。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
+type Scan = { scope: string; items: string[]; affected: string[]; nativeServer?: string };
 const scans = new Map<string, { time: number; scan?: Scan }>();
 
 function identities(report: Baseline) {
@@ -62,6 +62,7 @@ export async function workspaceScan(
   const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
   const query = async (req: LspQuery) => {
     signal.throwIfAborted();
+    services.delete(req.filePath);
     onDispatch?.();
     const result = lspResultSchema.parse(
       await port.query(req, {
@@ -81,6 +82,9 @@ export async function workspaceScan(
   };
   let paths = input.files;
   let native: Workspace | undefined;
+  let nativeServer: string | undefined;
+  let nativeHash: string | undefined;
+  const verify = new Set<string>();
   if (!paths) {
     try {
       const result = await query({
@@ -89,7 +93,9 @@ export async function workspaceScan(
         position: { line: 0, character: 0 },
       });
       native = result.workspace!;
-      paths = native.files;
+      nativeServer = services.get(anchor.filePath);
+      nativeHash = result.sourceHash;
+      paths = [...native.files];
       if (
         native.scope !== "workspace" ||
         new Set(paths).size !== paths.length ||
@@ -97,6 +103,26 @@ export async function workspaceScan(
       )
         reasons.add("workspace_incomplete");
       workspace.scope = "workspace";
+      // 有些服务会列出文件却漏报其错误。只补查锚点及同一票据范围内刚刚消失的问题文件。
+      const anchorName = api.relative(workspaceRoot, anchor.filePath).replaceAll("\\", "/");
+      const previous =
+        prior &&
+        nativeServer &&
+        prior.scan?.nativeServer === nativeServer &&
+        performance.now() - prior.time < 600_000
+          ? prior.scan
+          : undefined;
+      const reported = new Set(native.items.map((row) => row.file_path));
+      for (const name of new Set([anchorName, ...(previous?.affected ?? [])])) {
+        if (reported.has(name) && paths.includes(name)) continue;
+        if (verify.size >= 20) {
+          reasons.add("request_limit");
+          break;
+        }
+        verify.add(name);
+        if (!paths.includes(name)) reasons.add("workspace_incomplete");
+      }
+      paths = [...new Set([...verify, ...paths])];
     } catch (error) {
       if ((error as { code?: string }).code !== "unsupported_operation" || !input.line) throw error;
       const impact = await query({
@@ -134,15 +160,29 @@ export async function workspaceScan(
     }
     if (workspace.files.includes(file_path)) continue;
     try {
-      const rows = native
-        ? native.items.filter((item) => item.file_path === file_path)
-        : (await query({ ...anchor, filePath, operation: "diagnostics" })).diagnostics!;
+      let rows: Workspace["items"];
+      if (!native || verify.has(file_path)) {
+        const single = await query({ ...anchor, filePath, operation: "diagnostics" });
+        const diagnostics = single.diagnostics!;
+        if (native) {
+          if (
+            filePath === anchor.filePath &&
+            nativeHash &&
+            single.sourceHash &&
+            nativeHash !== single.sourceHash
+          )
+            throw Object.assign(new Error(), { code: "source_changed" });
+          if (diagnostics.length || !nativeServer || services.get(filePath) !== nativeServer)
+            reasons.add("workspace_incomplete");
+        }
+        rows = diagnostics.map((item) => ({ ...item, file_path }));
+      } else rows = native.items.filter((item) => item.file_path === file_path);
       if (!(await context.allowLspRead?.(filePath))) {
         reasons.add("scope_filtered");
         continue;
       }
       workspace.files.push(file_path);
-      workspace.items.push(...rows.map((item) => ({ ...item, file_path })));
+      workspace.items.push(...rows);
     } catch (error) {
       signal.throwIfAborted();
       if (
@@ -154,7 +194,15 @@ export async function workspaceScan(
       reasons.add("workspace_incomplete");
     }
   }
-  if (!workspace.files.length) reasons.add("workspace_incomplete");
+  // 多文件检查期间可能撤权，最终交付前再核验已收集文件，拒绝泄漏先前读取的内容。
+  for (const name of workspace.files) {
+    signal.throwIfAborted();
+    if (await context.allowLspRead?.(api.resolve(workspaceRoot, name))) continue;
+    reasons.add("scope_filtered");
+    workspace.files = workspace.files.filter((file) => file !== name);
+    workspace.items = workspace.items.filter((item) => item.file_path !== name);
+  }
+  if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
   workspace.files.sort();
   workspace.items.sort(
     (a, b) =>
@@ -178,7 +226,7 @@ export async function workspaceScan(
   };
   if (reasons.size || !context.sessionId || scans.get(key) !== ticket) return result;
   const servers = native
-    ? [services.get(anchor.filePath)]
+    ? [nativeServer]
     : workspace.files.map((name) => services.get(api.resolve(workspaceRoot, name)));
   if (!servers.every(Boolean)) return result;
   const scope = createHash("sha256")
@@ -197,7 +245,13 @@ export async function workspaceScan(
   ) {
     workspace.comparison = compareDiagnostics(previous.items, items);
   }
-  if (fitForModel(result, input.compact).status !== "partial") ticket.scan = { scope, items };
+  if (fitForModel(result, input.compact).status !== "partial")
+    ticket.scan = {
+      scope,
+      items,
+      nativeServer,
+      affected: native ? [...new Set(workspace.items.map((item) => item.file_path))] : [],
+    };
   else delete workspace.comparison;
   return result;
 }

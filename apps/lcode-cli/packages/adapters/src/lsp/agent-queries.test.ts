@@ -11,6 +11,35 @@ import { createLspManager } from "./index.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+test("member results separate upstream incompleteness from local clipping", async () => {
+  const run = (count: number, isIncomplete: boolean) =>
+    queryAgentLookup(
+      {
+        request: async () => ({
+          isIncomplete,
+          items: Array.from({ length: count }, (_, i) => ({ kind: 2, label: "f" + i })),
+        }),
+      } as unknown as LanguageConnection,
+      { completionProvider: {} },
+      {
+        operation: "listMembers",
+        workspaceRoot: process.cwd(),
+        filePath: "a.ts",
+        position: { line: 0, character: 0 },
+      },
+      "file:///a.ts",
+      new AbortController().signal,
+    );
+  const server = await run(1, true);
+  assert.equal(server.status, "partial");
+  assert.equal(server.truncated, false);
+  assert.equal(server.reasons, undefined);
+  const local = await run(23, false);
+  assert.equal(local.omitted, 3);
+  assert.deepEqual(local.reasons, ["output_limit"]);
+  assert.equal(local.truncated, true);
+});
 test("quick fix preview rejects commands, external edits, stale versions and overlapping ranges", async (t) => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "lsp-action-"));
   t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
@@ -29,6 +58,28 @@ test("quick fix preview rejects commands, external edits, stale versions and ove
   };
   const change = { range: { start: position, end: { line: 0, character: 3 } }, newText: "fixed" };
   const edit = { changes: { [uri]: [change] } };
+  const suggestions = await queryEditPreview(
+    {
+      request: async (method: string) =>
+        method === "textDocument/diagnostic"
+          ? { kind: "full", items: [{ range: change.range, message: "Unknown name" }] }
+          : [
+              { title: "Create method bad", edit },
+              { title: "Change spelling to good", command: "fix" },
+              { title: "Add pyright: ignore", edit },
+            ],
+    } as unknown as LanguageConnection,
+    { diagnosticProvider: true, codeActionProvider: true },
+    { ...request, query: undefined },
+    uri,
+    1,
+    text,
+    signal,
+  );
+  assert.match(
+    suggestions.preview?.text ?? "",
+    /1\. .*creation.*\n2\. .*correction.*command.*\n3\. .*suppression/,
+  );
   const connection = {
     request: async (method: string) =>
       method === "textDocument/diagnostic"

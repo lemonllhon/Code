@@ -33,6 +33,17 @@ test("Vue document symbols distinguish public contracts, template consumers and 
   const manager = createLspManager([server]);
   active = manager;
   const files = {
+    "Generic.vue": [
+      '<script setup lang="ts" generic="T">',
+      "interface Base { id: number }",
+      "interface Props<T> extends Base { value: T }",
+      "type Inputs<T> = Props<T> & { label?: string }",
+      "defineProps<Inputs<T>>()",
+      "type Cycle = Cycle & { save: [id: number] }",
+      "defineEmits<Cycle>()",
+      "</script>",
+      '<template><component :is="selected" :label="title" /><component is="UserCard" :id="id" /></template>',
+    ],
     "UserCard.vue": [
       '<script setup lang="ts">',
       "interface Props { /*昵称🌏*/ displayName?: string }",
@@ -148,6 +159,18 @@ test("Vue document symbols distinguish public contracts, template consumers and 
     "user-card.bind.display-name",
   ]);
   const bindings = await symbols("Bindings.vue");
+  const generic = await symbols("Generic.vue");
+  for (const name of [
+    "prop.id",
+    "prop.value",
+    "prop.label",
+    "dynamic.component",
+    "UserCard.bind.id",
+    "emit.save",
+  ])
+    assert.ok(generic.has(name), name);
+  assert.deepEqual(generic.get("dynamic.component"), { line: 9, character: 27 });
+  assert.equal(generic.has("component.bind.label"), false);
   assert.deepEqual(bindings.get("user"), { line: 7, character: 9 });
   assert.deepEqual(bindings.get("total"), { line: 7, character: 22 });
   assert.ok(bindings.has("first") && bindings.has("alias"));
