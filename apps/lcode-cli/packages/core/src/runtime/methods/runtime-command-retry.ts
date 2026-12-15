@@ -22,7 +22,15 @@ const TERMINAL_ERROR_CODES = new Set([
   "execution_failover_target_blocked",
 ]);
 const TERMINAL_STATUS_CODES = new Set([400, 401, 402, 403, 404, 422]);
-const CONFLICT_CODES = new Set(["continuation_conflict", "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE"]);
+const NON_REPLAYABLE_ROUTING_CODES = new Set([
+  "attempt-expired",
+  "attempt-already-dispatched",
+  "dispatch-uncertain",
+]);
+const CONFLICT_CODES = new Set([
+  "continuation_conflict",
+  "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
+]);
 const TRANSIENT_REASONS = new Set([
   "network_error",
   "timeout",
@@ -111,8 +119,19 @@ export function classifyBackgroundTurnRetry(
     if (code && TERMINAL_ERROR_CODES.has(code)) return "none";
     if (statusCode !== undefined && TERMINAL_STATUS_CODES.has(statusCode)) return "none";
 
+    // 重开整轮也会重新派发；票据重取只归 Runner，不能把路由终态当成续接冲突。
+    const routing = asRecord(record.routing) ?? asRecord(context?.routing);
+    const routingCode = readString(routing?.code);
     if (
-      statusCode === 409 ||
+      routing?.dispatch === "uncertain" ||
+      (routingCode && NON_REPLAYABLE_ROUTING_CODES.has(routingCode)) ||
+      (code && NON_REPLAYABLE_ROUTING_CODES.has(code)) ||
+      (providerErrorCode && NON_REPLAYABLE_ROUTING_CODES.has(providerErrorCode)) ||
+      (routing && (statusCode === 409 || retryable === false))
+    ) {
+      return "none";
+    }
+    if (
       (code && CONFLICT_CODES.has(code)) ||
       (providerErrorCode && CONFLICT_CODES.has(providerErrorCode))
     ) {
@@ -124,7 +143,7 @@ export function classifyBackgroundTurnRetry(
       sawTerminalRateLimit = true;
       continue;
     }
-    if (reason === "invalid_request") {
+    if (statusCode === 409 || reason === "invalid_request") {
       sawInvalidRequest = true;
       continue;
     }
@@ -298,7 +317,6 @@ export async function executeBackgroundTurnWithRetry(
         ...traceContextToLogContext(options.traceContext),
         ...options.logContext,
         delayMs,
-        errorMessage: error instanceof Error ? error.message : String(error),
         event: `${options.logEventPrefix}.retry_scheduled`,
         maxRetries: schedule.length,
         module: "core.runtime",

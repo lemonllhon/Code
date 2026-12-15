@@ -81,7 +81,8 @@ flowchart LR
 1. **长工具批次脱离续接**：`model-runtime-headers.test.ts` 验证 `precedingToolBatchDurationMs < 5min` 时常规实时 `attempt=1` 保持 `false`；`>= 5min` 时 `attempt=1` 返回 `true`，且非工具请求仍返回 `false`。
 2. **后台通知瞬态恢复**：新增单元测试验证 `runTaskNotificationBatch` 与 `subagent-message` 在遭遇 `502`/网络/`409 continuation_conflict` 时：
    - 仅持久化 1 次用户通知消息与 `BackgroundTaskResultConsumed` 事件；
-   - 自动按退避重试（`409` 使用 5s/32s 档位）并在恢复后成功完成；
+   - 自动按退避重试（仅明确的续接冲突使用 5s/32s 档位）并在恢复后成功完成；重试告警只记录分类和调度信息，不复制错误正文。
+   - CLI 后台轮次不得仅凭 HTTP `409` 重放请求。派发不确定、已派发或票据过期由既有路由与票据机制处理，外层不得重新发起整轮请求，即使其外层错误标记为瞬态。
    - 遭遇 `AbortError`、`shuttingDown`、过期 `branchGeneration`、`auth_failed`/`invalid_request(400)`、末尾已有终态助手回复或退避期间新用户 `prompt` 入队时，绝不重试并立即让位。
 3. **PDF 与二进制工具边界**：新增单元测试验证：
    - `supportsPdf: false, supportsImage: true` 模型暴露 `pages` 参数，带 `pages` 时成功渲染图片块，不带 `pages` 时返回结构化 `PDF_NATIVE_UNSUPPORTED`（不跌入文本读）；

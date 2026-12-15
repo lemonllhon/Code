@@ -126,7 +126,15 @@ function createRuntimeHarness(options: {
     },
   } as unknown as AgentRuntimeInternal;
 
-  return { addedUserMessages, appendedEvents, history, logEvents, persistedNotices, queue, runtime };
+  return {
+    addedUserMessages,
+    appendedEvents,
+    history,
+    logEvents,
+    persistedNotices,
+    queue,
+    runtime,
+  };
 }
 
 test("classifyBackgroundTurnRetry separates transient, 409 conflict, and terminal failures strictly by structure", () => {
@@ -174,9 +182,47 @@ test("classifyBackgroundTurnRetry separates transient, 409 conflict, and termina
   );
 });
 
+test("background notifications never replay ticket failures or unrelated conflicts", async () => {
+  for (const routing of [
+    { code: "attempt-already-dispatched" },
+    { code: "attempt-expired", dispatch: "unsent" },
+    { code: "dispatch-uncertain", dispatch: "uncertain" },
+    undefined,
+  ]) {
+    let attempts = 0;
+    const harness = createRuntimeHarness({
+      executeTurnCommand: async () => {
+        attempts++;
+        throw createCoreError(CoreErrorType.ModelError, "fixture", {
+          context: { statusCode: 409, routing, retryable: false },
+          recoverable: false,
+        });
+      },
+    });
+    await runTaskNotificationBatch.call(
+      harness.runtime,
+      [createNotificationCommand()],
+      async () => {},
+    );
+    assert.equal(attempts, 1);
+    assert.ok(!harness.logEvents.includes("background_task.notification.retry_scheduled"));
+    assert.equal(
+      classifyBackgroundTurnRetry({
+        reason: "network_error",
+        cause: { context: { routing, statusCode: routing ? 503 : 409 } },
+      }),
+      "none",
+    );
+  }
+});
+
 test("runTaskNotificationBatch retries 409 conflict without duplicating persisted notification or consumed events", async () => {
   let attempts = 0;
-  const seenOptions: Array<{ inputId?: string; recordedInputMessageId?: string; skipInputRecord?: boolean }> = [];
+  const seenOptions: Array<{
+    inputId?: string;
+    recordedInputMessageId?: string;
+    skipInputRecord?: boolean;
+  }> = [];
   const sleepDelays: number[] = [];
   const harness = createRuntimeHarness({
     executeTurnCommand: async (_input, opts) => {
@@ -272,9 +318,13 @@ test("runTaskNotificationBatch does not retry terminal auth failures or committe
       });
     },
   });
-  await runTaskNotificationBatch.call(authHarness.runtime, [createNotificationCommand()], async () => {
-    assert.fail("terminal auth error must not schedule retry");
-  });
+  await runTaskNotificationBatch.call(
+    authHarness.runtime,
+    [createNotificationCommand()],
+    async () => {
+      assert.fail("terminal auth error must not schedule retry");
+    },
+  );
   assert.equal(authAttempts, 1);
   assert.ok(authHarness.logEvents.includes("background_task.notification.batch_failed"));
 
@@ -282,7 +332,9 @@ test("runTaskNotificationBatch does not retry terminal auth failures or committe
   const committedHarness = createRuntimeHarness({
     executeTurnCommand: async () => {
       committedAttempts += 1;
-      committedHarness.history.push({ message: { role: "assistant", content: "Already answered." } });
+      committedHarness.history.push({
+        message: { role: "assistant", content: "Already answered." },
+      });
       throw createCoreError(CoreErrorType.ModelError, "post-turn 502", {
         context: { reason: "server_error", statusCode: 502 },
         recoverable: true,
