@@ -52,11 +52,12 @@ export interface WebBootstrapResult {
 let shellRuntimeInitialized = false;
 
 function resolveWebThemePreference(defaultTheme: Theme = WEB_DEFAULT_THEME): Theme {
-  let saved: string | null = null;
+  let saved: string | null;
   try {
     saved = localStorage.getItem(THEME_STORAGE_KEY);
   } catch {
     // 隐私模式或受限存储读取失败时回退默认主题。
+    saved = null;
   }
   return resolveWebInitialTheme({ storedTheme: saved, defaultTheme });
 }
