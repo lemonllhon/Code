@@ -96,7 +96,7 @@ node --import tsx ../../scripts/optional-lsp/maven-multimodule-smoke.mjs
 | N1 JSON / JSONC      | 符号、语法、悬停、离线 schema，按需取键候选                             | package.json 严格 JSON；tsconfig\*.json、jsconfig.json 与 .jsonc 按对应方言处理。固定 schema 版本和引用闭包，测试注释、尾逗号、错误类型、循环引用。未知 schema 保留语法结果。 |
 | N2 CSS / SCSS / Less | 独立样式文件的结构、语法、变量、悬停和引用                              | 分语言验证自定义属性、嵌套、变量遮蔽、缺导入。Vue style 块需要源坐标映射，后续验证 CRLF、非 BMP、多个块及 scoped。                                                            |
 | N3 TOML              | Cargo.toml、其他 TOML 的表、键、语法与已绑定 schema                     | 测工作区继承、依赖表、重复键和类型错。Cargo.lock 按生成物处理。断网验证 schema catalog 与缓存失效，禁止自动更新。                                                             |
-| N4 Tailwind          | v3 配置线索、v4 CSS 导入；静态类名悬停、冲突诊断、@apply 和 @theme 定位 | 测 CSS、Vue、TSX、JSX、HTML、混合包及无 Tailwind 工程。Vue 可枚举拼接按 N13 返回候选。缺插件、配置需执行或主服务失败时分别报告。普通 TS 和 Vue 查询不启动辅助进程。 |
+| N4 Tailwind          | v3 配置线索、v4 CSS 导入；静态类名悬停、冲突诊断、@apply 和 @theme 定位 | 测 CSS、Vue、TSX、JSX、HTML、混合包及无 Tailwind 工程。Vue 可枚举拼接按 N13 返回候选。缺插件、配置需执行或主服务失败时分别报告。普通 TS 和 Vue 查询不启动辅助进程。           |
 | N5 Markdown          | 标题大纲、相对链接、锚点定位和坏链诊断                                  | 测中文标题、重名、转义、代码块、跨文件移动。外链不联网，根外链接不跟随。标题改名经跨文件差异核验后再开放。                                                                    |
 | N6 Bash / sh         | 函数、变量、文档符号、语法和受限 source 导航                            | 分测有无 ShellCheck 和 shfmt。缺工具时分别标能力缺失。脚本、动态 source 和命令替换不执行；Fish 和 PowerShell 独立评估。                                                       |
 

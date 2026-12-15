@@ -680,6 +680,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @vercel/oidc@3.2.0 — Apache-2.0
 
+- @vscode/l10n@0.0.18 — MIT
+
 - @xstate/fsm@1.6.5 — MIT
 
 - @xterm/addon-clipboard@0.2.0 — MIT
@@ -1344,6 +1346,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - json5@2.2.3 — MIT
 
+- jsonc-parser@3.3.1 — MIT
+
 - jsonfile@6.2.1 — MIT
 
 - jszip@3.10.2 — (MIT OR GPL-3.0-or-later)
@@ -1912,6 +1916,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - smol-toml@1.9.0 — BSD-3-Clause
 
+- smol-toml@1.9.1 — BSD-3-Clause
+
 - socks-proxy-agent@10.1.0 — MIT
 
 - socks@2.8.10 — MIT
@@ -1979,6 +1985,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - tailwind-scrollbar-hide@4.0.0 — MIT
 
 - tailwindcss@4.3.3 — MIT
+
+- tailwindcss@4.3.5 — MIT
 
 - tiny-invariant@1.3.3 — MIT
 
@@ -2108,13 +2116,23 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - vis-util@6.0.0 — (Apache-2.0 OR MIT)
 
+- vscode-css-languageservice@6.3.10 — MIT
+
+- vscode-json-languageservice@5.6.4 — MIT
+
 - vscode-jsonrpc@10.0.2 — MIT
 
 - vscode-jsonrpc@5.0.1 — MIT
 
 - vscode-languageserver-protocol@3.18.7 — MIT
 
+- vscode-languageserver-textdocument@1.0.16 — MIT
+
+- vscode-languageserver-types@3.17.5 — MIT
+
 - vscode-languageserver-types@3.18.6 — MIT
+
+- vscode-uri@3.2.0 — MIT
 
 - warning@4.0.3 — MIT
 
@@ -6441,6 +6459,8 @@ SOFTWARE.
 - @types/use-sync-external-store@0.0.6: LICENSE
 
 - @types/validate-npm-package-name@4.0.2: LICENSE
+
+- @vscode/l10n@0.0.18: https://raw.githubusercontent.com/microsoft/vscode-l10n/fc7e3d79ddb91a2cc24a9730aad912026a43dbf2/LICENSE
 
 
 
@@ -19984,6 +20004,55 @@ MIT. See [LICENSE.md](./LICENSE.md) for details.
 
 ````
 
+### Notice c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d
+
+- jsonc-parser@3.3.1: LICENSE.md
+
+- vscode-css-languageservice@6.3.10: LICENSE.md
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+### Notice 74b5e9eec35b06d041cf64e3118672d6dafd8b6a14d5ce7109cf8402fe73105a
+
+- jsonc-parser@3.3.1: README.md (license section)
+
+
+
+````text
+License
+-------
+
+(MIT License)
+
+Copyright 2018, Microsoft
+
+````
+
 ### Notice a9801fb52ba22ef808682a094da8a7a480584b7ed0dfd0d888ab543616335031
 
 - jsonfile@6.2.1: LICENSE
@@ -32924,6 +32993,8 @@ This work is licensed under the [MIT license](http://en.wikipedia.org/wiki/MIT_L
 
 - smol-toml@1.9.0: LICENSE
 
+- smol-toml@1.9.1: LICENSE
+
 
 
 ````text
@@ -33731,6 +33802,8 @@ SOFTWARE.
 ### Notice 60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985
 
 - tailwindcss@4.3.3: LICENSE
+
+- tailwindcss@4.3.5: LICENSE
 
 
 
@@ -36711,11 +36784,90 @@ SOFTWARE.
 
 ````
 
+### Notice 1af14af3586cb84a4765fd76cf325a915bd08eb55e2cfaff7b9d4add1a7edb1f
+
+- vscode-css-languageservice@6.3.10: README.md (license section)
+
+
+
+````text
+License
+-------
+
+(MIT License)
+
+Copyright 2016, 25 Microsoft
+
+With the exceptions of `build/mdn-documentation.js`, which is built upon content from [Mozilla Developer Network](https://developer.mozilla.org/docs/Web)
+and distributed under CC BY-SA 2.5.
+
+````
+
+### Notice 4742836d395a83a45d2278d9b738824d68abb1a03b81d567210a6cbc3e686e12
+
+- vscode-json-languageservice@5.6.4: LICENSE.md
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Glob matching is based on code from https://github.com/fitzgen/glob-to-regexp
+
+Copyright (c) 2013, Nick Fitzgerald
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, 
+are permitted provided that the following conditions are met:
+
+Redistributions of source code must retain the above copyright notice, this list 
+of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright notice, this list
+of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES 
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,
+OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ OF THE POSSIBILITY OF SUCH DAMAGE.
+````
+
 ### Notice ec9ee83580841e8eb687aca9867f221503809ba6426c7f876ede17d91b9fcfd0
 
 - vscode-jsonrpc@10.0.2: License.txt
 
 - vscode-languageserver-protocol@3.18.7: License.txt
+
+- vscode-languageserver-textdocument@1.0.16: License.txt
+
+- vscode-languageserver-types@3.17.5: License.txt
 
 - vscode-languageserver-types@3.18.6: License.txt
 
@@ -36741,6 +36893,10 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - vscode-jsonrpc@10.0.2: README.md (license section)
 
 - vscode-languageserver-protocol@3.18.7: README.md (license section)
+
+- vscode-languageserver-textdocument@1.0.16: README.md (license section)
+
+- vscode-languageserver-types@3.17.5: README.md (license section)
 
 - vscode-languageserver-types@3.18.6: README.md (license section)
 
@@ -36783,6 +36939,24 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## License
 [MIT](https://github.com/Microsoft/vscode-languageserver-node/blob/master/License.txt)
 
+````
+
+### Notice c669138cb1eb01fbb745e8e460b291e4f2869c14a40061390b6095d845ed4c82
+
+- vscode-uri@3.2.0: LICENSE.md
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ### Notice f657f99d3fb9647db92628e96007aabb46e5f04f33e49999075aab8e250ca7ce
