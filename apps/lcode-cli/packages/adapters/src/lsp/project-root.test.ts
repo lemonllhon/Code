@@ -30,6 +30,26 @@ function fakeServer(projectRootMode?: InstalledLspServer["projectRootMode"]): In
   };
 }
 
+test("Java resolves nested Gradle settings before outer build files and keeps Maven aggregation", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-java-roots-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const nested = join(root, "nested");
+  const moduleDir = join(nested, "service");
+  await mkdir(moduleDir, { recursive: true });
+  const file = join(moduleDir, "Main.java");
+  await writeFile(file, "class Main {}");
+  const locate = () => resolveServerProjectRoot(root, file, fakeServer("java"));
+  await writeFile(join(root, "build.gradle"), "");
+  await writeFile(join(moduleDir, "build.gradle.kts"), "");
+  assert.equal(await locate(), root);
+  await writeFile(join(root, "settings.gradle"), "");
+  await writeFile(join(nested, "settings.gradle.kts"), "");
+  assert.equal(await locate(), nested);
+  await writeFile(join(root, "pom.xml"), "<project/>");
+  await writeFile(join(moduleDir, "pom.xml"), "<project/>");
+  assert.equal(await locate(), root);
+});
+
 test("manager close waits for in-flight Cargo root lookup and prevents a late server start", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-cargo-stop-")));
   const dir = join(root, "app");

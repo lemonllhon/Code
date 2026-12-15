@@ -195,10 +195,12 @@ export function createRoutedLspTarget(params: {
     ...(forwardOffset && item.offset ? { offset: item.offset } : {}),
   });
 
+  let probeGeneration = 0;
   let supportsOffset: boolean | undefined;
   const ensureOffsetCapability = async (signal?: AbortSignal): Promise<boolean> => {
     if (!targetState.supportsExplicitCharacter) return false;
     if (supportsOffset !== undefined) return supportsOffset;
+    const generation = probeGeneration;
     try {
       const raw = await invoke(
         "lsp",
@@ -207,9 +209,11 @@ export function createRoutedLspTarget(params: {
         signal,
       );
       signal?.throwIfAborted();
+      if (generation !== probeGeneration) return false;
       supportsOffset = lspCapabilitiesSchema.parse(raw).supportsOffset === true;
     } catch {
       signal?.throwIfAborted();
+      if (generation !== probeGeneration) return false;
       supportsOffset = false;
     }
     return supportsOffset;
@@ -217,23 +221,13 @@ export function createRoutedLspTarget(params: {
 
   const applyLocalOffsetFallback = (res: LspResult, offset?: number): LspResult => {
     if (!offset || offset <= 0) return res;
-    if (res.diagnostics) {
-      const sliced = res.diagnostics.slice(offset);
-      return {
-        ...res,
-        diagnostics: sliced,
-        status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty",
-      };
-    }
-    if (res.locations) {
-      const sliced = res.locations.slice(offset);
-      return {
-        ...res,
-        locations: sliced,
-        status: res.reasons?.length ? "partial" : sliced.length ? "ok" : "empty",
-      };
-    }
-    return res;
+    // 旧端可能省略 reasons，分页不能将未覆盖的结果提升为完整证据。
+    const rows = res.diagnostics ?? res.locations;
+    if (!rows) return res;
+    const status = res.status === "partial" ? "partial" : rows.length > offset ? "ok" : "empty";
+    return res.diagnostics
+      ? { ...res, status, diagnostics: res.diagnostics.slice(offset) }
+      : { ...res, status, locations: res.locations!.slice(offset) };
   };
 
   const targetState: RoutedLspTarget = {
@@ -359,6 +353,13 @@ export function createRoutedLspTarget(params: {
       },
     },
     async probeLsp(signal) {
+      signal.throwIfAborted();
+      // 重连或撤权后不能沿用前次协商，迟到响应也不能重新启用旧端能力。
+      const generation = ++probeGeneration;
+      targetState.supportsLspBatch = false;
+      targetState.supportsExplicitCharacter = false;
+      supportsPositionless = false;
+      supportsOffset = undefined;
       // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
       // 严格中继可能只接受基础协商。仅回退只读探测，绝不重发实际查询。
       const negotiate = { negotiate: true };
@@ -370,11 +371,14 @@ export function createRoutedLspTarget(params: {
           rawCaps = await invoke("lsp", "capabilities", args, signal);
         } catch (error) {
           signal.throwIfAborted();
+          if (generation !== probeGeneration) return false;
           if (!args.length) throw error;
           continue;
         }
         signal.throwIfAborted();
+        if (generation !== probeGeneration) return false;
         const result = lspCapabilitiesSchema.parse(rawCaps);
+        if (!result.extensions.length) return false;
         supportsPositionless =
           args === extended && result.supportsPositionlessWorkspaceSymbol === true;
         supportsOffset = undefined;
@@ -382,7 +386,7 @@ export function createRoutedLspTarget(params: {
         // 6.4.6 无参也宣告列标志，但 6.4.4 中继会拒绝该字段。只有带参协商通过才能证明整条路由支持。
         targetState.supportsExplicitCharacter =
           args.length > 0 && result.supportsExplicitCharacter === true;
-        return result.extensions.length > 0;
+        return true;
       }
       throw lspUnavailable();
     },

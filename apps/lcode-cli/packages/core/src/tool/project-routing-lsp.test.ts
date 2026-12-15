@@ -21,6 +21,52 @@ const optIn = { acceptPositionlessWorkspaceSymbol: true };
 const caps = { version: 1, extensions: [".ts"], supportsBatch: true };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
+test("late probes cannot restore batch or explicit columns after revocation", async () => {
+  const old = Promise.withResolvers<typeof caps>();
+  let attempts = 0;
+  const target = createRoutedLspTarget({
+    workspacePath: file.workspaceRoot,
+    filesystem: {} as FileSystemPort,
+    async invoke() {
+      attempts++;
+      if (attempts === 1) return { ...caps, supportsExplicitCharacter: true };
+      if (attempts === 2) return old.promise;
+      return { ...caps, extensions: [], supportsExplicitCharacter: true };
+    },
+  });
+  const probe = () => target.probeLsp(new AbortController().signal);
+  assert.ok(await probe());
+  const pending = probe();
+  assert.equal(await probe(), false);
+  old.resolve(caps);
+  assert.equal(await pending, false);
+  assert.equal(target.supportsLspBatch, false);
+  assert.equal(target.supportsExplicitCharacter, false);
+});
+
+test("legacy offset slicing preserves partial evidence without reasons", async () => {
+  const target = createRoutedLspTarget({
+    workspacePath: file.workspaceRoot,
+    filesystem: {} as FileSystemPort,
+    async invoke() {
+      return {
+        operation: "findReferences",
+        status: "partial",
+        locations: [],
+        truncated: true,
+        omitted: 4,
+      };
+    },
+  });
+  const result = await target.lsp.query({
+    ...file,
+    operation: "findReferences",
+    position,
+    offset: 2,
+  });
+  assert.equal(result.status, "partial");
+});
+
 function legacy(afterRead: string, { omitLastHash = false, advertiseColumn = false } = {}) {
   const calls: string[] = [];
   const requests: unknown[] = [];
