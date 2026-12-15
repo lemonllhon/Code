@@ -112,6 +112,17 @@ const writeHandler: ToolHandler = async (input, context) => {
     fsReadMs = elapsedMsSince(readStartedAt);
   } catch (error) {
     fsReadMs = elapsedMsSince(readStartedAt);
+    if (isFileSystemPortError(error) && error.code === "unsupported") {
+      throw createCoreError(
+        CoreErrorType.ToolExecutionFailed,
+        `Cannot overwrite '${filePath}' with Write because the existing target appears to be a binary or unsupported-encoding file. Use Bash or specialized tools for binary files.`,
+        {
+          cause: error,
+          context: { code: "write_unsupported_binary_file", filePath },
+          recoverable: true,
+        },
+      );
+    }
     if (!isFileSystemPortError(error) || error.code !== "not_found") {
       throw error;
     }

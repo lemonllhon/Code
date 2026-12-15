@@ -7,6 +7,7 @@ import {
   OutlineOutputJsonSchema,
   OutlineOutputSchema,
   createCoreError,
+  isFileSystemPortError,
   type ModelMessageContent,
   type OutlineInput,
   type OutlineOutput,
@@ -122,7 +123,23 @@ const outlineHandler: ToolHandler = async (input, context) => {
     );
   }
 
-  const readRes = await context.fileSystemPort.readTextFile({ path: filePath });
+  let readRes;
+  try {
+    readRes = await context.fileSystemPort.readTextFile({ path: filePath });
+  } catch (error) {
+    if (isFileSystemPortError(error) && error.code === "unsupported") {
+      throw createCoreError(
+        CoreErrorType.ToolExecutionFailed,
+        `Cannot extract outline from '${filePath}' because it appears to be a binary or unsupported-encoding file.`,
+        {
+          cause: error,
+          context: { code: "outline_unsupported_binary_file", filePath },
+          recoverable: true,
+        },
+      );
+    }
+    throw error;
+  }
   const extracted = extractOutlineFromText(readRes.content, filePath, maxSymbols + 1);
   const truncated = extracted.symbols.length > maxSymbols;
   const symbols = truncated ? extracted.symbols.slice(0, maxSymbols) : extracted.symbols;

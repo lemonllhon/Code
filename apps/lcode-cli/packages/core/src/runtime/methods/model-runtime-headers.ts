@@ -8,6 +8,12 @@ import type { AgentRuntimeInternal } from "../internal.js";
 
 const MAX_SESSION_SCOPE_LANE_LENGTH = 128;
 const EMPTY_ASSISTANT_CONTENT_FALLBACK = "(no content)";
+/**
+ * 超过此耗时（5 分钟）的工具批次（如工作流 escalate、长时 Bash、用户审批/问答或系统休眠）
+ * 极可能已跨越 OAuth 驱动的空闲池（5 分钟）或挂起租约窗口（10 分钟）；允许 attempt=1
+ * 声明脱离续接以便租约过期时平滑冷重建，同时仍优先复用尚存活的热会话。
+ */
+export const DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS = 5 * 60_000;
 
 function normalizeSessionScopeLane(lane: string | undefined): string | undefined {
   const trimmed = lane?.trim();
@@ -139,6 +145,7 @@ export interface DetachedToolContinuationInput {
   latestRealUserMessageIndex?: number;
   messages: readonly ModelInputMessage[];
   model?: Pick<Model, "providerId" | "modelId">;
+  precedingToolBatchDurationMs?: number;
   sourceEntries?: readonly (RuntimeMessageEntry | undefined)[];
   streamRecovery?: boolean;
 }
@@ -181,6 +188,16 @@ export function shouldAllowDetachedToolContinuation(input: DetachedToolContinuat
     }
   }
   if (hasTrailingOutputTokenContinuation(batch, input.sourceEntries)) {
+    return true;
+  }
+  // 根因：工作流 escalate、长耗时 Bash 或长时间权限等待超过供应商 pendingTurns 租约（10 分钟）后，
+  // attempt=1 仍返回 false，导致主对话与有界子代理直接命中不可重试 409 continuation_conflict。
+  // 修复依据：仅当紧邻工具批次耗时达到 5 分钟阈值时放行；常规短耗时实时续接仍严格返回 false。
+  if (
+    typeof input.precedingToolBatchDurationMs === "number" &&
+    Number.isFinite(input.precedingToolBatchDurationMs) &&
+    input.precedingToolBatchDurationMs >= DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS
+  ) {
     return true;
   }
   return isTrailingToolBatchPreservedTail(batch, input.sourceEntries);

@@ -62,6 +62,7 @@ export async function readTextFileForModel({
   const selected = selectRange?.(read);
   const output = readTextRangeResultToOutput({
     allowPartialFallback: allowPartialFallback ?? isInitialWholeFileRead(offset, limit),
+    explicitRange: offset !== undefined || limit !== undefined,
     filePath,
     offset,
     read: selected?.read ?? read,
@@ -122,11 +123,13 @@ function isInitialWholeFileRead(offset: number | undefined, limit: number | unde
 
 function readTextRangeResultToOutput({
   allowPartialFallback,
+  explicitRange,
   filePath,
   offset,
   read,
 }: {
   allowPartialFallback: boolean;
+  explicitRange: boolean;
   filePath: string;
   offset?: number;
   read: FileSystemReadTextRangeResult;
@@ -134,11 +137,11 @@ function readTextRangeResultToOutput({
   const tokenCount = estimateTokens(read.content);
   if (tokenCount > READ_MAX_OUTPUT_TOKENS) {
     if (!allowPartialFallback) {
-      throwReadOutputTokenBudgetError(tokenCount, filePath);
+      throwReadOutputTokenBudgetError(tokenCount, filePath, { explicitRange, read });
     }
     const fallback = createTokenCapPartialView(read, tokenCount);
     if (fallback) return { filePath, type: "text", ...fallback };
-    throwReadOutputTokenBudgetError(tokenCount, filePath);
+    throwReadOutputTokenBudgetError(tokenCount, filePath, { explicitRange, read });
   }
 
   return normalizeReadTextOutput({
@@ -247,18 +250,40 @@ function findLargestPrefixCharsWithinTokenBudget(content: string): number {
   return low;
 }
 
-function throwReadOutputTokenBudgetError(tokenCount: number, filePath: string): never {
-  throw createCoreError(
-    CoreErrorType.ToolExecutionFailed,
-    `File content (${tokenCount} tokens) exceeds maximum allowed tokens (${READ_MAX_OUTPUT_TOKENS}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`,
-    {
-      context: {
-        code: "read_output_too_many_tokens",
-        filePath,
-        maxTokens: READ_MAX_OUTPUT_TOKENS,
-        tokenCount,
-      },
-      recoverable: true,
+function throwReadOutputTokenBudgetError(
+  tokenCount: number,
+  filePath: string,
+  details?: { explicitRange: boolean; read: FileSystemReadTextRangeResult },
+): never {
+  let message = `File content (${tokenCount} tokens) exceeds maximum allowed tokens (${READ_MAX_OUTPUT_TOKENS}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`;
+  if (details?.explicitRange) {
+    const { read } = details;
+    const startLine = read.startLine;
+    const endLine = startLine + Math.max(1, read.lineCount) - 1;
+    const firstLine = read.content.split(/\r?\n/, 1)[0] ?? "";
+    const singleLineTooLarge =
+      read.lineCount <= 1 || estimateTokens(firstLine) > READ_MAX_OUTPUT_TOKENS;
+    if (singleLineTooLarge) {
+      // 根因：压缩 HTML/JS/JSON 的单行即可超过 25k token，继续提示“改用 offset/limit”会误导模型死循环重试。
+      message = `Requested range (lines ${startLine}-${endLine}, ${tokenCount} tokens) exceeds maximum allowed tokens (${READ_MAX_OUTPUT_TOKENS}) because line ${startLine} alone exceeds the token budget (likely minified or generated content). Use Grep to search for a specific pattern or Bash (e.g. head -c / python / jq) to inspect slices of this line.`;
+    } else {
+      const suggestedLimit = Math.max(
+        1,
+        Math.min(
+          read.lineCount - 1,
+          Math.floor((read.lineCount * READ_TOKEN_BUDGET_PARTIAL_TARGET) / tokenCount),
+        ),
+      );
+      message = `Requested range (lines ${startLine}-${endLine}, ${tokenCount} tokens) exceeds maximum allowed tokens (${READ_MAX_OUTPUT_TOKENS}). Retry Read with a smaller limit (e.g. offset: ${startLine}, limit: ${suggestedLimit}), or use Grep/Outline to locate the exact lines.`;
+    }
+  }
+  throw createCoreError(CoreErrorType.ToolExecutionFailed, message, {
+    context: {
+      code: "read_output_too_many_tokens",
+      filePath,
+      maxTokens: READ_MAX_OUTPUT_TOKENS,
+      tokenCount,
     },
-  );
+    recoverable: true,
+  });
 }

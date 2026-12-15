@@ -1,5 +1,6 @@
 import {
   EditErrorCode,
+  isFileSystemPortError,
   type ApplyPatchFileChange,
   type ApplyPatchOutput,
   type FileSystemReadTextResult,
@@ -117,10 +118,22 @@ export async function loadInitialSimulatedFile(
     };
   }
 
-  const read = await context.fileSystemPort!.readTextFile(
-    { path: filePath, trace: createEditTrace(context) },
-    { signal: context.abortSignal },
-  );
+  let read;
+  try {
+    read = await context.fileSystemPort!.readTextFile(
+      { path: filePath, trace: createEditTrace(context) },
+      { signal: context.abortSignal },
+    );
+  } catch (error) {
+    // 根因：FileSystemPort 对二进制文件在解码前即抛 unsupported，此前跳过下方 \0 判定直接泄漏裸异常。
+    if (isFileSystemPortError(error) && error.code === "unsupported") {
+      return {
+        failure: patchFailure(EditErrorCode.INVALID_PATH, `Cannot patch binary file: "${filePath}".`),
+        ok: false,
+      };
+    }
+    throw error;
+  }
   if (read.content.includes("\0")) {
     return {
       failure: patchFailure(

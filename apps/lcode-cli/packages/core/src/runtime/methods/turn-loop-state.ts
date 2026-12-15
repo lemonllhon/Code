@@ -155,6 +155,8 @@ export interface RegularTurnLoopState {
   modelSelectionScope?: "execution";
   /** Core Server 的前台 child Selection override；优先于 profile 与父模型继承。 */
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
+  /** 紧邻上一已完成工具批次的耗时（毫秒）；仅由下一模型步一次性消费并清空。 */
+  lastToolBatchDurationMs?: number;
   modelStepCount: number;
   /** 仅计入真实预算消耗的模型步（排除溢出压缩重试、故障切换丢弃、流恢复与截断/空响应续跑）。 */
   budgetedModelStepCount?: number;
@@ -342,9 +344,16 @@ export function recordCompactSuccess(
   };
 }
 
-export function recordCompletedToolBatch(state: RegularTurnLoopState): void {
+export function recordCompletedToolBatch(
+  state: RegularTurnLoopState,
+  durationMs?: number,
+): void {
   // 旧 guard 活在整个用户 turn，完整工具批次结束后仍保持 used，导致后续真实 overflow 无法再次 reactive compact。
   state.reactiveCompactAttemptedInCurrentModelStep = false;
+  state.lastToolBatchDurationMs =
+    typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0
+      ? durationMs
+      : undefined;
   if (state.compactTracking) {
     state.compactTracking.toolTurnsSinceCompact += 1;
   }

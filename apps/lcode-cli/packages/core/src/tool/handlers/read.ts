@@ -46,7 +46,6 @@ import {
   resolveReadInputSchema,
   resolveReadProviderDescription,
   resolveReadTimeoutBudgetMs,
-  supportsPdfForExecution,
 } from "./read-pdf.js";
 
 export { addReadLineNumbers } from "./read-text.js";
@@ -105,7 +104,8 @@ const readHandler: ToolHandler = async (input, context) => {
       return await readVideoFile(filePath, videoMime, context);
     }
 
-    if (isPdfPath(filePath) && supportsPdfForExecution(context)) {
+    // 所有 .pdf 统一进入 readPdfFile 边界，避免非原生 PDF 模型跌入文本读取抛出裸 FileSystemPortError。
+    if (isPdfPath(filePath)) {
       return await readPdfFile({ filePath, pages }, context);
     }
 
@@ -202,6 +202,22 @@ const readHandler: ToolHandler = async (input, context) => {
         },
         recoverable: true,
       });
+    }
+    // 根因：.chm、Office/数据库等未在后缀预检表中的二进制文件会由 FileSystemPort 抛出 unsupported；
+    // 此前未捕获导致裸异常冒泡，缺乏可执行指引。修复依据：归一化为可恢复结构化工具错误。
+    if (isFileSystemPortError(error) && error.code === "unsupported") {
+      throw createCoreError(
+        CoreErrorType.ToolExecutionFailed,
+        `Cannot read '${filePath}' as text because it appears to be a binary or unsupported-encoding file. Use Bash or specialized inspection tools for binary formats.`,
+        {
+          cause: error,
+          context: {
+            code: "read_unsupported_binary_file",
+            filePath,
+          },
+          recoverable: true,
+        },
+      );
     }
     throw error;
   }

@@ -226,6 +226,9 @@ async function runModelBackedTurnStepImpl(
   let latestStreamSnapshot: RuntimeModelStreamSnapshot = { reasoning: [], text: "" };
   const streamRecoveryRequest = state.pendingStreamRecoveryRequest;
   state.pendingStreamRecoveryRequest = undefined;
+  // 仅消费紧邻上一次已完成工具批次的耗时，避免影响后续新的短耗时工具步。
+  const precedingToolBatchDurationMs = state.lastToolBatchDurationMs;
+  state.lastToolBatchDurationMs = undefined;
   let latestModelRequestId: string | undefined;
   let latestFailedModelRequestId: string | undefined;
   const recordModelNetworkStatus = (event: ModelNetworkStatusEvent): void => {
@@ -272,6 +275,7 @@ async function runModelBackedTurnStepImpl(
       assistantMessageId,
       events: state.events,
       isTurnEntryStep: modelStepIndex === 0,
+      ...(precedingToolBatchDurationMs !== undefined ? { precedingToolBatchDurationMs } : {}),
       maxOutputTokens: requestMaxOutputTokens,
       ...(state.maxRetainedHistoricalMedia !== undefined
         ? { maxRetainedHistoricalMedia: state.maxRetainedHistoricalMedia }

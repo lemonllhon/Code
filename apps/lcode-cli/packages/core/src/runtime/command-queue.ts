@@ -134,6 +134,7 @@ export interface RuntimeCommandQueue {
   removeById(id: RuntimeCommandId): RuntimeCommand | undefined;
   size(): number;
   snapshot(): readonly RuntimeCommand[];
+  subscribe?(listener: (command: RuntimeCommand) => void): () => void;
 }
 
 const RUNTIME_COMMAND_PRIORITY_ORDER: Record<RuntimeCommandPriority, number> = {
@@ -150,6 +151,7 @@ export function createRuntimeCommandId(): RuntimeCommandId {
 export function createRuntimeCommandQueue(): RuntimeCommandQueue {
   const commands: RuntimeCommand[] = [];
   const cancelPendingCommandIds = new Set<RuntimeCommandId>();
+  const enqueueListeners = new Set<(command: RuntimeCommand) => void>();
 
   const selectNextIndex = (
     maxPriority?: RuntimeCommandPriority,
@@ -225,6 +227,9 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
 
     enqueue(command: RuntimeCommand): void {
       commands.push(command);
+      for (const listener of Array.from(enqueueListeners)) {
+        listener(command);
+      }
     },
 
     getByMaxPriority(maxPriority: RuntimeCommandPriority): readonly RuntimeCommand[] {
@@ -257,6 +262,13 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
 
     snapshot(): readonly RuntimeCommand[] {
       return Object.freeze([...commands]);
+    },
+
+    subscribe(listener: (command: RuntimeCommand) => void): () => void {
+      enqueueListeners.add(listener);
+      return () => {
+        enqueueListeners.delete(listener);
+      };
     },
   };
 }

@@ -882,6 +882,7 @@ export interface RunModelTextRequestOptions {
   events: SessionEvent[];
   /** 当前步是否为新 Turn 的首次模型请求（modelStepCount === 0），用于区分历史遗留 tool_result 与本轮实时工具续接。 */
   isTurnEntryStep?: boolean;
+  precedingToolBatchDurationMs?: number; // 上一工具批次耗时（ms），超租约阈值时允许 attempt=1 冷重建
   maxOutputTokens?: number;
   latestRealUserMessageIndex?: number;
   messages: ModelInputMessage[];

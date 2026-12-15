@@ -18,6 +18,10 @@ import {
   beginForegroundExecution,
   finishForegroundExecution,
 } from "./runtime-foreground-execution.js";
+import {
+  executeBackgroundTurnWithRetry,
+  type BackgroundTurnSleepFn,
+} from "./runtime-command-retry.js";
 
 async function runPostCommandActiveTargetLoop(
   this: AgentRuntimeInternal,
@@ -56,9 +60,10 @@ async function runPostCommandActiveTargetLoop(
 export async function runRuntimeCommand(
   this: AgentRuntimeInternal,
   command: RuntimeCommand,
+  sleepForRetry?: BackgroundTurnSleepFn,
 ): Promise<void> {
   if (command.mode === "task-notification") {
-    await runTaskNotificationBatch.call(this, [command]);
+    await runTaskNotificationBatch.call(this, [command], sleepForRetry);
     return;
   }
   if (isStaleBranchRuntimeCommand(this, command)) return;
@@ -131,15 +136,32 @@ export async function runRuntimeCommand(
         summary: command.summary.slice(0, 200),
       });
       const messageId = await persistSubagentMessageCommand.call(this, command);
-      await this.executeTurnCommand(command.text, undefined, {
+      const retryOutcome = await executeBackgroundTurnWithRetry(this, {
         abortSignal: foregroundExecution.controller.signal,
-        inputSource: "subagent_message",
-        inputVisibility: "model-only",
-        recordedInputMessageId: messageId,
-        skipInputRecord: true,
-        skipUserPromptSubmitHooks: true,
+        canRetry: () => !isStaleBranchRuntimeCommand(this, command),
+        executeAttempt: async () => {
+          await this.executeTurnCommand(command.text, undefined, {
+            abortSignal: foregroundExecution.controller.signal,
+            inputId: uuidv7(),
+            inputSource: "subagent_message",
+            inputVisibility: "model-only",
+            recordedInputMessageId: messageId,
+            skipInputRecord: true,
+            skipUserPromptSubmitHooks: true,
+            traceContext: command.traceContext,
+          });
+        },
+        logContext: {
+          agentId: command.agentId,
+          commandId: command.id,
+          messageId,
+          responseId: command.responseId,
+        },
+        logEventPrefix: "subagent.response",
+        sleep: sleepForRetry,
         traceContext: command.traceContext,
       });
+      if (retryOutcome === "preempted") return;
       this.logger?.debug("Subagent response command completed", {
         ...traceContextToLogContext(command.traceContext),
         agentId: command.agentId,
@@ -186,6 +208,7 @@ export async function runRuntimeCommand(
 export async function runTaskNotificationBatch(
   this: AgentRuntimeInternal,
   commands: readonly TaskNotificationRuntimeCommand[],
+  sleepForRetry?: BackgroundTurnSleepFn,
 ): Promise<readonly TaskNotificationRuntimeCommand[] | void> {
   const eligibleCommands = commands.filter(
     (command) =>
@@ -216,28 +239,44 @@ export async function runTaskNotificationBatch(
       messageId: persisted.messageId,
       module: "core.runtime",
     });
-    await this.executeTurnCommand(persisted.text, undefined, {
-      // wake 缺 inputId，telemetry 借用了持久化 msg_*，与普通 main turn 分叉。
-      // 每个独立 batch 使用同一 UUID v7 规则；持久化消息仍使用 recordedInputMessageId。
-      inputId: uuidv7(),
+    const retryOutcome = await executeBackgroundTurnWithRetry(this, {
       abortSignal: foregroundExecution.controller.signal,
-      // 批次展示 metadata 只保留代表任务，composition 必须检查整批，不能被首个 Bash 任务遮蔽。
-      backgroundSubagentResultConsumed: eligibleCommands.some(
-        (command) => command.originMeta?.backgroundSource === "subagent",
-      ),
-      // 同一规则的 workflow 维度：run 的完成 / 提问通知在批里。
-      workflowResultConsumed: eligibleCommands.some(
-        (command) => command.originMeta?.backgroundSource === "workflow",
-      ),
-      ...(persisted.backgroundSource ? { backgroundSource: persisted.backgroundSource } : {}),
-      inputSource: "background_task",
-      inputVisibility: "model-only",
-      ...(persisted.originMeta ? { originMeta: persisted.originMeta } : {}),
-      recordedInputMessageId: persisted.messageId,
-      skipInputRecord: true,
-      skipUserPromptSubmitHooks: true,
+      canRetry: () => !isStaleBranchRuntimeCommand(this, firstCommand),
+      executeAttempt: async () => {
+        await this.executeTurnCommand(persisted.text, undefined, {
+          // wake 缺 inputId，telemetry 借用了持久化 msg_*，与普通 main turn 分叉。
+          // 每个独立 batch 及有界重试均使用独立 UUID v7；持久化消息仍复用 recordedInputMessageId 不重复落库。
+          inputId: uuidv7(),
+          abortSignal: foregroundExecution.controller.signal,
+          // 批次展示 metadata 只保留代表任务，composition 必须检查整批，不能被首个 Bash 任务遮蔽。
+          backgroundSubagentResultConsumed: eligibleCommands.some(
+            (command) => command.originMeta?.backgroundSource === "subagent",
+          ),
+          // 同一规则的 workflow 维度：run 的完成 / 提问通知在批里。
+          workflowResultConsumed: eligibleCommands.some(
+            (command) => command.originMeta?.backgroundSource === "workflow",
+          ),
+          ...(persisted.backgroundSource ? { backgroundSource: persisted.backgroundSource } : {}),
+          inputSource: "background_task",
+          inputVisibility: "model-only",
+          ...(persisted.originMeta ? { originMeta: persisted.originMeta } : {}),
+          recordedInputMessageId: persisted.messageId,
+          skipInputRecord: true,
+          skipUserPromptSubmitHooks: true,
+          traceContext: firstCommand.traceContext,
+        });
+      },
+      logContext: {
+        batchSize: eligibleCommands.length,
+        commandId: firstCommand.id,
+        commandIds,
+        messageId: persisted.messageId,
+      },
+      logEventPrefix: "background_task.notification",
+      sleep: sleepForRetry,
       traceContext: firstCommand.traceContext,
     });
+    if (retryOutcome === "preempted") return;
     await runPostCommandActiveTargetLoop.call(
       this,
       firstCommand,

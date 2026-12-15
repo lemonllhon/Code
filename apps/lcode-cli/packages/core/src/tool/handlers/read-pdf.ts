@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import {
   CoreErrorType,
   READ_IMAGE_MAX_BASE64_BYTES,
@@ -18,7 +17,6 @@ import {
   createCoreError,
   parseReadPdfPageRange,
   type JsonSchema,
-  type ModelMessageContent,
   type PdfDocumentErrorCode,
   type ReadImageOutput,
   type ReadInput,
@@ -33,9 +31,14 @@ import type {
   ToolHandlerFailure,
 } from "../types.js";
 import { readDirectoryTargetError } from "./file-target-recovery.js";
+import { formatFileSize } from "./read-pdf-format.js";
+
+export { formatFileSize, formatReadPdfOutput, formatReadPdfPagesOutput } from "./read-pdf-format.js";
 
 const READ_PROVIDER_PDF_DESCRIPTION_LINE =
   '- Reads PDFs via the `pages` parameter (e.g. "1-5", max 20 pages/request; required for PDFs over 10 pages).';
+const READ_PROVIDER_PDF_PAGES_ONLY_DESCRIPTION_LINE =
+  '- Reads PDFs as rendered page images via the `pages` parameter (e.g. "1-5", max 20 pages/request; `pages` is required for this model).';
 const READ_ERROR_CODE_BY_PDF_DOCUMENT_ERROR = {
   cancelled: undefined,
   corrupted: ReadErrorCode.PDF_INVALID,
@@ -63,19 +66,30 @@ function supportsImagesForExecution(context: ToolExecutionModelContext): boolean
   return context.model?.properties.inputFormat.supportsImage;
 }
 
+function supportsPdfPagesForExecution(context: ToolExecutionModelContext): boolean {
+  // 根因：readPdfPages 渲染的是 JPEG 图片块而非 application/pdf；支持图片但无原生 PDF 能力的视觉模型
+  // 此前被拦截，导致模型读 .pdf 时跌入文本读取并抛出裸 FileSystemPortError。
+  return supportsPdfForExecution(context) || supportsImagesForExecution(context) === true;
+}
+
 export function resolveReadInputSchema(context: ToolExecutionModelContext): JsonSchema {
-  return supportsPdfForExecution(context) ? ReadPdfInputJsonSchema : ReadInputJsonSchema;
+  return supportsPdfPagesForExecution(context) ? ReadPdfInputJsonSchema : ReadInputJsonSchema;
 }
 
 export function resolveReadProviderDescription(
   baseDescription: string,
   context: ToolExecutionModelContext,
 ): string {
-  if (!supportsPdfForExecution(context)) return baseDescription;
+  const pdfLine = supportsPdfForExecution(context)
+    ? READ_PROVIDER_PDF_DESCRIPTION_LINE
+    : supportsImagesForExecution(context) === true
+      ? READ_PROVIDER_PDF_PAGES_ONLY_DESCRIPTION_LINE
+      : undefined;
+  if (!pdfLine) return baseDescription;
   const lines = baseDescription.split("\n");
   const imageLineIndex = lines.findIndex((line) => line.startsWith("- Reads images"));
-  if (imageLineIndex < 0) return `${baseDescription}\n${READ_PROVIDER_PDF_DESCRIPTION_LINE}`;
-  lines.splice(imageLineIndex + 1, 0, READ_PROVIDER_PDF_DESCRIPTION_LINE);
+  if (imageLineIndex < 0) return `${baseDescription}\n${pdfLine}`;
+  lines.splice(imageLineIndex + 1, 0, pdfLine);
   return lines.join("\n");
 }
 
@@ -83,7 +97,7 @@ export function resolveReadTimeoutBudgetMs(
   input: unknown,
   context?: ToolExecutionModelContext,
 ): number | undefined {
-  if (!context || !supportsPdfForExecution(context) || !isRecord(input)) return undefined;
+  if (!context || !supportsPdfPagesForExecution(context) || !isRecord(input)) return undefined;
   return typeof input.file_path === "string" &&
     isPdfPath(input.file_path) &&
     typeof input.pages === "string"
@@ -121,9 +135,43 @@ export async function readPdfFile(
     return failure(ReadErrorCode.PDF_INVALID, `PDF file is empty: ${input.filePath}`);
   }
 
-  return input.pages === undefined
-    ? await readNativePdf(input.filePath, stat.sizeBytes, trace, context)
-    : await readPdfPages(input.filePath, input.pages, stat.sizeBytes, trace, context);
+  if (input.pages !== undefined) {
+    if (!supportsPdfPagesForExecution(context)) {
+      return failure(
+        ReadErrorCode.PDF_MODEL_UNSUPPORTED,
+        "The current model does not support PDF or image input. Extract text from this PDF using Bash (e.g. pdftotext or a Python script) instead.",
+      );
+    }
+    return await readPdfPages(input.filePath, input.pages, stat.sizeBytes, trace, context);
+  }
+
+  if (supportsPdfForExecution(context)) {
+    return await readNativePdf(input.filePath, stat.sizeBytes, trace, context);
+  }
+
+  if (supportsImagesForExecution(context) === true) {
+    let pageCountNote = "";
+    if (context.pdfDocumentPort) {
+      try {
+        const pageCount = await context.pdfDocumentPort.getPageCount(
+          { filePath: input.filePath, trace },
+          { signal: context.abortSignal },
+        );
+        if (pageCount !== undefined) pageCountNote = ` This PDF has ${pageCount} page(s).`;
+      } catch (error) {
+        rethrowPdfCancellation(error, context.abortSignal);
+      }
+    }
+    return failure(
+      ReadErrorCode.PDF_NATIVE_UNSUPPORTED,
+      `The current model does not accept raw PDF files directly, but it supports image input.${pageCountNote} Pass the pages parameter (e.g., pages: "1-5", max ${READ_PDF_MAX_PAGES_PER_REQUEST} pages per request) to render PDF pages as images, or extract text using Bash (e.g. pdftotext or Python).`,
+    );
+  }
+
+  return failure(
+    ReadErrorCode.PDF_MODEL_UNSUPPORTED,
+    "The current model does not support PDF or image input. Extract text from this PDF using Bash (e.g. pdftotext or a Python script) instead.",
+  );
 }
 
 async function readNativePdf(
@@ -297,60 +345,6 @@ function rethrowPdfCancellation(error: unknown, signal: AbortSignal): void {
   if (signal.aborted) {
     throw error;
   }
-}
-
-export function formatReadPdfOutput(output: ReadPdfOutput): ModelMessageContent {
-  return [
-    {
-      type: "text",
-      text: `PDF file read: ${output.filePath} (${formatFileSize(output.originalSize)})`,
-    },
-    {
-      type: "file",
-      mediaType: "application/pdf",
-      name: basename(output.filePath),
-      dataUrl: `data:application/pdf;base64,${output.base64}`,
-      source: {
-        id: "read-pdf",
-        kind: "inline",
-        mimeType: "application/pdf",
-        placeholder: basename(output.filePath),
-        sizeBytes: output.originalSize,
-      },
-    },
-  ];
-}
-
-export function formatReadPdfPagesOutput(output: ReadPartsOutput): ModelMessageContent {
-  return [
-    {
-      type: "text",
-      text: `PDF pages extracted: ${output.numParts} page(s) from ${output.filePath} (${formatFileSize(output.originalSize)})`,
-    },
-    ...output.pages.map((page) => ({
-      type: "image" as const,
-      mediaType: page.mimeType,
-      dataUrl: `data:${page.mimeType};base64,${page.base64}`,
-      source: {
-        id: `read-pdf-page-${page.pageNumber}`,
-        kind: "inline" as const,
-        mimeType: page.mimeType,
-        placeholder: `PDF page ${page.pageNumber}`,
-        sizeBytes: page.transformedSize ?? page.originalSize,
-      },
-    })),
-  ];
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)}KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${oneDecimal(bytes / (1024 * 1024))}MB`;
-  return `${oneDecimal(bytes / (1024 * 1024 * 1024))}GB`;
-}
-
-function oneDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/u, "");
 }
 
 function hasPdfMagic(data: Uint8Array): boolean {

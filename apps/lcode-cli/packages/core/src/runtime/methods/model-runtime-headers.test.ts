@@ -22,6 +22,7 @@ import type {
   ExecutionFailoverPolicyTarget,
 } from "./model-failover-policy.js";
 import {
+  DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS,
   createRefreshRuntimeHeadersBeforeModelAttempt,
   hasTrailingCompactedToolResults,
   shouldAllowDetachedToolContinuation,
@@ -580,6 +581,57 @@ test("shouldAllowDetachedToolContinuation allows recovery, retries, turn entry, 
       ],
       model: modelNeon,
       sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry, legacySyntheticEntry],
+    }),
+    false,
+  );
+
+  // 11. 长耗时工具批次（如工作流 escalate、慢 Bash、审批等待 >= 5 分钟）允许 attempt=1 脱离续接；
+  // 低于阈值或非有限数值仍严格返回 false，非工具请求始终返回 false。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 0,
+      messages: [realUserEntry.message, assistantSameModel.message, liveToolEntry.message],
+      model: modelNeon,
+      precedingToolBatchDurationMs: DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS - 1,
+      sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 0,
+      messages: [realUserEntry.message, assistantSameModel.message, liveToolEntry.message],
+      model: modelNeon,
+      precedingToolBatchDurationMs: DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS,
+      sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      messages: [
+        { role: "assistant", content: "done" },
+        { role: "user", content: "hello" },
+      ],
+      model: modelNeon,
+      precedingToolBatchDurationMs: DETACHED_TOOL_CONTINUATION_ELAPSED_THRESHOLD_MS + 60_000,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      messages: [realUserEntry.message, assistantSameModel.message, liveToolEntry.message],
+      model: modelNeon,
+      precedingToolBatchDurationMs: Number.POSITIVE_INFINITY,
+      sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry],
     }),
     false,
   );

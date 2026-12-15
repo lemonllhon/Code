@@ -6,6 +6,7 @@ import {
   EditOutputSchema,
   EditErrorCode,
   createCoreError,
+  isFileSystemPortError,
   type EditReplacement,
 } from "@lcode/contracts";
 import type { ToolHandler, ToolEntry } from "../types.js";
@@ -95,12 +96,28 @@ const editHandler: ToolHandler = async (input, context) => {
       "File is too large to edit (1GB). Maximum editable file size is 1GB.",
     );
   const readStartedAt = Date.now();
-  const read = stat
-    ? await fileSystemPort.readTextFile(
+  let read;
+  if (stat) {
+    try {
+      read = await fileSystemPort.readTextFile(
         { path: filePath, trace: createEditTrace(context) },
         { signal: context.abortSignal },
-      )
-    : undefined;
+      );
+    } catch (error) {
+      if (isFileSystemPortError(error) && error.code === "unsupported") {
+        throw createCoreError(
+          CoreErrorType.ToolExecutionFailed,
+          `Cannot edit '${filePath}' because it appears to be a binary or unsupported-encoding file. Edit only supports UTF-8/text files.`,
+          {
+            cause: error,
+            context: { code: "edit_unsupported_binary_file", filePath },
+            recoverable: true,
+          },
+        );
+      }
+      throw error;
+    }
+  }
   const fsReadMs = read ? elapsedMsSince(readStartedAt) : 0;
   const content = normalizeLineEndings(read?.content ?? "");
   if (old_string === "" && content.trim() !== "")

@@ -26,6 +26,8 @@ export const ReadErrorCode = {
   PDF_PERMISSION_DENIED: 18,
   PDF_IO_ERROR: 19,
   PDF_PROCESS_FAILED: 20,
+  PDF_NATIVE_UNSUPPORTED: 21,
+  PDF_MODEL_UNSUPPORTED: 22,
 } as const;
 
 export type ReadErrorCode = (typeof ReadErrorCode)[keyof typeof ReadErrorCode];

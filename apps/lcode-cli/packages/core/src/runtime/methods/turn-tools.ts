@@ -53,6 +53,17 @@ export async function executeToolCallsForModelStep(
   if (!model) {
     throw new Error("Model-backed tool execution requires the loop Model");
   }
+  // 同时记录墙钟与单调时钟：macOS/Linux 休眠合盖期间单调时钟可能暂停，而供应商租约按墙钟过期。
+  const batchStartedAtMonoMs = performance.now();
+  let batchStartedAtWallMs = Date.now();
+  for (const streamed of options.streamedToolResults ?? []) {
+    const startedMs = streamed.result.startedAt.getTime();
+    if (Number.isFinite(startedMs) && startedMs < batchStartedAtWallMs) {
+      batchStartedAtWallMs = startedMs;
+    }
+  }
+  const measureToolBatchDurationMs = () =>
+    Math.max(0, Date.now() - batchStartedAtWallMs, performance.now() - batchStartedAtMonoMs);
   const coreToolCalls: ToolCall[] = options.toolCalls.map((tc) => ({
     ...(tc.inputError === undefined ? {} : { inputError: tc.inputError }),
     id: tc.id as ToolCallId,
@@ -327,7 +338,7 @@ export async function executeToolCallsForModelStep(
       // 上限错误只能由用户手动释放名额。把普通 error 继续交给模型，
       // 导致模型循环 List/Delete/Create，甚至尝试 Bash 绕过。当前 turn 只保留一次文本收口。
       state.automationCreateLimitReached = true;
-      recordCompletedToolBatch(state);
+      recordCompletedToolBatch(state, measureToolBatchDurationMs());
       this.logger?.info("Automation create limit switched turn to text-only response", {
         event: "automation.create_limit.text_only_continuation",
         module: "core.runtime",
@@ -368,7 +379,7 @@ export async function executeToolCallsForModelStep(
   });
   await persistToolModelStepFinish(this, state, options);
   await drainInlineGuideForNextRequest(this, state);
-  recordCompletedToolBatch(state);
+  recordCompletedToolBatch(state, measureToolBatchDurationMs());
   this.logger?.debug("After inject, message count", {
     compactToolTurnsSinceLastCompact: state.compactTracking?.toolTurnsSinceCompact,
     count: this.messageHistory.getMessageCount(),

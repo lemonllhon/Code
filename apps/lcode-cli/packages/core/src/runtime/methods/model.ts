@@ -130,6 +130,7 @@ export async function runModelTextRequest(
           latestRealUserMessageIndex: projectedOptions.latestRealUserMessageIndex,
           messages: projectedOptions.messages,
           model,
+          precedingToolBatchDurationMs: projectedOptions.precedingToolBatchDurationMs,
           sourceEntries: projectedOptions.sourceEntries,
           streamRecovery: projectedOptions.streamRecovery !== undefined,
         }),
