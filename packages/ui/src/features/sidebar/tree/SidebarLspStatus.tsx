@@ -340,8 +340,8 @@ export function SidebarLspStatus({
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.stopPropagation();
+                  // 已阻止键盘合成点击；继续抑制关闭会吞掉紧随其后的 Escape。
                   event.preventDefault();
-                  markTriggerInteraction();
                   void toggleProjectAuthorization();
                 }
               }}

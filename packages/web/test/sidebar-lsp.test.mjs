@@ -192,6 +192,7 @@ test(
     assert.equal(await row.getAttribute("aria-expanded"), expanded);
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "detached" });
+    assert.equal(await tools.evaluate((el) => el === document.activeElement), true);
 
     // 6b. Sidebar batch authorization partial failure & single-member failure report explicit feedback
     await setStatuses(
