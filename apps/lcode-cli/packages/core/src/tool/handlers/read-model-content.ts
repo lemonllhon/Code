@@ -4,6 +4,7 @@ import {
   type ReadVideoOutput,
   type ModelMessageContent,
   type ReadOutput,
+  type ReadTextOutput,
 } from "@lcode/contracts";
 import { formatReadTextOutput } from "./read-text.js";
 import { formatReadPdfOutput, formatReadPdfPagesOutput } from "./read-pdf.js";
@@ -18,10 +19,57 @@ export function formatReadModelContent(output: unknown): ModelMessageContent {
   return formatReadOutput(parsed.data);
 }
 
+// JSX/TSX 的协议名含 react，不能据此推断框架。仅从本次完整读取的清单提取固定标签。
+function frameworkHint(output: ReadTextOutput): string {
+  if (
+    !/(^|[\\/])package\.json$/.test(output.filePath) ||
+    output.startLine !== 1 ||
+    output.numLines !== output.totalLines ||
+    output.truncated ||
+    output.truncatedByTokenCap ||
+    output.partialViewNotice
+  )
+    return "";
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = JSON.parse(output.content.replace(/^\uFEFF/, ""));
+  } catch {
+    return "";
+  }
+  if (!manifest || typeof manifest !== "object") return "";
+  const groups = [
+    manifest.dependencies,
+    manifest.devDependencies,
+    manifest.peerDependencies,
+    manifest.optionalDependencies,
+  ];
+  const has = (key: string) =>
+    groups.some(
+      (group) =>
+        group &&
+        typeof group === "object" &&
+        typeof (group as Record<string, unknown>)[key] === "string",
+    );
+  const tags = [
+    ["vue", "@vitejs/plugin-vue", "@vitejs/plugin-vue-jsx", "@vue/cli-service", "vue-loader"].some(
+      has,
+    ) && "Vue",
+    ["nuxt", "nuxt3"].some(has) && "Nuxt",
+    ["react", "react-dom", "@vitejs/plugin-react", "@vitejs/plugin-react-swc"].some(has) && "React",
+    has("next") && "Next",
+  ].filter(Boolean);
+  if (!tags.length && !manifest.workspaces) return "";
+  const signals = tags.length ? "Package framework signals: " + tags.join(", ") + ". " : "";
+  return (
+    signals +
+    "Check the nearest package, entry imports and build config for this source. JSX/TSX alone cannot identify the framework.\n"
+  );
+}
+
 function formatReadOutput(output: ReadOutput): ModelMessageContent {
   switch (output.type) {
     case "text":
-      return formatReadTextOutput(output);
+      return frameworkHint(output) + formatReadTextOutput(output);
     case "file_unchanged":
       return READ_FILE_UNCHANGED_STUB;
     case "image":

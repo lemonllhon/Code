@@ -4,7 +4,8 @@ const suggestions: Record<string, string> = {
   invalid_position: "Read the file again and check the 1-based UTF-16 position.",
   source_changed: "Read the updated file before querying again.",
   permission_denied: "Stop and check access to this workspace.",
-  unavailable: "Use Outline, Grep or Read on the same project member.",
+  unavailable:
+    "Check target LSP settings, exact trusted root, installed server and session availability. Use Outline, Grep or Read on the same project member.",
   timeout: "Narrow the request or use Grep and Read on this member. Avoid identical retries.",
   busy: "Use existing evidence or read relevant source while the server is busy.",
   unsupported_operation: "Use Outline or Grep on this member to find candidates.",
@@ -15,6 +16,8 @@ const suggestions: Record<string, string> = {
 export function failureGuidance(operation: LspOperation, code: string) {
   if (code === "cancelled") return "Query cancelled.";
   if (code === "unsupported_operation") {
+    if (operation === "goToDeclaration")
+      return "Query goToDefinition separately and label the result as a definition. Verify declarations in source.";
     if (operation === "workspaceDiagnostics")
       return "Pass files for a bounded scan, or query diagnostics per file.";
     if (operation === "goToImplementation")
@@ -48,6 +51,14 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
 
 export function judgmentGuidance(value: LspToolResult) {
   const hints = new Set<string>();
+  if (
+    value.locations?.some((item) => item.file_path.endsWith(".vue")) ||
+    value.preview?.files.some((item) => item.file_path.endsWith(".vue"))
+  ) {
+    hints.add(
+      "Check Vue script and template, parent props/emits, slots, v-model, kebab-case and dynamic registrations. Verify Nuxt auto-imports and aliases against config. Use impact then scan affected files in groups of up to 20.",
+    );
+  }
   const unavailable = new Set<LspOperation>();
   const empty = new Set<LspOperation>();
   const partial = new Set<LspOperation>();

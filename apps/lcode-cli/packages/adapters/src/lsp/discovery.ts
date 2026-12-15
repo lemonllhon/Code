@@ -202,7 +202,8 @@ async function canonicalRoots(roots: string[]) {
   const trusted = new Map<string, string>();
   for (const root of roots) {
     const canonical = await realpath(root).catch(() => undefined);
-    if (canonical) {
+    // 已失效的授权路径可能被同名文件占用，只有现存目录才可作为工作区根。
+    if (canonical && (await stat(canonical).catch(() => undefined))?.isDirectory()) {
       trusted.set(key(root), key(canonical));
       trusted.set(key(canonical), key(canonical));
     }

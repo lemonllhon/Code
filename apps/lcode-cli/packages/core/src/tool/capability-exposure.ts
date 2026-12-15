@@ -232,6 +232,18 @@ export class CapabilityExposure {
             .filter((hit) => hit.rank > 0 || hit.score > 0)
             .sort((a, b) => b.rank - a.rank || b.score - a.score)
             .slice(0, limit);
+          // LSP 属于基础工具，仅在检索未命中时解释可见性，保留同名 MCP 的正常发现路径。
+          if (!hits.length && /^(lsp|语言服务器|语言服务|language server)$/u.test(normalized)) {
+            return {
+              output: {
+                matches: [],
+                message: declared.has("LSP")
+                  ? "LSP is already visible. Use the current tool schema."
+                  : "Built-in LSP is unavailable in this session. Check target language service settings, exact trusted root, installed server and session policy. Use Read, Grep and Outline on this member. Do not launch bundled servers directly.",
+              },
+              hint: { version: 1, references: [] },
+            };
+          }
           // 固定内置组保持整组展开；MCP 只展开有界命中，避免一个结果加载整服 schema。
           const matchedGroups = new Set(
             hits.filter((hit) => hit.group !== "mcp").map((hit) => hit.group),

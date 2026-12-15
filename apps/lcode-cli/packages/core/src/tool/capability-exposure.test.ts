@@ -33,6 +33,15 @@ function fixture() {
   return { registry, tools: () => registry.toContracts() };
 }
 
+test("searching for an absent LSP explains target checks without granting capabilities", () => {
+  const f = fixture();
+  const snapshot = new CapabilityExposure(f.registry).project(f.tools(), "read", "grouped");
+  const result = snapshot.discovery.search({ query: "LSP" });
+  assert.match(result.output.message, /trusted root/);
+  assert.deepEqual(result.hint.references, []);
+  assert.equal(snapshot.admit("LSP"), "not_registered");
+});
+
 test("ordinary tasks keep base tools, stable order and original schemas", () => {
   const f = fixture();
   const tools = f.tools();

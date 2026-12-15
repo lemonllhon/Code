@@ -211,6 +211,8 @@ test("LSP reads only the specified user config, requires an exact trusted root a
   for (const override of [
     { enabled: false },
     { trustedRoots: [] },
+    { trustedRoots: [join(root, "missing-root")] },
+    { trustedRoots: [entry] },
     { servers: [] },
     { servers: [{ ...server, command: "node" }] },
     { servers: [{ ...server, args: ["./missing.js"] }] },

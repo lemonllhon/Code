@@ -5,6 +5,43 @@ import type { LspPort } from "@lcode/contracts";
 import type { ToolExecutionContext } from "../types.js";
 import { formatLspResult } from "./lsp-format.js";
 import { lspToolEntry } from "./lsp.js";
+import { formatReadModelContent } from "./read-model-content.js";
+import { failureGuidance } from "./lsp-guidance.js";
+
+test("framework evidence stays scoped to a complete authorized package manifest", () => {
+  const read = (data: unknown, overrides = {}) =>
+    String(
+      formatReadModelContent({
+        type: "text",
+        filePath: "apps/admin/package.json",
+        startLine: 1,
+        numLines: 1,
+        totalLines: 1,
+        content: JSON.stringify(data),
+        ...overrides,
+      }),
+    ).split("\n")[0]!;
+  const vue = { dependencies: { vue: "3" }, overrides: { react: "18" } };
+  assert.match(read(vue), /signals: Vue\./);
+  assert.match(
+    read({ devDependencies: { "@vitejs/plugin-vue": "1", next: "14", nuxt: "3", react: "18" } }),
+    /Vue, Nuxt, React, Next/,
+  );
+  assert.match(read({ workspaces: ["apps/*"] }), /nearest package/);
+  assert.doesNotMatch(read(vue, { totalLines: 2 }), /signals:/);
+  assert.doesNotMatch(read(vue, { truncated: true }), /signals:/);
+  assert.doesNotMatch(read(vue, { filePath: "package-lock.json" }), /signals:/);
+  assert.doesNotMatch(read({ overrides: { react: "18" } }), /signals:/);
+  assert.doesNotMatch(read(vue, { content: "{" }), /signals:/);
+  assert.match(failureGuidance("goToDeclaration", "unsupported_operation"), /goToDefinition/);
+  assert.match(failureGuidance("hover", "unavailable"), /trusted root/);
+  const result = formatLspResult({
+    ...base,
+    operation: "impact",
+    locations: [{ file_path: "src/App.vue", range }],
+  });
+  assert.match(JSON.parse(result).guidance, /v-model/);
+});
 
 const point = { line: 1, character: 1 };
 const range = { start: point, end: point };
