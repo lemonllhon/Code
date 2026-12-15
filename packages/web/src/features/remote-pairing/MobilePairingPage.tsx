@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-// 配对页处于 i18n/ServiceProvider 之外，经 @lcode/ui 公共根入口复用无 Provider 依赖的 Button。
-import { Button } from "@lcode/ui";
+import { useEffect, useState } from "react";
 import type { PairingDeepLinkRoute } from "./pairingDeepLink.js";
+import { PairingActionButton, PairingShell } from "./PairingShell.js";
 import {
   clearStoredPairingCredential,
   loadStoredPairingCredential,
@@ -27,9 +26,12 @@ import {
   connectBridgedDataSocket,
   MobileBridgeError,
   openPairingSocket,
+  preloadMobileClient,
   type MobileDataServices,
   type PairingSocketOutcome,
 } from "./pairingSockets.js";
+
+export type PairingPhaseKind = "connecting" | "waiting-confirm" | "bridging" | "failed";
 
 type PairingPhase =
   | { kind: "connecting" }
@@ -80,7 +82,7 @@ const PAIRING_COPY = {
   },
 } as const;
 
-type PairingLocale = keyof typeof PAIRING_COPY;
+export type PairingLocale = keyof typeof PAIRING_COPY;
 
 const FAILURE_COPY: Record<PairingFailureKey, Record<PairingLocale, string>> = {
   network: { "zh-CN": "网络连接失败。", "en-US": "Network connection failed." },
@@ -127,7 +129,7 @@ const FAILURE_COPY: Record<PairingFailureKey, Record<PairingLocale, string>> = {
   },
 };
 
-function resolvePairingLocale(): PairingLocale {
+export function resolvePairingLocale(): PairingLocale {
   return /^zh\b/i.test(navigator.language) ? "zh-CN" : "en-US";
 }
 
@@ -147,13 +149,19 @@ function outcomeToFailureKey(
 export function MobilePairingPage({
   route,
   onConnected,
+  onPhaseChange,
 }: {
   route: PairingDeepLinkRoute;
   onConnected: (services: MobileDataServices) => void;
+  onPhaseChange?: (phase: PairingPhaseKind) => void;
 }) {
   const [phase, setPhase] = useState<PairingPhase>({ kind: "connecting" });
   const locale = resolvePairingLocale();
   const copy = PAIRING_COPY[locale];
+
+  useEffect(() => {
+    onPhaseChange?.(phase.kind);
+  }, [onPhaseChange, phase.kind]);
 
   useEffect(() => {
     document.title = copy.documentTitle;
@@ -179,6 +187,14 @@ export function MobilePairingPage({
       roomId: string,
       deviceCredential: string,
     ): Promise<{ ok: true } | { ok: false; key: PairingFailureKey }> => {
+      try {
+        await preloadMobileClient();
+      } catch {
+        return { ok: false, key: "network" };
+      }
+      if (disposed) {
+        return { ok: false, key: "network" };
+      }
       setPhase({ kind: "bridging" });
       let handedOff = false;
       try {
@@ -280,6 +296,7 @@ export function MobilePairingPage({
         buildPairingSocketUrl(routeRoomId, route.capability),
         () => {
           if (!disposed) {
+            void preloadMobileClient().catch(() => {});
             setPhase({ kind: "waiting-confirm" });
           }
         },
@@ -345,16 +362,16 @@ export function MobilePairingPage({
       RETRYABLE_KEYS.has(phase.key) ||
       (remembered && ["room-missing", "stopped", "expired"].includes(phase.key));
     return (
-      <PairingShell>
-        <div className="flex items-center gap-3">
-          <span className="size-2 rounded-full bg-destructive" />
-          <h1 className="text-ui-xs font-medium">{copy.failedTitle}</h1>
+      <PairingShell phase="failed">
+        <div className="lcode-pairing-header">
+          <span className="lcode-pairing-dot lcode-pairing-dot--error" />
+          <h1 className="lcode-pairing-title">{copy.failedTitle}</h1>
         </div>
-        <p className="mt-2 text-ui-xs/relaxed break-all text-foreground-subtle">
+        <p className="lcode-pairing-text lcode-pairing-text--break">
           {FAILURE_COPY[phase.key][locale]}
           {phase.detail ? ` ${phase.detail}` : ""}
         </p>
-        <p className="mt-2 text-ui-xs/relaxed text-foreground-subtle">
+        <p className="lcode-pairing-text">
           {remembered && retryable
             ? copy.rememberedRetryHint
             : retryable
@@ -362,16 +379,9 @@ export function MobilePairingPage({
               : copy.staleLinkHint}
         </p>
         {retryable ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            // 保留既有 mt-4/px-3/py-2 触控目标与文案；外观统一走共享 Button（outline 档）。
-            className="mt-4 px-3 py-2 text-ui-xs"
-            onClick={() => window.location.reload()}
-          >
+          <PairingActionButton onClick={() => window.location.reload()}>
             {copy.retry}
-          </Button>
+          </PairingActionButton>
         ) : null}
       </PairingShell>
     );
@@ -385,26 +395,14 @@ export function MobilePairingPage({
         : copy.bridgingTitle;
 
   return (
-    <PairingShell>
-      <div className="flex items-center gap-3">
-        <span className="size-2 animate-pulse rounded-full bg-primary" />
-        <h1 className="text-ui-xs font-medium">{statusText}</h1>
+    <PairingShell phase={phase.kind}>
+      <div className="lcode-pairing-header">
+        <span className="lcode-pairing-dot lcode-pairing-dot--active" />
+        <h1 className="lcode-pairing-title">{statusText}</h1>
       </div>
       {phase.kind === "waiting-confirm" ? (
-        <p className="mt-2 text-ui-xs/relaxed text-foreground-subtle">{copy.waitingHint}</p>
+        <p className="lcode-pairing-text">{copy.waitingHint}</p>
       ) : null}
     </PairingShell>
-  );
-}
-
-function PairingShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="h-dvh min-h-dvh w-screen bg-background text-foreground">
-      <div className="mx-auto flex h-full w-full max-w-lg items-center px-4">
-        <section className="w-full rounded-xl border border-card-border bg-card p-5">
-          {children}
-        </section>
-      </div>
-    </div>
   );
 }

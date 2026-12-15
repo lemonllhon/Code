@@ -1,9 +1,23 @@
-import { connectViaWebSocket, type WebSocketConnectionCloseEvent } from "@lcode/client";
+import type {
+  connectViaWebSocket as ConnectViaWebSocketFn,
+  WebSocketConnectionCloseEvent,
+} from "@lcode/client";
 import {
   describePairingClose,
   parsePairingControlFrame,
   type PairingFailureKey,
 } from "./pairingFrames.js";
+
+let clientModulePromise: Promise<typeof import("@lcode/client")> | null = null;
+export function preloadMobileClient(): Promise<typeof import("@lcode/client")> {
+  if (!clientModulePromise) {
+    clientModulePromise = import("@lcode/client").catch((error: unknown) => {
+      clientModulePromise = null;
+      throw error;
+    });
+  }
+  return clientModulePromise;
+}
 
 /**
  * 手机侧与 Worker 的两条套接字(cfworker-remote/PROTOCOL.md §1.1):
@@ -32,7 +46,7 @@ export function buildDataSocketUrl(roomId: string, deviceCredential: string): st
   );
 }
 
-export type MobileDataServices = Awaited<ReturnType<typeof connectViaWebSocket>>;
+export type MobileDataServices = Awaited<ReturnType<typeof ConnectViaWebSocketFn>>;
 
 export type PairingSocketOutcome =
   | { kind: "accepted"; deviceId: string; deviceCredential: string }
@@ -152,6 +166,7 @@ export function connectBridgedDataSocket(
   return new Promise((resolve, reject) => {
     let settled = false;
     let connected = false;
+    let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let socket: WebSocket | undefined;
     let resolveBridgeOpen: (() => void) | undefined;
@@ -167,7 +182,7 @@ export function connectBridgedDataSocket(
         return;
       }
       settled = true;
-      clearTimeout(bridgeTimeout);
+      if (bridgeTimeout !== undefined) clearTimeout(bridgeTimeout);
       stopHeartbeat();
       try {
         socket?.close();
@@ -176,52 +191,59 @@ export function connectBridgedDataSocket(
       }
       reject(new MobileBridgeError(key, detail));
     };
-    const bridgeTimeout = setTimeout(() => fail("bridge-timeout"), BRIDGE_OPEN_TIMEOUT_MS);
     const bridgeOpen = new Promise<void>((resolveBridge) => {
       resolveBridgeOpen = resolveBridge;
     });
 
-    void connectViaWebSocket(url, {
-      onClose: (event: WebSocketConnectionCloseEvent) => {
-        stopHeartbeat();
-        if (!settled) {
-          fail(describePairingClose(event.code, event.reason), event.reason || undefined);
-          return;
-        }
-        // 接管后断链:交给调用方的重连监督者执行 §3.3 的 resumed 重连;
-        // 未提供回调时保持既有 web 行为(静默,无重连执行者)。
-        // 超时拒绝也会 settled，但未交付 services；不能因此刷新整页打断原重试。
-        if (connected) onDisconnected?.(describePairingClose(event.code, event.reason));
-      },
-      onOpenSocket: (ws) => {
-        socket = ws;
-        heartbeat = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send('{"type":"ping"}');
-          }
-        }, HEARTBEAT_INTERVAL_MS);
-        ws.addEventListener("message", (event) => {
-          if (parsePairingControlFrame(event.data)?.type === "bridge.open") {
-            resolveBridgeOpen?.();
-          }
+    void preloadMobileClient()
+      .then(({ connectViaWebSocket }) => {
+        if (settled) return null;
+        // 在数据套接字真正发起建连时才启动 bridge.open 超时，避免慢网下载客户端分包误报建桥超时。
+        bridgeTimeout = setTimeout(() => fail("bridge-timeout"), BRIDGE_OPEN_TIMEOUT_MS);
+        return connectViaWebSocket(url, {
+          onClose: (event: WebSocketConnectionCloseEvent) => {
+            stopHeartbeat();
+            if (!settled) {
+              fail(describePairingClose(event.code, event.reason), event.reason || undefined);
+              return;
+            }
+            // 接管后断链:交给调用方的重连监督者执行 §3.3 的 resumed 重连;
+            // 未提供回调时保持既有 web 行为(静默,无重连执行者)。
+            // 超时拒绝也会 settled，但未交付 services；不能因此刷新整页打断原重试。
+            if (connected) onDisconnected?.(describePairingClose(event.code, event.reason));
+          },
+          onOpenSocket: (ws) => {
+            socket = ws;
+            heartbeat = setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send('{"type":"ping"}');
+              }
+            }, HEARTBEAT_INTERVAL_MS);
+            ws.addEventListener("message", (event) => {
+              if (parsePairingControlFrame(event.data)?.type === "bridge.open") {
+                resolveBridgeOpen?.();
+              }
+            });
+          },
         });
-      },
-    }).then(
-      (services) => {
-        void bridgeOpen.then(() => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          connected = true;
-          clearTimeout(bridgeTimeout);
-          resolve(services);
-        });
-      },
-      () => {
-        // open 前失败:close/error 已先经 fail() 携带关闭码;这里兜底非 close 路径的 reject
-        fail("network");
-      },
-    );
+      })
+      .then(
+        (services) => {
+          if (!services) return;
+          void bridgeOpen.then(() => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            connected = true;
+            if (bridgeTimeout !== undefined) clearTimeout(bridgeTimeout);
+            resolve(services);
+          });
+        },
+        () => {
+          // open 前失败:close/error 已先经 fail() 携带关闭码;这里兜底非 close 路径的 reject
+          fail("network");
+        },
+      );
   });
 }

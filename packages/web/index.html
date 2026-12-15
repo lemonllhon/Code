@@ -62,10 +62,14 @@
 
       .lcode-boot-loading {
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 16px;
         width: 100%;
         height: 100%;
+        padding: 24px;
+        box-sizing: border-box;
         /* UI 全局样式会把 body/#root 置为透明，预渲染壳必须自己承接主题背景，否则深色主题会露出浏览器白底。*/
         background: var(--lcode-bootstrap-bg, var(--color-background, #0f172a));
         color: var(--lcode-bootstrap-fg, var(--color-foreground, #e2e8f0));
@@ -105,6 +109,150 @@
         height: auto;
         color: #ffffff;
       }
+
+      .lcode-boot-loading__status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        line-height: 1.5;
+        opacity: 0.8;
+        text-align: center;
+        max-width: 320px;
+      }
+
+      .lcode-boot-loading__dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: #8a99dd;
+        flex-shrink: 0;
+        animation: lcode-boot-pulse 1.4s ease-in-out infinite;
+      }
+
+      .lcode-boot-loading__dot--error {
+        background: #ef4444;
+        animation: none;
+      }
+
+      .lcode-boot-loading__retry {
+        display: none;
+        padding: 8px 16px;
+        border-radius: 8px;
+        border: 1px solid currentColor;
+        background: transparent;
+        color: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        opacity: 0.9;
+      }
+
+      .lcode-boot-loading__retry[data-visible="true"] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      @keyframes lcode-boot-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      /* 轻量配对页自包含样式：在完整 @lcode/ui/styles.css 按需加载前即可渲染清晰可读的卡片与按钮。 */
+      .lcode-pairing-shell {
+        min-height: 100dvh;
+        height: 100dvh;
+        width: 100vw;
+        background: var(--color-background, var(--lcode-bootstrap-bg, #0c0c0e));
+        color: var(--color-foreground, var(--lcode-bootstrap-fg, #fafafa));
+      }
+
+      .lcode-pairing-wrap {
+        margin: 0 auto;
+        display: flex;
+        height: 100%;
+        width: 100%;
+        max-width: 32rem;
+        align-items: center;
+        padding: 0 16px;
+        box-sizing: border-box;
+      }
+
+      .lcode-pairing-card {
+        width: 100%;
+        border-radius: 12px;
+        border: 1px solid var(--color-card-border, rgba(148, 163, 184, 0.24));
+        background: var(--color-card, rgba(255, 255, 255, 0.04));
+        padding: 20px;
+        box-sizing: border-box;
+      }
+
+      html[data-lcode-bootstrap-theme="light"] .lcode-pairing-card {
+        border-color: var(--color-card-border, rgba(15, 23, 42, 0.12));
+        background: var(--color-card, #ffffff);
+      }
+
+      .lcode-pairing-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .lcode-pairing-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        flex-shrink: 0;
+      }
+
+      .lcode-pairing-dot--active {
+        background: var(--color-primary, #8a99dd);
+        animation: lcode-boot-pulse 1.4s ease-in-out infinite;
+      }
+
+      .lcode-pairing-dot--error {
+        background: var(--color-destructive, #ef4444);
+      }
+
+      .lcode-pairing-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+
+      .lcode-pairing-text {
+        margin: 8px 0 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--color-foreground-subtle, currentColor);
+        opacity: 0.78;
+      }
+
+      .lcode-pairing-text--break {
+        word-break: break-all;
+      }
+
+      .lcode-pairing-btn {
+        margin-top: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--color-card-border, rgba(148, 163, 184, 0.35));
+        background: transparent;
+        color: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
@@ -125,8 +273,60 @@
             draggable="false"
           />
         </div>
+        <div class="lcode-boot-loading__status">
+          <span id="lcode-boot-dot" class="lcode-boot-loading__dot"></span>
+          <span id="lcode-boot-text">Loading…</span>
+        </div>
+        <button id="lcode-boot-retry" type="button" class="lcode-boot-loading__retry">Retry</button>
       </div>
     </div>
+    <script>
+      (() => {
+        const isZh = /^zh\b/i.test(navigator.language || "");
+        const isPairing = /^\/p(?:\/|$)/.test(location.pathname);
+        const textEl = document.getElementById("lcode-boot-text");
+        const dotEl = document.getElementById("lcode-boot-dot");
+        const retryEl = document.getElementById("lcode-boot-retry");
+        if (textEl) {
+          textEl.textContent = isZh
+            ? isPairing
+              ? "正在加载配对页面…"
+              : "正在加载工作区…"
+            : isPairing
+              ? "Loading pairing page…"
+              : "Loading workspace…";
+        }
+        if (retryEl) {
+          retryEl.textContent = isZh ? "重试" : "Retry";
+          retryEl.addEventListener("click", () => location.reload());
+        }
+        const showError = (reason) => {
+          if (window.__lcodeWebBootMounted) return;
+          window.__lremoteBootError = reason;
+          if (dotEl) dotEl.classList.add("lcode-boot-loading__dot--error");
+          if (textEl) {
+            textEl.textContent = isZh
+              ? "页面脚本加载缓慢或中断，请检查网络或配置代理后重试。"
+              : "Page scripts failed to load or timed out. Check your network and retry.";
+          }
+          if (retryEl) retryEl.setAttribute("data-visible", "true");
+        };
+        window.addEventListener(
+          "error",
+          (event) => {
+            if (window.__lcodeWebBootMounted) return;
+            const target = event.target;
+            if (target && target.tagName === "SCRIPT") {
+              showError("script-load-error");
+            }
+          },
+          true,
+        );
+        setTimeout(() => {
+          if (!window.__lcodeWebBootMounted) showError("boot-timeout");
+        }, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
@@ -38,11 +38,27 @@ async function startProductionFixture(t) {
   server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0, proxy: {} } });
   browser = await launchBrowser();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  return { browser, url: `${origin}/p/${ROOM}` };
+  return { browser, outDir, url: `${origin}/p/${ROOM}` };
 }
 
-test("手机远控生产包：依赖链接与源码别名共用国际化上下文", { timeout: 120_000 }, async (t) => {
-  const { browser, url } = await startProductionFixture(t);
+test("手机远控生产包：轻量配对首屏与国际化上下文共享", { timeout: 120_000 }, async (t) => {
+  const { browser, outDir, url } = await startProductionFixture(t);
+  await t.test("首屏 HTML 只预载轻量配对入口，不阻塞在完整工作区脚本", async () => {
+    const html = await readFile(join(outDir, "index.html"), "utf8");
+    const assetRefs = [...html.matchAll(/\.\/assets\/([^"']+)/gu)].map((match) => match[1]);
+    assert.ok(
+      assetRefs.length > 0 && assetRefs.length <= 12,
+      `unexpected entry assets: ${assetRefs.length}`,
+    );
+    let totalBytes = 0;
+    for (const file of assetRefs) {
+      totalBytes += (await stat(join(outDir, "assets", file))).size;
+    }
+    assert.ok(
+      totalBytes < 600 * 1024,
+      `entry bundle should stay lightweight (<600KB), got ${Math.round(totalBytes / 1024)}KB`,
+    );
+  });
   for (const width of [390, 1280]) {
     await t.test(`${width}px：首次配对及已授权重开均进入本地化工作区`, async () => {
       const { context, worker } = await createWorkerContext(browser, { width, height: 844 });

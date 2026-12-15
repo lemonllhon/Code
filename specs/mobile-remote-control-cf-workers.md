@@ -132,6 +132,16 @@ sequenceDiagram
 
 首次配对与保存设备授权后的重连均须进入真实工作区入口。验收以生产 Vite 产物在 `/p/<roomId>` 的 Chromium 测试为准，显式保留 workspace dependency 链接路径，覆盖 390px 和 1280px、首次配对和无 capability 重开。授权、重连、Host attachment 及 Desktop continuous / Web replayable 投递沿用既有所有者和时序。使用 `node --test packages/web/test/mobile-pairing-production.test.mjs` 可单独运行生产入口回归。
 
+### 移动端配对轻量启动与静态资源缓存
+
+2026-12-15 实测线上 `/p/<roomId>` 入口时，`main.tsx` 在分流到 `MobilePairingPage` 前即静态导入完整 `@lcode/ui` 桶入口与全量样式表，导致手机端必须先下载约 10 MB（压缩后约 2.7 MB、43 个模块文件）才开始建立 `/ws/pair` 套接字；且 Worker 对 `/assets/*` 返回 `Cache-Control: public, max-age=0, must-revalidate`。直连 Cloudflare 延迟高或丢包时，移动端长时间停在静态狐狸启动页无法进入桌面授权流程，直至二维码过期。
+
+- `/p/<roomId>` 入口必须在加载完整 `@lcode/ui` 工作区包之前渲染 `MobilePairingPage` 并建立 `/ws/pair`（或已授权 `/ws`）连接；配对壳不依赖 `@lcode/ui` 根入口或全量 `styles.css`，只使用内联主题种子变量自包含渲染。
+- 完整工作区壳（`Root`、`LCodeIntlProvider`、`@lcode/ui/styles.css` 等）拆为按需异步模块：进入等待桌面确认或建桥阶段后再在后台并行预加载，避免与配对握手争抢首包带宽；若数据通道已就绪但工作区壳尚未加载完成，配对页展示“正在加载工作区界面…”状态；若工作区脚本加载失败，展示可重试提示而不丢失已建立的连接或凭据。
+- `packages/web/index.html` 启动壳在入口脚本执行前展示本地化加载提示；当入口脚本加载失败或长时间未启动时，直接在页内显示错误提示与重试按钮，不再静默停留在静态图标。
+- `cfworker-remote` 入口对内容哈希静态资源路径 `/assets/*`（仅 `200` 且非 HTML 响应）设置 `Cache-Control: public, max-age=31536000, immutable` 与 `X-Content-Type-Options: nosniff`；HTML 回退响应保持无长缓存以便部署即时生效。
+- 拆分后的工作区壳仍经由 Vite 统一 `@lcode/ui` 别名解析，保持单一 `LCodeIntlProvider` 上下文实例不变。
+
 ## 复用现有构件对照
 
 | 现有构件                                                | 位置                                                             | 在本方案中的角色                                 |
