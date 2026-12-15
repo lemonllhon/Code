@@ -310,7 +310,10 @@ export async function prepareJavaLaunch(params: {
         )
       : undefined;
     const workspaceIncomplete = Boolean(
-      synthetic?.hasMissingExternalDeps || m2eDeps?.hasMissingExternalDeps,
+      // 合成工程只收集源码和本地 JAR，Gradle 导入已关闭，不能把局部命中当完整类路径。
+      inspectedSynthetic?.hasGradle ||
+      synthetic?.hasMissingExternalDeps ||
+      m2eDeps?.hasMissingExternalDeps,
     );
     const settings = buildJavaServerSettings(maven, useMavenImporter);
     const maxHeap = (params.totalMemoryBytes ?? totalmem()) >= EIGHT_GIB ? "-Xmx2G" : "-Xmx1024m";

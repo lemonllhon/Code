@@ -57,6 +57,8 @@ test("gopls ignores persisted -mod=mod and does not add missing requirements", a
       result.diagnostics?.some((item) => item.code === "BrokenImport"),
       JSON.stringify(result),
     );
+    assert.equal(result.status, "partial");
+    assert.ok(result.reasons?.includes("workspace_incomplete"));
   } finally {
     await manager.close();
   }

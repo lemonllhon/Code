@@ -273,6 +273,28 @@ test("native probes reject changed snapshots, mismatched services and revoked pa
 });
 
 test("language-specific diagnostics and unsupported lookups point to evidence", () => {
+  const backend = JSON.parse(
+    formatLspResult({
+      ...base,
+      operation: "diagnostics",
+      version: 1,
+      diagnostics: ["E0599", "BrokenImport"].map((code) => ({ ...issue, code })),
+    }),
+  );
+  assert.match(backend.guidance, /trait/);
+  assert.match(backend.guidance, /vendor/);
+  assert.match(
+    JSON.parse(
+      formatLspResult({
+        ...base,
+        operation: "goToDeclaration",
+        status: "partial",
+        locations: [],
+        reasons: ["workspace_incomplete"],
+      }),
+    ).guidance,
+    /goToDefinition/,
+  );
   const report = JSON.parse(
     formatLspResult({
       ...base,

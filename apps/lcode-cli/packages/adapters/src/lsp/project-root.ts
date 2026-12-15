@@ -111,26 +111,26 @@ export async function resolveServerProjectRoot(
   if (mode === "java") {
     // 根因：多模块 Maven 工程每个子模块均带 pom.xml，若停在内层子模块会导致跨模块源码与实现类漏报。
     // Maven 取最外层聚合根。独立 Gradle 工程可能嵌在另一构建中，外层脚本不能覆盖最近的设置根。
-    let nearestSettings: string | undefined;
     let highestPom: string | undefined;
     let highestGradle: string | undefined;
     for (const dir of chain) {
       signal?.throwIfAborted();
       if (await isRegularFile(join(dir, "pom.xml"))) highestPom = dir;
-      if (highestPom || nearestSettings) continue;
+      if (highestPom) continue;
       if (
         (await isRegularFile(join(dir, "settings.gradle"))) ||
         (await isRegularFile(join(dir, "settings.gradle.kts")))
       )
-        nearestSettings = dir;
-      else if (
+        // 独立 Gradle 工程可能位于 Maven 仓库内，继续向外查找会让父 POM 抢占该工程。
+        return dir;
+      if (
         (await isRegularFile(join(dir, "build.gradle"))) ||
         (await isRegularFile(join(dir, "build.gradle.kts")))
       ) {
         highestGradle = dir;
       }
     }
-    return highestPom ?? nearestSettings ?? highestGradle ?? canonicalRoot;
+    return highestPom ?? highestGradle ?? canonicalRoot;
   }
   for (const dir of chain) {
     if (

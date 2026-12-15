@@ -189,7 +189,12 @@ export async function executeOpenedQuery(
       (javaNotReady && (operation !== "documentSymbol" || result.status === "empty")) ||
       javaNonProject ||
       preparedIncomplete;
+    // 离线 gopls 仍可报告其他类型错误，导入未解析时保留这些错误并提示工程覆盖不足。
+    const brokenGoImport =
+      server.projectRootMode === "go" &&
+      result.diagnostics?.some((item) => item.code === "BrokenImport");
     const workspaceIncomplete =
+      brokenGoImport ||
       javaIncomplete ||
       server.workspaceIncompleteOps === "all" ||
       (server.workspaceIncompleteOps === "cross_file" &&

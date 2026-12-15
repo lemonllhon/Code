@@ -28,6 +28,7 @@ function isNestedDir(parent: string, child: string): boolean {
 
 export interface WorkspaceJavaScan {
   hasBuildManifest: boolean;
+  hasGradle: boolean;
   sourceDirs: string[];
   pomPaths: string[];
   localJars: string[];
@@ -40,6 +41,7 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
   const localJars: string[] = [];
   let rootHasJavaFiles = false;
   let hasBuildManifest = false;
+  let hasGradle = false;
 
   const queue: Array<{ dir: string; depth: number }> = [{ dir: canonicalRoot, depth: 0 }];
   let visitedDirs = 0;
@@ -68,6 +70,7 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
             nameLower === "settings.gradle.kts"
           ) {
             hasBuildManifest = true;
+            if (nameLower !== "pom.xml") hasGradle = true;
             if (nameLower === "pom.xml" && pomPaths.length < 128) pomPaths.push(full);
           } else if (dir === canonicalRoot && nameLower.endsWith(".java")) {
             rootHasJavaFiles = true;
@@ -146,10 +149,11 @@ export async function scanJavaWorkspaceLayout(serverRoot: string): Promise<Works
       pruned.push(dir);
     }
   }
-  return { hasBuildManifest, sourceDirs: pruned, pomPaths, localJars };
+  return { hasBuildManifest, hasGradle, sourceDirs: pruned, pomPaths, localJars };
 }
 
 export interface SyntheticEclipseInspection {
+  hasGradle: boolean;
   sourceDirs: string[];
   allJars: string[];
   hasMissingExternalDeps: boolean;
@@ -183,7 +187,13 @@ export async function inspectSyntheticEclipseWorkspace(params: {
     .update(JSON.stringify(allJars))
     .digest("hex")
     .slice(0, 8);
-  return { sourceDirs: layout.sourceDirs, allJars, hasMissingExternalDeps, jarSignature };
+  return {
+    sourceDirs: layout.sourceDirs,
+    allJars,
+    hasMissingExternalDeps,
+    jarSignature,
+    hasGradle: layout.hasGradle,
+  };
 }
 
 export async function writeSyntheticEclipseWorkspace(

@@ -72,7 +72,8 @@ async function rustSettings(env: NodeJS.ProcessEnv) {
     checkOnSave: false,
     // 开启原生内存语义诊断，使 Rust 的 diagnostics 与 Edit/Write 写后反馈可用；
     // 仍禁用 checkOnSave/buildScripts/procMacro 以保持离线安全与低开销。
-    diagnostics: { enable: true },
+    // 未开启实验诊断时，方法拼写错误 E0599 会被漏报。只启用内存分析，由调用方复核候选。
+    diagnostics: { enable: true, experimental: { enable: true } },
   };
 }
 const go = {

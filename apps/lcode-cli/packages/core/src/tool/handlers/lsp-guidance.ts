@@ -40,6 +40,18 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
   const advice = new Set<string>();
   for (const row of rows) {
     const code = row.code ?? "";
+    if (code === "E0599")
+      advice.add(
+        "Rust method diagnostics can be experimental. Verify the receiver, trait imports, enabled features, macros and generated code before editing.",
+      );
+    else if (row.source === "rust-analyzer")
+      advice.add(
+        "Native Rust diagnostics include experimental checks. Verify against source and authorized offline compiler checks.",
+      );
+    if (code === "BrokenImport")
+      advice.add(
+        "Verify go.work membership, go.mod replace directives, vendor and the offline module cache before changing method sets.",
+      );
     if (/^(2307|2688)$/i.test(code)) advice.add("Check package exports and tsconfig paths.");
     if (/^CS0246$/i.test(code))
       advice.add("Check solution references, target framework and NuGet cache.");
@@ -140,6 +152,26 @@ export function judgmentGuidance(value: LspToolResult) {
         "Definitions include generated or dependency files. Trace imports and aliases to project source before editing.",
       );
     const reasons = item.reasons ?? [];
+    if (op === "goToDeclaration" && item.status === "partial" && !item.locations?.length)
+      hints.add(failureGuidance(op, "unsupported_operation"));
+    if (reasons.includes("rust_workspace_incomplete"))
+      hints.add(
+        "Check Cargo metadata, rust-src and active features. Build scripts and procedural macros are disabled.",
+      );
+    if (
+      item.locations?.some((loc) => loc.file_path.endsWith(".go")) &&
+      (op === "goToImplementation" || op === "impact")
+    )
+      hints.add(
+        "Check embedded interfaces, pointer versus value receivers and generic constraints across go.work modules.",
+      );
+    if (
+      reasons.includes("workspace_incomplete") &&
+      item.locations?.some((loc) => loc.file_path.endsWith(".java"))
+    )
+      hints.add(
+        "Check the Maven reactor and cached JARs. Gradle source roots do not establish a complete classpath.",
+      );
     if ((op === "impact" || op === "findReferences") && item.locations?.length) {
       const count = new Set(item.locations.map((location) => location.file_path)).size;
       const groups = Math.ceil(count / 20);
@@ -159,7 +191,7 @@ export function judgmentGuidance(value: LspToolResult) {
     if (reasons.includes("request_limit")) hints.add("Split the request into smaller file sets.");
     if (reasons.includes("rust_workspace_incomplete") || reasons.includes("workspace_incomplete"))
       hints.add(
-        "Incomplete analysis may reflect uncached external dependencies (Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
+        "Incomplete analysis may reflect project loading or uncached external dependencies (Go, Cargo, Maven, NuGet). Downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat. Verify with Grep and Read on the same member.",
       );
     if (item.status === "partial") partial.add(op);
     if (item.status === "empty" && !item.diagnostics && !item.workspace) empty.add(op);

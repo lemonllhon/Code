@@ -46,6 +46,7 @@ test("Java resolves nested Gradle settings before outer build files and keeps Ma
   await writeFile(join(nested, "settings.gradle.kts"), "");
   assert.equal(await locate(), nested);
   await writeFile(join(root, "pom.xml"), "<project/>");
+  assert.equal(await locate(), nested);
   await writeFile(join(moduleDir, "pom.xml"), "<project/>");
   assert.equal(await locate(), root);
 });
