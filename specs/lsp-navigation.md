@@ -112,11 +112,13 @@ P1/P2：增加 PHPantom、gopls、rust-analyzer 和 clangd。gopls 的模块和�
 Monorepo 子工程根定位：对 Rust（`Cargo.toml`，优先按最近包的 `cargo locate-project --workspace --frozen` 确认所属工作区，不由外层清单覆盖内层独立工程）、Go（优先**最近** `go.work` 以与 `go list`/`go build` 保持一致，其次最近 `go.mod`）和 C/C++（`compile_commands.json`、`build/compile_commands.json`、`.cache/compile_commands.json` 或 `compile_flags.txt`，允许指向规范工作区根内普通文件的软链接；当命中的编译数据库位于 `.cache/` 时启动 `clangd` 自动附加 `--compile-commands-dir=<dir>` 使 `--enable-config=false` 下仍正确生效），启动语言服务前从目标文件所在目录向上扫描至规范工作区根（不越出可信根，不跨越越界符号链接），将命中的子工程目录作为服务的 `cwd`/`rootUri` 与槽位键的一部分；返回给调用方的相对路径仍统一相对工作区根归一化，连接状态事件仍汇报工作区根。
 
 内置 Rust 根定位的顺序与边界：
+
 ```text
 目标 LspManager 校验规范授权根 → 目标文件向上找到最近的普通 Cargo.toml
   → 子目录清单由已发现的本机 Cargo 离线定位 → 校验返回清单的规范路径与授权范围
   → ServerSlot 以实际工程根分槽；软重试沿用同一路径复核，归属变化则拒绝
 ```
+
 只对 Rust 查询调用固定绝对路径、参数和有界输出的只读定位命令；`LspManager` 在已有的根解析集合内限制并发定位（不超过单槽准入上限），关闭时取消并等待定位结束；不开启自动安装、构建、依赖获取或持久缓存。不因 Cargo 结果扩大授权或把根外位置返回模型。无清单时仍用授权根；定位失败、越界或结果不合法时退回最近包，不猜测外层工程；取消不可降级。无工具链的适配器夹具按最近工作区清单回退。验收：外层排除内层独立 workspace 时，离线 Cargo、Hover、定义、引用和 E0308 诊断一致；排除的独立包不得强行并入父工作区。
 
 连接诊断可观测性：`LanguageConnection` 保留最近至多 4 KiB 的有界 stderr 环形缓冲，仅在进程异常退出、启动或初始化失败时写入本地受控诊断回调，绝不透传至模型内容或会话记录。`LspManager` 通过受控 `onLifecycleEvent` 发出低基数结构化事件：`lsp.server.started`（`serverId`/`initDurationMs`/`reuse`）与 `lsp.server.evicted`（`serverId`/`reason`）不含任何路径或命令正文；`lsp.server.stderr`（`serverId`/`code`/有界尾部摘要）在写入本地日志前经 `redactLspDiagnosticText` 脱敏绝对路径、UNC 路径与带协议 URI，由本地 `AppAdapters` 与跨项目 `ProjectNativeServer` 统一接入，避免把进程 stderr 误标为 `lsp.config.invalid`。`LSP` 工具完成时附加 `ToolExecutionTelemetry`（`backend: "lsp"` 与 `detail.kind: "lsp"`，记录 `operation`、`queryCount`、`serverId`、`reused`、`status`、`batchMode`），不修改 `LspResult` 线协议与模型 JSON 输出。
