@@ -1,6 +1,7 @@
 import { lstat, opendir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { isOutsideWorkspace, readEnvVar, safeExternalRealpath } from "./lspMavenRuntime.js";
+import { resolveExternalMavenRepo } from "./lspMavenRepository.js";
+import { readEnvVar, safeExternalRealpath } from "./lspMavenRuntime.js";
 
 const stripXmlComments = (xml: string) => xml.replace(/<!--[\s\S]*?-->/gu, "");
 const extractXmlTag = (xml: string, tag: string) =>
@@ -26,13 +27,10 @@ const isNonEmptyFile = async (p: string) =>
 async function readLocalRepoTag(settingsFile: string | undefined): Promise<string | undefined> {
   if (!settingsFile) return undefined;
   try {
-    const raw = extractXmlTag(
-      stripXmlComments(await readFile(settingsFile, "utf8")),
-      "localRepository",
-    );
-    return raw && !raw.includes("${") && isAbsolute(raw) ? raw : undefined;
+    return extractXmlTag(stripXmlComments(await readFile(settingsFile, "utf8")), "localRepository");
   } catch {
-    return undefined;
+    // 未配置与已配置但无法核实不同：后者不得回退到默认仓库。
+    return "";
   }
 }
 
@@ -89,11 +87,13 @@ export async function discoverMavenSettingsAndRepo(
     (await readLocalRepoTag(userSettings)) ??
     (await readLocalRepoTag(globalSettings)) ??
     (home ? join(home, ".m2", "repository") : undefined);
-  if (!localRepoCandidate || !isOutsideWorkspace(root, localRepoCandidate)) return undefined;
+  if (!localRepoCandidate) return undefined;
+  const localRepoDir = await resolveExternalMavenRepo(root, localRepoCandidate);
+  if (!localRepoDir) return undefined;
   return {
     ...(userSettings ? { userSettings } : {}),
     ...(globalSettings ? { globalSettings } : {}),
-    localRepoDir: localRepoCandidate,
+    localRepoDir,
   };
 }
 
@@ -308,7 +308,8 @@ export async function inspectMavenReactorDetail(
         const localParent = relPath
           ? resolve(dirname(rec.pom), relPath.endsWith(".xml") ? relPath : join(relPath, "pom.xml"))
           : undefined;
-        const hasLocal = localParent ? await isRegularFile(localParent) : false;
+        // 不允许相对父路径探测清单外的文件，避免只读阶段与 JVM 的隔离边界不一致。
+        const hasLocal = localParent && pomPaths.includes(localParent);
         const ok =
           hasLocal ||
           Boolean(
