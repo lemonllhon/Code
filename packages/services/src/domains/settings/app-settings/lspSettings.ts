@@ -90,7 +90,7 @@ export function createLspSettings(
     prepare,
     () => changed.fire(),
     (configPath, doc) => {
-      configWatcher.syncObserved(configPath, doc);
+      configWatcher.syncObserved(configPath, doc, "write");
       inspectCache.invalidate();
       changed.fire();
       connections?.notifyConfigChanged?.();
@@ -140,7 +140,7 @@ export function createLspSettings(
         ),
       );
       const document = await readConfigDocument(path);
-      configWatcher.syncObserved(path, document);
+      configWatcher.syncObserved(path, document, "read");
       const configRevision = computeLspConfigFingerprint(document);
       const config = readLsp(document);
       const autoFetchEnabled = autoFetch(document);
@@ -197,7 +197,7 @@ export function createLspSettings(
       if ((await localRoot(workspacePath)) !== root || getUserCliConfigPath() !== path)
         throw new Error("Workspace changed");
       const document = await readConfigDocument(path);
-      configWatcher.syncObserved(path, document);
+      configWatcher.syncObserved(path, document, "read");
       const config = readLsp(document);
       const matches = await matchingRoots(config.trustedRoots, root);
       const trusted = matches.includes(true);
@@ -293,7 +293,7 @@ export function createLspSettings(
               return writtenDoc;
             });
             if (!written) return "conflict";
-            configWatcher.syncObserved(path, writtenDoc);
+            configWatcher.syncObserved(path, writtenDoc, "write");
             inspectCache.invalidate();
             changed.fire();
             connections?.notifyConfigChanged?.();
@@ -328,7 +328,7 @@ export function createLspSettings(
       });
       if (conflict) return "conflict";
       if (written) {
-        configWatcher.syncObserved(path, writtenDoc);
+        configWatcher.syncObserved(path, writtenDoc, "write");
         inspectCache.invalidate();
         changed.fire();
         if (kind !== "autoFetchDependencies") connections?.notifyConfigChanged?.();

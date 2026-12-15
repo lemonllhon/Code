@@ -146,6 +146,8 @@ test("external config.json edits hot-reload status, invalidate probes, and dedup
       JSON.stringify({ lsp: { enabled: true, trustedRoots: [] } }),
       "utf8",
     );
+    const duringDebounce = await service.getLspWorkspaceStatuses({ workspacePaths: [workspace] });
+    assert.equal(duringDebounce[0]?.trusted, false);
     await waitForCondition(() => dynamicChanges >= 2 && notifyConfigCalls >= 2);
 
     releaseFirstInspect!();
@@ -277,6 +279,8 @@ test("external single-root revocation cancels only the revoked root dependency j
       "utf8",
     );
 
+    const snapshot = await service.getLspSettings({ workspacePath: rootA });
+    assert.equal(snapshot.trusted, false);
     // rootA must be aborted, allowing rootB to proceed and complete dependency fetch.
     await waitForCondition(() => abortedA && startedB && releaseB !== undefined);
     const statusMid = await service.getLspWorkspaceStatuses({ workspacePaths: [rootA, rootB] });

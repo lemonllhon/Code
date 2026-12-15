@@ -148,12 +148,12 @@ export function createLspConfigWatcher(params: {
     watchedFile = undefined;
   };
 
-  const scheduleCheck = (expectedPath: string, delayMs = debounceMs) => {
+  const scheduleCheck = (expectedPath: string, delayMs = debounceMs, busyRetried = false) => {
     if (disposed) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
-      void verifyExternalChange(expectedPath);
+      void verifyExternalChange(expectedPath, busyRetried);
     }, delayMs);
     timer.unref?.();
   };
@@ -188,7 +188,7 @@ export function createLspConfigWatcher(params: {
           nextFingerprint = computeLspConfigFingerprint(undefined);
         } else if (!busyRetried && (code === "EBUSY" || code === "EPERM" || code === "EACCES")) {
           // Windows 原子 rename 瞬间可能短暂占锁，延后一次复核避免吞掉真实外部修改。
-          scheduleCheck(expectedPath, RETRY_BUSY_MS);
+          scheduleCheck(expectedPath, RETRY_BUSY_MS, true);
           return;
         } else {
           return;
@@ -238,11 +238,14 @@ export function createLspConfigWatcher(params: {
   };
 
   return {
-    syncObserved(path: string, doc: Record<string, unknown> | undefined) {
-      if (disposed || !isAbsolute(path)) return;
-      lastPath = path;
-      lastFingerprint = computeLspConfigFingerprint(doc);
-      lastDoc = doc;
+    syncObserved(path: string, doc: Record<string, unknown> | undefined, source: "read" | "write") {
+      if (disposed || !isAbsolute(path) || path !== params.currentConfigPath()) return;
+      // 防抖期的普通读取若提前确认新指纹，监听器会吞掉外部撤权和对应的取消通知。
+      if (lastPath !== path || source === "write") {
+        lastPath = path;
+        lastFingerprint = computeLspConfigFingerprint(doc);
+        lastDoc = doc;
+      }
       ensureWatching(path);
     },
     dispose() {
