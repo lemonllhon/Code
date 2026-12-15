@@ -18,6 +18,7 @@ import { BoundedValueMap } from "../lcode-protocol-v4/conversation-telemetry-sta
 import { normalizeToolFact } from "../lcode-protocol-v4/conversation-telemetry-tool-facts.js";
 import { LCodeProtocolAgentServer } from "./server.js";
 import { createLspConnectionObserver } from "./lsp-connections.js";
+import { ProjectNativeServer } from "./project-native-server.js";
 
 test("invalid metadata cannot suppress other instances or their final empty snapshot", () => {
   const entries: unknown[] = [];
@@ -302,4 +303,43 @@ test("createLspLifecycleLogger and V4 telemetry normalizer preserve structured L
   assert.equal(batchFact.performance?.toolBackend, "execd-native");
   assert.equal(batchFact.performance?.batchBuiltinCount, 2);
   assert.equal(batchFact.performance?.batchExternalCount, 1);
+});
+
+test("ProjectNativeServer.refreshLsp awaits in-flight owner.lsp initialization", async () => {
+  const gate = Promise.withResolvers<void>();
+  let refreshes = 0;
+  const nativeServer = new ProjectNativeServer(undefined, async () => {
+    await gate.promise;
+    return {
+      extensionsFor: () => [".ts"],
+      invalidate() {},
+      async refresh() {
+        refreshes++;
+      },
+      async close() {},
+      async query() {
+        throw new Error("unused");
+      },
+    };
+  });
+  try {
+    const capCall = nativeServer.call({
+      workspace: { workspacePath: process.cwd(), workspaceKey: process.cwd() },
+      request: {
+        ownerId: "inflight-owner",
+        callId: "cap-1",
+        routeToken: "verified",
+        operation: { port: "lsp", method: "capabilities", args: [] },
+      },
+    });
+    const refreshCall = nativeServer.refreshLsp();
+    gate.resolve();
+    await Promise.all([capCall, refreshCall]);
+    // capabilities 本身触发一次 refresh，并发等待在途 owner.lsp 的 refreshLsp 再触发一次。
+    assert.equal(refreshes, 2, "in-flight owner.lsp must still receive refreshLsp");
+    await nativeServer.refreshLsp();
+    assert.equal(refreshes, 3, "settled owner.manager must receive subsequent refreshLsp");
+  } finally {
+    await nativeServer.close();
+  }
 });

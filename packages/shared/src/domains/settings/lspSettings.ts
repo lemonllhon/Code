@@ -112,6 +112,7 @@ export const lspWorkspaceStatusSchema = /* @__PURE__ */ (() => {
     running: z.boolean(),
     activeServers: z.array(z.string().min(1).max(128)).max(64).optional(),
     dependencyStatus: z.enum(["checking", "fetching", "ready", "failed"]).optional(),
+    configRevision: z.string().min(1).max(64).optional(),
   });
   return z.union([known, lspSettingsTargetSchema]);
 })();

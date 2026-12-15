@@ -214,7 +214,10 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
       traceContext,
     }),
     ...sessionFacade,
-    refreshLsp: () => input.adapters.lspPort?.refresh?.() ?? Promise.resolve(),
+    refreshLsp: async () => {
+      await input.adapters.lspPort?.refresh?.();
+      await getRuntime().syncLspToolAvailability?.();
+    },
     close: async (context) => {
       try {
         try {

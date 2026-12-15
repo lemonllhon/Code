@@ -35,7 +35,7 @@ type Job = {
 export function createLspDependencies(
   prepare: typeof prepareCargo,
   onStatusChange?: () => void,
-  onReloadPublished?: () => void,
+  onReloadPublished?: (path: string, doc: Record<string, unknown> | undefined) => void,
   prepareMavenFn: typeof prepareMaven = prepareMaven,
 ) {
   const jobs = new Map<string, Job>();
@@ -325,6 +325,14 @@ export function createLspDependencies(
     },
     status(path: string, root: string) {
       return jobs.get(key(path, root))?.status;
+    },
+    rootsFor(path: string) {
+      const pKey = pathKey(path);
+      const roots = new Set<string>();
+      for (const job of jobs.values()) {
+        if (pathKey(job.path) === pKey) roots.add(job.root);
+      }
+      return [...roots];
     },
     cancel,
     async dispose() {

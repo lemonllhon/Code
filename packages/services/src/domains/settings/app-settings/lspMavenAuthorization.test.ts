@@ -33,7 +33,11 @@ test("legacy auto-fetch allows only Cargo until the user disables and confirms a
   const { home, root } = await fixture(t);
   await writeFile(join(root, "Cargo.toml"), "[package]");
   await writeFile(join(root, "Cargo.lock"), "version = 3");
-  const previous = process.env.LCODE_HOME;
+  const previousDataBaseDir = process.env.LCODE_DATA_BASE_DIR;
+  const previousLcodeHome = process.env.LCODE_HOME;
+  // 根因：getUserCliConfigPath() 优先读取 LCODE_DATA_BASE_DIR（不读 LCODE_HOME），
+  // 仅设 LCODE_HOME 会直接覆写宿主机真实 ~/.lcode/cli/config.json 并清空用户的 trustedRoots。
+  process.env.LCODE_DATA_BASE_DIR = home;
   process.env.LCODE_HOME = join(home, ".lcode");
   const calls: string[] = [];
   const service = createLspSettings(
@@ -52,6 +56,7 @@ test("legacy auto-fetch allows only Cargo until the user disables and confirms a
   );
   try {
     const path = getUserCliConfigPath();
+    assert.ok(path.startsWith(home), `test config path must stay inside temp home: ${path}`);
     const target = { workspacePath: root };
     const change = { ...target, root, kind: "autoFetchDependencies" } as const;
     const ready = () =>
@@ -77,9 +82,11 @@ test("legacy auto-fetch allows only Cargo until the user disables and confirms a
     await service.updateLspSettings({ ...change, value: false });
     assert.equal((await readConfigDocument(path)).lspMavenAutoFetchConfirmed, undefined);
   } finally {
-    if (previous === undefined) delete process.env.LCODE_HOME;
-    else process.env.LCODE_HOME = previous;
     await service.dispose();
+    if (previousDataBaseDir === undefined) delete process.env.LCODE_DATA_BASE_DIR;
+    else process.env.LCODE_DATA_BASE_DIR = previousDataBaseDir;
+    if (previousLcodeHome === undefined) delete process.env.LCODE_HOME;
+    else process.env.LCODE_HOME = previousLcodeHome;
   }
 });
 

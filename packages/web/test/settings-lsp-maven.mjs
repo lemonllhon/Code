@@ -63,4 +63,45 @@ export async function runLspMavenMissingCases({
     assert.equal(await panel.getByTestId("lsp-runtime-maven-missing").count(), 0);
     await checkWidth(panel);
   }
+
+  // Hot-reload E2E: external Maven completion & config revocation update Settings without Refresh click.
+  const hotPanel = await open("ready&mavenMissing&autoFetchFetching", false);
+  await tab(hotPanel, "optional").click();
+  const hotJava = row(hotPanel, "jdtls");
+  const hotObs = hotJava.getByTestId("lsp-maven-observability");
+  await hotObs.waitFor();
+  assert.match(await hotObs.innerText(), /合成离线源码索引/);
+  await hotPanel.page().evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", {
+        detail: {
+          dependencyStatus: "ready",
+          configRevision: "rev-maven-ready",
+          mavenMissing: false,
+        },
+      }),
+    );
+  });
+  await hotObs.getByText(/原生 m2e 索引/).waitFor();
+  assert.equal(
+    await hotPanel.page().evaluate(() => Number(document.body.dataset.lspUpdates ?? 0)),
+    0,
+  );
+
+  // External config.json revocation flips authorization state live with zero manual Refresh.
+  await hotPanel.page().evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", {
+        detail: {
+          configRevision: "rev-ext-untrusted",
+          trusted: false,
+        },
+      }),
+    );
+  });
+  await hotJava.getByText("未授权", { exact: true }).waitFor();
+  assert.equal(
+    await hotPanel.page().evaluate(() => Number(document.body.dataset.lspUpdates ?? 0)),
+    0,
+  );
 }

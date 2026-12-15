@@ -64,3 +64,37 @@ export function filterEmbeddedSearchRuntimeVisibleTools(
 ): ModelToolContract[] {
   return tools;
 }
+
+/**
+ * 根因：Host 下发 process/lspConfigChanged 时，此前仅刷新 LiveUserLsp 策略而未同步运行态工具表，
+ * 导致正在进行的会话在授权变化后不能即时增删 LSP 工具。
+ * 修复依据：仅在 LSP 实际可用性发生翻转时刷新内置工具表（保持未变化时的前缀缓存稳定），
+ * 多项目路由场景同步重探目标 capabilities。
+ */
+export async function syncLspToolAvailability(
+  this: AgentRuntimeInternal,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!this.registry || signal?.aborted) return;
+  const scope = this.projectContextForTools;
+  if (scope?.members.some((member) => member.routeToken)) {
+    if (!this.probeProjectLsp) return;
+    const probeSignal = signal ?? new AbortController().signal;
+    try {
+      const available = await this.probeProjectLsp(scope, probeSignal);
+      if (probeSignal.aborted || this.projectContextForTools !== scope) return;
+      this.projectLspAvailable = available;
+    } catch {
+      return;
+    }
+  }
+  const allowlist = resolveBuiltInToolAllowlist(this.config);
+  const disallowed = resolveRuntimeDisallowedTools(this.config);
+  const policyPermitsLsp =
+    (allowlist === undefined || allowlist.includes("LSP")) &&
+    !isToolNameDisallowed("LSP", disallowed);
+  const desired = policyPermitsLsp && resolveRuntimeLspEnabled(this);
+  if (this.registry.has("LSP") !== desired) {
+    refreshBranchAwareBuiltInTools(this);
+  }
+}

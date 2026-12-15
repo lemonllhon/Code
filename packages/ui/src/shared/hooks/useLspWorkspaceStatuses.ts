@@ -107,16 +107,16 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
     phase: "ready" | "error";
     statuses: typeof empty;
   }>();
-  const refresh = useCallback((): Promise<void> => {
+  const refresh = useCallback((): Promise<ReadonlyMap<string, LspWorkspaceStatus> | undefined> => {
     const paths: string[] = JSON.parse(key);
-    if (!paths.length || !settingService.getLspWorkspaceStatuses) return Promise.resolve();
+    if (!paths.length || !settingService.getLspWorkspaceStatuses) return Promise.resolve(undefined);
     const request = ++sequence.current;
-    async function read() {
+    async function read(): Promise<ReadonlyMap<string, LspWorkspaceStatus> | undefined> {
       const statuses = new Map<string, LspWorkspaceStatus>();
       for (let index = 0; index < paths.length; index += 512) {
         const batch = paths.slice(index, index + 512);
         const response = await settingService.getLspWorkspaceStatuses?.({ workspacePaths: batch });
-        if (request !== sequence.current) return;
+        if (request !== sequence.current) return undefined;
         response?.forEach((entry, i) => {
           const parsed = lspWorkspaceStatusSchema.safeParse(entry);
           if (parsed.success && parsed.data.workspacePath === batch[i])
@@ -124,10 +124,12 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
         });
       }
       setResult({ owner: settingService, key, phase: "ready", statuses });
+      return statuses;
     }
     return read().catch(() => {
       if (sequence.current === request)
         setResult({ owner: settingService, key, phase: "error", statuses: empty });
+      return undefined;
     });
   }, [key, settingService]);
   useEffect(() => {

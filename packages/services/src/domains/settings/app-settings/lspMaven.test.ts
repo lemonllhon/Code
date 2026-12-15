@@ -261,13 +261,18 @@ test("prepareMaven isolates cwd, ignores workspace binaries/.mvn/JAVA_TOOL_OPTIO
 
 test("createLspSettings reports mavenDependenciesMissing, fetches authorized Maven deps, and publishes reload notification", async (t) => {
   const { home, root, repo } = await createMavenFixture(t);
+  const prevDataBaseDir = process.env.LCODE_DATA_BASE_DIR;
   const prevHome = process.env.LCODE_HOME;
   const prevUserProfile = process.env.USERPROFILE;
   const prevUnixHome = process.env.HOME;
+  // 根因：resolveCliDataBaseDir() 优先读取 LCODE_DATA_BASE_DIR；仅改 HOME/USERPROFILE 在外部已设 LCODE_DATA_BASE_DIR 时仍会写脏真实配置。
+  process.env.LCODE_DATA_BASE_DIR = home;
   process.env.LCODE_HOME = join(home, ".lcode");
   process.env.USERPROFILE = home;
   process.env.HOME = home;
   t.after(() => {
+    if (prevDataBaseDir === undefined) delete process.env.LCODE_DATA_BASE_DIR;
+    else process.env.LCODE_DATA_BASE_DIR = prevDataBaseDir;
     if (prevHome === undefined) delete process.env.LCODE_HOME;
     else process.env.LCODE_HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
@@ -285,6 +290,10 @@ test("createLspSettings reports mavenDependenciesMissing, fetches authorized Mav
   );
 
   const configPath = getUserCliConfigPath();
+  assert.ok(
+    configPath.startsWith(home),
+    `test config path must stay inside temp home: ${configPath}`,
+  );
   await updateConfigDocument(configPath, () => ({
     lspReloadToken: "initial-token",
     lsp: { enabled: true, trustedRoots: [root], disabledServers: ["rust-analyzer"] },

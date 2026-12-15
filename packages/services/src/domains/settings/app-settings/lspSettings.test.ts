@@ -48,6 +48,8 @@ async function fixture(t: TestContext) {
       throw new Error("offline");
     },
   );
+  // LIFO：先释放 service（关闭配置目录监听句柄与后台任务），再删除临时目录并还原环境变量。
+  t.after(() => service.dispose());
   const target = { workspacePath, root };
   const read = async () => JSON.parse(await readFile(path, "utf8"));
   return { path, target, alias, other, service, read, settings };
@@ -119,23 +121,35 @@ test("member authorization follows active local project definitions without prob
   settings.localProjects = [project];
   const read = async () => (await service.getLspWorkspaceStatuses({ workspacePaths: [other] }))[0];
   const grant = { workspacePath: other, root, kind: "trusted" as const, value: true };
-  assert.deepEqual(await read(), {
-    workspacePath: other,
-    root,
-    enabled: false,
-    trusted: false,
-    running: false,
-  });
+  const first = await read();
+  assert.ok(first?.configRevision);
+  assert.deepEqual(
+    { ...first, configRevision: undefined },
+    {
+      workspacePath: other,
+      root,
+      enabled: false,
+      trusted: false,
+      running: false,
+      configRevision: undefined,
+    },
+  );
   await assert.rejects(access(path));
   await service.updateLspSettings({ ...target, kind: "enabled", value: true });
   await service.updateLspSettings(grant);
-  assert.deepEqual(await read(), {
-    workspacePath: other,
-    root,
-    enabled: true,
-    trusted: true,
-    running: false,
-  });
+  const second = await read();
+  assert.ok(second?.configRevision && second.configRevision !== first.configRevision);
+  assert.deepEqual(
+    { ...second, configRevision: undefined },
+    {
+      workspacePath: other,
+      root,
+      enabled: true,
+      trusted: true,
+      running: false,
+      configRevision: undefined,
+    },
+  );
   assert.equal(
     (await service.getLspSettings({ workspacePath: target.workspacePath })).trusted,
     false,
@@ -306,6 +320,7 @@ test("package writes only publish a reload token on success and recheck the work
       return publish(async () => {});
     },
   );
+  t.after(() => service.dispose());
   const install = {
     ...target,
     kind: "package" as const,
@@ -985,6 +1000,7 @@ test("LSP discovery only accepts a bounded result for the same profile and canon
       return result;
     },
   );
+  t.after(() => live.dispose());
   const read = () => live.getLspSettings({ workspacePath: alias });
   assert.deepEqual(await read(), { ...status, autoFetchDependencies: false });
   for (const override of [

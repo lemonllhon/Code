@@ -363,10 +363,9 @@ export class LCodeProtocolAgentServer {
     }
     if (isNotification(message)) {
       if (message.method === lcodeProtocolNotifications.lspConfigChanged) {
-        void Promise.allSettled([
-          this.runtimeResources.refreshLsp(),
-          this.projectNativeServer.refreshLsp(),
-        ]);
+        // 先刷新本进程 project-native 目标 LSP，再同步活跃会话的 LiveLsp 与工具表，避免同进程多项目重探读到旧代次。
+        const refreshNative = this.projectNativeServer.refreshLsp().catch(() => undefined);
+        void refreshNative.finally(() => void this.runtimeResources.refreshLsp());
         return undefined;
       }
       this.logger?.debug("LCode Protocol notification ignored", {

@@ -53,6 +53,8 @@ export interface AgentRuntimeControlApi {
     traceContext: TraceContext,
     signal?: AbortSignal,
   ): Promise<boolean>;
+  /** 响应 process/lspConfigChanged：在 LSP 可用性实际翻转时热同步运行态内置工具表。 */
+  syncLspToolAvailability(signal?: AbortSignal): Promise<void>;
   getMode(): CollaborationMode;
   getPlanEnabled(): boolean;
   grantPermissionFullAccess(interactionId: string, signal?: AbortSignal): Promise<string>;

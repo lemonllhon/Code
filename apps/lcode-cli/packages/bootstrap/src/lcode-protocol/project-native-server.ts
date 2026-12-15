@@ -346,7 +346,13 @@ export class ProjectNativeServer {
 
   async refreshLsp(): Promise<void> {
     if (this.closed) return;
-    await Promise.allSettled([...this.owners.values()].map((owner) => owner.manager?.refresh?.()));
+    await Promise.allSettled(
+      [...this.owners.values()].map((owner) =>
+        owner.manager
+          ? owner.manager.refresh?.()
+          : owner.lsp?.then((manager) => manager?.refresh?.()),
+      ),
+    );
   }
 
   async close(): Promise<void> {

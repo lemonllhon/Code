@@ -57,6 +57,16 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   );
   const selectDirectory = useSelectDirectory();
   const sequence = useRef(0);
+  const inFlightMutationRef = useRef(0);
+  const syncedLiveRef = useRef<
+    | {
+        owner: typeof settingService;
+        workspacePath: string;
+        configRevision?: string;
+        mavenReadySynced?: boolean;
+      }
+    | undefined
+  >(undefined);
   const [state, setState] = useState<{
     owner: typeof settingService;
     snapshot?: LspSettingsSnapshot;
@@ -71,6 +81,7 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
       const firstChange = changes[0];
       const request = ++sequence.current;
       const operation = firstChange?.kind === "package" ? firstChange : undefined;
+      if (changes.length > 0) inFlightMutationRef.current++;
       setState((previous) => ({ ...previous, pending: true, result: undefined, operation }));
       function finish(result?: LspSettingsFailure) {
         if (sequence.current === request)
@@ -109,19 +120,11 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
           }
         }
         if (sequence.current !== request) return;
-        // 修复：并发对齐 getLspSettings 与本机其余项目目录状态，避免当前项目未授权时误闪或滞后计算全局服务可用态。
-        const shouldRefreshMembers =
-          changes.length === 0 ||
-          changes.some(
-            (change) =>
-              change.kind === "trusted" ||
-              change.kind === "enabled" ||
-              change.kind === "autoFetchDependencies" ||
-              change.kind === "retryDependencies",
-          );
-        const [response] = await Promise.all([
+        // 修复：并发对齐 getLspSettings 与本机动态状态，确保配置版本号与其余项目目录状态同步落地，
+        // 避免自写完成后误判外部变更或滞后计算全局服务可用态。
+        const [response, latestStatuses] = await Promise.all([
           settingService.getLspSettings({ workspacePath }),
-          shouldRefreshMembers ? refreshMembers() : Promise.resolve(),
+          refreshMembers(),
         ]);
         if (sequence.current !== request) return;
         // 旧 Host 可能只下发清单。仅兼容读取，不能把缺失字段当成可写的关闭状态。
@@ -129,15 +132,47 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
         const input = supportsAutoFetch ? response : { ...response, autoFetchDependencies: false };
         if (!supportsAutoFetch) Reflect.deleteProperty(input, "cargoManifests");
         const snapshot = lspSettingsSnapshotSchema.parse(input);
+        const latestPrimary = latestStatuses?.get(workspacePath);
+        if (latestPrimary?.root !== undefined) {
+          syncedLiveRef.current = {
+            owner: settingService,
+            workspacePath,
+            configRevision: latestPrimary.configRevision,
+            mavenReadySynced:
+              latestPrimary.dependencyStatus === "ready" &&
+              !snapshot.mavenDependenciesMissing &&
+              snapshot.mavenStatus?.mode !== "synthetic",
+          };
+        }
         setState({ owner: settingService, snapshot, supportsAutoFetch, pending: false, result });
       } catch {
         if (sequence.current !== request) return;
         // 写入结果不明或复查失败时只允许刷新，不能重放安装或沿用旧快照。
         setState({ owner: settingService, pending: false });
+      } finally {
+        if (changes.length > 0) inFlightMutationRef.current--;
       }
     },
     [settingService, workspacePath, selectDirectory, refreshMembers],
   );
+
+  const silentRefresh = useCallback(async () => {
+    if (!settingService.getLspSettings || inFlightMutationRef.current > 0) return;
+    const request = sequence.current;
+    // 后台热刷 RPC 失败时保留既有已展示快照，交由后续事件或用户手动刷新兜底。
+    const response = await settingService.getLspSettings({ workspacePath }).catch(() => undefined);
+    if (!response || sequence.current !== request || inFlightMutationRef.current > 0) return;
+    const supportsAutoFetch = response.autoFetchDependencies !== undefined;
+    const normalized = supportsAutoFetch ? response : { ...response, autoFetchDependencies: false };
+    if (!supportsAutoFetch) Reflect.deleteProperty(normalized, "cargoManifests");
+    const parsed = lspSettingsSnapshotSchema.safeParse(normalized);
+    if (!parsed.success) return;
+    setState((previous) =>
+      previous.owner === settingService && !previous.pending
+        ? { ...previous, snapshot: parsed.data, supportsAutoFetch }
+        : previous,
+    );
+  }, [settingService, workspacePath]);
 
   useEffect(() => {
     void load();
@@ -147,14 +182,69 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   }, [load]);
 
   const current = state.owner === settingService;
+  const primaryLive = statuses.get(workspacePath);
+  const hasPrimaryLive = primaryLive?.root !== undefined;
+  useEffect(() => {
+    if (
+      !current ||
+      state.pending ||
+      !state.snapshot ||
+      livePhase !== "ready" ||
+      !hasPrimaryLive ||
+      inFlightMutationRef.current > 0
+    ) {
+      return;
+    }
+    const prev = syncedLiveRef.current;
+    const sameScope = prev?.owner === settingService && prev.workspacePath === workspacePath;
+    if (!sameScope) {
+      syncedLiveRef.current = {
+        owner: settingService,
+        workspacePath,
+        configRevision: primaryLive.configRevision,
+        mavenReadySynced: false,
+      };
+    }
+    const prevRevision = sameScope ? prev.configRevision : primaryLive.configRevision;
+    const revisionChanged =
+      primaryLive.configRevision !== undefined && primaryLive.configRevision !== prevRevision;
+    const authChanged =
+      (primaryLive.trusted !== undefined && primaryLive.trusted !== state.snapshot.trusted) ||
+      (primaryLive.enabled !== undefined && primaryLive.enabled !== state.snapshot.enabled);
+    const mavenNeedsRefresh =
+      primaryLive.dependencyStatus === "ready" &&
+      Boolean(
+        state.snapshot.mavenDependenciesMissing || state.snapshot.mavenStatus?.mode === "synthetic",
+      ) &&
+      !(sameScope && prev.mavenReadySynced);
+    if (!revisionChanged && !authChanged && !mavenNeedsRefresh) return;
+    syncedLiveRef.current = {
+      owner: settingService,
+      workspacePath,
+      configRevision: primaryLive.configRevision,
+      mavenReadySynced: mavenNeedsRefresh ? true : sameScope ? prev.mavenReadySynced : false,
+    };
+    void silentRefresh();
+  }, [
+    current,
+    hasPrimaryLive,
+    livePhase,
+    primaryLive?.configRevision,
+    primaryLive?.dependencyStatus,
+    primaryLive?.enabled,
+    primaryLive?.trusted,
+    settingService,
+    silentRefresh,
+    state.pending,
+    state.snapshot,
+    workspacePath,
+  ]);
   if (livePhase === "ready" || livePhase === "error") {
     seenLiveRef.current = { owner: settingService, workspacePath };
   }
   const hasSettledLiveOnce =
     seenLiveRef.current?.owner === settingService &&
     seenLiveRef.current.workspacePath === workspacePath;
-  const primaryLive = statuses.get(workspacePath);
-  const hasPrimaryLive = primaryLive?.root !== undefined;
   const supportsAutoFetch = current && state.supportsAutoFetch;
   // 区分三类动态阶段：未首次拿到实时状态（loading 且未曾结算，或旧 Host unsupported）可使用初始快照；
   // 已确认实时状态（含清空）或动态查询异常（error）时，绝不回退展示初始快照中的历史 ready 状态。

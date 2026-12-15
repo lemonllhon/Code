@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import {
   lspServerSchema,
   projectMemberWorkspaceIdentity,
   type AppSettings,
+  type LspSettingsChange,
 } from "@lcode/shared";
 
 export const userLspConfigSchema = z.strictObject({
@@ -166,4 +167,62 @@ export function buildDependencyTarget(params: {
       return false;
     },
   };
+}
+
+export type DirectLspSettingsChange = Exclude<
+  LspSettingsChange,
+  { kind: "retryDependencies" | "package" }
+>;
+
+export async function applyLspSettingsMutation(
+  current: Record<string, unknown>,
+  config: UserLspConfig,
+  change: DirectLspSettingsChange,
+): Promise<Record<string, unknown> | "conflict" | undefined> {
+  if (change.kind === "autoFetchDependencies") {
+    // 旧开关只授权 Cargo；不能在读取或重复写入旧值时静默扩大联网范围。
+    const enabled = current.lspAutoFetchDependencies === true;
+    if (change.value) {
+      if (enabled) return undefined;
+      return {
+        ...current,
+        lspAutoFetchDependencies: true,
+        lspMavenAutoFetchConfirmed: true,
+      };
+    }
+    if (!enabled && current.lspMavenAutoFetchConfirmed === undefined) return undefined;
+    const next: Record<string, unknown> = { ...current, lspAutoFetchDependencies: false };
+    delete next.lspMavenAutoFetchConfirmed;
+    return next;
+  }
+  if (change.kind === "reload") return { ...current, lspReloadToken: randomUUID() };
+  if (change.kind === "restore") {
+    if (!config.servers || change.revision !== serverRevision(config)) return "conflict";
+    const lsp = { ...config };
+    delete lsp.servers;
+    return { ...current, lsp, lspReloadToken: randomUUID() };
+  }
+  if (change.kind === "server") {
+    if (config.servers) return "conflict";
+    const disabled = new Set(config.disabledServers);
+    if (disabled.has(change.id) !== change.value) return undefined;
+    if (change.value) disabled.delete(change.id);
+    else disabled.add(change.id);
+    const lsp = { ...config };
+    if (disabled.size) lsp.disabledServers = [...disabled];
+    else delete lsp.disabledServers;
+    return { ...current, lsp, lspReloadToken: randomUUID() };
+  }
+  if (change.kind === "enabled") {
+    if (config.enabled === change.value) return undefined;
+    return { ...current, lsp: { ...config, enabled: change.value } };
+  }
+  const matches = await matchingRoots(config.trustedRoots, change.root);
+  if (matches.includes(true) === change.value) return undefined;
+  const trustedRoots = change.value
+    ? [...config.trustedRoots, change.root]
+    : config.trustedRoots.filter((_, index) => !matches[index]);
+  const lsp = { ...config, trustedRoots };
+  userLspConfigSchema.parse(lsp);
+  return { ...current, lsp };
 }

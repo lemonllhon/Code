@@ -56,6 +56,7 @@ if (lsp) {
   )
     ? "fetching"
     : undefined;
+  let liveConfigRevision: string | undefined;
   let failLiveStatuses = false;
   const dynamicStatusListeners = new Set<() => void>();
   window.addEventListener("push-lsp-primary-status", (event) => {
@@ -63,6 +64,10 @@ if (lsp) {
       event as CustomEvent<{
         dependencyStatus?: LspSettingsSnapshot["dependencyStatus"];
         failLiveStatuses?: boolean;
+        configRevision?: string;
+        trusted?: boolean;
+        enabled?: boolean;
+        mavenMissing?: boolean;
       }>
     ).detail;
     if (detail && "failLiveStatuses" in detail) {
@@ -70,6 +75,19 @@ if (lsp) {
     }
     if (detail && "dependencyStatus" in detail) {
       livePrimaryDependencyStatus = detail.dependencyStatus;
+      dependencyStates = detail.dependencyStatus ? [detail.dependencyStatus] : [];
+    }
+    if (detail && "configRevision" in detail) {
+      liveConfigRevision = detail.configRevision;
+    }
+    if (detail && "trusted" in detail && typeof detail.trusted === "boolean") {
+      trusted = detail.trusted;
+    }
+    if (detail && "enabled" in detail && typeof detail.enabled === "boolean") {
+      enabled = detail.enabled;
+    }
+    if (detail && "mavenMissing" in detail && typeof detail.mavenMissing === "boolean") {
+      mavenMissing = detail.mavenMissing;
     }
     dynamicStatusListeners.forEach((listener) => listener());
   });
@@ -163,6 +181,7 @@ if (lsp) {
                 ? sdkTrusted
                 : Boolean(extraPaths.get(workspacePath)),
           running: false,
+          ...(liveConfigRevision ? { configRevision: liveConfigRevision } : {}),
           ...(workspacePath === origin &&
           autoFetchDependencies &&
           enabled &&

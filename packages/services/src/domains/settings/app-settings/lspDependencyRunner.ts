@@ -96,7 +96,7 @@ export async function checkDependencyProjects(
   prepareCargoFn: typeof prepareCargo,
   prepareMavenFn: typeof prepareMaven,
   onStatusChange?: () => void,
-  onReloadPublished?: () => void,
+  onReloadPublished?: (path: string, doc: Record<string, unknown> | undefined) => void,
 ) {
   const { path, packsRoot, root, allowed } = target;
   const { signal } = job.controller;
@@ -177,16 +177,20 @@ export async function checkDependencyProjects(
       else failed = true;
     }
     if (downloaded.length) {
+      let writtenDoc: Record<string, unknown> | undefined;
       const written = await updateConfigDocument(path, async (doc) => {
         for (const project of downloaded) {
           if (!(await kindAllowed(doc, project.kind)) || !(await current(project)))
             return undefined;
         }
-        if (!signal.aborted) return { ...doc, lspReloadToken: randomUUID() };
+        if (!signal.aborted) {
+          writtenDoc = { ...doc, lspReloadToken: randomUUID() };
+          return writtenDoc;
+        }
         return undefined;
       });
       if (!written) return false;
-      onReloadPublished?.();
+      onReloadPublished?.(path, writtenDoc);
     }
     return !failed;
   } finally {

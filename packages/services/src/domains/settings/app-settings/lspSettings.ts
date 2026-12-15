@@ -19,6 +19,12 @@ import {
 } from "#src/domains/extensions/remote-sync/configDocument.js";
 import type { ISettingService } from "./setting.js";
 import { prepareCargo } from "./lspCargo.js";
+import {
+  cancelRevokedDependenciesOnExternalDoc,
+  computeLspConfigFingerprint,
+  createInspectSingleFlight,
+  createLspConfigWatcher,
+} from "./lspConfigWatcher.js";
 import { autoFetch, createLspDependencies } from "./lspDependencies.js";
 import { hasJavaLspRuntime, inspectMavenWorkspaceStatus, prepareMaven } from "./lspMaven.js";
 import {
@@ -28,6 +34,7 @@ import {
   type PackageInstaller,
 } from "./lspPackages.js";
 import {
+  applyLspSettingsMutation,
   automaticJava,
   automaticRust,
   buildDependencyTarget,
@@ -39,7 +46,6 @@ import {
   readLsp,
   resolveTrustedRootKeySet,
   serverRevision,
-  userLspConfigSchema,
 } from "./lspSettingsHelpers.js";
 
 type SettingsMethods = Required<
@@ -68,10 +74,27 @@ export function createLspSettings(
   prepareMavenRunner: typeof prepareMaven = prepareMaven,
 ): SettingsMethods {
   const changed = new Emitter<void>();
+  let disposed = false;
+  const inspectCache = createInspectSingleFlight(inspect);
+  const configWatcher = createLspConfigWatcher({
+    currentConfigPath: getUserCliConfigPath,
+    onExternalChange: async (changedPath, doc, previousDoc) => {
+      inspectCache.invalidate();
+      await cancelRevokedDependenciesOnExternalDoc(changedPath, doc, previousDoc, dependencies);
+      if (disposed) return;
+      changed.fire();
+      connections?.notifyConfigChanged?.();
+    },
+  });
   const dependencies = createLspDependencies(
     prepare,
     () => changed.fire(),
-    () => connections?.notifyConfigChanged?.(),
+    (configPath, doc) => {
+      configWatcher.syncObserved(configPath, doc);
+      inspectCache.invalidate();
+      changed.fire();
+      connections?.notifyConfigChanged?.();
+    },
     prepareMavenRunner,
   );
   const subscription = connections?.onDidChange(() => changed.fire());
@@ -97,29 +120,10 @@ export function createLspSettings(
       isJavaRuntimeReady,
     });
 
-  const inspectFlights = new Map<string, Promise<unknown>>();
-  let inspectGeneration = 0;
-  // 根因：单飞探测仅按 (root, dataBaseDir) 复用，写后并发读会搭便车拿到写前旧探测快照。
-  // 修复依据：写操作递增 inspectGeneration 并清空在途表，读路径携带起始代次隔离复用并复核。
-  const invalidateInspectFlights = () => {
-    inspectGeneration++;
-    inspectFlights.clear();
-  };
-  function inspectSingleFlight(root: string, dataBaseDir: string, gen: number): Promise<unknown> {
-    const key = `${pathKey(root)}\0${pathKey(dataBaseDir)}\0${gen}`;
-    const existing = inspectFlights.get(key);
-    if (existing) return existing;
-    const flight = Promise.resolve()
-      .then(() => inspect(root, dataBaseDir))
-      .finally(() => {
-        if (inspectFlights.get(key) === flight) inspectFlights.delete(key);
-      });
-    inspectFlights.set(key, flight);
-    return flight;
-  }
-
   return {
     async dispose() {
+      disposed = true;
+      configWatcher.dispose();
       subscription?.dispose();
       changed.dispose();
       await dependencies.dispose();
@@ -136,6 +140,8 @@ export function createLspSettings(
         ),
       );
       const document = await readConfigDocument(path);
+      configWatcher.syncObserved(path, document);
+      const configRevision = computeLspConfigFingerprint(document);
       const config = readLsp(document);
       const autoFetchEnabled = autoFetch(document);
       const trustedKeys = await resolveTrustedRootKeySet(config.trustedRoots, roots);
@@ -159,6 +165,7 @@ export function createLspSettings(
           trusted,
           enabled: config.enabled,
           running,
+          configRevision,
           ...(activeServers?.length ? { activeServers } : {}),
           ...(dependencyStatus ? { dependencyStatus } : {}),
         };
@@ -180,22 +187,24 @@ export function createLspSettings(
       const { workspacePath } = lspSettingsTargetSchema.parse(target);
       const root = await localRoot(workspacePath);
       const path = getUserCliConfigPath();
-      const startGeneration = inspectGeneration;
+      const startGeneration = inspectCache.currentGeneration();
       const initial = readLsp(await readConfigDocument(path));
-      const discovery = await inspectSingleFlight(root, resolveCliDataBaseDir(), startGeneration)
+      const discovery = await inspectCache
+        .run(root, resolveCliDataBaseDir(), startGeneration)
         .then((result) => lspStatusSchema.parse(result))
         .catch(() => null);
       // CLI 探测期间可能撤权或切换目标，不能把旧工作区的状态投影到当前页面。
       if ((await localRoot(workspacePath)) !== root || getUserCliConfigPath() !== path)
         throw new Error("Workspace changed");
       const document = await readConfigDocument(path);
+      configWatcher.syncObserved(path, document);
       const config = readLsp(document);
       const matches = await matchingRoots(config.trustedRoots, root);
       const trusted = matches.includes(true);
       const source = config.servers === undefined ? "automatic" : "explicit";
       const current =
         discovery &&
-        startGeneration === inspectGeneration &&
+        startGeneration === inspectCache.currentGeneration() &&
         JSON.stringify(initial.disabledServers) === JSON.stringify(config.disabledServers) &&
         discovery.root === root &&
         discovery.trusted === trusted &&
@@ -275,14 +284,18 @@ export function createLspSettings(
           resolve(path, "../..", "language-servers"),
           change,
           async (apply) => {
+            let writtenDoc: Record<string, unknown> | undefined;
             const written = await updateConfigDocument(path, async (current) => {
               await checkRoot();
               if (readLsp(current).servers) return;
               await apply();
-              return { ...current, lspReloadToken: randomUUID() };
+              writtenDoc = { ...current, lspReloadToken: randomUUID() };
+              return writtenDoc;
             });
             if (!written) return "conflict";
-            invalidateInspectFlights();
+            configWatcher.syncObserved(path, writtenDoc);
+            inspectCache.invalidate();
+            changed.fire();
             connections?.notifyConfigChanged?.();
           },
         );
@@ -300,63 +313,24 @@ export function createLspSettings(
       }
       let conflict = false;
       let scheduleSeq = dependencies.currentCancelSeq();
+      let writtenDoc: Record<string, unknown> | undefined;
       const written = await updateConfigDocument(path, async (current) => {
         const config = readLsp(current);
         await checkRoot();
         scheduleSeq = dependencies.currentCancelSeq();
-        if (kind === "autoFetchDependencies") {
-          // 旧开关只授权 Cargo；不能在读取或重复写入旧值时静默扩大联网范围。
-          if (change.value) {
-            if (autoFetch(current)) return;
-            return { ...current, lspAutoFetchDependencies: true, lspMavenAutoFetchConfirmed: true };
-          }
-          if (!autoFetch(current) && current.lspMavenAutoFetchConfirmed === undefined) return;
-          const next: Record<string, unknown> = { ...current, lspAutoFetchDependencies: false };
-          delete next.lspMavenAutoFetchConfirmed;
-          return next;
+        const next = await applyLspSettingsMutation(current, config, change);
+        if (next === "conflict") {
+          conflict = true;
+          return;
         }
-        if (kind === "reload") return { ...current, lspReloadToken: randomUUID() };
-        if (kind === "restore") {
-          if (!config.servers || change.revision !== serverRevision(config)) {
-            conflict = true;
-            return;
-          }
-          const lsp = { ...config };
-          delete lsp.servers;
-          return { ...current, lsp, lspReloadToken: randomUUID() };
-        }
-        if (kind === "server") {
-          if (config.servers) {
-            conflict = true;
-            return;
-          }
-          const disabled = new Set(config.disabledServers);
-          if (disabled.has(change.id) !== change.value) return;
-          if (change.value) disabled.delete(change.id);
-          else disabled.add(change.id);
-          const lsp = { ...config };
-          if (disabled.size) lsp.disabledServers = [...disabled];
-          else delete lsp.disabledServers;
-          return { ...current, lsp, lspReloadToken: randomUUID() };
-        }
-        const { value } = change;
-        if (kind === "enabled") {
-          if (config.enabled === value) return;
-          return { ...current, lsp: { ...config, enabled: value } };
-        }
-        const matches = await matchingRoots(config.trustedRoots, root);
-        if (matches.includes(true) === value) return;
-        const trustedRoots = value
-          ? [...config.trustedRoots, root]
-          : config.trustedRoots.filter((_, index) => !matches[index]);
-        const lsp = { ...config, trustedRoots };
-        userLspConfigSchema.parse(lsp);
-        return { ...current, lsp };
+        writtenDoc = next;
+        return next;
       });
       if (conflict) return "conflict";
       if (written) {
-        invalidateInspectFlights();
-        if (kind === "enabled" || kind === "trusted") changed.fire();
+        configWatcher.syncObserved(path, writtenDoc);
+        inspectCache.invalidate();
+        changed.fire();
         if (kind !== "autoFetchDependencies") connections?.notifyConfigChanged?.();
       }
       if (
