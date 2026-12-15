@@ -4,8 +4,12 @@ export async function requireAgentQueries(
   invoke: NativeInvoke,
   operation: LspOperation,
   signal?: AbortSignal,
+  query?: string,
 ) {
+  const tailwind =
+    query === "tailwind" && ["hover", "goToDefinition", "diagnostics"].includes(operation);
   if (
+    !tailwind &&
     ![
       "goToDeclaration",
       "signatureHelp",
@@ -20,10 +24,16 @@ export async function requireAgentQueries(
     const value = await invoke(
       "lsp",
       "capabilities",
-      [{ negotiate: true, acceptAgentQueries: true }],
+      [
+        {
+          negotiate: true,
+          ...(tailwind ? { acceptTailwind: true } : { acceptAgentQueries: true }),
+        },
+      ],
       signal,
     );
-    if (lspCapabilitiesSchema.parse(value).supportsAgentQueries) return;
+    const caps = lspCapabilitiesSchema.parse(value);
+    if (tailwind ? caps.supportsTailwind : caps.supportsAgentQueries) return;
   } catch {
     signal?.throwIfAborted();
   }

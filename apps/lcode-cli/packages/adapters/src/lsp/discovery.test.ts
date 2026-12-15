@@ -49,7 +49,7 @@ test("status distinguishes explicit, disabled, conflicting and missing services 
   assert.deepEqual(manager.extensionsFor(root), [".ts"]);
   await manager.close();
   const automatic = await save({ servers: undefined });
-  assert.equal(automatic.length, 13);
+  assert.equal(automatic.length, 19);
   assert.ok(automatic.some((item) => item.id === "react"));
   assert.ok(automatic.some((item) => item.id === "yaml"));
   assert.ok(automatic.some((item) => item.id === "xml"));
@@ -154,6 +154,20 @@ process.stdin.on("data", (chunk) => {
   );
   await manager.close();
   assert.equal(active.size, 0);
+});
+
+test("shell tool status distinguishes executable presence without launching tools", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-shell-tools-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const env = { LCODE_DATA_BASE_DIR: root, PATH: root };
+  const detail = async () =>
+    (await inspectUserLsp(root, env)).servers.find((s) => s.id === "bash")?.detail;
+  assert.equal(await detail(), "ShellCheck − · shfmt −");
+  const suffix = process.platform === "win32" ? ".exe" : "";
+  await writeFile(join(root, "shellcheck" + suffix), "", { mode: 0o755 });
+  assert.equal(await detail(), "ShellCheck ✓ · shfmt −");
+  await writeFile(join(root, "shfmt" + suffix), "", { mode: 0o755 });
+  assert.equal(await detail(), "ShellCheck ✓ · shfmt ✓");
 });
 
 test("automatic switches are strict, profile-scoped and independent of trust and enablement", async (t) => {

@@ -26,10 +26,16 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   assert.equal(manifest.schemaVersion, 1);
   assert.deepEqual(manifest.servers.map((s) => s.id).sort(), [
     "basedpyright",
+    "bash",
     "clangd",
+    "css",
     "gopls",
+    "json",
+    "markdown",
     "phpantom",
     "rust-analyzer",
+    "tailwind",
+    "toml",
     "typescript",
     "vue",
     "xml",
@@ -63,6 +69,10 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     "vue/lib/server.cjs",
     "yaml/lib/server.cjs",
     "xml/lib/server.cjs",
+    ...["json", "css", "toml", "tailwind", "markdown", "bash"].flatMap((id) => [
+      id + "/lib/server.cjs",
+      id + "/LICENSES.txt",
+    ]),
     "typescript-language-server/lib/cli.mjs",
     "typescript/lib/tsserver.js",
     "basedpyright/langserver.index.js",
@@ -96,6 +106,9 @@ async function checkBundledDiscovery(cliRoot, glm, cwd) {
   });
   const configPath = join(cwd, "user.json");
   await writeFile(configPath, JSON.stringify({ lsp: { enabled: true, trustedRoots: [cwd] } }));
+  await writeFile(join(cwd, "package.json"), '{"scripts":42}');
+  await writeFile(join(cwd, "style.css"), '@import "tailwindcss";');
+  await writeFile(join(cwd, "view.html"), '<div class="flex"></div>');
   await writeFile(join(cwd, "hello.ts"), "const hello = 1;");
   await writeFile(join(cwd, "hello.py"), "hello = 1");
   await writeFile(join(cwd, "hello.yaml"), "hello: world\n");
@@ -109,6 +122,11 @@ import { loadUserLsp } from './src/lsp/discovery.ts';
   const manager = await loadUserLsp({configPath: process.argv[2]});
   assert.ok(manager);
   try {
+    const base={workspaceRoot:process.cwd(),position:{line:0,character:0}};
+    const issue=await manager.query({...base,operation:"diagnostics",filePath:"package.json"});
+    assert.ok(issue.diagnostics?.length);
+    const tw=await manager.query({...base,position:{line:0,character:13},operation:"hover",filePath:"view.html",query:"tailwind"});
+    assert.ok(tw.hover?.text.includes("display: flex"));
     for (const [filePath, character] of [['hello.ts', 6], ['hello.py', 0], ['hello.yaml', 1], ['hello.xml', 2]]) {
       const result = await manager.query({operation:'hover', workspaceRoot:process.cwd(), filePath, position:{line:0,character}});
       assert.match(result.hover.text, /hello/);

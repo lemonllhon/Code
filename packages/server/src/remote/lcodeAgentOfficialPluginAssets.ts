@@ -53,6 +53,10 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   "language-servers/yaml/LICENSES.txt",
   "language-servers/xml/lib/server.cjs",
   "language-servers/xml/LICENSES.txt",
+  ...["json", "css", "toml", "tailwind", "markdown", "bash"].flatMap((id) => [
+    "language-servers/" + id + "/lib/server.cjs",
+    "language-servers/" + id + "/LICENSES.txt",
+  ]),
   "plugin-creator-plugin/README.md",
   "plugin-creator-plugin/NOTICE.md",
   "plugin-creator-plugin/LICENSE",

@@ -52,6 +52,12 @@ test("status command reads only target LSP settings without disclosing server co
   assert.equal(status.source, "automatic");
   assert.ok(status.servers.some((item) => item.id === "typescript" && item.status === "available"));
   assert.ok(status.servers.some((item) => item.id === "react" && item.status === "available"));
+  for (const id of ["json", "css", "toml", "tailwind", "markdown", "bash"]) {
+    assert.ok(
+      status.servers.some((item) => item.id === id && item.status === "available"),
+      id,
+    );
+  }
   assert.ok(status.servers.some((item) => item.id === "dart" && item.packInstalled !== undefined));
   const servers = [
     {

@@ -84,6 +84,7 @@ export function createLspManager(
     Math.min(maxServers, limits?.maxHeavyServers ?? resolvedLimits.maxHeavyServers),
   );
   const slots = new Map<string, ServerSlot>();
+  const auxiliary = new Map<string, InstalledLspServer>();
   const providers = new Map<string, InstalledLspServer>();
   const slotServers = new Map<string, InstalledLspServer>();
   const ids = new Set<string>();
@@ -94,8 +95,9 @@ export function createLspManager(
     const existing = slotServers.get(slotKey);
     const merged = existing ? { ...existing.extensions } : {};
     for (const [extension, languageId] of Object.entries(server.extensions)) {
-      if (providers.has(extension)) throw lspUnavailableError();
-      providers.set(extension, server);
+      const registry = server.auxiliary ? auxiliary : providers;
+      if (registry.has(extension)) throw lspUnavailableError();
+      registry.set(extension, server);
       merged[extension] = languageId;
     }
     slotServers.set(slotKey, {
@@ -143,10 +145,7 @@ export function createLspManager(
   }
 
   async function dispatchSlot<T>(
-    request: Pick<
-      LspQuery | LspBatchQuery,
-      "workspaceRoot" | "filePath" | "workspaceIdentity" | "remoteSessionId"
-    >,
+    request: LspQuery | LspBatchQuery,
     options: LocalQueryOptions | undefined,
     run: (
       slot: ServerSlot,
@@ -156,7 +155,13 @@ export function createLspManager(
   ): Promise<T> {
     stopped.signal.throwIfAborted();
     const root = resolve(request.workspaceRoot);
-    const server = providers.get(extname(request.filePath).toLowerCase());
+    const useTailwind =
+      "operation" in request &&
+      request.query === "tailwind" &&
+      ["hover", "diagnostics", "goToDefinition"].includes(request.operation);
+    const server = (useTailwind ? auxiliary : providers).get(
+      extname(request.filePath).toLowerCase(),
+    );
     const trustedRoot = trustedRootFor?.(root);
     if (trustedRootFor && !trustedRoot)
       throw new LspError("permission_denied", "The workspace root is not trusted.");

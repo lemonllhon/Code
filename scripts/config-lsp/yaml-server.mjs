@@ -89,6 +89,10 @@ function analyzeYaml(text) {
   });
   const diagnostics = [];
   const anchors = new Map();
+  const placeholders = [];
+  let documentIndex = 0;
+  // 同一流内可以重复声明锚点。别名只绑定本篇文档中已遇到的最近声明。
+  const bindings = new Map();
   const aliases = [];
   const keyEntries = [];
   const hoverNodes = [];
@@ -124,7 +128,9 @@ function analyzeYaml(text) {
       idx >= 0 && idx <= fallbackEnd
         ? idx + token.length
         : Math.min(fallbackEnd, fallbackStart + token.length);
-    anchors.set(anchorName, {
+    const id = anchors.size + 1;
+    bindings.set(anchorName, id);
+    anchors.set(id, {
       name: anchorName,
       range: lines.rangeAt(as, ae),
       fullRange: lines.rangeAt(fallbackStart, fallbackEnd),
@@ -145,10 +151,23 @@ function analyzeYaml(text) {
         scalarKindAndPreview(node, text, sanitizedText),
       );
     }
+    if (isScalar(node)) {
+      const [start, end] = nodeSpan(node, text.length);
+      for (const match of text.slice(start, end).matchAll(/\$\{([\w.-]+)(?=[:}])/gu)) {
+        const keyStart = start + match.index + 2;
+        placeholders.push({
+          documentIndex,
+          dotted: match[1],
+          keyStart,
+          keyEnd: keyStart + match[1].length,
+          selectionRange: lines.rangeAt(keyStart, keyStart + match[1].length),
+        });
+      }
+    }
     if (isAlias(node)) {
       const [s, e] = nodeSpan(node, text.length);
       aliases.push({
-        name: node.source,
+        name: bindings.get(node.source),
         start: s,
         end: e,
         range: lines.rangeAt(s, e),
@@ -184,6 +203,7 @@ function analyzeYaml(text) {
         const children = pair.value ? buildSymbols(pair.value, nextPath, depth + 1, ke) : [];
         const dotted = nextPath.join(".").replace(/\.\[/gu, "[");
         keyEntries.push({
+          documentIndex,
           name,
           rawKey,
           dotted,
@@ -198,7 +218,7 @@ function analyzeYaml(text) {
           dotted,
           type: meta.type,
           preview: meta.preview,
-          aliasTarget: isAlias(pair.value) ? pair.value.source : undefined,
+          aliasTarget: isAlias(pair.value) ? bindings.get(pair.value.source) : undefined,
         });
         items.push({
           name,
@@ -227,7 +247,7 @@ function analyzeYaml(text) {
           dotted: nextPath.join(".").replace(/\.\[/gu, "["),
           type: meta.type,
           preview: meta.preview,
-          aliasTarget: isAlias(child) ? child.source : undefined,
+          aliasTarget: isAlias(child) ? bindings.get(child.source) : undefined,
         });
         items.push({
           name: label,
@@ -245,6 +265,8 @@ function analyzeYaml(text) {
 
   const symbols = [];
   docs.forEach((doc, idx) => {
+    documentIndex = idx;
+    bindings.clear();
     const docSymbols = buildSymbols(doc.contents, [], 0);
     if (docs.length === 1) {
       symbols.push(...docSymbols);
@@ -261,7 +283,7 @@ function analyzeYaml(text) {
     }
   });
 
-  return { lines, diagnostics, symbols, anchors, aliases, keyEntries, hoverNodes };
+  return { lines, diagnostics, symbols, anchors, aliases, placeholders, keyEntries, hoverNodes };
 }
 
 function findAnchorOrAliasAt(parsed, offset) {
@@ -274,6 +296,15 @@ function findAnchorOrAliasAt(parsed, offset) {
     if (offset >= s && offset <= e) return name;
   }
   return undefined;
+}
+
+function keyLocations(doc, parsed, offset, refs) {
+  const entries = [...parsed.keyEntries, ...parsed.placeholders];
+  const key = entries.find((item) => offset >= item.keyStart && offset <= item.keyEnd);
+  if (!key) return [];
+  return (refs ? entries : parsed.keyEntries)
+    .filter((item) => item.documentIndex === key.documentIndex && item.dotted === key.dotted)
+    .map((item) => ({ uri: doc.uri, range: item.selectionRange }));
 }
 
 const cache = new Map();
@@ -312,7 +343,7 @@ startStdioLspServer({
         ? ` (${target.type}${target.preview ? `: ${target.preview}` : ""})`
         : "";
       return {
-        contents: { kind: "markdown", value: `YAML anchor \`&${anchorName}\`${detail}` },
+        contents: { kind: "markdown", value: `YAML anchor \`&${target.name}\`${detail}` },
       };
     }
     let best;
@@ -324,7 +355,7 @@ startStdioLspServer({
     if (!best) return null;
     const aliasInfo =
       best.aliasTarget && parsed.anchors.has(best.aliasTarget)
-        ? ` -> \`&${best.aliasTarget}\` (${parsed.anchors.get(best.aliasTarget).preview})`
+        ? ` -> \`&${parsed.anchors.get(best.aliasTarget).name}\` (${parsed.anchors.get(best.aliasTarget).preview})`
         : "";
     const preview = best.preview ? `\n\nValue: \`${best.preview}\`${aliasInfo}` : "";
     return {
@@ -341,12 +372,7 @@ startStdioLspServer({
     if (anchorName && parsed.anchors.has(anchorName)) {
       return [{ uri: doc.uri, range: parsed.anchors.get(anchorName).range }];
     }
-    for (const key of parsed.keyEntries) {
-      if (offset >= key.keyStart && offset <= key.keyEnd) {
-        return [{ uri: doc.uri, range: key.selectionRange }];
-      }
-    }
-    return [];
+    return keyLocations(doc, parsed, offset, false);
   },
   references(doc, position) {
     const parsed = getParsed(doc);
@@ -362,14 +388,7 @@ startStdioLspServer({
       }
       return locations;
     }
-    for (const key of parsed.keyEntries) {
-      if (offset >= key.keyStart && offset <= key.keyEnd) {
-        return parsed.keyEntries
-          .filter((item) => item.dotted === key.dotted)
-          .map((item) => ({ uri: doc.uri, range: item.selectionRange }));
-      }
-    }
-    return [];
+    return keyLocations(doc, parsed, offset, true);
   },
   workspaceSymbols(query, ctx) {
     const needle = query.trim().toLowerCase();

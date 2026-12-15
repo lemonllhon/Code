@@ -1,6 +1,7 @@
 import type { LspServer } from "@lcode/shared";
 
 export interface InstalledLspServer extends LspServer {
+  auxiliary?: "tailwind";
   slotId?: string;
   inferredExtensions?: Record<string, string>;
   watchedExtensions?: readonly string[];

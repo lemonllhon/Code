@@ -235,7 +235,7 @@ export function createRoutedLspTarget(params: {
     supportsExplicitCharacter: false,
     lsp: {
       async query(req, opts) {
-        await requireAgentQueries(invoke, req.operation, opts?.signal);
+        await requireAgentQueries(invoke, req.operation, opts?.signal, req.query);
         let snapshotPromise: Promise<LegacySourceSnapshot> | undefined;
         const getSnapshot = (absPath: string) =>
           (snapshotPromise ??= readLegacySnapshot(absPath, opts?.signal));

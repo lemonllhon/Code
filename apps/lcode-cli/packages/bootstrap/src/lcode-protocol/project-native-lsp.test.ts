@@ -64,6 +64,17 @@ function target(t: TestContext) {
     });
 }
 
+test("Tailwind capability is opt-in on the target", async (t) => {
+  const call = target(t);
+  assert.deepEqual(await call("capabilities", { negotiate: true, acceptTailwind: true }), {
+    version: 1,
+    extensions: [".ts"],
+    supportsBatch: true,
+    supportsExplicitCharacter: true,
+    supportsTailwind: true,
+  });
+});
+
 test("strict v1 probe and 6.4.6 single query do not turn an omitted column into a first match", async (t) => {
   const call = target(t);
   assert.deepEqual(await call("capabilities"), {

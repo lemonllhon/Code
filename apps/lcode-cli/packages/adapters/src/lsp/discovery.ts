@@ -14,7 +14,7 @@ import {
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
 import { createLiveLsp, type LiveUserLsp } from "./live.js";
-import { nativeServers } from "./native.js";
+import { findTool, nativeServers } from "./native.js";
 import { probeOptionalServers } from "./optional.js";
 import { vueServer } from "./vue.js";
 import { supportsRecursiveWatch } from "./workspace-watcher.js";
@@ -79,7 +79,28 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
     reuse: canWatch,
     ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
   };
+  const offline: Record<string, Record<string, string>> = {
+    json: { ".json": "json", ".jsonc": "jsonc" },
+    css: { ".css": "css", ".scss": "scss", ".less": "less" },
+    toml: { ".toml": "toml" },
+    markdown: { ".md": "markdown", ".markdown": "markdown" },
+    bash: { ".sh": "shellscript", ".bash": "shellscript" },
+    tailwind: { ".css": "css", ".vue": "vue", ".html": "html", ...reactExtensions },
+  };
   const candidates: InstalledLspServer[] = [
+    ...Object.entries(offline).map(
+      ([id, extensions]): InstalledLspServer => ({
+        id,
+        extensions,
+        command: process.execPath,
+        args: [join(root, id, "lib", "server.cjs"), "--stdio"],
+        ...(id === "tailwind"
+          ? { auxiliary: "tailwind" as const, workspaceIncompleteOps: "all" as const }
+          : {}),
+        reuse: canWatch,
+        ...(canWatch ? { watchMode: "didChangeWatchedFiles" as const } : {}),
+      }),
+    ),
     {
       id: "typescript",
       ...tsServerBase,
@@ -230,7 +251,12 @@ export async function inspectUserLsp(workspacePath: string, env = process.env) {
   const status = !enabled ? "disabled" : !trusted ? "untrusted" : "available";
   const explicit = config?.servers;
   if (!explicit) {
-    const { servers, optional } = await defaultServers(env, "status");
+    const [{ servers, optional }, shellcheck, shfmt] = await Promise.all([
+      defaultServers(env, "status"),
+      findTool(env, "shellcheck"),
+      findTool(env, "shfmt"),
+    ]);
+    const shellTools = "ShellCheck " + (shellcheck ? "✓" : "−") + " · shfmt " + (shfmt ? "✓" : "−");
     const available = new Set(servers.map((s) => s.id));
     return lspStatusSchema.parse({
       root,
@@ -244,7 +270,7 @@ export async function inspectUserLsp(workspacePath: string, env = process.env) {
         if (switchedOff && (pack?.packInstalled ?? available.has(id)))
           return { ...item, status: "disabled" };
         if (!available.has(id)) return { ...item, status: "missing", detail: requirements.get(id) };
-        return { ...item, status };
+        return { ...item, status, ...(id === "bash" ? { detail: shellTools } : {}) };
       }),
     });
   }
@@ -316,7 +342,13 @@ async function discover(
       options.onLifecycleEvent,
       { hasActiveWrites: options.hasActiveWrites },
     );
-    const extensions = servers.flatMap((server) => Object.keys(server.extensions));
+    const extensions = [
+      ...new Set(
+        servers.flatMap((server) =>
+          "auxiliary" in server && server.auxiliary ? [] : Object.keys(server.extensions),
+        ),
+      ),
+    ];
     const availableFor = (root: string) => Boolean(resolveTrustedCanonical(root));
     return {
       availableFor,

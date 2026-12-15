@@ -7,6 +7,8 @@ import { stageConfigServers, xmlRequiredFiles, yamlRequiredFiles } from "./confi
 import { nativeRequiredFiles, stageNativeServers } from "./native-lsp/index.mjs";
 import { stageVueServer, vueRequiredFiles } from "./vue-lsp/index.mjs";
 
+import { offlineEntries, stageOfflineServers } from "./offline-lsp/index.mjs";
+
 const directory = "packages/language-servers";
 const localTarget = `${process.platform}-${process.arch}`;
 const nativeEntries = {
@@ -16,6 +18,7 @@ const nativeEntries = {
   clangd: "clangd/bin/clangd",
 };
 const portableEntries = {
+  ...offlineEntries,
   typescript: "typescript-language-server/lib/cli.mjs",
   basedpyright: "basedpyright/langserver.index.js",
   vue: vueRequiredFiles[0],
@@ -33,6 +36,7 @@ export const languageServerRequiredPaths = [
   ...vueRequiredFiles,
   ...yamlRequiredFiles,
   ...xmlRequiredFiles,
+  ...Object.entries(offlineEntries).flatMap(([id, file]) => [file, id + "/LICENSES.txt"]),
   "typescript-language-server/lib/cli.mjs",
   "typescript/lib/tsserver.js",
   "typescript/lib/_tsserver.js",
@@ -141,6 +145,7 @@ export async function buildLanguageServers(cliRoot, dist) {
   }
   servers.push(await stageVueServer(root, cliRoot));
   servers.push(...(await stageConfigServers(root)));
+  servers.push(...(await stageOfflineServers(root)));
   servers.push(...(await stageNativeServers(root, localTarget)));
   await writeManifest(dist, localTarget, servers);
 }

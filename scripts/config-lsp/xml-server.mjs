@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import {
   pathToUri,
@@ -125,6 +124,66 @@ function getWorkspacePoms(ctx) {
   });
 }
 
+// 仅在授权目录已枚举的 POM 中追溯父链，避免同名兄弟模块和越界 relativePath。
+function propertyOwner(doc, name, poms) {
+  let current = doc;
+  const visited = new Set();
+  while (current && !visited.has(current.uri)) {
+    visited.add(current.uri);
+    const prop = current.parsed.mavenProperties.get(name);
+    if (prop) return { ...current, prop };
+    const parent = current.parsed.roots[0]?.children.find((el) => el.tag === "parent");
+    const rel =
+      parent?.children.find((el) => el.tag === "relativePath")?.rawText.trim() ?? "../pom.xml";
+    if (!rel) return;
+    const path = join(dirname(current.filePath), rel);
+    const candidate = poms.find((p) => p.filePath === path || p.filePath === join(path, "pom.xml"));
+    if (!candidate) return;
+    const root = candidate.parsed.roots[0];
+    if (!root) return;
+    if (parent) {
+      if (
+        ["artifactId", "groupId", "version"].some(
+          (key) =>
+            childText(parent, key) &&
+            childText(root, key) &&
+            childText(root, key) !== childText(parent, key),
+        )
+      )
+        return;
+    } else if (
+      !candidate.parsed.mavenModules.some(
+        (mod) => join(dirname(candidate.filePath), mod.name, "pom.xml") === current.filePath,
+      )
+    )
+      return;
+    current = candidate;
+  }
+}
+
+// MyBatis 跨文件引用使用完整命名空间；普通 XML 的 id 仍在单文件内解析。
+function idLocations(doc, parsed, target, ctx, refs) {
+  const namespace = (p) => p.roots[0]?.tag === "mapper" && p.roots[0].attrs.get("namespace")?.value;
+  const qualify = (ns, id) => (ns && !id.includes(".") ? ns + "." + id : id);
+  const ns = namespace(parsed);
+  const wanted = qualify(ns, target);
+  const files = ns
+    ? walkWorkspaceFiles(ctx.workspaceRoot, XML_EXTENSIONS).filter((f) => f.uri !== doc.uri)
+    : [];
+  const out = [];
+  for (const file of [doc, ...files]) {
+    const p = file === doc ? parsed : getParsed(ctx.openDocs.get(file.uri) ?? file);
+    const owner = namespace(p);
+    if (ns && !owner) continue;
+    for (const [key, def] of p.idDefs)
+      if (qualify(owner, key) === wanted) out.push({ uri: file.uri, range: def.range });
+    if (refs)
+      for (const ref of p.idRefs)
+        if (qualify(owner, ref.target) === wanted) out.push({ uri: file.uri, range: ref.range });
+  }
+  return out;
+}
+
 function findPropertyAt(parsed, offset) {
   for (const interp of parsed.interpolations) {
     if (offset >= interp.start && offset <= interp.end) return interp.name;
@@ -179,8 +238,13 @@ startStdioLspServer({
           },
         };
       }
-      for (const pom of getWorkspacePoms(ctx)) {
-        const hit = pom.parsed.mavenProperties.get(propName);
+      const pom = propertyOwner(
+        { ...doc, parsed, filePath: uriToPath(doc.uri) },
+        propName,
+        getWorkspacePoms(ctx),
+      );
+      if (pom) {
+        const hit = pom.prop;
         if (hit) {
           const rel = ctx.workspaceRoot
             ? relative(ctx.workspaceRoot, pom.filePath).replaceAll("\\", "/")
@@ -218,22 +282,20 @@ startStdioLspServer({
       if (parsed.mavenProperties.has(propName)) {
         return [{ uri: doc.uri, range: parsed.mavenProperties.get(propName).range }];
       }
-      const hits = [];
-      for (const pom of getWorkspacePoms(ctx)) {
-        if (pom.parsed.mavenProperties.has(propName)) {
-          hits.push({ uri: pom.uri, range: pom.parsed.mavenProperties.get(propName).range });
-        }
-      }
-      return hits;
+      const owner = propertyOwner(
+        { ...doc, parsed, filePath: uriToPath(doc.uri) },
+        propName,
+        getWorkspacePoms(ctx),
+      );
+      return owner ? [{ uri: owner.uri, range: owner.prop.range }] : [];
     }
     for (const mod of parsed.mavenModules) {
       if (offset >= mod.start && offset <= mod.end) {
         const curPath = uriToPath(doc.uri);
         if (!curPath) break;
         const targetPom = join(dirname(curPath), mod.name, "pom.xml");
-        if (existsSync(targetPom)) {
-          const targetText = readFileSync(targetPom, "utf8");
-          const targetParsed = parseXmlDocument(targetText);
+        const targetParsed = getWorkspacePoms(ctx).find((p) => p.filePath === targetPom)?.parsed;
+        if (targetParsed) {
           const rootEl = targetParsed.roots[0];
           const range = rootEl
             ? targetParsed.lines.rangeAt(rootEl.nameStart, rootEl.nameEnd)
@@ -243,9 +305,7 @@ startStdioLspServer({
       }
     }
     const idTarget = findIdTargetAt(parsed, offset);
-    if (idTarget && parsed.idDefs.has(idTarget)) {
-      return [{ uri: doc.uri, range: parsed.idDefs.get(idTarget).range }];
-    }
+    if (idTarget) return idLocations(doc, parsed, idTarget, ctx, false);
     return [];
   },
   references(doc, position, ctx) {
@@ -256,8 +316,12 @@ startStdioLspServer({
       const out = [];
       const poms = getWorkspacePoms(ctx);
       const seenUris = new Set(poms.map((p) => p.uri));
-      const targets = seenUris.has(doc.uri) ? poms : [{ uri: doc.uri, parsed }, ...poms];
+      const current = { uri: doc.uri, parsed, filePath: uriToPath(doc.uri) };
+      const owner = propertyOwner(current, propName, poms);
+      if (!owner) return [];
+      const targets = seenUris.has(doc.uri) ? poms : [current, ...poms];
       for (const item of targets) {
+        if (propertyOwner(item, propName, poms)?.uri !== owner.uri) continue;
         if (item.parsed.mavenProperties.has(propName)) {
           out.push({ uri: item.uri, range: item.parsed.mavenProperties.get(propName).range });
         }
@@ -268,15 +332,7 @@ startStdioLspServer({
       return out;
     }
     const idTarget = findIdTargetAt(parsed, offset);
-    if (idTarget) {
-      const out = [];
-      if (parsed.idDefs.has(idTarget))
-        out.push({ uri: doc.uri, range: parsed.idDefs.get(idTarget).range });
-      for (const ref of parsed.idRefs) {
-        if (ref.target === idTarget) out.push({ uri: doc.uri, range: ref.range });
-      }
-      return out;
-    }
+    if (idTarget) return idLocations(doc, parsed, idTarget, ctx, true);
     return [];
   },
   workspaceSymbols(query, ctx) {

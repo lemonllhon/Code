@@ -21,6 +21,36 @@ const optIn = { acceptPositionlessWorkspaceSymbol: true };
 const caps = { version: 1, extensions: [".ts"], supportsBatch: true };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
+test("Tailwind queries require explicit remote negotiation and never fall back to primary", async () => {
+  for (const supportsTailwind of [false, true]) {
+    let queries = 0;
+    const target = createRoutedLspTarget({
+      workspacePath: file.workspaceRoot,
+      filesystem: {} as FileSystemPort,
+      async invoke(_domain, method, args) {
+        if (method === "capabilities") {
+          assert.deepEqual(args, [{ negotiate: true, acceptTailwind: true }]);
+          return supportsTailwind ? { ...caps, supportsTailwind } : caps;
+        }
+        queries++;
+        assert.equal(method, "query");
+        assert.equal((args[0] as { query: string }).query, "tailwind");
+        return { operation: "hover", status: "empty", hover: null, truncated: false, omitted: 0 };
+      },
+    });
+    const result = target.lsp.query({
+      ...file,
+      filePath: "App.vue",
+      position,
+      operation: "hover",
+      query: "tailwind",
+    });
+    if (supportsTailwind) await result;
+    else await assert.rejects(result, { code: "unsupported_operation" });
+    assert.equal(queries, Number(supportsTailwind));
+  }
+});
+
 test("late probes cannot restore batch or explicit columns after revocation", async () => {
   const old = Promise.withResolvers<typeof caps>();
   let attempts = 0;

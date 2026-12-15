@@ -32,7 +32,7 @@ async function executable(file: string) {
   }
 }
 
-async function findTool(env: NodeJS.ProcessEnv, name: string) {
+export async function findTool(env: NodeJS.ProcessEnv, name: string) {
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (!isAbsolute(dir)) continue;
     const path = join(dir, name + suffix);

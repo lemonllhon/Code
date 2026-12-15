@@ -53,12 +53,16 @@ export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
     .strictObject({
       negotiate: z.literal(true).optional(),
       acceptPositionlessWorkspaceSymbol: z.literal(true).optional(),
+      acceptTailwind: z.literal(true).optional(),
       acceptAgentQueries: z.literal(true).optional(),
       acceptOffset: z.literal(true).optional(),
     })
     .refine(
       (req) =>
-        (!req.acceptPositionlessWorkspaceSymbol && !req.acceptOffset && !req.acceptAgentQueries) ||
+        (!req.acceptPositionlessWorkspaceSymbol &&
+          !req.acceptOffset &&
+          !req.acceptTailwind &&
+          !req.acceptAgentQueries) ||
         req.negotiate === true,
     ))();
 export type LspCapabilitiesRequest = z.infer<typeof lspCapabilitiesRequestSchema>;
@@ -70,6 +74,7 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
     supportsBatch: z.boolean().optional(),
     supportsExplicitCharacter: z.boolean().optional(),
     supportsPositionlessWorkspaceSymbol: z.boolean().optional(),
+    supportsTailwind: z.boolean().optional(),
     supportsAgentQueries: z.boolean().optional(),
     supportsOffset: z.boolean().optional(),
   }))();

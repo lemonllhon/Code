@@ -30,7 +30,9 @@ const cursor = z
       .min(1)
       .max(128)
       .optional()
-      .describe("Symbol search text. Required for workspaceSymbol."),
+      .describe(
+        "Search text for workspaceSymbol. Set to tailwind only for standalone hover, diagnostics or goToDefinition on static classes.",
+      ),
     offset: z
       .number()
       .int()
@@ -53,7 +55,7 @@ const validPosition = ({
       line === undefined &&
       character === undefined &&
       symbol_name === undefined &&
-      query === undefined
+      (query === undefined || (operation === "diagnostics" && query === "tailwind"))
     );
   }
   if (operation === "workspaceSymbol") {
@@ -68,7 +70,8 @@ const validPosition = ({
   return (
     line !== undefined &&
     (character !== undefined || symbol_name !== undefined) &&
-    query === undefined
+    (query === undefined ||
+      (query === "tailwind" && (operation === "hover" || operation === "goToDefinition")))
   );
 };
 
@@ -128,7 +131,12 @@ const LspJsonBaseSchema = cursor
   .refine((input) => {
     const op = input.operation;
     if (
-      input.additional_queries?.some((q) => standalone.has(q.operation)) ||
+      (input.additional_queries && input.query === "tailwind" && op !== "workspaceSymbol") ||
+      input.additional_queries?.some(
+        (q) =>
+          standalone.has(q.operation) ||
+          (q.query === "tailwind" && q.operation !== "workspaceSymbol"),
+      ) ||
       (standalone.has(op) && input.additional_queries)
     )
       return false;

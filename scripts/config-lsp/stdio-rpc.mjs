@@ -169,11 +169,12 @@ export function startStdioLspServer(handlers) {
             positionEncoding: "utf-16",
             textDocumentSync: { openClose: true, change: 1 },
             diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
-            documentSymbolProvider: true,
-            workspaceSymbolProvider: true,
-            definitionProvider: true,
-            referencesProvider: true,
-            hoverProvider: true,
+            documentSymbolProvider: Boolean(handlers.documentSymbols),
+            workspaceSymbolProvider: Boolean(handlers.workspaceSymbols),
+            definitionProvider: Boolean(handlers.definition),
+            referencesProvider: Boolean(handlers.references),
+            ...(handlers.completion ? { completionProvider: {} } : {}),
+            hoverProvider: Boolean(handlers.hover),
           },
         },
       });
@@ -216,26 +217,29 @@ export function startStdioLspServer(handlers) {
       let result = null;
       if (method === "textDocument/diagnostic") {
         const doc = getDocument(params?.textDocument?.uri);
-        result = { kind: "full", items: doc ? handlers.diagnostics(doc, ctx) : [] };
+        result = { kind: "full", items: doc ? await handlers.diagnostics(doc, ctx) : [] };
       } else if (method === "textDocument/documentSymbol") {
         const doc = getDocument(params?.textDocument?.uri);
-        result = doc ? handlers.documentSymbols(doc, ctx) : [];
+        result = doc ? await handlers.documentSymbols(doc, ctx) : [];
       } else if (method === "workspace/symbol") {
-        result = handlers.workspaceSymbols(String(params?.query ?? ""), ctx);
+        result = await handlers.workspaceSymbols(String(params?.query ?? ""), ctx);
+      } else if (method === "textDocument/completion" && handlers.completion) {
+        const doc = getDocument(params?.textDocument?.uri);
+        result = doc ? await handlers.completion(doc, params?.position, ctx) : [];
       } else if (method === "textDocument/hover") {
         const doc = getDocument(params?.textDocument?.uri);
-        result = doc ? handlers.hover(doc, params?.position, ctx) : null;
+        result = doc ? await handlers.hover(doc, params?.position, ctx) : null;
       } else if (method === "textDocument/definition") {
         const doc = getDocument(params?.textDocument?.uri);
-        result = doc ? handlers.definition(doc, params?.position, ctx) : null;
+        result = doc ? await handlers.definition(doc, params?.position, ctx) : null;
       } else if (method === "textDocument/references") {
         const doc = getDocument(params?.textDocument?.uri);
-        result = doc ? handlers.references(doc, params?.position, ctx) : [];
+        result = doc ? await handlers.references(doc, params?.position, ctx) : [];
       } else {
         send({ id, error: { code: -32601, message: `Unsupported method: ${String(method)}` } });
         return;
       }
-      send({ id, result });
+      send({ id, result: result ?? null });
     } catch (error) {
       send({
         id,
