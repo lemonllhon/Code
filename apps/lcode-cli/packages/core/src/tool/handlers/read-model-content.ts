@@ -58,11 +58,22 @@ function frameworkHint(output: ReadTextOutput): string {
     ["react", "react-dom", "@vitejs/plugin-react", "@vitejs/plugin-react-swc"].some(has) && "React",
     has("next") && "Next",
   ].filter(Boolean);
-  if (!tags.length && !manifest.workspaces) return "";
+  const checks = [];
+  if (has("pinia") || has("@pinia/nuxt"))
+    checks.push("Pinia: trace defineStore IDs, actions and storeToRefs consumers.");
+  if (has("vue-router"))
+    checks.push("Vue Router: check named routes, lazy imports, guards and addRoute.");
+  if (tags.includes("Nuxt"))
+    checks.push(
+      "Nuxt: verify auto-imports and aliases against nuxt.config and available .nuxt type declarations.",
+    );
+  if (!tags.length && !manifest.workspaces && !checks.length) return "";
   const signals = tags.length ? "Package framework signals: " + tags.join(", ") + ". " : "";
   return (
     signals +
-    "Check the nearest package, entry imports and build config for this source. JSX/TSX alone cannot identify the framework.\n"
+    "Check the nearest package, entry imports and build config for this source. JSX/TSX alone cannot identify the framework." +
+    (checks.length ? " " + checks.join(" ") : "") +
+    "\n"
   );
 }
 

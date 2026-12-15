@@ -51,14 +51,6 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
 
 export function judgmentGuidance(value: LspToolResult) {
   const hints = new Set<string>();
-  if (
-    value.locations?.some((item) => item.file_path.endsWith(".vue")) ||
-    value.preview?.files.some((item) => item.file_path.endsWith(".vue"))
-  ) {
-    hints.add(
-      "Check Vue script and template, parent props/emits, slots, v-model, kebab-case and dynamic registrations. Verify Nuxt auto-imports and aliases against config. Use impact then scan affected files in groups of up to 20.",
-    );
-  }
   const unavailable = new Set<LspOperation>();
   const empty = new Set<LspOperation>();
   const partial = new Set<LspOperation>();
@@ -69,6 +61,19 @@ export function judgmentGuidance(value: LspToolResult) {
         hints.add("Read the line and disambiguate the UTF-16 column.");
       unavailable.add(op);
       continue;
+    }
+    // 同批次的主查询可能仅返回 hover，组件证据常在附加符号或引用结果中。
+    if (
+      item.locations?.some((location) => /\.vue$/i.test(location.file_path)) ||
+      item.preview?.files.some((file) => /\.vue$/i.test(file.file_path))
+    ) {
+      hints.add(
+        "Check Vue script and template, parent props/emits, slots, v-model, kebab-case and dynamic registrations. Verify Nuxt auto-imports and aliases against config. Use impact then scan affected files in groups of up to 20.",
+      );
+      if (op === "documentSymbol")
+        hints.add(
+          "Vue contract and binding labels are static candidates. Use source coordinates, not qualified labels, for lookup. Match v-model to its prop and update:<name> event. Check exposed methods via template refs and scoped slots at the parent. Verify imported types and spreads separately.",
+        );
     }
     const reasons = item.reasons ?? [];
     if (reasons.includes("unsupported")) unavailable.add(op);

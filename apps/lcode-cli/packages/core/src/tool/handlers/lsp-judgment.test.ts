@@ -23,6 +23,11 @@ test("framework evidence stays scoped to a complete authorized package manifest"
     ).split("\n")[0]!;
   const vue = { dependencies: { vue: "3" }, overrides: { react: "18" } };
   assert.match(read(vue), /signals: Vue\./);
+  const plugins = read({ dependencies: { pinia: "3", "vue-router": "4", nuxt: "3" } });
+  assert.match(plugins, /storeToRefs/);
+  assert.match(plugins, /addRoute/);
+  assert.match(plugins, /\.nuxt/);
+  assert.doesNotMatch(read(vue), /storeToRefs|addRoute/);
   assert.match(
     read({ devDependencies: { "@vitejs/plugin-vue": "1", next: "14", nuxt: "3", react: "18" } }),
     /Vue, Nuxt, React, Next/,
@@ -41,6 +46,19 @@ test("framework evidence stays scoped to a complete authorized package manifest"
     locations: [{ file_path: "src/App.vue", range }],
   });
   assert.match(JSON.parse(result).guidance, /v-model/);
+  const batch = formatLspResult({
+    ...base,
+    operation: "hover",
+    hover: { text: "component" },
+    additionalResults: [
+      {
+        ...base,
+        operation: "documentSymbol",
+        locations: [{ name: "model.title", file_path: "Card.vue", range }],
+      },
+    ],
+  });
+  assert.match(JSON.parse(batch).guidance, /update:/);
 });
 
 const point = { line: 1, character: 1 };

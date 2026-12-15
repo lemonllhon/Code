@@ -93,7 +93,8 @@ export async function stageVueServer(root, cliRoot) {
   const directory = await mkdtemp(join(tmpdir(), "lcode-volar-"));
   try {
     const packages = await install(directory);
-    await cp(join(import.meta.dirname, "handlers.cjs"), join(directory, "handlers.cjs"));
+    for (const module of ["handlers.cjs", "component-contracts.cjs"])
+      await cp(join(import.meta.dirname, module), join(directory, module));
     const file = join(root, entry);
     const result = await build({
       absWorkingDir: directory,

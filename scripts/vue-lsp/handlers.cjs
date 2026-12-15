@@ -1,6 +1,7 @@
 const { isAbsolute, relative, sep } = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { parse } = require("@vue/compiler-dom");
+const { scriptContracts, templateBindings } = require("./component-contracts.cjs");
 const ts = require("typescript");
 module.exports = function registerHandlers({
   connection,
@@ -102,7 +103,13 @@ module.exports = function registerHandlers({
     const symbols = [];
     const root = parse(text, { parseMode: "sfc", onError: () => {} });
     const lineStarts = ts.computeLineStarts(text);
+    const coordinate = (index) => ts.computeLineAndCharacterOfPosition(lineStarts, index);
+    function record(name, kind, start, end) {
+      const span = { start: coordinate(start), end: coordinate(end) };
+      symbols.push({ name, kind, location: { uri, range: span } });
+    }
     for (const block of root.children) {
+      if (block.tag === "template") templateBindings(block, record);
       if (block.tag !== "script") continue;
       const content = block.children[0]?.loc;
       if (!content) continue;
@@ -116,12 +123,12 @@ module.exports = function registerHandlers({
         false,
         jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
       );
-      const point = (index) =>
-        ts.computeLineAndCharacterOfPosition(lineStarts, content.start.offset + index);
+      const offset = content.start.offset;
+      if (block.props.some((prop) => prop.name === "setup"))
+        scriptContracts(source, offset, record);
       function add(node, kind) {
         if (!node.name || !ts.isIdentifier(node.name)) return;
-        const span = { start: point(node.name.getStart(source)), end: point(node.name.end) };
-        symbols.push({ name: node.name.text, kind, location: { uri, range: span } });
+        record(node.name.text, kind, offset + node.name.getStart(source), offset + node.name.end);
       }
       for (const node of source.statements) {
         if (ts.isVariableStatement(node)) {
