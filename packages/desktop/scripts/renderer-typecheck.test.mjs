@@ -131,12 +131,21 @@ test("public preload signatures match platform results and keep Node outside Ren
     .map(({ name }) => name)
     .sort();
   const preloadPath = resolve(desktop, "src/preload/index.ts");
-  const preload = ts.createSourceFile(
-    preloadPath,
-    await readFile(preloadPath, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  // 远控能力通过工厂展开，须在 preload 自己的类型环境中解析，不能将 Node 类型引入 Renderer。
+  const preloadConfig = config("tsconfig.preload.json");
+  const preloadHost = ts.createCompilerHost(preloadConfig.options);
+  preloadHost.useSourceOfProjectReferenceRedirect = () => true;
+  preloadHost.readFile = host.readFile;
+  preloadHost.fileExists = host.fileExists;
+  const preloadProgram = ts.createProgram({
+    rootNames: [preloadPath],
+    options: preloadConfig.options,
+    projectReferences: preloadConfig.projectReferences,
+    host: preloadHost,
+  });
+  const preload = preloadProgram.getSourceFile(preloadPath);
+  assert.ok(preload);
+  const preloadChecker = preloadProgram.getTypeChecker();
   let exposed;
   function visit(node) {
     if (
@@ -146,7 +155,13 @@ test("public preload signatures match platform results and keep Node outside Ren
     ) {
       const value = node.arguments[1];
       exposed = (ts.isSatisfiesExpression(value) ? value.expression : value).properties
-        .map((property) => property.name.getText(preload))
+        .flatMap((property) => {
+          if (!ts.isSpreadAssignment(property)) return [property.name.getText(preload)];
+          const type = preloadChecker.getTypeAtLocation(property.expression);
+          const names = preloadChecker.getPropertiesOfType(type).map(({ name }) => name);
+          assert.ok(names.length, property.getText(preload));
+          return names;
+        })
         .sort();
     }
     ts.forEachChild(node, visit);
