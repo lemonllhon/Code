@@ -1,9 +1,11 @@
+import { RotateCw } from "lucide-react";
 import {
   lspOptionalIdSchema,
   type LspManagedId,
   type LspOptionalId,
   type LspSettingsSnapshot,
 } from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsGroupCard } from "@/features/settings/shell/SettingsPageParts.js";
 import {
@@ -11,6 +13,7 @@ import {
   SettingsNotice,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
+import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import type { useLspSettings } from "@/shared/hooks/useLspSettings.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { LspPackageControls } from "./LspPackageControls.js";
@@ -56,7 +59,21 @@ export function LspServerTabPanel({
   settings: Settings;
 }) {
   const { intl } = useLCodeIntl();
+  const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
+  const {
+    snapshot,
+    dependencyStatus,
+    pending,
+    supportsAutoFetch,
+    setAutoFetch,
+    retryDependencies,
+  } = settings;
+  const mavenMissing =
+    snapshot?.mavenDependenciesMissing === true &&
+    dependencyStatus !== "checking" &&
+    dependencyStatus !== "fetching" &&
+    dependencyStatus !== "ready";
   if (!servers) {
     return (
       <SettingsNotice tone="destructive" role="alert">
@@ -118,6 +135,52 @@ export function LspServerTabPanel({
                 </div>
                 {optional ? (
                   <LspPackageControls id={id} server={server} settings={settings} />
+                ) : null}
+                {id === "jdtls" && mavenMissing && !server.switchedOff && status === "available" ? (
+                  <div
+                    data-testid="lsp-maven-missing-notice"
+                    role="status"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-surface/60 px-3 py-2 text-ui-sm text-foreground-subtle"
+                  >
+                    <span className="min-w-0 flex-1">
+                      {message(
+                        snapshot?.autoFetchDependencies
+                          ? "mavenDependenciesMissingWhenAutoFetchOn"
+                          : "mavenDependenciesMissing",
+                      )}
+                    </span>
+                    {!snapshot?.autoFetchDependencies && supportsAutoFetch ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        className="max-w-full whitespace-normal"
+                        onClick={() =>
+                          setAutoFetch(true, () =>
+                            confirm({
+                              title: message("autoFetchTitle"),
+                              description: message("autoFetchWarning"),
+                              confirmLabel: message("enableAutoFetch"),
+                              showKeyboardHints: false,
+                            }),
+                          )
+                        }
+                      >
+                        {message("enableMavenAutoFetch")}
+                      </Button>
+                    ) : dependencyStatus === "failed" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        className="max-w-full whitespace-normal"
+                        onClick={retryDependencies}
+                      >
+                        <RotateCw className="size-3.5" aria-hidden="true" />
+                        {message("retryDependencies")}
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
               </li>
             );

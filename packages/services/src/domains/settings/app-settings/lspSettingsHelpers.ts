@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -77,4 +77,90 @@ export function serverRevision(config: UserLspConfig) {
 
 export function automaticRust(config: UserLspConfig) {
   return config.enabled && !config.servers && !config.disabledServers?.includes("rust-analyzer");
+}
+
+export function automaticJava(config: UserLspConfig) {
+  return config.enabled && !config.servers && !config.disabledServers?.includes("jdtls");
+}
+
+export async function canonicalDirectory(workspacePath: string) {
+  const root = await realpath(workspacePath);
+  if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace directory");
+  return root;
+}
+
+export async function resolveTrustedRootKeySet(
+  trustedRoots: readonly string[],
+  candidateRoots: ReadonlyArray<string | undefined>,
+) {
+  const trustedKeys = new Set(trustedRoots.map(pathKey));
+  if (candidateRoots.some((root) => root && !trustedKeys.has(pathKey(root)))) {
+    // 每批只解析一次授权别名，不能按项目数重复遍历整个授权表。
+    await Promise.all(
+      trustedRoots.map(async (entry) => {
+        const canonical = await realpath(entry).catch(() => undefined);
+        if (canonical) trustedKeys.add(pathKey(canonical));
+      }),
+    );
+  }
+  return trustedKeys;
+}
+
+export function normalizeLiveServersByRoot(entries?: Iterable<[string, string[]]>) {
+  const serversByKey = new Map<string, string[]>();
+  for (const [liveRoot, ids] of entries ?? []) {
+    const normalized = pathKey(liveRoot);
+    const existing = serversByKey.get(normalized);
+    serversByKey.set(normalized, existing ? [...new Set([...existing, ...ids])].sort() : ids);
+  }
+  return serversByKey;
+}
+
+export function buildDependencyTarget(params: {
+  workspacePath: string;
+  root: string;
+  path: string;
+  currentConfigPath: () => string;
+  getSettings: () => Promise<AppSettings>;
+  autoFetchEnabled: (doc: Record<string, unknown>) => boolean;
+  isJavaRuntimeReady: (packsRoot: string, root: string) => Promise<boolean>;
+}) {
+  const { workspacePath, root, path } = params;
+  const canonicalRootKey = pathKey(root);
+  const packsRoot = resolve(path, "../..", "language-servers");
+  return {
+    path,
+    packsRoot,
+    root,
+    workspaceKeys: [pathKey(workspacePath), canonicalRootKey],
+    async allowed(document: Record<string, unknown>) {
+      if (!params.autoFetchEnabled(document) || params.currentConfigPath() !== path) return false;
+      const config = readLsp(document);
+      const rust = automaticRust(config);
+      const java = automaticJava(config) && (await params.isJavaRuntimeReady(packsRoot, root));
+      if (!rust && !java) return false;
+      if (!(await matchingRoots(config.trustedRoots, root)).includes(true)) return false;
+      const canonical = await realpath(root).catch(() => undefined);
+      if (!canonical || pathKey(canonical) !== canonicalRootKey) return false;
+      if (
+        !(await stat(canonical).then(
+          (info) => info.isDirectory(),
+          () => false,
+        ))
+      ) {
+        return false;
+      }
+      const known = localWorkspaceKeys(await params.getSettings());
+      if (known.has(canonicalRootKey)) return { rust, java };
+      if (known.has(pathKey(workspacePath))) {
+        const resolved = await realpath(workspacePath).catch(() => undefined);
+        if (resolved && pathKey(resolved) === canonicalRootKey) return { rust, java };
+      }
+      for (const entry of known) {
+        const resolved = await realpath(entry).catch(() => undefined);
+        if (resolved && pathKey(resolved) === canonicalRootKey) return { rust, java };
+      }
+      return false;
+    },
+  };
 }

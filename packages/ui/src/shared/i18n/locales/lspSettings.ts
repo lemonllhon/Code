@@ -68,16 +68,22 @@ export const lspZhCN = {
   "settings.lsp.missingSdk": "未检测到",
   "settings.lsp.autoFetchDependencies": "自动获取项目依赖",
   "settings.lsp.autoFetchScope":
-    "仅限本机已授权的 Rust 工作区。优先检查本机缓存，缺少依赖时可能联网。",
+    "仅限本机已授权的 Rust 与 Java（Maven）工作区。优先检查本机缓存，缺少依赖时可能联网。",
   "settings.lsp.autoFetchUnsupported": "当前 Host 不支持此设置，请更新后刷新。",
   "settings.lsp.autoFetchTitle": "开启自动获取项目依赖？",
   "settings.lsp.autoFetchWarning":
     "仅限本机已授权项目。离线检查失败时可能联网下载依赖，无需在会话中确认。",
   "settings.lsp.enableAutoFetch": "开启",
+  "settings.lsp.mavenDependenciesMissing":
+    "检测到当前工作区缺少本地 Maven 依赖缓存，当前仅分析项目内源码；开启自动获取项目依赖后可拉取第三方依赖并自动重建索引。",
+  "settings.lsp.mavenDependenciesMissingWhenAutoFetchOn":
+    "检测到当前工作区仍有未缓存的 Maven 依赖，当前仅分析项目内源码。",
+  "settings.lsp.enableMavenAutoFetch": "开启依赖获取",
   "settings.lsp.dependencies.checking": "正在离线检查依赖…",
   "settings.lsp.dependencies.fetching": "正在获取项目依赖…",
   "settings.lsp.dependencies.ready": "项目依赖已就绪。",
-  "settings.lsp.dependencies.failed": "获取项目依赖失败。请检查 Cargo、Cargo.lock 和网络连接。",
+  "settings.lsp.dependencies.failed":
+    "获取项目依赖失败。请检查 Cargo / Maven 配置、锁文件与网络连接。",
   "settings.lsp.retryDependencies": "重试获取",
   "settings.lsp.install": "一键安装",
   "settings.lsp.dependency": "安装依赖",
@@ -197,17 +203,22 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.missingSdk": "Not detected",
   "settings.lsp.autoFetchDependencies": "Automatically fetch project dependencies",
   "settings.lsp.autoFetchScope":
-    "Only for authorized Rust workspaces on this device. Missing dependencies may require network access.",
+    "Only for authorized Rust and Java (Maven) workspaces on this device. Missing dependencies may require network access.",
   "settings.lsp.autoFetchUnsupported": "Update the local Host and refresh to use this setting.",
   "settings.lsp.autoFetchTitle": "Automatically fetch project dependencies?",
   "settings.lsp.autoFetchWarning":
     "Only for authorized projects on this device. If the offline check fails, dependencies may be downloaded without confirmation in chat.",
   "settings.lsp.enableAutoFetch": "Enable",
+  "settings.lsp.mavenDependenciesMissing":
+    "Local Maven dependencies are missing for this workspace (analyzing project sources only). Enable automatic dependency fetch to download third-party JARs and rebuild the index.",
+  "settings.lsp.mavenDependenciesMissingWhenAutoFetchOn":
+    "Some Maven dependencies are still uncached for this workspace (analyzing project sources only).",
+  "settings.lsp.enableMavenAutoFetch": "Enable dependency fetch",
   "settings.lsp.dependencies.checking": "Checking dependencies offline…",
   "settings.lsp.dependencies.fetching": "Fetching dependencies…",
   "settings.lsp.dependencies.ready": "Dependencies ready.",
   "settings.lsp.dependencies.failed":
-    "Could not fetch dependencies. Check Cargo, Cargo.lock and your network connection.",
+    "Could not fetch dependencies. Check Cargo or Maven configuration, lockfiles, and your network connection.",
   "settings.lsp.retryDependencies": "Retry fetch",
   "settings.lsp.install": "Install package",
   "settings.lsp.dependency": "Install dependency",

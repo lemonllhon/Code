@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { Emitter, type Event } from "@lcode/rpc";
 import {
@@ -21,6 +20,7 @@ import {
 import type { ISettingService } from "./setting.js";
 import { prepareCargo } from "./lspCargo.js";
 import { autoFetch, createLspDependencies } from "./lspDependencies.js";
+import { hasJavaLspRuntime, inspectMavenWorkspaceMissingDeps, prepareMaven } from "./lspMaven.js";
 import {
   installLspPackage,
   managedPack,
@@ -28,11 +28,16 @@ import {
   type PackageInstaller,
 } from "./lspPackages.js";
 import {
+  automaticJava,
   automaticRust,
+  buildDependencyTarget,
+  canonicalDirectory,
   localWorkspaceKeys,
   matchingRoots,
+  normalizeLiveServersByRoot,
   pathKey,
   readLsp,
+  resolveTrustedRootKeySet,
   serverRevision,
   userLspConfigSchema,
 } from "./lspSettingsHelpers.js";
@@ -60,12 +65,14 @@ export function createLspSettings(
     notifyConfigChanged?(): void;
     onDidChange: Event<void>;
   },
+  prepareMavenRunner: typeof prepareMaven = prepareMaven,
 ): SettingsMethods {
   const changed = new Emitter<void>();
   const dependencies = createLspDependencies(
     prepare,
     () => changed.fire(),
     () => connections?.notifyConfigChanged?.(),
+    prepareMavenRunner,
   );
   const subscription = connections?.onDidChange(() => changed.fire());
   async function localRoot(workspacePath: string, known?: ReadonlySet<string>) {
@@ -77,47 +84,18 @@ export function createLspSettings(
     return canonicalDirectory(workspacePath);
   }
 
-  async function canonicalDirectory(workspacePath: string) {
-    const root = await realpath(workspacePath);
-    if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace directory");
-    return root;
-  }
-
-  function dependencyTarget(workspacePath: string, root: string, path: string) {
-    const canonicalRootKey = pathKey(root);
-    return {
-      path,
+  const isJavaRuntimeReady = async (packsRoot: string, root: string) =>
+    prepareMavenRunner !== prepareMaven || (await hasJavaLspRuntime(packsRoot, root));
+  const dependencyTarget = (workspacePath: string, root: string, path: string) =>
+    buildDependencyTarget({
+      workspacePath,
       root,
-      workspaceKeys: [pathKey(workspacePath), canonicalRootKey],
-      async allowed(document: Record<string, unknown>) {
-        if (!autoFetch(document) || getUserCliConfigPath() !== path) return false;
-        const config = readLsp(document);
-        if (!automaticRust(config)) return false;
-        if (!(await matchingRoots(config.trustedRoots, root)).includes(true)) return false;
-        const canonical = await realpath(root).catch(() => undefined);
-        if (!canonical || pathKey(canonical) !== canonicalRootKey) return false;
-        if (
-          !(await stat(canonical).then(
-            (info) => info.isDirectory(),
-            () => false,
-          ))
-        ) {
-          return false;
-        }
-        const known = localWorkspaceKeys(await getSettings());
-        if (known.has(canonicalRootKey)) return true;
-        if (known.has(pathKey(workspacePath))) {
-          const resolved = await realpath(workspacePath).catch(() => undefined);
-          if (resolved && pathKey(resolved) === canonicalRootKey) return true;
-        }
-        for (const entry of known) {
-          const resolved = await realpath(entry).catch(() => undefined);
-          if (resolved && pathKey(resolved) === canonicalRootKey) return true;
-        }
-        return false;
-      },
-    };
-  }
+      path,
+      currentConfigPath: getUserCliConfigPath,
+      getSettings,
+      autoFetchEnabled: autoFetch,
+      isJavaRuntimeReady,
+    });
 
   const inspectFlights = new Map<string, Promise<unknown>>();
   let inspectGeneration = 0;
@@ -160,24 +138,10 @@ export function createLspSettings(
       const document = await readConfigDocument(path);
       const config = readLsp(document);
       const autoFetchEnabled = autoFetch(document);
-      const trustedKeys = new Set(config.trustedRoots.map(pathKey));
-      if (roots.some((root) => root && !trustedKeys.has(pathKey(root)))) {
-        // 每批只解析一次授权别名，不能按项目数重复遍历整个授权表。
-        await Promise.all(
-          config.trustedRoots.map(async (entry) => {
-            const canonical = await realpath(entry).catch(() => undefined);
-            if (canonical) trustedKeys.add(pathKey(canonical));
-          }),
-        );
-      }
+      const trustedKeys = await resolveTrustedRootKeySet(config.trustedRoots, roots);
       if (path !== getUserCliConfigPath()) throw new Error("Profile changed");
       const live = new Set(connections?.roots().map(pathKey));
-      const serversByKey = new Map<string, string[]>();
-      for (const [liveRoot, ids] of connections?.serversByRoot?.() ?? []) {
-        const normalized = pathKey(liveRoot);
-        const existing = serversByKey.get(normalized);
-        serversByKey.set(normalized, existing ? [...new Set([...existing, ...ids])].sort() : ids);
-      }
+      const serversByKey = normalizeLiveServersByRoot(connections?.serversByRoot?.());
       return workspacePaths.map((workspacePath, index) => {
         const root = roots[index];
         if (!root) return { workspacePath };
@@ -186,7 +150,7 @@ export function createLspSettings(
         const running = config.enabled && trusted && live.has(key);
         const activeServers = running ? serversByKey.get(key) : undefined;
         const dependencyStatus =
-          autoFetchEnabled && trusted && automaticRust(config)
+          autoFetchEnabled && trusted && (automaticRust(config) || automaticJava(config))
             ? dependencies.status(path, root)
             : undefined;
         return {
@@ -252,14 +216,23 @@ export function createLspSettings(
           : null;
       const autoFetchDependencies = autoFetch(document);
       const dependencyStatus =
-        autoFetchDependencies && trusted && automaticRust(config)
+        autoFetchDependencies && trusted && (automaticRust(config) || automaticJava(config))
           ? dependencies.status(path, root)
           : undefined;
+      const jdtlsReady = Boolean(
+        trusted &&
+        automaticJava(config) &&
+        servers?.some((s) => s.id === "jdtls" && s.status === "available"),
+      );
+      const mavenDependenciesMissing = jdtlsReady
+        ? await inspectMavenWorkspaceMissingDeps(root).catch(() => false)
+        : false;
       return {
         root,
         trusted,
         autoFetchDependencies,
         ...(dependencyStatus ? { dependencyStatus } : {}),
+        ...(mavenDependenciesMissing ? { mavenDependenciesMissing: true } : {}),
         enabled: config.enabled,
         source,
         ...(source === "explicit" ? { revision: serverRevision(config) } : {}),
@@ -296,17 +269,32 @@ export function createLspSettings(
           throw new Error("Invalid archive directory");
         await checkRoot();
         if (readLsp(await readConfigDocument(path)).servers) return "conflict";
-        return install(resolve(path, "../..", "language-servers"), change, async (apply) => {
-          const written = await updateConfigDocument(path, async (current) => {
-            await checkRoot();
-            if (readLsp(current).servers) return;
-            await apply();
-            return { ...current, lspReloadToken: randomUUID() };
-          });
-          if (!written) return "conflict";
-          invalidateInspectFlights();
-          connections?.notifyConfigChanged?.();
-        });
+        const pkgResult = await install(
+          resolve(path, "../..", "language-servers"),
+          change,
+          async (apply) => {
+            const written = await updateConfigDocument(path, async (current) => {
+              await checkRoot();
+              if (readLsp(current).servers) return;
+              await apply();
+              return { ...current, lspReloadToken: randomUUID() };
+            });
+            if (!written) return "conflict";
+            invalidateInspectFlights();
+            connections?.notifyConfigChanged?.();
+          },
+        );
+        if (!pkgResult && change.id === "jdtls") {
+          const postDoc = await readConfigDocument(path).catch(() => undefined);
+          if (postDoc && autoFetch(postDoc)) {
+            await dependencies.schedule(
+              dependencyTarget(workspacePath, root, path),
+              false,
+              dependencies.currentCancelSeq(),
+            );
+          }
+        }
+        return pkgResult;
       }
       let conflict = false;
       let scheduleSeq = dependencies.currentCancelSeq();
@@ -362,9 +350,20 @@ export function createLspSettings(
         if (kind === "enabled" || kind === "trusted") changed.fire();
         if (kind !== "autoFetchDependencies") connections?.notifyConfigChanged?.();
       }
-      if (kind === "reload" || (kind === "server" && change.id !== "rust-analyzer")) return;
+      if (
+        kind === "reload" ||
+        (kind === "server" && change.id !== "rust-analyzer" && change.id !== "jdtls")
+      )
+        return;
       if (kind !== "restore" && !change.value) {
         dependencies.cancel(path, kind === "trusted" ? root : undefined);
+        if (kind === "server" && written) {
+          await dependencies.schedule(
+            dependencyTarget(workspacePath, root, path),
+            false,
+            dependencies.currentCancelSeq(),
+          );
+        }
       } else if (written) {
         await dependencies.schedule(
           dependencyTarget(workspacePath, root, path),

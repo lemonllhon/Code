@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { envVariable, requireNonEmptyFile } from "./optional-runtime.js";
 import {
   canImportMavenOffline,
-  prepareSyntheticEclipseWorkspace,
+  inspectJavaExternalDependencies,
+  inspectSyntheticEclipseWorkspace,
   resolveEffectiveMavenRepo,
+  writeSyntheticEclipseWorkspace,
 } from "./java-eclipse-fallback.js";
 
 const EIGHT_GIB = 8 * 1024 * 1024 * 1024;
@@ -184,17 +186,45 @@ export function buildJavaServerSettings(
   };
 }
 
+async function pruneStaleJavaCacheSiblings(
+  cacheRoot: string,
+  rootPrefix: string,
+  legacyName: string,
+  keepName: string,
+): Promise<void> {
+  const entries = await readdir(cacheRoot, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === keepName) continue;
+    if (!entry.name.startsWith(`${rootPrefix}-`) && entry.name !== legacyName) continue;
+    const siblingDir = join(cacheRoot, entry.name);
+    const siblingDataKey = normalizeKey(join(siblingDir, "data"));
+    if (activeJavaDataDirs.has(siblingDataKey)) continue;
+    const lockPath = join(siblingDir, ".lcode.lock");
+    const locked = await readFile(lockPath, "utf8")
+      .then((raw) => isProcessAlive((JSON.parse(raw) as { pid?: unknown })?.pid))
+      .catch(() => false);
+    if (!locked) {
+      await rm(siblingDir, { recursive: true, force: true, maxRetries: 2 }).catch(() => undefined);
+    }
+  }
+}
+
 async function acquirePersistentJavaDataDir(
   cacheRoot: string,
   serverRoot: string,
   configDir: string,
+  modeTag: string,
 ): Promise<{ entryDir: string; dataDir: string; release: () => Promise<void> } | undefined> {
   const canonicalRoot = await realpath(serverRoot).catch(() => resolve(serverRoot));
-  const hash = createHash("sha256")
+  const fullHash = createHash("sha256")
     .update(JSON.stringify([normalizeKey(canonicalRoot), normalizeKey(configDir)]))
-    .digest("hex")
-    .slice(0, 24);
-  const entryDir = join(cacheRoot, hash);
+    .digest("hex");
+  // 修复依据：按导入模式（m2e 与 synthetic:<jarSignature>）严格分区 -data 缓存目录，
+  // 并在切换模式后清理已解锁的旧合成工程缓存，确保 Maven 依赖下载完成后自动触发原生 m2e 完整重导入。
+  const rootPrefix = fullHash.slice(0, 16);
+  const legacyName = fullHash.slice(0, 24);
+  const entryName = `${rootPrefix}-${modeTag}`;
+  const entryDir = join(cacheRoot, entryName);
   const dataDir = join(entryDir, "data");
   const lockKey = normalizeKey(dataDir);
   if (activeJavaDataDirs.has(lockKey)) return undefined;
@@ -205,6 +235,7 @@ async function acquirePersistentJavaDataDir(
 
   try {
     await mkdir(entryDir, { recursive: true });
+    await pruneStaleJavaCacheSiblings(cacheRoot, rootPrefix, legacyName, entryName);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await writeFile(lockPath, payload, { flag: "wx" });
@@ -251,11 +282,7 @@ export async function prepareJavaLaunch(params: {
 }) {
   const cwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
   const cacheRoot = join(params.packsRoot, "java", ".cache");
-  const persistent = await acquirePersistentJavaDataDir(
-    cacheRoot,
-    params.serverRoot,
-    params.configDir,
-  );
+  let persistent: Awaited<ReturnType<typeof acquirePersistentJavaDataDir>>;
   let cleaned = false;
   const cleanup = async () => {
     if (cleaned) return;
@@ -270,20 +297,40 @@ export async function prepareJavaLaunch(params: {
     const maven = await discoverJavaMavenSettings(params.env, cwd);
     const localRepoDir = await resolveEffectiveMavenRepo(maven, realHome);
     const useMavenImporter = await canImportMavenOffline(params.serverRoot, localRepoDir);
-    const synthetic = useMavenImporter
+    const inspectedSynthetic = useMavenImporter
       ? undefined
-      : await prepareSyntheticEclipseWorkspace({
+      : await inspectSyntheticEclipseWorkspace({
           serverRoot: params.serverRoot,
-          projectDir: persistent ? join(persistent.entryDir, "project") : join(cwd, "project"),
           localRepoDir,
         });
+    const m2eDeps = useMavenImporter
+      ? await inspectJavaExternalDependencies(params.serverRoot, localRepoDir)
+      : undefined;
+    const modeTag = useMavenImporter
+      ? "m2e"
+      : `syn-${inspectedSynthetic?.jarSignature ?? "plain"}`;
+    persistent = await acquirePersistentJavaDataDir(
+      cacheRoot,
+      params.serverRoot,
+      params.configDir,
+      modeTag,
+    );
+    const synthetic = inspectedSynthetic
+      ? await writeSyntheticEclipseWorkspace(
+          persistent ? join(persistent.entryDir, "project") : join(cwd, "project"),
+          inspectedSynthetic,
+        )
+      : undefined;
+    const workspaceIncomplete = Boolean(
+      synthetic?.hasMissingExternalDeps || m2eDeps?.hasMissingExternalDeps,
+    );
     const settings = buildJavaServerSettings(maven, useMavenImporter);
     const maxHeap = (params.totalMemoryBytes ?? totalmem()) >= EIGHT_GIB ? "-Xmx2G" : "-Xmx1024m";
     const dataDir = persistent?.dataDir ?? join(cwd, "data");
     return {
       cwd,
       ...(synthetic ? { workspaceFolderRoot: synthetic.projectDir } : {}),
-      ...(synthetic?.hasMissingExternalDeps ? { workspaceIncomplete: true } : {}),
+      ...(workspaceIncomplete ? { workspaceIncomplete: true } : {}),
       settings,
       initializationOptions: {
         settings,

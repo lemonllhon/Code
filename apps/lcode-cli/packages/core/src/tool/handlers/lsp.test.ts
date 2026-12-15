@@ -108,6 +108,8 @@ test("Rust partials advise same-member verification even when only a batch item 
     const output = String(lspToolEntry.formatModelContent!(value));
     const result = JSON.parse(output);
     assert.match(result.guidance, /incomplete/i);
+    assert.match(result.guidance, /uncached external dependencies.*Maven/i);
+    assert.match(result.guidance, /do not fetch dependencies or ask for download approval/i);
     assert.match(result.guidance, /Grep and Read/);
     assert.ok(output.length <= 16000 && Buffer.byteLength(output) <= 20480);
   }

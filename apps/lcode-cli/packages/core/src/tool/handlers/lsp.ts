@@ -336,7 +336,7 @@ function formatLspResult(output: unknown): string {
     return JSON.stringify(fitResults(value, modelBytes, 16000));
   const guidance = rustIncomplete
     ? "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning."
-    : "Workspace analysis or background indexing for this language server is incomplete. Positive hits are usable, but empty or partial results do not prove absence. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.";
+    : "Workspace analysis or external dependencies for this language server are incomplete. Positive hits are usable, but empty or partial results do not prove absence, and unresolved import/type diagnostics may come from uncached external dependencies (such as Maven or NuGet packages) rather than project code defects. Project dependency downloads are managed in settings—do not fetch dependencies or ask for download approval in chat. Use Grep and Read on the same project member to verify callers, implementations, and references before deleting or changing signatures.";
   const reserve = JSON.stringify({ guidance }).length;
   return JSON.stringify({ ...fitResults(value, modelBytes - reserve, 16000 - reserve), guidance });
 }

@@ -1,10 +1,11 @@
 import type { LspSettingsSnapshot } from "@lcode/shared";
 import { readConfigDocument } from "#src/domains/extensions/remote-sync/configDocument.js";
 import type { prepareCargo } from "./lspCargo.js";
+import { prepareMaven } from "./lspMaven.js";
 import {
-  checkCargoProjects,
-  scanCargoProjects,
-  type CargoProjectSnapshot,
+  checkDependencyProjects,
+  scanDependencyProjects,
+  type DependencyProjectSnapshot,
   type DependencyTarget,
 } from "./lspDependencyRunner.js";
 import { pathKey } from "./lspSettingsHelpers.js";
@@ -35,6 +36,7 @@ export function createLspDependencies(
   prepare: typeof prepareCargo,
   onStatusChange?: () => void,
   onReloadPublished?: () => void,
+  prepareMavenFn: typeof prepareMaven = prepareMaven,
 ) {
   const jobs = new Map<string, Job>();
   // 1:1 反向索引：(configPathKey, workspaceKey) -> jobId；目录联接改向时自动驱逐旧根别名，防止错伤无关就绪项目。
@@ -104,7 +106,7 @@ export function createLspDependencies(
     id: string,
     job: Job,
     initialTarget: DependencyTarget,
-    initialProjects: CargoProjectSnapshot[],
+    initialProjects: DependencyProjectSnapshot[],
     initialIncomplete: boolean,
     initialSeq: number,
   ) {
@@ -113,11 +115,12 @@ export function createLspDependencies(
       let activeSeq = initialSeq;
       const ok =
         initialProjects.length > 0 &&
-        (await checkCargoProjects(
+        (await checkDependencyProjects(
           initialTarget,
           job,
           initialProjects,
           prepare,
+          prepareMavenFn,
           onStatusChange,
           onReloadPublished,
         ).catch(() => false));
@@ -130,8 +133,9 @@ export function createLspDependencies(
         activeSeq = Math.max(activeSeq, next.startedAt);
         if (!isSeqValid(activeSeq, job.path, job.root)) return;
         let scan;
+        let eligible;
         try {
-          const eligible = await next.target.allowed(await readConfigDocument(job.path));
+          eligible = await next.target.allowed(await readConfigDocument(job.path));
           if (job.controller.signal.aborted || jobs.get(id) !== job) return;
           if (!eligible) {
             // 等待资格时可能又受理了激活；旧否决只对本轮有效，下一轮必须重新核验。
@@ -140,7 +144,7 @@ export function createLspDependencies(
             return;
           }
           bindAliases(job.path, job.root, next.target.workspaceKeys);
-          scan = await scanCargoProjects(job.root, job.controller.signal);
+          scan = await scanDependencyProjects(job.root, eligible, job.controller.signal);
         } catch {
           if (job.controller.signal.aborted || jobs.get(id) !== job) return;
           // 复查等待期间可能又受理了新激活。直接退出会把它留在已结算的任务里；
@@ -156,18 +160,19 @@ export function createLspDependencies(
           if (deleteJob(id, job)) onStatusChange?.();
           return;
         }
-        const revision = incomplete ? "" : JSON.stringify(projects);
+        const revision = incomplete ? "" : JSON.stringify([eligible, projects]);
         if (!next.retry && !incomplete && job.revision === revision) continue;
         job.revision = revision;
         job.status = "checking";
         onStatusChange?.();
         const recheckOk =
           projects.length > 0 &&
-          (await checkCargoProjects(
+          (await checkDependencyProjects(
             next.target,
             job,
             projects,
             prepare,
+            prepareMavenFn,
             onStatusChange,
             onReloadPublished,
           ).catch(() => false));
@@ -239,16 +244,16 @@ export function createLspDependencies(
             return false;
           }
           bindAliases(path, root, activeTarget.workspaceKeys);
-          const scan = await scanCargoProjects(root, job.controller.signal);
+          const scan = await scanDependencyProjects(root, eligible, job.controller.signal);
           if (!current()) return false;
-          // 扫描途中若又收到激活/调度通知，必须在删除/复用/启动前立刻重扫以捕获新建的 Cargo.lock。
+          // 扫描途中若又收到激活/调度通知，必须在删除/复用/启动前立刻重扫以捕获新建的 Cargo.lock 或 pom.xml。
           if (job.pendingRecheck) continue;
           const { projects, incomplete } = scan;
           if (!projects.length && !incomplete) {
             if (deleteJob(id, job) && job.status) onStatusChange?.();
             return true;
           }
-          const revision = incomplete ? "" : JSON.stringify(projects);
+          const revision = incomplete ? "" : JSON.stringify([eligible, projects]);
           if (!activeRetry && !incomplete && job.revision === revision && job.status) {
             job.phase = "settled";
             return true;

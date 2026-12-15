@@ -86,6 +86,7 @@ export const lspStatusSchema = z.strictObject({
 export const lspSettingsSnapshotSchema = lspStatusSchema.extend({
   autoFetchDependencies: z.boolean().optional(),
   dependencyStatus: z.enum(["checking", "fetching", "ready", "failed"]).optional(),
+  mavenDependenciesMissing: z.boolean().optional(),
   revision: revision.optional(),
   servers: lspStatusSchema.shape.servers.nullable(),
 });

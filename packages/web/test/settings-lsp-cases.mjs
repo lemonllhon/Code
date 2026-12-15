@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { runLspMavenMissingCases } from "./settings-lsp-maven.mjs";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 export async function runLspSettingsCases(t) {
@@ -14,10 +15,7 @@ export async function runLspSettingsCases(t) {
     const query = `lsp&lang=${english ? "en" : "zh"}&theme=${english ? "zai-light" : "zai-dark"}&${flags}`;
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/settings-entry.html?${query}`);
     await page.getByTestId("task-settings-button").click();
-    const entry = page.getByRole("button", {
-      name: english ? "Language servers" : "语言服务器",
-      exact: true,
-    });
+    const entry = button(page, english ? "Language servers" : "语言服务器");
     await entry.click();
     assert.equal(await entry.getAttribute("aria-current"), "page");
     return page.getByTestId("lsp-settings");
@@ -395,5 +393,6 @@ export async function runLspSettingsCases(t) {
     assert.equal(await panel.getByRole("button").count(), 0);
     assert.equal(await updates(panel), 0);
   }
+  await runLspMavenMissingCases({ open, tab, row, button, confirm, checkWidth, lastDependency });
   assert.deepEqual(errors, [], diagnostics());
 }

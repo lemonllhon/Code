@@ -22,6 +22,7 @@ import {
   type LocalLspProjectGroup,
 } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { LspDependencySettings } from "./LspDependencySettings.js";
 import { LspMemberSettings } from "./LspMemberSettings.js";
 import { LspProjectsOverview } from "./LspProjectsOverview.js";
 import {
@@ -290,7 +291,7 @@ function LocalLanguageServers({
           </TabsContent>
           <TabsContent value="runtime" className="min-w-0 space-y-4">
             <SettingsGroupCard>
-              <DependencySettings settings={settings} />
+              <LspDependencySettings settings={settings} />
               <SettingsRow
                 label={message("reloadTitle")}
                 description={message("reloadScope")}
@@ -306,61 +307,5 @@ function LocalLanguageServers({
         </SettingsSegmentedTabs>
       )}
     </div>
-  );
-}
-
-function DependencySettings({ settings }: { settings: Settings }) {
-  const { intl } = useLCodeIntl();
-  const confirm = useConfirmDialog();
-  const {
-    pending,
-    snapshot,
-    supportsAutoFetch,
-    dependencyStatus,
-    setAutoFetch,
-    retryDependencies,
-  } = settings;
-  const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
-  const failed = dependencyStatus === "failed";
-  return (
-    <SettingsRow
-      label={message("autoFetchDependencies")}
-      description={message(supportsAutoFetch ? "autoFetchScope" : "autoFetchUnsupported")}
-      control={
-        <Switch
-          aria-label={message("autoFetchDependencies")}
-          checked={snapshot?.autoFetchDependencies === true}
-          disabled={pending || !supportsAutoFetch}
-          onCheckedChange={(value) =>
-            setAutoFetch(value, () =>
-              confirm({
-                title: message("autoFetchTitle"),
-                description: message("autoFetchWarning"),
-                confirmLabel: message("enableAutoFetch"),
-                showKeyboardHints: false,
-              }),
-            )
-          }
-        />
-      }
-      detail={
-        dependencyStatus ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-ui-sm">
-            <p
-              role={failed ? "alert" : "status"}
-              className={failed ? "text-destructive" : "text-foreground-subtle"}
-            >
-              {message("workspace")} · {message(`dependencies.${dependencyStatus}`)}
-            </p>
-            {failed ? (
-              <Button variant="outline" size="sm" disabled={pending} onClick={retryDependencies}>
-                <RotateCw className="size-3.5" aria-hidden="true" />
-                {message("retryDependencies")}
-              </Button>
-            ) : null}
-          </div>
-        ) : null
-      }
-    />
   );
 }

@@ -231,10 +231,10 @@ export async function executeOpenedQuery(
     const javaNonProject = Boolean(
       operation !== "documentSymbol" && connection.isJavaNonProjectUri?.(uri),
     );
+    // 修复依据：当合成工程存在未落盘的外部父 POM 或依赖 JAR 时，非空 diagnostics / hover / 跳转同样缺少第三方类型事实，
+    // 除纯单文件语法树 documentSymbol 外均须标为 partial + workspace_incomplete，避免把缺依赖连锁报错误判为项目代码缺陷。
     const preparedIncomplete = Boolean(
-      connection.preparedWorkspaceIncomplete &&
-        operation !== "documentSymbol" &&
-        (CROSS_FILE_COMPLETENESS_OPS.has(operation) || result.status === "empty"),
+      connection.preparedWorkspaceIncomplete && operation !== "documentSymbol",
     );
     const javaIncomplete =
       (javaNotReady && (operation !== "documentSymbol" || result.status === "empty")) ||

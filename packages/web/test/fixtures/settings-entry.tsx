@@ -34,8 +34,12 @@ if (lsp) {
   let explicit = params.has("explicit");
   let revision = "a".repeat(64);
   const switchedOff = new Set<string>();
-  const installed = new Set<LspOptionalId>();
-  const sdk = new Map<LspOptionalId, string>([["csharp-ls", "10.0.405"]]);
+  const installed = new Set<LspOptionalId>(params.has("mavenMissing") ? ["jdtls"] : []);
+  const sdk = new Map<LspOptionalId, string>([
+    ["csharp-ls", "10.0.405"],
+    ...(params.has("mavenMissing") ? ([["jdtls", "21.0.13"]] as const) : []),
+  ]);
+  let mavenMissing = params.has("mavenMissing");
   const managedSdks = new Set<LspOptionalId>();
   const builtIn =
     "typescript,react,vue,yaml,xml,basedpyright,phpantom,gopls,rust-analyzer,clangd".split(",");
@@ -208,10 +212,19 @@ if (lsp) {
       }
       livePrimaryDependencyStatus =
         dependencyStates.length > 1 ? dependencyStates.shift() : dependencyStates[0];
+      if (livePrimaryDependencyStatus === "ready") mavenMissing = false;
+      const showMavenMissing =
+        mavenMissing &&
+        enabled &&
+        trusted &&
+        !switchedOff.has("jdtls") &&
+        installed.has("jdtls") &&
+        sdk.has("jdtls");
       return {
         ...base,
         source: "automatic",
         dependencyStatus: livePrimaryDependencyStatus,
+        ...(showMavenMissing ? { mavenDependenciesMissing: true } : {}),
         servers: [
           ...builtIn.map((id) =>
             status(
