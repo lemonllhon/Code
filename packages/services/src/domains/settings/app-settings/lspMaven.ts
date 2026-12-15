@@ -25,6 +25,7 @@ import {
   resolveSystemMavenLauncher,
   type MavenClassworldsLauncher,
 } from "./lspMavenRuntime.js";
+import { prepareSafeMavenInputs } from "./lspMavenSafety.js";
 
 export { hasJavaLspRuntime, inspectMavenWorkspaceMissingDeps, inspectMavenWorkspaceStatus };
 
@@ -317,6 +318,7 @@ export async function prepareMaven(
     file: string,
     offline: boolean,
     runSignal?: AbortSignal,
+    launch: (spawn: () => Promise<MavenRunResult>) => Promise<MavenRunResult> = (spawn) => spawn(),
   ): Promise<MavenRunResult> => {
     if (runSignal?.aborted || !file || file.includes("\0")) return "aborted";
     if (offline) {
@@ -331,41 +333,46 @@ export async function prepareMaven(
     // macOS 下 tmpdir() 为 /var/folders 软链，经 realpath 对齐 /private/var/folders 以与 JVM user.dir 完全一致。
     const isolatedCwd = await realpath(rawTemp).catch(() => rawTemp);
     try {
-      const goOfflineArgs = [
-        ...(offline ? ["-o"] : []),
-        "-f",
+      // 不让 Maven 直接读取可变的工作区 POM；隔离失败不是离线缺包，不能转为联网重试。
+      const inputs = await prepareSafeMavenInputs(
+        root,
         file,
-        "-DexcludeReactor=true",
-        DEPENDENCY_PLUGIN_GO_OFFLINE,
-      ];
-      const primary = await spawnMavenProcess({
-        javaCommand: jdk.javaCommand,
-        launcher,
-        env,
-        localRepoDir: settings.localRepoDir,
-        userSettings: settings.userSettings,
-        globalSettings: settings.globalSettings,
         isolatedCwd,
-        mavenArgs: goOfflineArgs,
-        timeoutMs,
-        signal: runSignal,
-      });
-      if (primary !== "ok" || offline) return primary;
-      if (!(await hasCachedLifecyclePlugins(settings.localRepoDir))) {
-        for (const artifact of M2E_CORE_PLUGINS) {
-          if (runSignal?.aborted) return "aborted";
-          const pluginRes = await spawnMavenProcess({
+        settings.localRepoDir,
+        runSignal,
+      );
+      if (!inputs || runSignal?.aborted) return "aborted";
+      const run = (mavenArgs: string[]) =>
+        launch(() =>
+          spawnMavenProcess({
             javaCommand: jdk.javaCommand,
             launcher,
             env,
-            localRepoDir: settings.localRepoDir,
+            localRepoDir: inputs.localRepoDir,
             userSettings: settings.userSettings,
             globalSettings: settings.globalSettings,
             isolatedCwd,
-            mavenArgs: [`-Dartifact=${artifact}`, "-Dtransitive=true", DEPENDENCY_PLUGIN_GET],
+            mavenArgs,
             timeoutMs,
             signal: runSignal,
-          });
+          }),
+        );
+      const primary = await run([
+        ...(offline ? ["-o"] : []),
+        "-f",
+        inputs.file,
+        "-DexcludeReactor=true",
+        DEPENDENCY_PLUGIN_GO_OFFLINE,
+      ]);
+      if (primary !== "ok" || offline) return primary;
+      if (!(await hasCachedLifecyclePlugins(inputs.localRepoDir))) {
+        for (const artifact of M2E_CORE_PLUGINS) {
+          if (runSignal?.aborted) return "aborted";
+          const pluginRes = await run([
+            `-Dartifact=${artifact}`,
+            "-Dtransitive=true",
+            DEPENDENCY_PLUGIN_GET,
+          ]);
           if (pluginRes !== "ok") return pluginRes;
         }
       }

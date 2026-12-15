@@ -8,7 +8,12 @@ import {
   updateConfigDocument,
 } from "#src/domains/extensions/remote-sync/configDocument.js";
 import { cargoManifestPath, listCargoManifests, type prepareCargo } from "./lspCargo.js";
-import { listMavenManifests, mavenProjectVersion, type prepareMaven } from "./lspMaven.js";
+import {
+  listMavenManifests,
+  mavenProjectVersion,
+  type MavenRunResult,
+  type prepareMaven,
+} from "./lspMaven.js";
 import { pathKey } from "./lspSettingsHelpers.js";
 
 export type DependencyAllowance = {
@@ -131,23 +136,35 @@ export async function checkDependencyProjects(
     }
 
     const start = async (project: DependencyProjectSnapshot, offline: boolean) => {
-      const runner = project.kind === "cargo" ? runCargo : runMaven;
-      if (!runner) return "failed" as const;
-      // 只在配置锁内完成复核和启动。等待子进程时必须允许用户关闭开关或撤权。
-      const started = await withFileLock(path, async () => {
-        if (
-          !(await kindAllowed(await readConfigDocument(path), project.kind)) ||
-          !(await current(project)) ||
-          signal.aborted
-        )
-          return undefined;
+      const approved = async () =>
+        (await kindAllowed(await readConfigDocument(path), project.kind)) &&
+        (await current(project)) &&
+        !signal.aborted;
+      const report = () => {
         job.status = offline ? "checking" : "fetching";
         onStatusChange?.();
-        return {
-          completion: runner(project.file, offline, signal).catch(() => "aborted" as const),
-        };
-      });
-      return started?.completion;
+      };
+      // 锁内只复核并同步启动，不能等待退出，否则关闭或撤权也会被阻塞。
+      const launch = async (spawn: () => Promise<MavenRunResult>) => {
+        const started = await withFileLock(path, async () => {
+          if (!(await approved())) return;
+          return { completion: spawn().catch(() => "aborted" as const) };
+        });
+        return started?.completion ?? "aborted";
+      };
+      if (project.kind === "cargo") {
+        if (!runCargo) return "failed" as const;
+        return launch(() => {
+          report();
+          return runCargo(project.file, offline, signal);
+        });
+      }
+      // Maven 在异步准备后可能连续启动多个进程。入口复核不能替代逐次准入，
+      // 且必须先释放入口锁，再让 runner 调用 launch，避免重入同一配置锁。
+      if (!runMaven) return "failed" as const;
+      if (!(await withFileLock(path, approved)) || signal.aborted) return "aborted" as const;
+      report();
+      return runMaven(project.file, offline, signal, launch).catch(() => "aborted" as const);
     };
 
     let failed = false;

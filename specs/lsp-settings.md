@@ -43,9 +43,10 @@
 ```
 
 - 「自动获取项目依赖」是当前本机用户的一项全局偏好，默认关闭。开启时提示：「仅限本机已授权项目。离线检查失败时可能联网下载依赖，无需在会话中确认。」取消不写入；关闭无需确认，不改变根授权。保留 Java/C# 独立安装操作。
-- 该偏好统一适用于现在及以后授权的本机 **Rust（Cargo）** 与 **Java（Maven）** 工作区：
+- 旧配置只有 `lspAutoFetchDependencies: true` 时，保留 Rust 行为和开关显示，不视为同意 Maven。要启用 Maven，需在设置中先关闭再开启并重新确认。仅确认开启时，由本机 Host 在同一笔用户配置写入中保存顶层 `lspMavenAutoFetchConfirmed: true`；关闭时清除此标识。每次核验 Maven 资格都要求两个字段均严格为 `true`，不得根据激活、授权、重试或安装自动补记同意。
+- 新确认的偏好统一适用于现在及以后授权的本机 **Rust（Cargo）** 与 **Java（Maven）** 工作区：
   - Rust：离线检查不通过时，Cargo 可能按项目配置访问包仓库和 Git 源，将依赖写入本机缓存；不构建项目、不修改锁文件。
-  - Java Maven：仅在 `jdtls` 单项未停用且本机 `jdtls` 语言包与 JDK 21+ 已就绪时参与依赖检查与拉取；严禁执行项目内的 `./mvnw`、`mvnw.cmd` 或会读取项目 `.mvn/jvm.config` / `.mvn/maven.config` 的批处理/Shell 包装脚本，一律由工作区外的受控 JDK `java` 直接启动 `org.codehaus.plexus.classworlds.launcher.Launcher`（进程 `cwd` 与 `-Dmaven.multiModuleProjectDirectory` 固定指向经 `realpath` 规范化的独占空临时目录，兼容 Windows、Linux 与 macOS `/private/var/folders` 软链临时目录，通过 `-f <pom.xml>` 及只读探测到的用户/全局 `settings.xml` 指向目标工程与本地仓库），优先复用系统安装的 Maven（`M2_HOME` / `MAVEN_HOME` / `PATH`，自动解析 Linux `/usr/bin/java`、`/usr/bin/mvn` `update-alternatives` 软链与 macOS Homebrew `<prefix>/libexec` 目录布局，兼容 Maven 3 `MavenCli` 与 Maven 4 `MavenCling`），未安装系统 Maven 时自动解压并复用 JDT LS 随包内置的 `org.eclipse.m2e.maven.runtime`（Apache Maven `3.9.12`）；离线探测未就绪且锁内复核通过后，联网执行 `org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline`（默认跳过未构建的多模块 reactor 兄弟构件）并补齐 `m2e` 离线计算构建计划所需的核心生命周期插件（`maven-resources-plugin`、`maven-compiler-plugin`），不编译业务源码、不向工作区写入任何文件。
+  - Java Maven：仅在 `jdtls` 单项未停用且本机 `jdtls` 语言包与 JDK 21+ 已就绪时参与依赖检查与拉取；严禁执行项目内的 `./mvnw`、`mvnw.cmd` 或会读取项目 `.mvn/jvm.config` / `.mvn/maven.config` 的批处理/Shell 包装脚本，一律由工作区外的受控 JDK `java` 直接启动 `org.codehaus.plexus.classworlds.launcher.Launcher`（进程 `cwd` 与 `-Dmaven.multiModuleProjectDirectory` 固定指向经 `realpath` 规范化的独占临时目录，兼容 Windows、Linux 与 macOS `/private/var/folders` 软链临时目录，通过 `-f` 仅使用隔离目录子目录内经安全检查的 POM 副本，所有命令使用经校验的工作区外本地仓库与只读探测到的用户/全局 `settings.xml`，无法安全准备输入时不启动 Maven），优先复用系统安装的 Maven（`M2_HOME` / `MAVEN_HOME` / `PATH`，自动解析 Linux `/usr/bin/java`、`/usr/bin/mvn` `update-alternatives` 软链与 macOS Homebrew `<prefix>/libexec` 目录布局，兼容 Maven 3 `MavenCli` 与 Maven 4 `MavenCling`），未安装系统 Maven 时自动解压并复用 JDT LS 随包内置的 `org.eclipse.m2e.maven.runtime`（Apache Maven `3.9.12`）；离线探测未就绪且锁内复核通过后，联网执行 `org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline`（默认跳过未构建的多模块 reactor 兄弟构件）并补齐 `m2e` 离线计算构建计划所需的核心生命周期插件（`maven-resources-plugin`、`maven-compiler-plugin`），不编译业务源码、不向工作区写入任何文件。
 - 复用 `updateLspSettings`，仅接受 `{workspacePath,root,kind:"autoFetchDependencies",value:true,confirmed:true}`、关闭时 `value:false` 且无 `confirmed`；重试仅允许当前根 `kind:"retryDependencies"`，不传清单、URL 或命令。旧 `fetchCargo` 不再接受。快照返回 `autoFetchDependencies`、可选的当前根 `dependencyStatus`（`checking` / `fetching` / `ready` / `failed`）、纯只读文件探测计算的 `mavenDependenciesMissing` 以及仅限本机桌面设置通道的 `mavenStatus` 可观测摘要（`{localRepository?, mode: "m2e" | "synthetic", missingCount, missingExamples}`，在设置页直观展示实际生效的本地 Maven 仓库路径、当前 Java 索引模式及最多 3 项缺失构件坐标示例；读取快照绝不派生子进程，且绝不向模型工具响应透传宿主机绝对路径），不下发清单。旧配置不隐式开启，不向 CLI 的严格 lsp 子对象加字段。
 - 只处理实际使用的本机工作区，不遍历历史项目。启用 LSP、精确授权、自动发现、对应语言单项（`rust-analyzer` 或已安装就绪的 `jdtls`）未关闭且策略明确开启才允许执行。检查根及最多三级普通子目录（Rust 覆盖 `crates/<pkg>/Cargo.toml`、`apps/<app>/src-tauri/Cargo.toml` 等 monorepo 布局，同目录必须有普通 `Cargo.lock`；Maven 命中顶层或聚合 `pom.xml` 后不再向其子模块重复下钻，工程版本指纹合并该聚合根下受检普通 `pom.xml` 的 `lstat` 摘要），每类最多 32 个普通清单；排除链接、隐藏项、依赖及产物。仅本机 Host 选择参数，使用现有非交互、限时、进程树回收和同根互斥；离线探测和联网前分别锁内复核。失败不循环重试、不阻塞会话，关闭或撤权后不得启动新命令或发布已失效结果。设置读取、刷新、远端、Web、模型工具、重放和语义查询均不发起获取。
 - 前台工作区就绪或切换后，桌面通过仅本机 attachment 的 `notifyLspWorkspaceActivated({workspacePath})` 发出使用信号。仅恢复后实际在前台的工作区可触发，后台标签、远端身份、无项目、预热和设置标签均不可触发；同一服务实例仅对“开关设置页往返同一工作区标签”做连续去重，实际切换到其他工作区再切回原项目（如 `A → B → A`）时重新通知 Host 复查 `Cargo.lock` 与 `pom.xml` 变更。Host 复查已知本地路径和规范根；启用策略、开启 `rust-analyzer` / `jdtls`（或完成 `jdtls` 语言包与 JDK 安装）或新授权也检查当前根。不同 attachment 共用同一 Host 的任务状态，同一配置与规范根合并并发；若同一根正在 `checking` 或 `fetching` 期间再次收到调度请求，须记录待复核标记并在当前轮次结束后自动重新比对最新清单与锁文件指纹（有变更则立即启动新一轮检查，不以旧版结果误报 `ready`；若复查阶段读取配置或清单发生异常，必须置为 `failed` 并清除旧指纹以便后续重试或再次激活复查，严禁沿用旧检查结果误报 `ready`）；当该根的受管工程清单全部移除而清除任务记录时须立即广播状态变更通知；同一批清单与锁文件未变时不重复获取。重试仅针对失败记录，状态不跨 Host 重放。关闭策略、总开关或全部关联语言服务取消本机任务；撤权取消对应根。每个工程串行检查，某个工程失败不影响其他工程，成功项更新 `lspReloadToken` 并通过 `process/lspConfigChanged` 立即回收旧语言服务进程以触发重建索引。
@@ -62,6 +63,8 @@
 
 ```text
 激活 / 开启 → Host 依赖任务表占位 → 异步复核与扫描 → 仅当前任务可提交检查结果
+Maven 隔离准备 → 每次实际启动（含离线探测、联网及逐项插件补齐）都在配置锁内重读授权、复查原工程指纹和取消状态 → 同步启动 → 释放配置锁后等待退出
+               └→ 复核失败或取消 → 拒绝启动，不发布该工程的成功结果
 关闭 / 撤权 → 移除对应占位和任务 → 重开取得新资格；旧扫描返回 → 丢弃
 旧锁检查中 / 已就绪 → 再激活首次读取失败 → 核实当前规范根和任务 → failed + 通知 → 手动重试
 旧重试捕获代次 → 校验暂停 → 关闭再开启 → 新任务失败 → 旧校验恢复 → conflict（不执行 Cargo）
@@ -70,6 +73,7 @@
 无新激活 / 最新资格仍不通过 → 清除任务，不再调用 Cargo
 ```
 
+- Maven 验收：升级后混合项目只检查 Cargo，重新确认后两者均可检查，关闭后不残留 Maven 同意。模拟进程验证启动时持有配置锁、等待退出时允许撤权；准备期间或两次命令之间撤权、取消或修改原 POM 时不再启动下一条命令，不下载真实依赖。
 - 验收：默认关闭、开启确认与取消、关闭和切换工作区、无旧清单入口、多工程和缓存命中、单根并发去重、失效授权、失败与手动重试、自动重载；模拟 Cargo 验证离线优先、固定参数和超时回收，不下载真实依赖。
 - 回归验收：用屏障暂停首轮扫描，关闭后释放并重开，验证仅新一轮调用 Cargo；多工程注入单个锁文件读取错误，再对比锁文件删除与恢复；已就绪项目切回时注入首次设置读取错误，核对设置和动态状态均不再就绪，并能重试恢复。用模拟 Cargo 和屏障暂停旧锁检查，改锁并触发首次配置读取失败，释放旧检查后仍须为 `failed`，新重试才可恢复；暂停手动重试的首次设置校验并跨越关闭重开，核对命令次数；A、B 均就绪后改向联接并立即模拟配置读取失败，核对仅 B 失效。
 - Dart 为固定 `dart` ID，归入「可选服务」分组，不进入默认内置安装包。探测阶段优先复用本机已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（覆盖标准 `DART_SDK`、`FLUTTER_ROOT`、绝对 `PATH`，以及基于用户环境变量推导的 FVM、Scoop、`LOCALAPPDATA/Flutter`、`~/flutter`、`~/development/flutter`、`~/snap/flutter`、Homebrew / Linux 系统包路径），未检测到外部工具链时回退检查 LCode 用户托管目录 `~/.lcode/language-servers/dart/dart`；只用 SDK 的真实原生可执行文件运行 `language-server --protocol=lsp` 并通过 SDK `version` 文件只读提取版本号，同时与其他可选服务一致上报 `sdkSource`（`"system"` / `"managed"`），使系统 Dart SDK 与托管副本共存时界面准确显示「已复用系统环境」并提示可卸载冗余托管副本，不运行 Flutter 包装器或 `pub get`。无外部 SDK 时在「可选服务」显示「未安装」，支持按固定官方版本（Google Dart SDK `3.14.3`）与内置 SHA-256 摘要一键安装、更新、离线导入或卸载到当前用户目录，不修改系统 `PATH` 或环境变量。沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、用户目录管理安装、路径空格、关闭、未授权与模拟协议。

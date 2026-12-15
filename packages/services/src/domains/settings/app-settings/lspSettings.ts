@@ -305,8 +305,15 @@ export function createLspSettings(
         await checkRoot();
         scheduleSeq = dependencies.currentCancelSeq();
         if (kind === "autoFetchDependencies") {
-          if (autoFetch(current) === change.value) return;
-          return { ...current, lspAutoFetchDependencies: change.value };
+          // 旧开关只授权 Cargo；不能在读取或重复写入旧值时静默扩大联网范围。
+          if (change.value) {
+            if (autoFetch(current)) return;
+            return { ...current, lspAutoFetchDependencies: true, lspMavenAutoFetchConfirmed: true };
+          }
+          if (!autoFetch(current) && current.lspMavenAutoFetchConfirmed === undefined) return;
+          const next: Record<string, unknown> = { ...current, lspAutoFetchDependencies: false };
+          delete next.lspMavenAutoFetchConfirmed;
+          return next;
         }
         if (kind === "reload") return { ...current, lspReloadToken: randomUUID() };
         if (kind === "restore") {

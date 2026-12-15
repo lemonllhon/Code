@@ -137,7 +137,10 @@ export function buildDependencyTarget(params: {
       if (!params.autoFetchEnabled(document) || params.currentConfigPath() !== path) return false;
       const config = readLsp(document);
       const rust = automaticRust(config);
-      const java = automaticJava(config) && (await params.isJavaRuntimeReady(packsRoot, root));
+      const java =
+        document.lspMavenAutoFetchConfirmed === true &&
+        automaticJava(config) &&
+        (await params.isJavaRuntimeReady(packsRoot, root));
       if (!rust && !java) return false;
       if (!(await matchingRoots(config.trustedRoots, root)).includes(true)) return false;
       const canonical = await realpath(root).catch(() => undefined);
