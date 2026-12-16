@@ -279,7 +279,7 @@ test("model plans persist alongside team updates and protect referenced plans", 
   };
   await service.mutateModelPlan({
     type: "save",
-    plan: { name: "Shared", preference: "balanced", fast: model, balanced: model, deep: model },
+    plan: { name: "Shared", defaultModel: model },
   });
   const id = (await service.list(project)).modelPlans?.plans[0]?.id;
   assert.ok(id);
@@ -297,7 +297,7 @@ test("model plans persist alongside team updates and protect referenced plans", 
   const result = await createSubagentsService({ homeDir, isDesktopRuntime: true }).list(project);
   assert.deepEqual(result.selectedTeamIds, ["frontend"]);
   assert.equal(result.modelPlans?.projects[homeDir], id);
-  assert.deepEqual(result.modelPlans?.plans[0]?.deep, model);
+  assert.deepEqual(result.modelPlans?.plans[0]?.defaultModel, model);
   assert.equal(result.modelPlans?.inherit["built-in:built-in:tester"]?.reasoningLevel, "high");
   await service.mutateModelPlan({ type: "project", ...project });
   await service.mutateModelPlan({ type: "delete", id });

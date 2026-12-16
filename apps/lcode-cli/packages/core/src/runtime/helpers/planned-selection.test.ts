@@ -9,10 +9,7 @@ const fallback = { providerId: "b", modelId: "fallback" };
 const plan = {
   id: "1",
   name: "A",
-  preference: "balanced" as const,
-  fast,
-  balanced: parentSelection,
-  deep: parentSelection,
+  defaultModel: fast,
   fallback,
 };
 const input = {
@@ -22,21 +19,20 @@ const input = {
 };
 test("explicit choices take precedence and only plan users authorize fallback", () => {
   assert.deepEqual(resolvePlannedSelection(input).selection, fast);
-  const inherited = resolvePlannedSelection({
-    ...input,
-    policy: { plan, inherit: { "built-in:built-in:explore": { reasoningLevel: "high" } } },
-  });
-  assert.deepEqual(inherited.selection, {
-    ...parentSelection,
-    options: { reasoningLevel: "high" },
-  });
-  assert.equal(inherited.fallback, undefined);
-  const fixed = resolvePlannedSelection({
-    ...input,
-    profile: { ...input.profile, modelSelection: parentSelection },
-  });
-  assert.deepEqual(fixed.selection, parentSelection);
-  assert.equal(fixed.fallback, undefined);
+  const profile = { ...input.profile, modelSelection: fallback };
+  assert.deepEqual(resolvePlannedSelection({ ...input, profile }).selection, fast);
+  assert.deepEqual(
+    resolvePlannedSelection({ ...input, profile, policy: { inherit: {} } }).selection,
+    fallback,
+  );
+  assert.deepEqual(
+    resolvePlannedSelection({
+      ...input,
+      profile,
+      policy: { inherit: {}, plan: { id: "2", name: "Empty" } },
+    }).selection,
+    parentSelection,
+  );
   assert.deepEqual(
     resolvePlannedSelection({
       ...input,
@@ -60,16 +56,6 @@ test("plan roles override global defaults but preserve execution overrides and r
     profile: { ...input.profile, modelSelection: fallback },
     policy: { plan: { ...plan, roleRules: { [key]: rule } }, inherit: { [key]: {} } },
   });
-  const smart = request({ mode: "smart" });
-  assert.deepEqual(resolvePlannedSelection(smart).selection, fast);
-  const deep = request({ mode: "deep" });
-  assert.deepEqual(
-    resolvePlannedSelection({ ...deep, complexity: "low" }).selection,
-    parentSelection,
-  );
-  deep.policy.plan.deep = fixed;
-  assert.deepEqual(resolvePlannedSelection(deep).selection, fixed);
-  assert.deepEqual(resolvePlannedSelection(deep).fallback, fallback);
   const pinned = request({ mode: "fixed", selection: fixed });
   assert.deepEqual(resolvePlannedSelection(pinned).selection, fixed);
   assert.equal(resolvePlannedSelection(pinned).fallback, undefined);
@@ -95,7 +81,14 @@ test("plan roles override global defaults but preserve execution overrides and r
 });
 test("plugin aliases use canonical rules while same-name user roles stay independent", () => {
   const id = "plugin:example:scan";
-  const policy = { plan: { ...plan, roleRules: { [id]: { mode: "fast" as const } } }, inherit: {} };
+  const policy = {
+    plan: {
+      ...plan,
+      defaultModel: parentSelection,
+      roleRules: { [id]: { mode: "fixed" as const, selection: fast } },
+    },
+    inherit: {},
+  };
   for (const name of ["scan", "example:scan"]) {
     const profile = { ...input.profile, name, source: "user" as const };
     assert.deepEqual(

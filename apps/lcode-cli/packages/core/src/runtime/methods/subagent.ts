@@ -136,7 +136,6 @@ export function createDefaultSubagentPort(
       } = resolvePlannedSelection({
         profile: request.profile,
         policy: this.config.subagents?.modelPlanPolicy,
-        complexity: request.complexity,
         resumed: request.resumeFromStore
           ? this.runtimeTaskRegistry.get(request.agentId)?.modelSelection
           : undefined,

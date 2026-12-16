@@ -1,3 +1,4 @@
+import { prepareModelPlanDraft } from "@lcode/shared";
 import { useState } from "react";
 import { ArrowLeft, Folder, Layers, Plus, Sparkles } from "lucide-react";
 import type { AgentSummary, ModelPlan, ModelPlanMutation, RoleTeam } from "@lcode/shared";
@@ -15,7 +16,7 @@ import {
   SettingsNotice,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { usePlanLabels, validChoice, type Choice, type PlanProps } from "./PlanControls.js";
-import { PlanDraftForm, type PlanDraftMode, type PlanEditorTab } from "./PlanDraftForm.js";
+import { PlanDraftForm, type PlanDraftMode } from "./PlanDraftForm.js";
 import { PlanListCard } from "./PlanListCard.js";
 import { formatWorkspaceLabel } from "./planModelHelpers.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
@@ -50,7 +51,6 @@ export function PlanEditor({
   const t = usePlanLabels();
   const [draft, setDraft] = useState<Partial<ModelPlan>>();
   const [draftMode, setDraftMode] = useState<PlanDraftMode>("create");
-  const [editorTab, setEditorTab] = useState<PlanEditorTab>("basics");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [deleting, setDeleting] = useState("");
@@ -86,9 +86,7 @@ export function PlanEditor({
     draft &&
     [
       ...fixedSelections,
-      draft.fast,
-      draft.balanced,
-      draft.deep,
+      ...(draft.defaultModel ? [draft.defaultModel] : []),
       ...(draft.fallback ? [draft.fallback] : []),
     ].some((value) => !value || !validChoice(choices, value)),
   );
@@ -97,38 +95,30 @@ export function PlanEditor({
     setDeleting("");
     setError(false);
     setDraftMode("create");
-    setEditorTab("basics");
-    setDraft({
-      preference: "balanced",
-      fast: choices[0]?.selection,
-      balanced: choices[0]?.selection,
-      deep: choices[0]?.selection,
-    });
+    setDraft({});
   }
 
   function openEditDraft(plan: ModelPlan) {
     setDeleting("");
     setError(false);
     setDraftMode("edit");
-    setEditorTab("basics");
-    setDraft(structuredClone(plan));
+    setDraft(prepareModelPlanDraft(plan, agents));
   }
 
   function openCopyDraft(plan: ModelPlan) {
     setDeleting("");
     setError(false);
     setDraftMode("copy");
-    setEditorTab("basics");
-    setDraft({ ...structuredClone(plan), id: undefined, name: "" });
+    setDraft({ ...prepareModelPlanDraft(plan, agents), id: undefined, name: "" });
   }
 
   function handleSaveDraft() {
     if (!draft) return;
-    const { name, fast, balanced, deep, preference } = draft;
-    if (name && fast && balanced && deep && preference) {
+    const { name } = draft;
+    if (name?.trim() && !invalid && !duplicate) {
       void change({
         type: "save",
-        plan: { ...draft, name: name.trim(), fast, balanced, deep, preference },
+        plan: { ...draft, name: name.trim() },
       });
     }
   }
@@ -170,13 +160,11 @@ export function PlanEditor({
         <PlanDraftForm
           draft={draft}
           draftMode={draftMode}
-          editorTab={editorTab}
           duplicate={duplicate}
           invalid={invalid}
           choices={choices}
           agents={agents}
           teams={teams}
-          onTabChange={setEditorTab}
           onDraftChange={setDraft}
           onSave={handleSaveDraft}
           onCancel={() => {
@@ -191,7 +179,7 @@ export function PlanEditor({
             title={t("default")}
             description={t("defaultDescription")}
             action={
-              <Button type="button" size="sm" disabled={!choices.length} onClick={openCreateDraft}>
+              <Button type="button" size="sm" onClick={openCreateDraft}>
                 <Plus className="size-3.5" aria-hidden="true" />
                 <span>{t("new")}</span>
               </Button>
@@ -243,7 +231,7 @@ export function PlanEditor({
               title={t("noPlansTitle")}
               description={t("noPlansDescription")}
               action={
-                <Button type="button" disabled={!choices.length} onClick={openCreateDraft}>
+                <Button type="button" onClick={openCreateDraft}>
                   <Plus className="size-4" aria-hidden="true" />
                   <span>{t("new")}</span>
                 </Button>

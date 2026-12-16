@@ -631,16 +631,15 @@ for (const scenario of ["throttled", "fixed", "timeout", "disabled", "first turn
           outputRootDir: join(root, ".agents-out"),
           modelPlanPolicy: {
             inherit: {},
-            plan: {
-              name: "test",
-              id: "1",
-              preference: "balanced",
-              fast: { providerId: "p", modelId: "fast" },
-              balanced: { providerId: "p", modelId: "balanced" },
-              deep: { providerId: "p", modelId: "deep" },
-              fallback:
-                scenario === "disabled" ? undefined : { providerId: "backup", modelId: "safe" },
-            },
+            plan: !usePlan
+              ? undefined
+              : {
+                  name: "test",
+                  id: "1",
+                  defaultModel: { providerId: "p", modelId: "deep" },
+                  fallback:
+                    scenario === "disabled" ? undefined : { providerId: "backup", modelId: "safe" },
+                },
           },
           builtInModelSelectionOverrides: usePlan
             ? {}
@@ -680,7 +679,6 @@ for (const scenario of ["throttled", "fixed", "timeout", "disabled", "first turn
                     name: "Agent",
                     input: {
                       subagent_type: "Explore",
-                      complexity: "high",
                       fork_context: true,
                       description: "First turn explore",
                       prompt: "Check directory",

@@ -21,7 +21,6 @@ export interface SubagentRunRequest {
   /** 可选声明式独占写范围（文件或目录路径）；用于并发可写子代理写冲突隔离。 */
   writablePaths?: readonly string[];
   /** 是否复用父会话已完成轮次前缀与工具 Schema 以实现 KV-Cache 前缀共享。 */
-  complexity?: "low" | "medium" | "high";
   forkContext?: boolean;
   /** 同轮次后台派生波次标识；用于同波次后台完成通知的确定性汇聚。 */
   waveId?: string;

@@ -28,7 +28,7 @@ async function pickModelOption(page, trigger, modelName, width) {
 
 for (const width of [390, 1280]) {
   test(
-    `model plans can be created, bound to projects, unbound inline, and edited across tabs (${width}px)`,
+    `model plans can be created, bound to projects, unbound inline, and edited on one page (${width}px)`,
     { timeout: 120000 },
     async (t) => {
       const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -50,25 +50,28 @@ for (const width of [390, 1280]) {
         await button("New plan").first().click();
 
         await page.getByLabel("Plan name").fill("Mobile");
-        await page.getByTestId("plan-preference-quality").click();
-        await pickModelOption(page, page.getByTestId("plan-tier-deep-model"), "large", width);
+        assert.match(
+          await page.getByTestId("plan-tier-defaultModel-model").innerText(),
+          /Inherit main session/u,
+        );
+        await pickSelectOption(
+          page,
+          page.getByTestId("plan-role-tester-strategy"),
+          "Inherit main session",
+        );
+        await pickSelectOption(page, page.getByTestId("plan-role-tester-reasoning"), "High");
+        await pickModelOption(
+          page,
+          page.getByTestId("plan-tier-defaultModel-model"),
+          "large",
+          width,
+        );
         await button("Save").first().click();
 
         await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Mobile");
         await back.click();
         assert.match(await role.innerText(), /^Tester/iu);
         await page.getByText("Global default · Mobile", { exact: true }).waitFor();
-
-        await pickSelectOption(
-          page,
-          page.getByTestId("role-exception-mode-select"),
-          "Inherit main session",
-        );
-        await pickSelectOption(page, page.getByTestId("role-exception-reasoning-select"), "High");
-        assert.match(
-          await page.getByTestId("role-exception-reasoning-select").innerText(),
-          /High/u,
-        );
 
         await page.getByLabel("Scope").selectOption("p");
         await pickSelectOption(page, project, /^Mobile$/u);
@@ -90,17 +93,20 @@ for (const width of [390, 1280]) {
         assert.ok(await remove.isDisabled());
 
         await button("Edit").click();
-        assert.match(await page.getByTestId("plan-tier-deep-model").innerText(), /large/u);
+        assert.match(await page.getByTestId("plan-tier-defaultModel-model").innerText(), /large/u);
         await page.getByLabel("Plan name").fill("Updated");
-        await page.getByTestId("plan-editor-tab-roles").click();
-        await pickSelectOption(page, page.getByTestId("plan-role-tester-strategy"), "Deep");
+        await pickSelectOption(
+          page,
+          page.getByTestId("plan-role-tester-strategy"),
+          "Follow plan default",
+        );
         await button("Save").first().click();
 
         await back.click();
         assert.match(await project.innerText(), /Updated/u);
         await page.getByTestId("plan-preview-toggle").click();
         const tester = page.getByTestId("effective-plan-tester");
-        await tester.getByText(/Deep.*large/u).waitFor();
+        await tester.getByText(/Default model.*large/u).waitFor();
         assert.match(await tester.innerText(), /Updated/u);
 
         // 直接在模型方案卡片中一键解除项目引用，验证关闭项目后仍可正常解绑并删除方案
@@ -130,7 +136,7 @@ for (const width of [390, 1280]) {
 }
 
 test(
-  "plan role rules tab supports batch tiers, individual models and independent copies",
+  "plan editor supports batch role rules, individual models and independent copies",
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -145,15 +151,19 @@ test(
       await button("New plan").first().click();
       await page.getByLabel("Plan name").fill("Original");
 
-      // 验证「基础与档位」显式字段标签及备用模型一键清空（×）
-      await page.getByTestId("plan-tier-deep").getByText("Model", { exact: true }).waitFor();
-      await page.getByTestId("plan-tier-deep").getByText("Reasoning", { exact: true }).waitFor();
+      await pickModelOption(page, page.getByTestId("plan-tier-defaultModel-model"), "large", 390);
+      await page
+        .getByTestId("plan-tier-defaultModel")
+        .getByText("Model", { exact: true })
+        .waitFor();
+      await page
+        .getByTestId("plan-tier-defaultModel")
+        .getByText("Reasoning", { exact: true })
+        .waitFor();
       await pickModelOption(page, page.getByTestId("plan-tier-fallback-model"), "large", 390);
       assert.match(await page.getByTestId("plan-tier-fallback-model").innerText(), /large/u);
       await page.getByTestId("plan-tier-fallback-clear").click();
       assert.match(await page.getByTestId("plan-tier-fallback-model").innerText(), /Off/u);
-
-      await page.getByTestId("plan-editor-tab-roles").click();
 
       await pickSelectOption(page, page.getByTestId("plan-roles-team-filter"), "Pair");
       await page.getByRole("checkbox", { name: "Select all visible" }).click();
@@ -162,16 +172,19 @@ test(
       assert.equal(await page.getByTestId("plan-roles-batch-bar").count(), 0);
 
       await page.getByRole("checkbox", { name: "Select all visible" }).click();
-      await pickSelectOption(page, page.getByTestId("plan-role-batch-strategy"), "Deep");
+      await pickSelectOption(
+        page,
+        page.getByTestId("plan-role-batch-strategy"),
+        "Inherit main session",
+      );
       await button("Apply").click();
       await pickSelectOption(page, page.getByTestId("plan-roles-team-filter"), "All roles");
-      assert.match(await strategy("architect").innerText(), /Deep/u);
-      // 选用档位策略时联动展示当前档位所选模型摘要
-      await page.getByTestId("plan-role-architect-tier-summary").waitFor({ state: "visible" });
-      assert.match(await strategy("tester").innerText(), /Deep/u);
-      assert.match(await strategy("backend").innerText(), /Use role settings/u);
+      assert.match(await strategy("architect").innerText(), /Inherit main session/u);
+      assert.match(await strategy("tester").innerText(), /Inherit main session/u);
+      assert.match(await strategy("backend").innerText(), /Follow plan default/u);
 
       await pickSelectOption(page, strategy("tester"), "Specific model");
+      assert.ok(await button("Save").first().isDisabled());
       // 选用「指定模型」时联动展开详情区并显式标注 Model / Reasoning / Speed
       const testerDetails = page.getByTestId("plan-role-tester-details");
       await testerDetails.waitFor({ state: "visible" });
@@ -185,14 +198,11 @@ test(
       await button("Save").first().click();
 
       await button("Copy plan").click();
-      await page.getByTestId("plan-editor-tab-roles").click();
       assert.match(await page.getByTestId("plan-role-tester-fixed-model").innerText(), /large/u);
       assert.match(await page.getByTestId("plan-role-tester-fixed-reasoning").innerText(), /Low/u);
       assert.match(await page.getByTestId("plan-role-tester-fixed-speed").innerText(), /Fast/u);
 
-      await page.getByTestId("plan-editor-tab-basics").click();
       await page.getByLabel("Plan name").fill("Independent");
-      await page.getByTestId("plan-editor-tab-roles").click();
       await pickSelectOption(page, strategy("tester"), "Inherit main session");
       await page
         .getByTestId("plan-role-tester-details")
@@ -202,25 +212,22 @@ test(
       await button("Save").first().click();
 
       await button("Edit").first().click();
-      await page.getByTestId("plan-editor-tab-roles").click();
       assert.match(await strategy("tester").innerText(), /Specific model/u);
       await button("Cancel").first().click();
 
       await button("Edit").last().click();
-      await page.getByTestId("plan-editor-tab-roles").click();
       assert.match(await strategy("tester").innerText(), /Inherit main session/u);
       assert.match(await page.getByTestId("plan-role-tester-reasoning").innerText(), /High/u);
-      // 验证单行 × 一键清空恢复「沿用角色设置」并收起联动参数区
+      // 验证单行 × 一键清空恢复「跟随方案默认」并收起联动参数区
       await page.getByTestId("plan-role-tester-clear").click();
-      assert.match(await strategy("tester").innerText(), /Use role settings/u);
+      assert.match(await strategy("tester").innerText(), /Follow plan default/u);
       assert.equal(await page.getByTestId("plan-role-tester-details").count(), 0);
       // 验证工具栏「清空全部」一键重置剩余角色规则
       await page.getByTestId("plan-roles-clear-all").click();
-      assert.match(await strategy("architect").innerText(), /Use role settings/u);
+      assert.match(await strategy("architect").innerText(), /Follow plan default/u);
       await button("Cancel").first().click();
 
       await button("Edit").last().click();
-      await page.getByTestId("plan-editor-tab-roles").click();
       assert.match(await strategy("tester").innerText(), /Inherit main session/u);
     } finally {
       await page.close();
@@ -246,6 +253,12 @@ test(
         await projectSelect.waitFor({ state: "visible" });
         await page.getByTestId("project-model-plan-card").waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /alpha-app/u);
+        assert.deepEqual(
+          await page
+            .locator('[data-testid^="subagents-top-tab-"]')
+            .evaluateAll((nodes) => nodes.map((node) => node.dataset.testid)),
+          ["subagents-top-tab-roles", "subagents-top-tab-teams", "subagents-top-tab-projects"],
+        );
 
         // 验证默认工作区已翻译且置顶，其余项目按首字母升序排列
         await projectSelect.click();

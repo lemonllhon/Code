@@ -226,7 +226,6 @@ const agentHandler: ToolHandler = async (input, context) => {
     callerCanReadOutputFile: canReadBackgroundOutputFile(context.providerVisibleToolNames),
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
-    complexity: parsed.complexity,
     ...(parsed.fork_context === true ? { forkContext: true } : {}),
     ...(parsed.writable_paths?.length ? { writablePaths: parsed.writable_paths } : {}),
     ...(context.toolBatchWaveId

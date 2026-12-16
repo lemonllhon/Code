@@ -1,11 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import {
-  resolvePlanRoleRule,
-  selectPlanTier,
-  type AgentSummary,
-  type ModelPlanPolicy,
-} from "@lcode/shared";
+import { resolvePlanRoleRule, type AgentSummary, type ModelPlanPolicy } from "@lcode/shared";
 import {
   Collapsible,
   CollapsibleContent,
@@ -74,7 +69,7 @@ export function PlanPreview({
           {agents.map((agent) => {
             const rule = resolvePlanRoleRule(policy, agent.id, agent.modelSelection);
             const name = resolvePlanAgentDisplayName(agent, agent.id, locale);
-            const fromPlan = Boolean(plan && (plan.roleRules?.[agent.id] || rule.mode === "smart"));
+            const fromPlan = Boolean(plan && (plan.roleRules?.[agent.id] || rule.mode !== "fixed"));
             const source = fromPlan && plan ? plan.name : t("source");
             let detail: string;
             if (rule.mode === "fixed") {
@@ -86,15 +81,9 @@ export function PlanPreview({
                   ? formatPlanReasoningLabel(intl, rule.reasoningLevel)
                   : undefined;
               detail = [t("parent"), reasoning].filter(Boolean).join(" · ");
-            } else if (rule.mode === "smart") {
-              const models = (["low", "medium", "high"] as const).map((level) => {
-                const selection = plan[selectPlanTier(plan.preference, agent.name, level)];
-                return formatPlanSelectionDisplay(selection, choices, intl).summary;
-              });
-              detail = `${t("smart")} (${t("sequence")}) · ${models.join(" → ")}`;
             } else {
-              const info = formatPlanSelectionDisplay(plan[rule.mode], choices, intl);
-              detail = `${t(rule.mode)} · ${info.providerLabel} / ${info.summary}`;
+              const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
+              detail = `${t("defaultModel")} · ${info.providerLabel} / ${info.summary}`;
             }
             return (
               <div

@@ -1,9 +1,4 @@
-import {
-  resolvePlanRoleRule,
-  createAgentStateId,
-  selectPlanTier,
-  type ModelPlanPolicy,
-} from "@lcode/shared";
+import { resolvePlanRoleRule, createAgentStateId, type ModelPlanPolicy } from "@lcode/shared";
 import type { AgentProfile } from "../../subagent/profile.js";
 import { createCoreError, CoreErrorType, type ModelSelection } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
@@ -77,7 +72,6 @@ export function resolvePlannedSelection(
   input: Omit<Parameters<typeof resolveSubagentSelection>[0], "profileSelection"> & {
     profile: AgentProfile;
     policy?: ModelPlanPolicy;
-    complexity?: "low" | "medium" | "high";
     resumed?: ModelSelection;
   },
 ): { selection: ModelSelection; hasConcreteModel: boolean; fallback?: ModelSelection } {
@@ -107,11 +101,7 @@ export function resolvePlannedSelection(
     return resolveSubagentSelection({ ...input, profileSelection });
   }
   if (!plan) return resolveSubagentSelection(input);
-  const tier =
-    rule.mode === "smart"
-      ? selectPlanTier(plan.preference, profile.name, input.complexity)
-      : rule.mode;
-  const primary = plan[tier];
+  const primary = rule.selection;
   const result = input.resolveSelection?.(
     cloneModelSelection(primary),
     parentSelection ?? undefined,

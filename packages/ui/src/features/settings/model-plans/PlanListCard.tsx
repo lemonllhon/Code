@@ -10,7 +10,7 @@ import { cn } from "@/shared/lib/utils.js";
 import { PlanTierIcon, usePlanLabels, type Choice } from "./PlanControls.js";
 import { formatPlanSelectionDisplay, formatWorkspaceLabel } from "./planModelHelpers.js";
 
-const TIERS = ["fast", "balanced", "deep", "fallback"] as const;
+const TIERS = ["defaultModel", "fallback"] as const;
 
 export function PlanListCard({
   plan,
@@ -58,7 +58,6 @@ export function PlanListCard({
           {isCurrentForContext && (!isDefault || isProjectContext) ? (
             <SettingsStatusBadge tone="success">{t("current")}</SettingsStatusBadge>
           ) : null}
-          <SettingsStatusBadge tone="neutral">{t(`${plan.preference}Title`)}</SettingsStatusBadge>
           {ruleCount > 0 ? (
             <SettingsStatusBadge tone="neutral">
               {t("rulesCount", { count: ruleCount })}
@@ -151,7 +150,7 @@ export function PlanListCard({
         ) : undefined
       }
     >
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {TIERS.map((tier) => {
           const selection = plan[tier];
           const info = selection ? formatPlanSelectionDisplay(selection, choices, intl) : undefined;
@@ -189,7 +188,9 @@ export function PlanListCard({
                   </div>
                 </>
               ) : (
-                <div className="mt-1 text-ui-sm text-foreground-subtlest">{t("off")}</div>
+                <div className="mt-1 text-ui-sm text-foreground-subtlest">
+                  {t(tier === "fallback" ? "off" : "parent")}
+                </div>
               )}
             </div>
           );

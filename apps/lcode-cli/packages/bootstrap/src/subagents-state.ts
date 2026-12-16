@@ -47,15 +47,15 @@ function readAgentStateStrict(storageRoot: string): AgentStateSnapshot {
     readFileSync(join(storageRoot, "v2", "agents-state.json"), "utf8"),
   );
   if (!isRecord(parsed)) throw new Error("Invalid agents-state.json root value");
+  const plugins = parsePluginSubagentModelSelectionOverrides(
+    parsed.pluginAgentModelSelectionOverrides,
+  );
+  const selections = normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides);
   return {
     ...normalizeRoleTeamState(parsed),
-    modelPlans: normalizeModelPlanState(parsed.modelPlans),
-    pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
-      parsed.pluginAgentModelSelectionOverrides,
-    ),
-    builtInModelSelectionOverrides: normalizeBuiltInSelectionOverrides(
-      parsed.builtInModelSelectionOverrides,
-    ),
+    modelPlans: normalizeModelPlanState(parsed.modelPlans, selections, plugins),
+    pluginAgentModelSelectionOverrides: plugins,
+    builtInModelSelectionOverrides: selections,
     workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
       parsed.workflowRoleModelSelectionOverrides,
     ),

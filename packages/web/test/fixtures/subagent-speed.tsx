@@ -58,10 +58,7 @@ const modelPlansState: ModelPlanState = withProjects
         {
           id: "plan-hq",
           name: "High Quality",
-          preference: "balanced",
-          fast: selection,
-          balanced: selection,
-          deep: selection,
+          defaultModel: selection,
         },
       ],
       defaultId: "plan-hq",

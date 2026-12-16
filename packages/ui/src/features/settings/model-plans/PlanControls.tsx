@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { AlertTriangle, Brain, Scale, ShieldAlert, X, Zap } from "lucide-react";
+import { AlertTriangle, Brain, ShieldAlert, X } from "lucide-react";
 import type { ModelPlanMutation, ModelPlanState, ModelSelection } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -43,16 +43,8 @@ export function usePlanLabels() {
 
 export function PlanTierIcon({ tier, className }: { tier: string; className?: string }) {
   const cls = cn("size-4 shrink-0", className);
-  switch (tier) {
-    case "fast":
-      return <Zap className={cls} aria-hidden="true" />;
-    case "balanced":
-      return <Scale className={cls} aria-hidden="true" />;
-    case "deep":
-      return <Brain className={cls} aria-hidden="true" />;
-    default:
-      return <ShieldAlert className={cls} aria-hidden="true" />;
-  }
+  const Icon = tier === "fallback" ? ShieldAlert : Brain;
+  return <Icon className={cls} aria-hidden="true" />;
 }
 
 export function Tier({
@@ -84,14 +76,16 @@ export function Tier({
       ? `${value.providerId} / ${value.modelId} · ${t("missing")}`
       : tier === "fallback"
         ? t("off")
-        : t("choose");
+        : tier === "defaultModel"
+          ? t("parent")
+          : t("choose");
   const footerActions = useMemo<ModelSelectFooterAction[] | undefined>(
     () =>
-      tier === "fallback"
+      tier !== "specific"
         ? [
             {
               key: "plan-tier-fallback-off",
-              label: t("off"),
+              label: t(tier === "fallback" ? "off" : "parent"),
               selected: !value,
               onSelect: () => update(undefined),
             },
@@ -145,14 +139,14 @@ export function Tier({
               disabled={disabled || choices.length === 0}
             />
           </div>
-          {tier === "fallback" && value ? (
+          {tier !== "specific" && value ? (
             <Button
               type="button"
               variant="ghost"
               size="icon-lg"
               disabled={disabled}
-              aria-label={t("clearFallback")}
-              title={t("clearFallback")}
+              aria-label={t(tier === "fallback" ? "clearFallback" : "parent")}
+              title={t(tier === "fallback" ? "clearFallback" : "parent")}
               data-testid={`${prefix}-clear`}
               onClick={() => update(undefined)}
               className="shrink-0 text-foreground-subtle hover:text-foreground"

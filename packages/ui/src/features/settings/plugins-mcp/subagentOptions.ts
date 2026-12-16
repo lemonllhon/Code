@@ -1,21 +1,5 @@
-import type {
-  AgentColor,
-  AgentSummary,
-  AgentsListResult,
-  BuiltInSubagentName,
-  ModelSelection,
-} from "@lcode/shared";
-import {
-  isBuiltInSpecialistRoleName,
-  isBuiltInSubagentName,
-} from "@lcode/shared/specialist-role-presets";
-import type { ModelSelectionView } from "@lcode/services";
-import type { ModelSelectGroup } from "@/features/composer/ModelConfigSelect.js";
-import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
-import { encodeCustomModelValue } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
-import { resolveModelDisplayName } from "@/features/settings/providers/model/modelSelectionGroups.js";
-import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
-import type { SubagentReasoningFieldState } from "./SubagentReasoningField.js";
+import type { AgentColor, AgentSummary, AgentsListResult } from "@lcode/shared";
+import { isBuiltInSpecialistRoleName } from "@lcode/shared/specialist-role-presets";
 
 export const INHERIT_MODEL_VALUE = "inherit";
 export const MODEL_ITEM_NEVER_LOCKED = () => false;
@@ -63,16 +47,6 @@ export function isBuiltInAgent(agent: AgentSummary): boolean {
   return agent.scope === "built-in" || agent.source === "built-in";
 }
 
-export function getBuiltInSubagentName(agent: AgentSummary): BuiltInSubagentName | null {
-  if (!isBuiltInAgent(agent)) return null;
-  const trimmed = agent.name.trim();
-  return isBuiltInSubagentName(trimmed) ? trimmed : null;
-}
-
-export function supportsModelOverride(agent: AgentSummary): boolean {
-  return getBuiltInSubagentName(agent) !== null || agent.source === "plugin";
-}
-
 export function getKnownTools(values: readonly string[] | undefined): string[] {
   return values?.filter((tool) => TOOL_OPTION_SET.has(tool)) ?? [];
 }
@@ -95,39 +69,6 @@ export function allowsAllTools(tools: readonly string[] | undefined): boolean {
   return !tools || tools.length === 0 || tools.some((tool) => tool.trim() === "*");
 }
 
-export function toPersistedModel(model: string): string | undefined {
-  const trimmedModel = model.trim();
-  return trimmedModel && trimmedModel !== INHERIT_MODEL_VALUE ? trimmedModel : undefined;
-}
-
-export function toSubagentModelValue(selection: ModelSelection | undefined): string {
-  return selection
-    ? encodeCustomModelValue(selection.providerId, selection.modelId)
-    : INHERIT_MODEL_VALUE;
-}
-
-export function toSubagentModelSelection(
-  model: string | undefined,
-  thoughtLevel?: string,
-  previous?: ModelSelection,
-): ModelSelection | undefined {
-  const persistedModel = model ? toPersistedModel(model) : undefined;
-  if (!persistedModel) return undefined;
-  const selection = parseModelPickerValue(persistedModel);
-  const reasoningLevel = thoughtLevel?.trim();
-  const speed =
-    previous?.providerId === selection.providerId && previous.modelId === selection.modelId
-      ? previous.options?.speed
-      : undefined;
-  return {
-    providerId: selection.providerId,
-    modelId: selection.modelId,
-    ...(reasoningLevel || speed
-      ? { options: { ...(reasoningLevel ? { reasoningLevel } : {}), ...(speed ? { speed } : {}) } }
-      : {}),
-  };
-}
-
 export interface AgentGroups {
   builtIn: AgentSummary[];
   plugin: AgentSummary[];
@@ -138,8 +79,6 @@ export interface SubagentFormInitialState {
   name: string;
   description: string;
   color: AgentColor;
-  model: string;
-  thoughtLevel?: string;
   injectAgentsMd: boolean;
   inheritAllTools: boolean;
   selectedTools: string[];
@@ -147,89 +86,16 @@ export interface SubagentFormInitialState {
   systemPrompt: string;
 }
 
-export function resolveSubagentThoughtOptionState(params: {
-  model: string;
-  modelAvailable: boolean;
-  modelSelectionView?: ModelSelectionView | null;
-  modelSelectionLoading: boolean;
-  thoughtLevel?: string;
-}): SubagentReasoningFieldState {
-  const persistedModel = toPersistedModel(params.model);
-  if (!persistedModel || !params.modelAvailable) {
-    return { kind: "not-applicable" };
-  }
-  const modelSelection = parseModelPickerValue(persistedModel);
-  const explicitThoughtLevel = params.thoughtLevel?.trim();
-
-  // Settings 只管理 Local Environment，模型能力与候选统一来自 Local Host View。
-  const metadataOption = params.modelSelectionView
-    ? resolveModelThoughtOption({
-        modelSelectionView: params.modelSelectionView,
-        providerId: modelSelection.providerId,
-        modelId: modelSelection.modelId,
-        currentValue: explicitThoughtLevel,
-      })
-    : null;
-  if (metadataOption) {
-    return { kind: "supported", option: metadataOption };
-  }
-  if (params.modelSelectionLoading) {
-    return { kind: "unknown", status: "loading" };
-  }
-  return { kind: "unsupported" };
-}
-
-export function isSubagentThoughtLevelAvailable(
-  state: SubagentReasoningFieldState,
-  thoughtLevel: string | undefined,
-): boolean {
-  const normalizedThoughtLevel = thoughtLevel?.trim();
-  if (!normalizedThoughtLevel) return true;
-  if (state.kind === "unknown" || state.kind === "not-applicable") return true;
-  if (state.kind === "unsupported") return false;
-  return Boolean(
-    state.option.type === "select" &&
-    state.option.options?.some((entry) => entry.value === normalizedThoughtLevel),
-  );
-}
-
-export function resolvedSubagentThoughtLevel(
-  state: SubagentReasoningFieldState,
-): string | undefined {
-  return state.kind === "supported" && typeof state.option.currentValue === "string"
-    ? state.option.currentValue
-    : undefined;
-}
-
-export function isSubagentModelAvailable(
-  modelGroups: readonly ModelSelectGroup[],
-  model: string | undefined,
-  modelSelectionLoading = false,
-): boolean {
-  const trimmedModel = model?.trim();
-  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) return true;
-  if (modelSelectionLoading) return true;
-  return modelGroups.some((group) => group.items.some((item) => item.value === trimmedModel));
-}
-
 export function createSubagentFormInitialState(
   initial?: Pick<
     AgentSummary,
-    | "name"
-    | "description"
-    | "color"
-    | "modelSelection"
-    | "tools"
-    | "systemPrompt"
-    | "injectAgentsMd"
+    "name" | "description" | "color" | "tools" | "systemPrompt" | "injectAgentsMd"
   >,
 ): SubagentFormInitialState {
   return {
     name: initial?.name ?? "",
     description: initial?.description ?? "",
     color: initial?.color ?? "yellow",
-    model: toSubagentModelValue(initial?.modelSelection),
-    thoughtLevel: initial?.modelSelection?.options?.reasoningLevel,
     injectAgentsMd: initial?.injectAgentsMd ?? true,
     inheritAllTools: initial?.tools === undefined || initial.tools.length === 0,
     selectedTools: getKnownTools(initial?.tools),
@@ -243,18 +109,6 @@ export function createSubagentFormInitialStateKey(initial?: AgentSummary): strin
     id: initial?.id ?? null,
     ...createSubagentFormInitialState(initial),
   });
-}
-
-export function resolveSubagentModelLabel(params: {
-  inheritLabel: string;
-  modelGroups: readonly ModelSelectGroup[];
-  model: string | undefined;
-}): string {
-  const trimmedModel = params.model?.trim();
-  if (!trimmedModel || trimmedModel === INHERIT_MODEL_VALUE) {
-    return params.inheritLabel;
-  }
-  return resolveModelDisplayName(params.modelGroups, trimmedModel) ?? trimmedModel;
 }
 
 export function groupAgentsByScope(agents: readonly AgentSummary[]): AgentGroups {

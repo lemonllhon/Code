@@ -6,7 +6,6 @@ import {
   type AgentSummary,
   type AppSettings,
   type ModelBilling,
-  type ModelPlan,
   type ModelPlanRoleRule,
   type ModelSelection,
   type ProjectDefinition,
@@ -347,7 +346,6 @@ export function formatPlanSelectionDisplay(
 
 export function formatPlanRuleBadgeText(
   rule: ModelPlanRoleRule,
-  plan: ModelPlan,
   choices: readonly PlanChoice[],
   intl: ReturnType<typeof useLCodeIntl>["intl"],
 ): string {
@@ -356,14 +354,9 @@ export function formatPlanRuleBadgeText(
     const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
     return info.modelLabel;
   }
-  if (rule.mode === "parent") {
-    return rule.reasoningLevel
-      ? `${t("parent")} · ${formatPlanReasoningLabel(intl, rule.reasoningLevel)}`
-      : t("parent");
-  }
-  if (rule.mode === "smart") return t("smart");
-  const tierModel = formatPlanSelectionDisplay(plan[rule.mode], choices, intl).modelLabel;
-  return `${t(rule.mode)} · ${tierModel}`;
+  return rule.reasoningLevel
+    ? `${t("parent")} · ${formatPlanReasoningLabel(intl, rule.reasoningLevel)}`
+    : t("parent");
 }
 
 export function resolvePlanAgentDisplayName(

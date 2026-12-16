@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Layers, SlidersHorizontal } from "lucide-react";
 import {
   resolveModelPlanPolicy,
@@ -22,12 +22,11 @@ import {
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { usePlanLabels, type Choice, type PlanProps } from "./PlanControls.js";
-import { formatPlanReasoningLabel, resolvePlanAgentDisplayName } from "./planModelHelpers.js";
+import { resolvePlanAgentDisplayName } from "./planModelHelpers.js";
 import { PlanPreview } from "./PlanPreview.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
 
 const FOLLOW_GLOBAL_VALUE = "__follow_global__";
-const FOLLOW_PARENT_LEVEL = "__follow_parent_level__";
 
 export function PlanBinding({
   workspacePath,
@@ -35,7 +34,6 @@ export function PlanBinding({
   state,
   onChange,
   navigation,
-  levels = [],
   teams = [],
   selected = [],
   choices = [],
@@ -43,12 +41,11 @@ export function PlanBinding({
   navigation: PlanNavigation;
   workspacePath: string;
   agents: AgentSummary[];
-  levels?: string[];
   teams?: RoleTeam[];
   selected?: string[];
   choices?: readonly Choice[];
 }) {
-  const { intl, locale } = useLCodeIntl();
+  const { locale } = useLCodeIntl();
   const t = usePlanLabels();
   const { agentId, setAgentId } = navigation;
   const [busy, setBusy] = useState(false);
@@ -58,7 +55,6 @@ export function PlanBinding({
     setFailed(false);
   }, [workspacePath]);
   const agent = agents.find((item) => item.id === agentId) ?? agents[0];
-  const inherit = agent && state.inherit[agent.id];
   const globalName = state.plans.find((plan) => plan.id === state.defaultId)?.name ?? t("parent");
   const policy = resolveModelPlanPolicy(state, workspacePath);
   const hasRule = !workspacePath && agent && policy.plan?.roleRules?.[agent.id];
@@ -69,14 +65,6 @@ export function PlanBinding({
   const preview = workspacePath
     ? agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name))
     : agents.filter((item) => item === agent);
-  const uniqueLevels = useMemo(
-    () =>
-      Array.from(
-        new Set([...levels, ...(inherit?.reasoningLevel ? [inherit.reasoningLevel] : [])]),
-      ),
-    [inherit?.reasoningLevel, levels],
-  );
-
   async function save(change: ModelPlanMutation) {
     setBusy(true);
     setFailed(false);
@@ -186,79 +174,11 @@ export function PlanBinding({
             <SelectContent position="popper">
               {agents.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
-                  {resolvePlanAgentDisplayName(item, item.id, locale)} ·{" "}
-                  {item.modelSelection
-                    ? item.modelSelection.modelId
-                    : state.inherit[item.id]
-                      ? t("parent")
-                      : t("follow")}
+                  {resolvePlanAgentDisplayName(item, item.id, locale)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-
-          {agent.modelSelection ? (
-            <span className="text-ui-sm text-foreground-subtle">{t("fixed")}</span>
-          ) : (
-            <>
-              <Select
-                disabled={busy}
-                value={inherit ? "parent" : "follow"}
-                onValueChange={(nextValue) =>
-                  void save({
-                    type: "inherit",
-                    agentId: agent.id,
-                    enabled: nextValue === "parent",
-                  })
-                }
-              >
-                <SelectTrigger
-                  size="lg"
-                  aria-label={t("follow")}
-                  data-testid="role-exception-mode-select"
-                  className="min-w-32 max-w-full"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value="follow">{t("follow")}</SelectItem>
-                  <SelectItem value="parent">{t("parent")}</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {inherit ? (
-                <Select
-                  disabled={busy}
-                  value={inherit.reasoningLevel ?? FOLLOW_PARENT_LEVEL}
-                  onValueChange={(nextValue) =>
-                    void save({
-                      type: "inherit",
-                      agentId: agent.id,
-                      enabled: true,
-                      reasoningLevel: nextValue === FOLLOW_PARENT_LEVEL ? undefined : nextValue,
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    size="lg"
-                    aria-label={t("reasoningLevel")}
-                    data-testid="role-exception-reasoning-select"
-                    className="min-w-36 max-w-full"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    <SelectItem value={FOLLOW_PARENT_LEVEL}>{t("level")}</SelectItem>
-                    {uniqueLevels.map((level) => (
-                      <SelectItem key={level} value={level}>
-                        {formatPlanReasoningLabel(intl, level)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : null}
-            </>
-          )}
         </div>
       ) : null}
 
@@ -269,12 +189,6 @@ export function PlanBinding({
       ) : null}
 
       <PlanPreview policy={policy} agents={preview} choices={choices} />
-
-      {failed ? (
-        <SettingsNotice tone="destructive" surface="inset" role="alert">
-          {t("error")}
-        </SettingsNotice>
-      ) : null}
     </SettingsSurfaceCard>
   );
 }

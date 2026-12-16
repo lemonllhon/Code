@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { X } from "lucide-react";
-import type { ModelPlanRoleRule, ModelSelection } from "@lcode/shared";
+import type { ModelPlanRoleRule } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -11,57 +11,35 @@ import {
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Tier, usePlanLabels, type Choice } from "./PlanControls.js";
-import { formatPlanReasoningLabel, formatPlanSelectionDisplay } from "./planModelHelpers.js";
+import { formatPlanReasoningLabel } from "./planModelHelpers.js";
 
-export type TierSelections = Partial<Record<"fast" | "balanced" | "deep", ModelSelection>>;
-const STRATEGIES = ["default", "smart", "fast", "balanced", "deep", "parent", "fixed"] as const;
+const STRATEGIES = ["default", "parent", "fixed"] as const;
 const FOLLOW_PARENT_LEVEL = "__follow_parent__";
 
 export function RuleStrategyControl({
   label,
   rule,
   choices,
-  tiers,
   update,
   testIdPrefix,
 }: {
   label: string;
   rule?: ModelPlanRoleRule;
   choices: Choice[];
-  tiers?: TierSelections;
   update: (rule?: ModelPlanRoleRule) => void;
   testIdPrefix: string;
 }) {
-  const { intl } = useLCodeIntl();
   const t = usePlanLabels();
-  const linkedSelection =
-    rule && (rule.mode === "fast" || rule.mode === "balanced" || rule.mode === "deep")
-      ? tiers?.[rule.mode]
-      : undefined;
-  const linkedSummary = linkedSelection
-    ? formatPlanSelectionDisplay(linkedSelection, choices, intl).summary
-    : undefined;
-
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-      {linkedSummary ? (
-        <span
-          data-testid={`${testIdPrefix}-tier-summary`}
-          title={linkedSummary}
-          className="max-w-44 truncate rounded-md border border-border/70 bg-surface/55 px-2 py-1 text-ui-xs text-foreground-subtle"
-        >
-          {linkedSummary}
-        </span>
-      ) : null}
-
       <Select
         value={rule?.mode ?? "default"}
         onValueChange={(nextValue) => {
           const mode = STRATEGIES.find((value) => value === nextValue);
           if (!mode || mode === "default") update();
           else if (mode === "fixed") {
-            const selection = choices[0]?.selection;
-            if (selection) update({ mode, selection });
+            // 草稿先保持未选，必须由用户确认具体供应商和模型后才可保存。
+            update({ mode, selection: { providerId: "", modelId: "" } });
           } else update({ mode });
         }}
       >
@@ -168,7 +146,7 @@ export function RuleLinkedDetails({
           tier="specific"
           testIdPrefix={`${testIdPrefix}-fixed`}
           choices={choices}
-          value={rule.selection}
+          value={rule.selection.modelId ? rule.selection : undefined}
           update={(selection) => selection && update({ mode: "fixed", selection })}
         />
       )}

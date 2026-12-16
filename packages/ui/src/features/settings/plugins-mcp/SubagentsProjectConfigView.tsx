@@ -44,7 +44,6 @@ export interface SubagentsProjectConfigViewProps {
   workspaceOnlyAgents: AgentSummary[];
   pluginWorkspaceGroups: Array<[string, AgentSummary[]]>;
   choices: readonly Choice[];
-  levels?: string[];
   navigation: PlanNavigation;
   renderAgentList: (items: AgentSummary[]) => ReactNode;
   renderPluginGroupTitle: (pluginId: string, items: AgentSummary[]) => string;
@@ -64,7 +63,6 @@ export function SubagentsProjectConfigView({
   workspaceOnlyAgents,
   pluginWorkspaceGroups,
   choices,
-  levels,
   navigation,
   renderAgentList,
   renderPluginGroupTitle,
@@ -198,7 +196,6 @@ export function SubagentsProjectConfigView({
               selected={selectedTeamIds}
               agents={projectAgents}
               workspacePath={activePath}
-              levels={levels}
               choices={choices}
               onChange={onMutatePlan}
             />

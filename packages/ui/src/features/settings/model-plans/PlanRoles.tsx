@@ -15,11 +15,7 @@ import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { usePlanLabels, validChoice, type Choice } from "./PlanControls.js";
-import {
-  RuleLinkedDetails,
-  RuleStrategyControl,
-  type TierSelections,
-} from "./PlanRoleRuleFields.js";
+import { RuleLinkedDetails, RuleStrategyControl } from "./PlanRoleRuleFields.js";
 import { resolvePlanAgentDisplayName, resolvePlanTeamDisplayName } from "./planModelHelpers.js";
 
 type Rules = Record<string, ModelPlanRoleRule>;
@@ -30,14 +26,12 @@ export function PlanRoles({
   teams,
   rules,
   choices,
-  tiers,
   onChange,
 }: {
   agents: AgentSummary[];
   teams: RoleTeam[];
   rules: Rules;
   choices: Choice[];
-  tiers?: TierSelections;
   onChange: (rules: Rules) => void;
 }) {
   const { intl, locale } = useLCodeIntl();
@@ -157,7 +151,6 @@ export function PlanRoles({
                 label={t("batch")}
                 rule={batch}
                 choices={choices}
-                tiers={tiers}
                 update={setBatch}
                 testIdPrefix="plan-role-batch"
               />
@@ -234,7 +227,6 @@ export function PlanRoles({
                     label={name}
                     rule={rule}
                     choices={choices}
-                    tiers={tiers}
                     update={(nextRule) => apply([id], nextRule)}
                     testIdPrefix={"plan-role-" + id}
                   />

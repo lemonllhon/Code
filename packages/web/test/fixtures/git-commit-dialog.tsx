@@ -1012,7 +1012,6 @@ function PlansFixture() {
       <PlanBinding
         workspacePath={nav.scopeKey === "p" ? "p" : ""}
         agents={agents}
-        levels={["high"]}
         choices={choices}
         state={state}
         onChange={onChange}

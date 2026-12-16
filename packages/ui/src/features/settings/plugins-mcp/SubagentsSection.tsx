@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
-import { completeNewModelSelection } from "@lcode/provider";
 import {
   LCODE_AGENT_PROVIDER,
   WORKFLOW_ACTOR_ROLES,
@@ -29,7 +28,6 @@ import {
   isBuiltInSpecialistRoleName,
   isCoreBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
-import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -71,11 +69,6 @@ import {
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
 import { toast } from "@/components/ui/toast.js";
-import {
-  ModelConfigSelect,
-  type ModelSelectFooterAction,
-  type ModelSelectGroup,
-} from "@/features/composer/ModelConfigSelect.js";
 import { cn } from "@/shared/lib/utils.js";
 import { logger } from "@/shared/lib/logger.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
@@ -83,14 +76,11 @@ import { useModelSelectionServiceView } from "@/features/settings/providers/hook
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
-import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
 import {
   SUBAGENT_COLORS,
   SUBAGENT_COLOR_CLASS,
 } from "@/features/tool-calls/model/subagentColors.js";
 import { SettingsFormTextarea } from "@/features/settings/shell/SettingsFormTextarea.js";
-import { SubagentReasoningField } from "./SubagentReasoningField.js";
-import { SubagentModelOverrideControl } from "./SubagentModelOverrideControl.js";
 import {
   refreshLoadedSubagentsStoreForWorkspace,
   useSubagentsStore,
@@ -117,34 +107,23 @@ import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/
 import { RoleTeamToolbar } from "./RoleTeamToolbar.js";
 import { SubagentsCategoryView, type SubagentsCategoryTab } from "./SubagentsCategoryView.js";
 import {
-  INHERIT_MODEL_VALUE,
-  MODEL_ITEM_NEVER_LOCKED,
   RISKY_TOOLS,
   TOOL_OPTIONS,
   createSubagentFormInitialState,
   createSubagentFormInitialStateKey,
-  getBuiltInSubagentName,
   groupAgentsByScope,
   groupPluginAgentsById,
   isBuiltInAgent,
   isEditableUserAgent,
-  isSubagentModelAvailable,
-  isSubagentThoughtLevelAvailable,
   mergeTools,
   projectSettingsSubagents,
-  resolveSubagentModelLabel,
-  resolveSubagentThoughtOptionState,
   supportsEnabledToggle,
-  supportsModelOverride,
-  toPersistedModel,
-  toSubagentModelSelection,
 } from "./subagentOptions.js";
 
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
 
 interface SubagentsSectionProps {
-  onManageModels: () => void;
   navigation: PlanNavigation;
 }
 
@@ -165,7 +144,7 @@ export function SubagentSettings({
   return section === "modelPlans" ? (
     <ModelPlansPage navigation={navigation} />
   ) : (
-    <SubagentsSection navigation={navigation} onManageModels={() => navigate("modelProvider")} />
+    <SubagentsSection navigation={navigation} />
   );
 }
 
@@ -215,10 +194,6 @@ function SubagentForm({
   existingCustomNames,
   includeUserScope = true,
   lockScope = Boolean(initial),
-  modelSelectionView,
-  modelSelectionLoading,
-  modelSelectGroups,
-  onManageModels,
   onDirtyChange,
   footerLeft,
   onCancel,
@@ -232,10 +207,6 @@ function SubagentForm({
   existingCustomNames: ReadonlySet<string>;
   includeUserScope?: boolean;
   lockScope?: boolean;
-  modelSelectionView?: ModelSelectionView | null;
-  modelSelectionLoading: boolean;
-  modelSelectGroups: readonly ModelSelectGroup[];
-  onManageModels?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   footerLeft?: ReactNode;
   onCancel: () => void;
@@ -263,8 +234,6 @@ function SubagentForm({
   const [name, setName] = useState(initialFormState.name);
   const [description, setDescription] = useState(initialFormState.description);
   const [color, setColor] = useState<AgentColor>(initialFormState.color);
-  const [model, setModel] = useState(initialFormState.model);
-  const [thoughtLevel, setThoughtLevel] = useState(initialFormState.thoughtLevel);
   const [injectAgentsMd, setInjectAgentsMd] = useState(initialFormState.injectAgentsMd);
   const [inheritAllTools, setInheritAllTools] = useState(initialFormState.inheritAllTools);
   const [selectedTools, setSelectedTools] = useState<string[]>(initialFormState.selectedTools);
@@ -274,69 +243,12 @@ function SubagentForm({
   const [nameError, setNameError] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
-  const [modelError, setModelError] = useState<string | null>(null);
   const [maxTurnsError, setMaxTurnsError] = useState<string | null>(null);
-  const inheritModelLabel = intl.formatMessage({
-    id: "settings.plans.auto",
-  });
-  const handleModelChange = useCallback(
-    (nextModel: string) => {
-      if (nextModel === model) {
-        return;
-      }
-      setModel(nextModel);
-      const identity = toPersistedModel(nextModel);
-      const selected =
-        identity && modelSelectionView
-          ? completeNewModelSelection(modelSelectionView, parseModelPickerValue(identity))
-          : undefined;
-      setThoughtLevel(selected?.options?.reasoningLevel ?? "");
-      setModelError(null);
-    },
-    [model, modelSelectionView],
-  );
-  const persistedModel = toPersistedModel(model);
-  const modelAvailable = isSubagentModelAvailable(modelSelectGroups, model, modelSelectionLoading);
-  // 候选已明确失效时仍展示原型号会误导用户；只改触发器文案，不清空草稿或补回候选。
-  // 非 ready 阶段由可用性函数保留原意图，不能把读取失败当成模型被删除。
-  const modelTriggerLabel = modelAvailable
-    ? resolveSubagentModelLabel({
-        inheritLabel: inheritModelLabel,
-        modelGroups: modelSelectGroups,
-        model,
-      })
-    : intl.formatMessage({ id: "settings.subagents.model.select" });
-  const footerActions = useMemo<ModelSelectFooterAction[]>(
-    () => [
-      {
-        key: "subagent-model:inherit",
-        label: inheritModelLabel,
-        onSelect: () => handleModelChange(INHERIT_MODEL_VALUE),
-        selected: model === INHERIT_MODEL_VALUE,
-      },
-    ],
-    [handleModelChange, inheritModelLabel, model],
-  );
-  const thoughtLevelState = resolveSubagentThoughtOptionState({
-    model,
-    modelAvailable,
-    modelSelectionView,
-    modelSelectionLoading,
-    thoughtLevel,
-  });
-  const thoughtLevelInvalid = Boolean(
-    persistedModel &&
-    thoughtLevel &&
-    modelAvailable &&
-    !isSubagentThoughtLevelAvailable(thoughtLevelState, thoughtLevel),
-  );
   const isDirty = useMemo(
     () =>
       name !== initialFormState.name ||
       description !== initialFormState.description ||
       color !== initialFormState.color ||
-      model !== initialFormState.model ||
-      thoughtLevel !== initialFormState.thoughtLevel ||
       injectAgentsMd !== initialFormState.injectAgentsMd ||
       inheritAllTools !== initialFormState.inheritAllTools ||
       readOnlyProtection !== initialReadOnly ||
@@ -352,12 +264,10 @@ function SubagentForm({
       initialReadOnly,
       injectAgentsMd,
       maxTurnsText,
-      model,
       name,
       readOnlyProtection,
       selectedTools,
       systemPrompt,
-      thoughtLevel,
     ],
   );
   useEffect(() => {
@@ -372,13 +282,9 @@ function SubagentForm({
     previousInitialFormStateKeyRef.current = initialFormStateKey;
     const nextInitialState = createSubagentFormInitialState(initial);
 
-    // 保存/刷新后表单组件可能复用旧实例；必须按最新 agent 快照回灌字段，
-    // 否则已写入 Markdown 的 model 会继续停留在本地 inherit 状态。
     setName(nextInitialState.name);
     setDescription(nextInitialState.description);
     setColor(nextInitialState.color);
-    setModel(nextInitialState.model);
-    setThoughtLevel(nextInitialState.thoughtLevel);
     setInjectAgentsMd(nextInitialState.injectAgentsMd);
     setInheritAllTools(nextInitialState.inheritAllTools);
     setSelectedTools(nextInitialState.selectedTools);
@@ -388,7 +294,6 @@ function SubagentForm({
     setNameError(null);
     setDescriptionError(null);
     setPromptError(null);
-    setModelError(null);
     setMaxTurnsError(null);
   }, [initial, initialFormStateKey]);
 
@@ -460,20 +365,6 @@ function SubagentForm({
     } else {
       setMaxTurnsError(null);
     }
-    // 不可用模型会展示为“选择模型”，保存时也必须阻止历史值被静默写回。
-    if (!isSubagentModelAvailable(modelSelectGroups, model, modelSelectionLoading)) {
-      setModelError(
-        intl.formatMessage({
-          id: "settings.subagents.form.validation.modelUnavailable",
-        }),
-      );
-      valid = false;
-    } else {
-      setModelError(null);
-    }
-    if (thoughtLevelInvalid) {
-      valid = false;
-    }
     return valid;
   };
 
@@ -506,11 +397,7 @@ function SubagentForm({
     if (!validate()) {
       return;
     }
-    const selection = toSubagentModelSelection(
-      persistedModel,
-      thoughtLevel,
-      initial?.modelSelection,
-    );
+    const selection = initial?.modelSelection;
     // 只有主动解除 plan 保护才移除其配套禁令，普通编辑须保留自定义工具限制。
     const previousDisallowed = initial?.disallowedTools ?? [];
     const baseDisallowed =
@@ -611,49 +498,6 @@ function SubagentForm({
                 </RadioGroupItem>
               ))}
             </RadioGroup>
-          </div>
-          <div className="space-y-1.5">
-            <FormFieldLabel>
-              {intl.formatMessage({ id: "settings.subagents.form.model.label" })}
-            </FormFieldLabel>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <ModelConfigSelect
-                modelGroups={modelSelectGroups}
-                normalizedValue={model}
-                triggerLabel={modelTriggerLabel}
-                showManageModelsAction={Boolean(onManageModels)}
-                lockReasonMessage=""
-                isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-                onValueChange={handleModelChange}
-                footerActions={footerActions}
-                manageModelsLabel={intl.formatMessage({
-                  id: "chat.toolbar.model.manageModels",
-                })}
-                onManageModels={onManageModels}
-                // 聊天工具栏的模型菜单默认向上弹；Subagents add/edit 表单位于设置页正文，
-                // 菜单项应贴着按钮下方展开，避免覆盖上面的表单字段。
-                contentSide="bottom"
-                focusSelectorOnClose={null}
-                labelVisibilityClassName="inline-flex min-w-0"
-                triggerClassName="h-8 w-fit max-w-full min-w-0 justify-between rounded-lg border border-input-border bg-input bg-clip-border px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
-                triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-              />
-              <SubagentReasoningField
-                intl={intl}
-                state={thoughtLevelState}
-                disabled={saving}
-                labelVisibilityClassName="inline-flex min-w-0"
-                onValueCommit={setThoughtLevel}
-              />
-            </div>
-            {modelError ? <p className="text-ui-base text-destructive">{modelError}</p> : null}
-            {thoughtLevelInvalid ? (
-              <p className="text-ui-base text-destructive">
-                {intl.formatMessage({
-                  id: "settings.subagents.form.validation.thoughtLevelUnavailable",
-                })}
-              </p>
-            ) : null}
           </div>
         </div>
 
@@ -825,7 +669,7 @@ function SubagentForm({
   );
 }
 
-function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps) {
+function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const { intl, locale } = useLCodeIntl();
   const confirmDialog = useConfirmDialog();
   const plugins = usePluginManagementStore((state) => state.plugins);
@@ -961,7 +805,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
       intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
     );
   }, [intl, modelSelectionView]);
-  const subagentModelSelectGroups = chatModelSelectGroups;
   const loadAgents = useCallback(
     async (showBlockingLoading: boolean) => {
       // 根因：首次目录返回前，initializePlugins 完成触发的 loadAgents(false) 会提前清空 loading，导致历史项目尚未载入就闪现首位项目。
@@ -1220,42 +1063,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     [refresh, refreshMentionStore, subagentsService],
   );
 
-  const handleModelOverrideChange = useCallback(
-    async (agent: AgentSummary, config: { model?: string; thoughtLevel?: string }) => {
-      const agentName = getBuiltInSubagentName(agent);
-      if (!agentName && agent.source !== "plugin") {
-        return;
-      }
-      setOperatingAgentId(agent.id);
-      try {
-        const modelSelection = toSubagentModelSelection(
-          config.model,
-          config.thoughtLevel,
-          agent.modelSelectionOverride,
-        );
-        if (agentName) {
-          await subagentsService.setBuiltInModelOverride({ agentName, modelSelection });
-        } else {
-          // 稳定 ID 不含插件版本；升级换目录后继续读取同一份用户 Selection 覆盖。
-          await subagentsService.setPluginAgentModelOverride({ agentId: agent.id, modelSelection });
-        }
-      } catch (changeError) {
-        toast(changeError instanceof Error ? changeError.message : String(changeError));
-        setOperatingAgentId(null);
-        throw changeError;
-      }
-      try {
-        await Promise.all([refresh(), refreshMentionStore()]);
-      } catch (refreshError) {
-        // 持久化成功即为提交点；后续投影刷新失败只能提示，不能让控件回滚磁盘状态。
-        toast(refreshError instanceof Error ? refreshError.message : String(refreshError));
-      } finally {
-        setOperatingAgentId(null);
-      }
-    },
-    [refresh, refreshMentionStore, subagentsService],
-  );
-
   const handleWorkflowRoleModelChange = useCallback(
     async (role: WorkflowActorRole, modelSelection: ModelSelection | undefined) => {
       try {
@@ -1449,13 +1256,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     [broadcastService, subagentsService, targetWorkspaceIdentity],
   );
 
-  const handleInheritParentChange = useCallback(
-    async (agent: AgentSummary, enabled: boolean) => {
-      await handleMutatePlan({ type: "inherit", agentId: agent.id, enabled });
-    },
-    [handleMutatePlan],
-  );
-
   const globalDefaultPlan = useMemo(() => {
     const plans = teamData?.plans;
     if (!plans?.defaultId) return undefined;
@@ -1485,14 +1285,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     return counts;
   }, [teamData?.projectRoleTeams]);
 
-  const modelReasoningLevels = useMemo(
-    () =>
-      modelSelectionView?.providers.flatMap((provider) =>
-        provider.models.flatMap((model) => model.config.optionSpecs.reasoningLevel.values),
-      ),
-    [modelSelectionView],
-  );
-
   const renderAgentList = (items: AgentSummary[]) => (
     <div className="overflow-hidden rounded-xl border border-card-border bg-card">
       {items.map((agent, index) => {
@@ -1502,9 +1294,8 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
             : undefined;
         const planRuleBadge =
           defaultRule && globalDefaultPlan
-            ? formatPlanRuleBadgeText(defaultRule, globalDefaultPlan, planChoices, intl)
+            ? formatPlanRuleBadgeText(defaultRule, planChoices, intl)
             : undefined;
-        const inheritParentActive = Boolean(teamData?.plans?.inherit[agent.id]);
         return (
           <div key={agent.id}>
             {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
@@ -1524,23 +1315,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
                     : undefined
               }
               isOperating={operatingAgentId === agent.id || refreshing}
-              modelSelectGroups={subagentModelSelectGroups}
               planRuleBadge={planRuleBadge}
-              inheritParentActive={inheritParentActive}
-              modelOverrideControl={
-                supportsModelOverride(agent) ? (
-                  <SubagentModelOverrideControl
-                    agent={agent}
-                    disabled={operatingAgentId === agent.id || refreshing}
-                    modelGroups={chatModelSelectGroups}
-                    modelSelectionView={modelSelectionView}
-                    modelSelectionLoading={modelSelectionLoading}
-                    inheritParentActive={inheritParentActive}
-                    onModelOverrideChange={handleModelOverrideChange}
-                    onInheritParentChange={teamData?.plans ? handleInheritParentChange : undefined}
-                  />
-                ) : undefined
-              }
               onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
               onDelete={handleDelete}
               onEdit={handleEdit}
@@ -1597,12 +1372,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
           ariaLabel={intl.formatMessage({ id: "settings.subagents.title" })}
           items={[
             {
-              value: "projects",
-              label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
-              count: localProjects.length,
-              testId: "subagents-top-tab-projects",
-            },
-            {
               value: "roles",
               label: intl.formatMessage({ id: "settings.subagents.topTab.roles" }),
               count: activeTopTab === "roles" ? headerTotalCount : undefined,
@@ -1613,6 +1382,12 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               label: intl.formatMessage({ id: "settings.subagents.topTab.teams" }),
               count: teamData?.teams.length,
               testId: "subagents-top-tab-teams",
+            },
+            {
+              value: "projects",
+              label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
+              count: localProjects.length,
+              testId: "subagents-top-tab-projects",
             },
           ]}
         />
@@ -1669,7 +1444,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
           workspaceOnlyAgents={groupedAgents.user}
           pluginWorkspaceGroups={pluginGroups}
           choices={planChoices}
-          levels={modelReasoningLevels}
           navigation={navigation}
           renderAgentList={renderAgentList}
           renderPluginGroupTitle={renderPluginGroupTitle}
@@ -1725,7 +1499,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               selected={[]}
               agents={agents}
               workspacePath=""
-              levels={modelReasoningLevels}
               choices={planChoices}
               onChange={handleMutatePlan}
             />
@@ -1775,13 +1548,6 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               existingCustomNames={existingCustomNamesForModal}
               includeUserScope={capability?.userScopeAvailable === true}
               lockScope={Boolean(currentEditingAgent)}
-              modelSelectionView={modelSelectionView}
-              modelSelectionLoading={modelSelectionLoading}
-              modelSelectGroups={subagentModelSelectGroups}
-              onManageModels={() => {
-                handleCancelForm();
-                onManageModels();
-              }}
               onDirtyChange={(dirty) => {
                 formDirtyRef.current = dirty;
               }}

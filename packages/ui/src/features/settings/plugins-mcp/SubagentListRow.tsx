@@ -1,10 +1,8 @@
-import type { ReactNode } from "react";
 import { Bot, CopyPlus, RotateCcw, Trash2 } from "lucide-react";
 import { TID_SUBAGENT_ROW, testId, type AgentColor, type AgentSummary } from "@lcode/shared";
 import { isBuiltInSpecialistRoleName } from "@lcode/shared/specialist-role-presets";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Switch } from "@/components/ui/switch.js";
-import type { ModelSelectGroup } from "@/features/composer/ModelConfigSelect.js";
 import {
   isReadOnlyRoleAgent,
   resolveRoleDisplayDescription,
@@ -20,10 +18,7 @@ import {
   allowsAllTools,
   isBuiltInAgent,
   isEditableUserAgent,
-  resolveSubagentModelLabel,
   supportsEnabledToggle,
-  supportsModelOverride,
-  toSubagentModelValue,
 } from "./subagentOptions.js";
 
 function AgentColorDot({ color }: { color?: AgentColor }) {
@@ -56,10 +51,7 @@ export function AgentListRow({
   agent,
   pluginIconItem,
   isOperating,
-  modelSelectGroups,
-  modelOverrideControl,
   planRuleBadge,
-  inheritParentActive = false,
   onCustomizeBuiltIn,
   onDelete,
   onEdit,
@@ -68,10 +60,7 @@ export function AgentListRow({
   agent: AgentSummary;
   pluginIconItem?: Pick<StorePluginItem, "name" | "listing">;
   isOperating: boolean;
-  modelSelectGroups: readonly ModelSelectGroup[];
-  modelOverrideControl?: ReactNode;
   planRuleBadge?: string;
-  inheritParentActive?: boolean;
   onCustomizeBuiltIn?: (agent: AgentSummary) => void;
   onDelete: (agent: AgentSummary) => void;
   onEdit: (agent: AgentSummary) => void;
@@ -82,17 +71,6 @@ export function AgentListRow({
   const overridesBuiltIn = editable && isBuiltInSpecialistRoleName(agent.name);
   const showEnabledToggle = supportsEnabledToggle(agent);
   const rowEditable = editable && !isOperating;
-  const hasModelOverrideControl = supportsModelOverride(agent) && Boolean(modelOverrideControl);
-  // 有覆盖控件的行由控件本身表达模型，不再重复显示模型徽标。
-  const showModelBadge = !hasModelOverrideControl;
-  const inheritModelLabel = intl.formatMessage({
-    id: inheritParentActive ? "settings.plans.parent" : "settings.plans.auto",
-  });
-  const modelLabel = resolveSubagentModelLabel({
-    inheritLabel: inheritModelLabel,
-    modelGroups: modelSelectGroups,
-    model: toSubagentModelValue(agent.modelSelection),
-  });
   const toolCount = agent.tools?.length ?? 0;
   const isReadOnlyDisallowed = isReadOnlyRoleAgent(agent);
   const toolsLabel = isReadOnlyDisallowed
@@ -159,16 +137,11 @@ export function AgentListRow({
       </div>
 
       <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-end gap-2 sm:col-span-1 sm:shrink-0 sm:flex-nowrap">
-        {/* 将模型与工具权限徽标放在右侧固定对齐列，避免紧跟变长角色名导致每行错位参差。 */}
         <div className="flex min-w-0 shrink-0 items-center gap-1.5">
-          {showModelBadge ? (
-            <AgentBadge className="min-w-20 max-w-40 justify-center">{modelLabel}</AgentBadge>
-          ) : null}
           <AgentBadge className="min-w-20 justify-center whitespace-nowrap">
             {toolsLabel}
           </AgentBadge>
         </div>
-        {hasModelOverrideControl ? modelOverrideControl : null}
         {showEnabledToggle ? (
           <Switch
             checked={agent.enabled}

@@ -67,12 +67,6 @@ export const AgentInputSchema = z.object({
     ),
   description: z.string().describe("A short (3-5 word) description of the task"),
   prompt: z.string().describe("The task for the agent to perform"),
-  complexity: z
-    .enum(["low", "medium", "high"])
-    .optional()
-    .describe(
-      "Task complexity for model plans: low for routine lookup, medium for implementation, high for complex reasoning. Omit for role defaults.",
-    ),
   subagent_type: z
     .string()
     .optional()

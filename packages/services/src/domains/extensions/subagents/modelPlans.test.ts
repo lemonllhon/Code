@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeModelPlanState, resolveModelPlanPolicy, selectPlanTier } from "@lcode/shared";
+import {
+  normalizeModelPlanState,
+  resolveModelPlanPolicy,
+  resolvePlanRoleRule,
+  prepareModelPlanDraft,
+} from "@lcode/shared";
 import { updateModelPlanState } from "./modelPlans.js";
 const model = { providerId: "local", modelId: "one" };
 const plan = {
   name: "Work",
-  preference: "balanced" as const,
-  fast: model,
-  balanced: model,
-  deep: model,
+  defaultModel: model,
 };
 
 test("shared plans respect project identity and references", () => {
@@ -30,11 +32,47 @@ test("shared plans respect project identity and references", () => {
   assert.equal(resolveModelPlanPolicy(state, "p").plan?.id, id);
   assert.throws(() => updateModelPlanState(state, { type: "default", id: "missing" }));
 });
-test("task preference respects minimum depth", () => {
-  assert.equal(selectPlanTier("economy", "tester", "medium"), "fast");
-  assert.equal(selectPlanTier("quality", "tester", "medium"), "deep");
-  assert.equal(selectPlanTier("economy", "architect", "low"), "balanced");
-  assert.equal(selectPlanTier("balanced", "Explore"), "fast");
+test("old plans migrate once with stable project bindings and explicit rules", () => {
+  const fast = { ...model, modelId: "small" };
+  const deep = {
+    ...model,
+    modelId: "large",
+    options: { reasoningLevel: "high", speed: "priority" },
+  };
+  for (const [preference, expected] of Object.entries({
+    economy: fast,
+    balanced: model,
+    quality: deep,
+  })) {
+    const state = normalizeModelPlanState(
+      {
+        plans: [
+          {
+            id: "x",
+            name: "Old",
+            preference,
+            fast,
+            balanced: model,
+            deep,
+            roleRules: { a: { mode: "deep" }, b: { mode: "parent" } },
+          },
+        ],
+        projects: { p: "x" },
+        inherit: { c: { reasoningLevel: "low" } },
+      },
+      { tester: model },
+    );
+    const migrated = resolveModelPlanPolicy(state, "p").plan!;
+    assert.deepEqual(migrated.defaultModel, expected);
+    assert.deepEqual(migrated.roleRules?.a, { mode: "fixed", selection: deep });
+    assert.deepEqual(migrated.roleRules?.b, { mode: "parent" });
+    assert.deepEqual(migrated.roleRules?.c, { mode: "parent", reasoningLevel: "low" });
+    assert.deepEqual(migrated.roleRules?.["built-in:built-in:tester"], {
+      mode: "fixed",
+      selection: model,
+    });
+    assert.deepEqual(normalizeModelPlanState(state), state);
+  }
 });
 
 test("copies keep independent role rules and reject malformed edits atomically", () => {
@@ -54,10 +92,10 @@ test("copies keep independent role rules and reject malformed edits atomically",
   assert.deepEqual(copy.plans[1]?.roleRules, original.roleRules);
   const changed = updateModelPlanState(copy, {
     type: "save",
-    plan: { ...copy.plans[1]!, roleRules: { [role]: { mode: "deep" } } },
+    plan: { ...copy.plans[1]!, roleRules: { [role]: { mode: "parent" } } },
   });
   assert.deepEqual(changed.plans[0], source);
-  assert.equal(changed.plans[1]?.roleRules?.[role]?.mode, "deep");
+  assert.equal(changed.plans[1]?.roleRules?.[role]?.mode, "parent");
   for (const invalid of [
     { mode: "fixed" },
     { mode: "other" },
@@ -67,4 +105,45 @@ test("copies keep independent role rules and reject malformed edits atomically",
       normalizeModelPlanState({ ...state, plans: [{ ...source, roleRules: { [role]: invalid } }] }),
     );
   }
+});
+
+test("legacy profile selections become editable and clearing them restores the default", () => {
+  const id = "user:user:custom";
+  const other = "user:workspace:other";
+  const large = { ...model, modelId: "large" };
+  const state = normalizeModelPlanState({
+    plans: [
+      {
+        id: "x",
+        name: "Old",
+        fast: model,
+        balanced: model,
+        deep: large,
+        preference: "balanced",
+        roleRules: { "user:user:auto": { mode: "smart" } },
+      },
+    ],
+    projects: {},
+    inherit: {},
+  });
+  const policy = { plan: state.plans[0]!, inherit: {} };
+  assert.deepEqual(resolvePlanRoleRule(policy, "user:user:auto", large), {
+    mode: "default",
+    selection: model,
+  });
+  assert.deepEqual(resolvePlanRoleRule(policy, id, large), { mode: "fixed", selection: large });
+  const draft = prepareModelPlanDraft(policy.plan, [{ id, modelSelection: large }]);
+  assert.deepEqual(draft.roleRules?.[id], { mode: "fixed", selection: large });
+  delete draft.roleRules?.[id];
+  assert.deepEqual(resolvePlanRoleRule({ ...policy, plan: draft }, id, large), {
+    mode: "default",
+    selection: model,
+  });
+  assert.deepEqual(resolvePlanRoleRule({ ...policy, plan: draft }, other, large), {
+    mode: "fixed",
+    selection: large,
+  });
+  assert.throws(() =>
+    normalizeModelPlanState({ ...state, plans: [{ id: "x", name: "Bad", fallback: model }] }),
+  );
 });

@@ -66,15 +66,16 @@ function parseAgentsStateJson(raw: string): AgentsStateFile {
   if (!isRecord(parsed)) {
     throw new SyntaxError("Invalid agents-state.json root value");
   }
+  const plugins = parsePluginSubagentModelSelectionOverrides(
+    parsed.pluginAgentModelSelectionOverrides,
+  );
   const selections = normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides);
   return {
     ...parsed,
     ...normalizeRoleTeamState(parsed),
-    modelPlans: normalizeModelPlanState(parsed.modelPlans),
+    modelPlans: normalizeModelPlanState(parsed.modelPlans, selections, plugins),
     builtInModelSelectionOverrides: selections,
-    pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
-      parsed.pluginAgentModelSelectionOverrides,
-    ),
+    pluginAgentModelSelectionOverrides: plugins,
     workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
       parsed.workflowRoleModelSelectionOverrides,
     ),
