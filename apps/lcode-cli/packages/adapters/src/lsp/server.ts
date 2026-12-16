@@ -6,6 +6,7 @@ export interface InstalledLspServer extends LspServer {
   inferredExtensions?: Record<string, string>;
   watchedExtensions?: readonly string[];
   tsserverPath?: string;
+  typescriptPath?: string;
   reuse?: boolean;
   /** 复用槽位的文件变更同步策略：支持 didChangeWatchedFiles 热同步或保守失效重建。 */
   watchMode?: "didChangeWatchedFiles" | "invalidate";

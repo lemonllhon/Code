@@ -72,12 +72,14 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
       const revoked = generation.controller.signal;
       const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
       let delivery: DeliveryCheck | undefined;
+      let retained = false;
       let meta: LspQueryExecutionMeta | undefined;
       try {
         const result = await run(generation.manager, {
           ...options,
           signal,
           onDelivery: (check) => {
+            delivery?.release();
             delivery = check;
           },
           onMeta: (value) => {
@@ -99,10 +101,23 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
           }
         }
         if (active() !== generation) throw unavailable();
+        // 跨文件扫描需在全部子查询完成后再统一裁决前序文件与槽位有效性；成功交付时将租约移交调用方统一释放。
+        if (delivery && options?.retainDelivery) {
+          const activeDelivery = delivery;
+          retained = true;
+          options.retainDelivery({
+            ...(activeDelivery.canonicalFilePath
+              ? { canonicalFilePath: activeDelivery.canonicalFilePath }
+              : {}),
+            verifySource: () => activeDelivery.verifySource(),
+            isCurrent: () => active() === generation && activeDelivery.isCurrent(),
+            release: () => activeDelivery.release(),
+          });
+        }
         if (meta) options?.onMeta?.(meta);
         return result;
       } finally {
-        delivery?.release();
+        if (!retained) delivery?.release();
       }
     }
   }

@@ -86,7 +86,7 @@ export interface SlotCompletion {
   meta: LspQueryExecutionMeta;
   settledGeneration: number;
   // 复核授权可能排队，不能让每个等待者滞留整份源码。
-  source: { uri: string; hash: string };
+  source: { uri: string; root?: string; hash: string };
 }
 
 export interface SingleSlotRunResult extends SlotCompletion {

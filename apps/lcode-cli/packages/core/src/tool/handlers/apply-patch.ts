@@ -77,12 +77,17 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
     }
   };
 
+  // 根因：edit-preview 始终按 workspaceRoot 生成相对路径（如 `src/a.ts`），当会话 workingDirectory 处于子目录（如 `project/src`）时，
+  // 此前按 workingDirectory 解析补丁头路径会错拼为 `project/src/src/a.ts` 报文件不存在。
+  // 修复依据：携带 semantic 元数据时补丁内文件路径固定以 workspaceRoot 为基准；普通非语义补丁保持既有 workingDirectory 解析语义。
+  const patchBaseDir = parsed.semantic ? context.workspaceRoot : context.workingDirectory;
+
   for (const op of operations) {
     context.abortSignal?.throwIfAborted();
     const targetPath = resolveWorkspacePath({
       inputPath: op.path,
       operation: "write",
-      workingDirectory: context.workingDirectory,
+      workingDirectory: patchBaseDir,
       workspaceRoot: context.workspaceRoot,
     });
     const loadedResult = await loadInitialSimulatedFile(targetPath, states, context);
@@ -128,7 +133,7 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
       ? resolveWorkspacePath({
           inputPath: op.moveTo,
           operation: "write",
-          workingDirectory: context.workingDirectory,
+          workingDirectory: patchBaseDir,
           workspaceRoot: context.workspaceRoot,
         })
       : targetPath;
@@ -183,8 +188,14 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
       abortSignal: signal,
     } = context;
     const api = projectPathApi(workspaceRoot);
-    const filePath = resolveWorkspacePath({
+    const cwdAnchorPath = resolveWorkspacePath({
       workingDirectory,
+      workspaceRoot,
+      inputPath: file_path,
+      operation: "read",
+    });
+    const rootAnchorPath = resolveWorkspacePath({
+      workingDirectory: workspaceRoot,
       workspaceRoot,
       inputPath: file_path,
       operation: "read",
@@ -194,32 +205,63 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
         EditErrorCode.INVALID_PATH,
         "Semantic preview unavailable or stale. Read and preview again.",
       );
-    if (!context.lspPort || !(await context.allowLspRead?.(filePath))) return stale();
+    if (!context.lspPort) return stale();
     for (const path of orderedTouchedPaths)
       if (!(await context.allowLspRead?.(path))) return stale();
-    const result = await context.lspPort.query(
-      {
-        operation,
-        filePath,
-        workspaceRoot,
-        workspaceIdentity,
-        remoteSessionId,
-        position: { line: line - 1, character: character - 1 },
-        query,
-      },
-      { signal },
-    );
-    const preview = result.preview;
-    if (
-      result.operation !== operation ||
-      result.status !== "ok" ||
-      !preview?.digest ||
-      previewDigest(context, filePath, operation, line, character, query, preview.digest) !==
-        digest ||
-      parsed.patch !== preview.patch ||
-      preview.files.length !== states.size
-    )
-      return stale();
+
+    // 兼容调用方在子目录 workingDirectory 下传入相对 cwd 的锚点路径（与 LSP 调用一致）或复制 preview.files 中相对 workspaceRoot 的路径。
+    const anchorCandidates =
+      cwdAnchorPath === rootAnchorPath
+        ? [cwdAnchorPath]
+        : !states.has(cwdAnchorPath) && states.has(rootAnchorPath)
+          ? [rootAnchorPath, cwdAnchorPath]
+          : [cwdAnchorPath, rootAnchorPath];
+    let verifiedPreview:
+      | NonNullable<Awaited<ReturnType<typeof context.lspPort.query>>["preview"]>
+      | undefined;
+    for (const candidatePath of anchorCandidates) {
+      if (!(await context.allowLspRead?.(candidatePath))) continue;
+      let result;
+      try {
+        result = await context.lspPort.query(
+          {
+            operation,
+            filePath: candidatePath,
+            workspaceRoot,
+            workspaceIdentity,
+            remoteSessionId,
+            position: { line: line - 1, character: character - 1 },
+            query,
+          },
+          { signal },
+        );
+      } catch {
+        signal?.throwIfAborted();
+        continue;
+      }
+      const candidatePreview = result.preview;
+      if (
+        result.operation === operation &&
+        result.status === "ok" &&
+        candidatePreview?.digest &&
+        previewDigest(
+          context,
+          candidatePath,
+          operation,
+          line,
+          character,
+          query,
+          candidatePreview.digest,
+        ) === digest &&
+        parsed.patch === candidatePreview.patch &&
+        candidatePreview.files.length === states.size
+      ) {
+        verifiedPreview = candidatePreview;
+        break;
+      }
+    }
+    if (!verifiedPreview) return stale();
+    const preview = verifiedPreview;
     const hash = (text: string) =>
       createHash("sha256").update(normalizeLineEndings(text)).digest("hex");
     const verified = new Set<string>();

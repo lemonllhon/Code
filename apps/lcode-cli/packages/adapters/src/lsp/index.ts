@@ -1,4 +1,5 @@
 import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { freemem, totalmem } from "node:os";
 import type {
   LspBatchQuery,
@@ -29,6 +30,7 @@ const changed = () =>
 
 // 仅在本机适配器内部移交校验能力，不能把源码、连接或闭包放入 LspResult 或遥测。
 export interface DeliveryCheck {
+  readonly canonicalFilePath?: string;
   verifySource(): Promise<void>;
   isCurrent(): boolean;
   canRetrySoft?(): boolean;
@@ -176,12 +178,17 @@ export function createLspManager(
     // 即使一次性槽已被释放也不能丢失通知。复核不占用槽位，撤权关闭不会等待自身。
     const enter = (slot: ServerSlot) =>
       run(slot, server.id, ({ meta, source, settledGeneration }) => {
-        if (options?.onDelivery) {
+        const deliverTo = options?.onDelivery ?? options?.retainDelivery;
+        if (deliverTo) {
           const valid = slot.deliveryGuard(settledGeneration);
           const softRetry = slot.canSoftRetryDelivery(settledGeneration);
           pending.delivering = true;
           pendingResolutions.add(pending);
-          options.onDelivery({
+          const canonicalFilePath = source.root
+            ? relative(source.root, fileURLToPath(source.uri)).replaceAll("\\", "/")
+            : undefined;
+          deliverTo({
+            ...(canonicalFilePath ? { canonicalFilePath } : {}),
             verifySource: () =>
               assertTargetFileUnchanged(
                 pending,
@@ -193,6 +200,7 @@ export function createLspManager(
             canRetrySoft: () =>
               pending.invalidatedReason === "shell" && softRetry() && !signal.aborted,
             release: () => {
+              pending.delivering = false;
               pendingResolutions.delete(pending);
             },
           });
@@ -284,7 +292,7 @@ export function createLspManager(
         serverRoot = undefined;
       }
     } finally {
-      pendingResolutions.delete(pending);
+      if (!pending.delivering) pendingResolutions.delete(pending);
     }
   }
 

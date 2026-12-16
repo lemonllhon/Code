@@ -128,6 +128,10 @@ async function* componentPaths(root) {
 }
 
 // 每个服务进程只持有一个已授权根的紧凑反向索引。原文和完整语法树在批次结束后释放。
+// Windows 下文件变更通知与磁盘路径可能存在盘符或文件名大小写差异，依赖表统一按规范化键匹配。
+const pathKey = (value) =>
+  process.platform === "win32" ? resolve(value).toLowerCase() : resolve(value);
+
 let current;
 function newIndex(root) {
   return {
@@ -145,11 +149,11 @@ export function invalidateConsumers(changes) {
   for (const { uri } of changes) {
     const path = fileURLToPath(uri);
     if (/\.ts$/i.test(uri)) {
-      for (const owner of current.dependents.get(path) ?? []) current.dirty.add(owner);
+      for (const owner of current.dependents.get(pathKey(path)) ?? []) current.dirty.add(owner);
     } else if (/\.vue$/i.test(uri)) {
       const parts = relative(current.root, path).split(/[\\/]/);
       if (parts.some((part) => part.startsWith(".") || excluded.has(part))) continue;
-      current.dirty.add(path);
+      current.dirty.add(pathKey(path));
     }
     if (current.dirty.size > 2048) {
       current = undefined;
@@ -184,7 +188,7 @@ async function update(index, doc, ctx, paths, vueSource) {
       items.map((path) => readRelative(doc, ctx, relative(base, path))),
     );
     for (const [i, other] of docs.entries()) {
-      const path = items[i];
+      const path = pathKey(items[i]);
       removeComponent(index, path);
       if (!other) continue;
       bytes += Buffer.byteLength(other.text);
@@ -192,9 +196,9 @@ async function update(index, doc, ctx, paths, vueSource) {
       const types = new Set();
       // 缺失文件也建立依赖，首次创建或替换类型时才能重新解析原组件。
       const sfc = await vueSource.withImports(other, ctx, async (owner, link) => {
-        types.add(resolve(dirname(path), link));
+        types.add(pathKey(resolve(dirname(path), link)));
         const target = await read(owner, link);
-        if (target) types.add(fileURLToPath(target.uri));
+        if (target) types.add(pathKey(fileURLToPath(target.uri)));
         return target;
       });
       const imports = dependencies(sfc);

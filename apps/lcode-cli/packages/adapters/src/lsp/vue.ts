@@ -20,10 +20,12 @@ export async function vueServer(root: string): Promise<InstalledLspServer | unde
     return;
   }
   const canWatch = supportsRecursiveWatch();
+  const typescriptPath = join(root, "typescript/lib/typescript.js");
   return {
     id: "vue",
     command: process.execPath,
     args: [entry, "--stdio"],
+    typescriptPath,
     extensions: { ".vue": "vue" },
     watchedExtensions: [".vue", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"],
     reuse: canWatch,

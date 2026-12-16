@@ -10,13 +10,18 @@ export async function pythonSnapshot(root: string, signal: AbortSignal) {
   const imports = new Set<string>();
   let remaining = 8 * 1024 * 1024;
   let entries = 0,
+    rawEntries = 0,
     files = 0;
   async function visit(dir: string): Promise<boolean> {
     const children = await opendir(dir);
     for await (const child of children) {
-      if (++entries > 1500) return false;
+      if (++rawEntries > 8192) return false;
       signal.throwIfAborted();
       const name = child.name;
+      // 根因：此前直接跳过整个 __pycache__ 目录，导致显式放置并导入的 __pycache__/*.py 源文件修改后快照哈希不变，复用旧连接返回过期类型。
+      // 修复依据：仅跳过 .pyc/.pyo 字节码文件且不计入源码目录项预算，保留对 __pycache__ 内 .py/.pyi 源文件的遍历与哈希校验。
+      if (child.isFile() && /\.py[co]$/iu.test(name)) continue;
+      if (++entries > 1500) return false;
       if (
         child.isSymbolicLink() ||
         /^(?:pyproject\.toml|pyrightconfig\.json|basedpyrightconfig\.json|pyvenv\.cfg|\.?venv|site-packages|\.env)$/iu.test(
@@ -26,7 +31,7 @@ export async function pythonSnapshot(root: string, signal: AbortSignal) {
         return false;
       const path = join(dir, name);
       if (child.isDirectory()) {
-        if ([".git", "__pycache__"].includes(name)) continue;
+        if (name === ".git" || name === ".lcode") continue;
         if (!(await visit(path))) return false;
         continue;
       }

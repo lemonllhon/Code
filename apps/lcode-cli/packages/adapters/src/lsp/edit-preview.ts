@@ -6,6 +6,7 @@ import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
 import { isRecord, malformed, LspError, readSource } from "./documents.js";
 import { queryDiagnostics } from "./diagnostics.js";
+import { assertSafeRename, type RenamedFileSnapshot, type RenamedSpan } from "./rename-safety.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 function unsupported(): never {
@@ -54,8 +55,11 @@ function changeSet(edit: unknown, anchor?: string, version?: number) {
 }
 function transform(text: string, edits: unknown[]) {
   const lines = text.split(/\r\n|\n/);
-  const starts = [0];
-  for (const match of text.matchAll(/\n/g)) starts.push(match.index + 1);
+  const rawStarts = [0];
+  for (const match of text.matchAll(/\n/g)) rawStarts.push(match.index + 1);
+  const before = lines.join("\n");
+  const lfStarts = [0];
+  for (let i = 0; i < lines.length - 1; i++) lfStarts.push(lfStarts[i]! + lines[i]!.length + 1);
   function offset(pos: unknown) {
     if (!isRecord(pos)) return malformed();
     const { line, character } = pos;
@@ -69,9 +73,9 @@ function transform(text: string, edits: unknown[]) {
       character > (lines[line]?.length ?? -1)
     )
       return malformed();
-    const index = starts[line]! + character;
-    if (/[\uDC00-\uDFFF]/u.test(text.charAt(index))) return malformed();
-    return index;
+    const rawIndex = rawStarts[line]! + character;
+    if (/[\uDC00-\uDFFF]/u.test(text.charAt(rawIndex))) return malformed();
+    return lfStarts[line]! + character;
   }
   const ranges = edits
     .map((edit) => {
@@ -84,41 +88,110 @@ function transform(text: string, edits: unknown[]) {
       )
         return unsupported();
       return {
-        start: offset(edit.range.start),
-        end: offset(edit.range.end),
-        replacement: edit.newText,
+        beforeStart: offset(edit.range.start),
+        beforeEnd: offset(edit.range.end),
+        replacement: edit.newText.replaceAll("\r\n", "\n"),
       };
     })
-    .sort((a, b) => b.start - a.start);
-  let limit = text.length,
-    previous = -1;
+    .sort((a, b) => a.beforeStart - b.beforeStart || a.beforeEnd - b.beforeEnd);
+  let cursor = 0;
+  let afterLen = 0;
+  let prevBeforeStart = -1;
   const parts: string[] = [];
-  for (const { start, end, replacement } of ranges) {
-    if (start > end || end > limit || start === previous) return unsupported();
-    parts.push(text.slice(end, limit), replacement);
-    previous = limit = start;
+  const spans: RenamedSpan[] = [];
+  for (const { beforeStart, beforeEnd, replacement } of ranges) {
+    if (
+      beforeStart > beforeEnd ||
+      beforeEnd > before.length ||
+      beforeStart < cursor ||
+      beforeStart === prevBeforeStart
+    )
+      return unsupported();
+    const unchanged = before.slice(cursor, beforeStart);
+    parts.push(unchanged, replacement);
+    afterLen += unchanged.length;
+    const afterStart = afterLen;
+    afterLen += replacement.length;
+    spans.push({ beforeStart, beforeEnd, afterStart, afterEnd: afterLen });
+    prevBeforeStart = beforeStart;
+    cursor = beforeEnd;
   }
-  parts.push(text.slice(0, limit));
-  return parts.reverse().join("").replaceAll("\r\n", "\n");
+  parts.push(before.slice(cursor));
+  return { before, after: parts.join(""), spans };
 }
+
+function findFirstSequence(
+  lines: readonly string[],
+  pattern: readonly string[],
+  startIndex: number,
+): number {
+  const maxStart = lines.length - pattern.length;
+  for (let idx = startIndex; idx <= maxStart; idx++) {
+    let matched = true;
+    for (let offset = 0; offset < pattern.length; offset++) {
+      if (lines[idx + offset] !== pattern[offset]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return idx;
+  }
+  return -1;
+}
+
 function hunk(before: string, after: string) {
   const from = before.split("\n"),
     to = after.split("\n");
   if (before.endsWith("\n")) from.pop();
   if (after.endsWith("\n")) to.pop();
-  let start = 0;
-  while (start < Math.min(from.length, to.length) && from[start] === to[start]) start++;
-  start = Math.max(0, start - 1);
+  let diffStart = 0;
+  while (diffStart < Math.min(from.length, to.length) && from[diffStart] === to[diffStart])
+    diffStart++;
+  const baseStart = Math.max(0, diffStart - 1);
   let end = 0;
-  while (Math.min(from.length, to.length) - start > end && from.at(-1 - end) === to.at(-1 - end))
+  while (
+    Math.min(from.length, to.length) - baseStart > end &&
+    from.at(-1 - end) === to.at(-1 - end)
+  )
     end++;
   end = Math.max(0, end - 1);
+
+  // 根因：仅保留 1 行前置上下文时，若同文件前部存在相同局部代码块，ApplyPatch 解析器会优先命中前一个重复块并触发摘要不匹配。
+  // 修复依据：当前置切片并非全文件首处匹配时，优先向上选取唯一非空锚点行作为 `@@ <header>`，无唯一锚点时向前扩展只读上下文行直至唯一定位。
+  const oldCore = from.slice(baseStart, from.length - end);
+  let header = "@@";
+  let contextStart = baseStart;
+  if (oldCore.length > 0 && findFirstSequence(from, oldCore, 0) !== baseStart) {
+    let anchored = false;
+    for (let h = baseStart - 1; h >= 0; h--) {
+      const candidate = from[h]!.trimEnd();
+      if (!candidate.trim()) continue;
+      const exactHit = from.indexOf(candidate);
+      if (exactHit !== -1 && exactHit !== h) continue;
+      if (from.findIndex((line) => line.trimEnd() === candidate) !== h) continue;
+      if (findFirstSequence(from, oldCore, h + 1) === baseStart) {
+        header = "@@ " + candidate;
+        anchored = true;
+        break;
+      }
+    }
+    if (!anchored) {
+      while (
+        contextStart > 0 &&
+        findFirstSequence(from, from.slice(contextStart, from.length - end), 0) !== contextStart
+      ) {
+        contextStart--;
+      }
+    }
+  }
   return [
-    "@@",
-    ...from.slice(start, from.length - end).map((line) => "-" + line),
-    ...to.slice(start, to.length - end).map((line) => "+" + line),
+    header,
+    ...from.slice(contextStart, baseStart).map((line) => " " + line),
+    ...oldCore.map((line) => "-" + line),
+    ...to.slice(baseStart, to.length - end).map((line) => "+" + line),
   ];
 }
+
 export async function textPreview(
   edit: unknown,
   request: LspQuery,
@@ -126,9 +199,11 @@ export async function textPreview(
   title: string,
   anchor?: string,
   version?: number,
+  typescriptPath?: string,
 ) {
   const changes = changeSet(edit, anchor, version);
   const files: NonNullable<LspResult["preview"]>["files"] = [];
+  const snapshots: RenamedFileSnapshot[] = [];
   const patch = ["*** Begin Patch"];
   const budget = { remainingBytes: 8 * 1024 * 1024 };
   let count = 0;
@@ -150,13 +225,22 @@ export async function textPreview(
       request.workspaceRoot,
       budget,
     );
-    const before = source.text.replaceAll("\r\n", "\n");
-    const after = transform(source.text, list);
+    const { before, after, spans } = transform(source.text, list);
     if (before === after) continue;
+    snapshots.push({ filePath, before, after, spans });
     files.push({ file_path, before: hash(before), after: hash(after) });
     patch.push("*** Update File: " + file_path, ...hunk(before, after));
   }
   if (!files.length) return { files, text: "" };
+  if (request.operation === "previewRename" && request.query) {
+    assertSafeRename({
+      workspaceRoot: request.workspaceRoot,
+      anchorFilePath: request.filePath,
+      newName: request.query,
+      files: snapshots,
+      typescriptPath,
+    });
+  }
   patch.push("*** End Patch");
   const body = patch.join("\n");
   if (body.length > 16000 || Buffer.byteLength(JSON.stringify({ body, files })) > 14500)
@@ -184,6 +268,7 @@ export async function queryEditPreview(
   version: number,
   text: string,
   signal: AbortSignal,
+  typescriptPath?: string,
 ): Promise<LspResult> {
   const { operation, position, query } = request;
   const textDocument = { uri };
@@ -215,7 +300,17 @@ export async function queryEditPreview(
     );
     return edit === null
       ? empty()
-      : finish(await textPreview(edit, request, signal, "Rename → " + query, uri, version));
+      : finish(
+          await textPreview(
+            edit,
+            request,
+            signal,
+            "Rename → " + query,
+            uri,
+            version,
+            typescriptPath,
+          ),
+        );
   }
   if (!caps.codeActionProvider) return unsupported();
   const report = await queryDiagnostics(connection, caps, uri, version, signal);

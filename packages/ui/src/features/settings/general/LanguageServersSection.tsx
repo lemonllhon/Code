@@ -31,7 +31,6 @@ import {
   type KnownLspServer,
 } from "./LspServerTabPanel.js";
 
-type Settings = ReturnType<typeof useLspSettings>;
 type LspSettingsTab = "builtIn" | "optional" | "projects" | "runtime";
 
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {

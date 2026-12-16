@@ -152,11 +152,17 @@ export function wrapToolOperationAdmissionWithWriteScope(
             "Cannot verify target against writable_paths.",
           );
         }
+        const isSemanticPatch =
+          input.toolName === "ApplyPatch" &&
+          typeof input.toolInput === "object" &&
+          input.toolInput !== null &&
+          "semantic" in input.toolInput &&
+          (input.toolInput as Record<string, unknown>).semantic != null;
         for (const rawTarget of targets) {
           const resolvedTarget = resolveWorkspacePath({
             inputPath: rawTarget,
             operation: "write",
-            workingDirectory: input.workingDirectory,
+            workingDirectory: isSemanticPatch ? input.workspaceRoot : input.workingDirectory,
             workspaceRoot: input.workspaceRoot,
           });
           const sep = projectPathApi(options.workspaceRoot).sep;

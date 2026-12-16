@@ -242,7 +242,7 @@ export async function runSingleOnSlot(
           reused: reused && !preReadAligned && softRetriesUsed === 0 && serverExitRetriesUsed === 0,
           batchMode: "single",
         },
-        source: { uri: source.uri, hash: sourceHash },
+        source: { uri: source.uri, root: source.root, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {
@@ -360,7 +360,7 @@ export async function runBatchOnSlot(
             serverExitRetriesUsed === 0,
           batchMode: "shared-open",
         },
-        source: { uri: source.uri, hash: sourceHash },
+        source: { uri: source.uri, root: source.root, hash: sourceHash },
         settledGeneration: generation,
       };
     } catch (error) {

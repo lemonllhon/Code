@@ -1,15 +1,22 @@
 import { createHash } from "node:crypto";
-import type { LspInputSchema, LspQuery, LspPort } from "@lcode/contracts";
+import type { LspDeliveryLease, LspInputSchema, LspPort, LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import { isRelativeLspPath, lspResultSchema } from "@lcode/shared";
 import type { ToolExecutionContext } from "../execution-context.js";
 import { projectPathApi } from "../project-routing.js";
 import { evidenceKey } from "./lsp-evidence.js";
 import { fitForModel } from "./lsp-format.js";
+import {
+  createScanTargetResolver,
+  scanSourceChangedError,
+  verifyFallbackScannedSnapshots,
+} from "./workspace-scan-target.js";
 
 type Input = ReturnType<typeof LspInputSchema.parse>;
 type Workspace = NonNullable<LspResult["workspace"]>;
 type Baseline = NonNullable<Input["baseline"]>;
+
+const MAX_SCAN_DIAGNOSTICS = 10_100;
 
 // 仅留诊断摘要和原生报告的问题路径。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
 type Scan = { scope: string; items: string[]; affected: string[]; nativeServer?: string };
@@ -38,6 +45,7 @@ function compareDiagnostics(previous: string[], current: string[]) {
   }
   return { added: current.length - existing, existing, resolved: previous.length - existing };
 }
+
 export async function workspaceScan(
   context: ToolExecutionContext,
   port: LspPort,
@@ -47,211 +55,316 @@ export async function workspaceScan(
 ): Promise<LspResult> {
   const { workspaceRoot, abortSignal: signal } = context;
   const api = projectPathApi(workspaceRoot);
-  // 同一入口的分组复查会交错进行，按请求文件集合隔离票据，避免后一组撤销前一组基线。
-  const group = input.files ? [...new Set(input.files)].sort() : null;
+  const resolveTarget = createScanTargetResolver(context);
+
+  const anchorRelRaw = api.relative(workspaceRoot, anchor.filePath).replaceAll("\\", "/");
+  const resolvedAnchor =
+    anchorRelRaw && isRelativeLspPath(anchorRelRaw) ? await resolveTarget(anchorRelRaw) : undefined;
+  const canonicalAnchorPath = resolvedAnchor?.valid ? resolvedAnchor.filePath : anchor.filePath;
+  const canonicalAnchorName = resolvedAnchor?.valid ? resolvedAnchor.file_path : anchorRelRaw;
+
+  const preResolvedInputs = input.files
+    ? await Promise.all(input.files.map((name) => resolveTarget(name)))
+    : undefined;
+  // 同一入口的分组复查会交错进行，按规范化后的请求文件集合隔离票据，避免同文件异名分裂基线或后一组撤销前一组基线。
+  const group = preResolvedInputs
+    ? [
+        ...new Set(preResolvedInputs.map((item) => (item.valid ? item.file_path : item.filePath))),
+      ].sort()
+    : null;
   const key = createHash("sha256")
-    .update(JSON.stringify([evidenceKey(context, anchor.filePath), group]))
+    .update(JSON.stringify([evidenceKey(context, canonicalAnchorPath), group]))
     .digest("hex");
   const prior = scans.get(key);
   const ticket: { time: number; scan?: Scan } = { time: performance.now() };
   scans.delete(key);
   if (scans.size >= 64) scans.delete(scans.keys().next().value!);
   scans.set(key, ticket);
+
+  const leases: LspDeliveryLease[] = [];
+  const scannedHashes = new Map<string, { hash: string; onDisk: boolean }>();
   const services = new Map<string, string>();
+  const canonicalByFilePath = new Map<string, string>();
   const workspace: Workspace = { scope: "files", items: [], files: [] };
   const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
-  const query = async (req: LspQuery) => {
+
+  const queryRaw = async (req: LspQuery, propagatePartial = true) => {
     signal.throwIfAborted();
     services.delete(req.filePath);
     onDispatch?.();
     const result = lspResultSchema.parse(
-      await port.query(req, {
-        signal,
-        trace: context.traceContext,
-        onMeta: ({ serverId }) => services.set(req.filePath, serverId),
-      }),
+      await port.query(
+        { ...req, includeSourceHash: true },
+        {
+          signal,
+          trace: context.traceContext,
+          retainDelivery: (lease) => {
+            leases.push(lease);
+            if (lease.canonicalFilePath && isRelativeLspPath(lease.canonicalFilePath)) {
+              canonicalByFilePath.set(req.filePath, lease.canonicalFilePath);
+            }
+          },
+          onMeta: ({ serverId }) => {
+            services.set(req.filePath, serverId);
+          },
+        },
+      ),
     );
     signal.throwIfAborted();
     if (result.operation !== req.operation)
       throw Object.assign(new Error(), { code: "malformed_response" });
-    if (result.status === "partial") {
+    if (propagatePartial && result.status === "partial") {
       reasons.add("workspace_incomplete");
       for (const reason of result.reasons ?? []) reasons.add(reason);
     }
     return result;
   };
-  let paths = input.files;
-  let native: Workspace | undefined;
-  let nativeServer: string | undefined;
-  let nativeHash: string | undefined;
-  const verify = new Set<string>();
-  if (!paths) {
-    try {
-      const result = await query({
-        ...anchor,
-        operation: "workspaceDiagnostics",
-        position: { line: 0, character: 0 },
-      });
-      native = result.workspace!;
-      nativeServer = services.get(anchor.filePath);
-      nativeHash = result.sourceHash;
-      paths = [...native.files];
-      if (
-        native.scope !== "workspace" ||
-        new Set(paths).size !== paths.length ||
-        native.items.some((item) => !native!.files.includes(item.file_path))
-      )
+
+  try {
+    let paths = input.files;
+    let native: Workspace | undefined;
+    let nativeServer: string | undefined;
+    let nativeHash: string | undefined;
+    const verify = new Set<string>();
+    if (!paths) {
+      try {
+        const result = await queryRaw({
+          ...anchor,
+          filePath: canonicalAnchorPath,
+          operation: "workspaceDiagnostics",
+          position: { line: 0, character: 0 },
+        });
+        native = result.workspace!;
+        nativeServer = services.get(canonicalAnchorPath);
+        nativeHash = result.sourceHash;
+        if (nativeHash) {
+          scannedHashes.set(resolvedAnchor?.verifyPath ?? canonicalAnchorPath, {
+            hash: nativeHash,
+            onDisk: Boolean(resolvedAnchor?.onDisk),
+          });
+        }
+        paths = [...native.files];
+        if (
+          native.scope !== "workspace" ||
+          new Set(paths).size !== paths.length ||
+          native.items.some((item) => !native!.files.includes(item.file_path))
+        )
+          reasons.add("workspace_incomplete");
+        workspace.scope = "workspace";
+        // 有些服务会列出文件却漏报其错误。只补查锚点及同一票据范围内刚刚消失的问题文件。
+        const previous =
+          prior &&
+          nativeServer &&
+          prior.scan?.nativeServer === nativeServer &&
+          performance.now() - prior.time < 600_000
+            ? prior.scan
+            : undefined;
+        const reported = new Set(native.items.map((row) => row.file_path));
+        for (const name of new Set([canonicalAnchorName, ...(previous?.affected ?? [])])) {
+          if (reported.has(name) && paths.includes(name)) continue;
+          if (verify.size >= 20) {
+            reasons.add("request_limit");
+            break;
+          }
+          verify.add(name);
+          if (!paths.includes(name)) reasons.add("workspace_incomplete");
+        }
+        paths = [...new Set([...verify, ...paths])];
+      } catch (error) {
+        if ((error as { code?: string }).code !== "unsupported_operation" || !input.line)
+          throw error;
+        const impact = await queryRaw({
+          ...anchor,
+          filePath: canonicalAnchorPath,
+          operation: "impact",
+          position: { line: input.line - 1, character: (input.character ?? 1) - 1 },
+          symbolName: input.symbol_name,
+          explicitCharacter: input.character !== undefined,
+        });
+        paths = [
+          ...new Set([
+            canonicalAnchorName,
+            ...(impact.locations ?? []).map((item) => item.file_path),
+          ]),
+        ];
+        workspace.scope = "impact";
         reasons.add("workspace_incomplete");
-      workspace.scope = "workspace";
-      // 有些服务会列出文件却漏报其错误。只补查锚点及同一票据范围内刚刚消失的问题文件。
-      const anchorName = api.relative(workspaceRoot, anchor.filePath).replaceAll("\\", "/");
-      const previous =
-        prior &&
-        nativeServer &&
-        prior.scan?.nativeServer === nativeServer &&
-        performance.now() - prior.time < 600_000
-          ? prior.scan
-          : undefined;
-      const reported = new Set(native.items.map((row) => row.file_path));
-      for (const name of new Set([anchorName, ...(previous?.affected ?? [])])) {
-        if (reported.has(name) && paths.includes(name)) continue;
-        if (verify.size >= 20) {
-          reasons.add("request_limit");
-          break;
-        }
-        verify.add(name);
-        if (!paths.includes(name)) reasons.add("workspace_incomplete");
       }
-      paths = [...new Set([...verify, ...paths])];
-    } catch (error) {
-      if ((error as { code?: string }).code !== "unsupported_operation" || !input.line) throw error;
-      const impact = await query({
-        ...anchor,
-        operation: "impact",
-        position: { line: input.line - 1, character: (input.character ?? 1) - 1 },
-        symbolName: input.symbol_name,
-        explicitCharacter: input.character !== undefined,
-      });
-      paths = [
-        ...new Set([
-          api.relative(workspaceRoot, anchor.filePath).replaceAll("\\", "/"),
-          ...(impact.locations ?? []).map((item) => item.file_path),
-        ]),
-      ];
-      workspace.scope = "impact";
-      reasons.add("workspace_incomplete");
     }
-  }
-  const limit = native ? 200 : 20;
-  if (paths.length > limit) reasons.add("request_limit");
-  for (const name of paths.slice(0, limit)) {
-    signal.throwIfAborted();
-    const filePath = api.resolve(workspaceRoot, name);
-    const file_path = api.relative(workspaceRoot, filePath).replaceAll("\\", "/");
-    if (
-      !isRelativeLspPath(name) ||
-      !isRelativeLspPath(file_path) ||
-      !file_path ||
-      file_path.length > 1024 ||
-      !(await context.allowLspRead?.(filePath))
-    ) {
-      reasons.add("scope_filtered");
-      continue;
-    }
-    if (workspace.files.includes(file_path)) continue;
-    try {
-      let rows: Workspace["items"];
-      if (!native || verify.has(file_path)) {
-        const single = await query({ ...anchor, filePath, operation: "diagnostics" });
-        const diagnostics = single.diagnostics!;
-        if (native) {
-          if (
-            filePath === anchor.filePath &&
-            nativeHash &&
-            single.sourceHash &&
-            nativeHash !== single.sourceHash
-          )
-            throw Object.assign(new Error(), { code: "source_changed" });
-          if (diagnostics.length || !nativeServer || services.get(filePath) !== nativeServer)
-            reasons.add("workspace_incomplete");
-        }
-        rows = diagnostics.map((item) => ({ ...item, file_path }));
-      } else rows = native.items.filter((item) => item.file_path === file_path);
-      if (!(await context.allowLspRead?.(filePath))) {
+
+    const limit = native ? 200 : 20;
+    if (paths.length > limit) reasons.add("request_limit");
+    for (const name of paths.slice(0, limit)) {
+      signal.throwIfAborted();
+      const target = await resolveTarget(name);
+      const { filePath, verifyPath, onDisk } = target;
+      let { file_path } = target;
+      if (!target.valid || !(await context.allowLspRead?.(filePath))) {
         reasons.add("scope_filtered");
         continue;
       }
-      workspace.files.push(file_path);
-      workspace.items.push(...rows);
-    } catch (error) {
-      signal.throwIfAborted();
-      if (
-        !["unsupported_operation", "timeout", "unavailable", "server_error", "busy"].includes(
-          String((error as { code?: string }).code),
+      if (workspace.files.includes(file_path)) continue;
+      try {
+        let rows: Workspace["items"];
+        if (!native || verify.has(file_path)) {
+          // 根因：单文件 diagnostics 每页上限 50 条，此前汇总层只拉取第一页即二次切片，导致 offset>=50 时跨文件分页丢失剩余错误。
+          // 修复依据：对单文件按页继续拉取直至 omitted 归零（或达整次扫描安全上限），期间严格校验同文件跨页 sourceHash 未发生漂移。
+          const collected: NonNullable<LspResult["diagnostics"]> = [];
+          let pageOffset = 0;
+          let fileHash: string | undefined;
+          for (;;) {
+            const single = await queryRaw(
+              {
+                ...anchor,
+                filePath,
+                operation: "diagnostics",
+                ...(pageOffset > 0 ? { offset: pageOffset } : {}),
+              },
+              false,
+            );
+            const diagnostics = single.diagnostics!;
+            if (pageOffset === 0) {
+              fileHash = single.sourceHash;
+              const metaCanonical = canonicalByFilePath.get(filePath);
+              if (metaCanonical && metaCanonical.length <= 1024) {
+                file_path = metaCanonical;
+                const canonicalFull = api.resolve(workspaceRoot, file_path);
+                const srv = services.get(filePath);
+                if (srv) services.set(canonicalFull, srv);
+              }
+              if (workspace.files.includes(file_path)) break;
+            } else if (fileHash !== single.sourceHash) {
+              throw scanSourceChangedError();
+            }
+            if (single.status === "partial") {
+              const nonPageReasons = (single.reasons ?? []).filter((r) => r !== "location_limit");
+              const canContinuePaging =
+                nonPageReasons.length === 0 &&
+                Boolean(single.reasons?.includes("location_limit")) &&
+                single.omitted > 0 &&
+                diagnostics.length > 0;
+              if (!canContinuePaging) {
+                reasons.add("workspace_incomplete");
+                for (const reason of single.reasons ?? []) reasons.add(reason);
+              }
+            }
+            collected.push(...diagnostics);
+            if (single.omitted <= 0 || diagnostics.length === 0) break;
+            if (workspace.items.length + collected.length >= MAX_SCAN_DIAGNOSTICS) {
+              reasons.add("workspace_incomplete");
+              reasons.add("location_limit");
+              break;
+            }
+            pageOffset += diagnostics.length;
+          }
+          if (workspace.files.includes(file_path)) continue;
+          if (fileHash) scannedHashes.set(verifyPath, { hash: fileHash, onDisk });
+          if (native) {
+            if (
+              filePath === canonicalAnchorPath &&
+              nativeHash &&
+              fileHash &&
+              nativeHash !== fileHash
+            )
+              throw scanSourceChangedError();
+            if (collected.length || !nativeServer || services.get(filePath) !== nativeServer)
+              reasons.add("workspace_incomplete");
+          }
+          rows = collected.map((item) => ({ ...item, file_path }));
+        } else rows = native.items.filter((item) => item.file_path === file_path);
+        if (!(await context.allowLspRead?.(filePath))) {
+          reasons.add("scope_filtered");
+          continue;
+        }
+        workspace.files.push(file_path);
+        workspace.items.push(...rows);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (
+          !["unsupported_operation", "timeout", "unavailable", "server_error", "busy"].includes(
+            String((error as { code?: string }).code),
+          )
         )
-      )
-        throw error;
-      reasons.add("workspace_incomplete");
+          throw error;
+        reasons.add("workspace_incomplete");
+      }
     }
-  }
-  // 多文件检查期间可能撤权，最终交付前再核验已收集文件，拒绝泄漏先前读取的内容。
-  for (const name of workspace.files) {
+
+    // 多文件检查期间可能撤权，最终交付前再核验已收集文件，拒绝泄漏先前读取的内容。
+    for (const name of workspace.files) {
+      signal.throwIfAborted();
+      if (await context.allowLspRead?.(api.resolve(workspaceRoot, name))) continue;
+      reasons.add("scope_filtered");
+      workspace.files = workspace.files.filter((file) => file !== name);
+      workspace.items = workspace.items.filter((item) => item.file_path !== name);
+    }
+
+    // 根因：扫描 b.ts 期间若前序已扫描的 a.ts 再次被修改并通知语言服务，此前终态仅复核读权限，导致过期结果写入基线并被评为 A 级证据。
+    // 修复依据：整次扫描完成后统一复核所有保留租约的槽位代次、监视修订与磁盘摘要（远程无租约时回退 sourceHash 读盘比对），任一变化立即报 source_changed。
+    for (const lease of leases) {
+      signal.throwIfAborted();
+      if (!lease.isCurrent()) throw scanSourceChangedError();
+      await lease.verifySource();
+      signal.throwIfAborted();
+      if (!lease.isCurrent()) throw scanSourceChangedError();
+    }
+    if (leases.length === 0) {
+      await verifyFallbackScannedSnapshots(context, scannedHashes);
+    }
+
+    if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
+    workspace.files.sort();
+    workspace.items.sort(
+      (a, b) =>
+        a.file_path.localeCompare(b.file_path) ||
+        a.range.start.line - b.range.start.line ||
+        a.range.start.character - b.range.start.character,
+    );
+    const offset = input.offset ?? 0;
+    const size = workspace.items.length;
+    workspace.items = workspace.items.slice(offset, offset + 100);
+    const omitted = Math.max(0, size - offset - workspace.items.length);
+    if (omitted || offset) reasons.add("location_limit");
     signal.throwIfAborted();
-    if (await context.allowLspRead?.(api.resolve(workspaceRoot, name))) continue;
-    reasons.add("scope_filtered");
-    workspace.files = workspace.files.filter((file) => file !== name);
-    workspace.items = workspace.items.filter((item) => item.file_path !== name);
-  }
-  if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
-  workspace.files.sort();
-  workspace.items.sort(
-    (a, b) =>
-      a.file_path.localeCompare(b.file_path) ||
-      a.range.start.line - b.range.start.line ||
-      a.range.start.character - b.range.start.character,
-  );
-  const offset = input.offset ?? 0;
-  const size = workspace.items.length;
-  workspace.items = workspace.items.slice(offset, offset + 100);
-  const omitted = Math.max(0, size - offset - workspace.items.length);
-  if (omitted || offset) reasons.add("location_limit");
-  signal.throwIfAborted();
-  const result: LspResult = {
-    operation: "workspaceDiagnostics",
-    workspace,
-    status: reasons.size ? "partial" : size ? "ok" : "empty",
-    omitted,
-    truncated: !!omitted,
-    ...(reasons.size ? { reasons: [...reasons] } : {}),
-  };
-  if (reasons.size || !context.sessionId || scans.get(key) !== ticket) return result;
-  const servers = native
-    ? [nativeServer]
-    : workspace.files.map((name) => services.get(api.resolve(workspaceRoot, name)));
-  if (!servers.every(Boolean)) return result;
-  const scope = createHash("sha256")
-    .update(JSON.stringify([workspace.scope, workspace.files, servers]))
-    .digest("hex");
-  const items = identities(workspace);
-  const previous = prior?.scan;
-  const legacy = input.baseline;
-  if (
-    previous &&
-    previous.scope === scope &&
-    performance.now() - prior.time < 600_000 &&
-    (!legacy ||
-      (JSON.stringify([...legacy.files].sort()) === JSON.stringify(workspace.files) &&
-        JSON.stringify(identities(legacy)) === JSON.stringify(previous.items)))
-  ) {
-    workspace.comparison = compareDiagnostics(previous.items, items);
-  }
-  if (fitForModel(result, input.compact).status !== "partial")
-    ticket.scan = {
-      scope,
-      items,
-      nativeServer,
-      affected: native ? [...new Set(workspace.items.map((item) => item.file_path))] : [],
+    const result: LspResult = {
+      operation: "workspaceDiagnostics",
+      workspace,
+      status: reasons.size ? "partial" : size ? "ok" : "empty",
+      omitted,
+      truncated: !!omitted,
+      ...(reasons.size ? { reasons: [...reasons] } : {}),
     };
-  else delete workspace.comparison;
-  return result;
+    if (reasons.size || !context.sessionId || scans.get(key) !== ticket) return result;
+    const servers = native
+      ? [nativeServer]
+      : workspace.files.map((name) => services.get(api.resolve(workspaceRoot, name)));
+    if (!servers.every(Boolean)) return result;
+    const scope = createHash("sha256")
+      .update(JSON.stringify([workspace.scope, workspace.files, servers]))
+      .digest("hex");
+    const items = identities(workspace);
+    const previous = prior?.scan;
+    const legacy = input.baseline;
+    if (
+      previous &&
+      previous.scope === scope &&
+      performance.now() - prior.time < 600_000 &&
+      (!legacy ||
+        (JSON.stringify([...legacy.files].sort()) === JSON.stringify(workspace.files) &&
+          JSON.stringify(identities(legacy)) === JSON.stringify(previous.items)))
+    ) {
+      workspace.comparison = compareDiagnostics(previous.items, items);
+    }
+    if (fitForModel(result, input.compact).status !== "partial")
+      ticket.scan = {
+        scope,
+        items,
+        nativeServer,
+        affected: native ? [...new Set(workspace.items.map((item) => item.file_path))] : [],
+      };
+    else delete workspace.comparison;
+    return result;
+  } finally {
+    for (const lease of leases) lease.release();
+  }
 }

@@ -2,7 +2,7 @@ import { queryLinks } from "./links.js";
 import { queryAgentLookup } from "./agent-lookup.js";
 import { queryEditPreview } from "./edit-preview.js";
 import { queryWorkspaceDiagnostics } from "./workspace-diagnostics.js";
-import { extname } from "node:path";
+import { dirname, extname, join } from "node:path";
 import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
@@ -248,7 +248,10 @@ export async function executeOpenedQuery(
     return finish(
       await queryAgentLookup(connection, caps, { ...request, position }, uri, deadline),
     );
-  if (operation === "previewRename" || operation === "codeActions")
+  if (operation === "previewRename" || operation === "codeActions") {
+    const typescriptPath =
+      server.typescriptPath ??
+      (server.tsserverPath ? join(dirname(server.tsserverPath), "typescript.js") : undefined);
     return finish(
       withCoverage(
         await queryEditPreview(
@@ -259,10 +262,12 @@ export async function executeOpenedQuery(
           version,
           source.text,
           deadline,
+          typescriptPath,
         ),
         coverage,
       ),
     );
+  }
   if (operation === "workspaceDiagnostics")
     return finish(await queryWorkspaceDiagnostics(connection, caps, root, deadline));
   if (!(operation in operations)) {

@@ -94,7 +94,12 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
         extensions,
         command: process.execPath,
         args: [join(root, id, "lib", "server.cjs"), "--stdio"],
-        ...(id === "css" ? { watchedExtensions: [".vue", ".ts"] } : {}),
+        // 根因：随包 CSS 服务构建 Vue 样式反向索引时会读取组件相对导入的 node_modules 类型文件（.d.ts/.ts），
+        // 此前未启用 watchNodeModulesTypes 导致 fs.watch 与 notifyFilesChanged 均按通用忽略目录过滤了依赖类型更新。
+        // 修复依据：与 TypeScript / React / Vue 对齐启用 watchNodeModulesTypes，依赖类型变化即触发槽位失效重建索引。
+        ...(id === "css"
+          ? { watchedExtensions: [".vue", ".ts"], watchNodeModulesTypes: true }
+          : {}),
         ...(id === "tailwind"
           ? { auxiliary: "tailwind" as const, workspaceIncompleteOps: "all" as const }
           : {}),
@@ -123,7 +128,8 @@ export async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledL
       command: process.execPath,
       args: [join(root, "basedpyright", "langserver.index.js"), "--stdio"],
       extensions: { ".py": "python", ".pyi": "python" },
-      watchIgnoredDirs: ["__pycache__", ".venv", "venv"],
+      // 仅忽略虚拟环境目录；__pycache__ 下若存在被显式导入的 .py/.pyi 源文件需保留监视与失效通知（.pyc 本身不在 watchedExtensions 中）。
+      watchIgnoredDirs: [".venv", "venv"],
     },
     {
       id: "yaml",
