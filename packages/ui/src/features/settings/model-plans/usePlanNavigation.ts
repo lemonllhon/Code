@@ -10,9 +10,8 @@ export function usePlanNavigation(
   initialScopeKey = "user",
 ) {
   const [scopeKey, setScopeKey] = useState(initialScopeKey || "user");
-  const [subagentsTab, setSubagentsTab] = useState<SubagentsTopTab | null>(
-    initialScopeKey && initialScopeKey !== "user" ? "projects" : null,
-  );
+  // 工作区仅用于预选项目，首屏固定为角色管理，方案页返回时复用已选页签。
+  const [subagentsTab, setSubagentsTab] = useState<SubagentsTopTab>("roles");
   const [hasOrigin, setHasOrigin] = useState(section === "subagents");
   return {
     scopeKey,

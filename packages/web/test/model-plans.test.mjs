@@ -244,8 +244,11 @@ test(
         await page.goto(
           `http://127.0.0.1:${port}/test/fixtures/subagent-speed.html?withProjects&english`,
         );
-        // 携带活跃本地工作区进入时默认直接落在「项目配置」并预选当前项目
+        // 活跃项目只决定项目选择器的预选值。
+        await page.getByTestId("subagents-role-team-toolbar").waitFor({ state: "visible" });
         const projectSelect = page.getByTestId("subagents-project-select");
+        assert.equal(await projectSelect.count(), 0);
+        await page.getByTestId("subagents-top-tab-projects").click();
         await projectSelect.waitFor({ state: "visible" });
         await page.getByTestId("project-model-plan-card").waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /alpha-app/u);

@@ -723,7 +723,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const {
     scopeKey: selectedScopeKey,
     setScopeKey: setSelectedScopeKey,
-    subagentsTab,
+    subagentsTab: activeTopTab,
     setSubagentsTab,
   } = navigation;
   const [lastProjectKey, setLastProjectKey] = useState(
@@ -746,8 +746,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       }),
     });
   }, [intl, settings, teamData?.plans?.projects, teamData?.projectRoleTeams, workspaceTabs]);
-  const activeTopTab: SubagentsTopTab =
-    subagentsTab ?? (selectedScopeKey !== "user" ? "projects" : "roles");
   const hasLoadedCatalog = teamData !== undefined;
   const selectedProject = useMemo(() => {
     if (activeTopTab !== "projects") return undefined;
