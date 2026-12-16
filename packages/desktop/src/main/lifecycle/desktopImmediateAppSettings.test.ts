@@ -21,6 +21,9 @@ function fixture() {
     refreshPreviewUpdates: (value: boolean) => {
       native.push(["preview", value]);
     },
+    refreshNetworkPolicies: () => {
+      native.push(["network"]);
+    },
     rebuildMenu: () => {
       native.push(["menu"]);
     },
@@ -126,4 +129,15 @@ test("invalid location or revision is rejected by the production IPC schema befo
   assert.equal(h.warnings.length, 3);
   assert.deepEqual(h.notifications, [[], [], []]);
   assert.deepEqual(h.native, []);
+});
+
+test("proxy and certificate patches trigger immediate Chromium network policy refresh", () => {
+  const h = fixture();
+  h.send({ httpProxy: "http://127.0.0.1:7890" });
+  h.send({ httpProxyNoProxy: "localhost,127.0.0.1" });
+  h.send({ httpProxyCaCertPath: "/workspace/certs/ca.pem" });
+  h.send({ embeddedBrowserAllowInsecureCertificates: false });
+  assert.deepEqual(h.native, [["network"], ["network"], ["network"], ["network"]]);
+  assert.deepEqual(h.notifications, [[], [], []]);
+  assert.deepEqual(h.warnings, []);
 });

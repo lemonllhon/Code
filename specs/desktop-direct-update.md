@@ -53,6 +53,8 @@
   此流程不改变 Host/Agent、Desktop continuous 或手机 replayable 的状态与交付语义。
 - 旧域名返回 3.16.3 的问题属于既有旧服务的发布兼容边界。本仓库不能修改已安装旧客户端的地址，
   也不控制该旧服务；这批客户端仍需旧入口兼容转发，或手动安装本项目当前发行包后接入长期更新源。
+- **全平台更新网络分区统一与代理热同步（2026-12-16）**：`applyDesktopChromiumNetworkPolicies` 同时管理 `defaultSession`、`embedded-browser` 与 `session.fromPartition("electron-updater", { cache: false })`；`electron-updater` 分区在显式配置 `httpProxy` / `httpProxyNoProxy` / `httpProxyCaCertPath` 时严格走该代理与自定义 CA（禁止跳过 TLS 校验），未配置显式代理时走 `system` 系统代理，且 macOS `downloadVerifiedMacUpdate` 复用同一 `electron-updater` 分区 `fetch`，消除 Windows/Linux 更新不走应用代理与 macOS 检查/下载代理分裂。设置页更新代理或证书相关字段时，Main 从 `SettingService` 读取最新权威设置即时重刷三个 Chromium 分区策略。
+- **待安装说明恢复后的跨平台安装闭环与强更手动入口（2026-12-16）**：重启应用后由 `pendingPostUpdateReleaseNotes` 恢复的待安装提示被用户点击安装时，三平台统一进入 `downloadAvailableUpdate("restored-pending-install")` 走完整 `beginAutoUpdateCheck` 清单二次核实，并优先命中本地已按 size/SHA-512 校验的缓存包（macOS `userData/updates/mac-<version>/*.dmg`、Windows/Linux `*-updater/pending/*`）。`forceUpdateGuard` 手动升级入口统一指向 `${LCODE_UPDATE_SERVICE_ORIGIN}/download`。
 
 ```mermaid
 sequenceDiagram

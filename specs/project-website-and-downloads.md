@@ -389,3 +389,9 @@ sequenceDiagram
   - `/`, `/download`, `/remote` 在 1280px 与 390px 浅色/深色模式下均无横向滚动溢出、无 `dialog` 模态遮罩、无控制台/页面运行时错误，首屏架构概览面板与下载操作在窄屏保持完整可读。
   - 14 种跨平台安装包组合、缺包提示、旧缓存提示、上游失败降级、无 JS 降级及根路径配对恢复/失效清理/暂时不可达重试回归全部通过；独立 Worker `typecheck` 与 `test`、主仓库 `pnpm test:website`、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 全部通过。
   - **品牌图标优先级与缓存刷新契约**：官网 `<head>` 移除 `.ico` 上的 `sizes="any"`（改为 `sizes="48x48"`），将 `sizes="any"` 赋予 `type="image/svg+xml"` 矢量图标，确保 Chromium 内核优先加载矢量狐狸图标，同时补充 `180x180` `image/png` 图标与完整 Open Graph / Twitter 图片元数据；官网图标与社交预览图统一启用版本化路径（`/site/assets/favicon-v2.ico`、`logo-v2.svg`、`logo-v2.png`、`apple-touch-icon-v2.png`，由 `pnpm brand:sync` 同步维护并保留原路径文件兼容旧引用），且 `handleWebsiteRequest` 对根路径 `/favicon.ico`、`/favicon.svg`、`/apple-touch-icon.png` 统一附加 `cache-control: no-cache` 与非 HTML 类型校验，防止浏览器 `Favicons` 库、CDN 或链接预览爬虫长期滞留在历史徽标缓存。
+
+## 13. 免限流发行目录、Cloudflare 边缘流式下载与 LLink 移动端分发（2026-12-16）
+
+- **免 GitHub REST API 限额的目录主路径与重试**：`GET /api/v1/releases/catalog` 优先通过 `fetchWithRetry`（最多 3 次尝试，退避 `200ms/400ms`）并发读取六平台公开 `releases/latest/download/latest-<os>-<arch>.yml` 清单，选取最高合法正式版 SemVer 并聚合该版本全部真实存在的 14 种桌面安装包，彻底规避共享 Cloudflare 出口在冷节点触发 `api.github.com` 60 次/小时匿名限额导致首跳 `503` 的故障；仅在公开清单读取失败时回退带重试的 Releases API。兜底旧缓存保留期扩展至 7 天，官网前端 `loadCatalog()` 对瞬时失败自动重试 1 次。
+- **Cloudflare 边缘零拷贝流式下载代理**：`GET | HEAD /api/v1/releases/download/<tag>/<文件名>`（桌面安装包、`.blockmap` 与 SSH 远端运行组件）及 `GET | HEAD /api/v1/releases/download/llink/<tag>/<文件名>`（LLink 移动端安装包）由 Worker 服务端跟进 GitHub 跳转并以 `ReadableStream` 流式回传（不再返回指向 `github.com` 的 `302`），回源固定 `Accept-Encoding: identity`、响应 `encodeBody: "manual"`，完整保留 `Range` / `206 Partial Content`、`Content-Range`、`Content-Length`、`Accept-Ranges: bytes`、`ETag` 与 `Content-Disposition`。
+- **LLink 移动端客户端同页加速下载**：公共目录可选附带非阻塞 `mobile` 字段（从 `lemon-casino/lremote` 免 API `releases/latest` 与资产元数据聚合 Android `.apk`、鸿蒙 `.hap`、iOS 未签名 `.ipa`）；官网下载页同时保留免安装浏览器远控说明与 LLink 原生移动端客户端 Cloudflare 加速下载入口，移动端源异常时不阻断桌面 14 个安装包的正常展示与下载。

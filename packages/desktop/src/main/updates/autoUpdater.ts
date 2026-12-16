@@ -15,6 +15,7 @@ import {
   type UpdateCheckResultPayload,
   type UpdateStatePayload,
 } from "@lcode/shared";
+import * as electronNamespace from "electron";
 import { app, BrowserWindow, ipcMain, Menu, net } from "electron";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
@@ -22,10 +23,13 @@ import { logger } from "../telemetry/logger.js";
 import {
   configureAutoUpdaterRuntimeDefaults,
   createAutoUpdateCheckDiagnosticTracker,
+  readSwitchValue,
+  redactUpdateFeedUrlForLog,
+  resolveUpdaterNetworkFetch,
 } from "./autoUpdaterRuntimeDefaults.js";
 import { getElectronReleasePlatform, ManifestUpdateProvider } from "./manifestUpdateProvider.js";
 import { openMacUpdateDmgAfterExit } from "./macUpdateInstall.js";
-import { cleanupStartupUpdateCaches } from "./updateCacheCleanup.js";
+import * as updateCacheCleanupModule from "./updateCacheCleanup.js";
 import { downloadMacUpdateArtifact } from "./macDifferentialUpdate.js";
 import {
   selectVerifiedUpdateArtifact,
@@ -463,17 +467,9 @@ async function quitAndInstallUpdate(rejectUnavailable = false) {
     setAutoUpdaterMenuState(
       buildUpdateAvailableState(restoredVersion, restoredReleaseNotes, restoredChannel),
     );
-    if (process.platform === "darwin") {
-      // macOS 重启后只恢复了 release notes，没有可证明来源的 DMG 路径；
-      // 先重新读取同架构 manifest，禁止拿旧内存状态或 Squirrel 缓存直接安装。
-      void autoUpdater.checkForUpdates().catch((error) => {
-        handleAutoUpdateFailure(error, "refresh restored macOS update failed");
-      });
-      return;
-    }
-    if (await shouldAutoDownloadAndInstallUpdates(autoUpdaterSettingService)) {
-      downloadAvailableUpdate("restored-pending-install");
-    }
+    // 修复原因：用户显式点击“重启以更新”时，三平台统一走受控的下载前清单二次核实，
+    // 核实通过后优先复用本地已按 size/SHA-512 校验的缓存包（macOS DMG 或 Win/Linux pending），避免裸调 checkForUpdates 绕过互斥状态机。
+    downloadAvailableUpdate("restored-pending-install");
     return;
   }
 
@@ -742,42 +738,6 @@ function normalizeLocalizedReleaseNotes(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
-}
-
-function redactUpdateFeedUrlForLog(value: string): string {
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    if (url.search) {
-      url.search = "?<redacted>";
-    }
-    url.hash = "";
-    return url.toString();
-  } catch {
-    return "<invalid-url>";
-  }
-}
-
-function readSwitchValue(argv: readonly string[], switchName: string): string | undefined {
-  const equalsPrefix = `${switchName}=`;
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (!arg) {
-      continue;
-    }
-    if (arg.startsWith(equalsPrefix)) {
-      return arg.slice(equalsPrefix.length).trim() || undefined;
-    }
-    if (arg === switchName) {
-      const next = argv[index + 1];
-      if (next && !next.startsWith("--")) {
-        return next.trim() || undefined;
-      }
-      return undefined;
-    }
-  }
-  return undefined;
 }
 
 export function resolveUpdateFeedSourceFromStartupConfig(
@@ -1367,7 +1327,7 @@ function downloadVerifiedMacUpdate(
       installedVersion: getCurrentAppVersionForUpdate(),
       targetVersion: version,
       directory: join(app.getPath("userData"), "updates", `mac-${safeVersion}`),
-      fetcher: (url, request) => net.fetch(url, request),
+      fetcher: resolveUpdaterNetworkFetch(electronNamespace, (url, init) => net.fetch(url, init)),
       signal: abortController.signal,
       onProgress: (transferred, total) => {
         handleUpdateDownloadProgress({
@@ -1486,7 +1446,22 @@ function startAvailableUpdateDownload(reason: string) {
             return [path];
           },
         )
-      : autoUpdater.downloadUpdate(cancellationToken);
+      : (async () => {
+          if (
+            process.platform === "win32" &&
+            downloadingUpdateArtifact?.hasExternalBlockMap &&
+            typeof updateCacheCleanupModule.prepareWindowsDifferentialDownloadBaseline ===
+              "function"
+          ) {
+            const hasBaseline =
+              await updateCacheCleanupModule.prepareWindowsDifferentialDownloadBaseline({
+                autoUpdater,
+                app,
+              });
+            if (hasBaseline !== null) autoUpdater.disableDifferentialDownload = !hasBaseline;
+          }
+          return autoUpdater.downloadUpdate(cancellationToken);
+        })();
   void downloadPromise
     .catch((error) => {
       if (isCancelledDownload(cancellationToken, error)) {
@@ -1764,7 +1739,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   logger.info(`[auto-update] initializing, current version: ${getCurrentAppVersionForUpdate()}`);
 
   // 必须在旧安装器完成、新版已启动后回收；先等清理结束再允许本进程下载，避免删到新包。
-  await cleanupStartupUpdateCaches({
+  await updateCacheCleanupModule.cleanupStartupUpdateCaches({
     userDataUpdatesDir: join(app.getPath("userData"), "updates"),
     autoUpdater,
     app,

@@ -43,8 +43,7 @@
   - 没有未来待安装缓存时，`pending` 目录清空并保留目录本身；`pending` 内不识别的普通文件、
     子目录及符号链接/目录链接不受影响。
 - `*-updater` 顶层缓存规则（保留当前版本差量基线）：
-  - **Windows（`win32`）**：保留顶层单份 `installer.exe` 与 `current.blockmap` 作为当前版本的
-    NSIS 差量更新基线（每次安装原地覆盖、不累积），与 macOS 保留当前 DMG 基线一致。
+  - **Windows（`win32`）**：保留顶层单份 `installer.exe` 作为当前版本的 NSIS 差量更新基线；仅当 `installer.exe` 作为普通文件存在且顶层 `current.blockmap` 解压后的块 `sizes` 总和与 `installer.exe` 实际字节数严格一致时才保留 `current.blockmap`，否则在启动清理及 Windows 差量下载前立即移除陈旧/损坏的 `current.blockmap`（防止手动覆盖安装后 `electron-updater` 复用旧版本偏移导致差量拼合 `sha512 checksum mismatch` 并浪费整轮差量流量）。Windows 文件删除对安装器退出瞬间的 `EBUSY`/`EPERM` 执行有界短重试。
   - **macOS（`darwin`）**：当前 macOS 已改用 `userData/updates/mac-<version>` DMG，回收顶层遗留的
     Squirrel.Mac `update.zip` 与 `current.blockmap`。
   - **Linux（`linux`）**：AppImage 使用运行本体嵌入 blockmap，deb/rpm/pacman 不使用外部

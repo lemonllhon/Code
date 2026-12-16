@@ -15,6 +15,10 @@ export type ImmediateAppSettingsPatch = Pick<
   | "desktopStartupAnimation"
   | "memoryStorageLocation"
   | "memoryStorageRevision"
+  | "httpProxy"
+  | "httpProxyNoProxy"
+  | "httpProxyCaCertPath"
+  | "embeddedBrowserAllowInsecureCertificates"
 >;
 interface SettingsNotificationWindow {
   isDestroyed(): boolean;
@@ -28,6 +32,7 @@ export function applyDesktopImmediateAppSettings(
     syncCloseToTrayOnWindows: (value: unknown) => void;
     setKeepAwakeWhileRunning: (value: boolean) => void;
     refreshPreviewUpdates: (value: boolean) => void;
+    refreshNetworkPolicies?: () => void;
     rebuildMenu: () => void;
     getApplicationWindows: () => readonly SettingsNotificationWindow[];
   },
@@ -37,6 +42,15 @@ export function applyDesktopImmediateAppSettings(
     options.setKeepAwakeWhileRunning(patch.keepAwakeWhileRunning);
   if (typeof patch.receivePreviewUpdates === "boolean")
     options.refreshPreviewUpdates(patch.receivePreviewUpdates);
+  if (
+    "httpProxy" in patch ||
+    "httpProxyNoProxy" in patch ||
+    "httpProxyCaCertPath" in patch ||
+    "embeddedBrowserAllowInsecureCertificates" in patch
+  ) {
+    // 代理或证书变更时仅通知 Main 重新从 SettingService 读取权威配置刷新 Chromium 分区，不缓存 patch。
+    options.refreshNetworkPolicies?.();
+  }
   if (patch.shortcutBindings !== undefined) {
     options.rebuildMenu();
   }

@@ -1,5 +1,59 @@
 import type { Logger } from "electron-updater";
 
+/** 与 electron-updater ElectronHttpExecutor 的 NET_SESSION_NAME 严格对齐。 */
+export const ELECTRON_UPDATER_PARTITION = "electron-updater";
+
+export function resolveUpdaterNetworkFetch(
+  electronModule: {
+    session?: {
+      fromPartition?: (
+        partition: string,
+        options: { cache: boolean },
+      ) => { fetch?: (input: string, init?: RequestInit) => Promise<Response> };
+    };
+  },
+  fallbackFetch: (url: string, init: RequestInit) => Promise<Response>,
+): (url: string, init: RequestInit) => Promise<Response> {
+  const partitionSession =
+    typeof electronModule.session?.fromPartition === "function"
+      ? electronModule.session.fromPartition(ELECTRON_UPDATER_PARTITION, { cache: false })
+      : undefined;
+  return typeof partitionSession?.fetch === "function"
+    ? (url, init) => partitionSession.fetch!(url, init)
+    : fallbackFetch;
+}
+
+export function redactUpdateFeedUrlForLog(value: string): string {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    if (url.search) {
+      url.search = "?<redacted>";
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "<invalid-url>";
+  }
+}
+
+export function readSwitchValue(argv: readonly string[], switchName: string): string | undefined {
+  const equalsPrefix = `${switchName}=`;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (!arg) continue;
+    if (arg.startsWith(equalsPrefix)) {
+      return arg.slice(equalsPrefix.length).trim() || undefined;
+    }
+    if (arg === switchName) {
+      const next = argv[index + 1];
+      return next && !next.startsWith("--") ? next.trim() || undefined : undefined;
+    }
+  }
+  return undefined;
+}
+
 interface AutoUpdaterLoggerSink {
   info: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;

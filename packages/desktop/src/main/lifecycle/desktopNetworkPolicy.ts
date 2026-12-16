@@ -1,7 +1,10 @@
 import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ProxyConfig, Session } from "electron";
-import { EMBEDDED_BROWSER_PARTITION } from "../browser-view/browserDataManager.js";
+import { EMBEDDED_BROWSER_PARTITION } from "../browser-view/browserPartition.js";
+import { ELECTRON_UPDATER_PARTITION } from "../updates/autoUpdaterRuntimeDefaults.js";
+
+export { ELECTRON_UPDATER_PARTITION };
 
 interface DesktopNetworkPolicySettings {
   httpProxy?: string;
@@ -20,6 +23,8 @@ interface DesktopNetworkPolicySettings {
 type ProxyFallbackMode = "direct" | "system";
 
 interface DesktopSessionNetworkPolicyOptions {
+  /** 日志标识名，默认 `renderer` 保持既有主会话日志兼容。 */
+  logScope?: string;
   /** 是否放行该 Session 的全部证书错误。仅内置浏览器出口可以打开。 */
   allowInsecureCertificates?: boolean;
   /** 设置页代理留空时使用的兜底模式，默认 `direct`。 */
@@ -33,7 +38,7 @@ interface DesktopNetworkPolicyLogger {
 
 interface DesktopSessionProvider {
   readonly defaultSession: Session;
-  fromPartition(partition: string): Session;
+  fromPartition(partition: string, options?: { cache: boolean }): Session;
 }
 
 type CertificateVerifyProc = NonNullable<Parameters<Session["setCertificateVerifyProc"]>[0]>;
@@ -56,6 +61,7 @@ export async function applyDesktopChromiumNetworkPolicies(
   const targets = [
     {
       name: "default-session",
+      logScope: "renderer",
       session: sessionProvider.defaultSession,
       allowInsecure: false,
       // LCode 自身对后端与模型 API 的出口，收敛到设置页的显式配置，不被本机系统代理左右。
@@ -63,6 +69,7 @@ export async function applyDesktopChromiumNetworkPolicies(
     },
     {
       name: "embedded-browser",
+      logScope: "embedded-browser",
       session: sessionProvider.fromPartition(EMBEDDED_BROWSER_PARTITION),
       // 自签名放行只开在内置浏览器出口：defaultSession 承载 renderer 对 LCode 后端与模型 API
       // 的流量，在那里放行等于整个应用失去 TLS 保护，与「访问内网测试站点」的诉求不成比例。
@@ -71,18 +78,28 @@ export async function applyDesktopChromiumNetworkPolicies(
       // 否则需要代理才能访问的站点只会拿到 ERR_CONNECTION_TIMED_OUT，用户无从下手。
       fallbackProxyMode: "system" as const,
     },
+    {
+      name: "electron-updater",
+      logScope: "electron-updater",
+      session: sessionProvider.fromPartition(ELECTRON_UPDATER_PARTITION, { cache: false }),
+      // 自动更新必须始终执行完整 TLS/自定义 CA 校验，绝不允许放行无效证书。
+      allowInsecure: false,
+      // 修复原因：electron-updater 使用独立内存分区拉取三端清单与 Win/Linux 差量包，此前漏配代理与自定义 CA；
+      // 显式配置 httpProxy 时走应用代理与自定义 CA，留空时跟随系统代理，并与 macOS DMG 更新器共享同一分区。
+      fallbackProxyMode: "system" as const,
+    },
   ] as const;
 
   await Promise.all(
     targets.map(async (target) => {
       try {
         await applyDesktopSessionNetworkPolicy(target.session, settings, logger, {
+          logScope: target.logScope,
           allowInsecureCertificates: target.allowInsecure,
           fallbackProxyMode: target.fallbackProxyMode,
         });
       } catch (error) {
-        // 内置 Browser 使用独立 partition，过去只配置 defaultSession；同时
-        // 单一 Session 的启动失败不能阻断另一个出口，否则 renderer 与 Browser 会再次漂移。
+        // 内置 Browser 与更新器使用独立 partition；单一 Session 的启动失败不能阻断其它出口。
         logger.warn(`[desktop-network] ${target.name} network policy apply failed:`, error);
       }
     }),
@@ -111,8 +128,9 @@ async function applyDesktopSessionNetworkPolicy(
 
   const bypassState = proxyConfig.proxyBypassRules ? "enabled" : "disabled";
   const customCaState = verifyProc ? "enabled" : "disabled";
+  const scope = options.logScope ?? "renderer";
   logger.info(
-    `[desktop-network] renderer proxy mode=${proxyConfig.mode ?? "fixed_servers"} bypass=${bypassState} customCa=${customCaState} insecureCerts=${options.allowInsecureCertificates ? "allowed" : "rejected"}`,
+    `[desktop-network] ${scope} proxy mode=${proxyConfig.mode ?? "fixed_servers"} bypass=${bypassState} customCa=${customCaState} insecureCerts=${options.allowInsecureCertificates ? "allowed" : "rejected"}`,
   );
 }
 

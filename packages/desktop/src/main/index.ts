@@ -990,9 +990,15 @@ function syncImmediateAppSettings(patch: ImmediateAppSettingsPatch) {
       keepAwakeWhileRunning = value;
       reconcileKeepAwakeBlocker();
     },
-    // 原即时通道继续驱动更新器，不把 renderer patch 当完整持久化设置。
+    // 原即时通道继续驱动更新器与网络策略重刷，不把 renderer patch 当完整持久化设置。
     refreshPreviewUpdates: (value) =>
       refreshAutoUpdaterReleaseChannel(value, "settings receivePreviewUpdates changed"),
+    refreshNetworkPolicies: () => {
+      void mainSettingService
+        .get()
+        .then((latest) => applyDesktopChromiumNetworkPolicies(session, latest, logger))
+        .catch((error) => logger.warn("[desktop-network] refresh network policy failed:", error));
+    },
     rebuildMenu,
     getApplicationWindows: getApplicationWindowsExcludingCuaIndicator,
   });

@@ -1,5 +1,6 @@
 import {
   DEFAULT_LCODE_ENDPOINT_ORIGIN,
+  LCODE_UPDATE_SERVICE_ORIGIN,
   LCODE_VERSION,
   buildLCodeEndpointUrls,
   getForceUpdateMinimalVersionFromConfig,
@@ -7,7 +8,7 @@ import {
   type ForceUpdateRequirement,
   type Locale,
 } from "@lcode/shared";
-import { requestForceAutoUpdate, type ForceAutoUpdateState } from "./autoUpdater.js";
+import type { ForceAutoUpdateState } from "./autoUpdater.js";
 import { showForceUpdatePrompt } from "./forceUpdatePrompt.js";
 
 const LCODE_CLIENT_CONFIG_API_PATH = "/api/v1/client/configs";
@@ -181,12 +182,13 @@ async function resolveDesktopForceUpdateRequirement(options: {
   return null;
 }
 
-function resolveForceUpdateDownloadUrl(
-  locale: Locale,
-  endpointOrigin = DEFAULT_LCODE_ENDPOINT_ORIGIN,
+export function resolveForceUpdateDownloadUrl(
+  _locale: Locale,
+  updateOrigin = LCODE_UPDATE_SERVICE_ORIGIN,
 ): string {
-  const origin = buildLCodeEndpointUrls(endpointOrigin).origin;
-  return locale === "zh-CN" ? `${origin}/cn` : `${origin}/en`;
+  // 修复原因：桌面跨平台安装包与官网下载页已统一迁移至 cfworker-remote (code.lemon.vin/download)，
+  // 手动升级入口不能再跳回旧产品接口域名 /cn 或 /en。
+  return `${buildLCodeEndpointUrls(updateOrigin).origin}/download`;
 }
 
 function formatForceUpdateDialogText(
@@ -228,14 +230,19 @@ export async function maybeBlockStartupForForceUpdate(
   options.logger.warn("[force-update] 远端配置要求强制升级，阻止创建主窗口", requirement);
   options.onBlocked?.(requirement);
   const { app, shell } = await import("electron");
+  const startAutoUpdate =
+    options.requestAutoUpdate ??
+    (await (async () => {
+      const { requestForceAutoUpdate } = await import("./autoUpdater.js");
+      return (onStateChange: (state: ForceAutoUpdateState) => void) =>
+        requestForceAutoUpdate(onStateChange, "force-update", requirement.minimalVersion);
+    })());
   const action = await showForceUpdatePrompt(
     formatForceUpdateDialogText(requirement, options.locale),
     options.locale,
     options.logger,
     {
-      startAutoUpdate: (onStateChange) =>
-        options.requestAutoUpdate?.(onStateChange) ??
-        requestForceAutoUpdate(onStateChange, "force-update", requirement.minimalVersion),
+      startAutoUpdate,
     },
   );
   if (action === "auto") {
@@ -243,7 +250,7 @@ export async function maybeBlockStartupForForceUpdate(
   }
 
   if (action === "manual") {
-    const url = resolveForceUpdateDownloadUrl(options.locale, options.endpointOrigin);
+    const url = resolveForceUpdateDownloadUrl(options.locale);
     options.logger.info(`[force-update] 用户选择手动升级：${url}`);
     await shell.openExternal(url);
   }

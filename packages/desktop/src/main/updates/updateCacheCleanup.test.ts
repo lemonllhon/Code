@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
+import { gzipSync } from "node:zlib";
 import {
   cleanupElectronUpdaterCache,
   cleanupInstalledUpdateCache,
@@ -11,6 +12,16 @@ import {
   resolveElectronUpdaterCacheDir,
   resolveElectronUpdaterConfigPath,
 } from "./updateCacheCleanup.js";
+import { reconcileWindowsDifferentialBaseline } from "./windowsDifferentialBaseline.js";
+
+function makeGzipBlockMap(sizes: number[]): Buffer {
+  return gzipSync(
+    JSON.stringify({
+      version: "2",
+      files: [{ name: "file", offset: 0, sizes, checksums: sizes.map((_, i) => `sum-${i}`) }],
+    }),
+  );
+}
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "lcode-update-cleanup-"));
@@ -218,8 +229,12 @@ test("Windows 成功更新后清空 *-updater/pending 残留并保留顶层差�
   const updaterDir = join(f.root, "@lcodedesktop-updater");
   const pendingDir = join(updaterDir, "pending");
   await mkdir(join(pendingDir, "custom-dir"), { recursive: true });
-  await writeFile(join(updaterDir, "installer.exe"), "current-baseline");
-  await writeFile(join(updaterDir, "current.blockmap"), "current-blockmap");
+  const baselineBytes = Buffer.from("current-baseline");
+  await writeFile(join(updaterDir, "installer.exe"), baselineBytes);
+  await writeFile(
+    join(updaterDir, "current.blockmap"),
+    makeGzipBlockMap([baselineBytes.byteLength]),
+  );
   await writeFile(join(updaterDir, "keep-root.txt"), "user-file");
   await writeFile(join(pendingDir, "LCode-5.4.0-win-x64.exe"), "installed");
   await writeFile(join(pendingDir, "LCode-5.3.0-win-x64.exe"), "older");
@@ -396,4 +411,27 @@ test("*-updater 缺失与目录链接不越界删除，启动编排隔离两侧�
     errors.map(({ scope }) => scope),
     ["electron-updater"],
   );
+});
+
+test("Windows 手动覆盖安装后顶层 current.blockmap 尺寸失配或损坏时自动剔除，保留新 installer.exe 基线", async (t) => {
+  const f = await fixture(t);
+  const updaterDir = join(f.root, "win-manual-overwrite-updater");
+  await mkdir(updaterDir, { recursive: true });
+
+  // 模拟手动覆盖安装了新版 installer.exe(32 字节)，而 current.blockmap 仍停留在旧版(16 字节)
+  await writeFile(join(updaterDir, "installer.exe"), Buffer.alloc(32, 0x7a));
+  await writeFile(join(updaterDir, "current.blockmap"), makeGzipBlockMap([10, 6]));
+
+  await cleanupElectronUpdaterCache(updaterDir, "6.6.9", "win32");
+  assert.deepEqual(await readdir(updaterDir), ["installer.exe"]);
+
+  // 尺寸严格一致时完整保留，且返回存在可用基线 true
+  await writeFile(join(updaterDir, "current.blockmap"), makeGzipBlockMap([12, 20]));
+  assert.equal(await reconcileWindowsDifferentialBaseline(updaterDir), true);
+  assert.deepEqual((await readdir(updaterDir)).sort(), ["current.blockmap", "installer.exe"]);
+
+  // 缺失 installer.exe 时剔除孤儿 current.blockmap 并返回 false（禁止无基线发起无效 blockmap 请求）
+  await rm(join(updaterDir, "installer.exe"), { force: true });
+  assert.equal(await reconcileWindowsDifferentialBaseline(updaterDir), false);
+  assert.deepEqual(await readdir(updaterDir), []);
 });

@@ -264,6 +264,30 @@ test("跨 preview 升级后丢弃旧说明，尚未安装的新 preview 仍可�
   assert.equal(runtime.getAutoUpdaterState().version, "4.0.0-preview.9");
 });
 
+test("从 pending 说明恢复的待安装状态点击安装时，未开启自动下载也通过受控二次核实恢复真实安装包", async (t) => {
+  const runtime = await loadRuntime(t);
+  const { controls, handlers } = runtime.testElectron;
+  controls.version = "4.0.0";
+  await runtime.hydratePendingPostUpdateReleaseNotes({
+    get: async () => ({
+      autoDownloadAndInstallUpdates: false,
+      pendingPostUpdateReleaseNotes: { version: "4.0.0", markdown: "Notes 4.0.0" },
+    }),
+    update: async () => {},
+  });
+  assert.equal(runtime.getAutoUpdaterState().kind, "update-downloaded");
+  const checksBeforeClick = controls.checks;
+  await handlers.get("lcode:quit-and-install-update")();
+  await flush();
+  assert.equal(controls.checks, checksBeforeClick + 1, "点击安装必须走受控下载前清单核实");
+  assert.deepEqual(
+    controls.downloads.map((artifact) => artifact.fileName),
+    ["4.0.0.dmg"],
+  );
+  assert.equal(runtime.getAutoUpdaterState().kind, "update-downloaded");
+  assert.equal(runtime.getAutoUpdaterState().version, "4.0.0");
+});
+
 test("updater 初始化在首次检查前等待缓存清理，清理失败仅记录 warn 并继续检查", async (t) => {
   const order = [];
   const warnings = [];

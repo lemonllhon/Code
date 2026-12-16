@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import semver from "semver";
 import { parse as parseYaml } from "yaml";
+import { reconcileWindowsDifferentialBaseline } from "./windowsDifferentialBaseline.js";
 
 const INSTALLER_EXTENSION_PATTERN =
   /(?:\.pkg\.tar\.zst|\.nsis\.7z|\.appimage|\.exe|\.deb|\.rpm|\.zip|\.dmg|\.7z)$/iu;
@@ -69,7 +70,8 @@ async function removeRegularFile(
       throw error;
     });
     if (info?.isFile() && !info.isSymbolicLink()) {
-      await rm(target, { force: true });
+      // Windows 更新重启瞬间旧 NSIS 安装器进程可能尚未完全释放 pending/*.exe 句柄，有界短重试消除 EBUSY 残留。
+      await rm(target, { force: true, maxRetries: 5, retryDelay: 150 });
     }
   } catch (error) {
     if (!isMissing(error)) onError(error);
@@ -286,16 +288,16 @@ export async function cleanupElectronUpdaterCache(
     }
   }
 
-  // Windows 保留单份顶层 installer.exe + current.blockmap 作为下次差量更新基线；
+  // Windows 保留单份顶层 installer.exe，并核对 current.blockmap 块总字节数与 installer.exe 一致才保留；
   // macOS 已切换至 userData/updates DMG，Linux 不依赖顶层 blockmap，均回收无用顶层旧缓存。
-  const staleTopLevelFiles =
-    platform === "darwin"
-      ? ["update.zip", "current.blockmap"]
-      : platform === "win32"
-        ? []
-        : ["current.blockmap"];
-  for (const fileName of staleTopLevelFiles) {
-    await removeRegularFile(root, fileName, recordError);
+  if (platform === "win32") {
+    await reconcileWindowsDifferentialBaseline(root, recordError);
+  } else {
+    const staleTopLevelFiles =
+      platform === "darwin" ? ["update.zip", "current.blockmap"] : ["current.blockmap"];
+    for (const fileName of staleTopLevelFiles) {
+      await removeRegularFile(root, fileName, recordError);
+    }
   }
 
   if (firstError !== undefined) throw firstError;
@@ -358,4 +360,27 @@ export async function cleanupStartupUpdateCaches(
   } catch (error) {
     options.onError?.("electron-updater", error);
   }
+}
+
+export async function prepareWindowsDifferentialDownloadBaseline(options: {
+  autoUpdater?: unknown;
+  app: { isPackaged: boolean; getAppPath?: () => string };
+  resourcesPath?: string | null;
+}): Promise<boolean | null> {
+  const configuredPath =
+    readConfiguredUpdateConfigPath(options.autoUpdater) ??
+    (typeof (options.autoUpdater as { updateConfigPath?: unknown } | undefined)
+      ?.updateConfigPath === "string"
+      ? ((options.autoUpdater as { updateConfigPath: string }).updateConfigPath ?? null)
+      : null);
+  const updaterCacheDir = await resolveElectronUpdaterCacheDir({
+    appUpdateConfigPath: resolveElectronUpdaterConfigPath({
+      configuredPath,
+      isPackaged: options.app.isPackaged,
+      resourcesPath:
+        options.resourcesPath !== undefined ? options.resourcesPath : process.resourcesPath,
+      appPath: typeof options.app.getAppPath === "function" ? options.app.getAppPath() : undefined,
+    }),
+  }).catch(() => null);
+  return updaterCacheDir ? reconcileWindowsDifferentialBaseline(updaterCacheDir) : null;
 }

@@ -10,7 +10,9 @@ import { _electron } from "playwright-core";
 import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
 import {
   assertDirectUpdatePendingCacheAfterStartup,
+  seedDirectUpdateDifferentialBaseline,
   seedDirectUpdatePendingCache,
+  writeDirectUpdateElectronProfile,
 } from "./direct-update-cache-fixture.mjs";
 
 const require = createRequire(import.meta.url);
@@ -101,7 +103,9 @@ test(
         response.end(makeBlockMap(newBlocks));
       } else if (
         differential === "delta" &&
-        url.pathname === `${artifactPath(isMac ? "3.26.2" : "3.26.0")}.blockmap`
+        ["3.26.0", "3.26.2", "3.26.4"].some(
+          (base) => url.pathname === `${artifactPath(base)}.blockmap`,
+        )
       ) {
         response.end(makeBlockMap(oldBlocks));
       } else {
@@ -133,7 +137,8 @@ test(
             builder.onResolve({ filter: /^@lcode\/(shared|model-option-map)$/ }, ({ path }) => ({
               path: resolve(desktopRoot, `../${path.slice("@lcode/".length)}/src/index.ts`),
             }));
-            builder.onResolve({ filter: /^\.\/logger\.js$/ }, () => ({
+            // autoUpdater 迁入 src/main/updates/ 后改走 ../telemetry/logger.js，需同时拦截新旧相对路径以注入隔离日志。
+            builder.onResolve({ filter: /^(?:\.\/|\.\.\/telemetry\/)logger\.js$/ }, () => ({
               path: "logger",
               namespace: "fixture",
             }));
@@ -231,6 +236,7 @@ test(
       ["3.22.9", "automatic"],
       ["3.25.0", "enable-automatic"],
       ["3.26.0", "delta"],
+      ["3.26.4", "stale-current-blockmap"],
       ["3.26.1", "missing-map"],
       ["3.26.3", "pending-future"],
     ];
@@ -242,7 +248,13 @@ test(
       await t.test(`${version} → 8.12.3 (${mode} 下载前核实)`, async (t) => {
         latest = "4.0.0";
         isMac = mode === "mac-delta";
-        differential = isMac ? "delta" : mode === "delta" || mode === "missing-map" ? mode : null;
+        differential = isMac
+          ? "delta"
+          : ["delta", "stale-current-blockmap"].includes(mode)
+            ? "delta"
+            : mode === "missing-map"
+              ? mode
+              : null;
         advanceAfterDiscovery = automatic;
         let releaseManifest;
         manifestGate = new Promise((resolve) => (releaseManifest = resolve));
@@ -252,46 +264,28 @@ test(
         requests.length = 0;
         const profile = join(directory, version);
         const userData = join(profile, "user-data");
-        await mkdir(profile);
-        await writeFile(
-          join(profile, "package.json"),
-          JSON.stringify({ name: "direct-update-fixture", version, main: "main.cjs" }),
-        );
-        await writeFile(join(profile, "app-update.yml"), "updaterCacheDirName: fixture-updater\n");
-        await writeFile(
-          join(profile, "main.cjs"),
-          `const {app,BrowserWindow,ipcMain}=require('electron');
-           process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
-           process.on('unhandledRejection',error=>{console.error(error);app.exit(1)});
-           app.setPath('userData',${JSON.stringify(userData)});
-           app.disableHardwareAcceleration();
-           Object.defineProperty(app,'isPackaged',{value:true});
-           const nativeUpdater=require('electron-updater').autoUpdater;
-           globalThis.nativeUpdater=nativeUpdater;
-           nativeUpdater.updateConfigPath=${JSON.stringify(join(profile, "app-update.yml"))};
-           const update=require(${JSON.stringify(join(directory, isMac ? "mac-updater.cjs" : "updater.cjs"))});
-           globalThis.update=update;
-           let autoDownloads=${automatic};
-           app.whenReady().then(async()=>{
-             const win=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,sandbox:true,
-               preload:${JSON.stringify(join(directory, "preload.cjs"))}}});
-             ipcMain.handle('fixture:check',()=>update.checkForUpdateMenuClick(win));
-             ipcMain.handle('fixture:state',()=>update.getAutoUpdaterState());
-             ipcMain.handle('fixture:preferences',()=>({autoDownloadAndInstallUpdates:autoDownloads}));
-             ipcMain.handle('fixture:set-preferences',(_event,enabled)=>{autoDownloads=enabled});
-             await win.loadFile(${JSON.stringify(join(directory, "index.html"))});
-             await update.initAutoUpdater({updateFeedSource:{url:${JSON.stringify(manifestUrl)}},
-               settingService:{get:async()=>({autoDownloadAndInstallUpdates:autoDownloads}),update:async()=>{}}});
-           });`,
-        );
+        await writeDirectUpdateElectronProfile({
+          automatic,
+          directory,
+          isMac,
+          manifestUrl,
+          profile,
+          userData,
+          version,
+        });
         const env = { ...process.env, LOCALAPPDATA: join(profile, "local-appdata") };
         const updaterCacheDir = join(env.LOCALAPPDATA, "fixture-updater");
-        if (differential) {
-          const baseline = isMac ? join(userData, "updates", `mac-${version}`) : updaterCacheDir;
-          await mkdir(baseline, { recursive: true });
-          const baseName = isMac ? artifactPath(version).split("/").at(-1) : "installer.exe";
-          await writeFile(join(baseline, baseName), Buffer.concat(oldBlocks));
-        }
+        await seedDirectUpdateDifferentialBaseline({
+          differential,
+          isMac,
+          mode,
+          version,
+          userData,
+          updaterCacheDir,
+          artifactFileName: artifactPath(version).split("/").at(-1),
+          oldInstallerBytes: Buffer.concat(oldBlocks),
+          staleBlockMapBytes: makeBlockMap([block(9)]),
+        });
         await seedDirectUpdatePendingCache({ mode, version, updaterCacheDir, bytes, sha512 });
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_OPTIONS;
