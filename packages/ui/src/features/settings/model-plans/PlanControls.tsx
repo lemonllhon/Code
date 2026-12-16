@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { AlertTriangle, Brain, Scale, ShieldAlert, Zap } from "lucide-react";
+import { AlertTriangle, Brain, Scale, ShieldAlert, X, Zap } from "lucide-react";
 import type { ModelPlanMutation, ModelPlanState, ModelSelection } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -113,30 +113,54 @@ export function Tier({
   const prefix = testIdPrefix ?? `plan-tier-${tier}`;
   const speedInvalid = Boolean(choice && value?.options?.speed && !choice.speed.length);
   const optionControls = (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <div className={cn("min-w-0", compact ? "w-full sm:w-auto" : "flex-1 basis-52")}>
-        <ModelConfigSelect
-          modelGroups={modelGroups}
-          normalizedValue={normalizedValue}
-          triggerLabel={triggerLabel}
-          triggerTestId={`${prefix}-model`}
-          showManageModelsAction={false}
-          lockReasonMessage=""
-          isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-          onValueChange={handleModelPick}
-          footerActions={footerActions}
-          contentSide="bottom"
-          contentAlign={compact ? "end" : "start"}
-          focusSelectorOnClose={null}
-          labelVisibilityClassName="inline-flex min-w-0"
-          triggerClassName={cn(
-            "h-8 w-full min-w-36 justify-between rounded-lg border bg-input px-2.5 py-1.5 text-ui-sm text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused",
-            compact ? "max-w-56" : "max-w-full",
-            isMissingModel ? "border-warning/60 text-warning" : "border-input-border",
-          )}
-          triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-          disabled={disabled || choices.length === 0}
-        />
+    <div className="flex min-w-0 flex-wrap items-end gap-2.5">
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-1",
+          compact ? "w-full sm:min-w-48 sm:flex-1" : "min-w-0 flex-1 basis-52",
+        )}
+      >
+        <span className="text-ui-xs font-medium text-foreground-subtle">{t("model")}</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <ModelConfigSelect
+              modelGroups={modelGroups}
+              normalizedValue={normalizedValue}
+              triggerLabel={triggerLabel}
+              triggerTestId={`${prefix}-model`}
+              showManageModelsAction={false}
+              lockReasonMessage=""
+              isItemLocked={MODEL_ITEM_NEVER_LOCKED}
+              onValueChange={handleModelPick}
+              footerActions={footerActions}
+              contentSide="bottom"
+              contentAlign={compact ? "start" : "start"}
+              focusSelectorOnClose={null}
+              labelVisibilityClassName="inline-flex min-w-0"
+              triggerClassName={cn(
+                "h-8 w-full min-w-36 max-w-full justify-between rounded-lg border bg-input px-2.5 py-1.5 text-ui-sm text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused",
+                isMissingModel ? "border-warning/60 text-warning" : "border-input-border",
+              )}
+              triggerLabelClassName="inline-flex min-w-0 truncate text-left"
+              disabled={disabled || choices.length === 0}
+            />
+          </div>
+          {tier === "fallback" && value ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              disabled={disabled}
+              aria-label={t("clearFallback")}
+              title={t("clearFallback")}
+              data-testid={`${prefix}-clear`}
+              onClick={() => update(undefined)}
+              className="shrink-0 text-foreground-subtle hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {speedInvalid && choice ? (
@@ -152,81 +176,89 @@ export function Tier({
       ) : null}
 
       {choice && value && choice.reasoningLevel.length > 0 ? (
-        <Select
-          disabled={disabled}
-          value={value.options?.reasoningLevel ?? ""}
-          onValueChange={(nextLevel) =>
-            update({ ...value, options: { ...value.options, reasoningLevel: nextLevel } })
-          }
-        >
-          <SelectTrigger
-            size="lg"
-            aria-label={t("reasoningLevel")}
-            data-testid={`${prefix}-reasoning`}
-            className={cn(
-              "min-w-28 max-w-full text-ui-sm",
-              !choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
-                "border-warning/60 text-warning",
-            )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-ui-xs font-medium text-foreground-subtle">
+            {t("reasoningLevel")}
+          </span>
+          <Select
+            disabled={disabled}
+            value={value.options?.reasoningLevel ?? ""}
+            onValueChange={(nextLevel) =>
+              update({ ...value, options: { ...value.options, reasoningLevel: nextLevel } })
+            }
           >
-            <SelectValue placeholder={t("reasoningLevel")} />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {!choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
-            value.options?.reasoningLevel ? (
-              <SelectItem value={value.options.reasoningLevel} disabled>
-                {t("missing")}
-              </SelectItem>
-            ) : null}
-            {choice.reasoningLevel.map((level) => (
-              <SelectItem key={level} value={level}>
-                {formatPlanReasoningLabel(intl, level)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="lg"
+              aria-label={t("reasoningLevel")}
+              data-testid={`${prefix}-reasoning`}
+              className={cn(
+                "min-w-28 max-w-full text-ui-sm",
+                !choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
+                  "border-warning/60 text-warning",
+              )}
+            >
+              <SelectValue placeholder={t("reasoningLevel")} />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {!choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
+              value.options?.reasoningLevel ? (
+                <SelectItem value={value.options.reasoningLevel} disabled>
+                  {t("missing")}
+                </SelectItem>
+              ) : null}
+              {choice.reasoningLevel.map((level) => (
+                <SelectItem key={level} value={level}>
+                  {formatPlanReasoningLabel(intl, level)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ) : null}
 
       {choice && value && choice.speed.length > 0 ? (
-        <Select
-          disabled={disabled}
-          value={value.options?.speed ?? ""}
-          onValueChange={(nextSpeed) =>
-            update({ ...value, options: { ...value.options, speed: nextSpeed } })
-          }
-        >
-          <SelectTrigger
-            size="lg"
-            aria-label={t("speed")}
-            data-testid={`${prefix}-speed`}
-            className={cn(
-              "min-w-24 max-w-full text-ui-sm",
-              !choice.speed.includes(value.options?.speed ?? "") &&
-                "border-warning/60 text-warning",
-            )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-ui-xs font-medium text-foreground-subtle">{t("speed")}</span>
+          <Select
+            disabled={disabled}
+            value={value.options?.speed ?? ""}
+            onValueChange={(nextSpeed) =>
+              update({ ...value, options: { ...value.options, speed: nextSpeed } })
+            }
           >
-            <SelectValue placeholder={t("speed")} />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {!choice.speed.includes(value.options?.speed ?? "") && value.options?.speed ? (
-              <SelectItem value={value.options.speed} disabled>
-                {t("missing")}
-              </SelectItem>
-            ) : null}
-            {choice.speed.map((speedValue) => (
-              <SelectItem key={speedValue} value={speedValue}>
-                {formatPlanSpeedLabel(intl, speedValue)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="lg"
+              aria-label={t("speed")}
+              data-testid={`${prefix}-speed`}
+              className={cn(
+                "min-w-24 max-w-full text-ui-sm",
+                !choice.speed.includes(value.options?.speed ?? "") &&
+                  "border-warning/60 text-warning",
+              )}
+            >
+              <SelectValue placeholder={t("speed")} />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {!choice.speed.includes(value.options?.speed ?? "") && value.options?.speed ? (
+                <SelectItem value={value.options.speed} disabled>
+                  {t("missing")}
+                </SelectItem>
+              ) : null}
+              {choice.speed.map((speedValue) => (
+                <SelectItem key={speedValue} value={speedValue}>
+                  {formatPlanSpeedLabel(intl, speedValue)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ) : null}
     </div>
   );
 
   if (compact) {
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid={prefix}>
+      <div className="min-w-0" data-testid={prefix}>
         {optionControls}
       </div>
     );

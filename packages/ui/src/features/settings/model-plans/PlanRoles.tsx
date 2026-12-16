@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Filter, Layers2 } from "lucide-react";
+import { Filter, Layers2, X } from "lucide-react";
 import type { AgentSummary, ModelPlanRoleRule, RoleTeam } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
@@ -14,127 +14,30 @@ import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitive
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
-import { Tier, usePlanLabels, validChoice, type Choice } from "./PlanControls.js";
+import { usePlanLabels, validChoice, type Choice } from "./PlanControls.js";
 import {
-  formatPlanReasoningLabel,
-  resolvePlanAgentDisplayName,
-  resolvePlanTeamDisplayName,
-} from "./planModelHelpers.js";
+  RuleLinkedDetails,
+  RuleStrategyControl,
+  type TierSelections,
+} from "./PlanRoleRuleFields.js";
+import { resolvePlanAgentDisplayName, resolvePlanTeamDisplayName } from "./planModelHelpers.js";
 
 type Rules = Record<string, ModelPlanRoleRule>;
-const STRATEGIES = ["default", "smart", "fast", "balanced", "deep", "parent", "fixed"] as const;
 const ALL_TEAMS_VALUE = "__all_teams__";
-const FOLLOW_PARENT_LEVEL = "__follow_parent__";
-
-function RulePicker({
-  label,
-  rule,
-  choices,
-  update,
-  testIdPrefix,
-}: {
-  label: string;
-  rule?: ModelPlanRoleRule;
-  choices: Choice[];
-  update: (rule?: ModelPlanRoleRule) => void;
-  testIdPrefix: string;
-}) {
-  const { intl } = useLCodeIntl();
-  const t = usePlanLabels();
-  const reasoningValues = useMemo(
-    () => [
-      ...new Set([
-        ...choices.flatMap((choice) => choice.reasoningLevel),
-        ...(rule?.mode === "parent" && rule.reasoningLevel ? [rule.reasoningLevel] : []),
-      ]),
-    ],
-    [choices, rule],
-  );
-
-  return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-      <Select
-        value={rule?.mode ?? "default"}
-        onValueChange={(nextValue) => {
-          const mode = STRATEGIES.find((value) => value === nextValue);
-          if (!mode || mode === "default") update();
-          else if (mode === "fixed") {
-            const selection = choices[0]?.selection;
-            if (selection) update({ mode, selection });
-          } else update({ mode });
-        }}
-      >
-        <SelectTrigger
-          size="lg"
-          aria-label={label}
-          data-testid={`${testIdPrefix}-strategy`}
-          className="min-w-32 max-w-full text-ui-sm"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          {STRATEGIES.map((mode) => (
-            <SelectItem key={mode} value={mode} disabled={mode === "fixed" && !choices.length}>
-              {t(mode === "default" ? "original" : mode === "fixed" ? "specific" : mode)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      {rule?.mode === "parent" ? (
-        <Select
-          value={rule.reasoningLevel ?? FOLLOW_PARENT_LEVEL}
-          onValueChange={(nextValue) =>
-            update({
-              mode: "parent",
-              reasoningLevel: nextValue === FOLLOW_PARENT_LEVEL ? undefined : nextValue,
-            })
-          }
-        >
-          <SelectTrigger
-            size="lg"
-            aria-label={t("reasoningLevel")}
-            data-testid={`${testIdPrefix}-reasoning`}
-            className="min-w-32 max-w-full text-ui-sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            <SelectItem value={FOLLOW_PARENT_LEVEL}>{t("level")}</SelectItem>
-            {reasoningValues.map((value) => (
-              <SelectItem key={value} value={value}>
-                {formatPlanReasoningLabel(intl, value)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
-
-      {rule?.mode === "fixed" ? (
-        <Tier
-          compact
-          tier="specific"
-          testIdPrefix={`${testIdPrefix}-fixed`}
-          choices={choices}
-          value={rule.selection}
-          update={(selection) => selection && update({ mode: "fixed", selection })}
-        />
-      ) : null}
-    </div>
-  );
-}
 
 export function PlanRoles({
   agents,
   teams,
   rules,
   choices,
+  tiers,
   onChange,
 }: {
   agents: AgentSummary[];
   teams: RoleTeam[];
   rules: Rules;
   choices: Choice[];
+  tiers?: TierSelections;
   onChange: (rules: Rules) => void;
 }) {
   const { intl, locale } = useLCodeIntl();
@@ -157,6 +60,7 @@ export function PlanRoles({
     [catalog, rules, team],
   );
   const targets = ids.filter((id) => selected.includes(id));
+  const configuredCount = Object.keys(rules).length;
 
   function apply(keys: string[], rule?: ModelPlanRoleRule) {
     const next = { ...rules };
@@ -199,47 +103,83 @@ export function PlanRoles({
             </SelectContent>
           </Select>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-ui-sm text-foreground">
-          <Checkbox
-            disabled={!ids.length}
-            checked={Boolean(ids.length) && targets.length === ids.length}
-            onCheckedChange={(checked) => setSelected(checked ? ids : [])}
-          />
-          <span>{t("allVisible")}</span>
-        </label>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {configuredCount > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="plan-roles-clear-all"
+              onClick={() => onChange({})}
+              className="text-foreground-subtle hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              <span>{t("clearAllRules")}</span>
+            </Button>
+          ) : null}
+          <label className="inline-flex cursor-pointer items-center gap-2 text-ui-sm text-foreground">
+            <Checkbox
+              disabled={!ids.length}
+              checked={Boolean(ids.length) && targets.length === ids.length}
+              onCheckedChange={(checked) => setSelected(checked ? ids : [])}
+            />
+            <span>{t("allVisible")}</span>
+          </label>
+        </div>
       </div>
 
       {targets.length > 0 ? (
         <div
           data-testid="plan-roles-batch-bar"
-          className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-brand/30 bg-brand/8 px-3 py-2.5"
+          className="space-y-2.5 rounded-lg border border-brand/30 bg-brand/8 px-3 py-2.5"
         >
-          <div className="flex items-center gap-2">
-            <Layers2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
-            <SettingsStatusBadge tone="brand">
-              {t("batch")} · {targets.length}
-            </SettingsStatusBadge>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5">
+              <Layers2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
+              <SettingsStatusBadge tone="brand">
+                {t("batch")} · {targets.length}
+              </SettingsStatusBadge>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-testid="plan-role-batch-clear-selection"
+                aria-label={t("clearSelection")}
+                title={t("clearSelection")}
+                onClick={() => setSelected([])}
+                className="text-foreground-subtle hover:text-foreground"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <RuleStrategyControl
+                label={t("batch")}
+                rule={batch}
+                choices={choices}
+                tiers={tiers}
+                update={setBatch}
+                testIdPrefix="plan-role-batch"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={batch?.mode === "fixed" && !validChoice(choices, batch.selection)}
+                onClick={() => {
+                  apply(targets, batch);
+                  setSelected([]);
+                }}
+              >
+                {t("apply")}
+              </Button>
+            </div>
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <RulePicker
-              label={t("batch")}
-              rule={batch}
-              choices={choices}
-              update={setBatch}
-              testIdPrefix="plan-role-batch"
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={batch?.mode === "fixed" && !validChoice(choices, batch.selection)}
-              onClick={() => {
-                apply(targets, batch);
-                setSelected([]);
-              }}
-            >
-              {t("apply")}
-            </Button>
-          </div>
+          <RuleLinkedDetails
+            rule={batch}
+            choices={choices}
+            update={setBatch}
+            testIdPrefix="plan-role-batch"
+          />
         </div>
       ) : null}
 
@@ -247,59 +187,69 @@ export function PlanRoles({
         {ids.map((id) => {
           const agent = catalog.get(id);
           const name = resolvePlanAgentDisplayName(agent, id, locale);
-          const hasCustomRule = Boolean(rules[id]);
+          const rule = rules[id];
+          const hasCustomRule = Boolean(rule);
           return (
-            <div
-              key={id}
-              data-testid={"plan-role-" + id}
-              className="flex min-w-0 flex-col gap-2.5 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                <Checkbox
-                  checked={selected.includes(id)}
-                  onCheckedChange={(checked) =>
-                    setSelected(
-                      checked ? [...selected, id] : selected.filter((item) => item !== id),
-                    )
-                  }
-                />
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    agent?.color ? SUBAGENT_COLOR_CLASS[agent.color] : "bg-foreground-subtlest",
-                  )}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="truncate text-ui-base font-medium text-foreground">
-                      {name}
+            <div key={id} data-testid={"plan-role-" + id} className="space-y-2.5 px-3.5 py-2.5">
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                  <Checkbox
+                    checked={selected.includes(id)}
+                    onCheckedChange={(checked) =>
+                      setSelected(
+                        checked ? [...selected, id] : selected.filter((item) => item !== id),
+                      )
+                    }
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      agent?.color ? SUBAGENT_COLOR_CLASS[agent.color] : "bg-foreground-subtlest",
+                    )}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="truncate text-ui-base font-medium text-foreground">
+                        {name}
+                      </span>
+                      {hasCustomRule ? (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full bg-brand"
+                        />
+                      ) : null}
+                      {!agent?.enabled ? (
+                        <SettingsStatusBadge tone="neutral">
+                          {intl
+                            .formatMessage({ id: "settings.teams.inactive" })
+                            .replace(/^[（(]|[）)]$/gu, "")}
+                        </SettingsStatusBadge>
+                      ) : null}
                     </span>
-                    {hasCustomRule ? (
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 shrink-0 rounded-full bg-brand"
-                      />
-                    ) : null}
-                    {!agent?.enabled ? (
-                      <SettingsStatusBadge tone="neutral">
-                        {intl
-                          .formatMessage({ id: "settings.teams.inactive" })
-                          .replace(/^[（(]|[）)]$/gu, "")}
-                      </SettingsStatusBadge>
-                    ) : null}
                   </span>
-                </span>
-              </label>
-              <div className="min-w-0 shrink-0">
-                <RulePicker
-                  label={name}
-                  rule={rules[id]}
-                  choices={choices}
-                  update={(rule) => apply([id], rule)}
-                  testIdPrefix={"plan-role-" + id}
-                />
+                </label>
+                <div className="min-w-0 shrink-0">
+                  <RuleStrategyControl
+                    label={name}
+                    rule={rule}
+                    choices={choices}
+                    tiers={tiers}
+                    update={(nextRule) => apply([id], nextRule)}
+                    testIdPrefix={"plan-role-" + id}
+                  />
+                </div>
               </div>
+              {rule?.mode === "fixed" || rule?.mode === "parent" ? (
+                <div className="sm:pl-6">
+                  <RuleLinkedDetails
+                    rule={rule}
+                    choices={choices}
+                    update={(nextRule) => apply([id], nextRule)}
+                    testIdPrefix={"plan-role-" + id}
+                  />
+                </div>
+              ) : null}
             </div>
           );
         })}

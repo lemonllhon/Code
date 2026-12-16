@@ -193,6 +193,7 @@ export function PlanDraftForm({
             agents={agents}
             teams={teams}
             choices={choices}
+            tiers={{ fast: draft.fast, balanced: draft.balanced, deep: draft.deep }}
             rules={draft.roleRules ?? {}}
             onChange={(roleRules) => onDraftChange({ ...draft, roleRules })}
           />
