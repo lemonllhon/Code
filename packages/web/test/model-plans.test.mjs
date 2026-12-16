@@ -454,6 +454,22 @@ test(
         await pickSelectOption(page, projectSelect, /zebra-app/);
         assert.match(await page.getByTestId("project-plan-select").innerText(), /High Quality/);
         assert.equal(await group.isChecked(), false);
+        // 仅勾选「项目专属」时，项目只启用该专属角色（退出「全部普通角色」默认集合）
+        await group.click();
+        await page
+          .locator('[data-testid="exclusive-role-private-agent"][data-state="checked"]')
+          .waitFor();
+        await page.getByTestId("project-groups-teams").click();
+        assert.equal(await page.getByTestId("role-teams").getByText("All regular roles").count(), 0);
+        await page
+          .getByTestId("effective-roles")
+          .getByText("private-agent", { exact: true })
+          .waitFor();
+        await page.getByTestId("project-groups-exclusive").click();
+        await group.click();
+        await page
+          .locator('[data-testid="exclusive-role-private-agent"][data-state="unchecked"]')
+          .waitFor();
         // 切换项目后进入完整方案库
         await pickSelectOption(page, projectSelect, /Default workspace/u);
         assert.match(await projectSelect.innerText(), /Default workspace/u);

@@ -33,6 +33,9 @@ interface LoadLCodeAgentProfilesInput {
   storageRoot: string;
   workingDirectory: string;
   workspaceIdentity?: string;
+  /** Worktree / 执行工作集会话传入源项目路径与身份，使项目角色策略与模型方案对齐「项目配置」。 */
+  policyWorkspacePath?: string;
+  policyWorkspaceIdentity?: string;
   /** 热读路径跳过磁盘迁移检查，避免每轮重复扫描旧格式文件。 */
   skipMigration?: boolean;
 }
@@ -100,10 +103,16 @@ export async function loadLCodeAgentProfiles(
     })),
   );
   const isolatedNames = files.flatMap((file) => (file.isolated ? [file.isolated] : []));
+  const hasPolicyOverride =
+    Boolean(input.policyWorkspacePath?.trim()) || Boolean(input.policyWorkspaceIdentity?.trim());
+  const policyPath = input.policyWorkspacePath?.trim() || input.workingDirectory;
+  const policyIdentity = hasPolicyOverride
+    ? input.policyWorkspaceIdentity?.trim() || undefined
+    : input.workspaceIdentity;
   const agentState = readAgentState(input.storageRoot);
   const teamRoles = agentState.unavailable
     ? new Set<string>()
-    : resolveTeamRoles(agentState, input.workingDirectory, input.workspaceIdentity, isolatedNames);
+    : resolveTeamRoles(agentState, policyPath, policyIdentity, isolatedNames);
   const profilesByName = createBuiltInSpecialistProfiles(agentState);
   const reservedNames = new Set<string>(BUILT_IN_SPECIALIST_ROLE_NAMES);
 
@@ -172,7 +181,7 @@ export async function loadLCodeAgentProfiles(
     teamRoles,
     modelPlanPolicy: resolveModelPlanPolicy(
       agentState.modelPlans,
-      input.workspaceIdentity?.trim() || input.workingDirectory,
+      policyIdentity?.trim() || policyPath,
     ),
     reservedNames: [...reservedNames],
     disabledAgentIds: agentState.disabledAgentIds,

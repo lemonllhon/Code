@@ -283,6 +283,9 @@ function SubagentForm({
   const [readOnlyProtection, setReadOnlyProtection] = useState(initialReadOnly);
   const [maxTurnsText, setMaxTurnsText] = useState(initialMaxTurnsText);
   const [systemPrompt, setSystemPrompt] = useState(initialFormState.systemPrompt);
+  const [preservedModelSelection, setPreservedModelSelection] = useState<
+    ModelSelection | undefined
+  >(initial?.modelSelection);
   const [nameError, setNameError] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
@@ -298,11 +301,13 @@ function SubagentForm({
       readOnlyProtection !== initialReadOnly ||
       maxTurnsText !== initialMaxTurnsText ||
       systemPrompt !== initialFormState.systemPrompt ||
+      (preservedModelSelection !== undefined) !== (initial?.modelSelection !== undefined) ||
       selectedTools.join("\u0000") !== initialFormState.selectedTools.join("\u0000"),
     [
       color,
       description,
       inheritAllTools,
+      initial?.modelSelection,
       initialFormState,
       initialMaxTurnsText,
       initialReadOnly,
@@ -310,6 +315,7 @@ function SubagentForm({
       isolated,
       maxTurnsText,
       name,
+      preservedModelSelection,
       readOnlyProtection,
       selectedTools,
       systemPrompt,
@@ -337,6 +343,7 @@ function SubagentForm({
     setReadOnlyProtection(initial ? isReadOnlyRoleAgent(initial) : false);
     setMaxTurnsText(initial?.maxTurns !== undefined ? String(initial.maxTurns) : "");
     setSystemPrompt(nextInitialState.systemPrompt);
+    setPreservedModelSelection(initial?.modelSelection);
     setNameError(null);
     setDescriptionError(null);
     setPromptError(null);
@@ -443,7 +450,7 @@ function SubagentForm({
     if (!validate()) {
       return;
     }
-    const selection = initial?.modelSelection;
+    const selection = preservedModelSelection;
     // 只有主动解除 plan 保护才移除其配套禁令，普通编辑须保留自定义工具限制。
     const previousDisallowed = initial?.disallowedTools ?? [];
     const baseDisallowed =
@@ -501,6 +508,26 @@ function SubagentForm({
             </span>
           </span>
         </label>
+        {preservedModelSelection ? (
+          <div
+            data-testid="role-legacy-model-notice"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface/40 px-3 py-2 text-ui-sm"
+          >
+            <span className="min-w-0 truncate text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.plans.legacy" })} ·{" "}
+              {preservedModelSelection.providerId}/{preservedModelSelection.modelId}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="role-clear-legacy-model"
+              onClick={() => setPreservedModelSelection(undefined)}
+            >
+              {intl.formatMessage({ id: "settings.subagents.model.resetDefault" })}
+            </Button>
+          </div>
+        ) : null}
         <div className="grid gap-3 md:grid-cols-[minmax(12rem,14rem)_auto_minmax(0,1fr)] md:items-start">
           <div className="space-y-1.5">
             <FormFieldLabel>
@@ -835,11 +862,15 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     activeTopTab === "projects" && !hasLoadedCatalog && retainedPath
       ? retainedPath
       : (selectedProject?.workspacePath ?? "");
+  // 根因：顶层「模型方案」页签曾把 retainedPath 作为工作区目录按 teamManagement 加载，
+  // 导致单个项目 .lcode/agents 下的同名角色 ID（user:workspace:*）遮蔽内置角色写入共享模型方案，跨项目复用失效。
+  // 修复依据：仅「项目配置」按具体工作区加载目录；「角色管理」「角色分组」「模型方案」统一读取宿主机级用户目录，保留绑定目标路径用于回跳与快捷应用。
   const targetWorkspacePath =
-    navigation.remote?.workspacePath ?? (activeTopTab === "plans" ? retainedPath : projectPath);
+    navigation.remote?.workspacePath ?? (activeTopTab === "projects" ? projectPath : "");
+  const planBindWorkspacePath = navigation.remote?.workspacePath ?? retainedPath;
   const targetWorkspaceIdentity = navigation.identity;
   const { broadcastService, pluginManagementService, subagentsService } = hostServices;
-  const activeScope = targetWorkspacePath ? "workspace" : "user";
+  const activeScope = activeTopTab === "projects" && targetWorkspacePath ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
   const initializedPluginKeysRef = useRef(new Set<string>());
@@ -873,7 +904,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           workspacePath: targetWorkspacePath ?? "",
           workspaceIdentity: targetWorkspaceIdentity,
           provider: LCODE_AGENT_PROVIDER,
-          mode: activeScope === "user" ? "settingsUserOnly" : "teamManagement",
+          mode: activeTopTab === "projects" ? "teamManagement" : "settingsUserOnly",
         });
         if (requestId !== latestRequestIdRef.current) {
           return;
@@ -1070,6 +1101,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           scope: agent.scope === "workspace" ? "workspace" : "user",
           workspacePath:
             agent.projectPath ?? (agent.scope === "workspace" ? targetWorkspacePath : undefined),
+          workspaceIdentity: targetWorkspaceIdentity,
         });
         formDirtyRef.current = false;
         setEditingAgent(null);
@@ -1280,10 +1312,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const handleMutatePlan = useCallback(
     async (change: ModelPlanMutation) => {
       await subagentsService.mutateModelPlan(change);
-      await currentRefresh.current();
-      broadcastSubagentsChanged(broadcastService, targetWorkspaceIdentity);
+      await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
     },
-    [broadcastService, subagentsService, targetWorkspaceIdentity],
+    [refreshMentionStore, subagentsService],
   );
 
   const allProjectTeamCounts = useMemo(() => {
@@ -1396,7 +1427,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         {header}
         <ModelPlansPage
           navigation={navigation}
-          workspacePath={targetWorkspacePath}
+          workspacePath={planBindWorkspacePath}
           state={teamData?.plans}
           teams={teamData?.teams ?? []}
           agents={agents}

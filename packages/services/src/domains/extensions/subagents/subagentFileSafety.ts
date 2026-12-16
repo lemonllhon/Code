@@ -5,6 +5,7 @@ import {
   SUBAGENT_NAME_MAX_LENGTH,
   SUBAGENT_NAME_MIN_LENGTH,
   SUBAGENT_NAME_PATTERN,
+  isolatedRoleName,
   isCoreBuiltInSubagentName,
   isValidSubagentName,
 } from "@lcode/shared/specialist-role-presets";
@@ -226,7 +227,9 @@ export async function collectExistingAgentNamesInDir(targetDir: string): Promise
   const entries = await readdir(targetDir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (!entry.isFile() || !/\.(md|markdown)$/iu.test(entry.name)) continue;
-    existing.add(entry.name.replace(/\.(md|markdown)$/iu, "").toLowerCase());
+    existing.add(
+      isolatedRoleName(entry.name) ?? entry.name.replace(/\.(md|markdown)$/iu, "").toLowerCase(),
+    );
     const entryPath = join(targetDir, entry.name);
     let content: string;
     try {

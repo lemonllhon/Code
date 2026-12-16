@@ -56,7 +56,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.teams.emptyExclusive": "请先在「角色分组」中新建项目专属分组。",
   "settings.subagents.projectPicker.title": "当前配置项目",
   "settings.subagents.projectPicker.description":
-    "团队、项目专属和单独角色可同时使用。团队和单独角色都未选择时，默认启用所有可用的普通角色。",
+    "团队、项目专属和单独角色可同时使用。三者均未选择时，默认启用所有可用的普通角色。",
   "settings.subagents.projectPicker.label": "选择项目",
   "settings.subagents.projectPicker.defaultWorkspace": "默认工作区",
   "settings.subagents.projectPicker.opened": "已打开",
@@ -222,7 +222,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.teams.emptyExclusive": "Create an exclusive group under Role groups first.",
   "settings.subagents.projectPicker.title": "Target project",
   "settings.subagents.projectPicker.description":
-    "Combine teams, exclusive roles and individual roles. With no teams or individual selections, all enabled regular roles are available.",
+    "Combine teams, exclusive roles and individual roles. With none selected, all enabled regular roles are available.",
   "settings.subagents.projectPicker.label": "Project",
   "settings.subagents.projectPicker.defaultWorkspace": "Default workspace",
   "settings.subagents.projectPicker.opened": "Open",

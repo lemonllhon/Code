@@ -278,6 +278,87 @@ test("isolated file discovery checks direct, team and exclusive grants before pa
   assert.deepEqual((await load()).profiles.map((p) => p.name).sort(), ["backend", "tester"]);
   await save({ ...restricted, projectExclusiveRoles: { a: ["private_qa"] } });
   assert.equal((await load()).profiles.length, 3);
+  // 仅勾选项目专属（无团队、无单独角色）时只启用该项目专属角色，不混入全部 10 个默认普通角色
+  await save({
+    roleTeams: [{ id: "private", name: "Private", exclusive: true, roles: ["private_qa"] }],
+    projectExclusiveRoles: { a: ["private_qa"] },
+  });
+  assert.deepEqual(
+    (await load()).profiles.map((p) => p.name),
+    ["private_qa"],
+  );
   await save({});
   assert.equal((await load()).profiles.length, 10);
+});
+
+test("worktree checkout inherits origin project role bindings, isolated grants and model plan", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "worktree-role-policy-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const storageRoot = join(root, "storage");
+  const originProjectPath = join(root, "origin-repo");
+  const worktreePath = join(root, "worktrees", "wt-feature");
+  await mkdir(join(storageRoot, "agents"), { recursive: true });
+  await mkdir(join(storageRoot, "v2"), { recursive: true });
+  await mkdir(join(worktreePath, ".lcode", "agents"), { recursive: true });
+
+  await writeFile(
+    join(storageRoot, "agents", "origin_secret.isolated.md"),
+    "---\nname: origin_secret\ndescription: Origin isolated role\n---\nRun isolated task.",
+    "utf8",
+  );
+  await writeFile(
+    join(worktreePath, ".lcode", "agents", "wt_helper.md"),
+    "---\nname: wt_helper\ndescription: Branch helper\n---\nRun branch check.",
+    "utf8",
+  );
+  await writeFile(
+    join(storageRoot, "v2", "agents-state.json"),
+    JSON.stringify({
+      roleTeams: [
+        { id: "origin-team", name: "Origin Team", roles: ["origin_secret", "wt_helper", "tester"] },
+      ],
+      projectRoleTeams: { [originProjectPath]: ["origin-team"] },
+      modelPlans: {
+        plans: [
+          {
+            id: "origin-plan",
+            name: "Origin Plan",
+            defaultModel: {
+              providerId: "openai",
+              modelId: "gpt-5.4",
+              options: { reasoningLevel: "high", speed: "priority" },
+            },
+          },
+        ],
+        projects: { [originProjectPath]: "origin-plan" },
+        inherit: {},
+      },
+    }),
+    "utf8",
+  );
+
+  // 未传源项目绑定时，工作树路径不会命中源项目配置（隔离角色不可见、无模型方案）
+  const withoutOrigin = await loadLCodeAgentProfiles({
+    storageRoot,
+    workingDirectory: worktreePath,
+    skipMigration: true,
+  });
+  assert.equal(
+    withoutOrigin.profiles.some((p) => p.name === "origin_secret"),
+    false,
+  );
+  assert.equal(withoutOrigin.modelPlanPolicy?.plan, undefined);
+
+  // 传入源项目 policyWorkspacePath 后，工作树完整继承源项目的角色团队、隔离授权及模型方案，且保留工作树内 .lcode/agents 发现
+  const withOrigin = await loadLCodeAgentProfiles({
+    storageRoot,
+    workingDirectory: worktreePath,
+    policyWorkspacePath: originProjectPath,
+    skipMigration: true,
+  });
+  assert.deepEqual(
+    withOrigin.profiles.map((p) => p.name).sort(),
+    ["origin_secret", "tester", "wt_helper"],
+  );
+  assert.equal(withOrigin.modelPlanPolicy?.plan?.id, "origin-plan");
 });

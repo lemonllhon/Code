@@ -66,9 +66,7 @@ export function RoleTeamManager({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // 组件就地切换项目时不卸载，切换后重置上次错误提示。
-  useEffect(() => {
-    setError("");
-  }, [workspacePath]);
+  useEffect(() => setError(""), [workspacePath]);
   const teams = allTeams.filter((team) => !!team.exclusive === exclusive);
   const restricted = exclusiveRoleNames(allTeams);
   const valid = selected.filter((id) => teams.some((team) => team.id === id));
@@ -88,7 +86,12 @@ export function RoleTeamManager({
   );
   const specialists = effective.filter((agent) => !isCoreBuiltInSubagentName(agent.name));
   const extras = new Set(extraRoles.filter((name) => !restricted.has(name)));
-
+  const hasGrants = exclusiveRoles.some((r) => restricted.has(r.trim().toLowerCase()));
+  const projectBadge = individual
+    ? extras.size
+    : selected.length || extras.size || hasGrants
+      ? valid.length
+      : t("global");
   function label(name: string) {
     const agent = available.get(name);
     return agent?.source === "plugin"
@@ -96,7 +99,6 @@ export function RoleTeamManager({
       : resolvePlanAgentDisplayName(agent, name, locale);
   }
   const title = (team: RoleTeam) => resolvePlanTeamDisplayName(team, intl);
-
   async function submit(params: RoleTeamMutation) {
     if (busy) return;
     setBusy(true);
@@ -124,7 +126,7 @@ export function RoleTeamManager({
         description={t(individual ? "individualHint" : "hint")}
         badge={
           <SettingsStatusBadge tone={valid.length > 0 ? "brand" : "neutral"}>
-            {individual ? extras.size : selected.length || extras.size ? valid.length : t("global")}
+            {projectBadge}
           </SettingsStatusBadge>
         }
         action={

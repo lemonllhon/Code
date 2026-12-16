@@ -92,14 +92,22 @@ export function resolveTeamRoles(
   const ids = Object.hasOwn(state.projectRoleTeams, key) ? state.projectRoleTeams[key] : undefined;
   // 专属优先，普通团队、额外成员与无团队的默认集合均不能绕过项目勾选。
   const restricted = exclusiveRoleNames(state.roleTeams);
-  const grants = new Set(state.projectExclusiveRoles?.[key] ?? []);
+  const grants = new Set(
+    (state.projectExclusiveRoles?.[key] ?? [])
+      .map((name) => name.trim().toLowerCase())
+      .filter((name) => restricted.has(name)),
+  );
   const extras = state.projectExtraRoles?.[key] ?? [];
-  // 只有显式选择才授予隔离角色资格。单独角色也可以独立形成名单。
-  if (!ids?.length && !extras.length) {
+  // 根因：此前仅判 !ids?.length && !extras.length，导致只在「项目专属」下勾选角色的项目仍混入全部默认普通角色。
+  // 修复依据：仅当角色团队、单独角色与项目专属三者均未配置时才启用默认普通角色；任一有选择即仅启用所选并集。
+  if (!ids?.length && !extras.length && !grants.size) {
     const isolated = new Set(isolatedNames.map((name) => name.trim().toLowerCase()));
     if (!restricted.size && !isolated.size) return undefined;
     return {
-      has: (name: string) => (restricted.has(name) ? grants.has(name) : !isolated.has(name)),
+      has: (name: string) => {
+        const normalized = name.trim().toLowerCase();
+        return !restricted.has(normalized) && !isolated.has(normalized);
+      },
     };
   }
   // 删除团队后保留引用：空并集仍是限制，避免意外恢复全局权限。

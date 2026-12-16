@@ -81,8 +81,17 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
   const workspaceIdentity =
     options.runtimeConfig?.workspaceIdentity?.trim() ||
     options.runtimeConfig?.memory?.workspaceIdentity;
+  // 根因：Worktree 会话的 workingDirectory 是临时工作树目录，直接用其查询 agents-state.json 会丢失源项目的角色团队、隔离授权与模型方案。
+  // 修复依据：存在 workspaceBinding.originWorkspacePath 时，统一按源项目路径与源项目身份解析角色策略及模型方案，检出目录继续提供 .lcode/agents。
+  const originBinding = options.runtimeConfig?.workspaceBinding;
+  const policyWorkspacePath = originBinding?.originWorkspacePath?.trim() || undefined;
+  const policyWorkspaceIdentity = policyWorkspacePath
+    ? originBinding?.originWorkspaceIdentity?.trim() || undefined
+    : undefined;
   const lcodeSubagentProfileOutcome = await loadLCodeAgentProfiles({
     workspaceIdentity,
+    policyWorkspacePath,
+    policyWorkspaceIdentity,
     logger,
     storageRoot,
     workingDirectory,
@@ -136,6 +145,8 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       storageRoot,
       workingDirectory,
       workspaceIdentity,
+      policyWorkspacePath,
+      policyWorkspaceIdentity,
       skipMigration: true,
     });
     const latestPluginProfiles = loadPluginAgentProfiles({

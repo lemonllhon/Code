@@ -1419,9 +1419,10 @@ export function SessionPane({
     sessionId,
     focused && !readOnly,
   );
+  // Worktree 会话按源项目路径与身份加载待命角色和预计模型，与输入框 @ 点名及项目配置保持单一身份键。
   const roleTeam = useConversationRoleTeam({
-    workspacePath: executionWorkspacePath,
-    workspaceIdentity: executionWorkspaceIdentity,
+    workspacePath,
+    workspaceIdentity,
     remoteSessionId: remoteSessionId ?? undefined,
     enabled: !readOnly && !selectionSideChat,
     focused,

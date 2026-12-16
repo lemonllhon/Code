@@ -230,6 +230,7 @@ export interface AgentDeleteParams {
   filePath: string;
   scope?: "user" | "workspace";
   workspacePath?: string;
+  workspaceIdentity?: string;
 }
 
 export interface BuiltInSubagentModelOverrideParams {

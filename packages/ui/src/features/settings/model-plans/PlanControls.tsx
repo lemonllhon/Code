@@ -226,7 +226,7 @@ export function Tier({
               data-testid={`${prefix}-speed`}
               className={cn(
                 "min-w-24 max-w-full text-ui-sm",
-                !choice.speed.includes(value.options?.speed ?? "") &&
+                Boolean(value.options?.speed && !choice.speed.includes(value.options.speed)) &&
                   "border-warning/60 text-warning",
               )}
             >

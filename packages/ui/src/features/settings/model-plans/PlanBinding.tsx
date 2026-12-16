@@ -42,6 +42,8 @@ export function PlanBinding({
   const preview = projectRoleSelection(agents, teams, selected, exclusiveRoles, extraRoles, key);
 
   const visibleNames = new Set(preview.map((agent) => agent.name.toLowerCase()));
+  const hasExplicitRoleConfig =
+    selected.length > 0 || extraRoles.length > 0 || exclusiveRoles.length > 0;
   if (!workspacePath) return null;
   return (
     <SettingsSurfaceCard
@@ -78,7 +80,7 @@ export function PlanBinding({
           choices={choices}
           teams={teams.filter(
             (team) =>
-              (team.exclusive || !selected.length || selected.includes(team.id)) &&
+              (team.exclusive || !hasExplicitRoleConfig || selected.includes(team.id)) &&
               team.roles.some((name) => visibleNames.has(name.toLowerCase())),
           )}
           onChange={onChange}

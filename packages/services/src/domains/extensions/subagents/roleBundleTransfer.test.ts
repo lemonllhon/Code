@@ -385,8 +385,14 @@ test("exclusive groups require project grants even for ordinary team members", a
   );
   await service.mutateRoleTeam({ type: "select", ...project, teamIds: [] });
   assert.equal(await allowed(), true);
+  assert.deepEqual((await service.list(project)).agents.map((a) => a.name).sort(), [
+    "Explore",
+    "general-purpose",
+    "tester",
+  ]);
   await service.mutateRoleTeam({ type: "exclusive", ...project, roles: [] });
   assert.equal(await allowed(), false);
+  assert.equal((await service.list(project)).agents.length, 11);
 });
 
 test("isolated roles require explicit project membership and can return to ordinary use", async (t) => {
@@ -446,4 +452,119 @@ test("isolated roles require explicit project membership and can return to ordin
   assert.equal(await visible(), 1);
   await service.updateAgent({ provider, agentId: ordinary.id, oldFilePath: ordinary.path, config });
   assert.equal(await visible(), 0);
+});
+
+test("deleteAgent cleans custom role bindings without dropping built-in override references", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "delete-role-refs-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const provider = LCODE_AGENT_PROVIDER;
+  const projectA = { workspacePath: join(homeDir, "proj-a") };
+  const projectB = { workspacePath: join(homeDir, "proj-b") };
+
+  // 1. 纯自定义隔离角色被单独角色、项目专属、团队、禁用列表与模型方案引用后删除，清理全部幽灵引用
+  const { agent: custom } = await service.createAgent({
+    provider,
+    scope: "user",
+    config: {
+      name: "temp_specialist",
+      description: "Temporary isolated specialist",
+      systemPrompt: "Handle isolated task",
+      isolated: true,
+    },
+  });
+  await service.mutateRoleTeam({
+    type: "individual",
+    ...projectA,
+    roles: ["temp_specialist"],
+  });
+  // 单独配置这 1 个角色时，proj-a 仅启用 2 个核心角色 + temp_specialist
+  assert.equal((await service.list(projectA)).agents.length, 3);
+
+  await service.mutateRoleTeam({
+    type: "save",
+    name: "Temp Exclusive",
+    exclusive: true,
+    roles: ["temp_specialist"],
+  });
+  await service.mutateRoleTeam({
+    type: "exclusive",
+    ...projectB,
+    roles: ["temp_specialist"],
+  });
+  assert.equal((await service.list(projectB)).agents.length, 3);
+
+  await service.mutateModelPlan({
+    type: "save",
+    plan: {
+      name: "Custom Plan",
+      roleRules: { [custom.id]: { mode: "parent", reasoningLevel: "high" } },
+    },
+  });
+  await service.setEnabled({ agentId: custom.id, enabled: false });
+
+  await service.deleteAgent({
+    agentId: custom.id,
+    filePath: custom.path,
+    scope: "user",
+  });
+
+  const afterCustomDeleteA = await service.list(projectA);
+  const afterCustomDeleteB = await service.list(projectB);
+  assert.equal(afterCustomDeleteA.projectExtraRoles?.[projectA.workspacePath], undefined);
+  assert.equal(afterCustomDeleteB.projectExclusiveRoles?.[projectB.workspacePath], undefined);
+  assert.deepEqual(
+    afterCustomDeleteA.roleTeams?.find((team) => team.name === "Temp Exclusive")?.roles,
+    [],
+  );
+  assert.equal(afterCustomDeleteA.modelPlans?.plans[0]?.roleRules?.[custom.id], undefined);
+  // 幽灵引用清除后，proj-a 与 proj-b 均自动恢复全部 12 个默认可用角色（2 核心 + 10 内置专业）
+  assert.equal(afterCustomDeleteA.agents.length, 12);
+  assert.equal(afterCustomDeleteB.agents.length, 12);
+
+  // 重新新建同名隔离角色时，不得被历史残留静默授权
+  await service.createAgent({
+    provider,
+    scope: "user",
+    config: {
+      name: "temp_specialist",
+      description: "Recreated isolated specialist",
+      systemPrompt: "Must stay isolated",
+      isolated: true,
+    },
+  });
+  assert.equal(
+    (await service.list(projectA)).agents.some((a) => a.name === "temp_specialist"),
+    false,
+  );
+  assert.equal(
+    (await service.list(projectB)).agents.some((a) => a.name === "temp_specialist"),
+    false,
+  );
+
+  // 2. 删除覆写内置角色（frontend）的用户副本时，保留项目与团队对 frontend 的引用以无缝回落内置角色
+  const { agent: frontendCopy } = await service.createAgent({
+    provider,
+    scope: "user",
+    config: {
+      name: "frontend",
+      description: "Custom frontend override",
+      systemPrompt: "Custom frontend prompt",
+      isolated: false,
+    },
+  });
+  await service.mutateRoleTeam({
+    type: "individual",
+    ...projectA,
+    roles: ["frontend"],
+  });
+  await service.deleteAgent({
+    agentId: frontendCopy.id,
+    filePath: frontendCopy.path,
+    scope: "user",
+  });
+  const afterBuiltInRestore = await service.list(projectA);
+  assert.deepEqual(afterBuiltInRestore.projectExtraRoles?.[projectA.workspacePath], ["frontend"]);
+  const restoredFrontend = afterBuiltInRestore.agents.find((a) => a.name === "frontend");
+  assert.equal(restoredFrontend?.source, "built-in");
 });

@@ -2,6 +2,7 @@ import { updateModelPlanState } from "./modelPlans.js";
 import {
   applyRuntimePrecedence,
   projectRoleTeams,
+  removeDeletedRoleReferences,
   renameRoleReferences,
   updateRoleTeam,
 } from "./roleTeams.js";
@@ -46,6 +47,7 @@ import { createBuiltInSpecialistAgentSummaries, importRolesToDisk } from "./role
 import {
   assertSafeSubagentFilePathForDelete,
   collectExistingAgentNamesInDir,
+  isPathInsideRoot,
   isSameFilePathOnDisk,
   resolveDeleteAllowedRoots,
   sanitizeAndValidateSubAgentConfig,
@@ -763,12 +765,48 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
             allowAnyWorkspaceAgentsDir: params.scope === undefined && !params.workspacePath?.trim(),
           },
         );
+        const userRoot = capability.userScopeAvailable
+          ? await resolveUserSubagentRoot(storageOptions)
+          : undefined;
+        const effectiveScope: "user" | "workspace" =
+          params.scope ??
+          (params.agentId.startsWith("user:workspace:") ||
+          (userRoot && !isPathInsideRoot(userRoot, safeFilePath))
+            ? "workspace"
+            : "user");
+        const parsedBeforeDelete = await readFile(safeFilePath, "utf8")
+          .then((text) =>
+            parseSubagentFile({ content: text, path: safeFilePath, scope: effectiveScope }),
+          )
+          .catch(() => undefined);
+        const deletedRoleName = (
+          parsedBeforeDelete?.agent?.name ??
+          isolatedRoleName(basename(safeFilePath)) ??
+          basename(safeFilePath).replace(/\.(md|markdown)$/iu, "")
+        )
+          .trim()
+          .toLowerCase();
         await rm(safeFilePath, { force: true });
-        await mutateAgentStateFile((state) => {
-          const disabledSet = new Set(state.disabledAgentIds);
-          disabledSet.delete(params.agentId);
-          return { ...state, disabledAgentIds: [...disabledSet].sort() };
-        }, storageOptions);
+        const checkRoots = [
+          ...(userRoot ? [userRoot] : []),
+          ...(effectiveScope === "workspace" && params.workspacePath?.trim()
+            ? [resolveWorkspaceSubagentRoot(params.workspacePath.trim())]
+            : []),
+        ];
+        const remainingLists = await Promise.all(checkRoots.map(collectExistingAgentNamesInDir));
+        const hasRemainingSameNameRole = remainingLists.some((set) => set.has(deletedRoleName));
+        await mutateAgentStateFile(
+          (state) =>
+            removeDeletedRoleReferences(state, {
+              agentId: params.agentId,
+              roleName: deletedRoleName,
+              scope: effectiveScope,
+              workspaceKey:
+                params.workspaceIdentity?.trim() || params.workspacePath?.trim() || undefined,
+              hasRemainingSameNameRole,
+            }),
+          storageOptions,
+        );
       });
     },
   };

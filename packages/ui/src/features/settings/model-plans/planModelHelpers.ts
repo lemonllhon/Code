@@ -292,12 +292,12 @@ export function findPlanChoice(
 
 export function validPlanChoice(choices: readonly PlanChoice[], value: ModelSelection): boolean {
   const choice = findPlanChoice(choices, value);
+  const speed = value.options?.speed;
+  // 历史角色设置可能省略 speed（运行时继承主会话速度或默认档）；仅显式填写了目录不支持的速度时判为失效。
   return Boolean(
     choice &&
     choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
-    (choice.speed.length
-      ? choice.speed.includes(value.options?.speed ?? "")
-      : !value.options?.speed),
+    (!speed || choice.speed.includes(speed)),
   );
 }
 

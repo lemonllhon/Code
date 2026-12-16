@@ -258,3 +258,106 @@ export function renameRoleReferences(
   }
   return state;
 }
+
+/**
+ * 删除自定义角色文件后同步清理残留引用：
+ * - 覆写内置角色的副本删除后会回落内置角色，因此保留团队与项目角色名单，仅清理该用户副本的禁用态与专属模型规则。
+ * - 纯自定义角色无同名后备时清理团队成员、项目单独角色、项目专属授权及模型方案中的精确规则引用，
+ *   防止残留幽灵角色把项目锁死为空集合，也防止日后新建同名隔离角色时被历史残留静默授权。
+ */
+export function removeDeletedRoleReferences(
+  state: AgentsStateFile,
+  params: {
+    agentId: string;
+    roleName?: string;
+    scope: "user" | "workspace";
+    workspaceKey?: string;
+    hasRemainingSameNameRole?: boolean;
+  },
+): AgentsStateFile {
+  const disabledSet = new Set(state.disabledAgentIds);
+  disabledSet.delete(params.agentId);
+
+  const match = /^user:(user|workspace):(.+)$/u.exec(params.agentId);
+  const normalizedRoleName = (params.roleName ?? match?.[2] ?? "").trim().toLowerCase();
+  const keepRoleNameBindings =
+    !normalizedRoleName ||
+    isBuiltInSpecialistRoleName(normalizedRoleName) ||
+    params.hasRemainingSameNameRole === true;
+
+  let roleTeams = state.roleTeams;
+  let projectExtraRoles = state.projectExtraRoles;
+  let projectExclusiveRoles = state.projectExclusiveRoles;
+
+  if (!keepRoleNameBindings) {
+    const stripRole = (names: readonly string[]) =>
+      names.filter((item) => item.trim().toLowerCase() !== normalizedRoleName);
+    const pruneRecord = (
+      record: Record<string, string[]> | undefined,
+      onlyKey?: string,
+    ): Record<string, string[]> | undefined => {
+      if (!record) return undefined;
+      const next: Record<string, string[]> = {};
+      for (const [key, names] of Object.entries(record)) {
+        const retained = onlyKey !== undefined && key !== onlyKey ? names : stripRole(names);
+        if (retained.length > 0) next[key] = retained;
+      }
+      return Object.keys(next).length > 0 ? next : undefined;
+    };
+
+    if (params.scope === "workspace") {
+      if (params.workspaceKey) {
+        projectExtraRoles = pruneRecord(projectExtraRoles, params.workspaceKey);
+        projectExclusiveRoles = pruneRecord(projectExclusiveRoles, params.workspaceKey);
+      }
+    } else {
+      roleTeams = roleTeams.map((team) => ({
+        ...team,
+        roles: stripRole(team.roles),
+      }));
+      projectExtraRoles = pruneRecord(projectExtraRoles);
+      projectExclusiveRoles = pruneRecord(projectExclusiveRoles);
+    }
+  }
+
+  const nextModelPlans = structuredClone(state.modelPlans);
+  if (params.scope === "user" || !params.workspaceKey) {
+    delete nextModelPlans.inherit[params.agentId];
+  }
+  for (const plan of nextModelPlans.plans) {
+    if (
+      params.scope === "workspace" &&
+      params.workspaceKey &&
+      nextModelPlans.projects[params.workspaceKey] !== plan.id
+    ) {
+      continue;
+    }
+    const hasRule = Boolean(plan.roleRules && Object.hasOwn(plan.roleRules, params.agentId));
+    const hasMigrated = Boolean(plan.migratedProfileIds?.includes(params.agentId));
+    if (!hasRule && !hasMigrated) continue;
+    if (
+      params.scope === "workspace" &&
+      params.workspaceKey &&
+      Object.values(nextModelPlans.projects).filter((id) => id === plan.id).length > 1
+    ) {
+      // 共享方案中的工作区同名规则可能仍被其他工作区使用，与改名一致不越界修改其他工作区。
+      continue;
+    }
+    if (hasRule && plan.roleRules) {
+      delete plan.roleRules[params.agentId];
+    }
+    if (hasMigrated && plan.migratedProfileIds) {
+      plan.migratedProfileIds = plan.migratedProfileIds.filter((id) => id !== params.agentId);
+    }
+    plan.revision = (plan.revision ?? 0) + 1;
+  }
+
+  return {
+    ...state,
+    disabledAgentIds: [...disabledSet].sort(),
+    roleTeams,
+    projectExtraRoles,
+    projectExclusiveRoles,
+    modelPlans: nextModelPlans,
+  };
+}

@@ -3,7 +3,11 @@ import test from "node:test";
 import type { ModelSelectionView } from "@lcode/services";
 import type { AppSettings } from "@lcode/shared";
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
-import { buildPlanChoicesFromView, collectLocalSubagentProjects } from "./planModelHelpers.js";
+import {
+  buildPlanChoicesFromView,
+  collectLocalSubagentProjects,
+  validPlanChoice,
+} from "./planModelHelpers.js";
 
 test("collectLocalSubagentProjects 汇聚打开的工作区、最近项目、项目定义与历史绑定并排除远端和归档项目", () => {
   const workspaceTabs = [
@@ -184,4 +188,30 @@ test("buildPlanChoicesFromView 过滤不兼容供应商并保留模型友好展�
   assert.equal(choices[0]?.selection.modelId, "gpt-5.4");
   assert.deepEqual(choices[0]?.reasoningLevel, ["low", "high"]);
   assert.deepEqual(choices[0]?.speed, ["default", "priority"]);
+
+  // 历史未携带 speed 的角色规则允许直接保存（运行时继承会话速度或默认档），显式非法 speed 则拒绝
+  assert.equal(
+    validPlanChoice(choices, {
+      providerId: "openai",
+      modelId: "gpt-5.4",
+      options: { reasoningLevel: "high" },
+    }),
+    true,
+  );
+  assert.equal(
+    validPlanChoice(choices, {
+      providerId: "openai",
+      modelId: "gpt-5.4",
+      options: { reasoningLevel: "high", speed: "priority" },
+    }),
+    true,
+  );
+  assert.equal(
+    validPlanChoice(choices, {
+      providerId: "openai",
+      modelId: "gpt-5.4",
+      options: { reasoningLevel: "high", speed: "unsupported" },
+    }),
+    false,
+  );
 });
