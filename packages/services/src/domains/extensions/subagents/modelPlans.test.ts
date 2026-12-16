@@ -28,9 +28,17 @@ test("shared plans respect project identity and references", () => {
   assert.equal(resolveModelPlanPolicy(state, "p").plan, undefined);
   assert.equal(resolveModelPlanPolicy(state, "remote").plan?.name, "New");
   assert.throws(() => updateModelPlanState(state, { type: "delete", id }));
-  state = updateModelPlanState(state, { type: "default", id });
-  assert.equal(resolveModelPlanPolicy(state, "p").plan?.id, id);
-  assert.throws(() => updateModelPlanState(state, { type: "default", id: "missing" }));
+  const migrated = normalizeModelPlanState({ ...state, defaultId: id });
+  assert.equal("defaultId" in migrated, false);
+  assert.equal(resolveModelPlanPolicy(migrated, "p").plan, undefined);
+  assert.equal(resolveModelPlanPolicy(migrated, "remote").plan?.id, id);
+  const cleared = updateModelPlanState(migrated, {
+    type: "project",
+    workspacePath: "p",
+    workspaceIdentity: "remote",
+  });
+  assert.equal(resolveModelPlanPolicy(cleared, "remote").plan, undefined);
+  assert.equal(updateModelPlanState(cleared, { type: "delete", id }).plans.length, 0);
 });
 test("old plans migrate once with stable project bindings and explicit rules", () => {
   const fast = { ...model, modelId: "small" };

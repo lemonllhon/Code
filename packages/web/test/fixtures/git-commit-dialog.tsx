@@ -946,7 +946,6 @@ function PlansFixture() {
           : [...state.plans, next],
       });
     }
-    if (action.type === "default") setState({ ...state, defaultId: action.id });
     if (action.type === "delete")
       setState({ ...state, plans: state.plans.filter((item) => item.id !== action.id) });
     if (action.type === "inherit")

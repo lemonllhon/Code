@@ -16,9 +16,7 @@ export function PlanListCard({
   plan,
   choices,
   usedProjects,
-  isDefault,
   isCurrentForContext,
-  isProjectContext,
   deleting,
   projectLabels,
   onCopy,
@@ -30,9 +28,7 @@ export function PlanListCard({
   plan: ModelPlan;
   choices: Choice[];
   usedProjects: string[];
-  isDefault: boolean;
   isCurrentForContext: boolean;
-  isProjectContext: boolean;
   deleting: boolean;
   projectLabels?: ReadonlyMap<string, string>;
   onCopy: () => void;
@@ -43,7 +39,7 @@ export function PlanListCard({
 }) {
   const { intl } = useLCodeIntl();
   const t = usePlanLabels();
-  const locked = isDefault || usedProjects.length > 0;
+  const locked = usedProjects.length > 0;
   const ruleCount = Object.keys(plan.roleRules ?? {}).length;
 
   return (
@@ -52,10 +48,7 @@ export function PlanListCard({
       title={plan.name}
       badge={
         <>
-          {isDefault ? (
-            <SettingsStatusBadge tone="brand">{t("defaultBadge")}</SettingsStatusBadge>
-          ) : null}
-          {isCurrentForContext && (!isDefault || isProjectContext) ? (
+          {isCurrentForContext ? (
             <SettingsStatusBadge tone="success">{t("current")}</SettingsStatusBadge>
           ) : null}
           {ruleCount > 0 ? (
@@ -107,20 +100,6 @@ export function PlanListCard({
         locked ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-ui-xs text-foreground-subtle">{t("used")}</span>
-            {isDefault ? (
-              <span className="inline-flex items-center gap-1 rounded-md border border-brand/30 bg-brand/8 px-2 py-0.5 text-ui-xs text-foreground">
-                <span>{t("usedByDefault")}</span>
-                <button
-                  type="button"
-                  data-testid={`unbind-default-${plan.id}`}
-                  onClick={() => void onChange({ type: "default", id: undefined })}
-                  className="ml-0.5 inline-flex items-center gap-0.5 rounded-sm px-1 text-ui-xs font-medium text-brand hover:bg-hover"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                  <span>{t("unbindDefault")}</span>
-                </button>
-              </span>
-            ) : null}
             {usedProjects.map((projectPath) => (
               <span
                 key={projectPath}

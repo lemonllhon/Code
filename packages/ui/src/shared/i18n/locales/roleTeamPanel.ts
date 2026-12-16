@@ -12,7 +12,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
     "维护可复用的专业角色分组；在「项目配置」中可按项目多选组合，重复角色自动去重。",
   "settings.teams.hint": "可多选，重复角色只启用一次。团队成员可在「角色团队」选项卡中维护。",
   "settings.teams.missing": "有团队已删除，请重新选择或恢复全局角色。",
-  "settings.teams.global": "跟随全局",
+  "settings.teams.global": "全部可用角色",
   "settings.teams.reset": "恢复全局角色",
   "settings.teams.enabled": "可用角色",
   "settings.teams.inactive": "（不可用）",
@@ -37,12 +37,12 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.topTab.teams": "角色团队",
   "settings.subagents.projectPicker.title": "当前配置项目",
   "settings.subagents.projectPicker.description":
-    "为不同项目独立选择角色团队与模型方案；未单独配置的项目自动跟随全局设置。",
+    "未选团队时，可使用角色管理中已启用的角色和当前工作区专属角色。",
   "settings.subagents.projectPicker.label": "选择项目",
   "settings.subagents.projectPicker.defaultWorkspace": "默认工作区",
   "settings.subagents.projectPicker.opened": "已打开",
   "settings.subagents.projectPicker.history": "历史绑定",
-  "settings.subagents.projectPicker.summaryFollowGlobal": "跟随全局",
+  "settings.subagents.projectPicker.summaryUnconfigured": "未配置",
   "settings.subagents.projectPicker.summaryTeams": "{count} 个团队",
   "settings.subagents.projectPicker.emptyTitle": "暂无可配置的本地项目",
   "settings.subagents.projectPicker.emptyDescription":
@@ -163,7 +163,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.teams.hint":
     "Select one or more teams. Shared roles appear once. Manage team members in the Role teams tab.",
   "settings.teams.missing": "A team was deleted. Choose teams again or use global roles.",
-  "settings.teams.global": "Global",
+  "settings.teams.global": "All available roles",
   "settings.teams.reset": "Use global roles",
   "settings.teams.enabled": "Available roles",
   "settings.teams.inactive": " (unavailable)",
@@ -189,12 +189,12 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.topTab.teams": "Role teams",
   "settings.subagents.projectPicker.title": "Target project",
   "settings.subagents.projectPicker.description":
-    "Choose role teams and a model plan independently per project. Unconfigured projects follow global defaults.",
+    "Without a team, enabled roles and workspace-specific roles are available.",
   "settings.subagents.projectPicker.label": "Project",
   "settings.subagents.projectPicker.defaultWorkspace": "Default workspace",
   "settings.subagents.projectPicker.opened": "Open",
   "settings.subagents.projectPicker.history": "Bound",
-  "settings.subagents.projectPicker.summaryFollowGlobal": "Follow global",
+  "settings.subagents.projectPicker.summaryUnconfigured": "Not configured",
   "settings.subagents.projectPicker.summaryTeams": "{count} teams",
   "settings.subagents.projectPicker.emptyTitle": "No local projects available",
   "settings.subagents.projectPicker.emptyDescription":

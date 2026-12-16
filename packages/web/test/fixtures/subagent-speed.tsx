@@ -61,7 +61,6 @@ const modelPlansState: ModelPlanState = withProjects
           defaultModel: selection,
         },
       ],
-      defaultId: "plan-hq",
       projects: { "/fixture/closed-beta": "plan-hq" },
       inherit: {},
     }
@@ -117,7 +116,6 @@ const services = {
         if (action.id) modelPlansState.projects[action.workspacePath] = action.id;
         else delete modelPlansState.projects[action.workspacePath];
       }
-      if (action.type === "default") modelPlansState.defaultId = action.id;
       if (action.type === "inherit") {
         if (action.enabled) {
           modelPlansState.inherit[action.agentId] = { reasoningLevel: action.reasoningLevel };

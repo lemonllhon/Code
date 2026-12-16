@@ -92,7 +92,7 @@ export function SubagentsProjectConfigView({
       parts.push(planName);
     }
     if (parts.length === 0) {
-      return intl.formatMessage({ id: "settings.subagents.projectPicker.summaryFollowGlobal" });
+      return intl.formatMessage({ id: "settings.subagents.projectPicker.summaryUnconfigured" });
     }
     return parts.join(" · ");
   }

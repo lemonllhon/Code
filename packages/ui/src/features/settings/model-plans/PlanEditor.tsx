@@ -1,16 +1,9 @@
 import { prepareModelPlanDraft } from "@lcode/shared";
 import { useState } from "react";
-import { ArrowLeft, Folder, Layers, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, Folder, Layers, Plus } from "lucide-react";
 import type { AgentSummary, ModelPlan, ModelPlanMutation, RoleTeam } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select.js";
-import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { WorkspacePlanPicker } from "./WorkspacePlanPicker.js";
 import {
   SettingsEmptyState,
   SettingsNotice,
@@ -20,8 +13,6 @@ import { PlanDraftForm, type PlanDraftMode } from "./PlanDraftForm.js";
 import { PlanListCard } from "./PlanListCard.js";
 import { formatWorkspaceLabel } from "./planModelHelpers.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
-
-const DEFAULT_INHERIT_PARENT = "__inherit_parent__";
 
 export function PlanReturnButton({ navigation }: { navigation: PlanNavigation }) {
   const t = usePlanLabels();
@@ -77,8 +68,7 @@ export function PlanEditor({
     ),
   );
   const isProjectContext = navigation.scopeKey !== "user";
-  const activeId = state.projects[navigation.scopeKey] ?? state.defaultId;
-  const activePlan = state.plans.find((plan) => plan.id === activeId);
+  const activeId = isProjectContext ? state.projects[navigation.scopeKey] : undefined;
   const fixedSelections = Object.values(draft?.roleRules ?? {}).flatMap((rule) =>
     rule.mode === "fixed" ? [rule.selection] : [],
   );
@@ -125,32 +115,35 @@ export function PlanEditor({
 
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-5">
-      {!draft ? (
-        <div className="space-y-3">
-          {isProjectContext ? (
-            <SettingsNotice
-              tone="info"
-              role="status"
-              icon={<Folder className="size-4" aria-hidden="true" />}
-              title={t("contextProject", {
-                project: formatWorkspaceLabel(navigation.scopeKey, projectLabels),
-              })}
-              action={<PlanReturnButton navigation={navigation} />}
-            >
-              {t("contextEffective", { plan: activePlan?.name ?? t("parent") })}
-            </SettingsNotice>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="min-w-0 flex-1 text-ui-sm leading-5 text-foreground-subtle">
-                {t("hint")}
-              </p>
-              <PlanReturnButton navigation={navigation} />
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {error ? (
+      <div className="space-y-3">
+        {isProjectContext ? (
+          <SettingsNotice
+            tone="info"
+            role="status"
+            icon={<Folder className="size-4" aria-hidden="true" />}
+            title={t("contextProject", {
+              project: formatWorkspaceLabel(navigation.scopeKey, projectLabels),
+            })}
+            action={<PlanReturnButton navigation={navigation} />}
+          >
+            <WorkspacePlanPicker
+              key={navigation.scopeKey}
+              state={state}
+              workspacePath={navigation.scopeKey}
+              testId="context-plan-select"
+              onChange={onChange}
+            />
+          </SettingsNotice>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 flex-1 text-ui-sm leading-5 text-foreground-subtle">
+              {t("hint")}
+            </p>
+            <PlanReturnButton navigation={navigation} />
+          </div>
+        )}
+      </div>
+      {error && !draft ? (
         <SettingsNotice tone="destructive" role="alert">
           {t("error")}
         </SettingsNotice>
@@ -159,6 +152,8 @@ export function PlanEditor({
       {draft ? (
         <PlanDraftForm
           draft={draft}
+          busy={busy}
+          error={error}
           draftMode={draftMode}
           duplicate={duplicate}
           invalid={invalid}
@@ -172,96 +167,52 @@ export function PlanEditor({
             setError(false);
           }}
         />
+      ) : null}
+      {choices.length === 0 ? (
+        <SettingsNotice tone="warning" role="status">
+          {t("empty")}
+        </SettingsNotice>
+      ) : null}
+
+      {state.plans.length === 0 ? (
+        <SettingsEmptyState
+          icon={<Layers />}
+          title={t("noPlansTitle")}
+          description={t("noPlansDescription")}
+          action={
+            <Button type="button" onClick={openCreateDraft}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t("new")}</span>
+            </Button>
+          }
+        />
       ) : (
-        <>
-          <SettingsGroupCard
-            icon={<Sparkles />}
-            title={t("default")}
-            description={t("defaultDescription")}
-            action={
-              <Button type="button" size="sm" onClick={openCreateDraft}>
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>{t("new")}</span>
-              </Button>
-            }
-          >
-            <SettingsRow
-              controlLayout="wide"
-              label={t("default")}
-              control={
-                <Select
-                  value={state.defaultId ?? DEFAULT_INHERIT_PARENT}
-                  onValueChange={(nextValue) =>
-                    void change({
-                      type: "default",
-                      id: nextValue === DEFAULT_INHERIT_PARENT ? undefined : nextValue,
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    size="lg"
-                    aria-label={t("default")}
-                    data-testid="global-default-plan-select"
-                    className="w-full min-w-0 sm:min-w-60"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    <SelectItem value={DEFAULT_INHERIT_PARENT}>{t("parent")}</SelectItem>
-                    {state.plans.map((plan) => (
-                      <SelectItem key={plan.id} value={plan.id}>
-                        {plan.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              }
+        <div className="space-y-3" data-testid="model-plans-list">
+          <div className="flex justify-end">
+            <Button type="button" size="sm" onClick={openCreateDraft}>
+              <Plus aria-hidden="true" />
+              {t("new")}
+            </Button>
+          </div>
+          {state.plans.map((plan) => (
+            <PlanListCard
+              key={plan.id}
+              plan={plan}
+              choices={choices}
+              usedProjects={Object.entries(state.projects)
+                .filter(([, id]) => id === plan.id)
+                .map(([path]) => path)}
+              isCurrentForContext={activeId === plan.id}
+              deleting={deleting === plan.id}
+              projectLabels={projectLabels}
+              onCopy={() => openCopyDraft(plan)}
+              onEdit={() => openEditDraft(plan)}
+              onRequestDelete={() => setDeleting(plan.id)}
+              onCancelDelete={() => setDeleting("")}
+              onChange={change}
             />
-          </SettingsGroupCard>
-
-          {choices.length === 0 ? (
-            <SettingsNotice tone="warning" role="status">
-              {t("empty")}
-            </SettingsNotice>
-          ) : null}
-
-          {state.plans.length === 0 ? (
-            <SettingsEmptyState
-              icon={<Layers />}
-              title={t("noPlansTitle")}
-              description={t("noPlansDescription")}
-              action={
-                <Button type="button" onClick={openCreateDraft}>
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>{t("new")}</span>
-                </Button>
-              }
-            />
-          ) : (
-            <div className="space-y-3" data-testid="model-plans-list">
-              {state.plans.map((plan) => (
-                <PlanListCard
-                  key={plan.id}
-                  plan={plan}
-                  choices={choices}
-                  usedProjects={Object.entries(state.projects)
-                    .filter(([, id]) => id === plan.id)
-                    .map(([path]) => path)}
-                  isDefault={state.defaultId === plan.id}
-                  isCurrentForContext={activeId === plan.id}
-                  isProjectContext={isProjectContext}
-                  deleting={deleting === plan.id}
-                  projectLabels={projectLabels}
-                  onCopy={() => openCopyDraft(plan)}
-                  onEdit={() => openEditDraft(plan)}
-                  onRequestDelete={() => setDeleting(plan.id)}
-                  onCancelDelete={() => setDeleting("")}
-                  onChange={change}
-                />
-              ))}
-            </div>
-          )}
-        </>
+          ))}
+        </div>
       )}
     </fieldset>
   );

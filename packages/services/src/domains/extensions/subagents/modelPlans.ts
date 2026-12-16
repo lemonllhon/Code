@@ -24,9 +24,6 @@ export function updateModelPlanState(
     case "delete":
       state.plans = state.plans.filter((plan) => plan.id !== params.id);
       break;
-    case "default":
-      state.defaultId = params.id;
-      break;
     case "project": {
       const workspace = params.workspaceIdentity?.trim() || params.workspacePath;
       if (!workspace.trim()) throw new Error("Missing project");

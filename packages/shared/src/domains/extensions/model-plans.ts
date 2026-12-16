@@ -46,7 +46,6 @@ const legacySchema = z
 const stateSchema = z
   .object({
     plans: z.array(planSchema),
-    defaultId: key.optional(),
     projects: z.record(z.string(), key),
     inherit: z.record(z.string(), z.object({ reasoningLevel: key.optional() }).strict()),
   })
@@ -57,7 +56,6 @@ export type ModelPlanPolicy = { plan?: ModelPlan; inherit: ModelPlanState["inher
 export type ModelPlanMutation =
   | { type: "save"; plan: Omit<ModelPlan, "id"> & { id?: string } }
   | { type: "delete"; id: string }
-  | { type: "default"; id?: string }
   | { type: "project"; workspacePath: string; workspaceIdentity?: string; id?: string }
   | { type: "inherit"; agentId: string; enabled: boolean; reasoningLevel?: string };
 
@@ -121,8 +119,9 @@ export function normalizeModelPlanState(
   builtIns: Partial<Record<string, Selection>> = {},
   plugins: Record<string, Selection> = {},
 ): ModelPlanState {
-  const parsed = stateSchema
-    .extend({ plans: z.array(z.union([planSchema, legacySchema])) })
+  // 兼容旧文件中的全局默认字段。仅显式绑定可以启用方案。
+  const { defaultId: _legacyDefault, ...parsed } = stateSchema
+    .extend({ defaultId: key.optional(), plans: z.array(z.union([planSchema, legacySchema])) })
     .parse(raw === undefined ? { plans: [], projects: {}, inherit: {} } : raw);
   const state = {
     ...parsed,
@@ -134,13 +133,13 @@ export function normalizeModelPlanState(
   const names = new Set(state.plans.map((plan) => plan.name.toLowerCase()));
   if (ids.size !== state.plans.length || names.size !== ids.size)
     throw new Error("Duplicate model plan");
-  for (const id of [state.defaultId, ...Object.values(state.projects)]) {
-    if (id !== undefined && !ids.has(id)) throw new Error("Missing or referenced model plan");
+  for (const id of Object.values(state.projects)) {
+    if (!ids.has(id)) throw new Error("Missing or referenced model plan");
   }
   return state;
 }
 export function resolveModelPlanPolicy(state: ModelPlanState, workspace: string): ModelPlanPolicy {
-  const id = Object.hasOwn(state.projects, workspace) ? state.projects[workspace] : state.defaultId;
+  const id = Object.hasOwn(state.projects, workspace) ? state.projects[workspace] : undefined;
   return { plan: state.plans.find((plan) => plan.id === id), inherit: state.inherit };
 }
 

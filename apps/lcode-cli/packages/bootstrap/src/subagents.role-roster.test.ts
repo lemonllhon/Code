@@ -225,8 +225,8 @@ test("hot roster resolves model plans by identity and clears removed project ove
   assert.equal(
     (await loadLCodeAgentProfiles({ ...input, workspaceIdentity: "host-b" })).modelPlanPolicy?.plan
       ?.id,
-    "global",
+    undefined,
   );
   await save({});
-  assert.equal((await loadLCodeAgentProfiles(input)).modelPlanPolicy?.plan?.id, "global");
+  assert.equal((await loadLCodeAgentProfiles(input)).modelPlanPolicy?.plan?.id, undefined);
 });

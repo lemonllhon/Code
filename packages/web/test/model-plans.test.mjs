@@ -28,7 +28,7 @@ async function pickModelOption(page, trigger, modelName, width) {
 
 for (const width of [390, 1280]) {
   test(
-    `model plans can be created, bound to projects, unbound inline, and edited on one page (${width}px)`,
+    `model plans can be created, bound to projects, unbound inline, and edited in dialogs (${width}px)`,
     { timeout: 120000 },
     async (t) => {
       const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -48,7 +48,7 @@ for (const width of [390, 1280]) {
         await manage.click();
         await button("New plan").first().click();
 
-        await page.getByLabel("Plan name").fill("Mobile");
+        await page.getByRole("dialog").getByLabel("Plan name").fill("Mobile");
         assert.match(
           await page.getByTestId("plan-tier-defaultModel-model").innerText(),
           /Inherit main session/u,
@@ -67,10 +67,19 @@ for (const width of [390, 1280]) {
         );
         await button("Save").first().click();
 
-        await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Mobile");
+        assert.equal(await page.getByTestId("global-default-plan-select").count(), 0);
         await back.click();
-        assert.match(await project.innerText(), /Follow global · Mobile/u);
-        await pickSelectOption(page, project, /^Mobile$/u);
+        assert.match(await project.innerText(), /No plan/u);
+        await project.click();
+        const picker = page.getByRole("dialog", { name: "Project model plan" });
+        await picker.getByRole("radio", { name: "Mobile" }).click();
+        await picker.getByRole("button", { name: "Cancel" }).click();
+        assert.match(await project.innerText(), /No plan/u);
+        await project.click();
+        await picker.getByRole("radio", { name: "Mobile" }).click();
+        await picker.getByRole("button", { name: "Apply" }).click();
+        await picker.waitFor({ state: "detached" });
+        assert.match(await project.innerText(), /Mobile/u);
         const preview = page.getByTestId("plan-preview-toggle");
         const dialog = page.getByRole("dialog", { name: "Role model preview" });
         const selectBox = await project.boundingBox();
@@ -92,11 +101,6 @@ for (const width of [390, 1280]) {
         await manage.click();
         await page.getByText("Viewing project: p", { exact: true }).waitFor();
         await page.getByText("Current plan", { exact: true }).waitFor();
-        await pickSelectOption(
-          page,
-          page.getByTestId("global-default-plan-select"),
-          "Inherit main session",
-        );
         assert.ok(await remove.isDisabled());
 
         await button("Edit").click();
@@ -124,11 +128,15 @@ for (const width of [390, 1280]) {
         await page.getByTestId("unbind-project-new-p").click();
         assert.equal(await remove.isDisabled(), false);
 
-        await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Updated");
+        await page.getByTestId("context-plan-select").click();
+        await picker.getByRole("radio", { name: "Updated" }).click();
+        await picker.getByRole("button", { name: "Apply" }).click();
+        await picker.waitFor({ state: "detached" });
         assert.ok(await remove.isDisabled());
-        await page.getByTestId("unbind-default-new").click();
-        assert.equal(await remove.isDisabled(), false);
-
+        await page.getByTestId("context-plan-select").click();
+        await picker.getByRole("radio", { name: "No plan" }).click();
+        await picker.getByRole("button", { name: "Apply" }).click();
+        await picker.waitFor({ state: "detached" });
         await remove.click();
         await button("Confirm deletion").click();
         assert.equal(
@@ -136,7 +144,7 @@ for (const width of [390, 1280]) {
           true,
         );
         await back.click();
-        assert.match(await project.innerText(), /Follow global/u);
+        assert.match(await project.innerText(), /No plan/u);
       } finally {
         await page.close();
       }
