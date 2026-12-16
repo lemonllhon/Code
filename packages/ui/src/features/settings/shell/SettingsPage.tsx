@@ -92,6 +92,7 @@ import { useSettings } from "@/shared/hooks/useSettingService.js";
 import type { CreateTaskRequest } from "@/features/app-shell/layout/types.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useIntegratedTerminalShellOptions } from "@/features/terminal/hooks/useIntegratedTerminalShellOptions.js";
+import { ModelPlansPage } from "../model-plans/ModelPlansPage.js";
 import { resolveModelProviderConnectivityWorkspacePath } from "@/features/settings/providers/model/modelProviderConnectivityTarget.js";
 import {
   createSettingsPageConfig,
@@ -1596,6 +1597,8 @@ export function SettingsPage({
                           <ServiceProvider services={localHostServices}>
                             <UsageStatsSection activeTab={usageActiveTab} />
                           </ServiceProvider>
+                        ) : activeSection === "modelPlans" ? (
+                          <ModelPlansPage />
                         ) : activeSection === "subagents" ? (
                           <SubagentsSection
                             onManageModels={handleOpenModelProviderSettings}

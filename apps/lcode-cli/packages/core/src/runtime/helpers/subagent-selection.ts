@@ -1,3 +1,5 @@
+import { createAgentStateId, selectPlanTier, type ModelPlanPolicy } from "@lcode/shared";
+import type { AgentProfile } from "../../subagent/profile.js";
 import { createCoreError, CoreErrorType, type ModelSelection } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
@@ -64,4 +66,56 @@ export function resolveSubagentSelection(input: {
     hasConcreteModel: explicit != null,
     selection: cloneModelSelection(result.effectiveSelection),
   };
+}
+
+export function resolvePlannedSelection(
+  input: Omit<Parameters<typeof resolveSubagentSelection>[0], "profileSelection"> & {
+    profile: AgentProfile;
+    policy?: ModelPlanPolicy;
+    complexity?: "low" | "medium" | "high";
+    resumed?: ModelSelection;
+  },
+): { selection: ModelSelection; hasConcreteModel: boolean; fallback?: ModelSelection } {
+  const { profile, policy, parentSelection } = input;
+  const fixed = input.resumed ?? profile.modelSelection;
+  if (input.overrideSelection || fixed || !policy)
+    return resolveSubagentSelection({ ...input, profileSelection: fixed });
+  const id =
+    profile.agentStateId ??
+    createAgentStateId({
+      name: profile.name,
+      source: profile.source === "built-in" ? "built-in" : "user",
+      scope: profile.source === "project" ? "workspace" : profile.source,
+    });
+  const inherited = policy.inherit[id];
+  if (inherited) {
+    const reasoningLevel = inherited.reasoningLevel;
+    const profileSelection =
+      reasoningLevel && parentSelection
+        ? { ...parentSelection, options: { ...parentSelection.options, reasoningLevel } }
+        : undefined;
+    return resolveSubagentSelection({ ...input, profileSelection });
+  }
+  const plan = policy.plan;
+  if (!plan) return resolveSubagentSelection(input);
+  const tier = selectPlanTier(plan.preference, profile.name, input.complexity);
+  const primary = plan[tier];
+  const result = input.resolveSelection?.(
+    cloneModelSelection(primary),
+    parentSelection ?? undefined,
+  );
+  if (plan.fallback && result && (result.selectionIssue || !result.effectiveSelection)) {
+    return resolveSubagentSelection({ ...input, profileSelection: plan.fallback });
+  }
+  const selection = resolveSubagentSelection({
+    ...input,
+    profileSelection: primary,
+    resolveSelection: result ? () => result : undefined,
+  });
+  return { ...selection, fallback: plan.fallback };
+}
+
+export interface SubagentPlanFallback {
+  selection: ModelSelection;
+  onActivated: (selection: ModelSelection) => void;
 }

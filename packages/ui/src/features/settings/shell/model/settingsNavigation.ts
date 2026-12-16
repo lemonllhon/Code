@@ -12,6 +12,7 @@ const SETTINGS_SECTION_IDS = [
   "migration",
   "browser",
   "modelProvider",
+  "modelPlans",
   "memory",
   "projectManagement",
   "worktrees",
@@ -33,7 +34,6 @@ const SETTINGS_SECTION_IDS = [
   "gitBackup",
 ] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
-
 type SettingsUsageTabTarget = "app" | "oauth";
 type SettingsPluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
 type SettingsPluginNavigationOrigin = "plugin-store";

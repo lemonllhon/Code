@@ -1,4 +1,7 @@
 /// <reference types="vite/client" />
+import { PlanBinding } from "@/features/settings/model-plans/PlanBinding.js";
+import { PlanEditor, type PlanProps } from "@/features/settings/model-plans/PlanEditor.js";
+import type { ModelPlanState } from "@lcode/shared";
 import { RoleTeamManager } from "@/features/settings/plugins-mcp/RoleTeamManager.js";
 import { defaultRoleTeams, SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
 import { StrictMode, useEffect, useState } from "react";
@@ -929,6 +932,53 @@ function FixtureApp() {
     </div>
   );
 }
+function PlansFixture() {
+  const [state, setState] = useState<ModelPlanState>({ plans: [], projects: {}, inherit: {} });
+  const onChange: PlanProps["onChange"] = async (action) => {
+    if (action.type === "save") setState({ ...state, plans: [{ ...action.plan, id: "new" }] });
+    if (action.type === "default") setState({ ...state, defaultId: action.id });
+    if (action.type === "delete") setState({ ...state, plans: [] });
+    if (action.type === "inherit")
+      setState({
+        ...state,
+        inherit: action.enabled
+          ? { [action.agentId]: { reasoningLevel: action.reasoningLevel } }
+          : {},
+      });
+    if (action.type === "project")
+      setState({ ...state, projects: action.id ? { p: action.id } : {} });
+  };
+  const choices = ["small", "large"].map((modelId) => ({
+    label: modelId,
+    selection: { providerId: "test", modelId, options: { reasoningLevel: "high" } },
+    reasoningLevel: ["high"],
+    speed: [],
+  }));
+  return (
+    <>
+      <PlanEditor state={state} onChange={onChange} choices={choices} />
+      <PlanBinding workspacePath="p" agents={[]} state={state} onChange={onChange} />
+      <PlanBinding
+        workspacePath=""
+        levels={["high"]}
+        agents={[
+          {
+            id: "tester",
+            name: "tester",
+            description: "",
+            systemPrompt: "",
+            source: "built-in",
+            scope: "built-in",
+            enabled: true,
+            path: "",
+          },
+        ]}
+        state={state}
+        onChange={onChange}
+      />
+    </>
+  );
+}
 function TeamsFixture() {
   const [teams, setTeams] = useState(defaultRoleTeams);
   const [selected, setSelected] = useState<string[]>([]);
@@ -969,7 +1019,9 @@ createRoot(document.getElementById("root")!).render(
               <V4ConversationContext.Provider value={conversation}>
                 <StoreProvider broadcastService={fixtureBroadcast}>
                   <DiffsWorkerPoolProvider>
-                    {new URLSearchParams(location.search).has("teams") ? (
+                    {new URLSearchParams(location.search).has("plans") ? (
+                      <PlansFixture />
+                    ) : new URLSearchParams(location.search).has("teams") ? (
                       <TeamsFixture />
                     ) : (
                       <FixtureApp />

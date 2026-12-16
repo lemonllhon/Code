@@ -67,6 +67,12 @@ export const AgentInputSchema = z.object({
     ),
   description: z.string().describe("A short (3-5 word) description of the task"),
   prompt: z.string().describe("The task for the agent to perform"),
+  complexity: z
+    .enum(["low", "medium", "high"])
+    .optional()
+    .describe(
+      "Task complexity for model plans: low for routine lookup, medium for implementation, high for complex reasoning. Omit for role defaults.",
+    ),
   subagent_type: z
     .string()
     .optional()
@@ -83,7 +89,7 @@ export const AgentInputSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "Set to true when prior completed turns in this session already hold substantial codebase context that the subagent needs. Reuses the parent's model route, tool schemas, and completed-turn message prefix for KV-cache sharing while enforcing read-only or writable_paths isolation at execution time.",
+      "Set to true when prior completed turns in this session already hold substantial codebase context that the subagent needs. Only when the selected model and options match, reuses tool schemas, and completed-turn message prefix for KV-cache sharing while enforcing read-only or writable_paths isolation at execution time.",
     ),
   writable_paths: z
     .array(z.string().min(1).max(1000))

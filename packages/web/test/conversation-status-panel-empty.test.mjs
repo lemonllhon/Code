@@ -349,3 +349,38 @@ test(
     }
   },
 );
+
+test("model plans can be created and assigned to a project", { timeout: 120000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  try {
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?plans&english`);
+    await page.getByRole("button", { name: "New plan" }).click();
+    await page.getByLabel("Plan name").fill("Mobile");
+    await page.getByLabel("Deep", { exact: true }).selectOption({ index: 2 });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByLabel("Project model plan").selectOption({ label: "Mobile" });
+    const project = page.getByLabel("Project model plan");
+    assert.equal(await project.inputValue(), "new");
+    const remove = page.getByRole("button", { name: "Delete", exact: true });
+    assert.ok(await remove.isDisabled());
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    assert.equal(await page.getByLabel("Deep", { exact: true }).inputValue(), "2");
+    await page.getByLabel("Plan name").fill("Updated");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    assert.equal(await project.locator("option:checked").innerText(), "Updated");
+    await page.getByLabel("Global default").selectOption("new");
+    await project.selectOption("");
+    assert.ok(await remove.isDisabled());
+    assert.match(await project.locator("option:checked").innerText(), /Updated/);
+    await page.getByLabel("Follow plan", { exact: true }).selectOption("parent");
+    await page.getByLabel("Reasoning", { exact: true }).selectOption("high");
+    assert.equal(await page.getByLabel("Reasoning", { exact: true }).inputValue(), "high");
+    await page.getByLabel("Global default").selectOption("");
+    await remove.click();
+    await page.getByRole("button", { name: "Confirm deletion" }).click();
+    assert.equal(await project.locator("option").count(), 1);
+  } finally {
+    await page.close();
+  }
+});

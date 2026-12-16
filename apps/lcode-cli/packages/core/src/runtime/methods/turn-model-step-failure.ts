@@ -18,6 +18,7 @@ import {
 import {
   activateExecutionFailoverAtSafeBoundary,
   canActivateExecutionFailoverAtSafeBoundary,
+  planFallbackTarget,
   classifyExecutionFailoverFailure,
   hasExecutionFailoverTarget,
   isExecutionFailoverRetryYieldClaimCurrent,
@@ -77,6 +78,15 @@ export async function recoverFailedModelStep(
   const failoverReason = userRequestedSwitch
     ? "userRequested"
     : classifyExecutionFailoverFailure(error, state.turnAbortSignal);
+  // 有输出或失败结果不明确时撤销本子任务的自动接管授权，防止后续恢复路径重放。
+  if (
+    this.config.subagentPlanFallback &&
+    (failoverReason !== "provider.rate_limited" ||
+      latestStreamSnapshot.text ||
+      latestStreamSnapshot.reasoning.length)
+  ) {
+    this.config.subagentPlanFallback = undefined;
+  }
   const retryYieldClaim = readExecutionFailoverRetryYieldClaim(error);
   const retryYieldClaimWasCurrent = retryYieldClaim
     ? isExecutionFailoverRetryYieldClaimCurrent(this, retryYieldClaim)
@@ -84,7 +94,10 @@ export async function recoverFailedModelStep(
   const eligibleFailureFailover =
     failoverReason !== undefined &&
     failoverReason !== "provider.context_capacity" &&
-    hasExecutionFailoverTarget(this, state) &&
+    (hasExecutionFailoverTarget(this, state) ||
+      (!latestStreamSnapshot.text &&
+        !latestStreamSnapshot.reasoning.length &&
+        planFallbackTarget(this, state, failoverReason))) &&
     canActivateExecutionFailoverAtSafeBoundary(this, state, failoverReason);
   const shouldAttemptFailureFailover =
     eligibleFailureFailover || retryYieldClaim !== undefined || userRequestedSwitch;

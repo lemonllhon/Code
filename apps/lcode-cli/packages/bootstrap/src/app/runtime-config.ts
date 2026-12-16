@@ -43,6 +43,7 @@ export function resolveAppRuntimeConfig(input: {
   builtInSubagentModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   autoRoleDelegation?: boolean;
+  modelPlanPolicy?: import("@lcode/shared").ModelPlanPolicy;
   teamRoles?: ReadonlySet<string>;
   readLiveRoleRoster?: NonNullable<AgentRuntimeConfig["subagents"]>["readLiveRoleRoster"];
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
@@ -210,6 +211,7 @@ export function resolveAppRuntimeConfig(input: {
               options.runtimeConfig?.subagents?.readLiveRoleRoster ?? input.readLiveRoleRoster,
           }
         : {}),
+      modelPlanPolicy: input.modelPlanPolicy,
       teamRestricted: input.teamRoles !== undefined,
       profiles: [
         ...(options.runtimeConfig?.subagents?.profiles ?? []).filter((profile) =>

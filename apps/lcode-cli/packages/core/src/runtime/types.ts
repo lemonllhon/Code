@@ -119,7 +119,6 @@ import type {
   ExecutionFailoverScope,
   ExecutionFailoverScopeLifetime,
 } from "./methods/model-failover-policy.js";
-
 // Agent Runtime
 
 export interface AgentRuntimeConfig {
@@ -146,7 +145,7 @@ export interface AgentRuntimeConfig {
   midConversationSystem?: {
     mode?: "auto" | "force";
   };
-  subagents?: {
+  subagents?: Pick<LiveRoleRosterSnapshot, "modelPlanPolicy"> & {
     enabled?: boolean;
     inactivityTimeoutMs?: number;
     autoBackgroundMs?: number;
@@ -213,6 +212,7 @@ export interface AgentRuntimeConfig {
   memory?: MemoryRuntimeConfig;
   /** Default-off prior-session recall; independent from Project Memory. */
   sessionRecall?: { enabled?: boolean };
+  subagentPlanFallback?: import("./helpers/subagent-selection.js").SubagentPlanFallback;
   /** 历史恢复允许未绑定；只有完整选择才能创建本轮执行 Model。 */
   modelSelection?: ModelSelection;
   titleGeneration?: {

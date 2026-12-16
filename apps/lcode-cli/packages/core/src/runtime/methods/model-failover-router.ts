@@ -10,6 +10,7 @@ import type {
 import type { ExecutionFailoverReasonCode } from "@lcode/shared/lcode-protocol-v4";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { findModelTargetIncompatibility } from "./model-failover-compatibility.js";
 import { prepareContextPrefixRefresh } from "./context-refresh.js";
 import {
   ExecutionFailoverPreparedRollbackError,
@@ -136,6 +137,32 @@ function mergeActivationResult(
   return "none";
 }
 
+// 备用模型仅限子任务明确限流后的安全边界，不能写入父会话共享的手动切换策略。
+export function planFallbackTarget(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  reason?: ExecutionFailoverReasonCode,
+): ExecutionFailoverPolicyTarget | undefined {
+  const modelSelection = runtime.config.subagentPlanFallback?.selection;
+  if (
+    !modelSelection ||
+    reason !== "provider.rate_limited" ||
+    state.toolCallCount ||
+    state.executionFailoverTransitionCount ||
+    state.executionFailoverUnsafePolicies.size ||
+    state.turnAbortSignal.aborted
+  )
+    return;
+  return {
+    modelSelection,
+    id: runtime.sessionId,
+    kind: "backgroundWork",
+    revision: 0,
+    sourceCommandId: "subagent-plan",
+    status: "waitingSafeBoundary",
+  };
+}
+
 async function activateExecutionFailoverAtSafeBoundaryOnce(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
@@ -146,7 +173,8 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
     traceContext?: TraceContext;
   },
 ): Promise<ExecutionFailoverActivationResult> {
-  const target = runtime.executionFailoverPolicyPort.resolve(scope);
+  const manual = runtime.executionFailoverPolicyPort.resolve(scope);
+  const target = manual ?? planFallbackTarget(runtime, state, options.reasonCode);
   if (!target || target.status === "blocked") return "none";
   if (state.executionFailoverUnsafePolicies.has(policyTargetKey(target))) return "none";
 
@@ -251,6 +279,7 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
   });
   if (candidate.kind === "deferred") return "none";
   if (candidate.kind === "blocked") {
+    if (!manual) return "blocked";
     if (candidate.reason === "target.model_unavailable") {
       runtime.logger?.warn("Execution failover target model could not be created", {
         event: "model.failover.target_unavailable",
@@ -284,6 +313,18 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
     attempt,
     automaticCount,
   );
+  if (!manual) {
+    await options.beforeActivate?.();
+    await application.prepare();
+    await runtime.executionFailoverPolicyPort.settle();
+    if (state.turnAbortSignal.aborted || runtime.executionFailoverPolicyPort.resolve(scope)) {
+      await application.rollbackPrepared();
+      return "none";
+    }
+    application.commit();
+    runtime.config.subagentPlanFallback?.onActivated(target.modelSelection);
+    return "activated";
+  }
   const activated = await runtime.executionFailoverPolicyPort.activate({
     abortSignal: state.turnAbortSignal,
     attempt,
@@ -330,9 +371,9 @@ export function canActivateExecutionFailoverAtSafeBoundary(
   state: RegularTurnLoopState,
   reasonCode?: ExecutionFailoverReasonCode,
 ): boolean {
-  const target = runtime.executionFailoverPolicyPort.resolve(
-    resolveRuntimeExecutionFailoverScope(runtime),
-  );
+  const target =
+    runtime.executionFailoverPolicyPort.resolve(resolveRuntimeExecutionFailoverScope(runtime)) ??
+    planFallbackTarget(runtime, state, reasonCode);
   if (!target || target.status === "blocked") return false;
   return (
     evaluateExecutionFailoverCandidate(runtime, state, target, {
@@ -662,76 +703,6 @@ function findTargetIncompatibility(
     reasonCode,
     selection,
   });
-}
-
-function findModelTargetIncompatibility(input: {
-  currentModel: Model;
-  entries: readonly (RuntimeMessageEntry | undefined)[];
-  model: Model;
-  reasonCode?: ExecutionFailoverReasonCode;
-  selection: ModelSelection;
-}): string | undefined {
-  const { currentModel, entries, model, reasonCode, selection } = input;
-  if (model.providerId !== selection.providerId || model.modelId !== selection.modelId) {
-    return "target.identity_mismatch";
-  }
-  if (
-    selection.options?.reasoningLevel !== undefined &&
-    model.options.reasoningLevel !== selection.options.reasoningLevel
-  ) {
-    return "target.reasoning_level_unsupported";
-  }
-  if (selection.options?.speed !== undefined && model.options.speed !== selection.options.speed) {
-    return "target.speed_unsupported";
-  }
-  if (currentModel.properties.supportsToolCall && !model.properties.supportsToolCall) {
-    return "target.tools_unsupported";
-  }
-  if (model.properties.contextWindow < currentModel.properties.contextWindow) {
-    return "target.context_capacity_lower";
-  }
-  const requiredInput = requiredInputCapabilities(entries);
-  if (
-    (requiredInput.image && !model.properties.inputFormat.supportsImage) ||
-    (requiredInput.video && !model.properties.inputFormat.supportsVideo) ||
-    (requiredInput.audio && !model.properties.inputFormat.supportsAudio) ||
-    (requiredInput.pdf && !model.properties.inputFormat.supportsPdf)
-  ) {
-    return "target.input_unsupported";
-  }
-  if (
-    reasonCode === "provider.context_capacity" &&
-    model.properties.contextWindow <= currentModel.properties.contextWindow
-  ) {
-    return "target.context_not_larger";
-  }
-  return undefined;
-}
-
-function requiredInputCapabilities(entries: readonly (RuntimeMessageEntry | undefined)[]): {
-  audio: boolean;
-  image: boolean;
-  pdf: boolean;
-  video: boolean;
-} {
-  const required = { audio: false, image: false, pdf: false, video: false };
-  for (const entry of entries) {
-    if (!entry) continue;
-    if (entry.kind === "attachment" || !Array.isArray(entry.message.content)) continue;
-    for (const block of entry.message.content) {
-      if (!block || typeof block !== "object" || !("type" in block)) continue;
-      if (block.type === "image") required.image = true;
-      if (block.type === "video") required.video = true;
-      if (block.type === "file") {
-        const mediaType = block.mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-        if (mediaType === "application/pdf") required.pdf = true;
-        if (mediaType.startsWith("audio/")) required.audio = true;
-        if (mediaType.startsWith("image/")) required.image = true;
-        if (mediaType.startsWith("video/")) required.video = true;
-      }
-    }
-  }
-  return required;
 }
 
 export function executionModelSelectionIdentity(selection: ModelSelection): string {

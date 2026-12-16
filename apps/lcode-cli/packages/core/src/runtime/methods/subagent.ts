@@ -29,7 +29,8 @@ import type {
 import type { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
-import { resolveSubagentSelection } from "../helpers/subagent-selection.js";
+import { sameExecutionModelSelection } from "./model-failover-policy.js";
+import { resolvePlannedSelection } from "../helpers/subagent-selection.js";
 import type { AgentRuntimeConfig, AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import {
@@ -128,8 +129,17 @@ export function createDefaultSubagentPort(
         request.profile.injectAgentsMd !== false
           ? this.contextSourceSnapshot?.userInstructions
           : undefined;
-      const { selection: profileChildSelection, hasConcreteModel } = resolveSubagentSelection({
-        profileSelection: request.profile.modelSelection,
+      const {
+        selection: profileChildSelection,
+        hasConcreteModel,
+        fallback,
+      } = resolvePlannedSelection({
+        profile: request.profile,
+        policy: this.config.subagents?.modelPlanPolicy,
+        complexity: request.complexity,
+        resumed: request.resumeFromStore
+          ? this.runtimeTaskRegistry.get(request.agentId)?.modelSelection
+          : undefined,
         parentSelection: options?.model
           ? modelSelectionFromActiveModel(options.model)
           : this.getSessionModelSelection(),
@@ -241,12 +251,16 @@ export function createDefaultSubagentPort(
       const parentSelectionForFork = options?.model
         ? modelSelectionFromActiveModel(options.model)
         : this.getSessionModelSelection();
-      const parentModelForFork = forkRequested
-        ? (options?.model ??
-          (parentSelectionForFork && this.modelFactory
-            ? this.modelFactory({ selection: parentSelectionForFork })
-            : undefined))
-        : undefined;
+      // 异构选模或推理参数不同会破坏前缀兼容性，不能为复用缓存覆盖角色配置。
+      const parentModelForFork =
+        forkRequested &&
+        !modelOverride &&
+        sameExecutionModelSelection(parentSelectionForFork ?? undefined, childSelection)
+          ? (options?.model ??
+            (parentSelectionForFork && this.modelFactory
+              ? this.modelFactory({ selection: parentSelectionForFork })
+              : undefined))
+          : undefined;
       const forkSnapshot = parentModelForFork
         ? captureForkedParentContextSnapshot({
             entries: this.messageHistory.borrowReadOnlyRuntimeEntries(),
@@ -260,12 +274,11 @@ export function createDefaultSubagentPort(
           })
         : undefined;
       if (forkSnapshot && parentModelForFork) {
-        // fork_context 必须强制继承父会话当前生效模型与路由（忽略 Explore 异构小模型覆盖），才能命中同一份 KV-Cache。
         inheritedModel = parentModelForFork;
         childSelection = modelSelectionFromActiveModel(parentModelForFork);
       } else if (forkRequested) {
         this.logger?.debug(
-          "Forked subagent fell back to fresh context builder because parent has no completed turns",
+          "Forked subagent fell back to fresh context builder because selections differ or parent has no completed turns",
           {
             agentId: request.agentId,
             agentType: request.agentType,
@@ -367,6 +380,20 @@ export function createDefaultSubagentPort(
               // 配置都指向父 turn 快照；runner 禁止它转后台，provider registry 则由父 turn
               // finally 清理，快照不会成为可恢复的 session 配置。
               modelSelection: cloneModelSelection(childSelection),
+              subagentPlanFallback:
+                !forkSnapshot && fallback
+                  ? {
+                      selection: fallback,
+                      onActivated: (selection) => {
+                        // 接管只更新当前子任务快照，恢复时沿用最终模型，避免改写父会话。
+                        this.runtimeTaskRegistry.update(request.agentId, (task) =>
+                          task.childSessionId === request.sessionId
+                            ? { ...task, modelSelection: cloneModelSelection(selection) }
+                            : task,
+                        );
+                      },
+                    }
+                  : undefined,
               modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
               // 未继承会退回 full，使父会话隐藏的外部 MCP schema 在 child 再次全部常驻。
               capabilityExposure: this.config.capabilityExposure,

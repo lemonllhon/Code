@@ -3,6 +3,8 @@ import { dirname } from "node:path";
 import {
   modelSelectionSchema,
   type RoleTeamState,
+  normalizeModelPlanState,
+  type ModelPlanState,
   parsePluginSubagentModelSelectionOverrides,
   parseWorkflowRoleModelSelectionOverrides,
   type BuiltInSubagentModelSelectionOverrides,
@@ -18,6 +20,7 @@ import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import { resolveSubagentStateFile, type SubagentStorageOptions } from "./subagentStorage.js";
 
 export interface AgentsStateFile extends RoleTeamState {
+  modelPlans: ModelPlanState;
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
@@ -49,6 +52,7 @@ function normalizeBuiltInSelectionOverrides(
 function emptyAgentsState(): AgentsStateFile {
   return {
     ...normalizeRoleTeamState({}),
+    modelPlans: normalizeModelPlanState(undefined),
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
     workflowRoleModelSelectionOverrides: {},
@@ -66,6 +70,7 @@ function parseAgentsStateJson(raw: string): AgentsStateFile {
   return {
     ...parsed,
     ...normalizeRoleTeamState(parsed),
+    modelPlans: normalizeModelPlanState(parsed.modelPlans),
     builtInModelSelectionOverrides: selections,
     pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
       parsed.pluginAgentModelSelectionOverrides,

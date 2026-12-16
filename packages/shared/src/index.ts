@@ -130,7 +130,6 @@ export * from "./domains/session/dynamic-workflow-feature.js";
 export * from "./domains/session/markdown-artifact-images.js";
 export * from "./protocol/ipc/serviceAuthority.js";
 export * from "./domains/runtime-environment/server-remote.js";
-
 export interface ICredentialStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
@@ -296,6 +295,7 @@ export * from "./domains/extensions/plugin-sync.js";
 export * from "./domains/extensions/remote-sync.js";
 export * from "./domains/extensions/plugin-types.js";
 export * from "./domains/extensions/subagents-types.js";
+export * from "./domains/extensions/model-plans.js";
 export * from "./domains/settings/settings-source.js";
 export * from "./domains/settings/settings-errors.js";
 export * from "./domains/settings/app-runtime-preferences.js";

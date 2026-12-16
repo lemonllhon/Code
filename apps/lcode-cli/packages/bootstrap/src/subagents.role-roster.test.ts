@@ -195,3 +195,38 @@ test("project teams scope fresh and hot-loaded profiles by workspace identity", 
   await save(["missing"]);
   assert.equal((await loadLCodeAgentProfiles(input)).profiles.length, 0);
 });
+
+test("hot roster resolves model plans by identity and clears removed project overrides", async (t) => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "plan-profiles-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  await mkdir(join(storageRoot, "v2"));
+  const input = {
+    storageRoot,
+    workingDirectory: storageRoot,
+    workspaceIdentity: "host-a",
+    skipMigration: true,
+  };
+  const model = { providerId: "sample", modelId: "one" };
+  const plans = ["global", "project"].map((id) => ({
+    id,
+    name: id,
+    preference: "balanced",
+    fast: model,
+    balanced: model,
+    deep: model,
+  }));
+  const save = (projects: Record<string, string>) =>
+    writeFile(
+      join(storageRoot, "v2", "agents-state.json"),
+      JSON.stringify({ modelPlans: { plans, defaultId: "global", projects, inherit: {} } }),
+    );
+  await save({ "host-a": "project" });
+  assert.equal((await loadLCodeAgentProfiles(input)).modelPlanPolicy?.plan?.id, "project");
+  assert.equal(
+    (await loadLCodeAgentProfiles({ ...input, workspaceIdentity: "host-b" })).modelPlanPolicy?.plan
+      ?.id,
+    "global",
+  );
+  await save({});
+  assert.equal((await loadLCodeAgentProfiles(input)).modelPlanPolicy?.plan?.id, "global");
+});

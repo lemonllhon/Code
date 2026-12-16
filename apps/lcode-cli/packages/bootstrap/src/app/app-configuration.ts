@@ -147,6 +147,7 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       modelSelectionOverrides: latestLCode.pluginAgentModelSelectionOverrides,
     }).profiles;
     return {
+      modelPlanPolicy: latestLCode.modelPlanPolicy,
       teamRestricted: latestLCode.teamRoles !== undefined,
       profiles: [
         ...(options.runtimeConfig?.subagents?.profiles ?? []).filter((profile) =>
@@ -193,6 +194,7 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       readLiveRoleRoster,
       subagentOutputRootDir: join(cliStorageRoot, "agents"),
       subagentProfiles,
+      modelPlanPolicy: lcodeSubagentProfileOutcome.modelPlanPolicy,
       teamRoles: lcodeSubagentProfileOutcome.teamRoles,
       storageRoot,
       workingDirectory,

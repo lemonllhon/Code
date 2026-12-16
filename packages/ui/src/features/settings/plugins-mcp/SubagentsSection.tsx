@@ -46,7 +46,8 @@ import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { RoleTeamManager } from "./RoleTeamManager.js";
-import type { RoleTeam } from "@lcode/shared";
+import { PlanBinding } from "../model-plans/PlanBinding.js";
+import type { ModelPlanState, RoleTeam } from "@lcode/shared";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -209,7 +210,7 @@ function SubagentModelOverrideControl({
     thoughtLevel: agent.modelSelectionOverride?.options?.reasoningLevel,
   }));
   const defaultLabel = intl.formatMessage({
-    id: "settings.subagents.model.defaultMain",
+    id: "settings.plans.auto",
   });
   const selectModelLabel = intl.formatMessage({
     id: "settings.subagents.model.select",
@@ -456,7 +457,7 @@ function SubagentForm({
   const [modelError, setModelError] = useState<string | null>(null);
   const [maxTurnsError, setMaxTurnsError] = useState<string | null>(null);
   const inheritModelLabel = intl.formatMessage({
-    id: "settings.subagents.model.inherit",
+    id: "settings.plans.auto",
   });
   const handleModelChange = useCallback(
     (nextModel: string) => {
@@ -1036,6 +1037,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [teamData, setTeamData] = useState<{
     path: string;
+    plans?: ModelPlanState;
     teams: RoleTeam[];
     selected: string[];
   }>();
@@ -1096,6 +1098,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           result.roleTeams
             ? {
                 path: targetWorkspacePath,
+                plans: result.modelPlans,
                 teams: result.roleTeams,
                 selected: result.selectedTeamIds ?? [],
               }
@@ -1654,18 +1657,37 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
             />
           ) : null}
           {!query.trim() && teamData?.path === targetWorkspacePath && (
-            <RoleTeamManager
-              key={targetWorkspacePath}
-              workspacePath={targetWorkspacePath}
-              agents={agents}
-              teams={teamData.teams}
-              selected={teamData.selected}
-              onChange={async (params) => {
-                await subagentsService.mutateRoleTeam(params);
-                // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
-                await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
-              }}
-            />
+            <>
+              {teamData.plans && (
+                <PlanBinding
+                  key={"plans" + targetWorkspacePath}
+                  state={teamData.plans}
+                  agents={agents}
+                  workspacePath={targetWorkspacePath}
+                  levels={modelSelectionView?.providers.flatMap((provider) =>
+                    provider.models.flatMap(
+                      (model) => model.config.optionSpecs.reasoningLevel.values,
+                    ),
+                  )}
+                  onChange={async (change) => {
+                    await subagentsService.mutateModelPlan(change);
+                    await currentRefresh.current();
+                  }}
+                />
+              )}
+              <RoleTeamManager
+                key={targetWorkspacePath}
+                workspacePath={targetWorkspacePath}
+                agents={agents}
+                teams={teamData.teams}
+                selected={teamData.selected}
+                onChange={async (params) => {
+                  await subagentsService.mutateRoleTeam(params);
+                  // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
+                  await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
+                }}
+              />
+            </>
           )}
           <SubagentsCategoryView
             activeScope={activeScope}

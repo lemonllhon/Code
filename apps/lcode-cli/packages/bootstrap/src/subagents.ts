@@ -9,6 +9,8 @@ import {
 import type { Logger, PluginMetadata } from "@lcode/contracts";
 import {
   createAgentStateId,
+  resolveModelPlanPolicy,
+  type ModelPlanPolicy,
   createPluginAgentStateId,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
@@ -35,6 +37,7 @@ interface LoadLCodeAgentProfilesInput {
 }
 
 interface LoadLCodeAgentProfilesResult {
+  modelPlanPolicy?: ModelPlanPolicy;
   teamRoles?: ReadonlySet<string>;
   reservedNames?: string[];
   disabledAgentIds?: ReadonlySet<string>;
@@ -154,6 +157,10 @@ export async function loadLCodeAgentProfiles(
 
   return {
     teamRoles,
+    modelPlanPolicy: resolveModelPlanPolicy(
+      agentState.modelPlans,
+      input.workspaceIdentity?.trim() || input.workingDirectory,
+    ),
     reservedNames: [...reservedNames],
     disabledAgentIds: agentState.disabledAgentIds,
     builtInModelSelectionOverrides: agentState.builtInModelSelectionOverrides,
@@ -210,6 +217,7 @@ export function loadPluginAgentProfiles(
     // 先替换完整选择再展开别名，避免同一插件的两个调用入口使用不同模型/档位。
     const canonical = {
       ...namespacePluginAgentProfile(parsed),
+      agentStateId: createPluginAgentStateId(parsed.plugin.id, parsed.bareName),
       ...(override ? { modelSelection: override } : {}),
     };
     // 插件别名和限定名共享团队资格，避免未选角色以裸名重新出现。

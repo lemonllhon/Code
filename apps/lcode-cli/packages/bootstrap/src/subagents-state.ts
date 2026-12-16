@@ -3,6 +3,8 @@ import { join } from "node:path";
 import {
   modelSelectionSchema,
   type RoleTeamState,
+  normalizeModelPlanState,
+  type ModelPlanState,
   parsePluginSubagentModelSelectionOverrides,
   parseWorkflowRoleModelSelectionOverrides,
   type BuiltInSubagentModelSelectionOverrides,
@@ -15,6 +17,7 @@ import {
 } from "@lcode/shared/specialist-role-presets";
 
 export interface AgentStateSnapshot extends RoleTeamState {
+  modelPlans: ModelPlanState;
   unavailable?: boolean;
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
@@ -46,6 +49,7 @@ function readAgentStateStrict(storageRoot: string): AgentStateSnapshot {
   if (!isRecord(parsed)) throw new Error("Invalid agents-state.json root value");
   return {
     ...normalizeRoleTeamState(parsed),
+    modelPlans: normalizeModelPlanState(parsed.modelPlans),
     pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
       parsed.pluginAgentModelSelectionOverrides,
     ),
@@ -75,6 +79,7 @@ export function readAgentState(storageRoot: string): AgentStateSnapshot {
       // 损坏或临时无法读取时不能把已限制的项目重新放开。
       unavailable: (error as NodeJS.ErrnoException).code !== "ENOENT",
       ...normalizeRoleTeamState({}),
+      modelPlans: normalizeModelPlanState(undefined),
       builtInModelSelectionOverrides: {},
       pluginAgentModelSelectionOverrides: {},
       workflowRoleModelSelectionOverrides: {},

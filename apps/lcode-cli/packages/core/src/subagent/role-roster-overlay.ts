@@ -15,6 +15,7 @@ const ROUTING_HINTS = new Map([
 ]);
 
 export interface LiveRoleRosterSnapshot {
+  modelPlanPolicy?: import("@lcode/shared").ModelPlanPolicy;
   teamRestricted?: boolean;
   profiles: readonly AgentProfile[];
   autoRoleDelegation: boolean;

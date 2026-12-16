@@ -1,6 +1,7 @@
 import type {
   LCodeProvider,
   RoleTeamMutation,
+  ModelPlanMutation,
   AgentSummary,
   AgentsListResult,
   AgentCreateParams,
@@ -25,6 +26,7 @@ export interface ISubagentsService {
     mode?: SubagentsListMode;
   }): Promise<AgentsListResult>;
 
+  mutateModelPlan(params: ModelPlanMutation): Promise<void>;
   mutateRoleTeam(params: RoleTeamMutation): Promise<void>;
 
   setEnabled(params: { agentId: string; enabled: boolean }): Promise<void>;

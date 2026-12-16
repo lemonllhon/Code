@@ -216,9 +216,7 @@ test("fork_context shares byte-identical [tools + system + completed turns] pref
       subagents: {
         enabled: true,
         outputRootDir: join(root, ".agents-out"),
-        builtInModelSelectionOverrides: {
-          Explore: { providerId: "deepseek", modelId: "deepseek-chat" },
-        },
+        builtInModelSelectionOverrides: {},
       },
     },
     {
@@ -416,7 +414,7 @@ test("fork_context shares byte-identical [tools + system + completed turns] pref
   });
   assert.equal(childInitialCalls.length, 2, "Expected 2 initial forked child model requests");
 
-  // 1. Same model route (Explore's deepseek-chat override ignored for KV-cache hit!)
+  // 1. Matching selections reuse the parent route.
   for (const childCall of childInitialCalls) {
     assert.equal(childCall.providerId, "deepseek");
     assert.equal(childCall.modelId, "deepseek-reasoner");
@@ -606,75 +604,104 @@ test("live delegation policy switches across turns and tester file limits surviv
   assert.deepEqual(policies, ["auto-delegation enabled", "manual mode", "auto-delegation enabled"]);
 });
 
-test("fork_context falls back cleanly to standard SubagentContextBuilder when parent has zero completed turns", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "lcode-fork-fallback-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+for (const scenario of ["throttled", "fixed", "timeout", "disabled", "first turn"] as const)
+  test("fork and model plan selection: " + scenario, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-fork-fallback-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
 
-  const seenModels: string[] = [];
-  const storedEvents: SessionEvent[] = [];
-  let parentCalled = false;
+    const usePlan = scenario !== "fixed" && scenario !== "first turn";
+    const seenModels: string[] = [];
+    const storedEvents: SessionEvent[] = [];
+    let parentCalled = false;
 
-  const runtime = new AgentRuntime(
-    createSessionId("fork-fallback-parent"),
-    {
-      workingDirectory: root,
-      workspacePath: root,
-      mode: "yolo",
-      modelStreaming: "off",
-      compact: { enabled: false },
-      memory: { enabled: false },
-      mcp: { enabled: false },
-      titleGeneration: { enabled: false },
-      modelSelection: { providerId: "deepseek", modelId: "deepseek-reasoner" },
-      subagents: {
-        enabled: true,
-        outputRootDir: join(root, ".agents-out"),
-        builtInModelSelectionOverrides: {
-          Explore: { providerId: "deepseek", modelId: "deepseek-chat" },
+    const runtime = new AgentRuntime(
+      createSessionId("fork-fallback-parent"),
+      {
+        workingDirectory: root,
+        workspacePath: root,
+        mode: "yolo",
+        modelStreaming: "off",
+        compact: { enabled: false },
+        memory: { enabled: false },
+        mcp: { enabled: false },
+        titleGeneration: { enabled: false },
+        modelSelection: { providerId: "deepseek", modelId: "deepseek-reasoner" },
+        subagents: {
+          enabled: true,
+          outputRootDir: join(root, ".agents-out"),
+          modelPlanPolicy: {
+            inherit: {},
+            plan: {
+              name: "test",
+              id: "1",
+              preference: "balanced",
+              fast: { providerId: "p", modelId: "fast" },
+              balanced: { providerId: "p", modelId: "balanced" },
+              deep: { providerId: "p", modelId: "deep" },
+              fallback:
+                scenario === "disabled" ? undefined : { providerId: "backup", modelId: "safe" },
+            },
+          },
+          builtInModelSelectionOverrides: usePlan
+            ? {}
+            : {
+                Explore: { providerId: "deepseek", modelId: "deepseek-chat" },
+              },
         },
       },
-    },
-    {
-      fileSystemPort: createLocalTestFileSystemPort(),
-      eventStore: {
-        append: async (event: SessionEvent) => {
-          const stored = { ...event, sequenceNumber: storedEvents.length + 1 };
-          storedEvents.push(stored);
-          return stored;
-        },
-        getEvents: async () => storedEvents,
-      } as never,
-      modelFactory: ({ selection }) =>
-        createScriptedModel(selection, async () => {
-          seenModels.push(`${selection.providerId}/${selection.modelId}`);
-          if (!parentCalled) {
-            parentCalled = true;
-            return {
-              text: "",
-              toolCalls: [
-                {
-                  id: "turn1-fork-attempt",
-                  name: "Agent",
-                  input: {
-                    subagent_type: "Explore",
-                    fork_context: true,
-                    description: "First turn explore",
-                    prompt: "Check directory",
+      {
+        fileSystemPort: createLocalTestFileSystemPort(),
+        eventStore: {
+          append: async (event: SessionEvent) => {
+            const stored = { ...event, sequenceNumber: storedEvents.length + 1 };
+            storedEvents.push(stored);
+            return stored;
+          },
+          getEvents: async () => storedEvents,
+        } as never,
+        modelFactory: ({ selection }) =>
+          createScriptedModel(selection, async () => {
+            seenModels.push(`${selection.providerId}/${selection.modelId}`);
+            if (scenario !== "first turn" && seenModels.length === 1) return { text: "Ready" };
+            if (scenario === "timeout" && selection.modelId === "deep")
+              throw Object.assign(new Error("Timeout"), { reason: "timeout" });
+            if (selection.modelId === "deep")
+              throw Object.assign(new Error("Rate limited"), {
+                statusCode: 429,
+                reason: "rate_limited",
+              });
+            if (!parentCalled) {
+              parentCalled = true;
+              return {
+                text: "",
+                toolCalls: [
+                  {
+                    id: "turn1-fork-attempt",
+                    name: "Agent",
+                    input: {
+                      subagent_type: "Explore",
+                      complexity: "high",
+                      fork_context: true,
+                      description: "First turn explore",
+                      prompt: "Check directory",
+                    },
                   },
-                },
-              ],
-            };
-          }
-          return { text: "Done." };
-        }),
-    },
-  );
+                ],
+              };
+            }
+            return { text: "Done." };
+          }),
+      },
+    );
 
-  const result = await runtime.executeTurn("Run explore immediately on Turn 1.");
-  assert.equal(result.response, "Done.");
-  assert.deepEqual(seenModels, [
-    "deepseek/deepseek-reasoner",
-    "deepseek/deepseek-chat",
-    "deepseek/deepseek-reasoner",
-  ]);
-});
+    if (scenario !== "first turn") await runtime.executeTurn("Prepare");
+    const result = await runtime.executeTurn("Run explore now.");
+    assert.equal(result.response, "Done.");
+    assert.deepEqual(seenModels, [
+      "deepseek/deepseek-reasoner",
+      ...(scenario === "first turn" ? [] : ["deepseek/deepseek-reasoner"]),
+      usePlan ? "p/deep" : "deepseek/deepseek-chat",
+      ...(scenario === "throttled" ? ["backup/safe"] : []),
+      "deepseek/deepseek-reasoner",
+    ]);
+  });

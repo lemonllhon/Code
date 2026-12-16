@@ -81,7 +81,7 @@ export function AgentListRow({
   // 有覆盖控件的行由控件本身表达模型，不再重复显示模型徽标。
   const showModelBadge = !hasModelOverrideControl;
   const inheritModelLabel = intl.formatMessage({
-    id: "settings.subagents.model.inherit",
+    id: "settings.plans.auto",
   });
   const modelLabel = resolveSubagentModelLabel({
     inheritLabel: inheritModelLabel,

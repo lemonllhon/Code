@@ -266,3 +266,40 @@ test("projects share editable teams with union, disabled roles and deleted refer
     "tester",
   ]);
 });
+
+test("model plans persist alongside team updates and protect referenced plans", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "plans-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const project = { workspacePath: homeDir };
+  const model = {
+    providerId: "example",
+    modelId: "sample",
+    options: { reasoningLevel: "high", speed: "fast" },
+  };
+  await service.mutateModelPlan({
+    type: "save",
+    plan: { name: "Shared", preference: "balanced", fast: model, balanced: model, deep: model },
+  });
+  const id = (await service.list(project)).modelPlans?.plans[0]?.id;
+  assert.ok(id);
+  await Promise.all([
+    service.mutateModelPlan({ type: "project", ...project, id }),
+    service.mutateRoleTeam({ type: "select", ...project, teamIds: ["frontend"] }),
+    service.mutateModelPlan({
+      type: "inherit",
+      agentId: "built-in:built-in:tester",
+      enabled: true,
+      reasoningLevel: "high",
+    }),
+  ]);
+  await assert.rejects(service.mutateModelPlan({ type: "delete", id }));
+  const result = await createSubagentsService({ homeDir, isDesktopRuntime: true }).list(project);
+  assert.deepEqual(result.selectedTeamIds, ["frontend"]);
+  assert.equal(result.modelPlans?.projects[homeDir], id);
+  assert.deepEqual(result.modelPlans?.plans[0]?.deep, model);
+  assert.equal(result.modelPlans?.inherit["built-in:built-in:tester"]?.reasoningLevel, "high");
+  await service.mutateModelPlan({ type: "project", ...project });
+  await service.mutateModelPlan({ type: "delete", id });
+  assert.deepEqual((await service.list(project)).modelPlans?.plans, []);
+});

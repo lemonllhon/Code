@@ -101,6 +101,7 @@ export async function refreshLiveRoleRoster(
     runtime.config.subagents = {
       ...runtime.config.subagents,
       profiles: live.profiles,
+      modelPlanPolicy: live.modelPlanPolicy,
       teamRestricted: live.teamRestricted,
       autoRoleDelegation: live.autoRoleDelegation,
       ...(live.builtInModelSelectionOverrides

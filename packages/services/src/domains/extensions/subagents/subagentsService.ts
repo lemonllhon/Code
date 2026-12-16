@@ -1,3 +1,4 @@
+import { updateModelPlanState } from "./modelPlans.js";
 import { applyRuntimePrecedence, projectRoleTeams, updateRoleTeam } from "./roleTeams.js";
 /* eslint-disable max-lines */
 import { access, lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
@@ -7,6 +8,7 @@ import {
   WORKFLOW_ACTOR_ROLES,
   createAgentStateId,
   type RoleTeamMutation,
+  type ModelPlanMutation,
   createPluginAgentStateId,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
@@ -592,6 +594,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
               ...pluginAgentDiscovery.runtimeAgents,
             ]);
       return {
+        modelPlans: state.unavailable ? undefined : state.modelPlans,
         ...projectRoleTeams(
           state,
           { ...params, mode },
@@ -605,6 +608,12 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
       };
     },
 
+    async mutateModelPlan(params: ModelPlanMutation) {
+      await mutateState((state) => ({
+        ...state,
+        modelPlans: updateModelPlanState(state.modelPlans, params),
+      }));
+    },
     async mutateRoleTeam(params: RoleTeamMutation) {
       await mutateState((state) => updateRoleTeam(state, params));
     },

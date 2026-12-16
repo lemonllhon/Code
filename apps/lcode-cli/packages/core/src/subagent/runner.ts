@@ -49,6 +49,7 @@ import {
 } from "./profile.js";
 import { EXPLORE_AGENT_ALLOWED_TOOLS } from "./explore-tools.js";
 import { formatLocalAgentTaskNotification } from "./completion-notification.js";
+import { createRuntimeTaskPendingMessage } from "./pending-message.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
 import { foregroundAgentError, subagentFailure } from "./terminal-failure.js";
 import {
@@ -83,6 +84,7 @@ export interface ExploreSubagentRuntimeRequest {
   systemPrompt?: string;
   workingDirectory: string;
   workspaceRoot: string;
+  complexity?: "low" | "medium" | "high";
   forkContext?: boolean;
   writablePaths?: readonly string[];
   traceContext: TraceContext;
@@ -300,9 +302,9 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   ...(request.waveId ? { waveId: request.waveId } : {}),
                   status: "running",
                   allowedTools: [...resolveAllowedTools(profile, options)],
-                  model: profile.modelSelection
-                    ? `${profile.modelSelection.providerId}/${profile.modelSelection.modelId}`
-                    : undefined,
+                  model: spawnedModel(
+                    registry.get(lifecycle.agentId)?.modelSelection ?? profile.modelSelection,
+                  ),
                 },
               );
               readyGate.resolve();
@@ -567,9 +569,9 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   status: "running",
                   allowedTools: [...resolveAllowedTools(profile, options)],
                   outputFile: lifecycle.outputFile,
-                  model: profile.modelSelection
-                    ? `${profile.modelSelection.providerId}/${profile.modelSelection.modelId}`
-                    : undefined,
+                  model: spawnedModel(
+                    registry.get(lifecycle.agentId)?.modelSelection ?? profile.modelSelection,
+                  ),
                 },
               );
               readyGate.resolve();
@@ -1099,15 +1101,17 @@ async function resumeTerminalAgentInBackground(
 
     // 第二次 admission 是最后一个异步准备后的 commit gate；register、controller、runner 与
     // settlement retain 必须处于同一同步片，shutdown 才不可能从中间穿过。
-    registry.register(
-      createRuntimeTaskSnapshot({
+    // 恢复时保留实际选模，防止重新注册任务后读取到已变更的项目方案。
+    registry.register({
+      ...createRuntimeTaskSnapshot({
         isBackgrounded: true,
         lifecycle,
         request: resumeRequest,
         startedAt,
         status: "running",
       }),
-    );
+      modelSelection: current.modelSelection,
+    });
     const taskAbort = createSubagentTaskAbortController(abortControllers, lifecycle.agentId);
     const readyGate = createSubagentSessionReadyGate();
     const settlement = runBackgroundAgent(
@@ -1135,6 +1139,7 @@ async function resumeTerminalAgentInBackground(
               ...(resumeRequest.waveId ? { waveId: resumeRequest.waveId } : {}),
               prompt: resumeRequest.prompt,
               resumed: true,
+              model: spawnedModel(registry.get(lifecycle.agentId)?.modelSelection),
               lifecycleId: lifecycle.runTraceContext.spanId,
               status: "running",
             },
@@ -1164,23 +1169,6 @@ async function resumeTerminalAgentInBackground(
   } finally {
     settlePrelaunch();
   }
-}
-
-function createRuntimeTaskPendingMessage(
-  request: SubagentSendMessageRequest,
-): RuntimeTaskPendingMessage {
-  return {
-    id: `msg_${crypto.randomUUID()}`,
-    isMeta: true,
-    message: request.message,
-    origin: {
-      kind: "coordinator",
-      toolCallId: String(request.parentToolCallId),
-    },
-    queuedAt: new Date(),
-    summary: request.summary,
-    traceContext: request.trace,
-  };
 }
 
 function createSendMessageSuccess(
@@ -1259,6 +1247,7 @@ async function runAgentToCompletion(
       systemPrompt: lifecycle.profile.systemPrompt,
       workingDirectory: request.workingDirectory,
       workspaceRoot: request.workspaceRoot,
+      complexity: request.complexity,
       ...(request.forkContext === true ? { forkContext: true } : {}),
       ...(request.writablePaths ? { writablePaths: request.writablePaths } : {}),
       traceContext: lifecycle.childTraceContext,
@@ -2511,4 +2500,8 @@ function resolveAllowedTools(
 async function writeTextFile(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content, "utf8");
+}
+
+function spawnedModel(selection?: AgentProfile["modelSelection"]) {
+  return selection ? `${selection.providerId}/${selection.modelId}` : undefined;
 }

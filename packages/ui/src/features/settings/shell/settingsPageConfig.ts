@@ -132,6 +132,7 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.modelProviderTitle",
     groupId: "basics",
   },
+  { id: "modelPlans", icon: Blocks, titleId: "settings.plans.title", groupId: "basics" },
   { id: "proxy", icon: Cable, titleId: "settings.proxy.title", groupId: "basics" },
   {
     id: "memory",
