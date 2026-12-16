@@ -152,14 +152,7 @@ export function SubagentSettings({
     );
   // 切换宿主必须卸载旧目录和编辑草稿，同宿主本地项目切换则保留布局。
   const hostKey = navigation.remote?.remoteSessionId ?? "local";
-  return navigation.subagentsTab === "plans" ? (
-    <div className="space-y-5">
-      <SubagentTabs value="plans" onChange={navigation.switchTab} />
-      <ModelPlansPage key={hostKey} navigation={navigation} />
-    </div>
-  ) : (
-    <SubagentsSection key={hostKey} navigation={navigation} />
-  );
+  return <SubagentsSection key={hostKey} navigation={navigation} />;
 }
 
 function SubagentTabs({
@@ -763,6 +756,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     );
   }, [tabs]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [roleCount, setRoleCount] = useState<number>();
   const [teamData, setTeamData] = useState<{
     path: string;
     plans?: ModelPlanState;
@@ -844,16 +838,16 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       if (nextKey !== selectedScopeKey) setSelectedScopeKey(nextKey);
     }
   }, [activeTopTab, hasLoadedCatalog, selectedProject, selectedScopeKey, setSelectedScopeKey]);
+  const retainedPath = selectedScopeKey === "user" ? "" : selectedScopeKey;
+  const projectPath =
+    activeTopTab === "projects" && !hasLoadedCatalog && retainedPath
+      ? retainedPath
+      : (selectedProject?.workspacePath ?? "");
   const targetWorkspacePath =
-    navigation.remote?.workspacePath ??
-    (activeTopTab === "projects"
-      ? !hasLoadedCatalog && selectedScopeKey !== "user"
-        ? selectedScopeKey
-        : (selectedProject?.workspacePath ?? "")
-      : "");
+    navigation.remote?.workspacePath ?? (activeTopTab === "plans" ? retainedPath : projectPath);
   const targetWorkspaceIdentity = navigation.identity;
   const { broadcastService, pluginManagementService, subagentsService } = hostServices;
-  const activeScope = activeTopTab === "projects" && targetWorkspacePath ? "workspace" : "user";
+  const activeScope = targetWorkspacePath ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
   const initializedPluginKeysRef = useRef(new Set<string>());
@@ -893,7 +887,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           return;
         }
         // 插件 agent 是运行时 profile 的只读投影；设置页展示它们，但仍不展示工作区级编辑入口。
-        setAgents(projectSettingsSubagents(result));
+        const catalog = projectSettingsSubagents(result);
+        setAgents(catalog);
+        // 工作区同名角色会遮蔽用户角色，导航总数只从未过滤的用户目录更新。
+        if (activeScope === "user") {
+          setRoleCount(catalog.filter((agent) => agent.scope !== "workspace").length);
+        }
         setTeamData(
           result.roleTeams
             ? {
@@ -1291,8 +1290,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     }).length;
   }, [activeScope, intl, query, workflowRoleOverrides]);
   const hasMatchingWorkflowRole = matchingWorkflowRoleCount > 0;
-  const headerTotalCount =
-    filteredAgentCount + (query.trim() && activeScope === "user" ? matchingWorkflowRoleCount : 0);
   const existingCustomNamesForModal = useMemo(() => {
     const names = new Set<string>();
     const draftProject = projects.find((project) => project.key === draftScopeKey);
@@ -1387,9 +1384,10 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
 
   const handleTopTabChange = (nextTab: SubagentsTopTab) => {
     navigation.switchTab(nextTab);
-    if (nextTab === "projects") {
-      setQuery("");
-      if (selectedScopeKey === "user") setSelectedScopeKey(projects[0]?.key ?? "user");
+    // 方案页可直接返回项目配置，避免把角色搜索条件带入工作区列表。
+    if (nextTab === "projects" || nextTab === "plans") setQuery("");
+    if (nextTab === "projects" && selectedScopeKey === "user") {
+      setSelectedScopeKey(projects[0]?.key ?? "user");
     }
   };
 
@@ -1409,30 +1407,55 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     Boolean(query.trim()) &&
     filteredAgentCount === 0 &&
     !hasMatchingWorkflowRole;
+  const header = (
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+      <SubagentTabs
+        value={activeTopTab}
+        onChange={handleTopTabChange}
+        roleCount={roleCount}
+        groupCount={teamData?.teams.length}
+        projectCount={projects.length}
+      />
+      {activeTopTab === "roles" ? (
+        <SettingsSearchInput
+          containerClassName="w-full sm:w-64"
+          clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
+          value={query}
+          onClear={() => setQuery("")}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={intl.formatMessage({
+            id: "settings.subagents.searchPlaceholder",
+          })}
+        />
+      ) : null}
+    </div>
+  );
+  if (activeTopTab === "plans") {
+    return (
+      <div className="space-y-5">
+        {header}
+        <ModelPlansPage
+          navigation={navigation}
+          workspacePath={targetWorkspacePath}
+          state={teamData?.plans}
+          teams={teamData?.teams ?? []}
+          agents={agents}
+          choices={planChoices}
+          onChange={handleMutatePlan}
+          failed={
+            Boolean(error) ||
+            modelSelectionRead.state.status === "error" ||
+            modelSelectionRead.state.status === "unavailable" ||
+            (!loading && !teamData?.plans)
+          }
+          loading={loading || modelSelectionLoading || teamData?.path !== targetWorkspacePath}
+        />
+      </div>
+    );
+  }
   return (
     <div className="space-y-5">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <SubagentTabs
-          value={activeTopTab}
-          onChange={handleTopTabChange}
-          roleCount={activeTopTab === "roles" ? headerTotalCount : undefined}
-          groupCount={teamData?.teams.length}
-          projectCount={projects.length}
-        />
-        {activeTopTab === "roles" ? (
-          <SettingsSearchInput
-            containerClassName="w-full sm:w-64"
-            clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
-            value={query}
-            onClear={() => setQuery("")}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={intl.formatMessage({
-              id: "settings.subagents.searchPlaceholder",
-            })}
-          />
-        ) : null}
-      </div>
-
+      {header}
       {error ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
           {error}

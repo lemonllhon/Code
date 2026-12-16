@@ -280,8 +280,28 @@ test(
         await page.getByTestId("subagents-role-team-toolbar").waitFor({ state: "visible" });
         const projectSelect = page.getByTestId("subagents-project-select");
         assert.equal(await projectSelect.count(), 0);
+        const tabLayout = () =>
+          page.locator('[data-testid^="subagents-top-tab-"]').evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const { left, top, width } = node.getBoundingClientRect();
+              return { text: node.textContent, left, top: top + scrollY, width };
+            }),
+          );
+        const initialLayout = await tabLayout();
+        for (const tab of initialLayout.slice(0, 3)) assert.match(tab.text, /\d+$/u);
+        const search = page.getByRole("searchbox").first();
+        await search.fill("no-such-agent");
+        assert.deepEqual(await tabLayout(), initialLayout);
+        await search.clear();
+        await page.getByTestId("subagents-top-tab-teams").click();
+        await page.getByTestId("role-teams").waitFor();
+        assert.deepEqual(await tabLayout(), initialLayout);
+        await page.getByTestId("subagents-top-tab-plans").click();
+        await page.getByTestId("model-plans-list").waitFor();
+        assert.deepEqual(await tabLayout(), initialLayout);
         await page.getByTestId("subagents-top-tab-projects").click();
         await projectSelect.waitFor({ state: "visible" });
+        assert.deepEqual(await tabLayout(), initialLayout);
         await page.getByTestId("project-model-plan-card").waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /alpha-app/u);
         assert.deepEqual(
