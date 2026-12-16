@@ -51,7 +51,6 @@ export function AgentListRow({
   agent,
   pluginIconItem,
   isOperating,
-  planRuleBadge,
   onCustomizeBuiltIn,
   onDelete,
   onEdit,
@@ -60,7 +59,6 @@ export function AgentListRow({
   agent: AgentSummary;
   pluginIconItem?: Pick<StorePluginItem, "name" | "listing">;
   isOperating: boolean;
-  planRuleBadge?: string;
   onCustomizeBuiltIn?: (agent: AgentSummary) => void;
   onDelete: (agent: AgentSummary) => void;
   onEdit: (agent: AgentSummary) => void;
@@ -120,14 +118,6 @@ export function AgentListRow({
           {overridesBuiltIn ? (
             <SettingsStatusBadge tone="neutral">
               {intl.formatMessage({ id: "settings.subagents.roleTeam.overridesBuiltIn" })}
-            </SettingsStatusBadge>
-          ) : null}
-          {planRuleBadge ? (
-            <SettingsStatusBadge tone="brand">
-              {intl.formatMessage(
-                { id: "settings.plans.ruleOverrideBadge" },
-                { rule: planRuleBadge },
-              )}
             </SettingsStatusBadge>
           ) : null}
         </div>

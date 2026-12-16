@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Layers, SlidersHorizontal } from "lucide-react";
+import { Layers } from "lucide-react";
 import {
   resolveModelPlanPolicy,
   type AgentSummary,
@@ -20,9 +20,7 @@ import {
   SettingsStatusBadge,
   SettingsSurfaceCard,
 } from "@/features/settings/shell/SettingsPrimitives.js";
-import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { usePlanLabels, type Choice, type PlanProps } from "./PlanControls.js";
-import { resolvePlanAgentDisplayName } from "./planModelHelpers.js";
 import { PlanPreview } from "./PlanPreview.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
 
@@ -45,26 +43,21 @@ export function PlanBinding({
   selected?: string[];
   choices?: readonly Choice[];
 }) {
-  const { locale } = useLCodeIntl();
   const t = usePlanLabels();
-  const { agentId, setAgentId } = navigation;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   // 组件就地切换项目时不卸载，切换后重置上次错误提示。
   useEffect(() => {
     setFailed(false);
   }, [workspacePath]);
-  const agent = agents.find((item) => item.id === agentId) ?? agents[0];
   const globalName = state.plans.find((plan) => plan.id === state.defaultId)?.name ?? t("parent");
   const policy = resolveModelPlanPolicy(state, workspacePath);
-  const hasRule = !workspacePath && agent && policy.plan?.roleRules?.[agent.id];
   const roles = resolveTeamRoles(
     { roleTeams: teams, projectRoleTeams: { [workspacePath]: selected } },
     workspacePath,
   );
-  const preview = workspacePath
-    ? agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name))
-    : agents.filter((item) => item === agent);
+  const preview = agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name));
+
   async function save(change: ModelPlanMutation) {
     setBusy(true);
     setFailed(false);
@@ -77,79 +70,17 @@ export function PlanBinding({
     }
   }
 
-  if (workspacePath) {
-    const projectPlanId = state.projects[workspacePath] ?? "";
-    const activePlanName = policy.plan?.name ?? t("parent");
-    return (
-      <SettingsSurfaceCard
-        icon={<Layers />}
-        title={t("project")}
-        description={t("projectDescription")}
-        badge={
-          <SettingsStatusBadge tone={projectPlanId ? "brand" : "neutral"}>
-            {activePlanName}
-          </SettingsStatusBadge>
-        }
-        action={
-          <Button type="button" size="sm" variant="outline" onClick={navigation.managePlans}>
-            {t("manage")}
-          </Button>
-        }
-        testId="project-model-plan-card"
-        contentClassName="space-y-3"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <Select
-            disabled={busy}
-            value={projectPlanId || FOLLOW_GLOBAL_VALUE}
-            onValueChange={(nextValue) =>
-              void save({
-                type: "project",
-                workspacePath,
-                id: nextValue === FOLLOW_GLOBAL_VALUE ? undefined : nextValue,
-              })
-            }
-          >
-            <SelectTrigger
-              size="lg"
-              aria-label={t("project")}
-              data-testid="project-plan-select"
-              className="w-full min-w-0 sm:w-auto sm:min-w-60 sm:max-w-96"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              <SelectItem value={FOLLOW_GLOBAL_VALUE}>
-                {t("global")} · {globalName}
-              </SelectItem>
-              {state.plans.map((plan) => (
-                <SelectItem key={plan.id} value={plan.id}>
-                  {plan.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <PlanPreview policy={policy} agents={preview} choices={choices} />
-
-        {failed ? (
-          <SettingsNotice tone="destructive" surface="inset" role="alert">
-            {t("error")}
-          </SettingsNotice>
-        ) : null}
-      </SettingsSurfaceCard>
-    );
-  }
-
+  if (!workspacePath) return null;
+  const projectPlanId = state.projects[workspacePath] ?? "";
+  const activePlanName = policy.plan?.name ?? t("parent");
   return (
     <SettingsSurfaceCard
-      icon={<SlidersHorizontal />}
-      title={t("default")}
-      description={t("roleExceptionDescription")}
+      icon={<Layers />}
+      title={t("project")}
+      description={t("projectDescription")}
       badge={
-        <SettingsStatusBadge tone={state.defaultId ? "brand" : "neutral"}>
-          {t("default")} · {globalName}
+        <SettingsStatusBadge tone={projectPlanId ? "brand" : "neutral"}>
+          {activePlanName}
         </SettingsStatusBadge>
       }
       action={
@@ -157,38 +88,49 @@ export function PlanBinding({
           {t("manage")}
         </Button>
       }
-      testId="global-model-plan-card"
+      testId="project-model-plan-card"
       contentClassName="space-y-3"
     >
-      {agent ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Select disabled={busy} value={agent.id} onValueChange={setAgentId}>
-            <SelectTrigger
-              size="lg"
-              aria-label={t("role")}
-              data-testid="role-exception-agent-select"
-              className="w-full min-w-0 sm:w-auto sm:min-w-56 sm:max-w-80"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {agents.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {resolvePlanAgentDisplayName(item, item.id, locale)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
-
-      {hasRule && policy.plan ? (
-        <SettingsNotice tone="info" surface="inset" role="note">
-          {t("rulePriority")} · {policy.plan.name}
-        </SettingsNotice>
-      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <Select
+          disabled={busy}
+          value={projectPlanId || FOLLOW_GLOBAL_VALUE}
+          onValueChange={(nextValue) =>
+            void save({
+              type: "project",
+              workspacePath,
+              id: nextValue === FOLLOW_GLOBAL_VALUE ? undefined : nextValue,
+            })
+          }
+        >
+          <SelectTrigger
+            size="lg"
+            aria-label={t("project")}
+            data-testid="project-plan-select"
+            className="w-full min-w-0 sm:w-auto sm:min-w-60 sm:max-w-96"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectItem value={FOLLOW_GLOBAL_VALUE}>
+              {t("global")} · {globalName}
+            </SelectItem>
+            {state.plans.map((plan) => (
+              <SelectItem key={plan.id} value={plan.id}>
+                {plan.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
       <PlanPreview policy={policy} agents={preview} choices={choices} />
+
+      {failed ? (
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
+          {t("error")}
+        </SettingsNotice>
+      ) : null}
     </SettingsSurfaceCard>
   );
 }

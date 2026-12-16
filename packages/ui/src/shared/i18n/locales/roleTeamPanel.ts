@@ -57,8 +57,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.roles": "角色",
   "chat.statusPanel.standbyRoles": "待命角色",
   "chat.statusPanel.autoDelegation": "自动分工",
-  "chat.statusPanel.autoDelegationHintOn":
-    "开启时，多模块可并行任务会自动委派给匹配的专业角色，按角色配置和模型方案选模。",
+  "chat.statusPanel.autoDelegationHintOn": "开启时，多模块可并行任务会自动委派给匹配的专业角色。",
   "chat.statusPanel.autoDelegationHintOff":
     "关闭时，默认由主智能体直接完成，除非你在对话中显式 @角色名 或要求多智能体协作。",
   "chat.statusPanel.roleReadOnly": "只读",
@@ -83,7 +82,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.executionCard.todoSummary": "待办 {completed}/{total}",
   "settings.subagents.roleTeam.title": "多角色自动分工",
   "settings.subagents.roleTeam.description":
-    "内置 10 个研发专业角色开箱即用；开启后，遇到可并行拆分的多模块任务会自动分工，按角色配置和模型方案选模。",
+    "内置 10 个研发专业角色开箱即用；开启后，遇到可并行拆分的多模块任务会自动分工。",
   "settings.subagents.roleTeam.autoDelegationToggle": "自动按专业角色分工",
   "settings.subagents.roleTeam.importRoles": "导入角色",
   "settings.subagents.roleTeam.exportRoles": "导出角色",
@@ -211,7 +210,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.standbyRoles": "Standby roles",
   "chat.statusPanel.autoDelegation": "Auto delegate",
   "chat.statusPanel.autoDelegationHintOn":
-    "When on, multi-part parallelizable tasks are automatically delegated to matching specialist roles, using role settings and model plans.",
+    "When on, multi-part parallelizable tasks are automatically delegated to matching specialist roles.",
   "chat.statusPanel.autoDelegationHintOff":
     "When off, the main agent handles tasks directly unless you explicitly @mention a role or request multi-agent collaboration.",
   "chat.statusPanel.roleReadOnly": "Read-only",
@@ -236,7 +235,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.executionCard.todoSummary": "Todos {completed}/{total}",
   "settings.subagents.roleTeam.title": "Multi-role auto delegation",
   "settings.subagents.roleTeam.description":
-    "10 enhanced engineering roles are built in and ready to use. When enabled, parallelizable multi-module work is delegated while using role settings and model plans.",
+    "10 enhanced engineering roles are built in and ready to use. When enabled, parallelizable multi-module work is delegated to matching roles.",
   "settings.subagents.roleTeam.autoDelegationToggle": "Auto-delegate to specialist roles",
   "settings.subagents.roleTeam.importRoles": "Import roles",
   "settings.subagents.roleTeam.exportRoles": "Export roles",

@@ -12,16 +12,9 @@ for (const width of [1280, 390]) {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/subagent-speed.html`);
-      const roles = page.getByTestId("role-exception-agent-select");
-      await roles.click();
-      await page.getByRole("option", { name: /fixture-agent/u }).click();
-      await page.getByRole("button", { name: /Manage plans|管理方案/ }).click();
-      await page
-        .getByRole("button", { name: /New plan|新建方案/ })
-        .first()
-        .waitFor();
-      await page.getByRole("button", { name: /Back to subagents|返回子智能体/ }).click();
-      assert.match(await roles.innerText(), /fixture-agent/u);
+      await page.getByTestId("subagents-role-team-toolbar").waitFor();
+      assert.equal(await page.getByTestId("global-model-plan-card").count(), 0);
+      assert.equal(await page.getByTestId("role-exception-agent-select").count(), 0);
       const row = (name) => page.getByTestId(`subagent-row-${name}`);
       await page.getByTestId("subagents-tab-builtIn").click();
       assert.equal(

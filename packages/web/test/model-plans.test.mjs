@@ -40,12 +40,11 @@ for (const width of [390, 1280]) {
         const button = (name) => page.getByRole("button", { name, exact: true });
         const manage = button("Manage plans");
         const back = button("Back to subagents");
-        const role = page.getByTestId("role-exception-agent-select");
         const project = page.getByTestId("project-plan-select");
         const remove = button("Delete");
 
         await button("Go to subagents").click();
-        await pickSelectOption(page, role, /^Tester/iu);
+        await page.getByLabel("Scope").selectOption("p");
         await manage.click();
         await button("New plan").first().click();
 
@@ -70,10 +69,7 @@ for (const width of [390, 1280]) {
 
         await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Mobile");
         await back.click();
-        assert.match(await role.innerText(), /^Tester/iu);
-        await page.getByText("Global default · Mobile", { exact: true }).waitFor();
-
-        await page.getByLabel("Scope").selectOption("p");
+        assert.match(await project.innerText(), /Follow global · Mobile/u);
         await pickSelectOption(page, project, /^Mobile$/u);
         await page.getByTestId("plan-preview-toggle").click();
         await page.getByTestId("effective-plan-architect").getByText(/large/u).waitFor();
@@ -335,8 +331,14 @@ test(
         // 切换到「角色团队」与「角色管理」选项卡无横向溢出
         await page.getByTestId("subagents-top-tab-teams").click();
         await page.getByTestId("role-teams").waitFor({ state: "visible" });
+        assert.equal(await page.getByTestId("global-model-plan-card").count(), 0);
+        assert.equal(await page.getByTestId("plan-preview-toggle").count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Manage plans" }).count(), 0);
         await page.getByTestId("subagents-top-tab-roles").click();
         await page.getByTestId("subagents-role-team-toolbar").waitFor({ state: "visible" });
+        assert.equal(await page.getByTestId("global-model-plan-card").count(), 0);
+        assert.equal(await page.getByTestId("plan-preview-toggle").count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Manage plans" }).count(), 0);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           true,

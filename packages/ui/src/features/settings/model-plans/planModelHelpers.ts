@@ -6,7 +6,6 @@ import {
   type AgentSummary,
   type AppSettings,
   type ModelBilling,
-  type ModelPlanRoleRule,
   type ModelSelection,
   type ProjectDefinition,
   type RoleTeam,
@@ -342,21 +341,6 @@ export function formatPlanSelectionDisplay(
   const meta = [reasoningLabel, speedLabel].filter(Boolean).join(" · ");
   const summary = meta ? `${modelLabel} (${meta})` : modelLabel;
   return { providerLabel, modelLabel, reasoningLabel, speedLabel, available, summary };
-}
-
-export function formatPlanRuleBadgeText(
-  rule: ModelPlanRoleRule,
-  choices: readonly PlanChoice[],
-  intl: ReturnType<typeof useLCodeIntl>["intl"],
-): string {
-  const t = (key: string) => intl.formatMessage({ id: "settings.plans." + key });
-  if (rule.mode === "fixed") {
-    const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
-    return info.modelLabel;
-  }
-  return rule.reasoningLevel
-    ? `${t("parent")} · ${formatPlanReasoningLabel(intl, rule.reasoningLevel)}`
-    : t("parent");
 }
 
 export function resolvePlanAgentDisplayName(

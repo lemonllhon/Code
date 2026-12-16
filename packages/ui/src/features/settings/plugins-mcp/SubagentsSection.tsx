@@ -48,11 +48,9 @@ import {
   type PlanSection,
   type SubagentsTopTab,
 } from "../model-plans/usePlanNavigation.js";
-import { PlanBinding } from "../model-plans/PlanBinding.js";
 import {
   buildPlanChoicesFromView,
   collectLocalSubagentProjects,
-  formatPlanRuleBadgeText,
 } from "../model-plans/planModelHelpers.js";
 import type { ModelPlanMutation, ModelPlanState, RoleTeam } from "@lcode/shared";
 import { SettingsSegmentedTabs } from "@/features/settings/shell/SettingsSegmentedTabs.js";
@@ -1256,12 +1254,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     [broadcastService, subagentsService, targetWorkspaceIdentity],
   );
 
-  const globalDefaultPlan = useMemo(() => {
-    const plans = teamData?.plans;
-    if (!plans?.defaultId) return undefined;
-    return plans.plans.find((plan) => plan.id === plans.defaultId);
-  }, [teamData?.plans]);
-
   const allProjectTeamCounts = useMemo(() => {
     const counts = new Map<string, number>();
     const map = teamData?.projectRoleTeams ?? {};
@@ -1288,14 +1280,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const renderAgentList = (items: AgentSummary[]) => (
     <div className="overflow-hidden rounded-xl border border-card-border bg-card">
       {items.map((agent, index) => {
-        const defaultRule =
-          activeTopTab === "roles" && globalDefaultPlan
-            ? globalDefaultPlan.roleRules?.[agent.id]
-            : undefined;
-        const planRuleBadge =
-          defaultRule && globalDefaultPlan
-            ? formatPlanRuleBadgeText(defaultRule, planChoices, intl)
-            : undefined;
         return (
           <div key={agent.id}>
             {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
@@ -1315,7 +1299,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
                     : undefined
               }
               isOperating={operatingAgentId === agent.id || refreshing}
-              planRuleBadge={planRuleBadge}
               onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
               onDelete={handleDelete}
               onEdit={handleEdit}
@@ -1411,7 +1394,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         </div>
       ) : null}
 
-      {modelSelectionRead.state.status === "error" ? (
+      {modelSelectionRead.state.status === "error" &&
+      (activeTopTab === "projects" ||
+        (activeTopTab === "roles" && (selectedCategoryTab === "workflow" || query.trim()))) ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
           <span>{intl.formatMessage({ id: "settings.subagents.modelLoadFailed" })}</span>
           <Button type="button" variant="ghost" size="sm" onClick={modelSelectionRead.reload}>
@@ -1488,19 +1473,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
                 }
                 await Promise.all([refresh(), refreshMentionStore(reason === "delegation")]);
               }}
-            />
-          ) : null}
-          {!query.trim() && teamData?.plans ? (
-            <PlanBinding
-              key="plans-global"
-              navigation={navigation}
-              state={teamData.plans}
-              teams={teamData.teams}
-              selected={[]}
-              agents={agents}
-              workspacePath=""
-              choices={planChoices}
-              onChange={handleMutatePlan}
             />
           ) : null}
           <SubagentsCategoryView

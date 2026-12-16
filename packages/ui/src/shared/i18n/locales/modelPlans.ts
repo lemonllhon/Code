@@ -3,8 +3,6 @@ export const modelPlansZhCN: Record<string, string> = {
   "settings.plans.resetOptions": "速度不可用，重置参数",
   "settings.plans.title": "模型方案",
   "settings.plans.rules": "角色选模规则",
-  "settings.plans.rulePriority": "该角色在全局默认方案中有优先规则",
-  "settings.plans.ruleOverrideBadge": "默认方案：{rule}",
   "settings.plans.original": "跟随方案默认",
   "settings.plans.specific": "指定模型",
   "settings.plans.priority":
@@ -33,9 +31,6 @@ export const modelPlansZhCN: Record<string, string> = {
   "settings.plans.global": "跟随全局",
   "settings.plans.parent": "继承主会话",
   "settings.plans.follow": "跟随方案",
-  "settings.plans.role": "查看角色",
-  "settings.plans.roleExceptionDescription":
-    "选择角色查看默认选模结果。前往「管理方案」设置角色模型。",
   "settings.plans.level": "跟随主会话推理强度",
   "settings.plans.new": "新建方案",
   "settings.plans.createTitle": "新建模型方案",
@@ -85,8 +80,6 @@ export const modelPlansEnUS: Record<string, string> = {
   "settings.plans.resetOptions": "Speed unavailable, reset options",
   "settings.plans.title": "Model plans",
   "settings.plans.rules": "Role model rules",
-  "settings.plans.rulePriority": "The global default plan overrides this role",
-  "settings.plans.ruleOverrideBadge": "Default plan: {rule}",
   "settings.plans.original": "Follow plan default",
   "settings.plans.specific": "Specific model",
   "settings.plans.priority":
@@ -117,9 +110,6 @@ export const modelPlansEnUS: Record<string, string> = {
   "settings.plans.global": "Follow global",
   "settings.plans.parent": "Inherit main session",
   "settings.plans.follow": "Follow plan",
-  "settings.plans.role": "Preview role",
-  "settings.plans.roleExceptionDescription":
-    "Preview a role or open Manage plans to change its model.",
   "settings.plans.level": "Inherit reasoning level",
   "settings.plans.new": "New plan",
   "settings.plans.createTitle": "New model plan",
