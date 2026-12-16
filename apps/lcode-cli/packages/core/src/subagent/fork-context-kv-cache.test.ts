@@ -527,7 +527,7 @@ test("live delegation policy switches across turns and tester file limits surviv
         enabled: true,
         profiles,
         outputRootDir: join(root, ".agents-out"),
-        readLiveRoleRoster: async () => ({ profiles, autoRoleDelegation }),
+        readLiveRoleRoster: async () => ({ profiles, autoRoleDelegation, teamRestricted: true }),
       },
     },
     {
@@ -581,6 +581,9 @@ test("live delegation policy switches across turns and tester file limits surviv
     },
   );
   await runtime.executeTurn("Use tester to verify.");
+  assert.doesNotMatch(JSON.stringify(requests[0]?.tools), /tester: QA/u);
+  assert.throws(() => runtime.getSubagentProfiles("backend"), /unavailable/u);
+  assert.ok(runtime.getSubagentProfiles("tester").some((role) => role.name === "tester"));
   autoRoleDelegation = false;
   await runtime.executeTurn("@tester Verify again.");
   autoRoleDelegation = true;

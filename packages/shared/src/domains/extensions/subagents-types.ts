@@ -79,7 +79,21 @@ export type AgentColor =
   | "pink"
   | "cyan";
 
-export type SubagentsListMode = "allRuntimeScopes" | "settingsUserOnly";
+export type SubagentsListMode = "allRuntimeScopes" | "settingsUserOnly" | "teamManagement";
+
+export interface RoleTeam {
+  id: string;
+  name: string;
+  roles: string[];
+}
+export interface RoleTeamState {
+  roleTeams: RoleTeam[];
+  projectRoleTeams: Record<string, string[]>;
+}
+export type RoleTeamMutation =
+  | { type: "save"; id?: string; name: string; roles: string[] }
+  | { type: "delete"; id: string }
+  | { type: "select"; workspacePath: string; workspaceIdentity?: string; teamIds: string[] };
 
 export interface AgentSummary {
   id: string;
@@ -121,6 +135,8 @@ export interface AgentsCapability {
 }
 
 export interface AgentsListResult {
+  roleTeams?: RoleTeam[];
+  selectedTeamIds?: string[];
   agents: AgentSummary[];
   userAgents: AgentSummary[];
   pluginAgents: AgentSummary[];

@@ -16,6 +16,7 @@ import {
 import { resolvePluginRuntimeFeatures } from "./plugin-runtime-features.js";
 import { resolveAppRuntimeConfig } from "./runtime-config.js";
 import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
+import { teamAllowsRole } from "@lcode/shared/specialist-role-presets";
 import { loadPluginAgentProfiles, loadLCodeAgentProfiles } from "../subagents.js";
 import { resolveStartupPlugins } from "./startup-marks.js";
 import type { AppStartupContext } from "./app-startup-context.js";
@@ -77,7 +78,11 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
     cliStorageRoot,
     resolveLCodeRuntimeEnv(options.env ?? process.env) === "development",
   );
+  const workspaceIdentity =
+    options.runtimeConfig?.workspaceIdentity?.trim() ||
+    options.runtimeConfig?.memory?.workspaceIdentity;
   const lcodeSubagentProfileOutcome = await loadLCodeAgentProfiles({
+    workspaceIdentity,
     logger,
     storageRoot,
     workingDirectory,
@@ -113,7 +118,9 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
   const pluginSubagentProfiles = loadPluginAgentProfiles({
     logger,
     plugins: pluginOutcome.plugins,
-    reservedProfileNames: lcodeSubagentProfiles.map((profile) => profile.name),
+    reservedProfileNames: lcodeSubagentProfileOutcome.reservedNames,
+    teamRoles: lcodeSubagentProfileOutcome.teamRoles,
+    disabledAgentIds: lcodeSubagentProfileOutcome.disabledAgentIds,
     modelSelectionOverrides: lcodeSubagentProfileOutcome.pluginAgentModelSelectionOverrides,
   }).profiles;
   const pluginRuntimeFeatures = resolvePluginRuntimeFeatures(pluginOutcome);
@@ -128,17 +135,23 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       logger,
       storageRoot,
       workingDirectory,
+      workspaceIdentity,
       skipMigration: true,
     });
     const latestPluginProfiles = loadPluginAgentProfiles({
       logger,
       plugins: pluginOutcome.plugins,
-      reservedProfileNames: latestLCode.profiles.map((profile) => profile.name),
+      reservedProfileNames: latestLCode.reservedNames,
+      teamRoles: latestLCode.teamRoles,
+      disabledAgentIds: latestLCode.disabledAgentIds,
       modelSelectionOverrides: latestLCode.pluginAgentModelSelectionOverrides,
     }).profiles;
     return {
+      teamRestricted: latestLCode.teamRoles !== undefined,
       profiles: [
-        ...(options.runtimeConfig?.subagents?.profiles ?? []),
+        ...(options.runtimeConfig?.subagents?.profiles ?? []).filter((profile) =>
+          teamAllowsRole(latestLCode.teamRoles, profile.name),
+        ),
         ...latestLCode.profiles,
         ...latestPluginProfiles,
       ],
@@ -180,9 +193,10 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       readLiveRoleRoster,
       subagentOutputRootDir: join(cliStorageRoot, "agents"),
       subagentProfiles,
+      teamRoles: lcodeSubagentProfileOutcome.teamRoles,
       storageRoot,
       workingDirectory,
-      workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
+      workspaceIdentity,
     },
   );
   // 收集启用插件分发的只读内置工作流模板目录（如 lemon-workflow-plugin/templates），供 ListSavedWorkflows 发现。

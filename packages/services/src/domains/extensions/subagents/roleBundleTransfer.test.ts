@@ -227,3 +227,42 @@ test("SubagentsService provides 10 built-in enhanced specialist roles, model ove
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("projects share editable teams with union, disabled roles and deleted references", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "teams-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const project = { workspacePath: homeDir, workspaceIdentity: "host-a" };
+  const initial = await service.list(project);
+  assert.deepEqual(
+    new Set(initial.roleTeams?.flatMap((team) => team.roles)),
+    new Set(SPECIALIST_ROLE_PRESETS.map((role) => role.name)),
+  );
+  await service.mutateRoleTeam({
+    type: "select",
+    ...project,
+    teamIds: ["frontend", "backend", "frontend"],
+  });
+  const selected = await service.list(project);
+  assert.equal(selected.agents.length, 8);
+  assert.deepEqual(selected.selectedTeamIds, ["frontend", "backend"]);
+  assert.equal((await service.list({ ...project, workspaceIdentity: "host-b" })).agents.length, 12);
+  assert.equal((await service.list({ ...project, mode: "teamManagement" })).agents.length, 12);
+  await service.setEnabled({
+    agentId: selected.agents.find((a) => a.name === "tester")!.id,
+    enabled: false,
+  });
+  assert.equal((await service.list(project)).agents.filter((a) => a.enabled).length, 7);
+  await service.mutateRoleTeam({ type: "save", id: "backend", name: "API", roles: ["backend"] });
+  assert.equal((await service.list(project)).agents.length, 7);
+  for (const id of ["backend", "frontend"]) await service.mutateRoleTeam({ type: "delete", id });
+  const missing = await service.list(project);
+  assert.equal(missing.agents.length, 2);
+  assert.equal(missing.selectedTeamIds?.length, 2);
+  await service.mutateRoleTeam({ type: "select", ...project, teamIds: [] });
+  assert.equal((await service.list(project)).agents.length, 12);
+  await service.mutateRoleTeam({ type: "save", name: "QA", roles: ["Tester", "tester"] });
+  assert.deepEqual((await service.list(project)).roleTeams?.find((t) => t.name === "QA")?.roles, [
+    "tester",
+  ]);
+});

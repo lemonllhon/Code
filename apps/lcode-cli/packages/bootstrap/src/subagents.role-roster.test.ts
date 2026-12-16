@@ -167,3 +167,31 @@ test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects ove
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test("project teams scope fresh and hot-loaded profiles by workspace identity", async (t) => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "team-profiles-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  await mkdir(join(storageRoot, "v2"));
+  const input = {
+    workingDirectory: storageRoot,
+    storageRoot,
+    workspaceIdentity: "host-a",
+    skipMigration: true,
+  };
+  const save = (ids: string[]) =>
+    writeFile(
+      join(storageRoot, "v2", "agents-state.json"),
+      JSON.stringify({ projectRoleTeams: { "host-a": ids } }),
+    );
+  await save(["frontend", "backend"]);
+  const loaded = await loadLCodeAgentProfiles(input);
+  assert.equal(loaded.profiles.length, 6);
+  assert.equal(
+    (await loadLCodeAgentProfiles({ ...input, workspaceIdentity: "host-b" })).profiles.length,
+    10,
+  );
+  await writeFile(join(storageRoot, "v2", "agents-state.json"), "{invalid");
+  assert.equal((await loadLCodeAgentProfiles(input)).profiles.length, 0);
+  await save(["missing"]);
+  assert.equal((await loadLCodeAgentProfiles(input)).profiles.length, 0);
+});

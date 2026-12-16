@@ -15,6 +15,7 @@ const ROUTING_HINTS = new Map([
 ]);
 
 export interface LiveRoleRosterSnapshot {
+  teamRestricted?: boolean;
   profiles: readonly AgentProfile[];
   autoRoleDelegation: boolean;
   builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
@@ -39,9 +40,9 @@ export function buildRoleTeamRosterOverlay(input: {
     if (!key) continue;
     deduped.set(key, profile);
   }
-  const specialists = [...deduped.values()]
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .slice(0, MAX_ROSTER_ROLES);
+  const specialists = [...deduped.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
 
   if (!input.autoRoleDelegation || specialists.length === 0) {
     const names = specialists.map((profile) => profile.name).join(", ");
@@ -52,8 +53,9 @@ export function buildRoleTeamRosterOverlay(input: {
     ].join("\n");
   }
 
-  const rows = specialists.map((profile) => {
+  const rows = specialists.map((profile, index) => {
     const badge = isStrictReadOnlyRole(profile) ? " [read-only]" : "";
+    if (index >= MAX_ROSTER_ROLES) return `- ${profile.name}${badge}`;
     // 仅给当前启用的内置角色补充路由，避免禁用或同名覆写后仍推荐旧职责。
     const hint = profile.source === "built-in" ? ROUTING_HINTS.get(profile.name) : undefined;
     const description = formatCompactDescription(profile.description);

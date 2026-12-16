@@ -2,24 +2,29 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   modelSelectionSchema,
+  type RoleTeamState,
   parsePluginSubagentModelSelectionOverrides,
   parseWorkflowRoleModelSelectionOverrides,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
-import { ALL_BUILT_IN_SUBAGENT_NAMES } from "@lcode/shared/specialist-role-presets";
+import {
+  ALL_BUILT_IN_SUBAGENT_NAMES,
+  normalizeRoleTeamState,
+} from "@lcode/shared/specialist-role-presets";
 import { migrateSubagentStateFile, withFileLock } from "@lcode/shared/node";
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import { resolveSubagentStateFile, type SubagentStorageOptions } from "./subagentStorage.js";
 
-export interface AgentsStateFile {
+export interface AgentsStateFile extends RoleTeamState {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
   /** 多专业角色自动分工开关；旧文件缺省时按 true 处理。 */
   autoRoleDelegation: boolean;
   disabledAgentIds: string[];
+  unavailable?: boolean;
   // 仅供旧版本回滚保留；新版存在选择字段后，禁止再从这两个字段恢复覆盖。
   builtInModelOverrides?: unknown;
   builtInThoughtLevelOverrides?: unknown;
@@ -43,6 +48,7 @@ function normalizeBuiltInSelectionOverrides(
 
 function emptyAgentsState(): AgentsStateFile {
   return {
+    ...normalizeRoleTeamState({}),
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
     workflowRoleModelSelectionOverrides: {},
@@ -58,7 +64,8 @@ function parseAgentsStateJson(raw: string): AgentsStateFile {
   }
   const selections = normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides);
   return {
-    ...(parsed as Record<string, unknown>),
+    ...parsed,
+    ...normalizeRoleTeamState(parsed),
     builtInModelSelectionOverrides: selections,
     pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
       parsed.pluginAgentModelSelectionOverrides,
@@ -93,7 +100,7 @@ async function readAgentsStateAtPath(
     if (options.failClosed) {
       throw error;
     }
-    return emptyAgentsState();
+    return { ...emptyAgentsState(), unavailable: true };
   }
 }
 

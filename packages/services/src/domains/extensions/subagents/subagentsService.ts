@@ -1,3 +1,4 @@
+import { applyRuntimePrecedence, projectRoleTeams, updateRoleTeam } from "./roleTeams.js";
 /* eslint-disable max-lines */
 import { access, lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
@@ -5,6 +6,7 @@ import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import {
   WORKFLOW_ACTOR_ROLES,
   createAgentStateId,
+  type RoleTeamMutation,
   createPluginAgentStateId,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
@@ -258,28 +260,6 @@ function resolveCapabilities(options?: SubagentsServiceOptions): AgentsCapabilit
     return { userScopeAvailable: true };
   }
   return { userScopeAvailable: false, userScopeReason: "desktop_only" };
-}
-
-function attachEnabledState(agents: AgentSummary[], state: AgentsStateFile): AgentSummary[] {
-  const disabledSet = new Set(state.disabledAgentIds);
-  return agents.map((agent) => ({
-    ...agent,
-    enabled:
-      agent.scope === "user" ||
-      agent.scope === "workspace" ||
-      (agent.scope === "built-in" && isBuiltInSpecialistRoleName(agent.name))
-        ? !disabledSet.has(agent.id)
-        : true,
-  }));
-}
-
-function applyRuntimePrecedence(agents: AgentSummary[]): AgentSummary[] {
-  // 与 CLI bootstrap/src/subagents.ts 保持一致，按小写角色名去重避免混合大小写覆写造成 UI/CLI 分裂。
-  const byName = new Map<string, AgentSummary>();
-  for (const agent of agents) {
-    byName.set(agent.name.trim().toLowerCase(), agent);
-  }
-  return [...byName.values()];
 }
 
 async function discoverPluginAgents(params: {
@@ -576,7 +556,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
       const fileAgents = await discoverFileAgents({
         diagnostics,
         includeUserAgents: capability.userScopeAvailable,
-        includeWorkspaceAgents: mode === "allRuntimeScopes",
+        includeWorkspaceAgents: mode !== "settingsUserOnly",
         storageOptions,
         workspacePath: params.workspacePath,
       });
@@ -611,17 +591,22 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
               ...sortedWorkspaceAgents,
               ...pluginAgentDiscovery.runtimeAgents,
             ]);
-      const agents = attachEnabledState(discoveredAgents, state);
-
       return {
-        agents,
-        userAgents: agents.filter((agent) => agent.source === "user"),
-        pluginAgents: attachEnabledState(pluginAgentDiscovery.profiles, state),
+        ...projectRoleTeams(
+          state,
+          { ...params, mode },
+          discoveredAgents,
+          pluginAgentDiscovery.profiles,
+        ),
         workflowRoleModelOverrides: state.workflowRoleModelSelectionOverrides,
         autoRoleDelegation: state.autoRoleDelegation,
         capability,
         diagnostics,
       };
+    },
+
+    async mutateRoleTeam(params: RoleTeamMutation) {
+      await mutateState((state) => updateRoleTeam(state, params));
     },
 
     async setEnabled(params: { agentId: string; enabled: boolean }): Promise<void> {

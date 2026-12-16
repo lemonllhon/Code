@@ -45,6 +45,8 @@ import {
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
+import { RoleTeamManager } from "./RoleTeamManager.js";
+import type { RoleTeam } from "@lcode/shared";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -1032,6 +1034,11 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     );
   }, [tabs]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [teamData, setTeamData] = useState<{
+    path: string;
+    teams: RoleTeam[];
+    selected: string[];
+  }>();
   const [workflowRoleOverrides, setWorkflowRoleOverrides] =
     useState<WorkflowRoleModelSelectionOverrides>({});
   const [autoRoleDelegation, setAutoRoleDelegation] = useState(true);
@@ -1078,13 +1085,22 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           workspacePath: targetWorkspacePath ?? "",
           workspaceIdentity: targetWorkspaceIdentity,
           provider: LCODE_AGENT_PROVIDER,
-          mode: activeScope === "user" ? "settingsUserOnly" : "allRuntimeScopes",
+          mode: activeScope === "user" ? "settingsUserOnly" : "teamManagement",
         });
         if (requestId !== latestRequestIdRef.current) {
           return;
         }
         // 插件 agent 是运行时 profile 的只读投影；设置页展示它们，但仍不展示工作区级编辑入口。
         setAgents(projectSettingsSubagents(result));
+        setTeamData(
+          result.roleTeams
+            ? {
+                path: targetWorkspacePath,
+                teams: result.roleTeams,
+                selected: result.selectedTeamIds ?? [],
+              }
+            : undefined,
+        );
         setWorkflowRoleOverrides(result.workflowRoleModelOverrides ?? {});
         setAutoRoleDelegation(result.autoRoleDelegation !== false);
         setCapability(result.capability);
@@ -1140,6 +1156,11 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const refresh = useCallback(async () => {
     await loadAgents(false);
   }, [loadAgents]);
+
+  const currentRefresh = useRef(refresh);
+  useEffect(() => {
+    currentRefresh.current = refresh;
+  }, [refresh]);
 
   const refreshMentionStore = useCallback(
     async (forceHostWide = false) => {
@@ -1632,6 +1653,20 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
               }}
             />
           ) : null}
+          {!query.trim() && teamData?.path === targetWorkspacePath && (
+            <RoleTeamManager
+              key={targetWorkspacePath}
+              workspacePath={targetWorkspacePath}
+              agents={agents}
+              teams={teamData.teams}
+              selected={teamData.selected}
+              onChange={async (params) => {
+                await subagentsService.mutateRoleTeam(params);
+                // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
+                await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
+              }}
+            />
+          )}
           <SubagentsCategoryView
             activeScope={activeScope}
             query={query}

@@ -343,3 +343,9 @@ const PRESET_BY_NAME = new Map<string, SpecialistRolePreset>(
 export function findSpecialistRolePreset(name: string): SpecialistRolePreset | undefined {
   return PRESET_BY_NAME.get(name.trim().toLowerCase());
 }
+
+export { defaultRoleTeams, normalizeRoleTeamState, resolveTeamRoles } from "./role-team-state.js";
+
+export function teamAllowsRole(roles: ReadonlySet<string> | undefined, name: string): boolean {
+  return !roles || isCoreBuiltInSubagentName(name) || roles.has(name.trim().toLowerCase());
+}

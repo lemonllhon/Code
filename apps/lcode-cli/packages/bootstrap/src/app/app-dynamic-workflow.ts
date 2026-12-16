@@ -129,7 +129,7 @@ export function createAppDynamicWorkflowPort(
             const actorPolicy = resolveWorkflowActorRuntimePolicy({
               actorId: "policy-probe",
               persona,
-              profiles: parentRuntime.getSubagentProfiles(),
+              profiles: parentRuntime.getSubagentProfiles(persona.profile),
               builtInModelSelectionOverrides: builtInOverrides,
               mandatoryDisallowedTools: ACTOR_DISALLOWED_TOOLS,
               workingDirectory,
@@ -171,7 +171,7 @@ export function createAppDynamicWorkflowPort(
             const actorPolicy = resolveWorkflowActorRuntimePolicy({
               actorId: actorSessionId,
               persona,
-              profiles: parentRuntime.getSubagentProfiles(),
+              profiles: parentRuntime.getSubagentProfiles(persona.profile),
               builtInModelSelectionOverrides:
                 liveOverrides?.builtInModelSelectionOverrides ??
                 parentRuntime.getBuiltInSubagentModelOverrides(),

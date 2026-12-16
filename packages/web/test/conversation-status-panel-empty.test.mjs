@@ -307,3 +307,45 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
     });
   }
 });
+
+test(
+  "project team picker combines overlapping teams and restores global roles",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?teams&english`,
+        );
+        const roles = page.getByTestId("effective-roles");
+        await roles.waitFor();
+        assert.match(await roles.innerText(), /\(10\)/u);
+        for (const name of ["frontend", "backend"])
+          await page.getByTestId("select-team-" + name).click();
+        assert.match(await roles.innerText(), /\(6\)/u);
+        await page.getByRole("button", { name: "Use global roles" }).click();
+        assert.match(await roles.innerText(), /\(10\)/u);
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?teams&manage&english`,
+        );
+        const manager = page.getByTestId("role-teams");
+        await manager.locator("summary").click();
+        await manager.getByRole("button", { name: "Create team" }).click();
+        await manager.getByRole("textbox").fill("Test group");
+        await manager.getByRole("checkbox").first().click();
+        await manager.getByRole("button", { name: "Save" }).click();
+        await manager.getByText("Test group", { exact: false }).first().waitFor();
+        await manager.getByRole("button", { name: "Delete", exact: true }).last().click();
+        await manager.getByRole("button", { name: "Confirm deletion" }).click();
+        await manager
+          .getByText("Test group", { exact: false })
+          .first()
+          .waitFor({ state: "hidden" });
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);

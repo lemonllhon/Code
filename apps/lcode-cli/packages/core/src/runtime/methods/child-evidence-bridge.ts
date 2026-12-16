@@ -9,14 +9,29 @@ import {
   type BuiltInSubagentModelSelectionOverrides,
 } from "../../subagent/profile.js";
 import { extractSubagentObservedFiles } from "../../subagent/evidence-summary.js";
-import { buildWorkflowSeedEvidenceFromRuntime } from "../../subagent/child-runtime-kernel.js";
+import {
+  buildWorkflowSeedEvidenceFromRuntime,
+  findRegisteredAgentProfile,
+} from "../../subagent/child-runtime-kernel.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 
 /** 返回当前会话可用的全部已注册 AgentProfile（内置 Explore / general-purpose + 配置/插件定义）。 */
-export function getSubagentProfiles(this: AgentRuntimeInternal): AgentProfile[] {
-  return normalizeAgentProfiles(this.config.subagents?.profiles ?? [], {
+export function getSubagentProfiles(
+  this: AgentRuntimeInternal,
+  requiredProfile?: string,
+): AgentProfile[] {
+  const profiles = normalizeAgentProfiles(this.config.subagents?.profiles ?? [], {
     builtInModelSelectionOverrides: this.config.subagents?.builtInModelSelectionOverrides,
   });
+  // 工作流的未知 profile 默认降级会绕开项目名单，限制项目须在模型解析和启动前拒绝。
+  if (
+    this.config.subagents?.teamRestricted &&
+    requiredProfile?.trim() &&
+    !findRegisteredAgentProfile(requiredProfile, profiles)
+  ) {
+    throw new Error("Agent profile unavailable in the selected project teams: " + requiredProfile);
+  }
+  return profiles;
 }
 
 /** 返回内置子代理模型覆盖表（供工作流 actor profile 解析共享）。 */

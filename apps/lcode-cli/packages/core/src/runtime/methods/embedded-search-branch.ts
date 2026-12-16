@@ -51,7 +51,10 @@ export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): v
     // silentDuplicateWarnings 还把告警吞掉，所以全程无声）。推导因此必须与 runtime-tools.ts
     // 共用同一个 helper，不能在这里重写一遍判断。
     includeDynamicWorkflow: resolveRuntimeDynamicWorkflowToolsIncluded(runtime.config),
-    agentProfiles: runtime.config.subagents?.profiles,
+    // 热读时专业角色由每轮清单提供，避免工具描述保留启动时的旧团队。
+    agentProfiles: runtime.config.subagents?.readLiveRoleRoster
+      ? undefined
+      : runtime.config.subagents?.profiles,
     allowedTools: resolveBuiltInToolAllowlist(runtime.config),
     disallowedTools: resolveRuntimeDisallowedTools(runtime.config),
     silentDuplicateWarnings: true,

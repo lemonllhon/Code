@@ -15,6 +15,11 @@ import {
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 
+import {
+  BUILT_IN_SPECIALIST_ROLE_NAMES,
+  resolveTeamRoles,
+  teamAllowsRole,
+} from "@lcode/shared/specialist-role-presets";
 import { createBuiltInSpecialistProfiles } from "./built-in-specialists.js";
 import { readAgentState, readLatestSubagentModelOverrides } from "./subagents-state.js";
 
@@ -24,11 +29,15 @@ interface LoadLCodeAgentProfilesInput {
   logger?: Logger;
   storageRoot: string;
   workingDirectory: string;
+  workspaceIdentity?: string;
   /** 热读路径跳过磁盘迁移检查，避免每轮重复扫描旧格式文件。 */
   skipMigration?: boolean;
 }
 
 interface LoadLCodeAgentProfilesResult {
+  teamRoles?: ReadonlySet<string>;
+  reservedNames?: string[];
+  disabledAgentIds?: ReadonlySet<string>;
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
@@ -40,6 +49,8 @@ interface LoadLCodeAgentProfilesResult {
 interface LoadPluginAgentProfilesInput {
   logger?: Logger;
   plugins: readonly PluginMetadata[];
+  teamRoles?: ReadonlySet<string>;
+  disabledAgentIds?: ReadonlySet<string>;
   reservedProfileNames?: Iterable<string>;
   /** 来自已完成存储迁移的启动快照；不在插件 loader 另读磁盘或查询账号。 */
   modelSelectionOverrides?: PluginSubagentModelSelectionOverrides;
@@ -78,7 +89,11 @@ export async function loadLCodeAgentProfiles(
     { path: join(input.workingDirectory, ".lcode", "agents"), source: "project" as const },
   ];
   const agentState = readAgentState(input.storageRoot);
+  const teamRoles = agentState.unavailable
+    ? new Set<string>()
+    : resolveTeamRoles(agentState, input.workingDirectory, input.workspaceIdentity);
   const profilesByName = createBuiltInSpecialistProfiles(agentState);
+  const reservedNames = new Set<string>(BUILT_IN_SPECIALIST_ROLE_NAMES);
 
   for (const root of roots) {
     for (const filePath of listMarkdownFiles(root.path)) {
@@ -117,6 +132,7 @@ export async function loadLCodeAgentProfiles(
       if (result.profile) {
         const profile = sanitizeProjectAgentProfile(result.profile);
         const key = profile.name.trim().toLowerCase();
+        reservedNames.add(key);
         if (isDisabledUserProfile(profile, agentState.disabledAgentIds)) {
           // 若用户在设置页显式禁用了同名用户/项目自定义角色，同时移除同名的内置回退项，避免“禁用反而回退内置生效”。
           profilesByName.delete(key);
@@ -126,7 +142,9 @@ export async function loadLCodeAgentProfiles(
       }
     }
   }
-  const profiles = [...profilesByName.values()];
+  const profiles = [...profilesByName.values()].filter((profile) =>
+    teamAllowsRole(teamRoles, profile.name),
+  );
 
   input.logger?.debug("Agent profiles loaded", {
     diagnosticCount: diagnostics.length,
@@ -135,6 +153,9 @@ export async function loadLCodeAgentProfiles(
   });
 
   return {
+    teamRoles,
+    reservedNames: [...reservedNames],
+    disabledAgentIds: agentState.disabledAgentIds,
     builtInModelSelectionOverrides: agentState.builtInModelSelectionOverrides,
     pluginAgentModelSelectionOverrides: agentState.pluginAgentModelSelectionOverrides,
     workflowRoleModelSelectionOverrides: agentState.workflowRoleModelSelectionOverrides,
@@ -191,6 +212,12 @@ export function loadPluginAgentProfiles(
       ...namespacePluginAgentProfile(parsed),
       ...(override ? { modelSelection: override } : {}),
     };
+    // 插件别名和限定名共享团队资格，避免未选角色以裸名重新出现。
+    if (
+      !teamAllowsRole(input.teamRoles, canonical.name) ||
+      input.disabledAgentIds?.has(createPluginAgentStateId(parsed.plugin.id, parsed.bareName))
+    )
+      continue;
     profiles.push(canonical);
 
     const bareName = parsed.bareName.trim();

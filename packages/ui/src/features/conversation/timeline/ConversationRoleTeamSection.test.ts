@@ -198,6 +198,7 @@ test("useSubagentsContextStore isolates host buckets on setAutoRoleDelegation ro
         capability: { userScopeAvailable: true },
       };
     },
+    async mutateRoleTeam() {},
     async setEnabled() {},
     async setBuiltInModelOverride() {},
     async setPluginAgentModelOverride() {},

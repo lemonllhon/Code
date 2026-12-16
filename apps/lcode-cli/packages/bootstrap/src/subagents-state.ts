@@ -2,15 +2,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   modelSelectionSchema,
+  type RoleTeamState,
   parsePluginSubagentModelSelectionOverrides,
   parseWorkflowRoleModelSelectionOverrides,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
   type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
-import { ALL_BUILT_IN_SUBAGENT_NAMES } from "@lcode/shared/specialist-role-presets";
+import {
+  ALL_BUILT_IN_SUBAGENT_NAMES,
+  normalizeRoleTeamState,
+} from "@lcode/shared/specialist-role-presets";
 
-export interface AgentStateSnapshot {
+export interface AgentStateSnapshot extends RoleTeamState {
+  unavailable?: boolean;
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
@@ -40,6 +45,7 @@ function readAgentStateStrict(storageRoot: string): AgentStateSnapshot {
   );
   if (!isRecord(parsed)) throw new Error("Invalid agents-state.json root value");
   return {
+    ...normalizeRoleTeamState(parsed),
     pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
       parsed.pluginAgentModelSelectionOverrides,
     ),
@@ -64,8 +70,11 @@ function readAgentStateStrict(storageRoot: string): AgentStateSnapshot {
 export function readAgentState(storageRoot: string): AgentStateSnapshot {
   try {
     return readAgentStateStrict(storageRoot);
-  } catch {
+  } catch (error) {
     return {
+      // 损坏或临时无法读取时不能把已限制的项目重新放开。
+      unavailable: (error as NodeJS.ErrnoException).code !== "ENOENT",
+      ...normalizeRoleTeamState({}),
       builtInModelSelectionOverrides: {},
       pluginAgentModelSelectionOverrides: {},
       workflowRoleModelSelectionOverrides: {},

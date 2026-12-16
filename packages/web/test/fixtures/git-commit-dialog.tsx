@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import { RoleTeamManager } from "@/features/settings/plugins-mcp/RoleTeamManager.js";
+import { defaultRoleTeams, SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type {
@@ -927,6 +929,34 @@ function FixtureApp() {
     </div>
   );
 }
+function TeamsFixture() {
+  const [teams, setTeams] = useState(defaultRoleTeams);
+  const [selected, setSelected] = useState<string[]>([]);
+  const agents = SPECIALIST_ROLE_PRESETS.map(({ name, description }) => ({
+    id: name,
+    name,
+    description,
+    systemPrompt: "",
+    path: name,
+    scope: "built-in" as const,
+    source: "built-in" as const,
+    enabled: true,
+  }));
+  return (
+    <RoleTeamManager
+      workspacePath={new URLSearchParams(location.search).has("manage") ? "" : "/repo"}
+      teams={teams}
+      agents={agents}
+      selected={selected}
+      onChange={async (params) => {
+        if (params.type === "select") setSelected(params.teamIds);
+        if (params.type === "save")
+          setTeams([...teams, { name: params.name, id: "new-team", roles: params.roles }]);
+        if (params.type === "delete") setTeams(teams.filter((team) => team.id !== params.id));
+      }}
+    />
+  );
+}
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ServiceProvider services={services}>
@@ -939,7 +969,11 @@ createRoot(document.getElementById("root")!).render(
               <V4ConversationContext.Provider value={conversation}>
                 <StoreProvider broadcastService={fixtureBroadcast}>
                   <DiffsWorkerPoolProvider>
-                    <FixtureApp />
+                    {new URLSearchParams(location.search).has("teams") ? (
+                      <TeamsFixture />
+                    ) : (
+                      <FixtureApp />
+                    )}
                   </DiffsWorkerPoolProvider>
                 </StoreProvider>
               </V4ConversationContext.Provider>

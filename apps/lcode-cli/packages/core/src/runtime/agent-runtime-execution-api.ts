@@ -82,7 +82,7 @@ export interface AgentRuntimeExecutionApi {
     input: DynamicWorkflowRunProgressPayload & { traceContext?: TraceContext },
   ): Promise<void>;
   /** 返回当前会话可用的已注册 AgentProfile 列表（含内置 Explore / general-purpose）。 */
-  getSubagentProfiles(): AgentProfile[];
+  getSubagentProfiles(requiredProfile?: string): AgentProfile[];
   /** 返回内置子代理模型覆盖配置。 */
   getBuiltInSubagentModelOverrides(): BuiltInSubagentModelSelectionOverrides | undefined;
   /** 返回工作流职责角色全局默认模型覆盖配置。 */

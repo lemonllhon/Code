@@ -1,3 +1,4 @@
+import { teamAllowsRole } from "@lcode/shared/specialist-role-presets";
 import type { ConfigResult } from "@lcode/adapters/config";
 import {
   resolveInitialModelSelection,
@@ -42,6 +43,7 @@ export function resolveAppRuntimeConfig(input: {
   builtInSubagentModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
   workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   autoRoleDelegation?: boolean;
+  teamRoles?: ReadonlySet<string>;
   readLiveRoleRoster?: NonNullable<AgentRuntimeConfig["subagents"]>["readLiveRoleRoster"];
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
   pluginMcpServers?: Record<string, McpServerConfig>;
@@ -208,7 +210,13 @@ export function resolveAppRuntimeConfig(input: {
               options.runtimeConfig?.subagents?.readLiveRoleRoster ?? input.readLiveRoleRoster,
           }
         : {}),
-      profiles: [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
+      teamRestricted: input.teamRoles !== undefined,
+      profiles: [
+        ...(options.runtimeConfig?.subagents?.profiles ?? []).filter((profile) =>
+          teamAllowsRole(input.teamRoles, profile.name),
+        ),
+        ...subagentProfiles,
+      ],
     },
     memory: {
       cliStorageRoot,
