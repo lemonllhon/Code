@@ -1,15 +1,27 @@
-import { useEffect, useState } from "react";
-import { completeNewModelSelection } from "@lcode/provider";
+import { useEffect, useMemo, useState } from "react";
 import type { AgentsListResult } from "@lcode/shared";
+import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
+import { broadcastSubagentsChanged } from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
-import { useModelSelectionServiceView } from "../providers/hooks/useModelSelectionView.js";
-import type { PlanNavigation } from "./usePlanNavigation.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { projectSettingsSubagents } from "../plugins-mcp/subagentOptions.js";
+import { useModelSelectionServiceView } from "../providers/hooks/useModelSelectionView.js";
 import { usePlanLabels } from "./PlanControls.js";
 import { PlanEditor, PlanReturnButton } from "./PlanEditor.js";
+import { buildPlanChoicesFromView, collectLocalSubagentProjects } from "./planModelHelpers.js";
+import type { PlanNavigation } from "./usePlanNavigation.js";
 
 export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
-  const { subagentsService, modelSelectionService } = useBaseWorkspaceServices();
+  const { intl } = useLCodeIntl();
+  const { subagentsService, modelSelectionService, broadcastService } = useBaseWorkspaceServices();
+  const { settings } = useSettings();
+  const tabs = useTabStore((state) => state.tabs);
   const read = useModelSelectionServiceView(modelSelectionService);
   const [catalog, setCatalog] = useState<AgentsListResult>();
   const state = catalog?.modelPlans;
@@ -17,6 +29,7 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
   const mode = workspacePath ? "teamManagement" : "settingsUserOnly";
   const [failed, setFailed] = useState(false);
   const t = usePlanLabels();
+
   useEffect(() => {
     let active = true;
     void subagentsService
@@ -34,40 +47,53 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
       active = false;
     };
   }, [subagentsService, workspacePath, mode]);
-  if (failed || read.state.status === "error" || read.state.status === "unavailable")
+
+  const projectLabels = useMemo(() => {
+    const boundPaths = [
+      ...Object.keys(state?.projects ?? {}),
+      ...(workspacePath ? [workspacePath] : []),
+    ];
+    const projects = collectLocalSubagentProjects({
+      workspaceTabs: tabs.filter(isWorkspaceTab),
+      settings,
+      boundPaths,
+    });
+    return new Map(projects.map((project) => [project.key, project.label]));
+  }, [settings, state?.projects, tabs, workspacePath]);
+
+  const choices = useMemo(() => {
+    if (read.state.status !== "ready") return [];
+    return buildPlanChoicesFromView(
+      read.state.view,
+      intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
+    );
+  }, [intl, read.state]);
+
+  if (failed || read.state.status === "error" || read.state.status === "unavailable") {
     return (
-      <div>
-        <PlanReturnButton navigation={navigation} />
-        <p role="alert">{t("error")}</p>
+      <div className="space-y-4">
+        <SettingsNotice
+          tone="destructive"
+          role="alert"
+          action={<PlanReturnButton navigation={navigation} />}
+        >
+          {t("error")}
+        </SettingsNotice>
       </div>
     );
-  if (!catalog || !state || read.state.status !== "ready")
+  }
+
+  if (!catalog || !state || read.state.status !== "ready") {
     return (
-      <div>
-        <PlanReturnButton navigation={navigation} />
-        <p>{t("loading")}</p>
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <PlanReturnButton navigation={navigation} />
+        </div>
+        <SettingsEmptyState role="status" description={t("loading")} />
       </div>
     );
-  const view = read.state.view;
-  const choices = view.providers.flatMap((provider) =>
-    provider.models.flatMap((model) => {
-      const selection = completeNewModelSelection(view, {
-        providerId: provider.providerId,
-        modelId: model.modelId,
-      });
-      const specs = model.config.optionSpecs;
-      return selection
-        ? [
-            {
-              selection,
-              label: `${provider.providerName} / ${model.modelId}`,
-              reasoningLevel: specs.reasoningLevel.values,
-              speed: specs.speed?.values ?? [],
-            },
-          ]
-        : [];
-    }),
-  );
+  }
+
   return (
     <PlanEditor
       navigation={navigation}
@@ -75,11 +101,14 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
       choices={choices}
       agents={projectSettingsSubagents(catalog)}
       teams={catalog.roleTeams ?? []}
+      projectLabels={projectLabels}
       onChange={async (action) => {
         await subagentsService.mutateModelPlan(action);
         const result = await subagentsService.list({ workspacePath, mode });
         if (!result.modelPlans) throw new Error("Missing model plans");
         setCatalog(result);
+        // 同步广播跨窗口刷新，避免其他窗口设置页保留旧方案或旧绑定。
+        broadcastSubagentsChanged(broadcastService, undefined);
       }}
     />
   );

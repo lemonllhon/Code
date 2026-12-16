@@ -2,74 +2,135 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
-test("model plans can be created and assigned to a project", { timeout: 120000 }, async (t) => {
-  const { browser, port } = await startWorkflowProgressBrowser(t);
-  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
-  try {
-    await page.goto(`http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?plans&english`);
-    const button = (name) => page.getByRole("button", { name, exact: true });
-    const manage = button("Manage plans");
-    const back = button("Back to subagents");
-    const role = page.getByLabel("Role model exceptions");
-    const project = page.getByLabel("Project model plan");
-    const remove = button("Delete");
-    await button("Go to subagents").click();
-    await role.selectOption("tester");
-    await manage.click();
-    await button("New plan").click();
-    await page.getByLabel("Plan name").fill("Mobile");
-    await page.getByLabel("Deep", { exact: true }).selectOption({ index: 2 });
-    await button("Save").click();
-    await page.getByLabel("Global default").selectOption("new");
-    await back.click();
-    assert.equal(await role.inputValue(), "tester");
-    await page.getByText("Global default · Mobile", { exact: true }).waitFor();
-    await page.getByLabel("Follow plan", { exact: true }).selectOption("parent");
-    await page.getByLabel("Reasoning", { exact: true }).selectOption("high");
-    assert.equal(await page.getByLabel("Reasoning", { exact: true }).inputValue(), "high");
-    await page.getByLabel("Scope").selectOption("p");
-    await project.selectOption({ label: "Mobile" });
-    await page.getByText(/Role model preview/).click();
-    await page.getByTestId("effective-plan-architect").getByText(/large/).waitFor();
-    await page
-      .getByTestId("effective-plan-tester")
-      .getByText(/Inherit main session/)
-      .waitFor();
-    await manage.click();
-    await page.getByText("Current plan", { exact: true }).waitFor();
-    await page.getByLabel("Global default").selectOption("");
-    assert.ok(await remove.isDisabled());
-    await button("Edit").click();
-    assert.equal(await page.getByLabel("Deep", { exact: true }).inputValue(), "2");
-    await page.getByLabel("Plan name").fill("Updated");
-    await page.getByTestId("plan-role-tester").getByRole("combobox").first().selectOption("deep");
-    await button("Save").click();
-    await back.click();
-    assert.equal(await project.inputValue(), "new");
-    assert.equal(await project.locator("option:checked").innerText(), "Updated");
-    await page.getByText(/Role model preview/).click();
-    const tester = page.getByTestId("effective-plan-tester");
-    await tester.getByText(/Deep.*large/).waitFor();
-    assert.match(await tester.innerText(), /Updated/);
-    await project.selectOption("");
-    await manage.click();
-    await page.getByLabel("Global default").selectOption("new");
-    assert.ok(await remove.isDisabled());
-    await back.click();
-    assert.match(await project.locator("option:checked").innerText(), /Updated/);
-    await manage.click();
-    await page.getByLabel("Global default").selectOption("");
-    await remove.click();
-    await button("Confirm deletion").click();
-    await back.click();
-    assert.equal(await project.locator("option").count(), 1);
-  } finally {
-    await page.close();
+async function pickSelectOption(page, trigger, optionMatcher) {
+  await trigger.click();
+  const option = page.getByRole("option", { name: optionMatcher }).first();
+  await option.waitFor({ state: "visible" });
+  await option.click();
+}
+
+async function pickModelOption(page, trigger, modelName, width) {
+  await trigger.click();
+  if (width >= 640) {
+    const providerMenu = page.locator('[data-model-provider-key][role="menuitem"]').first();
+    if ((await providerMenu.count()) > 0 && (await providerMenu.isVisible())) {
+      await providerMenu.hover();
+    }
   }
-});
+  const item = page.getByRole("menuitemradio", { name: modelName }).first();
+  if ((await item.count()) > 0) {
+    await item.waitFor({ state: "visible" });
+    await item.click();
+    return;
+  }
+  await page.getByText(modelName, { exact: true }).last().click();
+}
+
+for (const width of [390, 1280]) {
+  test(
+    `model plans can be created, bound to projects, unbound inline, and edited across tabs (${width}px)`,
+    { timeout: 120000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?plans&english`,
+        );
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const manage = button("Manage plans");
+        const back = button("Back to subagents");
+        const role = page.getByTestId("role-exception-agent-select");
+        const project = page.getByTestId("project-plan-select");
+        const remove = button("Delete");
+
+        await button("Go to subagents").click();
+        await pickSelectOption(page, role, /^Tester/iu);
+        await manage.click();
+        await button("New plan").first().click();
+
+        await page.getByLabel("Plan name").fill("Mobile");
+        await page.getByTestId("plan-preference-quality").click();
+        await pickModelOption(page, page.getByTestId("plan-tier-deep-model"), "large", width);
+        await button("Save").first().click();
+
+        await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Mobile");
+        await back.click();
+        assert.match(await role.innerText(), /^Tester/iu);
+        await page.getByText("Global default · Mobile", { exact: true }).waitFor();
+
+        await pickSelectOption(
+          page,
+          page.getByTestId("role-exception-mode-select"),
+          "Inherit main session",
+        );
+        await pickSelectOption(page, page.getByTestId("role-exception-reasoning-select"), "High");
+        assert.match(
+          await page.getByTestId("role-exception-reasoning-select").innerText(),
+          /High/u,
+        );
+
+        await page.getByLabel("Scope").selectOption("p");
+        await pickSelectOption(page, project, /^Mobile$/u);
+        await page.getByTestId("plan-preview-toggle").click();
+        await page.getByTestId("effective-plan-architect").getByText(/large/u).waitFor();
+        await page
+          .getByTestId("effective-plan-tester")
+          .getByText(/Inherit main session/u)
+          .waitFor();
+
+        await manage.click();
+        await page.getByText("Viewing project: p", { exact: true }).waitFor();
+        await page.getByText("Current plan", { exact: true }).waitFor();
+        await pickSelectOption(
+          page,
+          page.getByTestId("global-default-plan-select"),
+          "Inherit main session",
+        );
+        assert.ok(await remove.isDisabled());
+
+        await button("Edit").click();
+        assert.match(await page.getByTestId("plan-tier-deep-model").innerText(), /large/u);
+        await page.getByLabel("Plan name").fill("Updated");
+        await page.getByTestId("plan-editor-tab-roles").click();
+        await pickSelectOption(page, page.getByTestId("plan-role-tester-strategy"), "Deep");
+        await button("Save").first().click();
+
+        await back.click();
+        assert.match(await project.innerText(), /Updated/u);
+        await page.getByTestId("plan-preview-toggle").click();
+        const tester = page.getByTestId("effective-plan-tester");
+        await tester.getByText(/Deep.*large/u).waitFor();
+        assert.match(await tester.innerText(), /Updated/u);
+
+        // 直接在模型方案卡片中一键解除项目引用，验证关闭项目后仍可正常解绑并删除方案
+        await manage.click();
+        assert.ok(await remove.isDisabled());
+        await page.getByTestId("unbind-project-new-p").click();
+        assert.equal(await remove.isDisabled(), false);
+
+        await pickSelectOption(page, page.getByTestId("global-default-plan-select"), "Updated");
+        assert.ok(await remove.isDisabled());
+        await page.getByTestId("unbind-default-new").click();
+        assert.equal(await remove.isDisabled(), false);
+
+        await remove.click();
+        await button("Confirm deletion").click();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true,
+        );
+        await back.click();
+        assert.match(await project.innerText(), /Follow global/u);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+}
 
 test(
-  "plan role rules support batch tiers, individual models and independent copies",
+  "plan role rules tab supports batch tiers, individual models and independent copies",
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -79,44 +140,104 @@ test(
         `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?plans&english`,
       );
       const button = (name) => page.getByRole("button", { name, exact: true });
-      const row = (id) => page.getByTestId("plan-role-" + id);
-      const strategy = (id) => row(id).getByRole("combobox").first();
-      await button("New plan").click();
+      const strategy = (id) => page.getByTestId(`plan-role-${id}-strategy`);
+
+      await button("New plan").first().click();
       await page.getByLabel("Plan name").fill("Original");
-      await page.getByLabel("Filter by team").selectOption("pair");
+      await page.getByTestId("plan-editor-tab-roles").click();
+
+      await pickSelectOption(page, page.getByTestId("plan-roles-team-filter"), "Pair");
       await page.getByRole("checkbox", { name: "Select all visible" }).click();
-      await page.getByLabel("Batch strategy").selectOption("deep");
+      await pickSelectOption(page, page.getByTestId("plan-role-batch-strategy"), "Deep");
       await button("Apply").click();
-      await page.getByLabel("Filter by team").selectOption("");
-      assert.equal(await strategy("architect").inputValue(), "deep");
-      assert.equal(await strategy("tester").inputValue(), "deep");
-      assert.equal(await strategy("backend").inputValue(), "default");
-      await strategy("tester").selectOption("fixed");
-      await row("tester").getByLabel("Specific model").selectOption("2");
-      await row("tester").getByLabel("Reasoning").selectOption("low");
-      await row("tester").getByLabel("Speed").selectOption("priority");
+      await pickSelectOption(page, page.getByTestId("plan-roles-team-filter"), "All roles");
+      assert.match(await strategy("architect").innerText(), /Deep/u);
+      assert.match(await strategy("tester").innerText(), /Deep/u);
+      assert.match(await strategy("backend").innerText(), /Use role settings/u);
+
+      await pickSelectOption(page, strategy("tester"), "Specific model");
+      await pickModelOption(page, page.getByTestId("plan-role-tester-fixed-model"), "large", 390);
+      await pickSelectOption(page, page.getByTestId("plan-role-tester-fixed-reasoning"), "Low");
+      await pickSelectOption(page, page.getByTestId("plan-role-tester-fixed-speed"), "Fast");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await button("Save").click();
+      await button("Save").first().click();
+
       await button("Copy plan").click();
-      assert.equal(await row("tester").getByLabel("Specific model").inputValue(), "2");
-      assert.equal(await row("tester").getByLabel("Reasoning").inputValue(), "low");
-      assert.equal(await row("tester").getByLabel("Speed").inputValue(), "priority");
+      await page.getByTestId("plan-editor-tab-roles").click();
+      assert.match(await page.getByTestId("plan-role-tester-fixed-model").innerText(), /large/u);
+      assert.match(await page.getByTestId("plan-role-tester-fixed-reasoning").innerText(), /Low/u);
+      assert.match(await page.getByTestId("plan-role-tester-fixed-speed").innerText(), /Fast/u);
+
+      await page.getByTestId("plan-editor-tab-basics").click();
       await page.getByLabel("Plan name").fill("Independent");
-      await strategy("tester").selectOption("parent");
-      await row("tester").getByLabel("Reasoning").selectOption("high");
-      await button("Save").click();
+      await page.getByTestId("plan-editor-tab-roles").click();
+      await pickSelectOption(page, strategy("tester"), "Inherit main session");
+      await pickSelectOption(page, page.getByTestId("plan-role-tester-reasoning"), "High");
+      await button("Save").first().click();
+
       await button("Edit").first().click();
-      assert.equal(await strategy("tester").inputValue(), "fixed");
-      await button("Cancel").click();
+      await page.getByTestId("plan-editor-tab-roles").click();
+      assert.match(await strategy("tester").innerText(), /Specific model/u);
+      await button("Cancel").first().click();
+
       await button("Edit").last().click();
-      assert.equal(await strategy("tester").inputValue(), "parent");
-      assert.equal(await row("tester").getByLabel("Reasoning").inputValue(), "high");
-      await strategy("tester").selectOption("default");
-      await button("Cancel").click();
+      await page.getByTestId("plan-editor-tab-roles").click();
+      assert.match(await strategy("tester").innerText(), /Inherit main session/u);
+      assert.match(await page.getByTestId("plan-role-tester-reasoning").innerText(), /High/u);
+      await pickSelectOption(page, strategy("tester"), "Use role settings");
+      await button("Cancel").first().click();
+
       await button("Edit").last().click();
-      assert.equal(await strategy("tester").inputValue(), "parent");
+      await page.getByTestId("plan-editor-tab-roles").click();
+      assert.match(await strategy("tester").innerText(), /Inherit main session/u);
     } finally {
       await page.close();
+    }
+  },
+);
+
+test(
+  "subagents top-level tabs expose project config, role teams, and round-trip navigation",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/subagent-speed.html?withProjects&english`,
+        );
+        // 携带活跃本地工作区进入时默认直接落在「项目配置」并预选当前项目
+        const projectSelect = page.getByTestId("subagents-project-select");
+        await projectSelect.waitFor({ state: "visible" });
+        assert.match(await projectSelect.innerText(), /alpha-app/u);
+
+        // 切换到历史已绑定但未打开的项目，验证可直接查看和修改
+        await pickSelectOption(page, projectSelect, /closed-beta/u);
+        assert.match(await projectSelect.innerText(), /closed-beta/u);
+
+        // 从项目配置跳转模型方案页应携带项目上下文，返回后仍保持原项目与选项卡
+        await page.getByRole("button", { name: "Manage plans", exact: true }).click();
+        await page.getByText("Viewing project: closed-beta", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Back to subagents", exact: true }).click();
+        await projectSelect.waitFor({ state: "visible" });
+        assert.match(await projectSelect.innerText(), /closed-beta/u);
+
+        // 切换到「角色团队」与「角色管理」选项卡无横向溢出
+        await page.getByTestId("subagents-top-tab-teams").click();
+        await page.getByTestId("role-teams").waitFor({ state: "visible" });
+        await page.getByTestId("subagents-top-tab-roles").click();
+        await page.getByTestId("subagents-role-team-toolbar").waitFor({ state: "visible" });
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true,
+        );
+        assert.deepEqual(errors, []);
+      } finally {
+        await page.close();
+      }
     }
   },
 );

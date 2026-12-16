@@ -1,26 +1,37 @@
-import type { PlanNavigation } from "./usePlanNavigation.js";
 import { useState } from "react";
-import type { ModelPlanMutation, ModelPlan, AgentSummary, RoleTeam } from "@lcode/shared";
+import { ArrowLeft, Folder, Layers, Plus, Sparkles } from "lucide-react";
+import type { AgentSummary, ModelPlan, ModelPlanMutation, RoleTeam } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
 import {
-  Tier,
-  validChoice,
-  selectStyle,
-  usePlanLabels,
-  type Choice,
-  type PlanProps,
-} from "./PlanControls.js";
-import { PlanRoles } from "./PlanRoles.js";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
+import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
+import { usePlanLabels, validChoice, type Choice, type PlanProps } from "./PlanControls.js";
+import { PlanDraftForm, type PlanDraftMode, type PlanEditorTab } from "./PlanDraftForm.js";
+import { PlanListCard } from "./PlanListCard.js";
+import { formatWorkspaceLabel } from "./planModelHelpers.js";
+import type { PlanNavigation } from "./usePlanNavigation.js";
+
+const DEFAULT_INHERIT_PARENT = "__inherit_parent__";
 
 export function PlanReturnButton({ navigation }: { navigation: PlanNavigation }) {
   const t = usePlanLabels();
   return (
     <Button type="button" variant="outline" size="sm" onClick={navigation.openSubagents}>
-      {t(navigation.hasOrigin ? "back" : "go")}
+      <ArrowLeft className="size-3.5" aria-hidden="true" />
+      <span>{t(navigation.hasOrigin ? "back" : "go")}</span>
     </Button>
   );
 }
+
 export function PlanEditor({
   state,
   onChange,
@@ -28,17 +39,22 @@ export function PlanEditor({
   agents,
   teams,
   navigation,
+  projectLabels,
 }: PlanProps & {
   choices: Choice[];
   agents: AgentSummary[];
   teams: RoleTeam[];
   navigation: PlanNavigation;
+  projectLabels?: ReadonlyMap<string, string>;
 }) {
   const t = usePlanLabels();
   const [draft, setDraft] = useState<Partial<ModelPlan>>();
+  const [draftMode, setDraftMode] = useState<PlanDraftMode>("create");
+  const [editorTab, setEditorTab] = useState<PlanEditorTab>("basics");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [deleting, setDeleting] = useState("");
+
   async function change(action: ModelPlanMutation) {
     setBusy(true);
     setError(false);
@@ -52,17 +68,21 @@ export function PlanEditor({
       setBusy(false);
     }
   }
-  const duplicate =
+
+  const duplicate = Boolean(
     draft?.name &&
     state.plans.some(
       (plan) =>
         plan.id !== draft.id && plan.name.toLowerCase() === draft.name?.trim().toLowerCase(),
-    );
+    ),
+  );
+  const isProjectContext = navigation.scopeKey !== "user";
   const activeId = state.projects[navigation.scopeKey] ?? state.defaultId;
+  const activePlan = state.plans.find((plan) => plan.id === activeId);
   const fixedSelections = Object.values(draft?.roleRules ?? {}).flatMap((rule) =>
     rule.mode === "fixed" ? [rule.selection] : [],
   );
-  const invalid =
+  const invalid = Boolean(
     draft &&
     [
       ...fixedSelections,
@@ -70,196 +90,189 @@ export function PlanEditor({
       draft.balanced,
       draft.deep,
       ...(draft.fallback ? [draft.fallback] : []),
-    ].some((value) => !value || !validChoice(choices, value));
+    ].some((value) => !value || !validChoice(choices, value)),
+  );
+
+  function openCreateDraft() {
+    setDeleting("");
+    setError(false);
+    setDraftMode("create");
+    setEditorTab("basics");
+    setDraft({
+      preference: "balanced",
+      fast: choices[0]?.selection,
+      balanced: choices[0]?.selection,
+      deep: choices[0]?.selection,
+    });
+  }
+
+  function openEditDraft(plan: ModelPlan) {
+    setDeleting("");
+    setError(false);
+    setDraftMode("edit");
+    setEditorTab("basics");
+    setDraft(structuredClone(plan));
+  }
+
+  function openCopyDraft(plan: ModelPlan) {
+    setDeleting("");
+    setError(false);
+    setDraftMode("copy");
+    setEditorTab("basics");
+    setDraft({ ...structuredClone(plan), id: undefined, name: "" });
+  }
+
+  function handleSaveDraft() {
+    if (!draft) return;
+    const { name, fast, balanced, deep, preference } = draft;
+    if (name && fast && balanced && deep && preference) {
+      void change({
+        type: "save",
+        plan: { ...draft, name: name.trim(), fast, balanced, deep, preference },
+      });
+    }
+  }
+
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4 text-ui-sm">
-      <div>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-ui-lg font-semibold">{t("title")}</h2>
-          {!draft && <PlanReturnButton navigation={navigation} />}
+    <fieldset disabled={busy} className="min-w-0 space-y-5">
+      {!draft ? (
+        <div className="space-y-3">
+          {isProjectContext ? (
+            <SettingsNotice
+              tone="info"
+              role="status"
+              icon={<Folder className="size-4" aria-hidden="true" />}
+              title={t("contextProject", {
+                project: formatWorkspaceLabel(navigation.scopeKey, projectLabels),
+              })}
+              action={<PlanReturnButton navigation={navigation} />}
+            >
+              {t("contextEffective", { plan: activePlan?.name ?? t("parent") })}
+            </SettingsNotice>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 flex-1 text-ui-sm leading-5 text-foreground-subtle">
+                {t("hint")}
+              </p>
+              <PlanReturnButton navigation={navigation} />
+            </div>
+          )}
         </div>
-        <p className="text-muted-foreground">{t("hint")}</p>
-      </div>
-      {error && <p role="alert">{t("error")}</p>}
+      ) : null}
+
+      {error ? (
+        <SettingsNotice tone="destructive" role="alert">
+          {t("error")}
+        </SettingsNotice>
+      ) : null}
+
       {draft ? (
-        <div className="space-y-4 rounded-lg border p-4">
-          <Input
-            maxLength={80}
-            aria-label={t("name")}
-            placeholder={t("name")}
-            value={draft.name ?? ""}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-          {duplicate && <p role="alert">{t("duplicate")}</p>}
-          <label className="flex flex-wrap items-center gap-2">
-            {t("preference")}
-            <select
-              className={selectStyle}
-              value={draft.preference}
-              onChange={(e) =>
-                setDraft({ ...draft, preference: e.target.value as ModelPlan["preference"] })
-              }
-            >
-              {["economy", "balanced", "quality"].map((mode) => (
-                <option key={mode} value={mode}>
-                  {t(mode + "Mode")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="text-ui-xs text-muted-foreground">{t("minimum")}</p>
-          {(["fast", "balanced", "deep", "fallback"] as const).map((tier) => (
-            <Tier
-              key={tier}
-              tier={tier}
-              value={draft[tier]}
-              choices={choices}
-              update={(value) => setDraft({ ...draft, [tier]: value })}
-            />
-          ))}
-          <p className="text-ui-xs text-muted-foreground">{t("fallbackHint")}</p>
-          <PlanRoles
-            agents={agents}
-            teams={teams}
-            choices={choices}
-            rules={draft.roleRules ?? {}}
-            onChange={(roleRules) => setDraft({ ...draft, roleRules })}
-          />
-          <div className="flex gap-2">
-            <Button
-              disabled={!draft.name?.trim() || Boolean(duplicate) || invalid}
-              onClick={() => {
-                const { name, fast, balanced, deep, preference } = draft;
-                if (name && fast && balanced && deep && preference)
-                  void change({
-                    type: "save",
-                    plan: { ...draft, name, fast, balanced, deep, preference },
-                  });
-              }}
-            >
-              {t("save")}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDraft(undefined);
-                setError(false);
-              }}
-            >
-              {t("cancel")}
-            </Button>
-          </div>
-        </div>
+        <PlanDraftForm
+          draft={draft}
+          draftMode={draftMode}
+          editorTab={editorTab}
+          duplicate={duplicate}
+          invalid={invalid}
+          choices={choices}
+          agents={agents}
+          teams={teams}
+          onTabChange={setEditorTab}
+          onDraftChange={setDraft}
+          onSave={handleSaveDraft}
+          onCancel={() => {
+            setDraft(undefined);
+            setError(false);
+          }}
+        />
       ) : (
         <>
-          <label className="flex flex-wrap items-center gap-2">
-            {t("default")}
-            <select
-              className={selectStyle}
-              value={state.defaultId ?? ""}
-              onChange={(e) => void change({ type: "default", id: e.target.value || undefined })}
-            >
-              <option value="">{t("parent")}</option>
-              {state.plans.map((plan) => (
-                <option key={plan.id} value={plan.id}>
-                  {plan.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state.plans.map((plan) => {
-            const used = Object.entries(state.projects)
-              .filter(([, id]) => id === plan.id)
-              .map(([path]) => path);
-            const locked = state.defaultId === plan.id || used.length > 0;
-            return (
-              <div
-                key={plan.id}
-                className="flex flex-wrap items-center gap-2 rounded-lg border p-3"
-              >
-                <div className="min-w-0 flex-1 basis-56 break-words">
-                  <strong>{plan.name}</strong>
-                  {activeId === plan.id && (
-                    <span className="ml-2 text-ui-caption">{t("current")}</span>
-                  )}
-                  {plan.roleRules && Object.keys(plan.roleRules).length > 0 && (
-                    <p>
-                      {t("rules")} · {Object.keys(plan.roleRules).length}
-                    </p>
-                  )}
-                  <p className="text-ui-xs text-muted-foreground">{t(plan.preference + "Mode")}</p>
-                  {(["fast", "balanced", "deep", "fallback"] as const).map((tier) => {
-                    const selection = plan[tier];
-                    if (!selection) return null;
-                    return (
-                      <div key={tier} className="text-ui-xs">
-                        {t(tier)} ·{" "}
-                        {[
-                          selection.providerId,
-                          selection.modelId,
-                          selection.options?.reasoningLevel,
-                          selection.options?.speed,
-                        ]
-                          .filter(Boolean)
-                          .join(" / ")}
-                        {!validChoice(choices, selection) && " · " + t("missing")}
-                      </div>
-                    );
-                  })}
-                  {locked && (
-                    <p className="text-ui-xs">
-                      {t("used")} {used.join(", ")}
-                    </p>
-                  )}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setDeleting("");
-                    setDraft({ ...structuredClone(plan), id: undefined, name: "" });
-                  }}
-                >
-                  {t("copy")}
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setDraft(plan)}>
-                  {t("edit")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={locked}
-                  onClick={() =>
-                    deleting === plan.id
-                      ? void change({ type: "delete", id: plan.id })
-                      : setDeleting(plan.id)
+          <SettingsGroupCard
+            icon={<Sparkles />}
+            title={t("default")}
+            description={t("defaultDescription")}
+            action={
+              <Button type="button" size="sm" disabled={!choices.length} onClick={openCreateDraft}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>{t("new")}</span>
+              </Button>
+            }
+          >
+            <SettingsRow
+              controlLayout="wide"
+              label={t("default")}
+              control={
+                <Select
+                  value={state.defaultId ?? DEFAULT_INHERIT_PARENT}
+                  onValueChange={(nextValue) =>
+                    void change({
+                      type: "default",
+                      id: nextValue === DEFAULT_INHERIT_PARENT ? undefined : nextValue,
+                    })
                   }
                 >
-                  {t(deleting === plan.id ? "confirm" : "delete")}
+                  <SelectTrigger
+                    size="lg"
+                    aria-label={t("default")}
+                    data-testid="global-default-plan-select"
+                    className="w-full min-w-0 sm:min-w-60"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value={DEFAULT_INHERIT_PARENT}>{t("parent")}</SelectItem>
+                    {state.plans.map((plan) => (
+                      <SelectItem key={plan.id} value={plan.id}>
+                        {plan.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              }
+            />
+          </SettingsGroupCard>
+
+          {choices.length === 0 ? (
+            <SettingsNotice tone="warning" role="status">
+              {t("empty")}
+            </SettingsNotice>
+          ) : null}
+
+          {state.plans.length === 0 ? (
+            <SettingsEmptyState
+              icon={<Layers />}
+              title={t("noPlansTitle")}
+              description={t("noPlansDescription")}
+              action={
+                <Button type="button" disabled={!choices.length} onClick={openCreateDraft}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>{t("new")}</span>
                 </Button>
-                {deleting === plan.id && (
-                  <Button variant="ghost" onClick={() => setDeleting("")}>
-                    {t("cancel")}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-          {choices.length === 0 && <p>{t("empty")}</p>}
-          <Button
-            disabled={!choices.length}
-            onClick={() => {
-              setDeleting("");
-              setDraft({
-                preference: "balanced",
-                fast: choices[0]?.selection,
-                balanced: choices[0]?.selection,
-                deep: choices[0]?.selection,
-              });
-            }}
-          >
-            {t("new")}
-          </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-3" data-testid="model-plans-list">
+              {state.plans.map((plan) => (
+                <PlanListCard
+                  key={plan.id}
+                  plan={plan}
+                  choices={choices}
+                  usedProjects={Object.entries(state.projects)
+                    .filter(([, id]) => id === plan.id)
+                    .map(([path]) => path)}
+                  isDefault={state.defaultId === plan.id}
+                  isCurrentForContext={activeId === plan.id}
+                  isProjectContext={isProjectContext}
+                  deleting={deleting === plan.id}
+                  projectLabels={projectLabels}
+                  onCopy={() => openCopyDraft(plan)}
+                  onEdit={() => openEditDraft(plan)}
+                  onRequestDelete={() => setDeleting(plan.id)}
+                  onCancelDelete={() => setDeleting("")}
+                  onChange={change}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </fieldset>

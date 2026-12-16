@@ -96,6 +96,7 @@ export function projectRoleTeams(
     userAgents: agents.filter((agent) => agent.source === "user"),
     pluginAgents: attachEnabledState(plugins.filter(visible), state),
     roleTeams: state.roleTeams,
+    projectRoleTeams: state.projectRoleTeams,
     selectedTeamIds: Object.hasOwn(state.projectRoleTeams, key) ? state.projectRoleTeams[key] : [],
   };
 }

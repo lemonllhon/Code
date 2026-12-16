@@ -10,6 +10,7 @@ import {
   resolveRoleDisplayDescription,
 } from "@/features/conversation/timeline/roleTeamPanelModel.js";
 import { settingsResourceRowInteraction } from "@/features/settings/shell/settingsResourceRowInteraction.js";
+import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -57,6 +58,8 @@ export function AgentListRow({
   isOperating,
   modelSelectGroups,
   modelOverrideControl,
+  planRuleBadge,
+  inheritParentActive = false,
   onCustomizeBuiltIn,
   onDelete,
   onEdit,
@@ -67,6 +70,8 @@ export function AgentListRow({
   isOperating: boolean;
   modelSelectGroups: readonly ModelSelectGroup[];
   modelOverrideControl?: ReactNode;
+  planRuleBadge?: string;
+  inheritParentActive?: boolean;
   onCustomizeBuiltIn?: (agent: AgentSummary) => void;
   onDelete: (agent: AgentSummary) => void;
   onEdit: (agent: AgentSummary) => void;
@@ -81,7 +86,7 @@ export function AgentListRow({
   // 有覆盖控件的行由控件本身表达模型，不再重复显示模型徽标。
   const showModelBadge = !hasModelOverrideControl;
   const inheritModelLabel = intl.formatMessage({
-    id: "settings.plans.auto",
+    id: inheritParentActive ? "settings.plans.parent" : "settings.plans.auto",
   });
   const modelLabel = resolveSubagentModelLabel({
     inheritLabel: inheritModelLabel,
@@ -135,9 +140,17 @@ export function AgentListRow({
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate text-ui-base font-medium text-foreground">{displayName}</span>
           {overridesBuiltIn ? (
-            <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+            <SettingsStatusBadge tone="neutral">
               {intl.formatMessage({ id: "settings.subagents.roleTeam.overridesBuiltIn" })}
-            </span>
+            </SettingsStatusBadge>
+          ) : null}
+          {planRuleBadge ? (
+            <SettingsStatusBadge tone="brand">
+              {intl.formatMessage(
+                { id: "settings.plans.ruleOverrideBadge" },
+                { rule: planRuleBadge },
+              )}
+            </SettingsStatusBadge>
           ) : null}
         </div>
         <p className="mt-0.5 line-clamp-2 text-ui-sm text-foreground-subtle">

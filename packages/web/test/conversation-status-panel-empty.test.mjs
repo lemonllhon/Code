@@ -331,11 +331,11 @@ test(
           `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?teams&manage&english`,
         );
         const manager = page.getByTestId("role-teams");
-        await manager.locator("summary").click();
         await manager.getByRole("button", { name: "Create team" }).click();
-        await manager.getByRole("textbox").fill("Test group");
-        await manager.getByRole("checkbox").first().click();
-        await manager.getByRole("button", { name: "Save" }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("textbox").fill("Test group");
+        await dialog.getByRole("checkbox").first().click();
+        await dialog.getByRole("button", { name: "Save" }).click();
         await manager.getByText("Test group", { exact: false }).first().waitFor();
         await manager.getByRole("button", { name: "Delete", exact: true }).last().click();
         await manager.getByRole("button", { name: "Confirm deletion" }).click();

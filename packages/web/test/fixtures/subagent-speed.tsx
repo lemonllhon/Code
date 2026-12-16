@@ -1,15 +1,25 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
-import type { AgentSummary, ModelSelection } from "@lcode/shared";
+import type {
+  AgentSummary,
+  ModelPlanMutation,
+  ModelPlanState,
+  ModelSelection,
+} from "@lcode/shared";
+import { defaultRoleTeams } from "@lcode/shared/specialist-role-presets";
 import { SubagentSettings } from "@/features/settings/plugins-mcp/SubagentsSection.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { TabStoreProvider, useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
+
+const params = new URLSearchParams(window.location.search);
+const withProjects = params.has("withProjects");
+const english = params.has("english");
 
 const selection: ModelSelection = {
   providerId: "fixture",
@@ -42,6 +52,27 @@ const agents = [
   ...agent,
 })) as AgentSummary[];
 const roleOverrides: Record<string, ModelSelection | undefined> = {};
+const modelPlansState: ModelPlanState = withProjects
+  ? {
+      plans: [
+        {
+          id: "plan-hq",
+          name: "High Quality",
+          preference: "balanced",
+          fast: selection,
+          balanced: selection,
+          deep: selection,
+        },
+      ],
+      defaultId: "plan-hq",
+      projects: { "/fixture/closed-beta": "plan-hq" },
+      inherit: {},
+    }
+  : { plans: [], projects: {}, inherit: {} };
+const projectRoleTeams: Record<string, string[]> = withProjects
+  ? { "/fixture/closed-beta": ["frontend"] }
+  : {};
+const roleTeams = withProjects ? defaultRoleTeams() : [];
 const fixture = { agents, roleOverrides, saves: [] as (ModelSelection | undefined)[] };
 Object.assign(window, { __subagentSpeedFixture: fixture });
 const view = {
@@ -66,9 +97,11 @@ const view = {
 const services = {
   modelSelectionService: { getView: async () => view, onDidChange: () => ({ dispose() {} }) },
   subagentsService: {
-    list: async () => ({
-      roleTeams: [],
-      modelPlans: { plans: [], projects: {}, inherit: {} },
+    list: async ({ workspacePath = "" }: { workspacePath?: string } = {}) => ({
+      roleTeams: structuredClone(roleTeams),
+      projectRoleTeams: structuredClone(projectRoleTeams),
+      selectedTeamIds: structuredClone(projectRoleTeams[workspacePath] ?? []),
+      modelPlans: structuredClone(modelPlansState),
       agents: structuredClone(agents),
       userAgents: structuredClone(agents.filter((agent) => agent.source === "user")),
       pluginAgents: [],
@@ -76,6 +109,21 @@ const services = {
       diagnostics: [],
       capability: { userScopeAvailable: true, workspaceScopeAvailable: true },
     }),
+    mutateModelPlan: async (action: ModelPlanMutation) => {
+      if (action.type === "project") {
+        if (action.id) modelPlansState.projects[action.workspacePath] = action.id;
+        else delete modelPlansState.projects[action.workspacePath];
+      }
+      if (action.type === "default") modelPlansState.defaultId = action.id;
+      if (action.type === "inherit") {
+        if (action.enabled) {
+          modelPlansState.inherit[action.agentId] = { reasoningLevel: action.reasoningLevel };
+        } else {
+          delete modelPlansState.inherit[action.agentId];
+        }
+      }
+    },
+    mutateRoleTeam: async () => {},
     setBuiltInModelOverride: async ({ modelSelection }: { modelSelection?: ModelSelection }) => {
       agents[0]!.modelSelectionOverride = modelSelection;
       agents[0]!.modelSelection = modelSelection;
@@ -101,14 +149,26 @@ const services = {
 } as unknown as IServiceAccessor;
 function SettingsFixture() {
   const [section, setSection] = useState<"subagents" | "modelPlans" | "modelProvider">("subagents");
+  const addTab = useTabStore((state) => state.addTab);
+  useEffect(() => {
+    if (withProjects) {
+      addTab("/fixture/alpha-app", { label: "alpha-app" });
+    }
+  }, [addTab]);
   if (section === "modelProvider") return null;
-  return <SubagentSettings section={section} navigate={setSection} />;
+  return (
+    <SubagentSettings
+      section={section}
+      navigate={setSection}
+      activeWorkspacePath={withProjects ? "/fixture/alpha-app" : undefined}
+    />
+  );
 }
 
 createRoot(document.getElementById("root")!).render(
   <ServiceProvider services={services}>
     <PlatformProvider platform={platform}>
-      <LCodeIntlProvider>
+      <LCodeIntlProvider initialLocale={english ? "en-US" : "zh-CN"}>
         <TooltipProvider>
           <TabStoreProvider>
             <main className="m-3 max-w-5xl">

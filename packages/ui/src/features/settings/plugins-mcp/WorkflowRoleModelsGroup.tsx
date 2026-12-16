@@ -22,6 +22,7 @@ import { encodeCustomModelValue } from "@/features/settings/providers/model/lcod
 import { resolveModelDisplayName } from "@/features/settings/providers/model/modelSelectionGroups.js";
 import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
 import { SettingsResourceGroupHeader } from "@/features/settings/shell/SettingsResourceGroupHeader.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -75,14 +76,19 @@ export function WorkflowRoleModelsGroup({
 
   return (
     <section className="space-y-3" data-testid="workflow-role-models-group">
-      <div className="space-y-1">
-        <SettingsResourceGroupHeader
-          count={visibleRoles.length}
-          title={intl.formatMessage({ id: "settings.subagents.group.workflowRoles" })}
-        />
-        <p className="text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.subagents.workflowRoles.description" })}
-        </p>
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <SettingsResourceGroupHeader
+            count={visibleRoles.length}
+            title={intl.formatMessage({ id: "settings.subagents.group.workflowRoles" })}
+          />
+          <p className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.subagents.workflowRoles.description" })}
+          </p>
+        </div>
+        <SettingsNotice tone="neutral" role="note">
+          {intl.formatMessage({ id: "settings.subagents.workflowRoles.independentNotice" })}
+        </SettingsNotice>
       </div>
       <div className="overflow-hidden rounded-xl border border-card-border bg-card">
         {visibleRoles.map((role, index) => (

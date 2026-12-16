@@ -11,10 +11,8 @@ import {
 import { RotateCcw, Trash2 } from "lucide-react";
 import { completeNewModelSelection } from "@lcode/provider";
 import {
-  TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
   LCODE_AGENT_PROVIDER,
   WORKFLOW_ACTOR_ROLES,
-  testId,
   type AgentColor,
   type AgentsCapability,
   type AgentSummary,
@@ -42,7 +40,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { RoleTeamManager } from "./RoleTeamManager.js";
@@ -51,9 +48,18 @@ import {
   usePlanNavigation,
   type PlanNavigation,
   type PlanSection,
+  type SubagentsTopTab,
 } from "../model-plans/usePlanNavigation.js";
 import { PlanBinding } from "../model-plans/PlanBinding.js";
-import type { ModelPlanState, RoleTeam } from "@lcode/shared";
+import {
+  buildPlanChoicesFromView,
+  collectLocalSubagentProjects,
+  formatPlanRuleBadgeText,
+} from "../model-plans/planModelHelpers.js";
+import type { ModelPlanMutation, ModelPlanState, RoleTeam } from "@lcode/shared";
+import { SettingsSegmentedTabs } from "@/features/settings/shell/SettingsSegmentedTabs.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { SubagentsProjectConfigView } from "./SubagentsProjectConfigView.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -84,6 +90,7 @@ import {
 } from "@/features/tool-calls/model/subagentColors.js";
 import { SettingsFormTextarea } from "@/features/settings/shell/SettingsFormTextarea.js";
 import { SubagentReasoningField } from "./SubagentReasoningField.js";
+import { SubagentModelOverrideControl } from "./SubagentModelOverrideControl.js";
 import {
   refreshLoadedSubagentsStoreForWorkspace,
   useSubagentsStore,
@@ -100,7 +107,7 @@ import {
   isPluginScopeWorkspaceConnected,
 } from "./PluginScopeMenu.js";
 import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
-import { isWorkspaceTab, type WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 import { PluginLoadingState, PluginSearchEmptyState } from "./PluginInstallEmptyState.js";
 import {
   resolvePluginDisplayName,
@@ -127,12 +134,10 @@ import {
   projectSettingsSubagents,
   resolveSubagentModelLabel,
   resolveSubagentThoughtOptionState,
-  resolvedSubagentThoughtLevel,
   supportsEnabledToggle,
   supportsModelOverride,
   toPersistedModel,
   toSubagentModelSelection,
-  toSubagentModelValue,
 } from "./subagentOptions.js";
 
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
@@ -146,11 +151,17 @@ interface SubagentsSectionProps {
 export function SubagentSettings({
   section,
   navigate,
+  activeWorkspacePath,
+  activeWorkspaceIdentity,
 }: {
   section: PlanSection;
   navigate: (section: PlanSection | "modelProvider") => void;
+  activeWorkspacePath?: string | null;
+  activeWorkspaceIdentity?: string;
 }) {
-  const navigation = usePlanNavigation(section, navigate);
+  const initialScopeKey =
+    activeWorkspacePath && !activeWorkspaceIdentity?.trim() ? activeWorkspacePath : "user";
+  const navigation = usePlanNavigation(section, navigate, initialScopeKey);
   return section === "modelPlans" ? (
     <ModelPlansPage navigation={navigation} />
   ) : (
@@ -199,217 +210,6 @@ function ToolCheckbox({
   );
 }
 
-/** 内置与插件 subagent 共用的行内 model / effort 覆盖控件，即改即存。 */
-function SubagentModelOverrideControl({
-  agent,
-  disabled,
-  modelGroups,
-  modelSelectionView,
-  modelSelectionLoading,
-  onModelOverrideChange,
-}: {
-  agent: AgentSummary;
-  disabled: boolean;
-  modelGroups: readonly ModelSelectGroup[];
-  modelSelectionView?: ModelSelectionView | null;
-  modelSelectionLoading: boolean;
-  onModelOverrideChange: (
-    agent: AgentSummary,
-    config: { model?: string; thoughtLevel?: string },
-  ) => Promise<void>;
-}) {
-  const { intl } = useLCodeIntl();
-  const [pending, setPending] = useState(false);
-  const [config, setConfig] = useState<{
-    model?: string;
-    thoughtLevel?: string;
-  }>(() => ({
-    model: agent.modelSelectionOverride
-      ? toSubagentModelValue(agent.modelSelectionOverride)
-      : undefined,
-    thoughtLevel: agent.modelSelectionOverride?.options?.reasoningLevel,
-  }));
-  const defaultLabel = intl.formatMessage({
-    id: "settings.plans.auto",
-  });
-  const selectModelLabel = intl.formatMessage({
-    id: "settings.subagents.model.select",
-  });
-  const value = config.model ?? INHERIT_MODEL_VALUE;
-  const modelAvailable = isSubagentModelAvailable(modelGroups, value, modelSelectionLoading);
-  const thoughtLevelState = resolveSubagentThoughtOptionState({
-    model: value,
-    modelAvailable,
-    modelSelectionView,
-    modelSelectionLoading,
-    thoughtLevel: config.thoughtLevel,
-  });
-  const thoughtLevelInvalid = Boolean(
-    config.thoughtLevel &&
-    modelAvailable &&
-    !isSubagentThoughtLevelAvailable(thoughtLevelState, config.thoughtLevel),
-  );
-  // Coding Plan 连接切换后，Builtin 的旧模型可能不再属于当前候选；仅隐藏 reasoning
-  // 会让用户误以为模型仍有效，因此触发器改用“选择模型”提示，候选列表仍只展示当前连接。
-  const triggerLabel =
-    value === INHERIT_MODEL_VALUE
-      ? defaultLabel
-      : !modelAvailable
-        ? selectModelLabel
-        : resolveSubagentModelLabel({
-            inheritLabel: defaultLabel,
-            modelGroups,
-            model: value,
-          });
-  useEffect(() => {
-    setConfig({
-      model: agent.modelSelectionOverride
-        ? toSubagentModelValue(agent.modelSelectionOverride)
-        : undefined,
-      thoughtLevel: agent.modelSelectionOverride?.options?.reasoningLevel,
-    });
-  }, [agent.modelSelectionOverride]);
-
-  const persistConfig = useCallback(
-    async (nextConfig: { model?: string; thoughtLevel?: string }) => {
-      if (pending) {
-        return;
-      }
-      const previousConfig = config;
-      setConfig(nextConfig);
-      setPending(true);
-      try {
-        let selectedConfig = nextConfig;
-        if (nextConfig.model && nextConfig.model !== config.model) {
-          const selection = toSubagentModelSelection(nextConfig.model, nextConfig.thoughtLevel);
-          const chosen = selection;
-          if (!chosen) {
-            setConfig(previousConfig);
-            return;
-          }
-          selectedConfig = {
-            model: toSubagentModelValue(chosen),
-            thoughtLevel: chosen.options?.reasoningLevel,
-          };
-        }
-        await onModelOverrideChange(agent, selectedConfig);
-        setConfig(selectedConfig);
-      } catch {
-        setConfig(previousConfig);
-      } finally {
-        setPending(false);
-      }
-    },
-    [agent, config, onModelOverrideChange, pending],
-  );
-  const handleValueChange = useCallback(
-    (nextValue: string) => {
-      const nextModel = nextValue === INHERIT_MODEL_VALUE ? undefined : nextValue;
-      if (nextModel === config.model) {
-        return;
-      }
-      const nextModelAvailable = isSubagentModelAvailable(
-        modelGroups,
-        nextValue,
-        modelSelectionLoading,
-      );
-      const nextThoughtState = resolveSubagentThoughtOptionState({
-        model: nextValue,
-        modelAvailable: nextModelAvailable,
-        modelSelectionView,
-        modelSelectionLoading,
-        thoughtLevel:
-          nextModel && modelSelectionView
-            ? completeNewModelSelection(modelSelectionView, parseModelPickerValue(nextModel))
-                ?.options?.reasoningLevel
-            : undefined,
-      });
-      // 控件会展示 Registry 的正常默认档位，持久化必须保存同一个值，
-      // 不能让界面有值而执行 Selection 缺少 reasoningLevel。
-      void persistConfig({
-        model: nextModel,
-        thoughtLevel: resolvedSubagentThoughtLevel(nextThoughtState),
-      });
-    },
-    [config.model, modelGroups, modelSelectionLoading, modelSelectionView, persistConfig],
-  );
-  const footerActions = useMemo<ModelSelectFooterAction[]>(
-    () => [
-      {
-        key: "subagent-model:built-in-default",
-        label: defaultLabel,
-        onSelect: () => handleValueChange(INHERIT_MODEL_VALUE),
-        selected: value === INHERIT_MODEL_VALUE,
-      },
-    ],
-    [defaultLabel, handleValueChange, value],
-  );
-
-  return (
-    <div className="flex min-w-0 max-w-full flex-col items-end gap-1">
-      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-        <span
-          data-testid={testId(TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER, agent.name)}
-          data-model-current-value={value}
-          className="inline-flex min-w-0"
-        >
-          <ModelConfigSelect
-            modelGroups={modelGroups}
-            normalizedValue={value}
-            triggerLabel={triggerLabel}
-            showManageModelsAction={false}
-            lockReasonMessage=""
-            isItemLocked={MODEL_ITEM_NEVER_LOCKED}
-            onValueChange={handleValueChange}
-            footerActions={footerActions}
-            manageModelsLabel={intl.formatMessage({
-              id: "chat.toolbar.model.manageModels",
-            })}
-            contentSide="top"
-            contentAlign="end"
-            focusSelectorOnClose={null}
-            labelVisibilityClassName="inline-flex min-w-0"
-            triggerClassName="h-8 min-w-28 max-w-52 justify-between rounded-lg border border-input-border bg-input px-3 py-1.5 text-foreground hover:border-input-border-hover hover:bg-input focus-visible:border-input-border-focused focus-visible:bg-input-focused"
-            triggerLabelClassName="inline-flex min-w-0 truncate text-left"
-            disabled={disabled || pending}
-          />
-        </span>
-        <SubagentReasoningField
-          intl={intl}
-          state={thoughtLevelState}
-          disabled={disabled || pending}
-          labelVisibilityClassName="hidden sm:inline-flex"
-          onValueCommit={(thoughtLevel) => {
-            if (thoughtLevel === config.thoughtLevel) {
-              return;
-            }
-            void persistConfig({ model: config.model, thoughtLevel });
-          }}
-        />
-        {value !== INHERIT_MODEL_VALUE ? (
-          <TooltipButton
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={disabled || pending}
-            onClick={() => handleValueChange(INHERIT_MODEL_VALUE)}
-            hint={intl.formatMessage({ id: "settings.subagents.model.resetDefault" })}
-          >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-          </TooltipButton>
-        ) : null}
-      </div>
-      {thoughtLevelInvalid ? (
-        <span className="text-ui-sm text-destructive">
-          {intl.formatMessage({
-            id: "settings.subagents.form.validation.thoughtLevelUnavailable",
-          })}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 function SubagentForm({
   initial,
   existingCustomNames,
@@ -425,7 +225,7 @@ function SubagentForm({
   saving,
   onSave,
   scopeKey,
-  workspaceTabs,
+  workspaceOptions,
   onScopeKeyChange,
 }: {
   initial?: AgentSummary;
@@ -442,7 +242,7 @@ function SubagentForm({
   saving: boolean;
   onSave: (config: SubAgentConfig) => Promise<void>;
   scopeKey: string;
-  workspaceTabs: WorkspaceTabState[];
+  workspaceOptions: Array<{ key: string; label: string; remote?: boolean }>;
   onScopeKeyChange: (scopeKey: string) => void;
 }) {
   const { intl } = useLCodeIntl();
@@ -761,7 +561,7 @@ function SubagentForm({
               disabled={lockScope}
               includeUser={includeUserScope}
               selectedScopeKey={scopeKey}
-              workspaceTabs={workspaceTabs}
+              workspaceOptions={workspaceOptions}
               onScopeKeyChange={onScopeKeyChange}
             />
           </label>
@@ -1032,6 +832,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
   const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
   const localHostServices = useBaseWorkspaceServices();
+  const { settings } = useSettings();
   const modelSelectionRead = useModelSelectionServiceView(localHostServices.modelSelectionService);
   const modelSelectionView =
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;
@@ -1059,6 +860,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectRoleTeams?: Record<string, string[]>;
     selected: string[];
   }>();
   const [workflowRoleOverrides, setWorkflowRoleOverrides] =
@@ -1074,21 +876,67 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
   const [customizingTemplate, setCustomizingTemplate] = useState<AgentSummary | null>(null);
   const [saving, setSaving] = useState(false);
   const [operatingAgentId, setOperatingAgentId] = useState<string | null>(null);
-  const { scopeKey: selectedScopeKey, setScopeKey: setSelectedScopeKey } = navigation;
+  const {
+    scopeKey: selectedScopeKey,
+    setScopeKey: setSelectedScopeKey,
+    subagentsTab,
+    setSubagentsTab,
+  } = navigation;
+  const [lastProjectKey, setLastProjectKey] = useState(
+    selectedScopeKey !== "user" ? selectedScopeKey : "",
+  );
   const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const formDirtyRef = useRef(false);
-  const selectedWorkspace = workspaceTabs.find(
-    (tab) => getPluginWorkspaceKey(tab) === selectedScopeKey,
-  );
-  // 方案管理期间项目可能已关闭，避免返回后保留无效的项目选项。
+  const localProjects = useMemo(() => {
+    const boundPaths = [
+      ...Object.keys(teamData?.plans?.projects ?? {}),
+      ...Object.keys(teamData?.projectRoleTeams ?? {}),
+    ];
+    return collectLocalSubagentProjects({
+      workspaceTabs,
+      settings,
+      boundPaths,
+    });
+  }, [settings, teamData?.plans?.projects, teamData?.projectRoleTeams, workspaceTabs]);
+  const activeTopTab: SubagentsTopTab =
+    subagentsTab ?? (selectedScopeKey !== "user" ? "projects" : "roles");
+  const hasLoadedCatalog = teamData !== undefined;
+  const selectedProject = useMemo(() => {
+    if (activeTopTab !== "projects") return undefined;
+    const candidateKey = selectedScopeKey !== "user" ? selectedScopeKey : lastProjectKey;
+    return localProjects.find((project) => project.key === candidateKey) ?? localProjects[0];
+  }, [activeTopTab, lastProjectKey, localProjects, selectedScopeKey]);
+  // 根因：从模型方案页返回时，历史绑定项目尚未在首帧进入 localProjects，提前回退会覆盖保留的 selectedScopeKey。
+  // 修复依据：在首轮目录加载完成前保留导航传入的 selectedScopeKey 用于请求，加载后再对真正失效的项目回退。
   useEffect(() => {
-    if (!selectedWorkspace && selectedScopeKey !== "user") setSelectedScopeKey("user");
-  }, [selectedWorkspace, selectedScopeKey, setSelectedScopeKey]);
-  const targetWorkspacePath = selectedWorkspace?.workspacePath ?? "";
+    if (activeTopTab === "projects") {
+      if (!hasLoadedCatalog && selectedScopeKey !== "user") return;
+      const nextKey = selectedProject?.key ?? "user";
+      if (nextKey !== selectedScopeKey) setSelectedScopeKey(nextKey);
+      if (selectedProject && selectedProject.key !== lastProjectKey) {
+        setLastProjectKey(selectedProject.key);
+      }
+    } else if (selectedScopeKey !== "user") {
+      setSelectedScopeKey("user");
+    }
+  }, [
+    activeTopTab,
+    hasLoadedCatalog,
+    lastProjectKey,
+    selectedProject,
+    selectedScopeKey,
+    setSelectedScopeKey,
+  ]);
+  const targetWorkspacePath =
+    activeTopTab === "projects"
+      ? !hasLoadedCatalog && selectedScopeKey !== "user"
+        ? selectedScopeKey
+        : (selectedProject?.workspacePath ?? "")
+      : "";
   const targetWorkspaceIdentity = undefined;
   const { broadcastService, pluginManagementService, subagentsService } = localHostServices;
-  const activeScope = selectedWorkspace ? "workspace" : "user";
+  const activeScope = activeTopTab === "projects" && targetWorkspacePath ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
   const pluginInventoryWorkspacePath = targetWorkspacePath || workspaceTabs[0]?.workspacePath;
   const chatModelSelectGroups = useMemo(() => {
@@ -1098,6 +946,13 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
         id: "settings.modelProvider.apiKey",
       }),
     });
+  }, [intl, modelSelectionView]);
+  const planChoices = useMemo(() => {
+    if (!modelSelectionView) return [];
+    return buildPlanChoicesFromView(
+      modelSelectionView,
+      intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
+    );
   }, [intl, modelSelectionView]);
   const subagentModelSelectGroups = chatModelSelectGroups;
   const loadAgents = useCallback(
@@ -1124,6 +979,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
                 path: targetWorkspacePath,
                 plans: result.modelPlans,
                 teams: result.roleTeams,
+                projectRoleTeams: result.projectRoleTeams,
                 selected: result.selectedTeamIds ?? [],
               }
             : undefined,
@@ -1231,19 +1087,24 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
           });
         } else {
           // 创建/自定义内置副本按弹框独立草稿作用域落盘，不污染外层页面的作用域选择。
-          const draftWorkspace = workspaceTabs.find(
-            (tab) => getPluginWorkspaceKey(tab) === draftScopeKey,
-          );
-          const createScope = draftWorkspace ? "workspace" : "user";
+          const draftProject = localProjects.find((project) => project.key === draftScopeKey);
+          const createScope = draftProject ? "workspace" : "user";
           await subagentsService.createAgent({
             config,
             provider: LCODE_AGENT_PROVIDER,
             scope: createScope,
-            workspacePath: draftWorkspace?.workspacePath ?? targetWorkspacePath ?? undefined,
+            workspacePath: draftProject?.workspacePath ?? targetWorkspacePath ?? undefined,
             workspaceIdentity: targetWorkspaceIdentity,
           });
           if (draftScopeKey !== selectedScopeKey) {
-            setSelectedScopeKey(draftScopeKey);
+            if (draftScopeKey === "user") {
+              setSubagentsTab("roles");
+              setSelectedScopeKey("user");
+            } else {
+              setLastProjectKey(draftScopeKey);
+              setSubagentsTab("projects");
+              setSelectedScopeKey(draftScopeKey);
+            }
           }
         }
         formDirtyRef.current = false;
@@ -1261,13 +1122,15 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     [
       draftScopeKey,
       editingAgent,
+      localProjects,
       refresh,
       refreshMentionStore,
       selectedScopeKey,
+      setSelectedScopeKey,
+      setSubagentsTab,
       subagentsService,
       targetWorkspaceIdentity,
       targetWorkspacePath,
-      workspaceTabs,
     ],
   );
 
@@ -1537,12 +1400,10 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     filteredAgentCount + (query.trim() && activeScope === "user" ? matchingWorkflowRoleCount : 0);
   const existingCustomNamesForModal = useMemo(() => {
     const names = new Set<string>();
-    const draftWorkspace = workspaceTabs.find(
-      (tab) => getPluginWorkspaceKey(tab) === draftScopeKey,
-    );
+    const draftProject = localProjects.find((project) => project.key === draftScopeKey);
     const targetScope = currentEditingAgent
       ? currentEditingAgent.scope
-      : draftWorkspace
+      : draftProject
         ? "workspace"
         : "user";
     for (const agent of agents) {
@@ -1551,7 +1412,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
       names.add(agent.name.trim().toLowerCase());
     }
     return names;
-  }, [agents, currentEditingAgent, draftScopeKey, workspaceTabs]);
+  }, [agents, currentEditingAgent, draftScopeKey, localProjects]);
   const isFormDialogOpen = canManageUserAgents && (showForm || currentEditingAgent !== null);
   const dialogTitleId = currentEditingAgent
     ? "settings.subagents.editRoleTitle"
@@ -1564,75 +1425,194 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
       ? "settings.subagents.customizeRoleDescription"
       : "settings.subagents.createRoleDescription";
 
+  const handleMutatePlan = useCallback(
+    async (change: ModelPlanMutation) => {
+      await subagentsService.mutateModelPlan(change);
+      await currentRefresh.current();
+      broadcastSubagentsChanged(broadcastService, targetWorkspaceIdentity);
+    },
+    [broadcastService, subagentsService, targetWorkspaceIdentity],
+  );
+
+  const handleInheritParentChange = useCallback(
+    async (agent: AgentSummary, enabled: boolean) => {
+      await handleMutatePlan({ type: "inherit", agentId: agent.id, enabled });
+    },
+    [handleMutatePlan],
+  );
+
+  const globalDefaultPlan = useMemo(() => {
+    const plans = teamData?.plans;
+    if (!plans?.defaultId) return undefined;
+    return plans.plans.find((plan) => plan.id === plans.defaultId);
+  }, [teamData?.plans]);
+
+  const allProjectTeamCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const map = teamData?.projectRoleTeams ?? {};
+    for (const [projectPath, teamIds] of Object.entries(map)) {
+      counts.set(projectPath, teamIds.length);
+    }
+    if (teamData?.path && teamData.selected.length > 0 && !counts.has(teamData.path)) {
+      counts.set(teamData.path, teamData.selected.length);
+    }
+    return counts;
+  }, [teamData?.path, teamData?.projectRoleTeams, teamData?.selected.length]);
+
+  const teamUsageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const map = teamData?.projectRoleTeams ?? {};
+    for (const teamIds of Object.values(map)) {
+      for (const teamId of teamIds) {
+        counts.set(teamId, (counts.get(teamId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [teamData?.projectRoleTeams]);
+
+  const modelReasoningLevels = useMemo(
+    () =>
+      modelSelectionView?.providers.flatMap((provider) =>
+        provider.models.flatMap((model) => model.config.optionSpecs.reasoningLevel.values),
+      ),
+    [modelSelectionView],
+  );
+
   const renderAgentList = (items: AgentSummary[]) => (
     <div className="overflow-hidden rounded-xl border border-card-border bg-card">
-      {items.map((agent, index) => (
-        <div key={agent.id}>
-          {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
-          <AgentListRow
-            agent={agent}
-            pluginIconItem={
-              agent.pluginId
-                ? pluginIconItemById.get(agent.pluginId)
-                : agent.pluginName
-                  ? {
-                      name: agent.pluginName,
-                      listing: resolveUniquePluginListingByName(availablePlugins, agent.pluginName),
-                    }
-                  : undefined
-            }
-            isOperating={operatingAgentId === agent.id || refreshing}
-            modelSelectGroups={subagentModelSelectGroups}
-            modelOverrideControl={
-              supportsModelOverride(agent) ? (
-                <SubagentModelOverrideControl
-                  agent={agent}
-                  disabled={operatingAgentId === agent.id || refreshing}
-                  modelGroups={chatModelSelectGroups}
-                  modelSelectionView={modelSelectionView}
-                  modelSelectionLoading={modelSelectionLoading}
-                  onModelOverrideChange={handleModelOverrideChange}
-                />
-              ) : undefined
-            }
-            onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
-            onDelete={handleDelete}
-            onEdit={handleEdit}
-            onToggle={handleToggle}
-          />
-        </div>
-      ))}
+      {items.map((agent, index) => {
+        const defaultRule =
+          activeTopTab === "roles" && globalDefaultPlan
+            ? globalDefaultPlan.roleRules?.[agent.id]
+            : undefined;
+        const planRuleBadge =
+          defaultRule && globalDefaultPlan
+            ? formatPlanRuleBadgeText(defaultRule, globalDefaultPlan, planChoices, intl)
+            : undefined;
+        const inheritParentActive = Boolean(teamData?.plans?.inherit[agent.id]);
+        return (
+          <div key={agent.id}>
+            {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
+            <AgentListRow
+              agent={agent}
+              pluginIconItem={
+                agent.pluginId
+                  ? pluginIconItemById.get(agent.pluginId)
+                  : agent.pluginName
+                    ? {
+                        name: agent.pluginName,
+                        listing: resolveUniquePluginListingByName(
+                          availablePlugins,
+                          agent.pluginName,
+                        ),
+                      }
+                    : undefined
+              }
+              isOperating={operatingAgentId === agent.id || refreshing}
+              modelSelectGroups={subagentModelSelectGroups}
+              planRuleBadge={planRuleBadge}
+              inheritParentActive={inheritParentActive}
+              modelOverrideControl={
+                supportsModelOverride(agent) ? (
+                  <SubagentModelOverrideControl
+                    agent={agent}
+                    disabled={operatingAgentId === agent.id || refreshing}
+                    modelGroups={chatModelSelectGroups}
+                    modelSelectionView={modelSelectionView}
+                    modelSelectionLoading={modelSelectionLoading}
+                    inheritParentActive={inheritParentActive}
+                    onModelOverrideChange={handleModelOverrideChange}
+                    onInheritParentChange={teamData?.plans ? handleInheritParentChange : undefined}
+                  />
+                ) : undefined
+              }
+              onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
+              onDelete={handleDelete}
+              onEdit={handleEdit}
+              onToggle={handleToggle}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 
+  const handleTopTabChange = (nextTab: SubagentsTopTab) => {
+    setSubagentsTab(nextTab);
+    if (nextTab === "projects") {
+      setQuery("");
+      const nextProjectKey = lastProjectKey || localProjects[0]?.key || "user";
+      setSelectedScopeKey(nextProjectKey);
+    } else {
+      if (selectedScopeKey !== "user") {
+        setLastProjectKey(selectedScopeKey);
+      }
+      setSelectedScopeKey("user");
+    }
+  };
+
+  const handleSelectProject = (projectKey: string) => {
+    setLastProjectKey(projectKey);
+    setSelectedScopeKey(projectKey);
+  };
+
+  const renderPluginGroupTitle = (pluginId: string, items: AgentSummary[]) =>
+    resolvePluginDisplayName(
+      {
+        name: items[0]?.pluginName ?? pluginId,
+        listing:
+          (items[0]?.pluginId ? pluginListingById.get(items[0].pluginId) : undefined) ??
+          resolveUniquePluginListingByName(availablePlugins, items[0]?.pluginName ?? pluginId),
+      },
+      locale,
+    );
+
   const hasSearchResultEmpty =
-    Boolean(query.trim()) && filteredAgentCount === 0 && !hasMatchingWorkflowRole;
+    activeTopTab === "roles" &&
+    Boolean(query.trim()) &&
+    filteredAgentCount === 0 &&
+    !hasMatchingWorkflowRole;
   return (
-    <div className="space-y-6">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <PluginScopeMenu
-            align="start"
-            selectedScopeKey={selectedScopeKey}
-            workspaceTabs={workspaceTabs}
-            onScopeKeyChange={setSelectedScopeKey}
-          />
-          <div className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
-          <div className="flex h-7 items-center gap-1 px-3 text-ui-base font-medium text-foreground">
-            <span>{intl.formatMessage({ id: "settings.subagents.title" })}</span>
-            <span className="text-ui-sm text-foreground-subtle">{headerTotalCount}</span>
-          </div>
-        </div>
-        <SettingsSearchInput
-          containerClassName="w-full sm:ml-auto sm:w-64"
-          clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
-          value={query}
-          onClear={() => setQuery("")}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={intl.formatMessage({
-            id: "settings.subagents.searchPlaceholder",
-          })}
+    <div className="space-y-5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <SettingsSegmentedTabs
+          variant="bar"
+          value={activeTopTab}
+          onValueChange={handleTopTabChange}
+          ariaLabel={intl.formatMessage({ id: "settings.subagents.title" })}
+          items={[
+            {
+              value: "projects",
+              label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
+              count: localProjects.length,
+              testId: "subagents-top-tab-projects",
+            },
+            {
+              value: "roles",
+              label: intl.formatMessage({ id: "settings.subagents.topTab.roles" }),
+              count: activeTopTab === "roles" ? headerTotalCount : undefined,
+              testId: "subagents-top-tab-roles",
+            },
+            {
+              value: "teams",
+              label: intl.formatMessage({ id: "settings.subagents.topTab.teams" }),
+              count: teamData?.teams.length,
+              testId: "subagents-top-tab-teams",
+            },
+          ]}
         />
+        {activeTopTab === "roles" ? (
+          <SettingsSearchInput
+            containerClassName="w-full sm:w-64"
+            clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
+            value={query}
+            onClear={() => setQuery("")}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={intl.formatMessage({
+              id: "settings.subagents.searchPlaceholder",
+            })}
+          />
+        ) : null}
       </div>
 
       {error ? (
@@ -1660,14 +1640,52 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
 
       {loading ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
+      ) : activeTopTab === "projects" ? (
+        <SubagentsProjectConfigView
+          projects={localProjects}
+          selectedProject={selectedProject}
+          onSelectProject={handleSelectProject}
+          teamData={teamData}
+          allProjectTeamCounts={allProjectTeamCounts}
+          agents={agents}
+          workspaceOnlyAgents={groupedAgents.user}
+          pluginWorkspaceGroups={pluginGroups}
+          choices={planChoices}
+          levels={modelReasoningLevels}
+          navigation={navigation}
+          renderAgentList={renderAgentList}
+          renderPluginGroupTitle={renderPluginGroupTitle}
+          onMutatePlan={handleMutatePlan}
+          onMutateTeam={async (params) => {
+            await subagentsService.mutateRoleTeam(params);
+            // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
+            await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
+          }}
+          onAddProjectRole={handleAddNew}
+        />
+      ) : activeTopTab === "teams" ? (
+        teamData ? (
+          <RoleTeamManager
+            key="teams-manage"
+            workspacePath=""
+            agents={agents}
+            teams={teamData.teams}
+            selected={[]}
+            teamUsageCounts={teamUsageCounts}
+            onChange={async (params) => {
+              await subagentsService.mutateRoleTeam(params);
+              await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
+            }}
+          />
+        ) : null
       ) : hasSearchResultEmpty ? (
         <PluginSearchEmptyState label={intl.formatMessage({ id: "settings.subagents.empty" })} />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {!query.trim() ? (
             <RoleTeamToolbar
-              activeScope={activeScope}
-              workspacePath={targetWorkspacePath}
+              activeScope="user"
+              workspacePath=""
               userScopeAvailable={capability?.userScopeAvailable === true}
               agents={agents}
               autoRoleDelegation={autoRoleDelegation}
@@ -1680,44 +1698,22 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               }}
             />
           ) : null}
-          {!query.trim() && teamData?.path === targetWorkspacePath && (
-            <>
-              {teamData.plans && (
-                <PlanBinding
-                  key={"plans" + targetWorkspacePath}
-                  navigation={navigation}
-                  state={teamData.plans}
-                  teams={teamData.teams}
-                  selected={teamData.selected}
-                  agents={agents}
-                  workspacePath={targetWorkspacePath}
-                  levels={modelSelectionView?.providers.flatMap((provider) =>
-                    provider.models.flatMap(
-                      (model) => model.config.optionSpecs.reasoningLevel.values,
-                    ),
-                  )}
-                  onChange={async (change) => {
-                    await subagentsService.mutateModelPlan(change);
-                    await currentRefresh.current();
-                  }}
-                />
-              )}
-              <RoleTeamManager
-                key={targetWorkspacePath}
-                workspacePath={targetWorkspacePath}
-                agents={agents}
-                teams={teamData.teams}
-                selected={teamData.selected}
-                onChange={async (params) => {
-                  await subagentsService.mutateRoleTeam(params);
-                  // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
-                  await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
-                }}
-              />
-            </>
-          )}
+          {!query.trim() && teamData?.path === "" && teamData.plans ? (
+            <PlanBinding
+              key="plans-global"
+              navigation={navigation}
+              state={teamData.plans}
+              teams={teamData.teams}
+              selected={[]}
+              agents={agents}
+              workspacePath=""
+              levels={modelReasoningLevels}
+              choices={planChoices}
+              onChange={handleMutatePlan}
+            />
+          ) : null}
           <SubagentsCategoryView
-            activeScope={activeScope}
+            activeScope="user"
             query={query}
             selectedTab={selectedCategoryTab}
             onSelectTab={setSelectedCategoryTab}
@@ -1725,20 +1721,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
             builtInAgents={groupedAgents.builtIn}
             pluginGroups={pluginGroups}
             renderAgentList={renderAgentList}
-            renderPluginGroupTitle={(pluginId, items) =>
-              resolvePluginDisplayName(
-                {
-                  name: items[0]?.pluginName ?? pluginId,
-                  listing:
-                    (items[0]?.pluginId ? pluginListingById.get(items[0].pluginId) : undefined) ??
-                    resolveUniquePluginListingByName(
-                      availablePlugins,
-                      items[0]?.pluginName ?? pluginId,
-                    ),
-                },
-                locale,
-              )
-            }
+            renderPluginGroupTitle={renderPluginGroupTitle}
             canManageUserAgents={canManageUserAgents}
             refreshing={refreshing}
             onRefresh={() => void Promise.all([refresh(), refreshMentionStore()])}
@@ -1811,7 +1794,10 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               saving={saving}
               onSave={handleSave}
               scopeKey={draftScopeKey}
-              workspaceTabs={workspaceTabs}
+              workspaceOptions={localProjects.map((project) => ({
+                key: project.key,
+                label: project.label,
+              }))}
               onScopeKeyChange={setDraftScopeKey}
             />
           ) : null}

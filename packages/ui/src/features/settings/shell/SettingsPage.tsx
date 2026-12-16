@@ -1597,6 +1597,8 @@ export function SettingsPage({
                           <SubagentSettings
                             section={activeSection}
                             navigate={setActiveSettingsSection}
+                            activeWorkspacePath={activeWorkspacePath}
+                            activeWorkspaceIdentity={activeWorkspaceIdentity}
                           />
                         ) : activeSection === "automations" ? (
                           <AutomationsSection

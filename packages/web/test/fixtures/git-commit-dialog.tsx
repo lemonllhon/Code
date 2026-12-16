@@ -957,10 +957,17 @@ function PlansFixture() {
           : {},
       });
     if (action.type === "project")
-      setState({ ...state, projects: action.id ? { p: action.id } : {} });
+      setState((current) => {
+        const projects = { ...current.projects };
+        if (action.id) projects[action.workspacePath] = action.id;
+        else delete projects[action.workspacePath];
+        return { ...current, projects };
+      });
   };
   const choices = ["small", "large"].map((modelId) => ({
     label: modelId,
+    displayName: modelId,
+    providerName: "test",
     selection: {
       providerId: "test",
       modelId,
@@ -1006,6 +1013,7 @@ function PlansFixture() {
         workspacePath={nav.scopeKey === "p" ? "p" : ""}
         agents={agents}
         levels={["high"]}
+        choices={choices}
         state={state}
         onChange={onChange}
         navigation={nav}

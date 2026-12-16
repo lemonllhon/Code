@@ -12,12 +12,16 @@ for (const width of [1280, 390]) {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/subagent-speed.html`);
-      const roles = page.getByLabel(/Role model exceptions|角色模型例外/);
-      await roles.selectOption("user:fixture-agent");
+      const roles = page.getByTestId("role-exception-agent-select");
+      await roles.click();
+      await page.getByRole("option", { name: /fixture-agent/u }).click();
       await page.getByRole("button", { name: /Manage plans|管理方案/ }).click();
-      await page.getByRole("button", { name: /New plan|新建方案/ }).waitFor();
+      await page
+        .getByRole("button", { name: /New plan|新建方案/ })
+        .first()
+        .waitFor();
       await page.getByRole("button", { name: /Back to subagents|返回子智能体/ }).click();
-      assert.equal(await roles.inputValue(), "user:fixture-agent");
+      assert.match(await roles.innerText(), /fixture-agent/u);
       const row = (name) => page.getByTestId(`subagent-row-${name}`);
       // 存在自定义角色时默认落在「自定义」选项卡；切至「内置角色」测试内置模型速度保留
       await page.getByTestId("subagents-tab-builtIn").click();

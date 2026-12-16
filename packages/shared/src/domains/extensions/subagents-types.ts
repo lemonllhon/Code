@@ -137,6 +137,7 @@ export interface AgentsCapability {
 export interface AgentsListResult {
   modelPlans?: import("./model-plans.js").ModelPlanState;
   roleTeams?: RoleTeam[];
+  projectRoleTeams?: Record<string, string[]>;
   selectedTeamIds?: string[];
   agents: AgentSummary[];
   userAgents: AgentSummary[];
