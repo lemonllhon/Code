@@ -97,18 +97,24 @@ const view = {
 const services = {
   modelSelectionService: { getView: async () => view, onDidChange: () => ({ dispose() {} }) },
   subagentsService: {
-    list: async ({ workspacePath = "" }: { workspacePath?: string } = {}) => ({
-      roleTeams: structuredClone(roleTeams),
-      projectRoleTeams: structuredClone(projectRoleTeams),
-      selectedTeamIds: structuredClone(projectRoleTeams[workspacePath] ?? []),
-      modelPlans: structuredClone(modelPlansState),
-      agents: structuredClone(agents),
-      userAgents: structuredClone(agents.filter((agent) => agent.source === "user")),
-      pluginAgents: [],
-      workflowRoleModelOverrides: structuredClone(roleOverrides),
-      diagnostics: [],
-      capability: { userScopeAvailable: true, workspaceScopeAvailable: true },
-    }),
+    list: async ({ workspacePath = "" }: { workspacePath?: string } = {}) => {
+      if (withProjects) {
+        // 模拟真实 IPC 异步往返延迟，确保测试可捕获项目切换期间的卸载/闪烁回归。
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      return {
+        roleTeams: structuredClone(roleTeams),
+        projectRoleTeams: structuredClone(projectRoleTeams),
+        selectedTeamIds: structuredClone(projectRoleTeams[workspacePath] ?? []),
+        modelPlans: structuredClone(modelPlansState),
+        agents: structuredClone(agents),
+        userAgents: structuredClone(agents.filter((agent) => agent.source === "user")),
+        pluginAgents: [],
+        workflowRoleModelOverrides: structuredClone(roleOverrides),
+        diagnostics: [],
+        capability: { userScopeAvailable: true, workspaceScopeAvailable: true },
+      };
+    },
     mutateModelPlan: async (action: ModelPlanMutation) => {
       if (action.type === "project") {
         if (action.id) modelPlansState.projects[action.workspacePath] = action.id;
@@ -152,7 +158,9 @@ function SettingsFixture() {
   const addTab = useTabStore((state) => state.addTab);
   useEffect(() => {
     if (withProjects) {
-      addTab("/fixture/alpha-app", { label: "alpha-app" });
+      addTab("/fixture/zebra-app");
+      addTab("/fixture/alpha-app");
+      addTab("/fixture/.lcode/workspaces/default", { workspacePurpose: "conversation" });
     }
   }, [addTab]);
   if (section === "modelProvider") return null;

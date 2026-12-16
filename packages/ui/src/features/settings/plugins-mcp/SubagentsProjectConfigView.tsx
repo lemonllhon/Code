@@ -35,8 +35,10 @@ export interface SubagentsProjectConfigViewProps {
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectRoleTeams?: Record<string, string[]>;
     selected: string[];
   };
+  switchingProject?: boolean;
   allProjectTeamCounts: ReadonlyMap<string, number>;
   agents: AgentSummary[];
   workspaceOnlyAgents: AgentSummary[];
@@ -56,6 +58,7 @@ export function SubagentsProjectConfigView({
   selectedProject,
   onSelectProject,
   teamData,
+  switchingProject = false,
   allProjectTeamCounts,
   agents,
   workspaceOnlyAgents,
@@ -110,9 +113,21 @@ export function SubagentsProjectConfigView({
   }
 
   const activePath = selectedProject?.workspacePath ?? "";
+  // 根因：切换项目时以 teamData.path === activePath 卸载卡片并给子组件绑 path key，造成高度塌陷与重绘闪烁。
+  // 修复依据：host 返回的 teamData 已含全部项目的方案绑定与 projectRoleTeams，就地派生目标项目数据并复用组件实例。
+  const selectedTeamIds =
+    teamData?.path === activePath
+      ? teamData.selected
+      : (teamData?.projectRoleTeams?.[activePath] ?? []);
+  const projectAgents = agents.filter(
+    (agent) =>
+      agent.scope !== "workspace" || (!switchingProject && agent.projectPath === activePath),
+  );
+  const visibleWorkspaceAgents = switchingProject ? [] : workspaceOnlyAgents;
+  const visiblePluginWorkspaceGroups = switchingProject ? [] : pluginWorkspaceGroups;
   const workspaceRoleCount =
-    workspaceOnlyAgents.length +
-    pluginWorkspaceGroups.reduce((total, [, items]) => total + items.length, 0);
+    visibleWorkspaceAgents.length +
+    visiblePluginWorkspaceGroups.reduce((total, [, items]) => total + items.length, 0);
 
   return (
     <div className="space-y-5" data-testid="subagents-project-config-view">
@@ -173,16 +188,15 @@ export function SubagentsProjectConfigView({
         </div>
       </SettingsSurfaceCard>
 
-      {selectedProject && teamData?.path === activePath ? (
+      {selectedProject && teamData ? (
         <>
           {teamData.plans ? (
             <PlanBinding
-              key={"plans" + activePath}
               navigation={navigation}
               state={teamData.plans}
               teams={teamData.teams}
-              selected={teamData.selected}
-              agents={agents}
+              selected={selectedTeamIds}
+              agents={projectAgents}
               workspacePath={activePath}
               levels={levels}
               choices={choices}
@@ -191,11 +205,10 @@ export function SubagentsProjectConfigView({
           ) : null}
 
           <RoleTeamManager
-            key={activePath}
             workspacePath={activePath}
-            agents={agents}
+            agents={projectAgents}
             teams={teamData.teams}
-            selected={teamData.selected}
+            selected={selectedTeamIds}
             onChange={onMutateTeam}
           />
 
@@ -218,8 +231,8 @@ export function SubagentsProjectConfigView({
               </p>
             ) : (
               <div className="space-y-4">
-                {workspaceOnlyAgents.length > 0 ? renderAgentList(workspaceOnlyAgents) : null}
-                {pluginWorkspaceGroups.map(([pluginId, items]) => (
+                {visibleWorkspaceAgents.length > 0 ? renderAgentList(visibleWorkspaceAgents) : null}
+                {visiblePluginWorkspaceGroups.map(([pluginId, items]) => (
                   <div key={pluginId} className="space-y-2">
                     <div className="text-ui-sm font-medium text-foreground-subtle">
                       {renderPluginGroupTitle(pluginId, items)}

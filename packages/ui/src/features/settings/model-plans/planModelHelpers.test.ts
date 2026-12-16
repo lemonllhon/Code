@@ -56,15 +56,83 @@ test("collectLocalSubagentProjects 汇聚打开的工作区、最近项目、项
       fromHistory: item.fromHistory,
     })),
     [
-      { key: "/work/zcode-full", label: "LCode Core", opened: true, fromHistory: false },
-      { key: "/work/recent-app", label: "recent-app", opened: false, fromHistory: false },
       {
         key: "/work/closed-bound-repo",
         label: "closed-bound-repo",
         opened: false,
         fromHistory: true,
       },
+      { key: "/work/zcode-full", label: "LCode Core", opened: true, fromHistory: false },
+      { key: "/work/recent-app", label: "recent-app", opened: false, fromHistory: false },
     ],
+  );
+});
+
+test("collectLocalSubagentProjects 将默认工作区翻译并置顶，其余中英文项目按首字母升序排列", () => {
+  const workspaceTabs = [
+    { id: "t1", kind: "workspace", label: "hoppscotch", workspacePath: "C:\\work\\hoppscotch" },
+    { id: "t2", kind: "workspace", label: "dante-cloud", workspacePath: "C:\\work\\dante-cloud" },
+    {
+      id: "t3",
+      kind: "workspace",
+      label: "CompileChromium",
+      workspacePath: "C:\\work\\CompileChromium",
+    },
+    { id: "t4", kind: "workspace", label: "lcodeplugins", workspacePath: "C:\\work\\lcodeplugins" },
+    {
+      id: "t5",
+      kind: "workspace",
+      label: "reverse-lcode",
+      workspacePath: "C:\\work\\reverse-lcode",
+    },
+    { id: "t6", kind: "workspace", label: "zcode-full", workspacePath: "C:\\work\\zcode-full" },
+    {
+      id: "t7",
+      kind: "workspace",
+      label: "default",
+      workspacePath: "C:\\Users\\Lemon\\.lcode\\workspaces\\default",
+      workspacePurpose: "conversation",
+    },
+  ] as unknown as WorkspaceTabState[];
+
+  const settings = {
+    projectDefinitions: {
+      projects: [
+        { id: "p-plugin", name: "插件", primaryFolderPath: "C:\\work\\lcodeplugins" },
+        { id: "p-lcode", name: "Lcode", primaryFolderPath: "C:\\work\\zcode-full" },
+      ],
+    },
+  } as unknown as AppSettings;
+
+  const zhProjects = collectLocalSubagentProjects({
+    workspaceTabs,
+    settings,
+    defaultWorkspaceLabel: "默认工作区",
+  });
+
+  assert.deepEqual(
+    zhProjects.map((item) => item.label),
+    [
+      "默认工作区",
+      "插件",
+      "CompileChromium",
+      "dante-cloud",
+      "hoppscotch",
+      "Lcode",
+      "reverse-lcode",
+    ],
+  );
+  assert.equal(zhProjects[0]?.isDefaultWorkspace, true);
+
+  // 未打开 Tab 仅存在历史绑定路径时，也能按 ~/.lcode/workspaces/default 识别默认工作区并置顶翻译
+  const boundOnlyProjects = collectLocalSubagentProjects({
+    workspaceTabs: [],
+    boundPaths: ["/work/zeta", "/home/dev/.lcode/workspaces/default", "/work/alpha"],
+    defaultWorkspaceLabel: "Default workspace",
+  });
+  assert.deepEqual(
+    boundOnlyProjects.map((item) => item.label),
+    ["Default workspace", "alpha", "zeta"],
   );
 });
 

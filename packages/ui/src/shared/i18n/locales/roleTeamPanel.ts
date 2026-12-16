@@ -39,6 +39,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.projectPicker.description":
     "为不同项目独立选择角色团队与模型方案；未单独配置的项目自动跟随全局设置。",
   "settings.subagents.projectPicker.label": "选择项目",
+  "settings.subagents.projectPicker.defaultWorkspace": "默认工作区",
   "settings.subagents.projectPicker.opened": "已打开",
   "settings.subagents.projectPicker.history": "历史绑定",
   "settings.subagents.projectPicker.summaryFollowGlobal": "跟随全局",
@@ -191,6 +192,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.projectPicker.description":
     "Choose role teams and a model plan independently per project. Unconfigured projects follow global defaults.",
   "settings.subagents.projectPicker.label": "Project",
+  "settings.subagents.projectPicker.defaultWorkspace": "Default workspace",
   "settings.subagents.projectPicker.opened": "Open",
   "settings.subagents.projectPicker.history": "Bound",
   "settings.subagents.projectPicker.summaryFollowGlobal": "Follow global",

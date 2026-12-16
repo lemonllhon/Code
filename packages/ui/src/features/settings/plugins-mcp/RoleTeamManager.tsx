@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pencil, Plus, RotateCcw, Trash2, Users } from "lucide-react";
 import type { AgentSummary, RoleTeam, RoleTeamMutation } from "@lcode/shared";
 import {
@@ -51,6 +51,10 @@ export function RoleTeamManager({
   const [deleting, setDeleting] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 组件就地切换项目时不卸载，切换后重置上次错误提示。
+  useEffect(() => {
+    setError("");
+  }, [workspacePath]);
   const valid = selected.filter((id) => teams.some((team) => team.id === id));
   const available = new Map(
     agents

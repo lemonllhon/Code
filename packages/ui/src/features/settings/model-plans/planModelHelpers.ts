@@ -1,3 +1,4 @@
+import { pinyin } from "pinyin-pro";
 import { completeNewModelSelection } from "@lcode/provider";
 import type { ModelSelectionView } from "@lcode/services";
 import {
@@ -26,6 +27,8 @@ import {
 } from "../plugins-mcp/PluginScopeMenu.js";
 
 const PRESET_ROLE_TEAMS = defaultRoleTeams();
+const DEFAULT_LOCAL_WORKSPACE_PATH_PATTERN = /[\\/]\.lcode[\\/]workspaces[\\/]default[\\/]?$/iu;
+const HAN_SEQUENCE_PATTERN = /\p{Script=Han}+/gu;
 
 export interface PlanChoice {
   label: string;
@@ -44,6 +47,26 @@ export interface LocalSubagentProjectOption {
   label: string;
   opened: boolean;
   fromHistory: boolean;
+  isDefaultWorkspace: boolean;
+}
+
+/** 识别内置默认工作区路径（例如 `~/.lcode/workspaces/default`）。 */
+export function isDefaultLocalWorkspacePath(workspacePath: string): boolean {
+  return DEFAULT_LOCAL_WORKSPACE_PATH_PATTERN.test(workspacePath.trim());
+}
+
+/**
+ * 生成项目首字母排序键：中文片段转为无声调拼音，英文忽略大小写，
+ * 让中英文混合项目名按统一的 A-Z 首字母顺序排列。
+ */
+function projectInitialSortKey(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return "";
+  return trimmed
+    .replace(HAN_SEQUENCE_PATTERN, (segment) =>
+      pinyin(segment, { toneType: "none", type: "array" }).join(""),
+    )
+    .toLowerCase();
 }
 
 export function isLocalConnectedWorkspaceTab(tab: WorkspaceTabState): boolean {
@@ -57,14 +80,16 @@ export function isLocalConnectedWorkspaceTab(tab: WorkspaceTabState): boolean {
 
 /**
  * 汇总本机可配置项目：已打开本地工作区 + 最近项目/本地项目定义 + 已有模型方案或角色团队绑定的历史路径。
- * 这样即使工作区 Tab 已关闭，用户仍可在「项目配置」或「模型方案」里查看和解除绑定，避免方案被永久锁死无法删除。
+ * 默认工作区固定排在首位并使用国际化名称，其余项目按名称首字母升序排列。
  */
 export function collectLocalSubagentProjects(params: {
   workspaceTabs: readonly WorkspaceTabState[];
   settings?: AppSettings | null;
   boundPaths?: readonly string[];
+  defaultWorkspaceLabel?: string;
 }): LocalSubagentProjectOption[] {
   const map = new Map<string, LocalSubagentProjectOption>();
+  const defaultLabel = params.defaultWorkspaceLabel?.trim() || "";
   const definitions = (params.settings?.projectDefinitions?.projects ??
     params.settings?.localProjects ??
     []) as ProjectDefinition[];
@@ -74,12 +99,23 @@ export function collectLocalSubagentProjects(params: {
     if (!key) return;
     const existing = map.get(key);
     if (!existing) {
-      map.set(key, { ...entry, key });
+      map.set(key, {
+        ...entry,
+        key,
+        label: entry.isDefaultWorkspace && defaultLabel ? defaultLabel : entry.label,
+      });
       return;
     }
+    const isDefaultWorkspace = existing.isDefaultWorkspace || entry.isDefaultWorkspace;
     map.set(key, {
       ...existing,
-      label: entry.opened ? entry.label || existing.label : existing.label || entry.label,
+      isDefaultWorkspace,
+      label:
+        isDefaultWorkspace && defaultLabel
+          ? defaultLabel
+          : entry.opened
+            ? entry.label || existing.label
+            : existing.label || entry.label,
       opened: existing.opened || entry.opened,
       fromHistory: existing.fromHistory && !entry.opened,
     });
@@ -88,15 +124,23 @@ export function collectLocalSubagentProjects(params: {
   for (const tab of params.workspaceTabs) {
     if (!isLocalConnectedWorkspaceTab(tab)) continue;
     const key = getPluginWorkspaceKey(tab);
+    const isDefaultWorkspace =
+      tab.workspacePurpose === "conversation" || isDefaultLocalWorkspacePath(tab.workspacePath);
     const localDef = definitions.find(
       (item) => !item.workspaceIdentity && item.primaryFolderPath === tab.workspacePath,
     );
     add({
       key,
       workspacePath: tab.workspacePath,
-      label: localDef?.name?.trim() || tab.label.trim() || getPathLeaf(tab.workspacePath) || key,
+      label:
+        (isDefaultWorkspace && defaultLabel) ||
+        localDef?.name?.trim() ||
+        tab.label.trim() ||
+        getPathLeaf(tab.workspacePath) ||
+        key,
       opened: true,
       fromHistory: false,
+      isDefaultWorkspace,
     });
   }
 
@@ -104,24 +148,32 @@ export function collectLocalSubagentProjects(params: {
     if (project.archivedAt || project.workspaceIdentity?.trim()) continue;
     const workspacePath = project.primaryFolderPath?.trim();
     if (!workspacePath) continue;
+    const isDefaultWorkspace = isDefaultLocalWorkspacePath(workspacePath);
     add({
       key: workspacePath,
       workspacePath,
-      label: project.name?.trim() || getPathLeaf(workspacePath) || workspacePath,
+      label:
+        (isDefaultWorkspace && defaultLabel) ||
+        project.name?.trim() ||
+        getPathLeaf(workspacePath) ||
+        workspacePath,
       opened: false,
       fromHistory: false,
+      isDefaultWorkspace,
     });
   }
 
   for (const path of params.settings?.recentProjects ?? []) {
     const workspacePath = path.trim();
     if (!workspacePath) continue;
+    const isDefaultWorkspace = isDefaultLocalWorkspacePath(workspacePath);
     add({
       key: workspacePath,
       workspacePath,
-      label: getPathLeaf(workspacePath) || workspacePath,
+      label: (isDefaultWorkspace && defaultLabel) || getPathLeaf(workspacePath) || workspacePath,
       opened: false,
       fromHistory: false,
+      isDefaultWorkspace,
     });
   }
 
@@ -130,16 +182,31 @@ export function collectLocalSubagentProjects(params: {
     if (!workspacePath) continue;
     // 跳过远端 identity（本机设置页只管理本地项目；远端项目按各自 Host 隔离）
     if (workspacePath.startsWith("remote:") || workspacePath.startsWith("ssh:")) continue;
+    const isDefaultWorkspace = isDefaultLocalWorkspacePath(workspacePath);
     add({
       key: workspacePath,
       workspacePath,
-      label: getPathLeaf(workspacePath) || workspacePath,
+      label: (isDefaultWorkspace && defaultLabel) || getPathLeaf(workspacePath) || workspacePath,
       opened: false,
       fromHistory: true,
+      isDefaultWorkspace,
     });
   }
 
-  return [...map.values()];
+  return [...map.values()].sort((left, right) => {
+    if (left.isDefaultWorkspace !== right.isDefaultWorkspace) {
+      return left.isDefaultWorkspace ? -1 : 1;
+    }
+    const keyCompare = projectInitialSortKey(left.label).localeCompare(
+      projectInitialSortKey(right.label),
+      "en",
+      { sensitivity: "base", numeric: true },
+    );
+    if (keyCompare !== 0) return keyCompare;
+    const labelCompare = left.label.localeCompare(right.label, "zh-CN", { numeric: true });
+    if (labelCompare !== 0) return labelCompare;
+    return left.workspacePath.localeCompare(right.workspacePath);
+  });
 }
 
 /** 复用 buildRegistryModelSelectGroups 过滤口径，保证模型方案可选列表与聊天/子智能体一致。 */

@@ -212,13 +212,75 @@ test(
         // 携带活跃本地工作区进入时默认直接落在「项目配置」并预选当前项目
         const projectSelect = page.getByTestId("subagents-project-select");
         await projectSelect.waitFor({ state: "visible" });
+        await page.getByTestId("project-model-plan-card").waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /alpha-app/u);
 
-        // 切换到历史已绑定但未打开的项目，验证可直接查看和修改
-        await pickSelectOption(page, projectSelect, /closed-beta/u);
-        assert.match(await projectSelect.innerText(), /closed-beta/u);
+        // 验证默认工作区已翻译且置顶，其余项目按首字母升序排列
+        await projectSelect.click();
+        const optionTexts = await page.getByRole("option").allInnerTexts();
+        assert.deepEqual(
+          optionTexts.map((text) => text.split("·")[0].trim()),
+          ["Default workspace", "alpha-app", "closed-beta", "zebra-app"],
+        );
 
-        // 从项目配置跳转模型方案页应携带项目上下文，返回后仍保持原项目与选项卡
+        // 记录切换前的 DOM 实例并监听卸载，验证切换其他项目全程无卸载、无加载态闪烁
+        await page.evaluate(() => {
+          const ids = [
+            "subagents-project-picker",
+            "project-model-plan-card",
+            "role-teams",
+            "subagents-project-roles-card",
+          ];
+          const nodes = Object.fromEntries(
+            ids.map((id) => [id, document.querySelector(`[data-testid="${id}"]`)]),
+          );
+          let removedCount = 0;
+          const observer = new MutationObserver(() => {
+            for (const id of ids) {
+              if (!nodes[id] || !document.contains(nodes[id])) {
+                removedCount += 1;
+              }
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+          window.__switchCheck = { ids, nodes, observer, getRemovedCount: () => removedCount };
+        });
+
+        // 切换到历史已绑定但未打开的项目，验证可直接查看且卡片 DOM 未被重建
+        const closedBetaOption = page.getByRole("option", { name: /closed-beta/u }).first();
+        await closedBetaOption.waitFor({ state: "visible" });
+        await closedBetaOption.click();
+        assert.match(await projectSelect.innerText(), /closed-beta/u);
+        assert.equal(
+          await page.getByTestId("select-team-frontend").getAttribute("data-state"),
+          "checked",
+        );
+        // 等待后台异步 list() 刷新完成，复核全程未发生卡片卸载重建
+        await page.waitForTimeout(100);
+        const switchReport = await page.evaluate(() => {
+          const check = window.__switchCheck;
+          check.observer.disconnect();
+          return {
+            removedCount: check.getRemovedCount(),
+            sameNodes: check.ids.every(
+              (id) => check.nodes[id] === document.querySelector(`[data-testid="${id}"]`),
+            ),
+          };
+        });
+        assert.equal(switchReport.removedCount, 0);
+        assert.equal(switchReport.sameNodes, true);
+
+        // 切换到默认工作区并跳转模型方案页，验证面包屑文案同样使用本地化名称
+        await pickSelectOption(page, projectSelect, /Default workspace/u);
+        assert.match(await projectSelect.innerText(), /Default workspace/u);
+        await page.getByRole("button", { name: "Manage plans", exact: true }).click();
+        await page.getByText("Viewing project: Default workspace", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Back to subagents", exact: true }).click();
+        await projectSelect.waitFor({ state: "visible" });
+        assert.match(await projectSelect.innerText(), /Default workspace/u);
+
+        // 从项目配置切换回 closed-beta 跳转模型方案页应携带项目上下文，返回后仍保持原项目与选项卡
+        await pickSelectOption(page, projectSelect, /closed-beta/u);
         await page.getByRole("button", { name: "Manage plans", exact: true }).click();
         await page.getByText("Viewing project: closed-beta", { exact: true }).waitFor();
         await page.getByRole("button", { name: "Back to subagents", exact: true }).click();

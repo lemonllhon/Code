@@ -867,7 +867,9 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     useState<WorkflowRoleModelSelectionOverrides>({});
   const [autoRoleDelegation, setAutoRoleDelegation] = useState(true);
   const [capability, setCapability] = useState<AgentsCapability | null>(null);
-  const [loading, setLoading] = useState(false);
+  // 根因：初始 loading 为 false 时，挂载首帧在首次 list() 返回前会先闪现默认首位项目再跳回目标历史项目。
+  // 修复依据：首次挂载必触发 loadAgents，直接以 loading=true 起始，待首轮目录就绪后一次性渲染目标项目。
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -897,8 +899,11 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
       workspaceTabs,
       settings,
       boundPaths,
+      defaultWorkspaceLabel: intl.formatMessage({
+        id: "settings.subagents.projectPicker.defaultWorkspace",
+      }),
     });
-  }, [settings, teamData?.plans?.projects, teamData?.projectRoleTeams, workspaceTabs]);
+  }, [intl, settings, teamData?.plans?.projects, teamData?.projectRoleTeams, workspaceTabs]);
   const activeTopTab: SubagentsTopTab =
     subagentsTab ?? (selectedScopeKey !== "user" ? "projects" : "roles");
   const hasLoadedCatalog = teamData !== undefined;
@@ -938,6 +943,8 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
   const { broadcastService, pluginManagementService, subagentsService } = localHostServices;
   const activeScope = activeTopTab === "projects" && targetWorkspacePath ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
+  const hasLoadedOnceRef = useRef(false);
+  const initializedPluginKeysRef = useRef(new Set<string>());
   const pluginInventoryWorkspacePath = targetWorkspacePath || workspaceTabs[0]?.workspacePath;
   const chatModelSelectGroups = useMemo(() => {
     if (!modelSelectionView) return [];
@@ -957,8 +964,11 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
   const subagentModelSelectGroups = chatModelSelectGroups;
   const loadAgents = useCallback(
     async (showBlockingLoading: boolean) => {
-      setLoading(showBlockingLoading);
-      setRefreshing(!showBlockingLoading);
+      // 根因：首次目录返回前，initializePlugins 完成触发的 loadAgents(false) 会提前清空 loading，导致历史项目尚未载入就闪现首位项目。
+      // 修复依据：首次目录加载成功前始终维持阻塞加载态，仅在首轮就绪后允许就地静默刷新。
+      const blocking = showBlockingLoading || !hasLoadedOnceRef.current;
+      setLoading(blocking);
+      setRefreshing(!blocking);
       setError(null);
       const requestId = ++latestRequestIdRef.current;
       try {
@@ -987,6 +997,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
         setWorkflowRoleOverrides(result.workflowRoleModelOverrides ?? {});
         setAutoRoleDelegation(result.autoRoleDelegation !== false);
         setCapability(result.capability);
+        hasLoadedOnceRef.current = true;
         setLoading(false);
         setRefreshing(false);
       } catch (loadError) {
@@ -1001,15 +1012,28 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
     [subagentsService, activeScope, targetWorkspaceIdentity, targetWorkspacePath],
   );
 
+  const refresh = useCallback(async () => {
+    await loadAgents(false);
+  }, [loadAgents]);
+
+  const currentRefresh = useRef(refresh);
   useEffect(() => {
-    void loadAgents(true);
+    currentRefresh.current = refresh;
+  }, [refresh]);
+
+  // 根因：切换项目或顶层页签时无条件 setLoading(true) 会卸载整块视图并闪现加载态。
+  // 修复依据：仅首次冷加载展示阻塞加载态，后续切换保持现有 DOM 并就地静默刷新。
+  useEffect(() => {
+    void loadAgents(!hasLoadedOnceRef.current);
   }, [loadAgents]);
 
   useEffect(() => {
     if (!pluginInventoryWorkspacePath) return;
+    const initKey = `${activeScope}:${pluginInventoryWorkspacePath}`;
+    if (initializedPluginKeysRef.current.has(initKey)) return;
+    initializedPluginKeysRef.current.add(initKey);
     let active = true;
-    // 冷启动 seed 晚于文件首读，旧用户页又跳过 inventory 初始化，导致插件直到重进才出现。
-    // 复用已有初始化完成事件刷新只读资源，不阻塞用户列表、不轮询，也不把项目配置带入用户页。
+    // 冷启动 seed 晚于文件首读，按作用域与路径去重初始化，避免切换项目时重复触发二次刷新。
     void (async () => {
       try {
         await initializePlugins({
@@ -1018,8 +1042,9 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
           configScope: activeScope === "user" ? "user" : undefined,
           pluginService: pluginManagementService,
         });
-        if (active) await loadAgents(false);
+        if (active) await currentRefresh.current();
       } catch (initializationError) {
+        initializedPluginKeysRef.current.delete(initKey);
         if (active)
           logger.warn("[subagents] 插件资源初始化失败，保留当前列表", initializationError);
       }
@@ -1030,20 +1055,10 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
   }, [
     activeScope,
     initializePlugins,
-    loadAgents,
     pluginInventoryWorkspacePath,
     pluginManagementService,
     targetWorkspaceIdentity,
   ]);
-
-  const refresh = useCallback(async () => {
-    await loadAgents(false);
-  }, [loadAgents]);
-
-  const currentRefresh = useRef(refresh);
-  useEffect(() => {
-    currentRefresh.current = refresh;
-  }, [refresh]);
 
   const refreshMentionStore = useCallback(
     async (forceHostWide = false) => {
@@ -1646,6 +1661,9 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
           selectedProject={selectedProject}
           onSelectProject={handleSelectProject}
           teamData={teamData}
+          switchingProject={Boolean(
+            selectedProject && teamData && teamData.path !== selectedProject.workspacePath,
+          )}
           allProjectTeamCounts={allProjectTeamCounts}
           agents={agents}
           workspaceOnlyAgents={groupedAgents.user}
@@ -1698,7 +1716,7 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
               }}
             />
           ) : null}
-          {!query.trim() && teamData?.path === "" && teamData.plans ? (
+          {!query.trim() && teamData?.plans ? (
             <PlanBinding
               key="plans-global"
               navigation={navigation}

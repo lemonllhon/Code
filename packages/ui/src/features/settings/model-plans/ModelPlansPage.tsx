@@ -57,9 +57,12 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
       workspaceTabs: tabs.filter(isWorkspaceTab),
       settings,
       boundPaths,
+      defaultWorkspaceLabel: intl.formatMessage({
+        id: "settings.subagents.projectPicker.defaultWorkspace",
+      }),
     });
     return new Map(projects.map((project) => [project.key, project.label]));
-  }, [settings, state?.projects, tabs, workspacePath]);
+  }, [intl, settings, state?.projects, tabs, workspacePath]);
 
   const choices = useMemo(() => {
     if (read.state.status !== "ready") return [];

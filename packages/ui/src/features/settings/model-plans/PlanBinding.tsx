@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Layers, SlidersHorizontal } from "lucide-react";
 import {
   resolveModelPlanPolicy,
@@ -53,6 +53,10 @@ export function PlanBinding({
   const { agentId, setAgentId } = navigation;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // 组件就地切换项目时不卸载，切换后重置上次错误提示。
+  useEffect(() => {
+    setFailed(false);
+  }, [workspacePath]);
   const agent = agents.find((item) => item.id === agentId) ?? agents[0];
   const inherit = agent && state.inherit[agent.id];
   const globalName = state.plans.find((plan) => plan.id === state.defaultId)?.name ?? t("parent");
