@@ -99,6 +99,7 @@ import { ensureProviderFamilyDomainMigration } from "@/features/settings/provide
 import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT } from "@/shared/lib/closeActiveContext.js";
 import { AssistantCodeCommentFeatureProvider } from "@/features/conversation/cards/AssistantCodeCommentFeatureProvider.js";
+import { RemoteMobileHostBridge } from "@/features/app-shell/remote-client/RemoteMobileHostBridge.js";
 import {
   disposeConversationTelemetrySupervisors,
   reconcileConversationTelemetryWorkspaceScopes,
@@ -128,17 +129,9 @@ type WelcomeScreenOpenReason =
 export function Root(props: RootProps) {
   return (
     <LucideProvider strokeWidth={DEFAULT_LUCIDE_STROKE_WIDTH}>
-      {/*
-       * 之前通过 lucide.tsx 包装每个图标，把默认 strokeWidth 固定成 1.5。
-       * 现在移除包装文件后，如果不在根层统一注入，按钮、列表和工具栏里的 Lucide 图标会回退到 2，
-       * 导致同一套 size class 下视觉显得更粗、更挤。这里改用官方 LucideProvider 保持默认值，
-       * 同时保留个别图标显式传入 strokeWidth 时的覆盖能力。
-       */}
+      {/* 根层统一注入 Lucide 默认 strokeWidth=1.5，并保留单处显式 strokeWidth 覆盖能力。 */}
       <SharedTooltipProvider>
-        {/*
-         * 大会话消息动作里会出现大量 tooltip。Provider 如果跟随每个 tooltip 实例创建，
-         * React 点击切换任务时会同步构造数量级相同的 Radix 上下文树；根层共享一次即可保留零延迟配置。
-         */}
+        {/* 根层共享 TooltipProvider，避免切换任务时按消息数重复创建 Radix 上下文树。 */}
         <ServiceProvider services={props.services}>
           <PlatformProvider platform={props.platform}>
             <StoreProvider
@@ -146,6 +139,7 @@ export function Root(props: RootProps) {
               initialIsRestoringOAuthSession
             >
               <TabStoreProvider>
+                <RemoteMobileHostBridge enabled={Boolean(props.remoteBrowserNavigationScope)} />
                 <DiffsWorkerPoolProvider>
                   <AssistantCodeCommentFeatureProvider
                     enabled={props.assistantCodeCommentCardsEnabled}

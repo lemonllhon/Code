@@ -47,8 +47,10 @@ const files = [
   "packages/ui/src/features/settings/remote-control/RemoteControlSettingsSection.test.tsx",
   "packages/ui/src/features/browser-use/store/remoteBrowserNavigationStore.test.ts",
   "packages/ui/src/features/browser-use/hooks/remoteBrowserNavigationRestore.test.ts",
+  "packages/ui/src/features/app-shell/remote-client/RemoteMobileHostBridge.test.ts",
   "packages/web/test/pairingCredentialStore.test.mjs",
   "packages/web/test/pairingFrames.test.mjs",
+  "packages/web/test/pairingSockets.test.mjs",
 ];
 const code = await new Promise((resolveExit, reject) => {
   const child = spawn(process.execPath, ["--import", "tsx", "--test", ...files], {

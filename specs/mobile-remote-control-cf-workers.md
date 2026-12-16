@@ -157,6 +157,17 @@ sequenceDiagram
 - **侧栏快捷入口实时感知**：`WorkspaceSidebarRemoteControl` 显示在线设备数角标或待审批提示点，Tooltip 直接展示当前在线设备名称列表，弹框共享同一份 Main 状态并支持快速审批命名、查看在线设备与单设备断开。
 - **手机浏览器（`packages/web`）断链与桌面名体验**：消费 `bridge.open.desktopName` 更新文档标题；已接管工作区收到 `4009`（桌面主动断开）、`4007`（桌面停止/授权撤销）、`4008 replaced`（同设备新连接接管）或 `4004` 时渲染非破坏性状态浮层与一键重连，不再静默僵死。
 
+### 移动端宿主桥接：工作区实时摘要、返回手势委派与客户端设备名（2026-12-16）
+
+- **只读工作区实时摘要（`window.__lremoteWorkspaceSummary`）**：
+  - 仅在远控移动端作用域（`remoteBrowserNavigationScope` 存在）挂载 `RemoteMobileHostBridge`，从既有唯一状态源（`tabStore` 当前激活工作区、`lcodeSessionStore` 任务运行态与权限/问答请求、`gitRepositoryCache` 当前工作区分支缓存）派生只读摘要：
+    `{ workspaceName: string | null, gitBranch: string | null, agentState: "idle" | "running" | "waiting_approval", runningTasks: number, pendingApprovals: number }`。
+  - 摘要字段变化时同步更新 `window.__lremoteWorkspaceSummary` 并派发 `CustomEvent("lcode:remote-workspace-summary", { detail })`，供移动端宿主壳（如 LLink）即时展示当前工作区、分支、AI 执行态与待审批数，不建立第二套业务状态或额外轮询 RPC。
+- **移动端返回手势委派（`window.__lremoteHandleBack`）**：
+  - 按「打开的模态弹窗/菜单 → 移动端左右抽屉遮罩（`[data-workspace-drawer-backdrop="true"]`）→ 设置覆盖层（`tabStore.returnFromSettings()`）→ 自动化/插件商店二级主视图（顶部返回按钮）」优先级逐层收起当前页内临时视图；成功消费时返回 `true`，已处于会话根视图时返回 `false`，避免宿主系统返回手势直接误退会话。
+- **客户端自定义设备名透传**：
+  - `buildPairingSocketUrl` 读取宿主注入的可选 `window.__lremoteClientDeviceName`（非空且截断至 64 字符），附加 `&deviceName=` 至 `/ws/pair`，配合 Worker 清洗后在桌面端待确认卡片上直接展示用户设定的手机名称。
+
 ```mermaid
 sequenceDiagram
   participant C as 手机浏览器 / LLink

@@ -3,6 +3,29 @@ import type { GitPaneDataset, GitPaneRepositoryState, GitPaneSection } from "./u
 
 const MAX_CACHED_GIT_REPOSITORIES = 20;
 const cachedRepositoryStateByKey = new Map<string, GitPaneRepositoryState>();
+const gitRepositoryCacheListeners = new Set<() => void>();
+
+function notifyGitRepositoryCacheListeners(): void {
+  for (const listener of gitRepositoryCacheListeners) {
+    listener();
+  }
+}
+
+export function subscribeGitRepositoryCache(listener: () => void): () => void {
+  gitRepositoryCacheListeners.add(listener);
+  return () => {
+    gitRepositoryCacheListeners.delete(listener);
+  };
+}
+
+export function peekCachedGitBranch(cacheKey: string): string | null {
+  const entry = cachedRepositoryStateByKey.get(cacheKey);
+  if (!entry || !entry.summary.isRepository) {
+    return null;
+  }
+  const branch = entry.summary.branchName?.trim() ?? "";
+  return branch.length > 0 ? branch : null;
+}
 
 export const EMPTY_GIT_IDENTITY: GitIdentity = {
   userName: null,
@@ -124,14 +147,26 @@ export function getCachedGitRepositoryState(cacheKey: string): GitPaneRepository
 
 export function setCachedGitRepositoryState(cacheKey: string, state: GitPaneRepositoryState): void {
   if (!state.summary.workspacePath || state.revision <= 0 || state.error !== null) return;
+  const previousBranch = cachedRepositoryStateByKey.get(cacheKey)?.summary.branchName ?? null;
+  const previousIsRepo = cachedRepositoryStateByKey.get(cacheKey)?.summary.isRepository ?? false;
   cachedRepositoryStateByKey.delete(cacheKey);
   cachedRepositoryStateByKey.set(cacheKey, state);
   if (cachedRepositoryStateByKey.size > MAX_CACHED_GIT_REPOSITORIES) {
     const oldestKey = cachedRepositoryStateByKey.keys().next().value;
     if (oldestKey !== undefined) cachedRepositoryStateByKey.delete(oldestKey);
   }
+  if (
+    previousBranch !== state.summary.branchName ||
+    previousIsRepo !== state.summary.isRepository
+  ) {
+    notifyGitRepositoryCacheListeners();
+  }
 }
 
 export function clearGitRepositoryCache(): void {
+  const hadEntries = cachedRepositoryStateByKey.size > 0;
   cachedRepositoryStateByKey.clear();
+  if (hadEntries) {
+    notifyGitRepositoryCacheListeners();
+  }
 }

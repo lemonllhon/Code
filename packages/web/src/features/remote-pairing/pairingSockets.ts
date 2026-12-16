@@ -34,9 +34,34 @@ function resolveSameOriginWsUrl(pathWithQuery: string): string {
   return `${protocol}//${window.location.host}${pathWithQuery}`;
 }
 
+function stripControlChars(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      continue;
+    }
+    out += input[i];
+  }
+  return out;
+}
+
+export function readHostClientDeviceName(
+  hostWindow: { __lremoteClientDeviceName?: unknown } | undefined = typeof window !== "undefined"
+    ? (window as { __lremoteClientDeviceName?: unknown })
+    : undefined,
+): string | undefined {
+  const raw = hostWindow?.__lremoteClientDeviceName;
+  if (typeof raw !== "string") return undefined;
+  const sanitized = stripControlChars(raw).replace(/\s+/g, " ").trim().slice(0, 64);
+  return sanitized.length > 0 ? sanitized : undefined;
+}
+
 export function buildPairingSocketUrl(roomId: string, capability: string): string {
+  const deviceName = readHostClientDeviceName();
+  const nameParam = deviceName ? `&deviceName=${encodeURIComponent(deviceName)}` : "";
   return resolveSameOriginWsUrl(
-    `/ws/pair?roomId=${encodeURIComponent(roomId)}&auth=${encodeURIComponent(capability)}`,
+    `/ws/pair?roomId=${encodeURIComponent(roomId)}&auth=${encodeURIComponent(capability)}${nameParam}`,
   );
 }
 
