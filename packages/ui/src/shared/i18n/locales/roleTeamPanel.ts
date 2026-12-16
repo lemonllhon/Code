@@ -2,6 +2,9 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.plans.auto": "按角色设置选模",
   "settings.plans.resetOptions": "速度不可用，重置参数",
   "settings.plans.title": "模型方案",
+  "settings.plans.manage": "管理方案",
+  "settings.plans.back": "返回子智能体",
+  "settings.plans.go": "前往子智能体",
   "settings.plans.hint":
     "方案为子智能体选择模型。项目可单独指定方案，未指定时跟随全局默认。账号、密钥与连接调度由供应商管理。",
   "settings.plans.default": "全局默认",
@@ -162,6 +165,9 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.plans.auto": "Use role settings",
   "settings.plans.resetOptions": "Speed unavailable, reset options",
   "settings.plans.title": "Model plans",
+  "settings.plans.manage": "Manage plans",
+  "settings.plans.back": "Back to subagents",
+  "settings.plans.go": "Go to subagents",
   "settings.plans.hint":
     "Plans select models for subagents. Projects follow the global default unless assigned a plan. Manage accounts, keys and connection routing in Providers.",
   "settings.plans.default": "Global default",

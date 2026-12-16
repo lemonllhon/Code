@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button.js";
+import type { PlanNavigation } from "./usePlanNavigation.js";
 import { useState } from "react";
 import type { AgentSummary, ModelPlanMutation } from "@lcode/shared";
 import { selectStyle, usePlanLabels, type PlanProps } from "./PlanEditor.js";
@@ -7,10 +9,16 @@ export function PlanBinding({
   agents,
   state,
   onChange,
+  navigation,
   levels = [],
-}: PlanProps & { workspacePath: string; agents: AgentSummary[]; levels?: string[] }) {
+}: PlanProps & {
+  navigation: PlanNavigation;
+  workspacePath: string;
+  agents: AgentSummary[];
+  levels?: string[];
+}) {
   const t = usePlanLabels();
-  const [agentId, setAgentId] = useState("");
+  const { agentId, setAgentId } = navigation;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const agent = agents.find((item) => item.id === agentId) ?? agents[0];
@@ -28,7 +36,7 @@ export function PlanBinding({
     }
   }
   return (
-    <fieldset disabled={busy} className="my-3 flex min-w-0 flex-wrap items-center gap-2 text-sm">
+    <fieldset disabled={busy} className="my-3 flex min-w-0 flex-wrap items-center gap-2 text-ui-sm">
       {workspacePath ? (
         <label className="flex min-w-0 flex-wrap items-center gap-2">
           {t("project")}
@@ -120,6 +128,14 @@ export function PlanBinding({
           </>
         )
       )}
+      {!workspacePath && agent && !agent.modelSelection && !inherit && (
+        <span className="min-w-0 break-all text-ui-caption text-muted-foreground">
+          {t("default")} · {globalName}
+        </span>
+      )}
+      <Button type="button" size="sm" variant="outline" onClick={navigation.managePlans}>
+        {t("manage")}
+      </Button>
       {failed && <span role="alert">{t("error")}</span>}
     </fieldset>
   );

@@ -46,6 +46,12 @@ import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { RoleTeamManager } from "./RoleTeamManager.js";
+import { ModelPlansPage } from "../model-plans/ModelPlansPage.js";
+import {
+  usePlanNavigation,
+  type PlanNavigation,
+  type PlanSection,
+} from "../model-plans/usePlanNavigation.js";
 import { PlanBinding } from "../model-plans/PlanBinding.js";
 import type { ModelPlanState, RoleTeam } from "@lcode/shared";
 import { Input } from "@/components/ui/input.js";
@@ -133,9 +139,23 @@ const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
 
 interface SubagentsSectionProps {
-  onManageModels?: () => void;
-  workspacePath?: string | null;
-  workspaceIdentity?: string;
+  onManageModels: () => void;
+  navigation: PlanNavigation;
+}
+
+export function SubagentSettings({
+  section,
+  navigate,
+}: {
+  section: PlanSection;
+  navigate: (section: PlanSection | "modelProvider") => void;
+}) {
+  const navigation = usePlanNavigation(section, navigate);
+  return section === "modelPlans" ? (
+    <ModelPlansPage navigation={navigation} />
+  ) : (
+    <SubagentsSection navigation={navigation} onManageModels={() => navigate("modelProvider")} />
+  );
 }
 
 function FormFieldLabel({ children }: { children: string }) {
@@ -1005,7 +1025,7 @@ function SubagentForm({
   );
 }
 
-export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
+function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps) {
   const { intl, locale } = useLCodeIntl();
   const confirmDialog = useConfirmDialog();
   const plugins = usePluginManagementStore((state) => state.plugins);
@@ -1054,13 +1074,17 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const [customizingTemplate, setCustomizingTemplate] = useState<AgentSummary | null>(null);
   const [saving, setSaving] = useState(false);
   const [operatingAgentId, setOperatingAgentId] = useState<string | null>(null);
-  const [selectedScopeKey, setSelectedScopeKey] = useState("user");
+  const { scopeKey: selectedScopeKey, setScopeKey: setSelectedScopeKey } = navigation;
   const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const formDirtyRef = useRef(false);
   const selectedWorkspace = workspaceTabs.find(
     (tab) => getPluginWorkspaceKey(tab) === selectedScopeKey,
   );
+  // 方案管理期间项目可能已关闭，避免返回后保留无效的项目选项。
+  useEffect(() => {
+    if (!selectedWorkspace && selectedScopeKey !== "user") setSelectedScopeKey("user");
+  }, [selectedWorkspace, selectedScopeKey, setSelectedScopeKey]);
   const targetWorkspacePath = selectedWorkspace?.workspacePath ?? "";
   const targetWorkspaceIdentity = undefined;
   const { broadcastService, pluginManagementService, subagentsService } = localHostServices;
@@ -1661,6 +1685,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
               {teamData.plans && (
                 <PlanBinding
                   key={"plans" + targetWorkspacePath}
+                  navigation={navigation}
                   state={teamData.plans}
                   agents={agents}
                   workspacePath={targetWorkspacePath}
@@ -1750,14 +1775,10 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
               modelSelectionView={modelSelectionView}
               modelSelectionLoading={modelSelectionLoading}
               modelSelectGroups={subagentModelSelectGroups}
-              onManageModels={
-                onManageModels
-                  ? () => {
-                      handleCancelForm();
-                      onManageModels();
-                    }
-                  : undefined
-              }
+              onManageModels={() => {
+                handleCancelForm();
+                onManageModels();
+              }}
               onDirtyChange={(dirty) => {
                 formDirtyRef.current = dirty;
               }}

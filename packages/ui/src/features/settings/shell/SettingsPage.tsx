@@ -49,7 +49,7 @@ import {
   type UsageStatsSectionTab,
 } from "@/features/settings/usage-stats/UsageStatsSection.js";
 import { UsageStatsTabs } from "@/features/settings/usage-stats/UsageStatsTabs.js";
-import { SubagentsSection } from "@/features/settings/plugins-mcp/SubagentsSection.js";
+import { SubagentSettings } from "@/features/settings/plugins-mcp/SubagentsSection.js";
 import { AutomationsSection } from "@/features/settings/automations/AutomationsSection.js";
 import { PluginsSection } from "@/features/settings/plugins-mcp/PluginsSection.js";
 import { HooksSection } from "@/features/settings/plugins-mcp/HooksSection.js";
@@ -92,7 +92,6 @@ import { useSettings } from "@/shared/hooks/useSettingService.js";
 import type { CreateTaskRequest } from "@/features/app-shell/layout/types.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useIntegratedTerminalShellOptions } from "@/features/terminal/hooks/useIntegratedTerminalShellOptions.js";
-import { ModelPlansPage } from "../model-plans/ModelPlansPage.js";
 import { resolveModelProviderConnectivityWorkspacePath } from "@/features/settings/providers/model/modelProviderConnectivityTarget.js";
 import {
   createSettingsPageConfig,
@@ -275,9 +274,6 @@ export function SettingsPage({
     },
     [activeSection],
   );
-  const handleOpenModelProviderSettings = useCallback(() => {
-    setActiveSettingsSection("modelProvider");
-  }, [setActiveSettingsSection]);
   const handleOpenUsageSettings = useCallback(() => {
     // 设置页 sidebar footer 里的齿轮/返回按钮复用 onBack，
     // 但头像菜单的“使用统计”应该停留在设置页并切到 Usage，不能跟着返回工作区。
@@ -1597,13 +1593,10 @@ export function SettingsPage({
                           <ServiceProvider services={localHostServices}>
                             <UsageStatsSection activeTab={usageActiveTab} />
                           </ServiceProvider>
-                        ) : activeSection === "modelPlans" ? (
-                          <ModelPlansPage />
-                        ) : activeSection === "subagents" ? (
-                          <SubagentsSection
-                            onManageModels={handleOpenModelProviderSettings}
-                            workspacePath={activeWorkspacePath}
-                            workspaceIdentity={activeWorkspaceIdentity}
+                        ) : activeSection === "modelPlans" || activeSection === "subagents" ? (
+                          <SubagentSettings
+                            section={activeSection}
+                            navigate={setActiveSettingsSection}
                           />
                         ) : activeSection === "automations" ? (
                           <AutomationsSection

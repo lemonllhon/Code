@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { usePlanNavigation } from "@/features/settings/model-plans/usePlanNavigation.js";
 import { PlanBinding } from "@/features/settings/model-plans/PlanBinding.js";
 import { PlanEditor, type PlanProps } from "@/features/settings/model-plans/PlanEditor.js";
 import type { ModelPlanState } from "@lcode/shared";
@@ -954,27 +955,37 @@ function PlansFixture() {
     reasoningLevel: ["high"],
     speed: [],
   }));
+  const [section, setSection] = useState<"modelPlans" | "subagents">("modelPlans");
+  const nav = usePlanNavigation(section, setSection);
+  if (section === "modelPlans")
+    return <PlanEditor state={state} onChange={onChange} choices={choices} navigation={nav} />;
+  const agents = ["architect", "tester"].map((name) => ({
+    id: name,
+    name,
+    description: "",
+    systemPrompt: "",
+    source: "built-in" as const,
+    scope: "built-in" as const,
+    enabled: true,
+    path: "",
+  }));
   return (
     <>
-      <PlanEditor state={state} onChange={onChange} choices={choices} />
-      <PlanBinding workspacePath="p" agents={[]} state={state} onChange={onChange} />
+      <select
+        aria-label="Scope"
+        value={nav.scopeKey}
+        onChange={(event) => nav.setScopeKey(event.target.value)}
+      >
+        <option value="user">User</option>
+        <option value="p">Project</option>
+      </select>
       <PlanBinding
-        workspacePath=""
+        workspacePath={nav.scopeKey === "p" ? "p" : ""}
+        agents={agents}
         levels={["high"]}
-        agents={[
-          {
-            id: "tester",
-            name: "tester",
-            description: "",
-            systemPrompt: "",
-            source: "built-in",
-            scope: "built-in",
-            enabled: true,
-            path: "",
-          },
-        ]}
         state={state}
         onChange={onChange}
+        navigation={nav}
       />
     </>
   );

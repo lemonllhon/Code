@@ -3,9 +3,10 @@ import { completeNewModelSelection } from "@lcode/provider";
 import type { ModelPlanState } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useModelSelectionServiceView } from "../providers/hooks/useModelSelectionView.js";
-import { PlanEditor, usePlanLabels } from "./PlanEditor.js";
+import type { PlanNavigation } from "./usePlanNavigation.js";
+import { PlanEditor, PlanReturnButton, usePlanLabels } from "./PlanEditor.js";
 
-export function ModelPlansPage() {
+export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
   const { subagentsService, modelSelectionService } = useBaseWorkspaceServices();
   const read = useModelSelectionServiceView(modelSelectionService);
   const [state, setState] = useState<ModelPlanState>();
@@ -29,8 +30,19 @@ export function ModelPlansPage() {
     };
   }, [subagentsService]);
   if (failed || read.state.status === "error" || read.state.status === "unavailable")
-    return <p role="alert">{t("error")}</p>;
-  if (!state || read.state.status !== "ready") return <p>{t("loading")}</p>;
+    return (
+      <div>
+        <PlanReturnButton navigation={navigation} />
+        <p role="alert">{t("error")}</p>
+      </div>
+    );
+  if (!state || read.state.status !== "ready")
+    return (
+      <div>
+        <PlanReturnButton navigation={navigation} />
+        <p>{t("loading")}</p>
+      </div>
+    );
   const view = read.state.view;
   const choices = view.providers.flatMap((provider) =>
     provider.models.flatMap((model) => {
@@ -53,6 +65,7 @@ export function ModelPlansPage() {
   );
   return (
     <PlanEditor
+      navigation={navigation}
       state={state}
       choices={choices}
       onChange={async (action) => {

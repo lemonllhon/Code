@@ -1,3 +1,4 @@
+import type { PlanNavigation } from "./usePlanNavigation.js";
 import { useState } from "react";
 import type { ModelPlan, ModelPlanMutation, ModelPlanState, ModelSelection } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -14,7 +15,8 @@ export type PlanProps = {
   state: ModelPlanState;
   onChange: (change: ModelPlanMutation) => Promise<void>;
 };
-export const selectStyle = "min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm";
+export const selectStyle =
+  "min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-ui-sm";
 export function usePlanLabels() {
   const { intl } = useLCodeIntl();
   return (key: string) => intl.formatMessage({ id: "settings.plans." + key });
@@ -51,7 +53,7 @@ function Tier({
   const choice = value && findChoice(choices, value);
   return (
     <fieldset className="flex flex-wrap items-center gap-2">
-      <legend className="mb-1 text-sm font-medium">{t(tier)}</legend>
+      <legend className="mb-1 text-ui-sm font-medium">{t(tier)}</legend>
       <select
         aria-label={t(tier)}
         className={selectStyle + " flex-1 basis-48"}
@@ -86,7 +88,7 @@ function Tier({
         (["reasoningLevel", "speed"] as const).map(
           (key) =>
             choice[key].length > 0 && (
-              <label key={key} className="flex items-center gap-2 text-xs">
+              <label key={key} className="flex items-center gap-2 text-ui-xs">
                 {t(key)}
                 <select
                   className={selectStyle}
@@ -110,7 +112,20 @@ function Tier({
     </fieldset>
   );
 }
-export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: Choice[] }) {
+export function PlanReturnButton({ navigation }: { navigation: PlanNavigation }) {
+  const t = usePlanLabels();
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={navigation.openSubagents}>
+      {t(navigation.hasOrigin ? "back" : "go")}
+    </Button>
+  );
+}
+export function PlanEditor({
+  state,
+  onChange,
+  choices,
+  navigation,
+}: PlanProps & { choices: Choice[]; navigation: PlanNavigation }) {
   const t = usePlanLabels();
   const [draft, setDraft] = useState<Partial<ModelPlan>>();
   const [busy, setBusy] = useState(false);
@@ -141,9 +156,12 @@ export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: 
       (value) => !value || !validChoice(choices, value),
     );
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
+    <fieldset disabled={busy} className="min-w-0 space-y-4 text-ui-sm">
       <div>
-        <h2 className="text-lg font-semibold">{t("title")}</h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-ui-lg font-semibold">{t("title")}</h2>
+          {!draft && <PlanReturnButton navigation={navigation} />}
+        </div>
         <p className="text-muted-foreground">{t("hint")}</p>
       </div>
       {error && <p role="alert">{t("error")}</p>}
@@ -173,7 +191,7 @@ export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: 
               ))}
             </select>
           </label>
-          <p className="text-xs text-muted-foreground">{t("minimum")}</p>
+          <p className="text-ui-xs text-muted-foreground">{t("minimum")}</p>
           {(["fast", "balanced", "deep", "fallback"] as const).map((tier) => (
             <Tier
               key={tier}
@@ -183,7 +201,7 @@ export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: 
               update={(value) => setDraft({ ...draft, [tier]: value })}
             />
           ))}
-          <p className="text-xs text-muted-foreground">{t("fallbackHint")}</p>
+          <p className="text-ui-xs text-muted-foreground">{t("fallbackHint")}</p>
           <div className="flex gap-2">
             <Button
               disabled={!draft.name?.trim() || Boolean(duplicate) || invalid}
@@ -238,12 +256,12 @@ export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: 
               >
                 <div className="min-w-0 flex-1 basis-56 break-words">
                   <strong>{plan.name}</strong>
-                  <p className="text-xs text-muted-foreground">{t(plan.preference + "Mode")}</p>
+                  <p className="text-ui-xs text-muted-foreground">{t(plan.preference + "Mode")}</p>
                   {(["fast", "balanced", "deep", "fallback"] as const).map((tier) => {
                     const selection = plan[tier];
                     if (!selection) return null;
                     return (
-                      <div key={tier} className="text-xs">
+                      <div key={tier} className="text-ui-xs">
                         {t(tier)} ·{" "}
                         {[
                           selection.providerId,
@@ -258,7 +276,7 @@ export function PlanEditor({ state, onChange, choices }: PlanProps & { choices: 
                     );
                   })}
                   {locked && (
-                    <p className="text-xs">
+                    <p className="text-ui-xs">
                       {t("used")} {used.join(", ")}
                     </p>
                   )}

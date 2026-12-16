@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
 import type { AgentSummary, ModelSelection } from "@lcode/shared";
-import { SubagentsSection } from "@/features/settings/plugins-mcp/SubagentsSection.js";
+import { SubagentSettings } from "@/features/settings/plugins-mcp/SubagentsSection.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
@@ -66,6 +67,8 @@ const services = {
   modelSelectionService: { getView: async () => view, onDidChange: () => ({ dispose() {} }) },
   subagentsService: {
     list: async () => ({
+      roleTeams: [],
+      modelPlans: { plans: [], projects: {}, inherit: {} },
       agents: structuredClone(agents),
       userAgents: structuredClone(agents.filter((agent) => agent.source === "user")),
       pluginAgents: [],
@@ -96,6 +99,12 @@ const services = {
   },
   pluginManagementService: {},
 } as unknown as IServiceAccessor;
+function SettingsFixture() {
+  const [section, setSection] = useState<"subagents" | "modelPlans" | "modelProvider">("subagents");
+  if (section === "modelProvider") return null;
+  return <SubagentSettings section={section} navigate={setSection} />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <ServiceProvider services={services}>
     <PlatformProvider platform={platform}>
@@ -103,7 +112,7 @@ createRoot(document.getElementById("root")!).render(
         <TooltipProvider>
           <TabStoreProvider>
             <main className="m-3 max-w-5xl">
-              <SubagentsSection />
+              <SettingsFixture />
             </main>
           </TabStoreProvider>
         </TooltipProvider>
