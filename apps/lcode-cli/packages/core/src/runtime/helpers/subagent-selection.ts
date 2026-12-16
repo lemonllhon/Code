@@ -1,4 +1,9 @@
-import { createAgentStateId, selectPlanTier, type ModelPlanPolicy } from "@lcode/shared";
+import {
+  resolvePlanRoleRule,
+  createAgentStateId,
+  selectPlanTier,
+  type ModelPlanPolicy,
+} from "@lcode/shared";
 import type { AgentProfile } from "../../subagent/profile.js";
 import { createCoreError, CoreErrorType, type ModelSelection } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
@@ -77,9 +82,11 @@ export function resolvePlannedSelection(
   },
 ): { selection: ModelSelection; hasConcreteModel: boolean; fallback?: ModelSelection } {
   const { profile, policy, parentSelection } = input;
-  const fixed = input.resumed ?? profile.modelSelection;
-  if (input.overrideSelection || fixed || !policy)
-    return resolveSubagentSelection({ ...input, profileSelection: fixed });
+  if (input.overrideSelection || input.resumed || !policy)
+    return resolveSubagentSelection({
+      ...input,
+      profileSelection: input.resumed ?? profile.modelSelection,
+    });
   const id =
     profile.agentStateId ??
     createAgentStateId({
@@ -87,18 +94,23 @@ export function resolvePlannedSelection(
       source: profile.source === "built-in" ? "built-in" : "user",
       scope: profile.source === "project" ? "workspace" : profile.source,
     });
-  const inherited = policy.inherit[id];
-  if (inherited) {
-    const reasoningLevel = inherited.reasoningLevel;
+  const plan = policy.plan;
+  const rule = resolvePlanRoleRule(policy, id, profile.modelSelection);
+  if (rule.mode === "fixed")
+    return resolveSubagentSelection({ ...input, profileSelection: rule.selection });
+  if (rule.mode === "parent") {
+    const reasoningLevel = rule.reasoningLevel;
     const profileSelection =
       reasoningLevel && parentSelection
         ? { ...parentSelection, options: { ...parentSelection.options, reasoningLevel } }
         : undefined;
     return resolveSubagentSelection({ ...input, profileSelection });
   }
-  const plan = policy.plan;
   if (!plan) return resolveSubagentSelection(input);
-  const tier = selectPlanTier(plan.preference, profile.name, input.complexity);
+  const tier =
+    rule.mode === "smart"
+      ? selectPlanTier(plan.preference, profile.name, input.complexity)
+      : rule.mode;
   const primary = plan[tier];
   const result = input.resolveSelection?.(
     cloneModelSelection(primary),

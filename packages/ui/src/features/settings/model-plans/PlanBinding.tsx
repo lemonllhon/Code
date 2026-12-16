@@ -1,8 +1,15 @@
 import { Button } from "@/components/ui/button.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
 import { useState } from "react";
-import type { AgentSummary, ModelPlanMutation } from "@lcode/shared";
-import { selectStyle, usePlanLabels, type PlanProps } from "./PlanEditor.js";
+import { PlanPreview } from "./PlanPreview.js";
+import { resolveTeamRoles, teamAllowsRole } from "@lcode/shared/specialist-role-presets";
+import {
+  resolveModelPlanPolicy,
+  type RoleTeam,
+  type AgentSummary,
+  type ModelPlanMutation,
+} from "@lcode/shared";
+import { selectStyle, usePlanLabels, type PlanProps } from "./PlanControls.js";
 
 export function PlanBinding({
   workspacePath,
@@ -11,11 +18,15 @@ export function PlanBinding({
   onChange,
   navigation,
   levels = [],
+  teams = [],
+  selected = [],
 }: PlanProps & {
   navigation: PlanNavigation;
   workspacePath: string;
   agents: AgentSummary[];
   levels?: string[];
+  teams?: RoleTeam[];
+  selected?: string[];
 }) {
   const t = usePlanLabels();
   const { agentId, setAgentId } = navigation;
@@ -24,6 +35,15 @@ export function PlanBinding({
   const agent = agents.find((item) => item.id === agentId) ?? agents[0];
   const inherit = agent && state.inherit[agent.id];
   const globalName = state.plans.find((plan) => plan.id === state.defaultId)?.name ?? t("parent");
+  const policy = resolveModelPlanPolicy(state, workspacePath);
+  const hasRule = !workspacePath && agent && policy.plan?.roleRules?.[agent.id];
+  const roles = resolveTeamRoles(
+    { roleTeams: teams, projectRoleTeams: { [workspacePath]: selected } },
+    workspacePath,
+  );
+  const preview = workspacePath
+    ? agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name))
+    : agents.filter((item) => item === agent);
   async function save(change: ModelPlanMutation) {
     setBusy(true);
     setFailed(false);
@@ -136,6 +156,12 @@ export function PlanBinding({
       <Button type="button" size="sm" variant="outline" onClick={navigation.managePlans}>
         {t("manage")}
       </Button>
+      {hasRule && (
+        <span className="w-full break-all text-ui-caption text-foreground-subtle">
+          {t("rulePriority")} · {policy.plan?.name}
+        </span>
+      )}
+      <PlanPreview policy={policy} agents={preview} />
       {failed && <span role="alert">{t("error")}</span>}
     </fieldset>
   );

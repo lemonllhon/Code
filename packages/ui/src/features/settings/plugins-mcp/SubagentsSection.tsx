@@ -1687,6 +1687,8 @@ function SubagentsSection({ onManageModels, navigation }: SubagentsSectionProps)
                   key={"plans" + targetWorkspacePath}
                   navigation={navigation}
                   state={teamData.plans}
+                  teams={teamData.teams}
+                  selected={teamData.selected}
                   agents={agents}
                   workspacePath={targetWorkspacePath}
                   levels={modelSelectionView?.providers.flatMap((provider) =>

@@ -2,6 +2,13 @@ import { z } from "zod";
 import { modelSelectionSchema } from "../providers/model-selection.js";
 
 const key = z.string().trim().min(1);
+const roleRuleSchema = z.union([
+  z.object({ mode: z.enum(["smart", "fast", "balanced", "deep"]) }).strict(),
+  z.object({ mode: z.literal("fixed"), selection: modelSelectionSchema }).strict(),
+  z.object({ mode: z.literal("parent"), reasoningLevel: key.optional() }).strict(),
+]);
+export type ModelPlanRoleRule = z.infer<typeof roleRuleSchema>;
+
 const planSchema = z
   .object({
     id: key,
@@ -11,6 +18,7 @@ const planSchema = z
     balanced: modelSelectionSchema,
     deep: modelSelectionSchema,
     fallback: modelSelectionSchema.optional(),
+    roleRules: z.record(key, roleRuleSchema).optional(),
   })
   .strict();
 const stateSchema = z
@@ -61,4 +69,18 @@ export function selectPlanTier(
   if (careful || preference === "quality" || (level === "medium" && preference === "balanced"))
     return "balanced";
   return "fast";
+}
+
+/** 设置预览与运行时共用优先级。团队资格由调用方先行判定。 */
+export function resolvePlanRoleRule(
+  policy: ModelPlanPolicy,
+  id: string,
+  selection?: ModelPlan["fast"],
+): ModelPlanRoleRule {
+  const rule = policy.plan?.roleRules?.[id];
+  if (rule) return rule;
+  if (selection) return { mode: "fixed", selection };
+  const inherit = policy.inherit[id];
+  if (inherit || !policy.plan) return { mode: "parent", ...inherit };
+  return { mode: "smart" };
 }

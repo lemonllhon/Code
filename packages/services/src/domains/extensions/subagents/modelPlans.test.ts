@@ -36,3 +36,35 @@ test("task preference respects minimum depth", () => {
   assert.equal(selectPlanTier("economy", "architect", "low"), "balanced");
   assert.equal(selectPlanTier("balanced", "Explore"), "fast");
 });
+
+test("copies keep independent role rules and reject malformed edits atomically", () => {
+  const role = "built-in:built-in:tester";
+  const original = { ...plan, roleRules: { [role]: { mode: "fixed" as const, selection: model } } };
+  const state = updateModelPlanState(normalizeModelPlanState(undefined), {
+    type: "save",
+    plan: original,
+  });
+  const source = state.plans[0]!;
+  const copy = updateModelPlanState(state, {
+    type: "save",
+    plan: { ...source, id: undefined, name: "Copy" },
+  });
+  const id = copy.plans[1]!.id;
+  assert.notEqual(id, source.id);
+  assert.deepEqual(copy.plans[1]?.roleRules, original.roleRules);
+  const changed = updateModelPlanState(copy, {
+    type: "save",
+    plan: { ...copy.plans[1]!, roleRules: { [role]: { mode: "deep" } } },
+  });
+  assert.deepEqual(changed.plans[0], source);
+  assert.equal(changed.plans[1]?.roleRules?.[role]?.mode, "deep");
+  for (const invalid of [
+    { mode: "fixed" },
+    { mode: "other" },
+    { mode: "smart", selection: model },
+  ]) {
+    assert.throws(() =>
+      normalizeModelPlanState({ ...state, plans: [{ ...source, roleRules: { [role]: invalid } }] }),
+    );
+  }
+});

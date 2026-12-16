@@ -1,117 +1,18 @@
 import type { PlanNavigation } from "./usePlanNavigation.js";
 import { useState } from "react";
-import type { ModelPlan, ModelPlanMutation, ModelPlanState, ModelSelection } from "@lcode/shared";
+import type { ModelPlanMutation, ModelPlan, AgentSummary, RoleTeam } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import {
+  Tier,
+  validChoice,
+  selectStyle,
+  usePlanLabels,
+  type Choice,
+  type PlanProps,
+} from "./PlanControls.js";
+import { PlanRoles } from "./PlanRoles.js";
 
-export type Choice = {
-  label: string;
-  selection: ModelSelection;
-  reasoningLevel: readonly string[];
-  speed: readonly string[];
-};
-export type PlanProps = {
-  state: ModelPlanState;
-  onChange: (change: ModelPlanMutation) => Promise<void>;
-};
-export const selectStyle =
-  "min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-ui-sm";
-export function usePlanLabels() {
-  const { intl } = useLCodeIntl();
-  return (key: string) => intl.formatMessage({ id: "settings.plans." + key });
-}
-function findChoice(choices: Choice[], value: ModelSelection) {
-  return choices.find(
-    (choice) =>
-      choice.selection.modelId === value.modelId &&
-      choice.selection.providerId === value.providerId,
-  );
-}
-function validChoice(choices: Choice[], value: ModelSelection) {
-  const choice = findChoice(choices, value);
-  return (
-    choice &&
-    choice.reasoningLevel.includes(value.options?.reasoningLevel ?? "") &&
-    (choice.speed.length
-      ? choice.speed.includes(value.options?.speed ?? "")
-      : !value.options?.speed)
-  );
-}
-function Tier({
-  tier,
-  value,
-  choices,
-  update,
-}: {
-  tier: string;
-  value?: ModelSelection;
-  choices: Choice[];
-  update: (value?: ModelSelection) => void;
-}) {
-  const t = usePlanLabels();
-  const choice = value && findChoice(choices, value);
-  return (
-    <fieldset className="flex flex-wrap items-center gap-2">
-      <legend className="mb-1 text-ui-sm font-medium">{t(tier)}</legend>
-      <select
-        aria-label={t(tier)}
-        className={selectStyle + " flex-1 basis-48"}
-        value={choice ? choices.indexOf(choice) + 1 : value ? "missing" : ""}
-        onChange={(e) =>
-          update(e.target.value ? choices[Number(e.target.value) - 1]?.selection : undefined)
-        }
-      >
-        {value && !choice && (
-          <option disabled value="missing">
-            {value.providerId} / {value.modelId} · {t("missing")}
-          </option>
-        )}
-        {
-          <option disabled={tier !== "fallback"} value="">
-            {tier === "fallback" ? t("off") : t("choose")}
-          </option>
-        }
-        {choices.map((item, i) => (
-          <option key={i} value={i + 1}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-      {choice && value?.options?.speed && !choice.speed.length && (
-        <Button variant="outline" size="sm" onClick={() => update(choice.selection)}>
-          {t("resetOptions")}
-        </Button>
-      )}
-      {choice &&
-        value &&
-        (["reasoningLevel", "speed"] as const).map(
-          (key) =>
-            choice[key].length > 0 && (
-              <label key={key} className="flex items-center gap-2 text-ui-xs">
-                {t(key)}
-                <select
-                  className={selectStyle}
-                  value={value.options?.[key] ?? ""}
-                  onChange={(e) =>
-                    update({ ...value, options: { ...value.options, [key]: e.target.value } })
-                  }
-                >
-                  {!choice[key].includes(value.options?.[key] ?? "") && (
-                    <option disabled value={value.options?.[key] ?? ""}>
-                      {t("missing")}
-                    </option>
-                  )}
-                  {choice[key].map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </select>
-              </label>
-            ),
-        )}
-    </fieldset>
-  );
-}
 export function PlanReturnButton({ navigation }: { navigation: PlanNavigation }) {
   const t = usePlanLabels();
   return (
@@ -124,8 +25,15 @@ export function PlanEditor({
   state,
   onChange,
   choices,
+  agents,
+  teams,
   navigation,
-}: PlanProps & { choices: Choice[]; navigation: PlanNavigation }) {
+}: PlanProps & {
+  choices: Choice[];
+  agents: AgentSummary[];
+  teams: RoleTeam[];
+  navigation: PlanNavigation;
+}) {
   const t = usePlanLabels();
   const [draft, setDraft] = useState<Partial<ModelPlan>>();
   const [busy, setBusy] = useState(false);
@@ -150,11 +58,19 @@ export function PlanEditor({
       (plan) =>
         plan.id !== draft.id && plan.name.toLowerCase() === draft.name?.trim().toLowerCase(),
     );
+  const activeId = state.projects[navigation.scopeKey] ?? state.defaultId;
+  const fixedSelections = Object.values(draft?.roleRules ?? {}).flatMap((rule) =>
+    rule.mode === "fixed" ? [rule.selection] : [],
+  );
   const invalid =
     draft &&
-    [draft.fast, draft.balanced, draft.deep, ...(draft.fallback ? [draft.fallback] : [])].some(
-      (value) => !value || !validChoice(choices, value),
-    );
+    [
+      ...fixedSelections,
+      draft.fast,
+      draft.balanced,
+      draft.deep,
+      ...(draft.fallback ? [draft.fallback] : []),
+    ].some((value) => !value || !validChoice(choices, value));
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4 text-ui-sm">
       <div>
@@ -202,6 +118,13 @@ export function PlanEditor({
             />
           ))}
           <p className="text-ui-xs text-muted-foreground">{t("fallbackHint")}</p>
+          <PlanRoles
+            agents={agents}
+            teams={teams}
+            choices={choices}
+            rules={draft.roleRules ?? {}}
+            onChange={(roleRules) => setDraft({ ...draft, roleRules })}
+          />
           <div className="flex gap-2">
             <Button
               disabled={!draft.name?.trim() || Boolean(duplicate) || invalid}
@@ -256,6 +179,14 @@ export function PlanEditor({
               >
                 <div className="min-w-0 flex-1 basis-56 break-words">
                   <strong>{plan.name}</strong>
+                  {activeId === plan.id && (
+                    <span className="ml-2 text-ui-caption">{t("current")}</span>
+                  )}
+                  {plan.roleRules && Object.keys(plan.roleRules).length > 0 && (
+                    <p>
+                      {t("rules")} · {Object.keys(plan.roleRules).length}
+                    </p>
+                  )}
                   <p className="text-ui-xs text-muted-foreground">{t(plan.preference + "Mode")}</p>
                   {(["fast", "balanced", "deep", "fallback"] as const).map((tier) => {
                     const selection = plan[tier];
@@ -281,6 +212,16 @@ export function PlanEditor({
                     </p>
                   )}
                 </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDeleting("");
+                    setDraft({ ...structuredClone(plan), id: undefined, name: "" });
+                  }}
+                >
+                  {t("copy")}
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setDraft(plan)}>
                   {t("edit")}
                 </Button>

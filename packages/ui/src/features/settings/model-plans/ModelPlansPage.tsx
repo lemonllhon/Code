@@ -1,24 +1,29 @@
 import { useEffect, useState } from "react";
 import { completeNewModelSelection } from "@lcode/provider";
-import type { ModelPlanState } from "@lcode/shared";
+import type { AgentsListResult } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useModelSelectionServiceView } from "../providers/hooks/useModelSelectionView.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
-import { PlanEditor, PlanReturnButton, usePlanLabels } from "./PlanEditor.js";
+import { projectSettingsSubagents } from "../plugins-mcp/subagentOptions.js";
+import { usePlanLabels } from "./PlanControls.js";
+import { PlanEditor, PlanReturnButton } from "./PlanEditor.js";
 
 export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
   const { subagentsService, modelSelectionService } = useBaseWorkspaceServices();
   const read = useModelSelectionServiceView(modelSelectionService);
-  const [state, setState] = useState<ModelPlanState>();
+  const [catalog, setCatalog] = useState<AgentsListResult>();
+  const state = catalog?.modelPlans;
+  const workspacePath = navigation.scopeKey === "user" ? "" : navigation.scopeKey;
+  const mode = workspacePath ? "teamManagement" : "settingsUserOnly";
   const [failed, setFailed] = useState(false);
   const t = usePlanLabels();
   useEffect(() => {
     let active = true;
     void subagentsService
-      .list({ workspacePath: "", mode: "settingsUserOnly" })
+      .list({ workspacePath, mode })
       .then((result) => {
         if (active) {
-          setState(result.modelPlans);
+          setCatalog(result);
           setFailed(!result.modelPlans);
         }
       })
@@ -28,7 +33,7 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
     return () => {
       active = false;
     };
-  }, [subagentsService]);
+  }, [subagentsService, workspacePath, mode]);
   if (failed || read.state.status === "error" || read.state.status === "unavailable")
     return (
       <div>
@@ -36,7 +41,7 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
         <p role="alert">{t("error")}</p>
       </div>
     );
-  if (!state || read.state.status !== "ready")
+  if (!catalog || !state || read.state.status !== "ready")
     return (
       <div>
         <PlanReturnButton navigation={navigation} />
@@ -68,11 +73,13 @@ export function ModelPlansPage({ navigation }: { navigation: PlanNavigation }) {
       navigation={navigation}
       state={state}
       choices={choices}
+      agents={projectSettingsSubagents(catalog)}
+      teams={catalog.roleTeams ?? []}
       onChange={async (action) => {
         await subagentsService.mutateModelPlan(action);
-        const result = await subagentsService.list({ workspacePath: "", mode: "settingsUserOnly" });
+        const result = await subagentsService.list({ workspacePath, mode });
         if (!result.modelPlans) throw new Error("Missing model plans");
-        setState(result.modelPlans);
+        setCatalog(result);
       }}
     />
   );

@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import { usePlanNavigation } from "@/features/settings/model-plans/usePlanNavigation.js";
 import { PlanBinding } from "@/features/settings/model-plans/PlanBinding.js";
-import { PlanEditor, type PlanProps } from "@/features/settings/model-plans/PlanEditor.js";
+import type { PlanProps } from "@/features/settings/model-plans/PlanControls.js";
+import { PlanEditor } from "@/features/settings/model-plans/PlanEditor.js";
 import type { ModelPlanState } from "@lcode/shared";
 import { RoleTeamManager } from "@/features/settings/plugins-mcp/RoleTeamManager.js";
 import { defaultRoleTeams, SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
@@ -936,9 +937,18 @@ function FixtureApp() {
 function PlansFixture() {
   const [state, setState] = useState<ModelPlanState>({ plans: [], projects: {}, inherit: {} });
   const onChange: PlanProps["onChange"] = async (action) => {
-    if (action.type === "save") setState({ ...state, plans: [{ ...action.plan, id: "new" }] });
+    if (action.type === "save") {
+      const next = { ...action.plan, id: action.plan.id ?? (state.plans.length ? "copy" : "new") };
+      setState({
+        ...state,
+        plans: action.plan.id
+          ? state.plans.map((item) => (item.id === next.id ? next : item))
+          : [...state.plans, next],
+      });
+    }
     if (action.type === "default") setState({ ...state, defaultId: action.id });
-    if (action.type === "delete") setState({ ...state, plans: [] });
+    if (action.type === "delete")
+      setState({ ...state, plans: state.plans.filter((item) => item.id !== action.id) });
     if (action.type === "inherit")
       setState({
         ...state,
@@ -951,15 +961,17 @@ function PlansFixture() {
   };
   const choices = ["small", "large"].map((modelId) => ({
     label: modelId,
-    selection: { providerId: "test", modelId, options: { reasoningLevel: "high" } },
-    reasoningLevel: ["high"],
-    speed: [],
+    selection: {
+      providerId: "test",
+      modelId,
+      options: { reasoningLevel: "high", speed: "default" },
+    },
+    reasoningLevel: ["low", "high"],
+    speed: ["default", "priority"],
   }));
   const [section, setSection] = useState<"modelPlans" | "subagents">("modelPlans");
   const nav = usePlanNavigation(section, setSection);
-  if (section === "modelPlans")
-    return <PlanEditor state={state} onChange={onChange} choices={choices} navigation={nav} />;
-  const agents = ["architect", "tester"].map((name) => ({
+  const agents = ["architect", "tester", "backend"].map((name) => ({
     id: name,
     name,
     description: "",
@@ -969,6 +981,17 @@ function PlansFixture() {
     enabled: true,
     path: "",
   }));
+  if (section === "modelPlans")
+    return (
+      <PlanEditor
+        state={state}
+        onChange={onChange}
+        choices={choices}
+        navigation={nav}
+        agents={agents}
+        teams={[{ id: "pair", name: "Pair", roles: ["architect", "tester"] }]}
+      />
+    );
   return (
     <>
       <select
