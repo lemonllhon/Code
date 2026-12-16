@@ -9,7 +9,7 @@ export function activeReviewWindowMessages(
   window: SessionTranscriptWindow,
   session: SessionInfo,
   boundaryMessageId: string,
-  projection: "latest-turn" | "before-command" = "latest-turn",
+  projection: "latest-turn" | "before-command" | "active-branch" = "latest-turn",
 ): MessageWithParts[] | undefined {
   if (
     !window.boundaryFound ||
@@ -76,6 +76,9 @@ export function activeReviewWindowMessages(
   if (active.at(-1)?.info.id !== boundaryMessageId) return undefined;
   // 命令审阅原始会话，压缩标记留给轮次过滤器切断派生续写；后台仍只看最近活动后缀。
   if (projection === "before-command") return active;
+  // 原因：长用户轮次在轮内发生自动压缩时，原始起始 user 消息仍在 compact 边界前；
+  // 修复依据：active-branch 仅剔除派生压缩摘要，不按 compactIndex 切掉同轮真实用户起点。
+  if (projection === "active-branch") return active.filter((message) => !isDerivedSummary(message));
   const compactIndex = active.findLastIndex((message) =>
     message.parts.some(isActiveCompactionBoundaryPart),
   );

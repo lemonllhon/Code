@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export const COMPOSER_PREDICTION_QUERY_SOURCE = "composer_prediction";
-export const COMPOSER_PREDICTION_TIMEOUT_MS = 20_000;
+// 原因：预测复用当前会话主模型，重型/内置思考模型实测正常耗时常达 15~19s，20s 上限导致频繁在收尾前超时取消；
+// 修复依据：放宽至 30s（协议层已设 timeoutAffectsRuntimeHealth=false，用户输入或切会话仍由 AbortSignal 毫秒级取消）。
+export const COMPOSER_PREDICTION_TIMEOUT_MS = 30_000;
 export const COMPOSER_PREDICTION_MAX_CHARACTERS = 240;
 export const composerPredictionRequestSchema = z
   .object({

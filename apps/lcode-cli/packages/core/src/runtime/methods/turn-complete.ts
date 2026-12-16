@@ -65,12 +65,15 @@ export async function completeRegularTurn(
     traceContext: turnTraceContext,
     usage: turnUsage,
   });
+  const allowComposerPrediction =
+    !options?.inputSource && !isAutomationMutationRestrictedTurn(loopState);
   markComposerPredictionBoundary(
     this,
-    !options?.inputSource && !isAutomationMutationRestrictedTurn(loopState)
-      ? loopState.stableBoundaryAssistantMessageId
-      : undefined,
+    allowComposerPrediction ? loopState.stableBoundaryAssistantMessageId : undefined,
     turnId,
+    allowComposerPrediction
+      ? (loopState.stableProductStartMessageId ?? loopState.userMessageId)
+      : undefined,
   );
   if (loopState.stableProductStartMessageId && loopState.stableBoundaryAssistantMessageId) {
     await persistStableForkCompletionBoundary(this, {

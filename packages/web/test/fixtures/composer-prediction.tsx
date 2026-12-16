@@ -61,6 +61,7 @@ function Fixture() {
   const [text, setText] = useState("");
   const [active, setActive] = useState(true);
   const [blocked, setBlocked] = useState(false);
+  const [subagentRunning, setSubagentRunning] = useState(false);
   const { settings, update } = useSettings();
   const snapshot = useMemo(
     () =>
@@ -72,6 +73,7 @@ function Fixture() {
         pendingInteractions: [],
         pendingCommands: [],
         backgroundWorks: [],
+        subagents: { running: subagentRunning ? [{ sessionId: "child-subagent" }] : [] },
         goal: null,
         rows: {
           window: [
@@ -91,8 +93,8 @@ function Fixture() {
             },
           ],
         },
-      }) as ConversationSnapshot,
-    [blocked, phase, round, session],
+      }) as unknown as ConversationSnapshot,
+    [blocked, phase, round, session, subagentRunning],
   );
   const prediction = useComposerPrediction({
     liveUpdate,
@@ -161,6 +163,12 @@ function Fixture() {
         </button>
         <button onClick={() => setBlocked((value) => !value)} data-testid="queue">
           Queue
+        </button>
+        <button
+          onClick={() => setSubagentRunning((value) => !value)}
+          data-testid="subagent-running"
+        >
+          Subagent: {String(subagentRunning)}
         </button>
         <button
           onClick={() =>

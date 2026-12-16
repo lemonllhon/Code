@@ -130,3 +130,66 @@ test("unaccepted composer prediction text stays out of durable model events whil
     { inputTokens: 20, outputTokens: 5 },
   );
 });
+
+test("auxiliary composer prediction retries once with low reasoning when upstream rejects none", async () => {
+  const attempts: Array<string | undefined> = [];
+  const createBoundModel = (reasoningLevel: string): Model =>
+    ({
+      providerId: "fixture",
+      modelId: "fixture-reasoning-model",
+      properties: {},
+      optionSpecs: {
+        reasoningLevel: { values: ["none", "low", "medium", "high"] },
+        maxOutputTokens: { max: 8192 },
+      },
+      options: { reasoningLevel, maxOutputTokens: 5000 },
+      bind: (next: ModelOptions) => createBoundModel(next.reasoningLevel ?? reasoningLevel),
+      generateText: async () => {
+        attempts.push(reasoningLevel);
+        if (reasoningLevel === "none") {
+          throw Object.assign(new Error("Bad Request"), {
+            statusCode: 400,
+            data: {
+              error: {
+                message:
+                  "Unsupported value: 'none' is not supported with the 'fixture-reasoning-model' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+              },
+            },
+          });
+        }
+        return {
+          text: '{"suggestion":"运行全量测试并提交修复"}',
+          finishReason: "stop",
+          usage: { inputTokens: 32, outputTokens: 28 },
+        };
+      },
+    }) as unknown as Model;
+  const operation = {
+    run: (fn: () => Promise<unknown>) => fn(),
+    setResultType: () => {},
+    finishCompleted: () => {},
+    finishFailed: () => {},
+    finishCancelled: () => {},
+  };
+  const runtime = {
+    config: {},
+    sessionId: "fixture",
+    rootTraceContext: createRootTraceContext(),
+    modelFactory: () => createBoundModel("high"),
+    modelRequestAdmission: { acquire: async () => ({ publish: () => {}, release: () => {} }) },
+    agentTelemetry: { detached: () => operation },
+    createEvent: (type: unknown, payload: Record<string, unknown>) => ({ type, payload }),
+    appendEvent: async () => {},
+    createModelStatusSink: () => undefined,
+    extractToolCallsFromResult: () => [],
+  } as unknown as AgentRuntimeInternal;
+
+  const result = await generateWorkspaceText.call(runtime, {
+    selection: { providerId: "fixture", modelId: "fixture-reasoning-model" },
+    querySource: "composer_prediction",
+    messages: [{ role: "user", content: "预测下一步建议" }],
+    tools: [],
+  });
+  assert.deepEqual(attempts, ["none", "low"]);
+  assert.equal(result.text, '{"suggestion":"运行全量测试并提交修复"}');
+});

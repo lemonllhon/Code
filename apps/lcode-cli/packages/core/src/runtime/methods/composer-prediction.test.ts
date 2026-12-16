@@ -197,7 +197,9 @@ test("parseComposerPredictionSuggestion unwraps fenced or prefixed JSON while ke
     "运行单元测试验证修复",
   );
   assert.equal(
-    parseComposerPredictionSuggestion('Here is the JSON:\n{"suggestion":"按方案 A 更新规格并实现"}'),
+    parseComposerPredictionSuggestion(
+      'Here is the JSON:\n{"suggestion":"按方案 A 更新规格并实现"}',
+    ),
     "按方案 A 更新规格并实现",
   );
   // 未知字段、多行文本与非 JSON 文本仍严格拒绝。
@@ -205,11 +207,12 @@ test("parseComposerPredictionSuggestion unwraps fenced or prefixed JSON while ke
   assert.equal(parseComposerPredictionSuggestion('{"suggestion":"第一行\\n第二行"}'), "");
   assert.equal(parseComposerPredictionSuggestion("直接回复正文"), "");
 
-  const { runtime, input } = fixture();
+  const { runtime, input, h } = fixture();
   markComposerPredictionBoundary(
     runtime,
     input.composerPrediction.boundaryMessageId,
     "turn_one" as TurnId,
+    "msg_user",
   );
   let capturedMaxOutputTokens: number | undefined;
   const result = await withComposerPrediction(runtime, input, undefined, async (prepared) => {
@@ -220,6 +223,180 @@ test("parseComposerPredictionSuggestion unwraps fenced or prefixed JSON while ke
       finishReason: "stop",
     };
   });
-  assert.equal(capturedMaxOutputTokens, 512);
+  assert.equal(capturedMaxOutputTokens, undefined);
+  assert.equal(h.windows.at(-1)?.partFilter, "searchable_text");
   assert.equal(result.text, "补充边界回归测试");
+});
+
+test("in-turn synthetic reminders and mid-turn auto-compaction preserve real user turn prediction while standalone synthetic turns stay rejected", async () => {
+  const { runtime, input, h } = fixture();
+  const stepOne = reviewMessage(REVIEW_CURRENT_SESSION, "正在排查工具输出与压缩边界", "msg_step_1");
+  stepOne.info = {
+    ...stepOne.info,
+    role: "assistant",
+    parentID: "msg_user" as never,
+    finish: "tool-calls",
+  } as MessageWithParts["info"];
+  stepOne.parts.push({
+    id: "part_compact_boundary" as never,
+    sessionID: REVIEW_CURRENT_SESSION,
+    messageID: "msg_step_1" as never,
+    type: "compaction",
+    auto: true,
+  } as MessageWithParts["parts"][number]);
+
+  const compactSummary = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "COMPACT_DERIVED_SUMMARY_SHOULD_BE_EXCLUDED",
+    "msg_compact_summary",
+  );
+  compactSummary.info = {
+    ...compactSummary.info,
+    role: "assistant",
+    summary: true,
+  } as MessageWithParts["info"];
+
+  const inTurnReminder = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "IN_TURN_SYNTHETIC_REMINDER_SHOULD_BE_IGNORED",
+    "msg_reminder",
+  );
+  inTurnReminder.info = {
+    ...inTurnReminder.info,
+    role: "user",
+    synthetic: true,
+  } as MessageWithParts["info"];
+  inTurnReminder.parts = inTurnReminder.parts.map((part) =>
+    part.type === "text" ? { ...part, synthetic: true } : part,
+  );
+
+  const done = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "已完成根因定位。是否需要同步更新规格并修复这 6 处问题？",
+    "msg_done",
+  );
+  done.info = {
+    ...done.info,
+    role: "assistant",
+    parentID: "msg_user" as never,
+    finish: "stop",
+  } as MessageWithParts["info"];
+
+  h.transcripts.set(REVIEW_CURRENT_SESSION, [
+    reviewMessage(REVIEW_CURRENT_SESSION, "排查下一步输入建议不生效的原因", "msg_user"),
+    stepOne,
+    compactSummary,
+    inTurnReminder,
+    done,
+  ]);
+
+  markComposerPredictionBoundary(runtime, done.info.id, "turn_multi_step" as TurnId, "msg_user");
+  let capturedPrompt = "";
+  const result = await withComposerPrediction(runtime, input, undefined, async (prepared) => {
+    capturedPrompt = String(prepared.messages?.[1]?.content ?? "");
+    return {
+      text: '{"suggestion":"更新规格并将这 6 处问题全部修复"}',
+      selection: input.selection,
+      finishReason: "stop",
+    };
+  });
+  assert.equal(result.text, "更新规格并将这 6 处问题全部修复");
+  assert.ok(capturedPrompt.includes("排查下一步输入建议不生效的原因"));
+  assert.ok(capturedPrompt.includes("是否需要同步更新规格并修复这 6 处问题？"));
+  assert.ok(!capturedPrompt.includes("COMPACT_DERIVED_SUMMARY_SHOULD_BE_EXCLUDED"));
+  assert.ok(!capturedPrompt.includes("IN_TURN_SYNTHETIC_REMINDER_SHOULD_BE_IGNORED"));
+
+  // 独立后台/合成轮次紧跟在已完成的真实用户轮次之后时，仍必须拒绝。
+  const backgroundSynthetic = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "BACKGROUND_TASK_NOTIFY",
+    "msg_bg_user",
+  );
+  backgroundSynthetic.info = {
+    ...backgroundSynthetic.info,
+    role: "user",
+    synthetic: true,
+  } as MessageWithParts["info"];
+  const backgroundDone = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "Background task finished.",
+    "msg_bg_done",
+  );
+  backgroundDone.info = {
+    ...backgroundDone.info,
+    role: "assistant",
+    parentID: "msg_bg_user" as never,
+    finish: "stop",
+  } as MessageWithParts["info"];
+  h.transcripts.get(REVIEW_CURRENT_SESSION)!.push(backgroundSynthetic, backgroundDone);
+  runtime.latestAssistantMessageId = backgroundDone.info.id;
+  runtime.latestConversationMessageId = backgroundDone.info.id;
+  markComposerPredictionBoundary(runtime, backgroundDone.info.id, "turn_bg" as TurnId);
+  const bgResult = await withComposerPrediction(
+    runtime,
+    {
+      ...input,
+      composerPrediction: {
+        sessionId: REVIEW_CURRENT_SESSION,
+        boundaryMessageId: backgroundDone.info.id,
+      },
+    },
+    undefined,
+    async () => assert.fail("Standalone synthetic turn must not call model"),
+  );
+  assert.equal(bgResult.text, "");
+});
+
+test("long turns exceeding 6000 characters or 256 step messages preserve both opening user request and final assistant conclusion", async () => {
+  const { runtime, input, h } = fixture();
+  const longUser = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    `用户长请求开头标识 ${"甲".repeat(2600)}`,
+    "msg_user",
+  );
+  const steps: MessageWithParts[] = [];
+  for (let idx = 0; idx < 260; idx += 1) {
+    const step = reviewMessage(
+      REVIEW_CURRENT_SESSION,
+      `中间排查步骤_${idx}_${"乙".repeat(30)}`,
+      `msg_step_${idx}`,
+    );
+    step.info = {
+      ...step.info,
+      role: "assistant",
+      parentID: "msg_user" as never,
+      finish: "tool-calls",
+    } as MessageWithParts["info"];
+    steps.push(step);
+  }
+  const done = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    `${"丙".repeat(4500)} 最终收尾锚点：请确认是否立即运行回归测试？`,
+    "msg_done",
+  );
+  done.info = {
+    ...done.info,
+    role: "assistant",
+    parentID: "msg_user" as never,
+    finish: "stop",
+  } as MessageWithParts["info"];
+  h.transcripts.set(REVIEW_CURRENT_SESSION, [longUser, ...steps, done]);
+
+  markComposerPredictionBoundary(runtime, done.info.id, "turn_huge" as TurnId, "msg_user");
+  let capturedConversation = "";
+  const result = await withComposerPrediction(runtime, input, undefined, async (prepared) => {
+    const parsed = JSON.parse(String(prepared.messages?.[1]?.content ?? "{}")) as {
+      conversation: string;
+    };
+    capturedConversation = parsed.conversation;
+    return {
+      text: '{"suggestion":"立即运行回归测试"}',
+      selection: input.selection,
+      finishReason: "stop",
+    };
+  });
+  assert.equal(result.text, "立即运行回归测试");
+  assert.ok(capturedConversation.length <= 6000);
+  assert.ok(capturedConversation.includes("用户长请求开头标识"));
+  assert.ok(capturedConversation.endsWith("最终收尾锚点：请确认是否立即运行回归测试？"));
 });

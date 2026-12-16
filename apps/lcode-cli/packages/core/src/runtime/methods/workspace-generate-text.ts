@@ -242,12 +242,12 @@ async function generateWorkspaceTextImpl(
     )),
   });
   // 辅助请求需要的是最低公开档位，不是扫描 off/nothink 等名称后强制关闭。
-  const model =
+  const isAuxiliary =
     querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||
     querySource === WORKTREE_TASK_NAME_QUERY_SOURCE ||
-    querySource === COMPOSER_PREDICTION_QUERY_SOURCE
-      ? baseModel.bind(auxiliaryModelOptions(baseModel))
-      : baseModel;
+    querySource === COMPOSER_PREDICTION_QUERY_SOURCE;
+  const auxiliaryOptions = isAuxiliary ? auxiliaryModelOptions(baseModel) : undefined;
+  let model = auxiliaryOptions ? baseModel.bind(auxiliaryOptions) : baseModel;
   const baseTraceContext = options?.traceContext ?? this.rootTraceContext;
   const modelTraceContext = createChildTraceContext(baseTraceContext, {
     attributes: {
@@ -276,8 +276,8 @@ async function generateWorkspaceTextImpl(
   await this.appendEvent(modelRequestEvent, modelTraceContext);
   events.push(modelRequestEvent);
 
-  const modelStartedAt = Date.now();
-  const networkEventStartIndex = events.length;
+  let modelStartedAt = Date.now();
+  let networkEventStartIndex = events.length;
   const abortSignal =
     options?.abortSignal ?? AbortSignal.timeout(WORKSPACE_GENERATE_TEXT_TIMEOUT_MS);
   // Git Commit 调用方曾传入固定 256，Core 又按 querySource 丢弃，形成虚假接口。
@@ -294,42 +294,62 @@ async function generateWorkspaceTextImpl(
       : { options: { maxOutputTokens: requestMaxOutputTokens } }),
   };
 
-  const result = await runWithModelInvocationContext(
-    {
-      metadata: traceContextToLogContext(modelTraceContext),
-      modelRequestSessionType: "other" as const,
-      modelCall: {
-        operation:
-          querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE
-            ? "workspace_git_commit_message"
-            : "workspace_generate_text",
-        ...(querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE && model.options.reasoningLevel
-          ? { reasoning: { requestedLevel: model.options.reasoningLevel } }
-          : {}),
-      },
-      statusSink: this.createModelStatusSink(modelTraceContext, events),
-      traceContext: modelTraceContext,
-      refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
-        abortSignal,
-        model,
-        sessionScopeLane: querySource,
+  const retryReasoningLevel = auxiliaryOptions
+    ? connectivityReasoningRetryLevel(
+        auxiliaryOptions.reasoningLevel,
+        model.optionSpecs.reasoningLevel.values,
+      )
+    : undefined;
+  const invokeModel = (targetModel: typeof model) =>
+    runWithModelInvocationContext(
+      {
+        metadata: traceContextToLogContext(modelTraceContext),
+        modelRequestSessionType: "other" as const,
+        modelCall: {
+          operation:
+            querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE
+              ? "workspace_git_commit_message"
+              : "workspace_generate_text",
+          ...(querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE && targetModel.options.reasoningLevel
+            ? { reasoning: { requestedLevel: targetModel.options.reasoningLevel } }
+            : {}),
+        },
+        statusSink: this.createModelStatusSink(modelTraceContext, events),
         traceContext: modelTraceContext,
-      }),
-    },
-    () => model.generateText(modelRequest),
-  ).catch(async (error: unknown) => {
-    await recordModelUsageFact(this, {
-      error,
-      events,
-      model,
-      networkEventStartIndex,
-      querySource,
-      startedAt: modelStartedAt,
-      status: "error",
-      traceContext: modelTraceContext,
+        refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
+          abortSignal,
+          model: targetModel,
+          sessionScopeLane: querySource,
+          traceContext: modelTraceContext,
+        }),
+      },
+      () => targetModel.generateText(modelRequest),
+    );
+  // 原因：部分推理模型配置首档映射为 none/disabled，但上游仅接受 low 及以上并直接返回 400/422；
+  // 修复依据：与连通性测试共用单次推理档位回退（400/422 参数校验拒绝尚未执行生成，无副作用）。
+  const result = await invokeModel(model)
+    .catch(async (firstError: unknown) => {
+      if (retryReasoningLevel && !abortSignal.aborted && isUnsupportedReasoningEffort(firstError)) {
+        model = model.bind({ reasoningLevel: retryReasoningLevel });
+        modelStartedAt = Date.now();
+        networkEventStartIndex = events.length;
+        return invokeModel(model);
+      }
+      throw firstError;
+    })
+    .catch(async (error: unknown) => {
+      await recordModelUsageFact(this, {
+        error,
+        events,
+        model,
+        networkEventStartIndex,
+        querySource,
+        startedAt: modelStartedAt,
+        status: "error",
+        traceContext: modelTraceContext,
+      });
+      throw error;
     });
-    throw error;
-  });
 
   const toolCalls = this.extractToolCallsFromResult(result);
   const modelCompleteEvent = this.createEvent(

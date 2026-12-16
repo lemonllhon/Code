@@ -23,6 +23,15 @@ test(
     };
     const editor = page.getByTestId("prediction-editor");
     const ghost = page.getByTestId("composer-prediction");
+    // 原因：Playwright 对 contenteditable 直接调用 fill("") 会绕过 Lexical 更新事务并与其异步 DOM 对账竞争，偶发残留末尾字符；
+    // 修复依据：通过编辑器桥驱动真实 Lexical 状态并同步等待 React draft 提交完成。
+    const setEditorText = async (value) => {
+      await editor.evaluate((element, next) => element.__lcodeLexicalInputE2E.setText(next), value);
+      await page.waitForFunction(
+        (expected) => document.querySelector('[data-testid="draft"]')?.textContent === expected,
+        value,
+      );
+    };
     const complete = async () => {
       await page.getByTestId("complete").click();
       await ghost.waitFor();
@@ -56,14 +65,14 @@ test(
         assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
 
         // 2. 清空已接受的建议 → 同一轮的灰字建议自动重新显示，不发第二次模型请求。
-        await editor.fill("");
+        await setEditorText("");
         await ghost.waitFor();
         assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
 
         // 3. 输入别的文本再清空 → 同一轮的灰字建议同样恢复显示，不发第二次模型请求。
-        await editor.fill("临时想法");
+        await setEditorText("临时想法");
         await ghost.waitFor({ state: "detached" });
-        await editor.fill("");
+        await setEditorText("");
         await ghost.waitFor();
         assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
 
@@ -74,7 +83,7 @@ test(
         assert.equal(await editor.innerText(), "补充断线重连的回归验证");
         assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
 
-        await editor.fill("");
+        await setEditorText("");
         await ghost.waitFor();
         await editor.focus();
         await page.keyboard.press("Tab");
@@ -141,8 +150,8 @@ test(
         await page.keyboard.press("Escape");
         await ghost.waitFor({ state: "detached" });
         // 按 Escape 显式放弃后，即使再输入并清空，本轮不再重新冒出。
-        await editor.fill("abc");
-        await editor.fill("");
+        await setEditorText("abc");
+        await setEditorText("");
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
         assert.equal(await ghost.count(), 0);
 
@@ -187,13 +196,17 @@ test(
           await page.getByTestId("complete").click();
           await page.waitForFunction(() => window.__prediction.calls === 1);
           if (action === "type") {
-            await editor.fill("my draft");
-            await editor.fill("");
+            await setEditorText("my draft");
+            await setEditorText("");
           } else await page.getByTestId(action).click();
           await page.getByTestId("release").click();
           await page.waitForFunction(() => window.__prediction.settled === 1);
-          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-          assert.equal(await ghost.count(), action === "type" ? 1 : 0);
+          if (action === "type") {
+            await ghost.waitFor();
+          } else {
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+            assert.equal(await ghost.count(), 0);
+          }
           assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
         }
       },
@@ -243,6 +256,57 @@ test(
           false,
         );
         await mobile.close();
+      },
+    );
+    await t.test(
+      "background window completion, delayed subagent settlement, and transient boundary refresh still deliver suggestion once",
+      async () => {
+        // 1. 窗口在后台（visibilityState === 'hidden'）完成时先挂起零请求，切回前台后自动补发一次。
+        await load();
+        await page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => "hidden",
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await page.getByTestId("complete").click();
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 0);
+        assert.equal(await ghost.count(), 0);
+
+        await page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => "visible",
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await ghost.waitFor();
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
+
+        // 2. 主轮先进入 completedSuccess、子智能体晚一帧收口时，收口后自动触发一次建议。
+        await page.getByTestId("start").click();
+        await page.getByTestId("subagent-running").click();
+        await page.getByTestId("complete").click();
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
+        assert.equal(await ghost.count(), 0);
+        await page.getByTestId("subagent-running").click();
+        await ghost.waitFor();
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 2);
+
+        // 3. 在途请求期间若发生同轮瞬时状态刷新，不误杀在途请求，收口后正常展示。
+        await page.getByTestId("start").click();
+        await page.getByTestId("hold").click();
+        await page.getByTestId("complete").click();
+        await page.waitForFunction(() => window.__prediction.calls === 3);
+        await page.getByTestId("subagent-running").click();
+        await page.getByTestId("subagent-running").click();
+        await page.getByTestId("release").click();
+        await ghost.waitFor();
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 3);
+        await page.getByTestId("hold").click();
       },
     );
     assert.deepEqual(errors, [], diagnostics());
