@@ -6,7 +6,7 @@ import {
   updateRoleTeam,
 } from "./roleTeams.js";
 /* eslint-disable max-lines */
-import { access, lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { access, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import {
@@ -21,7 +21,6 @@ import {
   type AgentCreateParams,
   type AgentDeleteParams,
   type AgentDiagnostic,
-  type AgentScope,
   type AgentSummary,
   type AgentUpdateParams,
   type AgentsCapability,
@@ -37,6 +36,8 @@ import {
   type LCodeProvider,
 } from "@lcode/shared";
 import {
+  isolatedRoleName,
+  roleFileName,
   isBuiltInSpecialistRoleName,
   isBuiltInSubagentName,
   isCoreBuiltInSubagentName,
@@ -50,6 +51,11 @@ import {
   sanitizeAndValidateSubAgentConfig,
 } from "./subagentFileSafety.js";
 import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
+import {
+  discoverFileAgents,
+  collectAgentMarkdownPaths,
+  parseSubagentFile,
+} from "./subagentFileDiscovery.js";
 import { serializeSubagentMarkdown, parseSubagentMarkdown } from "./subagentMarkdown.js";
 import {
   isRecord,
@@ -180,85 +186,6 @@ async function exists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function discoverFileAgents(params: {
-  diagnostics: AgentDiagnostic[];
-  includeUserAgents: boolean;
-  includeWorkspaceAgents: boolean;
-  storageOptions?: SubagentStorageOptions;
-  workspacePath: string;
-}): Promise<AgentSummary[]> {
-  const roots: Array<{ scope: AgentScope; rootPath: string }> = [];
-  if (params.includeUserAgents) {
-    roots.push({
-      scope: "user",
-      rootPath: await resolveUserSubagentRoot(params.storageOptions),
-    });
-  }
-  if (params.includeWorkspaceAgents) {
-    roots.push({
-      scope: "workspace",
-      rootPath: resolveWorkspaceSubagentRoot(params.workspacePath),
-    });
-  }
-
-  const agents: AgentSummary[] = [];
-  for (const root of roots) {
-    for (const agentPath of await collectAgentMarkdownPaths(root.rootPath)) {
-      try {
-        const markdown = await readFile(agentPath, "utf-8");
-        const parsed = parseSubagentMarkdown({
-          content: markdown,
-          path: agentPath,
-          scope: root.scope,
-        });
-        if (parsed.diagnostic) {
-          params.diagnostics.push(parsed.diagnostic);
-          continue;
-        }
-        if (parsed.agent) {
-          agents.push({
-            ...parsed.agent,
-            projectPath: root.scope === "workspace" ? params.workspacePath : undefined,
-          });
-        }
-      } catch {
-        params.diagnostics.push({
-          code: "agent_read_failed",
-          message: `Failed to read agent Markdown: ${agentPath}`,
-          path: agentPath,
-        });
-      }
-    }
-  }
-
-  return agents;
-}
-
-async function collectAgentMarkdownPaths(rootPath: string): Promise<string[]> {
-  if (!(await exists(rootPath))) {
-    return [];
-  }
-
-  const rootStat = await lstat(rootPath).catch(() => undefined);
-  if (!rootStat?.isDirectory()) {
-    return [];
-  }
-
-  const result: string[] = [];
-  const entries = await readdir(rootPath, { withFileTypes: true });
-  for (const entry of entries) {
-    const entryPath = join(rootPath, entry.name);
-    if (entry.isDirectory()) {
-      result.push(...(await collectAgentMarkdownPaths(entryPath)));
-      continue;
-    }
-    if (entry.isFile() && /\.(md|markdown)$/iu.test(entry.name)) {
-      result.push(entryPath);
-    }
-  }
-  return result.sort((left, right) => left.localeCompare(right));
 }
 
 function resolveCapabilities(options?: SubagentsServiceOptions): AgentsCapability {
@@ -560,7 +487,9 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
       }
       const state = await readAgentStateFile(storageOptions);
       const builtInAgents = createBuiltInAgents(state.builtInModelSelectionOverrides);
-      const fileAgents = await discoverFileAgents({
+      const { agents: fileAgents, isolatedNames } = await discoverFileAgents({
+        runtimeState: mode === "allRuntimeScopes" ? state : undefined,
+        workspaceIdentity: params.workspaceIdentity,
         diagnostics,
         includeUserAgents: capability.userScopeAvailable,
         includeWorkspaceAgents: mode !== "settingsUserOnly",
@@ -578,6 +507,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         diagnostics,
         state,
         reservedNames: [
+          ...isolatedNames,
           ...builtInAgents.map((agent) => agent.name),
           ...sortedUserAgents.map((agent) => agent.name),
           ...sortedWorkspaceAgents.map((agent) => agent.name),
@@ -605,6 +535,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           { ...params, mode },
           discoveredAgents,
           pluginAgentDiscovery.profiles,
+          isolatedNames,
         ),
         workflowRoleModelOverrides: state.workflowRoleModelSelectionOverrides,
         autoRoleDelegation: state.autoRoleDelegation,
@@ -697,7 +628,10 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           scope === "workspace"
             ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
             : await resolveUserSubagentRoot(storageOptions);
-        const filePath = join(agentDir, `${normalizedConfig.name.toLowerCase()}.md`);
+        const filePath = join(
+          agentDir,
+          roleFileName(normalizedConfig.name, normalizedConfig.isolated),
+        );
         await mkdir(agentDir, { recursive: true });
         const existingNames = await collectExistingAgentNamesInDir(agentDir);
         if ((await exists(filePath)) || existingNames.has(normalizedConfig.name.toLowerCase())) {
@@ -726,7 +660,13 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           scope === "workspace"
             ? resolveWorkspaceSubagentRoot(requireWorkspacePath(params.workspacePath))
             : await resolveUserSubagentRoot(storageOptions);
-        const filePath = join(agentDir, `${normalizedConfig.name.toLowerCase()}.md`);
+        const wasIsolated = params.oldFilePath
+          ? isolatedRoleName(basename(params.oldFilePath)) !== undefined
+          : await exists(join(agentDir, roleFileName(normalizedConfig.name, true)));
+        const isolated = normalizedConfig.isolated ?? wasIsolated;
+        if (!params.oldFilePath && isolated !== wasIsolated)
+          throw new Error("Original role path required");
+        const filePath = join(agentDir, roleFileName(normalizedConfig.name, isolated));
         await mkdir(agentDir, { recursive: true });
 
         const samePhysicalFile = params.oldFilePath
@@ -735,6 +675,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         if (params.oldFilePath && !samePhysicalFile && (await exists(filePath))) {
           throw new Error(`Agent file "${basename(filePath)}" already exists`);
         }
+
         const safeOldFilePath =
           params.oldFilePath && !samePhysicalFile
             ? await assertSafeSubagentFilePathForDelete(params.oldFilePath, [agentDir])
@@ -742,6 +683,30 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
         const content = serializeSubagentMarkdown(normalizedConfig);
         const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
+        if (
+          agent.id !== params.agentId &&
+          (await exists(join(agentDir, roleFileName(normalizedConfig.name, !isolated))))
+        )
+          throw new Error("Role already exists");
+        if (safeOldFilePath && agent.id === params.agentId) {
+          // 切换隔离时文件后缀改变，旧窗口不得重建已被移动的角色。
+          const previous = parseSavedAgent(
+            await readFile(safeOldFilePath, "utf8"),
+            safeOldFilePath,
+            scope,
+            params.workspacePath,
+          );
+          if (previous.id !== agent.id) throw new Error("Role update conflict");
+          await atomicWriteText(filePath, content, { createOnly: true });
+          try {
+            await rm(safeOldFilePath);
+          } catch (error) {
+            await rm(filePath, { force: true });
+            throw error;
+          }
+          return { agent };
+        }
+        if (samePhysicalFile && !(await exists(filePath))) throw new Error("Role update conflict");
         if (safeOldFilePath && agent.id !== params.agentId) {
           // 校验原文件与目标，冲突时不覆盖另一窗口的角色。配置提交失败则撤销本次创建的文件。
           let created = false;
@@ -827,7 +792,7 @@ function parseSavedAgent(
   scope: "user" | "workspace",
   workspacePath?: string,
 ): AgentSummary {
-  const parsed = parseSubagentMarkdown({ content, path, scope });
+  const parsed = parseSubagentFile({ content, path, scope });
   if (parsed.diagnostic || !parsed.agent) {
     throw new Error(parsed.diagnostic?.message ?? `Failed to parse saved agent: ${path}`);
   }

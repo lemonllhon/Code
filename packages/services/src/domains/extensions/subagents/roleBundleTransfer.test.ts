@@ -338,10 +338,15 @@ test("extra members are isolated and renamed user roles keep references", async 
   assert.deepEqual(result.roleTeams?.find((team) => team.name === "Custom")?.roles, [next.name]);
   assert.equal(result.modelPlans?.plans[0]?.roleRules?.[next.id]?.mode, "parent");
   await service.mutateRoleTeam({ type: "select", workspacePath, teamIds: [] });
-  assert.equal(
-    (await service.list({ workspacePath })).projectExtraRoles?.[workspacePath],
-    undefined,
+  const single = await service.list({ workspacePath });
+  assert.deepEqual(single.projectExtraRoles?.[workspacePath], [next.name]);
+  assert.deepEqual(
+    single.userAgents.map((item) => item.name),
+    [next.name],
   );
+  assert.equal(single.agents.length, 3);
+  await service.mutateRoleTeam({ type: "select", workspacePath, teamIds: [], extraRoles: [] });
+  assert.equal((await service.list({ workspacePath })).agents.length, 13);
 });
 
 test("exclusive groups require project grants even for ordinary team members", async (t) => {
@@ -382,4 +387,63 @@ test("exclusive groups require project grants even for ordinary team members", a
   assert.equal(await allowed(), true);
   await service.mutateRoleTeam({ type: "exclusive", ...project, roles: [] });
   assert.equal(await allowed(), false);
+});
+
+test("isolated roles require explicit project membership and can return to ordinary use", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "isolated-role-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const project = { workspacePath: homeDir, workspaceIdentity: "a" };
+  const config = {
+    name: "private_qa",
+    description: "test",
+    systemPrompt: "review",
+    isolated: true,
+  };
+  const provider = LCODE_AGENT_PROVIDER;
+  const { agent } = await service.createAgent({ config, provider });
+  assert.equal(agent.isolated, true);
+  const visible = async (workspaceIdentity = "a") =>
+    (await service.list({ ...project, workspaceIdentity })).userAgents.length;
+  assert.equal(await visible(), 0);
+  assert.equal(
+    (await service.list({ ...project, mode: "teamManagement" })).userAgents[0]?.isolated,
+    true,
+  );
+  await service.mutateRoleTeam({
+    type: "select",
+    ...project,
+    teamIds: [],
+    extraRoles: [agent.name],
+  });
+  assert.equal(await visible(), 1);
+  assert.equal(await visible("b"), 0);
+  await service.mutateRoleTeam({ type: "select", ...project, teamIds: ["frontend"] });
+  await service.mutateRoleTeam({
+    type: "individual",
+    ...project,
+    expectedRoles: [agent.name],
+    roles: ["backend"],
+  });
+  assert.deepEqual((await service.list(project)).selectedTeamIds, ["frontend"]);
+  await assert.rejects(
+    service.mutateRoleTeam({
+      type: "individual",
+      ...project,
+      expectedRoles: [agent.name],
+      roles: [],
+    }),
+    /conflict/,
+  );
+  await service.mutateRoleTeam({ type: "select", ...project, teamIds: [], extraRoles: [] });
+  assert.equal(await visible(), 0);
+  const { agent: ordinary } = await service.updateAgent({
+    provider,
+    agentId: agent.id,
+    oldFilePath: agent.path,
+    config: { ...config, isolated: false },
+  });
+  assert.equal(await visible(), 1);
+  await service.updateAgent({ provider, agentId: ordinary.id, oldFilePath: ordinary.path, config });
+  assert.equal(await visible(), 0);
 });

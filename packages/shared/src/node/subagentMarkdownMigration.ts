@@ -1,3 +1,4 @@
+import { isolatedRoleName } from "../domains/extensions/role-team-state.js";
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -77,6 +78,8 @@ export async function migrateUserSubagentMarkdown(
       const rootStat = await lstat(directory);
       if (!rootStat.isDirectory()) return;
       for (const entry of await readdir(directory, { withFileTypes: true })) {
+        // 隔离文件由新版编辑器生成，启动迁移不得提前读取未授权内容。
+        if (entry.isFile() && isolatedRoleName(entry.name) !== undefined) continue;
         const path = join(directory, entry.name);
         if (entry.isDirectory()) await visit(path);
         else if (entry.isFile() && /\.(md|markdown)$/iu.test(entry.name)) {

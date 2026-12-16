@@ -18,7 +18,7 @@ export function usePlanNavigation(initialScopeKey = "user", initialTab: Subagent
   const [scopeKey, setScopeKey] = useState(initialScopeKey);
   const [subagentsTab, setSubagentsTab] = useState(initialTab);
   const [hasOrigin, setHasOrigin] = useState(false);
-  const [projectGroup, setProjectGroup] = useState<"teams" | "exclusive">("teams");
+  const [projectGroup, setProjectGroup] = useState<"teams" | "exclusive" | "individual">("teams");
   return {
     scopeKey,
     setScopeKey,

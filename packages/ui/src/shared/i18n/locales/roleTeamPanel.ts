@@ -2,7 +2,14 @@ import { modelPlansEnUS, modelPlansZhCN } from "./modelPlans.js";
 
 export const roleTeamPanelZhCN: Record<string, string> = {
   ...modelPlansZhCN,
-  "settings.teams.extras": "额外启用角色（仅当前工作区）",
+  "settings.teams.individual": "单独角色",
+  "settings.teams.individualCount": "单独角色 {count} 个",
+  "settings.teams.individualHint":
+    "可直接勾选一个或多个角色，与已选团队合并去重。专属分组成员请在「项目专属」中勾选。",
+  "settings.teams.noIndividual": "暂无可单独选择的角色。",
+  "settings.teams.isolated": "隔离权限",
+  "settings.teams.isolatedHint":
+    "默认不加载。仅当项目选中所属团队或单独勾选此角色时可用。加入专属分组后，须在「项目专属」中授权。",
   "settings.teams.counts": "专业角色 {specialists} · 基础角色 {basic} · 共 {total} 个",
   "settings.teams.frontend": "前端开发",
   "settings.teams.backend": "后端开发",
@@ -13,7 +20,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.teams.manageDescription":
     "维护可复用的专业角色分组；在「项目配置」中可按项目多选组合，重复角色自动去重。",
   "settings.teams.hint": "可多选，重复角色只启用一次。团队成员可在「角色分组」选项卡中维护。",
-  "settings.teams.missing": "有团队已删除，请重新选择或恢复全局角色。",
+  "settings.teams.missing": "有团队已删除，请重新选择或清空团队选择。",
   "settings.teams.global": "全部普通角色",
   "settings.teams.reset": "恢复全局角色",
   "settings.teams.enabled": "可用角色",
@@ -49,7 +56,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.teams.emptyExclusive": "请先在「角色分组」中新建项目专属分组。",
   "settings.subagents.projectPicker.title": "当前配置项目",
   "settings.subagents.projectPicker.description":
-    "未选团队时可使用全部已启用的普通角色。项目专属角色需单独勾选。",
+    "团队、项目专属和单独角色可同时使用。团队和单独角色都未选择时，默认启用所有可用的普通角色。",
   "settings.subagents.projectPicker.label": "选择项目",
   "settings.subagents.projectPicker.defaultWorkspace": "默认工作区",
   "settings.subagents.projectPicker.opened": "已打开",
@@ -59,11 +66,6 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.projectPicker.emptyTitle": "暂无可配置的项目",
   "settings.subagents.projectPicker.emptyDescription":
     "打开任意本地工作区后，即可在此为每个项目独立选择角色团队与模型方案。",
-  "settings.subagents.projectRoles.title": "工作区角色文件",
-  "settings.subagents.projectRoles.description":
-    "保存在当前项目 .lcode/agents 目录下的专属角色，仅在本项目生效并优先覆盖同名内置/用户角色。",
-  "settings.subagents.projectRoles.emptyCompact":
-    "当前项目暂无工作区专属角色，全局与内置角色仍按所选团队生效。",
   "settings.subagents.workflowRoles.independentNotice":
     "工作流职责角色仅用于 /workflow 与 /lemon 动态工作流，独立于普通子智能体的「模型方案」。",
   "chat.statusPanel.roles": "角色",
@@ -164,7 +166,14 @@ export const roleTeamPanelZhCN: Record<string, string> = {
 
 export const roleTeamPanelEnUS: Record<string, string> = {
   ...modelPlansEnUS,
-  "settings.teams.extras": "Additional roles for this workspace",
+  "settings.teams.individual": "Individual roles",
+  "settings.teams.individualCount": "{count} individual roles",
+  "settings.teams.individualHint":
+    "Pick one or more roles with or without teams. Overlaps count once. Select exclusive members under Project exclusive.",
+  "settings.teams.noIndividual": "No individual roles available.",
+  "settings.teams.isolated": "Isolate role",
+  "settings.teams.isolatedHint":
+    "Load only when a project selects this role or its team. Exclusive group members require explicit project access.",
   "settings.teams.counts": "{specialists} specialists · {basic} core · {total} total",
   "settings.teams.frontend": "Frontend",
   "settings.teams.backend": "Backend",
@@ -178,7 +187,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
     "Select one or more teams. Shared roles appear once. Manage team members in the Role groups tab.",
   "settings.teams.missing": "A team was deleted. Choose teams again or use global roles.",
   "settings.teams.global": "All regular roles",
-  "settings.teams.reset": "Use global roles",
+  "settings.teams.reset": "Clear teams",
   "settings.teams.enabled": "Available roles",
   "settings.teams.inactive": " (unavailable)",
   "settings.teams.create": "Create team",
@@ -213,7 +222,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.teams.emptyExclusive": "Create an exclusive group under Role groups first.",
   "settings.subagents.projectPicker.title": "Target project",
   "settings.subagents.projectPicker.description":
-    "Without a team, all enabled regular roles are available. Select exclusive roles separately.",
+    "Combine teams, exclusive roles and individual roles. With no teams or individual selections, all enabled regular roles are available.",
   "settings.subagents.projectPicker.label": "Project",
   "settings.subagents.projectPicker.defaultWorkspace": "Default workspace",
   "settings.subagents.projectPicker.opened": "Open",
@@ -223,11 +232,6 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.projectPicker.emptyTitle": "No projects available",
   "settings.subagents.projectPicker.emptyDescription":
     "Open a workspace to configure its role teams and model plan here.",
-  "settings.subagents.projectRoles.title": "Workspace role files",
-  "settings.subagents.projectRoles.description":
-    "Stored under .lcode/agents in this workspace. Active only for this project and override built-in/user roles of the same name.",
-  "settings.subagents.projectRoles.emptyCompact":
-    "No workspace-only roles in this project. Global and built-in roles still apply via the selected teams.",
   "settings.subagents.workflowRoles.independentNotice":
     "Workflow actor roles apply only to /workflow and /lemon dynamic workflows and are independent of subagent model plans.",
   "chat.statusPanel.roles": "Roles",

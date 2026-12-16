@@ -72,6 +72,7 @@ const projectExtraRoles: Record<string, string[]> = {};
 const roleTeams = withProjects ? defaultRoleTeams() : [];
 const projectExclusiveRoles: Record<string, string[]> = {};
 if (withProjects) {
+  agents[1]!.isolated = true;
   agents.push({
     ...agents[1]!,
     name: "private-agent",
@@ -153,10 +154,11 @@ const services = {
           roles: action.roles,
           exclusive: action.exclusive,
         });
+      if (action.type === "individual") projectExtraRoles[action.workspacePath] = action.roles;
       if (action.type === "exclusive") projectExclusiveRoles[action.workspacePath] = action.roles;
       if (action.type === "select") {
         projectRoleTeams[action.workspacePath] = action.teamIds;
-        projectExtraRoles[action.workspacePath] = action.extraRoles ?? [];
+        if (action.extraRoles) projectExtraRoles[action.workspacePath] = action.extraRoles;
       }
     },
     setBuiltInModelOverride: async ({ modelSelection }: { modelSelection?: ModelSelection }) => {

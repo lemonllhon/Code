@@ -71,20 +71,37 @@ export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamSt
   };
 }
 
+const isolatedSuffix = ".isolated.md";
+
+export function isolatedRoleName(fileName: string) {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith(isolatedSuffix) ? lower.slice(0, -isolatedSuffix.length) : undefined;
+}
+
+export function roleFileName(name: string, isolated?: boolean) {
+  return name.toLowerCase() + (isolated ? isolatedSuffix : ".md");
+}
+
 export function resolveTeamRoles(
   state: RoleTeamState,
   workspacePath: string,
   workspaceIdentity?: string,
+  isolatedNames: readonly string[] = [],
 ): Pick<ReadonlySet<string>, "has"> | undefined {
   const key = workspaceIdentity?.trim() || workspacePath;
   const ids = Object.hasOwn(state.projectRoleTeams, key) ? state.projectRoleTeams[key] : undefined;
   // 专属优先，普通团队、额外成员与无团队的默认集合均不能绕过项目勾选。
   const restricted = exclusiveRoleNames(state.roleTeams);
   const grants = new Set(state.projectExclusiveRoles?.[key] ?? []);
-  if (!ids?.length)
-    return restricted.size
-      ? { has: (name: string) => !restricted.has(name) || grants.has(name) }
-      : undefined;
+  const extras = state.projectExtraRoles?.[key] ?? [];
+  // 只有显式选择才授予隔离角色资格。单独角色也可以独立形成名单。
+  if (!ids?.length && !extras.length) {
+    const isolated = new Set(isolatedNames.map((name) => name.trim().toLowerCase()));
+    if (!restricted.size && !isolated.size) return undefined;
+    return {
+      has: (name: string) => (restricted.has(name) ? grants.has(name) : !isolated.has(name)),
+    };
+  }
   // 删除团队后保留引用：空并集仍是限制，避免意外恢复全局权限。
   const selected = new Set(ids);
   const members = new Set(
@@ -92,7 +109,7 @@ export function resolveTeamRoles(
       .filter((team) => !team.exclusive && selected.has(team.id))
       .flatMap((team) => team.roles.map((role) => role.trim().toLowerCase())),
   );
-  for (const name of state.projectExtraRoles?.[key] ?? []) members.add(name.trim().toLowerCase());
+  for (const name of extras) members.add(name.trim().toLowerCase());
   for (const role of restricted) {
     if (grants.has(role)) members.add(role);
     else members.delete(role);

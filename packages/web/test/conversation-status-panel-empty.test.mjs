@@ -325,7 +325,7 @@ test(
         for (const name of ["frontend", "backend"])
           await page.getByTestId("select-team-" + name).click();
         assert.match(await roles.innerText(), /6 specialists · 0 core · 6 total/u);
-        await page.getByRole("button", { name: "Use global roles" }).click();
+        await page.getByRole("button", { name: "Clear teams" }).click();
         assert.match(await roles.innerText(), /10 specialists · 0 core · 10 total/u);
         await page.goto(
           `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?teams&manage&english`,

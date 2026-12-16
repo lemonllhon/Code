@@ -90,11 +90,7 @@ import {
 import { isReadOnlyRoleAgent } from "@/features/conversation/timeline/roleTeamPanelModel.js";
 import { SettingsNotice } from "../shell/SettingsPrimitives.js";
 import { AgentListRow } from "./SubagentListRow.js";
-import {
-  PluginScopeMenu,
-  getPluginWorkspaceKey,
-  isPluginScopeWorkspaceConnected,
-} from "./PluginScopeMenu.js";
+import { getPluginWorkspaceKey, isPluginScopeWorkspaceConnected } from "./PluginScopeMenu.js";
 import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 import { PluginLoadingState, PluginSearchEmptyState } from "./PluginInstallEmptyState.js";
@@ -248,29 +244,19 @@ function ToolCheckbox({
 function SubagentForm({
   initial,
   existingCustomNames,
-  includeUserScope = true,
-  lockScope = Boolean(initial),
   onDirtyChange,
   footerLeft,
   onCancel,
   saving,
   onSave,
-  scopeKey,
-  workspaceOptions,
-  onScopeKeyChange,
 }: {
   initial?: AgentSummary;
   existingCustomNames: ReadonlySet<string>;
-  includeUserScope?: boolean;
-  lockScope?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   footerLeft?: ReactNode;
   onCancel: () => void;
   saving: boolean;
   onSave: (config: SubAgentConfig) => Promise<void>;
-  scopeKey: string;
-  workspaceOptions: Array<{ key: string; label: string; remote?: boolean }>;
-  onScopeKeyChange: (scopeKey: string) => void;
 }) {
   const { intl } = useLCodeIntl();
   const initialFormStateKey = createSubagentFormInitialStateKey(initial);
@@ -290,6 +276,7 @@ function SubagentForm({
   const [name, setName] = useState(initialFormState.name);
   const [description, setDescription] = useState(initialFormState.description);
   const [color, setColor] = useState<AgentColor>(initialFormState.color);
+  const [isolated, setIsolated] = useState(initialFormState.isolated);
   const [injectAgentsMd, setInjectAgentsMd] = useState(initialFormState.injectAgentsMd);
   const [inheritAllTools, setInheritAllTools] = useState(initialFormState.inheritAllTools);
   const [selectedTools, setSelectedTools] = useState<string[]>(initialFormState.selectedTools);
@@ -305,6 +292,7 @@ function SubagentForm({
       name !== initialFormState.name ||
       description !== initialFormState.description ||
       color !== initialFormState.color ||
+      isolated !== initialFormState.isolated ||
       injectAgentsMd !== initialFormState.injectAgentsMd ||
       inheritAllTools !== initialFormState.inheritAllTools ||
       readOnlyProtection !== initialReadOnly ||
@@ -319,6 +307,7 @@ function SubagentForm({
       initialMaxTurnsText,
       initialReadOnly,
       injectAgentsMd,
+      isolated,
       maxTurnsText,
       name,
       readOnlyProtection,
@@ -341,6 +330,7 @@ function SubagentForm({
     setName(nextInitialState.name);
     setDescription(nextInitialState.description);
     setColor(nextInitialState.color);
+    setIsolated(nextInitialState.isolated);
     setInjectAgentsMd(nextInitialState.injectAgentsMd);
     setInheritAllTools(nextInitialState.inheritAllTools);
     setSelectedTools(nextInitialState.selectedTools);
@@ -478,6 +468,7 @@ function SubagentForm({
       systemPrompt: systemPrompt.trim(),
       color,
       injectAgentsMd,
+      isolated,
       ...(selection ? { modelSelection: selection } : {}),
       tools: inheritAllTools
         ? undefined
@@ -494,21 +485,22 @@ function SubagentForm({
   return (
     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
       <DialogBody className="min-h-0 flex-1 space-y-3 overflow-y-auto pt-1">
-        <div className="flex justify-end">
-          <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <span className="shrink-0 text-ui-base text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.scope.label" })}
+        <label className="flex items-start gap-2">
+          <Checkbox
+            className="mt-0.5"
+            data-testid="role-isolated"
+            checked={isolated}
+            onCheckedChange={(checked) => setIsolated(checked === true)}
+          />
+          <span className="space-y-1">
+            <span className="block text-ui-base font-medium">
+              {intl.formatMessage({ id: "settings.teams.isolated" })}
             </span>
-            <PluginScopeMenu
-              align="end"
-              disabled={lockScope}
-              includeUser={includeUserScope}
-              selectedScopeKey={scopeKey}
-              workspaceOptions={workspaceOptions}
-              onScopeKeyChange={onScopeKeyChange}
-            />
-          </label>
-        </div>
+            <span className="block text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.teams.isolatedHint" })}
+            </span>
+          </span>
+        </label>
         <div className="grid gap-3 md:grid-cols-[minmax(12rem,14rem)_auto_minmax(0,1fr)] md:items-start">
           <div className="space-y-1.5">
             <FormFieldLabel>
@@ -785,15 +777,14 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     scopeKey: selectedScopeKey,
     setScopeKey: setSelectedScopeKey,
     subagentsTab: activeTopTab,
-    setSubagentsTab,
   } = navigation;
-  const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const formDirtyRef = useRef(false);
   const projects = useMemo(() => {
     const boundPaths = [
       ...Object.keys(teamData?.plans?.projects ?? {}),
       ...Object.keys(teamData?.projectRoleTeams ?? {}),
+      ...Object.keys(teamData?.projectExtraRoles ?? {}),
       ...Object.keys(teamData?.projectExclusiveRoles ?? {}),
     ];
     const local = collectLocalSubagentProjects({
@@ -821,6 +812,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     settings,
     teamData?.plans?.projects,
     teamData?.projectRoleTeams,
+    teamData?.projectExtraRoles,
     teamData?.projectExclusiveRoles,
     workspaceTabs,
   ]);
@@ -1015,25 +1007,11 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
             workspaceIdentity: targetWorkspaceIdentity,
           });
         } else {
-          // 创建/自定义内置副本按弹框独立草稿作用域落盘，不污染外层页面的作用域选择。
-          const draftProject = projects.find((project) => project.key === draftScopeKey);
-          const createScope = draftProject ? "workspace" : "user";
           await subagentsService.createAgent({
             config,
             provider: LCODE_AGENT_PROVIDER,
-            scope: createScope,
-            workspacePath: draftProject?.workspacePath ?? targetWorkspacePath ?? undefined,
-            workspaceIdentity: targetWorkspaceIdentity,
+            scope: "user",
           });
-          if (draftScopeKey !== (activeScope === "user" ? "user" : selectedScopeKey)) {
-            if (draftScopeKey === "user") {
-              setSubagentsTab("roles");
-            } else {
-              navigation.setProjectGroup("exclusive");
-              setSubagentsTab("projects");
-              setSelectedScopeKey(draftScopeKey);
-            }
-          }
         }
         formDirtyRef.current = false;
         setShowForm(false);
@@ -1048,16 +1026,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       }
     },
     [
-      activeScope,
-      navigation,
-      draftScopeKey,
       editingAgent,
-      projects,
       refresh,
       refreshMentionStore,
-      selectedScopeKey,
-      setSelectedScopeKey,
-      setSubagentsTab,
       subagentsService,
       targetWorkspaceIdentity,
       targetWorkspacePath,
@@ -1148,19 +1119,15 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     [refresh, subagentsService],
   );
 
-  const handleEdit = useCallback(
-    (agent: AgentSummary) => {
-      if (!isEditableUserAgent(agent)) {
-        return;
-      }
-      formDirtyRef.current = false;
-      setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
-      setCustomizingTemplate(null);
-      setEditingAgent(agent);
-      setShowForm(false);
-    },
-    [activeScope, selectedScopeKey],
-  );
+  const handleEdit = useCallback((agent: AgentSummary) => {
+    if (!isEditableUserAgent(agent)) {
+      return;
+    }
+    formDirtyRef.current = false;
+    setCustomizingTemplate(null);
+    setEditingAgent(agent);
+    setShowForm(false);
+  }, []);
 
   const canManageUserAgents =
     activeScope === "workspace"
@@ -1171,12 +1138,11 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     (agent: AgentSummary) => {
       if (!canManageUserAgents) return;
       formDirtyRef.current = false;
-      setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
       setEditingAgent(null);
       setCustomizingTemplate(agent);
       setShowForm(true);
     },
-    [activeScope, canManageUserAgents, selectedScopeKey],
+    [canManageUserAgents],
   );
 
   const handleAddNew = useCallback(() => {
@@ -1184,11 +1150,10 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       return;
     }
     formDirtyRef.current = false;
-    setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
     setEditingAgent(null);
     setCustomizingTemplate(null);
     setShowForm(true);
-  }, [activeScope, canManageUserAgents, selectedScopeKey]);
+  }, [canManageUserAgents]);
 
   const handleCancelForm = useCallback(() => {
     formDirtyRef.current = false;
@@ -1292,19 +1257,14 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const hasMatchingWorkflowRole = matchingWorkflowRoleCount > 0;
   const existingCustomNamesForModal = useMemo(() => {
     const names = new Set<string>();
-    const draftProject = projects.find((project) => project.key === draftScopeKey);
-    const targetScope = currentEditingAgent
-      ? currentEditingAgent.scope
-      : draftProject
-        ? "workspace"
-        : "user";
+    const targetScope = currentEditingAgent?.scope ?? "user";
     for (const agent of agents) {
       if (agent.source !== "user" || agent.scope !== targetScope) continue;
       if (currentEditingAgent && agent.id === currentEditingAgent.id) continue;
       names.add(agent.name.trim().toLowerCase());
     }
     return names;
-  }, [agents, currentEditingAgent, draftScopeKey, projects]);
+  }, [agents, currentEditingAgent]);
   const isFormDialogOpen = canManageUserAgents && (showForm || currentEditingAgent !== null);
   const dialogTitleId = currentEditingAgent
     ? "settings.subagents.editRoleTitle"
@@ -1494,19 +1454,14 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           )}
           allProjectTeamCounts={allProjectTeamCounts}
           agents={agents}
-          workspaceOnlyAgents={groupedAgents.user}
-          pluginWorkspaceGroups={pluginGroups}
           choices={planChoices}
           navigation={navigation}
-          renderAgentList={renderAgentList}
-          renderPluginGroupTitle={renderPluginGroupTitle}
           onMutatePlan={handleMutatePlan}
           onMutateTeam={async (params) => {
             await subagentsService.mutateRoleTeam(params);
             // 保存期间可能已切换项目，刷新当前作用域，防止旧请求覆盖新团队。
             await Promise.all([currentRefresh.current(), refreshMentionStore(true)]);
           }}
-          onAddProjectRole={handleAddNew}
         />
       ) : activeTopTab === "teams" ? (
         teamData ? (
@@ -1583,8 +1538,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
             <SubagentForm
               initial={currentEditingAgent ?? customizingTemplate ?? undefined}
               existingCustomNames={existingCustomNamesForModal}
-              includeUserScope={capability?.userScopeAvailable === true}
-              lockScope={Boolean(currentEditingAgent)}
               onDirtyChange={(dirty) => {
                 formDirtyRef.current = dirty;
               }}
@@ -1614,14 +1567,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
               onCancel={() => void handleRequestCloseForm()}
               saving={saving}
               onSave={handleSave}
-              scopeKey={draftScopeKey}
-              workspaceOptions={projects
-                .filter((project) => project.workspaceIdentity === targetWorkspaceIdentity)
-                .map((project) => ({
-                  key: project.key,
-                  label: project.label,
-                }))}
-              onScopeKeyChange={setDraftScopeKey}
             />
           ) : null}
         </DialogContent>

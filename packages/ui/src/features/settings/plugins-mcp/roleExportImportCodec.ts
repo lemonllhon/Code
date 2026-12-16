@@ -1,5 +1,6 @@
 import type { AgentColor, AgentPermissionMode, AgentSummary, SubAgentConfig } from "@lcode/shared";
 import {
+  isolatedRoleName,
   isCoreBuiltInSubagentName,
   isValidSubagentName,
 } from "@lcode/shared/specialist-role-presets";
@@ -44,6 +45,7 @@ function agentSummaryToExportableConfig(agent: AgentSummary): SubAgentConfig {
     ...(agent.disallowedTools && agent.disallowedTools.length > 0
       ? { disallowedTools: [...agent.disallowedTools] }
       : {}),
+    ...(agent.isolated ? { isolated: true } : {}),
     ...(agent.injectAgentsMd !== undefined ? { injectAgentsMd: agent.injectAgentsMd } : {}),
     ...(agent.skills && agent.skills.length > 0 ? { skills: [...agent.skills] } : {}),
     ...(agent.permissionMode ? { permissionMode: agent.permissionMode } : {}),
@@ -73,7 +75,10 @@ export function parseImportedRoleFile(fileName: string, content: string): Parsed
   }
   const lower = fileName.trim().toLowerCase();
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
-    return parseImportedMarkdownRole(content);
+    const parsed = parseImportedMarkdownRole(content);
+    if (isolatedRoleName(lower) !== undefined)
+      for (const role of parsed.roles) role.isolated = true;
+    return parsed;
   }
   return parseImportedJsonRoleBundle(content);
 }
@@ -287,6 +292,7 @@ function normalizeImportedRoleConfig(value: unknown): SubAgentConfig | null {
     ...(permissionMode ? { permissionMode } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(background !== undefined ? { background } : {}),
+    ...(value.isolated === true ? { isolated: true } : {}),
     ...(injectAgentsMd !== undefined ? { injectAgentsMd } : {}),
   };
 }

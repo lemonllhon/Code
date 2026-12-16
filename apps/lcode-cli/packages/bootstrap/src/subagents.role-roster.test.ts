@@ -247,3 +247,37 @@ test("hot roster resolves model plans by identity and clears removed project ove
   await save({});
   assert.equal((await loadLCodeAgentProfiles(input)).modelPlanPolicy?.plan?.id, undefined);
 });
+
+test("isolated file discovery checks direct, team and exclusive grants before parsing", async (t) => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "isolated-roster-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  await mkdir(join(storageRoot, "agents"));
+  await mkdir(join(storageRoot, "v2"));
+  const file = join(storageRoot, "agents", "private_qa.isolated.md");
+  const load = () =>
+    loadLCodeAgentProfiles({ storageRoot, workingDirectory: storageRoot, workspaceIdentity: "a" });
+  const save = (config: object) =>
+    writeFile(join(storageRoot, "v2", "agents-state.json"), JSON.stringify(config));
+  await writeFile(file, "invalid");
+  assert.equal((await load()).diagnostics.length, 0);
+  await writeFile(file, "---\nname: private_qa\ndescription: test\n---\nreview");
+  assert.equal((await load()).profiles.length, 10);
+  const projectExtraRoles = { a: ["private_qa", "tester"] };
+  await save({ projectExtraRoles });
+  assert.deepEqual((await load()).profiles.map((p) => p.name).sort(), ["private_qa", "tester"]);
+  const team = { id: "qa", name: "QA", roles: ["private_qa", "backend"] };
+  const selection = { roleTeams: [team], projectRoleTeams: { a: ["qa"] } };
+  await save(selection);
+  assert.equal((await load()).profiles.length, 2);
+  const restricted = {
+    ...selection,
+    projectExtraRoles,
+    roleTeams: [team, { id: "private", name: "Private", exclusive: true, roles: ["private_qa"] }],
+  };
+  await save(restricted);
+  assert.deepEqual((await load()).profiles.map((p) => p.name).sort(), ["backend", "tester"]);
+  await save({ ...restricted, projectExclusiveRoles: { a: ["private_qa"] } });
+  assert.equal((await load()).profiles.length, 3);
+  await save({});
+  assert.equal((await load()).profiles.length, 10);
+});

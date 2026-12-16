@@ -5,8 +5,6 @@ import {
   defaultRoleTeams,
   exclusiveRoleNames,
   isCoreBuiltInSubagentName,
-  resolveTeamRoles,
-  teamAllowsRole,
 } from "@lcode/shared/specialist-role-presets";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
@@ -23,10 +21,12 @@ import {
   resolvePlanAgentDisplayName,
   resolvePlanTeamDisplayName,
 } from "../model-plans/planModelHelpers.js";
+import { projectRoleSelection } from "./projectRoleSelection.js";
 import { ProjectRoleMembers } from "./ProjectRoleMembers.js";
 import { RoleTeamEditDialog, type RoleTeamDraft } from "./RoleTeamEditDialog.js";
 
 export interface TeamProps {
+  individual?: boolean;
   exclusive?: boolean;
   exclusiveRoles?: string[];
   teams: RoleTeam[];
@@ -47,6 +47,7 @@ const presets = defaultRoleTeams();
 
 export function RoleTeamManager({
   teams: allTeams,
+  individual = false,
   exclusive = false,
   exclusiveRoles = [],
   agents,
@@ -77,22 +78,16 @@ export function RoleTeamManager({
       .map((agent) => [agent.name.toLowerCase(), agent]),
   );
   const members = [...new Set([...available.keys(), ...(draft?.roles ?? [])])];
-  const roles = resolveTeamRoles(
-    {
-      roleTeams: allTeams,
-      projectRoleTeams: { [workspacePath]: selected },
-      projectExclusiveRoles: { [workspacePath]: exclusiveRoles },
-      projectExtraRoles: { [workspacePath]: extraRoles },
-    },
-    workspacePath,
+  const effective = projectRoleSelection(
+    agents,
+    allTeams,
+    selected,
+    exclusiveRoles,
+    extraRoles,
+    workspaceIdentity?.trim() || workspacePath,
   );
-  const basic = agents.filter(
-    (agent) => agent.enabled && isCoreBuiltInSubagentName(agent.name),
-  ).length;
+  const specialists = effective.filter((agent) => !isCoreBuiltInSubagentName(agent.name));
   const extras = new Set(extraRoles.filter((name) => !restricted.has(name)));
-  const effective = [...available.keys()].filter(
-    (name) => available.get(name)?.enabled && teamAllowsRole(roles, name),
-  );
 
   function label(name: string) {
     const agent = available.get(name);
@@ -125,15 +120,15 @@ export function RoleTeamManager({
       <SettingsSurfaceCard
         testId="role-teams"
         icon={<Users />}
-        title={t("title")}
-        description={t("hint")}
+        title={t(individual ? "individual" : "title")}
+        description={t(individual ? "individualHint" : "hint")}
         badge={
           <SettingsStatusBadge tone={valid.length > 0 ? "brand" : "neutral"}>
-            {selected.length ? valid.length : t("global")}
+            {individual ? extras.size : selected.length || extras.size ? valid.length : t("global")}
           </SettingsStatusBadge>
         }
         action={
-          selected.length > 0 ? (
+          !individual && selected.length > 0 ? (
             <Button
               type="button"
               variant="outline"
@@ -149,67 +144,71 @@ export function RoleTeamManager({
         contentClassName="space-y-3"
       >
         <fieldset disabled={busy} className="min-w-0 space-y-3">
-          {valid.length !== selected.length ? (
-            <SettingsNotice tone="warning" surface="inset" role="alert">
-              {t("missing")}
-            </SettingsNotice>
-          ) : null}
+          {!individual && (
+            <>
+              {valid.length !== selected.length ? (
+                <SettingsNotice tone="warning" surface="inset" role="alert">
+                  {t("missing")}
+                </SettingsNotice>
+              ) : null}
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {teams.map((team) => {
-              const checked = valid.includes(team.id);
-              return (
-                <label
-                  key={team.id}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors",
-                    checked
-                      ? "border-brand/45 bg-selected text-foreground"
-                      : "border-border/80 bg-surface/35 text-foreground hover:bg-hover",
-                  )}
-                >
-                  <Checkbox
-                    className="mt-0.5"
-                    data-testid={"select-team-" + team.id}
-                    checked={checked}
-                    onCheckedChange={() => void select(toggle(valid, team.id))}
-                  />
-                  <span className="min-w-0 flex-1 space-y-1">
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="text-ui-base font-medium text-foreground">
-                        {title(team)}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {teams.map((team) => {
+                  const checked = valid.includes(team.id);
+                  return (
+                    <label
+                      key={team.id}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors",
+                        checked
+                          ? "border-brand/45 bg-selected text-foreground"
+                          : "border-border/80 bg-surface/35 text-foreground hover:bg-hover",
+                      )}
+                    >
+                      <Checkbox
+                        className="mt-0.5"
+                        data-testid={"select-team-" + team.id}
+                        checked={checked}
+                        onCheckedChange={() => void select(toggle(valid, team.id))}
+                      />
+                      <span className="min-w-0 flex-1 space-y-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="text-ui-base font-medium text-foreground">
+                            {title(team)}
+                          </span>
+                          <SettingsStatusBadge tone="neutral">
+                            {t("memberCount", { count: team.roles.length })}
+                          </SettingsStatusBadge>
+                        </span>
+                        <span className="block break-words text-ui-xs leading-4 text-foreground-subtle">
+                          {team.roles
+                            .map(
+                              (name) => label(name) + (restricted.has(name) ? t("restricted") : ""),
+                            )
+                            .join(" · ")}
+                        </span>
                       </span>
-                      <SettingsStatusBadge tone="neutral">
-                        {t("memberCount", { count: team.roles.length })}
-                      </SettingsStatusBadge>
-                    </span>
-                    <span className="block break-words text-ui-xs leading-4 text-foreground-subtle">
-                      {team.roles
-                        .map((name) => label(name) + (restricted.has(name) ? t("restricted") : ""))
-                        .join(" · ")}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
           <ProjectRoleMembers
             restricted={restricted}
             available={available}
-            effective={effective}
-            basic={basic}
-            showExtras={valid.length > 0}
-            roles={roles}
+            effective={specialists.map((agent) => agent.name.toLowerCase())}
+            basic={effective.length - specialists.length}
+            showExtras={individual}
             extras={extras}
             label={label}
             onToggle={(name) =>
               void submit({
-                type: "select",
+                type: "individual",
                 workspacePath,
                 workspaceIdentity,
-                teamIds: valid,
-                extraRoles: toggle(extraRoles, name),
+                expectedRoles: extraRoles,
+                roles: toggle([...extras], name),
               })
             }
           />

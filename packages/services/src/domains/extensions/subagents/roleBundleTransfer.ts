@@ -10,6 +10,7 @@ import {
   type SubAgentConfig,
 } from "@lcode/shared";
 import {
+  roleFileName,
   SPECIALIST_ROLE_PRESETS,
   SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS,
 } from "@lcode/shared/specialist-role-presets";
@@ -154,7 +155,13 @@ async function writeValidatedSubagentConfig(params: {
   scope: "user" | "workspace";
   overwrite: boolean;
 }): Promise<{ status: "written" } | { status: "skipped" } | { status: "failed"; error: string }> {
-  const filePath = join(params.targetDir, `${params.config.name.trim().toLowerCase()}.md`);
+  const ordinary = join(params.targetDir, roleFileName(params.config.name));
+  const isolated = join(params.targetDir, roleFileName(params.config.name, true));
+  // 覆盖导入保留已有文件的权限，避免旧角色包意外解除隔离。
+  const filePath =
+    (await fileExists(isolated)) || (params.config.isolated && !(await fileExists(ordinary)))
+      ? isolated
+      : ordinary;
   if (!isPathInsideRoot(params.targetDir, filePath)) {
     return { status: "failed", error: `Invalid target path for agent "${params.config.name}"` };
   }

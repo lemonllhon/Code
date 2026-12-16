@@ -13,7 +13,7 @@ import {
 } from "../model-plans/planModelHelpers.js";
 import { RoleTeamManager, type TeamProps } from "./RoleTeamManager.js";
 
-type Group = "teams" | "exclusive";
+type Group = "teams" | "exclusive" | "individual";
 export function RoleGroupTabs({
   value,
   onChange,
@@ -41,6 +41,15 @@ export function RoleGroupTabs({
           label: intl.formatMessage({ id: "settings.teams.exclusive" }),
           testId: prefix + "-exclusive",
         },
+        ...(project
+          ? [
+              {
+                value: "individual" as const,
+                label: intl.formatMessage({ id: "settings.teams.individual" }),
+                testId: prefix + "-individual",
+              },
+            ]
+          : []),
       ]}
     />
   );

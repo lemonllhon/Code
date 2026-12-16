@@ -102,6 +102,8 @@ export function sanitizeAndValidateSubAgentConfig(raw: unknown): SubAgentConfig 
   if (record.background !== undefined && typeof record.background !== "boolean") {
     throw new Error("background must be a boolean");
   }
+  if (record.isolated !== undefined && typeof record.isolated !== "boolean")
+    throw new Error("isolated must be a boolean");
   if (record.injectAgentsMd !== undefined && typeof record.injectAgentsMd !== "boolean") {
     throw new Error("injectAgentsMd must be a boolean");
   }
@@ -130,6 +132,7 @@ export function sanitizeAndValidateSubAgentConfig(raw: unknown): SubAgentConfig 
     ...(permissionMode !== undefined ? { permissionMode } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(record.background !== undefined ? { background: record.background } : {}),
+    ...(record.isolated !== undefined ? { isolated: record.isolated } : {}),
     ...(record.injectAgentsMd !== undefined ? { injectAgentsMd: record.injectAgentsMd } : {}),
     ...(mcpServers !== undefined ? { mcpServers } : {}),
   };

@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { Folder, FolderKanban, Plus } from "lucide-react";
+import { Folder, FolderKanban } from "lucide-react";
 import type {
   AgentSummary,
   ModelPlanMutation,
@@ -7,7 +6,6 @@ import type {
   RoleTeam,
   RoleTeamMutation,
 } from "@lcode/shared";
-import { Button } from "@/components/ui/button.js";
 import {
   Select,
   SelectContent,
@@ -44,15 +42,10 @@ export interface SubagentsProjectConfigViewProps {
   switchingProject?: boolean;
   allProjectTeamCounts: ReadonlyMap<string, number>;
   agents: AgentSummary[];
-  workspaceOnlyAgents: AgentSummary[];
-  pluginWorkspaceGroups: Array<[string, AgentSummary[]]>;
   choices: Choice[];
   navigation: PlanNavigation;
-  renderAgentList: (items: AgentSummary[]) => ReactNode;
-  renderPluginGroupTitle: (pluginId: string, items: AgentSummary[]) => string;
   onMutatePlan: (change: ModelPlanMutation) => Promise<void>;
   onMutateTeam: (params: RoleTeamMutation) => Promise<void>;
-  onAddProjectRole: () => void;
 }
 
 export function SubagentsProjectConfigView({
@@ -63,15 +56,10 @@ export function SubagentsProjectConfigView({
   switchingProject = false,
   allProjectTeamCounts,
   agents,
-  workspaceOnlyAgents,
-  pluginWorkspaceGroups,
   choices,
   navigation,
-  renderAgentList,
-  renderPluginGroupTitle,
   onMutatePlan,
   onMutateTeam,
-  onAddProjectRole,
 }: SubagentsProjectConfigViewProps) {
   const { intl } = useLCodeIntl();
   const plansState = teamData?.plans;
@@ -87,6 +75,8 @@ export function SubagentsProjectConfigView({
         ),
       );
     }
+    const count = teamData?.projectExtraRoles?.[projectKey]?.length;
+    if (count) parts.push(intl.formatMessage({ id: "settings.teams.individualCount" }, { count }));
     const granted = teamData?.projectExclusiveRoles?.[projectKey]?.length;
     if (granted)
       parts.push(intl.formatMessage({ id: "settings.teams.granted" }, { count: granted }));
@@ -126,12 +116,6 @@ export function SubagentsProjectConfigView({
     (agent) =>
       agent.scope !== "workspace" || (!switchingProject && agent.projectPath === activePath),
   );
-  const visibleWorkspaceAgents = switchingProject ? [] : workspaceOnlyAgents;
-  const visiblePluginWorkspaceGroups = switchingProject ? [] : pluginWorkspaceGroups;
-  const workspaceRoleCount =
-    visibleWorkspaceAgents.length +
-    visiblePluginWorkspaceGroups.reduce((total, [, items]) => total + items.length, 0);
-
   return (
     <div className="space-y-5" data-testid="subagents-project-config-view">
       <SettingsSurfaceCard
@@ -216,8 +200,9 @@ export function SubagentsProjectConfigView({
             value={navigation.projectGroup}
             onChange={navigation.setProjectGroup}
           />
-          {navigation.projectGroup === "teams" ? (
+          {navigation.projectGroup !== "exclusive" ? (
             <RoleTeamManager
+              individual={navigation.projectGroup === "individual"}
               exclusiveRoles={teamData.projectExclusiveRoles?.[key]}
               workspacePath={activePath}
               workspaceIdentity={selectedProject.workspaceIdentity}
@@ -228,60 +213,21 @@ export function SubagentsProjectConfigView({
               onChange={onMutateTeam}
             />
           ) : (
-            <>
-              <ProjectExclusiveRoles
-                key={key}
-                teams={teamData.teams}
-                agents={projectAgents}
-                selected={teamData.projectExclusiveRoles?.[key] ?? []}
-                onChange={(roles) =>
-                  onMutateTeam({
-                    type: "exclusive",
-                    expectedRoles: teamData.projectExclusiveRoles?.[key] ?? [],
-                    workspacePath: activePath,
-                    workspaceIdentity: selectedProject.workspaceIdentity,
-                    roles,
-                  })
-                }
-              />
-              <SettingsSurfaceCard
-                testId="subagents-project-roles-card"
-                title={intl.formatMessage({ id: "settings.subagents.projectRoles.title" })}
-                description={intl.formatMessage({
-                  id: "settings.subagents.projectRoles.description",
-                })}
-                badge={
-                  <SettingsStatusBadge tone="neutral">{workspaceRoleCount}</SettingsStatusBadge>
-                }
-                action={
-                  <Button type="button" variant="outline" size="sm" onClick={onAddProjectRole}>
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    <span>{intl.formatMessage({ id: "settings.subagents.createRoleAction" })}</span>
-                  </Button>
-                }
-                contentClassName="space-y-3"
-              >
-                {workspaceRoleCount === 0 ? (
-                  <p className="text-ui-sm text-foreground-subtle">
-                    {intl.formatMessage({ id: "settings.subagents.projectRoles.emptyCompact" })}
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    {visibleWorkspaceAgents.length > 0
-                      ? renderAgentList(visibleWorkspaceAgents)
-                      : null}
-                    {visiblePluginWorkspaceGroups.map(([pluginId, items]) => (
-                      <div key={pluginId} className="space-y-2">
-                        <div className="text-ui-sm font-medium text-foreground-subtle">
-                          {renderPluginGroupTitle(pluginId, items)}
-                        </div>
-                        {renderAgentList(items)}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </SettingsSurfaceCard>
-            </>
+            <ProjectExclusiveRoles
+              key={key}
+              teams={teamData.teams}
+              agents={projectAgents}
+              selected={teamData.projectExclusiveRoles?.[key] ?? []}
+              onChange={(roles) =>
+                onMutateTeam({
+                  type: "exclusive",
+                  expectedRoles: teamData.projectExclusiveRoles?.[key] ?? [],
+                  workspacePath: activePath,
+                  workspaceIdentity: selectedProject.workspaceIdentity,
+                  roles,
+                })
+              }
+            />
           )}
         </>
       ) : null}

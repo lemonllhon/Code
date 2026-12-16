@@ -115,6 +115,11 @@ export function AgentListRow({
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate text-ui-base font-medium text-foreground">{displayName}</span>
+          {agent.isolated && (
+            <SettingsStatusBadge tone="neutral">
+              {intl.formatMessage({ id: "settings.teams.isolated" })}
+            </SettingsStatusBadge>
+          )}
           {overridesBuiltIn ? (
             <SettingsStatusBadge tone="neutral">
               {intl.formatMessage({ id: "settings.subagents.roleTeam.overridesBuiltIn" })}

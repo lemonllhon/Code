@@ -348,6 +348,8 @@ export {
   exclusiveRoleNames,
   defaultRoleTeams,
   normalizeRoleTeamState,
+  isolatedRoleName,
+  roleFileName,
   resolveTeamRoles,
 } from "./role-team-state.js";
 

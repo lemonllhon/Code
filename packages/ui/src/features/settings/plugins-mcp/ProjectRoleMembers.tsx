@@ -10,7 +10,6 @@ export function ProjectRoleMembers({
   basic,
   showExtras,
   restricted,
-  roles,
   extras,
   label,
   onToggle,
@@ -20,7 +19,6 @@ export function ProjectRoleMembers({
   basic: number;
   showExtras: boolean;
   restricted: ReadonlySet<string>;
-  roles?: Pick<ReadonlySet<string>, "has">;
   extras: ReadonlySet<string>;
   label: (name: string) => string;
   onToggle: (name: string) => void;
@@ -32,10 +30,12 @@ export function ProjectRoleMembers({
     <>
       {showExtras && (
         <div className="space-y-2">
-          <div className="text-ui-sm font-medium">{t("extras")}</div>
+          {![...available.keys()].some((name) => !restricted.has(name)) && !extras.size && (
+            <p className="text-ui-sm text-foreground-subtle">{t("noIndividual")}</p>
+          )}
           <div className="flex flex-wrap gap-3">
             {[...new Set([...available.keys(), ...extras])]
-              .filter((name) => !restricted.has(name) && (!roles?.has(name) || extras.has(name)))
+              .filter((name) => !restricted.has(name))
               .map((name) => (
                 <label key={name} className="flex min-w-0 items-center gap-2 text-ui-sm">
                   <Checkbox
@@ -46,6 +46,7 @@ export function ProjectRoleMembers({
                   />
                   <span className="wrap-anywhere">
                     {label(name)}
+                    {available.get(name)?.isolated ? " · " + t("isolated") : ""}
                     {!available.get(name)?.enabled ? t("inactive") : ""}
                   </span>
                 </label>

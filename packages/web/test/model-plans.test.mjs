@@ -287,6 +287,15 @@ test(
               return { text: node.textContent, left, top: top + scrollY, width };
             }),
           );
+        await page.getByTestId("subagents-tab-custom").click();
+        await page.getByRole("button", { name: "New role", exact: true }).first().click();
+        const isolation = page.getByTestId("role-isolated");
+        assert.ok(await isolation.isChecked());
+        await isolation.click();
+        assert.equal(await isolation.isChecked(), false);
+        await isolation.click();
+        await page.keyboard.press("Escape");
+        await isolation.waitFor({ state: "detached" });
         const initialLayout = await tabLayout();
         for (const tab of initialLayout.slice(0, 3)) assert.match(tab.text, /\d+$/u);
         const search = page.getByRole("searchbox").first();
@@ -316,6 +325,22 @@ test(
           ],
         );
 
+        await page.getByTestId("project-groups-individual").click();
+        const standalone = page.getByTestId("extra-role-fixture-agent");
+        assert.equal(await page.getByTestId("extra-role-private-agent").count(), 0);
+        await standalone.click();
+        await page
+          .locator('[data-testid="extra-role-fixture-agent"][data-state="checked"]')
+          .waitFor();
+        await page
+          .getByTestId("effective-roles")
+          .getByText("fixture-agent", { exact: true })
+          .waitFor();
+        await page.getByTestId("project-groups-teams").click();
+        await page
+          .getByTestId("effective-roles")
+          .getByText("fixture-agent", { exact: true })
+          .waitFor();
         // 验证默认工作区已翻译且置顶，其余项目按首字母升序排列
         await projectSelect.click();
         const optionTexts = await page.getByRole("option").allInnerTexts();
@@ -370,6 +395,7 @@ test(
         });
         assert.equal(switchReport.removedCount, 0);
         assert.equal(switchReport.sameNodes, true);
+        await page.getByTestId("project-groups-individual").click();
         const extra = page.getByTestId("extra-role-fixture-agent");
         await extra.click();
         await page
@@ -385,6 +411,7 @@ test(
         assert.equal(await editor.getByTestId("plan-role-user:private-agent").count(), 0);
         await editor.getByRole("button", { name: "Cancel" }).click();
         await page.getByTestId("project-groups-exclusive").click();
+        assert.equal(await page.getByTestId("subagents-project-roles-card").count(), 0);
         await page.getByTestId("exclusive-role-private-agent").click();
         await page
           .locator('[data-testid="exclusive-role-private-agent"][data-state="checked"]')

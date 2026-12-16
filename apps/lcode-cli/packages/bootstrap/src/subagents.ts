@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { migrateUserSubagentMarkdown, migrateSubagentStateFile } from "@lcode/shared/node";
 import {
   parseAgentProfileFromMarkdown,
@@ -19,6 +19,7 @@ import {
 
 import {
   BUILT_IN_SPECIALIST_ROLE_NAMES,
+  isolatedRoleName,
   resolveTeamRoles,
   teamAllowsRole,
 } from "@lcode/shared/specialist-role-presets";
@@ -91,58 +92,70 @@ export async function loadLCodeAgentProfiles(
     { path: join(input.storageRoot, "agents"), source: "user" as const },
     { path: join(input.workingDirectory, ".lcode", "agents"), source: "project" as const },
   ];
+  const files = roots.flatMap((root) =>
+    listMarkdownFiles(root.path).map((filePath) => ({
+      root,
+      filePath,
+      isolated: isolatedRoleName(basename(filePath)),
+    })),
+  );
+  const isolatedNames = files.flatMap((file) => (file.isolated ? [file.isolated] : []));
   const agentState = readAgentState(input.storageRoot);
   const teamRoles = agentState.unavailable
     ? new Set<string>()
-    : resolveTeamRoles(agentState, input.workingDirectory, input.workspaceIdentity);
+    : resolveTeamRoles(agentState, input.workingDirectory, input.workspaceIdentity, isolatedNames);
   const profilesByName = createBuiltInSpecialistProfiles(agentState);
   const reservedNames = new Set<string>(BUILT_IN_SPECIALIST_ROLE_NAMES);
 
-  for (const root of roots) {
-    for (const filePath of listMarkdownFiles(root.path)) {
-      let content: string;
-      try {
-        content = readFileSync(filePath, "utf8");
-      } catch (error) {
-        // 并发删除或 Windows 瞬时文件锁不应中止整个角色加载链路，记录诊断后跳过该文件。
-        const message = error instanceof Error ? error.message : String(error);
-        diagnostics.push({
-          code: "agent_read_failed",
-          message: `Failed to read agent profile: ${message}`,
-          path: filePath,
-        });
-        input.logger?.warn("Failed to read agent profile file", {
-          error: message,
-          module: "bootstrap.subagents",
-          path: filePath,
-        });
+  for (const { root, filePath, isolated } of files) {
+    // 先检查文件名授权，避免未选项目解析隔离提示词或回退到同名内置角色。
+    if (isolated !== undefined) {
+      reservedNames.add(isolated);
+      if (!teamRoles?.has(isolated)) continue;
+    }
+    let content: string;
+    try {
+      content = readFileSync(filePath, "utf8");
+    } catch (error) {
+      // 并发删除或 Windows 瞬时文件锁不应中止整个角色加载链路，记录诊断后跳过该文件。
+      const message = error instanceof Error ? error.message : String(error);
+      diagnostics.push({
+        code: "agent_read_failed",
+        message: `Failed to read agent profile: ${message}`,
+        path: filePath,
+      });
+      input.logger?.warn("Failed to read agent profile file", {
+        error: message,
+        module: "bootstrap.subagents",
+        path: filePath,
+      });
+      continue;
+    }
+    const result = parseAgentProfileFromMarkdown({
+      content,
+      path: filePath,
+      source: root.source,
+    });
+    if (result.diagnostic) {
+      diagnostics.push(result.diagnostic);
+      input.logger?.warn("Agent profile diagnostic", {
+        code: result.diagnostic.code,
+        message: result.diagnostic.message,
+        module: "bootstrap.subagents",
+        path: filePath,
+      });
+    }
+    if (result.profile) {
+      const profile = sanitizeProjectAgentProfile(result.profile);
+      const key = profile.name.trim().toLowerCase();
+      if (isolated !== undefined && isolated !== key) continue;
+      reservedNames.add(key);
+      if (isDisabledUserProfile(profile, agentState.disabledAgentIds)) {
+        // 若用户在设置页显式禁用了同名用户/项目自定义角色，同时移除同名的内置回退项，避免“禁用反而回退内置生效”。
+        profilesByName.delete(key);
         continue;
       }
-      const result = parseAgentProfileFromMarkdown({
-        content,
-        path: filePath,
-        source: root.source,
-      });
-      if (result.diagnostic) {
-        diagnostics.push(result.diagnostic);
-        input.logger?.warn("Agent profile diagnostic", {
-          code: result.diagnostic.code,
-          message: result.diagnostic.message,
-          module: "bootstrap.subagents",
-          path: filePath,
-        });
-      }
-      if (result.profile) {
-        const profile = sanitizeProjectAgentProfile(result.profile);
-        const key = profile.name.trim().toLowerCase();
-        reservedNames.add(key);
-        if (isDisabledUserProfile(profile, agentState.disabledAgentIds)) {
-          // 若用户在设置页显式禁用了同名用户/项目自定义角色，同时移除同名的内置回退项，避免“禁用反而回退内置生效”。
-          profilesByName.delete(key);
-          continue;
-        }
-        profilesByName.set(key, profile);
-      }
+      profilesByName.set(key, profile);
     }
   }
   const profiles = [...profilesByName.values()].filter((profile) =>

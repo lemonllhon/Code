@@ -79,6 +79,7 @@ export interface SubagentFormInitialState {
   name: string;
   description: string;
   color: AgentColor;
+  isolated: boolean;
   injectAgentsMd: boolean;
   inheritAllTools: boolean;
   selectedTools: string[];
@@ -89,13 +90,14 @@ export interface SubagentFormInitialState {
 export function createSubagentFormInitialState(
   initial?: Pick<
     AgentSummary,
-    "name" | "description" | "color" | "tools" | "systemPrompt" | "injectAgentsMd"
+    "name" | "description" | "color" | "tools" | "systemPrompt" | "injectAgentsMd" | "isolated"
   >,
 ): SubagentFormInitialState {
   return {
     name: initial?.name ?? "",
     description: initial?.description ?? "",
     color: initial?.color ?? "yellow",
+    isolated: initial ? initial.isolated === true : true,
     injectAgentsMd: initial?.injectAgentsMd ?? true,
     inheritAllTools: initial?.tools === undefined || initial.tools.length === 0,
     selectedTools: getKnownTools(initial?.tools),

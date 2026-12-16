@@ -22,35 +22,46 @@ function replaceTeams(
     if (retained.length) projectExclusiveRoles[key] = retained;
   }
   const projectRoleTeams = { ...state.projectRoleTeams };
-  const projectExtraRoles = { ...state.projectExtraRoles };
+  const projectExtraRoles: Record<string, string[]> = {};
+  // 转为专属后撤销历史单选，避免解除专属时静默恢复旧授权。
+  for (const [key, names] of Object.entries(state.projectExtraRoles ?? {})) {
+    const retained = names.filter((name) => !restricted.has(name));
+    if (retained.length) projectExtraRoles[key] = retained;
+  }
   // 由普通团队改为专属时，历史团队勾选不能自动授予专属角色。
   const converted = new Set(roleTeams.filter((team) => team.exclusive).map((team) => team.id));
   for (const [key, ids] of Object.entries(projectRoleTeams)) {
     if (!ids.some((id) => converted.has(id))) continue;
     const remaining = ids.filter((id) => !converted.has(id));
     if (remaining.length) projectRoleTeams[key] = remaining;
-    else {
-      delete projectRoleTeams[key];
-      delete projectExtraRoles[key];
-    }
+    else delete projectRoleTeams[key];
   }
   return { ...state, roleTeams, projectRoleTeams, projectExtraRoles, projectExclusiveRoles };
 }
 
 export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation): AgentsStateFile {
   const teams = state.roleTeams;
-  if (params.type === "exclusive") {
+  if (params.type === "exclusive" || params.type === "individual") {
+    const exclusive = params.type === "exclusive";
     const key = params.workspaceIdentity?.trim() || params.workspacePath;
     const allowed = exclusiveRoleNames(teams);
     if (
       !key?.trim() ||
       !Array.isArray(params.roles) ||
-      params.roles.some((name) => !allowed.has(name))
+      params.roles.some(
+        (name) =>
+          typeof name !== "string" ||
+          !name.trim() ||
+          isCoreBuiltInSubagentName(name) ||
+          name !== name.trim().toLowerCase() ||
+          allowed.has(name) !== exclusive,
+      )
     )
-      throw new Error("Invalid exclusive roles");
-    const projectExclusiveRoles = { ...state.projectExclusiveRoles };
+      throw new Error("Invalid project roles");
+    const field = exclusive ? "projectExclusiveRoles" : "projectExtraRoles";
+    const selections = { ...state[field] };
     // 多窗口编辑时，旧清单不得恢复其他窗口刚刚撤销的项目权限。
-    const current = new Set(projectExclusiveRoles[key] ?? []);
+    const current = new Set(selections[key] ?? []);
     const expected = params.expectedRoles;
     if (
       expected !== undefined &&
@@ -58,10 +69,10 @@ export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation)
         new Set(expected).size !== current.size ||
         expected.some((name) => !current.has(name)))
     )
-      throw new Error("Exclusive role conflict");
-    if (params.roles.length) projectExclusiveRoles[key] = [...new Set(params.roles)];
-    else delete projectExclusiveRoles[key];
-    return { ...state, projectExclusiveRoles };
+      throw new Error(exclusive ? "Exclusive role conflict" : "Individual role conflict");
+    if (params.roles.length) selections[key] = [...new Set(params.roles)];
+    else delete selections[key];
+    return { ...state, [field]: selections };
   }
   if (params.type === "select") {
     const key = params.workspaceIdentity?.trim() || params.workspacePath;
@@ -82,7 +93,7 @@ export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation)
       )
     )
       throw new Error("Invalid extra roles");
-    if (!params.teamIds.length || !extras.length) delete projectExtraRoles[key];
+    if (!extras.length) delete projectExtraRoles[key];
     else projectExtraRoles[key] = [...new Set(extras.map((name) => name.trim().toLowerCase()))];
     return { ...state, projectRoleTeams, projectExtraRoles };
   }
@@ -149,12 +160,13 @@ export function projectRoleTeams(
   params: { workspacePath: string; workspaceIdentity?: string; mode: SubagentsListMode },
   discoveredAgents: AgentSummary[],
   plugins: AgentSummary[],
+  isolatedNames: string[],
 ) {
   const key = params.workspaceIdentity?.trim() || params.workspacePath;
   const roles = state.unavailable
     ? new Set<string>()
     : params.mode === "allRuntimeScopes"
-      ? resolveTeamRoles(state, params.workspacePath, params.workspaceIdentity)
+      ? resolveTeamRoles(state, params.workspacePath, params.workspaceIdentity, isolatedNames)
       : undefined;
   // 插件短名必须随限定名一起筛选，不能凭短名加入另一个团队。
   const canonicalNames = new Map(plugins.map((agent) => [agent.path, agent.name]));
@@ -196,7 +208,10 @@ export function renameRoleReferences(
   state.disabledAgentIds = [...disabled].sort();
   if (workspace) {
     const roles = resolveTeamRoles(state, workspace);
-    if (state.projectRoleTeams[workspace]?.length && roles?.has(before)) {
+    if (
+      (state.projectRoleTeams[workspace]?.length || state.projectExtraRoles?.[workspace]?.length) &&
+      roles?.has(before)
+    ) {
       const extras = (state.projectExtraRoles ??= {});
       extras[workspace] = replaceName([...(extras[workspace] ?? []), before]);
     }

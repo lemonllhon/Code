@@ -2,7 +2,7 @@ import { ProjectPlanConfig } from "./ProjectPlanConfig.js";
 import { WorkspacePlanPicker } from "./WorkspacePlanPicker.js";
 import { Layers } from "lucide-react";
 import { resolveModelPlanPolicy, type AgentSummary, type RoleTeam } from "@lcode/shared";
-import { resolveTeamRoles, teamAllowsRole } from "@lcode/shared/specialist-role-presets";
+import { projectRoleSelection } from "../plugins-mcp/projectRoleSelection.js";
 import { Button } from "@/components/ui/button.js";
 import { SettingsSurfaceCard } from "@/features/settings/shell/SettingsPrimitives.js";
 import { usePlanLabels, type Choice, type PlanProps } from "./PlanControls.js";
@@ -39,16 +39,7 @@ export function PlanBinding({
   const t = usePlanLabels();
   const key = workspaceIdentity?.trim() || workspacePath;
   const policy = resolveModelPlanPolicy(state, key);
-  const roles = resolveTeamRoles(
-    {
-      roleTeams: teams,
-      projectExclusiveRoles: { [key]: exclusiveRoles },
-      projectRoleTeams: { [key]: selected },
-      projectExtraRoles: { [key]: extraRoles },
-    },
-    key,
-  );
-  const preview = agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name));
+  const preview = projectRoleSelection(agents, teams, selected, exclusiveRoles, extraRoles, key);
 
   const visibleNames = new Set(preview.map((agent) => agent.name.toLowerCase()));
   if (!workspacePath) return null;

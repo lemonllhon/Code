@@ -95,7 +95,7 @@ export interface RoleTeamState {
 }
 export type RoleTeamMutation =
   | {
-      type: "exclusive";
+      type: "exclusive" | "individual";
       expectedRoles?: string[];
       workspacePath: string;
       workspaceIdentity?: string;
@@ -122,6 +122,7 @@ export interface AgentSummary {
   modelSelectionOverride?: ModelSelection;
   tools?: string[];
   disallowedTools?: string[];
+  isolated?: boolean;
   injectAgentsMd?: boolean;
   skills?: string[];
   permissionMode?: AgentPermissionMode;
@@ -194,6 +195,7 @@ export interface SubAgentConfig {
   modelSelection?: ModelSelection;
   tools?: string[];
   disallowedTools?: string[];
+  isolated?: boolean;
   injectAgentsMd?: boolean;
   skills?: string[];
   permissionMode?: AgentPermissionMode;

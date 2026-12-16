@@ -307,6 +307,10 @@ test("roleExportImportCodec round-trips LCode JSON bundles and Markdown role fil
     }),
   ]);
 
+  const isolatedJson = serializeLCodeRoleBundle([
+    makeAgent({ id: "user:user:isolated_qa", name: "isolated_qa", isolated: true }),
+  ]);
+  assert.equal(parseImportedRoleFile("roles.json", isolatedJson).roles[0]?.isolated, true);
   const parsedJson = parseImportedRoleFile("lcode-roles-user.json", exportedJson);
   assert.equal(parsedJson.error, undefined);
   assert.equal(parsedJson.roles.length, 1);
@@ -325,6 +329,7 @@ test("roleExportImportCodec round-trips LCode JSON bundles and Markdown role fil
     "",
     "先建基线再优化。",
   ].join("\n");
+  assert.equal(parseImportedRoleFile("perf_specialist.isolated.md", md).roles[0]?.isolated, true);
   const parsedMd = parseImportedRoleFile("perf_specialist.md", md);
   assert.equal(parsedMd.error, undefined);
   assert.equal(parsedMd.roles.length, 1);
