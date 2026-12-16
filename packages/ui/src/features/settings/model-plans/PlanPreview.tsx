@@ -1,11 +1,15 @@
-import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Eye } from "lucide-react";
 import { resolvePlanRoleRule, type AgentSummary, type ModelPlanPolicy } from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible.js";
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog.js";
 import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -21,97 +25,92 @@ export function PlanPreview({
   policy,
   agents,
   choices = [],
-  defaultOpen = false,
 }: {
   policy: ModelPlanPolicy;
   agents: AgentSummary[];
   choices?: readonly Choice[];
-  defaultOpen?: boolean;
 }) {
   const t = usePlanLabels();
   const { intl, locale } = useLCodeIntl();
-  const [open, setOpen] = useState(defaultOpen);
   const { plan } = policy;
   if (!agents.length) return null;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="w-full min-w-0">
-      <CollapsibleTrigger asChild>
-        <button
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
           type="button"
+          variant="outline"
+          size="lg"
+          className="w-full gap-2 sm:w-auto"
           data-testid="plan-preview-toggle"
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface/40 px-3 py-2 text-left text-ui-sm font-medium text-foreground transition-colors hover:bg-hover"
         >
-          <span className="flex min-w-0 items-center gap-2">
-            {open ? (
-              <ChevronDown
-                className="size-3.5 shrink-0 text-foreground-subtle"
-                aria-hidden="true"
-              />
-            ) : (
-              <ChevronRight
-                className="size-3.5 shrink-0 text-foreground-subtle"
-                aria-hidden="true"
-              />
-            )}
-            <span className="truncate">{t("preview")}</span>
-            <SettingsStatusBadge tone="neutral">{agents.length}</SettingsStatusBadge>
-          </span>
-          {plan ? (
-            <span className="shrink-0 truncate text-ui-xs font-normal text-foreground-subtle">
-              {plan.name}
-            </span>
-          ) : null}
-        </button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="mt-2 overflow-hidden rounded-lg border border-border/80 bg-surface/25 divide-y divide-border/70">
-          {agents.map((agent) => {
-            const rule = resolvePlanRoleRule(policy, agent.id, agent.modelSelection);
-            const name = resolvePlanAgentDisplayName(agent, agent.id, locale);
-            const fromPlan = Boolean(plan && (plan.roleRules?.[agent.id] || rule.mode !== "fixed"));
-            const source = fromPlan && plan ? plan.name : t("source");
-            let detail: string;
-            if (rule.mode === "fixed") {
-              const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
-              detail = `${t("specific")} · ${info.providerLabel} / ${info.summary}`;
-            } else if (rule.mode === "parent" || !plan) {
-              const reasoning =
-                rule.mode === "parent" && rule.reasoningLevel
-                  ? formatPlanReasoningLabel(intl, rule.reasoningLevel)
-                  : undefined;
-              detail = [t("parent"), reasoning].filter(Boolean).join(" · ");
-            } else {
-              const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
-              detail = `${t("defaultModel")} · ${info.providerLabel} / ${info.summary}`;
-            }
-            return (
-              <div
-                key={agent.id}
-                data-testid={"effective-plan-" + agent.id}
-                className="flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      agent.color ? SUBAGENT_COLOR_CLASS[agent.color] : "bg-foreground-subtlest",
-                    )}
-                  />
-                  <span className="truncate text-ui-sm font-medium text-foreground">{name}</span>
-                  <SettingsStatusBadge tone={fromPlan ? "brand" : "neutral"}>
-                    {source}
-                  </SettingsStatusBadge>
+          <Eye aria-hidden="true" />
+          {t("preview")}
+          <SettingsStatusBadge>{agents.length}</SettingsStatusBadge>
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="flex flex-col overflow-hidden md:max-w-2xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle>{t("preview")}</DialogTitle>
+          <DialogDescription>{t("previewDescription")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <div className="divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/25">
+            {agents.map((agent) => {
+              const rule = resolvePlanRoleRule(policy, agent.id, agent.modelSelection);
+              const name = resolvePlanAgentDisplayName(agent, agent.id, locale);
+              const fromPlan = Boolean(
+                plan && (plan.roleRules?.[agent.id] || rule.mode !== "fixed"),
+              );
+              const source = fromPlan && plan ? plan.name : t("source");
+              let detail: string;
+              if (rule.mode === "fixed") {
+                const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
+                detail = `${t("specific")} · ${info.providerLabel} / ${info.summary}`;
+              } else if (rule.mode === "parent" || !plan) {
+                const reasoning =
+                  rule.mode === "parent" && rule.reasoningLevel
+                    ? formatPlanReasoningLabel(intl, rule.reasoningLevel)
+                    : undefined;
+                detail = [t("parent"), reasoning].filter(Boolean).join(" · ");
+              } else {
+                const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
+                detail = `${t("defaultModel")} · ${info.providerLabel} / ${info.summary}`;
+              }
+              return (
+                <div
+                  key={agent.id}
+                  data-testid={"effective-plan-" + agent.id}
+                  className="flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        agent.color ? SUBAGENT_COLOR_CLASS[agent.color] : "bg-foreground-subtlest",
+                      )}
+                    />
+                    <span className="min-w-0 wrap-anywhere text-ui-sm font-medium text-foreground">
+                      {name}
+                    </span>
+                    <SettingsStatusBadge
+                      className="max-w-1/2 whitespace-normal wrap-anywhere"
+                      tone={fromPlan ? "brand" : "neutral"}
+                    >
+                      {source}
+                    </SettingsStatusBadge>
+                  </div>
+                  <p className="min-w-0 wrap-anywhere text-ui-xs text-foreground-subtle sm:text-right">
+                    {detail}
+                  </p>
                 </div>
-                <p className="min-w-0 break-words text-ui-xs text-foreground-subtle sm:text-right">
-                  {detail}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+              );
+            })}
+          </div>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 }

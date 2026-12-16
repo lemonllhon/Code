@@ -71,13 +71,24 @@ for (const width of [390, 1280]) {
         await back.click();
         assert.match(await project.innerText(), /Follow global · Mobile/u);
         await pickSelectOption(page, project, /^Mobile$/u);
-        await page.getByTestId("plan-preview-toggle").click();
-        await page.getByTestId("effective-plan-architect").getByText(/large/u).waitFor();
-        await page
+        const preview = page.getByTestId("plan-preview-toggle");
+        const dialog = page.getByRole("dialog", { name: "Role model preview" });
+        const selectBox = await project.boundingBox();
+        const previewBox = await preview.boundingBox();
+        assert.equal(previewBox.height, selectBox.height);
+        if (width === 1280) assert.equal(previewBox.y, selectBox.y);
+        else assert.equal(previewBox.width, selectBox.width);
+        await preview.click();
+        await dialog.getByTestId("effective-plan-architect").getByText(/large/u).waitFor();
+        await dialog
           .getByTestId("effective-plan-tester")
           .getByText(/Inherit main session/u)
           .waitFor();
 
+        assert.ok(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        assert.ok(await preview.evaluate((node) => node === document.activeElement));
         await manage.click();
         await page.getByText("Viewing project: p", { exact: true }).waitFor();
         await page.getByText("Current plan", { exact: true }).waitFor();
@@ -100,10 +111,12 @@ for (const width of [390, 1280]) {
 
         await back.click();
         assert.match(await project.innerText(), /Updated/u);
-        await page.getByTestId("plan-preview-toggle").click();
-        const tester = page.getByTestId("effective-plan-tester");
+        await preview.click();
+        const tester = dialog.getByTestId("effective-plan-tester");
         await tester.getByText(/Default model.*large/u).waitFor();
         assert.match(await tester.innerText(), /Updated/u);
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await dialog.waitFor({ state: "detached" });
 
         // 直接在模型方案卡片中一键解除项目引用，验证关闭项目后仍可正常解绑并删除方案
         await manage.click();

@@ -122,9 +122,8 @@ export function PlanBinding({
             ))}
           </SelectContent>
         </Select>
+        <PlanPreview policy={policy} agents={preview} choices={choices} />
       </div>
-
-      <PlanPreview policy={policy} agents={preview} choices={choices} />
 
       {failed ? (
         <SettingsNotice tone="destructive" surface="inset" role="alert">
