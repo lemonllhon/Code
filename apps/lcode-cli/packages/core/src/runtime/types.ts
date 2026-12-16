@@ -119,7 +119,6 @@ import type {
   ExecutionFailoverScope,
   ExecutionFailoverScopeLifetime,
 } from "./methods/model-failover-policy.js";
-// Agent Runtime
 
 export interface AgentRuntimeConfig {
   /** shared-host CUA request routing metadata; desktop is the safe default. */
@@ -212,7 +211,8 @@ export interface AgentRuntimeConfig {
   memory?: MemoryRuntimeConfig;
   /** Default-off prior-session recall; independent from Project Memory. */
   sessionRecall?: { enabled?: boolean };
-  subagentPlanFallback?: import("./helpers/subagent-selection.js").SubagentPlanFallback;
+  subagentPlanFallback?: ModelSelection;
+  onSubagentModelActivated?: (selection: ModelSelection) => Promise<void>;
   /** 历史恢复允许未绑定；只有完整选择才能创建本轮执行 Model。 */
   modelSelection?: ModelSelection;
   titleGeneration?: {

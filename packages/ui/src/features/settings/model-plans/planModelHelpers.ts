@@ -40,6 +40,7 @@ export interface PlanChoice {
 }
 
 export interface LocalSubagentProjectOption {
+  workspaceIdentity?: string;
   key: string;
   workspacePath: string;
   label: string;

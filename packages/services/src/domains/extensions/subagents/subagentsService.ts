@@ -1,5 +1,10 @@
 import { updateModelPlanState } from "./modelPlans.js";
-import { applyRuntimePrecedence, projectRoleTeams, updateRoleTeam } from "./roleTeams.js";
+import {
+  applyRuntimePrecedence,
+  projectRoleTeams,
+  renameRoleReferences,
+  updateRoleTeam,
+} from "./roleTeams.js";
 /* eslint-disable max-lines */
 import { access, lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
@@ -737,13 +742,37 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
         const content = serializeSubagentMarkdown(normalizedConfig);
         const agent = parseSavedAgent(content, filePath, scope, params.workspacePath);
-        // 原子写入避免 CLI 每轮热读观察到截断/半写 Markdown。
-        await atomicWriteText(filePath, content);
-        // enabled 状态按 agent id 存储；重命名会生成新 id，在文件锁保护下迁移旧禁用记录。
-        await migrateDisabledAgentId(params.agentId, agent.id, storageOptions);
-        if (safeOldFilePath) {
-          await rm(safeOldFilePath, { force: true });
-        }
+        if (safeOldFilePath && agent.id !== params.agentId) {
+          // 校验原文件与目标，冲突时不覆盖另一窗口的角色。配置提交失败则撤销本次创建的文件。
+          let created = false;
+          try {
+            await mutateAgentStateFile(async (state) => {
+              const previous = parseSavedAgent(
+                await readFile(safeOldFilePath, "utf8"),
+                safeOldFilePath,
+                scope,
+                params.workspacePath,
+              );
+              if (previous.id !== params.agentId || (await exists(filePath)))
+                throw new Error("Role rename conflict");
+              const changed = renameRoleReferences(
+                state,
+                previous.id,
+                agent,
+                scope === "workspace"
+                  ? params.workspaceIdentity?.trim() || requireWorkspacePath(params.workspacePath)
+                  : undefined,
+              );
+              await atomicWriteText(filePath, content, { createOnly: true });
+              created = true;
+              return changed;
+            }, storageOptions);
+          } catch (error) {
+            if (created) await rm(filePath, { force: true });
+            throw error;
+          }
+        } else await atomicWriteText(filePath, content);
+        if (safeOldFilePath) await rm(safeOldFilePath, { force: true });
         return { agent };
       });
     },
@@ -784,21 +813,6 @@ function assertNotBuiltInName(name: string): void {
   if (isCoreBuiltInSubagentName(name)) {
     throw new Error(`Agent name "${name.trim()}" is reserved by a built-in agent`);
   }
-}
-
-async function migrateDisabledAgentId(
-  previousAgentId: string,
-  nextAgentId: string,
-  options?: SubagentStorageOptions,
-): Promise<void> {
-  if (previousAgentId === nextAgentId) return;
-  await mutateAgentStateFile((state) => {
-    const disabledSet = new Set(state.disabledAgentIds);
-    if (!disabledSet.has(previousAgentId)) return state;
-    disabledSet.delete(previousAgentId);
-    disabledSet.add(nextAgentId);
-    return { ...state, disabledAgentIds: [...disabledSet].sort() };
-  }, options);
 }
 
 function requireWorkspacePath(workspacePath: string | undefined): string {

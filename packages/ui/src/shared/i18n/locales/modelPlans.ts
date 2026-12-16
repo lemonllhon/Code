@@ -1,4 +1,8 @@
 export const modelPlansZhCN: Record<string, string> = {
+  "settings.plans.backLocal": "返回本机设置",
+  "settings.plans.disconnected": "远端工作区已断开，请重新连接后再配置。",
+  "settings.plans.expected": "预计使用 {model}",
+  "settings.plans.counts": "基础角色 {core} · 专业角色 {roles}",
   "settings.plans.auto": "跟随模型方案",
   "settings.plans.resetOptions": "速度不可用，重置参数",
   "settings.plans.title": "模型方案",
@@ -37,8 +41,6 @@ export const modelPlansZhCN: Record<string, string> = {
   "settings.plans.defaultModel": "默认模型",
   "settings.plans.tier.defaultModel.desc": "未单独设置的角色使用此模型，留空继承主会话。",
   "settings.plans.fallback": "备用模型",
-  "settings.plans.tier.fallback.desc":
-    "仅当方案默认模型预检失败或持续限流时，允许安全切换到此模型及其供应商。",
   "settings.plans.model": "模型",
   "settings.plans.reasoningLevel": "推理强度",
   "settings.plans.speed": "速度",
@@ -67,9 +69,29 @@ export const modelPlansZhCN: Record<string, string> = {
   "settings.plans.loading": "正在加载方案…",
   "settings.plans.duplicate": "已有同名方案。",
   "settings.plans.error": "无法读取或保存方案，请刷新后重试。",
+  "settings.plans.legacy": "历史角色设置",
+  "settings.plans.legacyHint":
+    "检测到 {count} 项历史角色设置，可导入新方案。原设置在未绑定方案时继续生效。",
+  "settings.plans.import": "导入历史设置",
+  "settings.plans.importBind": "导入并应用到当前工作区",
+  "settings.plans.saveBind": "保存并应用",
+  "settings.plans.conflict": "方案或绑定已被其他窗口修改。请复制草稿或取消后重新打开。",
+  "settings.plans.impact": "此方案已被 {count} 个工作区引用。保存将同步影响这些工作区。",
+  "settings.plans.privateCopy": "复制并仅应用到当前工作区",
+  "settings.plans.dedicated": "专用备用模型（优先于方案备用）",
+  "settings.plans.extendFallback": "同时用于没有专用备用模型的指定模型角色",
+  "settings.plans.tier.fallback.desc": "预检失败或持续限流时允许安全切换，默认仅用于方案默认模型。",
+  "settings.plans.remote": "远程",
+  "settings.plans.offline": "工作区连接不可用，请重新连接。",
+  "settings.plans.activated": "备用接管",
+  "settings.plans.inheritedRule": "沿用同名角色规则",
 };
 
 export const modelPlansEnUS: Record<string, string> = {
+  "settings.plans.backLocal": "Return to local settings",
+  "settings.plans.disconnected": "Reconnect to the remote workspace to configure it.",
+  "settings.plans.expected": "Expected model · {model}",
+  "settings.plans.counts": "Core roles {core} · Specialist roles {roles}",
   "settings.plans.auto": "Follow model plan",
   "settings.plans.resetOptions": "Speed unavailable, reset options",
   "settings.plans.title": "Model plans",
@@ -111,8 +133,6 @@ export const modelPlansEnUS: Record<string, string> = {
   "settings.plans.tier.defaultModel.desc":
     "Used by roles without a rule. Leave empty to inherit the main session.",
   "settings.plans.fallback": "Fallback model",
-  "settings.plans.tier.fallback.desc":
-    "Only for the plan default. Allow a safe switch to this model and provider if validation fails or rate limits persist.",
   "settings.plans.model": "Model",
   "settings.plans.reasoningLevel": "Reasoning",
   "settings.plans.speed": "Speed",
@@ -142,4 +162,22 @@ export const modelPlansEnUS: Record<string, string> = {
   "settings.plans.loading": "Loading plans…",
   "settings.plans.duplicate": "Plan name already in use.",
   "settings.plans.error": "Could not load or save plans. Refresh and try again.",
+  "settings.plans.legacy": "Legacy role settings",
+  "settings.plans.legacyHint":
+    "Import {count} legacy role settings into a new plan. Original settings still apply without a plan.",
+  "settings.plans.import": "Import legacy settings",
+  "settings.plans.importBind": "Import for this workspace",
+  "settings.plans.saveBind": "Save and apply",
+  "settings.plans.conflict":
+    "Plan or binding changed in another window. Copy this draft or cancel and reopen.",
+  "settings.plans.impact": "Saving affects all {count} workspaces using this plan.",
+  "settings.plans.privateCopy": "Copy for this workspace only",
+  "settings.plans.dedicated": "Dedicated fallback (takes precedence)",
+  "settings.plans.extendFallback": "Include fixed roles without a dedicated fallback",
+  "settings.plans.tier.fallback.desc":
+    "Allow safe switching on validation failure or persistent rate limits. Applies to the default model by default.",
+  "settings.plans.remote": "Remote",
+  "settings.plans.offline": "Workspace disconnected. Reconnect to configure it.",
+  "settings.plans.activated": "Fallback active",
+  "settings.plans.inheritedRule": "Uses a same-name rule",
 };

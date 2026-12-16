@@ -1,5 +1,9 @@
 import { Copy, Folder, Pencil, Trash2, X } from "lucide-react";
-import type { ModelPlan, ModelPlanMutation } from "@lcode/shared";
+import {
+  parseRemoteWorkspaceIdentity,
+  type ModelPlan,
+  type ModelPlanMutation,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   SettingsStatusBadge,
@@ -111,13 +115,16 @@ export function PlanListCard({
                 <button
                   type="button"
                   data-testid={`unbind-project-${plan.id}-${projectPath}`}
-                  onClick={() =>
+                  onClick={() => {
+                    const remote = parseRemoteWorkspaceIdentity(projectPath);
                     void onChange({
                       type: "project",
-                      workspacePath: projectPath,
+                      workspacePath: remote?.workspacePath ?? projectPath,
+                      workspaceIdentity: remote ? projectPath : undefined,
+                      expectedId: plan.id,
                       id: undefined,
-                    })
-                  }
+                    });
+                  }}
                   className="ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 text-ui-xs text-foreground-subtle hover:bg-hover hover:text-foreground"
                 >
                   <X className="size-3" aria-hidden="true" />

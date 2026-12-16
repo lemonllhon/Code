@@ -4,7 +4,13 @@ import { modelSelectionSchema } from "../providers/model-selection.js";
 
 const key = z.string().trim().min(1);
 const roleRuleSchema = z.union([
-  z.object({ mode: z.literal("fixed"), selection: modelSelectionSchema }).strict(),
+  z
+    .object({
+      mode: z.literal("fixed"),
+      selection: modelSelectionSchema,
+      fallback: modelSelectionSchema.optional(),
+    })
+    .strict(),
   z.object({ mode: z.literal("parent"), reasoningLevel: key.optional() }).strict(),
 ]);
 export type ModelPlanRoleRule = z.infer<typeof roleRuleSchema>;
@@ -14,6 +20,8 @@ const planSchema = z
   .object({
     id: key,
     name: key.max(80),
+    revision: z.number().int().nonnegative().optional(),
+    fallbackForFixed: z.boolean().optional(),
     defaultModel: modelSelectionSchema.optional(),
     fallback: modelSelectionSchema.optional(),
     roleRules: z.record(key, roleRuleSchema).optional(),
@@ -54,9 +62,19 @@ export type ModelPlan = z.infer<typeof planSchema>;
 export type ModelPlanState = z.infer<typeof stateSchema>;
 export type ModelPlanPolicy = { plan?: ModelPlan; inherit: ModelPlanState["inherit"] };
 export type ModelPlanMutation =
-  | { type: "save"; plan: Omit<ModelPlan, "id"> & { id?: string } }
+  | {
+      type: "save";
+      plan: Omit<ModelPlan, "id"> & { id?: string };
+      bind?: { workspacePath: string; workspaceIdentity?: string; expectedId?: string };
+    }
   | { type: "delete"; id: string }
-  | { type: "project"; workspacePath: string; workspaceIdentity?: string; id?: string }
+  | {
+      type: "project";
+      workspacePath: string;
+      workspaceIdentity?: string;
+      id?: string;
+      expectedId?: string | null;
+    }
   | { type: "inherit"; agentId: string; enabled: boolean; reasoningLevel?: string };
 
 // 旧方案只在读取时转换一次。按未传任务难度时的实际选择保留角色差异。
@@ -143,6 +161,36 @@ export function resolveModelPlanPolicy(state: ModelPlanState, workspace: string)
   return { plan: state.plans.find((plan) => plan.id === id), inherit: state.inherit };
 }
 
+// 同名角色按目录覆盖顺序回查。插件 ID 不参与短名匹配。
+export function planRuleIds(id: string): string[] {
+  const match = /^user:(workspace|user):(.+)$/.exec(id);
+  if (!match) return [id];
+  const name = match[2]!;
+  return [
+    id,
+    ...(match[1] === "workspace"
+      ? [createAgentStateId({ name, source: "user", scope: "user" })]
+      : []),
+    createAgentStateId({ name, source: "built-in", scope: "built-in" }),
+  ];
+}
+export function findPlanRule(plan: ModelPlan | undefined, id: string) {
+  for (const candidate of planRuleIds(id)) {
+    const rule = plan?.roleRules?.[candidate];
+    if (rule) return rule;
+  }
+}
+export function legacyRoleRules(
+  agents: readonly { id: string; modelSelection?: Selection }[],
+  inherit: ModelPlanState["inherit"],
+) {
+  const rules: Record<string, ModelPlanRoleRule> = {};
+  for (const agent of agents) {
+    if (agent.modelSelection) rules[agent.id] = { mode: "fixed", selection: agent.modelSelection };
+    else if (inherit[agent.id]) rules[agent.id] = { mode: "parent", ...inherit[agent.id] };
+  }
+  return rules;
+}
 /** 设置预览与运行时共用优先级。团队资格由调用方先行判定。 */
 export function resolvePlanRoleRule(
   policy: ModelPlanPolicy,
@@ -150,7 +198,7 @@ export function resolvePlanRoleRule(
   selection?: Selection,
 ): ModelPlanRoleRule | { mode: "default"; selection: Selection } {
   const plan = policy.plan;
-  const rule = plan?.roleRules?.[id];
+  const rule = findPlanRule(plan, id);
   if (rule) return rule;
   if (
     selection &&
@@ -160,6 +208,15 @@ export function resolvePlanRoleRule(
     return { mode: "fixed", selection };
   if (!plan) return { mode: "parent", ...policy.inherit[id] };
   return plan.defaultModel ? { mode: "default", selection: plan.defaultModel } : { mode: "parent" };
+}
+
+export function resolvePlanFallback(
+  plan: ModelPlan | undefined,
+  rule: ReturnType<typeof resolvePlanRoleRule>,
+) {
+  if (rule.mode === "parent") return undefined;
+  if (rule.mode === "default") return plan?.fallback;
+  return rule.fallback ?? (plan?.fallbackForFixed ? plan.fallback : undefined);
 }
 
 // 角色文件随项目加载。只转换本次可见的旧角色，保留其他项目尚未加载的选择。
@@ -173,7 +230,7 @@ export function prepareModelPlanDraft(
   for (const { id, modelSelection } of agents) {
     if (!id.startsWith("user:") || migrated.has(id)) continue;
     migrated.add(id);
-    if (modelSelection) {
+    if (modelSelection && !findPlanRule(draft, id)) {
       draft.roleRules ??= {};
       draft.roleRules[id] ??= { mode: "fixed", selection: modelSelection };
     }

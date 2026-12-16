@@ -40,7 +40,17 @@ export function seedSubagents(host: SeedSubagentsHost, seed: SessionSubagentsSee
         : [],
     ),
   );
-  const running = seed.running.filter((item) => allowed.has(item.childSessionId));
+  // 冷恢复目录校验子会话身份，旧目录缺少模型字段时保留同一实例已重放的选模事实。
+  const replayed = new Map(
+    host.snapshot.subagents?.running.map((item) => [item.childSessionId, item]),
+  );
+  const running = seed.running
+    .filter((item) => allowed.has(item.childSessionId))
+    .map((item) => {
+      const previous = replayed.get(item.childSessionId);
+      if (item.model || !previous?.model || previous.agentId !== item.agentId) return item;
+      return { ...item, model: previous.model };
+    });
   host.snapshot = {
     ...host.snapshot,
     subagents: {
@@ -183,6 +193,7 @@ export function materializeSubagentProjection(
       agentId: row.entityId,
       ...(row.parentToolCallId ? { toolCallId: row.parentToolCallId } : {}),
       subagentType: row.subagentType,
+      ...(row.model ? { model: row.model } : {}),
       title,
       status: waitingChildIds.has(childSessionId)
         ? "waiting"

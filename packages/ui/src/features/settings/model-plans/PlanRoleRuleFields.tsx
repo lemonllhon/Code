@@ -18,12 +18,14 @@ const FOLLOW_PARENT_LEVEL = "__follow_parent__";
 
 export function RuleStrategyControl({
   label,
+  inheritsRule,
   rule,
   choices,
   update,
   testIdPrefix,
 }: {
   label: string;
+  inheritsRule?: boolean;
   rule?: ModelPlanRoleRule;
   choices: Choice[];
   update: (rule?: ModelPlanRoleRule) => void;
@@ -54,7 +56,15 @@ export function RuleStrategyControl({
         <SelectContent position="popper">
           {STRATEGIES.map((mode) => (
             <SelectItem key={mode} value={mode} disabled={mode === "fixed" && !choices.length}>
-              {t(mode === "default" ? "original" : mode === "fixed" ? "specific" : mode)}
+              {t(
+                mode === "default"
+                  ? inheritsRule
+                    ? "inheritedRule"
+                    : "original"
+                  : mode === "fixed"
+                    ? "specific"
+                    : mode,
+              )}
             </SelectItem>
           ))}
         </SelectContent>
@@ -141,14 +151,25 @@ export function RuleLinkedDetails({
           </Select>
         </div>
       ) : (
-        <Tier
-          compact
-          tier="specific"
-          testIdPrefix={`${testIdPrefix}-fixed`}
-          choices={choices}
-          value={rule.selection.modelId ? rule.selection : undefined}
-          update={(selection) => selection && update({ mode: "fixed", selection })}
-        />
+        <div className="space-y-3">
+          <Tier
+            compact
+            tier="specific"
+            testIdPrefix={`${testIdPrefix}-fixed`}
+            choices={choices}
+            value={rule.selection.modelId ? rule.selection : undefined}
+            update={(selection) => selection && update({ ...rule, selection })}
+          />
+          <div className="text-ui-sm">{t("dedicated")}</div>
+          <Tier
+            compact
+            tier="fallback"
+            testIdPrefix={`${testIdPrefix}-backup`}
+            choices={choices}
+            value={rule.fallback}
+            update={(fallback) => update({ ...rule, fallback })}
+          />
+        </div>
       )}
     </div>
   );

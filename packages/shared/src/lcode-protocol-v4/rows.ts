@@ -255,13 +255,13 @@ export const artifactRowSchema = z.object({
 });
 export type ArtifactRow = z.infer<typeof artifactRowSchema>;
 
-// subagent。前提：subagent 镜像事件必须进事件日志。
 export const subagentRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("subagent"),
   parentToolCallId: z.string().optional(),
   waveId: z.string().min(1).optional(),
   subagentType: z.string(),
+  model: z.string().optional(),
   status: z.enum(["running", "success", "failed", "cancelled"]),
   summaryText: z.string(),
   childSessionId: z.string().optional(),

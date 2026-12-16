@@ -102,3 +102,18 @@ test("plugin aliases use canonical rules while same-name user roles stay indepen
     );
   }
 });
+
+test("fixed models explicitly opt into shared or dedicated fallback", () => {
+  const key = "built-in:built-in:explore";
+  const rule = { mode: "fixed" as const, selection: fast };
+  const shared = { ...plan, fallbackForFixed: true, roleRules: { [key]: rule } };
+  assert.deepEqual(
+    resolvePlannedSelection({ ...input, policy: { plan: shared, inherit: {} } }).fallback,
+    fallback,
+  );
+  const dedicated = { ...shared, roleRules: { [key]: { ...rule, fallback: parentSelection } } };
+  assert.deepEqual(
+    resolvePlannedSelection({ ...input, policy: { plan: dedicated, inherit: {} } }).fallback,
+    parentSelection,
+  );
+});

@@ -11,6 +11,7 @@ import {
 } from "@lcode/contracts";
 import type { SubagentRunOptions, WorkspaceId } from "@lcode/contracts";
 import {
+  SessionEventType,
   defaultScheduler,
   PermissionService,
   defaultPermissionConfig,
@@ -379,20 +380,31 @@ export function createDefaultSubagentPort(
               // 配置都指向父 turn 快照；runner 禁止它转后台，provider registry 则由父 turn
               // finally 清理，快照不会成为可恢复的 session 配置。
               modelSelection: cloneModelSelection(childSelection),
-              subagentPlanFallback:
-                !forkSnapshot && fallback
-                  ? {
-                      selection: fallback,
-                      onActivated: (selection) => {
-                        // 接管只更新当前子任务快照，恢复时沿用最终模型，避免改写父会话。
-                        this.runtimeTaskRegistry.update(request.agentId, (task) =>
-                          task.childSessionId === request.sessionId
-                            ? { ...task, modelSelection: cloneModelSelection(selection) }
-                            : task,
-                        );
-                      },
-                    }
-                  : undefined,
+              subagentPlanFallback: forkSnapshot ? undefined : fallback,
+              onSubagentModelActivated: async (selection) => {
+                // 手动切换与备用接管均以提交后的实际模型更新父会话，恢复时沿用该子任务快照。
+                const task = this.runtimeTaskRegistry.get(request.agentId);
+                if (
+                  task?.childSessionId !== request.sessionId ||
+                  task.branchGeneration !== this.branchGeneration
+                )
+                  return;
+                this.runtimeTaskRegistry.update(request.agentId, (current) => ({
+                  ...current,
+                  modelSelection: cloneModelSelection(selection),
+                }));
+                const trace = { ...request.traceContext, sessionId: this.sessionId };
+                const event = this.createEvent(
+                  SessionEventType.SubagentMessage,
+                  {
+                    agentId: request.agentId,
+                    childSessionId: request.sessionId,
+                    activeModel: selection.providerId + "/" + selection.modelId,
+                  },
+                  trace,
+                );
+                await this.appendEvent(event, trace);
+              },
               modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
               // 未继承会退回 full，使父会话隐藏的外部 MCP schema 在 child 再次全部常驻。
               capabilityExposure: this.config.capabilityExposure,

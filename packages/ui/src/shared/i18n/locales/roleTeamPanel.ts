@@ -2,6 +2,8 @@ import { modelPlansEnUS, modelPlansZhCN } from "./modelPlans.js";
 
 export const roleTeamPanelZhCN: Record<string, string> = {
   ...modelPlansZhCN,
+  "settings.teams.extras": "额外启用角色（仅当前工作区）",
+  "settings.teams.counts": "专业角色 {specialists} · 基础角色 {basic} · 共 {total} 个",
   "settings.teams.frontend": "前端开发",
   "settings.teams.backend": "后端开发",
   "settings.teams.design": "产品与设计",
@@ -44,7 +46,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "settings.subagents.projectPicker.history": "历史绑定",
   "settings.subagents.projectPicker.summaryUnconfigured": "未配置",
   "settings.subagents.projectPicker.summaryTeams": "{count} 个团队",
-  "settings.subagents.projectPicker.emptyTitle": "暂无可配置的本地项目",
+  "settings.subagents.projectPicker.emptyTitle": "暂无可配置的项目",
   "settings.subagents.projectPicker.emptyDescription":
     "打开任意本地工作区后，即可在此为每个项目独立选择角色团队与模型方案。",
   "settings.subagents.projectRoles.title": "项目专属角色",
@@ -152,6 +154,8 @@ export const roleTeamPanelZhCN: Record<string, string> = {
 
 export const roleTeamPanelEnUS: Record<string, string> = {
   ...modelPlansEnUS,
+  "settings.teams.extras": "Additional roles for this workspace",
+  "settings.teams.counts": "{specialists} specialists · {basic} core · {total} total",
   "settings.teams.frontend": "Frontend",
   "settings.teams.backend": "Backend",
   "settings.teams.design": "Product and design",
@@ -196,9 +200,9 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "settings.subagents.projectPicker.history": "Bound",
   "settings.subagents.projectPicker.summaryUnconfigured": "Not configured",
   "settings.subagents.projectPicker.summaryTeams": "{count} teams",
-  "settings.subagents.projectPicker.emptyTitle": "No local projects available",
+  "settings.subagents.projectPicker.emptyTitle": "No projects available",
   "settings.subagents.projectPicker.emptyDescription":
-    "Open any local workspace to configure its role teams and model plan here.",
+    "Open a workspace to configure its role teams and model plan here.",
   "settings.subagents.projectRoles.title": "Project-only roles",
   "settings.subagents.projectRoles.description":
     "Stored under .lcode/agents in this workspace. Active only for this project and override built-in/user roles of the same name.",

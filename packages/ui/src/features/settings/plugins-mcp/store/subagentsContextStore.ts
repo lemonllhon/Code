@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { IBroadcastService, ISubagentsService } from "@lcode/services";
 import {
+  resolveModelPlanPolicy,
+  resolvePlanRoleRule,
   getRemoteWorkspaceHostAuthority,
   normalizeAgentProviderToLCodeAgent,
   type AgentSummary,
@@ -15,7 +17,7 @@ interface SubagentsContextSnapshot {
   workspacePath: string;
   workspaceIdentity: string | null;
   provider: LCodeProvider;
-  agents: AgentSummary[];
+  agents: (AgentSummary & { expectedRule?: ReturnType<typeof resolvePlanRoleRule> })[];
   autoRoleDelegation: boolean;
   capability: AgentsCapability | null;
   loading: boolean;
@@ -94,6 +96,18 @@ export function getSubagentsContextKey(
   return `${workspaceIdentity?.trim() || workspacePath}::${normalizeAgentProviderToLCodeAgent(provider)}`;
 }
 
+function projectExpectedModels(
+  agents: AgentSummary[],
+  state: Parameters<typeof resolveModelPlanPolicy>[0],
+  key: string,
+) {
+  const policy = resolveModelPlanPolicy(state, key);
+  return agents.map((agent) => ({
+    ...agent,
+    expectedRule: resolvePlanRoleRule(policy, agent.id, agent.modelSelection),
+  }));
+}
+
 function updateContext(
   state: SubagentsContextStoreState,
   key: string,
@@ -170,7 +184,14 @@ async function loadContext(
         workspacePath: params.workspacePath,
         workspaceIdentity: workspaceIdentity ?? null,
         provider,
-        agents: result.agents,
+        // 这里只投影下一次委派的预计规则。已运行的实例使用会话事件确认的模型。
+        agents: result.modelPlans
+          ? projectExpectedModels(
+              result.agents,
+              result.modelPlans,
+              workspaceIdentity ?? params.workspacePath,
+            )
+          : result.agents,
         autoRoleDelegation: result.autoRoleDelegation !== false,
         capability: result.capability,
         loading: false,

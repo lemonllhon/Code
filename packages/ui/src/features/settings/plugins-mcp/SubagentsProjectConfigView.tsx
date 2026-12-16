@@ -35,6 +35,7 @@ export interface SubagentsProjectConfigViewProps {
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectExtraRoles?: Record<string, string[]>;
     projectRoleTeams?: Record<string, string[]>;
     selected: string[];
   };
@@ -110,13 +111,12 @@ export function SubagentsProjectConfigView({
     );
   }
 
+  const key = selectedProject?.key ?? "";
   const activePath = selectedProject?.workspacePath ?? "";
   // 根因：切换项目时以 teamData.path === activePath 卸载卡片并给子组件绑 path key，造成高度塌陷与重绘闪烁。
   // 修复依据：host 返回的 teamData 已含全部项目的方案绑定与 projectRoleTeams，就地派生目标项目数据并复用组件实例。
   const selectedTeamIds =
-    teamData?.path === activePath
-      ? teamData.selected
-      : (teamData?.projectRoleTeams?.[activePath] ?? []);
+    teamData?.path === activePath ? teamData.selected : (teamData?.projectRoleTeams?.[key] ?? []);
   const projectAgents = agents.filter(
     (agent) =>
       agent.scope !== "workspace" || (!switchingProject && agent.projectPath === activePath),
@@ -194,8 +194,10 @@ export function SubagentsProjectConfigView({
               state={teamData.plans}
               teams={teamData.teams}
               selected={selectedTeamIds}
+              extraRoles={teamData.projectExtraRoles?.[key]}
               agents={projectAgents}
               workspacePath={activePath}
+              workspaceIdentity={selectedProject.workspaceIdentity}
               choices={choices}
               onChange={onMutatePlan}
             />
@@ -203,9 +205,11 @@ export function SubagentsProjectConfigView({
 
           <RoleTeamManager
             workspacePath={activePath}
+            workspaceIdentity={selectedProject.workspaceIdentity}
             agents={projectAgents}
             teams={teamData.teams}
             selected={selectedTeamIds}
+            extraRoles={teamData.projectExtraRoles?.[key]}
             onChange={onMutateTeam}
           />
 

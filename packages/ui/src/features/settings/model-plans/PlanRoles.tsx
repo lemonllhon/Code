@@ -1,6 +1,11 @@
 import { useMemo, useState } from "react";
 import { Filter, Layers2, X } from "lucide-react";
-import type { AgentSummary, ModelPlanRoleRule, RoleTeam } from "@lcode/shared";
+import {
+  planRuleIds,
+  type AgentSummary,
+  type ModelPlanRoleRule,
+  type RoleTeam,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
@@ -157,7 +162,11 @@ export function PlanRoles({
               <Button
                 type="button"
                 size="sm"
-                disabled={batch?.mode === "fixed" && !validChoice(choices, batch.selection)}
+                disabled={
+                  batch?.mode === "fixed" &&
+                  (!validChoice(choices, batch.selection) ||
+                    (!!batch.fallback && !validChoice(choices, batch.fallback)))
+                }
                 onClick={() => {
                   apply(targets, batch);
                   setSelected([]);
@@ -182,6 +191,9 @@ export function PlanRoles({
           const name = resolvePlanAgentDisplayName(agent, id, locale);
           const rule = rules[id];
           const hasCustomRule = Boolean(rule);
+          const inheritsRule = planRuleIds(id)
+            .slice(1)
+            .some((key) => rules[key]);
           return (
             <div key={id} data-testid={"plan-role-" + id} className="space-y-2.5 px-3.5 py-2.5">
               <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -224,6 +236,7 @@ export function PlanRoles({
                 </label>
                 <div className="min-w-0 shrink-0">
                   <RuleStrategyControl
+                    inheritsRule={inheritsRule}
                     label={name}
                     rule={rule}
                     choices={choices}

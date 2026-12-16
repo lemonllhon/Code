@@ -43,8 +43,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js"
 import { RoleTeamManager } from "./RoleTeamManager.js";
 import { ModelPlansPage } from "../model-plans/ModelPlansPage.js";
 import {
-  usePlanNavigation,
-  type PlanNavigation,
+  useHostPlanNavigation,
+  type HostPlanNavigation,
   type PlanSection,
   type SubagentsTopTab,
 } from "../model-plans/usePlanNavigation.js";
@@ -71,7 +71,7 @@ import { cn } from "@/shared/lib/utils.js";
 import { logger } from "@/shared/lib/logger.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
-import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
 import {
@@ -85,9 +85,11 @@ import {
 } from "@/features/settings/plugins-mcp/store/subagentsStore.js";
 import {
   broadcastSubagentsChanged,
+  getSubagentsHostAuthority,
   useSubagentsContextStore,
 } from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
 import { isReadOnlyRoleAgent } from "@/features/conversation/timeline/roleTeamPanelModel.js";
+import { SettingsNotice } from "../shell/SettingsPrimitives.js";
 import { AgentListRow } from "./SubagentListRow.js";
 import {
   PluginScopeMenu,
@@ -122,7 +124,7 @@ const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
 
 interface SubagentsSectionProps {
-  navigation: PlanNavigation;
+  navigation: HostPlanNavigation;
 }
 
 export function SubagentSettings({
@@ -136,13 +138,29 @@ export function SubagentSettings({
   activeWorkspacePath?: string | null;
   activeWorkspaceIdentity?: string;
 }) {
-  const initialScopeKey =
-    activeWorkspacePath && !activeWorkspaceIdentity?.trim() ? activeWorkspacePath : "user";
-  const navigation = usePlanNavigation(section, navigate, initialScopeKey);
+  const initialScopeKey = activeWorkspaceIdentity?.trim() || activeWorkspacePath || "user";
+  const navigation = useHostPlanNavigation(section, navigate, initialScopeKey);
+  const intl = useLCodeIntl().intl;
+  if (navigation.unavailable)
+    return (
+      <SettingsNotice
+        tone="destructive"
+        role="alert"
+        action={
+          <Button onClick={() => navigation.setScopeKey("user")}>
+            {intl.formatMessage({ id: "settings.plans.backLocal" })}
+          </Button>
+        }
+      >
+        {intl.formatMessage({ id: "settings.plans.disconnected" })}
+      </SettingsNotice>
+    );
+  // 切换宿主必须卸载旧目录和编辑草稿，同宿主本地项目切换则保留布局。
+  const hostKey = navigation.remote?.remoteSessionId ?? "local";
   return section === "modelPlans" ? (
-    <ModelPlansPage navigation={navigation} />
+    <ModelPlansPage key={hostKey} navigation={navigation} />
   ) : (
-    <SubagentsSection navigation={navigation} />
+    <SubagentsSection key={hostKey} navigation={navigation} />
   );
 }
 
@@ -673,9 +691,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const plugins = usePluginManagementStore((state) => state.plugins);
   const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  const localHostServices = useBaseWorkspaceServices();
+  const hostServices = navigation.services;
   const { settings } = useSettings();
-  const modelSelectionRead = useModelSelectionServiceView(localHostServices.modelSelectionService);
+  const modelSelectionRead = useModelSelectionServiceView(hostServices.modelSelectionService);
   const modelSelectionView =
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;
   // 非 Ready 生命周期均保留表单中的模型意图；error/unavailable 不能被误判成模型已失效。
@@ -687,7 +705,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       tabs
         .filter(isWorkspaceTab)
         .filter(isPluginScopeWorkspaceConnected)
-        // Subagent Settings 只管理 Local Environment；远程配置浏览/编辑是独立产品能力。
+        // 本地历史和已连接远端分别收集，避免把远端路径作为本地项目。
         .filter((tab) => !tab.remoteTarget && !tab.remoteSessionId && !tab.workspaceIdentity)
         .filter((tab) => {
           const key = getPluginWorkspaceKey(tab);
@@ -702,6 +720,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectExtraRoles?: Record<string, string[]>;
     projectRoleTeams?: Record<string, string[]>;
     selected: string[];
   }>();
@@ -732,27 +751,45 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const formDirtyRef = useRef(false);
-  const localProjects = useMemo(() => {
+  const projects = useMemo(() => {
     const boundPaths = [
       ...Object.keys(teamData?.plans?.projects ?? {}),
       ...Object.keys(teamData?.projectRoleTeams ?? {}),
     ];
-    return collectLocalSubagentProjects({
+    const local = collectLocalSubagentProjects({
       workspaceTabs,
       settings,
-      boundPaths,
+      boundPaths: navigation.identity ? [] : boundPaths,
       defaultWorkspaceLabel: intl.formatMessage({
         id: "settings.subagents.projectPicker.defaultWorkspace",
       }),
     });
-  }, [intl, settings, teamData?.plans?.projects, teamData?.projectRoleTeams, workspaceTabs]);
+    const remoteOptions = navigation.remotes.map((tab) => ({
+      key: tab.workspaceIdentity!.trim(),
+      workspaceIdentity: tab.workspaceIdentity!.trim(),
+      workspacePath: tab.workspacePath,
+      label: tab.label + " · " + getSubagentsHostAuthority(tab.workspaceIdentity),
+      opened: true,
+      isDefaultWorkspace: false,
+      fromHistory: false,
+    }));
+    return [...local, ...new Map(remoteOptions.map((option) => [option.key, option])).values()];
+  }, [
+    navigation.remotes,
+    navigation.identity,
+    intl,
+    settings,
+    teamData?.plans?.projects,
+    teamData?.projectRoleTeams,
+    workspaceTabs,
+  ]);
   const hasLoadedCatalog = teamData !== undefined;
   const selectedProject = useMemo(() => {
     if (activeTopTab !== "projects") return undefined;
     const candidateKey = selectedScopeKey !== "user" ? selectedScopeKey : lastProjectKey;
-    return localProjects.find((project) => project.key === candidateKey) ?? localProjects[0];
-  }, [activeTopTab, lastProjectKey, localProjects, selectedScopeKey]);
-  // 根因：从模型方案页返回时，历史绑定项目尚未在首帧进入 localProjects，提前回退会覆盖保留的 selectedScopeKey。
+    return projects.find((project) => project.key === candidateKey) ?? projects[0];
+  }, [activeTopTab, lastProjectKey, projects, selectedScopeKey]);
+  // 根因：从模型方案页返回时，历史绑定项目尚未在首帧进入 projects，提前回退会覆盖保留的 selectedScopeKey。
   // 修复依据：在首轮目录加载完成前保留导航传入的 selectedScopeKey 用于请求，加载后再对真正失效的项目回退。
   useEffect(() => {
     if (activeTopTab === "projects") {
@@ -774,13 +811,14 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     setSelectedScopeKey,
   ]);
   const targetWorkspacePath =
-    activeTopTab === "projects"
+    navigation.remote?.workspacePath ??
+    (activeTopTab === "projects"
       ? !hasLoadedCatalog && selectedScopeKey !== "user"
         ? selectedScopeKey
         : (selectedProject?.workspacePath ?? "")
-      : "";
-  const targetWorkspaceIdentity = undefined;
-  const { broadcastService, pluginManagementService, subagentsService } = localHostServices;
+      : "");
+  const targetWorkspaceIdentity = navigation.identity;
+  const { broadcastService, pluginManagementService, subagentsService } = hostServices;
   const activeScope = activeTopTab === "projects" && targetWorkspacePath ? "workspace" : "user";
   const latestRequestIdRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
@@ -829,6 +867,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
                 plans: result.modelPlans,
                 teams: result.roleTeams,
                 projectRoleTeams: result.projectRoleTeams,
+                projectExtraRoles: result.projectExtraRoles,
                 selected: result.selectedTeamIds ?? [],
               }
             : undefined,
@@ -864,7 +903,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   // 修复依据：仅首次冷加载展示阻塞加载态，后续切换保持现有 DOM 并就地静默刷新。
   useEffect(() => {
     void loadAgents(!hasLoadedOnceRef.current);
-  }, [loadAgents]);
+  }, [loadAgents, navigation.refreshVersion]);
 
   useEffect(() => {
     if (!pluginInventoryWorkspacePath) return;
@@ -908,7 +947,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           useSubagentsContextStore
             .getState()
             .refreshHostBuckets(subagentsService, targetWorkspaceIdentity),
-          legacyStore.workspacePath && legacyStore.workspaceIdentity === null
+          !targetWorkspaceIdentity &&
+          legacyStore.workspacePath &&
+          legacyStore.workspaceIdentity === null
             ? legacyStore.refresh(subagentsService)
             : Promise.resolve(),
         ]);
@@ -941,7 +982,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
           });
         } else {
           // 创建/自定义内置副本按弹框独立草稿作用域落盘，不污染外层页面的作用域选择。
-          const draftProject = localProjects.find((project) => project.key === draftScopeKey);
+          const draftProject = projects.find((project) => project.key === draftScopeKey);
           const createScope = draftProject ? "workspace" : "user";
           await subagentsService.createAgent({
             config,
@@ -976,7 +1017,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     [
       draftScopeKey,
       editingAgent,
-      localProjects,
+      projects,
       refresh,
       refreshMentionStore,
       selectedScopeKey,
@@ -1078,12 +1119,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         return;
       }
       formDirtyRef.current = false;
-      setDraftScopeKey(selectedScopeKey);
+      setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
       setCustomizingTemplate(null);
       setEditingAgent(agent);
       setShowForm(false);
     },
-    [selectedScopeKey],
+    [activeScope, selectedScopeKey],
   );
 
   const canManageUserAgents =
@@ -1095,12 +1136,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     (agent: AgentSummary) => {
       if (!canManageUserAgents) return;
       formDirtyRef.current = false;
-      setDraftScopeKey(selectedScopeKey);
+      setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
       setEditingAgent(null);
       setCustomizingTemplate(agent);
       setShowForm(true);
     },
-    [canManageUserAgents, selectedScopeKey],
+    [activeScope, canManageUserAgents, selectedScopeKey],
   );
 
   const handleAddNew = useCallback(() => {
@@ -1108,11 +1149,11 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       return;
     }
     formDirtyRef.current = false;
-    setDraftScopeKey(selectedScopeKey);
+    setDraftScopeKey(activeScope === "user" ? "user" : selectedScopeKey);
     setEditingAgent(null);
     setCustomizingTemplate(null);
     setShowForm(true);
-  }, [canManageUserAgents, selectedScopeKey]);
+  }, [activeScope, canManageUserAgents, selectedScopeKey]);
 
   const handleCancelForm = useCallback(() => {
     formDirtyRef.current = false;
@@ -1218,7 +1259,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     filteredAgentCount + (query.trim() && activeScope === "user" ? matchingWorkflowRoleCount : 0);
   const existingCustomNamesForModal = useMemo(() => {
     const names = new Set<string>();
-    const draftProject = localProjects.find((project) => project.key === draftScopeKey);
+    const draftProject = projects.find((project) => project.key === draftScopeKey);
     const targetScope = currentEditingAgent
       ? currentEditingAgent.scope
       : draftProject
@@ -1230,7 +1271,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       names.add(agent.name.trim().toLowerCase());
     }
     return names;
-  }, [agents, currentEditingAgent, draftScopeKey, localProjects]);
+  }, [agents, currentEditingAgent, draftScopeKey, projects]);
   const isFormDialogOpen = canManageUserAgents && (showForm || currentEditingAgent !== null);
   const dialogTitleId = currentEditingAgent
     ? "settings.subagents.editRoleTitle"
@@ -1312,7 +1353,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     setSubagentsTab(nextTab);
     if (nextTab === "projects") {
       setQuery("");
-      const nextProjectKey = lastProjectKey || localProjects[0]?.key || "user";
+      const nextProjectKey = lastProjectKey || projects[0]?.key || "user";
       setSelectedScopeKey(nextProjectKey);
     } else {
       if (selectedScopeKey !== "user") {
@@ -1367,7 +1408,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
             {
               value: "projects",
               label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
-              count: localProjects.length,
+              count: projects.length,
               testId: "subagents-top-tab-projects",
             },
           ]}
@@ -1415,7 +1456,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : activeTopTab === "projects" ? (
         <SubagentsProjectConfigView
-          projects={localProjects}
+          projects={projects}
           selectedProject={selectedProject}
           onSelectProject={handleSelectProject}
           teamData={teamData}
@@ -1548,10 +1589,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
               saving={saving}
               onSave={handleSave}
               scopeKey={draftScopeKey}
-              workspaceOptions={localProjects.map((project) => ({
-                key: project.key,
-                label: project.label,
-              }))}
+              workspaceOptions={projects
+                .filter((project) => project.workspaceIdentity === targetWorkspaceIdentity)
+                .map((project) => ({
+                  key: project.key,
+                  label: project.label,
+                }))}
               onScopeKeyChange={setDraftScopeKey}
             />
           ) : null}

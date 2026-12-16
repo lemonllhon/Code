@@ -13,7 +13,7 @@ function makeSpawnEvent(overrides: {
   resumed?: boolean;
 }): SessionEvent {
   return {
-    eventId: `evt_${overrides.sequenceNumber}`,
+    id: `evt_${overrides.sequenceNumber}`,
     sessionId: "sess_parent" as SessionId,
     sequenceNumber: overrides.sequenceNumber,
     timestamp: new Date(1_700_000_000_000 + overrides.sequenceNumber * 1000),
@@ -22,6 +22,7 @@ function makeSpawnEvent(overrides: {
       agentId: overrides.agentId,
       agentType: "Explore",
       childSessionId: overrides.childSessionId,
+      ...(overrides.waveId ? { model: "provider/primary" } : {}),
       description: `Task ${overrides.agentId}`,
       parentToolCallId: overrides.parentToolCallId,
       ...(overrides.waveId ? { waveId: overrides.waveId } : {}),
@@ -64,6 +65,13 @@ test("ProductProjection preserves waveId on SubagentRow across live stream and c
     }),
   ];
 
+  events.push({
+    ...events[3]!,
+    sequenceNumber: 5,
+    id: "evt_5" as SessionEvent["id"],
+    type: SessionEventType.SubagentMessage,
+    payload: { agentId: "agent_2", childSessionId: "sess_child_2", activeModel: "provider/backup" },
+  });
   // desktop-continuous: 逐条实时喂入
   const live = new ProductProjection("sess_parent", "epoch_1");
   for (const event of events) live.applyEvent(event);
@@ -73,11 +81,19 @@ test("ProductProjection preserves waveId on SubagentRow across live stream and c
   replayed.beginHydrationReplay();
   for (const event of events) replayed.applyHydrationEvent(event);
   replayed.completeHydrationReplay();
+  const manifest = replayed.getSnapshot().subagents!;
+  replayed.seedSubagents({
+    ...manifest,
+    running: manifest.running.map(({ model: _model, ...item }) => item),
+  });
 
   for (const [label, projection] of [
     ["live", live],
     ["replayed", replayed],
   ] as const) {
+    const running = projection.getSnapshot().subagents?.running;
+    assert.equal(running?.find((item) => item.agentId === "agent_2")?.model, "provider/backup");
+    assert.equal(running?.find((item) => item.agentId === "agent_legacy")?.model, undefined);
     const subagents = projection
       .getSnapshot()
       .rows.window.filter((row): row is SubagentRow => row.kind === "subagent");

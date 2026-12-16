@@ -371,6 +371,7 @@ export type BackgroundWorkSummary = z.infer<typeof backgroundWorkSummarySchema>;
 // subagent 运行态属于 conversation 权威投影，而不是 renderer 查询缓存。
 // ended 详情保持 cursor query；snapshot 只携带目录总数，避免运行中并发数量依赖查询时序。
 export const runningSubagentSummarySchema = z.object({
+  model: z.string().optional(),
   childSessionId: z.string(),
   agentId: z.string().optional(),
   toolCallId: z.string().optional(),

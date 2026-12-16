@@ -66,6 +66,7 @@ export function onSubagentSpawned(
   if (existing) host.subagentRowIdByAgentId.set(agentId, existing.rowId);
   const childSessionId = stringPayload(payload, "childSessionId");
   const parentToolCallId = stringPayload(payload, "parentToolCallId");
+  const model = stringPayload(payload, "model");
   const waveId = stringPayload(payload, "waveId");
   const resumedBackgroundWork = resumedSubagentBackgroundWorkDelta(
     host,
@@ -76,6 +77,7 @@ export function onSubagentSpawned(
   );
   if (
     existing?.status === "running" &&
+    (!model || existing.model === model) &&
     (!childSessionId || childSessionId === existing.childSessionId) &&
     (!parentToolCallId || parentToolCallId === existing.parentToolCallId) &&
     (!waveId || waveId === existing.waveId) &&
@@ -86,6 +88,7 @@ export function onSubagentSpawned(
   if (existing) {
     const row: SubagentRow = {
       ...existing,
+      model,
       status: "running",
       summaryText:
         stringPayload(payload, "description") ??
@@ -106,6 +109,7 @@ export function onSubagentSpawned(
   const row: SubagentRow = {
     ...rowBase(host, event, turnIdOf(host, event), agentId),
     kind: "subagent",
+    ...(model ? { model } : {}),
     ...(stringPayload(payload, "parentToolCallId")
       ? { parentToolCallId: stringPayload(payload, "parentToolCallId") }
       : {}),
@@ -185,6 +189,18 @@ export function onSubagentMessage(
 ): ConversationDelta[] {
   const payload = event.payload as Record<string, unknown>;
   const row = findSubagentRow(host, subagentAgentId(payload, event));
+  // 接管通知只更新对应运行中的子任务，避免迟到事件复活已结束任务。
+  const model = stringPayload(payload, "activeModel");
+  if (model) {
+    if (
+      !row?.childSessionId ||
+      row.childSessionId !== payload.childSessionId ||
+      row.status !== "running" ||
+      row.model === model
+    )
+      return [];
+    return [{ op: "row.upserted", row: { ...row, model } }];
+  }
   const append =
     stringPayload(payload, "summaryText") ??
     stringPayload(payload, "text") ??

@@ -24,7 +24,7 @@ test("shared plans respect project identity and references", () => {
     workspaceIdentity: "remote",
     id,
   });
-  state = updateModelPlanState(state, { type: "save", plan: { ...plan, id, name: "New" } });
+  state = updateModelPlanState(state, { type: "save", plan: { ...state.plans[0]!, name: "New" } });
   assert.equal(resolveModelPlanPolicy(state, "p").plan, undefined);
   assert.equal(resolveModelPlanPolicy(state, "remote").plan?.name, "New");
   assert.throws(() => updateModelPlanState(state, { type: "delete", id }));
@@ -154,4 +154,32 @@ test("legacy profile selections become editable and clearing them restores the d
   assert.throws(() =>
     normalizeModelPlanState({ ...state, plans: [{ id: "x", name: "Bad", fallback: model }] }),
   );
+});
+
+test("same-name rules, stale edits and private copies", () => {
+  const role = "built-in:built-in:tester";
+  const first = updateModelPlanState(normalizeModelPlanState(undefined), {
+    type: "save",
+    plan: { ...plan, roleRules: { [role]: { mode: "fixed", selection: model } } },
+  });
+  const saved = first.plans[0]!;
+  assert.equal(
+    resolvePlanRoleRule({ plan: saved, inherit: {} }, "user:workspace:tester").mode,
+    "fixed",
+  );
+  const edited = updateModelPlanState(first, { type: "save", plan: { ...saved, name: "Updated" } });
+  assert.throws(() => updateModelPlanState(edited, { type: "save", plan: saved }), /conflict/);
+  const copy = updateModelPlanState(edited, {
+    type: "save",
+    plan: { ...saved, id: undefined, name: "Copy" },
+    bind: { workspacePath: "a", workspaceIdentity: "host" },
+  });
+  assert.equal(copy.projects.host, copy.plans[1]?.id);
+  assert.equal(copy.projects.a, undefined);
+  assert.throws(
+    () =>
+      updateModelPlanState(copy, { type: "project", workspacePath: "host", expectedId: saved.id }),
+    /conflict/,
+  );
+  assert.equal(copy.projects.host, copy.plans[1]?.id);
 });

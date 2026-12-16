@@ -1,4 +1,9 @@
-import { resolvePlanRoleRule, createAgentStateId, type ModelPlanPolicy } from "@lcode/shared";
+import {
+  resolvePlanFallback,
+  resolvePlanRoleRule,
+  createAgentStateId,
+  type ModelPlanPolicy,
+} from "@lcode/shared";
 import type { AgentProfile } from "../../subagent/profile.js";
 import { createCoreError, CoreErrorType, type ModelSelection } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
@@ -90,8 +95,7 @@ export function resolvePlannedSelection(
     });
   const plan = policy.plan;
   const rule = resolvePlanRoleRule(policy, id, profile.modelSelection);
-  if (rule.mode === "fixed")
-    return resolveSubagentSelection({ ...input, profileSelection: rule.selection });
+
   if (rule.mode === "parent") {
     const reasoningLevel = rule.reasoningLevel;
     const profileSelection =
@@ -100,24 +104,19 @@ export function resolvePlannedSelection(
         : undefined;
     return resolveSubagentSelection({ ...input, profileSelection });
   }
-  if (!plan) return resolveSubagentSelection(input);
+  const fallback = resolvePlanFallback(plan, rule);
   const primary = rule.selection;
   const result = input.resolveSelection?.(
     cloneModelSelection(primary),
     parentSelection ?? undefined,
   );
-  if (plan.fallback && result && (result.selectionIssue || !result.effectiveSelection)) {
-    return resolveSubagentSelection({ ...input, profileSelection: plan.fallback });
+  if (fallback && result && (result.selectionIssue || !result.effectiveSelection)) {
+    return resolveSubagentSelection({ ...input, profileSelection: fallback });
   }
   const selection = resolveSubagentSelection({
     ...input,
     profileSelection: primary,
     resolveSelection: result ? () => result : undefined,
   });
-  return { ...selection, fallback: plan.fallback };
-}
-
-export interface SubagentPlanFallback {
-  selection: ModelSelection;
-  onActivated: (selection: ModelSelection) => void;
+  return { ...selection, fallback };
 }

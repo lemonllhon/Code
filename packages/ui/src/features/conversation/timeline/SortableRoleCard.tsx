@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { AgentSummary } from "@lcode/shared";
+import type { AgentSummary, resolvePlanRoleRule } from "@lcode/shared";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -13,7 +13,7 @@ import {
 } from "./roleTeamPanelModel.js";
 
 export interface SortableRoleCardProps {
-  agent: AgentSummary;
+  agent: AgentSummary & { expectedRule?: ReturnType<typeof resolvePlanRoleRule> };
   activeCount: number;
   locale: string;
   canMention: boolean;
@@ -46,6 +46,24 @@ export function SortableRoleCard({
   const hint = intl.formatMessage({
     id: dragDisabled ? "chat.statusPanel.roleDragPausedHint" : "chat.statusPanel.roleDragHint",
   });
+  const rule = agent.expectedRule;
+  const expected =
+    rule?.mode === "parent"
+      ? [intl.formatMessage({ id: "settings.plans.parent" }), rule.reasoningLevel]
+          .filter(Boolean)
+          .join(" · ")
+      : rule
+        ? [
+            rule.selection.providerId + "/" + rule.selection.modelId,
+            rule.selection.options?.reasoningLevel,
+            rule.selection.options?.speed,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
+  const modelHint = expected
+    ? intl.formatMessage({ id: "settings.plans.expected" }, { model: expected })
+    : "";
   const tooltipText = description
     ? intl.formatMessage(
         { id: "chat.statusPanel.roleTooltipWithDescription" },
@@ -72,12 +90,13 @@ export function SortableRoleCard({
       style={style}
       className={cn("min-w-0", isDragging && "relative z-10 opacity-90")}
     >
-      <ControlHintTooltip title={tooltipText} side="left">
+      <ControlHintTooltip title={[tooltipText, modelHint].filter(Boolean).join(" · ")} side="left">
         <button
           type="button"
           disabled={!canMention}
           data-testid={`status-panel-role-${agent.name}`}
           data-role-active={String(isActive)}
+          aria-description={modelHint || undefined}
           aria-label={intl.formatMessage(
             { id: "chat.statusPanel.mentionRoleAria" },
             { name: agent.name },

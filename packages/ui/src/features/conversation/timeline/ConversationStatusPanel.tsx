@@ -1276,6 +1276,14 @@ function SubagentStatusSection({
                         {resolveRoleDisplayLabel(subagent.subagentType, locale)}
                       </span>
                     </span>
+                    {subagent.model && (
+                      <span
+                        className="truncate text-ui-xs text-foreground-subtle"
+                        title={subagent.model}
+                      >
+                        {subagent.model}
+                      </span>
+                    )}
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
                       <span
                         data-testid="running-subagent-elapsed"
@@ -1303,6 +1311,7 @@ function SubagentStatusSection({
                   <BotIcon className="size-3.5 shrink-0 text-foreground-subtle" />
                   <span className="min-w-0 flex-1 truncate text-ui-base leading-5 text-foreground">
                     {subagent.title}
+                    {subagent.model ? " · " + subagent.model : ""}
                   </span>
                   <span
                     data-testid="running-subagent-elapsed"

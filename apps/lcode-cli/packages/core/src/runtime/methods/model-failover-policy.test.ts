@@ -847,17 +847,20 @@ test("each scoped child applies the active target model at its own safe boundary
     }) as unknown as AgentRuntimeInternal;
   const stateOne = createLoopState(modelA);
   const stateTwo = createLoopState(modelA);
+  const firstRuntime = createChildRuntime(childOne);
+  const confirmed: unknown[] = [];
+  firstRuntime.config.onSubagentModelActivated = async (selection) => {
+    confirmed.push(selection);
+  };
 
-  assert.equal(
-    await activateExecutionFailoverAtSafeBoundary(createChildRuntime(childOne), stateOne),
-    "activated",
-  );
+  assert.equal(await activateExecutionFailoverAtSafeBoundary(firstRuntime, stateOne), "activated");
   assert.equal(
     await activateExecutionFailoverAtSafeBoundary(createChildRuntime(childTwo), stateTwo),
     "activated",
   );
   assertSameModelSelection(stateOne.model, modelB);
   assertSameModelSelection(stateTwo.model, modelB);
+  assert.deepEqual(confirmed, [selectionB]);
 });
 
 test("an active foreground target is reapplied to later turns without a duplicate transition", async () => {

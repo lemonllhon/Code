@@ -24,6 +24,15 @@ function stringArray(value: unknown): value is string[] {
 
 export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamState {
   const teams = raw.roleTeams ?? defaultRoleTeams();
+  const extras = raw.projectExtraRoles;
+  if (
+    extras !== undefined &&
+    (!extras ||
+      typeof extras !== "object" ||
+      Array.isArray(extras) ||
+      !Object.values(extras).every(stringArray))
+  )
+    throw new Error("Invalid extra roles");
   const projects = raw.projectRoleTeams ?? {};
   if (
     !Array.isArray(teams) ||
@@ -40,7 +49,11 @@ export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamSt
   ) {
     throw new Error("Invalid role team configuration");
   }
-  return { roleTeams: teams, projectRoleTeams: Object.fromEntries(Object.entries(projects)) };
+  return {
+    ...(extras ? { projectExtraRoles: Object.fromEntries(Object.entries(extras)) } : {}),
+    roleTeams: teams,
+    projectRoleTeams: Object.fromEntries(Object.entries(projects)),
+  };
 }
 
 export function resolveTeamRoles(
@@ -53,9 +66,11 @@ export function resolveTeamRoles(
   if (!ids?.length) return undefined;
   // 删除团队后保留引用：空并集仍是限制，避免意外恢复全局权限。
   const selected = new Set(ids);
-  return new Set(
+  const members = new Set(
     state.roleTeams
       .filter((team) => selected.has(team.id))
       .flatMap((team) => team.roles.map((role) => role.trim().toLowerCase())),
   );
+  for (const name of state.projectExtraRoles?.[key] ?? []) members.add(name.trim().toLowerCase());
+  return members;
 }

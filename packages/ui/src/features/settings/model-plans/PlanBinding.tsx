@@ -16,6 +16,8 @@ export function PlanBinding({
   navigation,
   teams = [],
   selected = [],
+  extraRoles = [],
+  workspaceIdentity,
   choices = [],
 }: PlanProps & {
   navigation: PlanNavigation;
@@ -23,13 +25,20 @@ export function PlanBinding({
   agents: AgentSummary[];
   teams?: RoleTeam[];
   selected?: string[];
+  extraRoles?: string[];
+  workspaceIdentity?: string;
   choices?: readonly Choice[];
 }) {
   const t = usePlanLabels();
-  const policy = resolveModelPlanPolicy(state, workspacePath);
+  const key = workspaceIdentity?.trim() || workspacePath;
+  const policy = resolveModelPlanPolicy(state, key);
   const roles = resolveTeamRoles(
-    { roleTeams: teams, projectRoleTeams: { [workspacePath]: selected } },
-    workspacePath,
+    {
+      roleTeams: teams,
+      projectRoleTeams: { [key]: selected },
+      projectExtraRoles: { [key]: extraRoles },
+    },
+    key,
   );
   const preview = agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name));
 
@@ -49,7 +58,8 @@ export function PlanBinding({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
         <WorkspacePlanPicker
-          key={workspacePath}
+          key={key}
+          workspaceIdentity={workspaceIdentity}
           workspacePath={workspacePath}
           state={state}
           onChange={onChange}

@@ -104,6 +104,8 @@ for (const width of [390, 1280]) {
         assert.ok(await remove.isDisabled());
 
         await button("Edit").click();
+        await page.getByTestId("plan-copy-bind").waitFor();
+        await page.getByTestId("plan-fallback-fixed").waitFor();
         assert.match(await page.getByTestId("plan-tier-defaultModel-model").innerText(), /large/u);
         await page.getByLabel("Plan name").fill("Updated");
         await pickSelectOption(
@@ -137,7 +139,13 @@ for (const width of [390, 1280]) {
         await picker.getByRole("radio", { name: "No plan" }).click();
         await picker.getByRole("button", { name: "Apply" }).click();
         await picker.waitFor({ state: "detached" });
-        await remove.click();
+        await button("Edit").click();
+        await page.getByTestId("plan-copy-bind").click();
+        await page.getByLabel("Plan name").fill("Private");
+        await button("Save and apply").click();
+        await page.getByTestId("context-plan-select").getByText("Private").waitFor();
+        await page.getByTestId("unbind-project-copy-p").click();
+        await remove.first().click();
         await button("Confirm deletion").click();
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -205,10 +213,21 @@ test(
       // 选用「指定模型」时联动展开详情区并显式标注 Model / Reasoning / Speed
       const testerDetails = page.getByTestId("plan-role-tester-details");
       await testerDetails.waitFor({ state: "visible" });
-      await testerDetails.getByText("Model", { exact: true }).waitFor();
+      await testerDetails
+        .getByTestId("plan-role-tester-fixed")
+        .getByText("Model", { exact: true })
+        .waitFor();
       await pickModelOption(page, page.getByTestId("plan-role-tester-fixed-model"), "large", 390);
-      await testerDetails.getByText("Reasoning", { exact: true }).waitFor();
-      await testerDetails.getByText("Speed", { exact: true }).waitFor();
+      await testerDetails
+        .getByTestId("plan-role-tester-fixed")
+        .getByText("Reasoning", { exact: true })
+        .waitFor();
+      await testerDetails
+        .getByTestId("plan-role-tester-fixed")
+        .getByText("Speed", { exact: true })
+        .waitFor();
+      await testerDetails.getByTestId("plan-role-tester-backup-model").waitFor();
+      await pickModelOption(page, page.getByTestId("plan-role-tester-backup-model"), "small", 390);
       await pickSelectOption(page, page.getByTestId("plan-role-tester-fixed-reasoning"), "Low");
       await pickSelectOption(page, page.getByTestId("plan-role-tester-fixed-speed"), "Fast");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -217,6 +236,7 @@ test(
       await button("Copy plan").click();
       assert.match(await page.getByTestId("plan-role-tester-fixed-model").innerText(), /large/u);
       assert.match(await page.getByTestId("plan-role-tester-fixed-reasoning").innerText(), /Low/u);
+      assert.match(await page.getByTestId("plan-role-tester-backup-model").innerText(), /small/u);
       assert.match(await page.getByTestId("plan-role-tester-fixed-speed").innerText(), /Fast/u);
 
       await page.getByLabel("Plan name").fill("Independent");
@@ -334,6 +354,14 @@ test(
         });
         assert.equal(switchReport.removedCount, 0);
         assert.equal(switchReport.sameNodes, true);
+        const extra = page.getByTestId("extra-role-fixture-agent");
+        await extra.click();
+        await page
+          .locator('[data-testid="extra-role-fixture-agent"][data-state="checked"]')
+          .waitFor();
+        await page.getByTestId("plan-preview-toggle").click();
+        await page.getByTestId("effective-plan-user:fixture-agent").waitFor();
+        await page.keyboard.press("Escape");
 
         // 切换到默认工作区并跳转模型方案页，验证面包屑文案同样使用本地化名称
         await pickSelectOption(page, projectSelect, /Default workspace/u);

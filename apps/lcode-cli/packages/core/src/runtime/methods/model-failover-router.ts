@@ -143,7 +143,7 @@ export function planFallbackTarget(
   state: RegularTurnLoopState,
   reason?: ExecutionFailoverReasonCode,
 ): ExecutionFailoverPolicyTarget | undefined {
-  const modelSelection = runtime.config.subagentPlanFallback?.selection;
+  const modelSelection = runtime.config.subagentPlanFallback;
   if (
     !modelSelection ||
     reason !== "provider.rate_limited" ||
@@ -322,7 +322,7 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
       return "none";
     }
     application.commit();
-    runtime.config.subagentPlanFallback?.onActivated(target.modelSelection);
+    await runtime.config.onSubagentModelActivated?.(modelSelectionFromModel(nextModel));
     return "activated";
   }
   const activated = await runtime.executionFailoverPolicyPort.activate({
@@ -339,6 +339,7 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
     traceContext: options.traceContext ?? state.turnTraceContext,
   });
   if (!activated) return "none";
+  await runtime.config.onSubagentModelActivated?.(modelSelectionFromModel(nextModel));
   return "activated";
 }
 

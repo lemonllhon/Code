@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import type { AgentSummary, ModelPlan, RoleTeam } from "@lcode/shared";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
@@ -19,8 +20,12 @@ export type PlanDraftMode = "create" | "edit" | "copy";
 export function PlanDraftForm({
   draft,
   draftMode,
+  binding,
   busy,
   error,
+  conflict,
+  usage,
+  onPrivateCopy,
   duplicate,
   invalid,
   choices,
@@ -32,8 +37,12 @@ export function PlanDraftForm({
 }: {
   draft: Partial<ModelPlan>;
   draftMode: PlanDraftMode;
+  binding: boolean;
   busy: boolean;
   error: boolean;
+  conflict: boolean;
+  usage: number;
+  onPrivateCopy?: () => void;
   duplicate: boolean;
   invalid: boolean;
   choices: Choice[];
@@ -69,6 +78,9 @@ export function PlanDraftForm({
         </DialogHeader>
         <DialogBody>
           <fieldset disabled={busy} className="min-w-0 space-y-5">
+            {usage > 0 && (
+              <SettingsNotice tone="info">{t("impact", { count: usage })}</SettingsNotice>
+            )}
             {invalid ? (
               <SettingsNotice tone="warning" surface="inset" role="status">
                 {t("invalidHint")}
@@ -109,16 +121,36 @@ export function PlanDraftForm({
                       ...draft,
                       defaultModel,
                       fallback: defaultModel ? draft.fallback : undefined,
+                      fallbackForFixed: defaultModel ? draft.fallbackForFixed : undefined,
                     })
                   }
                 />
                 {draft.defaultModel ? (
-                  <Tier
-                    tier="fallback"
-                    value={draft.fallback}
-                    choices={choices}
-                    update={(fallback) => onDraftChange({ ...draft, fallback })}
-                  />
+                  <>
+                    <Tier
+                      tier="fallback"
+                      value={draft.fallback}
+                      choices={choices}
+                      update={(fallback) =>
+                        onDraftChange({
+                          ...draft,
+                          fallback,
+                          fallbackForFixed: fallback ? draft.fallbackForFixed : undefined,
+                        })
+                      }
+                    />
+                    <label className="flex items-center gap-2 px-4 py-3 text-ui-sm">
+                      <Checkbox
+                        data-testid="plan-fallback-fixed"
+                        checked={draft.fallbackForFixed ?? false}
+                        disabled={!draft.fallback}
+                        onCheckedChange={(value) =>
+                          onDraftChange({ ...draft, fallbackForFixed: value === true })
+                        }
+                      />
+                      {t("extendFallback")}
+                    </label>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -133,10 +165,21 @@ export function PlanDraftForm({
         </DialogBody>
         {error && (
           <SettingsNotice tone="destructive" role="alert">
-            {t("error")}
+            {t(conflict ? "conflict" : "error")}
           </SettingsNotice>
         )}
         <DialogFooter>
+          {onPrivateCopy && (
+            <Button
+              type="button"
+              data-testid="plan-copy-bind"
+              disabled={busy}
+              variant="outline"
+              onClick={onPrivateCopy}
+            >
+              {t("privateCopy")}
+            </Button>
+          )}
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
             {t("cancel")}
           </Button>
@@ -145,7 +188,7 @@ export function PlanDraftForm({
             disabled={busy || !draft.name?.trim() || duplicate || invalid}
             onClick={onSave}
           >
-            {t("save")}
+            {t(binding ? "saveBind" : "save")}
           </Button>
         </DialogFooter>
       </DialogContent>

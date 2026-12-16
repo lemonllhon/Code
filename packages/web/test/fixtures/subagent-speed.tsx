@@ -68,6 +68,7 @@ const modelPlansState: ModelPlanState = withProjects
 const projectRoleTeams: Record<string, string[]> = withProjects
   ? { "/fixture/closed-beta": ["frontend"] }
   : {};
+const projectExtraRoles: Record<string, string[]> = {};
 const roleTeams = withProjects ? defaultRoleTeams() : [];
 const fixture = { agents, roleOverrides, saves: [] as (ModelSelection | undefined)[] };
 Object.assign(window, { __subagentSpeedFixture: fixture });
@@ -100,6 +101,7 @@ const services = {
       }
       return {
         roleTeams: structuredClone(roleTeams),
+        projectExtraRoles: structuredClone(projectExtraRoles),
         projectRoleTeams: structuredClone(projectRoleTeams),
         selectedTeamIds: structuredClone(projectRoleTeams[workspacePath] ?? []),
         modelPlans: structuredClone(modelPlansState),
@@ -124,7 +126,12 @@ const services = {
         }
       }
     },
-    mutateRoleTeam: async () => {},
+    mutateRoleTeam: async (action: import("@lcode/shared").RoleTeamMutation) => {
+      if (action.type === "select") {
+        projectRoleTeams[action.workspacePath] = action.teamIds;
+        projectExtraRoles[action.workspacePath] = action.extraRoles ?? [];
+      }
+    },
     setBuiltInModelOverride: async ({ modelSelection }: { modelSelection?: ModelSelection }) => {
       agents[0]!.modelSelectionOverride = modelSelection;
       agents[0]!.modelSelection = modelSelection;

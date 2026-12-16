@@ -941,6 +941,12 @@ function PlansFixture() {
       const next = { ...action.plan, id: action.plan.id ?? (state.plans.length ? "copy" : "new") };
       setState({
         ...state,
+        projects: action.bind
+          ? {
+              ...state.projects,
+              [action.bind.workspaceIdentity ?? action.bind.workspacePath]: next.id,
+            }
+          : state.projects,
         plans: action.plan.id
           ? state.plans.map((item) => (item.id === next.id ? next : item))
           : [...state.plans, next],

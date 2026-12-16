@@ -88,12 +88,19 @@ export interface RoleTeam {
 }
 export interface RoleTeamState {
   roleTeams: RoleTeam[];
+  projectExtraRoles?: Record<string, string[]>;
   projectRoleTeams: Record<string, string[]>;
 }
 export type RoleTeamMutation =
   | { type: "save"; id?: string; name: string; roles: string[] }
   | { type: "delete"; id: string }
-  | { type: "select"; workspacePath: string; workspaceIdentity?: string; teamIds: string[] };
+  | {
+      type: "select";
+      workspacePath: string;
+      workspaceIdentity?: string;
+      teamIds: string[];
+      extraRoles?: string[];
+    };
 
 export interface AgentSummary {
   id: string;
@@ -137,6 +144,7 @@ export interface AgentsCapability {
 export interface AgentsListResult {
   modelPlans?: import("./model-plans.js").ModelPlanState;
   roleTeams?: RoleTeam[];
+  projectExtraRoles?: Record<string, string[]>;
   projectRoleTeams?: Record<string, string[]>;
   selectedTeamIds?: string[];
   agents: AgentSummary[];

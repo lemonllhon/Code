@@ -16,13 +16,15 @@ import { usePlanLabels, type PlanProps } from "./PlanControls.js";
 
 export function WorkspacePlanPicker({
   workspacePath,
+  workspaceIdentity,
   state,
   onChange,
   testId,
-}: PlanProps & { workspacePath: string; testId: string }) {
+}: PlanProps & { workspacePath: string; workspaceIdentity?: string; testId: string }) {
   const t = usePlanLabels();
-  const current = state.projects[workspacePath] ?? "";
+  const current = state.projects[workspaceIdentity?.trim() || workspacePath] ?? "";
   const [open, setOpen] = useState(false);
+  const [original, setOriginal] = useState(current);
   const [selected, setSelected] = useState(current);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -31,7 +33,13 @@ export function WorkspacePlanPicker({
     setBusy(true);
     setFailed(false);
     try {
-      await onChange({ type: "project", workspacePath, id: selected || undefined });
+      await onChange({
+        type: "project",
+        workspacePath,
+        workspaceIdentity,
+        expectedId: original || null,
+        id: selected || undefined,
+      });
       setOpen(false);
     } catch {
       setFailed(true);
@@ -45,6 +53,7 @@ export function WorkspacePlanPicker({
       onOpenChange={(next) => {
         if (busy) return;
         if (next) {
+          setOriginal(current);
           setSelected(current);
           setFailed(false);
         }

@@ -1,4 +1,4 @@
-import { prepareModelPlanDraft } from "@lcode/shared";
+import { legacyRoleRules, prepareModelPlanDraft } from "@lcode/shared";
 import { useState } from "react";
 import { ArrowLeft, Folder, Layers, Plus } from "lucide-react";
 import type { AgentSummary, ModelPlan, ModelPlanMutation, RoleTeam } from "@lcode/shared";
@@ -32,11 +32,15 @@ export function PlanEditor({
   teams,
   navigation,
   projectLabels,
+  workspacePath,
+  workspaceIdentity,
 }: PlanProps & {
   choices: Choice[];
   agents: AgentSummary[];
   teams: RoleTeam[];
   navigation: PlanNavigation;
+  workspacePath?: string;
+  workspaceIdentity?: string;
   projectLabels?: ReadonlyMap<string, string>;
 }) {
   const t = usePlanLabels();
@@ -44,6 +48,9 @@ export function PlanEditor({
   const [draftMode, setDraftMode] = useState<PlanDraftMode>("create");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [binding, setBinding] = useState<{ expectedId?: string }>();
+  const legacy = legacyRoleRules(agents, state.inherit);
   const [deleting, setDeleting] = useState("");
 
   async function change(action: ModelPlanMutation) {
@@ -53,7 +60,8 @@ export function PlanEditor({
       await onChange(action);
       setDraft(undefined);
       setDeleting("");
-    } catch {
+    } catch (cause) {
+      setConflict(String(cause).includes("Model plan conflict"));
       setError(true);
     } finally {
       setBusy(false);
@@ -70,7 +78,7 @@ export function PlanEditor({
   const isProjectContext = navigation.scopeKey !== "user";
   const activeId = isProjectContext ? state.projects[navigation.scopeKey] : undefined;
   const fixedSelections = Object.values(draft?.roleRules ?? {}).flatMap((rule) =>
-    rule.mode === "fixed" ? [rule.selection] : [],
+    rule.mode === "fixed" ? [rule.selection, ...(rule.fallback ? [rule.fallback] : [])] : [],
   );
   const invalid = Boolean(
     draft &&
@@ -84,6 +92,8 @@ export function PlanEditor({
   function openCreateDraft() {
     setDeleting("");
     setError(false);
+    setBinding(undefined);
+    setConflict(false);
     setDraftMode("create");
     setDraft({});
   }
@@ -91,6 +101,8 @@ export function PlanEditor({
   function openEditDraft(plan: ModelPlan) {
     setDeleting("");
     setError(false);
+    setBinding(undefined);
+    setConflict(false);
     setDraftMode("edit");
     setDraft(prepareModelPlanDraft(plan, agents));
   }
@@ -98,6 +110,8 @@ export function PlanEditor({
   function openCopyDraft(plan: ModelPlan) {
     setDeleting("");
     setError(false);
+    setBinding(undefined);
+    setConflict(false);
     setDraftMode("copy");
     setDraft({ ...prepareModelPlanDraft(plan, agents), id: undefined, name: "" });
   }
@@ -108,6 +122,15 @@ export function PlanEditor({
     if (name?.trim() && !invalid && !duplicate) {
       void change({
         type: "save",
+        ...(binding
+          ? {
+              bind: {
+                workspacePath: workspacePath || navigation.scopeKey,
+                workspaceIdentity,
+                expectedId: binding.expectedId,
+              },
+            }
+          : {}),
         plan: { ...draft, name: name.trim() },
       });
     }
@@ -129,7 +152,8 @@ export function PlanEditor({
             <WorkspacePlanPicker
               key={navigation.scopeKey}
               state={state}
-              workspacePath={navigation.scopeKey}
+              workspacePath={workspacePath || navigation.scopeKey}
+              workspaceIdentity={workspaceIdentity}
               testId="context-plan-select"
               onChange={onChange}
             />
@@ -143,6 +167,26 @@ export function PlanEditor({
           </div>
         )}
       </div>
+      {Object.keys(legacy).length > 0 && (
+        <SettingsNotice
+          tone="info"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                openCreateDraft();
+                setDraft({ roleRules: legacy });
+                if (isProjectContext) setBinding({ expectedId: activeId });
+              }}
+            >
+              {t(isProjectContext ? "importBind" : "import")}
+            </Button>
+          }
+        >
+          {t("legacyHint", { count: Object.keys(legacy).length })}
+        </SettingsNotice>
+      )}
       {error && !draft ? (
         <SettingsNotice tone="destructive" role="alert">
           {t("error")}
@@ -154,6 +198,20 @@ export function PlanEditor({
           draft={draft}
           busy={busy}
           error={error}
+          conflict={conflict}
+          usage={
+            draft.id ? Object.values(state.projects).filter((id) => id === draft.id).length : 0
+          }
+          onPrivateCopy={
+            isProjectContext && draft.id
+              ? () => {
+                  setBinding({ expectedId: activeId });
+                  setDraftMode("copy");
+                  setError(false);
+                  setDraft({ ...draft, id: undefined, revision: undefined, name: "" });
+                }
+              : undefined
+          }
           draftMode={draftMode}
           duplicate={duplicate}
           invalid={invalid}
@@ -161,6 +219,7 @@ export function PlanEditor({
           agents={agents}
           teams={teams}
           onDraftChange={setDraft}
+          binding={!!binding}
           onSave={handleSaveDraft}
           onCancel={() => {
             setDraft(undefined);

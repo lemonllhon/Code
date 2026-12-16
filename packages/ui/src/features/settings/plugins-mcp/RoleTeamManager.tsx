@@ -19,12 +19,15 @@ import {
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
+import { ProjectRoleMembers } from "./ProjectRoleMembers.js";
 import { RoleTeamEditDialog, type RoleTeamDraft } from "./RoleTeamEditDialog.js";
 
 interface TeamProps {
   teams: RoleTeam[];
   agents: readonly AgentSummary[];
   selected: string[];
+  extraRoles?: string[];
+  workspaceIdentity?: string;
   workspacePath: string;
   teamUsageCounts?: ReadonlyMap<string, number>;
   onChange: (params: RoleTeamMutation) => Promise<void>;
@@ -41,6 +44,8 @@ export function RoleTeamManager({
   agents,
   selected,
   workspacePath,
+  extraRoles = [],
+  workspaceIdentity,
   teamUsageCounts,
   onChange,
 }: TeamProps) {
@@ -66,8 +71,12 @@ export function RoleTeamManager({
     { roleTeams: teams, projectRoleTeams: { [workspacePath]: selected } },
     workspacePath,
   );
+  const basic = agents.filter(
+    (agent) => agent.enabled && isCoreBuiltInSubagentName(agent.name),
+  ).length;
+  const extras = new Set(extraRoles);
   const effective = [...available.keys()].filter(
-    (name) => available.get(name)?.enabled && teamAllowsRole(roles, name),
+    (name) => available.get(name)?.enabled && (teamAllowsRole(roles, name) || extras.has(name)),
   );
 
   function label(name: string) {
@@ -101,7 +110,8 @@ export function RoleTeamManager({
     }
   }
 
-  const select = (teamIds: string[]) => submit({ type: "select", workspacePath, teamIds });
+  const select = (teamIds: string[]) =>
+    submit({ type: "select", workspacePath, workspaceIdentity, teamIds });
 
   if (workspacePath) {
     return (
@@ -175,33 +185,24 @@ export function RoleTeamManager({
             })}
           </div>
 
-          <div
-            data-testid="effective-roles"
-            className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5"
-          >
-            <span className="mr-1 text-ui-sm font-medium text-foreground">
-              {t("enabled")} ({effective.length})
-            </span>
-            {effective.map((name) => {
-              const agent = available.get(name);
-              return (
-                <span
-                  key={name}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 text-ui-xs text-foreground"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      agent?.color ? SUBAGENT_COLOR_CLASS[agent.color] : "bg-foreground-subtlest",
-                    )}
-                  />
-                  <span>{label(name)}</span>
-                </span>
-              );
-            })}
-          </div>
-
+          <ProjectRoleMembers
+            available={available}
+            effective={effective}
+            basic={basic}
+            showExtras={valid.length > 0}
+            roles={roles}
+            extras={extras}
+            label={label}
+            onToggle={(name) =>
+              void submit({
+                type: "select",
+                workspacePath,
+                workspaceIdentity,
+                teamIds: valid,
+                extraRoles: toggle(extraRoles, name),
+              })
+            }
+          />
           {error ? (
             <SettingsNotice tone="destructive" surface="inset" role="alert">
               {error}

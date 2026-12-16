@@ -1,5 +1,11 @@
 import { Eye } from "lucide-react";
-import { resolvePlanRoleRule, type AgentSummary, type ModelPlanPolicy } from "@lcode/shared";
+import {
+  findPlanRule,
+  resolvePlanFallback,
+  resolvePlanRoleRule,
+  type AgentSummary,
+  type ModelPlanPolicy,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -11,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog.js";
 import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
+import { isCoreBuiltInSubagentName } from "@lcode/shared/specialist-role-presets";
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -33,6 +40,7 @@ export function PlanPreview({
   const t = usePlanLabels();
   const { intl, locale } = useLCodeIntl();
   const { plan } = policy;
+  const core = agents.filter((agent) => isCoreBuiltInSubagentName(agent.name)).length;
   if (!agents.length) return null;
 
   return (
@@ -53,7 +61,9 @@ export function PlanPreview({
       <DialogContent className="flex flex-col overflow-hidden md:max-w-2xl">
         <DialogHeader className="pr-8">
           <DialogTitle>{t("preview")}</DialogTitle>
-          <DialogDescription>{t("previewDescription")}</DialogDescription>
+          <DialogDescription>
+            {t("counts", { core, roles: agents.length - core })}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <div className="divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/25">
@@ -61,9 +71,14 @@ export function PlanPreview({
               const rule = resolvePlanRoleRule(policy, agent.id, agent.modelSelection);
               const name = resolvePlanAgentDisplayName(agent, agent.id, locale);
               const fromPlan = Boolean(
-                plan && (plan.roleRules?.[agent.id] || rule.mode !== "fixed"),
+                plan && (findPlanRule(plan, agent.id) || rule.mode !== "fixed"),
               );
-              const source = fromPlan && plan ? plan.name : t("source");
+              const source =
+                fromPlan && plan
+                  ? plan.name
+                  : rule.mode === "fixed" || (rule.mode === "parent" && rule.reasoningLevel)
+                    ? t("legacy")
+                    : t("parent");
               let detail: string;
               if (rule.mode === "fixed") {
                 const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
@@ -77,6 +92,11 @@ export function PlanPreview({
               } else {
                 const info = formatPlanSelectionDisplay(rule.selection, choices, intl);
                 detail = `${t("defaultModel")} · ${info.providerLabel} / ${info.summary}`;
+              }
+              const backup = resolvePlanFallback(plan, rule);
+              if (backup) {
+                const info = formatPlanSelectionDisplay(backup, choices, intl);
+                detail += " · " + t("fallback") + " " + info.providerLabel + " / " + info.summary;
               }
               return (
                 <div

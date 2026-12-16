@@ -303,3 +303,43 @@ test("model plans persist alongside team updates and protect referenced plans", 
   await service.mutateModelPlan({ type: "delete", id });
   assert.deepEqual((await service.list(project)).modelPlans?.plans, []);
 });
+
+test("extra members are isolated and renamed user roles keep references", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "rename-role-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const workspacePath = join(homeDir, "project");
+  const config = { name: "qa_custom", description: "test", systemPrompt: "check" };
+  const { agent } = await service.createAgent({
+    scope: "user",
+    provider: LCODE_AGENT_PROVIDER,
+    config,
+  });
+  await service.mutateRoleTeam({
+    type: "select",
+    workspacePath,
+    teamIds: ["frontend"],
+    extraRoles: [agent.name],
+  });
+  await service.mutateRoleTeam({ type: "save", name: "Custom", roles: [agent.name] });
+  await service.mutateModelPlan({
+    type: "save",
+    plan: { name: "test", roleRules: { [agent.id]: { mode: "parent", reasoningLevel: "high" } } },
+  });
+  const { agent: next } = await service.updateAgent({
+    agentId: agent.id,
+    scope: "user",
+    oldFilePath: agent.path,
+    provider: LCODE_AGENT_PROVIDER,
+    config: { ...config, name: "qa_new" },
+  });
+  const result = await service.list({ workspacePath });
+  assert.ok(result.agents.some((item) => item.id === next.id));
+  assert.deepEqual(result.roleTeams?.find((team) => team.name === "Custom")?.roles, [next.name]);
+  assert.equal(result.modelPlans?.plans[0]?.roleRules?.[next.id]?.mode, "parent");
+  await service.mutateRoleTeam({ type: "select", workspacePath, teamIds: [] });
+  assert.equal(
+    (await service.list({ workspacePath })).projectExtraRoles?.[workspacePath],
+    undefined,
+  );
+});
