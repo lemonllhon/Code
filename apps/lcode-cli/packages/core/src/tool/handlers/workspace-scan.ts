@@ -299,18 +299,28 @@ export async function workspaceScan(
       workspace.items = workspace.items.filter((item) => item.file_path !== name);
     }
 
-    // 根因：扫描 b.ts 期间若前序已扫描的 a.ts 再次被修改并通知语言服务，此前终态仅复核读权限，导致过期结果写入基线并被评为 A 级证据。
-    // 修复依据：整次扫描完成后统一复核所有保留租约的槽位代次、监视修订与磁盘摘要（远程无租约时回退 sourceHash 读盘比对），任一变化立即报 source_changed。
+    // 根因：跨语言扫描（如 a.ts + b.json）逐个异步 verifySource 时，等待后序语言读盘期间若前序文件被外部改写并触发前序语言槽位 fs.watch，
+    // 后序语言槽位自身仍为 current，此前循环结束后缺少对全部前序租约的同步复查，导致过期结果建立基线并输出 A 级证据。
+    // 修复依据：串行复核后再对多租约执行一次并发读盘收口，并在零后续 await 的同步栅栏中一次性校验全部跨语言租约 isCurrent()。
+    const assertAllLeasesCurrent = () => {
+      signal.throwIfAborted();
+      for (const lease of leases) {
+        if (!lease.isCurrent()) throw scanSourceChangedError();
+      }
+    };
+    assertAllLeasesCurrent();
     for (const lease of leases) {
-      signal.throwIfAborted();
-      if (!lease.isCurrent()) throw scanSourceChangedError();
+      assertAllLeasesCurrent();
       await lease.verifySource();
-      signal.throwIfAborted();
-      if (!lease.isCurrent()) throw scanSourceChangedError();
     }
-    if (leases.length === 0) {
+    if (leases.length > 1) {
+      assertAllLeasesCurrent();
+      await Promise.all(leases.map((lease) => lease.verifySource()));
+    }
+    if (leases.length < scannedHashes.size) {
       await verifyFallbackScannedSnapshots(context, scannedHashes);
     }
+    assertAllLeasesCurrent();
 
     if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
     workspace.files.sort();

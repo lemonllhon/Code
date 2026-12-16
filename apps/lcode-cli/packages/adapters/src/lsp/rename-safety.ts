@@ -1,8 +1,10 @@
 import { extname, resolve } from "node:path";
 import type * as Ts from "typescript";
 import { LspError } from "./documents.js";
+import { verifyPythonRename } from "./rename-python.js";
 import {
   createBoundedProgram,
+  discoverWorkspaceClassFiles,
   isScriptPath,
   loadTypeScript,
   mapAfterOffsetToBefore,
@@ -10,6 +12,13 @@ import {
   type RenamedFileSnapshot,
   type RenamedSpan,
 } from "./rename-ts-host.js";
+import {
+  assertValidTypeDeclarationName,
+  isSpanInsideCommentOrLiteral,
+  resolveRenamedOccurrenceSymbols,
+  resolveTargetSymbol,
+  verifyClassAndInterfaceHierarchy,
+} from "./rename-ts-members.js";
 
 export type { RenamedFileSnapshot, RenamedSpan };
 
@@ -44,7 +53,8 @@ const DART_KEYWORDS = words(
 );
 
 const DECLARATION_CONFLICT_CODES = new Set([
-  1100, 1117, 1212, 1213, 1214, 1215, 2300, 2323, 2393, 2440, 2451, 2484, 2567,
+  1100, 1117, 1212, 1213, 1214, 1215, 2300, 2323, 2368, 2393, 2414, 2427, 2431, 2437, 2438, 2440,
+  2451, 2457, 2484, 2567, 2687, 2693, 2699, 2717,
 ]);
 
 function hardKeywordsForExt(ext: string): ReadonlySet<string> | undefined {
@@ -72,18 +82,6 @@ function collectIdentifiers(ts: typeof Ts, sf: Ts.SourceFile): Ts.Identifier[] {
   return out;
 }
 
-function resolveTargetSymbol(ts: typeof Ts, checker: Ts.TypeChecker, symbol?: Ts.Symbol) {
-  if (!symbol) return undefined;
-  if (symbol.flags & ts.SymbolFlags.Alias) {
-    try {
-      return checker.getAliasedSymbol(symbol);
-    } catch {
-      return symbol;
-    }
-  }
-  return symbol;
-}
-
 function verifyTypeScriptRename(
   ts: typeof Ts,
   workspaceRoot: string,
@@ -95,13 +93,22 @@ function verifyTypeScriptRename(
   const entries: Array<{
     virtualPath: string;
     spans: readonly RenamedSpan[];
+    allSpans: readonly RenamedSpan[];
   }> = [];
+  let hasClassOrInterface = false;
 
   for (const item of files) {
     if (!isScriptPath(item.filePath)) continue;
+    if (/\b(?:class|interface)\b/u.test(item.before)) hasClassOrInterface = true;
     if (/\.vue$/iu.test(item.filePath)) {
       const beforeVue = projectVueScript(item.before);
       const afterVue = projectVueScript(item.after);
+      if (
+        beforeVue.projected.length !== item.before.length ||
+        afterVue.projected.length !== item.after.length
+      ) {
+        rejectUnsafeRename(`Rename to "${newName}" could not preserve Vue script UTF-16 offsets.`);
+      }
       const suffix = beforeVue.jsx || afterVue.jsx ? ".__rename__.tsx" : ".__rename__.ts";
       const virtualPath = resolve(item.filePath + suffix);
       beforeOverlays.set(virtualPath, beforeVue.projected);
@@ -109,17 +116,20 @@ function verifyTypeScriptRename(
       const scriptSpans = item.spans.filter((span) =>
         afterVue.ranges.some((r) => span.afterStart >= r.start && span.afterEnd <= r.end),
       );
-      entries.push({ virtualPath, spans: scriptSpans });
+      entries.push({ virtualPath, spans: scriptSpans, allSpans: item.spans });
     } else {
       const virtualPath = resolve(item.filePath);
       beforeOverlays.set(virtualPath, item.before);
       afterOverlays.set(virtualPath, item.after);
-      entries.push({ virtualPath, spans: item.spans });
+      entries.push({ virtualPath, spans: item.spans, allSpans: item.spans });
     }
   }
   if (!entries.length) return;
 
-  const rootNames = entries.map((entry) => entry.virtualPath);
+  const entryPaths = entries.map((entry) => entry.virtualPath);
+  const rootNames = hasClassOrInterface
+    ? discoverWorkspaceClassFiles(ts, workspaceRoot, entryPaths)
+    : entryPaths;
   const beforeProgram = createBoundedProgram(ts, workspaceRoot, beforeOverlays, rootNames);
   const afterProgram = createBoundedProgram(ts, workspaceRoot, afterOverlays, rootNames);
   const checkerBefore = beforeProgram.getTypeChecker();
@@ -136,6 +146,7 @@ function verifyTypeScriptRename(
     beforeSf: Ts.SourceFile;
     afterSf: Ts.SourceFile;
     spans: readonly RenamedSpan[];
+    allSpans: readonly RenamedSpan[];
     afterIdents: Ts.Identifier[];
     beforeIdentByStart: Map<number, Ts.Identifier>;
   }> = [];
@@ -178,33 +189,34 @@ function verifyTypeScriptRename(
     for (const id of beforeIdents) beforeIdentByStart.set(id.getStart(beforeSf), id);
 
     for (const span of entry.spans) {
+      const beforeNode = beforeIdents.find(
+        (id) => id.getStart(beforeSf) >= span.beforeStart && id.getEnd() <= span.beforeEnd,
+      );
       const afterNode = afterIdents.find(
         (id) =>
           id.getStart(afterSf) >= span.afterStart &&
           id.getEnd() <= span.afterEnd &&
           id.text === newName,
       );
-      if (!afterNode) continue;
-      const beforeNode = beforeIdents.find(
-        (id) => id.getStart(beforeSf) >= span.beforeStart && id.getEnd() <= span.beforeEnd,
-      );
-      if (!beforeNode) continue;
-
-      let symBefore: Ts.Symbol | undefined;
-      if (ts.isShorthandPropertyAssignment(beforeNode.parent)) {
-        const becamePropertyValue =
-          ts.isPropertyAssignment(afterNode.parent) && afterNode.parent.initializer === afterNode;
-        symBefore = becamePropertyValue
-          ? checkerBefore.getShorthandAssignmentValueSymbol(beforeNode.parent)
-          : checkerBefore.getSymbolAtLocation(beforeNode);
-      } else {
-        symBefore = checkerBefore.getSymbolAtLocation(beforeNode);
+      // 根因：此前遇到无法匹配为 Identifier 的脚本编辑位置（如 Vue 偏移错位或类型名退化为 `string` 关键字节点）直接 `continue` 静默跳过验证。
+      // 修复依据：仅允许注释/字符串字面量内的辅助替换无标识符节点；任何代码区编辑若前后无法可靠匹配为合法 Identifier，一律失败闭合拒绝。
+      if (!beforeNode || !afterNode) {
+        if (!isSpanInsideCommentOrLiteral(ts, beforeSf, span.beforeStart, span.beforeEnd)) {
+          rejectUnsafeRename(
+            `Rename to "${newName}" produces a non-identifier or unverifiable AST node.`,
+          );
+        }
+        continue;
       }
 
-      const symAfter = ts.isShorthandPropertyAssignment(afterNode.parent)
-        ? (checkerAfter.getShorthandAssignmentValueSymbol(afterNode.parent) ??
-          checkerAfter.getSymbolAtLocation(afterNode))
-        : checkerAfter.getSymbolAtLocation(afterNode);
+      const { symBefore, symAfter } = resolveRenamedOccurrenceSymbols(
+        ts,
+        checkerBefore,
+        checkerAfter,
+        beforeNode,
+        afterNode,
+      );
+      assertValidTypeDeclarationName(ts, symBefore, beforeNode, newName, rejectUnsafeRename);
 
       if (symBefore) {
         if (!symAfter) {
@@ -227,6 +239,7 @@ function verifyTypeScriptRename(
       beforeSf,
       afterSf,
       spans: entry.spans,
+      allSpans: entry.allSpans,
       afterIdents,
       beforeIdentByStart,
     });
@@ -262,6 +275,17 @@ function verifyTypeScriptRename(
     occurrences.map((o) => o.targetAfter).filter((s): s is Ts.Symbol => Boolean(s)),
   );
 
+  if (renamedBeforeSymbols.size > 0) {
+    verifyClassAndInterfaceHierarchy(
+      ts,
+      checkerBefore,
+      beforeProgram,
+      newName,
+      renamedBeforeSymbols,
+      rejectUnsafeRename,
+    );
+  }
+
   if (!renamedAfterSymbols.size) return;
 
   for (const unit of fileUnits) {
@@ -271,7 +295,7 @@ function verifyTypeScriptRename(
       const end = afterIdent.getEnd();
       if (unit.spans.some((s) => start >= s.afterStart && end <= s.afterEnd)) continue;
 
-      const beforeStart = mapAfterOffsetToBefore(start, unit.spans);
+      const beforeStart = mapAfterOffsetToBefore(start, unit.allSpans);
       const beforeIdent = beforeStart >= 0 ? unit.beforeIdentByStart.get(beforeStart) : undefined;
 
       const afterCandidates = [
@@ -330,6 +354,9 @@ export function assertSafeRename(params: {
     if (keywords?.has(newName)) {
       rejectUnsafeRename(`Cannot rename symbol to reserved keyword "${newName}".`);
     }
+  }
+  if (files.some((file) => /\.pyi?$/iu.test(file.filePath))) {
+    verifyPythonRename(newName, files, rejectUnsafeRename);
   }
   if (files.some((file) => isScriptPath(file.filePath))) {
     const ts = loadTypeScript(typescriptPath);

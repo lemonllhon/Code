@@ -51,7 +51,11 @@ export function isScriptPath(filePath: string): boolean {
   return /\.(?:[cm]?[jt]sx?|vue)$/iu.test(filePath);
 }
 
-/** 将 Vue SFC 非 `<script>` 区域按原长度替换为空白，保持脚本块 UTF-16 偏移完全一致。 */
+/**
+ * 将 Vue SFC 非 `<script>` 区域按 UTF-16 码元逐单元替换为空格（保留 `\r` 与 `\n`），严格保持脚本块 UTF-16 偏移一致。
+ * 根因：此前使用 `/[^\n]/gu` 按 Unicode 码点替换，会将脚本前的 Emoji（`😀`）或扩展汉字（`𠮷`）等 2 码元代理对压成 1 个空格，导致后续脚本偏移左移并漏检遮蔽。
+ * 修复依据：关闭 `u` 标志按 16 位 UTF-16 码元一对一替换，并支持引号属性内的 `>`（如 `generic="T extends Box<number>"`）。
+ */
 export function projectVueScript(text: string): {
   projected: string;
   ranges: Array<{ start: number; end: number }>;
@@ -59,11 +63,13 @@ export function projectVueScript(text: string): {
 } {
   const ranges: Array<{ start: number; end: number }> = [];
   let jsx = false;
-  for (const match of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/giu)) {
+  const tagPattern = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script>/gi;
+  for (const match of text.matchAll(tagPattern)) {
     const attrs = match[1] ?? "";
     if (!/\bsrc\s*=/iu.test(attrs)) {
       if (/\blang\s*=\s*["']?[jt]sx\b/iu.test(attrs)) jsx = true;
-      const bodyStart = match.index + match[0].indexOf(">") + 1;
+      const openTagLength = 7 + attrs.length + 1;
+      const bodyStart = match.index + openTagLength;
       const bodyEnd = bodyStart + (match[2]?.length ?? 0);
       ranges.push({ start: bodyStart, end: bodyEnd });
     }
@@ -71,12 +77,48 @@ export function projectVueScript(text: string): {
   let cursor = 0;
   let projected = "";
   for (const range of ranges) {
-    projected += text.slice(cursor, range.start).replace(/[^\n]/gu, " ");
+    projected += text.slice(cursor, range.start).replace(/[^\r\n]/g, " ");
     projected += text.slice(range.start, range.end);
     cursor = range.end;
   }
-  projected += text.slice(cursor).replace(/[^\n]/gu, " ");
+  projected += text.slice(cursor).replace(/[^\r\n]/g, " ");
   return { projected, ranges, jsx };
+}
+
+export function discoverWorkspaceClassFiles(
+  ts: typeof Ts,
+  workspaceRoot: string,
+  seedPaths: readonly string[],
+): string[] {
+  if (!ts.sys.readDirectory) return [...seedPaths];
+  const seen = new Set(
+    seedPaths.map((p) =>
+      ts.sys.useCaseSensitiveFileNames ? resolve(p) : resolve(p).toLowerCase(),
+    ),
+  );
+  const out = [...seedPaths];
+  let candidates: string[] = [];
+  try {
+    candidates = ts.sys.readDirectory(
+      workspaceRoot,
+      [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+      ["node_modules", ".git", "dist", "build", "out", "coverage", ".turbo", ".next"],
+      undefined,
+      4,
+    );
+  } catch (readDirError) {
+    // 工作区目录不可枚举时退回已编辑文件集合，不中断当前重命名预检。
+    void readDirError;
+  }
+  for (const file of candidates) {
+    if (out.length >= seedPaths.length + 24) break;
+    const full = resolve(file);
+    const key = ts.sys.useCaseSensitiveFileNames ? full : full.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(full);
+  }
+  return out;
 }
 
 export function mapAfterOffsetToBefore(afterOffset: number, spans: readonly RenamedSpan[]): number {
