@@ -192,6 +192,23 @@ test("project teams scope fresh and hot-loaded profiles by workspace identity", 
   );
   await writeFile(join(storageRoot, "v2", "agents-state.json"), "{invalid");
   assert.equal((await loadLCodeAgentProfiles(input)).profiles.length, 0);
+  const exclusiveState = {
+    roleTeams: [
+      { id: "normal", name: "Normal", roles: ["tester", "backend"] },
+      { id: "private", name: "Private", exclusive: true, roles: ["tester", "database"] },
+    ],
+    projectRoleTeams: { "host-a": ["normal"] },
+    projectExtraRoles: { "host-a": ["database"] },
+    projectExclusiveRoles: { "host-a": ["database"] },
+  };
+  await writeFile(join(storageRoot, "v2", "agents-state.json"), JSON.stringify(exclusiveState));
+  assert.deepEqual((await loadLCodeAgentProfiles(input)).profiles.map((p) => p.name).sort(), [
+    "backend",
+    "database",
+  ]);
+  const other = await loadLCodeAgentProfiles({ ...input, workspaceIdentity: "host-b" });
+  assert.equal(other.profiles.length, 8);
+  assert.ok(!other.profiles.some((p) => ["database", "tester"].includes(p.name)));
   await save(["missing"]);
   assert.equal((await loadLCodeAgentProfiles(input)).profiles.length, 0);
 });

@@ -44,7 +44,7 @@ export function resolveAppRuntimeConfig(input: {
   workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   autoRoleDelegation?: boolean;
   modelPlanPolicy?: import("@lcode/shared").ModelPlanPolicy;
-  teamRoles?: ReadonlySet<string>;
+  teamRoles?: Pick<ReadonlySet<string>, "has">;
   readLiveRoleRoster?: NonNullable<AgentRuntimeConfig["subagents"]>["readLiveRoleRoster"];
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
   pluginMcpServers?: Record<string, McpServerConfig>;

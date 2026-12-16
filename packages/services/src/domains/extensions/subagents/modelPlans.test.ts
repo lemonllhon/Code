@@ -176,6 +176,28 @@ test("same-name rules, stale edits and private copies", () => {
   });
   assert.equal(copy.projects.host, copy.plans[1]?.id);
   assert.equal(copy.projects.a, undefined);
+  const privatePlan = copy.plans[1]!;
+  const update = {
+    type: "save" as const,
+    plan: { ...privatePlan, name: "Local" },
+    bind: { workspacePath: "host", expectedId: privatePlan.id, expectedRevision: 1 },
+  };
+  assert.equal(updateModelPlanState(copy, update).plans[1]?.name, "Local");
+  const shared = updateModelPlanState(copy, {
+    type: "project",
+    workspacePath: "second",
+    id: privatePlan.id,
+  });
+  assert.throws(() => updateModelPlanState(shared, update), /conflict/);
+  assert.throws(
+    () =>
+      updateModelPlanState(shared, {
+        ...update,
+        plan: { name: "New copy" },
+        bind: { ...update.bind, expectedRevision: 0 },
+      }),
+    /conflict/,
+  );
   assert.throws(
     () =>
       updateModelPlanState(copy, { type: "project", workspacePath: "host", expectedId: saved.id }),

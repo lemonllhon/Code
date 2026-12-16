@@ -1593,10 +1593,8 @@ export function SettingsPage({
                           <ServiceProvider services={localHostServices}>
                             <UsageStatsSection activeTab={usageActiveTab} />
                           </ServiceProvider>
-                        ) : activeSection === "modelPlans" || activeSection === "subagents" ? (
+                        ) : activeSection === "subagents" ? (
                           <SubagentSettings
-                            section={activeSection}
-                            navigate={setActiveSettingsSection}
                             activeWorkspacePath={activeWorkspacePath}
                             activeWorkspaceIdentity={activeWorkspaceIdentity}
                           />

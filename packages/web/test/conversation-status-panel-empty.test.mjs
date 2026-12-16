@@ -321,12 +321,12 @@ test(
         );
         const roles = page.getByTestId("effective-roles");
         await roles.waitFor();
-        assert.match(await roles.innerText(), /\(10\)/u);
+        assert.match(await roles.innerText(), /10 specialists · 0 core · 10 total/u);
         for (const name of ["frontend", "backend"])
           await page.getByTestId("select-team-" + name).click();
-        assert.match(await roles.innerText(), /\(6\)/u);
+        assert.match(await roles.innerText(), /6 specialists · 0 core · 6 total/u);
         await page.getByRole("button", { name: "Use global roles" }).click();
-        assert.match(await roles.innerText(), /\(10\)/u);
+        assert.match(await roles.innerText(), /10 specialists · 0 core · 10 total/u);
         await page.goto(
           `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?teams&manage&english`,
         );
@@ -334,7 +334,8 @@ test(
         await manager.getByRole("button", { name: "Create team" }).click();
         const dialog = page.getByRole("dialog");
         await dialog.getByRole("textbox").fill("Test group");
-        await dialog.getByRole("checkbox").first().click();
+        assert.equal(await dialog.getByTestId("team-exclusive").isChecked(), false);
+        await dialog.getByRole("checkbox").last().click();
         await dialog.getByRole("button", { name: "Save" }).click();
         await manager.getByText("Test group", { exact: false }).first().waitFor();
         await manager.getByRole("button", { name: "Delete", exact: true }).last().click();

@@ -343,3 +343,43 @@ test("extra members are isolated and renamed user roles keep references", async 
     undefined,
   );
 });
+
+test("exclusive groups require project grants even for ordinary team members", async (t) => {
+  const homeDir = await mkdtemp(join(tmpdir(), "project-grants-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const service = createSubagentsService({ homeDir, isDesktopRuntime: true });
+  const project = { workspacePath: homeDir, workspaceIdentity: "host-a" };
+  const allowed = async (identity = "host-a") =>
+    (await service.list({ ...project, workspaceIdentity: identity })).agents.some(
+      (a) => a.name === "tester",
+    );
+  await service.mutateRoleTeam({
+    type: "select",
+    ...project,
+    teamIds: ["frontend"],
+    extraRoles: ["tester"],
+  });
+  await service.mutateRoleTeam({
+    type: "save",
+    exclusive: true,
+    name: "Restricted",
+    roles: ["tester"],
+  });
+  assert.equal(await allowed(), false);
+  assert.equal(await allowed("host-b"), false);
+  await service.mutateRoleTeam({ type: "exclusive", ...project, roles: ["tester"] });
+  assert.equal(await allowed(), true);
+  assert.equal(await allowed("host-b"), false);
+  await assert.rejects(
+    service.mutateRoleTeam({ type: "exclusive", ...project, roles: [], expectedRoles: [] }),
+    /conflict/,
+  );
+  assert.equal(await allowed(), true);
+  await assert.rejects(
+    service.mutateRoleTeam({ type: "exclusive", ...project, roles: ["backend"] }),
+  );
+  await service.mutateRoleTeam({ type: "select", ...project, teamIds: [] });
+  assert.equal(await allowed(), true);
+  await service.mutateRoleTeam({ type: "exclusive", ...project, roles: [] });
+  assert.equal(await allowed(), false);
+});

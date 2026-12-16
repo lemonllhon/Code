@@ -3,7 +3,7 @@ import { Pencil, Plus, RotateCcw, Trash2, Users } from "lucide-react";
 import type { AgentSummary, RoleTeam, RoleTeamMutation } from "@lcode/shared";
 import {
   defaultRoleTeams,
-  findSpecialistRolePreset,
+  exclusiveRoleNames,
   isCoreBuiltInSubagentName,
   resolveTeamRoles,
   teamAllowsRole,
@@ -19,10 +19,16 @@ import {
 import { SUBAGENT_COLOR_CLASS } from "@/features/tool-calls/model/subagentColors.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
+import {
+  resolvePlanAgentDisplayName,
+  resolvePlanTeamDisplayName,
+} from "../model-plans/planModelHelpers.js";
 import { ProjectRoleMembers } from "./ProjectRoleMembers.js";
 import { RoleTeamEditDialog, type RoleTeamDraft } from "./RoleTeamEditDialog.js";
 
-interface TeamProps {
+export interface TeamProps {
+  exclusive?: boolean;
+  exclusiveRoles?: string[];
   teams: RoleTeam[];
   agents: readonly AgentSummary[];
   selected: string[];
@@ -40,7 +46,9 @@ function toggle(values: string[], value: string) {
 const presets = defaultRoleTeams();
 
 export function RoleTeamManager({
-  teams,
+  teams: allTeams,
+  exclusive = false,
+  exclusiveRoles = [],
   agents,
   selected,
   workspacePath,
@@ -60,6 +68,8 @@ export function RoleTeamManager({
   useEffect(() => {
     setError("");
   }, [workspacePath]);
+  const teams = allTeams.filter((team) => !!team.exclusive === exclusive);
+  const restricted = exclusiveRoleNames(allTeams);
   const valid = selected.filter((id) => teams.some((team) => team.id === id));
   const available = new Map(
     agents
@@ -68,32 +78,29 @@ export function RoleTeamManager({
   );
   const members = [...new Set([...available.keys(), ...(draft?.roles ?? [])])];
   const roles = resolveTeamRoles(
-    { roleTeams: teams, projectRoleTeams: { [workspacePath]: selected } },
+    {
+      roleTeams: allTeams,
+      projectRoleTeams: { [workspacePath]: selected },
+      projectExclusiveRoles: { [workspacePath]: exclusiveRoles },
+      projectExtraRoles: { [workspacePath]: extraRoles },
+    },
     workspacePath,
   );
   const basic = agents.filter(
     (agent) => agent.enabled && isCoreBuiltInSubagentName(agent.name),
   ).length;
-  const extras = new Set(extraRoles);
+  const extras = new Set(extraRoles.filter((name) => !restricted.has(name)));
   const effective = [...available.keys()].filter(
-    (name) => available.get(name)?.enabled && (teamAllowsRole(roles, name) || extras.has(name)),
+    (name) => available.get(name)?.enabled && teamAllowsRole(roles, name),
   );
 
   function label(name: string) {
     const agent = available.get(name);
-    const preset = agent?.source === "built-in" ? findSpecialistRolePreset(name) : undefined;
-    return preset
-      ? locale.startsWith("zh")
-        ? preset.labelZh
-        : preset.labelEn
-      : (agent?.name ?? name);
+    return agent?.source === "plugin"
+      ? agent.name
+      : resolvePlanAgentDisplayName(agent, name, locale);
   }
-
-  function title(team: RoleTeam) {
-    return presets.some((item) => item.id === team.id && item.name === team.name)
-      ? t(team.id)
-      : team.name;
-  }
+  const title = (team: RoleTeam) => resolvePlanTeamDisplayName(team, intl);
 
   async function submit(params: RoleTeamMutation) {
     if (busy) return;
@@ -177,7 +184,9 @@ export function RoleTeamManager({
                       </SettingsStatusBadge>
                     </span>
                     <span className="block break-words text-ui-xs leading-4 text-foreground-subtle">
-                      {team.roles.map(label).join(" · ")}
+                      {team.roles
+                        .map((name) => label(name) + (restricted.has(name) ? t("restricted") : ""))
+                        .join(" · ")}
                     </span>
                   </span>
                 </label>
@@ -186,6 +195,7 @@ export function RoleTeamManager({
           </div>
 
           <ProjectRoleMembers
+            restricted={restricted}
             available={available}
             effective={effective}
             basic={basic}
@@ -217,8 +227,8 @@ export function RoleTeamManager({
     <div className="space-y-4" data-testid="role-teams">
       <SettingsSurfaceCard
         icon={<Users />}
-        title={t("title")}
-        description={t("manageDescription")}
+        title={t(exclusive ? "exclusive" : "title")}
+        description={t(exclusive ? "isolationHint" : "manageDescription")}
         badge={<SettingsStatusBadge tone="neutral">{teams.length}</SettingsStatusBadge>}
         action={
           <Button
@@ -228,11 +238,11 @@ export function RoleTeamManager({
             onClick={() => {
               setDeleting(undefined);
               setError("");
-              setDraft({ name: "", roles: [] });
+              setDraft({ name: "", roles: [], exclusive });
             }}
           >
             <Plus className="size-3.5" aria-hidden="true" />
-            <span>{t("create")}</span>
+            <span>{t(exclusive ? "createExclusive" : "create")}</span>
           </Button>
         }
         contentClassName="space-y-3"
@@ -241,8 +251,8 @@ export function RoleTeamManager({
           <SettingsEmptyState
             surface="inset"
             icon={<Users />}
-            title={t("emptyTitle")}
-            description={t("emptyDescription")}
+            title={t(exclusive ? "noExclusive" : "emptyTitle")}
+            description={t(exclusive ? "grantHint" : "emptyDescription")}
           />
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -366,6 +376,7 @@ export function RoleTeamManager({
         busy={busy}
         error={error}
         label={label}
+        onExclusiveChange={(value) => draft && setDraft({ ...draft, exclusive: value })}
         onNameChange={(name) => draft && setDraft({ ...draft, name })}
         onToggleRole={(name) => draft && setDraft({ ...draft, roles: toggle(draft.roles, name) })}
         onSave={() => {

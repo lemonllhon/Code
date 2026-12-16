@@ -1,17 +1,16 @@
 import { legacyRoleRules, prepareModelPlanDraft } from "@lcode/shared";
 import { useState } from "react";
-import { ArrowLeft, Folder, Layers, Plus } from "lucide-react";
+import { ArrowLeft, Layers, Plus } from "lucide-react";
 import type { AgentSummary, ModelPlan, ModelPlanMutation, RoleTeam } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { WorkspacePlanPicker } from "./WorkspacePlanPicker.js";
 import {
   SettingsEmptyState,
   SettingsNotice,
 } from "@/features/settings/shell/SettingsPrimitives.js";
-import { usePlanLabels, validChoice, type Choice, type PlanProps } from "./PlanControls.js";
-import { PlanDraftForm, type PlanDraftMode } from "./PlanDraftForm.js";
+import { usePlanLabels, type Choice, type PlanProps } from "./PlanControls.js";
+import { Input } from "@/components/ui/input.js";
+import { validateDraft, PlanDraftForm, type PlanDraftMode } from "./PlanDraftForm.js";
 import { PlanListCard } from "./PlanListCard.js";
-import { formatWorkspaceLabel } from "./planModelHelpers.js";
 import type { PlanNavigation } from "./usePlanNavigation.js";
 
 export function PlanReturnButton({ navigation }: { navigation: PlanNavigation }) {
@@ -59,6 +58,7 @@ export function PlanEditor({
     try {
       await onChange(action);
       setDraft(undefined);
+      setQuery("");
       setDeleting("");
     } catch (cause) {
       setConflict(String(cause).includes("Model plan conflict"));
@@ -68,27 +68,13 @@ export function PlanEditor({
     }
   }
 
-  const duplicate = Boolean(
-    draft?.name &&
-    state.plans.some(
-      (plan) =>
-        plan.id !== draft.id && plan.name.toLowerCase() === draft.name?.trim().toLowerCase(),
-    ),
-  );
-  const isProjectContext = navigation.scopeKey !== "user";
+  const isProjectContext = navigation.hasOrigin && navigation.scopeKey !== "user";
   const activeId = isProjectContext ? state.projects[navigation.scopeKey] : undefined;
-  const fixedSelections = Object.values(draft?.roleRules ?? {}).flatMap((rule) =>
-    rule.mode === "fixed" ? [rule.selection, ...(rule.fallback ? [rule.fallback] : [])] : [],
+  const { duplicate, invalid } = validateDraft(draft, state, choices);
+  const [query, setQuery] = useState("");
+  const visiblePlans = state.plans.filter((plan) =>
+    plan.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const invalid = Boolean(
-    draft &&
-    [
-      ...fixedSelections,
-      ...(draft.defaultModel ? [draft.defaultModel] : []),
-      ...(draft.fallback ? [draft.fallback] : []),
-    ].some((value) => !value || !validChoice(choices, value)),
-  );
-
   function openCreateDraft() {
     setDeleting("");
     setError(false);
@@ -139,33 +125,10 @@ export function PlanEditor({
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-5">
       <div className="space-y-3">
-        {isProjectContext ? (
-          <SettingsNotice
-            tone="info"
-            role="status"
-            icon={<Folder className="size-4" aria-hidden="true" />}
-            title={t("contextProject", {
-              project: formatWorkspaceLabel(navigation.scopeKey, projectLabels),
-            })}
-            action={<PlanReturnButton navigation={navigation} />}
-          >
-            <WorkspacePlanPicker
-              key={navigation.scopeKey}
-              state={state}
-              workspacePath={workspacePath || navigation.scopeKey}
-              workspaceIdentity={workspaceIdentity}
-              testId="context-plan-select"
-              onChange={onChange}
-            />
-          </SettingsNotice>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 text-ui-sm leading-5 text-foreground-subtle">
-              {t("hint")}
-            </p>
-            <PlanReturnButton navigation={navigation} />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-ui-sm leading-5 text-foreground-subtle">{t("hint")}</p>
+          <PlanReturnButton navigation={navigation} />
+        </div>
       </div>
       {Object.keys(legacy).length > 0 && (
         <SettingsNotice
@@ -247,13 +210,21 @@ export function PlanEditor({
         />
       ) : (
         <div className="space-y-3" data-testid="model-plans-list">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Input
+              className="min-w-0 flex-1 sm:max-w-72"
+              aria-label={t("search")}
+              placeholder={t("search")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
             <Button type="button" size="sm" onClick={openCreateDraft}>
               <Plus aria-hidden="true" />
               {t("new")}
             </Button>
           </div>
-          {state.plans.map((plan) => (
+          {!visiblePlans.length && <SettingsEmptyState description={t("noResults")} />}
+          {visiblePlans.map((plan) => (
             <PlanListCard
               key={plan.id}
               plan={plan}
@@ -261,7 +232,6 @@ export function PlanEditor({
               usedProjects={Object.entries(state.projects)
                 .filter(([, id]) => id === plan.id)
                 .map(([path]) => path)}
-              isCurrentForContext={activeId === plan.id}
               deleting={deleting === plan.id}
               projectLabels={projectLabels}
               onCopy={() => openCopyDraft(plan)}

@@ -25,6 +25,7 @@ import { PlanBinding } from "../model-plans/PlanBinding.js";
 import type { Choice } from "../model-plans/PlanControls.js";
 import type { LocalSubagentProjectOption } from "../model-plans/planModelHelpers.js";
 import type { PlanNavigation } from "../model-plans/usePlanNavigation.js";
+import { RoleGroupTabs, ProjectExclusiveRoles } from "./RoleGroups.js";
 import { RoleTeamManager } from "./RoleTeamManager.js";
 
 export interface SubagentsProjectConfigViewProps {
@@ -35,6 +36,7 @@ export interface SubagentsProjectConfigViewProps {
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectExclusiveRoles?: Record<string, string[]>;
     projectExtraRoles?: Record<string, string[]>;
     projectRoleTeams?: Record<string, string[]>;
     selected: string[];
@@ -44,7 +46,7 @@ export interface SubagentsProjectConfigViewProps {
   agents: AgentSummary[];
   workspaceOnlyAgents: AgentSummary[];
   pluginWorkspaceGroups: Array<[string, AgentSummary[]]>;
-  choices: readonly Choice[];
+  choices: Choice[];
   navigation: PlanNavigation;
   renderAgentList: (items: AgentSummary[]) => ReactNode;
   renderPluginGroupTitle: (pluginId: string, items: AgentSummary[]) => string;
@@ -85,6 +87,9 @@ export function SubagentsProjectConfigView({
         ),
       );
     }
+    const granted = teamData?.projectExclusiveRoles?.[projectKey]?.length;
+    if (granted)
+      parts.push(intl.formatMessage({ id: "settings.teams.granted" }, { count: granted }));
     const planId = plansState?.projects[projectKey];
     const planName = planId
       ? plansState?.plans.find((plan) => plan.id === planId)?.name
@@ -191,6 +196,9 @@ export function SubagentsProjectConfigView({
           {teamData.plans ? (
             <PlanBinding
               navigation={navigation}
+              projectLabel={selectedProject.label}
+              switchingProject={switchingProject}
+              exclusiveRoles={teamData.projectExclusiveRoles?.[key]}
               state={teamData.plans}
               teams={teamData.teams}
               selected={selectedTeamIds}
@@ -203,47 +211,78 @@ export function SubagentsProjectConfigView({
             />
           ) : null}
 
-          <RoleTeamManager
-            workspacePath={activePath}
-            workspaceIdentity={selectedProject.workspaceIdentity}
-            agents={projectAgents}
-            teams={teamData.teams}
-            selected={selectedTeamIds}
-            extraRoles={teamData.projectExtraRoles?.[key]}
-            onChange={onMutateTeam}
+          <RoleGroupTabs
+            project
+            value={navigation.projectGroup}
+            onChange={navigation.setProjectGroup}
           />
-
-          <SettingsSurfaceCard
-            testId="subagents-project-roles-card"
-            title={intl.formatMessage({ id: "settings.subagents.projectRoles.title" })}
-            description={intl.formatMessage({ id: "settings.subagents.projectRoles.description" })}
-            badge={<SettingsStatusBadge tone="neutral">{workspaceRoleCount}</SettingsStatusBadge>}
-            action={
-              <Button type="button" variant="outline" size="sm" onClick={onAddProjectRole}>
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>{intl.formatMessage({ id: "settings.subagents.createRoleAction" })}</span>
-              </Button>
-            }
-            contentClassName="space-y-3"
-          >
-            {workspaceRoleCount === 0 ? (
-              <p className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "settings.subagents.projectRoles.emptyCompact" })}
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {visibleWorkspaceAgents.length > 0 ? renderAgentList(visibleWorkspaceAgents) : null}
-                {visiblePluginWorkspaceGroups.map(([pluginId, items]) => (
-                  <div key={pluginId} className="space-y-2">
-                    <div className="text-ui-sm font-medium text-foreground-subtle">
-                      {renderPluginGroupTitle(pluginId, items)}
-                    </div>
-                    {renderAgentList(items)}
+          {navigation.projectGroup === "teams" ? (
+            <RoleTeamManager
+              exclusiveRoles={teamData.projectExclusiveRoles?.[key]}
+              workspacePath={activePath}
+              workspaceIdentity={selectedProject.workspaceIdentity}
+              agents={projectAgents}
+              teams={teamData.teams}
+              selected={selectedTeamIds}
+              extraRoles={teamData.projectExtraRoles?.[key]}
+              onChange={onMutateTeam}
+            />
+          ) : (
+            <>
+              <ProjectExclusiveRoles
+                key={key}
+                teams={teamData.teams}
+                agents={projectAgents}
+                selected={teamData.projectExclusiveRoles?.[key] ?? []}
+                onChange={(roles) =>
+                  onMutateTeam({
+                    type: "exclusive",
+                    expectedRoles: teamData.projectExclusiveRoles?.[key] ?? [],
+                    workspacePath: activePath,
+                    workspaceIdentity: selectedProject.workspaceIdentity,
+                    roles,
+                  })
+                }
+              />
+              <SettingsSurfaceCard
+                testId="subagents-project-roles-card"
+                title={intl.formatMessage({ id: "settings.subagents.projectRoles.title" })}
+                description={intl.formatMessage({
+                  id: "settings.subagents.projectRoles.description",
+                })}
+                badge={
+                  <SettingsStatusBadge tone="neutral">{workspaceRoleCount}</SettingsStatusBadge>
+                }
+                action={
+                  <Button type="button" variant="outline" size="sm" onClick={onAddProjectRole}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>{intl.formatMessage({ id: "settings.subagents.createRoleAction" })}</span>
+                  </Button>
+                }
+                contentClassName="space-y-3"
+              >
+                {workspaceRoleCount === 0 ? (
+                  <p className="text-ui-sm text-foreground-subtle">
+                    {intl.formatMessage({ id: "settings.subagents.projectRoles.emptyCompact" })}
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {visibleWorkspaceAgents.length > 0
+                      ? renderAgentList(visibleWorkspaceAgents)
+                      : null}
+                    {visiblePluginWorkspaceGroups.map(([pluginId, items]) => (
+                      <div key={pluginId} className="space-y-2">
+                        <div className="text-ui-sm font-medium text-foreground-subtle">
+                          {renderPluginGroupTitle(pluginId, items)}
+                        </div>
+                        {renderAgentList(items)}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </SettingsSurfaceCard>
+                )}
+              </SettingsSurfaceCard>
+            </>
+          )}
         </>
       ) : null}
     </div>

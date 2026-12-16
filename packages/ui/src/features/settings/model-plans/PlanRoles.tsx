@@ -28,12 +28,14 @@ const ALL_TEAMS_VALUE = "__all_teams__";
 
 export function PlanRoles({
   agents,
+  projectOnly = false,
   teams,
   rules,
   choices,
   onChange,
 }: {
   agents: AgentSummary[];
+  projectOnly?: boolean;
   teams: RoleTeam[];
   rules: Rules;
   choices: Choice[];
@@ -42,24 +44,28 @@ export function PlanRoles({
   const { intl, locale } = useLCodeIntl();
   const t = usePlanLabels();
   const [filter, setFilter] = useState(ALL_TEAMS_VALUE);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() =>
+    projectOnly ? agents.map((agent) => agent.id) : [],
+  );
   const [batch, setBatch] = useState<ModelPlanRoleRule>();
   const team = filter === ALL_TEAMS_VALUE ? undefined : teams.find((item) => item.id === filter);
   const catalog = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 
   const ids = useMemo(
     () =>
-      [...new Set([...catalog.keys(), ...Object.keys(rules)])].filter((id) => {
+      [...new Set([...catalog.keys(), ...(projectOnly ? [] : Object.keys(rules))])].filter((id) => {
         const agent = catalog.get(id);
         return (
           !team ||
           (agent && team.roles.some((name) => name.toLowerCase() === agent.name.toLowerCase()))
         );
       }),
-    [catalog, rules, team],
+    [catalog, rules, team, projectOnly],
   );
   const targets = ids.filter((id) => selected.includes(id));
-  const configuredCount = Object.keys(rules).length;
+  const configuredCount = projectOnly
+    ? ids.filter((id) => rules[id]).length
+    : Object.keys(rules).length;
 
   function apply(keys: string[], rule?: ModelPlanRoleRule) {
     const next = { ...rules };
@@ -72,7 +78,9 @@ export function PlanRoles({
 
   return (
     <section className="min-w-0 space-y-3" data-testid="plan-roles-section">
-      <p className="text-ui-sm leading-5 text-foreground-subtle">{t("priority")}</p>
+      <p className="text-ui-sm leading-5 text-foreground-subtle">
+        {t(projectOnly ? "projectPriority" : "priority")}
+      </p>
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-border/80 bg-surface/40 px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -109,7 +117,7 @@ export function PlanRoles({
               variant="ghost"
               size="sm"
               data-testid="plan-roles-clear-all"
-              onClick={() => onChange({})}
+              onClick={() => (projectOnly ? apply(ids) : onChange({}))}
               className="text-foreground-subtle hover:text-foreground"
             >
               <X className="size-3.5" aria-hidden="true" />

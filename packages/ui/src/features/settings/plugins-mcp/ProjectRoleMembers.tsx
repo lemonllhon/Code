@@ -9,6 +9,7 @@ export function ProjectRoleMembers({
   effective,
   basic,
   showExtras,
+  restricted,
   roles,
   extras,
   label,
@@ -18,7 +19,8 @@ export function ProjectRoleMembers({
   effective: string[];
   basic: number;
   showExtras: boolean;
-  roles?: ReadonlySet<string>;
+  restricted: ReadonlySet<string>;
+  roles?: Pick<ReadonlySet<string>, "has">;
   extras: ReadonlySet<string>;
   label: (name: string) => string;
   onToggle: (name: string) => void;
@@ -33,7 +35,7 @@ export function ProjectRoleMembers({
           <div className="text-ui-sm font-medium">{t("extras")}</div>
           <div className="flex flex-wrap gap-3">
             {[...new Set([...available.keys(), ...extras])]
-              .filter((name) => !roles?.has(name) || extras.has(name))
+              .filter((name) => !restricted.has(name) && (!roles?.has(name) || extras.has(name)))
               .map((name) => (
                 <label key={name} className="flex min-w-0 items-center gap-2 text-ui-sm">
                   <Checkbox

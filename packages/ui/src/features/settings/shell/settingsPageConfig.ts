@@ -26,7 +26,6 @@ import {
   FolderKanban,
   CodeXml,
   Boxes,
-  Layers,
 } from "lucide-react";
 import {
   isSettingsSectionEnabled,
@@ -133,7 +132,6 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.modelProviderTitle",
     groupId: "basics",
   },
-  { id: "modelPlans", icon: Layers, titleId: "settings.plans.title", groupId: "basics" },
   { id: "proxy", icon: Cable, titleId: "settings.proxy.title", groupId: "basics" },
   {
     id: "memory",
@@ -290,22 +288,15 @@ export function createSettingsPageConfig(options: SettingsPageConfigOptions = {}
       .filter((section) => section.groupId === group.id)
       .toSorted((left, right) => titleLengths.get(left.id)! - titleLengths.get(right.id)!),
   })).filter((group) => group.sections.length > 0);
-  // 远程设备紧随远程控制，供应商管理与模型方案紧随其后；先移出整组再插入，避免语言排序改变相邻关系。
+  // 远程设备紧随远程控制，供应商管理紧随其后；先移出整组再插入，避免语言排序改变相邻关系。
   for (const group of settingsSectionGroups) {
     if (group.sections.some((section) => section.id === "remoteControl")) {
-      const following = ["remoteDevices", "modelProvider", "modelPlans"].flatMap((id) => {
+      const following = ["remoteDevices", "modelProvider"].flatMap((id) => {
         const index = group.sections.findIndex((section) => section.id === id);
         return index >= 0 ? group.sections.splice(index, 1) : [];
       });
       const remoteIndex = group.sections.findIndex((section) => section.id === "remoteControl");
       group.sections.splice(remoteIndex + 1, 0, ...following);
-    } else if (group.sections.some((section) => section.id === "modelProvider")) {
-      const planIndex = group.sections.findIndex((section) => section.id === "modelPlans");
-      if (planIndex >= 0) {
-        const [planSection] = group.sections.splice(planIndex, 1);
-        const providerIndex = group.sections.findIndex((section) => section.id === "modelProvider");
-        group.sections.splice(providerIndex + 1, 0, planSection!);
-      }
     }
   }
 

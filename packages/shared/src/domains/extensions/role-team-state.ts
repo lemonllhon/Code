@@ -22,17 +22,30 @@ function stringArray(value: unknown): value is string[] {
   );
 }
 
+function parseMembers(value: unknown): Record<string, string[]> | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.values(value).every(stringArray)
+  )
+    throw new Error("Invalid project roles");
+  return Object.fromEntries(Object.entries(value));
+}
+
+export function exclusiveRoleNames(teams: readonly RoleTeam[]) {
+  return new Set(
+    teams
+      .filter((team) => team.exclusive)
+      .flatMap((team) => team.roles.map((name) => name.trim().toLowerCase())),
+  );
+}
+
 export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamState {
   const teams = raw.roleTeams ?? defaultRoleTeams();
-  const extras = raw.projectExtraRoles;
-  if (
-    extras !== undefined &&
-    (!extras ||
-      typeof extras !== "object" ||
-      Array.isArray(extras) ||
-      !Object.values(extras).every(stringArray))
-  )
-    throw new Error("Invalid extra roles");
+  const extras = parseMembers(raw.projectExtraRoles);
+  const exclusive = parseMembers(raw.projectExclusiveRoles);
   const projects = raw.projectRoleTeams ?? {};
   if (
     !Array.isArray(teams) ||
@@ -41,6 +54,7 @@ export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamSt
         team &&
         typeof team.id === "string" &&
         typeof team.name === "string" &&
+        (team.exclusive === undefined || typeof team.exclusive === "boolean") &&
         stringArray(team.roles),
     ) ||
     typeof projects !== "object" ||
@@ -50,7 +64,8 @@ export function normalizeRoleTeamState(raw: Record<string, unknown>): RoleTeamSt
     throw new Error("Invalid role team configuration");
   }
   return {
-    ...(extras ? { projectExtraRoles: Object.fromEntries(Object.entries(extras)) } : {}),
+    ...(extras ? { projectExtraRoles: extras } : {}),
+    ...(exclusive ? { projectExclusiveRoles: exclusive } : {}),
     roleTeams: teams,
     projectRoleTeams: Object.fromEntries(Object.entries(projects)),
   };
@@ -60,17 +75,27 @@ export function resolveTeamRoles(
   state: RoleTeamState,
   workspacePath: string,
   workspaceIdentity?: string,
-): Set<string> | undefined {
+): Pick<ReadonlySet<string>, "has"> | undefined {
   const key = workspaceIdentity?.trim() || workspacePath;
   const ids = Object.hasOwn(state.projectRoleTeams, key) ? state.projectRoleTeams[key] : undefined;
-  if (!ids?.length) return undefined;
+  // 专属优先，普通团队、额外成员与无团队的默认集合均不能绕过项目勾选。
+  const restricted = exclusiveRoleNames(state.roleTeams);
+  const grants = new Set(state.projectExclusiveRoles?.[key] ?? []);
+  if (!ids?.length)
+    return restricted.size
+      ? { has: (name: string) => !restricted.has(name) || grants.has(name) }
+      : undefined;
   // 删除团队后保留引用：空并集仍是限制，避免意外恢复全局权限。
   const selected = new Set(ids);
   const members = new Set(
     state.roleTeams
-      .filter((team) => selected.has(team.id))
+      .filter((team) => !team.exclusive && selected.has(team.id))
       .flatMap((team) => team.roles.map((role) => role.trim().toLowerCase())),
   );
   for (const name of state.projectExtraRoles?.[key] ?? []) members.add(name.trim().toLowerCase());
+  for (const role of restricted) {
+    if (grants.has(role)) members.add(role);
+    else members.delete(role);
+  }
   return members;
 }

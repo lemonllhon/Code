@@ -39,11 +39,11 @@ for (const width of [390, 1280]) {
         );
         const button = (name) => page.getByRole("button", { name, exact: true });
         const manage = button("Manage plans");
-        const back = button("Back to subagents");
+        const back = button("Back to project config");
         const project = page.getByTestId("project-plan-select");
         const remove = button("Delete");
 
-        await button("Go to subagents").click();
+        await button("Go to project config").click();
         await page.getByLabel("Scope").selectOption("p");
         await manage.click();
         await button("New plan").first().click();
@@ -99,8 +99,8 @@ for (const width of [390, 1280]) {
         await dialog.waitFor({ state: "detached" });
         assert.ok(await preview.evaluate((node) => node === document.activeElement));
         await manage.click();
-        await page.getByText("Viewing project: p", { exact: true }).waitFor();
-        await page.getByText("Current plan", { exact: true }).waitFor();
+        assert.equal(await page.getByTestId("context-plan-select").count(), 0);
+        await page.getByTestId("model-plans-list").waitFor();
         assert.ok(await remove.isDisabled());
 
         await button("Edit").click();
@@ -130,20 +130,11 @@ for (const width of [390, 1280]) {
         await page.getByTestId("unbind-project-new-p").click();
         assert.equal(await remove.isDisabled(), false);
 
-        await page.getByTestId("context-plan-select").click();
-        await picker.getByRole("radio", { name: "Updated" }).click();
-        await picker.getByRole("button", { name: "Apply" }).click();
-        await picker.waitFor({ state: "detached" });
-        assert.ok(await remove.isDisabled());
-        await page.getByTestId("context-plan-select").click();
-        await picker.getByRole("radio", { name: "No plan" }).click();
-        await picker.getByRole("button", { name: "Apply" }).click();
-        await picker.waitFor({ state: "detached" });
         await button("Edit").click();
         await page.getByTestId("plan-copy-bind").click();
         await page.getByLabel("Plan name").fill("Private");
         await button("Save and apply").click();
-        await page.getByTestId("context-plan-select").getByText("Private").waitFor();
+        await page.getByTestId("model-plans-list").getByText("Private").first().waitFor();
         await page.getByTestId("unbind-project-copy-p").click();
         await remove.first().click();
         await button("Confirm deletion").click();
@@ -297,7 +288,12 @@ test(
           await page
             .locator('[data-testid^="subagents-top-tab-"]')
             .evaluateAll((nodes) => nodes.map((node) => node.dataset.testid)),
-          ["subagents-top-tab-roles", "subagents-top-tab-teams", "subagents-top-tab-projects"],
+          [
+            "subagents-top-tab-roles",
+            "subagents-top-tab-teams",
+            "subagents-top-tab-projects",
+            "subagents-top-tab-plans",
+          ],
         );
 
         // 验证默认工作区已翻译且置顶，其余项目按首字母升序排列
@@ -314,7 +310,7 @@ test(
             "subagents-project-picker",
             "project-model-plan-card",
             "role-teams",
-            "subagents-project-roles-card",
+            "project-groups-exclusive",
           ];
           const nodes = Object.fromEntries(
             ids.map((id) => [id, document.querySelector(`[data-testid="${id}"]`)]),
@@ -363,20 +359,70 @@ test(
         await page.getByTestId("effective-plan-user:fixture-agent").waitFor();
         await page.keyboard.press("Escape");
 
-        // 切换到默认工作区并跳转模型方案页，验证面包屑文案同样使用本地化名称
+        const configure = page.getByTestId("project-plan-configure");
+        const editor = page.getByTestId("model-plan-editor");
+        await configure.click();
+        assert.equal(await editor.getByTestId("plan-role-user:private-agent").count(), 0);
+        await editor.getByRole("button", { name: "Cancel" }).click();
+        await page.getByTestId("project-groups-exclusive").click();
+        await page.getByTestId("exclusive-role-private-agent").click();
+        await page
+          .locator('[data-testid="exclusive-role-private-agent"][data-state="checked"]')
+          .waitFor();
+        await configure.click();
+        await editor.getByText(/This plan is shared/).waitFor();
+        await editor.getByTestId("plan-role-user:private-agent").waitFor();
+        await editor.getByTestId("plan-role-user:fixture-agent").waitFor();
+        assert.equal(
+          await editor.getByRole("checkbox", { name: "Select all visible" }).isChecked(),
+          true,
+        );
+        await pickSelectOption(
+          page,
+          editor.getByTestId("plan-role-user:private-agent-strategy"),
+          "Inherit main session",
+        );
+        await editor.getByRole("button", { name: "Save and apply" }).click();
+        await editor.waitFor({ state: "detached" });
+        await page.getByTestId("plan-preview-toggle").click();
+        await page
+          .getByTestId("effective-plan-user:private-agent")
+          .getByText(/Inherit main session/)
+          .waitFor();
+        await page.keyboard.press("Escape");
+
+        assert.match(await page.getByTestId("project-plan-select").innerText(), /closed-beta/);
+        await configure.click();
+        assert.equal(await editor.getByLabel("Plan name").inputValue(), "closed-beta");
+        await editor.getByRole("button", { name: "Cancel" }).click();
+        const group = page.getByTestId("exclusive-group-private");
+        await group.click();
+        await page
+          .locator('[data-testid="exclusive-role-private-agent"][data-state="unchecked"]')
+          .waitFor();
+        await group.click();
+        await page
+          .locator('[data-testid="exclusive-role-private-agent"][data-state="checked"]')
+          .waitFor();
+        await pickSelectOption(page, projectSelect, /zebra-app/);
+        assert.match(await page.getByTestId("project-plan-select").innerText(), /High Quality/);
+        assert.equal(await group.isChecked(), false);
+        // 切换项目后进入完整方案库
         await pickSelectOption(page, projectSelect, /Default workspace/u);
         assert.match(await projectSelect.innerText(), /Default workspace/u);
         await page.getByRole("button", { name: "Manage plans", exact: true }).click();
-        await page.getByText("Viewing project: Default workspace", { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Back to subagents", exact: true }).click();
+        await page.getByTestId("model-plans-list").waitFor();
+        assert.equal(await page.getByTestId("context-plan-select").count(), 0);
+        await page.getByRole("button", { name: "Back to project config", exact: true }).click();
         await projectSelect.waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /Default workspace/u);
 
         // 从项目配置切换回 closed-beta 跳转模型方案页应携带项目上下文，返回后仍保持原项目与选项卡
         await pickSelectOption(page, projectSelect, /closed-beta/u);
         await page.getByRole("button", { name: "Manage plans", exact: true }).click();
-        await page.getByText("Viewing project: closed-beta", { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Back to subagents", exact: true }).click();
+        await page.getByTestId("model-plans-list").getByText("High Quality").first().waitFor();
+        assert.equal(await page.getByText(/Viewing project:/u).count(), 0);
+        await page.getByRole("button", { name: "Back to project config", exact: true }).click();
         await projectSelect.waitFor({ state: "visible" });
         assert.match(await projectSelect.innerText(), /closed-beta/u);
 
@@ -386,6 +432,18 @@ test(
         assert.equal(await page.getByTestId("global-model-plan-card").count(), 0);
         assert.equal(await page.getByTestId("plan-preview-toggle").count(), 0);
         assert.equal(await page.getByRole("button", { name: "Manage plans" }).count(), 0);
+        await page.getByTestId("manage-groups-exclusive").click();
+        await page.getByRole("button", { name: "New exclusive group" }).click();
+        const teamDialog = page.getByRole("dialog");
+        assert.ok(await teamDialog.getByTestId("team-exclusive").isChecked());
+        await teamDialog.getByRole("textbox").fill("Restricted team");
+        await teamDialog.getByRole("checkbox", { name: "fixture-agent" }).click();
+        await teamDialog.getByRole("button", { name: "Save", exact: true }).click();
+        await page.getByTestId("role-team-card-new").waitFor();
+        await page.getByTestId("subagents-top-tab-plans").click();
+        await page.getByLabel("Search plans").fill("High Quality");
+        await page.getByTestId("model-plan-card-plan-hq").waitFor();
+        assert.equal(await page.getByTestId("model-plan-card-generated").count(), 0);
         await page.getByTestId("subagents-top-tab-roles").click();
         await page.getByTestId("subagents-role-team-toolbar").waitFor({ state: "visible" });
         assert.equal(await page.getByTestId("global-model-plan-card").count(), 0);

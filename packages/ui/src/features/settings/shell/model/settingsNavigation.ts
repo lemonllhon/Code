@@ -12,7 +12,6 @@ const SETTINGS_SECTION_IDS = [
   "migration",
   "browser",
   "modelProvider",
-  "modelPlans",
   "memory",
   "projectManagement",
   "worktrees",

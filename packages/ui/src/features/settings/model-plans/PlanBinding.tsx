@@ -1,3 +1,4 @@
+import { ProjectPlanConfig } from "./ProjectPlanConfig.js";
 import { WorkspacePlanPicker } from "./WorkspacePlanPicker.js";
 import { Layers } from "lucide-react";
 import { resolveModelPlanPolicy, type AgentSummary, type RoleTeam } from "@lcode/shared";
@@ -17,6 +18,9 @@ export function PlanBinding({
   teams = [],
   selected = [],
   extraRoles = [],
+  exclusiveRoles = [],
+  projectLabel,
+  switchingProject,
   workspaceIdentity,
   choices = [],
 }: PlanProps & {
@@ -26,8 +30,11 @@ export function PlanBinding({
   teams?: RoleTeam[];
   selected?: string[];
   extraRoles?: string[];
+  exclusiveRoles?: string[];
+  projectLabel?: string;
+  switchingProject?: boolean;
   workspaceIdentity?: string;
-  choices?: readonly Choice[];
+  choices?: Choice[];
 }) {
   const t = usePlanLabels();
   const key = workspaceIdentity?.trim() || workspacePath;
@@ -35,6 +42,7 @@ export function PlanBinding({
   const roles = resolveTeamRoles(
     {
       roleTeams: teams,
+      projectExclusiveRoles: { [key]: exclusiveRoles },
       projectRoleTeams: { [key]: selected },
       projectExtraRoles: { [key]: extraRoles },
     },
@@ -42,6 +50,7 @@ export function PlanBinding({
   );
   const preview = agents.filter((item) => item.enabled && teamAllowsRole(roles, item.name));
 
+  const visibleNames = new Set(preview.map((agent) => agent.name.toLowerCase()));
   if (!workspacePath) return null;
   return (
     <SettingsSurfaceCard
@@ -66,6 +75,23 @@ export function PlanBinding({
           testId="project-plan-select"
         />
         <PlanPreview policy={policy} agents={preview} choices={choices} />
+        <ProjectPlanConfig
+          key={"config-" + key}
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          label={projectLabel || workspacePath}
+          disabled={switchingProject}
+          agents={preview}
+          plan={policy.plan}
+          state={state}
+          choices={choices}
+          teams={teams.filter(
+            (team) =>
+              (team.exclusive || !selected.length || selected.includes(team.id)) &&
+              team.roles.some((name) => visibleNames.has(name.toLowerCase())),
+          )}
+          onChange={onChange}
+        />
       </div>
     </SettingsSurfaceCard>
   );

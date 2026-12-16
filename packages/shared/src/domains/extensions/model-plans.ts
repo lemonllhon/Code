@@ -65,7 +65,12 @@ export type ModelPlanMutation =
   | {
       type: "save";
       plan: Omit<ModelPlan, "id"> & { id?: string };
-      bind?: { workspacePath: string; workspaceIdentity?: string; expectedId?: string };
+      bind?: {
+        workspacePath: string;
+        workspaceIdentity?: string;
+        expectedId?: string;
+        expectedRevision?: number;
+      };
     }
   | { type: "delete"; id: string }
   | {

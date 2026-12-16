@@ -82,17 +82,26 @@ export type AgentColor =
 export type SubagentsListMode = "allRuntimeScopes" | "settingsUserOnly" | "teamManagement";
 
 export interface RoleTeam {
+  exclusive?: boolean;
   id: string;
   name: string;
   roles: string[];
 }
 export interface RoleTeamState {
   roleTeams: RoleTeam[];
+  projectExclusiveRoles?: Record<string, string[]>;
   projectExtraRoles?: Record<string, string[]>;
   projectRoleTeams: Record<string, string[]>;
 }
 export type RoleTeamMutation =
-  | { type: "save"; id?: string; name: string; roles: string[] }
+  | {
+      type: "exclusive";
+      expectedRoles?: string[];
+      workspacePath: string;
+      workspaceIdentity?: string;
+      roles: string[];
+    }
+  | { type: "save"; id?: string; name: string; roles: string[]; exclusive?: boolean }
   | { type: "delete"; id: string }
   | {
       type: "select";
@@ -144,6 +153,7 @@ export interface AgentsCapability {
 export interface AgentsListResult {
   modelPlans?: import("./model-plans.js").ModelPlanState;
   roleTeams?: RoleTeam[];
+  projectExclusiveRoles?: Record<string, string[]>;
   projectExtraRoles?: Record<string, string[]>;
   projectRoleTeams?: Record<string, string[]>;
   selectedTeamIds?: string[];

@@ -20,7 +20,6 @@ export function PlanListCard({
   plan,
   choices,
   usedProjects,
-  isCurrentForContext,
   deleting,
   projectLabels,
   onCopy,
@@ -32,7 +31,6 @@ export function PlanListCard({
   plan: ModelPlan;
   choices: Choice[];
   usedProjects: string[];
-  isCurrentForContext: boolean;
   deleting: boolean;
   projectLabels?: ReadonlyMap<string, string>;
   onCopy: () => void;
@@ -52,9 +50,6 @@ export function PlanListCard({
       title={plan.name}
       badge={
         <>
-          {isCurrentForContext ? (
-            <SettingsStatusBadge tone="success">{t("current")}</SettingsStatusBadge>
-          ) : null}
           {ruleCount > 0 ? (
             <SettingsStatusBadge tone="neutral">
               {t("rulesCount", { count: ruleCount })}

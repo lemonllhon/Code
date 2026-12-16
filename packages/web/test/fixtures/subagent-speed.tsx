@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
 import type {
@@ -61,7 +61,7 @@ const modelPlansState: ModelPlanState = withProjects
           defaultModel: selection,
         },
       ],
-      projects: { "/fixture/closed-beta": "plan-hq" },
+      projects: { "/fixture/closed-beta": "plan-hq", "/fixture/zebra-app": "plan-hq" },
       inherit: {},
     }
   : { plans: [], projects: {}, inherit: {} };
@@ -70,6 +70,16 @@ const projectRoleTeams: Record<string, string[]> = withProjects
   : {};
 const projectExtraRoles: Record<string, string[]> = {};
 const roleTeams = withProjects ? defaultRoleTeams() : [];
+const projectExclusiveRoles: Record<string, string[]> = {};
+if (withProjects) {
+  agents.push({
+    ...agents[1]!,
+    name: "private-agent",
+    id: "user:private-agent",
+    path: "/fixture/agents/private-agent.md",
+  });
+  roleTeams.push({ id: "private", name: "Private", exclusive: true, roles: ["private-agent"] });
+}
 const fixture = { agents, roleOverrides, saves: [] as (ModelSelection | undefined)[] };
 Object.assign(window, { __subagentSpeedFixture: fixture });
 const view = {
@@ -101,6 +111,7 @@ const services = {
       }
       return {
         roleTeams: structuredClone(roleTeams),
+        projectExclusiveRoles: structuredClone(projectExclusiveRoles),
         projectExtraRoles: structuredClone(projectExtraRoles),
         projectRoleTeams: structuredClone(projectRoleTeams),
         selectedTeamIds: structuredClone(projectRoleTeams[workspacePath] ?? []),
@@ -114,6 +125,14 @@ const services = {
       };
     },
     mutateModelPlan: async (action: ModelPlanMutation) => {
+      if (action.type === "save") {
+        const saved = { ...action.plan, id: action.plan.id ?? "generated" };
+        modelPlansState.plans = [
+          ...modelPlansState.plans.filter((plan) => plan.id !== saved.id),
+          saved,
+        ];
+        if (action.bind) modelPlansState.projects[action.bind.workspacePath] = saved.id;
+      }
       if (action.type === "project") {
         if (action.id) modelPlansState.projects[action.workspacePath] = action.id;
         else delete modelPlansState.projects[action.workspacePath];
@@ -127,6 +146,14 @@ const services = {
       }
     },
     mutateRoleTeam: async (action: import("@lcode/shared").RoleTeamMutation) => {
+      if (action.type === "save")
+        roleTeams.push({
+          id: "new",
+          name: action.name,
+          roles: action.roles,
+          exclusive: action.exclusive,
+        });
+      if (action.type === "exclusive") projectExclusiveRoles[action.workspacePath] = action.roles;
       if (action.type === "select") {
         projectRoleTeams[action.workspacePath] = action.teamIds;
         projectExtraRoles[action.workspacePath] = action.extraRoles ?? [];
@@ -156,7 +183,6 @@ const services = {
   pluginManagementService: {},
 } as unknown as IServiceAccessor;
 function SettingsFixture() {
-  const [section, setSection] = useState<"subagents" | "modelPlans" | "modelProvider">("subagents");
   const addTab = useTabStore((state) => state.addTab);
   useEffect(() => {
     if (withProjects) {
@@ -165,14 +191,7 @@ function SettingsFixture() {
       addTab("/fixture/.lcode/workspaces/default", { workspacePurpose: "conversation" });
     }
   }, [addTab]);
-  if (section === "modelProvider") return null;
-  return (
-    <SubagentSettings
-      section={section}
-      navigate={setSection}
-      activeWorkspacePath={withProjects ? "/fixture/alpha-app" : undefined}
-    />
-  );
+  return <SubagentSettings activeWorkspacePath={withProjects ? "/fixture/alpha-app" : undefined} />;
 }
 
 createRoot(document.getElementById("root")!).render(

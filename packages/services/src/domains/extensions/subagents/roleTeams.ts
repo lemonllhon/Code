@@ -3,6 +3,7 @@ import { updateModelPlanState } from "./modelPlans.js";
 import { randomUUID } from "node:crypto";
 import type { AgentSummary, RoleTeamMutation, SubagentsListMode } from "@lcode/shared";
 import {
+  exclusiveRoleNames,
   resolveTeamRoles,
   teamAllowsRole,
   isBuiltInSpecialistRoleName,
@@ -10,14 +11,64 @@ import {
 } from "@lcode/shared/specialist-role-presets";
 import type { AgentsStateFile } from "./subagentStateFile.js";
 
+function replaceTeams(
+  state: AgentsStateFile,
+  roleTeams: AgentsStateFile["roleTeams"],
+): AgentsStateFile {
+  const restricted = exclusiveRoleNames(roleTeams);
+  const projectExclusiveRoles: Record<string, string[]> = {};
+  for (const [key, roles] of Object.entries(state.projectExclusiveRoles ?? {})) {
+    const retained = roles.filter((name) => restricted.has(name));
+    if (retained.length) projectExclusiveRoles[key] = retained;
+  }
+  const projectRoleTeams = { ...state.projectRoleTeams };
+  const projectExtraRoles = { ...state.projectExtraRoles };
+  // 由普通团队改为专属时，历史团队勾选不能自动授予专属角色。
+  const converted = new Set(roleTeams.filter((team) => team.exclusive).map((team) => team.id));
+  for (const [key, ids] of Object.entries(projectRoleTeams)) {
+    if (!ids.some((id) => converted.has(id))) continue;
+    const remaining = ids.filter((id) => !converted.has(id));
+    if (remaining.length) projectRoleTeams[key] = remaining;
+    else {
+      delete projectRoleTeams[key];
+      delete projectExtraRoles[key];
+    }
+  }
+  return { ...state, roleTeams, projectRoleTeams, projectExtraRoles, projectExclusiveRoles };
+}
+
 export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation): AgentsStateFile {
   const teams = state.roleTeams;
+  if (params.type === "exclusive") {
+    const key = params.workspaceIdentity?.trim() || params.workspacePath;
+    const allowed = exclusiveRoleNames(teams);
+    if (
+      !key?.trim() ||
+      !Array.isArray(params.roles) ||
+      params.roles.some((name) => !allowed.has(name))
+    )
+      throw new Error("Invalid exclusive roles");
+    const projectExclusiveRoles = { ...state.projectExclusiveRoles };
+    // 多窗口编辑时，旧清单不得恢复其他窗口刚刚撤销的项目权限。
+    const current = new Set(projectExclusiveRoles[key] ?? []);
+    const expected = params.expectedRoles;
+    if (
+      expected !== undefined &&
+      (!Array.isArray(expected) ||
+        new Set(expected).size !== current.size ||
+        expected.some((name) => !current.has(name)))
+    )
+      throw new Error("Exclusive role conflict");
+    if (params.roles.length) projectExclusiveRoles[key] = [...new Set(params.roles)];
+    else delete projectExclusiveRoles[key];
+    return { ...state, projectExclusiveRoles };
+  }
   if (params.type === "select") {
     const key = params.workspaceIdentity?.trim() || params.workspacePath;
     if (!key?.trim()) throw new Error("Workspace path required");
     if (
       !Array.isArray(params.teamIds) ||
-      params.teamIds.some((id) => !teams.some((team) => team.id === id))
+      params.teamIds.some((id) => !teams.some((team) => !team.exclusive && team.id === id))
     )
       throw new Error("Unknown role team");
     const projectRoleTeams = { ...state.projectRoleTeams, [key]: [...new Set(params.teamIds)] };
@@ -36,7 +87,10 @@ export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation)
     return { ...state, projectRoleTeams, projectExtraRoles };
   }
   if (params.type === "delete")
-    return { ...state, roleTeams: teams.filter((team) => team.id !== params.id) };
+    return replaceTeams(
+      state,
+      teams.filter((team) => team.id !== params.id),
+    );
   if (
     params.type !== "save" ||
     !params.name.trim() ||
@@ -52,14 +106,21 @@ export function updateRoleTeam(state: AgentsStateFile, params: RoleTeamMutation)
   const roles = [...new Set(params.roles.map((role) => role.trim().toLowerCase()))];
   if (roles.some((role) => !role || isCoreBuiltInSubagentName(role)))
     throw new Error("Invalid specialist role");
-  const next = { id: params.id ?? randomUUID(), name, roles };
-  return {
-    ...state,
-    roleTeams:
-      params.id === undefined
-        ? [...teams, next]
-        : teams.map((team) => (team.id === next.id ? next : team)),
+  const exclusive = params.exclusive ?? teams.find((team) => team.id === params.id)?.exclusive;
+  if (exclusive !== undefined && typeof exclusive !== "boolean")
+    throw new Error("Invalid team scope");
+  const next = {
+    id: params.id ?? randomUUID(),
+    name,
+    roles,
+    ...(exclusive ? { exclusive: true } : {}),
   };
+  return replaceTeams(
+    state,
+    params.id === undefined
+      ? [...teams, next]
+      : teams.map((team) => (team.id === next.id ? next : team)),
+  );
 }
 function attachEnabledState(agents: AgentSummary[], state: AgentsStateFile): AgentSummary[] {
   const disabledSet = new Set(state.disabledAgentIds);
@@ -109,6 +170,7 @@ export function projectRoleTeams(
     userAgents: agents.filter((agent) => agent.source === "user"),
     pluginAgents: attachEnabledState(plugins.filter(visible), state),
     roleTeams: state.roleTeams,
+    projectExclusiveRoles: state.projectExclusiveRoles,
     projectExtraRoles: state.projectExtraRoles,
     projectRoleTeams: state.projectRoleTeams,
     selectedTeamIds: Object.hasOwn(state.projectRoleTeams, key) ? state.projectRoleTeams[key] : [],
@@ -134,11 +196,13 @@ export function renameRoleReferences(
   state.disabledAgentIds = [...disabled].sort();
   if (workspace) {
     const roles = resolveTeamRoles(state, workspace);
-    if (roles?.has(before)) {
+    if (state.projectRoleTeams[workspace]?.length && roles?.has(before)) {
       const extras = (state.projectExtraRoles ??= {});
       extras[workspace] = replaceName([...(extras[workspace] ?? []), before]);
     }
   } else {
+    for (const [key, names] of Object.entries(state.projectExclusiveRoles ?? {}))
+      state.projectExclusiveRoles![key] = replaceName(names);
     for (const team of state.roleTeams) team.roles = replaceName(team.roles);
     for (const [key, names] of Object.entries(state.projectExtraRoles ?? {}))
       state.projectExtraRoles![key] = replaceName(names);

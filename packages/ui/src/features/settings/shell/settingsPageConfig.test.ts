@@ -52,22 +52,14 @@ test("各组按当前语言名称从短到长排列，等长保留注册顺序�
       if (remoteIndex >= 0) {
         assert.equal(group.sections[remoteIndex + 1]?.id, "remoteDevices");
         assert.equal(group.sections[remoteIndex + 2]?.id, "modelProvider");
-        assert.equal(group.sections[remoteIndex + 3]?.id, "modelPlans");
-      } else {
-        const providerIndex = group.sections.findIndex((section) => section.id === "modelProvider");
-        if (providerIndex >= 0) {
-          assert.equal(group.sections[providerIndex + 1]?.id, "modelPlans");
-        }
       }
+      assert.ok(!group.sections.some((section) => String(section.id) === "modelPlans"));
       const comparable =
         remoteIndex >= 0
           ? group.sections.filter(
-              (section) =>
-                section.id !== "modelProvider" &&
-                section.id !== "modelPlans" &&
-                section.id !== "remoteDevices",
+              (section) => section.id !== "modelProvider" && section.id !== "remoteDevices",
             )
-          : group.sections.filter((section) => section.id !== "modelPlans");
+          : group.sections;
       for (let index = 1; index < comparable.length; index++) {
         const current = comparable[index]!;
         const preceding = comparable[index - 1]!;

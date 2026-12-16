@@ -40,12 +40,11 @@ import {
 } from "@/components/ui/dialog.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
-import { RoleTeamManager } from "./RoleTeamManager.js";
+import { RoleGroupManager } from "./RoleGroups.js";
 import { ModelPlansPage } from "../model-plans/ModelPlansPage.js";
 import {
   useHostPlanNavigation,
   type HostPlanNavigation,
-  type PlanSection,
   type SubagentsTopTab,
 } from "../model-plans/usePlanNavigation.js";
 import {
@@ -128,18 +127,14 @@ interface SubagentsSectionProps {
 }
 
 export function SubagentSettings({
-  section,
-  navigate,
   activeWorkspacePath,
   activeWorkspaceIdentity,
 }: {
-  section: PlanSection;
-  navigate: (section: PlanSection | "modelProvider") => void;
   activeWorkspacePath?: string | null;
   activeWorkspaceIdentity?: string;
 }) {
   const initialScopeKey = activeWorkspaceIdentity?.trim() || activeWorkspacePath || "user";
-  const navigation = useHostPlanNavigation(section, navigate, initialScopeKey);
+  const navigation = useHostPlanNavigation(initialScopeKey);
   const intl = useLCodeIntl().intl;
   if (navigation.unavailable)
     return (
@@ -157,10 +152,62 @@ export function SubagentSettings({
     );
   // 切换宿主必须卸载旧目录和编辑草稿，同宿主本地项目切换则保留布局。
   const hostKey = navigation.remote?.remoteSessionId ?? "local";
-  return section === "modelPlans" ? (
-    <ModelPlansPage key={hostKey} navigation={navigation} />
+  return navigation.subagentsTab === "plans" ? (
+    <div className="space-y-5">
+      <SubagentTabs value="plans" onChange={navigation.switchTab} />
+      <ModelPlansPage key={hostKey} navigation={navigation} />
+    </div>
   ) : (
     <SubagentsSection key={hostKey} navigation={navigation} />
+  );
+}
+
+function SubagentTabs({
+  value,
+  onChange,
+  roleCount,
+  groupCount,
+  projectCount,
+}: {
+  value: SubagentsTopTab;
+  onChange: (tab: SubagentsTopTab) => void;
+  roleCount?: number;
+  groupCount?: number;
+  projectCount?: number;
+}) {
+  const { intl } = useLCodeIntl();
+  return (
+    <SettingsSegmentedTabs
+      variant="bar"
+      value={value}
+      onValueChange={onChange}
+      ariaLabel={intl.formatMessage({ id: "settings.subagents.title" })}
+      items={[
+        {
+          value: "roles",
+          label: intl.formatMessage({ id: "settings.subagents.topTab.roles" }),
+          count: roleCount,
+          testId: "subagents-top-tab-roles",
+        },
+        {
+          value: "teams",
+          label: intl.formatMessage({ id: "settings.subagents.topTab.teams" }),
+          count: groupCount,
+          testId: "subagents-top-tab-teams",
+        },
+        {
+          value: "projects",
+          label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
+          count: projectCount,
+          testId: "subagents-top-tab-projects",
+        },
+        {
+          value: "plans",
+          label: intl.formatMessage({ id: "settings.plans.title" }),
+          testId: "subagents-top-tab-plans",
+        },
+      ]}
+    />
   );
 }
 
@@ -720,6 +767,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     path: string;
     plans?: ModelPlanState;
     teams: RoleTeam[];
+    projectExclusiveRoles?: Record<string, string[]>;
     projectExtraRoles?: Record<string, string[]>;
     projectRoleTeams?: Record<string, string[]>;
     selected: string[];
@@ -745,9 +793,6 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     subagentsTab: activeTopTab,
     setSubagentsTab,
   } = navigation;
-  const [lastProjectKey, setLastProjectKey] = useState(
-    selectedScopeKey !== "user" ? selectedScopeKey : "",
-  );
   const [draftScopeKey, setDraftScopeKey] = useState("user");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const formDirtyRef = useRef(false);
@@ -755,6 +800,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     const boundPaths = [
       ...Object.keys(teamData?.plans?.projects ?? {}),
       ...Object.keys(teamData?.projectRoleTeams ?? {}),
+      ...Object.keys(teamData?.projectExclusiveRoles ?? {}),
     ];
     const local = collectLocalSubagentProjects({
       workspaceTabs,
@@ -781,14 +827,14 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
     settings,
     teamData?.plans?.projects,
     teamData?.projectRoleTeams,
+    teamData?.projectExclusiveRoles,
     workspaceTabs,
   ]);
   const hasLoadedCatalog = teamData !== undefined;
   const selectedProject = useMemo(() => {
     if (activeTopTab !== "projects") return undefined;
-    const candidateKey = selectedScopeKey !== "user" ? selectedScopeKey : lastProjectKey;
-    return projects.find((project) => project.key === candidateKey) ?? projects[0];
-  }, [activeTopTab, lastProjectKey, projects, selectedScopeKey]);
+    return projects.find((project) => project.key === selectedScopeKey) ?? projects[0];
+  }, [activeTopTab, projects, selectedScopeKey]);
   // 根因：从模型方案页返回时，历史绑定项目尚未在首帧进入 projects，提前回退会覆盖保留的 selectedScopeKey。
   // 修复依据：在首轮目录加载完成前保留导航传入的 selectedScopeKey 用于请求，加载后再对真正失效的项目回退。
   useEffect(() => {
@@ -796,20 +842,8 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       if (!hasLoadedCatalog && selectedScopeKey !== "user") return;
       const nextKey = selectedProject?.key ?? "user";
       if (nextKey !== selectedScopeKey) setSelectedScopeKey(nextKey);
-      if (selectedProject && selectedProject.key !== lastProjectKey) {
-        setLastProjectKey(selectedProject.key);
-      }
-    } else if (selectedScopeKey !== "user") {
-      setSelectedScopeKey("user");
     }
-  }, [
-    activeTopTab,
-    hasLoadedCatalog,
-    lastProjectKey,
-    selectedProject,
-    selectedScopeKey,
-    setSelectedScopeKey,
-  ]);
+  }, [activeTopTab, hasLoadedCatalog, selectedProject, selectedScopeKey, setSelectedScopeKey]);
   const targetWorkspacePath =
     navigation.remote?.workspacePath ??
     (activeTopTab === "projects"
@@ -868,6 +902,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
                 teams: result.roleTeams,
                 projectRoleTeams: result.projectRoleTeams,
                 projectExtraRoles: result.projectExtraRoles,
+                projectExclusiveRoles: result.projectExclusiveRoles,
                 selected: result.selectedTeamIds ?? [],
               }
             : undefined,
@@ -991,12 +1026,11 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
             workspacePath: draftProject?.workspacePath ?? targetWorkspacePath ?? undefined,
             workspaceIdentity: targetWorkspaceIdentity,
           });
-          if (draftScopeKey !== selectedScopeKey) {
+          if (draftScopeKey !== (activeScope === "user" ? "user" : selectedScopeKey)) {
             if (draftScopeKey === "user") {
               setSubagentsTab("roles");
-              setSelectedScopeKey("user");
             } else {
-              setLastProjectKey(draftScopeKey);
+              navigation.setProjectGroup("exclusive");
               setSubagentsTab("projects");
               setSelectedScopeKey(draftScopeKey);
             }
@@ -1015,6 +1049,8 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
       }
     },
     [
+      activeScope,
+      navigation,
       draftScopeKey,
       editingAgent,
       projects,
@@ -1350,22 +1386,11 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   );
 
   const handleTopTabChange = (nextTab: SubagentsTopTab) => {
-    setSubagentsTab(nextTab);
+    navigation.switchTab(nextTab);
     if (nextTab === "projects") {
       setQuery("");
-      const nextProjectKey = lastProjectKey || projects[0]?.key || "user";
-      setSelectedScopeKey(nextProjectKey);
-    } else {
-      if (selectedScopeKey !== "user") {
-        setLastProjectKey(selectedScopeKey);
-      }
-      setSelectedScopeKey("user");
+      if (selectedScopeKey === "user") setSelectedScopeKey(projects[0]?.key ?? "user");
     }
-  };
-
-  const handleSelectProject = (projectKey: string) => {
-    setLastProjectKey(projectKey);
-    setSelectedScopeKey(projectKey);
   };
 
   const renderPluginGroupTitle = (pluginId: string, items: AgentSummary[]) =>
@@ -1387,31 +1412,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
   return (
     <div className="space-y-5">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <SettingsSegmentedTabs
-          variant="bar"
+        <SubagentTabs
           value={activeTopTab}
-          onValueChange={handleTopTabChange}
-          ariaLabel={intl.formatMessage({ id: "settings.subagents.title" })}
-          items={[
-            {
-              value: "roles",
-              label: intl.formatMessage({ id: "settings.subagents.topTab.roles" }),
-              count: activeTopTab === "roles" ? headerTotalCount : undefined,
-              testId: "subagents-top-tab-roles",
-            },
-            {
-              value: "teams",
-              label: intl.formatMessage({ id: "settings.subagents.topTab.teams" }),
-              count: teamData?.teams.length,
-              testId: "subagents-top-tab-teams",
-            },
-            {
-              value: "projects",
-              label: intl.formatMessage({ id: "settings.subagents.topTab.projects" }),
-              count: projects.length,
-              testId: "subagents-top-tab-projects",
-            },
-          ]}
+          onChange={handleTopTabChange}
+          roleCount={activeTopTab === "roles" ? headerTotalCount : undefined}
+          groupCount={teamData?.teams.length}
+          projectCount={projects.length}
         />
         {activeTopTab === "roles" ? (
           <SettingsSearchInput
@@ -1458,7 +1464,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         <SubagentsProjectConfigView
           projects={projects}
           selectedProject={selectedProject}
-          onSelectProject={handleSelectProject}
+          onSelectProject={setSelectedScopeKey}
           teamData={teamData}
           switchingProject={Boolean(
             selectedProject && teamData && teamData.path !== selectedProject.workspacePath,
@@ -1481,12 +1487,9 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         />
       ) : activeTopTab === "teams" ? (
         teamData ? (
-          <RoleTeamManager
-            key="teams-manage"
-            workspacePath=""
+          <RoleGroupManager
             agents={agents}
             teams={teamData.teams}
-            selected={[]}
             teamUsageCounts={teamUsageCounts}
             onChange={async (params) => {
               await subagentsService.mutateRoleTeam(params);

@@ -19,6 +19,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 
 export interface RoleTeamDraft {
+  exclusive?: boolean;
   id?: string;
   name: string;
   roles: string[];
@@ -32,6 +33,7 @@ export function RoleTeamEditDialog({
   error,
   label,
   onToggleRole,
+  onExclusiveChange,
   onNameChange,
   onSave,
   onClose,
@@ -43,6 +45,7 @@ export function RoleTeamEditDialog({
   error: string;
   label: (name: string) => string;
   onToggleRole: (name: string) => void;
+  onExclusiveChange: (value: boolean) => void;
   onNameChange: (name: string) => void;
   onSave: () => void;
   onClose: () => void;
@@ -65,6 +68,19 @@ export function RoleTeamEditDialog({
         {draft ? (
           <>
             <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-1">
+              <label className="flex items-start gap-2 text-ui-sm">
+                <Checkbox
+                  data-testid="team-exclusive"
+                  checked={!!draft.exclusive}
+                  onCheckedChange={(value) => onExclusiveChange(value === true)}
+                />
+                <span>
+                  {t("exclusive")}
+                  <span className="block text-ui-xs text-foreground-subtle">
+                    {t("isolationHint")}
+                  </span>
+                </span>
+              </label>
               <div className="space-y-1.5">
                 <label
                   htmlFor="role-team-name-input"

@@ -344,8 +344,16 @@ export function findSpecialistRolePreset(name: string): SpecialistRolePreset | u
   return PRESET_BY_NAME.get(name.trim().toLowerCase());
 }
 
-export { defaultRoleTeams, normalizeRoleTeamState, resolveTeamRoles } from "./role-team-state.js";
+export {
+  exclusiveRoleNames,
+  defaultRoleTeams,
+  normalizeRoleTeamState,
+  resolveTeamRoles,
+} from "./role-team-state.js";
 
-export function teamAllowsRole(roles: ReadonlySet<string> | undefined, name: string): boolean {
+export function teamAllowsRole(
+  roles: Pick<ReadonlySet<string>, "has"> | undefined,
+  name: string,
+): boolean {
   return !roles || isCoreBuiltInSubagentName(name) || roles.has(name.trim().toLowerCase());
 }

@@ -38,7 +38,7 @@ interface LoadLCodeAgentProfilesInput {
 
 interface LoadLCodeAgentProfilesResult {
   modelPlanPolicy?: ModelPlanPolicy;
-  teamRoles?: ReadonlySet<string>;
+  teamRoles?: Pick<ReadonlySet<string>, "has">;
   reservedNames?: string[];
   disabledAgentIds?: ReadonlySet<string>;
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
@@ -52,7 +52,7 @@ interface LoadLCodeAgentProfilesResult {
 interface LoadPluginAgentProfilesInput {
   logger?: Logger;
   plugins: readonly PluginMetadata[];
-  teamRoles?: ReadonlySet<string>;
+  teamRoles?: Pick<ReadonlySet<string>, "has">;
   disabledAgentIds?: ReadonlySet<string>;
   reservedProfileNames?: Iterable<string>;
   /** 来自已完成存储迁移的启动快照；不在插件 loader 另读磁盘或查询账号。 */

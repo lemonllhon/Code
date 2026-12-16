@@ -13,13 +13,28 @@ export function updateModelPlanState(
   switch (params.type) {
     case "save": {
       const { id, ...draft } = params.plan;
+      if (params.bind) {
+        const { workspaceIdentity, workspacePath, expectedId, expectedRevision } = params.bind;
+        const key = workspaceIdentity?.trim() || workspacePath;
+        const source = state.plans.find((plan) => plan.id === expectedId);
+        // 项目弹窗打开后，其他窗口可能换绑或新增引用，不能把项目修改写进共享方案。
+        if (
+          !key.trim() ||
+          state.projects[key] !== expectedId ||
+          (expectedRevision !== undefined && (source?.revision ?? 0) !== expectedRevision) ||
+          (id !== undefined &&
+            (id !== expectedId ||
+              Object.entries(state.projects).some(
+                ([workspace, other]) => other === id && workspace !== key,
+              )))
+        )
+          throw new Error("Model plan conflict");
+      }
       if (id === undefined) {
         const newId = randomUUID();
         state.plans.push({ ...draft, id: newId, revision: 1 });
         if (params.bind) {
           const key = params.bind.workspaceIdentity?.trim() || params.bind.workspacePath;
-          if (!key.trim() || state.projects[key] !== params.bind.expectedId)
-            throw new Error("Model plan conflict");
           state.projects = { ...state.projects, [key]: newId };
         }
       } else {

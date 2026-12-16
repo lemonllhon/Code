@@ -981,8 +981,7 @@ function PlansFixture() {
     reasoningLevel: ["low", "high"],
     speed: ["default", "priority"],
   }));
-  const [section, setSection] = useState<"modelPlans" | "subagents">("modelPlans");
-  const nav = usePlanNavigation(section, setSection);
+  const nav = usePlanNavigation("user", "plans");
   const agents = ["architect", "tester", "backend"].map((name) => ({
     id: name,
     name,
@@ -993,7 +992,7 @@ function PlansFixture() {
     enabled: true,
     path: "",
   }));
-  if (section === "modelPlans")
+  if (nav.subagentsTab === "plans")
     return (
       <PlanEditor
         state={state}

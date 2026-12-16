@@ -7,19 +7,50 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import type { AgentSummary, ModelPlan, RoleTeam } from "@lcode/shared";
+import type { AgentSummary, ModelPlanState, ModelPlan, RoleTeam } from "@lcode/shared";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
-import { Tier, usePlanLabels, type Choice } from "./PlanControls.js";
+import { Tier, validChoice, usePlanLabels, type Choice } from "./PlanControls.js";
 import { PlanRoles } from "./PlanRoles.js";
 
+export function validateDraft(
+  draft: Partial<ModelPlan> | undefined,
+  state: ModelPlanState,
+  choices: Choice[],
+  visibleIds?: ReadonlySet<string>,
+) {
+  const duplicate = Boolean(
+    draft?.name &&
+    state.plans.some(
+      (plan) =>
+        plan.id !== draft.id && plan.name.toLowerCase() === draft.name?.trim().toLowerCase(),
+    ),
+  );
+  const fixedSelections = Object.entries(draft?.roleRules ?? {})
+    .filter(([id]) => !visibleIds || visibleIds.has(id))
+    .map(([, rule]) => rule)
+    .flatMap((rule) =>
+      rule.mode === "fixed" ? [rule.selection, ...(rule.fallback ? [rule.fallback] : [])] : [],
+    );
+  const invalid = Boolean(
+    draft &&
+    [
+      ...fixedSelections,
+      ...(draft.defaultModel ? [draft.defaultModel] : []),
+      ...(draft.fallback ? [draft.fallback] : []),
+    ].some((value) => !value || !validChoice(choices, value)),
+  );
+
+  return { duplicate, invalid };
+}
 export type PlanDraftMode = "create" | "edit" | "copy";
 
 export function PlanDraftForm({
   draft,
   draftMode,
+  projectLabel,
   binding,
   busy,
   error,
@@ -37,6 +68,7 @@ export function PlanDraftForm({
 }: {
   draft: Partial<ModelPlan>;
   draftMode: PlanDraftMode;
+  projectLabel?: string;
   binding: boolean;
   busy: boolean;
   error: boolean;
@@ -53,8 +85,9 @@ export function PlanDraftForm({
   onCancel: () => void;
 }) {
   const t = usePlanLabels();
-  const editorTitle =
-    draftMode === "edit"
+  const editorTitle = projectLabel
+    ? t("configureTitle", { project: projectLabel })
+    : draftMode === "edit"
       ? t("editTitle")
       : draftMode === "copy"
         ? t("copyTitle")
@@ -74,7 +107,9 @@ export function PlanDraftForm({
       >
         <DialogHeader className="pr-8">
           <DialogTitle>{editorTitle}</DialogTitle>
-          <DialogDescription>{t("hint")}</DialogDescription>
+          <DialogDescription>
+            {projectLabel ? t(draftMode === "copy" ? "copyHint" : "projectHint") : t("hint")}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <fieldset disabled={busy} className="min-w-0 space-y-5">
@@ -155,6 +190,7 @@ export function PlanDraftForm({
               </div>
             </div>
             <PlanRoles
+              projectOnly={!!projectLabel}
               agents={agents}
               teams={teams}
               choices={choices}
