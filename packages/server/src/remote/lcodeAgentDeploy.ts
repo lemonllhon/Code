@@ -118,7 +118,7 @@ async function shouldSkipLCodeAgentDeploy(params: {
             `${buildRemoteAgentOfficialPluginDir(params.remoteProviderDir)}/language-servers/${file}`,
         ),
       ];
-  // 根因：原先在身份比对前无条件发起 85+ 次串行 backend.exists，每次连接与升级均额外停顿约 10 秒。
+  // 根因：原先在身份比对前无条件对每个成员串行发起 backend.exists，连接与升级会逐项等待远端往返。
   // 修复依据：仅在 SHA 命中后执行单次批量 POSIX 文件存在性探测，合并校验 wrapper、bundle 与插件必需文件。
   const missingPaths = await findMissingRemotePaths(params.backend, [
     params.remoteBinaryPath,

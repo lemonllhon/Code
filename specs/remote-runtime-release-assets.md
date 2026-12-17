@@ -108,13 +108,13 @@ Windows 写入失败和源文件截断，已恢复对应源文件及本次改动
 
 1. **离线语言服务器独立内容寻址（`language-servers` 组件解耦）**：
    - 将约 140+ MB 的内置语言服务器从 `glm` 组件拆分为独立内容寻址组件 `id: "language-servers"`（`mount: "language-servers/<platformArch>"`），远端运行落点保持 `~/.lcode/server/agents/glm/packages/language-servers`，不改变 CLI `bundledServers` 发现路径。
-   - `glm` 组件仅携带 `lcode.cjs` 与内置官方插件（`packages/<plugin>`），常规应用升级若仅变更 `server-bundle` 或 `lcode.cjs` 而未变更语言服务器内容，远端与本机均按 `language-servers` 独立 SHA-256 直接复用，单次版本升级下载与上传体积下降约 95%。
+   - `glm` 组件仅携带 `lcode.cjs` 与内置官方插件（`packages/<plugin>`），常规应用升级若仅变更 `server-bundle` 或 `lcode.cjs` 而未变更语言服务器内容，远端与本机均按 `language-servers` 独立 SHA-256 直接复用，仅下载并上传变更组件，不再重复传输未变更的语言服务器归档。
    - `glm` 更新 `~/.lcode/server/agents/glm/packages` 时，在事务锁与 staging 目录内将既有 `packages/language-servers` 原子迁入新 staging（`preserveExistingSubdirs`），避免替换插件目录时误删已就绪的语言服务器；兼容不含 `language-servers` 独立组件的旧版 manifest。
 2. **消除跨版本盲目清缓存与不变组件重传**：
    - 本机 `remote-assets-cache/components/<id>/[<platformArch>/]<sha256>` 以校验通过的归档 SHA-256 寻址；除用户显式传入 `force: true` 或关键成员缺失外，升级连接多台远端主机必须 100% 复用已校验的本机 SHA 缓存，禁止在 `appVersionChanged` 时删除重下同一 SHA 归档。
    - 远端 `~/.lcode/server/.asset-components/<id>.json` 记录写入时的 `appVersion` 与 `sha256`：`language-servers`、`mise`、`lcode-execd` 等独立组件只要 `sha256` 与必需文件校验通过，跨桌面版本升级零重传；`glm` 在 `sha256` 未变且 `appVersion` 与升级前远端 `lcode-server.cjs` 版本一致（非无标记历史版本覆盖）且能力与必需文件完整时同样跳过重传。
 3. **单次批量 POSIX 路径探测**：
-   - 远端多文件完整性核验（官方插件、语言服务器、组件缓存与 `mise` 成员）在 SHA 命中后再执行，并合并为单次 `backend.exec` POSIX 批量检查（输出哨兵头与缺失下标），消除每次连接 80+ 次串行 `backend.exists` 造成的约 10 秒 RTT 停顿；非标准测试桩无哨兵输出时回退逐项 `backend.exists`。
+   - 远端多文件完整性核验（官方插件、语言服务器、组件缓存与 `mise` 成员）在 SHA 命中后再执行，并合并为单次 `backend.exec` POSIX 批量检查（输出哨兵头与缺失下标），避免每次连接对每个成员逐项串行发起 `backend.exists` 探测；非标准测试桩无哨兵输出时回退逐项 `backend.exists`。
 4. **6 路并发 HTTP Range 下载、预打包归档直传与大体积 `.cjs` Gzip 上传**：
    - 本机组件缓存下载对非 `bundled` 源且 `>= 4 MiB`、支持 `206 Partial Content` 的归档启用 6 路并发 HTTP `Range` 分片下载（`4 MiB` 分片），不支持 `Range` 时无损回退 `200 OK` 单流；多组件缓存拉取并行执行。
    - 组件缓存落盘时保留已校验的同级 `<sha256>.tar.gz`；`LocalUploadAssetInstaller.installDirectory` 安装完整组件 mount 时校验归档 SHA-256 后直接上传该 `.tar.gz` 解压，消除本机二次单线程 `createTarGzArchive` 重压缩耗时。
@@ -161,5 +161,5 @@ sequenceDiagram
 
 1. 桌面版本升级（`server-bundle` 与 `glm` 的 `lcode.cjs` SHA 更新，但 `language-servers`、`node-runtime`、`mise`、`lcode-execd`、`bfs`、`ripgrep`、`ugrep` SHA 未变）：仅下载并上传 `server-bundle` 与轻量 `glm`，`language-servers` 及未变工具 **0 次下载、0 次上传**，且升级后 `~/.lcode/server/agents/glm/packages/language-servers` 原生与可移植文件完整保留。
 2. 连续连接第二台待升级 SSH 主机：本机 `remote-assets-cache` 100% 命中首台主机已校验的 `<sha256>` 组件缓存，**0 次 CDN 组件重复下载**。
-3. 远端任一 `language-servers` 或官方插件必需文件被删除时，单次批量 POSIX 探测准确检出缺失路径并触发对应组件自愈重装；常规重连不再发起 80+ 次串行 `backend.exists`。
+3. 远端任一 `language-servers` 或官方插件必需文件被删除时，单次批量 POSIX 探测准确检出缺失路径并触发对应组件自愈重装；常规重连不再逐项串行发起 `backend.exists`。
 4. `>= 4 MiB` 组件归档在支持 `206` 的 HTTP 源上走 6 路并发 `Range` 下载并通过 SHA-256 校验，在仅返回 `200 OK` 的源上自动回退单流；`>= 1 MiB` `.cjs` 经 Gzip 上传后在远端字节级一致还原且不遗留 `.gz` 临时文件。
