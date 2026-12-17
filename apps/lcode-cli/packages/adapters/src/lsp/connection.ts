@@ -302,7 +302,7 @@ export class LanguageConnection {
           this.allowUnversionedPushDiagnostics,
         );
       else if (
-        (!this.bundledTypeScript && !this.javaStatusEnabled) ||
+        (!this.bundledTypeScript && !this.javaStatusEnabled && this.serverId !== "vue") ||
         this.analysis.uri === doc.uri
       )
         throw protocolError();

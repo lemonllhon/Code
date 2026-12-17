@@ -9,8 +9,8 @@ import { queryDiagnostics } from "./diagnostics.js";
 import { assertSafeRename, type RenamedFileSnapshot, type RenamedSpan } from "./rename-safety.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-function unsupported(): never {
-  throw new LspError("unsupported_operation", "A complete text-only edit is required.");
+function unsupported(message = "A complete text-only edit is required."): never {
+  throw new LspError("unsupported_operation", message);
 }
 // rust-analyzer 在 Windows 回传小写盘符。只统一盘符，路径其余部分仍精确匹配，防止混淆区分大小写的目录。
 function anchorUri(uri: string, anchor?: string) {
@@ -50,7 +50,8 @@ function changeSet(edit: unknown, anchor?: string, version?: number) {
       changes.set(target, list);
     }
   } else return unsupported();
-  if (changes.size > 20) return unsupported();
+  if (changes.size > 20)
+    return unsupported(`Edit preview exceeds the 20-file limit (${changes.size} files).`);
   return changes;
 }
 function transform(text: string, edits: unknown[]) {
@@ -209,7 +210,9 @@ export async function textPreview(
   let count = 0;
   for (const [uri, list] of [...changes].sort(([a], [b]) => a.localeCompare(b))) {
     count += list.length;
-    if (count > 200 || !uri.startsWith("file:")) return unsupported();
+    if (count > 200)
+      return unsupported(`Edit preview exceeds the 200-edit limit (${count} edits).`);
+    if (!uri.startsWith("file:")) return unsupported();
     const filePath = fileURLToPath(uri);
     const file_path = relative(request.workspaceRoot, filePath).replaceAll("\\", "/");
     if (
@@ -244,7 +247,7 @@ export async function textPreview(
   patch.push("*** End Patch");
   const body = patch.join("\n");
   if (body.length > 16000 || Buffer.byteLength(JSON.stringify({ body, files })) > 14500)
-    return unsupported();
+    return unsupported("Edit preview exceeds the 16 KB patch output limit.");
   const digest = hash(
     JSON.stringify([
       request.workspaceIdentity ?? request.workspaceRoot,

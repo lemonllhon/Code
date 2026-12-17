@@ -1,9 +1,10 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { LocationResults, LspError, readSource } from "./documents.js";
+import { scanScriptImports } from "./link-imports.js";
 
 const domains = {
-  vue: /\.(vue|[cm]?[jt]s)$/i,
+  vue: /\.(vue|[cm]?[jt]sx?)$/i,
   react: /\.[cm]?[jt]sx?$/i,
   style: /\.(css|scss|less|vue|html|[jt]sx?)$/i,
   mapper: /\.(java|xml)$/i,
@@ -152,6 +153,23 @@ export async function queryLinks(query: string, root: string, signal: AbortSigna
           ? yamlKey(key)
           : undefined;
       if (!nested && !source.text.includes(needle)) continue;
+      if (domain === "vue" || domain === "react") {
+        // 根因：逐行正则无法识别 Prettier 格式化后的跨行导入，导致 link:vue / link:react 遗漏大量本地组件导入。
+        // 修复依据：改为文件级 AST 导入索引扫描，保留文本预过滤与扫描预算，并精确映射回原文件 UTF-16 坐标。
+        const astMatches = scanScriptImports(filePath, source.text, key);
+        if (astMatches) {
+          for (const match of astMatches) {
+            if (!results.canRequest()) break outer;
+            results.scan([match.character]);
+            const location = await results.resolve(source.uri, {
+              start: { line: match.line, character: match.character },
+              end: { line: match.line, character: match.character + match.length },
+            });
+            if (location) results.add({ ...location, kind: "link." + domain, name: key });
+          }
+          continue;
+        }
+      }
       for (const [line, row] of source.text.split(/\r\n?|\n/).entries()) {
         if ((line & 1023) === 0) signal.throwIfAborted();
         if (row.length > 4096) continue;

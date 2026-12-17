@@ -27,6 +27,17 @@ export async function vueServer(root: string): Promise<InstalledLspServer | unde
     args: [entry, "--stdio"],
     typescriptPath,
     extensions: { ".vue": "vue" },
+    inferredExtensions: {
+      ".vue": "vue",
+      ".ts": "typescript",
+      ".mts": "typescript",
+      ".cts": "typescript",
+      ".tsx": "typescriptreact",
+      ".js": "javascript",
+      ".mjs": "javascript",
+      ".cjs": "javascript",
+      ".jsx": "javascriptreact",
+    },
     watchedExtensions: [".vue", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"],
     reuse: canWatch,
     ...(canWatch

@@ -140,3 +140,48 @@ Caller (workspaceScan)               Routed LSP / FS Proxy              Target P
   - `Report.finish()` 先对所有诊断项做规范排序，再执行 `offset` 切片、`MAX_DIAGNOSTICS`（50）与字节上限截断。
   - `workspaceScan` 对单文件多页诊断按全字段规范键去重、校对首尾页总数一致并做规范排序；若页间出现重复或计数漂移，标为 `workspace_incomplete` 并拒绝形成 A 级结论。
   - 从 `@lcode/shared` 导出 `LSP_MAX_OFFSET = 10_000` 并作为 `workspaceScan` 单文件分页采集硬边界，翻页前检查避免请求 `offset > 10_000` 触发 `protocol_error`。
+
+---
+
+## Round 4 修复设计（跨语言 TS↔Vue 完整性、AST 导入搜索、Vue 多文档与 Tailwind Monorepo，2026-12-17）
+
+本轮聚焦混合前端仓库（如 Vue + TypeScript + JavaScript + Tailwind Monorepo）中的**结果完整性**与**多文档/单仓边界**问题：
+
+### 1. TS ↔ Vue 跨语言引用与重命名聚合及覆盖完整性（P1-001）
+
+```text
+TS/JS findReferences / impact / previewRename / incomingCalls
+  ├─ 工作区无 .vue 文件 ──────────► TypeScript 主服务直出（零额外开销）
+  └─ 工作区含 .vue 文件（或扫描超限）
+       ├─ Vue 服务可用 ───────────► 路由至多文档 vue-lsp（ts.server.Session + @vue/typescript-plugin）
+       │                            ├─ 读取同一 tsconfig 路径别名（@helpers/*、~/* 等）
+       │                            ├─ 按需补充打开 AST 命中的未收录 .vue 候选组件（退出时统一 didClose）
+       │                            └─ 返回统一跨语言引用与重命名编辑，并通过 assertSafeRename 校验
+       └─ 后置跨语言覆盖核验（TS 与 Vue 路径通用）
+            ├─ 所有候选 .vue 已覆盖且未超预算 ──► status: "ok"
+            └─ Vue 服务缺失 / 扫描超限 / 存在未覆盖候选 .vue：
+                 ├─ 引用/影响类 ──► status: "partial", reasons += "workspace_incomplete"
+                 └─ previewRename ─► status: "partial", reasons += "workspace_incomplete"，
+                                     剥离 preview.patch 与 preview.digest（禁止执行）；
+                                     ApplyPatch 同步校验 status === "ok" && !reasons?.length。
+```
+
+- **单一语义真源**：不通过文本搜索直接生成重命名编辑；语义编辑严格来自 `ts.server.Session + @vue/typescript-plugin`，AST 扫描仅用于候选发现与覆盖完整性审计。
+- **重命名上限透明化（P2）**：`edit-preview.ts` 超过单次 20 文件、200 处编辑或 16 KB 补丁上限时，明确返回包含具体上限说明的 `unsupported_operation` 拒绝消息。
+
+### 2. `link:vue` / `link:react` 多行导入 AST 解析（P1-002）
+
+- 新增 [link-imports.ts](apps/lcode-cli/packages/adapters/src/lsp/link-imports.ts)，使用 `ts.createSourceFile`（不创建 `Program`）+ `projectVueScript`（精确 UTF-16 偏移）解析单行与多行 `import { ... }`、`import type`、`as` 别名、默认导入、命名空间导入、`export { ... } from` 再导出及动态 `import(...)`，排除注释与普通字符串字面量。
+- 保留文件级文本预过滤，并增加按 `(filePath, sourceHash)` 索引的有界 LRU 缓存（最多 512 份），确保同版本文件只解析一次、改盘即失效。
+- 单行与多行等价导入返回一致的符号集合与精确 UTF-16 坐标（兼容 CRLF/LF、中文、Emoji 与双 `<script>` 块）。
+
+### 3. Vue 语言服务多文档状态与边界修复（P2）
+
+- [scripts/vue-lsp/server.cjs](scripts/vue-lsp/server.cjs) 将单变量 `opened` 改造为按 URI 索引的 `Map<uri, DocState>`，同时支持 `.vue` 与 `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` 文档；会话重建时同步恢复全部已打开文档。
+- `onDidChangeTextDocument` 先完整校验 URI、版本号单调性与全量变更结构，再提交状态与调用 `tsserver` `change`；任何异常变更或 `change` 失败均保留原文档状态而不静默清空。
+- [scripts/vue-lsp/handlers.cjs](scripts/vue-lsp/handlers.cjs) 的 `onReferences` 严格响应 `params.context?.includeDeclaration === false`（过滤 `isDefinition` 及样式定义位置），并在非 `.vue` 文档上跳过 SFC 样式解析。
+
+### 4. Tailwind Monorepo 配置发现与 `inset` 主题映射（P2）
+
+- [scripts/offline-lsp/tailwind.mjs](scripts/offline-lsp/tailwind.mjs) 保留非 Monorepo 独立子包在 `package.json` 处隔离的语义；当工作区根检测到 Monorepo 标记（`pnpm-workspace.yaml`、`package.json#workspaces`、`turbo.json`、`nx.json`、`lerna.json`）且当前包无本地配置时，继续向上检索至工作区根，并按有界预算发现同工作区兄弟/应用包中引用当前包或工作区共享的 `tailwind.config.*` 与相对 `presets`。
+- [scripts/offline-lsp/tailwind-theme.mjs](scripts/offline-lsp/tailwind-theme.mjs) 补齐 `inset`（及 `margin`/`padding`/`width`/`height`/`minWidth`/`maxWidth`/`minHeight`/`maxHeight`/`gap`）主题刻度解析，支持 `defineConfig(...)` 包装解包、`top`/`right`/`bottom`/`left`/`inset`/`inset-x`/`inset-y`/`start`/`end` 双段前缀与负值前缀（`-top-...`），并在解析 `top-*` 等定位工具类时依次回查 `--inset-*` 与 `--spacing-*`。

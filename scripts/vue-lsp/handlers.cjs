@@ -24,10 +24,7 @@ module.exports = function registerHandlers({
     enum: 10,
     interface: 11,
     function: 12,
-    var: 13,
-    let: 13,
     const: 14,
-    "local var": 13,
     "local function": 12,
     type: 26,
   };
@@ -67,7 +64,7 @@ module.exports = function registerHandlers({
   // Never accept tsserver command names or argument objects from JSON-RPC.
   const display = (parts) => parts?.map((part) => part.text).join("") ?? "";
   connection.onSignatureHelp((params) => {
-    const result = request("signatureHelp", location(params));
+    const result = request("signatureHelp", location(params), params.textDocument.uri);
     if (!result) return null;
     return {
       activeSignature: result.selectedItemIndex,
@@ -89,7 +86,7 @@ module.exports = function registerHandlers({
     };
   });
   connection.onCompletion((params) => {
-    const result = request("completionInfo", location(params));
+    const result = request("completionInfo", location(params), params.textDocument.uri);
     if (!result?.isMemberCompletion) return [];
     const kinds = { method: 2, function: 3, property: 10, "enum member": 20 };
     return {
@@ -100,14 +97,45 @@ module.exports = function registerHandlers({
     };
   });
 
+  function collectTopLevelScriptSymbols(source, offset, record) {
+    function add(node, kind) {
+      // storeToRefs 等调用常返回解构绑定，实际使用点引用的是本地别名。
+      if (node.name && ts.isBindingPattern(node.name)) {
+        for (const element of node.name.elements)
+          if (ts.isBindingElement(element)) add(element, kind);
+        return;
+      }
+      if (!node.name || !ts.isIdentifier(node.name)) return;
+      record(node.name.text, kind, offset + node.name.getStart(source), offset + node.name.end);
+    }
+    for (const node of source.statements) {
+      if (ts.isVariableStatement(node)) {
+        for (const decl of node.declarationList.declarations) add(decl, 13);
+      } else if (ts.isFunctionDeclaration(node)) add(node, 12);
+      else if (ts.isClassDeclaration(node)) add(node, 5);
+      else if (ts.isInterfaceDeclaration(node)) add(node, 11);
+      else if (ts.isTypeAliasDeclaration(node)) add(node, 26);
+      else if (ts.isEnumDeclaration(node)) add(node, 10);
+    }
+  }
+
   // Volar 的 navtree 对 script setup 可返回空树。直接解析 SFC 源块，保留原始 UTF-16 坐标。
-  function scriptSymbols({ text, uri }, root) {
+  function scriptSymbols({ text, uri, file, isVue }, root) {
     const symbols = [];
     const lineStarts = ts.computeLineStarts(text);
     const coordinate = (index) => ts.computeLineAndCharacterOfPosition(lineStarts, index);
     function record(name, kind, start, end) {
       const span = { start: coordinate(start), end: coordinate(end) };
       symbols.push({ name, kind, location: { uri, range: span } });
+    }
+    if (!isVue) {
+      const kind = /\.[tj]sx$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      collectTopLevelScriptSymbols(
+        ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind),
+        0,
+        record,
+      );
+      return symbols;
     }
     for (const block of root.children) {
       if (block.tag === "template") templateBindings(block, record);
@@ -131,25 +159,7 @@ module.exports = function registerHandlers({
         record,
         block.props.some((prop) => prop.name === "setup"),
       );
-      function add(node, kind) {
-        // storeToRefs 等调用常返回解构绑定，实际使用点引用的是本地别名。
-        if (node.name && ts.isBindingPattern(node.name)) {
-          for (const element of node.name.elements)
-            if (ts.isBindingElement(element)) add(element, kind);
-          return;
-        }
-        if (!node.name || !ts.isIdentifier(node.name)) return;
-        record(node.name.text, kind, offset + node.name.getStart(source), offset + node.name.end);
-      }
-      for (const node of source.statements) {
-        if (ts.isVariableStatement(node)) {
-          for (const decl of node.declarationList.declarations) add(decl, 13);
-        } else if (ts.isFunctionDeclaration(node)) add(node, 12);
-        else if (ts.isClassDeclaration(node)) add(node, 5);
-        else if (ts.isInterfaceDeclaration(node)) add(node, 11);
-        else if (ts.isTypeAliasDeclaration(node)) add(node, 26);
-        else if (ts.isEnumDeclaration(node)) add(node, 10);
-      }
+      collectTopLevelScriptSymbols(source, offset, record);
     }
     return symbols;
   }
@@ -195,6 +205,7 @@ module.exports = function registerHandlers({
   }
   async function styleLookup(params, operation) {
     const doc = requireOpened(params.textDocument.uri);
+    if (!doc.isVue) return undefined;
     if (/\bdefineProps\s*</.test(doc.text) && /\bimport\b/.test(doc.text)) {
       const styles = require("./vue-styles.cjs");
       const ctx = { workspaceRoot: process.cwd() };
@@ -205,17 +216,18 @@ module.exports = function registerHandlers({
   }
   connection.onDocumentSymbol(({ textDocument }) => {
     const doc = requireOpened(textDocument.uri);
+    if (!doc.isVue) return scriptSymbols(doc, null);
     const state = snapshot(doc);
     return [...scriptSymbols(doc, state.root), ...(state.styles()?.symbols() ?? [])];
   });
   connection.onWorkspaceSymbol(({ query }) => {
     const opened = currentDocument();
     if (!opened || !query.trim()) return [];
-    const items = request("navto", {
-      file: opened.file,
-      searchValue: query,
-      excludeDtsFiles: true,
-    });
+    const items = request(
+      "navto",
+      { file: opened.file, searchValue: query, excludeDtsFiles: true },
+      opened.uri,
+    );
     return (items ?? [])
       .filter((item) => !item.name.startsWith("__VLS_"))
       .map((item) => ({
@@ -248,7 +260,7 @@ module.exports = function registerHandlers({
   }
   function renameTarget(params) {
     const cursor = location(params);
-    const result = request("rename", cursor);
+    const result = request("rename", cursor, params.textDocument.uri);
     const info = result?.info;
     if (!info?.canRename || info.fileToRename || !info.triggerSpan) return null;
     // TS 在关键字上也可能返回相邻声明。仅允许光标实际落在映射回源码的标识符上。
@@ -290,14 +302,18 @@ module.exports = function registerHandlers({
     for (const diagnostic of context.diagnostics) {
       if (!Number.isSafeInteger(diagnostic.code)) continue;
       const { start, end } = diagnostic.range;
-      const fixes = request("getCodeFixes", {
-        file,
-        startLine: start.line + 1,
-        startOffset: start.character + 1,
-        endLine: end.line + 1,
-        endOffset: end.character + 1,
-        errorCodes: [diagnostic.code],
-      });
+      const fixes = request(
+        "getCodeFixes",
+        {
+          file,
+          startLine: start.line + 1,
+          startOffset: start.character + 1,
+          endLine: end.line + 1,
+          endOffset: end.character + 1,
+          errorCodes: [diagnostic.code],
+        },
+        textDocument.uri,
+      );
       for (const fix of fixes ?? []) {
         if (fix.commands?.length) continue;
         const edit = sourceEdits(fix.changes);
@@ -309,54 +325,70 @@ module.exports = function registerHandlers({
   connection.onDefinition(async (params) => {
     const style = await styleLookup(params, "definition");
     if (style != null) return style;
-    const resolved = locations(request("definition", location(params)));
+    const resolved = locations(request("definition", location(params), params.textDocument.uri));
     if (resolved?.length) return resolved;
     const doc = requireOpened(params.textDocument.uri);
-    return componentCandidates(doc, snapshot(doc).root, params.position);
+    return doc.isVue ? componentCandidates(doc, snapshot(doc).root, params.position) : [];
   });
-  connection.onTypeDefinition((params) => locations(request("typeDefinition", location(params))));
-  connection.onImplementation((params) => locations(request("implementation", location(params))));
-  connection.onReferences(
-    async (params) =>
-      (await styleLookup(params, "references")) ??
-      locations(request("references", location(params))?.refs),
+  connection.onTypeDefinition((params) =>
+    locations(request("typeDefinition", location(params), params.textDocument.uri)),
   );
+  connection.onImplementation((params) =>
+    locations(request("implementation", location(params), params.textDocument.uri)),
+  );
+  // 根因：此前忽略 LSP `context.includeDeclaration: false`，始终把声明位置一并返回。
+  // 修复依据：依据 tsserver `isDefinition` 标记及样式定义位置精确过滤声明项。
+  connection.onReferences(async (params) => {
+    const includeDeclaration = params?.context?.includeDeclaration !== false;
+    const styleRefs = await styleLookup(params, "references");
+    if (styleRefs != null) {
+      if (includeDeclaration) return styleRefs;
+      const styleDefs = await styleLookup(params, "definition");
+      const defList = Array.isArray(styleDefs) ? styleDefs : styleDefs ? [styleDefs] : [];
+      const keyOf = (loc) => `${loc.uri}:${loc.range?.start?.line}:${loc.range?.start?.character}`;
+      const defKeys = new Set(defList.map(keyOf));
+      return styleRefs.filter((ref) => !defKeys.has(keyOf(ref)));
+    }
+    const refs = request("references", location(params), params.textDocument.uri)?.refs ?? [];
+    return locations(includeDeclaration ? refs : refs.filter((item) => !item.isDefinition));
+  });
   connection.onHover(async (params) => {
     const embedded = await styleLookup(params, "hover");
     if (embedded !== undefined) return embedded;
-    const info = request("_vue:quickinfo", location(params));
+    const cmd = requireOpened(params.textDocument.uri).isVue ? "_vue:quickinfo" : "quickinfo";
+    const info = request(cmd, location(params), params.textDocument.uri);
     if (!info) return null;
     const value = [info.displayString, info.documentation].filter(Boolean).join("\n");
     return { contents: { kind: "plaintext", value }, range: range(info) };
   });
   connection.onRequest("textDocument/prepareCallHierarchy", (params) => {
-    const raw = request("prepareCallHierarchy", location(params));
+    const raw = request("prepareCallHierarchy", location(params), params.textDocument.uri);
     const list = !raw ? [] : Array.isArray(raw) ? raw : [raw];
     return list.map(toCallItem).filter(Boolean);
   });
-  connection.onRequest("callHierarchy/incomingCalls", ({ item }) => {
-    const raw = request("provideCallHierarchyIncomingCalls", callLocation(item)) ?? [];
-    return raw
-      .map((entry) => {
-        const from = toCallItem(entry.from);
-        return from ? { from, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
-      })
-      .filter(Boolean);
-  });
-  connection.onRequest("callHierarchy/outgoingCalls", ({ item }) => {
-    const raw = request("provideCallHierarchyOutgoingCalls", callLocation(item)) ?? [];
-    return raw
-      .map((entry) => {
-        const to = toCallItem(entry.to);
-        return to ? { to, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
-      })
-      .filter(Boolean);
-  });
+  const callEdges =
+    (command, field) =>
+    ({ item }) =>
+      (request(command, callLocation(item), item?.uri) ?? [])
+        .map((entry) => {
+          const node = toCallItem(entry[field]);
+          return node ? { [field]: node, fromRanges: (entry.fromSpans ?? []).map(range) } : null;
+        })
+        .filter(Boolean);
+  connection.onRequest(
+    "callHierarchy/incomingCalls",
+    callEdges("provideCallHierarchyIncomingCalls", "from"),
+  );
+  connection.onRequest(
+    "callHierarchy/outgoingCalls",
+    callEdges("provideCallHierarchyOutgoingCalls", "to"),
+  );
   connection.onRequest("textDocument/diagnostic", (params) => {
     const current = requireOpened(params.textDocument.uri);
     const items = [];
     for (const phase of DIAGNOSTIC_PHASES) {
-      const entries = request(phase, { file: current.file, includeLinePosition: true }) ?? [];
+      const entries =
+        request(phase, { file: current.file, includeLinePosition: true }, current.uri) ?? [];
       for (const entry of entries) {
         if (!entry?.startLocation || !entry?.endLocation) continue;
         const message = entry.message ?? entry.text;
@@ -365,12 +397,14 @@ module.exports = function registerHandlers({
           range: { start: position(entry.startLocation), end: position(entry.endLocation) },
           severity: SEVERITY[entry.category] ?? 1,
           code: entry.code,
-          source: "vue",
+          source: current.isVue ? "vue" : "ts",
           message,
         });
       }
     }
-    for (const issue of snapshot(current).styles()?.diagnostics() ?? []) items.push(issue);
+    if (current.isVue) {
+      for (const issue of snapshot(current).styles()?.diagnostics() ?? []) items.push(issue);
+    }
     return { kind: "full", items };
   });
 };

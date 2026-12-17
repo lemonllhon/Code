@@ -1,5 +1,12 @@
 import { queryLinks } from "./links.js";
 import { queryAgentLookup } from "./agent-lookup.js";
+import {
+  applyCrossLanguageVueCoverage,
+  prepareVueCrossLanguageSession,
+  SCRIPT_LANGUAGE_IDS,
+  stripBlockedRenamePreview,
+  type VueCrossLanguageContext,
+} from "./cross-language-vue.js";
 import { queryEditPreview } from "./edit-preview.js";
 import { queryWorkspaceDiagnostics } from "./workspace-diagnostics.js";
 import { dirname, extname, join } from "node:path";
@@ -79,30 +86,6 @@ export interface OpenedDocumentSession {
   inferredCoverage?: Awaited<ReturnType<typeof openInferredProject>>;
 }
 
-export function createOpenedDocumentSession(
-  connection: LanguageConnection,
-  caps: Record<string, unknown>,
-  server: InstalledLspServer,
-  source: Pick<OpenedSource, "uri" | "root">,
-  version: number,
-  opened: string[],
-  javaComplete?: () => boolean,
-): OpenedDocumentSession {
-  return {
-    connection,
-    caps,
-    server,
-    uri: source.uri,
-    root: source.root,
-    version,
-    opened,
-    javaComplete,
-    rustWaited: false,
-    basedpyrightWaited: false,
-    inferredChecked: false,
-  };
-}
-
 export async function openTrackedDocumentSession(
   connection: LanguageConnection,
   caps: Record<string, unknown>,
@@ -116,27 +99,31 @@ export async function openTrackedDocumentSession(
   const javaComplete = server.waitForJava
     ? await connection.waitForJava(AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]))
     : undefined;
-  const languageId = server.extensions[extname(filePath).toLowerCase()];
+  const ext = extname(filePath).toLowerCase();
+  const languageId = server.extensions[ext] ?? SCRIPT_LANGUAGE_IDS[ext];
   connection.notify("textDocument/didOpen", {
     textDocument: { uri: source.uri, text: source.text, languageId, version },
   });
-  const opened = [source.uri];
-  return createOpenedDocumentSession(
+  return {
     connection,
     caps,
     server,
-    source,
+    uri: source.uri,
+    root: source.root,
     version,
-    opened,
+    opened: [source.uri],
     javaComplete,
-  );
+    rustWaited: false,
+    basedpyrightWaited: false,
+    inferredChecked: false,
+  };
 }
 
 export function needsInferredProject(
   server: InstalledLspServer,
   operation: LspQuery["operation"],
 ): boolean {
-  return Boolean(server.tsserverPath) && INFERRED_PROJECT_OPS.has(operation);
+  return Boolean(server.tsserverPath || server.id === "vue") && INFERRED_PROJECT_OPS.has(operation);
 }
 
 export async function ensureInferredProject(
@@ -166,12 +153,22 @@ export async function executeOpenedQuery(
     session.rustComplete = await connection.waitForRust(deadline);
     session.rustWaited = true;
   }
+  let vueCross: VueCrossLanguageContext | undefined;
   const finish = async (result: LspResult): Promise<LspResult> => {
+    const checked = vueCross?.active
+      ? await applyCrossLanguageVueCoverage(
+          session,
+          { ...request, position },
+          vueCross,
+          result,
+          deadline,
+        )
+      : result;
     if (
       server.waitForJava &&
       operation !== "documentSymbol" &&
       operation !== "diagnostics" &&
-      (result.status === "empty" || CROSS_FILE_COMPLETENESS_OPS.has(operation))
+      (checked.status === "empty" || CROSS_FILE_COMPLETENESS_OPS.has(operation))
     ) {
       await connection.peekAnalysis?.(uri, version, deadline);
     }
@@ -180,25 +177,21 @@ export async function executeOpenedQuery(
     const javaNonProject = Boolean(
       operation !== "documentSymbol" && connection.isJavaNonProjectUri?.(uri),
     );
-    // 修复依据：当合成工程存在未落盘的外部父 POM 或依赖 JAR 时，非空 diagnostics / hover / 跳转同样缺少第三方类型事实，
-    // 除纯单文件语法树 documentSymbol 外均须标为 partial + workspace_incomplete，避免把缺依赖连锁报错误判为项目代码缺陷。
     const preparedIncomplete = Boolean(
       connection.preparedWorkspaceIncomplete && operation !== "documentSymbol",
     );
     const javaIncomplete =
-      (javaNotReady && (operation !== "documentSymbol" || result.status === "empty")) ||
+      (javaNotReady && (operation !== "documentSymbol" || checked.status === "empty")) ||
       javaNonProject ||
       preparedIncomplete;
-    // 离线 gopls 仍可报告其他类型错误，导入未解析时保留这些错误并提示工程覆盖不足。
     const brokenGoImport =
       server.projectRootMode === "go" &&
-      result.diagnostics?.some((item) => item.code === "BrokenImport");
-    // 样式消费者按导入链有界扫描，不能将命中结果提升为全工作区证据。
+      checked.diagnostics?.some((item) => item.code === "BrokenImport");
     const styleScan =
       (operation === "findReferences" || operation === "impact") &&
       (server.id === "css" ||
         (server.id === "vue" &&
-          result.locations?.some((item) => /\.(css|scss|less)$/i.test(item.file_path))));
+          checked.locations?.some((item) => /\.(css|scss|less)$/i.test(item.file_path))));
     const workspaceIncomplete =
       styleScan ||
       brokenGoImport ||
@@ -206,11 +199,16 @@ export async function executeOpenedQuery(
       server.workspaceIncompleteOps === "all" ||
       (server.workspaceIncompleteOps === "cross_file" &&
         CROSS_FILE_COMPLETENESS_OPS.has(operation));
-    if (!rustIncomplete && !workspaceIncomplete) return result;
-    const reasons = new Set(result.reasons);
-    if (rustIncomplete) reasons.add("rust_workspace_incomplete");
-    if (workspaceIncomplete) reasons.add("workspace_incomplete");
-    return { ...result, status: "partial", reasons: [...reasons] };
+    let finalResult = checked;
+    if (rustIncomplete || workspaceIncomplete) {
+      const reasons = new Set(checked.reasons);
+      if (rustIncomplete) reasons.add("rust_workspace_incomplete");
+      if (workspaceIncomplete) reasons.add("workspace_incomplete");
+      finalResult = { ...checked, status: "partial", reasons: [...reasons] };
+    }
+    return operation === "previewRename" && finalResult.status === "partial"
+      ? stripBlockedRenamePreview(finalResult)
+      : finalResult;
   };
   if (operation === "diagnostics")
     return finish(await queryDiagnostics(connection, caps, uri, version, deadline, offset));
@@ -243,6 +241,12 @@ export async function executeOpenedQuery(
     session.basedpyrightWaited = true;
   }
   if (inferred) await ensureInferredProject(session, source, deadline);
+  vueCross = await prepareVueCrossLanguageSession(
+    session,
+    { ...request, position },
+    source,
+    deadline,
+  );
   const coverage = inferred ? session.inferredCoverage : undefined;
   if (operation === "signatureHelp" || operation === "listMembers")
     return finish(

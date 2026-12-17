@@ -243,6 +243,7 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
       if (
         result.operation === operation &&
         result.status === "ok" &&
+        !result.reasons?.length &&
         candidatePreview?.digest &&
         previewDigest(
           context,

@@ -436,6 +436,60 @@ test("semantic patch rechecks preview, read authorization, exact content and sta
   assert.equal(await readFile(path, "utf8"), "let fresh;");
 });
 
+test("semantic patch refuses partial or workspace_incomplete rename previews even when digest matches", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "semantic-partial-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "a.ts");
+  await writeFile(path, "export function oldName() {}\n");
+  const state: ReadFileStateMap = new Map();
+  await seedReadState(state, path);
+  const context = createExecContext(root, createRealFsPort(), state, []);
+  context.allowLspRead = async () => true;
+  const patch =
+    "*** Begin Patch\n*** Update File: a.ts\n@@\n-export function oldName() {}\n+export function newName() {}\n*** End Patch";
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const semantic = {
+    operation: "previewRename",
+    file_path: "a.ts",
+    line: 1,
+    character: 17,
+    query: "newName",
+    digest: previewDigest(
+      context,
+      join(root, "a.ts"),
+      "previewRename",
+      1,
+      17,
+      "newName",
+      hash(patch),
+    ),
+  };
+  context.lspPort = {
+    query: async () => ({
+      operation: "previewRename",
+      status: "partial",
+      reasons: ["workspace_incomplete"],
+      omitted: 0,
+      truncated: false,
+      preview: {
+        text: "Blocked incomplete rename",
+        patch,
+        digest: hash(patch),
+        files: [
+          {
+            file_path: "a.ts",
+            before: hash("export function oldName() {}\n"),
+            after: hash("export function newName() {}\n"),
+          },
+        ],
+      },
+    }),
+  };
+  const outcome = await applyPatchToolEntry.handler({ patch, semantic }, context);
+  assert.equal(isToolHandlerFailure(outcome), true);
+  assert.equal(await readFile(path, "utf8"), "export function oldName() {}\n");
+});
+
 test("ApplyPatch preflight guarantees zero disk writes if any file is unread, stale, or fails hunk matching", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lcode-apply-patch-atomic-"));
   try {

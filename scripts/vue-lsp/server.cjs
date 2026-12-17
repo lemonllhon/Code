@@ -86,8 +86,17 @@ function syncWatched() {
 }
 
 let sequence = 0;
-let opened;
+const opened = new Map();
+let lastOpenedUri;
 let session;
+const SUPPORTED_EXT_RE = /\.(?:vue|[cm]?[jt]sx?)$/i;
+const SUPPORTED_LANG_IDS = new Set([
+  "vue",
+  "typescript",
+  "typescriptreact",
+  "javascript",
+  "javascriptreact",
+]);
 
 function createTsSession() {
   watchedFiles.clear();
@@ -98,57 +107,44 @@ function createTsSession() {
   needsProjectReload = false;
   sequence = 0;
   // 按需 stat 校验器避免持有系统文件监视句柄；超出容量或收到未登记路径变更时标记降级重载，绝不静默沿用过期索引。
+  function registerWatch(map, targetPath, entry, isDir) {
+    if (skipWatch(targetPath)) return { close: noop };
+    if (isDir ? watchedDirCount >= MAX_WATCHED_DIRS : watchedFileCount >= MAX_WATCHED_FILES) {
+      watchOverflowed = true;
+      return { close: noop };
+    }
+    const key = normalizePathKey(targetPath);
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = new Set();
+      map.set(key, bucket);
+    }
+    bucket.add(entry);
+    if (isDir) watchedDirCount++;
+    else watchedFileCount++;
+    return {
+      close: () => {
+        if (!bucket.delete(entry)) return;
+        if (isDir) watchedDirCount--;
+        else watchedFileCount--;
+        if (bucket.size === 0) map.delete(key);
+      },
+    };
+  }
   const next = new ts.server.Session({
     host: {
       ...ts.sys,
       setImmediate,
       clearImmediate,
-      watchFile(filePath, callback) {
-        if (skipWatch(filePath)) return { close: noop };
-        if (watchedFileCount >= MAX_WATCHED_FILES) {
-          watchOverflowed = true;
-          return { close: noop };
-        }
-        const key = normalizePathKey(filePath);
-        let bucket = watchedFiles.get(key);
-        if (!bucket) {
-          bucket = new Set();
-          watchedFiles.set(key, bucket);
-        }
-        const entry = { filePath, callback, stamp: stampFile(filePath) };
-        bucket.add(entry);
-        watchedFileCount++;
-        return {
-          close: () => {
-            if (!bucket.delete(entry)) return;
-            watchedFileCount--;
-            if (bucket.size === 0) watchedFiles.delete(key);
-          },
-        };
-      },
-      watchDirectory(dirPath, callback) {
-        if (skipWatch(dirPath)) return { close: noop };
-        if (watchedDirCount >= MAX_WATCHED_DIRS) {
-          watchOverflowed = true;
-          return { close: noop };
-        }
-        const key = normalizePathKey(dirPath);
-        let bucket = watchedDirs.get(key);
-        if (!bucket) {
-          bucket = new Set();
-          watchedDirs.set(key, bucket);
-        }
-        const entry = { dirPath, callback, stamp: stampDir(dirPath) };
-        bucket.add(entry);
-        watchedDirCount++;
-        return {
-          close: () => {
-            if (!bucket.delete(entry)) return;
-            watchedDirCount--;
-            if (bucket.size === 0) watchedDirs.delete(key);
-          },
-        };
-      },
+      watchFile: (filePath, callback) =>
+        registerWatch(
+          watchedFiles,
+          filePath,
+          { filePath, callback, stamp: stampFile(filePath) },
+          false,
+        ),
+      watchDirectory: (dirPath, callback) =>
+        registerWatch(watchedDirs, dirPath, { dirPath, callback, stamp: stampDir(dirPath) }, true),
       write: noop,
       require: (_, name) =>
         name === pluginName
@@ -258,93 +254,156 @@ connection.onDidOpenTextDocument(({ textDocument }) => {
   const path = fileURLToPath(uri);
   const local = relative(process.cwd(), path);
   if (
-    opened ||
-    languageId !== "vue" ||
-    !/\.vue$/i.test(path) ||
+    !SUPPORTED_LANG_IDS.has(languageId) ||
+    !SUPPORTED_EXT_RE.test(path) ||
     isAbsolute(local) ||
     local.startsWith(`..${sep}`)
   )
-    throw new Error("Expected a workspace Vue component");
-  opened = {
+    throw new Error("Expected a workspace Vue or TypeScript/JavaScript document");
+  const existing = opened.get(uri);
+  if (existing?.semantic && session) {
+    try {
+      request("close", { file: existing.file });
+    } catch {
+      needsProjectReload = true;
+    }
+  }
+  opened.set(uri, {
     uri,
     file: path.replaceAll("\\", "/"),
     version: textDocument.version,
     text,
+    languageId,
+    isVue: /\.vue$/i.test(path),
     semantic: false,
-  };
+  });
+  lastOpenedUri = uri;
 });
+
+function openOneInSession(doc) {
+  request("open", {
+    file: doc.file,
+    fileContent: doc.text,
+    projectRootPath: process.cwd().replaceAll("\\", "/"),
+  });
+  // 同时兼容含 tsconfig.json 与无配置推断项目的 Vue/TS 工程；仅当插件未加载或显式禁用时拒绝。
+  const project = doc.isVue
+    ? request("_vue:projectInfo", { file: doc.file, needFileNameList: false })
+    : request("projectInfo", { file: doc.file, needFileNameList: false });
+  if (!project || project.languageServiceDisabled) throw new Error("Vue project is not ready");
+  doc.semantic = true;
+}
 
 // documentSymbol 只读当前 SFC。原先 didOpen 强制构建整个工程，首查符号也要等待依赖索引。
 function openSemanticProject(current) {
   if (!session || needsProjectReload || watchOverflowed) {
     session = createTsSession();
+    for (const doc of opened.values()) doc.semantic = false;
   } else {
     syncWatched();
   }
   // 只有打开和插件校验均成功后才允许复用，异常时下一请求须重建。
   needsProjectReload = true;
-  const { file, text } = current;
-  request("open", {
-    file,
-    fileContent: text,
-    projectRootPath: process.cwd().replaceAll("\\", "/"),
-  });
-  // 同时兼容含 tsconfig.json 与无配置推断项目的 Vue 工程；仅当插件未加载或显式禁用时拒绝。
-  const project = request("_vue:projectInfo", { file, needFileNameList: false });
-  if (!project || project.languageServiceDisabled) throw new Error("Vue project is not ready");
-  current.semantic = true;
+  if (!current.semantic) openOneInSession(current);
+  for (const doc of opened.values()) {
+    if (doc !== current && !doc.semantic) openOneInSession(doc);
+  }
   needsProjectReload = false;
 }
 
-function semanticRequest(command, args) {
-  if (!opened) throw new Error("Expected an open Vue component");
-  if (!opened.semantic) openSemanticProject(opened);
+function currentDocument() {
+  if (lastOpenedUri && opened.has(lastOpenedUri)) return opened.get(lastOpenedUri);
+  return opened.values().next().value;
+}
+
+function resolveTargetDoc(uri, args) {
+  if (uri) return requireOpened(uri);
+  if (args?.file) {
+    for (const doc of opened.values()) if (doc.file === args.file) return doc;
+  }
+  const active = currentDocument();
+  if (!active) throw new Error("Expected an open Vue component");
+  return active;
+}
+
+function semanticRequest(command, args, uri) {
+  const target = resolveTargetDoc(uri, args);
+  const needsOpen =
+    !session ||
+    needsProjectReload ||
+    watchOverflowed ||
+    !target.semantic ||
+    Array.from(opened.values()).some((doc) => !doc.semantic);
+  if (needsOpen) openSemanticProject(target);
+  else syncWatched();
   return request(command, args);
 }
 
-// 仅声明 Full 但忽略 didChange 会让复用中的诊断读取旧快照。TS change 使用旧文本的一基结束位置。
+// 根因：此前先清空全局 opened 再校验 contentChanges，异常或部分变更请求会静默丢失已打开文档状态。
+// 修复依据：在修改状态前完整校验 URI、版本号与全量变更结构；tsserver change 失败时保留文档并标记会话重建。
 connection.onDidChangeTextDocument(({ textDocument, contentChanges }) => {
+  if (!textDocument || typeof textDocument.uri !== "string") return;
+  const current = opened.get(textDocument.uri);
   if (
-    !opened ||
-    opened.uri !== textDocument.uri ||
+    !current ||
     !Number.isSafeInteger(textDocument.version) ||
-    textDocument.version <= opened.version
+    textDocument.version <= current.version ||
+    !Array.isArray(contentChanges) ||
+    contentChanges.length !== 1
   )
     return;
-  const current = opened;
-  const reload = needsProjectReload;
-  opened = undefined;
-  needsProjectReload = true;
   const [change] = contentChanges;
-  if (contentChanges.length !== 1 || change.range != null || typeof change.text !== "string")
-    return;
-  if (current.semantic) {
-    const lines = current.text.split(/\r\n?|\n/);
-    request("change", {
-      file: current.file,
-      line: 1,
-      offset: 1,
-      endLine: lines.length,
-      endOffset: lines.at(-1).length + 1,
-      insertString: change.text,
-    });
+  if (!change || change.range != null || typeof change.text !== "string") return;
+  let semantic = current.semantic;
+  if (current.semantic && session) {
+    try {
+      const lines = current.text.split(/\r\n?|\n/);
+      request("change", {
+        file: current.file,
+        line: 1,
+        offset: 1,
+        endLine: lines.length,
+        endOffset: lines.at(-1).length + 1,
+        insertString: change.text,
+      });
+    } catch {
+      semantic = false;
+      needsProjectReload = true;
+    }
   }
-  opened = { ...current, version: textDocument.version, text: change.text };
-  needsProjectReload = reload;
+  opened.set(textDocument.uri, {
+    ...current,
+    version: textDocument.version,
+    text: change.text,
+    semantic,
+  });
 });
 
-function closeDocument() {
-  if (opened?.semantic) request("close", { file: opened.file });
-  opened = undefined;
+function closeDocument(uri) {
+  const doc = opened.get(uri);
+  if (!doc) return;
+  if (doc.semantic && session) {
+    try {
+      request("close", { file: doc.file });
+    } catch {
+      needsProjectReload = true;
+    }
+  }
+  opened.delete(uri);
+  if (lastOpenedUri === uri) lastOpenedUri = [...opened.keys()].at(-1);
+}
+function closeAllDocuments() {
+  for (const uri of opened.keys()) closeDocument(uri);
 }
 connection.onDidCloseTextDocument(({ textDocument }) => {
-  if (opened?.uri === textDocument.uri) closeDocument();
+  if (textDocument?.uri) closeDocument(textDocument.uri);
 });
-connection.onShutdown(closeDocument);
+connection.onShutdown(closeAllDocuments);
 
 function requireOpened(uri) {
-  if (!opened || opened.uri !== uri) throw new Error("Vue project is not ready");
-  return opened;
+  const doc = opened.get(uri);
+  if (!doc) throw new Error("Vue project is not ready");
+  return doc;
 }
 
 function location({ textDocument, position }) {
@@ -359,7 +418,7 @@ const locations = (items) =>
 
 require("./handlers.cjs")({
   connection,
-  currentDocument: () => opened,
+  currentDocument,
   requireOpened,
   location,
   request: semanticRequest,

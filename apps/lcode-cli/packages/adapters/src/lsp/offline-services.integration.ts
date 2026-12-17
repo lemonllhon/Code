@@ -177,3 +177,97 @@ test("offline services resolve scoped references and report invalid inputs", asy
   );
   assert.ok((await query("view.tsx", "hover", "view")).hover?.text);
 });
+
+test("Tailwind Monorepo discovers sibling package config, presets, theme.extend.inset and negative positional utilities", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-tw-monorepo-"));
+  const servers = await bundledServers(process.env);
+  const manager = createLspManager(servers);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  const files: Record<string, string> = {
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+    "package.json": JSON.stringify({ name: "hoppscotch-mono", private: true }),
+    "packages/hoppscotch-ui/ui-preset.ts": [
+      "export default {",
+      "  theme: {",
+      "    extend: {",
+      '      spacing: { sidebar: "16rem" },',
+      "    },",
+      "  },",
+      "};",
+    ].join("\n"),
+    "packages/hoppscotch-selfhost-web/package.json": JSON.stringify({
+      name: "@hoppscotch/selfhost-web",
+      dependencies: { "@hoppscotch/common": "workspace:*" },
+    }),
+    "packages/hoppscotch-selfhost-web/tailwind.config.ts": [
+      'import preset from "../hoppscotch-ui/ui-preset";',
+      "export default defineConfig({",
+      "  presets: [preset],",
+      '  content: ["../hoppscotch-common/src/**/*.{vue,ts}"],',
+      "  theme: {",
+      "    extend: {",
+      "      inset: {",
+      '        upperPrimaryStickyFold: "2.75rem",',
+      "      },",
+      "    },",
+      "  },",
+      "});",
+    ].join("\n"),
+    "packages/hoppscotch-common/package.json": JSON.stringify({
+      name: "@hoppscotch/common",
+    }),
+    "packages/hoppscotch-common/src/components/Panel.vue": [
+      "<template>",
+      '  <div class="top-upperPrimaryStickyFold -top-upperPrimaryStickyFold inset-x-sidebar" />',
+      "</template>",
+    ].join("\n"),
+  };
+  for (const [file, text] of Object.entries(files)) {
+    const abs = join(root, file);
+    await mkdir(dirname(abs), { recursive: true });
+    await writeFile(abs, text);
+  }
+  const panelPath = "packages/hoppscotch-common/src/components/Panel.vue";
+  const row = files[panelPath]!.split("\n")[1]!;
+  const queryTw = (operation: "hover" | "goToDefinition", token: string) =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: panelPath,
+      operation,
+      position: { line: 1, character: row.indexOf(token) },
+      query: "tailwind",
+    });
+
+  const topHover = await queryTw("hover", "top-upperPrimaryStickyFold");
+  assert.match(topHover.hover?.text ?? "", /top:\s*2\.75rem;/, JSON.stringify(topHover));
+  const topDef = await queryTw("goToDefinition", "top-upperPrimaryStickyFold");
+  assert.equal(
+    topDef.locations?.[0]?.file_path,
+    "packages/hoppscotch-selfhost-web/tailwind.config.ts",
+    JSON.stringify(topDef),
+  );
+
+  const negHover = await queryTw("hover", "-top-upperPrimaryStickyFold");
+  assert.match(
+    negHover.hover?.text ?? "",
+    /top:\s*calc\(2\.75rem \* -1\);/,
+    JSON.stringify(negHover),
+  );
+
+  const insetXHover = await queryTw("hover", "inset-x-sidebar");
+  assert.match(
+    insetXHover.hover?.text ?? "",
+    /inset-inline:\s*16rem;/,
+    JSON.stringify(insetXHover),
+  );
+  const insetXDef = await queryTw("goToDefinition", "inset-x-sidebar");
+  assert.equal(
+    insetXDef.locations?.[0]?.file_path,
+    "packages/hoppscotch-ui/ui-preset.ts",
+    JSON.stringify(insetXDef),
+  );
+});

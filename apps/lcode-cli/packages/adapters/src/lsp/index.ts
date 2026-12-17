@@ -12,6 +12,7 @@ import type {
 import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LspError } from "./documents.js";
+import { detectWorkspaceVuePresence, isCrossLanguageVueScriptOp } from "./cross-language-vue.js";
 import { resolveServerProjectRoot } from "./project-root.js";
 import {
   SLOT_LIMITS,
@@ -161,18 +162,32 @@ export function createLspManager(
       "operation" in request &&
       request.query === "tailwind" &&
       ["hover", "diagnostics", "goToDefinition"].includes(request.operation);
-    const server = (useTailwind ? auxiliary : providers).get(
-      extname(request.filePath).toLowerCase(),
-    );
+    let server = (useTailwind ? auxiliary : providers).get(extname(request.filePath).toLowerCase());
     const trustedRoot = trustedRootFor?.(root);
     if (trustedRootFor && !trustedRoot)
       throw new LspError("permission_denied", "The workspace root is not trusted.");
     if (!server || !isAbsolute(request.workspaceRoot)) throw lspUnavailableError();
-    const slotKey = server.slotId ?? server.id;
-    const slotServer = slotServers.get(slotKey)!;
     const signal = options?.signal
       ? AbortSignal.any([options.signal, stopped.signal])
       : stopped.signal;
+    // 根因：TS 服务未加载 @vue/typescript-plugin，跨语言引用/影响面/重命名在含 .vue 工程中会遗漏 Vue 组件。
+    // 修复依据：在工作区存在 .vue 文件且已安装内置 Vue 服务时，将 TS/JS 跨文件查询路由到统一 TS+Vue 语义会话。
+    const needsVueBridge =
+      !useTailwind &&
+      providers.has(".vue") &&
+      ("operation" in request
+        ? isCrossLanguageVueScriptOp(request.filePath, request.operation)
+        : request.items.some((item) =>
+            isCrossLanguageVueScriptOp(request.filePath, item.operation),
+          ) &&
+          !request.items.some(
+            (item) => item.operation === "supertypes" || item.operation === "subtypes",
+          ));
+    if (needsVueBridge && (await detectWorkspaceVuePresence(root, signal)) === "present") {
+      server = providers.get(".vue")!;
+    }
+    const slotKey = server.slotId ?? server.id;
+    const slotServer = slotServers.get(slotKey)!;
     const pending: Admission = { root, trustedRoot, invalidatedReason: undefined };
     // 槽内执行期间由槽位处理失效与重试。结算后同步接回原登记，覆盖 Live 的异步授权复核，
     // 即使一次性槽已被释放也不能丢失通知。复核不占用槽位，撤权关闭不会等待自身。
