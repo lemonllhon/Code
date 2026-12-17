@@ -84,6 +84,32 @@ test(
       assert.equal(await page.getByTestId("stored-mode").innerText(), "auto");
       assert.equal(await trigger.isEnabled(), true);
       await page.evaluate(() => sessionStorage.removeItem("fail-mode-write"));
+
+      // 验证磁盘新建技能热更新：无需刷新页面或重开客户端，设置页与已打开的引用面板同步出现新技能并自动升级目录监听
+      assert.deepEqual(
+        await page.evaluate(() =>
+          window.__skillHotReloadFixture
+            .getWatchedPaths()
+            .map((item) => [item.path, item.recursive]),
+        ),
+        [["/fixture/repo", false]],
+      );
+      await page.evaluate(() => window.__skillHotReloadFixture.createSkillOnDiskAndEmitWatch());
+      await page
+        .getByRole("combobox", {
+          name: english ? "Usage mode: hot-created" : "使用模式：hot-created",
+        })
+        .waitFor();
+      await page
+        .getByTestId("manual-picker")
+        .getByRole("button", { name: "hot-created", exact: true })
+        .waitFor();
+      await page.waitForFunction(() =>
+        window.__skillHotReloadFixture
+          .getWatchedPaths()
+          .some((item) => item.path === "/fixture/repo/.lcode/skills" && item.recursive === true),
+      );
+
       assert.deepEqual(errors, []);
       await page.close();
     }

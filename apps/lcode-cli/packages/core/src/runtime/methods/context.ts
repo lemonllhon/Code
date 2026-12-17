@@ -73,10 +73,14 @@ export async function getSkillCatalog(
   this: AgentRuntimeInternal,
   traceContext: TraceContext,
 ): Promise<SkillLoadOutcome> {
-  // Composer 曾独立扫描磁盘，所以运行中的 Session 会看到 AgentRuntime
-  // 尚未加载的新 Skill。先经过 runtime 唯一的 context 初始化门，再返回防御性副本，
-  // 让 UI 与本 Session 实际可用的 Skill 保持同一快照；新 runtime 会自然重新发现。
-  await this.ensureContextInitialized(traceContext);
+  // 根因：ensureContextInitialized 在首轮或预热草稿首次打开 `/`、`$` 后即锁定 skillLoadOutcome，
+  // 导致会话内通过 skill-creator 或外部新建技能后引用面板一直返回旧快照，只能关闭重开客户端。
+  // 修复依据：未初始化时走统一初始化门；已初始化的非 fork_context 会话实时重扫技能根并刷新快照。
+  if (!this.contextInitialized) {
+    await this.ensureContextInitialized(traceContext);
+  } else if (!this.config.forkedParentContext && this.skillPort) {
+    this.skillLoadOutcome = await this.discoverSkillsForContext(traceContext);
+  }
   const outcome = this.skillLoadOutcome ?? {
     skills: [],
     diagnostics: [],
@@ -202,16 +206,22 @@ export function logMemorySkipped(
 export async function discoverSkillsForContext(
   this: AgentRuntimeInternal,
   traceContext: TraceContext,
+  signal?: AbortSignal,
 ): Promise<SkillLoadOutcome | undefined> {
   if (!this.skillPort) {
     return undefined;
   }
+  signal?.throwIfAborted();
 
   try {
-    const outcome = await this.skillPort.discoverSkills({
-      workingDirectory: this.workingDirectory,
-      trace: traceContext,
-    });
+    const outcome = await this.skillPort.discoverSkills(
+      {
+        workingDirectory: this.workingDirectory,
+        trace: traceContext,
+      },
+      signal ? { signal } : undefined,
+    );
+    signal?.throwIfAborted();
     this.logger?.debug("Skills discovered", {
       ...traceContextToLogContext(traceContext),
       diagnosticCount: outcome.diagnostics.length,
@@ -221,6 +231,9 @@ export async function discoverSkillsForContext(
     });
     return outcome;
   } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     this.logger?.warn("Skill discovery failed", {
       ...traceContextToLogContext(traceContext),
       error: error instanceof Error ? error.message : String(error),

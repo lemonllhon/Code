@@ -4558,7 +4558,7 @@ const zhCN: Record<string, string> = {
   "settings.skills.mode.manual": "仅手动",
   "settings.skills.mode.disabled": "停用",
   "settings.skills.mode.help":
-    "仅手动：默认提示词不包含该技能，仍可手动召回。模式更改在新对话中生效。",
+    "仅手动：默认提示词不包含该技能，仍可手动召回。新建技能与模式更改在下一轮对话中自动生效。",
   "settings.skills.detail.disabled": "已停用",
   "settings.skills.scope.personal": "个人",
   "settings.skills.scope.plugin": "插件",

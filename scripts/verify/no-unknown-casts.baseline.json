@@ -444,9 +444,6 @@
   "packages/services/src/domains/extensions/plugins/pluginConfigDiscovery.ts": {
     "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
   },
-  "packages/services/src/domains/extensions/skills/skillsService.ts": {
-    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
-  },
   "packages/services/src/domains/extensions/subagents/subagentMarkdown.ts": {
     "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1,
     "49577dedbd28fe835fec4269539395e26d02d49b6e75151be026f18e748db997": 1

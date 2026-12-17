@@ -1,6 +1,7 @@
-import type { ILCodeSessionService } from "@lcode/services";
+import type { IBroadcastService, ILCodeSessionService } from "@lcode/services";
 import { logger } from "@/shared/lib/logger.js";
 import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { broadcastSkillsChanged } from "./skillsInvalidation.js";
 
 interface DeferredDraftRuntimeChangeParams {
   logScope: string;
@@ -8,6 +9,8 @@ interface DeferredDraftRuntimeChangeParams {
   workspacePath?: string | null;
   workspaceIdentity?: string | null;
   lcodeSessionService: Pick<ILCodeSessionService, "closeSession">;
+  broadcastService?: Pick<IBroadcastService, "send">;
+  originId?: string;
 }
 
 export async function invalidateDeferredDraftSessionForRuntimeChange(
@@ -56,5 +59,7 @@ export async function invalidateDeferredDraftSessionForRuntimeChange(
 export async function invalidateDeferredDraftSessionForSkillChange(
   params: Omit<DeferredDraftRuntimeChangeParams, "logScope">,
 ): Promise<void> {
+  // 统一发布同窗口与跨窗口技能失效通知，使设置页和已打开的 `/`、`$` 引用面板同步热刷新。
+  broadcastSkillsChanged(params.broadcastService, params.workspaceIdentity, params.originId);
   await invalidateDeferredDraftSessionForRuntimeChange({ ...params, logScope: "skills" });
 }

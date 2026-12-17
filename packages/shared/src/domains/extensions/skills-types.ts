@@ -74,10 +74,17 @@ export interface SkillDiagnostic {
   skillName?: string;
 }
 
+export interface SkillWatchTarget {
+  path: string;
+  recursive: boolean;
+}
+
 export interface SkillsListResult {
   skills: SkillSummary[];
   capability: SkillsCapability;
   diagnostics: SkillDiagnostic[];
+  /** 目标 Host 解析出的技能目录与配置监听路径（目录未创建时退化到最近已存在父目录的非递归监听）。 */
+  watchPaths?: SkillWatchTarget[];
 }
 
 export interface SkillsPromptContext {

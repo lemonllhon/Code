@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LCodeSkillReferenceCatalogEntry } from "@lcode/shared";
+import { subscribeSkillsInvalidated } from "@/features/settings/plugins-mcp/model/skillsInvalidation.js";
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { logger } from "@/shared/lib/logger.js";
 
@@ -38,8 +39,8 @@ interface UseSkillsOptions {
 /**
  * Composer 的 Skill catalog。
  * 无 prewarm 的 draft 以 workspace 当前扫描为 authority；prewarm/已有 Session 以对应
- * AgentRuntime 冻结快照为 authority。workspace/session/remote attachment/runtime 代次变化时，
- * 旧异步结果一律不得回填。
+ * AgentRuntime 热刷新目录为 authority。workspace/session/remote attachment 切换时用 scope 身份隔离；
+ * 同一 scope 内收到技能热更新通知或窗口重聚焦时静默重拉，避免面板闪烁。
  */
 export function useSkills(options: UseSkillsOptions): ConversationSkillCatalogState {
   const resolution = useWorkspaceServicesResolution(
@@ -50,40 +51,73 @@ export function useSkills(options: UseSkillsOptions): ConversationSkillCatalogSt
   const [scopedState, setScopedState] =
     useState<ScopedConversationSkillCatalogState>(EMPTY_SCOPED_STATE);
   const [runtimeRevision, setRuntimeRevision] = useState(0);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const requestSeqRef = useRef(0);
   const workspaceKey = options.workspaceIdentity?.trim() || options.workspacePath;
   const remoteSessionId =
     resolution.remoteSessionId ?? options.preferredRemoteSessionId ?? undefined;
   const services = resolution.services;
   const rpcReady = resolution.rpcReady;
-  const requestKey = `${workspaceKey}|${remoteSessionId ?? "local"}|${options.sessionId ?? "draft"}|runtime:${runtimeRevision}`;
+  const identityKey = `${workspaceKey}|${remoteSessionId ?? "local"}|${options.sessionId ?? "draft"}`;
+  const requestKey = `${identityKey}|runtime:${runtimeRevision}|catalog:${catalogRevision}`;
 
   useEffect(() => {
     if (!options.enabled || !options.sessionId || !rpcReady) return;
+    if (!services.lcodeAgentService.onAgentRuntimeRestarted) return;
     const subscription = services.lcodeAgentService.onAgentRuntimeRestarted((event) => {
       if (event.workspaceKey !== workspaceKey) return;
-      // runtime 重建后 workspace/session key 不变，旧 catalog 会继续命中。
-      // 显式推进代次，使冷恢复后的新 runtime 必须重新提供一次 Session authority。
+      // runtime 重建后 workspace/session key 不变，显式推进代次使冷恢复后的新 runtime 重拉一次。
       setRuntimeRevision((current) => current + 1);
     });
     return () => subscription.dispose();
   }, [options.enabled, options.sessionId, rpcReady, services, workspaceKey]);
 
-  // 用 scope 身份隔离渲染：key 切换后的 effect 尚未执行时也只返回空态，避免旧 Session
-  // 或旧 remote attachment 的 Skill 在一帧内泄漏到新 Composer。
+  useEffect(() => {
+    if (!options.enabled || !options.workspacePath || !rpcReady) return;
+    const bumpCatalog = () => setCatalogRevision((current) => current + 1);
+    const unsubscribeInvalidated = subscribeSkillsInvalidated({
+      broadcastService: services.broadcastService,
+      workspaceIdentity: options.workspaceIdentity,
+      onInvalidated: bumpCatalog,
+    });
+    const handleVisibleOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        bumpCatalog();
+      }
+    };
+    window.addEventListener("focus", handleVisibleOrFocus);
+    document.addEventListener("visibilitychange", handleVisibleOrFocus);
+    return () => {
+      unsubscribeInvalidated();
+      window.removeEventListener("focus", handleVisibleOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibleOrFocus);
+    };
+  }, [
+    options.enabled,
+    options.workspaceIdentity,
+    options.workspacePath,
+    rpcReady,
+    services.broadcastService,
+  ]);
+
+  // 用 scope 身份隔离不同会话/工作区/远端连接；同一 scope 内的热刷新复用 requestScope，保持已有列表不闪烁。
   const requestScope = useMemo(
     () => ({}),
-    [options.enabled, remoteSessionId, requestKey, rpcReady, services],
+    [identityKey, options.enabled, remoteSessionId, rpcReady, services],
   );
 
   useEffect(() => {
     if (!options.enabled || !options.workspacePath || !rpcReady) return;
     const seq = ++requestSeqRef.current;
     let cancelled = false;
-    setScopedState({
-      scope: requestScope,
-      value: { skills: [], authority: null, loading: true, error: null },
-    });
+    setScopedState((current) =>
+      current.scope === requestScope && current.value.authority !== null
+        ? current
+        : {
+            scope: requestScope,
+            value: { skills: [], authority: null, loading: true, error: null },
+          },
+    );
     const params = {
       workspacePath: options.workspacePath,
       ...(options.workspaceIdentity ? { workspaceIdentity: options.workspaceIdentity } : {}),

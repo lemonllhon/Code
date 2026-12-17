@@ -292,7 +292,10 @@ export interface AgentRuntimeCoreMethods {
     traceContext: TraceContext,
     options?: { softDeadlineMs?: number; signal?: AbortSignal },
   ): Promise<void>;
-  discoverSkillsForContext(traceContext: TraceContext): Promise<SkillLoadOutcome | undefined>;
+  discoverSkillsForContext(
+    traceContext: TraceContext,
+    signal?: AbortSignal,
+  ): Promise<SkillLoadOutcome | undefined>;
   createConfigOnlyContextSnapshot(workingDirectory: string): ContextSourceSnapshot;
   initializeMessageHistoryFromContext(
     contextBuilder: ContextBuilder,

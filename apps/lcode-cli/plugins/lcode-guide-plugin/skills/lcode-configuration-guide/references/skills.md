@@ -24,7 +24,7 @@ description: Review this project's changes when the user requests a code review,
 
 设置页提供“自动使用、仅手动、停用”三种模式。自动使用会将名称、描述和路径加入默认
 提示词目录；仅手动不进入默认目录，仍能通过 `/`、`$` 或技能链接显式召回；停用同时
-移除目录并拒绝加载。模式更改对新对话生效，已有会话保留初始化快照。
+移除目录并拒绝加载。新建技能与模式更改支持热更新，在 `/`、`$` 引用面板即时可见并在下一轮对话自动生效，已注入历史的正文不回溯撤回。
 单技能覆盖存储在 CLI config 的 `skills[SKILL.md 绝对路径].mode`，可取 `auto`、
 `manual`、`disabled`；省略覆盖默认 auto，旧 `enable: false` 仍视为 disabled。
 

@@ -18,7 +18,14 @@ const locale = new URLSearchParams(location.search).has("english") ? "en-US" : "
 applyTheme("zai-light");
 const workspacePath = "/fixture/repo";
 const storageKey = "skill-mode-fixture";
+const hotCreatedStorageKey = "skill-hot-created-fixture";
 const readMode = () => skillUsageModeSchema.parse(localStorage.getItem(storageKey) ?? "auto");
+const hasHotCreatedSkill = () => localStorage.getItem(hotCreatedStorageKey) === "true";
+
+const watchListeners = new Map<string, Set<(event: { dirPath: string }) => void>>();
+const watchedPaths: Array<{ id: string; path: string; recursive?: boolean }> = [];
+let nextWatchId = 1;
+
 const skill = (): SkillSummary => ({
   id: "glm:workspace:sample",
   name: "sample",
@@ -29,12 +36,66 @@ const skill = (): SkillSummary => ({
   enabled: readMode() !== "disabled",
   mode: readMode(),
 });
+const hotCreatedSkill = (): SkillSummary => ({
+  id: "glm:workspace:hot-created",
+  name: "hot-created",
+  description: "Hot created skill description",
+  body: "Hot created skill body",
+  path: "/fixture/repo/.lcode/skills/hot-created/SKILL.md",
+  scope: "workspace",
+  enabled: true,
+  mode: "auto",
+});
+const listCurrentSkills = (): SkillSummary[] =>
+  hasHotCreatedSkill() ? [hotCreatedSkill(), skill()] : [skill()];
+
+Object.assign(window, {
+  __skillHotReloadFixture: {
+    getWatchedPaths: () => watchedPaths.map((entry) => ({ ...entry })),
+    createSkillOnDiskAndEmitWatch: () => {
+      localStorage.setItem(hotCreatedStorageKey, "true");
+      for (const [id, listeners] of watchListeners.entries()) {
+        const target = watchedPaths.find((item) => item.id === id);
+        for (const listener of listeners) {
+          listener({ dirPath: target?.path ?? workspacePath });
+        }
+      }
+    },
+  },
+});
+
 const services = {
+  fileWatcherService: {
+    watch: async ({ path, recursive }: { path: string; recursive?: boolean }) => {
+      const id = `watch-${nextWatchId++}`;
+      watchedPaths.push({ id, path, recursive });
+      watchListeners.set(id, new Set());
+      return { id };
+    },
+    unwatch: async ({ id }: { id: string }) => {
+      watchListeners.delete(id);
+      const index = watchedPaths.findIndex((item) => item.id === id);
+      if (index >= 0) watchedPaths.splice(index, 1);
+    },
+    onDynamicChange: (id: string) => (listener: (event: { dirPath: string }) => void) => {
+      watchListeners.get(id)?.add(listener);
+      return {
+        dispose: () => {
+          watchListeners.get(id)?.delete(listener);
+        },
+      };
+    },
+  },
   skillsService: {
     list: async () => ({
-      skills: [skill()],
+      skills: listCurrentSkills(),
       capability: { userScopeAvailable: true },
       diagnostics: [],
+      watchPaths: [
+        hasHotCreatedSkill()
+          ? { path: "/fixture/repo/.lcode/skills", recursive: true }
+          : { path: "/fixture/repo", recursive: false },
+      ],
     }),
     setMode: async ({ mode }: { mode: SkillUsageMode }) => {
       if (sessionStorage.getItem("fail-mode-write")) throw new Error("Fixture write failed");
@@ -56,7 +117,7 @@ const services = {
   lcodeAgentService: {
     getSkillReferenceCatalog: async () => ({
       authority: "workspace",
-      skills: readMode() === "disabled" ? [] : [skill()],
+      skills: listCurrentSkills().filter((entry) => entry.mode !== "disabled"),
     }),
   },
 } as unknown as IServiceAccessor;
@@ -89,7 +150,7 @@ function Picker() {
 }
 
 function App() {
-  const [revision, setRevision] = useState(0);
+  const [, setRevision] = useState(0);
   useEffect(() => {
     const refresh = () => setRevision((value) => value + 1);
     addEventListener("fixture-mode-changed", refresh);
@@ -131,7 +192,7 @@ function App() {
                   scopeFilter="workspace"
                   searchQuery=""
                 />
-                <Picker key={revision} />
+                <Picker />
                 <output data-testid="stored-mode">{readMode()}</output>
                 <pre data-testid="default-prompt" className="whitespace-pre-wrap break-all">
                   {defaultPrompt}

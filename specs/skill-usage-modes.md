@@ -21,7 +21,7 @@
 - 新模式覆盖只存 `mode`；auto 删除该路径覆盖。旧 `{ enable: false }` 读取为 disabled，旧 true 或无覆盖读取为 auto；同时存在时合法 mode 优先。修改模式不覆盖其它技能及全局 skills 配置。
 - 管理列表返回 mode，并从 mode 派生旧 enabled 字段（manual 仍为 true）。对话只读 catalog 继续包含 auto/manual，附加可选 mode 字段兼容旧 payload；disabled 不出现。
 - CLI config adapter 将单数 `skill` 和现有复数 `skills` 路径覆盖统一成同一运行态配置。NodeSkillAdapter 只排除 disabled，并通过现有 `policy.allowImplicitInvocation` 标记 manual。默认提示词 builder 仅消费允许隐式调用的投影，手动加载消费完整可用目录。
-- 保留 Session 首次初始化时的目录快照边界：模式变更使当前 workspace 预热草稿失效，新草稿/新运行时读取新配置；已运行 Session 不热替换快照，不撤回历史正文。UI 明示“更改在新对话中生效”。手机与 Desktop 都通过目标 Host 的同一服务与会话目录读取模式。
+- 支持技能与模式热更新（详见 `specs/skills-hot-reload.md`）：驻留 Session 与预热草稿在查询手动目录（`getSkillCatalog`）及下一轮准备阶段（`prepareTurnExecutionModel`）动态重读磁盘技能根与 CLI config 模式覆盖；无变更时前缀字节保持一致以保留 KV-Cache，变更后在当前会话下一轮及新对话立即生效，不回溯撤回已写入历史的工具正文。手机与 Desktop 都通过目标 Host 的同一服务与会话目录读取模式。
 - 非法模式在服务与配置/协议边界拒绝，不静默映射到 auto。写入失败保持原模式并展示错误，不发布成功失效通知。
 
 ```mermaid

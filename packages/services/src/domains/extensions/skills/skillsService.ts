@@ -7,16 +7,18 @@ import { parse as parseYaml } from "yaml";
 import type {
   LCodeProvider,
   SkillDiagnostic,
-  SkillMetadata,
   SkillScope,
   SkillSummary,
   SkillsListResult,
   SkillsCapability,
   SkillUsageMode,
+  SkillWatchTarget,
 } from "@lcode/shared";
 import { resolveSkillUsageMode, skillUsageModeSchema } from "@lcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
+import { readSkillMetadata } from "./skillMetadata.js";
+import { resolveSkillWatchTargets } from "./skillWatchPaths.js";
 import {
   collectWorkspaceCliConfigPaths,
   discoverEnabledPluginsForWorkspace,
@@ -34,6 +36,7 @@ import {
 interface DiscoverResult {
   skills: SkillSummary[];
   diagnostics: SkillDiagnostic[];
+  watchRootPaths: string[];
 }
 
 interface ParsedFrontmatter {
@@ -47,7 +50,6 @@ interface ParsedFrontmatter {
   parseOk: boolean;
 }
 
-const SKILL_META_FILE_NAME = "_meta.json";
 const GIT_MARKER = ".git";
 
 /** 对齐 apps/lcode-cli/packages/adapters/src/skills/index.ts:19 */
@@ -426,37 +428,6 @@ function readFrontmatterString(value: unknown): string {
   return String(value);
 }
 
-async function readSkillMetadata(skillPath: string): Promise<SkillMetadata | undefined> {
-  const metaPath = join(dirname(skillPath), SKILL_META_FILE_NAME);
-  const raw = await readFile(metaPath, "utf-8").catch(() => null);
-  if (!raw) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isObjectRecord(parsed)) {
-      return undefined;
-    }
-    const metadata: SkillMetadata = {};
-    if (typeof parsed.slug === "string" && parsed.slug.trim().length > 0) {
-      metadata.slug = parsed.slug.trim();
-    }
-    if (typeof parsed.version === "string" && parsed.version.trim().length > 0) {
-      metadata.version = parsed.version.trim();
-    }
-    if (typeof parsed.ownerId === "string" && parsed.ownerId.trim().length > 0) {
-      metadata.ownerId = parsed.ownerId.trim();
-    }
-    if (typeof parsed.publishedAt === "number" && Number.isFinite(parsed.publishedAt)) {
-      metadata.publishedAt = parsed.publishedAt;
-    }
-    return Object.keys(metadata).length > 0 ? metadata : undefined;
-  } catch {
-    // _meta.json 是 skill 安装器的附加信息，损坏时不应影响 SKILL.md 本体展示。
-    return undefined;
-  }
-}
-
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -741,7 +712,10 @@ async function discoverSkills(params: {
     return byScope !== 0 ? byScope : left.path.localeCompare(right.path);
   });
 
-  return { skills, diagnostics };
+  const watchRootPaths = roots
+    .filter((root) => root.scope !== "plugin")
+    .map((root) => root.rootPath);
+  return { skills, diagnostics, watchRootPaths };
 }
 
 async function collectSkillMarkdownPaths(
@@ -795,18 +769,30 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
     }): Promise<SkillsListResult> {
       const capability = resolveCapabilities(options);
       const provider = "glm";
-      const { skills: discovered, diagnostics } = await discoverSkills({
+      const {
+        skills: discovered,
+        diagnostics,
+        watchRootPaths,
+      } = await discoverSkills({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
         includeUserSkills: capability.userScopeAvailable,
         provider,
       });
-      const modeByPath = await readSkillModeMap(params.workspacePath);
-      return {
-        skills: attachUsageMode(discovered, modeByPath),
-        capability,
-        diagnostics,
-      };
+      const [modeByPath, workspaceConfigPaths] = await Promise.all([
+        readSkillModeMap(params.workspacePath),
+        params.workspacePath ? collectWorkspaceCliConfigPaths(params.workspacePath) : [],
+      ]);
+      const skills = attachUsageMode(discovered, modeByPath);
+      const watchPaths: SkillWatchTarget[] = await resolveSkillWatchTargets({
+        skillRootPaths: watchRootPaths,
+        configFilePaths: [
+          ...(capability.userScopeAvailable ? [getUserCliConfigPath()] : []),
+          ...workspaceConfigPaths,
+        ],
+        discoveredSkills: skills,
+      });
+      return { skills, capability, diagnostics, watchPaths };
     },
 
     async setEnabled(params: {

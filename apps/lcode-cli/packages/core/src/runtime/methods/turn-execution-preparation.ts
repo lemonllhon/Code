@@ -205,6 +205,14 @@ export async function prepareTurnExecutionModel(
     ) {
       await refreshPersonalInstructions(this, turnAbortSignal);
     }
+    // 根因：后续轮次未刷新 skillLoadOutcome，会话内或外部新建的技能在当前及预热会话后续轮次中无法注入。
+    // 修复依据：重建前缀前热读最新技能目录；目录无变化时前缀消息字节不变，完整保留上游 KV-Cache 命中。
+    if (this.skillPort) {
+      this.skillLoadOutcome = await this.discoverSkillsForContext(
+        turnTraceContext,
+        turnAbortSignal,
+      );
+    }
     await refreshProjectMemoryIndex(this, turnAbortSignal);
     rebuildContextPrefix(this, { model: admittedModel });
   } else {

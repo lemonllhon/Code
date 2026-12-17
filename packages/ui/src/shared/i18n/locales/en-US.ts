@@ -4857,7 +4857,7 @@ const enUS: Record<string, string> = {
   "settings.skills.mode.manual": "Manual only",
   "settings.skills.mode.disabled": "Disabled",
   "settings.skills.mode.help":
-    "Manual only: omitted from the default prompt, available for explicit invocation. Mode changes apply to new conversations.",
+    "Manual only: omitted from the default prompt, available for explicit invocation. Skill and mode changes apply automatically on the next turn.",
   "settings.skills.detail.disabled": "Disabled",
   "settings.skills.scope.personal": "Personal",
   "settings.skills.scope.plugin": "Plugin",

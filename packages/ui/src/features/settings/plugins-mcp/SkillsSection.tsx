@@ -1,15 +1,6 @@
 /* eslint-disable max-lines -- 技能管理面板需共享筛选、安装与开关交互状态，集中维护更便于一致性 */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Import,
-  Plus,
-  Trash2,
-  UploadCloud,
-  WandSparkles,
-} from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Import, Plus, Trash2, UploadCloud, WandSparkles } from "lucide-react";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
@@ -21,6 +12,7 @@ import type {
   SkillDiagnosticCode,
   SkillSummary,
   SkillUsageMode,
+  SkillWatchTarget,
   SkillsCapability,
   RemoteTarget,
 } from "@lcode/shared";
@@ -40,7 +32,9 @@ import {
   formatSkillPublishedAt,
   SkillDetailField,
   SkillPathDetailField,
+  SkillsDiagnosticsBanner,
 } from "./SkillDetailFields.js";
+import { useSkillsAutoRefresh } from "./hooks/useSkillsAutoRefresh.js";
 import { filterSkillsForProvider } from "@/features/settings/plugins-mcp/model/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js";
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
@@ -133,8 +127,14 @@ export function SkillsSection({
     activeWorkspaceIdentity,
     remoteTarget,
   );
-  const { lcodeSessionService, pluginManagementService, skillSyncService, skillsService } =
-    targetServiceResolution.services;
+  const {
+    fileWatcherService,
+    lcodeSessionService,
+    pluginManagementService,
+    skillSyncService,
+    skillsService,
+  } = targetServiceResolution.services;
+  const invalidationOriginId = useId();
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [capability, setCapability] = useState<SkillsCapability | null>(null);
   const [loadedSkillTargetKey, setLoadedSkillTargetKey] = useState("");
@@ -150,6 +150,7 @@ export function SkillsSection({
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
   const [modeChangePending, setModeChangePending] = useState(false);
+  const [watchPaths, setWatchPaths] = useState<SkillWatchTarget[]>([]);
   const latestRequestIdRef = useRef(0);
   const activeSkillTargetKey = activeWorkspaceIdentity?.trim() || activeWorkspacePath || "";
   const projectionMatchesTarget =
@@ -232,6 +233,7 @@ export function SkillsSection({
         setSkills([]);
         setCapability(null);
         setDiagnostics([]);
+        setWatchPaths([]);
         setError(null);
         setLoading(false);
         setLoadedSkillTargetKey("");
@@ -253,6 +255,7 @@ export function SkillsSection({
         setSkills(result.skills);
         setCapability(result.capability);
         setDiagnostics(result.diagnostics);
+        setWatchPaths(result.watchPaths ?? []);
         setLoadedSkillTargetKey(requestTargetKey);
         setLoading(false);
       } catch (loadError) {
@@ -324,6 +327,21 @@ export function SkillsSection({
     });
   }, [activeWorkspaceIdentity, activeWorkspacePath, skillsService]);
 
+  const handleAutoRefresh = useCallback(async () => {
+    await Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()]);
+  }, [refresh, refreshSharedSkillStoreForCurrentWorkspace]);
+
+  useSkillsAutoRefresh({
+    enabled: targetServiceResolution.rpcReady && Boolean(activeWorkspacePath),
+    targetKey: activeSkillTargetKey,
+    workspaceIdentity: activeWorkspaceIdentity,
+    watchPaths,
+    fileWatcherService,
+    broadcastService: baseServices.broadcastService,
+    originId: invalidationOriginId,
+    onRefresh: handleAutoRefresh,
+  });
+
   const setMode = useCallback(
     async (skillId: string, mode: SkillUsageMode) => {
       if (!activeWorkspacePath) {
@@ -340,6 +358,8 @@ export function SkillsSection({
         });
         await invalidateDeferredDraftSessionForSkillChange({
           lcodeSessionService,
+          broadcastService: baseServices.broadcastService,
+          originId: invalidationOriginId,
           workspacePath: activeWorkspacePath,
           workspaceIdentity: activeWorkspaceIdentity,
           reason: "settings-skill-mode",
@@ -354,6 +374,8 @@ export function SkillsSection({
     [
       activeWorkspaceIdentity,
       activeWorkspacePath,
+      baseServices.broadcastService,
+      invalidationOriginId,
       loadSkills,
       refreshSharedSkillStoreForCurrentWorkspace,
       skillsService,
@@ -387,6 +409,8 @@ export function SkillsSection({
         });
         await invalidateDeferredDraftSessionForSkillChange({
           lcodeSessionService,
+          broadcastService: baseServices.broadcastService,
+          originId: invalidationOriginId,
           workspacePath: activeWorkspacePath,
           workspaceIdentity: activeWorkspaceIdentity,
           reason: "settings-skill-delete",
@@ -402,8 +426,10 @@ export function SkillsSection({
     [
       activeWorkspaceIdentity,
       activeWorkspacePath,
+      baseServices.broadcastService,
       confirmDialog,
       intl,
+      invalidationOriginId,
       loadSkills,
       refreshSharedSkillStoreForCurrentWorkspace,
       selectedSkill,
@@ -694,63 +720,15 @@ export function SkillsSection({
       ) : null}
 
       {targetServiceResolution.rpcReady && diagnostics.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-warning/35 bg-warning/10 text-ui-sm text-foreground">
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-4 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-            onClick={() => setDiagnosticsOpen((prev) => !prev)}
-            aria-expanded={diagnosticsOpen}
-            aria-label={intl.formatMessage({
-              id: diagnosticsOpen
-                ? "settings.skills.diagnostics.collapse"
-                : "settings.skills.diagnostics.expand",
-            })}
-          >
-            {diagnosticsOpen ? (
-              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-            )}
-            <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span className="flex-1 truncate font-medium">{diagnosticsSummary}</span>
-          </button>
-          {diagnosticsOpen ? (
-            <ul className="space-y-1.5 border-t border-warning/25 px-4 py-2.5">
-              {diagnostics.map((diagnostic, index) => (
-                <li
-                  key={`${diagnostic.code}-${diagnostic.path ?? "no-path"}-${index}`}
-                  className="min-w-0"
-                >
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span
-                      className={
-                        diagnostic.severity === "error"
-                          ? "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-destructive"
-                          : "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-warning"
-                      }
-                    >
-                      {diagnostic.severity}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {renderDiagnosticCodeLabel(diagnostic.code)}
-                    </span>
-                    {diagnostic.skillName ? (
-                      <span className="text-foreground-subtle">· {diagnostic.skillName}</span>
-                    ) : null}
-                  </div>
-                  <div className="mt-0.5 break-words text-foreground-subtle">
-                    {diagnostic.message}
-                  </div>
-                  {diagnostic.path ? (
-                    <div className="mt-0.5 break-all font-mono text-ui-xs text-foreground-subtle">
-                      {diagnostic.path}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
+        <SkillsDiagnosticsBanner
+          diagnostics={diagnostics}
+          open={diagnosticsOpen}
+          summary={diagnosticsSummary}
+          expandLabel={intl.formatMessage({ id: "settings.skills.diagnostics.expand" })}
+          collapseLabel={intl.formatMessage({ id: "settings.skills.diagnostics.collapse" })}
+          onToggle={() => setDiagnosticsOpen((prev) => !prev)}
+          renderCodeLabel={renderDiagnosticCodeLabel}
+        />
       ) : null}
 
       {targetServiceResolution.rpcReady && !capability?.userScopeAvailable ? (
@@ -947,6 +925,8 @@ export function SkillsSection({
         onImported={async () => {
           await invalidateDeferredDraftSessionForSkillChange({
             lcodeSessionService,
+            broadcastService: baseServices.broadcastService,
+            originId: invalidationOriginId,
             workspacePath: activeWorkspacePath,
             workspaceIdentity: activeWorkspaceIdentity,
             reason: "settings-skill-import",
@@ -972,6 +952,8 @@ export function SkillsSection({
         onSkillsSynced={async () => {
           await invalidateDeferredDraftSessionForSkillChange({
             lcodeSessionService,
+            broadcastService: baseServices.broadcastService,
+            originId: invalidationOriginId,
             workspacePath: activeWorkspacePath,
             workspaceIdentity: activeWorkspaceIdentity,
             reason: "settings-remote-skill-sync",
