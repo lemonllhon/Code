@@ -30,8 +30,8 @@ export function useWorkspaceRowActionsVisibility({
   const rowInteractionHandlers = {
     onMouseEnter: (event: MouseEvent<HTMLElement>) => {
       rowPointerInsideRef.current = true;
-      // 根因：LSP 图标移至右侧「更多」前且常显后，直接悬停图标若立刻挂载更多/文件树/新建按钮，
-      // 会把图标向左推离光标并引发误点；仅当指针落入非 LSP 区域时展开其余行操作。
+      // 原因：LSP 图标固定在右侧操作栏最末端且常显，直接悬停图标时保持左侧行操作收起，
+      // 避免仅查看或切换语言服务器时闪出更多/文件树/新建按钮；指针落入非 LSP 区域再展开其余行操作。
       if (!isSidebarLspSlotTarget(event.target)) setWorkspaceRowHovered(true);
     },
     onMouseMove: (event: MouseEvent<HTMLElement>) => {

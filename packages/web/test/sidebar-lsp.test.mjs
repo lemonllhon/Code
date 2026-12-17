@@ -82,31 +82,59 @@ test(
       `idle LSP icons must align vertically across different project name lengths (${idleToolsBox.x} vs ${idleSingleBox.x})`,
     );
     assert.equal(await project(base.name).locator("[data-project-folder-count]").count(), 0);
-    // 悬停项目标题展开操作区后，LSP 图标统一位于「更多」按钮左侧紧邻位置，且不同名称长度的项目严格对齐。
+    // 悬停项目标题展开操作区后，LSP 图标固定位于所有操作按钮之后（最右端），横向位置零位移且与空闲态/远端断连态严格对齐。
     await project(base.name).getByText(base.name, { exact: true }).hover();
     const singleMore = project(base.name).getByRole("button", { name: "更多", exact: true });
     await singleMore.waitFor();
+    const singleNewThread = project(base.name).getByRole("button", {
+      name: "新建任务",
+      exact: true,
+    });
+    await singleNewThread.waitFor();
     const hoveredSingleBox = await single.boundingBox();
-    const singleMoreBox = await singleMore.boundingBox();
+    const singleNewThreadBox = await singleNewThread.boundingBox();
     assert.ok(
-      hoveredSingleBox.x + hoveredSingleBox.width <= singleMoreBox.x &&
-        singleMoreBox.x - (hoveredSingleBox.x + hoveredSingleBox.width) <= 8,
-      `single LSP icon must sit immediately before More button (${hoveredSingleBox.x}+${hoveredSingleBox.width} vs ${singleMoreBox.x})`,
+      Math.abs(hoveredSingleBox.x - idleSingleBox.x) <= 1,
+      `single LSP icon must stay pinned at the far right edge on hover (${idleSingleBox.x} -> ${hoveredSingleBox.x})`,
+    );
+    assert.ok(
+      singleNewThreadBox.x + singleNewThreadBox.width <= hoveredSingleBox.x &&
+        hoveredSingleBox.x - (singleNewThreadBox.x + singleNewThreadBox.width) <= 8,
+      `single LSP icon must sit immediately after trailing action buttons (${singleNewThreadBox.x}+${singleNewThreadBox.width} vs ${hoveredSingleBox.x})`,
     );
     await row.getByText(combination.name, { exact: true }).hover();
     const comboMore = row.getByRole("button", { name: "更多", exact: true });
     await comboMore.waitFor();
+    const comboNewThread = row.getByRole("button", { name: "新建任务", exact: true });
+    await comboNewThread.waitFor();
     const hoveredToolsBox = await tools.boundingBox();
-    const comboMoreBox = await comboMore.boundingBox();
+    const comboNewThreadBox = await comboNewThread.boundingBox();
     assert.ok(
-      hoveredToolsBox.x + hoveredToolsBox.width <= comboMoreBox.x &&
-        comboMoreBox.x - (hoveredToolsBox.x + hoveredToolsBox.width) <= 8,
-      `combo LSP icon must sit immediately before More button (${hoveredToolsBox.x}+${hoveredToolsBox.width} vs ${comboMoreBox.x})`,
+      Math.abs(hoveredToolsBox.x - idleToolsBox.x) <= 1,
+      `combo LSP icon must stay pinned at the far right edge on hover (${idleToolsBox.x} -> ${hoveredToolsBox.x})`,
+    );
+    assert.ok(
+      comboNewThreadBox.x + comboNewThreadBox.width <= hoveredToolsBox.x &&
+        hoveredToolsBox.x - (comboNewThreadBox.x + comboNewThreadBox.width) <= 8,
+      `combo LSP icon must sit immediately after trailing action buttons (${comboNewThreadBox.x}+${comboNewThreadBox.width} vs ${hoveredToolsBox.x})`,
     );
     assert.ok(
       Math.abs(hoveredToolsBox.x - hoveredSingleBox.x) <= 1,
-      `hovered LSP icons must align vertically before More button (${hoveredToolsBox.x} vs ${hoveredSingleBox.x})`,
+      `hovered LSP icons must stay aligned in one rightmost column (${hoveredToolsBox.x} vs ${hoveredSingleBox.x})`,
     );
+    // 远端项目断连显示「重新连接」按钮时，LSP 图标依然固定在最右端且与本机项目同一纵列对齐。
+    await page.evaluate(() => globalThis.__sidebarOrganization.offline());
+    const reconnectBtn = project("远程服务").getByRole("button", { name: "重新连接", exact: true });
+    await reconnectBtn.waitFor();
+    const disconnectedRemoteBox = await remote.boundingBox();
+    const reconnectBox = await reconnectBtn.boundingBox();
+    assert.ok(
+      reconnectBox.x + reconnectBox.width <= disconnectedRemoteBox.x &&
+        Math.abs(disconnectedRemoteBox.x - idleSingleBox.x) <= 1,
+      `disconnected remote LSP icon must sit after reconnect and align with local column (${reconnectBox.x}+${reconnectBox.width}, remote=${disconnectedRemoteBox.x}, local=${idleSingleBox.x})`,
+    );
+    await page.evaluate(() => globalThis.__sidebarOrganization.online());
+    await reconnectBtn.waitFor({ state: "detached" });
     // 移走指针恢复空闲态，再直接悬停右侧 LSP 图标：图标位置必须保持静止，不被操作按钮推离光标。
     await page.mouse.move(0, 0);
     await singleMore.waitFor({ state: "detached" });
@@ -227,6 +255,14 @@ test(
     await page.getByTestId("workspace-path-details").waitFor({ state: "detached" });
     await count.focus();
     await page.keyboard.press("Tab");
+    assert.equal(
+      await row
+        .getByRole("button", { name: "更多", exact: true })
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await row.getByRole("button", { name: "新建任务", exact: true }).focus();
+    await page.keyboard.press("Tab");
     assert.equal(await tools.evaluate((el) => el === document.activeElement), true);
     await tooltip.filter({ hasText: /已关闭/ }).waitFor();
     await page.keyboard.press("Enter");
@@ -235,13 +271,6 @@ test(
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "detached" });
     assert.equal(await tools.evaluate((el) => el === document.activeElement), true);
-    await page.keyboard.press("Tab");
-    assert.equal(
-      await row
-        .getByRole("button", { name: "更多", exact: true })
-        .evaluate((el) => el === document.activeElement),
-      true,
-    );
 
     // 6b. Sidebar batch authorization partial failure & single-member failure report explicit feedback
     await setStatuses(

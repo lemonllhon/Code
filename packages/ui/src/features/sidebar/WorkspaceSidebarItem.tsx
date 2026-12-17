@@ -1068,13 +1068,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                         />
                       ) : null}
                       <div className="flex shrink-0 items-center gap-1">
-                        {organization?.isDesktop ? (
-                          <SidebarLspStatus
-                            tab={tab}
-                            project={projectDefinition}
-                            onOpenChange={handleLspTooltipOpenChange}
-                          />
-                        ) : null}
                         {shouldMountWorkspaceRowActions ? (
                           <DropdownMenu
                             open={workspaceActionMenuOpen}
@@ -1169,6 +1162,13 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                               <MessageCirclePlus className="h-3.5 w-3.5" />
                             </Button>
                           </ControlHintTooltip>
+                        ) : null}
+                        {organization?.isDesktop ? (
+                          <SidebarLspStatus
+                            tab={tab}
+                            project={projectDefinition}
+                            onOpenChange={handleLspTooltipOpenChange}
+                          />
                         ) : null}
                       </div>
                     </div>
