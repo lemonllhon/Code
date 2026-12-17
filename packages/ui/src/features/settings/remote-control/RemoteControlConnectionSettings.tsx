@@ -21,8 +21,11 @@ import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js"
 import type {
   RemoteControlConfig,
   RemoteControlConfigPatch,
+  RemoteControlGatewayUpdateAction,
+  RemoteControlGatewayUpdateResult,
   RemoteControlTestResult,
 } from "./remoteControlBridge.js";
+import { RemoteControlSelfHostedGatewayRow } from "./RemoteControlSelfHostedGatewayRow.js";
 
 interface RemoteControlConnectionSettingsProps {
   config: RemoteControlConfig | null;
@@ -32,6 +35,11 @@ interface RemoteControlConnectionSettingsProps {
   testingConnection: boolean;
   /** 平台是否实现了契约外的可选「测试连接」能力;未实现时按钮禁用而不是点了没反应。 */
   testSupported: boolean;
+  updateGateway?: (
+    action: RemoteControlGatewayUpdateAction,
+  ) => Promise<RemoteControlGatewayUpdateResult | null>;
+  updatingGatewayAction?: RemoteControlGatewayUpdateAction | null;
+  gatewayUpdateSupported?: boolean;
 }
 
 export function RemoteControlConnectionSettings({
@@ -41,6 +49,9 @@ export function RemoteControlConnectionSettings({
   testConnection,
   testingConnection,
   testSupported,
+  updateGateway,
+  updatingGatewayAction = null,
+  gatewayUpdateSupported = false,
 }: RemoteControlConnectionSettingsProps) {
   const { intl } = useLCodeIntl();
   const [desktopNameDraft, setDesktopNameDraft] = useState("");
@@ -326,6 +337,15 @@ export function RemoteControlConnectionSettings({
             </SettingsNotice>
           ) : undefined
         }
+      />
+      <RemoteControlSelfHostedGatewayRow
+        visible={!managedService || testResult?.selfHosted === true}
+        hasAccessKey={config?.hasAccessKey === true}
+        testResult={testResult}
+        updateSupported={gatewayUpdateSupported}
+        updatingAction={updatingGatewayAction}
+        onUpdateGateway={updateGateway}
+        onRefreshHealth={handleTestConnection}
       />
     </SettingsGroupCard>
   );

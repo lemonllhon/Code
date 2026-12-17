@@ -19,6 +19,8 @@ import {
   type RemoteControlConfig,
   type RemoteControlConfigPatch,
   type RemoteControlDevice,
+  type RemoteControlGatewayUpdateAction,
+  type RemoteControlGatewayUpdateResult,
   type RemoteControlPlatformBridge,
   type RemoteControlTestResult,
   type RemoteDeviceRenameResult,
@@ -49,6 +51,8 @@ export function useRemoteControl(platform: IPlatformService) {
   const [devicesLoading, setDevicesLoading] = useState(bridge !== null);
   const [deviceActionPendingId, setDeviceActionPendingId] = useState<string | null>(null);
   const [testingConnection, setTestingConnection] = useState(false);
+  const [updatingGatewayAction, setUpdatingGatewayAction] =
+    useState<RemoteControlGatewayUpdateAction | null>(null);
   /** 推送事件序号:快照取回期间若有新推送落地,说明快照已过期,不回写状态(§6.3 竞态守卫)。 */
   const pairingEventSeqRef = useRef(0);
   const configRequestSeqRef = useRef(0);
@@ -311,6 +315,23 @@ export function useRemoteControl(platform: IPlatformService) {
     }
   }, [bridge]);
 
+  const updateGateway = useCallback(
+    async (
+      action: RemoteControlGatewayUpdateAction,
+    ): Promise<RemoteControlGatewayUpdateResult | null> => {
+      if (!bridge?.updateRemoteControlGateway) return null;
+      setUpdatingGatewayAction(action);
+      try {
+        return await bridge.updateRemoteControlGateway({ action });
+      } catch (error) {
+        return { success: false, error: describeError(error) };
+      } finally {
+        setUpdatingGatewayAction(null);
+      }
+    },
+    [bridge],
+  );
+
   return {
     bridge,
     config,
@@ -324,6 +345,7 @@ export function useRemoteControl(platform: IPlatformService) {
     devicesLoading,
     deviceActionPendingId,
     testingConnection,
+    updatingGatewayAction,
     loadConfig,
     refreshDevices,
     saveConfig,
@@ -334,7 +356,9 @@ export function useRemoteControl(platform: IPlatformService) {
     disconnectDevice,
     revokeDevice,
     testConnection,
+    updateGateway,
     canRenameDevice: bridge?.renameRemoteDevice !== undefined,
     canDisconnectDevice: bridge?.disconnectRemoteDevice !== undefined,
+    canUpdateGateway: bridge?.updateRemoteControlGateway !== undefined,
   };
 }

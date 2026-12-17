@@ -2,6 +2,8 @@ import type {
   RemoteControlConfigSetRequest,
   RemoteControlConfigSetResult,
   RemoteControlConfigSnapshot,
+  RemoteControlGatewayUpdateRequest,
+  RemoteControlGatewayUpdateResult,
   RemoteControlTestResult,
   RemoteDeviceDisconnectRequest,
   RemoteDeviceRenameRequest,
@@ -36,8 +38,10 @@ export const RemoteControlPlatformChannels = {
   RemoteControlConfigGet: "lcode:remote-control-config-get",
   /** Renderer → Main：写入远程控制配置（accessKey 为 write-only） */
   RemoteControlConfigSet: "lcode:remote-control-config-set",
-  /** Renderer → Main：测试桌面到 Worker 隧道的连通性 */
+  /**Renderer → Main：测试桌面到 Worker 隧道的连通性 */
   RemoteControlTest: "lcode:remote-control-test",
+  /** Renderer → Main：触发自建网关在线更新、本机直推更新包或立即热重启（契约 §14） */
+  RemoteControlGatewayUpdate: "lcode:remote-control-gateway-update",
 } as const;
 
 export interface RemoteControlPlatformChannelContracts {
@@ -84,5 +88,9 @@ export interface RemoteControlPlatformChannelContracts {
   [RemoteControlPlatformChannels.RemoteControlTest]: {
     request: void;
     response: RemoteControlTestResult;
+  };
+  [RemoteControlPlatformChannels.RemoteControlGatewayUpdate]: {
+    request: RemoteControlGatewayUpdateRequest;
+    response: RemoteControlGatewayUpdateResult;
   };
 }

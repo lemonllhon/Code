@@ -161,6 +161,8 @@ jobs:
       # 修复：桌面打包只准备本机资产，远端 manifest / components 必须独立构建并一起发布。
       - name: Build and stage remote runtimes
         run: pnpm build:remote-release
+      - name: Build and stage self-hosted remote relay
+        run: node scripts/stage-remote-relay-release.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: remote-runtime-assets

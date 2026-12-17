@@ -1,0 +1,20 @@
+services:
+  lcode-remote-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lcode-remote-relay
+    restart: unless-stopped
+    ports:
+      - "${RELAY_BIND_PORT:-8787}:8787"
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      REMOTE_ACCESS_KEY: "${REMOTE_ACCESS_KEY}"
+      RELAY_UPDATE_ORIGIN: "${RELAY_UPDATE_ORIGIN:-https://code.lemon.vin}"
+      RELAY_AUTO_UPDATE: "${RELAY_AUTO_UPDATE:-true}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
+    volumes:
+      - ./data:/data

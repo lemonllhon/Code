@@ -34,7 +34,7 @@
 - 官方托管地址固定为 `https://code.lemon.vin`;本地未保存 Worker 地址或旧值为空时回填该地址。官方托管服务不要求用户填写接入 Key，但设置页在该地址下仍必须允许输入、粘贴和保存用户自己的 Key；空 Key 继续走托管公开模式，已保存 Key 则由 Main 作为可选请求头发送，供同域名的私有/自管部署使用。
 - **禁止**把官方服务的全局共享 Key 写进源码、GitHub Actions、安装包、混淆字符串或客户端凭据库。客户端可解密/使用的共享秘密都可被提取,不能作为多人服务的安全边界。
 - 新房间由 Desktop Main 独立生成 128-bit `roomId` 与 256-bit `hostToken`，capability 每次开启/刷新重新生成。协商 `persistentRoom` 后，房间身份和监听意图保存在 Main 现有加密凭据存储中，正常退出后恢复，手动停止/禁用后不自动恢复；停止后再开启仍保留原设备授权。host token 不进入二维码、配对 URL、Renderer、日志或明文配置。DO 首次 host 接入原子绑定其哈希；已授权稳定房间停止后仍保留身份绑定，详见 [桌面重启恢复](./remote-control-desktop-restart.md)。
-- 官方托管 Worker 采用显式 `public-rate-limited` host admission:无共享客户端秘密,按稳定安装 ID 与网络来源两层限速;任一限速 binding 缺失时 fail-closed。该模式即使收到用户配置的可选 Key 也不以它放行或绕过限速。自建 Worker 默认仍为 `access-key` 模式,空 Key 拒绝连接。
+- 官方托管 Worker 采用显式 `public-rate-limited` host admission:无共享客户端秘密,按稳定安装 ID 与网络来源两层限速;任一限速 binding 缺失时 fail-closed。该模式即使收到用户配置的可选 Key 也不以它放行或绕过限速。自建 Worker 与自建 Docker 网关默认强制为 `access-key` 模式,空 Key 或错误 Key 拒绝连接；自建 Docker 部署、免 GitHub 边缘热更新、桌面离线喂包更新与在线会话零打断切换规则见 [自建 Docker 远控网关与安全热更新](./self-hosted-remote-relay.md)。
 - `idFromName(roomId)` 只决定每房间 DO 路由;用户状态、设备凭据、失败计数和 socket 不得进入全局对象。随机 roomId + 每房间 hostToken 共同保证不同安装之间不冲突、不串房。
 - 单个 Desktop Main 进程仍只拥有一个活动配对房间;多个窗口同时点击开启时以最后一次用户意图为准,旧 start 在出站前返回 `PAIRING_REQUEST_SUPERSEDED`,不得留下孤儿隧道。不同安装/用户进程之间互不共享该状态。
 

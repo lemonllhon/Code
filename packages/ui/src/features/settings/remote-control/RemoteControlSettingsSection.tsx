@@ -50,6 +50,7 @@ export function RemoteControlSettingsSection({
     devicesLoading,
     deviceActionPendingId,
     testingConnection,
+    updatingGatewayAction,
     refreshDevices,
     saveConfig,
     startPairing,
@@ -59,8 +60,10 @@ export function RemoteControlSettingsSection({
     disconnectDevice,
     revokeDevice,
     testConnection,
+    updateGateway,
     canRenameDevice,
     canDisconnectDevice,
+    canUpdateGateway,
   } = useRemoteControl(platform);
 
   const mirrorTarget = useMemo(
@@ -372,6 +375,9 @@ export function RemoteControlSettingsSection({
             testConnection={testConnection}
             testingConnection={testingConnection}
             testSupported={bridge.testRemoteControlConnection !== undefined}
+            updateGateway={updateGateway}
+            updatingGatewayAction={updatingGatewayAction}
+            gatewayUpdateSupported={canUpdateGateway}
           />
         </TabsContent>
 

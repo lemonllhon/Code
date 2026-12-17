@@ -17,6 +17,8 @@ import {
   type RemoteControlConfigSetRequest,
   type RemoteControlConfigSetResult,
   type RemoteControlConfigSnapshot,
+  type RemoteControlGatewayUpdateRequest,
+  type RemoteControlGatewayUpdateResult,
   type RemoteControlPersistedDevice,
   type RemoteControlTestResult,
   type RemoteControlDevice,
@@ -49,6 +51,10 @@ import {
   testRemoteControlWorkerConnection,
 } from "./desktopRemoteControlProjection.js";
 import { createRemoteControlDeviceActions } from "./desktopRemoteControlDeviceActions.js";
+import {
+  executeRemoteControlGatewayUpdate,
+  type GatewayHttpFetch,
+} from "./desktopRemoteControlGatewayUpdate.js";
 
 /** pairing.requested 的桌面侧裁决窗口;超时只撤面板 pending 态,Worker 侧自带配对超时。 */
 const PAIRING_DECISION_TIMEOUT_MS = 120_000;
@@ -105,7 +111,9 @@ export interface RemoteControlControllerOptions {
   fetchHealth?: (
     url: string,
     init: { method: "POST"; headers: Record<string, string>; signal: AbortSignal },
-  ) => Promise<{ ok: boolean; status: number }>;
+  ) => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>;
+  fetchGateway?: GatewayHttpFetch;
+  fetchReleaseFeed?: GatewayHttpFetch;
 }
 
 interface ActivePairingSession {
@@ -983,6 +991,20 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     });
   }
 
+  async function updateGateway(
+    request: RemoteControlGatewayUpdateRequest,
+  ): Promise<RemoteControlGatewayUpdateResult> {
+    const config = await getConfig();
+    const accessKey = await store.loadAccessKey(config.workerBaseUrl);
+    return executeRemoteControlGatewayUpdate({
+      action: request.action,
+      config,
+      accessKey,
+      fetchGateway: options.fetchGateway,
+      fetchReleaseFeed: options.fetchReleaseFeed,
+    });
+  }
+
   async function setConfig(
     request: RemoteControlConfigSetRequest,
   ): Promise<RemoteControlConfigSetResult> {
@@ -1052,6 +1074,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     getConfig,
     getConfigSnapshot,
     testConnection,
+    updateGateway,
     setConfig,
     dispose,
     /** 诊断/测试用。 */

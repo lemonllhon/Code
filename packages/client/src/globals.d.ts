@@ -84,6 +84,7 @@ export type DesktopPreloadBridge = Required<
       | "getRemoteControlConfig"
       | "setRemoteControlConfig"
       | "testRemoteControlConnection"
+      | "updateRemoteControlGateway"
       | "selectDirectories"
       | "selectFiles"
       | "saveFile"

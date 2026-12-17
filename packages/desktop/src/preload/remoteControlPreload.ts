@@ -2,6 +2,7 @@ import type { IpcRenderer } from "electron";
 import {
   PlatformChannels,
   type RemoteControlConfigSetRequest,
+  type RemoteControlGatewayUpdateRequest,
   type RemoteDeviceRenameRequest,
   type RemotePairingDecideRequest,
   type RemotePairingStartRequest,
@@ -33,5 +34,7 @@ export function createRemoteControlPreloadApi(ipcRenderer: IpcRenderer) {
     setRemoteControlConfig: (request: RemoteControlConfigSetRequest) =>
       ipcRenderer.invoke(PlatformChannels.RemoteControlConfigSet, request),
     testRemoteControlConnection: () => ipcRenderer.invoke(PlatformChannels.RemoteControlTest),
+    updateRemoteControlGateway: (request: RemoteControlGatewayUpdateRequest) =>
+      ipcRenderer.invoke(PlatformChannels.RemoteControlGatewayUpdate, request),
   };
 }

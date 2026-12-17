@@ -121,12 +121,76 @@ export const remoteControlConfigSetResultSchema = z
   .strict();
 export type RemoteControlConfigSetResult = z.infer<typeof remoteControlConfigSetResultSchema>;
 
-/** 测试连接结果:Main 持接入 Key 调 Worker `POST /api/health`(§1)。 */
+export const remoteControlGatewayUpdateStateSchema = z.enum([
+  "idle",
+  "checking",
+  "downloading",
+  "applying",
+  "pending_idle",
+  "error",
+]);
+export type RemoteControlGatewayUpdateState = z.infer<typeof remoteControlGatewayUpdateStateSchema>;
+
+export const remoteControlGatewayUpdateSnapshotSchema = z
+  .object({
+    supported: z.boolean(),
+    autoUpdate: z.boolean(),
+    feedOrigin: z.string(),
+    state: remoteControlGatewayUpdateStateSchema,
+    targetVersion: z.string().nullable(),
+    pendingRestartVersion: z.string().nullable(),
+    lastCheckedAt: z.number().int().nonnegative().nullable(),
+    lastError: z.string().nullable(),
+  })
+  .strict();
+export type RemoteControlGatewayUpdateSnapshot = z.infer<
+  typeof remoteControlGatewayUpdateSnapshotSchema
+>;
+
+/** 测试连接结果:Main 持接入 Key 调 Worker `POST /api/health`(§1/§14)。 */
 export const remoteControlTestResultSchema = z
   .object({
     success: z.boolean(),
     error: z.string().optional(),
     latencyMs: z.number().int().nonnegative().optional(),
+    gatewayMode: z.enum(["official", "relay-only"]).optional(),
+    selfHosted: z.boolean().optional(),
+    serverVersion: z.string().optional(),
+    webAssetsVersion: z.string().optional(),
+    desktopVersion: z.string().optional(),
+    outdated: z.boolean().optional(),
+    proto: z.number().int().positive().optional(),
+    activeBridges: z.number().int().nonnegative().optional(),
+    update: remoteControlGatewayUpdateSnapshotSchema.optional(),
   })
   .strict();
 export type RemoteControlTestResult = z.infer<typeof remoteControlTestResultSchema>;
+
+export const remoteControlGatewayUpdateActionSchema = z.enum(["pull", "push", "restart"]);
+export type RemoteControlGatewayUpdateAction = z.infer<
+  typeof remoteControlGatewayUpdateActionSchema
+>;
+
+export const remoteControlGatewayUpdateRequestSchema = z
+  .object({
+    action: remoteControlGatewayUpdateActionSchema,
+  })
+  .strict();
+export type RemoteControlGatewayUpdateRequest = z.infer<
+  typeof remoteControlGatewayUpdateRequestSchema
+>;
+
+export const remoteControlGatewayUpdateResultSchema = z
+  .object({
+    success: z.boolean(),
+    error: z.string().optional(),
+    serverVersion: z.string().optional(),
+    webAssetsVersion: z.string().optional(),
+    desktopVersion: z.string().optional(),
+    outdated: z.boolean().optional(),
+    update: remoteControlGatewayUpdateSnapshotSchema.optional(),
+  })
+  .strict();
+export type RemoteControlGatewayUpdateResult = z.infer<
+  typeof remoteControlGatewayUpdateResultSchema
+>;

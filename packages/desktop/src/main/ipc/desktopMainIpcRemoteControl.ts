@@ -4,6 +4,7 @@ import {
   formatZodError,
   PlatformChannels,
   remoteControlConfigSetRequestSchema,
+  remoteControlGatewayUpdateRequestSchema,
   remoteDeviceDisconnectRequestSchema,
   remoteDeviceRenameRequestSchema,
   remoteDeviceRevokeRequestSchema,
@@ -12,6 +13,8 @@ import {
   type RemoteControlConfigSetRequest,
   type RemoteControlConfigSetResult,
   type RemoteControlConfigSnapshot,
+  type RemoteControlGatewayUpdateRequest,
+  type RemoteControlGatewayUpdateResult,
   type RemoteControlTestResult,
   type RemoteDeviceDisconnectRequest,
   type RemoteDeviceRenameRequest,
@@ -33,6 +36,9 @@ export interface DesktopRemoteControlIpcHandlers {
   revokeDevice: (request: RemoteDeviceRevokeRequest) => Promise<void>;
   getConfigSnapshot: () => Promise<RemoteControlConfigSnapshot>;
   testConnection: () => Promise<RemoteControlTestResult>;
+  updateGateway?: (
+    request: RemoteControlGatewayUpdateRequest,
+  ) => Promise<RemoteControlGatewayUpdateResult>;
   setConfig: (request: RemoteControlConfigSetRequest) => Promise<RemoteControlConfigSetResult>;
 }
 
@@ -141,6 +147,22 @@ export function registerRemoteControlIpcHandlers(options: {
     }
     return options.remoteControl.testConnection();
   });
+
+  ipcMain.handle(
+    PlatformChannels.RemoteControlGatewayUpdate,
+    async (_event, rawPayload: unknown) => {
+      if (!options.remoteControl?.updateGateway) {
+        return notSupported() satisfies RemoteControlGatewayUpdateResult;
+      }
+      const parsed = remoteControlGatewayUpdateRequestSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        const error = `Invalid remote-control-gateway-update payload: ${formatZodError(parsed.error)}`;
+        options.logger.warn("[remote-control-gateway-update]", error);
+        return { success: false, error } satisfies RemoteControlGatewayUpdateResult;
+      }
+      return options.remoteControl.updateGateway(parsed.data);
+    },
+  );
 
   ipcMain.handle(PlatformChannels.RemoteControlConfigSet, async (_event, rawPayload: unknown) => {
     if (!options.remoteControl) return notSupported();

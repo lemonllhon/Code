@@ -14,6 +14,8 @@ import type {
   RemoteControlConfigSetRequest,
   RemoteControlConfigSetResult,
   RemoteControlConfigSnapshot,
+  RemoteControlGatewayUpdateRequest,
+  RemoteControlGatewayUpdateResult,
   RemoteControlTestResult,
   RemoteDeviceRenameRequest,
   RemoteDeviceRenameResult,
@@ -32,6 +34,9 @@ export type {
   RemoteControlConfigSetResult,
   RemoteControlDevice,
   RemoteControlDeviceStatus,
+  RemoteControlGatewayUpdateAction,
+  RemoteControlGatewayUpdateRequest,
+  RemoteControlGatewayUpdateResult,
   RemoteDeviceRenameRequest,
   RemoteDeviceRenameResult,
   RemoteDevicesRefreshResult,
@@ -84,6 +89,10 @@ export interface RemoteControlPlatformBridge {
   ): Promise<RemoteControlConfigSetResult>;
   /** 可选：由 Main 持接入 Key 调 Worker `POST /api/health`（PROTOCOL.md §1），Renderer 无法自行测试。 */
   testRemoteControlConnection?(): Promise<RemoteControlTestResult>;
+  /** 可选：由 Main 持接入 Key 管理自建远控网关热更新（PROTOCOL.md §14）。 */
+  updateRemoteControlGateway?(
+    request: RemoteControlGatewayUpdateRequest,
+  ): Promise<RemoteControlGatewayUpdateResult>;
 }
 
 /**

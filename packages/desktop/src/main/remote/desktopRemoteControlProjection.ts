@@ -16,6 +16,7 @@ import {
   type RemoteControlTestResult,
   type RemotePairingStatePush,
 } from "@lcode/shared";
+import { buildEnrichedHealthTestResult } from "./desktopRemoteControlGatewayUpdate.js";
 
 export interface RemoteControlBridgeProjectionEntry {
   deviceId: string;
@@ -277,7 +278,7 @@ export async function testRemoteControlWorkerConnection(params: {
   fetchHealth?: (
     url: string,
     init: { method: "POST"; headers: Record<string, string>; signal: AbortSignal },
-  ) => Promise<{ ok: boolean; status: number }>;
+  ) => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>;
 }): Promise<RemoteControlTestResult> {
   if (!params.config.enabled) return { success: false, error: "DISABLED" };
   const base = normalizeRemoteControlWorkerBaseUrl(params.config.workerBaseUrl);
@@ -297,7 +298,13 @@ export async function testRemoteControlWorkerConnection(params: {
       signal: AbortSignal.timeout(8000),
     });
     const latencyMs = Math.max(0, params.now() - startedAt);
-    if (response.ok) return { success: true, latencyMs };
+    if (response.ok) {
+      if (typeof response.json === "function") {
+        const body = await response.json().catch(() => null);
+        return buildEnrichedHealthTestResult({ latencyMs, managedService, body });
+      }
+      return { success: true, latencyMs };
+    }
     if (response.status === 401) return { success: false, error: "AUTH_REJECTED", latencyMs };
     return { success: false, error: `HTTP_${response.status}`, latencyMs };
   } catch (error) {

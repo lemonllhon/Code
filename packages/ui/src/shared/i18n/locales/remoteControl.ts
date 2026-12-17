@@ -32,6 +32,25 @@ export const remoteControlEnhancementsZhCN = {
   "settings.remoteControl.desktopName.saved": "本机显示名称已更新",
   "remoteControl.quick.connectedDevices": "远程控制 · 已连接（{names}）",
   "remoteControl.quick.pendingDevices": "远程控制 · {count} 台设备等待确认",
+  "settings.remoteControl.selfHosted.title": "自建网关部署与热更新",
+  "settings.remoteControl.selfHosted.description":
+    "在自有服务器部署纯净远控网关（保留接入 Key 鉴权），支持经 Cloudflare 边缘源免访问 GitHub 更新或由本机离线直推更新包，正在使用的连接零打断",
+  "settings.remoteControl.selfHosted.copyInstall": "复制一键部署命令",
+  "settings.remoteControl.selfHosted.installCopied": "自建网关部署命令已复制",
+  "settings.remoteControl.selfHosted.versionUpToDate":
+    "网关版本 v{serverVersion}（移动端界面 v{webVersion}），已与当前桌面端 v{desktopVersion} 同步",
+  "settings.remoteControl.selfHosted.versionOutdated":
+    "网关版本 v{serverVersion}（移动端界面 v{webVersion}）落后于当前桌面端 v{desktopVersion}，建议更新以同步移动端界面",
+  "settings.remoteControl.selfHosted.pendingIdle":
+    "网关新版本 v{pendingVersion} 已就绪（当前 {activeBridges} 台设备在线，空闲后自动切换，也可立即重启切换）",
+  "settings.remoteControl.selfHosted.actionPull": "在线拉取更新",
+  "settings.remoteControl.selfHosted.actionPush": "由本机推送更新包",
+  "settings.remoteControl.selfHosted.actionRestart": "立即重启切换",
+  "settings.remoteControl.selfHosted.updateSuccess": "自建网关已更新至 v{version}",
+  "settings.remoteControl.selfHosted.updatePendingIdle":
+    "更新包 v{version} 已校验安装，将在远端设备空闲后自动完成切换",
+  "settings.remoteControl.selfHosted.restartTriggered": "已触发自建网关热重启切换，连接将自动恢复",
+  "settings.remoteControl.selfHosted.updateFailed": "自建网关更新失败：{error}",
 };
 
 export const remoteControlEnhancementsEnUS: Record<
@@ -72,4 +91,24 @@ export const remoteControlEnhancementsEnUS: Record<
   "settings.remoteControl.desktopName.saved": "Desktop display name updated",
   "remoteControl.quick.connectedDevices": "Remote control · Connected ({names})",
   "remoteControl.quick.pendingDevices": "Remote control · {count} awaiting approval",
+  "settings.remoteControl.selfHosted.title": "Self-hosted relay & hot update",
+  "settings.remoteControl.selfHosted.description":
+    "Deploy a relay-only Docker gateway with your own domain and Access Key; update without direct GitHub access or push verified bundles directly from this desktop with zero active-session interruption",
+  "settings.remoteControl.selfHosted.copyInstall": "Copy install command",
+  "settings.remoteControl.selfHosted.installCopied": "Self-hosted install command copied",
+  "settings.remoteControl.selfHosted.versionUpToDate":
+    "Gateway v{serverVersion} (Mobile UI v{webVersion}) matches desktop v{desktopVersion}",
+  "settings.remoteControl.selfHosted.versionOutdated":
+    "Gateway v{serverVersion} (Mobile UI v{webVersion}) is behind desktop v{desktopVersion}; update recommended",
+  "settings.remoteControl.selfHosted.pendingIdle":
+    "Gateway v{pendingVersion} is staged ({activeBridges} device(s) online; will switch when idle, or restart now)",
+  "settings.remoteControl.selfHosted.actionPull": "Pull update online",
+  "settings.remoteControl.selfHosted.actionPush": "Push bundle from desktop",
+  "settings.remoteControl.selfHosted.actionRestart": "Restart & switch now",
+  "settings.remoteControl.selfHosted.updateSuccess": "Self-hosted gateway updated to v{version}",
+  "settings.remoteControl.selfHosted.updatePendingIdle":
+    "Bundle v{version} installed; gateway will switch automatically once idle",
+  "settings.remoteControl.selfHosted.restartTriggered":
+    "Gateway hot-reload triggered; sessions will reconnect automatically",
+  "settings.remoteControl.selfHosted.updateFailed": "Gateway update failed: {error}",
 };

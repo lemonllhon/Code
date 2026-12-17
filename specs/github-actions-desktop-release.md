@@ -13,6 +13,7 @@ Release job 在六平台及远程资产校验后，从实际 checkout 的 HEAD �
 Windows EXE 和 macOS DMG 的 `.blockmap` 由 staging 从最终发布文件生成，与完整包和架构清单一并上传草稿。
 Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读取 `blockMapSize`，包括自行生成的 arm64 清单。
 保留对应版本的安装包与 blockmap，差量基线缺失时客户端仍能使用最新版的完整包。客户端规则见 [桌面跨版本直接升级](desktop-direct-update.md)。
+标签发布同时在 `remote-assets` 作业中构建确定性自建远控网关包 `lcode-remote-relay-v<version>.tar.gz` 与 `lcode-remote-relay-manifest.json`（含 `SHA-256` 校验并纳入 `stage-release-artifacts.mjs --verify-collected` 与 `SHA256SUMS`），供自建 Docker 服务器经 `code.lemon.vin` 免 GitHub 边缘流式更新或由桌面端离线直推升级，规则见 [自建 Docker 远控网关与安全热更新](self-hosted-remote-relay.md)。
 
 ### 只读发布核对（2026-11-17）
 

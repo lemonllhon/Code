@@ -10,6 +10,7 @@ import { resolveSettingsSection } from "@/features/settings/shell/model/settings
 import { RemoteControlSettingsSection } from "./RemoteControlSettingsSection.js";
 import { RemoteControlDevicesPanel } from "./RemoteControlDevicesPanel.js";
 import { RemotePairingPanel } from "./RemotePairingPanel.js";
+import { RemoteControlSelfHostedGatewayRow } from "./RemoteControlSelfHostedGatewayRow.js";
 import {
   buildRemotePairingMirrorTarget,
   REMOTE_PAIRING_PLACEHOLDER_WINDOW_ID,
@@ -321,4 +322,79 @@ test("zh-CN 与 en-US 的远程控制文案键（设置段 + 独立配对块）�
   for (const key of [...zhKeys, ...enKeys]) {
     assert.ok(String(zhCN[key] ?? enUS[key]).length > 0, `空文案: ${key}`);
   }
+});
+
+test("RemoteControlSelfHostedGatewayRow:仅自建域名展示部署命令、版本落后提醒与一键热更新操作", () => {
+  const hiddenManaged = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <RemoteControlSelfHostedGatewayRow
+        visible={false}
+        hasAccessKey={false}
+        testResult={null}
+        updateSupported
+        updatingAction={null}
+        onRefreshHealth={async () => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.equal(hiddenManaged, "");
+
+  const outdatedMarkup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <RemoteControlSelfHostedGatewayRow
+        visible
+        hasAccessKey
+        testResult={{
+          success: true,
+          selfHosted: true,
+          serverVersion: "6.6.18",
+          webAssetsVersion: "6.6.18",
+          desktopVersion: "6.6.20",
+          outdated: true,
+        }}
+        updateSupported
+        updatingAction={null}
+        onUpdateGateway={async () => ({ success: true })}
+        onRefreshHealth={async () => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.ok(outdatedMarkup.includes("remote-control-install-cmd"));
+  assert.ok(outdatedMarkup.includes("落后于当前桌面端 v6.6.20"));
+  assert.ok(outdatedMarkup.includes("remote-control-gateway-pull-update"));
+  assert.ok(outdatedMarkup.includes("remote-control-gateway-push-update"));
+  assert.equal(outdatedMarkup.includes("remote-control-gateway-restart-now"), false);
+
+  const pendingIdleMarkup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <RemoteControlSelfHostedGatewayRow
+        visible
+        hasAccessKey
+        testResult={{
+          success: true,
+          selfHosted: true,
+          serverVersion: "6.6.19",
+          webAssetsVersion: "6.6.20",
+          desktopVersion: "6.6.20",
+          activeBridges: 1,
+          update: {
+            supported: true,
+            autoUpdate: true,
+            feedOrigin: "https://code.lemon.vin",
+            state: "pending_idle",
+            targetVersion: null,
+            pendingRestartVersion: "6.6.20",
+            lastCheckedAt: null,
+            lastError: null,
+          },
+        }}
+        updateSupported
+        updatingAction={null}
+        onUpdateGateway={async () => ({ success: true })}
+        onRefreshHealth={async () => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.ok(pendingIdleMarkup.includes("v6.6.20 已就绪"));
+  assert.ok(pendingIdleMarkup.includes("remote-control-gateway-restart-now"));
 });

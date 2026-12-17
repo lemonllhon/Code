@@ -118,6 +118,9 @@ export function createDesktopPlatform(options: {
     testRemoteControlConnection: window.lcode.testRemoteControlConnection
       ? () => window.lcode.testRemoteControlConnection!()
       : undefined,
+    updateRemoteControlGateway: window.lcode.updateRemoteControlGateway
+      ? (request) => window.lcode.updateRemoteControlGateway!(request)
+      : undefined,
     isDockerAvailable: () => window.lcode.isDockerAvailable(),
     listWSLDistros: () => window.lcode.listWSLDistros(),
     listDockerContainers: () => window.lcode.listDockerContainers(),

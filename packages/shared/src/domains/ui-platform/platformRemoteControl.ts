@@ -2,6 +2,8 @@ import type {
   RemoteControlConfigSetRequest,
   RemoteControlConfigSetResult,
   RemoteControlConfigSnapshot,
+  RemoteControlGatewayUpdateRequest,
+  RemoteControlGatewayUpdateResult,
   RemoteControlTestResult,
   RemoteDeviceRenameRequest,
   RemoteDeviceRenameResult,
@@ -48,4 +50,9 @@ export interface IPlatformRemoteControlService {
 
   /** 测试桌面到 Worker 隧道的连通性（Main 持接入 Key 调 /api/health）；仅 Desktop 实现。 */
   testRemoteControlConnection?(): Promise<RemoteControlTestResult>;
+
+  /** 管理自建远控网关版本更新（在线拉取 / 本机直推更新包 / 立即重启切换）；仅 Desktop 实现。 */
+  updateRemoteControlGateway?(
+    request: RemoteControlGatewayUpdateRequest,
+  ): Promise<RemoteControlGatewayUpdateResult>;
 }
