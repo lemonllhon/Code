@@ -209,6 +209,7 @@ export async function executeToolCallsForModelStep(
     const beforeGitTree = captureGitShadow
       ? await (
           state.gitTurnShadowSession ??= createGitTurnShadowSession({
+            logger: this.logger,
             workingDirectory: this.workingDirectory,
           })
         ).snapshotBeforeBash(state.turnAbortSignal)
@@ -267,7 +268,7 @@ export async function executeToolCallsForModelStep(
     });
     pendingExecutionResults = execution.results;
     state.events.push(...execution.events);
-    if (beforeGitTree && state.gitTurnShadowSession) {
+    if (beforeGitTree && state.gitTurnShadowSession && !state.turnAbortSignal?.aborted) {
       const diffs = await state.gitTurnShadowSession.collectDiffAfterBash(
         beforeGitTree,
         state.turnAbortSignal,

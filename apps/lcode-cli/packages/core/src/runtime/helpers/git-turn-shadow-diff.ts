@@ -1,38 +1,53 @@
-import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { isRuntimeReadOnlyBashCommand } from "../../tool/handlers/bash-semantics.js";
-import type { ToolCall } from "../deps.js";
+import type { Logger, ToolCall } from "../deps.js";
 import type { RuntimeTurnFileChangeMap } from "../types.js";
+import {
+  GIT_TURN_SCRATCH_PREFIX,
+  removeGitTurnScratchDir,
+  scheduleOnceStaleGitTurnScratchSweep,
+} from "./git-turn-shadow-cleanup.js";
+import {
+  getRepoGitShadowCircuitState,
+  runRepoGitShadowExclusive,
+  tripRepoGitShadowCircuit,
+} from "./git-turn-shadow-coordinator.js";
+import {
+  DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+  runGitShadowCommand,
+  type RunGitShadowCommandOptions,
+} from "./git-turn-shadow-process.js";
+import {
+  GIT_MAX_TURN_DIFF_FILES,
+  parseGitDiffTreeNumstatZ,
+  runScopedGitShadowDiff,
+  type GitTurnDiffEntry,
+  type LocatedGitWorkspace,
+} from "./git-turn-shadow-scoped-diff.js";
+import {
+  captureWorktreeEntryMap,
+  classifyChangedWorktreePaths,
+  GIT_MAX_DIRTY_STATUS_ENTRIES,
+  GIT_MAX_STATUS_STDOUT_BYTES,
+  parseGitStatusPorcelainV1Z,
+  type WorktreeEntryFingerprint,
+} from "./git-turn-shadow-status.js";
+import {
+  locateGitShadowWorkspace,
+  readBoundedGitIndexSnapshot,
+} from "./git-turn-shadow-workspace.js";
 
-const GIT_COMMAND_TIMEOUT_MS = 5_000;
-const GIT_MAX_STDOUT_BYTES = 2 * 1024 * 1024;
-const GIT_MAX_STDERR_BYTES = 16 * 1024;
-const GIT_MAX_TURN_DIFF_FILES = 200;
+export { parseGitDiffTreeNumstatZ, type GitTurnDiffEntry };
 
-export interface GitTurnDiffEntry {
-  additions: number;
-  binary: boolean;
-  deletions: number;
-  oldRelativePath?: string;
-  path: string;
-  relativePath: string;
-}
+const MAX_PENDING_SNAPSHOTS_PER_SESSION = 4;
 
-interface LocatedGitWorkspace {
-  env: Readonly<Record<string, string>>;
-  excludes: readonly string[];
-  gitDir: string;
-  root: string;
-  scratch: string;
-}
-
-interface GitExecResult {
-  exitCode: number | null;
-  stderr: string;
-  stdout: string;
-  truncated: boolean;
+interface GitTurnBeforeSnapshot {
+  beforeEntries: ReadonlyMap<string, WorktreeEntryFingerprint>;
+  beforeIndexBytes: Buffer | null;
+  beforeIndexSha: string;
 }
 
 export interface GitTurnShadowSession {
@@ -42,286 +57,261 @@ export interface GitTurnShadowSession {
   snapshotBeforeBash(signal?: AbortSignal): Promise<string | null>;
 }
 
-function isEnoent(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as NodeJS.ErrnoException).code === "ENOENT"
-  );
-}
-
-function isInsideRoot(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate);
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
-async function runGitCommand(
-  args: readonly string[],
-  options: {
-    cwd: string;
-    env?: Readonly<Record<string, string>>;
-    signal?: AbortSignal;
-  },
-): Promise<GitExecResult> {
-  const timeoutSignal = AbortSignal.timeout(GIT_COMMAND_TIMEOUT_MS);
-  const combinedSignal = options.signal
-    ? AbortSignal.any([options.signal, timeoutSignal])
-    : timeoutSignal;
-  combinedSignal.throwIfAborted();
-
-  return await new Promise<GitExecResult>((resolvePromise, rejectPromise) => {
-    const child = spawn("git", [...args], {
-      cwd: options.cwd,
-      env: {
-        ...process.env,
-        GIT_CONFIG_COUNT: "0",
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_TERMINAL_PROMPT: "0",
-        LC_ALL: "C",
-        ...options.env,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-    let truncated = false;
-    let settled = false;
-
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      combinedSignal.removeEventListener("abort", onAbort);
-      fn();
-    };
-
-    const onAbort = () => {
-      try {
-        child.kill("SIGKILL");
-      } catch (killError) {
-        void killError; // 子进程可能已先行退出
-      }
-      finish(() =>
-        rejectPromise(
-          new Error(
-            timeoutSignal.aborted
-              ? `git ${args[0] ?? ""} timed out after ${GIT_COMMAND_TIMEOUT_MS}ms`
-              : `git ${args[0] ?? ""} aborted`,
-          ),
-        ),
-      );
-    };
-    combinedSignal.addEventListener("abort", onAbort, { once: true });
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdoutBytes < GIT_MAX_STDOUT_BYTES) {
-        const remaining = GIT_MAX_STDOUT_BYTES - stdoutBytes;
-        if (chunk.length <= remaining) {
-          stdoutChunks.push(chunk);
-          stdoutBytes += chunk.length;
-        } else {
-          stdoutChunks.push(chunk.subarray(0, remaining));
-          stdoutBytes = GIT_MAX_STDOUT_BYTES;
-          truncated = true;
-        }
-      } else {
-        truncated = true;
-      }
-    });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderrBytes < GIT_MAX_STDERR_BYTES) {
-        const remaining = GIT_MAX_STDERR_BYTES - stderrBytes;
-        stderrChunks.push(chunk.length <= remaining ? chunk : chunk.subarray(0, remaining));
-        stderrBytes += Math.min(chunk.length, remaining);
-      }
-    });
-
-    child.on("error", (error) => finish(() => rejectPromise(error)));
-    child.on("close", (exitCode) =>
-      finish(() =>
-        resolvePromise({
-          exitCode,
-          stderr: Buffer.concat(stderrChunks).toString("utf8"),
-          stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-          truncated,
-        }),
-      ),
-    );
-  });
-}
-
-export function parseGitDiffTreeNumstatZ(
-  output: string,
-  repoRoot: string,
-): GitTurnDiffEntry[] {
-  if (!output) return [];
-  const queue = output.split("\0");
-  if (queue.at(-1) !== "") {
-    throw new Error("git diff-tree numstat output is not NUL-terminated");
-  }
-  queue.pop();
-  const entries: GitTurnDiffEntry[] = [];
-  while (queue.length > 0 && entries.length < GIT_MAX_TURN_DIFF_FILES) {
-    const record = queue.shift()!;
-    const firstTab = record.indexOf("\t");
-    const secondTab = firstTab < 0 ? -1 : record.indexOf("\t", firstTab + 1);
-    if (secondTab < 0) {
-      throw new Error(`Malformed git numstat record: ${record}`);
-    }
-    const addedRaw = record.slice(0, firstTab);
-    const deletedRaw = record.slice(firstTab + 1, secondTab);
-    const rawPath = record.slice(secondTab + 1);
-    let relativePath = rawPath;
-    let oldRelativePath: string | undefined;
-    if (relativePath === "") {
-      oldRelativePath = queue.shift();
-      const renamed = queue.shift();
-      if (oldRelativePath === undefined || renamed === undefined) {
-        throw new Error("Malformed git numstat rename record");
-      }
-      relativePath = renamed;
-    }
-    const binary = addedRaw === "-";
-    entries.push({
-      additions: binary ? 0 : Math.max(0, Number.parseInt(addedRaw, 10) || 0),
-      binary,
-      deletions: binary ? 0 : Math.max(0, Number.parseInt(deletedRaw, 10) || 0),
-      ...(oldRelativePath ? { oldRelativePath } : {}),
-      path: resolve(repoRoot, relativePath),
-      relativePath,
-    });
-  }
-  return entries;
-}
-
-export function createGitTurnShadowSession(options: {
+export interface CreateGitTurnShadowSessionOptions {
+  circuitCooldownMs?: number;
+  commandTimeoutMs?: number;
+  gitArgsPrefix?: readonly string[];
+  gitExecutable?: string;
+  logger?: Logger;
+  maxDirtyStatusEntries?: number;
+  skipBackgroundStaleSweep?: boolean;
   workingDirectory: string;
-}): GitTurnShadowSession {
+}
+
+export function createGitTurnShadowSession(
+  options: CreateGitTurnShadowSessionOptions,
+): GitTurnShadowSession {
+  if (!options.skipBackgroundStaleSweep) {
+    scheduleOnceStaleGitTurnScratchSweep(options.logger);
+  }
+
+  const timeoutMs = options.commandTimeoutMs ?? DEFAULT_GIT_COMMAND_TIMEOUT_MS;
+  const maxDirtyEntries = options.maxDirtyStatusEntries ?? GIT_MAX_DIRTY_STATUS_ENTRIES;
   let locatedPromise: Promise<LocatedGitWorkspace | null> | null = null;
-  let scratchDir: string | null = null;
+  let activeScratchDir: string | null = null;
+  let lastScratchDirForTesting: string | null = null;
+  let snapshotSeq = 0;
+  const pendingSnapshots = new Map<string, GitTurnBeforeSnapshot>();
+
+  const execGit = (
+    args: readonly string[],
+    runOptions: Omit<RunGitShadowCommandOptions, "gitArgsPrefix" | "gitExecutable" | "timeoutMs">,
+  ) =>
+    runGitShadowCommand(args, {
+      ...runOptions,
+      gitArgsPrefix: options.gitArgsPrefix,
+      gitExecutable: options.gitExecutable,
+      timeoutMs,
+    });
 
   const ensureWorkspace = async (signal?: AbortSignal): Promise<LocatedGitWorkspace | null> => {
     if (!locatedPromise) {
-      locatedPromise = (async () => {
-        try {
-          const probe = await runGitCommand(
-            ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-path", "objects"],
-            { cwd: options.workingDirectory, signal },
-          );
-          if (probe.exitCode !== 0 || probe.truncated) return null;
-          const lines = probe.stdout
-            .split(/\r?\n/u)
-            .map((line) => line.trim())
-            .filter((line) => line.length > 0);
-          if (lines.length < 3) return null;
-          const root = await realpath(resolve(options.workingDirectory, lines[0]!)).catch(() =>
-            resolve(options.workingDirectory, lines[0]!),
-          );
-          const gitDir = resolve(options.workingDirectory, lines[1]!);
-          const repoObjects = resolve(options.workingDirectory, lines[2]!);
-          const rawScratch = await mkdtemp(join(tmpdir(), "lcode-git-turn-"));
-          const canonicalScratch = await realpath(rawScratch).catch(() => rawScratch);
-          scratchDir = canonicalScratch;
-          const privateObjects = join(canonicalScratch, "objects");
-          await mkdir(privateObjects, { recursive: true });
-          const excludes = isInsideRoot(root, canonicalScratch)
-            ? [relative(root, canonicalScratch).replace(/\\/gu, "/")]
-            : [];
-          return {
-            env: {
-              GIT_ALTERNATE_OBJECT_DIRECTORIES: repoObjects,
-              GIT_OBJECT_DIRECTORY: privateObjects,
-            },
-            excludes,
-            gitDir,
-            root,
-            scratch: canonicalScratch,
-          };
-        } catch {
-          return null;
-        }
-      })();
+      locatedPromise = locateGitShadowWorkspace({
+        execGit,
+        signal,
+        workingDirectory: options.workingDirectory,
+      });
     }
-    return await locatedPromise;
+    const located = await locatedPromise;
+    if (!located) locatedPromise = null;
+    return located;
   };
 
-  const snapshotTree = async (
+  const queryDirtyStatusRecords = async (
     workspace: LocatedGitWorkspace,
+    stage: "after_status" | "before_status",
     signal?: AbortSignal,
-  ): Promise<string | null> => {
-    const indexDir = await mkdtemp(join(workspace.scratch, "index-"));
-    try {
-      const shadowIndex = join(indexDir, "index");
-      await copyFile(join(workspace.gitDir, "index"), shadowIndex).catch((error: unknown) => {
-        if (!isEnoent(error)) throw error;
+  ) => {
+    const statusRes = await execGit(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], {
+      abortOnTruncate: true,
+      cwd: workspace.root,
+      maxStdoutBytes: GIT_MAX_STATUS_STDOUT_BYTES,
+      signal,
+    });
+    if (statusRes.aborted || statusRes.spawnError) return null;
+    if (statusRes.timedOut) {
+      tripRepoGitShadowCircuit({
+        cooldownMs: options.circuitCooldownMs,
+        detail: { stage, timeoutMs },
+        logger: options.logger,
+        reason: "timeout",
+        repoRoot: workspace.root,
       });
-      const env = { ...workspace.env, GIT_INDEX_FILE: shadowIndex };
-      const pathspec =
-        workspace.excludes.length === 0
-          ? []
-          : ["--", ".", ...workspace.excludes.map((item) => `:(exclude)${item}`)];
-      const added = await runGitCommand(["add", "--all", "--ignore-errors", ...pathspec], {
-        cwd: workspace.root,
-        env,
-        signal,
-      });
-      if (added.exitCode !== 0 && added.exitCode !== 1) return null;
-      const tree = await runGitCommand(["write-tree"], {
-        cwd: workspace.root,
-        env,
-        signal,
-      });
-      if (tree.exitCode !== 0 || tree.truncated) return null;
-      const oid = tree.stdout.trim();
-      return /^[0-9a-f]{40,64}$/iu.test(oid) ? oid : null;
-    } catch {
       return null;
-    } finally {
-      await rm(indexDir, { force: true, recursive: true }).catch((rmError) => {
-        void rmError; // 临时影子索引目录清理异常不阻断主轮
-      });
     }
+    if (statusRes.truncated) {
+      tripRepoGitShadowCircuit({
+        cooldownMs: options.circuitCooldownMs,
+        detail: { stage },
+        logger: options.logger,
+        reason: "status_truncated",
+        repoRoot: workspace.root,
+      });
+      return null;
+    }
+    if (statusRes.exitCode !== 0) return null;
+    const records = parseGitStatusPorcelainV1Z(statusRes.stdout, [], workspace.excludedPrefixes);
+    if (records.length > maxDirtyEntries) {
+      tripRepoGitShadowCircuit({
+        cooldownMs: options.circuitCooldownMs,
+        detail: { dirtyEntryCount: records.length, maxDirtyEntries, stage },
+        logger: options.logger,
+        reason: "too_many_dirty_entries",
+        repoRoot: workspace.root,
+      });
+      return null;
+    }
+    return records;
   };
 
   return {
-    getScratchDirectoryForTesting: () => scratchDir,
+    getScratchDirectoryForTesting: () => activeScratchDir ?? lastScratchDirForTesting,
     async snapshotBeforeBash(signal?: AbortSignal): Promise<string | null> {
       const workspace = await ensureWorkspace(signal);
       if (!workspace) return null;
-      return await snapshotTree(workspace, signal);
+      const circuit = getRepoGitShadowCircuitState(workspace.root);
+      if (circuit.open) {
+        options.logger?.debug("Skipped git turn shadow snapshot while circuit breaker is open", {
+          event: "turn.git_shadow.circuit_skip",
+          module: "core.runtime",
+          reason: circuit.reason ?? "unknown",
+          remainingMs: circuit.remainingMs,
+        });
+        return null;
+      }
+
+      return await runRepoGitShadowExclusive(
+        workspace.root,
+        async () => {
+          if (getRepoGitShadowCircuitState(workspace.root).open) return null;
+          let indexSnapshot;
+          try {
+            indexSnapshot = await readBoundedGitIndexSnapshot(workspace.gitDir);
+          } catch (readIndexErr) {
+            options.logger?.debug("Failed to read git index before Bash", {
+              errorMessage:
+                readIndexErr instanceof Error ? readIndexErr.message : String(readIndexErr),
+              event: "turn.git_shadow.index_read_failed",
+              module: "core.runtime",
+            });
+            return null;
+          }
+          if (indexSnapshot.oversizedBytes !== undefined) {
+            tripRepoGitShadowCircuit({
+              cooldownMs: options.circuitCooldownMs,
+              detail: { indexBytes: indexSnapshot.oversizedBytes },
+              logger: options.logger,
+              reason: "index_too_large",
+              repoRoot: workspace.root,
+            });
+            return null;
+          }
+
+          const records = await queryDirtyStatusRecords(workspace, "before_status", signal);
+          if (!records) return null;
+          const beforeEntries = await captureWorktreeEntryMap({
+            capturePreContent: true,
+            records,
+            repoRoot: workspace.root,
+          });
+          const token = createHash("sha256")
+            .update(`${++snapshotSeq}:${indexSnapshot.sha256}:${records.length}`)
+            .digest("hex")
+            .slice(0, 40);
+          if (pendingSnapshots.size >= MAX_PENDING_SNAPSHOTS_PER_SESSION) {
+            const oldestKey = pendingSnapshots.keys().next().value;
+            if (oldestKey !== undefined) pendingSnapshots.delete(oldestKey);
+          }
+          pendingSnapshots.set(token, {
+            beforeEntries,
+            beforeIndexBytes: indexSnapshot.bytes,
+            beforeIndexSha: indexSnapshot.sha256,
+          });
+          return token;
+        },
+        { abortedFallback: null, signal },
+      );
     },
     async collectDiffAfterBash(
-      beforeTree: string | null,
+      beforeToken: string | null,
       signal?: AbortSignal,
     ): Promise<GitTurnDiffEntry[]> {
-      if (!beforeTree) return [];
+      if (!beforeToken) return [];
+      const beforeSnapshot = pendingSnapshots.get(beforeToken);
+      pendingSnapshots.delete(beforeToken);
+      if (!beforeSnapshot || signal?.aborted) return [];
+
       const workspace = await ensureWorkspace(signal);
-      if (!workspace) return [];
-      const afterTree = await snapshotTree(workspace, signal);
-      if (!afterTree || afterTree === beforeTree) return [];
-      try {
-        const diff = await runGitCommand(
-          ["diff-tree", "-r", "-M", "-z", "--numstat", beforeTree, afterTree],
-          { cwd: workspace.root, env: workspace.env, signal },
-        );
-        if (diff.exitCode !== 0 || diff.truncated) return [];
-        return parseGitDiffTreeNumstatZ(diff.stdout, workspace.root);
-      } catch {
-        return [];
-      }
+      if (!workspace || getRepoGitShadowCircuitState(workspace.root).open) return [];
+
+      return await runRepoGitShadowExclusive(
+        workspace.root,
+        async () => {
+          if (getRepoGitShadowCircuitState(workspace.root).open) return [];
+          let afterIndex;
+          try {
+            afterIndex = await readBoundedGitIndexSnapshot(workspace.gitDir);
+          } catch (readAfterIndexIgnored) {
+            // Bash 破坏或锁死 .git/index 时安全降级为空增量，不阻断工具结果投递。
+            void readAfterIndexIgnored;
+            return [];
+          }
+          if (afterIndex.oversizedBytes !== undefined) {
+            tripRepoGitShadowCircuit({
+              cooldownMs: options.circuitCooldownMs,
+              detail: { indexBytes: afterIndex.oversizedBytes },
+              logger: options.logger,
+              reason: "index_too_large",
+              repoRoot: workspace.root,
+            });
+            return [];
+          }
+
+          const afterRecords = await queryDirtyStatusRecords(workspace, "after_status", signal);
+          if (!afterRecords) return [];
+          const afterEntries = await captureWorktreeEntryMap({
+            capturePreContent: false,
+            records: afterRecords,
+            repoRoot: workspace.root,
+          });
+          const indexChanged = afterIndex.sha256 !== beforeSnapshot.beforeIndexSha;
+
+          if (!indexChanged) {
+            const fastClassified = await classifyChangedWorktreePaths({
+              afterEntries,
+              beforeEntries: beforeSnapshot.beforeEntries,
+              repoRoot: workspace.root,
+            });
+            if (fastClassified.smallTextChangedPaths.length === 0) {
+              return fastClassified.directEntries.slice(0, GIT_MAX_TURN_DIFF_FILES);
+            }
+          }
+
+          const rawScratch = await mkdtemp(join(tmpdir(), GIT_TURN_SCRATCH_PREFIX));
+          const scratch = await realpath(rawScratch).catch(() => rawScratch);
+          activeScratchDir = scratch;
+          lastScratchDirForTesting = scratch;
+          try {
+            return await runScopedGitShadowDiff({
+              afterEntries,
+              afterIndexBytes: afterIndex.bytes,
+              beforeEntries: beforeSnapshot.beforeEntries,
+              beforeIndexBytes: beforeSnapshot.beforeIndexBytes,
+              circuitCooldownMs: options.circuitCooldownMs,
+              execGit,
+              indexChanged,
+              logger: options.logger,
+              scratch,
+              signal,
+              timeoutMs,
+              workspace,
+            });
+          } finally {
+            activeScratchDir = null;
+            await removeGitTurnScratchDir(scratch, { logger: options.logger });
+          }
+        },
+        { abortedFallback: [], signal },
+      );
     },
     async cleanup(): Promise<void> {
-      const dir = scratchDir;
-      scratchDir = null;
+      pendingSnapshots.clear();
       locatedPromise = null;
-      if (!dir) return;
-      await rm(dir, { force: true, recursive: true }).catch((rmError) => {
-        void rmError; // 轮末清理失败不掩盖主轮结果
-      });
+      const dir = activeScratchDir;
+      activeScratchDir = null;
+      if (dir) {
+        await removeGitTurnScratchDir(dir, { logger: options.logger });
+      }
     },
   };
 }
