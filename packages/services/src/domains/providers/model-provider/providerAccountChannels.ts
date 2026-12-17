@@ -34,8 +34,10 @@ export class ProviderAccountChannels {
   #installed: Installation[] = [];
   #version = 0;
   #reading: Promise<void> = Promise.resolve();
-  #builtins?: Promise<readonly ProviderAccountChannel[]>;
-  #plugins?: Promise<readonly ProviderAccountChannel[]>;
+  #builtinsValue?: readonly ProviderAccountChannel[];
+  #builtinsInflight?: Promise<readonly ProviderAccountChannel[]>;
+  #pluginsValue?: readonly ProviderAccountChannel[];
+  #pluginsInflight?: Promise<readonly ProviderAccountChannel[]>;
   #closed = false;
   constructor(
     private readonly options: ProviderAccountsOptions,
@@ -92,7 +94,8 @@ export class ProviderAccountChannels {
       updated = true;
       this.#installed = next;
       this.#version++;
-      this.#plugins = undefined;
+      this.#pluginsValue = undefined;
+      this.#pluginsInflight = undefined;
       await this.changed((driver) => {
         const owner = this.#owners.get(driver);
         return !!owner && !next.some((item) => item.generation === owner.generation);
@@ -124,28 +127,95 @@ export class ProviderAccountChannels {
     }
     return driver;
   };
-  #probe(definitions: readonly { id: string; name: string }[]) {
+  #probe(definitions: readonly { id: string; name: string; pluginVersion?: string }[]) {
     return this.cleanup.construct(() =>
       loadProviderAuthChannels(definitions, this.factory, (d) =>
         this.cleanup.retireInBackground(d, "channel-discovery"),
       ),
     );
   }
+  async #healFailedChannels(
+    cached: readonly ProviderAccountChannel[],
+    definitions: readonly { id: string; name: string; pluginVersion?: string }[],
+  ): Promise<readonly ProviderAccountChannel[]> {
+    const failed = definitions.filter((def) =>
+      cached.some((item) => item.id === def.id && Boolean(item.error)),
+    );
+    if (!failed.length || this.#closed) return cached;
+    // 仅增量重试瞬态失败（error 态）的渠道，既避免单个 Worker 启动抖动被永久钉死，也不重复拉起已成功的渠道 Worker。
+    const retried = await this.#probe(failed);
+    const byId = new Map(retried.map((item) => [item.id, item]));
+    return cached.map((item) => byId.get(item.id) ?? item);
+  }
   async channels(load: boolean): Promise<readonly ProviderAccountChannel[] | undefined> {
     await this.refresh();
-    if (!this.#builtins && (!load || this.#closed)) return;
-    this.#builtins ??= this.#probe(this.builtins);
-    const builtins = await this.#builtins;
+    let builtins = this.#builtinsValue;
+    if (this.#builtinsInflight) {
+      builtins = await this.#builtinsInflight;
+    } else if (!builtins) {
+      if (!load || this.#closed) return;
+      // 单飞探测并在 finally 清空 inflight：拒绝时不会钉死缓存，成功后仅保留已解析值。
+      const pending = this.#probe(this.builtins).then((rows) => {
+        this.#builtinsValue = rows;
+        return rows;
+      });
+      this.#builtinsInflight = pending;
+      try {
+        builtins = await pending;
+      } finally {
+        if (this.#builtinsInflight === pending) this.#builtinsInflight = undefined;
+      }
+    } else if (load && !this.#closed && builtins.some((item) => Boolean(item.error))) {
+      const snapshot = builtins;
+      const pending = this.#healFailedChannels(snapshot, this.builtins).then((rows) => {
+        this.#builtinsValue = rows;
+        return rows;
+      });
+      this.#builtinsInflight = pending;
+      try {
+        builtins = await pending;
+      } finally {
+        if (this.#builtinsInflight === pending) this.#builtinsInflight = undefined;
+      }
+    }
     while (!this.#closed && this.#installed.length) {
       const version = this.#version;
-      const plugins = await (this.#plugins ??= this.#probe(this.external));
-      if (version === this.#version) return [...builtins, ...plugins];
+      let plugins = this.#pluginsValue;
+      if (this.#pluginsInflight) {
+        plugins = await this.#pluginsInflight;
+      } else if (!plugins) {
+        const pending = this.#probe(this.external).then((rows) => {
+          if (this.#version === version) this.#pluginsValue = rows;
+          return rows;
+        });
+        this.#pluginsInflight = pending;
+        try {
+          plugins = await pending;
+        } finally {
+          if (this.#pluginsInflight === pending) this.#pluginsInflight = undefined;
+        }
+      } else if (load && plugins.some((item) => Boolean(item.error))) {
+        const snapshot = plugins;
+        const pending = this.#healFailedChannels(snapshot, this.external).then((rows) => {
+          if (this.#version === version) this.#pluginsValue = rows;
+          return rows;
+        });
+        this.#pluginsInflight = pending;
+        try {
+          plugins = await pending;
+        } finally {
+          if (this.#pluginsInflight === pending) this.#pluginsInflight = undefined;
+        }
+      }
+      if (version === this.#version && plugins) return [...builtins, ...plugins];
     }
     return builtins;
   }
   async supportsCheckin(id: string) {
-    if (this.#builtins)
-      return (await this.channels(false))?.some((c) => c.id === id && c.checkinSupported) ?? false;
+    const cached =
+      this.#builtinsValue ?? (this.#builtinsInflight ? await this.channels(false) : undefined);
+    const entry = cached?.find((c) => c.id === id);
+    if (entry && !entry.error) return Boolean(entry.checkinSupported);
     if (this.#closed) return false;
     await this.refresh();
     return this.cleanup.construct(() =>

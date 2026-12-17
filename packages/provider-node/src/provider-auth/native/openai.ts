@@ -240,7 +240,7 @@ export class OpenAIAuthDriver implements AuthDriver {
     const version = await (this.catalogVersion ??= codexCatalogVersion(
       this.localIO,
       this.lifetime.signal,
-    ));
+    ).catch((e) => ((this.catalogVersion = undefined), Promise.reject(e))));
     const headers = new Headers();
     headers.set("originator", "codex_cli_rs");
     headers.set("version", version);

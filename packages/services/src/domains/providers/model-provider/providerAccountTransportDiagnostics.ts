@@ -7,6 +7,53 @@ import type { ServerResponse } from "node:http";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
 export const logger = createServiceLogger("provider-account-transport");
+
+export function sanitizeLoopbackErrorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,47}$/u.test(code) ? code : undefined;
+}
+
+export function sanitizeLoopbackErrorKind(error: unknown): string {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{1,47}$/u.test(name) ? name : "other";
+}
+
+export function reportLoopbackListening(port: number, forwardOAuthTicketExpiry: boolean): void {
+  logger.info(undefined, "OAuth loopback transport listening", {
+    port,
+    ...(forwardOAuthTicketExpiry ? { forwardOAuthTicketExpiry: true } : {}),
+  });
+}
+
+export function reportLoopbackRebind(
+  reason:
+    | "startup-bind-failed"
+    | "startup-probe-failed"
+    | "listener-closed"
+    | "listener-error"
+    | "health-probe-failed",
+  details: {
+    port?: number;
+    attempt?: number;
+    unansweredIssues?: number;
+    error?: unknown;
+  },
+): void {
+  const errorCode =
+    details.error !== undefined ? sanitizeLoopbackErrorCode(details.error) : undefined;
+  const errorKind =
+    details.error !== undefined ? sanitizeLoopbackErrorKind(details.error) : undefined;
+  logger.warn(undefined, "OAuth loopback listener unhealthy; rebinding", {
+    reason,
+    ...(details.port !== undefined ? { port: details.port } : {}),
+    ...(details.attempt !== undefined ? { attempt: details.attempt } : {}),
+    ...(details.unansweredIssues !== undefined
+      ? { unansweredIssues: details.unansweredIssues }
+      : {}),
+    ...(errorCode ? { errorCode } : {}),
+    ...(errorKind ? { errorKind } : {}),
+  });
+}
 export function rejectInvalidModelRequest(
   response: ServerResponse,
   status: 400 | 413,

@@ -1,4 +1,12 @@
 import { APICallError, RetryError } from "ai";
+import {
+  getErrorCodeFromGraph,
+  inspectTransportFailureCause,
+  isNetworkFailure,
+  isTransportConnectionFailure,
+} from "./failure-network.js";
+
+export { inspectTransportFailureCause, isNetworkFailure, isTransportConnectionFailure };
 
 export function unwrapRetryError(error: unknown): unknown {
   if (RetryError.isInstance(error)) {
@@ -129,26 +137,7 @@ function getResponseHeadersFromError(
 }
 
 export function getErrorCode(error: unknown): string | undefined {
-  return getErrorCodeFromError(error, new WeakSet<object>());
-}
-
-function getErrorCodeFromError(error: unknown, seen: WeakSet<object>): string | undefined {
-  if (markSeen(error, seen)) {
-    return undefined;
-  }
-
-  const record = asRecord(error);
-  const code = stringProperty(record, "code");
-  if (code) {
-    return code;
-  }
-
-  const cause = record.cause;
-  if (cause && cause !== error) {
-    return getErrorCodeFromError(cause, seen);
-  }
-
-  return undefined;
+  return getErrorCodeFromGraph(error);
 }
 
 export function isAbortFailure(error: unknown, abortSignal?: AbortSignal): boolean {
@@ -258,16 +247,6 @@ function standardResponseBodyMessage(body: unknown): string | undefined {
 
 export function isProxyFailure(code?: string): boolean {
   return code?.toUpperCase().includes("PROXY") ?? false;
-}
-
-const NETWORK_ERROR_CODES = new Set(
-  "ECONNRESET,ECONNREFUSED,ECONNABORTED,EPIPE,EAI_AGAIN,ENOTFOUND,ENETUNREACH,EHOSTUNREACH,UND_ERR_SOCKET,UND_ERR_CONNECT_TIMEOUT,UND_ERR_CLOSED".split(
-    ",",
-  ),
-);
-
-export function isNetworkFailure(code?: string): boolean {
-  return Boolean(code && NETWORK_ERROR_CODES.has(code.toUpperCase()));
 }
 
 export function isPrematureTransportClose(error: unknown): boolean {

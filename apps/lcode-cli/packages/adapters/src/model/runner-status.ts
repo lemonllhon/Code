@@ -1,7 +1,6 @@
 import type {
   Logger,
   ModelNetworkStatusEvent,
-  ModelReasoningCallHint,
   ModelStatusSink,
   ModelTransportKind,
   ModelRequestSessionType as ModelRequestSessionTypeValue,
@@ -15,10 +14,14 @@ import {
   resolveModelApiCallObservation,
 } from "@lcode/contracts";
 import { UNBOUNDED_RETRY_MAX_ATTEMPTS } from "./retry-budget.js";
+import { inspectTransportFailureCause } from "./failure-inspection.js";
 import { UPSTREAM_HTTP2_STREAM_ERROR } from "./failure-provider-business-network.js";
 // 请求归因 header 一族住在 runner-attribution.ts（max-lines 拆分）；公开面仍从本文件导出，
 // 既有 importer 不必改路径。
-import { resolveModelRequestSessionType } from "./runner-attribution.js";
+import {
+  initialReasoningObservation,
+  resolveModelRequestSessionType,
+} from "./runner-attribution.js";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
 import { stringMetadata } from "./runner-record.js";
 
@@ -127,26 +130,6 @@ export function createAttemptStatusContext(
   };
 }
 
-function initialReasoningObservation(
-  hint: ModelReasoningCallHint | undefined,
-  modelVariant: string | undefined,
-): ResolvedModelApiCallObservation["reasoning"] {
-  const explicit = hint?.explicit;
-  return {
-    capability: "unknown",
-    requestedControl: explicit?.controlType ?? "provider_default",
-    requestedState: explicit?.state ?? "provider_default",
-    requestedLevel: hint?.requestedLevel ?? modelVariant,
-    effectiveControl: explicit?.controlType ?? "unknown",
-    effectiveState: explicit?.state ?? "unknown",
-    effectiveLevel:
-      explicit?.effectiveLevel ?? (explicit?.state === "disabled" ? "disabled" : "unknown"),
-    ...(explicit?.effectiveBudgetTokens !== undefined
-      ? { effectiveBudgetTokens: explicit.effectiveBudgetTokens }
-      : {}),
-  };
-}
-
 /**
  * 准入等待两端的状态事件：`admitAttempt` 的 `tryAcquire` 未命中即 `queued`，拿到票即
  * `admitted`（带排队时长）。此时还没有票据，所以不经 ticket 投递——治理器不需要这两条。
@@ -198,7 +181,7 @@ export async function publishModelStatus(
     statusSink?: ModelStatusSink;
   },
 ): Promise<void> {
-  logStatusEvent(event, options.logger);
+  logStatusEvent(event, options.logger, options.failureError);
 
   const deliveries: Array<() => void | Promise<void>> = [];
   if (options.admissionTicket) {
@@ -245,14 +228,9 @@ export async function publishModelStatus(
 export async function publishModelTelemetryMilestone(
   event: Extract<
     ModelNetworkStatusEvent,
-    {
-      type: "model_first_provider_event" | "model_first_content" | "model_first_text";
-    }
+    { type: "model_first_provider_event" | "model_first_content" | "model_first_text" }
   >,
-  options: {
-    logger?: Logger;
-    statusSink?: ModelStatusSink;
-  },
+  options: { logger?: Logger; statusSink?: ModelStatusSink },
 ): Promise<void> {
   logStatusEvent(event, options.logger);
   if (!options.statusSink) return;
@@ -301,7 +279,11 @@ function modelStatusLogContext(event: ModelNetworkStatusEvent): Record<string, u
   return modelStatusContextToLogContext(event, event.attempt);
 }
 
-function logStatusEvent(event: ModelNetworkStatusEvent, logger?: Logger): void {
+function logStatusEvent(
+  event: ModelNetworkStatusEvent,
+  logger?: Logger,
+  failureError?: unknown,
+): void {
   switch (event.type) {
     case "model_request_queued":
       logger?.debug("Model request queued for admission", {
@@ -365,6 +347,7 @@ function logStatusEvent(event: ModelNetworkStatusEvent, logger?: Logger): void {
           ...(event.providerErrorCode === UPSTREAM_HTTP2_STREAM_ERROR
             ? { providerErrorCode: UPSTREAM_HTTP2_STREAM_ERROR }
             : {}),
+          ...(failureError !== undefined ? inspectTransportFailureCause(failureError) : {}),
           streamOutputCommitted: event.streamOutputCommitted,
           retryable: event.retryable,
           status: event.reason === ModelFailureReasonValue.Cancelled ? "cancelled" : "failed",

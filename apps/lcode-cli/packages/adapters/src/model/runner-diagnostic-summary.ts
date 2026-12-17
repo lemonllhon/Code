@@ -1,5 +1,69 @@
+import type { LanguageModelUsage } from "ai";
 import type { ModelUsage } from "@lcode/contracts";
+import { normalizeUsage } from "./runner-normalization.js";
 import { asRecord, stringProperty } from "./runner-record.js";
+
+export interface StreamDiagnostics {
+  chunkCounts: Record<string, number>;
+  errorChunkCount: number;
+  finishReason?: string;
+  lastChunkType?: string;
+  lastErrorChunk?: unknown;
+  lastFinishChunk?: unknown;
+  rawFinishReason?: unknown;
+  reasoningDeltaChars: number;
+  textDeltaChars: number;
+  toolCallCount: number;
+  usage?: ModelUsage;
+  rawUsage?: unknown;
+}
+
+export function createStreamDiagnostics(): StreamDiagnostics {
+  return {
+    chunkCounts: {},
+    errorChunkCount: 0,
+    reasoningDeltaChars: 0,
+    textDeltaChars: 0,
+    toolCallCount: 0,
+  };
+}
+
+export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chunk: unknown): void {
+  const record = asRecord(chunk);
+  const chunkType = stringProperty(record, "type") ?? typeof chunk;
+  diagnostics.lastChunkType = chunkType;
+  diagnostics.chunkCounts[chunkType] = (diagnostics.chunkCounts[chunkType] ?? 0) + 1;
+
+  if (chunkType === "text-delta") {
+    diagnostics.textDeltaChars += stringProperty(record, "text")?.length ?? 0;
+    return;
+  }
+  if (chunkType === "reasoning-delta") {
+    diagnostics.reasoningDeltaChars += stringProperty(record, "text")?.length ?? 0;
+    return;
+  }
+  if (chunkType === "tool-call") {
+    diagnostics.toolCallCount += 1;
+    return;
+  }
+  if (chunkType === "finish-step") {
+    diagnostics.rawUsage = asRecord(record.usage)?.raw;
+  }
+  if (chunkType === "finish") {
+    diagnostics.finishReason = stringProperty(record, "finishReason") ?? diagnostics.finishReason;
+    diagnostics.rawFinishReason = record.rawFinishReason;
+    diagnostics.lastFinishChunk = chunk;
+    diagnostics.usage = normalizeUsage(
+      (record.totalUsage ?? record.usage) as Partial<LanguageModelUsage> | undefined,
+      diagnostics.rawUsage,
+    );
+    return;
+  }
+  if (chunkType === "error") {
+    diagnostics.errorChunkCount += 1;
+    diagnostics.lastErrorChunk = chunk;
+  }
+}
 
 export function summarizeProviderBody(body: unknown): Record<string, unknown> | undefined {
   if (body === undefined) return undefined;

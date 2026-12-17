@@ -6,12 +6,33 @@
  */
 
 import type {
+  ModelReasoningCallHint,
   ModelRequestSessionType as ModelRequestSessionTypeValue,
   ResolvedModelApiCallObservation,
 } from "@lcode/contracts";
 import { ModelApiActorKind, ModelApiOperation, ModelRequestSessionType } from "@lcode/contracts";
 import { isOpenCodeGoBaseUrl } from "./opencode-session.js";
 import type { ModelStatusContext } from "./runner-status.js";
+
+export function initialReasoningObservation(
+  hint: ModelReasoningCallHint | undefined,
+  modelVariant: string | undefined,
+): ResolvedModelApiCallObservation["reasoning"] {
+  const explicit = hint?.explicit;
+  return {
+    capability: "unknown",
+    requestedControl: explicit?.controlType ?? "provider_default",
+    requestedState: explicit?.state ?? "provider_default",
+    requestedLevel: hint?.requestedLevel ?? modelVariant,
+    effectiveControl: explicit?.controlType ?? "unknown",
+    effectiveState: explicit?.state ?? "unknown",
+    effectiveLevel:
+      explicit?.effectiveLevel ?? (explicit?.state === "disabled" ? "disabled" : "unknown"),
+    ...(explicit?.effectiveBudgetTokens !== undefined
+      ? { effectiveBudgetTokens: explicit.effectiveBudgetTokens }
+      : {}),
+  };
+}
 
 const MODEL_TRACE_HEADER = "x-lcode-trace-id";
 const MODEL_REQUEST_HEADER = "x-request-id";

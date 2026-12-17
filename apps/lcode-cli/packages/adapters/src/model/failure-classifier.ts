@@ -16,6 +16,7 @@ import {
   isProviderMarkedRetryable,
   isProxyFailure,
   isTimeoutFailure,
+  isTransportConnectionFailure,
   parseRetryAfterMs,
   unwrapRetryError,
 } from "./failure-inspection.js";
@@ -271,6 +272,7 @@ export function classifyModelFailure(
   if (
     isNetworkFailure(code) ||
     isPrematureTransportClose(unwrapped) ||
+    isTransportConnectionFailure(unwrapped, statusCode) ||
     (statusCode === undefined && isTransientTlsTransportFailure(unwrapped))
   ) {
     return {

@@ -3,9 +3,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { IFileService, IMediaPreviewService, MediaPreviewPreparation } from "@lcode/services";
 import { getMediaPreviewFormat, type WindowHostAttachmentScope } from "@lcode/shared";
 import {
-  isPathWithinWorkspace,
+  buildLoopbackMediaUrl,
   listen,
   parseRange,
+  resolveRemoteMediaPreviewPath,
+  tryAcquireMediaRequestSlot,
   waitForDrainOrDisconnect,
   writeError,
 } from "./remoteMediaPreviewProxyHelpers.js";
@@ -39,10 +41,6 @@ export interface RemoteMediaPreviewProxy {
   dispose(): Promise<void>;
 }
 
-interface MediaRequestSlot {
-  release(): void;
-}
-
 export function createRemoteMediaPreviewProxy(options: {
   fileService: IFileService;
   scope: RemoteScope;
@@ -72,9 +70,11 @@ export function createRemoteMediaPreviewProxy(options: {
   const leasesByToken = new Map<string, MediaLease>();
   const leasesByPreviewId = new Map<string, MediaLease>();
   const sockets = new Set<import("node:net").Socket>();
-  const server = (options.serverFactory ?? (() => createServer()))();
+  const createProxyServer = options.serverFactory ?? (() => createServer());
+  let server = bindServer(createProxyServer());
   let disposed = false;
   let listeningPromise: Promise<void> | undefined;
+  let listeningSettled = false;
   let lastBusyLogAt = 0;
   let lastExpiredLogAt = 0;
 
@@ -104,27 +104,13 @@ export function createRemoteMediaPreviewProxy(options: {
     options.logger?.debug("media-preview.lease EXPIRED", { scopeKey });
   }
 
-  function acquireRequestSlot(lease: MediaLease): MediaRequestSlot | null {
-    // 并发检查与递增之间一旦出现远端 await，多请求会同时越过 per-lease 上限。
-    if (lease.activeRequests >= maxConcurrentRequests) {
-      logBusy(lease, "lease");
-      return null;
-    }
-    lease.activeRequests += 1;
-    if (options.requestLimiter && !options.requestLimiter.tryAcquire()) {
-      lease.activeRequests -= 1;
-      logBusy(lease, "host");
-      return null;
-    }
-    let released = false;
-    return {
-      release() {
-        if (released) return;
-        released = true;
-        lease.activeRequests = Math.max(0, lease.activeRequests - 1);
-        options.requestLimiter?.release();
-      },
-    };
+  function acquireRequestSlot(lease: MediaLease) {
+    return tryAcquireMediaRequestSlot(
+      lease,
+      maxConcurrentRequests,
+      options.requestLimiter,
+      (owner) => logBusy(lease, owner),
+    );
   }
 
   function isLeaseAlive(lease: MediaLease, now = Date.now()): boolean {
@@ -140,41 +126,19 @@ export function createRemoteMediaPreviewProxy(options: {
   }
 
   function buildUrl(token: string): string {
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      throw new Error("Remote media preview proxy is not listening");
-    }
-    return `http://127.0.0.1:${address.port}${MEDIA_ROUTE_PREFIX}${token}`;
-  }
-
-  async function resolveMediaPath(path: string): Promise<{
-    path: string;
-    mediaType: string;
-    size: number;
-  }> {
-    const resolvedPath = await options.fileService.resolvePath({ path });
-    if (!isPathWithinWorkspace(resolvedPath, options.scope.workspacePath)) {
-      throw new Error("Media preview path is outside remote workspace");
-    }
-    const format = getMediaPreviewFormat(resolvedPath);
-    if (!format) {
-      throw new Error(`Unsupported media preview format: ${path}`);
-    }
-    const fileStat = await options.fileService.stat({ path: resolvedPath });
-    if (fileStat.type !== "file" || typeof fileStat.size !== "number") {
-      throw new Error(`Path is not a media file: ${path}`);
-    }
-    if (fileStat.size > maxFileBytes) {
-      throw new Error(`Media file is too large for remote preview: ${path}`);
-    }
-    return { path: resolvedPath, mediaType: format.mediaType, size: fileStat.size };
+    return buildLoopbackMediaUrl(server, MEDIA_ROUTE_PREFIX, token);
   }
 
   async function prepare(params: {
     path: string;
     expectedKind: "video" | "audio";
   }): Promise<MediaPreviewPreparation> {
-    const resolved = await resolveMediaPath(params.path);
+    const resolved = await resolveRemoteMediaPreviewPath(
+      options.fileService,
+      options.scope.workspacePath,
+      maxFileBytes,
+      params.path,
+    );
     const format = getMediaPreviewFormat(resolved.path);
     if (!format || format.kind !== params.expectedKind) {
       throw new Error(`Unsupported media preview format: ${params.path}`);
@@ -228,19 +192,40 @@ export function createRemoteMediaPreviewProxy(options: {
     },
   };
 
-  server.on("connection", (socket) => {
-    sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
-  });
-  server.on("request", (request, response) => {
-    void handleRequest(request, response).catch((error: unknown) => {
-      if (response.headersSent) {
-        response.destroy(error instanceof Error ? error : undefined);
-        return;
-      }
-      writeError(response, error instanceof Error ? error.message : String(error), 500);
+  function bindServer(target: Server): Server {
+    target.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
     });
-  });
+    target.on("request", (request, response) => {
+      void handleRequest(request, response).catch((error: unknown) => {
+        if (response.headersSent) {
+          response.destroy(error instanceof Error ? error : undefined);
+          return;
+        }
+        writeError(response, error instanceof Error ? error.message : String(error), 500);
+      });
+    });
+    target.on("error", (error) => {
+      // 常驻 error 监听防止运行期套接字/监听异常因无监听器直接击穿 Host 进程，并触发下次请求重建。
+      if (server === target && listeningSettled) {
+        options.logger?.warn("media-preview.server ERROR", {
+          scopeKey,
+          code: (error as NodeJS.ErrnoException).code,
+        });
+        listeningPromise = undefined;
+        listeningSettled = false;
+        target.close();
+      }
+    });
+    target.on("close", () => {
+      if (server === target) {
+        listeningPromise = undefined;
+        listeningSettled = false;
+      }
+    });
+    return target;
+  }
 
   return {
     service,
@@ -249,16 +234,41 @@ export function createRemoteMediaPreviewProxy(options: {
       disposed = true;
       leasesByToken.clear();
       leasesByPreviewId.clear();
-      if (!listeningPromise) return;
-      await listeningPromise.catch(() => undefined);
+      const currentServer = server;
+      const pendingListen = listeningPromise;
+      if (!pendingListen && !currentServer.listening) return;
+      await pendingListen?.catch(() => undefined);
       for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => currentServer.close(() => resolve()));
     },
   };
 
   async function ensureListening(): Promise<void> {
+    if (disposed) throw new Error("Remote media preview proxy is disposed");
+    if (listeningSettled && !server.listening) {
+      listeningPromise = undefined;
+      listeningSettled = false;
+      server = bindServer(createProxyServer());
+    }
     if (!listeningPromise) {
-      listeningPromise = listen(server);
+      const target = server;
+      const pending = listen(target).then(
+        () => {
+          if (server === target) listeningSettled = true;
+        },
+        (error) => {
+          if (listeningPromise === pending) {
+            listeningPromise = undefined;
+            listeningSettled = false;
+            if (server === target) {
+              target.close();
+              server = bindServer(createProxyServer());
+            }
+          }
+          throw error;
+        },
+      );
+      listeningPromise = pending;
     }
     await listeningPromise;
   }

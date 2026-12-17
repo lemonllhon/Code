@@ -69,3 +69,20 @@ export async function createHostNetworkDispatcher(
     connect: ca ? { ca } : undefined,
   });
 }
+
+export function isNetworkDispatcherClosed(dispatcher: Dispatcher): boolean {
+  const state = dispatcher as { closed?: unknown; destroyed?: unknown };
+  return state.closed === true || state.destroyed === true;
+}
+
+export function isClosedNetworkDispatcherError(error: unknown): boolean {
+  let current: unknown = error;
+  const seen = new Set<object>();
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code = (current as { code?: unknown }).code;
+    if (code === "UND_ERR_CLOSED" || code === "UND_ERR_DESTROYED") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}

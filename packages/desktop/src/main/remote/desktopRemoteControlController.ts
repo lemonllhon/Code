@@ -184,7 +184,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
       const clientId = randomBytes(32).toString("base64url");
       await store.saveClientId(clientId);
       return clientId;
-    })();
+    })().catch((err) => ((clientIdPromise = null), Promise.reject(err)));
     return clientIdPromise;
   }
 

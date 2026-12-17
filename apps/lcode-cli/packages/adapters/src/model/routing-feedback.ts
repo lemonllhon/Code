@@ -5,6 +5,7 @@ import {
   type RoutingFailureInfo,
   type RoutingUsage,
 } from "@lcode/shared";
+import { inspectTransportFailureCause } from "./failure-inspection.js";
 
 /** 准入明确未派发时没有可归一化的租约；未知消费或已提交输出仍由原 owner 保守结算。 */
 export function shouldReportRoutingFailure(
@@ -61,6 +62,7 @@ export function createRoutingFeedback(
     state = { pending: true, attempts: 0, delivered: false };
     let statusCode: number | undefined;
     let failureKind: "http" | "timeout" | "network" | undefined;
+    let lastCause: { causeCode?: string; causeType?: string } | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       state.attempts++;
       try {
@@ -78,6 +80,7 @@ export function createRoutingFeedback(
         }
         statusCode = response.status;
         failureKind = "http";
+        lastCause = undefined;
         if (response.status < 500 && response.status !== 429) break;
       } catch (error) {
         statusCode = undefined;
@@ -85,6 +88,7 @@ export function createRoutingFeedback(
           error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)
             ? "timeout"
             : "network";
+        lastCause = inspectTransportFailureCause(error);
         /* 网络未知只重试不可变反馈，不重放模型 POST。 */
       }
     }
@@ -98,6 +102,7 @@ export function createRoutingFeedback(
         attempts: state.attempts,
         statusCode,
         failureKind,
+        ...lastCause,
         outcome: usage.outcome,
       },
     );

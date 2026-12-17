@@ -1,19 +1,23 @@
-import type { LanguageModelUsage } from "ai";
 import type { LogContext, Logger, ModelUsage } from "@lcode/contracts";
 import { ModelFailureReason as ModelFailureReasonValue } from "@lcode/contracts";
 import type { ClassifiedModelFailure } from "./failure-classifier.js";
+import { inspectTransportFailureCause } from "./failure-inspection.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import type { AiSdkGenerateTextResult } from "./runner-runtime.js";
-import { normalizeUsage } from "./runner-normalization.js";
-import { asRecord, stringProperty } from "./runner-record.js";
+import { asRecord } from "./runner-record.js";
 import { modelStatusContextToLogContext, type ModelStatusContext } from "./runner-status.js";
 import {
+  createStreamDiagnostics,
   objectKeys,
+  recordStreamChunkDiagnostic,
   summarizeModelUsage,
   summarizeProviderBody,
   summarizeScalar,
   summarizeStreamChunk,
+  type StreamDiagnostics,
 } from "./runner-diagnostic-summary.js";
+
+export { createStreamDiagnostics, recordStreamChunkDiagnostic, type StreamDiagnostics };
 
 type GenerateTextResultWithMetadata = AiSdkGenerateTextResult & {
   request?: { body?: unknown };
@@ -27,72 +31,6 @@ type GenerateTextResultWithMetadata = AiSdkGenerateTextResult & {
   };
   steps?: unknown[];
 };
-
-interface StreamDiagnostics {
-  chunkCounts: Record<string, number>;
-  errorChunkCount: number;
-  finishReason?: string;
-  lastChunkType?: string;
-  lastErrorChunk?: unknown;
-  lastFinishChunk?: unknown;
-  rawFinishReason?: unknown;
-  reasoningDeltaChars: number;
-  textDeltaChars: number;
-  toolCallCount: number;
-  usage?: ModelUsage;
-  rawUsage?: unknown;
-}
-
-export function createStreamDiagnostics(): StreamDiagnostics {
-  return {
-    chunkCounts: {},
-    errorChunkCount: 0,
-    reasoningDeltaChars: 0,
-    textDeltaChars: 0,
-    toolCallCount: 0,
-  };
-}
-
-export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chunk: unknown): void {
-  const record = asRecord(chunk);
-  const chunkType = stringProperty(record, "type") ?? typeof chunk;
-  diagnostics.lastChunkType = chunkType;
-  diagnostics.chunkCounts[chunkType] = (diagnostics.chunkCounts[chunkType] ?? 0) + 1;
-
-  if (chunkType === "text-delta") {
-    diagnostics.textDeltaChars += stringProperty(record, "text")?.length ?? 0;
-    return;
-  }
-
-  if (chunkType === "reasoning-delta") {
-    diagnostics.reasoningDeltaChars += stringProperty(record, "text")?.length ?? 0;
-    return;
-  }
-
-  if (chunkType === "tool-call") {
-    diagnostics.toolCallCount += 1;
-    return;
-  }
-
-  if (chunkType === "finish-step") {
-    diagnostics.rawUsage = asRecord(record.usage)?.raw;
-  }
-  if (chunkType === "finish") {
-    diagnostics.finishReason = stringProperty(record, "finishReason") ?? diagnostics.finishReason;
-    diagnostics.rawFinishReason = record.rawFinishReason;
-    diagnostics.lastFinishChunk = chunk;
-    diagnostics.usage = normalizeUsage(
-      (record.totalUsage ?? record.usage) as Partial<LanguageModelUsage> | undefined,
-      diagnostics.rawUsage,
-    );
-    return;
-  }
-
-  if (chunkType === "error") {
-    diagnostics.errorChunkCount += 1;
-    diagnostics.lastErrorChunk = chunk;
-  }
-}
 
 export function getGenerateTextResultMetadata(
   result?: AiSdkGenerateTextResult,
@@ -304,12 +242,14 @@ export function logStreamFailureDiagnostics(input: {
     status: cancelled ? "cancelled" : "failed",
     statusCode: input.failure.statusCode,
     statusMessage: input.failure.message,
+    ...inspectTransportFailureCause(input.error),
     textDeltaChars: input.diagnostics.textDeltaChars,
     toolCallCount: input.diagnostics.toolCallCount,
     usage: summarizeModelUsage(input.diagnostics.usage),
   };
   if (cancelled) input.logger?.info("AI SDK stream cancelled", context);
-  else if (input.canRetry && !input.emittedEvent) input.logger?.warn("AI SDK stream failed", context);
+  else if (input.canRetry && !input.emittedEvent)
+    input.logger?.warn("AI SDK stream failed", context);
   else input.logger?.error("AI SDK stream failed", toLogError(input.error), context);
 }
 

@@ -1,4 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { IFileService } from "@lcode/services";
+import { getMediaPreviewFormat } from "@lcode/shared";
 
 type DrainWaitResult = "drain" | "closed";
 
@@ -101,4 +103,68 @@ export async function listen(server: Server): Promise<void> {
     server.once("listening", onListening);
     server.listen({ host: "127.0.0.1", port: 0 });
   });
+}
+
+export interface MediaRequestSlot {
+  release(): void;
+}
+
+export function tryAcquireMediaRequestSlot(
+  lease: { activeRequests: number },
+  maxConcurrentRequests: number,
+  requestLimiter: { tryAcquire(): boolean; release(): void } | undefined,
+  onBusy: (owner: "lease" | "host") => void,
+): MediaRequestSlot | null {
+  // 并发检查与递增之间一旦出现远端 await，多请求会同时越过 per-lease 上限。
+  if (lease.activeRequests >= maxConcurrentRequests) {
+    onBusy("lease");
+    return null;
+  }
+  lease.activeRequests += 1;
+  if (requestLimiter && !requestLimiter.tryAcquire()) {
+    lease.activeRequests -= 1;
+    onBusy("host");
+    return null;
+  }
+  let released = false;
+  return {
+    release() {
+      if (released) return;
+      released = true;
+      lease.activeRequests = Math.max(0, lease.activeRequests - 1);
+      requestLimiter?.release();
+    },
+  };
+}
+
+export function buildLoopbackMediaUrl(server: Server, routePrefix: string, token: string): string {
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Remote media preview proxy is not listening");
+  }
+  return `http://127.0.0.1:${address.port}${routePrefix}${token}`;
+}
+
+export async function resolveRemoteMediaPreviewPath(
+  fileService: IFileService,
+  workspacePath: string,
+  maxFileBytes: number,
+  path: string,
+): Promise<{ path: string; mediaType: string; size: number }> {
+  const resolvedPath = await fileService.resolvePath({ path });
+  if (!isPathWithinWorkspace(resolvedPath, workspacePath)) {
+    throw new Error("Media preview path is outside remote workspace");
+  }
+  const format = getMediaPreviewFormat(resolvedPath);
+  if (!format) {
+    throw new Error(`Unsupported media preview format: ${path}`);
+  }
+  const fileStat = await fileService.stat({ path: resolvedPath });
+  if (fileStat.type !== "file" || typeof fileStat.size !== "number") {
+    throw new Error(`Path is not a media file: ${path}`);
+  }
+  if (fileStat.size > maxFileBytes) {
+    throw new Error(`Media file is too large for remote preview: ${path}`);
+  }
+  return { path: resolvedPath, mediaType: format.mediaType, size: fileStat.size };
 }

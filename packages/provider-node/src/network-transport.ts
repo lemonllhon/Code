@@ -1,12 +1,18 @@
-import { createHostNetworkDispatcher as createDispatcher } from "./network-dispatcher.js";
+import {
+  createHostNetworkDispatcher as createDispatcher,
+  isClosedNetworkDispatcherError,
+  isNetworkDispatcherClosed,
+} from "./network-dispatcher.js";
 import { getCACertificates } from "node:tls";
 import { fetch as undiciFetch, type Dispatcher } from "undici";
-import { isNetworkProxyUrl, normalizeNetworkProxyUrl } from "@lcode/shared/network-proxy";
 import { createNetworkRequestLease, waitForNetworkResult } from "./network-request-lifecycle.js";
 import { NetworkCleanup } from "./network-cleanup.js";
 import { NetworkDiagnostics } from "./network-diagnostics.js";
 import { createNetworkRequest, readNetworkRequestBody } from "./network-request-body.js";
 import { observeProviderNetworkPreparation } from "./network-observation.js";
+import { resolveHostProxyForUrl } from "./network-proxy-route.js";
+
+export { resolveHostProxyForUrl } from "./network-proxy-route.js";
 
 export interface HostApiNetworkOptions {
   http2?: "disabled" | "negotiate";
@@ -37,67 +43,6 @@ export interface HostNetworkRouteDiagnostic {
   route?: "direct" | "proxy" | "invalid";
   noProxyMatched?: boolean;
   customCa?: boolean;
-}
-
-type HostProxyRoute =
-  | { kind: "direct"; noProxyMatched?: boolean }
-  | { kind: "proxy"; proxyUrl: string }
-  | { kind: "invalid"; reason: string };
-
-function normalizeProxyUrl(value: string): string | undefined {
-  const candidate = /^\w[\w+.-]*:\/\//.test(value) ? value : `http://${value}`;
-  try {
-    const url = new URL(candidate);
-    if (!isNetworkProxyUrl(url.href)) {
-      return undefined;
-    }
-    return normalizeNetworkProxyUrl(url.href);
-  } catch {
-    return undefined;
-  }
-}
-
-function matchesNoProxy(url: URL, value: string | undefined): boolean {
-  const host = url.hostname.toLowerCase();
-  const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  return (value ?? "").split(/[\s,]+/).some((rawRule) => {
-    const rule = rawRule.trim().toLowerCase();
-    if (!rule) return false;
-    if (rule === "*") return true;
-
-    const ruleWithoutScheme = rule.replace(/^[a-z][a-z\d+.-]*:\/\//, "");
-    const [ruleHost = "", rulePort] = ruleWithoutScheme.split(":");
-    const normalizedHost = ruleHost.replace(/^\*\.?/, "").replace(/^\./, "");
-    if (!normalizedHost) return false;
-    const hostMatches = host === normalizedHost || host.endsWith(`.${normalizedHost}`);
-    return hostMatches && (!rulePort || rulePort === port);
-  });
-}
-
-export function resolveHostProxyForUrl(
-  requestUrl: string | URL,
-  options: HostApiNetworkOptions,
-): HostProxyRoute {
-  let url: URL;
-  try {
-    url = typeof requestUrl === "string" ? new URL(requestUrl) : requestUrl;
-  } catch {
-    return { kind: "direct" };
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { kind: "direct" };
-  }
-  if (matchesNoProxy(url, options.noProxy)) {
-    return { kind: "direct", noProxyMatched: true };
-  }
-  const configuredProxy = options.httpProxy?.trim();
-  if (!configuredProxy) {
-    return { kind: "direct" };
-  }
-  const proxyUrl = normalizeProxyUrl(configuredProxy);
-  return proxyUrl
-    ? { kind: "proxy", proxyUrl }
-    : { kind: "invalid", reason: "Configured Host proxy URL is invalid" };
 }
 
 interface HostApiNetworkTransportDependencies {
@@ -176,6 +121,7 @@ export function createHostApiNetworkTransport(
     const request = createNetworkRequest(input, init);
     request.signal.throwIfAborted();
     let leasedDispatcherKey: string | undefined;
+    let activeDispatcherPromise: Promise<Dispatcher> | undefined;
     const lease = createNetworkRequestLease(
       request.signal,
       () => {
@@ -218,18 +164,19 @@ export function createHostApiNetworkTransport(
       const dispatcherKey = `${route.kind}:${route.kind === "proxy" ? route.proxyUrl : "direct"}:${options.caCertPath ?? ""}:${options.proxyTunnel !== false}:${options.http2 ?? "disabled"}:${Boolean(options.useSystemCa)}`;
       leasedDispatcherKey = dispatcherKey;
       dispatcherRequests.set(dispatcherKey, (dispatcherRequests.get(dispatcherKey) ?? 0) + 1);
-      let dispatcherPromise = dispatcherPromises.get(dispatcherKey);
-      if (dispatcherPromise) {
-        dispatcherPromises.delete(dispatcherKey);
-        dispatcherPromises.set(dispatcherKey, dispatcherPromise);
-      }
-      if (!dispatcherPromise) {
+      const getOrCreateDispatcherPromise = () => {
+        let current = dispatcherPromises.get(dispatcherKey);
+        if (current) {
+          dispatcherPromises.delete(dispatcherKey);
+          dispatcherPromises.set(dispatcherKey, current);
+          return current;
+        }
         if (disposed) {
           throw new DOMException("Host API network transport has been disposed", "AbortError");
         }
         const dispatcherGeneration = generation;
         pendingDispatcherCreations += 1;
-        dispatcherPromise = dispatcherFactory(
+        const created = dispatcherFactory(
           route,
           options.caCertPath,
           options.proxyTunnel,
@@ -239,38 +186,49 @@ export function createHostApiNetworkTransport(
             ? (dependencies.systemCaCertificates?.() ?? getCACertificates("system"))
             : undefined,
         );
-        dispatcherPromises.set(dispatcherKey, dispatcherPromise);
-        void dispatcherPromise
+        dispatcherPromises.set(dispatcherKey, created);
+        void created
           .then(() => {
             if (
               (disposed || generation !== dispatcherGeneration) &&
-              dispatcherPromises.get(dispatcherKey) === dispatcherPromise
+              dispatcherPromises.get(dispatcherKey) === created
             ) {
               dispatcherPromises.delete(dispatcherKey);
-              retireDispatcher(dispatcherPromise!, disposeMode ?? "destroy");
+              retireDispatcher(created, disposeMode ?? "destroy");
             } else if (!disposed) {
               readyDispatchers.add(dispatcherKey);
               trimIdleDispatchers();
             }
           })
           .catch(() => {});
-        const markDispatcherCreationDone = () => {
+        const markDone = () => {
           pendingDispatcherCreations -= 1;
           if (pendingDispatcherCreations === 0) {
             resolveDispatcherCreations?.();
             resolveDispatcherCreations = undefined;
           }
         };
-        void dispatcherPromise.then(markDispatcherCreationDone, markDispatcherCreationDone);
-        dispatcherPromise.catch(() => {
-          // 设置/CA 等临时 IO 失败只影响当前请求；清理 rejected dispatcher，避免一次启动竞态
-          // 把同一路由永久锁死，同时仍保持失败请求 fail-closed、不回退到直连。
-          if (dispatcherPromises.get(dispatcherKey) === dispatcherPromise) {
+        void created.then(markDone, markDone);
+        created.catch(() => {
+          if (dispatcherPromises.get(dispatcherKey) === created) {
             dispatcherPromises.delete(dispatcherKey);
           }
         });
+        return created;
+      };
+      let dispatcherPromise = getOrCreateDispatcherPromise();
+      let dispatcher = await waitForNetworkResult(dispatcherPromise, lease.controller.signal);
+      if (!disposed && generation === requestGeneration && isNetworkDispatcherClosed(dispatcher)) {
+        // 已关闭/销毁的 Dispatcher 若留在缓存中会让后续请求永久命中 UND_ERR_CLOSED；原地淘汰并重建。
+        if (dispatcherPromises.get(dispatcherKey) === dispatcherPromise) {
+          dispatcherPromises.delete(dispatcherKey);
+          readyDispatchers.delete(dispatcherKey);
+        }
+        retireDispatcher(dispatcherPromise, "destroy");
+        dispatcherPromise = getOrCreateDispatcherPromise();
+        dispatcher = await waitForNetworkResult(dispatcherPromise, lease.controller.signal);
       }
-      const dispatcher = await waitForNetworkResult(dispatcherPromise, lease.controller.signal);
+      activeDispatcherPromise = dispatcherPromise;
       if (disposed || generation !== requestGeneration) {
         throw new DOMException("Host API network transport has been disposed", "AbortError");
       }
@@ -315,6 +273,17 @@ export function createHostApiNetworkTransport(
       );
       return lease.response(response);
     } catch (error) {
+      if (
+        !disposed &&
+        leasedDispatcherKey &&
+        activeDispatcherPromise &&
+        isClosedNetworkDispatcherError(error) &&
+        dispatcherPromises.get(leasedDispatcherKey) === activeDispatcherPromise
+      ) {
+        dispatcherPromises.delete(leasedDispatcherKey);
+        readyDispatchers.delete(leasedDispatcherKey);
+        retireDispatcher(activeDispatcherPromise, "destroy");
+      }
       lease.controller.abort(error);
       lease.finish();
       throw error;
