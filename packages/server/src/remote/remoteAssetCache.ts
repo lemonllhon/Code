@@ -1,11 +1,6 @@
 /* eslint-disable max-lines */
 import { createHash, randomUUID } from "node:crypto";
-import {
-  constants as fsConstants,
-  createReadStream,
-  createWriteStream,
-  type Dirent,
-} from "node:fs";
+import { constants as fsConstants, createReadStream, type Dirent } from "node:fs";
 import {
   copyFile,
   link,
@@ -19,8 +14,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileExists } from "@lcode/server/remote/deployShared.js";
 import { extractTarGzArchive } from "@lcode/server/remote/localTarGz.js";
@@ -41,6 +34,7 @@ import {
   DEFAULT_MANIFEST_REQUEST_TIMEOUT_MS,
   requestRemoteManifest,
 } from "./remoteManifestRequest.js";
+import { downloadRemoteAssetArchive } from "./remoteAssetParallelDownload.js";
 
 const MANIFEST_FILE_NAME_PREFIX = "manifest-";
 const REMOTE_ASSET_READY_MARKER = ".ready";
@@ -59,6 +53,7 @@ const REMOTE_ASSET_PROGRESS_PERCENT_STEP = 5;
 const CONTENT_ADDRESSED_COMPONENT_RELEASE_DIRS: Record<string, string> = {
   "server-bundle": "server-content",
   glm: "glm-content",
+  "language-servers": "lsp-content",
   // mise 版本固定但 component 可重发，不能剥掉 +tarSHA 后复用另一份后端目录。
   mise: "mise-content",
   "lcode-execd": "execd-content",
@@ -105,6 +100,10 @@ const REMOTE_COMPONENT_MOUNT_RULES: Record<string, ComponentMountRule> = {
     resolveExpectedMount: (platformArch) => `node-pty/${platformArch}`,
   },
   glm: { platformScoped: true, resolveExpectedMount: (platformArch) => `glm/${platformArch}` },
+  "language-servers": {
+    platformScoped: true,
+    resolveExpectedMount: (platformArch) => `language-servers/${platformArch}`,
+  },
   mise: {
     platformScoped: true,
     resolveExpectedMount: (platformArch) => `tools/${platformArch}/mise`,
@@ -616,21 +615,19 @@ async function ensureRemoteReleaseDirFromManifest(
   }
 
   // 之前组装 releaseDir 会按 manifest 拉齐全部组件，即使后续远端版本检查会跳过。
-  // 这里只落地本次部署明确需要的组件，避免主 server 升级时额外下载已最新的工具包。
-  const componentCacheEntries: Array<{
-    component: RemoteAssetManifestComponent;
-    componentDir: string;
-  }> = [];
-  for (const component of selectedComponents) {
-    const componentDir = await ensureRemoteComponentDirFromCdn(
-      options,
+  // 这里只落地本次部署明确需要的组件，并并行拉取多个组件缓存以缩短多包首次连接耗时。
+  const componentCacheEntries = await Promise.all(
+    selectedComponents.map(async (component) => ({
       component,
-      resolveRequiredComponentPaths(component, options.requiredReleasePaths),
-      loggers,
-      Boolean(options.forceRefresh),
-    );
-    componentCacheEntries.push({ component, componentDir });
-  }
+      componentDir: await ensureRemoteComponentDirFromCdn(
+        options,
+        component,
+        resolveRequiredComponentPaths(component, options.requiredReleasePaths),
+        loggers,
+        Boolean(options.forceRefresh),
+      ),
+    })),
+  );
 
   await runWithReleaseMaterializeLock(releaseDir, async () => {
     await mkdir(releaseDir, { recursive: true });
@@ -947,18 +944,19 @@ async function ensureRemoteComponentDirFromCdnInternal(
   await mkdir(extractRoot, { recursive: true });
 
   try {
-    const { response: artifactResponse, url: artifactUrl } = await fetchFirstAvailableUrl(
-      artifactUrlCandidates,
-      `${component.id}@${component.version}`,
-      resolveRemoteAssetFetch(options.remoteAssetNetwork),
-    );
-    loggers.log(remoteAssetReadLog(options.remoteAssetNetwork, artifactUrl));
-    await writeResponseBodyToFile(
-      artifactResponse,
-      archivePath,
-      loggers,
-      options.remoteAssetNetwork?.source === "bundled" ? "copy" : "download",
-    );
+    const operation = options.remoteAssetNetwork?.source === "bundled" ? "copy" : "download";
+    await downloadRemoteAssetArchive({
+      candidates: artifactUrlCandidates,
+      fileLabel: `${component.id}@${component.version}`,
+      targetPath: archivePath,
+      fetchImpl: resolveRemoteAssetFetch(options.remoteAssetNetwork),
+      allowParallelRange: options.remoteAssetNetwork?.source !== "bundled",
+      onResolvedUrl: (artifactUrl) => {
+        loggers.log(remoteAssetReadLog(options.remoteAssetNetwork, artifactUrl));
+      },
+      reportProgress: (totalBytes) =>
+        createRemoteAssetProgressReporter(totalBytes, loggers, operation),
+    });
 
     const actualChecksum = await computeFileSha256(archivePath);
     if (actualChecksum !== component.sha256) {
@@ -974,6 +972,7 @@ async function ensureRemoteComponentDirFromCdnInternal(
     );
     await writeReadyMarker(extractRoot, REMOTE_ASSET_READY_MARKER);
     await commitStagingDirectoryAtomically(extractRoot, componentDir);
+    await persistVerifiedComponentArchive(archivePath, `${componentDir}.tar.gz`);
     return componentDir;
   } finally {
     await rm(stagingDir, { recursive: true, force: true });
@@ -1172,26 +1171,44 @@ function resolveReleaseBaseByAssetUrl(
   return matchedReleaseBases[0] ?? null;
 }
 
-async function fetchFirstAvailableUrl(
-  candidates: string[],
-  fileLabel: string,
-  fetchImpl: typeof globalThis.fetch,
-): Promise<{ response: Response; url: string }> {
-  const errors: string[] = [];
-
-  for (const candidate of candidates) {
-    try {
-      const response = await fetchImpl(candidate);
-      if (response.ok) {
-        return { response, url: candidate };
-      }
-      errors.push(`${candidate} -> HTTP ${response.status}`);
-    } catch (error) {
-      errors.push(`${candidate} -> ${String(error)}`);
-    }
+async function persistVerifiedComponentArchive(
+  verifiedArchivePath: string,
+  cachedArchivePath: string,
+): Promise<void> {
+  const tempPath = `${cachedArchivePath}.tmp-${process.pid}-${randomUUID()}`;
+  try {
+    await mkdir(dirname(cachedArchivePath), { recursive: true });
+    await rename(verifiedArchivePath, tempPath);
+    await rename(tempPath, cachedArchivePath);
+  } catch (_err) {
+    // 归档直传缓存仅用于跳过本机二次重压缩；Windows 并发句柄占用失败时安全忽略并清理临时文件。
+    void _err;
+    await rm(tempPath, { force: true }).catch(() => {});
   }
+}
 
-  throw new Error(`[remote-assets] failed to fetch ${fileLabel}: ${errors.join("; ")}`);
+export async function resolveVerifiedCachedComponentArchivePath(params: {
+  remoteCacheDir: string;
+  component: RemoteAssetManifestComponent;
+  platformArch: string;
+}): Promise<string | null> {
+  const componentDir = resolveComponentCacheDir(
+    params.remoteCacheDir,
+    params.component,
+    params.platformArch,
+  );
+  const cachedArchivePath = `${componentDir}.tar.gz`;
+  if (!(await fileExists(cachedArchivePath))) {
+    return null;
+  }
+  try {
+    const actualSha = await computeFileSha256(cachedArchivePath);
+    return actualSha === params.component.sha256.trim().toLowerCase() ? cachedArchivePath : null;
+  } catch (_err) {
+    // 归档读取异常时回退本地目录打包路径，不阻断部署。
+    void _err;
+    return null;
+  }
 }
 
 export async function parseRemoteAssetManifestFromResponse(
@@ -1578,49 +1595,6 @@ async function findMissingLocalRelativePaths(
     }
   }
   return missingPaths;
-}
-
-async function writeResponseBodyToFile(
-  response: Response,
-  targetPath: string,
-  loggers: RemoteAssetCacheLoggers,
-  operation: "copy" | "download",
-): Promise<void> {
-  if (!response.body) {
-    throw new Error("response body is empty");
-  }
-
-  await mkdir(dirname(targetPath), { recursive: true });
-  const output = createWriteStream(targetPath, { flags: "w" });
-  const reportProgress = createRemoteAssetProgressReporter(
-    parseContentLength(response.headers.get("content-length")),
-    loggers,
-    operation,
-  );
-  let transferredBytes = 0;
-
-  const byteMeter = new Transform({
-    transform(chunk, _encoding, callback) {
-      transferredBytes += chunk.byteLength;
-      reportProgress(transferredBytes, false);
-      callback(null, chunk);
-    },
-  });
-
-  await pipeline(Readable.fromWeb(response.body as globalThis.ReadableStream), byteMeter, output);
-  reportProgress(transferredBytes, true);
-}
-
-function parseContentLength(contentLengthHeader: string | null): number | null {
-  if (!contentLengthHeader) {
-    return null;
-  }
-
-  const parsed = Number.parseInt(contentLengthHeader, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-  return parsed;
 }
 
 function createRemoteAssetProgressReporter(

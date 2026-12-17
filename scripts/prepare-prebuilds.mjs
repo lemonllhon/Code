@@ -40,9 +40,9 @@ import {
   packSourceAsDeterministicTarGzip as packComponentSourceAsArchive,
 } from "./deterministic-tar-archive.mjs";
 import {
-  copyLanguageServers,
-  languageServerFilesFor,
-  languageServerExecutables,
+  copyLanguageServersToRoot,
+  languageServerRelativeExecutables,
+  languageServerRelativeFilesFor,
 } from "./language-server-assets.mjs";
 import { runCommand } from "./spawn-command.mjs";
 
@@ -617,14 +617,18 @@ async function stageRemoteAgentBundles() {
 
   for (const platformKey of remotePlatforms) {
     const glmDir = join(releaseDir, "glm", platformKey);
-    // 干净重建：glm 组件现在只含 lcode.cjs，清掉历史遗留的原生二进制 / 旧 meta，
-    // 避免被打进组件 tar 把远端资源撑大。
+    // 干净重建：glm 组件仅含 lcode.cjs 与内置官方插件，语言服务器独立拆出以跨版本按 SHA 复用。
     rmSync(glmDir, { recursive: true, force: true });
     mkdirSync(glmDir, { recursive: true });
     copyFileSync(cliBundlePath, join(glmDir, "lcode.cjs"));
-    await copyLanguageServers(dirname(cliBundlePath), glmDir, platformKey);
     stageRemoteOfficialPlugins(glmDir);
     console.log(`  [ok] mock-cdn glm/${platformKey}/lcode.cjs`);
+
+    const languageServersDir = join(releaseDir, "language-servers", platformKey);
+    rmSync(languageServersDir, { recursive: true, force: true });
+    mkdirSync(languageServersDir, { recursive: true });
+    await copyLanguageServersToRoot(dirname(cliBundlePath), languageServersDir, platformKey);
+    console.log(`  [ok] mock-cdn language-servers/${platformKey}/manifest.json`);
   }
 }
 
@@ -776,7 +780,13 @@ function resolveComponentSemanticVersion(componentVersion) {
 // glm 承载 lcode-cli app-server 协议 schema。即使 runtime 版本未变化，
 // lcode.cjs 也可能随 app 代码变更；跨 release 复用旧 glm 会让远端 agent 拒绝新协议字段。
 // mise 由固定归档驱动独占准备；历史复制会在 skip 校验之前补齐缺件，违反只读跳过合同。
-const nonReusableReleaseAssetIds = new Set(["server-bundle", "glm", "mise", "lcode-execd"]);
+const nonReusableReleaseAssetIds = new Set([
+  "server-bundle",
+  "glm",
+  "language-servers",
+  "mise",
+  "lcode-execd",
+]);
 
 function readJsonFile(filePath) {
   try {
@@ -938,15 +948,10 @@ export function buildRemoteComponentRequiredPaths(componentId, platformKey) {
     case "node-pty":
       return platformKey.startsWith("darwin-") ? ["pty.node", "spawn-helper"] : ["pty.node"];
     case "glm":
-      // GLM 现在是编译产物 lcode.cjs（跨平台同一份），远端用已部署的 node 执行它。
-      // 复用时还要确认官方插件 seed 资源完整，否则旧 release 会继续产出 0 builtin plugin 的远端资源包。
-      return [
-        ...new Set([
-          "lcode.cjs",
-          ...languageServerFilesFor(platformKey),
-          ...remoteOfficialPluginRequiredPaths,
-        ]),
-      ];
+      // GLM 现在是编译产物 lcode.cjs（跨平台同一份）与内置插件，语言服务器由独立组件承载。
+      return [...new Set(["lcode.cjs", ...remoteOfficialPluginRequiredPaths])];
+    case "language-servers":
+      return languageServerRelativeFilesFor(platformKey);
     case "bfs":
       return ["bfs"];
     case "ripgrep":
@@ -991,6 +996,12 @@ export function buildRemoteComponentDefinitions(platformKey) {
       semanticPrefix: LCODE_AGENT_RUNTIME.glm.version,
       mount: joinPosix("glm", platformKey),
       sourcePath: join(releaseDir, "glm", platformKey),
+    },
+    {
+      id: "language-servers",
+      semanticPrefix: "1.0.0",
+      mount: joinPosix("language-servers", platformKey),
+      sourcePath: join(releaseDir, "language-servers", platformKey),
     },
   ];
 
@@ -1103,8 +1114,8 @@ export async function prepareRemoteComponentArtifact({
       ? { executablePaths: ["bin/mise"] }
       : component.id === "lcode-execd"
         ? { executablePaths: ["lcode-execd"] }
-        : component.id === "glm"
-          ? { executablePaths: languageServerExecutables(platformKey) }
+        : component.id === "language-servers"
+          ? { executablePaths: languageServerRelativeExecutables(platformKey) }
           : undefined;
   const sourceSha256 = computeComponentSourceSha256(component.sourcePath, archiveOptions);
   const previousComponent = previousComponents.get(component.id);
@@ -1233,6 +1244,7 @@ async function main() {
   for (const platformKey of remotePlatforms) {
     await stageThirdPartyNotices(join(releaseDir, "node-pty", platformKey), rootDir);
     await stageThirdPartyNotices(join(releaseDir, "glm", platformKey), rootDir);
+    await stageThirdPartyNotices(join(releaseDir, "language-servers", platformKey), rootDir);
   }
   await prepareRemoteComponentArtifacts();
 

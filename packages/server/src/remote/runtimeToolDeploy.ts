@@ -17,6 +17,7 @@ import {
   checkRemoteAssetComponentIdentity,
   writeRemoteAssetComponentMeta,
 } from "@lcode/server/remote/remoteAssetLiveIdentity.js";
+import { findMissingRemotePaths } from "./remoteBatchPathCheck.js";
 
 const REMOTE_TOOLS_BASE = `${REMOTE_BASE}/tools`;
 const MISE_VERSION = "v2026.10.2";
@@ -50,8 +51,12 @@ export async function deployMiseRuntime(
       expectedIdentity: { sha256 },
     });
     let needsInstall = identity.shouldDeploy;
-    for (const member of MISE_REQUIRED_PATHS) {
-      if (!(await backend.exists(`${remoteDir}/${member}`))) needsInstall = true;
+    if (!needsInstall) {
+      const missingMisePaths = await findMissingRemotePaths(
+        backend,
+        MISE_REQUIRED_PATHS.map((member) => `${remoteDir}/${member}`),
+      );
+      needsInstall = missingMisePaths.length > 0;
     }
     if (needsInstall) {
       options.signal?.throwIfAborted();

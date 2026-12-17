@@ -101,3 +101,65 @@ Windows 写入失败和源文件截断，已恢复对应源文件及本次改动
 - `pnpm test:remote-assets` 最终 38/38。新增检查覆盖缺少任一 server 方法、Agent 路由接口、安装前/安装后校验，以及保留远端下载选择时的显式内置资源路径。
 - `pnpm build:remote-release` 实际完成，生成并验证 `3.20.3` 的四平台 manifest 和完整组件集合，32 个平铺资产位于 `packages/desktop/dist/remote-release-assets/`。构建复用原 server、Agent 和插件 producer；没有新增发布或下载源。
 - 上述为源码、隔离安装/下载测试和本地资源构建；没有替换 `D:\LCode` 安装版，没有上传 CDN/Release，也没有更新真实远端设备。实际使用必须让桌面和远端加载本次配套资源，不能继续使用旧版本号下的旧制品。
+
+## 版本升级增量复用与传输加速（2026-12-17）
+
+### 产品规则
+
+1. **离线语言服务器独立内容寻址（`language-servers` 组件解耦）**：
+   - 将约 140+ MB 的内置语言服务器从 `glm` 组件拆分为独立内容寻址组件 `id: "language-servers"`（`mount: "language-servers/<platformArch>"`），远端运行落点保持 `~/.lcode/server/agents/glm/packages/language-servers`，不改变 CLI `bundledServers` 发现路径。
+   - `glm` 组件仅携带 `lcode.cjs` 与内置官方插件（`packages/<plugin>`），常规应用升级若仅变更 `server-bundle` 或 `lcode.cjs` 而未变更语言服务器内容，远端与本机均按 `language-servers` 独立 SHA-256 直接复用，单次版本升级下载与上传体积下降约 95%。
+   - `glm` 更新 `~/.lcode/server/agents/glm/packages` 时，在事务锁与 staging 目录内将既有 `packages/language-servers` 原子迁入新 staging（`preserveExistingSubdirs`），避免替换插件目录时误删已就绪的语言服务器；兼容不含 `language-servers` 独立组件的旧版 manifest。
+2. **消除跨版本盲目清缓存与不变组件重传**：
+   - 本机 `remote-assets-cache/components/<id>/[<platformArch>/]<sha256>` 以校验通过的归档 SHA-256 寻址；除用户显式传入 `force: true` 或关键成员缺失外，升级连接多台远端主机必须 100% 复用已校验的本机 SHA 缓存，禁止在 `appVersionChanged` 时删除重下同一 SHA 归档。
+   - 远端 `~/.lcode/server/.asset-components/<id>.json` 记录写入时的 `appVersion` 与 `sha256`：`language-servers`、`mise`、`lcode-execd` 等独立组件只要 `sha256` 与必需文件校验通过，跨桌面版本升级零重传；`glm` 在 `sha256` 未变且 `appVersion` 与升级前远端 `lcode-server.cjs` 版本一致（非无标记历史版本覆盖）且能力与必需文件完整时同样跳过重传。
+3. **单次批量 POSIX 路径探测**：
+   - 远端多文件完整性核验（官方插件、语言服务器、组件缓存与 `mise` 成员）在 SHA 命中后再执行，并合并为单次 `backend.exec` POSIX 批量检查（输出哨兵头与缺失下标），消除每次连接 80+ 次串行 `backend.exists` 造成的约 10 秒 RTT 停顿；非标准测试桩无哨兵输出时回退逐项 `backend.exists`。
+4. **6 路并发 HTTP Range 下载、预打包归档直传与大体积 `.cjs` Gzip 上传**：
+   - 本机组件缓存下载对非 `bundled` 源且 `>= 4 MiB`、支持 `206 Partial Content` 的归档启用 6 路并发 HTTP `Range` 分片下载（`4 MiB` 分片），不支持 `Range` 时无损回退 `200 OK` 单流；多组件缓存拉取并行执行。
+   - 组件缓存落盘时保留已校验的同级 `<sha256>.tar.gz`；`LocalUploadAssetInstaller.installDirectory` 安装完整组件 mount 时校验归档 SHA-256 后直接上传该 `.tar.gz` 解压，消除本机二次单线程 `createTarGzArchive` 重压缩耗时。
+   - `LocalUploadAssetInstaller.installFile` 上传 `>= 1 MiB` 的 `.cjs` 文本 bundle（`lcode-server.cjs`、`lcode.cjs`）且 Gzip 压缩率有效时，先本机快速 Gzip 压缩后经 SFTP 上传 `.gz`，远端优先 `gzip -dc`（缺省回退已部署的 `~/.lcode/server/node` `zlib.gunzipSync`）解压至 owner staging 后原子 `mv -f`。
+
+### 所有者与时序
+
+| 状态/职责                             | 唯一所有者                        | 接口 / 落点                                                       |
+| ------------------------------------- | --------------------------------- | ----------------------------------------------------------------- |
+| `language-servers` 构建与组件打包     | `prepare-prebuilds.mjs`           | `buildRemoteComponentDefinitions` / `copyLanguageServers`         |
+| 发布 staging 完整性校验               | `stage-remote-release-assets.mjs` | `stageRemoteReleaseAssets` / `verifyRemoteReleaseAssets`          |
+| 本机并发 Range 下载与归档缓存         | `remoteAssetCache.ts`             | `downloadRemoteAssetWithParallelRanges` / `<componentDir>.tar.gz` |
+| 远端组件身份与升级版本血统            | `remoteAssetLiveIdentity.ts`      | `.asset-components/<id>.json`（`id`、`sha256`、`appVersion`）     |
+| 批量存在性探测                        | `remoteBatchPathCheck.ts`         | `findMissingRemotePaths`                                          |
+| 归档直传、`.cjs` 压缩上传与子目录保留 | `remoteAssetInstaller.ts`         | `LocalUploadAssetInstaller` / `RemoteDownloadAssetInstaller`      |
+
+```mermaid
+sequenceDiagram
+  participant Host as Desktop 窗口 Host
+  participant Cache as 本机内容寻址 Cache
+  participant CDN as 固定版本 Release 源
+  participant SSH as SSH 远端主机 (~/.lcode/server)
+  Host->>SSH: 获取 .deploy.lock，检查 node 与 lcode-server.cjs --version
+  Host->>CDN: 获取一次当前版本 manifest-<platform>.json
+  par 按需拉取变更组件（如 server-bundle + 轻量 glm）
+    Host->>Cache: 按 <sha256> 查验本机已就绪目录与 <sha256>.tar.gz
+    opt 本机未命中该 SHA
+      Cache->>CDN: >=4MiB 走 6 路并发 HTTP Range (206，自动回退 200)
+      Cache->>Cache: 校验 SHA-256，解压并保留已校验 .tar.gz
+    end
+  end
+  Host->>SSH: Gzip 压缩上传 lcode-server.cjs -> 远端解压校验能力 -> 写 server-bundle.json
+  Host->>SSH: 检查 glm.json SHA；变更时 Gzip 上传 lcode.cjs + 保留 packages/language-servers 原子替换插件 -> 写 glm.json
+  Host->>SSH: 检查 language-servers.json SHA + 单次批量 POSIX 校验 28 个必需文件
+  alt language-servers SHA 命中且文件完整
+    SSH-->>Host: 0 下载、0 上传，立即跳过 (~140MB 免传)
+  else 首次部署或 LSP 制品 SHA 变更
+    Host->>SSH: 直传已缓存 <sha256>.tar.gz (免本机二次重压) -> 解压修复执行位 -> 写 language-servers.json
+  end
+  Host->>SSH: 校验 mise / lcode-execd / 搜索工具 SHA 与单次批量路径探测，释放锁
+```
+
+### 验收场景
+
+1. 桌面版本升级（`server-bundle` 与 `glm` 的 `lcode.cjs` SHA 更新，但 `language-servers`、`node-runtime`、`mise`、`lcode-execd`、`bfs`、`ripgrep`、`ugrep` SHA 未变）：仅下载并上传 `server-bundle` 与轻量 `glm`，`language-servers` 及未变工具 **0 次下载、0 次上传**，且升级后 `~/.lcode/server/agents/glm/packages/language-servers` 原生与可移植文件完整保留。
+2. 连续连接第二台待升级 SSH 主机：本机 `remote-assets-cache` 100% 命中首台主机已校验的 `<sha256>` 组件缓存，**0 次 CDN 组件重复下载**。
+3. 远端任一 `language-servers` 或官方插件必需文件被删除时，单次批量 POSIX 探测准确检出缺失路径并触发对应组件自愈重装；常规重连不再发起 80+ 次串行 `backend.exists`。
+4. `>= 4 MiB` 组件归档在支持 `206` 的 HTTP 源上走 6 路并发 `Range` 下载并通过 SHA-256 校验，在仅返回 `200 OK` 的源上自动回退单流；`>= 1 MiB` `.cjs` 经 Gzip 上传后在远端字节级一致还原且不遗留 `.gz` 临时文件。

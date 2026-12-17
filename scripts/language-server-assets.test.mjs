@@ -51,9 +51,10 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     assert.ok(
       (await stat(join(root, path + (process.platform === "win32" ? ".exe" : "")))).isFile(),
     );
+    assert.ok(buildRemoteComponentRequiredPaths("language-servers", "linux-arm64").includes(path));
     assert.ok(
-      buildRemoteComponentRequiredPaths("glm", "linux-arm64").includes(
-        `packages/language-servers/${path}`,
+      !buildRemoteComponentRequiredPaths("glm", "linux-arm64").some((entry) =>
+        entry.includes("language-servers"),
       ),
     );
   }
@@ -63,7 +64,7 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     assert.equal(metadata.version, name === "typescript" ? "6.0.3" : dependencies[name]);
     await assert.rejects(stat(join(root, name, "node_modules")), { code: "ENOENT" });
   }
-  const required = buildRemoteComponentRequiredPaths("glm", "linux-x64");
+  const required = buildRemoteComponentRequiredPaths("language-servers", "linux-x64");
   for (const file of [
     "manifest.json",
     "vue/lib/server.cjs",
@@ -78,7 +79,7 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     "basedpyright/langserver.index.js",
   ]) {
     assert.ok((await stat(join(root, file))).isFile());
-    assert.ok(required.includes(`packages/language-servers/${file}`));
+    assert.ok(required.includes(file));
     assert.ok(
       REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS.includes(`language-servers/${file}`),
     );

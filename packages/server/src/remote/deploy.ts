@@ -18,7 +18,6 @@ import {
 } from "@lcode/server/remote/remoteAssetDeployDecision.js";
 import {
   REMOTE_BASE,
-  fileExists,
   formatOptionalValue,
   formatOptionalValues,
   type DeployLoggers,
@@ -27,7 +26,7 @@ import {
 import { quotePosixPathArg } from "@lcode/server/remote/posixShell.js";
 import { checkServerBundleRequiredMarkers } from "@lcode/server/remote/serverBundleDeployCheck.js";
 import { deployRuntimeTools } from "@lcode/server/remote/runtimeToolDeploy.js";
-import { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } from "@lcode/server/remote/lcodeAgentOfficialPluginAssets.js";
+import { findMissingMockReleasePaths } from "./remoteLocalUploadFastPath.js";
 import {
   ensureRemoteReleaseDirFromCdn,
   selectRemoteAssetManifestComponents,
@@ -43,8 +42,8 @@ import {
 import {
   checkRemoteAssetComponentIdentity,
   createFreshRemoteAssetManifestRefResolver,
-  hasRemoteAssetComponentRefreshPending,
   markRemoteAssetComponentRefreshPending,
+  readRemoteAssetComponentMeta,
   writeRemoteAssetComponentMeta,
 } from "@lcode/server/remote/remoteAssetLiveIdentity.js";
 import { detectRemoteAssetTools } from "@lcode/server/remote/remoteAssetPreflight.js";
@@ -269,30 +268,29 @@ export async function deployServer(
     serverDeployDecision: ServerDeployDecision,
     expectedServerBundleSha256: string | null,
   ): Promise<boolean> => {
-    const hasPendingAppVersionRefresh = await hasRemoteAssetComponentRefreshPending(backend, {
-      componentId: "glm",
-      platformArch,
-    });
-    const shouldForceRefreshContentAddressedAssets =
-      Boolean(options?.force) ||
-      hasPendingAppVersionRefresh ||
-      (serverDeployDecision.shouldDeploy && serverDeployDecision.appVersionChanged === true);
+    const explicitForce = Boolean(options?.force);
+    const previousRemoteAppVersion =
+      serverDeployDecision.shouldDeploy && serverDeployDecision.appVersionChanged
+        ? serverDeployDecision.remoteAppVersion
+        : undefined;
 
-    if (shouldForceRefreshContentAddressedAssets) {
-      // server 会先于 GLM 更新；若后续步骤失败，下次连接时 server 版本
-      // 已经匹配。必须持久化升级强刷状态，让重试继续绕过同 SHA cache，直到 GLM 成功覆盖 marker。
-      await markRemoteAssetComponentRefreshPending(backend, {
-        componentId: "glm",
-        platformArch,
-        appVersion: LCODE_VERSION,
-      });
+    if (previousRemoteAppVersion !== undefined) {
+      const glmMeta = await readRemoteAssetComponentMeta(backend, "glm");
+      if (!glmMeta?.sha256 || glmMeta.appVersion !== previousRemoteAppVersion) {
+        // 仅当远端 glm.json 未记录升级前服务端版本时持久化待对齐标记，本机 SHA 缓存保持复用。
+        await markRemoteAssetComponentRefreshPending(backend, {
+          componentId: "glm",
+          platformArch,
+          appVersion: LCODE_VERSION,
+        });
+      }
     }
 
     // Check if deploy is needed
     if (!serverDeployDecision.shouldDeploy) {
       log("skipped — remote version matches");
       // 主 server 版本相同只证明 node/lcode-server.cjs 可启动，不代表随包工具仍存在。
-      // glm 内容跟随 app/server 版本刷新；但 wrapper/bundle 被清理或开发态 bundle 变化时仍要按实体检查修复。
+      // glm 与 language-servers 按各自 manifest SHA 与单次批量路径探测增量自愈。
       if (shouldDeployResourcePackage("node-pty")) {
         await deployNodePtyPrebuilds(
           backend,
@@ -313,7 +311,7 @@ export async function deployServer(
           ...assetDeployOptions,
           platformArch,
           installer,
-          force: shouldForceRefreshContentAddressedAssets,
+          force: explicitForce,
           selectedResourcePackageIds,
         },
         { log, logWarn },
@@ -337,7 +335,7 @@ export async function deployServer(
       {
         ...assetDeployOptions,
         platformArch,
-        force: Boolean(options?.force),
+        force: explicitForce,
         installer,
         expectedVersion: await getExpectedComponentVersion("node-runtime"),
       },
@@ -354,9 +352,7 @@ export async function deployServer(
       componentId: SERVER_BUNDLE_COMPONENT_ID,
       sourceRelativePath: "server/lcode-server.cjs",
       remotePath: `${REMOTE_BASE}/lcode-server.cjs`,
-      // App 版本变化是新的发布边界，不能只凭历史 cache 的 `.ready`
-      // 判断 server-bundle 可复用；与 GLM 一致，必须重新下载并校验当前 manifest 制品。
-      forceRefresh: shouldForceRefreshContentAddressedAssets,
+      forceRefresh: explicitForce,
     });
     // 同版本旧资源即使 SHA 正确也可能缺接口；安装能力校验必须先于成功 marker。
     const installedCapabilities = await checkServerBundleRequiredMarkers(
@@ -386,7 +382,7 @@ export async function deployServer(
         {
           ...assetDeployOptions,
           platformArch,
-          force: Boolean(options?.force),
+          force: explicitForce,
           onlyIfMissing: false,
           installer,
           expectedVersion: await getExpectedComponentVersion("node-pty"),
@@ -397,7 +393,7 @@ export async function deployServer(
 
     log("all uploads complete");
 
-    // 部署 LCode Agent runtime 到远程，历史资源包选择已在入口统一忽略。
+    // 部署 LCode Agent runtime 与独立 language-servers 组件，按各自 SHA 与血统增量更新。
     await deployLCodeAgentRuntime(
       backend,
       env,
@@ -405,10 +401,8 @@ export async function deployServer(
         ...assetDeployOptions,
         platformArch,
         installer,
-        // 旧版 App 会覆盖 agents/glm，却不会同步新版引入的 GLM SHA marker。
-        // App 版本变化后该 marker 可能与实际 bundle 不一致，必须绕过 marker 与远端 cache，
-        // 按当前 App 的 manifest 重新下载并部署；同 App 版本内仍按 SHA 精确判断。
-        force: shouldForceRefreshContentAddressedAssets,
+        previousRemoteAppVersion,
+        force: explicitForce,
         selectedResourcePackageIds,
       },
       { log, logWarn },
@@ -461,6 +455,7 @@ type ServerDeployDecision =
       shouldDeploy: true;
       reason: string;
       appVersionChanged?: boolean;
+      remoteAppVersion?: string;
     };
 
 async function checkServerDeployDecision(
@@ -504,6 +499,7 @@ async function checkServerDeployDecision(
         shouldDeploy: true,
         reason: `remote server version mismatch remote=${version} expected=${LCODE_VERSION}`,
         appVersionChanged: true,
+        remoteAppVersion: version,
       };
     }
     const requiredFeatureDecision = await checkServerBundleRequiredMarkers(
@@ -673,70 +669,6 @@ function hasRemoteAssetCdnFallback(options: DeployOptions | undefined): boolean 
     options?.remoteCdnBaseUrls?.some((baseUrl) => baseUrl.trim().length > 0),
   );
   return hasRemoteCacheDir && (hasBaseUrl || hasBaseUrls);
-}
-
-async function findMissingMockReleasePaths(
-  releaseDir: string,
-  platformArch: string,
-  componentIds: string[] | undefined,
-): Promise<string[]> {
-  const missingPaths: string[] = [];
-  for (const relativePath of resolveRequiredMockReleasePaths(platformArch, componentIds)) {
-    if (!(await fileExists(releaseDir, ...relativePath.split("/")))) {
-      missingPaths.push(relativePath);
-    }
-  }
-  return missingPaths;
-}
-
-function resolveRequiredMockReleasePaths(
-  platformArch: string,
-  componentIds: string[] | undefined,
-): string[] {
-  const ids =
-    componentIds && componentIds.length > 0
-      ? componentIds
-      : [SERVER_BUNDLE_COMPONENT_ID, "node-runtime"];
-  const requiredPaths = new Set<string>();
-
-  for (const componentId of ids) {
-    switch (componentId) {
-      case SERVER_BUNDLE_COMPONENT_ID:
-        requiredPaths.add("server/lcode-server.cjs");
-        break;
-      case "node-runtime":
-        requiredPaths.add(`node/${platformArch}/node`);
-        break;
-      case "node-pty":
-        requiredPaths.add(`node-pty/${platformArch}/pty.node`);
-        if (platformArch.startsWith("darwin-")) {
-          requiredPaths.add(`node-pty/${platformArch}/spawn-helper`);
-        }
-        break;
-      case "glm":
-        requiredPaths.add(`glm/${platformArch}/lcode.cjs`);
-        for (const relativePath of REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS) {
-          requiredPaths.add(`glm/${platformArch}/packages/${relativePath}`);
-        }
-        break;
-      case "mise":
-        for (const member of ["bin/mise", "LICENSE", "README.md", "backend-manifest.json"]) {
-          requiredPaths.add(`tools/${platformArch}/mise/${member}`);
-        }
-        break;
-      case "bfs":
-        requiredPaths.add(`tools/${platformArch}/bfs/bfs`);
-        break;
-      case "ripgrep":
-        requiredPaths.add(`tools/${platformArch}/ripgrep/rg`);
-        break;
-      case "ugrep":
-        requiredPaths.add(`tools/${platformArch}/ugrep/ugrep`);
-        break;
-    }
-  }
-
-  return [...requiredPaths];
 }
 
 function collectStdout(stream: import("./backend.js").StdioStream): Promise<string> {

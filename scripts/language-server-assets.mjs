@@ -32,7 +32,7 @@ const packageFiles = {
   basedpyright: ["langserver.index.js", "dist", "LICENSE.txt"],
 };
 
-export const languageServerRequiredPaths = [
+export const languageServerRelativePaths = [
   "manifest.json",
   ...vueRequiredFiles,
   ...yamlRequiredFiles,
@@ -46,21 +46,30 @@ export const languageServerRequiredPaths = [
   "basedpyright/langserver.index.js",
   "basedpyright/dist/pyright-langserver.js",
   "basedpyright/dist/typeshed-fallback/stdlib/builtins.pyi",
-].map((file) => `${directory}/${file}`);
+];
 
-export function languageServerExecutables(target) {
+export const languageServerRequiredPaths = languageServerRelativePaths.map(
+  (file) => `${directory}/${file}`,
+);
+
+export function languageServerRelativeExecutables(target) {
   return Object.values(nativeEntries).map(
-    (file) => `${directory}/${file}${target.startsWith("win32-") ? ".exe" : ""}`,
+    (file) => `${file}${target.startsWith("win32-") ? ".exe" : ""}`,
   );
 }
 
-export function languageServerFilesFor(target) {
+export function languageServerExecutables(target) {
+  return languageServerRelativeExecutables(target).map((file) => `${directory}/${file}`);
+}
+
+export function languageServerRelativeFilesFor(target) {
   if (!/^(win32|linux|darwin)-(x64|arm64)$/u.test(target))
     throw new Error(`Invalid language server target ${target}`);
-  return [
-    ...languageServerRequiredPaths,
-    ...nativeRequiredFiles(target).map((file) => `${directory}/${file}`),
-  ];
+  return [...languageServerRelativePaths, ...nativeRequiredFiles(target)];
+}
+
+export function languageServerFilesFor(target) {
+  return languageServerRelativeFilesFor(target).map((file) => `${directory}/${file}`);
 }
 
 async function digest(path) {
@@ -69,23 +78,19 @@ async function digest(path) {
   return hash.digest("hex");
 }
 
-async function verifyLanguageServers(dist, expected) {
-  const root = join(dist, directory);
+async function verifyLanguageServersRoot(root, expected) {
   const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
   const { target, servers } = manifest;
   if (manifest.schemaVersion !== 1 || (expected && target !== expected) || !Array.isArray(servers))
     throw new Error("Invalid language server manifest or target");
-  for (const file of languageServerFilesFor(target)) {
-    if (!(await stat(join(dist, file))).isFile())
-      throw new Error(`Missing language server file ${file}`);
+  for (const file of languageServerRelativeFilesFor(target)) {
+    if (!(await stat(join(root, file))).isFile())
+      throw new Error(`Missing language server file ${directory}/${file}`);
   }
   const entries = {
     ...portableEntries,
     ...Object.fromEntries(
-      Object.keys(nativeEntries).map((id, i) => [
-        id,
-        languageServerExecutables(target)[i].slice(directory.length + 1),
-      ]),
+      Object.keys(nativeEntries).map((id, i) => [id, languageServerRelativeExecutables(target)[i]]),
     ),
   };
   if (servers.length !== Object.keys(entries).length)
@@ -103,12 +108,20 @@ async function verifyLanguageServers(dist, expected) {
   return manifest;
 }
 
-async function writeManifest(dist, target, servers) {
+async function verifyLanguageServers(dist, expected) {
+  return verifyLanguageServersRoot(join(dist, directory), expected);
+}
+
+async function writeManifestAtRoot(root, target, servers) {
   await writeFile(
-    join(dist, directory, "manifest.json"),
+    join(root, "manifest.json"),
     JSON.stringify({ schemaVersion: 1, target, servers }, null, 2) + "\n",
   );
-  await verifyLanguageServers(dist, target);
+  await verifyLanguageServersRoot(root, target);
+}
+
+async function writeManifest(dist, target, servers) {
+  await writeManifestAtRoot(join(dist, directory), target, servers);
 }
 
 export async function buildLanguageServers(cliRoot, dist) {
@@ -153,10 +166,9 @@ export async function buildLanguageServers(cliRoot, dist) {
   await writeManifest(dist, localTarget, servers);
 }
 
-export async function copyLanguageServers(dist, target, platformKey = localTarget) {
-  languageServerFilesFor(platformKey);
+export async function copyLanguageServersToRoot(dist, dest, platformKey = localTarget) {
+  languageServerRelativeFilesFor(platformKey);
   const source = join(dist, directory);
-  const dest = join(target, directory);
   const manifest = await verifyLanguageServers(dist);
   const cross = manifest.target !== platformKey;
   // 跨平台不能复制构建机原生目录，即使两个架构的文件名完全一致。
@@ -169,9 +181,13 @@ export async function copyLanguageServers(dist, target, platformKey = localTarge
   });
   if (cross) {
     const portable = manifest.servers.filter((server) => Object.hasOwn(portableEntries, server.id));
-    await writeManifest(target, platformKey, [
+    await writeManifestAtRoot(dest, platformKey, [
       ...portable,
       ...(await stageNativeServers(dest, platformKey)),
     ]);
-  } else await verifyLanguageServers(target, platformKey);
+  } else await verifyLanguageServersRoot(dest, platformKey);
+}
+
+export async function copyLanguageServers(dist, target, platformKey = localTarget) {
+  await copyLanguageServersToRoot(dist, join(target, directory), platformKey);
 }

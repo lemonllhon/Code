@@ -10,7 +10,10 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createRemoteReleaseFixture } from "./remote-release-assets.fixture.mjs";
 import { stageRemoteReleaseAssets } from "./stage-remote-release-assets.mjs";
-import { languageServerFilesFor, languageServerExecutables } from "./language-server-assets.mjs";
+import {
+  languageServerFilesFor,
+  languageServerRelativeExecutables,
+} from "./language-server-assets.mjs";
 import { buildRemoteComponentRequiredPaths } from "./prepare-prebuilds.mjs";
 import { packSourceAsDeterministicTarGzip } from "./deterministic-tar-archive.mjs";
 
@@ -33,7 +36,7 @@ const { deployServer } = await import(
 const { LocalFixtureRemoteBackend } = await import(
   pathToFileURL(serverRequire.resolve("@lcode/server/remote/remoteMiseDeploy.fixture.js")).href
 );
-const { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } = await import(
+const { REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS } = await import(
   pathToFileURL(serverRequire.resolve("@lcode/server/remote/lcodeAgentOfficialPluginAssets.js"))
     .href
 );
@@ -170,7 +173,7 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
       binarySha256: createHash("sha256").update(mise).digest("hex"),
     }),
   );
-  for (const member of REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS) {
+  for (const member of REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS) {
     const target = join(sources("glm"), "packages", member);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, "fixture plugin asset\n");
@@ -236,7 +239,7 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
   for (const file of languageServerFilesFor("linux-x64")) {
     assert.ok(await backend.exists(`~/.lcode/server/agents/glm/${file}`), file);
   }
-  for (const file of languageServerExecutables("linux-x64")) {
+  for (const file of languageServerRelativeExecutables("linux-x64")) {
     const chmod = backend.commands.find((command) =>
       command.split("\n").some((line) => line.includes("command chmod +x") && line.includes(file)),
     );

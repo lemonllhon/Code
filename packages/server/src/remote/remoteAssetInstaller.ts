@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 远端资源安装策略同时承载本地上传和远端下载，后续稳定后再拆分。 */
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, unlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 import type { RemoteAssetInstallMode } from "@lcode/shared";
@@ -45,8 +45,22 @@ import {
   type RemoteAssetNetworkPort,
 } from "@lcode/server/remote/remoteAssetNetwork.js";
 import { requestRemoteManifest } from "./remoteManifestRequest.js";
+import { findMissingRemotePaths } from "./remoteBatchPathCheck.js";
 
-import { type DirectoryInstall, requiredFiles, makeExecutable } from "./remoteDirectoryInstall.js";
+import {
+  type DirectoryInstall,
+  requiredFiles,
+  makeExecutable,
+  preserveExistingSubdirs,
+} from "./remoteDirectoryInstall.js";
+import {
+  buildRequiredReleasePaths,
+  findMissingLocalRequiredReleasePaths,
+  tryPrepareCompressedCjsUpload,
+  tryResolveCachedComponentArchiveForMount,
+  unlinkTempFileQuietly,
+  uploadAndInstallLocalFile,
+} from "./remoteLocalUploadFastPath.js";
 
 export interface RemoteAssetInstaller {
   readonly mode: RemoteAssetInstallMode;
@@ -367,13 +381,17 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     // 多个 Desktop 实例或跨窗口连接可能同时部署到同一 distro/user。
     // 固定 `.new` 会互相覆盖 staging 文件，唯一 owner 路径保证失败清理和最终 rename 不串写。
     const tempRemotePath = `${params.remotePath}.new-${Date.now()}-${randomUUID()}`;
+    const tempRemoteGzPath = `${tempRemotePath}.gz`;
+    let localGzPath: string | null = null;
     this.loggers.log(
       `[remote-assets] uploading ${params.sourceRelativePath} to ${params.remotePath}`,
     );
     const remoteParentDir = posix.dirname(params.remotePath);
     const cleanupRemoteStaging = async (): Promise<void> => {
       try {
-        const cleanupStream = await this.backend.exec(`rm -f ${quotePosixPathArg(tempRemotePath)}`);
+        const cleanupStream = await this.backend.exec(
+          `rm -f ${quotePosixPathArg(tempRemotePath)} ${quotePosixPathArg(tempRemoteGzPath)}`,
+        );
         await waitForClose(cleanupStream);
       } catch (error) {
         this.loggers.logWarn(
@@ -383,36 +401,39 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     };
 
     try {
+      localGzPath = await tryPrepareCompressedCjsUpload(params.componentId, localPath);
+      throwIfRemoteAssetInstallAborted(this.options.signal);
       const prepareCommands = [
         ...(this.options.signal
           ? [
               buildStaleRemoteStagingCleanupCommand(remoteParentDir, [
                 `${posix.basename(params.remotePath)}.new-*`,
+                `${posix.basename(params.remotePath)}.new-*.gz`,
               ]),
             ]
           : []),
         `mkdir -p ${quotePosixPathArg(remoteParentDir)}`,
       ];
-      const mkdirStream = await this.backend.exec(prepareCommands.join("\n"));
-      await waitForClose(mkdirStream);
-      await this.backend.upload(localPath, tempRemotePath, {
+      await waitForClose(await this.backend.exec(prepareCommands.join("\n")));
+      const replaceCommand = params.executable
+        ? buildRemoteExecutableReplaceCommand(tempRemotePath, params.remotePath)
+        : buildRemoteMoveCommand(tempRemotePath, params.remotePath);
+      await uploadAndInstallLocalFile({
+        backend: this.backend,
+        localPath,
+        localGzPath,
+        tempRemotePath,
+        tempRemoteGzPath,
+        replaceCommand,
         signal: this.options.signal,
       });
-      throwIfRemoteAssetInstallAborted(this.options.signal);
-      const stream = await this.backend.exec(
-        params.executable
-          ? buildRemoteExecutableReplaceCommand(tempRemotePath, params.remotePath)
-          : buildRemoteMoveCommand(tempRemotePath, params.remotePath),
-      );
-      await waitForClose(stream);
     } catch (error) {
-      // 文件替换失败时必须清理当前 owner 的 `.new-*` 文件，否则
-      // Docker 非 root 场景会把 chmod 失败的宿主 owner 文件长期留在远端。
-      // 取消路径可能已经释放 backend，不能用旧凭据再次 cleanup；由后续 janitor 回收。
       if (!this.options.signal?.aborted) {
         await cleanupRemoteStaging();
       }
       throw error;
+    } finally {
+      unlinkTempFileQuietly(localGzPath);
     }
   }
 
@@ -424,13 +445,21 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
       buildRequiredReleasePaths(params.sourceRelativePath, requiredFiles(params)),
       Boolean(params.forceRefresh),
     );
-    const localTarPath = join(
-      tmpdir(),
-      `lcode-remote-${params.componentId}-${Date.now()}-${randomUUID()}.tar.gz`,
-    );
-    await createTarGzArchive(localTarPath, [
-      { sourcePath: localPath, archivePath: basename(localPath) },
-    ]);
+    const cachedArchivePath = await tryResolveCachedComponentArchiveForMount({
+      remoteCacheDir: this.options.remoteCacheDir,
+      platformArch: this.options.platformArch,
+      component: await this.resolveManifestComponent(params.componentId),
+      sourceRelativePath: params.sourceRelativePath,
+    });
+    const localTarPath =
+      cachedArchivePath ??
+      join(tmpdir(), `lcode-remote-${params.componentId}-${Date.now()}-${randomUUID()}.tar.gz`);
+    const usingCachedArchive = cachedArchivePath !== null;
+    if (!usingCachedArchive) {
+      await createTarGzArchive(localTarPath, [
+        { sourcePath: localPath, archivePath: basename(localPath) },
+      ]);
+    }
 
     const ownerSuffix = `${Date.now()}-${randomUUID()}`;
     // 目录上传曾复用 `<remoteDir>.tar.gz`，并发部署会互相覆盖压缩包，
@@ -482,10 +511,11 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
           `cleanup_staging() { rm -f ${quotePosixPathArg(remoteTarPath)}; rm -rf ${quotePosixPathArg(remoteExtractDir)}; }`,
           "trap cleanup_staging EXIT HUP INT TERM",
           `rm -rf ${quotePosixPathArg(remoteExtractDir)}`,
-          `mkdir -p ${quotePosixPathArg(remoteExtractDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
-          `tar -xzf ${quotePosixPathArg(remoteTarPath)} -C ${quotePosixPathArg(remoteExtractDir)}`,
+          `mkdir -p ${quotePosixPathArg(usingCachedArchive ? extractedSourceDir : remoteExtractDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
+          `tar -xzf ${quotePosixPathArg(remoteTarPath)} -C ${quotePosixPathArg(usingCachedArchive ? extractedSourceDir : remoteExtractDir)}`,
           `test -d ${quotePosixPathArg(extractedSourceDir)}`,
           ...makeExecutable(extractedSourceDir, params),
+          ...preserveExistingSubdirs(params.remoteDir, extractedSourceDir, params),
           `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
           buildRemoteMoveCommand(extractedSourceDir, params.remoteDir),
           "cleanup_staging",
@@ -501,10 +531,8 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
       }
       throw error;
     } finally {
-      try {
-        unlinkSync(localTarPath);
-      } catch {
-        // 忽略临时文件清理失败，部署结果不应受本地清理影响。
+      if (!usingCachedArchive) {
+        unlinkTempFileQuietly(localTarPath);
       }
     }
   }
@@ -558,39 +586,6 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
       return null;
     }
   }
-}
-
-function buildRequiredReleasePaths(
-  sourceRelativePath: string,
-  requiredRelativePaths: readonly string[] | undefined,
-): string[] {
-  const sourcePath = sourceRelativePath.replace(/^\/+|\/+$/gu, "");
-  if (!sourcePath) {
-    return [];
-  }
-
-  const paths = [sourcePath];
-  for (const requiredRelativePath of requiredRelativePaths ?? []) {
-    const normalizedRequiredPath = requiredRelativePath.replace(/^\/+|\/+$/gu, "");
-    if (normalizedRequiredPath) {
-      paths.push(posix.join(sourcePath, normalizedRequiredPath));
-    }
-  }
-  return paths;
-}
-
-async function findMissingLocalRequiredReleasePaths(
-  releaseDir: string,
-  requiredReleasePaths: readonly string[] | undefined,
-): Promise<string[]> {
-  const missingPaths: string[] = [];
-  for (const requiredReleasePath of requiredReleasePaths ?? []) {
-    const absolutePath = join(releaseDir, requiredReleasePath);
-    if (!(await fileExists(absolutePath))) {
-      missingPaths.push(absolutePath);
-    }
-  }
-  return missingPaths;
 }
 
 export type RemoteManifestRef = RemoteAssetManifestRef;
@@ -686,6 +681,7 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
         `mkdir -p ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
         `cp -R ${quotePosixPathArg(`${sourcePath}/.`)} ${quotePosixPathArg(stagingDir)}`,
         ...makeExecutable(stagingDir, params),
+        ...preserveExistingSubdirs(params.remoteDir, stagingDir, params),
         `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
         buildRemoteMoveCommand(stagingDir, params.remoteDir),
         ...requiredPathChecks,
@@ -792,14 +788,10 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     componentDir: string,
     requiredRelativePaths: readonly string[],
   ): Promise<string[]> {
-    const missingPaths: string[] = [];
-    for (const relativePath of requiredRelativePaths) {
-      const remotePath = `${componentDir}/${relativePath.replace(/^\/+/u, "")}`;
-      if (!(await this.backend.exists(remotePath))) {
-        missingPaths.push(remotePath);
-      }
-    }
-    return missingPaths;
+    const remotePaths = requiredRelativePaths.map(
+      (relativePath) => `${componentDir}/${relativePath.replace(/^\/+/u, "")}`,
+    );
+    return findMissingRemotePaths(this.backend, remotePaths);
   }
 
   private async ensureComponentInternal(

@@ -8,7 +8,7 @@
   → 替换 packages → 校验 Agent 能力、安装 wrapper → 写版本标记
 ```
 
-1. 优先使用 `packages/desktop/mock-cdn/releases/<根 package.json 的 version>/glm/<platformArch>/packages/language-servers`。预构建的 `manifest.json` 必须匹配目标且资源完整，不扫描其他版本。
+1. 优先使用 `packages/desktop/mock-cdn/releases/<根 package.json 的 version>/language-servers/<platformArch>`（兼容回退旧布局 `glm/<platformArch>/packages/language-servers`）。预构建的 `manifest.json` 必须匹配目标且资源完整，不扫描其他版本。
 2. 否则使用本地 CLI `dist/packages/language-servers`。仅当清单 `target` 与目标一致时才携带有入口的原生目录及附属文件，缺一个入口不影响其他服务。跨平台或清单无法解析时保留 TypeScript 服务与 SDK、basedpyright、Vue 和原始 `manifest.json`，排除 `phpantom`、`rust-analyzer`、`gopls`、`clangd`。不修改清单冒充目标，不下载。可移植必需文件缺失时中止并指出文件。
 3. 只给已选原生程序补执行位，不能依赖 Windows 生成的 tar 文件模式。失败不写成功标记；重试重新选包，沿用原有临时目录隔离和清理。非开发态制品安装、CLI 发现与桌面连续投递、手机重放不变。
 

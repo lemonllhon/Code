@@ -2,13 +2,10 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   buildRemoteAgentOfficialPluginSourceRelativePath,
-  REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS,
+  buildRemoteLanguageServerSourceRelativePath,
+  REMOTE_LANGUAGE_SERVER_PORTABLE_REQUIRED_RELATIVE_PATHS as portableFiles,
   REMOTE_LANGUAGE_SERVER_PROGRAMS as nativePrograms,
 } from "./lcodeAgentOfficialPluginAssets.js";
-
-const portableFiles = REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS.filter((path) =>
-  path.startsWith("language-servers/"),
-).map((path) => path.slice("language-servers/".length));
 
 async function readMetadata(path: string): Promise<{ version?: unknown; target?: unknown } | null> {
   try {
@@ -48,19 +45,23 @@ export async function resolveDevelopmentLanguageServers(params: {
   const version = (await readMetadata(join(repoRoot, "package.json")))?.version;
   const supported = /^(linux|darwin)-(x64|arm64)$/u.test(platformArch);
   if (supported && typeof version === "string" && /^[\w.+-]+$/u.test(version)) {
-    const prebuilt = join(
-      repoRoot,
-      "packages/desktop/mock-cdn/releases",
-      version,
-      buildRemoteAgentOfficialPluginSourceRelativePath(params),
-      "language-servers",
-    );
-    const executables = await availablePrograms(prebuilt, platformArch);
-    if (
-      executables.length === nativePrograms.length &&
-      (await Promise.all(portableFiles.map((file) => isFile(prebuilt, file)))).every(Boolean)
-    ) {
-      return { root: prebuilt, members: (await readdir(prebuilt)).sort(), executables };
+    const releaseBase = join(repoRoot, "packages/desktop/mock-cdn/releases", version);
+    const prebuiltCandidates = [
+      join(releaseBase, buildRemoteLanguageServerSourceRelativePath(platformArch)),
+      join(
+        releaseBase,
+        buildRemoteAgentOfficialPluginSourceRelativePath(params),
+        "language-servers",
+      ),
+    ];
+    for (const prebuilt of prebuiltCandidates) {
+      const executables = await availablePrograms(prebuilt, platformArch);
+      if (
+        executables.length === nativePrograms.length &&
+        (await Promise.all(portableFiles.map((file) => isFile(prebuilt, file)))).every(Boolean)
+      ) {
+        return { root: prebuilt, members: (await readdir(prebuilt)).sort(), executables };
+      }
     }
   }
 

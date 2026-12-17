@@ -54,6 +54,7 @@ export interface RemoteAssetComponentMeta {
   id: string;
   version?: string;
   sha256?: string;
+  appVersion?: string;
   pendingRefreshAppVersion?: string;
   platformArch: string;
 }
@@ -68,6 +69,7 @@ export async function checkRemoteAssetComponentIdentity(
     componentId: string;
     platformArch: string;
     expectedIdentity: RemoteAssetComponentIdentity;
+    previousRemoteAppVersion?: string;
   },
 ): Promise<RemoteAssetComponentIdentityDecision> {
   const remoteMeta = await readRemoteAssetComponentMeta(backend, options.componentId);
@@ -89,6 +91,12 @@ export async function checkRemoteAssetComponentIdentity(
       reason: `remote platform mismatch remote=${remoteMeta.platformArch} expected=${options.platformArch}`,
     };
   }
+  if (remoteMeta.pendingRefreshAppVersion) {
+    return {
+      shouldDeploy: true,
+      reason: `remote component refresh pending appVersion=${remoteMeta.pendingRefreshAppVersion}`,
+    };
+  }
   if (!remoteMeta.sha256) {
     // 旧 live marker 只记录 version，无法证明运行目录来自当前 manifest 制品。
     // 首次读取旧 marker 时必须重新部署并写入 SHA，不能继续按语义版本跳过。
@@ -103,6 +111,17 @@ export async function checkRemoteAssetComponentIdentity(
     return {
       shouldDeploy: true,
       reason: `remote SHA mismatch remote=${remoteMeta.sha256} expected=${options.expectedIdentity.sha256}`,
+    };
+  }
+  if (
+    options.previousRemoteAppVersion !== undefined &&
+    remoteMeta.appVersion !== options.previousRemoteAppVersion
+  ) {
+    // 仅当 marker 未记录上一版服务端 appVersion（如来自不写 appVersion 的历史版本）时才补刷一次，
+    // 确认血统后跨版本升级若 SHA 未变即可安全复用。
+    return {
+      shouldDeploy: true,
+      reason: `remote component appVersion lineage unverified marker=${remoteMeta.appVersion ?? "<legacy>"} previousServer=${options.previousRemoteAppVersion}`,
     };
   }
 
@@ -121,6 +140,7 @@ export async function readRemoteAssetComponentMeta(
       typeof parsed.platformArch !== "string" ||
       (parsed.version !== undefined && typeof parsed.version !== "string") ||
       (parsed.sha256 !== undefined && typeof parsed.sha256 !== "string") ||
+      (parsed.appVersion !== undefined && typeof parsed.appVersion !== "string") ||
       (parsed.pendingRefreshAppVersion !== undefined &&
         typeof parsed.pendingRefreshAppVersion !== "string")
     ) {
@@ -130,6 +150,7 @@ export async function readRemoteAssetComponentMeta(
       id: parsed.id,
       ...(parsed.version ? { version: parsed.version } : {}),
       ...(parsed.sha256 ? { sha256: parsed.sha256 } : {}),
+      ...(parsed.appVersion ? { appVersion: parsed.appVersion } : {}),
       ...(parsed.pendingRefreshAppVersion
         ? { pendingRefreshAppVersion: parsed.pendingRefreshAppVersion }
         : {}),
@@ -148,12 +169,19 @@ export async function writeRemoteAssetComponentMeta(
   if (meta.version === "unknown" && !meta.sha256) {
     return;
   }
+  const normalizedMeta: RemoteAssetComponentMeta =
+    !meta.pendingRefreshAppVersion && (meta.sha256 || meta.version)
+      ? {
+          ...meta,
+          appVersion: meta.appVersion ?? LCODE_VERSION,
+        }
+      : meta;
   const stream = await backend.exec(
     [
       `mkdir -p ${quotePosixPathArg(REMOTE_ASSET_COMPONENT_META_DIR)}`,
       buildWriteLiteralFileCommand(
-        buildRemoteAssetComponentMetaPath(meta.id),
-        `${JSON.stringify(meta)}\n`,
+        buildRemoteAssetComponentMetaPath(normalizedMeta.id),
+        `${JSON.stringify(normalizedMeta)}\n`,
       ),
     ].join(" && "),
   );

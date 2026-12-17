@@ -23,12 +23,17 @@ import {
   isWslBackend,
 } from "@lcode/server/remote/lcodeAgentWrapperDeploy.js";
 import {
+  buildRemoteAgentBuiltinPluginRequiredPaths,
   buildRemoteAgentOfficialPluginDir,
   buildRemoteAgentOfficialPluginRequiredPaths,
   buildRemoteAgentOfficialPluginSourceRelativePath,
+  REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS,
   REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS,
+  REMOTE_LANGUAGE_SERVER_COMPONENT_ID,
   REMOTE_LANGUAGE_SERVER_PROGRAMS,
+  REMOTE_LANGUAGE_SERVER_SUBDIR_NAME,
 } from "@lcode/server/remote/lcodeAgentOfficialPluginAssets.js";
+import { deployRemoteLanguageServersIfPresent } from "./lcodeLanguageServerDeploy.js";
 import { repairLegacyRemoteOfficialPluginDirectoryPermissions } from "@lcode/server/remote/lcodeAgentOfficialPluginPermissionRepair.js";
 import {
   checkRemoteAssetComponentIdentity,
@@ -39,6 +44,7 @@ import {
   checkRemoteBundleCapabilities,
   PROJECT_NATIVE_AGENT_MARKERS,
 } from "./remoteBundleCapabilityCheck.js";
+import { findMissingRemotePaths } from "./remoteBatchPathCheck.js";
 
 const REMOTE_AGENT_RUNTIME_BASE = `${REMOTE_BASE}/agents`;
 
@@ -46,6 +52,7 @@ export interface DeployLCodeAgentRuntimeOptions extends RemoteAssetDeployOptions
   platformArch: string;
   installer: RemoteAssetInstaller;
   selectedResourcePackageIds?: RemoteResourcePackageId[];
+  previousRemoteAppVersion?: string;
   force?: boolean;
 }
 
@@ -59,16 +66,22 @@ function isSelectedLCodeAgentComponent(
   );
 }
 
+function deployActionLabel(installer: RemoteAssetInstaller): string {
+  return installer.mode === "remote-download" ? "download required" : "upload required";
+}
+
 async function shouldSkipLCodeAgentDeploy(params: {
   backend: IRemoteBackend;
+  remoteProviderDir: string;
   remoteBinaryPath: string;
   remoteBundlePath: string;
   runtimeResourceDir: string;
   expectedArtifactSha256: string | null;
+  hasSplitLanguageServers: boolean;
   componentId: string;
   platformArch: string;
+  previousRemoteAppVersion?: string;
   force: boolean;
-  missingOfficialPluginAssetPaths: string[];
   installer: RemoteAssetInstaller;
   loggers: DeployLoggers;
 }): Promise<boolean> {
@@ -78,7 +91,7 @@ async function shouldSkipLCodeAgentDeploy(params: {
 
   if (!params.expectedArtifactSha256) {
     params.loggers.logWarn(
-      `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=manifest SHA unavailable`,
+      `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=manifest SHA unavailable`,
     );
     return false;
   }
@@ -87,17 +100,46 @@ async function shouldSkipLCodeAgentDeploy(params: {
     componentId: params.componentId,
     platformArch: params.platformArch,
     expectedIdentity: { sha256: params.expectedArtifactSha256 },
+    previousRemoteAppVersion: params.previousRemoteAppVersion,
   });
   if (identityDecision.shouldDeploy) {
     params.loggers.logWarn(
-      `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=${identityDecision.reason}`,
+      `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=${identityDecision.reason}`,
     );
     return false;
   }
 
-  if (!(await params.backend.exists(params.remoteBinaryPath))) {
+  const requiredPluginPaths = params.hasSplitLanguageServers
+    ? buildRemoteAgentBuiltinPluginRequiredPaths(params.remoteProviderDir)
+    : [
+        ...buildRemoteAgentOfficialPluginRequiredPaths(params.remoteProviderDir),
+        ...REMOTE_LANGUAGE_SERVER_PROGRAMS.map(
+          (file) =>
+            `${buildRemoteAgentOfficialPluginDir(params.remoteProviderDir)}/language-servers/${file}`,
+        ),
+      ];
+  // 根因：原先在身份比对前无条件发起 85+ 次串行 backend.exists，每次连接与升级均额外停顿约 10 秒。
+  // 修复依据：仅在 SHA 命中后执行单次批量 POSIX 文件存在性探测，合并校验 wrapper、bundle 与插件必需文件。
+  const missingPaths = await findMissingRemotePaths(params.backend, [
+    params.remoteBinaryPath,
+    params.remoteBundlePath,
+    ...requiredPluginPaths,
+  ]);
+  if (missingPaths.includes(params.remoteBinaryPath)) {
     params.loggers.logWarn(
-      `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=remote wrapper missing path=${params.remoteBinaryPath}`,
+      `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=remote wrapper missing path=${params.remoteBinaryPath}`,
+    );
+    return false;
+  }
+  if (missingPaths.includes(params.remoteBundlePath)) {
+    params.loggers.logWarn(
+      `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=remote bundle missing path=${params.remoteBundlePath}`,
+    );
+    return false;
+  }
+  if (missingPaths.length > 0) {
+    params.loggers.logWarn(
+      `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=official plugin assets missing paths=${missingPaths.join(",")}`,
     );
     return false;
   }
@@ -107,28 +149,15 @@ async function shouldSkipLCodeAgentDeploy(params: {
       const remoteWrapper = await params.backend.readFile(params.remoteBinaryPath);
       if (!isRemoteAgentBundleWrapperCurrent(remoteWrapper, params.runtimeResourceDir)) {
         params.loggers.logWarn(
-          `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=wsl wrapper stale path=${params.remoteBinaryPath}`,
+          `[remote-assets] ${deployActionLabel(params.installer)}: component=${params.componentId} reason=wsl wrapper stale path=${params.remoteBinaryPath}`,
         );
         return false;
       }
-    } catch {
+    } catch (_err) {
+      // 读取 WSL wrapper 失败时触发重部署恢复，不跳过。
+      void _err;
       return false;
     }
-  }
-
-  // wrapper 在、但 lcode.cjs 缺失（被清理 / 旧原生二进制部署残留）时也要重新部署。
-  if (!(await params.backend.exists(params.remoteBundlePath))) {
-    params.loggers.logWarn(
-      `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=remote bundle missing path=${params.remoteBundlePath}`,
-    );
-    return false;
-  }
-
-  if (params.missingOfficialPluginAssetPaths.length > 0) {
-    params.loggers.logWarn(
-      `[remote-assets] ${params.installer.mode === "remote-download" ? "download required" : "upload required"}: component=${params.componentId} reason=official plugin assets missing paths=${params.missingOfficialPluginAssetPaths.join(",")}`,
-    );
-    return false;
   }
 
   const capabilities = await checkRemoteBundleCapabilities(
@@ -147,30 +176,11 @@ async function shouldSkipLCodeAgentDeploy(params: {
   return true;
 }
 
-async function findMissingRemoteOfficialPluginAssetPaths(
-  backend: IRemoteBackend,
-  remoteProviderDir: string,
-): Promise<string[]> {
-  const missingPaths: string[] = [];
-  const required = buildRemoteAgentOfficialPluginRequiredPaths(remoteProviderDir);
-  const packagesDir = buildRemoteAgentOfficialPluginDir(remoteProviderDir);
-  // 根因：生产态跳过部署检查未核验 4 个原生 LSP 可执行文件，远端缺失原生二进制时会误跳过重部署。
-  // 修复依据：与开发态一致，将 REMOTE_LANGUAGE_SERVER_PROGRAMS 纳入远端必需路径核验。
-  for (const file of REMOTE_LANGUAGE_SERVER_PROGRAMS) {
-    required.push(`${packagesDir}/language-servers/${file}`);
-  }
-  for (const remotePath of required) {
-    if (!(await backend.exists(remotePath))) {
-      missingPaths.push(remotePath);
-    }
-  }
-  return missingPaths;
-}
-
 /**
  * 部署 LCode Agent runtime 到远程机器。
  *
- * 生产态只用 manifest SHA 判断制品是否变化；语义版本不参与跳过决策。
+ * 生产态按 manifest SHA 判断 `glm` 与独立 `language-servers` 组件是否变化；
+ * 常规升级若仅更新 `lcode.cjs` 而不改动语言服务器，直接按 SHA 复用远端 140MB+ 语言服务器目录。
  */
 export async function deployLCodeAgentRuntime(
   backend: IRemoteBackend,
@@ -186,8 +196,6 @@ export async function deployLCodeAgentRuntime(
     return;
   }
 
-  // binaryName 指 wrapper 可执行文件名（如 lcode-agent / lcode-agent.exe）——
-  // 一个调用远端 node 执行 lcode.cjs 的壳脚本。
   const binaryName = runtime.resolveEntrySegments(env.platform).at(-1);
   if (!binaryName) {
     loggers.logWarn(`[lcode-agent-deploy] ${provider}: 无法解析 agent 入口名称，跳过部署`);
@@ -199,10 +207,6 @@ export async function deployLCodeAgentRuntime(
   const remoteBinaryPath = `${remoteProviderDir}/${binaryName}`;
   const remoteBundlePath = `${remoteProviderDir}/${REMOTE_AGENT_BUNDLE_NAME}`;
   const remoteOfficialPluginDir = buildRemoteAgentOfficialPluginDir(remoteProviderDir);
-  const missingOfficialPluginAssetPaths = await findMissingRemoteOfficialPluginAssetPaths(
-    backend,
-    remoteProviderDir,
-  );
 
   if (
     await deployDevelopmentLCodeAgentRuntime(
@@ -223,102 +227,116 @@ export async function deployLCodeAgentRuntime(
   }
 
   let expectedArtifactSha256: string | null = null;
+  let expectedLanguageServersSha256: string | null = null;
   try {
-    expectedArtifactSha256 =
-      (await options.installer.resolveComponentSha256?.(componentId)) ?? null;
+    [expectedArtifactSha256, expectedLanguageServersSha256] = await Promise.all([
+      options.installer.resolveComponentSha256?.(componentId).then((value) => value ?? null) ??
+        Promise.resolve(null),
+      options.installer
+        .resolveComponentSha256?.(REMOTE_LANGUAGE_SERVER_COMPONENT_ID)
+        .then((value) => value ?? null) ?? Promise.resolve(null),
+    ]);
   } catch (error) {
     loggers.logWarn(
       `[lcode-agent-deploy] ${provider}: 读取 manifest SHA 失败，将重新部署: ${String(error)}`,
     );
   }
+  const hasSplitLanguageServers = Boolean(expectedLanguageServersSha256);
+  const explicitForce = Boolean(options.force);
 
-  if (
-    await shouldSkipLCodeAgentDeploy({
-      backend,
-      remoteBinaryPath,
-      remoteBundlePath,
-      runtimeResourceDir: runtime.bundledResourceDir,
-      expectedArtifactSha256,
-      componentId,
-      platformArch: options.platformArch,
-      force: Boolean(options.force),
-      missingOfficialPluginAssetPaths,
-      installer: options.installer,
-      loggers,
-    })
-  ) {
-    return;
-  }
-
-  loggers.log(`[lcode-agent-deploy] ${provider}: 开始部署 v${runtime.version}...`);
-  // 缺少远端 plugin 只表示安装不完整，不等于 App 版本变化。
-  // 同 App 版本修复 plugin 时应复用已校验的组件 cache；只有强制部署边界才重新下载制品。
-  const forceRefreshRuntimeAsset = Boolean(options.force);
-  const permissionRepairSucceeded = await repairLegacyRemoteOfficialPluginDirectoryPermissions({
+  const skippedGlm = await shouldSkipLCodeAgentDeploy({
     backend,
-    loggers,
-    remoteOfficialPluginDir,
-  });
-  const installBundle = () =>
-    options.installer.installFile({
-      componentId,
-      sourceRelativePath: `${runtime.bundledResourceDir}/${options.platformArch}/${REMOTE_AGENT_BUNDLE_NAME}`,
-      remotePath: remoteBundlePath,
-      executable: false,
-      forceRefresh: forceRefreshRuntimeAsset,
-    });
-  const installOfficialPluginPackages = () =>
-    options.installer.installDirectory({
-      componentId,
-      sourceRelativePath: buildRemoteAgentOfficialPluginSourceRelativePath({
-        runtimeResourceDir: runtime.bundledResourceDir,
-        platformArch: options.platformArch,
-      }),
-      remoteDir: remoteOfficialPluginDir,
-      requiredRelativePaths: [...REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS],
-      executableRelativePaths: REMOTE_LANGUAGE_SERVER_PROGRAMS.map(
-        (file) => `language-servers/${file}`,
-      ),
-      forceRefresh: forceRefreshRuntimeAsset,
-    });
-
-  if (permissionRepairSucceeded) {
-    // 1) 正常路径保持原部署顺序，避免改变健康 SSH / Docker / WSL 的时序语义。
-    await installBundle();
-    // 2) 安装随 agent bundle 发布的官方插件源资源，供远端 agent bootstrap seed builtin plugin。
-    await installOfficialPluginPackages();
-  } else {
-    // 1) chmod 失败时先验证 packages 可替换，避免 bundle 已更新但旧 packages 删除失败。
-    await installOfficialPluginPackages();
-    // 2) packages 替换成功后再安装编译产物 lcode.cjs（跨平台同一份，glm 组件里就是它）。
-    await installBundle();
-  }
-  await assertRemoteBundleCapabilities(
-    backend,
-    `${REMOTE_BASE}/node`,
+    remoteProviderDir,
+    remoteBinaryPath,
     remoteBundlePath,
-    PROJECT_NATIVE_AGENT_MARKERS,
-  );
-  // 3) 写入 wrapper（即 resolver 期望的 lcode-agent），用远端已部署的 node 执行 lcode.cjs。
-  await deployRemoteAgentWrapper({
-    backend,
-    content: buildRemoteAgentBundleWrapper(runtime.bundledResourceDir),
-    remoteWrapperPath: remoteBinaryPath,
+    runtimeResourceDir: runtime.bundledResourceDir,
+    expectedArtifactSha256,
+    hasSplitLanguageServers,
+    componentId,
+    platformArch: options.platformArch,
+    previousRemoteAppVersion: options.previousRemoteAppVersion,
+    force: explicitForce,
+    installer: options.installer,
+    loggers,
   });
 
-  const versionStream = await backend.exec(
-    buildWriteLiteralFileCommand(remoteVersionFile, runtime.version),
-  );
-  await waitForClose(versionStream);
-  if (expectedArtifactSha256) {
-    // GLM 的语义版本可能不变但制品内容已更新，必须把 manifest SHA
-    // 写入远端 live marker，下一次连接才能按真实制品身份决定是否重部署。
-    await writeRemoteAssetComponentMeta(backend, {
-      id: componentId,
-      version: runtime.version,
-      sha256: expectedArtifactSha256,
-      platformArch: options.platformArch,
+  if (!skippedGlm) {
+    loggers.log(`[lcode-agent-deploy] ${provider}: 开始部署 v${runtime.version}...`);
+    const permissionRepairSucceeded = await repairLegacyRemoteOfficialPluginDirectoryPermissions({
+      backend,
+      loggers,
+      remoteOfficialPluginDir,
     });
+    const installBundle = () =>
+      options.installer.installFile({
+        componentId,
+        sourceRelativePath: `${runtime.bundledResourceDir}/${options.platformArch}/${REMOTE_AGENT_BUNDLE_NAME}`,
+        remotePath: remoteBundlePath,
+        executable: false,
+        forceRefresh: explicitForce,
+      });
+    const installOfficialPluginPackages = () =>
+      options.installer.installDirectory({
+        componentId,
+        sourceRelativePath: buildRemoteAgentOfficialPluginSourceRelativePath({
+          runtimeResourceDir: runtime.bundledResourceDir,
+          platformArch: options.platformArch,
+        }),
+        remoteDir: remoteOfficialPluginDir,
+        requiredRelativePaths: hasSplitLanguageServers
+          ? [...REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS]
+          : [...REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS],
+        ...(hasSplitLanguageServers
+          ? { preserveExistingSubdirs: [REMOTE_LANGUAGE_SERVER_SUBDIR_NAME] }
+          : {
+              executableRelativePaths: REMOTE_LANGUAGE_SERVER_PROGRAMS.map(
+                (file) => `language-servers/${file}`,
+              ),
+            }),
+        forceRefresh: explicitForce,
+      });
+
+    if (permissionRepairSucceeded) {
+      await installBundle();
+      await installOfficialPluginPackages();
+    } else {
+      await installOfficialPluginPackages();
+      await installBundle();
+    }
+    await assertRemoteBundleCapabilities(
+      backend,
+      `${REMOTE_BASE}/node`,
+      remoteBundlePath,
+      PROJECT_NATIVE_AGENT_MARKERS,
+    );
+    await deployRemoteAgentWrapper({
+      backend,
+      content: buildRemoteAgentBundleWrapper(runtime.bundledResourceDir),
+      remoteWrapperPath: remoteBinaryPath,
+    });
+
+    const versionStream = await backend.exec(
+      buildWriteLiteralFileCommand(remoteVersionFile, runtime.version),
+    );
+    await waitForClose(versionStream);
+    if (expectedArtifactSha256) {
+      await writeRemoteAssetComponentMeta(backend, {
+        id: componentId,
+        version: runtime.version,
+        sha256: expectedArtifactSha256,
+        platformArch: options.platformArch,
+      });
+    }
+    loggers.log(`[lcode-agent-deploy] ${provider}: 部署完成 v${runtime.version}`);
   }
-  loggers.log(`[lcode-agent-deploy] ${provider}: 部署完成 v${runtime.version}`);
+
+  await deployRemoteLanguageServersIfPresent({
+    backend,
+    remoteProviderDir,
+    platformArch: options.platformArch,
+    expectedSha256: expectedLanguageServersSha256,
+    force: explicitForce,
+    installer: options.installer,
+    loggers,
+  });
 }

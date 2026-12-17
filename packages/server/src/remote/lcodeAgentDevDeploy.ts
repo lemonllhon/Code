@@ -44,6 +44,7 @@ import {
   type DevelopmentLanguageServers,
   resolveDevelopmentLanguageServers,
 } from "./lcodeAgentDevLanguageServers.js";
+import { findMissingRemotePaths } from "./remoteBatchPathCheck.js";
 
 const DEV_AGENT_BUNDLE_RELATIVE_PATH = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
 const DEV_AGENT_BUNDLE_ENV = "LCODE_REMOTE_DEV_AGENT_BUNDLE";
@@ -194,20 +195,15 @@ async function findMissingRemoteOfficialPluginAssetPaths(params: {
   remoteProviderDir: string;
   executables: string[];
 }): Promise<string[]> {
-  const missingPaths: string[] = [];
   const required = buildRemoteAgentOfficialPluginRequiredPaths(params.remoteProviderDir);
   const packages = buildRemoteAgentOfficialPluginDir(params.remoteProviderDir);
   for (const file of params.executables) required.push(`${packages}/language-servers/${file}`);
-  for (const remotePath of required) {
-    if (!(await params.backend.exists(remotePath))) {
-      missingPaths.push(remotePath);
-    }
-  }
-  return missingPaths;
+  return findMissingRemotePaths(params.backend, required);
 }
 
 async function shouldSkipDevelopmentLCodeAgentDeploy(params: {
   backend: IRemoteBackend;
+  remoteProviderDir: string;
   remoteVersionFile: string;
   remoteDevVersionFile: string;
   remoteBinaryPath: string;
@@ -215,8 +211,8 @@ async function shouldSkipDevelopmentLCodeAgentDeploy(params: {
   runtimeResourceDir: string;
   runtimeVersion: string;
   devVersion: string;
+  executables: string[];
   force: boolean;
-  missingOfficialPluginAssetPaths: string[];
   loggers: DeployLoggers;
 }): Promise<boolean> {
   if (params.force) {
@@ -255,7 +251,12 @@ async function shouldSkipDevelopmentLCodeAgentDeploy(params: {
     return false;
   }
 
-  if (params.missingOfficialPluginAssetPaths.length > 0) {
+  const missingOfficialPluginAssetPaths = await findMissingRemoteOfficialPluginAssetPaths({
+    backend: params.backend,
+    remoteProviderDir: params.remoteProviderDir,
+    executables: params.executables,
+  });
+  if (missingOfficialPluginAssetPaths.length > 0) {
     return false;
   }
 
@@ -364,15 +365,10 @@ export async function deployDevelopmentLCodeAgentRuntime(
     developmentBundle.localBundlePath,
     files,
   );
-  const missingOfficialPluginAssetPaths = await findMissingRemoteOfficialPluginAssetPaths({
-    backend,
-    remoteProviderDir: params.remoteProviderDir,
-    executables: servers.executables,
-  });
-
   if (
     await shouldSkipDevelopmentLCodeAgentDeploy({
       backend,
+      remoteProviderDir: params.remoteProviderDir,
       remoteVersionFile: params.remoteVersionFile,
       remoteDevVersionFile,
       remoteBinaryPath: params.remoteBinaryPath,
@@ -380,8 +376,8 @@ export async function deployDevelopmentLCodeAgentRuntime(
       runtimeResourceDir: params.runtimeResourceDir,
       runtimeVersion: params.runtimeVersion,
       devVersion,
+      executables: servers.executables,
       force: params.force,
-      missingOfficialPluginAssetPaths,
       loggers,
     })
   ) {

@@ -1,6 +1,8 @@
 import { posix } from "node:path";
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME = "packages";
+export const REMOTE_LANGUAGE_SERVER_COMPONENT_ID = "language-servers";
+export const REMOTE_LANGUAGE_SERVER_SUBDIR_NAME = "language-servers";
 
 export const REMOTE_LANGUAGE_SERVER_PROGRAMS = [
   "phpantom/phpantom_lsp",
@@ -8,6 +10,30 @@ export const REMOTE_LANGUAGE_SERVER_PROGRAMS = [
   "gopls/gopls",
   "clangd/bin/clangd",
 ];
+
+export const REMOTE_LANGUAGE_SERVER_PORTABLE_REQUIRED_RELATIVE_PATHS = [
+  "typescript-language-server/lib/cli.mjs",
+  "typescript/lib/tsserver.js",
+  "basedpyright/langserver.index.js",
+  "manifest.json",
+  "vue/lib/server.cjs",
+  "vue/types/props-fallback.d.ts",
+  "vue/types/template-helpers.d.ts",
+  "vue/types/vue-3.4-shims.d.ts",
+  "yaml/lib/server.cjs",
+  "yaml/LICENSES.txt",
+  "xml/lib/server.cjs",
+  "xml/LICENSES.txt",
+  ...["json", "css", "toml", "tailwind", "markdown", "bash"].flatMap((id) => [
+    id + "/lib/server.cjs",
+    id + "/LICENSES.txt",
+  ]),
+] as const;
+
+export const REMOTE_LANGUAGE_SERVER_REQUIRED_RELATIVE_PATHS = [
+  ...REMOTE_LANGUAGE_SERVER_PORTABLE_REQUIRED_RELATIVE_PATHS,
+  ...REMOTE_LANGUAGE_SERVER_PROGRAMS,
+] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
   "plugin-creator-plugin",
@@ -39,24 +65,7 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
   "templates",
 ] as const;
 
-export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
-  // 远端 Agent 的 packages 目录随制品整体替换，缺失任一入口须重新部署。
-  "language-servers/typescript-language-server/lib/cli.mjs",
-  "language-servers/typescript/lib/tsserver.js",
-  "language-servers/basedpyright/langserver.index.js",
-  "language-servers/manifest.json",
-  "language-servers/vue/lib/server.cjs",
-  "language-servers/vue/types/props-fallback.d.ts",
-  "language-servers/vue/types/template-helpers.d.ts",
-  "language-servers/vue/types/vue-3.4-shims.d.ts",
-  "language-servers/yaml/lib/server.cjs",
-  "language-servers/yaml/LICENSES.txt",
-  "language-servers/xml/lib/server.cjs",
-  "language-servers/xml/LICENSES.txt",
-  ...["json", "css", "toml", "tailwind", "markdown", "bash"].flatMap((id) => [
-    "language-servers/" + id + "/lib/server.cjs",
-    "language-servers/" + id + "/LICENSES.txt",
-  ]),
+export const REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   "plugin-creator-plugin/README.md",
   "plugin-creator-plugin/NOTICE.md",
   "plugin-creator-plugin/LICENSE",
@@ -138,8 +147,27 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   "lemon-workflow-plugin/skills/dynamic-workflows/patterns.md",
 ] as const;
 
+export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
+  // 兼容合并清单：开发态与历史单包 GLM manifest 继续校验 packages/ 下的完整成员。
+  ...REMOTE_LANGUAGE_SERVER_PORTABLE_REQUIRED_RELATIVE_PATHS.map(
+    (relativePath) => `${REMOTE_LANGUAGE_SERVER_SUBDIR_NAME}/${relativePath}`,
+  ),
+  ...REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS,
+] as const;
+
 export function buildRemoteAgentOfficialPluginDir(remoteProviderDir: string): string {
   return posix.join(remoteProviderDir, REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME);
+}
+
+export function buildRemoteLanguageServerDir(remoteProviderDir: string): string {
+  return posix.join(
+    buildRemoteAgentOfficialPluginDir(remoteProviderDir),
+    REMOTE_LANGUAGE_SERVER_SUBDIR_NAME,
+  );
+}
+
+export function buildRemoteLanguageServerSourceRelativePath(platformArch: string): string {
+  return posix.join(REMOTE_LANGUAGE_SERVER_COMPONENT_ID, platformArch);
 }
 
 export function buildRemoteAgentOfficialPluginSourceRelativePath(params: {
@@ -150,6 +178,20 @@ export function buildRemoteAgentOfficialPluginSourceRelativePath(params: {
     params.runtimeResourceDir,
     params.platformArch,
     REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME,
+  );
+}
+
+export function buildRemoteAgentBuiltinPluginRequiredPaths(remoteProviderDir: string): string[] {
+  const remoteOfficialPluginDir = buildRemoteAgentOfficialPluginDir(remoteProviderDir);
+  return REMOTE_AGENT_BUILTIN_PLUGIN_REQUIRED_RELATIVE_PATHS.map((relativePath) =>
+    posix.join(remoteOfficialPluginDir, relativePath),
+  );
+}
+
+export function buildRemoteLanguageServerRequiredPaths(remoteProviderDir: string): string[] {
+  const remoteLanguageServerDir = buildRemoteLanguageServerDir(remoteProviderDir);
+  return REMOTE_LANGUAGE_SERVER_REQUIRED_RELATIVE_PATHS.map((relativePath) =>
+    posix.join(remoteLanguageServerDir, relativePath),
   );
 }
 
