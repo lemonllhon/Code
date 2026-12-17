@@ -1,7 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, rm, stat } from "node:fs/promises";
 import { posix, resolve } from "node:path";
+import { computeFileSha512Base64, downloadFullWithConcurrency } from "./parallelRangeDownloader.js";
 
 interface UpdateArtifactManifestFile {
   url?: string | null;
@@ -30,12 +29,13 @@ interface UpdateArtifactResponse {
   ok: boolean;
   status: number;
   statusText: string;
+  headers?: { get(name: string): string | null };
   body: AsyncIterable<Uint8Array> | null;
 }
 
 export type UpdateArtifactFetch = (
   url: string,
-  options: { signal?: AbortSignal },
+  options: { signal?: AbortSignal; headers?: Record<string, string> },
 ) => Promise<UpdateArtifactResponse>;
 
 export function resolveUpdateInstallExtensions(
@@ -140,23 +140,13 @@ export function selectVerifiedUpdateArtifact(
   };
 }
 
-async function calculateFileSha512(path: string): Promise<string> {
-  const hash = createHash("sha512");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("base64");
-}
-
-async function isVerifiedCachedFile(
+export async function isVerifiedCachedUpdateArtifact(
   path: string,
   artifact: VerifiedUpdateArtifact,
 ): Promise<boolean> {
   const file = await stat(path).catch(() => null);
   if (!file?.isFile() || file.size !== artifact.size) return false;
-  return (await calculateFileSha512(path)) === artifact.sha512;
-}
-
-function throwIfCancelled(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new Error("cancelled");
+  return (await computeFileSha512Base64(path)) === artifact.sha512;
 }
 
 export async function downloadVerifiedUpdateArtifact(options: {
@@ -164,66 +154,31 @@ export async function downloadVerifiedUpdateArtifact(options: {
   directory: string;
   fetcher: UpdateArtifactFetch;
   signal?: AbortSignal;
+  concurrency?: number;
+  chunkBytes?: number;
+  minParallelBytes?: number;
   onProgress?: (transferredBytes: number, totalBytes: number) => void;
 }): Promise<string> {
-  const { artifact, fetcher, signal, onProgress } = options;
+  const { artifact, fetcher, signal, concurrency, chunkBytes, minParallelBytes, onProgress } =
+    options;
   await mkdir(options.directory, { recursive: true });
   const destination = resolve(options.directory, artifact.fileName);
-  if (await isVerifiedCachedFile(destination, artifact)) {
+  if (await isVerifiedCachedUpdateArtifact(destination, artifact)) {
     onProgress?.(artifact.size, artifact.size);
     return destination;
   }
   await rm(destination, { force: true });
 
-  throwIfCancelled(signal);
-  const response = await fetcher(artifact.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(
-      `Update artifact download failed: HTTP ${response.status} ${response.statusText}`.trim(),
-    );
-  }
-
-  const temporary = `${destination}.partial-${process.pid}-${randomUUID()}`;
-  const handle = await open(temporary, "wx");
-  const hash = createHash("sha512");
-  let transferredBytes = 0;
-  try {
-    try {
-      for await (const value of response.body) {
-        throwIfCancelled(signal);
-        const chunk = Buffer.from(value);
-        if (transferredBytes + chunk.length > artifact.size) {
-          // 功能原因：manifest 已给出最终字节数时立即限制写入，避免异常响应持续占满更新缓存。
-          throw new Error(
-            `Update artifact size mismatch: expected ${artifact.size}, received more bytes`,
-          );
-        }
-        hash.update(chunk);
-        let offset = 0;
-        while (offset < chunk.length) {
-          const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset, null);
-          if (bytesWritten <= 0) throw new Error("Update artifact write made no progress");
-          offset += bytesWritten;
-        }
-        transferredBytes += chunk.length;
-        onProgress?.(transferredBytes, artifact.size);
-      }
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    throwIfCancelled(signal);
-    if (transferredBytes !== artifact.size) {
-      throw new Error(
-        `Update artifact size mismatch: expected ${artifact.size}, received ${transferredBytes}`,
-      );
-    }
-    if (hash.digest("base64") !== artifact.sha512) {
-      throw new Error("Update artifact SHA-512 checksum mismatch");
-    }
-    await rename(temporary, destination);
-    return destination;
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  return downloadFullWithConcurrency({
+    url: artifact.url,
+    destinationPath: destination,
+    expectedSize: artifact.size,
+    expectedSha512: artifact.sha512,
+    fetcher,
+    signal,
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(chunkBytes !== undefined ? { chunkBytes } : {}),
+    ...(minParallelBytes !== undefined ? { minParallelBytes } : {}),
+    onProgress: onProgress ? (p) => onProgress(p.transferred, p.total) : undefined,
+  });
 }

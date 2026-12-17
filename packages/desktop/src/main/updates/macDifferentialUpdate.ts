@@ -1,14 +1,19 @@
-import { createReadStream } from "node:fs";
-import { lstat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import {
-  computeOperations,
-  OperationKind,
-} from "electron-updater/out/differentialDownloader/downloadPlanBuilder.js";
+import { computeOperations } from "electron-updater/out/differentialDownloader/downloadPlanBuilder.js";
 import semver from "semver";
 import { logger } from "../telemetry/logger.js";
+import {
+  computeFileSha512Base64,
+  downloadDifferentialWithConcurrency,
+  RangeDownloadProtocolError,
+} from "./parallelRangeDownloader.js";
+import {
+  buildOptimizedDifferentialSchedule,
+  type OptimizedDifferentialSchedule,
+} from "./parallelRangePlan.js";
 import {
   downloadVerifiedUpdateArtifact,
   type UpdateArtifactFetch,
@@ -70,35 +75,10 @@ async function readBlockMap(
   return map;
 }
 
-async function* readRange(
-  operation: ReturnType<typeof computeOperations>[number],
-  { artifact, fetcher, signal }: MacDownloadOptions,
-): AsyncGenerator<Uint8Array> {
-  const { start, end } = operation;
-  const range = `${start}-${end - 1}`;
-  const response = await fetcher(artifact.url, {
-    signal,
-    headers: { Range: `bytes=${range}` },
-  });
-  if (
-    response.status !== 206 ||
-    response.headers.get("Content-Range") !== `bytes ${range}/${artifact.size}` ||
-    !response.body
-  ) {
-    await response.body?.cancel();
-    throw new MacDifferentialDownloadError(`invalid Range response (HTTP ${response.status})`);
-  }
-  let remaining = end - start;
-  for await (const chunk of response.body) {
-    remaining -= chunk.length;
-    if (remaining < 0) throw new MacDifferentialDownloadError("Range body exceeds declared length");
-    yield chunk;
-  }
-  if (remaining !== 0) throw new MacDifferentialDownloadError("Range body is incomplete");
-}
-
-async function getDifferentialBody(options: MacDownloadOptions) {
-  const { artifact, directory, installedVersion, targetVersion, signal, onProgress } = options;
+async function prepareDifferentialPlan(
+  options: MacDownloadOptions,
+): Promise<{ oldPath: string; schedule: OptimizedDifferentialSchedule } | string> {
+  const { artifact, directory, installedVersion, targetVersion } = options;
   if (!artifact.hasExternalBlockMap) return "target manifest has no DMG blockmap";
   if (!semver.valid(installedVersion)) return "invalid installed version";
   const prefix = `LCode-${targetVersion}-mac-`;
@@ -125,86 +105,100 @@ async function getDifferentialBody(options: MacDownloadOptions) {
   const oldMap = await readBlockMap(oldMapUrl, base.size, "installed", options);
   const newMap = await readBlockMap(targetUrl, artifact.size, "target", options);
   const plan = computeOperations(oldMap, newMap, logger);
-  const downloads = plan.filter(({ kind }) => kind === OperationKind.DOWNLOAD);
-  const downloadBytes = downloads.reduce((bytes, { start, end }) => bytes + end - start, 0);
+  const schedule = buildOptimizedDifferentialSchedule(plan);
   // 避免因压缩块变化太多而增加大量往返请求，直接走同一版本的完整包。
-  const planSummary = `ranges=${downloads.length} downloadBytes=${downloadBytes} dmgBytes=${artifact.size}`;
-  if (downloads.length > MAX_RANGE_REQUESTS || downloadBytes >= artifact.size * 0.85) {
+  const planSummary = `ranges=${schedule.downloadTasks.length} rawRanges=${schedule.rawDownloadRangeCount} downloadBytes=${schedule.totalDownloadBytes} dmgBytes=${artifact.size}`;
+  if (
+    schedule.downloadTasks.length > MAX_RANGE_REQUESTS ||
+    schedule.totalDownloadBytes >= artifact.size * 0.85
+  ) {
     return `differential plan exceeds limits (${planSummary})`;
   }
 
   logger.info(
     `[auto-update] DMG differential: ${installedVersion} -> ${targetVersion} ${planSummary}`,
   );
-  return (async function* () {
-    let downloadedBytes = 0;
-    // 修复原因：写入完整 DMG 的进度包含旧包复制的字节，下载进度只统计网络 Range 响应体。
-    if (downloadBytes > 0 && !signal?.aborted) onProgress?.(0, downloadBytes);
-    for (const operation of plan) {
-      if (signal?.aborted) throw new Error("cancelled");
-      if (operation.kind === OperationKind.DOWNLOAD) {
-        for await (const chunk of readRange(operation, options)) {
-          yield chunk;
-          if (signal?.aborted) throw new Error("cancelled");
-          downloadedBytes += chunk.length;
-          onProgress?.(downloadedBytes, downloadBytes);
-        }
-      } else {
-        yield* createReadStream(oldPath, {
-          start: operation.start,
-          end: operation.end - 1,
-          signal,
-        });
-      }
-    }
-  })();
+  return { oldPath, schedule };
 }
 
 export async function downloadMacUpdateArtifact(options: MacDownloadOptions): Promise<string> {
-  const { artifact, installedVersion, targetVersion, signal, onProgress } = options;
+  const { artifact, directory, installedVersion, targetVersion, signal, onProgress } = options;
+  const destination = resolve(directory, artifact.fileName);
   const versions = `${installedVersion} -> ${targetVersion}`;
-  let downloadMode: "differential" | "full" | undefined;
+  let fullNetworkStarted = false;
   const fetchFullDmg: UpdateArtifactFetch = async (url, request) => {
     if (signal?.aborted) throw new Error("cancelled");
-    downloadMode = "full";
-    onProgress?.(0, artifact.size);
+    if (!fullNetworkStarted) {
+      fullNetworkStarted = true;
+      onProgress?.(0, artifact.size);
+    }
     return options.fetcher(url, request);
   };
-  const fullDmgOptions = {
-    ...options,
-    fetcher: fetchFullDmg,
-    onProgress: (bytes: number, total: number) => {
-      // 校验器命中目标缓存时也会报告整包字节，此时没有启动网络下载。
-      if (downloadMode === "full") onProgress?.(bytes, total);
-    },
+  const downloadFullPackage = (): Promise<string> => {
+    if (signal?.aborted) return Promise.reject(new Error("cancelled"));
+    fullNetworkStarted = false;
+    return downloadVerifiedUpdateArtifact({
+      ...options,
+      fetcher: fetchFullDmg,
+      onProgress: (bytes: number, total: number) => {
+        // 校验器命中目标缓存时也会报告整包字节，此时没有启动网络下载。
+        if (fullNetworkStarted) onProgress?.(bytes, total);
+      },
+    });
   };
 
+  // 清单未声明外部 blockmap 时同步直入 downloadVerifiedUpdateArtifact，避免无意义的磁盘探测引入额外异步帧。
+  if (!artifact.hasExternalBlockMap) {
+    logger.info(
+      `[auto-update] DMG full download: ${versions}, target manifest has no DMG blockmap`,
+    );
+    return downloadFullPackage();
+  }
+
+  // 命中本地已校验目标 DMG 缓存时不启动任何网络请求，也不额外刷进度。
+  const cachedInfo = await stat(destination).catch(() => null);
+  if (
+    cachedInfo?.isFile() &&
+    cachedInfo.size === artifact.size &&
+    (await computeFileSha512Base64(destination)) === artifact.sha512
+  ) {
+    return destination;
+  }
+
   try {
-    return await downloadVerifiedUpdateArtifact({
-      ...fullDmgOptions,
-      fetcher: async (url, request) => {
-        downloadMode = "differential";
-        const body = await getDifferentialBody(options).catch((error: unknown) => {
-          if (error instanceof MacDifferentialDownloadError) throw error;
-          throw new MacDifferentialDownloadError("unable to prepare DMG differential plan");
-        });
-        if (typeof body !== "string") return { ok: true, status: 200, statusText: "", body };
-        if (signal?.aborted) throw new Error("cancelled");
-        logger.info(`[auto-update] DMG full download: ${versions}, ${body}`);
-        return fetchFullDmg(url, request);
-      },
+    const prepared = await prepareDifferentialPlan(options).catch((error: unknown) => {
+      if (error instanceof MacDifferentialDownloadError) throw error;
+      throw new MacDifferentialDownloadError("unable to prepare DMG differential plan");
+    });
+    if (typeof prepared === "string") {
+      if (signal?.aborted) throw new Error("cancelled");
+      logger.info(`[auto-update] DMG full download: ${versions}, ${prepared}`);
+      return await downloadFullPackage();
+    }
+
+    return await downloadDifferentialWithConcurrency({
+      url: artifact.url,
+      oldFilePath: prepared.oldPath,
+      destinationPath: destination,
+      expectedSize: artifact.size,
+      expectedSha512: artifact.sha512,
+      schedule: prepared.schedule,
+      fetcher: options.fetcher,
+      ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
+      signal,
+      // 修复原因：写入完整 DMG 的进度包含旧包复制的字节，下载进度只统计网络 Range 响应体。
+      onProgress: onProgress ? (p) => onProgress(p.transferred, p.total) : undefined,
     });
   } catch (error) {
     if (signal?.aborted) throw new Error("cancelled");
-    if (downloadMode !== "differential") throw error;
     // 旧 DMG 可能被清理或破坏。只在临时文件通过最终摘要校验后才允许安装。
     const reason =
-      error instanceof MacDifferentialDownloadError
+      error instanceof MacDifferentialDownloadError || error instanceof RangeDownloadProtocolError
         ? error.message
         : "DMG reconstruction or verification failed";
     logger.warn(
       `[auto-update] DMG differential download failed, using full package: ${versions}, ${reason}`,
     );
-    return downloadVerifiedUpdateArtifact(fullDmgOptions);
+    return downloadFullPackage();
   }
 }

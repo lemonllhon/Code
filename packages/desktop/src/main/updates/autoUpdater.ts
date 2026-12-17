@@ -30,6 +30,7 @@ import {
 import { getElectronReleasePlatform, ManifestUpdateProvider } from "./manifestUpdateProvider.js";
 import { openMacUpdateDmgAfterExit } from "./macUpdateInstall.js";
 import * as updateCacheCleanupModule from "./updateCacheCleanup.js";
+import { installAutoUpdaterDownloadAccelerator } from "./electronUpdaterAccelerator.js";
 import { downloadMacUpdateArtifact } from "./macDifferentialUpdate.js";
 import {
   selectVerifiedUpdateArtifact,
@@ -1752,6 +1753,13 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     autoUpdater as typeof autoUpdater & { disableWebInstaller?: boolean },
     logger,
   );
+  installAutoUpdaterDownloadAccelerator(autoUpdater, {
+    getFetcher: () =>
+      resolveUpdaterNetworkFetch(electronNamespace, (url, init) => net.fetch(url, init)),
+    getExpectedArtifact: () => downloadingUpdateArtifact,
+    getInstalledVersion: () => getCurrentAppVersionForUpdate(),
+    logger,
+  });
   applyManifestUpdateProvider(options);
 
   const triggerCheckForUpdates = (reason: string) => {

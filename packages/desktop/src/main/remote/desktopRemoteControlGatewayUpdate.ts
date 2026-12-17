@@ -15,9 +15,15 @@ import {
 import * as electronNamespace from "electron";
 import semver from "semver";
 import { resolveUpdaterNetworkFetch } from "../updates/autoUpdaterRuntimeDefaults.js";
+import {
+  buildFullDownloadChunks,
+  DEFAULT_MIN_PARALLEL_FULL_BYTES,
+  DEFAULT_RANGE_CHUNK_BYTES,
+} from "../updates/parallelRangePlan.js";
 
 const HEX_SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const MAX_RELAY_BUNDLE_BYTES = 64 * 1024 * 1024;
+const RELAY_BUNDLE_RANGE_CONCURRENCY = 4;
 
 export type GatewayHttpFetch = (
   url: string,
@@ -25,9 +31,90 @@ export type GatewayHttpFetch = (
 ) => Promise<{
   ok: boolean;
   status: number;
+  headers?: { get(name: string): string | null };
   json?: () => Promise<unknown>;
   arrayBuffer?: () => Promise<ArrayBuffer>;
 }>;
+
+async function fetchRelayBundleBytes(
+  feedFetch: GatewayHttpFetch,
+  bundleUrl: string,
+  bundleSize: number,
+): Promise<{ ok: true; bytes: Buffer } | { ok: false; status: number }> {
+  if (bundleSize < DEFAULT_MIN_PARALLEL_FULL_BYTES || bundleSize <= DEFAULT_RANGE_CHUNK_BYTES) {
+    const resp = await feedFetch(bundleUrl, {
+      method: "GET",
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!resp.ok || typeof resp.arrayBuffer !== "function") {
+      return { ok: false, status: resp.status };
+    }
+    return { ok: true, bytes: Buffer.from(await resp.arrayBuffer()) };
+  }
+
+  const chunks = buildFullDownloadChunks(bundleSize, DEFAULT_RANGE_CHUNK_BYTES);
+  const first = chunks[0]!;
+  const firstEnd = first.endExclusive - 1;
+  const probe = await feedFetch(bundleUrl, {
+    method: "GET",
+    headers: { Range: `bytes=0-${firstEnd}` },
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!probe.ok || typeof probe.arrayBuffer !== "function") {
+    return { ok: false, status: probe.status };
+  }
+  if (probe.status === 200) {
+    return { ok: true, bytes: Buffer.from(await probe.arrayBuffer()) };
+  }
+  const expectedRange = `bytes 0-${firstEnd}/${bundleSize}`;
+  if (probe.status !== 206 || probe.headers?.get("content-range") !== expectedRange) {
+    return { ok: false, status: probe.status };
+  }
+
+  const target = Buffer.allocUnsafe(bundleSize);
+  const firstBuf = Buffer.from(await probe.arrayBuffer());
+  if (firstBuf.byteLength !== first.endExclusive) {
+    return { ok: false, status: 206 };
+  }
+  firstBuf.copy(target, 0);
+
+  let nextIdx = 1;
+  const workerCount = Math.min(RELAY_BUNDLE_RANGE_CONCURRENCY, chunks.length - 1);
+  let failedStatus: number | null = null;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < chunks.length && failedStatus === null) {
+        const chunk = chunks[nextIdx]!;
+        nextIdx += 1;
+        const endInclusive = chunk.endExclusive - 1;
+        const partResp = await feedFetch(bundleUrl, {
+          method: "GET",
+          headers: { Range: `bytes=${chunk.start}-${endInclusive}` },
+          signal: AbortSignal.timeout(120_000),
+        });
+        const expectedPartRange = `bytes ${chunk.start}-${endInclusive}/${bundleSize}`;
+        if (
+          partResp.status !== 206 ||
+          partResp.headers?.get("content-range") !== expectedPartRange ||
+          typeof partResp.arrayBuffer !== "function"
+        ) {
+          failedStatus = partResp.status;
+          return;
+        }
+        const partBuf = Buffer.from(await partResp.arrayBuffer());
+        if (partBuf.byteLength !== chunk.endExclusive - chunk.start) {
+          failedStatus = 206;
+          return;
+        }
+        partBuf.copy(target, chunk.start);
+      }
+    }),
+  );
+  if (failedStatus !== null) {
+    return { ok: false, status: failedStatus };
+  }
+  return { ok: true, bytes: target };
+}
 
 export function isSelfHostedGatewayOutdated(params: {
   selfHosted: boolean;
@@ -186,18 +273,15 @@ export async function executeRemoteControlGatewayUpdate(params: {
           ? new URL(rawManifest.bundleUrl, feedOrigin).toString()
           : `${feedOrigin}/api/v1/releases/download/v${version}/${bundleFileName}`;
 
-      const bundleResp = await feedFetch(bundleUrl, {
-        method: "GET",
-        signal: AbortSignal.timeout(120_000),
-      });
-      if (!bundleResp.ok || typeof bundleResp.arrayBuffer !== "function") {
+      const fetchedBundle = await fetchRelayBundleBytes(feedFetch, bundleUrl, bundleSize);
+      if (!fetchedBundle.ok) {
         return {
           success: false,
-          error: `FEED_BUNDLE_HTTP_${bundleResp.status}`,
+          error: `FEED_BUNDLE_HTTP_${fetchedBundle.status}`,
           desktopVersion,
         };
       }
-      const bytes = Buffer.from(await bundleResp.arrayBuffer());
+      const bytes = fetchedBundle.bytes;
       if (bytes.byteLength !== bundleSize) {
         return { success: false, error: "FEED_BUNDLE_SIZE_MISMATCH", desktopVersion };
       }
