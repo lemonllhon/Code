@@ -29,7 +29,7 @@ test(
     const combination = {
       ...base,
       id: "project-combination:full",
-      name: "组合项目",
+      name: "组合项目超长名称示例",
       baseProjectId: base.id,
       primaryMemberId: "main",
       sourceFolderPaths: [primary, secondary, "/fixture/excluded"],
@@ -73,8 +73,44 @@ test(
     await count.waitFor();
     await tools.waitFor();
     await single.waitFor();
-    assert.ok((await tools.boundingBox()).x > (await count.boundingBox()).x);
+    const idleToolsBox = await tools.boundingBox();
+    const idleSingleBox = await single.boundingBox();
+    const countBox = await count.boundingBox();
+    assert.ok(idleToolsBox.x > countBox.x);
+    assert.ok(
+      Math.abs(idleToolsBox.x - idleSingleBox.x) <= 1,
+      `idle LSP icons must align vertically across different project name lengths (${idleToolsBox.x} vs ${idleSingleBox.x})`,
+    );
     assert.equal(await project(base.name).locator("[data-project-folder-count]").count(), 0);
+    // 悬停项目标题展开操作区后，LSP 图标统一位于「更多」按钮左侧紧邻位置，且不同名称长度的项目严格对齐。
+    await project(base.name).getByText(base.name, { exact: true }).hover();
+    const singleMore = project(base.name).getByRole("button", { name: "更多", exact: true });
+    await singleMore.waitFor();
+    const hoveredSingleBox = await single.boundingBox();
+    const singleMoreBox = await singleMore.boundingBox();
+    assert.ok(
+      hoveredSingleBox.x + hoveredSingleBox.width <= singleMoreBox.x &&
+        singleMoreBox.x - (hoveredSingleBox.x + hoveredSingleBox.width) <= 8,
+      `single LSP icon must sit immediately before More button (${hoveredSingleBox.x}+${hoveredSingleBox.width} vs ${singleMoreBox.x})`,
+    );
+    await row.getByText(combination.name, { exact: true }).hover();
+    const comboMore = row.getByRole("button", { name: "更多", exact: true });
+    await comboMore.waitFor();
+    const hoveredToolsBox = await tools.boundingBox();
+    const comboMoreBox = await comboMore.boundingBox();
+    assert.ok(
+      hoveredToolsBox.x + hoveredToolsBox.width <= comboMoreBox.x &&
+        comboMoreBox.x - (hoveredToolsBox.x + hoveredToolsBox.width) <= 8,
+      `combo LSP icon must sit immediately before More button (${hoveredToolsBox.x}+${hoveredToolsBox.width} vs ${comboMoreBox.x})`,
+    );
+    assert.ok(
+      Math.abs(hoveredToolsBox.x - hoveredSingleBox.x) <= 1,
+      `hovered LSP icons must align vertically before More button (${hoveredToolsBox.x} vs ${hoveredSingleBox.x})`,
+    );
+    // 移走指针恢复空闲态，再直接悬停右侧 LSP 图标：图标位置必须保持静止，不被操作按钮推离光标。
+    await page.mouse.move(0, 0);
+    await singleMore.waitFor({ state: "detached" });
+    await comboMore.waitFor({ state: "detached" });
     await page.waitForFunction(() =>
       globalThis.__sidebarOrganization.lspReads.some((paths) => paths.length === 2),
     );
@@ -101,8 +137,14 @@ test(
 
     // 2. Single-project click 1 enables authorization (Kraft brand color), click 2 revokes
     const singleExpanded = await project(base.name).getAttribute("aria-expanded");
+    const singleBoxBeforeDirectHover = await single.boundingBox();
     await single.hover();
     await tooltip.filter({ hasText: /未授权.*已关闭/ }).waitFor();
+    const singleBoxDuringDirectHover = await single.boundingBox();
+    assert.ok(
+      Math.abs(singleBoxDuringDirectHover.x - singleBoxBeforeDirectHover.x) <= 1,
+      `direct hover on LSP icon must not shift it away (${singleBoxBeforeDirectHover.x} -> ${singleBoxDuringDirectHover.x})`,
+    );
     await single.click();
     await tooltip.filter({ hasText: /已授权.*待命/ }).waitFor();
     assert.equal(
@@ -193,6 +235,13 @@ test(
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "detached" });
     assert.equal(await tools.evaluate((el) => el === document.activeElement), true);
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await row
+        .getByRole("button", { name: "更多", exact: true })
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
 
     // 6b. Sidebar batch authorization partial failure & single-member failure report explicit feedback
     await setStatuses(

@@ -1,5 +1,4 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { CodeXml } from "lucide-react";
 import {
   findProjectDefinition,
   type LspSettingsFailure,
@@ -21,12 +20,15 @@ import { cn } from "@/shared/lib/utils.js";
 import {
   isToggleableMemberRow,
   SidebarLspHoverCard,
+  SidebarLspIconGraphic,
+  useSidebarLspTooltipOpen,
+  type SidebarLspVisualState,
   type SidebarLspWriteFeedback,
 } from "./SidebarLspHoverCard.js";
 
-const SidebarLspContext = createContext<ReturnType<typeof useLspWorkspaceStatuses> | null>(null);
+export type { SidebarLspVisualState };
 
-export type SidebarLspVisualState = "running" | "authorized" | "partial" | "inactive";
+const SidebarLspContext = createContext<ReturnType<typeof useLspWorkspaceStatuses> | null>(null);
 
 export function SidebarLspProvider({
   projects,
@@ -65,19 +67,21 @@ export function SidebarLspProvider({
 export function SidebarLspStatus({
   tab,
   project,
+  onOpenChange,
 }: {
   tab: WorkspaceTabState;
   project?: ProjectDefinition;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const context = useContext(SidebarLspContext);
   const { settingService } = useBaseWorkspaceServices();
   const addTab = useOptionalTabStore((state) => state.addTab);
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const { intl } = useLCodeIntl();
-  const [open, setOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [feedback, setFeedback] = useState<SidebarLspWriteFeedback | null>(null);
   const suppressTriggerCloseRef = useRef(false);
+  const { open, updateOpen } = useSidebarLspTooltipOpen(onOpenChange, () => setFeedback(null));
   const members = useMemo(() => lspProjectMembers(tab, project), [tab, project]);
   if (!context || !members.length) return null;
 
@@ -122,7 +126,7 @@ export function SidebarLspStatus({
 
   const openLspSettings = () => {
     if (!hasLocalMember) return;
-    setOpen(false);
+    updateOpen(false);
     addTab?.(tab.workspacePath, tab);
     setPendingSettingsSection("languageServers");
     openSettingsTab?.();
@@ -160,7 +164,7 @@ export function SidebarLspStatus({
           memberLabel: targets.length > 1 ? currentMemberLabel : undefined,
         });
       }
-      setOpen(true);
+      updateOpen(true);
     };
     try {
       if (nextTrusted) {
@@ -221,7 +225,7 @@ export function SidebarLspStatus({
           });
           if (failure) {
             setFeedback({ kind: "failed", reason: failure, memberLabel });
-            setOpen(true);
+            updateOpen(true);
             return;
           }
         }
@@ -234,7 +238,7 @@ export function SidebarLspStatus({
           });
           if (failure) {
             setFeedback({ kind: "failed", reason: failure, memberLabel });
-            setOpen(true);
+            updateOpen(true);
             return;
           }
         }
@@ -247,45 +251,24 @@ export function SidebarLspStatus({
         });
         if (failure) {
           setFeedback({ kind: "failed", reason: failure, memberLabel });
-          setOpen(true);
+          updateOpen(true);
           return;
         }
       }
     } catch {
       setFeedback({ kind: "failed", memberLabel });
-      setOpen(true);
+      updateOpen(true);
     } finally {
       setToggling(false);
       context.refresh();
     }
   };
 
-  const iconGraphic = (
-    <>
-      <CodeXml aria-hidden className="size-3.5" strokeWidth={2} />
-      {visualState === "running" ? (
-        <span
-          aria-hidden
-          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-success"
-        />
-      ) : visualState === "authorized" ? (
-        <span
-          aria-hidden
-          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-brand"
-        />
-      ) : visualState === "partial" ? (
-        <span
-          aria-hidden
-          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full border border-warning bg-sidebar"
-        />
-      ) : null}
-    </>
-  );
-
   // 原因：固定 --color-icon-blue 亮蓝在素笺褐/落晖黄等暖色主题中严重违和，且两态着色无法体现多目录项目仅部分开启；
-  // 修复依据：全部采用随 8 套主题联动变化的语义色 token（running=success，authorized=brand+selected，partial=warning 虚线框，inactive=弱化前景色）。
+  // 修复依据：全部采用随 8 套主题联动变化的语义色 token（running=success，authorized=brand+selected，partial=warning 虚线框，inactive=弱化前景色），
+  // 并移除早先用于紧贴项目名的 -mx-0.5，使其在右侧操作区与 size="icon-sm"（size-6）对齐。
   const triggerClassName = cn(
-    "relative -mx-0.5 flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+    "relative flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
     !hasLocalMember && "cursor-help",
     toggling && "cursor-wait opacity-70",
     visualState === "running"
@@ -310,7 +293,7 @@ export function SidebarLspStatus({
         open={open}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && suppressTriggerCloseRef.current) return;
-          setOpen(nextOpen);
+          updateOpen(nextOpen);
           if (!nextOpen) setFeedback(null);
           if (nextOpen && hasLocalMember) context.refresh();
         }}
@@ -319,6 +302,7 @@ export function SidebarLspStatus({
           {hasLocalMember ? (
             <button
               type="button"
+              data-sidebar-lsp-slot=""
               data-lsp-visual-state={visualState}
               aria-label={ariaLabel}
               aria-pressed={currentlyAuthorized}
@@ -346,12 +330,13 @@ export function SidebarLspStatus({
                 }
               }}
             >
-              {iconGraphic}
+              <SidebarLspIconGraphic visualState={visualState} />
             </button>
           ) : (
             <span
               role="img"
               tabIndex={0}
+              data-sidebar-lsp-slot=""
               data-lsp-visual-state={visualState}
               aria-label={ariaLabel}
               className={triggerClassName}
@@ -359,7 +344,7 @@ export function SidebarLspStatus({
               onClick={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
             >
-              {iconGraphic}
+              <SidebarLspIconGraphic visualState={visualState} />
             </span>
           )}
         </TooltipTrigger>

@@ -21,6 +21,7 @@ import { SidebarSourceReadError } from "@/features/sidebar/tree/SidebarSourceRea
 import { SidebarRemoteError } from "@/features/sidebar/tree/SidebarRemoteError.js";
 import { WorkspacePathDetails } from "@/features/sidebar/tree/WorkspacePathDetails.js";
 import { SidebarLspStatus } from "@/features/sidebar/tree/SidebarLspStatus.js";
+import { useWorkspaceRowActionsVisibility } from "@/features/sidebar/hooks/useWorkspaceRowActionsVisibility.js";
 import { useFileContextActions } from "@/features/file-explorer/hooks/useFileContextActions.js";
 /* eslint-disable max-lines -- workspace 行同时承载折叠、远端状态和快捷操作，先保持同文件收口。 */
 import {
@@ -348,26 +349,17 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       setRemotePluginSyncOpen(false);
     }
   }, [resolution.rpcReady]);
-  const [workspaceRowHovered, setWorkspaceRowHovered] = useState(false);
-  const [workspaceRowFocusWithin, setWorkspaceRowFocusWithin] = useState(false);
-  const [workspaceActionMenuOpen, setWorkspaceActionMenuOpen] = useState(false);
-  const [isHoverNone] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(hover: none)").matches,
-  );
-  const shouldMountWorkspaceRowActions =
-    // workspace action 以前常驻 DOM，仅靠 opacity 隐藏；相邻 tooltip 会在
-    // 浮层定位完成前误认隐藏 trigger，短暂显示到错误位置。改为交互时挂载，菜单打开时保活。
-    // 读取错误行需要稳定的操作区宽度，防止错误入口在按下与抬起之间因聚焦挂载按钮而移位。
-    Boolean(sourceReadError) ||
-    showRemoteConnectionErrorNotice ||
-    workspaceRowHovered ||
-    workspaceRowFocusWithin ||
-    workspaceActionMenuOpen ||
-    projectContextOpen ||
-    isHoverNone;
+  const {
+    workspaceActionMenuOpen,
+    setWorkspaceActionMenuOpen,
+    shouldMountWorkspaceRowActions,
+    handleLspTooltipOpenChange,
+    rowInteractionHandlers,
+  } = useWorkspaceRowActionsVisibility({
+    hasSourceReadError: Boolean(sourceReadError),
+    showRemoteConnectionErrorNotice,
+    projectContextOpen,
+  });
   const handleWorkspaceOpenChange = useCallback(
     (nextOpen: boolean) => {
       if (isDisconnectedRemoteWorkspace) {
@@ -766,7 +758,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           }
         />
       ) : null}
-      {organization?.isDesktop ? <SidebarLspStatus tab={tab} project={projectDefinition} /> : null}
       {!isExpanded && taskListHasUnread ? (
         <span
           aria-hidden="true"
@@ -1007,14 +998,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           "hover:bg-transparent aria-expanded:bg-transparent",
                         sortableBindings && "cursor-grab active:cursor-grabbing",
                       )}
-                      onMouseEnter={() => setWorkspaceRowHovered(true)}
-                      onMouseLeave={() => setWorkspaceRowHovered(false)}
-                      onFocusCapture={() => setWorkspaceRowFocusWithin(true)}
-                      onBlurCapture={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                          setWorkspaceRowFocusWithin(false);
-                        }
-                      }}
+                      {...rowInteractionHandlers}
                       {...(sortableBindings?.attributes ?? {})}
                       {...(sortableBindings?.listeners ?? {})}
                     >
@@ -1083,106 +1067,109 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                           logs={reconnectRuntimeLogs}
                         />
                       ) : null}
-                      <div className="flex shrink-0 items-center gap-2">
-                        <div className="flex shrink-0 items-center gap-1">
-                          {shouldMountWorkspaceRowActions ? (
-                            <DropdownMenu
-                              open={workspaceActionMenuOpen}
-                              onOpenChange={setWorkspaceActionMenuOpen}
-                            >
-                              <ControlHintTooltip title={intl.formatMessage({ id: "common.more" })}>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
-                                    onMouseDown={handleActionMouseDown}
-                                    aria-label={intl.formatMessage({ id: "common.more" })}
-                                  >
-                                    <Ellipsis className="h-3.5 w-3.5" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                              </ControlHintTooltip>
-                              <DropdownMenuContent align="end" onClick={handleActionMenuClick}>
-                                {projectMenuItems(DropdownMenuItem, DropdownMenuSeparator)}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : null}
-                          {shouldMountWorkspaceRowActions && showFileTreeAction ? (
-                            <span className="shrink-0">
-                              {/* Project 文件树入口以前单独覆盖 hover:bg-surface-hover，
-                            与 Pinned / Grouped 的 bg-hover 不一致；三种入口统一复用同一 action。 */}
-                              <TaskRowActionButton
-                                // 该按钮默认继承 ghost 的主前景色，导致同组的三个图标明暗不一致。
-                                className="text-foreground-subtle hover:text-foreground"
-                                label={intl.formatMessage({
-                                  id: "workspaceSidebar.showFileTree",
-                                })}
-                                onClick={handleOpenWorkspaceFileTree}
-                                showTooltip
-                                disabledReason={readOnlyReason}
-                                testId={testId(TID_WORKSPACE_FILE_TREE_BUTTON, tab.workspacePath)}
-                              >
-                                <ListTree className="h-3.5 w-3.5" />
-                              </TaskRowActionButton>
-                            </span>
-                          ) : null}
-                          {showRemoteConnectionErrorNotice && remoteWorkspaceError ? (
-                            <SidebarRemoteError
-                              error={remoteWorkspaceError}
-                              onReconnect={() =>
-                                void onReconnectRemoteWorkspace(remoteWorkspaceKey)
-                              }
-                            />
-                          ) : null}
-                          {showReconnectAction ? (
-                            isReconnectPending ? null : (
-                              <ControlHintTooltip
-                                title={intl.formatMessage({
-                                  id: "workspaceSidebar.reconnect",
-                                })}
-                                side="right"
-                                align="center"
-                              >
+                      <div className="flex shrink-0 items-center gap-1">
+                        {organization?.isDesktop ? (
+                          <SidebarLspStatus
+                            tab={tab}
+                            project={projectDefinition}
+                            onOpenChange={handleLspTooltipOpenChange}
+                          />
+                        ) : null}
+                        {shouldMountWorkspaceRowActions ? (
+                          <DropdownMenu
+                            open={workspaceActionMenuOpen}
+                            onOpenChange={setWorkspaceActionMenuOpen}
+                          >
+                            <ControlHintTooltip title={intl.formatMessage({ id: "common.more" })}>
+                              <DropdownMenuTrigger asChild>
                                 <Button
                                   type="button"
                                   variant="ghost"
                                   size="icon-sm"
-                                  className="shrink-0 text-foreground opacity-100 hover:bg-surface-hover hover:text-foreground disabled:opacity-100"
+                                  className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
                                   onMouseDown={handleActionMouseDown}
-                                  onClick={handleReconnectRemoteWorkspace}
-                                  aria-label={intl.formatMessage({
-                                    id: "workspaceSidebar.reconnect",
-                                  })}
+                                  aria-label={intl.formatMessage({ id: "common.more" })}
                                 >
-                                  <RefreshCwIcon className="h-3.5 w-3.5" />
+                                  <Ellipsis className="h-3.5 w-3.5" />
                                 </Button>
-                              </ControlHintTooltip>
-                            )
-                          ) : shouldMountWorkspaceRowActions ? (
+                              </DropdownMenuTrigger>
+                            </ControlHintTooltip>
+                            <DropdownMenuContent align="end" onClick={handleActionMenuClick}>
+                              {projectMenuItems(DropdownMenuItem, DropdownMenuSeparator)}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
+                        {shouldMountWorkspaceRowActions && showFileTreeAction ? (
+                          <span className="shrink-0">
+                            {/* Project 文件树入口以前单独覆盖 hover:bg-surface-hover，
+                            与 Pinned / Grouped 的 bg-hover 不一致；三种入口统一复用同一 action。 */}
+                            <TaskRowActionButton
+                              // 该按钮默认继承 ghost 的主前景色，导致同组的三个图标明暗不一致。
+                              className="text-foreground-subtle hover:text-foreground"
+                              label={intl.formatMessage({
+                                id: "workspaceSidebar.showFileTree",
+                              })}
+                              onClick={handleOpenWorkspaceFileTree}
+                              showTooltip
+                              disabledReason={readOnlyReason}
+                              testId={testId(TID_WORKSPACE_FILE_TREE_BUTTON, tab.workspacePath)}
+                            >
+                              <ListTree className="h-3.5 w-3.5" />
+                            </TaskRowActionButton>
+                          </span>
+                        ) : null}
+                        {showRemoteConnectionErrorNotice && remoteWorkspaceError ? (
+                          <SidebarRemoteError
+                            error={remoteWorkspaceError}
+                            onReconnect={() => void onReconnectRemoteWorkspace(remoteWorkspaceKey)}
+                          />
+                        ) : null}
+                        {showReconnectAction ? (
+                          isReconnectPending ? null : (
                             <ControlHintTooltip
-                              title={
-                                readOnlyReason ?? intl.formatMessage({ id: "taskList.newThread" })
-                              }
+                              title={intl.formatMessage({
+                                id: "workspaceSidebar.reconnect",
+                              })}
+                              side="right"
+                              align="center"
                             >
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="icon-sm"
-                                className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                                className="shrink-0 text-foreground opacity-100 hover:bg-surface-hover hover:text-foreground disabled:opacity-100"
                                 onMouseDown={handleActionMouseDown}
-                                onClick={handleCreateThreadClick}
-                                disabled={Boolean(readOnlyReason)}
+                                onClick={handleReconnectRemoteWorkspace}
                                 aria-label={intl.formatMessage({
-                                  id: "taskList.newThread",
+                                  id: "workspaceSidebar.reconnect",
                                 })}
                               >
-                                <MessageCirclePlus className="h-3.5 w-3.5" />
+                                <RefreshCwIcon className="h-3.5 w-3.5" />
                               </Button>
                             </ControlHintTooltip>
-                          ) : null}
-                        </div>
+                          )
+                        ) : shouldMountWorkspaceRowActions ? (
+                          <ControlHintTooltip
+                            title={
+                              readOnlyReason ?? intl.formatMessage({ id: "taskList.newThread" })
+                            }
+                          >
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                              onMouseDown={handleActionMouseDown}
+                              onClick={handleCreateThreadClick}
+                              disabled={Boolean(readOnlyReason)}
+                              aria-label={intl.formatMessage({
+                                id: "taskList.newThread",
+                              })}
+                            >
+                              <MessageCirclePlus className="h-3.5 w-3.5" />
+                            </Button>
+                          </ControlHintTooltip>
+                        ) : null}
                       </div>
                     </div>
                   </CollapsibleTrigger>

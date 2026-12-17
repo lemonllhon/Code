@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CodeXml, Settings2 } from "lucide-react";
 import type { LspSettingsFailure, LspWorkspaceStatus } from "@lcode/shared";
 import { Switch } from "@/components/ui/switch.js";
@@ -5,6 +6,81 @@ import { TooltipContent } from "@/components/ui/tooltip.js";
 import type { lspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getPathLeaf } from "@/shared/lib/path.js";
+
+export const SIDEBAR_LSP_SLOT_ATTR = "data-sidebar-lsp-slot";
+
+export type SidebarLspVisualState = "running" | "authorized" | "partial" | "inactive";
+
+export function isSidebarLspSlotTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(`[${SIDEBAR_LSP_SLOT_ATTR}]`));
+}
+
+export function useSidebarLspTooltipOpen(
+  onOpenChange?: (open: boolean) => void,
+  onClose?: () => void,
+) {
+  const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  const onCloseRef = useRef(onClose);
+  onOpenChangeRef.current = onOpenChange;
+  onCloseRef.current = onClose;
+
+  const updateOpen = useCallback((nextOpen: boolean) => {
+    const wasOpen = openRef.current;
+    openRef.current = nextOpen;
+    // 原因：程序化展开受控 Tooltip（如写入失败反馈）不经由 Radix onChange，不会关闭相邻按钮的提示气泡；
+    // 修复依据：由关闭切到打开前先派发 tooltip.open，避免相邻气泡（如「更多」）与语言服务器浮层同时滞留。
+    if (nextOpen && !wasOpen && typeof document !== "undefined") {
+      document.dispatchEvent(new CustomEvent("tooltip.open"));
+    }
+    setOpen(nextOpen);
+    onOpenChangeRef.current?.(nextOpen);
+  }, []);
+
+  useEffect(() => () => onOpenChangeRef.current?.(false), []);
+
+  // 原因：相邻按钮的提示气泡在退场动画期间仍占着 Radix DismissableLayer 顶层，会截走首次 Escape；
+  // 修复依据：浮层打开时在捕获阶段监听 Escape（不阻断传播），保证单次按键立即收起浮层并清空反馈。
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      openRef.current = false;
+      setOpen(false);
+      onCloseRef.current?.();
+      onOpenChangeRef.current?.(false);
+    };
+    document.addEventListener("keydown", handleEscape, { capture: true });
+    return () => document.removeEventListener("keydown", handleEscape, { capture: true });
+  }, [open]);
+
+  return { open, updateOpen };
+}
+
+export function SidebarLspIconGraphic({ visualState }: { visualState: SidebarLspVisualState }) {
+  return (
+    <>
+      <CodeXml aria-hidden className="size-3.5" strokeWidth={2} />
+      {visualState === "running" ? (
+        <span
+          aria-hidden
+          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-success"
+        />
+      ) : visualState === "authorized" ? (
+        <span
+          aria-hidden
+          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-brand"
+        />
+      ) : visualState === "partial" ? (
+        <span
+          aria-hidden
+          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full border border-warning bg-sidebar"
+        />
+      ) : null}
+    </>
+  );
+}
 
 export type SidebarLspMemberRow = {
   member: ReturnType<typeof lspProjectMembers>[number];
