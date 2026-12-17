@@ -253,7 +253,10 @@ function classifyStreamRecoveryFailure(
       reason === "network_error" ||
       code === "model_network_error" ||
       code === "MODEL_NETWORK_ERROR" ||
-      (message !== undefined && /\bECONNRESET|EPIPE|ETIMEDOUT\b/i.test(message))
+      (message !== undefined &&
+        /\b(ECONNRESET|EPIPE|ETIMEDOUT|peer disconnected|unexpected eof|connection reset)\b/i.test(
+          message,
+        ))
     ) {
       return "provider_network_error";
     }
@@ -262,7 +265,10 @@ function classifyStreamRecoveryFailure(
 }
 
 function isTransientMessage(message: string): boolean {
-  return /\b(stream idle|stream stalled|timeout|timed out|ECONNRESET|EPIPE|ETIMEDOUT)\b/i.test(
+  // 原因：部分底层传输断连（如 Peer disconnected / unexpected EOF）经 SSE 包装后落入无状态码错误，
+  // 此前仅识别 timeout/ECONNRESET 等导致已产出推理内容后断流无法触发流恢复。
+  // 修复依据：补齐标准传输断连信号，流边界后的恢复仍由工具账本与安全锚点约束。
+  return /\b(stream idle|stream stalled|timeout|timed out|ECONNRESET|EPIPE|ETIMEDOUT|peer disconnected|unexpected eof|connection reset)\b/i.test(
     message,
   );
 }

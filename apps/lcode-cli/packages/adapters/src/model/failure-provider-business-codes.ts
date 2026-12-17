@@ -12,6 +12,8 @@ import { WALLET_REQUEST_NOT_SUPPORTED } from "./provider-request-rejection.js";
 export {
   isRetryableProviderBusinessNetworkFailure,
   isRetryableProviderBusinessTimeoutFailure,
+  isUnsupportedModelProviderFailure,
+  normalizeUnsupportedModelStatusCode,
 } from "./failure-provider-business-network.js";
 
 interface ProviderBusinessCodeMapping {
@@ -31,9 +33,9 @@ const TERMINAL_RATE_LIMIT_MAPPING: ProviderBusinessCodeMapping = {
   retryReason: ModelRetryReasonValue.RateLimited,
   retryable: false,
 };
-const TERMINAL_BUSINESS_MAPPING: ProviderBusinessCodeMapping = {
-  code: ModelErrorCode.ModelRequestFailed,
-  reason: ModelFailureReasonValue.Unknown,
+const TERMINAL_MODEL_NOT_FOUND_MAPPING: ProviderBusinessCodeMapping = {
+  code: ModelErrorCode.ModelNotFound,
+  reason: ModelFailureReasonValue.InvalidRequest,
   retryReason: ModelRetryReasonValue.NetworkError,
   retryable: false,
 };
@@ -108,15 +110,7 @@ const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapp
       retryable: false,
     },
   ],
-  [
-    "3006",
-    {
-      code: ModelErrorCode.ModelNotFound,
-      reason: ModelFailureReasonValue.InvalidRequest,
-      retryReason: ModelRetryReasonValue.NetworkError,
-      retryable: false,
-    },
-  ],
+  ["3006", TERMINAL_MODEL_NOT_FOUND_MAPPING],
   [
     "3001",
     {
@@ -343,6 +337,12 @@ for (const code of [
   PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, TERMINAL_RATE_LIMIT_MAPPING);
 }
 
+const TERMINAL_BUSINESS_MAPPING: ProviderBusinessCodeMapping = {
+  code: ModelErrorCode.ModelRequestFailed,
+  reason: ModelFailureReasonValue.Unknown,
+  retryReason: ModelRetryReasonValue.NetworkError,
+  retryable: false,
+};
 for (const code of ["1008", "1314", "1315"]) {
   PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, TERMINAL_BUSINESS_MAPPING);
 }
@@ -355,6 +355,9 @@ for (const code of ["rate_limit_reached_error", "rate_limit_error"]) {
 // 只补齐业务分类，是否允许重试仍由原 Runner 预算和已提交输出边界决定。
 for (const code of ["engine_overloaded_error", "overloaded_error", "server_is_overloaded"]) {
   PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, RETRYABLE_OVERLOAD_MAPPING);
+}
+for (const code of ["model_not_supported", "model_not_found", "unsupported_model"]) {
+  PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, TERMINAL_MODEL_NOT_FOUND_MAPPING);
 }
 
 export function getProviderBusinessCodeMapping(

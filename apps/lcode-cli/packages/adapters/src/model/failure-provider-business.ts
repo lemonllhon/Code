@@ -18,6 +18,8 @@ import {
   getProviderBusinessCodeMapping,
   isRetryableProviderBusinessNetworkFailure,
   isRetryableProviderBusinessTimeoutFailure,
+  isUnsupportedModelProviderFailure,
+  normalizeUnsupportedModelStatusCode,
 } from "./failure-provider-business-codes.js";
 import type { ClassifiedModelFailure } from "./failure-types.js";
 
@@ -102,14 +104,26 @@ export function classifyProviderBusinessFailure(
       ? getProviderBusinessCodeMapping("server_is_overloaded")
       : undefined);
   if (mappedFailure) {
+    const status =
+      !mappedFailure.retryable && mappedFailure.code === ModelErrorCode.ModelNotFound
+        ? normalizeUnsupportedModelStatusCode(effectiveStatusCode)
+        : effectiveStatusCode;
     return {
-      code: mappedFailure.code,
+      ...mappedFailure,
       message: mappedFailure.message ?? message,
-      reason: mappedFailure.reason,
-      retryReason: mappedFailure.retryReason,
-      retryable: mappedFailure.retryable,
       retryAfterMs,
-      statusCode: effectiveStatusCode,
+      statusCode: status,
+    };
+  }
+  if (isUnsupportedModelProviderFailure(error, providerCode)) {
+    return {
+      code: ModelErrorCode.ModelNotFound,
+      message,
+      reason: ModelFailureReasonValue.InvalidRequest,
+      retryReason: ModelRetryReasonValue.NetworkError,
+      retryable: false,
+      retryAfterMs,
+      statusCode: normalizeUnsupportedModelStatusCode(effectiveStatusCode),
     };
   }
 

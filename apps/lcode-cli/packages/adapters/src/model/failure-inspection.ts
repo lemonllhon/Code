@@ -275,14 +275,11 @@ export function isPrematureTransportClose(error: unknown): boolean {
   let current = error;
   while (current && !markSeen(current, seen)) {
     const record = asRecord(current);
-    if (record.message === "HTTP/2 peer closed the connection") return true;
-    // SDK 的 HTTP 200 包装有时只保留 cause 的 EOF 文案。只接受精确异常信号，
-    // 避免将供应商业务文案或 JSON 截断解析错误当成可自动重试的网络断开。
-    if (
-      current instanceof Error &&
-      record.name !== "SyntaxError" &&
-      record.message === "unexpected EOF"
-    )
+    const message = record.message;
+    // 只接受精确传输断连信号（含原生客户端对端断连 Peer disconnected），不匹配自由业务文案或截断 JSON。
+    if (message === "HTTP/2 peer closed the connection" || message === "Peer disconnected")
+      return true;
+    if (current instanceof Error && record.name !== "SyntaxError" && message === "unexpected EOF")
       return true;
     current = record.cause;
   }
