@@ -3,11 +3,11 @@ import { join, relative } from "node:path";
 import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import {
-  detectWorkspaceVuePresence,
-  extractDefinitionUriKeys,
+  extractDefinitionLocations,
   inspectTargetScriptSymbol,
   isCrossLanguageVueScriptOp,
   normalizeUriKey,
+  scanVueSymbolUsages,
   selectRelevantImports,
   stripBlockedRenamePreview,
   VUE_SCAN_SKIP_DIRS,
@@ -17,25 +17,56 @@ import { getScriptImportIndex, offsetToUtf16Position } from "./link-imports.js";
 import type { OpenedDocumentSession, OpenedSource } from "./query-document.js";
 
 export {
-  detectWorkspaceVuePresence,
   isCrossLanguageVueScriptOp,
   SCRIPT_LANGUAGE_IDS,
   stripBlockedRenamePreview,
 } from "./cross-language-vue-scope.js";
 
+const MAX_PRESENCE_DIRS = 1024;
+const MAX_PRESENCE_ENTRIES = 16384;
 const MAX_VUE_SCAN_DIRS = 2048;
+
+export async function detectWorkspaceVuePresence(
+  root: string,
+  signal: AbortSignal,
+): Promise<"present" | "absent" | "truncated"> {
+  const dirs = [root];
+  let entries = 0;
+  for (let i = 0; i < dirs.length; i++) {
+    signal.throwIfAborted();
+    let items;
+    try {
+      items = await readdir(dirs[i]!, { withFileTypes: true });
+    } catch (readDirError) {
+      // 无法读取子目录时忽略单目录并继续探测，外层发现器会在候选扫描阶段标为不完整。
+      void readDirError;
+      continue;
+    }
+    for (const entry of items) {
+      if (++entries > MAX_PRESENCE_ENTRIES) return "truncated";
+      if (entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+      if (entry.isFile() && /\.vue$/iu.test(entry.name)) return "present";
+      if (entry.isDirectory() && !VUE_SCAN_SKIP_DIRS.has(entry.name)) {
+        if (dirs.length >= MAX_PRESENCE_DIRS) return "truncated";
+        dirs.push(join(dirs[i]!, entry.name));
+      }
+    }
+  }
+  return "absent";
+}
 const MAX_VUE_SCAN_ENTRIES = 65536;
 const MAX_VUE_SCAN_FILES = 4096;
 const MAX_VUE_SCAN_BYTES = 32 * 1024 * 1024;
 const MAX_VUE_CANDIDATES = 48;
-const MAX_OPEN_CANDIDATES = 24;
+const MAX_OPEN_CANDIDATES = 48;
 
 export interface VueImportCandidate {
   filePath: string;
   relPath: string;
   uri: string;
   text: string;
-  importPositions: Array<{ line: number; character: number }>;
+  verifyPositions: Array<{ line: number; character: number; fromImport: boolean }>;
+  importLineRanges: Array<{ startLine: number; endLine: number }>;
   typeOnlyAll: boolean;
 }
 
@@ -124,12 +155,17 @@ async function discoverVueImportCandidates(params: {
         symbolName,
         targetModuleKeys,
       );
-      if (!matched.length) continue;
+      const usageScan =
+        symbolName && source.text.includes(symbolName)
+          ? scanVueSymbolUsages(source.text, symbolName, index.lineStarts, typescriptPath)
+          : null;
+      const usagePositions = usageScan?.positions ?? [];
+      if (!matched.length && !usagePositions.length) continue;
       if (candidates.length >= MAX_VUE_CANDIDATES) {
         truncated = true;
         break outer;
       }
-      const importPositions: Array<{ line: number; character: number }> = [];
+      const verifyPositions: Array<{ line: number; character: number; fromImport: boolean }> = [];
       const seenPos = new Set<string>();
       for (const rec of matched) {
         if (rec.kind === "dynamic") continue;
@@ -137,16 +173,26 @@ async function discoverVueImportCandidates(params: {
         const key = `${pos.line}:${pos.character}`;
         if (!seenPos.has(key)) {
           seenPos.add(key);
-          importPositions.push(pos);
+          verifyPositions.push({ ...pos, fromImport: true });
         }
       }
+      for (const pos of usagePositions) {
+        const key = `${pos.line}:${pos.character}`;
+        if (!seenPos.has(key)) {
+          seenPos.add(key);
+          verifyPositions.push(pos);
+        }
+      }
+      const hasRuntimeUsage = usagePositions.some((p) => !p.fromImport);
       candidates.push({
         filePath,
         relPath: relative(workspaceRoot, filePath).replaceAll("\\", "/"),
         uri: source.uri,
         text: source.text,
-        importPositions,
-        typeOnlyAll: matched.every((rec) => Boolean(rec.typeOnly)),
+        verifyPositions,
+        importLineRanges: usageScan?.importLineRanges ?? [],
+        typeOnlyAll:
+          !hasRuntimeUsage && matched.length > 0 && matched.every((rec) => Boolean(rec.typeOnly)),
       });
     }
   }
@@ -271,13 +317,13 @@ export async function applyCrossLanguageVueCoverage(
           { textDocument: { uri: session.uri }, position: request.position },
           deadline,
         );
-        for (const key of extractDefinitionUriKeys(selfDef)) targetDefKeys.add(key);
+        for (const loc of extractDefinitionLocations(selfDef)) targetDefKeys.add(loc.uriKey);
       } catch (defError) {
         // 锚点定义查询失败时保留锚点自身 URI 作为基线继续核验候选组件。
         void defError;
       }
       for (const candidate of missing) {
-        if (candidate.importPositions.length === 0) {
+        if (candidate.verifyPositions.length === 0) {
           if (request.operation === "previewRename") unverifiedFiles.push(candidate.relPath);
           continue;
         }
@@ -293,27 +339,37 @@ export async function applyCrossLanguageVueCoverage(
           session.opened.push(candidate.uri);
         }
         const candidateKey = normalizeUriKey(candidate.uri);
+        const inImportRange = (line: number | undefined) =>
+          line !== undefined &&
+          candidate.importLineRanges.some((r) => line >= r.startLine && line <= r.endLine);
         let provenDisjoint = true;
-        for (const pos of candidate.importPositions.slice(0, 4)) {
-          let defKeys: string[] = [];
+        for (const pos of candidate.verifyPositions.slice(0, 6)) {
+          let defs: ReturnType<typeof extractDefinitionLocations> = [];
           try {
             const defRes = await session.connection.request(
               "textDocument/definition",
-              { textDocument: { uri: candidate.uri }, position: pos },
+              {
+                textDocument: { uri: candidate.uri },
+                position: { line: pos.line, character: pos.character },
+              },
               deadline,
             );
-            defKeys = extractDefinitionUriKeys(defRes);
+            defs = extractDefinitionLocations(defRes);
           } catch (candidateDefError) {
-            // 候选导入定义解析异常时无法证明指向其他符号，按失败闭合标为未核验。
+            // 候选导入/成员定义解析异常时无法证明指向其他符号，按失败闭合标为未核验。
             void candidateDefError;
-            defKeys = [];
+            defs = [];
           }
-          // 根因：当路径别名无法解析时，tsserver 的 definition 会回退返回当前 .vue 的导入说明符自身而非外部模块。
-          // 修复依据：仅当 definition 指向除目标文件和候选 .vue 自身之外的真实外部文件时，才视为已证明属于其他符号。
-          if (
-            defKeys.length === 0 ||
-            defKeys.some((key) => targetDefKeys.has(key) || key === candidateKey)
-          ) {
+          // 根因：别名未解析时 tsserver 的 definition 对导入位返回 .vue 自身声明、对成员访问返回空；而本文件局部对象方法返回非导入行声明。
+          // 修复依据：仅当 definition 非空、不命中目标文件且不落回当前 .vue 的导入说明符时，才视为已证明属于其他符号。
+          const unresolvedOrTarget =
+            defs.length === 0 ||
+            defs.some(
+              (def) =>
+                targetDefKeys.has(def.uriKey) ||
+                (def.uriKey === candidateKey && (pos.fromImport || inImportRange(def.startLine))),
+            );
+          if (unresolvedOrTarget) {
             provenDisjoint = false;
             break;
           }

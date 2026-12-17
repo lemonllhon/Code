@@ -185,3 +185,61 @@ TS/JS findReferences / impact / previewRename / incomingCalls
 
 - [scripts/offline-lsp/tailwind.mjs](scripts/offline-lsp/tailwind.mjs) 保留非 Monorepo 独立子包在 `package.json` 处隔离的语义；当工作区根检测到 Monorepo 标记（`pnpm-workspace.yaml`、`package.json#workspaces`、`turbo.json`、`nx.json`、`lerna.json`）且当前包无本地配置时，继续向上检索至工作区根，并按有界预算发现同工作区兄弟/应用包中引用当前包或工作区共享的 `tailwind.config.*` 与相对 `presets`。
 - [scripts/offline-lsp/tailwind-theme.mjs](scripts/offline-lsp/tailwind-theme.mjs) 补齐 `inset`（及 `margin`/`padding`/`width`/`height`/`minWidth`/`maxWidth`/`minHeight`/`maxHeight`/`gap`）主题刻度解析，支持 `defineConfig(...)` 包装解包、`top`/`right`/`bottom`/`left`/`inset`/`inset-x`/`inset-y`/`start`/`end` 双段前缀与负值前缀（`-top-...`），并在解析 `top-*` 等定位工具类时依次回查 `--inset-*` 与 `--spacing-*`。
+
+---
+
+## 2026-12-17 第五轮修订（6.6.20 复测 11 类缺陷：五批全链路修复）
+
+对应复测报告：[specs/lsp-audit-2026-12-17.md](lsp-audit-2026-12-17.md)。本轮按五批交付顺序建立以下架构不变式与唯一状态所有权边界：
+
+### 第 1 批：TS ↔ Vue 跨语言覆盖与未编辑 Vue 子类继承验证（01–02）
+
+1. **成员/类型/再导出跨语言 Vue 消费者发现与核验（01）**：
+   - `prepareVueCrossLanguageSession`（[cross-language-vue.ts](../apps/lcode-cli/packages/adapters/src/lsp/cross-language-vue.ts)）在工作区存在 `.vue` 且目标 TS/JS 符号非严格局部时，不再仅按导入名等于符号名筛选 `.vue` 候选，而是同步扫描 `.vue` `<script>` 与 `<template>` 表达式中的真实非注释/非纯文本标识符与属性访问节点（覆盖 `import { obj }; obj.calcValue()`、`import type { Foo }; x.calcValue()`、经中间 barrel 再导出后命名空间访问、模板插值调用与引号成员），并在 `vue` 会话中打开全部发现的候选组件（受有界上限控制，超限显式标为 `truncated`）。
+   - `applyCrossLanguageVueCoverage` 对未出现在返回结果中的候选 `.vue` 逐点向 `vue` 服务发起 `textDocument/definition` 核验：区分“导入说明符自指向（别名解析失败 -> 未核验）”“空定义（未解析接收者 -> 未核验）”“指向目标文件（漏报 -> 未核验）”与“指向其他外部文件或本文件非导入局部声明（已证无关 -> 放行）”；无法证明完整覆盖时对引用/影响面返回 `partial + workspace_incomplete`，对 `previewRename` 强制剥离 `patch`/`digest`。
+2. **未编辑 `.vue` 子类纳入 TS 继承冲突检查（02）**：
+   - [rename-ts-host.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-host.ts) 在工程文件发现阶段纳入 `.vue` 文件，并在 `createBoundedProgram` 中为未参与编辑的 `.vue` 文件按只读虚拟脚本路径（`.__lcode_vue_ro__.ts(x)`）投影其 `<script>` 内容参与类型图构建。
+   - [rename-safety.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-safety.ts) 严格区分“参与检查的文件集合”与“参与写入的补丁集合”：未编辑 `.vue` 子类触发继承冲突时拒绝改名（0 写入），安全改名不为未编辑 `.vue` 生成补丁。
+
+### 第 2 批：前端语义重命名行为不变式（03–05）
+
+3. **带引号属性名与静态计算属性名（03）**：
+   - [rename-ts-members.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-members.ts) 与 [rename-safety.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-safety.ts) 区分普通字符串文本与语义成员名（`PropertyAssignment` / `MethodDeclaration` / `PropertyDeclaration` / `PropertySignature` / `MethodSignature` / `GetAccessor` / `SetAccessor` / `ComputedPropertyName` / `ElementAccessExpression` / `IndexedAccessType`），不再因节点为 `StringLiteral` 跳过继承、内建原型（如 `Array.pop`）与对象字面量 `__proto__` 校验。
+4. **结构类型未标注对象字面量静默改读防护（04）**：
+   - 新增 [rename-ts-structural.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-structural.ts)，在改名涉及接口/类型字面量/类成员时执行双项校验：（a）对比改名前后全工程语义诊断，拒绝新增结构赋值/属性访问类型错误（如 TS2322/TS2345/TS2339/TS2741 等）；（b）遍历实参、赋值、初始化与返回值等结构流转点，核实未编辑对象字面量或无标注值在改名前后供应同一声明来源，拒绝静默切换至已有同名字段（如 `{ user: 7, value: 3 }` 将 `Opt.user` 改为 `value`）。
+5. **Vue 动态指令参数与同节点 `v-for`/`v-slot` 作用域顺序（05）**：
+   - [rename-vue.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-vue.ts) 按 Vue 实际求值作用域投影同节点指令：`v-if`/`v-else-if` 与 `v-for` 右侧迭代源位于外层作用域；`v-for` 左侧开启循环作用域后，再投影动态插槽名并开启 `v-slot` 作用域，随后投影 `@[expr]` / `:[expr]` 等动态指令参数及指令值，消除属性书写顺序影响。
+
+### 第 3 批：Python 类体编译语义与调用关键字冲突（06–07）
+
+6. **Python 类体后文赋值对前文读取的 `LOAD_NAME` 语义（06）**：
+   - [rename-python.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python.ts) 在 `scope.kind === "class"` 且 `scope.defPositions.has(name)` 但 `refOffset < defPos` 时，遵循 CPython 编译期类局部符号规则（生成 `LOAD_NAME` 而非 `LOAD_CLASSDEREF`），跳过所有外层函数闭包并直接解析至模块全局或内建符号，准确拦截类体取值漂移。
+7. **Python 调用点重复关键字与 `**kw` 参数冲突（07）\*\*：
+   - [rename-python-expr.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python-expr.ts) 逐调用检查重复显式关键字参数与重复形参定义并记录语法错误，同时追踪调用目标与关键字标签；[rename-python.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python.ts) 拦截改名后与同一被调函数既有未编辑关键字冲突（覆盖 `f(user=1, value=2)` 与 `f(1, value=2)`），同时不误伤不同调用或不同函数中的同名关键字。
+
+### 第 4 批：工作区诊断规范身份与跨页一致性（08–09）
+
+8. **原生诊断报告规范路径统一（08）**：
+   - [workspace-scan.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan.ts) 对 `native.files`、`native.items` 与 `verify` 统一经由同一份目标端 `resolveTarget` 规范化，按规范路径分组关联并校验覆盖；大小写不敏感文件系统上同文件别名正确归并，大小写敏感文件系统上独立文件互不合并，无法经目标 `realpath` 确认身份的别名条目强制标为 `workspace_incomplete` 且禁止产出 A 级比较。
+9. **严格全序分页与跨页边界重复次数核验（09）**：
+   - [diagnostics.ts](../apps/lcode-cli/packages/adapters/src/lsp/diagnostics.ts) 与 [workspace-scan-target.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan-target.ts) 共用全字段严格比较器：在 `localeCompare` 相等时（如 `é` 与 `e\u0301`）以原始 UTF-16 码元序二次定序，彻底消除分页排序抖动。
+   - [workspace-scan.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan.ts) 在翻页边界遇到 `diagnostics[0]` 与上一页末项键相等时，发起单次有界重叠窗口查询核实边界重复次数；计数不符或窗口不可验证时标记 `inconsistent` -> `partial + workspace_incomplete`、不产出比较且不写入完整基线，同时保留已核实的真实重复诊断。
+
+```text
+目标端文件系统与语言服务：规范路径解析 + 全字段严格码元序分页 + 保留查询租约
+    ↓
+CLI 扫描器：按规范身份归并原生与单文件诊断，核验页间总数/单调序/边界重复次数
+    ↓
+目标端：终态原子校验源码与租约后释放租约
+    ├─ 源码变更 → source_changed（撤销旧基线，不写入新基线）
+    ├─ 身份/分页/覆盖不明 → partial + workspace_incomplete（不输出 A 级比较，不更新基线）
+    └─ 完整通过 → 输出 verified-delta 并更新当前票据基线
+```
+
+### 第 5 批：TS 标准库与 Tailwind Monorepo 确定性归属（10–11）
+
+10. **TS 默认标准库沿用编译器规则（10）**：
+    - [rename-ts-host.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-host.ts) 移除源码关键词正则推断 `needsDomLib`，直接遵循项目 `tsconfig` `lib`/`target` 与 TypeScript 默认库解析，并缓存只读默认库 `SourceFile`；真实缺失基类仍保持 fail-closed 拒绝。
+11. **Tailwind Monorepo 静态依赖/内容归属与多应用歧义暴露（11）**：
+    - [tailwind-theme.mjs](../scripts/offline-lsp/tailwind-theme.mjs) 新增 AST 解析 `content` 静态路径模式（完全忽略注释与无关文本），并支持多来源冲突 token 保留全部来源值与定义位置。
+    - [tailwind.mjs](../scripts/offline-lsp/tailwind.mjs) 仅依据解析后的 `content` 路径匹配与 `package.json` 真实依赖字段建立 Monorepo 应用与共享包关联：无关联包不命中、唯一关联包返回精确值与定义、多应用值冲突时按值确定性输出全部来源并提示歧义（目录改名与注释变动不改变结果）。

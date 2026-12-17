@@ -98,6 +98,15 @@ function fromTypeScript(value: Record<string, unknown>) {
   };
 }
 
+// 根因：localeCompare 对等价 Unicode 序列（如 "é" U+00E9 与 "e\u0301"）返回 0，翻页期间原始顺序互换会引起分页结果漂移。
+// 修复依据：在 localeCompare 相等时按原始 UTF-16 码元序二次定序，保证全字段严格全序。
+function compareStringsStrict(a: string | undefined, b: string | undefined): number {
+  if (a === b) return 0;
+  if (a === undefined) return -1;
+  if (b === undefined) return 1;
+  return a.localeCompare(b) || (a < b ? -1 : 1);
+}
+
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   return (
     a.range.start.line - b.range.start.line ||
@@ -105,9 +114,9 @@ function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
     a.range.end.line - b.range.end.line ||
     a.range.end.character - b.range.end.character ||
     a.severity - b.severity ||
-    (a.source ?? "").localeCompare(b.source ?? "") ||
-    (a.code ?? "").localeCompare(b.code ?? "") ||
-    a.message.localeCompare(b.message)
+    compareStringsStrict(a.source, b.source) ||
+    compareStringsStrict(a.code, b.code) ||
+    compareStringsStrict(a.message, b.message)
   );
 }
 

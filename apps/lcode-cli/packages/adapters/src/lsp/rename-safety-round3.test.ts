@@ -483,3 +483,365 @@ test("Python rename catches lambda/raw-fstring/global-builtin/NFKC/mangling/walr
     ],
   });
 });
+
+test("Audit-03/04/05/10: quoted/computed members, structural interface rename, Vue dynamic directives and default DOM libs", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "lcode-rename-r5-fe-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  // Audit-03: 引号/计算属性成员覆写父类、Array.pop、对象 __proto__ 均须拒绝，安全改名放行
+  const quotedBase = join(root, "quoted-base.ts");
+  const quotedCode = [
+    "class Base { value() { return 1; } }",
+    'class Derived extends Base { "other"() { return 2; } }',
+  ].join("\n");
+  writeFileSync(quotedBase, quotedCode);
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: quotedBase,
+        newName: "value",
+        files: [
+          buildRenameSnapshot(quotedBase, quotedCode, "other", "value", [
+            quotedCode.indexOf("other"),
+          ]),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+
+  const compBase = join(root, "comp-base.ts");
+  const compCode = [
+    "class Base { value() { return 1; } }",
+    'class Derived extends Base { ["other"]() { return 2; } }',
+  ].join("\n");
+  writeFileSync(compBase, compCode);
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: compBase,
+        newName: "value",
+        files: [
+          buildRenameSnapshot(compBase, compCode, "other", "value", [compCode.indexOf("other")]),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+
+  const quotedArr = join(root, "quoted-arr.ts");
+  const quotedArrCode = 'class C extends Array<number> { "user"() { return 99; } }\n';
+  writeFileSync(quotedArr, quotedArrCode);
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: quotedArr,
+        newName: "pop",
+        files: [
+          buildRenameSnapshot(quotedArr, quotedArrCode, "user", "pop", [
+            quotedArrCode.indexOf("user"),
+          ]),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+
+  const quotedProto = join(root, "quoted-proto.ts");
+  const quotedProtoCode = 'export const x = { "user": { data: 7 } };\n';
+  writeFileSync(quotedProto, quotedProtoCode);
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: quotedProto,
+        newName: "__proto__",
+        files: [
+          buildRenameSnapshot(quotedProto, quotedProtoCode, "user", "__proto__", [
+            quotedProtoCode.indexOf("user"),
+          ]),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+  // 安全对照："user" -> "fresh"
+  assertSafeRename({
+    workspaceRoot: root,
+    anchorFilePath: quotedProto,
+    newName: "fresh",
+    files: [
+      buildRenameSnapshot(quotedProto, quotedProtoCode, "user", "fresh", [
+        quotedProtoCode.indexOf("user"),
+      ]),
+    ],
+  });
+
+  // Audit-04: 结构类型接口重命名不得静默切换未标注对象字段或破坏调用方类型
+  const structDir = join(root, "struct");
+  mkdirSync(structDir, { recursive: true });
+  const structFile = join(structDir, "opt.ts");
+  const structCode = [
+    "interface Opt { user: number; }",
+    "const obj = { user: 7, value: 3 };",
+    "function calc(x: Opt) { return x.user; }",
+    "export const out = calc(obj);",
+  ].join("\n");
+  writeFileSync(structFile, structCode);
+  const optAndReadOffsets = [structCode.indexOf("user"), structCode.lastIndexOf("user")];
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: structDir,
+        anchorFilePath: structFile,
+        newName: "value",
+        files: [buildRenameSnapshot(structFile, structCode, "user", "value", optAndReadOffsets)],
+      }),
+    { code: "unsupported_operation" },
+  );
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: structDir,
+        anchorFilePath: structFile,
+        newName: "fresh",
+        files: [buildRenameSnapshot(structFile, structCode, "user", "fresh", optAndReadOffsets)],
+      }),
+    { code: "unsupported_operation" },
+  );
+  // 显式类型标注对照：三处同步改为 fresh 必须放行
+  const annotatedFile = join(structDir, "annotated.ts");
+  const annotatedCode = [
+    "interface Opt { user: number; }",
+    "const obj: Opt = { user: 7 };",
+    "function calc(x: Opt) { return x.user; }",
+    "export const out = calc(obj);",
+  ].join("\n");
+  writeFileSync(annotatedFile, annotatedCode);
+  assertSafeRename({
+    workspaceRoot: structDir,
+    anchorFilePath: annotatedFile,
+    newName: "fresh",
+    files: [
+      buildRenameSnapshot(
+        annotatedFile,
+        annotatedCode,
+        "user",
+        "fresh",
+        allMatches(annotatedCode, "user"),
+      ),
+    ],
+  });
+
+  // Audit-05: Vue 动态指令参数 @[user] / :[user] 位于同节点 v-for 作用域内（与属性书写顺序无关）
+  for (const [label, tag] of [
+    [
+      "vfor-before-event",
+      `<div v-for="id in ['dblclick']" :key="id" @[user]="doIt()">{{ id }}</div>`,
+    ],
+    [
+      "event-before-vfor",
+      `<div @[user]="doIt()" v-for="id in ['dblclick']" :key="id">{{ id }}</div>`,
+    ],
+    ["dyn-attr", `<div v-for="id in ['title']" :key="id" :[user]="'ok'">{{ id }}</div>`],
+  ] as const) {
+    const vuePath = join(root, `${label}.vue`);
+    const vueCode = [
+      '<script setup lang="ts">',
+      'const user = "click";',
+      "function doIt() {}",
+      "</script>",
+      "<template>",
+      `  ${tag}`,
+      "  <span>{{ user }}</span>",
+      "</template>",
+    ].join("\n");
+    writeFileSync(vuePath, vueCode);
+    assert.throws(
+      () =>
+        assertSafeRename({
+          workspaceRoot: root,
+          anchorFilePath: vuePath,
+          newName: "id",
+          files: [buildRenameSnapshot(vuePath, vueCode, "user", "id", allMatches(vueCode, "user"))],
+        }),
+      { code: "unsupported_operation" },
+      label,
+    );
+    assertSafeRename({
+      workspaceRoot: root,
+      anchorFilePath: vuePath,
+      newName: "keyName",
+      files: [
+        buildRenameSnapshot(vuePath, vueCode, "user", "keyName", allMatches(vueCode, "user")),
+      ],
+    });
+  }
+
+  // Audit-10: 默认 DOM 标准库（如 URL）不依赖源码关键词注释即可解析，缺失基类仍拒绝
+  const urlDir = join(root, "url-lib");
+  mkdirSync(urlDir, { recursive: true });
+  const urlFile = join(urlDir, "item.ts");
+  const urlCode = "class Item extends URL { user() { return this.href; } }\n";
+  writeFileSync(urlFile, urlCode);
+  assertSafeRename({
+    workspaceRoot: urlDir,
+    anchorFilePath: urlFile,
+    newName: "getLink",
+    files: [buildRenameSnapshot(urlFile, urlCode, "user", "getLink", [urlCode.indexOf("user")])],
+  });
+  const missingBaseFile = join(urlDir, "missing-base.ts");
+  const missingBaseCode = "class Bad extends MissingUnknownBase { user() { return 1; } }\n";
+  writeFileSync(missingBaseFile, missingBaseCode);
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: urlDir,
+        anchorFilePath: missingBaseFile,
+        newName: "getLink",
+        files: [
+          buildRenameSnapshot(missingBaseFile, missingBaseCode, "user", "getLink", [
+            missingBaseCode.indexOf("user"),
+          ]),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+});
+
+test("Audit-06/07: Python class-body LOAD_NAME shadowing and call keyword argument collisions", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "lcode-rename-r5-py-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const py = (name: string) => join(root, name);
+
+  // Audit-06: 类体后文 value = 2 导致前文读取改为 LOAD_NAME（跳过函数参数取模块全局 1）
+  const clsLoadName = [
+    "value = 1",
+    "def f(user: int) -> int:",
+    "    class C:",
+    "        result: int = user",
+    "        value: int = 2",
+    "    return C.result + user",
+  ].join("\n");
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: py("cls_load.py"),
+        newName: "value",
+        files: [
+          buildRenameSnapshot(
+            py("cls_load.py"),
+            clsLoadName,
+            "user",
+            "value",
+            allMatches(clsLoadName, "user"),
+          ),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+  // 对照 1：改名为 fresh 放行
+  assertSafeRename({
+    workspaceRoot: root,
+    anchorFilePath: py("cls_load.py"),
+    newName: "fresh",
+    files: [
+      buildRenameSnapshot(
+        py("cls_load.py"),
+        clsLoadName,
+        "user",
+        "fresh",
+        allMatches(clsLoadName, "user"),
+      ),
+    ],
+  });
+  // 对照 2：去掉类体中同名赋值后改名为 value 放行
+  const clsNoShadow = clsLoadName.replace("        value: int = 2\n", "");
+  assertSafeRename({
+    workspaceRoot: root,
+    anchorFilePath: py("cls_clean.py"),
+    newName: "value",
+    files: [
+      buildRenameSnapshot(
+        py("cls_clean.py"),
+        clsNoShadow,
+        "user",
+        "value",
+        allMatches(clsNoShadow, "user"),
+      ),
+    ],
+  });
+
+  // Audit-07: 形参改名导致重复关键字参数 f(value=1, value=2) 或与 **kw 冲突 f(1, value=2)
+  const kwDup = [
+    "def f(user: int, **kw: int):",
+    "    return user, kw",
+    "print(f(user=1, value=2))",
+  ].join("\n");
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: py("kw_dup.py"),
+        newName: "value",
+        files: [
+          buildRenameSnapshot(py("kw_dup.py"), kwDup, "user", "value", allMatches(kwDup, "user")),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+  // **kw 位置传参冲突 f(1, value=2)
+  const kwCapture = [
+    "def f(user: int, **kw: int):",
+    "    return user, kw",
+    "print(f(1, value=2))",
+  ].join("\n");
+  assert.throws(
+    () =>
+      assertSafeRename({
+        workspaceRoot: root,
+        anchorFilePath: py("kw_cap.py"),
+        newName: "value",
+        files: [
+          buildRenameSnapshot(
+            py("kw_cap.py"),
+            kwCapture,
+            "user",
+            "value",
+            allMatches(kwCapture, "user"),
+          ),
+        ],
+      }),
+    { code: "unsupported_operation" },
+  );
+  // 安全对照：改名为 fresh，以及不同调用 g(value=2) 互不冲突
+  assertSafeRename({
+    workspaceRoot: root,
+    anchorFilePath: py("kw_dup.py"),
+    newName: "fresh",
+    files: [
+      buildRenameSnapshot(py("kw_dup.py"), kwDup, "user", "fresh", allMatches(kwDup, "user")),
+    ],
+  });
+  const separateCalls = [
+    "def f(user: int):",
+    "    return user",
+    "def g(value: int):",
+    "    return value",
+    "print(f(user=1), g(value=2))",
+  ].join("\n");
+  assertSafeRename({
+    workspaceRoot: root,
+    anchorFilePath: py("kw_sep.py"),
+    newName: "value",
+    files: [
+      buildRenameSnapshot(
+        py("kw_sep.py"),
+        separateCalls,
+        "user",
+        "value",
+        allMatches(separateCalls, "user"),
+      ),
+    ],
+  });
+});

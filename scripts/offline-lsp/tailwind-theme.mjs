@@ -1,6 +1,7 @@
 import { parse } from "@babel/parser";
 import { createLineIndex } from "../config-lsp/stdio-rpc.mjs";
 import { readRelative } from "./relative.mjs";
+export { customRule } from "./tailwind-rules.mjs";
 
 const scales = {
   colors: "color",
@@ -164,6 +165,30 @@ export function configTheme(doc) {
   return collectConfigTokens(doc, parseConfigAst(doc));
 }
 
+/**
+ * 根因：此前 Monorepo 扫描以配置文件全文 `.includes(pkgDir)` 判断归属，注释中提及无关包名也会改变选择。
+ * 修复依据：通过 AST 仅提取 `content`（数组或 `content.files`）中的静态字符串字面量模式，完全忽略注释与无关文本。
+ */
+export function configContentPatterns(doc) {
+  const parsed = parseConfigAst(doc);
+  if (!parsed) return [];
+  const resolve = (node) => (node?.type === "Identifier" ? parsed.constants.get(node.name) : node);
+  const contentNode = resolve(properties(resolve(parsed.config)).get("content")?.value);
+  const filesNode =
+    contentNode?.type === "ArrayExpression"
+      ? contentNode
+      : contentNode?.type === "ObjectExpression"
+        ? resolve(properties(contentNode).get("files")?.value)
+        : undefined;
+  if (filesNode?.type !== "ArrayExpression") return [];
+  const out = [];
+  for (const el of filesNode.elements) {
+    const val = resolve(unwrap(el));
+    if (val?.type === "StringLiteral" && val.value.trim()) out.push(val.value.trim());
+  }
+  return out;
+}
+
 export async function configThemeWithPresets(doc, ctx, depth = 0, seen = new Set()) {
   const tokens = new Map();
   if (depth > 4 || seen.has(doc.uri)) return tokens;
@@ -229,160 +254,4 @@ export async function cssTheme(doc, ctx) {
   }
   await load(doc, 0);
   return tokens;
-}
-
-const propertiesByPrefix = {
-  bg: "background-color",
-  text: "color",
-  border: "border-color",
-  ring: "--tw-ring-color",
-  fill: "fill",
-  stroke: "stroke",
-  outline: "outline-color",
-  p: "padding",
-  px: "padding-inline",
-  py: "padding-block",
-  pt: "padding-top",
-  pb: "padding-bottom",
-  pl: "padding-left",
-  pr: "padding-right",
-  ps: "padding-inline-start",
-  pe: "padding-inline-end",
-  m: "margin",
-  mx: "margin-inline",
-  my: "margin-block",
-  mt: "margin-top",
-  mb: "margin-bottom",
-  ml: "margin-left",
-  mr: "margin-right",
-  ms: "margin-inline-start",
-  me: "margin-inline-end",
-  w: "width",
-  h: "height",
-  size: "size",
-  "min-w": "min-width",
-  "max-w": "max-width",
-  "min-h": "min-height",
-  "max-h": "max-height",
-  gap: "gap",
-  "gap-x": "column-gap",
-  "gap-y": "row-gap",
-  top: "top",
-  right: "right",
-  bottom: "bottom",
-  left: "left",
-  inset: "inset",
-  "inset-x": "inset-inline",
-  "inset-y": "inset-block",
-  start: "inset-inline-start",
-  end: "inset-inline-end",
-  rounded: "border-radius",
-  shadow: "box-shadow",
-  font: "font-family",
-  animate: "animation",
-  opacity: "opacity",
-  z: "z-index",
-};
-
-const NEGATIVE_ALLOWED = new Set([
-  "m",
-  "mx",
-  "my",
-  "mt",
-  "mb",
-  "ml",
-  "mr",
-  "ms",
-  "me",
-  "top",
-  "right",
-  "bottom",
-  "left",
-  "inset",
-  "inset-x",
-  "inset-y",
-  "start",
-  "end",
-  "z",
-]);
-
-// 根因：静态主题解析此前未映射 `theme.extend.inset` 与 `top`/`right`/`bottom`/`left`/`inset-x` 等定位前缀及负值类。
-// 修复依据：为定位、宽高、内外边距与间隙补齐对应 theme scale，并按域优先再回退 `--spacing-*` 的 Tailwind 语义顺序解析。
-function scaleCandidatesFor(prefix) {
-  if (["bg", "text", "border", "ring", "fill", "stroke", "outline"].includes(prefix))
-    return ["color"];
-  if (
-    ["top", "right", "bottom", "left", "inset", "inset-x", "inset-y", "start", "end"].includes(
-      prefix,
-    )
-  )
-    return ["inset", "spacing"];
-  if (["p", "px", "py", "pt", "pb", "pl", "pr", "ps", "pe"].includes(prefix))
-    return ["padding", "spacing"];
-  if (["m", "mx", "my", "mt", "mb", "ml", "mr", "ms", "me"].includes(prefix))
-    return ["margin", "spacing"];
-  if (prefix === "w") return ["width", "spacing"];
-  if (prefix === "h") return ["height", "spacing"];
-  if (prefix === "size") return ["width", "height", "spacing"];
-  if (["min-w", "max-w", "min-h", "max-h"].includes(prefix)) return [prefix, "spacing"];
-  if (["gap", "gap-x", "gap-y"].includes(prefix)) return ["gap", "spacing"];
-  return [
-    {
-      rounded: "radius",
-      shadow: "shadow",
-      font: "font",
-      animate: "animate",
-      opacity: "opacity",
-      z: "z",
-    }[prefix] ?? "spacing",
-  ];
-}
-
-export function customRule(candidate, tokens) {
-  const parts = candidate.split(":");
-  const rawName = parts.pop();
-  const negative = rawName.startsWith("-");
-  const name = negative ? rawName.slice(1) : rawName;
-  const firstDash = name.indexOf("-");
-  if (firstDash < 0 && !parts.length) return;
-  let prefix = "";
-  let suffix = "";
-  if (firstDash > 0) {
-    const secondDash = name.indexOf("-", firstDash + 1);
-    if (secondDash > 0 && Object.hasOwn(propertiesByPrefix, name.slice(0, secondDash))) {
-      prefix = name.slice(0, secondDash);
-      suffix = name.slice(secondDash + 1);
-    } else {
-      prefix = name.slice(0, firstDash);
-      suffix = name.slice(firstDash + 1);
-    }
-  }
-  let match;
-  if (
-    prefix &&
-    Object.hasOwn(propertiesByPrefix, prefix) &&
-    (!negative || NEGATIVE_ALLOWED.has(prefix))
-  ) {
-    for (const scale of scaleCandidatesFor(prefix)) {
-      const hit = tokens.get("--" + scale + "-" + suffix);
-      if (hit) {
-        match = hit;
-        break;
-      }
-    }
-  }
-  const size = !negative && prefix === "text" && tokens.get("--text-" + suffix);
-  const item = match || size;
-  const screen = parts.map((part) => tokens.get("--breakpoint-" + part)).find(Boolean);
-  if (!item && !screen) return;
-  const formattedVal = item ? (negative ? `calc(${item.value} * -1)` : item.value) : "";
-  const css = item
-    ? match && prefix === "size"
-      ? `width: ${formattedVal}; height: ${formattedVal};`
-      : (match ? propertiesByPrefix[prefix] : "font-size") + ": " + formattedVal + ";"
-    : rawName;
-  return {
-    css: screen ? "@media (min-width: " + screen.value + ") { " + css + " }" : css,
-    location: (item || screen).location,
-  };
 }

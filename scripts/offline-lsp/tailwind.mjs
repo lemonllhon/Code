@@ -1,6 +1,17 @@
-import { clean, cssTheme, configThemeWithPresets, customRule } from "./tailwind-theme.mjs";
+import {
+  contentPatternMatchesFile,
+  mergeLinkedMonorepoThemes,
+  packageDependsOn,
+} from "./tailwind-rules.mjs";
+import {
+  clean,
+  configContentPatterns,
+  configThemeWithPresets,
+  cssTheme,
+  customRule,
+} from "./tailwind-theme.mjs";
 import { readdir } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { __unstable__loadDesignSystem as loadDesignSystem } from "tailwindcss";
 import defaults from "tailwindcss/theme.css";
@@ -68,7 +79,8 @@ async function probeFolderTheme(doc, ctx, dir, folder) {
     if (/@(?:import\s+["']tailwindcss|config\b)/.test(text)) {
       return {
         theme: await cssTheme(source, ctx),
-        sourceText: source.text,
+        contentPatterns: [],
+        sourcePath: relative(ctx.workspaceRoot, join(folder, path)).replaceAll("\\", "/"),
         kind: "css",
         legacy: true,
       };
@@ -80,13 +92,17 @@ async function probeFolderTheme(doc, ctx, dir, folder) {
     if (config) {
       return {
         theme: await configThemeWithPresets(config, ctx),
-        sourceText: config.text,
+        contentPatterns: configContentPatterns(config),
+        sourcePath: relative(ctx.workspaceRoot, join(folder, "tailwind.config." + ext)).replaceAll(
+          "\\",
+          "/",
+        ),
         kind: "config",
         legacy: true,
       };
     }
   }
-  return { theme: null, legacy };
+  return { theme: null, contentPatterns: [], legacy };
 }
 
 async function detectMonorepoInfo(doc, ctx, dir) {
@@ -166,16 +182,22 @@ async function discoverMonorepoCandidateDirs(workspaceRoot, workspaces) {
   return candidates;
 }
 
-async function monorepoFallbackTheme(doc, ctx, dir, currentPkgDir, currentPkgDoc) {
+async function monorepoFallbackTheme(doc, ctx, dir, docPath, currentPkgDir, currentPkgDoc) {
   const { isMonorepo, workspaces } = await detectMonorepoInfo(doc, ctx, dir);
   if (!isMonorepo) return null;
 
-  // 根因：Monorepo 子包（如 hoppscotch-common）自身无 tailwind.config，此前在子包 package.json 处中断搜索。
-  // 修复依据：仅在工作区根命中 Monorepo 标识时继续向上探测根配置并有界扫描同仓工作区包配置，保留非 Monorepo 子包隔离语义。
+  // 根因：此前 Monorepo 扫描以全文包含与目录名排序合并兄弟应用配置，导致无关应用被命中、注释影响选择、多应用冲突按目录名相互覆盖。
+  // 修复依据：仅依据 AST 解析的 `content` 路径范围与 `package.json` 真实依赖建立归属；无关联不命中，多应用值冲突保留全部来源并明确提示歧义。
   let folder = dirname(currentPkgDir);
   for (let depth = 0; depth < 8; depth++) {
     const hit = await probeFolderTheme(doc, ctx, dir, folder);
-    if (hit.theme) return hit.theme;
+    if (hit.theme) {
+      const coversDoc =
+        hit.kind !== "config" ||
+        hit.contentPatterns.length === 0 ||
+        hit.contentPatterns.some((p) => contentPatternMatchesFile(folder, p, docPath));
+      if (coversDoc) return hit.theme;
+    }
     if (!relative(folder, ctx.workspaceRoot)) break;
     folder = dirname(folder);
   }
@@ -189,35 +211,24 @@ async function monorepoFallbackTheme(doc, ctx, dir, currentPkgDir, currentPkgDoc
       /* ignore malformed package.json */
     }
   }
-  const currentDirName = basename(currentPkgDir);
   const candidateDirs = await discoverMonorepoCandidateDirs(ctx.workspaceRoot, workspaces);
-  const found = [];
+  const linked = [];
   for (const candidateDir of candidateDirs) {
     if (!relative(candidateDir, currentPkgDir)) continue;
     const hit = await probeFolderTheme(doc, ctx, dir, candidateDir);
     if (!hit.theme) continue;
-    let score = hit.kind === "config" ? 1 : 0;
-    if (
-      (currentDirName && hit.sourceText?.includes(currentDirName)) ||
-      (currentPkgName && hit.sourceText?.includes(currentPkgName))
-    ) {
-      score += 4;
-    }
-    if (currentPkgName) {
-      const pkg = await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")));
-      if (pkg?.text.includes(`"${currentPkgName}"`)) score += 2;
-    }
-    found.push({ score, rel: relative(ctx.workspaceRoot, candidateDir), theme: hit.theme });
+    const contentMatches = hit.contentPatterns.some((p) =>
+      contentPatternMatchesFile(candidateDir, p, docPath),
+    );
+    const pkg = currentPkgName
+      ? await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")))
+      : null;
+    const depMatches = Boolean(pkg && packageDependsOn(pkg.text, currentPkgName));
+    if (!contentMatches && !depMatches) continue;
+    linked.push({ theme: hit.theme, sourcePath: hit.sourcePath });
   }
-  if (!found.length) return null;
-  const maxScore = Math.max(...found.map((item) => item.score));
-  const selected = maxScore > 1 ? found.filter((item) => item.score > 1) : found;
-  selected.sort((a, b) => a.score - b.score || a.rel.localeCompare(b.rel));
-  const merged = new Map();
-  for (const item of selected) {
-    for (const [k, v] of item.theme) merged.set(k, v);
-  }
-  return merged;
+  if (!linked.length) return null;
+  return mergeLinkedMonorepoThemes(linked);
 }
 
 async function project(doc, ctx) {
@@ -226,7 +237,8 @@ async function project(doc, ctx) {
   if (/\.(css|vue)$/i.test(doc.uri) && /@(?:import\s+["']tailwindcss|config\b|theme\b)/.test(local))
     return cssTheme(doc, ctx);
   let legacy = marker.test(local);
-  const dir = dirname(fileURLToPath(doc.uri));
+  const docPath = fileURLToPath(doc.uri);
+  const dir = dirname(docPath);
   let folder = dir;
   let stoppedAtPkgDir;
   let stoppedPkgDoc;
@@ -248,6 +260,7 @@ async function project(doc, ctx) {
       doc,
       ctx,
       dir,
+      docPath,
       stoppedAtPkgDir,
       stoppedPkgDoc,
     );
@@ -290,7 +303,8 @@ async function resolve(input, pos, ctx) {
       const custom = customRule(item.name, locations);
       const css = custom?.css ?? (await standard).candidatesToCss([item.name])[0];
       if (css) lines.push(item.conditional ? "Candidate: " + item.name + "\n" + css : css);
-      if (custom?.location) definitions.push(custom.location);
+      if (custom?.locations?.length) definitions.push(...custom.locations);
+      else if (custom?.location) definitions.push(custom.location);
     }
     const token = matches[0];
     return {
@@ -338,7 +352,9 @@ export default {
         if (!/^[\w:-]{1,160}$/.test(name)) continue;
         const variant = name.slice(0, name.lastIndexOf(":") + 1);
         const base = name.slice(variant.length);
-        const css = customRule(base, theme)?.css ?? system.candidatesToCss([base])[0];
+        const custom = customRule(base, theme);
+        if (custom?.ambiguous) continue;
+        const css = custom?.css ?? system.candidatesToCss([base])[0];
         if (!css) continue;
         const properties = [...css.matchAll(/^\s*([a-z][\w-]*):/gm)].map((m) => m[1]).sort();
         if (!properties.length) continue;

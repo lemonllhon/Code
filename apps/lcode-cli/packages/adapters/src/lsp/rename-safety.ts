@@ -18,27 +18,22 @@ import {
   type RenamedSpan,
 } from "./rename-ts-host.js";
 import {
+  collectRenameNameNodes,
   assertValidTypeDeclarationName,
   isSpanInsideCommentOrLiteral,
+  matchesRenameSpan,
+  resolveMemberNameSymbol,
   resolveRenamedOccurrenceSymbols,
   resolveTargetSymbol,
+  type RenameNameNode,
 } from "./rename-ts-members.js";
+import { verifyStructuralMemberRename } from "./rename-ts-structural.js";
 import { buildVueRenameEntry } from "./rename-vue.js";
 
 export type { RenamedFileSnapshot, RenamedSpan };
 
 function rejectUnsafeRename(reason: string): never {
   throw new LspError("unsupported_operation", reason);
-}
-
-function collectIdentifiers(ts: typeof Ts, sf: Ts.SourceFile): Ts.Identifier[] {
-  const out: Ts.Identifier[] = [];
-  const visit = (node: Ts.Node) => {
-    if (ts.isIdentifier(node)) out.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return out;
 }
 
 function verifyTypeScriptRename(
@@ -61,7 +56,7 @@ function verifyTypeScriptRename(
   for (const item of files) {
     if (!isScriptPath(item.filePath)) continue;
     if (
-      /\b(?:class|interface|export|extends|implements|declare)\b/u.test(item.before) ||
+      /\b(?:class|interface|type|export|extends|implements|declare)\b/u.test(item.before) ||
       !/\b(?:import|export)\b/u.test(item.before)
     ) {
       mayNeedWorkspaceProject = true;
@@ -91,8 +86,9 @@ function verifyTypeScriptRename(
   if (!entries.length) return;
 
   const entryPaths = entries.map((entry) => entry.virtualPath);
+  const editedSourcePaths = files.map((file) => resolve(file.filePath));
   const discovery = mayNeedWorkspaceProject
-    ? discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths)
+    ? discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths, editedSourcePaths)
     : undefined;
   const rootNames = discovery ? discovery.rootNames : entryPaths;
   const programConfig = { compilerOptions: discovery?.compilerOptions, libDir };
@@ -128,8 +124,8 @@ function verifyTypeScriptRename(
     spans: readonly RenamedSpan[];
     allSpans: readonly RenamedSpan[];
     mapAfterToBeforeVirtual: (afterStart: number, afterEnd: number) => number;
-    afterIdents: Ts.Identifier[];
-    beforeIdentByStart: Map<number, Ts.Identifier>;
+    afterIdents: RenameNameNode[];
+    beforeIdentByStart: Map<number, RenameNameNode>;
   }> = [];
 
   for (const entry of entries) {
@@ -168,20 +164,18 @@ function verifyTypeScriptRename(
       rejectUnsafeRename(`Rename to "${newName}" conflicts with an existing declaration in scope.`);
     }
 
-    const beforeIdents = collectIdentifiers(ts, beforeSf);
-    const afterIdents = collectIdentifiers(ts, afterSf);
-    const beforeIdentByStart = new Map<number, Ts.Identifier>();
+    const beforeIdents = collectRenameNameNodes(ts, beforeSf);
+    const afterIdents = collectRenameNameNodes(ts, afterSf);
+    const beforeIdentByStart = new Map<number, RenameNameNode>();
     for (const id of beforeIdents) beforeIdentByStart.set(id.getStart(beforeSf), id);
 
     for (const span of entry.spans) {
-      const beforeNode = beforeIdents.find(
-        (id) => id.getStart(beforeSf) >= span.beforeStart && id.getEnd() <= span.beforeEnd,
+      const beforeNode = beforeIdents.find((id) =>
+        matchesRenameSpan(ts, beforeSf, id, span.beforeStart, span.beforeEnd),
       );
       const afterNode = afterIdents.find(
         (id) =>
-          id.getStart(afterSf) >= span.afterStart &&
-          id.getEnd() <= span.afterEnd &&
-          id.text === newName,
+          matchesRenameSpan(ts, afterSf, id, span.afterStart, span.afterEnd) && id.text === newName,
       );
       // 根因：此前遇到无法匹配为 Identifier 的脚本编辑位置（如 Vue 偏移错位或类型名退化为 `string` 关键字节点）直接 `continue` 静默跳过验证。
       // 修复依据：仅允许注释/字符串字面量内的辅助替换无标识符节点；任何代码区编辑若前后无法可靠匹配为合法 Identifier，一律失败闭合拒绝。
@@ -265,7 +259,8 @@ function verifyTypeScriptRename(
   if (renamedBeforeSymbols.size > 0) {
     if (files.length > 1 || requiresWorkspaceCompleteness(ts, renamedBeforeSymbols)) {
       const checkedDiscovery =
-        discovery ?? discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths);
+        discovery ??
+        discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths, editedSourcePaths);
       if (!checkedDiscovery.complete) {
         rejectUnsafeRename(
           checkedDiscovery.incompleteReason ??
@@ -289,6 +284,20 @@ function verifyTypeScriptRename(
       beforeBuild.libLoaded && afterBuild.libLoaded,
       rejectUnsafeRename,
     );
+    const spansByVirtualPath = new Map<string, readonly RenamedSpan[]>();
+    for (const unit of fileUnits) spansByVirtualPath.set(unit.beforeSf.fileName, unit.spans);
+    verifyStructuralMemberRename({
+      ts,
+      beforeProgram,
+      afterProgram,
+      checkerBefore,
+      checkerAfter,
+      newName,
+      renamedBeforeSymbols,
+      renamedAfterSymbols,
+      spansByVirtualPath,
+      reject: rejectUnsafeRename,
+    });
   }
 
   if (!renamedAfterSymbols.size) return;
@@ -298,22 +307,27 @@ function verifyTypeScriptRename(
       if (afterIdent.text !== newName) continue;
       const start = afterIdent.getStart(unit.afterSf);
       const end = afterIdent.getEnd();
-      if (unit.spans.some((s) => start >= s.afterStart && end <= s.afterEnd)) continue;
+      if (
+        unit.spans.some((s) =>
+          matchesRenameSpan(ts, unit.afterSf, afterIdent, s.afterStart, s.afterEnd),
+        )
+      )
+        continue;
 
       const beforeStart = unit.mapAfterToBeforeVirtual(start, end);
       const beforeIdent = beforeStart >= 0 ? unit.beforeIdentByStart.get(beforeStart) : undefined;
 
       const afterCandidates = [
-        checkerAfter.getSymbolAtLocation(afterIdent),
-        ...(ts.isShorthandPropertyAssignment(afterIdent.parent)
+        resolveMemberNameSymbol(ts, checkerAfter, afterIdent),
+        ...(ts.isIdentifier(afterIdent) && ts.isShorthandPropertyAssignment(afterIdent.parent)
           ? [checkerAfter.getShorthandAssignmentValueSymbol(afterIdent.parent)]
           : []),
       ].filter((s): s is Ts.Symbol => Boolean(s));
 
       const beforeCandidates = beforeIdent
         ? [
-            checkerBefore.getSymbolAtLocation(beforeIdent),
-            ...(ts.isShorthandPropertyAssignment(beforeIdent.parent)
+            resolveMemberNameSymbol(ts, checkerBefore, beforeIdent),
+            ...(ts.isIdentifier(beforeIdent) && ts.isShorthandPropertyAssignment(beforeIdent.parent)
               ? [checkerBefore.getShorthandAssignmentValueSymbol(beforeIdent.parent)]
               : []),
           ].filter((s): s is Ts.Symbol => Boolean(s))

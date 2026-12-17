@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type * as Ts from "typescript";
+import { projectVueScript } from "./rename-vue-sfc.js";
+export { loadTypeScript, loadTypeScriptRuntime } from "./rename-ts-runtime.js";
 
 export interface RenamedSpan {
   beforeStart: number;
@@ -31,7 +31,8 @@ export interface BoundedProgramResult {
   libLoaded: boolean;
 }
 
-const TS_JS_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const TS_JS_VUE_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue"];
+const READONLY_VUE_SUFFIX = ".__lcode_vue_ro__.ts";
 const EXCLUDED_DIRS = [
   "node_modules",
   ".git",
@@ -47,74 +48,20 @@ const MAX_DISK_READS = 1000;
 const MAX_DISK_BYTES = 16 * 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES = 1024 * 1024;
 
-let cachedTs: { ts: typeof Ts; libDir?: string } | null | undefined;
 const cachedLibTexts = new Map<string, string | undefined>();
-
-function resolveTsLibDir(base: string, isExplicitPath: boolean): string | undefined {
-  let entryPath = isExplicitPath ? base : undefined;
-  if (!entryPath) {
-    try {
-      entryPath = createRequire(base).resolve("typescript");
-    } catch (resolveError) {
-      // 当前探测基准无法解析 typescript 包入口时留空由后续候选回退。
-      void resolveError;
-      return undefined;
-    }
-  }
-  const dir = dirname(entryPath);
-  return existsSync(join(dir, "lib.es5.d.ts")) ? dir : undefined;
-}
-
-export function loadTypeScriptRuntime(
-  typescriptPath?: string,
-): { ts: typeof Ts; libDir?: string } | null {
-  if (
-    cachedTs !== undefined &&
-    (cachedTs !== null || !typescriptPath) &&
-    (!typescriptPath || cachedTs?.libDir)
-  ) {
-    return cachedTs;
-  }
-  const bases = [
-    ...(typescriptPath && isAbsolute(typescriptPath) ? [typescriptPath] : []),
-    ...(process.argv[1] && isAbsolute(process.argv[1]) ? [process.argv[1]] : []),
-    resolve(process.cwd(), "package.json"),
-  ];
-  for (const base of bases) {
-    let loaded: unknown;
-    try {
-      loaded = createRequire(base)(base === typescriptPath ? base : "typescript");
-    } catch (loadError) {
-      // 当前候选路径缺少随包或工作区 TypeScript 运行时时安全回退到下一候选入口。
-      void loadError;
-      loaded = undefined;
-    }
-    if (
-      loaded &&
-      typeof loaded === "object" &&
-      "createProgram" in loaded &&
-      typeof loaded.createProgram === "function"
-    ) {
-      cachedTs = {
-        ts: loaded as typeof Ts,
-        libDir: resolveTsLibDir(base, base === typescriptPath),
-      };
-      return cachedTs;
-    }
-  }
-  cachedTs = null;
-  return null;
-}
-
-export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
-  return loadTypeScriptRuntime(typescriptPath)?.ts ?? null;
-}
+const cachedLibSourceFiles = new Map<string, Ts.SourceFile>();
 
 export function isScriptPath(filePath: string): boolean {
   return /\.(?:[cm]?[jt]sx?|vue)$/iu.test(filePath);
 }
 
-export { projectVueScript } from "./rename-vue.js";
+export { projectVueScript };
+
+export function extractReadonlyVueSource(virtualPath: string): string | undefined {
+  return virtualPath.endsWith(READONLY_VUE_SUFFIX)
+    ? virtualPath.slice(0, -READONLY_VUE_SUFFIX.length)
+    : undefined;
+}
 
 function normalizePathKey(ts: typeof Ts, filePath: string): string {
   const full = resolve(filePath);
@@ -160,19 +107,25 @@ function readConfigOptionsAndFiles(
 }
 
 /**
- * 根因：此前 `readDirectory` 限制深度 4 且超过 `seedPaths + 24` 即截断候选文件，并且截断后仍安静放行继承碰撞检查。
- * 修复依据：结合工作区 `tsconfig/jsconfig` 与全深度工程文件枚举收集类/接口图，显式返回完整性标志与原因以便调用方 fail-closed。
+ * 根因：此前 `readDirectory` 仅枚举 TS/JS 文件，未将未参与编辑的 `.vue` 子类脚本纳入工程类型图，导致父类改名漏检 Vue 子类覆盖。
+ * 修复依据：结合工作区 `tsconfig/jsconfig` 与全深度 TS/JS/Vue 枚举收集工程图，未编辑 `.vue` 映射为只读虚拟脚本参与检查、不生成补丁。
  */
 export function discoverWorkspaceProjectFiles(
   ts: typeof Ts,
   workspaceRoot: string,
   seedPaths: readonly string[],
+  editedSourcePaths?: readonly string[],
 ): TsProjectDiscoveryResult {
   const { compilerOptions, configFiles } = readConfigOptionsAndFiles(ts, workspaceRoot, seedPaths);
+  const editedKeys = new Set((editedSourcePaths ?? []).map((p) => normalizePathKey(ts, p)));
   const seen = new Set<string>();
   const out: string[] = [];
   const pushFile = (filePath: string) => {
     const full = resolve(filePath);
+    if (/\.vue$/iu.test(full)) {
+      if (editedKeys.has(normalizePathKey(ts, full))) return true;
+      return pushFile(full + READONLY_VUE_SUFFIX);
+    }
     const key = normalizePathKey(ts, full);
     if (seen.has(key)) return true;
     if (out.length >= MAX_DISCOVERY_FILES) return false;
@@ -203,7 +156,7 @@ export function discoverWorkspaceProjectFiles(
 
   let candidates: string[] = [];
   try {
-    candidates = ts.sys.readDirectory(workspaceRoot, TS_JS_EXTS, EXCLUDED_DIRS);
+    candidates = ts.sys.readDirectory(workspaceRoot, TS_JS_VUE_EXTS, EXCLUDED_DIRS);
   } catch (readDirError) {
     // 目录枚举失败时不能证明其余工程文件无继承冲突，记录不完整状态供成员/导出改名失败闭合。
     void readDirError;
@@ -224,14 +177,6 @@ export function discoverWorkspaceProjectFiles(
   }
 
   return { rootNames: out, compilerOptions, complete, incompleteReason };
-}
-
-export function discoverWorkspaceClassFiles(
-  ts: typeof Ts,
-  workspaceRoot: string,
-  seedPaths: readonly string[],
-): string[] {
-  return discoverWorkspaceProjectFiles(ts, workspaceRoot, seedPaths).rootNames;
 }
 
 export function mapAfterOffsetToBefore(afterOffset: number, spans: readonly RenamedSpan[]): number {
@@ -314,20 +259,25 @@ export function createBoundedProgram(
     return content;
   };
 
+  const vueProjectedCache = new Map<string, { projected: string; jsx: boolean } | undefined>();
+  const readProjectedVue = (
+    virtualPath: string,
+  ): { projected: string; jsx: boolean } | undefined => {
+    const key = norm(virtualPath);
+    if (vueProjectedCache.has(key)) return vueProjectedCache.get(key);
+    const realVue = extractReadonlyVueSource(virtualPath);
+    const raw = realVue ? readDiskBounded(realVue) : undefined;
+    const hit = raw !== undefined ? projectVueScript(raw) : undefined;
+    const entry = hit ? { projected: hit.projected, jsx: hit.jsx } : undefined;
+    vueProjectedCache.set(key, entry);
+    return entry;
+  };
+
   const libLoaded = Boolean(resolvedLibDir);
-  const needsDomLib = Array.from(overlays.values()).some((text) =>
-    /\b(?:HTMLElement|SVGElement|Element|EventTarget|Document|Window)\b/u.test(text),
-  );
-  const defaultLibs =
-    libLoaded &&
-    !config?.compilerOptions?.lib &&
-    !needsDomLib &&
-    existsSync(join(resolvedLibDir!, "lib.esnext.d.ts"))
-      ? ["lib.esnext.d.ts"]
-      : config?.compilerOptions?.lib;
+  // 根因：此前通过源码关键词正则（Window/HTMLElement 等）推断是否加载 DOM 库，导致 `extends URL` 等合法改名被误拒且被注释左右。
+  // 修复依据：沿用工程 tsconfig 的 lib/target 配置与 TS 编译器默认库规则，并缓存只读默认库 AST 兼顾性能。
   const options: Ts.CompilerOptions = {
     ...config?.compilerOptions,
-    lib: defaultLibs,
     target: config?.compilerOptions?.target ?? ts.ScriptTarget.Latest,
     module: config?.compilerOptions?.module ?? ts.ModuleKind.ESNext,
     moduleResolution: config?.compilerOptions?.moduleResolution ?? ts.ModuleResolutionKind.Bundler,
@@ -335,7 +285,6 @@ export function createBoundedProgram(
     allowJs: true,
     strict: config?.compilerOptions?.strict ?? true,
     alwaysStrict: true,
-    // 根因：固定 `noLib: true` 会屏蔽 Array/Error/Object 等内建基类类型，放行改变 pop()/toString() 多态行为的重命名。
     noLib: !libLoaded,
     noEmit: true,
     skipLibCheck: true,
@@ -350,14 +299,43 @@ export function createBoundedProgram(
       resolvedLibDir
         ? join(resolvedLibDir, ts.getDefaultLibFileName(opts))
         : baseHost.getDefaultLibFileName(opts),
-    fileExists: (fileName) =>
-      overlayByKey.has(norm(fileName)) ||
-      isDefaultLib(fileName) ||
-      (withinRoot(fileName) && ts.sys.fileExists(fileName)),
-    readFile: (fileName) => overlayByKey.get(norm(fileName))?.text ?? readDiskBounded(fileName),
+    fileExists: (fileName) => {
+      if (overlayByKey.has(norm(fileName)) || isDefaultLib(fileName)) return true;
+      const realVue = extractReadonlyVueSource(fileName);
+      if (realVue) return withinRoot(realVue) && ts.sys.fileExists(realVue);
+      return withinRoot(fileName) && ts.sys.fileExists(fileName);
+    },
+    readFile: (fileName) => {
+      const overlay = overlayByKey.get(norm(fileName));
+      if (overlay) return overlay.text;
+      if (extractReadonlyVueSource(fileName)) return readProjectedVue(fileName)?.projected;
+      return readDiskBounded(fileName);
+    },
     getSourceFile: (fileName, languageVersion) => {
       const hit = overlayByKey.get(norm(fileName));
-      const text = hit ? hit.text : readDiskBounded(fileName);
+      if (hit) return ts.createSourceFile(fileName, hit.text, languageVersion, true);
+      if (isDefaultLib(fileName)) {
+        const cacheKey = `${norm(fileName)}::${String(languageVersion)}`;
+        const cached = cachedLibSourceFiles.get(cacheKey);
+        if (cached) return cached;
+        const text = readLibCached(fileName);
+        if (text === undefined) return undefined;
+        const sf = ts.createSourceFile(fileName, text, languageVersion, true);
+        cachedLibSourceFiles.set(cacheKey, sf);
+        return sf;
+      }
+      if (extractReadonlyVueSource(fileName)) {
+        const projected = readProjectedVue(fileName);
+        if (!projected) return undefined;
+        return ts.createSourceFile(
+          fileName,
+          projected.projected,
+          languageVersion,
+          true,
+          projected.jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+        );
+      }
+      const text = readDiskBounded(fileName);
       if (text === undefined) return undefined;
       return ts.createSourceFile(fileName, text, languageVersion, true);
     },

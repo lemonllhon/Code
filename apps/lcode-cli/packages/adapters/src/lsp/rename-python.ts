@@ -61,10 +61,16 @@ function analyzePython(source: string): ResolvedPyUnit {
       return unboundSym("nonlocal", name);
     }
     if (scope.kind === "class") {
-      // 根因：类体内名称遵循运行时 `LOAD_NAME` 执行顺序，后文赋值不回溯捕获前文读取的外层/模块同名变量。
       const defPos = scope.defPositions.get(name);
-      if (defPos !== undefined && (refOffset === undefined || defPos <= refOffset)) {
-        return scopeSym(scope, name);
+      if (defPos !== undefined) {
+        if (refOffset === undefined || defPos <= refOffset) {
+          return scopeSym(scope, name);
+        }
+        // 根因：类体后文存在同名赋值时，CPython 在编译期将名称标为类局部并生成 LOAD_NAME（而非 LOAD_CLASSDEREF），
+        // 运行时在前文读取处跳过所有外层函数闭包，直接回退到模块全局或内建命名空间。
+        return moduleScope.defs.has(name)
+          ? scopeSym(moduleScope, name)
+          : unboundSym("builtin", name);
       }
     } else if (scope.defs.has(name)) {
       return scopeSym(scope, name);
@@ -190,7 +196,7 @@ export function verifyPythonRename(
       }
       if (beforeNode.lexical && beforeNode.symbol && afterNode.symbol) {
         occurrences.push({ symBefore: beforeNode.symbol, symAfter: afterNode.symbol });
-      } else if (!beforeNode.lexical) {
+      } else if (!beforeNode.lexical && !beforeNode.isKwarg) {
         renamedAttrSpans.add(beforeNode.start);
         nonLexicalClasses.add(beforeNode.enclosingClassName);
         const privBefore = isPrivateMangledRaw(beforeNode.text);
@@ -226,6 +232,35 @@ export function verifyPythonRename(
         );
         if (collidesWithUneditedAttr || cls.classScope.defs.has(mangledNew)) {
           reject(`Rename to "${newName}" collides with existing private or class attribute.`);
+        }
+      }
+    }
+
+    // 检查函数形参改名是否与同一函数调用处既有未编辑的 **kw 关键字参数碰撞（如 f(1, value=2)）。
+    for (const fn of before.funcs) {
+      const hasRenamedParam = file.spans.some((sp) =>
+        [...fn.paramStarts].some((ps) => ps >= sp.beforeStart && ps < sp.beforeEnd),
+      );
+      if (!hasRenamedParam) continue;
+      const fnCanon = canonPyName(fn.nameTok.text, fn.nameScope.enclosingClassName);
+      const fnSym = before.resolve(fn.nameScope, fnCanon, fn.nameTok.start);
+      for (const call of before.calls) {
+        if (!call.calleeTok) continue;
+        const calleeCanon = canonPyName(call.calleeTok.text, call.scope.enclosingClassName);
+        const matchesFn = call.calleeIsAttr
+          ? fn.nameScope.kind === "class" && calleeCanon === fnCanon
+          : before.resolve(call.scope, calleeCanon, call.calleeTok.start) === fnSym;
+        if (!matchesFn) continue;
+        const targetKw = canonPyName(newName, call.scope.enclosingClassName);
+        const collides = call.kwargs.some(
+          (kw) =>
+            kw.canonName === targetKw &&
+            !file.spans.some((sp) => kw.tok.start >= sp.beforeStart && kw.tok.end <= sp.beforeEnd),
+        );
+        if (collides) {
+          reject(
+            `Rename to "${newName}" conflicts with existing keyword argument "${newName}" in call to "${fn.nameTok.text}".`,
+          );
         }
       }
     }

@@ -1,5 +1,5 @@
 import type * as Ts from "typescript";
-import { resolveTargetSymbol } from "./rename-ts-members.js";
+import { resolveTargetSymbol, type RenameNameNode } from "./rename-ts-members.js";
 
 type HeritageContainer = Ts.ClassLikeDeclaration | Ts.InterfaceDeclaration;
 
@@ -9,7 +9,7 @@ type HeritageContainer = Ts.ClassLikeDeclaration | Ts.InterfaceDeclaration;
  */
 export function assertValidObjectPropertyName(
   ts: typeof Ts,
-  beforeNode: Ts.Identifier,
+  beforeNode: RenameNameNode,
   symBefore: Ts.Symbol | undefined,
   newName: string,
   reject: (reason: string) => never,

@@ -8,8 +8,14 @@ import { evidenceKey } from "./lsp-evidence.js";
 import { fitForModel } from "./lsp-format.js";
 import {
   appendDiagnosticPage,
+  canonicalizeNativeWorkspaceReport,
   compareDiagnosticRows,
+  compareStringsStrict,
   createPaginatedFileDiagnosticsState,
+  verifyDiagnosticBoundaryOverlap,
+  type CanonicalNativeReport,
+} from "./workspace-scan-diagnostics.js";
+import {
   createScanTargetResolver,
   scanSourceChangedError,
   verifyFallbackScannedSnapshots,
@@ -130,6 +136,7 @@ export async function workspaceScan(
   try {
     let paths = input.files;
     let native: Workspace | undefined;
+    let canonicalNative: CanonicalNativeReport | undefined;
     let nativeServer: string | undefined;
     let nativeHash: string | undefined;
     const verify = new Set<string>();
@@ -150,12 +157,9 @@ export async function workspaceScan(
             onDisk: Boolean(resolvedAnchor?.onDisk),
           });
         }
-        paths = [...native.files];
-        if (
-          native.scope !== "workspace" ||
-          new Set(paths).size !== paths.length ||
-          native.items.some((item) => !native!.files.includes(item.file_path))
-        )
+        canonicalNative = await canonicalizeNativeWorkspaceReport(native, resolveTarget);
+        paths = [...canonicalNative.canonicalFiles];
+        if (native.scope !== "workspace" || canonicalNative.incomplete)
           reasons.add("workspace_incomplete");
         workspace.scope = "workspace";
         // 有些服务会列出文件却漏报其错误。只补查锚点及同一票据范围内刚刚消失的问题文件。
@@ -166,7 +170,7 @@ export async function workspaceScan(
           performance.now() - prior.time < 600_000
             ? prior.scan
             : undefined;
-        const reported = new Set(native.items.map((row) => row.file_path));
+        const reported = canonicalNative.reportedCanonicalFiles;
         for (const name of new Set([canonicalAnchorName, ...(previous?.affected ?? [])])) {
           if (reported.has(name) && paths.includes(name)) continue;
           if (verify.size >= 20) {
@@ -219,16 +223,13 @@ export async function workspaceScan(
           const pageState = createPaginatedFileDiagnosticsState();
           let pageOffset = 0;
           let fileHash: string | undefined;
-          for (;;) {
-            const single = await queryRaw(
-              {
-                ...anchor,
-                filePath,
-                operation: "diagnostics",
-                ...(pageOffset > 0 ? { offset: pageOffset } : {}),
-              },
+          const queryDiagPage = (o: number) =>
+            queryRaw(
+              { ...anchor, filePath, operation: "diagnostics", ...(o > 0 ? { offset: o } : {}) },
               false,
             );
+          for (;;) {
+            const single = await queryDiagPage(pageOffset);
             const diagnostics = single.diagnostics!;
             if (pageOffset === 0) {
               fileHash = single.sourceHash;
@@ -255,7 +256,20 @@ export async function workspaceScan(
                 for (const reason of single.reasons ?? []) reasons.add(reason);
               }
             }
-            appendDiagnosticPage(pageState, diagnostics, pageOffset, single.omitted);
+            const overlap = appendDiagnosticPage(
+              pageState,
+              diagnostics,
+              pageOffset,
+              single.omitted,
+            );
+            if (overlap && !pageState.inconsistent) {
+              await verifyDiagnosticBoundaryOverlap({
+                state: pageState,
+                overlap,
+                expectedHash: fileHash,
+                queryPage: queryDiagPage,
+              });
+            }
             if (single.omitted <= 0 || diagnostics.length === 0) break;
             const nextOffset = pageOffset + diagnostics.length;
             if (
@@ -286,7 +300,7 @@ export async function workspaceScan(
               reasons.add("workspace_incomplete");
           }
           rows = collected.map((item) => ({ ...item, file_path }));
-        } else rows = native.items.filter((item) => item.file_path === file_path);
+        } else rows = canonicalNative?.itemsByCanonicalFile.get(file_path) ?? [];
         if (!(await context.allowLspRead?.(filePath))) {
           reasons.add("scope_filtered");
           continue;
@@ -321,9 +335,9 @@ export async function workspaceScan(
     if (leases.some((lease) => !lease.isCurrent())) throw scanSourceChangedError();
 
     if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
-    workspace.files.sort();
+    workspace.files.sort(compareStringsStrict);
     workspace.items.sort(
-      (a, b) => a.file_path.localeCompare(b.file_path) || compareDiagnosticRows(a, b),
+      (a, b) => compareStringsStrict(a.file_path, b.file_path) || compareDiagnosticRows(a, b),
     );
     const offset = input.offset ?? 0;
     const size = workspace.items.length;

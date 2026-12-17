@@ -1,12 +1,13 @@
-import { readdir } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as Ts from "typescript";
 import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import { isRecord } from "./documents.js";
-import { computeLineStarts, type ImportRecord } from "./link-imports.js";
+import { computeLineStarts, offsetToUtf16Position, type ImportRecord } from "./link-imports.js";
 import { loadTypeScript } from "./rename-ts-host.js";
+import { isPropertyOrMemberNameString } from "./rename-ts-members.js";
+import { buildVueVerificationDocument } from "./rename-vue.js";
 
 export const SCRIPT_LANGUAGE_IDS: Readonly<Record<string, string>> = {
   ".vue": "vue",
@@ -42,43 +43,11 @@ const CROSS_LANGUAGE_VUE_OPS = new Set<LspQuery["operation"]>([
   "previewRename",
 ]);
 
-const MAX_PRESENCE_DIRS = 1024;
-const MAX_PRESENCE_ENTRIES = 16384;
-
 export function isCrossLanguageVueScriptOp(
   filePath: string,
   operation: LspQuery["operation"],
 ): boolean {
   return TS_JS_EXTS.has(extname(filePath).toLowerCase()) && CROSS_LANGUAGE_VUE_OPS.has(operation);
-}
-
-export async function detectWorkspaceVuePresence(
-  root: string,
-  signal: AbortSignal,
-): Promise<"present" | "absent" | "truncated"> {
-  const dirs = [root];
-  let entries = 0;
-  for (let i = 0; i < dirs.length; i++) {
-    signal.throwIfAborted();
-    let items;
-    try {
-      items = await readdir(dirs[i]!, { withFileTypes: true });
-    } catch (readDirError) {
-      // 无法读取子目录时忽略单目录并继续探测，外层发现器会在候选扫描阶段标为不完整。
-      void readDirError;
-      continue;
-    }
-    for (const entry of items) {
-      if (++entries > MAX_PRESENCE_ENTRIES) return "truncated";
-      if (entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
-      if (entry.isFile() && /\.vue$/iu.test(entry.name)) return "present";
-      if (entry.isDirectory() && !VUE_SCAN_SKIP_DIRS.has(entry.name)) {
-        if (dirs.length >= MAX_PRESENCE_DIRS) return "truncated";
-        dirs.push(join(dirs[i]!, entry.name));
-      }
-    }
-  }
-  return "absent";
 }
 
 function bindingNamesContain(ts: typeof Ts, name: Ts.BindingName, target: string): boolean {
@@ -221,10 +190,19 @@ export function inspectTargetScriptSymbol(
           : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, kind);
 
-  let hit: Ts.Identifier | undefined;
+  let hit: Ts.Identifier | Ts.StringLiteral | Ts.NoSubstitutionTemplateLiteral | undefined;
   const visit = (node: Ts.Node) => {
     if (hit || offset < node.getFullStart() || offset > node.getEnd()) return;
     if (ts.isIdentifier(node) && offset >= node.getStart(sf) && offset <= node.getEnd()) {
+      hit = node;
+      return;
+    }
+    if (
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      offset >= node.getStart(sf) &&
+      offset <= node.getEnd() &&
+      isPropertyOrMemberNameString(ts, node)
+    ) {
       hit = node;
       return;
     }
@@ -233,7 +211,7 @@ export function inspectTargetScriptSymbol(
   visit(sf);
   if (!hit) return { strictlyLocal: false, targetModuleKeys };
 
-  if (!isMemberOrExportPosition(ts, hit)) {
+  if (ts.isIdentifier(hit) && !isMemberOrExportPosition(ts, hit)) {
     let cur: Ts.Node | undefined = hit.parent;
     while (cur && !ts.isSourceFile(cur)) {
       if (blockDeclaresLocal(ts, cur, hit.text)) {
@@ -246,6 +224,75 @@ export function inspectTargetScriptSymbol(
     }
   }
   return { symbolName: hit.text, strictlyLocal: false, targetModuleKeys };
+}
+
+export interface VueSymbolUsageScan {
+  positions: Array<{ line: number; character: number; fromImport: boolean }>;
+  importLineRanges: Array<{ startLine: number; endLine: number }>;
+}
+
+/**
+ * 根因：仅比对 import 绑定名会漏掉 `import { obj }; obj.calcValue()`、类型导入成员访问、经 barrel 再导出及模板表达式调用。
+ * 修复依据：使用与重命名校验一致的 Vue 虚拟脚本+模板映射扫描真实代码标识符与属性名节点，并回映到原 Vue UTF-16 坐标。
+ */
+export function scanVueSymbolUsages(
+  sourceText: string,
+  symbolName: string,
+  lineStarts: readonly number[],
+  typescriptPath?: string,
+): VueSymbolUsageScan | null {
+  const ts = loadTypeScript(typescriptPath);
+  if (!ts) return null;
+  const { doc } = buildVueVerificationDocument(sourceText);
+  const sf = ts.createSourceFile(
+    doc.jsx ? "vue-usage.tsx" : "vue-usage.ts",
+    doc.virtualText,
+    ts.ScriptTarget.Latest,
+    true,
+    doc.jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const importLineRanges: Array<{ startLine: number; endLine: number }> = [];
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt)) continue;
+    const mapped = doc.mapVirtualToVue(stmt.getStart(sf), stmt.getEnd());
+    if (!mapped) continue;
+    importLineRanges.push({
+      startLine: offsetToUtf16Position(lineStarts, mapped.start).line,
+      endLine: offsetToUtf16Position(lineStarts, mapped.end).line,
+    });
+  }
+  const positions: Array<{ line: number; character: number; fromImport: boolean }> = [];
+  const seen = new Set<string>();
+  const isInsideImport = (node: Ts.Node): boolean => {
+    for (let cur: Ts.Node | undefined = node.parent; cur; cur = cur.parent) {
+      if (ts.isImportDeclaration(cur) || ts.isExportDeclaration(cur)) return true;
+    }
+    return false;
+  };
+  const visit = (node: Ts.Node) => {
+    if (positions.length >= 16) return;
+    const isMatch =
+      (ts.isIdentifier(node) && node.text === symbolName) ||
+      ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+        node.text === symbolName &&
+        isPropertyOrMemberNameString(ts, node));
+    if (isMatch) {
+      const mapped = doc.mapVirtualToVue(node.getStart(sf), node.getEnd());
+      if (mapped) {
+        const vueOffset = ts.isIdentifier(node) ? mapped.start : mapped.start + 1;
+        const pos = offsetToUtf16Position(lineStarts, vueOffset);
+        const key = `${pos.line}:${pos.character}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          positions.push({ ...pos, fromImport: isInsideImport(node) });
+        }
+      }
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { positions, importLineRanges };
 }
 
 export function selectRelevantImports(
@@ -289,9 +336,14 @@ export function normalizeUriKey(uri: string): string {
   }
 }
 
-export function extractDefinitionUriKeys(value: unknown): string[] {
+export interface ExtractedDefinitionLocation {
+  uriKey: string;
+  startLine?: number;
+}
+
+export function extractDefinitionLocations(value: unknown): ExtractedDefinitionLocation[] {
   const list = Array.isArray(value) ? value : value ? [value] : [];
-  const out: string[] = [];
+  const out: ExtractedDefinitionLocation[] = [];
   for (const item of list) {
     if (!isRecord(item)) continue;
     const raw =
@@ -300,7 +352,19 @@ export function extractDefinitionUriKeys(value: unknown): string[] {
         : typeof item.uri === "string"
           ? item.uri
           : undefined;
-    if (raw) out.push(normalizeUriKey(raw));
+    if (!raw) continue;
+    const span = isRecord(item.targetSelectionRange)
+      ? item.targetSelectionRange
+      : isRecord(item.targetRange)
+        ? item.targetRange
+        : isRecord(item.range)
+          ? item.range
+          : undefined;
+    const startLine =
+      span && isRecord(span.start) && typeof span.start.line === "number"
+        ? span.start.line
+        : undefined;
+    out.push({ uriKey: normalizeUriKey(raw), startLine });
   }
   return out;
 }

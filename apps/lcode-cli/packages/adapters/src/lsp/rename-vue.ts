@@ -143,20 +143,8 @@ export function buildVueVerificationDocument(text: string): {
             const frame: TemplateElementFrame = { vPre: hasVPre, openScopes: 0 };
 
             if (vPreDepth === 0) {
-              for (const attr of open.attrs) {
-                const dynMatch = /^(?::|@|#|v-[a-z0-9-]+:)\[([^\]]+)\]/iu.exec(attr.name);
-                if (dynMatch?.[1]) {
-                  const exprOffset = attr.name.indexOf("[") + 1;
-                  appendLiteral("void (");
-                  appendMapped(
-                    attr.nameStart + exprOffset,
-                    attr.nameStart + exprOffset + dynMatch[1].length,
-                    true,
-                  );
-                  appendLiteral(");\n");
-                }
-              }
-
+              // 根因：此前先投影动态指令参数（@[user]、:[user]）再开启同节点 v-for 作用域，漏检动态参数被循环变量捕获。
+              // 修复依据：严格遵循 Vue 3 同节点指令作用域顺序——先在外层投影 v-if 与 v-for 迭代源，开启 v-for 后再投影动态插槽名并开启 v-slot，最后在作用域内投影动态指令参数与指令值。
               const vIfAttr = getVueAttr(open.attrs, "v-if") ?? getVueAttr(open.attrs, "v-else-if");
               if (vIfAttr?.value !== undefined) {
                 appendLiteral("void (");
@@ -191,6 +179,20 @@ export function buildVueVerificationDocument(text: string): {
                   a.name.startsWith("#") ||
                   a.name === "slot-scope",
               );
+              const projectDynArg = (attr: VueAttr) => {
+                const dynMatch = /^(?::|@|#|v-[a-z0-9-]+:)\[([^\]]+)\]/iu.exec(attr.name);
+                if (dynMatch?.[1]) {
+                  const exprOffset = attr.name.indexOf("[") + 1;
+                  appendLiteral("void (");
+                  appendMapped(
+                    attr.nameStart + exprOffset,
+                    attr.nameStart + exprOffset + dynMatch[1].length,
+                    true,
+                  );
+                  appendLiteral(");\n");
+                }
+              };
+              if (vSlotAttr) projectDynArg(vSlotAttr);
               if (vSlotAttr?.value !== undefined && vSlotAttr.value.trim().length > 0) {
                 appendLiteral("((__lcode_tpl_fn: (...args: any[]) => void) => {})(");
                 const wrapped = isWrappedInBalancedParens(vSlotAttr.value);
@@ -199,6 +201,11 @@ export function buildVueVerificationDocument(text: string): {
                 if (!wrapped) appendLiteral(")");
                 appendLiteral(" => {\n");
                 frame.openScopes++;
+              }
+
+              for (const attr of open.attrs) {
+                if (attr === vSlotAttr) continue;
+                projectDynArg(attr);
               }
 
               for (const attr of open.attrs) {

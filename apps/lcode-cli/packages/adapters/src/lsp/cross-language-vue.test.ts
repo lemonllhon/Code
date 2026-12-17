@@ -372,3 +372,179 @@ test("P2 rename preview limits report explicit actionable error messages", async
     /200-edit limit/,
   );
 });
+
+test("Audit-01: TS member/type/barrel-reexport references, impact and rename cover Vue across all 3 tsconfig setups", async (t) => {
+  const servers = await bundledServers(process.env);
+  const configs: Array<[string, string | null]> = [
+    ["no-tsconfig", null],
+    [
+      "ts-only-tsconfig",
+      JSON.stringify({
+        compilerOptions: { strict: true, module: "ESNext", moduleResolution: "Bundler" },
+        include: ["*.ts"],
+      }),
+    ],
+    [
+      "ts-and-vue-tsconfig",
+      JSON.stringify({
+        compilerOptions: { strict: true, module: "ESNext", moduleResolution: "Bundler" },
+        include: ["*.ts", "*.vue"],
+      }),
+    ],
+  ];
+
+  for (const [label, tsconfig] of configs) {
+    const root = await mkdtemp(join(tmpdir(), `lcode-audit01-${label}-`));
+    const manager = createLspManager(servers);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    });
+
+    await writeTree(root, {
+      ...(tsconfig ? { "tsconfig.json": tsconfig } : {}),
+      "base.ts": [
+        "export interface Api {",
+        "  calcValue(): number;",
+        "}",
+        "export const obj: Api = {",
+        "  calcValue() {",
+        "    return 7;",
+        "  },",
+        "};",
+      ].join("\n"),
+      "barrel.ts": 'export * from "./base";\n',
+      "other.ts": "export const obj = { calcValue() { return 99; } };\n",
+      "App.vue": [
+        '<script setup lang="ts">',
+        'import { obj } from "./base";',
+        "const val = obj.calcValue();",
+        "</script>",
+        "<template><p>{{ val }}</p></template>",
+      ].join("\n"),
+      "TypeConsumer.vue": [
+        '<script setup lang="ts">',
+        'import type { Api } from "./base";',
+        "function readApi(api: Api) { return api.calcValue(); }",
+        "</script>",
+        "<template><p>{{ readApi }}</p></template>",
+      ].join("\n"),
+      "BarrelConsumer.vue": [
+        '<script setup lang="ts">',
+        'import * as b from "./barrel";',
+        "const bVal = b.obj.calcValue();",
+        "</script>",
+        "<template><p>{{ bVal }}</p></template>",
+      ].join("\n"),
+      "Other.vue": [
+        '<script setup lang="ts">',
+        'import { obj } from "./other";',
+        "const oVal = obj.calcValue();",
+        "</script>",
+        "<template><p>{{ oVal }}</p></template>",
+      ].join("\n"),
+      "LocalObj.vue": [
+        '<script setup lang="ts">',
+        "const local = { calcValue() { return 0; } };",
+        "const lVal = local.calcValue();",
+        "</script>",
+        "<template><p>{{ lVal }}</p></template>",
+      ].join("\n"),
+    });
+
+    const target = {
+      workspaceRoot: root,
+      filePath: "base.ts",
+      position: { line: 4, character: 2 },
+    };
+    const expected = ["App.vue", "BarrelConsumer.vue", "TypeConsumer.vue", "base.ts"];
+
+    const refs = await manager.query({ ...target, operation: "findReferences" });
+    assert.equal(refs.status, "ok", `${label} refs: ${JSON.stringify(refs)}`);
+    assert.deepEqual(
+      [...new Set(refs.locations?.map((l) => l.file_path))].sort(),
+      expected,
+      `${label} refs files`,
+    );
+
+    const impact = await manager.query({ ...target, operation: "impact" });
+    assert.equal(impact.status, "ok", `${label} impact: ${JSON.stringify(impact)}`);
+    assert.deepEqual(
+      [...new Set(impact.locations?.map((l) => l.file_path))].sort(),
+      expected,
+      `${label} impact files`,
+    );
+
+    const rename = await manager.query({
+      ...target,
+      operation: "previewRename",
+      query: "compute",
+    });
+    assert.equal(rename.status, "ok", `${label} rename: ${JSON.stringify(rename)}`);
+    assert.ok(rename.preview?.patch);
+    assert.ok(rename.preview?.digest);
+    assert.deepEqual(
+      rename.preview.files.map((f) => f.file_path).sort(),
+      expected,
+      `${label} rename files`,
+    );
+    assert.doesNotMatch(rename.preview.patch, /Other\.vue/);
+    assert.doesNotMatch(rename.preview.patch, /LocalObj\.vue/);
+  }
+});
+
+test("Audit-02: unedited Vue subclass blocks conflicting superclass rename while allowing safe rename without touching Vue", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-audit02-vue-sub-"));
+  const servers = await bundledServers(process.env);
+  const manager = createLspManager(servers);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  await writeTree(root, {
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: { strict: true, module: "ESNext", moduleResolution: "Bundler" },
+      include: ["*.ts", "*.vue"],
+    }),
+    "base.ts": [
+      "export class Base {",
+      "  calcValue() {",
+      "    return 1;",
+      "  }",
+      "}",
+      "export function read(x: Base) {",
+      "  return x.calcValue();",
+      "}",
+    ].join("\n"),
+    "App.vue": [
+      '<script setup lang="ts">',
+      'import { Base, read } from "./base";',
+      "class Derived extends Base {",
+      "  other() {",
+      "    return 2;",
+      "  }",
+      "}",
+      "const out = read(new Derived());",
+      "</script>",
+      "<template><p>{{ out }}</p></template>",
+    ].join("\n"),
+  });
+
+  const target = {
+    workspaceRoot: root,
+    filePath: "base.ts",
+    position: { line: 1, character: 2 },
+  };
+  await assert.rejects(manager.query({ ...target, operation: "previewRename", query: "other" }), {
+    code: "unsupported_operation",
+  });
+
+  const safe = await manager.query({ ...target, operation: "previewRename", query: "fresh" });
+  assert.equal(safe.status, "ok", JSON.stringify(safe));
+  assert.deepEqual(
+    safe.preview?.files.map((f) => f.file_path),
+    ["base.ts"],
+  );
+  assert.doesNotMatch(safe.preview?.patch ?? "", /App\.vue/);
+});

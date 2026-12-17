@@ -271,3 +271,100 @@ test("Tailwind Monorepo discovers sibling package config, presets, theme.extend.
     JSON.stringify(insetXDef),
   );
 });
+
+test("Audit-11: Tailwind Monorepo ignores unrelated apps and comments, and preserves ambiguity across directory renames", async (t) => {
+  const servers = await bundledServers(process.env);
+  const runCase = async (files: Record<string, string>) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-tw-audit11-"));
+    const manager = createLspManager(servers);
+    t.after(async () => {
+      await manager.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    });
+    for (const [file, text] of Object.entries(files)) {
+      const abs = join(root, file);
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, text);
+    }
+    const panelPath = "packages/common/src/Panel.vue";
+    const row = files[panelPath]!.split("\n")[1]!;
+    const q = (operation: "hover" | "goToDefinition") =>
+      manager.query({
+        workspaceRoot: root,
+        filePath: panelPath,
+        operation,
+        position: { line: 1, character: row.indexOf("top-float") },
+        query: "tailwind",
+      });
+    return { hover: await q("hover"), def: await q("goToDefinition") };
+  };
+
+  const baseFiles = {
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+    "package.json": JSON.stringify({ name: "mono", private: true }),
+    "packages/common/package.json": JSON.stringify({ name: "@mono/common" }),
+    "packages/common/src/Panel.vue": '<template>\n  <div class="top-float" />\n</template>\n',
+  };
+
+  // 1. 仅有无关 shop（即便注释中提及 common）-> 不得命中
+  const unrelated = await runCase({
+    ...baseFiles,
+    "packages/shop/package.json": JSON.stringify({ name: "@mono/shop" }),
+    "packages/shop/tailwind.config.ts": [
+      "// unrelated app comment mentioning common and @mono/common",
+      "export default {",
+      '  content: ["./src/**/*.{vue,ts}"],',
+      '  theme: { extend: { inset: { float: "9rem" } } },',
+      "};",
+    ].join("\n"),
+  });
+  assert.equal(unrelated.hover.hover, null, JSON.stringify(unrelated.hover));
+  assert.deepEqual(unrelated.def.locations, []);
+
+  // 2. 仅 admin 关联 common -> 精确返回 3rem 与 admin 配置
+  const single = await runCase({
+    ...baseFiles,
+    "packages/admin/package.json": JSON.stringify({
+      name: "@mono/admin",
+      dependencies: { "@mono/common": "workspace:*" },
+    }),
+    "packages/admin/tailwind.config.ts":
+      'export default { content: ["../common/src/**/*.{vue,ts}"], theme: { extend: { inset: { float: "3rem" } } } };',
+    "packages/shop/package.json": JSON.stringify({ name: "@mono/shop" }),
+    "packages/shop/tailwind.config.ts":
+      '// common\nexport default { content: ["./src/**/*.{vue,ts}"], theme: { extend: { inset: { float: "9rem" } } } };',
+  });
+  assert.match(single.hover.hover?.text ?? "", /top:\s*3rem;/);
+  assert.doesNotMatch(single.hover.hover?.text ?? "", /9rem/);
+  assert.deepEqual(
+    single.def.locations?.map((l) => l.file_path),
+    ["packages/admin/tailwind.config.ts"],
+  );
+
+  // 3. admin 与 shop 同时关联且值冲突 -> 保留两处来源并显式提示歧义；admin 改名 zadmin 结果顺序与值集合完全不变
+  const buildConflict = (adminDir: string) => ({
+    ...baseFiles,
+    [`packages/${adminDir}/package.json`]: JSON.stringify({
+      name: `@mono/${adminDir}`,
+      dependencies: { "@mono/common": "workspace:*" },
+    }),
+    [`packages/${adminDir}/tailwind.config.ts`]:
+      'export default { content: ["../common/src/**/*.{vue,ts}"], theme: { extend: { inset: { float: "3rem" } } } };',
+    "packages/shop/package.json": JSON.stringify({
+      name: "@mono/shop",
+      dependencies: { "@mono/common": "workspace:*" },
+    }),
+    "packages/shop/tailwind.config.ts":
+      'export default { content: ["../common/src/**/*.{vue,ts}"], theme: { extend: { inset: { float: "9rem" } } } };',
+  });
+  const conflictA = await runCase(buildConflict("admin"));
+  const conflictZ = await runCase(buildConflict("zadmin"));
+  for (const res of [conflictA, conflictZ]) {
+    const text = res.hover.hover?.text ?? "";
+    assert.match(text, /Ambiguous Tailwind token/);
+    assert.match(text, /top:\s*3rem;/);
+    assert.match(text, /top:\s*9rem;/);
+    assert.ok(text.indexOf("3rem") < text.indexOf("9rem"), `deterministic value order: ${text}`);
+    assert.equal(res.def.locations?.length, 2, JSON.stringify(res.def));
+  }
+});

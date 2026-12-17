@@ -457,3 +457,50 @@ test("Report sorts diagnostics canonically before offset slicing so reordered se
   assert.equal(combined[0], "err-000");
   assert.equal(combined[69], "err-069");
 });
+
+test("Audit-09: Report breaks localeCompare ties by raw UTF-16 code units for NFC vs NFD messages across pages", async () => {
+  const base49 = Array.from({ length: 49 }, (_, i) => ({
+    range: { start: { line: i, character: 0 }, end: { line: i, character: 2 } },
+    severity: 1,
+    source: "ts",
+    code: "2322",
+    message: `err-${String(i).padStart(3, "0")}`,
+  }));
+  const sharedRange = { start: { line: 49, character: 0 }, end: { line: 49, character: 2 } };
+  const nfc = { range: sharedRange, severity: 1, source: "ts", code: "2322", message: "\u00e9" };
+  const nfd = { range: sharedRange, severity: 1, source: "ts", code: "2322", message: "e\u0301" };
+
+  const orderA = [...base49, nfc, nfd];
+  const orderB = [...base49, nfd, nfc];
+  const connFor = (items: unknown[]) =>
+    ({
+      async request() {
+        return { kind: "full", items };
+      },
+    }) as unknown as LanguageConnection;
+
+  const p0 = await queryDiagnostics(
+    connFor(orderA),
+    { diagnosticProvider: true },
+    uri,
+    1,
+    signal,
+    0,
+  );
+  const p1 = await queryDiagnostics(
+    connFor(orderB),
+    { diagnosticProvider: true },
+    uri,
+    1,
+    signal,
+    50,
+  );
+  assert.equal(p0.diagnostics?.length, 50);
+  assert.equal(p0.omitted, 1);
+  assert.equal(p1.diagnostics?.length, 1);
+  assert.equal(p1.omitted, 0);
+  const msgs = [...p0.diagnostics!, ...p1.diagnostics!].map((d) => d.message);
+  assert.equal(new Set(msgs).size, 51);
+  assert.equal(msgs[49], "e\u0301");
+  assert.equal(msgs[50], "\u00e9");
+});

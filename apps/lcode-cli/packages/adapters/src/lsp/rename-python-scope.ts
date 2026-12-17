@@ -1,7 +1,9 @@
 import {
   canonPyName,
   createPythonExprScanner,
+  type PyCallInfo,
   type PyClassInfo,
+  type PyFuncInfo,
   type PyIdent,
   type PyScope,
   type PyScopeTree,
@@ -30,10 +32,9 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
   const { tokens, nonCodeRanges, hasSyntaxAnomaly } = tokenizePython(source);
   let nextScopeId = 1;
   const scopes: PyScope[] = [];
-  const syntaxErrors: string[] = [];
-  if (hasSyntaxAnomaly) {
-    syntaxErrors.push("Unbalanced parentheses or unterminated string literal.");
-  }
+  const syntaxErrors: string[] = hasSyntaxAnomaly
+    ? ["Unbalanced parentheses or unterminated string literal."]
+    : [];
   const makeScope = (kind: PyScope["kind"], parent?: PyScope, className?: string): PyScope => {
     const created: PyScope = {
       id: nextScopeId++,
@@ -54,16 +55,23 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
   const moduleScope = makeScope("module");
   const idents: PyIdent[] = [];
   const classes: PyClassInfo[] = [];
+  const funcs: PyFuncInfo[] = [];
+  const calls: PyCallInfo[] = [];
   const classInfoByScope = new Map<PyScope, PyClassInfo>();
 
   const findEnclosingClassInfo = (scope: PyScope): PyClassInfo | undefined => {
-    for (let s: PyScope | undefined = scope; s; s = s.parent) {
+    for (let s: PyScope | undefined = scope; s; s = s.parent)
       if (s.kind === "class") return classInfoByScope.get(s);
-    }
     return undefined;
   };
 
-  const record = (tok: PyToken, scope: PyScope, lexical: boolean, isDef = false) => {
+  const record = (
+    tok: PyToken,
+    scope: PyScope,
+    lexical: boolean,
+    isDef = false,
+    isKwarg = false,
+  ) => {
     if (tok.kind !== "id" || PY_KEYWORDS.has(tok.text)) return;
     const canonName = canonPyName(tok.text, scope.enclosingClassName);
     if (isDef && lexical) {
@@ -73,7 +81,7 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
         scope.defs.add(canonName);
         if (!scope.defPositions.has(canonName)) scope.defPositions.set(canonName, tok.start);
       }
-    } else if (!lexical) {
+    } else if (!lexical && !isKwarg) {
       findEnclosingClassInfo(scope)?.attrNames.add(canonName);
     }
     idents.push({
@@ -85,6 +93,7 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
       scope,
       lexical,
       isDef,
+      ...(isKwarg ? { isKwarg: true } : {}),
     });
   };
 
@@ -92,6 +101,7 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
     tokens,
     makeScope,
     record,
+    recordCall: (call) => calls.push(call),
     recordError: (reason) => syntaxErrors.push(reason),
   });
 
@@ -179,11 +189,8 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
             le = findPyMatchingClose(tokens, ls, end);
             ls++;
           }
-          if (tokens[ls]?.kind === "op" && tokens[ls]!.text === "*") {
-            scope.hasWildcardImport = true;
-          } else {
-            parseImportItems(ls, le, scope, true);
-          }
+          if (tokens[ls]?.kind === "op" && tokens[ls]!.text === "*") scope.hasWildcardImport = true;
+          else parseImportItems(ls, le, scope, true);
         }
       } else if (head.kind === "id" && head.text === "del") {
         bindTarget(idx + 1, end, scope);
@@ -250,15 +257,18 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
       const kw = isAsync ? tokens[idx + 1] : tok;
       const kwIdx = isAsync ? idx + 1 : idx;
       if (kw?.kind === "id" && kw.text === "def" && isPyIdentName(tokens[kwIdx + 1])) {
-        record(tokens[kwIdx + 1]!, scope, true, true);
+        const fnNameTok = tokens[kwIdx + 1]!;
+        record(fnNameTok, scope, true, true);
         const tp = parseTypeParams(kwIdx + 2, scope);
         const fnScope = makeScope("function", tp.scope);
+        const paramStarts = new Set<number>();
         let cur = tp.next;
         if (tokens[cur]?.text === "(") {
           const close = findPyMatchingClose(tokens, cur, tokens.length);
-          parseParams(cur + 1, close, fnScope, tp.scope);
+          parseParams(cur + 1, close, fnScope, tp.scope, paramStarts);
           cur = close + 1;
         }
+        funcs.push({ fnScope, nameTok: fnNameTok, nameScope: scope, paramStarts });
         const colon = findPyTopLevel(
           tokens,
           cur,
@@ -385,5 +395,5 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
   };
 
   parseBlock(0, moduleScope);
-  return { moduleScope, scopes, idents, classes, nonCodeRanges, syntaxErrors };
+  return { moduleScope, scopes, idents, classes, funcs, calls, nonCodeRanges, syntaxErrors };
 }

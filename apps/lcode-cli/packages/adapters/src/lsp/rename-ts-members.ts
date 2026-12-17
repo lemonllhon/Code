@@ -39,6 +39,40 @@ export function resolveTargetSymbol(ts: typeof Ts, checker: Ts.TypeChecker, symb
   return symbol;
 }
 
+export type RenameNameNode = Ts.Identifier | Ts.StringLiteral | Ts.NoSubstitutionTemplateLiteral;
+
+/**
+ * 判断字符串字面量是否处于具有运行时/类型语义的成员名、计算属性名或索引访问位。
+ * 根因：此前把所有 StringLiteral 均当作普通文本跳过，放行了 `"other"()` / `["other"]()` / `"user"()` 覆写父类或 `Array.pop` 以及 `{"user": ...}` 改为 `{"__proto__": ...}`。
+ */
+export function isPropertyOrMemberNameString(
+  ts: typeof Ts,
+  node: Ts.StringLiteral | Ts.NoSubstitutionTemplateLiteral,
+): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (
+    (ts.isPropertyAssignment(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isEnumMember(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  if (ts.isBindingElement(parent) && parent.propertyName === node) return true;
+  if (ts.isComputedPropertyName(parent) && parent.expression === node) return true;
+  if (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) return true;
+  if (ts.isLiteralTypeNode(parent) && ts.isIndexedAccessTypeNode(parent.parent)) {
+    return parent.parent.indexType === parent;
+  }
+  return false;
+}
+
 export function isSpanInsideCommentOrLiteral(
   ts: typeof Ts,
   sf: Ts.SourceFile,
@@ -67,6 +101,12 @@ export function isSpanInsideCommentOrLiteral(
       start >= node.getStart(sf) &&
       end <= node.getEnd()
     ) {
+      if (
+        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+        isPropertyOrMemberNameString(ts, node)
+      ) {
+        return;
+      }
       matched = true;
       return;
     }
@@ -97,11 +137,11 @@ function isTypeSpaceDeclaration(ts: typeof Ts, decl: Ts.Node): boolean {
 export function assertValidTypeDeclarationName(
   ts: typeof Ts,
   symBefore: Ts.Symbol | undefined,
-  beforeNode: Ts.Identifier,
+  beforeNode: RenameNameNode,
   newName: string,
   reject: (reason: string) => never,
 ): void {
-  if (!TS_RESERVED_TYPE_NAMES.has(newName)) return;
+  if (!TS_RESERVED_TYPE_NAMES.has(newName) || !ts.isIdentifier(beforeNode)) return;
   const parentIsNamedTypeDecl =
     isTypeSpaceDeclaration(ts, beforeNode.parent) &&
     (beforeNode.parent as { name?: Ts.Node }).name === beforeNode;
@@ -132,13 +172,57 @@ function resolveBindingPropertySymbol(
  * 旧逻辑在修改前取到局部参数符号 `value`、修改后在 `propertyName` 上取到属性符号 `Options.count`，导致误判为变量遮蔽。
  * 修复依据：对对象解构、对象字面量简写及导入/导出说明符按实际改名角色（属性/外部导出符号 vs 局部绑定符号）对称解析前后符号。
  */
+export function resolveMemberNameSymbol(
+  ts: typeof Ts,
+  checker: Ts.TypeChecker,
+  node: RenameNameNode,
+): Ts.Symbol | undefined {
+  if (ts.isIdentifier(node)) return checker.getSymbolAtLocation(node);
+  const direct = checker.getSymbolAtLocation(node);
+  if (direct) return direct;
+  const parent = node.parent;
+  if (ts.isComputedPropertyName(parent)) {
+    const compSym = checker.getSymbolAtLocation(parent);
+    if (compSym) return compSym;
+    const ownerDecl = parent.parent as { symbol?: Ts.Symbol } | undefined;
+    if (ownerDecl?.symbol) return ownerDecl.symbol;
+  }
+  if (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) {
+    const objType = checker.getTypeAtLocation(parent.expression);
+    return (
+      checker.getPropertyOfType(objType, node.text) ??
+      checker.getPropertyOfType(checker.getNonNullableType(objType), node.text)
+    );
+  }
+  if (
+    parent &&
+    (ts.isPropertyAssignment(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodSignature(parent)) &&
+    parent.name === node
+  ) {
+    return (parent as { symbol?: Ts.Symbol }).symbol;
+  }
+  return undefined;
+}
+
 export function resolveRenamedOccurrenceSymbols(
   ts: typeof Ts,
   checkerBefore: Ts.TypeChecker,
   checkerAfter: Ts.TypeChecker,
-  beforeNode: Ts.Identifier,
-  afterNode: Ts.Identifier,
+  beforeNode: RenameNameNode,
+  afterNode: RenameNameNode,
 ): { symBefore: Ts.Symbol | undefined; symAfter: Ts.Symbol | undefined } {
+  if (!ts.isIdentifier(beforeNode) || !ts.isIdentifier(afterNode)) {
+    return {
+      symBefore: resolveMemberNameSymbol(ts, checkerBefore, beforeNode),
+      symAfter: resolveMemberNameSymbol(ts, checkerAfter, afterNode),
+    };
+  }
   // 1. 对象解构绑定 `{ value }` <-> `{ count: value }` / `{ value: count }`
   if (
     ts.isBindingElement(beforeNode.parent) &&
@@ -230,4 +314,33 @@ export function resolveRenamedOccurrenceSymbols(
     symBefore: checkerBefore.getSymbolAtLocation(beforeNode),
     symAfter: checkerAfter.getSymbolAtLocation(afterNode),
   };
+}
+
+export function collectRenameNameNodes(ts: typeof Ts, sf: Ts.SourceFile): RenameNameNode[] {
+  const out: RenameNameNode[] = [];
+  const visit = (node: Ts.Node) => {
+    if (ts.isIdentifier(node)) out.push(node);
+    else if (
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      isPropertyOrMemberNameString(ts, node)
+    ) {
+      out.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+export function matchesRenameSpan(
+  ts: typeof Ts,
+  sf: Ts.SourceFile,
+  node: RenameNameNode,
+  spanStart: number,
+  spanEnd: number,
+): boolean {
+  const start = node.getStart(sf);
+  const end = node.getEnd();
+  if (ts.isIdentifier(node)) return start >= spanStart && end <= spanEnd;
+  return spanStart >= start && spanEnd <= end && spanEnd > spanStart;
 }

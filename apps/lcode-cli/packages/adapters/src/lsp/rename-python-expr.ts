@@ -34,7 +34,20 @@ export interface PyIdent {
   readonly scope: PyScope;
   readonly lexical: boolean;
   readonly isDef: boolean;
+  readonly isKwarg?: boolean;
   symbol?: PySymbol;
+}
+export interface PyCallInfo {
+  readonly calleeTok?: PyToken;
+  readonly calleeIsAttr: boolean;
+  readonly scope: PyScope;
+  readonly kwargs: ReadonlyArray<{ tok: PyToken; canonName: string }>;
+}
+export interface PyFuncInfo {
+  readonly fnScope: PyScope;
+  readonly nameTok: PyToken;
+  readonly nameScope: PyScope;
+  readonly paramStarts: ReadonlySet<number>;
 }
 export interface PyClassInfo {
   readonly classScope: PyScope;
@@ -48,6 +61,8 @@ export interface PyScopeTree {
   readonly scopes: readonly PyScope[];
   readonly idents: readonly PyIdent[];
   readonly classes: readonly PyClassInfo[];
+  readonly funcs: readonly PyFuncInfo[];
+  readonly calls: readonly PyCallInfo[];
   readonly nonCodeRanges: readonly { start: number; end: number }[];
   readonly syntaxErrors: readonly string[];
 }
@@ -84,10 +99,17 @@ export function canonPyName(raw: string, enclosingClassName?: string): string {
 export function createPythonExprScanner(params: {
   tokens: readonly PyToken[];
   makeScope: (kind: PyScope["kind"], parent?: PyScope) => PyScope;
-  record: (tok: PyToken, scope: PyScope, lexical: boolean, isDef?: boolean) => void;
+  record: (
+    tok: PyToken,
+    scope: PyScope,
+    lexical: boolean,
+    isDef?: boolean,
+    isKwarg?: boolean,
+  ) => void;
+  recordCall: (call: PyCallInfo) => void;
   recordError: (reason: string) => void;
 }) {
-  const { tokens, makeScope, record, recordError } = params;
+  const { tokens, makeScope, record, recordCall, recordError } = params;
 
   const findLambdaBodyEnd = (from: number, to: number): number => {
     let depth = 0;
@@ -110,7 +132,17 @@ export function createPythonExprScanner(params: {
     return to;
   };
 
-  const scanCallArgs = (from: number, to: number, scope: PyScope) => {
+  // 根因：此前仅将关键字标签记录为非词法标识符，未逐调用检测重复显式关键字与 **kw 参数冲突。
+  // 修复依据：在单次调用内检查重复关键字报错，同时记录调用目标与关键字列表供形参改名复核。
+  const scanCallArgs = (
+    from: number,
+    to: number,
+    scope: PyScope,
+    calleeTok?: PyToken,
+    calleeIsAttr = false,
+  ) => {
+    const seenKwargs = new Set<string>();
+    const kwargs: Array<{ tok: PyToken; canonName: string }> = [];
     for (const arg of splitPyTopLevel(tokens, from, to, ",")) {
       if (
         arg.to - arg.from >= 3 &&
@@ -118,19 +150,45 @@ export function createPythonExprScanner(params: {
         tokens[arg.from + 1]?.kind === "op" &&
         tokens[arg.from + 1]!.text === "="
       ) {
-        record(tokens[arg.from]!, scope, false);
+        const kwTok = tokens[arg.from]!;
+        const canon = canonPyName(kwTok.text, scope.enclosingClassName);
+        if (seenKwargs.has(canon)) {
+          recordError(`SyntaxError: keyword argument repeated: "${kwTok.text}".`);
+        } else {
+          seenKwargs.add(canon);
+        }
+        kwargs.push({ tok: kwTok, canonName: canon });
+        record(kwTok, scope, false, false, true);
         scanExpr(arg.from + 2, arg.to, scope);
       } else scanExpr(arg.from, arg.to, scope);
     }
+    if (kwargs.length > 0) recordCall({ calleeTok, calleeIsAttr, scope, kwargs });
   };
 
-  const parseParams = (from: number, to: number, fnScope: PyScope, outerScope: PyScope) => {
+  const parseParams = (
+    from: number,
+    to: number,
+    fnScope: PyScope,
+    outerScope: PyScope,
+    paramStarts?: Set<number>,
+  ) => {
+    const seenParams = new Set<string>();
     for (const seg of splitPyTopLevel(tokens, from, to, ",")) {
       let idx = seg.from;
       while (idx < seg.to && tokens[idx]?.kind === "op" && /^[*/]{1,2}$/u.test(tokens[idx]!.text))
         idx++;
       if (idx >= seg.to) continue;
-      if (isPyIdentName(tokens[idx])) record(tokens[idx++]!, fnScope, true, true);
+      if (isPyIdentName(tokens[idx])) {
+        const pTok = tokens[idx++]!;
+        const pCanon = canonPyName(pTok.text, fnScope.enclosingClassName);
+        if (seenParams.has(pCanon)) {
+          recordError(`SyntaxError: duplicate argument "${pTok.text}" in function definition.`);
+        } else {
+          seenParams.add(pCanon);
+        }
+        paramStarts?.add(pTok.start);
+        record(pTok, fnScope, true, true);
+      }
       const eqIdx = findPyTopLevel(tokens, idx, seg.to, (t) => t.kind === "op" && t.text === "=");
       if (tokens[idx]?.kind === "op" && tokens[idx]!.text === ":")
         scanExpr(idx + 1, eqIdx >= 0 ? eqIdx : seg.to, outerScope);
@@ -243,8 +301,13 @@ export function createPythonExprScanner(params: {
             (t.text === "for" || (t.text === "async" && tokens[k + 1]?.text === "for")),
         );
         if (firstFor >= 0) scanComprehension(i + 1, close, firstFor, scope);
-        else if (isCall) scanCallArgs(i + 1, close, scope);
-        else scanExpr(i + 1, close, scope);
+        else if (isCall) {
+          const calleeTok = prev?.kind === "id" ? prev : undefined;
+          const calleeIsAttr = Boolean(
+            i >= 2 && tokens[i - 2]?.kind === "op" && tokens[i - 2]!.text === ".",
+          );
+          scanCallArgs(i + 1, close, scope, calleeTok, calleeIsAttr);
+        } else scanExpr(i + 1, close, scope);
         i = close;
         continue;
       }
