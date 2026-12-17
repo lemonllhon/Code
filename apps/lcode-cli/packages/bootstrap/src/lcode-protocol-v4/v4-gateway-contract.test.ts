@@ -212,6 +212,7 @@ test("gateway preserves all public method arities at its original entrypoint", (
     getTurnRewindAnchor: 2,
     disposeSession: 1,
     refreshPersistedSessionView: 1,
+    ensureSessionActivated: 2,
     deactivateSession: 1,
     assertSessionRuntimeDeactivatable: 1,
     hasConversationSubscribers: 1,

@@ -9,6 +9,7 @@ export const composerPredictionRequestSchema = z
   .object({
     sessionId: z.string().min(1).max(256),
     boundaryMessageId: z.string().min(1).max(256),
+    trigger: z.enum(["auto", "manual"]).optional(),
   })
   .strict();
 export type ComposerPredictionRequest = z.infer<typeof composerPredictionRequestSchema>;

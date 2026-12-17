@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CancellationToken } from "@lcode/rpc";
 import {
   isComposerPredictionText,
@@ -15,6 +15,14 @@ import {
 } from "@/features/composer/core/composerPredictionPolicy.js";
 import { logger } from "@/shared/lib/logger.js";
 
+export interface ComposerPredictionControl {
+  text: string;
+  loading?: boolean;
+  canRequest?: boolean;
+  request?: () => boolean;
+  dismiss?: () => void;
+}
+
 export function useComposerPrediction(input: {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -24,7 +32,7 @@ export function useComposerPrediction(input: {
   active: boolean;
   liveUpdate: boolean;
   hasDraft: boolean;
-}) {
+}): ComposerPredictionControl {
   const { settings } = useSettings();
   const resolution = useWorkspaceServicesResolution(
     input.workspacePath,
@@ -52,6 +60,10 @@ export function useComposerPrediction(input: {
     boundary: string;
     text: string;
   } | null>(null);
+  const [manualLoading, setManualLoading] = useState<{
+    scope: string;
+    boundary: string;
+  } | null>(null);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const previous = useRef({ scope, phase, turnKey });
   // 原因：旧逻辑要求 running→completedSuccess 单帧内同时满足窗口前台可见、子智能体已收口与 boundary 非空，
@@ -63,9 +75,33 @@ export function useComposerPrediction(input: {
     requestedBoundary: string | null;
   } | null>(null);
   const cachedTurn = useRef<{ scope: string; turnKey: string; boundary: string } | null>(null);
-  const flight = useRef<AbortController | null>(null);
-  const current = useRef({ enabled, scope, turnKey, boundary, boundaryKey, dismissedKey });
-  current.current = { enabled, scope, turnKey, boundary, boundaryKey, dismissedKey };
+  const flight = useRef<{
+    controller: AbortController;
+    scope: string;
+    boundary: string;
+  } | null>(null);
+  const latest = {
+    active: input.active,
+    boundary,
+    boundaryKey,
+    dismissedKey,
+    enabled,
+    hasDraft: input.hasDraft,
+    phase,
+    remoteSessionId: resolution.remoteSessionId,
+    rpcReady: resolution.rpcReady,
+    scope,
+    selection,
+    service,
+    sessionId: input.sessionId,
+    suggestion,
+    turnBlocked,
+    turnKey,
+    workspaceIdentity: input.workspaceIdentity,
+    workspacePath: input.workspacePath,
+  };
+  const current = useRef(latest);
+  current.current = latest;
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -76,21 +112,149 @@ export function useComposerPrediction(input: {
   }, []);
 
   const clearCache = useCallback(() => {
-    flight.current?.abort();
+    flight.current?.controller.abort();
     flight.current = null;
     cachedTurn.current = null;
     setSuggestion(null);
+    setManualLoading(null);
   }, []);
 
   const dismiss = useCallback(() => {
-    flight.current?.abort();
+    flight.current?.controller.abort();
     flight.current = null;
     cachedTurn.current = null;
     setSuggestion(null);
+    setManualLoading(null);
     if (current.current.boundaryKey) {
+      current.current.dismissedKey = current.current.boundaryKey;
       setDismissedKey(current.current.boundaryKey);
     }
   }, []);
+
+  const startRequest = useCallback(
+    (mode: "auto" | "manual"): boolean => {
+      const state = current.current;
+      if (
+        !state.enabled ||
+        !state.active ||
+        state.hasDraft ||
+        state.turnBlocked ||
+        state.phase !== "completedSuccess" ||
+        !state.turnKey ||
+        !state.boundary ||
+        !state.boundaryKey ||
+        !state.rpcReady ||
+        !state.selection ||
+        !state.sessionId
+      ) {
+        return false;
+      }
+      const {
+        boundary: targetBoundary,
+        boundaryKey: requestBoundaryKey,
+        remoteSessionId,
+        scope: targetScope,
+        selection: targetSelection,
+        service: targetService,
+        sessionId: targetSessionId,
+        turnKey: targetTurnKey,
+        workspaceIdentity,
+        workspacePath,
+      } = state;
+
+      if (mode === "manual") {
+        // 同步更新 ref 与 state，防止快速/缓存响应在 React 下一帧提交前被旧 dismissedKey 误丢弃。
+        current.current.dismissedKey = null;
+        setDismissedKey(null);
+        if (flight.current?.scope === targetScope && flight.current.boundary === targetBoundary) {
+          setManualLoading({ scope: targetScope, boundary: targetBoundary });
+          return true;
+        }
+      }
+      clearCache();
+      if (
+        pendingLiveTurn.current?.scope === targetScope &&
+        pendingLiveTurn.current.turnKey === targetTurnKey
+      ) {
+        pendingLiveTurn.current.requestedBoundary = targetBoundary;
+      }
+      if (mode === "manual") {
+        setManualLoading({ scope: targetScope, boundary: targetBoundary });
+      }
+
+      cachedTurn.current = {
+        scope: targetScope,
+        turnKey: targetTurnKey,
+        boundary: targetBoundary,
+      };
+      const controller = new AbortController();
+      const activeFlight = { controller, scope: targetScope, boundary: targetBoundary };
+      flight.current = activeFlight;
+      const clearFlightLoading = () => {
+        flight.current = null;
+        setManualLoading((prev) =>
+          prev?.scope === targetScope && prev.boundary === targetBoundary ? null : prev,
+        );
+      };
+      void targetService
+        .generateWorkspaceText(
+          {
+            workspacePath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...(remoteSessionId ? { remoteSessionId } : {}),
+            selection: targetSelection,
+            composerPrediction: {
+              sessionId: targetSessionId,
+              boundaryMessageId: targetBoundary,
+              ...(mode === "manual" ? { trigger: "manual" as const } : {}),
+            },
+            querySource: COMPOSER_PREDICTION_QUERY_SOURCE,
+            requestTimeoutMs: COMPOSER_PREDICTION_TIMEOUT_MS + 5000,
+          },
+          CancellationToken.fromAbortSignal(controller.signal),
+        )
+        .then((result) => {
+          if (flight.current !== activeFlight) return;
+          clearFlightLoading();
+          if (
+            controller.signal.aborted ||
+            !current.current.enabled ||
+            current.current.scope !== targetScope ||
+            current.current.turnKey !== targetTurnKey ||
+            (current.current.boundary !== null && current.current.boundary !== targetBoundary) ||
+            current.current.dismissedKey === requestBoundaryKey
+          ) {
+            return;
+          }
+          const text = result.text.trim();
+          if (!result.toolCalls?.length && isComposerPredictionText(text)) {
+            setSuggestion(text ? { scope: targetScope, boundary: targetBoundary, text } : null);
+          }
+        })
+        .catch((error: unknown) => {
+          if (flight.current === activeFlight) clearFlightLoading();
+          if (!controller.signal.aborted) {
+            logger.debug("Composer prediction unavailable", {
+              code: error instanceof Error ? error.name : "unknown",
+            });
+          }
+        });
+      return true;
+    },
+    [clearCache],
+  );
+
+  const request = useCallback((): boolean => {
+    const state = current.current;
+    const hasVisibleSuggestion =
+      Boolean(state.boundaryKey) &&
+      state.dismissedKey !== state.boundaryKey &&
+      state.suggestion?.scope === state.scope &&
+      state.suggestion.boundary === state.boundary &&
+      state.suggestion.text.length > 0;
+    if (hasVisibleSuggestion) return false;
+    return startRequest("manual");
+  }, [startRequest]);
 
   useEffect(() => {
     const last = previous.current;
@@ -106,6 +270,7 @@ export function useComposerPrediction(input: {
       pendingLiveTurn.current = null;
       clearCache();
       if (!enabled || scopeChanged || phase !== "completedSuccess" || cachedChanged) {
+        current.current.dismissedKey = null;
         setDismissedKey(null);
       }
       return;
@@ -113,6 +278,7 @@ export function useComposerPrediction(input: {
 
     if (cachedChanged) {
       clearCache();
+      current.current.dismissedKey = null;
       setDismissedKey(null);
     }
 
@@ -148,53 +314,7 @@ export function useComposerPrediction(input: {
       return;
     }
 
-    clearCache();
-    pending.requestedBoundary = boundary;
-    cachedTurn.current = { scope, turnKey, boundary };
-    const controller = new AbortController();
-    flight.current = controller;
-    const requestBoundaryKey = boundaryKey;
-    void service
-      .generateWorkspaceText(
-        {
-          workspacePath: input.workspacePath,
-          ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-          ...(resolution.remoteSessionId ? { remoteSessionId: resolution.remoteSessionId } : {}),
-          selection,
-          composerPrediction: { sessionId: input.sessionId, boundaryMessageId: boundary },
-          querySource: COMPOSER_PREDICTION_QUERY_SOURCE,
-          requestTimeoutMs: COMPOSER_PREDICTION_TIMEOUT_MS + 5000,
-        },
-        CancellationToken.fromAbortSignal(controller.signal),
-      )
-      .then((result) => {
-        if (
-          controller.signal.aborted ||
-          flight.current !== controller ||
-          !current.current.enabled ||
-          current.current.scope !== scope ||
-          current.current.turnKey !== turnKey ||
-          (current.current.boundary !== null && current.current.boundary !== boundary) ||
-          current.current.dismissedKey === requestBoundaryKey
-        ) {
-          return;
-        }
-        flight.current = null;
-        const text = result.text.trim();
-        if (!result.toolCalls?.length && isComposerPredictionText(text)) {
-          setSuggestion(text ? { scope, boundary, text } : null);
-        }
-      })
-      .catch((error: unknown) => {
-        if (flight.current === controller) {
-          flight.current = null;
-        }
-        if (!controller.signal.aborted) {
-          logger.debug("Composer prediction unavailable", {
-            code: error instanceof Error ? error.name : "unknown",
-          });
-        }
-      });
+    startRequest("auto");
   }, [
     boundary,
     boundaryKey,
@@ -206,14 +326,11 @@ export function useComposerPrediction(input: {
     input.hasDraft,
     input.liveUpdate,
     input.sessionId,
-    input.workspaceIdentity,
-    input.workspacePath,
     phase,
-    resolution.remoteSessionId,
     resolution.rpcReady,
     scope,
     selection,
-    service,
+    startRequest,
     turnBlocked,
     turnKey,
   ]);
@@ -233,8 +350,37 @@ export function useComposerPrediction(input: {
     suggestion?.scope === scope &&
     suggestion.boundary === boundary;
 
-  return {
-    text: visible && suggestion ? suggestion.text : "",
-    dismiss,
-  };
+  const loading =
+    enabled &&
+    input.active &&
+    !input.hasDraft &&
+    Boolean(boundaryKey) &&
+    dismissedKey !== boundaryKey &&
+    !visible &&
+    manualLoading?.scope === scope &&
+    manualLoading.boundary === boundary;
+
+  const canRequest =
+    enabled &&
+    input.active &&
+    !input.hasDraft &&
+    !turnBlocked &&
+    phase === "completedSuccess" &&
+    Boolean(turnKey) &&
+    Boolean(boundary) &&
+    Boolean(boundaryKey) &&
+    resolution.rpcReady &&
+    Boolean(selection) &&
+    Boolean(input.sessionId);
+
+  return useMemo(
+    () => ({
+      text: visible && suggestion ? suggestion.text : "",
+      loading,
+      canRequest,
+      request,
+      dismiss,
+    }),
+    [canRequest, dismiss, loading, request, suggestion, visible],
+  );
 }

@@ -98,6 +98,7 @@ import {
 } from "../lcode-protocol-v4/task-list-session-membership.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
 import { createProjectPromptConfigPort } from "./project-prompt-config.js";
+import { isComposerPredictionNonActivityEvent, resolveComposerPredictionSession } from "./composer-prediction-source.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import {
@@ -146,7 +147,6 @@ import {
 } from "@lcode/shared";
 import { createProtocolCheckoutExecutionPort } from "./checkout-execution-port.js";
 import {
-  conversationReadScopeFault,
   conversationWorkspaceKey,
   resolveConversationReadWorkspace,
 } from "./conversation-read-workspace.js";
@@ -2990,17 +2990,11 @@ export async function generateWorkspaceText(
   const params = parseParams(lcodeWorkspaceGenerateTextParamsSchema, rawParams);
   abortSignal?.throwIfAborted();
   const active = params.composerPrediction
-    ? context.sessions.get(params.composerPrediction.sessionId)
+    ? await resolveComposerPredictionSession(context, params, (sessionId, workspace) =>
+        activateSessionForResume(context, { sessionId, workspace }).then(() => undefined), abortSignal)
     : Array.from(context.sessions.values()).find(
         (record) => record.workspace.workspaceKey === params.workspace.workspaceKey,
       );
-  if (
-    params.composerPrediction &&
-    // 工作树 UI 使用 origin 入口，不能只比较 execution key；同时复用历史读的
-    // identity / attachment 边界，仍只允许精确 resident session，绝不冷启动预测源。
-    (!active || conversationReadScopeFault(active.workspace, params.workspace))
-  )
-    throw new ProtocolRequestError(-32010, "Composer prediction source is unavailable");
   const input = {
     selection: params.selection,
     ...(params.prompt ? { prompt: params.prompt } : {}),
@@ -3213,6 +3207,7 @@ export async function getTaskTokenUsage(
  */
 function isNonActivitySessionEvent(event: SessionEvent): boolean {
   return (
+    isComposerPredictionNonActivityEvent(event) ||
     event.type === SessionEventType.ModelSelected ||
     event.type === SessionEventType.SessionModeChanged ||
     event.type === SessionEventType.SessionTitleUpdated ||

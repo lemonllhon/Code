@@ -1,4 +1,5 @@
 import type { SessionEvent } from "@lcode/contracts";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import type {
   ConversationRowTarget,
@@ -25,6 +26,7 @@ import * as attachments from "./v4-gateway-attachments.js";
 import * as commands from "./v4-gateway-commands.js";
 import * as projectionQueries from "./v4-gateway-projection-queries.js";
 import * as delivery from "./v4-gateway-delivery.js";
+import { ensureColdReadyPublisher } from "./v4-gateway-cold-ready.js";
 import { hydratePublisher } from "./v4-gateway-hydration.js";
 export type { V4GatewayHost } from "./v4-gateway-contract.js";
 export { V4CommandNotImplementedError, V4CommandNoopError } from "./v4-gateway-errors.js";
@@ -280,6 +282,19 @@ export class ConversationV4Gateway {
   /** 文件命令落下同一持久事实后刷新原投影；不激活观察态 child。 */
   refreshPersistedSessionView(sessionId: string) {
     return hydratePublisher(this.state, sessionId, undefined, true);
+  }
+
+  /** 手动辅助请求命中延迟激活的已订阅冷会话时，沿唯一 READY 单飞门完成激活。 */
+  async ensureSessionActivated(sessionId: string, workspace?: LCodeWorkspaceRef): Promise<boolean> {
+    if (
+      !this.state.publishers.has(sessionId) &&
+      !this.state.deferredActivations.has(sessionId) &&
+      !this.state.readyFlights.has(sessionId)
+    ) {
+      return false;
+    }
+    await ensureColdReadyPublisher(this.state, sessionId, undefined, workspace);
+    return true;
   }
 
   deactivateSession(sessionId: string) {

@@ -17,6 +17,7 @@
 import { $getPromptMarkdown } from "@/features/composer/mentions/promptSerialization.js";
 import { PromptClipboardPlugin } from "@/features/composer/mentions/PromptClipboardPlugin.js";
 import { ComposerPredictionPlugin } from "@/features/composer/editor/ComposerPredictionPlugin.js";
+import type { ComposerPredictionControl } from "@/features/composer/hooks/useComposerPrediction.js";
 import { ComposerOwnerDocumentPlugin } from "@/features/composer/editor/ComposerOwnerDocumentPlugin.js";
 import {
   resolveComposerKeyAction,
@@ -1317,8 +1318,7 @@ function EditorApiPlugin({
 }
 
 interface LexicalChatInputProps {
-  predictionText?: string;
-  onPredictionDismiss?: () => void;
+  prediction?: ComposerPredictionControl;
   placeholder?: string;
   disabled?: boolean;
   submitDisabled?: boolean;
@@ -1357,8 +1357,7 @@ const EDITOR_THEME = {
 };
 
 export function LexicalChatInput({
-  predictionText,
-  onPredictionDismiss,
+  prediction,
   placeholder,
   disabled = false,
   submitDisabled = false,
@@ -1458,8 +1457,9 @@ export function LexicalChatInput({
   // Lexical 的 ContentEditable props 是一个互斥联合类型，
   // aria-placeholder 一旦出现就要求 placeholder 同时存在。
   // 之前直接写三元 JSX，TypeScript 在合并两条分支时没有正确保留这组联动约束，导致误报缺少 placeholder。
+  const showPredictionOverlay = Boolean(prediction?.text || prediction?.loading);
   const contentEditableProps: React.ComponentProps<typeof ContentEditable> =
-    placeholder && !predictionText
+    placeholder && !showPredictionOverlay
       ? {
           "aria-placeholder": placeholder,
           placeholder: (
@@ -1507,11 +1507,14 @@ export function LexicalChatInput({
       <LexicalComposer initialConfig={initialConfig}>
         <div className="relative">
           <PlainTextPlugin contentEditable={contentEditable} ErrorBoundary={LexicalErrorBoundary} />
-          {predictionText ? (
+          {prediction && (prediction.text || prediction.loading || prediction.canRequest) ? (
             <ComposerPredictionPlugin
-              text={predictionText}
+              text={prediction.text}
+              loading={prediction.loading}
+              canRequest={prediction.canRequest}
               disabled={disabled}
-              onDismiss={onPredictionDismiss}
+              onRequest={prediction.request}
+              onDismiss={prediction.dismiss}
             />
           ) : null}
           <HistoryPlugin />

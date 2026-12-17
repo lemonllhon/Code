@@ -60,16 +60,46 @@ test("composer prediction is opt-in and cannot accept arbitrary tools, prompts o
     composerPrediction: { sessionId: "session", boundaryMessageId: "message" },
   };
   assert.equal(lcodeWorkspaceGenerateTextParamsSchema.safeParse(input).success, true);
+  assert.equal(
+    lcodeWorkspaceGenerateTextParamsSchema.safeParse({
+      ...input,
+      composerPrediction: { ...input.composerPrediction, trigger: "auto" },
+    }).success,
+    true,
+  );
+  assert.equal(
+    lcodeWorkspaceGenerateTextParamsSchema.safeParse({
+      ...input,
+      composerPrediction: { ...input.composerPrediction, trigger: "manual" },
+    }).success,
+    true,
+  );
+  assert.equal(
+    lcodeWorkspaceGenerateTextParamsSchema.safeParse({
+      ...input,
+      composerPrediction: { ...input.composerPrediction, trigger: "forced" },
+    }).success,
+    false,
+  );
   for (const extra of [
     { prompt: "run something" },
     { messages: [{ role: "user", content: "x" }] },
     { tools: [] },
     { maxOutputTokens: 1000 },
-  ])
+  ]) {
     assert.equal(
       lcodeWorkspaceGenerateTextParamsSchema.safeParse({ ...input, ...extra }).success,
       false,
     );
+    assert.equal(
+      lcodeWorkspaceGenerateTextParamsSchema.safeParse({
+        ...input,
+        composerPrediction: { ...input.composerPrediction, trigger: "manual" },
+        ...extra,
+      }).success,
+      false,
+    );
+  }
   assert.equal(
     lcodeWorkspaceGenerateTextParamsSchema.safeParse({
       ...input,

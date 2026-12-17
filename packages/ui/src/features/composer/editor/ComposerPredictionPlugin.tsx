@@ -12,16 +12,23 @@ import {
   KEY_ESCAPE_COMMAND,
   KEY_TAB_COMMAND,
 } from "lexical";
+import { LoaderIcon } from "lucide-react";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
-/** 灰字是 DOM overlay；仅通过 Tab/空格/回车或触屏按钮填入 Lexical 变为正式正文，不直接发送。 */
+/** 灰字是 DOM overlay；有建议时 Tab/空格/回车或触屏按钮填入正式正文，无建议时 Tab 在空框主动请求一次。 */
 export function ComposerPredictionPlugin({
   text,
+  loading = false,
+  canRequest = false,
   disabled,
+  onRequest,
   onDismiss,
 }: {
   text?: string;
+  loading?: boolean;
+  canRequest?: boolean;
   disabled?: boolean;
+  onRequest?: () => boolean;
   onDismiss?: () => void;
 }) {
   const [editor] = useLexicalComposerContext();
@@ -29,21 +36,24 @@ export function ComposerPredictionPlugin({
   const [empty, setEmpty] = useState(true);
   const [composing, setComposing] = useState(false);
 
-  const acceptInUpdate = useCallback(() => {
-    if (!text || disabled || editor.isComposing()) return false;
+  const isEmptyCollapsedInUpdate = useCallback(() => {
+    if (disabled || editor.isComposing()) return false;
     const root = $getRoot();
     const selection = $getSelection();
-    if (
+    return !(
       root.getTextContentSize() ||
       (selection && (!$isRangeSelection(selection) || !selection.isCollapsed()))
-    ) {
-      return false;
-    }
+    );
+  }, [disabled, editor]);
+
+  const acceptInUpdate = useCallback(() => {
+    if (!text || !isEmptyCollapsedInUpdate()) return false;
+    const root = $getRoot();
     root.clear();
     root.append($createParagraphNode().append($createTextNode(text)));
     root.getLastChild()?.selectEnd();
     return true;
-  }, [disabled, editor, text]);
+  }, [isEmptyCollapsedInUpdate, text]);
 
   // 接受建议仅写入编辑器令 empty 变 false 从而隐藏灰字，不调用 onDismiss 销毁同轮缓存；
   // 这样用户清空输入后仍可重新看到本轮建议。
@@ -73,19 +83,20 @@ export function ComposerPredictionPlugin({
     const tab = editor.registerCommand(
       KEY_TAB_COMMAND,
       (event) => {
-        // command 已在 Lexical update 内；同步修改当前 update 后立即阻止默认 Tab 移焦。
-        if (
-          event.shiftKey ||
-          event.ctrlKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.isComposing ||
-          !acceptInUpdate()
-        ) {
+        // command 已在 Lexical update 内；有灰字时同步接受并阻止移焦，无灰字且允许手动请求时原地触发一次请求。
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) {
           return false;
         }
-        event.preventDefault();
-        return true;
+        if (text) {
+          if (!acceptInUpdate()) return false;
+          event.preventDefault();
+          return true;
+        }
+        if ((canRequest || loading) && isEmptyCollapsedInUpdate() && onRequest?.()) {
+          event.preventDefault();
+          return true;
+        }
+        return false;
       },
       COMMAND_PRIORITY_LOW,
     );
@@ -113,7 +124,15 @@ export function ComposerPredictionPlugin({
     const escape = editor.registerCommand(
       KEY_ESCAPE_COMMAND,
       (event) => {
-        if (!text || disabled || !empty || editor.isComposing() || event.isComposing) return false;
+        if (
+          (!text && !loading) ||
+          disabled ||
+          !empty ||
+          editor.isComposing() ||
+          event.isComposing
+        ) {
+          return false;
+        }
         onDismiss?.();
         event.preventDefault();
         return true;
@@ -125,7 +144,18 @@ export function ComposerPredictionPlugin({
       enter();
       escape();
     };
-  }, [acceptInUpdate, disabled, editor, empty, onDismiss, text]);
+  }, [
+    acceptInUpdate,
+    canRequest,
+    disabled,
+    editor,
+    empty,
+    isEmptyCollapsedInUpdate,
+    loading,
+    onDismiss,
+    onRequest,
+    text,
+  ]);
 
   useEffect(() => {
     const onCompositionStart = () => setComposing(true);
@@ -163,7 +193,28 @@ export function ComposerPredictionPlugin({
     };
   }, [accept, editor]);
 
-  if (!text || disabled || !empty || composing) return null;
+  if (disabled || !empty || composing) return null;
+  if (!text) {
+    if (!loading) return null;
+    return (
+      <div
+        data-testid="composer-prediction-loading"
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none absolute inset-x-0 top-0 flex min-h-10 items-start gap-2 text-left text-ui-base [@media(hover:none)_and_(pointer:coarse)]:text-mobile-input-safe leading-5 text-foreground-subtlest"
+      >
+        <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
+          <LoaderIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0 animate-spin text-foreground-subtlest"
+          />
+          <span className="truncate">
+            {intl.formatMessage({ id: "chat.composer.predictionLoading" })}
+          </span>
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       data-testid="composer-prediction"

@@ -48,6 +48,9 @@ test("automatic history recall help explains scope, read-only behavior, and timi
   assert.match(enHelp, /same workspace/);
   assert.match(enHelp, /read-only/);
   assert.match(enHelp, /running sessions/);
+
+  assert.match(zhCN["settings.composerPredictionsDescription"] ?? "", /按 Tab 主动请求/);
+  assert.match(enUS["settings.composerPredictionsDescription"] ?? "", /press Tab/i);
 });
 
 test("local memory storage remains configurable while workspace memory is disabled", () => {

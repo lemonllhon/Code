@@ -2715,8 +2715,7 @@ function ConversationComposerImpl({
           taskId={sessionId}
           skillCatalogSessionId={skillCatalogSessionId}
           placeholder={placeholder}
-          predictionText={composerPrediction.text}
-          onPredictionDismiss={composerPrediction.dismiss}
+          prediction={composerPrediction}
           disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
           submitDisabled={

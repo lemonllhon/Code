@@ -309,6 +309,115 @@ test(
         await page.getByTestId("hold").click();
       },
     );
+    await t.test(
+      "manual Tab requests on recovery/empty/failed/dismissed turns, joins in-flight auto, supports Escape cancel, and preserves normal Tab when ineligible",
+      async () => {
+        const loading = page.getByTestId("composer-prediction-loading");
+        const afterEditor = page.getByTestId("after-editor");
+        const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
+        const state = () => page.evaluate(() => window.__prediction);
+
+        // 1. 冷恢复/首屏无自动请求；空输入框按 Tab 保留焦点、显示淡灰加载提示并以 trigger="manual" 主动请求一次，返回后可再次按 Tab 接受。
+        await load("recovery");
+        assert.equal((await state()).calls, 0);
+        await page.getByTestId("hold").click();
+        await editor.focus();
+        await page.keyboard.press("Tab");
+        await loading.waitFor();
+        assert.equal(await isFocused(editor), true, "Manual Tab request keeps focus in editor");
+        // 加载期间连按 Tab 不得重复发起第二次请求，点击加载提示只聚焦编辑器。
+        await page.keyboard.press("Tab");
+        assert.equal((await state()).calls, 1);
+        assert.equal((await state()).requests[0]?.trigger, "manual");
+        const loadingBox = await loading.boundingBox();
+        await page.mouse.click(loadingBox.x + 8, loadingBox.y + 8);
+        assert.equal(await isFocused(editor), true);
+        await page.getByTestId("release").click();
+        await loading.waitFor({ state: "detached" });
+        await ghost.waitFor();
+        await editor.focus();
+        await page.keyboard.press("Tab");
+        await page.getByTestId("draft").filter({ hasText: "补充断线重连的回归验证" }).waitFor();
+        assert.deepEqual((await state()).submits, []);
+
+        // 2. 自动建议返回空或失败后，按 Tab 主动请求一次即可出建议。
+        for (const mode of ["empty", "fail"]) {
+          await load();
+          await page.evaluate((m) => {
+            if (m === "empty") window.__prediction.nextText = "";
+            else window.__prediction.failNext = true;
+          }, mode);
+          await page.getByTestId("complete").click();
+          await page.waitForFunction(() => window.__prediction.settled === 1);
+          assert.equal(await ghost.count(), 0);
+          assert.equal((await state()).requests[0]?.trigger, undefined);
+          await editor.focus();
+          await page.keyboard.press("Tab");
+          await ghost.waitFor();
+          assert.equal((await state()).calls, 2);
+          assert.equal((await state()).requests[1]?.trigger, "manual");
+        }
+
+        // 3. 按 Escape 放弃后清空输入不自动复现，但显式按 Tab 可重新请求出建议。
+        await editor.focus();
+        await page.keyboard.press("Escape");
+        await ghost.waitFor({ state: "detached" });
+        await setEditorText("临时文字");
+        await setEditorText("");
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await ghost.count(), 0);
+        await editor.focus();
+        await page.keyboard.press("Tab");
+        await ghost.waitFor();
+        assert.equal((await state()).calls, 3);
+
+        // 4. 自动请求尚在途时按 Tab：复用该在途请求并展示加载提示，绝不发起第二次模型调用。
+        await load();
+        await page.getByTestId("hold").click();
+        await page.getByTestId("complete").click();
+        await page.waitForFunction(() => window.__prediction.calls === 1);
+        assert.equal(await loading.count(), 0);
+        await editor.focus();
+        await page.keyboard.press("Tab");
+        await loading.waitFor();
+        assert.equal((await state()).calls, 1);
+        await page.getByTestId("release").click();
+        await loading.waitFor({ state: "detached" });
+        await ghost.waitFor();
+        assert.equal((await state()).calls, 1);
+
+        // 5. 加载中按 Escape 立即取消在途请求并丢弃迟到响应。
+        await load("recovery");
+        await page.getByTestId("hold").click();
+        await editor.focus();
+        await page.keyboard.press("Tab");
+        await loading.waitFor();
+        await page.keyboard.press("Escape");
+        await loading.waitFor({ state: "detached" });
+        await page.waitForFunction(() => window.__prediction.aborted === 1);
+        await page.getByTestId("release").click();
+        await page.waitForFunction(() => window.__prediction.settled === 1);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await ghost.count(), 0);
+
+        // 6. 设置关闭、非空输入或队列阻塞时，Tab 不发起预测并保留原生键盘焦点行为。
+        for (const guard of ["setting", "draft", "queue"]) {
+          await load("recovery");
+          if (guard === "setting") {
+            await page.getByTestId("setting").click();
+            await page.getByTestId("setting").filter({ hasText: "false" }).waitFor();
+          } else if (guard === "draft") {
+            await setEditorText("已有草稿");
+          } else {
+            await page.getByTestId("queue").click();
+          }
+          await editor.focus();
+          await page.keyboard.press("Tab");
+          assert.equal((await state()).calls, 0);
+          assert.equal(await isFocused(afterEditor), true, `${guard} preserves native Tab focus`);
+        }
+      },
+    );
     assert.deepEqual(errors, [], diagnostics());
     await page.close();
   },

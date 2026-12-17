@@ -400,3 +400,214 @@ test("long turns exceeding 6000 characters or 256 step messages preserve both op
   assert.ok(capturedConversation.includes("用户长请求开头标识"));
   assert.ok(capturedConversation.endsWith("最终收尾锚点：请确认是否立即运行回归测试？"));
 });
+
+test("manual trigger works on resumed idle boundary without granting auto permission, and shares cache with fingerprint validation", async () => {
+  const { runtime, input, h } = fixture();
+  const manualInput = {
+    ...input,
+    composerPrediction: { ...input.composerPrediction, trigger: "manual" as const },
+  };
+  let calls = 0;
+  const generate = async () => {
+    calls++;
+    return {
+      text: '{"suggestion":"检查冷恢复后的回归场景"}',
+      selection: input.selection,
+      finishReason: "stop",
+    };
+  };
+
+  // 无 live 许可时，自动触发仍必须零调用。
+  assert.equal((await withComposerPrediction(runtime, input, undefined, generate)).text, "");
+  assert.equal(calls, 0);
+
+  // 手动 Tab 触发对合法空闲边界生成一次，并缓存同指纹结果。
+  assert.equal(
+    (await withComposerPrediction(runtime, manualInput, undefined, generate)).text,
+    "检查冷恢复后的回归场景",
+  );
+  assert.equal(calls, 1);
+
+  // 手动补建边界绝不能放行后续自动触发。
+  assert.equal((await withComposerPrediction(runtime, input, undefined, generate)).text, "");
+  assert.equal(calls, 1);
+
+  // 重复手动请求在来源未变时直接复用缓存，不产生二次调用。
+  assert.equal(
+    (await withComposerPrediction(runtime, manualInput, undefined, generate)).text,
+    "检查冷恢复后的回归场景",
+  );
+  assert.equal(calls, 1);
+
+  // 来源正文变化后缓存失效且不泄露旧建议。
+  const part = h.transcripts.get(REVIEW_CURRENT_SESSION)!.at(-1)!.parts[0]!;
+  if (part.type === "text") part.text = "Mutated after cache";
+  assert.equal((await withComposerPrediction(runtime, manualInput, undefined, generate)).text, "");
+  assert.equal(calls, 1);
+});
+
+test("manual trigger retries once after auto empty or failure while auto stays single-use, and shares in-flight requests", async () => {
+  // 1. 自动返回空建议后，手动可再请求一次，而第二次自动仍不重试。
+  const emptyAuto = fixture();
+  markComposerPredictionBoundary(
+    emptyAuto.runtime,
+    emptyAuto.input.composerPrediction.boundaryMessageId,
+    "turn_empty" as TurnId,
+    "msg_user",
+  );
+  let emptyCalls = 0;
+  const emptyGenerate = async () => {
+    emptyCalls++;
+    return {
+      text: emptyCalls === 1 ? '{"suggestion":""}' : '{"suggestion":"运行端到端验证"}',
+      selection: emptyAuto.input.selection,
+      finishReason: "stop",
+    };
+  };
+  assert.equal(
+    (await withComposerPrediction(emptyAuto.runtime, emptyAuto.input, undefined, emptyGenerate))
+      .text,
+    "",
+  );
+  assert.equal(
+    (await withComposerPrediction(emptyAuto.runtime, emptyAuto.input, undefined, emptyGenerate))
+      .text,
+    "",
+  );
+  assert.equal(emptyCalls, 1);
+  assert.equal(
+    (
+      await withComposerPrediction(
+        emptyAuto.runtime,
+        {
+          ...emptyAuto.input,
+          composerPrediction: { ...emptyAuto.input.composerPrediction, trigger: "manual" },
+        },
+        undefined,
+        emptyGenerate,
+      )
+    ).text,
+    "运行端到端验证",
+  );
+  assert.equal(emptyCalls, 2);
+
+  // 2. 自动抛错后，手动可显式发起一次新请求；并发自动+手动共享单飞。
+  const failedAuto = fixture();
+  markComposerPredictionBoundary(
+    failedAuto.runtime,
+    failedAuto.input.composerPrediction.boundaryMessageId,
+    "turn_fail" as TurnId,
+    "msg_user",
+  );
+  let failCalls = 0;
+  let releaseFlight: (() => void) | undefined;
+  const failGenerate = async () => {
+    failCalls++;
+    if (failCalls === 1) throw new Error("Transient failure");
+    await new Promise<void>((resolve) => {
+      releaseFlight = resolve;
+    });
+    return {
+      text: '{"suggestion":"核对失败日志并重试"}',
+      selection: failedAuto.input.selection,
+      finishReason: "stop",
+    };
+  };
+  await assert.rejects(
+    withComposerPrediction(failedAuto.runtime, failedAuto.input, undefined, failGenerate),
+  );
+  await assert.rejects(
+    withComposerPrediction(failedAuto.runtime, failedAuto.input, undefined, failGenerate),
+  );
+  assert.equal(failCalls, 1);
+
+  const manualReq = {
+    ...failedAuto.input,
+    composerPrediction: { ...failedAuto.input.composerPrediction, trigger: "manual" as const },
+  };
+  const firstManual = withComposerPrediction(failedAuto.runtime, manualReq, undefined, failGenerate);
+  const secondManual = withComposerPrediction(
+    failedAuto.runtime,
+    manualReq,
+    undefined,
+    failGenerate,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releaseFlight?.();
+  const [r1, r2] = await Promise.all([firstManual, secondManual]);
+  assert.equal(failCalls, 2);
+  assert.equal(r1.text, "核对失败日志并重试");
+  assert.equal(r2.text, "核对失败日志并重试");
+});
+
+test("manual trigger rejects ineligible runtimes, active turns, stale boundaries, error/summary messages, and synthetic turns", async () => {
+  const assertNoCall = async () => assert.fail("Ineligible manual trigger must not call model");
+
+  // 子会话与非交互任务拒绝。
+  for (const config of [{ parentSessionId: "parent-1" }, { taskType: "automation" }]) {
+    const f = fixture();
+    f.runtime.config = config as never;
+    const result = await withComposerPrediction(
+      f.runtime,
+      { ...f.input, composerPrediction: { ...f.input.composerPrediction, trigger: "manual" } },
+      undefined,
+      assertNoCall,
+    );
+    assert.equal(result.text, "");
+  }
+
+  // 进行中轮次或过期边界消息拒绝。
+  const busy = fixture();
+  busy.runtime.activeTurn = { turnId: "turn_running", pendingInputs: [] } as never;
+  assert.equal(
+    (
+      await withComposerPrediction(
+        busy.runtime,
+        {
+          ...busy.input,
+          composerPrediction: { ...busy.input.composerPrediction, trigger: "manual" },
+        },
+        undefined,
+        assertNoCall,
+      )
+    ).text,
+    "",
+  );
+  const stale = fixture();
+  stale.runtime.latestConversationMessageId = "msg_newer" as never;
+  assert.equal(
+    (
+      await withComposerPrediction(
+        stale.runtime,
+        {
+          ...stale.input,
+          composerPrediction: { ...stale.input.composerPrediction, trigger: "manual" },
+        },
+        undefined,
+        assertNoCall,
+      )
+    ).text,
+    "",
+  );
+
+  // 错误助手消息、压缩摘要或未收口 tool-calls 助手消息均拒绝。
+  for (const patch of [{ error: { name: "Error", message: "boom" } }, { summary: true }, { finish: "tool-calls" }]) {
+    const bad = fixture();
+    const last = bad.h.transcripts.get(REVIEW_CURRENT_SESSION)!.at(-1)!;
+    last.info = { ...last.info, ...patch } as MessageWithParts["info"];
+    assert.equal(
+      (
+        await withComposerPrediction(
+          bad.runtime,
+          {
+            ...bad.input,
+            composerPrediction: { ...bad.input.composerPrediction, trigger: "manual" },
+          },
+          undefined,
+          assertNoCall,
+        )
+      ).text,
+      "",
+    );
+  }
+});

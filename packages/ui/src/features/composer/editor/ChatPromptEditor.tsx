@@ -19,6 +19,7 @@ import {
   type ChatComposerPasteEvent,
   type LexicalChatInputHandle,
 } from "@/features/composer/LexicalChatInput.js";
+import type { ComposerPredictionControl } from "@/features/composer/hooks/useComposerPrediction.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import type { AppSlashCommand } from "@/features/composer/slash-commands/slashCommandHelpers.js";
 import {
@@ -49,8 +50,7 @@ export function ChatPromptEditor({
   initialValue,
   syncInitialValueOnMount = true,
   placeholder,
-  predictionText,
-  onPredictionDismiss,
+  prediction,
   disabled = false,
   disabledReason,
   submitting = false,
@@ -114,8 +114,7 @@ export function ChatPromptEditor({
   initialValue?: string;
   syncInitialValueOnMount?: boolean;
   placeholder?: string;
-  predictionText?: string;
-  onPredictionDismiss?: () => void;
+  prediction?: ComposerPredictionControl;
   disabled?: boolean;
   disabledReason?: string;
   submitting?: boolean;
@@ -417,8 +416,7 @@ export function ChatPromptEditor({
         <PromptEditorFocusRef value={resolvedInputApiRef}>{topContent}</PromptEditorFocusRef>
         <LexicalChatInput
           placeholder={placeholder}
-          predictionText={predictionText}
-          onPredictionDismiss={onPredictionDismiss}
+          prediction={prediction}
           disabled={disabled}
           submitDisabled={submitDisabled}
           allowSubmitWhenEmpty={allowSubmitWhenEmpty}

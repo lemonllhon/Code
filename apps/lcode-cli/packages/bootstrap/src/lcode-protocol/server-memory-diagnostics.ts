@@ -5,12 +5,19 @@ export function collectResidencySessionIds(params: unknown): string[] {
   if (!params || typeof params !== "object") return [];
   const candidate = params as {
     commands?: unknown;
+    composerPrediction?: unknown;
     sessionId?: unknown;
     topic?: unknown;
   };
   const sessionIds = new Set<string>();
   if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) {
     sessionIds.add(candidate.sessionId);
+  }
+  if (candidate.composerPrediction && typeof candidate.composerPrediction === "object") {
+    const predictionSessionId = (candidate.composerPrediction as { sessionId?: unknown }).sessionId;
+    if (typeof predictionSessionId === "string" && predictionSessionId.length > 0) {
+      sessionIds.add(predictionSessionId);
+    }
   }
   if (typeof candidate.topic === "string") {
     const topicSessionId = parseConversationTopic(candidate.topic);

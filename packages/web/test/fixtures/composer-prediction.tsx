@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { CancellationToken } from "@lcode/rpc";
 import { appSettingsSchema, type IPlatformService } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
@@ -17,9 +18,13 @@ let release: (() => void) | undefined;
 const bridge = {
   calls: 0,
   settled: 0,
+  aborted: 0,
+  requests: [] as Array<{ trigger?: "auto" | "manual"; boundaryMessageId?: string }>,
   submits: [] as string[],
   drafts: [] as string[],
   held: false,
+  nextText: "补充断线重连的回归验证",
+  failNext: false,
 };
 Object.assign(window, { __prediction: bridge });
 const listeners = new Set<() => void>();
@@ -31,14 +36,36 @@ const services = {
     },
   },
   lcodeAgentService: {
-    generateWorkspaceText: async () => {
+    generateWorkspaceText: async (
+      params: { composerPrediction?: { trigger?: "auto" | "manual"; boundaryMessageId?: string } },
+      token?: CancellationToken,
+    ) => {
       bridge.calls++;
-      if (bridge.held)
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      bridge.settled++;
-      return { text: "补充断线重连的回归验证", finishReason: "stop" };
+      bridge.requests.push({
+        trigger: params.composerPrediction?.trigger,
+        boundaryMessageId: params.composerPrediction?.boundaryMessageId,
+      });
+      const subscription = token?.onCancellationRequested(() => {
+        bridge.aborted++;
+      });
+      try {
+        if (bridge.held) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        if (bridge.failNext) {
+          bridge.failNext = false;
+          bridge.settled++;
+          throw new Error("Fixture prediction failure");
+        }
+        const text = bridge.nextText;
+        bridge.nextText = "补充断线重连的回归验证";
+        bridge.settled++;
+        return { text, finishReason: "stop" };
+      } finally {
+        subscription?.dispose();
+      }
     },
   },
 } as unknown as IServiceAccessor;
@@ -187,8 +214,7 @@ function Fixture() {
           placeholder="输入消息"
           enableMentionPanel={false}
           enableSlashPanel={false}
-          predictionText={prediction.text}
-          onPredictionDismiss={prediction.dismiss}
+          prediction={prediction}
           onChange={(value) => {
             setText(value);
             bridge.drafts.push(value);
@@ -200,6 +226,9 @@ function Fixture() {
         />
       </div>
       <output data-testid="draft">{text}</output>
+      <button type="button" data-testid="after-editor">
+        After editor
+      </button>
     </main>
   );
 }
