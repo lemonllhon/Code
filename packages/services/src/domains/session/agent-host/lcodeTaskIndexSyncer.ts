@@ -514,7 +514,7 @@ export function createLCodeTaskIndexSyncer(
     },
   ): Promise<void> {
     try {
-      // task-index 是被动观察者（existing-only），且显式使用 task-index 轻量投影档位跳过工具大输出、推理块与图片磁盘读取，消除 utility_host 数百 MiB V8 堆尖峰。
+      // 任务索引是被动观察者，不应为回源启动新会话，也不需要工具输出、推理块或图片内容。
       const snapshot = await agentService.readSession({
         ...target,
         projectionProfile: "task-index",

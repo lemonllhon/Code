@@ -158,13 +158,13 @@ macOS、Linux，原生文件操作以实际执行环境为准。
 ### 产品规则、状态所有者与安全边界
 
 - **Project Memory 搬迁状态空间选择**（唯一所有者：`apps/lcode-cli/packages/adapters/src/fs/project-memory-relocation.ts`）：
-  - `workspaceLayout` 同步识别现行 `profile` 布局 `/\/\.lcode\/cli\/memories\/projects\/([^/\0]+-[a-f0-9]{16})\/memory$/u`，返回带布局前缀与项目范围标识的槽位键（`profile:<slug>-<16hex>`）。
+  - `workspaceLayout` 通过路径后缀 `/\/cli\/memories\/projects\/([a-z0-9._-]+-[a-f0-9]{16})\/memory$/u` 识别 `profile`，返回槽位键 `profile:<slug>-<16hex>`。默认目录位于 `.lcode` 下，但后缀匹配不要求 `cli` 的父目录名为 `.lcode`。
   - **严格同项目同布局搬迁**：仅当 `owner.json` 记录的旧 `rootDir` 与当前 `input.rootDir` 同属 `profile` 布局且 `<slug>-<16hex>` 完全一致（即同一项目身份随 `dataBaseDir` 整体迁移）时，才在 `memory-state/relocated/<sha256_32>` 下分配干净的新状态目录，保留全部 `memory/*.md` 正文，且绝不跨根回放旧 `dataBaseDir` 未提交的 `journal`、`reviews` 或 `writer.lock`。
-  - **跨布局/跨项目隔离不变量不变**：将工作区 `.lcode/memory` 复制到 `profile` 目录、将 `profile` 项目 A 复制到项目 B、或复制到任意非标准路径，布局键均不匹配，继续以 `invalid_path` 拒绝接管外部恢复状态。
+  - **跨布局/跨项目隔离**：将工作区 `.lcode/memory` 复制到 `profile` 目录、将 `profile` 项目 A 复制到标识不同的项目 B，或复制到无法识别布局的目录时，不分配搬迁命名空间；原有根目录归属校验仍拒绝不匹配的 `owner.json`。
   - **历史已迁移用户零干预自愈**：已经变更过 `dataBaseDir` 且磁盘上存在旧 `owner.json` 的目录，在升级后首次初始化 `MemoryStore` 时自动落入 `relocated/<hash>` 恢复正常，无需重新迁移或手工删文件。
 - **已安装插件 `installPath` 重定基与卸载越界防护**（所有者：`apps/lcode-cli/packages/adapters/src/plugins/marketplace-installed-storage.ts`、`marketplace-install.ts`、`packages/services/src/domains/extensions/plugins/installedPluginRoots.ts`、`packages/services/src/domains/extensions/subagents/subagentsService.ts`）：
-  - 读取 `installed_plugins.json` 时，若记录的 `installPath` 不在当前 `pluginStorageRoot` 内，但包含规范的 `/.lcode/cli/plugins/<rel>` 相对后缀（无 `.` / `..` 逃逸段）且 `<pluginStorageRoot>/<rel>` 在新根下真实存在，则自动重定基到 `<pluginStorageRoot>/<rel>`。
-  - `uninstallMarketplacePlugin` 清理缓存目录前，仅允许删除位于当前 `storageRoot` 边界内的目标目录，绝不跨根删除旧 `dataBaseDir` 外部路径。
+  - 读取 `installed_plugins.json` 时，若记录的 `installPath` 不在当前 `pluginStorageRoot` 内，但包含 `/cli/plugins/<rel>` 后缀（无 `.` / `..` 逃逸段）且 `<pluginStorageRoot>/<rel>` 在新根下真实存在，则自动重定基到 `<pluginStorageRoot>/<rel>`。
+  - `uninstallMarketplacePlugin` 在清理缓存前用 `resolve` 和 `relative` 检查绝对路径，跳过当前 `storageRoot` 本身和根外路径。该检查按路径字符串判断，不解析中间目录的符号链接或 Windows 目录联接。
 
 ### 验收场景
 
