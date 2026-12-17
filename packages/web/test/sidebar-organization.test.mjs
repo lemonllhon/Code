@@ -61,7 +61,7 @@ test(
       .filter({ has: page.getByText("网站项目", { exact: true }) })
       .first();
     await project.getByText("网站项目", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "移入分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "移入分区", exact: true }).click();
     dialog = page.getByTestId("sidebar-organization-dialog");
     await dialog.getByRole("radio", { name: /产品迭代/ }).click();
     await dialog.getByRole("button", { name: "确定", exact: true }).click();
@@ -75,7 +75,7 @@ test(
     await page.getByRole("menuitem", { name: "移出当前分区", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await page.getByText("本地项目会话", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "单独移入分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "单独移入分区", exact: true }).click();
     await page
       .getByTestId("sidebar-organization-dialog")
       .getByRole("radio", { name: /产品迭代/ })
@@ -87,7 +87,7 @@ test(
     await page.getByTestId("sidebar-organization-dialog").waitFor({ state: "detached" });
     assert.equal(await page.getByText("本地项目会话", { exact: true }).count(), 1);
     await page.getByText("登录优化", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "移入分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "移入分区", exact: true }).click();
     await page
       .getByTestId("sidebar-organization-dialog")
       .getByRole("radio", { name: /产品迭代/ })
@@ -150,7 +150,7 @@ test(
     );
     assert.equal(
       await page
-        .getByRole("menuitem", { name: "移入分区…", exact: true })
+        .getByRole("menuitem", { name: "移入分区", exact: true })
         .getAttribute("aria-disabled"),
       null,
     );

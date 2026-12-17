@@ -165,7 +165,7 @@ test("sidebar operation outcomes", { timeout: 150000 }, async (t) => {
           if (touch)
             await page.getByRole("button", { name: "容量验证 1 · 更多操作", exact: true }).tap();
           else await section.click({ button: "right" });
-          await menu(page, "编辑分区…").click();
+          await menu(page, "编辑分区").click();
           const editor = page.getByTestId("sidebar-section-editor");
           await editor.getByLabel("分区名称", { exact: true }).fill("仍可编辑");
           await editor.getByRole("button", { name: "保存", exact: true }).click();
@@ -197,7 +197,7 @@ test("sidebar operation outcomes", { timeout: 150000 }, async (t) => {
           const project = page.getByRole("button", { name: "网站项目", exact: true });
           if (touch) await project.getByLabel("更多", { exact: true }).tap();
           else await project.click({ button: "right" });
-          await menu(page, "移入分区…").click();
+          await menu(page, "移入分区").click();
           const destination = dialog.getByRole("radio", { name: /^其它窗口/ });
           await destination.click();
           const before = await snapshot(page);

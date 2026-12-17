@@ -33,7 +33,7 @@ test(
     await base.getByText("基础项目", { exact: true }).waitFor();
     await combo.getByText("项目组合", { exact: true }).waitFor();
     const confirm = page.getByRole("dialog").getByRole("button", { name: /永久删除/ });
-    const remove = (row) => row.getByRole("button", { name: "删除项目…", exact: true }).click();
+    const remove = (row) => row.getByRole("button", { name: "删除项目", exact: true }).click();
     await remove(base);
     await confirm.click();
     await base
@@ -92,7 +92,7 @@ test(
       await row.waitFor();
       await page.getByText("本地项目会话", { exact: true }).waitFor();
       const archiveLabel = english ? "Archive project" : "归档项目";
-      const deleteLabel = english ? "Delete project…" : "删除项目…";
+      const deleteLabel = english ? "Delete project" : "删除项目";
       await row.click({ button: "right" });
       await page.getByRole("menuitem", { name: archiveLabel, exact: true }).click();
       await row.waitFor({ state: "hidden" });
@@ -208,7 +208,7 @@ test(
     const row = page.getByRole("button", { name: "网站项目", exact: true });
     await row.waitFor({ timeout: 45_000 });
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "删除项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /永久删除/ })
@@ -236,10 +236,10 @@ test(
     await page.getByText("登录优化", { exact: true }).waitFor();
     await project.click({ button: "right" });
     assert.equal(
-      await page.getByRole("menuitem", { name: "删除项目…", exact: true }).isDisabled(),
+      await page.getByRole("menuitem", { name: "删除项目", exact: true }).isDisabled(),
       true,
     );
-    await page.getByRole("menuitem", { name: "新建分区并移入…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "新建分区并移入", exact: true }).click();
     const dialog = page.getByTestId("sidebar-organization-dialog");
     await dialog.getByLabel("分区名称", { exact: true }).fill("项目收纳");
     await dialog.getByRole("button", { name: "确定", exact: true }).click();

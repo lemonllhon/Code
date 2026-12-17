@@ -24,7 +24,7 @@ test(
       await row.waitFor();
       if (variant === "") {
         await page.getByText("本地项目会话", { exact: true }).click({ button: "right" });
-        await page.getByRole("menuitem", { name: "新建分区并移入…", exact: true }).click();
+        await page.getByRole("menuitem", { name: "新建分区并移入", exact: true }).click();
         const dialog = page.getByTestId("sidebar-organization-dialog");
         await dialog.getByLabel("分区名称", { exact: true }).fill("保留独立会话");
         await dialog.getByRole("button", { name: "确定", exact: true }).click();
@@ -174,10 +174,10 @@ test(
     await row.waitFor();
     await row.click({ button: "right" });
     assert.equal(
-      await page.getByRole("menuitem", { name: "删除项目…", exact: true }).isEnabled(),
+      await page.getByRole("menuitem", { name: "删除项目", exact: true }).isEnabled(),
       true,
     );
-    await page.getByRole("menuitem", { name: "删除项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /^取消/ })
@@ -185,7 +185,7 @@ test(
     assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects), 0);
     await page.evaluate(() => globalThis.__sidebarOrganization.setReconnectResult("failure"));
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "删除项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /^永久删除/ })
@@ -203,7 +203,7 @@ test(
     );
     await page.evaluate(() => globalThis.__sidebarOrganization.setReconnectResult("success"));
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "删除项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /^永久删除/ })

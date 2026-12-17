@@ -170,7 +170,7 @@ test(
     await page.getByRole("button", { name: "重新连接", exact: true }).waitFor();
     await page.getByRole("button", { name: "远程服务", exact: true }).click({ button: "right" });
     assert.equal(
-      await page.getByRole("menuitem", { name: "删除项目…", exact: true }).isDisabled(),
+      await page.getByRole("menuitem", { name: "删除项目", exact: true }).isDisabled(),
       true,
     );
     await page.keyboard.press("Escape");
@@ -309,7 +309,7 @@ test(
       await page.getByRole("menuitemradio", { name: "工作树会话", exact: true }).click();
       await panel.getByText("已归档会话", { exact: true }).waitFor({ state: "hidden" });
       await panel.getByRole("button", { name: "归档 · 更多操作", exact: true }).click();
-      await page.getByRole("menuitem", { name: "删除当前范围的归档会话…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "删除当前范围的归档会话", exact: true }).click();
       await page.getByRole("button", { name: /^删除所有归档任务/ }).click();
       await panel.getByText("已归档工作树会话", { exact: true }).waitFor({ state: "hidden" });
       assert.deepEqual(

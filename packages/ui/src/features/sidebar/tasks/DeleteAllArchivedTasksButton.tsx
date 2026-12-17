@@ -149,7 +149,7 @@ export function DeleteAllArchivedTasksButton({
       {/* 触发器是约 28px 的图标按钮，且位于侧栏最左侧；content 默认的
           max-w-(--radix-dropdown-menu-content-available-width) 会按“视口左边缘到触发器右边缘”
           算出约 275px 的窄上限，overflow-x-hidden 再把超出部分裁掉，界面字号调大后
-          “删除所有归档任务…”就会缺字。这里保证下限并改用视口宽度做上限。 */}
+          “删除所有归档任务”就会缺字。这里保证下限并改用视口宽度做上限。 */}
       <DropdownMenuContent align="end" className="min-w-72 max-w-[calc(100vw-2rem)]">
         <DropdownMenuLabel className="text-ui-sm font-normal text-foreground-subtle">
           {intl.formatMessage({ id: "taskList.archivedTaskCount" }, { count })}

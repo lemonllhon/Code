@@ -179,7 +179,7 @@ test("sidebar direct organization actions", { timeout: 180000 }, async (t) => {
         const project = button(page, "网站项目");
         await project.click();
         await chat.waitFor({ state: "hidden" });
-        const move = button(page, "移入分区…");
+        const move = button(page, "移入分区");
         assert.equal(await move.isDisabled(), true);
         await project.click();
         await chat.waitFor();

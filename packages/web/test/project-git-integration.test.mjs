@@ -15,7 +15,7 @@ test("编辑项目从 Git 向导关联源目录，保存/取消和失败重试�
   const calls = () => page.evaluate(() => globalThis.__sidebarOrganization.calls());
   const open = async () => {
     await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
     await page.getByTestId("sidebar-project-editor").getByRole("textbox").first().waitFor();
   };
   const wizard = async () => {

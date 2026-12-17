@@ -49,7 +49,7 @@ test(
     const editor = page.getByTestId("sidebar-project-editor");
     const name = editor.getByLabel("项目名称", { exact: true });
     const projectRow = (label) => page.getByRole("button", { name: label, exact: true });
-    const edit = () => page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+    const edit = () => page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
     const assertProject = async (project) => {
       assert.equal(await name.inputValue(), project.name);
       assert.deepEqual(
@@ -127,7 +127,7 @@ test(
     const url = `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html`;
     await page.goto(url);
     await page.getByText("网站项目", { exact: true }).waitFor();
-    const openProject = async (name, label = "编辑项目…") => {
+    const openProject = async (name, label = "编辑项目") => {
       await page.getByText(name, { exact: true }).click({ button: "right" });
       await page.getByRole("menuitem", { name: label, exact: true }).click();
       await page.getByTestId("sidebar-project-editor").waitFor();
@@ -249,7 +249,7 @@ test(
     await another.waitFor({ state: "detached" });
     await page.reload();
     await page.getByText("前后端协作", { exact: true }).waitFor();
-    editor = await openProject("本地项目会话", "编辑所属项目…");
+    editor = await openProject("本地项目会话", "编辑所属项目");
     assert.equal(await editor.locator("[data-project-member]").count(), 2);
     await editor.getByRole("button", { name: "取消", exact: true }).click();
     await editor.waitFor({ state: "detached" });
@@ -261,10 +261,10 @@ test(
     await create.getByRole("button", { name: "确定", exact: true }).click();
     await create.waitFor({ state: "detached" });
     await page.getByText("协作分区", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑分区", exact: true }).click();
     const section = page.getByTestId("sidebar-section-editor");
     await section.getByLabel("分区名称", { exact: true }).fill("联调分区");
-    await section.getByRole("button", { name: "添加已有内容…", exact: true }).click();
+    await section.getByRole("button", { name: "添加已有内容", exact: true }).click();
     await section.getByRole("button", { name: /前后端协作/ }).click();
     await section.getByRole("button", { name: /登录优化/ }).click();
     await page.evaluate(() => globalThis.__sidebarOrganization.externalSection());

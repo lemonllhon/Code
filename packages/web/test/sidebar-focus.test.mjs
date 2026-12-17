@@ -97,7 +97,7 @@ test(
       .filter({ has: page.getByText("远程项目会话", { exact: true }) });
     await remoteChat.getByText(/远程服务 · 远程项目/).waitFor();
     await page.getByText("远程项目会话", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "单独移入分区…", exact: true }).waitFor();
+    await page.getByRole("menuitem", { name: "单独移入分区", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await page.getByText("远程项目会话", { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "标记为未读", exact: true }).click();
@@ -222,7 +222,7 @@ test(
     await page.getByText("第二个项目会话", { exact: true }).waitFor();
     assert.equal(await page.getByText("本地项目会话", { exact: true }).count(), 0);
     await page.getByText("混合分区", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "拆分分区…", exact: true }).waitFor();
+    await page.getByRole("menuitem", { name: "拆分分区", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await focus(page, "会话");
     for (const title of [
@@ -334,7 +334,7 @@ test(
     assert.equal(await page.getByText("独立讨论", { exact: true }).count(), 1);
 
     await page.getByRole("button", { name: "客户 A · 更多操作", exact: true }).tap();
-    await page.getByRole("menuitem", { name: "在此新建会话…", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "在此新建会话", exact: true }).tap();
     await dialog.getByRole("checkbox", { name: /^网站项目 / }).tap();
     assert.equal(await confirm.isEnabled(), true);
     await page.evaluate(() => {

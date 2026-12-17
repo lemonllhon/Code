@@ -219,7 +219,7 @@ test(
     await page.reload();
     const open = async () => {
       await page.getByText("前后端一体项目", { exact: true }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       await page
         .getByTestId("sidebar-project-editor")
         .getByLabel("项目名称", { exact: true })
@@ -376,7 +376,7 @@ test(
       project.memberOrder = ["legacy"];
     });
     await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
     const editor = page.getByTestId("sidebar-project-editor");
     const row = rowAt(editor, "/fixture/repo");
     await row.waitFor();

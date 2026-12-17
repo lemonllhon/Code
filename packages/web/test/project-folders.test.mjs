@@ -24,7 +24,7 @@ test(
       if (creating) await page.getByRole("button", { name: "新建项目", exact: true }).click();
       else {
         await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-        await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+        await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       }
       const dialog = page.getByTestId(
         creating ? "create-project-dialog" : "sidebar-project-editor",

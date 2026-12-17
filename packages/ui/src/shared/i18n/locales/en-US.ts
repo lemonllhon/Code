@@ -1613,7 +1613,7 @@ const enUS: Record<string, string> = {
   "taskList.deleteAllArchived": "Delete all archived tasks",
   "taskList.archivedActions": "Archive actions",
   "taskList.archivedTaskCount": "{count} archived tasks",
-  "taskList.deleteAllArchivedMenu": "Delete all archived tasks…",
+  "taskList.deleteAllArchivedMenu": "Delete all archived tasks",
   "taskList.deleteAllArchivedTitle": "Delete {count} archived tasks?",
   "taskList.deleteAllArchivedBusy": "Processing…",
   "taskList.deleteAllArchivedUnavailable":

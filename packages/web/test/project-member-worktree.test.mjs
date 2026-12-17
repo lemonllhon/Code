@@ -14,7 +14,7 @@ test(
     const editor = page.getByTestId("sidebar-project-editor");
     const openEditor = async () => {
       await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       await editor.getByLabel("项目名称", { exact: true }).waitFor();
     };
     const selectSet = async (name) => {
@@ -41,7 +41,7 @@ test(
     await page
       .getByRole("button", { name: "前后端登录联调", exact: true })
       .click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑所属项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑所属项目", exact: true }).click();
     await editor.getByLabel("项目名称", { exact: true }).waitFor();
     await control.getByText("支付工作树").waitFor();
     await selectSet("另一个工作集");

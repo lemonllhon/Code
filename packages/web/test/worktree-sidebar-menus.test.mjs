@@ -326,7 +326,7 @@ test(
 
         // 1. Permanently delete single task without affecting project or worktree
         await taskRow.click({ button: "right" });
-        await item(page, "彻底删除任务…").click();
+        await item(page, "彻底删除任务").click();
         const dialog = page.getByRole("dialog");
         await dialog.getByText("彻底删除这个任务？", { exact: true }).waitFor();
         await dialog.getByRole("button", { name: /^彻底删除/ }).click();

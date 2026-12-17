@@ -48,7 +48,7 @@ test(
     };
     await choose("显示内容", "会话");
     await page.getByRole("button", { name: "触控排序 · 更多操作", exact: true }).tap();
-    await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "编辑分区", exact: true }).tap();
     const editor = page.getByTestId("sidebar-section-editor");
     await editor.getByRole("button", { name: "第二个项目会话 · 上移", exact: true }).tap();
     await editor.getByRole("button", { name: "第二个项目会话 · 上移", exact: true }).tap();

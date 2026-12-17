@@ -165,7 +165,7 @@ test(
       await page.getByText(label, { exact: true }).click({ button: "right" });
       await page.getByRole("menuitem", { name: action, exact: true }).click();
     };
-    const open = (label) => choose(label, "编辑所属项目…");
+    const open = (label) => choose(label, "编辑所属项目");
     const assertOwner = async (label, project) => {
       await open(label);
       const name = editor.getByLabel("项目名称", { exact: true });
@@ -200,7 +200,7 @@ test(
     }
 
     await choose("登录优化", "新建空白会话");
-    await choose("前后端登录联调", "在此新建会话…");
+    await choose("前后端登录联调", "在此新建会话");
     const creates = await page.evaluate(() => globalThis.__sidebarOrganization.facts.creates);
     assert.deepEqual(
       creates.map(({ targetWorkspace }) => [

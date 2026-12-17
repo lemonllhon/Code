@@ -24,7 +24,7 @@ test(
     await page.getByRole("checkbox", { name: "已选择 登录优化", exact: true }).click();
     // 右键选中集合中的工作树，保留整批对象；菜单与底部批量操作使用相同引用批次。
     await page.getByText("登录优化", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "新建分区并移入…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "新建分区并移入", exact: true }).click();
     let dialog = page.getByTestId("sidebar-organization-dialog");
     await dialog.getByLabel("分区名称", { exact: true }).fill("组合");
     await dialog.getByRole("button", { name: "确定", exact: true }).click();
@@ -40,7 +40,7 @@ test(
       .locator("[data-sidebar-section]")
       .filter({ has: page.getByRole("button", { name: "组合", exact: true }) });
     await section.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "拆分分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "拆分分区", exact: true }).click();
     dialog = page.getByTestId("sidebar-organization-dialog");
     await dialog.getByLabel("分区名称", { exact: true }).fill("拆出的工作树");
     await dialog.getByRole("checkbox", { name: /登录优化/ }).click();
@@ -65,7 +65,7 @@ test(
       2,
     );
     await section.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "解散分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "解散分区", exact: true }).click();
     dialog = page.getByTestId("sidebar-organization-dialog");
     await dialog.getByText(/全部内容返回原项目/).waitFor();
     await dialog.getByRole("button", { name: "确定", exact: true }).click();
@@ -176,7 +176,7 @@ test(
     });
     await page.reload();
     await page.getByRole("button", { name: "原分区", exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑分区", exact: true }).click();
     const editor = page.getByTestId("sidebar-section-editor");
     await editor.getByLabel("分区名称", { exact: true }).fill("新分区名称");
     await page.evaluate(() => {
@@ -205,7 +205,7 @@ test(
 
     await page.getByTestId("sidebar-organize").hover();
     await page.getByRole("menuitem", { name: "批量整理", exact: true }).click();
-    await page.getByRole("button", { name: "添加已有内容…", exact: true }).click();
+    await page.getByRole("button", { name: "添加已有内容", exact: true }).click();
     const dialog = page.getByTestId("sidebar-organization-dialog");
     const projectOption = dialog.getByRole("checkbox", { name: /^网站项目 / });
     await projectOption.click();

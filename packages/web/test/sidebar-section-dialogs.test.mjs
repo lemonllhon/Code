@@ -58,7 +58,7 @@ test(
         await page
           .getByRole("button", { name: "验证分区", exact: true })
           .click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑分区", exact: true }).click();
       return page.getByTestId("sidebar-section-editor");
     };
     const reviewLatest = (editor) =>
@@ -176,7 +176,7 @@ test(
         try {
           const project = page.getByRole("button", { name: "网站项目", exact: true });
           await project.click({ button: "right" });
-          await page.getByRole("menuitem", { name: "移动到其它分区…", exact: true }).click();
+          await page.getByRole("menuitem", { name: "移动到其它分区", exact: true }).click();
           const dialog = page.getByTestId("sidebar-organization-dialog");
           await dialog.getByRole("radio", { name: /移动目标/ }).waitFor();
           assert.equal(await dialog.getByRole("radio", { name: /验证分区/ }).count(), 0);
@@ -188,7 +188,7 @@ test(
           await page.getByRole("menuitem", { name: "批量整理", exact: true }).click();
           await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
           await page.getByRole("checkbox", { name: "已选择 登录优化", exact: true }).click();
-          await page.getByRole("button", { name: "移入分区…", exact: true }).click();
+          await page.getByRole("button", { name: "移入分区", exact: true }).click();
           await dialog.getByRole("radio", { name: /验证分区/ }).click();
           await dialog.getByRole("button", { name: "确定", exact: true }).click();
           await dialog.waitFor({ state: "detached" });
@@ -259,7 +259,7 @@ test(
             await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
             const chat = page.locator("[data-task-item-key]").filter({ hasText: "本地项目会话" });
             await chat.getByRole("checkbox").click();
-            await page.getByRole("button", { name: "移入分区…", exact: true }).click();
+            await page.getByRole("button", { name: "移入分区", exact: true }).click();
             const dialog = page.getByTestId("sidebar-organization-dialog");
             await dialog.getByRole("radio", { name: /移动目标/ }).waitFor();
             assert.equal(await dialog.getByRole("radio", { name: /验证分区/ }).count(), 0);
@@ -289,7 +289,7 @@ test(
             const project = page.getByRole("button", { name: "网站项目", exact: true });
             if (touch) await project.getByLabel("更多", { exact: true }).tap();
             else await project.click({ button: "right" });
-            await page.getByRole("menuitem", { name: "移入分区…", exact: true }).click();
+            await page.getByRole("menuitem", { name: "移入分区", exact: true }).click();
             const dialog = page.getByTestId("sidebar-organization-dialog");
             const natural = dialog.getByRole("radio", { name: "返回自然位置", exact: true });
             await dialog.getByRole("radio", { name: /验证分区/ }).waitFor();
@@ -298,7 +298,7 @@ test(
             await startBatch(page);
             await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
             await page.getByRole("checkbox", { name: "已选择 登录优化", exact: true }).click();
-            await page.getByRole("button", { name: "移入分区…", exact: true }).click();
+            await page.getByRole("button", { name: "移入分区", exact: true }).click();
             await natural.click();
             const preview = dialog.getByTestId("sidebar-member-selection");
             assert.equal(await preview.getByRole("listitem").count(), 1);
@@ -376,7 +376,7 @@ test(
       try {
         await page.evaluate(() => globalThis.__sidebarOrganization.setStatus("tree-a", "failed"));
         await page.getByRole("button", { name: "验证分区 · 更多操作", exact: true }).tap();
-        await page.getByRole("menuitem", { name: "在此新建会话…", exact: true }).tap();
+        await page.getByRole("menuitem", { name: "在此新建会话", exact: true }).tap();
         const dialog = page.getByTestId("sidebar-organization-dialog");
         await dialog
           .getByRole("status")

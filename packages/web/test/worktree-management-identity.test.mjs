@@ -22,7 +22,7 @@ test(
       .getByTestId("worktree-settings-execution-sets")
       .getByRole("button", { name: /Atlas collaboration/ })
       .click({ button: "right" });
-    await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "删除整个工作集", exact: true }).click();
     await page
       .getByTestId("execution-set-delete-confirm")
       .getByTestId("confirm-dialog-confirm")

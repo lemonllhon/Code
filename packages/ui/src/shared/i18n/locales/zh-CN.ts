@@ -1516,7 +1516,7 @@ const zhCN: Record<string, string> = {
   "taskList.deleteAllArchived": "删除所有归档任务",
   "taskList.archivedActions": "归档操作",
   "taskList.archivedTaskCount": "{count} 个归档任务",
-  "taskList.deleteAllArchivedMenu": "删除所有归档任务…",
+  "taskList.deleteAllArchivedMenu": "删除所有归档任务",
   "taskList.deleteAllArchivedTitle": "删除 {count} 个归档任务？",
   "taskList.deleteAllArchivedBusy": "正在处理…",
   "taskList.deleteAllArchivedUnavailable":

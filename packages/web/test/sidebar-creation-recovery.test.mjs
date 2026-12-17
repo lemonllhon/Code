@@ -172,7 +172,7 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
         if (touch)
           await page.getByRole("button", { name: "其它窗口 · 更多操作", exact: true }).tap();
         else await section.click({ button: "right" });
-        await menu(page, "编辑分区…").click();
+        await menu(page, "编辑分区").click();
         const editor = page.getByTestId("sidebar-section-editor");
         const title = editor.getByLabel("分区名称", { exact: true });
         await title.fill("保存结果待确认");
@@ -231,7 +231,7 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
           });
           await organize();
           await menu(page, "批量整理").click();
-          await page.getByRole("button", { name: "添加已有内容…", exact: true }).click();
+          await page.getByRole("button", { name: "添加已有内容", exact: true }).click();
           const project = dialog.getByRole("checkbox", { name: /^网站项目 / });
           const chat = dialog.getByRole("checkbox", { name: /^本地项目会话 / });
           await project.click();
@@ -265,8 +265,8 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
           await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
           const chat = page.locator("[data-task-item-key]").filter({ hasText: "本地项目会话" });
           await chat.getByRole("checkbox").click();
-          await page.getByRole("button", { name: "移入分区…", exact: true }).click();
-          await dialog.getByRole("button", { name: "新建分区并移入…", exact: true }).click();
+          await page.getByRole("button", { name: "移入分区", exact: true }).click();
+          await dialog.getByRole("button", { name: "新建分区并移入", exact: true }).click();
           await title.fill("项目与会话");
           const preview = dialog.getByTestId("sidebar-member-selection").getByRole("listitem");
           assert.deepEqual(await preview.allTextContents(), ["网站项目"]);

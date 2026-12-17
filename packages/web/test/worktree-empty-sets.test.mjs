@@ -20,7 +20,7 @@ test(
       await page
         .getByRole("button", { name: english ? "Back to list" : "返回列表", exact: true })
         .click();
-      const deleteLabel = english ? "Delete collaboration set…" : "删除整个工作集…";
+      const deleteLabel = english ? "Delete collaboration set" : "删除整个工作集";
       const member = page
         .getByTestId("worktree-settings-list")
         .getByRole("button", { name: /Collaborative 0/ });

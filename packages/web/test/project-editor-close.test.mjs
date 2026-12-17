@@ -27,7 +27,7 @@ test(
       const open = async () => {
         await page.getByText("网站项目", { exact: true }).click({ button: "right" });
         await page
-          .getByRole("menuitem", { name: english ? "Edit project…" : "编辑项目…", exact: true })
+          .getByRole("menuitem", { name: english ? "Edit project" : "编辑项目", exact: true })
           .click();
         await page
           .getByTestId("sidebar-project-editor")
@@ -95,7 +95,7 @@ test(
       });
     });
     await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
     const editor = page.getByTestId("sidebar-project-editor");
     const source = editor.getByRole("tab", { name: "源文件夹", exact: true });
     const existing = editor.getByRole("tab", { name: "从已有项目选择", exact: true });

@@ -27,9 +27,9 @@ test(
     await repositories.getByText("/fixture/repo", { exact: true }).waitFor();
     await repositories.getByText("/fixture/api", { exact: true }).waitFor();
     assert.equal(await repositories.locator("li").count(), 3);
-    await page.getByRole("button", { name: "继续删除工作集…", exact: true }).click();
+    await page.getByRole("button", { name: "继续删除工作集", exact: true }).click();
     const dialog = page.getByTestId("execution-set-delete-confirm");
-    await dialog.getByRole("button", { name: "删除整个工作集… (1)", exact: true }).click();
+    await dialog.getByRole("button", { name: "删除整个工作集 (1)", exact: true }).click();
     await page.waitForFunction(() =>
       globalThis.__worktreeFixture.calls.some((call) => call.method === "set.delete"),
     );
@@ -75,7 +75,7 @@ test(
       assert.equal(
         await page
           .getByRole("menuitem", {
-            name: english ? "Delete collaboration set…" : "删除整个工作集…",
+            name: english ? "Delete collaboration set" : "删除整个工作集",
             exact: true,
           })
           .count(),
@@ -92,7 +92,7 @@ test(
         await sessions.getByText(id, { exact: true }).waitFor();
       assert.equal(await sessions.locator("li").count(), 4);
       const remove = page.getByRole("button", {
-        name: english ? "Delete collaboration set…" : "删除整个工作集…",
+        name: english ? "Delete collaboration set" : "删除整个工作集",
         exact: true,
       });
       await remove.click();

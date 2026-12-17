@@ -44,7 +44,7 @@ test(
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sets`);
       const local = page.getByTestId("sidebar-execution-set").filter({ hasText: "前后端登录联调" });
       await local.click({ button: "right" });
-      await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "删除整个工作集", exact: true }).click();
       const dialog = page.getByTestId("execution-set-delete-confirm");
       await dialog.getByRole("button", { name: "取消", exact: true }).click();
       assert.equal(
@@ -62,7 +62,7 @@ test(
         await local.getByRole("button", { name: "前后端登录联调", exact: true }).click();
       await viewDirectories(page, local);
       await page.getByTestId("execution-set-repository").first().click({ button: "right" });
-      await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "删除整个工作集", exact: true }).click();
       await dialog.getByTestId("confirm-dialog-confirm").click();
       await local.waitFor({ state: "detached" });
       await page.getByTestId("sidebar-execution-set").filter({ hasText: "远程登录联调" }).waitFor();
@@ -74,7 +74,7 @@ test(
       // 独立页面覆盖归档来源切换，不能调用已卸载会话列表的旧删除闭包。
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sets`);
       await local.click({ button: "right" });
-      await page.getByRole("menuitem", { name: "归档整个工作集…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "归档整个工作集", exact: true }).click();
       await page
         .getByTestId("execution-set-archive-confirm")
         .getByTestId("confirm-dialog-confirm")
@@ -87,10 +87,10 @@ test(
       await page.getByRole("menuitemradio", { name: "协作工作集", exact: true }).click();
       await panel.getByRole("button", { name: "归档 · 更多操作", exact: true }).click();
       assert.equal(
-        await page.getByRole("menuitem", { name: "删除当前范围的归档会话…", exact: true }).count(),
+        await page.getByRole("menuitem", { name: "删除当前范围的归档会话", exact: true }).count(),
         0,
       );
-      await page.getByRole("menuitem", { name: "删除当前范围的归档工作集…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "删除当前范围的归档工作集", exact: true }).click();
       assert.match(await dialog.innerText(), /前后端登录联调/);
       assert.doesNotMatch(await dialog.innerText(), /远程登录联调/);
       await dialog.getByTestId("confirm-dialog-confirm").click();
@@ -180,7 +180,7 @@ test(
     await worksetToggle.click();
     await worksetChat.waitFor();
     await worksetChat.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "查看本轮协作范围…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "查看本轮协作范围", exact: true }).click();
     const scope = page.getByTestId("project-scope-dialog");
     await scope
       .getByText(/\/fixture\/sets\//)
@@ -202,21 +202,19 @@ test(
     await scope.waitFor({ state: "detached" });
     await local.click({ button: "right" });
     for (const name of [
-      "在此新建会话…",
+      "在此新建会话",
       "查看协作目录",
-      "重命名工作集…",
-      "编辑所属项目…",
-      "移入分区…",
-      "归档整个工作集…",
+      "重命名工作集",
+      "编辑所属项目",
+      "移入分区",
+      "归档整个工作集",
     ])
       assert.equal(await page.getByRole("menuitem", { name, exact: true }).count(), 1, name);
     assert.match(
-      await page
-        .getByRole("menuitem", { name: "在此新建会话…", exact: true })
-        .getAttribute("title"),
+      await page.getByRole("menuitem", { name: "在此新建会话", exact: true }).getAttribute("title"),
       /共享实际文件/,
     );
-    await page.getByRole("menuitem", { name: "在此新建会话…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "在此新建会话", exact: true }).click();
     const creates = await page.evaluate(() => globalThis.__sidebarOrganization.facts.creates);
     assert.equal(creates.at(-1).executionSetId, "a".repeat(32));
     assert.equal(creates.at(-1).worktree, undefined);
@@ -226,14 +224,14 @@ test(
       await page.getByRole("menuitem", { name: "查看项目文件", exact: true }).count(),
       1,
     );
-    assert.equal(await page.getByRole("menuitem", { name: "工作树管理…", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("menuitem", { name: "工作树管理", exact: true }).count(), 1);
     assert.equal(
       await page.getByRole("menuitem", { name: /此工作树由协作工作集管理/ }).isDisabled(),
       true,
     );
     await page.keyboard.press("Escape");
     await local.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "重命名工作集…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "重命名工作集", exact: true }).click();
     const rename = page.getByRole("dialog");
     await rename.getByRole("textbox").fill("订单联调");
     await rename.getByRole("button", { name: "保存", exact: true }).click();
@@ -257,7 +255,7 @@ test(
     );
     assert.equal(retry.params.operationId, `prepare-${"a".repeat(32)}`);
     await renamed.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "归档整个工作集…", exact: true }).click();
+    await page.getByRole("menuitem", { name: "归档整个工作集", exact: true }).click();
     const confirmation = page.getByRole("dialog");
     await confirmation.getByRole("button", { name: "归档", exact: true }).click();
     await confirmation.waitFor({ state: "detached" });
@@ -279,11 +277,11 @@ test(
     await remote.waitFor();
     await remote.click({ button: "right" });
     assert.equal(
-      await page.getByRole("menuitem", { name: "在此新建会话…", exact: true }).isDisabled(),
+      await page.getByRole("menuitem", { name: "在此新建会话", exact: true }).isDisabled(),
       true,
     );
     assert.equal(
-      await page.getByRole("menuitem", { name: "编辑所属项目…", exact: true }).isEnabled(),
+      await page.getByRole("menuitem", { name: "编辑所属项目", exact: true }).isEnabled(),
       true,
     );
     await page.keyboard.press("Escape");
@@ -304,9 +302,9 @@ test(
       .getByTestId("sidebar-execution-set")
       .filter({ hasText: "前后端登录联调" });
     await touchSet.getByRole("button", { name: "More actions", exact: true }).tap();
-    await touch.getByRole("menuitem", { name: "New chat here…", exact: true }).waitFor();
+    await touch.getByRole("menuitem", { name: "New chat here", exact: true }).waitFor();
     assert.equal(
-      await touch.getByRole("menuitem", { name: "New chat here…", exact: true }).isEnabled(),
+      await touch.getByRole("menuitem", { name: "New chat here", exact: true }).isEnabled(),
       true,
     );
     const box = await touch.getByRole("menu").boundingBox();

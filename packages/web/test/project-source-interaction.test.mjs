@@ -41,7 +41,7 @@ test(
     const editor = page.getByTestId("sidebar-project-editor");
     const open = async () => {
       await page.getByText("按菜单排序项目", { exact: true }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       await editor.getByLabel("项目名称", { exact: true }).waitFor();
     };
     await open();
@@ -155,7 +155,7 @@ test(
       await form.waitFor({ state: "detached" });
       if (formId === createId) {
         await page.getByText("网站项目", { exact: true }).click({ button: "right" });
-        await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+        await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       }
     }
   },
@@ -236,7 +236,7 @@ test(
     await page.reload();
     const open = async () => {
       await page.getByText("目录排序项目", { exact: true }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       dialog = page.getByTestId("sidebar-project-editor");
       await dialog.getByLabel("项目名称", { exact: true }).waitFor();
     };
@@ -333,7 +333,7 @@ test(
       await dialog.waitFor({ state: "detached" });
       await page.reload();
       await page.getByText("滚动项目", { exact: true }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
       const editor = page.getByTestId("sidebar-project-editor");
       const editList = editor.getByTestId("project-folder-list");
       await editor.getByLabel("项目名称", { exact: true }).waitFor();

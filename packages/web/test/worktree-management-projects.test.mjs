@@ -182,7 +182,7 @@ test(
       );
       if (artifactDir)
         await set.screenshot({ path: join(artifactDir, `collaboration-management-${width}.png`) });
-      const archiveName = english ? "Archive collaboration set…" : "归档整个工作集…";
+      const archiveName = english ? "Archive collaboration set" : "归档整个工作集";
       await set.getByRole("button", { name: archiveName, exact: true }).click();
       const confirm = page.getByTestId("execution-set-archive-confirm");
       await confirm.getByRole("button", { name: archiveName, exact: true }).click();
