@@ -1,17 +1,103 @@
 import type { UserLspManager } from "@lcode/adapters/lsp";
-import type { LspBatchQueryItem } from "@lcode/contracts";
+import type { LspBatchQueryItem, LspDeliveryLease, LspQueryExecutionMeta } from "@lcode/contracts";
 import {
   encodeProjectNativeValue,
   lspBatchQuerySchema,
   lspBatchResultSchema,
   lspCapabilitiesRequestSchema,
   lspCapabilitiesSchema,
+  lspDeliveryEnvelopeSchema,
   lspQuerySchema,
   lspResultSchema,
+  lspScanLeaseRequestSchema,
   type LCodeWorkspaceRef,
   type LspResult,
   type ProjectNativeResult,
 } from "@lcode/shared";
+
+const MAX_RETAINED_SCAN_LEASES = 512;
+const SCAN_LEASE_TTL_MS = 5 * 60_000;
+
+export class ProjectNativeLspScanLeaseStore {
+  private readonly entries = new Map<
+    string,
+    { lease: LspDeliveryLease; timer: ReturnType<typeof setTimeout> }
+  >();
+
+  retain(id: string, lease: LspDeliveryLease): void {
+    this.release([id]);
+    while (this.entries.size >= MAX_RETAINED_SCAN_LEASES) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.release([oldest]);
+    }
+    const timer = setTimeout(() => this.release([id]), SCAN_LEASE_TTL_MS);
+    timer.unref?.();
+    this.entries.set(id, { lease, timer });
+  }
+
+  async verify(ids: readonly string[], signal: AbortSignal): Promise<void> {
+    const leases: LspDeliveryLease[] = [];
+    for (const id of ids) {
+      const entry = this.entries.get(id);
+      if (!entry) {
+        throw Object.assign(new Error("The source changed. Read it again."), {
+          code: "source_changed",
+        });
+      }
+      leases.push(entry.lease);
+    }
+    const assertCurrent = () => {
+      signal.throwIfAborted();
+      for (const lease of leases) {
+        if (!lease.isCurrent()) {
+          throw Object.assign(new Error("The source changed. Read it again."), {
+            code: "source_changed",
+          });
+        }
+      }
+    };
+    assertCurrent();
+    for (const lease of leases) {
+      assertCurrent();
+      await lease.verifySource();
+    }
+    if (leases.length > 1) {
+      assertCurrent();
+      await Promise.all(leases.map((lease) => lease.verifySource()));
+    }
+    assertCurrent();
+  }
+
+  release(ids: readonly string[]): void {
+    for (const id of ids) {
+      const entry = this.entries.get(id);
+      if (!entry) continue;
+      clearTimeout(entry.timer);
+      this.entries.delete(id);
+      entry.lease.release();
+    }
+  }
+
+  releaseAll(): void {
+    this.release([...this.entries.keys()]);
+  }
+}
+
+const managerFallbackStores = new WeakMap<UserLspManager, ProjectNativeLspScanLeaseStore>();
+
+function getLeaseStore(
+  manager: UserLspManager,
+  explicit?: ProjectNativeLspScanLeaseStore,
+): ProjectNativeLspScanLeaseStore {
+  if (explicit) return explicit;
+  let store = managerFallbackStores.get(manager);
+  if (!store) {
+    store = new ProjectNativeLspScanLeaseStore();
+    managerFallbackStores.set(manager, store);
+  }
+  return store;
+}
 
 function normalizeLegacyColumn<T extends LspBatchQueryItem>(item: T) {
   // 6.4.6 无参探测后会省略列标志，未传列和显式首列都编码为 0。
@@ -37,8 +123,9 @@ function projectWorkspaceSymbols(result: LspResult, acceptsPositionless?: boolea
 
 /**
  * 处理跨项目原生路由的 LSP 端口请求：
- * - capabilities 宣告可用扩展名与 supportsBatch（供源端透明启用单次 didOpen 批量路由）
- * - query 保持与 v1 导航调用端的兼容降级
+ * - capabilities 宣告可用扩展名与 supportsBatch/supportsScanLease（供源端透明启用单次 didOpen 批量与目标端租约终审）
+ * - query 保持与 v1 导航调用端的兼容降级，携带 scanLeaseId 时保留目标 LspDeliveryLease 并透传 meta/canonicalFilePath
+ * - verifyScanLease / releaseScanLease 在目标端原子复核与释放扫描租约
  * - queryBatch 将同文件批查直接转交目标 LspManager.queryBatch
  */
 export async function handleProjectNativeLspCall(params: {
@@ -47,6 +134,7 @@ export async function handleProjectNativeLspCall(params: {
   workspace: LCodeWorkspaceRef;
   manager: UserLspManager | undefined;
   signal: AbortSignal;
+  scanLeases?: ProjectNativeLspScanLeaseStore;
 }): Promise<ProjectNativeResult> {
   const { method, payload, workspace, manager, signal } = params;
   if (method === "capabilities") {
@@ -68,11 +156,23 @@ export async function handleProjectNativeLspCall(params: {
         ...(request?.acceptTailwind ? { supportsTailwind: true } : {}),
         ...(request?.acceptAgentQueries ? { supportsAgentQueries: true } : {}),
         ...(request?.acceptOffset ? { supportsOffset: true } : {}),
+        ...(request?.acceptScanLease ? { supportsScanLease: true } : {}),
       }),
     );
   }
   if (!manager) {
     throw Object.assign(new Error("LSP unavailable on target"), { code: "unavailable" });
+  }
+  const leaseStore = getLeaseStore(manager, params.scanLeases);
+  if (method === "verifyScanLease") {
+    const { scanLeaseIds } = lspScanLeaseRequestSchema.parse(payload);
+    await leaseStore.verify(scanLeaseIds, signal);
+    return encodeProjectNativeValue({ ok: true });
+  }
+  if (method === "releaseScanLease") {
+    const { scanLeaseIds } = lspScanLeaseRequestSchema.parse(payload);
+    leaseStore.release(scanLeaseIds);
+    return encodeProjectNativeValue({ ok: true });
   }
   if (method === "queryBatch") {
     if (!manager.queryBatch) {
@@ -98,9 +198,11 @@ export async function handleProjectNativeLspCall(params: {
     }
     return encodeProjectNativeValue(response);
   }
-  const { acceptPositionlessWorkspaceSymbol, ...query } = normalizeLegacyColumn(
+  const { acceptPositionlessWorkspaceSymbol, scanLeaseId, ...query } = normalizeLegacyColumn(
     lspQuerySchema.parse(payload),
   );
+  let capturedMeta: LspQueryExecutionMeta | undefined;
+  let capturedLease: LspDeliveryLease | undefined;
   const result = await manager.query(
     {
       ...query,
@@ -108,10 +210,31 @@ export async function handleProjectNativeLspCall(params: {
       workspaceIdentity: workspace.workspaceIdentity,
       remoteSessionId: workspace.remoteSessionId,
     },
-    { signal },
+    {
+      signal,
+      ...(scanLeaseId
+        ? {
+            onMeta: (meta) => {
+              capturedMeta = meta;
+            },
+            retainDelivery: (lease) => {
+              capturedLease = lease;
+            },
+          }
+        : {}),
+    },
   );
-  signal.throwIfAborted();
-  const response = lspResultSchema.parse(result);
+  if (signal.aborted) {
+    capturedLease?.release();
+    signal.throwIfAborted();
+  }
+  let response: LspResult;
+  try {
+    response = lspResultSchema.parse(result);
+  } catch (parseError) {
+    capturedLease?.release();
+    throw parseError;
+  }
   projectWorkspaceSymbols(response, acceptPositionlessWorkspaceSymbol);
   // v1 的四个导航操作严格校验字段和原因枚举，只有新调用方才请求文档摘要。
   if (
@@ -131,6 +254,20 @@ export async function handleProjectNativeLspCall(params: {
         ),
       ];
     }
+  }
+  if (scanLeaseId) {
+    if (capturedLease) leaseStore.retain(scanLeaseId, capturedLease);
+    return encodeProjectNativeValue(
+      lspDeliveryEnvelopeSchema.parse({
+        $lspDelivery: true,
+        result: response,
+        ...(capturedMeta ? { meta: capturedMeta } : {}),
+        ...(capturedLease?.canonicalFilePath
+          ? { canonicalFilePath: capturedLease.canonicalFilePath }
+          : {}),
+        hasLease: Boolean(capturedLease),
+      }),
+    );
   }
   return encodeProjectNativeValue(response);
 }

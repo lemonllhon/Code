@@ -1,11 +1,13 @@
 // Node FileSystem Adapter — port facade; operations share the existing adapter options.
-import { mkdir, stat, lstat } from "node:fs/promises";
+import { mkdir, realpath, stat, lstat } from "node:fs/promises";
 import {
   createFileSystemError,
   type FileSystemPort,
   type FileSystemOperationOptions,
   type FileSystemCreateDirectoryRequest,
   type FileSystemCreateDirectoryResult,
+  type FileSystemRealpathRequest,
+  type FileSystemRealpathResult,
   type FileSystemReadBytesRequest,
   type FileSystemReadBytesResult,
   type FileSystemReadTextRequest,
@@ -111,6 +113,15 @@ export class NodeFileSystemAdapter implements FileSystemPort {
         mtimeMs: info.mtimeMs,
         revision: kind === "file" ? nodeFileRevision(info) : undefined,
       };
+    } catch (error) {
+      throw toFileSystemError(error, path);
+    }
+  }
+
+  async realpath(request: FileSystemRealpathRequest): Promise<FileSystemRealpathResult> {
+    const path = resolveAbsoluteRequestPath(request.path);
+    try {
+      return { path: await realpath(path) };
     } catch (error) {
       throw toFileSystemError(error, path);
     }

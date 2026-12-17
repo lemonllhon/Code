@@ -1,22 +1,27 @@
 import { createHash } from "node:crypto";
 import type { LspDeliveryLease, LspInputSchema, LspPort, LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
-import { isRelativeLspPath, lspResultSchema } from "@lcode/shared";
+import { isRelativeLspPath, LSP_MAX_OFFSET, lspResultSchema } from "@lcode/shared";
 import type { ToolExecutionContext } from "../execution-context.js";
 import { projectPathApi } from "../project-routing.js";
 import { evidenceKey } from "./lsp-evidence.js";
 import { fitForModel } from "./lsp-format.js";
 import {
+  appendDiagnosticPage,
+  compareDiagnosticRows,
+  createPaginatedFileDiagnosticsState,
   createScanTargetResolver,
   scanSourceChangedError,
   verifyFallbackScannedSnapshots,
+  verifyRetainedScanLeases,
 } from "./workspace-scan-target.js";
 
 type Input = ReturnType<typeof LspInputSchema.parse>;
 type Workspace = NonNullable<LspResult["workspace"]>;
 type Baseline = NonNullable<Input["baseline"]>;
 
-const MAX_SCAN_DIAGNOSTICS = 10_100;
+// 单次内部续页上限与协议 offset 上限保持一致，防止 10_051+ 诊断在续页时请求超过协议 max(10000) 触发 protocol_error。
+const MAX_SCAN_DIAGNOSTICS = LSP_MAX_OFFSET + 50;
 
 // 仅留诊断摘要和原生报告的问题路径。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
 type Scan = { scope: string; items: string[]; affected: string[]; nativeServer?: string };
@@ -82,7 +87,8 @@ export async function workspaceScan(
   scans.set(key, ticket);
 
   const leases: LspDeliveryLease[] = [];
-  const scannedHashes = new Map<string, { hash: string; onDisk: boolean }>();
+  const leasedQueryPaths = new Set<string>();
+  const unleasedHashes = new Map<string, { hash: string; onDisk: boolean }>();
   const services = new Map<string, string>();
   const canonicalByFilePath = new Map<string, string>();
   const workspace: Workspace = { scope: "files", items: [], files: [] };
@@ -100,6 +106,7 @@ export async function workspaceScan(
           trace: context.traceContext,
           retainDelivery: (lease) => {
             leases.push(lease);
+            leasedQueryPaths.add(req.filePath);
             if (lease.canonicalFilePath && isRelativeLspPath(lease.canonicalFilePath)) {
               canonicalByFilePath.set(req.filePath, lease.canonicalFilePath);
             }
@@ -137,8 +144,8 @@ export async function workspaceScan(
         native = result.workspace!;
         nativeServer = services.get(canonicalAnchorPath);
         nativeHash = result.sourceHash;
-        if (nativeHash) {
-          scannedHashes.set(resolvedAnchor?.verifyPath ?? canonicalAnchorPath, {
+        if (nativeHash && !leasedQueryPaths.has(canonicalAnchorPath)) {
+          unleasedHashes.set(resolvedAnchor?.verifyPath ?? canonicalAnchorPath, {
             hash: nativeHash,
             onDisk: Boolean(resolvedAnchor?.onDisk),
           });
@@ -207,9 +214,9 @@ export async function workspaceScan(
       try {
         let rows: Workspace["items"];
         if (!native || verify.has(file_path)) {
-          // 根因：单文件 diagnostics 每页上限 50 条，此前汇总层只拉取第一页即二次切片，导致 offset>=50 时跨文件分页丢失剩余错误。
-          // 修复依据：对单文件按页继续拉取直至 omitted 归零（或达整次扫描安全上限），期间严格校验同文件跨页 sourceHash 未发生漂移。
-          const collected: NonNullable<LspResult["diagnostics"]> = [];
+          // 根因：单文件 diagnostics 每页上限 50 条，此前汇总层未校验页间顺序漂移且续页上限超过协议 max(10000)。
+          // 修复依据：单文件按页继续拉取并校验跨页顺序、总数一致与去重，翻页前硬性对齐 LSP_MAX_OFFSET，漂移或截断时明确标为 workspace_incomplete。
+          const pageState = createPaginatedFileDiagnosticsState();
           let pageOffset = 0;
           let fileHash: string | undefined;
           for (;;) {
@@ -248,17 +255,25 @@ export async function workspaceScan(
                 for (const reason of single.reasons ?? []) reasons.add(reason);
               }
             }
-            collected.push(...diagnostics);
+            appendDiagnosticPage(pageState, diagnostics, pageOffset, single.omitted);
             if (single.omitted <= 0 || diagnostics.length === 0) break;
-            if (workspace.items.length + collected.length >= MAX_SCAN_DIAGNOSTICS) {
+            const nextOffset = pageOffset + diagnostics.length;
+            if (
+              workspace.items.length + pageState.collected.length >= MAX_SCAN_DIAGNOSTICS ||
+              nextOffset > LSP_MAX_OFFSET
+            ) {
               reasons.add("workspace_incomplete");
               reasons.add("location_limit");
               break;
             }
-            pageOffset += diagnostics.length;
+            pageOffset = nextOffset;
           }
           if (workspace.files.includes(file_path)) continue;
-          if (fileHash) scannedHashes.set(verifyPath, { hash: fileHash, onDisk });
+          if (pageState.inconsistent) reasons.add("workspace_incomplete");
+          const collected = [...pageState.collected].sort(compareDiagnosticRows);
+          if (fileHash && !leasedQueryPaths.has(filePath)) {
+            unleasedHashes.set(verifyPath, { hash: fileHash, onDisk });
+          }
           if (native) {
             if (
               filePath === canonicalAnchorPath &&
@@ -299,36 +314,16 @@ export async function workspaceScan(
       workspace.items = workspace.items.filter((item) => item.file_path !== name);
     }
 
-    // 根因：跨语言扫描（如 a.ts + b.json）逐个异步 verifySource 时，等待后序语言读盘期间若前序文件被外部改写并触发前序语言槽位 fs.watch，
-    // 后序语言槽位自身仍为 current，此前循环结束后缺少对全部前序租约的同步复查，导致过期结果建立基线并输出 A 级证据。
-    // 修复依据：串行复核后再对多租约执行一次并发读盘收口，并在零后续 await 的同步栅栏中一次性校验全部跨语言租约 isCurrent()。
-    const assertAllLeasesCurrent = () => {
-      signal.throwIfAborted();
-      for (const lease of leases) {
-        if (!lease.isCurrent()) throw scanSourceChangedError();
-      }
-    };
-    assertAllLeasesCurrent();
-    for (const lease of leases) {
-      assertAllLeasesCurrent();
-      await lease.verifySource();
+    await verifyRetainedScanLeases(leases, signal);
+    if (unleasedHashes.size > 0) {
+      await verifyFallbackScannedSnapshots(context, unleasedHashes);
     }
-    if (leases.length > 1) {
-      assertAllLeasesCurrent();
-      await Promise.all(leases.map((lease) => lease.verifySource()));
-    }
-    if (leases.length < scannedHashes.size) {
-      await verifyFallbackScannedSnapshots(context, scannedHashes);
-    }
-    assertAllLeasesCurrent();
+    if (leases.some((lease) => !lease.isCurrent())) throw scanSourceChangedError();
 
     if (!workspace.files.length || scans.get(key) !== ticket) reasons.add("workspace_incomplete");
     workspace.files.sort();
     workspace.items.sort(
-      (a, b) =>
-        a.file_path.localeCompare(b.file_path) ||
-        a.range.start.line - b.range.start.line ||
-        a.range.start.character - b.range.start.character,
+      (a, b) => a.file_path.localeCompare(b.file_path) || compareDiagnosticRows(a, b),
     );
     const offset = input.offset ?? 0;
     const size = workspace.items.length;

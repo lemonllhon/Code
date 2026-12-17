@@ -1,4 +1,12 @@
-import { createPythonExprScanner } from "./rename-python-expr.js";
+import {
+  canonPyName,
+  createPythonExprScanner,
+  type PyClassInfo,
+  type PyIdent,
+  type PyScope,
+  type PyScopeTree,
+  type PySymbol,
+} from "./rename-python-expr.js";
 import {
   findPyMatchingClose,
   findPyTopLevel,
@@ -9,6 +17,8 @@ import {
   type PyToken,
 } from "./rename-python-lexer.js";
 
+export type { PyClassInfo, PyIdent, PyScope, PyScopeTree, PySymbol };
+
 const AUG_ASSIGN_OPS: ReadonlySet<string> = new Set(
   "+= -= *= /= //= %= **= &= |= ^= <<= >>= @=".split(" "),
 );
@@ -16,68 +26,73 @@ const COMPOUND_HEADS: ReadonlySet<string> = new Set(
   "for with if elif else while try except finally match case".split(" "),
 );
 
-export interface PySymbol {
-  readonly key: string;
-}
-export interface PyScope {
-  readonly id: number;
-  readonly kind: "module" | "class" | "function" | "comprehension";
-  readonly parent?: PyScope;
-  readonly defs: Set<string>;
-  readonly globals: Set<string>;
-  readonly nonlocals: Set<string>;
-  readonly symbols: Map<string, PySymbol>;
-}
-export interface PyIdent {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-  readonly scope: PyScope;
-  readonly lexical: boolean;
-  readonly isDef: boolean;
-  symbol?: PySymbol;
-}
-export interface PyClassInfo {
-  readonly classScope: PyScope;
-  readonly classSymbolScope: PyScope;
-  readonly className: string;
-  readonly baseRefs: Array<{ tok: PyToken; scope: PyScope }>;
-}
-export interface PyScopeTree {
-  readonly moduleScope: PyScope;
-  readonly idents: readonly PyIdent[];
-  readonly classes: readonly PyClassInfo[];
-  readonly nonCodeRanges: readonly { start: number; end: number }[];
-}
-
 export function buildPythonScopeTree(source: string): PyScopeTree {
-  const { tokens, nonCodeRanges } = tokenizePython(source);
+  const { tokens, nonCodeRanges, hasSyntaxAnomaly } = tokenizePython(source);
   let nextScopeId = 1;
-  const makeScope = (kind: PyScope["kind"], parent?: PyScope): PyScope => ({
-    id: nextScopeId++,
-    kind,
-    parent,
-    defs: new Set(),
-    globals: new Set(),
-    nonlocals: new Set(),
-    symbols: new Map(),
-  });
+  const scopes: PyScope[] = [];
+  const syntaxErrors: string[] = [];
+  if (hasSyntaxAnomaly) {
+    syntaxErrors.push("Unbalanced parentheses or unterminated string literal.");
+  }
+  const makeScope = (kind: PyScope["kind"], parent?: PyScope, className?: string): PyScope => {
+    const created: PyScope = {
+      id: nextScopeId++,
+      kind,
+      parent,
+      enclosingClassName: kind === "class" ? className : parent?.enclosingClassName,
+      defs: new Set(),
+      defPositions: new Map(),
+      globals: new Set(),
+      globalDefs: new Set(),
+      nonlocals: new Set(),
+      compTargets: new Set(),
+      symbols: new Map(),
+    };
+    scopes.push(created);
+    return created;
+  };
   const moduleScope = makeScope("module");
   const idents: PyIdent[] = [];
   const classes: PyClassInfo[] = [];
+  const classInfoByScope = new Map<PyScope, PyClassInfo>();
+
+  const findEnclosingClassInfo = (scope: PyScope): PyClassInfo | undefined => {
+    for (let s: PyScope | undefined = scope; s; s = s.parent) {
+      if (s.kind === "class") return classInfoByScope.get(s);
+    }
+    return undefined;
+  };
 
   const record = (tok: PyToken, scope: PyScope, lexical: boolean, isDef = false) => {
     if (tok.kind !== "id" || PY_KEYWORDS.has(tok.text)) return;
-    if (isDef && lexical && !scope.globals.has(tok.text) && !scope.nonlocals.has(tok.text)) {
-      scope.defs.add(tok.text);
+    const canonName = canonPyName(tok.text, scope.enclosingClassName);
+    if (isDef && lexical) {
+      if (scope.globals.has(canonName)) {
+        scope.globalDefs.add(canonName);
+      } else if (!scope.nonlocals.has(canonName)) {
+        scope.defs.add(canonName);
+        if (!scope.defPositions.has(canonName)) scope.defPositions.set(canonName, tok.start);
+      }
+    } else if (!lexical) {
+      findEnclosingClassInfo(scope)?.attrNames.add(canonName);
     }
-    idents.push({ start: tok.start, end: tok.end, text: tok.text, scope, lexical, isDef });
+    idents.push({
+      start: tok.start,
+      end: tok.end,
+      text: tok.text,
+      canonName,
+      enclosingClassName: scope.enclosingClassName,
+      scope,
+      lexical,
+      isDef,
+    });
   };
 
   const { scanCallArgs, parseParams, bindTarget, scanExpr } = createPythonExprScanner({
     tokens,
     makeScope,
     record,
+    recordError: (reason) => syntaxErrors.push(reason),
   });
 
   const findStmtEnd = (start: number): number => {
@@ -141,7 +156,8 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
       if (head.kind === "id" && (head.text === "global" || head.text === "nonlocal")) {
         for (let k = idx + 1; k < end; k++) {
           if (isPyIdentName(tokens[k])) {
-            (head.text === "global" ? scope.globals : scope.nonlocals).add(tokens[k]!.text);
+            const targetName = canonPyName(tokens[k]!.text, scope.enclosingClassName);
+            (head.text === "global" ? scope.globals : scope.nonlocals).add(targetName);
             record(tokens[k]!, scope, true);
           }
         }
@@ -163,7 +179,11 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
             le = findPyMatchingClose(tokens, ls, end);
             ls++;
           }
-          parseImportItems(ls, le, scope, true);
+          if (tokens[ls]?.kind === "op" && tokens[ls]!.text === "*") {
+            scope.hasWildcardImport = true;
+          } else {
+            parseImportItems(ls, le, scope, true);
+          }
         }
       } else if (head.kind === "id" && head.text === "del") {
         bindTarget(idx + 1, end, scope);
@@ -191,10 +211,11 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
         );
         const eqIdx = findPyTopLevel(tokens, idx, end, (t) => t.kind === "op" && t.text === "=");
         const colonIdx = findPyTopLevel(tokens, idx, end, (t) => t.kind === "op" && t.text === ":");
+        const startsWithKeyword = head.kind === "id" && PY_KEYWORDS.has(head.text);
         if (augIdx >= 0) {
           bindTarget(idx, augIdx, scope);
           scanExpr(augIdx + 1, end, scope);
-        } else if (colonIdx >= 0 && (eqIdx < 0 || colonIdx < eqIdx)) {
+        } else if (!startsWithKeyword && colonIdx > idx && (eqIdx < 0 || colonIdx < eqIdx)) {
           bindTarget(idx, colonIdx, scope);
           scanExpr(colonIdx + 1, eqIdx >= 0 ? eqIdx : end, scope);
           if (eqIdx >= 0) scanExpr(eqIdx + 1, end, scope);
@@ -274,8 +295,16 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
           (t) => t.kind === "op" && t.text === ":",
         );
         if (colon < 0) return findStmtEnd(idx) + 1;
-        const classScope = makeScope("class", tp.scope);
-        classes.push({ classScope, classSymbolScope: scope, className: nameTok.text, baseRefs });
+        const classScope = makeScope("class", tp.scope, nameTok.text);
+        const clsInfo: PyClassInfo = {
+          classScope,
+          classSymbolScope: scope,
+          className: canonPyName(nameTok.text, scope.enclosingClassName),
+          baseRefs,
+          attrNames: new Set(),
+        };
+        classes.push(clsInfo);
+        classInfoByScope.set(classScope, clsInfo);
         idx = parseSuite(colon + 1, classScope);
       } else if (kw?.kind === "id" && COMPOUND_HEADS.has(kw.text)) {
         const colon = findPyTopLevel(
@@ -297,7 +326,13 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
               scanExpr(inIdx + 1, colon, scope);
             }
           } else if (kw.text === "with") {
-            for (const item of splitPyTopLevel(tokens, kwIdx + 1, colon, ",")) {
+            let ws = kwIdx + 1;
+            let we = colon;
+            if (tokens[ws]?.text === "(" && findPyMatchingClose(tokens, ws, we) === we - 1) {
+              ws++;
+              we--;
+            }
+            for (const item of splitPyTopLevel(tokens, ws, we, ",")) {
               const asIdx = findPyTopLevel(
                 tokens,
                 item.from,
@@ -350,5 +385,5 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
   };
 
   parseBlock(0, moduleScope);
-  return { moduleScope, idents, classes, nonCodeRanges };
+  return { moduleScope, scopes, idents, classes, nonCodeRanges, syntaxErrors };
 }

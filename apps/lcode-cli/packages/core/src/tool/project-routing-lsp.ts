@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import {
   lspBatchResultSchema,
   lspCapabilitiesSchema,
-  lspResultSchema,
   resolveLspLineSymbolCharacter,
   type LspResult,
   type ProjectNativeOperation,
@@ -14,6 +13,10 @@ import type {
   LspBatchQueryItem,
   LspPort,
 } from "@lcode/contracts";
+import {
+  createRoutedScanLeaseController,
+  stripUnsolicitedSourceHash,
+} from "./project-routing-lsp-lease.js";
 import { projectPathApi } from "./project-routing-member.js";
 
 const CURSOR_FREE_OPS = new Set<string>(["diagnostics", "documentSymbol", "workspaceSymbol"]);
@@ -32,12 +35,6 @@ interface LegacySourceSnapshot {
 interface LegacyCursor {
   position: LspBatchQueryItem["position"];
   snapshotHash?: string;
-}
-
-function stripUnsolicitedSourceHash(result: LspResult, keepSourceHash: boolean): LspResult {
-  if (keepSourceHash || result.sourceHash === undefined) return result;
-  const { sourceHash: _ignored, ...rest } = result;
-  return rest;
 }
 
 export type NativeInvoke = (
@@ -197,6 +194,7 @@ export function createRoutedLspTarget(params: {
 
   let probeGeneration = 0;
   let supportsOffset: boolean | undefined;
+  const scanLeaseController = createRoutedScanLeaseController(invoke);
   const ensureOffsetCapability = async (signal?: AbortSignal): Promise<boolean> => {
     if (!targetState.supportsExplicitCharacter) return false;
     if (supportsOffset !== undefined) return supportsOffset;
@@ -251,20 +249,23 @@ export function createRoutedLspTarget(params: {
           /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(req.filePath);
         const needWireHash = revisionedByCallerOrLang || expectedSourceHash !== undefined;
         const forwardOffset = req.offset ? await ensureOffsetCapability(opts?.signal) : false;
+        const scanLeaseId = await scanLeaseController.prepareScanLeaseId(opts);
         const payload = {
           ...wireItem(req, legacy, forwardOffset),
           ...(acceptSymbols ? acceptPositionless : {}),
           filePath: req.filePath,
           ...(needWireHash ? { includeSourceHash: true as const } : {}),
+          ...(scanLeaseId ? { scanLeaseId } : {}),
         };
         const value = await invoke("lsp", "query", [payload], opts?.signal);
         opts?.signal?.throwIfAborted();
-        const parsed = lspResultSchema.safeParse(value);
-        if (!parsed.success) throw lspUnavailable();
-        if (expectedSourceHash !== undefined && parsed.data.sourceHash !== expectedSourceHash) {
-          throw lspSourceChanged();
-        }
-        const stripped = stripUnsolicitedSourceHash(parsed.data, revisionedByCallerOrLang);
+        const result = scanLeaseController.unwrapQueryResponse({
+          value,
+          scanLeaseId,
+          expectedSourceHash,
+          opts,
+        });
+        const stripped = stripUnsolicitedSourceHash(result, revisionedByCallerOrLang);
         return forwardOffset ? stripped : applyLocalOffsetFallback(stripped, req.offset);
       },
       async queryBatch({ filePath, includeSourceHash, items }, opts) {
@@ -356,6 +357,7 @@ export function createRoutedLspTarget(params: {
       signal.throwIfAborted();
       // 重连或撤权后不能沿用前次协商，迟到响应也不能重新启用旧端能力。
       const generation = ++probeGeneration;
+      scanLeaseController.reset(generation);
       targetState.supportsLspBatch = false;
       targetState.supportsExplicitCharacter = false;
       supportsPositionless = false;

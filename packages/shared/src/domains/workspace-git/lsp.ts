@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const LSP_MAX_OFFSET = 10_000;
 export const lspOperations = [
   "goToDefinition",
   "goToTypeDefinition",
@@ -43,7 +44,8 @@ export const lspQuerySchema = /* @__PURE__ */ (() =>
       explicitCharacter: z.boolean().optional(),
       query: z.string().min(1).max(128).optional(),
       symbolName: z.string().min(1).max(256).optional(),
-      offset: z.int().nonnegative().max(10000).optional(),
+      offset: z.int().nonnegative().max(LSP_MAX_OFFSET).optional(),
+      scanLeaseId: z.string().min(1).max(128).optional(),
     })
     .refine(
       (req) => !req.acceptPositionlessWorkspaceSymbol || req.operation === "workspaceSymbol",
@@ -56,11 +58,13 @@ export const lspCapabilitiesRequestSchema = /* @__PURE__ */ (() =>
       acceptTailwind: z.literal(true).optional(),
       acceptAgentQueries: z.literal(true).optional(),
       acceptOffset: z.literal(true).optional(),
+      acceptScanLease: z.literal(true).optional(),
     })
     .refine(
       (req) =>
         (!req.acceptPositionlessWorkspaceSymbol &&
           !req.acceptOffset &&
+          !req.acceptScanLease &&
           !req.acceptTailwind &&
           !req.acceptAgentQueries) ||
         req.negotiate === true,
@@ -77,6 +81,7 @@ export const lspCapabilitiesSchema = /* @__PURE__ */ (() =>
     supportsTailwind: z.boolean().optional(),
     supportsAgentQueries: z.boolean().optional(),
     supportsOffset: z.boolean().optional(),
+    supportsScanLease: z.boolean().optional(),
   }))();
 export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -85,7 +90,7 @@ export const lspBatchQueryItemSchema = /* @__PURE__ */ (() =>
     explicitCharacter: z.boolean().optional(),
     query: z.string().min(1).max(128).optional(),
     symbolName: z.string().min(1).max(256).optional(),
-    offset: z.int().nonnegative().max(10000).optional(),
+    offset: z.int().nonnegative().max(LSP_MAX_OFFSET).optional(),
   }))();
 export const lspBatchQuerySchema = /* @__PURE__ */ (() =>
   z
@@ -336,5 +341,28 @@ export const lcodeLspConnectionsChangedSchema = /* @__PURE__ */ (() => {
   });
 })();
 export type LCodeLspConnectionsChanged = z.infer<typeof lcodeLspConnectionsChangedSchema>;
+
+export const lspScanLeaseRequestSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    scanLeaseIds: z.array(z.string().min(1).max(128)).min(1).max(256),
+  }))();
+export type LspScanLeaseRequest = z.infer<typeof lspScanLeaseRequestSchema>;
+
+export const lspQueryMetaSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    serverId: z.string().min(1).max(128),
+    reused: z.boolean(),
+    batchMode: z.enum(["single", "shared-open"]).optional(),
+  }))();
+
+export const lspDeliveryEnvelopeSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    $lspDelivery: z.literal(true),
+    result: lspResultSchema,
+    meta: lspQueryMetaSchema.optional(),
+    canonicalFilePath: z.string().min(1).max(1024).refine(isRelativeLspPath).optional(),
+    hasLease: z.boolean(),
+  }))();
+export type LspDeliveryEnvelope = z.infer<typeof lspDeliveryEnvelopeSchema>;
 
 export * from "./lspText.js";

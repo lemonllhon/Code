@@ -6,14 +6,109 @@ import {
   splitPyTopLevel,
   type PyToken,
 } from "./rename-python-lexer.js";
-import type { PyScope } from "./rename-python-scope.js";
+
+export interface PySymbol {
+  readonly key: string;
+}
+export interface PyScope {
+  readonly id: number;
+  readonly kind: "module" | "class" | "function" | "comprehension";
+  readonly parent?: PyScope;
+  readonly enclosingClassName?: string;
+  readonly defs: Set<string>;
+  readonly defPositions: Map<string, number>;
+  readonly globals: Set<string>;
+  readonly globalDefs: Set<string>;
+  readonly nonlocals: Set<string>;
+  readonly compTargets: Set<string>;
+  readonly symbols: Map<string, PySymbol>;
+  needsClassCell?: boolean;
+  hasWildcardImport?: boolean;
+}
+export interface PyIdent {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  readonly canonName: string;
+  readonly enclosingClassName?: string;
+  readonly scope: PyScope;
+  readonly lexical: boolean;
+  readonly isDef: boolean;
+  symbol?: PySymbol;
+}
+export interface PyClassInfo {
+  readonly classScope: PyScope;
+  readonly classSymbolScope: PyScope;
+  readonly className: string;
+  readonly baseRefs: Array<{ tok: PyToken; scope: PyScope }>;
+  readonly attrNames: Set<string>;
+}
+export interface PyScopeTree {
+  readonly moduleScope: PyScope;
+  readonly scopes: readonly PyScope[];
+  readonly idents: readonly PyIdent[];
+  readonly classes: readonly PyClassInfo[];
+  readonly nonCodeRanges: readonly { start: number; end: number }[];
+  readonly syntaxErrors: readonly string[];
+}
+
+const LAMBDA_STOP_OPS = new Set([
+  ",",
+  ";",
+  ":",
+  "=",
+  ":=",
+  "+=",
+  "-=",
+  "*=",
+  "/=",
+  "//=",
+  "%=",
+  "**=",
+  "&=",
+  "|=",
+  "^=",
+  "<<=",
+  ">>=",
+  "@=",
+]);
+
+export function canonPyName(raw: string, enclosingClassName?: string): string {
+  const norm = raw.normalize("NFKC");
+  if (!enclosingClassName) return norm;
+  if (!norm.startsWith("__") || norm.endsWith("__")) return norm;
+  const baseCls = enclosingClassName.normalize("NFKC").replace(/^_+/u, "");
+  return baseCls.length > 0 ? `_${baseCls}${norm}` : norm;
+}
 
 export function createPythonExprScanner(params: {
   tokens: readonly PyToken[];
   makeScope: (kind: PyScope["kind"], parent?: PyScope) => PyScope;
   record: (tok: PyToken, scope: PyScope, lexical: boolean, isDef?: boolean) => void;
+  recordError: (reason: string) => void;
 }) {
-  const { tokens, makeScope, record } = params;
+  const { tokens, makeScope, record, recordError } = params;
+
+  const findLambdaBodyEnd = (from: number, to: number): number => {
+    let depth = 0;
+    for (let k = from; k < to; k++) {
+      const t = tokens[k]!;
+      if (t.kind === "op" && (t.text === "(" || t.text === "[" || t.text === "{")) {
+        depth++;
+      } else if (t.kind === "op" && (t.text === ")" || t.text === "]" || t.text === "}")) {
+        if (depth === 0) return k;
+        depth--;
+      } else if (
+        depth === 0 &&
+        ((t.kind === "op" && LAMBDA_STOP_OPS.has(t.text)) ||
+          (t.kind === "id" &&
+            (t.text === "for" || (t.text === "async" && tokens[k + 1]?.text === "for"))))
+      ) {
+        return k;
+      }
+    }
+    return to;
+  };
 
   const scanCallArgs = (from: number, to: number, scope: PyScope) => {
     for (const arg of splitPyTopLevel(tokens, from, to, ",")) {
@@ -43,7 +138,7 @@ export function createPythonExprScanner(params: {
     }
   };
 
-  const bindTarget = (from: number, to: number, scope: PyScope) => {
+  const bindTarget = (from: number, to: number, scope: PyScope, compTargetBucket?: Set<string>) => {
     for (const seg of splitPyTopLevel(tokens, from, to, ",")) {
       let s = seg.from;
       const e = seg.to;
@@ -54,7 +149,7 @@ export function createPythonExprScanner(params: {
         (tokens[s]!.text === "(" || tokens[s]!.text === "[") &&
         findPyMatchingClose(tokens, s, e) === e - 1
       ) {
-        bindTarget(s + 1, e - 1, scope);
+        bindTarget(s + 1, e - 1, scope, compTargetBucket);
       } else if (
         e - s === 1 &&
         isPyIdentName(tokens[s]) &&
@@ -62,6 +157,9 @@ export function createPythonExprScanner(params: {
           0
       ) {
         record(tokens[s]!, scope, true, true);
+        if (compTargetBucket) {
+          compTargetBucket.add(canonPyName(tokens[s]!.text, scope.enclosingClassName));
+        }
       } else scanExpr(s, e, scope);
     }
   };
@@ -72,7 +170,7 @@ export function createPythonExprScanner(params: {
 
   const scanComprehension = (from: number, to: number, firstFor: number, outerScope: PyScope) => {
     const compScope = makeScope("comprehension", outerScope);
-    scanExpr(from, firstFor, compScope);
+    const clauses: Array<{ exprFrom: number; exprTo: number; scope: PyScope }> = [];
     let idx = firstFor;
     let firstIter = true;
     while (idx < to) {
@@ -87,11 +185,23 @@ export function createPythonExprScanner(params: {
           (t) => t.kind === "id" && t.text === "in",
         );
         if (inIdx < 0) break;
-        bindTarget(idx + 1, inIdx, compScope);
-        scanExpr(inIdx + 1, end, firstIter ? outerScope : compScope);
+        bindTarget(idx + 1, inIdx, compScope, compScope.compTargets);
+        clauses.push({
+          exprFrom: inIdx + 1,
+          exprTo: end,
+          scope: firstIter ? outerScope : compScope,
+        });
         firstIter = false;
-      } else if (tokens[idx]?.text === "if") scanExpr(idx + 1, end, compScope);
+      } else if (tokens[idx]?.text === "if") {
+        clauses.push({ exprFrom: idx + 1, exprTo: end, scope: compScope });
+      }
       idx = next >= 0 ? end : idx + 1;
+    }
+    // 根因：此前先扫描元素表达式再绑定 `for` 迭代目标，导致 `(user := n)` 无法感知推导式变量 `n` 并在改名为 `n` 后生成 `SyntaxError`。
+    // 修复依据：先收集所有推导式 `for` 迭代目标，再依次扫描元素表达式与子句条件，确保海象运算符重绑定检查完整生效。
+    scanExpr(from, firstFor, compScope);
+    for (const clause of clauses) {
+      scanExpr(clause.exprFrom, clause.exprTo, clause.scope);
     }
   };
 
@@ -101,10 +211,14 @@ export function createPythonExprScanner(params: {
       if (tok.kind === "id" && tok.text === "lambda") {
         const colon = findPyTopLevel(tokens, i + 1, to, (t) => t.kind === "op" && t.text === ":");
         if (colon >= 0) {
+          // 根因：此前直接把列表剩余范围 `to` 传入 `lamScope` 并 `return`，导致 `[user, lambda value: value, value]` 后续元素误归入 lambda 作用域。
+          // 修复依据：仅在 `,`、`;`、`=`、`for` 等 lambda 体终结边界内以 `lamScope` 扫描，随后回到外层作用域继续扫描后续同级表达式。
+          const lambdaEnd = findLambdaBodyEnd(colon + 1, to);
           const lamScope = makeScope("function", scope);
           parseParams(i + 1, colon, lamScope, scope);
-          scanExpr(colon + 1, to, lamScope);
-          return;
+          scanExpr(colon + 1, lambdaEnd, lamScope);
+          i = lambdaEnd - 1;
+          continue;
         }
       }
       if (tok.kind === "op" && (tok.text === "(" || tok.text === "[" || tok.text === "{")) {
@@ -117,6 +231,9 @@ export function createPythonExprScanner(params: {
             (prev.kind === "id" || prev.kind === "lit" || /^[)\]}]$/u.test(prev.text)) &&
             !(prev.kind === "id" && PY_KEYWORDS.has(prev.text)),
           );
+        if (isCall && prev?.text === "super" && i + 1 === close) {
+          scope.needsClassCell = true;
+        }
         const firstFor = findPyTopLevel(
           tokens,
           i + 1,
@@ -134,12 +251,30 @@ export function createPythonExprScanner(params: {
       if (!isPyIdentName(tok)) continue;
       const prev = i > from ? tokens[i - 1] : undefined;
       const next = i + 1 < to ? tokens[i + 1] : undefined;
-      if (prev?.kind === "op" && prev.text === ".") record(tok, scope, false);
-      else if (next?.kind === "op" && next.text === ":=") {
+      if (prev?.kind === "op" && prev.text === ".") {
+        record(tok, scope, false);
+      } else if (next?.kind === "op" && next.text === ":=") {
+        const canon = canonPyName(tok.text, scope.enclosingClassName);
         let target = scope;
-        while (target.kind === "comprehension" && target.parent) target = target.parent;
+        while (target.kind === "comprehension") {
+          if (target.compTargets.has(canon)) {
+            recordError(
+              `Assignment expression cannot rebind comprehension iteration variable "${tok.text}".`,
+            );
+          }
+          if (!target.parent) break;
+          target = target.parent;
+        }
+        if (scope.kind === "comprehension" && target.kind === "class") {
+          recordError(
+            "Assignment expression within a comprehension cannot be used in a class body.",
+          );
+        }
         record(tok, target, true, true);
-      } else record(tok, scope, true);
+      } else {
+        if (tok.text === "__class__") scope.needsClassCell = true;
+        record(tok, scope, true);
+      }
     }
   };
 

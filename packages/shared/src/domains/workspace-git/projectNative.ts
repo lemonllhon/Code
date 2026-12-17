@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { lspBatchQuerySchema, lspCapabilitiesRequestSchema, lspQuerySchema } from "./lsp.js";
+import {
+  lspBatchQuerySchema,
+  lspCapabilitiesRequestSchema,
+  lspQuerySchema,
+  lspScanLeaseRequestSchema,
+} from "./lsp.js";
 export * from "./lsp.js";
 
 export const PROJECT_NATIVE_METHOD = "project/native";
@@ -14,8 +19,11 @@ export const projectNativeOperationSchema = z
       "capabilities",
       "query",
       "queryBatch",
+      "verifyScanLease",
+      "releaseScanLease",
       "createDirectory",
       "stat",
+      "realpath",
       "readTextFile",
       "readBinaryFile",
       "readTextFileRange",
@@ -47,14 +55,22 @@ export const projectNativeOperationSchema = z
     args: z.array(z.json()).max(3),
   })
   .refine(({ port, method, args }) => {
-    if (port !== "lsp")
-      return method !== "query" && method !== "queryBatch" && method !== "capabilities";
+    const lspOnlyMethods = new Set([
+      "query",
+      "queryBatch",
+      "capabilities",
+      "verifyScanLease",
+      "releaseScanLease",
+    ]);
+    if (port !== "lsp") return !lspOnlyMethods.has(method);
     if (method === "capabilities")
       return (
         args.length === 0 ||
         (args.length === 1 && lspCapabilitiesRequestSchema.safeParse(args[0]).success)
       );
     if (method === "query") return args.length === 1 && lspQuerySchema.safeParse(args[0]).success;
+    if (method === "verifyScanLease" || method === "releaseScanLease")
+      return args.length === 1 && lspScanLeaseRequestSchema.safeParse(args[0]).success;
     return (
       method === "queryBatch" && args.length === 1 && lspBatchQuerySchema.safeParse(args[0]).success
     );

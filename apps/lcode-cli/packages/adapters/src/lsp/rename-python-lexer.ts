@@ -8,6 +8,7 @@ export interface PyToken {
 export interface PyLexResult {
   readonly tokens: readonly PyToken[];
   readonly nonCodeRanges: readonly { start: number; end: number }[];
+  readonly hasSyntaxAnomaly: boolean;
 }
 
 const MULTI_OPS = [
@@ -49,37 +50,55 @@ export function tokenizePython(source: string): PyLexResult {
   const indents = [0];
   let bracketDepth = 0;
   let atLineStart = true;
+  let hasSyntaxAnomaly = false;
 
-  const scanPlainString = (pos: number, quote: string): number => {
+  const scanPlainString = (pos: number, quote: string, isRaw: boolean): number => {
     const start = pos;
     let cur = pos + quote.length;
+    let closed = false;
     while (cur < len) {
       if (source.startsWith(quote, cur)) {
         cur += quote.length;
+        closed = true;
         break;
       }
       if (source[cur] === "\\") {
-        cur = Math.min(len, cur + 2);
+        if (!isRaw || source[cur + 1] === "\\" || source[cur + 1] === quote[0]) {
+          cur = Math.min(len, cur + 2);
+          continue;
+        }
+        cur++;
         continue;
       }
       cur++;
     }
+    if (!closed) hasSyntaxAnomaly = true;
     nonCodeRanges.push({ start, end: cur });
     tokens.push({ kind: "lit", text: source.slice(start, cur), start, end: cur });
     return cur;
   };
 
-  const scanFString = (pos: number, prefixLen: number, quote: string): number => {
+  /**
+   * 根因：此前 `scanFString` 对反斜杠一律跳过 2 个字符，会将原始 f-string（如 `rf"\{user}"`）中的 `\{` 吞掉并漏掉 `{user}` 插值。
+   * 修复依据：区分 `r`/`R` 原始前缀，在原始 f-string 中反斜杠仅转义紧邻的 `\\` 或同型引号，其余情况只前进 1 位以保留后续 `{` 插值解析。
+   */
+  const scanFString = (pos: number, prefixLen: number, quote: string, isRaw: boolean): number => {
     let cur = pos + prefixLen + quote.length;
     let litSegStart = pos;
+    let closed = false;
     while (cur < len) {
       if (source.startsWith(quote, cur)) {
         cur += quote.length;
         nonCodeRanges.push({ start: litSegStart, end: cur });
+        closed = true;
         break;
       }
       if (source[cur] === "\\") {
-        cur = Math.min(len, cur + 2);
+        if (!isRaw || source[cur + 1] === "\\" || source[cur + 1] === quote[0]) {
+          cur = Math.min(len, cur + 2);
+          continue;
+        }
+        cur++;
         continue;
       }
       if (source[cur] === "{" && source[cur + 1] === "{") {
@@ -105,6 +124,7 @@ export function tokenizePython(source: string): PyLexResult {
       }
       cur++;
     }
+    if (!closed) hasSyntaxAnomaly = true;
     return cur;
   };
 
@@ -176,9 +196,10 @@ export function tokenizePython(source: string): PyLexResult {
       const triple = source.slice(pos + strOffset, pos + strOffset + 3);
       const quote = triple === "'''" || triple === '"""' ? triple : qChar;
       const isFmt = Boolean(prefixMatch && /[fFtT]/u.test(prefixMatch[0]));
+      const isRaw = Boolean(prefixMatch && /[rR]/u.test(prefixMatch[0]));
       const end = isFmt
-        ? scanFString(pos, strOffset, quote)
-        : scanPlainString(pos + strOffset, quote);
+        ? scanFString(pos, strOffset, quote, isRaw)
+        : scanPlainString(pos + strOffset, quote, isRaw);
       if (!isFmt && strOffset > 0) {
         const last = tokens[tokens.length - 1]!;
         tokens[tokens.length - 1] = { ...last, start: pos, text: source.slice(pos, end) };
@@ -279,12 +300,13 @@ export function tokenizePython(source: string): PyLexResult {
     pos = scanSingleCodeToken(pos).pos;
   }
 
+  if (bracketDepth > 0) hasSyntaxAnomaly = true;
   if (!atLineStart) tokens.push({ kind: "nl", text: "\n", start: len, end: len });
   while (indents.length > 1) {
     indents.pop();
     tokens.push({ kind: "dedent", text: "", start: len, end: len });
   }
-  return { tokens, nonCodeRanges };
+  return { tokens, nonCodeRanges, hasSyntaxAnomaly };
 }
 
 export const PY_KEYWORDS: ReadonlySet<string> = new Set(

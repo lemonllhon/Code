@@ -1,14 +1,19 @@
 import { extname, resolve } from "node:path";
 import type * as Ts from "typescript";
 import { LspError } from "./documents.js";
+import { hardKeywordsForExt, TS_DECLARATION_CONFLICT_CODES } from "./rename-keywords.js";
 import { verifyPythonRename } from "./rename-python.js";
 import {
+  assertValidObjectPropertyName,
+  requiresWorkspaceCompleteness,
+  verifyClassAndInterfaceHierarchy,
+} from "./rename-ts-hierarchy.js";
+import {
   createBoundedProgram,
-  discoverWorkspaceClassFiles,
+  discoverWorkspaceProjectFiles,
   isScriptPath,
-  loadTypeScript,
+  loadTypeScriptRuntime,
   mapAfterOffsetToBefore,
-  projectVueScript,
   type RenamedFileSnapshot,
   type RenamedSpan,
 } from "./rename-ts-host.js";
@@ -17,56 +22,10 @@ import {
   isSpanInsideCommentOrLiteral,
   resolveRenamedOccurrenceSymbols,
   resolveTargetSymbol,
-  verifyClassAndInterfaceHierarchy,
 } from "./rename-ts-members.js";
+import { buildVueRenameEntry } from "./rename-vue.js";
 
 export type { RenamedFileSnapshot, RenamedSpan };
-
-const words = (list: string): ReadonlySet<string> => new Set(list.split(" "));
-
-const PYTHON_HARD_KEYWORDS = words(
-  "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield",
-);
-
-const GO_KEYWORDS = words(
-  "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var",
-);
-
-const RUST_KEYWORDS = words(
-  "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for if impl in let loop macro match mod move mut override priv pub ref return self static struct super trait true try type typeof unsafe unsized use virtual where while yield",
-);
-
-const JAVA_KEYWORDS = words(
-  "_ abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while",
-);
-
-const CPP_KEYWORDS = words(
-  "alignas alignof auto bool break case catch char char8_t char16_t char32_t class co_await co_return co_yield const const_cast consteval constexpr constinit continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept nullptr operator private protected public register reinterpret_cast requires return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while",
-);
-
-const CSHARP_KEYWORDS = words(
-  "abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while",
-);
-
-const DART_KEYWORDS = words(
-  "assert break case catch class const continue default do else enum extends false final finally for if in is new null rethrow return super switch this throw true try var void while with",
-);
-
-const DECLARATION_CONFLICT_CODES = new Set([
-  1100, 1117, 1212, 1213, 1214, 1215, 2300, 2323, 2368, 2393, 2414, 2427, 2431, 2437, 2438, 2440,
-  2451, 2457, 2484, 2567, 2687, 2693, 2699, 2717,
-]);
-
-function hardKeywordsForExt(ext: string): ReadonlySet<string> | undefined {
-  if (ext === ".py" || ext === ".pyi") return PYTHON_HARD_KEYWORDS;
-  if (ext === ".go") return GO_KEYWORDS;
-  if (ext === ".rs") return RUST_KEYWORDS;
-  if (ext === ".java") return JAVA_KEYWORDS;
-  if (ext === ".cs") return CSHARP_KEYWORDS;
-  if (ext === ".dart") return DART_KEYWORDS;
-  if (/^\.(?:c|h|cc|cpp|cxx|hh|hpp|hxx)$/iu.test(ext)) return CPP_KEYWORDS;
-  return undefined;
-}
 
 function rejectUnsafeRename(reason: string): never {
   throw new LspError("unsupported_operation", reason);
@@ -83,55 +42,76 @@ function collectIdentifiers(ts: typeof Ts, sf: Ts.SourceFile): Ts.Identifier[] {
 }
 
 function verifyTypeScriptRename(
-  ts: typeof Ts,
+  runtime: { ts: typeof Ts; libDir?: string },
   workspaceRoot: string,
   newName: string,
   files: readonly RenamedFileSnapshot[],
 ) {
+  const { ts, libDir } = runtime;
   const beforeOverlays = new Map<string, string>();
   const afterOverlays = new Map<string, string>();
   const entries: Array<{
     virtualPath: string;
     spans: readonly RenamedSpan[];
     allSpans: readonly RenamedSpan[];
+    mapAfterToBeforeVirtual: (afterStart: number, afterEnd: number) => number;
   }> = [];
-  let hasClassOrInterface = false;
+  let mayNeedWorkspaceProject = files.length > 1;
 
   for (const item of files) {
     if (!isScriptPath(item.filePath)) continue;
-    if (/\b(?:class|interface)\b/u.test(item.before)) hasClassOrInterface = true;
+    if (
+      /\b(?:class|interface|export|extends|implements|declare)\b/u.test(item.before) ||
+      !/\b(?:import|export)\b/u.test(item.before)
+    ) {
+      mayNeedWorkspaceProject = true;
+    }
     if (/\.vue$/iu.test(item.filePath)) {
-      const beforeVue = projectVueScript(item.before);
-      const afterVue = projectVueScript(item.after);
-      if (
-        beforeVue.projected.length !== item.before.length ||
-        afterVue.projected.length !== item.after.length
-      ) {
-        rejectUnsafeRename(`Rename to "${newName}" could not preserve Vue script UTF-16 offsets.`);
-      }
-      const suffix = beforeVue.jsx || afterVue.jsx ? ".__rename__.tsx" : ".__rename__.ts";
-      const virtualPath = resolve(item.filePath + suffix);
-      beforeOverlays.set(virtualPath, beforeVue.projected);
-      afterOverlays.set(virtualPath, afterVue.projected);
-      const scriptSpans = item.spans.filter((span) =>
-        afterVue.ranges.some((r) => span.afterStart >= r.start && span.afterEnd <= r.end),
-      );
-      entries.push({ virtualPath, spans: scriptSpans, allSpans: item.spans });
+      const vueEntry = buildVueRenameEntry({ item, newName, reject: rejectUnsafeRename });
+      beforeOverlays.set(vueEntry.virtualPath, vueEntry.beforeText);
+      afterOverlays.set(vueEntry.virtualPath, vueEntry.afterText);
+      entries.push({
+        virtualPath: vueEntry.virtualPath,
+        spans: vueEntry.spans,
+        allSpans: vueEntry.allSpans,
+        mapAfterToBeforeVirtual: vueEntry.mapAfterToBeforeVirtual,
+      });
     } else {
       const virtualPath = resolve(item.filePath);
       beforeOverlays.set(virtualPath, item.before);
       afterOverlays.set(virtualPath, item.after);
-      entries.push({ virtualPath, spans: item.spans, allSpans: item.spans });
+      entries.push({
+        virtualPath,
+        spans: item.spans,
+        allSpans: item.spans,
+        mapAfterToBeforeVirtual: (afterStart) => mapAfterOffsetToBefore(afterStart, item.spans),
+      });
     }
   }
   if (!entries.length) return;
 
   const entryPaths = entries.map((entry) => entry.virtualPath);
-  const rootNames = hasClassOrInterface
-    ? discoverWorkspaceClassFiles(ts, workspaceRoot, entryPaths)
-    : entryPaths;
-  const beforeProgram = createBoundedProgram(ts, workspaceRoot, beforeOverlays, rootNames);
-  const afterProgram = createBoundedProgram(ts, workspaceRoot, afterOverlays, rootNames);
+  const discovery = mayNeedWorkspaceProject
+    ? discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths)
+    : undefined;
+  const rootNames = discovery ? discovery.rootNames : entryPaths;
+  const programConfig = { compilerOptions: discovery?.compilerOptions, libDir };
+  const beforeBuild = createBoundedProgram(
+    ts,
+    workspaceRoot,
+    beforeOverlays,
+    rootNames,
+    programConfig,
+  );
+  const afterBuild = createBoundedProgram(
+    ts,
+    workspaceRoot,
+    afterOverlays,
+    rootNames,
+    programConfig,
+  );
+  const beforeProgram = beforeBuild.program;
+  const afterProgram = afterBuild.program;
   const checkerBefore = beforeProgram.getTypeChecker();
   const checkerAfter = afterProgram.getTypeChecker();
 
@@ -147,6 +127,7 @@ function verifyTypeScriptRename(
     afterSf: Ts.SourceFile;
     spans: readonly RenamedSpan[];
     allSpans: readonly RenamedSpan[];
+    mapAfterToBeforeVirtual: (afterStart: number, afterEnd: number) => number;
     afterIdents: Ts.Identifier[];
     beforeIdentByStart: Map<number, Ts.Identifier>;
   }> = [];
@@ -154,7 +135,11 @@ function verifyTypeScriptRename(
   for (const entry of entries) {
     const beforeSf = beforeProgram.getSourceFile(entry.virtualPath);
     const afterSf = afterProgram.getSourceFile(entry.virtualPath);
-    if (!beforeSf || !afterSf) continue;
+    if (!beforeSf || !afterSf) {
+      rejectUnsafeRename(
+        `Rename to "${newName}" could not resolve compiled AST for ${entry.virtualPath}.`,
+      );
+    }
 
     // 根因：tsserver 的 textDocument/rename 仅做标识符替换，不校验参数/变量位置上的 class、arguments 等保留字语法合法性。
     // 修复依据：在修改后的完整语法树上执行严格模式语法诊断预检，拒绝任何新增语法错误，同时放行 `{ class: 1 }` 等合法属性名重命名。
@@ -175,7 +160,7 @@ function verifyTypeScriptRename(
     }
 
     const countConflicts = (diags: readonly Ts.Diagnostic[]) =>
-      diags.filter((d) => DECLARATION_CONFLICT_CODES.has(d.code)).length;
+      diags.filter((d) => TS_DECLARATION_CONFLICT_CODES.has(d.code)).length;
     if (
       countConflicts(afterProgram.getSemanticDiagnostics(afterSf)) >
       countConflicts(beforeProgram.getSemanticDiagnostics(beforeSf))
@@ -217,6 +202,7 @@ function verifyTypeScriptRename(
         afterNode,
       );
       assertValidTypeDeclarationName(ts, symBefore, beforeNode, newName, rejectUnsafeRename);
+      assertValidObjectPropertyName(ts, beforeNode, symBefore, newName, rejectUnsafeRename);
 
       if (symBefore) {
         if (!symAfter) {
@@ -240,6 +226,7 @@ function verifyTypeScriptRename(
       afterSf,
       spans: entry.spans,
       allSpans: entry.allSpans,
+      mapAfterToBeforeVirtual: entry.mapAfterToBeforeVirtual,
       afterIdents,
       beforeIdentByStart,
     });
@@ -276,12 +263,30 @@ function verifyTypeScriptRename(
   );
 
   if (renamedBeforeSymbols.size > 0) {
+    if (files.length > 1 || requiresWorkspaceCompleteness(ts, renamedBeforeSymbols)) {
+      const checkedDiscovery =
+        discovery ?? discoverWorkspaceProjectFiles(ts, workspaceRoot, entryPaths);
+      if (!checkedDiscovery.complete) {
+        rejectUnsafeRename(
+          checkedDiscovery.incompleteReason ??
+            `Workspace rename verification for "${newName}" is incomplete.`,
+        );
+      }
+      if (beforeBuild.incomplete || afterBuild.incomplete) {
+        rejectUnsafeRename(
+          beforeBuild.incompleteReason ??
+            afterBuild.incompleteReason ??
+            `Workspace disk read limit reached while verifying rename to "${newName}".`,
+        );
+      }
+    }
     verifyClassAndInterfaceHierarchy(
       ts,
       checkerBefore,
       beforeProgram,
       newName,
       renamedBeforeSymbols,
+      beforeBuild.libLoaded && afterBuild.libLoaded,
       rejectUnsafeRename,
     );
   }
@@ -295,7 +300,7 @@ function verifyTypeScriptRename(
       const end = afterIdent.getEnd();
       if (unit.spans.some((s) => start >= s.afterStart && end <= s.afterEnd)) continue;
 
-      const beforeStart = mapAfterOffsetToBefore(start, unit.allSpans);
+      const beforeStart = unit.mapAfterToBeforeVirtual(start, end);
       const beforeIdent = beforeStart >= 0 ? unit.beforeIdentByStart.get(beforeStart) : undefined;
 
       const afterCandidates = [
@@ -359,9 +364,12 @@ export function assertSafeRename(params: {
     verifyPythonRename(newName, files, rejectUnsafeRename);
   }
   if (files.some((file) => isScriptPath(file.filePath))) {
-    const ts = loadTypeScript(typescriptPath);
-    if (ts) {
-      verifyTypeScriptRename(ts, workspaceRoot, newName, files);
+    const runtime = loadTypeScriptRuntime(typescriptPath);
+    if (!runtime) {
+      rejectUnsafeRename(
+        "TypeScript compiler runtime is unavailable for script rename verification.",
+      );
     }
+    verifyTypeScriptRename(runtime, workspaceRoot, newName, files);
   }
 }

@@ -19,7 +19,10 @@ export interface LspQueryExecutionMeta {
 export interface LspDeliveryLease {
   /** 目标文件系统经 realpath 归一后的工作区相对路径（`/` 分隔），用于大小写不敏感或链接路径的同文件合并。 */
   readonly canonicalFilePath?: string;
+  /** 同源远端租约分组键（存在时允许扫描屏障将同组租约合并到一次目标端原子终审）。 */
+  readonly groupKey?: symbol;
   verifySource(): Promise<void>;
+  verifyGroup?(leases: readonly LspDeliveryLease[]): Promise<void>;
   isCurrent(): boolean;
   release(): void;
 }

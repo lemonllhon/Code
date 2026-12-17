@@ -105,11 +105,9 @@ test("absolute paths in message, code and source never leave the target host whi
   assert.deepEqual(result.reasons, ["scope_filtered"]);
   assert.equal(result.truncated, false);
   assert.doesNotMatch(JSON.stringify(result), /private|file:|host|folder|project name/u);
-  assert.equal(
-    result.diagnostics?.[3]?.message,
-    "Cannot find module '@lcode/shared' or './utils/helper.js'.",
-  );
-  assert.match(result.diagnostics?.[4]?.message ?? "", /has no exported member 'bar'/);
+  const messages = (result.diagnostics ?? []).map((diag) => diag.message);
+  assert.ok(messages.includes("Cannot find module '@lcode/shared' or './utils/helper.js'."));
+  assert.ok(messages.some((message) => /has no exported member 'bar'/.test(message)));
 });
 
 test("diagnostics bound fields, count and serialized bytes including JSON escaping", async () => {
@@ -121,8 +119,19 @@ test("diagnostics bound fields, count and serialized bytes including JSON escapi
   const result = await report({
     kind: "full",
     items: [
-      { ...item, severity: 4, message: long, code: long, source: long },
-      ...Array(49).fill({ ...item, message: '中文"'.repeat(340) }),
+      {
+        ...item,
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        severity: 4,
+        message: long,
+        code: long,
+        source: long,
+      },
+      ...Array(49).fill({
+        ...item,
+        range: { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } },
+        message: '中文"'.repeat(340),
+      }),
     ],
   });
   const first = result.diagnostics![0]!;
@@ -409,4 +418,42 @@ test("allowUnversionedPushDiagnostics accepts versionless publishDiagnostics acr
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
   generic.close();
+});
+
+test("Report sorts diagnostics canonically before offset slicing so reordered server pages never duplicate or drop items", async () => {
+  const all70 = Array.from({ length: 70 }, (_, i) => ({
+    range: { start: { line: i, character: 0 }, end: { line: i, character: 3 } },
+    severity: 1,
+    source: "ts",
+    code: "2322",
+    message: `err-${String(i).padStart(3, "0")}`,
+  }));
+  const page0Conn = {
+    async request() {
+      return { kind: "full", items: all70 };
+    },
+  } as unknown as LanguageConnection;
+  const page1ReversedConn = {
+    async request() {
+      return { kind: "full", items: [...all70].reverse() };
+    },
+  } as unknown as LanguageConnection;
+
+  const p0 = await queryDiagnostics(page0Conn, { diagnosticProvider: true }, uri, 1, signal, 0);
+  const p1 = await queryDiagnostics(
+    page1ReversedConn,
+    { diagnosticProvider: true },
+    uri,
+    1,
+    signal,
+    50,
+  );
+  assert.equal(p0.diagnostics?.length, 50);
+  assert.equal(p0.omitted, 20);
+  assert.equal(p1.diagnostics?.length, 20);
+  assert.equal(p1.omitted, 0);
+  const combined = [...p0.diagnostics!, ...p1.diagnostics!].map((d) => d.message);
+  assert.equal(new Set(combined).size, 70);
+  assert.equal(combined[0], "err-000");
+  assert.equal(combined[69], "err-069");
 });

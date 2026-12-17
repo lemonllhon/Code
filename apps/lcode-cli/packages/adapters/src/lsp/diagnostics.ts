@@ -98,28 +98,50 @@ function fromTypeScript(value: Record<string, unknown>) {
   };
 }
 
+function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
+  return (
+    a.range.start.line - b.range.start.line ||
+    a.range.start.character - b.range.start.character ||
+    a.range.end.line - b.range.end.line ||
+    a.range.end.character - b.range.end.character ||
+    a.severity - b.severity ||
+    (a.source ?? "").localeCompare(b.source ?? "") ||
+    (a.code ?? "").localeCompare(b.code ?? "") ||
+    a.message.localeCompare(b.message)
+  );
+}
+
+interface ParsedDiagnosticEntry {
+  item: Diagnostic;
+  redacted: boolean;
+  msgTruncated: boolean;
+}
+
 export class Report {
-  private readonly diagnostics: Diagnostic[] = [];
+  private readonly entries: ParsedDiagnosticEntry[] = [];
   private readonly reasons = new Set<Reason>();
   private bytes = METADATA_RESERVE;
-  private count = 0;
-  private skipped = 0;
 
   constructor(private readonly offset = 0) {}
 
-  private text(value: unknown, limit: number, isLabel = false) {
+  private formatText(
+    value: unknown,
+    limit: number,
+    isLabel = false,
+  ): { text: string; redacted: boolean; truncated: boolean } {
     if (typeof value !== "string") return malformed();
     // 仅脱敏绝对路径、UNC 与带协议 URI，避免误杀 @scope/pkg 或 ./relative 模块导入错误。
     const { text, redacted } = redactLspDiagnosticText(value, isLabel);
-    if (redacted) this.reasons.add("scope_filtered");
-    if (text.length <= limit) return text;
-    this.reasons.add("output_limit");
-    return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+    if (text.length <= limit) return { text, redacted, truncated: false };
+    return {
+      text: text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, ""),
+      redacted,
+      truncated: true,
+    };
   }
 
   add(items: unknown, ts = false) {
     if (!Array.isArray(items)) return malformed();
-    this.count += items.length;
     for (const raw of items) {
       if (!isRecord(raw)) return malformed();
       const { range: span, message, severity = 1, source, code } = ts ? fromTypeScript(raw) : raw;
@@ -130,35 +152,52 @@ export class Report {
       // 修复依据：命中非项目文件告警时强制标记 workspace_incomplete，使结果降级为 partial 并附带交叉核验提示。
       if (!ts && isJavaNonProjectDiagnostic(raw)) this.reasons.add("workspace_incomplete");
       const parsedRange = range(span);
-      if (this.skipped < this.offset) {
-        this.skipped++;
-        continue;
-      }
-      if (this.diagnostics.length === MAX_DIAGNOSTICS) {
-        this.reasons.add("location_limit");
-        break;
-      }
+      const msg = this.formatText(message, MAX_MESSAGE);
+      const src = source !== undefined ? this.formatText(source, MAX_LABEL, true) : undefined;
+      const cd =
+        code !== undefined
+          ? this.formatText(Number.isSafeInteger(code) ? String(code) : code, MAX_LABEL, true)
+          : undefined;
       const item: Diagnostic = {
         range: parsedRange,
         severity,
-        message: this.text(message, MAX_MESSAGE),
-        ...(source !== undefined ? { source: this.text(source, MAX_LABEL, true) } : {}),
-        ...(code !== undefined
-          ? { code: this.text(Number.isSafeInteger(code) ? String(code) : code, MAX_LABEL, true) }
-          : {}),
+        message: msg.text,
+        ...(src !== undefined ? { source: src.text } : {}),
+        ...(cd !== undefined ? { code: cd.text } : {}),
       };
-      this.bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+      this.entries.push({
+        item,
+        redacted: msg.redacted || Boolean(src?.redacted) || Boolean(cd?.redacted),
+        msgTruncated: msg.truncated || Boolean(src?.truncated) || Boolean(cd?.truncated),
+      });
+    }
+  }
+
+  /**
+   * 根因：此前 `Report.add` 按语言服务原始返回顺序直接应用 `offset` 与 50 条截断，翻页期间服务端返回顺序变化会造成跨页重复与漏报。
+   * 修复依据：先将全部规范化后的诊断按稳定全序排序，再执行 `offset`、`MAX_DIAGNOSTICS` 与字节上限切片。
+   */
+  finish(version: number): LspResult {
+    const sorted = [...this.entries].sort((a, b) => compareDiagnostics(a.item, b.item));
+    const start = Math.min(this.offset, sorted.length);
+    const diagnostics: Diagnostic[] = [];
+    for (let i = start; i < sorted.length; i++) {
+      if (diagnostics.length === MAX_DIAGNOSTICS) {
+        this.reasons.add("location_limit");
+        break;
+      }
+      const entry = sorted[i]!;
+      this.bytes += Buffer.byteLength(JSON.stringify(entry.item)) + 1;
       if (this.bytes > MAX_RESULT_BYTES) {
         this.reasons.add("output_limit");
         break;
       }
-      this.diagnostics.push(item);
+      if (entry.redacted) this.reasons.add("scope_filtered");
+      if (entry.msgTruncated) this.reasons.add("output_limit");
+      diagnostics.push(entry.item);
     }
-  }
-
-  finish(version: number): LspResult {
-    const { diagnostics, reasons } = this;
-    const omitted = Math.max(0, this.count - (this.skipped + diagnostics.length));
+    const { reasons } = this;
+    const omitted = Math.max(0, sorted.length - (start + diagnostics.length));
     return {
       operation: "diagnostics",
       version,

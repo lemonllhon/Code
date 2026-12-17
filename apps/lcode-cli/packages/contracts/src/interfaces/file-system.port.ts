@@ -78,6 +78,16 @@ export interface FileSystemStatResult {
   symlinkChecked?: boolean;
 }
 
+export interface FileSystemRealpathRequest {
+  /** Normalized absolute path on the target filesystem. */
+  path: string;
+  trace?: TraceContext;
+}
+
+export interface FileSystemRealpathResult {
+  path: string;
+}
+
 export interface FileSystemCreateDirectoryRequest {
   /** Normalized absolute path. Parent directories are created recursively. */
   path: string;
@@ -308,6 +318,10 @@ export interface FileSystemPort {
     request: FileSystemStatRequest,
     options?: FileSystemOperationOptions,
   ): Promise<FileSystemStatResult>;
+  realpath?(
+    request: FileSystemRealpathRequest,
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemRealpathResult>;
   readTextFile(
     request: FileSystemReadTextRequest,
     options?: FileSystemOperationOptions,

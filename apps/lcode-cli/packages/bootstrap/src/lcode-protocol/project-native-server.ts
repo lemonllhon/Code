@@ -22,11 +22,15 @@ import {
 } from "@lcode/shared";
 import { inspectDirectoryInstructions } from "@lcode/shared/node";
 import type { ExecutionPort, FileSystemPort, LspConnectionObserver } from "@lcode/contracts";
-import { handleProjectNativeLspCall } from "./project-native-lsp.js";
+import {
+  handleProjectNativeLspCall,
+  ProjectNativeLspScanLeaseStore,
+} from "./project-native-lsp.js";
 
 const fsMethods = new Set([
   "createDirectory",
   "stat",
+  "realpath",
   "readTextFile",
   "readBinaryFile",
   "readTextFileRange",
@@ -96,6 +100,7 @@ export class ProjectNativeServer {
       hasUnsettledExecTasks: () => boolean;
       hasActiveWrites: (root: string) => boolean;
       calls: Map<string, AbortController>;
+      scanLeases: ProjectNativeLspScanLeaseStore;
     }
   >();
   constructor(
@@ -172,6 +177,7 @@ export class ProjectNativeServer {
           : baseExec,
         hasUnsettledExecTasks: () => execution.hasUnsettledBackgroundTasks(),
         calls,
+        scanLeases: new ProjectNativeLspScanLeaseStore(),
       };
       this.owners.set(ownerId, owner);
     }
@@ -232,6 +238,7 @@ export class ProjectNativeServer {
           workspace,
           manager,
           signal: controller.signal,
+          scanLeases: owner.scanLeases,
         });
       }
       if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
@@ -303,6 +310,7 @@ export class ProjectNativeServer {
     if (!owner) return;
     if (owner.cleanup) return owner.cleanup;
     for (const controller of owner.calls.values()) controller.abort();
+    owner.scanLeases.releaseAll();
     // 同一目标上的多个成员会并发释放相同 owner，所有调用共享一次清理并保留失败重试。
     owner.cleanup = Promise.allSettled([
       Promise.resolve().then(() => owner.exec.close?.()),

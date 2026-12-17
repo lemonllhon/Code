@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type * as Ts from "typescript";
 
 export interface RenamedSpan {
@@ -16,10 +17,64 @@ export interface RenamedFileSnapshot {
   spans: readonly RenamedSpan[];
 }
 
-let cachedTs: typeof Ts | null | undefined;
+export interface TsProjectDiscoveryResult {
+  rootNames: string[];
+  compilerOptions?: Ts.CompilerOptions;
+  complete: boolean;
+  incompleteReason?: string;
+}
 
-export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
-  if (cachedTs !== undefined && (cachedTs !== null || !typescriptPath)) return cachedTs;
+export interface BoundedProgramResult {
+  program: Ts.Program;
+  incomplete: boolean;
+  incompleteReason?: string;
+  libLoaded: boolean;
+}
+
+const TS_JS_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const EXCLUDED_DIRS = [
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+  ".turbo",
+  ".next",
+];
+const MAX_DISCOVERY_FILES = 1000;
+const MAX_DISK_READS = 1000;
+const MAX_DISK_BYTES = 16 * 1024 * 1024;
+const MAX_SINGLE_FILE_BYTES = 1024 * 1024;
+
+let cachedTs: { ts: typeof Ts; libDir?: string } | null | undefined;
+const cachedLibTexts = new Map<string, string | undefined>();
+
+function resolveTsLibDir(base: string, isExplicitPath: boolean): string | undefined {
+  let entryPath = isExplicitPath ? base : undefined;
+  if (!entryPath) {
+    try {
+      entryPath = createRequire(base).resolve("typescript");
+    } catch (resolveError) {
+      // 当前探测基准无法解析 typescript 包入口时留空由后续候选回退。
+      void resolveError;
+      return undefined;
+    }
+  }
+  const dir = dirname(entryPath);
+  return existsSync(join(dir, "lib.es5.d.ts")) ? dir : undefined;
+}
+
+export function loadTypeScriptRuntime(
+  typescriptPath?: string,
+): { ts: typeof Ts; libDir?: string } | null {
+  if (
+    cachedTs !== undefined &&
+    (cachedTs !== null || !typescriptPath) &&
+    (!typescriptPath || cachedTs?.libDir)
+  ) {
+    return cachedTs;
+  }
   const bases = [
     ...(typescriptPath && isAbsolute(typescriptPath) ? [typescriptPath] : []),
     ...(process.argv[1] && isAbsolute(process.argv[1]) ? [process.argv[1]] : []),
@@ -32,6 +87,7 @@ export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
     } catch (loadError) {
       // 当前候选路径缺少随包或工作区 TypeScript 运行时时安全回退到下一候选入口。
       void loadError;
+      loaded = undefined;
     }
     if (
       loaded &&
@@ -39,7 +95,10 @@ export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
       "createProgram" in loaded &&
       typeof loaded.createProgram === "function"
     ) {
-      cachedTs = loaded as typeof Ts;
+      cachedTs = {
+        ts: loaded as typeof Ts,
+        libDir: resolveTsLibDir(base, base === typescriptPath),
+      };
       return cachedTs;
     }
   }
@@ -47,42 +106,124 @@ export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
   return null;
 }
 
+export function loadTypeScript(typescriptPath?: string): typeof Ts | null {
+  return loadTypeScriptRuntime(typescriptPath)?.ts ?? null;
+}
+
 export function isScriptPath(filePath: string): boolean {
   return /\.(?:[cm]?[jt]sx?|vue)$/iu.test(filePath);
 }
 
-/**
- * 将 Vue SFC 非 `<script>` 区域按 UTF-16 码元逐单元替换为空格（保留 `\r` 与 `\n`），严格保持脚本块 UTF-16 偏移一致。
- * 根因：此前使用 `/[^\n]/gu` 按 Unicode 码点替换，会将脚本前的 Emoji（`😀`）或扩展汉字（`𠮷`）等 2 码元代理对压成 1 个空格，导致后续脚本偏移左移并漏检遮蔽。
- * 修复依据：关闭 `u` 标志按 16 位 UTF-16 码元一对一替换，并支持引号属性内的 `>`（如 `generic="T extends Box<number>"`）。
- */
-export function projectVueScript(text: string): {
-  projected: string;
-  ranges: Array<{ start: number; end: number }>;
-  jsx: boolean;
-} {
-  const ranges: Array<{ start: number; end: number }> = [];
-  let jsx = false;
-  const tagPattern = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script>/gi;
-  for (const match of text.matchAll(tagPattern)) {
-    const attrs = match[1] ?? "";
-    if (!/\bsrc\s*=/iu.test(attrs)) {
-      if (/\blang\s*=\s*["']?[jt]sx\b/iu.test(attrs)) jsx = true;
-      const openTagLength = 7 + attrs.length + 1;
-      const bodyStart = match.index + openTagLength;
-      const bodyEnd = bodyStart + (match[2]?.length ?? 0);
-      ranges.push({ start: bodyStart, end: bodyEnd });
+export { projectVueScript } from "./rename-vue.js";
+
+function normalizePathKey(ts: typeof Ts, filePath: string): string {
+  const full = resolve(filePath);
+  return ts.sys.useCaseSensitiveFileNames ? full : full.toLowerCase();
+}
+
+function isWithinRoot(workspaceRoot: string, candidate: string): boolean {
+  const rel = relative(workspaceRoot, resolve(candidate));
+  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
+}
+
+function readConfigOptionsAndFiles(
+  ts: typeof Ts,
+  workspaceRoot: string,
+  seedPaths: readonly string[],
+): { compilerOptions?: Ts.CompilerOptions; configFiles: string[] } {
+  if (!ts.findConfigFile || !ts.readConfigFile || !ts.parseJsonConfigFileContent) {
+    return { configFiles: [] };
+  }
+  const visitedConfigs = new Set<string>();
+  let primaryOptions: Ts.CompilerOptions | undefined;
+  const configFiles: string[] = [];
+
+  for (const seed of [...seedPaths, workspaceRoot]) {
+    const startDir = ts.sys.directoryExists?.(seed) ? seed : dirname(resolve(seed));
+    const configPath =
+      ts.findConfigFile(startDir, ts.sys.fileExists, "tsconfig.json") ??
+      ts.findConfigFile(startDir, ts.sys.fileExists, "jsconfig.json");
+    if (!configPath || !isWithinRoot(workspaceRoot, configPath)) continue;
+    const key = normalizePathKey(ts, configPath);
+    if (visitedConfigs.has(key)) continue;
+    visitedConfigs.add(key);
+
+    const readRes = ts.readConfigFile(configPath, ts.sys.readFile);
+    if (readRes.error || !readRes.config) continue;
+    const parsed = ts.parseJsonConfigFileContent(readRes.config, ts.sys, dirname(configPath));
+    if (!primaryOptions) primaryOptions = parsed.options;
+    for (const fileName of parsed.fileNames) {
+      if (isWithinRoot(workspaceRoot, fileName)) configFiles.push(resolve(fileName));
     }
   }
-  let cursor = 0;
-  let projected = "";
-  for (const range of ranges) {
-    projected += text.slice(cursor, range.start).replace(/[^\r\n]/g, " ");
-    projected += text.slice(range.start, range.end);
-    cursor = range.end;
+  return { compilerOptions: primaryOptions, configFiles };
+}
+
+/**
+ * 根因：此前 `readDirectory` 限制深度 4 且超过 `seedPaths + 24` 即截断候选文件，并且截断后仍安静放行继承碰撞检查。
+ * 修复依据：结合工作区 `tsconfig/jsconfig` 与全深度工程文件枚举收集类/接口图，显式返回完整性标志与原因以便调用方 fail-closed。
+ */
+export function discoverWorkspaceProjectFiles(
+  ts: typeof Ts,
+  workspaceRoot: string,
+  seedPaths: readonly string[],
+): TsProjectDiscoveryResult {
+  const { compilerOptions, configFiles } = readConfigOptionsAndFiles(ts, workspaceRoot, seedPaths);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const pushFile = (filePath: string) => {
+    const full = resolve(filePath);
+    const key = normalizePathKey(ts, full);
+    if (seen.has(key)) return true;
+    if (out.length >= MAX_DISCOVERY_FILES) return false;
+    seen.add(key);
+    out.push(full);
+    return true;
+  };
+  for (const seed of seedPaths) pushFile(seed);
+
+  let complete = true;
+  let incompleteReason: string | undefined;
+  for (const cfgFile of configFiles) {
+    if (!pushFile(cfgFile)) {
+      complete = false;
+      incompleteReason = `Workspace exceeds rename verification file budget (${MAX_DISCOVERY_FILES} files).`;
+      break;
+    }
   }
-  projected += text.slice(cursor).replace(/[^\r\n]/g, " ");
-  return { projected, ranges, jsx };
+
+  if (!ts.sys.readDirectory) {
+    return {
+      rootNames: out,
+      compilerOptions,
+      complete: false,
+      incompleteReason: "TypeScript host cannot enumerate workspace directory.",
+    };
+  }
+
+  let candidates: string[] = [];
+  try {
+    candidates = ts.sys.readDirectory(workspaceRoot, TS_JS_EXTS, EXCLUDED_DIRS);
+  } catch (readDirError) {
+    // 目录枚举失败时不能证明其余工程文件无继承冲突，记录不完整状态供成员/导出改名失败闭合。
+    void readDirError;
+    return {
+      rootNames: out,
+      compilerOptions,
+      complete: false,
+      incompleteReason: "Workspace directory enumeration failed during rename verification.",
+    };
+  }
+
+  for (const file of candidates) {
+    if (!pushFile(file)) {
+      complete = false;
+      incompleteReason = `Workspace exceeds rename verification file budget (${MAX_DISCOVERY_FILES} files).`;
+      break;
+    }
+  }
+
+  return { rootNames: out, compilerOptions, complete, incompleteReason };
 }
 
 export function discoverWorkspaceClassFiles(
@@ -90,35 +231,7 @@ export function discoverWorkspaceClassFiles(
   workspaceRoot: string,
   seedPaths: readonly string[],
 ): string[] {
-  if (!ts.sys.readDirectory) return [...seedPaths];
-  const seen = new Set(
-    seedPaths.map((p) =>
-      ts.sys.useCaseSensitiveFileNames ? resolve(p) : resolve(p).toLowerCase(),
-    ),
-  );
-  const out = [...seedPaths];
-  let candidates: string[] = [];
-  try {
-    candidates = ts.sys.readDirectory(
-      workspaceRoot,
-      [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-      ["node_modules", ".git", "dist", "build", "out", "coverage", ".turbo", ".next"],
-      undefined,
-      4,
-    );
-  } catch (readDirError) {
-    // 工作区目录不可枚举时退回已编辑文件集合，不中断当前重命名预检。
-    void readDirError;
-  }
-  for (const file of candidates) {
-    if (out.length >= seedPaths.length + 24) break;
-    const full = resolve(file);
-    const key = ts.sys.useCaseSensitiveFileNames ? full : full.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(full);
-  }
-  return out;
+  return discoverWorkspaceProjectFiles(ts, workspaceRoot, seedPaths).rootNames;
 }
 
 export function mapAfterOffsetToBefore(afterOffset: number, spans: readonly RenamedSpan[]): number {
@@ -136,29 +249,62 @@ export function createBoundedProgram(
   workspaceRoot: string,
   overlays: ReadonlyMap<string, string>,
   rootNames: readonly string[],
-): Ts.Program {
-  const norm = (p: string) =>
-    ts.sys.useCaseSensitiveFileNames ? resolve(p) : resolve(p).toLowerCase();
+  config?: { compilerOptions?: Ts.CompilerOptions; libDir?: string },
+): BoundedProgramResult {
+  const norm = (p: string) => normalizePathKey(ts, p);
   const overlayByKey = new Map<string, { fileName: string; text: string }>();
   for (const [fileName, text] of overlays) {
     overlayByKey.set(norm(fileName), { fileName: resolve(fileName), text });
   }
-  const withinRoot = (candidate: string) => {
-    const rel = relative(workspaceRoot, resolve(candidate));
-    return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
+  const withinRoot = (candidate: string) => isWithinRoot(workspaceRoot, candidate);
+  const resolvedLibDir = config?.libDir ? resolve(config.libDir) : undefined;
+  const isDefaultLib = (fileName: string) =>
+    Boolean(
+      resolvedLibDir &&
+      norm(dirname(fileName)) === norm(resolvedLibDir) &&
+      /^lib(?:\.[^.]+)*\.d\.ts$/iu.test(basename(fileName)),
+    );
+
+  const readLibCached = (fileName: string): string | undefined => {
+    const key = norm(fileName);
+    if (cachedLibTexts.has(key)) return cachedLibTexts.get(key);
+    const content = ts.sys.readFile(fileName);
+    cachedLibTexts.set(key, content);
+    return content;
   };
+
   let diskReads = 0;
   let diskBytes = 0;
+  let diskIncomplete = false;
+  let diskReason: string | undefined;
   const diskCache = new Map<string, string | undefined>();
   const readDiskBounded = (fileName: string): string | undefined => {
+    if (isDefaultLib(fileName)) return readLibCached(fileName);
     const key = norm(fileName);
     if (diskCache.has(key)) return diskCache.get(key);
-    if (!withinRoot(fileName) || diskReads >= 48 || diskBytes >= 2 * 1024 * 1024) {
+    if (!withinRoot(fileName)) {
       diskCache.set(key, undefined);
       return undefined;
     }
-    const content = ts.sys.readFile(fileName);
-    if (content === undefined || content.length > 512 * 1024) {
+    const existsOnDisk = ts.sys.fileExists(fileName);
+    if (existsOnDisk && (diskReads >= MAX_DISK_READS || diskBytes >= MAX_DISK_BYTES)) {
+      diskIncomplete = true;
+      diskReason = "Workspace rename verification reached disk read or byte budget.";
+      diskCache.set(key, undefined);
+      return undefined;
+    }
+    const content = existsOnDisk ? ts.sys.readFile(fileName) : undefined;
+    if (content === undefined) {
+      if (existsOnDisk) {
+        diskIncomplete = true;
+        diskReason = `Failed to read workspace file during rename verification: ${fileName}`;
+      }
+      diskCache.set(key, undefined);
+      return undefined;
+    }
+    if (content.length > MAX_SINGLE_FILE_BYTES) {
+      diskIncomplete = true;
+      diskReason = `Workspace file exceeds rename verification size limit: ${fileName}`;
       diskCache.set(key, undefined);
       return undefined;
     }
@@ -167,15 +313,30 @@ export function createBoundedProgram(
     diskCache.set(key, content);
     return content;
   };
+
+  const libLoaded = Boolean(resolvedLibDir);
+  const needsDomLib = Array.from(overlays.values()).some((text) =>
+    /\b(?:HTMLElement|SVGElement|Element|EventTarget|Document|Window)\b/u.test(text),
+  );
+  const defaultLibs =
+    libLoaded &&
+    !config?.compilerOptions?.lib &&
+    !needsDomLib &&
+    existsSync(join(resolvedLibDir!, "lib.esnext.d.ts"))
+      ? ["lib.esnext.d.ts"]
+      : config?.compilerOptions?.lib;
   const options: Ts.CompilerOptions = {
-    target: ts.ScriptTarget.Latest,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    jsx: ts.JsxEmit.Preserve,
+    ...config?.compilerOptions,
+    lib: defaultLibs,
+    target: config?.compilerOptions?.target ?? ts.ScriptTarget.Latest,
+    module: config?.compilerOptions?.module ?? ts.ModuleKind.ESNext,
+    moduleResolution: config?.compilerOptions?.moduleResolution ?? ts.ModuleResolutionKind.Bundler,
+    jsx: config?.compilerOptions?.jsx ?? ts.JsxEmit.Preserve,
     allowJs: true,
-    strict: true,
+    strict: config?.compilerOptions?.strict ?? true,
     alwaysStrict: true,
-    noLib: true,
+    // 根因：固定 `noLib: true` 会屏蔽 Array/Error/Object 等内建基类类型，放行改变 pop()/toString() 多态行为的重命名。
+    noLib: !libLoaded,
     noEmit: true,
     skipLibCheck: true,
     skipDefaultLibCheck: true,
@@ -184,8 +345,15 @@ export function createBoundedProgram(
   const host: Ts.CompilerHost = {
     ...baseHost,
     getCurrentDirectory: () => workspaceRoot,
+    getDefaultLibLocation: () => resolvedLibDir ?? baseHost.getDefaultLibLocation?.() ?? "",
+    getDefaultLibFileName: (opts) =>
+      resolvedLibDir
+        ? join(resolvedLibDir, ts.getDefaultLibFileName(opts))
+        : baseHost.getDefaultLibFileName(opts),
     fileExists: (fileName) =>
-      overlayByKey.has(norm(fileName)) || (withinRoot(fileName) && ts.sys.fileExists(fileName)),
+      overlayByKey.has(norm(fileName)) ||
+      isDefaultLib(fileName) ||
+      (withinRoot(fileName) && ts.sys.fileExists(fileName)),
     readFile: (fileName) => overlayByKey.get(norm(fileName))?.text ?? readDiskBounded(fileName),
     getSourceFile: (fileName, languageVersion) => {
       const hit = overlayByKey.get(norm(fileName));
@@ -194,5 +362,11 @@ export function createBoundedProgram(
       return ts.createSourceFile(fileName, text, languageVersion, true);
     },
   };
-  return ts.createProgram(rootNames, options, host);
+  const program = ts.createProgram(rootNames, options, host);
+  return {
+    program,
+    incomplete: diskIncomplete,
+    incompleteReason: diskReason,
+    libLoaded,
+  };
 }

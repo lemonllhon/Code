@@ -83,3 +83,60 @@ sequenceDiagram
 11. **Vue 样式 `node_modules` 类型失效**：`css` 服务启用 `watchNodeModulesTypes: true` 且 Windows 下 `style-links` 依赖表统一路径大小写；修改 `node_modules` 内被 Vue `<script setup>` 相对导入的 `.d.ts` / `.ts` 类型后（无论是 `fs.watch` 还是 `notifyFilesChanged`），再次查询样式引用立即反映新类名候选。
 12. **Python `__pycache__` 源码依赖失效**：`pythonSnapshot` 与 `basedpyright` 监视配置不再忽略 `__pycache__` 目录下的 `.py` / `.pyi` 源文件；修改被导入的 `__pycache__/*.py` 返回类型后，复用连接立即失效重建并返回最新类型与诊断。
 13. **长签名完整输出与裁剪标记**：40 参数 TypeScript 函数的 `signatureHelp` 完整保留全部参数与返回类型，返回 `status: "ok"`、`truncated: false`；超出 `4096` 字符上限的超长签名或超 `512` 字符的文档裁剪时，准确返回 `status: "partial"`、`truncated: true`、`reasons: ["output_limit"]`。
+
+---
+
+## Round 3 修复设计（LCode 6.6.11，2026-12-17）
+
+本轮修复将此前按局部启发式放行的边界统一收口为**可证明语义等价才允许安全重构、无法完整验证时显式降级或 fail-closed 拒绝**，并统一本地与跨成员路由目标的扫描租约、文件身份、分页契约和协议上限。
+
+### 1. TypeScript 工程范围、标准库与内建基类（缺陷 1、2）
+
+- **状态与配置真源**：优先从工作区 `tsconfig.json` / `jsconfig.json`（沿 `ts.findConfigFile` + `ts.parseJsonConfigFileContent` 解析 `extends`、`paths`、`baseUrl`、`lib` 等）与工作区全量 TS/JS 文件发现收集程序边界，移除深度 4 与 `seedPaths + 24` 的静默截断。
+- **标准库加载**：从当前解析到的 `typescript` 包目录加载并按 `(libDir, fileName, languageVersion)` 内存缓存 `lib*.d.ts`，停止固定使用 `noLib: true`；当无法加载标准库或发现/读取命中预算上限导致 `incomplete = true` 时，显式记录不完整原因。
+- **Fail-Closed 边界**：对于类/接口/导出成员或跨文件符号重命名，若程序发现、磁盘读取或任意涉及的 `extends` / `implements` 基类符号无法解析（`incomplete` 或 unresolved heritage），明确以 `unsupported_operation` 拒绝放行；纯函数体内局部私有变量重命名仍可在无跨文件依赖时快速通过。
+- **内建原型与对象字面量防护**：校验重命名后类/接口成员是否意外覆盖 `extends`/`implements` 基类成员（含标准库 `Array`、`Error` 等）及隐式运行时原型成员（实例成员对应 `Object`，静态成员对应 `Function`）；禁止将对象字面量属性名/简写属性/方法/访问器重命名为 `__proto__`。
+
+### 2. Vue SFC 解析与模板作用域校验（缺陷 3、4）
+
+- **独立状态less SFC/HTML 词法扫描（`rename-vue.ts`）**：按标签与属性词法解析 `.vue` 块与属性，支持 `</script >` 尾随空白、HTML 注释、嵌套 `<template>` 及精确属性名匹配（区分 `src=` 与 `data-src=`），不再依赖易错正则。
+- **统一模板与脚本作用域图**：将 inline `<script>` / `<script setup>` 块与 HTML `<template>` 中的 `v-for`、`v-slot`/`#`/`slot-scope`、`v-if`/`v-else-if`/`v-show`、`:` / `v-bind`、`@` / `v-on`、`v-model` 及 `{{ ... }}` 表达式按 Vue 作用域规则（含 `v-if` 高于 `v-for` 优先级、可迭代表达式位于外层作用域）投影并记录精确双向 UTF-16 偏移映射，接入同一 TypeScript `Program` 进行等价性与绑定捕获校验。
+- **Fail-Closed 边界**：对外部 `src` 脚本、非 HTML 模板（如 `lang="pug"`）、非 JS/TS 脚本、`<style>` 中编辑或无法安全映射的 `.vue` span，直接拒绝而非跳过校验。
+
+### 3. Python 作用域、原始 f-string、推导式与异常捕获（缺陷 5、6）
+
+- **词法与表达式语法准确性**：
+  - `r`/`R` 原始 f-string 中 `\` 仅保护紧邻同型引号闭合而不吞掉 `\{` 插值起始；
+  - `lambda` 参数默认表达式归属外层作用域，函数体在 `,`、`)`、`]`、`}` 等外层定界符及推导式子句边界准确收束，既消除 `[user, lambda value: value, value][2]` 漏检，也消除合法 `lambda`/`with` 误拒；
+  - 推导式内海象运算符 `:=` 校验所有外层未跨非推导式函数的 `compTargets`（禁止重绑定推导式迭代变量，且禁止在类体推导式内非法使用 `:=`）；
+- **完整符号解析语义**：
+  - 所有标识符符号键统一做 Unicode `NFKC` 归一化；
+  - `global x` 同步向模块作用域登记定义，捕捉对 `len` 等内建名的全局遮蔽；
+  - 校验 `nonlocal x` 必能在外层非模块、非类作用域找到绑定；
+  - 识别类体私有名称改写（`__x` ↔ `_Class__x`）、类体内定义顺序（`LOAD_NAME`）与方法调用无参 `super()` 时隐式捕获 `__class__` cell（定义或重命名为 `__class__` 会破坏 `super()`）；
+  - 无法安全验证的动态/畸形语法明确 fail-closed 拒绝。
+
+### 4. 工作区诊断跨成员路由、稳定分页与目标文件身份（缺陷 7、8、9、10）
+
+```text
+Caller (workspaceScan)               Routed LSP / FS Proxy              Target ProjectNativeServer
+  │                                        │                                      │
+  ├─ realpath(abs) ───────────────────────┼── fileSystemPort.realpath(abs) ────► │ target node realpath (no host fallback)
+  ├─ lsp.capabilities({negotiate:true}) ──┼── probe target capabilities ────────► │ { scanLease: true, ... }
+  ├─ lsp.query(q, {onMeta, retainScan}) ──┼── retain target LspDeliveryLease ───► │ hold lease in scanLeases[scanId]
+  │   ◄─ result + meta ───────────────────┼── forward meta ─────────────────────┤
+  ├─ onMeta(meta) ◄───────────────────────┘                                      │
+  ├─ final verify (verifyScan + release) ─┼── target serial + parallel + sync ──► │ check files + slot.isCurrent()
+  │                                                                               │ mutation during B re-read -> source_changed
+```
+
+- **单一所有权与远程目标租约（缺陷 7）**：
+  - 诊断租约与 `serverId` 元数据的单一所有者为目标端 `ProjectNativeServer` 持有的 `LspPort` / `ServerSlot`。
+  - `project-routing-lsp.ts` 与 `project-native-lsp.ts` 透传 `meta`（调用 `opts?.onMeta`）并支持按能力协商的 `scanLease` 会话：`lsp.query` / `lsp.queryBatch` 在目标端以扫描会话 ID 保留真实 `LspDeliveryLease`，扫描结束时由目标端原子执行串行重校验、并发终审与同步 `isCurrent()` 确认并在 `finally` 释放。
+  - 若目标不支持 `scanLease` 而走 `verifyFallbackScannedSnapshots`，当文件数大于 1 时执行双重交叉复核以捕捉复核 B 期间对 A 的外部并发修改；同时在无真实目标租约时保留 `workspace_incomplete`，避免未受保护降级输出虚假 A 级结论。
+- **目标端文件身份（缺陷 9）**：
+  - 在 `FileSystemPort` 与 `projectNativeOperationSchema` / `ProjectNativeServer` 中新增 `realpath` 操作；`createScanTargetResolver` 通过 `context.fileSystemPort.realpath` 在目标文件系统解析规范路径。只要存在 `context.remoteSessionId`、`context.fileSystemPort` 或 `context.lspMemberId`，绝不回落到执行端 `node:fs/promises.realpath`。
+- **稳定排序分页与协议上限统一（缺陷 8、10）**：
+  - `Report.finish()` 先对所有诊断项做规范排序，再执行 `offset` 切片、`MAX_DIAGNOSTICS`（50）与字节上限截断。
+  - `workspaceScan` 对单文件多页诊断按全字段规范键去重、校对首尾页总数一致并做规范排序；若页间出现重复或计数漂移，标为 `workspace_incomplete` 并拒绝形成 A 级结论。
+  - 从 `@lcode/shared` 导出 `LSP_MAX_OFFSET = 10_000` 并作为 `workspaceScan` 单文件分页采集硬边界，翻页前检查避免请求 `offset > 10_000` 触发 `protocol_error`。
