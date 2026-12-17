@@ -8,7 +8,8 @@ import {
   type AssistantFeedbackUpdatedPayload,
 } from "@lcode/contracts";
 import { isRunning } from "./product-projection-session.js";
-import { ms, findRow, turnIdOf, rowBase } from "./product-projection-rows.js";
+import { ms, findRow, findToolRow, turnIdOf, rowBase } from "./product-projection-rows.js";
+import { sliceStreamingToolInputAppend } from "./product-projection-tool-input-budget.js";
 import { LCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS } from "@lcode/shared";
 import type { CanonicalAssistantSegmentFact } from "./event-normalizer.js";
 import type {
@@ -26,6 +27,7 @@ import {
 type EstablishedStreamingAppendHost = Pick<
   ProductProjectionState,
   | "snapshot"
+  | "rowIndexById"
   | "streamingTextRowId"
   | "streamingReasoningRowId"
   | "toolRowIdByCallId"
@@ -112,6 +114,8 @@ export function establishedStreamingAppend(
     payload.kind === "tool_input_delta" &&
     host.toolRowIdByCallId.has(String(payload.toolCallId))
   ) {
+    const existing = findToolRow(host, String(payload.toolCallId));
+    if (!existing) return "";
     const state = host.fileToolInputPreviewByCallId.get(String(payload.toolCallId));
     if (state) {
       if (
@@ -120,10 +124,13 @@ export function establishedStreamingAppend(
       ) {
         return "";
       }
-      // 上界估算必须包含窗口内累计 suffix；只算当前 delta 会低估下一份 wire snapshot。
-      return `${state.pendingAppend}${payload.delta}`;
+      // 上界估算必须与有界裁剪口径一致：包含窗口内累计 suffix，同时不重复计量已被丢弃的超限预览。
+      return sliceStreamingToolInputAppend(
+        existing.inputText,
+        `${state.pendingAppend}${payload.delta}`,
+      );
     }
-    return payload.delta;
+    return sliceStreamingToolInputAppend(existing.inputText, payload.delta);
   }
   return null;
 }

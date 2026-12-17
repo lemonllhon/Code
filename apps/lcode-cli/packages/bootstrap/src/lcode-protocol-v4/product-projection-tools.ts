@@ -12,10 +12,8 @@ import {
 import type { ConversationDelta, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { isRunning } from "./product-projection-session.js";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
-import {
-  stringifyToolInput,
-  toProtocolToolCallDisplay,
-} from "./product-projection-tool-payloads.js";
+import { toProtocolToolCallDisplay } from "./product-projection-tool-payloads.js";
+import { projectBoundedToolInput } from "./product-projection-tool-input-budget.js";
 import {
   readOfficialCuaAction,
   resolveCuaAppIdentity,
@@ -67,7 +65,7 @@ export function onToolCallScheduled(
   const toolCallId = String(payload.toolCallId);
   host.fileToolInputPreviewByCallId.delete(toolCallId);
   if (hidden) return [];
-  const inputText = stringifyToolInput(payload.input);
+  const { input, inputText } = projectBoundedToolInput(payload.input);
   const cuaAction = readOfficialCuaAction(payload.toolName);
   const cuaApp =
     cuaAction && cuaAction !== "list_apps"
@@ -76,7 +74,7 @@ export function onToolCallScheduled(
   const existing = findToolRow(host, toolCallId);
   // 入队时尚未获得权限或写入 SessionStore，提前更新计划会导致失败后显示虚假进度。
   if (existing) {
-    // replayable 会过滤 row.delta(inputText)，定稿 upsert 必须携带完整 inputText。
+    // replayable 会过滤 row.delta(inputText)，定稿 upsert 必须携带完整有界 inputText。
     // 否则断线恢复只能看到结构化 input，丢失 v4 row 的输入文本终态。
     return [
       {
@@ -87,7 +85,7 @@ export function onToolCallScheduled(
             ? { assistantResponseId: String(payload.assistantMessageId) }
             : {}),
           inputText,
-          input: payload.input,
+          input,
           ...(cuaApp ? { cuaApp } : {}),
           ...(payload.display?.kind === "mcp_tool" ? { display: payload.display } : {}),
         },
@@ -104,7 +102,7 @@ export function onToolCallScheduled(
     toolName: payload.toolName,
     status: "inputStreaming",
     inputText,
-    input: payload.input,
+    input,
     ...(cuaApp ? { cuaApp } : {}),
     ...(payload.display?.kind === "mcp_tool" ? { display: payload.display } : {}),
   };

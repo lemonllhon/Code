@@ -10,7 +10,10 @@ import {
   isLCodeFileStreamingToolInputPreviewTool,
   LCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS,
 } from "@lcode/shared";
-import { stringifyToolInput } from "./product-projection-tool-payloads.js";
+import {
+  projectBoundedToolInput,
+  sliceStreamingToolInputAppend,
+} from "./product-projection-tool-input-budget.js";
 
 type OpenToolRowHost = Pick<
   ProductProjectionState,
@@ -24,7 +27,7 @@ type OpenToolRowHost = Pick<
 
 type AppendStreamingToolInputHost = Pick<
   ProductProjectionState,
-  "toolRowIdByCallId" | "fileToolInputPreviewByCallId"
+  "snapshot" | "rowIndexById" | "toolRowIdByCallId" | "fileToolInputPreviewByCallId"
 >;
 
 type TakePendingStreamingToolInputHost = Pick<
@@ -86,14 +89,20 @@ export function appendStreamingToolInput(
   payload: CanonicalModelStream,
 ): ConversationDelta[] {
   const toolCallId = String(payload.toolCallId ?? "");
-  const rowId = host.toolRowIdByCallId.get(toolCallId);
-  if (rowId === undefined) return [];
+  const existing = findToolRow(host, toolCallId);
+  if (!existing) return [];
   const state = host.fileToolInputPreviewByCallId.get(toolCallId);
   if (!state) {
-    return [{ op: "row.delta", rowId, path: "inputText", append: payload.delta }];
+    const append = sliceStreamingToolInputAppend(existing.inputText, payload.delta);
+    return append === ""
+      ? []
+      : [{ op: "row.delta", rowId: existing.rowId, path: "inputText", append }];
   }
 
-  state.pendingAppend += payload.delta;
+  state.pendingAppend = sliceStreamingToolInputAppend(
+    existing.inputText,
+    `${state.pendingAppend}${payload.delta}`,
+  );
   const now = ms(event);
   if (
     state.lastPublishedAt !== null &&
@@ -105,17 +114,23 @@ export function appendStreamingToolInput(
   const append = state.pendingAppend;
   state.pendingAppend = "";
   state.lastPublishedAt = now;
-  return append === "" ? [] : [{ op: "row.delta", rowId, path: "inputText", append }];
+  return append === ""
+    ? []
+    : [{ op: "row.delta", rowId: existing.rowId, path: "inputText", append }];
 }
 
 export function flushStreamingToolInput(
   host: AppendStreamingToolInputHost,
   toolCallId: string,
 ): ConversationDelta[] {
-  const append = takePendingStreamingToolInput(host, toolCallId);
-  if (append === "") return [];
-  const rowId = host.toolRowIdByCallId.get(toolCallId);
-  return rowId === undefined ? [] : [{ op: "row.delta", rowId, path: "inputText", append }];
+  const pending = takePendingStreamingToolInput(host, toolCallId);
+  if (pending === "") return [];
+  const existing = findToolRow(host, toolCallId);
+  if (!existing) return [];
+  const append = sliceStreamingToolInputAppend(existing.inputText, pending);
+  return append === ""
+    ? []
+    : [{ op: "row.delta", rowId: existing.rowId, path: "inputText", append }];
 }
 
 export function takePendingStreamingToolInput(
@@ -136,7 +151,7 @@ export function finalizeStreamingToolInput(
   if (toolCallId === "") return [];
   host.fileToolInputPreviewByCallId.delete(toolCallId);
   if (shouldHideInvalidToolCallFromProduct(payload.toolName)) return [];
-  const inputText = stringifyToolInput(payload.input);
+  const { input, inputText } = projectBoundedToolInput(payload.input);
   const existing = findToolRow(host, toolCallId);
   if (existing) {
     return [
@@ -149,7 +164,7 @@ export function finalizeStreamingToolInput(
             : {}),
           toolName: existing.toolName || payload.toolName || "",
           inputText,
-          input: payload.input,
+          input,
         },
       },
     ];
@@ -163,7 +178,7 @@ export function finalizeStreamingToolInput(
     toolName: payload.toolName ?? "",
     status: "inputStreaming",
     inputText,
-    input: payload.input,
+    input,
   };
   host.toolRowIdByCallId.set(toolCallId, row.rowId);
   return [{ op: "row.appended", row }];

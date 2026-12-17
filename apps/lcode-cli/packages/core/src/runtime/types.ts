@@ -587,6 +587,7 @@ export interface ActiveForegroundExecutionState {
 }
 
 export interface StopActiveForegroundExecutionOptions {
+  abortReason?: unknown;
   expectedForegroundExecutionId?: string;
   preserveQueueAutoDrainOnCancel?: boolean;
   reason?: string;
@@ -953,9 +954,7 @@ export type ParsedRewindCommand =
       scope: RewindScope;
       targetMessageId: MessageId;
     }
-  | {
-      action: "status";
-    };
+  | { action: "status" };
 
 export type ContextUsageTokenMethod = "estimated" | "provider_count" | "proportional_estimate";
 

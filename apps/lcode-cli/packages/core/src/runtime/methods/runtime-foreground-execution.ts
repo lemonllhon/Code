@@ -138,7 +138,13 @@ export function stopActiveForegroundExecution(
   // execution 上，保证超时后迟到的 TurnComplete 仍能保留原队列授权。
   active.preserveQueueAutoDrainOnCancel = options.preserveQueueAutoDrainOnCancel === true;
   this.backgroundCompact?.dispose();
-  active.controller.abort(new Error(options.reason ?? "foreground execution stopped"));
+  // 原因：投影越界等外部故障需经 Core 前台取消域中止 turn，若统一包装成普通 Error 会被按用户取消落盘。
+  // 修复依据：透传调用方显式提供的 abortReason（如 createExternalTurnFaultError），未传时沿用原取消语义。
+  active.controller.abort(
+    options.abortReason !== undefined
+      ? options.abortReason
+      : new Error(options.reason ?? "foreground execution stopped"),
+  );
   return {
     kind: "stopped",
     foregroundExecutionId: active.foregroundExecutionId,

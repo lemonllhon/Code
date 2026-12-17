@@ -26,6 +26,7 @@ export {
   distillCommandOutput,
   stripAnsiAndSpinnerNoise,
   truncateUtf8AndCloseCodeFences,
+  unpinV8SlicedString,
   type DistillCommandOutputOptions,
   type DistillCommandOutputResult,
 } from "./tool/distiller/index.js";

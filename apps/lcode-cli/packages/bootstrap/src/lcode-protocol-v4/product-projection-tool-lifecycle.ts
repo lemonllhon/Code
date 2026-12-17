@@ -5,6 +5,7 @@ import type { SessionEvent } from "@lcode/contracts";
 import type { ToolCallRow, ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
 import { findToolRow, ms, pruneRemovedSubagentIndexes } from "./product-projection-rows.js";
 import { takePendingStreamingToolInput } from "./product-projection-tool-stream.js";
+import { sliceStreamingToolInputAppend } from "./product-projection-tool-input-budget.js";
 
 type CloseOpenToolRowsHost = Pick<
   ProductProjectionState,
@@ -50,10 +51,15 @@ export function closeOpenToolRows(
   const deltas: ConversationDelta[] = [];
   const closedToolCallIds = new Set<string>();
   for (const row of openRows) {
+    const currentInputText = row.inputText ?? "";
+    const pendingInputText = sliceStreamingToolInputAppend(
+      currentInputText,
+      takePendingStreamingToolInput(host, row.toolCallId),
+    );
     const next: ToolCallRow = {
       ...row,
       status,
-      inputText: `${row.inputText ?? ""}${takePendingStreamingToolInput(host, row.toolCallId)}`,
+      inputText: `${currentInputText}${pendingInputText}`,
       endedAt: ms(event),
     };
     delete next.approvalInteractionId;
