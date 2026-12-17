@@ -438,9 +438,6 @@
     "d56c1c45351bd9032a4716dc7eb0ed73b12440d4f90f5a37da4f573f3fdb722b": 1,
     "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 3
   },
-  "packages/services/src/domains/extensions/plugins/installedPluginRoots.ts": {
-    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
-  },
   "packages/services/src/domains/extensions/plugins/pluginConfigDiscovery.ts": {
     "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
   },

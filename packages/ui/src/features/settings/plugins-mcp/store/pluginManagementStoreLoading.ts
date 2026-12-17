@@ -158,12 +158,31 @@ async function runLoadInto(
       loading: false,
     });
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as { code?: unknown }).code
+        : undefined;
     logger.error("[plugins] overview/list failed", {
       workspacePath: params.workspacePath,
       workspaceKey: params.workspaceKey,
       lastFailedPluginId: null,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage,
     });
+    // 原因：当插件辅助进程因 RUNTIME_MEMORY_BUDGET_EXCEEDED 被拒绝启动时，立即走 listPlugins fallback 会再次触发同一次进程准入失败，造成连续预算拒绝告警。
+    // 修复依据：识别运行时内存预算不足错误并直接收口错误态，跳过无意义的二次重试。
+    if (
+      errorCode === "RUNTIME_MEMORY_BUDGET_EXCEEDED" ||
+      errorMessage.includes("Runtime memory budget is insufficient")
+    ) {
+      setIfCurrent({
+        loading: false,
+        marketplaceAvailabilityKnown: false,
+        lastFailedPluginId: null,
+        error: errorMessage,
+      });
+      return;
+    }
     try {
       const result = await params.pluginService.listPlugins({
         workspacePath: params.workspacePath,

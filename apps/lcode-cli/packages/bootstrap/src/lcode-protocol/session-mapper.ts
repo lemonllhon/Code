@@ -2,6 +2,7 @@ import {
   LCODE_PROTOCOL_NAME,
   LCODE_PROTOCOL_VERSION,
   type LCodeDeliveryKind,
+  type LCodeSessionReadProjectionProfile,
   type LCodeSessionStateSnapshot,
   type LCodeWorkspaceRef,
 } from "@lcode/shared";
@@ -56,6 +57,7 @@ export async function buildSessionSnapshot(input: {
   onPhaseDurations?: (durations: BuildSessionSnapshotPhaseDurationsMs) => void;
   persistedGoalVerificationEvents?: SessionEvent[];
   persistedContextUsageBreakdownEvents?: SessionEvent[];
+  projectionProfile?: LCodeSessionReadProjectionProfile;
   session?: SessionInfo | null;
   stateRevision: number;
   slashCommandOptions?: ListProtocolSlashCommandsOptions;
@@ -63,6 +65,7 @@ export async function buildSessionSnapshot(input: {
   todos?: TodoItem[];
   workspace: LCodeWorkspaceRef;
 }): Promise<LCodeSessionStateSnapshot> {
+  const isTaskIndexProfile = input.projectionProfile === "task-index";
   const phaseDurations: BuildSessionSnapshotPhaseDurationsMs = {
     getProjection: 0,
     mapMessages: 0,
@@ -88,13 +91,19 @@ export async function buildSessionSnapshot(input: {
       const activeTurn = input.app.runtime.getActiveTurnInfo();
       return { runtimeProjection, activeTurn };
     }),
-    measurePhase("mapMessages", () => mapSnapshotMessages(input.app, input.messages)),
-    measurePhase("slashCommands", () =>
-      listProtocolSlashCommands({
-        ...input.slashCommandOptions,
-        workingDirectory: input.workspace.workspacePath,
+    measurePhase("mapMessages", () =>
+      mapSnapshotMessages(input.app, input.messages, {
+        projectionProfile: input.projectionProfile,
       }),
     ),
+    isTaskIndexProfile
+      ? Promise.resolve(undefined)
+      : measurePhase("slashCommands", () =>
+          listProtocolSlashCommands({
+            ...input.slashCommandOptions,
+            workingDirectory: input.workspace.workspacePath,
+          }),
+        ),
   ]);
   const persistedGoalProjection = mergePersistedGoalVerificationEvents(
     runtimeProjection,
@@ -134,8 +143,10 @@ export async function buildSessionSnapshot(input: {
       activeTurn,
       deliveryKind: input.deliveryKind,
       eventSeq: input.eventSeq,
-      messages: input.messages,
-      persistedContextUsageBreakdownEvents: input.persistedContextUsageBreakdownEvents,
+      messages: isTaskIndexProfile ? [] : input.messages,
+      persistedContextUsageBreakdownEvents: isTaskIndexProfile
+        ? []
+        : input.persistedContextUsageBreakdownEvents,
       projection,
       stateRevision: input.stateRevision,
     }),
@@ -148,10 +159,14 @@ export async function buildSessionSnapshot(input: {
       workspace: input.workspace,
     }),
     settings,
-    slashCommands,
-    goalStats: buildGoalStats(projection, input.messages),
-    todos: input.todos?.map(mapTodoItem) ?? [],
-    todoGroups: buildTodoGroups(input.messages, input.todos ?? [], projection),
+    ...(slashCommands !== undefined ? { slashCommands } : {}),
+    ...(isTaskIndexProfile
+      ? {}
+      : {
+          goalStats: buildGoalStats(projection, input.messages),
+          todos: input.todos?.map(mapTodoItem) ?? [],
+          todoGroups: buildTodoGroups(input.messages, input.todos ?? [], projection),
+        }),
   };
 }
 

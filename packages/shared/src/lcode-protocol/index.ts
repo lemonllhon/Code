@@ -1758,12 +1758,19 @@ export const lcodeTaskTokenUsageResultSchema = z
   .strict();
 export type LCodeTaskTokenUsageResult = z.infer<typeof lcodeTaskTokenUsageResultSchema>;
 
+export const lcodeSessionReadProjectionProfileSchema = z.enum(["full", "task-index"]);
+export type LCodeSessionReadProjectionProfile = z.infer<
+  typeof lcodeSessionReadProjectionProfileSchema
+>;
+
 export const lcodeSessionReadParamsSchema = z
   .object({
     sessionId: nonEmptyString,
     deliveryKind: lcodeDeliveryKindSchema.optional(),
     messageLimit: z.number().int().positive().optional(),
     afterSeq: z.number().int().nonnegative().optional(),
+    // task-index 回源仅消费可见文本正文、标题、模型、状态与目标，无需传输工具输出、推理块与内联图片。
+    projectionProfile: lcodeSessionReadProjectionProfileSchema.optional(),
   })
   .strict();
 export type LCodeSessionReadParams = z.infer<typeof lcodeSessionReadParamsSchema>;

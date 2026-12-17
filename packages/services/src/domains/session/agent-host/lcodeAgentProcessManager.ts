@@ -8,14 +8,13 @@ import {
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { Emitter } from "@lcode/rpc";
 import {
-  runtimeMemoryBudget,
-  RuntimeMemoryBudgetError,
   withRuntimeHeapLimit,
   parseRuntimeMemorySample,
+  type RuntimeMemoryRole,
   type RuntimeMemorySample,
 } from "@lcode/shared/node";
 import {
@@ -51,6 +50,10 @@ import { shouldSpawnInDetachedProcessGroup } from "#src/foundation/process/proce
 import type { RuntimeProcessLifecycleReporter } from "#src/foundation/process/runtimeProcessLifecycle.js";
 import { buildAgentWorkspaceIdentityEnv } from "#src/domains/runtime-environment/runtime-tools/agentProxyEnv.js";
 import { buildAgentCompileCacheEnv, readAgentEntrySha256 } from "./lcodeAgentBuildIdentity.js";
+import {
+  acquireAgentMemoryLeaseWithPressureReclaim,
+  buildE2EAgentCoverageEnv,
+} from "./lcodeAgentMemoryReclaim.js";
 import { getPromptLibraryPath } from "#src/foundation/paths.js";
 
 export interface LCodeAgentCommand {
@@ -122,6 +125,16 @@ export interface LCodeAgentProcessManagerOptions {
     workspaceKey: string;
     signal?: AbortSignal;
   }) => Promise<void> | void;
+  /**
+   * 首次内存预算准入不足时的按需回收钩子；仅当至少一个闲置受管进程完成退出并释放租约时返回 true，
+   * 调用方据此最多重试一次预算准入。
+   */
+  reclaimMemoryUnderPressure?: (context: {
+    role: RuntimeMemoryRole;
+    lane?: string;
+    startupSource: AgentStartupSource;
+    workspaceKey: string;
+  }) => Promise<boolean>;
 }
 
 interface AgentProcessDemand {
@@ -188,64 +201,6 @@ interface AgentProcessTerminationIntent {
   kind: "expected" | "watchdog_recycle";
   reason: Exclude<AgentProcessCleanupReason, "protocol-close">;
   requestedAt: number;
-}
-
-const E2E_COVERAGE_PRELOAD_SOURCE = `
-const { takeCoverage } = require("node:v8");
-const { writeFileSync } = require("node:fs");
-const { resolve } = require("node:path");
-const coverageDirectory = process.env.NODE_V8_COVERAGE;
-let coverageFlushStarted = false;
-for (const signal of process.platform === "win32"
-  ? ["SIGINT", "SIGTERM"]
-  : ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  const flushCoverage = () => {
-    if (coverageFlushStarted) return;
-    coverageFlushStarted = true;
-    if (coverageDirectory) {
-      writeFileSync(
-        resolve(coverageDirectory, \`coverage-signal-\${process.pid}.marker\`),
-        signal,
-      );
-    }
-    try {
-      takeCoverage();
-    } catch (error) {
-      if (coverageDirectory) {
-        writeFileSync(
-          resolve(coverageDirectory, \`coverage-signal-error-\${process.pid}.txt\`),
-          error instanceof Error ? error.stack || error.message : String(error),
-        );
-      }
-    }
-    if (process.listenerCount(signal) !== 1) return;
-    setTimeout(() => {
-      process.exit(signal === "SIGINT" ? 130 : signal === "SIGTERM" ? 143 : 129);
-    }, 1000);
-  };
-  process.prependListener(signal, flushCoverage);
-}
-if (coverageDirectory) {
-  writeFileSync(resolve(coverageDirectory, \`coverage-ready-\${process.pid}.marker\`), "");
-}
-`;
-
-function buildE2EAgentCoverageEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const artifactDir = env.LCODE_E2E_ARTIFACT_DIR?.trim();
-  if (env.LCODE_E2E_COVERAGE !== "1" || !artifactDir) {
-    return {};
-  }
-  const directory = resolve(artifactDir, "coverage", "raw", "cli");
-  mkdirSync(directory, { recursive: true });
-  const preloadPath = resolve(directory, "lcode-e2e-coverage-preload.cjs");
-  // CLI bundle 未压缩时解析耗时可能超过 E2E 的早退窗口，普通 shutdown
-  // handler 尚未注册就收到 SIGTERM。用 NODE_OPTIONS preload 在解析 bundle 前接管落盘。
-  writeFileSync(preloadPath, E2E_COVERAGE_PRELOAD_SOURCE, "utf8");
-  const requireOption = `--require=${JSON.stringify(preloadPath)}`;
-  return {
-    NODE_OPTIONS: [env.NODE_OPTIONS?.trim(), requireOption].filter(Boolean).join(" "),
-    NODE_V8_COVERAGE: directory,
-  };
 }
 
 /**
@@ -623,6 +578,7 @@ export class LCodeAgentProcessManager {
   private readonly onProcessCleanupCompleted: LCodeAgentProcessManagerOptions["onProcessCleanupCompleted"];
   private readonly resolveSpawnEnv: LCodeAgentProcessManagerOptions["resolveSpawnEnv"];
   private readonly waitForSpawnAdmission: LCodeAgentProcessManagerOptions["waitForSpawnAdmission"];
+  private readonly reclaimMemoryUnderPressure: LCodeAgentProcessManagerOptions["reclaimMemoryUnderPressure"];
   private readonly spawnFallbackCwd: string | undefined;
   private readonly lane: string | undefined;
   private readonly idleTimeoutMs: number | undefined;
@@ -644,6 +600,7 @@ export class LCodeAgentProcessManager {
     this.onProcessCleanupCompleted = options?.onProcessCleanupCompleted;
     this.resolveSpawnEnv = options?.resolveSpawnEnv;
     this.waitForSpawnAdmission = options?.waitForSpawnAdmission;
+    this.reclaimMemoryUnderPressure = options?.reclaimMemoryUnderPressure;
     this.spawnFallbackCwd = options?.spawnFallbackCwd;
     this.lane = options?.lane?.trim() || undefined;
     this.idleTimeoutMs =
@@ -947,6 +904,37 @@ export class LCodeAgentProcessManager {
   cancelIdleWorkspaceRelease(params: ManagedLCodeAgentProcess["workspace"]): void {
     const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
     if (managed) delete managed.idleRelease;
+  }
+
+  /** 按需立即回收配置了 idleTimeoutMs 的闲置辅助控制面进程，等待整树退出及内存租约释放。 */
+  async reclaimIdleImmediate(): Promise<number> {
+    if (this.disposed || !this.idleTimeoutMs) return 0;
+    let reclaimed = 0;
+    for (const [workspaceKey, managed] of Array.from(this.processesByWorkspaceKey.entries())) {
+      if (
+        this.disposed ||
+        managed.exited ||
+        this.processesByWorkspaceKey.get(workspaceKey) !== managed ||
+        managed.client.pendingOperationRequestCount > 0 ||
+        managed.client.pendingHostRequestCount > 0 ||
+        managed.client.storageStartup.isWaiting
+      )
+        continue;
+      this.clearIdleTimer(managed);
+      this.processesByWorkspaceKey.delete(workspaceKey);
+      this.reportRuntimeUnavailable(managed);
+      const ok = await this.cleanupManagedProcessWithRetry(
+        managed,
+        "idle-timeout",
+        "idle-timeout-retry",
+        "memory pressure idle reclaim",
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (ok) reclaimed += 1;
+    }
+    return reclaimed;
   }
 
   hasLiveOrStartingRuntime(params: ManagedLCodeAgentProcess["workspace"]): boolean {
@@ -1328,23 +1316,26 @@ export class LCodeAgentProcessManager {
       effectiveCommand.env?.NODE_OPTIONS ?? spawnEnv.NODE_OPTIONS ?? process.env.NODE_OPTIONS;
     // 管理泳道不执行聊天回合；共享高档堆预留会抢占打开真实会话所需的启动容量。
     const memoryRole = this.lane ? "auxiliary-agent" : "agent";
-    const memoryLease = await runtimeMemoryBudget
-      .acquire(memoryRole, {
-        nodeOptions: inheritedNodeOptions,
-      })
-      .catch((error: unknown) => {
-        if (error instanceof RuntimeMemoryBudgetError) {
-          // 原错误仅有建议重试的文案，无法区分系统压力与未兑现预留；只记录有界数值。
-          warnLog("LCode agent memory budget refused", {
-            startupSource,
-            role: memoryRole,
-            lane: this.lane ?? "primary",
-            reason: error.reason,
-            decision: error.decision,
-          });
-        }
-        throw error;
-      });
+    const memoryLease = await acquireAgentMemoryLeaseWithPressureReclaim({
+      role: memoryRole,
+      lane: this.lane,
+      startupSource,
+      workspaceKey,
+      inheritedNodeOptions,
+      reclaimMemoryUnderPressure: this.reclaimMemoryUnderPressure,
+      canRetry: () =>
+        !this.disposed &&
+        !admissionSignal.aborted &&
+        (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) === startGeneration,
+      onRefused: (error) =>
+        warnLog("LCode agent memory budget refused", {
+          startupSource,
+          role: memoryRole,
+          lane: this.lane ?? "primary",
+          reason: error.reason,
+          decision: error.decision,
+        }),
+    });
     try {
       // 预算探测包含异步 IO；期间 Helper admission 可能换代，spawn 前仍须通过原屏障。
       await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });

@@ -19,7 +19,6 @@ import {
   CoreErrorType,
   RewindScope,
   RewindStrategy,
-  SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
   SessionEventType,
   createCoreError,
   createMessageId,
@@ -27,7 +26,6 @@ import {
   createSessionId,
   parseRewindTriggeredPayload,
   type CollaborationMode,
-  type EventId,
   type ExecutionShellSelection,
   type MessageId,
   type MessageWithParts,
@@ -39,11 +37,8 @@ import {
   type SessionId,
   type SessionInfo,
   type SessionTaskType,
-  type TargetCompletionVerificationPayload,
   type TraceContext,
-  type TraceId,
   type TurnBackgroundAttribution,
-  type TurnId,
   type UsageStorePort,
   type WorkspaceId,
 } from "@lcode/contracts";
@@ -85,6 +80,7 @@ import {
   type LCodeSessionEvent,
   type LCodeSessionHistoryTarget,
   type LCodeSessionPersistence,
+  type LCodeSessionReadProjectionProfile,
   type LCodeSessionResumeParams,
   type WorktreeRepairContext,
 } from "@lcode/shared";
@@ -98,7 +94,10 @@ import {
 } from "../lcode-protocol-v4/task-list-session-membership.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
 import { createProjectPromptConfigPort } from "./project-prompt-config.js";
-import { isComposerPredictionNonActivityEvent, resolveComposerPredictionSession } from "./composer-prediction-source.js";
+import {
+  isComposerPredictionNonActivityEvent,
+  resolveComposerPredictionSession,
+} from "./composer-prediction-source.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import {
@@ -118,6 +117,7 @@ import {
 } from "./server-state-mutation.js";
 import { createModelExecutionContext } from "./model-execution.js";
 import { optionalModelSelectionFromString } from "./model-mapper.js";
+import { readSessionTargetCompletionVerificationEvents } from "./session-goal-verification-entries.js";
 import { protocolMcpServersToRuntimeMcpConfig } from "./protocol-mcp-config.js";
 import {
   ProtocolRequestError,
@@ -1727,7 +1727,8 @@ async function materializeSessionForResume(
       context.sessions.get(params.sessionId) === record
     ) {
       context.sessions.delete(params.sessionId);
-      context.v4Gateway?.disposeSession(params.sessionId);
+      // 原因：Read-First 冷订阅已建只读投影与 deferredActivations；改用 rollbackFailedSessionResume 保留延迟激活资格，防止后续命令误报 proto.sessionNotFound。
+      context.v4Gateway?.rollbackFailedSessionResume(params.sessionId);
     }
     try {
       await record.app.close?.();
@@ -2085,12 +2086,11 @@ export async function readSession(context: LCodeProtocolAgentServerContext, rawP
   return await snapshot(context, record, undefined, {
     messageLimit: params.messageLimit,
     modelAvailability: "current",
+    projectionProfile: params.projectionProfile,
   });
 }
 
-/**
- * V4 冷恢复 usage 的窄读取：复用 legacy snapshot 的 meter 计算，但不映射完整协议快照。
- */
+/** V4 冷恢复 usage 的窄读取：复用 legacy snapshot 的 meter 计算，但不映射完整协议快照。 */
 export async function readSessionContextUsage(
   context: LCodeProtocolAgentServerContext,
   sessionId: string,
@@ -2103,9 +2103,7 @@ export async function readSessionContextUsage(
     getPersistedSession(context, sessionId),
     record.eventStore.getEvents(sessionId as SessionId),
   ]);
-  // 保持 legacy buildSessionSnapshot 的取数顺序：先固定持久事实，再读取 runtime
-  // projection。运行中首订阅若恰逢 ModelComplete/rewind，不能因窄读把 projection
-  // 提前到并行阶段而制造新的跨水位组合。
+  // 先固定持久事实，再读取 runtime projection，避免运行中首订阅跨水位组合。
   const projection = await record.app.runtime.getProjection();
   const messages = projectActiveSessionMessages(
     resolvedPersistedMessages,
@@ -2990,8 +2988,13 @@ export async function generateWorkspaceText(
   const params = parseParams(lcodeWorkspaceGenerateTextParamsSchema, rawParams);
   abortSignal?.throwIfAborted();
   const active = params.composerPrediction
-    ? await resolveComposerPredictionSession(context, params, (sessionId, workspace) =>
-        activateSessionForResume(context, { sessionId, workspace }).then(() => undefined), abortSignal)
+    ? await resolveComposerPredictionSession(
+        context,
+        params,
+        (sessionId, workspace) =>
+          activateSessionForResume(context, { sessionId, workspace }).then(() => undefined),
+        abortSignal,
+      )
     : Array.from(context.sessions.values()).find(
         (record) => record.workspace.workspaceKey === params.workspace.workspaceKey,
       );
@@ -3702,7 +3705,11 @@ interface SnapshotWithDiagnostics {
   phaseDurationsMs: SnapshotPhaseDurationsMs;
 }
 
-type SnapshotReadOptions = { messageLimit?: number; modelAvailability?: "all" | "current" };
+type SnapshotReadOptions = {
+  messageLimit?: number;
+  modelAvailability?: "all" | "current";
+  projectionProfile?: LCodeSessionReadProjectionProfile;
+};
 
 async function snapshot(
   context: LCodeProtocolAgentServerContext,
@@ -3742,6 +3749,7 @@ async function snapshotWithDiagnostics(
       phaseDurationsMs[phase] = Date.now() - phaseStartedAt;
     }
   };
+  const isTaskIndexProfile = options.projectionProfile === "task-index";
   const [
     eventSeq,
     persistedMessages,
@@ -3763,13 +3771,19 @@ async function snapshotWithDiagnostics(
       : knownSession,
     measureSnapshotPhase("rewindEvents", () => readSessionRewindEvents(record)),
     measureSnapshotPhase("target", () => readSnapshotTarget(context, record)),
-    measureSnapshotPhase("todos", () => readSnapshotTodos(context, record)),
-    measureSnapshotPhase("goalVerificationEvents", () =>
-      readSessionTargetCompletionVerificationEvents(context, record),
-    ),
-    measureSnapshotPhase("contextUsageBreakdownEvents", () =>
-      readSessionContextUsageBreakdownEvents(record),
-    ),
+    isTaskIndexProfile
+      ? []
+      : measureSnapshotPhase("todos", () => readSnapshotTodos(context, record)),
+    isTaskIndexProfile
+      ? []
+      : measureSnapshotPhase("goalVerificationEvents", () =>
+          readSessionTargetCompletionVerificationEvents(context, record),
+        ),
+    isTaskIndexProfile
+      ? []
+      : measureSnapshotPhase("contextUsageBreakdownEvents", () =>
+          readSessionContextUsageBreakdownEvents(record),
+        ),
   ]);
   const messages = projectActiveSessionMessages(persistedMessages, session, rewindEvents);
   const buildStartedAt = Date.now();
@@ -3788,6 +3802,7 @@ async function snapshotWithDiagnostics(
     },
     persistedContextUsageBreakdownEvents,
     persistedGoalVerificationEvents,
+    projectionProfile: options.projectionProfile,
     session,
     slashCommandOptions: {
       // session snapshot 的 `/` 目录与 workspace presentation 必须给出同一份灰度结论。
@@ -3854,122 +3869,6 @@ async function readSnapshotTodos(
     });
     return [];
   }
-}
-
-async function readSessionTargetCompletionVerificationEvents(
-  context: LCodeProtocolAgentServerContext,
-  record: LCodeProtocolSessionRecord,
-): Promise<SessionEvent[]> {
-  const sessionStore = context.deps.sessionStore;
-  if (!sessionStore?.sessionEntries) {
-    return [];
-  }
-  try {
-    const entries = await sessionStore.sessionEntries({
-      sessionID: record.app.sessionId as SessionId,
-      type: SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
-    });
-    return entries
-      .map((entry, index) =>
-        sessionEntryToTargetCompletionVerificationEvent(entry, record.app.sessionId, index),
-      )
-      .filter((event): event is SessionEvent => event !== null);
-  } catch (error) {
-    // goal verifier timeline 是 UI 轮次的持久事实；读取失败时不能影响
-    // session 主体恢复，但必须留下日志，否则冷启动后分组丢失很难排查。
-    context.logger?.warn("Failed to read persisted goal verification entries", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-      event: "lcode_protocol.snapshot.goal_verification_entries_read_failed",
-      sessionId: record.app.sessionId,
-    });
-    return [];
-  }
-}
-
-function sessionEntryToTargetCompletionVerificationEvent(
-  entry: {
-    id: string;
-    sessionID: SessionId;
-    time: { created: number; updated: number };
-    data: unknown;
-  },
-  fallbackSessionId: string,
-  index: number,
-): SessionEvent | null {
-  const data = asRecord(entry.data);
-  const payload = readTargetCompletionVerificationPayload(data.payload);
-  if (!payload) {
-    return null;
-  }
-  const eventId = stringValue(data.eventId) ?? entry.id;
-  const traceId = stringValue(data.traceId) ?? "trace_restored_goal_verification";
-  const turnId = stringValue(data.turnId);
-  return {
-    id: eventId as EventId,
-    payload,
-    sequenceNumber: numberValue(data.sequenceNumber) ?? index + 1,
-    sessionId: (entry.sessionID ?? fallbackSessionId) as SessionId,
-    timestamp: new Date(entry.time.updated || entry.time.created),
-    traceId: traceId as TraceId,
-    ...(turnId ? { turnId: turnId as TurnId } : {}),
-    type: SessionEventType.TargetCompletionVerification,
-  };
-}
-
-function readTargetCompletionVerificationPayload(
-  value: unknown,
-): TargetCompletionVerificationPayload | null {
-  const record = asRecord(value);
-  const targetId = stringValue(record.targetId);
-  const verificationId = stringValue(record.verificationId);
-  const status = stringValue(record.status);
-  if (!targetId || !verificationId || !isTargetCompletionVerificationStatus(status)) {
-    return null;
-  }
-  const verification = asGoalCompletionVerification(record.verification);
-  const goalIteration = numberValue(record.goalIteration);
-  const anchorAssistantMessageId = stringValue(record.anchorAssistantMessageId);
-  const anchorTurnId = stringValue(record.anchorTurnId);
-  return {
-    targetId,
-    verificationId,
-    status,
-    ...(verification ? { verification } : {}),
-    ...(goalIteration ? { goalIteration } : {}),
-    ...(anchorAssistantMessageId
-      ? { anchorAssistantMessageId: anchorAssistantMessageId as MessageId }
-      : {}),
-    ...(anchorTurnId ? { anchorTurnId: anchorTurnId as TurnId } : {}),
-  };
-}
-
-function isTargetCompletionVerificationStatus(
-  status: string | undefined,
-): status is TargetCompletionVerificationPayload["status"] {
-  return (
-    status === "started" ||
-    status === "completed" ||
-    status === "failed_closed" ||
-    status === "cancelled"
-  );
-}
-
-function asGoalCompletionVerification(
-  value: unknown,
-): TargetCompletionVerificationPayload["verification"] | undefined {
-  const record = asRecord(value);
-  if (typeof record.passed !== "boolean") {
-    return undefined;
-  }
-  const reason = stringValue(record.reason);
-  if (!reason) {
-    return undefined;
-  }
-  return {
-    nextAction: stringValue(record.nextAction),
-    passed: record.passed,
-    reason,
-  };
 }
 
 function limitMessages<T>(messages: T[], limit?: number): T[] {

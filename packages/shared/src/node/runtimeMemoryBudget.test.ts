@@ -79,7 +79,7 @@ test("observed growth reservations shrink and recover with actual headroom witho
   assert.equal(ample.decision?.pendingBytes, 192 * MIB);
   assert.equal(ample.decision?.reservedBytes, 292 * MIB);
   ample.release();
-  availableBytes = 1800 * MIB;
+  availableBytes = 1288 * MIB;
   const tight = await budget.acquire("agent");
   assert.equal(tight.heapMb, 256);
   assert.equal(tight.decision?.agentGrowthReserveBytes, 164 * MIB);
@@ -105,7 +105,7 @@ test("larger search heaps cannot bypass real pressure or retain released reserva
     availableBytes,
   }));
   const first = await budget.acquire("search-worker");
-  availableBytes = 2000 * MIB;
+  availableBytes = 1400 * MIB;
   await assert.rejects(budget.acquire("search-worker"), RuntimeMemoryBudgetError);
   first.release();
   first.release();
@@ -190,7 +190,7 @@ test("unsampled parallel startups stay bounded and admission recovers after rele
   );
   const leases = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
   assert.ok(leases.length >= 6 && leases.length < 24);
-  assert.ok(leases.reduce((sum, lease) => sum + lease.reservationBytes!, 0) <= 7168 * MIB);
+  assert.ok(leases.reduce((sum, lease) => sum + lease.reservationBytes!, 0) <= (8192 - 512) * MIB);
   for (const result of results) {
     if (result.status === "rejected") {
       assert.ok(result.reason instanceof RuntimeMemoryBudgetError);
@@ -206,7 +206,7 @@ test("unsampled parallel startups stay bounded and admission recovers after rele
 });
 
 test("real RSS growth and system pressure still refuse new agents and release restores admission", async () => {
-  let availableBytes = 4096 * MIB;
+  let availableBytes = 3800 * MIB;
   const budget = createRuntimeMemoryBudget(async () => ({
     limitBytes: 16384 * MIB,
     availableBytes,
@@ -217,7 +217,7 @@ test("real RSS growth and system pressure still refuse new agents and release re
   await assert.rejects(budget.acquire("agent"), (error: unknown) => {
     assert.ok(error instanceof RuntimeMemoryBudgetError);
     assert.equal(error.reason, "system-pressure");
-    assert.equal(error.decision?.availableBytes, 1096 * MIB);
+    assert.equal(error.decision?.availableBytes, 800 * MIB);
     return true;
   });
   lease.release();
@@ -384,4 +384,22 @@ test("formatRuntimeMemoryBudgetDiagnostics summarizes reason and MiB counters wi
     formatRuntimeMemoryBudgetDiagnostics(errWithDecision),
     "reason=system-pressure availMiB=512 limitMiB=8192 capMiB=0 reservedMiB=384 pendingMiB=128 reqHeapMiB=192",
   );
+});
+
+test("20 GiB and 32 GiB desktop hosts cap system headroom at 512 MiB and admit degraded agents under 1.1-1.6 GiB free RAM", async () => {
+  for (const [limitGiB, freeMiB, expectedHeap] of [
+    [20, 1558, 512],
+    [20, 1100, 256],
+    [32, 1600, 512],
+    [32, 1050, 256],
+  ] as const) {
+    const budget = createRuntimeMemoryBudget(async () => ({
+      limitBytes: limitGiB * 1024 * MIB,
+      availableBytes: freeMiB * MIB,
+    }));
+    const lease = await budget.acquire("agent");
+    assert.equal(lease.decision?.headroomBytes, 512 * MIB);
+    assert.equal(lease.heapMb, expectedHeap);
+    lease.release();
+  }
 });

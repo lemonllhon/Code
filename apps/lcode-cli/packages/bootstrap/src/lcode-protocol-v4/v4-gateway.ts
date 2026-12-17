@@ -279,6 +279,10 @@ export class ConversationV4Gateway {
     return lifecycle.disposeSession(this.state, sessionId);
   }
 
+  rollbackFailedSessionResume(sessionId: string) {
+    return lifecycle.rollbackFailedSessionResume(this.state, sessionId);
+  }
+
   /** 文件命令落下同一持久事实后刷新原投影；不激活观察态 child。 */
   refreshPersistedSessionView(sessionId: string) {
     return hydratePublisher(this.state, sessionId, undefined, true);

@@ -168,3 +168,63 @@ test("relocation namespace junctions never route writes outside the project", as
   );
   assert.equal(await readFile(join(outside, "sentinel"), "utf8"), "unchanged");
 });
+
+test("relocated profile dataBaseDir self-heals same-project memory and still rejects cross-project adoption", async (t) => {
+  const base = await mkdtemp(join(await realpath(tmpdir()), "lcode-memory-profile-relocation-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const scope = "demo-app-1111111111111111";
+  const oldProjectDir = join(base, "old-data", ".lcode", "cli", "memories", "projects", scope);
+  const newProjectDir = join(base, "new-data", ".lcode", "cli", "memories", "projects", scope);
+  const oldRoot = join(oldProjectDir, "memory");
+  const newRoot = join(newProjectDir, "memory");
+  const oldState = join(oldProjectDir, "memory-state");
+
+  const sourceAdapter = new NodeFileSystemAdapter();
+  await sourceAdapter.projectMemory!.registerRoot(oldRoot);
+  await sourceAdapter.writeTextFile({
+    path: join(oldRoot, "fact.md"),
+    content: "migrated profile memory",
+    expectedMissing: true,
+  });
+  await seedPrepared({
+    rootDir: oldRoot,
+    stateDir: oldState,
+    id: "pending-old-profile-tx",
+    fileName: "stale.md",
+    before: null,
+    after: "must not replay across dataBaseDir",
+  });
+  await cp(oldProjectDir, newProjectDir, { recursive: true });
+
+  const migratedAdapter = new NodeFileSystemAdapter();
+  await migratedAdapter.projectMemory!.registerRoot(newRoot);
+  assert.equal(await readFile(join(newRoot, "fact.md"), "utf8"), "migrated profile memory");
+  await assert.rejects(readFile(join(newRoot, "stale.md")), { code: "ENOENT" });
+  const prepared = await prepareMemoryRoot(newRoot);
+  assert.ok(prepared.stateDir.includes(join("memory-state", "relocated")));
+  await migratedAdapter.writeTextFile({
+    path: join(newRoot, "after-migration.md"),
+    content: "fresh write after dataBaseDir change",
+    expectedMissing: true,
+  });
+  assert.equal(
+    await readFile(join(newRoot, "after-migration.md"), "utf8"),
+    "fresh write after dataBaseDir change",
+  );
+
+  // 不同项目的 profile 目录互拷仍必须拒绝接管旧 owner.json
+  const foreignProjectDir = join(
+    base,
+    "new-data",
+    ".lcode",
+    "cli",
+    "memories",
+    "projects",
+    "other-app-2222222222222222",
+  );
+  await cp(oldProjectDir, foreignProjectDir, { recursive: true });
+  await assert.rejects(
+    new NodeFileSystemAdapter().projectMemory!.registerRoot(join(foreignProjectDir, "memory")),
+    hasCode("invalid_path"),
+  );
+});

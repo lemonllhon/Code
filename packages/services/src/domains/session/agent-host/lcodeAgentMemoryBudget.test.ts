@@ -472,3 +472,87 @@ test(
     assert.deepEqual(lifecycle, ["available"]);
   },
 );
+
+test(
+  "primary chat startup reclaims idle auxiliary process on memory budget pressure while protecting in-flight auxiliary RPCs",
+  { timeout: 20_000 },
+  async (t) => {
+    const mib = 1024 * 1024;
+    let availableBytes = 1050 * mib;
+    const budget = createRuntimeMemoryBudget(async () => ({
+      limitBytes: 20 * 1024 * mib,
+      availableBytes,
+    }));
+    t.mock.method(
+      runtimeMemoryBudget,
+      "acquire",
+      async (...[role, options]: Parameters<typeof runtimeMemoryBudget.acquire>) => {
+        const lease = await budget.acquire(role, options);
+        availableBytes -= 450 * mib;
+        let released = false;
+        return {
+          ...lease,
+          release() {
+            if (released) return;
+            released = true;
+            availableBytes += 450 * mib;
+            lease.release();
+          },
+        };
+      },
+    );
+
+    const responderScript = `
+      const lines = require('node:readline').createInterface({ input: process.stdin });
+      lines.on('line', line => {
+        const req = JSON.parse(line);
+        if (req.method === 'runtime/capabilities' && req.params?.hold) {
+          setTimeout(() => {
+            process.stdout.write(JSON.stringify({ id: req.id, result: { pid: process.pid } }) + '\\n');
+          }, 250);
+          return;
+        }
+        if (req.method) {
+          process.stdout.write(JSON.stringify({ id: req.id, result: { pid: process.pid } }) + '\\n');
+        }
+      });
+      lines.on('close', () => process.exit(0));
+    `;
+
+    const pluginManager = new LCodeAgentProcessManager({
+      lane: "plugin",
+      idleTimeoutMs: 90_000,
+      commandResolver: () => ({ command: process.execPath, args: ["-e", responderScript] }),
+    });
+    const chatManager = new LCodeAgentProcessManager({
+      commandResolver: () => ({ command: process.execPath, args: ["-e", responderScript] }),
+      reclaimMemoryUnderPressure: async () => (await pluginManager.reclaimIdleImmediate()) > 0,
+    });
+    t.after(async () => {
+      await chatManager.disposeAllAndWait();
+      await pluginManager.disposeAllAndWait();
+    });
+
+    const pluginWorkspace = { workspacePath: process.cwd(), workspaceIdentity: "plugin-aux" };
+    const pluginClient = await pluginManager.getClient(pluginWorkspace);
+
+    // 1. 插件辅助进程有在飞 RPC 时受保护，不能被抢占杀掉
+    const inflight = pluginClient.request<{ pid: number }>("runtime/capabilities", { hold: true });
+    await assert.rejects(
+      chatManager.getClient({ workspacePath: process.cwd(), workspaceIdentity: "chat-blocked" }),
+      /memory budget/i,
+    );
+    assert.equal(pluginClient.isDisposed, false);
+    await inflight;
+
+    // 2. 插件辅助进程空闲后，主聊天启动在首次预算不足时自动回收它并成功拿到连接
+    const chatClient = await chatManager.getClient({
+      workspacePath: process.cwd(),
+      workspaceIdentity: "chat-admitted",
+    });
+    assert.equal(pluginClient.isDisposed, true);
+    assert.equal(pluginManager.getResourceCounts().live, 0);
+    const pong = await chatClient.request<{ pid: number }>("runtime/capabilities", {});
+    assert.equal(typeof pong.pid, "number");
+  },
+);

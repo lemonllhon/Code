@@ -349,14 +349,17 @@ import {
 import type { PipSessionEvent } from "@lcode/lcode-cua/pip-session";
 import { registerMemoryDiagnosticsProvider } from "#src/foundation/lifecycle/memoryDiagnostics.js";
 import { createPendingInteractionCleanup } from "./pendingInteractionCleanup.js";
+import {
+  createAgentServiceMemoryReclaimer,
+  requestSessionReadWithProjectionCompat,
+} from "./lcodeAgentMemoryReclaim.js";
 
 const logger = createServiceLogger("lcode-agent-service");
 const cuaOperationLogger = createServiceLogger("cua-operation-turn");
 const PLUGIN_MANAGEMENT_WORKSPACE_DIR_NAME = "plugin-workspace";
-// 状态探测完成后释放闲置的 MCP 子进程；只作用于控制面，不回收会话进程。
-const MCP_STATUS_LANE_IDLE_TIMEOUT_MS = 5 * 60_000;
-// 插件管理控制面在多次打开设置页之间保留 15 分钟热态，避免每次 listPlugins/getPluginsOverview 重复付出 ~1s 冷启动。
-const PLUGIN_LANE_IDLE_TIMEOUT_MS = 15 * 60_000;
+// 状态探测完成后及时释放闲置的 MCP / 插件控制面子进程（默认 90 秒），避免长期驻留 ~220MiB 辅助进程占用主会话预算。
+const MCP_STATUS_LANE_IDLE_TIMEOUT_MS = 90_000;
+const PLUGIN_LANE_IDLE_TIMEOUT_MS = 90_000;
 // 官方 Claude marketplace 首次接入需要 clone/copy GitHub 仓库，30s 默认协议超时会杀掉健康 agent。
 // 插件市场管理属于低频网络 I/O 操作，单独放宽超时，不影响普通会话消息的实时失败边界。
 const PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS = 5 * 60_000;
@@ -1024,9 +1027,17 @@ export function createLCodeAgentService(
       await runtimeClients.get(client)?.disposeAfterProcessExit();
     }
   };
+  const reclaimMemoryUnderPressure = createAgentServiceMemoryReclaimer({
+    injectedReclaimer: options?.reclaimMemoryUnderPressure,
+    getProcessManager: () => processManager,
+    getPluginProcessManager: () => pluginProcessManager,
+    getMcpStatusProcessManager: () => mcpStatusProcessManager,
+    cancelWaitingWorkspaceStartup: (workspaceKey) => cancelWaitingWorkspaceStartup(workspaceKey),
+  });
   const processManager = new LCodeAgentProcessManager({
     ...options,
     waitForSpawnAdmission,
+    reclaimMemoryUnderPressure,
     onProcessCleanupCompleted: settleWorktreeClient,
   });
   // Windows indicator 与 macOS producer lifecycle client 共用已校验、去重的 sideband facts。
@@ -1060,6 +1071,7 @@ export function createLCodeAgentService(
     // 插件管理 RPC 在写入完成后才返回；反向 Host 请求也由 manager 的空闲资格保护。
     idleTimeoutMs: options?.pluginIdleTimeoutMs ?? PLUGIN_LANE_IDLE_TIMEOUT_MS,
     waitForSpawnAdmission,
+    reclaimMemoryUnderPressure,
     onProcessCleanupCompleted: settleWorktreeClient,
   });
   // 合并时误删了独立进程：mcp/list 的慢握手会堵住串行 stdio 队列，连带卡住插件卸载。
@@ -1071,6 +1083,7 @@ export function createLCodeAgentService(
     requestTimeoutMs: options?.requestTimeoutMs,
     resolveSpawnEnv: options?.resolveSpawnEnv,
     waitForSpawnAdmission,
+    reclaimMemoryUnderPressure,
     lane: "mcp-status",
     // 控制面也可能收到资源反向请求；各泳道必须在同一真实退出边界结算自己的精确 lease。
     onProcessCleanupCompleted: settleWorktreeClient,
@@ -3915,16 +3928,11 @@ export function createLCodeAgentService(
           workspace: params,
         });
       }
-      const snapshot = await client.request(
-        lcodeProtocolMethods.sessionRead,
-        {
-          sessionId: params.sessionId,
-          deliveryKind: params.deliveryKind,
-          messageLimit: params.messageLimit,
-          afterSeq: params.afterSeq,
-        },
-        lcodeSessionStateSnapshotSchema,
-      );
+      const snapshot = await requestSessionReadWithProjectionCompat({
+        client,
+        params,
+        getUnrecognizedTopLevelKeys,
+      });
       rememberSessionTrace(params, snapshot);
       return snapshot;
     },

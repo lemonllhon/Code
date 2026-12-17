@@ -50,7 +50,11 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       loadPersistedEvents: async () => ({ events: [event(1)], synthesized: true }),
       resumePersistedSession: async () => {
         attempts++;
-        if (!available) return { status: "observed", worktreeRecoveryRequired: "The member checkout is missing." };
+        if (!available)
+          return {
+            status: "observed",
+            worktreeRecoveryRequired: "The member checkout is missing.",
+          };
         active = true;
         return { status: "resumed" };
       },
@@ -62,7 +66,13 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     const { snapshot } = reply.initialFrame.payload;
     assert.equal(snapshot.worktreeRecoveryRequired, "The member checkout is missing.");
     assert.equal(snapshot.meta.title, "Title 1");
-    await assert.rejects(gateway.subscribe({ ...params, workspace: { workspacePath: "/other", workspaceKey: "/other" } }), /workspaceMismatch/);
+    await assert.rejects(
+      gateway.subscribe({
+        ...params,
+        workspace: { workspacePath: "/other", workspaceKey: "/other" },
+      }),
+      /workspaceMismatch/,
+    );
     const blocked = await gateway.handleCommand({
       commandId: "blocked",
       clientId: "fixture",
@@ -75,7 +85,11 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     available = true;
     await gateway.subscribe({ ...params, connectionId: "passive" });
     assert.equal(attempts, 1);
-    const restored = await gateway.subscribe({ ...params, connectionId: "retry", retryWorkflowExecution: true });
+    const restored = await gateway.subscribe({
+      ...params,
+      connectionId: "retry",
+      retryWorkflowExecution: true,
+    });
     assert.equal(restored.initialFrame?.payload.kind, "snapshot");
     assert.equal(restored.initialFrame.payload.snapshot.worktreeRecoveryRequired, undefined);
     assert.equal(attempts, 2);
@@ -211,6 +225,7 @@ test("gateway preserves all public method arities at its original entrypoint", (
     getTurnIdForRow: 2,
     getTurnRewindAnchor: 2,
     disposeSession: 1,
+    rollbackFailedSessionResume: 1,
     refreshPersistedSessionView: 1,
     ensureSessionActivated: 2,
     deactivateSession: 1,

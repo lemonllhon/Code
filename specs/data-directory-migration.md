@@ -143,3 +143,31 @@ macOS、Linux，原生文件操作以实际执行环境为准。
 - `pnpm typecheck`、`pnpm lint`、改动文件格式检查通过；架构检查 0 violations / 0 baseline / 0 new。
 - 修改仅属于 services，保留原公开入口与 SettingService 的单一提交路径；无 schema、协议和 UI 改动。
   本机 Windows 实测；macOS/Linux 未做原生实机验证。迁移仍是保存时快照，不持续同步保存后的写入。
+
+## 2026-12-17：Project Memory Profile 布局搬迁自愈与已安装插件根路径重定基
+
+### 已确认根因
+
+1. **Project Memory 默认 `profile` 布局在 `dataBaseDir` 变更后拒绝初始化**：
+   - 默认 `profile` 存储将项目记忆写在 `<dataBaseDir>/.lcode/cli/memories/projects/<slug>-<16hex>/memory`，并由兄弟控制目录 `memory-state/owner.json` 记录首次创建时的绝对 `rootDir`。
+   - `copyDataDirectory` 原样复制 `memory` 与 `memory-state/owner.json`，但 `apps/lcode-cli/packages/adapters/src/fs/project-memory-relocation.ts` 的 `workspaceLayout` 此前只识别工作区本地 `/.lcode/memory` 与旧式 `/.lcode/memories/<16hex>/memory`，未识别现行 `/.lcode/cli/memories/projects/<slug>-<16hex>/memory`。
+   - 结果是迁移 `dataBaseDir` 后，同一项目下的**旧会话冷恢复**与**新建会话首轮上下文初始化**均因 `owner.json` 指向旧 `dataBaseDir` 抛出 `Project Memory sidecar belongs to a different registered root`（`invalid_path`），并把已完成迁移的历史用户卡死在不可用状态。
+2. **已安装插件 `installed_plugins.json` 保留旧 `dataBaseDir` 绝对 `installPath`**：
+   - `<dataBaseDir>/.lcode/cli/plugins/installed_plugins.json` 持久化了安装时的绝对 `installPath`。`dataBaseDir` 迁移后，CLI 插件加载/卸载与 Host 扩展/子智能体扫描仍直接读取旧根路径：旧目录被清理后插件与角色失效；卸载时若直接 `rm(removed.installPath)` 还会误删当前 `storageRoot` 之外的旧备份副本。
+
+### 产品规则、状态所有者与安全边界
+
+- **Project Memory 搬迁状态空间选择**（唯一所有者：`apps/lcode-cli/packages/adapters/src/fs/project-memory-relocation.ts`）：
+  - `workspaceLayout` 同步识别现行 `profile` 布局 `/\/\.lcode\/cli\/memories\/projects\/([^/\0]+-[a-f0-9]{16})\/memory$/u`，返回带布局前缀与项目范围标识的槽位键（`profile:<slug>-<16hex>`）。
+  - **严格同项目同布局搬迁**：仅当 `owner.json` 记录的旧 `rootDir` 与当前 `input.rootDir` 同属 `profile` 布局且 `<slug>-<16hex>` 完全一致（即同一项目身份随 `dataBaseDir` 整体迁移）时，才在 `memory-state/relocated/<sha256_32>` 下分配干净的新状态目录，保留全部 `memory/*.md` 正文，且绝不跨根回放旧 `dataBaseDir` 未提交的 `journal`、`reviews` 或 `writer.lock`。
+  - **跨布局/跨项目隔离不变量不变**：将工作区 `.lcode/memory` 复制到 `profile` 目录、将 `profile` 项目 A 复制到项目 B、或复制到任意非标准路径，布局键均不匹配，继续以 `invalid_path` 拒绝接管外部恢复状态。
+  - **历史已迁移用户零干预自愈**：已经变更过 `dataBaseDir` 且磁盘上存在旧 `owner.json` 的目录，在升级后首次初始化 `MemoryStore` 时自动落入 `relocated/<hash>` 恢复正常，无需重新迁移或手工删文件。
+- **已安装插件 `installPath` 重定基与卸载越界防护**（所有者：`apps/lcode-cli/packages/adapters/src/plugins/marketplace-installed-storage.ts`、`marketplace-install.ts`、`packages/services/src/domains/extensions/plugins/installedPluginRoots.ts`、`packages/services/src/domains/extensions/subagents/subagentsService.ts`）：
+  - 读取 `installed_plugins.json` 时，若记录的 `installPath` 不在当前 `pluginStorageRoot` 内，但包含规范的 `/.lcode/cli/plugins/<rel>` 相对后缀（无 `.` / `..` 逃逸段）且 `<pluginStorageRoot>/<rel>` 在新根下真实存在，则自动重定基到 `<pluginStorageRoot>/<rel>`。
+  - `uninstallMarketplacePlugin` 清理缓存目录前，仅允许删除位于当前 `storageRoot` 边界内的目标目录，绝不跨根删除旧 `dataBaseDir` 外部路径。
+
+### 验收场景
+
+1. `dataBaseDir` 从目录 A 迁移到目录 B 后（含已提前完成复制的历史现场）：同一项目的 `MemoryStore.initialize()` 成功分配 `memory-state/relocated/<hash>`，可读出原记忆并在新根正常写入；旧根 `journal` 中的 `prepared` 事务不在新根重放。
+2. 不同 `<slug>-<16hex>` 的 `profile` 目录互拷、或工作区 `.lcode/memory` 拷入 `profile` 目录：仍被拒绝并报 `invalid_path`。
+3. `installed_plugins.json` 携带旧 `dataBaseDir` 的 `installPath` 且新根下对应 `cache/...` 已随迁移复制：CLI `loadInstalledPluginsSync` / `resolveInstalledPluginRoot`、Host `readInstalledPluginRoots` 与 `subagentsService` 均命中新根路径；卸载仅删除新根内缓存，不触碰旧根目录。

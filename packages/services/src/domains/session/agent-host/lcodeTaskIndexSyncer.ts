@@ -514,12 +514,10 @@ export function createLCodeTaskIndexSyncer(
     },
   ): Promise<void> {
     try {
-      // task-index 是被动观察者，只能读取现有 runtime。调用 resumeSession
-      // 会在用户下一轮 prompt 已被 Core 接受后重新 materialize/resume 同一 session，
-      // 形成第二个生命周期 writer；readSession(existing-only) 保留完整 snapshot
-      // 的索引能力，同时不会拉起或修改 runtime。
+      // task-index 是被动观察者（existing-only），且显式使用 task-index 轻量投影档位跳过工具大输出、推理块与图片磁盘读取，消除 utility_host 数百 MiB V8 堆尖峰。
       const snapshot = await agentService.readSession({
         ...target,
+        projectionProfile: "task-index",
         runtimePolicy: "existing-only",
       });
       // 回源收敛是状态/正文同步，不涉及 pin/archive/unread 归属（task_status_changed）。

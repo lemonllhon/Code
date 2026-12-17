@@ -113,6 +113,44 @@ export function disposeSession(gateway: SessionRuntimeCleanupState, sessionId: s
 }
 
 /**
+ * 冷恢复失败回滚：
+ * 原因：Read-First 冷订阅已注册 deferredActivations 与只读 publisher，Host 也已登记订阅路由；
+ * 若后台预热或按需激活失败时调用 disposeSession，会误向 sessions-index 推送 session.removed，
+ * 并一并删除 deferredActivations 与订阅流，导致后续 sendText 绕过冷激活直接落入 CommandInbox 报 proto.sessionNotFound。
+ * 修复依据：当会话已持有延迟激活标记、已水合只读投影或活跃订阅者时，完整保留只读投影、订阅与 deferredActivations，
+ * 仅清理本次失败尝试遗留的未提交 raw 事件缓冲与等待器；无既有冷投影时也仅静默清理运行态（不通知列表移除）。
+ */
+export function rollbackFailedSessionResume(
+  gateway: SessionRuntimeCleanupState,
+  sessionId: string,
+): void {
+  const hasColdProjection =
+    gateway.deferredActivations.has(sessionId) ||
+    gateway.hydratedSessions.has(sessionId) ||
+    (gateway.publishers.get(sessionId)?.hasSubscribers() ?? false);
+  if (hasColdProjection) {
+    rejectProjectionEventWaiters(
+      gateway,
+      sessionId,
+      new ProjectionEventCommitWaitError(
+        "fault.projectionEventCommit.disposed",
+        `conversation session resume failed while waiting for projection event commit: ${sessionId}`,
+      ),
+    );
+    const rawSequenceState = gateway.rawSequenceStates.get(sessionId);
+    if (rawSequenceState) {
+      rawSequenceState.pendingByRawSeq.clear();
+      rawSequenceState.recentRawEventsById.clear();
+    }
+    return;
+  }
+  cleanupSessionRuntime(gateway, sessionId, {
+    clearCommandInbox: false,
+    notifyIndexRemoved: false,
+  });
+}
+
+/**
  * Resident 容量去激活：与 disposeSession 相同的内存运行态清理，但**不**从 sessions-index
  * 移除会话（不发 session.removed）——去激活是纯内存优化，侧边栏列表项必须原样
  * 保留，再次订阅经冷恢复透明重建。

@@ -45,6 +45,8 @@ export {
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
   runtimeMemoryHeadroom,
   type RuntimeMemoryDecision,
+  type RuntimeMemoryLease,
+  type RuntimeMemoryRole,
 } from "./node/runtimeMemoryBudget.js";
 export { createBoundedWorker, type BoundedWorkerOptions } from "./node/boundedWorker.js";
 export {

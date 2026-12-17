@@ -209,3 +209,79 @@ Desktop continuous 和 mobile replayable 继续复用同一运行时及原结果
 - `node-repl-host` 回归验证：`worker.terminate()` 拒绝时 `memoryLease.release()` 仍被精确调用一次，后续请求不再误报预算耗尽。
 - `runtimeMemoryBudget` 回归验证：`formatRuntimeMemoryBudgetDiagnostics` 输出稳定 `reason` 与数值指标，不破坏既有 `RuntimeMemoryBudgetError` 断言。
 - `adapter-calls` 回归验证：MCP 返回 `isError: true` 且含文本错误内容时，warn 日志仅包含固定类别，不泄漏混在错误正文里的凭据或用户内容；无有效文本时省略摘要。原工具结果保持不变。
+
+## 2026-12-17：桌面内存预算校准、按需空闲抢占、宿主长会话峰值治理与冷恢复失败隔离
+
+### 已确认现场证据与根因
+
+基于 Windows 11 桌面诊断日志包（20 GiB 物理内存，LCode `6.6.20`）与源码逐行核对，确认以下四条相互放大的故障链路：
+
+1. **大内存桌面主机的系统余量（`headroom`）随总内存线性膨胀至 1.27–2 GiB，导致首个 Agent 也被误拒**：
+   - `runtimeMemoryHeadroom(limitBytes)` 对 `> 2 GiB` 主机按 `clamp(limitBytes / 16, 256 MiB, 2048 MiB)` 预留：20 GiB 主机固定扣除 `1,270 MiB`（32 GiB 主机扣除 `2,048 MiB`），叠加最小 256 MiB 档位的完整预留 `448 MiB` 后，20 GiB 主机即使**零存活 Agent**也必须拥有 `>= 1,718 MiB` 空闲物理内存（32 GiB 需 `>= 2,496 MiB`）才能启动首个会话，而 4 GiB 主机仅需 `704 MiB`。Windows 下 `os.freemem()` / `availableMemory()` 不计入 Standby 文件缓存，日常 `1.0–1.6 GiB` 空闲物理内存频繁触发 `RUNTIME_MEMORY_BUDGET_EXCEEDED`。
+2. **闲置辅助进程长期驻留且缺少按需抢占，阻塞主会话启动并触发重试放大**：
+   - `plugin` 与 `mcp-status` 控制面辅助进程空闲保留期长达 15 分钟 / 5 分钟（单进程约 `210–225 MiB` RSS）；主聊天 `primary` 泳道在预算不足时不会先行回收已结清请求的闲置辅助进程或无租约空闲工作区，直接向用户报错。
+   - 设置页 `pluginManagementStoreLoading` 在 `Promise.all([listPlugins, getPluginsOverview])` 因 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 失败后，立刻在 `catch` 分支二次调用 `listPlugins`，17 ms 内制造重复预算拒绝。
+3. **长会话每轮结束回源 `session/read` 全量传输工具输出与内联图片，造成 `utility_host` 726 MiB 堆尖峰**：
+   - `lcodeTaskIndexSyncer` 在每轮终态 `resyncTaskIndexRowFromAgent` 调用无裁剪的 `agentService.readSession({ runtimePolicy: "existing-only" })`。对上千条消息的长会话，CLI 读取全部工具输入输出、推理块、斜杠命令目录，并将历史图片附件从磁盘读出编码为最高 20 MiB/张的 Base64 Data URL，生成数十至上百 MiB JSON；`LCodeStdioTransport.drainStdoutFrames` 又在循环内逐帧执行 `this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1)` 产生二次方字符串复制，`utility_host` 单次 `JSON.parse` + Zod 校验把 V8 `heapUsed` 从 `~43 MiB` 推高至 `725.9 MiB`（RSS `838.1 MiB`），而 `task-index` 最终仅提取可见 `text` 文本与 640 字摘要，其余全部丢弃。
+4. **Read-First 冷订阅后台预热失败误调 `disposeSession`，抹除 `deferredActivations` 导致后续发送必报 `proto.sessionNotFound`**：
+   - `desktop-continuous` 冷打开历史会话时先注册 `deferredActivations` 与只读 `publisher`，Host 记录 `v4SubscriptionRoutes`；200 ms 后 `scheduleDeferredPrewarm` 后台执行 `activateSessionForResume`。
+   - 一旦 `materializeSessionForResume` 抛错（例如迁移后的 Project Memory 校验失败），`catch` 分支调用 `context.v4Gateway?.disposeSession(params.sessionId)`，不仅误向 `sessions-index` 发送 `session.removed`，还把 `deferredActivations`、`publishers` 与 `flushStates` 一并清空；但 Host 侧 `v4SubscriptionRoutes` 仍认为订阅存活，后续 `sendText` 不附带 `activationWorkspace`，CLI `handleCommand` 因 `deferredActivations` 已被删光而跳过冷激活，直接落入 `CommandInbox` 返回 `proto.sessionNotFound`。
+
+### 产品规则、状态所有者与事件时序
+
+1. **系统余量上限收敛（所有者：`packages/shared/src/node/runtimeMemoryBudget.ts`）**：
+   - `<= 2 GiB` 受限主机/容器保持 `128 MiB` 系统余量不变；`> 2 GiB` 主机按 `clamp(floor(limitBytes / 16), 256 MiB, 512 MiB)` 收口（4 GiB 为 `256 MiB`，8 GiB 及以上统一封顶 `512 MiB`），消除 16–64 GiB 桌面机比 8 GiB 机器更严苛的反常门槛。
+   - 保持既有单例串行准入、进程树退出前租约归属、Worker 全额预留、动态增长池与 Linux cgroup 探测不变量不变。
+2. **辅助泳道保留期收敛、按需空闲抢占与预算错误去重（所有者：`LCodeAgentProcessManager`、`LCodeAgentService`、`pluginManagementStoreLoading.ts`）**：
+   - `PLUGIN_LANE_IDLE_TIMEOUT_MS` 与 `MCP_STATUS_LANE_IDLE_TIMEOUT_MS` 默认空闲保留期统一收敛为 `90_000 ms`（90 秒），仍在飞 RPC、反向 Host 请求与 `storageStartup` 等待期间绝不回收。
+   - `LCodeAgentProcessManager` 提供 `reclaimIdleImmediate()`（仅对配置了 `idleTimeoutMs` 的辅助控制面进程，在满足无在飞操作、无反向 Host 请求、无存储启动等待时立即复用既有整树退出流程回收并释放内存租约）及可选 `reclaimMemoryUnderPressure` 钩子。
+   - 当 `runtimeMemoryBudget.acquire` 抛出 `RuntimeMemoryBudgetError` 时：
+     - 主会话 `primary` 泳道依次尝试立即回收闲置 `mcp-status`、闲置 `plugin` 辅助进程，以及通过既有 `releaseIdleWorkspace` 探测并回收真实空闲的无活跃任务工作区进程；若至少成功回收 1 个进程（其进程树退出并释放内存 lease），则在同次启动流程内重试一次 `runtimeMemoryBudget.acquire`。
+     - 辅助泳道预算不足时仅尝试回收另一条闲置辅助泳道，绝不抢占主聊天工作区进程。
+   - `pluginManagementStoreLoading` 捕获 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 时直接收口错误状态，不再发起必败的二次 `listPlugins` fallback 请求。
+3. **任务索引轻量快照投影与线性帧解析（所有者：`packages/shared/src/lcode-protocol/index.ts`、`server-operations.ts`、`session-mapper.ts`、`session-snapshot-messages.ts`、`lcodeAgentService.ts`、`lcodeTaskIndexSyncer.ts`、`lcodeStdioTransport.ts`、`taskReadingExcerpt.ts`）**：
+   - `lcodeSessionReadParamsSchema` 新增可选 `projectionProfile?: "full" | "task-index"`（缺省 `"full"` 保持全部既有行为）。
+   - `projectionProfile === "task-index"` 时：仅保留消息 `info` 及 `text` / `compaction` / `timeline` 三类与会话可见性、标题、摘要和全文检索相关的轻量 part，跳过 `tool` / `reasoning` / `file` / `patch` 等重载荷映射，不读取磁盘图片 artifact 转 Base64，也不扫描斜杠命令目录或构建 `todos` / `todoGroups` / `goalStats`。
+   - `lcodeAgentService.readSession` 对旧版远端 CLI 不识别 `projectionProfile`（`-32602` unrecognized key）时自动剥离该字段兼容重试一次。
+   - `LCodeStdioTransport.drainStdoutFrames` 改为单游标线性扫描，循环结束后一次性截取尾部残片，并对从大缓冲区切出的短尾串与 `taskReadingExcerpt` 摘要执行扁平拷贝（消除 V8 `SlicedString` 对数十 MiB 父串的驻留引用）。
+4. **冷恢复失败与已订阅只读投影隔离（所有者：`apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-operations.ts`、`v4-gateway-lifecycle.ts`、`v4-gateway.ts`）**：
+   - `materializeSessionForResume` 失败清理时不再调用语义为“会话关闭/删除并通知列表移除”的 `v4Gateway.disposeSession(sessionId)`，改为调用 `v4Gateway.rollbackFailedSessionResume(sessionId)`。
+   - 若该会话已存在 Read-First 冷水合投影、`deferredActivations` 或活跃订阅者（无论 `desktop-continuous` 还是 `web-remote-replayable`），`rollbackFailedSessionResume` 完整保留 `deferredActivations`、`publishers`、`hydratedSessions`、`flushStates` 与 `sessions-index` 条目，仅清理失败尝试遗留的未提交 `pendingByRawSeq` 与事件提交等待器；后续 `sendText` 等命令继续沿 `deferredActivations` 触发冷激活，若底层故障仍在则返回真实 `fault.subscribe.resumeFailed`（而非虚假的 `proto.sessionNotFound`），故障消除后可直接恢复成功。
+   - 若该会话尚无冷水合投影与订阅者，仅静默清理半初始化运行态（`notifyIndexRemoved: false`），绝不向侧边栏广播 `session.removed`。
+
+```mermaid
+sequenceDiagram
+  participant UI as Desktop Continuous / Web Replayable
+  participant H as Host LCodeAgentService
+  participant PM as ProcessManager + MemoryBudget
+  participant G as CLI ConversationV4Gateway
+  participant R as Session Runtime / TaskIndexSyncer
+
+  UI->>H: subscribe(conversation/sess_x) 或 sendCommand
+  H->>PM: getClient(workspace)
+  PM->>PM: acquire(agent, headroom<=512MiB)
+  alt 首次预算不足且存在闲置进程
+    PM->>H: reclaimMemoryUnderPressure(agent)
+    H->>PM: 立即回收闲置 mcp-status / plugin / 空闲工作区并等待整树退出释放 lease
+    PM->>PM: 重试一次 acquire(agent)
+  end
+  H->>G: Read-First subscribe -> 注册 deferredActivations + 只读 publisher
+  G--)R: 后台 deferredPrewarm -> activateSessionForResume
+  alt 预热失败
+    R->>G: rollbackFailedSessionResume (保留 deferredActivations / publisher / index)
+    UI->>H: sendText
+    H->>G: v4/command (命中保留的 deferredActivations 重试冷激活)
+    G-->>UI: 故障未解时返回 fault.subscribe.resumeFailed；恢复后正常执行
+  else 正常回合完成
+    R-->>H: sessions-index terminal
+    H->>R: session/read (existing-only, projectionProfile="task-index")
+    R-->>H: 仅轻量文本快照（无图片 Base64 / 工具大输出），线性解析更新索引
+  end
+```
+
+### 验收标准
+
+1. **桌面预算与空闲抢占**：20 GiB / 32 GiB 主机在 `1.0–1.6 GiB` 可用内存下可正常准入降档主 Agent；当闲置 `plugin` / `mcp-status` 辅助进程占住最后预算时，启动主聊天 Agent 自动回收闲置辅助进程并成功启动；在飞辅助请求仍受保护不被误杀；`<= 2 GiB` 低内存与真实高 RSS 压力保护继续生效。
+2. **设置页预算拒绝无风暴**：`listPlugins` / `getPluginsOverview` 命中 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 时不触发第二次 `listPlugins` 请求。
+3. **长会话终态宿主内存平稳**：含大工具输出、推理块与图片附件的长会话在 `projectionProfile: "task-index"` 下不读取图片 artifact、不序列化 `tool`/`reasoning`/`file` part，输出体积与分配显著下降，且 `title`、`model`、`status`、`readingExcerpt`、`searchableText` 与完整快照一致；`LCodeStdioTransport` 多帧大载荷线性拆帧无丢帧、无驻留大父串。
+4. **冷恢复失败不落入 `proto.sessionNotFound`**：`desktop-continuous` 与 `web-remote-replayable` 下 Read-First 冷订阅后后台预热失败，不会发出 `session.removed`，后续 `sendText` 返回结构化 `fault.subscribe.resumeFailed` 而非 `proto.sessionNotFound`；底层故障修复后再次发送可直接成功恢复并进入回合。

@@ -10,7 +10,11 @@ import {
   throwIfPluginOperationAborted,
 } from "./marketplace-files.js";
 import { loadMarketplaceManifestSync } from "./marketplace-storage.js";
-import { loadInstalledPluginsSync, saveInstalledPlugins } from "./marketplace-installed-storage.js";
+import {
+  isPathInsidePluginStorageRoot,
+  loadInstalledPluginsSync,
+  saveInstalledPlugins,
+} from "./marketplace-installed-storage.js";
 import { ensureMarketplaceManifestAvailable } from "./marketplace-management.js";
 import { resolveDependencyClosure } from "./marketplace-dependencies.js";
 import { resolvePluginSourceRoot } from "./marketplace-plugin-source.js";
@@ -102,7 +106,11 @@ export async function uninstallMarketplacePlugin(input: {
   const [removed] = state.plugins.splice(index, 1);
   await saveInstalledPlugins(input.storageRoot, state);
   if (removed && input.removeCache === true) {
-    await rm(removed.installPath, { force: true, recursive: true });
+    // 原因：历史迁移的 installed_plugins.json 若仍残留外部 installPath，直接 rm 会误删当前 storageRoot 之外的旧备份目录。
+    // 修复依据：仅在缓存路径经重定基后确实落于当前 storageRoot 边界内时才执行物理删除。
+    if (isPathInsidePluginStorageRoot(input.storageRoot, removed.installPath)) {
+      await rm(removed.installPath, { force: true, recursive: true });
+    }
     // 彻底卸载：data/<plugin-id> 是持久化的 per-plugin 目录（含 materialize 的 generated-commands）。
     // 按「卸载最后一份安装时一并删除」语义，保证重装是干净的。
 

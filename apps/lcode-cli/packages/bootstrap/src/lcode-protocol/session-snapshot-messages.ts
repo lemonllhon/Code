@@ -1,5 +1,6 @@
+import type { LCodeSessionReadProjectionProfile } from "@lcode/shared";
 import { isToolArtifactUri } from "@lcode/contracts";
-import { type MessageWithParts } from "@lcode/contracts";
+import { type MessagePart, type MessageWithParts } from "@lcode/contracts";
 
 import type { LCodeApp } from "../app/types.js";
 
@@ -7,10 +8,26 @@ import { mapMessageWithParts } from "./message-mapper.js";
 
 const SNAPSHOT_INLINE_IMAGE_DATA_URL_MAX_BYTES = 20 * 1024 * 1024;
 
+function isTaskIndexLightweightPart(part: MessagePart): boolean {
+  return part.type === "text" || part.type === "compaction" || part.type === "timeline";
+}
+
 export async function mapSnapshotMessages(
   app: Pick<LCodeApp, "readToolResultArtifact">,
   messages: readonly MessageWithParts[],
+  options?: { projectionProfile?: LCodeSessionReadProjectionProfile },
 ) {
+  if (options?.projectionProfile === "task-index") {
+    // 原因：长会话每轮结束回源 task-index 时，全量序列化工具大输出、推理块并从磁盘读取最高 20MiB/张的历史图片转 Base64，
+    // 导致 CLI 与 utility_host 产生数百 MiB JSON 解析峰值，而 task-index 仅消费可见正文与 compaction/timeline 可见性标记。
+    // 修复依据：task-index 轻量投影前直接过滤重载荷 part 并跳过图片 artifact 磁盘读取。
+    return messages.map((message) =>
+      mapMessageWithParts({
+        ...message,
+        parts: message.parts.filter(isTaskIndexLightweightPart),
+      }),
+    );
+  }
   const mapped = messages.map(mapMessageWithParts);
   return await Promise.all(
     mapped.map(async (message) => ({

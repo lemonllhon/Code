@@ -51,9 +51,14 @@ export function resolveRuntimeHeapMb(role: RuntimeMemoryRole, limitBytes: number
 }
 
 export function runtimeMemoryHeadroom(limitBytes: number): number {
+  // 原因：此前对 >2GiB 主机按 limitBytes/16 最高扣除 2GiB 系统余量（20GiB 扣 1.27GiB、32GiB 扣 2GiB），
+  // 叠加最小 448MiB 预留后，大内存桌面机即使零存活 Agent 也需 1.7~2.5GiB 空闲物理内存才能启动首个会话，
+  // 在 Windows Standby 文件缓存占满物理页的常态下频繁误报 RUNTIME_MEMORY_BUDGET_EXCEEDED。
+  // 修复依据：<=2GiB 保持 128MiB，>2GiB 按 clamp(floor(limitBytes/16), 256MiB, 512MiB) 收口系统余量，
+  // 使 16GiB+ 主机与 8GiB 主机保持一致的 512MiB 安全余量，同时保留动态堆降档与真实高 RSS 压力保护。
   return limitBytes <= LOW_MEMORY_LIMIT
     ? 128 * MIB
-    : Math.max(256 * MIB, Math.min(2048 * MIB, limitBytes / 16));
+    : Math.max(256 * MIB, Math.min(512 * MIB, Math.floor(limitBytes / 16)));
 }
 
 function fullReservationBytes(role: RuntimeMemoryRole, heapMb: number): number {

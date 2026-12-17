@@ -4,6 +4,7 @@ import { Emitter } from "@lcode/rpc";
 import type { LCodeProtocolMessage } from "@lcode/shared";
 import { lcodeProtocolMessageSchema } from "@lcode/shared";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
+import { drainNewlineDelimitedFrames } from "./lcodeStdioFrameBuffer.js";
 import type {
   LCodeProtocolTransport,
   LCodeProtocolTransportClosedEvent,
@@ -229,16 +230,10 @@ export class LCodeStdioTransport implements LCodeProtocolTransport {
   };
 
   private drainStdoutFrames(): void {
-    let newlineIndex = this.stdoutBuffer.indexOf("\n");
-    while (newlineIndex >= 0) {
-      const frame = this.stdoutBuffer.slice(0, newlineIndex);
-      this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1);
+    this.stdoutBuffer = drainNewlineDelimitedFrames(this.stdoutBuffer, (frame) => {
       this.handleStdoutFrame(frame);
-      if (this.closed) {
-        return;
-      }
-      newlineIndex = this.stdoutBuffer.indexOf("\n");
-    }
+      return !this.closed;
+    });
   }
 
   private handleStdoutFrame(frame: string): void {

@@ -379,3 +379,99 @@ test("debounced background prewarm activates desktop-continuous only, honors uns
   assert.equal(activeSession, "active-desktop");
   assert.equal(wires.length, wiresAfterSubscribe);
 });
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: failed prewarm or cold resume preserves Read-First deferred state instead of returning proto.sessionNotFound`, async (t) => {
+    let active = false;
+    let shouldFailResume = true;
+    let resumeCalls = 0;
+    const wires: RoutedTopicWireFrame[] = [];
+    let prewarmFinishedResolve: (() => void) | null = null;
+    const prewarmFinished = new Promise<void>((resolve) => {
+      prewarmFinishedResolve = resolve;
+    });
+
+    const gateway = new ConversationV4Gateway(
+      {
+        sessionExists: () => active,
+        getSessionWorkspaceId: () => "ws-1",
+        getSessionIndexMeta: () => ({ createdAt: 100, lastActivityAt: 200 }),
+        listWorkspaceSessionIds: () => ["session-recover"],
+        observeColdSessionForRead: async () => ({ status: "deferred" }),
+        loadPersistedEvents: async () => ({
+          events: [titleEvent(1, "session-recover")],
+          synthesized: true,
+          sourceEventSeq: 0,
+        }),
+        acquireBackgroundActivationLease: async () => () => {
+          prewarmFinishedResolve?.();
+        },
+        resumePersistedSession: async (sessionId) => {
+          resumeCalls += 1;
+          if (shouldFailResume) {
+            // 模拟 materializeSessionForResume 失败时的回滚调用
+            gateway.rollbackFailedSessionResume(sessionId);
+            throw new Error("Project Memory sidecar belongs to a different registered root");
+          }
+          active = true;
+          gateway.ingest(sessionId, resumedEvent(5, sessionId));
+          return { status: "resumed" };
+        },
+        emitWireFrame: (wire) => wires.push(wire),
+        executeCommand: async () => undefined,
+      },
+      { deferredPrewarmDelayMs: clientMode === "desktop-continuous" ? 15 : undefined },
+    );
+    t.after(() => gateway.dispose());
+
+    await gateway.subscribeSessionsIndex({
+      topic: "sessions-index/ws-1",
+      connectionId: "conn-idx",
+      clientMode,
+    });
+    const sub = await gateway.subscribe({
+      topic: "conversation/session-recover",
+      connectionId: "conn-conv",
+      clientMode,
+    });
+    assert.equal(sub.initialFrame?.payload.kind, "snapshot");
+
+    if (clientMode === "desktop-continuous") {
+      await prewarmFinished;
+      assert.equal(resumeCalls, 1);
+    }
+
+    // 1. 失败回滚不得向 sessions-index 误推 session.removed
+    const indexRemovedFrames = wires.filter(
+      (wire) =>
+        wire.topic === "sessions-index/ws-1" && JSON.stringify(wire).includes("session.removed"),
+    );
+    assert.equal(indexRemovedFrames.length, 0);
+
+    // 2. 故障未排除前发送命令必须返回结构化 resumeFailed，绝不能退化为 proto.sessionNotFound
+    const failedAck = await gateway.handleCommand({
+      commandId: "cmd-while-broken",
+      clientId: "client-1",
+      sessionId: "session-recover",
+      type: "sendText",
+      issuedAt: 1_100,
+      payload: { text: "hello while broken" },
+    });
+    assert.equal(failedAck.status, "rejected");
+    assert.notEqual(failedAck.reasonCode, "proto.sessionNotFound");
+    assert.equal(failedAck.reasonCode, "fault.subscribe.resumeFailed");
+
+    // 3. 底层故障消除后，同一已打开订阅可直接激活并接受命令
+    shouldFailResume = false;
+    const recoveredAck = await gateway.handleCommand({
+      commandId: "cmd-after-fix",
+      clientId: "client-1",
+      sessionId: "session-recover",
+      type: "sendText",
+      issuedAt: 1_200,
+      payload: { text: "hello after fix" },
+    });
+    assert.equal(recoveredAck.status, "accepted");
+    assert.equal(active, true);
+  });
+}

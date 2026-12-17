@@ -10,6 +10,7 @@ import {
 import { access, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
+import { readNamedInstalledPluginRecords } from "../plugins/installedPluginRoots.js";
 import {
   WORKFLOW_ACTOR_ROLES,
   createAgentStateId,
@@ -83,10 +84,6 @@ import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
 const subagentLogger = createServiceLogger("subagents");
 const WORKFLOW_ROLE_SET = new Set<string>(WORKFLOW_ACTOR_ROLES);
-
-interface InstalledPluginsStateFile {
-  plugins?: unknown;
-}
 
 interface PluginConfigSummary {
   enabledPlugins: Record<string, boolean>;
@@ -329,7 +326,9 @@ async function readEnabledPluginRecords(
   pluginStorageRoot: string,
   config: PluginConfigSummary,
 ): Promise<InstalledPluginRecord[]> {
-  const installed = await readInstalledPluginRecords(pluginStorageRoot);
+  const installed = (await readNamedInstalledPluginRecords(
+    pluginStorageRoot,
+  )) as InstalledPluginRecord[];
   const records = installed.filter(
     (record) =>
       config.enabledPlugins[record.id] === true &&
@@ -353,28 +352,6 @@ async function readEnabledPluginRecords(
     }
   }
   return records;
-}
-
-async function readInstalledPluginRecords(
-  pluginStorageRoot: string,
-): Promise<InstalledPluginRecord[]> {
-  try {
-    const raw = await readFile(join(pluginStorageRoot, "installed_plugins.json"), "utf-8");
-    const parsed = JSON.parse(raw) as InstalledPluginsStateFile;
-    if (!Array.isArray(parsed.plugins)) return [];
-    return parsed.plugins.filter(isInstalledPluginRecord);
-  } catch {
-    return [];
-  }
-}
-
-function isInstalledPluginRecord(value: unknown): value is InstalledPluginRecord {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.installPath === "string" &&
-    typeof value.name === "string"
-  );
 }
 
 async function collectPluginAgentMarkdownPaths(rootPath: string): Promise<string[]> {

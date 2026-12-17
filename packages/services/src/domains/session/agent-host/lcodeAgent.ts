@@ -1,14 +1,21 @@
-import type { ProjectNativeRequest, ProjectNativeResult } from "@lcode/shared";
 import type { ProjectNativeBridgeRequest } from "./projectNativeBridge.js";
-import type { BackgroundBashOutputResult, SessionDebugSnapshot } from "@lcode/shared";
-import type { GitFileMutationJournal } from "@lcode/shared";
 /* eslint-disable max-lines -- LCode agent service 接口集中声明 protocol/session/workspace 方法，拆分会增加 service descriptor 迁移成本。 */
 import type { Event, IDisposable, CancellationToken } from "@lcode/rpc";
 import { ServiceChannels } from "@lcode/shared";
-import type { AppUsageRange, AppUsageSnapshot, LCodeTaskTokenUsageResult } from "@lcode/shared";
-import type { ProviderUsageRequest, ProviderUsageSnapshot } from "@lcode/shared";
-import type { LCodeAutomation, LCodeAutomationRun } from "@lcode/shared";
 import type {
+  ProjectNativeRequest,
+  ProjectNativeResult,
+  BackgroundBashOutputResult,
+  SessionDebugSnapshot,
+  GitFileMutationJournal,
+  AppUsageRange,
+  AppUsageSnapshot,
+  LCodeSessionReadProjectionProfile,
+  LCodeTaskTokenUsageResult,
+  ProviderUsageRequest,
+  ProviderUsageSnapshot,
+  LCodeAutomation,
+  LCodeAutomationRun,
   LCodeSessionSubagentsParams,
   LCodeStorageStartupState,
   LCodeDeliveryKind,
@@ -233,15 +240,14 @@ export interface LCodeAgentReadSessionParams extends LCodeAgentSessionTarget {
   deliveryKind?: LCodeDeliveryKind;
   messageLimit?: number;
   afterSeq?: number;
+  projectionProfile?: LCodeSessionReadProjectionProfile;
   /** 被动索引/观察者只能读取现有 runtime，禁止为了读快照拉起 session。 */
   runtimePolicy?: LCodeAgentRuntimePolicy;
 }
-
 export interface LCodeAgentReadSessionMessagesParams extends LCodeAgentSessionTarget {
   afterMessageId?: string;
   limit?: number;
 }
-
 export interface LCodeAgentReadSessionEventsParams extends LCodeAgentSessionTarget {
   afterSeq?: number;
   limit?: number;
@@ -884,16 +890,9 @@ export interface ILCodeAgentService {
   onDynamicWorkspaceConfigFrame(
     params: LCodeAgentWorkspaceTarget,
   ): Event<WorkspaceConfigTopicWireCandidate>;
-  /**
-   * （CLI 重连重订）：agent 进程换代通知（超时回收/崩溃后重新拉起）。
-   * v4 订阅活在 CLI 进程内存，进程换代即失效；订阅方（task-index syncer 等）
-   * 收到后必须对该 workspaceKey 重发 subscribe，否则帧流静默中断。
-   */
+  /** agent 进程换代通知（超时回收/崩溃后重新拉起），v4 订阅方收到后对该 workspaceKey 重发 subscribe。 */
   onAgentRuntimeRestarted(listener: (event: { workspaceKey: string }) => void): IDisposable;
-  /**
-   * Agent client 在 service 内完成登记后发布 available，当前 client 关闭后发布 unavailable。
-   * 这是被动 observer attach/detach 的唯一生命周期信号，不表达用户使用租约。
-   */
+  /** Agent client 登记后发布 available、关闭后发布 unavailable，供被动 observer 监听生命周期。 */
   onAgentRuntimeLifecycle?: (
     listener: (event: LCodeAgentRuntimeLifecycleEvent) => void,
   ) => IDisposable;
@@ -906,7 +905,6 @@ export interface ILCodeAgentService {
   reconcileIdleWorkspacesAfterDisconnect?(graceMs?: number): void;
   disposeAll(): void;
 }
-
 export const ILCodeAgentService = createServiceDescriptor<ILCodeAgentService>(
   ServiceChannels.LCodeAgent,
 );

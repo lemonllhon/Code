@@ -19,6 +19,15 @@ function workspaceLayout(path: string): string | undefined {
   )
     return undefined;
   if (portable.endsWith("/.lcode/memory")) return "local";
+  // 原因：默认 profile 模式将项目记忆存放在 <dataBaseDir>/.lcode/cli/memories/projects/<slug>-<16hex>/memory，
+  // 此前仅识别项目内 .lcode/memory 与旧式 .lcode/memories/<16hex>/memory，导致变更 dataBaseDir 后
+  // 同一项目的 owner.json 因旧根路径不匹配直接抛 invalid_path，旧会话恢复与新会话创建全部失败。
+  // 修复依据：仅当新旧路径同属 profile 布局且 <slug>-<16hex> 完全一致时才判定为同项目数据目录搬迁，
+  // 分配独立 relocated 状态命名空间，同时继续拒绝跨布局或跨项目的 owner 接管。
+  const profileScope = /\/cli\/memories\/projects\/([a-z0-9._-]+-[a-f0-9]{16})\/memory$/u.exec(
+    portable,
+  )?.[1];
+  if (profileScope) return `profile:${profileScope}`;
   return /\/\.lcode\/memories\/([a-f0-9]{16})\/memory$/u.exec(portable)?.[1];
 }
 
