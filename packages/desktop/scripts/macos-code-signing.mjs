@@ -23,16 +23,18 @@ export function resolveMacAppSigningPolicy(env = process.env) {
   };
 }
 
-/** 只封印本机可执行文件；默认 ad-hoc，不读取证书配置、不联网、不代表公证。 */
+/** 只封印本机可执行文件；默认 ad-hoc（--timestamp=none），证书模式显式传入 secureTimestamp 时附带 --timestamp 以满足公证。 */
 export async function signMacExecutable(
   executablePath,
-  { identity = "-", hardenedRuntime = false, run = runCodesign } = {},
+  { identity = "-", hardenedRuntime = false, secureTimestamp = false, run = runCodesign } = {},
 ) {
+  const resolvedIdentity = identity?.trim() || "-";
+  const useSecureTimestamp = Boolean(secureTimestamp && resolvedIdentity !== "-");
   await run("/usr/bin/codesign", [
     "--force",
     "--sign",
-    identity?.trim() || "-",
-    "--timestamp=none",
+    resolvedIdentity,
+    useSecureTimestamp ? "--timestamp" : "--timestamp=none",
     ...(hardenedRuntime ? ["--options", "runtime"] : []),
     executablePath,
   ]);

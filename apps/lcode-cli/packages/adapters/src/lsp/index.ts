@@ -1,6 +1,6 @@
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { freemem, totalmem } from "node:os";
+import { totalmem } from "node:os";
 import type {
   LspBatchQuery,
   LspConnectionObserver,
@@ -12,6 +12,7 @@ import type {
 import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LspError } from "./documents.js";
+import { isHostMemoryLow } from "./host-memory.js";
 import { detectWorkspaceVuePresence, isCrossLanguageVueScriptOp } from "./cross-language-vue.js";
 import { resolveServerProjectRoot } from "./project-root.js";
 import {
@@ -25,7 +26,7 @@ import { isManifestPath } from "./workspace-watcher.js";
 import { relativeWithinWatchRoot } from "./workspace-watch-paths.js";
 
 const GIB = 1024 * 1024 * 1024;
-const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
+const lowMemory = () => isHostMemoryLow();
 const changed = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
 

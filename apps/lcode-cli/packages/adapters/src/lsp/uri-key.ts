@@ -10,13 +10,99 @@ export interface CanonicalUriKeyOptions {
   statFn?: (filePath: string) => Promise<{ dev: bigint; ino: bigint }>;
 }
 
+const volumeCaseCache = new Map<string, boolean>();
+const volumeCaseInflight = new Map<string, Promise<boolean>>();
+
+/** 归一化 macOS 已知根符号链接前缀（`/var`、`/tmp`、`/etc` → `/private/...`）及 NFC，用于无 IO 同步路径比对。 */
+export function normalizeDarwinAliasPath(filePath: string): string {
+  const normalized = filePath.normalize("NFC");
+  if (process.platform !== "darwin") return normalized;
+  return normalized.replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+}
+
+function swapFirstAsciiCase(name: string): string | undefined {
+  const idx = name.search(/[a-z]/i);
+  if (idx < 0) return undefined;
+  const ch = name[idx]!;
+  return (
+    name.slice(0, idx) +
+    (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()) +
+    name.slice(idx + 1)
+  );
+}
+
+/**
+ * 异步探测给定文件或目录所在卷是否区分大小写（同一 `(dev, ino)` 判定不区分，互换路径 `ENOENT` 或不同 inode 判定区分）。
+ * 结果按父目录缓存在进程内，供同步路径比对安全复用。
+ */
+export async function probeVolumeCaseSensitive(
+  samplePath: string,
+  statFn: (filePath: string) => Promise<{ dev: bigint; ino: bigint }> = (filePath) =>
+    stat(filePath, { bigint: true }),
+): Promise<boolean> {
+  const resolved = resolve(samplePath);
+  const cacheKey = dirname(resolved);
+  const cached = volumeCaseCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const pending = volumeCaseInflight.get(cacheKey);
+  if (pending) return pending;
+
+  const task = (async () => {
+    const swappedBase = swapFirstAsciiCase(basename(resolved));
+    if (!swappedBase) return process.platform !== "win32";
+    const swapped = join(cacheKey, swappedBase);
+    try {
+      const originalStat = await statFn(resolved);
+      try {
+        const swappedStat = await statFn(swapped);
+        const sensitive = !(
+          originalStat.ino !== 0n &&
+          originalStat.dev === swappedStat.dev &&
+          originalStat.ino === swappedStat.ino
+        );
+        volumeCaseCache.set(cacheKey, sensitive);
+        return sensitive;
+      } catch (swappedErr) {
+        // 大小写互换路径不存在表明所在卷区分大小写。
+        void swappedErr;
+        volumeCaseCache.set(cacheKey, true);
+        return true;
+      }
+    } catch (statErr) {
+      // 样本路径不可访问时退回平台默认策略且不写入缓存。
+      void statErr;
+      return process.platform !== "win32";
+    } finally {
+      volumeCaseInflight.delete(cacheKey);
+    }
+  })();
+  volumeCaseInflight.set(cacheKey, task);
+  return task;
+}
+
+export function getCachedVolumeCaseSensitive(filePath?: string): boolean {
+  if (process.platform === "win32") return false;
+  if (filePath) {
+    let cur = resolve(filePath);
+    for (let i = 0; i < 6; i++) {
+      const hit = volumeCaseCache.get(cur);
+      if (hit !== undefined) return hit;
+      const parent = dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  }
+  return true;
+}
+
 /**
  * 根因：仅在 win32 折叠大小写且未解析符号链接时，macOS 默认大小写不敏感 APFS 或 `/var` → `/private/var` 别名会导致同文件 URI 失配。
  * 修复依据：经异步 realpath 归并符号链接，并用 (dev, ino) 探测所在卷真实大小写敏感性，避免大小写敏感 APFS/Linux 误合并。
  */
 export function createCanonicalUriKeyResolver(options?: CanonicalUriKeyOptions) {
   const realpathFn = options?.realpathFn ?? ((filePath: string) => realpath(filePath));
-  const statFn = options?.statFn ?? ((filePath: string) => stat(filePath, { bigint: true }));
+  const customStatFn = options?.statFn;
+  const statFn = customStatFn ?? ((filePath: string) => stat(filePath, { bigint: true }));
   let caseSensitivePromise: Promise<boolean> | undefined;
 
   const isCaseSensitive = (): Promise<boolean> => {
@@ -32,16 +118,11 @@ export function createCanonicalUriKeyResolver(options?: CanonicalUriKeyOptions) 
           void uriErr;
         }
       }
-      const base = sample ? basename(sample) : "";
-      const idx = base.search(/[a-z]/i);
-      if (!sample || idx < 0) return process.platform !== "win32";
-      const ch = base[idx]!;
-      const swapped = join(
-        dirname(sample),
-        base.slice(0, idx) +
-          (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()) +
-          base.slice(idx + 1),
-      );
+      if (!sample) return process.platform !== "win32";
+      if (!customStatFn) return probeVolumeCaseSensitive(sample);
+      const swappedBase = swapFirstAsciiCase(basename(sample));
+      if (!swappedBase) return process.platform !== "win32";
+      const swapped = join(dirname(sample), swappedBase);
       try {
         const originalStat = await statFn(sample);
         try {
@@ -84,7 +165,8 @@ export function createCanonicalUriKeyResolver(options?: CanonicalUriKeyOptions) 
         // 文件尚未落盘或为虚拟路径时保留 resolve 路径继续归并。
         void realpathErr;
       }
-      return (await isCaseSensitive()) ? canonical : canonical.toLowerCase();
+      const normalized = normalizeDarwinAliasPath(canonical);
+      return (await isCaseSensitive()) ? normalized : normalized.toLowerCase();
     })();
     cache.set(uri, pending);
     return pending;

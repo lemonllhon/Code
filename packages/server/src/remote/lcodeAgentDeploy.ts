@@ -152,7 +152,14 @@ async function findMissingRemoteOfficialPluginAssetPaths(
   remoteProviderDir: string,
 ): Promise<string[]> {
   const missingPaths: string[] = [];
-  for (const remotePath of buildRemoteAgentOfficialPluginRequiredPaths(remoteProviderDir)) {
+  const required = buildRemoteAgentOfficialPluginRequiredPaths(remoteProviderDir);
+  const packagesDir = buildRemoteAgentOfficialPluginDir(remoteProviderDir);
+  // 根因：生产态跳过部署检查未核验 4 个原生 LSP 可执行文件，远端缺失原生二进制时会误跳过重部署。
+  // 修复依据：与开发态一致，将 REMOTE_LANGUAGE_SERVER_PROGRAMS 纳入远端必需路径核验。
+  for (const file of REMOTE_LANGUAGE_SERVER_PROGRAMS) {
+    required.push(`${packagesDir}/language-servers/${file}`);
+  }
+  for (const remotePath of required) {
     if (!(await backend.exists(remotePath))) {
       missingPaths.push(remotePath);
     }

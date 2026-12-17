@@ -1,6 +1,9 @@
-import { relative } from "node:path";
+import type { ChildProcess } from "node:child_process";
+import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
+import { getCachedVolumeCaseSensitive, normalizeDarwinAliasPath } from "./uri-key.js";
 
 const MAX_HEADER_BYTES = 8192;
 export const MAX_MESSAGE_BYTES = 16_000_000;
@@ -66,23 +69,81 @@ export function isJavaNonProjectDiagnostic(item: unknown): boolean {
   );
 }
 
-function normalizeDocumentUriKey(uri: string): string {
+/**
+ * 根因：POSIX `owner.settle()` 会调用 `ps`，在 BusyBox/Alpine 不支持参数或高负载超时时会抛出异常，
+ * 此前未捕获导致后续强杀进程组与 `cleanup()`（释放 JDT LS `.lcode.lock` 和临时目录）被跳过。
+ * 修复依据：安全收敛 `owner.settle()` 异常，并对 POSIX detached 子进程优先按进程组 `-pid` 发送 SIGKILL。
+ */
+export async function waitClosedOrAbort(closed: Promise<void>, signal: AbortSignal): Promise<void> {
+  await Promise.race([
+    closed,
+    new Promise<void>((resolve) =>
+      signal.aborted
+        ? resolve()
+        : signal.addEventListener("abort", () => resolve(), { once: true }),
+    ),
+  ]);
+}
+
+export async function settleOwnerSafely(owner: BashProcessOwner): Promise<void> {
+  try {
+    await owner.settle();
+  } catch (settleErr) {
+    // BusyBox ps 参数不兼容或高负载超时时降级交由下方进程组强杀兜底。
+    void settleErr;
+  }
+}
+
+export function forceKillDetachedChild(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch (groupKillErr) {
+      // 进程组已退出或无独立组时继续对单 PID 补发 SIGKILL。
+      void groupKillErr;
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch (pidKillErr) {
+    // 子进程已退出时忽略 ESRCH。
+    void pidKillErr;
+  }
+}
+
+export function normalizeDocumentUriKey(uri: string, caseSensitive?: boolean): string {
   if (!uri.startsWith("file:")) return uri;
   try {
-    const filePath = fileURLToPath(uri);
-    return process.platform === "win32" ? filePath.toLowerCase() : filePath;
-  } catch {
+    const filePath = normalizeDarwinAliasPath(resolve(fileURLToPath(uri)));
+    const sensitive = caseSensitive ?? getCachedVolumeCaseSensitive(filePath);
+    return sensitive ? filePath : filePath.toLowerCase();
+  } catch (uriErr) {
+    // 非标准 file URI 退回原始字符串比对。
+    void uriErr;
     return uri;
   }
 }
 
-export function isSameDocumentUri(uri: unknown, expected: string): boolean {
+export function isSameDocumentUri(
+  uri: unknown,
+  expected: string,
+  caseSensitive?: boolean,
+): boolean {
   if (typeof uri !== "string") return false;
   if (uri === expected) return true;
   try {
     const url = new URL(uri);
-    return !url.search && !url.hash && !relative(fileURLToPath(url), fileURLToPath(expected));
-  } catch {
+    if (url.protocol !== "file:" || url.search || url.hash) return false;
+    const actualPath = normalizeDarwinAliasPath(resolve(fileURLToPath(url)));
+    const expectedPath = normalizeDarwinAliasPath(resolve(fileURLToPath(expected)));
+    const sensitive = caseSensitive ?? getCachedVolumeCaseSensitive(expectedPath);
+    if (sensitive) return actualPath === expectedPath;
+    return !relative(actualPath.toLowerCase(), expectedPath.toLowerCase());
+  } catch (uriErr) {
+    // 非法 URI 按不匹配处理。
+    void uriErr;
     return false;
   }
 }

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { nativeServers } from "./native.js";
+import { isMuslLinux, nativeServers } from "./native.js";
 import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 test("native discovery is platform-specific and skips missing toolchains and incomplete clang resources", async (t) => {
@@ -49,7 +49,7 @@ test("native discovery is platform-specific and skips missing toolchains and inc
   const all = await nativeServers(root, { PATH: root });
   assert.equal(all.length, 4);
   assert.deepEqual(all.map((s) => s.id).sort(), ["clangd", "gopls", "phpantom", "rust-analyzer"]);
-  const verified = process.platform === "win32" && process.arch === "x64";
+  const verified = supportsRecursiveWatch();
   const expectedReusable = [
     ...(verified ? ["clangd", "rust-analyzer"] : []),
     ...(supportsRecursiveWatch() ? ["gopls", "phpantom"] : []),
@@ -89,4 +89,11 @@ test("native discovery is platform-specific and skips missing toolchains and inc
   assert.equal(cargo.sysrootSrc, join(root, "library"));
   assert.equal(cargo.sysroot, "discover");
   assert.deepEqual(selected.settings?.["rust-analyzer"], selected.initializationOptions);
+});
+
+test("isMuslLinux detects Linux runtimes without glibcVersionRuntime while leaving glibc Linux/macOS/Windows intact", () => {
+  assert.equal(isMuslLinux("linux", { glibcVersionRuntime: "2.39" }), false);
+  assert.equal(isMuslLinux("linux", { osName: "Linux" }), true);
+  assert.equal(isMuslLinux("darwin", { osName: "Darwin" }), false);
+  assert.equal(isMuslLinux("win32", { osName: "Windows" }), false);
 });

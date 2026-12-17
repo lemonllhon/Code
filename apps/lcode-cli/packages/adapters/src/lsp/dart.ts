@@ -55,13 +55,23 @@ function candidates(env: NodeJS.ProcessEnv, packsRoot?: string) {
     add(cached(join(home, "snap", "flutter", "common", "flutter", "bin")));
   }
   if (process.platform === "darwin") {
-    if (pathEntries.includes("/opt/homebrew/bin")) {
+    const hasMacSystemPath =
+      pathEntries.includes("/usr/bin") ||
+      pathEntries.includes("/opt/homebrew/bin") ||
+      pathEntries.includes("/usr/local/bin");
+    if (hasMacSystemPath) {
       add("/opt/homebrew/opt/dart/libexec/bin");
       add(cached("/opt/homebrew/Caskroom/flutter/latest/flutter/bin"));
+      add(cached("/opt/homebrew/share/flutter/bin"));
+      add("/usr/local/opt/dart/libexec/bin");
+      add(cached("/usr/local/Caskroom/flutter/latest/flutter/bin"));
+      add(cached("/usr/local/share/flutter/bin"));
     }
-    if (pathEntries.includes("/usr/local/bin")) add("/usr/local/opt/dart/libexec/bin");
   } else if (process.platform === "linux" && pathEntries.includes("/usr/bin")) {
     add("/usr/lib/dart/bin");
+    add("/opt/dart-sdk/bin");
+    add(cached("/opt/flutter/bin"));
+    add(cached("/snap/flutter/current/bin"));
   }
   if (packsRoot && localPath(packsRoot)) add(join(packsRoot, "dart", "dart", "bin"));
   return dirs;
@@ -82,8 +92,7 @@ async function nativeBinary(command: string) {
   }
 }
 
-async function sdkCommand(dir: string) {
-  const command = await realpath(join(dir, executable));
+async function verifyNativeDartCommand(command: string) {
   const name = basename(command);
   if (!localPath(command) || (windows ? name.toLowerCase() : name) !== executable) return;
   if (!(await stat(command)).isFile()) return;
@@ -92,6 +101,18 @@ async function sdkCommand(dir: string) {
     const info = await stat(join(dirname(command), "snapshots", snapshot)).catch(() => undefined);
     if (info?.isFile() && info.size && (await nativeBinary(command))) return command;
   }
+  return undefined;
+}
+
+async function sdkCommand(dir: string) {
+  const command = await realpath(join(dir, executable));
+  const direct = await verifyNativeDartCommand(command);
+  if (direct) return direct;
+  // 根因：macOS/Linux 上软链到 /opt/homebrew/bin/dart 或 /usr/local/bin/dart 的 Flutter 包装脚本本身不是原生二进制，
+  // 需基于 realpath 后的真实脚本目录定位同级 cache/dart-sdk/bin/dart。
+  const cachedPath = join(dirname(command), "cache", "dart-sdk", "bin", executable);
+  const resolvedCached = await realpath(cachedPath).catch(() => undefined);
+  return resolvedCached ? verifyNativeDartCommand(resolvedCached) : undefined;
 }
 
 async function dartSdkVersion(command: string) {

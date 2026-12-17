@@ -1,6 +1,9 @@
 import { lstat, opendir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { resolveExternalMavenRepo } from "./lspMavenRepository.js";
+import {
+  posixFallbackMavenSettingsCandidates,
+  resolveExternalMavenRepo,
+} from "./lspMavenRepository.js";
 import { readEnvVar, safeExternalRealpath } from "./lspMavenRuntime.js";
 
 const stripXmlComments = (xml: string) => xml.replace(/<!--[\s\S]*?-->/gu, "");
@@ -62,14 +65,17 @@ export async function discoverMavenSettingsAndRepo(
     if (v && isAbsolute(v)) pushSettings(v);
   }
   const binNames = process.platform === "win32" ? ["mvn.cmd", "mvn.bat", "mvn"] : ["mvn"];
-  for (const dir of (readEnvVar(env, "PATH") ?? "").split(delimiter)) {
-    const trimmed = dir.trim();
-    if (!trimmed || !isAbsolute(trimmed)) continue;
+  const pathDirs = (readEnvVar(env, "PATH") ?? "")
+    .split(delimiter)
+    .map((d) => d.trim())
+    .filter((d) => d && isAbsolute(d));
+  for (const trimmed of pathDirs) {
     for (const bin of binNames) {
       const resolvedBin = await safeExternalRealpath(root, join(trimmed, bin));
       if (resolvedBin) pushSettings(dirname(dirname(resolvedBin)));
     }
   }
+  if (pathDirs.length > 0) globalCandidates.push(...posixFallbackMavenSettingsCandidates());
   let globalSettings: string | undefined;
   for (const candidate of globalCandidates) {
     const resolved = await safeExternalRealpath(root, candidate);

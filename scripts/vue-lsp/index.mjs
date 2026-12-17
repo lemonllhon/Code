@@ -44,6 +44,7 @@ export async function stageVueServer(root, cliRoot, installed) {
 async function bundleVue(root, { directory, packages }) {
   const styleLicenses = await bundleVueStyles(join(directory, "vue-styles.cjs"));
   for (const module of [
+    "path-utils.cjs",
     "handlers.cjs",
     "component-contracts.cjs",
     "component-candidates.cjs",

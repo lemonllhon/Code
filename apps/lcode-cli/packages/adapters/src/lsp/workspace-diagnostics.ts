@@ -38,13 +38,13 @@ export async function queryWorkspaceDiagnostics(
     let file_path: string;
     try {
       const filePath = fileURLToPath(doc.uri);
-      await readSource(
+      const source = await readSource(
         { workspaceRoot: root, filePath, position: { line: 0, character: 0 } },
         signal,
         root,
         budget,
       );
-      file_path = relative(root, filePath).replaceAll("\\", "/");
+      file_path = relative(source.root, fileURLToPath(source.uri)).replaceAll("\\", "/");
     } catch {
       signal.throwIfAborted();
       partial = true;

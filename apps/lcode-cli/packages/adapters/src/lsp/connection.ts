@@ -5,11 +5,15 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DocumentAnalysis } from "./diagnostics.js";
 import {
+  forceKillDetachedChild,
   FrameReader,
   JavaServerStatusTracker,
   MAX_MESSAGE_BYTES,
   protocolError,
+  settleOwnerSafely,
+  waitClosedOrAbort,
 } from "./connection-status.js";
+import { probeVolumeCaseSensitive } from "./uri-key.js";
 import { childEnvironment, sectionSettings, type InstalledLspServer } from "./server.js";
 import { StderrBuffer } from "./stderr-buffer.js";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
@@ -48,6 +52,7 @@ export class LanguageConnection {
     scope?: Parameters<NonNullable<InstalledLspServer["prepare"]>>[2],
   ) {
     const owner = await prepareBashProcessOwner(process.platform);
+    void probeVolumeCaseSensitive(root);
     let prepared: Awaited<ReturnType<NonNullable<InstalledLspServer["prepare"]>>> | undefined;
     try {
       signal.throwIfAborted();
@@ -79,7 +84,7 @@ export class LanguageConnection {
       owner.attach(child);
       return connection;
     } catch {
-      await owner.settle();
+      await settleOwnerSafely(owner);
       await prepared?.cleanup();
       signal.throwIfAborted();
       throw new LspError("unavailable", "Could not start the configured language server.");
@@ -372,27 +377,24 @@ export class LanguageConnection {
   }
 
   private async teardown() {
-    if (!this.failure) {
-      const signal = AbortSignal.timeout(SHUTDOWN_MS);
-      try {
-        await this.request("shutdown", undefined, signal);
-        this.notify("exit");
-        this.child.stdin.end();
-        await Promise.race([
-          this.closed,
-          new Promise<void>((resolve) => {
-            if (signal.aborted) resolve();
-            else signal.addEventListener("abort", () => resolve(), { once: true });
-          }),
-        ]);
-      } catch {
-        /* 强制回收由同一 OS owner 兜底。 */
+    try {
+      if (!this.failure) {
+        const signal = AbortSignal.timeout(SHUTDOWN_MS);
+        try {
+          await this.request("shutdown", undefined, signal);
+          this.notify("exit");
+          this.child.stdin.end();
+          await waitClosedOrAbort(this.closed, signal);
+        } catch (shutdownErr) {
+          // 优雅关闭失败时由下方进程组强杀与 cleanup 兜底。
+          void shutdownErr;
+        }
       }
+      await settleOwnerSafely(this.owner);
+      forceKillDetachedChild(this.child);
+      await this.closed;
+    } finally {
+      await this.cleanup?.();
     }
-    await this.owner.settle();
-    if (this.child.exitCode === null && this.child.signalCode === null && this.child.pid)
-      this.child.kill("SIGKILL");
-    await this.closed;
-    await this.cleanup?.();
   }
 }

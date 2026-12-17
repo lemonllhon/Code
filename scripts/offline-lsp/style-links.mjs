@@ -129,8 +129,14 @@ async function* componentPaths(root) {
 
 // 每个服务进程只持有一个已授权根的紧凑反向索引。原文和完整语法树在批次结束后释放。
 // Windows 下文件变更通知与磁盘路径可能存在盘符或文件名大小写差异，依赖表统一按规范化键匹配。
-const pathKey = (value) =>
-  process.platform === "win32" ? resolve(value).toLowerCase() : resolve(value);
+const pathKey = (value) => {
+  const resolved = resolve(value);
+  if (process.platform === "win32") return resolved.toLowerCase();
+  if (process.platform === "darwin") {
+    return resolved.normalize("NFC").replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+  }
+  return resolved;
+};
 
 let current;
 function newIndex(root) {

@@ -154,7 +154,7 @@ async function findLatestArtifactFile(
     for await (const entry of entries) {
       if (entry.isDirectory()) versions.push(entry.name);
     }
-    versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    versions.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
     for (const ver of versions) {
       const candidate = join(artifactDir, ver, `${artifactId}-${ver}${ext}`);
       if (await isRegularFile(candidate)) return candidate;

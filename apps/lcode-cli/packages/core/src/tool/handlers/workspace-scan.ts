@@ -69,8 +69,11 @@ export async function workspaceScan(
   const resolveTarget = createScanTargetResolver(context);
 
   const anchorRelRaw = api.relative(workspaceRoot, anchor.filePath).replaceAll("\\", "/");
-  const resolvedAnchor =
-    anchorRelRaw && isRelativeLspPath(anchorRelRaw) ? await resolveTarget(anchorRelRaw) : undefined;
+  // 若 anchor.filePath 与 workspaceRoot 仅因 macOS `/var`↔`/private/var`、符号链接或 APFS 大小写不同而未命中相对路径，
+  // 直接交由目标端 resolveTarget(anchor.filePath) 走 realpath 归并，避免 canonicalAnchorName 退化为 `../../../...`。
+  const anchorLookup =
+    anchorRelRaw && isRelativeLspPath(anchorRelRaw) ? anchorRelRaw : anchor.filePath;
+  const resolvedAnchor = anchorLookup ? await resolveTarget(anchorLookup) : undefined;
   const canonicalAnchorPath = resolvedAnchor?.valid ? resolvedAnchor.filePath : anchor.filePath;
   const canonicalAnchorName = resolvedAnchor?.valid ? resolvedAnchor.file_path : anchorRelRaw;
 

@@ -1,8 +1,5 @@
 import { posix, win32 } from "node:path";
-import {
-  replaceRemoteWorkspaceIdentityPath,
-  type ProjectContextSnapshot,
-} from "@lcode/shared";
+import { replaceRemoteWorkspaceIdentityPath, type ProjectContextSnapshot } from "@lcode/shared";
 import { extractApplyPatchPaths } from "./handlers/apply-patch-parser.js";
 
 export const PROJECT_NATIVE_TOOLS = new Set([
@@ -28,6 +25,29 @@ export const projectEnvironmentKey = (member: { workspaceIdentity?: string }) =>
     ? replaceRemoteWorkspaceIdentityPath(member.workspaceIdentity, "/")
     : "local";
 
+export function normalizeLocalPosixAlias(targetPath: string, isLocal = true): string {
+  if (!isLocal || process.platform !== "darwin") return targetPath;
+  return targetPath.normalize("NFC").replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+}
+
+export function resolvePathWithinWorkspace(
+  workspacePath: string,
+  filePath: string,
+): string | undefined {
+  const pathApi = projectPathApi(workspacePath);
+  const abs = pathApi.isAbsolute(filePath)
+    ? pathApi.normalize(filePath)
+    : pathApi.resolve(workspacePath, filePath);
+  const rel = pathApi.relative(
+    normalizeLocalPosixAlias(workspacePath),
+    normalizeLocalPosixAlias(abs),
+  );
+  return rel === "" ||
+    (!pathApi.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${pathApi.sep}`))
+    ? abs
+    : undefined;
+}
+
 export function selectProjectToolMember(
   snapshot: ProjectContextSnapshot,
   input: Record<string, unknown>,
@@ -45,18 +65,17 @@ export function selectProjectToolMember(
   }
   const firstPatchPath =
     typeof input.patch === "string" ? extractApplyPatchPaths(input.patch)[0] : undefined;
-  const path = [
-    input.file_path,
-    input.path,
-    input.cwd,
-    firstFile?.file_path,
-    firstPatchPath,
-  ].find((value) => typeof value === "string") as string | undefined;
+  const path = [input.file_path, input.path, input.cwd, firstFile?.file_path, firstPatchPath].find(
+    (value) => typeof value === "string",
+  ) as string | undefined;
   if (path && projectPathApi(path).isAbsolute(path)) {
     const matches = snapshot.members.filter((member) => {
       const api = projectPathApi(member.workspacePath);
       if (api !== projectPathApi(path)) return false;
-      const child = api.relative(member.workspacePath, path);
+      const isLocal = projectEnvironmentKey(member) === "local";
+      const memberRoot = normalizeLocalPosixAlias(member.workspacePath, isLocal);
+      const targetPath = normalizeLocalPosixAlias(path, isLocal);
+      const child = api.relative(memberRoot, targetPath);
       return !api.isAbsolute(child) && child !== ".." && !child.startsWith(`..${api.sep}`);
     });
     if (new Set(matches.map(projectEnvironmentKey)).size > 1)

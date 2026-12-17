@@ -33,3 +33,21 @@ export async function resolveExternalMavenRepo(root: string, candidate: string) 
     return undefined;
   }
 }
+
+/** 补充 macOS Homebrew 与 Linux 包装脚本 `/usr/bin/mvn` 对应的标准全局 Maven 配置路径。 */
+export function posixFallbackMavenSettingsCandidates(): string[] {
+  if (process.platform === "darwin") {
+    return [
+      "/opt/homebrew/opt/maven/libexec/conf/settings.xml",
+      "/usr/local/opt/maven/libexec/conf/settings.xml",
+    ];
+  }
+  if (process.platform === "linux") {
+    return [
+      "/usr/share/maven/conf/settings.xml",
+      "/opt/maven/conf/settings.xml",
+      "/etc/maven/settings.xml",
+    ];
+  }
+  return [];
+}

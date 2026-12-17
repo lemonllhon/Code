@@ -43,6 +43,7 @@ import {
   signPackagedMiseRuntimeAssets,
   verifySignedMiseRuntimeAssets,
 } from "./scripts/sign-mise-runtime-assets.mjs";
+import { signPackagedLanguageServerAssets } from "./scripts/sign-lsp-runtime-assets.mjs";
 const ELECTRON_BUILDER_ARCH = {
   1: "x64",
   3: "arm64",
@@ -591,6 +592,7 @@ export default {
           signMacExecutable(packagedExecdPath, {
             identity: macSigningPolicy.identity,
             hardenedRuntime: macSigningPolicy.hardenedRuntime,
+            secureTimestamp: !macSigningPolicy.requireAdhoc,
           }),
         );
       }
@@ -605,9 +607,18 @@ export default {
           signMacExecutable(packagedLemonSealPath, {
             identity: macSigningPolicy.identity,
             hardenedRuntime: macSigningPolicy.hardenedRuntime,
+            secureTimestamp: !macSigningPolicy.requireAdhoc,
           }),
         );
       }
+      await runTimedAsync("afterPack:signPackagedLanguageServers", () =>
+        signPackagedLanguageServerAssets({
+          resourcesDir,
+          identity: macSigningPolicy.identity,
+          hardenedRuntime: macSigningPolicy.hardenedRuntime,
+          secureTimestamp: !macSigningPolicy.requireAdhoc,
+        }),
+      );
     }
     await runTimedAsync("afterPack:validatePackagedMise", () =>
       validatePackagedMiseRuntimeAssets({

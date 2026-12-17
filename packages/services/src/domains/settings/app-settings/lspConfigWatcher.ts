@@ -55,7 +55,10 @@ export function computeLspConfigFingerprint(doc: Record<string, unknown> | undef
 }
 
 function sameFileName(a: string, b: string): boolean {
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (process.platform === "win32" || process.platform === "darwin") {
+    return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+  }
+  return a === b;
 }
 
 function tryReadLsp(doc: Record<string, unknown> | undefined): UserLspConfig | undefined {

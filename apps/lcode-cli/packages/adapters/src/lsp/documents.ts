@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { access, open, realpath, stat } from "node:fs/promises";
+import { access, lstat, open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LspQuery } from "@lcode/contracts";
 import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
 import { LspError, resolveCursorPosition } from "./cursor-position.js";
+import { normalizeDarwinAliasPath, probeVolumeCaseSensitive } from "./uri-key.js";
 
 export { LspError, resolveCursorPosition };
 
@@ -21,6 +22,10 @@ const HOVER_MARKUP_ONLY = /^(?:(?:`{3,}|~{3,})[^`~]*|---)$/u;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  return a === b ? 0 : a < b ? -1 : 1;
 }
 
 function within(root: string, path: string): boolean {
@@ -43,12 +48,22 @@ export async function readSource(
     "permission_denied",
     "LSP needs a readable source inside the selected workspace.",
   );
-  if (!within(request.workspaceRoot, path)) throw denied;
+  // 相对路径不得先跳出 workspaceRoot 再绕回；绝对路径允许 macOS `/var`↔`/private/var` 或 APFS 大小写变体进入后续 realpath 核验。
+  if (!isAbsolute(request.filePath) && !within(request.workspaceRoot, path)) throw denied;
   try {
     const [root, file] = await Promise.all([realpath(request.workspaceRoot), realpath(path)]);
     // 请求排队期间根目录链接可能被替换，读取正文前对照用户授权时记录的规范路径。
     if ((trustedRoot && relative(trustedRoot, root)) || !within(root, file)) throw denied;
-    if (contextBudget && relative(path, file)) throw denied;
+    if (contextBudget) {
+      const linkInfo = await lstat(path);
+      if (linkInfo.isSymbolicLink()) throw denied;
+      const normPath = normalizeDarwinAliasPath(path);
+      const normFile = normalizeDarwinAliasPath(file);
+      if (relative(normPath, normFile)) {
+        const sensitive = await probeVolumeCaseSensitive(file);
+        if (sensitive || relative(normPath.toLowerCase(), normFile.toLowerCase())) throw denied;
+      }
+    }
     // 先拒绝管道和设备，再对打开的文件重新核验类型与大小，避免读取发生在检查之前。
     if (!(await stat(file)).isFile()) throw denied;
     const handle = await open(file, "r");
@@ -191,7 +206,7 @@ async function locationPath(root: string, uri: string) {
     const url = new URL(uri);
     if (url.protocol !== "file:" || url.host || url.search || url.hash) return;
     const file = fileURLToPath(url);
-    if (!within(root, file)) return;
+    // 先经 realpath 归并 macOS `/var`↔`/private/var` 与 APFS 大小写变体，再对规范路径做越界校验。
     const actual = await realpath(file);
     if (!within(root, actual) || !(await stat(actual)).isFile()) return;
     await access(actual, constants.R_OK);
@@ -302,13 +317,13 @@ export class LocationResults {
     const { unique, reasons } = this;
     const ordered = [...unique.values()].sort(
       (a, b) =>
-        a.file_path.localeCompare(b.file_path) ||
+        compareCodeUnits(a.file_path, b.file_path) ||
         (a.range?.start.line ?? 0) - (b.range?.start.line ?? 0) ||
         (a.range?.start.character ?? 0) - (b.range?.start.character ?? 0) ||
         (a.range?.end.line ?? 0) - (b.range?.end.line ?? 0) ||
         (a.range?.end.character ?? 0) - (b.range?.end.character ?? 0) ||
-        (a.name ?? "").localeCompare(b.name ?? "") ||
-        (a.kind ?? "").localeCompare(b.kind ?? ""),
+        compareCodeUnits(a.name ?? "", b.name ?? "") ||
+        compareCodeUnits(a.kind ?? "", b.kind ?? ""),
     );
     const start = offset > 0 ? Math.min(offset, ordered.length) : 0;
     const locations: typeof ordered = [];

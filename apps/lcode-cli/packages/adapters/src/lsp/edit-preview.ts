@@ -13,6 +13,7 @@ import {
   unsupportedEditPreview,
 } from "./edit-preview-patch.js";
 import { assertSafeRename, type RenamedFileSnapshot } from "./rename-safety.js";
+import { probeVolumeCaseSensitive } from "./uri-key.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -31,14 +32,24 @@ export async function textPreview(
   const patch = ["*** Begin Patch"];
   const budget = { remainingBytes: 8 * 1024 * 1024 };
   let count = 0;
-  for (const [uri, list] of [...changes].sort(([a], [b]) => a.localeCompare(b))) {
+  // 提前探测工作区所在卷真实大小写敏感性，供后续重命名检查在大小写敏感/不敏感 APFS 卷上准确区分路径。
+  await probeVolumeCaseSensitive(request.workspaceRoot);
+  // 按与系统 locale 无关的 UTF-16 码元全序遍历，确保补丁文件顺序与 SHA-256 digest 跨 OS/locale 一致。
+  for (const [uri, list] of [...changes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     count += list.length;
     if (count > 200) {
       return unsupportedEditPreview(`Edit preview exceeds the 200-edit limit (${count} edits).`);
     }
     if (!uri.startsWith("file:")) return unsupportedEditPreview();
     const filePath = fileURLToPath(uri);
-    const file_path = relative(request.workspaceRoot, filePath).replaceAll("\\", "/");
+    const source = await readSource(
+      { workspaceRoot: request.workspaceRoot, filePath, position: { line: 0, character: 0 } },
+      signal,
+      request.workspaceRoot,
+      budget,
+    );
+    const canonicalFilePath = fileURLToPath(source.uri);
+    const file_path = relative(source.root, canonicalFilePath).replaceAll("\\", "/");
     if (
       !file_path ||
       file_path.trim() !== file_path ||
@@ -47,15 +58,9 @@ export async function textPreview(
     ) {
       return unsupportedEditPreview();
     }
-    const source = await readSource(
-      { workspaceRoot: request.workspaceRoot, filePath, position: { line: 0, character: 0 } },
-      signal,
-      request.workspaceRoot,
-      budget,
-    );
     const { before, after, spans } = applyTextEdits(source.text, list);
     if (before === after) continue;
-    snapshots.push({ filePath, before, after, spans });
+    snapshots.push({ filePath: canonicalFilePath, before, after, spans });
     files.push({ file_path, before: hash(before), after: hash(after) });
     patch.push("*** Update File: " + file_path, ...buildUniquePatchHunk(before, after));
   }

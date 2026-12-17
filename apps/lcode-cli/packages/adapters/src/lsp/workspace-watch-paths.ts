@@ -1,5 +1,6 @@
 import { lstat, opendir, realpath } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { getCachedVolumeCaseSensitive, normalizeDarwinAliasPath } from "./uri-key.js";
 import {
   hasRootComposerVendorLayout,
   inspectComposerManifest,
@@ -181,13 +182,27 @@ export function isManifestPath(filePath: string): boolean {
   return MANIFEST_EXTENSIONS.has(extname(name));
 }
 
-export function normalizeWatchPath(filePath: string): string {
-  const resolved = resolve(filePath);
-  return isWindows ? resolved.toLowerCase() : resolved;
+export function normalizeWatchPath(filePath: string, caseSensitive?: boolean): string {
+  const resolved = normalizeDarwinAliasPath(resolve(filePath));
+  const sensitive = caseSensitive ?? (isWindows ? false : getCachedVolumeCaseSensitive(resolved));
+  return sensitive ? resolved : resolved.toLowerCase();
 }
 
-export function relativeWithinWatchRoot(root: string, target: string): string | undefined {
-  const rel = relative(normalizeWatchPath(root), normalizeWatchPath(target));
+export function relativeWithinWatchRoot(
+  root: string,
+  target: string,
+  caseSensitive?: boolean,
+): string | undefined {
+  const resolvedRoot = normalizeDarwinAliasPath(resolve(root));
+  const sensitive =
+    caseSensitive ?? (isWindows ? false : getCachedVolumeCaseSensitive(resolvedRoot));
+  const normRoot = normalizeWatchPath(root, sensitive);
+  const normTarget = normalizeWatchPath(target, sensitive);
+  if (sensitive) {
+    const prefix = normRoot.endsWith(sep) ? normRoot : `${normRoot}${sep}`;
+    if (normTarget !== normRoot && !normTarget.startsWith(prefix)) return undefined;
+  }
+  const rel = relative(normRoot, normTarget);
   if (rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`))) {
     return rel;
   }

@@ -1,3 +1,4 @@
+import { isSameDocumentUri } from "./connection-status.js";
 import { isRecord, LspError, malformed } from "./documents.js";
 import type { RenamedSpan } from "./rename-safety.js";
 
@@ -5,12 +6,12 @@ export function unsupportedEditPreview(message = "A complete text-only edit is r
   throw new LspError("unsupported_operation", message);
 }
 
-// rust-analyzer 在 Windows 回传小写盘符。只统一盘符，路径其余部分仍精确匹配，防止混淆区分大小写的目录。
+// 根因：此前仅在 win32 归一盘符并按原始字符串比对 `uri === anchor`，导致 vscode-uri 对 `(`, `)`, `@`, `+`, `:` 等字符
+// 百分号编码后（如 Next.js `(group)`、SvelteKit `+page.ts`）或 macOS `/var`↔`/private/var`/APFS 大小写变体直接报 unsupported_operation。
+// 修复依据：统一走 `isSameDocumentUri` 按解码后的规范路径与卷大小写语义匹配锚点。
 function anchorUri(uri: string, anchor?: string): string {
-  if (process.platform !== "win32" || !anchor || !/^file:\/\/\/[a-z]:\//i.test(uri)) return uri;
-  const normalizeDrive = (value: string) =>
-    value.replace(/^file:\/\/\/[A-Z]:\//, (drive) => drive.toLowerCase());
-  return normalizeDrive(uri) === normalizeDrive(anchor) ? anchor : uri;
+  if (!anchor) return uri;
+  return uri === anchor || isSameDocumentUri(uri, anchor) ? anchor : uri;
 }
 
 export function normalizeWorkspaceEditChanges(

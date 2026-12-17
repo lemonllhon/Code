@@ -28,8 +28,33 @@ export function readLsp(document: Record<string, unknown>): UserLspConfig {
   return document.lsp as UserLspConfig;
 }
 
-export const pathKey = (path: string) =>
-  process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
+export const pathKey = (path: string) => {
+  const resolved = resolve(path);
+  if (process.platform === "win32") return resolved.toLowerCase();
+  if (process.platform === "darwin") {
+    return resolved.normalize("NFC").replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+  }
+  return resolved;
+};
+
+/**
+ * 根因：此前 `localRoot` 仅做原始 `known.has(pathKey(workspacePath))`，当设置中存有符号链接路径或 macOS APFS 大小写别名时，
+ * 传入规范化 `root` 会报 `"Unknown local workspace"` 并丢失工作区状态。
+ * 修复依据：先直接比对原路径与规范根键，未命中时再对已记录本地工作区执行 `realpath` 回退比对。
+ */
+export async function matchesKnownLocalWorkspace(
+  known: ReadonlySet<string>,
+  workspacePath: string,
+  canonicalRoot: string,
+): Promise<boolean> {
+  const canonicalKey = pathKey(canonicalRoot);
+  if (known.has(canonicalKey) || known.has(pathKey(workspacePath))) return true;
+  for (const entry of known) {
+    const resolved = await realpath(entry).catch(() => undefined);
+    if (resolved && pathKey(resolved) === canonicalKey) return true;
+  }
+  return false;
+}
 
 export async function matchingRoots(roots: string[], root: string) {
   const canonical = pathKey(root);
@@ -155,14 +180,8 @@ export function buildDependencyTarget(params: {
         return false;
       }
       const known = localWorkspaceKeys(await params.getSettings());
-      if (known.has(canonicalRootKey)) return { rust, java };
-      if (known.has(pathKey(workspacePath))) {
-        const resolved = await realpath(workspacePath).catch(() => undefined);
-        if (resolved && pathKey(resolved) === canonicalRootKey) return { rust, java };
-      }
-      for (const entry of known) {
-        const resolved = await realpath(entry).catch(() => undefined);
-        if (resolved && pathKey(resolved) === canonicalRootKey) return { rust, java };
+      if (await matchesKnownLocalWorkspace(known, workspacePath, canonical)) {
+        return { rust, java };
       }
       return false;
     },

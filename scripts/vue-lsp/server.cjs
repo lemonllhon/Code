@@ -1,14 +1,13 @@
 const fs = require("node:fs");
-const { isAbsolute, relative, sep } = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { createConnection, TextDocumentSyncKind } = require("@volar/language-server/node");
 const vuePlugin = require("@vue/typescript-plugin");
 const ts = require("typescript");
+const { normalizePathKey: normalizeKey, resolveWithinWorkspaceDir } = require("./path-utils.cjs");
 
 const connection = createConnection();
 const pluginName = "@vue/typescript-plugin";
 const noop = () => {};
-const isWindows = process.platform === "win32";
 const MAX_WATCHED_FILES = 2048;
 const MAX_WATCHED_DIRS = 512;
 const watchedFiles = new Map();
@@ -18,10 +17,7 @@ let watchedDirCount = 0;
 let watchOverflowed = false;
 let needsProjectReload = false;
 
-function normalizePathKey(filePath) {
-  const unified = String(filePath).replaceAll("\\", "/");
-  return isWindows ? unified.toLowerCase() : unified;
-}
+const normalizePathKey = (filePath) => normalizeKey(filePath, ts.sys.useCaseSensitiveFileNames);
 
 function skipWatch(path) {
   // 仅跳过只读内置 TS 标准库与构建缓存目录；保留项目依赖包（node_modules/<pkg>）的内存指纹跟踪，
@@ -252,12 +248,10 @@ connection.onDidChangeWatchedFiles(({ changes }) => {
 connection.onDidOpenTextDocument(({ textDocument }) => {
   const { uri, languageId, text } = textDocument;
   const path = fileURLToPath(uri);
-  const local = relative(process.cwd(), path);
   if (
     !SUPPORTED_LANG_IDS.has(languageId) ||
     !SUPPORTED_EXT_RE.test(path) ||
-    isAbsolute(local) ||
-    local.startsWith(`..${sep}`)
+    !resolveWithinWorkspaceDir(path)
   )
     throw new Error("Expected a workspace Vue or TypeScript/JavaScript document");
   const existing = opened.get(uri);

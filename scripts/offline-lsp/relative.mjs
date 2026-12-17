@@ -10,16 +10,18 @@ export async function readRelative(doc, ctx, relativePath) {
     isAbsolute(relativePath)
   )
     return;
-  const root = ctx.workspaceRoot;
-  function inside(path) {
-    const name = relative(root, path);
+  // 根因：此前直接将 `realpath(path)` 与未做 `realpath` 的 `ctx.workspaceRoot` 比较，在 macOS `/var`→`/private/var`
+  // 或 Linux 符号链接工作区下会误判越界并静默返回 undefined。
+  // 修复依据：对 `ctx.workspaceRoot` 与目标文件同时做 `realpath` 归并后再校验边界。
+  const root = await realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot);
+  function inside(base, path) {
+    const name = relative(base, path);
     return name && !isAbsolute(name) && name !== ".." && !name.startsWith(".." + sep);
   }
   try {
     const path = resolve(dirname(fileURLToPath(doc.uri)), relativePath);
-    if (!inside(path)) return;
     const target = await realpath(path);
-    if (!inside(target)) return;
+    if (!inside(root, target)) return;
     const uri = pathToFileURL(target).href;
     if (uri === doc.uri) return doc;
     const file = await open(target, "r");

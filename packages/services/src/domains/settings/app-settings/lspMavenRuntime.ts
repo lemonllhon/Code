@@ -65,10 +65,19 @@ async function listChildDirs(parentDir: string | undefined): Promise<string[]> {
   if (!parentDir || !isAbsolute(parentDir)) return [];
   try {
     const entries = await readdir(parentDir, { withFileTypes: true });
-    return entries
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+    const names: string[] = [];
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        names.push(entry.name);
+        continue;
+      }
+      if (entry.isSymbolicLink()) {
+        const info = await stat(join(parentDir, entry.name)).catch(() => undefined);
+        if (info?.isDirectory()) names.push(entry.name);
+      }
+    }
+    return names
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
       .map((name) => join(parentDir, name));
   } catch {
     return [];
@@ -82,6 +91,8 @@ async function collectWellKnownJdkBases(env: NodeJS.ProcessEnv): Promise<string[
     bases.push(join(home, ".sdkman", "candidates", "java", "current"));
     bases.push(...(await listChildDirs(join(home, ".sdkman", "candidates", "java"))));
     bases.push(...(await listChildDirs(join(home, ".jdks"))));
+    bases.push(...(await listChildDirs(join(home, ".local", "share", "mise", "installs", "java"))));
+    bases.push(...(await listChildDirs(join(home, ".asdf", "installs", "java"))));
   }
   if (process.platform === "win32") {
     for (const pf of [
@@ -117,6 +128,8 @@ async function collectWellKnownJdkBases(env: NodeJS.ProcessEnv): Promise<string[
     }
   } else {
     bases.push(...(await listChildDirs("/usr/lib/jvm")));
+    bases.push(...(await listChildDirs("/usr/lib64/jvm")));
+    bases.push(...(await listChildDirs("/usr/java")));
     bases.push("/home/linuxbrew/.linuxbrew/opt/openjdk/libexec");
   }
   return bases;
@@ -265,9 +278,11 @@ export async function resolveSystemMavenLauncher(
     if (val && isAbsolute(val)) homes.push(val, join(val, "mvn"), join(val, "libexec"));
   }
   const binNames = process.platform === "win32" ? ["mvn.cmd", "mvn.bat", "mvn"] : ["mvn"];
-  for (const dir of (readEnvVar(env, "PATH") ?? "").split(delimiter)) {
-    const trimmed = dir.trim();
-    if (!trimmed || !isAbsolute(trimmed)) continue;
+  const pathDirs = (readEnvVar(env, "PATH") ?? "")
+    .split(delimiter)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry && isAbsolute(entry));
+  for (const trimmed of pathDirs) {
     for (const bin of binNames) {
       const resolvedBin = await safeExternalRealpath(root, join(trimmed, bin));
       if (
@@ -280,6 +295,13 @@ export async function resolveSystemMavenLauncher(
         const base = dirname(dirname(resolvedBin));
         homes.push(base, join(base, "libexec"));
       }
+    }
+  }
+  if (pathDirs.length > 0) {
+    if (process.platform === "darwin") {
+      homes.push("/opt/homebrew/opt/maven/libexec", "/usr/local/opt/maven/libexec");
+    } else if (process.platform === "linux") {
+      homes.push("/usr/share/maven", "/opt/maven");
     }
   }
   const seen = new Set<string>();

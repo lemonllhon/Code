@@ -250,3 +250,46 @@ CLI 扫描器：按规范身份归并原生与单文件诊断，核验页间总�
     - [cross-language-vue-scope.ts](../apps/lcode-cli/packages/adapters/src/lsp/cross-language-vue-scope.ts) 与 [cross-language-vue.ts](../apps/lcode-cli/packages/adapters/src/lsp/cross-language-vue.ts) 的定义 URI 比对不再硬编码 `win32` 小写判断，改为基于异步 `realpath` 归并符号链接（如 macOS `/var` → `/private/var`），并通过 `(dev, ino)` 探测工作区所在卷的真实大小写敏感性：在默认大小写不敏感 APFS / Windows NTFS 上统一折叠大小写，在大小写敏感 APFS / Linux 卷上保持 `base.ts` 与 `Base.ts` 独立不误合并。
 13. **诊断全序与分页校验脱离系统 locale 依赖**：
     - [diagnostics.ts](../apps/lcode-cli/packages/adapters/src/lsp/diagnostics.ts) 与 [workspace-scan-diagnostics.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan-diagnostics.ts) 的 `compareStringsStrict` 统一使用纯 UTF-16 码元全序（`a < b ? -1 : 1`），彻底消除 `localeCompare` 在跨操作系统/跨设备远控（如 macOS 客户端连 Linux SSH 远端）因默认 locale 差异引发的翻页顺序分歧，同时与 `workspace.files` / `legacy.files` 排序语义保持一致。
+
+---
+
+## 第六轮补充（2026-12-17）：全量 LSP 的 macOS 与 Linux 缺口收口
+
+### 批 A：打包签名、Linux 解压、musl 识别与远端 SSH 部署完整性
+
+1. **macOS 原生 Mach-O LSP 二进制签名**：
+   - [electron-builder.config.js](../packages/desktop/electron-builder.config.js) 的 `afterPack` 在 `darwin` 构建中对 `Contents/Resources/glm/packages/language-servers/` 下的 4 个原生可执行文件（`phpantom/phpantom_lsp`、`gopls/gopls`、`rust-analyzer/rust-analyzer`、`clangd/bin/clangd`）逐一执行签名校验（证书模式启用 `--timestamp` 满足公证，ad-hoc 默认维持 `--timestamp=none`），并在签名后同步刷新 `manifest.json` 对应条目的 `sha256`。
+2. **Linux 可选包/SDK 解压路径容错**：
+   - [lspPackages.ts](../packages/services/src/domains/settings/app-settings/lspPackages.ts) 不再硬编码 `/usr/bin/tar` 与 `/usr/bin/unzip`；按 `/usr/bin/tar` → `/bin/tar` → `PATH` 解析 `tar`，Linux 解压 `.zip` 依次探测 `/usr/bin/unzip`、`/bin/unzip`、`PATH` 中 `unzip`/`bsdtar`/`python3`（`-m zipfile`），适配 Alpine / non-usrmerge Debian / NixOS 与最小化容器。
+3. **Linux musl 环境过滤 glibc 原生 LSP 二进制**：
+   - [native.ts](../apps/lcode-cli/packages/adapters/src/lsp/native.ts) 识别 Linux musl 运行时（缺失 `glibcVersionRuntime`），跳过 glibc 动态链接的 `phpantom`、`rust-analyzer`、`clangd`（仅保留静态链接的 `gopls`），避免在 Alpine/musl 主机误报 `available` 却在启动时 `ENOENT`；同时将 `clangd`/`rust-analyzer` 的 `reuse` 统一对齐 `supportsRecursiveWatch()`（而非硬编码 `win32-x64`）。
+4. **生产态 SSH 远端部署跳过检查补齐原生 LSP 可执行文件**：
+   - [lcodeAgentDeploy.ts](../packages/server/src/remote/lcodeAgentDeploy.ts) 与 [lcodeAgentOfficialPluginAssets.ts](../packages/server/src/remote/lcodeAgentOfficialPluginAssets.ts) 在跳过判断中核验 4 个原生 LSP 可执行文件是否存在，缺失任一文件必须触发重新部署。
+
+### 批 B：POSIX 进程回收与内存压力判断
+
+5. **POSIX `teardown()` / `start()` 异常容错与进程组强杀**：
+   - [connection.ts](../apps/lcode-cli/packages/adapters/src/lsp/connection.ts) 对 `owner.settle()` 进行 `try/catch` 隔离，确保 BusyBox `ps` 不兼容或高负载超时时绝不跳过强杀、等待退出和 `cleanup()`（防止 JDT LS `.lcode.lock` 与临时目录泄漏）；POSIX `detached` 子进程强杀优先发送 `-pid` 进程组 `SIGKILL` 再回落单 PID `kill("SIGKILL")`。
+6. **Linux 内存压力判断改读 `MemAvailable`**：
+   - [index.ts](../apps/lcode-cli/packages/adapters/src/lsp/index.ts) 在 Linux 上读取 `/proc/meminfo` 的 `MemAvailable`（带节流缓存与 `freemem()` 回退），避免将可回收页缓存误判为内存不足导致无谓驱逐。
+
+### 批 C：macOS / Linux SDK 与工具链发现及环境变量透传
+
+7. **跟随符号链接扫描 JDK 目录**：
+   - [optional-runtime.ts](../apps/lcode-cli/packages/adapters/src/lsp/optional-runtime.ts) 与 [lspMavenRuntime.ts](../packages/services/src/domains/settings/app-settings/lspMavenRuntime.ts) 扫描 JDK 子目录时兼容指向目录的符号链接（修复 macOS Homebrew `/Library/Java/JavaVirtualMachines/*.jdk`、Linux `/usr/lib/jvm/default-java` 与 mise/asdf/sdkman 软链被跳过）。
+8. **补齐 macOS (x64/arm64) 与 Linux SDK / Maven / Dart / Rust / Go 路径与环境变量**：
+   - `optional-runtime.ts`：补齐 macOS Intel `openjdk@25` 与 `/usr/local/opt/dotnet/libexec`、双架构 `dotnet@10`、Linux `/usr/lib64/jvm`、`/usr/java`、`/usr/lib64/dotnet`、`/snap/dotnet-sdk/current`、mise/asdf Java 目录。
+   - [dart.ts](../apps/lcode-cli/packages/adapters/src/lsp/dart.ts)：补齐 Intel Caskroom Flutter、`share/flutter/bin`、Linux `/opt/dart-sdk/bin`、`/opt/flutter/bin`、`/snap/flutter/current/bin`，并修复软链 `flutter/bin/dart` 包装脚本解析其同目录 `cache/dart-sdk/bin`。
+   - `lspMavenRuntime.ts`、[lspMavenInspect.ts](../packages/services/src/domains/settings/app-settings/lspMavenInspect.ts)、[java-config.ts](../apps/lcode-cli/packages/adapters/src/lsp/java-config.ts)：兼容 Linux `/usr/bin/mvn` 包装脚本（探测 `/usr/share/maven`、`/etc/maven/settings.xml`、`/opt/maven`）与 macOS Homebrew Maven `libexec`，并补齐 Linux `/usr/lib64/jvm`、`/usr/java`。
+   - [native.ts](../apps/lcode-cli/packages/adapters/src/lsp/native.ts)、[lspCargo.ts](../packages/services/src/domains/settings/app-settings/lspCargo.ts)、[server.ts](../apps/lcode-cli/packages/adapters/src/lsp/server.ts) 与 [runtimeCommandEnv.ts](../packages/services/src/domains/runtime-environment/runtime-tools/runtimeCommandEnv.ts)：在非空 `PATH` 下增加标准 POSIX 工具链回退目录（`$CARGO_HOME/bin`、`~/.cargo/bin`、`$GOROOT/bin`、`/usr/local/go/bin`、`$GOPATH/bin`、`~/go/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin`、`/snap/bin`，保持 `PATH: ""` 测试隔离）并追加至 `gopls`/`rust-analyzer` 子进程 `PATH`；白名单补齐 `M2_HOME`、`MAVEN_HOME`、`DOTNET_ROOT`、`DART_SDK`、`FLUTTER_ROOT`、`FVM_HOME`、`PUB_CACHE`、`VIRTUAL_ENV`、`CONDA_PREFIX`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`LC_CTYPE`、`SDKROOT`、`DEVELOPER_DIR`。
+
+### 批 D 与批 E：APFS 大小写、`/var`↔`/private/var` 符号链接、URI 编码与跨平台排序
+
+9. **编辑预览 URI 匹配与确定性哈希**：
+   - [edit-preview-patch.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview-patch.ts) 与 [edit-preview.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview.ts) 改为解码文件路径语义比对（修复 `vscode-uri` 编码 `(`, `)`, `@`, `+`, `:`, `,`, `;`, `=` 导致 macOS/Linux 上 `previewRename` 与 `codeActions` 误报 `unsupported_operation`），按规范路径去重，并以 UTF-16 码元全序排序保证 `digest` 与 locale 无关。
+10. **文档推送状态、路径边界与热失效适配 macOS APFS 与符号链接**：
+    - [connection-status.ts](../apps/lcode-cli/packages/adapters/src/lsp/connection-status.ts) 统一按规范路径与卷大小写规则比对文档 URI，避免 macOS 上 `publishDiagnostics` 失配超时。
+    - [documents.ts](../apps/lcode-cli/packages/adapters/src/lsp/documents.ts)、[project-root.ts](../apps/lcode-cli/packages/adapters/src/lsp/project-root.ts)、[workspace-diagnostics.ts](../apps/lcode-cli/packages/adapters/src/lsp/workspace-diagnostics.ts)、[workspace-scan.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan.ts)、[rename-ts-host.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-host.ts)、[workspace-watch-paths.ts](../apps/lcode-cli/packages/adapters/src/lsp/workspace-watch-paths.ts)、[project-routing-member.ts](../apps/lcode-cli/packages/core/src/tool/project-routing-member.ts) 与 [project-routing-lsp.ts](../apps/lcode-cli/packages/core/src/tool/project-routing-lsp.ts)：在 `within()` / `relative()` 前规范化根目录与目标路径，按所在卷真实大小写敏感性归并（兼顾默认大小写不敏感 APFS 与大小写敏感 APFS/Linux，不放宽越界软链限制），并统一 [documents.ts](../apps/lcode-cli/packages/adapters/src/lsp/documents.ts) `LocationResults.finish` 排序与 [java-maven-inspect.ts](../apps/lcode-cli/packages/adapters/src/lsp/java-maven-inspect.ts) 固定 `"en"` locale。
+11. **桌面 LSP 设置与离线/配置/Vue 语言服务 POSIX 规范化**：
+    - [lspSettingsHelpers.ts](../packages/services/src/domains/settings/app-settings/lspSettingsHelpers.ts)、[lspSettings.ts](../packages/services/src/domains/settings/app-settings/lspSettings.ts)、[lspConfigWatcher.ts](../packages/services/src/domains/settings/app-settings/lspConfigWatcher.ts)：为本地工作区身份与配置文件名比对补齐 `realpath` 回退与卷大小写归并。
+    - [relative.mjs](../scripts/offline-lsp/relative.mjs)、[tailwind.mjs](../scripts/offline-lsp/tailwind.mjs)、[style-links.mjs](../scripts/offline-lsp/style-links.mjs)、[xml-server.mjs](../scripts/config-lsp/xml-server.mjs)、[server.cjs](../scripts/vue-lsp/server.cjs) 与 [handlers.cjs](../scripts/vue-lsp/handlers.cjs)：对 `workspaceRoot` 执行 `realpath` 归并后再校验越界与停止向上遍历，并按真实文件系统大小写敏感性归并路径键。

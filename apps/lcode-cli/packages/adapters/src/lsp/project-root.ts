@@ -58,7 +58,7 @@ export async function resolveServerProjectRoot(
   const mode = server.projectRootMode;
   if (!mode) return workspaceRoot;
   const resolvedFile = resolve(workspaceRoot, filePath);
-  if (!within(workspaceRoot, resolvedFile)) return workspaceRoot;
+  if (!isAbsolute(filePath) && !within(workspaceRoot, resolvedFile)) return workspaceRoot;
   const [canonicalRoot, canonicalFile] = await Promise.all([
     realpath(workspaceRoot).catch(() => undefined),
     realpath(resolvedFile).catch(() => undefined),
@@ -253,6 +253,9 @@ export async function hasExternalGoReplace(
   workspaceRoot: string,
 ): Promise<boolean> {
   const canonicalWorkspace = await realpath(workspaceRoot).catch(() => resolve(workspaceRoot));
+  const canonicalConnectionRoot = await realpath(connectionRoot).catch(() =>
+    resolve(connectionRoot),
+  );
   const withinWorkspace = async (baseDir: string, rawTarget: string): Promise<boolean> => {
     const resolvedTarget = resolve(baseDir, rawTarget);
     const canonicalTarget = await realpath(resolvedTarget).catch(() => resolvedTarget);
@@ -272,11 +275,11 @@ export async function hasExternalGoReplace(
     return true;
   };
 
-  const rootWork = join(connectionRoot, "go.work");
+  const rootWork = join(canonicalConnectionRoot, "go.work");
   const hasRootWork = await isRegularFile(rootWork);
   if (hasRootWork) enqueue(rootWork, true);
   else if (await hasAncestorGoWork(canonicalWorkspace)) return true;
-  const rootMod = join(connectionRoot, "go.mod");
+  const rootMod = join(canonicalConnectionRoot, "go.mod");
   if (await isRegularFile(rootMod)) enqueue(rootMod, false);
 
   while (queue.length > 0) {

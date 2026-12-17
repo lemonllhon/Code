@@ -69,11 +69,13 @@ export function createScanTargetResolver(context: ToolExecutionContext) {
     const pending = (async (): Promise<CanonicalScanTarget> => {
       const abs = api.resolve(workspaceRoot, rawName);
       const fallbackRel = api.relative(workspaceRoot, abs).replaceAll("\\", "/");
+      const rawIsAbs = api.isAbsolute(rawName);
       if (
-        !isRelativeLspPath(rawName) ||
-        !isRelativeLspPath(fallbackRel) ||
-        !fallbackRel ||
-        fallbackRel.length > 1024
+        !rawIsAbs &&
+        (!isRelativeLspPath(rawName) ||
+          !isRelativeLspPath(fallbackRel) ||
+          !fallbackRel ||
+          fallbackRel.length > 1024)
       ) {
         return {
           valid: false,
@@ -101,6 +103,15 @@ export function createScanTargetResolver(context: ToolExecutionContext) {
           verifyPath: realFile,
           file_path: canonicalRel,
           onDisk: true,
+        };
+      }
+      if (!isRelativeLspPath(fallbackRel) || !fallbackRel || fallbackRel.length > 1024) {
+        return {
+          valid: false,
+          filePath: abs,
+          verifyPath: abs,
+          file_path: fallbackRel,
+          onDisk: false,
         };
       }
       return {

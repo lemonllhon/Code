@@ -42,14 +42,22 @@ async function childSdkBins(
   filter?: (name: string) => boolean,
 ) {
   const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
-  return entries
-    .filter(
-      (entry) =>
-        entry.isDirectory() && !entry.name.startsWith(".") && (!filter || filter(entry.name)),
-    )
-    .map((entry) => entry.name)
-    .sort(descending)
-    .map((name) => join(parent, name, ...subpath));
+  // 根因：仅以 entry.isDirectory() 过滤会跳过 macOS Homebrew `/Library/Java/JavaVirtualMachines/*.jdk`
+  // 以及 Linux `/usr/lib/jvm/default-java` 等符号链接 JDK。
+  // 修复依据：对符号链接通过 stat 核验其目标是否为目录，保留安全只读扫描语义。
+  const names: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".") || (filter && !filter(entry.name))) continue;
+    if (entry.isDirectory()) {
+      names.push(entry.name);
+      continue;
+    }
+    if (entry.isSymbolicLink()) {
+      const targetInfo = await stat(join(parent, entry.name)).catch(() => undefined);
+      if (targetInfo?.isDirectory()) names.push(entry.name);
+    }
+  }
+  return names.sort(descending).map((name) => join(parent, name, ...subpath));
 }
 
 async function javaVersion(base: string) {
@@ -94,8 +102,7 @@ async function systemCandidateDirs(env: NodeJS.ProcessEnv, java: boolean) {
     ...new Set([envVariable(env, "USERPROFILE"), envVariable(env, "HOME")].filter(localPath)),
   ];
   const scoop = envVariable(env, "SCOOP");
-  const programFiles =
-    process.platform === "win32" ? envVariable(env, "ProgramFiles") : undefined;
+  const programFiles = process.platform === "win32" ? envVariable(env, "ProgramFiles") : undefined;
 
   if (java) {
     const sdkman = envVariable(env, "SDKMAN_DIR");
@@ -111,16 +118,23 @@ async function systemCandidateDirs(env: NodeJS.ProcessEnv, java: boolean) {
       dirs.push(join(userHome, ".sdkman", "candidates", "java", "current", "bin"));
       dirs.push(...(await childSdkBins(join(userHome, ".jdks"), ["bin"])));
       dirs.push(
+        ...(await childSdkBins(join(userHome, ".local", "share", "mise", "installs", "java"), [
+          "bin",
+        ])),
+      );
+      dirs.push(...(await childSdkBins(join(userHome, ".asdf", "installs", "java"), ["bin"])));
+      dirs.push(
         ...(await childSdkBins(join(userHome, "scoop", "apps"), ["current", "bin"], (n) =>
           scoopJdkPattern.test(n),
         )),
       );
       if (process.platform === "darwin") {
         dirs.push(
-          ...(await childSdkBins(
-            join(userHome, "Library", "Java", "JavaVirtualMachines"),
-            ["Contents", "Home", "bin"],
-          )),
+          ...(await childSdkBins(join(userHome, "Library", "Java", "JavaVirtualMachines"), [
+            "Contents",
+            "Home",
+            "bin",
+          ])),
         );
       }
     }
@@ -138,21 +152,23 @@ async function systemCandidateDirs(env: NodeJS.ProcessEnv, java: boolean) {
       }
     }
     if (process.platform === "darwin") {
-      if (pathEntries.includes("/usr/bin")) {
+      const hasMacSystemPath =
+        pathEntries.includes("/usr/bin") ||
+        pathEntries.includes("/opt/homebrew/bin") ||
+        pathEntries.includes("/usr/local/bin");
+      if (hasMacSystemPath) {
         dirs.push(
           ...(await childSdkBins("/Library/Java/JavaVirtualMachines", ["Contents", "Home", "bin"])),
         );
-      }
-      if (pathEntries.includes("/opt/homebrew/bin")) {
-        for (const formula of ["openjdk", "openjdk@25", "openjdk@21"])
+        for (const formula of ["openjdk", "openjdk@25", "openjdk@21"]) {
           dirs.push(`/opt/homebrew/opt/${formula}/libexec/openjdk.jdk/Contents/Home/bin`);
-      }
-      if (pathEntries.includes("/usr/local/bin")) {
-        for (const formula of ["openjdk", "openjdk@21"])
           dirs.push(`/usr/local/opt/${formula}/libexec/openjdk.jdk/Contents/Home/bin`);
+        }
       }
     } else if (process.platform === "linux" && pathEntries.includes("/usr/bin")) {
       dirs.push(...(await childSdkBins("/usr/lib/jvm", ["bin"])));
+      dirs.push(...(await childSdkBins("/usr/lib64/jvm", ["bin"])));
+      dirs.push(...(await childSdkBins("/usr/java", ["bin"])));
     }
     return dirs;
   }
@@ -164,11 +180,26 @@ async function systemCandidateDirs(env: NodeJS.ProcessEnv, java: boolean) {
   }
   if (localPath(programFiles)) dirs.push(join(programFiles, "dotnet"));
   if (process.platform === "darwin") {
-    if (pathEntries.includes("/usr/bin") || pathEntries.includes("/usr/local/bin"))
-      dirs.push("/usr/local/share/dotnet");
-    if (pathEntries.includes("/opt/homebrew/bin")) dirs.push("/opt/homebrew/opt/dotnet/libexec");
+    const hasMacSystemPath =
+      pathEntries.includes("/usr/bin") ||
+      pathEntries.includes("/opt/homebrew/bin") ||
+      pathEntries.includes("/usr/local/bin");
+    if (hasMacSystemPath) {
+      dirs.push(
+        "/usr/local/share/dotnet",
+        "/opt/homebrew/opt/dotnet@10/libexec",
+        "/opt/homebrew/opt/dotnet/libexec",
+        "/usr/local/opt/dotnet@10/libexec",
+        "/usr/local/opt/dotnet/libexec",
+      );
+    }
   } else if (process.platform === "linux" && pathEntries.includes("/usr/bin")) {
-    dirs.push("/usr/share/dotnet", "/usr/lib/dotnet");
+    dirs.push(
+      "/usr/share/dotnet",
+      "/usr/lib/dotnet",
+      "/usr/lib64/dotnet",
+      "/snap/dotnet-sdk/current",
+    );
   }
   return dirs;
 }

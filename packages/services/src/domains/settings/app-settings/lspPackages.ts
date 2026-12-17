@@ -1,7 +1,18 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import {
+  access,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import {
   isLCodeFileLockTimeoutError,
@@ -78,18 +89,81 @@ export async function managedRuntimeSdk(base: string, id: Exclude<LspOptionalId,
   }
 }
 
+async function findPosixExecutable(candidates: readonly string[], toolName: string) {
+  const checked = new Set<string>();
+  const pathDirs = (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((entry) => entry && isAbsolute(entry));
+  for (const file of [...candidates, ...pathDirs.map((dir) => join(dir, toolName))]) {
+    if (checked.has(file)) continue;
+    checked.add(file);
+    try {
+      await access(file, fsConstants.X_OK);
+      const info = await statIfPresent(file);
+      if (info && !info.isDirectory()) return file;
+    } catch (accessError) {
+      // 候选工具不存在或不可执行时继续尝试下一回退路径。
+      void accessError;
+    }
+  }
+  return undefined;
+}
+
+const PYTHON_SAFE_UNZIP_SCRIPT = [
+  "import os, sys, zipfile",
+  "src, dst = sys.argv[1], os.path.realpath(sys.argv[2])",
+  "with zipfile.ZipFile(src) as zf:",
+  "  for info in zf.infolist():",
+  "    target = os.path.realpath(os.path.join(dst, info.filename))",
+  "    if target != dst and not target.startswith(dst + os.sep):",
+  "      raise RuntimeError('Unsafe zip path: ' + info.filename)",
+  "    if info.is_dir():",
+  "      os.makedirs(target, exist_ok=True)",
+  "      continue",
+  "    os.makedirs(os.path.dirname(target), exist_ok=True)",
+  "    with zf.open(info) as r, open(target, 'wb') as w:",
+  "      w.write(r.read())",
+  "    mode = (info.external_attr >> 16) & 0o777",
+  "    if mode:",
+  "      os.chmod(target, mode)",
+].join("\n");
+
+/**
+ * 根因：此前硬编码 `/usr/bin/tar` 与 `/usr/bin/unzip`，在 Alpine/non-usrmerge Linux（`tar` 位于 `/bin/tar`）
+ * 或未预装 `unzip` 的最小化 Linux 环境中会直接报 unsupported。
+ * 修复依据：按标准 POSIX 路径与 PATH 解析 `tar`/`unzip`/`bsdtar`，并在 Linux 缺失前两者时回退到防 Zip-Slip 且保留权限位的 `python3`。
+ */
 async function extract(archive: string, folder: string, zip: boolean) {
   await mkdir(folder);
-  const win = process.platform === "win32";
-  const unzip = zip && process.platform === "linux";
-  const command = win
-    ? join(process.env.SystemRoot!, "System32", "tar.exe")
-    : unzip
-      ? "/usr/bin/unzip"
-      : "/usr/bin/tar";
-  if (!(await statIfPresent(command))) throw new LspInstallError("unsupported");
-  const args = unzip ? ["-q", archive, "-d", folder] : ["-xf", archive, "-C", folder];
-  await promisify(execFile)(command, args, { windowsHide: true, timeout: 240_000, cwd: folder });
+  const run = (command: string, args: string[]) =>
+    promisify(execFile)(command, args, { windowsHide: true, timeout: 240_000, cwd: folder });
+  if (process.platform === "win32") {
+    const command = join(process.env.SystemRoot!, "System32", "tar.exe");
+    if (!(await statIfPresent(command))) throw new LspInstallError("unsupported");
+    await run(command, ["-xf", archive, "-C", folder]);
+    return;
+  }
+  if (zip && process.platform === "linux") {
+    const unzipCmd = await findPosixExecutable(["/usr/bin/unzip", "/bin/unzip"], "unzip");
+    if (unzipCmd) {
+      await run(unzipCmd, ["-q", archive, "-d", folder]);
+      return;
+    }
+    const bsdtarCmd = await findPosixExecutable(["/usr/bin/bsdtar", "/bin/bsdtar"], "bsdtar");
+    if (bsdtarCmd) {
+      await run(bsdtarCmd, ["-xf", archive, "-C", folder]);
+      return;
+    }
+    const pythonCmd = await findPosixExecutable(["/usr/bin/python3", "/bin/python3"], "python3");
+    if (pythonCmd) {
+      await run(pythonCmd, ["-c", PYTHON_SAFE_UNZIP_SCRIPT, archive, folder]);
+      return;
+    }
+    throw new LspInstallError("unsupported");
+  }
+  const tarCmd = await findPosixExecutable(["/usr/bin/tar", "/bin/tar"], "tar");
+  if (!tarCmd) throw new LspInstallError("unsupported");
+  await run(tarCmd, ["-xf", archive, "-C", folder]);
 }
 
 async function stageDart(stage: string, request: Request) {

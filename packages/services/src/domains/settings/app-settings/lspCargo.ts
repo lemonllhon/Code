@@ -142,7 +142,18 @@ export async function prepareCargo(
 ) {
   let executable: string | undefined;
   const paths = new Set<string>();
-  for (const entry of (source.PATH ?? source.Path ?? "").split(delimiter)) {
+  const rawPathEntries = (source.PATH ?? source.Path ?? "").split(delimiter).filter(Boolean);
+  const searchEntries = [...rawPathEntries];
+  if (process.platform !== "win32") {
+    const cargoHome = source.CARGO_HOME?.trim();
+    if (cargoHome) searchEntries.push(join(cargoHome, "bin"));
+    if (rawPathEntries.length > 0) {
+      const home = source.HOME?.trim();
+      if (home) searchEntries.push(join(home, ".cargo", "bin"), join(home, ".local", "bin"));
+      searchEntries.push("/opt/homebrew/bin", "/usr/local/bin");
+    }
+  }
+  for (const entry of searchEntries) {
     if (signal?.aborted) return;
     if (!isAbsolute(entry) || !outside(root, entry)) continue;
     if (process.platform === "win32" && entry[1] !== ":") continue;

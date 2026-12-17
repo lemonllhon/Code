@@ -70,10 +70,12 @@ async function discoverGlobalMavenSettings(env: NodeJS.ProcessEnv): Promise<stri
     }
   }
   const pathRaw = envVariable(env, "PATH") ?? "";
+  const pathDirs = pathRaw
+    .split(delimiter)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry && isAbsolute(entry));
   const binNames = process.platform === "win32" ? ["mvn.cmd", "mvn.bat", "mvn"] : ["mvn"];
-  for (const rawDir of pathRaw.split(delimiter)) {
-    const dir = rawDir.trim();
-    if (!dir || !isAbsolute(dir)) continue;
+  for (const dir of pathDirs) {
     for (const binName of binNames) {
       const binPath = join(dir, binName);
       try {
@@ -88,6 +90,21 @@ async function discoverGlobalMavenSettings(env: NodeJS.ProcessEnv): Promise<stri
       } catch {
         continue;
       }
+    }
+  }
+  if (pathDirs.length > 0) {
+    if (process.platform === "darwin") {
+      candidates.push(
+        "/opt/homebrew/opt/maven/libexec/conf/settings.xml",
+        "/usr/local/opt/maven/libexec/conf/settings.xml",
+      );
+    } else if (process.platform === "linux") {
+      // Fedora/RHEL/Arch 上 /usr/bin/mvn 为 shell 包装脚本，需补充发行版标准 Maven 配置路径。
+      candidates.push(
+        "/usr/share/maven/conf/settings.xml",
+        "/etc/maven/settings.xml",
+        "/opt/maven/conf/settings.xml",
+      );
     }
   }
   const seen = new Set<string>();

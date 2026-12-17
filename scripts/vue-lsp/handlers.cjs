@@ -1,5 +1,6 @@
-const { isAbsolute, relative, sep } = require("node:path");
+const { relative } = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
+const { resolveWithinWorkspaceDir } = require("./path-utils.cjs");
 const vueSource = require("./vue-source.cjs");
 const { scriptContracts, templateBindings } = require("./component-contracts.cjs");
 const ts = require("typescript");
@@ -43,12 +44,10 @@ module.exports = function registerHandlers({
 
   function callLocation(item) {
     if (!item?.uri || !item.selectionRange?.start) throw new Error("Invalid call hierarchy item");
-    const file = fileURLToPath(item.uri);
-    const local = relative(process.cwd(), file);
-    if (isAbsolute(local) || local.startsWith(`..${sep}`))
-      throw new Error("Call hierarchy item outside workspace");
+    const resolvedFile = resolveWithinWorkspaceDir(fileURLToPath(item.uri));
+    if (!resolvedFile) throw new Error("Call hierarchy item outside workspace");
     return {
-      file: file.replaceAll("\\", "/"),
+      file: resolvedFile.replaceAll("\\", "/"),
       line: item.selectionRange.start.line + 1,
       offset: item.selectionRange.start.character + 1,
     };
@@ -241,16 +240,16 @@ module.exports = function registerHandlers({
   function sourceEdits(groups) {
     const changes = Object.create(null);
     for (const { fileName, textChanges, isNewFile } of groups) {
-      const local = relative(process.cwd(), fileName);
+      const resolved = resolveWithinWorkspaceDir(fileName);
+      const local = resolved ? relative(process.cwd(), resolved) : "";
       if (
         isNewFile ||
-        isAbsolute(local) ||
-        local.startsWith(`..${sep}`) ||
+        !resolved ||
         /\.vue\.|__VLS_|(?:^|[\\/])node_modules[\\/]/i.test(local) ||
         !/\.(vue|[cm]?[jt]sx?)$/i.test(local)
       )
         return null;
-      const uri = pathToFileURL(fileName).href;
+      const uri = pathToFileURL(resolved).href;
       for (const edit of textChanges) {
         if (edit.newText.includes("__VLS_")) return null;
         (changes[uri] ??= []).push({ range: range(edit), newText: edit.newText });

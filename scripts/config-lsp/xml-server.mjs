@@ -1,6 +1,5 @@
 import { basename, dirname, join, relative } from "node:path";
 import {
-  pathToUri,
   safeSymbolName,
   startStdioLspServer,
   uriToPath,
@@ -124,6 +123,18 @@ function getWorkspacePoms(ctx) {
   });
 }
 
+function sameXmlPath(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const norm = (p) =>
+    process.platform === "darwin"
+      ? p.normalize("NFC").replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1")
+      : process.platform === "win32"
+        ? p.toLowerCase()
+        : p;
+  return norm(a) === norm(b);
+}
+
 // 仅在授权目录已枚举的 POM 中追溯父链，避免同名兄弟模块和越界 relativePath。
 function propertyOwner(doc, name, poms) {
   let current = doc;
@@ -137,7 +148,9 @@ function propertyOwner(doc, name, poms) {
       parent?.children.find((el) => el.tag === "relativePath")?.rawText.trim() ?? "../pom.xml";
     if (!rel) return;
     const path = join(dirname(current.filePath), rel);
-    const candidate = poms.find((p) => p.filePath === path || p.filePath === join(path, "pom.xml"));
+    const candidate = poms.find(
+      (p) => sameXmlPath(p.filePath, path) || sameXmlPath(p.filePath, join(path, "pom.xml")),
+    );
     if (!candidate) return;
     const root = candidate.parsed.roots[0];
     if (!root) return;
@@ -152,8 +165,8 @@ function propertyOwner(doc, name, poms) {
       )
         return;
     } else if (
-      !candidate.parsed.mavenModules.some(
-        (mod) => join(dirname(candidate.filePath), mod.name, "pom.xml") === current.filePath,
+      !candidate.parsed.mavenModules.some((mod) =>
+        sameXmlPath(join(dirname(candidate.filePath), mod.name, "pom.xml"), current.filePath),
       )
     )
       return;
@@ -294,13 +307,14 @@ startStdioLspServer({
         const curPath = uriToPath(doc.uri);
         if (!curPath) break;
         const targetPom = join(dirname(curPath), mod.name, "pom.xml");
-        const targetParsed = getWorkspacePoms(ctx).find((p) => p.filePath === targetPom)?.parsed;
+        const targetEntry = getWorkspacePoms(ctx).find((p) => sameXmlPath(p.filePath, targetPom));
+        const targetParsed = targetEntry?.parsed;
         if (targetParsed) {
           const rootEl = targetParsed.roots[0];
           const range = rootEl
             ? targetParsed.lines.rangeAt(rootEl.nameStart, rootEl.nameEnd)
             : { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
-          return [{ uri: pathToUri(targetPom), range }];
+          return [{ uri: targetEntry.uri, range }];
         }
       }
     }

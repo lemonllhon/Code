@@ -10,7 +10,7 @@ import {
   cssTheme,
   customRule,
 } from "./tailwind-theme.mjs";
-import { readdir } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { __unstable__loadDesignSystem as loadDesignSystem } from "tailwindcss";
@@ -237,17 +237,29 @@ async function project(doc, ctx) {
   if (/\.(css|vue)$/i.test(doc.uri) && /@(?:import\s+["']tailwindcss|config\b|theme\b)/.test(local))
     return cssTheme(doc, ctx);
   let legacy = marker.test(local);
-  const docPath = fileURLToPath(doc.uri);
+  const rawDocPath = fileURLToPath(doc.uri);
+  const docPath = await realpath(rawDocPath).catch(() => rawDocPath);
+  const canonicalRoot = ctx.workspaceRoot
+    ? await realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot)
+    : ctx.workspaceRoot;
+  const canonicalCtx =
+    canonicalRoot && canonicalRoot !== ctx.workspaceRoot
+      ? { ...ctx, workspaceRoot: canonicalRoot }
+      : ctx;
   const dir = dirname(docPath);
   let folder = dir;
   let stoppedAtPkgDir;
   let stoppedPkgDoc;
   for (let depth = 0; depth < 10; depth++) {
-    const hit = await probeFolderTheme(doc, ctx, dir, folder);
+    const hit = await probeFolderTheme(doc, canonicalCtx, dir, folder);
     if (hit.theme) return hit.theme;
     legacy ||= hit.legacy;
-    if (!relative(folder, ctx.workspaceRoot)) break;
-    const pkgDoc = await readRelative(doc, ctx, relative(dir, join(folder, "package.json")));
+    if (!relative(folder, canonicalCtx.workspaceRoot)) break;
+    const pkgDoc = await readRelative(
+      doc,
+      canonicalCtx,
+      relative(dir, join(folder, "package.json")),
+    );
     if (pkgDoc) {
       stoppedAtPkgDir = folder;
       stoppedPkgDoc = pkgDoc;
@@ -258,7 +270,7 @@ async function project(doc, ctx) {
   if (stoppedAtPkgDir) {
     const monorepoTheme = await monorepoFallbackTheme(
       doc,
-      ctx,
+      canonicalCtx,
       dir,
       docPath,
       stoppedAtPkgDir,

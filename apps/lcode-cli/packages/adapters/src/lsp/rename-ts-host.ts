@@ -1,6 +1,7 @@
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type * as Ts from "typescript";
 import { projectVueScript } from "./rename-vue-sfc.js";
+import { getCachedVolumeCaseSensitive, normalizeDarwinAliasPath } from "./uri-key.js";
 export { loadTypeScript, loadTypeScriptRuntime } from "./rename-ts-runtime.js";
 
 export interface RenamedSpan {
@@ -63,13 +64,32 @@ export function extractReadonlyVueSource(virtualPath: string): string | undefine
     : undefined;
 }
 
-function normalizePathKey(ts: typeof Ts, filePath: string): string {
-  const full = resolve(filePath);
-  return ts.sys.useCaseSensitiveFileNames ? full : full.toLowerCase();
+// 根因：此前 `isWithinRoot` 对 POSIX 始终区分大小写且未归一 `/var`↔`/private/var`，而 `normalizePathKey` 依赖 `ts.sys.useCaseSensitiveFileNames`（取自 LCode.app 所在卷而非工作区卷），
+// 在 macOS 默认不区分大小写 APFS 与外挂区分大小写 APFS 卷上均可能错判。
+// 修复依据：优先采用针对工作区卷探测到的大小写敏感性，并统一应用到 `normalizePathKey` 与 `isWithinRoot`。
+function resolveWorkspaceCaseSensitive(ts: typeof Ts, workspaceRoot?: string): boolean {
+  if (process.platform === "win32") return false;
+  if (workspaceRoot) return getCachedVolumeCaseSensitive(workspaceRoot);
+  return ts.sys.useCaseSensitiveFileNames;
 }
 
-function isWithinRoot(workspaceRoot: string, candidate: string): boolean {
-  const rel = relative(workspaceRoot, resolve(candidate));
+function normalizePathKey(ts: typeof Ts, filePath: string, caseSensitive?: boolean): string {
+  const full = normalizeDarwinAliasPath(resolve(filePath));
+  const sensitive = caseSensitive ?? resolveWorkspaceCaseSensitive(ts, full);
+  return sensitive ? full : full.toLowerCase();
+}
+
+function isWithinRoot(
+  workspaceRoot: string,
+  candidate: string,
+  caseSensitive = getCachedVolumeCaseSensitive(workspaceRoot),
+): boolean {
+  const root = normalizeDarwinAliasPath(resolve(workspaceRoot));
+  const target = normalizeDarwinAliasPath(resolve(candidate));
+  const rel = relative(
+    caseSensitive ? root : root.toLowerCase(),
+    caseSensitive ? target : target.toLowerCase(),
+  );
   return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
 }
 
@@ -116,17 +136,20 @@ export function discoverWorkspaceProjectFiles(
   seedPaths: readonly string[],
   editedSourcePaths?: readonly string[],
 ): TsProjectDiscoveryResult {
+  const caseSensitive = resolveWorkspaceCaseSensitive(ts, workspaceRoot);
   const { compilerOptions, configFiles } = readConfigOptionsAndFiles(ts, workspaceRoot, seedPaths);
-  const editedKeys = new Set((editedSourcePaths ?? []).map((p) => normalizePathKey(ts, p)));
+  const editedKeys = new Set(
+    (editedSourcePaths ?? []).map((p) => normalizePathKey(ts, p, caseSensitive)),
+  );
   const seen = new Set<string>();
   const out: string[] = [];
   const pushFile = (filePath: string) => {
     const full = resolve(filePath);
     if (/\.vue$/iu.test(full)) {
-      if (editedKeys.has(normalizePathKey(ts, full))) return true;
+      if (editedKeys.has(normalizePathKey(ts, full, caseSensitive))) return true;
       return pushFile(full + READONLY_VUE_SUFFIX);
     }
-    const key = normalizePathKey(ts, full);
+    const key = normalizePathKey(ts, full, caseSensitive);
     if (seen.has(key)) return true;
     if (out.length >= MAX_DISCOVERY_FILES) return false;
     seen.add(key);
@@ -196,12 +219,13 @@ export function createBoundedProgram(
   rootNames: readonly string[],
   config?: { compilerOptions?: Ts.CompilerOptions; libDir?: string },
 ): BoundedProgramResult {
-  const norm = (p: string) => normalizePathKey(ts, p);
+  const caseSensitive = resolveWorkspaceCaseSensitive(ts, workspaceRoot);
+  const norm = (p: string) => normalizePathKey(ts, p, caseSensitive);
   const overlayByKey = new Map<string, { fileName: string; text: string }>();
   for (const [fileName, text] of overlays) {
     overlayByKey.set(norm(fileName), { fileName: resolve(fileName), text });
   }
-  const withinRoot = (candidate: string) => isWithinRoot(workspaceRoot, candidate);
+  const withinRoot = (candidate: string) => isWithinRoot(workspaceRoot, candidate, caseSensitive);
   const resolvedLibDir = config?.libDir ? resolve(config.libDir) : undefined;
   const isDefaultLib = (fileName: string) =>
     Boolean(

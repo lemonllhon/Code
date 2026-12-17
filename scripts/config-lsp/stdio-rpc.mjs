@@ -1,4 +1,5 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -161,7 +162,8 @@ export function startStdioLspServer(handlers) {
     const { id, method, params } = msg;
     if (method === "initialize") {
       const folderUri = params?.workspaceFolders?.[0]?.uri ?? params?.rootUri;
-      workspaceRoot = folderUri ? uriToPath(folderUri) : undefined;
+      const rawRoot = folderUri ? uriToPath(folderUri) : undefined;
+      workspaceRoot = rawRoot ? await realpath(rawRoot).catch(() => rawRoot) : undefined;
       send({
         id,
         result: {

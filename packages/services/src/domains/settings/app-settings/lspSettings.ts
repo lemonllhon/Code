@@ -40,6 +40,7 @@ import {
   buildDependencyTarget,
   canonicalDirectory,
   localWorkspaceKeys,
+  matchesKnownLocalWorkspace,
   matchingRoots,
   normalizeLiveServersByRoot,
   pathKey,
@@ -102,9 +103,12 @@ export function createLspSettings(
     if (!isAbsolute(workspacePath) || !isAbsolute(getUserCliConfigPath())) {
       throw new Error("Invalid LSP target");
     }
-    if (!(known ?? localWorkspaceKeys(await getSettings())).has(pathKey(workspacePath)))
+    const knownSet = known ?? localWorkspaceKeys(await getSettings());
+    const canonical = await canonicalDirectory(workspacePath);
+    if (!(await matchesKnownLocalWorkspace(knownSet, workspacePath, canonical))) {
       throw new Error("Unknown local workspace");
-    return canonicalDirectory(workspacePath);
+    }
+    return canonical;
   }
 
   const isJavaRuntimeReady = async (packsRoot: string, root: string) =>

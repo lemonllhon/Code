@@ -17,7 +17,7 @@ import {
   createRoutedScanLeaseController,
   stripUnsolicitedSourceHash,
 } from "./project-routing-lsp-lease.js";
-import { projectPathApi } from "./project-routing-member.js";
+import { resolvePathWithinWorkspace } from "./project-routing-member.js";
 
 const CURSOR_FREE_OPS = new Set<string>(["diagnostics", "documentSymbol", "workspaceSymbol"]);
 const MAX_DISAMBIGUATION_BYTES = 4_000_000;
@@ -63,23 +63,11 @@ export function createRoutedLspTarget(params: {
   filesystem: FileSystemPort;
 }): RoutedLspTarget {
   const { workspacePath, invoke, filesystem } = params;
-  const pathApi = projectPathApi(workspacePath);
   let supportsPositionless = false;
   const acceptPositionless = { acceptPositionlessWorkspaceSymbol: true } as const;
 
-  const resolveTargetPath = (filePath: string): string | undefined => {
-    const abs = pathApi.isAbsolute(filePath)
-      ? pathApi.normalize(filePath)
-      : pathApi.resolve(workspacePath, filePath);
-    const rel = pathApi.relative(workspacePath, abs);
-    if (
-      rel === "" ||
-      (!pathApi.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${pathApi.sep}`))
-    ) {
-      return abs;
-    }
-    return undefined;
-  };
+  const resolveTargetPath = (filePath: string) =>
+    resolvePathWithinWorkspace(workspacePath, filePath);
 
   /**
    * 单次有界二进制读取目标源文件并严格按 UTF-8（与 documents.ts 相同的 fatal + 去 BOM + /\\r\\n|\\r|\\n/ 切行）
