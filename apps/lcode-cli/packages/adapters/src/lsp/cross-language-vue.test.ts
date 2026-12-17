@@ -9,6 +9,7 @@ import { bundledServers } from "./discovery.js";
 import { textPreview } from "./edit-preview.js";
 import { createLspManager } from "./index.js";
 import { initialize } from "./query-document.js";
+import { createCanonicalUriKeyResolver } from "./uri-key.js";
 
 async function writeTree(root: string, files: Record<string, string>) {
   for (const [rel, text] of Object.entries(files)) {
@@ -547,4 +548,61 @@ test("Audit-02: unedited Vue subclass blocks conflicting superclass rename while
     ["base.ts"],
   );
   assert.doesNotMatch(safe.preview?.patch ?? "", /App\.vue/);
+});
+
+test("macOS APFS & symlink URI keys normalize case-insensitive volumes while keeping case-sensitive volumes distinct", async () => {
+  const realBase = join(tmpdir(), "private-var-sim", "base.ts");
+  const aliasBase = join(tmpdir(), "symlink-var-sim", "Base.ts");
+  const distinctUpper = join(tmpdir(), "private-var-sim", "Base.ts");
+  const realBaseUri = pathToFileURL(realBase).href;
+  const aliasBaseUri = pathToFileURL(aliasBase).href;
+  const distinctUpperUri = pathToFileURL(distinctUpper).href;
+
+  // 模拟 macOS 默认大小写不敏感 APFS + /var -> /private/var 符号链接
+  const apfsInsensitive = createCanonicalUriKeyResolver({
+    sampleUri: realBaseUri,
+    async realpathFn(p) {
+      return p.replace("symlink-var-sim", "private-var-sim");
+    },
+    async statFn() {
+      return { dev: 1n, ino: 42n };
+    },
+  });
+  assert.equal(await apfsInsensitive(realBaseUri), await apfsInsensitive(aliasBaseUri));
+  assert.equal(await apfsInsensitive("untitled:scratch"), "untitled:scratch");
+
+  // 模拟 macOS 大小写敏感 APFS / Linux ext4：仍解析符号链接，但绝不合并 base.ts 与 Base.ts
+  const apfsSensitiveDistinctIno = createCanonicalUriKeyResolver({
+    sampleUri: realBaseUri,
+    async realpathFn(p) {
+      return p.replace("symlink-var-sim", "private-var-sim");
+    },
+    async statFn(p) {
+      return p.endsWith("Base.ts") ? { dev: 1n, ino: 99n } : { dev: 1n, ino: 42n };
+    },
+  });
+  assert.notEqual(
+    await apfsSensitiveDistinctIno(realBaseUri),
+    await apfsSensitiveDistinctIno(distinctUpperUri),
+  );
+  assert.equal(
+    await apfsSensitiveDistinctIno(aliasBaseUri),
+    await apfsSensitiveDistinctIno(distinctUpperUri),
+  );
+
+  // 模拟大小写敏感卷上互换大小写路径 ENOENT 的常见场景
+  const apfsSensitiveEnoent = createCanonicalUriKeyResolver({
+    sampleUri: realBaseUri,
+    async realpathFn(p) {
+      return p;
+    },
+    async statFn(p) {
+      if (p.endsWith("Base.ts")) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return { dev: 1n, ino: 42n };
+    },
+  });
+  assert.notEqual(
+    await apfsSensitiveEnoent(realBaseUri),
+    await apfsSensitiveEnoent(distinctUpperUri),
+  );
 });

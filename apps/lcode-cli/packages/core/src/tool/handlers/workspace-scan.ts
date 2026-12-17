@@ -369,7 +369,8 @@ export async function workspaceScan(
       previous.scope === scope &&
       performance.now() - prior.time < 600_000 &&
       (!legacy ||
-        (JSON.stringify([...legacy.files].sort()) === JSON.stringify(workspace.files) &&
+        (JSON.stringify([...legacy.files].sort(compareStringsStrict)) ===
+          JSON.stringify(workspace.files) &&
           JSON.stringify(identities(legacy)) === JSON.stringify(previous.items)))
     ) {
       workspace.comparison = compareDiagnostics(previous.items, items);

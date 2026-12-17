@@ -98,13 +98,13 @@ function fromTypeScript(value: Record<string, unknown>) {
   };
 }
 
-// 根因：localeCompare 对等价 Unicode 序列（如 "é" U+00E9 与 "e\u0301"）返回 0，翻页期间原始顺序互换会引起分页结果漂移。
-// 修复依据：在 localeCompare 相等时按原始 UTF-16 码元序二次定序，保证全字段严格全序。
+// 根因：localeCompare 对等价 Unicode 序列（如 "é" U+00E9 与 "e\u0301"）返回 0，且在跨 OS/跨 locale 远控场景（如 macOS 客户端连 Linux SSH）可能排序分歧。
+// 修复依据：采用与系统 locale 无关的纯 UTF-16 码元严格全序，保证服务端分页与客户端单调性校验跨平台完全一致。
 function compareStringsStrict(a: string | undefined, b: string | undefined): number {
   if (a === b) return 0;
   if (a === undefined) return -1;
   if (b === undefined) return 1;
-  return a.localeCompare(b) || (a < b ? -1 : 1);
+  return a < b ? -1 : 1;
 }
 
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {

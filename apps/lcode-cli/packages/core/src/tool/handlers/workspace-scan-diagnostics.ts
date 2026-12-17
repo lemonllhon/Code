@@ -5,11 +5,12 @@ import {
   type DiagnosticRow,
 } from "./workspace-scan-target.js";
 
+// 使用与系统 locale 无关的纯 UTF-16 码元严格全序，确保跨 OS/跨设备远控翻页顺序与单调性校验一致。
 export function compareStringsStrict(a: string | undefined, b: string | undefined): number {
   if (a === b) return 0;
   if (a === undefined) return -1;
   if (b === undefined) return 1;
-  return a.localeCompare(b) || (a < b ? -1 : 1);
+  return a < b ? -1 : 1;
 }
 
 export function compareDiagnosticRows(a: DiagnosticRow, b: DiagnosticRow): number {

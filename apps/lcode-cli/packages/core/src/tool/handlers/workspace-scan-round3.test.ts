@@ -505,10 +505,7 @@ test("Audit-08: native workspace report canonicalizes path aliases on case-insen
     anchor,
   );
   assert.equal(sDistinct.status, "ok");
-  assert.deepEqual(
-    sDistinct.workspace?.files,
-    ["a.ts", "b.ts", "B.ts"].sort((x, y) => x.localeCompare(y) || (x < y ? -1 : 1)),
-  );
+  assert.deepEqual(sDistinct.workspace?.files, ["B.ts", "a.ts", "b.ts"]);
   assert.equal(sDistinct.workspace?.items.length, 2);
 
   // 场景 3：无法确认身份（realpath 不可用且 items 使用异名 B.ts 而 files 仅含 b.ts）必须降级 partial，不得出 A 级比较

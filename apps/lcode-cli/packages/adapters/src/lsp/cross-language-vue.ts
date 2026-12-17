@@ -6,7 +6,6 @@ import {
   extractDefinitionLocations,
   inspectTargetScriptSymbol,
   isCrossLanguageVueScriptOp,
-  normalizeUriKey,
   scanVueSymbolUsages,
   selectRelevantImports,
   stripBlockedRenamePreview,
@@ -15,6 +14,7 @@ import {
 import { readSource } from "./documents.js";
 import { getScriptImportIndex, offsetToUtf16Position } from "./link-imports.js";
 import type { OpenedDocumentSession, OpenedSource } from "./query-document.js";
+import { createCanonicalUriKeyResolver } from "./uri-key.js";
 
 export {
   isCrossLanguageVueScriptOp,
@@ -310,14 +310,17 @@ export async function applyCrossLanguageVueCoverage(
         )
       : [];
     if (missing.length > 0) {
-      const targetDefKeys = new Set<string>([normalizeUriKey(session.uri)]);
+      const resolveUriKey = createCanonicalUriKeyResolver({ sampleUri: session.uri });
+      const targetDefKeys = new Set<string>([await resolveUriKey(session.uri)]);
       try {
         const selfDef = await session.connection.request(
           "textDocument/definition",
           { textDocument: { uri: session.uri }, position: request.position },
           deadline,
         );
-        for (const loc of extractDefinitionLocations(selfDef)) targetDefKeys.add(loc.uriKey);
+        for (const loc of extractDefinitionLocations(selfDef)) {
+          targetDefKeys.add(await resolveUriKey(loc.uri));
+        }
       } catch (defError) {
         // 锚点定义查询失败时保留锚点自身 URI 作为基线继续核验候选组件。
         void defError;
@@ -338,13 +341,13 @@ export async function applyCrossLanguageVueCoverage(
           });
           session.opened.push(candidate.uri);
         }
-        const candidateKey = normalizeUriKey(candidate.uri);
+        const candidateKey = await resolveUriKey(candidate.uri);
         const inImportRange = (line: number | undefined) =>
           line !== undefined &&
           candidate.importLineRanges.some((r) => line >= r.startLine && line <= r.endLine);
         let provenDisjoint = true;
         for (const pos of candidate.verifyPositions.slice(0, 6)) {
-          let defs: ReturnType<typeof extractDefinitionLocations> = [];
+          let defs: Array<{ uriKey: string; startLine?: number }> = [];
           try {
             const defRes = await session.connection.request(
               "textDocument/definition",
@@ -354,7 +357,12 @@ export async function applyCrossLanguageVueCoverage(
               },
               deadline,
             );
-            defs = extractDefinitionLocations(defRes);
+            defs = await Promise.all(
+              extractDefinitionLocations(defRes).map(async (d) => ({
+                uriKey: await resolveUriKey(d.uri),
+                startLine: d.startLine,
+              })),
+            );
           } catch (candidateDefError) {
             // 候选导入/成员定义解析异常时无法证明指向其他符号，按失败闭合标为未核验。
             void candidateDefError;

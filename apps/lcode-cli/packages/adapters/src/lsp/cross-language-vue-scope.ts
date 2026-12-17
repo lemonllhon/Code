@@ -1,5 +1,4 @@
-import { basename, dirname, extname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, extname } from "node:path";
 import type * as Ts from "typescript";
 import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
@@ -325,19 +324,8 @@ export function selectRelevantImports(
   return out;
 }
 
-export function normalizeUriKey(uri: string): string {
-  try {
-    const p = resolve(fileURLToPath(uri));
-    return process.platform === "win32" ? p.toLowerCase() : p;
-  } catch (uriError) {
-    // 非 file URI 退回原始字符串比对。
-    void uriError;
-    return uri;
-  }
-}
-
 export interface ExtractedDefinitionLocation {
-  uriKey: string;
+  uri: string;
   startLine?: number;
 }
 
@@ -364,7 +352,7 @@ export function extractDefinitionLocations(value: unknown): ExtractedDefinitionL
       span && isRecord(span.start) && typeof span.start.line === "number"
         ? span.start.line
         : undefined;
-    out.push({ uriKey: normalizeUriKey(raw), startLine });
+    out.push({ uri: raw, startLine });
   }
   return out;
 }

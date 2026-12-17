@@ -503,4 +503,25 @@ test("Audit-09: Report breaks localeCompare ties by raw UTF-16 code units for NF
   assert.equal(new Set(msgs).size, 51);
   assert.equal(msgs[49], "e\u0301");
   assert.equal(msgs[50], "\u00e9");
+
+  // 验证排序完全脱离系统 locale（如德语/瑞典语 locale 对 "ä" 与 "z"、以及大小写顺序的差异），恒按 UTF-16 码元定序
+  const localeMix = ["\u00e9", "z", "Z", "\u00e4", "a", "e\u0301"].map((message) => ({
+    range: sharedRange,
+    severity: 1,
+    source: "ts",
+    code: "2322",
+    message,
+  }));
+  const mixed = await queryDiagnostics(
+    connFor(localeMix),
+    { diagnosticProvider: true },
+    uri,
+    1,
+    signal,
+    0,
+  );
+  assert.deepEqual(
+    mixed.diagnostics?.map((d) => d.message),
+    ["Z", "a", "e\u0301", "z", "\u00e4", "\u00e9"],
+  );
 });

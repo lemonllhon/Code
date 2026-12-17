@@ -243,3 +243,10 @@ CLI 扫描器：按规范身份归并原生与单文件诊断，核验页间总�
 11. **Tailwind Monorepo 静态依赖/内容归属与多应用歧义暴露（11）**：
     - [tailwind-theme.mjs](../scripts/offline-lsp/tailwind-theme.mjs) 新增 AST 解析 `content` 静态路径模式（完全忽略注释与无关文本），并支持多来源冲突 token 保留全部来源值与定义位置。
     - [tailwind.mjs](../scripts/offline-lsp/tailwind.mjs) 仅依据解析后的 `content` 路径匹配与 `package.json` 真实依赖字段建立 Monorepo 应用与共享包关联：无关联包不命中、唯一关联包返回精确值与定义、多应用值冲突时按值确定性输出全部来源并提示歧义（目录改名与注释变动不改变结果）。
+
+### 跨平台补充收口（macOS APFS 与跨端 Locale 一致性）
+
+12. **跨语言 Vue URI 归并适配 macOS 默认大小写不敏感 APFS 与 `/private` 符号链接**：
+    - [cross-language-vue-scope.ts](../apps/lcode-cli/packages/adapters/src/lsp/cross-language-vue-scope.ts) 与 [cross-language-vue.ts](../apps/lcode-cli/packages/adapters/src/lsp/cross-language-vue.ts) 的定义 URI 比对不再硬编码 `win32` 小写判断，改为基于异步 `realpath` 归并符号链接（如 macOS `/var` → `/private/var`），并通过 `(dev, ino)` 探测工作区所在卷的真实大小写敏感性：在默认大小写不敏感 APFS / Windows NTFS 上统一折叠大小写，在大小写敏感 APFS / Linux 卷上保持 `base.ts` 与 `Base.ts` 独立不误合并。
+13. **诊断全序与分页校验脱离系统 locale 依赖**：
+    - [diagnostics.ts](../apps/lcode-cli/packages/adapters/src/lsp/diagnostics.ts) 与 [workspace-scan-diagnostics.ts](../apps/lcode-cli/packages/core/src/tool/handlers/workspace-scan-diagnostics.ts) 的 `compareStringsStrict` 统一使用纯 UTF-16 码元全序（`a < b ? -1 : 1`），彻底消除 `localeCompare` 在跨操作系统/跨设备远控（如 macOS 客户端连 Linux SSH 远端）因默认 locale 差异引发的翻页顺序分歧，同时与 `workspace.files` / `legacy.files` 排序语义保持一致。
