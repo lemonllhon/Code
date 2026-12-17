@@ -160,9 +160,155 @@
   color: color-mix(in srgb, var(--color-foreground) 55%, var(--color-input-focused));
 }
 
+/* 会话行内重编辑（方案 A）：同源柔和边线与微阴影、内容自适应高度、统一 28px 操作基线。 */
+.chat-prompt-shell[data-composer-presentation="inline-edit"] {
+  --inline-edit-edge-color: color-mix(in srgb, var(--color-foreground) 11%, transparent);
+  --inline-edit-shadow:
+    0 2px 10px color-mix(in srgb, var(--color-foreground) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  padding: 0.625rem 0.875rem 0.5rem;
+  border-color: var(--inline-edit-edge-color);
+  background: var(--color-input-focused);
+  box-shadow: var(--inline-edit-shadow);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dark .chat-prompt-shell[data-composer-presentation="inline-edit"] {
+  --inline-edit-edge-color: color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  --inline-edit-shadow:
+    0 4px 16px color-mix(in srgb, var(--color-background) 68%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-background) 44%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"]:focus-within {
+  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--inline-edit-edge-color));
+  box-shadow:
+    var(--inline-edit-shadow),
+    0 0 0 2px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.dark .chat-prompt-shell[data-composer-presentation="inline-edit"]:focus-within {
+  border-color: color-mix(in srgb, var(--color-brand) 36%, var(--inline-edit-edge-color));
+  box-shadow:
+    var(--inline-edit-shadow),
+    0 0 0 2px color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"][data-composer-drop-active="true"] {
+  border-color: var(--color-brand);
+  box-shadow:
+    var(--inline-edit-shadow),
+    0 0 0 1px color-mix(in srgb, var(--color-brand) 30%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] [data-prompt-editor-body] {
+  line-height: max(22px, 1.5em);
+  min-height: 1lh;
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] [data-prompt-editor-placeholder] {
+  line-height: max(22px, 1.5em);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] [data-composer-control="add"],
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-inline-edit-cancel {
+  color: var(--color-foreground-subtle);
+  background: transparent;
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-inline-edit-cancel {
+  min-height: 1.75rem;
+  padding-block: 0;
+  padding-inline: 0.625rem;
+  font-size: var(--text-ui-caption);
+  line-height: 1;
+  font-weight: 500;
+  border-radius: var(--radius-lg);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"]
+  [data-composer-control="add"][aria-expanded="true"] {
+  color: var(--color-foreground);
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-inline-edit-rewind {
+  color: var(--color-foreground-subtle);
+  background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
+  border-color: transparent;
+}
+
+.dark .chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-inline-edit-rewind {
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-inline-edit-rewind:disabled {
+  opacity: 0.45;
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-submit-primary {
+  background: var(--color-brand);
+  color: var(--color-foreground-inverse);
+  opacity: 1;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.dark .chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-submit-primary {
+  background: var(--color-foreground);
+  color: var(--color-input-focused);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"]
+  .composer-submit-primary:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-submit-primary:disabled {
+  background: color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  color: color-mix(in srgb, var(--color-foreground) 55%, var(--color-input-focused));
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .chat-prompt-shell[data-composer-presentation="inline-edit"] [data-composer-control="add"]:hover,
+  .chat-prompt-shell[data-composer-presentation="inline-edit"]
+    .composer-inline-edit-cancel:hover:not(:disabled) {
+    color: var(--color-foreground);
+    background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  }
+
+  .chat-prompt-shell[data-composer-presentation="inline-edit"]
+    .composer-inline-edit-rewind:hover:not(:disabled) {
+    color: var(--color-foreground);
+    background: color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  }
+
+  .chat-prompt-shell[data-composer-presentation="inline-edit"]
+    .composer-submit-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-brand) 86%, var(--color-foreground));
+  }
+
+  .dark
+    .chat-prompt-shell[data-composer-presentation="inline-edit"]
+    .composer-submit-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-foreground) 88%, var(--color-input-focused));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-prompt-shell[data-composer-presentation="prompt-bar"]::before,
-  .chat-prompt-shell[data-composer-presentation="prompt-bar"] .composer-submit-primary {
+  .chat-prompt-shell[data-composer-presentation="prompt-bar"] .composer-submit-primary,
+  .chat-prompt-shell[data-composer-presentation="inline-edit"],
+  .chat-prompt-shell[data-composer-presentation="inline-edit"] .composer-submit-primary {
     transition: none;
   }
 }
@@ -170,6 +316,14 @@
 @media (forced-colors: active) {
   .chat-prompt-shell[data-composer-presentation="prompt-bar"] {
     border-color: CanvasText;
+  }
+  .chat-prompt-shell[data-composer-presentation="inline-edit"] {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .chat-prompt-shell[data-composer-presentation="inline-edit"]:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
   .chat-prompt-shell[data-composer-presentation="prompt-bar"]::before {
     display: none;

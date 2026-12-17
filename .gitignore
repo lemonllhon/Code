@@ -106,6 +106,7 @@ nul
 !/packages/web/test/
 /packages/web/test/*
 !/packages/web/test/conversation-user-message-bubbles.test.mjs
+!/packages/web/test/inline-message-edit-composer.test.mjs
 !/packages/web/test/prompt-trigger-panel-placement.test.mjs
 !/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/provider-aws-quick.test.mjs

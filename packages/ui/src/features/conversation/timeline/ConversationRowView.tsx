@@ -1031,11 +1031,12 @@ const UserInputRowView = memo(function UserInputRowView({
   const rewindWorkspaceButton = (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       size="icon-md"
       disabled={rewindWorkspaceDisabled}
       data-testid={testId(TID_V4_EDIT_REWIND_WORKSPACE, String(row.rowId))}
       aria-label={rewindWorkspaceLabel}
+      className="composer-inline-edit-rewind"
       onClick={() => {
         void handleSubmitEdit(draft, "rewind");
       }}
@@ -1050,6 +1051,7 @@ const UserInputRowView = memo(function UserInputRowView({
         <ChatPromptEditor
           workspacePath={context.workspacePath}
           taskId={context.sessionId ?? null}
+          presentation="inline-edit"
           initialValue={parsedPrompt.visibleContent}
           submitting={submitting}
           submitDisabled={!canSubmit || submitting}
@@ -1168,7 +1170,6 @@ const UserInputRowView = memo(function UserInputRowView({
             </ControlHintTooltip>
           }
           className="w-full max-w-xl"
-          shellClassName="min-h-32"
           onChange={setDraft}
           onSubmit={(nextText) => {
             void handleSubmitEdit(nextText, "preserve");

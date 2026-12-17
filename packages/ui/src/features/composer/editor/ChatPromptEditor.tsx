@@ -158,7 +158,7 @@ export function ChatPromptEditor({
   shellClassName?: string;
   /** 当前模型/档位的纯视觉投影；选择仍由调用方 Composer 拥有。 */
   modelEmphasis?: number | ComposerModelEmphasisState;
-  presentation?: "default" | "prompt-bar";
+  presentation?: "default" | "prompt-bar" | "inline-edit";
   compactPlaceholder?: boolean;
   onChange?: (value: string) => void;
   // 适配：返回 false 表示业务层拒绝/延迟本次提交，Lexical 不自行 reset（草稿保留）。
@@ -360,6 +360,7 @@ export function ChatPromptEditor({
       ? dragAttachmentHint
       : undefined;
   const emphasis = resolveActiveComposerEmphasis(modelEmphasis, disabled, submitting);
+  const isInlineEdit = presentation === "inline-edit";
 
   return (
     <form
@@ -501,14 +502,15 @@ export function ChatPromptEditor({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-lg"
+                  size={isInlineEdit ? "default" : "icon-lg"}
                   onClick={onCancel}
                   disabled={submitting}
                   data-testid={cancelTestId}
                   aria-label={cancelLabel}
+                  className={isInlineEdit ? "composer-inline-edit-cancel" : undefined}
                 >
-                  <XIcon className="size-4" />
-                  <span className="sr-only">{cancelLabel}</span>
+                  {isInlineEdit ? cancelLabel : <XIcon className="size-4" />}
+                  {isInlineEdit ? null : <span className="sr-only">{cancelLabel}</span>}
                 </Button>
               </ControlHintTooltip>
             ) : null}
