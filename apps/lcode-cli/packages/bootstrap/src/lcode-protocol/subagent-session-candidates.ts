@@ -79,10 +79,18 @@ function contentBlocksToText(value: unknown): string | undefined {
   return text || undefined;
 }
 
+interface SubagentRelationLookup {
+  byAgentId: ReadonlyMap<string, SubagentEventRelation>;
+  byChildSessionId: ReadonlyMap<string, SubagentEventRelation>;
+  byToolCallId: ReadonlyMap<string, SubagentEventRelation>;
+}
+
 function subagentEventRelations(
   events: readonly SessionEvent[] | undefined,
-): ReadonlyMap<string, SubagentEventRelation> {
-  const relations = new Map<string, SubagentEventRelation>();
+): SubagentRelationLookup {
+  const byToolCallId = new Map<string, SubagentEventRelation>();
+  const byChildSessionId = new Map<string, SubagentEventRelation>();
+  const byAgentId = new Map<string, SubagentEventRelation>();
   for (const event of events ?? []) {
     if (
       event.type !== SessionEventType.SubagentSpawned &&
@@ -92,36 +100,64 @@ function subagentEventRelations(
     }
     const payload = asRecord(event.payload);
     const parentToolCallId = stringField(payload, "parentToolCallId");
-    if (!parentToolCallId) continue;
-    const current = relations.get(parentToolCallId) ?? {};
+    const agentId = stringField(payload, "agentId");
+    const childSessionId =
+      stringField(payload, "childSessionId") ??
+      (agentId ? createSessionId(`subagent_${agentId}`) : undefined);
+    if (!parentToolCallId && !childSessionId && !agentId) continue;
+
     if (event.type === SessionEventType.SubagentSpawned) {
-      relations.set(parentToolCallId, {
+      // SendMessage 恢复既有子会话时携带新的 parentToolCallId，但共享同一 childSessionId/agentId；
+      // 新一轮 SubagentSpawned 必须清除旧轮次的 stoppedStatus/stoppedAt，避免恢复运行期仍被当作旧终态。
+      const applySpawn = (current: SubagentEventRelation = {}): SubagentEventRelation => ({
         ...current,
-        agentId: stringField(payload, "agentId") ?? current.agentId,
-        childSessionId: stringField(payload, "childSessionId") ?? current.childSessionId,
+        agentId: agentId ?? current.agentId,
+        childSessionId: childSessionId ?? current.childSessionId,
         description: stringField(payload, "description", "prompt") ?? current.description,
         startedAt: event.timestamp.getTime(),
+        stoppedAt: undefined,
+        stoppedStatus: undefined,
         subagentType: stringField(payload, "agentType") ?? current.subagentType,
       });
+      if (parentToolCallId) {
+        byToolCallId.set(parentToolCallId, applySpawn(byToolCallId.get(parentToolCallId)));
+      }
+      if (childSessionId) {
+        byChildSessionId.set(childSessionId, applySpawn(byChildSessionId.get(childSessionId)));
+      }
+      if (agentId) {
+        byAgentId.set(agentId, applySpawn(byAgentId.get(agentId)));
+      }
       continue;
     }
+
     const status = stringField(payload, "status");
-    relations.set(parentToolCallId, {
+    const stoppedStatus: SubagentEventRelation["stoppedStatus"] =
+      status === "cancelled" || status === "stopped"
+        ? "cancelled"
+        : status === "failed" || status === "error"
+          ? "failed"
+          : "success";
+    const summary = stringField(payload, "summaryText", "result", "error", "description");
+    const applyStop = (current: SubagentEventRelation = {}): SubagentEventRelation => ({
       ...current,
-      agentId: stringField(payload, "agentId") ?? current.agentId,
-      childSessionId: stringField(payload, "childSessionId") ?? current.childSessionId,
+      agentId: agentId ?? current.agentId,
+      childSessionId: childSessionId ?? current.childSessionId,
       stoppedAt: event.timestamp.getTime(),
-      stoppedStatus:
-        status === "cancelled" || status === "stopped"
-          ? "cancelled"
-          : status === "failed" || status === "error"
-            ? "failed"
-            : "success",
-      summary:
-        stringField(payload, "summaryText", "result", "error", "description") ?? current.summary,
+      stoppedStatus,
+      summary: summary ?? current.summary,
     });
+    if (parentToolCallId) {
+      byToolCallId.set(parentToolCallId, applyStop(byToolCallId.get(parentToolCallId)));
+    }
+    if (childSessionId) {
+      byChildSessionId.set(childSessionId, applyStop(byChildSessionId.get(childSessionId)));
+    }
+    if (agentId) {
+      byAgentId.set(agentId, applyStop(byAgentId.get(agentId)));
+    }
   }
-  return relations;
+  return { byAgentId, byChildSessionId, byToolCallId };
 }
 
 function activeBranchMessages(
@@ -138,9 +174,10 @@ function activeBranchMessages(
 
 function candidateFromToolPart(
   part: ToolPart,
-  relation?: SubagentEventRelation,
+  relations: SubagentRelationLookup,
 ): SubagentCandidate | null {
   if (!SUBAGENT_TOOL_NAMES.has(part.tool)) return null;
+  const toolRelation = relations.byToolCallId.get(part.callID);
   const completedOutput =
     part.state.status === "completed" ? nonEmptyString(part.state.output) : undefined;
   const output = parseJsonObject(completedOutput);
@@ -154,18 +191,28 @@ function candidateFromToolPart(
     // 标准 ACK 自带 agentId，按该稳定字段恢复，与 runtime 的 session id 规则对齐。
     agentIdFromLaunchAcknowledgement(completedOutput) ??
     stringField(metadata, "agentId") ??
-    relation?.agentId;
+    toolRelation?.agentId;
   const childSessionId =
     stringField(output ?? {}, "childSessionId") ??
     stringField(metadata, "childSessionId") ??
-    relation?.childSessionId ??
+    toolRelation?.childSessionId ??
     (agentId ? createSessionId(`subagent_${agentId}`) : undefined);
   if (!childSessionId) return null;
+  const lifecycle =
+    relations.byChildSessionId.get(childSessionId) ??
+    (agentId ? relations.byAgentId.get(agentId) : undefined) ??
+    toolRelation;
+  const hasNewerResumeSummary =
+    lifecycle !== toolRelation &&
+    lifecycle?.stoppedAt !== undefined &&
+    (toolRelation?.stoppedAt === undefined || lifecycle.stoppedAt >= toolRelation.stoppedAt) &&
+    Boolean(lifecycle.summary);
   const title =
     stringField(output ?? {}, "description") ??
     stringField(input, "description") ??
     stringField(metadata, "description") ??
-    relation?.description ??
+    lifecycle?.description ??
+    toolRelation?.description ??
     stringField(input, "prompt") ??
     "Subagent";
   return {
@@ -177,18 +224,20 @@ function candidateFromToolPart(
     subagentType:
       stringField(output ?? {}, "agentType") ??
       stringField(metadata, "agentType") ??
-      relation?.subagentType ??
+      lifecycle?.subagentType ??
+      toolRelation?.subagentType ??
       stringField(input, "subagent_type", "agent", "agentType") ??
       "subagent",
     title,
-    summary:
-      contentBlocksToText(output?.content) ??
-      stringField(output ?? {}, "result", "summary") ??
-      (part.state.status === "error" ? nonEmptyString(part.state.error) : undefined) ??
-      relation?.summary,
-    ...(relation?.startedAt !== undefined ? { startedAt: relation.startedAt } : {}),
-    ...(relation?.stoppedAt !== undefined ? { stoppedAt: relation.stoppedAt } : {}),
-    ...(relation?.stoppedStatus ? { stoppedStatus: relation.stoppedStatus } : {}),
+    summary: hasNewerResumeSummary
+      ? lifecycle?.summary
+      : (contentBlocksToText(output?.content) ??
+        stringField(output ?? {}, "result", "summary") ??
+        (part.state.status === "error" ? nonEmptyString(part.state.error) : undefined) ??
+        lifecycle?.summary),
+    ...(lifecycle?.startedAt !== undefined ? { startedAt: lifecycle.startedAt } : {}),
+    ...(lifecycle?.stoppedAt !== undefined ? { stoppedAt: lifecycle.stoppedAt } : {}),
+    ...(lifecycle?.stoppedStatus ? { stoppedStatus: lifecycle.stoppedStatus } : {}),
   };
 }
 
@@ -202,7 +251,7 @@ export function collectCandidates(
   for (const message of activeBranchMessages(session, messages)) {
     for (const part of message.parts) {
       if (part.type !== "tool") continue;
-      const candidate = candidateFromToolPart(part, relations.get(part.callID));
+      const candidate = candidateFromToolPart(part, relations);
       if (candidate) candidates.set(candidate.childSessionId, candidate);
     }
   }

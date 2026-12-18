@@ -129,6 +129,17 @@ sequenceDiagram
     C1-->>P: AgentOutput + observedFiles（不反向污染父 messageHistory 或 readFileState）
 ```
 
+### 7. 同批次并行子代理运行期已结束目录可见性与尾随重刷
+
+- **根因背景**：父会话同一轮并行发起多个前台 `Agent` 调用时，`turn-tools` 在启动阶段先将各 `ToolPart` 落盘为 `state.status = "running"`，待整批工具全部返回后才由 `persistModelStepToolResults` 批量更新为 `"completed"`。在此期间提前完成的兄弟子代理已发出 `SubagentStopped` 与 `ToolCallResult` 并落盘子会话终态消息，V4 `ProductProjection` 也已将其计入 `subagents.endedTotal`，但 `session/subagents`（`subagent-session-query`）若回退信任尚未更新的 `part.state.status = "running"`，会把已结束兄弟继续误判为 `running`，造成侧栏「子智能体目录」在运行期出现 `已结束 · N` 标题下列表为空的脱节。
+- **终态优先与恢复激活边界（`subagent-session-candidates` + `subagent-session-query`）**：
+  1. `subagentEventRelations` 同时按 `parentToolCallId`、`childSessionId` 与 `agentId` 归并事件时间线：后续 `SendMessage` 恢复同一子会话发出新的 `SubagentSpawned` 时清除旧 `stoppedStatus`/`stoppedAt`，待新轮次发出 `SubagentStopped` 后更新为最新终态与摘要。
+  2. `lastChildOutcome` 仅在最后一条 `assistant` 消息之后不存在未闭合的真实 `user` 提示时提取子会话终态，避免刚恢复尚未产出新回复的轮次误读上一轮完成态。
+  3. `runningStatus` 在确认无活跃 `background`（`running`）与无活跃 `childProjection`（`running`/`waiting`）后，优先采信任意已到达的权威终态信号（`background` 终态、最新 `candidate.stoppedStatus`、`childProjection` 终态、父 `activeToolCalls` 中对应 `toolCallId` 已进入 `completed`/`failed`、或 `childOutcome.status` 已收敛）返回已结束，不再被批次尚未落盘的 `part.state.status` 覆盖。
+- **UI 目录尾随重刷与过渡去重（`useSessionSubagents` + `SubagentDirectorySidePane`）**：
+  - `useSessionSubagents` 在请求在途期间收到新的 `refreshKey`（`subagents.revision`）变更时记录 `pendingRefreshRef`，当前查询结算后自动补跑一次尾随刷新，消除连续完成事件被静默丢弃导致的计数与列表滞后。
+  - `SubagentDirectorySidePane` 按实时 `running` 集合过滤异步 `ended.items`，避免 `SendMessage` 恢复瞬间同一 `childSessionId` 在「正在运行」与「已结束」两栏短暂重影。
+
 ## 验收场景
 
 | 编号 | 场景                                | 断言                                                                                                                                                                                                                            |
@@ -144,3 +155,4 @@ sequenceDiagram
 | S09  | 并发子代理交互串行                  | 两路并发权限请求严格按 FIFO 顺序进入根 broker；取消排队者立即退出且不阻塞后续者；嵌套不死锁                                                                                                                                     |
 | S10  | 质量与架构门禁                      | 针对性与扩展回归全部通过，`pnpm typecheck` 0 错误，CLI lint 0 新增告警，`architecture:check --changed` 0 违规                                                                                                                   |
 | S11  | `fork_context` 父前缀 KV-Cache 复用 | 并发 2 个 `fork_context: true` 子代理与父会话共享逐字节一致的 `[tools + system + Turn 1..N]` 前缀与同模型路由；`Explore` 只读拦截写工具与写 Bash、`writable_paths` 拦截越界写、禁止嵌套派生；0 已完成父轮次时无损退回常规子代理 |
+| S12  | 同批并行运行期已结束目录即时可查    | 同批次 4 个并行前台 `Agent` 中 3 个已完成（SQLite `part` 仍为 `running`）且 1 个仍在运行时，`session/subagents` 即时返回 1 条 `running` 与 3 条完整 `ended.items`；`SendMessage` 恢复与目录在途连续 `revision` 尾随重刷一致通过 |

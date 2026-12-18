@@ -54,8 +54,14 @@ function lastChildOutcome(messages: readonly MessageWithParts[] | undefined): {
   summary?: string;
 } {
   if (!messages || messages.length === 0) return {};
-  const assistantMessages = messages.filter((message) => message.info.role === "assistant");
-  const last = assistantMessages.at(-1);
+  const lastAssistantIndex = messages.findLastIndex((message) => message.info.role === "assistant");
+  if (lastAssistantIndex < 0) return {};
+  // SendMessage 恢复子会话后若新 user 提示已落盘而新 assistant 尚未完成，不能把上一轮完成态当作当前终态。
+  const hasTrailingRealUserPrompt = messages
+    .slice(lastAssistantIndex + 1)
+    .some((message) => message.info.role === "user" && !message.info.synthetic);
+  if (hasTrailingRealUserPrompt) return {};
+  const last = messages[lastAssistantIndex];
   if (!last || last.info.role !== "assistant") return {};
   // stream recovery 作废的半截 assistant 带 error 落盘，但子会话紧接着会从锚点
   // 重发；它是最后一条只说明恢复仍在进行或进程已退出，都不是「子会话失败」的终态。
@@ -110,26 +116,38 @@ function runningStatus(input: {
   }
   if (input.childProjection?.status === "waiting") return "waiting";
   if (input.childProjection?.status === "running") return "running";
+  // 原因：同一批次并行执行多个前台 Agent 时，`turn-tools` 要等整批工具全部返回后才将 SQLite `part.state.status`
+  // 从 `running` 批量更新为 `completed`；在此之前已提前结束的子智能体已发出 SubagentStopped / ToolCallResult
+  // 并落盘子会话终态，若继续回退读取尚未更新的 `part.state.status`，会导致侧栏「已结束」目录在运行期为空。
+  // 修复依据：无活跃 background/childProjection 时，任意已到达的权威终态信号优先收敛为已结束（undefined）。
+  if (
+    terminalBackgroundStatus(input.background) !== undefined ||
+    input.candidate.stoppedStatus !== undefined ||
+    input.childProjection?.status === "completed" ||
+    input.childProjection?.status === "error"
+  ) {
+    return undefined;
+  }
+  const parentToolCall = input.parentProjection?.activeToolCalls.find(
+    (tool) => tool.toolCallId === input.candidate.part.callID,
+  );
+  if (parentToolCall) {
+    return parentToolCall.status === "pending" || parentToolCall.status === "running"
+      ? "running"
+      : undefined;
+  }
+  if (input.childOutcome.status !== undefined) {
+    return undefined;
+  }
   // async Agent 的父 tool part 在 launch ACK 后立即标成 completed，
   // partial parent projection 又可能暂时不带仍运行的 background task。此时仅按
   // tool part 会把 child 误判为 ended，并在 cold seed 时清空 V4 running 行。
   // child 还没有终态输出、spawn relation 也没有 stop 时，background input 本身
-  // 是可恢复的 running 事实；真实终态仍由 background/child projection/outcome 优先。
+  // 是可恢复的 running 事实；真实终态仍由上方终态守卫优先。
   if (
     input.candidate.runInBackground &&
     input.background === undefined &&
-    input.childProjection === undefined &&
-    input.candidate.stoppedStatus === undefined &&
-    input.childOutcome.status === undefined
-  ) {
-    return "running";
-  }
-  if (
-    input.parentProjection?.activeToolCalls.some(
-      (tool) =>
-        tool.toolCallId === input.candidate.part.callID &&
-        (tool.status === "pending" || tool.status === "running"),
-    )
+    input.childProjection === undefined
   ) {
     return "running";
   }

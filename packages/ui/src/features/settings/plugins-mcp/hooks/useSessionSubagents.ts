@@ -53,6 +53,7 @@ export function useSessionSubagents(options: {
   const [state, setState] = useState<SessionSubagentsViewState>(emptyState);
   const requestVersionRef = useRef(0);
   const requestInFlightRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
   const loadedEndedCountRef = useRef(PAGE_SIZE);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -89,45 +90,54 @@ export function useSessionSubagents(options: {
 
   const refresh = useCallback(async () => {
     if (!enabled) {
+      pendingRefreshRef.current = false;
       setState(emptyState());
       return;
     }
-    if (requestInFlightRef.current) return;
+    if (requestInFlightRef.current) {
+      // 原因：目录侧栏已打开时，并行子智能体连续结束会使 subagents.revision 在单次 RPC 在途期间再次递增；
+      // 若直接早退丢弃，会导致标题 `已结束 · N` 已更新而列表项停留在旧版本。记录尾随标记在当前请求结算后补跑一次。
+      pendingRefreshRef.current = true;
+      return;
+    }
     requestInFlightRef.current = true;
     const requestVersion = ++requestVersionRef.current;
     setState((current) => ({ ...current, loading: current.revision === 0, error: null }));
     try {
-      const requestedCount = Math.max(PAGE_SIZE, loadedEndedCountRef.current);
-      let response = await requestPage(Math.min(requestedCount, MAX_PAGE_SIZE));
-      const previous = stateRef.current;
-      // 新完成项会插入 ended 顶部。多取同样数量的旧项，避免刷新时把用户已经
-      // 加载到目录底部的项目挤出当前内存页；浏览器滚动锚点可继续保持可见行。
-      const targetCount = resolveEndedSubagentRefreshTargetCount({
-        loadedItemCount: previous.ended.items.length,
-        nextTotal: response.ended.total,
-        previousTotal: previous.ended.total,
-        requestedCount,
-      });
-      let items = response.ended.items;
-      let cursor = response.ended.nextCursor;
-      while (items.length < targetCount && cursor) {
-        const page = await requestPage(Math.min(PAGE_SIZE, targetCount - items.length), cursor);
-        items = mergeEndedSubagentPages(items, page.ended.items);
-        cursor = page.ended.nextCursor;
-        response = page;
-      }
-      if (requestVersion !== requestVersionRef.current) return;
-      loadedEndedCountRef.current = Math.max(PAGE_SIZE, items.length);
-      setState({
-        revision: response.revision,
-        ended: {
-          total: response.ended.total,
-          items,
-          ...(cursor ? { nextCursor: cursor } : {}),
-        },
-        error: null,
-        loading: false,
-      });
+      do {
+        pendingRefreshRef.current = false;
+        const requestedCount = Math.max(PAGE_SIZE, loadedEndedCountRef.current);
+        let response = await requestPage(Math.min(requestedCount, MAX_PAGE_SIZE));
+        const previous = stateRef.current;
+        // 新完成项会插入 ended 顶部。多取同样数量的旧项，避免刷新时把用户已经
+        // 加载到目录底部的项目挤出当前内存页；浏览器滚动锚点可继续保持可见行。
+        const targetCount = resolveEndedSubagentRefreshTargetCount({
+          loadedItemCount: previous.ended.items.length,
+          nextTotal: response.ended.total,
+          previousTotal: previous.ended.total,
+          requestedCount,
+        });
+        let items = response.ended.items;
+        let cursor = response.ended.nextCursor;
+        while (items.length < targetCount && cursor) {
+          const page = await requestPage(Math.min(PAGE_SIZE, targetCount - items.length), cursor);
+          items = mergeEndedSubagentPages(items, page.ended.items);
+          cursor = page.ended.nextCursor;
+          response = page;
+        }
+        if (requestVersion !== requestVersionRef.current) return;
+        loadedEndedCountRef.current = Math.max(PAGE_SIZE, items.length);
+        setState({
+          revision: response.revision,
+          ended: {
+            total: response.ended.total,
+            items,
+            ...(cursor ? { nextCursor: cursor } : {}),
+          },
+          error: null,
+          loading: false,
+        });
+      } while (pendingRefreshRef.current && requestVersion === requestVersionRef.current);
     } catch (error) {
       if (requestVersion !== requestVersionRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -186,8 +196,10 @@ export function useSessionSubagents(options: {
 
   useEffect(() => {
     loadedEndedCountRef.current = PAGE_SIZE;
+    pendingRefreshRef.current = false;
     setState(emptyState());
     return () => {
+      pendingRefreshRef.current = false;
       requestVersionRef.current += 1;
     };
   }, [

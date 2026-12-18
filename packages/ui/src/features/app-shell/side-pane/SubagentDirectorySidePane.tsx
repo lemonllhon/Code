@@ -153,6 +153,11 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
   });
   const running = subagents?.running ?? EMPTY_RUNNING;
   const endedTotal = subagents?.endedTotal ?? 0;
+  const visibleEndedItems = useMemo(() => {
+    if (running.length === 0) return directory.ended.items;
+    const runningIds = new Set(running.map((item) => item.childSessionId));
+    return directory.ended.items.filter((item) => !runningIds.has(item.childSessionId));
+  }, [directory.ended.items, running]);
   const handleOpen = (item: DirectoryItem) => {
     onOpenSubagentSession(buildSubagentDirectoryOpenRequest(tab, item));
   };
@@ -184,7 +189,7 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
           <h3 className="px-3 pb-1.5 text-ui-sm font-medium text-foreground-subtlest">
             {intl.formatMessage({ id: "subagentDirectory.ended" })} · {endedTotal}
           </h3>
-          {directory.ended.items.map((item) => (
+          {visibleEndedItems.map((item) => (
             <DirectoryRow key={item.childSessionId} item={item} onOpen={handleOpen} />
           ))}
           {directory.ended.nextCursor ? (
