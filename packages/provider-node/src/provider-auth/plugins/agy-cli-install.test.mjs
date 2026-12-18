@@ -242,15 +242,15 @@ test("native probe cancellation terminates the staged child and timeout rejects 
 test("Windows publication failure restores a file moved aside", async (t) => {
   const f = await fixture(t);
   const old = Buffer.from("existing executable");
-  let first = true;
   const ports = {
     ...f.ports,
+    renameRetries: 2,
+    renameDelayMs: 0,
     probe: async () => {
       await fs.writeFile(f.bin, old);
     },
     rename: async (from, to) => {
-      if (to === f.bin && !from.includes(".old-") && first) {
-        first = false;
+      if (to === f.bin && !from.includes(".old-")) {
         throw Object.assign(new Error("simulated Windows rename failure"), { code: "EACCES" });
       }
       return fs.rename(from, to);

@@ -143,7 +143,11 @@ async function openDB(path, readonly) {
   } catch (e) {
     if (typeof Bun !== "undefined") throw e
   }
-  const { DatabaseSync } = await import("node:sqlite")
+  // The name is joined at run time: a Bun without node:sqlite (1.3.9)
+  // resolves a literal import() in a file it runs as its entry point, even
+  // one it never reaches, and fails to load the file (plugins#2374).
+  const nodeSqlite = ["node", "sqlite"].join(":")
+  const { DatabaseSync } = await import(nodeSqlite)
   return new DatabaseSync(path, { readOnly: readonly })
 }
 
@@ -318,11 +322,13 @@ async function post(url, contentType, body, headers = {}) {
 
 // refresh refreshes a sign-in's token the way its owner would: kiro-cli's
 // by kiro-cli first.
-async function refresh(c) {
+async function refresh(c, { run = execFile, which = kiroExecutable } = {}) {
   if (c.dbKey) {
-    const bin = kiroExecutable()
+    const bin = which()
     if (bin) {
-      await new Promise((r) => execFile(bin, ["debug", "refresh-auth-token"], { timeout: 20_000 }, () => r()))
+      await new Promise((r) => {
+        try { run(bin, ["debug", "refresh-auth-token"], { timeout: 20_000 }, () => r()) } catch { r() }
+      })
       const n = await readCLI()
       if (n && n.dbKey === c.dbKey && n.access !== c.access && fresh(n)) return n
     }

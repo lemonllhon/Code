@@ -57,6 +57,19 @@ export class PluginSingleAttempt {
     ) {
       return response;
     }
+    // MiniMax 1008 为单模型付费门槛拒绝，归一化为 403 模型级拒绝时需剥离内部头并在未违规单次派发下保留 403，避免误冷却整账号。
+    if (
+      ["minimax", "minimax-cn", "minimax-code", "minimax-code-cn", "minimax-code-global"].includes(
+        this.channel ?? "",
+      ) &&
+      !this.violated &&
+      response.status === 403 &&
+      response.headers.get("x-lcode-minimax-model-refusal") === "true"
+    ) {
+      const headers = new Headers(response.headers);
+      headers.delete("x-lcode-minimax-model-refusal");
+      return new Response(response.body, { status: 403, statusText: response.statusText, headers });
+    }
     if (qoderBusy || !this.firstFailure || response.status < 400) return response;
     const headers = new Headers(response.headers);
     for (const key of ["retry-after", "x-ratelimit-scope", "ratelimit-scope"]) {

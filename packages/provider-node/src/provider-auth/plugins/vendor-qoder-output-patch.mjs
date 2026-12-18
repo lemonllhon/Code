@@ -1,4 +1,5 @@
 import { replacePinned } from "./vendor-source-patch.mjs";
+import { patchQoderP1 } from "./vendor-qoder-p1-1218-patch.mjs";
 
 /** 仅对无自有工具的对象 schema 使用一次供应商工具；返回参数作为正文，不进入工具执行器。 */
 export function patchQoderOutput(source) {
@@ -79,7 +80,7 @@ function qoderBody(chat, m, named`,
     '...(signIn ? { "X-Magpie-Sign-In": signIn } : {}),\n      ...(allowance ? { "x-lcode-qoder-allowance": "exhausted" } : {}),\n      ...(retryAfter',
   );
   // 供应商 credits 是折后实际扣分；未知不当零，后续仅带 token 的帧不能抹掉上次有效读数。
-  return replacePinned(
+  source = replacePinned(
     source,
     "    if (u)\n      usage = {\n        prompt_tokens:",
     `    if (u)
@@ -88,4 +89,5 @@ function qoderBody(chat, m, named`,
           ? { credit: u.credits } : usage?.credit !== undefined ? { credit: usage.credit } : {}),
         prompt_tokens:`,
   );
+  return patchQoderP1(source);
 }

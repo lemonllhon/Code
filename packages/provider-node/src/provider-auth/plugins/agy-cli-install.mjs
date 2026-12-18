@@ -285,7 +285,19 @@ async function probe(bin, signal, ports) {
   });
 }
 
-async function publish(staged, bin, windows, signal, rename, tag) {
+const TRANSIENT_RENAME_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+async function renameWithRetry(from, to, signal, rename, retries = 8, delayMs = 150) {
+  for (let i = 0; ; i++) {
+    check(signal);
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (i >= retries || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
+    }
+  }
+}
+async function publish(staged, bin, windows, signal, rename, tag, retries, delayMs) {
   const old = path.join(path.dirname(bin), `.old-${tag}.exe`);
   let moved = false;
   let published = false;
@@ -293,20 +305,25 @@ async function publish(staged, bin, windows, signal, rename, tag) {
     check(signal);
     if (windows) {
       try {
-        await rename(bin, old);
+        await renameWithRetry(bin, old, signal, rename, retries, delayMs);
         moved = true;
       } catch (error) {
         if (error?.code !== "ENOENT") throw error;
       }
     }
     check(signal);
-    await rename(staged, bin);
+    await renameWithRetry(staged, bin, signal, rename, retries, delayMs);
     published = true;
     check(signal);
   } catch (error) {
-    // Windows 运行中的 exe 先移到同目录；发布失败或取消必须恢复旧副本。
-    if (published) await fs.rm(bin, { force: true });
-    if (moved) await rename(old, bin);
+    // Windows 运行中的 exe 先移到同目录；发布失败须恢复旧副本，回滚仍锁则保留 .old 备份。
+    if (published) await fs.rm(bin, { force: true }).catch(() => {});
+    if (moved)
+      await renameWithRetry(old, bin, undefined, rename, retries, delayMs)
+        .then(() => {
+          moved = false;
+        })
+        .catch(() => {});
     throw error;
   }
   if (moved) await fs.rm(old, { force: true }).catch(() => {});
@@ -351,7 +368,16 @@ export async function ensureManagedAgy({
     }
     await probe(staged, signal, ports);
     check(signal);
-    await publish(staged, bin, windows, signal, ports.rename || fs.rename, tag);
+    await publish(
+      staged,
+      bin,
+      windows,
+      signal,
+      ports.rename || fs.rename,
+      tag,
+      ports.renameRetries ?? 8,
+      ports.renameDelayMs ?? 150,
+    );
     return bin;
   } catch (error) {
     check(signal);

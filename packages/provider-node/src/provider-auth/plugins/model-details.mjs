@@ -60,6 +60,7 @@ export function modelDetails(model) {
     : [];
   const tiers = words(model.serviceTiers ?? (model.fast === true ? ["default", "priority"] : []));
   const toolCall = model.capabilities?.toolcall ?? model.tool_call;
+  const maxContextWindow = model.maxContextWindow ?? model.maxContext;
   return {
     ...(["portable", "account-bound", "provider-session-bound", "unknown"].includes(
       model.routingPortability,
@@ -72,8 +73,6 @@ export function modelDetails(model) {
     ...(efforts.length ? { reasoningEfforts: efforts } : {}),
     ...(tiers.length ? { serviceTiers: tiers } : {}),
     ...(typeof toolCall === "boolean" ? { toolCall } : {}),
-    ...(Number.isSafeInteger(model.maxContextWindow) && model.maxContextWindow > 0
-      ? { maxContextWindow: model.maxContextWindow }
-      : {}),
+    ...(Number.isSafeInteger(maxContextWindow) && maxContextWindow > 0 ? { maxContextWindow } : {}),
   };
 }

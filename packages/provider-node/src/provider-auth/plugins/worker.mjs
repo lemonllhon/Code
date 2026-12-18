@@ -21,6 +21,7 @@ import { NodeKiroImage } from "./kiro-image.mjs";
 import { createWorkerChildCleanup } from "./worker-child-cleanup.mjs";
 import { awsQuickWorkerInput } from "./aws-quick-worker-input.mjs";
 import { createWorkerChallengeRegistry } from "./worker-callback-paste.mjs";
+import { installWorkerCrashIsolation } from "./worker-crash-isolation.mjs";
 
 globalThis.__lcodeKiroImage = NodeKiroImage;
 const scopes = new AsyncLocalStorage();
@@ -45,6 +46,7 @@ const check = () => {
 };
 
 trackWorkerResources({ check, scopes, children, servers, send });
+installWorkerCrashIsolation({ channel: workerData.channel, scopes, isClosed: () => closed });
 const challenges = createWorkerChallengeRegistry({
   channel: workerData.channel,
   servers,
@@ -92,7 +94,7 @@ const hooksPromise = (async () => {
     tui: { showToast: async () => {} },
     config: { get: async () => ({ data: {} }) },
   };
-  return create({
+  const hooks = await create({
     client,
     serverUrl: new URL("http://127.0.0.1"),
     operationSignal: () => scopes.getStore()?.controller.signal,
@@ -124,6 +126,9 @@ const hooksPromise = (async () => {
       ? { dumateDirectory: localFixture.home, agyDirectory: localFixture.home }
       : {}),
   });
+  if (!hooks || typeof hooks !== "object")
+    throw new Error("Plugin factory returned an invalid object");
+  return hooks;
 })();
 
 async function currentGrant() {

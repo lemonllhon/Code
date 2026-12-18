@@ -1,4 +1,5 @@
 import { replacePinned } from "./vendor-source-patch.mjs";
+import { patchTraeP1 } from "./vendor-trae-p1-1218-patch.mjs";
 
 // access 与 refresh 的有效期是两种事实。只在厂商给出 refresh 的明确期限时提前换取下一代。
 export function patchTraeEarlyRenewal(source) {
@@ -69,7 +70,7 @@ function jwtExp(token) {`,
     const refreshDue = a.refreshDueAt > 0 && a.refreshDueAt <= Date.now() && !earlyRefused.has(a.refresh)
     if (!a.refresh || (!accessDue && !refreshDue)) return a`,
   );
-  return replacePinned(
+  source = replacePinned(
     source,
     "      if (!(e instanceof Expired) && a.expires > Date.now()) return a",
     `      if (!accessDue && refreshDue && a.expires > Date.now()) {
@@ -78,4 +79,5 @@ function jwtExp(token) {`,
       }
       if (!(e instanceof Expired) && a.expires > Date.now()) return a`,
   );
+  return patchTraeP1(source);
 }

@@ -79,7 +79,7 @@ export function patchMiniMaxCheckin(source) {
   source = replacePinned(
     source,
     "                  did = true\n                  res = await send(a)",
-    "                  did = true\n                  if (init?.routingSingleAttempt) return answer(res, did)\n                  await res.body?.cancel().catch(() => {})\n                  res = await send(a)",
+    "                  did = true\n                  if (init?.routingSingleAttempt) return answer(site, res, did, requestModel(body))\n                  await res.body?.cancel().catch(() => {})\n                  res = await send(a)",
   );
   source = replacePinnedRegion(
     source,
@@ -147,6 +147,20 @@ async function accountText(res) {
     source,
     "...(points ? { credit: points } : {})",
     "...(points !== undefined ? { credit: points } : {})",
+  );
+  // 原因：MiniMax 1008 归一化为 403 模型级拒绝时，routingSingleAttempt 若无语义头会将其覆盖回上游 429/402。
+  // 修复依据：写入内部语义头由 single-attempt.ts 剥离并放行 403，隔离单模型付费门槛与整账号冷却。
+  source = replacePinned(
+    source,
+    `  if (model && MODEL_UNPAID.test(text)) {
+    headers.set("content-type", "application/json")
+    return new Response(JSON.stringify(modelUnpaid(site, model)), { status: 403, statusText: "Forbidden", headers })
+  }`,
+    `  if (model && MODEL_UNPAID.test(text)) {
+    headers.set("content-type", "application/json")
+    headers.set("x-lcode-minimax-model-refusal", "true")
+    return new Response(JSON.stringify(modelUnpaid(site, model)), { status: 403, statusText: "Forbidden", headers })
+  }`,
   );
   return replacePinned(
     source,

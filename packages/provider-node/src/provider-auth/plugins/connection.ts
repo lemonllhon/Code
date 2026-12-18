@@ -7,6 +7,7 @@ import { PLUGIN_WORKER_SOURCE } from "./worker-source.js";
 
 import { PluginRefreshOwnership } from "./refresh-ownership.js";
 import { PluginChildOwner } from "./child-owner.js";
+import { WorkerStderrTail } from "./worker-stderr-tail.js";
 import { validToolContinuation, type ToolContinuationFact } from "./tool-continuation.js";
 import {
   providerAuthorizationDiagnosticSchema,
@@ -30,6 +31,7 @@ export class PluginWorkerConnection {
 
   private readonly refreshes = new PluginRefreshOwnership(() => !this.closed);
   private readonly children = new PluginChildOwner();
+  private readonly stderrTail = new WorkerStderrTail();
 
   constructor(
     channel: string,
@@ -58,8 +60,9 @@ export class PluginWorkerConnection {
         stdout: true,
         stderr: true,
       });
-    this.worker.stdout.resume();
-    this.worker.stderr.resume();
+    this.worker.stdout?.resume();
+    this.worker.stderr?.on("data", (chunk: Buffer | string) => this.stderrTail.append(chunk));
+    this.worker.stderr?.resume();
     const threadId = this.worker.threadId;
     const data = fixtureLocalHome && join(fixtureLocalHome, "data");
     const bin = managedAgyPath(
@@ -72,7 +75,7 @@ export class PluginWorkerConnection {
         this.lifetime.abort(abortedError());
         void this.refreshes.shutdown();
         void this.children.close().catch(() => {});
-        this.failAll(new Error("Provider plugin worker stopped"));
+        this.failAll(this.stderrTail.exitError("Provider plugin worker stopped", code));
         resolve(code);
         this.dependencies.closed?.();
       });
@@ -183,7 +186,8 @@ export class PluginWorkerConnection {
         // 根因：worker.mjs 需等子进程 close 后才 exit(0)，而父端 POSIX/Windows 杀树（1.25s~2s）超过 1s 预算会被误判为 Worker 卡死。
         if (hadActiveChildren) await this.children.closeWithinDeadline(options?.deadlineAt);
         const exitOk = this.exit.then((code) => {
-          if (code !== 0) throw new Error(`Provider worker cleanup failed (exit ${code})`);
+          if (code !== 0)
+            throw this.stderrTail.exitError(`Provider worker cleanup failed (exit ${code})`, code);
         });
         const outcome = await Promise.race([
           Promise.allSettled([this.refreshes.drain(), childrenClosing, exitOk]).then((results) => {

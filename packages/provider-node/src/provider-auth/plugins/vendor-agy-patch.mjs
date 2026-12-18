@@ -1,4 +1,5 @@
 import { patchAgyDecember } from "./vendor-agy-december-patch.mjs";
+import { patchAgyP1 } from "./vendor-agy-p1-1218-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 import { patchAgyReads } from "./vendor-agy-read-patch.mjs";
 import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
@@ -267,5 +268,7 @@ function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.regist
         \`agy bridge: timed out \${what} after \${timeout}ms; stderr tail: \${this.proc.stderrTail.trim() || "(empty)"}\`,
       ), waitingForTools ? {} : { kind: "OAUTH_AGY_TURN_OUTPUT_TIMEOUT", code: "OAUTH_AGY_TURN_OUTPUT_TIMEOUT" }))`,
   );
-  return patchAgyDecember(patchAgyPerf(path, patchAgyToolContinuation(patchAgyStartup(source))));
+  return patchAgyP1(
+    patchAgyDecember(patchAgyPerf(path, patchAgyToolContinuation(patchAgyStartup(source)))),
+  );
 }

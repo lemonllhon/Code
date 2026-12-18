@@ -180,39 +180,39 @@
     {
       "directory": "grok",
       "name": "@magpie-community/opencode-grok-auth",
-      "version": "0.2.16",
-      "revision": "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf",
+      "version": "0.2.17",
+      "revision": "020ecc61a5e47439c06957cbaba7ebad77ab86c6",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "b25c22362a96d5a29dba8d0c6082614f2cf71ad3f9b8de5f0569ada0991fa9ab"
+          "sha256": "b86304c0d3cac2b4b178e10451987d515bf134a3aa08671be4305e058e29479c"
         }
       ]
     },
     {
       "directory": "kiro",
       "name": "@magpie-community/opencode-kiro-auth",
-      "version": "0.1.55",
-      "revision": "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf",
+      "version": "0.1.57",
+      "revision": "020ecc61a5e47439c06957cbaba7ebad77ab86c6",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "383cc01861841ce151dc2995acda76196aaebd7d9f84e78d71456cf62e61d1a6"
+          "sha256": "377531af9c66228ec6f59435b96bdd280a69204170a8e333bed8c9c47a689f8e"
         }
       ]
     },
     {
       "directory": "minimax",
       "name": "@magpie-community/opencode-minimax-auth",
-      "version": "0.2.20",
-      "revision": "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf",
+      "version": "0.2.23",
+      "revision": "020ecc61a5e47439c06957cbaba7ebad77ab86c6",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "f136bb19bcb5b89afb8b73939dc4fda5d16dc026594e0d8cb14e8dfd9d15d621"
+          "sha256": "9012c5b432753cb070108d92b82f20e27a72e5b3ff668cc5a8e9129d86333be3"
         },
         {
           "file": "connector-tools.mjs.source",
