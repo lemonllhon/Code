@@ -13,6 +13,7 @@ import {
   apiKeyLocalDiagnostics,
 } from "./api-key-routing-diagnostics.js";
 import { ApiKeyCooldownQueue } from "./api-key-cooldown-queue.js";
+import { ApiKeyModelCooldownMap } from "./api-key-model-cooldown.js";
 import { ApiKeyRouting } from "./api-key-routing.js";
 import { acquireApiKeyLease, type ApiKeyAcquireExclusions } from "./api-key-acquisition.js";
 import { apiKeyRecoveryError } from "./api-key-recovery-error.js";
@@ -44,6 +45,7 @@ export class ApiKeyPool {
   private disposed = false;
   private readonly closing = new AbortController();
   private readonly cooling = new ApiKeyCooldownQueue();
+  private readonly modelCooldowns = new ApiKeyModelCooldownMap();
   private readonly routing: ApiKeyRouting;
   private readonly recovery = new RoutingRecovery();
   private readonly ids: readonly string[];
@@ -75,20 +77,10 @@ export class ApiKeyPool {
     for (const id of this.failures) this.remove(id);
   }
 
-  get activeLeaseCount(): number {
-    return this.leases;
-  }
-  get routingEnabled(): boolean {
-    return this.routing.enabled;
-  }
-  get availableCount(): number {
-    this.restoreExpired();
-    return this.count;
-  }
-  get coolingKeyCount(): number {
-    this.restoreExpired();
-    return this.cooling.size;
-  }
+  get activeLeaseCount(): number { return this.leases; }
+  get routingEnabled(): boolean { return this.routing.enabled; }
+  get availableCount(): number { this.restoreExpired(); return this.count; }
+  get coolingKeyCount(): number { this.restoreExpired(); return this.cooling.size; }
 
   async acquire(
     signal?: AbortSignal,
@@ -105,7 +97,7 @@ export class ApiKeyPool {
           this.shared.signal,
           ...(signal ? [signal] : []),
         ]),
-        waitMs: () => this.waitMs(),
+        waitMs: () => this.waitMs(context?.modelKey),
         indexReady: () => this.routing.indexReady(context),
         prepareInline: (bounded) =>
           this.routing.prepareInline(this.ids, unavailable, context, retryAt, bounded),
@@ -174,7 +166,7 @@ export class ApiKeyPool {
 
   reserve(context?: RoutingRequest, exclusions?: ApiKeyAcquireExclusions): ApiKeyLease {
     if (this.disposed) throw new Error("API key pool has been disposed");
-    if (this.waitMs() > 0)
+    if (this.waitMs(context?.modelKey) > 0)
       throw new Error("API keys are cooling; acquire must wait before sending");
     while (this.count && this.failures.has(this.keys[this.cursor]!.id))
       this.remove(this.keys[this.cursor]!.id);
@@ -313,6 +305,10 @@ export class ApiKeyPool {
           const delayMs = quotaExhausted
             ? resolveApiKeyQuotaCooldown(headers, status, this.recoveryNow()).delayMs
             : hint.delayMs;
+          if (!quotaExhausted && hint.scope === "model" && context?.modelKey) {
+            this.modelCooldowns.extend(key.id, context.modelKey, this.shared.now() + delayMs);
+            return;
+          }
           if (!quotaExhausted && hint.scope !== "key") {
             this.shared.extend(delayMs, hint.resetAt);
             return;
@@ -344,20 +340,21 @@ export class ApiKeyPool {
     this.disposed = true;
     this.closing.abort(new DOMException("API key pool disposed", "AbortError"));
     this.cooling.clear();
+    this.modelCooldowns.clear();
     this.failures.clear();
     this.positions.clear();
     this.routing.dispose();
     this.recovery.clear();
   }
 
-  private waitMs(): number {
+  private waitMs(modelKey?: string): number {
     this.restoreExpired();
-    return Math.max(
-      this.shared.remainingMs(),
+    const coolingWait =
       this.count === 0 && this.cooling.nextDeadline !== undefined
         ? Math.max(0, this.cooling.nextDeadline - this.shared.now())
-        : 0,
-    );
+        : 0;
+    const modelWait = this.modelCooldowns.minRemainingMs(this.ids, modelKey, this.shared.now());
+    return Math.max(this.shared.remainingMs(), coolingWait, modelWait);
   }
   private restoreExpired(): void {
     let index: number | undefined;

@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- Explore 聚合渲染同时维护分类、父级摘要和可复用子工具摘要，拆开会让父子展示规则更难对齐 */
 import { SearchIcon } from "lucide-react";
 import { extractPlanStepsFromToolInput, extractPlanStepsFromToolOutput } from "@lcode/shared";
-import { NestedToolCallBlock } from "@/features/tool-calls/core/NestedToolCallSlot.js";
+import { ToolGroupOverflowList } from "./ToolGroupOverflowList.js";
 import { ToolSnapshotFieldNotice } from "@/features/tool-calls/core/ToolSnapshotFieldNotice.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getExecuteSecondaryText } from "./ExecuteToolRenderer.js";
@@ -414,31 +414,9 @@ export function ExploreToolCallBlock(context: ToolCallBlockRenderContext) {
   const renderContent = useCallback(
     () =>
       childToolCalls.length > 0 ? (
-        <div className="ml-2 space-y-2 border-border border-l pl-3.5 border-border">
-          {childToolCalls.map((childToolCallNode) => (
-            <NestedToolCallBlock
-              key={childToolCallNode.toolCall.toolId}
-              toolCallNode={childToolCallNode}
-              workspacePath={context.workspacePath}
-              showIcon={false}
-              onOpenCodeViewer={context.onOpenCodeViewer}
-              onOpenFileLink={context.onOpenFileLink}
-              onOpenBrowserUrl={context.onOpenBrowserUrl}
-              onOpenAutomationsMain={context.onOpenAutomationsMain}
-              onLoadFullToolCallFields={context.onLoadFullToolCallFields}
-            />
-          ))}
-        </div>
+        <ToolGroupOverflowList childToolCalls={childToolCalls} context={context} />
       ) : null,
-    [
-      childToolCalls,
-      context.onLoadFullToolCallFields,
-      context.onOpenAutomationsMain,
-      context.onOpenBrowserUrl,
-      context.onOpenCodeViewer,
-      context.onOpenFileLink,
-      context.workspacePath,
-    ],
+    [childToolCalls, context],
   );
 
   return (

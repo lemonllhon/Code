@@ -2,6 +2,7 @@ import {
   resolveChatSessionScrollRestoreTop,
   type ChatSessionScrollMemoryState,
 } from "@/features/conversation/model/chatSessionScrollMemory.js";
+import { shouldUnstickFollowingOnUpwardScroll } from "./timelineScrollUnstick.js";
 
 // 虚拟滚动核心：v4 timeline 底部锚定状态机（纯函数，无 DOM/React 依赖）。
 //
@@ -60,16 +61,12 @@ export function resolveFollowingAfterScroll(input: {
   following: boolean;
   metrics: TimelineScrollMetrics;
   source: TimelineScrollEventSource;
-  /** 活跃用户滚动意图；平滑滚轮上滚首帧仍落在 48px 底部容差内时不得回判为贴底。 */
   userScrollIntent?: TimelineUserScrollIntent;
+  previousScrollTop?: number;
   epsilonPx?: number;
 }): boolean {
   if (input.source !== "user") return input.following;
-  // 根因：Windows Electron/Chromium 平滑滚轮上滚首帧常仅移动 10–30px（仍 <= 48px 底部容差），
-  // 过去仅按 isAtBottom 裁决会把 following 立刻翻回 true，阻断 loadOlder 并让后续
-  // layout/ResizeObserver effect 把滚动条拽回底部。
-  // 修复依据：活跃用户意图明确向上（awayFromBottom）时，scroll 事件必须保持解除跟随。
-  if (input.userScrollIntent === "awayFromBottom") return false;
+  if (shouldUnstickFollowingOnUpwardScroll(input, UNOBSERVED_SCROLL_EPSILON_PX)) return false;
   return nextFollowingAfterScroll(input.metrics, input.epsilonPx);
 }
 

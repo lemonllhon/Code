@@ -26,7 +26,8 @@ export type ChromeBrowserKind =
   | "chrome-dev"
   | "chrome-canary"
   | "chrome-for-testing"
-  | "chromium";
+  | "chromium"
+  | "edge";
 
 export interface ChromeInstallationCandidate {
   browser: ChromeBrowserKind;
@@ -71,6 +72,8 @@ function windowsProductPath(browser: ChromeBrowserKind): string[] {
       return ["Google", "Chrome for Testing"];
     case "chromium":
       return ["Chromium"];
+    case "edge":
+      return ["Microsoft", "Edge"];
   }
 }
 
@@ -88,6 +91,8 @@ function macProductDirectory(browser: ChromeBrowserKind): string {
       return "Chrome for Testing";
     case "chromium":
       return "Chromium";
+    case "edge":
+      return "Microsoft Edge";
   }
 }
 
@@ -105,6 +110,8 @@ function macApplicationName(browser: ChromeBrowserKind): string {
       return "Google Chrome for Testing";
     case "chromium":
       return "Chromium";
+    case "edge":
+      return "Microsoft Edge";
   }
 }
 
@@ -122,6 +129,8 @@ function linuxProductDirectory(browser: ChromeBrowserKind): string {
       return "google-chrome-for-testing";
     case "chromium":
       return "chromium";
+    case "edge":
+      return "microsoft-edge";
   }
 }
 
@@ -157,6 +166,8 @@ function linuxExecutablePaths(browser: ChromeBrowserKind): string[] {
         "/usr/lib/chromium/chromium",
         "/usr/lib/chromium-browser/chromium-browser",
       ];
+    case "edge":
+      return ["/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable"];
   }
 }
 
@@ -209,13 +220,14 @@ export function buildStandardChromeInstallations(
       options.programFilesX86 ?? env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
       localAppData,
     ]);
-    return browsers.map((browser) => {
+    return [...browsers, "edge" as const].map((browser) => {
       const productPath = windowsProductPath(browser);
+      const exeName = browser === "edge" ? "msedge.exe" : "chrome.exe";
       return {
         browser,
         userDataDir: join(localAppData, ...productPath, "User Data"),
         executablePaths: programRoots.map((root) =>
-          join(root, ...productPath, "Application", "chrome.exe"),
+          join(root, ...productPath, "Application", exeName),
         ),
       };
     });
@@ -256,18 +268,18 @@ export function buildStandardChromeInstallations(
 }
 
 function parseExecutablePath(commandLine: string): string | undefined {
-  const quoted = commandLine.match(/^\s*"([^"]+(?:chrome|chromium)[^"]*)"/i)?.[1];
+  const quoted = commandLine.match(/^\s*"([^"]+(?:chrome|chromium|msedge)[^"]*)"/i)?.[1];
   if (quoted) return quoted;
   const macApplication = commandLine.match(
-    /^\s*(.+?\/(?:Google Chrome(?: Beta| Dev| Canary| for Testing)?|Chromium))(?:\s+--|$)/i,
+    /^\s*(.+?\/(?:Google Chrome(?: Beta| Dev| Canary| for Testing)?|Chromium|Microsoft Edge))(?:\s+--|$)/i,
   )?.[1];
   if (macApplication) return macApplication;
-  return commandLine.match(/^\s*(\S*(?:chrome|chromium)(?:\.exe)?)(?:\s|$)/i)?.[1];
+  return commandLine.match(/^\s*(\S*(?:chrome|chromium|msedge)(?:\.exe)?)(?:\s|$)/i)?.[1];
 }
 
 export function isChromeBrowserExecutable(path: string): boolean {
   const executableName = path.replaceAll("\\", "/").split("/").at(-1) ?? path;
-  return /^(?:chrome(?:\.exe)?|chromium|chromium-browser|google-chrome(?:-stable|-beta|-unstable|-canary|-for-testing)?|Google Chrome(?: Beta| Dev| Canary| for Testing)?|com\.google\.Chrome|org\.chromium\.Chromium)$/i.test(
+  return /^(?:chrome(?:\.exe)?|msedge(?:\.exe)?|chromium|chromium-browser|google-chrome(?:-stable|-beta|-unstable|-canary|-for-testing)?|Google Chrome(?: Beta| Dev| Canary| for Testing)?|Microsoft Edge|com\.google\.Chrome|org\.chromium\.Chromium)$/i.test(
     executableName,
   );
 }

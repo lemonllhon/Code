@@ -23,6 +23,7 @@ import {
   selectedModelIds,
   type SyncModelProbeResult,
 } from "./syncModelOperations.js";
+import { SyncModelsDiffDisclosure } from "./SyncModelsDiffDisclosure.js";
 
 interface SyncModelItem {
   readonly id: string;
@@ -275,6 +276,10 @@ export function SyncModelsDialog(props: SyncModelsDialogProps) {
           </span>
         </div>
 
+        <SyncModelsDiffDisclosure
+          catalogIds={catalog.models}
+          configuredIds={[...configured.keys()]}
+        />
         {progress ? (
           <p className="text-ui-sm text-foreground-subtle" role="status">
             {intl.formatMessage({ id: "settings.modelProvider.syncModelsProgress" }, progress)}

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import {
   buildStandardChromeInstallations,
   isChromeBrowserExecutable,
@@ -62,7 +62,7 @@ export async function readRunningChromeProcessCommandLines(
   try {
     if (platform === "win32") {
       const script =
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(chrome|chromium)\\.exe$' } | ForEach-Object { $_.CommandLine }";
+        "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(chrome|chromium|msedge)\\.exe$' } | ForEach-Object { $_.CommandLine }";
       return (
         await execFileText("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])
       )
@@ -89,15 +89,33 @@ async function isExecutableFile(path: string, platform: NodeJS.Platform): Promis
   }
 }
 
+async function hasWindowsChromePlusSidecar(executablePath: string): Promise<boolean> {
+  const dir = dirname(executablePath);
+  for (const marker of ["version.dll", "chrome++.ini"]) {
+    try {
+      if ((await stat(join(dir, marker))).isFile()) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
 async function resolveFirstExecutable(
   paths: Array<string | undefined>,
   platform: NodeJS.Platform,
 ): Promise<string | null> {
+  let hookedFallback: string | null = null;
   for (const executablePath of uniquePaths(paths)) {
     if (!isChromeBrowserExecutable(executablePath)) continue;
-    if (await isExecutableFile(executablePath, platform)) return executablePath;
+    if (!(await isExecutableFile(executablePath, platform))) continue;
+    if (platform === "win32" && (await hasWindowsChromePlusSidecar(executablePath))) {
+      hookedFallback ??= executablePath;
+      continue;
+    }
+    return executablePath;
   }
-  return null;
+  return hookedFallback;
 }
 
 function stripMatchingQuotes(value: string): string {

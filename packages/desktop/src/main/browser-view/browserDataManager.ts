@@ -27,6 +27,7 @@ import {
 import type { LinuxChromePasswordStore } from "./chromeInstallationCandidates.js";
 import type { WindowsChromeAppBoundKeyReader } from "./windowsChromeAppBoundKey.js";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserPartition.js";
+import { mapBrowserDataImportFailure } from "./chromeProfileLockError.js";
 
 export { EMBEDDED_BROWSER_PARTITION };
 const CACHE_STORAGE_TYPES: Electron.ClearStorageDataOptions["storages"] = [
@@ -198,12 +199,13 @@ export async function importChromeBrowserData(options: {
         error: "chrome_cookie_access_denied",
       };
     }
+    const mappedError = mapBrowserDataImportFailure(error);
     // 只记录错误类型/错误码，不记录 Cookie、LocalStorage 值或绝对 Profile 路径。
     options.logger.warn("[browser-data] Chrome 数据导入失败", toSafeBrowserDataError(error));
     return {
       ...result,
       ...(issues.size > 0 ? { issues: [...issues] } : {}),
-      error: "chrome_data_import_failed",
+      error: mappedError,
     };
   }
 }

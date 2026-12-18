@@ -1,6 +1,7 @@
 import { constants, accessSync, existsSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { BrowserType, ChromiumBrowser } from "playwright-core";
+import { hasChromePlusSidecar } from "./chrome-plus-detect.js";
 
 export interface BrowserExecutableResolutionOptions {
   env?: NodeJS.ProcessEnv;
@@ -78,7 +79,11 @@ export function resolveInstalledBrowserExecutable(
         ? windowsBrowserPaths(options.env ?? process.env)
         : LINUX_BROWSER_PATHS),
   ];
-  const resolved = candidates.find((candidate) => isUsableExecutable(candidate, platform));
+  const usable = candidates.filter((candidate) => isUsableExecutable(candidate, platform));
+  // Windows 自动发现时将未检测到 Chrome++ 侧载 DLL/ini 钩子的干净可执行文件（含 Edge）排在前面；
+  // 显式传入 --browser-executable 的路径已在上方直接返回，不受此降权影响。
+  const clean = usable.find((candidate) => !hasChromePlusSidecar(candidate, platform));
+  const resolved = clean ?? usable[0];
   if (resolved) return resolved;
 
   throw new Error(

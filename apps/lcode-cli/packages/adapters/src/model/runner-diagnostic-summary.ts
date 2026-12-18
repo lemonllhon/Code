@@ -1,6 +1,7 @@
 import type { LanguageModelUsage } from "ai";
 import type { ModelUsage } from "@lcode/contracts";
 import { normalizeUsage } from "./runner-normalization.js";
+import { stripHtmlAndSanitizeCredentials } from "./provider-error-sanitization.js";
 import { asRecord, stringProperty } from "./runner-record.js";
 
 export interface StreamDiagnostics {
@@ -76,7 +77,7 @@ export function summarizeProviderBody(body: unknown): Record<string, unknown> | 
   if (typeof body === "string") {
     return {
       length: body.length,
-      preview: body.slice(0, 500),
+      preview: stripHtmlAndSanitizeCredentials(body, 500) ?? "",
       type: "string",
     };
   }
@@ -142,10 +143,12 @@ export function summarizeModelUsage(usage?: ModelUsage): Record<string, unknown>
 }
 
 export function summarizeScalar(value: unknown): unknown {
+  if (typeof value === "string") {
+    return stripHtmlAndSanitizeCredentials(value, 500) ?? "";
+  }
   if (
     value === undefined ||
     value === null ||
-    typeof value === "string" ||
     typeof value === "number" ||
     typeof value === "boolean"
   ) {

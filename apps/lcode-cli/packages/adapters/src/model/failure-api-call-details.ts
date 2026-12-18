@@ -1,4 +1,5 @@
 import { APICallError } from "ai";
+import { stripHtmlAndSanitizeCredentials } from "./provider-error-sanitization.js";
 import {
   getApiCallErrorData,
   getApiCallResponseBody,
@@ -105,13 +106,7 @@ function extractDetailText(detail: unknown): string | undefined {
 }
 
 export function sanitizeProviderErrorMessage(raw: string): string | undefined {
-  const collapsed = raw.replace(/\s+/gu, " ").trim();
-  if (!collapsed) return undefined;
-  const redacted = collapsed
-    .replace(/\bBearer\s+\S+/giu, "Bearer [REDACTED]")
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/gu, "[REDACTED]")
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/giu, "$1[REDACTED]@");
-  return redacted.slice(0, MAX_SAFE_PROVIDER_FIELD_CHARS);
+  return stripHtmlAndSanitizeCredentials(raw, MAX_SAFE_PROVIDER_FIELD_CHARS);
 }
 
 function extractProviderErrorCode(record: Record<string, unknown>): string | undefined {

@@ -13,6 +13,28 @@ export function normalizeModelIds(ids: readonly string[]): string[] {
   return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
 }
 
+export interface ModelCatalogDiff {
+  readonly added: string[];
+  readonly removed: string[];
+  readonly unchanged: string[];
+}
+
+/** 计算远端目录相对当前已配置模型列表的新增、远端已下架与保持不变集合。 */
+export function computeModelCatalogDiff(input: {
+  catalogIds: readonly string[];
+  configuredIds: readonly string[];
+}): ModelCatalogDiff {
+  const catalog = normalizeModelIds(input.catalogIds);
+  const configured = normalizeModelIds(input.configuredIds);
+  const catalogSet = new Set(catalog);
+  const configuredSet = new Set(configured);
+  return {
+    added: catalog.filter((id) => !configuredSet.has(id)),
+    removed: configured.filter((id) => !catalogSet.has(id)),
+    unchanged: catalog.filter((id) => configuredSet.has(id)),
+  };
+}
+
 export function filterModelIds(ids: readonly string[], query: string): string[] {
   const normalized = query.trim().toLowerCase();
   return ids.filter((id) => id.toLowerCase().includes(normalized));

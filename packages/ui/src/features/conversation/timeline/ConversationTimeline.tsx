@@ -1075,17 +1075,15 @@ function ConversationTimelineImpl({
         : Date.now() <= layoutScrollGuardUntilRef.current
           ? "layout"
           : "user";
-    // virtualizer 的原生 offset observer 会先于 React onScroll 入账；到这里即可确认它
-    // 已看见恢复后的真实 scrollTop。用户滚动也应立即结束保护窗，把滚动权交还用户。
-    if (scrollSource !== "layout") {
-      suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
-    }
+    if (scrollSource !== "layout") suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
+    const previousScrollTop = lastObservedScrollTopRef.current;
     lastObservedScrollTopRef.current = element.scrollTop;
     syncTurnNavigatorViewport(element);
     const following = resolveFollowingAfterScroll({
       following: followingRef.current,
       source: scrollSource,
       userScrollIntent,
+      previousScrollTop: previousScrollTop ?? undefined,
       metrics: {
         scrollTop: element.scrollTop,
         viewportHeight: element.clientHeight,

@@ -1472,7 +1472,8 @@
     "packages/provider-node/src/provider-auth/native/google-catalog-consistency.test.ts": "d4c19698226423863b1e65866b82aa56bd8eab1f17473a6ccc21a8f53e3e663e",
     "packages/provider-node/src/provider-auth/native/google-models.ts": "675637f2378f068187a135baf704b0aa2634c2d34bbe9d5733a187a8b2f33405",
     "packages/provider-node/src/provider-auth/native/google-quota-error.test.ts": "7c12b00eb5a3bc44671b1c6375144e1631f332ebba07c539853014b8ff6403dd",
-    "packages/provider-node/src/provider-auth/native/google-quota-error.ts": "90ac6fa4366c92008d4a9889cfbb2b43d4a8edea536d76b848a3b569b9b9e3cb",
+    "packages/provider-node/src/provider-auth/native/google-quota-error.ts": "d19f0647027d42e0489cdf8a4a11616a814e2a75970f1d865250eda4da15d97c",
+    "packages/provider-node/src/provider-auth/native/google-quota-model-scope-x03.test.ts": "d2e0e88b04f72b9b6dc1546691365f7abb79638faf6b2485b22947fbd8d991be",
     "packages/provider-node/src/provider-auth/native/google-refresh.test.ts": "d835954bcad6886a5819a7df50141bbaa495e5ca7e91a22f928ec0dd7f75e260",
     "packages/provider-node/src/provider-auth/native/google-schema.test.ts": "fa6ad0ba1b7dfc9a4225b952bd5ba16d78faac7b774cee48e951f02f7cee06ad",
     "packages/provider-node/src/provider-auth/native/google-schema.ts": "26989140c6dade94a3bd5ffb65abfc0ce99cada0405ddf5833daac1b8ee65941",
@@ -29362,7 +29363,11 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-quota-error.ts",
-          "sha256": "90ac6fa4366c92008d4a9889cfbb2b43d4a8edea536d76b848a3b569b9b9e3cb"
+          "sha256": "d19f0647027d42e0489cdf8a4a11616a814e2a75970f1d865250eda4da15d97c"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google-quota-model-scope-x03.test.ts",
+          "sha256": "d2e0e88b04f72b9b6dc1546691365f7abb79638faf6b2485b22947fbd8d991be"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-refresh.test.ts",

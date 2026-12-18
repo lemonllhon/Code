@@ -1,10 +1,10 @@
 import { SquareTerminalIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { NestedToolCallBlock } from "@/features/tool-calls/core/NestedToolCallSlot.js";
 import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
 import { getExecuteSecondaryText } from "./ExecuteToolRenderer.js";
+import { ToolGroupOverflowList } from "./ToolGroupOverflowList.js";
 
 const EXECUTE_GROUP_ICON = (
   <SquareTerminalIcon className="size-4 shrink-0 text-foreground-subtle" />
@@ -77,32 +77,8 @@ export function ExecuteGroupToolCallBlock(context: ToolCallBlockRenderContext) {
     childToolCalls.map((child) => child.toolCall.status),
   );
   const renderContent = useCallback(
-    () => (
-      <div className="ml-2 space-y-2 border-border border-l pl-3.5">
-        {childToolCalls.map((child) => (
-          <NestedToolCallBlock
-            key={child.toolCall.toolId}
-            toolCallNode={child}
-            workspacePath={context.workspacePath}
-            showIcon={false}
-            onOpenCodeViewer={context.onOpenCodeViewer}
-            onOpenFileLink={context.onOpenFileLink}
-            onOpenBrowserUrl={context.onOpenBrowserUrl}
-            onOpenAutomationsMain={context.onOpenAutomationsMain}
-            onLoadFullToolCallFields={context.onLoadFullToolCallFields}
-          />
-        ))}
-      </div>
-    ),
-    [
-      childToolCalls,
-      context.onLoadFullToolCallFields,
-      context.onOpenAutomationsMain,
-      context.onOpenBrowserUrl,
-      context.onOpenCodeViewer,
-      context.onOpenFileLink,
-      context.workspacePath,
-    ],
+    () => <ToolGroupOverflowList childToolCalls={childToolCalls} context={context} />,
+    [childToolCalls, context],
   );
 
   // 只在 Execute 阶段运行时滚动新增 command；阶段结束必须立即清空旧队列并显示最终统计。

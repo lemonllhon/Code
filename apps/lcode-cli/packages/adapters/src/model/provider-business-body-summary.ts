@@ -1,3 +1,5 @@
+import { stripHtmlAndSanitizeCredentials } from "./provider-error-sanitization.js";
+
 export function summarizeProviderBusinessBody(
   record: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -54,10 +56,13 @@ function copyScalar(
   key: string,
 ): void {
   const value = source[key];
+  if (typeof value === "string") {
+    target[key] = stripHtmlAndSanitizeCredentials(value, 500) ?? "";
+    return;
+  }
   if (
     value === undefined ||
     value === null ||
-    typeof value === "string" ||
     typeof value === "number" ||
     typeof value === "boolean"
   ) {

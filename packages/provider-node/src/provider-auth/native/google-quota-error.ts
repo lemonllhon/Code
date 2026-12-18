@@ -25,26 +25,41 @@ export async function normalizeGoogleQuotaResponse(response: Response): Promise<
     }
     const body = record(JSON.parse(new TextDecoder().decode(bytes)));
     const error = record(body.error);
-    const exhausted = list(error.details).some((detail) => {
-      const info = record(detail);
-      return (
+    const errorDetails = list(error.details).map((detail) => record(detail));
+    const exhausted = errorDetails.some(
+      (info) =>
         info["@type"] === "type.googleapis.com/google.rpc.ErrorInfo" &&
         ["DAILY_QUOTA_EXCEEDED", "INSUFFICIENT_QUOTA", "QUOTA_EXHAUSTED"].includes(
           text(info.reason),
-        )
-      );
-    });
+        ),
+    );
+    const modelScoped =
+      !exhausted &&
+      errorDetails.some((info) => {
+        if (info["@type"] !== "type.googleapis.com/google.rpc.ErrorInfo") return false;
+        const reason = text(info.reason);
+        const metadata = record(info.metadata);
+        return (
+          ["MODEL_CAPACITY_EXHAUSTED", "MODEL_OVERLOADED", "MODEL_QUOTA_EXHAUSTED"].includes(
+            reason,
+          ) || Boolean(text(metadata.model))
+        );
+      });
     // 此兼容格式来自已确认现场；不能通过 Retry-After 长短猜测所有供应商的额度性质。
-    if (!exhausted && !/^Individual quota reached\b/i.test(text(error.message))) return response;
+    if (!exhausted && !modelScoped && !/^Individual quota reached\b/i.test(text(error.message)))
+      return response;
     const headers = new Headers(response.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
-    // 个人额度耗尽只影响当前 Google 账号，标成 key 作用域以便多账号自动切换，避免误锁全渠道。
-    headers.set("x-lcode-rate-limit-scope", "key");
+    // 单模型容量限流仅隔离该模型（model），个人额度耗尽标成 key 作用域以便多账号自动切换，避免误锁全渠道。
+    headers.set("x-lcode-rate-limit-scope", modelScoped ? "model" : "key");
     if (!headers.has("retry-after") && !headers.has("retry-after-ms")) {
-      headers.set("retry-after", "300");
+      headers.set("retry-after", modelScoped ? "30" : "300");
     }
     void response.body?.cancel().catch(() => {});
+    if (modelScoped) {
+      return Response.json(body, { status: response.status, headers });
+    }
     return Response.json(
       {
         ...body,
