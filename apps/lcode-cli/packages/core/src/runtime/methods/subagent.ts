@@ -477,6 +477,7 @@ export function createDefaultSubagentPort(
               toolDisallowlist: childToolDisallowlist,
               embeddedSearchBackend: this.config.embeddedSearchBackend,
               nativeSearchEnhancementsEnabled: this.config.nativeSearchEnhancementsEnabled,
+              webSearchFallback: this.config.webSearchFallback,
               subagents: {
                 backgroundBashMaxMs: this.config.subagents?.backgroundBashMaxMs,
                 enabled: false,

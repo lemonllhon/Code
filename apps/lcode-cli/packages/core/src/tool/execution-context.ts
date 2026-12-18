@@ -173,6 +173,8 @@ export interface ToolExecutionContext {
   recordSkillTelemetryMetadata?: (metadata: SkillTelemetryMetadata) => void;
   bashShellSelection?: ExecutionShellSelection;
   embeddedSearch?: ToolEmbeddedSearchContext;
+  /** 仅在模型不支持原生搜索时由 WebSearch 工具读取的外置兜底配置。 */
+  webSearchFallback?: import("@lcode/shared").WebSearchFallbackConfig;
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   workingDirectory: string;
   workspaceRoot: string;

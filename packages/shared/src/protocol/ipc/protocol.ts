@@ -364,8 +364,8 @@ export interface AppSettings {
   providerFamilyDomainUpdatedAt?: number;
   /** 旧 oauth/provider 状态是否已经尝试迁移到 providerFamilyDomain。 */
   providerFamilyDomainMigrated?: boolean;
-  /** 新建或冷恢复 Session 是否为 Bash 注入 bfs/ugrep 增强；默认启用。 */
   nativeSearchEnhancementsEnabled?: boolean;
+  webSearchFallback?: import("../../domains/providers/websearch-fallback.js").WebSearchFallbackConfig;
   /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */
   memoryEnabled?: boolean;
   /** 本机项目的 Memory 存储位置；缺失使用现有 profile，活动 Runtime 不切换根。 */

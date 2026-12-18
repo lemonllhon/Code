@@ -1,0 +1,56 @@
+export const webSearchFallbackZhCN: Record<string, string> = {
+  "settings.webSearchFallback.title": "外置联网搜索兜底",
+  "settings.webSearchFallback.badgeActive": "兜底已启用",
+  "settings.webSearchFallback.badgeOff": "未启用",
+  "settings.webSearchFallback.notice":
+    "仅在当前模型不支持原生联网搜索时自动接管 WebSearch 工具；支持原生搜索的模型始终走原生通道，绝不重复发请求。",
+  "settings.webSearchFallback.enableLabel": "启用非原生模型联网搜索兜底",
+  "settings.webSearchFallback.providerLabel": "搜索后端",
+  "settings.webSearchFallback.providerNone": "关闭（不使用外置搜索）",
+  "settings.webSearchFallback.providerSearch1api": "Search1API（支持 crawl 摘要）",
+  "settings.webSearchFallback.providerTavily": "Tavily Search",
+  "settings.webSearchFallback.providerExa": "Exa Search",
+  "settings.webSearchFallback.providerSearxng": "自托管 SearXNG",
+  "settings.webSearchFallback.endpointLabel": "服务地址",
+  "settings.webSearchFallback.endpointOptionalPlaceholder":
+    "留空使用官方默认地址（可选自定义代理）",
+  "settings.webSearchFallback.endpointSearxngPlaceholder": "例如 http://127.0.0.1:8080",
+  "settings.webSearchFallback.apiKeyLabel": "API Key",
+  "settings.webSearchFallback.apiKeyPlaceholder": "仅保存在本机配置，不会写入日志",
+  "settings.webSearchFallback.apiKeyOptionalPlaceholder": "可选（若自托管实例需要 Bearer 鉴权）",
+  "settings.webSearchFallback.crawlResultsLabel": "顺带抓取正文页数（0–5）",
+  "settings.webSearchFallback.maxResultsLabel": "最大返回条数（1–20）",
+  "settings.webSearchFallback.save": "保存配置",
+  "settings.webSearchFallback.saved": "已保存外置联网搜索兜底配置",
+  "settings.webSearchFallback.saveFailed": "保存外置联网搜索兜底配置失败",
+  "settings.webSearchFallback.invalidConfig": "请补充有效的服务地址或 API Key 后再启用",
+};
+
+export const webSearchFallbackEnUS: Record<string, string> = {
+  "settings.webSearchFallback.title": "External WebSearch Fallback",
+  "settings.webSearchFallback.badgeActive": "Fallback active",
+  "settings.webSearchFallback.badgeOff": "Disabled",
+  "settings.webSearchFallback.notice":
+    "Activates only when the active model lacks native web search. Native-capable models always use their native channel with zero duplicate requests.",
+  "settings.webSearchFallback.enableLabel": "Enable fallback for non-native models",
+  "settings.webSearchFallback.providerLabel": "Search backend",
+  "settings.webSearchFallback.providerNone": "Off (no external backend)",
+  "settings.webSearchFallback.providerSearch1api": "Search1API (with crawl summaries)",
+  "settings.webSearchFallback.providerTavily": "Tavily Search",
+  "settings.webSearchFallback.providerExa": "Exa Search",
+  "settings.webSearchFallback.providerSearxng": "Self-hosted SearXNG",
+  "settings.webSearchFallback.endpointLabel": "Endpoint URL",
+  "settings.webSearchFallback.endpointOptionalPlaceholder":
+    "Leave empty for official default endpoint",
+  "settings.webSearchFallback.endpointSearxngPlaceholder": "e.g. http://127.0.0.1:8080",
+  "settings.webSearchFallback.apiKeyLabel": "API Key",
+  "settings.webSearchFallback.apiKeyPlaceholder": "Stored locally, never written to logs",
+  "settings.webSearchFallback.apiKeyOptionalPlaceholder":
+    "Optional Bearer token for private SearXNG",
+  "settings.webSearchFallback.crawlResultsLabel": "Crawl summaries (0–5 pages)",
+  "settings.webSearchFallback.maxResultsLabel": "Max results (1–20)",
+  "settings.webSearchFallback.save": "Save settings",
+  "settings.webSearchFallback.saved": "Saved WebSearch fallback configuration",
+  "settings.webSearchFallback.saveFailed": "Failed to save WebSearch fallback configuration",
+  "settings.webSearchFallback.invalidConfig": "Provide a valid endpoint or API key before enabling",
+};

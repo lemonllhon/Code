@@ -78,6 +78,7 @@ export function createToolExecutionContext(input: {
       enabled: embeddedSearchDecision?.useEmbeddedSearchBranch ?? false,
       ...(deps.nativeSearchEnhancementsEnabled === false ? { findAndGrepEnabled: false } : {}),
     },
+    ...(deps.webSearchFallback ? { webSearchFallback: deps.webSearchFallback } : {}),
     skillPort: deps.skillPort,
     subagentPort: deps.subagentPort,
     coordinatorResponsePort: deps.coordinatorResponsePort,

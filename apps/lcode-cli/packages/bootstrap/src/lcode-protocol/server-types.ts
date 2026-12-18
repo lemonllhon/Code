@@ -110,6 +110,7 @@ export interface LCodeProtocolSessionRecord {
   memoryStorageRevision?: number;
   sessionRecallEnabled: boolean;
   nativeSearchEnhancementsEnabled: boolean;
+  webSearchFallback?: import("@lcode/shared").WebSearchFallbackConfig;
   modelContextBudgetStrategy: LCodeModelContextBudgetStrategy;
   createdAt: number;
   deliveryKind?: LCodeDeliveryKind;

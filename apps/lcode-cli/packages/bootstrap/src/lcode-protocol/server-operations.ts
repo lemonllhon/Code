@@ -200,6 +200,7 @@ interface SessionStartupPreferences {
   memoryStorageRevision: number;
   modelContextBudgetStrategy: LCodeModelContextBudgetStrategy;
   nativeSearchEnhancementsEnabled: boolean;
+  webSearchFallback?: import("@lcode/shared").WebSearchFallbackConfig;
   sessionRecallEnabled: boolean;
   resolveBashShellSelection: (
     traceContext: TraceContext,
@@ -3419,6 +3420,9 @@ async function resolveSessionStartupPreferences(
       memoryStorageRevision: source.parent.memoryStorageRevision ?? 0,
       modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
+      ...(source.parent.webSearchFallback
+        ? { webSearchFallback: source.parent.webSearchFallback }
+        : {}),
       sessionRecallEnabled: source.parent.sessionRecallEnabled,
       resolveBashShellSelection,
     };
@@ -3443,6 +3447,9 @@ async function resolveSessionStartupPreferences(
     memoryStorageRevision: runtimePreferences.memoryStorageRevision ?? 0,
     modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
+    ...(runtimePreferences.webSearchFallback
+      ? { webSearchFallback: runtimePreferences.webSearchFallback }
+      : {}),
     sessionRecallEnabled: runtimePreferences.sessionRecallEnabled,
     resolveBashShellSelection,
   };
@@ -3524,6 +3531,9 @@ async function createRecord(
       toolAllowlist: "toolAllowlist" in params ? params.toolAllowlist : undefined,
       toolDisallowlist: "toolDenylist" in params ? params.toolDenylist : undefined,
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+      ...(startupPreferences.webSearchFallback
+        ? { webSearchFallback: startupPreferences.webSearchFallback }
+        : {}),
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
       providerExecutionPolicy: startupPreferences.providerExecutionPolicy,
       privacyProtectionEnabled: startupPreferences.privacyProtectionEnabled,
@@ -3641,6 +3651,9 @@ async function createRecord(
       memoryStorageRevision: startupPreferences.memoryStorageRevision,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+      ...(startupPreferences.webSearchFallback
+        ? { webSearchFallback: startupPreferences.webSearchFallback }
+        : {}),
       sessionRecallEnabled: startupPreferences.sessionRecallEnabled,
       ...(parentSessionId ? { parentSessionId } : {}),
       persistence: "persistence" in params ? (params.persistence ?? "immediate") : "immediate",

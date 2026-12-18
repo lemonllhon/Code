@@ -4,6 +4,7 @@ import {
   mcpCredentialReferenceFields,
 } from "../domains/extensions/mcp-approval.js";
 import { providerExecutionPolicySchema } from "../domains/providers/provider-execution-policy.js";
+import { webSearchFallbackConfigSchema } from "../domains/providers/websearch-fallback.js";
 import { legacySessionRecoveryPlanSchema } from "../domains/session/legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
 import { isPluginIconDataUrl } from "../domains/extensions/plugin-icon.js";
@@ -1819,6 +1820,7 @@ export const lcodeSessionRuntimePreferencesResultSchema = z
     privacyProtectionEnabled: z.boolean().optional(),
     projectContext: projectContextSnapshotSchema.nullable().optional(),
     nativeSearchEnhancementsEnabled: z.boolean(),
+    webSearchFallback: webSearchFallbackConfigSchema.optional(),
     memoryEnabled: z.boolean().default(false),
     // 初始 profile 不补成响应字段，兼容旧 strict Agent；选择 workspace 或发生版本切换时才扩展报文。
     memoryStorageLocation: memoryStorageLocationSchema.optional(),

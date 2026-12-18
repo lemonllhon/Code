@@ -92,3 +92,41 @@ test("local Host freezes a positive storage revision even when switching back to
     }
   }
 });
+
+test("U08 webSearchFallback keeps default wire shape absent when disabled and passes through when enabled", () => {
+  for (const scope of ["runtime-materialization", "user-execution"] as const) {
+    assert.equal(
+      Object.hasOwn(buildLocalSessionRuntimePreferences({}, scope), "webSearchFallback"),
+      false,
+    );
+    assert.equal(
+      Object.hasOwn(
+        buildLocalSessionRuntimePreferences(
+          {
+            webSearchFallback: {
+              enabled: false,
+              provider: "search1api",
+              apiKey: "k",
+              crawlResults: 0,
+              maxResults: 8,
+            },
+          },
+          scope,
+        ),
+        "webSearchFallback",
+      ),
+      false,
+    );
+    const enabled = {
+      enabled: true,
+      provider: "tavily" as const,
+      apiKey: "tvly-key",
+      crawlResults: 2,
+      maxResults: 6,
+    };
+    assert.deepEqual(
+      buildLocalSessionRuntimePreferences({ webSearchFallback: enabled }, scope).webSearchFallback,
+      enabled,
+    );
+  }
+});

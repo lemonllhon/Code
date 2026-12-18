@@ -14,6 +14,7 @@ import {
   SettingsStatusBadge,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { logger } from "@/shared/lib/logger.js";
+import { WebSearchFallbackCard } from "./WebSearchFallbackCard.js";
 
 interface WorkspaceFileSearchSectionProps {
   workspacePath?: string | null;
@@ -39,13 +40,21 @@ export function WorkspaceFileSearchSection({
   // 无 workspace 时直接提示，不挂 workspace 服务解析 hook 链（同 SessionPluginReferenceIconBoundary
   // 的分层先例），避免无谓的 services/tabStore context 依赖。
   if (!workspacePath) {
-    return <NoWorkspaceFileSearchHint />;
+    return (
+      <div className="space-y-4">
+        <NoWorkspaceFileSearchHint />
+        <WebSearchFallbackCard />
+      </div>
+    );
   }
   return (
-    <ActiveWorkspaceFileSearchEditor
-      workspacePath={workspacePath}
-      workspaceIdentity={workspaceIdentity}
-    />
+    <div className="space-y-4">
+      <ActiveWorkspaceFileSearchEditor
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+      />
+      <WebSearchFallbackCard />
+    </div>
   );
 }
 

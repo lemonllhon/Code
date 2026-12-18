@@ -260,6 +260,7 @@ function createRuntimeToolExecutor(
     videoProcessorPort: deps.videoProcessorPort,
     embeddedSearchBackend: runtime.config.embeddedSearchBackend,
     nativeSearchEnhancementsEnabled: runtime.config.nativeSearchEnhancementsEnabled,
+    webSearchFallback: runtime.config.webSearchFallback,
     skillPort: deps.skillPort,
     subagentPort: runtime.subagentPort,
     coordinatorResponsePort: deps.coordinatorResponsePort,

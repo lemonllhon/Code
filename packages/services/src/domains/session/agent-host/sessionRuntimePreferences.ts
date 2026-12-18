@@ -19,6 +19,9 @@ export function buildLocalSessionRuntimePreferences(
       : {}),
     askUserQuestionAutoResolutionEnabled: settings.askUserQuestionAutoResolutionEnabled !== false,
     nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
+    ...(settings.webSearchFallback?.enabled === true
+      ? { webSearchFallback: settings.webSearchFallback }
+      : {}),
     memoryEnabled: settings.memoryEnabled === true,
     sessionRecallEnabled: settings.sessionRecallEnabled === true,
     // 旧 Agent 对偏好结果做 strict 校验，profile 缺省时不能新增字段导致兼容报文被拒绝。

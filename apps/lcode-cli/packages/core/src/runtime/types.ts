@@ -206,8 +206,8 @@ export interface AgentRuntimeConfig {
   hooks?: HooksRuntimeConfig;
   bashShellSelection?: ExecutionShellSelection | undefined;
   embeddedSearchBackend?: EmbeddedSearchBackend;
-  /** 根 Session runtime 创建时固定；false 只关闭 Bash 的 bfs/ugrep prelude。 */
   nativeSearchEnhancementsEnabled?: boolean;
+  webSearchFallback?: import("@lcode/shared").WebSearchFallbackConfig;
   memory?: MemoryRuntimeConfig;
   /** Default-off prior-session recall; independent from Project Memory. */
   sessionRecall?: { enabled?: boolean };

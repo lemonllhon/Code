@@ -285,6 +285,12 @@ function shouldExposeWebSearch(this: AgentRuntimeInternal, model?: Model): boole
   // 无 Model 的调用只枚举完整注册表，供持久化和 UI 元数据使用；真实执行始终传入
   // 当前 Active Model，并只读取其冻结的完整能力事实。
   if (!model) return true;
-  return model.properties.supportsNativeWebSearch;
+  if (model.properties.supportsNativeWebSearch) return true;
+  // 仅当模型不支持原生搜索且用户显式配置了可用的外置兜底后端时，才暴露 WebSearch 工具。
+  return isWebSearchFallbackUsable(resolveEffectiveWebSearchFallback(this.config.webSearchFallback));
 }
-import { resolveExecutionState } from "@lcode/shared";
+import {
+  isWebSearchFallbackUsable,
+  resolveEffectiveWebSearchFallback,
+  resolveExecutionState,
+} from "@lcode/shared";

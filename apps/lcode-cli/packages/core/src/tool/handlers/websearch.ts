@@ -22,8 +22,13 @@ import {
   type WebSearchInput,
   type WebSearchOutput,
 } from "@lcode/contracts";
+import {
+  isWebSearchFallbackUsable,
+  resolveEffectiveWebSearchFallback,
+} from "@lcode/shared";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
+import { executeWebSearchFallback } from "./websearch-fallback.js";
 import { buildWebSearchOutput, formatWebSearchModelContent } from "./websearch-results.js";
 import { webSearchTraceFromContext } from "./websearch-support.js";
 
@@ -70,6 +75,15 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput> = async (in
   }
 
   if (!model.properties.supportsNativeWebSearch) {
+    // 严格遵守非双发边界：只有当模型不支持原生搜索时，才允许回退到已配置的外置兜底后端。
+    const fallback = resolveEffectiveWebSearchFallback(context.webSearchFallback);
+    if (isWebSearchFallbackUsable(fallback)) {
+      return executeWebSearchFallback(input, fallback, {
+        abortSignal: context.abortSignal,
+        startedAt,
+        toolCallId: context.toolCallId,
+      });
+    }
     throw createCoreError(
       CoreErrorType.ConfigurationError,
       "Current model does not support native WebSearch",
