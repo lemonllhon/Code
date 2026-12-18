@@ -9,6 +9,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/shared/i18n/index.js";
 import { StorageSection } from "@/features/resource-manager/storage/StorageSection.js";
+import { MemoryBreakdownPanel } from "./MemoryBreakdownPanel.js";
 import { UNSAMPLED_PLACEHOLDER, UsageGroup, UsageMeter } from "./ResourceUsageParts.js";
 import {
   clampPercent,
@@ -24,16 +25,18 @@ export interface ResourceManagerAppProps {
   setSamplingActive?: (active: boolean) => void;
   /** 存储管理桥（window.resourceManager.storage）；缺省时「存储」tab 显示接口不可用 */
   storage?: StorageManagementBridge;
+  onRestartIdleLsp?: () => Promise<void>;
   refreshIntervalMs?: number;
   /** 初始 tab，默认 CPU */
   initialTab?: ResourceManagerTab;
 }
 
-export type ResourceManagerTab = "cpu" | "memory" | "storage";
-const RESOURCE_MANAGER_TABS: ResourceManagerTab[] = ["cpu", "memory", "storage"];
+export type ResourceManagerTab = "cpu" | "memory" | "breakdown" | "storage";
+const RESOURCE_MANAGER_TABS: ResourceManagerTab[] = ["cpu", "memory", "breakdown", "storage"];
 const TAB_LABEL_IDS: Record<ResourceManagerTab, string> = {
   cpu: "resourceManager.cpu",
   memory: "resourceManager.memory",
+  breakdown: "resourceManager.breakdown",
   storage: "resourceManager.storage",
 };
 
@@ -52,13 +55,14 @@ export function ResourceManagerApp({
   getSnapshot,
   setSamplingActive,
   storage,
+  onRestartIdleLsp,
   refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS,
   initialTab = "cpu",
 }: ResourceManagerAppProps) {
   const { intl } = useLCodeIntl();
   const [tab, setTab] = useState<ResourceManagerTab>(initialTab);
-  // CPU / 内存共用一份进程快照；存储 tab 激活时停止轮询，避免和扫盘争抢 IO。
-  const pollingActive = tab !== "storage";
+  // 仅 CPU / 内存实时 tab 轮询；「内存拆解」按需点击单次采样、「存储」避免和扫盘争抢 IO。
+  const pollingActive = tab === "cpu" || tab === "memory";
   const [snapshot, setSnapshot] = useState<ResourceUsageSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<ResourceUsageCategory, boolean>>({
@@ -149,6 +153,12 @@ export function ResourceManagerApp({
       <div className="min-h-0 flex-1 overflow-auto bg-background-alt p-4">
         {tab === "storage" ? (
           <StorageSection bridge={storage} active={tab === "storage"} />
+        ) : tab === "breakdown" ? (
+          <MemoryBreakdownPanel
+            getSnapshot={getSnapshot}
+            initialSnapshot={snapshot}
+            onRestartIdleLsp={onRestartIdleLsp}
+          />
         ) : (
           <UsageTabContent
             metric={tab}

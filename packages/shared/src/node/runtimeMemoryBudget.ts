@@ -318,6 +318,38 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
 
 export const runtimeMemoryBudget = createRuntimeMemoryBudget();
 
+export interface SoftMemoryCeiling {
+  ceilingBytes: number;
+  usableBytes: number;
+  source: "user-node-options" | "auto-quarter-limit";
+}
+
+/**
+ * 计算低内存软上限（usable / 4，下限 256 MiB），用于诊断告警与温和堆预算参考；
+ * 若用户显式设置了 NODE_OPTIONS `--max-old-space-size`，严格保留用户设定值。
+ */
+export async function resolveSoftMemoryCeiling(
+  options: {
+    probe?: RuntimeMemoryProbe;
+    nodeOptions?: string;
+  } = {},
+): Promise<SoftMemoryCeiling> {
+  const snapshot = await readRuntimeMemorySnapshot(options.probe);
+  const configuredMb = configuredRuntimeHeapMb(options.nodeOptions, snapshot.limitBytes);
+  if (Number.isFinite(configuredMb) && configuredMb > 0) {
+    return {
+      ceilingBytes: Math.floor(configuredMb * MIB),
+      usableBytes: snapshot.limitBytes,
+      source: "user-node-options",
+    };
+  }
+  return {
+    ceilingBytes: Math.max(256 * MIB, Math.floor(snapshot.limitBytes / 4)),
+    usableBytes: snapshot.limitBytes,
+    source: "auto-quarter-limit",
+  };
+}
+
 /** NODE_OPTIONS 是已有 Node 合同；保留其它参数并将安全上限放在最后。显式更小值保留。 */
 export function withRuntimeHeapLimit(nodeOptions: string | undefined, heapMb: number): string {
   const effective = Math.min(

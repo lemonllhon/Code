@@ -42,11 +42,13 @@ export {
   RuntimeMemoryBudgetError,
   formatRuntimeMemoryBudgetDiagnostics,
   resolveRuntimeHeapMb,
+  resolveSoftMemoryCeiling,
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
   runtimeMemoryHeadroom,
   type RuntimeMemoryDecision,
   type RuntimeMemoryLease,
   type RuntimeMemoryRole,
+  type SoftMemoryCeiling,
 } from "./node/runtimeMemoryBudget.js";
 export { createBoundedWorker, type BoundedWorkerOptions } from "./node/boundedWorker.js";
 export {
