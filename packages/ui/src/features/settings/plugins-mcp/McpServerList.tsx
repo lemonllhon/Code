@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_MCP_SERVER_ROW,
@@ -26,7 +26,7 @@ import {
 import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
 import { McpServerGearButton } from "./McpServerGearButton.js";
 import { runUserAction } from "@/shared/lib/userActionTelemetry.js";
-import { Cable, ExternalLink, Plus } from "lucide-react";
+import { Cable, ExternalLink, Plus, RefreshCw } from "lucide-react";
 
 export function McpStatusDot({
   status,
@@ -70,12 +70,16 @@ function McpServerItem({
   onEdit,
   onToggle,
   onOpenAuthorization,
+  onReconnectServer,
+  reconnecting = false,
   hideMetadata,
 }: {
   server: LCodeMcpServer;
   onEdit: (server: LCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
   onOpenAuthorization?: (server: LCodeMcpServer) => void;
+  onReconnectServer?: (server: LCodeMcpServer) => void;
+  reconnecting?: boolean;
   hideMetadata: boolean;
 }) {
   const { intl } = useLCodeIntl();
@@ -203,6 +207,30 @@ function McpServerItem({
             <span className="hidden sm:inline">{openAuthorizationLabel}</span>
           </TooltipButton>
         )}
+        {server.enabled && onReconnectServer ? (
+          <TooltipButton
+            variant="ghost"
+            size="sm"
+            className="size-8 p-0 text-foreground-subtle hover:text-foreground"
+            disabled={reconnecting}
+            aria-label={intl.formatMessage({
+              id: reconnecting ? "settings.mcp.reconnectingServer" : "settings.mcp.reconnectServer",
+            })}
+            hint={intl.formatMessage({
+              id: reconnecting ? "settings.mcp.reconnectingServer" : "settings.mcp.reconnectServer",
+            })}
+            data-testid={`mcp-server-reconnect-${server.name}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onReconnectServer(server);
+            }}
+          >
+            <RefreshCw
+              className={`size-4 ${reconnecting ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          </TooltipButton>
+        ) : null}
         {canEdit ? <McpServerGearButton name={server.name} onClick={() => onEdit(server)} /> : null}
         <Switch checked={server.enabled} onCheckedChange={(v) => onToggle(server.id, v)} />
       </div>
@@ -217,6 +245,7 @@ export function McpServerList({
   onEdit,
   onToggle,
   onOpenAuthorization,
+  onReconnectServer,
   emptyTitle,
   emptyDescription,
   hideMetadata = false,
@@ -227,11 +256,22 @@ export function McpServerList({
   onEdit: (server: LCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
   onOpenAuthorization?: (server: LCodeMcpServer) => void;
+  onReconnectServer?: (server: LCodeMcpServer) => Promise<void> | void;
   emptyTitle: string;
   emptyDescription: string;
   hideMetadata?: boolean;
 }) {
   const { intl } = useLCodeIntl();
+  const [reconnectingName, setReconnectingName] = useState<string | null>(null);
+  const handleReconnect = onReconnectServer
+    ? (server: LCodeMcpServer) => {
+        if (reconnectingName) return;
+        setReconnectingName(server.name);
+        void Promise.resolve(onReconnectServer(server)).finally(() => {
+          setReconnectingName((prev) => (prev === server.name ? null : prev));
+        });
+      }
+    : undefined;
 
   if (servers.length === 0) {
     return (
@@ -269,6 +309,8 @@ export function McpServerList({
             onEdit={onEdit}
             onToggle={onToggle}
             onOpenAuthorization={onOpenAuthorization}
+            onReconnectServer={handleReconnect}
+            reconnecting={reconnectingName === server.name}
             hideMetadata={hideMetadata}
           />
         )}

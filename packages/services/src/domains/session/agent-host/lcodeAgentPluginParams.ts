@@ -20,6 +20,7 @@ export interface LCodeAgentListMcpServerStatusesParams extends LCodeAgentWorkspa
   mcpServers?: LCodeAgentMcpServer[];
   mode?: LCodeMcpListMode;
   configScope?: "user" | "workspace";
+  reconnectServerName?: string;
 }
 
 export interface LCodeAgentAddPluginMarketplaceParams extends LCodeAgentWorkspaceTarget {

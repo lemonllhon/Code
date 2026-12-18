@@ -21,6 +21,7 @@ import { readSkillMetadata } from "./skillMetadata.js";
 import { resolveSkillWatchTargets } from "./skillWatchPaths.js";
 import { scanExtensionDirectory } from "#src/domains/extensions/security/extensionSecurityScanner.js";
 import { attachSkillRoiMetrics } from "#src/domains/extensions/roi/extensionUsageLedger.js";
+import { readSkillConflictPolicy, writeSkillConflictPolicy } from "./skillConflictPolicyStore.js";
 import {
   collectWorkspaceCliConfigPaths,
   discoverEnabledPluginsForWorkspace,
@@ -954,5 +955,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       // 修复依据：删除技能后同步清理残留的模式覆写，避免后续同路径重建/重装继承旧 disabled/manual 状态。
       await writeSkillMode(skill.path, "auto").catch(() => {});
     },
+    getConflictPolicy: () => readSkillConflictPolicy(),
+    setConflictPolicy: (policy) => writeSkillConflictPolicy(policy),
   };
 }

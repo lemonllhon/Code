@@ -259,6 +259,8 @@ export interface McpConnectOptions {
    * 复用池中刚建立的连接即可。
    */
   revalidate?: boolean;
+  /** 强制原地重连指定单服并刷新工具目录，跳过存活 ping 早退与旧启动目录缓存。 */
+  forceReconnect?: boolean;
   signal?: AbortSignal;
   trace?: TraceContext;
   workingDirectory?: string;

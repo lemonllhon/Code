@@ -4057,26 +4057,17 @@ export function createLCodeAgentService(
     },
 
     async listMcpServerStatuses(params: LCodeAgentListMcpServerStatusesParams) {
-      const requestMcpList = async (options?: {
-        omitConfigScope?: boolean;
-        omitMcpServers?: boolean;
-        omitMode?: boolean;
-      }) => {
+      const requestMcpList = async (omit: ReadonlySet<string> = new Set()) => {
         const client = await getMcpStatusClient();
-        return client.request(
-          lcodeProtocolMethods.mcpList,
-          {
-            workspace: buildWorkspaceRef(params),
-            ...(params.mcpServers !== undefined && !options?.omitMcpServers
-              ? { mcpServers: params.mcpServers }
-              : {}),
-            ...(params.mode !== undefined && !options?.omitMode ? { mode: params.mode } : {}),
-            ...(params.configScope !== undefined && !options?.omitConfigScope
-              ? { configScope: params.configScope }
-              : {}),
-          },
-          lcodeMcpListResultSchema,
-        );
+        const payload: Record<string, unknown> = { workspace: buildWorkspaceRef(params) };
+        if (params.mcpServers !== undefined && !omit.has("mcpServers"))
+          payload.mcpServers = params.mcpServers;
+        if (params.mode !== undefined && !omit.has("mode")) payload.mode = params.mode;
+        if (params.configScope !== undefined && !omit.has("configScope"))
+          payload.configScope = params.configScope;
+        if (params.reconnectServerName && !omit.has("reconnectServerName"))
+          payload.reconnectServerName = params.reconnectServerName;
+        return client.request(lcodeProtocolMethods.mcpList, payload, lcodeMcpListResultSchema);
       };
       try {
         return await requestMcpList();
@@ -4089,22 +4080,16 @@ export function createLCodeAgentService(
           });
           throw new LCodeAgentMcpStatusModeUnsupportedError();
         }
-        const omitMode = params.mode !== undefined && unrecognizedKeys.includes("mode");
-        const omitMcpServers =
-          params.mcpServers !== undefined && unrecognizedKeys.includes("mcpServers");
-        const omitConfigScope =
-          params.configScope !== undefined && unrecognizedKeys.includes("configScope");
-        if (omitMode || omitMcpServers || omitConfigScope) {
+        const omittedKeys = (
+          ["mode", "mcpServers", "configScope", "reconnectServerName"] as const
+        ).filter((key) => params[key] !== undefined && unrecognizedKeys.includes(key));
+        if (omittedKeys.length > 0) {
           logger.warn(undefined, "MCP 状态列表命中新旧协议兼容重试", {
-            omittedKeys: [
-              ...(omitMode ? ["mode"] : []),
-              ...(omitMcpServers ? ["mcpServers"] : []),
-              ...(omitConfigScope ? ["configScope"] : []),
-            ],
+            omittedKeys,
             workspaceKey: resolveWorkspaceKey(params),
             workspacePath: params.workspacePath,
           });
-          return await requestMcpList({ omitConfigScope, omitMcpServers, omitMode });
+          return await requestMcpList(new Set(omittedKeys));
         }
         if (!isProtocolRequestTimeout(error, lcodeProtocolMethods.mcpList)) {
           throw error;

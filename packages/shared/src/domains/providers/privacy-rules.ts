@@ -16,6 +16,20 @@ export interface PrivacyMatch {
 export const escapePrivacyLiteral = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
+export function validatePrivacyRegexPattern(
+  pattern: string,
+): { ok: true } | { ok: false; error: string } {
+  try {
+    void new RegExp(pattern, "giu");
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 /** Browser 预览与执行 adapter 共用识别规则；只返回本次调用的临时匹配，不存储内容。 */
 export function findPrivacyMatches(
   text: string,
@@ -100,8 +114,17 @@ export function findPrivacyMatches(
       false,
       policy.wordsWhole,
     );
-  for (const rule of policy.rules)
-    find(new RegExp(rule.pattern, "giu"), "RULE", 0, rule.action === "block");
+  for (const rule of policy.rules) {
+    let compiled: RegExp;
+    try {
+      compiled = new RegExp(rule.pattern, "giu");
+    } catch {
+      // 单条异常正则仅跳过自身，避免破坏内置秘密/PII 识别和后续有效自定义规则；
+      // 有效规则触发的 block 门禁与预算超限异常保留在 try 外继续抛出。
+      continue;
+    }
+    find(compiled, "RULE", 0, rule.action === "block");
+  }
   return spans.sort((a, b) => a.start - b.start || b.end - a.end);
 }
 

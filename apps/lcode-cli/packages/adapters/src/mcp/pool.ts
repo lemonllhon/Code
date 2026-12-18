@@ -149,17 +149,15 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       const reuseConnection = !!entry;
       let ownerAdded = false;
       const catalogKey = startupCatalogKey(config, connectOptions, leaseId, serverName);
-      const catalog = startupCatalogs ? catalogs.read(catalogKey, connectOptions) : undefined;
+      const catalog = startupCatalogs && !connectOptions.forceReconnect ? catalogs.read(catalogKey, connectOptions) : undefined;
       if (entry) {
         if (entry.closeTimer) clearTimeout(entry.closeTimer);
         entry.closeTimer = undefined;
         const previousRefCount = entry.refs.size;
         entry.refs.add(leaseId);
         ownerAdded = entry.refs.size !== previousRefCount;
-        if (
-          !catalog &&
-          (connectOptions.revalidate || (connectOptions.useStartupCatalog && config.required))
-        ) {
+        const shouldRevalidate = Boolean(connectOptions.forceReconnect || connectOptions.revalidate || (connectOptions.useStartupCatalog && config.required));
+        if (!catalog && shouldRevalidate) {
           await revalidateMcpPoolEntry(entry, config, connectOptions, logger, rememberCatalog);
         }
       } else {

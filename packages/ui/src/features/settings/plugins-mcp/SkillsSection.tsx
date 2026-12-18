@@ -732,34 +732,34 @@ export function SkillsSection({
           renderCodeLabel={renderDiagnosticCodeLabel}
         />
       ) : null}
-
       {targetServiceResolution.rpcReady && !capability?.userScopeAvailable ? (
         <div className="rounded-lg border border-border bg-card px-3 py-2 text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "settings.skills.userScopeDesktopOnly" })}
         </div>
       ) : null}
-
       {targetServiceResolution.rpcReady && error ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
           {error}
         </div>
       ) : null}
-
       <p className="text-ui-sm text-foreground-subtle">
         {intl.formatMessage({ id: "settings.skills.mode.help" })}
       </p>
-      {targetServiceResolution.rpcReady && !loading && projectionMatchesTarget ? (
-        <SkillRoiSummaryBanner skills={skills} disabled={modeChangePending} onSetMode={setMode} />
-      ) : null}
+      {targetServiceResolution.rpcReady && !loading && projectionMatchesTarget && (
+        <SkillRoiSummaryBanner
+          skills={skills}
+          disabled={modeChangePending}
+          onSetMode={setMode}
+          skillsService={targetServiceResolution.services.skillsService}
+        />
+      )}
       {!targetServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
       ) : loading || !projectionMatchesTarget ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasEmptySearchResult ? (
         <PluginSearchEmptyState
-          label={intl.formatMessage({
-            id: "settings.plugin.skills.searchEmpty",
-          })}
+          label={intl.formatMessage({ id: "settings.plugin.skills.searchEmpty" })}
         />
       ) : (
         <div className="space-y-6">
@@ -768,9 +768,7 @@ export function SkillsSection({
               <SettingsResourceGroupHeader
                 actions={skillHeaderActions}
                 count={groupedSkills.local.length}
-                title={intl.formatMessage({
-                  id: "settings.plugin.skills.installed",
-                })}
+                title={intl.formatMessage({ id: "settings.plugin.skills.installed" })}
               />
             </div>
             {groupedSkills.local.length > 0 ? (

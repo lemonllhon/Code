@@ -435,6 +435,7 @@ export function McpSettingsSection({
     async (options?: {
       mcpServers?: LCodeAgentMcpServer[];
       mode?: LCodeMcpListMode;
+      reconnectServerName?: string;
       trigger?: McpStatusListRefreshTrigger;
     }) => {
       const trigger = options?.trigger ?? "auto";
@@ -475,23 +476,17 @@ export function McpSettingsSection({
       const requestedMcpServers =
         options?.mcpServers ?? useMcpStore.getState().getEnabledMcpServersForLCode("zcode");
       await statusListRefreshQueueRef.current?.request(async () => {
-        if (!isRequestCurrent()) {
-          return;
-        }
-        if (options?.mode === "status" && mcpStatusOnlyUnsupportedRef.current) {
-          return;
-        }
-
+        if (!isRequestCurrent()) return;
+        if (options?.mode === "status" && mcpStatusOnlyUnsupportedRef.current) return;
         const outcome = await refreshMcpServerStatusList({
           beginServerStatusListRefresh,
           getCurrentWorkspaceKey: getCurrentRefreshWorkspaceKey,
           markServerStatusListRefreshFailed,
           mergeServerStatusSnapshots,
           configScope: scopeFilter,
-          // 设置页列表可能来自 `.agents/mcp.json` fallback；agent 侧 mcp/list 自己
-          // createConfig 读不到这批 UI-resolved MCP，必须和真实 session 一样显式下发。
           mcpServers: requestedMcpServers,
           mode: options?.mode,
+          reconnectServerName: options?.reconnectServerName,
           requestedWorkspaceKey,
           workspaceIdentity: requestedInput.activeWorkspaceIdentity,
           workspacePath: requestedWorkspacePath,
@@ -1336,6 +1331,9 @@ export function McpSettingsSection({
               onEdit={handleEdit}
               onToggle={handleToggle}
               onOpenAuthorization={handleOpenAuthorization}
+              onReconnectServer={(s) =>
+                requestMcpServerStatusList({ trigger: "manual", reconnectServerName: s.name })
+              }
               emptyTitle={intl.formatMessage({ id: "settings.mcp.emptyTitle" })}
               emptyDescription={intl.formatMessage({ id: "settings.mcp.emptyDescription" })}
             />

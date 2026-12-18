@@ -841,6 +841,7 @@ export const lcodeMcpListParamsSchema = z
     mcpServers: z.array(lcodeProtocolMcpServerSchema).optional(),
     mode: lcodeMcpListModeSchema.default("connect"),
     configScope: z.enum(["user", "workspace"]).optional(),
+    reconnectServerName: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
 export const lcodeMcpListResultSchema = z

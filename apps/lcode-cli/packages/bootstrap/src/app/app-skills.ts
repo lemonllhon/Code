@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
 import { createConfig, type ConfigResult } from "@lcode/adapters/config";
-import { createNodeSkillAdapter, type NodeSkillAdapter } from "@lcode/adapters/skills";
+import {
+  createNodeSkillAdapter,
+  resolveSkillConflictPolicyFromConfig,
+  type NodeSkillAdapter,
+} from "@lcode/adapters/skills";
 import type { PluginLoadOutcome, SkillPort } from "@lcode/contracts";
 import type { AgentRuntimeConfig } from "@lcode/core";
 import { collectDisabledPaths, collectManualPaths } from "../skill-command-overrides.js";
@@ -64,7 +68,11 @@ export function createAppSkillPort(input: {
       ...collectDisabledPaths(liveConfigResult.config.skillOverrides),
       ...workflowDisabledPaths,
     ];
-    const signature = JSON.stringify([extraRoots, manualPaths, disabledPaths]);
+    const conflictPolicy = resolveSkillConflictPolicyFromConfig(
+      options.userConfigPath,
+      options.env,
+    );
+    const signature = JSON.stringify([extraRoots, manualPaths, disabledPaths, conflictPolicy]);
     if (!cachedAdapter || cachedSignature !== signature) {
       cachedSignature = signature;
       cachedAdapter = createNodeSkillAdapter({
@@ -72,6 +80,7 @@ export function createAppSkillPort(input: {
         extraResolvedRoots: pluginOutcome.skillRoots,
         manualPaths,
         disabledPaths,
+        conflictPolicy,
       });
     }
     return cachedAdapter;

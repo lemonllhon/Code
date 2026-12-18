@@ -14,6 +14,11 @@ import type {
   SkillPort,
   SkillRoot,
 } from "@lcode/contracts";
+import {
+  DEFAULT_SKILL_CONFLICT_POLICY,
+  resolvePreferredSkillCandidate,
+  type SkillConflictPolicy,
+} from "@lcode/shared";
 import { resolveDefaultSkillRoots, type SkillRootResolutionOptions } from "./roots.js";
 import { scanSkillFilesUnderRoot } from "./scan.js";
 import { extractFrontmatter, parseFlatYaml, parseScalar, stripFrontmatter } from "./frontmatter.js";
@@ -40,14 +45,18 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
   manualPaths?: Iterable<string>;
+  /** 同名技能冲突持久策略；缺省按 workspace-first 裁决。 */
+  conflictPolicy?: SkillConflictPolicy;
 }
 
 export class NodeSkillAdapter implements SkillPort {
   private readonly disabledPaths: ReadonlySet<string>;
   private readonly manualPaths: ReadonlySet<string>;
+  private readonly conflictPolicy: SkillConflictPolicy;
   private readonly pluginNameBySkillRoot = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly options: NodeSkillAdapterOptions = {}) {
+    this.conflictPolicy = options.conflictPolicy ?? DEFAULT_SKILL_CONFLICT_POLICY;
     this.disabledPaths = new Set(
       Array.from(options.disabledPaths ?? []).flatMap((path) => {
         const resolvedPath = resolve(path);
@@ -122,7 +131,22 @@ export class NodeSkillAdapter implements SkillPort {
       },
       options,
     );
-    const metadata = outcome.skills.find((skill) => matchesSkillRequest(skill, request.name));
+    const matched = outcome.skills.filter((skill) => matchesSkillRequest(skill, request.name));
+    const preferred = resolvePreferredSkillCandidate(
+      matched.map((skill) => ({
+        skill,
+        name: skill.name,
+        path: skill.path,
+        scope:
+          skill.source === "plugin"
+            ? "plugin"
+            : skill.scope === "project"
+              ? "workspace"
+              : "user",
+      })),
+      this.conflictPolicy,
+    );
+    const metadata = preferred?.winner.skill;
     if (!metadata) {
       throw new Error(`Skill not found: ${request.name}`);
     }
@@ -290,6 +314,7 @@ export class NodeSkillAdapter implements SkillPort {
   }
 }
 
+export { resolveSkillConflictPolicyFromConfig } from "./conflict-policy.js";
 export function createNodeSkillAdapter(options: NodeSkillAdapterOptions = {}): NodeSkillAdapter {
   return new NodeSkillAdapter(options);
 }

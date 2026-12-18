@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ExtensionSecurityReport } from "./extension-security-scan-types.js";
 import type { SkillUsageRoiMetrics } from "./extensionRoiAndHealth.js";
 export * from "./extensionRoiAndHealth.js";
+export * from "./skill-conflict-policy.js";
 
 export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
 export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);

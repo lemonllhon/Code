@@ -34,7 +34,7 @@ export async function revalidateMcpPoolEntry<Entry extends RevalidatableMcpPoolE
     if (entry.closing || state === "connecting" || state === "disabled" || state === "untrusted") {
       return;
     }
-    if (state === "connected") {
+    if (state === "connected" && !connectOptions.forceReconnect) {
       const alive = (await entry.adapter.pingServer?.(entry.serverName)) ?? true;
       if (alive) {
         logger?.debug("MCP pooled connection revalidated", {

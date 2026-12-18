@@ -88,6 +88,30 @@ export async function listMcpServers(
       return lcodeMcpListResultSchema.parse({ statuses });
     }
 
+    if (params.reconnectServerName) {
+      // 单服热重连：只针对目标 MCP 执行原地 forceReconnect 并刷新工具目录，不打断同池其他 MCP 服务。
+      const targetName = params.reconnectServerName;
+      const effectiveServers = omitMcpServers(
+        configuredMcpServers,
+        untrustedProjectMcpServers,
+        trustedOfficialCuaServerNames,
+      );
+      const targetConfig = effectiveServers[targetName];
+      if (targetConfig) {
+        await mcpPort.connectServer(targetName, targetConfig, {
+          revalidate: true,
+          forceReconnect: true,
+          workingDirectory,
+        });
+      }
+      const statuses = await listMcpServerStatuses(
+        mcpPort,
+        configuredMcpServers,
+        untrustedProjectMcpServers,
+      );
+      return lcodeMcpListResultSchema.parse({ statuses });
+    }
+
     // OAuth 轮询已由 mode=status 隔离；默认/connect 必须继续执行 replace 收敛，
     // 否则任一 server 待授权时，配置新增/删除和 stale MCP 清理都会被跳过。
     // 默认/connect 模式服务的是设置页刷新这类"重新探测"诉求，而 mcpPort 是进程级

@@ -1,10 +1,12 @@
 import { artifactWorkbenchEnUS, artifactWorkbenchZhCN } from "./artifactWorkbench.js";
+import { extensionHardeningEnUS, extensionHardeningZhCN } from "./extensionHardening.js";
 import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
 import { memoryBreakdownEnUS, memoryBreakdownZhCN } from "./memoryBreakdown.js";
 import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.js";
 import { webSearchFallbackEnUS, webSearchFallbackZhCN } from "./webSearchFallback.js";
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
+  ...extensionHardeningZhCN,
   ...webSearchFallbackZhCN,
   ...artifactWorkbenchZhCN,
   ...memoryBreakdownZhCN,
@@ -19,6 +21,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
 };
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
+  ...extensionHardeningEnUS,
   ...webSearchFallbackEnUS,
   ...artifactWorkbenchEnUS,
   ...memoryBreakdownEnUS,

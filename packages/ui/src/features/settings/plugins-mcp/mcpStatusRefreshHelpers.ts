@@ -37,6 +37,7 @@ export async function refreshMcpServerStatusList({
   getCurrentWorkspaceKey,
   configScope,
   mode,
+  reconnectServerName,
   mcpServers,
   requestedWorkspaceKey,
   workspaceIdentity,
@@ -57,6 +58,7 @@ export async function refreshMcpServerStatusList({
   getCurrentWorkspaceKey: () => string;
   configScope?: "user" | "workspace";
   mode?: LCodeMcpListMode;
+  reconnectServerName?: string;
   mcpServers?: LCodeAgentMcpServer[];
   requestedWorkspaceKey: string;
   workspaceIdentity?: string;
@@ -74,6 +76,7 @@ export async function refreshMcpServerStatusList({
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
       ...(mcpServers !== undefined ? { mcpServers } : {}),
       ...(mode ? { mode } : {}),
+      ...(reconnectServerName ? { reconnectServerName } : {}),
       ...(configScope ? { configScope } : {}),
     });
     if (getCurrentWorkspaceKey() !== requestedWorkspaceKey) {

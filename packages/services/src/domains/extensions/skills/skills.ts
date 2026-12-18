@@ -1,8 +1,15 @@
-import type { LCodeProvider, SkillsListResult, SkillUsageMode } from "@lcode/shared";
+import type {
+  LCodeProvider,
+  SkillConflictPolicy,
+  SkillsListResult,
+  SkillUsageMode,
+} from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "#src/di/descriptors.js";
 
 export interface ISkillsService {
+  getConflictPolicy?(): Promise<SkillConflictPolicy>;
+  setConflictPolicy?(policy: SkillConflictPolicy): Promise<SkillConflictPolicy>;
   setMode(params: {
     workspacePath: string;
     workspaceIdentity?: string;

@@ -31,6 +31,7 @@ export interface IMcpSyncService {
     mcpServers?: LCodeAgentMcpServer[];
     mode?: LCodeMcpListMode;
     configScope?: "user" | "workspace";
+    reconnectServerName?: string;
   }): Promise<LCodeMcpListResult>;
   saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest): Promise<void>;
   listLocalUserMcpCandidates(): Promise<McpSyncCandidateListResult>;
