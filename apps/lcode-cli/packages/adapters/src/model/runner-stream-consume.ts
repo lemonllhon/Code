@@ -1,6 +1,6 @@
 import type { ModelStreamEvent } from "@lcode/contracts";
 import { type AttemptAdmission } from "./request-admission.js";
-import { isZeroOutputModelCompletion } from "./runner-diagnostics.js";
+import { isReasoningOnlyStopCompletion, isZeroOutputModelCompletion } from "./runner-diagnostics.js";
 import { publishModelStatus, publishModelTelemetryMilestone } from "./runner-status.js";
 import { readNextWithStreamIdleTimeout } from "./stream-idle-timeout.js";
 
@@ -142,13 +142,20 @@ export async function* consumeStreamAttempt(
       !event.emittedError &&
       event.visibleEvents.some((visibleEvent) => visibleEvent.type === "finish") &&
       input.request.preserveProviderStreamBoundaries !== true &&
-      isZeroOutputModelCompletion({
+      (isZeroOutputModelCompletion({
         finishReason: state.diagnostics.finishReason,
         reasoningLength: state.diagnostics.reasoningDeltaChars,
         textLength: state.diagnostics.textDeltaChars,
         toolCallCount: state.diagnostics.toolCallCount,
         usage: state.diagnostics.usage,
-      });
+      }) ||
+        isReasoningOnlyStopCompletion({
+          finishReason: state.diagnostics.finishReason,
+          rawFinishReason: state.diagnostics.rawFinishReason,
+          reasoningLength: state.diagnostics.reasoningDeltaChars,
+          nonWhitespaceTextLength: state.diagnostics.nonWhitespaceTextChars,
+          toolCallCount: state.diagnostics.toolCallCount,
+        }));
     if (shouldHoldEmptyCompletionEvents) {
       // finish 会把已缓存的 start 一并刷给 core；先暂存到自然 EOF，确认这是
       // generic empty 后再决定重试或终止，避免第一次 attempt 的 finish/start 泄漏到 UI。

@@ -46,7 +46,7 @@ export function classifyModelFailure(
   const statusCode = getStatusCode(unwrapped);
   const code = getErrorCode(unwrapped);
   const headers = getResponseHeaders(unwrapped);
-  const retryAfterMs = parseRetryAfterMs(headers);
+  const retryAfterMs = parseRetryAfterMs(headers, unwrapped);
 
   const routing = classifyRoutingFailure(unwrapped, code, headers, statusCode);
   if (routing) return routing;
@@ -332,4 +332,41 @@ export function classifyModelFailure(
 
 export function isRetryableFailure(failure: ClassifiedModelFailure): boolean {
   return failure.retryable && failure.reason !== ModelFailureReasonValue.Cancelled;
+}
+
+const GENERIC_OVERFLOW_400_RE = /inference request is invalid/iu;
+
+/**
+ * R07: 后验通用 400 超窗重分类（绝不前置拒发）。
+ * 仅当厂商已返回通用 400（不含具体参数字段报错）且保守下界估算已达到模型上下文窗口时重标为 ContextExceeded。
+ */
+export function reclassifyGenericContextOverflow400(
+  failure: ClassifiedModelFailure,
+  input: { estimatedConservativeTokens: number; contextWindow: number; error: unknown },
+): ClassifiedModelFailure {
+  if (
+    failure.reason !== ModelFailureReasonValue.InvalidRequest ||
+    failure.statusCode !== 400 ||
+    !(input.contextWindow > 0) ||
+    input.estimatedConservativeTokens < input.contextWindow
+  ) {
+    return failure;
+  }
+  const unwrapped = unwrapRetryError(input.error);
+  const body = getApiCallResponseBody(unwrapped);
+  const raw =
+    typeof body === "string"
+      ? body
+      : body && typeof body === "object"
+        ? JSON.stringify(body)
+        : unwrapped instanceof Error
+          ? unwrapped.message
+          : "";
+  if (!GENERIC_OVERFLOW_400_RE.test(raw)) return failure;
+  return {
+    ...failure,
+    code: ModelErrorCode.ModelContextExceeded,
+    message: "Model request exceeded the provider context window.",
+    reason: ModelFailureReasonValue.ContextExceeded,
+  };
 }

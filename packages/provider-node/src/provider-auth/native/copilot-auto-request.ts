@@ -15,13 +15,30 @@ export function copilotResponsesCacheKey(requestSessionKey?: string): string | u
   return scoped ? digest(JSON.stringify(["copilot", scoped])) : undefined;
 }
 
+const OPENAI_REASONING_SAMPLING_RE = /^(?:o[134](?:$|-)|gpt-[56](?:$|[.-]))/iu;
+
+function stripCopilotOpenAiReasoningSampling(body: Json, model: string): Json {
+  const bare = model.split("/").pop() ?? model;
+  if (!OPENAI_REASONING_SAMPLING_RE.test(bare)) return body;
+  const effort = text(body.reasoning_effort) || text(record(body.reasoning).effort);
+  if (effort.toLowerCase() === "none") return body;
+  if (body.temperature === undefined && body.top_p === undefined) return body;
+  const next = { ...body };
+  delete next.temperature;
+  delete next.top_p;
+  return next;
+}
+
 export function prepareCopilotRequestBody(
   rawBody: string,
   path: string,
   requestSessionKey?: string,
 ): Json {
   const protocol = copilotWireProtocolForPath(path);
-  const parsed = prepareToolSchemas(record(JSON.parse(rawBody)), protocol, { objectRoots: true });
+  let parsed = prepareToolSchemas(record(JSON.parse(rawBody)), protocol, { objectRoots: true });
+  if (protocol === "openai-chat-completions" || protocol === "openai-responses") {
+    parsed = stripCopilotOpenAiReasoningSampling(parsed, text(parsed.model));
+  }
   // 根因：原生 Copilot /responses 未注入会话级 prompt_cache_key 时，OpenAI 后端缺少跨轮缓存路由亲和键。
   // 修复依据：仅对 /responses 协议在未显式指定时基于 Host 冻结的 requestSessionKey 派生稳定哈希，
   // 不改写 /chat/completions 与 /v1/messages 请求体。
@@ -99,10 +116,19 @@ export function autoRequest(
   // Auto 后续可能切到 Messages/Responses，所有目标共用合法的函数 object 根。
   body = prepareToolSchemas(body, "openai-chat-completions", { objectRoots: true });
   if (protocol === "openai-chat-completions")
-    return { path: "/chat/completions", body: { ...body, model } };
+    return {
+      path: "/chat/completions",
+      body: stripCopilotOpenAiReasoningSampling({ ...body, model }, model),
+    };
   const result: Json = { model, stream: body.stream === true };
-  for (const field of ["temperature", "top_p"])
-    if (body[field] !== undefined) result[field] = body[field];
+  const dropSampling =
+    protocol === "openai-responses" &&
+    OPENAI_REASONING_SAMPLING_RE.test(model.split("/").pop() ?? model) &&
+    text(body.reasoning_effort).toLowerCase() !== "none";
+  if (!dropSampling) {
+    for (const field of ["temperature", "top_p"])
+      if (body[field] !== undefined) result[field] = body[field];
+  }
   const max = number(body.max_completion_tokens) ?? number(body.max_tokens);
   if (body.tools) result.tools = tools(body, protocol);
   if (protocol === "openai-responses") {

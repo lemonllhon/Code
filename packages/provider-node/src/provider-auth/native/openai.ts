@@ -1,5 +1,5 @@
 import { readOpenAIServiceTiers } from "@lcode/provider";
-import { prepareResponses } from "./openai-request.js";
+import { buildOpenAiNonStreamFailureResponse, prepareResponses } from "./openai-request.js";
 import { codexClientHeaders } from "./codex-catalog-version.js";
 import { OpenAIRefresh } from "./openai-refresh.js";
 import { tokenGrant, type OpenAIChannel } from "./openai-grant.js";
@@ -355,10 +355,7 @@ export class OpenAIAuthDriver implements AuthDriver {
       if (frame.type === "response.completed" || frame.type === "response.incomplete")
         return Response.json(frame.response);
       if (frame.type === "response.failed" || frame.type === "error")
-        return Response.json(
-          { error: { type: "upstream_error", message: "ChatGPT response failed" } },
-          { status: 502 },
-        );
+        return buildOpenAiNonStreamFailureResponse(frame);
     }
     throw new Error("ChatGPT stream ended without a response result");
   }

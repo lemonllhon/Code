@@ -563,22 +563,21 @@ export class AiSdkModelExecution {
       optionMaps && optionValues ? { maps: optionMaps, values: optionValues } : undefined;
     const explicitResponsesMessageType = isThirdPartyApiKeyResponses(providerConfig);
     const preserveAnthropicToolChoiceNone = providerConfig.kind === "anthropic";
-    const modelRequestFetch =
-      optionMap || explicitResponsesMessageType || preserveAnthropicToolChoiceNone
-        ? createModelRequestBodyFetch({
-            capture: rawRequestBodyCapture,
-            fetch,
-            optionMap,
-            explicitResponsesMessageType,
-            preserveAnthropicToolChoiceNone,
-            outputTokenFields:
-              providerConfig.kind === "anthropic"
-                ? ["max_tokens"]
-                : providerConfig.kind === "openai"
-                  ? ["max_output_tokens"]
-                  : ["max_completion_tokens", "max_tokens"],
-          })
-        : fetch;
+    const modelRequestFetch = createModelRequestBodyFetch({
+      capture: rawRequestBodyCapture,
+      fetch,
+      optionMap,
+      explicitResponsesMessageType,
+      preserveAnthropicToolChoiceNone,
+      providerId,
+      providerKind: providerConfig.kind,
+      outputTokenFields:
+        providerConfig.kind === "anthropic"
+          ? ["max_tokens"]
+          : providerConfig.kind === "openai"
+            ? ["max_output_tokens"]
+            : ["max_completion_tokens", "max_tokens"],
+    });
 
     const withImages =
       (text: LanguageModelFactory): LanguageModelFactory =>

@@ -88,6 +88,87 @@ export function readRateLimitHint(
   return { scope, delayMs: Math.min(MAX_RATE_LIMIT_DELAY_MS, value) };
 }
 
+const CARRIED_WAIT_HEADER_KEYS = [
+  "retry-after-ms",
+  "retry-after",
+  "x-ratelimit-reset-requests",
+  "x-ratelimit-reset-tokens",
+  "anthropic-ratelimit-requests-reset",
+] as const;
+
+/**
+ * 提取 ChatGPT/Codex JSON 或 SSE 错误载荷中内嵌的 headers.retry-after(-ms) 与重置等待时长；
+ * 返回值始终钳制在 [0, MAX_RATE_LIMIT_DELAY_MS]，防止异常极大值冻结重试。
+ */
+export function extractCarriedRetryAfterMs(
+  body: unknown,
+  wallNow = Date.now(),
+): number | undefined {
+  let parsed = body;
+  if (typeof parsed === "string") {
+    const trimmed = parsed.trim();
+    if (!trimmed.startsWith("{") || !trimmed.includes('"headers"')) return undefined;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const root = parsed as Record<string, unknown>;
+  const errObj =
+    root.error && typeof root.error === "object"
+      ? (root.error as Record<string, unknown>)
+      : undefined;
+  const respObj =
+    root.response && typeof root.response === "object"
+      ? (root.response as Record<string, unknown>)
+      : undefined;
+  const respErrObj =
+    respObj?.error && typeof respObj.error === "object"
+      ? (respObj.error as Record<string, unknown>)
+      : undefined;
+  const bags = [errObj?.headers, respErrObj?.headers, root.headers];
+  const collected = new Map<string, string>();
+  for (const bag of bags) {
+    if (!bag || typeof bag !== "object" || Array.isArray(bag)) continue;
+    for (const [k, v] of Object.entries(bag as Record<string, unknown>)) {
+      const lower = k.toLowerCase();
+      if (
+        !(CARRIED_WAIT_HEADER_KEYS as readonly string[]).includes(lower) ||
+        collected.has(lower)
+      ) {
+        continue;
+      }
+      if (typeof v === "string" && v.trim()) collected.set(lower, v.trim());
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0)
+        collected.set(lower, String(v));
+    }
+  }
+  if (collected.size === 0) return undefined;
+  const ms = nonNegative(collected.get("retry-after-ms") ?? null);
+  if (ms !== undefined) return Math.min(MAX_RATE_LIMIT_DELAY_MS, Math.round(ms));
+  const retryAfter = collected.get("retry-after");
+  if (retryAfter !== undefined) {
+    const sec = nonNegative(retryAfter);
+    if (sec !== undefined) return Math.min(MAX_RATE_LIMIT_DELAY_MS, Math.round(sec * 1000));
+    const date = /^[A-Za-z]{3}, /u.test(retryAfter) ? Date.parse(retryAfter) : NaN;
+    if (Number.isFinite(date))
+      return Math.min(MAX_RATE_LIMIT_DELAY_MS, Math.max(0, date - wallNow));
+  }
+  for (const key of [
+    "x-ratelimit-reset-requests",
+    "x-ratelimit-reset-tokens",
+    "anthropic-ratelimit-requests-reset",
+  ]) {
+    const resetAt = parseRateLimitResetAt(collected.get(key), wallNow);
+    if (resetAt !== undefined) {
+      return Math.min(MAX_RATE_LIMIT_DELAY_MS, Math.max(0, resetAt - wallNow));
+    }
+  }
+  return undefined;
+}
+
 const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
   ms: 1,
   s: 1_000,

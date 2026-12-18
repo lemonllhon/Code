@@ -9,6 +9,7 @@ import { detectProviderBusinessFinishError } from "./provider-finish-business-er
 import { type AttemptAdmission } from "./request-admission.js";
 import { recordStreamTextDebug } from "./runner-debug.js";
 import {
+  isReasoningOnlyStopCompletion,
   isSuspiciousStreamDiagnostics,
   isZeroOutputModelCompletion,
   logStreamDiagnostics,
@@ -95,6 +96,13 @@ export async function* completeStreamAttempt(
     yield pendingEvent;
   }
 
+  const isReasoningOnlyEmpty = isReasoningOnlyStopCompletion({
+    finishReason: state.diagnostics.finishReason,
+    rawFinishReason: state.diagnostics.rawFinishReason,
+    reasoningLength: state.diagnostics.reasoningDeltaChars,
+    nonWhitespaceTextLength: state.diagnostics.nonWhitespaceTextChars,
+    toolCallCount: state.diagnostics.toolCallCount,
+  });
   if (!state.emittedError) {
     // 自然 EOF 后合成的业务错误会通过 TerminalStreamChunkError 直接离开外层 catch；
     // compact 上下文在普通主链路为空，因此必须在合成现场显式保留 stream 阶段。
@@ -131,7 +139,7 @@ export async function* completeStreamAttempt(
       );
     }
 
-    if (isSuspiciousStreamDiagnostics(state.diagnostics)) {
+    if (isSuspiciousStreamDiagnostics(state.diagnostics) || isReasoningOnlyEmpty) {
       // 403 JSON 等业务错误有时不会让 AI SDK 抛出 error chunk，流会以空 completion 结束；
       // 若不在 adapter 层终止，core 会误报 “Model returned no text...”。
       const streamEndedWithoutOutputError = detectProviderBusinessFinishError({
@@ -168,15 +176,20 @@ export async function* completeStreamAttempt(
         );
       }
 
-      if (
-        input.request.preserveProviderStreamBoundaries !== true &&
+      const emptyRetryEligible =
         isZeroOutputModelCompletion({
           finishReason: state.diagnostics.finishReason,
           reasoningLength: state.diagnostics.reasoningDeltaChars,
           textLength: state.diagnostics.textDeltaChars,
           toolCallCount: state.diagnostics.toolCallCount,
           usage: state.diagnostics.usage,
-        }) &&
+        }) ||
+        // 仅在尚未向桌面/手机 Web 端提交可见思考气泡时才允许适配器内部重试，防止重复或孤立思考气泡。
+        (isReasoningOnlyEmpty && !state.emittedRetryBoundaryEvent);
+
+      if (
+        input.request.preserveProviderStreamBoundaries !== true &&
+        emptyRetryEligible &&
         canRetryEmptyCompletion({
           abortSignal: input.request.abortSignal,
           attempt: state.attempt,
@@ -227,13 +240,14 @@ export async function* completeStreamAttempt(
   if (
     !state.emittedError &&
     input.request.preserveProviderStreamBoundaries !== true &&
-    isZeroOutputModelCompletion({
+    (isZeroOutputModelCompletion({
       finishReason: state.diagnostics.finishReason,
       reasoningLength: state.diagnostics.reasoningDeltaChars,
       textLength: state.diagnostics.textDeltaChars,
       toolCallCount: state.diagnostics.toolCallCount,
       usage: state.diagnostics.usage,
-    })
+    }) ||
+      isReasoningOnlyEmpty)
   )
     throw exhaustedEmptyCompletionError();
 

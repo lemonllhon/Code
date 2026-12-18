@@ -1,5 +1,5 @@
 import { CompactTrigger } from "@lcode/contracts";
-import { ESTIMATED_TOKEN_CHAR_DIVISOR } from "@lcode/shared";
+import { estimatePromptTokens } from "@lcode/shared";
 import type {
   CompactBoundaryPayload,
   CompactPhase,
@@ -102,17 +102,17 @@ export function buildManualCompactBoundary(
 
 export function estimateMessageTokens(messages: readonly CompactModelMessage[]): number {
   return messages.reduce((total, message) => {
-    let estimatedCharacterCount = modelMessageContentToTokenEstimateText(message.content).length;
+    let tokens = estimatePromptTokens(modelMessageContentToTokenEstimateText(message.content));
     // assistant toolCalls 独立保存在 content 之外，旧估算只读取 content，
     // 大型工具入参会被完整发给 provider，却在 auto compact 和 preflight 中计为 0。
     for (const toolCall of message.toolCalls ?? []) {
-      estimatedCharacterCount += (
-        toolCall.name + stringifyToolCallInputForTokenEstimate(toolCall.input)
-      ).length;
+      tokens += estimatePromptTokens(
+        toolCall.name + stringifyToolCallInputForTokenEstimate(toolCall.input),
+      );
     }
     return (
       total +
-      Math.ceil(estimatedCharacterCount / ESTIMATED_TOKEN_CHAR_DIVISOR) +
+      tokens +
       (Number.isSafeInteger(message.opaqueContextTokens) && message.opaqueContextTokens! > 0
         ? message.opaqueContextTokens!
         : 0)

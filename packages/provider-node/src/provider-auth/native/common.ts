@@ -185,35 +185,156 @@ export async function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+const MAX_SSE_EVENT_BYTES = 32 * 1024 * 1024;
+
+/** 增量追踪 JSON 括号深度（跳过字符串内部与转义），线性时间判断多行 data: 事件是否完整。 */
+class SseJsonCompletionTracker {
+  private open = 0;
+  private some = false;
+  private inStr = false;
+  private esc = false;
+  private bad = false;
+
+  feed(chunk: string): void {
+    for (let i = 0; i < chunk.length; i++) {
+      const c = chunk[i]!;
+      if (this.esc) {
+        this.esc = false;
+      } else if (this.inStr) {
+        if (c === "\\") this.esc = true;
+        else if (c === '"') this.inStr = false;
+      } else if (c === '"') {
+        this.inStr = true;
+        this.some = true;
+      } else if (c === "{" || c === "[") {
+        this.open++;
+        this.some = true;
+      } else if (c === "}" || c === "]") {
+        this.open--;
+        this.some = true;
+      } else if (c !== " " && c !== "\t" && c !== "\n" && c !== "\r") {
+        this.some = true;
+      }
+    }
+  }
+
+  mayBeComplete(): boolean {
+    return !this.bad && this.some && !this.inStr && this.open <= 0;
+  }
+
+  markInvalid(): void {
+    this.bad = true;
+  }
+
+  reset(): void {
+    this.open = 0;
+    this.some = false;
+    this.inStr = false;
+    this.esc = false;
+    this.bad = false;
+  }
+}
+
 export async function* sseData(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
 ): AsyncGenerator<Json> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  let lineBuf = "";
+  let scanFrom = 0;
+  let dataLines: string[] = [];
+  let dataBytes = 0;
+  let oversized = false;
+  const tracker = new SseJsonCompletionTracker();
+
   const cancel = () => {
     void reader.cancel().catch(() => {});
   };
   signal?.addEventListener("abort", cancel, { once: true });
+
+  const flushEvent = (): Json | undefined => {
+    const skip = oversized || dataLines.length === 0;
+    const payload = skip ? "" : dataLines.join("\n").trim();
+    dataLines = [];
+    dataBytes = 0;
+    oversized = false;
+    tracker.reset();
+    if (!payload || payload === "[DONE]") return undefined;
+    return record(JSON.parse(payload));
+  };
+
+  const processLine = (rawLine: string): Json | undefined => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (line === "") return flushEvent();
+    if (!line.startsWith("data:")) return undefined;
+    const rest = line.slice(5).trimStart();
+    if (oversized) return undefined;
+    if (dataBytes + rest.length + 1 > MAX_SSE_EVENT_BYTES) {
+      oversized = true;
+      dataLines = [];
+      dataBytes = 0;
+      tracker.reset();
+      return undefined;
+    }
+    const isFirst = dataLines.length === 0;
+    dataLines.push(rest);
+    dataBytes += rest.length + 1;
+    tracker.feed(rest);
+    if (rest === "[DONE]" && isFirst) {
+      dataLines = [];
+      dataBytes = 0;
+      tracker.reset();
+      return undefined;
+    }
+    // 兼容不带空行分隔的多行 JSON 中继：仅在括号深度归零时才解析，避免 O(N^2) 重复校验。
+    if (tracker.mayBeComplete()) {
+      const payload = (isFirst ? rest : dataLines.join("\n")).trim();
+      try {
+        const parsed = record(JSON.parse(payload));
+        dataLines = [];
+        dataBytes = 0;
+        tracker.reset();
+        return parsed;
+      } catch {
+        tracker.markInvalid();
+      }
+    }
+    return undefined;
+  };
+
   try {
     while (true) {
       signal?.throwIfAborted();
       const { value, done } = await reader.read();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-      buffer = buffer.replace(/\r\n/g, "\n");
-      let end: number;
-      while ((end = buffer.indexOf("\n\n")) >= 0) {
-        const frame = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const payload = frame
-          .split("\n")
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trimStart())
-          .join("\n");
-        if (payload && payload !== "[DONE]") yield record(JSON.parse(payload));
+      const piece = done ? decoder.decode() : decoder.decode(value, { stream: true });
+      if (piece) {
+        const prevLen = lineBuf.length;
+        lineBuf += piece;
+        scanFrom = prevLen;
       }
-      if (done) break;
+      let nl: number;
+      while ((nl = lineBuf.indexOf("\n", scanFrom)) >= 0) {
+        const line = lineBuf.slice(0, nl);
+        lineBuf = lineBuf.slice(nl + 1);
+        scanFrom = 0;
+        const parsed = processLine(line);
+        if (parsed) yield parsed;
+      }
+      if (lineBuf.length > MAX_SSE_EVENT_BYTES) {
+        lineBuf = "";
+        scanFrom = 0;
+        oversized = true;
+      }
+      if (done) {
+        if (lineBuf) {
+          const parsed = processLine(lineBuf);
+          if (parsed) yield parsed;
+        }
+        const trailing = flushEvent();
+        if (trailing) yield trailing;
+        break;
+      }
     }
   } finally {
     signal?.removeEventListener("abort", cancel);

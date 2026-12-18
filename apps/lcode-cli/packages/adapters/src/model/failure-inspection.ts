@@ -1,4 +1,5 @@
 import { APICallError, RetryError } from "ai";
+import { extractCarriedRetryAfterMs } from "@lcode/provider";
 import {
   getErrorCodeFromGraph,
   inspectTransportFailureCause,
@@ -223,6 +224,7 @@ function isContextExceededMessage(value: string | undefined): boolean {
     // 官方 provider 的这些文案都明确指向输入超过上下文窗口；
     // 保持短语级匹配，避免把通用 400/422 或 max_tokens 参数错误归为超窗。
     message.includes("prompt is too long") ||
+    message.includes("input is too long") ||
     (message.includes("input token count") &&
       message.includes("exceed") &&
       message.includes("maximum number of tokens allowed")) ||
@@ -274,37 +276,30 @@ export function isProviderMarkedRetryable(error: unknown): boolean {
   return typeof retryable === "boolean" ? retryable : false;
 }
 
-export function parseRetryAfterMs(headers?: Record<string, string>): number | undefined {
-  if (!headers) {
-    return undefined;
-  }
-  // 部分 provider 会同时返回 retry-after 和 x-should-retry=false；
-  // 此时 retry-after 只能作为诊断信息，不能驱动 adapter 等待。
-  if (isShouldRetryHeaderFalse(headers)) {
-    return undefined;
-  }
+export function parseRetryAfterMs(
+  headers?: Record<string, string>,
+  error?: unknown,
+): number | undefined {
+  if (headers && isShouldRetryHeaderFalse(headers)) return undefined;
+  const fromHeaders = headers ? parseRetryAfterHeaderMs(headers) : undefined;
+  if (fromHeaders !== undefined) return fromHeaders;
+  if (error === undefined) return undefined;
+  return (
+    extractCarriedRetryAfterMs(getApiCallResponseBody(error)) ??
+    extractCarriedRetryAfterMs(getApiCallErrorData(error)) ??
+    extractCarriedRetryAfterMs(error instanceof Error ? error.message : undefined)
+  );
+}
 
+function parseRetryAfterHeaderMs(headers: Record<string, string>): number | undefined {
   const retryAfterMs = parseNumericHeaderMs(findHeaderValue(headers, "retry-after-ms"));
-  if (retryAfterMs !== undefined) {
-    return retryAfterMs;
-  }
-
+  if (retryAfterMs !== undefined) return retryAfterMs;
   const value = findHeaderValue(headers, "retry-after")?.trim();
-  if (!value) {
-    return undefined;
-  }
-
+  if (!value) return undefined;
   const seconds = Number(value);
-  if (Number.isFinite(seconds)) {
-    return Math.max(0, Math.round(seconds * 1000));
-  }
-
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1000));
   const timestamp = Date.parse(value);
-  if (Number.isFinite(timestamp)) {
-    return Math.max(0, timestamp - Date.now());
-  }
-
-  return undefined;
+  return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined;
 }
 
 function findHeaderValue(headers: Record<string, string>, name: string): string | undefined {

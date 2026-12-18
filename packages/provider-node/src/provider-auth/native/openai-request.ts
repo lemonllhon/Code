@@ -171,3 +171,44 @@ function codexInput(input: Json[]): Json[] {
       return item;
     });
 }
+
+/** 保留非流式 Responses SSE `response.failed` / `error` 的真实错误体、HTTP 状态与等待头。 */
+export function buildOpenAiNonStreamFailureResponse(frame: Json): Response {
+  const respError = record(record(frame.response).error);
+  const directError = record(frame.error);
+  const err = Object.keys(respError).length ? respError : directError;
+  const code = text(err.code) || text(frame.code);
+  const type = text(err.type) || "upstream_error";
+  const message = text(err.message) || text(frame.message) || "ChatGPT response failed";
+  const headersBag = record(Object.keys(record(err.headers)).length ? err.headers : frame.headers);
+  const responseHeaders = new Headers();
+  for (const [k, v] of Object.entries(headersBag)) {
+    const lower = k.toLowerCase();
+    if (
+      (lower === "retry-after" || lower === "retry-after-ms") &&
+      (typeof v === "string" || (typeof v === "number" && Number.isFinite(v)))
+    ) {
+      responseHeaders.set(lower, String(v));
+    }
+  }
+  const lowerCode = code.toLowerCase();
+  const lowerType = type.toLowerCase();
+  const status =
+    lowerCode.includes("rate_limit") || lowerCode.includes("usage_limit")
+      ? 429
+      : lowerCode.includes("overloaded") || lowerType.includes("overloaded")
+        ? 529
+        : lowerCode.includes("context_length") ||
+            lowerCode.includes("invalid_encrypted") ||
+            lowerType === "invalid_request_error"
+          ? 400
+          : 502;
+  const payload: Json = {
+    type,
+    message,
+    ...(code ? { code } : {}),
+    ...(err.param !== undefined ? { param: err.param } : {}),
+    ...(Object.keys(headersBag).length ? { headers: headersBag } : {}),
+  };
+  return Response.json({ error: payload }, { status, headers: responseHeaders });
+}

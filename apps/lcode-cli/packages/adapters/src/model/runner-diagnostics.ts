@@ -297,6 +297,31 @@ export function isZeroOutputModelCompletion(input: {
   );
 }
 
+const STOP_LIKE_FINISH_REASONS = new Set(["stop", "end_turn", "completed"]);
+const NON_EMPTY_STOP_RAW_RE = /length|max_tokens|content[_-]?filter|refusal|sensitive|safety/iu;
+
+/**
+ * 原因：部分思考模型仅输出 reasoning（或附带空白换行）后即以 stop/end_turn 结束且无任何正文或工具调用，
+ * 旧空回复判定将 reasoning 视为已作答导致会话误判 200 成功并停滞。
+ * 修复依据：严格排除 length/max_tokens/refusal/content_filter/sensitive 终态，仅匹配纯思考假停止。
+ */
+export function isReasoningOnlyStopCompletion(input: {
+  finishReason?: string;
+  rawFinishReason?: unknown;
+  reasoningLength: number;
+  nonWhitespaceTextLength: number;
+  toolCallCount: number;
+}): boolean {
+  const normalized = input.finishReason?.trim().toLowerCase();
+  if (!normalized || !STOP_LIKE_FINISH_REASONS.has(normalized)) return false;
+  if (typeof input.rawFinishReason === "string" && NON_EMPTY_STOP_RAW_RE.test(input.rawFinishReason)) {
+    return false;
+  }
+  return (
+    input.reasoningLength > 0 && input.nonWhitespaceTextLength === 0 && input.toolCallCount === 0
+  );
+}
+
 function isSuspiciousModelCompletion(input: {
   finishReason?: string;
   textLength: number;

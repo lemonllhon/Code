@@ -39,8 +39,11 @@ export function normalizeReasoningHistory(
   return repairEmptyAssistantContent(withoutWhitespaceOnlyAssistants);
 }
 
-function removeRejectedReasoning(messages: ModelInputMessage[]): ModelInputMessage[] {
-  const filtered = filterReasoningBlocks(messages, isSignedOrRedactedReasoning);
+function removeRejectedReasoning(
+  messages: ModelInputMessage[],
+  predicate: (block: ModelReasoningContentBlock) => boolean,
+): ModelInputMessage[] {
+  const filtered = filterReasoningBlocks(messages, predicate);
   if (filtered === messages) return messages;
 
   const result = filtered.slice();
@@ -61,15 +64,37 @@ function removeRejectedReasoning(messages: ModelInputMessage[]): ModelInputMessa
   return result;
 }
 
+const FOREIGN_ENCRYPTED_REASONING_RE =
+  /invalid_encrypted_content|invalid[ _]encrypted[ _](?:summary|content|reasoning)|encrypted[ _]content.{0,80}could not be (?:verified|decrypted)|could not (?:decrypt|verify).{0,40}encrypted[ _]content|encrypted[ _]reasoning.{0,80}created[ _]for[ _]a[ _]different[ _](?:account|provider|organization)|could not (?:decode|decrypt).{0,20}compaction[ _]blob|requested[ _]item.{0,80}created[ _]under[ _]a[ _]different[ _](?:azure|\*\*\*)[ _]openai[ _]resource/iu;
+
+export function isForeignEncryptedReasoningRejection(error: unknown): boolean {
+  const unwrapped = unwrapRetryError(error);
+  if (getStatusCode(unwrapped) !== 400) return false;
+  const textParts = [errorMessage(unwrapped)];
+  const body =
+    unwrapped && typeof unwrapped === "object" && "responseBody" in unwrapped
+      ? (unwrapped as { responseBody?: unknown }).responseBody
+      : undefined;
+  if (typeof body === "string" && body) textParts.push(body);
+  return FOREIGN_ENCRYPTED_REASONING_RE.test(textParts.join(" "));
+}
+
 export function repairReasoningHistoryAfterSignatureRejection(
   projectedMessages: ModelInputMessage[],
   error: unknown,
+  providerKind: string = "anthropic",
 ): ModelInputMessage[] | undefined {
-  if (!isThinkingSignatureRejection(error)) return undefined;
-
-  // 调用方传入的已经是逻辑请求入口完成结构归一化后的副本。这里仅执行签名拒绝清理，
-  // 不能再次运行结构 passes，否则会删除刚补出的 assistant 占位并改变轮次边界。
-  const repaired = removeRejectedReasoning(projectedMessages);
+  if (providerKind === "anthropic") {
+    if (!isThinkingSignatureRejection(error)) return undefined;
+    // 调用方传入的已经是逻辑请求入口完成结构归一化后的副本。这里仅执行签名拒绝清理，
+    // 不能再次运行结构 passes，否则会删除刚补出的 assistant 占位并改变轮次边界。
+    const repaired = removeRejectedReasoning(projectedMessages, isSignedOrRedactedReasoning);
+    return repaired === projectedMessages ? undefined : repaired;
+  }
+  if (!isForeignEncryptedReasoningRejection(error)) return undefined;
+  // 原因：OpenAI Responses 跨账号/Key 切换时旧轮次的 reasoning.encrypted_content 无法由新账号解密。
+  // 修复依据：仅剥离本次请求副本中的 openai/azure 加密推理与 itemId 块并重试一次，绝不改写持久化历史。
+  const repaired = removeRejectedReasoning(projectedMessages, isOpenAiEncryptedOrItemReasoning);
   return repaired === projectedMessages ? undefined : repaired;
 }
 
@@ -278,6 +303,24 @@ function mergeUserContent(
 
 function contentAsBlocks(content: ModelMessageContent): ModelMessageContentBlock[] {
   return typeof content === "string" ? [{ type: "text", text: content }] : [...content];
+}
+
+function isOpenAiEncryptedOrItemReasoning(block: ModelReasoningContentBlock): boolean {
+  if (!block.providerOptions || typeof block.providerOptions !== "object") return false;
+  const root = block.providerOptions as Record<string, unknown>;
+  for (const vendor of ["openai", "azure"] as const) {
+    const entry = root[vendor];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    if (
+      (typeof rec.reasoningEncryptedContent === "string" && rec.reasoningEncryptedContent.length > 0) ||
+      (typeof rec.encryptedContent === "string" && rec.encryptedContent.length > 0) ||
+      (typeof rec.itemId === "string" && rec.itemId.length > 0)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isSignedOrRedactedReasoning(block: ModelReasoningContentBlock): boolean {

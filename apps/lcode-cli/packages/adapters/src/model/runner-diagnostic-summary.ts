@@ -13,6 +13,7 @@ export interface StreamDiagnostics {
   rawFinishReason?: unknown;
   reasoningDeltaChars: number;
   textDeltaChars: number;
+  nonWhitespaceTextChars: number;
   toolCallCount: number;
   usage?: ModelUsage;
   rawUsage?: unknown;
@@ -24,6 +25,7 @@ export function createStreamDiagnostics(): StreamDiagnostics {
     errorChunkCount: 0,
     reasoningDeltaChars: 0,
     textDeltaChars: 0,
+    nonWhitespaceTextChars: 0,
     toolCallCount: 0,
   };
 }
@@ -35,7 +37,9 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
   diagnostics.chunkCounts[chunkType] = (diagnostics.chunkCounts[chunkType] ?? 0) + 1;
 
   if (chunkType === "text-delta") {
-    diagnostics.textDeltaChars += stringProperty(record, "text")?.length ?? 0;
+    const text = stringProperty(record, "text") ?? "";
+    diagnostics.textDeltaChars += text.length;
+    diagnostics.nonWhitespaceTextChars += text.trim().length;
     return;
   }
   if (chunkType === "reasoning-delta") {

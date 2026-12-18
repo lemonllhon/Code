@@ -20,6 +20,10 @@ const SCALAR_FIELDS = [
   "maxProperties",
 ] as const;
 const TYPES = new Set(["object", "array", "string", "number", "integer", "boolean"]);
+const normalizeGeminiSchemaType = (item: unknown): unknown =>
+  typeof item === "string" && (TYPES.has(item.toLowerCase()) || item.toLowerCase() === "null")
+    ? item.toLowerCase()
+    : item;
 
 /** Google Code Assist 接受 OpenAPI 子集；原 JSON Schema 仍由工具执行入口校验。 */
 export function googleToolSchema(root: Json): Json {
@@ -59,7 +63,7 @@ export function googleToolSchema(root: Json): Json {
       if (!Array.isArray(schema[key])) continue;
       const branches = list(schema[key]).map(record);
       const nonNull = branches
-        .filter((branch) => branch.type !== "null")
+        .filter((branch) => normalizeGeminiSchemaType(branch.type) !== "null")
         .map((branch) => walk(branch, depth + 1, refs));
       const merged = mergeToolSchemaAlternatives(nonNull);
       // 真正的联合必须保留全部动作；nullable 只剥离 null，不能取第一个有效分支。
@@ -73,13 +77,15 @@ export function googleToolSchema(root: Json): Json {
         : { type: "string" };
       if (schema.description !== undefined && out.description === undefined)
         out.description = schema.description;
-      if (branches.some((branch) => branch.type === "null")) out.nullable = true;
+      if (branches.some((branch) => normalizeGeminiSchemaType(branch.type) === "null"))
+        out.nullable = true;
       out.type ??= "string";
       return out;
     }
     const out: Json = {};
     for (const key of SCALAR_FIELDS) if (schema[key] !== undefined) out[key] = schema[key];
-    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const rawTypes = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const types = rawTypes.map(normalizeGeminiSchemaType);
     if (types.filter((type) => typeof type === "string" && TYPES.has(type)).length > 1)
       throw new ToolSchemaCompatibilityError("Google cannot represent this mixed type union");
     const type = types.find((item) => typeof item === "string" && TYPES.has(item));

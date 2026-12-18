@@ -115,8 +115,14 @@ export async function handleGenerateFailure(
     !reasoningFailure &&
     !fallbackTokens &&
     !retryState.signatureRepairAttempted &&
-    attemptState.resolved.providerKind === "anthropic"
-      ? repairReasoningHistoryAfterSignatureRejection(retryState.requestMessages, error)
+    ["anthropic", "openai", "openai-compatible", "gateway"].includes(
+      attemptState.resolved.providerKind,
+    )
+      ? repairReasoningHistoryAfterSignatureRejection(
+          retryState.requestMessages,
+          error,
+          attemptState.resolved.providerKind,
+        )
       : undefined;
   const retryWithRepairedHistory = repairedMessages !== undefined;
   if (repairedMessages) {

@@ -17,8 +17,12 @@ const RETRY_SAFE_PRELUDE_STREAM_EVENT_TYPES = new Set<ModelStreamEvent["type"]>(
 export function isRetrySafePreludeStreamEvent(event: ModelStreamEvent): boolean {
   // SDK 把纯签名转成空 reasoning_delta；将其视为已输出会停止 adapter retry，
   // 而 core 无文本、无完整工具调用时也无法恢复。空 delta 随前奏暂存，成功时保留签名原序释放。
-  if (event.type === "reasoning_delta" || event.type === "text_delta") {
+  // 原因：部分模型先输出纯空白 text_delta（如换行）即中断或空停；纯空白正文不锁定重试边界，待真实正文或工具事件到达后再按原序释放。
+  if (event.type === "reasoning_delta") {
     return event.text.length === 0;
+  }
+  if (event.type === "text_delta") {
+    return event.text.trim().length === 0;
   }
   return RETRY_SAFE_PRELUDE_STREAM_EVENT_TYPES.has(event.type);
 }

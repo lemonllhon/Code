@@ -9,7 +9,7 @@ import {
 import { AiSdkModelAdapterError } from "./errors.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import type { AiSdkGenerateTextResult, ResolvedAiSdkModel } from "./runner-runtime.js";
-import { isZeroOutputModelCompletion } from "./runner-diagnostics.js";
+import { isReasoningOnlyStopCompletion, isZeroOutputModelCompletion } from "./runner-diagnostics.js";
 
 export function normalizeGenerateTextCompletion(
   result: AiSdkGenerateTextResult,
@@ -21,6 +21,9 @@ export function normalizeGenerateTextCompletion(
   const toolCalls = normalizeToolCalls(result, logger);
   const reasoning = normalizeReasoning(result.reasoning);
   const text = structured ? serializeStructuredOutput(result) : result.text;
+  const reasoningLength = reasoning?.reduce((total, block) => total + block.text.length, 0) ?? 0;
+  const rawFinishReason = (result.providerMetadata as Record<string, unknown> | undefined)
+    ?.rawFinishReason;
   return {
     usage,
     toolCalls,
@@ -28,13 +31,21 @@ export function normalizeGenerateTextCompletion(
     toolResults: normalizeToolResults(result, toolCalls),
     sources: normalizeSources(result),
     text,
-    zeroOutput: isZeroOutputModelCompletion({
-      finishReason: result.finishReason,
-      reasoningLength: reasoning?.reduce((total, block) => total + block.text.length, 0) ?? 0,
-      textLength: text.length,
-      toolCallCount: toolCalls?.length ?? 0,
-      usage,
-    }),
+    zeroOutput:
+      isZeroOutputModelCompletion({
+        finishReason: result.finishReason,
+        reasoningLength,
+        textLength: text.length,
+        toolCallCount: toolCalls?.length ?? 0,
+        usage,
+      }) ||
+      isReasoningOnlyStopCompletion({
+        finishReason: result.finishReason,
+        rawFinishReason,
+        reasoningLength,
+        nonWhitespaceTextLength: text.trim().length,
+        toolCallCount: toolCalls?.length ?? 0,
+      }),
   };
 }
 

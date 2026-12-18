@@ -6,6 +6,7 @@ import type {
   ModelOptionValues,
 } from "@lcode/model-option-map";
 import { getCurrentModelInvocationContext, type OutputTokenProbeAttempt } from "@lcode/contracts";
+import { applyProviderRequestCompat } from "./provider-request-compat.js";
 
 type ProviderFetch = typeof globalThis.fetch;
 
@@ -30,13 +31,21 @@ export function createModelRequestBodyFetch(input: {
   readonly optionMap?: { maps: CompiledModelOptionMaps; values: ModelOptionValues };
   readonly explicitResponsesMessageType: boolean;
   readonly preserveAnthropicToolChoiceNone?: boolean;
+  readonly providerId?: string;
+  readonly providerKind?: string;
   readonly outputTokenFields?: readonly NonNullable<OutputTokenProbeAttempt["field"]>[];
 }): ProviderFetch {
   return async (request, init) => {
     const invocation = getCurrentModelInvocationContext();
     const probe = invocation?.outputTokenProbe;
-    const bodyText = await readRequestBody(request, init);
-    if (bodyText === undefined) {
+    const requiresJsonBody = Boolean(
+      probe ||
+        input.optionMap ||
+        input.explicitResponsesMessageType ||
+        input.preserveAnthropicToolChoiceNone,
+    );
+    const bodyText = await readRequestBody(request, init, requiresJsonBody);
+    if (bodyText === undefined || (!requiresJsonBody && !bodyText.trim().startsWith("{"))) {
       if (probe) throw new Error("Output token probe requires a mapped request body");
       return input.fetch(request, init);
     }
@@ -48,13 +57,24 @@ export function createModelRequestBodyFetch(input: {
     const withResponsesTypes = input.explicitResponsesMessageType
       ? addResponsesMessageTypes(mapped)
       : mapped;
-    const outgoing: JsonObject =
+    const withAnthropicChoice: JsonObject =
       input.preserveAnthropicToolChoiceNone &&
       anthropicToolChoiceNoneStorage.getStore() === true &&
       Array.isArray(withResponsesTypes.tools) &&
       withResponsesTypes.tools.length > 0
         ? { ...withResponsesTypes, tool_choice: { type: "none" } }
         : withResponsesTypes;
+    const requestUrl =
+      typeof request === "string"
+        ? request
+        : request instanceof URL
+          ? request.toString()
+          : request.url;
+    const outgoing = applyProviderRequestCompat(withAnthropicChoice, {
+      providerId: input.providerId,
+      providerKind: input.providerKind,
+      url: requestUrl,
+    });
     if (probe) {
       const fields = input.outputTokenFields?.filter((key) => Object.hasOwn(outgoing, key));
       const field = fields?.[0];
@@ -94,11 +114,13 @@ function isImplicitResponsesMessage(item: JsonValue): item is JsonObject {
 async function readRequestBody(
   request: RequestInfo | URL,
   init: RequestInit | undefined,
+  strictJson: boolean,
 ): Promise<string | undefined> {
   if (typeof init?.body === "string") return init.body;
   // Option Map 是 reasoning/max-output 的唯一请求字段权威。若 SDK 改成非文本 Body 却静默
-  // 跳过 Patch，请求仍会发出但丢失两个 Option；因此有 Body 时必须 fail-closed。
+  // 跳过 Patch，请求仍会发出但丢失两个 Option；因此有 Body 且启用映射时必须 fail-closed。
   if (init?.body !== undefined && init.body !== null) {
+    if (!strictJson) return undefined;
     throw new Error("Model request body processing requires a JSON text request body.");
   }
   if (request instanceof Request) return request.clone().text();

@@ -1,12 +1,15 @@
 import type { Logger, ModelStreamEvent, ModelToolCall } from "@lcode/contracts";
 import { normalizeModelToolInput } from "./tool-input-normalization.js";
 import { normalizeModelToolName } from "./tool-call-validation.js";
+import { StreamingToolArgsBlankLoopGuard } from "./streaming-tool-loop-guard.js";
 
 interface StreamingToolCallAssemblerOptions {
   logger?: Logger;
+  blankLoopLimit?: number;
 }
 
 export class StreamingToolCallAssembler {
+  private readonly blankLoopGuard: StreamingToolArgsBlankLoopGuard;
   private readonly completedStreamingInputIds = new Set<string>();
   private readonly logger?: Logger;
   private readonly normalizedToolCalls = new Map<string, ModelToolCall>();
@@ -15,6 +18,7 @@ export class StreamingToolCallAssembler {
 
   constructor(options: StreamingToolCallAssemblerOptions = {}) {
     this.logger = options.logger;
+    this.blankLoopGuard = new StreamingToolArgsBlankLoopGuard(options.blankLoopLimit);
   }
 
   snapshotNormalizedToolCalls(): ModelToolCall[] {
@@ -26,7 +30,9 @@ export class StreamingToolCallAssembler {
       case "tool_input_start":
         return this.handleToolInputStart(event);
       case "tool_input_delta":
-        return this.normalizedToolCalls.has(event.id) ? [] : [event];
+        if (this.normalizedToolCalls.has(event.id)) return [];
+        this.blankLoopGuard.feed(event.id, event.delta, true);
+        return [event];
       case "tool_input_end":
         return this.handleToolInputEnd(event);
       case "tool_call":
@@ -39,6 +45,7 @@ export class StreamingToolCallAssembler {
   }
 
   flush(): ModelStreamEvent[] {
+    this.blankLoopGuard.clear();
     this.completedStreamingInputIds.clear();
     this.providerExecutedById.clear();
     this.streamingInputIds.clear();
@@ -71,6 +78,7 @@ export class StreamingToolCallAssembler {
     if (this.normalizedToolCalls.has(event.id)) {
       return [];
     }
+    this.blankLoopGuard.delete(event.id);
     this.completedStreamingInputIds.add(event.id);
     return [event];
   }
@@ -108,6 +116,7 @@ export class StreamingToolCallAssembler {
       // 这里只补回原有元数据，不改变工具提交、重试或执行语义。
       providerExecuted,
     };
+    this.blankLoopGuard.delete(toolCall.id);
     this.completedStreamingInputIds.delete(toolCall.id);
     this.providerExecutedById.delete(toolCall.id);
     this.streamingInputIds.delete(toolCall.id);

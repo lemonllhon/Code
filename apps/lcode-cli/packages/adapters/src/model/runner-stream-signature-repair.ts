@@ -6,18 +6,29 @@ import type { StreamAttemptState, StreamRunnerInput } from "./runner-stream-stat
 type AttemptState = Pick<StreamAttemptState, "attempt" | "statusContext" | "resolved">;
 type RetryState = Pick<ModelRunnerRetryState, "requestMessages" | "signatureRepairAttempted">;
 
+const REPAIRABLE_REASONING_PROVIDERS = new Set([
+  "anthropic",
+  "openai",
+  "openai-compatible",
+  "gateway",
+]);
+
 export function repairStreamThinkingSignature(
   input: Pick<StreamRunnerInput, "logger" | "retry">,
   retryState: RetryState,
   state: AttemptState,
   error: unknown,
 ): boolean {
-  if (retryState.signatureRepairAttempted || state.resolved.providerKind !== "anthropic") {
+  if (
+    retryState.signatureRepairAttempted ||
+    !REPAIRABLE_REASONING_PROVIDERS.has(state.resolved.providerKind)
+  ) {
     return false;
   }
   const repairedMessages = repairReasoningHistoryAfterSignatureRejection(
     retryState.requestMessages,
     error,
+    state.resolved.providerKind,
   );
   if (!repairedMessages) return false;
 
