@@ -235,7 +235,17 @@ function shouldIncludePluginFile(
   allowedTopLevelPaths: ReadonlySet<string>,
 ): boolean {
   const segments = relativePath.split("/");
-  if (segments.includes(".DS_Store") || segments.some((segment) => segment.endsWith(".pyc"))) {
+  if (
+    segments.some((segment) => {
+      const lower = segment.toLowerCase();
+      return (
+        lower === ".ds_store" ||
+        lower === "desktop.ini" ||
+        lower === "thumbs.db" ||
+        lower.endsWith(".pyc")
+      );
+    })
+  ) {
     return false;
   }
   const [topLevel] = relativePath.split("/");

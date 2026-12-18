@@ -11,7 +11,9 @@ import {
 export {
   MAX_SKILL_SCAN_DEPTH,
   SKILL_FILE_NAME,
+  SKILL_IGNORED_OS_METADATA_FILES,
   SKILL_SCAN_EXCLUDED_DIRECTORY_NAMES,
+  isIgnoredOsMetadataEntry,
   shouldWalkSkillDirectoryEntry,
 } from "@lcode/shared";
 

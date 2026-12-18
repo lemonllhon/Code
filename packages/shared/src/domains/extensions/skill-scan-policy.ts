@@ -12,6 +12,22 @@
 export const SKILL_FILE_NAME = "SKILL.md";
 
 /**
+ * 操作系统文件管理器自动生成的元数据文件（大小写不敏感匹配）：
+ * macOS `.DS_Store`、Windows `desktop.ini` 与 `Thumbs.db` 均不属于技能源码，
+ * 发现、打包、体积计算与安全扫描一律忽略（magpie aee33d4ea / #1072）。
+ */
+export const SKILL_IGNORED_OS_METADATA_FILES: ReadonlySet<string> = new Set([
+  ".ds_store",
+  "desktop.ini",
+  "thumbs.db",
+]);
+
+/** 判断文件名是否为应忽略的操作系统文件管理器元数据文件（大小写不敏感）。 */
+export function isIgnoredOsMetadataEntry(entryName: string): boolean {
+  return SKILL_IGNORED_OS_METADATA_FILES.has(entryName.toLowerCase());
+}
+
+/**
  * 递归扫描技能目录时直接跳过的子目录名。
  *
  * 只跳过 `.` 开头目录是不够的：
@@ -54,7 +70,7 @@ const SKILL_DISCOVERY_DOT_DIR_ALLOWLIST = new Set([".system"]);
 
 /** 判断递归扫描是否应进入某个子目录项。 */
 export function shouldWalkSkillDirectoryEntry(entryName: string): boolean {
-  if (SKILL_SCAN_EXCLUDED_DIRECTORY_NAMES.has(entryName)) {
+  if (isIgnoredOsMetadataEntry(entryName) || SKILL_SCAN_EXCLUDED_DIRECTORY_NAMES.has(entryName)) {
     return false;
   }
   if (!entryName.startsWith(".")) {

@@ -1591,4 +1591,45 @@ mod tests {
         assert_eq!(cache.stats_snapshot().tree_misses, 1);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn same_mtime_size_growth_invalidates_file_and_outline_cache() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_ntfs_append_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("append.ts");
+        fs::write(&file, b"export const a = 1;\n").unwrap();
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let first = cache.read_file_bytes(&file).unwrap();
+        assert_eq!(&*first, b"export const a = 1;\n");
+        let (key, mtime_before, size_before) = cache.file_stamp(&file).unwrap();
+        cache.put_outline(
+            key.clone(),
+            mtime_before,
+            size_before,
+            CachedOutlineSnapshot {
+                language: "typescript".to_string(),
+                total_lines: 1,
+                symbols: Arc::from(Vec::new()),
+            },
+        );
+
+        // Append extra bytes and pin mtime back to the exact original timestamp to simulate Windows NTFS append mtime freeze.
+        let orig_modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let updated_bytes = b"export const a = 1;\nexport const b = 2;\n";
+        fs::write(&file, updated_bytes).unwrap();
+        let handle = fs::OpenOptions::new().write(true).open(&file).unwrap();
+        handle.set_modified(orig_modified).unwrap();
+        drop(handle);
+
+        let (_key2, mtime_after, size_after) = cache.file_stamp(&file).unwrap();
+        assert_eq!(mtime_after, mtime_before);
+        assert_ne!(size_after, size_before);
+        assert!(cache.get_outline(&key, mtime_after, size_after).is_none());
+        let reread = cache.read_file_bytes(&file).unwrap();
+        assert_eq!(&*reread, updated_bytes);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

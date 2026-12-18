@@ -1,4 +1,4 @@
-import { link, mkdir, writeFile, rename, rm, readdir, stat } from "node:fs/promises";
+import { link, mkdir, readFile, writeFile, rename, rm, readdir, stat } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { acquireFileLock } from "@lcode/shared/node";
@@ -18,8 +18,12 @@ interface AtomicWriteTextOptions {
   tempFileStaleMs?: number;
   useFileLock?: boolean;
   createOnly?: boolean;
+  /** 若目标文件内容与待写入内容完全一致则跳过落盘与替换，且不触发 onCommitted。 */
+  skipIfUnchanged?: boolean;
   beforeRename?: () => void | Promise<void>;
   runRename?: (renameFile: () => Promise<void>) => Promise<void>;
+  /** 仅在 rename/link 真实提交目标文件后触发；写入失败或内容未变跳过时绝不触发，避免 watcher 自唤醒死循环（magpie #10459）。 */
+  onCommitted?: () => void | Promise<void>;
 }
 
 function getErrorCode(error: unknown): string | undefined {
@@ -109,6 +113,18 @@ export async function atomicWriteText(
   content: string,
   options?: AtomicWriteTextOptions,
 ): Promise<void> {
+  await atomicWriteTextIfChanged(filePath, content, options);
+}
+
+/**
+ * 执行原子写入并返回是否真正提交了变更（`false` 表示 `skipIfUnchanged` 命中且未改盘）。
+ * 失败或未变更时均不会调用 `onCommitted`，避免失败写入误发变更通知。
+ */
+export async function atomicWriteTextIfChanged(
+  filePath: string,
+  content: string,
+  options?: AtomicWriteTextOptions,
+): Promise<boolean> {
   const dir = dirname(filePath);
   const tempFile = join(
     dir,
@@ -129,6 +145,12 @@ export async function atomicWriteText(
           options?.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS,
         );
   try {
+    if (options?.skipIfUnchanged && !options.createOnly) {
+      const existing = await readFile(filePath, "utf-8").catch(() => undefined);
+      if (existing === content) {
+        return false;
+      }
+    }
     // 旧版本或崩溃后的失败 rename 会留下 config.json.*.tmp。
     // 只清理同一目标文件且超过阈值的临时文件，避免误删另一个进程刚创建的 active temp。
     await cleanupStaleTempFilesForTarget(
@@ -146,7 +168,8 @@ export async function atomicWriteText(
     if (options?.createOnly) {
       await link(tempFile, filePath);
       await rm(tempFile, { force: true });
-      return;
+      await options.onCommitted?.();
+      return true;
     }
     const renameFile = () => renameWithRetry(tempFile, filePath, options?.renameRetryDelaysMs);
     if (options?.runRename) {
@@ -154,6 +177,8 @@ export async function atomicWriteText(
     } else {
       await renameFile();
     }
+    await options?.onCommitted?.();
+    return true;
   } catch (error) {
     await rm(tempFile, { force: true }).catch(() => {
       // best-effort cleanup

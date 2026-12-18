@@ -3,6 +3,7 @@ import { isAbsolute, join, relative } from "node:path";
 import {
   MAX_SKILL_SCAN_DEPTH,
   createExtensionSecurityScanner,
+  isIgnoredOsMetadataEntry,
   shouldWalkSkillDirectoryEntry,
   type ExtensionSecurityReport,
   type ExtensionSecurityScanMode,
@@ -54,6 +55,7 @@ async function collectFiles(
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (files.length >= maxFiles) break;
+      if (isIgnoredOsMetadataEntry(entry.name)) continue;
       const fullPath = join(current.dir, entry.name);
       let st;
       try {

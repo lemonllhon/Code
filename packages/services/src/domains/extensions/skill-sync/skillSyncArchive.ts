@@ -3,6 +3,7 @@ import { dirname, join, posix, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { createGunzip, gzip } from "node:zlib";
+import { isIgnoredOsMetadataEntry } from "@lcode/shared";
 import { normalizeSkillSyncRelativePath, resolveSkillSyncPathWithin } from "./skillSyncPath.js";
 import { createSkillSyncSizeLimitError } from "./skillSyncErrors.js";
 
@@ -223,6 +224,7 @@ async function appendTarEntry(
       left.name.localeCompare(right.name),
     );
     for (const child of children) {
+      if (isIgnoredOsMetadataEntry(child.name)) continue;
       await appendTarEntry(
         parts,
         join(effectivePath, child.name),

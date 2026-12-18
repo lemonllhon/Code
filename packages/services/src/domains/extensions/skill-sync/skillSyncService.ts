@@ -18,6 +18,7 @@ import { normalizeSkillSyncRelativePath, resolveSkillSyncPathWithin } from "./sk
 import { createSkillSyncSizeLimitError } from "./skillSyncErrors.js";
 import {
   MAX_SKILL_SCAN_DEPTH,
+  isIgnoredOsMetadataEntry,
   shouldWalkSkillDirectoryEntry,
   walkSkillMarkdownPaths,
 } from "#src/domains/extensions/skills/skillDiscoveryWalk.js";
@@ -338,20 +339,17 @@ async function computeRecursiveSize(
   return await computeDirectorySize(path, visitedDirectories);
 }
 
-async function computeDirectorySize(
-  path: string,
-  visitedDirectories: Set<string>,
-): Promise<number> {
+async function computeDirectorySize(path: string, visited: Set<string>): Promise<number> {
   const canonicalPath = await realpath(path).catch(() => path);
-  if (visitedDirectories.has(canonicalPath)) {
-    return 0;
-  }
-  visitedDirectories.add(canonicalPath);
+  if (visited.has(canonicalPath)) return 0;
+  visited.add(canonicalPath);
   const children = await readdir(path, { withFileTypes: true });
-  const childSizes = await Promise.all(
-    children.map((child) => computeRecursiveSize(join(path, child.name), visitedDirectories)),
+  const sizes = await Promise.all(
+    children.map((c) =>
+      isIgnoredOsMetadataEntry(c.name) ? 0 : computeRecursiveSize(join(path, c.name), visited),
+    ),
   );
-  return childSizes.reduce((total, size) => total + size, 0);
+  return sizes.reduce((total, size) => total + size, 0);
 }
 
 async function collectSkillDirectoryPathByName(root: string): Promise<Map<string, string>> {

@@ -44,6 +44,23 @@ export function buildMarketplaceGitEnv(
   return applyNetworkEgressEnv(env, { sourceEnv });
 }
 
+export function normalizeGitSparsePath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/^\/+|\/+$/gu, "");
+  if (!normalized) return undefined;
+  const segments = normalized.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
+    return undefined;
+  }
+  return segments.join("/");
+}
+
+export function isPartialCloneUnsupportedError(error: unknown): boolean {
+  const output = getErrorOutput(error);
+  return /filtering not recognized|does not support .*--filter|uploadpack\.allowfilter|filter.*not supported|invalid filter-spec|protocol version 0/iu.test(
+    output,
+  );
+}
+
 export async function resolveGitPluginSource(input: {
   path?: string;
   ref?: string;
@@ -51,7 +68,8 @@ export async function resolveGitPluginSource(input: {
   sha?: string;
   url: string;
 }): Promise<ResolvedPluginSourceRoot> {
-  const dir = await clonePluginSource(input.url, input.ref, input.sha, input.signal);
+  const sparsePath = input.path ? normalizeGitSparsePath(input.path) : undefined;
+  const dir = await clonePluginSource(input.url, input.ref, input.sha, input.signal, sparsePath);
   const cleanup = async (): Promise<void> => {
     await rm(dir, { force: true, recursive: true });
   };
@@ -93,14 +111,33 @@ export async function clonePluginSource(
   ref: string | undefined,
   sha?: string,
   signal?: AbortSignal,
+  sparseSubpath?: string,
 ): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "lcode-plugin-src-"));
-  const args = ["clone"];
-  if (!sha) args.push("--depth", "1");
-  if (ref) args.push("--branch", ref);
-  args.push(url, dir);
+  const buildArgs = (usePartialSparse: boolean): string[] => {
+    const next = ["clone"];
+    if (!sha) next.push("--depth", "1");
+    if (ref) next.push("--branch", ref);
+    if (usePartialSparse) next.push("--filter=blob:none", "--sparse");
+    next.push(url, dir);
+    return next;
+  };
+  const trySparse = Boolean(sparseSubpath && !sha);
   try {
-    await execGitCloneWithRetry(args, dir, signal);
+    if (trySparse && sparseSubpath) {
+      try {
+        await execGitCloneWithRetry(buildArgs(true), dir, signal);
+        await execGitCommand(["-C", dir, "sparse-checkout", "set", "--", sparseSubpath], signal);
+        return dir;
+      } catch (sparseError) {
+        if (!isPartialCloneUnsupportedError(sparseError)) throw sparseError;
+        // 原因：部分私有 Git 服务器（协议 v0 / 关闭 uploadpack.allowFilter）拒绝 --filter=blob:none。
+        // 修复依据：遇到远端不支持 partial clone 时清理半成品目录并回退标准浅克隆，保证大仓优化不阻断旧服务。
+        await rm(dir, { force: true, recursive: true });
+        await mkdir(dir, { recursive: true });
+      }
+    }
+    await execGitCloneWithRetry(buildArgs(false), dir, signal);
     if (sha) await execGitCommand(["-C", dir, "checkout", sha], signal);
     return dir;
   } catch (error) {
@@ -145,14 +182,27 @@ export async function cloneMarketplaceSource(
   signal?: AbortSignal,
 ): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "lcode-marketplace-src-"));
-  const args = ["clone", "--depth", "1"];
-  if (ref) args.push("--branch", ref);
-  if (sparsePaths?.length) args.push("--filter=blob:none", "--sparse");
-  args.push(url, dir);
-  try {
-    await execGitCloneWithRetry(args, dir, signal);
+  const buildArgs = (usePartialFilter: boolean): string[] => {
+    const next = ["clone", "--depth", "1"];
+    if (ref) next.push("--branch", ref);
     if (sparsePaths?.length) {
-      await execGitCommand(["-C", dir, "sparse-checkout", "set", ...sparsePaths], signal);
+      if (usePartialFilter) next.push("--filter=blob:none");
+      next.push("--sparse");
+    }
+    next.push(url, dir);
+    return next;
+  };
+  try {
+    try {
+      await execGitCloneWithRetry(buildArgs(true), dir, signal);
+    } catch (error) {
+      if (!sparsePaths?.length || !isPartialCloneUnsupportedError(error)) throw error;
+      await rm(dir, { force: true, recursive: true });
+      await mkdir(dir, { recursive: true });
+      await execGitCloneWithRetry(buildArgs(false), dir, signal);
+    }
+    if (sparsePaths?.length) {
+      await execGitCommand(["-C", dir, "sparse-checkout", "set", "--", ...sparsePaths], signal);
     }
     return dir;
   } catch (error) {
