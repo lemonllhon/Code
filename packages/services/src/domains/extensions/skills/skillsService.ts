@@ -19,6 +19,7 @@ import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readSkillMetadata } from "./skillMetadata.js";
 import { resolveSkillWatchTargets } from "./skillWatchPaths.js";
+import { scanExtensionDirectory } from "#src/domains/extensions/security/extensionSecurityScanner.js";
 import {
   collectWorkspaceCliConfigPaths,
   discoverEnabledPluginsForWorkspace,
@@ -678,6 +679,9 @@ async function discoverSkills(params: {
 
       const body = parsed.body.trim();
       const metadata = await readSkillMetadata(skillPath);
+      const securityReport = await scanExtensionDirectory(dirname(canonicalSkillPath), {
+        mode: "skill",
+      }).catch(() => undefined);
       skills.push({
         id: buildSkillId({
           provider: params.provider,
@@ -699,6 +703,7 @@ async function discoverSkills(params: {
         ...(root.pluginName ? { pluginName: root.pluginName } : {}),
         ...(root.pluginId ? { pluginId: root.pluginId } : {}),
         ...(metadata ? { metadata } : {}),
+        ...(securityReport && securityReport.findings.length > 0 ? { securityReport } : {}),
       });
     }
   }

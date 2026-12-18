@@ -18,11 +18,15 @@ import {
 } from "@/shared/lib/browserEnvironment.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import enUS from "@/shared/i18n/locales/en-US.js";
+import {
+  extensionSecurityEnUS,
+  extensionSecurityZhCN,
+} from "@/shared/i18n/locales/extensionSecurity.js";
 
 /** 语言 → 翻译消息映射 */
 const MESSAGES: Record<Locale, Record<string, string>> = {
-  "zh-CN": zhCN,
-  "en-US": enUS,
+  "zh-CN": { ...extensionSecurityZhCN, ...zhCN },
+  "en-US": { ...extensionSecurityEnUS, ...enUS },
 };
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */

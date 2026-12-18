@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ExtensionSecurityReport } from "./extension-security-scan-types.js";
 
 export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
 export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);
@@ -41,6 +42,8 @@ export interface SkillSummary {
   /** plugin scope 时为来源插件完整 ID（name@marketplace）；旧 payload 可缺省。 */
   pluginId?: string;
   metadata?: SkillMetadata;
+  /** Host 零网络静态安全扫描结果（只读派生，不落盘）。 */
+  securityReport?: ExtensionSecurityReport;
 }
 
 export interface SkillsCapability {

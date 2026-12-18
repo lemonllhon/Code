@@ -4,10 +4,26 @@
 // ILCodeAgentService，词表消费面从 UI 散点收拢到本文件一处。
 import { LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
+import { scanExtensionDirectory } from "#src/domains/extensions/security/extensionSecurityScanner.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { IPluginManagementService } from "./pluginManagement.js";
 
 const logger = createServiceLogger("plugin-management");
+
+async function enrichWithSecurityReport<T extends { installPath?: string; rootPath?: string }>(
+  items: readonly T[],
+): Promise<T[]> {
+  return Promise.all(
+    items.map(async (item) => {
+      const targetDir = item.installPath ?? item.rootPath;
+      if (!targetDir) return item;
+      const report = await scanExtensionDirectory(targetDir, { mode: "plugin" }).catch(
+        () => undefined,
+      );
+      return report && report.findings.length > 0 ? { ...item, securityReport: report } : item;
+    }),
+  );
+}
 
 interface PluginManagementServiceDependencies {
   lcodeAgentService: Pick<
@@ -39,12 +55,24 @@ export function createPluginManagementService(
 ): IPluginManagementService {
   const agent = dependencies.lcodeAgentService;
   return {
-    listPlugins: (params) => agent.listPlugins(params),
+    listPlugins: async (params) => {
+      const result = await agent.listPlugins(params);
+      return {
+        ...result,
+        plugins: await enrichWithSecurityReport(result.plugins),
+      };
+    },
     getPluginReferenceCatalog: (params) => agent.getPluginReferenceCatalog(params),
     resolveSuggestedPluginReference: (params) => agent.resolveSuggestedPluginReference(params),
     onDynamicPluginOperationProgress: (operationId) =>
       agent.onDynamicPluginOperationProgress(operationId),
-    getPluginsOverview: (params) => agent.getPluginsOverview(params),
+    getPluginsOverview: async (params) => {
+      const overview = await agent.getPluginsOverview(params);
+      return {
+        ...overview,
+        installedPlugins: await enrichWithSecurityReport(overview.installedPlugins),
+      };
+    },
     addPluginMarketplace: (params) => agent.addPluginMarketplace(params),
     removePluginMarketplace: (params) => agent.removePluginMarketplace(params),
     updatePluginMarketplace: (params) => agent.updatePluginMarketplace(params),

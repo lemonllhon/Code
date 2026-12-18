@@ -34,6 +34,7 @@ import {
   SkillPathDetailField,
   SkillsDiagnosticsBanner,
 } from "./SkillDetailFields.js";
+import { ExtensionSecurityBadge, ExtensionSecurityReportPanel } from "./ExtensionSecurityReport.js";
 import { useSkillsAutoRefresh } from "./hooks/useSkillsAutoRefresh.js";
 import { filterSkillsForProvider } from "@/features/settings/plugins-mcp/model/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js";
@@ -616,6 +617,7 @@ export function SkillsSection({
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="truncate text-ui-base font-medium text-foreground">{skill.name}</span>
+            <ExtensionSecurityBadge report={skill.securityReport} />
           </div>
           <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
             {resolveSkillDisplayDescription(skill, locale) ||
@@ -839,6 +841,20 @@ export function SkillsSection({
                 <DialogTitle className="truncate pr-8 text-ui-lg">{detailSkill.name}</DialogTitle>
               </DialogHeader>
               <div className="min-h-0 space-y-4 overflow-auto px-4 py-5">
+                {detailSkill.securityReport ? (
+                  <ExtensionSecurityReportPanel
+                    report={detailSkill.securityReport}
+                    showRecommendManual={
+                      detailSkill.securityReport.recommendedSkillMode === "manual" &&
+                      resolveSkillUsageMode({
+                        mode: detailSkill.mode,
+                        enable: detailSkill.enabled,
+                      }) === "auto"
+                    }
+                    recommendManualPending={modeChangePending}
+                    onSwitchToManual={() => void setMode(detailSkill.id, "manual")}
+                  />
+                ) : null}
                 <div className="grid gap-1.5">
                   <div className="text-ui-base font-medium text-foreground">
                     {intl.formatMessage({

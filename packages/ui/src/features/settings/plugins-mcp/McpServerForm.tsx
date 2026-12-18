@@ -13,6 +13,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { McpStdioFields } from "./McpStdioFields.js";
 import { McpServerPolicyFields } from "./McpServerPolicyFields.js";
 import { McpFormFieldLabel, McpScopeMenu } from "./McpFormPrimitives.js";
+import { McpFormSecurityPreview } from "./ExtensionSecurityReport.js";
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { SettingsFormTextarea } from "@/features/settings/shell/SettingsFormTextarea.js";
 import { SettingsFormActions } from "@/features/settings/shell/SettingsFormActions.js";
@@ -76,11 +77,8 @@ export function McpServerForm({
 
   useEffect(() => {
     formRef.current = form;
-  }, [form]);
-
-  useEffect(() => {
     jsonDraftRef.current = jsonDraft;
-  }, [jsonDraft]);
+  }, [form, jsonDraft]);
 
   useEffect(() => {
     const previousMode = previousEditorModeRef.current;
@@ -369,6 +367,7 @@ export function McpServerForm({
         </div>
       )}
 
+      {editorMode === "form" ? <McpFormSecurityPreview form={form} /> : null}
       <SettingsFormActions
         leadingAction={
           initial && onDelete ? (

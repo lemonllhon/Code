@@ -1,3 +1,5 @@
+import type { ExtensionSecurityReport } from "./extension-security-scan-types.js";
+
 export interface PluginMarketplaceSummary {
   id: string;
   name: string;
@@ -52,6 +54,8 @@ export interface InstalledPluginSummary {
   installedAt?: string;
   componentTypes?: PluginComponentType[];
   hookDetails?: PluginHookDetail[];
+  /** Host 零网络静态安全扫描结果（只读派生，不落盘）。 */
+  securityReport?: ExtensionSecurityReport;
 }
 
 export interface PluginsCapability {

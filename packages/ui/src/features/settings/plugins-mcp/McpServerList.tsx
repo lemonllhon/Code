@@ -1,10 +1,13 @@
+import { useMemo } from "react";
 import {
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_MCP_SERVER_ROW,
+  scanMcpServerConfig,
   testId,
   type McpServerStatus,
   type LCodeMcpServer,
 } from "@lcode/shared";
+import { ExtensionSecurityBadge } from "./ExtensionSecurityReport.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Switch } from "@/components/ui/switch.js";
@@ -95,6 +98,25 @@ function McpServerItem({
               : "settings.mcp.status.unknownReason",
   });
 
+  const mcpSecurityReport = useMemo(
+    () =>
+      scanMcpServerConfig({
+        command: server.config.command,
+        args: server.config.args,
+        env: server.config.env,
+        url: server.config.url,
+        headers: server.config.headers ?? server.config.http_headers,
+      }),
+    [
+      server.config.args,
+      server.config.command,
+      server.config.env,
+      server.config.headers,
+      server.config.http_headers,
+      server.config.url,
+    ],
+  );
+
   const description = server.config.url
     ? `${typeLabel} · ${server.config.url}`
     : server.config.command
@@ -122,6 +144,7 @@ function McpServerItem({
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-ui-base font-medium text-foreground">{server.name}</span>
           {!hideMetadata ? <ScopeBadge scope={server.scope} /> : null}
+          <ExtensionSecurityBadge report={mcpSecurityReport} />
           {!hideMetadata && typeof server.toolCount === "number" && (
             <SettingsStatusBadge tone="neutral">
               {intl.formatMessage(

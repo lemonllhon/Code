@@ -7,6 +7,7 @@ import { providerExecutionPolicySchema } from "../domains/providers/provider-exe
 import { legacySessionRecoveryPlanSchema } from "../domains/session/legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
 import { isPluginIconDataUrl } from "../domains/extensions/plugin-icon.js";
+import { extensionSecurityReportSchema } from "../domains/extensions/extension-security-scan-types.js";
 import { isProjectCombinationId } from "../domains/workspace-git/localProjects.js";
 import {
   COMPOSER_PREDICTION_QUERY_SOURCE,
@@ -18,19 +19,7 @@ import {
   databaseMigrationFactsSchema,
 } from "../domains/settings/database-startup.js";
 /* oxlint-disable max-lines -- LCode Protocol schema 需要单文件导出，方便 app 与 agent 共享同一份协议契约。 */
-// ── 旧协议删除边界──────────────────────
-// 剩余 ~257 个导出：旧 LCode Protocol 方法契约、请求/响应/事件 schema、
-// session/workspace state snapshot 投影等（承重类型已迁 lcode-protocol-legacy-types.ts）。
-// 已连根删除的死词（词表+schema+两侧实现）：session/steer、session/rewind、
-// session/rewindCascade、session/previewFileRewind、session/applyFileRewind、
-// prompt/enhance 全簇（含 promptEnhanceResult 通知）、plugins/marketplace/list；
-// session/fork 客户端链已删（op+schema 留存 = v4 stable fork 钩子消费）；侧栏分叉走 V4 forkSession。
-// 消费者：services 旧栈（lcodeProtocolClient/lcodeAgent/lcodeAgentService/lcodeSession*）、
-// 即时权限切换复用 v4 switchCollaborationMode；确认事实由 v4/session-config 的 permissionGrant 严格校验。
-// CLI bootstrap 旧协议 server（lcode-protocol/server-operations、plugins、session-mapper 等）、
-// UI 旧投影（lcodeSessionProjection 等读路径）。
-// 上述旧协议 client/server 组删除时，本文件整体删除。
-// 注：外部零消费 schema 多为存活 schema 联合的内部依赖，随宿主文件一起处理，勿单删。
+// 旧协议承重类型已迁 lcode-protocol-legacy-types.ts；剩余导出供 services/CLI bootstrap/UI 共享。
 import { bashOutputDisplaySchema } from "../domains/session/bash-output-display.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
 export * from "../domains/session/background-bash-output.js";
@@ -2816,6 +2805,7 @@ export const lcodePluginInfoSchema = z
     rootSource: lcodePluginScopeSchema.optional(),
     enabledSource: lcodePluginScopeSchema.optional(),
     optionSources: z.record(z.string(), lcodePluginScopeSchema).optional(),
+    securityReport: extensionSecurityReportSchema.optional(),
   })
   .strict();
 export type LCodePluginInfo = z.infer<typeof lcodePluginInfoSchema>;
@@ -3361,6 +3351,7 @@ export const lcodeInstalledPluginSummarySchema = z
     updateStatus: z.enum(["none", "update-available", "version-changed"]).optional(),
     latestVersion: z.string().optional(),
     listing: lcodePluginStoreListingSchema.optional(),
+    securityReport: extensionSecurityReportSchema.optional(),
   })
   .strict();
 export type LCodeInstalledPluginSummary = z.infer<typeof lcodeInstalledPluginSummarySchema>;

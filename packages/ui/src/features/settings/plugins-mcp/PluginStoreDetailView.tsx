@@ -45,6 +45,7 @@ import {
 } from "./pluginManagedResourceGroups.js";
 import type { PluginComponentDisplayGroup } from "./PluginComponentGroups.js";
 import type { PluginDescribeEntry } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
+import { ExtensionSecurityReportPanel } from "./ExtensionSecurityReport.js";
 
 // 组件分区顺序与截图一致：MCP 服务器 → 技能 → 命令 → 子智能体 → Hooks。
 const SECTION_ORDER: LCodePluginComponentKind[] = ["mcp", "skill", "command", "agent", "hook"];
@@ -75,12 +76,8 @@ const EXAMPLE_PROMPT_DOCUMENT_ICON_URLS: Record<ExamplePromptDocumentIcon, strin
 };
 
 function resolveExamplePromptDocumentIcon(prompt: string): ExamplePromptDocumentIcon {
-  if (/\bpdf\b/iu.test(prompt)) {
-    return "pdf";
-  }
-  if (/\b(?:csv|xlsx|excel)\b/iu.test(prompt)) {
-    return "spreadsheets";
-  }
+  if (/\bpdf\b/iu.test(prompt)) return "pdf";
+  if (/\b(?:csv|xlsx|excel)\b/iu.test(prompt)) return "spreadsheets";
   return "documents";
 }
 
@@ -190,6 +187,9 @@ export function PluginStoreDetailView({
             {intl.formatMessage({ id: "settings.plugins.store.sourceMissing" })}
           </p>
         ) : null}
+        <ExtensionSecurityReportPanel
+          report={item.installedMeta?.securityReport ?? item.info?.securityReport}
+        />
       </div>
 
       {/* Hero 区：横幅图上垂直堆叠示例提示词胶囊；无图但有提示词 → 纯胶囊列表；两者皆无 → 不渲染。 */}
@@ -385,27 +385,24 @@ function InfoSection({
   const termsOfService = pickHttpsUrl(listing?.termsOfService);
 
   const rows: Array<{ key: string; label: string; value: ReactNode }> = [];
-  if (developer) {
+  if (developer)
     rows.push({
       key: "developer",
       label: intl.formatMessage({ id: "settings.plugins.store.info.developer" }),
       value: developer,
     });
-  }
-  if (categoryLabel) {
+  if (categoryLabel)
     rows.push({
       key: "category",
       label: intl.formatMessage({ id: "settings.plugins.store.info.category" }),
       value: categoryLabel,
     });
-  }
-  if (version) {
+  if (version)
     rows.push({
       key: "version",
       label: intl.formatMessage({ id: "settings.plugins.store.info.version" }),
       value: version,
     });
-  }
   const linkRows: Array<{ key: string; label: string; url: string }> = [];
   if (website) {
     linkRows.push({
