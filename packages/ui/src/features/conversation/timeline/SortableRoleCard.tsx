@@ -1,6 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import type { ModelSelectionView } from "@lcode/services";
 import type { AgentSummary, resolvePlanRoleRule } from "@lcode/shared";
+import { modelSpeedLabelId } from "@/features/composer/toolbar/modelSpeedOptions.js";
+import { thoughtLevelLabelId } from "@/features/composer/toolbar/thoughtLevelLabels.js";
+import { formatFriendlyProviderModelDisplay } from "@/features/settings/providers/model/registryProviderView.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -16,6 +20,7 @@ export interface SortableRoleCardProps {
   agent: AgentSummary & { expectedRule?: ReturnType<typeof resolvePlanRoleRule> };
   activeCount: number;
   locale: string;
+  modelSelectionView?: ModelSelectionView | null;
   canMention: boolean;
   /** 存在活跃置顶角色或只读不可交互时暂停拖拽，防止临时置顶位污染持久化摆放顺序。 */
   dragDisabled: boolean;
@@ -28,6 +33,7 @@ export function SortableRoleCard({
   agent,
   activeCount,
   locale,
+  modelSelectionView = null,
   canMention,
   dragDisabled,
   suppressClickRef,
@@ -46,17 +52,27 @@ export function SortableRoleCard({
   const hint = intl.formatMessage({
     id: dragDisabled ? "chat.statusPanel.roleDragPausedHint" : "chat.statusPanel.roleDragHint",
   });
+  const formatReasoning = (level: string | undefined) => {
+    if (!level) return undefined;
+    const labelId = thoughtLevelLabelId(level.trim().toLowerCase());
+    return labelId ? intl.formatMessage({ id: labelId }) : level;
+  };
+  const formatSpeed = (speed: string | undefined) => {
+    if (!speed) return undefined;
+    const labelId = modelSpeedLabelId(speed);
+    return labelId ? intl.formatMessage({ id: labelId }) : speed;
+  };
   const rule = agent.expectedRule;
   const expected =
     rule?.mode === "parent"
-      ? [intl.formatMessage({ id: "settings.plans.parent" }), rule.reasoningLevel]
+      ? [intl.formatMessage({ id: "settings.plans.parent" }), formatReasoning(rule.reasoningLevel)]
           .filter(Boolean)
           .join(" · ")
       : rule
         ? [
-            rule.selection.providerId + "/" + rule.selection.modelId,
-            rule.selection.options?.reasoningLevel,
-            rule.selection.options?.speed,
+            formatFriendlyProviderModelDisplay(rule.selection, modelSelectionView),
+            formatReasoning(rule.selection.options?.reasoningLevel),
+            formatSpeed(rule.selection.options?.speed),
           ]
             .filter(Boolean)
             .join(" · ")

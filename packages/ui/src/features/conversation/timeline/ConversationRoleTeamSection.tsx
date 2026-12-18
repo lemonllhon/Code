@@ -15,6 +15,7 @@ import {
   SlidersHorizontalIcon,
   SparklesIcon,
 } from "lucide-react";
+import type { ModelSelectionView } from "@lcode/services";
 import type { AgentSummary } from "@lcode/shared";
 import {
   Collapsible,
@@ -47,6 +48,7 @@ export interface ConversationRoleTeamSectionProps {
   togglingAutoDelegation?: boolean;
   loading?: boolean;
   error?: string | null;
+  modelSelectionView?: ModelSelectionView | null;
   /** 当存在运行中的工作流或子智能体时，待命角色区自动折叠成单行，不抢首屏运行进度高度。 */
   hasActiveExecution: boolean;
   separated: boolean;
@@ -65,6 +67,7 @@ export function ConversationRoleTeamSection({
   togglingAutoDelegation = false,
   loading = false,
   error = null,
+  modelSelectionView = null,
   hasActiveExecution,
   separated,
   orderClassName,
@@ -274,6 +277,7 @@ export function ConversationRoleTeamSection({
                           agent={agent}
                           activeCount={getRoleActiveInstanceCount(agent, activeRoleCounts)}
                           locale={locale}
+                          modelSelectionView={modelSelectionView}
                           canMention={Boolean(onMentionRole)}
                           dragDisabled={dragDisabled}
                           suppressClickRef={suppressClickRef}

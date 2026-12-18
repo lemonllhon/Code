@@ -119,7 +119,6 @@ import {
 } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
 import { captureComposerRecentSubmission } from "@/features/composer/model/composerRecent.js";
-import { resolveProviderLabel } from "@/features/settings/providers/model/registryProviderView.js";
 import {
   buildDraftCreateConfigPayload,
   useDraftConfigControl,
@@ -128,7 +127,7 @@ import type { ModelSelectionSource } from "@/features/composer/core/V4ComposerTo
 import { usePromptLibrary } from "@/features/settings/prompts-memory/hooks/usePromptLibrary.js";
 import { getPromptBoundModelValues } from "@/features/settings/providers/model/modelSelectionGroups.js";
 import { readProjectPromptPolicy, resolveProjectPromptKey } from "@lcode/shared";
-import { formatModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
+import { formatRegistryModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/features/composer/core/followupModeSettings.js";
 import {
   createComposerSubmissionConfig,
@@ -3380,15 +3379,12 @@ export function SessionPane({
         (fromModelId === targetModel.model && !providerChanged)
       )
         return;
-      const fromProvider = resolveProviderLabel(fromProviderId, modelCatalogView);
-      const toProvider = resolveProviderLabel(targetModel.provider, modelCatalogView);
-      const fromModel = formatModelChangeLabel(fromProviderId, fromProvider, fromModelId, intl);
-      const toModel = formatModelChangeLabel(
-        targetModel.provider,
-        toProvider,
-        targetModel.model,
-        intl,
-      );
+      const fmt = (p: string, m: string) =>
+        formatRegistryModelChangeLabel(p, m, modelCatalogView, intl);
+      const [fromModel, toModel] = [
+        fmt(fromProviderId, fromModelId),
+        fmt(targetModel.provider, targetModel.model),
+      ];
       toast(intl.formatMessage({ id: "chat.modelChangeNotice.changed" }, { fromModel, toModel }));
     },
     [intl, modelCatalogView, sessionId],
@@ -6001,6 +5997,7 @@ export function SessionPane({
             rolesLoading={roleTeam.loading}
             rolesError={roleTeam.error}
             showRolesSection={!readOnly && !selectionSideChat}
+            modelSelectionView={modelCatalogView}
             onToggleAutoDelegation={roleTeam.onToggleAutoDelegation}
             onMentionRole={roleTeam.onMentionRole}
             onOpenRoleSettings={roleTeam.onOpenRoleSettings}

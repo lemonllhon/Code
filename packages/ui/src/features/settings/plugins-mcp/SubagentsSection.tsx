@@ -69,7 +69,9 @@ import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/shared/lib/utils.js";
 import { logger } from "@/shared/lib/logger.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
+import type { ModelSelectionView } from "@lcode/services";
 import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
+import { formatFriendlyProviderModelDisplay } from "@/features/settings/providers/model/registryProviderView.js";
 
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
@@ -244,6 +246,7 @@ function ToolCheckbox({
 function SubagentForm({
   initial,
   existingCustomNames,
+  modelSelectionView = null,
   onDirtyChange,
   footerLeft,
   onCancel,
@@ -252,6 +255,7 @@ function SubagentForm({
 }: {
   initial?: AgentSummary;
   existingCustomNames: ReadonlySet<string>;
+  modelSelectionView?: ModelSelectionView | null;
   onDirtyChange?: (dirty: boolean) => void;
   footerLeft?: ReactNode;
   onCancel: () => void;
@@ -515,7 +519,7 @@ function SubagentForm({
           >
             <span className="min-w-0 truncate text-foreground-subtle">
               {intl.formatMessage({ id: "settings.plans.legacy" })} ·{" "}
-              {preservedModelSelection.providerId}/{preservedModelSelection.modelId}
+              {formatFriendlyProviderModelDisplay(preservedModelSelection, modelSelectionView)}
             </span>
             <Button
               type="button"
@@ -1229,7 +1233,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         agent.name,
         agent.description,
         agent.modelSelection
-          ? `${agent.modelSelection.providerId}/${agent.modelSelection.modelId}`
+          ? `${agent.modelSelection.providerId}/${agent.modelSelection.modelId} ${formatFriendlyProviderModelDisplay(agent.modelSelection, modelSelectionView)}`
           : undefined,
         agent.path,
         agent.scope,
@@ -1243,7 +1247,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         .toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [activeScope, agents, query, targetWorkspacePath]);
+  }, [activeScope, agents, modelSelectionView, query, targetWorkspacePath]);
 
   const groupedAgents = useMemo(() => groupAgentsByScope(filteredAgents), [filteredAgents]);
   const pluginGroups = useMemo(
@@ -1282,10 +1286,12 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
         id: `settings.subagents.workflowRole.${role}.description`,
       });
       const sel = workflowRoleOverrides[role];
-      const model = sel ? `${sel.providerId}/${sel.modelId}` : "";
+      const model = sel
+        ? `${sel.providerId}/${sel.modelId} ${formatFriendlyProviderModelDisplay(sel, modelSelectionView)}`
+        : "";
       return `${role} ${name} ${desc} ${model}`.toLowerCase().includes(normalizedQuery);
     }).length;
-  }, [activeScope, intl, query, workflowRoleOverrides]);
+  }, [activeScope, intl, modelSelectionView, query, workflowRoleOverrides]);
   const hasMatchingWorkflowRole = matchingWorkflowRoleCount > 0;
   const existingCustomNamesForModal = useMemo(() => {
     const names = new Set<string>();
@@ -1569,6 +1575,7 @@ function SubagentsSection({ navigation }: SubagentsSectionProps) {
             <SubagentForm
               initial={currentEditingAgent ?? customizingTemplate ?? undefined}
               existingCustomNames={existingCustomNamesForModal}
+              modelSelectionView={modelSelectionView}
               onDirtyChange={(dirty) => {
                 formDirtyRef.current = dirty;
               }}

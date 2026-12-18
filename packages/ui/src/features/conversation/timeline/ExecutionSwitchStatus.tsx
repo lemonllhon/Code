@@ -3,8 +3,7 @@ import type { ExecutionFailoverState } from "@lcode/shared/lcode-protocol-v4";
 import type { ModelSelectionView } from "@lcode/services";
 import { thoughtLevelLabelId } from "@/features/composer/toolbar/thoughtLevelLabels.js";
 import { useLCodeIntl, type IntlInstance } from "@/shared/i18n/IntlProvider.js";
-import { resolveProviderLabel } from "@/features/settings/providers/model/registryProviderView.js";
-import { formatModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
+import { formatRegistryModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
 import { resolveExecutionSwitchDisplay } from "./executionFailoverUi.js";
 
 function formatReasoningLevel(value: string, intl: IntlInstance): string {
@@ -29,11 +28,10 @@ function formatSelection(
   intl: IntlInstance,
 ): string {
   if (!selection) return intl.formatMessage({ id: "chat.executionSwitch.currentUnknown" });
-  const providerLabel = resolveProviderLabel(selection.providerId, modelSelectionView);
-  const modelLabel = formatModelChangeLabel(
+  const modelLabel = formatRegistryModelChangeLabel(
     selection.providerId,
-    providerLabel,
     selection.modelId,
+    modelSelectionView,
     intl,
   );
   const optionLabels: string[] = [];

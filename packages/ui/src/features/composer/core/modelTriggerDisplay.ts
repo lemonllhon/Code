@@ -2,13 +2,29 @@ import {
   BUILTIN_MODEL_PROVIDER_IDS,
   resolveModelProviderFamilyIdByProviderId,
 } from "@lcode/shared";
+import type { ModelSelectionView } from "@lcode/services";
 import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 import type { ModelSelectGroup } from "@/features/composer/ModelConfigSelect.js";
+import {
+  resolveModelDisplayLabel,
+  resolveProviderLabel,
+} from "@/features/settings/providers/model/registryProviderView.js";
 
 interface V4ModelTriggerDisplay {
   fullLabel: string;
   modelLabel: string;
   providerPrefix?: string;
+}
+
+export function formatRegistryModelChangeLabel(
+  providerId: string | undefined,
+  modelId: string,
+  registryView: ModelSelectionView | null | undefined,
+  intl: Pick<IntlInstance, "formatMessage">,
+): string {
+  const providerLabel = resolveProviderLabel(providerId, registryView);
+  const modelLabel = resolveModelDisplayLabel(providerId, modelId, registryView) || modelId;
+  return formatModelChangeLabel(providerId, providerLabel, modelLabel, intl);
 }
 
 export function formatModelChangeLabel(

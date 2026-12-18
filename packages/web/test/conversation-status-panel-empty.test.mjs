@@ -153,8 +153,14 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
         await autoToggle.click();
         assert.equal(await autoToggle.getAttribute("aria-checked"), "false");
 
-        // 回归验证：3 条并行运行中子智能体采用紧凑两行布局（角色徽标与纯时长同排、无“已运行”前缀），
-        // 且桌面与手机视口下 3 条可同屏完整展示、无元素重叠且打开/停止交互互不干扰。
+        // 待命角色卡片预计模型描述应展示解析后的「供应商显示名/模型显示名」，不暴露 oauth:plugin-* 内部插件 ID
+        const testerRoleButton = panel.getByTestId("status-panel-role-tester");
+        const testerModelDesc = (await testerRoleButton.getAttribute("aria-description")) ?? "";
+        assert.match(testerModelDesc, /Fixture Codex\/GPT-Fixture-Pro/u);
+        assert.doesNotMatch(testerModelDesc, /oauth:plugin-/u);
+
+        // 回归验证：3 条并行运行中子智能体采用紧凑两行布局（角色徽标、供应商/模型显示名与纯时长同排、无“已运行”前缀），
+        // 且桌面与手机视口下 3 条可同屏完整展示、常规角色名不被长模型串挤压截断、无元素重叠且打开/停止交互互不干扰。
         await page.evaluate(() => {
           const startedAt = Date.now() - 85_000;
           globalThis.__gitCommitFixture.statusPanelSubagents(
@@ -163,6 +169,7 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
                 agentId: "agent-1",
                 childSessionId: "child-backend-1",
                 subagentType: "backend",
+                model: "oauth:plugin-fixture-codex/gpt-fixture-pro",
                 title: "Rust 复查失效与恢复",
                 status: "running",
                 startedAt,
@@ -170,7 +177,8 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
               {
                 agentId: "agent-2",
                 childSessionId: "child-backend-2",
-                subagentType: "backend",
+                subagentType: "reviewer",
+                model: "oauth:plugin-fixture-codex/gpt-fixture-pro",
                 title: "兼容旧客户端符号消歧与长标题单行截断校验",
                 status: "running",
                 startedAt: startedAt + 1_000,
@@ -179,6 +187,7 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
                 agentId: "agent-3",
                 childSessionId: "child-tester-3",
                 subagentType: "tester",
+                model: "oauth:plugin-uninstalled/fallback-model$high",
                 title: "验证桌面与远端回归",
                 status: "running",
                 startedAt: startedAt + 2_000,
@@ -224,8 +233,11 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
             rows: items.map((item) => {
               const rect = item.getBoundingClientRect();
               const roleEl = item.querySelector('[data-testid^="running-subagent-role-"]');
+              const roleLabelEl = roleEl?.querySelector("span.truncate");
+              const modelEl = item.querySelector('[data-testid="running-subagent-model"]');
               const elapsedEl = item.querySelector('[data-testid="running-subagent-elapsed"]');
               const roleRect = roleEl?.getBoundingClientRect();
+              const modelRect = modelEl?.getBoundingClientRect();
               const elapsedRect = elapsedEl?.getBoundingClientRect();
               const sameLine =
                 Boolean(roleRect && elapsedRect) &&
@@ -233,9 +245,16 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
                   roleRect.top + roleRect.height / 2 - (elapsedRect.top + elapsedRect.height / 2),
                 ) <= 6;
               const noOverlap =
-                Boolean(roleRect && elapsedRect) && roleRect.right <= elapsedRect.left + 1;
+                Boolean(roleRect && elapsedRect) &&
+                roleRect.right <= (modelRect ? modelRect.left : elapsedRect.left) + 1 &&
+                (!modelRect || modelRect.right <= elapsedRect.left + 1);
               return {
                 height: Math.round(rect.height),
+                roleTruncated: roleLabelEl
+                  ? roleLabelEl.scrollWidth > roleLabelEl.clientWidth + 1
+                  : false,
+                modelText: modelEl?.textContent?.trim() ?? "",
+                modelTitle: modelEl?.getAttribute("title") ?? "",
                 elapsedText: elapsedEl?.textContent?.trim() ?? "",
                 elapsedAria: elapsedEl?.getAttribute("aria-label") ?? "",
                 sameLine,
@@ -251,7 +270,17 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           true,
           `3 条运行中智能体应同屏可见无需滚动: ${JSON.stringify(agentLayout)}`,
         );
+        assert.equal(agentLayout.rows[0]?.modelText, "Fixture Codex/GPT-Fixture-Pro");
+        assert.equal(agentLayout.rows[0]?.modelTitle, "Fixture Codex/GPT-Fixture-Pro");
+        assert.equal(agentLayout.rows[1]?.modelText, "Fixture Codex/GPT-Fixture-Pro");
+        assert.equal(agentLayout.rows[2]?.modelText, "fallback-model");
         for (const row of agentLayout.rows) {
+          assert.doesNotMatch(row.modelText, /oauth:plugin-/u, "模型显示不得暴露插件 ID");
+          assert.equal(
+            row.roleTruncated,
+            false,
+            `常规内置角色徽标不应被模型串挤压截断: ${JSON.stringify(row)}`,
+          );
           assert.ok(row.height <= 64, `紧凑智能体行高度应 <= 64px，实测: ${JSON.stringify(row)}`);
           assert.equal(row.sameLine, true, `角色徽标与时长应同排对齐: ${JSON.stringify(row)}`);
           assert.equal(row.noOverlap, true, `角色徽标与时长不得重叠: ${JSON.stringify(row)}`);

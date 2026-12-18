@@ -95,7 +95,6 @@ import {
   projectAssistantCodeComments,
   type AssistantCodeCommentCard,
 } from "@/features/conversation/model/assistantCodeComment.js";
-import { resolveProviderLabel } from "@/features/settings/providers/model/registryProviderView.js";
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
 import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
@@ -125,7 +124,7 @@ import {
 } from "./ConversationUserInputEpilogue.js";
 import { ConversationHookDetailsAction } from "./ConversationHookDetailsAction.js";
 import { CompactTimelineMarkerLabel } from "./RunningCompactMarkerLabel.js";
-import { formatModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
+import { formatRegistryModelChangeLabel } from "@/features/composer/core/modelTriggerDisplay.js";
 import { formatMessageTimeLabel } from "./messageTimeLabel.js";
 import { parseConversationShareContext } from "@/features/conversation/model/conversationShareContext.js";
 
@@ -1787,34 +1786,21 @@ const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
           running: false,
         };
       case "modelChange": {
-        // marker 已携带完整 provider/model 元组，旧渲染却只读取 model，
-        // 且没有订阅 provider snapshot，导致同名模型无差异、目录水合后名称不刷新。
-        // 这里保留 provider ID fallback，并让现有 marker 随目录更新。
-        const fromProvider = resolveProviderLabel(marker.fromProvider, modelSelectionView);
-        const toProvider = resolveProviderLabel(marker.toProvider, modelSelectionView);
-        const to = formatModelChangeLabel(marker.toProvider, toProvider, marker.toModel, intl);
+        // 统一从稳定模型目录解析供应商与模型显示名，避免暴露内部插件 ID 或停留原始小写 modelId。
+        const fmt = (p: string | undefined, m: string) =>
+          formatRegistryModelChangeLabel(p, m, modelSelectionView, intl);
+        const to = fmt(marker.toProvider, marker.toModel);
         if (marker.fromProvider === undefined || marker.fromModel === undefined) {
           return {
-            // source-less 表示首次使用的模型事实，不是模型切换，因此不显示切换箭头。
             icon: null,
             label: intl.formatMessage({ id: "chat.modelChange.using" }, { model: to }),
             running: false,
           };
         }
+        const from = fmt(marker.fromProvider, marker.fromModel);
         return {
           icon: MARKER_MODEL_ICON,
-          label: intl.formatMessage(
-            { id: "chat.modelChange.switched" },
-            {
-              from: formatModelChangeLabel(
-                marker.fromProvider,
-                fromProvider,
-                marker.fromModel,
-                intl,
-              ),
-              to,
-            },
-          ),
+          label: intl.formatMessage({ id: "chat.modelChange.switched" }, { from, to }),
           running: false,
         };
       }

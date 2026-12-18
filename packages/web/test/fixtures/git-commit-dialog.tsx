@@ -15,6 +15,7 @@ import type {
   WorktreeBinding,
   WorktreeIntegration,
   WorktreeIntegrateRequest,
+  ModelSelectionView,
 } from "@lcode/services";
 import type {
   AppSettings,
@@ -71,6 +72,23 @@ const fixtureBroadcast = {
   send: async () => {},
   onMessage: () => ({ dispose() {} }),
 } as IBroadcastService;
+const panelFixtureModelSelectionView = {
+  revision: 1,
+  providers: [
+    {
+      providerId: "oauth:plugin-fixture-codex",
+      providerName: "Fixture Codex",
+      config: { api: { type: "openai-responses" } },
+      models: [
+        {
+          modelId: "gpt-fixture-pro",
+          catalog: { name: "GPT-Fixture-Pro" },
+          config: {},
+        },
+      ],
+    },
+  ],
+} as unknown as ModelSelectionView;
 const showStatusPanel = new URLSearchParams(window.location.search).has("panel");
 const workspaceIdentity = new URLSearchParams(window.location.search).has("pathOnly")
   ? undefined
@@ -877,10 +895,19 @@ function FixtureApp() {
                       scope: "built-in",
                       source: "built-in",
                       enabled: true,
+                      expectedRule: {
+                        mode: "fixed" as const,
+                        selection: {
+                          providerId: "oauth:plugin-fixture-codex",
+                          modelId: "gpt-fixture-pro",
+                          options: { reasoningLevel: "high", speed: "fast" },
+                        },
+                      },
                     },
                   ]
                 : undefined
             }
+            modelSelectionView={panelFixtureModelSelectionView}
             runningSubagents={panelRunningSubagents}
             backgroundWorks={panelBackgroundWorks}
             parentSessionId={sessionId}
