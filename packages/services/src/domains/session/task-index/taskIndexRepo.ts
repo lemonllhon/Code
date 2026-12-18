@@ -36,6 +36,14 @@ import type {
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { getTasksIndexDatabasePath } from "#src/foundation/paths.js";
 import { runTasksDatabaseMigrations } from "./tasksDatabase/migrations.js";
+import {
+  assertNoTaskCleanup,
+  assertTaskIndexTarget,
+  checkTaskCleanup,
+  taskIndexTransaction,
+  TaskIndexStateError,
+  type TaskIndexTarget,
+} from "./taskDeletionGuard.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
@@ -51,7 +59,13 @@ function appendLCodeAgentIndexedProviderFilter(
 }
 type DatabaseSyncInstance = InstanceType<typeof DatabaseSync>;
 
-interface TaskIndexRow {
+// 所有 meta 投影复用这组标量列，避免某个列表漏读 Host 的锁或未读事实。
+const TASK_META_COLUMNS = `workspace_key, workspace_path, workspace_identity, task_id, title,
+  task_status, provider, mode, model, migration_source, forked_from_task_id, cron_automation_id,
+  off_peak_task_id, created_at, updated_at, unread_at, last_unread_at, pinned, archived, deleted,
+  locked, title_overridden`;
+
+type TaskIndexRow = {
   workspace_key: string;
   workspace_path: string;
   workspace_identity: string | null;
@@ -71,10 +85,11 @@ interface TaskIndexRow {
   pinned: number;
   archived: number;
   deleted: number;
+  locked: number;
   title_overridden: number;
   searchable_text: string;
   meta_json: string;
-}
+};
 
 interface TaskGroupRow {
   group_id: string;
@@ -220,6 +235,7 @@ function rowToMeta(row: TaskIndexRow, includeLegacyExcerpt = false): LCodeTaskMe
         workspaceIdentity,
         // unread 是 tasks-index 产品壳状态；标量列必须覆盖可能来自其他 Host 的旧 meta_json。
         unreadAt: row.unread_at ?? undefined,
+        locked: row.locked === 1,
         // cron 身份以 meta_json 为准；cron_automation_id 列是索引投影，仅作兜底：
         // 历史行 meta_json 里可能还没有该字段，回退读列，下次写入会自动回填进 meta_json。
         cronAutomationId: parsed.data.cronAutomationId ?? row.cron_automation_id ?? undefined,
@@ -239,6 +255,7 @@ function rowToMeta(row: TaskIndexRow, includeLegacyExcerpt = false): LCodeTaskMe
     taskId: row.task_id,
     traceId: `lcode-${row.task_id}`,
     title: row.title,
+    locked: row.locked === 1,
     titleOverridden: row.title_overridden === 1,
     workspacePath: row.workspace_path,
     workspaceIdentity,
@@ -257,11 +274,10 @@ function rowToMeta(row: TaskIndexRow, includeLegacyExcerpt = false): LCodeTaskMe
 
 /** 序列化 meta 到 meta_json。cron 身份随 meta 一起写入（单一来源），另在 writeRecord 投影到 cron_automation_id 索引列。 */
 function serializeMetaJson(meta: LCodeTaskMeta): string {
-  if (meta.readingExcerpt?.kind === "history") {
-    const { readingExcerpt: _derived, ...stored } = meta;
-    return JSON.stringify(stored);
-  }
-  return JSON.stringify(meta);
+  // locked 仅属于 tasks.locked；忽略上游摘要、旧快照和 fork 带入的值。
+  const { locked: _lock, ...stored } = meta;
+  if (stored.readingExcerpt?.kind === "history") delete stored.readingExcerpt;
+  return JSON.stringify(stored);
 }
 
 function normalizeLimit(limit: number | undefined): number | null {
@@ -626,28 +642,7 @@ export class TaskIndexRepo {
   ): TaskIndexRow | null {
     const row = this.getDatabase()
       .prepare(
-        `SELECT
-          workspace_key,
-          workspace_path,
-          workspace_identity,
-          task_id,
-          title,
-          task_status,
-          provider,
-          mode,
-          model,
-          migration_source,
-          forked_from_task_id,
-          cron_automation_id,
-          off_peak_task_id,
-          created_at,
-          updated_at,
-          unread_at,
-          last_unread_at,
-          pinned,
-          archived,
-          deleted,
-          title_overridden,
+        `SELECT ${TASK_META_COLUMNS},
           ${readingOnly ? "substr(searchable_text, 1, 640)" : "searchable_text"} AS searchable_text,
           meta_json
         FROM tasks
@@ -823,6 +818,8 @@ export class TaskIndexRepo {
       "workspace_key = ?",
       "deleted = 0",
       "archived = 0",
+      "locked = 0",
+      "NOT EXISTS (SELECT 1 FROM task_cleanup_intents i WHERE i.workspace_key=tasks.workspace_key AND i.task_id=tasks.task_id)",
       "pinned = 0",
       "unread_at IS NULL",
       "updated_at < ?",
@@ -834,55 +831,33 @@ export class TaskIndexRepo {
     }
     const rows = this.getDatabase()
       .prepare(
-        `SELECT
-          workspace_key,
-          workspace_path,
-          workspace_identity,
-          task_id,
-          title,
-          task_status,
-          provider,
-          mode,
-          model,
-          migration_source,
-          forked_from_task_id,
-          cron_automation_id,
-          off_peak_task_id,
-          created_at,
-          updated_at,
-          unread_at,
-          last_unread_at,
-          pinned,
-          archived,
-          deleted,
-          title_overridden,
+        `SELECT ${TASK_META_COLUMNS},
           substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
         WHERE ${where.join(" AND ")}
         ORDER BY updated_at DESC, created_at DESC, task_id DESC`,
       )
-      .all(...args) as unknown as TaskIndexRow[];
+      .all(...args) as TaskIndexRow[];
     if (rows.length === 0) {
       return [];
     }
 
     const archiveTask = this.getDatabase().prepare(
-      `UPDATE tasks
-      SET archived = 1
-      WHERE workspace_key = ? AND task_id = ?`,
+      `UPDATE tasks SET archived = 1 WHERE task_id = ? AND ${where.join(" AND ")}`,
     );
+    const archived: LCodeTaskMeta[] = [];
     this.getDatabase().exec("BEGIN IMMEDIATE");
     try {
       for (const row of rows) {
-        archiveTask.run(row.workspace_key, row.task_id);
+        if (archiveTask.run(row.task_id, ...args).changes) archived.push(rowToMeta(row, true));
       }
       this.getDatabase().exec("COMMIT");
     } catch (error) {
       this.getDatabase().exec("ROLLBACK");
       throw error;
     }
-    return rows.map((row) => rowToMeta(row, true));
+    return archived;
   }
 
   private hasGroupedWorkspaceBootstrapRunSync(): boolean {
@@ -1238,12 +1213,17 @@ export class TaskIndexRepo {
     await this.ensureReady();
     return this.enqueueWrite(target, () => {
       // 历史快照曾按 checkout 写索引。只迁移已知执行 identity 下的同一会话，不能按裸 taskId 搜索。
-      const row = this.getTaskRow(source);
-      if (!row) return false;
       const database = this.getDatabase();
       database.exec("BEGIN IMMEDIATE");
       try {
+        const row = this.getTaskRow(source);
+        if (!row) {
+          database.exec("COMMIT");
+          return false;
+        }
+        assertNoTaskCleanup(database, source);
         if (!this.getTaskRow(target)) {
+          assertNoTaskCleanup(database, target);
           this.writeRecord({
             meta: {
               ...rowToMeta(row),
@@ -1257,8 +1237,10 @@ export class TaskIndexRepo {
             searchableText: row.searchable_text,
           });
           database
-            .prepare("UPDATE tasks SET last_unread_at = ? WHERE workspace_key = ? AND task_id = ?")
-            .run(row.last_unread_at, workspaceKey(target), params.taskId);
+            .prepare(
+              "UPDATE tasks SET last_unread_at = ?, locked = ? WHERE workspace_key = ? AND task_id = ?",
+            )
+            .run(row.last_unread_at, row.locked, workspaceKey(target), params.taskId);
         }
         // 原项目已存在产品状态或排序时优先保留；迁移和删除在同一个事务中提交。
         database
@@ -1339,9 +1321,12 @@ export class TaskIndexRepo {
     await this.ensureReady();
     return this.enqueueWrite(params.meta, () => {
       const database = this.getDatabase();
-      if (initializeGroupedAtTop) database.exec("BEGIN IMMEDIATE");
-      try {
+      return taskIndexTransaction(database, () => {
         const existing = this.getTaskRow(params.meta);
+        if (existing?.locked === 1 && (params.archived || params.deleted))
+          throw new TaskIndexStateError("TASK_LOCKED", params.meta.taskId);
+        if (params.archived !== undefined || params.deleted !== undefined)
+          assertNoTaskCleanup(database, params.meta);
         const existingMeta = existing ? rowToMeta(existing) : null;
         const titleOverridden = params.titleOverridden ?? existing?.title_overridden === 1;
         // snapshot 来源的 updatedAt 是 runtime sessionStore 里的"最后一次结构变更"时间，
@@ -1404,12 +1389,8 @@ export class TaskIndexRepo {
         const initializedGroupedOrder = initializeGroupedAtTop
           ? this.initializeGroupedTaskAtTopReady(meta)
           : false;
-        if (initializeGroupedAtTop) database.exec("COMMIT");
         return { meta: persistedMeta, initializedGroupedOrder };
-      } catch (error) {
-        if (initializeGroupedAtTop) database.exec("ROLLBACK");
-        throw error;
-      }
+      });
     });
   }
 
@@ -1481,19 +1462,21 @@ export class TaskIndexRepo {
    */
   async seedTaskMetaIfMissing(meta: LCodeTaskMeta): Promise<LCodeTaskMeta> {
     await this.ensureReady();
-    return this.enqueueWrite(meta, () => {
-      const existing = this.getTaskRow(meta);
-      if (existing) {
-        return rowToMeta(existing);
-      }
-      return this.writeRecord({
-        meta,
-        pinned: false,
-        archived: false,
-        deleted: false,
-        titleOverridden: meta.titleOverridden ?? false,
-      });
-    });
+    return this.enqueueWrite(meta, () =>
+      taskIndexTransaction(this.getDatabase(), () => {
+        const existing = this.getTaskRow(meta);
+        if (existing) {
+          return rowToMeta(existing);
+        }
+        return this.writeRecord({
+          meta,
+          pinned: false,
+          archived: false,
+          deleted: false,
+          titleOverridden: meta.titleOverridden ?? false,
+        });
+      }),
+    );
   }
 
   async clearTaskUnreadIfMatches(params: {
@@ -1540,23 +1523,54 @@ export class TaskIndexRepo {
     });
   }
 
-  async deleteArchivedTask(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    taskId: string;
-  }): Promise<LCodeTaskMeta | null> {
+  async setTaskLocked(params: TaskIndexTarget & { locked: boolean }): Promise<LCodeTaskMeta> {
+    assertTaskIndexTarget(params);
+    if (typeof params.locked !== "boolean") throw new TypeError("locked must be boolean");
     await this.ensureReady();
     return this.enqueueWrite(params, () => {
-      const database = this.getDatabase();
-      database.exec("BEGIN IMMEDIATE");
-      try {
+      const db = this.getDatabase();
+      return taskIndexTransaction(db, () => {
+        assertNoTaskCleanup(db, params);
+        const result = db
+          .prepare(`UPDATE tasks SET locked=?
+          WHERE workspace_key=? AND task_id=? AND archived=0 AND deleted=0`)
+          .run(params.locked ? 1 : 0, workspaceKey(params), params.taskId);
+        if (!result.changes) throw new TaskIndexStateError("TASK_NOT_ACTIVE", params.taskId);
+        return rowToMeta(this.getTaskRow(params, true)!, true);
+      });
+    });
+  }
+
+  async checkTaskCleanup(
+    target: TaskIndexTarget,
+    archivedOnly: boolean,
+    phase: "inspect" | "admit",
+    dispatchId?: string,
+  ): Promise<boolean> {
+    await this.ensureReady();
+    return checkTaskCleanup(this.getDatabase(), target, archivedOnly, phase, dispatchId);
+  }
+
+  async releaseRefusedTaskCleanup(target: TaskIndexTarget, dispatchId: string): Promise<void> {
+    await this.ensureReady();
+    this.getDatabase()
+      .prepare(
+        "DELETE FROM task_cleanup_intents WHERE workspace_key=? AND task_id=? AND dispatch_id=?",
+      )
+      .run(workspaceKey(target), target.taskId, dispatchId);
+  }
+
+  async deleteArchivedTask(
+    params: TaskIndexTarget,
+    purgeHistory = false,
+  ): Promise<LCodeTaskMeta | null> {
+    await this.ensureReady();
+    return this.enqueueWrite(params, () =>
+      taskIndexTransaction(this.getDatabase(), () => {
         const row = this.getTaskRow(params);
-        // 确认框可能停留期间被另一端恢复；归档检查必须与 tombstone 写入同事务，
-        // 不能先读后删。已删除/不存在也跳过，避免重试从 CLI seed 后复活。
-        if (!row || row.deleted === 1 || row.archived !== 1) {
-          database.exec("COMMIT");
-          return null;
-        }
+        if (!row || row.deleted === 1 || row.archived !== 1 || row.locked === 1) return null;
+        if (purgeHistory) return this.purgeTaskHistoryReady(params, row);
+        assertNoTaskCleanup(this.getDatabase(), params);
         const meta = this.writeRecord({
           meta: rowToMeta(row),
           pinned: row.pinned === 1,
@@ -1565,54 +1579,61 @@ export class TaskIndexRepo {
           titleOverridden: row.title_overridden === 1,
         });
         this.deleteTaskGroupingReferencesReady(row.workspace_key, row.task_id);
-        database.exec("COMMIT");
         return meta;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-    });
+      }),
+    );
   }
 
-  async purgeTaskHistory(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    taskId: string;
-  }): Promise<LCodeTaskMeta> {
+  async purgeTaskHistory(
+    params: TaskIndexTarget,
+    scope: "task" | "workspace" = "task",
+  ): Promise<LCodeTaskMeta> {
+    assertTaskIndexTarget(params);
     await this.ensureReady();
-    return this.enqueueWrite(params, () => {
-      const database = this.getDatabase();
-      database.exec("BEGIN IMMEDIATE");
-      try {
+    return this.enqueueWrite(params, () =>
+      taskIndexTransaction(this.getDatabase(), () => {
         const row = this.getTaskRow(params);
-        // 永久删除不能再从 CLI seed；最小墓碑阻止旧 stream 重建，正文/标题投影同时清空。
-        const meta = this.writeRecord({
-          meta: {
-            ...params,
-            traceId: `lcode-${params.taskId}`,
-            title: "",
-            mode: "edit",
-            createdAt: row?.created_at ?? Date.now(),
-            updatedAt: Date.now(),
-          },
-          pinned: false,
-          archived: false,
-          deleted: true,
-          titleOverridden: false,
-          searchableText: "",
-          writeUnreadAt: true,
-        });
-        this.deleteTaskGroupingReferencesReady(workspaceKey(params), params.taskId);
-        database
-          .prepare("INSERT OR IGNORE INTO task_history_deletions VALUES(?,?)")
-          .run(workspaceKey(params), params.taskId);
-        database.exec("COMMIT");
-        return meta;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
+        if (row?.locked === 1) {
+          if (scope !== "workspace") throw new TaskIndexStateError("TASK_LOCKED", params.taskId);
+          this.getDatabase()
+            .prepare("UPDATE tasks SET locked=0 WHERE workspace_key=? AND task_id=?")
+            .run(workspaceKey(params), params.taskId);
+        }
+        return this.purgeTaskHistoryReady(params, row);
+      }),
+    );
+  }
+
+  private purgeTaskHistoryReady(params: TaskIndexTarget, row: TaskIndexRow | null): LCodeTaskMeta {
+    const database = this.getDatabase();
+    const key = workspaceKey(params);
+    // 权威墓碑、正文清空、分组回收和清理意图释放必须一次提交。
+    const meta = this.writeRecord({
+      meta: {
+        workspacePath: params.workspacePath,
+        workspaceIdentity: params.workspaceIdentity,
+        taskId: params.taskId,
+        traceId: `lcode-${params.taskId}`,
+        title: "",
+        mode: "edit",
+        createdAt: row?.created_at ?? Date.now(),
+        updatedAt: Date.now(),
+      },
+      pinned: false,
+      archived: false,
+      deleted: true,
+      titleOverridden: false,
+      searchableText: "",
+      writeUnreadAt: true,
     });
+    this.deleteTaskGroupingReferencesReady(key, params.taskId);
+    database
+      .prepare("INSERT OR IGNORE INTO task_history_deletions VALUES(?,?)")
+      .run(key, params.taskId);
+    database
+      .prepare("DELETE FROM task_cleanup_intents WHERE workspace_key=? AND task_id=?")
+      .run(key, params.taskId);
+    return meta;
   }
 
   async updateTaskState(params: {
@@ -1628,15 +1649,13 @@ export class TaskIndexRepo {
       const requestedUnreadAt = params.patch.unreadAt;
       const allocatingUnreadAt = typeof requestedUnreadAt === "number";
       const mutatingUnreadAt = "unreadAt" in params.patch;
-      const transactional = deleting || mutatingUnreadAt;
-      if (transactional) {
-        database.exec("BEGIN IMMEDIATE");
-      }
-      try {
+      return taskIndexTransaction(database, () => {
         const row = this.getTaskRow(params);
-        if (!row || row.deleted === 1) {
-          throw new Error(`task index 中不存在 task: ${params.taskId}`);
-        }
+        if (!row) throw new TaskIndexStateError("TASK_NOT_INDEXED", params.taskId);
+        if (row.deleted === 1) throw new TaskIndexStateError("TASK_NOT_ACTIVE", params.taskId);
+        if (row.locked === 1 && (deleting || params.patch.archived === true))
+          throw new TaskIndexStateError("TASK_LOCKED", params.taskId);
+        if (deleting || params.patch.archived !== undefined) assertNoTaskCleanup(database, params);
         const current = rowToMeta(row);
         // 毫秒时间戳可能让同一 task 的两个逻辑未读得到相同版本，
         // 且清除 unreadAt 后只看当前值会再次复用旧版本。必须在 SQLite 写锁内
@@ -1675,12 +1694,8 @@ export class TaskIndexRepo {
           // sessions-index 内容、task 可见性和 SQLite 分组归属长期处于互相矛盾的状态。
           this.deleteTaskGroupingReferencesReady(row.workspace_key, row.task_id);
         }
-        if (transactional) database.exec("COMMIT");
         return persistedMeta;
-      } catch (error) {
-        if (transactional) database.exec("ROLLBACK");
-        throw error;
-      }
+      });
     });
   }
 
@@ -1691,30 +1706,32 @@ export class TaskIndexRepo {
     patch: Pick<TaskIndexStatePatch, "title" | "status" | "lastError" | "target" | "updatedAt">;
   }): Promise<LCodeTaskMeta | null> {
     await this.ensureReady();
-    return this.enqueueWrite(params, () => {
-      const row = this.getTaskRow(params);
-      if (!row || row.deleted === 1) {
-        return null;
-      }
-      const current = rowToMeta(row);
-      const canAcceptAgentTitle = row.title_overridden !== 1;
-      const nextMeta: LCodeTaskMeta = {
-        ...current,
-        title: canAcceptAgentTitle && params.patch.title ? params.patch.title : current.title,
-        titleOverridden: row.title_overridden === 1,
-        updatedAt: params.patch.updatedAt ?? current.updatedAt,
-        status: params.patch.status ?? current.status,
-        lastError: "lastError" in params.patch ? params.patch.lastError : current.lastError,
-        target: "target" in params.patch ? params.patch.target : current.target,
-      };
-      return this.writeRecord({
-        meta: nextMeta,
-        pinned: row.pinned === 1,
-        archived: row.archived === 1,
-        deleted: row.deleted === 1,
-        titleOverridden: row.title_overridden === 1,
-      });
-    });
+    return this.enqueueWrite(params, () =>
+      taskIndexTransaction(this.getDatabase(), () => {
+        const row = this.getTaskRow(params);
+        if (!row || row.deleted === 1) {
+          return null;
+        }
+        const current = rowToMeta(row);
+        const canAcceptAgentTitle = row.title_overridden !== 1;
+        const nextMeta: LCodeTaskMeta = {
+          ...current,
+          title: canAcceptAgentTitle && params.patch.title ? params.patch.title : current.title,
+          titleOverridden: row.title_overridden === 1,
+          updatedAt: params.patch.updatedAt ?? current.updatedAt,
+          status: params.patch.status ?? current.status,
+          lastError: "lastError" in params.patch ? params.patch.lastError : current.lastError,
+          target: "target" in params.patch ? params.patch.target : current.target,
+        };
+        return this.writeRecord({
+          meta: nextMeta,
+          pinned: row.pinned === 1,
+          archived: row.archived === 1,
+          deleted: row.deleted === 1,
+          titleOverridden: row.title_overridden === 1,
+        });
+      }),
+    );
   }
 
   async listTaskMetas(params: {
@@ -1736,27 +1753,7 @@ export class TaskIndexRepo {
       : null;
     const rows = this.getDatabase()
       .prepare(
-        `SELECT
-          workspace_key,
-          workspace_path,
-          workspace_identity,
-          task_id,
-          title,
-          task_status,
-          provider,
-          mode,
-          model,
-          migration_source,
-          forked_from_task_id,
-          cron_automation_id,
-          off_peak_task_id,
-          created_at,
-          updated_at,
-          unread_at,
-          pinned,
-          archived,
-          deleted,
-          title_overridden,
+        `SELECT ${TASK_META_COLUMNS},
           substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
@@ -1774,7 +1771,7 @@ export class TaskIndexRepo {
         provider: params.provider ?? null,
         pinned: typeof params.pinned === "boolean" ? (params.pinned ? 1 : 0) : null,
         archived: typeof params.archived === "boolean" ? (params.archived ? 1 : 0) : null,
-      }) as unknown as TaskIndexRow[];
+      }) as TaskIndexRow[];
     return rows.map((row) => rowToMeta(row, true));
   }
 
@@ -1818,27 +1815,7 @@ export class TaskIndexRepo {
     await this.ensureReady();
     const rows = this.getDatabase()
       .prepare(
-        `SELECT
-          workspace_key,
-          workspace_path,
-          workspace_identity,
-          task_id,
-          title,
-          task_status,
-          provider,
-          mode,
-          model,
-          migration_source,
-          forked_from_task_id,
-          cron_automation_id,
-          off_peak_task_id,
-          created_at,
-          updated_at,
-          unread_at,
-          pinned,
-          archived,
-          deleted,
-          title_overridden,
+        `SELECT ${TASK_META_COLUMNS},
           substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
@@ -1846,7 +1823,7 @@ export class TaskIndexRepo {
           AND deleted = 0
         ORDER BY created_at DESC, task_id DESC`,
       )
-      .all({ automation_id: automationId }) as unknown as TaskIndexRow[];
+      .all({ automation_id: automationId }) as TaskIndexRow[];
     return rows.map((row) => rowToMeta(row, true));
   }
 
@@ -1900,34 +1877,14 @@ export class TaskIndexRepo {
         : "updated_at DESC, created_at DESC, task_id DESC";
     const rows = this.getDatabase()
       .prepare(
-        `SELECT
-          workspace_key,
-          workspace_path,
-          workspace_identity,
-          task_id,
-          title,
-          task_status,
-          provider,
-          mode,
-          model,
-          migration_source,
-          forked_from_task_id,
-          cron_automation_id,
-          off_peak_task_id,
-          created_at,
-          updated_at,
-          unread_at,
-          pinned,
-          archived,
-          deleted,
-          title_overridden,
+        `SELECT ${TASK_META_COLUMNS},
           ${search ? "searchable_text" : "substr(searchable_text, 1, 640)"} AS searchable_text,
           meta_json
         FROM tasks
         WHERE ${whereClause}
         ORDER BY ${orderBy}${limit === null ? "" : " LIMIT ?"}`,
       )
-      .all(...listArgs) as unknown as TaskIndexRow[];
+      .all(...listArgs) as TaskIndexRow[];
     const workspacePurposeByKey = new Map(
       params.workspaceScopes.flatMap((scope) =>
         scope.workspacePurpose ? [[workspaceKey(scope), scope.workspacePurpose] as const] : [],
@@ -2150,32 +2107,13 @@ export class TaskIndexRepo {
         ? []
         : (this.getDatabase()
             .prepare(
-              `SELECT
-                workspace_key,
-                workspace_path,
-                workspace_identity,
-                task_id,
-                title,
-                task_status,
-                provider,
-                mode,
-                model,
-                migration_source,
-                forked_from_task_id,
-                cron_automation_id,
-                created_at,
-                updated_at,
-                unread_at,
-                pinned,
-                archived,
-                deleted,
-                title_overridden,
+              `SELECT ${TASK_META_COLUMNS},
                 substr(searchable_text, 1, 640) AS searchable_text,
                 meta_json
               FROM tasks
               WHERE ${activeTaskWhere.join(" AND ")}`,
             )
-            .all(...activeTaskArgs) as unknown as TaskIndexRow[]);
+            .all(...activeTaskArgs) as TaskIndexRow[]);
     const workspaceScopes = includeAllWorkspaces
       ? normalizeWorkspaceBootstrapScopes(
           activeTasks.map((row) => ({

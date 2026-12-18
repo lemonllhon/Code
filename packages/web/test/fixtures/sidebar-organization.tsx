@@ -421,6 +421,7 @@ Object.assign(services.lcodeTaskService, {
     return tasks.find((task) => task.taskId === taskId);
   },
   deleteTask: async ({ taskId }: { taskId: string }) => {
+    menuControl.assertCanDelete(taskId);
     calls.push({ method: "delete", params: { taskId } });
     tasks = tasks.filter((task) => task.taskId !== taskId);
   },

@@ -248,6 +248,8 @@ export function createWindowHostControllerRuntime(options: {
     const service = current.taskService;
     const base = mutationParams(address);
     switch (mutation.kind) {
+      case "lock":
+        return service.setTaskLocked({ ...base, locked: mutation.locked });
       case "pin":
         await service.setTaskPinned({ ...base, pinned: mutation.pinned });
         break;
@@ -590,6 +592,20 @@ export function createWindowHostControllerRuntime(options: {
     return { items: visible, total, hasMore: total > visible.length };
   }
 
+  async function refreshAfterCommit(address: WindowHostTaskAddress): Promise<void> {
+    const resolved = options.resolveSource({
+      workspacePath: address.workspacePath,
+      workspaceIdentity: address.workspaceIdentity,
+      remoteSessionId: address.remoteSessionId,
+    });
+    if (resolved) {
+      // 写入已提交：列表刷新失败不能覆盖所有者回执。
+      await refreshSource(resolved, true).catch((error) =>
+        options.onSourceError?.(resolved.scope, "refresh", error),
+      );
+    }
+  }
+
   function createAttachmentService(): IWindowControllerService & { dispose(): void } {
     const frameEmitter = new Emitter<WindowHostControllerFrame>();
     const subscriptions = new Map<string, { dispose(): void }>();
@@ -600,39 +616,23 @@ export function createWindowHostControllerRuntime(options: {
           return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
         }
         const result = await projection.mutate(address, { kind: "delete-archived-batch", taskIds });
-        if (!result || typeof result === "boolean") {
+        if (!result || typeof result !== "object" || !("deletedTaskIds" in result)) {
           throw new Error("归档删除批次未返回逐项目标结果");
         }
-        const resolved = options.resolveSource({
-          workspacePath: address.workspacePath,
-          workspaceIdentity: address.workspaceIdentity,
-          remoteSessionId: address.remoteSessionId,
-        });
-        if (resolved) {
-          // 只在整批结束后收敛投影，与 source 的一次事件共享 single-flight；刷新失败不改写已提交结果。
-          await refreshSource(resolved, true).catch((error) =>
-            options.onSourceError?.(resolved.scope, "refresh", error),
-          );
-        }
+        await refreshAfterCommit(address);
         return result;
       },
       async deleteArchivedTask({ address }) {
         const deleted = await projection.mutate(address, { kind: "delete-archived" });
-        const resolved = options.resolveSource({
-          workspacePath: address.workspacePath,
-          workspaceIdentity: address.workspaceIdentity,
-          remoteSessionId: address.remoteSessionId,
-        });
-        if (resolved) {
-          // 删除已经持久成功，列表重查失败不能改报删除失败；后续事件仍会刷新投影。
-          await refreshSource(resolved, true).catch((error) =>
-            options.onSourceError?.(resolved.scope, "refresh", error),
-          );
-        }
+        await refreshAfterCommit(address);
         return deleted === true;
       },
       async mutateTask({ address, mutation }) {
-        await projection.mutate(address, mutation as WindowHostControllerMutation);
+        const result = await projection.mutate(address, mutation);
+        if (result && typeof result === "object" && "taskId" in result) {
+          await refreshAfterCommit(address);
+          return result;
+        }
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,
           ...(address.workspaceIdentity ? { workspaceIdentity: address.workspaceIdentity } : {}),

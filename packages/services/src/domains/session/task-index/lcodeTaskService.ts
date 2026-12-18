@@ -45,6 +45,8 @@ import type {
   LCodeTaskGroupColor,
 } from "./lcodeTaskListTypes.js";
 
+type TaskIndexAddress = Pick<LCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">;
+
 interface LCodeTaskSnapshotWithEtagResult {
   snapshot: LCodeTaskSnapshot | null;
   etag?: string;
@@ -548,14 +550,10 @@ export interface ILCodeTaskService {
     projectCombinationId?: string;
   }): Promise<void>;
 
-  /** 仅删除写入时仍归档的任务；已恢复、已删除或不存在时返回 false，不清理 CLI 会话。 */
-  deleteArchivedTask(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<boolean>;
+  /** 仅彻底删除仍归档且未锁定的任务；已恢复、已删除、已锁定或不存在时跳过。 */
+  deleteArchivedTask(params: TaskIndexAddress): Promise<boolean>;
 
-  /** 逐项执行归档条件删除，批次结束后统一通知列表；不清理 CLI 会话。 */
+  /** 逐项执行相同的归档条件清理，批次结束后统一通知列表。 */
   deleteArchivedTasks(params: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -570,13 +568,11 @@ export interface ILCodeTaskService {
     title: string;
   }): Promise<LCodeTaskMeta>;
 
+  /** 设置活动任务的防误删锁；重复设置同一值不翻转，返回所属 Host 的持久化事实。 */
+  setTaskLocked(params: TaskIndexAddress & { locked: boolean }): Promise<LCodeTaskMeta>;
+
   /** 更新 task 置顶状态 */
-  setTaskPinned(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    pinned: boolean;
-  }): Promise<LCodeTaskMeta>;
+  setTaskPinned(params: TaskIndexAddress & { pinned: boolean }): Promise<LCodeTaskMeta>;
 
   /** 更新 task 未读状态 */
   setTaskUnread(params: {
@@ -589,18 +585,10 @@ export interface ILCodeTaskService {
   }): Promise<LCodeTaskMeta>;
 
   /** 归档 task，使其从默认任务列表中隐藏 */
-  archiveTask(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<LCodeTaskMeta>;
+  archiveTask(params: TaskIndexAddress): Promise<LCodeTaskMeta>;
 
   /** 取消归档 task，使其重新回到默认任务列表 */
-  unarchiveTask(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<LCodeTaskMeta>;
+  unarchiveTask(params: TaskIndexAddress): Promise<LCodeTaskMeta>;
 
   // ---- 流式事件 ----
 

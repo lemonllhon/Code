@@ -39,6 +39,8 @@ export function mergeTaskWithOptimisticMeta(
 
   return {
     ...preferredTask,
+    // 锁归 task index；较新的会话标题既不能清除锁，也不能用旧快照恢复已解除的锁。
+    locked: task.locked,
     changeSummary: preferredTask.changeSummary ?? fallbackTask.changeSummary,
     model: preferredTask.model ?? fallbackTask.model,
     provider: preferredTask.provider ?? fallbackTask.provider,

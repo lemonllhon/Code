@@ -1,7 +1,10 @@
 /* eslint-disable max-lines -- 投影状态、V4 帧与离线替换属于同一个一致性边界。 */
 import { isDeepStrictEqual } from "node:util";
 import type { LCodeTaskMeta } from "@lcode/shared";
-import type { LCodeArchivedTaskDeletionResult } from "@lcode/services";
+import type {
+  LCodeArchivedTaskDeletionResult,
+  WindowHostControllerMutation as TaskMutation,
+} from "@lcode/services";
 import {
   CONTROLLER_TASKS_INDEX_TOPIC,
   CONTROLLER_WORKSPACES_TOPIC,
@@ -57,17 +60,14 @@ export interface WindowHostControllerSessionOverlay {
 }
 
 export type WindowHostControllerMutation =
-  | { kind: "pin"; pinned: boolean }
-  | { kind: "archive"; archived: boolean }
-  | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }
-  | { kind: "delete-archived" }
-  | { kind: "delete-archived-batch"; taskIds: string[] }
-  | { kind: "mark-read"; expectedUnreadAt?: number }
-  | { kind: "mark-unread" }
-  | { kind: "open" }
-  | { kind: "resume" };
+  | TaskMutation
+  | { kind: "delete-archived-batch"; taskIds: string[] };
 
-export type WindowHostControllerMutationResult = void | boolean | LCodeArchivedTaskDeletionResult;
+export type WindowHostControllerMutationResult =
+  | void
+  | boolean
+  | LCodeTaskMeta
+  | LCodeArchivedTaskDeletionResult;
 
 interface ControllerSource {
   scope: WindowHostControllerSourceScope;

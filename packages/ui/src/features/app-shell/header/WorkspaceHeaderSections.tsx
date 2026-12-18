@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button.js";
 import { Cloud, Ellipsis, Folder, GitBranch, LoaderIcon } from "lucide-react";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
+import { useTaskLockAction } from "@/features/sidebar/hooks/useTaskLockAction.js";
 import { useGlobalTaskList } from "@/features/sidebar/hooks/useGlobalTaskList.js";
 import {
   useBaseWorkspaceServices,
@@ -150,6 +151,7 @@ export function WorkspaceHeaderTitleSection({
   });
   const pinnedTasks = headerPinnedTaskList.items;
   const activeTaskMeta = resolvedActiveTaskMeta ?? null;
+  const toggleTaskLock = useTaskLockAction(activeTaskMeta, remoteSessionId);
   const isPinned = Boolean(
     activeTaskId && pinnedTasks.some((task) => task.taskId === activeTaskId),
   );
@@ -271,17 +273,10 @@ export function WorkspaceHeaderTitleSection({
   const buildHeaderTaskSnapshot = (
     fallbackTask: LCodeTaskMeta,
     overrides?: Partial<LCodeTaskMeta>,
-  ): LCodeTaskMeta => {
-    if (activeTaskMeta) {
-      return { ...activeTaskMeta, ...overrides };
-    }
-
-    return {
-      ...fallbackTask,
-      title: activeTaskTitle ?? fallbackTask.title,
-      ...overrides,
-    };
-  };
+  ): LCodeTaskMeta => ({
+    ...(activeTaskMeta ?? { ...fallbackTask, title: activeTaskTitle ?? fallbackTask.title }),
+    ...overrides,
+  });
 
   const handleSubmitRenameTask = async () => {
     if (!renamingTaskId) {
@@ -336,7 +331,7 @@ export function WorkspaceHeaderTitleSection({
     onBeforeDelete: handleCancelRenameTask,
   });
   const handleArchiveTask = async () => {
-    if (!resolvedTaskActionTaskId) return;
+    if (!resolvedTaskActionTaskId || activeTaskMeta?.locked) return;
     const confirmed = await confirmDialog({
       title: intl.formatMessage({ id: "confirmDialog.taskArchiveTitle" }),
       description: intl.formatMessage(
@@ -377,7 +372,8 @@ export function WorkspaceHeaderTitleSection({
           previousState: { pinned: isPinned, archived: false },
           nextState: { pinned: false, archived: true },
         });
-      });
+      })
+      .catch(() => toast(intl.formatMessage({ id: "taskList.archiveFailed" })));
   };
 
   return (
@@ -536,12 +532,16 @@ export function WorkspaceHeaderTitleSection({
               <TaskActionMenuContent
                 intl={intl}
                 isPinned={isPinned}
+                isLocked={activeTaskMeta?.locked === true}
+                onToggleLockTask={toggleTaskLock}
                 fileManagerLabel={fileManagerLabel}
                 directory={directory}
                 taskSessionFile={taskSessionFile}
                 activeSessionId={activeSessionId}
                 taskNativeSessionLogFile={taskNativeSessionLogFile}
-                disableTaskTargetActions={disableTaskTargetActions || taskMenuMembershipLoading}
+                disableTaskTargetActions={
+                  !activeTaskMeta || disableTaskTargetActions || taskMenuMembershipLoading
+                }
                 disableTaskActions={Boolean(readOnlyReason)}
                 disabledReason={readOnlyReason}
                 disablePinTaskAction={taskMenuMembershipLoading}

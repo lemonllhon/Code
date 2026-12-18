@@ -6,10 +6,21 @@ import {
 
 export type TaskRowDeltaKind = "heartbeat" | "live_activity" | "structural";
 
-function normalizeRowWithoutActivityHeartbeat(row: WindowHostControllerTaskRow) {
-  if (!row.activity) return row;
-  const { lastActivityAt: _ignored, ...restActivity } = row.activity;
-  return { ...row, activity: restActivity };
+function normalizeRowWithoutActivityHeartbeat(
+  row: WindowHostControllerTaskRow,
+  ignoreUpdatedAt = false,
+) {
+  const { lastActivityAt: _ignored, ...activity } = row.activity ?? {};
+  return {
+    ...row,
+    activity: row.activity && activity,
+    meta: {
+      ...row.meta,
+      // 旧索引缺省与显式 false 等价，不能因此驱逐列表或中断心跳合批。
+      locked: row.meta.locked || undefined,
+      updatedAt: ignoreUpdatedAt ? undefined : row.meta.updatedAt,
+    },
+  };
 }
 
 function isHeartbeatOnlyTaskRowChange(
@@ -60,6 +71,7 @@ export function classifyTaskRowDelta(
     previous.meta.status === next.meta.status &&
     previous.meta.title === next.meta.title &&
     previous.meta.unreadAt === next.meta.unreadAt &&
+    (previous.meta.locked === true) === (next.meta.locked === true) &&
     previous.activity?.phase === next.activity?.phase &&
     previous.activity?.hasBackgroundWork === next.activity?.hasBackgroundWork;
   if (!sameStructure) {
@@ -67,14 +79,8 @@ export function classifyTaskRowDelta(
   }
   const updatedAtOnly =
     previous.meta.updatedAt !== next.meta.updatedAt &&
-    JSON.stringify({
-      ...normalizeRowWithoutActivityHeartbeat(previous),
-      meta: { ...previous.meta, updatedAt: 0 },
-    }) ===
-      JSON.stringify({
-        ...normalizeRowWithoutActivityHeartbeat(next),
-        meta: { ...next.meta, updatedAt: 0 },
-      });
+    JSON.stringify(normalizeRowWithoutActivityHeartbeat(previous, true)) ===
+      JSON.stringify(normalizeRowWithoutActivityHeartbeat(next, true));
   return { kind: "live_activity", updatedAtOnly };
 }
 

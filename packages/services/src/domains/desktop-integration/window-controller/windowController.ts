@@ -21,6 +21,7 @@ import type {
 } from "#src/domains/session/task-index/lcodeTaskListTypes.js";
 
 export type WindowHostControllerMutation =
+  | { kind: "lock"; locked: boolean }
   | { kind: "pin"; pinned: boolean }
   | { kind: "archive"; archived: boolean }
   | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }

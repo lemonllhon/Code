@@ -16,6 +16,15 @@ export function installSidebarMenuServices(
     sessionFileExists: true,
     failExecutionRead: false,
     failMutation: "",
+    assertCanDelete(taskId: string) {
+      if (getTasks().some((task) => task.taskId === taskId && task.locked))
+        throw Object.assign(new Error("Locked"), { code: "TASK_LOCKED" });
+    },
+    lockFromPeer(taskId: string) {
+      setTasks(
+        getTasks().map((task) => (task.taskId === taskId ? { ...task, locked: true } : task)),
+      );
+    },
   };
   const event = () => ({ dispose() {} });
   const update = (
@@ -39,6 +48,12 @@ export function installSidebarMenuServices(
       exists: false,
       provider: "lcode",
     }),
+    setTaskLocked: async (params: {
+      taskId: string;
+      workspacePath: string;
+      workspaceIdentity?: string;
+      locked: boolean;
+    }) => update("lock-task", params, { locked: params.locked }),
     setTaskPinned: async (params: { taskId: string; pinned: boolean }) =>
       update("pin-task", params, { pinnedAt: params.pinned ? Date.now() : undefined }),
     renameTask: async (params: { taskId: string; title: string }) =>
@@ -55,6 +70,7 @@ export function installSidebarMenuServices(
       purgeCliSession?: boolean;
     }) => {
       calls.push({ method: "delete-task", params });
+      control.assertCanDelete(params.taskId);
       if (control.failMutation === "delete-task") throw new Error("Fixture rejected delete-task");
       setTasks(getTasks().filter((task) => task.taskId !== params.taskId));
     },

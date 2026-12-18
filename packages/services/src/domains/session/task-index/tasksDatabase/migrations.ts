@@ -41,6 +41,13 @@ const taskHistoryDeletionSql = `CREATE TABLE IF NOT EXISTS task_history_deletion
   PRIMARY KEY(workspace_key, task_id)
 )`;
 
+const taskDeletionLockSql = `
+  ALTER TABLE tasks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE task_cleanup_intents (
+    workspace_key TEXT NOT NULL, task_id TEXT NOT NULL, dispatch_id TEXT NOT NULL,
+    PRIMARY KEY(workspace_key, task_id, dispatch_id)
+  );`;
+
 // 与 Agent 同样是库级串行事务，但不跨域依赖其具体 adapter。TS 转换使用冻结语义版本，
 // 禁用 function.toString 哈希：Electron/SEA 打包会改变函数文本而非迁移语义。
 const definitions = [
@@ -67,6 +74,10 @@ const definitions = [
   {
     id: "0004_task_history_deletions",
     checksumInput: [taskHistoryDeletionSql],
+  },
+  {
+    id: "0005_task_deletion_lock",
+    checksumInput: [taskDeletionLockSql],
   },
 ] as const;
 
@@ -119,7 +130,8 @@ export function runTasksDatabaseMigrations(
       else if (migration.id === "0002_provider_selection") importLegacyAutomationSelections(db);
       else if (migration.id === "0003_official_glm_selection")
         db.exec(OFFICIAL_GLM_SELECTION_MIGRATION_SQL);
-      else db.exec(taskHistoryDeletionSql);
+      else if (migration.id === "0004_task_history_deletions") db.exec(taskHistoryDeletionSql);
+      else db.exec(taskDeletionLockSql);
       migrationFacts.executedCount++;
       db.prepare("INSERT INTO tasks_schema_migration VALUES(?,?,?)").run(
         migration.id,

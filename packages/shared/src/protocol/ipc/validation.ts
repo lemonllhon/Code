@@ -1169,10 +1169,9 @@ export const lcodeTaskMetaSchema = z.object({
   executionSetRef: executionSetRefSchema.optional(),
   projectCombinationId: z.string().min(1).max(200).optional(),
   executionSetMember: executionSetMemberRefSchema.optional(),
-  // cron automation 身份：随 meta_json 一起持久化（单一来源），同时在写入时投影到 tasks 表
-  // cron_automation_id 索引列，供按 automation 反查 session。runId 属于 automation_runs /
-  // 投递 metadata，不属于 task 表。
+  // meta_json 中的 automation 身份投影到索引列供反查；runId 属于 automation_runs。
   cronAutomationId: nonEmptyStringSchema.optional(),
+  locked: z.boolean().optional(),
   unreadAt: z.number().int().nonnegative().optional(),
   status: lcodeTaskPersistStatusSchema.optional(),
   lastError: z

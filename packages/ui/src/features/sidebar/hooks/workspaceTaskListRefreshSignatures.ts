@@ -40,6 +40,7 @@ export function areTaskListItemsEquivalent(left: LCodeTaskMeta[], right: LCodeTa
       leftTask.updatedAt === rightTask.updatedAt &&
       leftTask.createdAt === rightTask.createdAt &&
       leftTask.status === rightTask.status &&
+      (leftTask.locked === true) === (rightTask.locked === true) &&
       leftTask.unreadAt === rightTask.unreadAt &&
       leftTask.provider === rightTask.provider &&
       leftTask.model === rightTask.model,

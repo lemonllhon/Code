@@ -1,5 +1,10 @@
 /* oxlint-disable max-lines -- 迁移期需要在一个门面里集中维护旧 task projection 到 LCode session 的协议适配。 */
 import { createHash } from "node:crypto";
+import {
+  createProjectTaskFinalizer,
+  finalizeRemovedProjectTasks,
+  type ProjectTaskCleanupPort,
+} from "./projectTaskCleanup.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -130,6 +135,7 @@ import type {
   SessionMessageSendRequested,
 } from "#src/domains/session/task-index/sessionMailbox.js";
 import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
+import { TaskIndexStateError } from "#src/domains/session/task-index/taskDeletionGuard.js";
 import type {
   ILCodeAgentService,
   LCodeAgentServiceEvent,
@@ -260,7 +266,7 @@ function resolveLCodeAgentCurrentLogFilePath(now = new Date()): string {
 
 export function createLCodeTaskServiceAdapter(
   options: CreateLCodeTaskServiceAdapterOptions,
-): ILCodeTaskService {
+): ILCodeTaskService & ProjectTaskCleanupPort {
   const errorEmitter = new Emitter<LCodeError>();
   const taskEmitters = new Map<string, Emitter<LCodeStreamEvent>>();
   const globalTaskEmitters = new Map<string, Emitter<LCodeStreamEvent>>();
@@ -1436,6 +1442,8 @@ export function createLCodeTaskServiceAdapter(
         patch,
       });
     } catch (error) {
+      // 只有确实缺行才可回源；拒绝锁或遇到 SQLite 故障不能当成缺行重新读取 CLI。
+      if (!(error instanceof TaskIndexStateError && error.code === "TASK_NOT_INDEXED")) throw error;
       // 旧 LCode session 可能还没有轻量 task index 行。
       // 状态动作只在点开具体 task 后发生，此处允许按需读取当前 task seed index，
       // 但侧边栏全量列表查询仍只读 sqlite，不会启动所有 workspace agent。
@@ -1785,11 +1793,17 @@ export function createLCodeTaskServiceAdapter(
     agentService.disposeAll();
   }
 
+  const finalizeProjectTasks = createProjectTaskFinalizer(
+    taskIndexRepo,
+    memoryTables,
+    (target, meta) => emitWorkspaceTaskListChanged(target, meta, "task_deleted"),
+  );
   let sessionImportQueue: Promise<void> = Promise.resolve();
-  const service: ILCodeTaskService & {
-    disposeAll(): void;
-    disposeAllAndWait(): Promise<void>;
-  } = {
+  const service: ILCodeTaskService &
+    ProjectTaskCleanupPort & {
+      disposeAll(): void;
+      disposeAllAndWait(): Promise<void>;
+    } = {
     async initialize(params) {
       const result = await options.lcodeAgentService.initialize(params);
       return {
@@ -2627,6 +2641,7 @@ export function createLCodeTaskServiceAdapter(
       pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(normalized));
     },
 
+    [finalizeRemovedProjectTasks]: finalizeProjectTasks,
     async deleteWorkspaceTasks(params): Promise<void> {
       // 中文依据：RPC 是运行时边界；缺失 path 不能落入 repo 的“查询全部 workspace”语义。
       const scope = lcodeSessionWorkspaceCleanupParamsSchema
@@ -2654,18 +2669,7 @@ export function createLCodeTaskServiceAdapter(
           )
           .map((task) => task.taskId),
       ]);
-      for (const taskId of ids) {
-        const target = { ...workspace, taskId };
-        const meta = await taskIndexRepo.purgeTaskHistory(target);
-        emitWorkspaceTaskListChanged(target, meta, "task_deleted");
-      }
-      // 原因：项目永久删除时 SQLite 与 CLI 会话已物理清除，过去逐条 setOverlay(deleted) 反而留下永不释放的内存墓碑（实测累积 61 条）。
-      // 修复依据：广播完 task_deleted 后直接按项目或组合任务集合清空 overlays/toolMemory/taskTargets 等内存表。
-      if (projectCombinationId) {
-        pruneTaskAdapterMemoryByTasks(memoryTables, workspaceKey(workspace), ids);
-      } else {
-        pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(workspace));
-      }
+      await finalizeProjectTasks(workspace, ids, !projectCombinationId);
     },
     deleteTask: (params) =>
       executeTaskServiceDelete({
@@ -2783,6 +2787,12 @@ export function createLCodeTaskServiceAdapter(
       }
     },
 
+    async setTaskLocked(params): Promise<LCodeTaskMeta> {
+      const meta = await taskIndexRepo.setTaskLocked(params);
+      emitWorkspaceTaskListChanged(params, meta, "task_meta_changed");
+      return meta;
+    },
+
     async setTaskPinned(params): Promise<LCodeTaskMeta> {
       setOverlay(params, { pinned: params.pinned });
       const meta = await updateIndexedTaskState(params, {
@@ -2821,15 +2831,15 @@ export function createLCodeTaskServiceAdapter(
     },
 
     async archiveTask(params): Promise<LCodeTaskMeta> {
-      setOverlay(params, { archived: true });
       const meta = await updateIndexedTaskState(params, { archived: true });
+      setOverlay(params, { archived: true });
       emitWorkspaceTaskListChanged(params, meta, "task_archived");
       return meta;
     },
 
     async unarchiveTask(params): Promise<LCodeTaskMeta> {
-      setOverlay(params, { archived: false });
       const meta = await updateIndexedTaskState(params, { archived: false });
+      setOverlay(params, { archived: false });
       emitWorkspaceTaskListChanged(params, meta, "task_unarchived");
       return meta;
     },

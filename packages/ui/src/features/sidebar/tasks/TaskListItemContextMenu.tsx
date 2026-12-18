@@ -30,12 +30,14 @@ function CopyGroup({ children }: { children: React.ReactNode }) {
 }
 export function TaskListItemContextMenu({
   intl,
+  isLocked,
   isPinned,
   fileManagerLabel,
   directory,
   taskSessionFile,
   activeSessionId,
   taskNativeSessionLogFile,
+  onToggleLockTask,
   onTogglePinTask,
   onStartRenameTask,
   onArchiveTask,
@@ -60,6 +62,7 @@ export function TaskListItemContextMenu({
   intl: {
     formatMessage: (desc: { id: string }, values?: Record<string, string>) => string;
   };
+  isLocked: boolean;
   isPinned: boolean;
   fileManagerLabel: string;
   directory?: TaskDirectoryActions;
@@ -70,6 +73,7 @@ export function TaskListItemContextMenu({
     path: string | null;
     exists: boolean;
   };
+  onToggleLockTask: () => void;
   onTogglePinTask: () => void;
   onStartRenameTask: () => void;
   onArchiveTask: () => void;
@@ -103,6 +107,7 @@ export function TaskListItemContextMenu({
         CopyGroup={CopyGroup}
         hideMobileUnsupportedActions={hideMobileUnsupportedActions}
         intl={intl}
+        isLocked={isLocked}
         isPinned={isPinned}
         fileManagerLabel={fileManagerLabel}
         directory={directory}
@@ -111,6 +116,7 @@ export function TaskListItemContextMenu({
         taskNativeSessionLogFile={taskNativeSessionLogFile}
         Item={ContextMenuItem}
         Separator={ContextMenuSeparator}
+        onToggleLockTask={onToggleLockTask}
         onTogglePinTask={onTogglePinTask}
         onStartRenameTask={onStartRenameTask}
         onArchiveTask={onArchiveTask}

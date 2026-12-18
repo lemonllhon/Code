@@ -261,6 +261,8 @@ export interface LCodeTaskMeta {
   readingExcerpt?: { kind: "history" | "request" | "reply"; text: string; request?: string };
   /** UI taskId 与 LCode agent sessionId 保持一致，用于列表选择、日志关联和恢复会话。 */
   taskId: string;
+  /** task index 持有的防归档、删除标记；旧任务缺省为未锁定。 */
+  locked?: boolean;
   /** 会话 owner 投影的执行绑定，仅用于工作树标识，不替代原项目归属。 */
   executionBindingId?: string;
   executionSetRef?: import("../workspace-git/projectExecutionSet.js").ExecutionSetRef;
@@ -271,12 +273,7 @@ export interface LCodeTaskMeta {
   traceId: TraceId;
   /** 任务标题（用户输入或从首条消息截取） */
   title: string;
-  /**
-   * 用户是否手动覆盖过任务标题。
-   *
-   * 运行中 agent 仍会继续推送自动生成标题；UI 需要知道当前标题是手动命名，
-   * 才能在更新 status/target/updatedAt 时避免把手动标题短暂冲掉。
-   */
+  /** 手动标题优先于运行中 agent 推送的自动标题。 */
   titleOverridden?: boolean;
   /** 关联的 workspace 绝对路径 */
   workspacePath: string;

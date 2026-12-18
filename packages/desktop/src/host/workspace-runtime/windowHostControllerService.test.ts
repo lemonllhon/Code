@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ILCodeTaskService, LCodeTaskListQuery } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
-import { CONTROLLER_TASKS_INDEX_TOPIC } from "@lcode/shared/lcode-protocol-v4";
+import {
+  CONTROLLER_TASKS_INDEX_TOPIC,
+  windowHostControllerTaskRowSchema,
+} from "@lcode/shared/lcode-protocol-v4";
 import { createWindowRemoteConnectionRegistry } from "./windowRemoteConnectionRegistry.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
 
@@ -43,6 +46,8 @@ test("Controller can return one scoped recovery snapshot directly in the RPC rep
 test("Controller reads and mutations retain the selected remote attachment among duplicate scopes", async (t) => {
   let serial = 0;
   let writes = 0;
+  let failRefresh = false;
+  const lockedScopes = new Set<string>();
   const meta = (workspacePath: string, workspaceIdentity?: string): LCodeTaskMeta => ({
     taskId: workspaceIdentity ? "remote-task" : "local-task",
     traceId: "fixture-trace" as never,
@@ -52,16 +57,25 @@ test("Controller reads and mutations retain the selected remote attachment among
     updatedAt: 1,
     workspacePath,
     workspaceIdentity,
+    locked: lockedScopes.has(workspaceIdentity ?? workspacePath),
   });
   const service = {
-    listTasks: async (scope: Parameters<ILCodeTaskService["listTasks"]>[0]) => [
-      meta(scope.workspacePath, scope.workspaceIdentity),
-    ],
+    listTasks: async (scope: Parameters<ILCodeTaskService["listTasks"]>[0]) => {
+      if (failRefresh) throw new Error("refresh unavailable");
+      return [meta(scope.workspacePath, scope.workspaceIdentity)];
+    },
     listPinnedTasks: async () => [],
     listArchivedTasks: async () => [],
     onDynamicWorkspaceEvent: () => () => ({ dispose() {} }),
     setTaskUnread: async () => {
       writes++;
+    },
+    setTaskLocked: async (params: Parameters<ILCodeTaskService["setTaskLocked"]>[0]) => {
+      assert.equal(params.taskId, "remote-task");
+      const key = params.workspaceIdentity ?? params.workspacePath;
+      if (params.locked) lockedScopes.add(key);
+      else lockedScopes.delete(key);
+      return meta(params.workspacePath, params.workspaceIdentity);
     },
     deleteArchivedTask: async () => true,
     deleteArchivedTasks: async ({
@@ -133,6 +147,39 @@ test("Controller reads and mutations retain the selected remote attachment among
   });
   await runtime.service.mutateTask({ address, mutation: { kind: "mark-unread" } });
   assert.equal(writes, 1);
+  const locked = await runtime.service.mutateTask({
+    address,
+    mutation: { kind: "lock", locked: true },
+  });
+  assert.equal(locked?.locked, true);
+  const row = {
+    address,
+    meta: locked,
+    membership: { pinned: false, archived: false, active: true },
+    liveStatus: "idle",
+    sourceAvailability: "online",
+  };
+  assert.equal(windowHostControllerTaskRowSchema.parse(row).meta.locked, true);
+  assert.equal(
+    windowHostControllerTaskRowSchema.safeParse({ ...row, meta: { ...locked, locked: "yes" } })
+      .success,
+    false,
+  );
+  const reloaded = await runtime.service.listTaskList(query);
+  assert.equal(reloaded.items.find((task) => task.taskId === "remote-task")?.locked, true);
+  assert.equal(reloaded.items.find((task) => task.taskId === "local-task")?.locked, false);
+  failRefresh = true;
+  const unlocked = await runtime.service.mutateTask({
+    address,
+    mutation: { kind: "lock", locked: false },
+  });
+  assert.equal(
+    unlocked?.locked,
+    false,
+    "a failed list refresh must not discard the owner's receipt",
+  );
+  failRefresh = false;
+  await runtime.service.mutateTask({ address, mutation: { kind: "lock", locked: true } });
   assert.equal(await runtime.service.deleteArchivedTask({ address }), true);
   await runtime.service.deleteArchivedTasks({ address, taskIds: ["archived"] });
   assert.ok(resolutions.length >= 5);
@@ -145,6 +192,14 @@ test("Controller reads and mutations retain the selected remote attachment among
   await assert.rejects(
     runtime.service.mutateTask({ address, mutation: { kind: "mark-unread" } }),
     /不可用/,
+  );
+  await assert.rejects(
+    runtime.service.mutateTask({ address, mutation: { kind: "lock", locked: false } }),
+    /不可用/,
+  );
+  assert.ok(
+    lockedScopes.has(scope.workspaceIdentity),
+    "a stale attachment cannot unlock a session",
   );
   assert.equal(writes, 1, "stale address must not fall back to the surviving attachment");
 });

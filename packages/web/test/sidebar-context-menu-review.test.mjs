@@ -4,16 +4,171 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 const menuItem = (page, name) => page.getByRole("menuitem", { name, exact: true });
+const taskRow = (page, title) =>
+  page.locator("[data-task-item-key]").filter({ has: page.getByText(title, { exact: true }) });
 async function openMenu(page, title, touch = false) {
   await page.locator('[data-slot="context-menu-content"]').waitFor({ state: "detached" });
-  const row = page
-    .locator("[data-task-item-key]")
-    .filter({ has: page.getByText(title, { exact: true }) });
+  const row = taskRow(page, title);
   if (touch) {
     await row.tap();
     await row.getByRole("button", { name: "更多", exact: true }).tap();
   } else await row.click({ button: "right" });
 }
+
+async function assertLockMenu(page, locked, pinned = false) {
+  const lock = locked ? "解锁任务" : "上锁任务";
+  const pin = pinned ? "取消置顶任务" : "置顶任务";
+  await menuItem(page, pin).waitFor();
+  const labels = await page.getByRole("menuitem").allTextContents();
+  assert.equal(labels[labels.indexOf(pin) - 1], lock, `菜单顺序: ${labels.join(" | ")}`);
+  for (const label of ["归档任务", "彻底删除任务"]) {
+    const action = menuItem(page, label);
+    if (locked) assert.equal(await action.count(), 0, label);
+    else assert.ok(await action.isEnabled(), label);
+  }
+}
+
+for (const width of [1280, 390]) {
+  test(
+    `task deletion lock protects only the selected chat at ${width}px`,
+    { timeout: 120000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const touch = width === 390;
+      const page = await browser.newPage({
+        viewport: { width, height: 1000 },
+        isMobile: touch,
+        hasTouch: touch,
+      });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html${touch ? "" : "?desktop=1"}`,
+      );
+      const title = "本地项目会话";
+      const row = taskRow(page, title);
+      const more = row.getByRole("button", { name: "更多", exact: true });
+      const archive = row.getByRole("button", { name: "归档任务", exact: true });
+      await openMenu(page, title, touch);
+      await assertLockMenu(page, false);
+      if (touch) {
+        await menuItem(page, "上锁任务").click();
+      } else {
+        await page.keyboard.press("Escape");
+        await page.locator('[data-slot="context-menu-content"]').waitFor({ state: "detached" });
+        await row.hover();
+        const lock = row.getByRole("button", { name: "上锁任务", exact: true });
+        const pin = row.getByRole("button", { name: "置顶任务", exact: true });
+        await pin.waitFor();
+        const [lockBox, pinBox] = await Promise.all([lock.boundingBox(), pin.boundingBox()]);
+        assert.ok(
+          lockBox && pinBox && lockBox.x + lockBox.width <= pinBox.x,
+          "行内锁按钮位于置顶按钮前",
+        );
+        await lock.click();
+      }
+      await page.waitForFunction(
+        () =>
+          globalThis.__sidebarOrganization.tasks().find((task) => task.taskId === "local")
+            ?.locked === true,
+      );
+
+      await openMenu(page, "独立讨论", touch);
+      await assertLockMenu(page, false);
+      await page.keyboard.press("Escape");
+      await page.locator('[data-slot="context-menu-content"]').waitFor({ state: "detached" });
+
+      // 锁只防误删；仍可进入会话。等“更多”挂载，避免把未显示操作栏误判为隐藏归档。
+      if (touch) await row.getByText(title, { exact: true }).tap();
+      else await row.getByText(title, { exact: true }).click();
+      await page.waitForFunction(
+        () => globalThis.__sidebarOrganization.facts.selected === "/fixture/repo:local:",
+      );
+      if (!touch) await row.hover();
+      await more.waitFor();
+      assert.equal(await archive.count(), 0);
+      if (touch) await more.tap();
+      else await more.click();
+      await assertLockMenu(page, true);
+      await mkdir(".artifacts/session-deletion-lock", { recursive: true });
+      await page.screenshot({
+        path: `.artifacts/session-deletion-lock/locked-menu-${width}.png`,
+        animations: "disabled",
+      });
+      await menuItem(page, "置顶任务").click();
+      await page.waitForFunction(() =>
+        Boolean(
+          globalThis.__sidebarOrganization.tasks().find((task) => task.taskId === "local")
+            ?.pinnedAt,
+        ),
+      );
+      await openMenu(page, title, touch);
+      await assertLockMenu(page, true, true);
+      await menuItem(page, "解锁任务").click();
+      await page.locator('[data-slot="context-menu-content"]').waitFor({ state: "detached" });
+      if (touch) await row.getByText(title, { exact: true }).tap();
+      else await row.hover();
+      await archive.waitFor();
+      await openMenu(page, title, touch);
+      await assertLockMenu(page, false, true);
+      await menuItem(page, "彻底删除任务").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("彻底删除这个任务？", { exact: true }).waitFor();
+      await dialog.getByRole("button", { name: /^取消/ }).click();
+      await dialog.waitFor({ state: "detached" });
+      assert.ok(await row.isVisible());
+
+      const mutations = await page.evaluate(() =>
+        globalThis.__sidebarOrganization.calls.filter((call) =>
+          ["lock-task", "pin-task", "archive-task", "delete-task", "delete"].includes(call.method),
+        ),
+      );
+      assert.deepEqual(
+        mutations.map(({ method }) => method),
+        ["lock-task", "pin-task", "lock-task"],
+      );
+      for (const { params } of mutations) {
+        assert.equal(params.taskId, "local");
+        assert.equal(params.workspacePath, "/fixture/repo");
+        assert.equal(params.workspaceIdentity, undefined);
+      }
+      assert.deepEqual(
+        mutations.filter(({ method }) => method === "lock-task").map(({ params }) => params.locked),
+        [true, false],
+      );
+    },
+  );
+}
+
+test(
+  "task deletion lock failure and stale deletion confirmation preserve the conversation",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    const title = "本地项目会话";
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?desktop=1`);
+    await openMenu(page, title);
+    await page.evaluate(() => {
+      globalThis.__sidebarOrganization.menuControl.failMutation = "lock-task";
+    });
+    await menuItem(page, "上锁任务").click();
+    await page.getByText("未能更新任务锁定状态，请刷新后重试。", { exact: true }).waitFor();
+    await openMenu(page, title);
+    await assertLockMenu(page, false);
+    await menuItem(page, "彻底删除任务").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("彻底删除这个任务？", { exact: true }).waitFor();
+    await page.evaluate(() => globalThis.__sidebarOrganization.menuControl.lockFromPeer("local"));
+    await dialog.getByRole("button", { name: /^彻底删除/ }).click();
+    await page
+      .getByText("任务已上锁，解锁后才能删除。", { exact: true })
+      .waitFor({ timeout: 5000 });
+    await openMenu(page, title);
+    await assertLockMenu(page, true);
+    await page.close();
+  },
+);
 
 for (const kind of ["ssh", "wsl"])
   test(

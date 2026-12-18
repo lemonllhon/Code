@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import type { LCodeProvider, LCodeTaskMeta } from "@lcode/shared";
 import { useActiveTaskSnapshotMeta } from "@/features/sidebar/hooks/useActiveTaskSnapshotMeta.js";
 import { useTaskNativeSessionLogFile } from "@/features/sidebar/hooks/useTaskNativeSessionLogFile.js";
@@ -12,6 +12,11 @@ import {
   useLCodeSessionStore,
 } from "@/features/conversation/store/lcodeSessionStore.js";
 import { useTaskQueryCacheStore } from "@/features/sidebar/store/taskQueryCacheStore.js";
+import { getWindowControllerTaskListRegistry } from "@/features/conversation/transport/windowControllerTaskListRegistry.js";
+import { useResolvedRemoteWorkspaceSessionId } from "@/features/remote-connection/hooks/useResolvedRemoteWorkspaceSessionId.js";
+import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+
+const subscribeToNothing = () => () => {};
 
 interface UseWorkspaceActiveTaskStateParams {
   workspaceAbsPath: string;
@@ -54,6 +59,7 @@ function areResolvedTaskMetasEqual(left: LCodeTaskMeta | null, right: LCodeTaskM
     left.migrationSource === right.migrationSource &&
     left.forkedFromTaskId === right.forkedFromTaskId &&
     left.unreadAt === right.unreadAt &&
+    (left.locked === true) === (right.locked === true) &&
     left.status === right.status &&
     areTaskMetaJsonFieldsEqual(left.lastError, right.lastError) &&
     areTaskMetaJsonFieldsEqual(left.changeSummary, right.changeSummary) &&
@@ -115,15 +121,44 @@ export function useWorkspaceActiveTaskState({
     );
   }, [activeTaskId, activeTaskQueryMeta, workspaceState]);
 
+  const controller = useBaseWorkspaceServices().windowControllerService;
+  const registry = controller ? getWindowControllerTaskListRegistry(controller) : null;
+  const remoteSessionId =
+    useResolvedRemoteWorkspaceSessionId(
+      workspaceAbsPath,
+      workspaceRemoteSessionId,
+      workspaceIdentity,
+    ) ??
+    workspaceRemoteSessionId ??
+    undefined;
+  // Header 不一定挂着当前任务所在的列表。直接选择 Controller 已接收的索引锁，
+  // 既不等 query cache 的标题时间戳追平，也不让其它任务的 activity 帧重渲 App。
+  const readIndexLock = useCallback(() => {
+    if (!activeTaskId || !registry) return undefined;
+    const row = registry.getTaskRow({
+      workspacePath: workspaceAbsPath,
+      workspaceIdentity,
+      remoteSessionId,
+      taskId: activeTaskId,
+    });
+    return row && row.meta.locked === true;
+  }, [activeTaskId, registry, remoteSessionId, workspaceAbsPath, workspaceIdentity]);
+  const indexedLock = useSyncExternalStore(
+    activeTaskId && registry ? registry.subscribe : subscribeToNothing,
+    readIndexLock,
+    readIndexLock,
+  );
   const activeTaskSnapshotMeta = useActiveTaskSnapshotMeta(
     workspaceAbsPath,
     activeTaskId,
     workspaceRemoteSessionId,
     workspaceIdentity,
-    activeTaskMeta,
+    activeTaskQueryMeta ?? (indexedLock !== undefined ? activeTaskMeta : null),
   );
+  const meta = activeTaskMeta ?? activeTaskSnapshotMeta;
+  const lock = indexedLock ?? (activeTaskSnapshotMeta && activeTaskSnapshotMeta.locked === true);
   const resolvedActiveTaskMeta = useStableResolvedActiveTaskMeta(
-    activeTaskMeta ?? activeTaskSnapshotMeta,
+    meta && lock != null && (meta.locked === true) !== lock ? { ...meta, locked: lock } : meta,
   );
   // Bug 原因：旧实时消息摘要退役后这里被固定成 null，注释声称回落到 task meta，
   // 实际却让提交范围静默扩大到整个工作区。修复后只读取已合并稳定的持久化 meta。
@@ -152,7 +187,7 @@ export function useWorkspaceActiveTaskState({
   const taskSessionFile = useTaskSessionFilePath(workspaceAbsPath, activeTaskId, workspaceIdentity);
 
   return {
-    activeTaskMeta,
+    activeTaskMeta: activeTaskMeta ? resolvedActiveTaskMeta : null,
     resolvedActiveTaskMeta,
     activeTraceId,
     activeSessionId,

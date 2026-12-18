@@ -21,6 +21,7 @@ function makeRow(
     liveStatus?: "running" | "idle";
     title?: string;
     active?: boolean;
+    locked?: boolean;
     pinned?: boolean;
     archived?: boolean;
   } = {},
@@ -37,6 +38,7 @@ function makeRow(
       createdAt: 100,
       updatedAt: overrides.updatedAt ?? 200,
       status: overrides.liveStatus ?? "running",
+      ...(overrides.locked !== undefined ? { locked: overrides.locked } : {}),
       archived,
       pinned,
     },
@@ -72,6 +74,11 @@ test("classifyTaskRowDelta and shouldEvictTaskListQuery distinguish heartbeat, l
     kind: "structural",
     updatedAtOnly: false,
   });
+
+  const locked = { ...base, meta: { ...base.meta, locked: true } };
+  assert.equal(classifyTaskRowDelta(base, locked).kind, "structural");
+  assert.equal(classifyTaskRowDelta(locked, base).kind, "structural");
+  assert.equal(classifyTaskRowDelta(base, makeRow({ locked: false })).kind, "heartbeat");
 
   const activeUpdatedQuery: LCodeTaskListQuery = {
     workspaceScopes: [{ workspacePath: "/fixture" }],
@@ -161,6 +168,13 @@ test("Registry coalesces live_activity updatedAt bursts over 250ms, keeps sortBy
     } as unknown as WindowHostControllerFrame);
     await new Promise<void>((resolve) => setImmediate(resolve));
 
+    const address = makeRow().address;
+    assert.equal(registry.getTaskRow(address)?.meta.taskId, address.taskId);
+    assert.equal(registry.getTaskRow({ ...address, workspaceIdentity: "other-owner" }), undefined);
+    assert.equal(
+      registry.getTaskRow({ ...address, remoteSessionId: "other-attachment" }),
+      undefined,
+    );
     const initialNotifications = notifications;
     const cachedUpdated = registry.list("updated-q", version, updatedQuery);
     const cachedCreated = registry.list("created-q", version, createdQuery);
@@ -228,13 +242,15 @@ test("Registry coalesces live_activity updatedAt bursts over 250ms, keeps sortBy
         deltas: [
           {
             op: "task.upserted",
-            task: makeRow({ updatedAt: 500, phase: "idle", liveStatus: "idle" }),
+            task: makeRow({ updatedAt: 500, locked: true }),
           },
         ],
       },
     } as unknown as WindowHostControllerFrame);
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(notifications, initialNotifications + 2);
+    assert.equal(registry.getTaskRow(address)?.meta.locked, true);
+    assert.notEqual(registry.list("created-q", version, createdQuery), cachedCreated);
     t.mock.timers.tick(300);
     assert.equal(
       notifications,

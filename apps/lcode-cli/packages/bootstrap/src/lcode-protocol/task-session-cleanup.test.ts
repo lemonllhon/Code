@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanupTaskSessions } from "./task-session-cleanup.js";
-import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { toProtocolError, type LCodeProtocolAgentServerContext } from "./server-types.js";
 
 test("cleanupTaskSessions rejects running tasks, cleans resident & cold sessions, and flushes V4 index removal", async () => {
   const calls: string[] = [];
@@ -62,8 +62,22 @@ test("cleanupTaskSessions rejects running tasks, cleans resident & cold sessions
     ...queryParams,
     sessionIds: ["task-hot", "child-cold"],
   };
-  await assert.rejects(cleanupTaskSessions(context, commitParams), /running/);
-  assert.equal(context.sessions.has("task-hot"), true);
+  for (const [sessionIds, code] of [
+    [["task-hot", "child-cold"], "TASK_CLEANUP_BUSY"],
+    [["task-hot"], "TASK_CLEANUP_SCOPE_CHANGED"],
+    [["task-hot", "unrelated"], "TASK_CLEANUP_SCOPE_CHANGED"],
+  ] as const) {
+    await assert.rejects(cleanupTaskSessions(context, { ...commitParams, sessionIds }), (err) => {
+      assert.partialDeepStrictEqual(toProtocolError(err), { code: -32603, data: { code } });
+      return true;
+    });
+    assert.equal(context.sessions.has("task-hot"), true);
+    assert.deepEqual(disposedV4, []);
+    assert.deepEqual(
+      calls.splice(0).filter((call) => call !== "query" && !call.startsWith("maintenance:")),
+      [],
+    );
+  }
 
   busy = false;
   const result = await cleanupTaskSessions(context, commitParams);

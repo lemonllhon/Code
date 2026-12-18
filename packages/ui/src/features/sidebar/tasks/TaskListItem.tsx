@@ -7,9 +7,10 @@ import { SidebarEntryInteraction } from "@/features/sidebar/tree/SidebarEntryInt
 import { taskSidebarRef } from "@/features/sidebar/model/sidebarOrganization.js";
 import { useSidebarOrganization } from "@/features/sidebar/hooks/useSidebarOrganization.js";
 import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
+import { useTaskLockAction } from "@/features/sidebar/hooks/useTaskLockAction.js";
 /* eslint-disable max-lines -- task item 同时承载默认列表和 timeline 两行布局的共享交互，先保持动作链路集中避免归档/置顶回归。 */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Ellipsis, Clock, CloudUpload, ListTree, Pin, Smartphone } from "lucide-react";
+import { Archive, Ellipsis, Clock, CloudUpload, ListTree, Smartphone } from "lucide-react";
 import { isCronTask, type LCodeTaskMeta } from "@lcode/shared";
 import { TID_TASK_ARCHIVE, TID_TASK_ITEM, testId } from "@lcode/shared";
 import { Badge } from "@/components/ui/badge.js";
@@ -33,7 +34,7 @@ import { TaskListItemContextMenu } from "./TaskListItemContextMenu.js";
 import { TaskForkMenu } from "./TaskForkMenu.js";
 import type { TaskForkNavigation } from "@/features/sidebar/hooks/useTaskFork.js";
 import { TaskInteractionBadge } from "./TaskInteractionBadge.js";
-import { SidebarRunningIndicator } from "./SidebarRunningIndicator.js";
+import { TaskListItemLeadingActions } from "./TaskListItemLeadingActions.js";
 import { useTaskListItemContextActions } from "./useTaskListItemContextActions.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { useModelTrajectoryStore } from "@/features/tool-calls/trajectory/modelTrajectoryStore.js";
@@ -131,6 +132,7 @@ function areTaskListItemTaskFieldsEqual(left: LCodeTaskMeta, right: LCodeTaskMet
     left.forkedFromTaskId === right.forkedFromTaskId &&
     left.updatedAt === right.updatedAt &&
     left.unreadAt === right.unreadAt &&
+    Boolean(left.locked) === Boolean(right.locked) &&
     getTaskAutomationIdentity(left) === getTaskAutomationIdentity(right) &&
     left.status === right.status &&
     getTaskListSourceAvailability(left) === getTaskListSourceAvailability(right) &&
@@ -224,6 +226,11 @@ export const MemoTaskItem = memo(function TaskListItem({
       return;
     }
 
+    if (task.locked) {
+      onCancelArchiveConfirm();
+      return;
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         onCancelArchiveConfirm();
@@ -247,7 +254,7 @@ export const MemoTaskItem = memo(function TaskListItem({
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("pointerdown", handlePointerDown, true);
     };
-  }, [isArchiveConfirming, onCancelArchiveConfirm]);
+  }, [isArchiveConfirming, onCancelArchiveConfirm, task.locked]);
 
   const splitPaneEntryEnabled = useV4SplitPaneEntry().enabled;
   const taskWorkspaceScope = useMemo(
@@ -408,7 +415,7 @@ export const MemoTaskItem = memo(function TaskListItem({
 
   const handleArchive = useCallback(
     (event: React.MouseEvent) => {
-      if (workspaceActionsDisabled) {
+      if (workspaceActionsDisabled || task.locked) {
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -420,23 +427,12 @@ export const MemoTaskItem = memo(function TaskListItem({
         failureStage: "task_archive",
       });
     },
-    [onArchiveTaskInline, task.taskId, workspaceActionsDisabled],
+    [onArchiveTaskInline, task.taskId, task.locked, workspaceActionsDisabled],
   );
-  const handleTogglePin = useCallback(
-    (event: React.MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (workspaceActionsDisabled) {
-        return;
-      }
-      onTogglePinTask(task.taskId, !isPinned);
-    },
-    [isPinned, onTogglePinTask, task.taskId, workspaceActionsDisabled],
-  );
-  const handleMouseEnter = useCallback(() => {
-    setHoverActionsVisible(true);
+  const handlePointerEnter = useCallback((event: React.PointerEvent) => {
+    if (event.pointerType !== "touch") setHoverActionsVisible(true);
   }, []);
-  const handleMouseLeave = useCallback(() => {
+  const handlePointerLeave = useCallback(() => {
     setHoverActionsVisible(false);
     // 归档二次确认依赖用户第二次点击确认；鼠标离开 row 时清理 hover 展示即可。
     // 如果同步取消确认，用户移动鼠标稍微离开任务行后确认按钮会消失，导致二次确认无法稳定完成。
@@ -447,12 +443,6 @@ export const MemoTaskItem = memo(function TaskListItem({
     [task, taskActivity, isOfflineTask],
   );
   const isTaskCron = isCronTask(task);
-  // 会话溯源，且让每一行多背一个全局 store 订阅。
-  const showTimelineIdleIndicator =
-    variant === "timeline" && leadingIndicator === "none" && !isPinned;
-  // 手机远控标记和置顶状态共用左侧 leading 槽。
-  // 已置顶任务如果继续常显 Pin，会和绝对定位的手机图标重叠；手机激活态默认让手机图标优先，hover 时再显示 Pin 操作。
-  const showPinnedState = isPinned && leadingIndicator === "none" && !isMobileActive;
   const shouldMountWorkspaceTaskActions = hoverActionsVisible || focusActionsVisible || isHoverNone;
   // hover:none 只代表触屏端需要常驻 action，不代表应永久隐藏时间、状态和变更摘要。
   // 元信息仅在真实 hover / focus 交互时让位，保持旧触屏布局的“元信息 + action”语义。
@@ -493,6 +483,7 @@ export const MemoTaskItem = memo(function TaskListItem({
       </span>
     ) : null;
   const shouldRenderArchiveAction =
+    !task.locked &&
     !workspaceActionsDisabled &&
     !hasPendingInteraction &&
     (shouldMountWorkspaceTaskActions || isArchiveConfirming);
@@ -589,29 +580,6 @@ export const MemoTaskItem = memo(function TaskListItem({
         {archiveActionNode}
       </span>
     ) : null;
-  const pinActionButton = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      disabled={workspaceActionsDisabled}
-      onMouseDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      onClick={handleTogglePin}
-      className="inline-flex size-4 min-w-0 rounded-sm p-0 text-foreground-subtle !bg-transparent hover:text-foreground"
-      aria-label={intl.formatMessage({
-        id: isPinned ? "taskList.unpin" : "taskList.pin",
-      })}
-    >
-      <Pin className="size-4" />
-    </Button>
-  );
-  // hover:none 只让右侧 task actions 常驻；如果也用它接管 leading 槽，
-  // 触屏端的错误、未读和 loading 状态会被 Pin 永久替换。
-  const shouldRenderPinAction =
-    showPinAction && (showPinnedState || shouldSuppressWorkspaceTaskMetadata);
   const row = (
     <li
       ref={itemRef}
@@ -650,9 +618,9 @@ export const MemoTaskItem = memo(function TaskListItem({
           );
       }}
       onDragEnd={handleDragEnd}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onFocusCapture={() => setFocusActionsVisible(true)}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      onFocusCapture={(event) => setFocusActionsVisible(event.target.matches(":focus-visible"))}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setFocusActionsVisible(false);
@@ -694,49 +662,20 @@ export const MemoTaskItem = memo(function TaskListItem({
           onClick={(event) => event.stopPropagation()}
         />
       ) : null}
-      <div
-        className={cn(
-          "relative flex size-4 shrink-0 items-center justify-center",
-          // 行体是纵向列（标题行 + 运行行）时前置槽对齐首行而不是整行：默认 24px 首行居中 = 上留 4px。
-          variant === "timeline" ? "mt-0.5" : hasWorkflowRunLines ? "mt-1" : undefined,
-        )}
-      >
-        <span
-          aria-hidden="true"
-          className={cn(
-            "flex size-4 items-center justify-center transition-opacity",
-            shouldRenderPinAction && "hidden",
-            isMobileActive && "invisible",
-          )}
-        >
-          {leadingIndicator === "error" ? (
-            <span data-error-indicator="true" className="h-1.5 w-1.5 rounded-full bg-destructive" />
-          ) : leadingIndicator === "unread" ? (
-            <span
-              data-unread-indicator="true"
-              className="h-1.5 w-1.5 rounded-full bg-sky-500 dark:bg-sky-400"
-            />
-          ) : leadingIndicator === "loading" ? (
-            <SidebarRunningIndicator />
-          ) : showTimelineIdleIndicator ? (
-            <span data-idle-indicator="true" className="h-1.5 w-1.5 rounded-full bg-border" />
-          ) : null}
-        </span>
-        {shouldRenderPinAction ? (
-          <ControlHintTooltip
-            title={
-              workspaceActionsDisabledReason ??
-              intl.formatMessage({
-                id: isPinned ? "taskList.unpin" : "taskList.pin",
-              })
-            }
-            side="top"
-            align="center"
-          >
-            {pinActionButton}
-          </ControlHintTooltip>
-        ) : null}
-      </div>
+      <TaskListItemLeadingActions
+        task={task}
+        remoteSessionId={remoteSessionId}
+        isPinned={isPinned}
+        isMobileActive={isMobileActive}
+        showPinAction={showPinAction}
+        actionsVisible={shouldSuppressWorkspaceTaskMetadata}
+        indicator={leadingIndicator}
+        timeline={variant === "timeline"}
+        hasWorkflowRunLines={hasWorkflowRunLines}
+        disabledReason={workspaceActionsDisabledReason}
+        onTogglePinTask={onTogglePinTask}
+        intl={intl}
+      />
 
       {variant === "timeline" ? (
         <div className="relative flex min-w-0 flex-1 flex-col gap-0.5">
@@ -958,6 +897,7 @@ export function TaskListItemContextMenuContent({
 }) {
   const organization = useSidebarOrganization();
   const handleDeleteTask = usePermanentTaskDeletion({ task, remoteSessionId });
+  const handleToggleLockTask = useTaskLockAction(task, remoteSessionId);
   const workspaceActionsDisabled = useOptionalTabStore(
     (state) =>
       disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
@@ -1075,6 +1015,8 @@ export function TaskListItemContextMenuContent({
         ) : null
       }
       intl={intl}
+      isLocked={Boolean(task.locked)}
+      onToggleLockTask={handleToggleLockTask}
       isPinned={isPinned}
       fileManagerLabel={fileManagerLabel}
       directory={directory}

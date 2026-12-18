@@ -32,6 +32,7 @@ import {
   collectServiceMemoryDiagnostics,
   createLCodeAgentConnectionScope,
   type LCodeAgentV4ClientMode,
+  type WindowHostControllerMutation,
 } from "@lcode/services";
 import {
   AutomationRepo,
@@ -1614,12 +1615,7 @@ function createControllerRoutedTaskService(
 ): ILCodeTaskService {
   const route = async (
     params: { taskId: string; workspacePath: string; workspaceIdentity?: string },
-    mutation:
-      | { kind: "pin"; pinned: boolean }
-      | { kind: "archive"; archived: boolean }
-      | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }
-      | { kind: "mark-read"; expectedUnreadAt?: number }
-      | { kind: "mark-unread" },
+    mutation: WindowHostControllerMutation,
     allowMissingTask = false,
   ) =>
     windowHostControllerRuntime.service.mutateTask({
@@ -1633,28 +1629,28 @@ function createControllerRoutedTaskService(
       mutation,
     });
 
+  const routeMeta = async (
+    params: Parameters<ILCodeTaskService["archiveTask"]>[0],
+    mutation: WindowHostControllerMutation,
+  ) => {
+    const meta = await route(params, mutation);
+    if (!meta) throw new Error(`${mutation.kind} mutation 后 task 投影缺失`);
+    return meta;
+  };
+
   return new Proxy(base, {
     get(target, property, receiver) {
+      if (property === "setTaskLocked") {
+        return (params: Parameters<ILCodeTaskService["setTaskLocked"]>[0]) =>
+          routeMeta(params, { kind: "lock", locked: params.locked });
+      }
       if (property === "setTaskPinned") {
-        return async (params: Parameters<ILCodeTaskService["setTaskPinned"]>[0]) => {
-          const meta = await route(params, { kind: "pin", pinned: params.pinned });
-          if (!meta) throw new Error("pin mutation 后 task 投影缺失");
-          return meta;
-        };
+        return (params: Parameters<ILCodeTaskService["setTaskPinned"]>[0]) =>
+          routeMeta(params, { kind: "pin", pinned: params.pinned });
       }
       if (property === "archiveTask" || property === "unarchiveTask") {
-        return async (
-          params:
-            | Parameters<ILCodeTaskService["archiveTask"]>[0]
-            | Parameters<ILCodeTaskService["unarchiveTask"]>[0],
-        ) => {
-          const meta = await route(params, {
-            kind: "archive",
-            archived: property === "archiveTask",
-          });
-          if (!meta) throw new Error("archive mutation 后 task 投影缺失");
-          return meta;
-        };
+        return (params: Parameters<ILCodeTaskService["archiveTask"]>[0]) =>
+          routeMeta(params, { kind: "archive", archived: property === "archiveTask" });
       }
       if (property === "deleteTask") {
         return async (params: Parameters<ILCodeTaskService["deleteTask"]>[0]) => {
@@ -1697,8 +1693,8 @@ function createControllerRoutedTaskService(
           });
       }
       if (property === "setTaskUnread") {
-        return async (params: Parameters<ILCodeTaskService["setTaskUnread"]>[0]) => {
-          const meta = await route(
+        return (params: Parameters<ILCodeTaskService["setTaskUnread"]>[0]) =>
+          routeMeta(
             params,
             params.unread
               ? { kind: "mark-unread" }
@@ -1709,9 +1705,6 @@ function createControllerRoutedTaskService(
                     : {}),
                 },
           );
-          if (!meta) throw new Error("unread mutation 后 task 投影缺失");
-          return meta;
-        };
       }
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === "function" ? value.bind(target) : value;

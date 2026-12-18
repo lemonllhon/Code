@@ -24,6 +24,9 @@ import {
 interface WindowControllerTaskListRegistry {
   subscribe(listener: () => void): () => void;
   getRevision(): number;
+  getTaskRow(
+    address: WindowHostControllerTaskRow["address"],
+  ): WindowHostControllerTaskRow | undefined;
   list(
     queryKey: string,
     version: WindowControllerTaskListVersion,
@@ -69,7 +72,7 @@ function cacheVersionKey(version: WindowControllerTaskListVersion): string {
   });
 }
 
-/** 一个 Controller proxy 对应一个共享观察器；所有列表 hook 只消费其 revision。 */
+/** 一个 Controller proxy 对应一个共享观察器；列表订阅 revision，单任务读者可选择行内字段。 */
 export function getWindowControllerTaskListRegistry(
   controller: IWindowControllerService,
 ): WindowControllerTaskListRegistry {
@@ -344,6 +347,9 @@ export function getWindowControllerTaskListRegistry(
     },
     getRevision() {
       return revision;
+    },
+    getTaskRow(address) {
+      return taskRows.get(taskAddressKey(address));
     },
     list(queryKey, version, query) {
       const versionKey = cacheVersionKey(version);

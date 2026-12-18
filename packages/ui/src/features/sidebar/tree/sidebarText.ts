@@ -313,6 +313,7 @@ const labels = {
     "任务正在运行或等待操作，请先停止任务后再彻底删除。",
     "Stop the running or pending task before permanently deleting it.",
   ],
+  deleteTaskLocked: ["任务已上锁，解锁后才能删除。", "Unlock this task before deleting it."],
   deleteTaskFailed: [
     "彻底删除任务失败，请稍后重试。",
     "Failed to permanently delete task. Try again.",

@@ -1,4 +1,5 @@
 import type { LCodeTaskMeta } from "@lcode/shared";
+import { useTaskLockAction } from "@/features/sidebar/hooks/useTaskLockAction.js";
 import type { TaskDirectoryActions } from "@/features/sidebar/tasks/useTaskListItemContextActions.js";
 import { TaskForkMenu } from "@/features/sidebar/tasks/TaskForkMenu.js";
 import type { TaskForkNavigation } from "@/features/sidebar/hooks/useTaskFork.js";
@@ -56,6 +57,7 @@ export function GroupedTaskContextMenuContent({
   remoteSessionId?: string;
   onForkCreated: TaskForkNavigation;
 }) {
+  const toggleTaskLock = useTaskLockAction(task, remoteSessionId);
   return (
     <ContextMenuContent className="w-56">
       <TaskForkMenu
@@ -101,6 +103,13 @@ export function GroupedTaskContextMenuContent({
       <ContextMenuItem
         disabled={Boolean(disabledReason)}
         title={disabledReason}
+        onSelect={toggleTaskLock}
+      >
+        {intl.formatMessage({ id: task.locked ? "taskList.unlock" : "taskList.lock" })}
+      </ContextMenuItem>
+      <ContextMenuItem
+        disabled={Boolean(disabledReason)}
+        title={disabledReason}
         onSelect={() => {
           if (!disabledReason) {
             onMoveTaskToTop(task);
@@ -121,17 +130,17 @@ export function GroupedTaskContextMenuContent({
       >
         {intl.formatMessage({ id: "taskList.rename" })}
       </ContextMenuItem>
-      <ContextMenuItem
-        disabled={Boolean(disabledReason)}
-        title={disabledReason}
-        onSelect={() => {
-          if (!disabledReason) {
-            onArchiveTask(task);
-          }
-        }}
-      >
-        {intl.formatMessage({ id: "taskList.archive" })}
-      </ContextMenuItem>
+      {!task.locked && (
+        <ContextMenuItem
+          disabled={Boolean(disabledReason)}
+          title={disabledReason}
+          onSelect={() => {
+            if (!disabledReason) onArchiveTask(task);
+          }}
+        >
+          {intl.formatMessage({ id: "taskList.archive" })}
+        </ContextMenuItem>
+      )}
       <ContextMenuItem
         disabled={Boolean(disabledReason)}
         title={disabledReason}

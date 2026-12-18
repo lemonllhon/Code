@@ -12,7 +12,10 @@ import type {
 } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { buildTaskWorkspaceKey } from "./taskQueryCache.js";
-import { mergeTaskIndexRowsWithSessions } from "@/features/conversation/transport/buildTaskListResultFromSessions.js";
+import {
+  mergeTaskIndexRowsWithSessions,
+  type TaskListDetailSource,
+} from "@/features/conversation/transport/buildTaskListResultFromSessions.js";
 
 // 与 taskIndexRepo GROUPED_TASK_ORDER_STEP 对齐。
 const GROUPED_TASK_ORDER_STEP = 1000;
@@ -91,18 +94,16 @@ function sortGroupTasks(
   });
 }
 
-interface BuildGroupedTaskViewParams {
+type BuildGroupedTaskViewParams = TaskListDetailSource & {
   structure: LCodeGroupedTaskViewStructure;
   /** tasks-index active/pinned/archived 三个持久分区的 task 行并集。 */
   taskIndexItems: LCodeTaskMeta[];
-  /** sessions-index 派生的会话 activity/detail，只 enrich 命中的持久行。 */
-  sessions: LCodeTaskMeta[];
   /** 服务端权威 pin/archive id 集（grouped 视图口径 = 非 pinned 非 archived）。 */
   pinnedIds: ReadonlySet<string>;
   archivedIds: ReadonlySet<string>;
   /** tasks-index 持久删除 tombstone；优先于所有 task row/session detail。 */
   deletedIds?: ReadonlySet<string>;
-}
+};
 
 /** 客户端 join：分组结构 + task rows + session details → 与旧 listGroupedTaskView 同形的视图。 */
 export function buildGroupedTaskViewFromSessions(
@@ -110,10 +111,7 @@ export function buildGroupedTaskViewFromSessions(
 ): LCodeGroupedTaskView {
   const { structure } = params;
   const activeTaskByKey = new Map<string, LCodeTaskListItem>();
-  const taskRows = mergeTaskIndexRowsWithSessions({
-    taskIndexItems: params.taskIndexItems,
-    sessions: params.sessions,
-  });
+  const taskRows = mergeTaskIndexRowsWithSessions(params);
   for (const task of taskRows) {
     // sessions-index 仍可能保留 deleted session；deleted 是所有 grouped
     // membership 之前的负向 guard，不能依赖 archivedIds 缺失来推断它仍是普通任务。

@@ -1,6 +1,18 @@
 import type { SessionId } from "@lcode/contracts";
-import { lcodeSessionTaskCleanupParamsSchema } from "@lcode/shared";
+import {
+  lcodeSessionTaskCleanupParamsSchema,
+  type LCodeSessionTaskCleanupRefusalCode,
+} from "@lcode/shared";
 import { parseParams, type LCodeProtocolAgentServerContext } from "./server-types.js";
+
+class TaskCleanupRefusal extends Error {
+  constructor(
+    readonly code: LCodeSessionTaskCleanupRefusalCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * 受信 Host 的单任务物理删除维护入口：
@@ -25,11 +37,17 @@ export async function cleanupTaskSessions(
     const allowed = new Set(matching.sessionIds);
     for (const id of params.sessionIds) {
       if (!allowed.has(id)) {
-        throw new Error("Session is outside the confirmed task cleanup scope");
+        throw new TaskCleanupRefusal(
+          "TASK_CLEANUP_SCOPE_CHANGED",
+          "Session is outside the confirmed task cleanup scope",
+        );
       }
     }
     if (allowed.size !== new Set(params.sessionIds).size) {
-      throw new Error("Task cleanup set changed; query again before deleting");
+      throw new TaskCleanupRefusal(
+        "TASK_CLEANUP_SCOPE_CHANGED",
+        "Task cleanup set changed; query again before deleting",
+      );
     }
     const targetIds = [...new Set([params.rootSessionId, ...params.sessionIds])];
     for (const id of targetIds) {
@@ -46,7 +64,10 @@ export async function cleanupTaskSessions(
         context.v4Interactions.hasPendingForSession(id) ||
         context.v4Gateway?.hasResidencyBlockingCommands(id)
       ) {
-        throw new Error("Task session is running; stop it before deleting the task");
+        throw new TaskCleanupRefusal(
+          "TASK_CLEANUP_BUSY",
+          "Task session is running; stop it before deleting the task",
+        );
       }
     }
     for (const id of targetIds) {

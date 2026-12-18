@@ -2147,6 +2147,9 @@ export const lcodeSessionTaskCleanupParamsSchema = z.strictObject({
   sessionIds: z.array(nonEmptyString).optional(),
 });
 export type LCodeSessionTaskCleanupParams = z.infer<typeof lcodeSessionTaskCleanupParamsSchema>;
+const taskCleanupRefusalCode = z.enum(["TASK_CLEANUP_BUSY", "TASK_CLEANUP_SCOPE_CHANGED"]);
+export type LCodeSessionTaskCleanupRefusalCode = z.infer<typeof taskCleanupRefusalCode>;
+export const lcodeSessionTaskCleanupRefusalSchema = z.object({ code: taskCleanupRefusalCode });
 export const lcodeSessionWorktreeCleanupResultSchema = z
   .object({ sessionIds: z.array(nonEmptyString) })
   .strict();

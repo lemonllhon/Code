@@ -397,6 +397,10 @@ import type { LCodeAgentCommandResolver } from "#src/domains/session/agent-host/
 import { buildAgentTelemetrySpawnEnv } from "#src/domains/session/agent-host/agentTelemetryEnv.js";
 import { resolveLCodeAgentPresentationSurface } from "#src/domains/session/agent-host/lcodeAgentPresentationSurface.js";
 import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
+import {
+  finalizeRemovedProjectTasks,
+  setProjectMemberTaskArchived,
+} from "#src/domains/session/agent-host/projectTaskCleanup.js";
 import { createLCodeSessionService } from "#src/domains/session/session-rpc/lcodeSessionService.js";
 import { createLCodeTaskIndexSyncer } from "#src/domains/session/agent-host/lcodeTaskIndexSyncer.js";
 import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
@@ -2122,20 +2126,16 @@ export function createLocalServices(options: {
           sessionIds,
         });
       }
-      for (const taskId of sessionIds) {
-        await lcodeTaskService.deleteTask({
-          taskId,
+      const finalize = lcodeTaskService[finalizeRemovedProjectTasks];
+      await finalize(
+        {
           workspacePath: binding.originalWorkspacePath,
           workspaceIdentity: binding.originalWorkspaceIdentity,
-          purgeHistory: true,
-        });
-        await lcodeTaskService.deleteTask({
-          taskId,
-          workspacePath: binding.workspacePath,
-          workspaceIdentity: binding.workspaceIdentity,
-          purgeHistory: true,
-        });
-      }
+        },
+        sessionIds,
+      );
+      const { workspacePath, workspaceIdentity } = binding;
+      await finalize({ workspacePath, workspaceIdentity }, sessionIds);
     },
   });
   const terminalService = createTerminalService({
@@ -2176,7 +2176,7 @@ export function createLocalServices(options: {
             ...scope,
             taskId: session.sessionId,
           });
-          if (meta && !archived.has(session.sessionId)) ids.push(session.sessionId);
+          if (meta && !meta.locked && !archived.has(session.sessionId)) ids.push(session.sessionId);
         }
         return ids;
       },
@@ -2185,9 +2185,7 @@ export function createLocalServices(options: {
           const scope =
             snapshot.sessions.find((session) => session.sessionId === taskId)?.memberScope ??
             snapshot.origin;
-          if (!(await lcodeTaskService.getTaskMeta({ ...scope, taskId }))) continue;
-          if (archived) await lcodeTaskService.archiveTask({ ...scope, taskId });
-          else await lcodeTaskService.unarchiveTask({ ...scope, taskId });
+          await setProjectMemberTaskArchived(lcodeTaskService, { ...scope, taskId }, archived);
         }
       },
       deleteSessions: async (snapshot) => {
@@ -2200,7 +2198,7 @@ export function createLocalServices(options: {
           const scope =
             snapshot.sessions.find((session) => session.sessionId === taskId)?.memberScope ??
             snapshot.origin;
-          await lcodeTaskService.deleteTask({ ...scope, taskId, purgeHistory: true });
+          await lcodeTaskService[finalizeRemovedProjectTasks](scope, [taskId]);
         }
       },
       stopSessions: async (snapshot) => {

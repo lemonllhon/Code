@@ -1850,9 +1850,14 @@ nodes:
   - id: persistence.task-index
     kind: persistence
     label: Task sqlite index
+    aliases: [会话上锁, 解锁任务, 防误删]
     codeSeeds:
       - symbol: TaskIndexRepo
         file: packages/services/src/domains/session/task-index/taskIndexRepo.ts
+      - symbol: ILCodeTaskService
+        file: packages/services/src/domains/session/task-index/lcodeTaskService.ts
+    invariants:
+      - "A session's deletion lock is scoped task-index metadata, not a conversation mode, pin or sidebar preference. Single-task archive and deletion must honor it before destructive side effects."
   - id: service.filesystem-directory-listing
     kind: service
     label: Bounded FileSystemPort directory listing

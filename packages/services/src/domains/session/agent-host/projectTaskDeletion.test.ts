@@ -66,7 +66,9 @@ test("project deletion purges archived, pinned and hidden index rows only after 
         updatedAt: 1,
       },
     });
+    await service.setTaskLocked({ ...scope, taskId: "pinned", locked: true });
     await assert.rejects(service.deleteWorkspaceTasks(scope), /diagnostics unavailable/);
+    assert.equal((await repo.getTaskMeta({ ...scope, taskId: "pinned" }))?.locked, true);
     assert.equal((await repo.listTaskMetas(scope)).length, 2);
     fail = false;
     await service.deleteWorkspaceTasks(scope);

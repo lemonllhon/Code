@@ -691,7 +691,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     expanded: true,
     collapsedLimit: 1,
   });
-  const sessionsIndexItems = controllerTaskFacts.items;
+  const controllerItems = controllerTaskFacts.items;
   // 缓存命中即视为已初始化：重挂载后 Controller 列表会重新进入 loading，若不把闩锁一起
   // 从缓存种下，第一帧仍会关门闪一下。
   const initializedLatchRef = useRef(
@@ -707,8 +707,8 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
   // 但对单调闩锁而言「提前置位」等价于「提前就绪」，只会让门禁更早开门，不会产生错误状态。
   // 换成任何可回落 / 依赖提交顺序的状态，这个写法就会漏帧且不可复现——那种状态必须用 effect。
   initializedLatchRef.current = initialized;
-  const sessionsIndexItemsRef = useRef(sessionsIndexItems);
-  sessionsIndexItemsRef.current = sessionsIndexItems;
+  const controllerItemsRef = useRef(controllerItems);
+  controllerItemsRef.current = controllerItems;
   // pin/archive 归属版本：mutation 后 bump，grouped 视图（非 pinned 非 archived）随之权威 re-filter。
   const membershipVersion = useTaskListMembershipVersion();
   const optimisticTaskOverlayByWorkspaceKey = useWorkspaceTaskOptimisticOverlayByWorkspaceKey(
@@ -800,7 +800,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         const nextView = buildGroupedTaskViewFromSessions({
           structure,
           taskIndexItems: membership.taskIndexItems,
-          sessions: sessionsIndexItemsRef.current,
+          controllerItems: controllerItemsRef.current,
           pinnedIds: membership.pinnedIds,
           archivedIds: membership.archivedIds,
           deletedIds: membership.deletedIds,
@@ -923,7 +923,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
   // sessions-index 内容变化再触发内存 join；避免 mount effect 与 index effect 首帧重复发起请求。
   useEffect(() => {
     void refresh();
-  }, [refresh, sessionsIndexItems]);
+  }, [refresh, controllerItems]);
 
   const createGroup = useCallback(async (): Promise<LCodeTaskGroup> => {
     setSaving(true);

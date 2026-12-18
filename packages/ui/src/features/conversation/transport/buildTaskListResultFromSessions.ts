@@ -1,5 +1,6 @@
 // 左侧列表投影：tasks-index 决定持久行集合与 membership，sessions-index 只补实时 activity/detail。
 // 这里保持纯函数，供 Project/Timeline/Pinned/Archived/Grouped 共用同一字段权威。
+import type { WindowHostControllerTaskListItem } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { matchesTaskListMembershipKind } from "@lcode/shared/lcode-protocol-v4";
 import { buildTaskEntityKey } from "@/features/sidebar/model/taskQueryCache.js";
@@ -48,6 +49,7 @@ interface BuildTaskListResult {
 function mergeTaskIndexRowWithSession(
   taskIndexTask: LCodeTaskMeta,
   sessionTask: LCodeTaskMeta,
+  locked: LCodeTaskMeta["locked"],
 ): LCodeTaskMeta {
   const activity = getTaskListRowActivity(sessionTask);
   const sessionTitle = sessionTask.title.trim();
@@ -60,6 +62,7 @@ function mergeTaskIndexRowWithSession(
       : undefined;
   const merged: LCodeTaskMeta = {
     ...taskIndexTask,
+    locked,
     title: sessionTitleWins ? sessionTask.title : taskIndexTask.title,
     titleOverridden,
     // session activity 是创建/活动时间与终态的实时权威；task row 只在 summary 缺失时兜底。
@@ -77,20 +80,28 @@ function mergeTaskIndexRowWithSession(
   return activity ? attachTaskListRowActivity(merged, activity) : merged;
 }
 
+export type TaskListDetailSource =
+  | { sessions: LCodeTaskMeta[] }
+  | { controllerItems: WindowHostControllerTaskListItem[] };
+
 /**
  * 以 tasks-index 行为左表做字段级 join。summary 缺失时保留原 task 引用；session-only 冷摘要
  * 不会进入持久列表，新建短窗口由既有 optimistic/live overlay 负责。
  */
-export function mergeTaskIndexRowsWithSessions(params: {
-  taskIndexItems: LCodeTaskMeta[];
-  sessions: LCodeTaskMeta[];
-}): LCodeTaskMeta[] {
+export function mergeTaskIndexRowsWithSessions(
+  params: { taskIndexItems: LCodeTaskMeta[] } & TaskListDetailSource,
+): LCodeTaskMeta[] {
+  const fromController = "controllerItems" in params;
+  const details = fromController ? params.controllerItems : params.sessions;
   const sessionByEntityKey = new Map(
-    params.sessions.map((session) => [buildTaskEntityKey(session), session]),
+    details.map((session) => [buildTaskEntityKey(session), session]),
   );
   return params.taskIndexItems.map((task) => {
     const session = sessionByEntityKey.get(buildTaskEntityKey(task));
-    return session ? mergeTaskIndexRowWithSession(task, session) : task;
+    if (!session) return task;
+    // Controller 行已合入 Host 索引的锁，可能比缓存的分组行更新。普通会话摘要没有锁的写权。
+    const locked = fromController ? (session.locked ?? task.locked) : task.locked;
+    return mergeTaskIndexRowWithSession(task, session, locked);
   });
 }
 

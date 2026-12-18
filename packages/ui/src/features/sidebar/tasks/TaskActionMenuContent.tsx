@@ -18,6 +18,7 @@ interface TaskActionMenuSeparatorProps {
 
 export function TaskActionMenuContent({
   intl,
+  isLocked,
   isPinned,
   fileManagerLabel,
   directory,
@@ -34,6 +35,7 @@ export function TaskActionMenuContent({
   CopyGroup = Fragment,
   Item,
   Separator,
+  onToggleLockTask,
   onTogglePinTask,
   onStartRenameTask,
   onArchiveTask,
@@ -52,6 +54,7 @@ export function TaskActionMenuContent({
   intl: {
     formatMessage: (desc: { id: string }, values?: Record<string, string>) => string;
   };
+  isLocked: boolean;
   isPinned: boolean;
   fileManagerLabel: string;
   directory?: TaskDirectoryActions;
@@ -72,6 +75,7 @@ export function TaskActionMenuContent({
   CopyGroup?: React.ComponentType<{ children: React.ReactNode }>;
   Item: React.ComponentType<TaskActionMenuItemProps>;
   Separator: React.ComponentType<TaskActionMenuSeparatorProps>;
+  onToggleLockTask: () => void;
   onTogglePinTask: () => void;
   onStartRenameTask: () => void;
   onArchiveTask: () => void;
@@ -94,6 +98,15 @@ export function TaskActionMenuContent({
 
   return (
     <>
+      <Item
+        disabled={taskTargetActionsDisabled}
+        title={disabledReason}
+        onSelect={() => {
+          if (!taskTargetActionsDisabled) onToggleLockTask();
+        }}
+      >
+        {intl.formatMessage({ id: isLocked ? "taskList.unlock" : "taskList.lock" })}
+      </Item>
       <Item
         disabled={taskTargetActionsDisabled || disablePinTaskAction}
         title={taskTargetActionsDisabled ? disabledReason : undefined}
@@ -128,18 +141,20 @@ export function TaskActionMenuContent({
         {intl.formatMessage({ id: "taskList.markAsUnread" })}
       </Item>
       {organizationMenu}
-      <Item
-        disabled={taskTargetActionsDisabled}
-        title={disabledReason}
-        onSelect={() => {
-          if (!taskTargetActionsDisabled) {
-            onArchiveTask();
-          }
-        }}
-      >
-        {intl.formatMessage({ id: "taskList.archive" })}
-      </Item>
-      {onDeleteTask ? (
+      {!isLocked ? (
+        <Item
+          disabled={taskTargetActionsDisabled}
+          title={disabledReason}
+          onSelect={() => {
+            if (!taskTargetActionsDisabled) {
+              onArchiveTask();
+            }
+          }}
+        >
+          {intl.formatMessage({ id: "taskList.archive" })}
+        </Item>
+      ) : null}
+      {!isLocked && onDeleteTask ? (
         <Item
           variant="destructive"
           data-testid="task-delete-permanently"

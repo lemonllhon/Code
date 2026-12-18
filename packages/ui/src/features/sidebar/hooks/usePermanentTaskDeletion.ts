@@ -98,7 +98,7 @@ export function finalizePermanentTaskDeletion(params: {
 type PermanentDeleteTaskTarget =
   | LCodeTaskMeta
   | (Pick<LCodeTaskMeta, "taskId" | "workspacePath"> &
-      Partial<Pick<LCodeTaskMeta, "workspaceIdentity" | "title" | "forkedFromTaskId">>);
+      Partial<Pick<LCodeTaskMeta, "workspaceIdentity" | "title" | "forkedFromTaskId" | "locked">>);
 
 function isTaskMetaBusy(task: PermanentDeleteTaskTarget): boolean {
   return "traceId" in task && (isTaskListRowActive(task) || getTaskListAttention(task) !== null);
@@ -125,6 +125,10 @@ export function usePermanentTaskDeletion(params: {
 
   return useCallback(async () => {
     if (!task?.taskId || !task.workspacePath || inFlightRef.current || !resolved.rpcReady) {
+      return;
+    }
+    if (task.locked) {
+      toast(sidebarText("deleteTaskLocked"));
       return;
     }
     const busy = Boolean(isRunning) || isTaskMetaBusy(task);
@@ -162,7 +166,9 @@ export function usePermanentTaskDeletion(params: {
       finalizePermanentTaskDeletion({ task, organization });
     } catch (error) {
       const message = getErrorMessage(error);
-      if (/running|stop it before deleting/i.test(message)) {
+      if (error instanceof Error && "code" in error && error.code === "TASK_LOCKED") {
+        toast(sidebarText("deleteTaskLocked"));
+      } else if (/running|stop it before deleting/i.test(message)) {
         toast(sidebarText("deleteTaskRunning"));
       } else {
         logger.error("[usePermanentTaskDeletion] deleteTask failed", error);
