@@ -20,6 +20,7 @@ import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js
 import { readSkillMetadata } from "./skillMetadata.js";
 import { resolveSkillWatchTargets } from "./skillWatchPaths.js";
 import { scanExtensionDirectory } from "#src/domains/extensions/security/extensionSecurityScanner.js";
+import { attachSkillRoiMetrics } from "#src/domains/extensions/roi/extensionUsageLedger.js";
 import {
   collectWorkspaceCliConfigPaths,
   discoverEnabledPluginsForWorkspace,
@@ -788,7 +789,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         readSkillModeMap(params.workspacePath),
         params.workspacePath ? collectWorkspaceCliConfigPaths(params.workspacePath) : [],
       ]);
-      const skills = attachUsageMode(discovered, modeByPath);
+      const skills = attachSkillRoiMetrics(attachUsageMode(discovered, modeByPath));
       const watchPaths: SkillWatchTarget[] = await resolveSkillWatchTargets({
         skillRootPaths: watchRootPaths,
         configFilePaths: [

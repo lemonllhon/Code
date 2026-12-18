@@ -23,6 +23,7 @@ import type {
 } from "@lcode/shared";
 import type { IMcpSyncService } from "./mcpSync.js";
 import { checkRemoteSyncDirectoryWriteAccess } from "#src/domains/extensions/remote-sync/remoteSyncWriteAccess.js";
+import { evaluateHostIdleMcpServers } from "#src/domains/extensions/roi/extensionUsageLedger.js";
 
 type McpConfigKeyName = "mcp.servers" | "mcpServers";
 
@@ -84,18 +85,14 @@ export function createMcpSyncService(
   dependencies: McpSyncServiceDependencies = {},
 ): IMcpSyncService {
   return {
-    async loadMcpFromUserDirectory(request) {
-      return loadMcpFromUserDirectory(request);
-    },
-    async listWorkspaceMcpServerStatuses(params) {
-      if (!dependencies.listMcpServerStatuses) {
+    loadMcpFromUserDirectory: (request) => loadMcpFromUserDirectory(request),
+    getIdleGovernance: (params) => evaluateHostIdleMcpServers(params.servers),
+    listWorkspaceMcpServerStatuses: async (params) => {
+      if (!dependencies.listMcpServerStatuses)
         throw new Error("MCP server status listing is unavailable in this runtime");
-      }
       return dependencies.listMcpServerStatuses(params);
     },
-    async saveMcpToUserDirectory(payload) {
-      await saveMcpToUserDirectory(payload);
-    },
+    saveMcpToUserDirectory: (payload) => saveMcpToUserDirectory(payload),
     async listLocalUserMcpCandidates() {
       const localHomeDir = resolveUserHomeDir();
       return {

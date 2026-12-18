@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import type { ModelSelectionView } from "@lcode/services";
+import type { PassiveModelHealthBadge } from "@lcode/shared";
 
 type ModelSelectionProviderView = ModelSelectionView["providers"][number];
 import { cn } from "@/shared/lib/utils.js";
@@ -17,6 +18,12 @@ import {
   formatQuotaResetCountdown,
   type CompactQuotaBadge,
 } from "@/features/settings/providers/hooks/providerQuotaSummary.js";
+import {
+  ensurePassiveModelHealthSnapshot,
+  getPassiveHealthVersion,
+  readCachedPassiveModelHealth,
+  subscribePassiveHealth,
+} from "@/features/settings/providers/hooks/passiveModelHealthCache.js";
 
 export interface ModelSelectQuotaGroupRef {
   readonly key: string;
@@ -87,8 +94,12 @@ export function PassiveProviderQuotaPill({
 
 /** 二级模型子菜单顶部摘要条：仅在当前单个供应商展开时按需拉取（复用 Host 60s 缓存）。 */
 function ModelSelectProviderQuotaHeader({ provider }: { provider: ModelSelectionProviderView }) {
+  const services = useOptionalServices();
   const { intl, locale } = useLCodeIntl();
   const state = useOnDemandProviderQuota(provider, { enabled: true });
+  useEffect(() => {
+    ensurePassiveModelHealthSnapshot(services?.usageStatsService);
+  }, [services?.usageStatsService]);
   const badge = state.badge;
   if (!badge) return null;
   const resetText = formatQuotaResetCountdown(badge.resetAt, locale);
@@ -107,7 +118,50 @@ function ModelSelectProviderQuotaHeader({ provider }: { provider: ModelSelection
   );
 }
 
-/** 模型行极简微标：仅对显式声明 modelId/includedModelIds 的模型级额度池展示。 */
+/** 零 Token 被动模型健康微圆点：仅基于真实历史调用，无调用时完全隐藏。 */
+export function PassiveModelHealthDot({
+  health,
+  testId,
+}: {
+  health: PassiveModelHealthBadge;
+  testId?: string;
+}) {
+  const { intl } = useLCodeIntl();
+  if (health.status === "unknown") return null;
+  const rate = health.successRate == null ? 0 : Math.round(health.successRate * 100);
+  const baseText =
+    health.requestCount === 0 && health.cooldownUntil
+      ? intl.formatMessage({ id: "model.health.cooldown" })
+      : intl.formatMessage(
+          { id: `model.health.${health.status}` },
+          {
+            rate,
+            calls: health.requestCount,
+            rateLimited: health.rateLimitedCount,
+          },
+        );
+  const ttftSuffix =
+    health.avgTtftMs != null
+      ? intl.formatMessage({ id: "model.health.ttft" }, { ms: health.avgTtftMs })
+      : "";
+  const dotClass =
+    health.status === "unhealthy"
+      ? "bg-destructive"
+      : health.status === "degraded"
+        ? "bg-warning"
+        : "bg-emerald-500";
+  return (
+    <span
+      data-testid={testId}
+      data-model-health={health.status}
+      title={`${baseText}${ttftSuffix}`}
+      aria-label={`${baseText}${ttftSuffix}`}
+      className={cn("inline-block size-2 shrink-0 rounded-full", dotClass)}
+    />
+  );
+}
+
+/** 模型行极简微标：组合被动健康圆点与显式声明的模型级额度池。 */
 function ModelSelectItemQuotaBadge({
   provider,
   modelId,
@@ -118,18 +172,41 @@ function ModelSelectItemQuotaBadge({
   const services = useOptionalServices();
   const { locale } = useLCodeIntl();
   useCachedQuotaVersion();
-  if (provider.config.access?.type !== "oauth-account") return null;
-  const entries = readCachedOAuthChannelEntries(
-    services?.providerAccountService,
-    provider.config.access.channelId,
+  const usageStatsService = services?.usageStatsService;
+  useSyncExternalStore(
+    useCallback(
+      (listener) => subscribePassiveHealth(usageStatsService, listener),
+      [usageStatsService],
+    ),
+    () => getPassiveHealthVersion(usageStatsService),
+    () => 0,
   );
-  const badge = findModelQuotaBadge(entries, modelId, locale);
-  if (!badge) return null;
+  const health = readCachedPassiveModelHealth(usageStatsService, provider.providerId, modelId);
+  const quotaBadge =
+    provider.config.access?.type === "oauth-account"
+      ? findModelQuotaBadge(
+          readCachedOAuthChannelEntries(
+            services?.providerAccountService,
+            provider.config.access.channelId,
+          ),
+          modelId,
+          locale,
+        )
+      : null;
+  if (health.status === "unknown" && !quotaBadge) return null;
   return (
-    <ProviderQuotaPill
-      badge={badge}
-      testId={`model-select-item-quota-${provider.providerId}-${modelId}`}
-    />
+    <span className="inline-flex shrink-0 items-center gap-1.5">
+      <PassiveModelHealthDot
+        health={health}
+        testId={`model-select-item-health-${provider.providerId}-${modelId}`}
+      />
+      {quotaBadge ? (
+        <ProviderQuotaPill
+          badge={quotaBadge}
+          testId={`model-select-item-quota-${provider.providerId}-${modelId}`}
+        />
+      ) : null}
+    </span>
   );
 }
 

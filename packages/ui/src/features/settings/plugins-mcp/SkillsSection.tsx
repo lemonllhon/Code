@@ -35,6 +35,7 @@ import {
   SkillsDiagnosticsBanner,
 } from "./SkillDetailFields.js";
 import { ExtensionSecurityBadge, ExtensionSecurityReportPanel } from "./ExtensionSecurityReport.js";
+import { SkillRoiBadge, SkillRoiSummaryBanner } from "./SkillRoiBanner.js";
 import { useSkillsAutoRefresh } from "./hooks/useSkillsAutoRefresh.js";
 import { filterSkillsForProvider } from "@/features/settings/plugins-mcp/model/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js";
@@ -618,6 +619,7 @@ export function SkillsSection({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="truncate text-ui-base font-medium text-foreground">{skill.name}</span>
             <ExtensionSecurityBadge report={skill.securityReport} />
+            <SkillRoiBadge skill={skill} />
           </div>
           <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
             {resolveSkillDisplayDescription(skill, locale) ||
@@ -634,19 +636,17 @@ export function SkillsSection({
             onChange={(mode) => void setMode(skill.id, mode)}
           />
           {skill.scope === "plugin" ? null : (
-            <>
-              <TooltipButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0 text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
-                aria-label={intl.formatMessage({ id: "common.delete" })}
-                hint={intl.formatMessage({ id: "common.delete" })}
-                onClick={() => void handleDeleteSkill(skill)}
-              >
-                <Trash2 className="size-3.5" aria-hidden="true" />
-              </TooltipButton>
-            </>
+            <TooltipButton
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0 text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
+              aria-label={intl.formatMessage({ id: "common.delete" })}
+              hint={intl.formatMessage({ id: "common.delete" })}
+              onClick={() => void handleDeleteSkill(skill)}
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+            </TooltipButton>
           )}
         </div>
       </div>
@@ -748,6 +748,9 @@ export function SkillsSection({
       <p className="text-ui-sm text-foreground-subtle">
         {intl.formatMessage({ id: "settings.skills.mode.help" })}
       </p>
+      {targetServiceResolution.rpcReady && !loading && projectionMatchesTarget ? (
+        <SkillRoiSummaryBanner skills={skills} disabled={modeChangePending} onSetMode={setMode} />
+      ) : null}
       {!targetServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
       ) : loading || !projectionMatchesTarget ? (

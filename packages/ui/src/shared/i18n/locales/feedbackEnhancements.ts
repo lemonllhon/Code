@@ -1,6 +1,8 @@
+import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
 import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.js";
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
+  ...extensionRoiHealthZhCN,
   ...memoryGovernanceZhCN,
   "feedback.submit.openGitHubIssues": "去 GitHub Issues",
   "feedback.tickets.column.actions": "操作",
@@ -11,6 +13,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
 };
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
+  ...extensionRoiHealthEnUS,
   ...memoryGovernanceEnUS,
   "feedback.submit.openGitHubIssues": "GitHub Issues",
   "feedback.tickets.column.actions": "Actions",

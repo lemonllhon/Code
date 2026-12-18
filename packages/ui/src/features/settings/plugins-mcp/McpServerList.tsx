@@ -7,6 +7,8 @@ import {
   type McpServerStatus,
   type LCodeMcpServer,
 } from "@lcode/shared";
+import type { IMcpSyncService } from "@lcode/services";
+import { McpIdleBanner } from "./McpIdleBanner.js";
 import { ExtensionSecurityBadge } from "./ExtensionSecurityReport.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
@@ -210,6 +212,7 @@ function McpServerItem({
 
 export function McpServerList({
   servers,
+  mcpSyncService,
   onCreate,
   onEdit,
   onToggle,
@@ -219,6 +222,7 @@ export function McpServerList({
   hideMetadata = false,
 }: {
   servers: LCodeMcpServer[];
+  mcpSyncService?: Partial<Pick<IMcpSyncService, "getIdleGovernance">>;
   onCreate: () => void;
   onEdit: (server: LCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
@@ -246,18 +250,29 @@ export function McpServerList({
   }
 
   return (
-    <SettingsResourceList
-      items={servers}
-      getKey={(server) => server.id}
-      renderItem={(server) => (
-        <McpServerItem
-          server={server}
-          onEdit={onEdit}
-          onToggle={onToggle}
-          onOpenAuthorization={onOpenAuthorization}
-          hideMetadata={hideMetadata}
+    <div className="space-y-3">
+      {mcpSyncService ? (
+        <McpIdleBanner
+          servers={servers}
+          mcpSyncService={mcpSyncService}
+          onDisableServer={async (id) => {
+            onToggle(id, false);
+          }}
         />
-      )}
-    />
+      ) : null}
+      <SettingsResourceList
+        items={servers}
+        getKey={(server) => server.id}
+        renderItem={(server) => (
+          <McpServerItem
+            server={server}
+            onEdit={onEdit}
+            onToggle={onToggle}
+            onOpenAuthorization={onOpenAuthorization}
+            hideMetadata={hideMetadata}
+          />
+        )}
+      />
+    </div>
   );
 }

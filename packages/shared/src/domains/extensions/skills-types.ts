@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { ExtensionSecurityReport } from "./extension-security-scan-types.js";
+import type { SkillUsageRoiMetrics } from "./extensionRoiAndHealth.js";
+export * from "./extensionRoiAndHealth.js";
 
 export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
 export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);
@@ -44,6 +46,8 @@ export interface SkillSummary {
   metadata?: SkillMetadata;
   /** Host 零网络静态安全扫描结果（只读派生，不落盘）。 */
   securityReport?: ExtensionSecurityReport;
+  /** Host 只读本地 SQLite 派生技能 ROI 指标（显式调用/读取次数与提示词 token 开销）。 */
+  roi?: SkillUsageRoiMetrics;
 }
 
 export interface SkillsCapability {

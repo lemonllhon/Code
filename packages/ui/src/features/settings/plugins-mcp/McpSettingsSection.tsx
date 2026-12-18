@@ -1331,14 +1331,13 @@ export function McpSettingsSection({
             <McpServerList
               hideMetadata
               servers={installedServers}
+              mcpSyncService={services.mcpSyncService}
               onCreate={handleCreate}
               onEdit={handleEdit}
               onToggle={handleToggle}
               onOpenAuthorization={handleOpenAuthorization}
               emptyTitle={intl.formatMessage({ id: "settings.mcp.emptyTitle" })}
-              emptyDescription={intl.formatMessage({
-                id: "settings.mcp.emptyDescription",
-              })}
+              emptyDescription={intl.formatMessage({ id: "settings.mcp.emptyDescription" })}
             />
           ) : scopedServers.length === 0 && !query.trim() ? (
             <PluginInstallEmptyState

@@ -1,6 +1,7 @@
 import type {
   LoadCliMcpFromUserDirectoryRequest,
   LoadCliMcpFromUserDirectoryResult,
+  McpIdleGovernanceEntry,
   McpSyncCandidateListResult,
   McpSyncExportResult,
   McpSyncExportedServer,
@@ -43,6 +44,9 @@ export interface IMcpSyncService {
     remoteWorkspacePath?: string;
     overwrite?: false;
   }): Promise<McpSyncImportResult>;
+  getIdleGovernance?(params: {
+    servers: ReadonlyArray<{ id: string; name: string; enabled: boolean }>;
+  }): Promise<McpIdleGovernanceEntry[]>;
 }
 
 export const IMcpSyncService = createServiceDescriptor<IMcpSyncService>(ServiceChannels.McpSync);
