@@ -125,6 +125,26 @@ class BusyError extends Error {`,
     "  if (compact.length < prior.length) return true",
     '  if (compact.length < prior.length) return "reduced"',
   );
+  // 4) 连字符长标签边界修正（plugins 6750c53be / #2463）：
+  // 根因：NOTICE_TAG_NAMES 含 channel，正则末尾的 \b 会在连字符处断开，把 <channel-notification> 等标签误判为未闭合通知导致 400，
+  // 且 <task-notification\b 会放过 <task-notification-summary> 使其被误当作用户插入重放。
+  // 修复依据：改用 (?=\s|\/?>|$) 仅匹配完整标签名。
+  source = replacePinned(
+    source,
+    "`^(?:<(?:${NOTICE_TAG_NAMES}|task-notification|system-reminder)\\\\b|\\\\[(?:SYSTEM NOTIFICATION|MESSAGE FROM NON-USER SOURCE) - NOT USER INPUT\\\\])`",
+    "`^(?:<(?:${NOTICE_TAG_NAMES}|task-notification|system-reminder)(?=\\\\s|\\\\/?>|$)|\\\\[(?:SYSTEM NOTIFICATION|MESSAGE FROM NON-USER SOURCE) - NOT USER INPUT\\\\])`",
+  );
+  source = replacePinned(
+    source,
+    "`<\\\\/?(?:${NOTICE_TAG_NAMES}|task-notification|system-reminder)\\\\b`",
+    "`<\\\\/?(?:${NOTICE_TAG_NAMES}|task-notification|system-reminder)(?=\\\\s|\\\\/?>|$)`",
+  );
+  source = replacePinned(
+    source,
+    "if (nonUserSourceNotice.test(trimmed) && !/<task-notification\\b/.test(trimmed)) {",
+    "if (nonUserSourceNotice.test(trimmed) && !/<task-notification(?=\\s|\\/?>|$)/.test(trimmed)) {",
+  );
+
   return replacePinned(
     source,
     "if (!sameBeforePendingCall(this.expectedMessages.slice(0, expectedSplit), history.slice(0, split))) return false",

@@ -13,7 +13,8 @@ test("OAuth plugin picker stages only the native selection after explicit trust"
       showMessageBox:async options=>{state.message=options;return {response:Number(state.trust)}}};`,
       "@lcode/services/desktop-main": `export const getAppConfigDir=()=>"settings";
     export async function stageOAuthPlugin(source,root,confirm){
-      return await confirm({name:'Test Plugin',version:'1.2.3',id:'demo'})?source+'|'+root:null;
+      const risk = source.includes("risk");
+      return await confirm({name:'Test Plugin',version:'1.2.3',id:'demo',...(risk?{risk:true,riskNote:'Vendor may suspend accounts'}:{})})?source+'|'+root:null;
     }`,
     },
   );
@@ -29,8 +30,13 @@ test("OAuth plugin picker stages only the native selection after explicit trust"
   assert.equal(state.message.cancelId, 0);
   assert.match(state.message.message, /Test Plugin 1\.2\.3/u);
   assert.match(state.message.detail, /chosen[\s\S]+本机权限/u);
+  assert.equal(state.message.detail.includes("封禁风险"), false);
+  state.selected = "chosen-risk";
   locale = "en-US";
   state.trust = true;
-  assert.match(await pick({}, "ignored"), /^chosen\|settings[\\/]oauth-plugins$/u);
-  assert.match(state.message.detail, /trusted sources/u);
+  assert.match(await pick({}, "ignored"), /^chosen-risk\|settings[\\/]oauth-plugins$/u);
+  assert.match(
+    state.message.detail,
+    /trusted sources[\s\S]+Ban risk notice: Vendor may suspend accounts/u,
+  );
 });

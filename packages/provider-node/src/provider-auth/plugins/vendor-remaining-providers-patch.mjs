@@ -47,7 +47,7 @@ async function readIDE() {`,
         "  m.systemInstruction = si",
         "  m.systemInstruction = si\n  m = breakToolRefLoops(m).body",
       );
-    // 目录来自 Droid 1.21.1，保留默认首选项及现有协议路由。
+    // 目录来自 Droid 1.21.1 + 1.32.4，保留默认首选项（前 24 项）及现有协议路由。
     source = replacePinned(
       source,
       "  // The Fast Mode models come last",
@@ -57,6 +57,7 @@ async function readIDE() {`,
   ["gpt-6.1-terra", "GPT-6.1 Terra", RESPONSES, "openai", 1050000, 128000, E6, true, 0.4],
   ["gemini-4-neon", "Gemini 4 Neon", GEMINI, "google", 1048576, 65536, E4, true, 1.2],
   ["muse-spark-open", "Muse Spark Open", CHAT, "baseten", 1040000, 131072, E5, true, 0.5],
+  ["gpt-6.3-astra", "GPT-6.3 Astra", RESPONSES, "openai", 1050000, 128000, E5, true, 3.2],
   // The Fast Mode models come last`,
     );
     source = replacePinned(
@@ -64,6 +65,7 @@ async function readIDE() {`,
       '  ["gpt-6-sol-fast",',
       `  ["gpt-6.2-astra-fast", "GPT-6.2 Astra Fast Mode", RESPONSES, "openai", 1050000, 128000, E5, true, 6.4],
   ["gpt-6.2-sol-fast", "GPT-6.2 Sol Fast Mode", RESPONSES, "openai", 1050000, 128000, E5, true, 1.6],
+  ["gpt-6.3-astra-fast", "GPT-6.3 Astra Fast Mode", RESPONSES, "openai", 1050000, 128000, E5, true, 6.4],
   ["gpt-6-sol-fast",`,
     );
     return replacePinned(

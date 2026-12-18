@@ -10,6 +10,12 @@ export const oauthPluginsZhCN = {
   "settings.oauth.plugin.importError":
     "导入失败。请选择含有有效 lcode-oauth.json 和完整插件文件的文件夹重试。",
   "settings.oauth.plugin.removeError": "无法删除 OAuth 插件。请检查连接后重试。",
+  "settings.oauth.plugin.riskBadge": "封禁风险",
+  "settings.oauth.plugin.riskDefault":
+    "此插件作者提示：供应商可能会封禁或暂停在官方应用外使用的账号，请使用可承受风险的账号。",
+  "settings.oauth.signInExpiringSoon": "登录将在 {days} 天后失效，请及时重新授权。",
+  "settings.oauth.signInExpired": "登录已失效，请重新授权。",
+  "settings.oauthUsage.sharedWorkspaceCredits": "同工作区共享余额（多席位不重复计入）",
   "settings.oauth.copy.instructions.agyGoogle":
     "打开或复制授权链接完成 Google 登录，然后将页面显示的授权码（或完整回调地址）粘贴到下方。",
   "settings.oauth.copy.instructions.kiroAws":
@@ -40,6 +46,14 @@ export const oauthPluginsEnUS = {
     "Import failed. Choose a folder with a valid lcode-oauth.json and all required plugin files, then try again.",
   "settings.oauth.plugin.removeError":
     "Could not remove the OAuth plugin. Check the connection and try again.",
+  "settings.oauth.plugin.riskBadge": "Ban risk",
+  "settings.oauth.plugin.riskDefault":
+    "This plugin's author warns that its vendor may suspend or ban accounts used outside the vendor's official apps. Use an account you can afford to lose.",
+  "settings.oauth.signInExpiringSoon":
+    "Sign-in expires in {days} {days, plural, one {day} other {days}}. Authorize again soon.",
+  "settings.oauth.signInExpired": "Sign-in has expired. Authorize again.",
+  "settings.oauthUsage.sharedWorkspaceCredits":
+    "Shared workspace credits (counted once across seats)",
   "settings.oauth.copyLinkStart": "Copy authorization link",
   "settings.oauth.copyLinkStarting": "Generating link…",
   "settings.oauth.copyLinkStartHint":

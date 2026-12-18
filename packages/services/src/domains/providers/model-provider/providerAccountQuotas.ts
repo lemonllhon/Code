@@ -1,13 +1,11 @@
-import {
-  providerAccountQuotaSchema,
-  type ProviderAccountQuota,
-  type ProviderAccountQuotaWindow,
-} from "@lcode/shared";
+import { providerAccountQuotaSchema, type ProviderAccountQuota } from "@lcode/shared";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import {
   normalizeProviderAccountQuota,
   lastSuccessfulReading,
+  retainPartialWindows,
 } from "./providerAccountQuotaNormalization.js";
+import { enrichProviderAccountQuota } from "./providerAccountAuthProjection.js";
 import {
   type QuotaHost,
   createQuotaProbeLimiter,
@@ -38,83 +36,6 @@ const ROUTING_RETRY_BASE = 1000;
 const ROUTING_RETRY_MAX = 30_000;
 const log = createServiceLogger("provider-account-quota");
 
-function windowSource(window: ProviderAccountQuotaWindow): string {
-  // 沿用原窗口身份，只比较原来源字段；不制造新 resource id、账期或覆盖水位。
-  return JSON.stringify([
-    /^window-|^group-|^bucket-/u.test(window.id) ? window.name : undefined,
-    window.unit,
-    window.pool,
-    window.modelId,
-    window.scope,
-    window.quotaPoolId,
-    window.includedModelIds,
-    window.excludedModelIds,
-  ]);
-}
-function retainPartialWindows(
-  reading: ReturnType<typeof normalizeProviderAccountQuota>,
-  previous?: ProviderAccountQuota,
-): ReturnType<typeof normalizeProviderAccountQuota> {
-  if (reading.status === "error" || reading.status === "unsupported") return reading;
-  let partial = reading.partial === true;
-  const windows: ProviderAccountQuotaWindow[] = [];
-  const conflicts = new Set<string>();
-  for (const window of reading.windows) {
-    const index = windows.findIndex((current) => current.id === window.id);
-    if (index < 0) windows.push(window);
-    else {
-      // 重复 id 的提示/无限行可能遮住真实限制；保留原 resource id，去掉矛盾权限并交给原独占探测。
-      partial = true;
-      conflicts.add(window.id);
-      const first = windows[index]!;
-      windows[index] = {
-        id: first.id,
-        name: first.name,
-        ...(first.unit ? { unit: first.unit } : {}),
-        kind: "unknown",
-        quality: "partial",
-      };
-    }
-  }
-  for (const prior of previous?.checkedAt ? previous.windows : []) {
-    if (
-      conflicts.has(prior.id) ||
-      prior.unlimited ||
-      prior.kind === "informational" ||
-      prior.id === "reset-credits"
-    )
-      continue;
-    const index = windows.findIndex((window) => window.id === prior.id);
-    // 部分结果换了来源不能覆盖原事实；完整权威读取必须接受套餐/模型成员变化，避免旧来源永久阻断恢复。
-    if (partial && index >= 0 && windowSource(windows[index]!) !== windowSource(prior)) {
-      partial = true;
-      windows[index] = { ...prior, quality: "stale" };
-    }
-  }
-  // 来源冲突也属于部分读取；将本次遗漏的原限制事实一并保留，恢复仍走同一缓存和退避。
-  if (partial && previous?.checkedAt)
-    for (const prior of previous.windows)
-      if (
-        !prior.unlimited &&
-        prior.kind !== "informational" &&
-        prior.id !== "reset-credits" &&
-        !windows.some((window) => window.id === prior.id)
-      )
-        windows.push({ ...prior, quality: "stale" });
-  if (windows.length > 100) {
-    // DTO 有界时优先保留原限制事实；新显示行可以在下一次完整读取恢复。
-    const retained = windows.filter((window) => window.quality === "stale");
-    return {
-      ...reading,
-      partial: true,
-      windows: [...retained, ...windows.filter((window) => window.quality !== "stale")].slice(
-        0,
-        100,
-      ),
-    };
-  }
-  return { ...reading, ...(partial ? { partial: true } : {}), windows };
-}
 /** Host-owned transient cache. Credentials and last-success readings never leave their account. */
 export class ProviderAccountQuotas {
   #revision = 0;
@@ -234,7 +155,8 @@ export class ProviderAccountQuotas {
     if (this.host.closed())
       return { ...this.#empty(connectionId, "error"), error: "service_closed" };
     const active = this.#flights.get(connectionId);
-    const account = (await this.host.read()).find((a) => a.connectionId === connectionId);
+    const accounts = await this.host.read();
+    const account = accounts.find((a) => a.connectionId === connectionId);
     if (!account || !account.enabled) {
       this.invalidate(connectionId);
       return this.#empty(connectionId, account ? "disabled" : "removed", account?.channelId);
@@ -248,7 +170,12 @@ export class ProviderAccountQuotas {
       cached?.generation === account.generation &&
       cached.expiresAt > this.now()
     )
-      return structuredClone(cached.value);
+      return enrichProviderAccountQuota(
+        structuredClone(cached.value),
+        account,
+        accounts,
+        this.now(),
+      );
     const printOnly =
       account.channelId === "antigravity-cli" && force && recoveryRevision === undefined;
     const existing = this.#flights.get(connectionId) ?? active;
@@ -256,7 +183,14 @@ export class ProviderAccountQuotas {
       const value = await existing.promise;
       // 显式刷新必须执行 CLI print 查询。先让普通读取完成，保持账号唯一写入顺序。
       if (printOnly && !existing.printOnly) return this.#get(connectionId, force, recoveryRevision);
-      return structuredClone(value);
+      const latestAccounts = await this.host.read();
+      const latestAccount = latestAccounts.find((a) => a.connectionId === connectionId) ?? account;
+      return enrichProviderAccountQuota(
+        structuredClone(value),
+        latestAccount,
+        latestAccounts,
+        this.now(),
+      );
     }
     // 外部窗口已推进凭据版本时，旧读取即使忽略取消，也没有写缓存的资格。
     existing?.controller.abort();
@@ -277,7 +211,15 @@ export class ProviderAccountQuotas {
         if (this.#flights.get(connectionId) === flight) this.#flights.delete(connectionId);
       });
     this.#flights.set(connectionId, flight);
-    return structuredClone(await flight.promise);
+    const settled = await flight.promise;
+    const latestAccounts = await this.host.read();
+    const latestAccount = latestAccounts.find((a) => a.connectionId === connectionId) ?? account;
+    return enrichProviderAccountQuota(
+      structuredClone(settled),
+      latestAccount,
+      latestAccounts,
+      this.now(),
+    );
   }
   async #read(
     account: StoredAccount,

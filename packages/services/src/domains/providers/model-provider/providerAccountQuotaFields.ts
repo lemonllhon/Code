@@ -1,9 +1,21 @@
-import type { ProviderAccountQuota, ProviderAccountQuotaWindow } from "@lcode/shared";
+import type {
+  ProviderAccountQuota,
+  ProviderAccountQuotaWindow,
+  ProviderAccountResetCard,
+} from "@lcode/shared";
 
 export type Data = Record<string, unknown>;
 export type QuotaReading = Pick<
   ProviderAccountQuota,
-  "status" | "windows" | "plan" | "balance" | "error" | "partial" | "planExpiresAt" | "renewal"
+  | "status"
+  | "windows"
+  | "plan"
+  | "balance"
+  | "error"
+  | "partial"
+  | "planExpiresAt"
+  | "renewal"
+  | "resetCards"
 >;
 export const record = (value: unknown): Data =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Data) : {};
@@ -48,6 +60,42 @@ export function date(value: unknown): string | undefined {
   return Number.isFinite(ms) && ms > 0 && ms <= 253402300799999
     ? new Date(ms).toISOString()
     : undefined;
+}
+const RESET_CARD_ID_MAX = 200;
+const RESET_CARD_SECRET_RE = /https?:\/\/|bearer\s|cookie|authorization|eyJ[\w-]+\./iu;
+/**
+ * 保留插件返回的可消费重置卡列表（含厂商 card id，magpie fd092301b / #10151）。
+ * id 仅 trim 后保留；超过 200 字符或含控制/格式字符直接丢弃，严禁截断以免撞名另一张卡。
+ */
+export function parseResetCards(value: unknown): ProviderAccountResetCard[] | undefined {
+  const each = list(record(value).each);
+  if (!each.length) return undefined;
+  const cards: ProviderAccountResetCard[] = [];
+  for (const item of each) {
+    const rawId = typeof item.id === "string" ? item.id.trim() : "";
+    const id =
+      rawId &&
+      rawId.length <= RESET_CARD_ID_MAX &&
+      !/[\p{Cc}\p{Cf}]/u.test(rawId) &&
+      !RESET_CARD_SECRET_RE.test(rawId)
+        ? rawId
+        : undefined;
+    const until = date(item.until);
+    const window = item.window === "fiveHour" || item.window === "weekly" ? item.window : undefined;
+    if (!id && !until && !window) continue;
+    cards.push({
+      ...(id ? { id } : {}),
+      ...(until ? { until } : {}),
+      ...(window ? { window } : {}),
+    });
+  }
+  if (!cards.length) return undefined;
+  cards.sort((a, b) => {
+    const ta = a.until ? Date.parse(a.until) : Number.POSITIVE_INFINITY;
+    const tb = b.until ? Date.parse(b.until) : Number.POSITIVE_INFINITY;
+    return ta - tb;
+  });
+  return cards;
 }
 function reset(value: unknown, seconds: unknown, now: number): string | undefined {
   const at = date(value),

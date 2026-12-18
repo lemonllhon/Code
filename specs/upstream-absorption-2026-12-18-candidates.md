@@ -17,18 +17,18 @@
 
 | 包目录 | 当前采用版本 / revision | 上游 `020ecc61a` 版本 | 自 12-11 提交数（自 pin） | 本轮评估处置 | 关键变化与补丁影响 |
 | --- | --- | --- | --- | --- | --- |
-| `agy-cli` | `0.1.95` @ `c18d87f7` | `0.1.263` | 13（186） | **P0 已实施**（`P01`）；剩余 `R10`/`X04` 待实施 | 维持 `0.1.95` pin；已落地 `1.5.30+` unified sign-in（Win/macOS/Linux/隔离文件 4 处读取器）与 N-hour 第三方限额 429 识别 |
+| `agy-cli` | `0.1.95` @ `c18d87f7` | `0.1.263` | 13（186） | **P0/P1/P2 已实施**（`P01`、`R10`、`X04`） | 维持 `0.1.95` pin；已落地 `1.5.30+` unified sign-in、N-hour 限额 429、Neon 512K、空目录 502、折叠循环防护、Windows rename 重试回滚、连字符标签边界与 raw stderr `VERIFY_REFUSAL` 优先判定 |
 | `commandcode` | `0.1.32` @ `020ecc61` | `0.1.32` | 2（0） | **P0 已实施**（`P05`） | 已升级至 `0.1.32`（`/v1/generate` + `1.96.1` + `x-cli-surface: cli` + MUSE `tool_choice:none` 剥离 `tools`）；已删除 `vendor-remaining-providers-patch.mjs` 旧 `ref-loops` 补丁 |
 | `cursor` | `0.2.88` @ `020ecc61` | `0.2.88` | 8（0） | **P0 已实施**（`P06`） | 已升级至 `0.2.88`；已保底方法索引 0..2 并将桌面端登录置 index 3（`kind: "local"`）、`catalog-operation.mjs` 透传 `refresh: true`、`single-attempt.ts` 与 Host 放行 Free 403 模型级拒答 |
 | `workbuddy` | `0.2.38` @ `a34ab4b7` | `0.2.75` | 9（41） | **P0 已实施**（`P08`） | 维持 `0.2.38`（排除读 `WorkBuddy.app` 与写 `state.json`）；已吸收 `workbuddy-ai` 签到、Chat `normalizeParts`、纯 DSML 闭合标签转 502 及企业 `console` 自定义模型合并 |
-| `zcode` | `0.1.71` @ `34e9057c` | `0.1.84` | 5（16） | **P0 已实施**（`P07`） | 维持 `0.1.71`（排除 `c648f641` 客户端伪装）；已修复 `/api_keys/copy/` 404/`envCode:404` 切 PAT、`-Trial`/`freeFirst` 空 200 封包及 `zcode-local.mjs` `zai_cn` 关联 BigModel |
-| `qoder` | `0.2.71` @ `89df5a62` | `0.2.105` | 6（34） | **P1 行为适配**（`R09`） | 维持 `0.2.71`（排除 `0.2.72..0.2.81` 身份伪装）；吸收单 Buffer 编码（2.45 GiB→340 MiB）、`qoder.com` 企业模型/共享额度/`101400` 429、Windows `.cmd` |
-| `minimax` | `0.2.20` @ `b54c504c` | `0.2.23` | 3（3） | **P1 原包升级 + 联动**（`R10`, `R08`） | 免费号签到 `ineligible`、`1008`→模型级 403、`maxContext`；**必改冲突** `vendor-minimax-checkin-patch.mjs:82` `answer()` 签名变更 |
-| `trae` | `0.2.66` @ `ca8c41bd` | `0.2.76` | 6（11） | **P1 行为适配**（`R10`） | 维持 `0.2.66`（严禁 `8a6241b7` 伪装、`66c1aee28`/`ff2bff3a3` 隐式重发）；仅吸收无重试流空闲超时、3s 账单结算/`cached_tokens` 钳制/keepalive、`code 4011` |
-| `kiro` | `0.1.55` @ `b54c504c` | `0.1.57` | 2（2） | **P1 原包升级**（`R10`） | 捕获同步 `execFile` 异常安全回落 OAuth 刷新；实测 esbuild CJS 打包动态 `node:sqlite` |
-| `grok` | `0.2.16` @ `b54c504c` | `0.2.17` | 1（1） | **P1 原包升级**（`R10`） | 捕获同步 `spawn` 异常，回收隔离 home 与 `LINK_WAIT` timer |
-| `devin` | `0.1.53` @ `b54c504c` | `0.1.54` | 1（1） | **P2 原包升级 + 补丁**（`X04`） | 无状态 `dv_`/`dx_` 保 <=64 字符防 Responses 400；补丁禁用 `dh_` 写宿主机磁盘与 `console.error` |
-| `factory` | `0.1.49` @ `ec1c675f`（`ref-loops` @ `b54c504c`） | `0.1.68` | 1（19） | **P2 行为适配**（`X04`） | 维持 `0.1.49`（排除 `0.1.50..0.1.64` 提示词/工具名伪装）；静态表追加 `gpt-6.3-astra` / `gpt-6.3-astra-fast` |
+| `zcode` | `0.1.71` @ `34e9057c` | `0.1.84` | 5（16） | **P0/P2 已实施**（`P07`、`X04`） | 维持 `0.1.71`（排除 `c648f641` 客户端伪装）；已修复 `/api_keys/copy/` 404/`envCode:404` 切 PAT、`-Trial`/`freeFirst` 空 200 封包、`zcode-local.mjs` `zai_cn` 关联 BigModel 与签到非 2xx 错误正文摘要 |
+| `qoder` | `0.2.71` @ `89df5a62` | `0.2.105` | 6（34） | **P1/P2 已实施**（`R09`、`X04`） | 维持 `0.2.71`（排除 `0.2.72..0.2.81` 身份伪装）；吸收单 Buffer 编码（2.45 GiB→340 MiB）、`qoder.com` 企业模型/共享额度/`101400` 429、Windows `.cmd` 及 `COSY_VERSION` 对齐 `1.1.107-hotfix.5` |
+| `minimax` | `0.2.23` @ `020ecc61` | `0.2.23` | 3（0） | **P1 已实施**（`R10`, `R08`） | 已升级至 `0.2.23`（免费号签到 `ineligible`、`1008`→模型级 403、`maxContext`），同步适配 `vendor-minimax-checkin-patch.mjs` 4 参 `answer()` |
+| `trae` | `0.2.66` @ `ca8c41bd` | `0.2.76` | 6（11） | **P1 已实施**（`R10`） | 维持 `0.2.66`（严禁 `8a6241b7` 伪装、`66c1aee28`/`ff2bff3a3` 隐式重发）；已吸收无重试流空闲超时、3s 账单结算/`cached_tokens` 钳制/keepalive、`code 4011` |
+| `kiro` | `0.1.57` @ `020ecc61` | `0.1.57` | 2（0） | **P1 已实施**（`R10`） | 已升级至 `0.1.57`（捕获同步 `execFile` 异常安全回落 OAuth 刷新） |
+| `grok` | `0.2.17` @ `020ecc61` | `0.2.17` | 1（0） | **P1 已实施**（`R10`） | 已升级至 `0.2.17`（捕获同步 `spawn` 异常并回收隔离 home 与 `LINK_WAIT` timer） |
+| `devin` | `0.1.53` @ `b54c504c` | `0.1.54` | 1（1） | **P2 已实施**（`X04`） | 维持 `0.1.53` pin 并通过行为补丁吸收无状态 `dx_` 压缩保 `<=64` 字符，超限极端形状仅走进程内有界 `dh_` 内存表（严禁 Worker 写磁盘与 `console.error`），兼容解码旧长 `dv_` |
+| `factory` | `0.1.49` @ `ec1c675f`（`ref-loops` @ `b54c504c`） | `0.1.68` | 1（19） | **P2 已实施**（`X04`） | 维持 `0.1.49`（排除 `0.1.50..0.1.64` 提示词/工具名伪装）；静态表追加 Droid 1.32.4 `gpt-6.3-astra` / `gpt-6.3-astra-fast` |
 | `zen-free` | `0.1.31` @ `64540ee8`（`models.mjs` `0.1.33` @ `64608ca0`） | `0.1.35` | 1（5） | **已具备 / 不采用** | `12-11` 后仅单测路径空格修复；历史 `0.1.34..0.1.35` 为 `fn_`+NBSP 反检测伪装，明确不升 |
 | `cline` | `0.1.18` @ `b54c504c` | `0.1.18` | 0（0） | **无变化** | `git diff` 为空 |
 | `mimo` | `0.1.13` @ `b54c504c` | `0.1.13` | 0（0） | **无变化** | `git diff` 为空 |
@@ -54,7 +54,7 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 
 ## 完整候选处置总表（下轮直接引用编号）
 
-> 本表统一遵循 [plugin-enhancement-playbook.md](plugin-enhancement-playbook.md) 续接格式。P0 全部 10 项（`P01–P08`、`U02`、`U01`）及 P1 运行时可靠性与渠道升级批次全部 12 项（`R01–R12`）已完成实施与验证；其余 P1 独特差异化能力、P2 与暂缓项（`U03–U08`、`X01–X10`、`E01–E05`）保留为下轮可直接引用的候选编号。
+> 本表统一遵循 [plugin-enhancement-playbook.md](plugin-enhancement-playbook.md) 续接格式。P0 全部 10 项（`P01–P08`、`U02`、`U01`）、P1 运行时可靠性与渠道升级批次全部 12 项（`R01–R12`）以及全部 OAuth 供应商 P2 收尾项（`X04`、`X05`、`X10` OAuth 风险防护）均已完成实施与验证；其余非 OAuth 候选（`U03–U08`、`X01–X03`、`X06–X09`、`X10` 非 OAuth 项、`E01–E05`）保留为下轮可直接引用的候选编号。
 
 ### 一、P0 紧急止血：已有渠道断裂与协议/风控误杀（已实施）
 
@@ -106,13 +106,13 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 | **`X01`** 用量统计增强 + **零原文 Canvas AI 编程日报/小票 PNG 分享卡**（分模型 TTFT P50/P90、7×24 热力图、模型 ID 大小写归一化、未来时间戳保护、额度紧迫度排序） | Magpie `6e1aabcb6`, `837313994`, `7a0142fc5` + plugins `page-usage-board@0.2.2`, `day-card@0.3.8`, `coding-daily@1.4.1`；落点：`usage-query.ts`、`usage-stats.ts`、`packages/ui` 用量页 | 待实施（P2 公共机制） | 本轮仅分析，未执行回归与提交 | 复用已有 `AppUsageSnapshot`（连击天数/缓存命中率/最爱模型），严格确保零原文、零路径、零账号泄露 |
 | **`X02`** 壁纸自适应 WCAG 4.5:1 动态对比度着墨 + Linux `backdrop-filter` 条件降级 + 「仅搜索用户输入」会话过滤开关 | Magpie `1724a90c6`, `0ab785834`, `41ed6a0da`；落点：`packages/ui` 壁纸主题引擎、Linux 样式、`SessionHistorySearch` | 待实施（P2 产品体验） | 本轮仅分析，未执行回归与提交 | 对接已有 [appearance-wallpaper.md](appearance-wallpaper.md) 与 [session-history-search.md](session-history-search.md)；双端（桌面/320px Web）验收 |
 | **`X03`** 对话、模型目录与浏览器适配微打磨（流式跟底物理脱粘、>6 步工具折叠摘要、自动批准审计行、目录新增/下架 Diff、错误正文 HTML 剥离与凭据脱敏、单模型限流不连坐、Windows Edge/Chrome++/Cookie 退出保护与 `.cmd` MCP 启动核查） | plugins `agent-console@1.3.13`, `page-model-pricing@1.1.1`, `9cd8120e8`, `autoclaw@0.2.41`, `scripts/browser.mjs`, `chat@0.1.22`；落点：`packages/ui` 对话/工具组件、`ProviderAccounts`、`provider-business-body-summary.ts`、`adapters/src/browser/` | 待实施（P2 产品体验） | 本轮仅分析，未执行回归与提交 | 逐项核对当前 UI 与浏览器适配器，仅补明确缺口，不引入外部 Agent 控制台本体 |
-| **`X04`** `devin` (`0.1.54` 补丁禁用 `dh_` 写盘)、`factory` 追加 `gpt-6.3-astra(-fast)`、`agy-cli` P2（连字符标签/usage raw/清 `magpie-agy-usage-`）、`zcode`/`trae`/`qoder` P2 错误摘要与 `COSY_VERSION` 跟踪 | plugins `440be0051`, `62136bb91`, `6750c53be`, `3694ffacb`, `ccd44a8f3`, `08eb6426b`, `d5ba5f0c8`；落点：对应 vendor 包与兼容补丁 | 待实施（P2 渠道补齐） | 本轮仅分析，未执行回归与提交 | `devin` 必须禁止 Worker 写 `~/.local/share/opencode-devin-auth` 与 `console.error` |
-| **`X05`** Claude 30 天登录过期 7 日预警 + `Socket is closed` 代理提示、ChatGPT 同 workspace `creditsPool` 去重、MiniMax `resets.each[].id`、Gemini 目录 `models/<id>` 剥离 | Magpie `2750797e1`, `fb356170c`, `f11531ca0`, `fd092301b`, `9d3419bdf`；落点：`claude-account.ts`、`providerAccountNativeQuotas.ts`、`providerAccountQuotaNormalization.ts`、`providerCatalogClient.ts` | 待实施（P2 原生适配） | 本轮仅分析，未执行回归与提交 | 不向 UI 或日志暴露原始 `chatgpt_account_id` 或 token |
+| **`X04`** `devin`（无状态 `dx_` 压缩保 `<=64` 字符 + 内存 `dh_` 禁写盘）、`factory` 追加 `gpt-6.3-astra(-fast)`、`agy-cli` P2（连字符标签边界与 raw stderr `VERIFY_REFUSAL` 优先判定）、`zcode` 非 2xx 正文摘要、`qoder` 对齐 `COSY_VERSION` | plugins `440be0051`, `62136bb91`, `6750c53be`, `3694ffacb`, `ccd44a8f3`, `d5ba5f0c8`；落点：`vendor-devin-empty-patch.mjs`、`vendor-oauth-20261030-patch.mjs`、`vendor-remaining-providers-patch.mjs`、`vendor-agy-p1-1218-patch.mjs`、`vendor-agy-read-patch.mjs`、`vendor-current-provider-patch.mjs`、`vendor-qoder-p1-1218-patch.mjs` | **已实施（P2 行为适配）** | 见 [provider-p2-oauth-closure-2026-12-18.md](provider-p2-oauth-closure-2026-12-18.md)；`provider-p2-x04-1218.test.mjs` 4/4 + Worker 重建（3,213,279 B）+ `licenses.mjs check` + 既有回归全通过（零磁盘写入、零 `console.error`） | 未执行真实厂商线上联调 |
+| **`X05`** Claude 30 天登录过期 7 日预警 + `Socket is closed` 代理断连诊断、ChatGPT/Codex 同工作区不透明 `creditsPool` 去重、MiniMax `resets.each[].id` 保留（`>200` 丢弃不截断）、Gemini 目录 `models/<id>` 裸 ID 回退解析与 `model.name` 兼容 | Magpie `2750797e1`, `fb356170c`, `f11531ca0`, `fd092301b`, `9d3419bdf`；落点：`provider-accounts.ts`、`provider-account-quota.ts`、`packages/provider/src/registry.ts`、`authorization-diagnostics.ts`、`claude-auth.ts`、`providerAccountAuthProjection.ts`、`providerAccountStoreSchema.ts`、`providerAccountQuota*.ts`、`providerCatalogClient.ts`、`providerQuotaCredits.ts`、`ProviderAccountCard.tsx`、`ProviderQuotaCard.tsx` | **已实施（P2 原生适配）** | 见 [provider-p2-oauth-closure-2026-12-18.md](provider-p2-oauth-closure-2026-12-18.md)；`authorization-diagnostics-p2.test.ts` 2/2 + `providerAccountP2X05X10.test.ts` 4/4 + `providerQuotaCredits.test.ts` 2/2 + `providerAccountQuota*.test.ts`/`*claude*.test.ts` 271/271 全通过（零原始 `chatgpt_account_id`/token 外泄） | 未执行真实厂商线上联调及本地 Playwright 浏览器 E2E（本机未安装 headless shell） |
 | **`X06`** Updater 龟速链路探测切换 + 备份管理独立代理覆盖 + Windows 动态系统代理刷新复查 | Magpie `534b28cd0`, `aed2df927` + plugins `winfetch@0.1.0`；落点：`parallelRangeIo.ts`、`backupCloudStore`、`provider-network.ts` | 待实施（P2 基础设施） | 本轮仅分析，未执行回归与提交 | 保持 Range 下载单调进度与 SHA-512 校验；核查 Windows 运行期切换系统代理不固化启动快照 |
 | **`X07`** `/guide` 受限设置自检边界（`settingsmcp` 密文隐藏 + 白名单可写）+ MCP 客户端 15s SSE `progressToken` 心跳续期 + `tool_choice` 违例辅助 | Magpie `settingsmcp.go`, `493da9514` + plugins `tool-choice@0.1.0`；落点：`lcode-guide`、CLI MCP 客户端、`adapters/src/model/` | 待实施（P2 公共机制） | 本轮仅分析，未执行回归与提交 | 严禁向模型暴露任何 key/token/脱敏词表；`tool_choice` 辅助仅用于 `maxTurns` 收口与强选工具场景 |
 | **`X08`** `pet-market` × 多 Subagent/Worktree 实时工位动作联动与分支轨迹回放 + 窗口内实时速率/缓存命中微件 + 路由链路可视化 | plugins `agent-office@0.3.19`, `layerfs@0.10.3`, `magpie-hud-plugin`, `magpie-routing-map`；落点：`packages/ui` `pet-market` / `workflow` / 状态栏 | 待实施（P2 创意融合） | 本轮仅分析，未执行回归与提交 | 原生复用 LCode 会话/工作树事件，零外部守护进程；严禁复制外部 Agent 日志扫描与独立 Electron 悬浮窗 |
 | **`X09`** 活跃视觉窗口内重复图片内容哈希去重 + 大表格/超长重复块压缩 | plugins `magpie-squeeze` / `magpie-compress-core`；落点：`apps/lcode-cli/packages/core/src/runtime/helpers/media-sliding-window.ts`、`compact/` | 待实施（P2 上下文优化） | 本轮仅分析，未执行回归与提交 | 仅作用于 microcompact 边界，保护 prompt KV-Cache 前缀稳定性 |
-| **`X10`** 同名技能冲突持久策略 + MCP 单服热重连刷新工具列表 + `privacy-rules.ts` 单条异常正则容错复核 + 第三方 OAuth 插件 `risk` 声明与 Bidi 过滤 | Magpie `54e5d67df`, `1d3c36dd9`, `64e5ba2fa` + plugins `word-guard` `9dac1c241`；落点：`SkillsService`、`McpService`、`privacy-rules.ts`、`oauth-local-plugins` | 待实施（P2 细节治理） | 本轮仅分析，未执行回归与提交 | `privacy-rules.ts` 保持 fail-closed 原则，绝不静默 fail-open 关闭整套脱敏 |
+| **`X10`** 同名技能冲突持久策略 + MCP 单服热重连刷新工具列表 + `privacy-rules.ts` 单条异常正则容错复核 + **第三方 OAuth 插件 `risk` 声明与 Bidi/控制符过滤（已实施）** | Magpie `54e5d67df`, `1d3c36dd9`, `64e5ba2fa` + plugins `word-guard` `9dac1c241`；OAuth 落点：`oauthPluginRisk.ts`、`oauthPluginPackage.ts`、`providerAccountChannels.ts`、`oauthPluginPicker.ts`、`OAuthPluginCard.tsx`、`ProviderAuthorizationForm.tsx`、`oauthPlugins.ts` | **OAuth 部分已实施**；其余 3 项（技能冲突/MCP 热重连/脱敏正则复核）待实施 | `providerAccountP2X05X10.test.ts` (`X10-oauth`) + `oauth-plugin-picker.test.mjs` + `oauthLocalPlugins.test.ts` 全通过（Bidi `\u202E`/控制符强制降级内置文案、300 码点截断、原生信任窗与授权前横幅联动） | 剩余非 OAuth 项（技能冲突持久策略、MCP 热重连、`privacy-rules.ts` 单条容错）保留至下一轮 |
 
 ---
 
@@ -165,9 +165,21 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 - **实际验证（`R01–R12` 三批汇总）**：
   - **Batch R-1（`6b862a16`）**：新增 `token-estimator.test.ts` + `protocol-r05-r06.test.ts` + `runtime-reliability-r01-r07.test.ts` + `desktop-agent-sync.test.mjs` 19/19 通过、`apps/lcode-cli/packages/core/src/compact/*.test.ts` 20/20 通过、`google-catalog-consistency.test.ts` + `copilot-manual.test.ts` 全通过、`api-key-dispersed-performance.test.ts` 单独复跑通过（`hotP95: 11.24ms`）；全量 `adapters/src/model/*.test.ts` 869/872 通过，剩余 2 条核查确认为基线既有失败（`system-message-compat.test.ts:129` 源自既有提交 `3b67a88a` 补齐 `type: "message"`；`api-key-rate-limit-runner.test.ts:269` 源自未改动之 `createProviderBusinessErrorSseTransform` 同 chunk `enqueue+error` 行为）；
   - **Batch R-2（`58bc536f`）**：新增 `provider-p1-r08-r10.test.mjs` 7/7 通过、核心插件 + 安装 + 签到 + `desktop-agent-sync` 72/72 通过、全量 `vendor-*.test.*` + `backport-*.test.*` 285/285 通过；
-  - **Batch R-3（`R11–R12`）**：新增 `reliability-hardening-r11.test.ts` + `marketplace-git-source-r11.test.ts` + `markdownFenceScanner.test.ts` + `free-port.test.mjs` + `extensionSecurityScanner.test.ts` 11/11 通过、`cargo test --manifest-path crates/lcode-execd/Cargo.toml -p execd-vfs` 8/8 通过；
+  - **Batch R-3（`3eba0d24`，`R11–R12`）**：新增 `reliability-hardening-r11.test.ts` + `marketplace-git-source-r11.test.ts` + `markdownFenceScanner.test.ts` + `free-port.test.mjs` + `extensionSecurityScanner.test.ts` 11/11 通过、`cargo test --manifest-path crates/lcode-execd/Cargo.toml -p execd-vfs` 8/8 通过；
   - **全仓静态与发布输入门禁（三批均通过）**：`pnpm typecheck`、`pnpm lint`（0 warnings / 0 errors）、`pnpm architecture:check --changed`（`violations: 0, baseline: 0, new: 0`）、`node scripts/licenses.mjs check`、`node scripts/verify-release-inputs.mjs --source=index`；
   - **未执行**：真实厂商线上账号调用与桌面端手工 E2E 打包（未在本次授权范围）。
+
+---
+
+## 实施边界、验证与提交（P2 OAuth 供应商全量收尾 `X04` / `X05` / `X10-OAuth` 已完成）
+
+- **实施边界与行为 spec**：按用户明确授权（「进行做完」），将 2026-12-18 轮次全部剩余 OAuth 供应商候选（`X04`、`X05` 及 `X10` 本地 OAuth 插件 `risk` + Bidi 过滤）一次收口，spec 见 [provider-p2-oauth-closure-2026-12-18.md](provider-p2-oauth-closure-2026-12-18.md)（仅本地验证提交，未推送）。至此本轮所有 OAuth 供应商吸收项（`P01–P08`、`R08–R10`、`X04`、`X05`、`X10-OAuth`）全部闭环。
+- **产物与重建**：`packages/provider-node/src/provider-auth/plugins/worker-source.ts`（3,213,279 B）与 `THIRD-PARTY-NOTICES.md` 已按序重生成并通过 `node scripts/licenses.mjs check`。
+- **实际验证**：
+  - 新增测试：`provider-p2-x04-1218.test.mjs`（4/4）、`authorization-diagnostics-p2.test.ts`（2/2）、`providerAccountP2X05X10.test.ts`（5/5）、`providerQuotaCredits.test.ts`（2/2）、`oauth-plugin-picker.test.mjs`（1/1），共计 14/14 通过；
+  - 既有回归：`remaining-providers.test.mjs`、`provider-p0-1218.test.mjs`、`provider-p1-r08-r10.test.mjs`、`oauthLocalPlugins.test.ts`、`providerCatalogClient.test.ts`、`model-antigravity-cli-rename.test.ts`、`desktop-agent-sync.test.mjs`（53/53），以及全量 `providerAccountQuota*.test.ts` + `*claude*.test.ts`（271/271）、`vendor-*.test.*` + `backport-*.test.*` + `providerQuotaSummary.test.ts` 全通过；
+  - 全仓门禁：`pnpm typecheck`、`pnpm lint`（0 warnings / 0 errors）、`pnpm architecture:check --changed`（`violations: 0`）、`node scripts/licenses.mjs check`、`node scripts/verify-release-inputs.mjs --source=index` 全通过；
+  - 未执行 / 环境受限：真实厂商线上联调；`packages/web/test/provider-oauth-plugins.test.mjs` 与 `provider-authorization-locale.test.mjs` 依赖 Playwright `chrome-headless-shell`，本机未安装对应浏览器二进制（如实记录，非本批回归）。
 
 ---
 

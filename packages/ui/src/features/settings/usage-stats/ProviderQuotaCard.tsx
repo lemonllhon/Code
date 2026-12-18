@@ -8,6 +8,7 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { ProviderLogo } from "@/features/settings/providers/section/ProviderLogo.js";
+import { computeSignInDaysRemaining } from "@/features/settings/providers/hooks/providerQuotaCredits.js";
 import { useProviderAccountQuota } from "@/features/settings/usage-stats/hooks/useProviderUsageStats.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -70,6 +71,10 @@ export function ProviderQuotaCard({
   const hasPlanSummary = Boolean(
     quota?.plan || quota?.balance || quota?.planExpiresAt || quota?.renewal,
   );
+  const signInDaysLeft =
+    account.authorizationStatus === "expired"
+      ? null
+      : computeSignInDaysRemaining(quota?.signInExpiresAt ?? account.signInExpiresAt);
 
   return (
     <section
@@ -146,6 +151,14 @@ export function ProviderQuotaCard({
                 ) : null}
               </div>
             ) : null}
+            {quota?.creditsPool ? (
+              <p
+                className="min-w-0 text-ui-xs text-foreground-subtle"
+                data-testid="quota-shared-credits-pool"
+              >
+                {message("sharedWorkspaceCredits")}
+              </p>
+            ) : null}
             {quota?.planExpiresAt || quota?.renewal ? (
               <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-ui-xs text-foreground-subtle">
                 {quota.planExpiresAt ? (
@@ -161,6 +174,24 @@ export function ProviderQuotaCard({
                 ) : null}
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {signInDaysLeft !== null ? (
+          <div
+            role="status"
+            data-testid="quota-signin-expiring"
+            className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-ui-xs text-warning"
+          >
+            <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <p className="min-w-0">
+              {signInDaysLeft <= 0
+                ? intl.formatMessage({ id: "settings.oauth.signInExpired" })
+                : intl.formatMessage(
+                    { id: "settings.oauth.signInExpiringSoon" },
+                    { days: signInDaysLeft },
+                  )}
+            </p>
           </div>
         ) : null}
 

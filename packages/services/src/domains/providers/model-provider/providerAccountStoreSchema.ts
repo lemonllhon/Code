@@ -7,11 +7,18 @@ import {
   type ProviderAccountChannel,
   type ProviderAccount,
 } from "@lcode/shared";
+import { resolveClaudeSignInExpiresAt } from "./providerAccountAuthProjection.js";
 
 const DEFAULT_CHANNEL_DISCOVERY_CONCURRENCY = 2;
 
 export async function loadProviderAuthChannels(
-  channels: readonly { id: string; name: string }[],
+  channels: readonly {
+    id: string;
+    name: string;
+    pluginVersion?: string;
+    risk?: boolean;
+    riskNote?: string;
+  }[],
   factory: AuthDriverFactory,
   retire: (driver: AuthDriver) => void | Promise<void>,
   concurrency = DEFAULT_CHANNEL_DISCOVERY_CONCURRENCY,
@@ -108,7 +115,12 @@ export const storeSchema = z
   .object({ version: z.literal(1), accounts: z.array(accountSchema) })
   .strict();
 export type StoredAccount = z.infer<typeof accountSchema>;
-export function projectProviderAccount(account: StoredAccount, running = false): ProviderAccount {
+export function projectProviderAccount(
+  account: StoredAccount,
+  running = false,
+  now = Date.now(),
+): ProviderAccount {
+  const signInExpiresAt = resolveClaudeSignInExpiresAt(account, now);
   return {
     connectionId: account.connectionId,
     channelId: account.channelId,
@@ -127,5 +139,6 @@ export function projectProviderAccount(account: StoredAccount, running = false):
       : {}),
     ...(account.error ? { error: account.error } : {}),
     ...(account.authorizationStatus ? { authorizationStatus: account.authorizationStatus } : {}),
+    ...(signInExpiresAt ? { signInExpiresAt } : {}),
   };
 }

@@ -64,6 +64,8 @@ export class ProviderAccountChannels {
       id: channelId(item),
       name: item.manifest.name,
       pluginVersion: item.manifest.version,
+      ...(item.manifest.risk ? { risk: true as const } : {}),
+      ...(item.manifest.riskNote ? { riskNote: item.manifest.riskNote } : {}),
     }));
   }
   get definitions() {
@@ -127,7 +129,15 @@ export class ProviderAccountChannels {
     }
     return driver;
   };
-  #probe(definitions: readonly { id: string; name: string; pluginVersion?: string }[]) {
+  #probe(
+    definitions: readonly {
+      id: string;
+      name: string;
+      pluginVersion?: string;
+      risk?: boolean;
+      riskNote?: string;
+    }[],
+  ) {
     return this.cleanup.construct(() =>
       loadProviderAuthChannels(definitions, this.factory, (d) =>
         this.cleanup.retireInBackground(d, "channel-discovery"),
@@ -136,7 +146,13 @@ export class ProviderAccountChannels {
   }
   async #healFailedChannels(
     cached: readonly ProviderAccountChannel[],
-    definitions: readonly { id: string; name: string; pluginVersion?: string }[],
+    definitions: readonly {
+      id: string;
+      name: string;
+      pluginVersion?: string;
+      risk?: boolean;
+      riskNote?: string;
+    }[],
   ): Promise<readonly ProviderAccountChannel[]> {
     const failed = definitions.filter((def) =>
       cached.some((item) => item.id === def.id && Boolean(item.error)),

@@ -1,5 +1,5 @@
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
-import { patchDevinFrames } from "./vendor-devin-empty-patch.mjs";
+import { patchDevinCallIds, patchDevinFrames } from "./vendor-devin-empty-patch.mjs";
 
 /** 新 pin 已含图片/schema/prompt 修复；这里只保留 LCode 的提交、取消及单次推理边界。 */
 export function patchOctoberProvider(path, source) {
@@ -48,7 +48,7 @@ export function patchOctoberProvider(path, source) {
     return source.replaceAll('name: "On-demand",', 'name: "On-demand", billingRole: "on-demand",');
   }
   if (path === "devin/index.mjs") {
-    source = patchDevinFrames(source);
+    source = patchDevinCallIds(patchDevinFrames(source));
     // 厂商新增的截断提示会伪造正文和成功终态；保留已到达的文本，把 EOF 交给 Runtime 恢复。
     source = replacePinnedRegion(
       source,

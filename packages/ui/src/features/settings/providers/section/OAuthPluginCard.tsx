@@ -12,6 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog.js";
 import { Button } from "@/components/ui/button.js";
+import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
 import type { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { ProviderAccountAvatar } from "./ProviderAccountAvatar.js";
@@ -46,7 +47,14 @@ export function OAuthPluginCard({
       >
         <ProviderAccountAvatar channelId={channel.id} name={channel.name} />
         <span className="min-w-0 flex-1 break-words">
-          <span className="block font-medium">{channel.name}</span>
+          <span className="flex flex-wrap items-center gap-1.5 font-medium">
+            <span>{channel.name}</span>
+            {channel.risk ? (
+              <SettingsStatusBadge tone="warning" shape="pill">
+                {m("riskBadge")}
+              </SettingsStatusBadge>
+            ) : null}
+          </span>
           <span className="mt-1 block text-ui-sm text-foreground-subtle">
             {m("installed")} ·{" "}
             {intl.formatMessage({ id: "settings.oauth.accountCount" }, { count })}

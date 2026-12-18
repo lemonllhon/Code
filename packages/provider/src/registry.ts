@@ -99,7 +99,14 @@ export class ProviderRegistry {
     const resolvedId = this.#providerById.has(providerId)
       ? providerId
       : normalizeOAuthProviderId(providerId);
-    return this.#modelByProviderId.get(resolvedId)?.get(modelId);
+    const models = this.#modelByProviderId.get(resolvedId);
+    if (!models) return undefined;
+    const exact = models.get(modelId);
+    if (exact) return exact;
+    // 根因：Google AI Studio 目录以 models/<id> 命名，而调用方常使用裸 ID（如 gemini-3.5-flash）导致误报未找到（magpie 9d3419bdf）。
+    // 修复依据：仅在精确命中失败且 modelId 不含 / 时回退查询 models/<id>，保证列有裸 ID 的中继或显式配置始终优先。
+    if (modelId && !modelId.includes("/")) return models.get(`models/${modelId}`);
+    return undefined;
   }
 
   validateSelection(selection: ModelSelection): ModelSelectionValidation {

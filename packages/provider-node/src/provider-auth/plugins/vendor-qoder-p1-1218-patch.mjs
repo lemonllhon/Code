@@ -8,6 +8,13 @@ import { replacePinned } from "./vendor-source-patch.mjs";
  * 4) Windows .cmd/.bat runtime-info 覆盖脚本经 cmd.exe 安全转义执行（plugins dd02c520c / #2606）。
  */
 export function patchQoderP1(source) {
+  // 根因：旧版 COSY_VERSION (1.1.69) 与现行 Qoder 桌面端 0.6.8 运行时不匹配，导致 Qoder CN 账号被卡在冻结 p4 队列（plugins d5ba5f0c8）。
+  // 修复依据：仅对齐桌面协议兼容版本号至 1.1.107-hotfix.5，不引入任何指纹或系统提示伪装。
+  source = replacePinned(
+    source,
+    'const COSY_VERSION = "1.1.69"',
+    'const COSY_VERSION = "1.1.107-hotfix.5"',
+  );
   source = replacePinned(
     source,
     'import { join, resolve } from "node:path"',

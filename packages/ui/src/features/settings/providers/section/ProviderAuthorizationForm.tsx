@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import type { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
 import { getProviderAccountDependencyError } from "@/features/settings/providers/model/providerAccountErrors.js";
 import { ProviderCredentialImport } from "./ProviderCredentialImport.js";
@@ -74,6 +75,11 @@ export function ProviderAuthorizationForm({
 
   return (
     <div className="space-y-3">
+      {channel.risk ? (
+        <SettingsNotice tone="warning" surface="inset" data-testid="oauth-plugin-risk-notice">
+          {channel.riskNote || message("plugin.riskDefault")}
+        </SettingsNotice>
+      ) : null}
       {!pending ? (
         <form
           className="space-y-3"

@@ -1,10 +1,15 @@
-import { readAntigravityAccountIssue, type ProviderAccountQuota } from "@lcode/shared";
+import {
+  readAntigravityAccountIssue,
+  type ProviderAccountQuota,
+  type ProviderAccountQuotaWindow,
+} from "@lcode/shared";
 import {
   record,
   list,
   number,
   label,
   date,
+  parseResetCards,
   windowOf,
   finish,
   type Data,
@@ -171,12 +176,14 @@ export function normalizeProviderAccountQuota(
         : {}),
   }));
   const planExpiresAt = date(raw.until);
+  const resetCards = parseResetCards(raw.resets);
   return {
     ...result,
     windows,
     ...(raw.error || raw.partial === true || incomplete ? { partial: true } : {}),
     ...(planExpiresAt ? { planExpiresAt } : {}),
     ...(raw.renew === "auto" || raw.renew === "off" ? { renewal: raw.renew } : {}),
+    ...(resetCards ? { resetCards } : {}),
   };
 }
 
@@ -185,7 +192,8 @@ export function lastSuccessfulReading(
 ): Partial<ProviderAccountQuota> {
   if (!previous?.checkedAt) return {};
   // 失败只能回显同一账号上一份成功事实，账期和部分成功标记须与其窗口一起保留。
-  const { windows, checkedAt, plan, balance, partial, planExpiresAt, renewal } = previous;
+  const { windows, checkedAt, plan, balance, partial, planExpiresAt, renewal, resetCards } =
+    previous;
   return {
     windows: windows.map((window) => ({ ...window, quality: "stale" as const })),
     checkedAt,
@@ -195,5 +203,85 @@ export function lastSuccessfulReading(
     ...(partial ? { partial } : {}),
     ...(planExpiresAt ? { planExpiresAt } : {}),
     ...(renewal ? { renewal } : {}),
+    ...(resetCards ? { resetCards } : {}),
   };
+}
+
+function windowSource(window: ProviderAccountQuotaWindow): string {
+  // 沿用原窗口身份，只比较原来源字段；不制造新 resource id、账期或覆盖水位。
+  return JSON.stringify([
+    /^window-|^group-|^bucket-/u.test(window.id) ? window.name : undefined,
+    window.unit,
+    window.pool,
+    window.modelId,
+    window.scope,
+    window.quotaPoolId,
+    window.includedModelIds,
+    window.excludedModelIds,
+  ]);
+}
+
+export function retainPartialWindows(
+  reading: ReturnType<typeof normalizeProviderAccountQuota>,
+  previous?: ProviderAccountQuota,
+): ReturnType<typeof normalizeProviderAccountQuota> {
+  if (reading.status === "error" || reading.status === "unsupported") return reading;
+  let partial = reading.partial === true;
+  const windows: ProviderAccountQuotaWindow[] = [];
+  const conflicts = new Set<string>();
+  for (const window of reading.windows) {
+    const index = windows.findIndex((current) => current.id === window.id);
+    if (index < 0) windows.push(window);
+    else {
+      // 重复 id 的提示/无限行可能遮住真实限制；保留原 resource id，去掉矛盾权限并交给原独占探测。
+      partial = true;
+      conflicts.add(window.id);
+      const first = windows[index]!;
+      windows[index] = {
+        id: first.id,
+        name: first.name,
+        ...(first.unit ? { unit: first.unit } : {}),
+        kind: "unknown",
+        quality: "partial",
+      };
+    }
+  }
+  for (const prior of previous?.checkedAt ? previous.windows : []) {
+    if (
+      conflicts.has(prior.id) ||
+      prior.unlimited ||
+      prior.kind === "informational" ||
+      prior.id === "reset-credits"
+    )
+      continue;
+    const index = windows.findIndex((window) => window.id === prior.id);
+    // 部分结果换了来源不能覆盖原事实；完整权威读取必须接受套餐/模型成员变化，避免旧来源永久阻断恢复。
+    if (partial && index >= 0 && windowSource(windows[index]!) !== windowSource(prior)) {
+      partial = true;
+      windows[index] = { ...prior, quality: "stale" };
+    }
+  }
+  // 来源冲突也属于部分读取；将本次遗漏的原限制事实一并保留，恢复仍走同一缓存和退避。
+  if (partial && previous?.checkedAt)
+    for (const prior of previous.windows)
+      if (
+        !prior.unlimited &&
+        prior.kind !== "informational" &&
+        prior.id !== "reset-credits" &&
+        !windows.some((window) => window.id === prior.id)
+      )
+        windows.push({ ...prior, quality: "stale" });
+  if (windows.length > 100) {
+    // DTO 有界时优先保留原限制事实；新显示行可以在下一次完整读取恢复。
+    const retained = windows.filter((window) => window.quality === "stale");
+    return {
+      ...reading,
+      partial: true,
+      windows: [...retained, ...windows.filter((window) => window.quality !== "stale")].slice(
+        0,
+        100,
+      ),
+    };
+  }
+  return { ...reading, ...(partial ? { partial: true } : {}), windows };
 }

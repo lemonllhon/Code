@@ -2,6 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import {
+  OAUTH_PLUGIN_RISK_NOTE_MAX,
+  parseOAuthPluginRisk,
+  readPackageJsonProviderRisk,
+} from "./oauthPluginRisk.js";
 
 const file = z
   .string()
@@ -30,12 +35,40 @@ export const oauthManifest = z
       .regex(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u),
     entry: file.refine((path) => path.endsWith(".mjs")),
     files: z.array(file).min(1).max(128),
+    risk: z.literal(true).optional(),
+    riskNote: z
+      .string()
+      .min(1)
+      .max(OAUTH_PLUGIN_RISK_NOTE_MAX * 2)
+      .refine((v) => Array.from(v).length <= OAUTH_PLUGIN_RISK_NOTE_MAX)
+      .optional(),
   })
   .refine(
     (m) =>
       m.files.includes(m.entry) &&
-      new Set(m.files.map((f) => f.toLowerCase())).size === m.files.length,
+      new Set(m.files.map((f) => f.toLowerCase())).size === m.files.length &&
+      (!m.riskNote || m.risk === true),
   );
+const oauthManifestInput = z.strictObject({
+  schemaVersion: z.literal(1),
+  id: z
+    .string()
+    .max(64)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[\p{L}\p{N} +_.()-]+$/u),
+  version: z
+    .string()
+    .max(48)
+    .regex(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u),
+  entry: file.refine((path) => path.endsWith(".mjs")),
+  files: z.array(file).min(1).max(128),
+  risk: z.unknown().optional(),
+});
 const payload = z.strictObject({
   nonce: z.string().uuid(),
   created: z.number(),
@@ -63,18 +96,38 @@ async function readSource(root: string, relative: string, limit: number) {
 export async function stageOAuthPlugin(
   source: string,
   root: string,
-  confirm: (info: { name: string; version: string; id: string }) => Promise<boolean>,
+  confirm: (info: {
+    name: string;
+    version: string;
+    id: string;
+    risk?: boolean;
+    riskNote?: string;
+  }) => Promise<boolean>,
 ): Promise<string | null> {
   try {
     const info = await lstat(source);
     if (!info.isDirectory() || info.isSymbolicLink()) throw invalid();
-    const manifest = oauthManifest.parse(
+    const rawManifest = oauthManifestInput.parse(
       JSON.parse(
         (await readSource(source, "lcode-oauth.json", 65536))
           .toString("utf8")
           .replace(/^\uFEFF/u, ""),
       ),
     );
+    let riskInfo = parseOAuthPluginRisk(rawManifest.risk);
+    if (!riskInfo.risk && rawManifest.risk === undefined) {
+      // 兼容社区插件在 package.json 的 lcode/magpie.providers.<id>.risk 中声明封禁风险。
+      const pkgText = await readSource(source, "package.json", 65536)
+        .then((buf) => buf.toString("utf8"))
+        .catch(() => "");
+      if (pkgText) riskInfo = readPackageJsonProviderRisk(pkgText, rawManifest.id);
+    }
+    const { risk: _rawRisk, ...baseManifest } = rawManifest;
+    const manifest = oauthManifest.parse({
+      ...baseManifest,
+      ...(riskInfo.risk ? { risk: true as const } : {}),
+      ...(riskInfo.riskNote ? { riskNote: riskInfo.riskNote } : {}),
+    });
     const contents: string[] = [];
     let remaining = 8 * 1024 * 1024;
     for (const name of manifest.files) {

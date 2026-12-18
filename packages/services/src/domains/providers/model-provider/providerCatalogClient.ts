@@ -269,7 +269,8 @@ function parseRemoteModelCatalog(
   const tiers = new Map<string, readonly string[]>();
   for (const item of items) {
     const model = item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
-    const idValue = typeof item === "string" ? item : model?.id;
+    // 兼容 Gemini API `/v1beta/models` 的 `{ name: "models/..." }` 与 OpenAI 兼容列表的 `{ id: ... }`。
+    const idValue = typeof item === "string" ? item : (model?.id ?? model?.name);
     const id = typeof idValue === "string" ? idValue.trim() : "";
     if (!id || isSystemOneOnly(id, model?.supported_endpoints, catalogUrl)) continue;
     ids.add(id);

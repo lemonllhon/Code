@@ -14,6 +14,9 @@ import {
   type ClaudeSpawner,
 } from "./claude-process.js";
 
+const CLAUDE_PROXY_HANGUP_RE =
+  /Proxy connection ended before receiving CONNECT response|Socket is closed|socket connection was closed|proxy refused the connection|\bECONNRESET\b/iu;
+
 /** Claude Code itself owns its browser flow and token exchange; no direct Anthropic OAuth emulation. */
 export async function authorizeClaude(
   signal: AbortSignal,
@@ -91,12 +94,15 @@ export async function authorizeClaude(
   signal.addEventListener("abort", abort, { once: true });
   if (signal.aborted) abort();
   let output = "";
+  let stderrTail = "";
   child.stdout.on("data", (chunk: Buffer) => {
     output = (output + chunk.toString("utf8")).slice(-32_768);
     takeURL(output);
   });
   child.stderr.on("data", (chunk: Buffer) => {
-    takeURL(chunk.toString("utf8"));
+    const text = chunk.toString("utf8");
+    stderrTail = (stderrTail + text).slice(-8192);
+    takeURL(text);
   });
   child.once("error", () => {
     reject(new Error("Claude Code CLI is unavailable; install it or set LCODE_CLAUDE_BIN"));
@@ -107,7 +113,24 @@ export async function authorizeClaude(
       let failure: Error | undefined;
       try {
         signal.throwIfAborted();
-        if (code !== 0) throw new Error("Claude Code authorization failed");
+        if (code !== 0) {
+          // 根因：代理在登录换票阶段断开时 Claude CLI 仅将 "Socket is closed" 写入 stdout/stderr，原逻辑丢弃输出导致归类为不可诊断的 unknown。
+          // 修复依据：在边界识别代理/套接字断连并附固定 network 诊断，绝不把原始 stderr 暴露到错误消息或日志。
+          if (CLAUDE_PROXY_HANGUP_RE.test(stripVTControlCharacters(output + "\n" + stderrTail))) {
+            throw Object.assign(
+              new Error("Claude Code authorization failed: network or proxy connection closed"),
+              {
+                diagnostic: {
+                  phase: "exchange",
+                  code: "network",
+                  retryable: true,
+                  credentialsSaved: false,
+                },
+              },
+            );
+          }
+          throw new Error("Claude Code authorization failed");
+        }
         grant = await identifyClaude(
           claudeGrant(await readClaudeCredentials(dir)),
           dir,

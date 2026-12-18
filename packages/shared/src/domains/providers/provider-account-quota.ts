@@ -49,6 +49,14 @@ export const providerAccountQuotaWindowSchema = z
       .optional(),
   })
   .strict();
+export const providerAccountResetCardSchema = z
+  .object({
+    /** 厂商重置卡 ID（trim 后保留，超过 200 字符直接丢弃，严禁截断以防撞名另一张卡）。 */
+    id: z.string().min(1).max(200).optional(),
+    until: timestamp.optional(),
+    window: z.enum(["fiveHour", "weekly"]).optional(),
+  })
+  .strict();
 export const providerAccountQuotaSchema = z
   .object({
     connectionId: z.string().min(1),
@@ -65,6 +73,12 @@ export const providerAccountQuotaSchema = z
     planExpiresAt: timestamp.optional(),
     renewal: z.enum(["auto", "off"]).optional(),
     balance: z.string().max(160).optional(),
+    /** 同工作区多席位共享余额的不透明池标识（由 Host 哈希派生，绝不暴露原始 chatgpt_account_id）。 */
+    creditsPool: z.string().min(1).max(64).optional(),
+    /** Claude 30 天登录态 7 天内即将失效或已失效的动态投影时间（不落盘缓存）。 */
+    signInExpiresAt: timestamp.optional(),
+    /** 厂商可消费重置卡列表（按到期升序），供展示及后续显式核销引用。 */
+    resetCards: z.array(providerAccountResetCardSchema).max(100).optional(),
     error: z
       .enum([
         "request_failed",
@@ -76,5 +90,6 @@ export const providerAccountQuotaSchema = z
       .optional(),
   })
   .strict();
+export type ProviderAccountResetCard = z.infer<typeof providerAccountResetCardSchema>;
 export type ProviderAccountQuotaWindow = z.infer<typeof providerAccountQuotaWindowSchema>;
 export type ProviderAccountQuota = z.infer<typeof providerAccountQuotaSchema>;

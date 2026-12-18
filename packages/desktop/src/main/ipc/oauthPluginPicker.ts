@@ -17,7 +17,15 @@ export function registerOAuthPluginPicker(locale: () => Locale) {
     return stageOAuthPlugin(
       path,
       join(getAppConfigDir(), "oauth-plugins"),
-      async ({ name, version, id }) => {
+      async ({ name, version, id, risk, riskNote }) => {
+        const riskDetail = risk
+          ? `\n\n${zh ? "封禁风险提示：" : "Ban risk notice: "}${
+              riskNote ||
+              (zh
+                ? "此插件作者提示供应商可能会封禁或暂停在官方应用外使用的账号，请使用可承受风险的账号。"
+                : "This plugin's author warns that its vendor may suspend or ban accounts used outside the vendor's official apps. Use an account you can afford to lose.")
+            }`
+          : "";
         const answer = await dialog.showMessageBox({
           type: "warning",
           defaultId: 0,
@@ -31,7 +39,8 @@ export function registerOAuthPluginPicker(locale: () => Locale) {
             `${id}\n${path}\n\n` +
             (zh
               ? "此插件可以使用你的本机权限运行代码，访问文件、网络和账号信息。请仅导入来源可信的插件。"
-              : "This plugin runs code with your local permissions and can access files, the network and account data. Only import plugins from trusted sources."),
+              : "This plugin runs code with your local permissions and can access files, the network and account data. Only import plugins from trusted sources.") +
+            riskDetail,
         });
         return answer.response === 1;
       },

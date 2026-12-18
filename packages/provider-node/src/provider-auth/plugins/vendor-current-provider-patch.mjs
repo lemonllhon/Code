@@ -10,6 +10,34 @@ import { patchKiroRuntime } from "./vendor-kiro-runtime-patch.mjs";
 export function patchCurrentProvider(path, source) {
   if (path === "zcode/index.mjs") {
     source = patchScopedProjectAccess(source);
+    // 根因：签到/配置接口返回非 2xx HTML 或无 msg JSON 时原错误只剩 HTTP 状态文本，排查困难（plugins ccd44a8f3 / #2383）。
+    // 修复依据：无 msg 时提取 JSON 备选错误字段或去标签折叠空白后的前 200 字符摘要。
+    source = replacePinned(
+      source,
+      "async function call(method, url, { auth, body, headers, device, signal } = {}) {",
+      `const SAID_MAX = 200
+function replySays(env, text) {
+  let said = ""
+  if (env && typeof env === "object") {
+    const e = env.error
+    said = [env.message, env.error_msg, typeof e === "string" ? e : e?.message ?? e?.msg].find((v) => typeof v === "string" && v.trim()) ?? ""
+  } else {
+    const head = String(text ?? "").trim().slice(0, 16384)
+    if (/^\\s*</.test(head)) said = head.replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ").replace(/<[^>]*>/g, " ")
+    else said = head
+  }
+  said = said.replace(/\\s+/g, " ").trim()
+  return said.length > SAID_MAX ? said.slice(0, SAID_MAX).trimEnd() + "…" : said
+}
+async function call(method, url, { auth, body, headers, device, signal } = {}) {`,
+    );
+    source = replacePinned(
+      source,
+      '    const said = env?.msg ? (code && code !== "0" ? `${env.msg} (${res.status}, code ${code})` : `${env.msg} (${res.status})`) : (STATUS_TEXT[res.status] ?? `${res.status} ${res.statusText}`.trim())\n    const err = new ZError(said, res.status)',
+      `    const fallback = env?.msg ? "" : replySays(env, text)
+    const said = env?.msg ? (code && code !== "0" ? \`\${env.msg} (\${res.status}, code \${code})\` : \`\${env.msg} (\${res.status})\`) : (fallback ? \`\${fallback} (\${res.status})\` : "")
+    const err = new ZError(said || (STATUS_TEXT[res.status] ?? \`\${res.status} \${res.statusText}\`.trim()), res.status)`,
+    );
     // 显示名和返回顺序会随套餐命名改变；使用上游真实计划/权益/模型事实，防止换名重建额度资源。
     source = replacePinned(
       source,

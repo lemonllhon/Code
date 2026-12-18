@@ -75,6 +75,10 @@ export interface ProviderAccountMethod {
 export interface ProviderAccountChannel {
   pluginVersion?: string;
   checkinSupported?: boolean;
+  /** 第三方 OAuth 插件主动声明的封禁/风控警示；插件只能追加风险标记，不能取消内置警示。 */
+  risk?: boolean;
+  /** 已经过单行化、Bidi/控制字符过滤及 300 码点上限校验的纯文本风险说明。 */
+  riskNote?: string;
   id: string;
   name: string;
   methods: readonly ProviderAccountMethod[];
@@ -91,6 +95,8 @@ export interface ProviderAccount {
   models: readonly ProviderAccountModel[];
   error?: string;
   authorizationStatus?: "expired" | "kept" | "renewed";
+  /** Claude 30 天登录态在 7 天预警窗口内或已到期时的 ISO 截止时间；仅在 Host 投影期计算，不落盘缓存。 */
+  signInExpiresAt?: string;
 }
 export interface ProviderAccountView {
   canManageOAuthPlugins?: boolean;

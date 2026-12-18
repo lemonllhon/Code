@@ -11,6 +11,7 @@ import {
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import type { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
+import { computeSignInDaysRemaining } from "@/features/settings/providers/hooks/providerQuotaCredits.js";
 import { getProviderAccountDependencyError } from "@/features/settings/providers/model/providerAccountErrors.js";
 import { ProviderQuotaCard } from "@/features/settings/usage-stats/ProviderQuotaCard.js";
 import {
@@ -35,6 +36,10 @@ export function ProviderAccountCard({
   const busy = actions.busy !== null;
   const statusTone =
     account.status === "ready" ? "success" : account.status === "error" ? "warning" : "brand";
+  const signInDaysLeft =
+    account.authorizationStatus === "expired"
+      ? null
+      : computeSignInDaysRemaining(account.signInExpiresAt);
   return (
     <article
       data-oauth-account={account.connectionId}
@@ -76,6 +81,16 @@ export function ProviderAccountCard({
             }
           />
         </div>
+        {signInDaysLeft !== null ? (
+          <SettingsNotice tone="warning" surface="inset" data-testid="oauth-signin-expiring-notice">
+            {signInDaysLeft <= 0
+              ? message("signInExpired")
+              : intl.formatMessage(
+                  { id: "settings.oauth.signInExpiringSoon" },
+                  { days: signInDaysLeft },
+                )}
+          </SettingsNotice>
+        ) : null}
         {account.error ? (
           <SettingsNotice tone="destructive" surface="inset" role="alert">
             {message(
