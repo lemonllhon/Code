@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   modelMessageContentToText,
   type ModelInputMessage,
@@ -7,9 +8,12 @@ import {
 export const DEFAULT_ACTIVE_MEDIA_GROUP_WINDOW = 3;
 export const DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS = 12;
 export const DEFAULT_MAX_HISTORICAL_MEDIA_BYTES = 15 * 1024 * 1024;
+/** 仅对 >= 1 KiB 的真实图片/媒体执行内容哈希去重，避免微小图标或短占位被反膨胀。 */
+export const DEFAULT_MIN_DEDUP_IMAGE_BYTES = 1_024;
 
 export interface SlidingWindowMediaBlockRef {
   blockIndex: number;
+  contentHash?: string;
   groupId: number;
   messageIndex: number;
   protected: boolean;
@@ -17,6 +21,7 @@ export interface SlidingWindowMediaBlockRef {
 }
 
 export interface SlidingWindowMediaPlan {
+  deduplicatedHashByKey: Map<string, string>;
   mediaBlocks: SlidingWindowMediaBlockRef[];
   protectedMedia: SlidingWindowMediaBlockRef[];
   protectedMediaBytes: number;
@@ -24,6 +29,17 @@ export interface SlidingWindowMediaPlan {
   toolCallSourceById: Map<string, string>;
   totalHistoricalMediaBytes: number;
   totalMediaBytes: number;
+}
+
+export function computeMediaContentHash(block: ModelMessageContentBlock): string | undefined {
+  let payload: string | undefined;
+  if (block.type === "image" || block.type === "video") {
+    payload = block.dataUrl;
+  } else if (block.type === "file" && block.dataUrl && !block.text) {
+    payload = block.dataUrl;
+  }
+  if (!payload) return undefined;
+  return createHash("sha256").update(payload, "utf8").digest("hex").slice(0, 12);
 }
 
 export function mediaRequestBytes(block: ModelMessageContentBlock): number {
@@ -47,8 +63,10 @@ export function planSlidingWindowMediaRetention(
     maxHistoricalMediaBytes: number;
     maxRecentMediaGroups: number;
     maxRetainedHistoricalMedia: number;
+    minDedupImageBytes?: number;
   },
 ): SlidingWindowMediaPlan {
+  const minDedupBytes = options.minDedupImageBytes ?? DEFAULT_MIN_DEDUP_IMAGE_BYTES;
   const toolCallSourceById = collectToolCallSources(messages);
   const mediaBlocks: SlidingWindowMediaBlockRef[] = [];
   let nextGroupId = 1;
@@ -78,6 +96,7 @@ export function planSlidingWindowMediaRetention(
       }
       mediaBlocks.push({
         blockIndex,
+        ...(requestBytes >= minDedupBytes ? { contentHash: computeMediaContentHash(block) } : {}),
         groupId: messageGroupId,
         messageIndex,
         protected: isProtected,
@@ -92,6 +111,11 @@ export function planSlidingWindowMediaRetention(
   const totalHistoricalMediaBytes = totalMediaBytes - protectedMediaBytes;
 
   const retainedKeys = new Set<string>(protectedMedia.map(mediaBlockKey));
+  const deduplicatedHashByKey = new Map<string, string>();
+  const seenRetainedHashes = new Set<string>();
+  for (const media of protectedMedia) {
+    if (media.contentHash) seenRetainedHashes.add(media.contentHash);
+  }
   const historicalNewestFirst = mediaBlocks
     .filter((block) => !block.protected)
     .sort(
@@ -112,14 +136,21 @@ export function planSlidingWindowMediaRetention(
   for (const media of historicalNewestFirst) {
     const groupRank = groupRankById.get(media.groupId) ?? Number.MAX_SAFE_INTEGER;
     if (groupRank >= options.maxRecentMediaGroups) continue;
+    // 活跃视觉窗口内重复图片按 SHA-256 去重：保留较新一份，较早重复副本不挤占字节与张数配额。
+    if (media.contentHash && seenRetainedHashes.has(media.contentHash)) {
+      deduplicatedHashByKey.set(mediaBlockKey(media), media.contentHash);
+      continue;
+    }
     if (retainedHistoricalCount >= options.maxRetainedHistoricalMedia) continue;
     if (media.requestBytes > remainingBytes) continue;
     retainedKeys.add(mediaBlockKey(media));
+    if (media.contentHash) seenRetainedHashes.add(media.contentHash);
     remainingBytes -= media.requestBytes;
     retainedHistoricalCount += 1;
   }
 
   return {
+    deduplicatedHashByKey,
     mediaBlocks,
     protectedMedia,
     protectedMediaBytes,
@@ -127,6 +158,20 @@ export function planSlidingWindowMediaRetention(
     toolCallSourceById,
     totalHistoricalMediaBytes,
     totalMediaBytes,
+  };
+}
+
+export function formatDuplicateMediaDedupBlock(
+  block: ModelMessageContentBlock,
+  message: ModelInputMessage,
+  toolCallSourceById: ReadonlyMap<string, string>,
+  contentHash: string,
+): ModelMessageContentBlock {
+  const mediaType = resolveBlockMediaType(block);
+  const source = resolveBlockSourceReference(block, message, toolCallSourceById);
+  return {
+    type: "text",
+    text: `[Duplicate media deduplicated (sha256=${contentHash}, mediaType=${mediaType}, source=${source}); identical media already retained in a newer turn of the active visual window]`,
   };
 }
 

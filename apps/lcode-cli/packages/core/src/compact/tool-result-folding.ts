@@ -3,6 +3,7 @@ import { archivedToolResultReference, toolResultContentHash } from "./tool-resul
 import { structuralSize } from "../context/structural-size.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
 import { toolResultFacts } from "./tool-result-facts.js";
+import { squeezeLargeTablesAndRepetitiveBlocks } from "./block-squeeze.js";
 import { isPersistedOutputContent } from "../tool/result-persistence-format.js";
 import { estimateMessageTokens } from "./manual.js";
 
@@ -40,8 +41,16 @@ export function toolResultPreview(content: string, toolName?: string): string {
       )
       .join("; ");
   } else {
+    // 仅在 microcompact 折叠边界执行大表格与重复块结构化压缩，保护活跃前缀 KV-Cache。
+    const squeezed =
+      content.length <= MAX_JSON_CHARACTERS
+        ? squeezeLargeTablesAndRepetitiveBlocks(content)
+        : content;
     // Bounded slices avoid splitting an arbitrarily large log into an array of all its lines.
-    preview = `${content.slice(0, 600)}\n[…]\n${content.slice(-300)}`;
+    preview =
+      squeezed.length <= MAX_PREVIEW_CHARACTERS
+        ? squeezed
+        : `${squeezed.slice(0, 600)}\n[…]\n${squeezed.slice(-300)}`;
   }
   // 原因：V8 的 slice/rope 可能持有巨大原文；复制有界预览，清理后才能释放原字符串。
   const ownedPreview = Buffer.from(preview.slice(0, MAX_PREVIEW_CHARACTERS), "utf16le").toString(

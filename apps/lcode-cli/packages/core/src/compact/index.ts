@@ -1,5 +1,9 @@
 export { buildCompactPrompt, buildCompactSummaryMessage, formatCompactSummary } from "./prompt.js";
 export {
+  squeezeLargeTablesAndRepetitiveBlocks,
+  type BlockSqueezeOptions,
+} from "./block-squeeze.js";
+export {
   COMPACT_PROMPT_TOO_LONG_RETRY_MARKER,
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE,
   MAX_COMPACT_PROMPT_TOO_LONG_RETRIES,

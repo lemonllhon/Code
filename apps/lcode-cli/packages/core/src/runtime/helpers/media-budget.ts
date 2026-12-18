@@ -25,6 +25,7 @@ import {
   DEFAULT_ACTIVE_MEDIA_GROUP_WINDOW,
   DEFAULT_MAX_HISTORICAL_MEDIA_BYTES,
   DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS,
+  formatDuplicateMediaDedupBlock,
   formatHistoricalMediaOffloadBlock,
   mediaBlockKey,
   mediaRequestBytes,
@@ -162,6 +163,7 @@ export function projectMessagesForMediaBudget(
       messageIndex,
       plan.retainedKeys,
       plan.toolCallSourceById,
+      plan.deduplicatedHashByKey,
     ),
     toolCalls: message.toolCalls?.map((toolCall) => ({ ...toolCall })),
     cacheControl: message.cacheControl ? { ...message.cacheControl } : undefined,
@@ -220,6 +222,7 @@ function projectContent(
   messageIndex: number,
   retainedKeys: Set<string>,
   toolCallSourceById: ReadonlyMap<string, string>,
+  deduplicatedHashByKey: ReadonlyMap<string, string>,
 ): ModelMessageContent {
   const content = message.content;
   if (!Array.isArray(content)) return content;
@@ -244,9 +247,12 @@ function projectContent(
     if (mediaRequestBytes(block) === 0) return cloneContentBlock(block);
     const key = mediaBlockKey({ blockIndex, messageIndex });
     if (retainedKeys.has(key)) return cloneContentBlock(block);
+    const duplicateHash = deduplicatedHashByKey.get(key);
     return pairedTextIndexes.has(blockIndex + 1)
       ? officialCuaRasterUnavailableBlock()
-      : formatHistoricalMediaOffloadBlock(block, message, toolCallSourceById);
+      : duplicateHash
+        ? formatDuplicateMediaDedupBlock(block, message, toolCallSourceById, duplicateHash)
+        : formatHistoricalMediaOffloadBlock(block, message, toolCallSourceById);
   });
 }
 
