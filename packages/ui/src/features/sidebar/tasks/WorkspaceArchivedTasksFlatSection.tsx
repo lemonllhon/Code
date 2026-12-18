@@ -15,6 +15,7 @@ import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { buildTaskWorkspaceKey } from "@/features/sidebar/model/taskQueryCache.js";
 import { applyTaskQueryCacheMutation } from "@/features/sidebar/store/taskQueryCacheStore.js";
 import { finalizePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
+import { PermanentTaskDeleteDescription } from "./PermanentTaskDeleteDescription.js";
 import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import { toast } from "@/components/ui/toast.js";
 import { TaskListRemoteSyncHint } from "./TaskListRemoteSyncHint.js";
@@ -178,12 +179,15 @@ export function WorkspaceArchivedTasksFlatSection({
           };
           const remove = async () => {
             if (!services) return;
+            const displayTitle =
+              task.title?.trim() ||
+              intl.formatMessage({
+                id: task.forkedFromTaskId ? "taskList.forkedUntitled" : "taskList.untitled",
+              });
             const confirmed = await confirmDialog({
-              title: intl.formatMessage({ id: "confirmDialog.archivedTaskDeleteTitle" }),
-              description: intl.formatMessage({
-                id: "confirmDialog.archivedTaskDeleteDescription",
-              }),
-              confirmLabel: intl.formatMessage({ id: "taskList.delete" }),
+              title: sidebarText("deleteTaskTitle"),
+              description: <PermanentTaskDeleteDescription title={displayTitle} />,
+              confirmLabel: sidebarText("deleteTaskConfirm"),
               confirmVariant: "destructive",
             });
             if (!confirmed) return;

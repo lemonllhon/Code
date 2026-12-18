@@ -112,14 +112,26 @@ export function ConfirmDialogHost() {
             {displayedRequest?.title}
           </DialogTitle>
           {displayedRequest?.description ? (
-            <DialogDescription
-              className={cn(
-                "whitespace-pre-line pt-0.5 text-ui-base leading-6 text-foreground-subtle",
-                isAutomationConfirmation && AUTOMATION_CONFIRM_DIALOG_DESCRIPTION_CLASS,
-              )}
-            >
-              {displayedRequest.description}
-            </DialogDescription>
+            typeof displayedRequest.description === "string" ? (
+              <DialogDescription
+                className={cn(
+                  "whitespace-pre-line pt-0.5 text-ui-base leading-6 text-foreground-subtle",
+                  isAutomationConfirmation && AUTOMATION_CONFIRM_DIALOG_DESCRIPTION_CLASS,
+                )}
+              >
+                {displayedRequest.description}
+              </DialogDescription>
+            ) : (
+              <DialogDescription
+                asChild
+                className={cn(
+                  "pt-0.5 text-ui-base leading-6 text-foreground-subtle",
+                  isAutomationConfirmation && AUTOMATION_CONFIRM_DIALOG_DESCRIPTION_CLASS,
+                )}
+              >
+                <div>{displayedRequest.description}</div>
+              </DialogDescription>
+            )
           ) : null}
         </DialogHeader>
         <DialogFooter

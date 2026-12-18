@@ -12,7 +12,10 @@ import {
 import type { ExecuteTurnOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { buildReferencedSessionContextReminderBody } from "../../session-context/read-session-context.js";
-import { maybeStartSessionTitleGeneration } from "./session-title.js";
+import {
+  maybeStartSessionTitleGeneration,
+  syncFirstTurnInitialSessionTitle,
+} from "./session-title.js";
 import { prepareTurnContextCapsules } from "./turn-context-capsule.js";
 import { prepareTurnProjectContext } from "./turn-project-context.js";
 import { prepareTurnDirectoryInstructions } from "./turn-directory-instructions.js";
@@ -145,16 +148,20 @@ export async function prepareTurnInput(
         ...(options?.epilogueStart === undefined ? {} : { epilogueStart: options.epilogueStart }),
       },
     );
-    // 标题生成以前等主 turn 成功后才启动，用户 stop/cancel 首轮请求时
-    // generated title 永远没有机会发起。首条 query 持久化后即可异步生成，避免被主链路取消拖死。
+    await syncFirstTurnInitialSessionTitle.call(
+      this,
+      displayInput,
+      userMessageId,
+      turnTraceContext,
+    );
+    // 原因：providerRuntimeHeadersPort.shouldRefreshBeforeModelRequest 在桌面/Web 协议层恒为 true，
+    // 旧 deferIfProviderRuntimeHeadersRefresh=true 会把所有新任务标题生成无条件拖到首轮整轮结束（中途停止即丢失）；
+    // 修复依据：请求级鉴权已按独立 requestId + sessionScopeLane="session_title" 隔离，首条消息落库后立即并发启动标题概括。
     const titleGenerationStarted = maybeStartSessionTitleGeneration.call(
       this,
       displayInput,
       userMessageId,
       turnTraceContext,
-      {
-        deferIfProviderRuntimeHeadersRefresh: true,
-      },
     );
     shouldRetryTitleGenerationAfterTurn = !titleGenerationStarted;
   }
@@ -167,7 +174,11 @@ export async function prepareTurnInput(
   await prepareTurnProjectContext(this, options?.intent, turnAbortSignal, turnTraceContext, {
     preserveCurrentScope: options?.inputVisibility === "model-only",
   });
-  await prepareTurnDirectoryInstructions(this, options?.intent, turnTraceContext, turnAbortSignal,
+  await prepareTurnDirectoryInstructions(
+    this,
+    options?.intent,
+    turnTraceContext,
+    turnAbortSignal,
     options?.inputVisibility === "model-only",
   );
   // Plugin reminder 必须在对应 user 消息写入历史和 session store 后再追加：

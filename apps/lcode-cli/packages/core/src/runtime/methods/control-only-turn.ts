@@ -18,7 +18,10 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import type { ControlOnlyTurnRuntimeCommand } from "../command-queue.js";
 import { buildProjectionAnchor } from "./projection-anchor.js";
 import { maybeStartGoalSummaryTitleGeneration } from "./goal-summary-title.js";
-import { maybeStartSessionTitleGeneration } from "./session-title.js";
+import {
+  maybeStartSessionTitleGeneration,
+  syncFirstTurnInitialSessionTitle,
+} from "./session-title.js";
 
 /**
  * controlOnly 用户轮的公共边界（`/goal` 外部 query 与中枢直接启动工作流共用）。
@@ -49,7 +52,7 @@ export async function emitControlOnlyUserTurn(
     /** 落这条 user message（真实或 synthetic）——两条路径的唯一实质差异。 */
     persistMessage: () => Promise<void>;
     /** 会话首次落库后、turnNumber 推进前的可选副作用（标题 sidecar 等）。 */
-    afterTurnBoundary?: () => void;
+    afterTurnBoundary?: () => void | Promise<void>;
   },
 ): Promise<void> {
   const { messageId, traceContext } = options;
@@ -108,7 +111,7 @@ export async function emitControlOnlyUserTurn(
     ),
     turnTraceContext,
   );
-  options.afterTurnBoundary?.();
+  await options.afterTurnBoundary?.();
   this.turnNumber += 1;
   this.messageHistory.setCacheMiss();
 }
@@ -235,7 +238,8 @@ export async function recordExternalUserPrompt(
         sessionInputId: options?.intent?.queueItemId,
         executionKind: "controlOnly",
       }),
-    afterTurnBoundary: () => {
+    afterTurnBoundary: async () => {
+      await syncFirstTurnInitialSessionTitle.call(this, canonicalInput, messageId, traceContext);
       // 首条 query 必须在 turnNumber 仍为 0 时启动标题 sidecar，否则首轮 gate 会把
       // 它误判为后续 turn，只生成 goal summaryTitle 而保留 first_input session title。
       const titleGenerationStarted = maybeStartSessionTitleGeneration.call(

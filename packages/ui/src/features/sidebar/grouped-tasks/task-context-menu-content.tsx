@@ -1,5 +1,8 @@
+import { Trash2 } from "lucide-react";
 import type { LCodeTaskMeta } from "@lcode/shared";
+import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
 import { useTaskLockAction } from "@/features/sidebar/hooks/useTaskLockAction.js";
+import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import type { TaskDirectoryActions } from "@/features/sidebar/tasks/useTaskListItemContextActions.js";
 import { TaskForkMenu } from "@/features/sidebar/tasks/TaskForkMenu.js";
 import type { TaskForkNavigation } from "@/features/sidebar/hooks/useTaskFork.js";
@@ -58,6 +61,8 @@ export function GroupedTaskContextMenuContent({
   onForkCreated: TaskForkNavigation;
 }) {
   const toggleTaskLock = useTaskLockAction(task, remoteSessionId);
+  const handleDeleteTask = usePermanentTaskDeletion({ task, remoteSessionId });
+  const sidebarText = useSidebarText();
   return (
     <ContextMenuContent className="w-56">
       <TaskForkMenu
@@ -130,17 +135,6 @@ export function GroupedTaskContextMenuContent({
       >
         {intl.formatMessage({ id: "taskList.rename" })}
       </ContextMenuItem>
-      {!task.locked && (
-        <ContextMenuItem
-          disabled={Boolean(disabledReason)}
-          title={disabledReason}
-          onSelect={() => {
-            if (!disabledReason) onArchiveTask(task);
-          }}
-        >
-          {intl.formatMessage({ id: "taskList.archive" })}
-        </ContextMenuItem>
-      )}
       <ContextMenuItem
         disabled={Boolean(disabledReason)}
         title={disabledReason}
@@ -152,6 +146,32 @@ export function GroupedTaskContextMenuContent({
       >
         {intl.formatMessage({ id: "taskList.markAsUnread" })}
       </ContextMenuItem>
+      {!task.locked ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={Boolean(disabledReason)}
+            title={disabledReason}
+            onSelect={() => {
+              if (!disabledReason) onArchiveTask(task);
+            }}
+          >
+            {intl.formatMessage({ id: "taskList.archive" })}
+          </ContextMenuItem>
+          <ContextMenuItem
+            variant="destructive"
+            data-testid="task-delete-permanently"
+            disabled={Boolean(disabledReason)}
+            title={disabledReason}
+            onSelect={() => {
+              if (!disabledReason) void handleDeleteTask();
+            }}
+          >
+            <Trash2 aria-hidden="true" className="size-3.5" />
+            {sidebarText("deleteTaskPermanently")}
+          </ContextMenuItem>
+        </>
+      ) : null}
       <ContextMenuSeparator />
       <ContextMenuItem
         disabled={Boolean(disabledReason) || !directory.canOpen}

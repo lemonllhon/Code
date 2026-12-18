@@ -991,7 +991,8 @@
   --color-primary-foreground: #f7ede0;
   --color-success: #154a2c;
   --color-success-foreground: var(--color-foreground-inverse);
-  --color-destructive: #821f1c;
+  /* 素笺褐底色偏暖褐，旧 #821f1c 接近深褐正文色相；改为高对比度绯红以清晰区分危险菜单项与警告字。 */
+  --color-destructive: #9e1b1b;
   --color-destructive-foreground: var(--color-foreground-inverse);
   --color-warning: #663a05;
   --color-warning-foreground: var(--color-foreground-inverse);

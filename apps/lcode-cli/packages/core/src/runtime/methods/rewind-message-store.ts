@@ -182,6 +182,18 @@ export async function rebuildConversationDerivedState(
   runtime.turnNumber = activeMessages.filter(
     (message) => message.info.role === "user" && !message.info.summary,
   ).length;
+  const hasActiveVisibleUserPrompt = activeMessages.some(
+    (message) =>
+      message.info.role === "user" &&
+      !message.info.summary &&
+      message.info.synthetic !== true &&
+      message.info.visibility !== "model-only",
+  );
+  if (!hasActiveVisibleUserPrompt) {
+    // 原因：首条消息被 editUserQuery/rewind 撤回后会话回到 0 条活跃可见用户消息，但旧布尔门禁仍锁死；
+    // 修复依据：活跃分支无可见用户消息时重置标题尝试标记，允许重发的新首条消息重新触发 AI 标题概括。
+    runtime.sessionTitleGenerationAttempted = false;
+  }
   runtime.currentTurnFileChanges = new Map();
   runtime.autoCompactConsecutiveFailures = 0;
 }

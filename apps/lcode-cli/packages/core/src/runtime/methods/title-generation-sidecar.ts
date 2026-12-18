@@ -17,6 +17,10 @@ import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-h
 import { recordModelUsageFact } from "./usage-observability.js";
 import { createRuntimeModel } from "./runtime-model.js";
 import { cloneModelSelection } from "../model-selection.js";
+import {
+  connectivityReasoningRetryLevel,
+  isUnsupportedReasoningEffort,
+} from "./connectivity-reasoning.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 import { TASK_SUMMARY_MAX_CHARS, taskSummaryResultSchema } from "@lcode/shared";
 
@@ -100,7 +104,8 @@ async function generateTitleCandidateImpl(
   const baseModel = createRuntimeModel(this, {
     selection: requestedModelSelection,
   });
-  const model = baseModel.bind(auxiliaryModelOptions(baseModel));
+  const auxiliaryOptions = auxiliaryModelOptions(baseModel);
+  let model = baseModel.bind(auxiliaryOptions);
   const modelSelection = cloneModelSelection(requestedModelSelection);
   const modelTraceContext = createChildTraceContext(options.traceContext, {
     attributes: {
@@ -124,52 +129,74 @@ async function generateTitleCandidateImpl(
   );
   await this.appendEvent(modelRequestEvent, modelTraceContext);
   events.push(modelRequestEvent);
-  const networkEventStartIndex = events.length;
+  let networkEventStartIndex = events.length;
   const titleAbortSignal = AbortSignal.timeout(
     positiveTimeoutMs(this.config.titleGeneration?.timeoutMs),
   );
-  const modelStartedAt = Date.now();
-  const invocationContext = {
-    metadata: traceContextToLogContext(modelTraceContext),
-    modelRequestSessionType: "other" as const,
-    modelCall: {
-      operation:
-        options.querySource === GOAL_SUMMARY_TITLE_QUERY_SOURCE
-          ? ("goal_title_generation" as const)
-          : ("session_title_generation" as const),
-      reasoning: { requestedLevel: model.options.reasoningLevel },
-    },
-    statusSink: this.createModelStatusSink(modelTraceContext, events),
-    traceContext: modelTraceContext,
-    refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
-      abortSignal: titleAbortSignal,
-      model,
-      sessionScopeLane: options.querySource,
-      traceContext: modelTraceContext,
-    }),
-  };
-
-  const resultPromise = runWithModelInvocationContext(invocationContext, () =>
-    model.generateText({
-      abortSignal: titleAbortSignal,
-      messages,
-      tools: [],
-    }),
+  let modelStartedAt = Date.now();
+  const retryReasoningLevel = connectivityReasoningRetryLevel(
+    auxiliaryOptions.reasoningLevel,
+    model.optionSpecs.reasoningLevel.values,
   );
-  const result = await resultPromise.catch(async (error: unknown) => {
-    await recordModelUsageFact(this, {
-      error,
-      events,
-      model,
-      networkEventStartIndex,
-      ...(options.messageID ? { parentUserMessageId: options.messageID } : {}),
-      querySource: options.querySource,
-      startedAt: modelStartedAt,
-      status: "error",
-      traceContext: modelTraceContext,
+  const invokeModel = (targetModel: typeof model) =>
+    runWithModelInvocationContext(
+      {
+        metadata: traceContextToLogContext(modelTraceContext),
+        modelRequestSessionType: "other" as const,
+        modelCall: {
+          operation:
+            options.querySource === GOAL_SUMMARY_TITLE_QUERY_SOURCE
+              ? ("goal_title_generation" as const)
+              : ("session_title_generation" as const),
+          reasoning: { requestedLevel: targetModel.options.reasoningLevel },
+        },
+        statusSink: this.createModelStatusSink(modelTraceContext, events),
+        traceContext: modelTraceContext,
+        refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
+          abortSignal: titleAbortSignal,
+          model: targetModel,
+          sessionScopeLane: options.querySource,
+          traceContext: modelTraceContext,
+        }),
+      },
+      () =>
+        targetModel.generateText({
+          abortSignal: titleAbortSignal,
+          messages,
+          tools: [],
+        }),
+    );
+
+  // 原因：部分模型配置将首档 disabled 映射为 none，但上游仅接受 low 及以上并直接返回 400/422，导致标题概括失败；
+  // 修复依据：与 workspace-generate-text 共用单次推理档位回退（参数校验拒绝无副作用）。
+  const result = await invokeModel(model)
+    .catch(async (firstError: unknown) => {
+      if (
+        retryReasoningLevel &&
+        !titleAbortSignal.aborted &&
+        isUnsupportedReasoningEffort(firstError)
+      ) {
+        model = model.bind({ reasoningLevel: retryReasoningLevel });
+        modelStartedAt = Date.now();
+        networkEventStartIndex = events.length;
+        return invokeModel(model);
+      }
+      throw firstError;
+    })
+    .catch(async (error: unknown) => {
+      await recordModelUsageFact(this, {
+        error,
+        events,
+        model,
+        networkEventStartIndex,
+        ...(options.messageID ? { parentUserMessageId: options.messageID } : {}),
+        querySource: options.querySource,
+        startedAt: modelStartedAt,
+        status: "error",
+        traceContext: modelTraceContext,
+      });
+      throw error;
     });
-    throw error;
-  });
   const toolCalls = this.extractToolCallsFromResult(result);
   const modelCompleteEvent = this.createEvent(
     SessionEventType.ModelComplete,

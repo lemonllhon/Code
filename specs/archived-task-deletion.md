@@ -44,7 +44,10 @@ sequenceDiagram
 - **入口与边界**：
   - 所有项目形态（普通项目、组合项目、协作工作集、独立工作树、自定义分区、置顶区、对话专注视图）的活动任务右键菜单、会话顶部标题栏 `···` 菜单，以及已归档任务列表（单项与批量删除）均提供物理**「彻底删除任务」**。
   - **严格隔离项目与工作树资产**：单任务彻底删除仅物理清理目标顶层会话及其内部隐藏子会话（`subagent_child`、`workflow_child`、`nested_workflow_child`、`selection_side_chat`、`worktree_repair` 及 `dwf_actor` 运行记录），**绝不修改或删除**所属本地项目定义、组合项目定义、磁盘源目录、工作树绑定/检出目录/Git 分支或协作工作集，**亦不级联删除**从该任务分叉出的独立顶层会话（`task_type IN ('interactive', 'fork', 'workflow_parent')`）。
-  - **二次确认与运行态防护**：统一弹出破坏性二次确认框，说明聊天记录与诊断文件将被永久清理且不影响项目文件；正在运行、预热、存在待决交互或排队阻塞命令的会话禁止直接删除，CLI `sessionResidentPool.withMaintenance` 独占门禁做权威 fail-closed 拦截并提示先停止任务。
+  - **二次确认、菜单区分与运行态防护**：
+    - 活动任务菜单（项目/分区/置顶/工作树及分组视图右键菜单、会话顶栏 `···` 菜单）中，「归档任务」与「彻底删除任务」通过菜单分隔线与常规编辑/组织项隔离；「彻底删除任务」使用 `destructive` 语义变体（`text-destructive font-medium` + 前置 `Trash2` 图标），并在素笺褐（`kraft`）等暖色主题下保持清晰的红色相与 `>= 4.5:1` 对比度，确保与普通菜单项一眼可辨。
+    - 活动任务与单项已归档任务彻底删除统一弹出结构化破坏性二次确认框（共享 `ConfirmDialog` 支持富文本 `ReactNode` 描述并保持 `DialogDescription` 无障碍关联），正文分为三层视觉层级：① 独立卡片高亮展示待删除任务名称（`bg-surface` 容器 + `font-semibold text-foreground`）；② 醒目强调「永久删除」与「删除后无法恢复」（`font-semibold text-destructive`）；③ 底部分隔次级说明「所属项目、源码目录、工作树与协作工作集不受影响」（`text-ui-sm text-foreground-subtle`）。
+    - 正在运行、预热、存在待决交互或排队阻塞命令的会话禁止直接删除，CLI `sessionResidentPool.withMaintenance` 独占门禁做权威 fail-closed 拦截并提示先停止任务。
 - **状态所有者与跨层清理顺序**：
   - CLI `SessionStore` 与诊断适配器拥有会话持久化事实：新增协议 `session/taskCleanup`，核验 `workspaceIdentity?.trim() || workspacePath`（同时兼容源目录会话与 `runtime/worktree_binding` 原项目归属会话），写入幂等重试 journal，关闭 resident 会话并从存活 Workspace Agent 的 `v4Gateway.indexPublishers` 移除冷/热会话摘要以广播 `session.removed`，随后在 SQLite 事务内删除 `input_history`、`dwf_run`、`workflow_run`、`session`（外键与触发器级联清理 `message`、`part`、`session_entry`、`session_input`、`*_usage`、`selection_context_*`），最后删除 `model-io-*.jsonl` 与 `cli/{agents,artifacts,exec}/<id>` 私有目录。
   - Host `ILCodeTaskService`（经 `WindowHostController` 透传 `purgeHistory` 与 `allowMissingTask`）在 CLI 确认清理后写入 `tasks-index` `purgeTaskHistory` 防复活墓碑、回收 `pruneTaskAdapterMemoryByTasks` 内存投影并广播 `task_deleted`，桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一 Host 服务。

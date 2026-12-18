@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+import {
+  assertPermanentDeleteDialogHierarchy,
+  assertPermanentDeleteMenuDistinction,
+} from "./permanent-task-delete-hierarchy.mjs";
 
 const menuItem = (page, name) => page.getByRole("menuitem", { name, exact: true });
 const taskRow = (page, title) =>
@@ -111,9 +115,11 @@ for (const width of [1280, 390]) {
       await archive.waitFor();
       await openMenu(page, title, touch);
       await assertLockMenu(page, false, true);
+      await assertPermanentDeleteMenuDistinction(page);
       await menuItem(page, "彻底删除任务").click();
       const dialog = page.getByRole("dialog");
       await dialog.getByText("彻底删除这个任务？", { exact: true }).waitFor();
+      await assertPermanentDeleteDialogHierarchy(page, title);
       await dialog.getByRole("button", { name: /^取消/ }).click();
       await dialog.waitFor({ state: "detached" });
       assert.ok(await row.isVisible());

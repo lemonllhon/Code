@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { create } from "zustand";
 import { logger } from "@/shared/lib/logger.js";
 
 export interface ConfirmDialogRequest {
   title: string;
   testId?: string;
-  description?: string;
+  description?: ReactNode;
   /** 特定业务弹框的稳定视觉规范；默认确认框不受影响。 */
   presentation?: "automation-confirmation";
   confirmLabel?: string;

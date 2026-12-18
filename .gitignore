@@ -144,6 +144,7 @@ nul
 !/packages/web/test/project-delete-archive.test.mjs
 !/packages/web/test/project-sidebar-removal.test.mjs
 !/packages/web/test/sidebar-context-menu-review.test.mjs
+!/packages/web/test/permanent-task-delete-hierarchy.mjs
 !/packages/web/test/sidebar-project-owners.test.mjs
 !/packages/web/test/sidebar-execution-set-sync.test.mjs
 !/packages/web/test/project-member-worktree.test.mjs

@@ -1665,11 +1665,11 @@
     "packages/ui/src/components/ui/code-viewer.tsx": "46c0a71ec7c79f6438c347d48d54fd96b941b63a3de88e4f3318e42a7f37ff3a",
     "packages/ui/src/components/ui/collapsible.tsx": "0e1a54101f8b399c587cb99745e92c75b6c909f472b35f9fc547c6d72545750c",
     "packages/ui/src/components/ui/command.tsx": "1fe04c2ebb0160ae5698170fb96db580acf777a079b727cb5cf77dd3f7763bad",
-    "packages/ui/src/components/ui/context-menu.tsx": "1871fd8b098f3b1572770a9b4c7e5342e28d0b3472e6b57659173ce2fbb9f555",
+    "packages/ui/src/components/ui/context-menu.tsx": "8fd16600cf5084cdd55101df7ca16c649e3b2207a3b23bfa975372e00a8088c4",
     "packages/ui/src/components/ui/dialog.tsx": "dbe9bde72a688b9ef8b338b7780fd542b229eb41925f8caea89eb39379d41420",
     "packages/ui/src/components/ui/diff-viewer.tsx": "351cf7fbafcab0ab03b33490490bf451d26a2c1276b7be16a74dd8f15d484656",
     "packages/ui/src/components/ui/disclosure.tsx": "161b71b2c7a23ec40042441e9e9a310d4520635a0201ad1d3cedd01a3ee57c1f",
-    "packages/ui/src/components/ui/dropdown-menu.tsx": "00d117ca5582fb7102f88d1a00fcbb96f22f12fe26c2725f4ed533b041addb78",
+    "packages/ui/src/components/ui/dropdown-menu.tsx": "ff4c069123e43c70ea1b29c12ecbfc086bc10a34fcc02807ed9ae33f1a0131a5",
     "packages/ui/src/components/ui/flip-metric-value.tsx": "48c889b3badb13ad5eba431fc75ef64283a184f56d16129e13ebbdfe863fbaec",
     "packages/ui/src/components/ui/GlmMonochromeIcon.tsx": "c3c39c2910ef239664a792655452febca9b76abd1fcee4fcc8ff3f3d6db9bd77",
     "packages/ui/src/components/ui/highlighted-lightweight-diff-preview.tsx": "5196589d75146c271794c1a0dff9daa4fbe4c8d881d3a10caa2d7007db987db2",
@@ -1747,7 +1747,7 @@
     "packages/ui/src/styles/styles.cursor.test.ts": "517b4dc20b51c0defc37fd91def66feba8b0d77838fb962145f992061082cc86",
     "packages/ui/src/styles/styles.scrollbar.test.ts": "57ba6ebb0a9577786349ebb2d4bacb388077f669af6981ab41e3547357ff0112",
     "packages/ui/src/styles/themeConfig.ts": "8db75e331b083761a98ee35788207fa181edbad85a684d011a2e2e8fab1a83dd",
-    "packages/ui/src/styles/themes.css": "a3dbf282d1fa04da9b28cb9b69b4ef428334e9b25eb7c6c88989091d040e96ee",
+    "packages/ui/src/styles/themes.css": "e7e937d99b73c3b019dee5da6814f9b6582ea8727f9c4a226fd0bdbb0b75784c",
     "packages/ui/src/styles/tokens.css": "8ae5cdc0a4974826e81a8ad0f405abf468256a0a5378be36d2d7567776765f48",
     "packages/ui/src/styles/uiFontSize.ts": "17a6d612e2a31bc9f01b8bd206cd5f1f535efe5bea12a410e5c1eda5e0aa72fa",
     "packages/ui/src/styles/useTheme.test.ts": "56b7d56c896a0afca2fa5b06ba953243182199eead58badc86ce206b44be8762",
@@ -18422,7 +18422,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/context-menu.tsx",
-          "sha256": "1871fd8b098f3b1572770a9b4c7e5342e28d0b3472e6b57659173ce2fbb9f555"
+          "sha256": "8fd16600cf5084cdd55101df7ca16c649e3b2207a3b23bfa975372e00a8088c4"
         },
         {
           "file": "packages/ui/src/components/ui/dialog.tsx",
@@ -18438,7 +18438,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/dropdown-menu.tsx",
-          "sha256": "00d117ca5582fb7102f88d1a00fcbb96f22f12fe26c2725f4ed533b041addb78"
+          "sha256": "ff4c069123e43c70ea1b29c12ecbfc086bc10a34fcc02807ed9ae33f1a0131a5"
         },
         {
           "file": "packages/ui/src/components/ui/flip-metric-value.tsx",
@@ -18578,7 +18578,7 @@
         },
         {
           "file": "packages/ui/src/styles/themes.css",
-          "sha256": "a3dbf282d1fa04da9b28cb9b69b4ef428334e9b25eb7c6c88989091d040e96ee"
+          "sha256": "e7e937d99b73c3b019dee5da6814f9b6582ea8727f9c4a226fd0bdbb0b75784c"
         },
         {
           "file": "packages/ui/src/styles/tokens.css",

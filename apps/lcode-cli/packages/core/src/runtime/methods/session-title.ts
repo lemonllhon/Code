@@ -1,12 +1,5 @@
 import { SessionEventType, traceContextToLogContext } from "../deps.js";
-import type {
-  MessageId,
-  MessageWithParts,
-  ModelSelection,
-  SessionInfo,
-  SessionTitleSource,
-  TraceContext,
-} from "../deps.js";
+import type { MessageId, ModelSelection, SessionInfo, TraceContext } from "../deps.js";
 import type { AgentTelemetryCausation } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolvePreparedSessionTitle } from "../prepared-session-title.js";
@@ -15,16 +8,17 @@ import {
   persistGeneratedGoalSummaryTitle,
 } from "./goal-summary-title.js";
 import {
+  GENERATED_TITLE_EXPECTED_SOURCES,
+  shouldSkipGeneratedTitleForFirstQueryEdit,
+} from "./session-title-first-query.js";
+import {
   SESSION_TITLE_QUERY_SOURCE,
   generateTitleCandidate,
   normalizeTitleInput,
 } from "./title-generation-sidecar.js";
 
-const GENERATED_TITLE_EXPECTED_SOURCES: readonly SessionTitleSource[] = [
-  "default",
-  "first_input",
-  "generated",
-];
+export { syncFirstTurnInitialSessionTitle } from "./session-title-first-query.js";
+
 const MIN_GENERATED_TITLE_INPUT_CHARS = 10;
 
 export function maybeStartSessionTitleGeneration(
@@ -359,52 +353,4 @@ async function getSessionForGeneratedTitle(
     return null;
   }
   return session;
-}
-
-async function shouldSkipGeneratedTitleForFirstQueryEdit(
-  this: AgentRuntimeInternal,
-  session: SessionInfo,
-  messageID: MessageId | undefined,
-  traceContext: TraceContext,
-): Promise<boolean> {
-  if (!(await isSuppressedByFirstQueryEdit.call(this, session, messageID))) return false;
-  this.logger?.debug("Session title generation skipped", {
-    ...traceContextToLogContext(traceContext),
-    event: "session_title_generation.skipped",
-    module: "core.runtime",
-    reason: "first_query_edited",
-  });
-  return true;
-}
-
-async function isSuppressedByFirstQueryEdit(
-  this: AgentRuntimeInternal,
-  session: SessionInfo,
-  messageID: MessageId | undefined,
-): Promise<boolean> {
-  // 编辑首条 query 会通过 conversation_rewind 把 target 指向旧用户消息。
-  // 旧 query 的标题请求即使已经发出，也只能记录用量，不能再写回会话标题。
-  if (messageID && session.revert?.targetMessageID === messageID) return true;
-  return hasEditedFirstVisibleUserQuery.call(this, session);
-}
-
-async function hasEditedFirstVisibleUserQuery(
-  this: AgentRuntimeInternal,
-  session: SessionInfo,
-): Promise<boolean> {
-  const revert = session.revert;
-  if (revert?.kind !== "conversation_rewind" || !revert.targetMessageID) return false;
-  const keptMessageIds = new Set(revert.keptMessageIDs ?? []);
-  if (keptMessageIds.size === 0) return true;
-
-  const messages = await this.sessionStore?.messages({ sessionID: this.sessionId });
-  if (!messages) return false;
-  return !messages.some(
-    (message) => keptMessageIds.has(message.info.id) && isVisibleRealUserMessage(message),
-  );
-}
-
-function isVisibleRealUserMessage(message: MessageWithParts): boolean {
-  const info = message.info;
-  return info.role === "user" && info.synthetic !== true && info.visibility !== "model-only";
 }

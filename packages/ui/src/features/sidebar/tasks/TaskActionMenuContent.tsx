@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { Trash2 } from "lucide-react";
 import { TID_V4_TASK_OPEN_IN_SPLIT } from "@lcode/shared";
 import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import type { TaskDirectoryActions } from "./useTaskListItemContextActions.js";
@@ -141,34 +142,6 @@ export function TaskActionMenuContent({
         {intl.formatMessage({ id: "taskList.markAsUnread" })}
       </Item>
       {organizationMenu}
-      {!isLocked ? (
-        <Item
-          disabled={taskTargetActionsDisabled}
-          title={disabledReason}
-          onSelect={() => {
-            if (!taskTargetActionsDisabled) {
-              onArchiveTask();
-            }
-          }}
-        >
-          {intl.formatMessage({ id: "taskList.archive" })}
-        </Item>
-      ) : null}
-      {!isLocked && onDeleteTask ? (
-        <Item
-          variant="destructive"
-          data-testid="task-delete-permanently"
-          disabled={taskTargetActionsDisabled}
-          title={disabledReason}
-          onSelect={() => {
-            if (!taskTargetActionsDisabled) {
-              onDeleteTask();
-            }
-          }}
-        >
-          {sidebarText("deleteTaskPermanently")}
-        </Item>
-      ) : null}
       {onOpenInSplitPane ? (
         <Item
           data-testid={TID_V4_TASK_OPEN_IN_SPLIT}
@@ -177,6 +150,38 @@ export function TaskActionMenuContent({
         >
           {intl.formatMessage({ id: "taskList.openInSplitPane" })}
         </Item>
+      ) : null}
+      {!isLocked ? (
+        <>
+          <Separator />
+          <Item
+            disabled={taskTargetActionsDisabled}
+            title={disabledReason}
+            onSelect={() => {
+              if (!taskTargetActionsDisabled) {
+                onArchiveTask();
+              }
+            }}
+          >
+            {intl.formatMessage({ id: "taskList.archive" })}
+          </Item>
+          {onDeleteTask ? (
+            <Item
+              variant="destructive"
+              data-testid="task-delete-permanently"
+              disabled={taskTargetActionsDisabled}
+              title={disabledReason}
+              onSelect={() => {
+                if (!taskTargetActionsDisabled) {
+                  onDeleteTask();
+                }
+              }}
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+              {sidebarText("deleteTaskPermanently")}
+            </Item>
+          ) : null}
+        </>
       ) : null}
       <Separator />
       <AuxiliaryGroup>

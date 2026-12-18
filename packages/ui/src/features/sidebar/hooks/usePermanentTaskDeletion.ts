@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { createElement, useCallback, useRef } from "react";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { toast } from "@/components/ui/toast.js";
@@ -18,10 +18,8 @@ import { useRemoteTimelineTaskStore } from "@/features/remote-connection/store/r
 import { useSidebarOrganization } from "@/features/sidebar/hooks/useSidebarOrganization.js";
 import { taskSidebarRef } from "@/features/sidebar/model/sidebarOrganization.js";
 import { removeTaskFromTaskCaches } from "@/features/sidebar/model/taskListMetaSync.js";
-import {
-  formatPermanentTaskDeleteDescription,
-  useSidebarText,
-} from "@/features/sidebar/tree/sidebarText.js";
+import { PermanentTaskDeleteDescription } from "@/features/sidebar/tasks/PermanentTaskDeleteDescription.js";
+import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import { evictPersistedTaskSnapshotCache } from "@/shared/hooks/useLCodeTaskService.js";
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -112,7 +110,7 @@ export function usePermanentTaskDeletion(params: {
   onBeforeDelete?: () => void;
 }) {
   const { task, remoteSessionId, fallbackTitle, isRunning, onBeforeDelete } = params;
-  const { intl, locale } = useLCodeIntl();
+  const { intl } = useLCodeIntl();
   const sidebarText = useSidebarText();
   const confirmDialog = useConfirmDialog();
   const organization = useSidebarOrganization();
@@ -144,7 +142,7 @@ export function usePermanentTaskDeletion(params: {
       });
     const confirmed = await confirmDialog({
       title: sidebarText("deleteTaskTitle"),
-      description: formatPermanentTaskDeleteDescription(locale, displayTitle),
+      description: createElement(PermanentTaskDeleteDescription, { title: displayTitle }),
       confirmLabel: sidebarText("deleteTaskConfirm"),
       confirmVariant: "destructive",
     });
@@ -182,7 +180,6 @@ export function usePermanentTaskDeletion(params: {
     fallbackTitle,
     intl,
     isRunning,
-    locale,
     onBeforeDelete,
     organization,
     resolved.rpcReady,
