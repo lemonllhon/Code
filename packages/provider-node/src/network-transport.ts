@@ -11,6 +11,7 @@ import { NetworkDiagnostics } from "./network-diagnostics.js";
 import { createNetworkRequest, readNetworkRequestBody } from "./network-request-body.js";
 import { observeProviderNetworkPreparation } from "./network-observation.js";
 import { resolveHostProxyForUrl } from "./network-proxy-route.js";
+import { readWindowsSystemProxy, resolveWindowsSystemProxyForUrl } from "./windows-system-proxy.js";
 
 export { resolveHostProxyForUrl } from "./network-proxy-route.js";
 
@@ -21,6 +22,8 @@ export interface HostApiNetworkOptions {
   caCertPath?: string;
   /** 由明确的 Host owner 启用系统信任，不修改其他 transport 或全局 TLS。 */
   useSystemCa?: boolean;
+  /** 未显式配置 httpProxy 时，在 Windows 上动态读取当前系统代理（带短 TTL 缓存）。 */
+  useSystemProxy?: boolean;
   forceDirect?: boolean;
   /** CLI 既有 HTTP 目标走 forward proxy；Host 兼容入口默认保留 CONNECT。 */
   proxyTunnel?: boolean;
@@ -148,7 +151,22 @@ export function createHostApiNetworkTransport(
         throw new DOMException("Host API network transport has been disposed", "AbortError");
       }
       const requestUrl = request.url;
-      const route = resolveHostProxyForUrl(requestUrl, options);
+      let route = resolveHostProxyForUrl(requestUrl, options);
+      if (
+        route.kind === "direct" &&
+        !route.noProxyMatched &&
+        !options.forceDirect &&
+        !options.httpProxy?.trim() &&
+        options.useSystemProxy === true &&
+        process.platform === "win32"
+      ) {
+        const winProxy = await waitForNetworkResult(
+          readWindowsSystemProxy(),
+          lease.controller.signal,
+        );
+        const dynamicRoute = resolveWindowsSystemProxyForUrl(requestUrl, winProxy);
+        if (dynamicRoute) route = dynamicRoute;
+      }
       // 诊断必须来自实际派发使用的同一设置快照；仅暴露路由类别，避免泄露代理凭据和 CA 路径。
       observe?.({
         stage: "route",

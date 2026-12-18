@@ -4,6 +4,8 @@ import { computeFileSha512Base64, downloadFullWithConcurrency } from "./parallel
 
 interface UpdateArtifactManifestFile {
   url?: string | null;
+  fallbackUrls?: readonly string[] | null;
+  mirrors?: readonly string[] | null;
   sha512?: string | null;
   size?: number | null;
   lcodeBlockMap?: boolean;
@@ -18,6 +20,7 @@ export interface UpdateArtifactManifestLike {
 
 export interface VerifiedUpdateArtifact {
   url: string;
+  fallbackUrls?: readonly string[];
   fileName: string;
   sha512: string;
   size: number;
@@ -124,8 +127,18 @@ export function selectVerifiedUpdateArtifact(
   }
   const fileName = readArtifactFileName(url, extensions);
   const blockMapSize = candidate.blockMapSize ?? 0;
+  const fallbackUrls = [...(candidate.fallbackUrls ?? []), ...(candidate.mirrors ?? [])]
+    .map((entry) => {
+      try {
+        return resolveArtifactUrl(entry, manifest.lcodeManifestBaseUrl).href;
+      } catch {
+        return null;
+      }
+    })
+    .filter((href): href is string => Boolean(href && href !== url.href));
   return {
     url: url.href,
+    ...(fallbackUrls.length > 0 ? { fallbackUrls: [...new Set(fallbackUrls)] } : {}),
     fileName,
     sha512: normalizeSha512(candidate.sha512),
     size: Number(size),
@@ -171,6 +184,7 @@ export async function downloadVerifiedUpdateArtifact(options: {
 
   return downloadFullWithConcurrency({
     url: artifact.url,
+    ...(artifact.fallbackUrls?.length ? { fallbackUrls: artifact.fallbackUrls } : {}),
     destinationPath: destination,
     expectedSize: artifact.size,
     expectedSha512: artifact.sha512,

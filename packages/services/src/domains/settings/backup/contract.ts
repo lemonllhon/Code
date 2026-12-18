@@ -15,11 +15,17 @@ export interface BackupRequest {
   locations?: BackupLocation[];
   operationId: string;
 }
+export type BackupProxyMode = "default" | "direct" | "custom";
+export interface BackupProxyPolicy {
+  mode: BackupProxyMode;
+  httpProxy?: string;
+}
 export interface BackupPolicy {
   revision: number;
   localEnabled: boolean;
   localDirectory: string | null;
   retention: Record<BackupLocation, number | null>;
+  proxy?: BackupProxyPolicy;
   providers: {
     enabled: boolean;
     intervalMinutes: number;

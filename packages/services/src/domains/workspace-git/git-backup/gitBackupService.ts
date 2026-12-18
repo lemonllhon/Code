@@ -26,6 +26,7 @@ import { testMinioConnection } from "./gitBackupMinioClient.js";
 import { backupDestinationFailure } from "./gitBackupDestinations.js";
 import type { GitBackupSnapshotOptions } from "./gitBackupSnapshot.js";
 import { createGitBackupLifecycle } from "./gitBackupLifecycle.js";
+import { createBackupNetworkTransport } from "./backupNetworkTransport.js";
 import {
   createBackupStateStore,
   type BackupSourcePort,
@@ -50,6 +51,11 @@ export function createGitBackupService(
   options: GitBackupServiceOptions = {},
 ): GitBackupServiceRuntime {
   const lifecycleState = createBackupStateStore(dataDir);
+  const backupTransport = createBackupNetworkTransport({
+    readProxy: () => lifecycleState((state) => state.policy.proxy),
+    baseFetch: options.fetch,
+  });
+  const effectiveOptions: GitBackupServiceOptions = { ...options, fetch: backupTransport.fetch };
   const store = createBackupStore(dataDir, options.credentialService, {
     hasLocalDestination: () => lifecycleState((state) => state.policy.localEnabled),
   });
@@ -279,7 +285,7 @@ export function createGitBackupService(
     }
   }
 
-  const lifecycle = createGitBackupLifecycle(dataDir, store, options, executionLock);
+  const lifecycle = createGitBackupLifecycle(dataDir, store, effectiveOptions, executionLock);
   const runPoll = async () => {
     if (disposed) return;
     await lifecycle.resumeDeletes().catch(() => {
@@ -346,8 +352,8 @@ export function createGitBackupService(
       try {
         const resolved = await store.resolveDestination(provider, config);
         return provider === "minio"
-          ? await testMinioConnection(resolved as GitBackupMinioConfig, options)
-          : await testOssConnection(resolved as GitBackupOssConfig, options);
+          ? await testMinioConnection(resolved as GitBackupMinioConfig, effectiveOptions)
+          : await testOssConnection(resolved as GitBackupOssConfig, effectiveOptions);
       } catch (error) {
         return {
           ok: false,
@@ -371,6 +377,7 @@ export function createGitBackupService(
       disposed = true;
       clearInterval(timer);
       lifecycle.dispose();
+      backupTransport.dispose();
     },
   };
 }

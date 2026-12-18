@@ -108,6 +108,54 @@ export function BackupSharedControls({
               </div>
             ))}
           </div>
+          <div className="space-y-2 border-t border-border/50 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-ui-sm text-foreground-subtle">{text("proxyLabel")}</span>
+              {(["default", "direct", "custom"] as const).map((mode) => {
+                const active = (draft.proxy?.mode ?? "default") === mode;
+                const labelKey =
+                  mode === "default"
+                    ? "proxyDefault"
+                    : mode === "direct"
+                      ? "proxyDirect"
+                      : "proxyCustom";
+                return (
+                  <Button
+                    key={mode}
+                    type="button"
+                    size="sm"
+                    variant={active ? "secondary" : "outline"}
+                    disabled={backup.busy}
+                    onClick={() =>
+                      update({
+                        proxy:
+                          mode === "custom"
+                            ? { mode, httpProxy: draft.proxy?.httpProxy ?? "" }
+                            : { mode },
+                      })
+                    }
+                  >
+                    {text(labelKey)}
+                  </Button>
+                );
+              })}
+            </div>
+            {(draft.proxy?.mode ?? "default") === "custom" ? (
+              <Input
+                id={`${id}-proxy-url`}
+                className="font-mono"
+                value={draft.proxy?.httpProxy ?? ""}
+                placeholder={text("proxyUrlPlaceholder")}
+                disabled={backup.busy}
+                onChange={(event) =>
+                  update({
+                    proxy: { mode: "custom", httpProxy: event.target.value },
+                  })
+                }
+              />
+            ) : null}
+            <p className="text-ui-xs text-foreground-subtle">{text("proxyHint")}</p>
+          </div>
         </SettingsSurfaceCard>
       ) : null}
       <SettingsSurfaceCard

@@ -65,4 +65,21 @@ export function validateBackupPolicy(policy: Omit<BackupPolicy, "revision">): vo
     throw new Error("Select at least one backup location");
   if (p.selection && ![p.selection.providerIds, p.selection.accountIds].some((ids) => ids?.length))
     throw new Error("Backup selection is empty");
+  if (policy.proxy !== undefined) {
+    if (!["default", "direct", "custom"].includes(policy.proxy.mode)) {
+      throw new Error("Invalid backup proxy mode");
+    }
+    if (policy.proxy.mode === "custom") {
+      const raw = policy.proxy.httpProxy?.trim() ?? "";
+      let parsed: URL;
+      try {
+        parsed = new URL(raw);
+      } catch {
+        throw new Error("Custom backup proxy must be a valid URL");
+      }
+      if (!["http:", "https:", "socks:", "socks5:", "socks5h:"].includes(parsed.protocol)) {
+        throw new Error("Custom backup proxy must use http, https, or socks protocol");
+      }
+    }
+  }
 }

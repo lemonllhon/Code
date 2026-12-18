@@ -1,4 +1,5 @@
 import { artifactWorkbenchEnUS, artifactWorkbenchZhCN } from "./artifactWorkbench.js";
+import { backupProxyEnUS, backupProxyZhCN } from "./backupProxy.js";
 import { extensionHardeningEnUS, extensionHardeningZhCN } from "./extensionHardening.js";
 import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
 import { memoryBreakdownEnUS, memoryBreakdownZhCN } from "./memoryBreakdown.js";
@@ -6,6 +7,7 @@ import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.j
 import { webSearchFallbackEnUS, webSearchFallbackZhCN } from "./webSearchFallback.js";
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
+  ...backupProxyZhCN,
   ...extensionHardeningZhCN,
   ...webSearchFallbackZhCN,
   ...artifactWorkbenchZhCN,
@@ -21,6 +23,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
 };
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
+  ...backupProxyEnUS,
   ...extensionHardeningEnUS,
   ...webSearchFallbackEnUS,
   ...artifactWorkbenchEnUS,

@@ -70,6 +70,12 @@ export const backupMarkerSchema = z
     archiveDigest: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+export const backupProxyPolicySchema = z
+  .object({
+    mode: z.enum(["default", "direct", "custom"]),
+    httpProxy: z.string().trim().max(512).optional(),
+  })
+  .strict();
 export const backupPolicyInputSchema = z
   .object({
     localEnabled: z.boolean(),
@@ -81,6 +87,7 @@ export const backupPolicyInputSchema = z
         minio: z.number().int().min(1).max(100).nullable(),
       })
       .strict(),
+    proxy: backupProxyPolicySchema.optional(),
     providers: z
       .object({
         enabled: z.boolean(),

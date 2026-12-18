@@ -14,3 +14,10 @@ export {
   type HostApiNetworkOptions as ProviderNetworkOptions,
   type HostApiNetworkTransport as ProviderNetworkTransport,
 } from "./network-transport.js";
+export {
+  invalidateWindowsSystemProxyCache,
+  parseWindowsInternetSettingsRegOutput,
+  readWindowsSystemProxy,
+  resolveWindowsSystemProxyForUrl,
+  type WindowsInternetSettingsProxy,
+} from "./windows-system-proxy.js";

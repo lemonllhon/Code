@@ -155,7 +155,7 @@ export async function executeLocalCopyTasks(params: {
   }
 }
 
-function validate206Headers(
+export function validate206Headers(
   response: RangeCapableResponse,
   rangeStart: number,
   rangeEndInclusive: number,
@@ -197,6 +197,9 @@ export async function streamRangeResponseToOffset(params: {
 
 export async function fetchAndWriteSingleRangeWithRetry(params: {
   url: string;
+  resolveUrl?: () => string;
+  onAttemptFailed?: (failedUrl: string) => void;
+  onChunkWritten?: (bytes: number) => void;
   rangeStart: number;
   rangeEndExclusive: number;
   destOffset: number;
@@ -209,6 +212,9 @@ export async function fetchAndWriteSingleRangeWithRetry(params: {
 }): Promise<void> {
   const {
     url,
+    resolveUrl,
+    onAttemptFailed,
+    onChunkWritten,
     rangeStart,
     rangeEndExclusive,
     destOffset,
@@ -231,14 +237,16 @@ export async function fetchAndWriteSingleRangeWithRetry(params: {
         throwIfRangeAborted(signal);
       });
     }
+    const targetUrl = resolveUrl ? resolveUrl() : url;
     let attemptBytes = 0;
     try {
-      const response = await fetcher(url, {
+      const response = await fetcher(targetUrl, {
         signal,
         headers: { ...headers, Range: rangeHeader },
       });
       if (isRetriableHttpStatus(response.status) && attempt + 1 < maxAttempts) {
         await cancelRangeBodyQuietly(response.body);
+        onAttemptFailed?.(targetUrl);
         continue;
       }
       try {
@@ -256,6 +264,7 @@ export async function fetchAndWriteSingleRangeWithRetry(params: {
         onChunkBytes: (len) => {
           attemptBytes += len;
           tracker.add(len);
+          onChunkWritten?.(len);
         },
       });
       return;
@@ -271,6 +280,7 @@ export async function fetchAndWriteSingleRangeWithRetry(params: {
       if (!canRetry) {
         throw err;
       }
+      onAttemptFailed?.(targetUrl);
     }
   }
 }

@@ -26,6 +26,11 @@ import {
   type OptimizedDifferentialSchedule,
   type ScheduledRangeDownloadTask,
 } from "./parallelRangePlan.js";
+import {
+  createRangeMirrorCoordinator,
+  fetchWithMirrorFailover,
+  type RangeMirrorSwitchOptions,
+} from "./parallelRangeMirrorSwitch.js";
 
 export {
   computeFileSha512Base64,
@@ -216,6 +221,8 @@ async function streamFull200BodyToHandle(params: {
  */
 export async function downloadFullWithConcurrency(options: {
   url: string;
+  fallbackUrls?: readonly string[];
+  slowLinkOptions?: RangeMirrorSwitchOptions;
   destinationPath: string;
   expectedSize: number;
   expectedSha512: string;
@@ -230,6 +237,8 @@ export async function downloadFullWithConcurrency(options: {
 }): Promise<string> {
   const {
     url,
+    fallbackUrls,
+    slowLinkOptions,
     destinationPath,
     expectedSize,
     expectedSha512,
@@ -260,19 +269,23 @@ export async function downloadFullWithConcurrency(options: {
 
     const useParallelProbe =
       expectedSize >= minParallelBytes && expectedSize > chunkBytes && concurrency > 1;
+    const mirror = createRangeMirrorCoordinator({
+      primaryUrl: url,
+      fallbackUrls,
+      remoteTotalSize: expectedSize,
+      fetcher,
+      requestHeaders,
+      options: slowLinkOptions,
+    });
     let inlineSha512: string | null = null;
 
     if (!useParallelProbe) {
-      const response = await fetcher(url, {
+      const response = await fetchWithMirrorFailover({
+        mirror,
+        fetcher,
         signal: runAbort.signal,
-        ...(requestHeaders ? { headers: requestHeaders } : {}),
+        headers: requestHeaders,
       });
-      if (!response.ok || !response.body) {
-        await cancelRangeBodyQuietly(response.body);
-        throw new Error(
-          `Update artifact download failed: HTTP ${response.status} ${response.statusText}`.trim(),
-        );
-      }
       inlineSha512 = await streamFull200BodyToHandle({
         response,
         expectedSize,
@@ -284,16 +297,12 @@ export async function downloadFullWithConcurrency(options: {
       const chunks = buildFullDownloadChunks(expectedSize, chunkBytes);
       const firstChunk = chunks[0]!;
       const firstEndInclusive = firstChunk.endExclusive - 1;
-      const probeResponse = await fetcher(url, {
+      const probeResponse = await fetchWithMirrorFailover({
+        mirror,
+        fetcher,
         signal: runAbort.signal,
         headers: { ...requestHeaders, Range: `bytes=0-${firstEndInclusive}` },
       });
-      if (!probeResponse.ok || !probeResponse.body) {
-        await cancelRangeBodyQuietly(probeResponse.body);
-        throw new Error(
-          `Update artifact download failed: HTTP ${probeResponse.status} ${probeResponse.statusText}`.trim(),
-        );
-      }
 
       const expectedFirstRange = `bytes 0-${firstEndInclusive}/${expectedSize}`;
       const actualFirstRange = probeResponse.headers?.get("content-range") ?? null;
@@ -310,6 +319,10 @@ export async function downloadFullWithConcurrency(options: {
         await outHandle.truncate(expectedSize);
         const activeOut = outHandle;
         const remainingChunks = chunks.slice(1);
+        const onChunkWritten = (len: number) => {
+          mirror.recordBytes(len);
+          void mirror.maybeSwitchOnSlowLink(runAbort.signal);
+        };
         await Promise.all([
           streamRangeResponseToOffset({
             response: probeResponse,
@@ -317,11 +330,17 @@ export async function downloadFullWithConcurrency(options: {
             destOffset: 0,
             outHandle: activeOut,
             signal: runAbort.signal,
-            onChunkBytes: (len) => tracker.add(len),
+            onChunkBytes: (len) => {
+              tracker.add(len);
+              onChunkWritten(len);
+            },
           }),
           runRangeWorkerPool(remainingChunks, Math.max(1, concurrency - 1), async (chunk) => {
             await fetchAndWriteSingleRangeWithRetry({
-              url,
+              url: mirror.currentUrl(),
+              resolveUrl: () => mirror.currentUrl(),
+              onAttemptFailed: (failedUrl) => mirror.switchOnFailure(failedUrl),
+              onChunkWritten,
               rangeStart: chunk.start,
               rangeEndExclusive: chunk.endExclusive,
               destOffset: chunk.start,
