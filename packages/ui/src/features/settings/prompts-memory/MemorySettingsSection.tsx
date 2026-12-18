@@ -19,12 +19,24 @@ import { MemorySettingsViewer, type MemoryViewerLoadingState } from "./MemorySet
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import { SettingsEmptyState } from "@/features/settings/shell/SettingsPrimitives.js";
 import { MemoryStorageLocationControl } from "./MemoryStorageLocationControl.js";
+import { useMemoryWorkspaceGovernance } from "./hooks/useMemoryWorkspaceGovernance.js";
 import type {
   MemoryStorageChangeResult,
   MemoryStorageLocation,
 } from "@/features/settings/prompts-memory/hooks/useMemoryStorageSettings.js";
 
-type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories">;
+type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories"> &
+  Partial<
+    Pick<
+      IMemoryService,
+      | "readProjectMemoryFile"
+      | "getWorkspaceGovernance"
+      | "setMemoryLocked"
+      | "rejectMemoryEntry"
+      | "removeRejectedMemory"
+      | "undoLastConsolidation"
+    >
+  >;
 
 function normalizeWorkspaceDisplayName(value: string): string {
   const slug = value
@@ -166,6 +178,12 @@ export function MemorySettingsSection({
     () => displayWorkspaces.find((workspace) => workspace.id === selectedWorkspaceId),
     [displayWorkspaces, selectedWorkspaceId],
   );
+  const workspaceGovernance = useMemoryWorkspaceGovernance(
+    memoryService,
+    selectedWorkspace?.id ?? null,
+    memoryEnabled && projectMemoryViewerAvailable,
+    refreshCatalog,
+  );
 
   useEffect(() => {
     const firstWorkspace = displayWorkspaces[0];
@@ -293,7 +311,16 @@ export function MemorySettingsSection({
           catalogState={catalogState}
           selectedWorkspace={selectedWorkspace}
           workspaces={displayWorkspaces}
-          onRefresh={handleRefresh}
+          governance={workspaceGovernance.governance}
+          onRefresh={async () => {
+            await handleRefresh();
+            await workspaceGovernance.refresh();
+          }}
+          onToggleLock={workspaceGovernance.toggleLock}
+          onRejectFile={workspaceGovernance.rejectFile}
+          onAddRejected={workspaceGovernance.addRejected}
+          onRemoveRejected={workspaceGovernance.removeRejected}
+          onUndoConsolidation={workspaceGovernance.undoConsolidation}
           onScopeKeyChange={(workspaceId) =>
             runUserAction({
               input: {

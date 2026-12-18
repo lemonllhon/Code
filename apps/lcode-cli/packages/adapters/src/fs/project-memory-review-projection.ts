@@ -11,6 +11,11 @@ import {
 } from "@lcode/contracts";
 import { hashBuffer, throwIfAborted } from "./file-system-common.js";
 import { memoryError } from "./project-memory-io.js";
+import {
+  assertMemoryFileUnlocked,
+  captureMemoryBeforeText,
+  recordConsolidationOp,
+} from "./project-memory-governance.js";
 import type { MemoryJournal } from "./project-memory-journal.js";
 import type { MemoryLearning } from "./project-memory-learning.js";
 import { checkMemoryTarget, memoryRelativePath } from "./project-memory-paths.js";
@@ -117,6 +122,9 @@ export async function applyLockedMemoryReview(
   }
   await assertCurrentReviewSources(store.root, input.expectedSourceHashes, options?.signal);
   await checkMemoryTarget(store.root, item.fileName, true);
+  // 锁定记忆受用户保护，自动复盘或整理应用不得覆写。
+  await assertMemoryFileUnlocked(store.root, item.fileName);
+  const beforeSnap = await captureMemoryBeforeText(store.root, item.fileName);
   // proposal 不在提交后重写；跨崩溃幂等键和 appliedItems 都来自同一份 journal。
   const committed = await journal.commit(
     {
@@ -129,6 +137,22 @@ export async function applyLockedMemoryReview(
       proposalItemId: item.id,
     },
     changes,
+    options,
+  );
+  await recordConsolidationOp(
+    store.root,
+    {
+      batchId: review.id,
+      summary: review.draft.summary,
+      operation: {
+        kind: committed.beforeHash === null ? "created" : "modified",
+        fileName: committed.fileName,
+        beforeHash: committed.beforeHash,
+        afterHash: committed.afterHash,
+        ...(beforeSnap.content !== undefined ? { beforeContent: beforeSnap.content } : {}),
+        changeId: committed.id,
+      },
+    },
     options,
   );
   return {

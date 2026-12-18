@@ -10,6 +10,7 @@ import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import enUS from "@/shared/i18n/locales/en-US.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import { MemorySettingsSection } from "./MemorySettingsSection.js";
+import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
 
 test("memory settings exposes an independent automatic history recall switch and help trigger", () => {
   const markup = renderToStaticMarkup(
@@ -77,4 +78,58 @@ test("local memory storage remains configurable while workspace memory is disabl
   assert.match(markup, /保留原文件/);
   assert.match(markup, /多文件夹项目以主文件夹为准/);
   assert.doesNotMatch(markup, /data-testid="settings-memory-storage-location"[^>]*disabled/);
+});
+
+test("U05 MemoryGovernancePanel renders 7d/30d recall stats, undo button, and scoped rejected ledger", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <MemoryGovernancePanel
+        governance={{
+          lockedFiles: ["workflow.md"],
+          rejected: [
+            {
+              id: "r1",
+              text: "Never upload screenshots to cloud",
+              normalized: "never upload screenshots to cloud",
+              workspaceKey: "scope:root",
+              createdAt: 1780000000000,
+            },
+          ],
+          lastConsolidation: {
+            id: "c1",
+            createdAt: 1780000000000,
+            operationCount: 2,
+          },
+          recall: {
+            recallTurns7d: 3,
+            recallTurns30d: 9,
+            injectedCount7d: 5,
+            injectedCount30d: 14,
+            verifiedPassed7d: 2,
+            verifiedFailed7d: 0,
+            feedbackRelevant30d: 4,
+            feedbackNegative30d: 1,
+            dailyRecalls7d: [
+              { day: "2026-12-12", turns: 0, injected: 0 },
+              { day: "2026-12-13", turns: 1, injected: 1 },
+              { day: "2026-12-14", turns: 0, injected: 0 },
+              { day: "2026-12-15", turns: 1, injected: 2 },
+              { day: "2026-12-16", turns: 0, injected: 0 },
+              { day: "2026-12-17", turns: 0, injected: 0 },
+              { day: "2026-12-18", turns: 1, injected: 2 },
+            ],
+            perFile: {},
+          },
+        }}
+        onUndoConsolidation={async () => ({ undoneCount: 2, skippedCount: 0, skippedFiles: [] })}
+        onAddRejected={async () => undefined}
+        onRemoveRejected={async () => undefined}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /活体记忆审计与治理/);
+  assert.match(markup, /撤销上次整理/);
+  assert.match(markup, /7 天召回/);
+  assert.match(markup, /30 天召回/);
+  assert.match(markup, /Never upload screenshots to cloud/);
 });

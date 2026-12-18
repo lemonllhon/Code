@@ -32,6 +32,7 @@ import {
 } from "./project-memory-paths.js";
 import { MemoryStore } from "./project-memory-store.js";
 import { MemoryEffects } from "./project-memory-effects.js";
+import { MemoryGovernance } from "./project-memory-governance.js";
 import { MemoryLearning } from "./project-memory-learning.js";
 import { readMemoryContentPage } from "./project-memory-content.js";
 import {
@@ -96,6 +97,9 @@ export class NodeProjectMemory implements ProjectMemoryPort {
     this.locked(this.registry.get(rootDir), operation, options),
   );
   readonly learning = new MemoryLearning((rootDir, operation, options) =>
+    this.locked(this.registry.get(rootDir), operation, options),
+  );
+  readonly governance = new MemoryGovernance((rootDir, operation, options) =>
     this.locked(this.registry.get(rootDir), operation, options),
   );
 

@@ -118,6 +118,7 @@ export class MemoryStore {
       "reviews",
       "staging",
       "effects.json",
+      "governance.json",
       "learning.json",
       "learning",
       "record-pages",

@@ -1,4 +1,7 @@
-export const feedbackEnhancementsZhCN = {
+import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.js";
+
+export const feedbackEnhancementsZhCN: Record<string, string> = {
+  ...memoryGovernanceZhCN,
   "feedback.submit.openGitHubIssues": "去 GitHub Issues",
   "feedback.tickets.column.actions": "操作",
   "feedback.tickets.openExternal": "在 GitHub 查看",
@@ -7,7 +10,8 @@ export const feedbackEnhancementsZhCN = {
   "feedback.tickets.deleteLocalFailed": "删除本地记录失败",
 };
 
-export const feedbackEnhancementsEnUS: Record<keyof typeof feedbackEnhancementsZhCN, string> = {
+export const feedbackEnhancementsEnUS: Record<string, string> = {
+  ...memoryGovernanceEnUS,
   "feedback.submit.openGitHubIssues": "GitHub Issues",
   "feedback.tickets.column.actions": "Actions",
   "feedback.tickets.openExternal": "Open on GitHub",

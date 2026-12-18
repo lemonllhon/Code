@@ -7,6 +7,8 @@ import {
   type ProjectMemoryReviewDraft,
   type ProjectMemoryReviewItem,
 } from "@lcode/contracts";
+import { hasFrontmatterLockedFlag, isParaphraseOfRejected } from "@lcode/shared";
+import { memoryEffectWorkspaceKey } from "./effect-observation.js";
 import {
   DURABLE_SOURCE_AUTHORITY,
   HISTORICAL_SOURCE_AUTHORITY,
@@ -112,6 +114,7 @@ export async function generateMemoryReviewDraft(input: {
       ? `${query}\n${sessions.materials.map((entry) => entry.content).join("\n")}`
       : query;
   const memory = await collectReviewMemoryEvidence(retrievalQuery, context);
+  const governance = await loadReviewGovernance(context);
   const material = [...sessions.materials, ...memory.materials];
   const partial = sessions.partial || memory.partial;
   const sources = material.map((entry) => entry.source);
@@ -126,6 +129,12 @@ export async function generateMemoryReviewDraft(input: {
       ...(entry.source.memoryRange ? { memoryRange: entry.source.memoryRange } : {}),
     })),
     otherMemoryFileNames: memory.otherMemoryFileNames,
+    ...(governance.rejectedPromptHints.length > 0
+      ? { rejectedMemories: governance.rejectedPromptHints }
+      : {}),
+    ...(governance.lockedFiles.size > 0
+      ? { lockedMemoryFiles: [...governance.lockedFiles] }
+      : {}),
   });
   // 原因：旧提示同时声明全量 10 项与增量 3 项，模型遵循前者也会整批失败；只给当前档位上限。
   const messages: ModelInputMessage[] = [
@@ -198,6 +207,19 @@ export async function generateMemoryReviewDraft(input: {
     // 同一冻结before正文的逐字no-op无需复核或提交，不再次读取以免改变模型依据。
     const frozenBefore = memory.materials.find((entry) => entry.source.reference === item.fileName);
     if (frozenBefore?.content === item.content) continue;
+    // 锁定文件与已拒绝记忆的守卫同义改写必须在生成阶段确定性拦截，防止回弹覆写。
+    if (
+      governance.lockedFiles.has(item.fileName) ||
+      (frozenBefore?.content && hasFrontmatterLockedFlag(frozenBefore.content))
+    ) {
+      continue;
+    }
+    if (
+      governance.rejectedTexts.length > 0 &&
+      isParaphraseOfRejected(item.content, governance.rejectedTexts)
+    ) {
+      continue;
+    }
     const trustedItem = {
       ...item,
       expectedHash,
@@ -256,4 +278,46 @@ function parseModelResponse(text: string): { summary: string; items: ModelReview
     return parsed.data;
   });
   return { summary: record.summary, items };
+}
+
+const REJECTED_HINT_MAX_ITEMS = 40;
+const REJECTED_HINT_MAX_CHARS = 3_000;
+
+async function loadReviewGovernance(context: ToolExecutionContext): Promise<{
+  lockedFiles: Set<string>;
+  rejectedTexts: string[];
+  rejectedPromptHints: string[];
+}> {
+  const governancePort = context.fileSystemPort?.projectMemory?.governance;
+  if (!governancePort || !context.memoryRoot) {
+    return { lockedFiles: new Set(), rejectedTexts: [], rejectedPromptHints: [] };
+  }
+  const workspaceKey = memoryEffectWorkspaceKey(
+    context.workspaceIdentity,
+    context.workspaceRoot ?? context.workingDirectory,
+  );
+  try {
+    const state = await governancePort.read(
+      { rootDir: context.memoryRoot, workspaceKey },
+      { signal: context.abortSignal, trace: context.traceContext },
+    );
+    const rejectedTexts = state.rejected.map((entry) => entry.text);
+    const rejectedPromptHints: string[] = [];
+    let chars = 0;
+    for (let i = state.rejected.length - 1; i >= 0; i -= 1) {
+      if (rejectedPromptHints.length >= REJECTED_HINT_MAX_ITEMS) break;
+      const line = state.rejected[i]!.text.replace(/\s+/gu, " ").trim();
+      if (!line) continue;
+      if (chars + line.length + 2 > REJECTED_HINT_MAX_CHARS) break;
+      rejectedPromptHints.push(line);
+      chars += line.length + 2;
+    }
+    return {
+      lockedFiles: new Set(state.lockedFiles),
+      rejectedTexts,
+      rejectedPromptHints,
+    };
+  } catch {
+    return { lockedFiles: new Set(), rejectedTexts: [], rejectedPromptHints: [] };
+  }
 }

@@ -9,7 +9,7 @@ import type {
   ModelToolContract,
 } from "@lcode/contracts";
 import type { ToolExecutionResult } from "../tool/types.js";
-import { runMemoryAgentLoop } from "./memory-agent-loop.js";
+import { MemoryExtractionTruncatedError, runMemoryAgentLoop } from "./memory-agent-loop.js";
 
 const ROOT = resolve("memory-loop-fixture");
 const TOOLS: ModelToolContract[] = ["Read", "Write", "Edit", "Bash", "Agent"].map((name) => ({
@@ -220,3 +220,24 @@ for (const supportsImage of [false, true]) {
     assert.equal(result.failedToolCalls, 0);
   });
 }
+
+test("U05 runMemoryAgentLoop rejects finishReason=length instead of silently advancing cursor", async () => {
+  const h = harness([]);
+  h.input.model = {
+    properties: { inputFormat: { supportsImage: false, supportsPdf: false, supportsVideo: false } },
+    optionSpecs: { reasoningLevel: { values: ["low"] }, maxOutputTokens: { max: 1024 } },
+    async generateText() {
+      return { text: '{"partial":', finishReason: "length", toolCalls: [] };
+    },
+  } as unknown as Model;
+  await assert.rejects(
+    () =>
+      runMemoryAgentLoop({
+        ...h.input,
+        executeTool: async () => {
+          throw new Error("unused");
+        },
+      }),
+    MemoryExtractionTruncatedError,
+  );
+});

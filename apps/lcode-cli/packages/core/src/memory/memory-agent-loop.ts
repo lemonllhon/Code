@@ -21,6 +21,13 @@ interface MemoryAgentLoopResult {
   turns: number;
 }
 
+export class MemoryExtractionTruncatedError extends Error {
+  constructor() {
+    super("Memory extraction response reached output token limit (finish_reason=length)");
+    this.name = "MemoryExtractionTruncatedError";
+  }
+}
+
 interface MemoryAgentToolPolicyInput {
   rootDir: string;
   toolCall: ModelToolCall;
@@ -68,6 +75,12 @@ export async function runMemoryAgentLoop(input: {
     };
     const response = await input.model.generateText(request);
     input.abortSignal?.throwIfAborted();
+    // 原因：辅助记忆提取响应达到最大输出上限时（finishReason === "length"）若视作正常结束，
+    // 调用方会推进提取游标并丢失被截断的工具调用或记忆内容。
+    // 修复依据：遇到 finishReason === "length" 立即抛出截断错误，阻止推进游标并在下轮重试。
+    if (response.finishReason === "length") {
+      throw new MemoryExtractionTruncatedError();
+    }
 
     const toolCalls = response.toolCalls ?? [];
     messages.push(createAssistantMessage(response.text, response.reasoning, toolCalls));

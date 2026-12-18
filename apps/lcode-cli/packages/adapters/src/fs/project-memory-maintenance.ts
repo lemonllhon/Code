@@ -8,6 +8,11 @@ import {
 } from "@lcode/contracts";
 import { getNodeErrorCode, nodeFileRevision, toFileSystemError } from "./file-system-common.js";
 import { memoryError } from "./project-memory-io.js";
+import {
+  assertMemoryFileUnlocked,
+  captureMemoryBeforeText,
+  recordConsolidationOp,
+} from "./project-memory-governance.js";
 import type { MemoryJournal } from "./project-memory-journal.js";
 import { checkMemoryTarget, samePath, type MemoryRoot } from "./project-memory-paths.js";
 import { describeMemoryFile } from "./project-memory-stream.js";
@@ -22,6 +27,10 @@ export async function maintainLockedMemory(
   const { fileName } = input;
   if (!MaintenanceFileNameSchema.safeParse(fileName).success)
     throw memoryError("invalid_path", fileName, "Unsafe maintenance path");
+  await assertMemoryFileUnlocked(root, fileName);
+  const maintenanceBatchId = options?.trace?.turnId
+    ? `maintain:${options.trace.turnId}`
+    : `maintain:${Math.floor(Date.now() / 60_000)}`;
   if (input.action === "write") {
     if (fileName.toLowerCase() === "memory.md") {
       for (const link of input.links) {
@@ -33,7 +42,8 @@ export async function maintainLockedMemory(
         }
       }
     }
-    await journal.commit(
+    const beforeSnap = await captureMemoryBeforeText(root, fileName);
+    const committed = await journal.commit(
       {
         fileName,
         content: Buffer.from(input.content),
@@ -41,6 +51,22 @@ export async function maintainLockedMemory(
         createParents: true,
       },
       changes,
+      options,
+    );
+    await recordConsolidationOp(
+      root,
+      {
+        batchId: maintenanceBatchId,
+        summary: "Memory maintenance",
+        operation: {
+          kind: committed.beforeHash === null ? "created" : "modified",
+          fileName: committed.fileName,
+          beforeHash: committed.beforeHash,
+          afterHash: committed.afterHash,
+          ...(beforeSnap.content !== undefined ? { beforeContent: beforeSnap.content } : {}),
+          changeId: committed.id,
+        },
+      },
       options,
     );
     return;
@@ -89,13 +115,36 @@ export async function maintainLockedMemory(
   }
   if (nodeFileRevision(await lstat(await checkedPath())).id !== nodeFileRevision(initial).id)
     throw memoryError("stale_write", path, "Retirement source changed");
+  const beforeRetire =
+    input.action === "delete_empty" ? null : await captureMemoryBeforeText(root, fileName);
   options?.signal?.throwIfAborted();
   await unlink(path);
   await checkedPath();
   try {
     await lstat(path);
   } catch (error) {
-    if (getNodeErrorCode(error) === "ENOENT") return;
+    if (getNodeErrorCode(error) === "ENOENT") {
+      if (beforeRetire && beforeRetire.hash !== null) {
+        await recordConsolidationOp(
+          root,
+          {
+            batchId: maintenanceBatchId,
+            summary: "Memory maintenance",
+            operation: {
+              kind: "retired",
+              fileName,
+              beforeHash: beforeRetire.hash,
+              afterHash: null,
+              ...(beforeRetire.content !== undefined
+                ? { beforeContent: beforeRetire.content }
+                : {}),
+            },
+          },
+          options,
+        );
+      }
+      return;
+    }
     throw error;
   }
   throw memoryError("stale_write", path, "Deletion could not be verified");

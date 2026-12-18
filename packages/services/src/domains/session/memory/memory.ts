@@ -1,4 +1,9 @@
-import { ServiceChannels } from "@lcode/shared";
+import {
+  ServiceChannels,
+  type ProjectMemoryGovernanceSnapshot,
+  type ProjectMemoryRejectedEntry,
+  type ProjectMemoryUndoConsolidationResult,
+} from "@lcode/shared";
 import { createServiceDescriptor } from "#src/di/descriptors.js";
 
 export const PROJECT_MEMORY_PREVIEW_LIMIT_EXCEEDED_ERROR_CODE =
@@ -39,6 +44,36 @@ export interface IMemoryService {
     workspaceId: string;
     fileName: string;
   }): Promise<{ content: string; updatedAt: number }>;
+
+  /** 读取当前工作区的记忆治理状态（锁定列表、作用域拒绝账本、上次整理与 7/30 天真实召回统计）。 */
+  getWorkspaceGovernance?(params: {
+    workspaceId: string;
+  }): Promise<ProjectMemoryGovernanceSnapshot>;
+
+  /** 锁定或解锁指定记忆文件，防止自动复盘或整理覆写/退役。 */
+  setMemoryLocked?(params: {
+    workspaceId: string;
+    fileName: string;
+    locked: boolean;
+  }): Promise<{ lockedFiles: string[] }>;
+
+  /** 将指定记忆正文加入当前工作区作用域拒绝账本（防回弹复述拦截）。 */
+  rejectMemoryEntry?(params: {
+    workspaceId: string;
+    text: string;
+    fileName?: string;
+  }): Promise<{ rejected: ProjectMemoryRejectedEntry[] }>;
+
+  /** 从当前工作区拒绝账本中移除指定条目。 */
+  removeRejectedMemory?(params: {
+    workspaceId: string;
+    id: string;
+  }): Promise<{ rejected: ProjectMemoryRejectedEntry[] }>;
+
+  /** 一键撤销最近一次自动整理/复盘批处理（跳过用户已修改或已锁定文件）。 */
+  undoLastConsolidation?(params: {
+    workspaceId: string;
+  }): Promise<ProjectMemoryUndoConsolidationResult>;
 }
 
 export const IMemoryService = createServiceDescriptor<IMemoryService>(ServiceChannels.Memory);

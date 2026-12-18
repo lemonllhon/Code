@@ -2,11 +2,13 @@ import { z } from "zod";
 import { MemoryEvidenceCursorSchema } from "./session-store/memory-evidence.js";
 import type { TraceContext } from "../tracing/tracer.js";
 import type { ProjectMemoryEffectPort } from "./project-memory-effects.port.js";
+import type { ProjectMemoryGovernancePort } from "./project-memory-governance.port.js";
 import type {
   MemoryLearningLease,
   ProjectMemoryLearningPort,
 } from "./project-memory-learning.port.js";
 export * from "./project-memory-effects.port.js";
+export * from "./project-memory-governance.port.js";
 export * from "./project-memory-learning.port.js";
 
 export const PROJECT_MEMORY_FILE_MAX_BYTES = 256 * 1024;
@@ -278,6 +280,7 @@ export interface ProjectMemoryPort {
   /** Optional bounded observation capability; content writes remain on this port. */
   effects?: ProjectMemoryEffectPort;
   learning?: ProjectMemoryLearningPort;
+  governance?: ProjectMemoryGovernancePort;
   registerRoot(rootDir: string): Promise<void>;
   inspectCapacity(
     rootDir: string,

@@ -16,6 +16,13 @@ import {
   prepareLocalMemoryStorage,
   type MemoryWorktreeService,
 } from "./localMemoryWorkspaces.js";
+import {
+  readWorkspaceMemoryGovernance,
+  rejectWorkspaceMemoryEntry,
+  removeWorkspaceRejectedMemory,
+  setWorkspaceMemoryFileLocked,
+  undoWorkspaceLastConsolidation,
+} from "./memoryGovernance.js";
 
 interface MemoryServiceOptions {
   settingService?: Pick<ISettingService, "get" | "update">;
@@ -149,6 +156,34 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
           await requireMemoryFile(scope.memoryRoot, params.fileName);
         },
       });
+    },
+    async getWorkspaceGovernance(params) {
+      const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
+      if (!scope) throw new Error("Unknown local Project Memory workspace");
+      return readWorkspaceMemoryGovernance(scope.memoryRoot);
+    },
+    async setMemoryLocked(params) {
+      const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
+      if (!scope) throw new Error("Unknown local Project Memory workspace");
+      return setWorkspaceMemoryFileLocked(scope.memoryRoot, params.fileName, params.locked);
+    },
+    async rejectMemoryEntry(params) {
+      const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
+      if (!scope) throw new Error("Unknown local Project Memory workspace");
+      return rejectWorkspaceMemoryEntry(scope.memoryRoot, {
+        text: params.text,
+        fileName: params.fileName,
+      });
+    },
+    async removeRejectedMemory(params) {
+      const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
+      if (!scope) throw new Error("Unknown local Project Memory workspace");
+      return removeWorkspaceRejectedMemory(scope.memoryRoot, params.id);
+    },
+    async undoLastConsolidation(params) {
+      const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
+      if (!scope) throw new Error("Unknown local Project Memory workspace");
+      return undoWorkspaceLastConsolidation(scope.memoryRoot);
     },
     async changeStorageLocation({ location }) {
       if (location !== "profile" && location !== "workspace")

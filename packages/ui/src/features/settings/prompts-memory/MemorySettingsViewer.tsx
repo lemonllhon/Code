@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, Lock, ShieldBan, Unlock } from "lucide-react";
 import type { ProjectMemoryWorkspaceSummary } from "@lcode/services";
+import type {
+  ProjectMemoryGovernanceSnapshot,
+  ProjectMemoryUndoConsolidationResult,
+} from "@lcode/shared";
 import {
   TID_SETTINGS_MEMORY_COUNT,
   TID_SETTINGS_MEMORY_FILE,
@@ -33,8 +37,10 @@ import {
 import {
   SettingsEmptyState,
   SettingsNotice,
+  SettingsStatusBadge,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { formatMemoryUpdatedAt } from "./memoryUpdatedAt.js";
+import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
 import { WorkspaceEditorButtonGroup } from "@/features/file-explorer/WorkspaceEditorButtonGroup.js";
 
 export type MemoryViewerLoadingState = "idle" | "loading" | "ready" | "error";
@@ -44,15 +50,27 @@ export function MemorySettingsViewer({
   catalogState,
   selectedWorkspace,
   workspaces,
+  governance,
   onRefresh,
   onScopeKeyChange,
+  onToggleLock,
+  onRejectFile,
+  onAddRejected,
+  onRemoveRejected,
+  onUndoConsolidation,
 }: {
   catalogError: string | null;
   catalogState: MemoryViewerLoadingState;
   selectedWorkspace: ProjectMemoryWorkspaceSummary | undefined;
   workspaces: ProjectMemoryWorkspaceSummary[];
+  governance?: ProjectMemoryGovernanceSnapshot | null;
   onRefresh: () => Promise<void>;
   onScopeKeyChange: (workspaceId: string) => void;
+  onToggleLock?: (fileName: string, locked: boolean) => Promise<void>;
+  onRejectFile?: (fileName: string) => Promise<void>;
+  onAddRejected?: (text: string) => Promise<void>;
+  onRemoveRejected?: (id: string) => Promise<void>;
+  onUndoConsolidation?: () => Promise<ProjectMemoryUndoConsolidationResult | null>;
 }) {
   const { intl, locale } = useLCodeIntl();
   const [searchQuery, setSearchQuery] = useState("");
@@ -167,6 +185,15 @@ export function MemorySettingsViewer({
         ) : null}
       </div>
 
+      {governance ? (
+        <MemoryGovernancePanel
+          governance={governance}
+          onAddRejected={onAddRejected}
+          onRemoveRejected={onRemoveRejected}
+          onUndoConsolidation={onUndoConsolidation}
+        />
+      ) : null}
+
       {normalizedSearchQuery && visibleFiles.length === 0 ? (
         <PluginSearchEmptyState
           label={intl.formatMessage({
@@ -200,11 +227,33 @@ export function MemorySettingsViewer({
                     />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span
-                      data-testid={testId(TID_SETTINGS_MEMORY_FILE_NAME, file.name)}
-                      className="block truncate text-ui-base font-medium text-foreground"
-                    >
-                      {file.name}
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        data-testid={testId(TID_SETTINGS_MEMORY_FILE_NAME, file.name)}
+                        className="truncate text-ui-base font-medium text-foreground"
+                      >
+                        {file.name}
+                      </span>
+                      {governance?.lockedFiles.includes(file.name) ? (
+                        <SettingsStatusBadge tone="brand" shape="pill">
+                          {intl.formatMessage({ id: "settings.memory.governance.lockedBadge" })}
+                        </SettingsStatusBadge>
+                      ) : null}
+                      {governance?.recall.perFile[file.name]?.recalls30d ? (
+                        <SettingsStatusBadge
+                          tone="neutral"
+                          shape="pill"
+                          className="font-mono tabular-nums"
+                        >
+                          {intl.formatMessage(
+                            { id: "settings.memory.governance.fileRecallBadge" },
+                            {
+                              d7: governance.recall.perFile[file.name]!.recalls7d,
+                              d30: governance.recall.perFile[file.name]!.recalls30d,
+                            },
+                          )}
+                        </SettingsStatusBadge>
+                      ) : null}
                     </span>
                     <span
                       data-testid={testId(TID_SETTINGS_MEMORY_FILE_UPDATED_AT, file.name)}
@@ -221,8 +270,50 @@ export function MemorySettingsViewer({
                 </div>
                 <span
                   data-testid={testId(TID_SETTINGS_MEMORY_FILE_EDITOR_ACTIONS, file.name)}
-                  className="mr-3 shrink-0"
+                  className="mr-3 flex shrink-0 items-center gap-1"
                 >
+                  {file.kind !== "index" && onToggleLock ? (
+                    <button
+                      type="button"
+                      data-testid={`memory-lock-${file.name}`}
+                      aria-label={intl.formatMessage({
+                        id: governance?.lockedFiles.includes(file.name)
+                          ? "settings.memory.governance.unlock"
+                          : "settings.memory.governance.lock",
+                      })}
+                      title={intl.formatMessage({
+                        id: governance?.lockedFiles.includes(file.name)
+                          ? "settings.memory.governance.unlock"
+                          : "settings.memory.governance.lock",
+                      })}
+                      onClick={() =>
+                        void onToggleLock(file.name, !governance?.lockedFiles.includes(file.name))
+                      }
+                      className="inline-flex size-7 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
+                    >
+                      {governance?.lockedFiles.includes(file.name) ? (
+                        <Lock className="size-3.5 text-primary" aria-hidden="true" />
+                      ) : (
+                        <Unlock className="size-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  ) : null}
+                  {file.kind !== "index" && onRejectFile ? (
+                    <button
+                      type="button"
+                      data-testid={`memory-reject-${file.name}`}
+                      aria-label={intl.formatMessage({
+                        id: "settings.memory.governance.rejectFile",
+                      })}
+                      title={intl.formatMessage({
+                        id: "settings.memory.governance.rejectFile",
+                      })}
+                      onClick={() => void onRejectFile(file.name)}
+                      className="inline-flex size-7 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
+                    >
+                      <ShieldBan className="size-3.5" aria-hidden="true" />
+                    </button>
+                  ) : null}
                   <WorkspaceEditorButtonGroup workspaceAbsPath={file.path} />
                 </span>
               </div>
