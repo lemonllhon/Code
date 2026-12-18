@@ -3,6 +3,7 @@ import { isApiKeyAccess } from "@lcode/provider";
 import type { ProviderApiKeyQuota } from "@lcode/shared";
 import type { ProviderSettingsFormProvider } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import { useProviderApiQuotas } from "@/features/settings/providers/hooks/useProviderApiQuotas.js";
+import { sortApiKeyQuotasByUrgency } from "@/features/settings/providers/hooks/quotaUrgencySort.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent } from "@/components/ui/card.js";
@@ -74,15 +75,17 @@ export function ApiProviderQuotaSection({ provider }: { provider: ProviderSettin
       {snapshot && snapshot.items.length === 0 ? (
         <p className="text-ui-caption text-foreground-subtle">{m("apiQuotaNoKeys")}</p>
       ) : null}
-      {snapshot?.items.map((item, index) => (
-        <ApiKeyQuotaCard
-          key={item.keyId}
-          item={item}
-          index={index}
-          locale={locale}
-          formatAmount={formatAmount}
-        />
-      ))}
+      {snapshot
+        ? sortApiKeyQuotasByUrgency(snapshot.items).map((item, index) => (
+            <ApiKeyQuotaCard
+              key={item.keyId}
+              item={item}
+              index={index}
+              locale={locale}
+              formatAmount={formatAmount}
+            />
+          ))
+        : null}
       {snapshot?.truncated ? (
         <p className="text-ui-xs text-foreground-subtle">
           {m("apiQuotaTruncated")} ({snapshot.items.length} / {snapshot.totalEnabledKeys})

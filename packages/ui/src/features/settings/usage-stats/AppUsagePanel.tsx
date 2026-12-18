@@ -7,6 +7,7 @@ import {
   Flame,
   KeyRound,
   RefreshCcw,
+  Share2,
 } from "lucide-react";
 import { lazy, useState } from "react";
 import { APP_USAGE_RANGES } from "@lcode/shared";
@@ -22,6 +23,8 @@ import {
   type UsageLifetimeSummaryItem,
 } from "./UsageDashboardPrimitives.js";
 import { UsageHeatmap } from "./UsageHeatmap.js";
+import { UsageHourlyHeatmap } from "./UsageHourlyHeatmap.js";
+import { CodingDailyShareDialog } from "./CodingDailyShareDialog.js";
 import { UsageStatsErrorNotice } from "./UsageStatsErrorNotice.js";
 import {
   USAGE_STATS_TABS_LIST_CLASS,
@@ -51,6 +54,7 @@ export { formatUsageDuration as formatAppUsageDuration };
 export function AppUsagePanel() {
   const { intl, locale } = useLCodeIntl();
   const [range, setRange] = useState<AppUsageRange>("7d");
+  const [shareOpen, setShareOpen] = useState(false);
   const {
     snapshot: lifetimeSnapshot,
     loading: lifetimeLoading,
@@ -67,18 +71,30 @@ export function AppUsagePanel() {
         title={intl.formatMessage({ id: "settings.usage.tab.appUsage" })}
         description={intl.formatMessage({ id: "settings.usage.apiScopeNote" })}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isRefreshing}
-            onClick={() => {
-              void Promise.all([refresh(), refreshLifetime()]);
-            }}
-          >
-            <RefreshCcw className={isRefreshing ? "size-3.5 animate-spin" : "size-3.5"} />
-            {intl.formatMessage({ id: "settings.usage.refresh" })}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!snapshot && !lifetimeSnapshot}
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 className="size-3.5" />
+              {intl.formatMessage({ id: "settings.usage.shareCardButton" })}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isRefreshing}
+              onClick={() => {
+                void Promise.all([refresh(), refreshLifetime()]);
+              }}
+            >
+              <RefreshCcw className={isRefreshing ? "size-3.5 animate-spin" : "size-3.5"} />
+              {intl.formatMessage({ id: "settings.usage.refresh" })}
+            </Button>
+          </div>
         }
       />
 
@@ -133,8 +149,17 @@ export function AppUsagePanel() {
           >
             <AppUsageModelUsagePieChart snapshot={snapshot} />
           </UsageChartLoadBoundary>
+          <UsageHourlyHeatmap
+            hourlyActivity={snapshot.hourlyActivity ?? lifetimeSnapshot?.hourlyActivity}
+            models={snapshot.models}
+          />
         </>
       )}
+      <CodingDailyShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        snapshot={snapshot ?? lifetimeSnapshot}
+      />
     </div>
   );
 }

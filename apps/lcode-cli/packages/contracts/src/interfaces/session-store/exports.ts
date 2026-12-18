@@ -138,6 +138,7 @@ export type {
   AppUsageTotalsRow,
   AppUsageTurnTotalsRow,
   AppUsageToolTotalsRow,
+  AppUsageHourlyActivityRow,
   AppUsageModelRow,
   AppUsageToolRow,
   AppUsageDayRow,

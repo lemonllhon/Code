@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.j
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { UsageChartLoadBoundary } from "./UsageChartLoadBoundary.js";
 import { ProviderQuotaCard } from "./ProviderQuotaCard.js";
+import { sortQuotaAccountsByUrgency } from "@/features/settings/providers/hooks/quotaUrgencySort.js";
 import { ProviderTokenActivity } from "./ProviderTokenActivity.js";
 import { ProviderUsageOverview } from "./ProviderUsageOverview.js";
 import {
@@ -203,7 +204,7 @@ export function ProviderUsageViews({
           ) : null}
           {quotaAccounts.length ? (
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-              {quotaAccounts.map((account) => (
+              {sortQuotaAccountsByUrgency(quotaAccounts).map((account) => (
                 <ProviderQuotaCard
                   key={account.connectionId}
                   account={account}

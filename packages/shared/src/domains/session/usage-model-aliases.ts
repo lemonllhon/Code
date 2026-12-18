@@ -24,35 +24,68 @@ export const usageModelAliasesSchema = z
     }
   });
 export type UsageModelAliases = z.infer<typeof usageModelAliasesSchema>;
-export function usageModelName(id: string, aliases: UsageModelAliases = {}): string {
-  const seen = new Set<string>();
-  while (Object.hasOwn(aliases, id) && !seen.has(id)) {
-    seen.add(id);
-    id = aliases[id]!;
-  }
-  return id;
+
+/** 统一模型 ID 比较键：去首尾空白并转小写，仅用于统计聚合，不改账本原值。 */
+export function normalizeUsageModelIdKey(id: string): string {
+  return id.trim().toLowerCase();
 }
 
-/** 别名仅聚合已计费的查询结果，不能改账本、价格或路由。 */
+export function usageModelName(id: string, aliases: UsageModelAliases = {}): string {
+  const trimmed = id.trim();
+  if (!trimmed) return id;
+  let current = trimmed;
+  const aliasEntries = Object.entries(aliases);
+  if (aliasEntries.length === 0) return current;
+  const lowerMap = new Map<string, string>();
+  for (const [from, to] of aliasEntries) {
+    lowerMap.set(normalizeUsageModelIdKey(from), to);
+  }
+  const seen = new Set<string>();
+  while (!seen.has(normalizeUsageModelIdKey(current))) {
+    const key = normalizeUsageModelIdKey(current);
+    const next = Object.hasOwn(aliases, current) ? aliases[current] : lowerMap.get(key);
+    if (next === undefined) break;
+    seen.add(key);
+    current = next;
+  }
+  return current;
+}
+
+/** 别名与大小写归一化仅聚合已计费的查询结果，不能改账本、价格或路由。 */
 export function projectAppUsageAliases(
   snapshot: AppUsageSnapshot,
   aliases: UsageModelAliases,
 ): AppUsageSnapshot {
-  if (!Object.keys(aliases).length) return snapshot;
+  const hasAliases = Object.keys(aliases).length > 0;
+  const seenKeys = new Set<string | null>();
+  let hasCaseDuplicates = false;
+  for (const row of snapshot.models) {
+    const key = row.modelId === null ? null : normalizeUsageModelIdKey(row.modelId);
+    if (seenKeys.has(key)) {
+      hasCaseDuplicates = true;
+      break;
+    }
+    seenKeys.add(key);
+  }
+  if (!hasAliases && !hasCaseDuplicates) return snapshot;
   const models = new Map<string | null, AppUsageSnapshot["models"][number]>();
   for (const row of snapshot.models) {
-    const id = row.modelId === null ? null : usageModelName(row.modelId, aliases);
-    const prior = models.get(id);
-    if (!prior) models.set(id, { ...row, modelId: id });
-    else
-      for (const key of [
+    const displayId = row.modelId === null ? null : usageModelName(row.modelId, aliases);
+    const key = displayId === null ? null : normalizeUsageModelIdKey(displayId);
+    const prior = models.get(key);
+    if (!prior) models.set(key, { ...row, modelId: displayId });
+    else {
+      for (const field of [
         "totalTokens",
         "inputTokens",
         "outputTokens",
         "requestCount",
         "share",
       ] as const)
-        prior[key] += row[key];
+        prior[field] += row[field];
+      if (prior.ttftP50Ms == null && row.ttftP50Ms != null) prior.ttftP50Ms = row.ttftP50Ms;
+      if (prior.ttftP90Ms == null && row.ttftP90Ms != null) prior.ttftP90Ms = row.ttftP90Ms;
+    }
   }
   const ordered = [...models.values()].sort((a, b) => b.totalTokens - a.totalTokens);
   return {
@@ -69,14 +102,17 @@ export function projectAppUsageAliases(
         : null,
     },
     dailyModelUsage: snapshot.dailyModelUsage.map((day) => {
-      const groups = new Map<string | null, number>();
+      const groups = new Map<string | null, { modelId: string | null; totalTokens: number }>();
       for (const row of day.models) {
-        const id = row.modelId === null ? null : usageModelName(row.modelId, aliases);
-        groups.set(id, (groups.get(id) ?? 0) + row.totalTokens);
+        const displayId = row.modelId === null ? null : usageModelName(row.modelId, aliases);
+        const key = displayId === null ? null : normalizeUsageModelIdKey(displayId);
+        const existing = groups.get(key);
+        if (existing) existing.totalTokens += row.totalTokens;
+        else groups.set(key, { modelId: displayId, totalTokens: row.totalTokens });
       }
       return {
         ...day,
-        models: [...groups].map(([modelId, totalTokens]) => ({ modelId, totalTokens })),
+        models: [...groups.values()],
       };
     }),
   };

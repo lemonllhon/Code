@@ -185,6 +185,7 @@ export function ProviderUsageGroups({
 }) {
   const { intl, locale } = useLCodeIntl();
   const m = (key: string) => intl.formatMessage({ id: `settings.oauthUsage.${key}` });
+  const showTtft = groups.some((group) => group.ttftP50Ms != null || group.ttftP90Ms != null);
   return (
     <UsageSurfaceCard
       ariaLabel={title}
@@ -211,6 +212,11 @@ export function ProviderUsageGroups({
                 <DataTableHead className="px-3 py-2.5 text-right text-ui-xs font-medium">
                   {m("tokens")}
                 </DataTableHead>
+                {showTtft ? (
+                  <DataTableHead className="px-3 py-2.5 text-right text-ui-xs font-medium">
+                    TTFT P50 / P90
+                  </DataTableHead>
+                ) : null}
                 <DataTableHead className="px-4 py-2.5 text-right text-ui-xs font-medium">
                   {m("errors")}
                 </DataTableHead>
@@ -243,6 +249,13 @@ export function ProviderUsageGroups({
                         ? formatCompactNumber(locale, group.totalTokens)
                         : m("unknown")}
                     </DataTableCell>
+                    {showTtft ? (
+                      <DataTableCell className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-ui-xs tabular-nums text-foreground-subtle">
+                        {group.ttftP50Ms != null ? `${Math.round(group.ttftP50Ms)}ms` : "--"}
+                        {" / "}
+                        {group.ttftP90Ms != null ? `${Math.round(group.ttftP90Ms)}ms` : "--"}
+                      </DataTableCell>
+                    ) : null}
                     <DataTableCell
                       className={cn(
                         "whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums",

@@ -7,6 +7,10 @@ import {
   integer,
   toolUsageValues,
 } from "./usage-values.js";
+import {
+  clampOptionalUsageTimestamp,
+  clampUsageTimestamp,
+} from "./usage-analytics-query.js";
 
 export { queryAppUsage, queryTaskUsage } from "./usage-query.js";
 
@@ -139,9 +143,9 @@ export async function recordModelUsage(db: DatabaseSync, input: ModelUsageRecord
     input.mode ?? null,
     input.taskType ?? null,
     input.status,
-    input.startedAt,
-    input.firstTokenAt ?? null,
-    input.completedAt ?? null,
+    clampUsageTimestamp(input.startedAt),
+    clampOptionalUsageTimestamp(input.firstTokenAt),
+    clampOptionalUsageTimestamp(input.completedAt),
     input.durationMs ?? null,
     input.timeToFirstTokenMs ?? null,
     input.finishReason ?? null,
@@ -248,10 +252,10 @@ export async function upsertTurnUsage(db: DatabaseSync, input: TurnUsageRecord):
     input.traceID ?? null,
     input.userMessageID ?? null,
     input.status,
-    input.startedAt,
-    input.firstModelStartAt ?? null,
-    input.firstTokenAt ?? null,
-    input.completedAt ?? null,
+    clampUsageTimestamp(input.startedAt),
+    clampOptionalUsageTimestamp(input.firstModelStartAt),
+    clampOptionalUsageTimestamp(input.firstTokenAt),
+    clampOptionalUsageTimestamp(input.completedAt),
     input.durationMs ?? null,
     input.timeToFirstTokenMs ?? null,
     integer(input.modelRequestCount),
@@ -356,7 +360,18 @@ export async function upsertToolUsage(db: DatabaseSync, input: ToolUsageRecord):
         error_code = coalesce(excluded.error_code, tool_usage.error_code),
         error_message = coalesce(excluded.error_message, tool_usage.error_message)
       `,
-  ).run(...toolUsageValues(input));
+  ).run(
+    ...toolUsageValues({
+      ...input,
+      startedAt: clampUsageTimestamp(input.startedAt),
+      ...(input.firstOutputAt !== undefined
+        ? { firstOutputAt: clampUsageTimestamp(input.firstOutputAt) }
+        : {}),
+      ...(input.completedAt !== undefined
+        ? { completedAt: clampUsageTimestamp(input.completedAt) }
+        : {}),
+    }),
+  );
   await pruneUsage(db);
 }
 

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { ProviderLogo } from "@/features/settings/providers/section/ProviderLogo.js";
 import { computeSignInDaysRemaining } from "@/features/settings/providers/hooks/providerQuotaCredits.js";
+import { sortQuotaWindowsByUrgency } from "@/features/settings/providers/hooks/quotaUrgencySort.js";
 import { useProviderAccountQuota } from "@/features/settings/usage-stats/hooks/useProviderUsageStats.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -214,7 +215,7 @@ export function ProviderQuotaCard({
 
         {quota?.windows.length ? (
           <div className="min-w-0 space-y-2.5">
-            {quota.windows.map((window) => (
+            {sortQuotaWindowsByUrgency(quota.windows).map((window) => (
               <QuotaWindow key={window.id} window={window} />
             ))}
           </div>

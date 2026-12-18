@@ -11,6 +11,12 @@ import type {
 } from "@lcode/contracts";
 import { inputSideTokensFromStoredUsage, taskUsageInputBaselineSource } from "./usage-values.js";
 import { API_USAGE_SCOPE } from "./api-usage-scope.js";
+import {
+  MAX_USAGE_FUTURE_SKEW_MS,
+  queryAppModelTtftPercentiles,
+  queryHourlyActivityMatrix,
+  resolveSafeUsageUntil,
+} from "./usage-analytics-query.js";
 
 // 说明：按本地日归桶用固定偏移 tzOffsetMs，dayIndex = floor((started_at + off)/DAY)。
 // DST 跨日边界存在最多 1 小时误差，对用量统计可接受。
@@ -18,7 +24,8 @@ export async function queryAppUsage(
   db: DatabaseSync,
   input: AppUsageQueryInput,
 ): Promise<AppUsageQueryResult> {
-  const { since, until, tzOffsetMs } = input;
+  const { since, tzOffsetMs } = input;
+  const until = resolveSafeUsageUntil(since, input.until);
   const DAY_MS = 86_400_000;
   // 同一筛选作用于全部聚合，不能只过滤 Token 而留下 OAuth 专属会话/工具数据。
   const scope = input.connectionType === "api-key" ? API_USAGE_SCOPE : "";
@@ -77,17 +84,20 @@ export async function queryAppUsage(
   const models = scoped
     .prepare(
       `select
-         model_id as modelId,
+         case when model_id is null then null else min(trim(model_id)) end as modelId,
+         lower(trim(coalesce(model_id, ''))) as modelKey,
          coalesce(sum(computed_total_tokens), 0) as totalTokens,
          coalesce(sum(input_tokens), 0) as inputTokens,
          coalesce(sum(output_tokens), 0) as outputTokens,
          count(*) as requestCount
        from model_usage
        where started_at >= ? and started_at <= ?
-       group by model_id
+       group by lower(trim(coalesce(model_id, '')))
        order by totalTokens desc`,
     )
-    .all(since, until) as unknown as AppUsageModelRow[];
+    .all(since, until) as unknown as Array<AppUsageModelRow & { modelKey: string }>;
+  const modelTtft = queryAppModelTtftPercentiles(db, scope, since, until);
+  const hourlyActivity = queryHourlyActivityMatrix(db, scope, since, until, tzOffsetMs);
 
   const tools = scoped
     .prepare(
@@ -167,11 +177,11 @@ export async function queryAppUsage(
     .prepare(
       `select
          cast((started_at + ?) / ? as integer) as dayIndex,
-         model_id as modelId,
+         case when model_id is null then null else min(trim(model_id)) end as modelId,
          coalesce(sum(computed_total_tokens), 0) as totalTokens
        from model_usage
        where started_at >= ? and started_at <= ?
-       group by dayIndex, model_id`,
+       group by dayIndex, lower(trim(coalesce(model_id, '')))`,
     )
     .all(tzOffsetMs, DAY_MS, since, until) as unknown as AppUsageDayModelRow[];
 
@@ -199,13 +209,18 @@ export async function queryAppUsage(
       toolCallCount: Number(toolTotals.toolCallCount ?? 0),
       toolErrorCount: Number(toolTotals.toolErrorCount ?? 0),
     },
-    models: models.map((m) => ({
-      modelId: m.modelId ?? null,
-      totalTokens: Number(m.totalTokens),
-      inputTokens: Number(m.inputTokens),
-      outputTokens: Number(m.outputTokens),
-      requestCount: Number(m.requestCount),
-    })),
+    models: models.map((m) => {
+      const percentiles = modelTtft.get(m.modelKey);
+      return {
+        modelId: m.modelId ?? null,
+        totalTokens: Number(m.totalTokens),
+        inputTokens: Number(m.inputTokens),
+        outputTokens: Number(m.outputTokens),
+        requestCount: Number(m.requestCount),
+        ttftP50Ms: percentiles?.ttftP50Ms ?? null,
+        ttftP90Ms: percentiles?.ttftP90Ms ?? null,
+      };
+    }),
     tools: tools.map((t) => ({
       toolName: t.toolName,
       callCount: Number(t.callCount),
@@ -218,6 +233,7 @@ export async function queryAppUsage(
       modelId: d.modelId ?? null,
       totalTokens: Number(d.totalTokens),
     })),
+    hourlyActivity,
   };
 }
 
@@ -239,10 +255,10 @@ export async function queryTaskUsage(
          computed_total_tokens as computedTotalTokens,
          provider_total_tokens as providerTotalTokens
        from model_usage
-       where session_id = ?
+       where session_id = ? and started_at <= ?
        order by started_at asc, id asc`,
     )
-    .all(input.sessionID) as Array<{
+    .all(input.sessionID, Date.now() + MAX_USAGE_FUTURE_SKEW_MS) as Array<{
     cacheCreationTokens: number;
     cacheReadTokens: number;
     computedTotalTokens: number;

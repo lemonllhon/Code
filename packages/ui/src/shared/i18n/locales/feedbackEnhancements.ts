@@ -1,6 +1,7 @@
 import { artifactWorkbenchEnUS, artifactWorkbenchZhCN } from "./artifactWorkbench.js";
 import { backupProxyEnUS, backupProxyZhCN } from "./backupProxy.js";
 import { chatCatalogPolishEnUS, chatCatalogPolishZhCN } from "./chatCatalogPolish.js";
+import { usageAnalyticsX01EnUS, usageAnalyticsX01ZhCN } from "./usageAnalyticsX01.js";
 import { extensionHardeningEnUS, extensionHardeningZhCN } from "./extensionHardening.js";
 import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
 import { memoryBreakdownEnUS, memoryBreakdownZhCN } from "./memoryBreakdown.js";
@@ -8,6 +9,7 @@ import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.j
 import { webSearchFallbackEnUS, webSearchFallbackZhCN } from "./webSearchFallback.js";
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
+  ...usageAnalyticsX01ZhCN,
   ...chatCatalogPolishZhCN,
   ...backupProxyZhCN,
   ...extensionHardeningZhCN,
@@ -25,6 +27,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
 };
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
+  ...usageAnalyticsX01EnUS,
   ...chatCatalogPolishEnUS,
   ...backupProxyEnUS,
   ...extensionHardeningEnUS,

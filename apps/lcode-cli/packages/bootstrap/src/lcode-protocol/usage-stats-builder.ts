@@ -192,6 +192,8 @@ export function buildAppUsageSnapshot(
     outputTokens: m.outputTokens,
     requestCount: m.requestCount,
     share: totalModelTokens > 0 ? m.totalTokens / totalModelTokens : 0,
+    ...(m.ttftP50Ms !== undefined ? { ttftP50Ms: m.ttftP50Ms } : {}),
+    ...(m.ttftP90Ms !== undefined ? { ttftP90Ms: m.ttftP90Ms } : {}),
   }));
   const favoriteModel =
     models.length > 0
@@ -234,6 +236,7 @@ export function buildAppUsageSnapshot(
       favoriteModel,
     },
     heatmap,
+    ...(result.hourlyActivity ? { hourlyActivity: result.hourlyActivity } : {}),
     dailyModelUsage,
     models,
     tools,

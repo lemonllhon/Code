@@ -17,6 +17,10 @@ import {
   providerUsageCalendar,
   USAGE_DAY_MS,
 } from "./provider-usage-activity.js";
+import {
+  queryProviderModelTtftPercentiles,
+  resolveSafeUsageUntil,
+} from "./usage-analytics-query.js";
 
 const aggregate = `count(*) as requestCount,
   coalesce(sum(status = 'completed'), 0) as successCount,
@@ -92,7 +96,8 @@ export async function queryProviderUsage(
   db: DatabaseSync,
   input: ProviderUsageQueryInput,
 ): Promise<ProviderUsageSnapshot> {
-  const { since, until, ...raw } = input;
+  const { since, until: rawUntil, ...raw } = input;
+  const until = resolveSafeUsageUntil(since, rawUntil);
   const request = providerUsageRequestSchema.parse(raw);
   if (
     !Number.isFinite(since) ||
@@ -161,7 +166,7 @@ export async function queryProviderUsage(
     }
   }
   if (request.modelId !== undefined) {
-    clauses.push(`${modelExpression} = ?`);
+    clauses.push(`lower(trim(${modelExpression})) = lower(trim(?))`);
     values.push(request.modelId);
   }
   if (request.connectionId === null) clauses.push("account_connection_id is null");
@@ -173,26 +178,44 @@ export async function queryProviderUsage(
   const summary = metrics(
     db.prepare(`select ${aggregate} from model_usage where ${where}`).get(...values)!,
   );
+  const modelTtft = queryProviderModelTtftPercentiles(
+    db,
+    where,
+    values,
+    providerExpression,
+    modelExpression,
+  );
   function groups(
     columns: "provider_id" | "provider_id, account_connection_id" | "provider_id, model_id",
   ) {
     const account = columns.includes("account_connection_id") ? "account_connection_id" : "null";
-    const model = columns.includes("model_id") ? modelExpression : "null";
+    const isModelGroup = columns.includes("model_id");
+    const model = isModelGroup ? `min(${modelExpression})` : "null";
     const grouping = columns
       .replace("provider_id", providerExpression)
-      .replace("model_id", modelExpression);
+      .replace("model_id", `lower(trim(coalesce(${modelExpression}, '')))`);
     return db
       .prepare(`select ${providerExpression} as providerId, max(${channelExpression}) as authChannelId,
       ${account} as accountConnectionId, ${model} as modelId, ${aggregate}
       from model_usage where ${where} group by ${grouping} order by totalTokens desc, providerId asc`)
       .all(...values)
-      .map((row) => ({
-        ...metrics(row),
-        providerId: String(row.providerId),
-        authChannelId: channel(row),
-        accountConnectionId: row.accountConnectionId as string | null,
-        modelId: row.modelId as string | null,
-      }));
+      .map((row) => {
+        const providerId = String(row.providerId);
+        const modelId = row.modelId as string | null;
+        const percentiles = isModelGroup
+          ? modelTtft.get(`${providerId}\0${(modelId ?? "").trim().toLowerCase()}`)
+          : undefined;
+        return {
+          ...metrics(row),
+          ...(percentiles
+            ? { ttftP50Ms: percentiles.ttftP50Ms, ttftP90Ms: percentiles.ttftP90Ms }
+            : {}),
+          providerId,
+          authChannelId: channel(row),
+          accountConnectionId: row.accountConnectionId as string | null,
+          modelId,
+        };
+      });
   }
   const days = db
     .prepare(`select lcode_oauth_usage_day(started_at) as date, ${aggregate}

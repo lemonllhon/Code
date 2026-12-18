@@ -164,6 +164,15 @@ export interface AppUsageModelRow {
   inputTokens: number;
   outputTokens: number;
   requestCount: number;
+  ttftP50Ms?: number | null;
+  ttftP90Ms?: number | null;
+}
+
+export interface AppUsageHourlyActivityRow {
+  matrix: number[][];
+  maxCount: number;
+  peakWeekday: number | null;
+  peakHour: number | null;
 }
 
 export interface AppUsageToolRow {
@@ -194,6 +203,7 @@ export interface AppUsageQueryResult {
   tools: AppUsageToolRow[];
   days: AppUsageDayRow[];
   dayModels: AppUsageDayModelRow[];
+  hourlyActivity?: AppUsageHourlyActivityRow;
 }
 
 export interface TaskUsageQueryInput {

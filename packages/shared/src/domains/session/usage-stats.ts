@@ -72,6 +72,16 @@ export const appUsageModelUsageSchema = z.object({
   outputTokens: z.number(),
   requestCount: z.number(),
   share: z.number(),
+  ttftP50Ms: z.number().nullable().optional(),
+  ttftP90Ms: z.number().nullable().optional(),
+});
+
+export const appUsageHourlyActivitySchema = z.object({
+  /** 7 行（0=周日..6=周六）× 24 列（0..23 时）本地时段请求数矩阵。 */
+  matrix: z.array(z.array(z.number().int().nonnegative()).length(24)).length(7),
+  maxCount: z.number().int().nonnegative(),
+  peakWeekday: z.number().int().min(0).max(6).nullable(),
+  peakHour: z.number().int().min(0).max(23).nullable(),
 });
 
 export const appUsageToolUsageSchema = z.object({
@@ -89,10 +99,13 @@ export const appUsageSnapshotSchema = z.object({
   source: z.literal("agent-db"),
   summary: appUsageSummarySchema,
   heatmap: appUsageHeatmapSchema,
+  hourlyActivity: appUsageHourlyActivitySchema.optional(),
   dailyModelUsage: z.array(appUsageDailyModelUsageSchema),
   models: z.array(appUsageModelUsageSchema),
   tools: z.array(appUsageToolUsageSchema),
 });
+
+export type AppUsageHourlyActivity = z.infer<typeof appUsageHourlyActivitySchema>;
 
 export type AppUsageSummary = z.infer<typeof appUsageSummarySchema>;
 export type AppUsageHeatmapCell = z.infer<typeof appUsageHeatmapCellSchema>;

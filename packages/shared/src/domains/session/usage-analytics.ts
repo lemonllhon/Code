@@ -40,6 +40,8 @@ export const providerUsageMetricsSchema = z
     cacheWriteKnownRequests: count.optional(),
     cacheHitRate: z.number().finite().min(0).max(1).nullable(),
     avgTimeToFirstTokenMs: duration,
+    ttftP50Ms: duration.optional(),
+    ttftP90Ms: duration.optional(),
     avgDurationMs: duration,
   })
   .strict();
