@@ -1,10 +1,14 @@
-const BODY = /LCODE_[A-Z]+_[a-f0-9]{32}/giu;
+import { resolveVisualPlaceholder } from "./privacy-lookalike.js";
+
+const BODY = /(?:LCODE_[A-Z]+_[a-f0-9]{32}|[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8})/giu;
+const STRICT_UNKNOWN =
+  /(?:LCODE_|\{\{[\t ]*[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}[\t ]*\}\}|(?<![\p{L}\p{N}_])L_[A-Z]{2,6}_[A-Z0-9]{8}(?![\p{L}\p{N}_]))/iu;
 const WORD = /[\p{L}\p{N}_]/u;
 const MAX_TEXT = 8_000_000;
 const MAX_TOKENS = 20_000;
 const MAX_TAIL = 128;
 
-/** 只容忍已知 hash 的展示语法变化；边界先验证，再一次性恢复原值。 */
+/** 只容忍已知 hash 与视觉短令牌的展示/形似变化；边界先验证，再一次性恢复原值。 */
 export function restorePrivacyTokens(
   text: string,
   values: ReadonlyMap<string, string>,
@@ -23,7 +27,11 @@ export function restorePrivacyTokens(
     const right = text.slice(stop, stop + 10).match(/^[\t ]{0,8}\}{1,2}/u);
     if (left) start -= left[0].length;
     if (right) stop += right[0].length;
-    const exact = /^\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}$/u.test(text.slice(start, stop));
+    const raw = text.slice(start, stop);
+    const isLong = /^LCODE_/iu.test(match[0]);
+    const exact = isLong
+      ? /^\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}$/u.test(raw)
+      : /^\{\{[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}\}\}$/iu.test(raw);
     if (
       !exact &&
       (WORD.test(text[start - 1] ?? "") ||
@@ -32,16 +40,18 @@ export function restorePrivacyTokens(
         text[stop] === "}")
     )
       continue;
-    const canonical = `{{${match[0].slice(0, -32).toUpperCase()}${match[0].slice(-32).toLowerCase()}}}`;
-    const value = values.get(canonical);
+    const canonical = isLong
+      ? `{{${match[0].slice(0, -32).toUpperCase()}${match[0].slice(-32).toLowerCase()}}}`
+      : resolveVisualPlaceholder(match[0], values);
+    const value = canonical ? values.get(canonical) : undefined;
     if (value === undefined) continue;
     const between = text.slice(end, start);
-    if (strict && /LCODE_/iu.test(between)) throw new Error("Unknown privacy placeholder");
+    if (strict && STRICT_UNKNOWN.test(between)) throw new Error("Unknown privacy placeholder");
     result += between + (json ? JSON.stringify(value).slice(1, -1) : value);
     end = stop;
   }
   const tail = text.slice(end);
-  if (strict && /LCODE_/iu.test(tail)) throw new Error("Unknown privacy placeholder");
+  if (strict && STRICT_UNKNOWN.test(tail)) throw new Error("Unknown privacy placeholder");
   return result + tail;
 }
 
@@ -59,17 +69,32 @@ export class PrivacyStreamingRestorer {
       if (i > 0 && value[i - 1] === "{") continue;
       if (value[i] !== "{" && WORD.test(i ? value[i - 1]! : this.previous)) continue;
       const suffix = value.slice(i);
-      if (!/^[{l]/iu.test(suffix)) continue;
+      if (!/^[{li1]/iu.test(suffix)) continue;
+      const braced = suffix.startsWith("{");
       const body = suffix.replace(/^\{{1,2}[\t ]{0,8}/u, "");
-      const prefix = "LCODE_";
-      const partial =
-        prefix.startsWith(body.toUpperCase()) ||
+      const upper = body.toUpperCase();
+      const partialLong =
+        "LCODE_".startsWith(upper) ||
         /^LCODE_[A-Z]{0,24}$/iu.test(body) ||
         /^LCODE_[A-Z]{1,24}_[a-f0-9]{0,32}[\t ]{0,8}\}?$/iu.test(body);
-      const completeVariant =
+      const allowVisualStart = braced || /^L(?:_|$)/iu.test(body) || /^[I1]_/iu.test(body);
+      const partialVisual =
+        allowVisualStart &&
+        (/^[LI1]_?$/iu.test(body) ||
+          /^[LI1]_[A-Z0-9]{0,6}$/iu.test(body) ||
+          /^[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{0,8}[\t ]{0,8}\}?$/iu.test(body));
+      const completeVariantLong =
         /^(?:\{{1,2}[\t ]{0,8})?LCODE_[A-Z]{1,24}_[a-f0-9]{32}[\t ]{0,8}\}{1,2}$/iu.test(suffix) &&
         !/^\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}$/u.test(suffix);
-      if ((partial && !suffix.endsWith("}}")) || completeVariant) {
+      const completeVariantVisual =
+        allowVisualStart &&
+        /^(?:\{{1,2}[\t ]{0,8})?[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}[\t ]{0,8}\}{1,2}$/iu.test(suffix) &&
+        !/^\{\{[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}\}\}$/iu.test(suffix);
+      if (
+        ((partialLong || partialVisual) && !suffix.endsWith("}}")) ||
+        completeVariantLong ||
+        completeVariantVisual
+      ) {
         cut = i;
         break;
       }

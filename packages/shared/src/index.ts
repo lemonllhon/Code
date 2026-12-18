@@ -355,7 +355,6 @@ export * from "./domains/settings/lspSettings.js";
 export * from "./domains/extensions/pluginStoreOrdering.js";
 export * from "./domains/session/session-debug.js";
 export { redactFeedbackText } from "./domains/ui-platform/feedbackPrivacy.js";
-
 export type { GitDeleteBranchRequest, GitDeleteBranchResult } from "./domains/workspace-git/git.js";
 export { gitDeleteBranchRequestSchema } from "./domains/workspace-git/gitPublish.js";
 export * from "./domains/session/goal-evidence.js";
@@ -374,12 +373,12 @@ export * from "./domains/workspace-git/gitManagement.js";
 export * from "./domains/workspace-git/gitAuthentication.js";
 export * from "./domains/workspace-git/gitAgentContext.js";
 export * from "./domains/workspace-git/gitAccountOperation.js";
-
 export * from "./domains/session/tool-artifact-uri.js";
 export * from "./domains/session/usage-model-aliases.js";
 export * from "./domains/ui-platform/quickConversationWindow.js";
 export * from "./domains/workspace-git/worktreeCreation.js";
 export * from "./domains/providers/provider-execution-policy.js";
+export * from "./domains/providers/privacy-ocr-manifest.js";
 export * from "./domains/providers/privacy-rules.js";
 export * from "./domains/session/promptManagement.js";
 export * from "./domains/ui-platform/desktopDialog.js";

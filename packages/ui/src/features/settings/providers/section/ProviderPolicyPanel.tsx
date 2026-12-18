@@ -88,6 +88,20 @@ function PolicySummary({
           {policy.privacy.rules.length}
         </dd>
       </div>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("media")}</dt>
+        <dd className="min-w-0 break-words text-ui-xs font-medium text-foreground">
+          {m(
+            policy.privacy.media === "redact"
+              ? "mediaRedact"
+              : policy.privacy.media === "block"
+                ? "mediaBlock"
+                : policy.privacy.media === "guide"
+                  ? "mediaGuide"
+                  : "mediaAllow",
+          )}
+        </dd>
+      </div>
     </dl>
   );
 }

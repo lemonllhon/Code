@@ -23,6 +23,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
+import { ProviderOcrEngineCard } from "./ProviderOcrEngineCard.js";
 import { ProviderPrivacyPreview } from "./ProviderPrivacyPreview.js";
 import { Label } from "@/components/ui/label.js";
 import { cn } from "@/shared/lib/utils.js";
@@ -204,17 +205,51 @@ export function ProviderPolicyEditor({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="allow">{m("mediaAllow")}</SelectItem>
+                    <SelectItem value="redact">{m("mediaRedact")}</SelectItem>
                     <SelectItem value="block">{m("mediaBlock")}</SelectItem>
                     <SelectItem value="guide">{m("mediaGuide")}</SelectItem>
                   </SelectContent>
                 </Select>
               </Row>
+              {draft.privacy.media === "redact" ? (
+                <Row label={m("redactUnreadAction")}>
+                  <Select
+                    value={draft.privacy.redactUnreadAction ?? "block"}
+                    disabled={disabled}
+                    onValueChange={(v) =>
+                      privacy({
+                        redactUnreadAction: v as NonNullable<
+                          typeof draft.privacy.redactUnreadAction
+                        >,
+                      })
+                    }
+                  >
+                    <SelectTrigger aria-label={m("redactUnreadAction")} className="w-full sm:w-52">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="block">{m("redactUnreadBlock")}</SelectItem>
+                      <SelectItem value="guide">{m("redactUnreadGuide")}</SelectItem>
+                      <SelectItem value="allow">{m("redactUnreadAllow")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Row>
+              ) : null}
             </div>
             <div className="space-y-1 border-t border-border/60 pt-2.5 text-ui-xs text-foreground-subtle">
               <p>{m("mediaHelp")}</p>
               <p>{m("restoreHelp")}</p>
             </div>
           </div>
+          {!embedded && draft.privacy.media === "redact" ? (
+            <ProviderOcrEngineCard
+              ocrEngine={draft.privacy.ocrEngine ?? "auto"}
+              ocrMirrorUrl={draft.privacy.ocrMirrorUrl ?? ""}
+              disabled={disabled}
+              onEngineChange={(ocrEngine) => privacy({ ocrEngine })}
+              onMirrorChange={(ocrMirrorUrl) => privacy({ ocrMirrorUrl })}
+            />
+          ) : null}
           <Collapsible>
             <CollapsibleTrigger asChild>
               <Button size="sm" variant="outline" className="group">

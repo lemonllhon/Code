@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { restorePrivacyTokens, PrivacyStreamingRestorer } from "./privacy-restoration.js";
+import { formatVisualPlaceholder, isVisualPlaceholder } from "./privacy-lookalike.js";
 import { findPrivacyMatches, escapePrivacyLiteral } from "@lcode/shared/privacy-rules";
 import type { EffectiveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
 import {
@@ -17,7 +18,7 @@ export interface PrivacyEngineState {
   values: [string, string][];
   sent: [string, PrivacyPrefix][];
 }
-const TOKEN = /\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu;
+const TOKEN = /\{\{(?:LCODE_[A-Z]+_[a-f0-9]{32}|L_[A-Z]{2,6}_[a-z0-9]{8})\}\}/gu;
 const MAX_BYTES = 8_000_000;
 const MAX_MATCHES = 20_000;
 type Span = { start: number; end: number; value: string; kind: string };
@@ -51,6 +52,7 @@ export class PrivacyEngine {
   private values = new Map<string, string>();
   private sent = new Map<string, PrivacyPrefix>();
   private tokens = new Map<string, string>();
+  private visualTokens = new Map<string, string>();
   private bytes = 0;
   hits = 0;
   constructor(policy: Policy, seed = randomBytes(32).toString("hex")) {
@@ -70,7 +72,8 @@ export class PrivacyEngine {
         throw new Error("Invalid privacy recovery mapping");
       engine.reserve(token, value);
       engine.values.set(token, value);
-      if (!token.startsWith("{{LCODE_WALLETARRAY_")) engine.tokens.set(value, token);
+      if (isVisualPlaceholder(token)) engine.visualTokens.set(value, token);
+      else if (!token.startsWith("{{LCODE_WALLETARRAY_")) engine.tokens.set(value, token);
     }
     for (const [source, target] of state.sent) {
       if (typeof source !== "string" || !/^[a-f0-9]{64}$/u.test(source))
@@ -121,6 +124,27 @@ export class PrivacyEngine {
   }
   mask(text: string, field?: string): string {
     return this.project(text, true, field);
+  }
+  /** 为图片涂黑框签发 18 字符视觉短令牌，并与正文占位符共享同一加密映射表。 */
+  issueVisualToken(value: string, kind: string): string {
+    if (value.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
+    const existing = this.visualTokens.get(value);
+    if (existing) {
+      this.hits++;
+      return existing;
+    }
+    const token = formatVisualPlaceholder(this.seed, kind, value);
+    const collision = this.values.get(token);
+    if (collision !== undefined && collision !== value) {
+      throw new Error("Privacy placeholder collision");
+    }
+    if (collision === undefined) {
+      this.reserve(token, value);
+      this.values.set(token, value);
+    }
+    this.visualTokens.set(value, token);
+    this.hits++;
+    return token;
   }
   maskArray(value: number[]): unknown {
     const raw = JSON.stringify(value);

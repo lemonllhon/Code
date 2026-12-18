@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./cua-permission-broker": "./src/domains/desktop-integration/cua-permission-broker/index.ts",
     "./process/processTreeTerminator": "./src/foundation/process/processTreeTerminator.ts",
+    "./privacy-ocr-model-manager": "./src/domains/providers/privacy/privacyOcrModelManager.ts",
     "./node": "./src/node.ts"
   },
   "scripts": {

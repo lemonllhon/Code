@@ -2,7 +2,7 @@
 
 ## 任务与基线
 
-- **用户范围**：仅拉取并完成完整源码级分析（不修改产品代码、不重建 Worker、不提交 commit）。拉取 `magpie` 与 `plugins` 自 2026-12-11 之后的全部新增提交，对照 LCode 当前检出源码，区分「已具备 / 紧急止血 / 独特 LCode 原生差异化 / 公共可靠性升级 / 暂缓 / 不采用」，给出下轮可直接引用的候选编号与验收口径。本轮不涉及线上真实厂商调用与发布推送。
+- **用户范围**：先完成双上游全量拉取与源码级审阅，随后经用户明确授权「根据优先级先完成 P0」，分三笔独立功能级提交实施全部 P0 项（`P01–P08`、`U02`、`U01`），仅在本地仓库验证与提交，不执行远端推送与发布。本轮不涉及线上真实厂商调用。
 - **zcode-full**：分支 `L-GO`（相对 `origin/main` ahead 3 / behind 0），起始 HEAD `2906c597`，`node scripts/check-workspace-freshness.mjs` 通过。固定工具版本见 [mise.toml](../mise.toml)（Node `24.21.0`、pnpm `10.34.6`，本机实跑 Node `24.14.1`）。起始工作区保留未跟踪的 `specs/lsp-audit-6.6.32.md`（与本轮无关，完整保留）。
 - **延续基线**：承接 [2026-12-11 插件候选分析](upstream-absorption-2026-12-11-plugin-candidates.md)、[2026-12-11 第一二批实施记录](upstream-absorption-2026-12-11-provider-batches.md)、[2026-12-13 本地 OAuth 适配](upstream-absorption-2026-12-13-local-oauth.md)、[2026-12-13 DeepSeek 研发增强波次](upstream-absorption-2026-12-13-deepseek-coding-wave.md) 与 [2026-11-16 脱敏增强规范](privacy-enhancement-2026-11-16.md)。
 
@@ -54,7 +54,7 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 
 ## 完整候选处置总表（下轮直接引用编号）
 
-> 本表统一遵循 [plugin-enhancement-playbook.md](plugin-enhancement-playbook.md) 续接格式。所有拟议实施项在本轮均处于**已分析待实施**状态（未改产品代码、未跑产品回归）。
+> 本表统一遵循 [plugin-enhancement-playbook.md](plugin-enhancement-playbook.md) 续接格式。P0 全部 10 项（`P01–P08`、`U02`、`U01`）已在本轮完成实施与验证；其余 P1/P2/暂缓项（`U03–U08`、`R01–R12`、`X01–X10`、`E01–E05`）保留为下轮可直接引用的候选编号。
 
 ### 一、P0 紧急止血：已有渠道断裂与协议/风控误杀（已实施）
 
@@ -73,8 +73,8 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 
 | 候选编号及目标 | 来源与本地落点 | 本轮处置 | 验收证据及提交 | 剩余问题、重审条件与下一步 |
 | --- | --- | --- | --- | --- |
-| **`U01`** **本地 OCR 图片脱敏闭环**（`privacy.media` 新增 `redact` + `lcode-execd` OS OCR / 按需 31.2 MB PP-OCRv6 + 18 字符 Crockford 短令牌 + `lookalike` 唯一形似还原 + 发送前可涂改预览） | Magpie `b81e12edd..8648a3787`, `47879bd90` (`internal/imgmask`, `internal/ppocr`, `internal/redact/lookalike.go`)；落点：`crates/lcode-execd`、`apps/lcode-cli` `PrivacyEngine/privacy-restoration.ts`、`packages/ui` 附件预览与隐私设置 | 待实施（P0 原生重设计） | 本轮仅分析，未执行回归与提交 | 先立领域 spec `specs/privacy-image-redaction.md`；严控 Rust 二进制增幅（权重走按需下载+SHA-256 校验+5m 空闲卸载）；须用短令牌绕开 LCode 49 字符占位符放不进黑框的限制；防多帧 GIF/64MP 炸弹 |
-| **`U02`** **静态技能/插件/MCP/规则安全扫描器**（8 类零网络规则 + minified JS 括号/声明防误报 + 安装前预览 + 高危技能默认建议 `manual`） | Magpie `b8b9aa6d9..68ba6cc1c` (`internal/skillscan/scan.go`, `server.go`)；落点：`packages/shared/src/domains/extensions/extension-security-scan*.ts`、`packages/services/src/domains/extensions/{security/extensionSecurityScanner.ts, skills/skillsService.ts, plugins/pluginManagementService.ts}`、`packages/ui/src/features/settings/plugins-mcp/{ExtensionSecurityReport.tsx, SkillsSection.tsx, McpServerForm.tsx, McpServerList.tsx, PluginStoreDetailView.tsx}` | **已实施（P0 公共机制）** | 见 [extension-security-scanning.md](extension-security-scanning.md)；`extension-security-scan.test.ts` 8/8 + `extensionSecurityScanner.test.ts` + `skillsService`/`pluginManagementService`/`desktop-agent-sync` 22/22 全通过；`typecheck`/`lint`(0w/0e)/`architecture:check --changed` 全通过 | 已集成 Skill 列表徽章/详情面板+一键改 `manual`、MCP 保存前实时预览与列表徽章、已安装 Plugin 详情扫描披露 |
+| **`U01`** **本地 OCR 图片脱敏闭环**（`privacy.media` 新增 `redact` + OS 原生 OCR / PP-OCRv6 SHA-256 权重管理 + 18 字符 Crockford 短令牌 + `lookalike` 唯一形似还原 + `ImageMarkup` 涂黑框工具） | Magpie `b81e12edd..8648a3787`, `47879bd90` (`internal/imgmask`, `internal/ppocr`, `internal/redact/lookalike.go`)；落点：`packages/shared/src/domains/providers/{provider-execution-policy.ts, privacy-ocr-manifest.ts}`、`apps/lcode-cli/packages/adapters/src/model/{privacy-lookalike.ts, privacy-image-guard.ts, privacy-image-font.ts, privacy-ocr-os.ts, privacy-image-redactor.ts, privacy-engine.ts, privacy-restoration.ts, privacy-media.ts, privacy-model.ts}`、`packages/services/src/domains/providers/privacy/privacyOcrModelManager.ts`、`packages/ui`（`ProviderOcrEngineCard.tsx`, `ProviderPolicyEditor.tsx`, `ProviderPolicyPanel.tsx`, `ProviderPrivacyObservation.tsx`, `image-markup.tsx`） | **已实施（P0 原生重设计）** | 见 [privacy-image-redaction.md](privacy-image-redaction.md)；143/143 单测全通过（`provider-execution-policy` + `privacy-ocr-manifest` 7/7、adapters `privacy-*.test.ts` 126/126 含像素级涂黑与冷恢复、`privacyOcrModelManager` 环回校验 2/2、`desktop-agent-sync` 8/8），并在本机实测 Windows WinRT OCR 成功识别位图短令牌；`typecheck`/`lint`(0w/0e)/`architecture:check --changed` 全通过 | 本地 PP-OCRv6 ONNX 推理驱动（当前已具备 OS 内置 OCR 实跑 + PP-OCRv6 固定 revision/SHA-256 下载校验管理器）与 WebP 原生像素解码（当前 fail-closed 判 `unread`）及桌面一键触发模型下载 RPC 可在下一轮按需扩展 |
+| **`U02`** **静态技能/插件/MCP/规则安全扫描器**（8 类零网络规则 + minified JS 括号/声明防误报 + 安装前预览 + 高危技能默认建议 `manual`） | Magpie `b8b9aa6d9..68ba6cc1c` (`internal/skillscan/scan.go`, `server.go`)；落点：`packages/shared/src/domains/extensions/extension-security-scan*.ts`、`packages/services/src/domains/extensions/{security/extensionSecurityScanner.ts, skills/skillsService.ts, plugins/pluginManagementService.ts}`、`packages/ui/src/features/settings/plugins-mcp/{ExtensionSecurityReport.tsx, SkillsSection.tsx, McpServerForm.tsx, McpServerList.tsx, PluginStoreDetailView.tsx}` | **已实施（P0 公共机制）** | 提交 `03e1fc0f3`；见 [extension-security-scanning.md](extension-security-scanning.md)；`extension-security-scan.test.ts` 8/8 + `extensionSecurityScanner.test.ts` + `skillsService`/`pluginManagementService`/`desktop-agent-sync` 22/22 全通过；`typecheck`/`lint`(0w/0e)/`architecture:check --changed` 全通过 | 已集成 Skill 列表徽章/详情面板+一键改 `manual`、MCP 保存前实时预览与列表徽章、已安装 Plugin 详情扫描披露 |
 | **`U03`** **中国大陆确定性 PII 规则集 + 隐私词表导入导出 + 脱敏图片/命中审计回看**（身份证 ISO 7064、统一社会信用代码 GB 32100、车牌、座机、中文邮箱） | plugins `magpie-privacy-cn` + Magpie `14139b5ae`, `a26f89729`, `1583488c7`；落点：`packages/shared/src/domains/providers/privacy-rules.ts`、`packages/ui` `ProviderPrivacy*` | 待实施（P1 公共机制） | 本轮仅分析，未执行回归与提交 | 纯确定性正则+校验位零外部依赖；同时补单测锁死字段名命中必上报计数，且词表导入未确认不落盘 |
 | **`U04`** **可批注 HTML/SVG 代码产物工作台 + 常驻工具 Schema 字节预算门禁**（融合 `Present` + 右侧沙箱预览 + DOM 锚点批注回流会话输入框 + 版本切换器） | Magpie `9d12a502a`, `c0da890a7`, `264eacafc`, `e24179c7a` (`internal/artifact/*`)；落点：`apps/lcode-cli` `Present` 与工具注册表测试、`packages/ui` 右侧预览面板（复用 `conversation-image-markup.md` 范式） | 待实施（P1 原生重设计） | 本轮仅分析，未执行回归与提交 | 坚决不复制 `window.claude.use` 重型 PaaS；保持安全沙箱 CSP 与手机远控兼容；新增常驻工具字节预算回归门禁 |
 | **`U05`** **可审计、可撤销、防回弹的活体项目记忆**（作用域拒绝账本 + 反义/数字守卫复述拦截 + 记忆锁定 `locked` + 整理一键撤销 + 7/30 天真实召回效果曲线 + 辅助 LLM `finish_reason=length` 防护） | Magpie `56d88e9e5` (`internal/memdistill`, `internal/memory`) + plugins `memorysql@0.8.5` (`d72b94154`)；落点：`apps/lcode-cli/packages/core/src/memory/`、`adapters/src/fs/project-memory-learning.ts`、`packages/services/src/domains/session/memory/` | 待实施（P1 公共机制） | 本轮仅分析，未执行回归与提交 | 复用现有 `memory-state/` 锁与 `workspaceIdentity` 隔离（绝不跨项目泄露拒绝词）；验证中英反义词/数字变化不误拦；不复制第二套 SQLite 宿主 |
@@ -133,18 +133,22 @@ Magpie 的架构本质是**外部多 Agent HTTP 网关 + 插件集市**，其插
 
 ---
 
-## 实施边界、插件清单、验证与提交（P0 实施波次进行中）
+## 实施边界、插件清单、验证与提交（P0 全部 3 批已完成）
 
-- **实施边界与行为 spec**：已获用户授权按优先级先完成全部 P0（`P01–P08`、`U02`、`U01`）。首批 `P01–P08` 行为 spec 见 [provider-p0-remediation-2026-12-18.md](provider-p0-remediation-2026-12-18.md)（已提交 `186b03cd`）；`U02` 行为 spec 见 [extension-security-scanning.md](extension-security-scanning.md)。
+- **实施边界与行为 spec**：已按用户授权顺序完成全部 P0 项，拆分为 3 笔职责清晰的功能级本地提交（均未推送）：
+  1. **Commit 1（`186b03cd2`，`P01–P08`）**：spec 见 [provider-p0-remediation-2026-12-18.md](provider-p0-remediation-2026-12-18.md)；
+  2. **Commit 2（`03e1fc0f3`，`U02`）**：spec 见 [extension-security-scanning.md](extension-security-scanning.md)；
+  3. **Commit 3（`U01`，本记录随该笔一并提交）**：spec 见 [privacy-image-redaction.md](privacy-image-redaction.md)。
 - **插件与补丁清单（`P01–P08`）**：
   - 原包升级：`commandcode` `0.1.26 → 0.1.32`、`cursor` `0.2.82 → 0.2.88`（均 pin 自 `020ecc61a5e47439c06957cbaba7ebad77ab86c6`），删除已过时的 `commandcode` `ref-loops` 本地补丁；
   - 行为适配：`agy-cli`（`vendor-agy-1218-patch.mjs` + `agy-linux-signin.mjs` + `vendor-agy-perf-patch.mjs`）、`zcode`（`vendor-zcode-project-access-patch.mjs` + `vendor-remaining-providers-patch.mjs` + `zcode-local.mjs`）、`workbuddy`（`vendor-workbuddy-1218-patch.mjs` + `checkin.mjs` + `plugins.ts`）；
-  - 产物已重建：`packages/provider-node/src/provider-auth/plugins/worker-source.ts`（3,189,854 B）与 `third-party/inventory.json`。
-- **实际验证（`P01–P08` 批次）**：
-  - 定向回归全通过：`agy-cli` 5 套测试 38/38、`p0-remediation-1218.test.ts` + `claude.test.ts` + `openai-catalog-version.test.ts` + `content-refusal.test.ts` 19/19、`provider-p0-1218.test.mjs` 5/5、`checkin.test.mjs` 10/10、`providerAccountP01218.test.ts` 3/3、`desktop-agent-sync.test.mjs` 8/8、`test:remote-providers` 46/46；
-  - 静态与许可门禁全通过：`pnpm typecheck`（CLI 21 包 + 根 18 个 composite tsconfig）、`pnpm lint`（0 warnings / 0 errors）、`pnpm architecture:check --changed`（`violations: 0, baseline: 0, new: 0`）、`node scripts/licenses.mjs check`、`node scripts/verify-release-inputs.mjs --source=index`；
-  - `pnpm test:provider-routing`：277/280 文件通过；3 个既有失败与本批改动零交集（`network-epochs.test.ts:285/326` 为基线既有失败，`providerAccountErrors.test.mjs` 与 `providerAuthorizationCopy.test.mjs` 为 `68adef65` 重构 `@/` 路径别名后直跑 `node --import tsx` 的既有解析失败）；
-  - **未执行**：真实厂商线上账号调用与桌面安装包打包（未在本次授权范围）。
+  - 产物已重建：`packages/provider-node/src/provider-auth/plugins/worker-source.ts`（3,200,038 B）与 `third-party/inventory.json` / `THIRD-PARTY-NOTICES.md`。
+- **实际验证（全部 3 批汇总）**：
+  - **`P01–P08`（`186b03cd2`）**：`agy-cli` 5 套测试 38/38、`p0-remediation-1218` + `claude` + `openai-catalog-version` + `content-refusal` 19/19、`provider-p0-1218.test.mjs` 5/5、`checkin.test.mjs` 10/10、`providerAccountP01218.test.ts` 3/3、`desktop-agent-sync.test.mjs` 8/8、`pnpm test:remote-providers` 46/46；`pnpm test:provider-routing` 277/280 文件通过（3 个既有失败与本批改动零交集：`network-epochs.test.ts:285/326` 为基线既有失败，`providerAccountErrors.test.mjs` 与 `providerAuthorizationCopy.test.mjs` 为 `68adef65` 重构 `@/` 路径别名后直跑 `node --import tsx` 的既有解析失败）；
+  - **`U02`（`03e1fc0f3`）**：`extension-security-scan.test.ts` 8/8、`extensionSecurityScanner.test.ts` + `skillsService.remediation.test.ts` + `pluginManagementService.test.ts` + `desktop-agent-sync.test.mjs` 22/22；
+  - **`U01`（Commit 3）**：`provider-execution-policy.test.ts` + `privacy-ocr-manifest.test.ts` 7/7、全部 `apps/lcode-cli/packages/adapters/src/model/privacy-*.test.ts` 126/126（含像素级涂黑、64MP/动图 GIF 守卫、`lookalike` 碰撞拒猜、全切片流式还原与冷重启恢复）、`privacyOcrModelManager.test.ts` 本地环回下载/回落/SHA-256 校验/离线导入 2/2、`desktop-agent-sync.test.mjs` 8/8，以及本机实跑 Windows WinRT OCR 识别位图短令牌验证通过；
+  - **全仓静态与发布输入门禁（三批均通过）**：`pnpm typecheck`、`pnpm lint`（0 warnings / 0 errors）、`pnpm architecture:check --changed`（`violations: 0, baseline: 0, new: 0`）、`node scripts/licenses.mjs check`、`node scripts/verify-release-inputs.mjs --source=index`；
+  - **未执行**：真实厂商线上账号调用、真实远程 Hugging Face 权重下载、真实 Electron 窗口点击 E2E 与安装包打包（未在本次授权范围）。
 
 ---
 

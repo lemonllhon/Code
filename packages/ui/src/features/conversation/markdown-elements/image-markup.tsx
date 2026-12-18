@@ -1,4 +1,11 @@
-import { ClipboardCopyIcon, DownloadIcon, PaperclipIcon, Undo2Icon } from "lucide-react";
+import {
+  ClipboardCopyIcon,
+  DownloadIcon,
+  PaperclipIcon,
+  PenLineIcon,
+  SquareIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -8,6 +15,10 @@ interface Point {
   x: number;
   y: number;
 }
+
+type MarkupTool = "pen" | "redact";
+
+type MarkupItem = { kind: "pen"; points: Point[] } | { kind: "redact"; start: Point; end: Point };
 
 function paintStroke(ctx: CanvasRenderingContext2D, points: Point[], startIndex: number) {
   const start = points[startIndex];
@@ -25,6 +36,28 @@ function paintStroke(ctx: CanvasRenderingContext2D, points: Point[], startIndex:
   ctx.lineWidth = Math.max(3, Math.min(ctx.canvas.width, ctx.canvas.height) / 100);
   ctx.strokeStyle = "#e5243b";
   ctx.stroke();
+}
+
+function paintRedactBox(ctx: CanvasRenderingContext2D, start: Point, end: Point, preview = false) {
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  const w = Math.max(4, Math.abs(end.x - start.x));
+  const h = Math.max(4, Math.abs(end.y - start.y));
+  ctx.fillStyle = "#111111";
+  ctx.fillRect(x, y, w, h);
+  if (preview) {
+    ctx.save();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(1.5, Math.min(ctx.canvas.width, ctx.canvas.height) / 300);
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+}
+
+function paintItem(ctx: CanvasRenderingContext2D, item: MarkupItem, preview = false) {
+  if (item.kind === "pen") paintStroke(ctx, item.points, 0);
+  else paintRedactBox(ctx, item.start, item.end, preview);
 }
 
 function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -50,8 +83,9 @@ export function ImageMarkup({
   const { intl } = useLCodeIntl();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
-  const strokes = useRef<Point[][]>([]);
-  const active = useRef<{ pointerId: number; points: Point[] } | null>(null);
+  const items = useRef<MarkupItem[]>([]);
+  const active = useRef<{ pointerId: number; item: MarkupItem } | null>(null);
+  const [tool, setTool] = useState<MarkupTool>("pen");
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -80,13 +114,14 @@ export function ImageMarkup({
     };
   }, [src]);
 
-  const repaint = () => {
+  const repaint = (previewItem?: MarkupItem) => {
     const ctx = canvasRef.current?.getContext("2d");
     const image = imageRef.current;
     if (!ctx || !image) return;
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.drawImage(image, 0, 0);
-    for (const points of strokes.current) paintStroke(ctx, points, 0);
+    for (const item of items.current) paintItem(ctx, item, false);
+    if (previewItem) paintItem(ctx, previewItem, true);
   };
 
   const pointAt = (event: PointerEvent<HTMLCanvasElement>): Point => {
@@ -102,31 +137,42 @@ export function ImageMarkup({
     if (status !== "ready" || event.button !== 0 || active.current) return;
     const ctx = event.currentTarget.getContext("2d");
     if (!ctx) return;
-    const points = [pointAt(event)];
+    const pt = pointAt(event);
+    const item: MarkupItem =
+      tool === "redact" ? { kind: "redact", start: pt, end: pt } : { kind: "pen", points: [pt] };
     event.currentTarget.setPointerCapture(event.pointerId);
-    active.current = { pointerId: event.pointerId, points };
+    active.current = { pointerId: event.pointerId, item };
     setDrawing(true);
-    paintStroke(ctx, points, 0);
+    if (item.kind === "pen") paintStroke(ctx, item.points, 0);
+    else repaint(item);
   };
 
   const move = (event: PointerEvent<HTMLCanvasElement>) => {
-    const stroke = active.current;
-    if (stroke?.pointerId !== event.pointerId) return;
+    const current = active.current;
+    if (current?.pointerId !== event.pointerId) return;
     const ctx = event.currentTarget.getContext("2d");
     if (!ctx) return;
-    stroke.points.push(pointAt(event));
-    paintStroke(ctx, stroke.points, stroke.points.length - 2);
+    const pt = pointAt(event);
+    if (current.item.kind === "pen") {
+      current.item.points.push(pt);
+      paintStroke(ctx, current.item.points, current.item.points.length - 2);
+    } else {
+      current.item.end = pt;
+      repaint(current.item);
+    }
   };
 
   const finish = (event: PointerEvent<HTMLCanvasElement>, commit: boolean) => {
-    const stroke = active.current;
-    if (stroke?.pointerId !== event.pointerId) return;
+    const current = active.current;
+    if (current?.pointerId !== event.pointerId) return;
     active.current = null;
     setDrawing(false);
     if (commit) {
-      strokes.current.push(stroke.points);
-      setCount(strokes.current.length);
-    } else {
+      items.current.push(current.item);
+      setCount(items.current.length);
+    }
+    // 松开涂黑框后重绘去除虚线预览框，确保导出的 PNG 只有纯黑遮挡像素。
+    if (!commit || current.item.kind === "redact") {
       repaint();
     }
   };
@@ -176,7 +222,30 @@ export function ImageMarkup({
           </p>
         ) : null}
       </div>
-      <div className="flex max-w-full shrink-0 flex-wrap justify-center gap-2 rounded-full border border-popover-border bg-popover p-1 shadow-md">
+      <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1.5 rounded-full border border-popover-border bg-popover p-1 shadow-md">
+        <Button
+          type="button"
+          size="icon-md"
+          variant={tool === "pen" ? "secondary" : "ghost"}
+          aria-label={intl.formatMessage({ id: "markdownImage.markupToolPen" })}
+          aria-pressed={tool === "pen"}
+          disabled={drawing || busy || saving}
+          onClick={() => setTool("pen")}
+        >
+          <PenLineIcon />
+        </Button>
+        <Button
+          type="button"
+          size="icon-md"
+          variant={tool === "redact" ? "secondary" : "ghost"}
+          aria-label={intl.formatMessage({ id: "markdownImage.markupToolRedact" })}
+          aria-pressed={tool === "redact"}
+          disabled={drawing || busy || saving}
+          onClick={() => setTool("redact")}
+        >
+          <SquareIcon className="fill-current" />
+        </Button>
+        <span className="mx-0.5 h-5 w-px bg-border/80" aria-hidden="true" />
         <Button
           type="button"
           size="icon-md"
@@ -184,8 +253,8 @@ export function ImageMarkup({
           aria-label={intl.formatMessage({ id: "markdownImage.markupUndo" })}
           disabled={actionsDisabled}
           onClick={() => {
-            strokes.current.pop();
-            setCount(strokes.current.length);
+            items.current.pop();
+            setCount(items.current.length);
             repaint();
           }}
         >

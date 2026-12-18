@@ -22,11 +22,15 @@ import {
   extensionSecurityEnUS,
   extensionSecurityZhCN,
 } from "@/shared/i18n/locales/extensionSecurity.js";
+import {
+  privacyImageRedactionEnUS,
+  privacyImageRedactionZhCN,
+} from "@/shared/i18n/locales/privacyImageRedaction.js";
 
 /** 语言 → 翻译消息映射 */
 const MESSAGES: Record<Locale, Record<string, string>> = {
-  "zh-CN": { ...extensionSecurityZhCN, ...zhCN },
-  "en-US": { ...extensionSecurityEnUS, ...enUS },
+  "zh-CN": { ...extensionSecurityZhCN, ...privacyImageRedactionZhCN, ...zhCN },
+  "en-US": { ...extensionSecurityEnUS, ...privacyImageRedactionEnUS, ...enUS },
 };
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */

@@ -72,7 +72,7 @@ test("invalid targets, oversized values and unsafe rules are rejected before sav
 });
 
 test("media policy survives original runtime preferences wire while omitted fields remain compatible", () => {
-  for (const media of [undefined, "allow", "block", "guide"] as const) {
+  for (const media of [undefined, "allow", "redact", "block", "guide"] as const) {
     const input = {
       nativeSearchEnhancementsEnabled: true,
       providerExecutionPolicy: { privacy: media ? { media } : {} },
@@ -91,5 +91,53 @@ test("media policy survives original runtime preferences wire while omitted fiel
       providerExecutionPolicy: { privacy: { media: "silent" } },
     }).success,
     false,
+  );
+});
+
+test("redact media options inherit cleanly, validate mirror URLs, and preserve default legacy key set", () => {
+  const baseline = resolveProviderExecutionPolicy();
+  assert.equal("redactUnreadAction" in baseline.privacy, false);
+  assert.equal("ocrEngine" in baseline.privacy, false);
+  assert.equal("ocrMirrorUrl" in baseline.privacy, false);
+
+  const policy = {
+    privacy: {
+      media: "redact" as const,
+      redactUnreadAction: "guide" as const,
+      ocrEngine: "auto" as const,
+      ocrMirrorUrl: "https://hf-mirror.com/",
+    },
+    providers: {
+      strict: { privacy: { redactUnreadAction: "block" as const } },
+    },
+  };
+  const globalEffective = resolveProviderExecutionPolicy(policy);
+  assert.equal(globalEffective.privacy.media, "redact");
+  assert.equal(globalEffective.privacy.redactUnreadAction, "guide");
+  assert.equal(globalEffective.privacy.ocrEngine, "auto");
+  assert.equal(globalEffective.privacy.ocrMirrorUrl, "https://hf-mirror.com/");
+
+  const strictEffective = resolveProviderExecutionPolicyForProvider(policy, "strict");
+  assert.equal(strictEffective.privacy.media, "redact");
+  assert.equal(strictEffective.privacy.redactUnreadAction, "block");
+  assert.equal(strictEffective.privacy.ocrMirrorUrl, "https://hf-mirror.com/");
+
+  assert.equal(
+    providerExecutionPolicySchema.safeParse({
+      privacy: { ocrMirrorUrl: "http://example.com/mirror" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    providerExecutionPolicySchema.safeParse({
+      privacy: { ocrMirrorUrl: "https://user:pass@hf-mirror.com" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    providerExecutionPolicySchema.safeParse({
+      privacy: { ocrMirrorUrl: "http://127.0.0.1:8080" },
+    }).success,
+    true,
   );
 });

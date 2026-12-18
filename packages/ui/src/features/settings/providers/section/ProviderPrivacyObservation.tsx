@@ -22,7 +22,7 @@ export function ProviderPrivacyObservation({
       </p>
     );
   const delta = observation.sentBytes - observation.inputBytes;
-  const applied = observation.maskedPlaces > 0;
+  const applied = observation.maskedPlaces > 0 || (observation.redactedImages ?? 0) > 0;
   return (
     <div className="min-w-0 space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -62,6 +62,28 @@ export function ProviderPrivacyObservation({
             {number.format(observation.inputBytes)} → {number.format(observation.sentBytes)} B
           </dd>
         </div>
+        {observation.redactedImages || observation.unreadImages || observation.ocrEngine ? (
+          <>
+            <div className="min-w-0">
+              <dt className="text-foreground-subtle">{m("redactedImages")}</dt>
+              <dd className="break-words font-mono font-medium tabular-nums text-foreground">
+                {number.format(observation.redactedImages ?? 0)}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-foreground-subtle">{m("unreadImages")}</dt>
+              <dd className="break-words font-mono font-medium tabular-nums text-foreground">
+                {number.format(observation.unreadImages ?? 0)}
+              </dd>
+            </div>
+            {observation.ocrEngine ? (
+              <div className="col-span-2 min-w-0">
+                <dt className="text-foreground-subtle">{m("ocrEngine")}</dt>
+                <dd className="break-words font-mono text-foreground">{observation.ocrEngine}</dd>
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </dl>
     </div>
   );

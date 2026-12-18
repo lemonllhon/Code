@@ -4,7 +4,7 @@ import type { EffectiveProviderExecutionPolicy, ExecutionPolicyObservation } fro
 import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
 import { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";
 import { privacyBusinessValues as strings, privacyToolText } from "./privacy-business-values.js";
-import { projectPrivacyMedia } from "./privacy-media.js";
+import { projectPrivacyMediaAsync } from "./privacy-media.js";
 import {
   projectPrivacyReasoning,
   restorePrivacyReasoning,
@@ -134,9 +134,14 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
     request.abortSignal?.throwIfAborted();
     const start = performance.now();
     const omitted = { count: 0 };
-    const projected = project(projectPrivacyMedia(request, policy.privacy.media), engine, omitted);
+    const mediaResult = await projectPrivacyMediaAsync(request, policy.privacy, engine, {
+      signal: request.abortSignal,
+    });
+    const projected = project(mediaResult.request, engine, omitted);
     const sent = JSON.stringify({ messages: projected.messages, tools: projected.tools });
-    const issued = sent.match(/\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu) ?? [];
+    const issuedText =
+      sent.match(/\{\{(?:LCODE_[A-Z]+_[a-f0-9]{32}|L_[A-Z]{2,6}_[a-z0-9]{8})\}\}/gu) ?? [];
+    const issued = [...issuedText, ...mediaResult.issuedTokens];
     // 映射先落盘再发送：模型返回不透明原生窗口后，重启仍能还原它引用的占位符。
     await options.owner.persist(scope, scopeKey, engine, request.abortSignal);
     const observation: ExecutionPolicyObservation = {
@@ -149,6 +154,9 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
       ),
       sentBytes: Buffer.byteLength(sent),
       ...(omitted.count ? { portableReasoningBlocks: omitted.count } : {}),
+      ...(mediaResult.redactedImages ? { redactedImages: mediaResult.redactedImages } : {}),
+      ...(mediaResult.unreadImages ? { unreadImages: mediaResult.unreadImages } : {}),
+      ...(mediaResult.ocrEngine ? { ocrEngine: mediaResult.ocrEngine } : {}),
     };
     return { projected, engine, observation, scopeKey };
   };

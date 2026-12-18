@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeOcrMirrorBaseUrl } from "./privacy-ocr-manifest.js";
 
 export const DEFAULT_CONTEXT_WORKING_TOKENS = 192_000;
 const tokenTarget = z.number().int().min(8_192).max(8_000_000);
@@ -41,7 +42,15 @@ export const privacyPolicySchema = z
     secrets: z.boolean().optional(),
     emails: z.boolean().optional(),
     phones: z.boolean().optional(),
-    media: z.enum(["allow", "block", "guide"]).optional(),
+    media: z.enum(["allow", "redact", "block", "guide"]).optional(),
+    redactUnreadAction: z.enum(["block", "guide", "allow"]).optional(),
+    ocrEngine: z.enum(["auto", "system", "ppocr"]).optional(),
+    ocrMirrorUrl: z
+      .string()
+      .trim()
+      .max(512)
+      .refine((v) => !v || Boolean(normalizeOcrMirrorBaseUrl(v)), "Unsupported OCR mirror URL")
+      .optional(),
     words: values.optional(),
     wordsWhole: z.boolean().optional(),
     wordsAnyCase: z.boolean().optional(),
@@ -88,10 +97,14 @@ export const DEFAULT_PROVIDER_EXECUTION_POLICY = {
     allow: [],
     rules: [],
   },
-} satisfies { context: Required<ContextPolicy>; privacy: Required<PrivacyPolicy> };
+} satisfies {
+  context: Required<ContextPolicy>;
+  privacy: Omit<Required<PrivacyPolicy>, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl">;
+};
 export type EffectiveProviderExecutionPolicy = {
   context: Required<ContextPolicy>;
-  privacy: Required<PrivacyPolicy>;
+  privacy: Omit<Required<PrivacyPolicy>, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl"> &
+    Pick<PrivacyPolicy, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl">;
 };
 
 /** 全局默认策略；模型容量、输出预算和账号状态继续由原 owner 提供。 */
@@ -99,9 +112,17 @@ export function resolveProviderExecutionPolicy(
   raw?: ProviderExecutionPolicy | null,
 ): EffectiveProviderExecutionPolicy {
   const policy = providerExecutionPolicySchema.parse(raw ?? {});
+  const mergedPrivacy: EffectiveProviderExecutionPolicy["privacy"] = {
+    ...DEFAULT_PROVIDER_EXECUTION_POLICY.privacy,
+    ...policy.privacy,
+  };
+  // 仅在显式配置时保留可选 OCR 字段，确保默认策略作用域哈希与既有加密会话完全兼容。
+  if (mergedPrivacy.redactUnreadAction === undefined) delete mergedPrivacy.redactUnreadAction;
+  if (mergedPrivacy.ocrEngine === undefined) delete mergedPrivacy.ocrEngine;
+  if (!mergedPrivacy.ocrMirrorUrl) delete mergedPrivacy.ocrMirrorUrl;
   return {
     context: { ...DEFAULT_PROVIDER_EXECUTION_POLICY.context, ...policy.context },
-    privacy: { ...DEFAULT_PROVIDER_EXECUTION_POLICY.privacy, ...policy.privacy },
+    privacy: mergedPrivacy,
   };
 }
 
@@ -131,6 +152,9 @@ export const executionPolicyObservationSchema = z
     inputBytes: z.number().int().nonnegative(),
     sentBytes: z.number().int().nonnegative(),
     portableReasoningBlocks: z.number().int().nonnegative().optional(),
+    redactedImages: z.number().int().nonnegative().optional(),
+    unreadImages: z.number().int().nonnegative().optional(),
+    ocrEngine: z.string().max(64).optional(),
   })
   .strict();
 export type ExecutionPolicyObservation = z.infer<typeof executionPolicyObservationSchema>;
