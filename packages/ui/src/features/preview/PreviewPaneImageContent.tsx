@@ -1,5 +1,9 @@
 import type { CSSProperties, SyntheticEvent } from "react";
 import { useCallback, useMemo, useState } from "react";
+import {
+  VisualArtifactWorkbench,
+  type ArtifactCodeCommentSubmit,
+} from "./VisualArtifactWorkbench.js";
 
 interface ImagePreviewContentProps {
   title: string;
@@ -88,12 +92,28 @@ export function ImagePreviewContent({
   );
 }
 
-export function SvgPreviewContent({ title, svgContent }: { title: string; svgContent: string }) {
+export function SvgPreviewContent({
+  title,
+  svgContent,
+  source,
+  sourcePath,
+  language,
+  onSubmitCodeComment,
+}: {
+  title?: string;
+  svgContent?: string;
+  source?: { title: string; path?: string; language?: string; content?: string };
+  sourcePath?: string;
+  language?: string;
+  onSubmitCodeComment?: (params: ArtifactCodeCommentSubmit) => void;
+}) {
   return (
-    <ImagePreviewContent
-      fitToContainer
-      title={title}
-      imageSource={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgContent)}`}
+    <VisualArtifactWorkbench
+      title={title ?? source?.title ?? "Artifact"}
+      content={svgContent ?? source?.content ?? ""}
+      sourcePath={sourcePath ?? source?.path}
+      language={language ?? source?.language}
+      onSubmitCodeComment={onSubmitCodeComment}
     />
   );
 }

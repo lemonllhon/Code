@@ -31,6 +31,7 @@ import type { FileBinaryPreview, FileMediaPreview, FileTextSlice } from "@lcode/
 import { TID_PREVIEW_PANE } from "@lcode/shared";
 import { useWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { usePptxFileWatch } from "@/features/preview/hooks/usePptxFileWatch.js";
+import { isVisualArtifactPath, isVisualArtifactSource } from "./model/artifactWorkbenchState.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import {
   usePdfViewerLabels,
@@ -122,7 +123,7 @@ function isMarkdownSource(source: CodeViewerSource): boolean {
 }
 
 function isSvgSource(source: CodeViewerSource): boolean {
-  return source.type === "text" && source.path?.toLowerCase().endsWith(".svg") === true;
+  return source.type === "text" && isVisualArtifactSource(source.path, source.language);
 }
 
 function isMarkdownFilePath(path?: string): boolean {
@@ -218,9 +219,7 @@ function readPreviewPaneScrollMetrics(
   };
 }
 
-function isSvgFilePath(path?: string): boolean {
-  return path?.toLowerCase().endsWith(".svg") ?? false;
-}
+const isSvgFilePath = isVisualArtifactPath;
 
 function getFileImageMediaType(path?: string): string | null {
   const mediaType = inferImageMediaType(path);

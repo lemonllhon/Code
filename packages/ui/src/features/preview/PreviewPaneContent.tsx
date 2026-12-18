@@ -33,6 +33,7 @@ import type {
 } from "@/features/preview/model/codeViewer.js";
 import { createPreviewDiffFiles } from "@/features/preview/model/previewDiffFileIdentity.js";
 import { resolveCodeReviewContentProjection } from "./previewPaneCodeReview.js";
+import { isVisualArtifactPath, isVisualArtifactSource } from "./model/artifactWorkbenchState.js";
 
 interface PreviewPaneContentProps {
   source: CodeViewerSource;
@@ -85,16 +86,8 @@ interface PreviewPaneContentProps {
   scrollContainerRef?: Ref<HTMLDivElement>;
 }
 
-function isSvgPath(path?: string): boolean {
-  return path?.toLowerCase().endsWith(".svg") ?? false;
-}
-
-function getPreviewPaneErrorTextClass(
-  error: string | null,
-  fileMissingMessage: string,
-): "text-destructive" | "text-foreground-subtlest" {
-  return error === fileMissingMessage ? "text-foreground-subtlest" : "text-destructive";
-}
+const getPreviewPaneErrorTextClass = (error: string | null, fileMissingMessage: string) =>
+  error === fileMissingMessage ? "text-foreground-subtlest" : "text-destructive";
 
 export function PreviewPaneContent({
   source,
@@ -193,7 +186,7 @@ export function PreviewPaneContent({
 
   if (source.type === "text") {
     const isMarkdownSource = source.language === "markdown";
-    const isSvgSource = isSvgPath(source.path);
+    const isSvgSource = isVisualArtifactSource(source.path, source.language);
     if (isMarkdownSource && markdownViewMode === "preview") {
       return (
         <MarkdownPreviewContent
@@ -213,9 +206,8 @@ export function PreviewPaneContent({
       );
     }
 
-    if (isSvgSource && svgViewMode === "preview") {
-      return <SvgPreviewContent title={source.title} svgContent={source.content} />;
-    }
+    if (isSvgSource && svgViewMode === "preview")
+      return <SvgPreviewContent source={source} onSubmitCodeComment={onSubmitCodeComment} />;
 
     return (
       <CodeContent
@@ -416,9 +408,14 @@ export function PreviewPaneContent({
       />
     );
   }
-  if (canRenderRichPreview && isSvgPath(source.path) && svgViewMode === "preview") {
-    return <SvgPreviewContent title={source.title} svgContent={filePreview.content} />;
-  }
+  if (canRenderRichPreview && isVisualArtifactPath(source.path) && svgViewMode === "preview")
+    return (
+      <SvgPreviewContent
+        source={source}
+        svgContent={filePreview.content}
+        onSubmitCodeComment={onSubmitCodeComment}
+      />
+    );
   return (
     <PreviewPaneTruncatedShell
       filePreview={filePreview}
