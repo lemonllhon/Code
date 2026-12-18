@@ -13,11 +13,28 @@ export interface CanonicalUriKeyOptions {
 const volumeCaseCache = new Map<string, boolean>();
 const volumeCaseInflight = new Map<string, Promise<boolean>>();
 
-/** 归一化 macOS 已知根符号链接前缀（`/var`、`/tmp`、`/etc` → `/private/...`）及 NFC，用于无 IO 同步路径比对。 */
+/**
+ * 根因：此前在判断平台前无条件执行 `filePath.normalize("NFC")`，导致 Windows NTFS 与 Linux 上
+ * NFC（`café.ts`）和 NFD（`cafe\u0301.ts`）两份不同文件 ID 的独立文档被误合并为同一文件。
+ * 修复依据：非 macOS 平台保留原始码元序列不做 NFC 折叠；仅 macOS 规整 `/var`、`/tmp`、`/etc` 前缀与 APFS/HFS+ 归一化别名。
+ */
 export function normalizeDarwinAliasPath(filePath: string): string {
-  const normalized = filePath.normalize("NFC");
-  if (process.platform !== "darwin") return normalized;
-  return normalized.replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+  if (process.platform !== "darwin") return filePath;
+  return filePath.normalize("NFC").replace(/^\/(var|tmp|etc)(?=\/|$)/u, "/private/$1");
+}
+
+/** 异步获取目标文件系统真实文件身份键（`(dev, ino)`），用于区分同形不同文件并归并合法路径别名。 */
+export async function probeFileIdentityKey(
+  filePath: string,
+  statFn: (target: string) => Promise<{ dev: bigint; ino: bigint }> = (target) =>
+    stat(target, { bigint: true }),
+): Promise<string | undefined> {
+  try {
+    const info = await statFn(resolve(filePath));
+    return info.ino !== 0n ? `id:${info.dev}:${info.ino}` : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function swapFirstAsciiCase(name: string): string | undefined {
@@ -81,7 +98,6 @@ export async function probeVolumeCaseSensitive(
 }
 
 export function getCachedVolumeCaseSensitive(filePath?: string): boolean {
-  if (process.platform === "win32") return false;
   if (filePath) {
     let cur = resolve(filePath);
     for (let i = 0; i < 6; i++) {
@@ -92,7 +108,7 @@ export function getCachedVolumeCaseSensitive(filePath?: string): boolean {
       cur = parent;
     }
   }
-  return true;
+  return process.platform !== "win32";
 }
 
 /**
@@ -165,6 +181,8 @@ export function createCanonicalUriKeyResolver(options?: CanonicalUriKeyOptions) 
         // 文件尚未落盘或为虚拟路径时保留 resolve 路径继续归并。
         void realpathErr;
       }
+      const identityKey = await probeFileIdentityKey(canonical, statFn);
+      if (identityKey) return identityKey;
       const normalized = normalizeDarwinAliasPath(canonical);
       return (await isCaseSensitive()) ? normalized : normalized.toLowerCase();
     })();

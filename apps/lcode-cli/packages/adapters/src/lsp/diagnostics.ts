@@ -126,12 +126,30 @@ interface ParsedDiagnosticEntry {
   msgTruncated: boolean;
 }
 
+function diagnosticCoversPosition(
+  span: Diagnostic["range"],
+  position: { line: number; character: number },
+): boolean {
+  const startLine = span.start.line - 1;
+  const startChar = span.start.character - 1;
+  const endLine = span.end.line - 1;
+  const endChar = span.end.character - 1;
+  return (
+    (position.line > startLine ||
+      (position.line === startLine && position.character >= startChar)) &&
+    (position.line < endLine || (position.line === endLine && position.character <= endChar))
+  );
+}
+
 export class Report {
   private readonly entries: ParsedDiagnosticEntry[] = [];
   private readonly reasons = new Set<Reason>();
   private bytes = METADATA_RESERVE;
 
-  constructor(private readonly offset = 0) {}
+  constructor(
+    private readonly offset = 0,
+    private readonly matchPosition?: { line: number; character: number },
+  ) {}
 
   private formatText(
     value: unknown,
@@ -187,7 +205,14 @@ export class Report {
    * 修复依据：先将全部规范化后的诊断按稳定全序排序，再执行 `offset`、`MAX_DIAGNOSTICS` 与字节上限切片。
    */
   finish(version: number): LspResult {
-    const sorted = [...this.entries].sort((a, b) => compareDiagnostics(a.item, b.item));
+    // 根因：codeActions 此前复用常规诊断首页（50 条上限），当目标错误排在第 51 条及以后时上下文丢失。
+    // 修复依据：传入 matchPosition 时先按光标覆盖范围过滤再执行排序与 50 条切片，不扩大常规诊断单页输出。
+    const scoped = this.matchPosition
+      ? this.entries.filter((entry) =>
+          diagnosticCoversPosition(entry.item.range, this.matchPosition!),
+        )
+      : this.entries;
+    const sorted = [...scoped].sort((a, b) => compareDiagnostics(a.item, b.item));
     const start = Math.min(this.offset, sorted.length);
     const diagnostics: Diagnostic[] = [];
     for (let i = start; i < sorted.length; i++) {
@@ -226,9 +251,10 @@ export async function queryDiagnostics(
   version: number,
   signal: AbortSignal,
   offset = 0,
+  matchPosition?: { line: number; character: number },
 ): Promise<LspResult> {
   signal.throwIfAborted();
-  const report = new Report(offset);
+  const report = new Report(offset, matchPosition);
   const { diagnosticProvider: provider, executeCommandProvider: commands } = caps;
   if (isRecord(provider) || provider === true) {
     const identifier = isRecord(provider) ? provider.identifier : undefined;

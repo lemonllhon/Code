@@ -1,4 +1,4 @@
-import { extname, isAbsolute, relative, resolve as resolvePath } from "node:path";
+export { contentPatternMatchesFile, contentPatternsMatchFile } from "./tailwind-glob.mjs";
 
 const propertiesByPrefix = {
   bg: "background-color",
@@ -150,62 +150,91 @@ export function customRule(candidate, tokens) {
   const screen = parts.map((part) => tokens.get("--breakpoint-" + part)).find(Boolean);
   if (!item && !screen) return;
 
-  const wrapScreen = (css, scr) =>
-    scr && !scr.ambiguous ? `@media (min-width: ${scr.value}) { ${css} }` : css;
+  // 根因：此前工具类无歧义而断点有歧义时，`wrapScreen` 直接丢弃断点条件并只返回首个配置位置。
+  // 修复依据：只要工具类或断点任一方跨多应用存在歧义，即按应用来源成对组合样式值与对应媒体条件并保留全部来源位置。
+  if (!item?.ambiguous && !screen?.ambiguous) {
+    const css = item ? formatTokenCss(prefix, Boolean(match), negative, item.value) : rawName;
+    return {
+      css: screen ? `@media (min-width: ${screen.value}) { ${css} }` : css,
+      location: (item || screen).location,
+    };
+  }
 
-  if (item?.ambiguous) {
-    const lines = item.candidates.map((entry) => {
-      const css = wrapScreen(formatTokenCss(prefix, Boolean(match), negative, entry.value), screen);
-      return `- ${css} (${entry.source})`;
-    });
-    return {
-      ambiguous: true,
-      css: `Ambiguous Tailwind token across multiple workspace configs:\n${lines.join("\n")}`,
-      locations: item.candidates.map((entry) => entry.location),
-      location: item.candidates[0]?.location,
-    };
+  const toEntries = (token) =>
+    token
+      ? (token.entries ??
+        token.candidates ?? [{ value: token.value, location: token.location, source: "" }])
+      : [];
+  const itemEntries = toEntries(item);
+  const screenEntries = toEntries(screen);
+  const rows = [];
+
+  if (item && screen) {
+    const itemBySource = new Map(itemEntries.map((e) => [e.source, e]));
+    const screenBySource = new Map(screenEntries.map((e) => [e.source, e]));
+    const sources = new Set([...itemBySource.keys(), ...screenBySource.keys()]);
+    for (const source of sources) {
+      const it =
+        itemBySource.get(source) ??
+        (itemEntries.length === 1 && !itemEntries[0].source ? itemEntries[0] : undefined);
+      const sc =
+        screenBySource.get(source) ??
+        (screenEntries.length === 1 && !screenEntries[0].source ? screenEntries[0] : undefined);
+      if (!it || !sc) continue;
+      const baseCss = formatTokenCss(prefix, Boolean(match), negative, it.value);
+      rows.push({
+        css: `@media (min-width: ${sc.value}) { ${baseCss} }`,
+        source: source || it.source || sc.source,
+        locations: [it.location, sc.location],
+      });
+    }
+  } else if (item) {
+    for (const it of itemEntries) {
+      rows.push({
+        css: formatTokenCss(prefix, Boolean(match), negative, it.value),
+        source: it.source,
+        locations: [it.location],
+      });
+    }
+  } else {
+    for (const sc of screenEntries) {
+      rows.push({
+        css: `@media (min-width: ${sc.value}) { ${rawName} }`,
+        source: sc.source,
+        locations: [sc.location],
+      });
+    }
   }
-  if (!item && screen?.ambiguous) {
-    const lines = screen.candidates.map(
-      (entry) => `- @media (min-width: ${entry.value}) { ${rawName} } (${entry.source})`,
-    );
-    return {
-      ambiguous: true,
-      css: `Ambiguous Tailwind breakpoint across multiple workspace configs:\n${lines.join("\n")}`,
-      locations: screen.candidates.map((entry) => entry.location),
-      location: screen.candidates[0]?.location,
-    };
+  if (!rows.length) return;
+
+  rows.sort(
+    (a, b) =>
+      (a.css < b.css ? -1 : a.css > b.css ? 1 : 0) ||
+      (a.source < b.source ? -1 : a.source > b.source ? 1 : 0),
+  );
+  const locations = [];
+  const seenLoc = new Set();
+  for (const row of rows) {
+    for (const loc of row.locations) {
+      if (!loc) continue;
+      const key = `${loc.uri}\0${loc.range?.start?.line ?? 0}\0${loc.range?.start?.character ?? 0}`;
+      if (!seenLoc.has(key)) {
+        seenLoc.add(key);
+        locations.push(loc);
+      }
+    }
   }
-  const css = item ? formatTokenCss(prefix, Boolean(match), negative, item.value) : rawName;
+  if (rows.length === 1) {
+    return { css: rows[0].css, locations, location: locations[0] };
+  }
+  const kind = item ? "token" : "breakpoint";
+  const lines = rows.map((row) => `- ${row.css} (${row.source})`);
   return {
-    css: wrapScreen(css, screen),
-    location: (item || screen).location,
+    ambiguous: true,
+    css: `Ambiguous Tailwind ${kind} across multiple workspace configs:\n${lines.join("\n")}`,
+    locations,
+    location: locations[0],
   };
-}
-
-export function contentPatternMatchesFile(configDir, rawPattern, docPath) {
-  const pattern = rawPattern.trim().replaceAll("\\", "/");
-  if (!pattern || pattern.startsWith("!")) return false;
-  const globMatch = /[*?{[]/.exec(pattern);
-  const globIdx = globMatch ? globMatch.index : -1;
-  let staticPrefix = globIdx < 0 ? pattern : pattern.slice(0, globIdx);
-  if (globIdx >= 0 && !staticPrefix.endsWith("/")) {
-    const lastSlash = staticPrefix.lastIndexOf("/");
-    staticPrefix = lastSlash >= 0 ? staticPrefix.slice(0, lastSlash + 1) : "";
-  }
-  const baseDir = resolvePath(configDir, staticPrefix || ".");
-  const rel = relative(baseDir, docPath).replaceAll("\\", "/");
-  if (isAbsolute(rel) || rel === ".." || rel.startsWith("../")) return false;
-  if (globIdx < 0) return rel === "";
-  const docExt = extname(docPath).slice(1).toLowerCase();
-  const braceExt = /\.\{([a-z0-9,]+)\}$/iu.exec(pattern);
-  if (braceExt) {
-    const exts = braceExt[1].split(",").map((s) => s.trim().toLowerCase());
-    return exts.includes(docExt);
-  }
-  const singleExt = /\.([a-z0-9]+)$/iu.exec(pattern);
-  if (singleExt) return singleExt[1].toLowerCase() === docExt;
-  return true;
 }
 
 export function packageDependsOn(pkgText, targetPkgName) {
@@ -237,7 +266,7 @@ export function mergeLinkedMonorepoThemes(linked) {
         list = [];
         byKey.set(k, list);
       }
-      const dedupeKey = `${token.value}\0${token.location.uri}\0${token.location.range.start.line}`;
+      const dedupeKey = `${token.value}\0${token.location.uri}\0${token.location.range.start.line}\0${item.sourcePath}`;
       if (!list.some((e) => e.dedupeKey === dedupeKey)) {
         list.push({
           dedupeKey,
@@ -255,14 +284,12 @@ export function mergeLinkedMonorepoThemes(linked) {
         (a.value < b.value ? -1 : a.value > b.value ? 1 : 0) ||
         (a.source < b.source ? -1 : a.source > b.source ? 1 : 0),
     );
+    const mapped = entries.map(({ value, location, source }) => ({ value, location, source }));
     const distinctValues = new Set(entries.map((e) => e.value));
     if (distinctValues.size === 1) {
-      merged.set(k, { value: entries[0].value, location: entries[0].location });
+      merged.set(k, { value: entries[0].value, location: entries[0].location, entries: mapped });
     } else {
-      merged.set(k, {
-        ambiguous: true,
-        candidates: entries.map(({ value, location, source }) => ({ value, location, source })),
-      });
+      merged.set(k, { ambiguous: true, candidates: mapped, entries: mapped });
     }
   }
   return merged;

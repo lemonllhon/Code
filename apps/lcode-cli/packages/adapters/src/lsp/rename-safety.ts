@@ -3,6 +3,7 @@ import type * as Ts from "typescript";
 import { LspError } from "./documents.js";
 import { hardKeywordsForExt, TS_DECLARATION_CONFLICT_CODES } from "./rename-keywords.js";
 import { verifyPythonRename } from "./rename-python.js";
+import type { ExtraPythonSource } from "./rename-python-calls.js";
 import {
   assertValidObjectPropertyName,
   requiresWorkspaceCompleteness,
@@ -366,8 +367,13 @@ export function assertSafeRename(params: {
   newName: string;
   files: readonly RenamedFileSnapshot[];
   typescriptPath?: string;
+  extraPython?: {
+    files: readonly ExtraPythonSource[];
+    complete: boolean;
+    incompleteReason?: string;
+  };
 }): void {
-  const { workspaceRoot, anchorFilePath, newName, files, typescriptPath } = params;
+  const { workspaceRoot, anchorFilePath, newName, files, typescriptPath, extraPython } = params;
   for (const candidatePath of [anchorFilePath, ...files.map((f) => f.filePath)]) {
     const keywords = hardKeywordsForExt(extname(candidatePath).toLowerCase());
     if (keywords?.has(newName)) {
@@ -375,7 +381,7 @@ export function assertSafeRename(params: {
     }
   }
   if (files.some((file) => /\.pyi?$/iu.test(file.filePath))) {
-    verifyPythonRename(newName, files, rejectUnsafeRename);
+    verifyPythonRename(workspaceRoot, newName, files, rejectUnsafeRename, extraPython);
   }
   if (files.some((file) => isScriptPath(file.filePath))) {
     const runtime = loadTypeScriptRuntime(typescriptPath);

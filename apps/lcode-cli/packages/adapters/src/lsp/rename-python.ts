@@ -1,4 +1,8 @@
 import { canonPyName } from "./rename-python-expr.js";
+import {
+  verifyPythonParameterCallCollisions,
+  type ExtraPythonSource,
+} from "./rename-python-calls.js";
 import { mapAfterOffsetToBefore, type RenamedFileSnapshot } from "./rename-ts-host.js";
 import {
   buildPythonScopeTree,
@@ -19,7 +23,7 @@ function isPrivateMangledRaw(raw: string): boolean {
   return norm.startsWith("__") && !norm.endsWith("__");
 }
 
-function analyzePython(source: string): ResolvedPyUnit {
+export function analyzePython(source: string): ResolvedPyUnit {
   const tree = buildPythonScopeTree(source);
   const { moduleScope, scopes, idents } = tree;
   const syntaxErrors = [...tree.syntaxErrors];
@@ -131,9 +135,15 @@ function hasEnclosingWildcardImport(scope: PyScope): boolean {
  * 修复依据：结合 Python 3 词法/表达式/符号表规则（LEGB、NFKC、mangling、class-body definition order、`global`/`nonlocal`/`__class__`）与 fail-closed 降级完成验证。
  */
 export function verifyPythonRename(
+  workspaceRoot: string,
   newName: string,
   files: readonly RenamedFileSnapshot[],
   reject: (reason: string) => never,
+  extraPython?: {
+    files: readonly ExtraPythonSource[];
+    complete: boolean;
+    incompleteReason?: string;
+  },
 ): void {
   const canonNew = newName.normalize("NFKC");
   const occurrences: Array<{ symBefore: PySymbol; symAfter: PySymbol }> = [];
@@ -236,35 +246,6 @@ export function verifyPythonRename(
       }
     }
 
-    // 检查函数形参改名是否与同一函数调用处既有未编辑的 **kw 关键字参数碰撞（如 f(1, value=2)）。
-    for (const fn of before.funcs) {
-      const hasRenamedParam = file.spans.some((sp) =>
-        [...fn.paramStarts].some((ps) => ps >= sp.beforeStart && ps < sp.beforeEnd),
-      );
-      if (!hasRenamedParam) continue;
-      const fnCanon = canonPyName(fn.nameTok.text, fn.nameScope.enclosingClassName);
-      const fnSym = before.resolve(fn.nameScope, fnCanon, fn.nameTok.start);
-      for (const call of before.calls) {
-        if (!call.calleeTok) continue;
-        const calleeCanon = canonPyName(call.calleeTok.text, call.scope.enclosingClassName);
-        const matchesFn = call.calleeIsAttr
-          ? fn.nameScope.kind === "class" && calleeCanon === fnCanon
-          : before.resolve(call.scope, calleeCanon, call.calleeTok.start) === fnSym;
-        if (!matchesFn) continue;
-        const targetKw = canonPyName(newName, call.scope.enclosingClassName);
-        const collides = call.kwargs.some(
-          (kw) =>
-            kw.canonName === targetKw &&
-            !file.spans.some((sp) => kw.tok.start >= sp.beforeStart && kw.tok.end <= sp.beforeEnd),
-        );
-        if (collides) {
-          reject(
-            `Rename to "${newName}" conflicts with existing keyword argument "${newName}" in call to "${fn.nameTok.text}".`,
-          );
-        }
-      }
-    }
-
     units.push({ before, after, file, renamedClassScopes, renamedAttrSpans });
   }
 
@@ -351,4 +332,19 @@ export function verifyPythonRename(
       }
     }
   }
+
+  verifyPythonParameterCallCollisions({
+    workspaceRoot,
+    newName,
+    editedUnits: units.map((u) => ({
+      filePath: u.file.filePath,
+      spans: u.file.spans,
+      before: u.before,
+    })),
+    extraPythonFiles: extraPython?.files,
+    extraPythonComplete: extraPython?.complete,
+    extraPythonIncompleteReason: extraPython?.incompleteReason,
+    analyze: analyzePython,
+    reject,
+  });
 }

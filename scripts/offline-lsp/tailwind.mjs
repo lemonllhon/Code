@@ -1,5 +1,5 @@
 import {
-  contentPatternMatchesFile,
+  contentPatternsMatchFile,
   mergeLinkedMonorepoThemes,
   packageDependsOn,
 } from "./tailwind-rules.mjs";
@@ -195,7 +195,7 @@ async function monorepoFallbackTheme(doc, ctx, dir, docPath, currentPkgDir, curr
       const coversDoc =
         hit.kind !== "config" ||
         hit.contentPatterns.length === 0 ||
-        hit.contentPatterns.some((p) => contentPatternMatchesFile(folder, p, docPath));
+        contentPatternsMatchFile(folder, hit.contentPatterns, docPath);
       if (coversDoc) return hit.theme;
     }
     if (!relative(folder, ctx.workspaceRoot)) break;
@@ -217,14 +217,16 @@ async function monorepoFallbackTheme(doc, ctx, dir, docPath, currentPkgDir, curr
     if (!relative(candidateDir, currentPkgDir)) continue;
     const hit = await probeFolderTheme(doc, ctx, dir, candidateDir);
     if (!hit.theme) continue;
-    const contentMatches = hit.contentPatterns.some((p) =>
-      contentPatternMatchesFile(candidateDir, p, docPath),
-    );
-    const pkg = currentPkgName
-      ? await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")))
-      : null;
+    const hasExplicitContent = hit.kind === "config" && hit.contentPatterns.length > 0;
+    const contentMatches = hasExplicitContent
+      ? contentPatternsMatchFile(candidateDir, hit.contentPatterns, docPath)
+      : false;
+    const pkg =
+      !hasExplicitContent && currentPkgName
+        ? await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")))
+        : null;
     const depMatches = Boolean(pkg && packageDependsOn(pkg.text, currentPkgName));
-    if (!contentMatches && !depMatches) continue;
+    if (hasExplicitContent ? !contentMatches : !depMatches) continue;
     linked.push({ theme: hit.theme, sourcePath: hit.sourcePath });
   }
   if (!linked.length) return null;

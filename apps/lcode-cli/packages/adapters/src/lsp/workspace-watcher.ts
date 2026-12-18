@@ -192,8 +192,13 @@ export class SlotFileChangeTracker {
     normPath: string,
     confirm: (watchEventSeq?: number) => void,
   ): void {
-    if (process.platform === "win32" && eventType === "change") {
-      this.changeVerifier.verify(absPath, normPath, () => this.watcher === watcher, confirm);
+    const hasEcho = this.selfNotified.hasPending(absPath);
+    const checkAtime = process.platform === "win32" && eventType === "change";
+    if (hasEcho || checkAtime) {
+      this.changeVerifier.verify(absPath, normPath, () => this.watcher === watcher, confirm, {
+        checkAtime,
+        verifyEcho: hasEcho ? () => this.selfNotified.verifyAndConsume(absPath) : undefined,
+      });
       return;
     }
     confirm();
@@ -212,8 +217,7 @@ export class SlotFileChangeTracker {
     }
     const absPath = join(connectionRoot, filename);
     const normPath = normalizeWatchPath(absPath);
-    // 根因：LCode 原子写盘先写 `<file>.tmp.<pid>.<hex>` 再 rename 覆盖，大仓目录快照截断时其消失会被当成未知目录删除触发整槽重启。
-    // 修复依据：排除非已知目录的 LCode 原子临时文件，避免每次 Edit/Write 误杀热语言服务与 gopls。
+    // 排除非已知目录的 LCode 原子写盘临时文件，避免大仓目录快照截断时触发误重启。
     if (isLcodeAtomicTempPath(filename) && !this.knownDirs?.has(normPath)) return;
     if (this.server.watchIgnoredPaths?.length) {
       const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
@@ -227,18 +231,16 @@ export class SlotFileChangeTracker {
     const resourceChange = this.isResourceChange(filename, eventType);
     if (!packageChange && !resourceChange && isIgnoredWatchPath(filename, this.watchIgnoredDirs))
       return;
+    const wasActive = this.isActive();
     if (packageChange || resourceChange || isManifestPath(filename)) {
-      if (this.selfNotified.consume(absPath)) return;
       const dep =
         packageChange || !isManifestPath(filename) || this.server.projectRootMode === "clangd";
-      const wasActive = this.isActive();
       this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) =>
         this.onInvalidate(dep && wasActive ? "dependency_watch" : "explicit", seq),
       );
       return;
     }
     if (!this.watchedExtensions.has(extname(filename).toLowerCase())) {
-      // 目录重命名/删除/迁入事件不带源码后缀：命中已知目录立即失效，其余挂入延迟目录核验。
       if (eventType === "rename") {
         if (this.knownDirs?.has(normPath)) this.onInvalidate();
         else this.queueDirCheck(absPath);
@@ -246,22 +248,12 @@ export class SlotFileChangeTracker {
       return;
     }
     if (this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath)) {
-      if (this.selfNotified.consume(absPath)) return;
-      const wasActive = this.isActive();
       this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
         this.trackAncestorDirs(connectionRoot, absPath);
         this.onInvalidate(wasActive ? "dependency_watch" : "explicit", seq);
       });
       return;
     }
-    // 跳过刚由本会话 Edit/Write 通过 notifyFilesChanged 登记过的自身回声，防止空闲与紧随查询交界处的异步 stat 误触发失效。
-    if (this.selfNotified.consume(absPath)) {
-      this.trackAncestorDirs(connectionRoot, absPath);
-      return;
-    }
-    // 空闲期到达的普通源码变更会在紧随查询的 prepareSlotRun.settleWatchVerifications() 阶段落定并入 pendingChanges，
-    // 随后由 flushWatchedChanges 热同步给复用连接，避免误触发整槽重启。
-    const wasActive = this.isActive();
     this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
       this.trackAncestorDirs(connectionRoot, absPath);
       if (wasActive) this.onInvalidate("dependency_watch", seq);
@@ -359,6 +351,7 @@ export class SlotFileChangeTracker {
     signal: AbortSignal,
     activeTargetUri?: string,
   ): Promise<"ok" | "restart"> {
+    await this.selfNotified.settleMarks(signal);
     await this.changeVerifier.settle(signal);
     return flushPendingWatchUpdates(
       {

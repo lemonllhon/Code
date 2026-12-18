@@ -14,6 +14,7 @@ import { isGoDependencyContentPath, isGoEmbedResourcePath } from "./workspace-wa
 import {
   isAtimeOnlyWatchChange,
   isLcodeAtomicTempPath,
+  SelfNotifyEchoFilter,
   WATCH_ATIME_SKEW_MS,
   WinWatchChangeVerifier,
   type WatchedChangeMeta,
@@ -1283,4 +1284,95 @@ test("SlotFileChangeTracker ignores LCode atomic temp files even when knownDirs 
     assert.equal(tracker["pendingDirChecks"].size, 0);
     assert.equal(invalidations, 0);
   }
+});
+
+test("Audit-6.6.32 #04: SelfNotifyEchoFilter suppresses same-version echoes and delivers rapid external same-length edits", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-audit32-04-echo-"));
+  const file = join(root, "Card.vue");
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await writeFile(file, '<template><div class="tag-b" /></template>\n');
+
+  const filter = new SelfNotifyEchoFilter();
+  filter.mark(file);
+  await filter.settleMarks();
+
+  // 同一版本回声被抑制
+  const sameVersion = await filter.verifyAndConsume(file);
+  assert.equal(sameVersion.status, "suppressed");
+
+  // 紧随其后的外部同长度改写（tag-b -> tag-c）即使处于 300ms 窗口内也不得被吞掉
+  await writeFile(file, '<template><div class="tag-c" /></template>\n');
+  const changed = await filter.verifyAndConsume(file);
+  assert.equal(changed.status, "changed");
+  assert.equal(filter.hasPending(file), false);
+
+  // 真实 CSS 语言服务 + 递归监视器验收（不靠固定延时替代事件等待）
+  const cssServer = (await bundledServers(process.env)).find((s) => s.id === "css");
+  if (!cssServer || !supportsRecursiveWatch()) return;
+  const cssRoot = await mkdtemp(join(tmpdir(), "lcode-audit32-04-css-"));
+  const stylesPath = join(cssRoot, "styles.css");
+  const cardPath = join(cssRoot, "Card.vue");
+  await Promise.all([
+    writeFile(stylesPath, ".tag-b { color: red; }\n.tag-c { color: blue; }\n"),
+    writeFile(
+      cardPath,
+      '<template><div class="tag-a" /></template>\n<style src="./styles.css" />\n',
+    ),
+  ]);
+  const manager = createLspManager([cssServer]);
+  t.after(async () => {
+    await manager.close();
+    await rm(cssRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  const findTag = (line: number) =>
+    manager.query({
+      workspaceRoot: cssRoot,
+      filePath: "styles.css",
+      operation: "findReferences",
+      position: { line, character: 2 },
+    });
+
+  // 预热 CSS 服务并挂载工作区监视器
+  await findTag(0);
+
+  // 首次保存并通知 LCode -> 能找到 tag-b
+  await writeFile(
+    cardPath,
+    '<template><div class="tag-b" /></template>\n<style src="./styles.css" />\n',
+  );
+  manager.notifyFilesChanged?.([cardPath], cssRoot);
+  const refsB = await findTag(0);
+  assert.ok(
+    refsB.locations?.some((loc) => loc.file_path === "Card.vue"),
+    JSON.stringify(refsB),
+  );
+
+  // 外部立即再次保存（处于 300ms 自通知窗口内，不调用 notifyFilesChanged）并等待真实监视事件落定
+  const { watch } = await import("node:fs");
+  const eventSeen = Promise.withResolvers<void>();
+  const probeWatcher = watch(cssRoot, { recursive: true }, (_ev, name) => {
+    if (name && name.toLowerCase().includes("card.vue")) eventSeen.resolve();
+  });
+  t.after(() => probeWatcher.close());
+  await writeFile(
+    cardPath,
+    '<template><div class="tag-c" /></template>\n<style src="./styles.css" />\n',
+  );
+  await Promise.race([eventSeen.promise, delay(2000)]);
+
+  let refsC = await findTag(1);
+  // 若操作系统把独立 probeWatcher 回调排在槽位 watcher 之前，短暂让出事件循环直至槽位 watcher 投递。
+  for (
+    let attempt = 0;
+    attempt < 20 && !refsC.locations?.some((loc) => loc.file_path === "Card.vue");
+    attempt++
+  ) {
+    await delay(25);
+    refsC = await findTag(1);
+  }
+  assert.ok(
+    refsC.locations?.some((loc) => loc.file_path === "Card.vue"),
+    `expected Card.vue in tag-c references after external save: ${JSON.stringify(refsC)}`,
+  );
 });

@@ -63,6 +63,7 @@ export function normalizeWorkspaceEditChanges(
 export function applyTextEdits(
   text: string,
   edits: unknown[],
+  skipBeforeStarts?: ReadonlySet<number>,
 ): { before: string; after: string; spans: RenamedSpan[] } {
   const lines = text.split(/\r\n|\n/);
   const rawStarts = [0];
@@ -123,13 +124,14 @@ export function applyTextEdits(
     ) {
       return unsupportedEditPreview();
     }
+    prevBeforeStart = beforeStart;
+    if (skipBeforeStarts?.has(beforeStart)) continue;
     const unchanged = before.slice(cursor, beforeStart);
     parts.push(unchanged, replacement);
     afterLen += unchanged.length;
     const afterStart = afterLen;
     afterLen += replacement.length;
     spans.push({ beforeStart, beforeEnd, afterStart, afterEnd: afterLen });
-    prevBeforeStart = beforeStart;
     cursor = beforeEnd;
   }
   parts.push(before.slice(cursor));

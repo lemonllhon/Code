@@ -10,7 +10,7 @@
                  └─ 需重建的依赖 → 原槽位失效 → 丢弃旧结果、冷启动
 ```
 
-- 保留现有工作区身份和槽位代次；同一写入的监视回声不重复重启。监视失败、跨根依赖或无法确认覆盖时不继续复用。不对失效结果做空结果回退，沿用目标复核、取消和有界重试。
+- 保留现有工作区身份和槽位代次；同一写入的监视回声不重复重启。自通知回声抑制须比对 `notifyFilesChanged` 登记时异步采集的磁盘版本快照（元数据与有界内容摘要）与事件到达时的当前磁盘版本，仅当确认仍为同一版本时抑制回声，绝不仅凭路径与时间窗口吞掉紧随其后的外部保存。监视失败、跨根依赖或无法确认覆盖时不继续复用。不对失效结果做空结果回退，沿用目标复核、取消和有界重试。
 - Windows NTFS 默认启用 `LastAccessTime` 自动更新时，语言服务或只读工具读取旧文件/目录可能触发仅变更 `atime` 的 `fs.watch` `change` 事件（`mtime`/`ctime` 均早于监视器挂载基线且元数据未变）。`SlotFileChangeTracker` 在 Windows 上对 `change` 事件执行异步元数据核验并在入槽预备、热同步刷新与结果交付前等待核验落定：确认仅 `atime` 噪声的只读事件予以丢弃，不得误触发 `dependency_watch` 或 `explicit` 失效；`rename` 事件、无法 `stat` 的路径以及 `mtime`/`ctime` 更新或尺寸变化的真实修改继续按原语义生效。LCode 原子写盘产生的临时文件（`<path>.tmp.<pid>.<12-hex>`）不进入目录重命名核验或 Go 嵌入资源失效，避免大仓目录快照截断时每次原子写盘误杀热服务。
 - clangd 只在原已验证平台允许复用，必须有工作区监视。工程清单、编译参数或数据库（含 `build/compile_commands.json` 与 `.cache/compile_commands.json`）变化后重建；仅锚定排除工程根内 `<serverRoot>/.cache/clangd/` 后台索引输出，不得误忽略 `.cache/compile_commands.json`、生成头文件或 `.cache/` 子工程。验收：改动 `compile_flags.txt`、`compile_commands.json` 或 `.cache/compile_commands.json` 中的宏定义后，诊断、悬停和跳转使用新的预处理分支。
   - `readSource` 验证的规范工作区根 → `ServerSlot` → `LanguageConnection.start` → `prepare(serverRoot, sourceRoot?)`。clangd 每次启动都由 `resolveClangdCompileCommandsDir` 按发现时的授权边界重新校验数据库；省略第二参数时仍以工程根为界。不缓存链接目标，不把改向后的工作区当成新的授权根，不改变子工程的 cwd、rootUri 或槽位键。

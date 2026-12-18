@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { LspQuery } from "@lcode/contracts";
 import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
+import { normalizeDocumentUriKey } from "./connection-status.js";
 import { queryDiagnostics } from "./diagnostics.js";
 import { isRecord, malformed, readSource } from "./documents.js";
 import {
@@ -12,8 +13,14 @@ import {
   normalizeWorkspaceEditChanges,
   unsupportedEditPreview,
 } from "./edit-preview-patch.js";
+import { analyzePython } from "./rename-python.js";
+import {
+  discoverPythonWorkspaceSources,
+  selectPrunedPositionalOnlyKwargStarts,
+} from "./rename-python-calls.js";
+import { isPySourceFile, pyPathKey } from "./rename-python-discovery.js";
 import { assertSafeRename, type RenamedFileSnapshot } from "./rename-safety.js";
-import { probeVolumeCaseSensitive } from "./uri-key.js";
+import { probeFileIdentityKey, probeVolumeCaseSensitive } from "./uri-key.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -34,6 +41,14 @@ export async function textPreview(
   let count = 0;
   // 提前探测工作区所在卷真实大小写敏感性，供后续重命名检查在大小写敏感/不敏感 APFS 卷上准确区分路径。
   await probeVolumeCaseSensitive(request.workspaceRoot);
+  const seenFileIds = new Set<string>();
+  const staged: Array<{
+    canonicalFilePath: string;
+    file_path: string;
+    sourceText: string;
+    rawEdits: unknown[];
+    applied: ReturnType<typeof applyTextEdits>;
+  }> = [];
   // 按与系统 locale 无关的 UTF-16 码元全序遍历，确保补丁文件顺序与 SHA-256 digest 跨 OS/locale 一致。
   for (const [uri, list] of [...changes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     count += list.length;
@@ -50,28 +65,66 @@ export async function textPreview(
     );
     const canonicalFilePath = fileURLToPath(source.uri);
     const file_path = relative(source.root, canonicalFilePath).replaceAll("\\", "/");
+    // 按目标文件系统真实文件 ID（dev:ino）去重：同一文件的合法别名不得重复编辑，
+    // 而 Windows/Linux 上不同文件 ID 的 NFC/NFD 同形文件保持独立允许同时编辑。
+    const fileId =
+      (await probeFileIdentityKey(canonicalFilePath)) ?? normalizeDocumentUriKey(source.uri);
     if (
       !file_path ||
       file_path.trim() !== file_path ||
       /[\r\n]/u.test(file_path) ||
-      files.some((f) => f.file_path === file_path)
+      seenFileIds.has(fileId) ||
+      staged.some((f) => f.file_path === file_path)
     ) {
       return unsupportedEditPreview();
     }
-    const { before, after, spans } = applyTextEdits(source.text, list);
+    seenFileIds.add(fileId);
+    const applied = applyTextEdits(source.text, list);
+    staged.push({ canonicalFilePath, file_path, sourceText: source.text, rawEdits: list, applied });
+  }
+  if (
+    request.operation === "previewRename" &&
+    staged.some((item) => isPySourceFile(item.canonicalFilePath))
+  ) {
+    const prunedByFile = selectPrunedPositionalOnlyKwargStarts({
+      workspaceRoot: request.workspaceRoot,
+      entries: staged.map((item) => ({
+        filePath: item.canonicalFilePath,
+        before: item.applied.before,
+        spans: item.applied.spans,
+      })),
+      analyze: analyzePython,
+    });
+    if (prunedByFile.size > 0) {
+      for (const item of staged) {
+        const skip = prunedByFile.get(pyPathKey(item.canonicalFilePath));
+        if (skip?.size) item.applied = applyTextEdits(item.sourceText, item.rawEdits, skip);
+      }
+    }
+  }
+  for (const item of staged) {
+    const { before, after, spans } = item.applied;
     if (before === after) continue;
-    snapshots.push({ filePath: canonicalFilePath, before, after, spans });
-    files.push({ file_path, before: hash(before), after: hash(after) });
-    patch.push("*** Update File: " + file_path, ...buildUniquePatchHunk(before, after));
+    snapshots.push({ filePath: item.canonicalFilePath, before, after, spans });
+    files.push({ file_path: item.file_path, before: hash(before), after: hash(after) });
+    patch.push("*** Update File: " + item.file_path, ...buildUniquePatchHunk(before, after));
   }
   if (!files.length) return { files, text: "" };
   if (request.operation === "previewRename" && request.query) {
+    const extraPython = snapshots.some((s) => isPySourceFile(s.filePath))
+      ? await discoverPythonWorkspaceSources(
+          request.workspaceRoot,
+          snapshots.map((s) => s.filePath),
+          signal,
+        )
+      : undefined;
     assertSafeRename({
       workspaceRoot: request.workspaceRoot,
       anchorFilePath: request.filePath,
       newName: request.query,
       files: snapshots,
       typescriptPath,
+      extraPython,
     });
   }
   patch.push("*** End Patch");
@@ -148,24 +201,17 @@ export async function queryEditPreview(
         );
   }
   if (!caps.codeActionProvider) return unsupportedEditPreview();
-  const report = await queryDiagnostics(connection, caps, uri, version, signal);
+  // 按目标光标位置优先过滤全量诊断再切片，确保第 51 条及以后位置的错误仍可完整提供修复上下文。
+  const report = await queryDiagnostics(connection, caps, uri, version, signal, 0, position);
   const point = ({ line, character }: typeof position) => ({
     line: line - 1,
     character: character - 1,
   });
-  const diagnostics = (report.diagnostics ?? [])
-    .map((d) => ({
-      ...d,
-      code: d.code && /^\d+$/u.test(d.code) ? Number(d.code) : d.code,
-      range: { start: point(d.range.start), end: point(d.range.end) },
-    }))
-    .filter(
-      ({ range: { start, end } }) =>
-        (position.line > start.line ||
-          (position.line === start.line && position.character >= start.character)) &&
-        (position.line < end.line ||
-          (position.line === end.line && position.character <= end.character)),
-    );
+  const diagnostics = (report.diagnostics ?? []).map((d) => ({
+    ...d,
+    code: d.code && /^\d+$/u.test(d.code) ? Number(d.code) : d.code,
+    range: { start: point(d.range.start), end: point(d.range.end) },
+  }));
   const range = diagnostics[0]?.range ?? { start: position, end: position };
   const value = await connection.request(
     "textDocument/codeAction",
@@ -208,11 +254,15 @@ export async function queryEditPreview(
       files: [],
       text: actions.map((item, i) => String(i + 1) + ". " + item.title).join("\n"),
     });
+    const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>(report.reasons);
     if (value.length > 5) {
-      result.status = "partial";
       result.truncated = true;
       result.omitted = value.length - 5;
-      result.reasons = ["output_limit"];
+      reasons.add("output_limit");
+    }
+    if (reasons.size) {
+      result.status = "partial";
+      result.reasons = [...reasons];
     }
     return result;
   }

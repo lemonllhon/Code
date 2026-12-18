@@ -9,6 +9,7 @@ import {
   normalizeDocumentUriKey,
   settleOwnerSafely,
 } from "./connection-status.js";
+import { DocumentAnalysis } from "./diagnostics.js";
 import { LocationResults } from "./documents.js";
 import { normalizeWorkspaceEditChanges } from "./edit-preview-patch.js";
 import { parseDarwinVmStatAvailableBytes, parseLinuxMemAvailableBytes } from "./host-memory.js";
@@ -83,6 +84,19 @@ test("normalizeWorkspaceEditChanges & isSameDocumentUri match vscode-uri percent
   assert.equal(isSameDocumentUri(upperUri, lowerUri, false), true);
   assert.notEqual(normalizeDocumentUriKey(upperUri, true), normalizeDocumentUriKey(lowerUri, true));
   assert.equal(normalizeDocumentUriKey(upperUri, false), normalizeDocumentUriKey(lowerUri, false));
+
+  // Audit-6.6.32 #05：非 macOS 平台上 NFC 与 NFD 文件名代表不同文件，绝不得误合并或串收诊断。
+  if (process.platform !== "darwin") {
+    const nfcUri = pathToFileURL(join(root, "caf\u00e9.ts")).href;
+    const nfdUri = pathToFileURL(join(root, "cafe\u0301.ts")).href;
+    assert.equal(isSameDocumentUri(nfcUri, nfdUri), false);
+    assert.notEqual(normalizeDocumentUriKey(nfcUri), normalizeDocumentUriKey(nfdUri));
+    const analysis = new DocumentAnalysis(nfcUri, 1);
+    analysis.publish({ uri: nfdUri, version: 1, diagnostics: [{ message: "wrong file" }] });
+    assert.equal(analysis.hasReport, false);
+    analysis.publish({ uri: nfcUri, version: 1, diagnostics: [] });
+    assert.equal(analysis.hasReport, true);
+  }
 });
 
 test("relativeWithinWatchRoot honors explicit case-sensitivity for macOS APFS vs Linux", () => {

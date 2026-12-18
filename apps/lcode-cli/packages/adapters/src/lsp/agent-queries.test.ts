@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { queryEditPreview, textPreview } from "./edit-preview.js";
+import { probeVolumeCaseSensitive } from "./uri-key.js";
 import { queryAgentLookup } from "./agent-lookup.js";
 import type { LanguageConnection } from "./connection.js";
 import assert from "node:assert/strict";
@@ -109,9 +110,18 @@ test("quick fix preview rejects commands, external edits, stale versions and ove
     });
     const preview = (...documentChanges: ReturnType<typeof changeFor>[]) =>
       textPreview({ documentChanges }, request, signal, "fix", uri, 1);
+    const caseSensitive = await probeVolumeCaseSensitive(filePath);
     assert.match((await preview(changeFor(alternate))).patch!, /\+fixed\(\);/);
     await assert.rejects(preview(changeFor(alternate, 2)));
-    await assert.rejects(preview(changeFor(alternate.replace("a.ts", "A.ts"))));
+    const upperAlias = alternate.replace("a.ts", "A.ts");
+    if (caseSensitive) {
+      await assert.rejects(preview(changeFor(upperAlias)));
+    } else {
+      assert.match((await preview(changeFor(upperAlias))).patch!, /\+fixed\(\);/);
+      await assert.rejects(preview(changeFor(upperAlias, 2)));
+      await assert.rejects(preview(changeFor(upperAlias), changeFor(uri)));
+    }
+    await assert.rejects(preview(changeFor(pathToFileURL(join(workspaceRoot, "other.ts")).href)));
     await assert.rejects(preview(changeFor(alternate), changeFor(uri)));
   }
   await assert.rejects(
@@ -218,4 +228,70 @@ test("real TS: overload, members, rename excludes unrelated symbol, quick fix", 
   }
   const selected = await query("codeActions", "c.ts", 1, 1, "1");
   assert.match(selected.preview?.patch ?? "", /import/);
+});
+
+test("Audit-6.6.32 #06: codeActions receives diagnostic #51 at cursor and propagates partial coverage when cursor exceeds limit", async () => {
+  const signal = new AbortController().signal;
+  const uri = pathToFileURL(join(process.cwd(), "case51.ts")).href;
+  const items = Array.from({ length: 55 }, (_, i) => ({
+    range: { start: { line: i, character: 0 }, end: { line: i, character: 5 } },
+    severity: 1,
+    code: i === 50 ? 2304 : 2322,
+    message: i === 50 ? "Cannot find name 'readValue'." : `Error ${i}`,
+  }));
+  let receivedDiagnostics: unknown[] = [];
+  const connection = {
+    request: async (method: string, params: { context?: { diagnostics?: unknown[] } }) => {
+      if (method === "textDocument/diagnostic") return { kind: "full", items };
+      receivedDiagnostics = params.context?.diagnostics ?? [];
+      return receivedDiagnostics.length ? [{ title: "Add import from './helper'" }] : [];
+    },
+  } as unknown as LanguageConnection;
+
+  const res = await queryEditPreview(
+    connection,
+    { diagnosticProvider: true, codeActionProvider: true },
+    {
+      operation: "codeActions",
+      workspaceRoot: process.cwd(),
+      filePath: "case51.ts",
+      position: { line: 50, character: 2 },
+    },
+    uri,
+    1,
+    "readValue();\n",
+    signal,
+  );
+  assert.equal(receivedDiagnostics.length, 1);
+  assert.equal(res.status, "ok");
+  assert.match(res.preview?.text ?? "", /Add import/);
+
+  // 若光标自身重叠诊断超过 50 条上限，建议列表须明确标记 partial + location_limit。
+  const crowded = Array.from({ length: 52 }, (_, i) => ({
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } },
+    severity: 1,
+    message: `Crowded ${i}`,
+  }));
+  const crowdedConn = {
+    request: async (method: string) =>
+      method === "textDocument/diagnostic"
+        ? { kind: "full", items: crowded }
+        : [{ title: "Fix crowded" }],
+  } as unknown as LanguageConnection;
+  const crowdedRes = await queryEditPreview(
+    crowdedConn,
+    { diagnosticProvider: true, codeActionProvider: true },
+    {
+      operation: "codeActions",
+      workspaceRoot: process.cwd(),
+      filePath: "case51.ts",
+      position: { line: 0, character: 2 },
+    },
+    uri,
+    1,
+    "x;\n",
+    signal,
+  );
+  assert.equal(crowdedRes.status, "partial");
+  assert.ok(crowdedRes.reasons?.includes("location_limit"));
 });

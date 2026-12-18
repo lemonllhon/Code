@@ -293,3 +293,45 @@ CLI 扫描器：按规范身份归并原生与单文件诊断，核验页间总�
 11. **桌面 LSP 设置与离线/配置/Vue 语言服务 POSIX 规范化**：
     - [lspSettingsHelpers.ts](../packages/services/src/domains/settings/app-settings/lspSettingsHelpers.ts)、[lspSettings.ts](../packages/services/src/domains/settings/app-settings/lspSettings.ts)、[lspConfigWatcher.ts](../packages/services/src/domains/settings/app-settings/lspConfigWatcher.ts)：为本地工作区身份与配置文件名比对补齐 `realpath` 回退与卷大小写归并。
     - [relative.mjs](../scripts/offline-lsp/relative.mjs)、[tailwind.mjs](../scripts/offline-lsp/tailwind.mjs)、[style-links.mjs](../scripts/offline-lsp/style-links.mjs)、[xml-server.mjs](../scripts/config-lsp/xml-server.mjs)、[server.cjs](../scripts/vue-lsp/server.cjs) 与 [handlers.cjs](../scripts/vue-lsp/handlers.cjs)：对 `workspaceRoot` 执行 `realpath` 归并后再校验越界与停止向上遍历，并按真实文件系统大小写敏感性归并路径键。
+
+---
+
+## 第七轮修订（2026-12-18，LCode 6.6.32 复测 8 项缺陷收口）
+
+对应复测报告：[specs/lsp-audit-6.6.32.md](lsp-audit-6.6.32.md)。本轮在不改变对外协议、权限边界、持久化及桌面/手机交付语义的前提下，按四个边界收口 8 项缺陷并修正 1 项与卷身份矛盾的回归断言：
+
+### 1. 重命名安全（P1 · 01–03）
+
+1. **TypeScript 结构类型经由数组、元组、索引签名、嵌套对象与泛型容器流转（01）**：
+   - [rename-ts-structural.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-ts-structural.ts) 将 `checkFlow` 由顶层属性直查升级为有界递归结构类型配对（含循环对访问集与深度上限）：
+     - 同步解包数组/只读数组数字索引类型（`Row[]`、`readonly Row[]`）、元组各位置元素、字符串索引签名与对象成员（`Record<string, Row>`、`{ item: Row }`）、同源泛型容器类型参数（`Promise<Row>`、`Set<Row>`、`Map<K, Row>` 等）以及回调返回值类型，并结合可赋值性跳过不匹配的可辨识联合分支；
+     - 未显式标注的数组元素（如 `const input = [{ qty: 7, total: 3 }]; read(input)` 将 `Row.qty` 改为 `total`）在目标字段已存在或会导致未编辑元素字段静默切换时，以 `unsupported_operation` 拒绝生成可执行补丁；显式类型（`const input: Row[] = [{ qty: 7 }]`）随声明同步改名仍正常放行。
+2. **Python 形参改名跨文件调用方与已知键 `**{...}` 展开碰撞检查（02）\*\*：
+   - [rename-python-expr.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python-expr.ts) 与 [rename-python-scope.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python-scope.ts) 记录函数参数种类、模块导入绑定（`import` / `from ... import ... [as ...]` / 相对导入 / 通配导入）、属性调用接收者及调用点已知键字典展开（`**{"tax": 2}`、`**dict(tax=2)` 及同作用域已知键常量字典变量）；
+   - [edit-preview.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview.ts) 异步发现并读取工作区未编辑 `.py`/`.pyi` 文件（有界文件数与字节上限，忽略 `.git`/`node_modules`/`.venv`/`venv`/`__pycache__`），交由 [rename-python.ts](../apps/lcode-cli/packages/adapters/src/lsp/rename-python.ts) 校验可按关键字绑定的形参改名是否与本文件或跨文件真实调用方的显式关键字或已知键字典展开冲突（拦截静默劫持 `total(tax=2)`、`total(**{"tax": 2})` 与重复传值 `total(5, tax=2)`），无关函数及无冲突改名保持放行。
+3. **Python 仅限位置形参（`/` 之前）种类保留与误改关键字编辑裁剪（03）**：
+   - `parseParams` 严格记录每个形参种类（`positional_only`、`positional_or_keyword`、`var_positional`、`keyword_only`、`var_keyword`）；
+   - [edit-preview.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview.ts) 在生成重命名补丁前对 Python 预览执行位置核验：当被改名形参属于 `/` 之前的 `positional_only` 时，裁剪语言服务误返回的对同函数调用关键字参数标签（如 `fee(5, amount=2)` 中 `amount=`）的编辑，仅保留函数声明与函数体编辑（若调用文件因此无剩余变更则移出补丁列表）；普通可按关键字传入的形参继续保留其调用处关键字改名。
+
+### 2. 文件更新回声抑制与真实文件身份（P2 · 04–05）
+
+4. **基于文件版本快照的自通知回声抑制（04）**：
+   - [workspace-watch-verify.ts](../apps/lcode-cli/packages/adapters/src/lsp/workspace-watch-verify.ts) 的 `SelfNotifyEchoFilter` 在 `notifyFilesChanged` 登记路径时立即异步采集该路径磁盘版本快照（`exists`、`mtimeMs`/`ctimeMs`/`size` 及有界内容 `sha256` 摘要），`flush()` 前等待已登记快照落定；
+   - [workspace-watcher.ts](../apps/lcode-cli/packages/adapters/src/lsp/workspace-watcher.ts) 收到处于回声窗口内的 `fs.watch` 事件时，不再凭路径与 300 ms 窗口盲目丢弃，而是经异步核验比对当前磁盘版本与登记版本：仅当两者完全一致才作为同一次写入的回声抑制（不触发重复重启）；一旦磁盘内容或元数据变化（如 11 ms 后的外部同长写入 `tag-b` → `tag-c`），立即清除旧回声记录并按真实外部变更入队或失效刷新。
+5. **按目标文件系统真实身份区分 Unicode NFC/NFD 文件（05）**：
+   - [uri-key.ts](../apps/lcode-cli/packages/adapters/src/lsp/uri-key.ts) 移除 `normalizeDarwinAliasPath` 在非 macOS 平台上的无条件 `.normalize("NFC")`，避免 Windows NTFS / Linux 上 `café.ts`（U+00E9）与 `café.ts`（U+0065 U+0301）两份不同 `(dev, ino)` 文件被折叠为同一文档；仅在 macOS 保留 `/var`|`/tmp`|`/etc` 别名规整并在卷实测规范化不敏感时折叠 NFC；
+   - [connection-status.ts](../apps/lcode-cli/packages/adapters/src/lsp/connection-status.ts) 与 [edit-preview.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview.ts) 保持同步比对遵循非 macOS 原字面码元区分，并在 `textPreview` 异步读取阶段以真实 `(dev, ino)` 文件身份（不可用时退回规范键）校验重复目标文件，确保两个独立 Unicode 文件可同时被编辑且诊断接收器互不接受对方推送，同时同一文件的合法路径别名（盘符大小写、macOS `/var` 别名、不区分大小写卷同文件）仍正确识别为同一文件。同步调整 [agent-queries.test.ts](../apps/lcode-cli/packages/adapters/src/lsp/agent-queries.test.ts) 按目标卷真实大小写身份设计对照，保留过期版本与重复编辑目标拒绝断言。
+
+### 3. 快速修复光标诊断优先采集（P2 · 06）
+
+6. **`codeActions` 按光标范围优先提取诊断并透传不完整覆盖（06）**：
+   - [diagnostics.ts](../apps/lcode-cli/packages/adapters/src/lsp/diagnostics.ts) 与 [edit-preview.ts](../apps/lcode-cli/packages/adapters/src/lsp/edit-preview.ts) 为 `codeActions` 提供按目标光标位置过滤后再执行单页切片的能力，不扩大常规 `diagnostics` 工具的 50 条单页输出；
+   - 无论目标诊断在全文件排第 1、第 50 还是第 51 条之后，均可完整纳入 `textDocument/codeAction` 上下文并返回一致的候选修复建议；若目标位置诊断本身仍触及上限或存在 `workspace_incomplete`，在候选列表响应中显式保留 `status: "partial"` 与 `reasons`。
+
+### 4. Tailwind Monorepo 内容模式求值与多应用断点组合（P2 · 07–08）
+
+7. **Tailwind `content` 完整 glob 语义与 `!` 排除规则整组求值（07）**：
+   - [tailwind-rules.mjs](../scripts/offline-lsp/tailwind-rules.mjs) 实现分段无回溯 glob 匹配与整组包含/排除求值 `contentPatternsMatchFile(configDir, patterns, docPath)`，准确区分单级 `*` 与递归 `**`、文件名通配前缀（如 `Admin*.vue`）、花括号枚举（`{vue,ts}`）、单字符 `?`/`[...]` 及 `!` 排除模式；
+   - [tailwind.mjs](../scripts/offline-lsp/tailwind.mjs) 在配置文件显式声明了 `content` 模式时严格按整组模式求值结果判断文档归属（排除时不得仅凭 `package.json` 依赖误命中），无 `content` 模式的 CSS 入口或配置继续按包依赖关联。
+8. **多应用断点与工具类按来源成对组合（08）**：
+   - [tailwind-rules.mjs](../scripts/offline-lsp/tailwind-rules.mjs) 的 `mergeLinkedMonorepoThemes` 在多应用合并时为每个 token 保留各应用来源及其定义位置；`customRule` 在工具类或断点任一方存在跨应用歧义时，按应用来源成对组合样式值与对应 `@media (min-width: ...)` 条件并按确定性 CSS/来源序输出全部候选项与定义位置，绝不剥离媒体条件，且结果与目录名称顺序无关。

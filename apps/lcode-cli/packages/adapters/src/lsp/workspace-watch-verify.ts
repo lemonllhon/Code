@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import type { InstalledLspServer } from "./server.js";
 import { normalizeWatchPath } from "./workspace-watch-paths.js";
@@ -12,6 +13,7 @@ export const WATCH_ATIME_SKEW_MS = 2_500;
 export const SELF_NOTIFY_ECHO_MS = 300;
 const SELF_NOTIFY_MAX_ECHOES = 2;
 const MAX_OBSERVED_META_ENTRIES = 2_048;
+const MAX_VERSION_HASH_BYTES = 4_000_000;
 const LCODE_ATOMIC_TEMP_PATTERN = /^.+\.tmp\.\d+\.[0-9a-f]{12}$/iu;
 
 export function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
@@ -26,8 +28,83 @@ export function collectWatchedExtensions(server: InstalledLspServer): Set<string
   return exts;
 }
 
+export interface WatchedChangeMeta {
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+  isDir: boolean;
+}
+
+export interface WatchedFileVersion extends WatchedChangeMeta {
+  readonly exists: boolean;
+  readonly hash?: string;
+}
+
+export async function captureWatchedFileVersion(absPath: string): Promise<WatchedFileVersion> {
+  try {
+    const info = await stat(absPath);
+    const isDir = info.isDirectory();
+    if (isDir || info.size > MAX_VERSION_HASH_BYTES) {
+      return {
+        exists: true,
+        isDir,
+        mtimeMs: info.mtimeMs,
+        ctimeMs: info.ctimeMs,
+        size: info.size,
+      };
+    }
+    const content = await readFile(absPath);
+    const hash = createHash("sha256").update(content).digest("hex");
+    return {
+      exists: true,
+      isDir: false,
+      mtimeMs: info.mtimeMs,
+      ctimeMs: info.ctimeMs,
+      size: info.size,
+      hash,
+    };
+  } catch {
+    return { exists: false, isDir: false, mtimeMs: 0, ctimeMs: 0, size: 0 };
+  }
+}
+
+export function isSameWatchedFileVersion(a: WatchedFileVersion, b: WatchedFileVersion): boolean {
+  return (
+    a.exists === b.exists &&
+    a.isDir === b.isDir &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ctimeMs === b.ctimeMs &&
+    a.hash === b.hash
+  );
+}
+
+interface SelfNotifyEntry {
+  at: number;
+  remaining: number;
+  version: Promise<WatchedFileVersion | undefined>;
+}
+
+export type EchoVerifyResult =
+  | { status: "no_entry" }
+  | { status: "suppressed"; meta?: WatchedChangeMeta }
+  | { status: "changed"; meta?: WatchedChangeMeta };
+
+/**
+ * 根因：此前仅按路径和 300 ms 窗口抑制自通知回声，在 Windows 上紧随保存后的外部修改（如 11 ms 后 `tag-b` → `tag-c`）
+ * 会在核对磁盘版本前被误吞，导致热查询漏掉新引用。
+ * 修复依据：登记自通知时立即异步采集磁盘版本（元数据 + 有界内容摘要），事件到达时核对当前磁盘版本；
+ * 仅当确认仍属同一版本才抑制回声，一旦磁盘版本变化立即放行真实外部修改。
+ */
 export class SelfNotifyEchoFilter {
-  private readonly entries = new Map<string, { at: number; remaining: number }>();
+  private readonly entries = new Map<string, SelfNotifyEntry>();
+  private readonly pendingMarks = new Set<Promise<void>>();
+
+  constructor(
+    private readonly captureVersion: (
+      absPath: string,
+    ) => Promise<WatchedFileVersion> = captureWatchedFileVersion,
+  ) {}
 
   mark(absPath: string): void {
     const now = performance.now();
@@ -36,10 +113,21 @@ export class SelfNotifyEchoFilter {
         if (now - entry.at > SELF_NOTIFY_ECHO_MS) this.entries.delete(key);
       }
     }
-    this.entries.set(normalizeWatchPath(absPath), { at: now, remaining: SELF_NOTIFY_MAX_ECHOES });
+    const version = this.captureVersion(absPath).catch(() => undefined);
+    const tracker = version.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pendingMarks.add(tracker);
+    void tracker.finally(() => this.pendingMarks.delete(tracker));
+    this.entries.set(normalizeWatchPath(absPath), {
+      at: now,
+      remaining: SELF_NOTIFY_MAX_ECHOES,
+      version,
+    });
   }
 
-  consume(absPath: string, windowMs: number = SELF_NOTIFY_ECHO_MS): boolean {
+  hasPending(absPath: string, windowMs: number = SELF_NOTIFY_ECHO_MS): boolean {
     const key = normalizeWatchPath(absPath);
     const entry = this.entries.get(key);
     if (!entry) return false;
@@ -47,20 +135,60 @@ export class SelfNotifyEchoFilter {
       this.entries.delete(key);
       return false;
     }
-    if (--entry.remaining <= 0) this.entries.delete(key);
     return true;
+  }
+
+  async settleMarks(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (!this.pendingMarks.size) return;
+    let onAbort: (() => void) | undefined;
+    const aborted = signal
+      ? new Promise<never>((_, reject) => {
+          onAbort = () => reject(signal.reason);
+          signal.addEventListener("abort", onAbort, { once: true });
+        })
+      : undefined;
+    try {
+      while (this.pendingMarks.size) {
+        const batch = Promise.all(this.pendingMarks);
+        if (aborted) await Promise.race([batch, aborted]);
+        else await batch;
+        signal?.throwIfAborted();
+      }
+    } finally {
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  async verifyAndConsume(
+    absPath: string,
+    windowMs: number = SELF_NOTIFY_ECHO_MS,
+  ): Promise<EchoVerifyResult> {
+    const key = normalizeWatchPath(absPath);
+    const entry = this.entries.get(key);
+    if (!entry) return { status: "no_entry" };
+    if (performance.now() - entry.at > windowMs || entry.remaining <= 0) {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      return { status: "no_entry" };
+    }
+    const [expected, actual] = await Promise.all([
+      entry.version,
+      this.captureVersion(absPath).catch(() => undefined),
+    ]);
+    const meta = actual?.exists
+      ? { mtimeMs: actual.mtimeMs, ctimeMs: actual.ctimeMs, size: actual.size, isDir: actual.isDir }
+      : undefined;
+    if (!expected || !actual || !isSameWatchedFileVersion(expected, actual)) {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      return { status: "changed", meta };
+    }
+    if (this.entries.get(key) === entry && --entry.remaining <= 0) this.entries.delete(key);
+    return { status: "suppressed", meta };
   }
 
   clear(): void {
     this.entries.clear();
   }
-}
-
-export interface WatchedChangeMeta {
-  mtimeMs: number;
-  ctimeMs: number;
-  size: number;
-  isDir: boolean;
 }
 
 /** 识别 LCode 原子写盘产生的临时中转文件（`<name>.tmp.<pid>.<12-hex>`），避免大仓目录快照截断时触发误重启。 */
@@ -98,14 +226,15 @@ interface PendingPathVerification {
   promise: Promise<void>;
   latestSeq: number;
   confirm: (eventSeq: number) => void;
+  checkAtime: boolean;
+  verifyEcho?: () => Promise<EchoVerifyResult>;
   needsRecheck: boolean;
 }
 
 /**
- * Windows `fs.watch` `change` 事件异步元数据核验器：
- * - 按规范路径合并高频突发事件，避免同一文件短时多次触发重复 stat；
- * - 若核验在途期间同路径再次收到 `change`，推进最新序号并尾随复核一次，确保不漏掉并发真写入且不回退事件序号；
- * - 提供 `settle(signal)` 屏障供入槽预备、热同步与终态复核等待在途核验落定。
+ * Windows `fs.watch` 异步元数据与自通知版本核验器：
+ * - 按规范路径合并高频突发事件，并在核验在途期间新事件到达时推进最新序号与尾随复核；
+ * - 统一承载 Windows NTFS `atime` 过滤与自通知版本回声核验，供 `settle(signal)` 屏障等待落定。
  */
 export class WinWatchChangeVerifier {
   private watchStartedAtMs = 0;
@@ -153,12 +282,16 @@ export class WinWatchChangeVerifier {
     normKey: string,
     isStillCurrent: () => boolean,
     onConfirmed: (eventSeq: number) => void,
+    options?: { checkAtime?: boolean; verifyEcho?: () => Promise<EchoVerifyResult> },
   ): void {
     const seq = ++this.eventSeq;
+    const checkAtime = options?.checkAtime ?? true;
     const existing = this.inFlightByPath.get(normKey);
     if (existing) {
       existing.latestSeq = seq;
       existing.confirm = onConfirmed;
+      existing.checkAtime = checkAtime;
+      existing.verifyEcho = options?.verifyEcho;
       existing.needsRecheck = true;
       return;
     }
@@ -167,10 +300,26 @@ export class WinWatchChangeVerifier {
       promise: Promise.resolve(),
       latestSeq: seq,
       confirm: onConfirmed,
+      checkAtime,
+      verifyEcho: options?.verifyEcho,
       needsRecheck: false,
     };
     const runProbe = async (): Promise<void> => {
       if (!isStillCurrent()) return;
+      if (entry.verifyEcho) {
+        const echo = await entry.verifyEcho();
+        if (!isStillCurrent()) return;
+        if (echo.status !== "no_entry" && echo.meta) this.rememberMeta(normKey, echo.meta);
+        if (echo.status === "suppressed") return;
+        if (echo.status === "changed") {
+          entry.confirm(entry.latestSeq);
+          return;
+        }
+      }
+      if (!entry.checkAtime) {
+        entry.confirm(entry.latestSeq);
+        return;
+      }
       try {
         const meta = await this.statPath(absPath);
         if (!isStillCurrent()) return;
