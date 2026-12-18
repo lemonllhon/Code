@@ -63,6 +63,7 @@ export interface SearchSessionHistoryInput {
   mode?: SessionHistorySearchMode;
   query: string;
   requestedLimit: number;
+  userMessagesOnly?: boolean;
   sessionStore?: SessionStorePort;
   workspaceIdentity?: string;
   workspaceRoot: string;
@@ -206,6 +207,7 @@ export async function searchSessionHistory(
       ),
       messages,
       session: refreshedSession,
+      ...(input.userMessagesOnly === true ? { userMessagesOnly: true } : {}),
       ...(boundaries.has(session.id) ? { query } : {}),
     });
     projectedCharacterCount += projection.projectedCharacterCount;

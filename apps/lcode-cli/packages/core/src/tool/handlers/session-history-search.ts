@@ -19,6 +19,7 @@ const sessionHistorySearchHandler: ToolHandler = async (input, context) => {
     currentSessionId: context.sessionId,
     query: parsed.query,
     requestedLimit: parsed.limit,
+    ...(parsed.user_messages_only === true ? { userMessagesOnly: true } : {}),
     sessionStore: context.sessionStore,
     workspaceIdentity: context.workspaceIdentity,
     workspaceRoot: context.workspaceRoot,

@@ -36,6 +36,10 @@ export const SessionHistorySearchInputSchema = z
     ).describe(
       `Matches per page (default ${SESSION_HISTORY_SEARCH_DEFAULT_LIMIT}, effective range ${SESSION_HISTORY_SEARCH_MIN_LIMIT}–${SESSION_HISTORY_SEARCH_MAX_LIMIT}).`,
     ),
+    user_messages_only: z
+      .boolean()
+      .optional()
+      .describe("When true, search only user inputs and titles, skipping assistant replies."),
   })
   .strict();
 

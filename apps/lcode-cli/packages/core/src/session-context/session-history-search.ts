@@ -56,6 +56,7 @@ export function projectSessionHistorySearchText(input: {
   messages: MessageWithParts[];
   session: SessionInfo;
   query?: string;
+  userMessagesOnly?: boolean;
 }): SessionHistoryProjection {
   const characterLimit = clampProjectionCharacterLimit(input.characterLimit);
   const activeMessages = activeSessionMessagesForSession(input.messages, input.session);
@@ -72,6 +73,7 @@ export function projectSessionHistorySearchText(input: {
   outer: for (const message of activeMessages) {
     const role = searchableRole(message);
     if (!role) continue;
+    if (input.userMessagesOnly === true && role !== "user") continue;
 
     for (const part of message.parts) {
       if (

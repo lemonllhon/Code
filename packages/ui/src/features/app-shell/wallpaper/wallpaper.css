@@ -33,6 +33,29 @@
   background-color: var(--color-background);
 }
 
+/* 自适应 WCAG 4.5:1 壁纸对比度着墨：依据壁纸与遮罩混合亮度动态选择深浅前景墨水。 */
+.lcode-wallpaper-scope[data-wallpaper-active="true"][data-wallpaper-contrast] {
+  --color-foreground: var(--wallpaper-adaptive-ink, inherit);
+  --color-foreground-subtle: var(--wallpaper-adaptive-ink-subtle, inherit);
+}
+
+/* Linux 桌面或减少透明偏好下条件降级 backdrop-filter，规避合成器卡顿与黑块。 */
+[data-lcode-backdrop-downgrade="true"]
+  :is(
+    .backdrop-blur,
+    .backdrop-blur-xs,
+    .backdrop-blur-sm,
+    .backdrop-blur-md,
+    .backdrop-blur-lg,
+    .backdrop-blur-xl,
+    .backdrop-blur-2xl,
+    .backdrop-blur-3xl,
+    [class*="backdrop-blur"]
+  ) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* 旧图保持完整覆盖；仅淡入已解码的新图，避免交叉淡出时露出主题底色。 */
 .wallpaper-crossfade {
   animation: wallpaper-crossfade 600ms ease-in-out;
