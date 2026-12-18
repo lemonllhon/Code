@@ -71,6 +71,9 @@ export async function runModelSwitchAwareAutoCompact(
   const baseOptions = {
     abortSignal,
     archiveReadAvailable: context.archiveReadAvailable,
+    ...(context.maxRetainedHistoricalMedia !== undefined
+      ? { maxRetainedHistoricalMedia: context.maxRetainedHistoricalMedia }
+      : {}),
     compactContextTelemetry: {
       inputTokens: decision.tokenCount,
       policyContextWindowTokens: decision.contextWindow,
@@ -102,15 +105,18 @@ export async function runModelSwitchAwareAutoCompact(
           model: previousLargerModel,
         },
       );
-      runtime.logger?.info("Pre-compacted context with previous larger-window model before switch", {
-        ...traceContextToLogContext(turnTraceContext),
-        event: "compact.auto.model_switch_precompacted",
-        fromContextWindow: previousLargerModel.properties.contextWindow,
-        fromModel: `${previousLargerModel.providerId}/${previousLargerModel.modelId}`,
-        module: "core.runtime",
-        toContextWindow: context.model.properties.contextWindow,
-        toModel: `${context.model.providerId}/${context.model.modelId}`,
-      });
+      runtime.logger?.info(
+        "Pre-compacted context with previous larger-window model before switch",
+        {
+          ...traceContextToLogContext(turnTraceContext),
+          event: "compact.auto.model_switch_precompacted",
+          fromContextWindow: previousLargerModel.properties.contextWindow,
+          fromModel: `${previousLargerModel.providerId}/${previousLargerModel.modelId}`,
+          module: "core.runtime",
+          toContextWindow: context.model.properties.contextWindow,
+          toModel: `${context.model.providerId}/${context.model.modelId}`,
+        },
+      );
       return preCompacted;
     } catch (error) {
       if (isTurnCancellationError(error, abortSignal)) {

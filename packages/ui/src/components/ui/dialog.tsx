@@ -115,7 +115,9 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex min-w-0 shrink-0 flex-col gap-1", className)}
+      // 原因：DialogContent 右上角关闭按钮采用 absolute top-4 right-4，长多行标题第一行容易与关闭按钮重叠。
+      // 修复依据：默认预留 pr-8 避让关闭按钮；显式传入 px-*/p-*/pr-*/pe-* 的调用方仍由 twMerge 按需覆盖。
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1 pr-8", className)}
       {...props}
     />
   );

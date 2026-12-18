@@ -45,6 +45,9 @@ export type AutoCompactOutcome = CompactAttemptOutcome | "rapid_refill_blocked";
 
 export interface AutoCompactLoopContext {
   archiveReadAvailable?: boolean;
+  /** 本次压缩是否由硬容量压力触发（由 autoCompactIfNeeded 回写，软工作预算不得累加熔断计数）。 */
+  lastCompactWasCapacityPressure?: boolean;
+  maxRetainedHistoricalMedia?: number;
   requestTools?: import("../deps.js").ModelToolContract[];
   compactReason: CompactReason;
   modelStepIndex: number;
@@ -57,6 +60,7 @@ export interface AutoCompactLoopContext {
 export interface ReactiveCompactLoopContext {
   archiveReadAvailable?: boolean;
   activeEntries?: readonly RuntimeMessageEntry[];
+  maxRetainedHistoricalMedia?: number;
   modelStepIndex: number;
   model: Model;
   rapidRefillCount: number;
@@ -85,8 +89,10 @@ export interface RegularTurnLoopState {
   };
   /** 每轮最多一次用户媒体恢复问题；明确应答后才改变当前 Model 投影。 */
   mediaInputRecoveryAttempted?: boolean;
-  /** 供应商媒体超限/413 触发的被动历史媒体降载重试计数（每轮上限 1 次）。 */
+  /** 供应商媒体超限/413 触发的被动历史媒体降载重试计数（最多 2 次：减半 → 0）。 */
   reactiveMediaOffloadRetryCount?: number;
+  /** ModelContextExceeded 触发的压缩前历史媒体清零降载重试标记（每轮最多 1 次）。 */
+  reactiveContextMediaOffloadAttempted?: boolean;
   maxRetainedHistoricalMedia?: number;
   readBudget?: { readCharacters: number };
   readReviewNoticeIssued?: boolean;
@@ -344,10 +350,7 @@ export function recordCompactSuccess(
   };
 }
 
-export function recordCompletedToolBatch(
-  state: RegularTurnLoopState,
-  durationMs?: number,
-): void {
+export function recordCompletedToolBatch(state: RegularTurnLoopState, durationMs?: number): void {
   // 旧 guard 活在整个用户 turn，完整工具批次结束后仍保持 used，导致后续真实 overflow 无法再次 reactive compact。
   state.reactiveCompactAttemptedInCurrentModelStep = false;
   state.lastToolBatchDurationMs =

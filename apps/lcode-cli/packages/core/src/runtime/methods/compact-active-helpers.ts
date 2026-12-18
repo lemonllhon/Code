@@ -18,6 +18,12 @@ import {
   buildProviderRequestMessages,
   createModelContextExceededFinishError,
   isContextExceededFinishReason,
+  logCompactMediaRetryProjection,
+  logMediaBudgetProjection,
+  logMediaCapabilityProjection,
+  projectCompactMediaForRetry,
+  projectMessagesForModelMediaPolicy,
+  projectMessagesWithMediaAttachmentPaths,
   readRawFinishReason,
 } from "../helpers/index.js";
 import type { RuntimeModelTextResult, RunModelTextRequestOptions } from "../types.js";
@@ -80,6 +86,96 @@ export async function persistCompactTimelineEvent(
   const event = runtime.createEvent(type, payload, traceContext);
   await runtime.appendEvent(event, traceContext);
   events.push(event);
+}
+
+export async function prepareCompactSummaryRequestMessages(
+  runtime: AgentRuntimeInternal,
+  entriesForSummary: readonly RuntimeMessageEntry[],
+  options: {
+    aggressiveSummaryTranscript?: boolean;
+    archiveReadAvailable?: boolean;
+    compactModel: Model;
+    compactPrompt: string;
+    logProjections?: boolean;
+    maxRetainedHistoricalMedia?: number;
+    modelTraceContext: TraceContext;
+    stripMediaForSummary: boolean;
+    targetInputBudgetTokens?: number;
+    useMidConversationSystem?: boolean;
+    useNative: boolean;
+  },
+): Promise<RunModelTextRequestOptions["messages"]> {
+  // 原因：此前先将 role="tool" 转录为普通 user 并剥掉 toolCallId/toolCalls，再跑媒体滑窗，
+  // 导致并行工具截图分组失效、无法关联 file_path 来源，且漏掉附件路径物化。
+  // 修复依据：在转录之前先物化路径并执行媒体能力/滑窗投影；需要剥图时先剥图避免误触保护上限。
+  const built = buildProviderRequestMessages({
+    entries: options.useNative
+      ? entriesForSummary
+      : [
+          ...entriesForSummary,
+          { message: { role: "user" as const, content: options.compactPrompt } },
+        ],
+    applyCacheControl: !options.useNative,
+    skipCacheWrite: !options.useNative,
+    archiveReadAvailable: options.archiveReadAvailable,
+    useMidConversationSystem: options.useMidConversationSystem,
+  });
+  let messages = built.messages;
+  try {
+    messages = await projectMessagesWithMediaAttachmentPaths(messages, runtime.artifactStore);
+  } catch (error) {
+    runtime.logger?.debug("Compact summary media attachment path materialization degraded", {
+      event: "compact.request.media_path_materialization_degraded",
+      module: "core.runtime",
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+  }
+  if (options.stripMediaForSummary) {
+    const mediaProjection = projectCompactMediaForRetry(messages);
+    messages = mediaProjection.messages;
+    if (options.logProjections) {
+      logCompactMediaRetryProjection(runtime.logger, options.modelTraceContext, mediaProjection);
+    }
+  }
+  const mediaPolicyProjection = projectMessagesForModelMediaPolicy(
+    messages,
+    options.compactModel.properties.inputFormat,
+    {
+      allowProtectedMediaOverflow: true,
+      latestRealUserMessageIndex: options.useNative
+        ? built.diagnostics.latestRealUserMessageIndex
+        : -1,
+      maxRetainedHistoricalMedia: options.maxRetainedHistoricalMedia,
+      preserveLatestUserMedia: options.useNative,
+    },
+  );
+  if (options.logProjections) {
+    logMediaCapabilityProjection(
+      runtime.logger,
+      options.modelTraceContext,
+      mediaPolicyProjection.capabilityProjection,
+      {
+        event: "compact.request.media_capability_projection",
+        message: "Compact request media capability projection",
+        model: `${options.compactModel.providerId}/${options.compactModel.modelId}`,
+      },
+    );
+    logMediaBudgetProjection(
+      runtime.logger,
+      options.modelTraceContext,
+      mediaPolicyProjection.mediaBudgetProjection,
+      {
+        event: "compact.request.media_projection",
+        message: "Compact request media budget projection",
+      },
+    );
+  }
+  return options.useNative
+    ? mediaPolicyProjection.messages
+    : projectCompactSummaryTranscript(mediaPolicyProjection.messages, {
+        aggressive: options.aggressiveSummaryTranscript,
+        targetInputBudgetTokens: options.targetInputBudgetTokens,
+      });
 }
 
 export function buildCompactSummaryRequestMessages(

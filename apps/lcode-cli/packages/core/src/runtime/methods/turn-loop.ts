@@ -316,25 +316,27 @@ export async function compactTurnRequestBeforeModelStep(
         state.turnAbortSignal,
       );
     }
-    const earlyRapidRefill = evaluateRapidRefill(state.compactTracking);
+    // 单步只评估一次 stepRapidRefill，且仅硬容量压力压缩写入 compactTracking，防止同步双计数与软预算污染。
+    const stepRapidRefill = evaluateRapidRefill(state.compactTracking);
+    const sharedCompactContext = {
+      archiveReadAvailable,
+      compactReason: CompactReason.ContextLimit,
+      maxRetainedHistoricalMedia: state.maxRetainedHistoricalMedia,
+      model: state.model,
+      modelStepIndex: state.modelStepCount,
+      phase: compactPhase,
+      rapidRefill: stepRapidRefill,
+      turnRequestState: state.turnRequestState,
+    };
     if (
       await activateBackgroundCompact(
         runtime,
-        {
-          compactReason: CompactReason.ContextLimit,
-          modelStepIndex: state.modelStepCount,
-          phase: compactPhase,
-          rapidRefill: earlyRapidRefill,
-          archiveReadAvailable,
-          model: state.model,
-          turnRequestState: state.turnRequestState,
-        },
+        sharedCompactContext,
         state.turnTraceContext,
         state.events,
         state.turnAbortSignal,
       )
     ) {
-      recordCompactSuccess(state, earlyRapidRefill);
       recordCompactHistoryRound(state);
       // 新增输入可能很大；使用现成候选后仍需检查当前请求，不能把候选有效误作容量安全。
     }
@@ -355,32 +357,29 @@ export async function compactTurnRequestBeforeModelStep(
     }
     throwIfTurnAborted(state.turnAbortSignal);
 
-    const rapidRefill = evaluateRapidRefill(state.compactTracking);
+    const autoCompactContext = {
+      ...sharedCompactContext,
+      requestTools,
+      lastCompactWasCapacityPressure: undefined as boolean | undefined,
+    };
     const autoCompactOutcome = await runtime.autoCompactIfNeeded(
       state.turnTraceContext,
       state.events,
       state.turnAbortSignal,
-      {
-        compactReason: CompactReason.ContextLimit,
-        modelStepIndex: state.modelStepCount,
-        phase: compactPhase,
-        rapidRefill,
-        model: state.model,
-        requestTools,
-        archiveReadAvailable,
-        turnRequestState: state.turnRequestState,
-      },
+      autoCompactContext,
     );
     if (autoCompactOutcome === "rapid_refill_blocked") {
       throw createCompactRapidRefillError({
-        consecutiveRapidRefills: rapidRefill.consecutiveRapidRefills,
+        consecutiveRapidRefills: stepRapidRefill.consecutiveRapidRefills,
         maxConsecutiveRapidRefills: MAX_CONSECUTIVE_RAPID_REFILLS,
         toolTurnThreshold: RAPID_REFILL_TOOL_TURN_THRESHOLD,
-        toolTurnsSinceCompact: rapidRefill.toolTurnsSinceCompact,
+        toolTurnsSinceCompact: stepRapidRefill.toolTurnsSinceCompact,
       });
     }
     if (autoCompactOutcome === "compacted") {
-      recordCompactSuccess(state, rapidRefill);
+      if (autoCompactContext.lastCompactWasCapacityPressure === true) {
+        recordCompactSuccess(state, stepRapidRefill);
+      }
       recordCompactHistoryRound(state);
     }
   });

@@ -1,5 +1,17 @@
-import type { MessageId, MessageWithParts, Model, ModelUsage, TraceContext } from "../deps.js";
-import type { MainTurnCacheHitAggregate, RuntimeModelTextResult } from "../types.js";
+import { estimateMessageTokens } from "../deps.js";
+import type {
+  AutoCompactTokenOverride,
+  MessageId,
+  MessageWithParts,
+  Model,
+  ModelUsage,
+  TraceContext,
+} from "../deps.js";
+import type {
+  MainTurnCacheHitAggregate,
+  RunModelTextRequestOptions,
+  RuntimeModelTextResult,
+} from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
@@ -61,6 +73,42 @@ export function findLatestCommittedAssistantUsage(
     if (baseline) return { messageIndex, baseline };
   }
   return undefined;
+}
+
+export function buildProviderUsageTokenOverride(
+  messages: RunModelTextRequestOptions["messages"],
+  sourceEntries: readonly (RuntimeMessageEntry | undefined)[],
+): AutoCompactTokenOverride | undefined {
+  const latestUsage = findLatestCommittedAssistantUsage(sourceEntries);
+  if (!latestUsage || latestUsage.messageIndex >= messages.length) {
+    return undefined;
+  }
+
+  const { baseline, messageIndex } = latestUsage;
+  const incrementalStartIndex =
+    baseline.contextUsageTokens === undefined ? messageIndex : messageIndex + 1;
+  const incrementalTokenCount = estimateMessageTokens(messages.slice(incrementalStartIndex));
+  const providerBaseTokenCount = baseline.contextUsageTokens ?? baseline.inputTokens;
+  return {
+    baseTokenCount: providerBaseTokenCount,
+    cacheReadTokens: baseline.cacheReadTokens,
+    cacheWriteTokens: baseline.cacheWriteTokens,
+    contextUsageTokenCount: baseline.contextUsageTokens,
+    incrementalTokenCount,
+    outputTokens: baseline.outputTokens,
+    source: "provider_usage",
+    tokenCount: providerBaseTokenCount + incrementalTokenCount,
+  };
+}
+
+export function estimateCurrentModelInputTokens(
+  messages: RunModelTextRequestOptions["messages"],
+  sourceEntries: readonly (RuntimeMessageEntry | undefined)[] = [],
+): number {
+  return (
+    buildProviderUsageTokenOverride(messages, sourceEntries)?.tokenCount ??
+    estimateMessageTokens(messages)
+  );
 }
 
 export function mainTurnCacheHitAggregateFromMessages(input: {

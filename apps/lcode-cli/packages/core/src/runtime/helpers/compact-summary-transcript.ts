@@ -4,6 +4,7 @@ import {
   foldTextForCompactSummary,
   foldToolInputForCompactSummary,
 } from "./tool-argument-offload.js";
+import { projectCompactMediaForRetry } from "./compact-media.js";
 
 export interface ProjectCompactSummaryTranscriptOptions {
   aggressive?: boolean;
@@ -27,7 +28,7 @@ export function projectCompactSummaryTranscript(
       typeof message.content === "string"
         ? [{ type: "text", text: message.content }]
         : message.content.filter((block) => block.type !== "reasoning");
-    const content: ModelMessageContentBlock[] =
+    const baseBlocks: ModelMessageContentBlock[] =
       aggressive && !isFinalInstruction
         ? rawContent.map((block) =>
             block.type === "text"
@@ -35,6 +36,16 @@ export function projectCompactSummaryTranscript(
               : block,
           )
         : [...rawContent];
+    // 原因：激进摘要折叠此前只处理 text 块，超窗重试时图片/视频/二进制文档原样残留导致持续爆窗。
+    // 修复依据：激进模式下同步剥离非指令消息中的媒体块，保留来源提示文本供摘要记录上下文线索。
+    const strippedMediaContent =
+      aggressive && !isFinalInstruction
+        ? projectCompactMediaForRetry([{ role: message.role, content: baseBlocks }]).messages[0]
+            ?.content
+        : baseBlocks;
+    const content: ModelMessageContentBlock[] = Array.isArray(strippedMediaContent)
+      ? strippedMediaContent
+      : baseBlocks;
     if (message.toolCalls?.length) {
       content.push({
         type: "text",

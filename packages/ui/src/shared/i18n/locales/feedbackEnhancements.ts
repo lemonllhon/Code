@@ -1,6 +1,7 @@
 import { artifactWorkbenchEnUS, artifactWorkbenchZhCN } from "./artifactWorkbench.js";
 import { backupProxyEnUS, backupProxyZhCN } from "./backupProxy.js";
 import { chatCatalogPolishEnUS, chatCatalogPolishZhCN } from "./chatCatalogPolish.js";
+import { compactErrorBannerEnUS, compactErrorBannerZhCN } from "./compactErrorBanner.js";
 import { usageAnalyticsX01EnUS, usageAnalyticsX01ZhCN } from "./usageAnalyticsX01.js";
 import { extensionHardeningEnUS, extensionHardeningZhCN } from "./extensionHardening.js";
 import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
@@ -10,6 +11,7 @@ import { webSearchFallbackEnUS, webSearchFallbackZhCN } from "./webSearchFallbac
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
   ...usageAnalyticsX01ZhCN,
+  ...compactErrorBannerZhCN,
   ...chatCatalogPolishZhCN,
   ...backupProxyZhCN,
   ...extensionHardeningZhCN,
@@ -28,6 +30,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
   ...usageAnalyticsX01EnUS,
+  ...compactErrorBannerEnUS,
   ...chatCatalogPolishEnUS,
   ...backupProxyEnUS,
   ...extensionHardeningEnUS,

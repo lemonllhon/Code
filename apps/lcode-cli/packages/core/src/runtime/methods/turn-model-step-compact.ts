@@ -92,6 +92,7 @@ export async function runReactiveCompactAttempt(
         // captured request 与当前 state 必须同时剥离，否则估算或 canonical replacement 仍会固化 recall。
         activeEntries: filterTurnRecallOverlayEntries(input.activeEntries),
         archiveReadAvailable: input.archiveReadAvailable,
+        maxRetainedHistoricalMedia: state.maxRetainedHistoricalMedia,
         modelStepIndex: input.modelStepIndex,
         rapidRefillCount: input.rapidRefillCount,
         model: state.model,

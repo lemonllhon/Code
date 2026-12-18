@@ -1668,7 +1668,7 @@
     "packages/ui/src/components/ui/collapsible.tsx": "0e1a54101f8b399c587cb99745e92c75b6c909f472b35f9fc547c6d72545750c",
     "packages/ui/src/components/ui/command.tsx": "1fe04c2ebb0160ae5698170fb96db580acf777a079b727cb5cf77dd3f7763bad",
     "packages/ui/src/components/ui/context-menu.tsx": "8fd16600cf5084cdd55101df7ca16c649e3b2207a3b23bfa975372e00a8088c4",
-    "packages/ui/src/components/ui/dialog.tsx": "dbe9bde72a688b9ef8b338b7780fd542b229eb41925f8caea89eb39379d41420",
+    "packages/ui/src/components/ui/dialog.tsx": "221ed415a427c6412bbd9f1358103055a6c9ce75a3c6f68ba7509f97431c0f7b",
     "packages/ui/src/components/ui/diff-viewer.tsx": "351cf7fbafcab0ab03b33490490bf451d26a2c1276b7be16a74dd8f15d484656",
     "packages/ui/src/components/ui/disclosure.tsx": "161b71b2c7a23ec40042441e9e9a310d4520635a0201ad1d3cedd01a3ee57c1f",
     "packages/ui/src/components/ui/dropdown-menu.tsx": "ff4c069123e43c70ea1b29c12ecbfc086bc10a34fcc02807ed9ae33f1a0131a5",
@@ -18428,7 +18428,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/dialog.tsx",
-          "sha256": "dbe9bde72a688b9ef8b338b7780fd542b229eb41925f8caea89eb39379d41420"
+          "sha256": "221ed415a427c6412bbd9f1358103055a6c9ce75a3c6f68ba7509f97431c0f7b"
         },
         {
           "file": "packages/ui/src/components/ui/diff-viewer.tsx",

@@ -6,26 +6,22 @@ import {
 } from "../deps.js";
 import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-session-type.js";
 import {
+  countCompactMediaBlocks,
   getRuntimeEntriesToSummarize,
   selectCompactEntriesAfterPromptTooLong,
   isTurnCancellationError,
   isModelContextExceededError,
   isModelMediaTooLargeError,
-  logMediaBudgetProjection,
-  logMediaCapabilityProjection,
   truncateCompactSummaryRequestEntriesAfterPromptTooLong,
-  projectCompactMediaForRetry,
-  projectMessagesForModelMediaPolicy,
-  logCompactMediaRetryProjection,
 } from "../helpers/index.js";
 import type { RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
-  buildCompactSummaryRequestMessages,
   canUseCompactSummaryTruncationFallback,
   capCompactSummaryMaxOutputTokens,
   createCompactContextExceededFinishError,
   createCompactPromptTooLongError,
+  prepareCompactSummaryRequestMessages,
 } from "./compact-active-helpers.js";
 import {
   runCompactSummaryModelRequest,
@@ -35,7 +31,6 @@ import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-h
 import { recordModelUsageFact } from "./usage-observability.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
 import { runWithModelInvocationContext } from "@lcode/contracts";
-import { buildProviderRequestMessages } from "../helpers/provider-request-messages.js";
 import { nativeContextFromEntries, nativeModelScope } from "./compact-native-context.js";
 import type {
   CompactConversationAttempt,
@@ -83,6 +78,8 @@ export async function requestCompactConversationSummary(
   const enableAggressiveSummaryTranscript = (useNative: boolean): boolean => {
     if (useNative || aggressiveSummaryTranscript) return false;
     aggressiveSummaryTranscript = true;
+    // 激进折叠必然用于上下文超限收敛，同时剥离媒体防止视觉载荷继续拖累摘要请求。
+    stripMediaForSummary = true;
     this.logger?.info("Compact summary hit context limit; retrying with aggressive folding", {
       ...traceContextToLogContext(modelTraceContext),
       event: "compact.request.summary_transcript_fold.retry",
@@ -157,72 +154,29 @@ export async function requestCompactConversationSummary(
             execute: undefined,
           }))
         : compactTools;
-    const requestMessages = useNative
-      ? buildProviderRequestMessages({
-          entries: entriesForSummary,
-          applyCacheControl: false,
-          archiveReadAvailable: options.archiveReadAvailable,
-          useMidConversationSystem,
-        }).messages
-      : buildCompactSummaryRequestMessages(entriesForSummary, compactPrompt, {
-          aggressiveSummaryTranscript,
-          useMidConversationSystem,
-          archiveReadAvailable: options.archiveReadAvailable,
-          targetInputBudgetTokens: context.inputBudgetTokens,
-        });
+    const projectionArgs = {
+      aggressiveSummaryTranscript,
+      archiveReadAvailable: options.archiveReadAvailable,
+      compactModel,
+      compactPrompt,
+      maxRetainedHistoricalMedia: options.maxRetainedHistoricalMedia,
+      modelTraceContext,
+      stripMediaForSummary,
+      targetInputBudgetTokens: context.inputBudgetTokens,
+      useMidConversationSystem,
+      useNative,
+    };
+    const projectedRequestMessages = await prepareCompactSummaryRequestMessages(
+      this,
+      entriesForSummary,
+      { ...projectionArgs, logProjections: true },
+    );
     const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
-    const recordableRequestMessages =
+    const projectedRecordableMessages =
       recordableEntries === entriesForSummary
-        ? requestMessages
-        : buildCompactSummaryRequestMessages(recordableEntries, compactPrompt, {
-            aggressiveSummaryTranscript,
-            useMidConversationSystem,
-            archiveReadAvailable: options.archiveReadAvailable,
-            targetInputBudgetTokens: context.inputBudgetTokens,
-          });
-    // Compact 曾只执行 capability projection，漏掉普通 turn 共用的聚合
-    // 媒体预算；统一走模型媒体策略，避免 summary 请求绕过全局请求上限。
-    const mediaPolicyProjection = projectMessagesForModelMediaPolicy(
-      requestMessages,
-      compactModel.properties.inputFormat,
-    );
-    logMediaCapabilityProjection(
-      this.logger,
-      modelTraceContext,
-      mediaPolicyProjection.capabilityProjection,
-      {
-        event: "compact.request.media_capability_projection",
-        message: "Compact request media capability projection",
-        model: `${compactModel.providerId}/${compactModel.modelId}`,
-      },
-    );
-    logMediaBudgetProjection(
-      this.logger,
-      modelTraceContext,
-      mediaPolicyProjection.mediaBudgetProjection,
-      {
-        event: "compact.request.media_projection",
-        message: "Compact request media budget projection",
-      },
-    );
-    let projectedRequestMessages = mediaPolicyProjection.messages;
-    let projectedRecordableMessages =
-      recordableRequestMessages === requestMessages
         ? projectedRequestMessages
-        : projectMessagesForModelMediaPolicy(
-            recordableRequestMessages,
-            compactModel.properties.inputFormat,
-          ).messages;
-    if (stripMediaForSummary) {
-      // 复用通用 media budget 文案会污染 summary 的 provider-visible 内容。
-      const mediaProjection = projectCompactMediaForRetry(projectedRequestMessages);
-      projectedRequestMessages = mediaProjection.messages;
-      projectedRecordableMessages =
-        recordableRequestMessages === requestMessages
-          ? projectedRequestMessages
-          : projectCompactMediaForRetry(projectedRecordableMessages).messages;
-      logCompactMediaRetryProjection(this.logger, modelTraceContext, mediaProjection);
-    }
+        : await prepareCompactSummaryRequestMessages(this, recordableEntries, projectionArgs);
+    const summaryHadMedia = countCompactMediaBlocks(projectedRequestMessages) > 0;
 
     const modelRequestEvent = this.createEvent(
       SessionEventType.ModelRequest,
@@ -322,7 +276,6 @@ export async function requestCompactConversationSummary(
       if (isTurnCancellationError(error, options.abortSignal)) {
         throw error;
       }
-      if (options.backgroundCandidate) throw error;
       if (isModelMediaTooLargeError(error) && !stripMediaForSummary) {
         stripMediaForSummary = true;
         this.logger?.info("Compact summary hit media-size error; retrying with stripped media", {
@@ -333,6 +286,22 @@ export async function requestCompactConversationSummary(
         });
         continue;
       }
+      // 原因：图片视觉 token 撑爆摘要窗口时供应商通常返回 ModelContextExceeded 而非 413；
+      // 此前不剥图导致后台摘要直接失败、前台摘要把图片原样带进所有后续重试。
+      if (isModelContextExceededError(error) && !stripMediaForSummary && summaryHadMedia) {
+        stripMediaForSummary = true;
+        this.logger?.info(
+          "Compact summary hit context limit with media; retrying with stripped media",
+          {
+            ...traceContextToLogContext(modelTraceContext),
+            errorMessage: error instanceof Error ? error.message : String(error),
+            event: "compact.request.context_exceeded_strip_media.retry",
+            module: "core.runtime",
+          },
+        );
+        continue;
+      }
+      if (options.backgroundCandidate) throw error;
       if (isModelContextExceededError(error)) {
         // 原因：摘要请求超窗时先原地折叠超长工具参数/单段文本，再在保留尾预算上限内重选；
         // 当保留尾已触及预算上限无法继续扩尾时，允许 Auto/Reactive 安全截断最早待摘要轮次以收敛。
@@ -363,7 +332,20 @@ export async function requestCompactConversationSummary(
     const contextError = createCompactContextExceededFinishError(result);
     if (contextError) {
       // compact summary 也可能以 finishReason 返回超窗而不是 throw；
-      // 必须先进入同一套折叠、预算受限重选与截断兜底逻辑，避免 finishReason 路径丢上下文或卡死。
+      // 必须先剥离媒体再进入同一套折叠、预算受限重选与截断兜底逻辑，避免 finishReason 路径丢上下文或卡死。
+      if (!stripMediaForSummary && summaryHadMedia) {
+        stripMediaForSummary = true;
+        this.logger?.info(
+          "Compact summary hit length finish with media; retrying with stripped media",
+          {
+            ...traceContextToLogContext(modelTraceContext),
+            errorMessage: contextError.message,
+            event: "compact.request.context_exceeded_strip_media.retry",
+            module: "core.runtime",
+          },
+        );
+        continue;
+      }
       if (enableAggressiveSummaryTranscript(useNative)) continue;
       if (reselectEntriesAfterPromptTooLong(contextError)) continue;
       if (truncateEntriesAfterPromptTooLong(contextError, true)) continue;

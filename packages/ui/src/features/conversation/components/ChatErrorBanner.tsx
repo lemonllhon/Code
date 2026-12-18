@@ -266,8 +266,10 @@ export function ChatErrorBanner({
             </Button>
             <Dialog open={detailsDialogOpen} onOpenChange={setDetailsDialogOpen}>
               <DialogContent className="max-w-2xl">
-                <DialogHeader>
-                  <DialogTitle className="whitespace-pre-wrap">{localizedErrorMessage}</DialogTitle>
+                <DialogHeader className="pr-8">
+                  <DialogTitle className="whitespace-pre-wrap break-words">
+                    {localizedErrorMessage}
+                  </DialogTitle>
                   <DialogDescription>
                     {intl.formatMessage({ id: "chat.error.expandDetails" })}
                   </DialogDescription>

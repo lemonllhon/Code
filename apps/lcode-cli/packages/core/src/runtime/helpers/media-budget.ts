@@ -54,18 +54,22 @@ export function projectMessagesForModelMediaPolicy(
   messages: ModelInputMessage[],
   inputFormat: ModelInputFormat,
   options: {
+    allowProtectedMediaOverflow?: boolean;
     latestRealUserMessageIndex?: number;
     maxRecentMediaGroups?: number;
     maxRetainedHistoricalMedia?: number;
+    preserveLatestUserMedia?: boolean;
   } = {},
 ): ModelMediaPolicyProjection {
   // 直接调用 Model 的辅助链路曾只补 capability、漏掉聚合预算；两阶段必须
   // 在同一个请求策略边界串联，避免新增消费者继续手工拼装而遗漏其中一半。
   const capabilityProjection = projectMessagesForInputFormat(messages, inputFormat);
   const mediaBudgetProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
+    allowProtectedMediaOverflow: options.allowProtectedMediaOverflow,
     latestRealUserMessageIndex: options.latestRealUserMessageIndex,
     maxRecentMediaGroups: options.maxRecentMediaGroups,
     maxRetainedHistoricalMedia: options.maxRetainedHistoricalMedia,
+    preserveLatestUserMedia: options.preserveLatestUserMedia,
   });
   return {
     capabilityProjection,
@@ -75,6 +79,7 @@ export function projectMessagesForModelMediaPolicy(
 }
 
 export interface MediaBudgetProjectionOptions {
+  allowProtectedMediaOverflow?: boolean;
   latestRealUserMessageIndex?: number;
   maxHistoricalMediaBytes?: number;
   maxMediaBytes?: number;
@@ -107,7 +112,10 @@ export function projectMessagesForMediaBudget(
       options.maxRetainedHistoricalMedia ?? DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS,
   });
 
-  if (preliminaryPlan.protectedMediaBytes > maxMediaBytes) {
+  if (
+    options.allowProtectedMediaOverflow !== true &&
+    preliminaryPlan.protectedMediaBytes > maxMediaBytes
+  ) {
     const errorCode = MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE;
     const error = createCoreError(
       CoreErrorType.InvalidInput,

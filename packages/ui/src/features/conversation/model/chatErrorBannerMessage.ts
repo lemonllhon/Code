@@ -42,6 +42,15 @@ export function isModelConfigMissingError(error: Pick<LCodeUiError, "code" | "me
   return Boolean(error.code && MODEL_CONFIG_MISSING_CODES.has(error.code));
 }
 
+const COMPACT_RAPID_REFILL_MESSAGE_PREFIX = "Autocompact stopped because the context refilled";
+
+export function isCompactRapidRefillBreakerError(error: LCodeUiError): boolean {
+  return (
+    error.attribution?.reason === "compact_rapid_refill_breaker" ||
+    error.message.startsWith(COMPACT_RAPID_REFILL_MESSAGE_PREFIX)
+  );
+}
+
 export function isBooleanThinkingRequestError(error: LCodeUiError): boolean {
   const { attribution } = error;
   return (
@@ -90,6 +99,10 @@ export function resolveChatErrorBannerDisplayMessage(
   }
   const speedFailureMessage = formatSpeedFailureErrorMessage(error, intl);
   if (speedFailureMessage) return speedFailureMessage;
+
+  if (isCompactRapidRefillBreakerError(error)) {
+    return intl.formatMessage({ id: "chat.error.compactRapidRefillBreaker" });
+  }
 
   if (isBooleanThinkingRequestError(error)) {
     return intl.formatMessage({ id: "chat.error.booleanThinkingRequired" });

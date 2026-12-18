@@ -9,19 +9,13 @@ import {
   hasEnoughMessagesToCompact,
   shouldAutoCompact,
 } from "../deps.js";
-import type {
-  AutoCompactPolicyConfig,
-  AutoCompactTokenOverride,
-  SessionEvent,
-  TraceContext,
-} from "../deps.js";
-import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import type { AutoCompactPolicyConfig, SessionEvent, TraceContext } from "../deps.js";
 import {
   throwIfTurnAborted,
   isTurnCancellationError,
   buildRuntimeProviderRequestMessages,
+  projectMessagesForModelMediaPolicy,
 } from "../helpers/index.js";
-import type { RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
 import {
@@ -38,7 +32,11 @@ import type {
   CompactAttemptOutcome,
   ReactiveCompactLoopContext,
 } from "./turn-loop-state.js";
-import { findLatestCommittedAssistantUsage } from "./turn-model-step-usage.js";
+import {
+  buildProviderUsageTokenOverride,
+  estimateCurrentModelInputTokens,
+} from "./turn-model-step-usage.js";
+export { estimateCurrentModelInputTokens };
 import {
   resolveModelSwitchTokenOverrideFallback,
   runModelSwitchAwareAutoCompact,
@@ -81,7 +79,17 @@ export async function autoCompactIfNeeded(
     archiveReadAvailable: context.archiveReadAvailable,
     model: context.model,
   });
-  const { messages: activeMessages, sourceEntries } = activeProjection;
+  const { messages: rawActiveMessages, sourceEntries } = activeProjection;
+  // 按模型能力与非抛出滑窗预投影媒体，确保预算估算只计真正会发送给供应商的活跃图片，不误计纯文本模型或窗口外旧图。
+  const activeMessages = projectMessagesForModelMediaPolicy(
+    rawActiveMessages,
+    context.model.properties.inputFormat,
+    {
+      allowProtectedMediaOverflow: true,
+      latestRealUserMessageIndex: activeProjection.diagnostics.latestRealUserMessageIndex,
+      maxRetainedHistoricalMedia: context.maxRetainedHistoricalMedia,
+    },
+  ).messages;
   const tokenOverride =
     buildProviderUsageTokenOverride(activeMessages, sourceEntries) ??
     (context.phase === CompactPhase.PreRequest
@@ -136,6 +144,7 @@ export async function autoCompactIfNeeded(
           capacityThreshold,
           reason: "capacity_safe_first_send",
         });
+      if (activated) context.lastCompactWasCapacityPressure = false;
       return activated ? "compacted" : "skipped";
     }
     decision = {
@@ -193,6 +202,7 @@ export async function autoCompactIfNeeded(
     ...autoCompactDecisionLogContext(decision),
   });
 
+  const isCapacityPressure = decision.tokenCount >= decision.capacityThreshold;
   try {
     const compactResult = await runModelSwitchAwareAutoCompact(
       this,
@@ -205,6 +215,7 @@ export async function autoCompactIfNeeded(
     );
     if (compactResult.outcome === "skipped") return "skipped";
     context.turnRequestState.entries = compactResult.entries;
+    context.lastCompactWasCapacityPressure = isCapacityPressure;
     this.autoCompactConsecutiveFailures = 0;
     this.logger?.info("Auto compact completed", {
       ...traceContextToLogContext(turnTraceContext),
@@ -234,45 +245,6 @@ export async function autoCompactIfNeeded(
     });
     return "failed";
   }
-}
-
-function buildProviderUsageTokenOverride(
-  messages: RunModelTextRequestOptions["messages"],
-  sourceEntries: readonly (RuntimeMessageEntry | undefined)[],
-): AutoCompactTokenOverride | undefined {
-  const latestUsage = findLatestCommittedAssistantUsage(sourceEntries);
-  if (!latestUsage || latestUsage.messageIndex >= messages.length) {
-    return undefined;
-  }
-
-  const { baseline, messageIndex } = latestUsage;
-  const incrementalStartIndex =
-    baseline.contextUsageTokens === undefined ? messageIndex : messageIndex + 1;
-  const incrementalTokenCount = estimateMessageTokens(messages.slice(incrementalStartIndex));
-  // usage 归属于已提交 assistant，反向扫描可随 history replacement 自然移动，
-  // 不再依赖可能失效的绝对 message cursor。若 output 是否存在已被历史归一化抹平，
-  // 则 provider input 只覆盖 assistant 之前的请求，assistant 本身仍进入本地增量。
-  const providerBaseTokenCount = baseline.contextUsageTokens ?? baseline.inputTokens;
-  return {
-    baseTokenCount: providerBaseTokenCount,
-    cacheReadTokens: baseline.cacheReadTokens,
-    cacheWriteTokens: baseline.cacheWriteTokens,
-    contextUsageTokenCount: baseline.contextUsageTokens,
-    incrementalTokenCount,
-    outputTokens: baseline.outputTokens,
-    source: "provider_usage",
-    tokenCount: providerBaseTokenCount + incrementalTokenCount,
-  };
-}
-
-export function estimateCurrentModelInputTokens(
-  messages: RunModelTextRequestOptions["messages"],
-  sourceEntries: readonly (RuntimeMessageEntry | undefined)[] = [],
-): number {
-  return (
-    buildProviderUsageTokenOverride(messages, sourceEntries)?.tokenCount ??
-    estimateMessageTokens(messages)
-  );
 }
 
 export async function reactiveCompactAfterContextExceeded(
@@ -307,7 +279,17 @@ export async function reactiveCompactAfterContextExceeded(
     archiveReadAvailable: context.archiveReadAvailable,
     model: context.model,
   });
-  const { messages: activeMessages, sourceEntries } = activeProjection;
+  const { messages: rawActiveMessages, sourceEntries } = activeProjection;
+  // 按模型能力与非抛出滑窗预投影媒体，确保预算估算只计真正会发送给供应商的活跃图片，不误计纯文本模型或窗口外旧图。
+  const activeMessages = projectMessagesForModelMediaPolicy(
+    rawActiveMessages,
+    context.model.properties.inputFormat,
+    {
+      allowProtectedMediaOverflow: true,
+      latestRealUserMessageIndex: activeProjection.diagnostics.latestRealUserMessageIndex,
+      maxRetainedHistoricalMedia: context.maxRetainedHistoricalMedia,
+    },
+  ).messages;
   if (!hasEnoughMessagesToCompact(activeMessages)) {
     this.logger?.warn("Reactive compact skipped because there is not enough history", {
       ...traceContextToLogContext(turnTraceContext),
@@ -354,6 +336,9 @@ export async function reactiveCompactAfterContextExceeded(
         },
         compactReason: CompactReason.ProviderOverflow,
         initialPromptTooLongCause: originalError,
+        ...(context.maxRetainedHistoricalMedia !== undefined
+          ? { maxRetainedHistoricalMedia: context.maxRetainedHistoricalMedia }
+          : {}),
         phase: CompactPhase.Reactive,
         trigger: CompactTrigger.Reactive,
         activeEntries,

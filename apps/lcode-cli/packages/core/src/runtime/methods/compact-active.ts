@@ -55,6 +55,7 @@ export async function compactActiveConversation(
     autoCompactThreshold?: number;
     compactReason?: CompactReason;
     initialPromptTooLongCause?: unknown;
+    maxRetainedHistoricalMedia?: number;
     phase?: CompactPhase;
     sourceCommandId?: string;
     trigger?: CompactTrigger;
@@ -127,6 +128,7 @@ async function compactActiveConversationImpl(
     autoCompactThreshold?: number;
     compactReason?: CompactReason;
     initialPromptTooLongCause?: unknown;
+    maxRetainedHistoricalMedia?: number;
     phase?: CompactPhase;
     sourceCommandId?: string;
     trigger?: CompactTrigger;

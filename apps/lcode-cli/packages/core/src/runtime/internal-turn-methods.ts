@@ -199,6 +199,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
       autoCompactThreshold?: number;
       compactReason?: CompactReason;
       initialPromptTooLongCause?: unknown;
+      maxRetainedHistoricalMedia?: number;
       phase?: CompactPhase;
       sourceCommandId?: string;
       trigger?: CompactTrigger;

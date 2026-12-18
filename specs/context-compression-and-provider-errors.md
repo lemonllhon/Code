@@ -347,3 +347,69 @@ flowchart LR
 - **C14**：
   - 构造 40+ 轮会话且模拟无精确 token 差值的持续 `context_exceeded`：验证 `reselect` 最多执行 2 次且按比例跳组，随后必定触发最多 3 次 `truncate` 兜底，总请求数严格有界（`<= 7` 次，杜绝 25 次死循环）。
   - 构造 200+ 条中等长度（4k～8k 字符）中文/工具输出的超长历史，验证启用 `aggressive: true` + `targetInputBudgetTokens` 后总字符确定性收敛到预算内，同时保留末尾摘要指令与近期 4 条消息完整。
+
+## 2026-12-19：多模态图片上下文压缩修复、熔断计数纠偏与错误详情弹窗交互/汉化
+
+问题复查确认三组缺陷（含用户反馈的 `reason=compact_rapid_refill_breaker` 截图与带图会话压缩异常）：
+
+1. **多模态上下文压缩失明与恢复断裂**：
+   - `estimateMessageTokens` 将 `image`/`video`/非文本 `file` 块全部按短占位文本估算（约 5 tokens/张），导致 `capGroupsToPreserveByTokenBudget`（55% 保留尾上限）、压缩后 `truePostCompactTokenCount`、超窗 `tokenGap` 裁组和 `microcompact` 压力评估对图片体积极度低估。
+   - `compact-active-request.ts` 默认带图发送摘要请求，且仅在 `isModelMediaTooLargeError`（413 / `too_many_images`）时开启 `stripMediaForSummary`；遇到 `ModelContextExceeded`（token 超窗）或 `finishReason === "length"` 时不剥离图片，`aggressive` 摘要折叠仅折叠 `text` 块，后台候选更是直接抛出失败；同时摘要转录先将 `tool` 改为 `user` 抹除 `toolCallId` 后再执行 `projectMessagesForModelMediaPolicy`，且漏掉附件路径物化。
+   - 主请求遇到图片撑爆上下文窗口返回 `ModelContextExceeded` 时，`tryReactiveMediaOffloadRecovery` 仅认 `isModelMediaTooLargeError` 而跳过历史媒体降载，直接进入被动压缩并受低估影响把图片继续留在保留尾，反复超窗撞入 `compact_rapid_refill_breaker`；且降低后的 `state.maxRetainedHistoricalMedia` 未透传给压缩链路。
+2. **快速回填熔断计数偏差与后台激活追加尾未限流**：
+   - `turn-loop.ts` 在同一步内先激活后台候选并调用 `recordCompactSuccess`（将 `toolTurnsSinceCompact` 归零、递增 `consecutiveRapidRefills`），紧接着零工具回合后再次 `evaluateRapidRefill` 调用 `autoCompactIfNeeded`，把单步双倍计入 `consecutiveRapidRefills`；后台激活拼接的 `[...preservedEntries, ...appended]` 未校验 `maxPreservedTokens`。
+   - 软工作预算触发的自动/后台压缩仍累加 `consecutiveRapidRefills`，导致后续遇到真实硬超窗或被动超窗被提前熔断。
+3. **错误详情弹窗视觉遮挡与汉化缺失**：
+   - `DialogHeader` 默认缺少右侧关闭按钮预留内边距，`ChatErrorBanner` 的长多行错误标题第一行与 `absolute top-4 right-4` 的 `×` 按钮重叠。
+   - `chatErrorBannerMessage.ts` 未对 `reason === "compact_rapid_refill_breaker"` 提供本地化映射，中文界面直接显示核心层硬编码英文。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Est as media-token-estimate / manual.ts
+  participant Loop as turn-loop.ts / compact.ts / compact-background.ts
+  participant Req as compact-active-request.ts
+  participant Rec as turn-model-step-failure.ts / reactive-media-offload-recovery.ts
+  participant UI as dialog.tsx / ChatErrorBanner.tsx / chatErrorBannerMessage.ts
+
+  Est->>Loop: 为 image/video/二进制 file 提供保守视觉 token 估算
+  Loop->>Loop: 预算评估前先按模型能力与非抛出滑窗投影，避免旧历史图与纯文本模型误估
+  Loop->>Loop: 后台激活校验 mergedPreserved <= maxPreservedTokens；单步至多计 1 次且仅硬容量/被动压缩计入熔断
+  Loop->>Req: 摘要先物化路径→媒体策略投影(含 maxRetainedHistoricalMedia)→再转录；超窗/length/激进/413 均剥离媒体(保留来源提示)
+  Rec->>Rec: 413 最多 2 次渐进降载(减半→0)；ModelContextExceeded 且含历史媒体时先降载至 0 重试再退回被动压缩
+  UI->>UI: DialogHeader 默认 pr-8 避让关闭按钮；compact_rapid_refill_breaker 映射中英文文案
+```
+
+- **媒体感知 Token 估算**（所有者：`apps/lcode-cli/packages/core/src/compact/media-token-estimate.ts`、`compact/manual.ts`、`runtime/methods/compact.ts`）：
+  - `estimateMediaBlockTokens(block)` 仅对真实媒体块（`image`、`video` 及无正文 `text` 且含 `dataUrl`/`uri` 的 `file`）估算视觉/文档 token，已卸载或去重的文本占位块仍按普通文本估算。
+  - `image` 保底 `1,200` tokens，解码体积超过 `64 KiB` 后每 `64 KiB` 增加 `256` tokens，单张上限 `4,096` tokens；`video` 区间 `[4,096, 32,768]`；非文本 `file`（如 PDF）区间 `[1,500, 32,768]`。
+  - `estimateMessageTokens` 累加 `estimateMediaBlockTokens`，使保留尾 `maxPreservedTokens` 裁剪、`truePostCompactTokenCount`、`tokenGap` 裁组与微压缩文本清理压力感知真实图片负载。
+  - `autoCompactIfNeeded` 与 `estimateCurrentModelInputTokens` 在本地估算前，按当前模型 `inputFormat` 与非抛出滑窗投影（`maxMediaBytes: Number.MAX_SAFE_INTEGER`，透传 `maxRetainedHistoricalMedia`）预投影消息，确保纯文本模型不把已降级图片计为视觉 token、视觉模型不把窗口外将被卸载的旧图重复计入预算。
+- **摘要请求媒体投影顺序与全面剥图兜底**（所有者：`compact-active-request.ts`、`compact-active-helpers.ts`、`compact-summary-transcript.ts`、`compact-media.ts`）：
+  - 摘要请求构建顺序统一为：`buildProviderRequestMessages` → 尽力物化附件路径（失败降级不阻断压缩）→（若 `stripMediaForSummary` 则先剥离媒体，避免 native 路径提前触发 40 MiB 保护报错）→ `projectMessagesForModelMediaPolicy`（保留真实 `role: "tool"` / `toolCallId` 以正确归组并解析 `file_path`；非 native 摘要设 `preserveLatestUserMedia: false` 并透传 `maxRetainedHistoricalMedia`）→ 非 native 路径再执行 `projectCompactSummaryTranscript` 并附加 `compactPrompt`。
+  - `projectCompactMediaForRetry` 保留原有占位类型语义并在存在来源路径/文件名时附带来源提示（无来源时仍保持 `"[image]"` / `"[video]"` / `"[document]"`）；`projectCompactSummaryTranscript` 在 `aggressive: true` 时同样剥离残余媒体块。
+  - `compact-active-request.ts` 在以下任一情形自动开启 `stripMediaForSummary = true` 重试：1) `isModelMediaTooLargeError`（含后台预压缩，允许最多 1 次剥图重试）；2) `isModelContextExceededError` 且本次摘要仍含媒体；3) `createCompactContextExceededFinishError`（`length` 空完成）且本次摘要仍含媒体；4) 进入 `enableAggressiveSummaryTranscript` 时同步开启剥图。
+- **超窗与 413 历史媒体降载联动**（所有者：`reactive-media-offload-recovery.ts`、`turn-model-step-failure.ts`、`turn-loop-state.ts`、`compact.ts`、`compact-active.ts`）：
+  - `isModelMediaTooLargeError` 允许最多 `2` 次有界历史媒体降载（第 1 次减半，第 2 次降至 `0`），不改写规范 `MessageHistory` 与 `SessionStore`。
+  - `isModelContextExceededError` 在进入被动压缩前，若本次请求实际发送了有意义体量的历史媒体（`historicalSentCount >= 2`，或存在历史媒体且估算历史媒体 token `>= 2,400` 或占当前模型上下文窗口 `>= 5%`）且本轮尚未执行过超窗媒体降载，则先将 `state.maxRetainedHistoricalMedia = 0` 重试 1 次；若仍超窗再按原顺序进入 `recoverModelStepAfterContextExceeded`，并将 `state.maxRetainedHistoricalMedia` 透传至 `AutoCompactLoopContext`、`ReactiveCompactLoopContext` 与 `compactActiveConversation`。
+- **快速回填熔断单步唯一计数、软预算隔离与后台激活尾预算守卫**（所有者：`turn-loop.ts`、`turn-loop-state.ts`、`compact.ts`、`compact-background.ts`）：
+  - `activateBackgroundCompact` 在提交 `[...value.summary.preservedEntries, ...appended]` 前，若 `appended.length > 0` 且合并后估算 token 超过当前模型 `maxPreservedTokens`，记录 `compact.background.skipped`（`reason: "appended_exceeds_preserved_budget"`）并放弃本次过期候选，交给同一步的 `autoCompactIfNeeded` 执行一次受预算约束的干净压缩。
+  - `compactTurnRequestBeforeModelStep` 在单次模型步内只评估一次 `stepRapidRefill = evaluateRapidRefill(state.compactTracking)`，绝不因同一步内“后台激活 + 后续自动压缩”产生双倍递增。
+  - 仅硬容量压力自动压缩（`decision.tokenCount >= decision.capacityThreshold`）与被动超窗压缩（`recoverModelStepAfterContextExceeded`）调用 `recordCompactSuccess` 更新 `state.compactTracking`；软工作预算自动压缩与后台软预算激活只记录 `recordCompactHistoryRound`，不污染 `consecutiveRapidRefills`。
+- **错误详情弹窗避让与多语言文案**（所有者：`packages/ui/src/components/ui/dialog.tsx`、`ChatErrorBanner.tsx`、`chatErrorBannerMessage.ts`、`zh-CN.ts`、`en-US.ts`）：
+  - `DialogHeader` 默认增加 `pr-8` 以避让 `DialogContent` 右上角 `absolute top-4 right-4` 关闭按钮（显式传入 `px-*`/`p-*`/`pr-*`/`pe-*` 的调用方仍由 `tailwind-merge` 按需覆盖）；`ChatErrorBanner` 的 `<DialogHeader className="pr-8">` 与 `<DialogTitle className="whitespace-pre-wrap break-words">` 在桌面及 `320px–390px` 窄屏均不与关闭按钮重叠且不水平溢出。
+  - `resolveChatErrorBannerDisplayMessage` 识别 `error.attribution?.reason === "compact_rapid_refill_breaker"`（及旧持久化记录的英文消息兜底匹配），通过 `chat.error.compactRapidRefillBreaker` 分别展示中文与英文可读指引，同时在详情 `<pre>` 中保留 `reason=compact_rapid_refill_breaker` 诊断信息。
+
+### 验收
+
+- **C15（多模态图片压缩与恢复）**：
+  - `estimateMessageTokens` 对带图消息返回包含图片视觉 token 的非零估算（单张 `>= 1,200` tokens），对已卸载占位文本仅按文本估算；带多张图片的保留尾在 `capGroupsToPreserveByTokenBudget` 中严格受 `maxPreservedTokens` 约束。
+  - 摘要请求在 `ModelContextExceeded`、`finishReason === "length"`、`aggressive` 与后台 413 场景下均自动剥离图片并收敛成功；媒体滑窗在 `role: "tool"` 转为转录前执行，保留并行工具分组与 `file_path` 来源映射。
+  - 主请求因多张历史图片触发 `ModelContextExceeded` 时先将历史媒体降载为 `0` 重试 1 次；若仍超窗再走被动压缩且 `maxRetainedHistoricalMedia` 透传到摘要请求；413 严格限图场景支持减半后继续降至 `0` 的 2 步有界恢复。
+- **C16（熔断计数与后台追加尾守卫）**：
+  - 后台候选在 pending 期间追加超大 `appended` 超出 `maxPreservedTokens` 时，激活阶段主动放弃该候选并由前台单次受控压缩接管；同一步内绝不对 `consecutiveRapidRefills` 双倍计数。
+  - 连续多次软工作预算压缩/后台激活不累计 `consecutiveRapidRefills`，不会导致随后首次硬超窗或被动超窗被误熔断；连续 3 次真实硬容量/被动压缩在 `< 3` 工具回合内回填仍正常触发 `compact_rapid_refill_breaker`。
+- **U02（错误详情弹窗与汉化）**：
+  - `resolveChatErrorBannerDisplayMessage` 对 `reason=compact_rapid_refill_breaker`（及无 attribution 旧消息）在 `zh-CN` 输出中文提示、在 `en-US` 输出英文提示。
+  - `DialogHeader` 默认带 `pr-8`，`ChatErrorBanner` 详情弹窗标题带 `whitespace-pre-wrap break-words` 且 `DialogHeader` 带 `pr-8` 避让关闭按钮。

@@ -11,6 +11,7 @@ import type {
   TraceContext,
 } from "@lcode/contracts";
 import { modelMessageContentBlockToText, modelMessageContentToText } from "@lcode/contracts";
+import { estimateMessageMediaTokens } from "./media-token-estimate.js";
 import { groupByAssistantStartedRounds } from "./rounds.js";
 
 const EMPTY_TOOL_CALL_INPUT_JSON = "{}";
@@ -102,7 +103,9 @@ export function buildManualCompactBoundary(
 
 export function estimateMessageTokens(messages: readonly CompactModelMessage[]): number {
   return messages.reduce((total, message) => {
-    let tokens = estimatePromptTokens(modelMessageContentToTokenEstimateText(message.content));
+    let tokens =
+      estimatePromptTokens(modelMessageContentToTokenEstimateText(message.content)) +
+      estimateMessageMediaTokens(message.content);
     // assistant toolCalls 独立保存在 content 之外，旧估算只读取 content，
     // 大型工具入参会被完整发给 provider，却在 auto compact 和 preflight 中计为 0。
     for (const toolCall of message.toolCalls ?? []) {

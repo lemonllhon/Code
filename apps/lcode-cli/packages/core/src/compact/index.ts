@@ -4,6 +4,13 @@ export {
   type BlockSqueezeOptions,
 } from "./block-squeeze.js";
 export {
+  DEFAULT_IMAGE_MAX_TOKENS,
+  DEFAULT_IMAGE_MIN_TOKENS,
+  estimateMediaBlockTokens,
+  estimateMessageMediaTokens,
+  hasProviderVisibleMediaBlock,
+} from "./media-token-estimate.js";
+export {
   COMPACT_PROMPT_TOO_LONG_RETRY_MARKER,
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE,
   MAX_COMPACT_PROMPT_TOO_LONG_RETRIES,

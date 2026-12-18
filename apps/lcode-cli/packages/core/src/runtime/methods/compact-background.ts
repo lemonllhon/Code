@@ -40,6 +40,7 @@ import {
   backgroundIdentity,
   backgroundCompactEligible,
   classifyBackgroundCompactFailureReason,
+  isMergedPreservedTailWithinBudget,
   type ReadyCompact,
 } from "./compact-background-context.js";
 import { persistBackgroundCompact, restoreBackgroundCompact } from "./compact-background-store.js";
@@ -247,6 +248,18 @@ export async function activateBackgroundCompact(
   const candidate = slot.take(identity(runtime, context.model, context.turnRequestState.entries));
   if (!candidate) return false;
   const { value, appended } = candidate;
+  const mergedPreserved = [...value.summary.preservedEntries, ...appended];
+  if (
+    appended.length > 0 &&
+    !isMergedPreservedTailWithinBudget(runtime, context.model, mergedPreserved)
+  ) {
+    runtime.logger?.info("Background compact skipped", {
+      event: "compact.background.skipped",
+      module: "core.runtime",
+      reason: "appended_exceeds_preserved_budget",
+    });
+    return false;
+  }
   const commitContext: CompactConversationAttempt = {
     ...value.context,
     // 原因：沿用准备开始时间会把数小时的闲置算成前台压缩等待；生成耗时已在 ready 诊断记录。
@@ -273,7 +286,7 @@ export async function activateBackgroundCompact(
   const result = await commitCompactConversationSummary.call(
     runtime,
     commitContext,
-    { ...value.summary, preservedEntries: [...value.summary.preservedEntries, ...appended] },
+    { ...value.summary, preservedEntries: mergedPreserved },
     value.lastMessageId,
   );
   context.turnRequestState.entries = result.entries;

@@ -16,6 +16,17 @@ interface CompactMediaPlaceholderProjection {
   replacedMediaCount: number;
 }
 
+export function countCompactMediaBlocks(messages: readonly ModelInputMessage[]): number {
+  let count = 0;
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const block of message.content) {
+      if (isCompactMediaBlock(block)) count += 1;
+    }
+  }
+  return count;
+}
+
 export function projectCompactMediaForRetry(
   messages: readonly ModelInputMessage[],
 ): CompactMediaPlaceholderProjection {
@@ -86,17 +97,50 @@ function projectCompactBlock(block: ModelMessageContentBlock): {
   replaced: boolean;
 } {
   if (block.type === "image") {
-    return { block: compactPlaceholderBlock("[image]"), replaced: true };
+    return {
+      block: compactPlaceholderBlock("image", extractCompactMediaSourceHint(block)),
+      replaced: true,
+    };
   }
   // video 与 image/document 同语义：retry 媒体瘦身漏掉 video 会让大体积 base64
   // 原样穿过 retry 请求，违背占位投影的目的。
   if (block.type === "video") {
-    return { block: compactPlaceholderBlock("[video]"), replaced: true };
+    return {
+      block: compactPlaceholderBlock("video", extractCompactMediaSourceHint(block)),
+      replaced: true,
+    };
   }
   if (block.type === "file" && isCompactDocumentMedia(block)) {
-    return { block: compactPlaceholderBlock("[document]"), replaced: true };
+    return {
+      block: compactPlaceholderBlock("document", extractCompactMediaSourceHint(block)),
+      replaced: true,
+    };
   }
   return { block: cloneCompactBlock(block), replaced: false };
+}
+
+function isCompactMediaBlock(block: ModelMessageContentBlock): boolean {
+  return (
+    block.type === "image" ||
+    block.type === "video" ||
+    (block.type === "file" && isCompactDocumentMedia(block))
+  );
+}
+
+function extractCompactMediaSourceHint(
+  block: Extract<ModelMessageContentBlock, { type: "image" | "video" | "file" }>,
+): string | undefined {
+  const path = block.source?.path?.trim();
+  if (path) return path;
+  if (block.type === "file") {
+    const name = block.name?.trim();
+    if (name) return name;
+  }
+  const placeholder = block.source?.placeholder?.trim();
+  if (placeholder && placeholder !== "Read image" && placeholder !== "Read video") {
+    return placeholder;
+  }
+  return undefined;
 }
 
 function isCompactDocumentMedia(
@@ -107,9 +151,11 @@ function isCompactDocumentMedia(
 }
 
 function compactPlaceholderBlock(
-  text: "[document]" | "[image]" | "[video]",
+  kind: "document" | "image" | "video",
+  sourceHint?: string,
 ): ModelMessageContentBlock {
-  return { type: "text", text };
+  // 无来源提示时保持原有短占位文案，有路径/文件名时附带来源以便摘要保留可回查线索。
+  return { type: "text", text: sourceHint ? `[${kind}: ${sourceHint}]` : `[${kind}]` };
 }
 
 function cloneCompactBlock(block: ModelMessageContentBlock): ModelMessageContentBlock {

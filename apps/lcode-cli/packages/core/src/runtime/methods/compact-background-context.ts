@@ -144,3 +144,23 @@ export function classifyBackgroundCompactFailureReason(error: unknown): string {
   }
   return "model_error";
 }
+
+/**
+ * 原因：后台候选 pending 期间前台可能继续执行大工具步，若原样拼接超预算的 appended，
+ * 激活后仍超窗并立刻触发同一步第二次压缩。修复依据：超出保留尾硬预算时放弃旧候选，交由前台单次受控压缩接管。
+ */
+export function isMergedPreservedTailWithinBudget(
+  runtime: AgentRuntimeInternal,
+  model: Model,
+  mergedPreserved: readonly RuntimeMessageEntry[],
+): boolean {
+  const useMidConversationSystem =
+    runtime.config.midConversationSystem?.mode === "force" ||
+    model.properties.supportsMidConversationSystem;
+  const maxPreservedTokens = resolveCompactMaxPreservedTokens(
+    resolveCompactInputBudgetTokens(model),
+  );
+  return (
+    estimateRuntimeEntryTokens(mergedPreserved, { useMidConversationSystem }) <= maxPreservedTokens
+  );
+}

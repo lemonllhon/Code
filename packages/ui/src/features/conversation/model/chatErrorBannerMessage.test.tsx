@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DialogHeader } from "@/components/ui/dialog.js";
+import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
+import enUS from "@/shared/i18n/locales/en-US.js";
+import zhCN from "@/shared/i18n/locales/zh-CN.js";
+import {
+  isCompactRapidRefillBreakerError,
+  resolveChatErrorBannerDisplayMessage,
+} from "./chatErrorBannerMessage.js";
+
+function makeIntl(locale: "zh-CN" | "en-US"): IntlInstance {
+  const messages: Record<string, string> = locale === "zh-CN" ? zhCN : enUS;
+  return {
+    formatMessage({ id }, values) {
+      let text = messages[id] ?? id;
+      if (values) {
+        for (const [key, value] of Object.entries(values)) {
+          text = text.replaceAll(`{${key}}`, String(value));
+        }
+      }
+      return text;
+    },
+  };
+}
+
+test("U02: resolveChatErrorBannerDisplayMessage localizes compact_rapid_refill_breaker in zh-CN and en-US", () => {
+  const attributedError = {
+    code: "ModelContextExceeded",
+    message:
+      "Autocompact stopped because the context refilled within fewer than 3 tool turns after compaction 3 times in a row. A file or tool output may be too large. Read it in smaller chunks, or start a new session.",
+    attribution: {
+      source: "runtime" as const,
+      reason: "compact_rapid_refill_breaker",
+    },
+  };
+  const legacyUnattributedError = {
+    code: "ModelContextExceeded",
+    message:
+      "Autocompact stopped because the context refilled within fewer than 3 tool turns after compaction 3 times in a row.",
+  };
+
+  assert.equal(isCompactRapidRefillBreakerError(attributedError), true);
+  assert.equal(isCompactRapidRefillBreakerError(legacyUnattributedError), true);
+
+  assert.match(
+    resolveChatErrorBannerDisplayMessage(attributedError, makeIntl("zh-CN")),
+    /自动压缩已停止.*连续 3 次.*图片或工具输出/u,
+  );
+  assert.match(
+    resolveChatErrorBannerDisplayMessage(legacyUnattributedError, makeIntl("zh-CN")),
+    /自动压缩已停止/u,
+  );
+  assert.match(
+    resolveChatErrorBannerDisplayMessage(attributedError, makeIntl("en-US")),
+    /Autocompact stopped because the context refilled.*file, image, or tool output/u,
+  );
+});
+
+test("U02: DialogHeader reserves pr-8 right clearance for DialogContent close button", () => {
+  const html = renderToStaticMarkup(<DialogHeader>Error title</DialogHeader>);
+  assert.match(html, /class="[^"]*\bpr-8\b[^"]*"/u);
+});
