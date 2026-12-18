@@ -1,5 +1,11 @@
+import { useMemo } from "react";
 import { decodeCustomModelValue } from "@lcode/shared";
 import type { LCodeConfigOption } from "@lcode/shared";
+import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import {
+  selectWorkspaceLCodeState,
+  useLCodeSessionStore,
+} from "@/features/conversation/store/lcodeSessionStore.js";
 
 const FEEDBACK_MODEL_OPTIONS_PREVIEW_LIMIT = 12;
 
@@ -42,4 +48,30 @@ export function readCurrentAgentModelContext(
       .slice(0, FEEDBACK_MODEL_OPTIONS_PREVIEW_LIMIT)
       .map((option) => option.name || option.value),
   };
+}
+
+export function isTextInputFocused(ownerDocument: Document): boolean {
+  const activeElement = ownerDocument.activeElement;
+  const view = ownerDocument.defaultView;
+  if (!activeElement || !view) return false;
+  return (
+    activeElement instanceof view.HTMLInputElement ||
+    activeElement instanceof view.HTMLTextAreaElement
+  );
+}
+
+export function useActiveFeedbackModelContext(): FeedbackAgentModelContext {
+  const activeWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
+  const activeWorkspaceIdentity = useTabStore(
+    (state) => state.activeWorkspaceIdentity ?? undefined,
+  );
+  const workspaceLCodeState = useLCodeSessionStore((state) =>
+    activeWorkspacePath
+      ? selectWorkspaceLCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
+      : null,
+  );
+  return useMemo(
+    () => readCurrentAgentModelContext(workspaceLCodeState?.configOptions),
+    [workspaceLCodeState?.configOptions],
+  );
 }

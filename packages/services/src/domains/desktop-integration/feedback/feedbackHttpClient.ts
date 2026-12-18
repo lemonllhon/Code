@@ -1,10 +1,6 @@
 import { redactFeedbackText } from "@lcode/shared";
-/* eslint-disable max-lines -- 反馈 HTTP 客户端集中维护新后端协议、鉴权头合并、OSS 表单直传和响应归一化。 */
-import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+/* eslint-disable max-lines -- 反馈 HTTP 客户端集中维护新后端协议、鉴权头合并与响应归一化。 */
 import { stat } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
 import { extname } from "node:path";
 
 import type {
@@ -33,17 +29,20 @@ import {
   isRetryableConnectionEstablishmentError,
 } from "#src/domains/providers/builtin-providers/api/networkErrorClassifier.js";
 import { resolveClientConfigPlatform } from "#src/domains/runtime-environment/runtime-tools/clientPlatform.js";
+import {
+  FeedbackUploadCanceledError,
+  uploadFeedbackAttachmentByCredential,
+  type FeedbackUploadCredentialResponse,
+  type FeedbackUploadProgressEvent,
+} from "./feedbackAttachmentUploader.js";
+
+export { FeedbackUploadCanceledError };
 
 interface FeedbackHttpClientOptions {
   baseUrl: string;
   apiClient: ApiClient;
   getAuthHeaders: () => Promise<Record<string, string>>;
   logger?: ServiceLogger;
-}
-
-interface FeedbackUploadProgressEvent {
-  uploadedBytes: number;
-  totalBytes: number;
 }
 
 interface FeedbackUploadFileOptions {
@@ -68,6 +67,9 @@ interface FeedbackTicketSummaryResponse {
   device_mid?: string;
   title?: string | null;
   status?: string | null;
+  external_url?: string | null;
+  upload_token?: string | null;
+  attachments_enabled?: boolean | null;
   created_at?: number | string | null;
   updated_at?: number | string | null;
 }
@@ -105,37 +107,11 @@ interface FeedbackAttachmentResponse {
   created_at?: number | string | null;
 }
 
-interface FeedbackUploadCredentialResponse {
-  attachment_id: string;
-  max_size: number;
-  callback: {
-    url: string;
-    body: string;
-    content_type: string;
-  };
-  oss: {
-    host: string;
-    path: string;
-    policy: string;
-    x_oss_signature: string;
-    x_oss_signature_version: string;
-    x_oss_credential: string;
-    x_oss_security_token: string;
-    x_oss_date: string;
-  };
-}
-
 const defaultLogger = createServiceLogger("feedback-http");
 const FEEDBACK_MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 const FEEDBACK_MAX_LOG_ATTACHMENT_BYTES = 1024 * 1024 * 1024;
 const FEEDBACK_CREATE_TIMEOUT_MS = 30_000;
-
-export class FeedbackUploadCanceledError extends Error {
-  constructor() {
-    super("Feedback upload canceled");
-    this.name = "FeedbackUploadCanceledError";
-  }
-}
+const MAX_CACHED_UPLOAD_TOKENS = 64;
 
 async function readResponseError(response: Response): Promise<string> {
   const text = await response.text().catch(() => "");
@@ -299,7 +275,20 @@ function sanitizeFeedbackLogUrl(url: string): string {
 }
 
 export class FeedbackHttpClient {
+  private readonly ticketUploadTokens = new Map<string, string>();
+
   constructor(private readonly options: FeedbackHttpClientOptions) {}
+
+  private rememberUploadToken(ticketId: string, uploadToken: string | undefined): void {
+    if (!uploadToken) return;
+    if (this.ticketUploadTokens.size >= MAX_CACHED_UPLOAD_TOKENS) {
+      const oldestKey = this.ticketUploadTokens.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.ticketUploadTokens.delete(oldestKey);
+      }
+    }
+    this.ticketUploadTokens.set(ticketId, uploadToken);
+  }
 
   private get apiBaseUrl(): string {
     return this.options.baseUrl.replace(/\/+$/, "");
@@ -453,6 +442,7 @@ export class FeedbackHttpClient {
       },
       authHeaders,
     );
+    this.rememberUploadToken(ticket.ticket_id, readString(ticket.upload_token));
     return mapCreatedTicket(ticket, input);
   }
 
@@ -480,11 +470,15 @@ export class FeedbackHttpClient {
   }
 
   async comment(id: string, body: string): Promise<FeedbackComment> {
+    const uploadToken = this.ticketUploadTokens.get(id);
     const message = await this.request<FeedbackMessageResponse>(
       `/feedback/ticket/${encodeURIComponent(id)}/message`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(uploadToken ? { "X-Feedback-Upload-Token": uploadToken } : {}),
+        },
         body: JSON.stringify({ content: { text: redactFeedbackText(body) } }),
       },
     );
@@ -509,15 +503,21 @@ export class FeedbackHttpClient {
       // 客户端先校验可以避免无意义请求，并给 UI 返回稳定错误。
       throw new Error(`Feedback attachment exceeds max size ${maxAttachmentBytes}`);
     }
+    const uploadToken = this.ticketUploadTokens.get(ticketId);
     const credential = await this.request<FeedbackUploadCredentialResponse>(
       "/feedback/attachment/upload-credential",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(uploadToken ? { "X-Feedback-Upload-Token": uploadToken } : {}),
+        },
         body: JSON.stringify({
           ticket_id: ticketId,
           ...(options?.messageId ? { message_id: options.messageId } : {}),
+          ...(uploadToken ? { upload_token: uploadToken } : {}),
           file_name: filename,
+          content_type: contentType,
           size: fileStats.size,
         }),
       },
@@ -525,7 +525,12 @@ export class FeedbackHttpClient {
     if (fileStats.size > credential.max_size) {
       throw new Error(`Feedback attachment exceeds max size ${credential.max_size}`);
     }
-    await uploadOssForm(credential, filePath, filename, contentType, {
+    await uploadFeedbackAttachmentByCredential({
+      apiClient: this.options.apiClient,
+      credential,
+      filePath,
+      filename,
+      contentType,
       size: fileStats.size,
       onUploadProgress: options?.onUploadProgress,
       signal: options?.signal,
@@ -614,6 +619,7 @@ function mapCreatedTicket(
     title: input.title,
     type: input.type,
     status: mapFeedbackStatus(ticket.status),
+    ...(readString(ticket.external_url) ? { external_url: readString(ticket.external_url) } : {}),
     created_at: createdAt,
     updated_at: normalizeFeedbackTime(ticket.updated_at, createdAt),
     description: input.description,
@@ -638,6 +644,7 @@ function mapTicketSummary(ticket: FeedbackTicketSummaryResponse): FeedbackTicket
     title: readString(ticket.title) ?? ticket.ticket_id,
     type: "bug",
     status: mapFeedbackStatus(ticket.status),
+    ...(readString(ticket.external_url) ? { external_url: readString(ticket.external_url) } : {}),
     created_at: createdAt,
     updated_at: normalizeFeedbackTime(ticket.updated_at, createdAt),
   };
@@ -774,6 +781,9 @@ function inferAttachmentKind(
 
 function mapFeedbackStatus(status: unknown): FeedbackTicketStatus {
   switch (readString(status)) {
+    case "resolved":
+    case "已解决":
+      return "已解决";
     case "closed":
     case "已归档":
       return "已归档";
@@ -927,161 +937,4 @@ async function requestWithHandshakeRetry(
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function uploadOssForm(
-  credential: FeedbackUploadCredentialResponse,
-  filePath: string,
-  filename: string,
-  contentType: string,
-  options: {
-    size: number;
-    onUploadProgress?: (event: FeedbackUploadProgressEvent) => void;
-    signal?: AbortSignal;
-  },
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const uploadUrl = new URL(credential.oss.host);
-    const requestImpl = uploadUrl.protocol === "https:" ? httpsRequest : httpRequest;
-    const boundary = `----lcode-feedback-${randomUUID()}`;
-    const fields = buildOssFormFields(credential);
-    const fieldBuffers = fields.map(([name, value]) => createMultipartField(boundary, name, value));
-    const fileHeader = Buffer.from(
-      `--${boundary}\r\n` +
-        `Content-Disposition: form-data; name="file"; filename="${escapeMultipartValue(filename)}"\r\n` +
-        `Content-Type: ${contentType}\r\n\r\n`,
-    );
-    const closing = Buffer.from(`\r\n--${boundary}--\r\n`);
-    const contentLength =
-      fieldBuffers.reduce((total, buffer) => total + buffer.byteLength, 0) +
-      fileHeader.byteLength +
-      options.size +
-      closing.byteLength;
-    let uploadedBytes = 0;
-    let settled = false;
-    let stream: ReturnType<typeof createReadStream> | null = null;
-
-    if (options.signal?.aborted) {
-      reject(new FeedbackUploadCanceledError());
-      return;
-    }
-
-    const req = requestImpl(
-      uploadUrl,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": `multipart/form-data; boundary=${boundary}`,
-          "Content-Length": String(contentLength),
-        },
-      },
-      (response) => {
-        const chunks: Buffer[] = [];
-        response.on("data", (chunk) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        response.on("end", () => {
-          if (settled) return;
-          settled = true;
-          const statusCode = response.statusCode ?? 0;
-          if (statusCode < 200 || statusCode >= 300) {
-            const body = Buffer.concat(chunks).toString("utf8");
-            reject(new Error(`OSS upload failed: HTTP ${statusCode}${body ? `: ${body}` : ""}`));
-            return;
-          }
-          options.onUploadProgress?.({
-            uploadedBytes: options.size,
-            totalBytes: options.size,
-          });
-          resolve();
-        });
-      },
-    );
-
-    const abortUpload = () => {
-      if (settled) return;
-      settled = true;
-      const error = new FeedbackUploadCanceledError();
-      stream?.destroy(error);
-      req.destroy(error);
-      reject(error);
-    };
-    options.signal?.addEventListener("abort", abortUpload, { once: true });
-
-    req.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      reject(options.signal?.aborted ? new FeedbackUploadCanceledError() : error);
-    });
-
-    for (const buffer of fieldBuffers) {
-      req.write(buffer);
-    }
-    req.write(fileHeader);
-
-    stream = createReadStream(filePath);
-    stream.on("data", (chunk) => {
-      stream?.pause();
-      uploadedBytes += Buffer.byteLength(chunk);
-      // 这里按文件内容进度上报，不把 multipart 表单头尾计入用户可见进度。
-      options.onUploadProgress?.({
-        uploadedBytes: Math.min(uploadedBytes, options.size),
-        totalBytes: options.size,
-      });
-      const canContinue = req.write(chunk, () => {
-        if (stream && !stream.destroyed) {
-          stream.resume();
-        }
-      });
-      if (!canContinue) {
-        req.once("drain", () => {
-          if (stream && !stream.destroyed) {
-            stream.resume();
-          }
-        });
-      }
-    });
-    stream.on("error", (error) => {
-      req.destroy(error);
-    });
-    stream.on("end", () => {
-      req.write(closing);
-      req.end();
-    });
-  });
-}
-
-function buildOssFormFields(credential: FeedbackUploadCredentialResponse): Array<[string, string]> {
-  const encodedCallback = Buffer.from(
-    JSON.stringify({
-      callbackUrl: credential.callback.url,
-      callbackBody: credential.callback.body,
-      callbackBodyType: credential.callback.content_type,
-    }),
-    "utf-8",
-  ).toString("base64");
-  const fields: Array<[string, string]> = [
-    ["key", credential.oss.path],
-    ["policy", credential.oss.policy],
-    ["x-oss-signature", credential.oss.x_oss_signature],
-    ["x-oss-signature-version", credential.oss.x_oss_signature_version],
-    ["x-oss-credential", credential.oss.x_oss_credential],
-    ["x-oss-security-token", credential.oss.x_oss_security_token],
-    ["x-oss-date", credential.oss.x_oss_date],
-    ["callback", encodedCallback],
-    ["success_action_status", "200"],
-  ];
-  return fields.filter(([, value]) => value);
-}
-
-function createMultipartField(boundary: string, name: string, value: string): Buffer {
-  return Buffer.from(
-    `--${boundary}\r\n` +
-      `Content-Disposition: form-data; name="${escapeMultipartValue(name)}"\r\n\r\n` +
-      `${value}\r\n`,
-  );
-}
-
-function escapeMultipartValue(value: string): string {
-  return value.replace(/["\r\n]/g, "_");
 }

@@ -161,8 +161,11 @@ nul
 !/packages/web/test/mcp-version-probe.test.mjs
 !/packages/web/test/tooltip-and-window-blur-pause.test.mjs
 !/packages/web/test/workflow-role-and-model-routing.test.mjs
+!/packages/web/test/feedback-center.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/feedback-center.html
+!/packages/web/test/fixtures/feedback-center.tsx
 !/packages/web/test/fixtures/tooltip-and-window-pause.html
 !/packages/web/test/fixtures/tooltip-and-window-pause.tsx
 !/packages/web/test/fixtures/workflow-role-and-model-routing.html

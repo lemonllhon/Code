@@ -37,11 +37,31 @@ export class FeedbackLocalTicketStore {
 
   async upsert(deviceMid: string, ticket: FeedbackTicketSummary): Promise<void> {
     const file = await this.read();
-    const next: StoredFeedbackTicket = { ...ticket, deviceMid };
+    const next: StoredFeedbackTicket = {
+      ...ticket,
+      ...(ticket.external_url ? { external_url: ticket.external_url } : {}),
+      deviceMid,
+    };
     const rest = file.tickets.filter(
       (current) => current.deviceMid !== deviceMid || current.id !== ticket.id,
     );
     await this.write({ tickets: [next, ...rest].slice(0, 200) });
+  }
+
+  async delete(deviceMid: string, ticketId: string): Promise<boolean> {
+    const normalizedId = ticketId.trim();
+    if (!normalizedId) {
+      return false;
+    }
+    const file = await this.read();
+    const nextTickets = file.tickets.filter(
+      (current) => !(current.deviceMid === deviceMid && current.id === normalizedId),
+    );
+    if (nextTickets.length === file.tickets.length) {
+      return false;
+    }
+    await this.write({ tickets: nextTickets });
+    return true;
   }
 
   private async read(): Promise<FeedbackTicketStoreFile> {
@@ -105,6 +125,9 @@ function isStoredFeedbackTicket(value: unknown): value is StoredFeedbackTicket {
     typeof value.title === "string" &&
     typeof value.type === "string" &&
     typeof value.status === "string" &&
+    (value.external_url === undefined ||
+      value.external_url === null ||
+      typeof value.external_url === "string") &&
     typeof value.created_at === "string" &&
     typeof value.updated_at === "string"
   );

@@ -208,7 +208,7 @@ test(
       await item(page, "反馈问题").click();
       const feedback = await page.evaluate(() => globalThis.__worktreeSidebar.facts().feedback);
       assert.match(feedback.description, /fork-a/);
-      assert.equal(feedback.includeLogs, false);
+      assert.equal(feedback.includeLogs, true);
       await open();
       await page.getByTestId("task-handoff").filter({ visible: true }).waitFor();
       assert.equal(await page.getByTestId("task-handoff").getAttribute("aria-disabled"), "true");

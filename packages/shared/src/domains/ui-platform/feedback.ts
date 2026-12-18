@@ -1,3 +1,6 @@
+import { redactFeedbackText } from "./feedbackPrivacy.js";
+import { isSystemBrowserUrl } from "./platform.js";
+
 export type FeedbackTicketType = "bug" | "usage" | "feature" | "performance";
 
 export type FeedbackTicketStatus =
@@ -105,6 +108,8 @@ export interface FeedbackTicketSummary {
   unread?: boolean;
   /** 最近一次用户动作时间 */
   last_user_activity_at?: string | null;
+  /** 关联的外部公开跟踪链接（例如 lemon-casino/LemonCode GitHub Issue URL）。 */
+  external_url?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -176,6 +181,8 @@ export interface FeedbackListQuery {
   type?: FeedbackTicketType;
   offset?: number;
   limit?: number;
+  /** 手动刷新列表时为 true，向网关同步未关闭工单的最新 GitHub Issue 状态。 */
+  refreshStatuses?: boolean;
 }
 
 export interface FeedbackListResult {
@@ -219,3 +226,100 @@ export const FEEDBACK_TICKET_FRAMEWORKS: {
   value: FeedbackTicketFrameworkSelectValue;
   label: string;
 }[] = [{ value: FEEDBACK_FRAMEWORK_NONE, label: "未指定" }, ...FEEDBACK_TICKET_FRAMEWORK_OPTIONS];
+
+export const LCODE_GITHUB_REPO_URL = "https://github.com/lemon-casino/LemonCode";
+export const LCODE_GITHUB_ISSUES_URL = `${LCODE_GITHUB_REPO_URL}/issues`;
+const MAX_GITHUB_NEW_ISSUE_URL_LENGTH = 6000;
+
+function redactPublicIssueText(raw: string): string {
+  return redactFeedbackText(raw)
+    .replace(/\b(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/g, "[REDACTED]")
+    .replace(/\b(glpat-[A-Za-z0-9_-]{20,})\b/g, "[REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_-]{16,})\b/g, "[REDACTED]")
+    .replace(/\b(AKIA[0-9A-Z]{16})\b/g, "[REDACTED]");
+}
+
+export function resolveFeedbackTicketExternalUrl(ticket: {
+  id: string;
+  external_url?: string | null;
+}): string {
+  const explicit = ticket.external_url?.trim();
+  if (explicit && isSystemBrowserUrl(explicit)) {
+    return explicit;
+  }
+  const issueMatch = /^(?:#|GH-)?(\d{1,10})$/iu.exec(ticket.id.trim());
+  if (issueMatch) {
+    return `${LCODE_GITHUB_ISSUES_URL}/${issueMatch[1]}`;
+  }
+  return LCODE_GITHUB_ISSUES_URL;
+}
+
+export function buildLCodeGitHubNewIssueUrl(params: {
+  title?: string;
+  description?: string;
+  type?: FeedbackTicketType;
+  module?: FeedbackTicketModule;
+  severity?: FeedbackTicketSeverity;
+  modelDisplay?: string;
+  appVersion?: string;
+  osPlatform?: string;
+  osArch?: string;
+}): string {
+  const rawDescription = params.description?.trim() ?? "";
+  const rawTitle = params.title?.trim() ?? "";
+  if (!rawDescription && !rawTitle) {
+    return `${LCODE_GITHUB_ISSUES_URL}/new`;
+  }
+
+  const redactedDesc = redactPublicIssueText(rawDescription);
+  const firstLine =
+    redactedDesc
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  const prefix =
+    params.type === "feature"
+      ? "[Feature]"
+      : params.type === "performance"
+        ? "[Performance]"
+        : params.type === "usage"
+          ? "[Usage]"
+          : "[Bug]";
+  const cleanTitleBase = redactPublicIssueText(rawTitle || firstLine).slice(0, 80) || "Feedback";
+  const finalTitle = cleanTitleBase.startsWith("[")
+    ? cleanTitleBase
+    : `${prefix} ${cleanTitleBase}`;
+
+  const envLines = [
+    params.appVersion ? `- LCode Version: \`${redactFeedbackText(params.appVersion)}\`` : null,
+    params.osPlatform || params.osArch
+      ? `- Platform: \`${[params.osPlatform, params.osArch].filter(Boolean).join("-")}\``
+      : null,
+    params.module ? `- Module: ${params.module}` : null,
+    params.severity ? `- Severity: ${params.severity}` : null,
+    params.modelDisplay ? `- Model: \`${redactFeedbackText(params.modelDisplay)}\`` : null,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join("\n");
+
+  const buildUrlWithDesc = (descSlice: string): string => {
+    const body = [
+      "### 问题描述",
+      "",
+      descSlice || cleanTitleBase,
+      ...(envLines ? ["", "### 运行环境", "", envLines] : []),
+    ].join("\n");
+    const url = new URL(`${LCODE_GITHUB_ISSUES_URL}/new`);
+    url.searchParams.set("title", finalTitle);
+    url.searchParams.set("body", body);
+    return url.toString();
+  };
+
+  let candidateDesc = redactedDesc.slice(0, 2400);
+  let builtUrl = buildUrlWithDesc(candidateDesc);
+  while (builtUrl.length > MAX_GITHUB_NEW_ISSUE_URL_LENGTH && candidateDesc.length > 200) {
+    candidateDesc = `${candidateDesc.slice(0, Math.floor(candidateDesc.length * 0.75))}…`;
+    builtUrl = buildUrlWithDesc(candidateDesc);
+  }
+  return builtUrl;
+}

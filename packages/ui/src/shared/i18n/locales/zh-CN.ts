@@ -17,7 +17,9 @@ import { settingsLayoutZhCN } from "./settingsLayout.js";
 import { workflowRoleRoutingZhCN } from "./workflowRoleRouting.js";
 import { roleTeamPanelZhCN } from "./roleTeamPanel.js";
 import { previewCardsZhCN } from "./previewCards.js";
+import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
 const zhCN: Record<string, string> = {
+  ...feedbackEnhancementsZhCN,
   ...previewCardsZhCN,
   ...lspZhCN,
   ...modelSpeedZhCN,
@@ -7159,7 +7161,7 @@ const zhCN: Record<string, string> = {
   "feedback.submit.simple.logsTitle": "日志",
   "feedback.submit.simple.logsLabel": "上传诊断日志",
   "feedback.submit.simple.logsHint":
-    "默认关闭。勾选后上传当天的诊断日志，不含数据库、配置文件或模型对话轨迹。已进行自动脱敏，仍可能包含业务信息，请谨慎选择。",
+    "默认开启。上传当天的脱敏诊断日志（不含数据库、配置文件或模型对话轨迹），便于快速定位问题；如涉及敏感业务信息可手动关闭。",
   "feedback.submit.simple.footerHint": "提交后可在“我的反馈”查看处理进展。",
   "feedback.submit.missingDescription": "请先描述问题",
   "feedback.submit.addScreenshot": "添加截图",

@@ -17,7 +17,9 @@ import { settingsLayoutEnUS } from "./settingsLayout.js";
 import { workflowRoleRoutingEnUS } from "./workflowRoleRouting.js";
 import { roleTeamPanelEnUS } from "./roleTeamPanel.js";
 import { previewCardsEnUS } from "./previewCards.js";
+import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
 const enUS: Record<string, string> = {
+  ...feedbackEnhancementsEnUS,
   ...previewCardsEnUS,
   ...lspEnUS,
   ...modelSpeedEnUS,
@@ -7511,7 +7513,7 @@ const enUS: Record<string, string> = {
   "feedback.submit.simple.logsTitle": "Logs",
   "feedback.submit.simple.logsLabel": "Upload diagnostic logs",
   "feedback.submit.simple.logsHint":
-    "Off by default. Uploads today's diagnostic logs, excluding databases, configuration files and model conversation traces. Automatic redaction may not remove all business information. Please choose carefully.",
+    "On by default. Uploads today's redacted diagnostic logs (excluding databases, configuration files and model conversation traces). Turn off manually if sensitive business details may remain.",
   "feedback.submit.simple.footerHint": "Track progress later in My feedback.",
   "feedback.submit.missingDescription": "Please describe the issue first",
   "feedback.submit.addScreenshot": "Add screenshot",

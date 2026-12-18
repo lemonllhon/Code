@@ -1,12 +1,13 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
 } from "react";
 import {
+  buildLCodeGitHubNewIssueUrl,
+  LCODE_VERSION,
   type FeedbackTicketModule,
   type FeedbackTicketSeverity,
   type FeedbackTicketType,
@@ -27,10 +28,7 @@ import {
   SubmitFooter,
 } from "./FeedbackSubmitSections.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
-import {
-  readCurrentAgentModelContext,
-  type FeedbackAgentModelContext,
-} from "./feedbackSubmitModelContext.js";
+import { isTextInputFocused, useActiveFeedbackModelContext } from "./feedbackSubmitModelContext.js";
 import { getErrorMessage } from "@/shared/lib/errorMessage.js";
 import { logger } from "@/shared/lib/logger.js";
 import type { FeedbackSubmitDraft } from "./feedbackStore.js";
@@ -50,17 +48,10 @@ import {
 import type { IFeedbackService } from "@lcode/services";
 import type { IPlatformService } from "@lcode/shared";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
-import {
-  selectWorkspaceLCodeState,
-  useLCodeSessionStore,
-} from "@/features/conversation/store/lcodeSessionStore.js";
 
 const DESCRIPTION_MAX = 4000;
 const CONTACT_MAX = 200;
 const MAX_SCREENSHOT_ATTACHMENTS = 5;
-
-type SubmitProgressState = FeedbackSubmissionProgressState;
 
 function shouldAutoCloseFeedbackOnTicketCreated({
   includeLogs,
@@ -74,7 +65,7 @@ function shouldAutoCloseFeedbackOnTicketCreated({
 
 export function FeedbackSubmitForm({
   feedbackService,
-  platform: _platform,
+  platform,
   initialDraft,
   submissionJobId,
   onSubmitted,
@@ -101,13 +92,15 @@ export function FeedbackSubmitForm({
   const [description, setDescription] = useState("");
   const [contact, setContact] = useState(() => readFeedbackContactPreference());
   const [screenshots, setScreenshots] = useState<ScreenshotAttachmentDraft[]>([]);
-  const [includeLogs, setIncludeLogs] = useState(false);
+  const [includeLogs, setIncludeLogs] = useState(true);
   const [ticketType, setTicketType] = useState<FeedbackTicketType>(DEFAULT_FEEDBACK_TYPE);
   const [ticketSeverity, setTicketSeverity] =
     useState<FeedbackTicketSeverity>(DEFAULT_FEEDBACK_SEVERITY);
   const [ticketModule, setTicketModule] = useState<FeedbackTicketModule>(DEFAULT_FEEDBACK_MODULE);
   const [submitting, setSubmitting] = useState(false);
-  const [submitProgress, setSubmitProgress] = useState<SubmitProgressState | null>(null);
+  const [submitProgress, setSubmitProgress] = useState<FeedbackSubmissionProgressState | null>(
+    null,
+  );
   const [submissionJob, setSubmissionJob] = useState<FeedbackSubmissionJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const submissionCopy = useFeedbackSubmissionCopy(formatMessage);
@@ -121,7 +114,7 @@ export function FeedbackSubmitForm({
     setTicketType(draft.type ?? DEFAULT_FEEDBACK_TYPE);
     setTicketSeverity(draft.severity ?? DEFAULT_FEEDBACK_SEVERITY);
     setTicketModule(draft.module ?? DEFAULT_FEEDBACK_MODULE);
-    setIncludeLogs(draft.includeLogs ?? false);
+    setIncludeLogs(draft.includeLogs ?? true);
     setScreenshots(
       (draft.screenshots ?? []).map((item, index) => ({
         id: `draft-${Date.now()}-${index}`,
@@ -373,36 +366,22 @@ export function FeedbackSubmitForm({
         submitProgress={submitProgress}
         submitDisabled={submitting || !description.trim()}
         onViewTickets={onViewTickets}
+        onOpenGitHubIssues={() =>
+          platform.openExternal(
+            buildLCodeGitHubNewIssueUrl({
+              description,
+              type: ticketType,
+              module: ticketModule,
+              severity: ticketSeverity,
+              modelDisplay: modelContext.display || modelContext.model,
+              appVersion: LCODE_VERSION,
+            }),
+          )
+        }
         onCancel={handleCancel}
         onSubmit={handleSubmit}
         formatMessage={formatMessage}
       />
     </div>
-  );
-}
-
-function isTextInputFocused(ownerDocument: Document) {
-  const activeElement = ownerDocument.activeElement;
-  const view = ownerDocument.defaultView;
-  if (!activeElement || !view) return false;
-  return (
-    activeElement instanceof view.HTMLInputElement ||
-    activeElement instanceof view.HTMLTextAreaElement
-  );
-}
-
-function useActiveFeedbackModelContext(): FeedbackAgentModelContext {
-  const activeWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
-  const activeWorkspaceIdentity = useTabStore(
-    (state) => state.activeWorkspaceIdentity ?? undefined,
-  );
-  const workspaceLCodeState = useLCodeSessionStore((state) =>
-    activeWorkspacePath
-      ? selectWorkspaceLCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
-      : null,
-  );
-  return useMemo(
-    () => readCurrentAgentModelContext(workspaceLCodeState?.configOptions),
-    [workspaceLCodeState?.configOptions],
   );
 }

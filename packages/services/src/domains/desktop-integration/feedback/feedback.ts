@@ -29,6 +29,7 @@ export interface IFeedbackService {
   ): Promise<FeedbackTicketDetail>;
   cancelCreate(operationId: string): Promise<void>;
   list(query?: FeedbackListQuery): Promise<FeedbackListResult>;
+  deleteLocal(id: string): Promise<void>;
   get(id: string): Promise<FeedbackTicketDetail>;
   comment(id: string, body: string): Promise<FeedbackComment>;
   uploadAttachmentWithProgress(

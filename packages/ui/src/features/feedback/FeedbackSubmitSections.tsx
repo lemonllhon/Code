@@ -1,4 +1,4 @@
-import { TID_FEEDBACK_LOGS_OPT_IN } from "@lcode/shared";
+import { TID_FEEDBACK_LOGS_OPT_IN, TID_FEEDBACK_OPEN_GITHUB } from "@lcode/shared";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -8,7 +8,7 @@ import { cn } from "@/shared/lib/utils.js";
 import { SubmitProgressView } from "./FeedbackSubmitProgressView.js";
 import { rememberFeedbackContactInput } from "./feedbackContactPreference.js";
 import type { FeedbackSubmissionProgressState } from "./feedbackSubmissionJob.js";
-import { InboxIcon } from "lucide-react";
+import { ExternalLinkIcon, InboxIcon } from "lucide-react";
 
 export function DescriptionSection({
   value,
@@ -111,6 +111,7 @@ export function SubmitFooter({
   submitDisabled,
   onCancel,
   onViewTickets,
+  onOpenGitHubIssues,
   onSubmit,
   formatMessage,
 }: {
@@ -119,6 +120,7 @@ export function SubmitFooter({
   submitDisabled: boolean;
   onCancel: () => void;
   onViewTickets: () => void;
+  onOpenGitHubIssues: () => void;
   onSubmit: () => void;
   formatMessage: (id: string) => string;
 }) {
@@ -132,22 +134,35 @@ export function SubmitFooter({
       ) : null}
       <div
         className={cn(
-          "flex items-center justify-between gap-3",
+          "flex flex-wrap items-center justify-between gap-2.5",
           submitting && submitProgress ? "mt-2.5" : "",
         )}
       >
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={onViewTickets}
-          disabled={submitting}
-          className="min-w-0 justify-start rounded-lg text-foreground-subtle hover:text-foreground"
-        >
-          <InboxIcon className="size-4 shrink-0" />
-          <span className="truncate">{formatMessage("feedback.center.ticketsTitle")}</span>
-        </Button>
-        <div className="flex shrink-0 justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={onViewTickets}
+            disabled={submitting}
+            className="min-w-0 justify-start rounded-lg text-foreground-subtle hover:text-foreground"
+          >
+            <InboxIcon className="size-4 shrink-0" />
+            <span className="truncate">{formatMessage("feedback.center.ticketsTitle")}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            data-testid={TID_FEEDBACK_OPEN_GITHUB}
+            onClick={onOpenGitHubIssues}
+            className="min-w-0 justify-start rounded-lg text-foreground-subtle hover:text-foreground"
+          >
+            <ExternalLinkIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{formatMessage("feedback.submit.openGitHubIssues")}</span>
+          </Button>
+        </div>
+        <div className="ml-auto flex shrink-0 justify-end gap-2">
           <Button variant="ghost" size="lg" onClick={onCancel}>
             {formatMessage("common.cancel")}
           </Button>

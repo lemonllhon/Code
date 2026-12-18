@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
 import type { ApiClient, FeedbackDeviceInfo } from "@lcode/shared";
 import {
-  buildRuntimeLCodeApiUrl,
   LCODE_BUILD_TIME,
   LCODE_COMMIT,
+  LCODE_UPDATE_SERVICE_ORIGIN,
   LCODE_VERSION,
 } from "@lcode/shared";
 import { Emitter } from "@lcode/rpc";
@@ -34,13 +34,14 @@ export interface CreateFeedbackServiceOptions {
     },
   ) => Promise<{ path: string; size: number }>;
   revealPath?: (path: string) => Promise<void>;
+  localStoreDir?: string;
 }
 
 function resolveApiBaseUrl(explicit?: string): string {
   return (
     explicit?.trim() ||
     process.env.LCODE_FEEDBACK_API_BASE?.trim() ||
-    buildRuntimeLCodeApiUrl(process.env, "/api/v1")
+    `${LCODE_UPDATE_SERVICE_ORIGIN}/api/v1`
   );
 }
 
@@ -77,10 +78,6 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
     return (await options.credentialService.load(LCODE_JWT_TOKEN_KEY))?.trim() || undefined;
   }
 
-  async function hasLcodeJwtToken(): Promise<boolean> {
-    return Boolean(await getLcodeJwtToken());
-  }
-
   const httpClient = new FeedbackHttpClient({
     baseUrl: apiBaseUrl,
     apiClient: options.apiClient,
@@ -99,7 +96,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
       return headers;
     },
   });
-  const localTicketStore = new FeedbackLocalTicketStore();
+  const localTicketStore = new FeedbackLocalTicketStore(options.localStoreDir);
   const uploadProgressEmitters = new Map<string, Emitter<FeedbackUploadProgress>>();
   const activeUploadControllers = new Map<string, AbortController>();
   const activeCreateControllers = new Map<string, AbortController>();
@@ -138,9 +135,9 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
             signal: controller.signal,
           },
         );
-        if (!(await hasLcodeJwtToken())) {
-          await localTicketStore.upsert(requireHostDeviceMid(), ticket);
-        }
+        // 无论是否持有历史账号令牌，本机提交的反馈均写入本地 tickets.json，
+        // 供「我的反馈」离线查看、一键跳转 GitHub Issue 以及仅本地删除。
+        await localTicketStore.upsert(requireHostDeviceMid(), ticket);
         return ticket;
       } finally {
         if (operationId && activeCreateControllers.get(operationId) === controller) {
@@ -154,11 +151,38 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
       activeCreateControllers.get(key)?.abort();
     },
     list: async (query) => {
-      if (await hasLcodeJwtToken()) {
-        return httpClient.list(query);
+      const deviceMid = requireHostDeviceMid();
+      let items = await localTicketStore.list(deviceMid, query);
+      if (query?.refreshStatuses && items.length > 0) {
+        const candidates = items
+          .filter((item) => item.status === "已提交" && /^(?:#|GH-)?\d+$/iu.test(item.id))
+          .slice(0, 10);
+        if (candidates.length > 0) {
+          await Promise.all(
+            candidates.map(async (candidate) => {
+              try {
+                const remote = await httpClient.get(candidate.id);
+                if (remote.status !== candidate.status || remote.external_url) {
+                  await localTicketStore.upsert(deviceMid, {
+                    ...candidate,
+                    status: remote.status,
+                    external_url: remote.external_url ?? candidate.external_url,
+                    updated_at: remote.updated_at || candidate.updated_at,
+                  });
+                }
+              } catch (_err) {
+                // 刷新单条远端 Issue 状态失败时保留本机已有记录，不阻断列表展示。
+                void _err;
+              }
+            }),
+          );
+          items = await localTicketStore.list(deviceMid, query);
+        }
       }
-      const items = await localTicketStore.list(requireHostDeviceMid(), query);
       return { items, total: items.length };
+    },
+    deleteLocal: async (id) => {
+      await localTicketStore.delete(requireHostDeviceMid(), id);
     },
     get: (id) => httpClient.get(id),
     comment: (id, body) => httpClient.comment(id, body),

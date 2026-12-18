@@ -96,7 +96,11 @@ export const FeedbackCenter = memo(function FeedbackCenterComponent({
               value="tickets"
               className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none"
             >
-              <TicketsView feedbackService={feedbackService} onCreateNew={() => setTab("submit")} />
+              <TicketsView
+                feedbackService={feedbackService}
+                platform={platform}
+                onCreateNew={() => setTab("submit")}
+              />
             </TabsContent>
           </Tabs>
         </DialogContent>

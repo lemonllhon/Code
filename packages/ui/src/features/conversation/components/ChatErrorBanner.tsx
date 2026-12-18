@@ -126,7 +126,7 @@ export function ChatErrorBanner({
       type: "bug",
       module: "模型调用报错",
       severity: "P2-中",
-      includeLogs: false,
+      includeLogs: true,
       description: buildErrorFeedbackDescription({
         message: localizedErrorMessage,
         detail: errorDetail,
