@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { errorAttributionSchema } from "@lcode/shared/lcode-protocol-v4";
 import { projectExecutionErrorPayload } from "./error-payload.js";
+import { executionFailureLogFields } from "./execution-failure-log.js";
 
 test("SR-06 route state and retry exhaustion survive Core projection and strict protocol validation", () => {
   const routing = {
@@ -68,4 +69,35 @@ test("only validated reasoning failure facts survive Core projection", () => {
       reasoningFailure === fact ? fact : undefined,
     );
   }
+});
+
+test("machine-readable providerErrorCode survives Core projection and executionFailureLogFields", () => {
+  const error = Object.assign(
+    new Error("WorkBuddy: Invalid request parameters (HTTP 400, code 11133)"),
+    {
+      context: {
+        source: "provider",
+        reason: "invalid_request",
+        statusCode: 400,
+        providerCode: "invalid_request_error",
+        retryable: false,
+      },
+    },
+  );
+  const projected = projectExecutionErrorPayload(error);
+  const parsed = errorAttributionSchema.parse(projected.attribution);
+  assert.equal(parsed.providerErrorCode, "invalid_request_error");
+  assert.equal(projected.message, "WorkBuddy: Invalid request parameters (HTTP 400, code 11133)");
+  assert.deepEqual(executionFailureLogFields({ attribution: parsed }), {
+    reason: "invalid_request",
+    statusCode: 400,
+    retryable: false,
+    providerErrorCode: "invalid_request_error",
+  });
+  assert.equal(
+    executionFailureLogFields({
+      attribution: { reason: "invalid_request", providerErrorCode: "unsafe free text!" },
+    }).providerErrorCode,
+    undefined,
+  );
 });

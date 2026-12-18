@@ -22,6 +22,7 @@ import {
 } from "./failure-inspection.js";
 import { classifyRoutingFailure } from "./failure-routing.js";
 import { readMappedAiSdkProviderBusinessError } from "./failure-ai-sdk-provider-error.js";
+import { readStructuredApiCallFailureDetails } from "./failure-api-call-details.js";
 import { isTlsFailure, isTransientTlsTransportFailure } from "./failure-tls.js";
 import { isModelStreamIdleTimeoutError } from "./stream-idle-timeout.js";
 
@@ -204,13 +205,18 @@ export function classifyModelFailure(
 
   if (statusCode === 400 || statusCode === 422) {
     const contextExceeded = isContextExceededFailure(unwrapped);
+    // 原因：非 OpenAI 协议（如 Anthropic Messages）的 400/422 JSON 错误不经过 ProviderBusinessError，
+    // 直接回退通用文案会抹除上游真实拒绝原因。修复依据：优先采用脱敏后的结构化 JSON 错误消息。
+    const structuredMessage = contextExceeded
+      ? undefined
+      : readStructuredApiCallFailureDetails(unwrapped)?.providerErrorMessage;
     return {
       code: contextExceeded
         ? ModelErrorCode.ModelContextExceeded
         : ModelErrorCode.InvalidModelRequest,
       message: contextExceeded
         ? "Model request exceeded the provider context window."
-        : "Provider rejected the model request.",
+        : (structuredMessage ?? "Provider rejected the model request."),
       reason: contextExceeded
         ? ModelFailureReasonValue.ContextExceeded
         : ModelFailureReasonValue.InvalidRequest,

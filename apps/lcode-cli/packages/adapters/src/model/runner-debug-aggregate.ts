@@ -1,3 +1,6 @@
+import { isSafeProviderErrorCode } from "./failure-api-call-details.js";
+import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
+import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
 import { normalizeReasoning, normalizeUsage } from "./runner-normalization.js";
 import type {
   AiSdkGenerateTextOptions,
@@ -201,12 +204,38 @@ function removeUndefined<T extends Record<string, unknown>>(value: T): Partial<T
   ) as Partial<T>;
 }
 
+const SAFE_SERIALIZED_CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{1,63}$/u;
+const SAFE_SERIALIZED_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{1,47}$/u;
+
+/**
+ * 原因：请求在 HTTP 4xx/5xx 阶段即失败时，`StreamTextResult.response` / `GenerateTextResult` 未填充 headers，
+ * 导致 `model-io` 丢失 `x-zcode-connection-id`、`request-id` 等路由与追踪头。
+ * 修复依据：沿异常/adapterError/cause 链提取响应头并立即经过 `sanitizeModelNetworkHeaders` 脱敏。
+ */
+export function resolveErrorResponseHeaders(error: unknown): Record<string, string> | undefined {
+  if (!error) return undefined;
+  const unwrapped = unwrapRetryError(error);
+  const candidate =
+    getResponseHeaders(unwrapped) ??
+    getResponseHeaders((unwrapped as { adapterError?: unknown } | null)?.adapterError);
+  if (!candidate) return undefined;
+  const sanitized = sanitizeModelNetworkHeaders(candidate);
+  return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+}
+
+export function hasNonEmptyHeaders(headers: unknown): boolean {
+  if (!headers || typeof headers !== "object") return false;
+  const sanitized = sanitizeModelNetworkHeaders(headers);
+  return Object.keys(sanitized).length > 0;
+}
+
 export function serializeError(error: unknown): Record<string, unknown> {
   if (error instanceof Error) {
     return {
       name: error.name,
       message: error.message,
       stack: error.stack,
+      ...extractSafeErrorChainScalars(error),
     };
   }
 
@@ -214,4 +243,64 @@ export function serializeError(error: unknown): Record<string, unknown> {
     name: "UnknownError",
     message: String(error),
   };
+}
+
+function extractSafeErrorChainScalars(topError: Error): Record<string, unknown> {
+  const seen = new WeakSet<object>();
+  let current: unknown = topError;
+  let code: string | undefined;
+  let statusCode: number | undefined;
+  let providerCode: string | undefined;
+  let causeName: string | undefined;
+
+  for (let depth = 0; depth <= 6; depth += 1) {
+    if (!current || typeof current !== "object" || seen.has(current)) break;
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const context =
+      record.context !== null && typeof record.context === "object"
+        ? (record.context as Record<string, unknown>)
+        : undefined;
+
+    if (
+      depth > 0 &&
+      typeof record.name === "string" &&
+      record.name !== topError.name &&
+      SAFE_SERIALIZED_NAME_PATTERN.test(record.name)
+    ) {
+      causeName = record.name;
+    }
+    if (!code && typeof record.code === "string" && SAFE_SERIALIZED_CODE_PATTERN.test(record.code)) {
+      code = record.code;
+    }
+    if (statusCode === undefined) {
+      const candidateStatus = record.statusCode ?? record.responseStatus ?? context?.statusCode;
+      if (
+        typeof candidateStatus === "number" &&
+        Number.isInteger(candidateStatus) &&
+        candidateStatus >= 100 &&
+        candidateStatus <= 599
+      ) {
+        statusCode = candidateStatus;
+      }
+    }
+    if (!providerCode) {
+      const rawProviderCode = record.providerCode ?? context?.providerCode;
+      const normalized =
+        typeof rawProviderCode === "number" && Number.isInteger(rawProviderCode)
+          ? String(rawProviderCode)
+          : rawProviderCode;
+      if (isSafeProviderErrorCode(normalized)) {
+        providerCode = normalized;
+      }
+    }
+    current = record.adapterError ?? record.cause;
+  }
+
+  return removeUndefined({
+    ...(causeName ? { causeName } : {}),
+    ...(code ? { code } : {}),
+    ...(providerCode ? { providerCode } : {}),
+    ...(statusCode !== undefined ? { statusCode } : {}),
+  });
 }

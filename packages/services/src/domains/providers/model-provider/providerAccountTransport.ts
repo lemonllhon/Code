@@ -261,6 +261,7 @@ export class ProviderAccountTransport {
           response,
           Boolean(ticket.apiKeyRelay),
           ticket.routingInvocation?.allowDetachedToolContinuation,
+          ticket.modelId,
         );
         const responseHeaders = pickForwardedTransportHeaders(response.headers, {
           apiKeyRelay: Boolean(ticket.apiKeyRelay),

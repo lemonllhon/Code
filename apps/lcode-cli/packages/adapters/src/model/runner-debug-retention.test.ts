@@ -3,7 +3,18 @@ import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { ModelErrorCode, ModelFailureReason } from "@lcode/contracts";
+import { AiSdkModelAdapterError } from "./errors.js";
+import { ProviderBusinessError } from "./model-execution.js";
+import { recordGenerateTextDebug, recordStreamTextDebug } from "./runner-debug.js";
 import { deleteModelIODebugRecords, writeModelIODebugRecord } from "./runner-debug-writer.js";
+import { TerminalStreamChunkError } from "./runner-retry.js";
+import type {
+  AiSdkGenerateTextOptions,
+  AiSdkStreamTextOptions,
+  AiSdkStreamTextResult,
+  ResolvedAiSdkModel,
+} from "./runner-runtime.js";
 
 for (const full of [false, true]) {
   test(`model-I/O resets old session files before append, including full retention=${full}`, async (t) => {
@@ -72,4 +83,104 @@ test("permanent deletion waits for already admitted asynchronous writes that cre
   const deletion = deleteModelIODebugRecords(["session"], [directory]);
   await Promise.all([write, deletion]);
   assert.deepEqual(await readdir(directory), []);
+});
+
+test("failed stream and generate model-I/O records retain sanitized error response headers and cause codes", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-model-io-failed-headers-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  const businessError = new ProviderBusinessError({
+    providerCode: "11133",
+    providerId: "oauth:workbuddy-ai",
+    providerKind: "openai-compatible",
+    providerMessage: "Invalid request parameters",
+    responseHeaders: {
+      authorization: "Bearer fixture-secret-jwt",
+      "request-id": "req-400-trace",
+      "set-cookie": "sid=fixture-secret-cookie",
+      "x-zcode-connection-id": "conn-account-02",
+      "x-zcode-routing-reason": "selected",
+      "x-zcode-routing-strategy": "priority",
+    },
+    responseStatus: 400,
+    statusCode: 400,
+  });
+  const adapterError = new AiSdkModelAdapterError(
+    ModelErrorCode.InvalidModelRequest,
+    "Invalid request parameters",
+    {
+      cause: businessError,
+      context: {
+        providerCode: "11133",
+        reason: ModelFailureReason.InvalidRequest,
+        statusCode: 400,
+      },
+    },
+  );
+  const streamError = new TerminalStreamChunkError(adapterError);
+
+  const resolved = {
+    modelId: "deepseek-v4.1-flash",
+    providerId: "oauth:workbuddy-ai",
+  } as unknown as ResolvedAiSdkModel;
+
+  await recordStreamTextDebug({
+    attempt: 1,
+    debugDir: directory,
+    error: streamError,
+    isDev: true,
+    modelIoFullRetentionEnabled: true,
+    normalizedToolCalls: [],
+    options: { messages: [] } as unknown as AiSdkStreamTextOptions,
+    recordModelIO: true,
+    request: {
+      messages: [{ role: "user", content: "ping" }],
+      metadata: { sessionId: "stream-fail" },
+    },
+    requestId: "req-stream-1",
+    resolved,
+    result: {
+      request: Promise.resolve({}),
+      response: Promise.resolve({}),
+    } as unknown as AiSdkStreamTextResult,
+    startedAt: Date.now() - 25,
+  });
+
+  await recordGenerateTextDebug({
+    attempt: 1,
+    debugDir: directory,
+    error: adapterError,
+    isDev: true,
+    modelIoFullRetentionEnabled: true,
+    normalizedToolCalls: [],
+    options: { messages: [] } as unknown as AiSdkGenerateTextOptions,
+    recordModelIO: true,
+    request: {
+      messages: [{ role: "user", content: "ping" }],
+      metadata: { sessionId: "gen-fail" },
+    },
+    requestId: "req-gen-1",
+    resolved,
+    result: undefined,
+    startedAt: Date.now() - 15,
+  });
+
+  for (const sessionSegment of ["stream-fail", "gen-fail"]) {
+    const raw = await readFile(join(directory, `model-io-${sessionSegment}.jsonl`), "utf8");
+    assert.doesNotMatch(raw, /fixture-secret-jwt/);
+    assert.doesNotMatch(raw, /fixture-secret-cookie/);
+    const record = JSON.parse(raw.trim()) as {
+      error?: Record<string, unknown>;
+      response?: { headers?: Record<string, string> };
+    };
+    assert.equal(record.response?.headers?.["x-zcode-connection-id"], "conn-account-02");
+    assert.equal(record.response?.headers?.["x-zcode-routing-strategy"], "priority");
+    assert.equal(record.response?.headers?.["x-zcode-routing-reason"], "selected");
+    assert.equal(record.response?.headers?.["request-id"], "req-400-trace");
+    assert.equal(record.response?.headers?.authorization, "[redacted]");
+    assert.equal(record.response?.headers?.["set-cookie"], "[redacted]");
+    assert.equal(record.error?.code, "invalid_model_request");
+    assert.equal(record.error?.statusCode, 400);
+    assert.equal(record.error?.providerCode, "11133");
+  }
 });

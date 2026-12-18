@@ -249,3 +249,66 @@ test(
     assert.equal(errorLogs.length, 1);
   },
 );
+
+test("OAuth Host logs validated modelId and routing metadata on 4xx driver error responses while dropping unsafe header values", async (t) => {
+  const warnLogs: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => warnLogs.push(args));
+  let call = 0;
+  const transport = new ProviderAccountTransport(async () => {
+    call += 1;
+    if (call === 1) {
+      return Response.json(
+        { error: { code: 11133, message: "Invalid request parameters" } },
+        {
+          status: 400,
+          headers: {
+            "x-lcode-driver-error-code": "11133",
+            "x-zcode-connection-id": "407baba9-c1e3-4449-9072-70cb41247fa2",
+            "x-zcode-routing-strategy": "priority",
+            "x-zcode-routing-reason": "selected",
+          },
+        },
+      );
+    }
+    return Response.json(
+      { error: { message: "Invalid request parameters" } },
+      {
+        status: 400,
+        headers: {
+          "x-zcode-connection-id": "Bearer fixture-secret-token with spaces",
+          "x-zcode-routing-strategy": "invalid strategy!",
+        },
+      },
+    );
+  });
+  t.after(() => transport.dispose());
+
+  for (let i = 0; i < 2; i += 1) {
+    const auth = await transport.issue(
+      "workbuddy-ai",
+      "deepseek-v4.1-flash",
+      "openai-chat-completions",
+    );
+    const res = await fetch(auth.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth.apiKey },
+      body: JSON.stringify({ model: "deepseek-v4.1-flash" }),
+    });
+    assert.equal(res.status, 400);
+    await res.text();
+  }
+
+  assert.equal(warnLogs.length, 2);
+  const firstSerialized = JSON.stringify(warnLogs[0]);
+  assert.match(firstSerialized, /"modelId":"deepseek-v4\.1-flash"/);
+  assert.match(firstSerialized, /"connectionId":"407baba9-c1e3-4449-9072-70cb41247fa2"/);
+  assert.match(firstSerialized, /"routingStrategy":"priority"/);
+  assert.match(firstSerialized, /"routingReason":"selected"/);
+  assert.match(firstSerialized, /"driverErrorCode":"11133"/);
+
+  const secondSerialized = JSON.stringify(warnLogs[1]);
+  assert.match(secondSerialized, /"modelId":"deepseek-v4\.1-flash"/);
+  assert.doesNotMatch(secondSerialized, /fixture-secret-token/);
+  assert.doesNotMatch(secondSerialized, /"connectionId"/);
+  assert.doesNotMatch(secondSerialized, /"routingStrategy"/);
+});

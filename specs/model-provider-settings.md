@@ -272,3 +272,8 @@ Provider Registry 冻结临时模型 → Runtime 绑定声明的最低档位
 ## 2026-10-17 首次配置修复
 
 临时检测的 Host 冷启动边界、API 独立使用与验收以 [Provider 补齐规格](provider-completion-2026-10-17.md) PC-01/02 为准。空模型列表不能阻断首次临时检测；普通会话仍保持就绪门槛。
+
+## 2026-12-18 远端 CDN 内置规则 DeepSeek V4.1 Flash 输出预算对齐与 Anthropic 上限回退
+
+- 远端下发的 `lcode-builtin.json`（如 `revision: 52`）在 `decodeLCodeBuiltinRelease` 解码边界统一幂等拆分旧宽泛 `.*deepseek-v4[.-]1-flash.* -> maxOutputTokens: 384000` 规则，确保高于随包 `revision` 的远端/本地 Active 配置同样只对原版模型名与精确站点授予 `384000`，第三方前缀模型（如 `workbuddy/deepseek-v4.1-flash`、`raccoon/...`）回落通用预算，`[:-]free` 使用 `8192`。
+- 输出上限自动回退补充识别 Anthropic（`max_tokens: <sent> > <max>, which is the maximum...`）与 Pydantic/网关（`Input should be less than or equal to <max>`）400/422 句式；无映射 `code` 的结构化 HTTP 400/422 错误保留脱敏上游原因。详见 [Anthropic/兼容网关 4xx 结构化错误归因、远端内置规则输出预算收敛与 OAuth 4xx 路由诊断方案](anthropic-api-error-attribution-and-remote-output-budget.md)。

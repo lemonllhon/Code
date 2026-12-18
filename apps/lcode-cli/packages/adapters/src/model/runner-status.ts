@@ -15,7 +15,7 @@ import {
 } from "@lcode/contracts";
 import { UNBOUNDED_RETRY_MAX_ATTEMPTS } from "./retry-budget.js";
 import { inspectTransportFailureCause } from "./failure-inspection.js";
-import { UPSTREAM_HTTP2_STREAM_ERROR } from "./failure-provider-business-network.js";
+import { isSafeProviderErrorCode } from "./failure-api-call-details.js";
 // 请求归因 header 一族住在 runner-attribution.ts（max-lines 拆分）；公开面仍从本文件导出，
 // 既有 importer 不必改路径。
 import {
@@ -343,9 +343,10 @@ function logStatusEvent(
           durationMs: event.durationMs,
           event: cancelled ? "model.request.cancelled" : "model.request.failed",
           reason: event.reason,
-          // SSE 可能在 HTTP 200 后断流；仅附加已知诊断码和提交边界，避免记录任意供应商字段。
-          ...(event.providerErrorCode === UPSTREAM_HTTP2_STREAM_ERROR
-            ? { providerErrorCode: UPSTREAM_HTTP2_STREAM_ERROR }
+          // 原因：仅放行单一断流码会丢失 Anthropic/OAuth 的机器可读错误类型或错误码；
+          // 修复依据：统一按受限安全标识符白名单记录 providerErrorCode，拒绝任意自由文本。
+          ...(isSafeProviderErrorCode(event.providerErrorCode)
+            ? { providerErrorCode: event.providerErrorCode }
             : {}),
           ...(failureError !== undefined ? inspectTransportFailureCause(failureError) : {}),
           streamOutputCommitted: event.streamOutputCommitted,

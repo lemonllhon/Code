@@ -13,7 +13,9 @@ export function executionFailureLogFields({ attribution }: { attribution?: Error
     ...(attribution?.errorPhase ? { errorPhase: attribution.errorPhase } : {}),
     ...(attribution?.statusCode ? { statusCode: attribution.statusCode } : {}),
     ...(attribution?.retryable !== undefined ? { retryable: attribution.retryable } : {}),
-    ...(providerErrorCode === "upstream_http2_stream_error" ||
+    // 原因：除纯数字错误码与 HTTP/2 断流码外，Anthropic 等协议使用机器可读错误类型（如 invalid_request_error）。
+    // 修复依据：仅允许匹配受限安全标识符模式 SAFE_ERROR_CODE_PATTERN 或 1-6 位数字，严禁自由文本落盘。
+    ...(SAFE_ERROR_CODE_PATTERN.test(providerErrorCode ?? "") ||
     /^\d{1,6}$/u.test(providerErrorCode ?? "")
       ? { providerErrorCode }
       : {}),

@@ -5,6 +5,11 @@ import {
   formatProviderProvisioningFailure,
 } from "@lcode/shared";
 import { downloadLCodeBuiltinRelease } from "./lcode-builtin-download.js";
+import {
+  decodeLCodeBuiltinRelease,
+  encodeLCodeBuiltinRelease,
+  serializeLCodeBuiltinRelease,
+} from "./lcode-builtin-release.js";
 
 const sensitive = "fixture-secret https://private.example.invalid/?token=fixture /private/account";
 const config = {
@@ -227,4 +232,89 @@ test("Built-in 下载取消保留固定原因，不复制任意 Abort reason", a
       return true;
     },
   );
+});
+
+test("远端 Built-in 发布仍带旧宽泛 DeepSeek V4.1 Flash 384000 规则时幂等收敛第三方命名空间与免费变体预算", () => {
+  const legacyCdnRelease = {
+    schemaVersion: 1,
+    revision: 52,
+    config: {
+      providerConfigRules: { templateRules: [], providerRules: [] },
+      modelConfigRules: {
+        modelRules: [
+          {
+            modelMatch: ".*",
+            config: {
+              enabled: true,
+              properties: { contextWindow: 1000000 },
+              optionSpecs: {
+                maxOutputTokens: { max: 128000 },
+                reasoningLevel: { values: ["disabled", "enabled"], map: "{}" },
+              },
+            },
+          },
+          {
+            modelMatch: ".*deepseek-v4[.-]1-flash.*",
+            config: {
+              properties: {
+                inputFormat: { supportsImage: true, supportsVideo: false },
+                supportsJsonSchemaOutput: false,
+              },
+              optionSpecs: {
+                reasoningLevel: { values: ["disabled", "low", "high", "max"] },
+                maxOutputTokens: { max: 384000 },
+              },
+            },
+          },
+        ],
+        modelApiRules: [],
+        providerSiteRules: [],
+        templateModelRules: [],
+        builtinProviderModelRules: [],
+      },
+    },
+  };
+
+  const decoded = decodeLCodeBuiltinRelease(legacyCdnRelease);
+  const resolveModel = (modelId: string) =>
+    decoded.config.modelConfigRules.resolve({
+      providerId: "new-provider",
+      modelId,
+      apiType: "anthropic-messages",
+      baseUrl: "https://gateway.example.test/v1",
+    });
+
+  assert.equal(
+    resolveModel("workbuddy/deepseek-v4.1-flash").optionSpecs?.maxOutputTokens?.max,
+    128000,
+  );
+  assert.equal(
+    resolveModel("raccoon/sn-deepseek-v4-1-flash-1214").optionSpecs?.maxOutputTokens?.max,
+    128000,
+  );
+  assert.deepEqual(
+    resolveModel("workbuddy/deepseek-v4.1-flash").optionSpecs?.reasoningLevel?.values,
+    ["disabled", "low", "high", "max"],
+  );
+  assert.equal(
+    resolveModel("workbuddy/deepseek-v4.1-flash").properties?.inputFormat?.supportsImage,
+    true,
+  );
+  assert.equal(resolveModel("deepseek-v4.1-flash").optionSpecs?.maxOutputTokens?.max, 384000);
+  assert.equal(
+    resolveModel("DeepSeek/DeepSeek-V4-1-Flash").optionSpecs?.maxOutputTokens?.max,
+    384000,
+  );
+  assert.equal(
+    resolveModel("deepseek-ai/DeepSeek-V4.1-Flash-1017").optionSpecs?.maxOutputTokens?.max,
+    384000,
+  );
+  assert.equal(
+    resolveModel("workbuddy/deepseek-v4.1-flash:free").optionSpecs?.maxOutputTokens?.max,
+    8192,
+  );
+  assert.equal(resolveModel("deepseek-v4.1-flash-free").optionSpecs?.maxOutputTokens?.max, 8192);
+
+  const redecoded = decodeLCodeBuiltinRelease(encodeLCodeBuiltinRelease(decoded));
+  assert.equal(serializeLCodeBuiltinRelease(redecoded), serializeLCodeBuiltinRelease(decoded));
 });

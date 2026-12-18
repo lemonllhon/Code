@@ -2,6 +2,7 @@ import { ModelErrorCode, ModelFailureReason, type Logger } from "@lcode/contract
 import { isProviderBusinessError } from "./model-execution.js";
 import { findProviderBusinessError, type ClassifiedModelFailure } from "./failure-classifier.js";
 import { readMappedAiSdkProviderBusinessError } from "./failure-ai-sdk-provider-error.js";
+import { readStructuredApiCallFailureDetails } from "./failure-api-call-details.js";
 import { unwrapRetryError } from "./failure-inspection.js";
 import {
   AiSdkModelAdapterError,
@@ -146,7 +147,8 @@ export function toAdapterError(
     maxAttempts: statusContext.maxAttempts,
     modelId: statusContext.modelId,
     ...modelFailureAttributionFields(unwrapped, failure, additionalContext?.errorPhase),
-    ...providerBusinessErrorContext(providerBusinessError),
+    ...(providerBusinessErrorContext(providerBusinessError) ??
+      structuredApiCallErrorContext(unwrapped)),
     providerId: statusContext.providerId,
     // 错误离开 adapter 后无法再反推出实际协议与传输方式；在归一化边界保留安全事实。
     providerKind: statusContext.providerKind,
@@ -301,5 +303,14 @@ function providerBusinessErrorContext(error: unknown): Record<string, unknown> |
     providerRequestId: error.providerRequestId,
     responseBodySummary: error.responseBodySummary,
     responseStatus: error.responseStatus,
+  };
+}
+
+function structuredApiCallErrorContext(error: unknown): Record<string, unknown> | undefined {
+  const details = readStructuredApiCallFailureDetails(error);
+  if (!details) return undefined;
+  return {
+    ...(details.providerErrorCode ? { providerCode: details.providerErrorCode } : {}),
+    ...(details.providerRequestId ? { providerRequestId: details.providerRequestId } : {}),
   };
 }

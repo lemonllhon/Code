@@ -10,6 +10,13 @@ import {
 
 export const LCODE_BUILTIN_RELEASE_SCHEMA_VERSION = 1 as const;
 const RETIRED_ZAPI_PROVIDER_ID = "builtin:zapi";
+const LEGACY_DEEPSEEK_V4_1_FLASH_MATCHES = new Set([
+  ".*deepseek-v4[.-]1-flash.*",
+  ".*deepseek-v4[.-]1-flash(?:[.\\-:/\\[].*)?",
+]);
+const CANONICAL_DEEPSEEK_V4_1_FLASH_MATCH =
+  "(?:(?:deepseek|deepseek-ai)/)?deepseek-v4[.-]1-flash(?:-[0-9]{4})?";
+const FREE_DEEPSEEK_V4_1_FLASH_MATCH = ".*deepseek-v4[.-]1-flash(?:[.\\-:/\\[].*)?[:-]free";
 
 export interface LCodeBuiltinConfigContent {
   readonly providers: ProviderConfigMap;
@@ -74,6 +81,73 @@ function validateSection<T>(section: ProviderBuiltinReleaseSchemaSection, parse:
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * 原因：线上 CDN 发布的较高 revision（如 revision 52）仍携带未拆分的旧宽泛规则
+ * `.*deepseek-v4[.-]1-flash.* -> maxOutputTokens.max: 384000`，会覆盖随包 revision 35 的收窄修复，
+ * 导致 `workbuddy/deepseek-v4.1-flash`、`raccoon/...` 等第三方网关路由继续发送 `max_tokens: 384000` 触发上游 400。
+ * 修复依据：在统一的 Release 解码边界幂等拆分该旧宽泛预算规则，仅原版模型名保留 384000、免费变体限定 8192，
+ * 第三方命名空间回退到该 Release 的通用输出预算，且保持随包已拆分规则与二次序列化完全幂等。
+ */
+function normalizeLegacyDeepSeekFlashModelConfigRules(input: unknown): unknown {
+  if (!isPlainRecord(input) || !Array.isArray(input.modelRules)) return input;
+  const modelRules = input.modelRules;
+  let hasCanonicalRule = modelRules.some(
+    (rule) => isPlainRecord(rule) && rule.modelMatch === CANONICAL_DEEPSEEK_V4_1_FLASH_MATCH,
+  );
+  let hasFreeRule = modelRules.some(
+    (rule) => isPlainRecord(rule) && rule.modelMatch === FREE_DEEPSEEK_V4_1_FLASH_MATCH,
+  );
+  let changed = false;
+  const normalizedRules: unknown[] = [];
+
+  for (const rule of modelRules) {
+    if (
+      !isPlainRecord(rule) ||
+      typeof rule.modelMatch !== "string" ||
+      !LEGACY_DEEPSEEK_V4_1_FLASH_MATCHES.has(rule.modelMatch) ||
+      !isPlainRecord(rule.config) ||
+      !isPlainRecord(rule.config.optionSpecs) ||
+      !isPlainRecord(rule.config.optionSpecs.maxOutputTokens) ||
+      rule.config.optionSpecs.maxOutputTokens.max !== 384000 ||
+      Object.keys(rule.config.optionSpecs.maxOutputTokens).some((key) => key !== "max")
+    ) {
+      normalizedRules.push(rule);
+      continue;
+    }
+
+    changed = true;
+    const { maxOutputTokens: _removedBudget, ...restOptionSpecs } = rule.config.optionSpecs;
+    const nextConfig: Record<string, unknown> = { ...rule.config };
+    if (Object.keys(restOptionSpecs).length > 0) {
+      nextConfig.optionSpecs = restOptionSpecs;
+    } else {
+      delete nextConfig.optionSpecs;
+    }
+    normalizedRules.push({ ...rule, config: nextConfig });
+
+    if (!hasCanonicalRule) {
+      normalizedRules.push({
+        modelMatch: CANONICAL_DEEPSEEK_V4_1_FLASH_MATCH,
+        config: { optionSpecs: { maxOutputTokens: { max: 384000 } } },
+      });
+      hasCanonicalRule = true;
+    }
+    if (!hasFreeRule) {
+      normalizedRules.push({
+        modelMatch: FREE_DEEPSEEK_V4_1_FLASH_MATCH,
+        config: { optionSpecs: { maxOutputTokens: { max: 8192 } } },
+      });
+      hasFreeRule = true;
+    }
+  }
+
+  return changed ? { ...input, modelRules: normalizedRules } : input;
+}
+
 export function decodeLCodeBuiltinRelease(input: unknown): LCodeBuiltinRelease {
   const parsed = validateSection("release-envelope", () => releaseSchema.parse(input));
   const retiredIds = new Set<string>();
@@ -100,7 +174,7 @@ export function decodeLCodeBuiltinRelease(input: unknown): LCodeBuiltinRelease {
       providers,
       providerTemplates,
       modelConfigRules: validateSection("model-rules", () => {
-        const input = parsed.config.modelConfigRules;
+        const input = normalizeLegacyDeepSeekFlashModelConfigRules(parsed.config.modelConfigRules);
         if (!retiredIds.size) return parseLCodeBuiltinModelConfigRules(input);
         const envelope = modelRulesEnvelope.parse(input);
         const builtinProviderModelRules = envelope.builtinProviderModelRules.filter((rule) => {

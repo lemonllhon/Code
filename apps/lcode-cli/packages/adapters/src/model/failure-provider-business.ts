@@ -9,6 +9,7 @@ import {
   unwrapRetryError,
 } from "./failure-inspection.js";
 import { readMappedAiSdkProviderBusinessError } from "./failure-ai-sdk-provider-error.js";
+import { readStructuredApiCallFailureDetails } from "./failure-api-call-details.js";
 import {
   isProviderBusinessError,
   readProviderBusinessFailureFromBody,
@@ -45,16 +46,15 @@ export function inspectProviderFailure(error: unknown): ProviderFailureDetails {
     };
   }
   const detected = readProviderBusinessFailureFromBody(getApiCallResponseBody(unwrapped));
-  return detected
-    ? {
-        providerErrorCode:
-          typeof detected.providerCode === "number"
-            ? String(detected.providerCode)
-            : detected.providerCode,
-        providerErrorMessage: detected.providerMessage,
-        providerRequestId: detected.providerRequestId,
-      }
-    : {};
+  if (!detected) return readStructuredApiCallFailureDetails(unwrapped) ?? {};
+  return {
+    providerErrorCode:
+      typeof detected.providerCode === "number"
+        ? String(detected.providerCode)
+        : detected.providerCode,
+    providerErrorMessage: detected.providerMessage,
+    providerRequestId: detected.providerRequestId,
+  };
 }
 
 export function classifyProviderBusinessFailureFromApiCallBody(

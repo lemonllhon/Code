@@ -17,7 +17,9 @@ import type {
 import { writeModelIODebugRecord } from "./runner-debug-writer.js";
 import {
   buildFallbackRequestBodyFromOptions,
+  hasNonEmptyHeaders,
   modelIOReasoningText,
+  resolveErrorResponseHeaders,
   resolveFailedStreamModelIOAggregate,
   resolveStreamModelIOAggregate,
   serializeError,
@@ -57,6 +59,7 @@ export async function recordGenerateTextDebug(input: {
 
   const completedAt = Date.now();
   const resultWithMetadata = getGenerateTextResultMetadata(input.result);
+  const errorResponseHeaders = input.error ? resolveErrorResponseHeaders(input.error) : undefined;
   const metadata = input.request.metadata ?? {};
   const requestBody =
     input.resolved.rawRequestBodyCapture?.body ??
@@ -95,7 +98,9 @@ export async function recordGenerateTextDebug(input: {
         ? {
             body: resultWithMetadata?.response?.body,
             finishReason: input.result.finishReason,
-            headers: resultWithMetadata?.response?.headers,
+            headers: hasNonEmptyHeaders(resultWithMetadata?.response?.headers)
+              ? resultWithMetadata?.response?.headers
+              : errorResponseHeaders,
             modelId: resultWithMetadata?.response?.modelId,
             providerMetadata: input.result.providerMetadata,
             // 运行结果已有 reasoning，但 model-io 过去只记录 text，
@@ -108,7 +113,9 @@ export async function recordGenerateTextDebug(input: {
             sources: normalizeSources(input.result),
             usage: normalizeUsage(input.result.totalUsage ?? input.result.usage),
           }
-        : undefined,
+        : errorResponseHeaders
+          ? { headers: errorResponseHeaders }
+          : undefined,
       sessionId: stringMetadata(metadata.sessionId),
       querySource: stringMetadata(metadata.querySource),
       startedAt: new Date(input.startedAt).toISOString(),
@@ -161,6 +168,7 @@ export async function recordStreamTextDebug(input: {
         ? await resolveFailedStreamModelIOAggregate(input.result, input.request.abortSignal)
         : await resolveStreamModelIOAggregate(input.result)
       : undefined;
+    const errorResponseHeaders = input.error ? resolveErrorResponseHeaders(input.error) : undefined;
     const completedAt = Date.now();
     const metadata = input.request.metadata ?? {};
     const requestBody =
@@ -204,7 +212,9 @@ export async function recordStreamTextDebug(input: {
           ? {
               body: aggregate.responseBody,
               finishReason: aggregate.finishReason,
-              headers: aggregate.responseHeaders,
+              headers: hasNonEmptyHeaders(aggregate.responseHeaders)
+                ? aggregate.responseHeaders
+                : errorResponseHeaders,
               modelId: aggregate.responseModelId,
               providerMetadata: aggregate.providerMetadata,
               reasoningText: modelIOReasoningText(aggregate.reasoning),
@@ -217,7 +227,9 @@ export async function recordStreamTextDebug(input: {
               sources: normalizeSources(syntheticResult),
               usage: normalizeUsage(aggregate.usage),
             }
-          : undefined,
+          : errorResponseHeaders
+            ? { headers: errorResponseHeaders }
+            : undefined,
         sessionId: stringMetadata(metadata.sessionId),
         querySource: stringMetadata(metadata.querySource),
         startedAt: new Date(input.startedAt).toISOString(),

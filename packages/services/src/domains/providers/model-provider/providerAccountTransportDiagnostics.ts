@@ -154,23 +154,44 @@ export function pickForwardedTransportHeaders(
   return out;
 }
 
+const SAFE_HEADER_ID_PATTERN = /^[a-z0-9_.:-]{1,64}$/iu;
+const SAFE_MODEL_ID_PATTERN = /^[a-z0-9_./:-]{1,128}$/iu;
+
+function readSafeHeaderIdentifier(
+  headers: Pick<Headers, "get">,
+  headerName: string,
+): string | undefined {
+  const raw = headers.get(headerName)?.trim();
+  return raw && SAFE_HEADER_ID_PATTERN.test(raw) ? raw : undefined;
+}
+
 export function reportDriverErrorResponse(
   channelId: string,
   response: Pick<Response, "status" | "headers">,
   apiKeyRelay?: boolean,
   detachedContinuation?: boolean,
+  modelId?: string,
 ) {
   if (apiKeyRelay || response.status < 400) return;
-  const rawCode = response.headers.get("x-lcode-driver-error-code")?.trim();
+  const driverErrorCode = readSafeHeaderIdentifier(response.headers, "x-lcode-driver-error-code");
   const rawScope = response.headers.get("x-lcode-rate-limit-scope")?.trim();
-  const driverErrorCode = rawCode && /^[a-z0-9_.:-]{1,64}$/iu.test(rawCode) ? rawCode : undefined;
   const rateLimitScope = rawScope && /^[a-z_]{1,24}$/iu.test(rawScope) ? rawScope : undefined;
-  // 驱动把异常封装为 HTTP 错误响应时不会触发 transport catch；仅记录脱敏状态码与枚举错误码，严禁写入正文或凭据。
+  // 原因：多账号 OAuth 通道发生 4xx（如 WorkBuddy 11133）时旧日志仅记 channelId 与 status，无法归因具体故障账号连接。
+  // 修复依据：仅按严格标识符白名单附加票据 modelId 与本地路由响应头元数据，拒绝任何空白符或任意正文/凭据落盘。
+  const rawModel = modelId?.trim();
+  const safeModelId = rawModel && SAFE_MODEL_ID_PATTERN.test(rawModel) ? rawModel : undefined;
+  const connectionId = readSafeHeaderIdentifier(response.headers, "x-zcode-connection-id");
+  const routingStrategy = readSafeHeaderIdentifier(response.headers, "x-zcode-routing-strategy");
+  const routingReason = readSafeHeaderIdentifier(response.headers, "x-zcode-routing-reason");
   logger.warn(undefined, "OAuth model driver returned error response", {
     channelId,
+    ...(safeModelId ? { modelId: safeModelId } : {}),
     responseStatus: response.status,
     ...(driverErrorCode ? { driverErrorCode } : {}),
     ...(rateLimitScope ? { rateLimitScope } : {}),
+    ...(connectionId ? { connectionId } : {}),
+    ...(routingStrategy ? { routingStrategy } : {}),
+    ...(routingReason ? { routingReason } : {}),
     ...(detachedContinuation ? { detachedContinuation: true } : {}),
   });
 }
