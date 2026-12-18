@@ -1,4 +1,5 @@
 import { patchWorkBuddyCarryover } from "./vendor-workbuddy-carryover-patch.mjs";
+import { patchWorkBuddyDecember18 } from "./vendor-workbuddy-1218-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 
 export function patchWorkBuddyRuntime(source) {
@@ -77,6 +78,7 @@ export function patchWorkBuddyRuntime(source) {
               const conv = headers.get("X-Conversation-ID") ?? ""`,
   );
   source = patchWorkBuddyCarryover(source);
+  source = patchWorkBuddyDecember18(source);
   // 非个人登录缺少企业 ID 时不能降为个人号，避免覆盖已有个人凭据与额度。
   source = replacePinned(
     source,

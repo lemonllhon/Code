@@ -7,6 +7,45 @@ export interface RateLimitHint {
   readonly resetAt?: number;
 }
 export const MAX_RATE_LIMIT_DELAY_MS = 86_400_000;
+export const CONCURRENCY_LIMIT_COOLDOWN_MS = 5_000;
+
+const URL_IN_ERROR_RE = /https?:\/\/\S+/giu;
+// 原因：Kimi Code 等上游在并发槽打满时返回 HTTP 403 access_terminated_error，属于瞬态并发上限而非永久封禁或套餐耗尽。
+// 修复依据：在剥离 URL 后精确匹配并发限制短语，同时严格排除余额/账单/周期额度/账号封禁语义，防止误放行真实鉴权或计费拒绝。
+const CONCURRENT_LIMIT_RE =
+  /concurrent.?(?:requests?|calls?|connections?).?limit|concurrency.?limit|too many concurrent|并发(?:请求|数)?(?:过多|过高|超限|达到上限|限制)/iu;
+const CONCURRENT_NON_TRANSIENT_RE =
+  /insufficient.?balance|credit|billing|\bbalance\b|usage.?limit|limit.{0,24}resets|per.?(?:hour|day|week|month)|\bhours?\b|hourly|daily|weekly|monthly|\b[rt]p[dh]\b|\bquota\b|\ballowance\b|account.?suspended|invalid.?api.?key|额度|用量|套餐|限额已用完|余额不足|小时|每天|每日|每周|每月/iu;
+
+function extractErrorBodyText(body: unknown): string {
+  if (typeof body === "string") return body.slice(0, 16_384);
+  if (!body || typeof body !== "object") return "";
+  const record = body as Record<string, unknown>;
+  const nested =
+    record.error && typeof record.error === "object"
+      ? (record.error as Record<string, unknown>)
+      : undefined;
+  const parts: string[] = [];
+  for (const candidate of [
+    nested?.message,
+    nested?.msg,
+    record.message,
+    record.msg,
+    typeof record.error === "string" ? record.error : undefined,
+  ]) {
+    if (typeof candidate === "string" && candidate.trim()) parts.push(candidate.trim());
+  }
+  return parts.join(" ").slice(0, 16_384);
+}
+
+/** 判定 403/429 响应是否为瞬态在途并发上限（非余额、长周期配额或凭据失效）。 */
+export function isConcurrencyLimitResponse(status: number | undefined, body: unknown): boolean {
+  if (status !== 403 && status !== 429) return false;
+  const raw = extractErrorBodyText(body);
+  if (!raw) return false;
+  const cleaned = raw.replace(URL_IN_ERROR_RE, " ");
+  return CONCURRENT_LIMIT_RE.test(cleaned) && !CONCURRENT_NON_TRANSIENT_RE.test(cleaned);
+}
 
 export function readRateLimitScope(
   headers: Pick<Headers, "get">,

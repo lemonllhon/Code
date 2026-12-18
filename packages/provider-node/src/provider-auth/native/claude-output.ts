@@ -105,13 +105,21 @@ export class ClaudeOutput {
     );
     if (event.type === "message_stop") this.finish();
   }
-  fail(message: string): void {
+  fail(message: string, options?: { status?: number; type?: string; code?: string }): void {
     if (this.closed) return;
-    const error = { type: "error", error: { type: "api_error", message } };
+    const status = options?.status ?? 502;
+    const error = {
+      type: "error",
+      error: {
+        type: options?.type ?? "api_error",
+        ...(options?.code ? { code: options.code } : {}),
+        message,
+      },
+    };
     this.controller?.enqueue(
       new TextEncoder().encode(`event: error\ndata: ${JSON.stringify(error)}\n\n`),
     );
-    this.resolve(Response.json(error, { status: 502 }));
+    this.resolve(Response.json(error, { status }));
     this.close();
   }
   private finish(): void {

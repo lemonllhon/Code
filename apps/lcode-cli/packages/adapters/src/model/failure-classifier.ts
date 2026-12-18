@@ -4,8 +4,10 @@ import {
   ModelRetryReason as ModelRetryReasonValue,
   readModelFailureDisposition,
 } from "@lcode/contracts";
+import { CONCURRENCY_LIMIT_COOLDOWN_MS, isConcurrencyLimitResponse } from "@lcode/provider";
 import { PROVIDER_API_RELAY_UNAVAILABLE } from "@lcode/shared";
 import {
+  getApiCallResponseBody,
   getErrorCode,
   getResponseHeaders,
   getStatusCode,
@@ -193,6 +195,28 @@ export function classifyModelFailure(
   }
 
   if (statusCode === 401 || statusCode === 403) {
+    // 原因：Kimi Code 等上游在并发请求打满时返回 HTTP 403 access_terminated_error，属于瞬态并发限流而非鉴权失效。
+    const errorMessage = unwrapped instanceof Error ? unwrapped.message : "";
+    const rawResponseBody =
+      unwrapped && typeof unwrapped === "object" && "responseBody" in unwrapped
+        ? (unwrapped as { responseBody?: unknown }).responseBody
+        : undefined;
+    if (
+      statusCode === 403 &&
+      (isConcurrencyLimitResponse(403, getApiCallResponseBody(unwrapped)) ||
+        isConcurrencyLimitResponse(403, rawResponseBody) ||
+        isConcurrencyLimitResponse(403, errorMessage))
+    ) {
+      return {
+        code: ModelErrorCode.ModelRateLimited,
+        message: "Provider concurrent request limit reached; retry after in-flight requests complete.",
+        reason: ModelFailureReasonValue.RateLimited,
+        retryReason: ModelRetryReasonValue.RateLimited,
+        retryable: true,
+        retryAfterMs: retryAfterMs ?? CONCURRENCY_LIMIT_COOLDOWN_MS,
+        statusCode,
+      };
+    }
     return {
       code: ModelErrorCode.ProviderNotConfigured,
       message: "Provider authentication failed.",

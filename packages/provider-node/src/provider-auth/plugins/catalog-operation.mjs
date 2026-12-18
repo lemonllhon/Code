@@ -14,7 +14,10 @@ export async function discoverCatalog({
   scope.listing = { tried: false, lastOk: false };
   scope.catalogFacts = createCatalogFacts(channel, scope.controller.signal);
   const discovered = hooks.provider?.models
-    ? await hooks.provider.models(provider, { auth: await currentGrant() })
+    ? await hooks.provider.models(provider, {
+        auth: await currentGrant(),
+        ...(operation === "modelCatalog" ? { refresh: true } : {}),
+      })
     : provider.models;
   check();
   // 插件未给出目录时可以展示静态项；只有明确返回的空对象才能清空该账号的成功目录。

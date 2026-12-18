@@ -196,15 +196,23 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       response = selected
         ? await selected.normalizeResponse(response)
         : await normalizeAccountQuotaResponse(response, channelId, undefined, Date.now());
-      // WorkBuddy 的渠道拒绝可以是 403。保留原状态，只在账号调度时区分这次请求与凭据失败。
+      // WorkBuddy 渠道拒绝、结构化内容审查拒答与 Cursor Free 模型限制均不永久封禁整个账号。
+      const contentRefused = response.headers.has("x-lcode-content-refusal");
+      const cursorModelRefused =
+        channelId === "cursor" &&
+        response.status === 403 &&
+        response.headers.get("x-lcode-cursor-model-refusal") === "true";
       const workBuddyRequestRejected =
-        (channelId === "workbuddy" || channelId === "workbuddy-ai") &&
-        response.headers.get("x-lcode-workbuddy-request-rejection") === "true";
-      // Copilot 目录可能给账号列出不可调用的模型；仅对驱动确认的模型拒绝尝试同模型的另一账号。
+        contentRefused ||
+        cursorModelRefused ||
+        ((channelId === "workbuddy" || channelId === "workbuddy-ai") &&
+          response.headers.get("x-lcode-workbuddy-request-rejection") === "true");
+      // Copilot / Cursor Free 目录可能给账号列出不可调用的模型；仅对驱动确认的模型拒绝尝试同模型的另一账号。
       const modelRefused =
-        channelId === "copilot" &&
-        response.status === 400 &&
-        response.headers.get("x-zcode-model-refused") === "true";
+        cursorModelRefused ||
+        (channelId === "copilot" &&
+          response.status === 400 &&
+          response.headers.get("x-zcode-model-refused") === "true");
       selected?.observeHeaders(response, {
         requestRejected: workBuddyRequestRejected,
         modelRefused,
@@ -221,8 +229,11 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       if (!selected && response.ok) host.preferred.set(poolKey, account.connectionId);
       const headers = new Headers(response.headers);
       headers.delete("x-zcode-model-refused");
+      headers.delete("x-lcode-cursor-model-refusal");
       headers.delete("x-lcode-zcode-plan-refusal");
       headers.delete("x-lcode-workbuddy-request-rejection");
+      headers.delete("x-lcode-content-refusal");
+      headers.delete("x-lcode-concurrency-limit");
       headers.delete(PROVIDER_ROUTING_FAILOVER_HEADER);
       headers.set("x-zcode-connection-id", account.connectionId);
       if (selected) {

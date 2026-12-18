@@ -37,13 +37,20 @@ async function readStoredValueUncached({ platform = process.platform, exec = run
     );
     source = replacePinned(
       source,
-      '  if (platform === "win32") {\n    const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_SCRIPT])',
+      '  if (platform === "win32") {\n    const users = await keyringUsers(env)\n    if (!users) return { state: "unknown" }\n    const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", windowsScriptFor(users)])',
       `  if (platform === "win32") {
+    const users = await keyringUsers(env)
+    if (!users) return { state: "unknown" }
     if (exec === run && typeof globalThis.__lcodeReadWindowsAgySignIn === "function") {
-      const fast = await globalThis.__lcodeReadWindowsAgySignIn({ target: \`\${SERVICE}:\${USER}\`, exec })
-      if (fast) return fast
+      let fastOk = true
+      for (const user of users) {
+        const fast = await globalThis.__lcodeReadWindowsAgySignIn({ target: \`\${SERVICE}:\${user}\`, exec })
+        if (!fast) { fastOk = false; break }
+        if ("raw" in fast || fast.state !== "missing") return fast
+      }
+      if (fastOk) return { state: "missing" }
     }
-    const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_SCRIPT])`,
+    const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", windowsScriptFor(users)])`,
     );
     source = replacePinned(
       source,

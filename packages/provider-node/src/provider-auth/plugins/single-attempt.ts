@@ -48,6 +48,15 @@ export class PluginSingleAttempt {
       headers.delete("x-lcode-qoder-allowance");
       return new Response(response.body, { status: 429, headers });
     }
+    // Cursor Free 计划模型限制由上游 429/resource_exhausted 归一化为 403；在未违规单次派发下保留 403 与模型级标记。
+    if (
+      this.channel === "cursor" &&
+      !this.violated &&
+      response.status === 403 &&
+      response.headers.get("x-lcode-cursor-model-refusal") === "true"
+    ) {
+      return response;
+    }
     if (qoderBusy || !this.firstFailure || response.status < 400) return response;
     const headers = new Headers(response.headers);
     for (const key of ["retry-after", "x-ratelimit-scope", "ratelimit-scope"]) {

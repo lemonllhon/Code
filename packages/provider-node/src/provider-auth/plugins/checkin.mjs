@@ -1,5 +1,6 @@
 const endpoints = {
   workbuddy: "https://copilot.tencent.com/v2/billing/meter",
+  "workbuddy-ai": "https://www.workbuddy.ai/v2/billing/meter",
   "trae-cn": "https://api.trae.cn/trae/api/v2/ug/checkin_credits",
   qoder: "https://openapi.qoder.sh/sash/api/v1/me/campaigns",
   "qoder-cn": "https://openapi.qoder.com.cn/sash/api/v1/me/campaigns",
@@ -80,7 +81,8 @@ export async function checkinWithLoader(channel, loader, signal, { now = Date.no
       return failure("dependency_required");
     return !response.ok ? failure() : undefined;
   };
-  if (channel === "workbuddy") {
+  if (channel === "workbuddy" || channel === "workbuddy-ai") {
+    const quotaOrigin = new URL(base).origin;
     const check = async (answer) => {
       if (answer.response.status === 401) {
         // 账号额度仍能读取时，401 仅表示签到需要原生应用，不能清空登录或反复领取。
@@ -88,7 +90,7 @@ export async function checkinWithLoader(channel, loader, signal, { now = Date.no
           "/billing/meter/get-user-resource-summary",
           "POST",
           {},
-          "https://copilot.tencent.com",
+          quotaOrigin,
         );
         if (quota.response.ok && quota.data && Number(quota.data.code ?? 0) === 0)
           return { outcome: "own-app" };

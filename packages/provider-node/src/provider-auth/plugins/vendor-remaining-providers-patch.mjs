@@ -38,17 +38,7 @@ async function readIDE() {`,
       "kiroTokenEndpoint(t.tokenEndpoint)",
     );
   }
-  // Gemini 只接受带可终止分支的递归 schema，仅在供应商出站请求投影中移除无终止条件的边。
-  if (path === "commandcode/index.mjs") {
-    return (
-      'import { breakRefLoops } from "./ref-loops.mjs";\n' +
-      replacePinned(
-        source,
-        "return walk(schema, [], 0)",
-        "return breakRefLoops(walk(schema, [], 0)).schema",
-      )
-    );
-  }
+  // commandcode 0.1.32 已原生引入 ref-loops.mjs，原本地补丁收敛删除。
   if (path === "factory/index.mjs") {
     source =
       'import { breakToolRefLoops } from "./ref-loops.mjs";\n' +
@@ -284,19 +274,38 @@ function changed(a, b) {`,
             s = {base:SITES[site].base, jwt, plan:plan.name}
           } else s = await signedIn(site, token, first(got.token), device, onTeam)`,
     );
-    // 正常结果也可能带 code:0；只诊断精确的空响应封装。
-    return replacePinned(
+    // 正常结果也可能带 code:0；仅精确识别空响应封装，并同时覆盖普通、-Trial 与 freeFirst 三条路径。
+    source = replacePinned(
+      source,
+      "async function spentSaid(res) {",
+      `function emptyEnvelope(res, text) {
+  if (res.status !== 200 || text.length > 1024) return null
+  let envelope
+  try { envelope = JSON.parse(text) } catch { return null }
+  if (envelope && [0, "0"].includes(envelope.code) && envelope.msg === "" &&
+      Object.keys(envelope).every(key => key === "code" || key === "msg")) {
+    return Response.json({ error: { type: "invalid_request_error", message: "ZCode returned an empty reply. Check client version compatibility." } }, { status: 400 })
+  }
+  return null
+}
+async function spentSaid(res) {`,
+    );
+    source = replacePinned(
       source,
       "  const status = spentUp(text, res.status) ? 429 : res.status",
-      `  if (res.status === 200 && text.length <= 1024) {
-    let envelope
-    try { envelope = JSON.parse(text) } catch {}
-    if (envelope && [0, "0"].includes(envelope.code) && envelope.msg === "" &&
-        Object.keys(envelope).every(key => key === "code" || key === "msg")) {
-      return Response.json({ error: { type: "invalid_request_error", message: "ZCode returned an empty reply. Check client version compatibility." } }, {status:400})
-    }
-  }
+      `  const empty = emptyEnvelope(res, text)
+  if (empty) return empty
   const status = spentUp(text, res.status) ? 429 : res.status`,
+    );
+    source = replacePinned(
+      source,
+      "                if (!spent && res.status < 400) return done(kept(res, text))",
+      "                const empty = !spent ? emptyEnvelope(res, text) : null\n                if (empty) return done(kept(empty))\n                if (!spent && res.status < 400) return done(kept(res, text))",
+    );
+    return replacePinned(
+      source,
+      "                return done(kept(res, text))",
+      "                const empty = emptyEnvelope(res, text)\n                if (empty) return done(kept(empty))\n                return done(kept(res, text))",
     );
   }
   return source;

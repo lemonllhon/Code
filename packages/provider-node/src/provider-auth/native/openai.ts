@@ -1,6 +1,6 @@
 import { readOpenAIServiceTiers } from "@lcode/provider";
 import { prepareResponses } from "./openai-request.js";
-import { codexCatalogVersion } from "./codex-catalog-version.js";
+import { codexClientHeaders } from "./codex-catalog-version.js";
 import { OpenAIRefresh } from "./openai-refresh.js";
 import { tokenGrant, type OpenAIChannel } from "./openai-grant.js";
 import { codexDeviceChallenge } from "./openai-device.js";
@@ -43,7 +43,7 @@ const AUTH = "https://auth.openai.com";
 export class OpenAIAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;
   readonly concurrentAccountRequests = true;
-  private catalogVersion?: Promise<string>;
+  private cachedClientHeaders?: Promise<Headers>;
   private readonly lifetime = new AbortController();
   private readonly refreshOwner: OpenAIRefresh;
   constructor(
@@ -237,16 +237,11 @@ export class OpenAIAuthDriver implements AuthDriver {
     return headers;
   }
   private async clientHeaders(): Promise<Headers> {
-    const version = await (this.catalogVersion ??= codexCatalogVersion(
+    const base = await (this.cachedClientHeaders ??= codexClientHeaders(
       this.localIO,
       this.lifetime.signal,
-    ).catch((e) => ((this.catalogVersion = undefined), Promise.reject(e))));
-    const headers = new Headers();
-    headers.set("originator", "codex_cli_rs");
-    headers.set("version", version);
-    headers.set("user-agent", `codex_cli_rs/${version}`);
-    headers.set("OpenAI-Beta", "responses=experimental");
-    return headers;
+    ).catch((e) => ((this.cachedClientHeaders = undefined), Promise.reject(e))));
+    return new Headers(base);
   }
   async models(context: AuthDriverContext): Promise<readonly AuthModel[]> {
     const grant = await this.fresh(context);

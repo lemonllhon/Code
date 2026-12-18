@@ -15,13 +15,18 @@ export function patchOctoberProvider(path, source) {
     );
     source = replacePinned(
       source,
+      'if (!limit && (code === "resource_exhausted" || status === 429) && /^model unavailable on free(?:\\s*:|\\.?$)/.test(low))\n    return out(403, msg + " — this model is not enabled on the Free plan with these settings")',
+      'if (!limit && (code === "resource_exhausted" || status === 429) && /^model unavailable on free(?:\\s*:|\\.?$)/.test(low))\n    return { ...out(403, msg + " — this model is not enabled on the Free plan with these settings"), freePlanModelRefusal: true }',
+    );
+    source = replacePinned(
+      source,
       "const errorResponse = ({ status, message })",
-      "const errorResponse = ({ status, message, rateLimitScope })",
+      "const errorResponse = ({ status, message, rateLimitScope, freePlanModelRefusal })",
     );
     source = replacePinned(
       source,
       'headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": "kept" }',
-      'headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": "kept", ...(rateLimitScope === "model" ? { "x-lcode-rate-limit-scope": "model" } : {}) }',
+      'headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": "kept", ...(rateLimitScope === "model" ? { "x-lcode-rate-limit-scope": "model" } : {}), ...(freePlanModelRefusal ? { "x-lcode-cursor-model-refusal": "true" } : {}) }',
     );
     source = replacePinned(
       source,

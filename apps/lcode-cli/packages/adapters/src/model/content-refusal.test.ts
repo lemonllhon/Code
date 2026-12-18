@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { APICallError } from "ai";
 import { readContentRefusalCode } from "@lcode/provider";
 import { classifyModelFailure } from "./failure-classifier.js";
 import {
@@ -51,3 +52,40 @@ for (const code of [
     assert.equal(readContentRefusalCode({ error: { message: code } }), undefined);
     assert.equal(readContentRefusalCode({ response: { output: [{ code }] } }), undefined);
   });
+
+test("P03: CLI classifier treats HTTP 403 concurrency limit as retryable rate limit, not permanent AuthFailed", () => {
+  const kimi403 = {
+    error: {
+      type: "access_terminated_error",
+      message:
+        "You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again.",
+    },
+  };
+  const apiCallError = new APICallError({
+    message: "Forbidden",
+    url: "https://api.kimi.com/coding/v1/messages",
+    requestBodyValues: {},
+    statusCode: 403,
+    responseBody: JSON.stringify(kimi403),
+    isRetryable: false,
+  });
+  const classified = classifyModelFailure(apiCallError);
+  assert.equal(classified.retryable, true);
+  assert.equal(classified.reason, "rate_limited");
+  assert.equal(classified.retryAfterMs, 5_000);
+
+  // 普通 403 仍须保持不可重试 AuthFailed。
+  const authApiCallError = new APICallError({
+    message: "Forbidden",
+    url: "https://api.kimi.com/coding/v1/messages",
+    requestBodyValues: {},
+    statusCode: 403,
+    responseBody: JSON.stringify({
+      error: { type: "authentication_error", message: "Forbidden" },
+    }),
+    isRetryable: false,
+  });
+  const authClassified = classifyModelFailure(authApiCallError);
+  assert.equal(authClassified.retryable, false);
+  assert.equal(authClassified.reason, "auth_failed");
+});

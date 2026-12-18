@@ -27,6 +27,21 @@ async function zcodePlugin(options, china = false) {
   return hooks;
 }
 
+async function cursorPlugin(options) {
+  const { CursorAuthPlugin } = await import("../vendor/cursor/index.mjs.source");
+  const hooks = await CursorAuthPlugin(options);
+  // 修复：cursor 0.2.87 在 index 1 插入桌面端登录导致既有 cursor-agent/API 索引后移；
+  // 将桌面端方法移至末尾，保持已发布索引契约稳定且保留桌面只读导入能力。
+  const desktopIndex = hooks.auth.methods.findIndex((method) =>
+    /desktop app/i.test(String(method?.label ?? "")),
+  );
+  if (desktopIndex === 1) {
+    const [desktop] = hooks.auth.methods.splice(desktopIndex, 1);
+    hooks.auth.methods.push(desktop);
+  }
+  return hooks;
+}
+
 export const plugins = {
   "aws-quick": lazy(() => import("./aws-quick.mjs"), "createAwsQuickPlugin"),
   "antigravity-cli": lazy(() => import("./agy-cli.mjs"), "createAgyCliPlugin"),
@@ -35,7 +50,7 @@ export const plugins = {
     () => import("../vendor/commandcode/index.mjs.source"),
     "CommandCodePlugin",
   ),
-  cursor: lazy(() => import("../vendor/cursor/index.mjs.source"), "CursorAuthPlugin"),
+  cursor: cursorPlugin,
   devin: lazy(() => import("../vendor/devin/index.mjs.source"), "DevinAuthPlugin"),
   dumate: lazy(() => import("./dumate.mjs"), "createDuMatePlugin"),
   factory: lazy(() => import("../vendor/factory/index.mjs.source"), "FactoryAuthPlugin"),

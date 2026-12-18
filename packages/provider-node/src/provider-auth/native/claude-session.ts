@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { readContentRefusalCode } from "@lcode/provider";
 import { digest, list, record, text, type Json } from "./common.js";
 import type { ClaudeSpawner } from "./claude-process.js";
 import { ClaudeOutput } from "./claude-output.js";
@@ -20,6 +21,7 @@ export class ClaudeSession {
     { id: string; name: string; input: string; initial: unknown }
   >();
   private awaitingTools = false;
+  private syntheticRefusal?: { code: "safeguards" | "refusal"; message: string };
   private terminated = false;
   private timer?: ReturnType<typeof setTimeout>;
   private ended: Promise<void> = Promise.resolve();
@@ -171,6 +173,7 @@ export class ClaudeSession {
     if (!this.accepts(body)) throw new Error("Claude tool results do not match the active request");
     await this.relay?.begin(signal);
     this.awaitingTools = false;
+    this.syntheticRefusal = undefined;
     this.messages = list(body.messages);
     this.output = new ClaudeOutput(text(body.model), body.stream === true, signal, () =>
       this.dispose(),
@@ -182,9 +185,54 @@ export class ClaudeSession {
   private event(frame: Json): void {
     if (this.terminated) return;
     this.resetDeadline();
+    // 原因：Claude Code CLI 触发 Anthropic safeguards/AUP 拒答时以 api_error_status=0 + <synthetic> assistant 帧返回，
+    // 若一律当成 502 api_error 会诱发原地重试并污染同渠道账号池。
+    if (frame.type === "assistant") {
+      const msg = record(frame.message);
+      const stopReason = text(msg.stop_reason);
+      const synthetic = text(msg.model) === "<synthetic>";
+      const contentText = list(msg.content)
+        .map((block) => text(record(block).text))
+        .filter(Boolean)
+        .join("\n");
+      const detected = readContentRefusalCode({ error: { message: contentText } });
+      if (stopReason === "refusal" || (synthetic && detected)) {
+        this.syntheticRefusal = {
+          code: detected === "safeguards" ? "safeguards" : "refusal",
+          message:
+            detected === "safeguards"
+              ? "Request was refused by Anthropic safeguards."
+              : "Request was refused by Claude safety policy.",
+        };
+      }
+      return;
+    }
     if (frame.type === "result") {
-      if (frame.is_error) this.fail("Claude Code model request failed");
-      else {
+      if (frame.is_error) {
+        const resultText = text(frame.result);
+        const resultDetected = readContentRefusalCode({ error: { message: resultText } });
+        const refusal =
+          this.syntheticRefusal ??
+          (text(frame.stop_reason) === "refusal" || resultDetected
+            ? {
+                code:
+                  resultDetected === "safeguards" ? ("safeguards" as const) : ("refusal" as const),
+                message:
+                  resultDetected === "safeguards"
+                    ? "Request was refused by Anthropic safeguards."
+                    : "Request was refused by Claude safety policy.",
+              }
+            : undefined);
+        if (refusal) {
+          this.fail(refusal.message, {
+            status: 400,
+            type: "invalid_request_error",
+            code: refusal.code,
+          });
+        } else {
+          this.fail("Claude Code model request failed");
+        }
+      } else {
         void this.finish()
           .catch(() => {})
           .finally(() => this.dispose());
@@ -193,6 +241,9 @@ export class ClaudeSession {
     }
     if (frame.type !== "stream_event") return;
     const event = record(frame.event);
+    if (event.type === "message_start" && text(record(event.message).model) !== "<synthetic>") {
+      this.syntheticRefusal = undefined;
+    }
     const index = typeof event.index === "number" ? event.index : 0;
     if (event.type === "content_block_start") {
       const block = record(event.content_block);
@@ -235,8 +286,8 @@ export class ClaudeSession {
     );
     this.timer.unref();
   }
-  private fail(message: string): void {
-    this.output?.fail(message);
+  private fail(message: string, options?: { status?: number; type?: string; code?: string }): void {
+    this.output?.fail(message, options);
     this.dispose();
   }
   dispose(): void {

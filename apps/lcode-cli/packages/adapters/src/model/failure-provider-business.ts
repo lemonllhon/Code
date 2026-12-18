@@ -1,3 +1,4 @@
+import { CONCURRENCY_LIMIT_COOLDOWN_MS, isConcurrencyLimitResponse } from "@lcode/provider";
 import {
   ModelErrorCode,
   ModelFailureReason as ModelFailureReasonValue,
@@ -155,6 +156,21 @@ export function classifyProviderBusinessFailure(
       : ModelRetryReasonValue.NetworkError;
 
   if (effectiveStatusCode === 401 || effectiveStatusCode === 403) {
+    if (
+      effectiveStatusCode === 403 &&
+      (isConcurrencyLimitResponse(403, error.providerMessage) ||
+        isConcurrencyLimitResponse(403, message))
+    ) {
+      return {
+        code: ModelErrorCode.ModelRateLimited,
+        message,
+        reason: ModelFailureReasonValue.RateLimited,
+        retryReason: ModelRetryReasonValue.RateLimited,
+        retryable: true,
+        retryAfterMs: retryAfterMs ?? CONCURRENCY_LIMIT_COOLDOWN_MS,
+        statusCode: effectiveStatusCode,
+      };
+    }
     return {
       code: ModelErrorCode.ProviderNotConfigured,
       message,
@@ -353,31 +369,20 @@ function collectNestedRecords(value: unknown): Record<string, unknown>[] {
   const result: Record<string, unknown>[] = [];
   const seen = new WeakSet<object>();
   const queue: unknown[] = [value];
-
   while (queue.length > 0) {
     const current = queue.shift();
-    if (!current || typeof current !== "object") {
-      continue;
-    }
-    if (seen.has(current)) {
-      continue;
-    }
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
     seen.add(current);
-
     if (Array.isArray(current)) {
       queue.push(...current);
       continue;
     }
-
     const record = current as Record<string, unknown>;
     result.push(record);
     for (const nested of Object.values(record)) {
-      if (nested && typeof nested === "object") {
-        queue.push(nested);
-      }
+      if (nested && typeof nested === "object") queue.push(nested);
     }
   }
-
   return result;
 }
 
@@ -391,9 +396,5 @@ function normalizeHttpFailureStatus(value: number | undefined): number | undefin
 }
 
 function readBigModelBracketedProviderCode(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const match = value.trim().match(/^\[(\d{4})\](?=\[)/);
-  return match?.[1];
+  return typeof value === "string" ? value.trim().match(/^\[(\d{4})\](?=\[)/)?.[1] : undefined;
 }

@@ -67,9 +67,37 @@ test("Trae own-app refusal is terminal and does not disguise itself as a claim",
   assert.equal(calls, 2);
 });
 
+test("WorkBuddy AI checks in against workbuddy.ai billing meter", async () => {
+  const urls = [];
+  const result = await checkinWithLoader(
+    "workbuddy-ai",
+    {
+      fetch: async (input) => {
+        const request = new Request(input);
+        urls.push(request.url);
+        return Response.json({
+          code: 0,
+          data:
+            urls.length === 1
+              ? { active: true, today_checked_in: false }
+              : { credit: 50, streak_days: 2 },
+        });
+      },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(result.outcome, "claimed");
+  assert.equal(result.credit, 50);
+  assert.equal(result.streak, 2);
+  assert.deepEqual(urls, [
+    "https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status",
+    "https://www.workbuddy.ai/v2/billing/meter/daily-checkin",
+  ]);
+});
+
 test("unsupported channels and cancellation perform no upstream request", async () => {
   const loader = { fetch: () => assert.fail("must not call") };
-  assert.deepEqual(await checkinWithLoader("workbuddy-ai", loader, new AbortController().signal), {
+  assert.deepEqual(await checkinWithLoader("cursor", loader, new AbortController().signal), {
     outcome: "unsupported",
   });
   const controller = new AbortController();

@@ -5,6 +5,11 @@ import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
 import { patchAgyToolContinuation } from "./vendor-agy-tool-continuation-patch.mjs";
 import { patchAgyPerf } from "./vendor-agy-perf-patch.mjs";
 import { patchAgyUsage } from "./vendor-agy-usage-patch.mjs";
+import {
+  patchAgyAccountUnified,
+  patchAgySigninUnified,
+  patchAgyUsageLimit,
+} from "./vendor-agy-1218-patch.mjs";
 
 /** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
 export function patchAgy(path, source) {
@@ -15,13 +20,9 @@ export function patchAgy(path, source) {
   // 托管 CLI 与账号会话一样属于 LCode，不能覆盖 Magpie 的私有安装。
   if (path === "agy-cli/platform.mjs")
     return source.replaceAll('"magpie-agy-cli"', '"lcode-antigravity-cli"');
+  if (path === "agy-cli/account.mjs") return patchAgyAccountUnified(source);
   if (path === "agy-cli/signin.mjs") {
-    // 上游默认 Linux 分支恒为 unknown；三种读取共用 adapter，只改构建副本，不改固定原字节。
-    source = replacePinned(
-      source,
-      '  if (platform === "darwin") {',
-      '  if (platform === "linux") return globalThis.__lcodeReadLinuxAgySignIn({ env, exec })\n  if (platform === "darwin") {',
-    );
+    source = patchAgySigninUnified(source);
     source = replacePinned(
       source,
       '    return "raw" in v ? emailOf(v.raw) : ""',
@@ -73,6 +74,7 @@ export function cannotSignIn(s) {
     );
   if (path === "agy-cli/usage.mjs") return patchAgyUsage(path, source);
   if (path !== "agy-cli/index.mjs") return source;
+  source = patchAgyUsageLimit(source);
   // 根因：原先按 [home, printOnly] 拆成两套 usageReader，导致后台刷新触发 held 退避后，
   // 设置页手动刷新（printOnly=true）即使成功恢复也无法清除后台 Reader 的退避状态。
   // 修复依据：每个 home 共享单一 usageReader；printOnly=true 绕过 held 并在成功后统一清零。

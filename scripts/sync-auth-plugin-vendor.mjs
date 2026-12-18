@@ -8,13 +8,13 @@ import { fileURLToPath } from "node:url";
 // Explicit maintenance command; never runs while a user signs in.
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
-const november29Revision = "01b3ce7edf921c2eecd414c30975f2ed57f1da26";
 const december11Revision = "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf";
+const december18Revision = "020ecc61a5e47439c06957cbaba7ebad77ab86c6";
 const overrides = {
   "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
   cline: { revision: december11Revision, version: "0.1.18" },
-  commandcode: { revision: november29Revision, version: "0.1.26" },
-  cursor: { revision: december11Revision, version: "0.2.82" },
+  commandcode: { revision: december18Revision, version: "0.1.32" },
+  cursor: { revision: december18Revision, version: "0.2.88" },
   devin: { revision: december11Revision, version: "0.1.53" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
   grok: { revision: december11Revision, version: "0.2.16" },
@@ -99,8 +99,8 @@ for (const name of names) {
     ))
       files.add(match[1]);
   }
-  // 两个旧包保留现有调度契约，单独取同一包上游已经发布的 Gemini schema 投影。
-  const backport = ["factory", "commandcode"].includes(name) ? "ref-loops.mjs" : undefined;
+  // factory 保留旧包调度契约，单独取同一包上游已经发布的 Gemini schema 投影；commandcode 0.1.32 已原生引入。
+  const backport = name === "factory" ? "ref-loops.mjs" : undefined;
   if (backport) files.add(backport);
   const copied = [];
   for (const file of files) {

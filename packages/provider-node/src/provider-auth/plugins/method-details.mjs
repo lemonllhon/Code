@@ -44,6 +44,12 @@ export function methodDetails(channel, index, method) {
       kind: "credentials",
       description: "Uses a personal access token (PAT) issued by Qoder, beginning with pt-.",
     };
+  if (channel === "cursor" && index === 3)
+    return {
+      kind: "local",
+      description:
+        "Read-only import from the Cursor desktop app on this Host. Does not modify Cursor's database or consume its refresh token.",
+    };
   const entry = local[channel];
   if (entry?.index === index)
     return {

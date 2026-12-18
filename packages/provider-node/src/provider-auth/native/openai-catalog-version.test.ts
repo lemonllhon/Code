@@ -38,7 +38,10 @@ test("Codex model catalog uses the reviewed client version consistently with req
     const request = requests[0]!;
     assert.equal(new URL(request.url).searchParams.get("client_version"), "0.201.3");
     assert.equal(request.headers.get("version"), "0.201.3");
-    assert.equal(request.headers.get("user-agent"), "codex_cli_rs/0.201.3");
+    assert.match(
+      request.headers.get("user-agent") ?? "",
+      /^codex_cli_rs\/0\.201\.3 \(Linux Unknown; [^)]+\) xterm-256color$/,
+    );
   } finally {
     await driver.dispose();
   }
@@ -48,7 +51,8 @@ test("Codex keeps the reviewed protocol when a stable CLI is unavailable", async
   for (const pkg of [
     {},
     { name: "@openai/codex", version: "0.101.1" },
-    { name: "@openai/codex", version: "0.222.0-beta" },
+    { name: "@openai/codex", version: "0.176.1" },
+    { name: "@openai/codex", version: "not-a-version" },
     { name: "other", version: "1.0.0" },
   ]) {
     assert.equal(
@@ -59,7 +63,7 @@ test("Codex keeps the reviewed protocol when a stable CLI is unavailable", async
         platform: "linux",
         read: async () => JSON.stringify(pkg),
       }),
-      "0.169.1",
+      "0.177.0",
     );
   }
 });

@@ -3,12 +3,20 @@ import { replacePinned } from "./vendor-source-patch.mjs";
 // BigModel/Z.AI 的项目令牌是同一已授权项目的短期凭据（plugins 2414f1b8）。
 // 长期保存位置，模型与额度请求复用原 located 所有者，轮换后只使用本代次的缓存。
 export function patchScopedProjectAccess(source) {
+  // 原因：BigModel 下线 /api_keys/copy/<id> 时可能返回 HTTP 200 + { code: 404, msg: "接口不存在: ..." }，
+  // 需要保留封包 code（envCode）以便在 copy 路径切短期 PAT、在 PAT 路径精确识别已删除 key（plugins 4bbd52b36）。
+  source = replacePinned(
+    source,
+    'if (code && code !== "0" && code !== "200") throw new ZError(env.msg || `error ${code}`, res.status)',
+    'if (code && code !== "0" && code !== "200") { const err = new ZError(env.msg || `error ${code}`, res.status); err.envCode = Number(code) || 0; throw err }',
+  );
   source = replacePinned(
     source,
     "async function projectKey(site, keys, auth, headers, want) {",
-    `// 通用项目撤权必须原样返回；只有明确禁止导出长期密钥才区分短期项目授权。
+    `// 通用项目撤权必须原样返回；仅在明确禁止导出长期密钥或 /copy/ 路由 404 下线时切换短期项目授权。
 function secretCopyDenied(error) {
-  return error?.status === 403 && /^(?:copy denied|secret export (?:is )?(?:disabled|forbidden)|禁止复制密钥)(?: [(].*)?$/i.test(error.message)
+  if (error?.status === 404 || error?.envCode === 404) return true
+  return error?.status === 403 && /^(?:copy denied|secret export (?:is )?(?:disabled|forbidden)|禁止复制密钥|请求地址不允许访问)(?: [(].*)?$/i.test(error.message)
 }
 class ProjectSecretUnavailable extends Error {
   constructor(id) { super("Project secret unavailable"); this.id = id }
@@ -129,7 +137,7 @@ const KEY_READ_MS = 20_000`,
         catch (error) { signal?.throwIfAborted(); if (error?.name === "AbortError") throw error; got = {err:error} }
       } else if (unreached(e) && previous?.exp > Date.now()) {
         got = {...previous, renew:Math.min(previous.exp, Date.now()+5000)}
-      } else got = e?.status === 404 ? { key: "" } : { err: e }`,
+      } else got = (e?.status === 404 || e?.envCode === 404) ? { key: "" } : { err: e }`,
   );
   source = replacePinned(
     source,

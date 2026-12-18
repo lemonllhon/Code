@@ -86,11 +86,25 @@ export async function readZCodeLocal(channel, options = {}) {
   try {
     info = JSON.parse(read(`oauth:${channel}:user_info`) || "{}");
   } catch {}
-  const user = text(info?.email) || text(info?.name) || text(info?.user_id);
-  const userId =
-    text(info?.user_id) ||
-    (typeof info?.id === "number" ? String(info.id) : text(info?.id)) ||
-    text(info?.email);
+  const profileIdOf = (raw, fam) => {
+    if (!raw || typeof raw !== "object") return "";
+    if (
+      typeof raw.id === "string" &&
+      typeof raw.username === "string" &&
+      typeof raw.displayName === "string"
+    )
+      return raw.id.trim();
+    if ((fam === "zai" || fam === "zai_cn") && typeof raw.user_id === "string")
+      return raw.user_id.trim();
+    return (
+      text(raw.user_id) ||
+      (typeof raw.id === "number" ? String(raw.id) : text(raw.id)) ||
+      text(raw.email)
+    );
+  };
+  let user = text(info?.email) || text(info?.name) || text(info?.user_id);
+  let userId = profileIdOf(info, channel);
+  let locationIds = userId ? [userId] : [];
   const selected = settings?.providerFamilyConnectionSelections?.[channel];
   let org = "";
   let project = "";
@@ -111,7 +125,27 @@ export async function readZCodeLocal(channel, options = {}) {
   const jwt = text(
     channel === "zai" ? read("zcodejwttoken") : decrypt(key, store.zcodejwttoken),
   ).replace(/^Bearer /, "");
-  const token = text(read(`oauth:${channel}:access_token`));
+  let token = text(read(`oauth:${channel}:access_token`));
+  // 原因：ZCode 4.x 国内登录（oauth:active_provider=zai_cn）将原始用户 profile 存于 oauth:zai_cn:user_info（主键 user_id），
+  // 关联 BigModel 业务令牌存于 oauth:linked_bigmodel 且仅在 linked.userId 精确匹配当前用户时有效（plugins f5075c3b0）。
+  if (!token && channel === "bigmodel" && text(read("oauth:active_provider")) === "zai_cn") {
+    let cnInfo = null;
+    let linked = null;
+    try {
+      cnInfo = JSON.parse(read("oauth:zai_cn:user_info") || "null");
+    } catch {}
+    try {
+      linked = JSON.parse(read("oauth:linked_bigmodel") || "null");
+    } catch {}
+    const cnId = profileIdOf(cnInfo, "zai_cn");
+    const linkedToken = text(linked?.accessToken);
+    if (linkedToken && cnId && String(linked?.userId ?? "").trim() === cnId) {
+      token = linkedToken;
+      userId = text(linked?.customerId) || cnId;
+      locationIds = [text(linked?.customerId), cnId].filter(Boolean);
+      user = text(cnInfo?.email) || text(cnInfo?.name) || cnId;
+    }
+  }
   const base = bases[channel];
   // 不能让另一站的优先key/团队选择覆盖当前channel；不更改进程环境或外部文件。
   if (org && project && token && !(channel === "bigmodel" && token === jwt))
@@ -131,7 +165,7 @@ export async function readZCodeLocal(channel, options = {}) {
       if (
         !Array.isArray(at) ||
         at[1] !== channel ||
-        String(at[2]) !== userId ||
+        !locationIds.includes(String(at[2])) ||
         at[3] !== null ||
         String(at[4]) !== "1"
       )

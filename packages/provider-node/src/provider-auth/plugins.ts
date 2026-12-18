@@ -185,6 +185,7 @@ function createDriver(
     ...([
       "dumate",
       "workbuddy",
+      "workbuddy-ai",
       "trae-cn",
       "minimax-code",
       "minimax-code-global",

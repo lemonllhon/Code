@@ -118,6 +118,8 @@ export function prepareResponses(
   if (body.reasoning) {
     const reasoning = record(body.reasoning);
     if (reasoning.effort === "ultra") reasoning.effort = "max";
+    // 原因：Codex 后端对 persistent 档位需映射为 disabled 避免 400（参考上游 abf64d513）。
+    if (reasoning.effort === "persistent") reasoning.effort = "disabled";
     if (reasoning.effort !== "none") {
       reasoning.summary ??= "auto";
       body.include = [...new Set([...list(body.include), "reasoning.encrypted_content"])];
