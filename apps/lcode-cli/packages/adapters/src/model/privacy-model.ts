@@ -142,6 +142,14 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
     const issuedText =
       sent.match(/\{\{(?:LCODE_[A-Z]+_[a-f0-9]{32}|L_[A-Z]{2,6}_[a-z0-9]{8})\}\}/gu) ?? [];
     const issued = [...issuedText, ...mediaResult.issuedTokens];
+    const kindCounts: Record<string, number> = {};
+    for (const token of issued) {
+      const kindMatch = /^\{\{(?:LCODE|L)_([A-Z]{2,16})_/u.exec(token);
+      const kind = kindMatch?.[1];
+      if (!kind) continue;
+      if (kind in kindCounts) kindCounts[kind] = kindCounts[kind]! + 1;
+      else if (Object.keys(kindCounts).length < 20) kindCounts[kind] = 1;
+    }
     // 映射先落盘再发送：模型返回不透明原生窗口后，重启仍能还原它引用的占位符。
     await options.owner.persist(scope, scopeKey, engine, request.abortSignal);
     const observation: ExecutionPolicyObservation = {
@@ -157,6 +165,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
       ...(mediaResult.redactedImages ? { redactedImages: mediaResult.redactedImages } : {}),
       ...(mediaResult.unreadImages ? { unreadImages: mediaResult.unreadImages } : {}),
       ...(mediaResult.ocrEngine ? { ocrEngine: mediaResult.ocrEngine } : {}),
+      ...(Object.keys(kindCounts).length ? { kindCounts } : {}),
     };
     return { projected, engine, observation, scopeKey };
   };

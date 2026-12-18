@@ -42,6 +42,8 @@ export const privacyPolicySchema = z
     secrets: z.boolean().optional(),
     emails: z.boolean().optional(),
     phones: z.boolean().optional(),
+    /** 中国大陆确定性 PII 规则集（身份证/信用代码/车牌/固话/中文邮箱），默认关闭。 */
+    cnPii: z.boolean().optional(),
     media: z.enum(["allow", "redact", "block", "guide"]).optional(),
     redactUnreadAction: z.enum(["block", "guide", "allow"]).optional(),
     ocrEngine: z.enum(["auto", "system", "ppocr"]).optional(),
@@ -99,12 +101,18 @@ export const DEFAULT_PROVIDER_EXECUTION_POLICY = {
   },
 } satisfies {
   context: Required<ContextPolicy>;
-  privacy: Omit<Required<PrivacyPolicy>, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl">;
+  privacy: Omit<
+    Required<PrivacyPolicy>,
+    "cnPii" | "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl"
+  >;
 };
 export type EffectiveProviderExecutionPolicy = {
   context: Required<ContextPolicy>;
-  privacy: Omit<Required<PrivacyPolicy>, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl"> &
-    Pick<PrivacyPolicy, "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl">;
+  privacy: Omit<
+    Required<PrivacyPolicy>,
+    "cnPii" | "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl"
+  > &
+    Pick<PrivacyPolicy, "cnPii" | "redactUnreadAction" | "ocrEngine" | "ocrMirrorUrl">;
 };
 
 /** 全局默认策略；模型容量、输出预算和账号状态继续由原 owner 提供。 */
@@ -116,7 +124,8 @@ export function resolveProviderExecutionPolicy(
     ...DEFAULT_PROVIDER_EXECUTION_POLICY.privacy,
     ...policy.privacy,
   };
-  // 仅在显式配置时保留可选 OCR 字段，确保默认策略作用域哈希与既有加密会话完全兼容。
+  // 仅在显式配置时保留可选 OCR / CN PII 字段，确保默认策略作用域哈希与既有加密会话完全兼容。
+  if (!mergedPrivacy.cnPii) delete mergedPrivacy.cnPii;
   if (mergedPrivacy.redactUnreadAction === undefined) delete mergedPrivacy.redactUnreadAction;
   if (mergedPrivacy.ocrEngine === undefined) delete mergedPrivacy.ocrEngine;
   if (!mergedPrivacy.ocrMirrorUrl) delete mergedPrivacy.ocrMirrorUrl;
@@ -155,6 +164,11 @@ export const executionPolicyObservationSchema = z
     redactedImages: z.number().int().nonnegative().optional(),
     unreadImages: z.number().int().nonnegative().optional(),
     ocrEngine: z.string().max(64).optional(),
+    /** 按脱敏类别汇总的命中位置计数（仅类别码与正整数，绝不记录原文或片段）。 */
+    kindCounts: z
+      .record(z.string().regex(/^[A-Z]{2,16}$/u), z.number().int().positive())
+      .refine((value) => Object.keys(value).length <= 20)
+      .optional(),
   })
   .strict();
 export type ExecutionPolicyObservation = z.infer<typeof executionPolicyObservationSchema>;

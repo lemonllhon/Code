@@ -77,6 +77,10 @@ function PolicySummary({
         <dd>{stateBadge(policy.privacy.phones)}</dd>
       </div>
       <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("cnPii")}</dt>
+        <dd>{stateBadge(Boolean(policy.privacy.cnPii))}</dd>
+      </div>
+      <div className="flex items-center justify-between gap-2">
         <dt className="text-foreground-subtle">{m("words")}</dt>
         <dd className="font-mono text-ui-xs tabular-nums text-foreground">
           {policy.privacy.words.length} {m("customWords")}

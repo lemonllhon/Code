@@ -25,6 +25,7 @@ import {
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 import { ProviderOcrEngineCard } from "./ProviderOcrEngineCard.js";
 import { ProviderPrivacyPreview } from "./ProviderPrivacyPreview.js";
+import { PrivacyWordListActions } from "./PrivacyWordListActions.js";
 import { Label } from "@/components/ui/label.js";
 import { cn } from "@/shared/lib/utils.js";
 
@@ -101,13 +102,15 @@ export function ProviderPolicyEditor({
       setStatus("error");
     }
   };
-  const toggle = (key: "secrets" | "emails" | "phones" | "wordsWhole" | "wordsAnyCase") => {
+  const toggle = (
+    key: "secrets" | "emails" | "phones" | "cnPii" | "wordsWhole" | "wordsAnyCase",
+  ) => {
     const label = m(key === "wordsWhole" ? "whole" : key === "wordsAnyCase" ? "anyCase" : key);
     return (
       <Row label={label}>
         <Switch
           aria-label={label}
-          checked={draft.privacy[key]}
+          checked={Boolean(draft.privacy[key])}
           disabled={disabled}
           onCheckedChange={(v) => privacy({ [key]: v })}
         />
@@ -194,6 +197,10 @@ export function ProviderPolicyEditor({
               {toggle("secrets")}
               {toggle("emails")}
               {toggle("phones")}
+              {toggle("cnPii")}
+              {draft.privacy.cnPii ? (
+                <p className="py-2 text-ui-xs text-foreground-subtle">{m("cnPiiHelp")}</p>
+              ) : null}
               <Row label={m("media")}>
                 <Select
                   value={draft.privacy.media}
@@ -263,9 +270,20 @@ export function ProviderPolicyEditor({
             <CollapsibleContent className="pt-3">
               <div className={cn(boxClass, "grid min-w-0 gap-4 @min-[42rem]:grid-cols-2")}>
                 <div className="min-w-0 space-y-2">
-                  <Label htmlFor={`${id}-words`} className="text-ui-sm font-medium">
-                    {m("words")}
-                  </Label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={`${id}-words`} className="text-ui-sm font-medium">
+                      {m("words")}
+                    </Label>
+                    <PrivacyWordListActions
+                      filename="lcode-masked-words.txt"
+                      value={words}
+                      disabled={disabled}
+                      onChange={(next) => {
+                        setWords(next);
+                        setStatus("idle");
+                      }}
+                    />
+                  </div>
                   <Textarea
                     id={`${id}-words`}
                     rows={3}
@@ -282,9 +300,20 @@ export function ProviderPolicyEditor({
                   </div>
                 </div>
                 <div className="min-w-0 space-y-2">
-                  <Label htmlFor={`${id}-allow`} className="text-ui-sm font-medium">
-                    {m("allow")}
-                  </Label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={`${id}-allow`} className="text-ui-sm font-medium">
+                      {m("allow")}
+                    </Label>
+                    <PrivacyWordListActions
+                      filename="lcode-allow-words.txt"
+                      value={allow}
+                      disabled={disabled}
+                      onChange={(next) => {
+                        setAllow(next);
+                        setStatus("idle");
+                      }}
+                    />
+                  </div>
                   <Textarea
                     id={`${id}-allow`}
                     rows={3}

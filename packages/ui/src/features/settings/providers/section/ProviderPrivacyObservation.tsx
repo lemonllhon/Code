@@ -11,7 +11,7 @@ export function ProviderPrivacyObservation({
   observation?: ExecutionPolicyObservation;
 }) {
   const m = useProviderManagementCopy();
-  const { locale } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const number = new Intl.NumberFormat(locale);
   const signed = new Intl.NumberFormat(locale, { signDisplay: "always" });
   if (!observation)
@@ -23,6 +23,12 @@ export function ProviderPrivacyObservation({
     );
   const delta = observation.sentBytes - observation.inputBytes;
   const applied = observation.maskedPlaces > 0 || (observation.redactedImages ?? 0) > 0;
+  const kindEntries = Object.entries(observation.kindCounts ?? {}).sort((a, b) => b[1] - a[1]);
+  const formatKind = (kind: string) => {
+    const id = `settings.providerManagement.kind.${kind}`;
+    const formatted = intl.formatMessage({ id });
+    return formatted === id ? kind : formatted;
+  };
   return (
     <div className="min-w-0 space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -31,6 +37,23 @@ export function ProviderPrivacyObservation({
           {m(applied ? "privacyApplied" : "privacyNoMatches")}
         </SettingsStatusBadge>
       </div>
+      {kindEntries.length ? (
+        <div className="space-y-1" data-testid="privacy-kind-audit">
+          <p className="text-ui-xs text-foreground-subtle">{m("kindBreakdown")}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {kindEntries.map(([kind, count]) => (
+              <SettingsStatusBadge
+                key={kind}
+                tone="neutral"
+                shape="pill"
+                className="font-mono tabular-nums"
+              >
+                {formatKind(kind)} ×{number.format(count)}
+              </SettingsStatusBadge>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-ui-xs">
         <div className="min-w-0">
           <dt className="text-foreground-subtle">{m("maskedValues")}</dt>

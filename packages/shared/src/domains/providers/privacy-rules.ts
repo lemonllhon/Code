@@ -5,6 +5,8 @@ import {
   privacySecretValue,
 } from "./privacy-secret-fields.js";
 import { findPrivacyWallets } from "./privacy-wallet-rules.js";
+import { findPrivacyCnPii } from "./privacy-cn-pii.js";
+export { isValidCnIdCard, isValidCnUscc, findPrivacyCnPii } from "./privacy-cn-pii.js";
 export interface PrivacyMatch {
   start: number;
   end: number;
@@ -80,6 +82,9 @@ export function findPrivacyMatches(
       if (match[0].startsWith("+86") || !key || /(?:phone|mobile|tel|电话|手机)/iu.test(key))
         add({ start, end: start + match[0].length, value: match[0], kind: "PHONE" });
     }
+  }
+  if (policy.cnPii) {
+    for (const span of findPrivacyCnPii(text)) add(span);
   }
   if (policy.words.length)
     find(
