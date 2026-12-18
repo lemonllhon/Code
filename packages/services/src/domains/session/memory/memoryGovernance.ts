@@ -42,7 +42,7 @@ function sha256(buf: Buffer): string {
 
 async function resolveMemoryStateDir(memoryRoot: string): Promise<string> {
   const controlDir = join(dirname(memoryRoot), "memory-state");
-  try {
+  const resolveRelocated = async (): Promise<string | undefined> => {
     const raw = await readFile(join(controlDir, "owner.json"), "utf8");
     const parsed = JSON.parse(raw) as { rootDir?: unknown };
     if (
@@ -56,7 +56,11 @@ async function resolveMemoryStateDir(memoryRoot: string): Promise<string> {
       await requireMemoryDirectoryChain(relocated);
       return relocated;
     }
-  } catch {
+    return undefined;
+  };
+  try {
+    return (await resolveRelocated()) ?? controlDir;
+  } catch (_noRelocation) {
     // 缺失或未搬迁均沿用默认 memory-state 目录。
   }
   return controlDir;

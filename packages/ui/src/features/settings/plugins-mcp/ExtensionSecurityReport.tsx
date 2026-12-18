@@ -180,7 +180,7 @@ function parseJsonRecord(raw: string): Record<string, string> | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   try {
-    const parsed = JSON.parse(trimmed) as unknown;
+    const parsed: Record<string, unknown> = JSON.parse(trimmed);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed)) {

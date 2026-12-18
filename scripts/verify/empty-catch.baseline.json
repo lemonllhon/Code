@@ -507,10 +507,6 @@
   "packages/provider-node/src/provider-auth/plugins/dumate-local.mjs": {
     "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
   },
-  "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": {
-    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 1,
-    "d42f1d78d5e2ffa06530fd7178533d5c5bfd0fcd5393b8ba487ab1f40f49315d": 3
-  },
   "packages/rpc/src/channelClient.ts": {
     "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
   },

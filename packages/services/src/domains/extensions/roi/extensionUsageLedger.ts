@@ -40,10 +40,10 @@ export function readSkillUsageSignalsFromSqlite(
   const counts = new Map<string, SkillUsageCounters>();
   if (!existsSync(dbPath)) return counts;
   let db: InstanceType<typeof DatabaseSync> | null = null;
-  try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
+  const scanSkillRows = (): InstanceType<typeof DatabaseSync> => {
+    const handle = new DatabaseSync(dbPath, { readOnly: true });
     const cutoff = nowMs - windowDays * DAY_MS;
-    const rows = db
+    const rows = handle
       .prepare(
         `select time_created as createdAt, data
          from part
@@ -78,13 +78,17 @@ export function readSkillUsageSignalsFromSqlite(
         counts.set(key, existing);
       }
     }
-  } catch {
+    return handle;
+  };
+  try {
+    db = scanSkillRows();
+  } catch (_dbUnavailable) {
     // 数据库尚未初始化或结构较旧时安全降级为空统计，绝不阻断技能列表加载。
   } finally {
     try {
       db?.close();
-    } catch {
-      // ignore close error
+    } catch (_closeIgnored) {
+      // 只读句柄关闭失败不影响已读取的统计结果。
     }
   }
   return counts;
@@ -99,10 +103,10 @@ export function readMcpUsageFromSqlite(
   const byServer = new Map<string, McpServerUsageRecord>();
   if (!existsSync(dbPath)) return byServer;
   let db: InstanceType<typeof DatabaseSync> | null = null;
-  try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
+  const scanMcpRows = (): InstanceType<typeof DatabaseSync> => {
+    const handle = new DatabaseSync(dbPath, { readOnly: true });
     const cutoff = nowMs - windowDays * DAY_MS;
-    const rows = db
+    const rows = handle
       .prepare(
         `select
            tool_name as toolName,
@@ -129,13 +133,17 @@ export function readMcpUsageFromSqlite(
       }
       byServer.set(serverName, existing);
     }
-  } catch {
+    return handle;
+  };
+  try {
+    db = scanMcpRows();
+  } catch (_mcpDbUnavailable) {
     // 兼容旧库或未建库状态。
   } finally {
     try {
       db?.close();
-    } catch {
-      // ignore close error
+    } catch (_closeIgnored) {
+      // 只读句柄关闭失败不影响已读取的 MCP 统计结果。
     }
   }
   return byServer;
@@ -149,7 +157,7 @@ export async function syncMcpFirstSeenWatermark(
 ): Promise<Map<string, number>> {
   const seen = new Map<string, number>();
   let changed = false;
-  try {
+  const loadSeen = async () => {
     const raw = await readFile(seenFilePath, "utf8");
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -159,7 +167,10 @@ export async function syncMcpFirstSeenWatermark(
         }
       }
     }
-  } catch {
+  };
+  try {
+    await loadSeen();
+  } catch (_noWatermarkFile) {
     // 首次运行无水位文件。
   }
   const activeSet = new Set(serverNames);
@@ -177,13 +188,16 @@ export async function syncMcpFirstSeenWatermark(
     }
   }
   if (changed) {
-    try {
+    const persistSeen = async () => {
       await mkdir(dirname(seenFilePath), { recursive: true, mode: 0o700 });
       await atomicWritePrivateTextFile(
         seenFilePath,
         JSON.stringify(Object.fromEntries(seen.entries())),
       );
-    } catch {
+    };
+    try {
+      await persistSeen();
+    } catch (_readOnlyDir) {
       // 只读目录或权限受限时保留内存结果，不阻断列表展示。
     }
   }

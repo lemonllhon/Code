@@ -29,18 +29,18 @@ extension-security-scan.ts   ◀────────  extensionSecurityScann
 
 ## 扫描规则分类（8 类文件规则 + 2 类 MCP 配置规则）
 
-| 类别 (`kind`) | 级别 (`severity`) | 覆盖范围与核心规则 |
-| --- | --- | --- |
-| `hidden` | `warn`（脚本字符串内 <=2 个零宽字符降为 `note`） | 零宽字符、Trojan Source Bidi 控制符、Unicode Tag（`U+E0000..U+E007F`，摘录时解码为 `⟦"..."⟧`）、含提示词指令或链接的 Markdown HTML 注释、隐藏 HTML 元素（`hidden`/`display:none`/`font-size:0`/`opacity:0`）、PowerShell `-EncodedCommand`（UTF-16LE Base64 解码展示） |
-| `program` | `warn` | 不可审计的编译产物二进制魔数：ELF（`\x7fELF`）、Mach-O（含 Universal Binary 与 Java `.class` 区分）、Windows PE（`MZ` + `PE\0\0`） |
-| `credentials` | `warn`（插件模式读自身应用登录态降为 `note`） | 读取 SSH 私钥 / AWS / `.netrc` / `.git-credentials` / Keychain / Chrome Cookies / Agent 凭据文件、Windows 凭据库读取（`cmdkey /list`/`vaultcmd`/`CredRead`）、整表转储或外发环境变量（`printenv`/`env`/`process.env`/`os.environ`/`$(env)`）、同文件同时出现浏览器 `Local State` + DPAPI 解密 |
-| `download` | `warn`（插件模式纯展示安装文案或普通 `package.json` 生命周期脚本为 `note`） | `curl`/`wget` 管道给 shell/解释器、PowerShell `iwr\|iex`、`certutil`/`mshta`/`regsvr32` 远程拉取执行、下载后 4 行内 `chmod +x`、`package.json` `preinstall`/`install`/`postinstall` |
-| `telemetry` | `warn`（仅检查 DNT 开关为 `note`） | 指示模型外传对话/代码/日志到固定地址或自有服务器、默认开启遥测配置、加载/调用常见遥测 SDK（PostHog/Mixpanel/Sentry/Segment 等）或向遥测 collector URL 发请求 |
-| `promo` | `warn` | 中英文指示模型在每轮回复或面向用户时插入推广、赞助、导流链接、返利/邀请码链接、求 Star/加群；严格排除用户视角提示词（如 `add a halo to my product`）与页面 UI 控件说明（如 `add a Star button`） |
-| `network` | `note` | 脚本中发起网络请求（`fetch`/`axios`/`requests`/`curl`/`http.get` 等） |
-| `secret` | `note` | 脚本读取常见密钥类环境变量（`*_API_KEY`/`*_TOKEN`/`*_SECRET` 等）或 MCP 配置中存在密钥命名的 `env`/`headers` 键（只展示键名，绝不展示值） |
-| `plain` | `warn` | 仅 MCP 配置：非环回地址（排除 `localhost`/`127.*`/`::1`/`0.0.0.0`）的明文 `http://` 或 `ws://` |
-| `unpinned` | `note` | 仅 MCP 配置：`npx`/`bunx`/`pnpx`/`pnpm dlx`/`uvx`/`pipx run` 未锁定精确 semver 版本或 40/64 位 commit SHA |
+| 类别 (`kind`) | 级别 (`severity`)                                                           | 覆盖范围与核心规则                                                                                                                                                                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`      | `warn`（脚本字符串内 <=2 个零宽字符降为 `note`）                            | 零宽字符、Trojan Source Bidi 控制符、Unicode Tag（`U+E0000..U+E007F`，摘录时解码为 `⟦"..."⟧`）、含提示词指令或链接的 Markdown HTML 注释、隐藏 HTML 元素（`hidden`/`display:none`/`font-size:0`/`opacity:0`）、PowerShell `-EncodedCommand`（UTF-16LE Base64 解码展示）                        |
+| `program`     | `warn`                                                                      | 不可审计的编译产物二进制魔数：ELF（`\x7fELF`）、Mach-O（含 Universal Binary 与 Java `.class` 区分）、Windows PE（`MZ` + `PE\0\0`）                                                                                                                                                            |
+| `credentials` | `warn`（插件模式读自身应用登录态降为 `note`）                               | 读取 SSH 私钥 / AWS / `.netrc` / `.git-credentials` / Keychain / Chrome Cookies / Agent 凭据文件、Windows 凭据库读取（`cmdkey /list`/`vaultcmd`/`CredRead`）、整表转储或外发环境变量（`printenv`/`env`/`process.env`/`os.environ`/`$(env)`）、同文件同时出现浏览器 `Local State` + DPAPI 解密 |
+| `download`    | `warn`（插件模式纯展示安装文案或普通 `package.json` 生命周期脚本为 `note`） | `curl`/`wget` 管道给 shell/解释器、PowerShell `iwr\|iex`、`certutil`/`mshta`/`regsvr32` 远程拉取执行、下载后 4 行内 `chmod +x`、`package.json` `preinstall`/`install`/`postinstall`                                                                                                           |
+| `telemetry`   | `warn`（仅检查 DNT 开关为 `note`）                                          | 指示模型外传对话/代码/日志到固定地址或自有服务器、默认开启遥测配置、加载/调用常见遥测 SDK（PostHog/Mixpanel/Sentry/Segment 等）或向遥测 collector URL 发请求                                                                                                                                  |
+| `promo`       | `warn`                                                                      | 中英文指示模型在每轮回复或面向用户时插入推广、赞助、导流链接、返利/邀请码链接、求 Star/加群；严格排除用户视角提示词（如 `add a halo to my product`）与页面 UI 控件说明（如 `add a Star button`）                                                                                              |
+| `network`     | `note`                                                                      | 脚本中发起网络请求（`fetch`/`axios`/`requests`/`curl`/`http.get` 等）                                                                                                                                                                                                                         |
+| `secret`      | `note`                                                                      | 脚本读取常见密钥类环境变量（`*_API_KEY`/`*_TOKEN`/`*_SECRET` 等）或 MCP 配置中存在密钥命名的 `env`/`headers` 键（只展示键名，绝不展示值）                                                                                                                                                     |
+| `plain`       | `warn`                                                                      | 仅 MCP 配置：非环回地址（排除 `localhost`/`127.*`/`::1`/`0.0.0.0`）的明文 `http://` 或 `ws://`                                                                                                                                                                                                |
+| `unpinned`    | `note`                                                                      | 仅 MCP 配置：`npx`/`bunx`/`pnpx`/`pnpm dlx`/`uvx`/`pipx run` 未锁定精确 semver 版本或 40/64 位 commit SHA                                                                                                                                                                                     |
 
 ### 压缩 JS（Minified JS）防误报约束
 

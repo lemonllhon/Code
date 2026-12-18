@@ -57,7 +57,9 @@ export async function readZCodeLocal(channel, options = {}) {
     let name = "";
     try {
       name = userInfo().username;
-    } catch {}
+    } catch (_userInfoUnavailable) {
+      // 无可读用户名时回退为空串，凭据派生仍可由平台与 home 唯一确定。
+    }
     seed = `zcode-credential-fallback:${process.platform}:${home}:${name.slice(name.lastIndexOf("\\") + 1)}`;
   }
   const key = createHash("sha256").update(seed).digest();
@@ -85,7 +87,9 @@ export async function readZCodeLocal(channel, options = {}) {
   let info = {};
   try {
     info = JSON.parse(read(`oauth:${channel}:user_info`) || "{}");
-  } catch {}
+  } catch (_userInfoMalformed) {
+    // 用户资料 JSON 损坏时按空资料继续，其余凭据字段仍可使用。
+  }
   const profileIdOf = (raw, fam) => {
     if (!raw || typeof raw !== "object") return "";
     if (
@@ -119,7 +123,9 @@ export async function readZCodeLocal(channel, options = {}) {
       if (parts.length === 3)
         try {
           [org, project] = parts.slice(1).map(decodeURIComponent);
-        } catch {}
+        } catch (_badLegacyEncoding) {
+          // 旧字段含非法百分号编码时保留空 org/project，不影响其余凭据读取。
+        }
     }
   }
   const jwt = text(
@@ -133,10 +139,14 @@ export async function readZCodeLocal(channel, options = {}) {
     let linked = null;
     try {
       cnInfo = JSON.parse(read("oauth:zai_cn:user_info") || "null");
-    } catch {}
+    } catch (_cnInfoMalformed) {
+      // 国内用户资料 JSON 损坏时保持 null，跳过关联账号复用。
+    }
     try {
       linked = JSON.parse(read("oauth:linked_bigmodel") || "null");
-    } catch {}
+    } catch (_linkedMalformed) {
+      // 关联账号 JSON 损坏时保持 null，跳过关联账号复用。
+    }
     const cnId = profileIdOf(cnInfo, "zai_cn");
     const linkedToken = text(linked?.accessToken);
     if (linkedToken && cnId && String(linked?.userId ?? "").trim() === cnId) {
@@ -175,7 +185,7 @@ export async function readZCodeLocal(channel, options = {}) {
         apiKeyId = text(loc?.apiKeyId);
       if (!org || !project || !apiKeyId) continue;
       let origin = new URL(base).origin;
-      try {
+      const adoptAllowedOrigin = () => {
         const url = new URL(at[0]);
         const domain = channel === "zai" ? "z.ai" : "bigmodel.cn";
         if (
@@ -185,7 +195,12 @@ export async function readZCodeLocal(channel, options = {}) {
           (url.hostname === domain || url.hostname.endsWith("." + domain))
         )
           origin = url.origin;
-      } catch {}
+      };
+      try {
+        adoptAllowedOrigin();
+      } catch (_invalidOriginUrl) {
+        // 端点 URL 非法或含凭据时保留 base 的 origin，不覆盖为不可信来源。
+      }
       return {
         site: channel,
         base,

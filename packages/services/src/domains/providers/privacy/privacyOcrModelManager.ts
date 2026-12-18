@@ -316,7 +316,7 @@ export class PrivacyOcrModelManager {
   }
 
   private async cleanupStalePinDirs(): Promise<void> {
-    try {
+    const removeStale = async () => {
       const entries = await readdir(this.rootDir, { withFileTypes: true });
       const keep = this.installDir;
       for (const entry of entries) {
@@ -326,7 +326,10 @@ export class PrivacyOcrModelManager {
           await rm(full, { recursive: true, force: true }).catch(() => undefined);
         }
       }
-    } catch {
+    };
+    try {
+      await removeStale();
+    } catch (_rootDirUnavailable) {
       // rootDir 尚未创建或读取受限时忽略清理
     }
   }

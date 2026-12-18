@@ -134,11 +134,14 @@ export async function scanExtensionDirectory(
   let totalBytes = 0;
   for (const file of collected) {
     if (totalBytes + file.size > maxTotalBytes) break;
-    try {
+    const scanOne = async () => {
       const content = await readFile(file.absPath);
       totalBytes += content.byteLength;
       scanner.addFile(file.relPath, content);
-    } catch {
+    };
+    try {
+      await scanOne();
+    } catch (_fileReadFailed) {
       // 单文件读取失败跳过，不阻断同目录其余文件的安全审计。
     }
   }

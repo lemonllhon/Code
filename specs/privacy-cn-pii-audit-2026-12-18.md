@@ -21,11 +21,11 @@
 
 ## 2. 状态所有者与边界
 
-| 状态 / 能力 | 唯一所有者 | 边界约束 |
-| --- | --- | --- |
-| 策略 Schema 与规则匹配 | `packages/shared/src/domains/providers/{provider-execution-policy.ts, privacy-cn-pii.ts, privacy-rules.ts}` | Browser 预览与 CLI Adapter 共用；无 IO、无副作用 |
-| 请求脱敏与审计计数投影 | `apps/lcode-cli/packages/adapters/src/model/privacy-model.ts` | 仅统计已签发占位符类别与次数，绝不输出原文 |
-| 词表导入导出与策略编辑 UI | `packages/ui/src/features/settings/providers/section/{privacyWordListTransfer.ts, PrivacyWordListActions.tsx, ProviderPolicyEditor.tsx, ProviderPolicyPanel.tsx, ProviderPrivacyObservation.tsx}` | 导入只更新草稿态，保存走既有 `onSave` 路径 |
+| 状态 / 能力               | 唯一所有者                                                                                                                                                                                        | 边界约束                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 策略 Schema 与规则匹配    | `packages/shared/src/domains/providers/{provider-execution-policy.ts, privacy-cn-pii.ts, privacy-rules.ts}`                                                                                       | Browser 预览与 CLI Adapter 共用；无 IO、无副作用 |
+| 请求脱敏与审计计数投影    | `apps/lcode-cli/packages/adapters/src/model/privacy-model.ts`                                                                                                                                     | 仅统计已签发占位符类别与次数，绝不输出原文       |
+| 词表导入导出与策略编辑 UI | `packages/ui/src/features/settings/providers/section/{privacyWordListTransfer.ts, PrivacyWordListActions.tsx, ProviderPolicyEditor.tsx, ProviderPolicyPanel.tsx, ProviderPrivacyObservation.tsx}` | 导入只更新草稿态，保存走既有 `onSave` 路径       |
 
 ## 3. 验收场景
 

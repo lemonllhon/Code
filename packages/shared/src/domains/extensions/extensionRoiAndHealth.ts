@@ -76,9 +76,9 @@ function parseArgsObject(raw: unknown): Record<string, unknown> {
   }
   if (typeof raw === "string") {
     try {
-      const parsed = JSON.parse(raw) as unknown;
+      const parsed: Record<string, unknown> = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+        return parsed;
       }
     } catch {
       return {};

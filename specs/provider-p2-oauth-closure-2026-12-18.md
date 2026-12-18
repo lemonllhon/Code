@@ -32,13 +32,13 @@
 
 ## 2. 状态所有者与边界
 
-| 状态 / 能力 | 唯一所有者 | 边界约束 |
-| --- | --- | --- |
-| 厂商插件补丁（`devin`/`factory`/`agy-cli`/`zcode`/`qoder`） | `packages/provider-node/src/provider-auth/plugins/` | 严格 `replacePinned` 匹配固定快照；构建期编译入 `worker-source.ts`；禁止 Worker 写磁盘或 `console.error` |
-| 授权网络诊断分类 | `packages/provider-node/src/provider-auth/authorization-diagnostics.ts` + `native/claude-auth.ts` | 仅输出固定枚举 `ProviderAuthorizationDiagnostic`，不泄露 stderr/URL/token |
-| Claude 过期预警 / Codex `creditsPool` / `resetCards` | `packages/services/src/domains/providers/model-provider/` (`providerAccountStoreSchema.ts` / `providerAccountQuotas.ts` / `providerAccountQuotaNormalization.ts`) | `signInExpiresAt` 与 `creditsPool` 在 Host 投影期计算，绝不落盘持久化，绝不暴露 `chatgpt_account_id` |
-| Gemini `models/<id>` 回退解析 | `packages/provider/src/registry.ts` + `providerCatalogClient.ts` | 仅在 exact miss 且无 `/` 时回退 `models/<id>` |
-| 本地 OAuth 插件风险解析与呈现 | `oauthPluginPackage.ts` → `providerAccountChannels.ts` → `oauthPluginPicker.ts` & `packages/ui` | 纯文本渲染，Bidi/控制符降级内置文案，绝不绕过原生信任确认 |
+| 状态 / 能力                                                 | 唯一所有者                                                                                                                                                        | 边界约束                                                                                                 |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 厂商插件补丁（`devin`/`factory`/`agy-cli`/`zcode`/`qoder`） | `packages/provider-node/src/provider-auth/plugins/`                                                                                                               | 严格 `replacePinned` 匹配固定快照；构建期编译入 `worker-source.ts`；禁止 Worker 写磁盘或 `console.error` |
+| 授权网络诊断分类                                            | `packages/provider-node/src/provider-auth/authorization-diagnostics.ts` + `native/claude-auth.ts`                                                                 | 仅输出固定枚举 `ProviderAuthorizationDiagnostic`，不泄露 stderr/URL/token                                |
+| Claude 过期预警 / Codex `creditsPool` / `resetCards`        | `packages/services/src/domains/providers/model-provider/` (`providerAccountStoreSchema.ts` / `providerAccountQuotas.ts` / `providerAccountQuotaNormalization.ts`) | `signInExpiresAt` 与 `creditsPool` 在 Host 投影期计算，绝不落盘持久化，绝不暴露 `chatgpt_account_id`     |
+| Gemini `models/<id>` 回退解析                               | `packages/provider/src/registry.ts` + `providerCatalogClient.ts`                                                                                                  | 仅在 exact miss 且无 `/` 时回退 `models/<id>`                                                            |
+| 本地 OAuth 插件风险解析与呈现                               | `oauthPluginPackage.ts` → `providerAccountChannels.ts` → `oauthPluginPicker.ts` & `packages/ui`                                                                   | 纯文本渲染，Bidi/控制符降级内置文案，绝不绕过原生信任确认                                                |
 
 ## 3. 数据与时序流
 

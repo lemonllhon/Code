@@ -5,6 +5,7 @@
 This specification covers Batch R-2 (`R08–R10`) from [specs/upstream-absorption-2026-12-18-candidates.md](upstream-absorption-2026-12-18-candidates.md), adapting Magpie (`2cf5f35ef0`) and `magpie-community/plugins` (`020ecc61a5`) improvements to LCode's Worker isolation, single-attempt routing, and vendor-pin architecture.
 
 ### Hard Boundaries & Redlines
+
 1. **Zero anti-detection / client-spoofing absorption**:
    - `qoder` stays pinned at `0.2.71` (`89df5a62c5`), explicitly excluding `0.2.72..0.2.81` fingerprint spoofing.
    - `trae` stays pinned at `0.2.66` (`ca8c41bda5`), explicitly excluding `8a6241b7` IDE 3.4.x client spoofing and `ff2bff3a`/`66c1aee28` hidden POST retry loops.
@@ -21,6 +22,7 @@ This specification covers Batch R-2 (`R08–R10`) from [specs/upstream-absorptio
 ## R08: Plugin Worker Common Robustness
 
 ### State Owners & Boundaries
+
 - **Worker Thread (`packages/provider-node/src/provider-auth/plugins/worker.mjs`)**:
   - Registers `process.on("unhandledRejection")` and `process.on("uncaughtException")` handlers during worker lifecycle.
   - Tags async failures with `workerData.channel` and active `scopes.getStore()?.operation` via `AsyncLocalStorage`, logging a single redacted diagnostic line to `stderr` instead of crashing sibling operations on an unawaited plugin rejection.
@@ -39,6 +41,7 @@ This specification covers Batch R-2 (`R08–R10`) from [specs/upstream-absorptio
 ## R09: Qoder Behavioral Adaptation (`0.2.71` Pin)
 
 Implemented via `vendor-qoder-p1-1218-patch.mjs` (applied in the build-time vendor patch pipeline without changing `0.2.71` SHA-256 pin):
+
 1. **Single-buffer `segmentEncode`** (upstream `edf4c0f2a`):
    - Preallocates one `Buffer.alloc(4 * Math.ceil(bytes.length / 3))`, writes alphabet char codes directly, fills trailing `$` (`36`), and converts with `.toString("ascii")`. Wire bytes are 100% identical while cutting peak memory on 20 MiB payloads from ~2.45 GiB to ~340 MiB.
 2. **`qoder.com` Enterprise Models (`byok_enterprise`) & Org-Scoped Catalog** (upstream `909c2c643`):
@@ -56,6 +59,7 @@ Implemented via `vendor-qoder-p1-1218-patch.mjs` (applied in the build-time vend
 ## R10: MiniMax / Kiro / Grok Vendor Upgrades & Trae / Agy-CLI P1 Adaptations
 
 ### Vendor Pin Upgrades
+
 1. **MiniMax `0.2.20 → 0.2.23`**:
    - Synced at `020ecc61a5e47439c06957cbaba7ebad77ab86c6`.
    - Adapts `vendor-minimax-checkin-patch.mjs` for `answer(site, res, renewed, model)` and sets internal header `x-lcode-minimax-model-refusal: true` on `1008` model-scoped 403 responses.
@@ -68,6 +72,7 @@ Implemented via `vendor-qoder-p1-1218-patch.mjs` (applied in the build-time vend
    - Catches synchronous `spawn` startup errors, reports clear failure message, cleans up newly created sign-in home directory, and clears the `LINK_WAIT` timer.
 
 ### Trae `0.2.66` Behavioral Adaptation (`vendor-trae-p1-1218-patch.mjs`)
+
 1. **No-retry stream head/idle timeout** (from `ff2bff3a`, strictly omitting `askTrae` POST retry loops):
    - Bounds `sse(stream)` reads via `readWithin(reader, started ? idle : head, phase)` (defaults 300s head / 120s idle; overridable via `LCODE_TRAE_STREAM_HEAD_MS` / `LCODE_TRAE_STREAM_IDLE_MS` or `MAGPIE_TRAE_STREAM_*`, `0` disables).
    - Terminates stalled streams with `Quiet` error without re-sending POST requests; retries remain owned exclusively by LCode's Runner.
@@ -80,6 +85,7 @@ Implemented via `vendor-qoder-p1-1218-patch.mjs` (applied in the build-time vend
    - Tracks consecutive unanswered 4011 streaks per account in memory; when a streak spans ≥ 30 minutes (or hits on the first request after ≥ 30 minutes idle), returns HTTP 429 with `Retry-After: 1800` and non-quota wording so LCode rests the account cleanly; clears streak on any answered turn.
 
 ### Agy-CLI `0.1.95` P1 Adaptation (`vendor-agy-p1-1218-patch.mjs` + `agy-cli-install.mjs`)
+
 1. **Gemini 4 Neon 512K context window** (from `f5bf1a17`):
    - `modelLimits()` maps `gemini-4-neon` (and effort suffixes) to `{ context: 524288, output: 65536 }`.
 2. **Degraded empty-catalog session → retryable 502** (from `a7bd0e03`):

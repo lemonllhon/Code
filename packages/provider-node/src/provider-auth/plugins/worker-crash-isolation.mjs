@@ -38,7 +38,7 @@ export function installWorkerCrashIsolation({ channel, scopes, isClosed }) {
     const detail = sanitizeWorkerReason(reason);
     try {
       process.stderr.write(`[plugin-worker:${tag}] ${kind}: ${detail}\n`);
-    } catch {
+    } catch (_stderrClosed) {
       // stderr 关闭时静默忽略，防止二次异常递归。
     }
   };
