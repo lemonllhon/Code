@@ -290,11 +290,21 @@ export interface McpCallToolRequest {
   turnId?: string;
 }
 
+export interface McpProgressNotification {
+  progress: number;
+  total?: number;
+  message?: string;
+}
+
 export interface McpCallToolOptions {
   /** 通过启动目录登记时，发送前用实际连接的描述符核对。 */
   expectedDescriptor?: McpToolDescriptor;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** MCP 服务端推送 SSE/StreamableHTTP `notifications/progress` 时的回调（自动携带 `_meta.progressToken`）。 */
+  onProgress?: (progress: McpProgressNotification) => void;
+  /** 允许通过进度心跳续期的总墙钟上限（毫秒），默认不低于 600_000ms 以防慢任务无限挂起。 */
+  maxTotalTimeoutMs?: number;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
 } from "./empty-completion-retry.js";
 import { classifyModelFailure } from "./failure-classifier.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
+import { observeToolChoiceCompletion } from "./tool-choice-assist.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { recordStreamTextDebug } from "./runner-debug.js";
 import {
@@ -262,6 +263,15 @@ export async function* completeStreamAttempt(
     statusContext: state.statusContext,
   });
   if (!state.emittedError) {
+    observeToolChoiceCompletion({
+      providerId: String(state.statusContext.providerId),
+      modelId: String(state.statusContext.modelId),
+      providerKind: state.statusContext.providerKind ?? "unknown",
+      toolChoice: state.attemptRequest.toolChoice,
+      toolCalls: state.toolCallAssembler.snapshotNormalizedToolCalls(),
+      finishReason: state.diagnostics.finishReason,
+      logger: input.logger,
+    });
     const completedAt = Date.now();
     state.resolved.apiKeyAttempt?.observeUsage?.(state.diagnostics.usage ?? {});
     await state.resolved.apiKeyAttempt?.flushRouting?.();

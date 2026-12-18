@@ -27,7 +27,7 @@ description: Configure or troubleshoot LCode MCP servers, slash commands, skills
 或执行它的 Hook，但已授权的修复也不因本指南额外增加确认步骤。
 
 调查时区分已确认事实与待验证假设。修复时保留其他配置、显式 false、插件 data 和
-凭据；通过既有设置或配置 owner 写入，验证实际能力。输出指出作用域、修改位置、
+凭据；通过既有设置或配置 owner 写入，验证实际能力。禁止把 `setting.json` 原文、代理 URL 凭据、API Key 或隐私脱敏词表/自定义正则原文读入对话上下文；仅使用受限脱敏自检摘要与白名单非敏感键。输出指出作用域、修改位置、
 验证结果和仍待确认的部分；引用错误时去除 token、请求头和个人数据。
 
 示例位于 `examples/`，是合并进真实配置的片段；路径和示例域名必须替换为目标 Host

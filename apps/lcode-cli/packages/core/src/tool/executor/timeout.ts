@@ -19,6 +19,7 @@ import { isRecord } from "./utils.js";
 export class ToolDeadline {
   private remainingMs: number | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private startedAt = 0;
   private armedAt = 0;
   private pausedAt = 0;
   private pauseDepth = 0;
@@ -30,8 +31,30 @@ export class ToolDeadline {
   }
 
   start(onExpire: () => void): void {
+    this.startedAt = Date.now();
     this.onExpire = onExpire;
     this.arm();
+  }
+
+  /**
+   * 收到 MCP 进度心跳时重置空闲倒计时，并严格受 `maxTotalTimeoutMs` 总墙钟上限约束，
+   * 既避免 15s 心跳的长耗时任务误超时，又防止失控服务端无限续命。
+   */
+  pulse(maxTotalTimeoutMs?: number): boolean {
+    if (this.timeoutMs === undefined || this.onExpire === undefined) return false;
+    const cap = Math.max(this.timeoutMs, maxTotalTimeoutMs ?? 600_000);
+    const activeElapsed = Math.max(0, Date.now() - this.startedAt - this.queuedMs);
+    const remainingCap = cap - activeElapsed;
+    if (remainingCap <= 0) return false;
+    this.remainingMs = Math.min(this.timeoutMs, remainingCap);
+    if (this.pauseDepth === 0) {
+      if (this.timer !== undefined) {
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      }
+      this.arm();
+    }
+    return true;
   }
 
   pause(): void {
@@ -167,6 +190,9 @@ export async function executeWithTimeout<TInput, TOutput>(
     };
 
     context.abortSignal.addEventListener("abort", abortHandler);
+    context.renewToolDeadline = (maxTotalTimeoutMs) => {
+      deadline.pulse(maxTotalTimeoutMs);
+    };
 
     handler(input, context)
       .then((result) => {

@@ -247,6 +247,7 @@ function createMcpToolEntry(
         {
           signal: context.abortSignal,
           timeoutMs,
+          onProgress: () => context.renewToolDeadline?.(Math.max(timeoutMs, 600_000)),
         },
       );
       // MCP server 会返回大 base64 图片；resultBudget 只看到图片占位文本，

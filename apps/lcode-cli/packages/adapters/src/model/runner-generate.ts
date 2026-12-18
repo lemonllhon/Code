@@ -44,6 +44,7 @@ import {
   assertGenerateTextFinish,
   generationExhaustedError,
   normalizeGenerateTextCompletion,
+  observeGenerateToolChoice,
   waitForGenerateTextOrAbort,
 } from "./runner-generate-result.js";
 import type { GenerateAttemptState } from "./runner-generate-state.js";
@@ -310,6 +311,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
       }
       if (input.request.preserveProviderStreamBoundaries !== true && zeroOutput)
         throw exhaustedEmptyCompletionError();
+      observeGenerateToolChoice(attemptState, toolCalls, result.finishReason, input.logger);
       attemptState.resolved.apiKeyAttempt?.observeUsage?.(usage);
       await attemptState.resolved.apiKeyAttempt?.flushRouting?.();
       await attemptState.resolved.observeRoutingUsage?.(usage);

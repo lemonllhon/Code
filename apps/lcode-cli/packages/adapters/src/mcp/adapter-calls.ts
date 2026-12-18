@@ -8,7 +8,12 @@ import type {
 } from "@lcode/contracts";
 import { isMcpToolAllowed } from "./descriptor.js";
 import { CoreErrorType, isCoreError, LCODE_MCP_SERVER_REQUEST_ID_META_KEY } from "@lcode/contracts";
-import { DEFAULT_MCP_TIMEOUT_MS, type McpClient, type McpServerRecord } from "./adapter-types.js";
+import {
+  DEFAULT_MCP_MAX_TOTAL_TIMEOUT_MS,
+  DEFAULT_MCP_TIMEOUT_MS,
+  type McpClient,
+  type McpServerRecord,
+} from "./adapter-types.js";
 import {
   isRecord,
   mcpRequestMeta,
@@ -38,6 +43,13 @@ type McpCallsContext = Pick<
   | "connectServer"
   | "ensureToolCallAuthorizationRecovery"
 >;
+
+type McpProgressCallOptions = Pick<McpCallToolOptions, "onProgress" | "maxTotalTimeoutMs">;
+
+function pickProgressOptions(options?: McpProgressCallOptions): McpProgressCallOptions | undefined {
+  if (!options?.onProgress && options?.maxTotalTimeoutMs === undefined) return undefined;
+  return { onProgress: options.onProgress, maxTotalTimeoutMs: options.maxTotalTimeoutMs };
+}
 
 export async function callTool(
   this: McpCallsContext,
@@ -86,12 +98,14 @@ export async function callTool(
   }
   assertCurrentCatalogTool(record, request, options.expectedDescriptor);
 
+  const progressOptions = pickProgressOptions(options);
   try {
     return await this.callToolOnClient(
       record.client,
       request,
       remainingMcpDeadlineMs(deadline, timeoutMessage),
       options.signal,
+      progressOptions,
     );
   } catch (error) {
     // 连接建立后 token 过期、被撤销或 scope 不足时，
@@ -107,6 +121,7 @@ export async function callTool(
         timeoutMessage,
         trigger,
         expectedDescriptor: options.expectedDescriptor,
+        ...progressOptions,
         ...(options.signal ? { signal: options.signal } : {}),
       });
     }
@@ -137,6 +152,7 @@ export async function callTool(
       request,
       remainingMcpDeadlineMs(deadline, timeoutMessage),
       options.signal,
+      progressOptions,
     );
   }
 }
@@ -162,6 +178,7 @@ export async function callToolOnClient(
   request: McpCallToolRequest,
   timeoutMs: number,
   signal: AbortSignal | undefined,
+  progressOptions?: Pick<McpCallToolOptions, "onProgress" | "maxTotalTimeoutMs">,
 ): Promise<McpToolCallResult> {
   const config = this.records.get(request.serverName)?.config;
   if (config && !isMcpToolAllowed(config, request.toolName)) {
@@ -185,6 +202,11 @@ export async function callToolOnClient(
 
   const startedAt = Date.now();
   try {
+    // @modelcontextprotocol/client 仅在传入 onprogress 时附加 `_meta.progressToken` 并响应进度续期。
+    const maxTotalTimeout = Math.max(
+      timeoutMs,
+      progressOptions?.maxTotalTimeoutMs ?? DEFAULT_MCP_MAX_TOTAL_TIMEOUT_MS,
+    );
     const result = await client.callTool(
       {
         name: request.toolName,
@@ -196,7 +218,9 @@ export async function callToolOnClient(
       {
         signal,
         timeout: timeoutMs,
+        maxTotalTimeout,
         resetTimeoutOnProgress: true,
+        onprogress: (p) => progressOptions?.onProgress?.({ progress: p.progress, total: p.total, message: p.message }),
       },
     );
 
@@ -309,6 +333,8 @@ export async function recoverToolCallAuthorization(
     deadline: McpDeadline;
     error: unknown;
     expectedDescriptor?: McpCallToolOptions["expectedDescriptor"];
+    onProgress?: McpCallToolOptions["onProgress"];
+    maxTotalTimeoutMs?: McpCallToolOptions["maxTotalTimeoutMs"];
     record: McpServerRecord;
     request: McpCallToolRequest;
     signal?: AbortSignal;
@@ -355,6 +381,7 @@ export async function recoverToolCallAuthorization(
     request,
     remainingMcpDeadlineMs(input.deadline, input.timeoutMessage),
     input.signal,
+    pickProgressOptions(input),
   );
 }
 

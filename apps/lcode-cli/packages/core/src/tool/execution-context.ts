@@ -109,6 +109,8 @@ export interface ToolExecutionContext {
   spanId?: string;
   parentSpanId?: string;
   abortSignal: AbortSignal;
+  /** 仅由外部进度心跳（如 MCP SSE progressToken）续期外层工具 deadline，受总上限约束。 */
+  renewToolDeadline?: (maxTotalTimeoutMs?: number) => void;
   backgroundTaskControlPort?: BackgroundTaskControlPort;
   emitEvent?: (event: SessionEvent) => Promise<void>;
   executionPort?: ExecutionPort;

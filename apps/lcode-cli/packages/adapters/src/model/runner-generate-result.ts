@@ -8,7 +8,8 @@ import {
 } from "./runner-normalization.js";
 import { AiSdkModelAdapterError } from "./errors.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
-import type { AiSdkGenerateTextResult, ResolvedAiSdkModel } from "./runner-runtime.js";
+import { observeToolChoiceCompletion } from "./tool-choice-assist.js";
+import type { AiSdkGenerateTextResult, AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
 import { isReasoningOnlyStopCompletion, isZeroOutputModelCompletion } from "./runner-diagnostics.js";
 
 export function normalizeGenerateTextCompletion(
@@ -118,6 +119,24 @@ export function waitForGenerateTextOrAbort<T>(
     }
 
     abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function observeGenerateToolChoice(
+  state: { resolved?: ResolvedAiSdkModel; attemptRequest: AiSdkModelTextRequest },
+  toolCalls: readonly { name: string }[] | undefined,
+  finishReason: string | undefined,
+  logger: Logger | undefined,
+): void {
+  if (!state.resolved) return;
+  observeToolChoiceCompletion({
+    providerId: String(state.resolved.providerId),
+    modelId: String(state.resolved.modelId),
+    providerKind: state.resolved.providerKind,
+    toolChoice: state.attemptRequest.toolChoice,
+    toolCalls,
+    finishReason,
+    logger,
   });
 }
 

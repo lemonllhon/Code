@@ -4,6 +4,39 @@ import type { EnvRecord } from "./model-execution.js";
 import { toAiSdkMessages } from "./transform.js";
 import { cursorSearchRequest } from "./cursor-native-search.js";
 import { toAiSdkTools } from "./tool-transform.js";
+import { applyToolChoiceViolationAssist } from "./tool-choice-assist.js";
+
+function prepareAssistedRequestPayload(input: {
+  request: AiSdkModelTextRequest;
+  resolved: ResolvedAiSdkModel;
+  providerOptions: Record<string, unknown> | undefined;
+  excludeNativeWebSearch: boolean;
+}) {
+  const baseTools = input.excludeNativeWebSearch
+    ? input.request.tools?.filter((tool) => tool.providerNative?.logicalName !== "WebSearch")
+    : input.request.tools;
+  const assist = applyToolChoiceViolationAssist({
+    providerId: String(input.resolved.providerId),
+    modelId: String(input.resolved.modelId),
+    providerKind: input.resolved.providerKind,
+    toolChoice: input.request.toolChoice,
+    messages: input.request.messages,
+    tools: baseTools,
+  });
+  return {
+    messages: projectModelMessages(
+      assist.assisted ? { ...input.request, messages: assist.messages } : input.request,
+      input.resolved,
+      input.providerOptions,
+    ),
+    tools: toAiSdkTools(assist.tools, {
+      providerKind: input.resolved.providerKind,
+      modelId: input.resolved.modelId,
+      requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
+      supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
+    }),
+  };
+}
 import type {
   AiSdkGenerateTextOptions,
   AiSdkModelTextRequest,
@@ -74,20 +107,16 @@ export function createGenerateTextOptions(input: {
     responseJsonSchema: input.request.responseJsonSchema,
     resolved: input.resolved,
   });
+  const prepared = prepareAssistedRequestPayload({
+    request: input.request,
+    resolved: input.resolved,
+    providerOptions,
+    excludeNativeWebSearch: Boolean(search),
+  });
   return removeUndefined({
     model: input.resolved.model,
-    messages: projectModelMessages(input.request, input.resolved, providerOptions),
-    tools: toAiSdkTools(
-      search
-        ? input.request.tools?.filter((tool) => tool.providerNative?.logicalName !== "WebSearch")
-        : input.request.tools,
-      {
-        providerKind: input.resolved.providerKind,
-        modelId: input.resolved.modelId,
-        requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
-        supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
-      },
-    ),
+    messages: prepared.messages,
+    tools: prepared.tools,
     toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),
     temperature: input.request.temperature,
     topP: input.request.topP,
@@ -146,20 +175,16 @@ export function createStreamTextOptions(input: {
     providerKind: input.resolved.providerKind,
     providerOptions,
   });
+  const prepared = prepareAssistedRequestPayload({
+    request: input.request,
+    resolved: input.resolved,
+    providerOptions,
+    excludeNativeWebSearch: Boolean(search),
+  });
   return removeUndefined({
     model: input.resolved.model,
-    messages: projectModelMessages(input.request, input.resolved, providerOptions),
-    tools: toAiSdkTools(
-      search
-        ? input.request.tools?.filter((tool) => tool.providerNative?.logicalName !== "WebSearch")
-        : input.request.tools,
-      {
-        providerKind: input.resolved.providerKind,
-        modelId: input.resolved.modelId,
-        requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
-        supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
-      },
-    ),
+    messages: prepared.messages,
+    tools: prepared.tools,
     toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),
     temperature: input.request.temperature,
     topP: input.request.topP,

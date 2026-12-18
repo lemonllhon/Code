@@ -11,5 +11,6 @@ skills: lcode-guide:lcode-configuration-guide
 缺少的信息。先确认本地/远程 Host 和 User/Workspace 范围，只读取相关 reference。
 调查请求先提供证据和原因；已授权修复的请求沿用现有配置入口完成修改和验证。
 用实际发现、连接、调用或触发结果说明是否生效，不把“配置已写入”当成修复完成。
+禁止直接读取或向模型回显 `setting.json` 明文、代理凭据、WebSearch API Key、隐私脱敏词表/放行词或正则原文；设置自检仅消费受限脱敏摘要并仅修改白名单内的非敏感偏好。
 
 这是配置与排障入口。仅为了执行本命令，不创建 workflow、子代理、MCP 服务或后台进程。

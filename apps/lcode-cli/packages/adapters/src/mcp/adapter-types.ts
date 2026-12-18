@@ -20,6 +20,8 @@ import type { McpOAuthRuntimeOptions } from "./oauth.js";
 import type { McpTelemetryTracker } from "./telemetry.js";
 
 export const DEFAULT_MCP_TIMEOUT_MS = 60_000;
+/** 长耗时 MCP 工具通过 SSE/HTTP `notifications/progress` 心跳续期时的总墙钟上限（10 分钟）。 */
+export const DEFAULT_MCP_MAX_TOTAL_TIMEOUT_MS = 600_000;
 
 // 存活探测只允许占用很短的时间：它挂在设置页刷新的同步路径上，超时即判死并触发重连。
 export const MCP_PING_TIMEOUT_MS = 5_000;

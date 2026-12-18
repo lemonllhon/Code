@@ -90,6 +90,7 @@ export interface McpAdapterOwner extends McpPort {
     request: McpCallToolRequest,
     timeoutMs: number,
     signal: AbortSignal | undefined,
+    progressOptions?: Pick<McpCallToolOptions, "onProgress" | "maxTotalTimeoutMs">,
   ): Promise<McpToolCallResult>;
 
   reconnectForCall(name: string, config: McpServerConfig): Promise<void>;
@@ -98,6 +99,8 @@ export interface McpAdapterOwner extends McpPort {
     deadline: McpDeadline;
     error: unknown;
     expectedDescriptor?: McpCallToolOptions["expectedDescriptor"];
+    onProgress?: McpCallToolOptions["onProgress"];
+    maxTotalTimeoutMs?: McpCallToolOptions["maxTotalTimeoutMs"];
     record: McpServerRecord;
     request: McpCallToolRequest;
     signal?: AbortSignal;
