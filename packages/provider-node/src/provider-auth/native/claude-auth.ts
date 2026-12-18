@@ -140,39 +140,49 @@ export async function authorizeClaude(
     await removeClaudeProfile(dir).catch(() => {});
     throw error;
   }
+  const submitCallback = async (rawValue: string): Promise<void> => {
+    signal.throwIfAborted();
+    const value = rawValue.trim();
+    if (!value || settled) return;
+    if (/^https?:\/\//.test(value)) {
+      const auth = new URL(browserURL);
+      const expected = auth.searchParams.get("redirect_uri");
+      if (!expected)
+        throw new Error("Claude did not provide a callback address; paste code#state instead");
+      const callback = new URL(value);
+      const target = new URL(expected);
+      const isLoopback = (host: string) => host === "localhost" || host === "127.0.0.1";
+      if (
+        callback.protocol !== target.protocol ||
+        callback.port !== target.port ||
+        callback.pathname !== target.pathname ||
+        !isLoopback(callback.hostname) ||
+        !isLoopback(target.hostname) ||
+        !callback.searchParams.get("code") ||
+        callback.searchParams.get("state") !== auth.searchParams.get("state")
+      )
+        throw new Error("Invalid Claude callback address");
+      const localTarget = new URL(callback.pathname + callback.search, target.origin);
+      const response = await fetch(localTarget, { signal, redirect: "error" });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error("Claude Code rejected the callback");
+      return;
+    }
+    if (!/^[^\s#]+#[^\s#]+$/.test(value))
+      throw new Error("Paste Claude's code#state or its full callback URL");
+    child.stdin.write(value + "\n");
+  };
   return {
     url: browserURL || undefined,
     method: "auto",
+    canPasteCallback: Boolean(browserURL),
     instructions:
       "Complete Claude Code sign-in in your browser. You can paste its code#state or callback URL.",
     cancel: () => controller.abort(),
+    submitCallback,
     async complete(value) {
       signal.throwIfAborted();
-      if (value && !settled) {
-        if (/^https?:\/\//.test(value)) {
-          const auth = new URL(browserURL);
-          const expected = auth.searchParams.get("redirect_uri");
-          if (!expected)
-            throw new Error("Claude did not provide a callback address; paste code#state instead");
-          const callback = new URL(value);
-          const target = new URL(expected);
-          if (
-            callback.origin !== target.origin ||
-            callback.pathname !== target.pathname ||
-            !["localhost", "127.0.0.1"].includes(callback.hostname) ||
-            !callback.searchParams.get("code") ||
-            callback.searchParams.get("state") !== auth.searchParams.get("state")
-          )
-            throw new Error("Invalid Claude callback address");
-          const response = await fetch(callback, { signal, redirect: "error" });
-          await response.body?.cancel();
-          if (!response.ok) throw new Error("Claude Code rejected the callback");
-        } else {
-          if (!/^[^\s#]+#[^\s#]+$/.test(value))
-            throw new Error("Paste Claude's code#state or its full callback URL");
-          child.stdin.write(value + "\n");
-        }
-      }
+      if (value) await submitCallback(value);
       return done;
     },
   };

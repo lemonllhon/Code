@@ -6,6 +6,24 @@ import type {
 } from "@lcode/shared";
 import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 
+const deviceCodePatterns: Readonly<Record<string, RegExp>> = {
+  codex: /^Enter code: (.+)$/u,
+  copilot: /^Enter code: (.+)$/u,
+  factory: /^Confirm the code (.+) on Factory's page$/u,
+  cline: /^Approve the sign-in in the browser — the code is (.+)\.$/u,
+  "minimax-code":
+    /^Sign in to MiniMax Code in the browser and confirm the code (.+); this finishes by itself\.$/u,
+  "minimax-code-global":
+    /^Sign in to MiniMax Code \(Global\) in the browser and confirm the code (.+); this finishes by itself\.$/u,
+};
+
+export function extractAuthorizationDeviceCode(
+  channelId: string,
+  instructions: string | undefined,
+): string | undefined {
+  if (!instructions) return undefined;
+  return deviceCodePatterns[copyChannel(channelId)]?.exec(instructions)?.[1]?.trim() || undefined;
+}
 // 授权文案共用 Codex 模板，提交仍使用各自的渠道 ID。
 const copyChannel = (id: string) => (id === "plugin-lemon-codex" ? "codex" : id);
 
@@ -264,17 +282,7 @@ export function localizeAuthorizationInstructions(
     return instructions;
   }
   // 验证码来自本次challenge；仅匹配固定上游模板，保留完整值，未知格式继续显示原步骤。
-  const codePatterns: Readonly<Record<string, RegExp>> = {
-    codex: /^Enter code: (.+)$/u,
-    copilot: /^Enter code: (.+)$/u,
-    factory: /^Confirm the code (.+) on Factory's page$/u,
-    cline: /^Approve the sign-in in the browser — the code is (.+)\.$/u,
-    "minimax-code":
-      /^Sign in to MiniMax Code in the browser and confirm the code (.+); this finishes by itself\.$/u,
-    "minimax-code-global":
-      /^Sign in to MiniMax Code \(Global\) in the browser and confirm the code (.+); this finishes by itself\.$/u,
-  };
-  const code = codePatterns[copyId]?.exec(instructions)?.[1];
+  const code = extractAuthorizationDeviceCode(channelId, instructions);
   if (code) return copy(intl, "instructions.device", { provider, code });
   if (instructions === "Approve the sign-in in the browser.")
     return copy(intl, "instructions.browser", { provider });
@@ -307,5 +315,15 @@ export function localizeAuthorizationInstructions(
     "Complete Claude Code sign-in in your browser. You can paste its code#state or callback URL."
   )
     return copy(intl, "instructions.claude");
+  if (
+    instructions ===
+    "Open or copy the link to sign in with Google, then paste the authorization code (or callback URL) shown on the page."
+  )
+    return copy(intl, "instructions.agyGoogle");
+  if (
+    instructions ===
+    "Complete AWS sign-in. If magpie runs on another computer, paste the complete address of the final localhost page back here."
+  )
+    return copy(intl, "instructions.kiroAws");
   return instructions;
 }

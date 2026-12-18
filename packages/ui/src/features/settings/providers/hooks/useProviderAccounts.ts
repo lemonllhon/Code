@@ -10,6 +10,7 @@ import { usePlatform } from "@/shared/hooks/usePlatform.js";
 import { logger } from "@/shared/lib/logger.js";
 import { getProviderAccountDependencyError } from "@/features/settings/providers/model/providerAccountErrors.js";
 import { publishOAuthAccountView } from "./providerQuotaCache.js";
+import { useAuthorizationLinkActions } from "./providerAuthorizationUrl.js";
 
 interface AccountScope {
   service: IProviderAccountService | undefined;
@@ -37,6 +38,9 @@ export function useProviderAccounts() {
   const [error, setError] = useState<
     "load" | "action" | ReturnType<typeof getProviderAccountDependencyError>
   >(null);
+  const onLinkActionError = useCallback(() => setError("action"), []);
+  const { copiedKind, resetCopied, openBrowser, copyLink, copyDeviceCode } =
+    useAuthorizationLinkActions(platform, onLinkActionError);
   const [pollVersion, setPollVersion] = useState(0);
   const isCurrent = useCallback(
     (scope: AccountScope) => scope.active && scopeRef.current === scope,
@@ -83,6 +87,7 @@ export function useProviderAccounts() {
     setBusy(null);
     setPluginError(null);
     setError(null);
+    resetCopied();
     const subscription = service?.onDidChange((view) => commit(scope, view));
     void refresh();
     return () => {
@@ -96,7 +101,7 @@ export function useProviderAccounts() {
         });
       }
     };
-  }, [commit, refresh, service]);
+  }, [commit, refresh, resetCopied, service]);
 
   const acceptAuthorization = useCallback(
     (scope: AccountScope, next: ProviderAuthorization) => {
@@ -164,30 +169,15 @@ export function useProviderAccounts() {
     pollVersion,
   ]);
 
-  const openBrowser = useCallback(
-    (url: string | undefined) => {
-      if (!url) return;
-      // 只打开授权驱动提供的 HTTP(S) 页面，不允许自定义协议变成任意命令入口。
-      try {
-        const parsed = new URL(url);
-        if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
-          throw new Error("invalid_authorization_url");
-        platform.openExternal(parsed.href);
-      } catch {
-        setError("action");
-      }
-    },
-    [platform],
-  );
-
   const start = useCallback(
-    async (input: StartProviderAuthorization) => {
+    async (input: StartProviderAuthorization, options?: { copyLinkOnly?: boolean }) => {
       const scope = scopeRef.current;
       // 文件读取可能跨 Environment 完成；旧表单捕获的提交函数不能向新的 Host 发送凭据。
       if (!scope?.service || scope.service !== service || !isCurrent(scope)) return;
       const generation = ++scope.authorizationGeneration;
       setBusy("authorize");
       setError(null);
+      resetCopied();
       try {
         if (scope.attempt?.status === "pending")
           await scope.service.cancelAuthorization(scope.attempt.attemptId);
@@ -198,7 +188,17 @@ export function useProviderAccounts() {
           return;
         }
         acceptAuthorization(scope, next);
-        if (next.status === "pending") openBrowser(next.url);
+        if (next.status === "pending") {
+          if (options?.copyLinkOnly) {
+            await copyLink(next.url);
+          } else if (next.suppressAutoOpen) {
+            if (input.channelId === "aws-quick" && input.methodId === "1" && next.url) {
+              await copyLink(next.url, true);
+            }
+          } else {
+            openBrowser(next.url);
+          }
+        }
       } catch (cause) {
         if (isCurrent(scope) && generation === scope.authorizationGeneration)
           setError(getProviderAccountDependencyError(cause) ?? "action");
@@ -206,7 +206,7 @@ export function useProviderAccounts() {
         if (isCurrent(scope) && generation === scope.authorizationGeneration) setBusy(null);
       }
     },
-    [acceptAuthorization, isCurrent, openBrowser, service],
+    [acceptAuthorization, copyLink, isCurrent, openBrowser, resetCopied, service],
   );
 
   const cancel = useCallback(async () => {
@@ -337,6 +337,7 @@ export function useProviderAccounts() {
       );
     },
     authorization,
+    copiedKind,
     loading,
     busy,
     error,
@@ -345,6 +346,8 @@ export function useProviderAccounts() {
     cancel,
     complete,
     openBrowser,
+    copyLink,
+    copyDeviceCode,
     refreshModels: (id: string) => mutate(id, (target) => target.refreshModels(id)),
     removeAccount: (id: string) => mutate(id, (target) => target.removeAccount(id)),
     checkinAccount: (id: string) => mutate(id, (target) => target.checkinAccount(id)),

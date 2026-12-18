@@ -1,6 +1,7 @@
 import {
   projectFixtureAuthorizationDiagnostic,
   createFixtureAttempt,
+  importFixtureAuthorizationFiles,
 } from "./provider-authorization-diagnostic-fixture.js";
 import type { ProxyProfile } from "@lcode/shared";
 import { applyProxyFixtureView, createProxyFixtureMethods } from "./provider-proxy-fixture.js";
@@ -30,6 +31,8 @@ export const fixture = {
   ...catalog.oauthPluginFixture,
   accounts: [] as ProviderAccount[],
   opened: [] as string[],
+  copied: [] as string[],
+  completedCodes: [] as string[],
   cancelled: [] as string[],
   refreshes: [] as string[],
   checkins: [] as string[],
@@ -42,6 +45,8 @@ export const fixture = {
   completionFailure: null as string | null,
   authorizationInstructions: null as string | null,
   authorizationMethod: "code" as "code" | "auto",
+  authorizationCanPasteCallback: false,
+  authorizationSuppressAutoOpen: false,
   authorizationDiagnostic: undefined as ProviderAuthorization["diagnostic"],
   starts: [] as StartProviderAuthorization[],
   localReads: 0,
@@ -114,38 +119,12 @@ export const service: IProviderAccountService = {
     attempts.set(attempt.attemptId, attempt);
     if (methodId === "file") {
       fixture.importReads++;
-      const files = JSON.parse(inputs?.files ?? "[]") as Array<{ name: string; content: string }>;
-      const results: NonNullable<ProviderAuthorization["results"]>[number][] = [];
-      for (const [index, file] of files.entries()) {
-        let name: string;
-        try {
-          name = (JSON.parse(file.content) as { name: string }).name;
-          if (!name) throw new Error("invalid");
-        } catch {
-          results.push({ index, label: file.name, status: "failed", error: "invalid_credentials" });
-          continue;
-        }
-        const existing = fixture.accounts.find((account) => account.displayName === name);
-        if (existing) {
-          results.push({
-            index,
-            label: name,
-            status: "exists",
-            connectionId: existing.connectionId,
-          });
-          continue;
-        }
-        const connectionId = `account-${++accountNumber}`;
-        fixture.accounts.push({
-          connectionId,
-          channelId,
-          displayName: name,
-          enabled: true,
-          status: "ready",
-          models: [],
-        });
-        results.push({ index, label: name, status: "added", connectionId });
-      }
+      const results = importFixtureAuthorizationFiles(
+        channelId,
+        inputs?.files,
+        fixture.accounts,
+        () => `account-${++accountNumber}`,
+      );
       const completed = { ...attempt, status: "completed" as const, results };
       attempts.set(attempt.attemptId, completed);
       publish();
@@ -176,6 +155,7 @@ export const service: IProviderAccountService = {
   async completeAuthorization(id, code) {
     const attempt = attempts.get(id)!;
     if (attempt.status !== "pending" || !code) return attempt;
+    fixture.completedCodes.push(code);
     if (fixture.completionFailure) {
       const failed = {
         ...attempt,

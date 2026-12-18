@@ -49,6 +49,8 @@ interface WorkerChallenge {
   url?: string;
   instructions?: string;
   method: "auto" | "code";
+  canPasteCallback?: boolean;
+  suppressAutoOpen?: boolean;
   batch?: boolean;
 }
 
@@ -144,7 +146,23 @@ function createDriver(
         url: challenge.url,
         instructions: challenge.instructions,
         method: challenge.method,
+        ...(challenge.canPasteCallback ? { canPasteCallback: true } : {}),
+        ...(challenge.suppressAutoOpen ? { suppressAutoOpen: true } : {}),
         complete: (code) => complete<AuthGrant>("complete", code),
+        ...(challenge.canPasteCallback
+          ? {
+              submitCallback: (value: string) =>
+                worker.call<void>(
+                  "submitCallback",
+                  { challengeId: challenge.challengeId, code: value },
+                  undefined,
+                  signal,
+                  true,
+                  undefined,
+                  observe,
+                ),
+            }
+          : {}),
         ...(challenge.batch
           ? { completeMany: () => complete<readonly AuthImportEntry[]>("completeMany") }
           : {}),

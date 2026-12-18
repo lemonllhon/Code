@@ -126,6 +126,10 @@ export interface ProviderAuthorization {
   url?: string;
   instructions?: string;
   method: "auto" | "code";
+  /** 当前等待中的 auto 授权是否支持手动粘贴最终回调地址（或 Claude code#state）完成授权。 */
+  canPasteCallback?: boolean;
+  /** 底层 CLI 已自行打开浏览器或该方式明确为复制链接模式，前端启动时不再自动拉起系统默认浏览器。 */
+  suppressAutoOpen?: boolean;
   error?: string;
   connectionId?: string;
   results?: readonly ProviderAccountImportResult[];

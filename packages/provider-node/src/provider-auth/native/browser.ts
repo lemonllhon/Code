@@ -121,27 +121,37 @@ export async function browserChallenge(options: BrowserOptions): Promise<AuthCha
   url.searchParams.set("redirect_uri", redirect);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("code_challenge", createHash("sha256").update(verifier).digest("base64url"));
+  const isLoopbackHost = (host: string) => host === "127.0.0.1" || host === "localhost";
+  const submitCallback = async (callback: string): Promise<void> => {
+    let pasted: URL;
+    try {
+      pasted = new URL(callback.trim());
+    } catch {
+      throw new Error("Paste the complete authorization callback URL");
+    }
+    const expected = new URL(redirect);
+    const sameHost =
+      pasted.hostname === expected.hostname ||
+      (isLoopbackHost(pasted.hostname) && isLoopbackHost(expected.hostname));
+    if (
+      pasted.protocol !== expected.protocol ||
+      !sameHost ||
+      pasted.port !== expected.port ||
+      pasted.pathname !== expected.pathname ||
+      pasted.searchParams.get("state") !== state ||
+      (!pasted.searchParams.has("code") && !pasted.searchParams.has("error"))
+    )
+      throw new Error("This callback belongs to another authorization attempt");
+    await accept(pasted);
+  };
   return {
     url: url.href,
     method: "auto",
+    canPasteCallback: true,
     cancel: abort,
+    submitCallback,
     async complete(callback) {
-      if (callback) {
-        let pasted: URL;
-        try {
-          pasted = new URL(callback);
-        } catch {
-          throw new Error("Paste the complete authorization callback URL");
-        }
-        const expected = new URL(redirect);
-        if (
-          pasted.origin !== expected.origin ||
-          pasted.pathname !== expected.pathname ||
-          pasted.searchParams.get("state") !== state
-        )
-          throw new Error("This callback belongs to another authorization attempt");
-        await accept(pasted);
-      }
+      if (callback) await submitCallback(callback);
       return done;
     },
   };

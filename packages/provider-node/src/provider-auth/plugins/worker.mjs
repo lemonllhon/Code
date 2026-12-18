@@ -20,15 +20,14 @@ import { normalizePluginCheckinReply } from "./checkin-reply.mjs";
 import { NodeKiroImage } from "./kiro-image.mjs";
 import { createWorkerChildCleanup } from "./worker-child-cleanup.mjs";
 import { awsQuickWorkerInput } from "./aws-quick-worker-input.mjs";
+import { createWorkerChallengeRegistry } from "./worker-callback-paste.mjs";
 
 globalThis.__lcodeKiroImage = NodeKiroImage;
 const scopes = new AsyncLocalStorage();
 const operations = new Map();
-const callbacks = new Map();
 const children = new Set();
 const servers = new Set();
 const readerCleanup = createWorkerReaderCleanup();
-let sequence = 0;
 let closed = false;
 let refreshTail = Promise.resolve();
 let listing;
@@ -46,6 +45,17 @@ const check = () => {
 };
 
 trackWorkerResources({ check, scopes, children, servers, send });
+const challenges = createWorkerChallengeRegistry({
+  channel: workerData.channel,
+  servers,
+  localFixture,
+  check,
+  authorize,
+  grantFrom,
+  assertGrantChannel,
+  factoryImports,
+  zcodeLocalChallenge,
+});
 const credentials = createWorkerCredentials({
   scopes,
   check,
@@ -169,45 +179,7 @@ async function call(message, scope) {
   const hooks = await hooksPromise;
   check();
   if (message.operation === "methods") return methodsFor(hooks, workerData.channel);
-  if (message.operation === "authorize") {
-    const challenge =
-      workerData.channel === "factory" && message.methodId === "import-files"
-        ? {
-            method: "auto",
-            completeMany: () =>
-              factoryImports(message.inputs.files, { signal: scope.controller.signal }),
-          }
-        : ["zai", "bigmodel"].includes(workerData.channel) && message.methodId === "2"
-          ? zcodeLocalChallenge(workerData.channel, localFixture)
-          : await authorize(hooks, workerData.channel, message.methodId, message.inputs);
-    check();
-    if (typeof challenge?.callback !== "function" && typeof challenge?.completeMany !== "function")
-      throw new Error("Provider gave no authorization callback");
-    const challengeId = ++sequence;
-    callbacks.set(challengeId, challenge);
-    return {
-      challengeId,
-      url: challenge.url,
-      instructions: challenge.instructions,
-      method: challenge.method || "auto",
-      batch: typeof challenge.completeMany === "function",
-    };
-  }
-  if (message.operation === "complete" || message.operation === "completeMany") {
-    const challenge = callbacks.get(message.challengeId);
-    if (!challenge) throw new Error("Authorization attempt no longer exists");
-    callbacks.delete(message.challengeId);
-    if (message.operation === "completeMany") {
-      if (!challenge.completeMany) throw new Error("This method does not support batch import");
-      const entries = await challenge.completeMany();
-      check();
-      return entries;
-    }
-    const result = grantFrom(await challenge.callback(message.code));
-    check();
-    assertGrantChannel(workerData.channel, result);
-    return result;
-  }
+  if (challenges.handles(message.operation)) return challenges.execute(hooks, message, scope);
   await fresh(hooks);
   const provider = await (listing ??= buildPluginProvider(hooks));
   if (message.operation === "quota")
@@ -318,8 +290,7 @@ let disposing;
 function dispose() {
   if (disposing) return disposing;
   closed = true;
-  for (const challenge of callbacks.values()) challenge.cancel?.();
-  callbacks.clear();
+  challenges.dispose();
   networkTransport.dispose();
   for (const scope of operations.values()) {
     scope.controller.abort();
@@ -385,7 +356,9 @@ parentPort.on("message", (message) => {
     operation: message.operation,
     id: message.id,
     context: message.context,
-    authorization: ["authorize", "complete", "completeMany"].includes(message.operation),
+    authorization: ["authorize", "complete", "completeMany", "submitCallback"].includes(
+      message.operation,
+    ),
     network: message.network,
     controller: new AbortController(),
   };

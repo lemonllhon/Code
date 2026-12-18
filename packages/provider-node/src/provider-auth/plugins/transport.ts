@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Worker } from "node:worker_threads";
 import type { HostApiNetworkOptions } from "../../network-transport.js";
 import type {
@@ -7,6 +6,7 @@ import type {
   AuthDriverToolContinuationDiagnostic,
 } from "../driver.js";
 import { PluginWorkerConnection } from "./connection.js";
+import { fingerprintWorkerNetwork } from "./transport-types.js";
 import { waitForNetworkResult } from "../../network-request-lifecycle.js";
 import { readNetworkRequestBody } from "../../network-request-body.js";
 import { NetworkCleanup } from "../../network-cleanup.js";
@@ -35,23 +35,6 @@ interface ChallengeLease {
 type CallArgs = Parameters<PluginWorkerConnection["call"]>;
 function aborted(): Error {
   return new DOMException("Provider operation was cancelled", "AbortError");
-}
-function fingerprint(network: HostApiNetworkOptions | undefined): string {
-  // 配置认证信息只在原请求内存中使用；比较键不可输出密码或依赖对象属性顺序。
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        network !== undefined,
-        network?.httpProxy,
-        network?.noProxy,
-        network?.caCertPath,
-        network?.useSystemCa,
-        network?.forceDirect,
-        network?.http2,
-        network?.proxyTunnel,
-      ]),
-    )
-    .digest("hex");
 }
 
 /** Account-scoped network admission. Connections retain the original resource/CAS owner. */
@@ -150,7 +133,7 @@ export class PluginWorkerTransport {
       );
       if (this.closed || signal?.aborted) throw aborted();
       const network = resolved && { ...resolved };
-      const key = fingerprint(network);
+      const key = fingerprintWorkerNetwork(network);
       let epoch = this.current;
       if (epoch.key === undefined) {
         epoch.key = key;
@@ -271,19 +254,24 @@ export class PluginWorkerTransport {
 
   async call<T>(...args: CallArgs): Promise<T> {
     const [operation, params = {}, context, signal] = args;
-    if (operation === "complete" || operation === "completeMany") {
+    if (
+      operation === "complete" ||
+      operation === "completeMany" ||
+      operation === "submitCallback"
+    ) {
       const id = params.challengeId;
       const lease = typeof id === "number" ? this.challenges.get(id) : undefined;
-      if (!lease || lease.completing || this.closed || signal?.aborted)
+      const isSubmit = operation === "submitCallback";
+      if (!lease || (!isSubmit && lease.completing) || this.closed || signal?.aborted)
         throw new Error("Authorization attempt no longer exists");
-      lease.completing = true;
+      if (!isSubmit) lease.completing = true;
       lease.epoch.requests++;
       const completeArgs: CallArgs = [...args];
       completeArgs[1] = { ...params, challengeId: lease.rawId };
       try {
         return await lease.epoch.connection.call<T>(...completeArgs);
       } finally {
-        if (this.challenges.delete(id as number)) {
+        if (!isSubmit && this.challenges.delete(id as number)) {
           lease.cleanup();
           lease.epoch.challenges--;
         }

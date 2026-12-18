@@ -64,6 +64,12 @@ export class AuthAuthorizationTracker {
         return {
           ...challenge,
           complete: (code) => complete(() => challenge.complete(code)),
+          ...(challenge.submitCallback
+            ? {
+                submitCallback: (value: string) =>
+                  this.scope.run(scope, () => challenge.submitCallback!(value)),
+              }
+            : {}),
           ...(challenge.completeMany
             ? { completeMany: () => complete(() => challenge.completeMany!()) }
             : {}),

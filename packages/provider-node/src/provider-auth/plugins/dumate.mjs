@@ -98,6 +98,11 @@ export async function createDuMatePlugin(input) {
         const challenge = await method.authorize(...args);
         return {
           ...challenge,
+          // 方式 2 原先缺少 url，补齐官方登录地址并抑制自动弹窗，方便用户在等待态一键复制链接到任意浏览器登录取 Cookie。
+          url:
+            challenge.url ||
+            "https://login.bce.baidu.com/?from=oa_dumate&redirect=https%3A%2F%2Fconsole.bce.baidu.com%2F",
+          ...(index === 1 ? { suppressAutoOpen: true } : {}),
           instructions:
             "Sign in at console.bce.baidu.com. In browser DevTools > Network, copy the complete Cookie request header and paste it here. Do not use document.cookie: it omits required httpOnly cookies. No desktop app or CLI is required.",
           callback: async (code) => {

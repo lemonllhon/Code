@@ -72,6 +72,7 @@ export async function createAwsQuickPlugin(input) {
       return {
         url: started.url,
         method: paste ? "code" : "auto",
+        ...(paste ? { suppressAutoOpen: true } : {}),
         instructions: paste
           ? "Copy this link into your browser. Paste the final callback address here. If another device cannot reach this Host, put the first discovery callback address in the optional field and start again."
           : "Open the sign-in link on this Host and complete Amazon Quick sign-in. No desktop app is required.",

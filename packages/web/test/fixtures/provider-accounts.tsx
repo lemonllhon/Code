@@ -183,6 +183,9 @@ function FixtureApp() {
           openExternal: (url: string) => {
             fixture.opened.push(url);
           },
+          writeClipboardText: async (text: string) => {
+            fixture.copied.push(text);
+          },
         } as IPlatformService
       }
     >

@@ -90,6 +90,8 @@ export async function startProviderAccountAuthorization(
       method: challenge.method,
       ...(challenge.url ? { url: challenge.url } : {}),
       ...(challenge.instructions ? { instructions: challenge.instructions } : {}),
+      ...(challenge.canPasteCallback ? { canPasteCallback: true } : {}),
+      ...(challenge.suppressAutoOpen ? { suppressAutoOpen: true } : {}),
     };
     const attempt: Attempt = { view, controller, driver, challenge, startedAt: progress.startedAt };
     active = attempt;

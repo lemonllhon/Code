@@ -297,6 +297,12 @@ export async function createAgyCliPlugin(input = {}) {
           if (!challenge?.callback) return challenge;
           return {
             ...challenge,
+            ...(challenge.method === "code" && !challenge.instructions
+              ? {
+                  instructions:
+                    "Open or copy the link to sign in with Google, then paste the authorization code (or callback URL) shown on the page.",
+                }
+              : {}),
             callback: async (...values) => {
               const result = await challenge.callback(...values);
               if (result.type !== "success") return result;

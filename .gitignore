@@ -110,6 +110,7 @@ nul
 !/packages/web/test/prompt-trigger-panel-placement.test.mjs
 !/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/provider-aws-quick.test.mjs
+!/packages/web/test/provider-copy-link-authorization.test.mjs
 !/packages/web/test/renderer-resource-warnings.test.mjs
 !/packages/web/test/renderer-cold-content.test.mjs
 !/packages/web/test/workspace-agent-residency.test.mjs

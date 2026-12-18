@@ -5,6 +5,7 @@ import { PROVIDER_AUTH_CHANNELS } from "../../../../../../services/src/domains/p
 import zhCN from "@/shared/i18n/locales/zh-CN.ts";
 import enUS from "@/shared/i18n/locales/en-US.ts";
 import {
+  extractAuthorizationDeviceCode,
   localizeAuthorizationChannel,
   localizeAuthorizationInstructions,
 } from "./providerAuthorizationCopy.ts";
@@ -205,11 +206,32 @@ test("device instructions preserve codes and unknown instruction formats", () =>
     );
     assert.match(localized, chinese);
     assert.ok(localized.includes("ABCD-1234"));
+    assert.equal(extractAuthorizationDeviceCode(channel, instructions), "ABCD-1234");
     assert.equal(
       localizeAuthorizationInstructions(channel, undefined, instructions, "en-US", intl(enUS)),
       instructions,
     );
   }
+  assert.match(
+    localizeAuthorizationInstructions(
+      "antigravity-cli",
+      undefined,
+      "Open or copy the link to sign in with Google, then paste the authorization code (or callback URL) shown on the page.",
+      "zh-CN",
+      intl(zhCN),
+    ),
+    /复制授权链接.*Google/u,
+  );
+  assert.match(
+    localizeAuthorizationInstructions(
+      "kiro",
+      undefined,
+      "Complete AWS sign-in. If magpie runs on another computer, paste the complete address of the final localhost page back here.",
+      "zh-CN",
+      intl(zhCN),
+    ),
+    /localhost 回调地址/u,
+  );
   assert.equal(
     localizeAuthorizationInstructions(
       "factory",

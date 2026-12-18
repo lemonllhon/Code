@@ -1,5 +1,25 @@
+import { createHash } from "node:crypto";
+import type { HostApiNetworkOptions } from "../../network-transport.js";
 import type { AuthDriverContext, AuthGrant } from "../driver.js";
 import type { ProviderAuthorizationDiagnostic } from "@lcode/shared";
+
+export function fingerprintWorkerNetwork(network: HostApiNetworkOptions | undefined): string {
+  // 配置认证信息只在原请求内存中使用；比较键不可输出密码或依赖对象属性顺序。
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        network !== undefined,
+        network?.httpProxy,
+        network?.noProxy,
+        network?.caCertPath,
+        network?.useSystemCa,
+        network?.forceDirect,
+        network?.http2,
+        network?.proxyTunnel,
+      ]),
+    )
+    .digest("hex");
+}
 export interface PendingCall {
   /** Node Request 的取消 controller 使用弱引用；只持有 signal 不够，须保留 Request 到流结算。 */
   readonly requestOwner?: Request;

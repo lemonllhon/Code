@@ -10,6 +10,20 @@ export const oauthPluginsZhCN = {
   "settings.oauth.plugin.importError":
     "导入失败。请选择含有有效 lcode-oauth.json 和完整插件文件的文件夹重试。",
   "settings.oauth.plugin.removeError": "无法删除 OAuth 插件。请检查连接后重试。",
+  "settings.oauth.copy.instructions.agyGoogle":
+    "打开或复制授权链接完成 Google 登录，然后将页面显示的授权码（或完整回调地址）粘贴到下方。",
+  "settings.oauth.copy.instructions.kiroAws":
+    "在浏览器完成 AWS 登录；若在其他设备或隔离浏览器中登录，请将最终跳转的 localhost 回调地址完整粘贴到下方。",
+  "settings.oauth.copyLinkStart": "复制授权链接",
+  "settings.oauth.copyLinkStarting": "正在生成链接…",
+  "settings.oauth.copyLinkStartHint": "不自动打开默认浏览器，可粘贴到任意浏览器完成授权",
+  "settings.oauth.copyLink": "复制链接",
+  "settings.oauth.linkCopied": "已复制链接",
+  "settings.oauth.copyDeviceCode": "复制验证码",
+  "settings.oauth.deviceCodeCopied": "已复制验证码",
+  "settings.oauth.optionalCallbackAddress": "回调地址（可选，浏览器无法自动回调时粘贴）",
+  "settings.oauth.optionalCallbackOrCode":
+    "回调地址或 code#state（可选，浏览器无法自动回调时粘贴）",
 };
 
 export const oauthPluginsEnUS = {
@@ -26,4 +40,19 @@ export const oauthPluginsEnUS = {
     "Import failed. Choose a folder with a valid lcode-oauth.json and all required plugin files, then try again.",
   "settings.oauth.plugin.removeError":
     "Could not remove the OAuth plugin. Check the connection and try again.",
+  "settings.oauth.copyLinkStart": "Copy authorization link",
+  "settings.oauth.copyLinkStarting": "Generating link…",
+  "settings.oauth.copyLinkStartHint":
+    "Does not open the default browser; paste into any browser to authorize",
+  "settings.oauth.copyLink": "Copy link",
+  "settings.oauth.linkCopied": "Link copied",
+  "settings.oauth.copyDeviceCode": "Copy code",
+  "settings.oauth.deviceCodeCopied": "Code copied",
+  "settings.oauth.optionalCallbackAddress":
+    "Callback address (optional, paste if browser cannot reach this Host)",
+  "settings.oauth.optionalCallbackOrCode": "Callback address or code#state (optional)",
+  "settings.oauth.copy.instructions.agyGoogle":
+    "Open or copy the authorization link to sign in with Google, then paste the authorization code (or callback URL) shown on the page below.",
+  "settings.oauth.copy.instructions.kiroAws":
+    "Complete AWS sign-in in your browser; if signing in from another device or isolated browser, paste the final localhost callback address below.",
 };

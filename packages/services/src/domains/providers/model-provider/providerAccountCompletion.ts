@@ -36,6 +36,31 @@ interface CompletionHost {
   retireDriver?(driver: AuthDriver): Promise<void>;
 }
 
+/**
+ * 统一处理显式 code 提交与 auto 模式跨浏览器回调注入：
+ * - auto 模式已在后台等待单飞 attempt.completion；此时提交回调 URL 会经 submitCallback 注入原 challenge，
+ *   输入校验失败仅向本次 RPC 报错并保留 pending，成功则唤醒同一 attempt.completion 单飞落盘；
+ * - code 模式按原有单飞初始化 attempt.completion。
+ */
+export async function submitOrCompleteAuthorizationAttempt(
+  attempt: AccountAuthorizationRecord,
+  code: string,
+  startComplete: (attempt: AccountAuthorizationAttempt, code: string) => Promise<void>,
+): Promise<ProviderAuthorization> {
+  if (attempt.view.status === "pending" && "challenge" in attempt) {
+    const trimmed = code.trim();
+    if (attempt.completion && trimmed) {
+      if (!attempt.challenge.submitCallback) {
+        throw new Error("This authorization method completes automatically");
+      }
+      await attempt.challenge.submitCallback(trimmed);
+    }
+    attempt.completion ??= startComplete(attempt, code);
+    await attempt.completion;
+  }
+  return { ...attempt.view };
+}
+
 /** The Host owns the attempt and all writes; this sequence has no cache or independent lifecycle. */
 export async function completeProviderAccountAuthorization(
   host: CompletionHost,

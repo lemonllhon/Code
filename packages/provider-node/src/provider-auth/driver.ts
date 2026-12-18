@@ -86,7 +86,13 @@ export interface AuthChallenge {
   url?: string;
   instructions?: string;
   method: "auto" | "code";
+  /** auto 模式下是否允许用户手动粘贴最终回调地址（或 Claude code#state）唤醒同一完成链路。 */
+  canPasteCallback?: boolean;
+  /** 底层 CLI 已自行打开浏览器或该方式明确为复制链接模式，前端启动时无需再次自动打开默认浏览器。 */
+  suppressAutoOpen?: boolean;
   complete(code?: string): Promise<AuthGrant>;
+  /** 向等待中的 auto challenge 注入手动粘贴的回调地址；输入校验失败仅抛错，不中断原回环等待。 */
+  submitCallback?(value: string): Promise<void>;
   /** Batch imports use the same attempt/cancellation boundary; private grants stay in Host. */
   completeMany?(): Promise<readonly AuthImportEntry[]>;
   cancel?(): void;

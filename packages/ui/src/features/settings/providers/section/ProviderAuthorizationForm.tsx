@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link2 } from "lucide-react";
 import type { ProviderAccountChannel, ProviderAccountField } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -15,6 +16,7 @@ import { getProviderAccountDependencyError } from "@/features/settings/providers
 import { ProviderCredentialImport } from "./ProviderCredentialImport.js";
 import { CredentialJsonTextarea } from "./CredentialJsonTextarea.js";
 import { ProviderAuthorizationDiagnostic } from "./ProviderAuthorizationDiagnostic.js";
+import { ProviderAuthorizationPendingActions } from "./ProviderAuthorizationPendingActions.js";
 import {
   localizeAuthorizationChannel,
   localizeAuthorizationInstructions,
@@ -29,11 +31,10 @@ export function ProviderAuthorizationForm({
 }) {
   const { intl, locale } = useLCodeIntl();
   const message = (key: string) => intl.formatMessage({ id: `settings.oauth.${key}` });
-  const codeLabel =
-    channel.id === "dumate" ? "cookie" : channel.id === "aws-quick" ? "callbackAddress" : "code";
   const [methodId, setMethodId] = useState(channel.methods[0]?.id ?? "");
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [code, setCode] = useState("");
+  const [copyStarting, setCopyStarting] = useState(false);
   const displayChannel = localizeAuthorizationChannel(channel, locale, intl);
   const method = displayChannel.methods.find((item) => item.id === methodId);
   const effectiveInputs = {
@@ -123,7 +124,7 @@ export function ProviderAuthorizationForm({
                 disabled={busy || !method || missingRequired}
               >
                 {message(
-                  accounts.busy === "authorize"
+                  !copyStarting && accounts.busy === "authorize"
                     ? "starting"
                     : method?.kind === "local"
                       ? "readLocal"
@@ -144,6 +145,43 @@ export function ProviderAuthorizationForm({
               onChange={(value) => setInputs((current) => ({ ...current, [field.key]: value }))}
             />
           ))}
+          {method?.kind === "browser" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="oauth-copy-link-start"
+                disabled={busy || missingRequired}
+                onClick={() => {
+                  if (!method || busy || missingRequired) return;
+                  setCopyStarting(true);
+                  void accounts
+                    .start(
+                      {
+                        channelId: channel.id,
+                        methodId: method.id,
+                        inputs: selectedInputs(),
+                      },
+                      { copyLinkOnly: true },
+                    )
+                    .finally(() => setCopyStarting(false));
+                  setInputs({});
+                  setCode("");
+                }}
+              >
+                <Link2 className="size-3.5" aria-hidden="true" />
+                {message(
+                  copyStarting && accounts.busy === "authorize"
+                    ? "copyLinkStarting"
+                    : "copyLinkStart",
+                )}
+              </Button>
+              <span className="min-w-0 text-ui-sm text-foreground-subtle">
+                {message("copyLinkStartHint")}
+              </span>
+            </div>
+          ) : null}
           {method?.kind === "import" ? (
             <ProviderCredentialImport
               key={method.id}
@@ -160,72 +198,16 @@ export function ProviderAuthorizationForm({
           ) : null}
         </form>
       ) : (
-        <div className="space-y-3" data-testid="oauth-authorization-pending">
-          <p role="status" className="text-ui-base text-foreground-subtle">
-            {message("waiting")}
-          </p>
-          {instructions ? (
-            <p className="whitespace-pre-wrap break-words text-ui-base">{instructions}</p>
-          ) : null}
-          {attempt.url ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => accounts.openBrowser(attempt.url)}
-            >
-              {message("openBrowser")}
-            </Button>
-          ) : null}
-          <form
-            className="space-y-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (attempt.method === "code" && code.trim() && !busy) {
-                void accounts.complete(code.trim());
-                setCode("");
-              }
-            }}
-          >
-            {attempt.method === "code" ? (
-              <label className="block space-y-1.5 text-ui-base">
-                <span>{message(codeLabel)}</span>
-                <Input
-                  type={channel.id === "dumate" ? "password" : "text"}
-                  aria-label={message(codeLabel)}
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy}
-                />
-              </label>
-            ) : null}
-            {/* 窄屏允许换行；英文完成按钮较长时，取消动作不能被弹框裁掉。 */}
-            <div className="flex flex-wrap items-center gap-3">
-              {attempt.method === "code" ? (
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="max-sm:px-1"
-                  disabled={busy || !code.trim()}
-                >
-                  {message("complete")}
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="max-sm:px-1"
-                disabled={accounts.busy === "cancel"}
-                onClick={() => void accounts.cancel()}
-              >
-                {message("cancel")}
-              </Button>
-            </div>
-          </form>
-        </div>
+        <ProviderAuthorizationPendingActions
+          channelId={channel.id}
+          attempt={attempt}
+          instructions={instructions}
+          code={code}
+          setCode={setCode}
+          busy={busy}
+          accounts={accounts}
+          message={message}
+        />
       )}
       {attempt?.diagnostic ? (
         <ProviderAuthorizationDiagnostic diagnostic={attempt.diagnostic} />

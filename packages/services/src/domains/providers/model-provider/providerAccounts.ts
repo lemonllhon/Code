@@ -51,6 +51,7 @@ import { ProviderAccountTransport } from "./providerAccountTransport.js";
 import { ProviderAccountStorage, watchProviderAccountStorage } from "./providerAccountStorage.js";
 import {
   completeProviderAccountAuthorization,
+  submitOrCompleteAuthorizationAttempt,
   type AccountAuthorizationAttempt as Attempt,
   type AccountAuthorizationRecord,
 } from "./providerAccountCompletion.js";
@@ -240,12 +241,9 @@ export class ProviderAccounts implements IProviderAccountService {
     return attempt;
   }
   async completeAuthorization(attemptId: string, code: string): Promise<ProviderAuthorization> {
-    const attempt = this.#attempt(attemptId);
-    if (attempt.view.status === "pending" && "challenge" in attempt) {
-      attempt.completion ??= this.#complete(attempt, code);
-      await attempt.completion;
-    }
-    return { ...attempt.view };
+    return submitOrCompleteAuthorizationAttempt(this.#attempt(attemptId), code, (attempt, value) =>
+      this.#complete(attempt, value),
+    );
   }
   async #complete(attempt: Attempt, code?: string): Promise<void> {
     await completeProviderAccountAuthorization(
