@@ -5,6 +5,12 @@ import type { LanguageConnection } from "./connection.js";
 import type { InstalledLspServer } from "./server.js";
 import { flushPendingWatchUpdates } from "./workspace-watch-flush.js";
 import {
+  collectWatchedExtensions,
+  isLcodeAtomicTempPath,
+  SelfNotifyEchoFilter,
+  WinWatchChangeVerifier,
+} from "./workspace-watch-verify.js";
+import {
   buildWatchIgnoredDirs,
   collectWorkspaceSnapshot,
   COMMON_IGNORED_DIRS,
@@ -34,21 +40,6 @@ export {
 
 const MAX_PENDING_CHANGES = 128;
 const MAX_PENDING_DIR_CHECKS = 64;
-const SELF_NOTIFY_ACTIVE_ECHO_MS = 300;
-const SELF_NOTIFY_INVALIDATE_ECHO_MS = 300;
-const SELF_NOTIFY_MAX_ECHOES = 2;
-
-function collectWatchedExtensions(server: InstalledLspServer): Set<string> {
-  const exts = new Set<string>();
-  for (const ext of Object.keys(server.extensions)) exts.add(ext.toLowerCase());
-  if (server.inferredExtensions) {
-    for (const ext of Object.keys(server.inferredExtensions)) exts.add(ext.toLowerCase());
-  }
-  if (server.watchedExtensions) {
-    for (const ext of server.watchedExtensions) exts.add(ext.toLowerCase());
-  }
-  return exts;
-}
 
 /**
  * 槽位级工作区变更跟踪器：
@@ -65,7 +56,8 @@ export class SlotFileChangeTracker {
   private readonly watchIgnoredDirs: ReadonlySet<string>;
   private readonly pendingChanges = new Map<string, { absPath: string; seq: number }>();
   private readonly pendingDirChecks = new Map<string, string>();
-  private readonly selfNotified = new Map<string, { at: number; remaining: number }>();
+  private readonly selfNotified = new SelfNotifyEchoFilter();
+  private readonly changeVerifier = new WinWatchChangeVerifier();
   private knownDirs?: Set<string>;
   private knownDirsTruncated = false;
   private knownFiles?: Set<string>;
@@ -76,42 +68,25 @@ export class SlotFileChangeTracker {
     private readonly root: string,
     private readonly serverRoot: string,
     private readonly isActive: () => boolean,
-    private readonly onInvalidate: (reason?: "dependency_watch" | "explicit") => void,
+    private readonly onInvalidate: (
+      reason?: "dependency_watch" | "explicit",
+      watchEventSeq?: number,
+    ) => void,
   ) {
     this.watchedExtensions = collectWatchedExtensions(server);
     this.watchIgnoredDirs = buildWatchIgnoredDirs(server.watchIgnoredDirs);
-  }
-
-  private markSelfNotified(absPath: string) {
-    const now = performance.now();
-    if (this.selfNotified.size >= 64) {
-      for (const [key, entry] of this.selfNotified) {
-        if (now - entry.at > SELF_NOTIFY_ACTIVE_ECHO_MS) this.selfNotified.delete(key);
-      }
-    }
-    this.selfNotified.set(normalizeWatchPath(absPath), {
-      at: now,
-      remaining: SELF_NOTIFY_MAX_ECHOES,
-    });
-  }
-
-  private consumeSelfNotified(absPath: string, windowMs: number): boolean {
-    const key = normalizeWatchPath(absPath);
-    const entry = this.selfNotified.get(key);
-    if (!entry) return false;
-    if (performance.now() - entry.at > windowMs || entry.remaining <= 0) {
-      this.selfNotified.delete(key);
-      return false;
-    }
-    if (--entry.remaining <= 0) this.selfNotified.delete(key);
-    return true;
   }
 
   // 空闲时源码变更只入热同步队列，不推进槽位代次；等待授权的结果也需识别这些事件。
   get revision() {
     return this.seq;
   }
-
+  get currentWatchEventSeq() {
+    return this.changeVerifier.currentEventSeq;
+  }
+  settleVerifications(signal?: AbortSignal): Promise<void> {
+    return this.changeVerifier.settle(signal);
+  }
   hasExternalDependencyRisk(): boolean {
     return this.externalDependencyRisk;
   }
@@ -210,71 +185,102 @@ export class SlotFileChangeTracker {
     }
   }
 
+  private dispatchVerifiedChange(
+    watcher: FSWatcher,
+    eventType: string,
+    absPath: string,
+    normPath: string,
+    confirm: (watchEventSeq?: number) => void,
+  ): void {
+    if (process.platform === "win32" && eventType === "change") {
+      this.changeVerifier.verify(absPath, normPath, () => this.watcher === watcher, confirm);
+      return;
+    }
+    confirm();
+  }
+
+  private handleWatchEvent(
+    watcher: FSWatcher,
+    connectionRoot: string,
+    eventType: string,
+    filename: string | null,
+  ): void {
+    if (this.watcher !== watcher) return;
+    if (!filename) {
+      this.onInvalidate();
+      return;
+    }
+    const absPath = join(connectionRoot, filename);
+    const normPath = normalizeWatchPath(absPath);
+    // 根因：LCode 原子写盘先写 `<file>.tmp.<pid>.<hex>` 再 rename 覆盖，大仓目录快照截断时其消失会被当成未知目录删除触发整槽重启。
+    // 修复依据：排除非已知目录的 LCode 原子临时文件，避免每次 Edit/Write 误杀热语言服务与 gopls。
+    if (isLcodeAtomicTempPath(filename) && !this.knownDirs?.has(normPath)) return;
+    if (this.server.watchIgnoredPaths?.length) {
+      const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
+      if (relServer && isIgnoredWatchPrefix(relServer, this.server.watchIgnoredPaths)) return;
+    }
+    const packageChange = Boolean(
+      (this.server.watchNodeModulesTypes && isNodeModulesTypePath(filename, eventType)) ||
+      (this.server.watchComposerVendorTypes &&
+        isComposerVendorPath(filename, this.composerVendorPrefixes, eventType)),
+    );
+    const resourceChange = this.isResourceChange(filename, eventType);
+    if (!packageChange && !resourceChange && isIgnoredWatchPath(filename, this.watchIgnoredDirs))
+      return;
+    if (packageChange || resourceChange || isManifestPath(filename)) {
+      if (this.selfNotified.consume(absPath)) return;
+      const dep =
+        packageChange || !isManifestPath(filename) || this.server.projectRootMode === "clangd";
+      const wasActive = this.isActive();
+      this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) =>
+        this.onInvalidate(dep && wasActive ? "dependency_watch" : "explicit", seq),
+      );
+      return;
+    }
+    if (!this.watchedExtensions.has(extname(filename).toLowerCase())) {
+      // 目录重命名/删除/迁入事件不带源码后缀：命中已知目录立即失效，其余挂入延迟目录核验。
+      if (eventType === "rename") {
+        if (this.knownDirs?.has(normPath)) this.onInvalidate();
+        else this.queueDirCheck(absPath);
+      }
+      return;
+    }
+    if (this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath)) {
+      if (this.selfNotified.consume(absPath)) return;
+      const wasActive = this.isActive();
+      this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
+        this.trackAncestorDirs(connectionRoot, absPath);
+        this.onInvalidate(wasActive ? "dependency_watch" : "explicit", seq);
+      });
+      return;
+    }
+    // 跳过刚由本会话 Edit/Write 通过 notifyFilesChanged 登记过的自身回声，防止空闲与紧随查询交界处的异步 stat 误触发失效。
+    if (this.selfNotified.consume(absPath)) {
+      this.trackAncestorDirs(connectionRoot, absPath);
+      return;
+    }
+    // 空闲期到达的普通源码变更会在紧随查询的 prepareSlotRun.settleWatchVerifications() 阶段落定并入 pendingChanges，
+    // 随后由 flushWatchedChanges 热同步给复用连接，避免误触发整槽重启。
+    const wasActive = this.isActive();
+    this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
+      this.trackAncestorDirs(connectionRoot, absPath);
+      if (wasActive) this.onInvalidate("dependency_watch", seq);
+      else this.queueChange(absPath);
+    });
+  }
+
   startWatching(connectionRoot: string): boolean {
     this.stopWatcher();
     if (this.server.reuse === false || !this.server.watchMode) return true;
     if (!supportsRecursiveWatch() || (this.server.watchNodeModulesTypes && !this.nodeModulesRoot))
       return false;
     try {
+      this.changeVerifier.reset(Date.now());
       const watcher = watch(
         connectionRoot,
         { recursive: true, persistent: false },
-        (eventType, filename) => {
-          if (this.watcher !== watcher) return;
-          if (!filename) {
-            this.onInvalidate();
-            return;
-          }
-          const rel = filename;
-          const absPath = join(connectionRoot, rel);
-          if (this.server.watchIgnoredPaths?.length) {
-            const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
-            if (relServer && isIgnoredWatchPrefix(relServer, this.server.watchIgnoredPaths)) return;
-          }
-          const packageChange = Boolean(
-            (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel, eventType)) ||
-            (this.server.watchComposerVendorTypes &&
-              isComposerVendorPath(rel, this.composerVendorPrefixes, eventType)),
-          );
-          const resourceChange = this.isResourceChange(rel, eventType);
-          if (!packageChange && !resourceChange && isIgnoredWatchPath(rel, this.watchIgnoredDirs)) {
-            return;
-          }
-          if (packageChange || resourceChange || isManifestPath(rel)) {
-            if (this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) return;
-            const dependency =
-              packageChange || !isManifestPath(rel) || this.server.projectRootMode === "clangd";
-            this.onInvalidate(dependency && this.isActive() ? "dependency_watch" : "explicit");
-            return;
-          }
-          if (!this.watchedExtensions.has(extname(rel).toLowerCase())) {
-            // 根因：目录重命名/删除/迁入事件不带源码后缀，此前直接 return 导致 gopls/csharp-ls 沿用旧包索引。
-            // 修复依据：命中已知目录的 rename 立即整槽失效；其余 rename 路径挂入延迟目录核验，避免误伤无后缀普通文件。
-            if (eventType === "rename") {
-              if (this.knownDirs?.has(normalizeWatchPath(absPath))) {
-                this.onInvalidate();
-                return;
-              }
-              this.queueDirCheck(absPath);
-            }
-            return;
-          }
-          this.trackAncestorDirs(connectionRoot, absPath);
-          if (this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath)) {
-            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
-              this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
-            }
-            return;
-          }
-          // 正在执行查询时，仅忽略刚由本会话 Edit/Write 发出的自身回声（300ms/至多 2 次）；外部并发改写须立刻失效。
-          // 标记为 dependency_watch，供复用槽位在目标文件磁盘未变时于首次尝试安全断开并重试一次，消除晚到监视事件偶发 source_changed。
-          if (this.isActive()) {
-            if (this.consumeSelfNotified(absPath, SELF_NOTIFY_ACTIVE_ECHO_MS)) return;
-            this.onInvalidate("dependency_watch");
-            return;
-          }
-          this.queueChange(absPath);
-        },
+        (eventType, filename) =>
+          this.handleWatchEvent(watcher, connectionRoot, eventType, filename),
       );
       watcher.on("error", () => {
         if (this.watcher !== watcher) return;
@@ -307,12 +313,12 @@ export class SlotFileChangeTracker {
           isComposerVendorPath(relRoot ?? rel, this.composerVendorPrefixes, "rename")),
       );
       if (packageChange) {
-        this.markSelfNotified(absPath);
+        this.selfNotified.mark(absPath);
         this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
         return true;
       }
       if (this.isResourceChange(relRoot ?? rel)) {
-        this.markSelfNotified(absPath);
+        this.selfNotified.mark(absPath);
         this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
         return true;
       }
@@ -322,12 +328,12 @@ export class SlotFileChangeTracker {
         return true;
       }
       if (isManifestPath(absPath)) {
-        this.markSelfNotified(absPath);
+        this.selfNotified.mark(absPath);
         this.onInvalidate();
         return true;
       }
       if (!this.watchedExtensions.has(extname(absPath).toLowerCase())) continue;
-      this.markSelfNotified(absPath);
+      this.selfNotified.mark(absPath);
       if (
         this.server.reuse === false ||
         this.server.watchMode === "invalidate" ||
@@ -348,11 +354,12 @@ export class SlotFileChangeTracker {
   }
 
   /** 返回 "restart" 表示结构敏感服务检测到已跟踪文件被删除或工作区发生目录级迁入/变更，调用方应在查询前重建连接。 */
-  flush(
+  async flush(
     connection: LanguageConnection,
     signal: AbortSignal,
     activeTargetUri?: string,
   ): Promise<"ok" | "restart"> {
+    await this.changeVerifier.settle(signal);
     return flushPendingWatchUpdates(
       {
         server: this.server,
@@ -383,6 +390,7 @@ export class SlotFileChangeTracker {
 
   stop() {
     this.stopWatcher();
+    this.changeVerifier.reset(0);
     this.pendingChanges.clear();
     this.pendingDirChecks.clear();
     this.selfNotified.clear();

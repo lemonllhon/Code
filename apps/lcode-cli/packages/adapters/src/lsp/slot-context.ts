@@ -9,7 +9,7 @@ import type {
 import type { LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
 import { lspChangedError } from "./cursor-position.js";
-import { readSource } from "./documents.js";
+import { LspError, readSource } from "./documents.js";
 import type { InstalledLspServer } from "./server.js";
 
 export const SLOT_LIMITS = {
@@ -18,7 +18,25 @@ export const SLOT_LIMITS = {
   heavyIdleMs: 300_000,
   pressureCheckMs: 30_000,
   toolMs: 60_000,
+  maxUnsettledCancels: 4,
 } as const;
+
+export const DETERMINISTIC_READ_ERRORS = new Set([
+  "invalid_position",
+  "permission_denied",
+  "document_too_large",
+  "invalid_document",
+]);
+
+export function enqueueSingleSlotPromise(
+  queue: SlotJob[],
+  params: Omit<SingleJob, "kind" | "abort" | "resolve" | "reject">,
+  pump: () => void,
+): Promise<SingleSlotRunResult> {
+  return new Promise((resolve, reject) =>
+    enqueueSingleSlotJob(queue, { ...params, resolve, reject }, pump),
+  );
+}
 
 export function enqueueSingleSlotJob(
   queue: SlotJob[],
@@ -34,6 +52,50 @@ export function enqueueSingleSlotJob(
     },
   };
   pushSlotJob(queue, job, pump);
+}
+
+export function makeCallerAbortMatcher(
+  stopped: AbortSignal,
+  external?: AbortSignal,
+): (error: unknown) => boolean {
+  return (error: unknown) =>
+    Boolean(external?.aborted) && !stopped.aborted && error === external?.reason;
+}
+
+export function enqueueBatchSlotPromise(
+  queue: SlotJob[],
+  params: Omit<BatchJob, "kind" | "abort" | "resolve" | "reject">,
+  onRelease: () => void,
+  deliver: (completion: BatchSlotRunResult) => LspBatchItemOutcome[],
+  pump: () => void,
+): Promise<LspBatchItemOutcome[]> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      onRelease();
+      return true;
+    };
+    enqueueBatchSlotJob(
+      queue,
+      {
+        ...params,
+        resolve: (completion) => {
+          if (!release()) return;
+          try {
+            resolve(deliver(completion));
+          } catch (error) {
+            reject(error);
+          }
+        },
+        reject: (error) => {
+          if (release()) reject(error);
+        },
+      },
+      pump,
+    );
+  });
 }
 
 export function enqueueBatchSlotJob(
@@ -70,10 +132,15 @@ export function buildBatchBaseReadRequest(
 
 export type EvictReason = Extract<LspLifecycleEvent, { type: "evicted" }>["reason"];
 export type QueuedSourceSnapshot = Awaited<ReturnType<typeof readSource>>;
+export type QueuedSourceCapture =
+  | { ok: true; source: QueuedSourceSnapshot }
+  | { ok: false; error: unknown };
 
 type SlotJobBase = {
   serverId: string;
   signal: AbortSignal;
+  isCallerAbort: (error: unknown) => boolean;
+  preEntryWatchSeq?: number;
   reject: (error: unknown) => void;
   abort: () => void;
 };
@@ -84,6 +151,7 @@ export function hashSource(text: string) {
 
 export interface SlotCompletion {
   meta: LspQueryExecutionMeta;
+  baselineGeneration: number;
   settledGeneration: number;
   // 复核授权可能排队，不能让每个等待者滞留整份源码。
   source: { uri: string; root?: string; hash: string };
@@ -147,7 +215,7 @@ export type SingleJob = SlotJobBase & {
   kind: "single";
   request: LspQuery;
   expectedGeneration: number;
-  queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
+  queuedSource?: Promise<QueuedSourceCapture | undefined>;
   resolve: (value: SingleSlotRunResult) => void;
 };
 
@@ -155,7 +223,7 @@ export type BatchJob = SlotJobBase & {
   kind: "batch";
   request: LspBatchQuery;
   expectedGeneration: number;
-  queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
+  queuedSource?: Promise<QueuedSourceCapture | undefined>;
   resolve: (value: BatchSlotRunResult) => void;
 };
 
@@ -199,9 +267,15 @@ export interface BatchSlotContext {
   readonly trustedRoot: string | undefined;
   readonly getGeneration: () => number;
   readonly isOnlySoftInvalidation: (sinceGeneration: number) => boolean;
+  readonly canAdoptPreEntryWatchInvalidation: (
+    expectedGeneration: number,
+    preEntryWatchSeq?: number,
+  ) => boolean;
+  readonly settleWatchVerifications: (signal?: AbortSignal) => Promise<void>;
   readonly getLoadedGeneration: () => number;
   readonly hasConnection: () => boolean;
   readonly hasConnectionFailure: () => boolean;
+  readonly hasTooManyCancelledRequests: () => boolean;
   readonly getCapabilities: () => Record<string, unknown>;
   readonly nextVersion: () => number;
   readonly ensureConnection: (
@@ -253,106 +327,19 @@ export function captureQueuedSourceSnapshot(
   getGeneration: () => number,
   trustedRoot: string | undefined,
   signal: AbortSignal,
-): Promise<QueuedSourceSnapshot | undefined> | undefined {
+): Promise<QueuedSourceCapture | undefined> | undefined {
   if (!active) return undefined;
-  // 仅在排队等待在途任务时抓取入队前目标文件快照；若读盘完成时代次已变化则保守丢弃，防止误把改盘后的新正文当成基线。
-  return readSource(request, signal, trustedRoot)
-    .then((source) => (getGeneration() === expectedGeneration ? source : undefined))
-    .catch(() => undefined);
-}
-
-/**
- * 原子软失效对齐：await disconnect/磁盘复核/工程根复核前后均校验期间未插入显式失效，
- * 杜绝显式失效落入 await 窗口时浪费冷启或旧 serverRoot 盲目重试。
- */
-export async function alignSoftGeneration(
-  slot: BatchSlotContext,
-  baseGeneration: number,
-  request: Pick<
-    LspQuery,
-    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
-  >,
-  source: QueuedSourceSnapshot,
-  signal: AbortSignal,
-  options?: { disconnectFirst?: boolean },
-): Promise<number> {
-  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
-  if (options?.disconnectFirst) await slot.disconnect("invalidated");
-  signal.throwIfAborted();
-  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
-  await assertTargetFileUnchanged(slot, request, source, signal);
-  if (slot.verifyServerRootUnchanged) {
-    const unchanged = await slot.verifyServerRootUnchanged(request.filePath, signal);
-    signal.throwIfAborted();
-    if (!unchanged) throw lspChangedError();
-  }
-  if (!slot.isOnlySoftInvalidation(baseGeneration)) throw lspChangedError();
-  return slot.getGeneration();
-}
-
-/** 排队期间若发生失效：显式失效直接前置短路；仅软失效（dependency_watch / shell）且核实目标文件与工程根均未变时对齐新代次。 */
-export async function resolveQueuedGeneration(
-  slot: BatchSlotContext,
-  request: Pick<
-    LspQuery,
-    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
-  >,
-  expectedGeneration: number,
-  queuedSource: Promise<QueuedSourceSnapshot | undefined> | undefined,
-  signal: AbortSignal,
-): Promise<number> {
-  if (expectedGeneration === slot.getGeneration()) return expectedGeneration;
-  if (!slot.isOnlySoftInvalidation(expectedGeneration)) throw lspChangedError();
-  const preWaitSource = await queuedSource;
-  signal.throwIfAborted();
-  if (!preWaitSource) throw lspChangedError();
-  return alignSoftGeneration(slot, expectedGeneration, request, preWaitSource, signal);
-}
-
-/** 单查与批查共用的入槽预备阶段：对齐排队代次、读取磁盘源码、吸收预读期软失效并清理错代连接。 */
-export async function prepareSlotRun(
-  slot: BatchSlotContext,
-  request: Pick<
-    LspQuery,
-    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
-  >,
-  expectedGeneration: number,
-  queuedSource: Promise<QueuedSourceSnapshot | undefined> | undefined,
-  signal: AbortSignal,
-) {
-  let generation = await resolveQueuedGeneration(
-    slot,
-    request,
-    expectedGeneration,
-    queuedSource,
-    signal,
+  // 根因：此前 .catch(() => undefined) 吞掉了 invalid_position/permission_denied 等确定性读盘错误，排队期遇软失效会误报 source_changed。
+  // 修复依据：保留读盘失败对象，由排队代次对齐阶段对确定性错误原样透传，仅在快照丢失或变更时返回 source_changed。
+  return readSource(request, signal, trustedRoot).then(
+    (source) =>
+      getGeneration() === expectedGeneration ? { ok: true as const, source } : undefined,
+    (error: unknown) => ({ ok: false as const, error }),
   );
-  const source = await readSource(request, signal, slot.trustedRoot);
-  let preReadAligned = false;
-  if (slot.isOnlySoftInvalidation(generation)) {
-    generation = await alignSoftGeneration(slot, generation, request, source, signal, {
-      disconnectFirst: slot.hasConnection(),
-    });
-    preReadAligned = true;
-  }
-  if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
-    await slot.disconnect("invalidated");
-  }
-  return { generation, source, preReadAligned, softRetriesUsed: 0 };
 }
 
-export async function validateSource(
-  slot: BatchSlotContext,
-  request: Pick<
-    LspQuery,
-    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
-  >,
-  source: Awaited<ReturnType<typeof readSource>>,
-  generation: number,
-  signal: AbortSignal,
-) {
-  await assertTargetFileUnchanged(slot, request, source, signal);
-  if (generation !== slot.getGeneration()) throw lspChangedError();
+export function isDeterministicReadError(error: unknown): boolean {
+  return error instanceof LspError && DETERMINISTIC_READ_ERRORS.has(error.code);
 }
 
 export function idleDelay(server: { heavy?: boolean; basedpyright?: boolean }) {

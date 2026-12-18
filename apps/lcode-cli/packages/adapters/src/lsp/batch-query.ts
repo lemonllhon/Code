@@ -22,15 +22,13 @@ import type { InstalledLspServer } from "./server.js";
 import {
   buildBatchBaseReadRequest,
   hashSource,
-  prepareSlotRun,
-  validateSource,
   type BatchSlotContext,
   type BatchSlotRunResult,
   type DocumentBatchExecutionResult,
-  type QueuedSourceSnapshot,
+  type QueuedSourceCapture,
   type SingleSlotRunResult,
 } from "./slot-context.js";
-import { settleSlotAttemptFailure } from "./slot-failure.js";
+import { prepareSlotRun, settleSlotAttemptFailure, validateSource } from "./slot-failure.js";
 
 export { lspBusyError, lspChangedError, lspUnavailableError };
 export type {
@@ -180,18 +178,23 @@ export async function runSingleOnSlot(
     request: LspQuery;
     serverId: string;
     signal: AbortSignal;
+    isCallerAbort: (error: unknown) => boolean;
+    preEntryWatchSeq?: number;
     expectedGeneration: number;
-    queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
+    queuedSource?: Promise<QueuedSourceCapture | undefined>;
   },
 ): Promise<SingleSlotRunResult> {
   const { request, serverId, signal } = params;
-  let { generation, source, preReadAligned, softRetriesUsed } = await prepareSlotRun(
+  const prepared = await prepareSlotRun(
     slot,
     request,
     params.expectedGeneration,
     params.queuedSource,
     signal,
+    params.preEntryWatchSeq,
   );
+  const { baselineGeneration, source, preReadAligned } = prepared;
+  let { generation, softRetriesUsed } = prepared;
   let serverExitRetriesUsed = 0;
   let reused = slot.hasConnection();
   for (;;) {
@@ -243,6 +246,7 @@ export async function runSingleOnSlot(
           batchMode: "single",
         },
         source: { uri: source.uri, root: source.root, hash: sourceHash },
+        baselineGeneration,
         settledGeneration: generation,
       };
     } catch (error) {
@@ -257,6 +261,7 @@ export async function runSingleOnSlot(
           allowServerExitRetry: true,
           softRetriesUsed,
           serverExitRetriesUsed,
+          isCallerAbort: params.isCallerAbort,
           error,
           signal,
         }));
@@ -270,19 +275,24 @@ export async function runBatchOnSlot(
     request: LspBatchQuery;
     serverId: string;
     signal: AbortSignal;
+    isCallerAbort: (error: unknown) => boolean;
+    preEntryWatchSeq?: number;
     expectedGeneration: number;
-    queuedSource?: Promise<QueuedSourceSnapshot | undefined>;
+    queuedSource?: Promise<QueuedSourceCapture | undefined>;
   },
 ): Promise<BatchSlotRunResult> {
   const { request, serverId, signal } = params;
   const baseReadRequest = buildBatchBaseReadRequest(request);
-  let { generation, source, preReadAligned, softRetriesUsed } = await prepareSlotRun(
+  const prepared = await prepareSlotRun(
     slot,
     baseReadRequest,
     params.expectedGeneration,
     params.queuedSource,
     signal,
+    params.preEntryWatchSeq,
   );
+  const { baselineGeneration, source, preReadAligned } = prepared;
+  let { generation, softRetriesUsed } = prepared;
   let serverExitRetriesUsed = 0;
   const primary = request.items[0];
   if (primary && !CURSOR_FREE_OPS.has(primary.operation)) {
@@ -361,6 +371,7 @@ export async function runBatchOnSlot(
           batchMode: "shared-open",
         },
         source: { uri: source.uri, root: source.root, hash: sourceHash },
+        baselineGeneration,
         settledGeneration: generation,
       };
     } catch (error) {
@@ -379,6 +390,7 @@ export async function runBatchOnSlot(
         allowServerExitRetry: completedCount === 0,
         softRetriesUsed,
         serverExitRetriesUsed,
+        isCallerAbort: params.isCallerAbort,
         error,
         signal,
       }));

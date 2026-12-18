@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DocumentAnalysis } from "./diagnostics.js";
 import {
+  buildClientRequestReply,
   forceKillDetachedChild,
   FrameReader,
   JavaServerStatusTracker,
@@ -30,6 +31,8 @@ export class LanguageConnection {
   private nextId = 1;
   private analysis?: DocumentAnalysis;
   private readonly pending = new Map<number, Pending>();
+  // 追踪已发 $/cancelRequest 但尚未收到服务端响应的请求 ID，供槽位识别真正卡死的连接并安全回收。
+  private readonly cancelledIds = new Set<number>();
   private rustStatus?: "ok" | "warning" | "error";
   private rustRevision = 0;
   private onRustStatus?: () => void;
@@ -130,6 +133,10 @@ export class LanguageConnection {
       pipe.on("error", () => this.fail(exited()));
   }
 
+  get unsettledCancelCount(): number {
+    return this.cancelledIds.size;
+  }
+
   private fail(error: LspError) {
     if (this.failure) return;
     this.failure = error;
@@ -143,6 +150,7 @@ export class LanguageConnection {
     this.analysis = undefined;
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
+    this.cancelledIds.clear();
     if (!this.stopping) void this.close().catch(() => {});
   }
 
@@ -232,22 +240,7 @@ export class LanguageConnection {
     if (typeof method === "string") {
       if (id === undefined) return;
       if (typeof id !== "number" && typeof id !== "string") throw protocolError();
-      let reply: unknown;
-      if (method === "workspace/workspaceFolders") reply = { id, result: this.workspaceFolders };
-      else if (
-        method === "workspace/configuration" &&
-        isRecord(params) &&
-        Array.isArray(params.items)
-      )
-        reply = {
-          id,
-          result: params.items.map((item) =>
-            isRecord(item) ? sectionSettings(this.settings, item.section) : null,
-          ),
-        };
-      else if (method === "workspace/applyEdit") reply = { id, result: { applied: false } };
-      else reply = { id, error: { code: -32601, message: "Unsupported client request" } };
-      this.write(reply);
+      this.write(buildClientRequestReply(method, id, params, this.workspaceFolders, this.settings));
       return;
     }
     const hasResult = "result" in value;
@@ -264,6 +257,7 @@ export class LanguageConnection {
           typeof value.error.message !== "string"))
     )
       throw protocolError();
+    this.cancelledIds.delete(id);
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
@@ -334,6 +328,7 @@ export class LanguageConnection {
       if (!this.failure) {
         try {
           this.notify("$/cancelRequest", { id });
+          this.cancelledIds.add(id);
         } catch {
           this.fail(exited());
         }

@@ -694,3 +694,76 @@ test("invalidating or notifying workspace B never aborts in-flight project root 
   manager.invalidate(rootA);
   await assert.rejects(selfInvalidated, { code: "source_changed" });
 });
+
+test(
+  "clean caller abort preserves warm reusable server until unsettled cancel limit",
+  { timeout: 12_000 },
+  async (t) => {
+    const { manager, query, events } = await setup(t);
+    // 1. 预热连接
+    assert.match((await manager.query(query)).hover!.text, /🌍x/);
+    assert.equal((await events()).filter((line) => line === "initialize").length, 1);
+
+    // 2. 模拟编辑诊断短预算外部 AbortSignal：单次取消后保留热连接，下一次查询直接复用。
+    await writeFile(query.filePath, "stall");
+    const firstAbort = new AbortController();
+    const stalled = assert.rejects(manager.query(query, { signal: firstAbort.signal }), {
+      name: "AbortError",
+    });
+    while ((await events()).filter((line) => line === "textDocument/hover").length < 2)
+      await delay(10);
+    firstAbort.abort();
+    await stalled;
+
+    await writeFile(query.filePath, "warm-after-abort");
+    let reusedFlag: boolean | undefined;
+    const warm = await manager.query(query, { onMeta: (meta) => (reusedFlag = meta.reused) });
+    assert.match(warm.hover!.text, /warm-after-abort/);
+    assert.equal(reusedFlag, true);
+    assert.equal((await events()).filter((line) => line === "initialize").length, 1);
+
+    // 3. 连续积累达到未结算取消上限（4 次服务端永不响应）时，安全断开并重建连接。
+    await writeFile(query.filePath, "stall");
+    for (let i = 0; i < 3; i++) {
+      const ac = new AbortController();
+      const targetHoverCount = 4 + i;
+      const pending = assert.rejects(manager.query(query, { signal: ac.signal }), {
+        name: "AbortError",
+      });
+      while (
+        (await events()).filter((line) => line === "textDocument/hover").length < targetHoverCount
+      )
+        await delay(10);
+      ac.abort();
+      await pending;
+    }
+    await writeFile(query.filePath, "restarted-after-limit");
+    let afterLimitReused: boolean | undefined;
+    const recovered = await manager.query(query, {
+      onMeta: (meta) => (afterLimitReused = meta.reused),
+    });
+    assert.match(recovered.hover!.text, /restarted-after-limit/);
+    assert.equal(afterLimitReused, false);
+    assert.equal((await events()).filter((line) => line === "initialize").length, 2);
+  },
+);
+
+test(
+  "caller abort during initialize still disconnects incomplete server",
+  { timeout: 10_000 },
+  async (t) => {
+    const { manager, query, events } = await setup(t);
+    await writeFile(join(query.workspaceRoot, "hold-init"), "");
+    const ac = new AbortController();
+    const pending = assert.rejects(manager.query(query, { signal: ac.signal }), {
+      name: "AbortError",
+    });
+    while (!(await events()).includes("initialize")) await delay(10);
+    ac.abort();
+    await pending;
+
+    await unlink(join(query.workspaceRoot, "hold-init"));
+    assert.match((await manager.query(query)).hover!.text, /🌍x/);
+    assert.equal((await events()).filter((line) => line === "initialize").length, 2);
+  },
+);

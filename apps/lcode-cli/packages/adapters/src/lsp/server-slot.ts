@@ -22,10 +22,11 @@ import {
   buildBatchBaseReadRequest,
   buildSlotJobSignal,
   captureQueuedSourceSnapshot,
-  enqueueBatchSlotJob,
-  enqueueSingleSlotJob,
+  enqueueBatchSlotPromise,
+  enqueueSingleSlotPromise,
   flightKey,
   joinSlotFlight,
+  makeCallerAbortMatcher,
   SLOT_LIMITS,
   idleDelay,
   type BatchSlotRunResult,
@@ -35,6 +36,7 @@ import {
   type SlotFlight,
   type SlotJob,
 } from "./slot-context.js";
+import { SlotInvalidationState } from "./slot-failure.js";
 import { SlotFileChangeTracker } from "./workspace-watcher.js";
 export { lspBusyError, lspUnavailableError, type EvictReason };
 
@@ -42,8 +44,7 @@ export class ServerSlot {
   private connection?: LanguageConnection;
   private capabilities: Record<string, unknown> = {};
   private version = 0;
-  private generation = 0;
-  private lastExplicitInvalidationGen = 0;
+  private readonly invalidation = new SlotInvalidationState();
   private loadedGeneration = -1;
   private lastServerId?: string;
   private readonly stopped = new AbortController();
@@ -76,7 +77,7 @@ export class ServerSlot {
       root,
       serverRoot,
       () => Boolean(this.active),
-      (reason) => this.invalidate(reason),
+      (reason, watchEventSeq) => this.invalidate(reason, watchEventSeq),
     );
   }
 
@@ -87,10 +88,16 @@ export class ServerSlot {
     return !this.active && !this.closing;
   }
 
-  invalidate(reason: "dependency_watch" | "shell" | "explicit" = "explicit") {
-    this.generation++;
-    if (reason === "explicit") this.lastExplicitInvalidationGen = this.generation;
+  invalidate(
+    reason: "dependency_watch" | "shell" | "explicit" = "explicit",
+    watchEventSeq?: number,
+  ) {
+    this.invalidation.record(reason, watchEventSeq);
     this.flights.clear();
+  }
+
+  settleWatchVerifications(signal?: AbortSignal): Promise<void> {
+    return this.changes.settleVerifications(signal);
   }
 
   notifyFilesChanged(paths: readonly string[]) {
@@ -115,7 +122,7 @@ export class ServerSlot {
     }
     const active = flight;
     this.waiterCount++;
-    const generation = this.generation;
+    const generation = this.invalidation.generation;
     return joinSlotFlight(
       active,
       external,
@@ -124,7 +131,9 @@ export class ServerSlot {
         if (!active.waiters && this.flights.get(key) === active) this.flights.delete(key);
       },
       (completion) => {
-        if (this.isResultStale(generation, completion.settledGeneration)) throw lspChangedError();
+        const baseline = Math.max(generation, completion.baselineGeneration);
+        if (this.invalidation.isResultStale(baseline, completion.settledGeneration))
+          throw lspChangedError();
         onSettled?.(completion);
         return structuredClone(completion.result);
       },
@@ -144,43 +153,25 @@ export class ServerSlot {
     )
       return Promise.reject(lspBusyError());
     const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
-    const { generation, queuedSource } = this.prepareEnqueue(
-      buildBatchBaseReadRequest(request),
-      signal,
-    );
+    const meta = this.prepareEnqueue(buildBatchBaseReadRequest(request), signal, external);
     this.waiterCount++;
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const release = () => {
-        if (settled) return false;
-        settled = true;
-        this.waiterCount--;
-        return true;
-      };
-      enqueueBatchSlotJob(
-        this.queue,
-        {
-          request,
-          serverId,
-          signal,
-          expectedGeneration: generation,
-          queuedSource,
-          resolve: (completion) => {
-            if (!release()) return;
-            if (this.isResultStale(generation, completion.settledGeneration))
-              reject(lspChangedError());
-            else {
-              onSettled?.(completion);
-              resolve(completion.outcomes);
-            }
-          },
-          reject: (error) => {
-            if (release()) reject(error);
-          },
-        },
-        () => this.pump(),
-      );
-    });
+    return enqueueBatchSlotPromise(
+      this.queue,
+      { request, serverId, signal, ...meta },
+      () => void this.waiterCount--,
+      (completion) => {
+        if (
+          this.invalidation.isResultStale(
+            completion.baselineGeneration,
+            completion.settledGeneration,
+          )
+        )
+          throw lspChangedError();
+        onSettled?.(completion);
+        return completion.outcomes;
+      },
+      () => this.pump(),
+    );
   }
 
   private clearTimers() {
@@ -190,21 +181,29 @@ export class ServerSlot {
   private prepareEnqueue(
     request: LspQuery | ReturnType<typeof buildBatchBaseReadRequest>,
     signal: AbortSignal,
+    external?: AbortSignal,
   ) {
     signal.throwIfAborted();
     this.clearTimers();
     if (this.idle && this.connection && this.underPressure()) this.invalidate();
-    // 单查和批查均须在压力淘汰后、入队前绑定同一代次与快照。
-    const generation = this.generation;
+    // 单查和批查均须在压力淘汰后、入队前绑定同一代次、前序监视序号与快照。
+    const expectedGeneration = this.invalidation.generation;
+    const preEntryWatchSeq =
+      !this.active && !this.queue.length ? this.changes.currentWatchEventSeq : undefined;
     const queuedSource = captureQueuedSourceSnapshot(
       Boolean(this.active),
       request,
-      generation,
-      () => this.generation,
+      expectedGeneration,
+      () => this.invalidation.generation,
       this.trustedRoot,
       signal,
     );
-    return { generation, queuedSource };
+    return {
+      expectedGeneration,
+      queuedSource,
+      preEntryWatchSeq,
+      isCallerAbort: makeCallerAbortMatcher(this.stopped.signal, external),
+    };
   }
 
   private enqueueSingle(
@@ -214,13 +213,9 @@ export class ServerSlot {
   ): Promise<SingleSlotRunResult> {
     if (this.queue.length >= SLOT_LIMITS.maxWaiting) return Promise.reject(lspBusyError());
     const signal = buildSlotJobSignal(this.stopped.signal, SLOT_LIMITS.toolMs, external);
-    const { generation: expectedGeneration, queuedSource } = this.prepareEnqueue(request, signal);
-    return new Promise((resolve, reject) =>
-      enqueueSingleSlotJob(
-        this.queue,
-        { request, serverId, signal, expectedGeneration, queuedSource, resolve, reject },
-        () => this.pump(),
-      ),
+    const meta = this.prepareEnqueue(request, signal, external);
+    return enqueueSingleSlotPromise(this.queue, { request, serverId, signal, ...meta }, () =>
+      this.pump(),
     );
   }
 
@@ -267,24 +262,14 @@ export class ServerSlot {
 
   deliveryGuard(generation: number) {
     const revision = this.changes.revision;
-    return () => this.generation === generation && this.changes.revision === revision;
+    return () => this.invalidation.generation === generation && this.changes.revision === revision;
   }
 
   canSoftRetryDelivery(generation: number) {
     const revision = this.changes.revision;
-    return () => this.changes.revision === revision && this.isOnlySoftInvalidation(generation);
-  }
-
-  private isOnlySoftInvalidation(since: number) {
-    return (
-      this.generation > since &&
-      this.lastExplicitInvalidationGen <= since &&
-      !this.hasActiveWrites?.(this.root)
-    );
-  }
-
-  private isResultStale(expectedGen: number, settledGen: number) {
-    return settledGen !== this.generation || this.lastExplicitInvalidationGen > expectedGen;
+    return () =>
+      this.changes.revision === revision &&
+      this.invalidation.isOnlySoft(generation, this.hasActiveWrites?.(this.root));
   }
 
   private createBatchContext() {
@@ -292,11 +277,17 @@ export class ServerSlot {
     return {
       server,
       trustedRoot,
-      getGeneration: () => this.generation,
-      isOnlySoftInvalidation: (since: number) => this.isOnlySoftInvalidation(since),
+      getGeneration: () => this.invalidation.generation,
+      isOnlySoftInvalidation: (since: number) =>
+        this.invalidation.isOnlySoft(since, this.hasActiveWrites?.(root)),
+      canAdoptPreEntryWatchInvalidation: (expectedGen: number, preEntryWatchSeq?: number) =>
+        this.invalidation.canAdoptPreEntryWatch(expectedGen, preEntryWatchSeq),
+      settleWatchVerifications: (signal?: AbortSignal) => this.changes.settleVerifications(signal),
       getLoadedGeneration: () => this.loadedGeneration,
       hasConnection: () => Boolean(this.connection),
       hasConnectionFailure: () => Boolean(this.connection?.failure),
+      hasTooManyCancelledRequests: () =>
+        (this.connection?.unsettledCancelCount ?? 0) >= SLOT_LIMITS.maxUnsettledCancels,
       getCapabilities: () => this.capabilities,
       nextVersion: () => ++this.version,
       ensureConnection: this.ensureConnection.bind(this),
@@ -358,7 +349,7 @@ export class ServerSlot {
       });
     }
     signal.throwIfAborted();
-    if (generation !== this.generation) throw lspChangedError();
+    if (generation !== this.invalidation.generation) throw lspChangedError();
     if (this.connection.failure) throw this.connection.failure;
     this.connection.registerServer(this.onLspConnection, {
       root: sourceRoot,

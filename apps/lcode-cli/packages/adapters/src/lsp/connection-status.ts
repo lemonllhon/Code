@@ -3,6 +3,7 @@ import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
+import { sectionSettings, type InstalledLspServer } from "./server.js";
 import { getCachedVolumeCaseSensitive, normalizeDarwinAliasPath } from "./uri-key.js";
 
 const MAX_HEADER_BYTES = 8192;
@@ -146,6 +147,26 @@ export function isSameDocumentUri(
     void uriErr;
     return false;
   }
+}
+
+export function buildClientRequestReply(
+  method: string,
+  id: number | string,
+  params: unknown,
+  workspaceFolders: ReadonlyArray<{ name: string; uri: string }>,
+  settings: InstalledLspServer["settings"] | undefined,
+): unknown {
+  if (method === "workspace/workspaceFolders") return { id, result: workspaceFolders };
+  if (method === "workspace/configuration" && isRecord(params) && Array.isArray(params.items)) {
+    return {
+      id,
+      result: params.items.map((item) =>
+        isRecord(item) ? sectionSettings(settings, item.section) : null,
+      ),
+    };
+  }
+  if (method === "workspace/applyEdit") return { id, result: { applied: false } };
+  return { id, error: { code: -32601, message: "Unsupported client request" } };
 }
 
 export class JavaServerStatusTracker {

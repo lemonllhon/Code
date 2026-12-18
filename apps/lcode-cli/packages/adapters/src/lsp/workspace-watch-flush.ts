@@ -25,7 +25,6 @@ export async function flushPendingWatchUpdates(
   }
   if (ctx.pendingDirChecks.size) {
     const checks = [...ctx.pendingDirChecks.entries()];
-    ctx.pendingDirChecks.clear();
     const probed = await Promise.all(
       checks.map(async ([key, absPath]) => {
         const info = await stat(absPath).catch(() => undefined);
@@ -36,6 +35,7 @@ export async function flushPendingWatchUpdates(
       }),
     );
     signal.throwIfAborted();
+    for (const [key] of checks) ctx.pendingDirChecks.delete(key);
     if (connection.failure) return "ok";
     for (const item of probed) {
       if (item.kind === "dir") {
@@ -64,12 +64,14 @@ export async function flushPendingWatchUpdates(
       );
       const normKey = normalizeWatchPath(absPath);
       const created = Boolean(exists && ctx.knownFiles && !ctx.knownFiles.has(normKey));
-      if (created) ctx.knownFiles?.add(normKey);
-      return { uri, exists, type: !exists ? 3 : created ? 1 : 2 };
+      return { uri, exists, normKey, created, type: !exists ? 3 : created ? 1 : 2 };
     }),
   );
   signal.throwIfAborted();
   if (connection.failure) return "ok";
+  for (const item of resolved) {
+    if (item.created) ctx.knownFiles?.add(item.normKey);
+  }
   for (const { uri, seq } of snapshot) {
     if (ctx.pendingChanges.get(uri)?.seq === seq) ctx.pendingChanges.delete(uri);
   }

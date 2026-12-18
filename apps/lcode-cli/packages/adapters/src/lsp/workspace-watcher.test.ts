@@ -12,10 +12,18 @@ import { optionalServers } from "./optional.js";
 import { hasExternalGoReplace } from "./project-root.js";
 import { isGoDependencyContentPath, isGoEmbedResourcePath } from "./workspace-watch-paths.js";
 import {
+  isAtimeOnlyWatchChange,
+  isLcodeAtomicTempPath,
+  WATCH_ATIME_SKEW_MS,
+  WinWatchChangeVerifier,
+  type WatchedChangeMeta,
+} from "./workspace-watch-verify.js";
+import {
   buildWatchIgnoredDirs,
   isIgnoredWatchPath,
   isManifestPath,
   isNodeModulesTypePath,
+  SlotFileChangeTracker,
   supportsRecursiveWatch,
 } from "./workspace-watcher.js";
 
@@ -1154,4 +1162,125 @@ test("real gopls disables unsafe reuse when go.work child module declares tab-se
   assert.equal(afterDiag.status, "ok", JSON.stringify(afterDiag));
   assert.ok((afterDiag.diagnostics?.length ?? 0) > 0, JSON.stringify(afterDiag));
   assert.match((await hoverNum()).hover?.text ?? "", /wrong/);
+});
+
+test("WinWatchChangeVerifier filters NTFS atime-only changes and coalesces concurrent real writes", async () => {
+  assert.equal(isLcodeAtomicTempPath("src/app.ts.tmp.23516.26f1e88c97bd"), true);
+  assert.equal(isLcodeAtomicTempPath("README.md.tmp.1.abcdef012345"), true);
+  assert.equal(isLcodeAtomicTempPath("src/app.ts"), false);
+  assert.equal(isLcodeAtomicTempPath("src/app.ts.tmp.abc.26f1e88c97bd"), false);
+  assert.equal(isLcodeAtomicTempPath("src/app.ts.tmp.23516.short"), false);
+
+  const startedAt = 100_000;
+  const oldMeta: WatchedChangeMeta = {
+    mtimeMs: startedAt - WATCH_ATIME_SKEW_MS - 10_000,
+    ctimeMs: startedAt - WATCH_ATIME_SKEW_MS - 10_000,
+    size: 42,
+    isDir: false,
+  };
+  const backdatedWriteMeta: WatchedChangeMeta = {
+    mtimeMs: 1_000,
+    ctimeMs: startedAt + 50,
+    size: 42,
+    isDir: false,
+  };
+  assert.equal(isAtimeOnlyWatchChange(oldMeta, undefined, startedAt), true);
+  assert.equal(isAtimeOnlyWatchChange(backdatedWriteMeta, undefined, startedAt), false);
+  assert.equal(isAtimeOnlyWatchChange(backdatedWriteMeta, backdatedWriteMeta, startedAt), true);
+  assert.equal(
+    isAtimeOnlyWatchChange({ ...backdatedWriteMeta, size: 43 }, backdatedWriteMeta, startedAt),
+    false,
+  );
+
+  // 1. 纯 atime 噪声被丢弃；真实写入推进最新序号并由 settle 等待落定。
+  const gate = Promise.withResolvers<WatchedChangeMeta>();
+  let calls = 0;
+  const confirmed: number[] = [];
+  const verifier = new WinWatchChangeVerifier(async (absPath) => {
+    calls++;
+    if (absPath.endsWith("old.d.ts")) return oldMeta;
+    if (absPath.endsWith("gone.ts")) throw new Error("ENOENT");
+    if (calls === 2) return gate.promise;
+    return { mtimeMs: startedAt + 100, ctimeMs: startedAt + 100, size: 100, isDir: false };
+  });
+  verifier.reset(startedAt);
+  verifier.verify(
+    "old.d.ts",
+    "old.d.ts",
+    () => true,
+    (seq) => confirmed.push(seq),
+  );
+  await verifier.settle();
+  assert.equal(confirmed.length, 0);
+
+  // 合并在途突发事件：seq 2 入途期间到达 seq 3，落定时报告最新序号 3 且只确认一次同元数据写入。
+  verifier.verify(
+    "pkg.json",
+    "pkg.json",
+    () => true,
+    (seq) => confirmed.push(seq),
+  );
+  verifier.verify(
+    "pkg.json",
+    "pkg.json",
+    () => true,
+    (seq) => confirmed.push(seq),
+  );
+  assert.equal(verifier.currentEventSeq, 3);
+  const settling = verifier.settle();
+  gate.resolve({ mtimeMs: startedAt + 100, ctimeMs: startedAt + 100, size: 100, isDir: false });
+  await settling;
+  assert.deepEqual(confirmed, [3]);
+
+  // stat 失败（瞬时删除/替换）保守确认。
+  verifier.verify(
+    "gone.ts",
+    "gone.ts",
+    () => true,
+    (seq) => confirmed.push(seq),
+  );
+  await verifier.settle();
+  assert.deepEqual(confirmed, [3, 4]);
+});
+
+test("SlotFileChangeTracker ignores LCode atomic temp files even when knownDirs is truncated", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-atomic-tmp-"));
+  const entry = join(root, "fixture.cjs");
+  const appFile = join(root, "app.ts");
+  await Promise.all([
+    writeFile(entry, watchedFixture),
+    writeFile(appFile, "export const v = 1;\n"),
+  ]);
+  let invalidations = 0;
+  const tracker = new SlotFileChangeTracker(
+    {
+      id: "ts",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".ts": "typescript" },
+      reuse: true,
+      watchMode: "didChangeWatchedFiles",
+    },
+    root,
+    root,
+    () => false,
+    () => {
+      invalidations++;
+    },
+  );
+  t.after(async () => {
+    tracker.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  await tracker.prepareForNewConnection(root, AbortSignal.timeout(5_000));
+  tracker["knownDirsTruncated"] = true;
+  if (tracker.startWatching(root)) {
+    const tmpFile = `${appFile}.tmp.${process.pid}.0123456789ab`;
+    await writeFile(tmpFile, "export const v = 2;\n");
+    await rename(tmpFile, appFile);
+    await delay(80);
+    await tracker.settleVerifications();
+    assert.equal(tracker["pendingDirChecks"].size, 0);
+    assert.equal(invalidations, 0);
+  }
 });

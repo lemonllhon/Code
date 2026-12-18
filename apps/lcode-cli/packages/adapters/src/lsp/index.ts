@@ -205,13 +205,15 @@ export function createLspManager(
             : undefined;
           deliverTo({
             ...(canonicalFilePath ? { canonicalFilePath } : {}),
-            verifySource: () =>
-              assertTargetFileUnchanged(
+            verifySource: async () => {
+              await slot.settleWatchVerifications(signal);
+              await assertTargetFileUnchanged(
                 pending,
                 buildBatchBaseReadRequest(request),
                 source,
                 signal,
-              ),
+              );
+            },
             isCurrent: () => !pending.invalidatedReason && valid() && !signal.aborted,
             canRetrySoft: () =>
               pending.invalidatedReason === "shell" && softRetry() && !signal.aborted,

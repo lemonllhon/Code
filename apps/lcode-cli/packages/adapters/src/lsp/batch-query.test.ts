@@ -10,6 +10,7 @@ import { resolveCursorPosition } from "./documents.js";
 import { createLspManager } from "./index.js";
 import { createLiveLsp } from "./live.js";
 import { ServerSlot } from "./server-slot.js";
+import { SlotInvalidationState } from "./slot-failure.js";
 
 const batchFixture = String.raw`
 const fs = require('node:fs');
@@ -824,7 +825,8 @@ for (const scenario of ["unchanged", "rewrite", "explicit"] as const) {
     await waitForFile(join(root, "entered"));
     const second = slot.query({ ...target, operation: "findReferences" });
     // 不靠固定延时猜测磁盘速度；首项仍由夹具阻塞，排队项必须已经取得失效前的正文。
-    assert.equal((await slot["queue"][0]?.queuedSource)?.text, source);
+    const captured = await slot["queue"][0]?.queuedSource;
+    assert.equal(captured?.ok ? captured.source.text : undefined, source);
     const settled = Promise.allSettled([first, second]);
     await rm(join(root, "gate"));
     if (scenario === "rewrite") await writeFile(filePath, "export const alpha = 2;\n");
@@ -1008,4 +1010,68 @@ test("explicit invalidation during soft retry disconnect rejects before a cold s
       "explicit invalidation during disconnect must not spawn a second cold server",
     );
   }
+});
+
+test("queued query preserves deterministic invalid_position error after soft invalidation", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "lcode-lsp-queued-pos-")));
+  const entry = join(root, "fixture.cjs");
+  const filePath = join(root, "sample.ts");
+  const slot = new ServerSlot(
+    {
+      id: "fake-ts",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".ts": "typescript" },
+    },
+    root,
+    root,
+    undefined,
+    () => {},
+    () => false,
+  );
+  t.after(async () => {
+    await slot.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await Promise.all([
+    writeFile(entry, gatedFixture),
+    writeFile(filePath, "export const alpha = 1;\n"),
+    writeFile(join(root, "gate"), "1"),
+  ]);
+  const first = slot.query({
+    workspaceRoot: root,
+    filePath,
+    operation: "goToDefinition",
+    position: { line: 0, character: 13 },
+  });
+  await waitForFile(join(root, "entered"));
+  const badPos = slot.query({
+    workspaceRoot: root,
+    filePath,
+    operation: "findReferences",
+    position: { line: 99, character: 0 },
+  });
+  const captured = await slot["queue"][0]?.queuedSource;
+  assert.equal(captured?.ok, false);
+  await rm(join(root, "gate"));
+  slot.invalidate("shell");
+  await writeFile(join(root, "release"), "1");
+  assert.equal((await first).status, "ok");
+  await assert.rejects(badPos, { code: "invalid_position" });
+});
+
+test("SlotInvalidationState adopts only pre-entry watch invalidations and rejects later or direct ones", () => {
+  const state = new SlotInvalidationState();
+  state.record("explicit", 10);
+  assert.equal(state.canAdoptPreEntryWatch(0, 10), true);
+  assert.equal(state.canAdoptPreEntryWatch(0, 9), false);
+  assert.equal(state.isResultStale(1, 1), false);
+
+  state.record("explicit", 11);
+  assert.equal(state.canAdoptPreEntryWatch(0, 10), false);
+  assert.equal(state.isResultStale(1, 1), true);
+
+  const direct = new SlotInvalidationState();
+  direct.record("explicit");
+  assert.equal(direct.canAdoptPreEntryWatch(0, 10), false);
 });
