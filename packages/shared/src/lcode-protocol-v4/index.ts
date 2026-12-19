@@ -12,6 +12,7 @@ export {
 export * from "../domains/session/workflow-run-resume.js";
 export * from "../domains/session/background-bash-output.js";
 export * from "./rows.js";
+export * from "./memory-recall.js";
 export * from "./toolDisplay.js";
 export * from "./present-deliverables-display.js";
 export * from "./create-workflow-display.js";

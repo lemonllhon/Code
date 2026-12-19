@@ -38,6 +38,7 @@ import { onModelStreaming } from "./product-projection-model-stream.js";
 import { turnIdOf, ms } from "./product-projection-rows.js";
 import { onModelSelected } from "./product-projection-model-config.js";
 import { onModelComplete, onModelPromptRequest } from "./product-projection-model-usage.js";
+import { onMemoryRecallMuteChanged } from "./product-projection-memory.js";
 import { onMicrocompact } from "./product-projection-microcompact.js";
 import {
   onToolCallScheduled,
@@ -256,6 +257,8 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
       return onQueueAutoDrainChanged(host, event);
     case SessionEventType.FollowupModeChanged:
       return onFollowupModeChanged(host, event);
+    case SessionEventType.MemoryRecallMuteChanged:
+      return onMemoryRecallMuteChanged(host, event);
     case SessionEventType.SessionModeChanged:
       return onSessionModeChanged(host, event);
     case SessionEventType.TurnComplete:

@@ -1,6 +1,4 @@
-// ConversationRow：行类型自包含。
-// 三条结构性规则：row 自包含（渲染任一行不需看别的行）；
-// 结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是 row 上的标签不是容器。
+// ConversationRow：行类型自包含（渲染任一行不需看别的行）；结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是标签不是容器。
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
 import {
@@ -8,6 +6,7 @@ import {
   promptRequestRecordSchema,
 } from "../domains/session/promptManagement.js";
 import { appliedDirectoryInstructionsSchema } from "../domains/extensions/instructionFileContract.js";
+import { memoryRecallItemsSchema } from "./memory-recall.js";
 import { executionOutputPreviewSchema } from "../domains/session/execution-output-preview.js";
 import { timestampSchema } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
@@ -74,14 +73,14 @@ export const turnHeaderRowSchema = z.object({
     "editRerun",
     "workflowLaunch",
   ]),
-  // 执行语义由 CLI 投影裁决；UI 不得根据输入文本或 duration 反推。
-  // optional 仅用于兼容旧 snapshot，新的 turnHeader 一律显式写入。
+  // 执行语义由 CLI 投影裁决（UI 不得反推）；optional 仅用于兼容旧 snapshot。
   executionKind: z.enum(["agent", "controlOnly"]).optional(),
   // 当前 query 的命令归因与历史轮次数；optional 兼容旧 transcript/snapshot。
   sourceCommandId: z.string().optional(),
   historyRoundCount: z.number().int().nonnegative().optional(),
   promptRequests: z.array(promptRequestRecordSchema).max(20).optional(),
   directoryInstructions: appliedDirectoryInstructionsSchema.optional(),
+  memoryRecall: memoryRecallItemsSchema.optional(),
   state: z.enum(["running", "completedSuccess", "completedInterrupted", "failed"]),
   startedAt: timestampSchema,
   endedAt: timestampSchema.optional(),

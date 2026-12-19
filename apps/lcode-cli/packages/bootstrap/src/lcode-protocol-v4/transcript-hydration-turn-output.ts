@@ -13,6 +13,7 @@ import type { MessagePart, MessageWithParts } from "@lcode/contracts";
 
 import { SessionEventType } from "@lcode/contracts";
 import { directoryInstructionSnapshotsSchema, promptRequestRecordSchema } from "@lcode/shared";
+import { memoryRecallItemsSchema } from "@lcode/shared/lcode-protocol-v4";
 
 import {
   type GoalVerificationFact,
@@ -168,20 +169,36 @@ export function collectTurnOutput(options: {
     const messageEnd = messageEndAtMs(message);
     const start = message.parts.find((part) => part.type === "step-start");
     const promptRequest = promptRequestRecordSchema.safeParse(start?.promptRequest);
-    const directoryRules = directoryInstructionSnapshotsSchema.safeParse(start?.directoryInstructionSnapshots);
-    if (promptRequest.success || directoryRules.success) {
+    const directoryRules = directoryInstructionSnapshotsSchema.safeParse(
+      start?.directoryInstructionSnapshots,
+    );
+    const memoryRecall = memoryRecallItemsSchema.safeParse(start?.memoryRecallItems);
+    if (
+      promptRequest.success ||
+      directoryRules.success ||
+      (memoryRecall.success && memoryRecall.data.length > 0)
+    ) {
       push(
         SessionEventType.ModelRequest,
         {
           messages: [],
-          ...(promptRequest.success ? {
-            providerId: promptRequest.data.providerId,
-            modelId: promptRequest.data.modelId,
-            promptInstruction: promptRequest.data.instruction,
-          } : {}),
-          ...(directoryRules.success ? {
-            directoryInstructions: directoryRules.data.map(({ content: _content, ...source }) => source),
-          } : {}),
+          ...(promptRequest.success
+            ? {
+                providerId: promptRequest.data.providerId,
+                modelId: promptRequest.data.modelId,
+                promptInstruction: promptRequest.data.instruction,
+              }
+            : {}),
+          ...(directoryRules.success
+            ? {
+                directoryInstructions: directoryRules.data.map(
+                  ({ content: _content, ...source }) => source,
+                ),
+              }
+            : {}),
+          ...(memoryRecall.success && memoryRecall.data.length > 0
+            ? { memoryRecallItems: memoryRecall.data }
+            : {}),
         },
         turnId,
         messageCreatedAtMs(message),

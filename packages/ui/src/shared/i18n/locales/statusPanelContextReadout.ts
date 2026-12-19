@@ -1,0 +1,68 @@
+export const statusPanelContextReadoutZhCN: Record<string, string> = {
+  "chat.statusPanel.context.sectionTitle": "生效上下文",
+  "chat.statusPanel.context.modelPrompt": "模型提示词",
+  "chat.statusPanel.context.modelPromptMatched": "已叠加 · {title}",
+  "chat.statusPanel.context.modelPromptUnbound": "当前模型未绑定",
+  "chat.statusPanel.context.modelPromptAutoApplyOff": "自动叠加已关闭",
+  "chat.statusPanel.context.modelPromptTooltip":
+    "点击打开当前项目的模型提示词设置（按模型严格隔离，不会跨模型串味）",
+  "chat.statusPanel.context.projectRules": "项目规则",
+  "chat.statusPanel.context.projectRulesEmpty": "暂未加载",
+  "chat.statusPanel.context.projectRulesMore": "+{count}",
+  "chat.statusPanel.context.projectRulesStatusLoaded": "已加载",
+  "chat.statusPanel.context.projectRulesStatusFacts": "项目概况",
+  "chat.statusPanel.context.projectRulesTruncated": "已截断",
+  "chat.statusPanel.context.projectRulesEmptyHint":
+    "首轮发送或访问子目录时会自动加载仓库内的 AGENTS.md 等规则文件。",
+  "chat.statusPanel.context.manageRules": "管理规则",
+  "chat.statusPanel.context.memoryRecall": "记忆召回",
+  "chat.statusPanel.context.memoryRecallCount": "{count} 条命中",
+  "chat.statusPanel.context.memoryRecallMutedSuffix": "· {count} 已屏蔽",
+  "chat.statusPanel.context.memoryRecallEmpty": "暂无命中",
+  "chat.statusPanel.context.memoryRecallEmptyHint":
+    "对话命中项目记忆后将显示在此处，支持按条屏蔽或恢复。",
+  "chat.statusPanel.context.memoryMute": "屏蔽",
+  "chat.statusPanel.context.memoryRestore": "恢复",
+  "chat.statusPanel.context.memoryMuteNextTurnHint": "屏蔽或恢复将在下一轮模型请求生效",
+  "chat.statusPanel.context.memoryMuteFailed": "更新记忆召回屏蔽状态失败",
+  "chat.statusPanel.context.manageMemory": "管理记忆",
+  "chat.statusPanel.context.memoryType.user": "偏好",
+  "chat.statusPanel.context.memoryType.feedback": "反馈",
+  "chat.statusPanel.context.memoryType.project": "项目",
+  "chat.statusPanel.context.memoryType.reference": "参考",
+};
+
+export const statusPanelContextReadoutEnUS: Record<string, string> = {
+  "chat.statusPanel.context.sectionTitle": "Active Context",
+  "chat.statusPanel.context.modelPrompt": "Model Prompt",
+  "chat.statusPanel.context.modelPromptMatched": "Active · {title}",
+  "chat.statusPanel.context.modelPromptUnbound": "Not bound",
+  "chat.statusPanel.context.modelPromptAutoApplyOff": "Auto-apply off",
+  "chat.statusPanel.context.modelPromptTooltip":
+    "Open Model Prompts settings for this project (strictly isolated per model)",
+  "chat.statusPanel.context.projectRules": "Project Rules",
+  "chat.statusPanel.context.projectRulesEmpty": "None loaded",
+  "chat.statusPanel.context.projectRulesMore": "+{count}",
+  "chat.statusPanel.context.projectRulesStatusLoaded": "Loaded",
+  "chat.statusPanel.context.projectRulesStatusFacts": "Facts",
+  "chat.statusPanel.context.projectRulesTruncated": "Truncated",
+  "chat.statusPanel.context.projectRulesEmptyHint":
+    "Repository rules such as AGENTS.md load automatically on the first turn or when visiting subdirectories.",
+  "chat.statusPanel.context.manageRules": "Manage Rules",
+  "chat.statusPanel.context.memoryRecall": "Memory Recall",
+  "chat.statusPanel.context.memoryRecallCount": "{count} active",
+  "chat.statusPanel.context.memoryRecallMutedSuffix": "· {count} muted",
+  "chat.statusPanel.context.memoryRecallEmpty": "None",
+  "chat.statusPanel.context.memoryRecallEmptyHint":
+    "Recalled project memories appear here and can be muted or restored per item.",
+  "chat.statusPanel.context.memoryMute": "Mute",
+  "chat.statusPanel.context.memoryRestore": "Restore",
+  "chat.statusPanel.context.memoryMuteNextTurnHint":
+    "Mute and restore take effect on the next model turn",
+  "chat.statusPanel.context.memoryMuteFailed": "Failed to update memory recall mute state",
+  "chat.statusPanel.context.manageMemory": "Manage Memory",
+  "chat.statusPanel.context.memoryType.user": "User",
+  "chat.statusPanel.context.memoryType.feedback": "Feedback",
+  "chat.statusPanel.context.memoryType.project": "Project",
+  "chat.statusPanel.context.memoryType.reference": "Ref",
+};

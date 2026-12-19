@@ -10,12 +10,14 @@ import {
 } from "@lcode/contracts";
 import {
   advanceCacheCoverage,
+  memoryRecallItemsSchema,
   mergeContextTrend,
   type ConversationDelta,
 } from "@lcode/shared/lcode-protocol-v4";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
 import { acceptsActiveModelEvent } from "./product-projection-model-recovery.js";
 import { clearApiRetryAndNonCompactActivity } from "./product-projection-activity.js";
+import { mergeMemoryRecallItems } from "./product-projection-memory.js";
 import { turnIdOf, findRow } from "./product-projection-rows.js";
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
@@ -38,10 +40,11 @@ export function onModelPromptRequest(
   host: ModelCompleteHost,
   event: SessionEvent,
 ): ConversationDelta[] {
-  const { promptInstruction, providerId, modelId, directoryInstructions } =
+  const { promptInstruction, providerId, modelId, directoryInstructions, memoryRecallItems } =
     event.payload as ModelRequestPayload;
   const rules = appliedDirectoryInstructionsSchema.safeParse(directoryInstructions);
-  if (promptInstruction === undefined && !rules.success) return [];
+  const recalled = memoryRecallItemsSchema.safeParse(memoryRecallItems);
+  if (promptInstruction === undefined && !rules.success && !recalled.success) return [];
   const id = host.turnHeaderRowIdByTurnId.get(turnIdOf(host, event));
   const row = id === undefined ? undefined : findRow(host, id);
   if (row?.kind !== "turnHeader") return [];
@@ -54,7 +57,11 @@ export function onModelPromptRequest(
     previous.instruction?.version === promptInstruction?.version;
   const updatePrompt = promptInstruction !== undefined && !samePrompt;
   const updateRules = rules.success && rules.data.length > 0;
-  if (!updatePrompt && !updateRules) return [];
+  const mergedMemoryRecall =
+    recalled.success && recalled.data.length > 0
+      ? mergeMemoryRecallItems(row.memoryRecall, recalled.data)
+      : undefined;
+  if (!updatePrompt && !updateRules && !mergedMemoryRecall) return [];
   const sources = updateRules ? [...(row.directoryInstructions ?? []), ...rules.data] : undefined;
   return [
     {
@@ -72,6 +79,7 @@ export function onModelPromptRequest(
         ...(sources
           ? { directoryInstructions: sources.slice(-DIRECTORY_INSTRUCTION_MAX_SOURCES) }
           : {}),
+        ...(mergedMemoryRecall ? { memoryRecall: mergedMemoryRecall } : {}),
       },
     },
   ];

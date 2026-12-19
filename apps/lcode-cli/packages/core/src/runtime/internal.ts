@@ -129,6 +129,10 @@ export interface AgentRuntimeInternal
   memoryIndexContent?: string;
   projectMemoryRecallIndex?: ProjectMemoryRecallIndex;
   memoryExtractionScheduler?: ProjectMemoryExtractionScheduler;
+  /** 会话级已屏蔽的记忆召回文件名集合（相对 memoryRoot 的归一化 POSIX 路径）。 */
+  mutedMemoryFilenames?: Set<string>;
+  mutedMemoryRecallLoaded?: boolean;
+  mutedMemoryRecallDirty?: boolean;
   contextSourcePort?: ContextSourcePort;
   skillPort?: SkillPort;
   mcpPort?: McpPort;

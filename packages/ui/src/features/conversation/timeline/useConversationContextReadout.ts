@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  AgentSummary,
+  GitRepositorySummary,
+  LCodeSessionRunningSubagent,
+  PromptLibrary,
+} from "@lcode/shared";
+import type {
+  CommandAck,
+  CommandType,
+  ConversationSnapshot,
+  ToolCallRow,
+} from "@lcode/shared/lcode-protocol-v4";
+import type { WorkflowTimelineDisplay } from "@/features/workflow/timeline/timeline-activity.js";
+import {
+  buildConversationStatusPanelModel,
+  type ConversationStatusPanelModel,
+} from "./conversationStatusPanelModel.js";
+import { useOptionalTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
+import {
+  PROMPT_RULES_TARGET,
+  useOpenPromptSettings,
+} from "@/features/settings/prompts-memory/hooks/useOpenPromptSettings.js";
+import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { toast } from "@/components/ui/toast.js";
+import {
+  buildConversationContextReadoutModel,
+  type ConversationContextReadoutModel,
+} from "./conversationContextReadoutModel.js";
+
+const EMPTY_PENDING_SET: ReadonlySet<string> = new Set();
+
+export interface ConversationContextReadoutController {
+  visible: boolean;
+  readOnly: boolean;
+  model: ConversationContextReadoutModel;
+  pendingMuteFilenames: ReadonlySet<string>;
+  onOpenModelPromptSettings?: (promptId?: string) => void;
+  onOpenProjectRulesSettings?: () => void;
+  onOpenMemorySettings?: () => void;
+  onToggleMuteMemory?: (filename: string, nextMuted: boolean) => Promise<void>;
+}
+
+export function useConversationContextReadout(params: {
+  sessionId: string | null;
+  snapshot: ConversationSnapshot | null | undefined;
+  draftModel?: { provider?: string; model?: string } | null;
+  promptLibrary: PromptLibrary | null | undefined;
+  promptProjectKey: string;
+  workspacePath: string;
+  readOnly: boolean;
+  selectionSideChat: boolean;
+  dispatchCommand: (
+    type: CommandType,
+    payload: Record<string, unknown>,
+    targetSessionId: string | null,
+  ) => Promise<CommandAck>;
+}): ConversationContextReadoutController {
+  const {
+    sessionId,
+    snapshot,
+    draftModel,
+    promptLibrary,
+    promptProjectKey,
+    workspacePath,
+    readOnly,
+    selectionSideChat,
+    dispatchCommand,
+  } = params;
+  const isOfficeMode = useIsOfficeMode();
+  const { intl } = useLCodeIntl();
+  const tabStoreApi = useOptionalTabStoreApi();
+  const openPromptSettings = useOpenPromptSettings();
+  const [pendingMuteFilenames, setPendingMuteFilenames] =
+    useState<ReadonlySet<string>>(EMPTY_PENDING_SET);
+
+  useEffect(() => {
+    setPendingMuteFilenames(EMPTY_PENDING_SET);
+  }, [sessionId]);
+
+  const currentModelSelection = useMemo(() => {
+    if (draftModel?.provider && draftModel?.model) {
+      return { providerId: draftModel.provider, modelId: draftModel.model };
+    }
+    const config = snapshot?.config;
+    if (config?.modelSelection?.providerId && config.modelSelection.modelId) {
+      return {
+        providerId: config.modelSelection.providerId,
+        modelId: config.modelSelection.modelId,
+      };
+    }
+    if (config?.provider && config?.model) {
+      return { providerId: config.provider, modelId: config.model };
+    }
+    return null;
+  }, [draftModel?.model, draftModel?.provider, snapshot?.config]);
+
+  const model = useMemo(
+    () =>
+      buildConversationContextReadoutModel({
+        rows: snapshot?.rows.window,
+        mutedMemoryFilenames: snapshot?.config.mutedMemoryFilenames,
+        promptLibrary,
+        promptProjectKey,
+        currentModelSelection,
+        workspacePath,
+      }),
+    [
+      currentModelSelection,
+      promptLibrary,
+      promptProjectKey,
+      snapshot?.config.mutedMemoryFilenames,
+      snapshot?.rows.window,
+      workspacePath,
+    ],
+  );
+
+  const canNavigateSettings = Boolean(tabStoreApi) && !readOnly && !selectionSideChat;
+
+  const handleOpenModelPromptSettings = useCallback(
+    (promptId?: string) => {
+      if (!canNavigateSettings || !promptProjectKey) return;
+      openPromptSettings(promptProjectKey, promptId, workspacePath);
+    },
+    [canNavigateSettings, openPromptSettings, promptProjectKey, workspacePath],
+  );
+
+  const handleOpenProjectRulesSettings = useCallback(() => {
+    if (!canNavigateSettings || !promptProjectKey) return;
+    openPromptSettings(promptProjectKey, PROMPT_RULES_TARGET, workspacePath);
+  }, [canNavigateSettings, openPromptSettings, promptProjectKey, workspacePath]);
+
+  const handleOpenMemorySettings = useCallback(() => {
+    if (!tabStoreApi || readOnly || selectionSideChat) return;
+    setPendingSettingsSection("memory");
+    tabStoreApi.getState().openSettingsTab();
+  }, [readOnly, selectionSideChat, tabStoreApi]);
+
+  const handleToggleMuteMemory = useCallback(
+    async (filename: string, nextMuted: boolean) => {
+      if (!sessionId || readOnly || selectionSideChat) return;
+      setPendingMuteFilenames((prev) => {
+        if (prev.has(filename)) return prev;
+        const next = new Set(prev);
+        next.add(filename);
+        return next;
+      });
+      try {
+        const ack = await dispatchCommand(
+          "setMutedMemoryRecall",
+          { filename, muted: nextMuted },
+          sessionId,
+        );
+        if (ack.status !== "accepted" && ack.status !== "noop" && ack.status !== "duplicate") {
+          toast(
+            ack.message || intl.formatMessage({ id: "chat.statusPanel.context.memoryMuteFailed" }),
+          );
+        }
+      } catch (error) {
+        toast(
+          error instanceof Error
+            ? error.message
+            : intl.formatMessage({ id: "chat.statusPanel.context.memoryMuteFailed" }),
+        );
+      } finally {
+        setPendingMuteFilenames((prev) => {
+          if (!prev.has(filename)) return prev;
+          const next = new Set(prev);
+          next.delete(filename);
+          return next.size > 0 ? next : EMPTY_PENDING_SET;
+        });
+      }
+    },
+    [dispatchCommand, intl, readOnly, selectionSideChat, sessionId],
+  );
+
+  const visible = !isOfficeMode && !selectionSideChat && (!readOnly || model.hasAnySignal);
+
+  return useMemo(
+    () => ({
+      visible,
+      readOnly,
+      model,
+      pendingMuteFilenames,
+      ...(canNavigateSettings && promptProjectKey
+        ? {
+            onOpenModelPromptSettings: handleOpenModelPromptSettings,
+            onOpenProjectRulesSettings: handleOpenProjectRulesSettings,
+          }
+        : {}),
+      ...(canNavigateSettings ? { onOpenMemorySettings: handleOpenMemorySettings } : {}),
+      ...(sessionId && !readOnly && !selectionSideChat
+        ? { onToggleMuteMemory: handleToggleMuteMemory }
+        : {}),
+    }),
+    [
+      canNavigateSettings,
+      handleOpenMemorySettings,
+      handleOpenModelPromptSettings,
+      handleOpenProjectRulesSettings,
+      handleToggleMuteMemory,
+      model,
+      pendingMuteFilenames,
+      promptProjectKey,
+      readOnly,
+      selectionSideChat,
+      sessionId,
+      visible,
+    ],
+  );
+}
+
+export function useConversationStatusPanelState(params: {
+  sessionId: string | null;
+  snapshot: ConversationSnapshot | null | undefined;
+  draftModel?: { provider?: string; model?: string } | null;
+  promptLibrary: PromptLibrary | null | undefined;
+  promptProjectKey: string;
+  workspacePath: string;
+  executionWorkspacePath: string;
+  readOnly: boolean;
+  selectionSideChat: boolean;
+  dispatchCommand: (
+    type: CommandType,
+    payload: Record<string, unknown>,
+    targetSessionId: string | null,
+  ) => Promise<CommandAck>;
+  effectiveGitSummary: GitRepositorySummary | null | undefined;
+  gitDirtyFileCount?: number;
+  gitWorktreeChangeSummary: { added: number; removed: number } | null | undefined;
+  sessionPlans: readonly ToolCallRow[];
+  roleAgents: readonly AgentSummary[];
+  autoRoleDelegation: boolean;
+  runningSubagents: readonly LCodeSessionRunningSubagent[];
+  workflowDisplay: WorkflowTimelineDisplay;
+}): {
+  isOfficeMode: boolean;
+  contextReadout: ConversationContextReadoutController;
+  statusPanelModel: ConversationStatusPanelModel;
+} {
+  const isOfficeMode = useIsOfficeMode();
+  const contextReadout = useConversationContextReadout({
+    sessionId: params.sessionId,
+    snapshot: params.snapshot,
+    draftModel: params.draftModel,
+    promptLibrary: params.promptLibrary,
+    promptProjectKey: params.promptProjectKey,
+    workspacePath: params.executionWorkspacePath,
+    readOnly: params.readOnly,
+    selectionSideChat: params.selectionSideChat,
+    dispatchCommand: params.dispatchCommand,
+  });
+  const statusPanelModel = useMemo(
+    () =>
+      buildConversationStatusPanelModel({
+        isOfficeMode,
+        workspacePath: params.workspacePath,
+        gitSummary: params.effectiveGitSummary,
+        gitDirtyFileCount: params.gitDirtyFileCount,
+        gitWorktreeChangeSummary: params.gitWorktreeChangeSummary,
+        goal: params.selectionSideChat ? null : (params.snapshot?.goal ?? null),
+        sessionPlans: params.sessionPlans,
+        roleAgents: params.roleAgents,
+        autoRoleDelegation: params.autoRoleDelegation,
+        showRolesSection: !params.readOnly && !params.selectionSideChat,
+        hasContextReadout: contextReadout.visible,
+        backgroundWorks: params.snapshot?.backgroundWorks ?? [],
+        runningSubagents: params.runningSubagents,
+        workflowRuns: params.snapshot?.workflowRuns?.runs ?? [],
+        workflowDisplay: params.workflowDisplay,
+      }),
+    [
+      contextReadout.visible,
+      isOfficeMode,
+      params.autoRoleDelegation,
+      params.effectiveGitSummary,
+      params.gitDirtyFileCount,
+      params.gitWorktreeChangeSummary,
+      params.readOnly,
+      params.roleAgents,
+      params.runningSubagents,
+      params.selectionSideChat,
+      params.sessionPlans,
+      params.snapshot?.backgroundWorks,
+      params.snapshot?.goal,
+      params.snapshot?.workflowRuns,
+      params.workflowDisplay,
+      params.workspacePath,
+    ],
+  );
+  return { isOfficeMode, contextReadout, statusPanelModel };
+}

@@ -56,6 +56,7 @@ interface MergeInput {
   goalVerificationEntries?: readonly HydratedGoalVerificationEntry[];
   memoryEvents: readonly SessionEvent[];
   messages: readonly MessageWithParts[];
+  mutedMemoryFilenames?: readonly string[];
   sessionId: string;
   target?: SessionGoal | null;
 }
@@ -87,6 +88,9 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
     contextWindow: input.contextWindow,
     fileChangeSummariesByMessageId: input.fileChangeSummariesByMessageId,
     goalVerificationEntries: durableGoalEntries,
+    ...(input.mutedMemoryFilenames?.length
+      ? { mutedMemoryFilenames: input.mutedMemoryFilenames }
+      : {}),
   });
   const durableEvents = input.target
     ? [
@@ -220,7 +224,8 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
       event.type === SessionEventType.SessionInputPromoted ||
       event.type === SessionEventType.TurnSteerReordered ||
       event.type === SessionEventType.QueueAutoDrainChanged ||
-      event.type === SessionEventType.FollowupModeChanged
+      event.type === SessionEventType.FollowupModeChanged ||
+      event.type === SessionEventType.MemoryRecallMuteChanged
     ) {
       recordDiagnostic(diagnostics, "cold_merge.settled_queue_event_suppressed", event);
       return;
@@ -282,7 +287,10 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
       }),
     ),
     usedDurableTranscript:
-      durableMessages.length > 0 || durableGoalEntries.length > 0 || hasPersistedTargetAuthority,
+      durableMessages.length > 0 ||
+      durableGoalEntries.length > 0 ||
+      Boolean(input.mutedMemoryFilenames?.length) ||
+      hasPersistedTargetAuthority,
   };
 }
 

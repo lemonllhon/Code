@@ -22,6 +22,7 @@ const CHILD_EXECUTION_COMMANDS: ReadonlySet<CommandEnvelope["type"]> = new Set([
   "switchModelConfig",
   "switchCollaborationMode",
   "setFollowupMode",
+  "setMutedMemoryRecall",
   "setAutoDrain",
   "editQueueItem",
   "reorderQueueItem",

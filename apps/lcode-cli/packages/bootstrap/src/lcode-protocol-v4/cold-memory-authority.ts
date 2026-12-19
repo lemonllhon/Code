@@ -70,6 +70,7 @@ export function queueStateEventIndexes(events: readonly SessionEvent[]): Set<num
   let latestReorder: number | null = null;
   let latestAutoDrain: number | null = null;
   let latestFollowupMode: number | null = null;
+  let latestMemoryRecallMute: number | null = null;
 
   events.forEach((event, index) => {
     if (event.type === SessionEventType.TurnSteerQueued) {
@@ -123,6 +124,7 @@ export function queueStateEventIndexes(events: readonly SessionEvent[]): Set<num
     if (event.type === SessionEventType.TurnSteerReordered) latestReorder = index;
     if (event.type === SessionEventType.QueueAutoDrainChanged) latestAutoDrain = index;
     if (event.type === SessionEventType.FollowupModeChanged) latestFollowupMode = index;
+    if (event.type === SessionEventType.MemoryRecallMuteChanged) latestMemoryRecallMute = index;
   });
 
   const keep = new Set<number>();
@@ -141,6 +143,7 @@ export function queueStateEventIndexes(events: readonly SessionEvent[]): Set<num
   if (latestReorder !== null && pendingIds.size > 0) keep.add(latestReorder);
   if (latestAutoDrain !== null) keep.add(latestAutoDrain);
   if (latestFollowupMode !== null) keep.add(latestFollowupMode);
+  if (latestMemoryRecallMute !== null) keep.add(latestMemoryRecallMute);
   return keep;
 }
 

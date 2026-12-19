@@ -177,6 +177,7 @@ export interface StepStartPart {
   type: "step-start";
   promptRequest?: import("@lcode/shared").PromptRequestRecord;
   directoryInstructionSnapshots?: import("@lcode/shared").DirectoryInstructionSnapshot[];
+  memoryRecallItems?: import("@lcode/shared/lcode-protocol-v4").MemoryRecallItem[];
   snapshot?: string;
 }
 

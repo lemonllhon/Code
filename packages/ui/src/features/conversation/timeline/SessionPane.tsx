@@ -34,7 +34,7 @@ import {
   type GitWorkingTreeSnapshot,
 } from "@/features/git/action-menu/autoGitWorkingTreeSnapshot.js";
 /* oxlint-disable max-lines -- SessionPane 是单 pane 竖切的命令编排收口（订阅/发送/停止/fork/edit/retry/queue/slash 全集），与旧 ChatView 同粒度；HEAD 已超限（693 行计数），拆散命令组会打散 dispatchCommand/snapshotRef 的闭包纪律。 */
-import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
+import { useConversationStatusPanelState } from "./useConversationContextReadout.js";
 import {
   useCallback,
   useEffect,
@@ -241,10 +241,7 @@ import {
   resolveConversationStatusPanelVariant,
   shouldUseConversationStatusPanelInlineLayout,
 } from "./conversationLayout.js";
-import {
-  buildConversationStatusPanelModel,
-  resolveSoleRunningWorkflowRunTarget,
-} from "./conversationStatusPanelModel.js";
+import { resolveSoleRunningWorkflowRunTarget } from "./conversationStatusPanelModel.js";
 import type { ConversationStatusPanelWorkflowRunTarget } from "./conversationStatusPanelModel.js";
 import {
   buildWorkflowRunByRunId,
@@ -5033,43 +5030,26 @@ export function SessionPane({
     setSelectionSideChatBlocked(sessionId, Boolean(blockingInteractionId));
     return () => setSelectionSideChatBlocked(sessionId, false);
   }, [blockingInteractionId, selectionSideChat, sessionId]);
-  const isOfficeMode = useIsOfficeMode();
-  const statusPanelModel = useMemo(
-    () =>
-      buildConversationStatusPanelModel({
-        isOfficeMode,
-        workspacePath,
-        gitSummary: effectiveGitSummary,
-        gitDirtyFileCount,
-        gitWorktreeChangeSummary,
-        goal: selectionSideChat ? null : (snapshot?.goal ?? null),
-        sessionPlans: state.sessionPlans,
-        roleAgents: roleTeam.agents,
-        autoRoleDelegation: roleTeam.autoRoleDelegation,
-        showRolesSection: !readOnly && !selectionSideChat,
-        backgroundWorks: snapshot?.backgroundWorks ?? [],
-        runningSubagents: subagents.running,
-        workflowRuns: snapshot?.workflowRuns?.runs ?? [],
-        workflowDisplay,
-      }),
-    [
-      isOfficeMode,
-      gitDirtyFileCount,
-      effectiveGitSummary,
-      gitWorktreeChangeSummary,
-      readOnly,
-      roleTeam.agents,
-      roleTeam.autoRoleDelegation,
-      snapshot?.backgroundWorks,
-      snapshot?.goal,
-      snapshot?.workflowRuns,
-      state.sessionPlans,
-      selectionSideChat,
-      subagents.running,
-      workflowDisplay,
-      workspacePath,
-    ],
-  );
+  const { isOfficeMode, contextReadout, statusPanelModel } = useConversationStatusPanelState({
+    sessionId,
+    snapshot,
+    draftModel: draftConfig,
+    promptLibrary,
+    promptProjectKey,
+    workspacePath,
+    executionWorkspacePath,
+    readOnly,
+    selectionSideChat,
+    dispatchCommand,
+    effectiveGitSummary,
+    gitDirtyFileCount,
+    gitWorktreeChangeSummary,
+    sessionPlans: state.sessionPlans,
+    roleAgents: roleTeam.agents,
+    autoRoleDelegation: roleTeam.autoRoleDelegation,
+    runningSubagents: subagents.running,
+    workflowDisplay,
+  });
   const runningBackgroundWorkCount =
     statusPanelModel.runningBashWorks.length +
     statusPanelModel.runningSubagentWorks.length +
@@ -5997,6 +5977,7 @@ export function SessionPane({
             rolesLoading={roleTeam.loading}
             rolesError={roleTeam.error}
             showRolesSection={!readOnly && !selectionSideChat}
+            contextReadout={contextReadout}
             modelSelectionView={modelCatalogView}
             onToggleAutoDelegation={roleTeam.onToggleAutoDelegation}
             onMentionRole={roleTeam.onMentionRole}

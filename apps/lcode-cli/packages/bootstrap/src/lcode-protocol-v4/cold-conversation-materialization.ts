@@ -6,16 +6,49 @@ import {
   type SessionGoal,
 } from "@lcode/contracts";
 
-import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
+import {
+  MUTED_MEMORY_RECALL_MAX_ITEMS,
+  MUTED_MEMORY_RECALL_SESSION_ENTRY_TYPE,
+  normalizeMutedMemoryFilename,
+  type ConversationSnapshot,
+} from "@lcode/shared/lcode-protocol-v4";
 
 import {
   goalVerificationEntriesFromSessionEntries,
   type HydratedGoalVerificationEntry,
 } from "./transcript-hydration.js";
 
+export function mutedMemoryFilenamesFromSessionEntries(
+  entries: readonly SessionEntryInfo[],
+): string[] {
+  let latest: SessionEntryInfo | undefined;
+  let latestUpdated = -Infinity;
+  for (const entry of entries) {
+    if (entry.type !== MUTED_MEMORY_RECALL_SESSION_ENTRY_TYPE) continue;
+    const updated = entry.time?.updated ?? entry.time?.created ?? 0;
+    if (!latest || updated >= latestUpdated) {
+      latest = entry;
+      latestUpdated = updated;
+    }
+  }
+  if (!latest?.data || typeof latest.data !== "object" || Array.isArray(latest.data)) return [];
+  const raw = (latest.data as Record<string, unknown>).filenames;
+  if (!Array.isArray(raw)) return [];
+  const set = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const normalized = normalizeMutedMemoryFilename(item);
+    if (!normalized) continue;
+    set.add(normalized);
+    if (set.size >= MUTED_MEMORY_RECALL_MAX_ITEMS) break;
+  }
+  return [...set].sort();
+}
+
 interface ConversationMaterializationSource {
   goalVerificationEntries: HydratedGoalVerificationEntry[];
   memoryEvents: SessionEvent[];
+  mutedMemoryFilenames?: string[];
   persistedMessages: MessageWithParts[];
   messages: MessageWithParts[];
   /** shared_context 正文仍是 provider-only；这里只下发脱敏的 handover metadata。 */
@@ -106,11 +139,13 @@ export async function loadPersistedConversationMaterialization(input: {
           }
         : { title: session.title.trim() }
       : undefined;
+  const mutedMemoryFilenames = mutedMemoryFilenamesFromSessionEntries(entries);
   return {
     goalVerificationEntries: goalVerificationEntriesFromSessionEntries(entries),
     memoryEvents: input.workspaceEventsFromEntries?.(entries, input.memoryEvents) ?? [
       ...input.memoryEvents,
     ],
+    ...(mutedMemoryFilenames.length > 0 ? { mutedMemoryFilenames } : {}),
     persistedMessages: allMessages,
     messages,
     ...(sharedContextImport ? { sharedContextImport } : {}),

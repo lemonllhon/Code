@@ -138,6 +138,7 @@ interface BuildConversationStatusPanelModelInput {
   roleAgents?: readonly AgentSummary[];
   autoRoleDelegation?: boolean;
   showRolesSection?: boolean;
+  hasContextReadout?: boolean;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly RunningSubagentSummary[];
   workflowRuns?: readonly WorkflowRunState[];
@@ -385,6 +386,7 @@ export function buildConversationStatusPanelModel(
       goal ||
       sessionPlans ||
       roles ||
+      input.hasContextReadout ||
       runningBashWorks.length > 0 ||
       runningSubagentWorks.length > 0 ||
       runningWorkflowRuns.length > 0,

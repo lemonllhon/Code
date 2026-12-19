@@ -85,6 +85,8 @@ export class ProjectMemoryRecallIndex {
   async recall(
     input: MemoryRecallInput & {
       query: string;
+      /** 会话级已屏蔽的相对文件名集合：不注入模型正文，但保留在 candidateResults 供 UI 展示与恢复。 */
+      mutedFilenames?: ReadonlySet<string>;
       /** Evaluation time in epoch milliseconds, injectable for deterministic expiration tests. */
       now?: number;
     },
@@ -134,11 +136,19 @@ export class ProjectMemoryRecallIndex {
         input.rankingExperiment.onUnavailable?.();
       }
     }
-    const formatted = formatMemoryRecallAttachment(ranked);
+    const mutedFilenames = input.mutedFilenames;
+    const candidateFormatted = formatMemoryRecallAttachment(ranked);
+    const activeRanked =
+      mutedFilenames && mutedFilenames.size > 0
+        ? ranked.filter((entry) => !mutedFilenames.has(entry.document.filename))
+        : ranked;
+    const formatted =
+      activeRanked === ranked ? candidateFormatted : formatMemoryRecallAttachment(activeRanked);
 
     return {
       ...(formatted.attachment ? { attachment: formatted.attachment } : {}),
       candidateCount: snapshot.candidateCount,
+      candidateResults: candidateFormatted.results,
       indexedCount: "indexedCount" in snapshot ? snapshot.indexedCount : snapshot.documents.size,
       matchCount: ranked.length,
       results: formatted.results,

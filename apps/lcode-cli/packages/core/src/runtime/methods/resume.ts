@@ -148,6 +148,9 @@ export async function resumeFromStore(
   this.messageHistory = new MessageHistoryImpl();
   this.contextBuilder = null;
   this.contextInitialized = false;
+  this.mutedMemoryFilenames = undefined;
+  this.mutedMemoryRecallLoaded = false;
+  this.mutedMemoryRecallDirty = false;
   this.lastEmittedLocalDate = undefined;
   // 预先单次筛选两种活跃消息视图，避免在 readFileState、messageHistory 与主流程中重复全表扫描。
   const timelineActiveMessages = activeSessionMessages(messages, {

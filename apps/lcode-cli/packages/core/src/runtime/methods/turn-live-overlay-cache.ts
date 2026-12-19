@@ -71,6 +71,27 @@ export function clearLiveTurnOverlays(runtime: AgentRuntimeInternal): void {
 }
 
 /**
+ * 按来源精准驱逐跨轮保活的 overlay（如屏蔽记忆后清除旧 memory_recall 附件），
+ * 同时保留其他无关来源（如 project_directory_rules）的 KV-Cache 锚点。
+ */
+export function evictLiveTurnOverlaySource(
+  runtime: AgentRuntimeInternal,
+  source: SystemReminderSource,
+): void {
+  const ledger = liveOverlayLedgers.get(runtime);
+  if (!ledger) return;
+  const remaining = ledger.anchored.filter(
+    ({ entry }) => !(isRuntimeAttachmentEntry(entry) && entry.metadata.source === source),
+  );
+  if (remaining.length === ledger.anchored.length) return;
+  if (remaining.length === 0) {
+    liveOverlayLedgers.delete(runtime);
+  } else {
+    liveOverlayLedgers.set(runtime, { ...ledger, anchored: remaining });
+  }
+}
+
+/**
  * 根因：Turn N 的 memory_recall / session_recall / project_directory_rules / read_budget_review
  * 仅存在于 turnRequestState.entries，Turn N+1 从 messageHistory 重建时被剥离，导致所有无状态前缀缓存
  * 供应商在 Turn N 起点发生消息位移与全量 KV-Cache 失效。

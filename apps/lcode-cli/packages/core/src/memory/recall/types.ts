@@ -74,6 +74,8 @@ export interface ProjectMemoryRecallHealth {
 export interface ProjectMemoryRecallOutcome {
   attachment?: string;
   candidateCount: number;
+  /** 屏蔽过滤前命中的顶层候选列表，供会话状态面板展示已屏蔽项并支持一键恢复。 */
+  candidateResults?: readonly MemoryRecallResult[];
   indexedCount: number;
   matchCount: number;
   results: readonly MemoryRecallResult[];

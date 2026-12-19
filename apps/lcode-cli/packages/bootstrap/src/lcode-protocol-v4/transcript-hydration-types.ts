@@ -51,6 +51,8 @@ export interface SynthesizeOptions {
    * transcript 没有该字段，必须显式注入合成 ModelComplete 才能保持 live/cold 等价。
    */
   fileChangeSummariesByMessageId?: ReadonlyMap<string, TurnFileChangeSummary>;
+  /** 会话级已屏蔽的记忆召回相对文件名集合（来自 session_entry 持久化事实）。 */
+  mutedMemoryFilenames?: readonly string[];
 }
 
 /** goal verify 事实的归一形态：timeline part（新契约）与 session_entry（legacy 主体）共用。 */

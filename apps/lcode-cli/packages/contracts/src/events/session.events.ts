@@ -116,6 +116,8 @@ export const SessionEventType = {
   QueueAutoDrainChanged: "queue_auto_drain_changed",
   // v4 输入控制：followup 路由模式（running 时 enqueue vs guide）。
   FollowupModeChanged: "followup_mode_changed",
+  // v4 上下文控制：会话级记忆召回单条屏蔽/恢复。
+  MemoryRecallMuteChanged: "memory_recall_mute_changed",
   TurnComplete: "turn_complete",
   TurnError: "turn_error",
   UserMessage: "user_message",
@@ -539,6 +541,10 @@ export interface FollowupModeChangedPayload {
   mode: "queue" | "guide";
 }
 
+export interface MemoryRecallMuteChangedPayload {
+  mutedFilenames: string[];
+}
+
 export interface TurnSteerDrainedPayload {
   pendingInputIds: string[];
   queryIds?: QueryId[];
@@ -680,6 +686,7 @@ export interface TargetCompletionVerificationPayload {
 export interface ModelRequestPayload {
   promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
   directoryInstructions?: import("@lcode/shared").AppliedDirectoryInstruction[];
+  memoryRecallItems?: import("@lcode/shared/lcode-protocol-v4").MemoryRecallItem[];
   messages: ModelMessage[];
   providerId: string;
   modelId: string;
@@ -1220,6 +1227,7 @@ export type SessionEventPayload =
   | TurnSteerReorderedPayload
   | QueueAutoDrainChangedPayload
   | FollowupModeChangedPayload
+  | MemoryRecallMuteChangedPayload
   | TurnSteerRejectedPayload
   | TurnSteerDiscardedPayload
   | SessionInputPromotedPayload

@@ -193,6 +193,9 @@ export function createV4HydrationHost(
         ? {
             goalVerificationEntries: tailMaterialized.goalVerificationEntries,
             memoryEvents: tailMaterialized.memoryEvents,
+            ...(tailMaterialized.mutedMemoryFilenames
+              ? { mutedMemoryFilenames: tailMaterialized.mutedMemoryFilenames }
+              : {}),
             persistedMessages: tailMaterialized.persistedMessages,
             messages: tailMaterialized.metadataMessages,
             ...(tailMaterialized.sharedContextImport
@@ -292,6 +295,9 @@ export function createV4HydrationHost(
         fileChangeSummariesByMessageId,
         memoryEvents: source.memoryEvents,
         messages: projectionMessages,
+        ...(source.mutedMemoryFilenames
+          ? { mutedMemoryFilenames: source.mutedMemoryFilenames }
+          : {}),
         sessionId,
         goalVerificationEntries: source.goalVerificationEntries,
         ...(Object.prototype.hasOwnProperty.call(source, "target")

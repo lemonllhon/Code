@@ -20,6 +20,7 @@ import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
 import { getContextSourceShellDisplayName } from "./session-shell-environment.js";
 import { usesAutomaticDirectoryInstructions } from "./turn-directory-instructions.js";
+import { ensureMutedMemoryRecallLoaded } from "./memory-recall-mute.js";
 
 export { buildContextHistoryEntries };
 
@@ -60,6 +61,7 @@ export async function ensureContextInitialized(
   this.startMcpStartup(traceContext);
   this.skillLoadOutcome = await this.discoverSkillsForContext(traceContext);
   this.memoryRoot = await this.loadProjectMemoryRoot(traceContext);
+  await ensureMutedMemoryRecallLoaded(this);
   await refreshProjectMemoryIndex(this);
   this.contextBuilder = this.createContextBuilderFromSnapshot(snapshot, this.memoryRoot, {
     memoryIndexContent: this.memoryIndexContent,

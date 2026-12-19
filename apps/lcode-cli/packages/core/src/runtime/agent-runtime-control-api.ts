@@ -192,6 +192,12 @@ export interface AgentRuntimeControlApi {
   completeExternalQueueDrain(): void;
   /** v4 setFollowupMode：翻转 followup 路由模式（queue/guide，会话级）。 */
   setFollowupMode(options: { mode: "queue" | "guide"; traceContext?: TraceContext }): Promise<void>;
+  /** v4 setMutedMemoryRecall：切换会话级记忆召回屏蔽集合（按相对文件名持久化）。 */
+  setMutedMemoryRecall(options: {
+    filename: string;
+    muted: boolean;
+    traceContext?: TraceContext;
+  }): Promise<{ changed: boolean; mutedFilenames: string[] }>;
   /** v4 switchModelConfig：模型选型变化后补发 ModelSelected（config/marker 投影）。 */
   emitModelSelected(options: {
     modelSelection: ModelSelection;

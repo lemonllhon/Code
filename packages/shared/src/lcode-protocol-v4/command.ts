@@ -37,6 +37,7 @@ import {
   selectionSideSessionPayloadSchema,
 } from "./fork.js";
 import { setExecutionFailoverTargetPayloadSchema } from "./execution-failover.js";
+import { setMutedMemoryRecallPayloadSchema } from "./memory-recall.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
 export type { ContextCapsuleRef } from "./shared-context-ref.js";
 
@@ -199,6 +200,8 @@ export const commandPayloadSchemas = {
     mode: z.enum(["build", "edit", "plan", "yolo"]),
   }),
   setFollowupMode: z.object({ mode: z.enum(["queue", "guide"]) }),
+  // 会话级单条记忆召回屏蔽/恢复（非 CAS，避免流式期间假 stale；以 filename 幂等收敛）。
+  setMutedMemoryRecall: setMutedMemoryRecallPayloadSchema,
   pauseGoal: z.object({}),
   resumeGoal: z.object({}),
   cancelBackgroundWork: z.object({ workId: z.string() }),

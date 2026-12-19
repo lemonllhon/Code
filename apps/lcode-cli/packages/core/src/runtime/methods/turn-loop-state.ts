@@ -135,6 +135,9 @@ export interface RegularTurnLoopState {
   imageGeneration?: { prompt: string; model: Model };
   /** 当前真实用户 query 的 Project Memory recall 最多尝试一次。 */
   memoryRecallAttempted: boolean;
+  /** 本轮命中的脱敏记忆召回元信息（仅用于 V4 状态面板投影与冷恢复）。 */
+  memoryRecallItems?: import("@lcode/shared/lcode-protocol-v4").MemoryRecallItem[];
+  memoryRecallItemsPublished?: boolean;
   /** 本轮是否已注入 turn-local 角色协作清单 overlay，保证轮内多步工具循环前缀稳定。 */
   roleTeamRosterInjected?: boolean;
   /** Frozen actual attachment refs, never memory text or query. */

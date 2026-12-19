@@ -93,19 +93,23 @@ export async function persistTurnModelRequestEvent(
     recordedMessages: RunModelTextRequestOptions["messages"];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
     directoryInstructions?: import("@lcode/shared").AppliedDirectoryInstruction[];
+    memoryRecallItems?: import("@lcode/shared/lcode-protocol-v4").MemoryRecallItem[];
     toolCount: number;
   },
 ): Promise<void> {
   const modelRequestEvent = runtime.createEvent(
     SessionEventType.ModelRequest,
     {
-      // 自动续写与 memory recall 都只属于 live request，持久化只接受 recorded projection。
+      // 自动续写与 memory recall 正文都只属于 live request，持久化只接受脱敏后的元信息投影。
       messages: input.recordedMessages,
       ...(input.promptInstruction !== undefined
         ? { promptInstruction: input.promptInstruction }
         : {}),
       ...(input.directoryInstructions?.length
         ? { directoryInstructions: input.directoryInstructions }
+        : {}),
+      ...(input.memoryRecallItems?.length
+        ? { memoryRecallItems: input.memoryRecallItems }
         : {}),
       providerId: String(input.model.providerId),
       modelId: String(input.model.modelId),
@@ -185,6 +189,10 @@ async function runModelBackedTurnStepImpl(
     modelTraceContext,
     model,
   );
+  const stepMemoryRecallItems =
+    !state.memoryRecallItemsPublished && state.memoryRecallItems?.length
+      ? state.memoryRecallItems
+      : undefined;
   await this.persistPart(
     {
       id: createPartId(),
@@ -194,6 +202,7 @@ async function runModelBackedTurnStepImpl(
       ...(options.directoryRules?.snapshots.length
         ? { directoryInstructionSnapshots: options.directoryRules.snapshots }
         : {}),
+      ...(stepMemoryRecallItems ? { memoryRecallItems: stepMemoryRecallItems } : {}),
       ...(options.promptInstruction !== undefined
         ? {
             promptRequest: {
@@ -214,8 +223,12 @@ async function runModelBackedTurnStepImpl(
     recordedMessages: options.recordedMessages,
     promptInstruction: options.promptInstruction,
     directoryInstructions: options.directoryRules?.sources,
+    ...(stepMemoryRecallItems ? { memoryRecallItems: stepMemoryRecallItems } : {}),
     toolCount: options.tools.length,
   });
+  if (stepMemoryRecallItems) {
+    state.memoryRecallItemsPublished = true;
+  }
   finishPersistence();
   const streamingToolCoordinator = createStreamingToolCoordinator(this, state, {
     assistantMessageId,

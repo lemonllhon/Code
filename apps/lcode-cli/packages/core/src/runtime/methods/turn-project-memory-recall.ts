@@ -1,3 +1,4 @@
+import type { MemoryRecallItem } from "@lcode/shared/lcode-protocol-v4";
 import { traceContextToLogContext } from "../deps.js";
 import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
 import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
@@ -12,10 +13,16 @@ import {
   isTurnContinuationRecoveryActive,
 } from "./turn-output-token-continuation.js";
 import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
+import {
+  ensureMutedMemoryRecallLoaded,
+  flushPendingMutedMemoryRecallIfPersisted,
+  toMemoryRecallItems,
+} from "./memory-recall-mute.js";
 
 export interface PreparedProjectMemoryRecall {
   attachment?: string;
   injection?: RegularTurnLoopState["memoryEffectInjection"];
+  recalledItems?: MemoryRecallItem[];
   scope?: RegularTurnLoopState["memoryEffectScope"];
 }
 
@@ -39,8 +46,12 @@ export async function prepareProjectMemoryRecallForTurn(
   const startedAt = Date.now();
   runtime.projectMemoryRecallIndex ??= new ProjectMemoryRecallIndex();
   try {
+    await ensureMutedMemoryRecallLoaded(runtime);
+    await flushPendingMutedMemoryRecallIfPersisted(runtime);
+    const mutedFilenames = runtime.mutedMemoryFilenames;
     const outcome = await runtime.projectMemoryRecallIndex.recall({
       fileSystem: runtime.fileSystemPort,
+      ...(mutedFilenames && mutedFilenames.size > 0 ? { mutedFilenames } : {}),
       query,
       rootDir: runtime.memoryRoot,
       signal: state.turnAbortSignal,
@@ -62,6 +73,14 @@ export async function prepareProjectMemoryRecallForTurn(
         : {}),
     });
     const prepared: PreparedProjectMemoryRecall = {};
+    // 合并未屏蔽前的顶层候选与实际注入项：确保已屏蔽记忆仍可在面板恢复，同时新补位注入的记忆也完整可见。
+    const recalledItems = toMemoryRecallItems([
+      ...(outcome.candidateResults ?? []),
+      ...outcome.results,
+    ]);
+    if (recalledItems.length > 0) {
+      prepared.recalledItems = recalledItems;
+    }
     if (outcome.attachment) {
       prepared.attachment = outcome.attachment;
       if (runtime.config?.memory?.observationEnabled === true) {
@@ -114,6 +133,9 @@ export function commitPreparedProjectMemoryRecall(
   state: RegularTurnLoopState,
   prepared: PreparedProjectMemoryRecall,
 ): void {
+  if (prepared.recalledItems && prepared.recalledItems.length > 0) {
+    state.memoryRecallItems = prepared.recalledItems;
+  }
   if (!prepared.attachment) return;
   // 跨轮实时 overlay 已原位保活同一记忆召回正文时跳过重复追加，避免污染尾部与浪费 Token；正文变更时仍追加最新结果。
   if (!hasLatestOverlayContent(state.turnRequestState.entries, "memory_recall", prepared.attachment)) {

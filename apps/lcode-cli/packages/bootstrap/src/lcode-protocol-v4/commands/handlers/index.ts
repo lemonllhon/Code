@@ -12,6 +12,7 @@ import { sessionMgmtHandlers } from "./session-mgmt.js";
 import { selectionSideSessionHandlers } from "./selection-side-session.js";
 import { assistantFeedbackHandlers } from "./assistant-feedback.js";
 import { executionFailoverHandlers } from "./execution-failover.js";
+import { memoryRecallHandlers } from "./memory-recall.js";
 import { worktreeRepairHandlers } from "./worktree-repair.js";
 import { sidebarForkHandlers } from "./sidebar-fork.js";
 
@@ -29,4 +30,5 @@ export const NATIVE_HANDLERS = {
   ...fileRewindHandlers,
   ...assistantFeedbackHandlers,
   ...executionFailoverHandlers,
+  ...memoryRecallHandlers,
 } as const;

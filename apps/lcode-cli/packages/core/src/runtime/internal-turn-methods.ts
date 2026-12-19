@@ -254,6 +254,11 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     traceContext?: TraceContext;
   }): Promise<void>;
   hasRunningBackgroundTasks(): boolean;
+  setMutedMemoryRecall(options: {
+    filename: string;
+    muted: boolean;
+    traceContext?: TraceContext;
+  }): Promise<{ changed: boolean; mutedFilenames: string[] }>;
   getSessionId(): SessionId;
   listWorkspaceCheckpoints(options?: { limit?: number }): Promise<WorkspaceCheckpointSummary[]>;
   forkWorkspaceFromCheckpoint(options?: {

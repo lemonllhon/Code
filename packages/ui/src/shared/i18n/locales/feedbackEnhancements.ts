@@ -7,6 +7,10 @@ import { extensionHardeningEnUS, extensionHardeningZhCN } from "./extensionHarde
 import { extensionRoiHealthEnUS, extensionRoiHealthZhCN } from "./extensionRoiHealth.js";
 import { memoryBreakdownEnUS, memoryBreakdownZhCN } from "./memoryBreakdown.js";
 import { memoryGovernanceEnUS, memoryGovernanceZhCN } from "./memoryGovernance.js";
+import {
+  statusPanelContextReadoutEnUS,
+  statusPanelContextReadoutZhCN,
+} from "./statusPanelContextReadout.js";
 import { webSearchFallbackEnUS, webSearchFallbackZhCN } from "./webSearchFallback.js";
 
 export const feedbackEnhancementsZhCN: Record<string, string> = {
@@ -20,6 +24,7 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
   ...memoryBreakdownZhCN,
   ...extensionRoiHealthZhCN,
   ...memoryGovernanceZhCN,
+  ...statusPanelContextReadoutZhCN,
   "feedback.submit.openGitHubIssues": "去 GitHub Issues",
   "feedback.tickets.column.actions": "操作",
   "feedback.tickets.openExternal": "在 GitHub 查看",
@@ -39,6 +44,7 @@ export const feedbackEnhancementsEnUS: Record<string, string> = {
   ...memoryBreakdownEnUS,
   ...extensionRoiHealthEnUS,
   ...memoryGovernanceEnUS,
+  ...statusPanelContextReadoutEnUS,
   "feedback.submit.openGitHubIssues": "GitHub Issues",
   "feedback.tickets.column.actions": "Actions",
   "feedback.tickets.openExternal": "Open on GitHub",

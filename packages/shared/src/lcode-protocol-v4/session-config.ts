@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
+import { mutedMemoryFilenamesSchema } from "./memory-recall.js";
 
 // ── config──
 export const executionShellStateSchema = z
@@ -65,6 +66,8 @@ export const sessionConfigStateSchema = z.object({
       planEnabled: z.boolean(),
     })
     .optional(),
+  /** 本会话用户手动屏蔽的记忆召回文件名集合（相对 memoryRoot，排斥后续轮次注入，可随时恢复）。 */
+  mutedMemoryFilenames: mutedMemoryFilenamesSchema.optional(),
 });
 export type SessionConfigState = z.infer<typeof sessionConfigStateSchema>;
 

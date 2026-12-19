@@ -80,6 +80,11 @@ export function synthesizeEventsFromMessages(
     mode: "default",
     contextWindow,
   });
+  if (options.mutedMemoryFilenames && options.mutedMemoryFilenames.length > 0) {
+    push(SessionEventType.MemoryRecallMuteChanged, {
+      mutedFilenames: [...options.mutedMemoryFilenames],
+    });
+  }
 
   let turnNumber = 0;
   let index = 0;

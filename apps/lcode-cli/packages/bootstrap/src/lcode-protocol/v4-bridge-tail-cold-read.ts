@@ -27,11 +27,13 @@ import {
   goalVerificationEntriesFromSessionEntries,
   type HydratedGoalVerificationEntry,
 } from "../lcode-protocol-v4/transcript-hydration.js";
+import { mutedMemoryFilenamesFromSessionEntries } from "../lcode-protocol-v4/cold-conversation-materialization.js";
 
 export interface TailColdMaterializationResult {
   readonly isTailWindow: boolean;
   readonly goalVerificationEntries: HydratedGoalVerificationEntry[];
   readonly memoryEvents: SessionEvent[];
+  readonly mutedMemoryFilenames?: string[];
   /** 全活跃分支消息视图（旧段仅含 message.info + compaction parts，尾窗含完整 parts）。 */
   readonly metadataMessages: MessageWithParts[];
   /** 首帧投影用消息（尾窗模式下仅末尾对齐分块，非尾窗模式下为全部活跃消息）。 */
@@ -144,6 +146,7 @@ export async function tryLoadTailWindowColdMaterialization(input: {
 
   const sharedContextImport = buildSharedContextImport(activeInfos, entries, input.session);
   const goalVerificationEntries = goalVerificationEntriesFromSessionEntries(entries);
+  const mutedMemoryFilenames = mutedMemoryFilenamesFromSessionEntries(entries);
   const memoryEvents = input.workspaceEventsFromEntries?.(entries, input.memoryEvents) ?? [
     ...input.memoryEvents,
   ];
@@ -163,6 +166,7 @@ export async function tryLoadTailWindowColdMaterialization(input: {
       isTailWindow: false,
       goalVerificationEntries,
       memoryEvents,
+      ...(mutedMemoryFilenames.length > 0 ? { mutedMemoryFilenames } : {}),
       metadataMessages: activeMessages,
       projectionMessages: activeMessages,
       persistedMessages,
@@ -196,6 +200,7 @@ export async function tryLoadTailWindowColdMaterialization(input: {
     isTailWindow: true,
     goalVerificationEntries,
     memoryEvents,
+    ...(mutedMemoryFilenames.length > 0 ? { mutedMemoryFilenames } : {}),
     metadataMessages: [...olderMetadataMessages, ...tailMessages],
     projectionMessages: tailMessages,
     persistedMessages: tailMessages,

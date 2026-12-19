@@ -1,0 +1,102 @@
+# 会话状态面板上下文叠层透出与记忆屏蔽交互规格
+
+日期：2026-12-19。
+
+## 1. 背景与目标
+
+对照状态面板交互方案（`status-panel-concepts.html`），当前右上角会话状态面板（`ConversationStatusPanel`）仅展示 Git 工具、目标、会话计划、角色团队、工作流、智能体与终端，未直接透出会话底层正在叠加生效的三层上下文事实：
+
+1. **模型提示词（Model Prompt）**：当前选中模型在当前项目下是否命中专属模型提示词（按 `(项目 + 模型)` 严格隔离，切换模型时即时反映），点击可直达「设置 → 提示词与规则 → 模型提示词」对应项目/条目。
+2. **项目规则（Project Rules）**：本会话已加载生效的规则文件清单（如 `AGENTS.md`、`CLAUDE.md`、子目录规则与项目事实摘要），点击可展开明细列表查看每条规则来源与状态，并可一键跳转到「设置 → 提示词与规则 → 项目规则」管理。
+3. **记忆召回（Memory Recall）**：本会话最新命中的项目记忆条目与有效条数，点击可展开召回明细并对**单条记忆执行会话级「屏蔽 / 恢复」**（即时同步到桌面实时流与手机 Web 远控，且在后续轮次真实排除被屏蔽记忆的模型注入正文），并可一键跳转到「设置 → 项目记忆」。
+
+---
+
+## 2. 唯一状态所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+  participant User as 用户（Desktop / 手机 Web）
+  participant UI as ConversationStatusPanel / ContextReadout
+  participant V4 as V4 Command & ProductProjection
+  participant Core as AgentRuntime (唯一执行与屏蔽所有者)
+  participant Store as SessionStore (SQLite step-start / session_entry)
+
+  Note over Core,Store: 1. 模型回合执行：记忆召回 + 项目规则 + 模型提示词同源落盘与投影
+  Core->>Core: prepareProjectMemoryRecallForTurn() 召回候选，排除 mutedMemoryFilenames 后生成注入正文
+  Core->>Store: 持久化 step-start(promptRequest, directoryInstructionSnapshots, memoryRecallItems)
+  Core->>V4: 追加 ModelRequest 事件(promptInstruction, directoryInstructions, memoryRecallItems)
+  V4->>V4: onModelPromptRequest 归并更新 turnHeader(promptRequests, directoryInstructions, memoryRecall)
+  V4-->>UI: desktop-continuous 增量帧 / web-remote-replayable 冷水合快照（同源等价）
+
+  Note over User,Store: 2. 交互：单条记忆屏蔽 / 恢复
+  User->>UI: 点击某条记忆的「屏蔽 / 恢复」
+  UI->>V4: 发送 V4 命令 setMutedMemoryRecall({ filename, muted })
+  V4->>Core: runtime.setMutedMemoryRecall({ filename, muted })
+  Core->>Store: 原子写入 session_entry(type="v4/muted_memory_recall")
+  Core->>V4: 追加 MemoryRecallMuteChanged({ mutedFilenames }) 事件
+  V4->>V4: onMemoryRecallMuteChanged 更新 snapshot.config.mutedMemoryFilenames
+  V4-->>UI: state.updated 实时广播（Desktop 与手机 Web 同步翻转状态；下一轮生效）
+```
+
+### 唯一状态所有者与交付语义表
+
+| 状态事实                                       | 唯一所有者                                                                                                                                     | 实时（`desktop-continuous`）与冷恢复（`web-remote-replayable`）一致性                                                                                                                                                                                                         |
+| :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 当前模型专属提示词绑定                         | `PromptLibrary`（按 `(promptProjectKey, currentModelSelection)` 解析）+ `turnHeader.promptRequests`（已发送记录）                              | 前端按当前选中模型实时解析绑定状态，同时结合最新 `turnHeader.promptRequests` 区分已应用状态；切换模型严格隔离，绝不串味。                                                                                                                                                     |
+| 本会话已加载的项目/目录规则                    | `AgentRuntime` 写入 `step-start.directoryInstructionSnapshots` 与 `ModelRequest.directoryInstructions` → V4 `turnHeader.directoryInstructions` | 复用既有 V4 热流与 `transcript-hydration-turn-output.ts` 冷水合，前端零重复扫描磁盘。                                                                                                                                                                                         |
+| 本会话召回命中的记忆条目                       | `AgentRuntime` 写入 `step-start.memoryRecallItems` 与 `ModelRequest.memoryRecallItems` → V4 `turnHeader.memoryRecall`                          | 仅下发脱敏有界元数据（`filename`、`title`、`description`、`type`，最多 16 条），绝不下发原始记忆正文或绝对磁盘路径；冷热投影严格等价。                                                                                                                                        |
+| 会话级已屏蔽记忆集合（`mutedMemoryFilenames`） | `AgentRuntime`（内存 `Set<string>` + `session_entry` `type="v4/muted_memory_recall"` 持久化）→ V4 `snapshot.config.mutedMemoryFilenames`       | 唯一写入路径为 V4 命令 `setMutedMemoryRecall`；经 `MemoryRecallMuteChanged` 事件实时推送 `state.updated`；在途重连走 `cold-memory-authority.ts`，重启冷恢复走 `cold-conversation-materialization.ts` 读取 `session_entry` 合成等价事件，runtime resume 时同步恢复内存 `Set`。 |
+
+---
+
+## 3. 协议、运行时与 UI 规则
+
+### 3.1 V4 协议（100% Additive，向后兼容旧快照与旧客户端）
+
+- **新增共享契约** `packages/shared/src/lcode-protocol-v4/memory-recall.ts`：
+  - `memoryRecallItemSchema`：`{ filename: string(1..512), title: string(1..256), description?: string(0..512), type?: "user" | "feedback" | "project" | "reference" }`；上限 `MEMORY_RECALL_PROJECTION_MAX_ITEMS = 16`。
+  - `mutedMemoryFilenamesSchema`：`z.array(z.string().trim().min(1).max(512)).max(64)`。
+- **Row / Snapshot / Command 扩展**：
+  - `TurnHeaderRow`（`rows.ts`）：新增可选 `memoryRecall: z.array(memoryRecallItemSchema).max(16).optional()`。
+  - `SessionConfigState`（`session-config.ts`）：新增可选 `mutedMemoryFilenames: mutedMemoryFilenamesSchema.optional()`。
+  - `commandPayloadSchemas`（`command.ts`）：新增非 CAS 会话命令 `setMutedMemoryRecall: z.object({ filename: z.string().trim().min(1).max(512), muted: z.boolean() })`（非 CAS，避免流式高频投影期间点击屏蔽/恢复遭遇假 `stale`）。
+- **Core 事件与持久化契约**：
+  - `SessionEventType.MemoryRecallMuteChanged`：`{ mutedFilenames: string[] }`。
+  - `ModelRequestPayload` 新增可选 `memoryRecallItems?: MemoryRecallItem[]`。
+  - `StepStartPart` 新增可选 `memoryRecallItems?: MemoryRecallItem[]`。
+
+### 3.2 Core 运行时规则
+
+- **记忆召回过滤与完整候选透出**（`turn-project-memory-recall.ts`、`project-memory-recall.ts`）：
+  - `prepareProjectMemoryRecallForTurn` 对命中的候选文档：
+    1. 始终产出脱敏后的 `recalledItems`（保留完整命中清单，使已屏蔽记忆仍可在面板中以删除线呈现并随时「恢复」）；
+    2. 生成注入模型的 `attachment` 时，过滤掉所有位于 `runtime.mutedMemoryFilenames` 的条目（若全部被屏蔽，则 `attachment` 为 `undefined`，不向模型注入任何被屏蔽内容；若仍有未屏蔽条目，则按未屏蔽子集格式化 `formatMemoryRecallAttachment` 注入）。
+  - 每次 `turn-model-step.ts` 持久化 `step-start` 与 `ModelRequest` 时，若本轮有 `state.memoryRecallItems`（仅在 `modelStepCount === 0` 或尚未发布时携带），随 `promptRequest` 和 `directoryInstructions` 一并持久化与发事件。
+- **会话级屏蔽状态持久化与恢复**（`runtime/methods/memory-recall-mute.ts`、`steering.ts`）：
+  - `runtime.setMutedMemoryRecall({ filename, muted, traceContext })`：
+    1. 校验并归一化 `filename`（拒绝空串、绝对路径、`..` 越界段，上限 64 条）；
+    2. 更新 `runtime.mutedMemoryFilenames`（有序去重数组）；若状态未变化，幂等返回（不发多余事件）；
+    3. 若存在 `sessionStore.saveSessionEntry`，持久化固定 ID `v4/muted_memory_recall` 的 `session_entry`（`touchSession: false`）；
+    4. 追加 `SessionEventType.MemoryRecallMuteChanged` 事件，驱动 V4 投影立即下发 `state.updated`。
+  - `ensureContextInitialized` / resume 初始化时自动从 `sessionStore.sessionEntries({ sessionID, type: "v4/muted_memory_recall" })` 恢复 `runtime.mutedMemoryFilenames`。
+
+### 3.3 状态面板 UI 与响应式交互规则（Desktop & 320px–390px 手机 Web）
+
+- 新增纯模型 `packages/ui/src/features/conversation/timeline/conversationContextReadoutModel.ts` 与组件 `packages/ui/src/features/conversation/timeline/ConversationContextReadoutSection.tsx`：
+  - **严格遵守 `DESIGN.md`**：全部使用 `text-ui-*` 字体刻度与语义色令牌（`text-foreground`、`text-foreground-subtle`、`text-foreground-subtlest`、`text-success`、`bg-surface`、`border-border`、`hover:bg-hover`），兼容全部 8 套明暗主题；所有用户可见文案走 i18n（中/英文）。
+  - **三行紧凑叠层读数**（位于 `ConversationStatusPanel` 展开区，有活跃工作流/子智能体时排在运行区之后不抢首屏进度高度）：
+    1. **模型提示词**：显示当前模型是否命中专属提示词（命中：`已叠加 · {title}` 高亮；未命中：`当前模型未绑定`）；点击直达设置页对应项目的「模型提示词」标签页。
+    2. **项目规则**：右侧紧凑摘要展示已加载规则文件名（如 `AGENTS.md · DESIGN.md` 或计数），点击展开规则明细列表（路径 + 状态标签 + 底部「管理规则」按钮跳转设置页「项目规则」标签页）。
+    3. **记忆召回**：右侧显示有效命中条数（如 `3 条命中`，有屏蔽时补充 `· N 已屏蔽`），点击展开记忆清单，每条展示标题、可选类型标签，已屏蔽项呈降不透明 + 删除线；非只读态每条提供「屏蔽 / 恢复」按钮（调用 `setMutedMemoryRecall`，请求中防重入禁用，失败弹 Toast）；底部提供「管理记忆」按钮跳转设置页「项目记忆」。
+  - **只读与窄屏保护**：只读态（分享/历史只读）正常展示三项读数与展开明细，隐藏写操作（「屏蔽/恢复」与设置跳转）；所有行带 `min-w-0` + `truncate` 与独立列表滚动限高（`max-h-44 overflow-y-auto`），在 `320px–390px` 手机视口不溢出、不破坏关闭/最小化控件。
+
+---
+
+## 4. 验收场景
+
+- **R01（Core 记忆召回过滤与元数据投影）**：命中 3 条记忆且屏蔽其中 1 条后，`prepareProjectMemoryRecallForTurn` 注入模型的 `attachment` 不含被屏蔽记忆正文，同时 `recalledItems` 仍保留全部 3 条脱敏元数据（不含绝对路径和正文）；全部屏蔽时 `attachment` 为 `undefined`。
+- **R02（V4 实时与冷恢复等价性）**：`ModelRequest(memoryRecallItems)` 与 `MemoryRecallMuteChanged(mutedFilenames)` 在 `desktop-continuous` 实时投影中正确写入 `turnHeader.memoryRecall` 与 `snapshot.config.mutedMemoryFilenames`；经 `transcript-hydration` + `cold-conversation-materialization` 从 `step-start` 与 `session_entry("v4/muted_memory_recall")` 冷重建后得到与实时流完全一致的快照；无关事件不破坏引用稳定性。
+- **R03（命令边界与幂等性）**：`setMutedMemoryRecall` 拒绝空串与路径穿越（`../secret.md`），重复设置同值幂等不重复发事件，且对 `desktop` / `mobile` 共用同一权威命令面。
+- **R04（UI 派生模型与三项完整交互）**：`buildConversationContextReadoutModel` 严格按当前模型隔离提示词（切至未绑定模型即时变为未绑定）、去重归并规则文件、交叉计算有效/已屏蔽记忆条数；`ConversationContextReadoutSection` 在中英文下正确渲染三项、支持展开规则/记忆与触发屏蔽/恢复及设置跳转回调。
+- **R05（门禁与无回归）**：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、V4 协议与状态面板存量测试全绿。

@@ -23,6 +23,7 @@ import {
   EllipsisIcon,
   FileDiffIcon,
   GoalIcon,
+  LayersIcon,
   ListChecksIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -77,6 +78,8 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { ConversationRoleTeamSection } from "./ConversationRoleTeamSection.js";
+import { ConversationContextReadoutSection } from "./ConversationContextReadoutSection.js";
+import type { ConversationContextReadoutController } from "./useConversationContextReadout.js";
 import {
   countActiveRolesByKey,
   normalizeRoleKey,
@@ -147,6 +150,7 @@ interface ConversationStatusPanelProps {
   rolesLoading?: boolean;
   rolesError?: string | null;
   showRolesSection?: boolean;
+  contextReadout?: ConversationContextReadoutController;
   modelSelectionView?: ModelSelectionView | null;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly LCodeSessionRunningSubagent[];
@@ -1448,6 +1452,7 @@ function StatusSummaryMetric({ children, icon }: { children: ReactNode; icon: Re
 
 function StatusSummaryRow({
   canRenderGit,
+  canRenderContextReadout,
   executionBindingId,
   endedWorkflowRunCount,
   endedSubagentCount,
@@ -1456,6 +1461,7 @@ function StatusSummaryRow({
   onVariantChange,
 }: {
   canRenderGit: boolean;
+  canRenderContextReadout: boolean;
   executionBindingId?: string;
   /** 已结束 run 的目录计数；宿主给 0 表示目录入口不可渲染（缺会话或缺回调）。 */
   endedWorkflowRunCount: number;
@@ -1575,6 +1581,12 @@ function StatusSummaryRow({
           {intl.formatMessage({ id: "chat.statusPanel.roles" })}
         </span>
       </StatusSummaryMetric>
+    ) : canRenderContextReadout ? (
+      <StatusSummaryMetric icon={<LayersIcon className="size-4 text-foreground-subtle" />}>
+        <span className="min-w-0 truncate">
+          {intl.formatMessage({ id: "chat.statusPanel.context.sectionTitle" })}
+        </span>
+      </StatusSummaryMetric>
     ) : null;
 
   if (!summaryMetric) {
@@ -1622,6 +1634,7 @@ function ConversationStatusPanelImpl({
   rolesLoading = false,
   rolesError = null,
   showRolesSection = false,
+  contextReadout,
   backgroundWorks = EMPTY_BACKGROUND_WORKS,
   runningSubagents = EMPTY_RUNNING_SUBAGENTS,
   workflowRuns = EMPTY_WORKFLOW_RUNS,
@@ -1674,6 +1687,7 @@ function ConversationStatusPanelImpl({
         roleAgents,
         autoRoleDelegation,
         showRolesSection,
+        hasContextReadout: contextReadout?.visible === true,
         backgroundWorks,
         runningSubagents,
         workflowRuns,
@@ -1690,6 +1704,7 @@ function ConversationStatusPanelImpl({
       roleAgents,
       sessionPlans,
       showRolesSection,
+      contextReadout?.visible,
       runningSubagents,
       workflowRuns,
       workflowDisplay,
@@ -1722,6 +1737,7 @@ function ConversationStatusPanelImpl({
   const canRenderGoal = Boolean(model.goal);
   const canRenderSessionPlans = Boolean(model.sessionPlans);
   const canRenderRoles = Boolean(model.roles);
+  const canRenderContextReadout = Boolean(contextReadout?.visible && !isOfficeMode);
   const canRenderTerminals = model.runningBashWorks.length > 0;
   // 已结束的 run 也开门（与 canRenderAgents 同判断）：重启后活动数为零，若只按它开门，
   // 通往 run 目录的唯一入口会连带消失。
@@ -1987,6 +2003,23 @@ function ConversationStatusPanelImpl({
               onRetryLoad={onRetryLoadRoles}
             />
           ) : null}
+          {canRenderContextReadout && contextReadout ? (
+            <ConversationContextReadoutSection
+              controller={contextReadout}
+              orderClassName={hasActiveExecution ? "order-4" : "order-1"}
+              separated={
+                hasActiveExecution
+                  ? canRenderGit ||
+                    canRenderGoal ||
+                    canRenderSessionPlans ||
+                    canRenderWorkflows ||
+                    canRenderAgents ||
+                    canRenderTerminals ||
+                    canRenderRoles
+                  : canRenderGit || canRenderGoal || canRenderSessionPlans || canRenderRoles
+              }
+            />
+          ) : null}
           {canRenderWorkflows || canRenderAgents || canRenderTerminals ? (
             <div className="order-2 flex min-w-0 flex-none flex-col gap-2">
               {canRenderWorkflows ? (
@@ -2000,7 +2033,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
-                    (canRenderRoles && !hasActiveExecution)
+                    ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution)
                   }
                   parentSessionId={parentSessionId}
                   onCancelBackgroundWork={onCancelBackgroundWork}
@@ -2022,7 +2055,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
-                    (canRenderRoles && !hasActiveExecution) ||
+                    ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution) ||
                     canRenderWorkflows
                   }
                   parentSessionId={parentSessionId}
@@ -2043,7 +2076,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
-                    (canRenderRoles && !hasActiveExecution) ||
+                    ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution) ||
                     canRenderWorkflows ||
                     canRenderAgents
                   }
@@ -2067,6 +2100,7 @@ function ConversationStatusPanelImpl({
         >
           <StatusSummaryRow
             canRenderGit={canRenderGit}
+            canRenderContextReadout={canRenderContextReadout}
             executionBindingId={executionBindingId}
             model={model}
             // 与页脚同一道门（canRenderEndedWorkflows）：缺会话或缺回调时目录打不开，
