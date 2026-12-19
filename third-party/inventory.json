@@ -1749,7 +1749,7 @@
     "packages/ui/src/styles/styles.cursor.test.ts": "517b4dc20b51c0defc37fd91def66feba8b0d77838fb962145f992061082cc86",
     "packages/ui/src/styles/styles.scrollbar.test.ts": "57ba6ebb0a9577786349ebb2d4bacb388077f669af6981ab41e3547357ff0112",
     "packages/ui/src/styles/themeConfig.ts": "8db75e331b083761a98ee35788207fa181edbad85a684d011a2e2e8fab1a83dd",
-    "packages/ui/src/styles/themes.css": "e7e937d99b73c3b019dee5da6814f9b6582ea8727f9c4a226fd0bdbb0b75784c",
+    "packages/ui/src/styles/themes.css": "b6720d59b927ba5332582acc3d02dc0b8487f4f73cd2e7dbf08cee5f7a202db0",
     "packages/ui/src/styles/tokens.css": "8ae5cdc0a4974826e81a8ad0f405abf468256a0a5378be36d2d7567776765f48",
     "packages/ui/src/styles/uiFontSize.ts": "17a6d612e2a31bc9f01b8bd206cd5f1f535efe5bea12a410e5c1eda5e0aa72fa",
     "packages/ui/src/styles/useTheme.test.ts": "56b7d56c896a0afca2fa5b06ba953243182199eead58badc86ce206b44be8762",
@@ -18580,7 +18580,7 @@
         },
         {
           "file": "packages/ui/src/styles/themes.css",
-          "sha256": "e7e937d99b73c3b019dee5da6814f9b6582ea8727f9c4a226fd0bdbb0b75784c"
+          "sha256": "b6720d59b927ba5332582acc3d02dc0b8487f4f73cd2e7dbf08cee5f7a202db0"
         },
         {
           "file": "packages/ui/src/styles/tokens.css",

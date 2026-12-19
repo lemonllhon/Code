@@ -127,13 +127,13 @@ export function SortableRoleCard({
             "flex h-7.5 w-full min-w-0 select-none items-center gap-1.5 rounded-lg border px-2 text-left text-ui-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
             isActive
               ? "border-success/60 bg-selected/85 shadow-2xs"
-              : "border-border/70 bg-surface/65",
-            isDragging && "cursor-grabbing border-border shadow-md ring-1 ring-border",
+              : "border-border/80 bg-surface/40 dark:bg-surface/85",
+            isDragging && "cursor-grabbing border-border-hover shadow-md ring-1 ring-border-hover",
             !isDragging &&
               (canMention
                 ? dragDisabled
-                  ? "cursor-pointer hover:border-border hover:bg-hover"
-                  : "cursor-grab hover:border-border hover:bg-hover active:cursor-grabbing"
+                  ? "cursor-pointer hover:border-border-hover hover:bg-hover/85"
+                  : "cursor-grab hover:border-border-hover hover:bg-hover/85 active:cursor-grabbing"
                 : "cursor-default opacity-70"),
           )}
           {...dragProps}

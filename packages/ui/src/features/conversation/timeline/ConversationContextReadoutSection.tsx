@@ -81,20 +81,23 @@ export function ConversationContextReadoutSection({
           disabled={!modelPromptClickable}
           onClick={() => onOpenModelPromptSettings?.(model.modelPrompt.promptId)}
           className={cn(
-            "group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+            "group flex h-7.5 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
             modelPromptClickable
               ? "cursor-pointer hover:bg-hover"
               : "cursor-default disabled:opacity-100",
           )}
         >
-          <LayersIcon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-          <span className="shrink-0 text-foreground-subtle">
+          <LayersIcon
+            className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
+            aria-hidden="true"
+          />
+          <span className="shrink-0 text-foreground">
             {intl.formatMessage({ id: "chat.statusPanel.context.modelPrompt" })}
           </span>
           <span
             title={modelPromptValueText}
             className={cn(
-              "min-w-0 flex-1 truncate text-right",
+              "min-w-0 flex-1 truncate text-right text-ui-xs",
               model.modelPrompt.matched ? "font-medium text-success" : "text-foreground-subtlest",
             )}
           >
@@ -116,25 +119,28 @@ export function ConversationContextReadoutSection({
           aria-expanded={rulesExpanded}
           data-testid="status-panel-context-project-rules"
           onClick={() => setRulesExpanded((prev) => !prev)}
-          className="group flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui-xs transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
         >
-          <BookOpenIcon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-          <span className="shrink-0 text-foreground-subtle">
+          <BookOpenIcon
+            className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
+            aria-hidden="true"
+          />
+          <span className="shrink-0 text-foreground">
             {intl.formatMessage({ id: "chat.statusPanel.context.projectRules" })}
           </span>
           <span
             title={rulesSummaryText}
             className={cn(
-              "min-w-0 flex-1 truncate text-right",
+              "min-w-0 flex-1 truncate text-right text-ui-xs",
               model.projectRules.items.length > 0
-                ? "font-mono text-foreground"
+                ? "font-mono text-foreground-subtle"
                 : "text-foreground-subtlest",
             )}
           >
             {rulesSummaryText}
           </span>
           {model.projectRules.overflowCount > 0 ? (
-            <span className="shrink-0 rounded bg-surface px-1 py-0.5 font-mono text-ui-xs tabular-nums text-foreground-subtle">
+            <span className="shrink-0 rounded bg-foreground/6 px-1 py-0.5 font-mono text-ui-xs tabular-nums text-foreground-subtle">
               {intl.formatMessage(
                 { id: "chat.statusPanel.context.projectRulesMore" },
                 { count: String(model.projectRules.overflowCount) },
@@ -157,7 +163,7 @@ export function ConversationContextReadoutSection({
         {rulesExpanded ? (
           <div
             data-testid="status-panel-context-project-rules-list"
-            className="lcode-panel-scroll mx-1 mt-0.5 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/70 bg-surface/60 p-1.5"
+            className="lcode-panel-scroll mx-1 mt-1 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/80 bg-popover-header/60 p-1.5 dark:bg-card/75"
           >
             {model.projectRules.items.length > 0 ? (
               model.projectRules.items.map((rule) => (
@@ -179,7 +185,7 @@ export function ConversationContextReadoutSection({
                         })}
                       </span>
                     ) : null}
-                    <span className="rounded bg-hover px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                    <span className="rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
                       {intl.formatMessage({
                         id:
                           rule.status === "facts"
@@ -220,17 +226,20 @@ export function ConversationContextReadoutSection({
           aria-expanded={memoryExpanded}
           data-testid="status-panel-context-memory-recall"
           onClick={() => setMemoryExpanded((prev) => !prev)}
-          className="group flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui-xs transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
         >
-          <SparklesIcon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-          <span className="shrink-0 text-foreground-subtle">
+          <SparklesIcon
+            className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
+            aria-hidden="true"
+          />
+          <span className="shrink-0 text-foreground">
             {intl.formatMessage({ id: "chat.statusPanel.context.memoryRecall" })}
           </span>
-          <span className="min-w-0 flex-1 truncate text-right tabular-nums">
+          <span className="min-w-0 flex-1 truncate text-right text-ui-xs tabular-nums">
             <span
               className={
                 model.memoryRecall.activeCount > 0
-                  ? "font-medium text-foreground"
+                  ? "font-medium text-foreground-subtle"
                   : "text-foreground-subtlest"
               }
             >
@@ -261,7 +270,7 @@ export function ConversationContextReadoutSection({
         {memoryExpanded ? (
           <div
             data-testid="status-panel-context-memory-recall-list"
-            className="lcode-panel-scroll mx-1 mt-0.5 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/70 bg-surface/60 p-1.5"
+            className="lcode-panel-scroll mx-1 mt-1 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/80 bg-popover-header/60 p-1.5 dark:bg-card/75"
           >
             {model.memoryRecall.items.length > 0 ? (
               <>
@@ -282,7 +291,7 @@ export function ConversationContextReadoutSection({
                         )}
                       >
                         {item.type ? (
-                          <span className="shrink-0 rounded bg-hover px-1 py-0.5 text-ui-xs text-foreground-subtle">
+                          <span className="shrink-0 rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
                             {intl.formatMessage({
                               id: `chat.statusPanel.context.memoryType.${item.type}`,
                             })}
@@ -301,7 +310,10 @@ export function ConversationContextReadoutSection({
                           disabled={isPending}
                           data-testid="status-panel-context-memory-mute-toggle"
                           onClick={() => void onToggleMuteMemory(item.filename, !item.muted)}
-                          className="shrink-0 cursor-pointer rounded border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:cursor-wait disabled:opacity-50"
+                          className={cn(
+                            "shrink-0 cursor-pointer rounded-md border border-border-hover/85 bg-popover px-2 py-0.5 text-ui-xs font-medium shadow-2xs transition-colors hover:border-border-hover hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:cursor-wait disabled:opacity-50",
+                            item.muted ? "text-foreground" : "text-foreground-subtle",
+                          )}
                         >
                           {intl.formatMessage({
                             id: item.muted

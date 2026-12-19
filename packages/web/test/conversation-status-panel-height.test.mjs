@@ -227,5 +227,122 @@ test(
         await page.close();
       }
     });
+
+    await t.test(
+      "全部 8 套主题保持表面分层、实色圆点、静态徽标与按钮区分及 >=4.5 对比度",
+      async () => {
+        const themes = [
+          { id: "zai-dark", classes: "dark theme-zai-dark" },
+          { id: "zai-light", classes: "theme-zai-light" },
+          { id: "sepia-light", classes: "theme-sepia-light" },
+          { id: "midnight-blue", classes: "theme-midnight-blue" },
+          { id: "forest-dark", classes: "theme-forest-dark" },
+          { id: "cinnabar", classes: "theme-cinnabar" },
+          { id: "inkpurple", classes: "dark theme-inkpurple" },
+          { id: "kraft", classes: "theme-kraft" },
+        ];
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?statusPanelStage`,
+            { waitUntil: "domcontentloaded" },
+          );
+          await page.waitForFunction(() => globalThis.__statusPanelStageFixture?.ready());
+          const panel = page.getByTestId("chat-summary-panel");
+          await panel.waitFor({ state: "visible" });
+          await panel.getByTestId("status-panel-context-project-rules").click();
+          await panel.getByTestId("status-panel-context-memory-recall").click();
+          await waitFrames(page);
+
+          for (const theme of themes) {
+            await page.evaluate((cls) => {
+              document.documentElement.className = cls;
+            }, theme.classes);
+            await waitFrames(page);
+            const metrics = await panel.evaluate((element) => {
+              const root = getComputedStyle(document.documentElement);
+              const canvas = document.createElement("canvas");
+              const ctx = canvas.getContext("2d");
+              const rgba = (cssColor) => {
+                ctx.clearRect(0, 0, 1, 1);
+                ctx.fillStyle = cssColor;
+                ctx.fillRect(0, 0, 1, 1);
+                return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+              };
+              const lum = (token) => {
+                const [r, g, b] = rgba(root.getPropertyValue(token).trim());
+                return [r, g, b]
+                  .map((v) => v / 255)
+                  .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+                  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+              };
+              const cr = (a, b) => {
+                const x = lum(a);
+                const y = lum(b);
+                return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+              };
+              const popoverBg = getComputedStyle(element).backgroundColor;
+              const popoverBorder = getComputedStyle(element).borderTopColor;
+              const roleCard = element.querySelector('[data-testid="status-panel-role-frontend"]');
+              const dot = roleCard?.querySelector("span");
+              const dotAlpha = dot ? rgba(getComputedStyle(dot).backgroundColor)[3] : 0;
+              const memoryRow = element.querySelector(
+                '[data-testid="status-panel-context-memory-item"]',
+              );
+              const tagBorderWidth = memoryRow
+                ? parseFloat(getComputedStyle(memoryRow.querySelector("span")).borderTopWidth)
+                : -1;
+              const muteBtn = element.querySelector(
+                '[data-testid="status-panel-context-memory-mute-toggle"]',
+              );
+              const muteBorderWidth = muteBtn
+                ? parseFloat(getComputedStyle(muteBtn).borderTopWidth)
+                : -1;
+              return {
+                popoverDiffBorder: popoverBg !== popoverBorder,
+                subtleDiffSubtlest:
+                  root.getPropertyValue("--color-foreground-subtle").trim() !==
+                  root.getPropertyValue("--color-foreground-subtlest").trim(),
+                fgPopover: cr("--color-foreground", "--color-popover"),
+                subtlePopover: cr("--color-foreground-subtle", "--color-popover"),
+                subtleSelected: cr("--color-foreground-subtle", "--color-selected"),
+                subtlestInput: cr("--color-foreground-subtlest", "--color-input"),
+                dotOpaque: dotAlpha >= 250,
+                tagBorderless: tagBorderWidth === 0,
+                muteBordered: muteBorderWidth >= 1,
+              };
+            });
+            assert.equal(metrics.popoverDiffBorder, true, `${theme.id}: 浮层底色与边框必须可区分`);
+            assert.equal(metrics.subtleDiffSubtlest, true, `${theme.id}: 次级与弱提示文字必须区分`);
+            assert.ok(metrics.fgPopover >= 4.5, `${theme.id} fg/popover=${metrics.fgPopover}`);
+            assert.ok(
+              metrics.subtlePopover >= 4.5,
+              `${theme.id} subtle/popover=${metrics.subtlePopover}`,
+            );
+            assert.ok(
+              metrics.subtleSelected >= 4.5,
+              `${theme.id} subtle/selected=${metrics.subtleSelected}`,
+            );
+            assert.ok(
+              metrics.subtlestInput >= 4.5,
+              `${theme.id} subtlest/input=${metrics.subtlestInput}`,
+            );
+            assert.equal(
+              metrics.dotOpaque,
+              true,
+              `${theme.id}: 角色圆点应使用不透明实色而非半透灰`,
+            );
+            assert.equal(metrics.tagBorderless, true, `${theme.id}: 静态类型徽标应无描边轻雾化`);
+            assert.equal(metrics.muteBordered, true, `${theme.id}: 屏蔽操作按钮应保留清晰描边`);
+          }
+          assert.deepEqual(errors, []);
+        } finally {
+          await page.close();
+        }
+      },
+    );
   },
 );

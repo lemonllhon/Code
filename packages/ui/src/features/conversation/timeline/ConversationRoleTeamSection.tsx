@@ -178,7 +178,7 @@ export function ConversationRoleTeamSection({
       )}
     >
       <section className="min-w-0 flex-none">
-        <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2">
+        <div className="mb-1 flex h-7 min-w-0 shrink-0 items-center gap-1.5 px-2">
           <CollapsibleTrigger asChild>
             <button
               type="button"
@@ -186,11 +186,11 @@ export function ConversationRoleTeamSection({
               data-status-section-trigger="roles"
               className="group flex min-w-0 flex-1 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             >
-              <span className="min-w-0 truncate text-ui-base text-foreground-subtle">
+              <span className="min-w-0 truncate text-ui-xs font-medium text-foreground-subtle">
                 {sectionTitle}
               </span>
               {displayRoles.length > 0 ? (
-                <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtlest">
+                <span className="shrink-0 text-ui-xs tabular-nums text-foreground-subtlest">
                   {displayRoles.length}
                 </span>
               ) : null}
@@ -212,9 +212,9 @@ export function ConversationRoleTeamSection({
                 </span>
               ) : null}
               {isOpen ? (
-                <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle opacity-70 transition-opacity group-hover:opacity-100" />
+                <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100" />
               ) : (
-                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtle opacity-70 transition-opacity group-hover:opacity-100" />
+                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100" />
               )}
             </button>
           </CollapsibleTrigger>
@@ -230,8 +230,8 @@ export function ConversationRoleTeamSection({
                 className={cn(
                   "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-ui-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-50",
                   autoRoleDelegation
-                    ? "border-border bg-selected text-foreground"
-                    : "border-border/70 bg-surface text-foreground-subtlest hover:bg-hover hover:text-foreground",
+                    ? "border-border-hover/80 bg-selected/90 text-foreground"
+                    : "border-border/80 bg-popover text-foreground-subtle hover:border-border-hover hover:bg-hover hover:text-foreground",
                 )}
               >
                 <span

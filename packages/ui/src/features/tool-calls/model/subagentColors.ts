@@ -22,6 +22,20 @@ export const SUBAGENT_COLOR_CLASS: Record<AgentColor, string> = {
   yellow: "bg-amber-300 text-amber-900 dark:bg-amber-300/32 dark:text-amber-50",
 };
 
+// 原因：SUBAGENT_COLOR_CLASS 是带文字的浅色胶囊底色（深色含 /32 透明、浅色偏淡 300 荧光），
+// 直接用于 6px 角色圆点会在深色主题发灰暗淡、在暖色/浅色主题跳戏。
+// 修复依据：为圆点提供独立的实色墨水刻度（浅色稳重 600、深色清晰 400），兼容全部 8 套主题。
+export const SUBAGENT_DOT_COLOR_CLASS: Record<AgentColor, string> = {
+  blue: "bg-sky-600 dark:bg-sky-400",
+  cyan: "bg-cyan-600 dark:bg-cyan-400",
+  green: "bg-emerald-600 dark:bg-emerald-400",
+  orange: "bg-orange-600 dark:bg-orange-400",
+  pink: "bg-pink-600 dark:bg-pink-400",
+  purple: "bg-violet-600 dark:bg-violet-400",
+  red: "bg-rose-600 dark:bg-rose-400",
+  yellow: "bg-amber-600 dark:bg-amber-400",
+};
+
 export const SUBAGENT_TEXT_COLOR_CLASS: Record<AgentColor, string> = {
   blue: "text-sky-700 dark:text-sky-300",
   cyan: "text-cyan-700 dark:text-cyan-300",

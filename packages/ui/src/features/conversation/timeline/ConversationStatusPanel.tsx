@@ -303,7 +303,7 @@ function StatusSectionHeader({
   title: string;
 }) {
   return (
-    <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2">
+    <div className="mb-0.5 flex h-7 min-w-0 shrink-0 items-center gap-1.5 px-2">
       <CollapsibleTrigger asChild>
         <button
           type="button"
@@ -311,16 +311,16 @@ function StatusSectionHeader({
           data-status-section-trigger={section}
           className="group flex min-w-0 shrink-0 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
         >
-          <span className="shrink-0 text-ui-base text-foreground-subtle">{title}</span>
+          <span className="shrink-0 text-ui-xs font-medium text-foreground-subtle">{title}</span>
           {isOpen ? (
-            <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+            <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtlest opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
           ) : (
-            <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+            <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
           )}
         </button>
       </CollapsibleTrigger>
       {children ? (
-        <div className="inline-flex min-w-0 max-w-full shrink items-center gap-1.5 text-ui-sm text-foreground-subtlest">
+        <div className="inline-flex min-w-0 max-w-full shrink items-center gap-1.5 text-ui-xs text-foreground-subtlest">
           {children}
         </div>
       ) : null}
@@ -476,20 +476,20 @@ function GitStatusSection({
             type="button"
             disabled={!canOpenReview}
             className={cn(
-              "flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-ui-base text-foreground transition-colors",
+              "group flex h-7.5 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-ui-sm text-foreground transition-colors",
               canOpenReview
                 ? "hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                : "cursor-default opacity-50",
+                : "cursor-default opacity-55",
             )}
             onClick={() => {
               onOpenGitReview?.(gitWorktreeReviewSourceId ?? undefined);
             }}
           >
-            <FileDiffIcon className="size-4 shrink-0 text-foreground" />
+            <FileDiffIcon className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground" />
             <span className="min-w-0 flex-1 truncate">
               {intl.formatMessage({ id: "chat.statusPanel.changes" })}
             </span>
-            <span className="shrink-0 font-mono tabular-nums">
+            <span className="shrink-0 font-mono text-ui-xs tabular-nums">
               <span className="text-diff-added">+{git.added}</span>{" "}
               <span className="text-diff-removed">-{git.removed}</span>
             </span>
@@ -1275,7 +1275,7 @@ function SubagentStatusSection({
                   <div className="pointer-events-none relative z-[1] flex min-w-0 items-center gap-1.5">
                     <span
                       data-testid={`running-subagent-role-${subagent.subagentType}`}
-                      className="inline-flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-surface/80 px-2 py-0.5 text-ui-xs font-medium text-foreground"
+                      className="inline-flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface/40 px-2 py-0.5 text-ui-xs font-medium text-foreground dark:bg-surface/85"
                     >
                       <span
                         aria-hidden="true"
@@ -1294,7 +1294,7 @@ function SubagentStatusSection({
                     {modelDisplayLabel ? (
                       <span
                         data-testid="running-subagent-model"
-                        className="min-w-0 truncate text-ui-xs text-foreground-subtle"
+                        className="min-w-0 truncate text-ui-xs text-foreground-subtlest"
                         title={modelDisplayLabel}
                       >
                         {modelDisplayLabel}
@@ -1304,7 +1304,7 @@ function SubagentStatusSection({
                       <span
                         data-testid="running-subagent-elapsed"
                         aria-label={fullElapsed}
-                        className="shrink-0 text-ui-sm leading-4 tabular-nums text-foreground-subtle"
+                        className="shrink-0 text-ui-xs leading-4 tabular-nums text-foreground-subtlest"
                       >
                         {compactElapsed}
                       </span>
@@ -1318,21 +1318,21 @@ function SubagentStatusSection({
                       ) : null}
                     </span>
                   </div>
-                  <span className="pointer-events-none relative z-[1] truncate text-ui-base leading-5 text-foreground">
+                  <span className="pointer-events-none relative z-[1] truncate text-ui-sm leading-5 text-foreground">
                     {subagent.title}
                   </span>
                 </>
               ) : (
                 <div className="pointer-events-none relative z-[1] flex min-w-0 items-center gap-1.5">
                   <BotIcon className="size-3.5 shrink-0 text-foreground-subtle" />
-                  <span className="min-w-0 flex-1 truncate text-ui-base leading-5 text-foreground">
+                  <span className="min-w-0 flex-1 truncate text-ui-sm leading-5 text-foreground">
                     {subagent.title}
                     {modelDisplayLabel ? ` · ${modelDisplayLabel}` : ""}
                   </span>
                   <span
                     data-testid="running-subagent-elapsed"
                     aria-label={fullElapsed}
-                    className="shrink-0 text-ui-sm leading-4 tabular-nums text-foreground-subtle"
+                    className="shrink-0 text-ui-xs leading-4 tabular-nums text-foreground-subtlest"
                   >
                     {compactElapsed}
                   </span>
@@ -1875,11 +1875,11 @@ function ConversationStatusPanelImpl({
           <div
             data-status-panel-chrome="true"
             className={cn(
-              "h-8 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3",
+              "h-8 shrink-0 items-center justify-between gap-2 border-b border-border/75 bg-popover-header/75 px-3",
               variant === "auto" ? "hidden @min-[1280px]/conversation:flex" : "flex",
             )}
           >
-            <span className="min-w-0 truncate text-ui-xs font-medium text-foreground-subtlest">
+            <span className="min-w-0 truncate text-ui-xs font-medium text-foreground-subtle">
               {intl.formatMessage({ id: "chat.summaryPanel.title" })}
             </span>
             <div className="flex shrink-0 items-center gap-1">
@@ -1890,7 +1890,7 @@ function ConversationStatusPanelImpl({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="size-6"
+                      className="size-6 text-foreground-subtle hover:text-foreground"
                       aria-label={panelMenuLabel}
                     >
                       <EllipsisIcon className="size-3.5" />
@@ -1918,7 +1918,7 @@ function ConversationStatusPanelImpl({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className="size-6"
+                  className="size-6 text-foreground-subtle hover:text-foreground"
                   aria-label={intl.formatMessage({
                     id: "chat.summaryPanel.showMini",
                   })}

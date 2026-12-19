@@ -46,7 +46,7 @@ export function ConversationGitCheckout({
         onBranchSwitched={branchSwitch.onSwitched}
         disabled={branchSwitch.disabled}
         className="w-full px-0 pt-0"
-        triggerClassName="h-8 w-full justify-start rounded-lg px-2 text-ui-base"
+        triggerClassName="h-7.5 w-full justify-start rounded-lg px-2 text-ui-sm font-normal text-foreground"
         popoverSide="left"
       />
     );
@@ -60,10 +60,10 @@ export function ConversationGitCheckout({
   });
   return (
     <div
-      className="flex min-h-8 min-w-0 items-center gap-2 px-2 text-ui-base"
+      className="flex min-h-7.5 min-w-0 items-center gap-2 px-2 text-ui-sm text-foreground"
       data-testid="git-status-checkout"
     >
-      <GitBranchIcon className="size-4 shrink-0" />
+      <GitBranchIcon className="size-3.5 shrink-0 text-foreground-subtle" />
       <span className="min-w-0 flex-1 truncate" title={branchLabel}>
         {branchLabel}
       </span>
@@ -71,11 +71,12 @@ export function ConversationGitCheckout({
         type="button"
         size="icon-sm"
         variant="ghost"
+        className="text-foreground-subtle hover:text-foreground"
         aria-label={graphLabel}
         hint={graphLabel}
         onClick={() => setGraphOpen(true)}
       >
-        <GitGraph className="size-4" />
+        <GitGraph className="size-3.5" />
       </TooltipButton>
       <GitGraphDialog
         open={graphOpen}

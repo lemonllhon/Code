@@ -98,8 +98,12 @@ sequenceDiagram
   - 展开态 `<aside>` 在 `@min-[1280px]/conversation` 下放开至 `max-h-full`（不再被 `32rem` 硬上限截断）：内容较少时自然贴合内容高度，内容较多（Git 工具 + 角色 + 模型提示词 + 项目规则 + 记忆召回 + 运行中智能体）时顺畅利用右侧下方空白，且在上下分屏时严格受限于当前窗格可用高度；
   - 窄屏与手机端（`< 1280px`）浮层态继续保持 `max-h-[min(64dvh,32rem)]` 上限，避免遮挡底部输入框与移动端软键盘。
 - **顶部控制栏与滚动区隔离**：
-  - 将 `data-status-panel-chrome="true"`（展示复用文案 `chat.summaryPanel.title` 及 `...` 策略菜单、`↙↗` 收起按钮）从悬浮在滚动内容之上的 `absolute right-3 top-3` 改为滚动容器 `.lcode-panel-scroll-card` 上方的独立固定顶栏（`h-8 shrink-0 border-b border-border/60 px-3`）；
+  - 将 `data-status-panel-chrome="true"`（展示复用文案 `chat.summaryPanel.title` 及 `...` 策略菜单、`↙↗` 收起按钮）从悬浮在滚动内容之上的 `absolute right-3 top-3` 改为滚动容器 `.lcode-panel-scroll-card` 上方的独立固定顶栏（`h-8 shrink-0 border-b border-border/75 bg-popover-header/75 px-3`，控制图标默认 `text-foreground-subtle` 悬停转 `text-foreground`）；
   - 展开面板内部向下滚动时，控制按钮不再叠压或遮挡任何滚入顶部的角色卡片、规则行或记忆「屏蔽」按钮；同时清理各首行分区中为避让旧悬浮按钮而硬编码的 `pr-15` / `pr-8` 右侧让位补丁，使首位与非首位分区横向对齐一致。
+- **跨 8 套主题统一配色、字号与组件层级**：
+  - **统一字号与图标节奏**：面板内分区标题（Git 工具、角色、工作流、智能体等）统一采用 `text-ui-xs font-medium text-foreground-subtle`；各分区主操作行（Git 变更/分支/提交审核、角色名、模型提示词/项目规则/记忆召回）统一采用 `text-ui-sm text-foreground` 配 `size-3.5 text-foreground-subtle` 线性图标，右侧摘要与只读/辅助说明落于 `text-ui-xs text-foreground-subtle` / `text-foreground-subtlest`，消除上粗下细与左淡右重；
+  - **角色圆点专用实色阶**：新增 `SUBAGENT_DOT_COLOR_CLASS`（浅色稳重 `600` 墨水色阶、深色实色 `400` 色阶），替代此前将带 `/32` 半透明与淡荧光 `300` 的胶囊底色类 `SUBAGENT_COLOR_CLASS` 误用于 `6px` 角色圆点；
+  - **表面分层与静态徽标/按钮解耦**：角色卡片使用轻量自适应表面（`bg-surface/40 dark:bg-surface/85 border-border/80`），规则与记忆展开区采用内凹托盘（`bg-popover-header/60 dark:bg-card/75 border-border/80`）；只读状态徽标（`已加载`、`项目概况`、`项目`、`+1`）不再误用 `bg-hover`，改为无边框轻雾语义底色（`bg-foreground/6 text-foreground-subtle`）；可点击按钮（「屏蔽 / 恢复」、「自动分工」关闭态）使用清晰按钮边框（`border-border-hover/85 bg-popover font-medium shadow-2xs`）与悬停反馈。
 
 ---
 

@@ -241,8 +241,8 @@
   --color-accent: var(--color-selected);
   --color-find-highlight: #272d46;
   --color-find-highlight-active: #3f3f46;
-  --color-border: #27272a;
-  --color-border-hover: #3f3f46;
+  --color-border: #34343c;
+  --color-border-hover: #484852;
   --color-hover: #35343b;
   --color-selected: #30384f;
   --color-header: #18181b;
@@ -252,7 +252,7 @@
   --color-surface-hover: var(--color-hover);
   --color-card: #18181b;
   --color-card-selected: var(--color-selected);
-  --color-popover: #27272a;
+  --color-popover: #202024;
   --color-popover-header: #18181b;
   --color-input: #18181b;
   --color-input-focused: #27272a;
@@ -269,8 +269,8 @@
   --color-interaction-confirmation-surface: #272d46;
   --color-interaction-confirmation-foreground: #8a99dd;
   --color-foreground: #fafafa;
-  --color-foreground-subtle: #a1a1aa;
-  --color-foreground-subtlest: #a1a1aa;
+  --color-foreground-subtle: #b4b4be;
+  --color-foreground-subtlest: #8c8c98;
   --color-terminal-bg: #0c0c0e;
   --color-terminal-fg: #fafafa;
   --color-terminal-cursor: #fafafa;
@@ -279,7 +279,7 @@
   --color-tooltip: #27272a;
   --color-tooltip-foreground: #fafafa;
   --color-tooltip-tag: #27272a;
-  --color-tooltip-tag-foreground: #a1a1aa;
+  --color-tooltip-tag-foreground: #b4b4be;
   --color-tag: #27272a;
   --color-background-alt: color-mix(in oklab, var(--color-background-win-alt) 60%, transparent);
   --color-card-border: var(--color-border);
@@ -363,8 +363,8 @@
   --color-interaction-confirmation-surface: #f3ede4;
   --color-interaction-confirmation-foreground: #7a6349;
   --color-foreground: #44392c;
-  --color-foreground-subtle: #6b5c4a;
-  --color-foreground-subtlest: #6f624f;
+  --color-foreground-subtle: #635443;
+  --color-foreground-subtlest: #7e6e5b;
   --color-terminal-bg: #faf7f2;
   --color-terminal-fg: #44392c;
   --color-terminal-cursor: #44392c;
@@ -373,7 +373,7 @@
   --color-tooltip: #fffdf8;
   --color-tooltip-foreground: #44392c;
   --color-tooltip-tag: #f3ede4;
-  --color-tooltip-tag-foreground: #6b5c4a;
+  --color-tooltip-tag-foreground: #635443;
   --color-tag: #f3ede4;
   --color-background-alt: color-mix(in oklab, var(--color-background-win-alt) 60%, transparent);
   --color-card-border: var(--color-border);
@@ -968,8 +968,8 @@
   --color-interaction-confirmation-surface: #cfb18d;
   --color-interaction-confirmation-foreground: #572f14;
   --color-foreground: #21140a;
-  --color-foreground-subtle: #382516;
-  --color-foreground-subtlest: #473220;
+  --color-foreground-subtle: #4d3521;
+  --color-foreground-subtlest: #6d533a;
   --color-terminal-bg: #dbc09f;
   --color-terminal-fg: #21140a;
   --color-terminal-cursor: #21140a;
@@ -978,7 +978,7 @@
   --color-tooltip: #e7d2b6;
   --color-tooltip-foreground: #21140a;
   --color-tooltip-tag: #cfb18d;
-  --color-tooltip-tag-foreground: #382516;
+  --color-tooltip-tag-foreground: #4d3521;
   --color-tag: #cfb18d;
   --color-background-alt: color-mix(in oklab, var(--color-background-win-alt) 60%, transparent);
   --color-card-border: var(--color-border);

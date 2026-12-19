@@ -137,6 +137,17 @@ flowchart LR
 - 全部 8 套静态主题（`zai-dark`、`zai-light`、`sepia-light`、`midnight-blue`、`forest-dark`、`cinnabar`、`inkpurple`、`kraft`）均在 `packages/ui/src/styles/themes.css` 中显式校准既有规范变量 `--color-usage-chart-1..6` 与 `--color-usage-heatmap-0..4`，不再让 6 套扩展主题回退至默认冷蓝色阶；不引入单主题私有变量名。
 - 各主题 `--color-usage-heatmap-0` 继续保持与 `--color-surface` 可区分，1–4 级色阶贴合对应主题主色调；`--color-usage-chart-1..6` 在对应主题的 `bg-card` 表面上保持高辨识度与清晰类间区隔。详见 `specs/oauth-usage-context-trends.md`。
 
+## 浮层层级与次级文字对比度校准（2026-12-19）
+
+- **问题根因**：实测 8 套主题浮层状态面板发现：
+  1. `zai-dark` 中 `--color-popover`、`--color-surface`、`--color-border` 同为 `#27272a`，导致浮层内分隔线、内层卡片与按钮轮廓消失；且 `--color-foreground-subtle` 与 `--color-foreground-subtlest` 同为 `#a1a1aa`，次级与弱提示零区分；
+  2. `kraft`（素笺褐）中 `--color-foreground-subtle`（`#382516`）与 `--color-foreground-subtlest`（`#473220`）过深且紧贴主墨色 `#21140a`，弱标签与提示文案过于沉重；
+  3. `sepia-light`（落晖黄）中 `--color-foreground-subtle`（`#6b5c4a`）与 `--color-foreground-subtlest`（`#6f624f`）肉眼几乎无阶梯差。
+- **校准规则（保持全部 WCAG AA ≥ 4.5:1 对比度约束）**：
+  - `zai-dark`：`--color-popover` 调为 `#202024`（与 `--color-card: #18181b` 和 `--color-surface: #27272a` 形成递进层次，对齐 `inkpurple` 深色结构）、`--color-border` 调为 `#34343c`、`--color-border-hover` 调为 `#484852`、`--color-foreground-subtle` 调为 `#b4b4be`、`--color-foreground-subtlest` 调为 `#8c8c98`；
+  - `kraft`：`--color-foreground-subtle` 调为 `#4d3521`（在 `--color-selected` 上对比度 `4.60:1 ≥ 4.5`）、`--color-foreground-subtlest` 调为 `#6d533a`（在 `--color-input`/`--color-popover` 上对比度 `4.85:1 ≥ 4.5`），同步更新 `--color-tooltip-tag-foreground`；
+  - `sepia-light`：`--color-foreground-subtle` 调为 `#635443`、`--color-foreground-subtlest` 调为 `#7e6e5b`（对比度 `4.84:1 ≥ 4.5`），同步更新 `--color-tooltip-tag-foreground`。
+
 ## 验收
 
 ### 选中、悬停与询问输入（2026-10-12）

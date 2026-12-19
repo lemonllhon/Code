@@ -6,7 +6,7 @@ import {
   isCoreBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
 import {
-  SUBAGENT_COLOR_CLASS,
+  SUBAGENT_DOT_COLOR_CLASS,
   resolveSubagentColorFromName,
 } from "@/features/tool-calls/model/subagentColors.js";
 import { logger } from "@/shared/lib/logger.js";
@@ -263,7 +263,7 @@ export function resolveRoleDisplayDescription(
 export function resolveRoleColorDotClass(name: string, explicitColor?: AgentColor): string {
   const color: AgentColor =
     explicitColor ?? findSpecialistRolePreset(name)?.color ?? resolveSubagentColorFromName(name);
-  return SUBAGENT_COLOR_CLASS[color];
+  return SUBAGENT_DOT_COLOR_CLASS[color];
 }
 
 function readStoredRoleOrder(): string[] {
