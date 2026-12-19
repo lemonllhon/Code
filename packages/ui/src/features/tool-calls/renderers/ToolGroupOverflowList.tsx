@@ -24,7 +24,7 @@ export function summarizeToolGroupAutoApproveAudit(
   let count = 0;
   let reason: string | undefined;
   for (const child of childToolCalls) {
-    const raw = child.toolCall as unknown as Record<string, unknown>;
+    const raw: Record<string, unknown> = { ...child.toolCall };
     const output =
       raw.output && typeof raw.output === "object"
         ? (raw.output as Record<string, unknown>)

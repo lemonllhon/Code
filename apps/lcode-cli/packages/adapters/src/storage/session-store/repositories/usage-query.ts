@@ -1,11 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  AppUsageDayModelRow,
   AppUsageDayRow,
-  AppUsageModelRow,
   AppUsageQueryInput,
   AppUsageQueryResult,
-  AppUsageToolRow,
   TaskUsageQueryInput,
   TaskUsageQueryResult,
 } from "@lcode/contracts";
@@ -95,7 +92,14 @@ export async function queryAppUsage(
        group by lower(trim(coalesce(model_id, '')))
        order by totalTokens desc`,
     )
-    .all(since, until) as unknown as Array<AppUsageModelRow & { modelKey: string }>;
+    .all(since, until) as Array<{
+      modelId: string | null;
+      modelKey: string;
+      totalTokens: number;
+      inputTokens: number;
+      outputTokens: number;
+      requestCount: number;
+    }>;
   const modelTtft = queryAppModelTtftPercentiles(db, scope, since, until);
   const hourlyActivity = queryHourlyActivityMatrix(db, scope, since, until, tzOffsetMs);
 
@@ -111,7 +115,12 @@ export async function queryAppUsage(
        group by tool_name
        order by callCount desc`,
     )
-    .all(since, until) as unknown as AppUsageToolRow[];
+    .all(since, until) as Array<{
+      toolName: string;
+      callCount: number;
+      errorCount: number;
+      avgDurationMs: number | null;
+    }>;
 
   const days = scoped
     .prepare(
@@ -183,7 +192,11 @@ export async function queryAppUsage(
        where started_at >= ? and started_at <= ?
        group by dayIndex, lower(trim(coalesce(model_id, '')))`,
     )
-    .all(tzOffsetMs, DAY_MS, since, until) as unknown as AppUsageDayModelRow[];
+    .all(tzOffsetMs, DAY_MS, since, until) as Array<{
+      dayIndex: number;
+      modelId: string | null;
+      totalTokens: number;
+    }>;
 
   return {
     totals: {
