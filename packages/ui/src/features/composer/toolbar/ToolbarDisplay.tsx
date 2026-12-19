@@ -35,8 +35,8 @@ import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { logger } from "@/shared/lib/logger.js";
 import {
   ChevronDownIcon,
+  CompassIcon,
   HandIcon,
-  NotepadText,
   ShieldAlertIcon,
   ShieldCheckIcon,
   type LucideIcon,
@@ -221,7 +221,7 @@ export function resolveModeOptionIcon(value: unknown): LucideIcon {
 
   // build 对应常规确认模式，使用确认图标。
   if (typeof value === "string" && value.toLocaleLowerCase() === "build") return HandIcon;
-  if (typeof value === "string" && value.toLocaleLowerCase() === "plan") return NotepadText;
+  if (typeof value === "string" && value.toLocaleLowerCase() === "plan") return CompassIcon;
 
   if (typeof value === "string" && /^(auto|agent|autoEdit|edit)$/i.test(value)) {
     return ShieldCheckIcon;

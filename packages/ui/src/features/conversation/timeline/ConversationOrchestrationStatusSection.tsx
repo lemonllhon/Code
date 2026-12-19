@@ -5,8 +5,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  ListTree,
   Loader2,
+  Waypoints,
 } from "lucide-react";
 import { cn } from "@/shared/lib/utils.js";
 import { useDispatchLabels } from "@/features/composer/orchestration/useComposerOrchestration.js";
@@ -102,7 +102,7 @@ export function ConversationOrchestrationStatusSection({
         onClick={() => setExpanded((prev) => !prev)}
         className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
       >
-        <ListTree
+        <Waypoints
           className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
           aria-hidden="true"
         />

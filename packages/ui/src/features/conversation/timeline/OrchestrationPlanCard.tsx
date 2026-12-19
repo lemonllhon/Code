@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ListTree, Play, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, Play, Sparkles, Waypoints } from "lucide-react";
 import type { TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -104,7 +104,7 @@ export function OrchestrationPlanCard({
           {proposal ? (
             <Sparkles className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
           ) : (
-            <ListTree className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            <Waypoints className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
           )}
           <span className="truncate">{proposal ? t("proposalTitle") : t("progressTitle")}</span>
           <span

@@ -3,9 +3,9 @@ import {
   ChevronDown,
   ChevronUp,
   GitBranch,
-  ListTree,
   Plus,
   Sparkles,
+  Waypoints,
   Workflow,
   X,
 } from "lucide-react";
@@ -70,7 +70,7 @@ export function OrchestrationPanel({
             aria-expanded={!collapsed}
             data-testid="orchestration-collapse"
           >
-            <ListTree className="size-3.5 shrink-0" aria-hidden="true" />
+            <Waypoints className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{count ? t("count", { count }) : t("emptyTitle")}</span>
             {collapsed ? (
               <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />

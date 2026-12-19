@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
-import { LightbulbIcon, ListTreeIcon, XIcon, ChevronDownIcon } from "lucide-react";
+import { CompassIcon, WaypointsIcon, XIcon, ChevronDownIcon } from "lucide-react";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_CHAT_MODE_SELECT_ITEM,
@@ -153,7 +153,7 @@ function V4ComposerModeSwitchImpl({
             data-testid={testId(TID_CHAT_MODE_SELECT_ITEM, "plan")}
             className="min-h-13 items-start gap-3 py-2"
           >
-            <LightbulbIcon className="mt-0.5 size-4.5 shrink-0" />
+            <CompassIcon className="mt-0.5 size-4.5 shrink-0" />
             <span className="flex min-w-0 flex-col gap-0.5">
               <span>{planLabel}</span>
               {planDescriptionId && (
@@ -174,7 +174,7 @@ function V4ComposerModeSwitchImpl({
               data-testid="orchestration-toggle"
               className="min-h-13 items-start gap-3 py-2"
             >
-              <ListTreeIcon className="mt-0.5 size-4.5 shrink-0" />
+              <WaypointsIcon className="mt-0.5 size-4.5 shrink-0" />
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span>{intl.formatMessage({ id: "chat.orchestration.title" })}</span>
                 <span className="text-ui-sm text-foreground-subtle">
@@ -230,7 +230,7 @@ function V4ComposerModeSwitchImpl({
               aria-label={intl.formatMessage({ id: "chat.plan.removeMarker" })}
               className="group/plan size-7 gap-1 rounded-lg p-0 text-ui-base @xl/composer:w-auto @xl/composer:px-2 text-foreground-subtle hover:text-foreground-subtle data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0"
             >
-              <LightbulbIcon className="size-4 group-hover/plan:hidden group-focus-visible/plan:hidden" />
+              <CompassIcon className="size-4 group-hover/plan:hidden group-focus-visible/plan:hidden" />
               <XIcon className="hidden size-4 group-hover/plan:block group-focus-visible/plan:block" />
               <span className="hidden @xl/composer:inline group-data-[composer-compact=true]/plan:hidden">
                 {intl.formatMessage({ id: "mode.plan" })}
