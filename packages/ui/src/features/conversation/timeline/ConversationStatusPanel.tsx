@@ -303,7 +303,7 @@ function StatusSectionHeader({
   title: string;
 }) {
   return (
-    <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2 pr-8">
+    <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2">
       <CollapsibleTrigger asChild>
         <button
           type="button"
@@ -1823,11 +1823,14 @@ function ConversationStatusPanelImpl({
         "pointer-events-none absolute top-0 z-20 pt-4",
         // 旧 ChatView 的 inline 面板直接钉在右侧，正文列通过独立 translate 让位。
         // v4 若继续用 inset-x-0 + justify-end，会让面板容器宽铺满并改变宽屏下的横向对齐。
+        // 原因：此前展开卡片在宽屏也硬性封顶于 min(64dvh, 32rem)，右侧整条已让位竖列下方留白无法利用。
+        // 修复依据：在 @min-[1280px]/conversation 下让 pointer-events-none 外壳贴合会话窗格全高（上下各留 16px），
+        // 卡片靠 items-start 顶部对齐并按内容自然伸展至 max-h-full，下方空白继续透传点击；窄屏/移动端保持 64dvh 浮层护栏。
         layoutMode === "inline"
-          ? "right-4"
+          ? "right-4 @min-[1280px]/conversation:bottom-0 @min-[1280px]/conversation:flex @min-[1280px]/conversation:items-start @min-[1280px]/conversation:pb-4"
           : layoutMode === "auto"
-            ? "inset-x-0 flex justify-end px-4 @min-[1280px]/conversation:left-auto @min-[1280px]/conversation:right-4 @min-[1280px]/conversation:px-0"
-            : "inset-x-0 flex justify-end px-4",
+            ? "inset-x-0 flex justify-end px-4 @min-[1280px]/conversation:bottom-0 @min-[1280px]/conversation:left-auto @min-[1280px]/conversation:right-4 @min-[1280px]/conversation:items-start @min-[1280px]/conversation:px-0 @min-[1280px]/conversation:pb-4"
+            : "inset-x-0 flex justify-end px-4 @min-[1280px]/conversation:bottom-0 @min-[1280px]/conversation:items-start @min-[1280px]/conversation:pb-4",
         className,
         // 无内容时，前置 hidden 会被 cn 中后续布局的 flex 覆盖，留下只有内边距的空壳。
         // 隐藏条件最后合并，保留同 scope 的自动草稿控制器；干净仓库仍有手动发布入口。
@@ -1862,62 +1865,69 @@ function ConversationStatusPanelImpl({
           variant === "mini"
             ? "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-2rem)] flex-col"
             : variant === "panel"
-              ? "flex max-h-[min(64dvh,32rem)] w-80 max-w-[calc(100vw-2rem)] flex-col"
-              : "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-2rem)] flex-col @min-[1280px]/conversation:max-h-[min(64dvh,32rem)] @min-[1280px]/conversation:w-80",
+              ? "flex max-h-[min(64dvh,32rem)] w-80 max-w-[calc(100vw-2rem)] flex-col @min-[1280px]/conversation:max-h-full"
+              : "inline-flex max-h-8.5 w-[var(--chat-summary-panel-mini-width)] max-w-[calc(100vw-2rem)] flex-col @min-[1280px]/conversation:max-h-full @min-[1280px]/conversation:w-80",
         )}
       >
         {variant !== "mini" ? (
+          // 原因：此前控制按钮以无背景 absolute right-3 top-3 叠在滚动层上，面板超长滚动时会直接压在下方角色卡或按钮上。
+          // 修复依据：改为滚动容器上方的独立固定顶栏，始终可点且彻底隔离滚入内容。
           <div
             data-status-panel-chrome="true"
             className={cn(
-              "absolute right-3 top-3 z-10 items-center gap-1",
+              "h-8 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3",
               variant === "auto" ? "hidden @min-[1280px]/conversation:flex" : "flex",
             )}
           >
-            <DropdownMenu>
-              <ControlHintTooltip title={panelMenuLabel} side="left">
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-6"
-                    aria-label={panelMenuLabel}
+            <span className="min-w-0 truncate text-ui-xs font-medium text-foreground-subtlest">
+              {intl.formatMessage({ id: "chat.summaryPanel.title" })}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              <DropdownMenu>
+                <ControlHintTooltip title={panelMenuLabel} side="left">
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-6"
+                      aria-label={panelMenuLabel}
+                    >
+                      <EllipsisIcon className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </ControlHintTooltip>
+                <DropdownMenuContent align="end" side="bottom" className="w-44">
+                  <DropdownMenuRadioGroup
+                    value={panelModeValue}
+                    onValueChange={handlePanelModeChange}
                   >
-                    <EllipsisIcon className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-              </ControlHintTooltip>
-              <DropdownMenuContent align="end" side="bottom" className="w-44">
-                <DropdownMenuRadioGroup
-                  value={panelModeValue}
-                  onValueChange={handlePanelModeChange}
-                >
-                  <DropdownMenuRadioItem value="auto">
-                    {intl.formatMessage({
-                      id: "chat.summaryPanel.displayModeAuto",
-                    })}
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <ControlHintTooltip
-              title={intl.formatMessage({ id: "chat.summaryPanel.showMini" })}
-              side="left"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6"
-                aria-label={intl.formatMessage({
-                  id: "chat.summaryPanel.showMini",
-                })}
-                onClick={handleCollapseToMini}
+                    <DropdownMenuRadioItem value="auto">
+                      {intl.formatMessage({
+                        id: "chat.summaryPanel.displayModeAuto",
+                      })}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <ControlHintTooltip
+                title={intl.formatMessage({ id: "chat.summaryPanel.showMini" })}
+                side="left"
               >
-                <Minimize2Icon className="size-3.5" />
-              </Button>
-            </ControlHintTooltip>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-6"
+                  aria-label={intl.formatMessage({
+                    id: "chat.summaryPanel.showMini",
+                  })}
+                  onClick={handleCollapseToMini}
+                >
+                  <Minimize2Icon className="size-3.5" />
+                </Button>
+              </ControlHintTooltip>
+            </div>
           </div>
         ) : null}
         {/* 修复依据：GitActionMenu 持有自动草稿消费与弹窗状态；mini 只能隐藏入口，

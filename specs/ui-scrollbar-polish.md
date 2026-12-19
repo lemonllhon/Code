@@ -4,7 +4,7 @@
 
 - 此前 [styles.css](../packages/ui/src/styles.css) 在未分层选择器 `*` 上同时声明了标准属性 `scrollbar-width: auto; scrollbar-color: var(--color-border) transparent;` 与 `*::-webkit-scrollbar*`。
 - 按 Chromium 121+（Electron / Chrome / Edge）规范，元素只要设置非 `auto` 的 `scrollbar-color` 或 `scrollbar-width`，浏览器会整体禁用 `::-webkit-scrollbar*` 伪元素并回退到系统标准滚动条；在 Windows 桌面端表现为约 15px 的经典粗滚动条与上下 ▲▼ 箭头按钮，且全局 `scrollbar-color` 会引入过渡动画时的非合成绘制开销。
-- 右侧浮层状态卡片（`ConversationStatusPanel`，如「Git 工具 / 待办」）在内容略超 `max-h-[min(64dvh,32rem)]` 时，外层滚动条紧贴 `rounded-2xl` 圆角与右上角收起按钮，并与最右侧主时间线滚动条并排形成“双并行粗滚动条”。
+- 右侧浮层状态卡片（`ConversationStatusPanel`，如「Git 工具 / 角色 / 上下文读数」）在内容超出卡片可用高度（宽屏 `@min-[1280px]/conversation` 自适应容器净高 `max-h-full`，窄屏 `< 1280px` 保持 `max-h-[min(64dvh,32rem)]`）时，外层滚动条紧贴 `rounded-2xl` 圆角，并与最右侧主时间线滚动条并排形成“双并行粗滚动条”。
 
 ## 产品与设计规则
 

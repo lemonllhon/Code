@@ -67,7 +67,6 @@ export function ConversationContextReadoutSection({
       className={cn(
         "min-w-0 flex-none space-y-0.5",
         separated && "border-t border-border pt-2",
-        !separated && "pr-15",
         orderClassName,
       )}
     >

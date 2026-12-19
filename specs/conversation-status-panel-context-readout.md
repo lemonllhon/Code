@@ -91,6 +91,16 @@ sequenceDiagram
     3. **记忆召回**：右侧显示有效命中条数（如 `3 条命中`，有屏蔽时补充 `· N 已屏蔽`），点击展开记忆清单，每条展示标题、可选类型标签，已屏蔽项呈降不透明 + 删除线；非只读态每条提供「屏蔽 / 恢复」按钮（调用 `setMutedMemoryRecall`，请求中防重入禁用，失败弹 Toast）；底部提供「管理记忆」按钮跳转设置页「项目记忆」。
   - **只读与窄屏保护**：只读态（分享/历史只读）正常展示三项读数与展开明细，隐藏写操作（「屏蔽/恢复」与设置跳转）；所有行带 `min-w-0` + `truncate` 与独立列表滚动限高（`max-h-44 overflow-y-auto`），在 `320px–390px` 手机视口不溢出、不破坏关闭/最小化控件。
 
+### 3.4 宽屏自适应高度与顶部控制栏防重叠（`ConversationStatusPanel`）
+
+- **宽屏纵向空间利用（`@min-[1280px]/conversation`）**：
+  - 宽屏让位态下正文列与底部输入框均已向左让出右侧专属竖列，外层 `pointer-events-none` 锚定容器在 `@min-[1280px]/conversation` 下延展为全高并保留上下 `16px` 留白（`top-0 bottom-0 pt-4 pb-4 flex items-start`），卡片下方空白区域保持点击透传；
+  - 展开态 `<aside>` 在 `@min-[1280px]/conversation` 下放开至 `max-h-full`（不再被 `32rem` 硬上限截断）：内容较少时自然贴合内容高度，内容较多（Git 工具 + 角色 + 模型提示词 + 项目规则 + 记忆召回 + 运行中智能体）时顺畅利用右侧下方空白，且在上下分屏时严格受限于当前窗格可用高度；
+  - 窄屏与手机端（`< 1280px`）浮层态继续保持 `max-h-[min(64dvh,32rem)]` 上限，避免遮挡底部输入框与移动端软键盘。
+- **顶部控制栏与滚动区隔离**：
+  - 将 `data-status-panel-chrome="true"`（展示复用文案 `chat.summaryPanel.title` 及 `...` 策略菜单、`↙↗` 收起按钮）从悬浮在滚动内容之上的 `absolute right-3 top-3` 改为滚动容器 `.lcode-panel-scroll-card` 上方的独立固定顶栏（`h-8 shrink-0 border-b border-border/60 px-3`）；
+  - 展开面板内部向下滚动时，控制按钮不再叠压或遮挡任何滚入顶部的角色卡片、规则行或记忆「屏蔽」按钮；同时清理各首行分区中为避让旧悬浮按钮而硬编码的 `pr-15` / `pr-8` 右侧让位补丁，使首位与非首位分区横向对齐一致。
+
 ---
 
 ## 4. 验收场景
@@ -100,3 +110,4 @@ sequenceDiagram
 - **R03（命令边界与幂等性）**：`setMutedMemoryRecall` 拒绝空串与路径穿越（`../secret.md`），重复设置同值幂等不重复发事件，且对 `desktop` / `mobile` 共用同一权威命令面。
 - **R04（UI 派生模型与三项完整交互）**：`buildConversationContextReadoutModel` 严格按当前模型隔离提示词（切至未绑定模型即时变为未绑定）、去重归并规则文件、交叉计算有效/已屏蔽记忆条数；`ConversationContextReadoutSection` 在中英文下正确渲染三项、支持展开规则/记忆与触发屏蔽/恢复及设置跳转回调。
 - **R05（门禁与无回归）**：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、V4 协议与状态面板存量测试全绿。
+- **R06（宽屏自适应高度与滚动顶栏零重叠）**：独立 Chromium 浏览器在 `1440px` 宽 `@container/conversation`（含高窗格与矮分屏窗格）下验证展开卡片能突破旧 `512px`（`32rem`）上限伸展利用下方空间且不超过窗格净高、内容不足时紧凑贴合不强行拉满，以及在卡片内滚动后 `data-status-panel-chrome="true"` 与滚动内容及首位 `自动分工` 开关零边界重叠；在 `390px` 窄屏下仍受 `min(64dvh, 32rem)` 约束且按钮可点击。

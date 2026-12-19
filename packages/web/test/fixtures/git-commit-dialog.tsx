@@ -44,6 +44,7 @@ import {
 } from "@/features/conversation/timeline/V4ConversationContext.js";
 import { ConversationCommitMessageButton } from "@/features/composer/core/ConversationCommitMessageButton.js";
 import { ConversationStatusPanel } from "@/features/conversation/timeline/ConversationStatusPanel.js";
+import type { ConversationContextReadoutController } from "@/features/conversation/timeline/useConversationContextReadout.js";
 import {
   canGenerateSessionCommitSummary,
   buildGitCommitMessageScopeKey,
@@ -1079,6 +1080,167 @@ function TeamsFixture() {
     />
   );
 }
+function StatusPanelStageFixture() {
+  const [stageHeight, setStageHeight] = useState(860);
+  const [richContent, setRichContent] = useState(true);
+  const [layoutMode, setLayoutMode] = useState<"none" | "auto" | "inline">("auto");
+  const [variant, setVariant] = useState<"mini" | "panel" | null>(null);
+  const [mutedFiles, setMutedFiles] = useState<string[]>([]);
+
+  const stageAgents = SPECIALIST_ROLE_PRESETS.map((preset) => ({
+    id: `built-in:built-in:${preset.name}`,
+    name: preset.name,
+    description: preset.description,
+    systemPrompt: preset.systemPrompt,
+    color: preset.color,
+    permissionMode: preset.permissionMode,
+    disallowedTools: preset.disallowedTools,
+    path: `built-in:${preset.name}`,
+    scope: "built-in" as const,
+    source: "built-in" as const,
+    enabled: true,
+    readOnly: preset.readOnly,
+  }));
+
+  const memoryItems = [
+    {
+      filename: "panel-layout.md",
+      title: "状态面板宽屏自适应高度与窄屏浮层断点规则",
+      type: "project" as const,
+    },
+    {
+      filename: "git-workflow.md",
+      title: "提交审核与分支切换默认沿用当前工作树身份",
+      type: "project" as const,
+    },
+    {
+      filename: "context-readout.md",
+      title: "模型提示词按项目与模型隔离，规则与记忆独立展开",
+      type: "project" as const,
+    },
+    {
+      filename: "model-display.md",
+      title: "子智能体卡片优先展示供应商与模型可读名称",
+      type: "project" as const,
+    },
+  ].map((item) => ({ ...item, muted: mutedFiles.includes(item.filename) }));
+
+  const contextReadout: ConversationContextReadoutController = {
+    visible: true,
+    readOnly: false,
+    pendingMuteFilenames: new Set(),
+    model: {
+      hasAnySignal: true,
+      modelPrompt: {
+        matched: false,
+        autoApplyDisabled: false,
+        title: null,
+        appliedInSession: false,
+      },
+      projectRules: {
+        items: [
+          {
+            key: "agents-md",
+            displayPath: "AGENTS.md",
+            compactLabel: "AGENTS.md",
+            status: "loaded",
+            truncated: false,
+          },
+          {
+            key: "ui-facts",
+            displayPath: "packages/ui",
+            compactLabel: "packages/ui",
+            status: "facts",
+            truncated: false,
+          },
+        ],
+        summaryNames: ["AGENTS.md"],
+        overflowCount: 1,
+      },
+      memoryRecall: {
+        items: memoryItems,
+        activeCount: memoryItems.filter((item) => !item.muted).length,
+        mutedCount: memoryItems.filter((item) => item.muted).length,
+        totalCount: memoryItems.length,
+      },
+    },
+    onOpenModelPromptSettings: () => {},
+    onOpenProjectRulesSettings: () => {},
+    onOpenMemorySettings: () => {},
+    onToggleMuteMemory: async (filename, nextMuted) => {
+      setMutedFiles((current) =>
+        nextMuted
+          ? current.includes(filename)
+            ? current
+            : [...current, filename]
+          : current.filter((item) => item !== filename),
+      );
+    },
+  };
+
+  (
+    globalThis as typeof globalThis & { __statusPanelStageFixture?: unknown }
+  ).__statusPanelStageFixture = {
+    configure: (params: {
+      stageHeight?: number;
+      richContent?: boolean;
+      layoutMode?: "none" | "auto" | "inline";
+      variant?: "mini" | "panel" | null;
+    }) => {
+      if (params.stageHeight !== undefined) setStageHeight(params.stageHeight);
+      if (params.richContent !== undefined) setRichContent(params.richContent);
+      if (params.layoutMode !== undefined) setLayoutMode(params.layoutMode);
+      if (params.variant !== undefined) setVariant(params.variant);
+    },
+    ready: () => true,
+  };
+
+  return (
+    <div
+      data-testid="status-panel-stage"
+      className="@container/conversation relative flex min-h-0 w-full flex-col bg-background text-foreground"
+      style={{ height: stageHeight }}
+    >
+      <button
+        type="button"
+        data-testid="stage-underlay"
+        style={{ position: "absolute", bottom: 24, right: 32 }}
+        className="rounded-md border border-border bg-surface px-3 py-1.5 text-ui-xs text-foreground"
+      >
+        underlay
+      </button>
+      <ConversationStatusPanel
+        workspacePath="/repo"
+        parentSessionId="stage-session"
+        rootSessionId="stage-session"
+        gitSummary={{
+          isGitAvailable: true,
+          isRepository: true,
+          currentBranch: "L-GO",
+          isDetached: false,
+          ahead: 0,
+          behind: 0,
+          stagedCount: 0,
+          unstagedCount: 2,
+          untrackedCount: 0,
+          hasConflicts: false,
+        }}
+        gitDirtyFileCount={2}
+        gitWorktreeChangeSummary={{ added: 122, removed: 0 }}
+        showRolesSection={richContent}
+        roleAgents={richContent ? stageAgents : []}
+        autoRoleDelegation
+        onToggleAutoDelegation={() => {}}
+        onOpenRoleSettings={() => {}}
+        contextReadout={richContent ? contextReadout : undefined}
+        onRefreshGit={() => {}}
+        layoutMode={layoutMode}
+        summaryPanelVariantOverride={variant}
+        onVariantChange={setVariant}
+      />
+    </div>
+  );
+}
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ServiceProvider services={services}>
@@ -1095,6 +1257,8 @@ createRoot(document.getElementById("root")!).render(
                       <PlansFixture />
                     ) : new URLSearchParams(location.search).has("teams") ? (
                       <TeamsFixture />
+                    ) : new URLSearchParams(location.search).has("statusPanelStage") ? (
+                      <StatusPanelStageFixture />
                     ) : (
                       <FixtureApp />
                     )}

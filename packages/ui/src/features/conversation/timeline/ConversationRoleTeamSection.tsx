@@ -178,14 +178,7 @@ export function ConversationRoleTeamSection({
       )}
     >
       <section className="min-w-0 flex-none">
-        {/* 根因：非 Git 空工作区下角色区位于面板最顶部时，右上角悬浮的 ... 与最小化按钮会遮挡并劫持自动分工开关点击。
-            修复依据：!separated（视觉首位）时为右侧预留 60px（pr-15）安全避让区，标题允许截断避免窄屏裁切开关。 */}
-        <div
-          className={cn(
-            "mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2",
-            !separated && "pr-15",
-          )}
-        >
+        <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2">
           <CollapsibleTrigger asChild>
             <button
               type="button"

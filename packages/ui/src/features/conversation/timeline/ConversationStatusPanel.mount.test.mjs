@@ -100,3 +100,18 @@ test("运行中智能体行采用两行紧凑布局、纯时长简写、供应�
   const props = session.slice(session.indexOf("<ConversationStatusPanel"));
   assert.match(props, /modelSelectionView=\{modelCatalogView\}/u);
 });
+
+test("宽屏状态面板自适应会话容器高度且顶部控制栏与滚动内容隔离", () => {
+  const impl = source.slice(source.indexOf("function ConversationStatusPanelImpl("));
+  assert.match(impl, /@min-\[1280px\]\/conversation:bottom-0/u);
+  assert.match(impl, /@min-\[1280px\]\/conversation:items-start/u);
+  assert.match(impl, /@min-\[1280px\]\/conversation:pb-4/u);
+  assert.match(impl, /@min-\[1280px\]\/conversation:max-h-full/u);
+  assert.match(impl, /max-h-\[min\(64dvh,32rem\)\]/u);
+  const chromeStart = impl.indexOf('data-status-panel-chrome="true"');
+  const scrollStart = impl.indexOf("lcode-panel-scroll lcode-panel-scroll-card");
+  assert.ok(chromeStart !== -1 && scrollStart !== -1 && chromeStart < scrollStart);
+  const chromeBlock = impl.slice(chromeStart, scrollStart);
+  assert.doesNotMatch(chromeBlock, /\babsolute\b/u);
+  assert.match(chromeBlock, /\bshrink-0\b/u);
+});
