@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import type {
   ProjectMemoryGovernanceSnapshot,
@@ -14,7 +14,6 @@ import { MemoryRejectedLedgerCard } from "./MemoryRejectedLedgerCard.js";
 
 export function MemoryGovernancePanel({
   governance,
-  workspaceHeader,
   memoryObservationEnabled = true,
   onEnableObservation,
   onSelectFile,
@@ -23,7 +22,6 @@ export function MemoryGovernancePanel({
   onUndoConsolidation,
 }: {
   governance: ProjectMemoryGovernanceSnapshot;
-  workspaceHeader?: ReactNode;
   memoryObservationEnabled?: boolean;
   onEnableObservation?: () => Promise<void>;
   onSelectFile?: (fileName: string) => void;
@@ -72,15 +70,6 @@ export function MemoryGovernancePanel({
 
   return (
     <div data-testid="memory-governance-panel" className="space-y-4">
-      {workspaceHeader ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {workspaceHeader}
-          <span className="text-ui-xs text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.memory.governance.scopeHint" })}
-          </span>
-        </div>
-      ) : null}
-
       {!memoryObservationEnabled ? (
         <SettingsNotice
           tone="info"

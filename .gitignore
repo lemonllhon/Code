@@ -292,6 +292,7 @@ nul
 !/packages/web/test/session-output-speed.test.mjs
 !/packages/web/test/model-speed.test.mjs
 !/packages/web/test/memory-settings.test.mjs
+!/packages/web/test/memory-settings-layout.test.mjs
 !/packages/web/test/worktree-memory-settings.test.mjs
 !/packages/web/test/fixtures/memory-settings.html
 !/packages/web/test/fixtures/memory-settings.tsx

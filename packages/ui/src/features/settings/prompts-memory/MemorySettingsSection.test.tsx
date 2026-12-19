@@ -11,6 +11,7 @@ import enUS from "@/shared/i18n/locales/en-US.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import { MemorySettingsSection } from "./MemorySettingsSection.js";
 import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
+import { MemoryWorkspaceContextBar } from "./MemoryWorkspaceContextBar.js";
 
 test("memory settings exposes an independent automatic history recall switch and help trigger", () => {
   const markup = renderToStaticMarkup(
@@ -156,11 +157,36 @@ test("three-region tabs expose default-on recall observation switch in policy ta
     </LCodeIntlProvider>,
   );
 
-  assert.match(markup, /data-testid="settings-memory-tab-library"/);
-  assert.match(markup, /data-testid="settings-memory-tab-governance"/);
-  assert.match(markup, /data-testid="settings-memory-tab-settings"/);
+  const settingsIdx = markup.indexOf('data-testid="settings-memory-tab-settings"');
+  const libraryIdx = markup.indexOf('data-testid="settings-memory-tab-library"');
+  const governanceIdx = markup.indexOf('data-testid="settings-memory-tab-governance"');
+  assert.ok(settingsIdx > 0 && libraryIdx > settingsIdx && governanceIdx > libraryIdx);
   assert.match(markup, /data-testid="settings-memory-observation-switch"/);
   assert.match(markup, /记录 7 天 \/ 30 天真实召回统计/);
+});
+
+test("MemoryWorkspaceContextBar renders tail-preserving RTL/BDI path without breaking contiguous path text", () => {
+  const memoryRoot = "E:\\Biancheng\\Ai\\zcode-full\\.lcode\\memory";
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <MemoryWorkspaceContextBar
+        selectedWorkspace={{
+          id: "zcode-full",
+          label: "zcode-full",
+          storageLocation: "workspace",
+          memoryRoot,
+          updatedAt: 1780000000000,
+          files: [],
+        }}
+        workspaces={[]}
+        refreshing={false}
+        onScopeKeyChange={() => undefined}
+        onRefresh={async () => undefined}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /dir="rtl"/);
+  assert.ok(markup.includes(`<bdi dir="ltr">${memoryRoot}</bdi>`));
 });
 
 test("MemoryGovernancePanel shows paused observation notice and top recalled files when populated", () => {

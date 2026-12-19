@@ -5,7 +5,8 @@ export const memoryGovernanceZhCN: Record<string, string> = {
   "settings.memory.tabs.library": "记忆库",
   "settings.memory.tabs.governance": "召回与治理",
   "settings.memory.tabs.settings": "策略与存储",
-  "settings.memory.tabs.recallBadge": "7天 {count} 轮",
+  "settings.memory.tabs.recallBadge": "近 7 天真实召回 {count} 轮",
+  "settings.memory.tabs.recallShortBadge": "7天 · {count}",
   "settings.memory.observation.label": "记录 7 天 / 30 天真实召回统计",
   "settings.memory.observation.defaultBadge": "默认开启",
   "settings.memory.observation.description":
@@ -77,7 +78,8 @@ export const memoryGovernanceEnUS: Record<string, string> = {
   "settings.memory.tabs.library": "Memory library",
   "settings.memory.tabs.governance": "Recall & governance",
   "settings.memory.tabs.settings": "Policy & storage",
-  "settings.memory.tabs.recallBadge": "7d {count} turns",
+  "settings.memory.tabs.recallBadge": "{count} real recall turns in the last 7 days",
+  "settings.memory.tabs.recallShortBadge": "7d · {count}",
   "settings.memory.observation.label": "Record 7d / 30d recall statistics",
   "settings.memory.observation.defaultBadge": "Default on",
   "settings.memory.observation.description":

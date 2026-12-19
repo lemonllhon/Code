@@ -42,47 +42,6 @@ test(
       await page.getByRole("option", { name, exact: true }).click();
     }
     await t.test(
-      "three-region tabs support inline markdown preview, recall dashboard jump, and observation toggle",
-      async () => {
-        const page = await pageFor();
-        await page.getByTestId("settings-memory-count").waitFor();
-        await page
-          .getByTestId("settings-memory-preview")
-          .filter({ hasText: "Tier-0 built-ins run in lcode-execd." })
-          .waitFor();
-        await page.getByTestId("settings-memory-file-MEMORY.md").click();
-        await page
-          .getByTestId("settings-memory-preview")
-          .filter({ hasText: "# Memory Index" })
-          .waitFor();
-        await page.getByTestId("settings-memory-filter-locked").click();
-        assert.equal(await page.getByTestId("settings-memory-file-MEMORY.md").count(), 0);
-        assert.equal(
-          await page.getByTestId("settings-memory-file-agent-execution-environment.md").count(),
-          1,
-        );
-        await page.getByTestId("settings-memory-filter-all").click();
-
-        await page.getByTestId("settings-memory-tab-governance").click();
-        await page.getByTestId("memory-governance-panel").waitFor();
-        await page.getByTestId("memory-top-file-agent-execution-environment.md").click();
-        await page
-          .getByTestId("settings-memory-preview")
-          .filter({ hasText: "Tier-0 built-ins run in lcode-execd." })
-          .waitFor();
-
-        await openPolicyTab(page);
-        const obsSwitch = page.getByTestId("settings-memory-observation-switch");
-        assert.equal(await obsSwitch.getAttribute("aria-checked"), "true");
-        await obsSwitch.click();
-        assert.equal(await obsSwitch.getAttribute("aria-checked"), "false");
-
-        await page.getByTestId("settings-memory-tab-governance").click();
-        await page.getByTestId("settings-memory-enable-observation").click();
-        await page.getByTestId("settings-memory-enable-observation").waitFor({ state: "detached" });
-      },
-    );
-    await t.test(
       "copies once, keeps the old value while busy, refreshes both source catalogs",
       async () => {
         const page = await pageFor();

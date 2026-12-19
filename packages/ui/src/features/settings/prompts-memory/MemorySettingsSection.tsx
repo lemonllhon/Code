@@ -1,20 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen } from "lucide-react";
-import { type IMemoryService, type ProjectMemoryWorkspaceSummary } from "@lcode/services";
-import {
-  TID_SETTINGS_MEMORY_REFRESH,
-  TID_SETTINGS_MEMORY_SCOPE_ICON,
-  TID_SETTINGS_MEMORY_SCOPE_TRIGGER,
-  TID_SETTINGS_MEMORY_SWITCH,
-  TID_SETTINGS_MEMORY_WORKSPACE,
-} from "@lcode/shared";
+import { FolderOpen, SlidersHorizontal } from "lucide-react";
+import type { IMemoryService } from "@lcode/services";
+import { TID_SETTINGS_MEMORY_REFRESH, TID_SETTINGS_MEMORY_SWITCH } from "@lcode/shared";
 import { runUserAction, runUserActionAsync } from "@/shared/lib/userActionTelemetry.js";
 import { Switch } from "@/components/ui/switch.js";
-import { TabsContent } from "@/components/ui/tabs.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { PluginScopeMenu } from "@/features/settings/plugins-mcp/PluginScopeMenu.js";
 import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
-import { SettingsSegmentedTabs } from "@/features/settings/shell/SettingsSegmentedTabs.js";
 import {
   SettingsEmptyState,
   SettingsNotice,
@@ -23,6 +15,7 @@ import {
 import { MemorySettingsViewer } from "./MemorySettingsViewer.js";
 import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
 import { MemoryPolicySettingsPanel } from "./MemoryPolicySettingsPanel.js";
+import { MemoryWorkspaceContextBar } from "./MemoryWorkspaceContextBar.js";
 import { useMemoryWorkspaceCatalog } from "./hooks/useMemoryWorkspaceCatalog.js";
 import { useMemoryWorkspaceGovernance } from "./hooks/useMemoryWorkspaceGovernance.js";
 import type {
@@ -30,7 +23,7 @@ import type {
   MemoryStorageLocation,
 } from "@/features/settings/prompts-memory/hooks/useMemoryStorageSettings.js";
 
-type MemorySettingsTab = "library" | "governance" | "settings";
+type MemorySettingsTab = "settings" | "library" | "governance";
 
 type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories"> &
   Partial<
@@ -44,6 +37,12 @@ type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories"> &
       | "undoLastConsolidation"
     >
   >;
+
+const MEMORY_TAB_TRIGGER_CLASS =
+  "min-h-7 flex-none gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle transition-colors hover:text-foreground data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none";
+
+const MEMORY_TAB_COUNT_CLASS =
+  "rounded-sm bg-background/70 px-1.5 py-0.5 text-ui-xs font-normal tabular-nums text-foreground-subtle";
 
 export function MemorySettingsSection({
   memoryEnabled,
@@ -169,12 +168,7 @@ export function MemorySettingsSection({
     [memoryService],
   );
 
-  const sourceLabel = (workspace: ProjectMemoryWorkspaceSummary) =>
-    intl.formatMessage({
-      id: `settings.memory.storage.source.${workspace.storageLocation ?? "profile"}`,
-    });
-
-  const governanceRefreshAction = (
+  const fallbackRefreshAction = (
     <SettingsResourceHeaderActions
       onRefresh={() => void handleRefresh()}
       refreshing={catalogState === "loading"}
@@ -183,30 +177,9 @@ export function MemorySettingsSection({
     />
   );
 
-  const tabItems = [
-    {
-      value: "library" as const,
-      label: intl.formatMessage({ id: "settings.memory.tabs.library" }),
-      count: canBrowse && selectedWorkspace ? selectedWorkspace.files.length : undefined,
-      disabled: !canBrowse,
-      testId: "settings-memory-tab-library",
-    },
-    {
-      value: "governance" as const,
-      label: intl.formatMessage({ id: "settings.memory.tabs.governance" }),
-      count:
-        canBrowse && workspaceGovernance.governance
-          ? workspaceGovernance.governance.recall.recallTurns7d
-          : undefined,
-      disabled: !canBrowse,
-      testId: "settings-memory-tab-governance",
-    },
-    {
-      value: "settings" as const,
-      label: intl.formatMessage({ id: "settings.memory.tabs.settings" }),
-      testId: "settings-memory-tab-settings",
-    },
-  ];
+  const recallTurns7d = workspaceGovernance.governance?.recall.recallTurns7d ?? 0;
+  const showSharedWorkspaceBar =
+    canBrowse && activeTab !== "settings" && !catalogError && Boolean(selectedWorkspace);
 
   return (
     <div className="space-y-6">
@@ -243,80 +216,73 @@ export function MemorySettingsSection({
         />
       </div>
 
-      <SettingsSegmentedTabs
-        variant="bar"
-        listClassName="justify-start"
-        ariaLabel={intl.formatMessage({ id: "settings.memory.tabs.ariaLabel" })}
+      <Tabs
         value={activeTab}
-        onValueChange={setActiveTab}
-        items={tabItems}
+        onValueChange={(nextValue) => setActiveTab(nextValue as MemorySettingsTab)}
+        className="gap-0"
       >
-        <TabsContent value="library" className="mt-4">
-          {canBrowse ? (
-            <MemorySettingsViewer
-              catalogError={catalogError}
-              catalogState={catalogState}
+        {/* 策略与存储（全局配置）置于最前，右侧以细竖线分隔项目级视图（记忆库 / 召回与治理）。 */}
+        <TabsList
+          aria-label={intl.formatMessage({ id: "settings.memory.tabs.ariaLabel" })}
+          className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border border-border bg-surface p-0.5"
+        >
+          <TabsTrigger
+            value="settings"
+            data-testid="settings-memory-tab-settings"
+            className={MEMORY_TAB_TRIGGER_CLASS}
+          >
+            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+            <span>{intl.formatMessage({ id: "settings.memory.tabs.settings" })}</span>
+          </TabsTrigger>
+          <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-border sm:inline-block" />
+          <TabsTrigger
+            value="library"
+            disabled={!canBrowse}
+            data-testid="settings-memory-tab-library"
+            className={MEMORY_TAB_TRIGGER_CLASS}
+          >
+            <span>{intl.formatMessage({ id: "settings.memory.tabs.library" })}</span>
+            {canBrowse && selectedWorkspace ? (
+              <span className={MEMORY_TAB_COUNT_CLASS}>{selectedWorkspace.files.length}</span>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger
+            value="governance"
+            disabled={!canBrowse}
+            data-testid="settings-memory-tab-governance"
+            title={
+              recallTurns7d > 0
+                ? intl.formatMessage(
+                    { id: "settings.memory.tabs.recallBadge" },
+                    { count: recallTurns7d },
+                  )
+                : undefined
+            }
+            className={MEMORY_TAB_TRIGGER_CLASS}
+          >
+            <span>{intl.formatMessage({ id: "settings.memory.tabs.governance" })}</span>
+            {canBrowse && recallTurns7d > 0 ? (
+              <span className={`${MEMORY_TAB_COUNT_CLASS} font-mono`}>
+                {intl.formatMessage(
+                  { id: "settings.memory.tabs.recallShortBadge" },
+                  { count: recallTurns7d },
+                )}
+              </span>
+            ) : null}
+          </TabsTrigger>
+        </TabsList>
+
+        {showSharedWorkspaceBar && selectedWorkspace ? (
+          <div className="mt-4">
+            <MemoryWorkspaceContextBar
               selectedWorkspace={selectedWorkspace}
               workspaces={displayWorkspaces}
-              governance={workspaceGovernance.governance}
-              selectedFileName={selectedFileName}
-              previewRefreshVersion={previewRefreshVersion}
-              readMemoryFile={readMemoryFile}
-              onSelectFileName={setSelectedFileName}
-              onRefresh={handleRefresh}
+              refreshing={catalogState === "loading"}
               onScopeKeyChange={handleScopeKeyChange}
-              onToggleLock={workspaceGovernance.toggleLock}
-              onRejectFile={workspaceGovernance.rejectFile}
+              onRefresh={handleRefresh}
             />
-          ) : null}
-        </TabsContent>
-
-        <TabsContent value="governance" className="mt-4">
-          {!canBrowse ? null : catalogError ? (
-            <SettingsNotice tone="destructive" role="alert" action={governanceRefreshAction}>
-              {catalogError}
-            </SettingsNotice>
-          ) : catalogState === "loading" && displayWorkspaces.length === 0 ? (
-            <SettingsEmptyState
-              role="status"
-              description={intl.formatMessage({ id: "settings.memory.viewer.loading" })}
-            />
-          ) : !selectedWorkspace || !workspaceGovernance.governance ? (
-            <SettingsEmptyState
-              icon={<FolderOpen />}
-              description={intl.formatMessage({ id: "settings.memory.viewer.empty" })}
-              action={governanceRefreshAction}
-            />
-          ) : (
-            <MemoryGovernancePanel
-              governance={workspaceGovernance.governance}
-              memoryObservationEnabled={memoryObservationEnabled}
-              onEnableObservation={
-                onMemoryObservationEnabledChange
-                  ? () => onMemoryObservationEnabledChange(true)
-                  : undefined
-              }
-              onSelectFile={handleJumpToFile}
-              onAddRejected={workspaceGovernance.addRejected}
-              onRemoveRejected={workspaceGovernance.removeRejected}
-              onUndoConsolidation={workspaceGovernance.undoConsolidation}
-              workspaceHeader={
-                <PluginScopeMenu
-                  includeUser={false}
-                  selectedScopeKey={selectedWorkspace.id}
-                  workspaceOptions={displayWorkspaces.map((workspace) => ({
-                    key: workspace.id,
-                    label: `${workspace.label} · ${sourceLabel(workspace)}`,
-                  }))}
-                  onScopeKeyChange={handleScopeKeyChange}
-                  triggerIconTestId={TID_SETTINGS_MEMORY_SCOPE_ICON}
-                  triggerTestId={TID_SETTINGS_MEMORY_SCOPE_TRIGGER}
-                  workspaceOptionTestIdPrefix={TID_SETTINGS_MEMORY_WORKSPACE}
-                />
-              }
-            />
-          )}
-        </TabsContent>
+          </div>
+        ) : null}
 
         <TabsContent value="settings" className="mt-4">
           <MemoryPolicySettingsPanel
@@ -332,7 +298,70 @@ export function MemorySettingsSection({
             onComposerPredictionsEnabledChange={onComposerPredictionsEnabledChange}
           />
         </TabsContent>
-      </SettingsSegmentedTabs>
+
+        <TabsContent value="library" className={showSharedWorkspaceBar ? "mt-3" : "mt-4"}>
+          {!canBrowse ? null : catalogError ? (
+            <SettingsNotice tone="destructive" role="alert" action={fallbackRefreshAction}>
+              {catalogError}
+            </SettingsNotice>
+          ) : catalogState === "loading" && displayWorkspaces.length === 0 ? (
+            <SettingsEmptyState
+              role="status"
+              description={intl.formatMessage({ id: "settings.memory.viewer.loading" })}
+            />
+          ) : !selectedWorkspace ? (
+            <SettingsEmptyState
+              icon={<FolderOpen />}
+              description={intl.formatMessage({ id: "settings.memory.viewer.empty" })}
+              action={fallbackRefreshAction}
+            />
+          ) : (
+            <MemorySettingsViewer
+              selectedWorkspace={selectedWorkspace}
+              governance={workspaceGovernance.governance}
+              selectedFileName={selectedFileName}
+              previewRefreshVersion={previewRefreshVersion}
+              readMemoryFile={readMemoryFile}
+              onSelectFileName={setSelectedFileName}
+              onToggleLock={workspaceGovernance.toggleLock}
+              onRejectFile={workspaceGovernance.rejectFile}
+            />
+          )}
+        </TabsContent>
+
+        <TabsContent value="governance" className={showSharedWorkspaceBar ? "mt-3" : "mt-4"}>
+          {!canBrowse ? null : catalogError ? (
+            <SettingsNotice tone="destructive" role="alert" action={fallbackRefreshAction}>
+              {catalogError}
+            </SettingsNotice>
+          ) : catalogState === "loading" && displayWorkspaces.length === 0 ? (
+            <SettingsEmptyState
+              role="status"
+              description={intl.formatMessage({ id: "settings.memory.viewer.loading" })}
+            />
+          ) : !selectedWorkspace || !workspaceGovernance.governance ? (
+            <SettingsEmptyState
+              icon={<FolderOpen />}
+              description={intl.formatMessage({ id: "settings.memory.viewer.empty" })}
+              action={fallbackRefreshAction}
+            />
+          ) : (
+            <MemoryGovernancePanel
+              governance={workspaceGovernance.governance}
+              memoryObservationEnabled={memoryObservationEnabled}
+              onEnableObservation={
+                onMemoryObservationEnabledChange
+                  ? () => onMemoryObservationEnabledChange(true)
+                  : undefined
+              }
+              onSelectFile={handleJumpToFile}
+              onAddRejected={workspaceGovernance.addRejected}
+              onRemoveRejected={workspaceGovernance.removeRejected}
+              onUndoConsolidation={workspaceGovernance.undoConsolidation}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
