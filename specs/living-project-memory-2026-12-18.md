@@ -35,6 +35,13 @@ Upgrade LCode's existing Project Memory (`memory-state/` writer-locked journal, 
 6. **Auxiliary LLM `finish_reason === "length"` Guard**:
    - `review-generation.ts` and `review-verification.ts` already reject `finishReason === "length"` with `MemoryReviewError("output_truncated")`.
    - `runMemoryAgentLoop` (`memory-agent-loop.ts`) MUST likewise throw `MemoryExtractionTruncatedError` on `response.finishReason === "length"` instead of breaking as a normal completion, preventing callers/schedulers from advancing cursors past truncated responses.
+7. **Three-Region Tab Layout & Inline Read-Only Preview (`MemorySettingsSection`)**:
+   - Top master status bar keeps the workspace memory status pill and master toggle (`TID_SETTINGS_MEMORY_SWITCH`) reachable from every tab.
+   - Separates concerns into three explicit tabs:
+     - **`记忆库` (`library`, default when `memoryEnabled && projectMemoryViewerAvailable`)**: workspace selector, compact storage source/path bar (`TID_SETTINGS_MEMORY_STORAGE_SOURCE`), search input, quick filter chips (`all` / `locked` / `recalled` in last 7 days), and a responsive master-detail split (`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]`) with file list on the left and inline read-only Markdown preview (`TID_SETTINGS_MEMORY_PREVIEW`, loaded via `IMemoryService.readProjectMemoryFile` with request-id stale-response cancellation) plus lock / reject / external editor actions on the right.
+     - **`召回与治理` (`governance`)**: shared workspace selector, observation-paused notice with one-click re-enable when `memoryObservationEnabled === false`, 4 KPI summary cards (7d recall, 30d total, verification & feedback, governance protection), 7-day real recall bar chart with `undoLastConsolidation`, top recalled files ranking (clicking jumps to `记忆库` and selects that file), and the workspace-scoped anti-rebound rejected ledger.
+     - **`策略与存储` (`settings`, automatic fallback when memory is disabled or local viewer is unavailable)**: `memoryObservationEnabled` switch (default ON), `memoryStorageLocation` control with copy/conflict feedback, `sessionRecallEnabled` switch with help tooltip, and `composerPredictionsEnabled` switch.
+   - All controls use `DESIGN.md` semantic color tokens and `text-ui-*` scale, support all shipped themes, and fit 390px mobile viewports without horizontal overflow.
 
 ## 2. State Ownership & Sequence
 

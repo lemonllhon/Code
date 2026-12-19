@@ -1823,6 +1823,8 @@ export const lcodeSessionRuntimePreferencesResultSchema = z
     nativeSearchEnhancementsEnabled: z.boolean(),
     webSearchFallback: webSearchFallbackConfigSchema.optional(),
     memoryEnabled: z.boolean().default(false),
+    // 默认开启时不补响应字段以兼容旧 strict Agent；仅用户显式关闭时传 false。
+    memoryObservationEnabled: z.boolean().optional(),
     // 初始 profile 不补成响应字段，兼容旧 strict Agent；选择 workspace 或发生版本切换时才扩展报文。
     memoryStorageLocation: memoryStorageLocationSchema.optional(),
     // 字段缺席在接收端按 0 解释；schema 不补 0，避免破坏旧 Host/Agent 的报文兼容。

@@ -4,8 +4,9 @@
 
 ## 产品规则与所有者
 
-- 原 Markdown 是内容事实，SessionStore/执行事件是完成与验收事实。Runtime 冻结实际注入引用，Node Project Memory adapter 在同一根的 writer lock 下幂等保存观测；不增加正文写入路径、详情页或模型请求。
-- `memory.observationEnabled`、`memory.rankingExperimentEnabled` 均默认 false，可通过已有 JSON 配置开启；仅新建/冷恢复 Runtime 物化配置。关闭观察停止新增记录；关闭排序立即恢复新 Runtime 的原 BM25。关闭观察不会停止原自动提取，原维护开关仍控制维护请求。
+- 原 Markdown 是内容事实，SessionStore/执行事件是完成与验收事实。Runtime 冻结实际注入引用，Node Project Memory adapter 在同一根的 writer lock 下幂等保存观测；不增加正文写入路径或模型请求（设置页仅新增只读 Markdown 预览）。
+- `memory.observationEnabled` 默认 `true`（零额外模型请求、仅记录相对路径/哈希与计数，驱动 7 天 / 30 天真实召回看板开箱可用）；`memory.rankingExperimentEnabled` 仍默认 `false`（严格 opt-in）。
+- Desktop/Web 应用设置唯一所有者 `ISettingService` 暴露 `memoryObservationEnabled`（默认 `true`），并在设置 → 记忆「策略与存储」提供显式开关（多窗口通过 Main 失效通知同步，Main 不缓存业务状态）。Host 运行期偏好协议（`lcodeSessionRuntimePreferencesResultSchema`）新增可选字段 `memoryObservationEnabled?: boolean`：默认开启时省略该字段以保持旧 strict Agent 报文兼容，仅在用户显式关闭时下发 `false`。仅新建/冷恢复 Runtime 物化配置；关闭观察停止新增记录且保留已有观测文件，关闭排序立即恢复新 Runtime 的原 BM25，关闭观察不会停止原自动提取，原维护开关仍控制维护请求。
 - 首个真实用户轮召回后只记录实际 attachment 中的最多 4 个条目，保存相对路径、完整原始字节 hash 或 unknown、匹配数量、注入字符量。没有完整 hash 的条目可观察，但不能参与排序。不保存正文、query、纠正原文、命中词或工具输出。
 - 命中数量是有界计数，超过 4000 时饱和为 4000；大查询与完整读取的大记忆不能因命中词数量超限而丢失整轮注入观测。注入字符量仍是实际 attachment 的字符数。
 - 完成、失败、取消分别记录；普通完成不是验收通过。verification 缺省 unknown，真实核验需独立事件引用，标明 model/strict-evidence 依据；legacy 请求故障默认放行仍为 unknown。Goal 核验晚于普通完成时追加独立记录，read 派生当前核验状态，不改首次观测。重复完成、冷恢复不重记；相同 session/turn 的冲突数据被拒绝，不覆盖。

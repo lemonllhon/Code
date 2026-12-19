@@ -141,3 +141,15 @@ test("proxy and certificate patches trigger immediate Chromium network policy re
   assert.deepEqual(h.notifications, [[], [], []]);
   assert.deepEqual(h.warnings, []);
 });
+
+test("memory observation toggle invalidates settings across live windows", () => {
+  const h = fixture();
+  h.send({ memoryObservationEnabled: false });
+  assert.deepEqual(h.notifications, [
+    [PlatformChannels.SettingsChanged],
+    [PlatformChannels.SettingsChanged],
+    [],
+  ]);
+  assert.deepEqual(h.native, []);
+  assert.deepEqual(h.warnings, []);
+});

@@ -343,7 +343,7 @@ export const DefaultRuntimeConfig: RuntimeConfig = {
   memory: {
     use: true,
     storageLocation: "profile",
-    observationEnabled: false,
+    observationEnabled: true,
     rankingExperimentEnabled: false,
   },
   sessionRecall: {

@@ -238,7 +238,7 @@ export function resolveAppRuntimeConfig(input: {
       observationEnabled:
         options.runtimeConfig?.memory?.observationEnabled ??
         configResult.config.memory.observationEnabled ??
-        false,
+        true,
       rankingExperimentEnabled:
         options.runtimeConfig?.memory?.rankingExperimentEnabled ??
         configResult.config.memory.rankingExperimentEnabled ??

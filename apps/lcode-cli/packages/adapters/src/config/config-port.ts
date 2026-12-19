@@ -68,7 +68,10 @@ export class ConfigPortImpl implements ConfigPort {
         use: this.store.get(ConfigKey.MemoryUse) ?? DefaultConfig.memory.use,
         storageLocation: this.store.get(ConfigKey.MemoryStorageLocation) ?? "profile",
         storageRevision: this.store.get(ConfigKey.MemoryStorageRevision),
-        observationEnabled: this.store.get(ConfigKey.MemoryObservationEnabled) ?? false,
+        observationEnabled:
+          this.store.get(ConfigKey.MemoryObservationEnabled) ??
+          DefaultConfig.memory.observationEnabled ??
+          true,
         rankingExperimentEnabled: this.store.get(ConfigKey.MemoryRankingExperimentEnabled) ?? false,
       },
       sessionRecall: {
@@ -191,8 +194,9 @@ function getDefaultValue(key: ConfigKey): unknown {
     case ConfigKey.MemoryStorageRevision:
       return undefined;
     case ConfigKey.MemoryObservationEnabled:
+      return defaults.memory.observationEnabled ?? true;
     case ConfigKey.MemoryRankingExperimentEnabled:
-      return false;
+      return defaults.memory.rankingExperimentEnabled ?? false;
     case ConfigKey.SessionRecallEnabled:
       return defaults.sessionRecall.enabled;
     case ConfigKey.McpServers:

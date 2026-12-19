@@ -196,6 +196,7 @@ interface SessionStartupPreferences {
     privacyProtectionEnabled: boolean;
   }>;
   memoryEnabled: boolean;
+  memoryObservationEnabled?: boolean;
   memoryStorageLocation: "profile" | "workspace";
   memoryStorageRevision: number;
   modelContextBudgetStrategy: LCodeModelContextBudgetStrategy;
@@ -3416,6 +3417,9 @@ async function resolveSessionStartupPreferences(
       privacyProtectionEnabled: source.parent.privacyProtectionEnabled === true,
       resolveProviderExecutionPolicy,
       memoryEnabled: source.parent.memoryEnabled,
+      ...(source.parent.memoryObservationEnabled === false
+        ? { memoryObservationEnabled: false }
+        : {}),
       memoryStorageLocation: source.parent.memoryStorageLocation ?? "profile",
       memoryStorageRevision: source.parent.memoryStorageRevision ?? 0,
       modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
@@ -3443,6 +3447,9 @@ async function resolveSessionStartupPreferences(
     privacyProtectionEnabled: runtimePreferences.privacyProtectionEnabled === true,
     resolveProviderExecutionPolicy,
     memoryEnabled: runtimePreferences.memoryEnabled,
+    ...(runtimePreferences.memoryObservationEnabled === false
+      ? { memoryObservationEnabled: false }
+      : {}),
     memoryStorageLocation: runtimePreferences.memoryStorageLocation ?? "profile",
     memoryStorageRevision: runtimePreferences.memoryStorageRevision ?? 0,
     modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
@@ -3541,6 +3548,9 @@ async function createRecord(
       // 写入 override，避免开启值反向覆盖用户已有的 CLI 禁用配置。
       memory: {
         ...(startupPreferences.memoryEnabled ? {} : { enabled: false }),
+        ...(startupPreferences.memoryObservationEnabled === false
+          ? { observationEnabled: false }
+          : {}),
         storageLocation: startupPreferences.memoryStorageLocation,
         storageRevision: startupPreferences.memoryStorageRevision,
       },
@@ -3647,6 +3657,9 @@ async function createRecord(
       providerExecutionPolicy: startupPreferences.providerExecutionPolicy,
       privacyProtectionEnabled: startupPreferences.privacyProtectionEnabled,
       memoryEnabled: startupPreferences.memoryEnabled,
+      ...(startupPreferences.memoryObservationEnabled === false
+        ? { memoryObservationEnabled: false }
+        : {}),
       memoryStorageLocation: startupPreferences.memoryStorageLocation,
       memoryStorageRevision: startupPreferences.memoryStorageRevision,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,

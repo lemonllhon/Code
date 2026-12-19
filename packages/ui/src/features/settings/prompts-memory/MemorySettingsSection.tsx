@@ -1,29 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleHelp } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import { type IMemoryService, type ProjectMemoryWorkspaceSummary } from "@lcode/services";
 import {
+  TID_SETTINGS_MEMORY_REFRESH,
+  TID_SETTINGS_MEMORY_SCOPE_ICON,
+  TID_SETTINGS_MEMORY_SCOPE_TRIGGER,
   TID_SETTINGS_MEMORY_SWITCH,
-  TID_SETTINGS_SESSION_RECALL_HELP,
-  TID_SETTINGS_SESSION_RECALL_SWITCH,
+  TID_SETTINGS_MEMORY_WORKSPACE,
 } from "@lcode/shared";
 import { runUserAction, runUserActionAsync } from "@/shared/lib/userActionTelemetry.js";
 import { Switch } from "@/components/ui/switch.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip.js";
+import { TabsContent } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { MemorySettingsViewer, type MemoryViewerLoadingState } from "./MemorySettingsViewer.js";
-import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
-import { SettingsEmptyState } from "@/features/settings/shell/SettingsPrimitives.js";
-import { MemoryStorageLocationControl } from "./MemoryStorageLocationControl.js";
+import { PluginScopeMenu } from "@/features/settings/plugins-mcp/PluginScopeMenu.js";
+import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
+import { SettingsSegmentedTabs } from "@/features/settings/shell/SettingsSegmentedTabs.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
+import { MemorySettingsViewer } from "./MemorySettingsViewer.js";
+import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
+import { MemoryPolicySettingsPanel } from "./MemoryPolicySettingsPanel.js";
+import { useMemoryWorkspaceCatalog } from "./hooks/useMemoryWorkspaceCatalog.js";
 import { useMemoryWorkspaceGovernance } from "./hooks/useMemoryWorkspaceGovernance.js";
 import type {
   MemoryStorageChangeResult,
   MemoryStorageLocation,
 } from "@/features/settings/prompts-memory/hooks/useMemoryStorageSettings.js";
+
+type MemorySettingsTab = "library" | "governance" | "settings";
 
 type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories"> &
   Partial<
@@ -38,45 +45,16 @@ type MemoryCatalogService = Pick<IMemoryService, "listProjectMemories"> &
     >
   >;
 
-function normalizeWorkspaceDisplayName(value: string): string {
-  const slug = value
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return slug || "project";
-}
-
-function buildWorkspaceDisplayNameMap(names: readonly string[]): ReadonlyMap<string, string> {
-  const matches = new Map<string, string>();
-  const ambiguous = new Set<string>();
-  for (const candidate of names) {
-    const displayName = candidate.trim();
-    const slug = normalizeWorkspaceDisplayName(displayName);
-    if (!displayName || !slug || ambiguous.has(slug)) continue;
-    const existing = matches.get(slug);
-    if (existing && existing !== displayName) {
-      matches.delete(slug);
-      ambiguous.add(slug);
-      continue;
-    }
-    matches.set(slug, displayName);
-  }
-  return matches;
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function MemorySettingsSection({
   memoryEnabled,
+  memoryObservationEnabled = true,
   composerPredictionsEnabled = false,
   onComposerPredictionsEnabledChange,
   memoryService,
   memoryStorageLocation,
   memoryStorageLocationLoading = false,
   onMemoryEnabledChange,
+  onMemoryObservationEnabledChange,
   onMemoryStorageLocationChange,
   onSessionRecallEnabledChange,
   projectMemoryViewerAvailable,
@@ -84,12 +62,14 @@ export function MemorySettingsSection({
   workspaceDisplayNames = [],
 }: {
   memoryEnabled: boolean;
+  memoryObservationEnabled?: boolean;
   composerPredictionsEnabled?: boolean;
   onComposerPredictionsEnabledChange?: (enabled: boolean) => Promise<unknown>;
   memoryService: MemoryCatalogService;
   memoryStorageLocation: MemoryStorageLocation;
   memoryStorageLocationLoading?: boolean;
   onMemoryEnabledChange: (enabled: boolean) => Promise<void>;
+  onMemoryObservationEnabledChange?: (enabled: boolean) => Promise<void>;
   onMemoryStorageLocationChange: (
     location: MemoryStorageLocation,
   ) => Promise<MemoryStorageChangeResult>;
@@ -99,114 +79,53 @@ export function MemorySettingsSection({
   workspaceDisplayNames?: readonly string[];
 }) {
   const { intl } = useLCodeIntl();
-  const catalogRequestIdRef = useRef(0);
-  const catalogAvailableRef = useRef(false);
-  const [catalogState, setCatalogState] = useState<MemoryViewerLoadingState>("idle");
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [workspaces, setWorkspaces] = useState<ProjectMemoryWorkspaceSummary[]>([]);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
-
-  const refreshCatalog = useCallback(async (): Promise<ProjectMemoryWorkspaceSummary[] | null> => {
-    if (!catalogAvailableRef.current) return null;
-    const requestId = catalogRequestIdRef.current + 1;
-    catalogRequestIdRef.current = requestId;
-    setCatalogState("loading");
-    setCatalogError(null);
-    try {
-      const result = await memoryService.listProjectMemories();
-      if (catalogRequestIdRef.current !== requestId) {
-        return null;
-      }
-      setWorkspaces(result);
-      setCatalogState("ready");
-      return result;
-    } catch (error) {
-      if (catalogRequestIdRef.current !== requestId) {
-        return null;
-      }
-      setWorkspaces([]);
-      setSelectedWorkspaceId(null);
-      setCatalogError(getErrorMessage(error));
-      setCatalogState("error");
-      return null;
-    }
-  }, [memoryService]);
+  const canBrowse = memoryEnabled && projectMemoryViewerAvailable;
+  const [activeTab, setActiveTab] = useState<MemorySettingsTab>(() =>
+    canBrowse ? "library" : "settings",
+  );
+  const prevCanBrowseRef = useRef(canBrowse);
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
 
   useEffect(() => {
-    catalogAvailableRef.current = memoryEnabled && projectMemoryViewerAvailable;
-    const invalidate = () => {
-      // 复制完成可能晚于卸载/关闭开关，旧回调不能重新读取或恢复已关闭的列表。
-      catalogAvailableRef.current = false;
-      catalogRequestIdRef.current += 1;
-    };
-    if (catalogAvailableRef.current) {
-      void refreshCatalog();
-      return invalidate;
+    const prev = prevCanBrowseRef.current;
+    prevCanBrowseRef.current = canBrowse;
+    if (!canBrowse) {
+      setActiveTab("settings");
+      setSelectedFileName(null);
+    } else if (!prev) {
+      setActiveTab("library");
     }
+  }, [canBrowse]);
 
-    catalogRequestIdRef.current += 1;
-    setCatalogState("idle");
-    setCatalogError(null);
-    setWorkspaces([]);
-    setSelectedWorkspaceId(null);
-    return invalidate;
-  }, [memoryEnabled, projectMemoryViewerAvailable, refreshCatalog]);
+  const {
+    catalogAvailableRef,
+    catalogState,
+    catalogError,
+    displayWorkspaces,
+    selectedWorkspace,
+    setSelectedWorkspaceId,
+    previewRefreshVersion,
+    refreshCatalog,
+  } = useMemoryWorkspaceCatalog(memoryService, canBrowse, workspaceDisplayNames);
 
-  const displayWorkspaces = useMemo(() => {
-    const displayNameBySlug = buildWorkspaceDisplayNameMap(workspaceDisplayNames);
-    const orderBySlug = new Map<string, number>();
-    for (const [index, name] of workspaceDisplayNames.entries()) {
-      const slug = normalizeWorkspaceDisplayName(name);
-      if (!orderBySlug.has(slug)) orderBySlug.set(slug, index);
-    }
-    return workspaces
-      .map((workspace, catalogIndex) => {
-        const slug = normalizeWorkspaceDisplayName(workspace.label);
-        return {
-          catalogIndex,
-          order: orderBySlug.get(slug) ?? Number.POSITIVE_INFINITY,
-          workspace: {
-            ...workspace,
-            label: displayNameBySlug.get(slug) ?? workspace.label,
-          },
-        };
-      })
-      .sort((left, right) => left.order - right.order || left.catalogIndex - right.catalogIndex)
-      .map(({ workspace }) => workspace);
-  }, [workspaceDisplayNames, workspaces]);
-  const selectedWorkspace = useMemo(
-    () => displayWorkspaces.find((workspace) => workspace.id === selectedWorkspaceId),
-    [displayWorkspaces, selectedWorkspaceId],
-  );
   const workspaceGovernance = useMemoryWorkspaceGovernance(
     memoryService,
     selectedWorkspace?.id ?? null,
-    memoryEnabled && projectMemoryViewerAvailable,
+    canBrowse,
     refreshCatalog,
   );
-
-  useEffect(() => {
-    const firstWorkspace = displayWorkspaces[0];
-    if (!firstWorkspace) {
-      setSelectedWorkspaceId(null);
-      return;
-    }
-    if (
-      !selectedWorkspaceId ||
-      !displayWorkspaces.some((workspace) => workspace.id === selectedWorkspaceId)
-    ) {
-      setSelectedWorkspaceId(firstWorkspace.id);
-    }
-  }, [displayWorkspaces, selectedWorkspaceId]);
 
   const handleRefresh = useCallback(async () => {
     await runUserActionAsync({
       input: { featureId: "settings.memory", action: "refresh_memory", trigger: "button" },
-      operation: refreshCatalog,
+      operation: async () => {
+        await refreshCatalog();
+        await workspaceGovernance.refresh();
+      },
       completed: { resultSource: "platform_result" },
       failureStage: "catalog_refresh",
     });
-  }, [refreshCatalog]);
+  }, [refreshCatalog, workspaceGovernance]);
 
   const handleStorageChange = useCallback(
     async (location: MemoryStorageLocation) => {
@@ -214,127 +133,206 @@ export function MemorySettingsSection({
       if (catalogAvailableRef.current) await refreshCatalog();
       return result;
     },
-    [onMemoryStorageLocationChange, refreshCatalog],
+    [catalogAvailableRef, onMemoryStorageLocationChange, refreshCatalog],
   );
+
+  const handleScopeKeyChange = useCallback(
+    (workspaceId: string) => {
+      runUserAction({
+        input: {
+          featureId: "settings.memory",
+          action: "change_memory_scope",
+          trigger: "select",
+        },
+        operation: () => {
+          setSelectedWorkspaceId(workspaceId);
+          setSelectedFileName(null);
+        },
+        completed: { resultSource: "local_commit" },
+        failureStage: "local_commit",
+      });
+    },
+    [setSelectedWorkspaceId],
+  );
+
+  const handleJumpToFile = useCallback((fileName: string) => {
+    setSelectedFileName(fileName);
+    setActiveTab("library");
+  }, []);
+
+  const readMemoryFile = useMemo(
+    () =>
+      memoryService.readProjectMemoryFile
+        ? (input: { workspaceId: string; fileName: string }) =>
+            memoryService.readProjectMemoryFile!(input)
+        : undefined,
+    [memoryService],
+  );
+
+  const sourceLabel = (workspace: ProjectMemoryWorkspaceSummary) =>
+    intl.formatMessage({
+      id: `settings.memory.storage.source.${workspace.storageLocation ?? "profile"}`,
+    });
+
+  const governanceRefreshAction = (
+    <SettingsResourceHeaderActions
+      onRefresh={() => void handleRefresh()}
+      refreshing={catalogState === "loading"}
+      refreshTestId={TID_SETTINGS_MEMORY_REFRESH}
+      refreshLabel={intl.formatMessage({ id: "settings.memory.viewer.refresh" })}
+    />
+  );
+
+  const tabItems = [
+    {
+      value: "library" as const,
+      label: intl.formatMessage({ id: "settings.memory.tabs.library" }),
+      count: canBrowse && selectedWorkspace ? selectedWorkspace.files.length : undefined,
+      disabled: !canBrowse,
+      testId: "settings-memory-tab-library",
+    },
+    {
+      value: "governance" as const,
+      label: intl.formatMessage({ id: "settings.memory.tabs.governance" }),
+      count:
+        canBrowse && workspaceGovernance.governance
+          ? workspaceGovernance.governance.recall.recallTurns7d
+          : undefined,
+      disabled: !canBrowse,
+      testId: "settings-memory-tab-governance",
+    },
+    {
+      value: "settings" as const,
+      label: intl.formatMessage({ id: "settings.memory.tabs.settings" }),
+      testId: "settings-memory-tab-settings",
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <SettingsGroupCard>
-        <SettingsRow
-          label={intl.formatMessage({
-            id: "settings.memory.workspaceMemory",
-          })}
-          description={intl.formatMessage({
-            id: "settings.memoryDescription",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.memory.workspaceMemory",
-              })}
-              checked={memoryEnabled}
-              data-testid={TID_SETTINGS_MEMORY_SWITCH}
-              onCheckedChange={(checked) => {
-                void onMemoryEnabledChange(checked);
-              }}
-            />
-          }
-        />
-        <MemoryStorageLocationControl
-          location={memoryStorageLocation}
-          disabled={!projectMemoryViewerAvailable || memoryStorageLocationLoading}
-          onChange={handleStorageChange}
-        />
-        <SettingsRow
-          label={
-            <span className="inline-flex items-center gap-1.5">
-              {intl.formatMessage({ id: "settings.memory.sessionRecall" })}
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={intl.formatMessage({
-                        id: "settings.memory.sessionRecallHelpLabel",
-                      })}
-                      className="inline-flex size-5 items-center justify-center rounded-md text-foreground-subtle outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-hover"
-                      data-testid={TID_SETTINGS_SESSION_RECALL_HELP}
-                    >
-                      <CircleHelp aria-hidden="true" className="size-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent sideOffset={6}>
-                    {intl.formatMessage({ id: "settings.memory.sessionRecallHelp" })}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-card-border bg-card px-4 py-3.5">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-ui-base font-medium text-foreground">
+              {intl.formatMessage({ id: "settings.memory.workspaceMemory" })}
             </span>
-          }
-          description={intl.formatMessage({
-            id: "settings.memory.sessionRecallDescription",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({ id: "settings.memory.sessionRecall" })}
-              checked={sessionRecallEnabled}
-              data-testid={TID_SETTINGS_SESSION_RECALL_SWITCH}
-              onCheckedChange={(checked) => {
-                void onSessionRecallEnabledChange(checked);
-              }}
-            />
-          }
-        />
-        <SettingsRow
-          label={intl.formatMessage({ id: "settings.composerPredictions" })}
-          description={intl.formatMessage({ id: "settings.composerPredictionsDescription" })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({ id: "settings.composerPredictions" })}
-              data-testid="settings-composer-predictions"
-              checked={composerPredictionsEnabled}
-              disabled={!onComposerPredictionsEnabledChange}
-              onCheckedChange={(enabled) => {
-                void onComposerPredictionsEnabledChange?.(enabled);
-              }}
-            />
-          }
-        />
-      </SettingsGroupCard>
-
-      {!projectMemoryViewerAvailable ? (
-        <SettingsEmptyState
-          description={intl.formatMessage({ id: "settings.memory.viewer.localOnly" })}
-        />
-      ) : !memoryEnabled ? null : (
-        <MemorySettingsViewer
-          catalogError={catalogError}
-          catalogState={catalogState}
-          selectedWorkspace={selectedWorkspace}
-          workspaces={displayWorkspaces}
-          governance={workspaceGovernance.governance}
-          onRefresh={async () => {
-            await handleRefresh();
-            await workspaceGovernance.refresh();
+            <SettingsStatusBadge tone={memoryEnabled ? "success" : "neutral"} shape="pill" showDot>
+              {intl.formatMessage({
+                id: memoryEnabled
+                  ? "settings.memory.status.enabled"
+                  : "settings.memory.status.disabled",
+              })}
+            </SettingsStatusBadge>
+            {memoryEnabled && memoryObservationEnabled ? (
+              <SettingsStatusBadge tone="neutral" shape="pill">
+                {intl.formatMessage({ id: "settings.memory.observation.activeBadge" })}
+              </SettingsStatusBadge>
+            ) : null}
+          </div>
+          <p className="text-ui-sm leading-5 text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.memoryDescription" })}
+          </p>
+        </div>
+        <Switch
+          aria-label={intl.formatMessage({ id: "settings.memory.workspaceMemory" })}
+          checked={memoryEnabled}
+          data-testid={TID_SETTINGS_MEMORY_SWITCH}
+          onCheckedChange={(checked) => {
+            void onMemoryEnabledChange(checked);
           }}
-          onToggleLock={workspaceGovernance.toggleLock}
-          onRejectFile={workspaceGovernance.rejectFile}
-          onAddRejected={workspaceGovernance.addRejected}
-          onRemoveRejected={workspaceGovernance.removeRejected}
-          onUndoConsolidation={workspaceGovernance.undoConsolidation}
-          onScopeKeyChange={(workspaceId) =>
-            runUserAction({
-              input: {
-                featureId: "settings.memory",
-                action: "change_memory_scope",
-                trigger: "select",
-              },
-              operation: () => setSelectedWorkspaceId(workspaceId),
-              completed: { resultSource: "local_commit" },
-              failureStage: "local_commit",
-            })
-          }
         />
-      )}
+      </div>
+
+      <SettingsSegmentedTabs
+        variant="bar"
+        listClassName="justify-start"
+        ariaLabel={intl.formatMessage({ id: "settings.memory.tabs.ariaLabel" })}
+        value={activeTab}
+        onValueChange={setActiveTab}
+        items={tabItems}
+      >
+        <TabsContent value="library" className="mt-4">
+          {canBrowse ? (
+            <MemorySettingsViewer
+              catalogError={catalogError}
+              catalogState={catalogState}
+              selectedWorkspace={selectedWorkspace}
+              workspaces={displayWorkspaces}
+              governance={workspaceGovernance.governance}
+              selectedFileName={selectedFileName}
+              previewRefreshVersion={previewRefreshVersion}
+              readMemoryFile={readMemoryFile}
+              onSelectFileName={setSelectedFileName}
+              onRefresh={handleRefresh}
+              onScopeKeyChange={handleScopeKeyChange}
+              onToggleLock={workspaceGovernance.toggleLock}
+              onRejectFile={workspaceGovernance.rejectFile}
+            />
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="governance" className="mt-4">
+          {!canBrowse ? null : catalogError ? (
+            <SettingsNotice tone="destructive" role="alert" action={governanceRefreshAction}>
+              {catalogError}
+            </SettingsNotice>
+          ) : catalogState === "loading" && displayWorkspaces.length === 0 ? (
+            <SettingsEmptyState
+              role="status"
+              description={intl.formatMessage({ id: "settings.memory.viewer.loading" })}
+            />
+          ) : !selectedWorkspace || !workspaceGovernance.governance ? (
+            <SettingsEmptyState
+              icon={<FolderOpen />}
+              description={intl.formatMessage({ id: "settings.memory.viewer.empty" })}
+              action={governanceRefreshAction}
+            />
+          ) : (
+            <MemoryGovernancePanel
+              governance={workspaceGovernance.governance}
+              memoryObservationEnabled={memoryObservationEnabled}
+              onEnableObservation={
+                onMemoryObservationEnabledChange
+                  ? () => onMemoryObservationEnabledChange(true)
+                  : undefined
+              }
+              onSelectFile={handleJumpToFile}
+              onAddRejected={workspaceGovernance.addRejected}
+              onRemoveRejected={workspaceGovernance.removeRejected}
+              onUndoConsolidation={workspaceGovernance.undoConsolidation}
+              workspaceHeader={
+                <PluginScopeMenu
+                  includeUser={false}
+                  selectedScopeKey={selectedWorkspace.id}
+                  workspaceOptions={displayWorkspaces.map((workspace) => ({
+                    key: workspace.id,
+                    label: `${workspace.label} · ${sourceLabel(workspace)}`,
+                  }))}
+                  onScopeKeyChange={handleScopeKeyChange}
+                  triggerIconTestId={TID_SETTINGS_MEMORY_SCOPE_ICON}
+                  triggerTestId={TID_SETTINGS_MEMORY_SCOPE_TRIGGER}
+                  workspaceOptionTestIdPrefix={TID_SETTINGS_MEMORY_WORKSPACE}
+                />
+              }
+            />
+          )}
+        </TabsContent>
+
+        <TabsContent value="settings" className="mt-4">
+          <MemoryPolicySettingsPanel
+            memoryObservationEnabled={memoryObservationEnabled}
+            onMemoryObservationEnabledChange={onMemoryObservationEnabledChange}
+            memoryStorageLocation={memoryStorageLocation}
+            memoryStorageLocationLoading={memoryStorageLocationLoading}
+            onMemoryStorageLocationChange={handleStorageChange}
+            projectMemoryViewerAvailable={projectMemoryViewerAvailable}
+            sessionRecallEnabled={sessionRecallEnabled}
+            onSessionRecallEnabledChange={onSessionRecallEnabledChange}
+            composerPredictionsEnabled={composerPredictionsEnabled}
+            onComposerPredictionsEnabledChange={onComposerPredictionsEnabledChange}
+          />
+        </TabsContent>
+      </SettingsSegmentedTabs>
     </div>
   );
 }

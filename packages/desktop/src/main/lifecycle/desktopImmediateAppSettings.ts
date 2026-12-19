@@ -13,6 +13,7 @@ export type ImmediateAppSettingsPatch = Pick<
   | "shortcutBindings"
   | "autoDownloadAndInstallUpdates"
   | "desktopStartupAnimation"
+  | "memoryObservationEnabled"
   | "memoryStorageLocation"
   | "memoryStorageRevision"
   | "httpProxy"
@@ -59,6 +60,7 @@ export function applyDesktopImmediateAppSettings(
   if (
     patch.shortcutBindings !== undefined ||
     patch.desktopStartupAnimation !== undefined ||
+    patch.memoryObservationEnabled !== undefined ||
     patch.memoryStorageLocation !== undefined ||
     patch.memoryStorageRevision !== undefined
   ) {

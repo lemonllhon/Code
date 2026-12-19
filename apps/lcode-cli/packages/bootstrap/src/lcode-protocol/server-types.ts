@@ -106,6 +106,7 @@ export interface LCodeProtocolSessionRecord {
   providerExecutionPolicy?: import("@lcode/shared").ProviderExecutionPolicy;
   privacyProtectionEnabled?: boolean;
   memoryEnabled: boolean;
+  memoryObservationEnabled?: boolean;
   memoryStorageLocation?: "profile" | "workspace";
   memoryStorageRevision?: number;
   sessionRecallEnabled: boolean;

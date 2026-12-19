@@ -6,15 +6,21 @@ import { MemorySettingsSection } from "./MemorySettingsSection.js";
 export function MemorySettingsSectionController(
   props: Omit<
     ComponentProps<typeof MemorySettingsSection>,
-    "memoryStorageLocation" | "memoryStorageLocationLoading" | "onMemoryStorageLocationChange"
+    | "memoryObservationEnabled"
+    | "memoryStorageLocation"
+    | "memoryStorageLocationLoading"
+    | "onMemoryObservationEnabledChange"
+    | "onMemoryStorageLocationChange"
   >,
 ) {
   const storage = useMemoryStorageSettings();
   return (
     <MemorySettingsSection
       {...props}
+      memoryObservationEnabled={storage.observationEnabled}
       memoryStorageLocation={storage.location}
       memoryStorageLocationLoading={!storage.loaded}
+      onMemoryObservationEnabledChange={storage.setObservationEnabled}
       onMemoryStorageLocationChange={storage.changeStorageLocation}
     />
   );

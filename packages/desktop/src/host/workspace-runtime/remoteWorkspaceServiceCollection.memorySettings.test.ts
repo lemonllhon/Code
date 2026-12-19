@@ -130,6 +130,10 @@ test(
             privacy: { emails: true },
           });
           assert.equal(
+            Object.hasOwn(result.resolution.preferences, "memoryObservationEnabled"),
+            false,
+          );
+          assert.equal(
             Object.hasOwn(result.resolution.preferences, "memoryStorageLocation"),
             false,
           );

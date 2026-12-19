@@ -366,11 +366,11 @@ export interface AppSettings {
   providerFamilyDomainMigrated?: boolean;
   nativeSearchEnhancementsEnabled?: boolean;
   webSearchFallback?: import("../../domains/providers/websearch-fallback.js").WebSearchFallbackConfig;
-  /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */
+  /** 新建或冷恢复 Session 的 Memory 开关（默认关闭）与本地召回观测开关（默认开启，零模型请求）。 */
   memoryEnabled?: boolean;
-  /** 本机项目的 Memory 存储位置；缺失使用现有 profile，活动 Runtime 不切换根。 */
+  memoryObservationEnabled?: boolean;
+  /** 本机项目 Memory 存储位置（默认 profile）及内部切换版本（非负整数，无独立 UI）。 */
   memoryStorageLocation?: "profile" | "workspace";
-  /** 内部位置切换版本，非负 safe 整数；缺失为 0，不提供独立 UI 选项。 */
   memoryStorageRevision?: number;
   /** 新建或冷恢复 Session 是否自动召回同工作区的相关历史会话；默认关闭。 */
   sessionRecallEnabled?: boolean;

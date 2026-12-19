@@ -235,6 +235,10 @@ export function createRemoteWorkspaceServiceCollection(params: {
                   settings.askUserQuestionAutoResolutionEnabled !== false,
                 nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
                 memoryEnabled: settings.memoryEnabled === true,
+                // 召回观测默认开启；不扩展默认报文以兼容旧 strict Agent，仅显式关闭时下发 false。
+                ...(settings.memoryObservationEnabled === false
+                  ? { memoryObservationEnabled: false }
+                  : {}),
                 // 存储位置与切换版本是本机项目设置；远端继续 profile，不能传播本机 workspace/revision 或目录。
                 // 因旧 Agent strict 校验也不能显式补 profile，保留原报文字段缺席。
                 sessionRecallEnabled: settings.sessionRecallEnabled === true,

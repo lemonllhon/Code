@@ -130,3 +130,22 @@ test("U08 webSearchFallback keeps default wire shape absent when disabled and pa
     );
   }
 });
+
+test("memory observation stays omitted on the wire when default-on and emits false on opt-out", () => {
+  for (const scope of ["runtime-materialization", "user-execution"] as const) {
+    for (const memoryObservationEnabled of [undefined, true] as const) {
+      assert.equal(
+        Object.hasOwn(
+          buildLocalSessionRuntimePreferences({ memoryObservationEnabled }, scope),
+          "memoryObservationEnabled",
+        ),
+        false,
+      );
+    }
+    assert.equal(
+      buildLocalSessionRuntimePreferences({ memoryObservationEnabled: false }, scope)
+        .memoryObservationEnabled,
+      false,
+    );
+  }
+});

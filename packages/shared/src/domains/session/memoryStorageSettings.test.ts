@@ -94,3 +94,24 @@ test("revision wire absence remains compatible and explicit revisions validate w
       false,
     );
 });
+
+test("memory observation defaults on in app settings and preserves wire omission compatibility", () => {
+  assert.equal(appSettingsSchema.parse({}).memoryObservationEnabled, true);
+  assert.deepEqual(appSettingsPatchSchema.parse({ memoryObservationEnabled: false }), {
+    memoryObservationEnabled: false,
+  });
+  assert.equal(
+    appSettingsSchema.parse({ memoryObservationEnabled: false }).memoryObservationEnabled,
+    false,
+  );
+  const previousHost = { nativeSearchEnhancementsEnabled: true, memoryEnabled: false };
+  const legacy = lcodeSessionRuntimePreferencesResultSchema.parse(previousHost);
+  assert.equal(Object.hasOwn(legacy, "memoryObservationEnabled"), false);
+  assert.equal(
+    lcodeSessionRuntimePreferencesResultSchema.parse({
+      ...previousHost,
+      memoryObservationEnabled: false,
+    }).memoryObservationEnabled,
+    false,
+  );
+});

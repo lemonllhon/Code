@@ -16,7 +16,7 @@ export type MemoryStorageChangeResult = Awaited<
 export function useMemoryStorageSettings() {
   const { memoryService } = useServices();
   const platform = usePlatform();
-  const { settings, refresh } = useSettings();
+  const { settings, update, refresh } = useSettings();
   const changeStorageLocation = useCallback(
     async (location: MemoryStorageLocation) => {
       // 复制失败不能先提交 UI 偏好；唯一命令完成后才广播并读回已持久化值。
@@ -32,9 +32,17 @@ export function useMemoryStorageSettings() {
     },
     [memoryService, platform, refresh],
   );
+  const setObservationEnabled = useCallback(
+    async (enabled: boolean) => {
+      await update({ memoryObservationEnabled: enabled });
+    },
+    [update],
+  );
   return {
     location: settings?.memoryStorageLocation ?? "profile",
+    observationEnabled: settings?.memoryObservationEnabled !== false,
     loaded: settings !== null,
     changeStorageLocation,
+    setObservationEnabled,
   };
 }

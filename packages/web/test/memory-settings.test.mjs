@@ -19,22 +19,75 @@ test(
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/memory-settings.html`);
-      await page.getByTestId("settings-memory-storage-location").waitFor();
+      await page.getByTestId("settings-memory-tab-settings").waitFor();
       t.after(async () => {
         assert.deepEqual(errors, [], diagnostics());
         await page.close();
       });
       return page;
     }
+    async function openPolicyTab(page) {
+      await page.getByTestId("settings-memory-tab-settings").click();
+      await page.getByTestId("settings-memory-storage-location").waitFor();
+    }
+    async function openLibraryTab(page) {
+      await page.getByTestId("settings-memory-tab-library").click();
+      await page.getByTestId("settings-memory-count").waitFor();
+    }
     async function choose(page, name) {
+      if ((await page.getByTestId("settings-memory-storage-location").count()) === 0) {
+        await openPolicyTab(page);
+      }
       await page.getByTestId("settings-memory-storage-location").click();
       await page.getByRole("option", { name, exact: true }).click();
     }
+    await t.test(
+      "three-region tabs support inline markdown preview, recall dashboard jump, and observation toggle",
+      async () => {
+        const page = await pageFor();
+        await page.getByTestId("settings-memory-count").waitFor();
+        await page
+          .getByTestId("settings-memory-preview")
+          .filter({ hasText: "Tier-0 built-ins run in lcode-execd." })
+          .waitFor();
+        await page.getByTestId("settings-memory-file-MEMORY.md").click();
+        await page
+          .getByTestId("settings-memory-preview")
+          .filter({ hasText: "# Memory Index" })
+          .waitFor();
+        await page.getByTestId("settings-memory-filter-locked").click();
+        assert.equal(await page.getByTestId("settings-memory-file-MEMORY.md").count(), 0);
+        assert.equal(
+          await page.getByTestId("settings-memory-file-agent-execution-environment.md").count(),
+          1,
+        );
+        await page.getByTestId("settings-memory-filter-all").click();
+
+        await page.getByTestId("settings-memory-tab-governance").click();
+        await page.getByTestId("memory-governance-panel").waitFor();
+        await page.getByTestId("memory-top-file-agent-execution-environment.md").click();
+        await page
+          .getByTestId("settings-memory-preview")
+          .filter({ hasText: "Tier-0 built-ins run in lcode-execd." })
+          .waitFor();
+
+        await openPolicyTab(page);
+        const obsSwitch = page.getByTestId("settings-memory-observation-switch");
+        assert.equal(await obsSwitch.getAttribute("aria-checked"), "true");
+        await obsSwitch.click();
+        assert.equal(await obsSwitch.getAttribute("aria-checked"), "false");
+
+        await page.getByTestId("settings-memory-tab-governance").click();
+        await page.getByTestId("settings-memory-enable-observation").click();
+        await page.getByTestId("settings-memory-enable-observation").waitFor({ state: "detached" });
+      },
+    );
     await t.test(
       "copies once, keeps the old value while busy, refreshes both source catalogs",
       async () => {
         const page = await pageFor();
         await page.getByTestId("settings-memory-count").waitFor();
+        await openPolicyTab(page);
         await page.getByTestId("fixture-hold").click();
         await choose(page, "项目主文件夹（.lcode/memory）");
         assert.equal(await page.getByTestId("settings-memory-storage-location").isDisabled(), true);
@@ -60,6 +113,7 @@ test(
           await page.getByTestId("settings-memory-storage-feedback").innerText(),
           /复制 1 个文件.*1 个同名内容冲突保留目标版本.*原文件已保留/s,
         );
+        await openLibraryTab(page);
         await page.getByTestId("settings-memory-scope-trigger").click();
         await page.getByRole("menuitemradio", { name: /项目主文件夹/ }).click();
         await page.getByRole("menu").waitFor({ state: "detached" });
@@ -76,6 +130,7 @@ test(
           await page.getByTestId("settings-memory-storage-source").innerText(),
           /user-profile/,
         );
+        await openPolicyTab(page);
         await page.getByTestId("fixture-external-profile").click();
         await page
           .getByTestId("settings-memory-storage-location")
@@ -85,6 +140,7 @@ test(
     );
     await t.test("failed copy keeps the prior setting and can retry", async () => {
       const page = await pageFor();
+      await openPolicyTab(page);
       await page.getByTestId("fixture-fail").click();
       await choose(page, "项目主文件夹（.lcode/memory）");
       await page.getByRole("alert").waitFor();
@@ -118,6 +174,7 @@ test(
       await page.getByLabel("Theme", { exact: true }).selectOption("zai-light");
       await page.getByTestId("settings-memory-switch").click();
       const select = page.getByTestId("settings-memory-storage-location");
+      await select.waitFor();
       assert.equal(await select.isDisabled(), false);
       await select.focus();
       await page.keyboard.press("Enter");
@@ -181,6 +238,14 @@ test(
         true,
         "memory catalog must fit 390px",
       );
+      await page.getByTestId("settings-memory-tab-governance").click();
+      await page.getByTestId("memory-governance-panel").waitFor();
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        true,
+        "memory governance dashboard must fit 390px",
+      );
+      await openLibraryTab(page);
       await page.getByTestId("settings-memory-scope-trigger").click();
       await page.getByRole("menuitemradio", { name: /Project primary folder/ }).click();
       await page.getByRole("menu").waitFor({ state: "detached" });
@@ -188,6 +253,7 @@ test(
         .locator(".space-y-6")
         .screenshot({ path: `${screenshots}/mobile-390-en-light-catalog.png` });
       await page.getByTestId("fixture-availability").click();
+      await select.waitFor();
       assert.equal(await select.isDisabled(), true);
       await page.getByText(/Memory details are available only/).waitFor();
     });
@@ -195,6 +261,7 @@ test(
       "unmounted pending UI does not overwrite the service result on reopen",
       async () => {
         const page = await pageFor();
+        await openPolicyTab(page);
         await page.getByTestId("fixture-hold").click();
         await choose(page, "项目主文件夹（.lcode/memory）");
         await page.getByTestId("fixture-unmount").click();
@@ -205,6 +272,7 @@ test(
           .waitFor();
         assert.equal(await page.getByTestId("fixture-catalog-reads").innerText(), "1");
         await page.getByTestId("fixture-unmount").click();
+        await openPolicyTab(page);
         await page
           .getByTestId("settings-memory-storage-location")
           .filter({ hasText: "项目主文件夹" })
@@ -214,6 +282,7 @@ test(
     );
     await t.test("postcommit broadcast failure still reports a saved location", async () => {
       const page = await pageFor();
+      await openPolicyTab(page);
       await page.getByTestId("fixture-fail-sync").click();
       await choose(page, "项目主文件夹（.lcode/memory）");
       await page
@@ -230,6 +299,7 @@ test(
     });
     await t.test("a precommit settings read cannot become the postcommit snapshot", async () => {
       const page = await pageFor();
+      await openPolicyTab(page);
       await page.getByTestId("fixture-hold-read").click();
       await page.getByTestId("fixture-external-profile").click();
       await page.locator('[data-testid="fixture-release-read"]:enabled').waitFor();
@@ -254,6 +324,7 @@ test(
       "postcommit read failure reports uncertainty until settings can be reopened",
       async () => {
         const page = await pageFor();
+        await openPolicyTab(page);
         await page.getByTestId("fixture-fail-saved-read").click();
         await choose(page, "项目主文件夹（.lcode/memory）");
         await page.getByRole("alert").waitFor();
@@ -270,6 +341,7 @@ test(
         await page.getByTestId("fixture-resume-read").click();
         await page.getByTestId("fixture-unmount").click();
         await page.getByTestId("fixture-unmount").click();
+        await openPolicyTab(page);
         await page
           .getByTestId("settings-memory-storage-location")
           .filter({ hasText: "项目主文件夹" })
@@ -281,6 +353,7 @@ test(
       "multiple afterPending refreshes share the new read after the old one",
       async () => {
         const page = await pageFor();
+        await openPolicyTab(page);
         await page.getByTestId("fixture-hold-read").click();
         await page.getByTestId("fixture-external-profile").click();
         await page.locator('[data-testid="fixture-release-read"]:enabled').waitFor();
@@ -298,6 +371,7 @@ test(
       "a receiving window refreshes after an old read without broadcasting back",
       async () => {
         const page = await pageFor();
+        await openPolicyTab(page);
         await page.getByTestId("fixture-hold-read").click();
         await page.getByTestId("fixture-external-profile").click();
         await page.locator('[data-testid="fixture-release-read"]:enabled').waitFor();

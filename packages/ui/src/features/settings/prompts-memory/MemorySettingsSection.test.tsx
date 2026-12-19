@@ -133,3 +133,75 @@ test("U05 MemoryGovernancePanel renders 7d/30d recall stats, undo button, and sc
   assert.match(markup, /30 天召回/);
   assert.match(markup, /Never upload screenshots to cloud/);
 });
+
+test("three-region tabs expose default-on recall observation switch in policy tab", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <MemorySettingsSection
+        memoryEnabled={false}
+        memoryObservationEnabled
+        memoryService={{ listProjectMemories: async () => [] }}
+        memoryStorageLocation="profile"
+        onMemoryEnabledChange={async () => undefined}
+        onMemoryObservationEnabledChange={async () => undefined}
+        onMemoryStorageLocationChange={async (location) => ({
+          location,
+          copiedCount: 0,
+          conflictCount: 0,
+        })}
+        onSessionRecallEnabledChange={async () => undefined}
+        projectMemoryViewerAvailable
+        sessionRecallEnabled={false}
+      />
+    </LCodeIntlProvider>,
+  );
+
+  assert.match(markup, /data-testid="settings-memory-tab-library"/);
+  assert.match(markup, /data-testid="settings-memory-tab-governance"/);
+  assert.match(markup, /data-testid="settings-memory-tab-settings"/);
+  assert.match(markup, /data-testid="settings-memory-observation-switch"/);
+  assert.match(markup, /记录 7 天 \/ 30 天真实召回统计/);
+});
+
+test("MemoryGovernancePanel shows paused observation notice and top recalled files when populated", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <MemoryGovernancePanel
+        memoryObservationEnabled={false}
+        onEnableObservation={async () => undefined}
+        onSelectFile={() => undefined}
+        governance={{
+          lockedFiles: ["workflow.md"],
+          rejected: [],
+          recall: {
+            recallTurns7d: 2,
+            recallTurns30d: 4,
+            injectedCount7d: 3,
+            injectedCount30d: 7,
+            verifiedPassed7d: 1,
+            verifiedFailed7d: 0,
+            feedbackRelevant30d: 2,
+            feedbackNegative30d: 0,
+            dailyRecalls7d: [
+              { day: "2026-12-13", turns: 0, injected: 0 },
+              { day: "2026-12-14", turns: 0, injected: 0 },
+              { day: "2026-12-15", turns: 1, injected: 1 },
+              { day: "2026-12-16", turns: 0, injected: 0 },
+              { day: "2026-12-17", turns: 0, injected: 0 },
+              { day: "2026-12-18", turns: 1, injected: 2 },
+              { day: "2026-12-19", turns: 0, injected: 0 },
+            ],
+            perFile: {
+              "workflow.md": { fileName: "workflow.md", recalls7d: 2, recalls30d: 4 },
+            },
+          },
+        }}
+      />
+    </LCodeIntlProvider>,
+  );
+
+  assert.match(markup, /data-testid="settings-memory-enable-observation"/);
+  assert.match(markup, /召回统计已暂停/);
+  assert.match(markup, /data-testid="memory-top-file-workflow\.md"/);
+  assert.match(markup, /高频召回记忆排行/);
+});

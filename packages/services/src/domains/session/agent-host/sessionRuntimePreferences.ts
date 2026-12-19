@@ -23,6 +23,8 @@ export function buildLocalSessionRuntimePreferences(
       ? { webSearchFallback: settings.webSearchFallback }
       : {}),
     memoryEnabled: settings.memoryEnabled === true,
+    // 召回观测默认开启；不扩展默认报文以兼容旧 strict Agent，仅显式关闭时下发 false。
+    ...(settings.memoryObservationEnabled === false ? { memoryObservationEnabled: false } : {}),
     sessionRecallEnabled: settings.sessionRecallEnabled === true,
     // 旧 Agent 对偏好结果做 strict 校验，profile 缺省时不能新增字段导致兼容报文被拒绝。
     ...(settings.memoryStorageLocation === "workspace"
