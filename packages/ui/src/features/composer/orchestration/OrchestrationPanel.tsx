@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   GitBranch,
@@ -17,23 +16,6 @@ import { cn } from "@/shared/lib/utils.js";
 import { type ComposerOrchestration, useDispatchLabels } from "./useComposerOrchestration.js";
 import { OrchestrationTaskCard } from "./OrchestrationTaskCard.js";
 import { TaskEditor } from "./TaskEditor.js";
-
-export function orchestrationToggleOption(label: string, enabled: boolean) {
-  return {
-    id: "orchestration",
-    label,
-    description: "",
-    content: (
-      <>
-        <ListTree className="size-4 shrink-0" />
-        <span data-testid="orchestration-toggle" className="truncate text-ui-base font-medium">
-          {label}
-        </span>
-        {enabled ? <Check className="ml-auto size-4" /> : null}
-      </>
-    ),
-  };
-}
 
 export function OrchestrationPanel({
   control,

@@ -23,12 +23,26 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         );
         const editor = byId("v4-composer-input");
         const toggle = async () => {
-          await page.locator('[data-composer-control="add"]').click();
+          await byId("chat-mode-select-trigger").click();
           await byId("orchestration-toggle").click();
         };
         await editor.waitFor();
         assert.equal(await byId("orchestration-panel").count(), 0);
-        await toggle();
+        // 任务编排已从 + 菜单迁入模式菜单（计划模式下方、权限分割线上方）
+        await page.locator('[data-composer-control="add"]').click();
+        assert.equal(await byId("orchestration-toggle").count(), 0);
+        await page.keyboard.press("Escape");
+
+        await byId("chat-mode-select-trigger").click();
+        await byId("chat-mode-select-item-plan").waitFor();
+        await byId("orchestration-toggle").waitFor();
+        if (width === 1280) {
+          await mkdir(".artifacts/orchestration-redesign", { recursive: true });
+          await page.screenshot({
+            path: ".artifacts/orchestration-redesign/mode-menu-orchestration-1280.png",
+          });
+        }
+        await byId("orchestration-toggle").click();
         await byId("orchestration-panel").waitFor();
 
         // 空态支持直接从面板重载失败的模型目录并一键套用/清空预设骨架

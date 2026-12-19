@@ -10,9 +10,7 @@ import { useChatViewActiveTaskProvider } from "@/features/conversation/transport
 import { useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { EditorState } from "lexical";
 import { GoalIcon, Info, PaperclipIcon, PlusIcon, Workflow } from "lucide-react";
-import { orchestrationToggleOption } from "../orchestration/OrchestrationPanel.js";
 import { getNextEnabledMentionIndex } from "../mentions/mentionNavigation.js";
-import type { ComposerOrchestration } from "../orchestration/useComposerOrchestration.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
@@ -44,7 +42,6 @@ const QUICK_COMMANDS = {
 type QuickCommand = keyof typeof QUICK_COMMANDS;
 
 export function ChatPromptActionMenu({
-  orchestration,
   actionMenuTitle,
   attachmentAction,
   disabled,
@@ -58,7 +55,6 @@ export function ChatPromptActionMenu({
   showQuickCommands = true,
   excludedSlashCommandNames,
 }: {
-  orchestration?: ComposerOrchestration;
   actionMenuTitle: string;
   attachmentAction?: {
     label: string;
@@ -138,13 +134,9 @@ export function ChatPromptActionMenu({
     ? [...plugins.items, ...contextGroups.flatMap((group) => group.items)]
     : [];
   const showCapabilityFooter = showPlugins || showQuickCommands;
-  const attachmentCount = Number(!!attachmentAction) + Number(!!orchestration);
-  const orchestrationTitle = intl.formatMessage({
-    id: orchestration?.enabled ? "chat.orchestration.disable" : "chat.orchestration.enable",
-  });
+  const attachmentCount = Number(!!attachmentAction);
   const options = [
     ...(attachmentAction ? [{ disabled: false }] : []),
-    ...(orchestration ? [{ disabled: false }] : []),
     ...quickCommands.map(() => ({ disabled: false })),
     ...mentionItems,
   ];
@@ -173,9 +165,6 @@ export function ChatPromptActionMenu({
                 ),
               },
             ]
-          : []),
-        ...(orchestration
-          ? [orchestrationToggleOption(orchestrationTitle, orchestration.enabled)]
           : []),
         ...quickCommands.map((command) => {
           const { id, labelId, Icon } = QUICK_COMMANDS[command];
@@ -229,11 +218,6 @@ export function ChatPromptActionMenu({
     setOpen(false);
     if (attachmentAction && index === 0) {
       attachmentAction.onSelect();
-      return;
-    }
-    if (orchestration && index === attachmentCount - 1) {
-      orchestration.toggle();
-      restoreEditorFocusRef.current = true;
       return;
     }
     const command = quickCommands[index - attachmentCount];

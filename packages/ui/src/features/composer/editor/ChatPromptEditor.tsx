@@ -202,8 +202,7 @@ export function ChatPromptEditor({
   });
   const actionMenuTitle = intl.formatMessage({ id: "chat.composer.actionMenu" });
   const workspaceFileDragHint = intl.formatMessage({ id: "chat.composer.workspaceFileDragHint" });
-  const hasActionMenu =
-    Boolean(attachmentAction || orchestration) || showMentionButton || showSlashButton;
+  const hasActionMenu = Boolean(attachmentAction) || showMentionButton || showSlashButton;
 
   useEffect(() => {
     if (!syncInitialValueOnMount) {
@@ -446,7 +445,6 @@ export function ChatPromptEditor({
             <div className="flex w-max min-w-full items-center gap-1" data-composer-leading-content>
               {hasActionMenu ? (
                 <ChatPromptActionMenu
-                  orchestration={orchestration}
                   actionMenuTitle={actionMenuTitle}
                   excludedSlashCommandNames={excludedSlashCommandNames}
                   attachmentAction={attachmentAction}

@@ -248,6 +248,10 @@ export function useComposerOrchestration(scope: Scope) {
     const checked = taskOrchestrationSchema.safeParse(next);
     return checked.success ? checked.data : undefined;
   }
+  const toggle = useCallback(() => {
+    setEditing(null);
+    saveDraft(key, { ...draft, enabled: !enabled, collapsed: false });
+  }, [draft, enabled, key]);
   return {
     key,
     scope,
@@ -268,10 +272,7 @@ export function useComposerOrchestration(scope: Scope) {
     roleError: catalog.error,
     loadingRoles: catalog.loading,
     refreshRoles: catalog.refresh,
-    toggle: () => {
-      setEditing(null);
-      saveDraft(key, { ...draft, enabled: !enabled, collapsed: false });
-    },
+    toggle,
     disable: () => {
       setEditing(null);
       saveDraft(key, { ...draft, enabled: false, collapsed: false });

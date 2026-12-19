@@ -2600,6 +2600,7 @@ function ConversationComposerImpl({
 
   // 左下：模式选择 + CUA 入口 + 当前 session 后台任务入口。followupMode 由 app 设置页同步到 CLI，
   // 不在 composer 暴露局部开关；后台入口只消费同一 snapshot，不维护第二份任务状态。
+  const onToggleOrchestration = createSubmissionFromComposer ? orchestration.toggle : undefined;
   const leadingActionsNode = useMemo(
     () => (
       <>
@@ -2612,6 +2613,8 @@ function ConversationComposerImpl({
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
+          orchestrationEnabled={orchestration.enabled}
+          onToggleOrchestration={onToggleOrchestration}
         />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
@@ -2640,6 +2643,8 @@ function ConversationComposerImpl({
       backgroundWorkOpenTarget,
       onOpenRunningBackgroundWorks,
       onSwitchMode,
+      onToggleOrchestration,
+      orchestration.enabled,
       provider,
       remoteSessionId,
       runningSubagentCount,
