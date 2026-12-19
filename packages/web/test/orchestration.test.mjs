@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
@@ -29,12 +30,15 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         assert.equal(await byId("orchestration-panel").count(), 0);
         await toggle();
         await byId("orchestration-panel").waitFor();
+
+        // 空态支持直接从面板重载失败的模型目录并一键套用/清空预设骨架
         if (width === 1280) {
-          await byId("orchestration-add").click();
           await byId("orchestration-model-reload").click();
           await byId("orchestration-model-reload").waitFor({ state: "detached" });
-          await page.keyboard.press("Escape");
-          await page.getByRole("dialog").waitFor({ state: "detached" });
+          await byId("orchestration-preset-plan-dev-review").click();
+          assert.equal(await byId("orchestration-row").count(), 4);
+          await byId("orchestration-clear").click();
+          assert.equal(await byId("orchestration-row").count(), 0);
           await editor.fill("@Fixture");
           await page.getByText("gpt-6-luna", { exact: true }).first().click();
         } else {
@@ -49,6 +53,8 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         await page.getByRole("option").first().click();
         await byId("orchestration-primary-speed").click();
         await page.getByRole("option").last().click();
+        // 高级选项默认折叠，展开后配置重试与备用模型
+        await byId("orchestration-advanced-toggle").click();
         await byId("orchestration-retries").click();
         await page.getByRole("option", { name: "2", exact: true }).click();
         await byId("orchestration-fallback-model").click();
@@ -59,8 +65,9 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
           await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         );
         await byId("orchestration-save").click();
-        await byId("orchestration-collapse").click();
-        await toggle();
+
+        // 面板顶栏自带「退出 ×」，无需重新打开 + 菜单即可退出并保留未发送草稿
+        await byId("orchestration-exit").click();
         assert.equal(await byId("orchestration-panel").count(), 0);
         await editor.fill("Plain text");
         const send = byId("v4-composer-send");
@@ -70,12 +77,15 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         };
         await send.click();
         assert.equal((await readCall(0)).options.submission.orchestration, undefined);
+
         await toggle();
         await editor.fill("/goal separate");
         await page.waitForFunction(
           () => document.querySelector('[data-testid="v4-composer-send"]')?.disabled,
         );
         await page.keyboard.press("Escape");
+        // 关闭「发后退出」以验证连续编排留存模式，随后再验证默认发后退出
+        await byId("orchestration-auto-exit").uncheck();
         await byId("orchestration-collapse").click();
         await editor.fill("Release");
         await page.evaluate(() => {
@@ -109,6 +119,7 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
           mode: "auto",
           stages: [],
         });
+
         const plan = {
           mode: "steps",
           stages: [[{ id: "spec", kind: "main", task: "Write requirements" }], [chosen]],
@@ -119,15 +130,25 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
           plan,
         );
         await byId("orchestration-row").nth(1).waitFor();
+        // 行内点击「并行添加」直接新增卡片并在行内输入框打字，零弹窗
         await byId("orchestration-parallel").last().click();
-        await byId("orchestration-task").fill("Build UI");
-        await byId("orchestration-save").click();
+        await byId("orchestration-inline-task").last().fill("Build UI");
         await byId("orchestration-workflow").click();
         await byId("orchestration-workflow-name").click();
         await page.getByRole("option", { name: "review-diff" }).click();
         await byId("orchestration-task").fill("Review");
         await byId("orchestration-save").click();
         assert.equal(await byId("orchestration-row").count(), 4);
+
+        if (width === 1280) {
+          await mkdir(".artifacts/orchestration-redesign", { recursive: true });
+          await page.screenshot({
+            path: ".artifacts/orchestration-redesign/composer-swimlanes-1280.png",
+          });
+        }
+
+        // 重新勾选「发后退出」，发送后应消费计划并自动关闭编排面板
+        await byId("orchestration-auto-exit").check();
         await send.click();
         const mixed = await readCall(4);
         const { stages } = mixed.options.submission.orchestration;
@@ -137,6 +158,7 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         );
         assert.equal(stages[2][0].workflow.name, "review-diff");
         assert.equal(mixed.text, "1. Write requirements\n2. Build API\n3. Build UI\n4. Review");
+        await byId("orchestration-panel").waitFor({ state: "detached" });
         assert.deepEqual(errors, []);
       } catch (error) {
         assert.deepEqual(errors, []);

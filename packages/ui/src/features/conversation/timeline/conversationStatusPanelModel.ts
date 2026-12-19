@@ -139,6 +139,7 @@ interface BuildConversationStatusPanelModelInput {
   autoRoleDelegation?: boolean;
   showRolesSection?: boolean;
   hasContextReadout?: boolean;
+  hasOrchestrationProgress?: boolean;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly RunningSubagentSummary[];
   workflowRuns?: readonly WorkflowRunState[];
@@ -387,6 +388,7 @@ export function buildConversationStatusPanelModel(
       sessionPlans ||
       roles ||
       input.hasContextReadout ||
+      input.hasOrchestrationProgress ||
       runningBashWorks.length > 0 ||
       runningSubagentWorks.length > 0 ||
       runningWorkflowRuns.length > 0,

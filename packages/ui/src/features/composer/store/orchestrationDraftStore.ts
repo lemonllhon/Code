@@ -4,6 +4,8 @@ import { taskOrchestrationSchema, type TaskOrchestration } from "@lcode/shared/l
 export interface OrchestrationDraft {
   enabled: boolean;
   collapsed: boolean;
+  /** 非空编排发送被接受后自动退出编排模式，避免下一句普通对话误入 AI 规划空态。 */
+  autoExit: boolean;
   plan: TaskOrchestration;
 }
 
@@ -15,6 +17,7 @@ export const useOrchestrationDraftStore = create<DraftState>(() => ({ byKey: {} 
 export const initialDraft: OrchestrationDraft = {
   enabled: false,
   collapsed: false,
+  autoExit: true,
   plan: { mode: "auto", stages: [] },
 };
 
@@ -26,11 +29,26 @@ export function restoreDraft(key: string): OrchestrationDraft {
     const raw = window.sessionStorage.getItem(storageKey(key));
     if (!raw) return initialDraft;
     const value = JSON.parse(raw) as Partial<OrchestrationDraft>;
-    const plan = taskOrchestrationSchema.safeParse(value?.plan);
+    const rawPlan = value?.plan;
+    const sanitizedPlan =
+      rawPlan && Array.isArray(rawPlan.stages)
+        ? {
+            ...rawPlan,
+            stages: rawPlan.stages
+              .map((stage) =>
+                Array.isArray(stage)
+                  ? stage.filter((task) => typeof task?.task === "string" && task.task.trim())
+                  : [],
+              )
+              .filter((stage) => stage.length > 0),
+          }
+        : rawPlan;
+    const plan = taskOrchestrationSchema.safeParse(sanitizedPlan);
     if (plan.success)
       return {
         enabled: value.enabled === true,
         collapsed: value.collapsed === true,
+        autoExit: value.autoExit !== false,
         plan: plan.data,
       };
   } catch {

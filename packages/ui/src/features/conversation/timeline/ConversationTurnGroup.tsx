@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- turn group 需要在同一处维护普通 assistant 与后台结果的严格行序，拆分会重复 actions/preview/tail 协议。 */
 import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
+import { resolveTurnOrchestrationContext } from "./orchestrationProgressModel.js";
 import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import {
   TID_CHAT_ASSISTANT_HISTORY_CONTENT,
@@ -86,6 +87,7 @@ import {
 } from "./ConversationRowView.js";
 import {
   isConversationReasoningRowVisible,
+  resolveTurnPromptRun,
   type ConversationRowRenderContext,
 } from "./conversationRowContext.js";
 import type {
@@ -1180,53 +1182,41 @@ function ConversationTurnGroupImpl({
   const isOfficeMode = useIsOfficeMode();
   const { intl } = useLCodeIntl();
   const visibleUserRows = useMemo(() => unit.visibleUserInputs, [unit.visibleUserInputs]);
-  const latestPromptRequest = unit.header?.promptRequests?.at(-1);
-  const promptTurnOrigin = unit.header?.origin;
-  const promptRequestSegmentCount = unit.header?.workSegments?.length ?? 0;
-  const promptTriggerId = unit.header?.workSegments?.[0]?.triggerEntityId;
-  const promptRun = useMemo(() => {
-    if (
-      !latestPromptRequest ||
-      (promptTurnOrigin !== "userInput" && promptTurnOrigin !== "editRerun") ||
-      promptRequestSegmentCount > 1
-    ) {
-      return undefined;
-    }
-    // 请求记录属于整轮。guide 与首条输入共享该记录时，无法确认某一条消息的提示词。
-    const inputs = visibleUserRows.filter((row) => row.origin === "realUser");
-    const [input] = inputs;
-    if (
-      inputs.length !== 1 ||
-      !input?.promptInstruction ||
-      (promptTriggerId !== undefined && input.entityId !== promptTriggerId)
-    ) {
-      return undefined;
-    }
-    return { rowId: input.rowId, latestRequest: latestPromptRequest };
-  }, [
-    latestPromptRequest,
-    promptRequestSegmentCount,
-    promptTriggerId,
-    promptTurnOrigin,
-    visibleUserRows,
-  ]);
+  const promptRun = useMemo(
+    () => resolveTurnPromptRun(unit.header, visibleUserRows),
+    [unit.header, visibleUserRows],
+  );
   const firstReasoningRowId = useMemo(
     () => unit.assistantWorkRows.find((row) => row.kind === "reasoning")?.rowId,
     [unit.assistantWorkRows],
   );
-  const expectingOrchestrationProposal = visibleUserRows.some(
-    (row) => row.orchestration?.stages.length === 0,
+  const orchestrationContext = useMemo(
+    () =>
+      resolveTurnOrchestrationContext({
+        visibleUserRows,
+        turnId: unit.turnId,
+        turnHeader: unit.header,
+        workRows: unit.assistantWorkRows,
+        workflowRunByToolCallId: context.workflowRunByToolCallId,
+      }),
+    [
+      context.workflowRunByToolCallId,
+      unit.assistantWorkRows,
+      unit.header,
+      unit.turnId,
+      visibleUserRows,
+    ],
   );
   const assistantRowContext = useMemo<ConversationRowRenderContext>(
     () => ({
       ...context,
-      expectingOrchestrationProposal,
+      ...orchestrationContext,
       promptRun,
       ...(firstReasoningRowId !== undefined
         ? { messageStreamFirstReasoningRowId: firstReasoningRowId }
         : {}),
     }),
-    [context, firstReasoningRowId, promptRun, expectingOrchestrationProposal],
+    [context, firstReasoningRowId, promptRun, orchestrationContext],
   );
   const latestAssistantTextRow = unit.latestAssistantTextRow;
   const assistantPreviewPptxAutoOpenTarget = context.assistantPreviewPptxAutoOpenTarget;
@@ -1430,7 +1420,7 @@ function ConversationTurnGroupImpl({
                     {shareSelectionToggle}
                     <ConversationTurnRow
                       row={row}
-                      context={context}
+                      context={assistantRowContext}
                       onEdit={row.actions?.canEdit === true ? onEdit : undefined}
                       editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
                     />
@@ -1439,7 +1429,7 @@ function ConversationTurnGroupImpl({
                   <ConversationTurnRow
                     key={`${row.rowId}:${row.entityId ?? ""}`}
                     row={row}
-                    context={context}
+                    context={assistantRowContext}
                     onEdit={row.actions?.canEdit === true ? onEdit : undefined}
                     editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
                   />

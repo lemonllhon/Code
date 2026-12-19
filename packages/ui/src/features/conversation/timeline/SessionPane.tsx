@@ -1,5 +1,5 @@
 import { promoteDraft as promoteOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
-import { draftImporter } from "./orchestrationDraftImporter.js";
+import { useOrchestrationRowBridge } from "./orchestrationDraftImporter.js";
 import type { OpenGitReview } from "./gitTurnReview.js";
 import { shouldDeferDraftRuntime } from "@/features/composer/core/draftRuntimeStartupPolicy.js";
 import { resolveSelectionSideInheritedModel } from "@/features/conversation/model/selectionSideInheritedModel.js";
@@ -3182,6 +3182,13 @@ export function SessionPane({
     [sessionId, snapshot?.config, snapshot?.sessionId],
   );
 
+  const orchestrationBridge = useOrchestrationRowBridge(
+    workspacePath,
+    workspaceIdentity,
+    sessionId,
+    readOnly || executionRecoveryBlocked,
+    dispatchCommand,
+  );
   const rowContext = useMemo<ConversationRowRenderContext>(
     () => ({
       workspacePath: executionWorkspacePath,
@@ -3190,15 +3197,7 @@ export function SessionPane({
       workspaceRemoteSessionId: remoteSessionId ?? undefined,
       // 展示目录须用稳定的 modelCatalogView，避免滑档 loading→null 令 modelChange 分隔线闪烁。
       modelSelectionView: modelCatalogView,
-      ...(sessionId && !readOnly && !executionRecoveryBlocked
-        ? {
-            onImportAssignments: draftImporter(workspacePath, workspaceIdentity, sessionId),
-            onControlAssignment: async (payload) => {
-              const ack = await dispatchCommand("controlOrchestratedSubagent", payload, sessionId);
-              return ack.status === "accepted" || ack.status === "duplicate";
-            },
-          }
-        : {}),
+      ...orchestrationBridge.rowActions,
       logEpoch: snapshot?.logEpoch,
       theme,
       codePreviewSettings,
@@ -3273,6 +3272,7 @@ export function SessionPane({
       executionWorkspaceIdentity,
       remoteSessionId,
       modelCatalogView,
+      orchestrationBridge.rowActions,
       dispatchCommand,
       snapshot?.logEpoch,
       theme,
@@ -4123,6 +4123,8 @@ export function SessionPane({
     },
     [dispatchSendText, focusTimelineToLatest, intl, sessionId],
   );
+
+  orchestrationBridge.bindExecutor(createSubmissionFromComposer, handleSendText);
 
   const handleComposerDraftStateChange = useCallback(
     (state: { hasContent: boolean; busy: boolean }) => {
@@ -5049,28 +5051,29 @@ export function SessionPane({
     setSelectionSideChatBlocked(sessionId, Boolean(blockingInteractionId));
     return () => setSelectionSideChatBlocked(sessionId, false);
   }, [blockingInteractionId, selectionSideChat, sessionId]);
-  const { isOfficeMode, contextReadout, statusPanelModel } = useConversationStatusPanelState({
-    sessionId,
-    snapshot,
-    draftModel: draftConfig,
-    promptLibrary,
-    promptProjectKey,
-    workspacePath,
-    executionWorkspacePath,
-    executionWorkspaceIdentity,
-    isRemoteWorkspace: Boolean(remoteSessionId),
-    readOnly,
-    selectionSideChat,
-    dispatchCommand,
-    effectiveGitSummary,
-    gitDirtyFileCount,
-    gitWorktreeChangeSummary,
-    sessionPlans: state.sessionPlans,
-    roleAgents: roleTeam.agents,
-    autoRoleDelegation: roleTeam.autoRoleDelegation,
-    runningSubagents: subagents.running,
-    workflowDisplay,
-  });
+  const { isOfficeMode, contextReadout, orchestrationProgress, statusPanelModel } =
+    useConversationStatusPanelState({
+      sessionId,
+      snapshot,
+      draftModel: draftConfig,
+      promptLibrary,
+      promptProjectKey,
+      workspacePath,
+      executionWorkspacePath,
+      executionWorkspaceIdentity,
+      isRemoteWorkspace: Boolean(remoteSessionId),
+      readOnly,
+      selectionSideChat,
+      dispatchCommand,
+      effectiveGitSummary,
+      gitDirtyFileCount,
+      gitWorktreeChangeSummary,
+      sessionPlans: state.sessionPlans,
+      roleAgents: roleTeam.agents,
+      autoRoleDelegation: roleTeam.autoRoleDelegation,
+      runningSubagents: subagents.running,
+      workflowDisplay,
+    });
   const runningBackgroundWorkCount =
     statusPanelModel.runningBashWorks.length +
     statusPanelModel.runningSubagentWorks.length +
@@ -5999,6 +6002,7 @@ export function SessionPane({
             rolesError={roleTeam.error}
             showRolesSection={!readOnly && !selectionSideChat}
             contextReadout={contextReadout}
+            orchestrationProgress={orchestrationProgress}
             modelSelectionView={modelCatalogView}
             onToggleAutoDelegation={roleTeam.onToggleAutoDelegation}
             onMentionRole={roleTeam.onMentionRole}

@@ -2,6 +2,7 @@
 // 注入模式对齐 PermissionDialog（store 耦合剥离）：展示组件不自取 store，
 // theme / codePreviewSettings 在宿主（SessionPane）处取，向下走稳定 props。
 import type { ReactNode } from "react";
+import type { TurnOrchestrationProgress } from "./orchestrationProgressModel.js";
 import type { ConversationWorkMoment } from "./conversationWorkMoments.js";
 import type { PromptRequestRecord } from "@lcode/shared";
 import type { CodePreviewSettings } from "@/features/preview/model/codePreviewSettings.js";
@@ -37,6 +38,7 @@ import type {
   ConversationRowTarget,
   SessionActivitySummary,
   TurnHeaderRow,
+  UserInputRow,
   V4ConversationFileChangesResult,
   V4ConversationFileRewindPreviewResult,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -66,7 +68,9 @@ export interface ConversationRowRenderContext {
   /** SessionPane 从目标 Host 读取的同一份模型选择 View。 */
   modelSelectionView?: ModelSelectionView | null;
   expectingOrchestrationProposal?: boolean;
+  turnOrchestrationProgress?: TurnOrchestrationProgress;
   onImportAssignments?: (plan: TaskOrchestration, replace?: boolean) => boolean;
+  onExecuteAssignments?: (plan: TaskOrchestration) => Promise<boolean>;
   onControlAssignment?: (
     command: CommandPayloadMap["controlOrchestratedSubagent"],
   ) => Promise<boolean>;
@@ -241,4 +245,33 @@ export function isConversationReasoningRowVisible(
     visibility.messageStreamShowReasoning === true ||
     visibility.messageStreamFirstReasoningRowId === rowId
   );
+}
+
+/** 仅在能明确归属到单条真实用户输入时提取本轮最新提示词请求记录。 */
+export function resolveTurnPromptRun(
+  header: TurnHeaderRow | undefined,
+  visibleUserRows: readonly UserInputRow[],
+): ConversationRowRenderContext["promptRun"] {
+  const latestPromptRequest = header?.promptRequests?.at(-1);
+  const promptTurnOrigin = header?.origin;
+  const promptRequestSegmentCount = header?.workSegments?.length ?? 0;
+  const promptTriggerId = header?.workSegments?.[0]?.triggerEntityId;
+  if (
+    !latestPromptRequest ||
+    (promptTurnOrigin !== "userInput" && promptTurnOrigin !== "editRerun") ||
+    promptRequestSegmentCount > 1
+  ) {
+    return undefined;
+  }
+  // 请求记录属于整轮。guide 与首条输入共享该记录时，无法确认某一条消息的提示词。
+  const inputs = visibleUserRows.filter((row) => row.origin === "realUser");
+  const [input] = inputs;
+  if (
+    inputs.length !== 1 ||
+    !input?.promptInstruction ||
+    (promptTriggerId !== undefined && input.entityId !== promptTriggerId)
+  ) {
+    return undefined;
+  }
+  return { rowId: input.rowId, latestRequest: latestPromptRequest };
 }

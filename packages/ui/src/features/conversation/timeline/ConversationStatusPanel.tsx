@@ -79,6 +79,8 @@ import {
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { ConversationRoleTeamSection } from "./ConversationRoleTeamSection.js";
 import { ConversationContextReadoutSection } from "./ConversationContextReadoutSection.js";
+import { ConversationOrchestrationStatusSection } from "./ConversationOrchestrationStatusSection.js";
+import type { TurnOrchestrationProgress } from "./orchestrationProgressModel.js";
 import type { ConversationContextReadoutController } from "./useConversationContextReadout.js";
 import {
   countActiveRolesByKey,
@@ -151,6 +153,7 @@ interface ConversationStatusPanelProps {
   rolesError?: string | null;
   showRolesSection?: boolean;
   contextReadout?: ConversationContextReadoutController;
+  orchestrationProgress?: TurnOrchestrationProgress | null;
   modelSelectionView?: ModelSelectionView | null;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly LCodeSessionRunningSubagent[];
@@ -1668,6 +1671,7 @@ function ConversationStatusPanelImpl({
   onMentionRole,
   onOpenRoleSettings,
   onRetryLoadRoles,
+  orchestrationProgress = null,
   modelSelectionView = null,
   className,
 }: ConversationStatusPanelProps) {
@@ -1688,6 +1692,7 @@ function ConversationStatusPanelImpl({
         autoRoleDelegation,
         showRolesSection,
         hasContextReadout: contextReadout?.visible === true,
+        hasOrchestrationProgress: Boolean(orchestrationProgress && !isOfficeMode),
         backgroundWorks,
         runningSubagents,
         workflowRuns,
@@ -1705,6 +1710,7 @@ function ConversationStatusPanelImpl({
       sessionPlans,
       showRolesSection,
       contextReadout?.visible,
+      orchestrationProgress,
       runningSubagents,
       workflowRuns,
       workflowDisplay,
@@ -1738,6 +1744,7 @@ function ConversationStatusPanelImpl({
   const canRenderSessionPlans = Boolean(model.sessionPlans);
   const canRenderRoles = Boolean(model.roles);
   const canRenderContextReadout = Boolean(contextReadout?.visible && !isOfficeMode);
+  const canRenderOrchestration = Boolean(orchestrationProgress && !isOfficeMode);
   const canRenderTerminals = model.runningBashWorks.length > 0;
   // 已结束的 run 也开门（与 canRenderAgents 同判断）：重启后活动数为零，若只按它开门，
   // 通往 run 目录的唯一入口会连带消失。
@@ -1753,7 +1760,10 @@ function ConversationStatusPanelImpl({
   const canRenderAgents = model.runningSubagentWorks.length > 0 || canRenderEndedAgents;
   // 存在运行中工作流或子智能体时，动态把活动区提到待命角色上方，并将待命角色压紧成单行。
   const hasActiveExecution =
-    model.runningWorkflowRuns.length > 0 || model.runningSubagentWorks.length > 0;
+    model.runningWorkflowRuns.length > 0 ||
+    model.runningSubagentWorks.length > 0 ||
+    orchestrationProgress?.overallStatus === "running" ||
+    orchestrationProgress?.overallStatus === "failed";
   const activeRoleCounts = useMemo(
     () => countActiveRolesByKey(model.runningSubagentWorks),
     [model.runningSubagentWorks],
@@ -2028,6 +2038,22 @@ function ConversationStatusPanelImpl({
                     canRenderRoles
                   : canRenderGit || canRenderGoal || canRenderSessionPlans || canRenderRoles
               }
+            />
+          ) : null}
+          {canRenderOrchestration && orchestrationProgress ? (
+            <ConversationOrchestrationStatusSection
+              progress={orchestrationProgress}
+              parentSessionId={parentSessionId}
+              rootSessionId={rootSessionId}
+              orderClassName="order-2"
+              separated={
+                canRenderGit ||
+                canRenderGoal ||
+                canRenderSessionPlans ||
+                ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution)
+              }
+              onOpenSubagentSession={onOpenSubagentSession}
+              onOpenWorkflowRun={onOpenWorkflowRun}
             />
           ) : null}
           {canRenderWorkflows || canRenderAgents || canRenderTerminals ? (

@@ -16,6 +16,20 @@ export function scopeKey(path: string, identity: string | undefined, scope: stri
   return JSON.stringify([identity?.trim() || path, scope]);
 }
 
+export function createOrchestrationTaskId(prefix = "task"): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+}
+
+export function buildPlanSummaryText(plan: TaskOrchestration): string {
+  return plan.stages
+    .flat()
+    .map((item, index) => `${index + 1}. ${item.task}`)
+    .join("\n");
+}
+
 export function readDraft(key: string) {
   return useDrafts.getState().byKey[key] ?? restore(key);
 }
@@ -35,6 +49,15 @@ export function saveDraft(key: string, draft: OrchestrationDraft) {
   store(key, draft);
   useDrafts.setState(({ byKey }) => ({ byKey: { ...byKey, [key]: draft } }));
 }
+export function clearDraftPlan(key: string) {
+  const current = readDraft(key);
+  saveDraft(key, {
+    ...current,
+    enabled: true,
+    collapsed: false,
+    plan: initial.plan,
+  });
+}
 export function importOrchestrationDraft(
   path: string,
   identity: string | undefined,
@@ -42,12 +65,16 @@ export function importOrchestrationDraft(
   plan: TaskOrchestration,
 ) {
   const checked = taskOrchestrationSchema.safeParse(plan);
-  if (checked.success)
-    saveDraft(scopeKey(path, identity, scope), {
+  if (checked.success) {
+    const key = scopeKey(path, identity, scope);
+    const current = readDraft(key);
+    saveDraft(key, {
       enabled: true,
       collapsed: false,
+      autoExit: current.autoExit,
       plan: checked.data,
     });
+  }
 }
 export function promoteDraft(
   path: string,
@@ -78,7 +105,13 @@ export function acceptDraft(key: string, submitted?: TaskOrchestration) {
       : Object.keys(entries).find((k) => entries[k]?.plan === submitted);
   if (target) {
     const draft = entries[target]!;
-    saveDraft(target, { ...draft, plan: initial.plan });
+    const shouldExit = draft.autoExit !== false;
+    saveDraft(target, {
+      ...draft,
+      enabled: shouldExit ? false : draft.enabled,
+      collapsed: false,
+      plan: initial.plan,
+    });
   }
 }
 
@@ -147,5 +180,42 @@ export function moveTask(
     if (!source.length) stages.splice(index, 1);
     stages.splice(dest + (source.length && direction === "down" ? 1 : 0), 0, [task]);
   }
+  return withStages(plan, stages);
+}
+
+/** 拖拽调整：将任务并入目标阶段并行，或作为独立阶段插入目标阶段之前/之后。 */
+export function moveTaskToStage(
+  plan: TaskOrchestration,
+  id: string,
+  targetStageIndex: number,
+  placement: "parallel" | "before" | "after" = "parallel",
+): TaskOrchestration {
+  const sourceIndex = plan.stages.findIndex((group) => group.some((task) => task.id === id));
+  if (sourceIndex < 0) return plan;
+  if (targetStageIndex < 0 || targetStageIndex >= plan.stages.length) return plan;
+  if (placement === "parallel" && sourceIndex === targetStageIndex) return plan;
+
+  const stages = plan.stages.map((group) => [...group]);
+  const source = stages[sourceIndex]!;
+  const taskIndex = source.findIndex((item) => item.id === id);
+  if (taskIndex < 0) return plan;
+  const task = source[taskIndex]!;
+
+  if (placement === "parallel") {
+    const target = stages[targetStageIndex]!;
+    if (task.kind === "main" && target.some((item) => item.kind === "main")) return plan;
+    target.push(task);
+    source.splice(taskIndex, 1);
+    if (!source.length) stages.splice(sourceIndex, 1);
+    return withStages(plan, stages);
+  }
+
+  source.splice(taskIndex, 1);
+  const sourceEmptied = source.length === 0;
+  if (sourceEmptied) stages.splice(sourceIndex, 1);
+  let insertAt = placement === "before" ? targetStageIndex : targetStageIndex + 1;
+  if (sourceEmptied && sourceIndex < insertAt) insertAt -= 1;
+  insertAt = Math.max(0, Math.min(insertAt, stages.length));
+  stages.splice(insertAt, 0, [task]);
   return withStages(plan, stages);
 }

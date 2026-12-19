@@ -1,29 +1,21 @@
+import { useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
-  Ellipsis,
   GitBranch,
-  Layers,
   ListTree,
   Plus,
-  Trash2,
+  Sparkles,
   Workflow,
+  X,
 } from "lucide-react";
-import type { OrchestrationTask, TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
+import type { TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { formatPlanSelectionDisplay } from "@/features/settings/model-plans/planModelHelpers.js";
+import { cn } from "@/shared/lib/utils.js";
 import { type ComposerOrchestration, useDispatchLabels } from "./useComposerOrchestration.js";
-import { moveTask, removeTask } from "./orchestrationDraft.js";
+import { OrchestrationTaskCard } from "./OrchestrationTaskCard.js";
 import { TaskEditor } from "./TaskEditor.js";
 
 export function orchestrationToggleOption(label: string, enabled: boolean) {
@@ -51,8 +43,16 @@ export function OrchestrationPanel({
   disabled: boolean;
 }) {
   const t = useDispatchLabels();
+  const { intl } = useLCodeIntl();
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragTarget, setDragTarget] = useState<{
+    stageIndex: number;
+    placement: "parallel" | "before";
+  } | null>(null);
   const { tasks, plan, collapsed, open, change, workflows, editor } = control;
   if (!plan) return null;
+
   const count = tasks.length;
   const full = count >= 24;
   const action = collapsed ? t("expand") : t("collapse");
@@ -60,205 +60,319 @@ export function OrchestrationPanel({
   const modes: TaskOrchestration["mode"][] = onlyWorkflow
     ? ["steps", "auto", "workflow"]
     : ["steps", "auto"];
-  const hint = !count
-    ? "generated"
-    : plan.mode === "workflow"
-      ? "workflowAllHint"
-      : plan.mode === "steps"
-        ? "stepHint"
-        : "smartHint";
+
+  const handleQuickAdd = (stage?: number, parallel = false) => {
+    const id = control.addInlineTask(stage, parallel);
+    if (id) setFocusedTaskId(id);
+  };
+
+  const modelLoadFailed =
+    control.scope.modelSelectionState.status === "error" && control.scope.modelSelectionReload;
+
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-1 border-b border-border pb-1"
+      className="min-w-0 space-y-1.5 border-b border-border pb-2"
       data-testid="orchestration-panel"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
+      {/* 面板顶栏：折叠、模式切换、发后退出、清空、退出编排 */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-w-0 shrink gap-1 truncate rounded-lg px-1.5 text-ui-sm font-medium"
+            onClick={control.collapse}
+            aria-label={action}
+            aria-expanded={!collapsed}
+            data-testid="orchestration-collapse"
+          >
+            <ListTree className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{count ? t("count", { count }) : t("emptyTitle")}</span>
+            {collapsed ? (
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </Button>
+          {!collapsed && count > 0 ? (
+            <div
+              className="inline-flex rounded-lg border border-border/75 bg-surface/50 p-0.5"
+              role="group"
+              aria-label={t("togglePlan")}
+            >
+              {modes.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={mode === plan.mode}
+                  onClick={() => change({ ...plan, mode })}
+                  className={cn(
+                    "cursor-pointer rounded-md px-2 py-0.5 text-ui-xs font-medium transition-colors",
+                    mode === plan.mode
+                      ? "bg-popover text-foreground shadow-2xs"
+                      : "text-foreground-subtle hover:text-foreground",
+                  )}
+                >
+                  {t(mode)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
+          <label
+            title={t("autoExitHint")}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle select-none"
+          >
+            <input
+              type="checkbox"
+              data-testid="orchestration-auto-exit"
+              checked={control.autoExit}
+              onChange={(event) => control.setAutoExit(event.target.checked)}
+              className="size-3 accent-primary"
+            />
+            <span>{t("autoExit")}</span>
+          </label>
+          {count > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="orchestration-clear"
+              onClick={control.clearPlan}
+              className="h-6 rounded-md px-1.5 text-ui-xs text-foreground-subtle"
+            >
+              {t("clear")}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="orchestration-exit"
+            aria-label={t("disable")}
+            title={t("disable")}
+            onClick={control.disable}
+            className="h-6 gap-0.5 rounded-md px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+          >
+            <span>{t("exit")}</span>
+            <X className="size-3" aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+
+      {modelLoadFailed ? (
         <Button
           type="button"
           variant="ghost"
-          className="min-w-0 shrink gap-1 truncate rounded-lg px-1 text-ui-sm font-medium"
-          onClick={control.collapse}
-          aria-label={action}
-          aria-expanded={!collapsed}
-          data-testid="orchestration-collapse"
+          size="sm"
+          onClick={control.scope.modelSelectionReload}
+          className="h-6 px-1.5 text-ui-xs text-warning"
+          data-testid="orchestration-model-reload"
         >
-          <ListTree />
-          <span className="truncate">{count ? t("count", { count }) : t("emptyTitle")}</span>
-          {collapsed ? <ChevronDown /> : <ChevronUp />}
+          {intl.formatMessage({ id: "chat.toolbar.model.loadFailedRetry" })}
         </Button>
-        {!collapsed && count > 0 ? (
-          <div className="flex flex-wrap gap-1" role="group" aria-label={t("togglePlan")}>
-            {modes.map((mode) => (
-              <Button
-                key={mode}
-                type="button"
-                variant={mode === plan.mode ? "secondary" : "ghost"}
-                size="sm"
-                className="rounded-lg text-ui-sm"
-                aria-pressed={mode === plan.mode}
-                onClick={() => change({ ...plan, mode })}
-              >
-                {t(mode)}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {!control.valid ? (
-        <p role="alert" className="text-ui-sm text-warning">
+      ) : null}
+
+      {!control.valid && control.taskIssues.size === 0 ? (
+        <p role="alert" className="px-1 text-ui-xs text-warning">
           {t("unavailable")}
         </p>
       ) : null}
+
       {collapsed ? null : (
-        <div className="max-h-[min(30dvh,16rem)] min-w-0 space-y-1 overflow-y-auto overscroll-contain">
-          <p className="px-1 text-ui-sm text-foreground-subtle">{t(hint)}</p>
-          {plan.stages.map((stage, index) => (
-            <div key={stage[0]!.id} className="min-w-0 rounded-xl bg-surface p-1">
-              <div className="flex flex-wrap items-center justify-between gap-1 pl-1 text-ui-sm text-foreground-subtle">
-                <span>{t("stage", { index: index + 1 })}</span>
-                <Button
-                  type="button"
-                  disabled={full}
-                  size="sm"
-                  className="rounded-lg text-ui-sm"
-                  variant="ghost"
-                  data-testid="orchestration-parallel"
-                  onClick={() => open({ kind: "agent" }, index, true)}
-                >
-                  <GitBranch />
-                  {t("parallel")}
-                </Button>
+        <div className="lcode-panel-scroll max-h-[min(36dvh,20rem)] min-w-0 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+          {count === 0 ? (
+            <div className="space-y-2 px-0.5">
+              <div className="flex items-start gap-2 rounded-lg border border-border/75 bg-surface/55 px-2.5 py-2 text-ui-xs">
+                <Sparkles className="mt-0.5 size-3.5 shrink-0 text-foreground-subtle" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-medium text-foreground">{t("emptyBannerTitle")}</div>
+                  <p className="text-foreground-subtle">{t("emptyBannerDesc")}</p>
+                </div>
               </div>
-              {stage.map((item) => (
-                <TaskRow key={item.id} control={control} plan={plan} item={item} index={index} />
-              ))}
+              <div className="space-y-1">
+                <div className="px-1 text-ui-xs font-medium text-foreground-subtlest">
+                  {t("preset.heading")}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {control.presets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`orchestration-preset-${preset.id}`}
+                      onClick={() => control.applyPreset(preset)}
+                      className="min-w-0 cursor-pointer rounded-lg border border-border/80 bg-surface/50 px-2.5 py-2 text-left transition-colors hover:border-border-hover hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                    >
+                      <div className="truncate text-ui-xs font-medium text-foreground">
+                        {preset.title}
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 text-ui-xs text-foreground-subtle">
+                        {preset.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          ))}
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              type="button"
-              disabled={full}
-              variant="ghost"
-              className="rounded-lg text-ui-sm"
-              data-testid="orchestration-add"
-              onClick={() => open({ kind: "agent" })}
-            >
-              <Plus />
-              {t("add")}
-            </Button>
-            {workflows ? (
+          ) : (
+            <div className="space-y-1.5">
+              {plan.stages.map((stage, index) => {
+                const isLaneDrop =
+                  dragTarget?.stageIndex === index && dragTarget.placement === "parallel";
+                const isInsertBefore =
+                  dragTarget?.stageIndex === index && dragTarget.placement === "before";
+                return (
+                  <div key={stage[0]!.id} className="min-w-0 space-y-1">
+                    {index > 0 ? (
+                      <div
+                        onDragOver={(event) => {
+                          if (!draggingId) return;
+                          event.preventDefault();
+                          setDragTarget({ stageIndex: index, placement: "before" });
+                        }}
+                        onDragLeave={() => setDragTarget(null)}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          if (draggingId) control.moveTaskTo(draggingId, index, "before");
+                          setDraggingId(null);
+                          setDragTarget(null);
+                        }}
+                        className={cn(
+                          "flex items-center justify-center gap-2 rounded py-0.5 text-ui-xs text-foreground-subtlest transition-colors",
+                          isInsertBefore && "bg-primary/15 text-foreground",
+                        )}
+                      >
+                        <span className="h-px w-8 bg-border/80" aria-hidden="true" />
+                        <span>{plan.mode === "steps" ? t("stageConnector") : "·"}</span>
+                        <span className="h-px w-8 bg-border/80" aria-hidden="true" />
+                      </div>
+                    ) : null}
+
+                    <div
+                      data-testid="orchestration-stage"
+                      data-stage-index={index}
+                      onDragOver={(event) => {
+                        if (!draggingId) return;
+                        event.preventDefault();
+                        setDragTarget({ stageIndex: index, placement: "parallel" });
+                      }}
+                      onDragLeave={() => setDragTarget(null)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (draggingId) control.moveTaskTo(draggingId, index, "parallel");
+                        setDraggingId(null);
+                        setDragTarget(null);
+                      }}
+                      className={cn(
+                        "min-w-0 rounded-xl border p-1.5 transition-colors",
+                        isLaneDrop
+                          ? "border-primary bg-primary/10"
+                          : "border-border/75 bg-popover-header/55 dark:bg-surface/45",
+                      )}
+                    >
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 px-1 text-ui-xs text-foreground-subtle">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/10 font-mono text-ui-xs font-semibold text-foreground">
+                            {index + 1}
+                          </span>
+                          <span className="font-medium">
+                            {plan.mode === "auto" ? t("auto") : t("stage", { index: index + 1 })}
+                          </span>
+                          {stage.length > 1 ? (
+                            <span className="rounded-full bg-info/15 px-1.5 py-0.2 text-ui-xs text-info">
+                              {t("parallelCount", { count: stage.length })}
+                            </span>
+                          ) : null}
+                        </div>
+                        <Button
+                          type="button"
+                          disabled={full}
+                          size="sm"
+                          className="h-6 gap-1 rounded-md px-1.5 text-ui-xs"
+                          variant="ghost"
+                          data-testid="orchestration-parallel"
+                          onClick={() => handleQuickAdd(index, true)}
+                        >
+                          <GitBranch className="size-3" aria-hidden="true" />
+                          <span>{t("parallel")}</span>
+                        </Button>
+                      </div>
+
+                      <div
+                        className={cn(
+                          "min-w-0 gap-1.5",
+                          stage.length > 1 ? "grid grid-cols-1 sm:grid-cols-2" : "space-y-1.5",
+                        )}
+                      >
+                        {stage.map((item) => (
+                          <OrchestrationTaskCard
+                            key={item.id}
+                            control={control}
+                            plan={plan}
+                            item={item}
+                            index={index}
+                            issue={control.taskIssues.get(item.id)}
+                            autoFocus={focusedTaskId === item.id}
+                            onDragStart={() => setDraggingId(item.id)}
+                            onDragEnd={() => {
+                              setDraggingId(null);
+                              setDragTarget(null);
+                            }}
+                            onQuickNextStep={() => handleQuickAdd(index + 1, false)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 底部添加动作栏 */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1">
               <Button
                 type="button"
                 disabled={full}
-                variant="ghost"
-                className="rounded-lg text-ui-sm"
-                data-testid="orchestration-workflow"
-                onClick={() => open({ kind: "workflow" }, plan.stages.length, false, !count)}
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 rounded-lg px-2 text-ui-xs"
+                data-testid="orchestration-add"
+                onClick={() => handleQuickAdd(plan.stages.length, false)}
               >
-                <Workflow />
-                {t(count ? "byWorkflow" : "entire")}
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>{count ? t("nextStep") : t("add")}</span>
               </Button>
+              {workflows ? (
+                <Button
+                  type="button"
+                  disabled={full}
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 rounded-lg px-2 text-ui-xs"
+                  data-testid="orchestration-workflow"
+                  onClick={() => open({ kind: "workflow" }, plan.stages.length, false, !count)}
+                >
+                  <Workflow className="size-3.5" aria-hidden="true" />
+                  <span>{t(count ? "byWorkflow" : "entire")}</span>
+                </Button>
+              ) : null}
+              {full ? <span className="text-ui-xs text-foreground-subtle">{t("full")}</span> : null}
+            </div>
+            {count > 1 ? (
+              <span className="hidden text-ui-xs text-foreground-subtlest sm:inline">
+                {t("dragHint")}
+              </span>
             ) : null}
-            {full ? <span className="text-ui-sm text-foreground-subtle">{t("full")}</span> : null}
           </div>
         </div>
       )}
       {editor ? <TaskEditor key={editor.item.id} control={control} editor={editor} /> : null}
     </fieldset>
-  );
-}
-
-function TaskRow({
-  control,
-  plan,
-  item,
-  index,
-}: {
-  control: ComposerOrchestration;
-  plan: TaskOrchestration;
-  item: OrchestrationTask;
-  index: number;
-}) {
-  const t = useDispatchLabels();
-  const { intl } = useLCodeIntl();
-  const { change, open } = control;
-  const role = item.role ? (control.roles.get(item.role) ?? item.role) : t("autoRole");
-  const label = item.kind === "agent" ? role : (item.workflow?.name ?? t(item.kind));
-  const selected = item.selection ?? item.workflow?.selection;
-  const display = selected ? formatPlanSelectionDisplay(selected, control.choices, intl) : null;
-  const model = display
-    ? display.available
-      ? display.providerLabel + " / " + display.summary
-      : t("missing")
-    : item.kind === "agent"
-      ? t("rolePlan")
-      : "";
-  const title = [label, model].filter(Boolean).join(" · ");
-  const prior = plan.stages[index - 1];
-  const canJoin = !!prior && !(item.kind === "main" && prior.some((prev) => prev.kind === "main"));
-  return (
-    <div className="flex min-w-0 items-center gap-1">
-      <Button
-        type="button"
-        className="min-w-0 flex-1 flex-col items-start gap-0 rounded-lg px-1 py-1 text-left"
-        variant="ghost"
-        title={title + "\n" + item.task}
-        data-testid="orchestration-row"
-        onClick={() => open(item, index)}
-      >
-        <span className="w-full truncate text-ui-sm text-foreground-subtle">{title}</span>
-        <span className="w-full truncate text-ui-base">{item.task}</span>
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" size="icon-lg" variant="ghost" aria-label={t("action")}>
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => open(item, index)}>{t("edit")}</DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={control.tasks.length >= 24}
-            onSelect={() => open({ kind: "agent" }, index + 1)}
-          >
-            <Plus />
-            {t("insert")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!index}
-            onSelect={() => change(moveTask(plan, item.id, "up"))}
-          >
-            <ArrowUp />
-            {t("up")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={index === plan.stages.length - 1}
-            onSelect={() => change(moveTask(plan, item.id, "down"))}
-          >
-            <ArrowDown />
-            {t("down")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!canJoin}
-            onSelect={() => change(moveTask(plan, item.id, "join"))}
-          >
-            <GitBranch />
-            {t("join")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={plan.stages[index]!.length < 2}
-            onSelect={() => change(moveTask(plan, item.id, "split"))}
-          >
-            <Layers />
-            {t("split")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => change(removeTask(plan, item.id))}>
-            <Trash2 />
-            {t("remove")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }

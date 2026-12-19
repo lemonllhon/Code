@@ -38,6 +38,10 @@ import {
   type ContextMemoryPreviewResult,
   type ContextRulePreviewResult,
 } from "./useConversationContextPreview.js";
+import {
+  selectSessionOrchestrationProgress,
+  type TurnOrchestrationProgress,
+} from "./orchestrationProgressModel.js";
 
 const EMPTY_PENDING_SET: ReadonlySet<string> = new Set();
 
@@ -272,9 +276,25 @@ export function useConversationStatusPanelState(params: {
 }): {
   isOfficeMode: boolean;
   contextReadout: ConversationContextReadoutController;
+  orchestrationProgress: TurnOrchestrationProgress | null;
   statusPanelModel: ConversationStatusPanelModel;
 } {
   const isOfficeMode = useIsOfficeMode();
+  const orchestrationProgress = useMemo(
+    () =>
+      isOfficeMode || params.selectionSideChat
+        ? null
+        : selectSessionOrchestrationProgress({
+            rows: params.snapshot?.rows.window,
+            workflowRuns: params.snapshot?.workflowRuns?.runs,
+          }),
+    [
+      isOfficeMode,
+      params.selectionSideChat,
+      params.snapshot?.rows.window,
+      params.snapshot?.workflowRuns?.runs,
+    ],
+  );
   const contextReadout = useConversationContextReadout({
     sessionId: params.sessionId,
     snapshot: params.snapshot,
@@ -302,6 +322,7 @@ export function useConversationStatusPanelState(params: {
         autoRoleDelegation: params.autoRoleDelegation,
         showRolesSection: !params.readOnly && !params.selectionSideChat,
         hasContextReadout: contextReadout.visible,
+        hasOrchestrationProgress: Boolean(orchestrationProgress),
         backgroundWorks: params.snapshot?.backgroundWorks ?? [],
         runningSubagents: params.runningSubagents,
         workflowRuns: params.snapshot?.workflowRuns?.runs ?? [],
@@ -310,6 +331,7 @@ export function useConversationStatusPanelState(params: {
     [
       contextReadout.visible,
       isOfficeMode,
+      orchestrationProgress,
       params.autoRoleDelegation,
       params.effectiveGitSummary,
       params.gitDirtyFileCount,
@@ -326,5 +348,5 @@ export function useConversationStatusPanelState(params: {
       params.workspacePath,
     ],
   );
-  return { isOfficeMode, contextReadout, statusPanelModel };
+  return { isOfficeMode, contextReadout, orchestrationProgress, statusPanelModel };
 }

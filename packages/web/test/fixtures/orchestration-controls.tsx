@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
+import type { TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 import { ConversationRowView } from "@/features/conversation/timeline/ConversationRowView.js";
 import type { ConversationRowRenderContext } from "@/features/conversation/timeline/conversationRowContext.js";
+import { projectTurnOrchestrationProgress } from "@/features/conversation/timeline/orchestrationProgressModel.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
@@ -38,14 +40,62 @@ const services = {
     onDidChange: () => ({ dispose() {} }),
   },
 } as unknown as IServiceAccessor;
+
+const samplePlan: TaskOrchestration = {
+  mode: "steps",
+  stages: [
+    [
+      {
+        id: "api",
+        kind: "agent",
+        task: "api",
+        retries: 2,
+        selection: { providerId: "fixture", modelId: "fixture-model" },
+        fallback: { providerId: "other", modelId: "backup" },
+      },
+    ],
+    [{ id: "review", kind: "main", task: "review" }],
+  ],
+};
+
 function FixtureApp() {
   const [record, setRecord] = useState("");
+  const subagentRows = (["failed", "running"] as const).map((status) => ({
+    kind: "subagent" as const,
+    rowId: status === "running" ? 3 : 2,
+    turnId: "t",
+    createdAt: 1,
+    createdAtSeq: status === "running" ? 3 : 2,
+    childSessionId: "child",
+    orchestration: { agentId: status, id: "api", attempt: "life" },
+    status,
+    subagentType: "backend",
+    summaryText: "test",
+  }));
+
+  const turnOrchestrationProgress = projectTurnOrchestrationProgress({
+    turnId: "t",
+    plan: samplePlan,
+    turnHeader: {
+      kind: "turnHeader",
+      rowId: 0,
+      turnId: "t",
+      origin: "userInput",
+      state: "running",
+      startedAt: 1,
+      createdAt: 1,
+      createdAtSeq: 0,
+    },
+    workRows: [subagentRows[0]!],
+  });
+
   const context: ConversationRowRenderContext = {
     workspacePath: "/fixture",
     modelSelectionView: view,
     theme: "light",
     sessionId: "test",
     expectingOrchestrationProposal: true,
+    turnOrchestrationProgress,
     codePreviewSettings: DEFAULT_CODE_PREVIEW_SETTINGS,
     onImportAssignments: (plan) => {
       setRecord(
@@ -53,6 +103,16 @@ function FixtureApp() {
           .flat()
           .map((t) => t.id)
           .join(","),
+      );
+      return true;
+    },
+    onExecuteAssignments: async (plan) => {
+      setRecord(
+        "execute:" +
+          plan.stages
+            .flat()
+            .map((t) => t.id)
+            .join(","),
       );
       return true;
     },
@@ -73,44 +133,24 @@ function FixtureApp() {
           createdAt: 1,
           createdAtSeq: 1,
           state: "complete",
-          text:
-            "```lcode-orchestration\n" +
-            JSON.stringify({
-              mode: "steps",
-              stages: [
-                [
-                  {
-                    id: "api",
-                    kind: "agent",
-                    task: "api",
-                    retries: 2,
-                    selection: { providerId: "fixture", modelId: "fixture-model" },
-                    fallback: { providerId: "other", modelId: "backup" },
-                  },
-                ],
-                [{ id: "review", kind: "main", task: "review" }],
-              ],
-            }) +
-            "\n```",
+          text: "```lcode-orchestration\n" + JSON.stringify(samplePlan) + "\n```",
         }}
       />
-      {(["failed", "running"] as const).map((status) => (
-        <ConversationRowView
-          key={status}
-          context={context}
-          row={{
-            kind: "subagent",
-            rowId: status === "running" ? 3 : 2,
-            turnId: "t",
-            createdAt: 1,
-            createdAtSeq: 1,
-            childSessionId: "child",
-            orchestration: { agentId: status, id: "api", attempt: "life" },
-            status,
-            subagentType: "backend",
-            summaryText: "test",
-          }}
-        />
+      <ConversationRowView
+        context={context}
+        row={{
+          kind: "userInput",
+          rowId: 4,
+          turnId: "t",
+          createdAt: 1,
+          createdAtSeq: 4,
+          origin: "realUser",
+          text: "Run sample plan",
+          orchestration: samplePlan,
+        }}
+      />
+      {subagentRows.map((row) => (
+        <ConversationRowView key={row.rowId} context={context} row={row} />
       ))}
       <output data-testid="record" className="break-all">
         {record}
@@ -118,9 +158,10 @@ function FixtureApp() {
     </main>
   );
 }
+
 createRoot(document.getElementById("root")!).render(
-  <ServiceProvider services={services}>
-    <PlatformProvider platform={platform}>
+  <PlatformProvider platform={platform}>
+    <ServiceProvider services={services}>
       <LCodeIntlProvider initialLocale="zh-CN">
         <TooltipProvider>
           <TabStoreProvider>
@@ -128,6 +169,6 @@ createRoot(document.getElementById("root")!).render(
           </TabStoreProvider>
         </TooltipProvider>
       </LCodeIntlProvider>
-    </PlatformProvider>
-  </ServiceProvider>,
+    </ServiceProvider>
+  </PlatformProvider>,
 );

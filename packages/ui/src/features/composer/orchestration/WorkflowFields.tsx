@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { ModelSelection } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -19,7 +19,6 @@ import {
 } from "@/features/settings/automations/store/savedWorkflowStore.js";
 import { Tier } from "@/features/settings/model-plans/PlanControls.js";
 import { type ComposerOrchestration, useDispatchLabels } from "./useComposerOrchestration.js";
-
 import { workflowTemplates as builtins } from "./dispatchMentions.js";
 
 export function readArgs(text: string): Record<string, unknown> | undefined | null {
@@ -33,6 +32,7 @@ export function readArgs(text: string): Record<string, unknown> | undefined | nu
   }
   return null;
 }
+
 export interface ActorDraft {
   key: string;
   name: string;
@@ -48,6 +48,14 @@ interface Props {
   actors: ActorDraft[];
   setActors: (value: ActorDraft[]) => void;
 }
+
+function serializeArgsObject(obj: Record<string, unknown>): string {
+  const cleaned = Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined && value !== ""),
+  );
+  return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned, null, 2) : "";
+}
+
 export function WorkflowFields({
   control,
   name,
@@ -71,6 +79,8 @@ export function WorkflowFields({
     if (rpcReady) void load(target, services.lcodeAgentService);
   }, [rpcReady, load, target, services.lcodeAgentService]);
   useEffect(refresh, [refresh]);
+
+  const [rawJsonMode, setRawJsonMode] = useState(false);
   const names = useMemo(
     () =>
       new Set([
@@ -81,7 +91,17 @@ export function WorkflowFields({
     [name, state.entries],
   );
   const definition = state.entries.find((entry) => entry.name === name);
+  const argEntries = useMemo(() => Object.entries(definition?.args ?? {}), [definition?.args]);
+  const hasSchemaArgs = argEntries.length > 0;
+  const parsedArgs = readArgs(argsText);
+  const useFormFields = hasSchemaArgs && !rawJsonMode && parsedArgs !== null;
   const suggested = name ? builtins.get(name) : undefined;
+
+  const updateFormField = (field: string, value: unknown) => {
+    const base = parsedArgs ?? {};
+    setArgsText(serializeArgsObject({ ...base, [field]: value }));
+  };
+
   const add = (actor = "") =>
     setActors([
       ...actors,
@@ -94,6 +114,7 @@ export function WorkflowFields({
     ]);
   const edit = (index: number, change: Partial<ActorDraft>) =>
     setActors(actors.map((actor, i) => (i === index ? { ...actor, ...change } : actor)));
+
   return (
     <>
       <div className="space-y-1">
@@ -106,6 +127,7 @@ export function WorkflowFields({
             setName(next);
             setArgsText("");
             setActors([]);
+            setRawJsonMode(false);
           }}
         >
           <SelectTrigger
@@ -141,26 +163,106 @@ export function WorkflowFields({
           <p className="text-ui-sm text-foreground-subtle">{definition.description}</p>
         ) : null}
       </div>
+
       {name || argsText ? (
-        <label className="block space-y-1 text-ui-base">
-          <span>{t("workflowArgs")}</span>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ui-base">{t("workflowArgs")}</span>
+            {hasSchemaArgs ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="orchestration-workflow-args-mode"
+                disabled={rawJsonMode && parsedArgs === null}
+                onClick={() => setRawJsonMode((prev) => !prev)}
+                className="h-6 px-2 text-ui-xs"
+              >
+                {t(useFormFields ? "workflowJsonMode" : "workflowFormMode")}
+              </Button>
+            ) : null}
+          </div>
           {suggested ? (
             <p className="text-ui-sm text-foreground-subtle">{t("workflowHintArgs")}</p>
           ) : null}
-          {Object.entries(definition?.args ?? {}).map(([field, spec]) => (
-            <span key={field} className="block break-words text-ui-sm text-foreground-subtle">
-              {field}
-              {spec.required ? "*" : ""} · {spec.type} {spec.description}
-            </span>
-          ))}
-          <Textarea
-            value={argsText}
-            className="max-h-40 rounded-lg font-mono"
-            maxLength={64000}
-            onChange={(event) => setArgsText(event.target.value)}
-          />
-        </label>
+          {useFormFields ? (
+            <div
+              data-testid="orchestration-workflow-args-form"
+              className="space-y-2 rounded-xl border border-border/80 bg-surface/50 p-2.5"
+            >
+              {argEntries.map(([field, spec]) => {
+                const rawVal = parsedArgs?.[field];
+                const isBoolean = spec.type === "boolean";
+                const isNumber = spec.type === "number";
+                return (
+                  <label key={field} className="block space-y-1 text-ui-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-medium text-foreground">
+                        {field}
+                        {spec.required ? (
+                          <span className="ml-1 text-warning">* {t("workflowRequired")}</span>
+                        ) : null}
+                      </span>
+                      <span className="text-foreground-subtlest">{spec.type}</span>
+                    </div>
+                    {spec.description ? (
+                      <span className="block text-foreground-subtle">{spec.description}</span>
+                    ) : null}
+                    {isBoolean ? (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <input
+                          type="checkbox"
+                          data-testid={`orchestration-workflow-arg-${field}`}
+                          checked={Boolean(rawVal)}
+                          onChange={(event) => updateFormField(field, event.target.checked)}
+                          className="size-3.5 accent-primary"
+                        />
+                        <span className="text-foreground-subtle">{field}</span>
+                      </div>
+                    ) : (
+                      <Input
+                        type={isNumber ? "number" : "text"}
+                        data-testid={`orchestration-workflow-arg-${field}`}
+                        value={rawVal === undefined ? "" : String(rawVal)}
+                        onChange={(event) => {
+                          const text = event.target.value;
+                          if (!text) {
+                            updateFormField(field, undefined);
+                            return;
+                          }
+                          if (isNumber) {
+                            const num = Number(text);
+                            updateFormField(field, Number.isNaN(num) ? text : num);
+                          } else {
+                            updateFormField(field, text);
+                          }
+                        }}
+                      />
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              {argEntries.map(([field, spec]) => (
+                <span key={field} className="block break-words text-ui-sm text-foreground-subtle">
+                  {field}
+                  {spec.required ? "*" : ""} · {spec.type} {spec.description}
+                </span>
+              ))}
+              <Textarea
+                value={argsText}
+                data-testid="orchestration-workflow-args-json"
+                className="max-h-40 rounded-lg font-mono"
+                maxLength={64000}
+                onChange={(event) => setArgsText(event.target.value)}
+              />
+            </>
+          )}
+        </div>
       ) : null}
+
       <div className="space-y-2">
         <span className="text-ui-base">{t("newActor")}</span>
         <p className="text-ui-sm text-foreground-subtle">{t("actorHint")}</p>

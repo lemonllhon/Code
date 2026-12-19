@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import type { ModelSelection } from "@lcode/shared";
 import type { OrchestrationTask } from "@lcode/shared/lcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
@@ -39,6 +39,9 @@ export function TaskEditor({ control, editor }: Props) {
   const [selection, setSelection] = useState(item.selection);
   const [fallback, setFallback] = useState(item.fallback);
   const [retries, setRetries] = useState(item.retries);
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () => Boolean(item.fallback) || (item.retries ?? 0) > 0,
+  );
   const [name, setName] = useState(item.workflow?.name);
   const [workflowModel, setWorkflowModel] = useState(item.workflow?.selection);
   const [argsText, setArgsText] = useState(
@@ -199,36 +202,59 @@ export function TaskEditor({ control, editor }: Props) {
                   if (!value) setFallback(undefined);
                 }}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-ui-base">{t("retries")}</span>
-                <Select
-                  value={String(retries ?? 0)}
-                  onValueChange={(value) => setRetries(Number(value))}
+              <div className="rounded-xl border border-border/75 bg-surface/40 p-2">
+                <button
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  data-testid="orchestration-advanced-toggle"
+                  onClick={() => setAdvancedOpen((prev) => !prev)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-ui-sm font-medium text-foreground-subtle hover:text-foreground"
                 >
-                  <SelectTrigger aria-label={t("retries")} data-testid="orchestration-retries">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    {[0, 1, 2, 3, 4, 5].map((n) => (
-                      <SelectItem key={n} value={String(n)}>
-                        {n}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <span>{t("advancedOptions")}</span>
+                  {advancedOpen ? (
+                    <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {advancedOpen ? (
+                  <div className="mt-2.5 space-y-3 border-t border-border/60 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-ui-base">{t("retries")}</span>
+                      <Select
+                        value={String(retries ?? 0)}
+                        onValueChange={(value) => setRetries(Number(value))}
+                      >
+                        <SelectTrigger
+                          aria-label={t("retries")}
+                          data-testid="orchestration-retries"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent position="popper">
+                          {[0, 1, 2, 3, 4, 5].map((n) => (
+                            <SelectItem key={n} value={String(n)}>
+                              {n}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {selection ? (
+                      <div className="space-y-1">
+                        <AssignmentModel
+                          control={control}
+                          selection={fallback}
+                          label={t("fallback")}
+                          testId="orchestration-fallback"
+                          update={setFallback}
+                        />
+                        <p className="text-ui-sm text-foreground-subtle">{t("fallbackHint")}</p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-              {selection ? (
-                <div className="space-y-1">
-                  <AssignmentModel
-                    control={control}
-                    selection={fallback}
-                    label={t("fallback")}
-                    testId="orchestration-fallback"
-                    update={setFallback}
-                  />
-                  <p className="text-ui-sm text-foreground-subtle">{t("fallbackHint")}</p>
-                </div>
-              ) : null}
             </>
           ) : null}
           {kind === "workflow" ? (
