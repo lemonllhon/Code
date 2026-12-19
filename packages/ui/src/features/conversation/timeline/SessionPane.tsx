@@ -1,3 +1,5 @@
+import { promoteDraft as promoteOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
+import { draftImporter } from "./orchestrationDraftImporter.js";
 import type { OpenGitReview } from "./gitTurnReview.js";
 import { shouldDeferDraftRuntime } from "@/features/composer/core/draftRuntimeStartupPolicy.js";
 import { resolveSelectionSideInheritedModel } from "@/features/conversation/model/selectionSideInheritedModel.js";
@@ -1601,6 +1603,12 @@ export function SessionPane({
       newlyCreatedSessionIdRef.current = createdSessionId;
       useDraftExecutionStore.getState().reset(draftScope);
       promoteComposerDraft(createdSessionId);
+      promoteOrchestrationDraft(
+        workspacePath,
+        workspaceIdentity,
+        draftRootScopeId,
+        createdSessionId,
+      );
       // 只有 draft create/promote 的 accepted 边界能继承 grouped placement。
       // fork 和普通任务导航仍复用 onSessionCreated，但不会污染已有 task 的分组排序。
       if (groupedDraftTask) {
@@ -1622,6 +1630,7 @@ export function SessionPane({
       draftScope,
       onSessionCreated,
       promoteComposerDraft,
+      draftRootScopeId,
       promoteGroupedDraftTask,
       workspaceIdentity,
       workspacePath,
@@ -3181,6 +3190,15 @@ export function SessionPane({
       workspaceRemoteSessionId: remoteSessionId ?? undefined,
       // 展示目录须用稳定的 modelCatalogView，避免滑档 loading→null 令 modelChange 分隔线闪烁。
       modelSelectionView: modelCatalogView,
+      ...(sessionId && !readOnly && !executionRecoveryBlocked
+        ? {
+            onImportAssignments: draftImporter(workspacePath, workspaceIdentity, sessionId),
+            onControlAssignment: async (payload) => {
+              const ack = await dispatchCommand("controlOrchestratedSubagent", payload, sessionId);
+              return ack.status === "accepted" || ack.status === "duplicate";
+            },
+          }
+        : {}),
       logEpoch: snapshot?.logEpoch,
       theme,
       codePreviewSettings,
@@ -3255,6 +3273,7 @@ export function SessionPane({
       executionWorkspaceIdentity,
       remoteSessionId,
       modelCatalogView,
+      dispatchCommand,
       snapshot?.logEpoch,
       theme,
       codePreviewSettings,

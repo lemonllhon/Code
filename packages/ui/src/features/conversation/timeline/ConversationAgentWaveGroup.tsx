@@ -11,7 +11,7 @@ import { getAgentPrimaryText } from "@/features/tool-calls/renderers/agentHelper
 import { ConversationAgentToolCallRow } from "./ConversationAgentToolCallRow.js";
 import type { ConversationAgentWaveGroupItem } from "./conversationAgentWaveGrouping.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
-import { adaptToolCallRow } from "./toolCallRowAdapter.js";
+import { adaptToolCallRow, isBackgroundOrchestrationAttempt } from "./toolCallRowAdapter.js";
 
 function mapSubagentStatusToPillStatus(status: SubagentRow["status"]): StepRunStatus {
   switch (status) {
@@ -36,7 +36,11 @@ function mapSubagentStatusToPillStatus(status: SubagentRow["status"]): StepRunSt
 export function resolveEffectiveWaveMemberStatus(
   member: ConversationAgentWaveGroupItem["items"][number],
 ): SubagentRow["status"] {
-  if (member.subagentRow.status !== "running") {
+  // 原工具的失败不能覆盖后续后台恢复尝试，波次状态需与展开后的子任务卡片一致。
+  if (
+    member.subagentRow.status !== "running" ||
+    isBackgroundOrchestrationAttempt(member.subagentRow)
+  ) {
     return member.subagentRow.status;
   }
   if (member.row.status === "error") {

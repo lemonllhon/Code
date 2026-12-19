@@ -66,6 +66,7 @@ test("subagent custom tool options include LSP and NotebookEdit, and run actor o
       <WorkflowRunActorOverridesField
         checked={false}
         count={2}
+        showImpact
         disabled={false}
         onCheckedChange={() => undefined}
       />
@@ -73,4 +74,5 @@ test("subagent custom tool options include LSP and NotebookEdit, and run actor o
   );
   assert.match(noticeHtml, /2 个子代理存在单独模型覆盖/);
   assert.match(noticeHtml, /清除单独子代理模型覆盖/);
+  assert.match(noticeHtml, /workflow-run-settings-actor-impact/);
 });

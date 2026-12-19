@@ -1214,15 +1214,19 @@ function ConversationTurnGroupImpl({
     () => unit.assistantWorkRows.find((row) => row.kind === "reasoning")?.rowId,
     [unit.assistantWorkRows],
   );
+  const expectingOrchestrationProposal = visibleUserRows.some(
+    (row) => row.orchestration?.stages.length === 0,
+  );
   const assistantRowContext = useMemo<ConversationRowRenderContext>(
     () => ({
       ...context,
+      expectingOrchestrationProposal,
       promptRun,
       ...(firstReasoningRowId !== undefined
         ? { messageStreamFirstReasoningRowId: firstReasoningRowId }
         : {}),
     }),
-    [context, firstReasoningRowId, promptRun],
+    [context, firstReasoningRowId, promptRun, expectingOrchestrationProposal],
   );
   const latestAssistantTextRow = unit.latestAssistantTextRow;
   const assistantPreviewPptxAutoOpenTarget = context.assistantPreviewPptxAutoOpenTarget;

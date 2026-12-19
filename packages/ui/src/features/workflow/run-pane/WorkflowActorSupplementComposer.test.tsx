@@ -34,18 +34,20 @@ registerHooks({
         `,
       };
     }
-    if (url.endsWith("/prompt-editor/ChatPromptActionMenu.tsx")) {
+    // 编辑器已迁入 composer/editor，仍拦截旧路径会让本测试绕过用于观察菜单参数的桩。
+    if (url.endsWith("/composer/editor/ChatPromptActionMenu.tsx")) {
       return {
         format: "module",
         shortCircuit: true,
         source: `
           import React from "react";
-          export function ChatPromptActionMenu({ showPlugins, showQuickCommands }) {
+          export function ChatPromptActionMenu({ showPlugins, showQuickCommands, orchestration }) {
             return React.createElement(
               "button",
               {
                 "data-show-plugins": String(showPlugins),
                 "data-show-quick-commands": String(showQuickCommands),
+                "data-show-orchestration": String(Boolean(orchestration)),
                 type: "button",
               },
               "+",
@@ -54,7 +56,7 @@ registerHooks({
         `,
       };
     }
-    if (/\.(?:gif|jpe?g|png|webp)$/.test(url)) {
+    if (/\.(?:css|svg|gif|jpe?g|png|webp)(?:\?[^/]*)?$/.test(url)) {
       return {
         format: "module",
         shortCircuit: true,
@@ -127,4 +129,6 @@ test("actor image thumbnail is rendered inside the shared prompt editor shell", 
   assert.match(markup, /data-has-modified-submit="true"/);
   assert.match(markup, /data-show-plugins="false"/);
   assert.match(markup, /data-show-quick-commands="false"/);
+  assert.match(markup, /data-show-orchestration="false"/);
+  assert.doesNotMatch(markup, /data-testid="orchestration-panel"/);
 });

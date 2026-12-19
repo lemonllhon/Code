@@ -25,25 +25,17 @@
 //      收敛写成 `stopped(interrupted)`（携 `Interrupted` 失败编码），与其余 stopped 同为可恢复。
 //   5. **resume 先替换注册表条目，再启动**。`waitForTask` 对不在注册表里的 runId 直接回
 //      journal 快照——条目晚一步，重臂的通知 watcher 会立刻对着旧的终态行结算。
-//   6. **每次启动都在启动的同一同步片登记为常驻阻塞工作**。引擎是父会话 App 的闭包，不进
-//      runtime task registry；常驻池因此只看见「registry 已退休」而把带着在飞引擎的
-//      App 按 idle 关掉（10 分钟），resume 又起了第二个引擎。登记点只有一个——
-//      {@link trackSettlement}，submit / amend / resume 共用它——计数在 launch 的同一同步片
-//      增加、在结算的 finally 释放。
-//   7. **close 停下自己拥有的每一个 run，而那一笔由引擎自己写**。App 关闭时本服务以
-//      `"interrupted"` abort 每个在飞条目并**等它们结算**（不是超时、不是轮询），harness 把
-//      这个原因归一成 `engine.stop("interrupted", Interrupted)`，于是行经引擎正常的 finishRun
-//      尾巴落成可 resume 的 `stopped(interrupted)`。service 绝不自己写终态行：绕过引擎写，就会
-//      造出 dwf_run 的第二个写入者（同不变式 1 的论证），且 journal 里不会有对应的 run-settled。
-//      关闭之后 submit / amend / resume 直接抛——常驻池的关闭闸门本就挡住了命令，走到这里是
-//      接线错误，不该让 contracts 的拒绝枚举为它变宽（同不变式 1 的论证）。
+//   6. 三种启动共用 trackSettlement，同步登记为常驻阻塞工作，结算时释放以免被 idle 回收。
+//   7. close 只中断本服务持有的 run 并等待结算。引擎是终态行的唯一写入者。
 
 import { verifyWorkflowImageRefs } from "./workflow-image-refs.js";
+import { waitForWorkflowOutcome } from "./workflow-wait.js";
 import type {
   DynamicWorkflowResolveQuestionResult,
   DynamicWorkflowRunPort,
   DynamicWorkflowRunResumeResult,
   DynamicWorkflowRunSnapshot,
+  DynamicWorkflowRunWaitOptions,
   DynamicWorkflowRunAmendRequest,
   DynamicWorkflowRunAmendResult,
   DynamicWorkflowRunCancelInitiator,
@@ -146,6 +138,7 @@ export function createDynamicWorkflowRunService(
     throw new Error("Workflow journal must belong to its execution owner");
   const runs = new Map<string, RunRegistryEntry>();
   const resumeAdmissions = new Map<string, Promise<DynamicWorkflowRunResumeResult>>();
+  const amendAdmissions = new Map<string, Promise<void>>();
   const revisionAdmissions = new Map<string, Promise<DynamicWorkflowAskRevisionResult>>();
   /**
    * 升级问答的停驻表。**一张，跨本服务名下所有在飞 run**：
@@ -204,8 +197,6 @@ export function createDynamicWorkflowRunService(
     runs,
   });
 
-  // 两条入口（submit / resume）的实现体在 dynamic-workflow-run-submit.ts：它们只借用这里的
-  // 注册表、停驻表、caps 与结算簿记，经 ctx 显式递过去，本文件不再复制那两段。
   const entryContext: DynamicWorkflowRunEntryContext = {
     assertLaunchAllowed: () => {
       assertOpen();
@@ -240,14 +231,18 @@ export function createDynamicWorkflowRunService(
     async amend(request: DynamicWorkflowRunAmendRequest): Promise<DynamicWorkflowRunAmendResult> {
       assertOpen();
       deps.executionOwner?.assertOwned();
-      return amendDynamicWorkflowRun(entryContext, request);
+      const id = request.predecessorRunId;
+      if (amendAdmissions.has(id)) throw new Error("Workflow amendment already in progress");
+      const admission = Promise.withResolvers<void>();
+      amendAdmissions.set(id, admission.promise);
+      try {
+        return await amendDynamicWorkflowRun(entryContext, request);
+      } finally {
+        amendAdmissions.delete(id);
+        admission.resolve();
+      }
     },
 
-    /**
-     * 本进程的并发天花板（端口契约见 {@link DynamicWorkflowRunPort.concurrencyCeiling}）。
-     * 与 caps 的起点是**同一个** {@link concurrencyCeiling}：工具层钳出来的值必须与端口随后
-     * 落库的值相等，否则确认窗显示的就不是将要生效的那个数。
-     */
     concurrencyCeiling,
 
     async resume(runId: string): Promise<DynamicWorkflowRunResumeResult> {
@@ -293,20 +288,18 @@ export function createDynamicWorkflowRunService(
 
     async waitForTask(
       taskId: string,
-      options?: { signal?: AbortSignal },
+      options?: DynamicWorkflowRunWaitOptions,
     ): Promise<DynamicWorkflowRunSnapshot | undefined> {
       const entry = runs.get(taskId);
       // 不在注册表里：可能是本进程之前的 run（journal 有记录）或全然未知。两种都不可等待。
-      if (entry === undefined) {
-        return snapshotOf(
-          taskId,
-          runs,
-          deps.journal,
-          escalations.pendingFor(taskId),
-          concurrencyCeiling(),
-        );
+      if (entry && !entry.terminal) {
+        await waitForWorkflowOutcome(taskId, entry.settlement, escalations, options);
       }
-      if (entry.terminal === undefined) await settleOrAbort(entry.settlement, options?.signal);
+      // 修订先停前驱再异步读取转录。等新 run 登记，避免编排按 supersededBy 跟进时误判丢失。
+      const pending = amendAdmissions.get(taskId);
+      if (pending && entry?.terminal?.status === "stopped" && entry.terminal.supersededBy) {
+        await settleOrAbort(pending, options?.signal);
+      }
       // 停驻项在**等待之后**重新投影：等待期间问题可能已被作答或随取消撤下。
       return snapshotOf(
         taskId,

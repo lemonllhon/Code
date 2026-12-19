@@ -103,6 +103,7 @@ export async function executeDuringStream(
     readBudget: state.readBudget,
     capabilityRequest: options.capabilityRequest,
     subagentModelOverride: state.subagentModelOverride,
+    orchestration: state.orchestration,
     model: state.model,
     automationTurn: isAutomationMutationRestrictedTurn(state),
     automationId: state.automationId,

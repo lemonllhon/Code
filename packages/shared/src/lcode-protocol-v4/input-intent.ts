@@ -1,6 +1,7 @@
 // CLI admission 后的自包含输入事实。
 // queue / guide / runtime / transcript 只能携带同一个 intent，不允许各层重建字段。
 import { z } from "zod";
+import { taskOrchestrationSchema } from "./orchestration.js";
 import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
 import { goalAcceptanceSchema } from "../domains/session/goal-evidence.js";
 import { timestampSchema } from "./core.js";
@@ -53,6 +54,7 @@ export const conversationInputIntentSchema = z
     // optional 只服务旧 snapshot hydration；新 admission 必须填入完整 Submission。
     modelSelection: modelSelectionSchema.optional(),
     promptInstruction: promptRunInstructionSchema.optional(),
+    orchestration: taskOrchestrationSchema.optional(),
     mode: submissionModeSchema.optional(),
     planEnabled: z.boolean().optional(),
     sharedContextRefs: z.array(sharedContextRefSchema).max(1).optional(),

@@ -29,9 +29,10 @@ import {
 import type { ToolApprovalGate, ToolEntry, ToolExecutionContext, ToolHandler } from "../types.js";
 import { CREATE_WORKFLOW_TOOL_DESCRIPTION } from "./create-workflow-description.js";
 import {
-  resolveCreateWorkflowInput,
-  validateCreateWorkflowSource,
-} from "./create-workflow-source.js";
+  resolveOrchestratedWorkflowInput,
+  validateOrchestratedWorkflowExecution,
+} from "./create-workflow-orchestration.js";
+import { validateCreateWorkflowSource } from "./create-workflow-source.js";
 import { describeWorkflowSubagentModel, parseWorkflowSubagentModel } from "./model-reference.js";
 import { boundGraphOfAnalysis, displayOfAnalysis } from "./workflow-analysis-display.js";
 import { resolveWorkflowDraftName, writeWorkflowDraft } from "./workflow-drafts.js";
@@ -64,6 +65,7 @@ const createWorkflowHandler: ToolHandler = async (input, context) => {
   // `saved` 只是来龙去脉（run 标签兜底与实参持久化读它），执行一个字节都不读它——因此
   // 一个 hook 若在归一化之后改写 `saved`，是**刻意无效**的，改不了将要跑的东西。
   const parsed = CreateWorkflowInputSchema.parse(input) as CreateWorkflowInput;
+  validateOrchestratedWorkflowExecution(parsed, context);
   const script = parsed.script;
   if (script === undefined) {
     // 到不了：validateInput 已挡掉「两个都不给」，resolveInput 会把 saved 填成 script。
@@ -159,14 +161,10 @@ const createWorkflowHandler: ToolHandler = async (input, context) => {
       // 并发上界已在 resolveInput 里钳进 `[1, 天花板]`（确认窗显示的就是将要生效的值）；
       // 缺席即天花板，所以不造空壳键。
       ...(parsed.max_concurrency === undefined ? {} : { maxConcurrency: parsed.max_concurrency }),
-      // 子代理模型同样已在 resolveInput 里解析成规范形（解不出来的调用根本走不到这里），
-      // 所以这里只是把那个字符串拆回结构化选型。缺席即继承会话模型，不造空壳键——端口按
-      // 「字段在场 = 这次 run 显式选过模型」读它。
       ...(() => {
-        const subagentModel = parseWorkflowSubagentModel(
-          parsed.subagent_model,
-          context.modelCatalogPort,
-        );
+        const subagentModel =
+          parsed.subagent_selection ??
+          parseWorkflowSubagentModel(parsed.subagent_model, context.modelCatalogPort);
         return subagentModel === undefined ? {} : { subagentModel };
       })(),
       ...(parsed.actor_model_overrides === undefined
@@ -184,12 +182,9 @@ const createWorkflowHandler: ToolHandler = async (input, context) => {
   return {
     diagnostics,
     ok,
-    // 文案照 backgrounded Bash（bash-model-content.ts）：给出 id、说明仍在跑、
-    // 明确结果以通知形式回来。占位提示在这条路径上必须消失。
-    // 模型拿到 backgrounded 输出后立刻用 TaskOutput 阻塞等待，
-    // 把异步 run 变成了同步等待——文案必须显式劝阻默认轮询（用户显式要求等待时
-    // TaskOutput 仍然可用，这里只改默认引导，不改工具语义）。
-    response: `The workflow script compiled cleanly and the run started in the background with ID: ${runId}. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.${describeWorkflowConcurrencyLimit(parsed.max_concurrency, port.concurrencyCeiling?.())}${describeWorkflowSubagentModel(parsed.subagent_model)}${location === undefined ? "" : workflowLaunchedScriptSentence(location)}${formatWorkflowAdvice(analysis, location)}`,
+    response: parsed.orchestrationTaskId
+      ? `Started workflow run ${runId} for orchestration task ${parsed.orchestrationTaskId}. Use the orchestration report for the outcome. Do not poll or resubmit this workflow.`
+      : `The workflow script compiled cleanly and the run started in the background with ID: ${runId}. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.${describeWorkflowConcurrencyLimit(parsed.max_concurrency, port.concurrencyCeiling?.())}${describeWorkflowSubagentModel(parsed.subagent_model)}${location === undefined ? "" : workflowLaunchedScriptSentence(location)}${formatWorkflowAdvice(analysis, location)}`,
     ...workflowAdviceOutput(analysis),
     status: "backgrounded",
     backgroundTaskId: runId,
@@ -329,17 +324,8 @@ export const createWorkflowToolEntry: ToolEntry = {
   // 来源二选一只对模型入参成立（归一化后两者同时在场是合法执行态），所以它住在这里而
   // 不是 schema 上——见 CreateWorkflowInputSchema 的注释。
   validateInput: (input) => validateCreateWorkflowSource(input),
-  // 全流程唯一一次读盘。此后 hook、权限规则、确认窗与 handler 看到的都是同一份字节。
-  // 天花板同在这里读：钳制必须发生在确认窗之前，否则用户批准的是一个不会生效的数。
-  // 模型目录同在这里读：`subagent_model` 必须在确认窗之前解析成规范形，否则用户批准的是一个
-  // 还没被认出来的名字，而解不出来的调用会在批准之后才失败。
-  resolveInput: (input, context) =>
-    resolveCreateWorkflowInput(
-      input,
-      context.workingDirectory ?? ".",
-      context.dynamicWorkflowRunPort?.concurrencyCeiling?.(),
-      context.modelCatalogPort,
-    ),
+  // 来源、编排选模与并发只在这里解析。此后 hook、确认窗与 handler 读取同一份事实。
+  resolveInput: resolveOrchestratedWorkflowInput,
   prepareApproval: prepareCreateWorkflowApproval,
   inputSchema: CreateWorkflowInputJsonSchema,
   outputSchema: CreateWorkflowOutputJsonSchema,

@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import type { LCodePermissionRequest } from "@lcode/shared";
+import { modelSelectionSchema, type LCodePermissionRequest } from "@lcode/shared";
 import { CodeBlock } from "@/features/conversation/markdown-elements/code-block.js";
 import {
   Collapsible,
@@ -15,6 +15,7 @@ import { WorkflowTimeline } from "@/features/workflow/timeline/WorkflowTimeline.
 import { WorkflowOrchestrationAdvice } from "@/features/workflow/timeline/WorkflowOrchestrationAdvice.js";
 import {
   formatWorkflowArgValue,
+  isPlainRecord,
   isWorkflowAmendPredecessorLive,
   readWorkflowAmendPredecessor,
   readWorkflowAmendScriptInherited,
@@ -32,6 +33,7 @@ import {
   workflowSubagentModelTooltip,
 } from "@/features/workflow/timeline/subagent-model-label.js";
 import { useWorkflowSubagentModelProviderName } from "@/features/workflow/hooks/useWorkflowSubagentModelProviderName.js";
+import { workflowSelectionLabel } from "../timeline/workflowSettingsChange.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { isAmendWorkflowToolCall } from "@/features/workflow/model/workflowToolNames.js";
 import {
@@ -45,10 +47,18 @@ import {
  * 刻意只有一行加一张实参表，并且放在时间线**上方**：图仍是决策主体，来源与实参是「跑的是哪一份、带什么参数」这条
  * 前置事实，读完它才轮到图。徽标不表达任何信任——不变式 1：保存不产生信任。
  */
-function WorkflowSavedSourceBadge({ saved }: { saved: WorkflowSavedSource }) {
+function WorkflowSavedSourceBadge({
+  saved,
+  template = false,
+}: {
+  saved: WorkflowSavedSource;
+  template?: boolean;
+}) {
   const { intl } = useLCodeIntl();
 
-  const savedLabel = intl.formatMessage({ id: "chat.permission.workflow.saved.badge" });
+  const savedLabel = intl.formatMessage({
+    id: template ? "chat.orchestration.workflowName" : "chat.permission.workflow.saved.badge",
+  });
   const scopeLabel =
     saved.scope === "project"
       ? intl.formatMessage({ id: "chat.permission.workflow.saved.scope.project" })
@@ -131,6 +141,16 @@ export function WorkflowPermissionBlock({
   const scriptText = readWorkflowScript(request.raw);
   const workflowName = readWorkflowName(request.raw);
   const saved = readWorkflowSaved(request.raw);
+  const raw = isPlainRecord(request.raw) ? request.raw : undefined;
+  const template =
+    raw?.orchestrationTaskId && typeof raw.path === "string"
+      ? {
+          name: workflowName ?? raw.path,
+          path: raw.path,
+          scope: undefined,
+          args: isPlainRecord(raw.args) ? raw.args : {},
+        }
+      : undefined;
   // 修订按工具名判（kind / title 是 v4 ask 挂上的工具名）；lineage 只对修订成立。
   const amend = isAmendWorkflowToolCall(request);
   const amendTarget = amend ? readWorkflowAmendTarget(request.raw) : undefined;
@@ -148,6 +168,15 @@ export function WorkflowPermissionBlock({
   const subagentModel = readWorkflowSubagentModel(request.raw);
   // 规范串只进 tooltip：屏幕上说模型名（必要时加思考强度），拼名规则与模型菜单同一条。
   const subagentModelProviderName = useWorkflowSubagentModelProviderName(workspacePath);
+  const selection = modelSelectionSchema.safeParse(raw?.subagent_selection);
+  const selectionLabel = selection.success
+    ? workflowSelectionLabel(selection.data, {
+        formatMessage: intl.formatMessage.bind(intl),
+        ...(subagentModelProviderName === undefined
+          ? {}
+          : { providerName: subagentModelProviderName }),
+      })
+    : undefined;
   const describedSubagentModel = useMemo(
     () =>
       subagentModel === undefined
@@ -295,16 +324,16 @@ export function WorkflowPermissionBlock({
           {intl.formatMessage(
             { id: "chat.permission.workflow.subagentModel" },
             {
-              model: workflowSubagentModelText(
-                intl.formatMessage.bind(intl),
-                describedSubagentModel,
-              ),
+              model:
+                selectionLabel ??
+                workflowSubagentModelText(intl.formatMessage.bind(intl), describedSubagentModel),
             },
           )}
         </p>
       )}
 
       {saved ? <WorkflowSavedSourceBadge saved={saved} /> : null}
+      {template ? <WorkflowSavedSourceBadge saved={template} template /> : null}
 
       {onModifiedInputChange === undefined ? null : (
         <WorkflowActorModelOverridesEditor

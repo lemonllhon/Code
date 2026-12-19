@@ -90,7 +90,9 @@ export interface ToolExecutorOptions {
     input: Record<string, unknown>,
   ) => Partial<ToolExecutorDeps> | undefined;
   resolveProjectGitAccount?: import("../../runtime/types.js").AgentRuntimeDeps["resolveGitAccount"];
-  resolveDisallowedToolCallError?: (toolName: string) => import("@lcode/contracts").CoreError | undefined;
+  resolveDisallowedToolCallError?: (
+    toolName: string,
+  ) => import("@lcode/contracts").CoreError | undefined;
   toolOperationAdmission?: ToolOperationAdmissionPort;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
@@ -203,6 +205,7 @@ export interface ToolExecuteOptions {
   signal?: AbortSignal;
   traceContext?: TraceContext;
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
+  orchestration?: import("../orchestration.js").OrchestrationController;
   model?: Model;
   /** 同一次并行调度组的波次标识，用于普通 Agent 子代理同波次聚合投影。 */
   toolBatchWaveId?: string;

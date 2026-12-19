@@ -32,6 +32,8 @@ import type {
 } from "@/features/app-shell/model/workspaceSidePane.js";
 import type {
   CommandAck,
+  CommandPayloadMap,
+  TaskOrchestration,
   ConversationRowTarget,
   SessionActivitySummary,
   TurnHeaderRow,
@@ -63,6 +65,11 @@ export interface ConversationRowRenderContext {
   workspaceRemoteSessionId?: string;
   /** SessionPane 从目标 Host 读取的同一份模型选择 View。 */
   modelSelectionView?: ModelSelectionView | null;
+  expectingOrchestrationProposal?: boolean;
+  onImportAssignments?: (plan: TaskOrchestration, replace?: boolean) => boolean;
+  onControlAssignment?: (
+    command: CommandPayloadMap["controlOrchestratedSubagent"],
+  ) => Promise<boolean>;
   theme: Theme;
   /** 需保持引用稳定（MessageResponse/ToolCallBlock 的 memo 依赖）。 */
   codePreviewSettings: CodePreviewSettings;

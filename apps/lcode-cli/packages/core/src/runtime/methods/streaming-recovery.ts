@@ -36,15 +36,21 @@ interface StreamRecoveryAttempt {
   retryNumber: number;
 }
 
-export function hasStreamRecoveryBudget(state: RegularTurnLoopState): boolean {
-  return state.streamRecoveryRetryCount < STREAM_RECOVERY_MAX_RETRIES;
+export function hasStreamRecoveryBudget(
+  state: RegularTurnLoopState,
+  retries = STREAM_RECOVERY_MAX_RETRIES,
+): boolean {
+  return state.streamRecoveryRetryCount < Math.min(STREAM_RECOVERY_MAX_RETRIES, retries);
 }
 
-export function beginStreamRecoveryAttempt(state: RegularTurnLoopState): StreamRecoveryAttempt {
+export function beginStreamRecoveryAttempt(
+  state: RegularTurnLoopState,
+  retries = STREAM_RECOVERY_MAX_RETRIES,
+): StreamRecoveryAttempt {
   state.streamRecoveryRetryCount += 1;
   return {
     retryNumber: state.streamRecoveryRetryCount,
-    maxRetries: STREAM_RECOVERY_MAX_RETRIES,
+    maxRetries: Math.min(STREAM_RECOVERY_MAX_RETRIES, retries),
   };
 }
 
@@ -168,7 +174,10 @@ export async function recoverPartialAssistantOutputFailure(input: {
   // 导致正文前的 thinking 断流直接失败。无工具时正文和思考都属于未提交 assistant tail，
   // 必须统一从前一个 provider-safe anchor 重开，不能把新输出接到失败消息上。
   input.abortController.abort();
-  const recoveryAttempt = beginStreamRecoveryAttempt(input.state);
+  const recoveryAttempt = beginStreamRecoveryAttempt(
+    input.state,
+    input.runtime.config?.subagentRequestRetries,
+  );
   await emitStreamRecoveryStarted(
     input.runtime,
     input.state,

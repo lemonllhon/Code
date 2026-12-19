@@ -73,6 +73,7 @@ export function createToolExecutionContext(input: {
       createToolModelStatusSink({ emitEvent, sessionId: deps.sessionId, turnId, traceId }),
     ),
     subagentModelOverride: options?.subagentModelOverride,
+    orchestration: options?.orchestration,
     embeddedSearch: {
       ...(deps.embeddedSearchBackend ? { backend: deps.embeddedSearchBackend } : {}),
       enabled: embeddedSearchDecision?.useEmbeddedSearchBranch ?? false,

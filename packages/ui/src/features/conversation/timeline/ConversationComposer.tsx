@@ -95,6 +95,8 @@ import {
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
 import type { EditorState } from "lexical";
 import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
+import { useComposerOrchestration } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import { resetDraft as resetOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
 import { usePromptEditorDragState } from "@/features/composer/editor/usePromptEditorDragState.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { advanceComposerDraftRevision } from "@/features/composer/core/composerDraftRevision.js";
@@ -212,9 +214,18 @@ import { ExecutionSwitchStatus } from "./ExecutionSwitchStatus.js";
 import { readComposerCapsuleRefs } from "@/features/composer/core/contextCapsuleRefs.js";
 import { ContextCapsuleNotice } from "@/features/composer/core/ContextCapsuleNotice.js";
 import { GoalCommandNotice } from "@/features/composer/core/GoalCommandNotice.js";
-import { parseV4VisibleSlashCommand } from "./slashCommands.js";
+import { parseSelectionSideSlashCommand, parseV4VisibleSlashCommand } from "./slashCommands.js";
 
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
+
+function conflictsWithAssignments(value: string) {
+  // 这些入口会消费整条输入或另起工作流，不能按普通 sendText 发送本轮分工。
+  return (
+    !!parseV4VisibleSlashCommand(value) ||
+    !!parseSelectionSideSlashCommand(value) ||
+    /^\/(?:combination-rule|workflow|lemon)(?:\s|$)/i.test(value.trim())
+  );
+}
 
 export interface ConversationComposerSendOptions {
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
@@ -465,6 +476,15 @@ function ConversationComposerImpl({
     ...(remoteSessionId ? { remoteSessionId } : {}),
   });
   const draftScopeId = sessionId ?? draftRootScopeId;
+  const orchestration = useComposerOrchestration({
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    scopeId: draftScopeId,
+    modelSelectionView,
+    modelSelectionState,
+    modelSelectionReload,
+  });
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const draftResetVersion = useLCodeSessionStore(
     (state) => state.getWorkspaceState(workspacePath, workspaceIdentity).draftResetVersion ?? 0,
@@ -1143,6 +1163,7 @@ function ConversationComposerImpl({
     )
       return;
     // 显式 New task 不复用未发送附件；取消控制器后，迟到上传不能复活旧内容。
+    resetOrchestrationDraft(orchestration.key);
     if (draftPersistTimerRef.current !== null) window.clearTimeout(draftPersistTimerRef.current);
     draftPersistTimerRef.current = null;
     inputApiRef.current?.clear();
@@ -1158,6 +1179,7 @@ function ConversationComposerImpl({
   }, [
     workspaceKey,
     draftResetVersion,
+    orchestration.key,
     sessionId,
     updateText,
     attachmentsApi.clearAttachments,
@@ -1423,7 +1445,9 @@ function ConversationComposerImpl({
   const canStop = Boolean(snapshot?.control.canStop);
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
   const hasText = text.trim().length > 0;
+  const slashConflict = orchestration.enabled && conflictsWithAssignments(text);
   const hasDraftToSubmit =
+    Boolean(orchestration.summary) ||
     hasText ||
     hasAttachments ||
     hasCodeCommentContexts ||
@@ -1432,6 +1456,7 @@ function ConversationComposerImpl({
     hasConversationSelectionReferences ||
     Boolean(pendingShareContext);
   const hasComposerDraftContent =
+    Boolean(orchestration.summary) ||
     text.length > 0 ||
     hasAttachments ||
     hasCodeCommentContexts ||
@@ -1461,6 +1486,8 @@ function ConversationComposerImpl({
   const routingAllowsSend = draftMode || (snapshot !== null && mode !== "reject");
   const attachmentsReady = !attachmentsApi.hasUnreadyAttachments;
   const canSend =
+    !slashConflict &&
+    orchestration.valid &&
     !disabled &&
     !pending &&
     hasDraftToSubmit &&
@@ -1484,7 +1511,7 @@ function ConversationComposerImpl({
       // 恢复期间允许输入；键盘与按钮都要在同一提交边界等待可执行状态。
       if (disabled) return;
       const submittedText = textRef.current;
-      const trimmed = submittedText.trim();
+      const trimmed = submittedText.trim() || orchestration.summary;
       const submittedQueueItemIds =
         snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [];
       const hasPendingAttachments = attachmentsApi.attachments.length > 0;
@@ -1502,7 +1529,9 @@ function ConversationComposerImpl({
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
       const submittedDraft = snapshotDraftOfEditor();
       let cleanupRevision = contentRevisionRef.current;
-      const submission = createSubmissionFromComposer?.() ?? null;
+      const base = createSubmissionFromComposer?.() ?? null;
+      const submission =
+        base && orchestration.plan ? { ...base, orchestration: orchestration.plan } : base;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
       if (
         (!trimmed &&
@@ -1513,6 +1542,8 @@ function ConversationComposerImpl({
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
         pendingRef.current ||
+        !orchestration.valid ||
+        (!!orchestration.plan && (!submission || conflictsWithAssignments(submittedText))) ||
         !submissionReady ||
         (createSubmissionFromComposer !== undefined && submission === null) ||
         attachmentsApi.hasUnreadyAttachments
@@ -1763,6 +1794,7 @@ function ConversationComposerImpl({
           return;
         }
         setHeldQueueConfirmation(null);
+        orchestration.accept();
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
         await attachmentsApi.adoptSentAttachments(submittedAttachmentIds);
         // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
@@ -1811,6 +1843,7 @@ function ConversationComposerImpl({
       draftConfig,
       draftMode,
       createSubmissionFromComposer,
+      orchestration,
       disabled,
       submissionReady,
       getCodeCommentContexts,
@@ -2703,8 +2736,15 @@ function ConversationComposerImpl({
           />
         ) : null}
         <ContextCapsuleNotice text={text} existingSession={Boolean(sessionId)} />
-        <GoalCommandNotice text={text} />
+        {slashConflict ? (
+          <p role="alert" className="px-3 py-1 text-ui-sm text-warning">
+            {intl.formatMessage({ id: "chat.orchestration.slashConflict" })}
+          </p>
+        ) : (
+          <GoalCommandNotice text={text} />
+        )}
         <ChatPromptEditor
+          orchestration={createSubmissionFromComposer ? orchestration : undefined}
           presentation="prompt-bar"
           modelEmphasis={modelEmphasis}
           workspacePath={workspacePath}
@@ -2719,9 +2759,16 @@ function ConversationComposerImpl({
           disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
           submitDisabled={
-            disabled || pending || !routingAllowsSend || !attachmentsReady || !submissionReady
+            disabled ||
+            pending ||
+            !routingAllowsSend ||
+            !attachmentsReady ||
+            !submissionReady ||
+            slashConflict ||
+            !orchestration.valid
           }
           allowSubmitWhenEmpty={
+            Boolean(orchestration.summary) ||
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
             // 导致空文本仅附代码评论时 Enter 被编辑器判为空，必须改点发送按钮。
             hasCodeCommentContexts ||

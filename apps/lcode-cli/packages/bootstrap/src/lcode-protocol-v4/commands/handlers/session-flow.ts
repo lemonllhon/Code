@@ -1,4 +1,3 @@
-// 会话流命令组：sendText / stop（模式样板）。
 // 每个命令组一个文件：handler 纯函数 (host, envelope) → CommandResult|undefined，
 // 决策逻辑直驱 core，环境能力走 host 钩子（见 ../types.ts 的过渡标注）。
 import type {
@@ -136,12 +135,14 @@ export function resolveSubmittedExecutionState(
     modelSelection?: ModelSelection;
     mode?: SubmissionMode;
     planEnabled?: boolean;
+    orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
     promptInstruction?: PromptRunInstruction;
   },
 ): {
   modelSelection: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;
+  orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
   promptInstruction?: PromptRunInstruction;
 } {
   let modelSelection = payload.modelSelection;
@@ -184,6 +185,7 @@ export function resolveSubmittedExecutionState(
   }
   return {
     modelSelection,
+    ...(payload.orchestration ? { orchestration: payload.orchestration } : {}),
     ...(payload.promptInstruction ? { promptInstruction: payload.promptInstruction } : {}),
     mode: state.mode === "auto" ? "build" : state.mode,
     planEnabled: state.planEnabled,
@@ -269,9 +271,11 @@ async function sendText(
       requestedDelivery:
         payload.requestedDelivery ??
         (routingMode === "guide" ? "guide" : routingMode === "enqueue" ? "queue" : "startNow"),
-      ...(routingMode === "guide" && attachments?.length
-        ? { fallbackReasonCode: "guide.attachmentsUnsupported" }
-        : {}),
+      ...(routingMode === "guide" && payload.orchestration
+        ? { fallbackReasonCode: "guide.orchestrationRequiresQueue" }
+        : routingMode === "guide" && attachments?.length
+          ? { fallbackReasonCode: "guide.attachmentsUnsupported" }
+          : {}),
       attachmentRefs: payload.attachments,
       ...contextRefs,
     });

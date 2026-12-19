@@ -61,7 +61,12 @@ export function createRuntimeModel(
  */
 function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model): Model {
   const layer: ModelInvocationContext = {
-    modelRetryBudget: resolveModelRetryBudgetFromTaskType(runtime.config.taskType),
+    modelRetryBudget:
+      runtime.config.subagentRequestRetries === undefined
+        ? resolveModelRetryBudgetFromTaskType(runtime.config.taskType)
+        : runtime.config.subagentRequestRetries === 0
+          ? ModelRetryBudget.SingleAttempt
+          : { maxAttempts: runtime.config.subagentRequestRetries + 1 },
     ...(runtime.modelRequestAdmission === undefined
       ? {}
       : { modelRequestAdmission: runtime.modelRequestAdmission }),

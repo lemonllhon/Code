@@ -7,13 +7,13 @@ import {
   AgentInputJsonSchema,
   AgentInputSchema,
   AgentOutputSchema,
-  AgentType,
   CoreErrorType,
   createCoreError,
   type AgentInput,
   type AgentOutput,
   type TraceContext,
 } from "@lcode/contracts";
+import { resolveAgentAssignment } from "./agent-assignment.js";
 import { TASK_TOOL_NAME } from "../compat.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { formatAgentProfilesForPrompt, type AgentProfile } from "../../subagent/profile.js";
@@ -197,8 +197,7 @@ function formatAgentOutputForModel(output: unknown): string {
 
 const agentHandler: ToolHandler = async (input, context) => {
   const parsed = AgentInputSchema.parse(input) as AgentInput;
-  const agentType = parsed.subagent_type ?? AgentType.GeneralPurpose;
-
+  const { agentType, prompt, orchestration } = resolveAgentAssignment(parsed, context);
   if (!context.subagentPort) {
     throw createCoreError(
       CoreErrorType.ConfigurationError,
@@ -218,11 +217,12 @@ const agentHandler: ToolHandler = async (input, context) => {
     sessionId: context.sessionId,
     turnId: context.turnId,
     parentToolCallId: context.toolCallId,
+    ...(orchestration ? { orchestration } : {}),
     agentType,
     description: parsed.description,
     prompt: parsed.investigation
-      ? `${parsed.prompt}\n\n${buildInvestigationHandoff(parsed.investigation, context)}`
-      : parsed.prompt,
+      ? `${prompt}\n\n${buildInvestigationHandoff(parsed.investigation, context)}`
+      : prompt,
     callerCanReadOutputFile: canReadBackgroundOutputFile(context.providerVisibleToolNames),
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,

@@ -207,12 +207,10 @@ export async function executeToolCallsForModelStep(
       workspaceRoot: this.workspaceRoot,
     });
     const beforeGitTree = captureGitShadow
-      ? await (
-          state.gitTurnShadowSession ??= createGitTurnShadowSession({
-            logger: this.logger,
-            workingDirectory: this.workingDirectory,
-          })
-        ).snapshotBeforeBash(state.turnAbortSignal)
+      ? await (state.gitTurnShadowSession ??= createGitTurnShadowSession({
+          logger: this.logger,
+          workingDirectory: this.workingDirectory,
+        })).snapshotBeforeBash(state.turnAbortSignal)
       : null;
     const execution = await this.executeTools(pendingToolCalls, pendingSchedule, {
       readBudget: state.readBudget,
@@ -222,6 +220,7 @@ export async function executeToolCallsForModelStep(
       signal: state.turnAbortSignal,
       traceContext: options.modelTraceContext,
       subagentModelOverride: state.subagentModelOverride,
+      orchestration: state.orchestration,
       model: state.model,
       onToolStart: async (toolCallId) => {
         // 已取消的 batch 仍由 executor 返回 cancelled results，但不能把从未进入
@@ -332,6 +331,7 @@ export async function executeToolCallsForModelStep(
     streamedResultsById,
   });
 
+  await state.orchestration?.settle(results, this.dynamicWorkflowRunPort, state.turnAbortSignal);
   const stopTurnResult = results.find((result) => result.turnControl?.stopTurnAfterResult === true);
   if (stopTurnResult) {
     await persistToolModelStepFinish(this, state, options);

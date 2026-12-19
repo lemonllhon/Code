@@ -180,7 +180,8 @@ export async function amendWorkflowRunSettings(
   const overridesChanged =
     JSON.stringify(next.actorModelOverrides ?? []) !==
     JSON.stringify(current.actorModelOverrides ?? []);
-  if (!modelChanged && !boundChanged && !overridesChanged) return { ok: false, reason: "unchanged" };
+  if (!modelChanged && !boundChanged && !overridesChanged)
+    return { ok: false, reason: "unchanged" };
 
   // (7) 编译。存下的脚本可能是在更早的 facade 上写的；编不过就停在这里，旧 run 不动。
   const analysis = analyzeScript(script);
@@ -291,7 +292,11 @@ export async function amendWorkflowRunSettings(
     };
     await this.executor.trackExternalBackgroundTask(
       toolCall,
-      { backgroundTaskId: amended.runId, status: "backgrounded" },
+      {
+        backgroundTaskId: amended.runId,
+        status: "backgrounded",
+        supersededRunId: amended.supersededRunId,
+      },
       traceContext,
       undefined,
     );

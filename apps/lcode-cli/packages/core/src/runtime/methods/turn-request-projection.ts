@@ -256,6 +256,14 @@ export function beginTurnModelRequest(
     });
     requestEntries = withGuidance;
   }
+  if (state.orchestration)
+    requestEntries = [
+      ...requestEntries,
+      systemReminderAttachmentEntry(
+        "prompt_attachment",
+        state.orchestration.instruction(runtime.modelCatalogPort),
+      ),
+    ];
   // provider-visible user ordering projection 会改变最终 latest user 落点，
   // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
   const providerProjection = buildRuntimeProviderRequestMessages(runtime, {

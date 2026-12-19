@@ -93,6 +93,7 @@ export function buildUserInputRow(base: RowBaseInput, payload: TurnStartedPayloa
     ...base,
     kind: "userInput",
     text: payload.input,
+    ...(payload.intent?.orchestration ? { orchestration: payload.intent.orchestration } : {}),
     ...(payload.intent?.promptInstruction
       ? { promptInstruction: payload.intent.promptInstruction }
       : {}),

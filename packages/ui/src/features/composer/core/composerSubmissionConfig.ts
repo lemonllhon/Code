@@ -3,11 +3,16 @@ import {
   type ModelSelection,
   type PromptRunInstruction,
 } from "@lcode/shared";
-import { submissionModeSchema, type SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
+import {
+  submissionModeSchema,
+  type SubmissionMode,
+  type TaskOrchestration,
+} from "@lcode/shared/lcode-protocol-v4";
 import type { ModelSelectionView } from "@lcode/services";
 import { resolveModelSelectionSpeed, validateModelSelectionOptions } from "@lcode/provider";
 
 export interface ComposerSubmissionConfig {
+  orchestration?: TaskOrchestration;
   promptInstruction?: PromptRunInstruction;
   modelSelection: ModelSelection;
   mode: SubmissionMode;

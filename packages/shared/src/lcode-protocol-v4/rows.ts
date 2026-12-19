@@ -1,3 +1,4 @@
+import { taskOrchestrationSchema, assignmentAttemptSchema } from "./orchestration.js";
 // ConversationRow：行类型自包含（渲染任一行不需看别的行）；结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是标签不是容器。
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
@@ -10,7 +11,6 @@ import { memoryRecallItemsSchema } from "./memory-recall.js";
 import { executionOutputPreviewSchema } from "../domains/session/execution-output-preview.js";
 import { timestampSchema } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
-
 // RowBase。rowId：session 内单调、永不复用、事件日志的确定性纯函数。
 const rowBaseFields = {
   rowId: z.number(),
@@ -108,6 +108,7 @@ export const userInputRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("userInput"),
   text: z.string(),
+  orchestration: taskOrchestrationSchema.optional(),
   promptInstruction: promptRunInstructionSchema.optional(),
   projectContext: projectContextSnapshotSchema.optional(),
   // text 从此下标起是引擎附加文本（dwf ask 尾注 /
@@ -255,6 +256,7 @@ export const artifactRowSchema = z.object({
 export type ArtifactRow = z.infer<typeof artifactRowSchema>;
 
 export const subagentRowSchema = z.object({
+  orchestration: assignmentAttemptSchema.optional(),
   ...rowBaseFields,
   kind: z.literal("subagent"),
   parentToolCallId: z.string().optional(),
@@ -333,7 +335,6 @@ export const hookInvocationRowSchema = z.object({
 });
 export type HookInvocationRow = z.infer<typeof hookInvocationRowSchema>;
 
-// timelineMarker。
 // compact.status=cancelled 表示 auto compact 被 stop；失败终态为 failed。
 export const timelineMarkerPayloadSchema = z.union([
   z.object({

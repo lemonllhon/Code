@@ -244,6 +244,7 @@ async function executeToolCallImpl(
       executionInput,
       traceContext,
       options?.signal,
+      options?.orchestration,
     );
     if ("error" in resolution) {
       const result = createErrorResult(canonicalToolCall, resolution.error);
@@ -256,7 +257,14 @@ async function executeToolCallImpl(
   }
 
   const checkDirectoryInstructions = () =>
-    deferForDirectoryInstructions(deps, canonicalToolCall, executionInput, traceContext, options?.signal, telemetry);
+    deferForDirectoryInstructions(
+      deps,
+      canonicalToolCall,
+      executionInput,
+      traceContext,
+      options?.signal,
+      telemetry,
+    );
   const initialRuleDeferral = await checkDirectoryInstructions();
   if (initialRuleDeferral) return initialRuleDeferral;
 

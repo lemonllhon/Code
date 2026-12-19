@@ -48,7 +48,10 @@ export function validateCreateWorkflowSource(
   const sources = [parsed.data.script, parsed.data.saved, parsed.data.path].filter(
     (source) => source !== undefined,
   );
-  if (sources.length !== 1) return failure(CREATE_WORKFLOW_SOURCE_ERROR);
+  // 任务编排可能已绑定模板；resolveInput 从本轮可信指令补齐来源并再次检查。
+  if (sources.length !== 1 && !(sources.length === 0 && parsed.data.orchestrationTaskId)) {
+    return failure(CREATE_WORKFLOW_SOURCE_ERROR);
+  }
   // `args` 与 `path` 同进同退：`saved` 的实参走 `saved.args`，内联脚本没有声明可校验。静默
   // 忽略会让调用方以为参数生效了，而脚本读到的 `args` 是空的。
   if (parsed.data.args !== undefined && parsed.data.path === undefined) {

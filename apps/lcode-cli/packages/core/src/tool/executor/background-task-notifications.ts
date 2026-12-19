@@ -42,6 +42,12 @@ export function maybeEnqueueBackgroundTaskNotification(
     return;
   }
 
+  // 主轮已在等待终态并注入结果。再次排队会让验收或后续步骤重复执行。
+  if (deps.runtimeTaskRegistry?.get(taskId)?.workflowOwnedByTurn) {
+    claimRuntimeBackgroundTaskNotification(deps, toolCall, taskId);
+    return;
+  }
+
   // 被修订替代的 run 不发终态通知：
   // 停下它的那次 AmendWorkflow 的工具结果就是模型对这次停止的
   // 全部所知，再来一条「你停了 run A，现在去修订它」会把模型送进循环。仍然 claim：让稍后的

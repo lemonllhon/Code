@@ -1,6 +1,5 @@
 /* eslint-disable max-lines -- 三类 V4 topic 的同构 connection ownership 生命周期集中在单一 facade。 */
-// V4 connection-scoped service facade：每个 RPC attachment 独立持有 subscription
-// ownership；base service 仍只转发 CLI 事实，不在 host/main/relay 复制业务状态。
+// 每个 RPC attachment 独立持有订阅，base service 只转发 CLI 事实。
 import { Emitter, Event as RpcEvent, type Event, type IDisposable } from "@lcode/rpc";
 import {
   V4_WIRE_PROTOCOL_VERSION,
@@ -207,6 +206,7 @@ function createHello(context: LCodeAgentV4ConnectionContext, upstream: HelloMess
       compression: "none",
       workspaceHookReview: true,
       independentPlanState: true,
+      ...(upstream.capabilities.taskOrchestration ? { taskOrchestration: true } : {}),
       // attachment 只改交付方式；能力来自目标 Host，缺字段的旧 Host 不得升级为托管。
       ...(upstream.capabilities.runtimeEnvironment
         ? { runtimeEnvironment: upstream.capabilities.runtimeEnvironment }

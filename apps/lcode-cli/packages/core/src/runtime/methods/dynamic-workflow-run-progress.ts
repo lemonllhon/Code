@@ -116,6 +116,8 @@ function notifyEscalationRaised(
   traceContext: TraceContext,
 ): void {
   if (payload.eventType !== ESCALATION_RAISED_EVENT_TYPE) return;
+  // 编排主轮会通过 waitForTask 直接取得待答问题；保留进度事件，避免另外排队重复作答。
+  if (this.runtimeTaskRegistry.get(payload.runId)?.workflowOwnedByTurn) return;
 
   const qid = stringField(payload.payload, "qid");
   const question = stringField(payload.payload, "question");

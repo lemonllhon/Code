@@ -32,6 +32,7 @@ export function buildPersistedConversationInputIntent(
     ...(intent.projectContext ? { projectContext: intent.projectContext } : {}),
     attachments: intent.attachmentRefs ?? [],
     ...(intent.modelSelection ? { modelSelection: intent.modelSelection } : {}),
+    ...(intent.orchestration ? { orchestration: intent.orchestration } : {}),
     ...(intent.promptInstruction ? { promptInstruction: intent.promptInstruction } : {}),
     ...(intent.mode ? { mode: intent.mode } : {}),
     ...(intent.planEnabled !== undefined ? { planEnabled: intent.planEnabled } : {}),

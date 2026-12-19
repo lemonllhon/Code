@@ -1,7 +1,6 @@
 import { localTtftFactsSchema } from "../domains/session/localTtft.js";
 /* eslint-disable max-lines -- 三个 topic 的 logical/physical/candidate schema 必须共享同一通用传输声明，避免跨文件分叉。 */
 // 传输外壳：连接握手 / 订阅 / 帧信封。
-// 阶段为类型占位（后半接通道层时启用），数据形状已按规范定稿。
 import { z } from "zod";
 import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../domains/session/usage-stats.js";
 import {
@@ -38,6 +37,7 @@ export const hostCapabilitiesSchema = z.object({
   // Wire-compatible：旧 Host 缺失等价于 false；调用方必须用 === true 判断。
   workspaceHookReview: z.boolean().optional(),
   independentPlanState: z.boolean().optional(),
+  taskOrchestration: z.boolean().optional(),
   /** 缺省表示旧 Host；显式托管请求必须先检查此能力，不得静默降级。 */
   runtimeEnvironment: runtimeEnvironmentProtocolCapabilitySchema.optional(),
 });

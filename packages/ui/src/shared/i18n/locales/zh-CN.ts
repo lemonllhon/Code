@@ -1,3 +1,4 @@
+import { orchestrationZhCN } from "./orchestration.js";
 import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
 import { providerManagementZhCN } from "./providerManagement.js";
@@ -19,6 +20,7 @@ import { roleTeamPanelZhCN } from "./roleTeamPanel.js";
 import { previewCardsZhCN } from "./previewCards.js";
 import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
 const zhCN: Record<string, string> = {
+  ...orchestrationZhCN,
   ...feedbackEnhancementsZhCN,
   ...previewCardsZhCN,
   ...lspZhCN,
@@ -6290,15 +6292,6 @@ const zhCN: Record<string, string> = {
   // 「配置」弹层：改子代理模型与同时运行上限，
   // 应用即一次 GUI 修订（新 run 接着跑，旧 run 停下，已完成的步骤作缓存带过去）。
   "chat.toolCall.workflow.run.configure": "配置",
-  "chat.toolCall.workflow.run.settings.title": "配置工作流",
-  "chat.toolCall.workflow.run.settings.model": "子代理模型",
-  "chat.toolCall.workflow.run.settings.model.session": "会话模型",
-  "chat.toolCall.workflow.run.settings.model.sessionFallback": "会话模型",
-  "chat.toolCall.workflow.run.settings.model.unrecorded": "启动时的会话模型未记录",
-  "chat.toolCall.workflow.run.settings.model.unavailable": "不可用",
-  "chat.toolCall.workflow.run.settings.model.noCatalog":
-    "当前 agent 没有可选的模型目录，子代理沿用会话模型。",
-  "chat.toolCall.workflow.run.settings.limit": "同时运行的子代理上限",
   "chat.toolCall.workflow.run.settings.limit.ceiling": "本机上限 {n}",
   "chat.toolCall.workflow.run.settings.limit.atCeiling": "= 本机上限",
   "chat.toolCall.workflow.run.settings.limit.decrease": "减少同时运行数",

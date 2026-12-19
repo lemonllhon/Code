@@ -1,7 +1,6 @@
 import type {
   DynamicWorkflowActorModelOverride,
   DynamicWorkflowRunSnapshot,
-  ModelCatalogPort,
   WorkflowSettingsAmendMeta,
 } from "@lcode/contracts";
 import type { ModelSelection } from "@lcode/shared";
@@ -72,24 +71,4 @@ export function runSettingsOfSnapshot(snapshot: DynamicWorkflowRunSnapshot): Run
   };
 }
 
-export function isAvailableWorkflowSelection(
-  selection: ModelSelection,
-  catalog: ModelCatalogPort | undefined,
-): boolean {
-  const entry = catalog
-    ?.listModels()
-    .find(
-      (candidate) =>
-        candidate.providerId === selection.providerId &&
-        candidate.modelId === selection.modelId &&
-        candidate.disabledReason === undefined,
-    );
-  if (entry === undefined) return false;
-  const level = selection.options?.reasoningLevel;
-  const speed = selection.options?.speed;
-  return (
-    (level === undefined || entry.reasoningLevels.includes(level)) &&
-    (speed === undefined ||
-      (entry.speeds ?? (entry.defaultSpeed ? [entry.defaultSpeed] : [])).includes(speed))
-  );
-}
+export { isAvailableWorkflowSelection } from "../../tool/handlers/workflow-selection.js";

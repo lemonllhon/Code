@@ -3,7 +3,7 @@ import type { ExecutionFailoverReasonCode } from "@lcode/shared/lcode-protocol-v
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 
 export function findModelTargetIncompatibility(input: {
-  currentModel: Model;
+  currentModel: Pick<Model, "properties">;
   entries: readonly (RuntimeMessageEntry | undefined)[];
   model: Model;
   reasonCode?: ExecutionFailoverReasonCode;
@@ -70,4 +70,33 @@ function requiredInputCapabilities(entries: readonly (RuntimeMessageEntry | unde
     }
   }
   return required;
+}
+
+export function sameExecutionModelSelection(
+  left: ModelSelection | undefined,
+  right: ModelSelection,
+): boolean {
+  return (
+    left?.providerId === right.providerId &&
+    left.modelId === right.modelId &&
+    left.options?.reasoningLevel === right.options?.reasoningLevel &&
+    left.options?.speed === right.options?.speed
+  );
+}
+
+export function modelSelectionFromModel(model: Model): ModelSelection {
+  const reasoningLevel = model.options.reasoningLevel;
+  const speed = model.options.speed;
+  return {
+    providerId: model.providerId,
+    modelId: model.modelId,
+    ...(reasoningLevel || speed
+      ? {
+          options: {
+            ...(reasoningLevel ? { reasoningLevel } : {}),
+            ...(speed ? { speed } : {}),
+          },
+        }
+      : {}),
+  };
 }

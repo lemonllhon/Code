@@ -10,6 +10,8 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { SessionEventType } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { sameExecutionModelSelection } from "./model-failover-compatibility.js";
+export { sameExecutionModelSelection };
 import { cloneModelSelection } from "../model-selection.js";
 
 export interface ExecutionFailoverScope {
@@ -238,18 +240,6 @@ export function resolveRuntimeExecutionFailoverScope(
   );
 }
 
-export function sameExecutionModelSelection(
-  left: ModelSelection | undefined,
-  right: ModelSelection,
-): boolean {
-  return (
-    left?.providerId === right.providerId &&
-    left.modelId === right.modelId &&
-    left.options?.reasoningLevel === right.options?.reasoningLevel &&
-    left.options?.speed === right.options?.speed
-  );
-}
-
 async function replacePolicy(
   owner: AgentRuntimeInternal,
   input: SetExecutionFailoverTargetInput,
@@ -294,6 +284,8 @@ async function replacePolicy(
 
   for (const backgroundWorkId of observedBackgroundWorkIds) {
     const task = owner.runtimeTaskRegistry.get(backgroundWorkId);
+    // 编排任务独立换模。主会话发起的切换不能改写已确认的子任务选择。
+    if (task?.orchestration) continue;
     const registration = owner.executionFailoverRegistrations.get(backgroundWorkId);
     if ((!task || task.type !== "local_agent" || task.status !== "running") && !registration) {
       continue;

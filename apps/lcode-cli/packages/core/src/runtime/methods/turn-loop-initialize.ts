@@ -1,3 +1,4 @@
+import { OrchestrationController } from "../../tool/orchestration.js";
 import { parseSessionMemoryCommand } from "../helpers/commands.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import type { MessageId, Model, SessionEvent, TraceContext, TraceId, TurnId } from "../deps.js";
@@ -61,6 +62,9 @@ export function createRegularTurnLoopState(
   const hydratedTurnRequest = hydrateTurnRequestStateWithLiveOverlays(this);
   return {
     foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
+    orchestration: options?.intent?.orchestration
+      ? new OrchestrationController(options.intent.orchestration)
+      : undefined,
     promptInstruction: options?.intent?.promptInstruction,
     promptPolicy: {
       selection:

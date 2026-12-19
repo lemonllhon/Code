@@ -18,6 +18,7 @@ export async function resolveCallInput(
   input: unknown,
   trace: TraceContext,
   signal?: AbortSignal,
+  orchestration?: import("../orchestration.js").OrchestrationController,
 ): Promise<{ input: unknown } | { error: Error; category: "parse" | "internal" | "cancelled" }> {
   try {
     const validation = entry.validateInput?.(input, {
@@ -40,6 +41,9 @@ export async function resolveCallInput(
     if (!entry.resolveInput) return { input };
     const workingDirectory = deps.getWorkingDirectory?.();
     const resolution = await entry.resolveInput(input, {
+      orchestration,
+      toolCallId: call.id,
+      workflowTemplateDirs: deps.workflowTemplateDirs,
       ...(workingDirectory === undefined ? {} : { workingDirectory }),
       runtimeTaskRegistry: deps.runtimeTaskRegistry,
       ...(deps.dynamicWorkflowRunPort === undefined

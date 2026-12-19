@@ -256,6 +256,51 @@ test("closing during amendment import prevents its successor from launching", as
   assert.equal(f.owner.countLiveRuns(), 0);
 });
 
+test("a waiter following supersededBy can immediately wait for the replacement, without polling", async (t) => {
+  const f = await fixture(t, true, true);
+  assert.equal((await f.owner.resume!("original-run")).ok, true);
+  await f.waiting;
+  const journal = f.store.workflowJournalStore();
+  journal.putActor({
+    runId: "original-run",
+    siteId: "agent#1",
+    ordinal: 1,
+    persona: {},
+    name: "reviewer",
+    sessionId: "fixture",
+  });
+  journal.putNode({
+    runId: "original-run",
+    siteId: "ask#1",
+    ordinal: 1,
+    kind: "ask",
+    actorSiteId: "agent#1",
+    actorOrdinal: 1,
+    actorSeq: 0,
+    status: "completed",
+    messageBoundary: 1,
+    result: "reviewed",
+    inputHash: "fixture",
+  });
+  t.mock.method(f.store, "countMessages", async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return 1;
+  });
+  const chain = f.owner.waitForTask("original-run").then((previous) => {
+    assert.ok(previous?.supersededBy);
+    return f.owner.waitForTask(previous.supersededBy);
+  });
+  const amended = await f.owner.amend!({
+    predecessorRunId: "original-run",
+    scriptText: 'return "changed";',
+    cwd: f.directory,
+    parentSessionId: f.parentA,
+    trace: createRootTraceContext({ sessionId: f.parentA }),
+  });
+  assert.ok(amended.ok);
+  assert.equal((await chain)?.output, "changed");
+});
+
 test("ephemeral embedded journals retain local reads without inventing a durable owner", async () => {
   const port = createDynamicWorkflowRunService({
     parentSessionId: "ephemeral-parent",

@@ -23,6 +23,17 @@ export interface LiveRoleRosterSnapshot {
   workflowRoleModelSelectionOverrides?: WorkflowRoleModelSelectionOverrides;
 }
 
+export interface SubagentRuntimeConfig extends Partial<LiveRoleRosterSnapshot> {
+  enabled?: boolean;
+  inactivityTimeoutMs?: number;
+  autoBackgroundMs?: number;
+  backgroundBashMaxMs?: number;
+  waveCoalesceMaxWaitMs?: number;
+  maxTurns?: number;
+  outputRootDir?: string;
+  readLiveRoleRoster?: () => Promise<LiveRoleRosterSnapshot>;
+}
+
 function formatCompactDescription(text: string): string {
   const singleLine = text.replace(/\s+/gu, " ").trim();
   if (singleLine.length <= MAX_DESCRIPTION_CHARS) return singleLine;

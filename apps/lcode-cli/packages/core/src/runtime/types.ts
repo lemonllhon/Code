@@ -27,8 +27,7 @@ import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { PresentationSurface, WorkflowActorContext } from "../context/types.js";
 import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-runtime-admission.js";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
-import type { AgentProfile } from "../subagent/profile.js";
-import type { LiveRoleRosterSnapshot } from "../subagent/role-roster-overlay.js";
+import type { SubagentRuntimeConfig } from "../subagent/role-roster-overlay.js";
 import type { BashTimeoutPolicy } from "../tool/bash-timeout-policy.js";
 import type { ProviderRuntimeHeadersPort } from "./provider-runtime-headers-types.js";
 import type {
@@ -144,21 +143,7 @@ export interface AgentRuntimeConfig {
   midConversationSystem?: {
     mode?: "auto" | "force";
   };
-  subagents?: Pick<LiveRoleRosterSnapshot, "modelPlanPolicy"> & {
-    enabled?: boolean;
-    inactivityTimeoutMs?: number;
-    autoBackgroundMs?: number;
-    backgroundBashMaxMs?: number;
-    waveCoalesceMaxWaitMs?: number;
-    maxTurns?: number;
-    outputRootDir?: string;
-    profiles?: readonly AgentProfile[];
-    autoRoleDelegation?: boolean;
-    teamRestricted?: boolean;
-    readLiveRoleRoster?: () => Promise<LiveRoleRosterSnapshot>;
-    builtInModelSelectionOverrides?: import("@lcode/shared").BuiltInSubagentModelSelectionOverrides;
-    workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
-  };
+  subagents?: SubagentRuntimeConfig;
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];
   /**
@@ -212,7 +197,12 @@ export interface AgentRuntimeConfig {
   /** Default-off prior-session recall; independent from Project Memory. */
   sessionRecall?: { enabled?: boolean };
   subagentPlanFallback?: ModelSelection;
-  onSubagentModelActivated?: (selection: ModelSelection) => Promise<void>;
+  subagentRequestRetries?: number;
+  onUnsafeSubagentHandoff?: () => void;
+  onSubagentModelActivated?: (
+    selection: ModelSelection,
+    properties: Model["properties"],
+  ) => Promise<void>;
   /** 历史恢复允许未绑定；只有完整选择才能创建本轮执行 Model。 */
   modelSelection?: ModelSelection;
   titleGeneration?: {

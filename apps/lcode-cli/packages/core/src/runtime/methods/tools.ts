@@ -177,6 +177,7 @@ export async function executeTools(
     signal: options?.signal,
     traceContext,
     subagentModelOverride: options?.subagentModelOverride,
+    orchestration: options?.orchestration,
     model: options?.model,
   });
   let results: ToolExecutionResult[] = [];

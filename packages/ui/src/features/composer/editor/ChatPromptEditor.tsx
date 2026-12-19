@@ -1,12 +1,6 @@
 /* oxlint-disable max-lines -- 输入壳同时收口 Lexical 同步、拖拽和工具栏插槽，暂不拆组件。 */
 // 输入展示壳：纯 props 组件、无 store/协议依赖；mention 面板通过 enableMentionPanel 透传。
-import type {
-  KeyboardEventHandler,
-  DragEventHandler,
-  FormEventHandler,
-  MutableRefObject,
-  ReactNode,
-} from "react";
+import type { DragEventHandler, FormEventHandler, MutableRefObject, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TID_CHAT_SEND_BUTTON } from "@lcode/shared";
 import { ArrowUpIcon, Hand, XIcon } from "lucide-react";
@@ -28,8 +22,11 @@ import {
 } from "@/features/file-explorer/model/workspaceFileDrag.js";
 import { appendWorkspaceFileMentionToComposer } from "@/features/file-explorer/model/workspaceFileComposer.js";
 import { usePromptEditorDragState } from "./usePromptEditorDragState.js";
-import { PromptEditorFocusRef, runAfterFrame } from "./editorFocus.js";
+import { PromptEditorFocusRef, runAfterFrame, useEditorCancelShortcut } from "./editorFocus.js";
 import { ChatPromptActionMenu } from "./ChatPromptActionMenu.js";
+import { DispatchMentionContext } from "../orchestration/dispatchMentions.js";
+import { OrchestrationPanel } from "../orchestration/OrchestrationPanel.js";
+import type { ComposerOrchestration } from "../orchestration/useComposerOrchestration.js";
 import { PromptTriggerPanelHost } from "./PromptTriggerPanelHost.js";
 import { useComposerToolbarFit } from "./useComposerToolbarFit.js";
 import {
@@ -40,6 +37,7 @@ import {
 import "./promptBarSurface.css";
 
 export function ChatPromptEditor({
+  orchestration,
   workspacePath,
   workspaceIdentity,
   fileWorkspacePath,
@@ -103,6 +101,7 @@ export function ChatPromptEditor({
   enableSlashPanel,
   enableActionMenuQuickCommands = true,
 }: {
+  orchestration?: ComposerOrchestration;
   workspacePath: string;
   workspaceIdentity?: string;
   fileWorkspacePath?: string;
@@ -203,7 +202,8 @@ export function ChatPromptEditor({
   });
   const actionMenuTitle = intl.formatMessage({ id: "chat.composer.actionMenu" });
   const workspaceFileDragHint = intl.formatMessage({ id: "chat.composer.workspaceFileDragHint" });
-  const hasActionMenu = Boolean(attachmentAction) || showMentionButton || showSlashButton;
+  const hasActionMenu =
+    Boolean(attachmentAction || orchestration) || showMentionButton || showSlashButton;
 
   useEffect(() => {
     if (!syncInitialValueOnMount) {
@@ -244,27 +244,7 @@ export function ChatPromptEditor({
     [onSubmit, resolvedInputApiRef],
   );
 
-  const handleKeyDown: KeyboardEventHandler<HTMLFormElement> = useCallback(
-    (event) => {
-      if (event.key !== "Escape" || !onCancel || submitting) {
-        return;
-      }
-
-      // Dialog 通过 React Portal 挂载时，Esc 关闭弹窗的事件仍会沿组件树
-      // 冒泡到行内编辑 form；弹窗已消费这次交互，不能再把消息编辑一并取消。
-      if (
-        event.defaultPrevented ||
-        (event.target instanceof Element && event.target.closest('[role="dialog"]'))
-      ) {
-        return;
-      }
-
-      // 交互说明：用户消息 edit 是临时编辑态，Esc 应等价于点击取消，方便键盘流快速退出。
-      event.preventDefault();
-      onCancel();
-    },
-    [onCancel, submitting],
-  );
+  const handleKeyDown = useEditorCancelShortcut(onCancel, submitting);
 
   const handleEditorSubmit = useCallback(
     // 适配：透传业务层返回值（false = 不 reset 编辑器，草稿保留），
@@ -415,36 +395,41 @@ export function ChatPromptEditor({
         ) : null}
 
         <PromptEditorFocusRef value={resolvedInputApiRef}>{topContent}</PromptEditorFocusRef>
-        <LexicalChatInput
-          placeholder={placeholder}
-          prediction={prediction}
-          disabled={disabled}
-          submitDisabled={submitDisabled}
-          allowSubmitWhenEmpty={allowSubmitWhenEmpty}
-          enterSubmits={enterSubmits}
-          onSubmit={handleEditorSubmit}
-          onModifiedSubmit={onModifiedSubmit}
-          onChange={handleTextChange}
-          onFocus={onFocus}
-          triggerPanelContainer={resolvedTriggerPanelContainer}
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          fileWorkspacePath={fileWorkspacePath}
-          fileWorkspaceIdentity={fileWorkspaceIdentity}
-          fileSourceFolderPaths={fileSourceFolderPaths}
-          taskId={taskId}
-          skillCatalogSessionId={skillCatalogSessionId}
-          inputTestId={inputTestId}
-          editorApiRef={resolvedInputApiRef}
-          promptHistory={promptHistory}
-          compactPlaceholder={compactPlaceholder}
-          onWhiteboardMentionSelected={onWhiteboardMentionSelected}
-          onPaste={onPaste}
-          excludedSlashCommandNames={excludedSlashCommandNames}
-          appSlashCommands={appSlashCommands}
-          enableMentionPanel={enableMentionPanel}
-          enableSlashPanel={enableSlashPanel}
-        />
+        {orchestration?.enabled ? (
+          <OrchestrationPanel control={orchestration} disabled={disabled} />
+        ) : null}
+        <DispatchMentionContext.Provider value={orchestration?.mentions}>
+          <LexicalChatInput
+            placeholder={placeholder}
+            prediction={prediction}
+            disabled={disabled}
+            submitDisabled={submitDisabled}
+            allowSubmitWhenEmpty={allowSubmitWhenEmpty}
+            enterSubmits={enterSubmits}
+            onSubmit={handleEditorSubmit}
+            onModifiedSubmit={onModifiedSubmit}
+            onChange={handleTextChange}
+            onFocus={onFocus}
+            triggerPanelContainer={resolvedTriggerPanelContainer}
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            fileWorkspacePath={fileWorkspacePath}
+            fileWorkspaceIdentity={fileWorkspaceIdentity}
+            fileSourceFolderPaths={fileSourceFolderPaths}
+            taskId={taskId}
+            skillCatalogSessionId={skillCatalogSessionId}
+            inputTestId={inputTestId}
+            editorApiRef={resolvedInputApiRef}
+            promptHistory={promptHistory}
+            compactPlaceholder={compactPlaceholder}
+            onWhiteboardMentionSelected={onWhiteboardMentionSelected}
+            onPaste={onPaste}
+            excludedSlashCommandNames={excludedSlashCommandNames}
+            appSlashCommands={appSlashCommands}
+            enableMentionPanel={enableMentionPanel}
+            enableSlashPanel={enableSlashPanel}
+          />
+        </DispatchMentionContext.Provider>
         <div
           ref={toolbarRef}
           data-composer-toolbar
@@ -461,6 +446,7 @@ export function ChatPromptEditor({
             <div className="flex w-max min-w-full items-center gap-1" data-composer-leading-content>
               {hasActionMenu ? (
                 <ChatPromptActionMenu
+                  orchestration={orchestration}
                   actionMenuTitle={actionMenuTitle}
                   excludedSlashCommandNames={excludedSlashCommandNames}
                   attachmentAction={attachmentAction}

@@ -22,6 +22,10 @@ export function projectTurnRequestTools(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): ModelToolContract[] {
+  if (state.orchestration?.proposing || state.orchestration?.blocked) {
+    state.capabilityRequest = { tools: [], candidateCount: 0, admit: () => "not_exposed" };
+    return [];
+  }
   if (runtime.config.forkedParentContext) {
     // fork_context 子代理在 wire 请求层逐字节复用父会话已暴露的 tools Schema，
     // 禁用工具与写范围由 ToolExecutor 准入层拦截，确保前缀哈希在第 0 个 Token 处不失效。

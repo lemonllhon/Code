@@ -40,7 +40,20 @@ async function setExecutionPromptInstruction(
   return undefined;
 }
 
+async function controlOrchestratedSubagent(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<undefined> {
+  const payload = envelope.payload as CommandPayloadMap["controlOrchestratedSubagent"];
+  const record = requireRecord(host, envelope.sessionId);
+  await record.app.runtime.controlOrchestratedSubagent({
+    ...payload,
+    commandId: envelope.commandId,
+  });
+  return undefined;
+}
 export const executionFailoverHandlers = {
+  controlOrchestratedSubagent,
   setExecutionFailoverTarget,
   setExecutionPromptInstruction,
 };

@@ -1,3 +1,4 @@
+import { OrchestrationRecovery } from "./OrchestrationControls.js";
 import { useCallback, useMemo } from "react";
 import { TID_V4_ROW, TID_V4_SUBAGENT_OPEN_SIDE_PANE, testId } from "@lcode/shared";
 import { ToolCallBlock } from "@/features/tool-calls/ToolCallBlocks.js";
@@ -83,19 +84,28 @@ export function ConversationAgentToolCallRow({
   );
 
   const block = (
-    <ToolCallBlock
-      toolCallNode={toolCallNode}
-      workspacePath={context.workspacePath}
-      theme={context.theme}
-      codePreviewSettings={context.codePreviewSettings}
-      showTodoToolCalls={context.messageStreamShowTodos === true}
-      onOpenCodeViewer={context.onOpenCodeViewer}
-      onOpenFileLink={context.onOpenFileLink}
-      onOpenBrowserUrl={context.onOpenBrowserUrl}
-      onOpenAutomationsMain={context.onOpenAutomationsMain}
-      agentSummaryAction={agentSummaryAction}
-      authoritativeAgentType={subagentType}
-    />
+    <>
+      <ToolCallBlock
+        toolCallNode={toolCallNode}
+        workspacePath={context.workspacePath}
+        theme={context.theme}
+        codePreviewSettings={context.codePreviewSettings}
+        showTodoToolCalls={context.messageStreamShowTodos === true}
+        onOpenCodeViewer={context.onOpenCodeViewer}
+        onOpenFileLink={context.onOpenFileLink}
+        onOpenBrowserUrl={context.onOpenBrowserUrl}
+        onOpenAutomationsMain={context.onOpenAutomationsMain}
+        agentSummaryAction={agentSummaryAction}
+        authoritativeAgentType={subagentType}
+      />
+      {item.subagentRow.orchestration && (
+        <OrchestrationRecovery
+          row={item.subagentRow}
+          context={context}
+          key={item.subagentRow.orchestration.attempt}
+        />
+      )}
+    </>
   );
 
   // 根因：Wave 组根节点已锚定首成员的 data-row-id 与 TID_V4_ROW；若展开态子行再次输出

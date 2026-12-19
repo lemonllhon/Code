@@ -1,9 +1,42 @@
 import { SKIP_DOM_SELECTION_TAG, type LexicalEditor } from "lexical";
-import { createContext, useCallback, useContext, type RefObject } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  type RefObject,
+  type KeyboardEventHandler,
+} from "react";
 import { isCoarseTouchDevice } from "@/shared/lib/pickerFocus.js";
 import { PROGRAMMATIC_UPDATE_TAG } from "@/features/settings/general/model/editorUpdateTags.js";
 
 export const PromptEditorFocusRef = createContext<RefObject<{ focus(): void } | null> | null>(null);
+
+export function useEditorCancelShortcut(
+  onCancel: (() => void) | undefined,
+  submitting: boolean,
+): KeyboardEventHandler<HTMLFormElement> {
+  return useCallback(
+    (event) => {
+      if (event.key !== "Escape" || !onCancel || submitting) {
+        return;
+      }
+
+      // Dialog 通过 React Portal 挂载时，Esc 关闭弹窗的事件仍会沿组件树
+      // 冒泡到行内编辑 form；弹窗已消费这次交互，不能再把消息编辑一并取消。
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"]'))
+      ) {
+        return;
+      }
+
+      // 交互说明：用户消息 edit 是临时编辑态，Esc 应等价于点击取消，方便键盘流快速退出。
+      event.preventDefault();
+      onCancel();
+    },
+    [onCancel, submitting],
+  );
+}
 
 export function useRestorePromptEditorFocus() {
   const editorRef = useContext(PromptEditorFocusRef);

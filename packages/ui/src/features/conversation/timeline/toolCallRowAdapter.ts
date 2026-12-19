@@ -86,7 +86,28 @@ export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeN
   return adaptToolCallRow(row);
 }
 
-export function adaptToolCallRow(row: ToolCallRow, child?: SubagentRow): TaskChatToolCallTreeNode {
+// 编排恢复复用原父工具行，父行的终态、时长和输出只属于旧尝试。子行携带的后台尝试是当前展示依据。
+export function isBackgroundOrchestrationAttempt(child: SubagentRow) {
+  return Boolean(child.orchestration && child.backgrounded);
+}
+
+export function adaptToolCallRow(
+  parent: ToolCallRow,
+  child?: SubagentRow,
+): TaskChatToolCallTreeNode {
+  const row: ToolCallRow =
+    child && isBackgroundOrchestrationAttempt(child)
+      ? {
+          ...parent,
+          status: child.status === "failed" ? "error" : child.status,
+          startedAt: child.startedAt,
+          endedAt: child.endedAt,
+          output: undefined,
+          outputPreview: undefined,
+          display: undefined,
+          error: undefined,
+        }
+      : parent;
   // 后台启动成功后，父工具行仍是 success。子行一旦结算，以子终态展示失败或取消。
   const legacyStatus =
     child?.status === "failed"

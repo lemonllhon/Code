@@ -1,7 +1,6 @@
 import { localTtftContextSchema, localTtftClockSchema } from "../domains/session/localTtft.js";
 import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
 import { lcodeWorkspaceRefSchema } from "../protocol/ipc/lcode-protocol-legacy-types.js";
-// Command 层：信封 / ACK / 命令全集 payload。
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
 import { z } from "zod";
@@ -37,11 +36,10 @@ import {
   selectionSideSessionPayloadSchema,
 } from "./fork.js";
 import { setExecutionFailoverTargetPayloadSchema } from "./execution-failover.js";
+import { taskOrchestrationSchema, controlOrchestratedSubagentSchema } from "./orchestration.js";
 import { setMutedMemoryRecallPayloadSchema } from "./memory-recall.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
 export type { ContextCapsuleRef } from "./shared-context-ref.js";
-
-// ── 命令 payload 全集 ──
 export const commandPayloadSchemas = {
   resolveWorktreeConflicts: resolveWorktreeConflictsPayloadSchema,
   // firstInput 缺省 → phase=draft 空会话；携带 → 直接 turnHeader+userInput rows。
@@ -54,6 +52,7 @@ export const commandPayloadSchemas = {
         attachments: z.array(attachmentRefSchema).optional(),
         modelSelection: modelSelectionSchema.optional(),
         promptInstruction: promptRunInstructionSchema.optional(),
+        orchestration: taskOrchestrationSchema.optional(),
         mode: submissionModeSchema.optional(),
         planEnabled: z.boolean().optional(),
       })
@@ -91,6 +90,7 @@ export const commandPayloadSchemas = {
       // canonical intent。Renderer 切换完成后，第一方用户提交始终显式携带这两项。
       modelSelection: modelSelectionSchema.optional(),
       promptInstruction: promptRunInstructionSchema.optional(),
+      orchestration: taskOrchestrationSchema.optional(),
       mode: submissionModeSchema.optional(),
       planEnabled: z.boolean().optional(),
       // 本次执行仍使用上面的标准 Selection；这里只携带不持久化语义、动态鉴权和 child 策略。
@@ -113,6 +113,7 @@ export const commandPayloadSchemas = {
   // 运行中选择模型同时武装精确 execution/work 目标；非 CAS，避免高频投影造成假 stale。
   // 当前请求与已开始工具照常完成，Runtime 只在下一安全 model-step 或故障恢复边界激活。
   setExecutionFailoverTarget: setExecutionFailoverTargetPayloadSchema,
+  controlOrchestratedSubagent: controlOrchestratedSubagentSchema,
   setExecutionPromptInstruction: z
     .object({
       foregroundExecutionId: z.string().trim().min(1),
@@ -466,7 +467,6 @@ export const commandAckSchema = z.object({
 });
 export type CommandAck = z.infer<typeof commandAckSchema>;
 
-// ── commands/query ──
 export const commandKeySchema = z
   .object({
     // null 只属于全局/createSession 幂等桶；session 命令必须携带 sessionId。

@@ -61,6 +61,7 @@ export interface WorkflowEscalationRegistry {
   resolve(qid: string, answer: string): DynamicWorkflowResolveQuestionResult;
   /** 某个 run 上此刻停驻的问题，按提问顺序。快照 `pendingQuestions` 的投影源。 */
   pendingFor(runId: string): DynamicWorkflowRunPendingQuestion[];
+  subscribe(runId: string, notify: () => void): () => void;
 }
 
 interface ParkedQuestion extends ParkedQuestionInput {
@@ -71,6 +72,7 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
   // Map 的插入序即提问序（pendingFor 直接依赖它，不另存序号）。
   const parked = new Map<string, ParkedQuestion>();
   const retired = new Map<string, RetiredReason>();
+  const listeners = new Map<string, Set<() => void>>();
 
   const retire = (qid: string, reason: RetiredReason): void => {
     parked.delete(qid);
@@ -84,11 +86,21 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
   };
 
   return {
+    subscribe(runId, notify) {
+      const group = listeners.get(runId) ?? new Set<() => void>();
+      group.add(notify);
+      listeners.set(runId, group);
+      return () => {
+        group.delete(notify);
+        if (!group.size && listeners.get(runId) === group) listeners.delete(runId);
+      };
+    },
     park(entry, settle) {
       if (parked.has(entry.qid) || retired.has(entry.qid)) {
         throw new Error(`Duplicate workflow escalation question id: ${entry.qid}`);
       }
       parked.set(entry.qid, { ...entry, settle });
+      listeners.get(entry.runId)?.forEach((notify) => notify());
     },
 
     withdraw(qid) {

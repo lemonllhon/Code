@@ -13,7 +13,6 @@ import {
   type CanonicalTurnAttachment,
 } from "./event-normalizer-attachments.js";
 export type { CanonicalTurnAttachment } from "./event-normalizer-attachments.js";
-
 type CanonicalConversationVisibility = "visible" | "modelOnly" | "stateOnly";
 type CanonicalConversationOrigin =
   | "realUser"
@@ -24,19 +23,16 @@ type CanonicalConversationOrigin =
   | "workflowLaunch"
   | "assistant"
   | "system";
-
 interface CanonicalConversationPlacement {
   lane: "trigger" | "assistantWork" | "stateOnly";
   relation: "withinProductTurn" | "none";
 }
-
 export interface ConversationNormalizationDiagnostic {
   code:
     | "normalizer.user.missingTranscriptMessageId"
     | "normalizer.assistant.missingTranscriptMessageId";
   eventId: string;
 }
-
 interface CanonicalConversationFactBase {
   event: SessionEvent;
   entityId: string;
@@ -92,6 +88,7 @@ export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
   projectContext?: TurnInputIntentMetadata["projectContext"];
   fallbackReasonCode?: string;
   modelSelection?: TurnInputIntentMetadata["modelSelection"];
+  orchestration?: TurnInputIntentMetadata["orchestration"];
   promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
   mode?: TurnInputIntentMetadata["mode"];
   planEnabled?: boolean;
@@ -286,6 +283,7 @@ function normalizeTurnStarted(
       ? { fallbackReasonCode: payload.intent.fallbackReasonCode }
       : {}),
     ...(payload.intent?.modelSelection ? { modelSelection: payload.intent.modelSelection } : {}),
+    ...(payload.intent?.orchestration ? { orchestration: payload.intent.orchestration } : {}),
     ...(payload.intent?.promptInstruction
       ? { promptInstruction: payload.intent.promptInstruction }
       : {}),

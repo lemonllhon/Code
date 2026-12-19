@@ -186,7 +186,10 @@ export function createStreamingToolCoordinator(
     },
 
     async recoverFromModelFailure(error, assistantCreatedAt, recoveryOptions = {}) {
-      if (state.turnAbortSignal.aborted || !hasStreamRecoveryBudget(state)) {
+      if (
+        state.turnAbortSignal.aborted ||
+        !hasStreamRecoveryBudget(state, runtime.config?.subagentRequestRetries)
+      ) {
         return {
           // 恢复预算耗尽时无法再收口 in-flight handle；即使 promise 恰好已完成，也不能
           // 在没有 ledger 结果的情况下假定工具未执行，跨供应商会有重复副作用风险。
@@ -226,7 +229,10 @@ export function createStreamingToolCoordinator(
         };
       }
       abortController.abort();
-      const recoveryAttempt = beginStreamRecoveryAttempt(state);
+      const recoveryAttempt = beginStreamRecoveryAttempt(
+        state,
+        runtime.config?.subagentRequestRetries,
+      );
       const toolCalls = Array.from(acceptedToolCalls.values());
       const settledResults = await collectCompletedResults(handles, toolCalls);
       const settledResultById = new Map(

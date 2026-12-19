@@ -86,8 +86,16 @@ export function registerRuntimeBackgroundTask(
   // runtime-command-generation 的 stale-branch fencing 当旧分支残留整体丢弃（终态通知再次失踪）。
   // 仍在 running 的既有条目不是新生命，维持 update 的合并语义与它自己的分支代。
   const newLife = rearm && existing !== undefined && isTerminalRuntimeTask(existing);
+  // 编排主轮等待同一 run 的终态。只有运行中的修订会接管等待，事后手动恢复属于新的生命周期。
+  const workflowOwnedByTurn =
+    toolCall.name === CREATE_WORKFLOW_TOOL_NAME
+      ? isRecord(toolCall.input) && typeof toolCall.input.orchestrationTaskId === "string"
+      : toolCall.name === AMEND_WORKFLOW_TOOL_NAME &&
+        typeof output.supersededRunId === "string" &&
+        deps.runtimeTaskRegistry.get(output.supersededRunId)?.workflowOwnedByTurn === true;
   const next: RuntimeTaskSnapshot = {
     ...existing,
+    ...(rearm ? { workflowOwnedByTurn } : {}),
     agentId: existing?.agentId ?? taskId,
     agentType: existing?.agentType ?? taskType,
     description: existing?.description ?? description,

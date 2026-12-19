@@ -1,3 +1,4 @@
+import { orchestrationEnUS } from "./orchestration.js";
 import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
 import { providerManagementEnUS } from "./providerManagement.js";
@@ -19,6 +20,7 @@ import { roleTeamPanelEnUS } from "./roleTeamPanel.js";
 import { previewCardsEnUS } from "./previewCards.js";
 import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
 const enUS: Record<string, string> = {
+  ...orchestrationEnUS,
   ...feedbackEnhancementsEnUS,
   ...previewCardsEnUS,
   ...lspEnUS,
@@ -6625,15 +6627,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.resumeHint":
     "Continue from where it stopped: finished steps are reused, interrupted steps run again.",
   "chat.toolCall.workflow.run.configure": "Configure",
-  "chat.toolCall.workflow.run.settings.title": "Configure workflow",
-  "chat.toolCall.workflow.run.settings.model": "Subagent model",
-  "chat.toolCall.workflow.run.settings.model.session": "session model",
-  "chat.toolCall.workflow.run.settings.model.sessionFallback": "Session model",
-  "chat.toolCall.workflow.run.settings.model.unrecorded": "Launch-time session model not recorded",
-  "chat.toolCall.workflow.run.settings.model.unavailable": "unavailable",
-  "chat.toolCall.workflow.run.settings.model.noCatalog":
-    "This agent has no model catalog; subagents stay on the session model.",
-  "chat.toolCall.workflow.run.settings.limit": "Subagents at once, at most",
   "chat.toolCall.workflow.run.settings.limit.ceiling": "this machine allows up to {n}",
   "chat.toolCall.workflow.run.settings.limit.atCeiling": "= this machine's limit",
   "chat.toolCall.workflow.run.settings.limit.decrease": "Fewer at once",

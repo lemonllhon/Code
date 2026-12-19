@@ -363,7 +363,7 @@ export async function dispatchRequest(
         host.context.execdGovernor?.listLiveProcesses(),
       );
     case lcodeProtocolMethods.runtimeCapabilities:
-      return { independentPlanState: true, promptInstructions: true };
+      return { independentPlanState: true, promptInstructions: true, taskOrchestration: true };
     case lcodeProtocolMethods.pluginsMarketplaceAdd:
       return await withPluginOperationSignal(host, request, (signal) =>
         addPluginMarketplace(host.context, request.params, signal),

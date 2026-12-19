@@ -67,6 +67,15 @@ export const AgentInputSchema = z.object({
     ),
   description: z.string().describe("A short (3-5 word) description of the task"),
   prompt: z.string().describe("The task for the agent to perform"),
+  orchestrationTaskId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(96)
+    .optional()
+    .describe(
+      "Only for a user-assigned orchestration step. Use its exact current task ID. Run in the foreground.",
+    ),
   subagent_type: z
     .string()
     .optional()

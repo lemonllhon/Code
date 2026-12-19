@@ -4,6 +4,7 @@ import { LCODE_AGENT_PROVIDER } from "@lcode/shared";
 import type { ModelSelectionView } from "@lcode/services";
 import type { WorkflowRunState } from "@lcode/shared/lcode-protocol-v4";
 import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
+import { replaceActorOverride, workflowRunActorTargets } from "./workflowRunActorTargets.js";
 import {
   initialWorkflowRunSettingsDraft,
   workflowRunSettingsChange,
@@ -24,6 +25,48 @@ const run = {
   subagentSelection: inherited,
   sessionSelection: inherited,
 } as WorkflowRunState;
+
+test("stopped and errored runs amend one actor without losing sibling or unseen overrides", () => {
+  const old = { siteId: "actor#1", selection: inherited };
+  const unseen = { siteId: "actor#2", selection: inherited };
+  const actors = [1, 2].map((ordinal) => ({
+    siteId: "actor#1",
+    ordinal,
+    name: "worker-" + ordinal,
+    status: "completed" as const,
+  }));
+  for (const status of ["stopped", "errored"] as const) {
+    const initial = initialWorkflowRunSettingsDraft({
+      ...run,
+      status,
+      actors,
+      actorModelOverrides: [old, unseen],
+    });
+    const targets = workflowRunActorTargets(actors, initial.actorModelOverrides);
+    const worker = targets.find((target) => target.ordinal === 2);
+    assert.ok(worker);
+    const selection = {
+      providerId: "backup",
+      modelId: "model-b",
+      options: { reasoningLevel: "low", speed: "standard" },
+    };
+    const overrides = replaceActorOverride(initial.actorModelOverrides, worker, selection);
+    assert.deepEqual(
+      workflowRunSettingsChange(initial, { ...initial, actorModelOverrides: overrides }, undefined),
+      {
+        actorModelOverrides: [old, unseen, { siteId: "actor#1", ordinal: 2, selection }],
+      },
+    );
+    assert.deepEqual(replaceActorOverride(overrides, worker, undefined), [old, unseen]);
+    assert.deepEqual(
+      workflowRunSettingsChange(initial, { ...initial, actorModelOverrides: [] }, undefined),
+      {
+        actorModelOverrides: null,
+      },
+    );
+    assert.equal(workflowRunSettingsChange(initial, initial, undefined), undefined);
+  }
+});
 
 test("inherited workflow choice is visible without an explicit override", () => {
   assert.deepEqual(initialWorkflowRunSettingsDraft(run).model, { kind: "session" });

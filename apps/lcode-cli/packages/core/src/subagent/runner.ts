@@ -50,6 +50,7 @@ import {
 import { EXPLORE_AGENT_ALLOWED_TOOLS } from "./explore-tools.js";
 import { formatLocalAgentTaskNotification } from "./completion-notification.js";
 import { createRuntimeTaskPendingMessage } from "./pending-message.js";
+import { resolveAgentProfileForRequest } from "./request-profile.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
 import { foregroundAgentError, subagentFailure } from "./terminal-failure.js";
 import {
@@ -64,6 +65,7 @@ import { findWritableScopeConflict, normalizeSubagentWritablePaths } from "./wri
 import { aggregateSubagentModelUsage, resolveSubagentToolUseCount } from "./usage-aggregation.js";
 
 export interface ExploreSubagentRuntimeRequest {
+  orchestration?: SubagentRunRequest["orchestration"];
   agentId: string;
   agentType: string;
   allowedTools: readonly string[];
@@ -128,6 +130,7 @@ export interface ExploreSubagentPortOptions {
   outputRootDir?: string;
   profiles?: readonly AgentProfile[];
   getProfiles?: () => readonly AgentProfile[];
+  getAssignedProfiles?: () => Promise<readonly AgentProfile[]>;
   builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
   getBuiltInModelSelectionOverrides?: () => BuiltInSubagentModelSelectionOverrides | undefined;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
@@ -164,7 +167,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
   };
   const registry = options.runtimeTaskRegistry ?? new InMemoryRuntimeTaskRegistry();
   const abortControllers = new Map<string, AbortController>();
-  const borrowedForegroundAgentIds = new Set<string>();
+  const foregroundRuns = new Map<string, Promise<void>>();
   const staticProfiles = normalizeAgentProfiles(options.profiles ?? [], {
     builtInModelSelectionOverrides: options.builtInModelSelectionOverrides,
   });
@@ -176,6 +179,12 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
         })
       : staticProfiles;
   const autoBackgroundMs = normalizeAutoBackgroundMs(options.autoBackgroundMs);
+  const assignedProfiles = async () =>
+    options.getAssignedProfiles
+      ? normalizeAgentProfiles(await options.getAssignedProfiles(), {
+          builtInModelSelectionOverrides: options.getBuiltInModelSelectionOverrides?.(),
+        })
+      : getActiveProfiles();
 
   const port: SubagentPort & { start: NonNullable<SubagentPort["start"]> } = {
     async launch(
@@ -184,8 +193,10 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<AgentOutput> {
       const { profile, request } = resolveAgentProfileForRequest(getActiveProfiles(), rawRequest);
       const executionRequest = toSubagentExecutionRequest(request);
+      // 依赖汇合使用真实的完成结果；profile 默认后台不能让未完成的编排步骤提前通过。
       const backgroundRequested =
-        rawRequest.runInBackground === true || profile.background === true;
+        rawRequest.runInBackground === true ||
+        (!request.orchestration && profile.background === true);
       if (backgroundRequested) {
         if (launchOptions?.modelOverride?.background === "deny") {
           // 单次执行的模型与动态鉴权不能脱离父 loop 生命周期进入后台。
@@ -216,9 +227,10 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<AgentOutput> {
       assertSubagentRunAdmission(options);
       const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
-        getActiveProfiles(),
+        rawRequest.orchestration ? await assignedProfiles() : getActiveProfiles(),
         rawRequest,
       );
+      if (rawRequest.orchestration) assertSubagentRunAdmission(options);
       const writablePaths = normalizeSubagentWritablePaths(
         resolvedRequest.writablePaths,
         resolvedRequest.workingDirectory,
@@ -255,9 +267,10 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
           lifecycle.agentId,
           runOptions?.signal,
         );
-        const hasForegroundModelOverride = runOptions?.modelOverride !== undefined;
+        const hasForegroundModelOverride =
+          runOptions?.modelOverride !== undefined || !!request.orchestration;
         if (hasForegroundModelOverride) {
-          borrowedForegroundAgentIds.add(lifecycle.agentId);
+          foregroundRuns.set(lifecycle.agentId, runMethodSettled.promise);
         }
         const activityWatchdog = createSubagentActivityWatchdog({
           abort: taskAbort.abort,
@@ -295,6 +308,12 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   agentId: lifecycle.agentId,
                   agentType: request.agentType,
                   childSessionId: lifecycle.childSessionId,
+                  ...(request.orchestration
+                    ? {
+                        orchestrationTaskId: request.orchestration.id,
+                        lifecycleId: lifecycle.runTraceContext.spanId,
+                      }
+                    : {}),
                   description: request.description,
                   prompt: request.prompt,
                   parentToolCallId: request.parentToolCallId,
@@ -326,8 +345,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
           activityWatchdog.stop();
           taskAbort.abort(error);
           taskAbort.dispose();
-          borrowedForegroundAgentIds.delete(lifecycle.agentId);
-          registry.remove(lifecycle.agentId);
+          removeRuntimeTaskExecutionIfNonterminal(registry, lifecycle);
           await completeRuntimeTaskFailoverTarget(options, lifecycle);
           throw error;
         }
@@ -394,8 +412,6 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
             winner.kind === "completed" ? winner.completed : await guardedCompletionPromise;
           autoBackgroundTimer?.cancel();
           activityWatchdog.stop();
-          taskAbort.dispose();
-          borrowedForegroundAgentIds.delete(lifecycle.agentId);
 
           await writeCompletedAgentArtifacts(lifecycle, request, completed.output);
           const terminalTask = commitRuntimeTaskTerminal(registry, lifecycle, (task) => ({
@@ -410,6 +426,14 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
               totalTokens: completed.output.totalTokens,
             },
           }));
+          taskAbort.dispose();
+          // 写产物时用户仍能停止本代执行。只有赢得终态提交的结果可用于放行编排依赖。
+          if (!terminalTask && request.orchestration) {
+            throw createCoreError(CoreErrorType.ToolCancelled, "Assigned agent was cancelled", {
+              context: { agentId: lifecycle.agentId, parentToolCallId: request.parentToolCallId },
+              recoverable: true,
+            });
+          }
           if (!terminalTask) return completed.output;
           await completeRuntimeTaskFailoverTarget(options, lifecycle);
 
@@ -445,7 +469,6 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
         } catch (error) {
           activityWatchdog.stop();
           taskAbort.dispose();
-          borrowedForegroundAgentIds.delete(lifecycle.agentId);
           const totalDurationMs = Date.now() - lifecycle.startedAt;
           // 保留原始子错误供工具结果与任务记录使用，卡片只投影稳定分类。
           const { errorMessage, failure } = subagentFailure(error);
@@ -495,6 +518,8 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
           autoBackgroundTimer?.cancel();
         }
       } finally {
+        if (foregroundRuns.get(lifecycle.agentId) === runMethodSettled.promise)
+          foregroundRuns.delete(lifecycle.agentId);
         runMethodSettled.resolve();
       }
     },
@@ -503,6 +528,13 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       rawRequest: SubagentStartRequest,
       startOptions?: SubagentStartOptions,
     ): Promise<AgentBackgroundedOutput> {
+      if (rawRequest.orchestration) {
+        throw createCoreError(
+          CoreErrorType.ConfigurationError,
+          "Assigned steps must run in the foreground",
+          { recoverable: true },
+        );
+      }
       assertSubagentRunAdmission(options);
       const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
         getActiveProfiles(),
@@ -610,7 +642,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     },
 
     async backgroundTask(taskId: string): Promise<SubagentTaskSnapshot | undefined> {
-      if (borrowedForegroundAgentIds.has(taskId)) {
+      if (foregroundRuns.has(taskId)) {
         return registry.get(taskId);
       }
       registry.requestBackground(taskId);
@@ -634,16 +666,17 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
         }
         const task = registry.get(taskId);
         if (!task || task.type !== "local_agent") return task;
+        if (stopOptions?.expectedAttempt && task.lifecycleId !== stopOptions.expectedAttempt)
+          return;
         if (isTerminalRuntimeTask(task)) return task;
 
-        const stopped = createBackgroundStoppedTask(registry, task);
+        const stopped = createStoppedTask(registry, task);
         if (!stopped) return registry.get(taskId);
-        return finalizeBackgroundStopped(options, registry, stopped, () => {
-          abortControllers
-            .get(taskId)
-            ?.abort(new Error(`${BACKGROUND_AGENT_STOPPED_STATE.message}: ${taskId}`));
+        const abort = () => {
+          abortControllers.get(taskId)?.abort(new Error(`${stopped.task.error}: ${taskId}`));
           abortControllers.delete(taskId);
-        });
+        };
+        return finalizeStopped(options, registry, stopped, abort, foregroundRuns.get(taskId));
       });
     },
 
@@ -653,7 +686,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
     ): Promise<SubagentSendMessageResult> {
       return sendMessageToLocalAgent(
         options,
-        getActiveProfiles(),
+        sendOptions?.orchestrationControl ? await assignedProfiles() : getActiveProfiles(),
         registry,
         abortControllers,
         request,
@@ -676,15 +709,6 @@ interface SubagentLifecycle {
   runTraceContext: TraceContext;
   childTraceContext: TraceContext;
 }
-
-type AgentProfileResolution =
-  | { kind: "matched"; profile: AgentProfile }
-  | { availableAgentTypes: readonly string[]; kind: "not_found" }
-  | {
-      availableAgentTypes: readonly string[];
-      kind: "ambiguous";
-      matches: readonly string[];
-    };
 
 interface AutoBackgroundTimer {
   cancel(): void;
@@ -778,100 +802,6 @@ function createAutoBackgroundTimer(
     cancel: () => complete({ kind: "ignored" }),
     promise,
   };
-}
-
-function resolveAgentProfileForRequest(
-  profiles: readonly AgentProfile[],
-  request: SubagentRunRequest,
-): { profile: AgentProfile; request: SubagentRunRequest } {
-  const resolution = resolveAgentProfileByType(profiles, request.agentType);
-  if (resolution.kind === "matched") {
-    const { profile } = resolution;
-    return {
-      profile,
-      request:
-        profile.name === request.agentType
-          ? request
-          : {
-              ...request,
-              // 模型可能按大小写/分隔符近似写 subagent_type；后续
-              // toolset、事件和 metadata 都依赖 canonical agentType，必须在入口统一收敛。
-              agentType: profile.name,
-            },
-    };
-  }
-
-  if (resolution.kind === "ambiguous") {
-    throw createCoreError(
-      CoreErrorType.ToolExecutionFailed,
-      [
-        `Agent type '${request.agentType}' is ambiguous`,
-        `matches ${resolution.matches.join(", ")}`,
-        `Use the exact name: ${resolution.matches.join(" or ")}`,
-      ].join(" — "),
-      {
-        context: {
-          code: AgentErrorCode.UNKNOWN_AGENT_TYPE,
-          agentType: request.agentType,
-          matches: resolution.matches,
-          parentToolCallId: request.parentToolCallId,
-        },
-        recoverable: true,
-      },
-    );
-  }
-
-  throw createCoreError(
-    CoreErrorType.ToolExecutionFailed,
-    `Agent type '${request.agentType}' not found. Available agents: ${resolution.availableAgentTypes.join(", ")}`,
-    {
-      context: {
-        code: AgentErrorCode.UNKNOWN_AGENT_TYPE,
-        agentType: request.agentType,
-        availableAgentTypes: resolution.availableAgentTypes,
-        parentToolCallId: request.parentToolCallId,
-      },
-      recoverable: true,
-    },
-  );
-}
-
-function resolveAgentProfileByType(
-  profiles: readonly AgentProfile[],
-  requestedAgentType: string,
-): AgentProfileResolution {
-  const exact = profiles.find((candidate) => candidate.name === requestedAgentType);
-  if (exact) return { kind: "matched", profile: exact };
-
-  const availableAgentTypes = profiles.map((profile) => profile.name);
-
-  const requestedNormalized = normalizeAgentTypeForMatch(requestedAgentType);
-  if (!requestedNormalized) return { availableAgentTypes, kind: "not_found" };
-
-  const normalizedMatches = profiles.filter(
-    (candidate) => normalizeAgentTypeForMatch(candidate.name) === requestedNormalized,
-  );
-  if (normalizedMatches.length === 1) {
-    return { kind: "matched", profile: normalizedMatches[0] };
-  }
-  if (normalizedMatches.length > 1) {
-    return {
-      availableAgentTypes,
-      kind: "ambiguous",
-      matches: normalizedMatches.map((profile) => profile.name),
-    };
-  }
-
-  return { availableAgentTypes, kind: "not_found" };
-}
-
-function normalizeAgentTypeForMatch(agentType: string): string | undefined {
-  const normalized = agentType
-    .trim()
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\p{White_Space}\p{Pd}_]+/gu, "");
-  return normalized.length > 0 ? normalized : undefined;
 }
 
 function toSubagentExecutionRequest(request: SubagentLaunchRequest): SubagentRunRequest {
@@ -1000,6 +930,20 @@ async function sendMessageToLocalAgent(
       );
     }
 
+    const control = sendOptions?.orchestrationControl;
+    if (
+      control &&
+      (!task.orchestration ||
+        task.lifecycleId !== control.expectedAttempt ||
+        control.resume !== isTerminalRuntimeTask(task) ||
+        task.branchGeneration !== registry.getActiveBranchGeneration?.() ||
+        (control.resume && task.orchestrationUnsafe))
+    ) {
+      return createSendMessageFailure(request, "Stale or unsafe orchestration attempt");
+    }
+    if (task.orchestration && isTerminalRuntimeTask(task) && !control) {
+      return createSendMessageFailure(request, "Only the user may resume an assigned task");
+    }
     const message = createRuntimeTaskPendingMessage(request);
     if (!isTerminalRuntimeTask(task)) {
       return deliverMessageToRunningAgent(registry, task, message);
@@ -1051,7 +995,10 @@ async function resumeTerminalAgentInBackground(
   const profile = profiles.find(
     (candidate) => candidate.name.trim().toLowerCase() === task.agentType.trim().toLowerCase(),
   );
-  if (!profile) {
+  if (
+    !profile ||
+    (task.orchestrationProfileId && task.orchestrationProfileId !== profile.agentStateId)
+  ) {
     return createSendMessageFailure(
       request,
       `Cannot resume local agent ${task.agentId}: profile ${task.agentType} is unavailable.`,
@@ -1073,6 +1020,12 @@ async function resumeTerminalAgentInBackground(
       parentToolCallId: request.parentToolCallId,
       agentType: task.agentType,
       description: request.summary || task.description,
+      ...(task.orchestration
+        ? {
+            orchestration: task.orchestration,
+            writablePaths: task.writablePaths,
+          }
+        : {}),
       prompt: request.message,
       workingDirectory: request.workingDirectory,
       workspaceRoot: request.workspaceRoot,
@@ -1091,7 +1044,13 @@ async function resumeTerminalAgentInBackground(
     });
     assertSubagentRunAdmission(options);
     const current = registry.get(task.taskId);
-    if (!isSameRuntimeTaskExecution(current, task) || !isTerminalRuntimeTask(current)) {
+    if (
+      !isSameRuntimeTaskExecution(current, task) ||
+      !isTerminalRuntimeTask(current) ||
+      (task.orchestration &&
+        (current.orchestrationUnsafe ||
+          current.branchGeneration !== registry.getActiveBranchGeneration?.()))
+    ) {
       return createSendMessageFailure(
         request,
         `Cannot resume local agent ${task.agentId}: task execution changed during preparation.`,
@@ -1101,6 +1060,7 @@ async function resumeTerminalAgentInBackground(
     // 第二次 admission 是最后一个异步准备后的 commit gate；register、controller、runner 与
     // settlement retain 必须处于同一同步片，shutdown 才不可能从中间穿过。
     // 恢复时保留实际选模，防止重新注册任务后读取到已变更的项目方案。
+    if (task.orchestration) assertNoWritableScopeConflict(registry, resumeRequest);
     registry.register({
       ...createRuntimeTaskSnapshot({
         isBackgrounded: true,
@@ -1109,7 +1069,10 @@ async function resumeTerminalAgentInBackground(
         startedAt,
         status: "running",
       }),
-      modelSelection: current.modelSelection,
+      modelSelection: sendOptions?.orchestrationControl?.selection ?? current.modelSelection,
+      ...(current.orchestration
+        ? { orchestrationModelProperties: current.orchestrationModelProperties }
+        : {}),
     });
     const taskAbort = createSubagentTaskAbortController(abortControllers, lifecycle.agentId);
     const readyGate = createSubagentSessionReadyGate();
@@ -1138,6 +1101,7 @@ async function resumeTerminalAgentInBackground(
               ...(resumeRequest.waveId ? { waveId: resumeRequest.waveId } : {}),
               prompt: resumeRequest.prompt,
               resumed: true,
+              ...(task.orchestration ? { orchestrationTaskId: task.orchestration.id } : {}),
               model: spawnedModel(registry.get(lifecycle.agentId)?.modelSelection),
               lifecycleId: lifecycle.runTraceContext.spanId,
               status: "running",
@@ -1240,6 +1204,7 @@ async function runAgentToCompletion(
       permissionMode: lifecycle.profile.permissionMode,
       prompt: request.prompt,
       profile: lifecycle.profile,
+      orchestration: request.orchestration,
       registerMessageSink: createMessageSinkRegistration(options, lifecycle, registry),
       reportActivity: monitorOptions.reportActivity,
       resumeFromStore: executionOptions.resumeFromStore,
@@ -1617,6 +1582,12 @@ function createRuntimeTaskSnapshot(input: {
 }): RuntimeTaskSnapshot {
   return {
     taskId: input.lifecycle.agentId,
+    ...(input.request.orchestration
+      ? {
+          orchestration: input.request.orchestration,
+          orchestrationProfileId: input.lifecycle.profile.agentStateId,
+        }
+      : {}),
     lifecycleId: input.lifecycle.runTraceContext.spanId,
     agentId: input.lifecycle.agentId,
     agentType: input.request.agentType,
@@ -1913,7 +1884,7 @@ async function finalizeBackgroundFailure(
   });
 }
 
-interface StoppedBackgroundAgentTask {
+interface StoppedAgentTask {
   task: RuntimeTaskSnapshot;
   totalDurationMs: number;
   traceContext: TraceContext;
@@ -1927,10 +1898,10 @@ const BACKGROUND_AGENT_STOPPED_STATE = {
   subagentEventStatus: "stopped",
 } as const;
 
-function createBackgroundStoppedTask(
+function createStoppedTask(
   registry: RuntimeTaskRegistry,
   task: RuntimeTaskSnapshot,
-): StoppedBackgroundAgentTask | undefined {
+): StoppedAgentTask | undefined {
   const current = registry.get(task.taskId);
   if (!current || isTerminalRuntimeTask(current)) return undefined;
 
@@ -1940,7 +1911,10 @@ function createBackgroundStoppedTask(
     ...withoutRuntimeMessageState(current),
     status: BACKGROUND_AGENT_STOPPED_STATE.registryStatus,
     completedAt,
-    error: BACKGROUND_AGENT_STOPPED_STATE.message,
+    error:
+      current.orchestration && !current.isBackgrounded
+        ? "Assigned agent task stopped."
+        : BACKGROUND_AGENT_STOPPED_STATE.message,
     usage: {
       durationMs: totalDurationMs,
     },
@@ -1950,12 +1924,41 @@ function createBackgroundStoppedTask(
   return { task: stopped, totalDurationMs, traceContext };
 }
 
-async function finalizeBackgroundStopped(
+async function finalizeStopped(
   options: ExploreSubagentPortOptions,
   registry: RuntimeTaskRegistry,
-  stopped: StoppedBackgroundAgentTask,
-  onCommitted?: () => void,
+  stopped: StoppedAgentTask,
+  onCommitted: () => void,
+  foregroundRun?: Promise<void>,
 ): Promise<RuntimeTaskSnapshot | undefined> {
+  const foreground = stopped.task.orchestration && !stopped.task.isBackgrounded;
+  if (!foreground) await writeStoppedAgentArtifacts(stopped.task);
+  const lifecycle = { agentId: stopped.task.taskId, runTraceContext: stopped.traceContext };
+  const committed = commitRuntimeTaskTerminal(registry, lifecycle, (current) => ({
+    ...stopped.task,
+    notified: current.notified,
+  }));
+  // provider finalizer 与 stop 竞争同一个 execution 终态；CAS 输的一方不能再 abort、
+  // 通知或 release，否则会重复终态事件，甚至误伤同 taskId 后续代次的 controller。
+  if (!committed) return registry.get(stopped.task.taskId);
+  onCommitted();
+  if (foreground) {
+    // 编排工具仍由主轮等待，单独发后台完成通知会另起一轮。先取消，再等前台写入退出，
+    // 避免成功产物反盖停止状态；不等待可能无响应的底层模型。
+    await foregroundRun;
+    try {
+      await writeStoppedAgentArtifacts(committed);
+    } finally {
+      await completeRuntimeTaskFailoverTarget(options, lifecycle);
+      await emitRuntimeTaskSubagentStoppedEvent(
+        options,
+        committed,
+        stopped.traceContext,
+        stopped.totalDurationMs,
+      );
+    }
+    return committed;
+  }
   const notification = formatLocalAgentTaskNotification({
     agentId: stopped.task.agentId,
     agentType: stopped.task.agentType,
@@ -1965,22 +1968,6 @@ async function finalizeBackgroundStopped(
     status: BACKGROUND_AGENT_STOPPED_STATE.notificationStatus,
     totalDurationMs: stopped.totalDurationMs,
   });
-  await writeStoppedAgentArtifacts(stopped.task);
-  const committed = commitRuntimeTaskTerminal(
-    registry,
-    {
-      agentId: stopped.task.taskId,
-      runTraceContext: stopped.traceContext,
-    },
-    (current) => ({
-      ...stopped.task,
-      notified: current.notified,
-    }),
-  );
-  // provider finalizer 与 stop 竞争同一个 execution 终态；CAS 输的一方不能再 abort、
-  // 通知或 release，否则会重复终态事件，甚至误伤同 taskId 后续代次的 controller。
-  if (!committed) return registry.get(stopped.task.taskId);
-  onCommitted?.();
   const enqueued = enqueueBackgroundNotification(
     options,
     registry,
@@ -1988,10 +1975,7 @@ async function finalizeBackgroundStopped(
     notification,
     stopped.traceContext,
   );
-  await completeRuntimeTaskFailoverTarget(options, {
-    agentId: stopped.task.taskId,
-    runTraceContext: stopped.traceContext,
-  });
+  await completeRuntimeTaskFailoverTarget(options, lifecycle);
   if (!enqueued) {
     // registry 终态与 provider execution 已经收口，通知失败不能回滚成一个无人执行的 running task。
     throw new Error(
@@ -2091,7 +2075,7 @@ async function emitRuntimeTaskSubagentStoppedEvent(
     {
       agentId: task.agentId,
       agentType: task.agentType,
-      background: true,
+      background: !task.orchestration || task.isBackgrounded === true,
       childSessionId: task.childSessionId,
       parentToolCallId: task.parentToolCallId,
       status: BACKGROUND_AGENT_STOPPED_STATE.subagentEventStatus,
@@ -2413,7 +2397,7 @@ async function writeFailedAgentArtifacts(
 async function writeStoppedAgentArtifacts(task: RuntimeTaskSnapshot): Promise<void> {
   if (!task.outputFile) return;
   const outputDir = dirname(task.outputFile);
-  const content = `${BACKGROUND_AGENT_STOPPED_STATE.message}\n`;
+  const content = `${task.error ?? BACKGROUND_AGENT_STOPPED_STATE.message}\n`;
   await writeTextFile(task.outputFile, content);
   await writeTextFile(join(outputDir, "task.output"), content);
   await writeTextFile(

@@ -22,6 +22,8 @@ export interface MentionItemData {
 }
 
 export interface MentionItem {
+  /** 瞬时面板操作，不能写入 Lexical 节点或持久化正文。 */
+  onDispatch?: () => void;
   id: string;
   category: MentionCategory;
   label: string;

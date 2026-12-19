@@ -41,6 +41,7 @@ export type WorkflowRunSettingsModel =
 export interface WorkflowRunSettingsDraft {
   model: WorkflowRunSettingsModel;
   bound: number | null;
+  actorModelOverrides?: WorkflowRunState["actorModelOverrides"];
   clearActorOverrides?: boolean;
 }
 
@@ -104,6 +105,7 @@ export function initialWorkflowRunSettingsDraft(run: WorkflowRunState): Workflow
   return {
     model: workflowRunSettingsModelOf(run.subagentModel, run.subagentSelection),
     bound: limit ?? workflowRunSettingsCeiling(run) ?? null,
+    ...(run.actorModelOverrides ? { actorModelOverrides: run.actorModelOverrides } : {}),
     clearActorOverrides: false,
   };
 }
@@ -134,6 +136,14 @@ export function workflowRunSettingsChange(
   const toBound = normalizedBound(draft.bound, ceiling);
   if (fromBound !== toBound) change.maxConcurrency = toBound;
   if (draft.clearActorOverrides === true) change.actorModelOverrides = null;
+  else if (
+    JSON.stringify(initial.actorModelOverrides ?? []) !==
+    JSON.stringify(draft.actorModelOverrides ?? [])
+  ) {
+    change.actorModelOverrides = draft.actorModelOverrides?.length
+      ? draft.actorModelOverrides
+      : null;
+  }
   return Object.keys(change).length === 0 ? undefined : change;
 }
 

@@ -54,9 +54,8 @@ import type {
 } from "./deps.js";
 import { installAgentRuntimeMethods } from "./methods/index.js";
 import { installChildEvidenceBridgeMethods } from "./methods/child-evidence-bridge.js";
-import { createRuntimeCommandQueue } from "./command-queue.js";
+import { createRuntimeCommandQueue, type RuntimeCommandQueue } from "./command-queue.js";
 import type { ProjectMemoryRecallIndex } from "../memory/recall/index.js";
-import type { RuntimeCommandQueue } from "./command-queue.js";
 import { initializeRuntimeTooling } from "./helpers/runtime-tools.js";
 import type {
   ActiveForegroundExecutionState,
@@ -70,6 +69,7 @@ import type {
   RuntimeTurnFileChangeMap,
 } from "./types.js";
 import type { AgentRuntimeInternal } from "./internal.js";
+import { createAssignedTargetChecker, createSubagentControl } from "./methods/subagent-control.js";
 import { InMemoryRuntimeTaskRegistry, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { ProjectMemoryExtractionScheduler } from "./helpers/project-memory-extraction.js";
 import { projectPersistentAgentMemoryTools } from "../subagent/persistent-memory.js";
@@ -244,11 +244,9 @@ export class AgentRuntime {
   private pendingInputSequence = 0;
   /** sendQueuedNow reservation；只活在当前 CLI 进程，防 drain/多端重复提升。 */
   private pendingInputReservations = new Map<string, string>();
-  // v4 setAutoDrain：false 时排队输入不自动消费
-  // （turn-stop 不续跑、roundtrip 间不 drain），保留成 held 供显式消费。
+  // v4 setAutoDrain=false 时输入保持 held，turn-stop 和 roundtrip 间都不自动消费。
   private queueAutoDrain = true;
-  // 暂停队列恢复后由 CLI 按投影 FIFO 逐项提升。这个窗口内禁止 core 只看当前
-  // activeTurn.pendingInputs 做行内 drain，否则新入队消息会越过仍留在投影中的旧暂停项。
+  // 恢复后 CLI 按投影 FIFO 提升；此时行内 drain 会让新输入越过仍在投影中的旧暂停项。
   private queueExternalDrainActive = false;
   private shuttingDown = false;
   private backgroundTaskNotificationsSealed = false;
@@ -274,8 +272,12 @@ export class AgentRuntime {
     );
   }
 
+  readonly controlOrchestratedSubagent: ReturnType<typeof createSubagentControl>;
+  readonly checkAssignedModelTarget: ReturnType<typeof createAssignedTargetChecker>;
   constructor(sessionId: SessionId, config: AgentRuntimeConfig, deps: AgentRuntimeDeps) {
     const runtime = this as unknown as AgentRuntimeInternal;
+    this.controlOrchestratedSubagent = createSubagentControl(runtime, deps);
+    this.checkAssignedModelTarget = createAssignedTargetChecker(runtime);
     this.sessionId = sessionId;
     this.turnNumber = 0;
     // 3.12.2：兼容旧 Host/内部调用传入 legacy，但本版本 Runtime、日志和子 Agent 只使用 preflight。
@@ -311,9 +313,7 @@ export class AgentRuntime {
       ...traceContextToLogContext(this.rootTraceContext),
       module: "core.runtime",
     });
-    if (deps.eventSink) {
-      this.eventSinks.add(deps.eventSink);
-    }
+    if (deps.eventSink) this.eventSinks.add(deps.eventSink);
     this.now = deps.now ?? (() => new Date());
     this.isRemoteWorkspace = deps.isRemoteWorkspace ?? (() => false);
     this.modelFactory = deps.modelFactory;

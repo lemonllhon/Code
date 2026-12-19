@@ -42,6 +42,15 @@ export interface RuntimeTaskMessageSink {
 }
 
 export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
+  workflowOwnedByTurn?: boolean;
+  orchestration?: import("@lcode/contracts").SubagentRunRequest["orchestration"];
+  orchestrationUnsafe?: boolean;
+  orchestrationProfileId?: string;
+  orchestrationModelProperties?: import("@lcode/contracts").Model["properties"];
+  switchOrchestrationModel?: (
+    selection: ModelSelection,
+    commandId: string,
+  ) => Promise<"applied" | "stale">;
   /** 唯一后台生命周期：workId 跨 resume 不变，本 id 每次执行更换。 */
   lifecycleId?: string;
   /** task 注册时所属 active conversation branch；用于迟到 completion fencing。 */

@@ -6,6 +6,7 @@ import { commandAdmissionOf } from "./command-context.js";
 import type { V4CommandAdmission } from "./types.js";
 
 interface CanonicalCommandIntent {
+  orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
   promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
   projectContext?: TurnInputIntentMetadata["projectContext"];
   kind: "sendText" | "sendGoalCommand";
@@ -53,6 +54,7 @@ export function inputIntentMetadata(
     fallbackReasonCode?: string;
     attachmentRefs?: readonly AttachmentRef[];
     modelSelection?: ModelSelection;
+    orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
     promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
     mode?: SubmissionMode;
     planEnabled?: boolean;
@@ -77,6 +79,7 @@ export function inputIntentMetadata(
     text: options.text,
     ...(admission.projectContext ? { projectContext: admission.projectContext } : {}),
     ...(options.goalAcceptance ? { goalAcceptance: options.goalAcceptance } : {}),
+    ...(options.orchestration ? { orchestration: options.orchestration } : {}),
     ...resolveIntentPrompt(admission, options),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
@@ -118,6 +121,7 @@ export function inputIntentMetadataFromCanonical(
         ? { projectContext: admission.projectContext }
         : {}),
     ...(canonical.goalAcceptance ? { goalAcceptance: canonical.goalAcceptance } : {}),
+    ...(canonical.orchestration ? { orchestration: canonical.orchestration } : {}),
     ...resolveIntentPrompt(admission, canonical),
     ...(canonical.mode ? { mode: canonical.mode } : {}),
     ...(canonical.planEnabled !== undefined ? { planEnabled: canonical.planEnabled } : {}),
@@ -156,6 +160,7 @@ export function inputIntentMetadataFromQueueItem(
     text: canonicalText,
     ...(item.projectContext ? { projectContext: item.projectContext } : {}),
     ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
+    ...(item.orchestration ? { orchestration: item.orchestration } : {}),
     ...(item.promptInstruction ? { promptInstruction: item.promptInstruction } : {}),
     ...(item.mode ? { mode: item.mode } : {}),
     ...(item.planEnabled !== undefined ? { planEnabled: item.planEnabled } : {}),

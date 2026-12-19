@@ -18,7 +18,7 @@ function modelName(canonical: string, deps: WorkflowSubagentModelDeps): string {
   return describeWorkflowSubagentModel(canonical, deps).name;
 }
 
-function selectionLabel(
+export function workflowSelectionLabel(
   selection: NonNullable<WorkflowSettingsAmendMeta["subagentSelection"]>["to"],
   deps: WorkflowSubagentModelDeps,
 ): string | undefined {
@@ -56,7 +56,7 @@ export function workflowSettingsChangeSegments(
   const segments: string[] = [];
   if (amend.subagentModel !== undefined) {
     const to = amend.subagentModel.to;
-    const selectedLabel = selectionLabel(amend.subagentSelection?.to, deps);
+    const selectedLabel = workflowSelectionLabel(amend.subagentSelection?.to, deps);
     segments.push(
       to === undefined
         ? `${formatMessage({ id: "chat.toolCall.workflow.settingsChange.modelSession" })}${selectedLabel ? ` · ${selectedLabel}` : ""}`
@@ -101,8 +101,8 @@ export function workflowSettingsProvenanceRows(
       selection: NonNullable<WorkflowSettingsAmendMeta["subagentSelection"]>["to"],
     ) =>
       canonical === undefined
-        ? `${formatMessage({ id: "chat.workflowLaunch.settings.sessionModel" })}${selectionLabel(selection, deps) ? ` · ${selectionLabel(selection, deps)}` : ""}`
-        : (selectionLabel(selection, deps) ?? modelName(canonical, deps));
+        ? `${formatMessage({ id: "chat.workflowLaunch.settings.sessionModel" })}${workflowSelectionLabel(selection, deps) ? ` · ${workflowSelectionLabel(selection, deps)}` : ""}`
+        : (workflowSelectionLabel(selection, deps) ?? modelName(canonical, deps));
     rows.push({
       key: "model",
       label: formatMessage({ id: "chat.workflowLaunch.settings.model" }),

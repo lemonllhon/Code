@@ -1,4 +1,3 @@
-// fork/edit/retry 命令组：forkAssistant / editUserQuery / retryTurn。
 // 共同点：都以 {rowId, entityId} 定位历史实体，经 host 的 v4 投影翻译面换成 transcript messageId
 // （翻译是 v4 原生决策，翻译不到直接 reject，绝不静默兜底 latestCheckpoint——会错点）。
 // - editUserQuery = 换文本的 retryTurn：rewind 截断该 turn → 原生 prompt turn 重发新文本。
@@ -370,6 +369,7 @@ async function startCanonicalIntent(
       fallbackReasonCode: editTarget.intent.fallbackReasonCode,
       modelSelection: modelSelection ?? editTarget.intent.modelSelection,
       // 原轮重试仍需要历史冻结的提示词。编辑重发优先使用 admission 中新解析的快照。
+      orchestration: editTarget.intent.orchestration,
       promptInstruction: editTarget.intent.promptInstruction,
       mode: editTarget.intent.mode,
       planEnabled: editTarget.intent.planEnabled,

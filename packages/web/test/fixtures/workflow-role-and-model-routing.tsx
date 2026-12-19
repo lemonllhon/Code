@@ -57,6 +57,15 @@ const permissionRequest = {
   title: "CreateWorkflow",
   raw: {
     name: "Review Audit",
+    orchestrationTaskId: "step-1",
+    path: "/templates/review-diff.dwf.ts",
+    args: { focus: "review only" },
+    subagent_model: "fixture/fixture-model$high",
+    subagent_selection: {
+      providerId: "fixture",
+      modelId: "fixture-model",
+      options: { reasoningLevel: "high", speed: "priority" },
+    },
     script: 'phase("Review");\nawait agent("Reviewer").ask("inspect");\nreturn "ok";',
   },
   display: {
@@ -111,7 +120,7 @@ const permissionRequest = {
 const sampleRun: WorkflowRunState = {
   runId: "run-1",
   toolCallId: "tc-1",
-  status: "running",
+  status: "errored",
   resumable: false,
   maxConcurrency: 4,
   actorModelOverrides: [
@@ -120,7 +129,10 @@ const sampleRun: WorkflowRunState = {
       selection: { providerId: "fixture", modelId: "fixture-model" },
     },
   ],
-  actors: [],
+  actors: [
+    { siteId: "actor#1", ordinal: 1, name: "reviewer", status: "completed" },
+    { siteId: "actor#2", ordinal: 1, name: "implementer", status: "completed" },
+  ],
   nodes: [],
 };
 

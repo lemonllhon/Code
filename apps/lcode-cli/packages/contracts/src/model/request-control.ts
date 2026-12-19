@@ -20,7 +20,9 @@ export const ModelRetryBudget = {
   Unbounded: "unbounded",
 } as const;
 
-export type ModelRetryBudget = (typeof ModelRetryBudget)[keyof typeof ModelRetryBudget];
+export type ModelRetryBudget =
+  | (typeof ModelRetryBudget)[keyof typeof ModelRetryBudget]
+  | { readonly maxAttempts: number };
 
 /**
  * 一次模型请求尝试的准入票据（runtime-only）。

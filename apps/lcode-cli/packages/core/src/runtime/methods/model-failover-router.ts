@@ -10,7 +10,11 @@ import type {
 import type { ExecutionFailoverReasonCode } from "@lcode/shared/lcode-protocol-v4";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { findModelTargetIncompatibility } from "./model-failover-compatibility.js";
+export { modelSelectionFromModel };
+import {
+  modelSelectionFromModel,
+  findModelTargetIncompatibility,
+} from "./model-failover-compatibility.js";
 import { prepareContextPrefixRefresh } from "./context-refresh.js";
 import {
   ExecutionFailoverPreparedRollbackError,
@@ -322,7 +326,10 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
       return "none";
     }
     application.commit();
-    await runtime.config.onSubagentModelActivated?.(modelSelectionFromModel(nextModel));
+    await runtime.config.onSubagentModelActivated?.(
+      modelSelectionFromModel(nextModel),
+      nextModel.properties,
+    );
     return "activated";
   }
   const activated = await runtime.executionFailoverPolicyPort.activate({
@@ -339,7 +346,10 @@ async function activateExecutionFailoverAtSafeBoundaryOnce(
     traceContext: options.traceContext ?? state.turnTraceContext,
   });
   if (!activated) return "none";
-  await runtime.config.onSubagentModelActivated?.(modelSelectionFromModel(nextModel));
+  await runtime.config.onSubagentModelActivated?.(
+    modelSelectionFromModel(nextModel),
+    nextModel.properties,
+  );
   return "activated";
 }
 
@@ -619,27 +629,11 @@ export function markExecutionFailoverUnsafe(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): void {
+  runtime.config?.onUnsafeSubagentHandoff?.();
   const target = runtime.executionFailoverPolicyPort.resolve(
     resolveRuntimeExecutionFailoverScope(runtime),
   );
   if (target) state.executionFailoverUnsafePolicies.add(policyTargetKey(target));
-}
-
-export function modelSelectionFromModel(model: Model): ModelSelection {
-  const reasoningLevel = model.options.reasoningLevel;
-  const speed = model.options.speed;
-  return {
-    providerId: model.providerId,
-    modelId: model.modelId,
-    ...(reasoningLevel || speed
-      ? {
-          options: {
-            ...(reasoningLevel ? { reasoningLevel } : {}),
-            ...(speed ? { speed } : {}),
-          },
-        }
-      : {}),
-  };
 }
 
 function classifyRetryYieldFailure(

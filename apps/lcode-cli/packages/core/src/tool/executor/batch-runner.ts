@@ -149,6 +149,7 @@ export async function* executeToolSchedule(
         signal: options?.signal,
         traceContext: options?.traceContext,
         subagentModelOverride: options?.subagentModelOverride,
+        orchestration: options?.orchestration,
         model: options?.model,
         maxConcurrency,
       }).then((result) => ({ id, result }));

@@ -112,13 +112,15 @@ export function WorkflowActorModelOverridesEditor({
   );
 }
 
-function WorkflowActorModelRow({
+export function WorkflowActorModelRow({
+  compact = false,
   groups,
   lane,
   onChange,
   selection,
   view,
 }: {
+  compact?: boolean;
   groups: ReturnType<typeof buildRegistryModelSelectGroups>;
   lane: WorkflowActorLane;
   onChange: (selection: ModelSelection | undefined) => void;
@@ -194,10 +196,20 @@ function WorkflowActorModelRow({
 
   return (
     <div
-      className="grid min-w-0 grid-cols-[minmax(7rem,0.85fr)_minmax(10rem,1.25fr)_auto] items-center gap-2 py-2"
+      className={
+        compact
+          ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 py-2"
+          : "grid min-w-0 grid-cols-[minmax(7rem,0.85fr)_minmax(10rem,1.25fr)_auto] items-center gap-2 py-2"
+      }
       data-testid={`workflow-actor-row-${siteId}`}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <div
+        className={
+          compact
+            ? "col-span-2 flex min-w-0 items-center gap-1"
+            : "flex min-w-0 flex-wrap items-center gap-1"
+        }
+      >
         <span className="truncate text-ui-sm text-foreground-subtle" title={label}>
           {label}
         </span>

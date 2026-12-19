@@ -237,6 +237,8 @@ export type DynamicWorkflowRunCancelInitiator = "user" | "model" | { superseded:
 
 export interface DynamicWorkflowRunWaitOptions {
   signal?: AbortSignal;
+  /** 编排主轮还负责回答升级问题；普通后台追踪仍然只等待终态。 */
+  returnOnQuestion?: boolean;
 }
 
 /**

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   HookEventName,
@@ -14,6 +15,8 @@ import {
 } from "@lcode/contracts";
 import type { HookRunner } from "../../hooks/index.js";
 import { PermissionService } from "../../permission/service.js";
+import { OrchestrationController } from "../orchestration.js";
+import { InMemoryRuntimeTaskRegistry } from "../../runtime-task/registry.js";
 import { createWorkflowToolEntry } from "../handlers/create-workflow.js";
 import { amendWorkflowToolEntry } from "../handlers/amend-workflow.js";
 import { ToolRegistryImpl } from "../registry.js";
@@ -52,6 +55,7 @@ async function fixture(
   t: test.TestContext,
   options: {
     toolName?: "CreateWorkflow" | "AmendWorkflow";
+    orchestration?: OrchestrationController;
     deliveryKind?: "desktop-continuous" | "web-remote-replayable";
     answer?: (
       request: PermissionBrokerRequest,
@@ -87,6 +91,7 @@ async function fixture(
     getScript: async () => 'return "predecessor";',
   } as unknown as DynamicWorkflowRunPort;
   const toolName = options.toolName ?? "CreateWorkflow";
+  const runtimeTaskRegistry = new InMemoryRuntimeTaskRegistry();
   const registry = new ToolRegistryImpl();
   registry.register(
     toolName === "CreateWorkflow" ? createWorkflowToolEntry : amendWorkflowToolEntry,
@@ -116,13 +121,74 @@ async function fixture(
     deliveryKind: options.deliveryKind ?? "desktop-continuous",
     hookRunner: options.hookRunner,
     dynamicWorkflowRunPort: port,
+    runtimeTaskRegistry,
+    ...(options.orchestration
+      ? {
+          workflowTemplateDirs: [
+            {
+              pluginName: "lemon-workflow",
+              dir: fileURLToPath(
+                new URL("../../../../../plugins/lemon-workflow-plugin/templates/", import.meta.url),
+              ),
+            },
+          ],
+          modelCatalogPort: {
+            listModels: () =>
+              overrides.map(({ selection }) => ({
+                providerId: selection.providerId,
+                modelId: selection.modelId,
+                current: false,
+                reasoningLevels: ["high", "low"],
+                speeds: ["fast", "standard"],
+              })),
+          },
+        }
+      : {}),
   } as ToolExecutorOptions);
   const execute = (
     input: unknown = toolName === "CreateWorkflow" ? { script } : { run_id: "fixture-run", script },
-  ) => executor.execute({ id: "fixture-call", name: toolName, input } as never);
-  return { execute, requests, approvals, events, directory };
+  ) =>
+    executor.execute({ id: "fixture-call", name: toolName, input } as never, {
+      orchestration: options.orchestration,
+    });
+  return { execute, requests, approvals, events, directory, runtimeTaskRegistry };
 }
 
+for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test("orchestration resolves ID-only input before " + deliveryKind + " approval", async (t) => {
+    const plan = new OrchestrationController({
+      mode: "workflow",
+      stages: [
+        [
+          {
+            kind: "workflow",
+            id: "inspect",
+            task: "Find the issue",
+            workflow: {
+              name: "deep-investigate",
+              selection: overrides[0]!.selection,
+              actors: [{ name: "investigation-synthesizer", selection: overrides[1]!.selection }],
+            },
+          },
+        ],
+      ],
+    });
+    const h = await fixture(t, {
+      deliveryKind,
+      orchestration: plan,
+      answer: () => ({ decision: "allow" }),
+    });
+    const result = await h.execute({ orchestrationTaskId: "inspect" });
+    assert.equal(result.success, true, JSON.stringify(result.error));
+    assert.equal(h.approvals.length, 1);
+    const display = h.approvals[0]!.input as Record<string, unknown>;
+    assert.deepEqual(display.actor_model_overrides, [overrides[1]]);
+    assert.deepEqual(display.subagent_selection, overrides[0]!.selection);
+    assert.deepEqual(h.requests[0]!.actorModelOverrides, [overrides[1]]);
+    assert.deepEqual(h.requests[0]!.subagentModel, overrides[0]!.selection);
+    assert.equal(h.runtimeTaskRegistry.get("fixture-run")?.workflowOwnedByTurn, true);
+  });
+}
 for (const toolName of ["CreateWorkflow", "AmendWorkflow"] as const) {
   for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
     test(`${toolName} preserves approved actor models through ${deliveryKind} execution`, async (t) => {

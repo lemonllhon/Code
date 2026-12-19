@@ -22,7 +22,7 @@ import {
   WorkflowRunSettingsBoundField,
   WorkflowRunSettingsModelField,
 } from "./WorkflowRunSettingsFields.js";
-import { WorkflowRunActorOverridesField } from "./WorkflowRunActorOverridesField.js";
+import { WorkflowRunActorModelEditor } from "./WorkflowRunActorModelEditor.js";
 import {
   describeWorkflowRunSettingsRejection,
   initialWorkflowRunSettingsDraft,
@@ -37,10 +37,8 @@ import {
   type WorkflowRunSettingsRejection,
 } from "./workflowRunSettings.js";
 
-/** 菜单里「会话模型」那一项的值：落在 encodeCustomModelValue 的值域之外，不会与真实模型相撞。 */
 const SESSION_MODEL_VALUE = "workflow-settings:session-model";
 
-/** 宿主给弹层的一切：模型清单的作用域、会话模型、以及发命令的那一下。 */
 export interface WorkflowRunSettingsHost {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -51,13 +49,11 @@ export interface WorkflowRunSettingsHost {
   apply: (change: WorkflowRunSettingsChange) => Promise<CommandAck>;
 }
 
-/** 被接受后新 run 的两把钥匙（ACK.result）。 */
 export interface WorkflowRunSettingsAccepted {
   runId: string;
   toolCallId: string;
 }
 
-/** 触发点的开关与锚点：点同一个触发点再点一次是关，点另一个是移过去重开。 */
 export function useWorkflowRunSettingsPopoverState() {
   const anchorRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -95,10 +91,9 @@ export function WorkflowRunSettingsPopover({
       <PopoverAnchor virtualRef={anchorRef as RefObject<HTMLElement>} />
       <PopoverContent
         align="end"
-        className="gap-2.5"
+        className="max-h-[min(85dvh,var(--radix-popover-content-available-height))] w-[min(23rem,calc(100vw-1.5rem))] gap-2.5 overflow-y-auto"
         data-testid="workflow-run-settings-popover"
-        // 弹层 portal 在外，但 React 事件仍沿组件树冒泡：不拦的话，点弹层空白处会让 run 卡以为
-        // 点了卡身而收起（卡身整张是折叠开关），数字框里的回车也会被卡当成 Enter 切换。
+        // 拦截 portal 的冒泡，避免点弹层空白处或输入回车时触发 run 卡折叠。
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") event.stopPropagation();
@@ -345,11 +340,16 @@ function WorkflowRunSettingsForm({
               }
             : {})}
       />
-      <WorkflowRunActorOverridesField
-        checked={draft.clearActorOverrides === true}
-        count={run.actorModelOverrides?.length ?? 0}
+      <WorkflowRunActorModelEditor
+        run={run}
+        draft={draft}
+        groups={groups}
+        view={view}
+        showImpact={
+          change?.actorModelOverrides !== undefined || change?.subagentSelection !== undefined
+        }
         disabled={pending}
-        onCheckedChange={(clearActorOverrides) => updateDraft({ ...draft, clearActorOverrides })}
+        onChange={updateDraft}
       />
       <WorkflowRunSettingsBoundField
         bound={draft.bound}

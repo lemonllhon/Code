@@ -20,6 +20,12 @@ export function isUnboundedRetryBudget(budget: ModelRetryBudget | undefined): bo
   return budget === ModelRetryBudget.Unbounded;
 }
 
+function cappedAttempts(budget: ModelRetryBudget | undefined, attempts: number): number {
+  if (typeof budget !== "object") return attempts;
+  const limit = budget.maxAttempts;
+  return Number.isSafeInteger(limit) && limit > 0 ? Math.min(attempts, limit) : 1;
+}
+
 /** 失败之后还允许再试一次吗（等价于既有的 `retryBudgetAttempt < maxAttempts`，unbounded 恒真）。 */
 export function retryBudgetAllows(
   budget: ModelRetryBudget | undefined,
@@ -28,7 +34,7 @@ export function retryBudgetAllows(
 ): boolean {
   return (
     budget !== ModelRetryBudget.SingleAttempt &&
-    (isUnboundedRetryBudget(budget) || retryBudgetAttempt < maxAttempts)
+    (isUnboundedRetryBudget(budget) || retryBudgetAttempt < cappedAttempts(budget, maxAttempts))
   );
 }
 
@@ -40,7 +46,7 @@ export function retryAttemptLoopContinues(
 ): boolean {
   return budget === ModelRetryBudget.SingleAttempt
     ? attempt <= 1
-    : isUnboundedRetryBudget(budget) || attempt <= loopMaxAttempts;
+    : isUnboundedRetryBudget(budget) || attempt <= cappedAttempts(budget, loopMaxAttempts);
 }
 
 /** 写进状态事件 / 日志的 maxAttempts：unbounded 下是哨兵 0。 */
@@ -52,5 +58,5 @@ export function retryBudgetMaxAttempts(
     ? 1
     : isUnboundedRetryBudget(budget)
       ? UNBOUNDED_RETRY_MAX_ATTEMPTS
-      : maxAttempts;
+      : cappedAttempts(budget, maxAttempts);
 }

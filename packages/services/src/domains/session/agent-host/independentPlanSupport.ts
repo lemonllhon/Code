@@ -1,3 +1,4 @@
+import { submissionCapabilities } from "@lcode/shared/lcode-protocol-v4";
 import { lcodeProtocolMethods, lcodeRuntimeCapabilitiesSchema } from "@lcode/shared";
 import type { LCodeProtocolClient } from "./lcodeProtocolClient.js";
 
@@ -19,7 +20,7 @@ export function ensurePromptInstructionSupport(
 
 async function ensureCapability(
   client: Pick<LCodeProtocolClient, "request">,
-  capability: "independentPlanState" | "promptInstructions",
+  capability: "independentPlanState" | "promptInstructions" | "taskOrchestration",
   errorCode: string,
 ): Promise<void> {
   const cached = checks.get(client);
@@ -36,4 +37,16 @@ async function ensureCapability(
   }
   // 旧 CLI 可能剥掉创建或发送中的新字段。发送前显式确认，保留用户选中的方案语义。
   if (result[capability] !== true) throw new Error(errorCode);
+}
+
+export async function ensureSubmissionSupport(
+  client: Pick<LCodeProtocolClient, "request">,
+  type: string,
+  raw: unknown,
+): Promise<void> {
+  const need = submissionCapabilities(type, raw);
+  if (need.plan) await ensureIndependentPlanSupport(client);
+  if (need.prompt) await ensurePromptInstructionSupport(client);
+  if (need.orchestration)
+    await ensureCapability(client, "taskOrchestration", "proto.taskOrchestrationUnsupported");
 }

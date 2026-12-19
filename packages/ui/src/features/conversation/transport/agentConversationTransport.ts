@@ -8,6 +8,7 @@ import { getLocalTtftObserver } from "@/features/conversation/telemetry/localTtf
 import type { ILCodeAgentService } from "@lcode/services";
 import {
   conversationTopicFrameSchema,
+  submissionCapabilities,
   PROTOCOL_V4_LIMITS,
   parseConversationTopic,
   TopicWireFrameAssembler,
@@ -358,18 +359,12 @@ export function createAgentConversationTransport(
     },
     async sendCommand(envelope: CommandEnvelope): Promise<CommandAck> {
       const hello = await ensureHandshake();
-      const payload = envelope.payload as {
-        planEnabled?: boolean;
-        config?: { planEnabled?: boolean };
-        firstInput?: { planEnabled?: boolean };
-      };
-      // 旧 Host 会剥掉未知字段；不能把 yolo + Plan 错发成完全访问执行。
-      if (
-        hello.capabilities.independentPlanState !== true &&
-        (payload.planEnabled || payload.config?.planEnabled || payload.firstInput?.planEnabled)
-      ) {
+      // 缺少能力时旧 Host 会剥掉未知字段，可能把仅规划请求当成普通执行。
+      const need = submissionCapabilities(envelope.type, envelope.payload);
+      if (need.orchestration && !hello.capabilities.taskOrchestration)
+        throw new Error("proto.taskOrchestrationUnsupported");
+      if (need.plan && !hello.capabilities.independentPlanState)
         throw new Error("proto.independentPlanUnsupported");
-      }
       return sendWithConversationDelayE2E(() =>
         agentService.sendConversationCommandV4({ ...workspace, envelope }),
       );

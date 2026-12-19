@@ -1,3 +1,4 @@
+export * from "../lcode-protocol-v4/orchestration.js";
 import {
   mcpToolApprovalsSchema,
   mcpServerPolicyFields,
@@ -165,6 +166,7 @@ export const LCODE_PROTOCOL_V4_WIRE_VERSION = 3 as const;
 export const lcodeRuntimeCapabilitiesSchema = z
   .object({
     independentPlanState: z.boolean().optional(),
+    taskOrchestration: z.boolean().optional(),
     promptInstructions: z.boolean().optional(),
     /** additive；缺省表示旧端，不表示支持托管环境。 */
     runtimeEnvironment: runtimeEnvironmentProtocolCapabilitySchema.optional(),

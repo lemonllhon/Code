@@ -164,6 +164,7 @@ export interface RegularTurnLoopState {
   modelSelectionScope?: "execution";
   /** Core Server 的前台 child Selection override；优先于 profile 与父模型继承。 */
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
+  orchestration?: import("../../tool/orchestration.js").OrchestrationController;
   /** 紧邻上一已完成工具批次的耗时（毫秒）；仅由下一模型步一次性消费并清空。 */
   lastToolBatchDurationMs?: number;
   modelStepCount: number;

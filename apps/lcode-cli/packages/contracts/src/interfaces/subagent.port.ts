@@ -9,6 +9,14 @@ import type { SessionId, ToolCallId, TurnId } from "./shared.js";
 import type { TraceContext } from "../tracing/tracer.js";
 
 export interface SubagentRunRequest {
+  /** Only the current user submission may bind a model to a task. */
+  orchestration?: {
+    id: string;
+    role?: string;
+    selection?: ModelSelection;
+    fallback?: ModelSelection;
+    retries?: number;
+  };
   sessionId: SessionId;
   turnId?: TurnId;
   parentToolCallId: ToolCallId | string;
@@ -59,6 +67,7 @@ export interface SubagentWaitOptions {
 
 export interface SubagentStopOptions {
   signal?: AbortSignal;
+  expectedAttempt?: string;
 }
 
 export interface SubagentSendMessageRequest {
@@ -78,6 +87,8 @@ export interface SubagentSendMessageRequest {
 }
 
 export interface SubagentSendMessageOptions {
+  /** Validated single-task control. Never exposed in the SendMessage tool schema. */
+  orchestrationControl?: { expectedAttempt: string; resume: boolean; selection?: ModelSelection };
   signal?: AbortSignal;
   /** 恢复已终结子智能体时透传父轮活跃模型，保持与首次派发一致的模型与故障切换路由。 */
   model?: Model;

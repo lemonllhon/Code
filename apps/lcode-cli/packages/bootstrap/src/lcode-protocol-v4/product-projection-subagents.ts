@@ -67,6 +67,9 @@ export function onSubagentSpawned(
   const childSessionId = stringPayload(payload, "childSessionId");
   const parentToolCallId = stringPayload(payload, "parentToolCallId");
   const model = stringPayload(payload, "model");
+  const assignment = stringPayload(payload, "orchestrationTaskId");
+  const attempt = stringPayload(payload, "lifecycleId");
+  const orchestration = assignment && attempt ? { id: assignment, agentId, attempt } : undefined;
   const waveId = stringPayload(payload, "waveId");
   const resumedBackgroundWork = resumedSubagentBackgroundWorkDelta(
     host,
@@ -77,6 +80,7 @@ export function onSubagentSpawned(
   );
   if (
     existing?.status === "running" &&
+    (!orchestration || existing.orchestration?.attempt === orchestration.attempt) &&
     (!model || existing.model === model) &&
     (!childSessionId || childSessionId === existing.childSessionId) &&
     (!parentToolCallId || parentToolCallId === existing.parentToolCallId) &&
@@ -89,6 +93,7 @@ export function onSubagentSpawned(
     const row: SubagentRow = {
       ...existing,
       model,
+      ...(orchestration ? { orchestration } : {}),
       status: "running",
       summaryText:
         stringPayload(payload, "description") ??
@@ -109,6 +114,7 @@ export function onSubagentSpawned(
   const row: SubagentRow = {
     ...rowBase(host, event, turnIdOf(host, event), agentId),
     kind: "subagent",
+    ...(orchestration ? { orchestration } : {}),
     ...(model ? { model } : {}),
     ...(stringPayload(payload, "parentToolCallId")
       ? { parentToolCallId: stringPayload(payload, "parentToolCallId") }

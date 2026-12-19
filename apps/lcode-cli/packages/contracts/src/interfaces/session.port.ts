@@ -297,6 +297,7 @@ export type TurnSteerDeliveryMode = "guide" | "queue";
 
 /** 协议无关的输入 intent metadata；bootstrap v4 在事件边界组装为 ConversationInputIntent。 */
 export interface TurnInputIntentMetadata {
+  orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
   promptInstruction?: import("@lcode/shared").PromptRunInstruction;
   projectContext?: import("@lcode/shared").ProjectContextSnapshot;
   /** Private retry source captured before rewinding the previous model requests. */

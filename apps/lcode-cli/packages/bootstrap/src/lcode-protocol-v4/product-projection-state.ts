@@ -88,6 +88,7 @@ export interface ConversationEditTarget {
   transcriptMessageId: string;
   coveredByStableCompact: boolean;
   intent: {
+    orchestration?: import("@lcode/shared/lcode-protocol-v4").TaskOrchestration;
     promptInstruction?: import("@lcode/shared").PromptRunInstruction;
     kind: "sendText" | "sendGoalCommand";
     text: string;

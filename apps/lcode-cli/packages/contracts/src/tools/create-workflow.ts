@@ -17,7 +17,10 @@ import {
 export { CreateWorkflowInvestigationSeedSchema, type CreateWorkflowInvestigationSeed };
 import { toToolJsonSchema } from "./json-schema.js";
 import { SAVED_WORKFLOW_MAX_NAME_CHARS, SavedWorkflowScopeSchema } from "./saved-workflow.js";
-import { WorkflowActorModelOverridesSchema } from "./workflow-actor-model-config.js";
+import {
+  WorkflowActorModelOverridesSchema,
+  WorkflowModelSelectionSchema,
+} from "./workflow-actor-model-config.js";
 import {
   WorkflowOrchestrationAdviceBundleSchema,
   WorkflowOrchestrationAdviceListSchema,
@@ -76,12 +79,17 @@ export type CreateWorkflowResolvedSavedSource = z.infer<
   typeof CreateWorkflowResolvedSavedSourceSchema
 >;
 
-/**
- * 执行体三选一（script / saved / path）的 XOR 约束由 `entry.validateInput` 在模型入参阶段强制，
- * 不写在 zod schema 上，避免归一化后同时携带 `script` 与 `saved`/`path` 时被二次校验拒绝。
- */
 const CreateWorkflowModelInputSchema = z
   .object({
+    orchestrationTaskId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe(
+        "The current user-assigned workflow task ID. Omit script, saved and path if a template is bound to this task.",
+      ),
     name: z
       .string()
       .min(1)
@@ -98,12 +106,6 @@ const CreateWorkflowModelInputSchema = z
     saved: CreateWorkflowSavedSourceSchema.optional().describe(
       "Run a workflow saved in this project or globally instead of an inline script. Provide exactly one of `script`, `saved` and `path`.",
     ),
-    /**
-     * 第三条来源：
-     * 盘上的一个脚本文件。它是内联提交的**回程**——工具写下草稿、结果点名那个文件，模型下一次
-     * 只改一行再把同一个路径交回来。带 `/* lcode-workflow` 块的文件按保存定义解析（块剥掉、
-     * 正文当脚本、`args` 按块里的声明校验）。
-     */
     path: z
       .string()
       .min(1)
@@ -134,12 +136,6 @@ const CreateWorkflowModelInputSchema = z
       .describe(
         'Upper bound on how many subagents work at the same time in this run. Set it ONLY when the user asks to limit parallelism ("at most 3 at a time", "don\'t run so many at once"). Never set it on your own initiative and never in response to provider rate limits or errors — the runtime already adapts to those. A value above what this machine allows is lowered to that maximum. Omit for the default.',
       ),
-    /**
-     * 本 run 子代理跑在哪个模型上。与
-     * `max_concurrency` 同族：模型面收一个宽松的字符串，`resolveInput` 经模型目录端口解析成
-     * 规范形 `providerId/modelId[$reasoningLevel]`——确认窗与 handler 读到的就是将要生效的值，
-     * 解不出来在开窗**之前**就作为业务失败退回。主代理自己恒留在会话模型上；缺席即子代理也是。
-     */
     subagent_model: z
       .string()
       .trim()
@@ -171,6 +167,8 @@ export const CreateWorkflowInputSchema = CreateWorkflowModelInputSchema.extend({
   script_line_offset: z.number().int().nonnegative().optional(),
   /** Host-derived confirmation facts; resolver discards authored values. Not a model parameter. */
   orchestration_advice: WorkflowOrchestrationAdviceBundleSchema.optional(),
+  /** Structured turn selection, including the speed missing from the legacy picker string. */
+  subagent_selection: WorkflowModelSelectionSchema.optional(),
   /** Approval UI overrides; never authored by the model. */
   actor_model_overrides: WorkflowActorModelOverridesSchema.optional(),
 }).strict();

@@ -106,6 +106,9 @@ export type ToolInputValidationResult = { result: true } | ToolHandlerFailure;
  * 的东西住在哪」的唯一入口，再多给就会把一个归一化钩子变成第二个执行入口。
  */
 export interface ToolInputResolutionContext {
+  orchestration?: import("./orchestration.js").OrchestrationController;
+  toolCallId?: string;
+  workflowTemplateDirs?: ToolExecutionContext["workflowTemplateDirs"];
   workingDirectory?: string;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   /**

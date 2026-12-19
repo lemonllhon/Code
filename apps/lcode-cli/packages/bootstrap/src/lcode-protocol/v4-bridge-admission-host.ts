@@ -120,6 +120,9 @@ export function createV4AdmissionHost(
       const attachmentRefs = input.attachments;
       const fallbackReasonCode =
         input.fallbackReasonCode ??
+        (requestedDelivery === "guide" && input.orchestration
+          ? "guide.orchestrationRequiresQueue"
+          : undefined) ??
         (requestedDelivery === "guide" && attachmentRefs.length > 0
           ? "guide.attachmentsUnsupported"
           : undefined);
@@ -142,6 +145,7 @@ export function createV4AdmissionHost(
         ...(input.contextCapsuleRefs ? { contextCapsuleRefs: input.contextCapsuleRefs } : {}),
         ...(input.goalAcceptance ? { goalAcceptance: input.goalAcceptance } : {}),
         ...(modelSelection ? { modelSelection } : {}),
+        ...(input.orchestration ? { orchestration: input.orchestration } : {}),
         ...(promptInstruction ? { promptInstruction } : {}),
         ...(input.mode ? { mode: input.mode } : {}),
         ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
@@ -190,6 +194,9 @@ export function createV4AdmissionHost(
             admittedDelivery: conversationInputIntent.delivery.admitted,
             ...(conversationInputIntent.modelSelection
               ? { modelSelection: conversationInputIntent.modelSelection }
+              : {}),
+            ...(conversationInputIntent.orchestration
+              ? { orchestration: conversationInputIntent.orchestration }
               : {}),
             ...(conversationInputIntent.promptInstruction
               ? { promptInstruction: conversationInputIntent.promptInstruction }

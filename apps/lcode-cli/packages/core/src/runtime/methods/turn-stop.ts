@@ -230,7 +230,13 @@ export async function finishModelStepWithoutToolCalls(
     );
     return "break";
   }
+  if (state.orchestration?.continueAfterText(state.modelResponse)) {
+    state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
+    return "continue";
+  }
   if (await drainInlineGuideForNextRequest(this, state)) {
+    // 前一次分工已经收口。随后消费的普通引导不应继承仅规划禁令或已结束任务的指派。
+    state.orchestration = undefined;
     // 正常 text-only 是可续跑边界：assistant 已持久化，guide 以 user role 进入历史，
     // 保持同一 active turn 继续下一次 provider request，不改投 future queue。
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());

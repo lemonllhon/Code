@@ -50,7 +50,7 @@ export async function admitPrompt(
     const activeTurn = this.activeTurn;
     const capsuleContext = (options?.contextCapsuleRefs ?? options?.intent?.contextCapsuleRefs)
       ?.length;
-    const promptPlan = options?.intent?.promptInstruction;
+    const promptPlan = options?.intent?.promptInstruction ?? options?.intent?.orchestration;
     const canSteer =
       attachments === undefined &&
       !capsuleContext &&
@@ -96,9 +96,11 @@ export async function admitPrompt(
         (capsuleContext || promptPlan) && options?.intent?.requestedDelivery === "guide"
           ? {
               ...options.intent,
-              fallbackReasonCode: promptPlan
-                ? "guide.promptPlanQueued"
-                : "guide.contextCapsulesUnsupported",
+              fallbackReasonCode: options.intent.orchestration
+                ? "guide.orchestrationRequiresQueue"
+                : promptPlan
+                  ? "guide.promptPlanQueued"
+                  : "guide.contextCapsulesUnsupported",
             }
           : options?.intent,
         delivery,

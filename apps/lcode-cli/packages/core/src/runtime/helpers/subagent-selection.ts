@@ -8,6 +8,8 @@ import type { AgentProfile } from "../../subagent/profile.js";
 import { createCoreError, CoreErrorType, type ModelSelection } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
+import type { AgentRuntimeDeps } from "../types.js";
+import type { Model, SubagentRunOptions, SubagentRunRequest } from "@lcode/contracts";
 
 const SUBAGENT_SELECTION_MESSAGES = {
   "selection-missing": "No model selected / 未选择模型",
@@ -73,14 +75,71 @@ export function resolveSubagentSelection(input: {
   };
 }
 
+/** 编排选择只能补目标模型的缺省选项，不允许继承父模型速度或被目录映射到别的供应商。 */
+export function resolveAssignedSelection(
+  selection: ModelSelection,
+  resolveSelection?: Parameters<typeof resolveSubagentSelection>[0]["resolveSelection"],
+): ModelSelection {
+  const { selection: effective } = resolveSubagentSelection({
+    profileSelection: selection,
+    resolveSelection,
+  });
+  if (
+    effective.providerId !== selection.providerId ||
+    effective.modelId !== selection.modelId ||
+    (selection.options?.reasoningLevel !== undefined &&
+      selection.options.reasoningLevel !== effective.options?.reasoningLevel) ||
+    (selection.options?.speed !== undefined && selection.options.speed !== effective.options?.speed)
+  ) {
+    throw createCoreError(CoreErrorType.ConfigurationError, "Assigned model or options changed", {
+      recoverable: true,
+    });
+  }
+  return effective;
+}
+
 export function resolvePlannedSelection(
   input: Omit<Parameters<typeof resolveSubagentSelection>[0], "profileSelection"> & {
     profile: AgentProfile;
     policy?: ModelPlanPolicy;
     resumed?: ModelSelection;
+    orchestration?: SubagentRunRequest["orchestration"];
   },
 ): { selection: ModelSelection; hasConcreteModel: boolean; fallback?: ModelSelection } {
   const { profile, policy, parentSelection } = input;
+  const assignment = input.orchestration;
+  if (assignment) {
+    if (input.overrideSelection || (assignment.role && assignment.role !== profile.name)) {
+      throw createCoreError(
+        CoreErrorType.ConfigurationError,
+        "Assigned role or model conflicts with execution policy",
+        { recoverable: true },
+      );
+    }
+    if (input.resumed) {
+      return {
+        selection: resolveAssignedSelection(input.resumed, input.resolveSelection),
+        hasConcreteModel: true,
+      };
+    }
+    if (assignment.selection) {
+      const fallback =
+        assignment.fallback &&
+        resolveAssignedSelection(assignment.fallback, input.resolveSelection);
+      const result = input.resolveSelection?.(cloneModelSelection(assignment.selection));
+      if (fallback && result && (!result.effectiveSelection || result.selectionIssue)) {
+        return { selection: fallback, hasConcreteModel: true };
+      }
+      return {
+        selection: resolveAssignedSelection(
+          assignment.selection,
+          result ? () => result : undefined,
+        ),
+        hasConcreteModel: true,
+        ...(fallback ? { fallback } : {}),
+      };
+    }
+  }
   if (input.overrideSelection || input.resumed || !policy)
     return resolveSubagentSelection({
       ...input,
@@ -119,4 +178,37 @@ export function resolvePlannedSelection(
     resolveSelection: result ? () => result : undefined,
   });
   return { ...selection, fallback };
+}
+
+export function createInheritedSubagentModelFactory(
+  inheritedSelection: ModelSelection,
+  inheritedModel: Model,
+  fallbackFactory: AgentRuntimeDeps["modelFactory"],
+): NonNullable<AgentRuntimeDeps["modelFactory"]> {
+  return (target) => {
+    if (
+      target.selection.providerId === inheritedSelection.providerId &&
+      target.selection.modelId === inheritedSelection.modelId &&
+      target.selection.options?.reasoningLevel === inheritedSelection.options?.reasoningLevel &&
+      target.selection.options?.speed === inheritedSelection.options?.speed
+    ) {
+      // Selection 保持显式意图的稀疏形态；不能拿它和 Active Model 的完整 effective
+      // options 比较，否则默认值必然导致复用失败并让 child 重新解释可变 Registry。
+      return inheritedModel;
+    }
+    return fallbackFactory(target);
+  };
+}
+
+export function createSubagentOverrideModelFactory(
+  override: NonNullable<SubagentRunOptions["modelOverride"]>,
+  fallbackFactory: AgentRuntimeDeps["modelFactory"],
+): AgentRuntimeDeps["modelFactory"] {
+  return (target) => {
+    return fallbackFactory({
+      ...target,
+      selection: override.selection,
+      requestDependencies: override.requestDependencies,
+    });
+  };
 }

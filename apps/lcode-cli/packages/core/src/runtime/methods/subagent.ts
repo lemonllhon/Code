@@ -9,7 +9,7 @@ import {
   MEMORY_SEARCH_TOOL_NAME,
   RESPOND_TO_COORDINATOR_TOOL_NAME,
 } from "@lcode/contracts";
-import type { SubagentRunOptions, WorkspaceId } from "@lcode/contracts";
+import type { WorkspaceId } from "@lcode/contracts";
 import {
   SessionEventType,
   defaultScheduler,
@@ -21,17 +21,21 @@ import {
   createCoreError,
   CoreErrorType,
 } from "../deps.js";
-import type {
-  ExploreSubagentRuntimeRequest,
-  Model,
-  ModelSelection,
-  SubagentPort,
-} from "../deps.js";
+import type { ExploreSubagentRuntimeRequest, SubagentPort } from "../deps.js";
 import type { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
-import { sameExecutionModelSelection } from "./model-failover-policy.js";
-import { resolvePlannedSelection } from "../helpers/subagent-selection.js";
+import {
+  sameExecutionModelSelection,
+  modelSelectionFromModel as modelSelectionFromActiveModel,
+} from "./model-failover-compatibility.js";
+export { modelSelectionFromActiveModel };
+import {
+  resolvePlannedSelection,
+  createInheritedSubagentModelFactory,
+  createSubagentOverrideModelFactory,
+} from "../helpers/subagent-selection.js";
+import { assignedChildControl } from "./subagent-control.js";
 import type { AgentRuntimeConfig, AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import {
@@ -90,6 +94,10 @@ export function createDefaultSubagentPort(
     outputRootDir: this.config.subagents?.outputRootDir,
     profiles: this.config.subagents?.profiles,
     getProfiles: () => this.config.subagents?.profiles ?? [],
+    getAssignedProfiles: async () => {
+      const roster = await this.config.subagents?.readLiveRoleRoster?.();
+      return roster?.profiles ?? this.config.subagents?.profiles ?? [];
+    },
     builtInModelSelectionOverrides: this.config.subagents?.builtInModelSelectionOverrides,
     getBuiltInModelSelectionOverrides: () => this.config.subagents?.builtInModelSelectionOverrides,
     runtimeTaskRegistry: this.runtimeTaskRegistry,
@@ -136,6 +144,7 @@ export function createDefaultSubagentPort(
         fallback,
       } = resolvePlannedSelection({
         profile: request.profile,
+        orchestration: request.orchestration,
         policy: this.config.subagents?.modelPlanPolicy,
         resumed: request.resumeFromStore
           ? this.runtimeTaskRegistry.get(request.agentId)?.modelSelection
@@ -311,6 +320,14 @@ export function createDefaultSubagentPort(
         );
       }
       const childModel = baseChildModelFactory({ selection: childSelection });
+      const assignedControl = request.orchestration
+        ? assignedChildControl(
+            this,
+            request.agentId,
+            childModel,
+            deps.resolveEffectiveModelSelection,
+          )
+        : undefined;
       this.runtimeTaskRegistry.update(request.agentId, (task) => ({
         ...task,
         modelSelection: modelSelectionFromActiveModel(childModel),
@@ -381,7 +398,9 @@ export function createDefaultSubagentPort(
               // finally 清理，快照不会成为可恢复的 session 配置。
               modelSelection: cloneModelSelection(childSelection),
               subagentPlanFallback: forkSnapshot ? undefined : fallback,
-              onSubagentModelActivated: async (selection) => {
+              subagentRequestRetries: request.orchestration?.retries,
+              onUnsafeSubagentHandoff: assignedControl?.unsafe,
+              onSubagentModelActivated: async (selection, properties) => {
                 // 手动切换与备用接管均以提交后的实际模型更新父会话，恢复时沿用该子任务快照。
                 const task = this.runtimeTaskRegistry.get(request.agentId);
                 if (
@@ -392,6 +411,7 @@ export function createDefaultSubagentPort(
                 this.runtimeTaskRegistry.update(request.agentId, (current) => ({
                   ...current,
                   modelSelection: cloneModelSelection(selection),
+                  ...(request.orchestration ? { orchestrationModelProperties: properties } : {}),
                 }));
                 const trace = { ...request.traceContext, sessionId: this.sessionId };
                 const event = this.createEvent(
@@ -520,7 +540,7 @@ export function createDefaultSubagentPort(
                     : this.toolOperationAdmission,
               modelFactory: childModelFactory,
               failoverModelFactory: this.failoverModelFactory,
-              ...(parentForegroundExecutionId
+              ...(parentForegroundExecutionId && !request.orchestration
                 ? {
                     executionFailoverPolicyPort: this.executionFailoverPolicyPort,
                     executionFailoverScope: {
@@ -577,6 +597,7 @@ export function createDefaultSubagentPort(
               appVersion: this.appVersion,
               eventSink: {
                 onSessionEvent: async (event) => {
+                  assignedControl?.observe(event);
                   request.reportActivity?.();
                   // child runtime 的事件已经按 childSessionId 落库，但旧链路只把
                   // 少量工具事件镜像给 parent sink，导致 UI 订阅 child topic 后只能拿到打开时
@@ -634,6 +655,7 @@ export function createDefaultSubagentPort(
             traceContext: request.traceContext,
           });
         }
+        assignedControl?.attach(childRuntime);
         await notifySessionReady();
         if (!resumesExistingChild) {
           // 新 child 的最终模型可能来自继承、lite 或 profile 显式覆盖。它既是首轮
@@ -688,6 +710,7 @@ export function createDefaultSubagentPort(
         executionFailed = true;
         throw error;
       } finally {
+        assignedControl?.detach();
         await settleChildRuntime(
           childRuntime,
           request.traceContext,
@@ -721,56 +744,6 @@ function resolveSubagentEmbeddedSearchEnabled(): boolean {
   });
 
   return embeddedSearchDecision.useEmbeddedSearchBranch;
-}
-
-function createInheritedSubagentModelFactory(
-  inheritedSelection: ModelSelection,
-  inheritedModel: Model,
-  fallbackFactory: AgentRuntimeDeps["modelFactory"],
-): NonNullable<AgentRuntimeDeps["modelFactory"]> {
-  return (target) => {
-    if (
-      target.selection.providerId === inheritedSelection.providerId &&
-      target.selection.modelId === inheritedSelection.modelId &&
-      target.selection.options?.reasoningLevel === inheritedSelection.options?.reasoningLevel &&
-      target.selection.options?.speed === inheritedSelection.options?.speed
-    ) {
-      // Selection 保持显式意图的稀疏形态；不能拿它和 Active Model 的完整 effective
-      // options 比较，否则默认值必然导致复用失败并让 child 重新解释可变 Registry。
-      return inheritedModel;
-    }
-    return fallbackFactory(target);
-  };
-}
-
-export function modelSelectionFromActiveModel(model: Model): ModelSelection {
-  const reasoningLevel = model.options.reasoningLevel;
-  const speed = model.options.speed;
-  return {
-    providerId: model.providerId,
-    modelId: model.modelId,
-    ...(reasoningLevel || speed
-      ? {
-          options: {
-            ...(reasoningLevel ? { reasoningLevel } : {}),
-            ...(speed ? { speed } : {}),
-          },
-        }
-      : {}),
-  };
-}
-
-function createSubagentOverrideModelFactory(
-  override: NonNullable<SubagentRunOptions["modelOverride"]>,
-  fallbackFactory: AgentRuntimeDeps["modelFactory"],
-): AgentRuntimeDeps["modelFactory"] {
-  return (target) => {
-    return fallbackFactory({
-      ...target,
-      selection: override.selection,
-      requestDependencies: override.requestDependencies,
-    });
-  };
 }
 
 function resolveSubagentPermissionMode(

@@ -1,3 +1,5 @@
+import { orchestrationProposal } from "@lcode/shared/lcode-protocol-v4";
+import { SubagentSummary, OrchestrationPlanCard } from "./OrchestrationControls.js";
 /* oxlint-disable max-lines -- v4 逐行 row 渲染分发集中收口（每种 row 一个 memo 叶子 + timelineMarker 分隔线），拆分会打散行类型对照。 */
 import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -39,7 +41,6 @@ import type {
   ConversationRowTarget,
   HookInvocationRow,
   ReasoningRow,
-  SubagentRow,
   TimelineMarkerRow,
   ToolCallRow,
   TurnHeaderRow,
@@ -103,7 +104,6 @@ import {
   type ConversationRowRenderContext,
 } from "./conversationRowContext.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
-import { subagentTerminalMessageId } from "../model/agentFailureSummary.js";
 import { CodeCommentAttachmentChip } from "@/features/composer/core/CodeCommentAttachmentChip.js";
 import {
   countComposerPromptContexts,
@@ -1275,6 +1275,7 @@ const UserInputRowView = memo(function UserInputRowView({
           {status}
         </div>
       ) : null}
+      {row.orchestration && <OrchestrationPlanCard plan={row.orchestration} context={context} />}
       {row.promptInstruction && (
         <SubmittedPromptDetails
           submitted={row.promptInstruction}
@@ -1511,6 +1512,13 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
   variant?: "default" | "narration";
 }) {
   const streaming = row.state === "streaming";
+  const proposal = useMemo(
+    () =>
+      context.expectingOrchestrationProposal && row.state === "complete"
+        ? orchestrationProposal(row.text)
+        : undefined,
+    [row.state, row.text, context.expectingOrchestrationProposal],
+  );
   const isOfficeMode = useIsOfficeMode();
   const codeCommentCardsEnabled = useAssistantCodeCommentFeatureEnabled();
   const projectsCodeComments = codeCommentCardsEnabled && codeCommentProjectionEnabled === true;
@@ -1552,8 +1560,11 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           sessionId={context.sessionId ?? undefined}
           readAttachment={context.readAttachment}
         >
-          {visibleText}
+          {proposal
+            ? visibleText.replace(/^```lcode-orchestration\s*\r?\n[\s\S]*?\r?\n```[ \t]*$/m, "")
+            : visibleText}
         </MessageResponse>
+        {proposal && <OrchestrationPlanCard context={context} plan={proposal} proposal />}
       </div>
       {codeCommentCardsEnabled && codeCommentCards && codeCommentCards.length > 0 ? (
         <div className="mt-3">
@@ -2012,19 +2023,6 @@ const ToolCallRowView = memo(function ToolCallRowView({
   );
 });
 
-const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRow }) {
-  const { intl } = useLCodeIntl();
-  const terminalId = subagentTerminalMessageId(row);
-  return (
-    <RowShell rowId={row.rowId}>
-      <div className="text-ui-sm text-chat-meta">
-        {row.subagentType} · {terminalId ? intl.formatMessage({ id: terminalId }) : row.status}
-        {!terminalId && row.summaryText ? ` — ${row.summaryText}` : ""}
-      </div>
-    </RowShell>
-  );
-});
-
 /**
  * v4 row 渲染分发。memo：虚拟列表逐行渲染，父投影变化时只有 props 真正变化的行才重渲染
  * （前提是 onFork/onRetry/onEdit 为稳定引用 + context 引用稳定，见 SessionPane 的
@@ -2099,7 +2097,11 @@ function ConversationRowViewImpl({
       }
       return <ToolCallRowView row={row} context={context} />;
     case "subagent":
-      return <SubagentRowView row={row} />;
+      return (
+        <RowShell rowId={row.rowId}>
+          <SubagentSummary row={row} context={context} />
+        </RowShell>
+      );
     case "artifact":
       return <ArtifactRowView row={row} />;
     default:
