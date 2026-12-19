@@ -150,6 +150,17 @@ test("buildConversationContextReadoutModel deduplicates project rules and tracks
             { path: "E:\\repo\\demo\\packages\\ui\\AGENTS.md", revision: "r3", truncated: false },
           ],
         },
+        {
+          directory: "E:\\repo\\demo\\cfworker-remote",
+          memberRoot: "E:\\repo\\demo",
+          status: "facts",
+          facts: {
+            root: "E:\\repo\\demo\\cfworker-remote",
+            packageManager: "pnpm",
+            scripts: ["dev", "build"],
+            files: ["package.json", "wrangler.toml"],
+          },
+        },
       ],
       memoryRecall: [{ filename: "recent_fix.md", title: "最新压缩回归修复", type: "feedback" }],
     }),
@@ -164,16 +175,49 @@ test("buildConversationContextReadoutModel deduplicates project rules and tracks
   assert.deepEqual(
     model.projectRules.items.map((item) => ({
       path: item.displayPath,
+      rawPath: item.rawPath,
+      revision: item.revision,
+      status: item.status,
       truncated: item.truncated,
+      packageManager: item.facts?.packageManager,
     })),
     [
-      { path: "AGENTS.md", truncated: false },
-      { path: "DESIGN.md", truncated: true },
-      { path: "packages/ui/AGENTS.md", truncated: false },
+      {
+        path: "AGENTS.md",
+        rawPath: "E:\\repo\\demo\\AGENTS.md",
+        revision: "r1",
+        status: "loaded",
+        truncated: false,
+        packageManager: undefined,
+      },
+      {
+        path: "DESIGN.md",
+        rawPath: "E:\\repo\\demo\\DESIGN.md",
+        revision: "r2",
+        status: "loaded",
+        truncated: true,
+        packageManager: undefined,
+      },
+      {
+        path: "packages/ui/AGENTS.md",
+        rawPath: "E:\\repo\\demo\\packages\\ui\\AGENTS.md",
+        revision: "r3",
+        status: "loaded",
+        truncated: false,
+        packageManager: undefined,
+      },
+      {
+        path: "cfworker-remote",
+        rawPath: undefined,
+        revision: undefined,
+        status: "facts",
+        truncated: false,
+        packageManager: "pnpm",
+      },
     ],
   );
   assert.deepEqual(model.projectRules.summaryNames, ["AGENTS.md", "DESIGN.md"]);
-  assert.equal(model.projectRules.overflowCount, 1);
+  assert.equal(model.projectRules.overflowCount, 2);
 
   assert.equal(model.memoryRecall.totalCount, 3);
   assert.equal(model.memoryRecall.activeCount, 2);

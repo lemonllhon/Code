@@ -105,6 +105,21 @@ sequenceDiagram
   - **角色圆点专用实色阶**：新增 `SUBAGENT_DOT_COLOR_CLASS`（浅色稳重 `600` 墨水色阶、深色实色 `400` 色阶），替代此前将带 `/32` 半透明与淡荧光 `300` 的胶囊底色类 `SUBAGENT_COLOR_CLASS` 误用于 `6px` 角色圆点；
   - **表面分层与静态徽标/按钮解耦**：角色卡片使用轻量自适应表面（`bg-surface/40 dark:bg-surface/85 border-border/80`），规则与记忆展开区采用内凹托盘（`bg-popover-header/60 dark:bg-card/75 border-border/80`）；只读状态徽标（`已加载`、`项目概况`、`项目`、`+1`）不再误用 `bg-hover`，改为无边框轻雾语义底色（`bg-foreground/6 text-foreground-subtle`）；可点击按钮（「屏蔽 / 恢复」、「自动分工」关闭态）使用清晰按钮边框（`border-border-hover/85 bg-popover font-medium shadow-2xs`）与悬停反馈。
 
+### 3.5 项目规则与记忆召回悬停 / 触屏内容预览
+
+- **唯一状态所有者与按需只读加载（零流式快照膨胀）**：
+  - V4 会话快照继续严格保持有界元数据，不下发规则或记忆全文；
+  - `ProjectRuleReadoutItem` 在纯模型层保留快照已有字段 `rawPath`、`revision` 与 `facts`（`InstructionProjectFacts`）；
+  - **规则文件预览（`status === "loaded"`）**：按需调用当前工作区 `IFileService.readTextFile({ path: rawPath, offset: 0, length: 16_384 })`（覆盖本地桌面、远端 SSH/WSL/Docker 与手机 Web 远控），并在前端会话级有界 LRU/Map 缓存（上限 32 项、切会话或工作区自动失效、并发去重并丢弃过期响应）；
+  - **项目概况预览（`status === "facts"`）**：直接消费快照内的 `facts`（`root`、`packageManager`、`scripts`、`files`），零磁盘 I/O 秒开结构化清单；
+  - **记忆召回预览**：秒开快照内的完整未截断 `title`、`type`、`filename`、`description` 与屏蔽状态；对于**本地工作区**，通过 `IMemoryService.readWorkspaceMemoryFile({ workspacePath, workspaceIdentity, fileName })`（后端复用 `resolveProjectMemoryRoot` + `requireMemoryFile` 严格目录链与防穿越校验，优先查当前存储位置并在 `ENOENT` 时回查另一本地存储位置，严格拒绝远端 identity 与非本地路径）按需读取并剥离 YAML frontmatter 后展示 Markdown 正文；对于**远端工作区或服务不可用场景**，严禁误读本机磁盘，平滑降级展示快照完整标题、文件名与 `description` 摘要并附只读降级提示。
+- **悬停位置、样式与触屏隔离**：
+  - **桌面端跟行左浮（精简正文卡）**：复用 Radix `HoverCard` + Portal（不被面板滚动容器裁切），固定 `side="left"`、`align="start"`、`sideOffset={10}`、`collisionPadding={12}`，悬停延迟 `200ms` / 离开缓冲 `140ms`，鼠标移入浮层卡内保持打开并支持独立滚动阅读；
+  - **两层悬停粒度**：
+    1. **展开态子条目悬停**：移入任意项目规则行或记忆召回文字触发区（严格排除右侧「屏蔽 / 恢复」按钮），左侧弹出该条规则正文 / 项目概况清单 / 记忆正文；
+    2. **收起态主行悬停**：当「项目规则」或「记忆召回」处于收起态且存在有效条目时，移入主行弹出轻量总览卡（列出所有生效规则或所有命中记忆的完整标题与摘要）；展开后不再对主行弹总览卡，避免干扰子条目悬停。
+  - **移动端 / 触屏兼容（`320px–390px`）**：桌面悬停不依赖触屏事件，触屏或点击条目文字触发区通过 Radix `Dialog` 打开自适应预览弹窗（支持 `Escape` 与点击遮罩关闭），点击右侧「屏蔽 / 恢复」按钮保持事件隔离不触发弹窗。
+
 ---
 
 ## 4. 验收场景
@@ -115,3 +130,7 @@ sequenceDiagram
 - **R04（UI 派生模型与三项完整交互）**：`buildConversationContextReadoutModel` 严格按当前模型隔离提示词（切至未绑定模型即时变为未绑定）、去重归并规则文件、交叉计算有效/已屏蔽记忆条数；`ConversationContextReadoutSection` 在中英文下正确渲染三项、支持展开规则/记忆与触发屏蔽/恢复及设置跳转回调。
 - **R05（门禁与无回归）**：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、V4 协议与状态面板存量测试全绿。
 - **R06（宽屏自适应高度与滚动顶栏零重叠）**：独立 Chromium 浏览器在 `1440px` 宽 `@container/conversation`（含高窗格与矮分屏窗格）下验证展开卡片能突破旧 `512px`（`32rem`）上限伸展利用下方空间且不超过窗格净高、内容不足时紧凑贴合不强行拉满，以及在卡片内滚动后 `data-status-panel-chrome="true"` 与滚动内容及首位 `自动分工` 开关零边界重叠；在 `390px` 窄屏下仍受 `min(64dvh, 32rem)` 约束且按钮可点击。
+- **R07（项目规则与记忆召回悬停 / 触屏内容预览）**：
+  - 本地 `IMemoryService.readWorkspaceMemoryFile` 单元测试验证按 `(workspacePath, workspaceIdentity)` 精确命中当前 `storageLocation` 及 `ENOENT` 时回查另一存储位置、支持 worktree 身份隔离，并拒绝远端 identity、非本地路径及 `..` / 符号链接穿越；
+  - UI 单测验证 `buildConversationContextReadoutModel` 保留 `rawPath`、`revision`、`facts`，中英文 i18n 键集完全对齐，缓存命中去重与远端工作区零本地 I/O 降级；
+  - 独立 Chromium E2E 验证 `1440px` 下收起态主行悬停弹总览卡、展开后悬停规则文件/项目概况/记忆条目在面板左侧弹出（`card.right <= panel.left`）且鼠标移入卡片可保持打开并滚动、点击「屏蔽」不误触预览；`390px` 下点击条目文字弹出预览弹窗并可通过关闭按钮或 `Escape` 关闭、点击「屏蔽」直接切换不弹预览。

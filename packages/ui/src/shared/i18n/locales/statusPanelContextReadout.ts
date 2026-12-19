@@ -30,6 +30,32 @@ export const statusPanelContextReadoutZhCN: Record<string, string> = {
   "chat.statusPanel.context.memoryType.feedback": "反馈",
   "chat.statusPanel.context.memoryType.project": "项目",
   "chat.statusPanel.context.memoryType.reference": "参考",
+  "chat.statusPanel.context.preview.loading": "正在读取内容…",
+  "chat.statusPanel.context.preview.empty": "文件内容为空。",
+  "chat.statusPanel.context.preview.unavailable": "当前环境下无法直接读取该文件正文。",
+  "chat.statusPanel.context.preview.loadFailed": "读取失败：{message}",
+  "chat.statusPanel.context.preview.truncatedNotice": "文件较长，已截断预览主体内容。",
+  "chat.statusPanel.context.preview.factsIntro": "该目录未提供规则文件，已向模型注入以下项目概况：",
+  "chat.statusPanel.context.preview.factsRoot": "目录路径",
+  "chat.statusPanel.context.preview.factsPackageManager": "包管理器",
+  "chat.statusPanel.context.preview.factsScripts": "已识别脚本",
+  "chat.statusPanel.context.preview.factsFiles": "关键入口文件",
+  "chat.statusPanel.context.preview.memoryActiveBadge": "本轮已注入",
+  "chat.statusPanel.context.preview.memoryMutedBadge": "已屏蔽 · 下轮不注入",
+  "chat.statusPanel.context.preview.memoryRemoteFallback":
+    "远端工作区当前展示快照完整标题与摘要，可在对应宿主机记忆库查看正文。",
+  "chat.statusPanel.context.preview.memoryUnavailableFallback": "当前展示快照完整标题与摘要。",
+  "chat.statusPanel.context.preview.overviewBadge": "收起速览",
+  "chat.statusPanel.context.preview.rulesOverviewTitle": "本会话生效的项目规则（{count}）",
+  "chat.statusPanel.context.preview.rulesOverviewHint": "点击展开后悬停单条可查看完整规则内容",
+  "chat.statusPanel.context.preview.rulesOverviewFactsSummary":
+    "自动探测项目概况 · {scripts} 个脚本 · {files} 个关键文件",
+  "chat.statusPanel.context.preview.memoryOverviewTitle":
+    "本会话命中的记忆召回（{active}/{total} 生效）",
+  "chat.statusPanel.context.preview.memoryOverviewHint": "点击展开可查看记忆正文或按条屏蔽",
+  "chat.statusPanel.context.preview.memoryOverviewMuted": "已屏蔽",
+  "chat.statusPanel.context.preview.openRuleDetail": "查看项目规则：{path}",
+  "chat.statusPanel.context.preview.openMemoryDetail": "查看记忆详情：{title}",
 };
 
 export const statusPanelContextReadoutEnUS: Record<string, string> = {
@@ -65,4 +91,35 @@ export const statusPanelContextReadoutEnUS: Record<string, string> = {
   "chat.statusPanel.context.memoryType.feedback": "Feedback",
   "chat.statusPanel.context.memoryType.project": "Project",
   "chat.statusPanel.context.memoryType.reference": "Ref",
+  "chat.statusPanel.context.preview.loading": "Loading preview…",
+  "chat.statusPanel.context.preview.empty": "File is empty.",
+  "chat.statusPanel.context.preview.unavailable": "File body is unavailable in this environment.",
+  "chat.statusPanel.context.preview.loadFailed": "Failed to load preview: {message}",
+  "chat.statusPanel.context.preview.truncatedNotice":
+    "This file is long; showing a truncated preview.",
+  "chat.statusPanel.context.preview.factsIntro":
+    "No rule file was found for this directory; these project facts were injected:",
+  "chat.statusPanel.context.preview.factsRoot": "Directory",
+  "chat.statusPanel.context.preview.factsPackageManager": "Package manager",
+  "chat.statusPanel.context.preview.factsScripts": "Detected scripts",
+  "chat.statusPanel.context.preview.factsFiles": "Key files",
+  "chat.statusPanel.context.preview.memoryActiveBadge": "Injected",
+  "chat.statusPanel.context.preview.memoryMutedBadge": "Muted · next turn",
+  "chat.statusPanel.context.preview.memoryRemoteFallback":
+    "Remote workspaces show the full snapshot title and summary; open the remote host memory store for the full body.",
+  "chat.statusPanel.context.preview.memoryUnavailableFallback":
+    "Showing the full snapshot title and summary.",
+  "chat.statusPanel.context.preview.overviewBadge": "Overview",
+  "chat.statusPanel.context.preview.rulesOverviewTitle": "Active Project Rules ({count})",
+  "chat.statusPanel.context.preview.rulesOverviewHint":
+    "Expand and hover an item to inspect its full rules",
+  "chat.statusPanel.context.preview.rulesOverviewFactsSummary":
+    "Auto-detected project facts · {scripts} scripts · {files} key files",
+  "chat.statusPanel.context.preview.memoryOverviewTitle":
+    "Recalled Memories ({active}/{total} active)",
+  "chat.statusPanel.context.preview.memoryOverviewHint":
+    "Expand to inspect memory content or mute per item",
+  "chat.statusPanel.context.preview.memoryOverviewMuted": "Muted",
+  "chat.statusPanel.context.preview.openRuleDetail": "Inspect project rule: {path}",
+  "chat.statusPanel.context.preview.openMemoryDetail": "Inspect memory: {title}",
 };

@@ -1106,24 +1106,42 @@ function StatusPanelStageFixture() {
     {
       filename: "panel-layout.md",
       title: "状态面板宽屏自适应高度与窄屏浮层断点规则",
+      description: "宽屏态放开面板高度并保持底部留白，窄屏保持 64dvh 浮层上限。",
       type: "project" as const,
     },
     {
       filename: "git-workflow.md",
       title: "提交审核与分支切换默认沿用当前工作树身份",
+      description: "在工作树内执行 Git 变更与分支操作时必须透传 executionWorkspaceIdentity。",
       type: "project" as const,
     },
     {
       filename: "context-readout.md",
       title: "模型提示词按项目与模型隔离，规则与记忆独立展开",
+      description: "悬停或点击规则与记忆条目时按需懒加载正文，避免污染流式快照。",
       type: "project" as const,
     },
     {
       filename: "model-display.md",
       title: "子智能体卡片优先展示供应商与模型可读名称",
+      description: "优先使用人类可读模型标签，无标签时回退模型 ID。",
       type: "project" as const,
     },
   ].map((item) => ({ ...item, muted: mutedFiles.includes(item.filename) }));
+
+  const rulePreviewBody = [
+    "# 核心原则",
+    "- 新增或修改行为前，先更新对应 spec 并明确唯一状态所有者与验收场景。",
+    "- 提交前必须真实执行 pnpm typecheck、pnpm lint 与 pnpm architecture:check --changed。",
+    "",
+    "# UI 与平台边界",
+    "- 遵守 DESIGN.md，兼顾桌面端与 320px-390px 手机 Web 布局与触屏隔离。",
+    "- 组件通过 hooks 与 IPlatformService 访问平台能力，不直接调用 window.lcode。",
+    ...Array.from(
+      { length: 18 },
+      (_, index) => `- 扩展规则条目 ${index + 1}：保持悬停卡片独立可滚动且不遮挡右侧状态面板。`,
+    ),
+  ].join("\n");
 
   const contextReadout: ConversationContextReadoutController = {
     visible: true,
@@ -1145,6 +1163,8 @@ function StatusPanelStageFixture() {
             compactLabel: "AGENTS.md",
             status: "loaded",
             truncated: false,
+            rawPath: "/repo/AGENTS.md",
+            revision: "rev-1",
           },
           {
             key: "ui-facts",
@@ -1152,6 +1172,12 @@ function StatusPanelStageFixture() {
             compactLabel: "packages/ui",
             status: "facts",
             truncated: false,
+            facts: {
+              root: "packages/ui",
+              packageManager: "pnpm",
+              scripts: ["typecheck", "lint", "test"],
+              files: ["package.json", "src/index.ts"],
+            },
           },
         ],
         summaryNames: ["AGENTS.md"],
@@ -1176,6 +1202,22 @@ function StatusPanelStageFixture() {
           : current.filter((item) => item !== filename),
       );
     },
+    loadRulePreview: async (rule) =>
+      rule.status === "facts" && rule.facts
+        ? { kind: "facts", facts: rule.facts }
+        : { kind: "text", content: rulePreviewBody, truncated: false, empty: false },
+    loadMemoryPreview: async (item) => ({
+      kind: "body",
+      body: [
+        `## ${item.title}`,
+        "- 命中正文详情：用于验证状态面板左侧悬停浮层与移动端点击弹窗展示。",
+        "- 支持鼠标移入卡片后直接滚动阅读，且不影响右侧屏蔽按钮交互。",
+        ...Array.from({ length: 14 }, (_, index) => `- 正文明细行 ${index + 1}：${item.filename}`),
+      ].join("\n"),
+      ...(item.description ? { description: item.description } : {}),
+      truncated: false,
+      empty: false,
+    }),
   };
 
   (

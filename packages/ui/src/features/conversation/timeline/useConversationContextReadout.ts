@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type {
-  AgentSummary,
-  GitRepositorySummary,
-  LCodeSessionRunningSubagent,
-  PromptLibrary,
+import {
+  isRemoteWorkspaceIdentity,
+  type AgentSummary,
+  type GitRepositorySummary,
+  type LCodeSessionRunningSubagent,
+  type PromptLibrary,
 } from "@lcode/shared";
 import type {
   CommandAck,
@@ -23,12 +24,20 @@ import {
   useOpenPromptSettings,
 } from "@/features/settings/prompts-memory/hooks/useOpenPromptSettings.js";
 import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
+import { useOptionalServices } from "@/shared/hooks/useServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import {
   buildConversationContextReadoutModel,
   type ConversationContextReadoutModel,
+  type MemoryRecallReadoutItem,
+  type ProjectRuleReadoutItem,
 } from "./conversationContextReadoutModel.js";
+import {
+  useConversationContextPreview,
+  type ContextMemoryPreviewResult,
+  type ContextRulePreviewResult,
+} from "./useConversationContextPreview.js";
 
 const EMPTY_PENDING_SET: ReadonlySet<string> = new Set();
 
@@ -41,6 +50,8 @@ export interface ConversationContextReadoutController {
   onOpenProjectRulesSettings?: () => void;
   onOpenMemorySettings?: () => void;
   onToggleMuteMemory?: (filename: string, nextMuted: boolean) => Promise<void>;
+  loadRulePreview?: (rule: ProjectRuleReadoutItem) => Promise<ContextRulePreviewResult>;
+  loadMemoryPreview?: (item: MemoryRecallReadoutItem) => Promise<ContextMemoryPreviewResult>;
 }
 
 export function useConversationContextReadout(params: {
@@ -50,6 +61,8 @@ export function useConversationContextReadout(params: {
   promptLibrary: PromptLibrary | null | undefined;
   promptProjectKey: string;
   workspacePath: string;
+  workspaceIdentity?: string;
+  isRemoteWorkspace?: boolean;
   readOnly: boolean;
   selectionSideChat: boolean;
   dispatchCommand: (
@@ -65,14 +78,29 @@ export function useConversationContextReadout(params: {
     promptLibrary,
     promptProjectKey,
     workspacePath,
+    workspaceIdentity,
+    isRemoteWorkspace = false,
     readOnly,
     selectionSideChat,
     dispatchCommand,
   } = params;
   const isOfficeMode = useIsOfficeMode();
+  const services = useOptionalServices();
   const { intl } = useLCodeIntl();
   const tabStoreApi = useOptionalTabStoreApi();
   const openPromptSettings = useOpenPromptSettings();
+  const resolvedRemoteWorkspace = Boolean(
+    isRemoteWorkspace ||
+    (workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim())),
+  );
+  const { loadRulePreview, loadMemoryPreview } = useConversationContextPreview({
+    sessionId,
+    workspacePath,
+    workspaceIdentity,
+    isRemoteWorkspace: resolvedRemoteWorkspace,
+    fileService: services?.fileService,
+    memoryService: services?.memoryService,
+  });
   const [pendingMuteFilenames, setPendingMuteFilenames] =
     useState<ReadonlySet<string>>(EMPTY_PENDING_SET);
 
@@ -194,6 +222,8 @@ export function useConversationContextReadout(params: {
       ...(sessionId && !readOnly && !selectionSideChat
         ? { onToggleMuteMemory: handleToggleMuteMemory }
         : {}),
+      loadRulePreview,
+      loadMemoryPreview,
     }),
     [
       canNavigateSettings,
@@ -201,6 +231,8 @@ export function useConversationContextReadout(params: {
       handleOpenModelPromptSettings,
       handleOpenProjectRulesSettings,
       handleToggleMuteMemory,
+      loadMemoryPreview,
+      loadRulePreview,
       model,
       pendingMuteFilenames,
       promptProjectKey,
@@ -220,6 +252,8 @@ export function useConversationStatusPanelState(params: {
   promptProjectKey: string;
   workspacePath: string;
   executionWorkspacePath: string;
+  executionWorkspaceIdentity?: string;
+  isRemoteWorkspace?: boolean;
   readOnly: boolean;
   selectionSideChat: boolean;
   dispatchCommand: (
@@ -248,6 +282,8 @@ export function useConversationStatusPanelState(params: {
     promptLibrary: params.promptLibrary,
     promptProjectKey: params.promptProjectKey,
     workspacePath: params.executionWorkspacePath,
+    workspaceIdentity: params.executionWorkspaceIdentity,
+    isRemoteWorkspace: params.isRemoteWorkspace,
     readOnly: params.readOnly,
     selectionSideChat: params.selectionSideChat,
     dispatchCommand: params.dispatchCommand,

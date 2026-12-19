@@ -342,6 +342,7 @@ nul
 !/packages/web/test/git-session-refresh.test.mjs
 !/packages/web/test/conversation-status-panel-empty.test.mjs
 !/packages/web/test/conversation-status-panel-height.test.mjs
+!/packages/web/test/conversation-status-panel-context-preview.test.mjs
 !/packages/web/test/fixtures/git-session-refresh.html
 !/packages/web/test/fixtures/git-session-refresh.tsx
 !/packages/web/test/fixtures/git-session-refresh-runtime.ts

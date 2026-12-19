@@ -1,5 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { isRemoteWorkspaceIdentity } from "@lcode/shared";
 import { resolveProjectMemoryRoot, withFileLock } from "@lcode/shared/node";
 import type { ISettingService } from "#src/domains/settings/app-settings/setting.js";
 import type { IMemoryService, ProjectMemoryWorkspaceSummary } from "./memory.js";
@@ -37,6 +38,14 @@ interface MemoryScope {
 
 function cliStorageRoot(): string {
   return join(getLCodeDataRootDir(), "cli");
+}
+
+function isLocalWorkspacePath(path: string): boolean {
+  return (
+    isAbsolute(path) &&
+    !/^[\\/]{2}/u.test(path) &&
+    (process.platform !== "win32" || /^[A-Za-z]:[\\/]/u.test(path))
+  );
 }
 
 export function createMemoryService(options: MemoryServiceOptions = {}): IMemoryService {
@@ -156,6 +165,48 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
           await requireMemoryFile(scope.memoryRoot, params.fileName);
         },
       });
+    },
+    async readWorkspaceMemoryFile(params) {
+      const workspacePath = params.workspacePath.trim();
+      const workspaceIdentity = params.workspaceIdentity?.trim() || undefined;
+      if (!workspacePath || !isLocalWorkspacePath(workspacePath)) {
+        throw new Error("Project Memory workspace path must be a local absolute path");
+      }
+      if (workspaceIdentity && isRemoteWorkspaceIdentity(workspaceIdentity)) {
+        throw new Error("Remote Project Memory workspace cannot be read from local MemoryService");
+      }
+      const settings = options.settingService ? await options.settingService.get() : undefined;
+      const preferred: "profile" | "workspace" =
+        settings?.memoryStorageLocation === "workspace" ? "workspace" : "profile";
+      const candidates: ReadonlyArray<"profile" | "workspace"> =
+        preferred === "workspace" ? ["workspace", "profile"] : ["profile", "workspace"];
+      const resolvedPath = resolve(workspacePath);
+      let notFoundError: unknown = null;
+      for (const storageLocation of candidates) {
+        const memoryRoot = resolveProjectMemoryRoot({
+          cliStorageRoot: cliStorageRoot(),
+          workspacePath: resolvedPath,
+          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          storageLocation,
+        });
+        try {
+          const filePath = await requireMemoryFile(memoryRoot, params.fileName);
+          return await readProjectMemoryFileFromStableHandle({
+            fileName: params.fileName,
+            filePath,
+            validatePath: async () => {
+              await requireMemoryFile(memoryRoot, params.fileName);
+            },
+          });
+        } catch (error) {
+          if (isMemoryNotFound(error)) {
+            notFoundError ??= error;
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw notFoundError ?? new Error("Project Memory file not found");
     },
     async getWorkspaceGovernance(params) {
       const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);

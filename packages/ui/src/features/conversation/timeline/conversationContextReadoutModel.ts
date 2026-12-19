@@ -2,6 +2,7 @@ import {
   readProjectPromptPolicy,
   samePromptModel,
   type AppliedDirectoryInstruction,
+  type InstructionProjectFacts,
   type PromptLibrary,
 } from "@lcode/shared";
 import type { ConversationRow, MemoryRecallItem } from "@lcode/shared/lcode-protocol-v4";
@@ -24,6 +25,9 @@ export interface ProjectRuleReadoutItem {
   status: "loaded" | "facts";
   truncated: boolean;
   label?: string;
+  rawPath?: string;
+  revision?: string;
+  facts?: InstructionProjectFacts;
 }
 
 export interface ProjectRulesReadout {
@@ -100,9 +104,16 @@ function collectProjectRules(
     }
     if (existing.status === "facts" && item.status === "loaded") {
       byKey.set(item.key, item);
-    } else if (!existing.truncated && item.truncated) {
-      byKey.set(item.key, { ...existing, truncated: true });
+      return;
     }
+    const merged: ProjectRuleReadoutItem = {
+      ...existing,
+      truncated: existing.truncated || item.truncated,
+      ...(existing.rawPath ? {} : item.rawPath ? { rawPath: item.rawPath } : {}),
+      ...(existing.revision ? {} : item.revision ? { revision: item.revision } : {}),
+      ...(existing.facts ? {} : item.facts ? { facts: item.facts } : {}),
+    };
+    byKey.set(item.key, merged);
   };
 
   for (const row of rows) {
@@ -119,6 +130,8 @@ function collectProjectRules(
               compactLabel: compactRuleLabel(displayPath),
               status: "loaded",
               truncated: source.truncated,
+              rawPath: source.path,
+              revision: source.revision,
               ...(instruction.label ? { label: instruction.label } : {}),
             });
           }
@@ -130,6 +143,8 @@ function collectProjectRules(
             compactLabel: compactRuleLabel(displayPath),
             status: "loaded",
             truncated: false,
+            rawPath: instruction.path,
+            ...(instruction.revision ? { revision: instruction.revision } : {}),
             ...(instruction.label ? { label: instruction.label } : {}),
           });
         }
@@ -144,6 +159,7 @@ function collectProjectRules(
           compactLabel: compactRuleLabel(displayPath),
           status: "facts",
           truncated: false,
+          ...(instruction.facts ? { facts: instruction.facts } : {}),
           ...(instruction.label ? { label: instruction.label } : {}),
         });
       }

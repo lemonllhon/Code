@@ -45,6 +45,13 @@ export interface IMemoryService {
     fileName: string;
   }): Promise<{ content: string; updatedAt: number }>;
 
+  /** 按本地工作区（路径与可选 identity）精确读取一条 Project Memory Markdown 文件。 */
+  readWorkspaceMemoryFile?(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    fileName: string;
+  }): Promise<{ content: string; updatedAt: number }>;
+
   /** 读取当前工作区的记忆治理状态（锁定列表、作用域拒绝账本、上次整理与 7/30 天真实召回统计）。 */
   getWorkspaceGovernance?(params: {
     workspaceId: string;

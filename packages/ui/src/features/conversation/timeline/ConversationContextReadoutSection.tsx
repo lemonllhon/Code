@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpenIcon,
   ChevronDownIcon,
@@ -10,7 +10,50 @@ import {
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
+import {
+  ContextOverviewHoverTrigger,
+  ContextPreviewModal,
+  type ContextPreviewModalTarget,
+} from "./ConversationContextPreviewCard.js";
+import { ContextMemoryItemRow, ContextRuleItemRow } from "./ConversationContextReadoutRows.js";
 import type { ConversationContextReadoutController } from "./useConversationContextReadout.js";
+
+const ROW_HEADER_CLASS =
+  "group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused";
+const TRAY_LIST_CLASS =
+  "lcode-panel-scroll mx-1 mt-1 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/80 bg-popover-header/60 p-1.5 dark:bg-card/75";
+const MANAGE_BTN_CLASS =
+  "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused";
+
+type ModalTargetRef = { kind: "rule"; key: string } | { kind: "memory"; filename: string };
+
+function ContextChevron({ expanded }: { expanded: boolean }) {
+  const Icon = expanded ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <Icon
+      className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
+      aria-hidden="true"
+    />
+  );
+}
+
+function ContextManageButton({
+  testId,
+  label,
+  onClick,
+}: {
+  testId: string;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" data-testid={testId} onClick={onClick} className={MANAGE_BTN_CLASS}>
+      <SlidersHorizontalIcon className="size-3 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+      <ChevronRightIcon className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+    </button>
+  );
+}
 
 export interface ConversationContextReadoutSectionProps {
   controller: ConversationContextReadoutController;
@@ -26,6 +69,8 @@ export function ConversationContextReadoutSection({
   const { intl } = useLCodeIntl();
   const [rulesExpanded, setRulesExpanded] = useState(false);
   const [memoryExpanded, setMemoryExpanded] = useState(false);
+  const [activeHoverId, setActiveHoverId] = useState<string | null>(null);
+  const [modalRef, setModalRef] = useState<ModalTargetRef | null>(null);
   const {
     model,
     readOnly,
@@ -34,7 +79,19 @@ export function ConversationContextReadoutSection({
     onOpenProjectRulesSettings,
     onOpenMemorySettings,
     onToggleMuteMemory,
+    loadRulePreview,
+    loadMemoryPreview,
   } = controller;
+
+  const modalTarget = useMemo<ContextPreviewModalTarget | null>(() => {
+    if (!modalRef) return null;
+    if (modalRef.kind === "rule") {
+      const rule = model.projectRules.items.find((entry) => entry.key === modalRef.key);
+      return rule ? { kind: "rule", rule } : null;
+    }
+    const item = model.memoryRecall.items.find((entry) => entry.filename === modalRef.filename);
+    return item ? { kind: "memory", item } : null;
+  }, [modalRef, model.memoryRecall.items, model.projectRules.items]);
 
   const modelPromptValueText = model.modelPrompt.matched
     ? intl.formatMessage(
@@ -59,6 +116,7 @@ export function ConversationContextReadoutSection({
       : intl.formatMessage({ id: "chat.statusPanel.context.memoryRecallEmpty" });
 
   const modelPromptClickable = Boolean(!readOnly && onOpenModelPromptSettings);
+  const modalOpen = modalTarget !== null;
 
   return (
     <section
@@ -114,87 +172,69 @@ export function ConversationContextReadoutSection({
 
       {/* Layer 1: 项目规则（AGENTS.md / 目录级规则） */}
       <div className="min-w-0">
-        <button
-          type="button"
-          aria-expanded={rulesExpanded}
-          data-testid="status-panel-context-project-rules"
-          onClick={() => setRulesExpanded((prev) => !prev)}
-          className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+        <ContextOverviewHoverTrigger
+          enabled={!rulesExpanded && !modalOpen && model.projectRules.items.length > 0}
+          kind="rules-overview"
+          activeHoverId={activeHoverId}
+          onHoverIdChange={setActiveHoverId}
+          rules={model.projectRules.items}
         >
-          <BookOpenIcon
-            className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
-            aria-hidden="true"
-          />
-          <span className="shrink-0 text-foreground">
-            {intl.formatMessage({ id: "chat.statusPanel.context.projectRules" })}
-          </span>
-          <span
-            title={rulesSummaryText}
-            className={cn(
-              "min-w-0 flex-1 truncate text-right text-ui-xs",
-              model.projectRules.items.length > 0
-                ? "font-mono text-foreground-subtle"
-                : "text-foreground-subtlest",
-            )}
+          <button
+            type="button"
+            aria-expanded={rulesExpanded}
+            data-testid="status-panel-context-project-rules"
+            onClick={() => {
+              setActiveHoverId(null);
+              setRulesExpanded((prev) => !prev);
+            }}
+            className={ROW_HEADER_CLASS}
           >
-            {rulesSummaryText}
-          </span>
-          {model.projectRules.overflowCount > 0 ? (
-            <span className="shrink-0 rounded bg-foreground/6 px-1 py-0.5 font-mono text-ui-xs tabular-nums text-foreground-subtle">
-              {intl.formatMessage(
-                { id: "chat.statusPanel.context.projectRulesMore" },
-                { count: String(model.projectRules.overflowCount) },
-              )}
+            <BookOpenIcon
+              className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
+              aria-hidden="true"
+            />
+            <span className="shrink-0 text-foreground">
+              {intl.formatMessage({ id: "chat.statusPanel.context.projectRules" })}
             </span>
-          ) : null}
-          {rulesExpanded ? (
-            <ChevronDownIcon
-              className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          ) : (
-            <ChevronRightIcon
-              className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          )}
-        </button>
+            <span
+              title={rulesSummaryText}
+              className={cn(
+                "min-w-0 flex-1 truncate text-right text-ui-xs",
+                model.projectRules.items.length > 0
+                  ? "font-mono text-foreground-subtle"
+                  : "text-foreground-subtlest",
+              )}
+            >
+              {rulesSummaryText}
+            </span>
+            {model.projectRules.overflowCount > 0 ? (
+              <span className="shrink-0 rounded bg-foreground/6 px-1 py-0.5 font-mono text-ui-xs tabular-nums text-foreground-subtle">
+                {intl.formatMessage(
+                  { id: "chat.statusPanel.context.projectRulesMore" },
+                  { count: String(model.projectRules.overflowCount) },
+                )}
+              </span>
+            ) : null}
+            <ContextChevron expanded={rulesExpanded} />
+          </button>
+        </ContextOverviewHoverTrigger>
 
         {rulesExpanded ? (
-          <div
-            data-testid="status-panel-context-project-rules-list"
-            className="lcode-panel-scroll mx-1 mt-1 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/80 bg-popover-header/60 p-1.5 dark:bg-card/75"
-          >
+          <div data-testid="status-panel-context-project-rules-list" className={TRAY_LIST_CLASS}>
             {model.projectRules.items.length > 0 ? (
               model.projectRules.items.map((rule) => (
-                <div
+                <ContextRuleItemRow
                   key={rule.key}
-                  className="flex min-w-0 items-center justify-between gap-2 rounded px-1.5 py-1 text-ui-xs"
-                >
-                  <span
-                    title={rule.displayPath}
-                    className="min-w-0 flex-1 truncate font-mono text-foreground"
-                  >
-                    {rule.displayPath}
-                  </span>
-                  <span className="inline-flex shrink-0 items-center gap-1">
-                    {rule.truncated ? (
-                      <span className="rounded bg-warning/15 px-1.5 py-0.5 text-ui-xs text-warning">
-                        {intl.formatMessage({
-                          id: "chat.statusPanel.context.projectRulesTruncated",
-                        })}
-                      </span>
-                    ) : null}
-                    <span className="rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                      {intl.formatMessage({
-                        id:
-                          rule.status === "facts"
-                            ? "chat.statusPanel.context.projectRulesStatusFacts"
-                            : "chat.statusPanel.context.projectRulesStatusLoaded",
-                      })}
-                    </span>
-                  </span>
-                </div>
+                  rule={rule}
+                  activeHoverId={activeHoverId}
+                  onHoverIdChange={setActiveHoverId}
+                  hoverDisabled={modalOpen}
+                  loadRulePreview={loadRulePreview}
+                  onSelect={() => {
+                    setActiveHoverId(null);
+                    setModalRef({ kind: "rule", key: rule.key });
+                  }}
+                />
               ))
             ) : (
               <p className="px-1.5 py-1 text-ui-xs leading-4.5 text-foreground-subtle">
@@ -203,16 +243,11 @@ export function ConversationContextReadoutSection({
             )}
             {onOpenProjectRulesSettings ? (
               <div className="flex justify-end border-t border-border/60 pt-1">
-                <button
-                  type="button"
-                  data-testid="status-panel-context-manage-rules"
+                <ContextManageButton
+                  testId="status-panel-context-manage-rules"
+                  label={intl.formatMessage({ id: "chat.statusPanel.context.manageRules" })}
                   onClick={onOpenProjectRulesSettings}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                >
-                  <SlidersHorizontalIcon className="size-3 shrink-0" aria-hidden="true" />
-                  <span>{intl.formatMessage({ id: "chat.statusPanel.context.manageRules" })}</span>
-                  <ChevronRightIcon className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-                </button>
+                />
               </div>
             ) : null}
           </div>
@@ -221,110 +256,74 @@ export function ConversationContextReadoutSection({
 
       {/* 记忆召回（支持按条屏蔽 / 恢复并持久化到当前会话） */}
       <div className="min-w-0">
-        <button
-          type="button"
-          aria-expanded={memoryExpanded}
-          data-testid="status-panel-context-memory-recall"
-          onClick={() => setMemoryExpanded((prev) => !prev)}
-          className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+        <ContextOverviewHoverTrigger
+          enabled={!memoryExpanded && !modalOpen && model.memoryRecall.items.length > 0}
+          kind="memory-overview"
+          activeHoverId={activeHoverId}
+          onHoverIdChange={setActiveHoverId}
+          memories={model.memoryRecall.items}
+          activeMemoryCount={model.memoryRecall.activeCount}
         >
-          <SparklesIcon
-            className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
-            aria-hidden="true"
-          />
-          <span className="shrink-0 text-foreground">
-            {intl.formatMessage({ id: "chat.statusPanel.context.memoryRecall" })}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-right text-ui-xs tabular-nums">
-            <span
-              className={
-                model.memoryRecall.activeCount > 0
-                  ? "font-medium text-foreground-subtle"
-                  : "text-foreground-subtlest"
-              }
-            >
-              {memoryCountText}
+          <button
+            type="button"
+            aria-expanded={memoryExpanded}
+            data-testid="status-panel-context-memory-recall"
+            onClick={() => {
+              setActiveHoverId(null);
+              setMemoryExpanded((prev) => !prev);
+            }}
+            className={ROW_HEADER_CLASS}
+          >
+            <SparklesIcon
+              className="size-3.5 shrink-0 text-foreground-subtle transition-colors group-hover:text-foreground"
+              aria-hidden="true"
+            />
+            <span className="shrink-0 text-foreground">
+              {intl.formatMessage({ id: "chat.statusPanel.context.memoryRecall" })}
             </span>
-            {model.memoryRecall.mutedCount > 0 ? (
-              <span className="ml-1 text-foreground-subtlest">
-                {intl.formatMessage(
-                  { id: "chat.statusPanel.context.memoryRecallMutedSuffix" },
-                  { count: String(model.memoryRecall.mutedCount) },
-                )}
+            <span className="min-w-0 flex-1 truncate text-right text-ui-xs tabular-nums">
+              <span
+                className={
+                  model.memoryRecall.activeCount > 0
+                    ? "font-medium text-foreground-subtle"
+                    : "text-foreground-subtlest"
+                }
+              >
+                {memoryCountText}
               </span>
-            ) : null}
-          </span>
-          {memoryExpanded ? (
-            <ChevronDownIcon
-              className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          ) : (
-            <ChevronRightIcon
-              className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          )}
-        </button>
+              {model.memoryRecall.mutedCount > 0 ? (
+                <span className="ml-1 text-foreground-subtlest">
+                  {intl.formatMessage(
+                    { id: "chat.statusPanel.context.memoryRecallMutedSuffix" },
+                    { count: String(model.memoryRecall.mutedCount) },
+                  )}
+                </span>
+              ) : null}
+            </span>
+            <ContextChevron expanded={memoryExpanded} />
+          </button>
+        </ContextOverviewHoverTrigger>
 
         {memoryExpanded ? (
-          <div
-            data-testid="status-panel-context-memory-recall-list"
-            className="lcode-panel-scroll mx-1 mt-1 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-border/80 bg-popover-header/60 p-1.5 dark:bg-card/75"
-          >
+          <div data-testid="status-panel-context-memory-recall-list" className={TRAY_LIST_CLASS}>
             {model.memoryRecall.items.length > 0 ? (
               <>
-                {model.memoryRecall.items.map((item) => {
-                  const isPending = pendingMuteFilenames.has(item.filename);
-                  return (
-                    <div
-                      key={item.filename}
-                      data-testid="status-panel-context-memory-item"
-                      data-memory-filename={item.filename}
-                      data-memory-muted={String(item.muted)}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded px-1.5 py-1 text-ui-xs"
-                    >
-                      <div
-                        className={cn(
-                          "flex min-w-0 flex-1 items-center gap-1.5",
-                          item.muted && "line-through opacity-45",
-                        )}
-                      >
-                        {item.type ? (
-                          <span className="shrink-0 rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                            {intl.formatMessage({
-                              id: `chat.statusPanel.context.memoryType.${item.type}`,
-                            })}
-                          </span>
-                        ) : null}
-                        <span
-                          title={item.description || item.title}
-                          className="min-w-0 flex-1 truncate text-foreground"
-                        >
-                          {item.title}
-                        </span>
-                      </div>
-                      {onToggleMuteMemory ? (
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          data-testid="status-panel-context-memory-mute-toggle"
-                          onClick={() => void onToggleMuteMemory(item.filename, !item.muted)}
-                          className={cn(
-                            "shrink-0 cursor-pointer rounded-md border border-border-hover/85 bg-popover px-2 py-0.5 text-ui-xs font-medium shadow-2xs transition-colors hover:border-border-hover hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:cursor-wait disabled:opacity-50",
-                            item.muted ? "text-foreground" : "text-foreground-subtle",
-                          )}
-                        >
-                          {intl.formatMessage({
-                            id: item.muted
-                              ? "chat.statusPanel.context.memoryRestore"
-                              : "chat.statusPanel.context.memoryMute",
-                          })}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                {model.memoryRecall.items.map((item) => (
+                  <ContextMemoryItemRow
+                    key={item.filename}
+                    item={item}
+                    isPending={pendingMuteFilenames.has(item.filename)}
+                    activeHoverId={activeHoverId}
+                    onHoverIdChange={setActiveHoverId}
+                    hoverDisabled={modalOpen}
+                    loadMemoryPreview={loadMemoryPreview}
+                    onSelect={() => {
+                      setActiveHoverId(null);
+                      setModalRef({ kind: "memory", filename: item.filename });
+                    }}
+                    onToggleMute={onToggleMuteMemory}
+                  />
+                ))}
                 <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-1">
                   <span className="min-w-0 truncate px-1 text-ui-xs text-foreground-subtlest">
                     {intl.formatMessage({
@@ -332,18 +331,11 @@ export function ConversationContextReadoutSection({
                     })}
                   </span>
                   {onOpenMemorySettings ? (
-                    <button
-                      type="button"
-                      data-testid="status-panel-context-manage-memory"
+                    <ContextManageButton
+                      testId="status-panel-context-manage-memory"
+                      label={intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
                       onClick={onOpenMemorySettings}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                    >
-                      <SlidersHorizontalIcon className="size-3 shrink-0" aria-hidden="true" />
-                      <span>
-                        {intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
-                      </span>
-                      <ChevronRightIcon className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-                    </button>
+                    />
                   ) : null}
                 </div>
               </>
@@ -354,18 +346,11 @@ export function ConversationContextReadoutSection({
                 </p>
                 {onOpenMemorySettings ? (
                   <div className="flex justify-end border-t border-border/60 pt-1">
-                    <button
-                      type="button"
-                      data-testid="status-panel-context-manage-memory"
+                    <ContextManageButton
+                      testId="status-panel-context-manage-memory"
+                      label={intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
                       onClick={onOpenMemorySettings}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                    >
-                      <SlidersHorizontalIcon className="size-3 shrink-0" aria-hidden="true" />
-                      <span>
-                        {intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
-                      </span>
-                      <ChevronRightIcon className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-                    </button>
+                    />
                   </div>
                 ) : null}
               </>
@@ -373,6 +358,13 @@ export function ConversationContextReadoutSection({
           </div>
         ) : null}
       </div>
+
+      <ContextPreviewModal
+        target={modalTarget}
+        onClose={() => setModalRef(null)}
+        loadRulePreview={loadRulePreview}
+        loadMemoryPreview={loadMemoryPreview}
+      />
     </section>
   );
 }

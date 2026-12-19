@@ -5038,6 +5038,8 @@ export function SessionPane({
     promptProjectKey,
     workspacePath,
     executionWorkspacePath,
+    executionWorkspaceIdentity,
+    isRemoteWorkspace: Boolean(remoteSessionId),
     readOnly,
     selectionSideChat,
     dispatchCommand,
