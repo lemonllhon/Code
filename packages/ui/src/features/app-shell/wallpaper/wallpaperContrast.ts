@@ -27,6 +27,11 @@ function clampByte(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
+function rgbToHex(rgb: RgbColor): string {
+  const toHex = (n: number) => clampByte(n).toString(16).padStart(2, "0");
+  return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
+}
+
 export function srgbChannelToLinear(channel: number): number {
   const c = Math.max(0, Math.min(255, channel)) / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -57,12 +62,26 @@ export function blendRgbOverBase(base: RgbColor, overlay: RgbColor, alpha: numbe
   };
 }
 
-function evaluateInkForBackground(bg: RgbColor): {
+function evaluateInkForBackground(
+  bg: RgbColor,
+  fixedForegroundRgb?: RgbColor,
+): {
   polarity: WallpaperContrastPolarity;
   inkColor: string;
   subtleInkColor: string;
   contrastRatio: number;
 } {
+  // 原因：LCode 8 套主题与实底输入框各自拥有完整前景色体系，不能在浅色主题下强行翻转成白字。
+  // 修复依据：传入当前主题真实前景色时，仅围绕该原生墨水核算 WCAG 对比度并按需补强遮罩。
+  if (fixedForegroundRgb) {
+    const isLightInk = relativeLuminance(fixedForegroundRgb) > 0.5;
+    return {
+      polarity: isLightInk ? "light-ink" : "dark-ink",
+      inkColor: rgbToHex(fixedForegroundRgb),
+      subtleInkColor: isLightInk ? LIGHT_SUBTLE_HEX : DARK_SUBTLE_HEX,
+      contrastRatio: wcagContrastRatio(bg, fixedForegroundRgb),
+    };
+  }
   const lightRatio = wcagContrastRatio(bg, LIGHT_INK_RGB);
   const darkRatio = wcagContrastRatio(bg, DARK_INK_RGB);
   if (lightRatio >= darkRatio) {
@@ -82,12 +101,14 @@ function evaluateInkForBackground(bg: RgbColor): {
 }
 
 /**
- * 计算壁纸与当前主题遮罩/面板叠加后的自适应文字极性；
- * 若当前遮罩下最高对比度仍低于 WCAG 4.5:1，逐步提升推荐遮罩不透明度直至达标（封顶 0.92）。
+ * 计算壁纸与当前主题遮罩/面板叠加后的对比度与最小遮罩补强：
+ * 传入 `themeForegroundRgb` 时始终以当前主题原生前景色为目标，避免浅色主题反色导致白底白字；
+ * 若当前遮罩下对比度低于 WCAG 4.5:1，逐步提升推荐遮罩不透明度直至达标（封顶 0.92）。
  */
 export function resolveWallpaperAdaptiveContrast(options: {
   sampleRgb: RgbColor;
   themeBaseRgb: RgbColor;
+  themeForegroundRgb?: RgbColor;
   maskOpacity: number;
   panelOpacity?: number;
   minContrast?: number;
@@ -104,7 +125,7 @@ export function resolveWallpaperAdaptiveContrast(options: {
   };
 
   let bestMask = baseMask;
-  let evaluated = evaluateInkForBackground(effectiveBg(bestMask));
+  let evaluated = evaluateInkForBackground(effectiveBg(bestMask), options.themeForegroundRgb);
 
   if (evaluated.contrastRatio < minContrast && bestMask < MAX_AUTO_MASK_OPACITY) {
     // 步进 0.02 搜索满足 WCAG 4.5:1 的最小遮罩补强，保持壁纸尽量通透。
@@ -114,7 +135,10 @@ export function resolveWallpaperAdaptiveContrast(options: {
       step += 1
     ) {
       const candidateMask = Math.min(MAX_AUTO_MASK_OPACITY, step / 50);
-      const nextEval = evaluateInkForBackground(effectiveBg(candidateMask));
+      const nextEval = evaluateInkForBackground(
+        effectiveBg(candidateMask),
+        options.themeForegroundRgb,
+      );
       bestMask = candidateMask;
       evaluated = nextEval;
       if (nextEval.contrastRatio >= minContrast) {
@@ -129,10 +153,46 @@ export function resolveWallpaperAdaptiveContrast(options: {
   };
 }
 
+/**
+ * 解析 `rgb(...)` / `rgba(...)` / `#rgb` / `#rrggbb` 颜色为 RGB。
+ * 原因：Electron 磨砂窗口的 `body` 背景固定为 `transparent`（`rgba(0, 0, 0, 0)`），
+ * 旧实现忽略 alpha=0 直接解析为纯黑 `{0,0,0}`，导致所有浅色主题被误判为暗底。
+ * 修复依据：显式检查 alpha 分量，透明色返回 `null`，避免错误回退。
+ */
 export function parseCssRgbString(value: string | null | undefined): RgbColor | null {
   if (!value) return null;
-  const match = /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/iu.exec(value);
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === "transparent") return null;
+
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/iu.exec(trimmed);
+  if (hexMatch) {
+    const hex = hexMatch[1]!;
+    if (hex.length === 3) {
+      return {
+        r: parseInt(hex[0]! + hex[0]!, 16),
+        g: parseInt(hex[1]! + hex[1]!, 16),
+        b: parseInt(hex[2]! + hex[2]!, 16),
+      };
+    }
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+    };
+  }
+
+  const match =
+    /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})(?:[\s,/]+(\d*\.?\d+%?))?\s*\)/iu.exec(
+      trimmed,
+    );
   if (!match) return null;
+  if (match[4] !== undefined) {
+    const rawAlpha = match[4];
+    const alpha = rawAlpha.endsWith("%") ? Number(rawAlpha.slice(0, -1)) / 100 : Number(rawAlpha);
+    if (!Number.isFinite(alpha) || alpha <= 0) {
+      return null;
+    }
+  }
   return {
     r: clampByte(Number(match[1])),
     g: clampByte(Number(match[2])),
@@ -140,9 +200,18 @@ export function parseCssRgbString(value: string | null | undefined): RgbColor | 
   };
 }
 
-export function sampleImageElementAverageRgb(img: HTMLImageElement | null): RgbColor | null {
-  if (!img || typeof document === "undefined" || !img.complete || img.naturalWidth <= 0) {
+export function sampleWallpaperMediaAverageRgb(
+  media: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | null,
+): RgbColor | null {
+  if (!media || typeof document === "undefined") {
     return null;
+  }
+  if (typeof HTMLImageElement !== "undefined" && media instanceof HTMLImageElement) {
+    if (!media.complete || media.naturalWidth <= 0) return null;
+  } else if (typeof HTMLCanvasElement !== "undefined" && media instanceof HTMLCanvasElement) {
+    if (media.width <= 0 || media.height <= 0) return null;
+  } else if (typeof HTMLVideoElement !== "undefined" && media instanceof HTMLVideoElement) {
+    if (media.readyState < 2 || media.videoWidth <= 0) return null;
   }
   try {
     const canvas = document.createElement("canvas");
@@ -150,26 +219,34 @@ export function sampleImageElementAverageRgb(img: HTMLImageElement | null): RgbC
     canvas.height = 16;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, 16, 16);
+    ctx.drawImage(media, 0, 0, 16, 16);
     const data = ctx.getImageData(0, 0, 16, 16).data;
     let r = 0;
     let g = 0;
     let b = 0;
-    const pixels = data.length / 4;
-    if (pixels <= 0) return null;
+    let opaquePixels = 0;
     for (let i = 0; i < data.length; i += 4) {
+      if ((data[i + 3] ?? 0) === 0) continue;
       r += data[i] ?? 0;
       g += data[i + 1] ?? 0;
       b += data[i + 2] ?? 0;
+      opaquePixels += 1;
     }
+    if (opaquePixels <= 0) return null;
     return {
-      r: clampByte(r / pixels),
-      g: clampByte(g / pixels),
-      b: clampByte(b / pixels),
+      r: clampByte(r / opaquePixels),
+      g: clampByte(g / opaquePixels),
+      b: clampByte(b / opaquePixels),
     };
-  } catch {
+  } catch (sampleError) {
+    // 跨域/Tainted Canvas 或解码中视频采样受限时返回 null，安全保留用户原始遮罩。
+    void sampleError;
     return null;
   }
+}
+
+export function sampleImageElementAverageRgb(img: HTMLImageElement | null): RgbColor | null {
+  return sampleWallpaperMediaAverageRgb(img);
 }
 
 /**

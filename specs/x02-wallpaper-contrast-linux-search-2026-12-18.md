@@ -11,15 +11,16 @@
 
 ## 2. 产品规则与边界
 
-### 2.1 壁纸自适应 WCAG 4.5:1 动态对比度着墨
+### 2.1 壁纸对比度诊断边界与原生主题保真
 
-- **零额外状态所有者**：`wallpaperStore` 仍是唯一持久化配置所有者；对比度计算为 `WorkspaceWallpaper` 的纯派生渲染投影，不写入磁盘、不新增设置项复杂度。
-- **算法**：
-  - 对就绪的自定义壁纸通过 `16×16` 离屏 Canvas 采样平均 RGB（异常/跨域/SSR 安全降级，不抛错）。
-  - 将壁纸平均 RGB 与当前主题遮罩（`maskOpacity`）及面板透明度（`panelOpacity`）混合得到实际背景色。
-  - 分别计算与浅色墨水（`#f8fafc`）和深色墨水（`#0f172a`）的 WCAG 2.1 相对亮度对比度，选出更高对比度极性（`light-ink` / `dark-ink`）。
-  - 若高明度/中灰壁纸在用户较低 `maskOpacity` 下仍达不到 `4.5:1`，自动计算达到 `>= 4.5:1` 所需的最小遮罩补强（封顶 `0.92`），通过 `[data-wallpaper-contrast]` 与 CSS 变量应用于 `.lcode-wallpaper-scope`，绝不修改用户保存的原始 `maskOpacity` 配置。
-  - 保持 Web / 手机端零壁纸 IO，不影响既有最小化保留与淡入切换生命周期。
+- **零额外状态所有者**：`wallpaperStore` 仍是唯一持久化配置所有者（含用户主动调节的 `maskOpacity` / `panelOpacity`）；对比度诊断为纯函数派生，不写入磁盘、不新增设置项复杂度。
+- **不覆写全局前景色、不劫持用户遮罩**：
+  - LCode 8 套静态主题（6 浅 + 2 深）与实底卡片/输入框/聊天色板共享完整语义前景色体系，禁止在 `.lcode-wallpaper-scope` 根上覆写 `--color-foreground` / `--color-foreground-subtle`（避免实底浅色输入框与侧边栏被污染为“白底白字”或“黑白混杂”）。
+  - 壁纸遮罩层 `[data-wallpaper-tint="true"]` 严格遵循用户设置的 `appearance.maskOpacity`（不强行把 `0%` 遮罩拉高糊成浓雾，保证透明测试与用户滑块所见即所得）。
+- **颜色解析与采样修复**：
+  - `parseCssRgbString` 明确拒绝 `alpha === 0`（透明），避免将 Electron 透明根背景 `body { background: transparent !important }`（`rgba(0, 0, 0, 0)`）误判为纯黑 `{0,0,0}`，同时支持 `#rgb`/`#rrggbb` 与 `rgb()`/`rgba()`。
+  - `resolveWallpaperAdaptiveContrast` 支持传入当前主题真实 `themeForegroundRgb`（以原生前景色极性为准）与 `sampleWallpaperMediaAverageRgb`（支持 `img`/`canvas`/`video`，未就绪或跨域时安全返回 `null`）。
+  - 保持 Web / 手机端零壁纸 IO，后台暂停/最小化时不触发额外 `rAF` 样式重算，不影响既有最小化保留与淡入暂停生命周期。
 
 ### 2.2 Linux `backdrop-filter` 条件降级
 

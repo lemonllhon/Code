@@ -33,12 +33,6 @@
   background-color: var(--color-background);
 }
 
-/* 自适应 WCAG 4.5:1 壁纸对比度着墨：依据壁纸与遮罩混合亮度动态选择深浅前景墨水。 */
-.lcode-wallpaper-scope[data-wallpaper-active="true"][data-wallpaper-contrast] {
-  --color-foreground: var(--wallpaper-adaptive-ink, inherit);
-  --color-foreground-subtle: var(--wallpaper-adaptive-ink-subtle, inherit);
-}
-
 /* Linux 桌面或减少透明偏好下条件降级 backdrop-filter，规避合成器卡顿与黑块。 */
 [data-lcode-backdrop-downgrade="true"]
   :is(

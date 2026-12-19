@@ -14,13 +14,7 @@ import {
   subscribeWindowVisualActivity,
 } from "@/shared/lib/windowVisualActivity.js";
 import { cn } from "@/shared/lib/utils.js";
-import {
-  parseCssRgbString,
-  resolveWallpaperAdaptiveContrast,
-  sampleImageElementAverageRgb,
-  shouldDowngradeBackdropFilter,
-  type WallpaperAdaptiveContrast,
-} from "./wallpaperContrast.js";
+import { shouldDowngradeBackdropFilter } from "./wallpaperContrast.js";
 
 function AemeathWallpaper({
   reduced,
@@ -121,7 +115,6 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const [ready, setReady] = useState(false);
-  const [adaptiveContrast, setAdaptiveContrast] = useState<WallpaperAdaptiveContrast | null>(null);
   const hasCustomImage = record.source === "custom" && Boolean(image);
   // 最小化曾卸载壁纸并清空 ready，恢复解码前右侧会露出主题底色；后台只暂停，保留展示实例。
   const enabled = supported && active && visible && !starting && record.source !== "none";
@@ -163,34 +156,12 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   }, []);
   useEffect(() => {
     const shell = layer.current?.parentElement;
-    if (!shell || !enabled || !ready) {
-      setAdaptiveContrast(null);
-      shell?.removeAttribute("data-wallpaper-contrast");
-      shell?.style.removeProperty("--wallpaper-adaptive-ink");
-      shell?.style.removeProperty("--wallpaper-adaptive-ink-subtle");
-      return;
-    }
-    const img = layer.current?.querySelector("img") ?? null;
-    const themeBg = parseCssRgbString(
-      typeof getComputedStyle === "function" ? getComputedStyle(document.body).backgroundColor : "",
-    ) ?? { r: 24, g: 24, b: 27 };
-    const sampled = sampleImageElementAverageRgb(img) ?? themeBg;
-    const computed = resolveWallpaperAdaptiveContrast({
-      sampleRgb: sampled,
-      themeBaseRgb: themeBg,
-      maskOpacity: appearance.maskOpacity,
-      panelOpacity: appearance.panelOpacity,
-    });
-    setAdaptiveContrast(computed);
-    shell.setAttribute("data-wallpaper-contrast", computed.polarity);
-    shell.style.setProperty("--wallpaper-adaptive-ink", computed.inkColor);
-    shell.style.setProperty("--wallpaper-adaptive-ink-subtle", computed.subtleInkColor);
-    return () => {
-      shell.removeAttribute("data-wallpaper-contrast");
-      shell.style.removeProperty("--wallpaper-adaptive-ink");
-      shell.style.removeProperty("--wallpaper-adaptive-ink-subtle");
-    };
-  }, [enabled, ready, image?.id, appearance.maskOpacity, appearance.panelOpacity]);
+    // 原因：历史自适应着墨因读取透明 body 背景误判纯黑并全局覆写 --color-foreground，
+    // 导致浅色主题与实底输入框出现“白底白字”和“黑白混杂”；卸载残留属性以恢复各主题原生配色。
+    shell?.removeAttribute("data-wallpaper-contrast");
+    shell?.style.removeProperty("--wallpaper-adaptive-ink");
+    shell?.style.removeProperty("--wallpaper-adaptive-ink-subtle");
+  }, [enabled, ready]);
   useEffect(() => {
     const shell = layer.current?.parentElement;
     if (enabled && ready) shell?.setAttribute("data-wallpaper-active", "true");
@@ -245,12 +216,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
           <div
             className="absolute inset-0"
             data-wallpaper-tint="true"
-            style={{
-              opacity: Math.max(
-                appearance.maskOpacity,
-                adaptiveContrast?.recommendedMaskOpacity ?? appearance.maskOpacity,
-              ),
-            }}
+            style={{ opacity: appearance.maskOpacity }}
           />
         </>
       ) : null}
