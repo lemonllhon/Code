@@ -11,6 +11,7 @@ import enUS from "@/shared/i18n/locales/en-US.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import { MemorySettingsSection } from "./MemorySettingsSection.js";
 import { MemoryGovernancePanel } from "./MemoryGovernancePanel.js";
+import { MemoryRecallTrendChart } from "./MemoryRecallTrendChart.js";
 import { MemoryWorkspaceContextBar } from "./MemoryWorkspaceContextBar.js";
 
 test("memory settings exposes an independent automatic history recall switch and help trigger", () => {
@@ -230,4 +231,27 @@ test("MemoryGovernancePanel shows paused observation notice and top recalled fil
   assert.match(markup, /召回统计已暂停/);
   assert.match(markup, /data-testid="memory-top-file-workflow\.md"/);
   assert.match(markup, /高频召回记忆排行/);
+});
+
+test("MemoryRecallTrendChart renders quiet empty plot overlay when all days are zero", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <MemoryRecallTrendChart
+        hasRecalls30d={false}
+        buckets={[
+          { day: "2026-12-13", turns: 0, injected: 0 },
+          { day: "2026-12-14", turns: 0, injected: 0 },
+          { day: "2026-12-15", turns: 0, injected: 0 },
+          { day: "2026-12-16", turns: 0, injected: 0 },
+          { day: "2026-12-17", turns: 0, injected: 0 },
+          { day: "2026-12-18", turns: 0, injected: 0 },
+          { day: "2026-12-19", turns: 0, injected: 0 },
+        ]}
+      />
+    </LCodeIntlProvider>,
+  );
+
+  assert.match(markup, /data-testid="memory-recall-trend-chart"/);
+  assert.match(markup, /近 30 天暂无真实召回记录/);
+  assert.match(markup, /12-19/);
 });

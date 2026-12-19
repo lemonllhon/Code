@@ -63,6 +63,11 @@ test(
     await page
       .locator(".space-y-6")
       .screenshot({ path: `${screenshots}/desktop-1280-zh-dark-governance.png` });
+    await page.getByLabel("Theme", { exact: true }).selectOption("kraft");
+    await page
+      .locator(".space-y-6")
+      .screenshot({ path: `${screenshots}/desktop-1280-zh-kraft-governance.png` });
+    await page.getByLabel("Theme", { exact: true }).selectOption("zai-dark");
 
     await page.getByTestId("memory-top-file-agent-execution-environment.md").click();
     await page

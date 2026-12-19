@@ -49,6 +49,7 @@ export const memoryGovernanceZhCN: Record<string, string> = {
   "settings.memory.governance.verified": "核验通过 {passed} / 未通过 {failed}",
   "settings.memory.governance.feedback": "反馈：有用 {relevant} · 负向 {negative}",
   "settings.memory.governance.noRecallsYet": "近 30 天暂无真实召回记录",
+  "settings.memory.governance.noRecalls7d": "近 7 天暂无真实召回记录",
   "settings.memory.governance.undoConsolidation": "撤销上次整理",
   "settings.memory.governance.undoPending": "正在撤销…",
   "settings.memory.governance.undoResult": "已恢复 {undone} 项（保留手动改动/锁定 {skipped} 项）",
@@ -124,6 +125,7 @@ export const memoryGovernanceEnUS: Record<string, string> = {
   "settings.memory.governance.verified": "Verified {passed} passed / {failed} failed",
   "settings.memory.governance.feedback": "Feedback: {relevant} relevant · {negative} negative",
   "settings.memory.governance.noRecallsYet": "No real recall observations in the last 30 days",
+  "settings.memory.governance.noRecalls7d": "No real recall observations in the last 7 days",
   "settings.memory.governance.undoConsolidation": "Undo last consolidation",
   "settings.memory.governance.undoPending": "Undoing…",
   "settings.memory.governance.undoResult":

@@ -10,6 +10,7 @@ import {
   SettingsStatusBadge,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { MemoryRecallTrendChart } from "./MemoryRecallTrendChart.js";
 import { MemoryRejectedLedgerCard } from "./MemoryRejectedLedgerCard.js";
 
 export function MemoryGovernancePanel({
@@ -34,7 +35,6 @@ export function MemoryGovernancePanel({
   const [undoNotice, setUndoNotice] = useState<string | null>(null);
 
   const { recall } = governance;
-  const maxDaily = Math.max(1, ...recall.dailyRecalls7d.map((b) => b.injected));
   const lockedSet = useMemo(() => new Set(governance.lockedFiles), [governance.lockedFiles]);
 
   const topFiles = useMemo(
@@ -186,80 +186,45 @@ export function MemoryGovernancePanel({
             </p>
           </div>
           {onUndoConsolidation ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="memory-undo-consolidation"
-              disabled={!governance.lastConsolidation || undoBusy}
-              onClick={() => void handleUndo()}
-            >
-              <RotateCcw className="mr-1.5 size-3.5" aria-hidden="true" />
-              {intl.formatMessage({
-                id: undoBusy
-                  ? "settings.memory.governance.undoPending"
-                  : "settings.memory.governance.undoConsolidation",
-              })}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {undoNotice ? (
+                <span
+                  data-testid="memory-undo-notice"
+                  className="text-ui-xs text-foreground-subtle"
+                >
+                  {undoNotice}
+                </span>
+              ) : governance.lastConsolidation ? (
+                <span className="text-ui-xs text-foreground-subtle">
+                  {intl.formatMessage(
+                    { id: "settings.memory.governance.lastConsolidationMeta" },
+                    { count: governance.lastConsolidation.operationCount },
+                  )}
+                </span>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="memory-undo-consolidation"
+                disabled={!governance.lastConsolidation || undoBusy}
+                onClick={() => void handleUndo()}
+              >
+                <RotateCcw className="mr-1.5 size-3.5" aria-hidden="true" />
+                {intl.formatMessage({
+                  id: undoBusy
+                    ? "settings.memory.governance.undoPending"
+                    : "settings.memory.governance.undoConsolidation",
+                })}
+              </Button>
+            </div>
           ) : null}
         </div>
 
-        {undoNotice ? (
-          <p data-testid="memory-undo-notice" className="text-ui-xs text-foreground-subtle">
-            {undoNotice}
-          </p>
-        ) : governance.lastConsolidation ? (
-          <p className="text-ui-xs text-foreground-subtle">
-            {intl.formatMessage(
-              { id: "settings.memory.governance.lastConsolidationMeta" },
-              { count: governance.lastConsolidation.operationCount },
-            )}
-          </p>
-        ) : null}
-
-        {recall.recallTurns30d === 0 ? (
-          <div className="rounded-lg border border-border/70 bg-surface/45 px-3 py-2.5 text-ui-xs text-foreground-subtle">
-            <p className="font-medium text-foreground">
-              {intl.formatMessage({ id: "settings.memory.governance.noRecallsYet" })}
-            </p>
-            <p className="mt-0.5">
-              {intl.formatMessage({ id: "settings.memory.governance.chartEmptyHint" })}
-            </p>
-          </div>
-        ) : null}
-
-        <div
-          className="grid grid-cols-7 items-end gap-1 pt-1 sm:gap-2"
-          title={recall.dailyRecalls7d.map((b) => `${b.day}: ${b.injected}`).join(" | ")}
-        >
-          {recall.dailyRecalls7d.map((bucket) => {
-            const pct =
-              bucket.injected > 0
-                ? Math.max(16, Math.round((bucket.injected / maxDaily) * 100))
-                : 8;
-            return (
-              <div key={bucket.day} className="flex min-w-0 flex-col items-center gap-1">
-                <span className="font-mono text-ui-xs tabular-nums text-foreground-subtle">
-                  {bucket.injected}
-                </span>
-                <div className="flex h-20 w-full items-end rounded-md border border-border/50 bg-surface/60 p-1">
-                  <span
-                    aria-hidden="true"
-                    style={{ height: `${pct}%` }}
-                    className={
-                      bucket.injected > 0
-                        ? "w-full rounded-sm bg-primary/75 transition-all"
-                        : "w-full rounded-sm bg-border/60"
-                    }
-                  />
-                </div>
-                <span className="truncate font-mono text-ui-xs text-foreground-subtle">
-                  {bucket.day.slice(5)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <MemoryRecallTrendChart
+          buckets={recall.dailyRecalls7d}
+          hasRecalls30d={recall.recallTurns30d > 0}
+        />
       </section>
 
       {topFiles.length > 0 ? (
