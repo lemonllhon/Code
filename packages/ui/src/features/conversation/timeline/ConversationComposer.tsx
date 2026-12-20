@@ -44,7 +44,6 @@ import {
   TID_V4_PAUSED_QUEUE_SEND_DIALOG,
   TID_V4_ATTACHMENT,
   TID_V4_ATTACHMENT_UPLOAD_PROGRESS,
-  TID_V4_ATTACHMENT_UPLOAD_RETRY,
   TID_V4_STOP,
   testId,
   type LCodeProvider,
@@ -55,14 +54,7 @@ import type {
   SessionConfigState,
   ContextCapsuleRef,
 } from "@lcode/shared/lcode-protocol-v4";
-import {
-  ArrowUpIcon,
-  ClipboardPenLineIcon,
-  InfoIcon,
-  RotateCcwIcon,
-  SquareIcon,
-  XIcon,
-} from "lucide-react";
+import { ArrowUpIcon, ClipboardPenLineIcon, InfoIcon, SquareIcon, XIcon } from "lucide-react";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import {
   ChatErrorBanner,
@@ -75,7 +67,10 @@ import {
   AttachmentInfo,
   AttachmentPreview,
 } from "@/features/conversation/markdown-elements/attachments.js";
-import { ComposerAttachmentCard } from "@/features/composer/core/ComposerAttachmentCard.js";
+import {
+  ComposerAttachmentActions,
+  ComposerAttachmentCard,
+} from "@/features/composer/core/ComposerAttachmentCard.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -96,6 +91,15 @@ import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInpu
 import type { EditorState } from "lexical";
 import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
 import { useComposerOrchestration } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import {
+  useOrchestrationAttachmentAutoBind,
+  useOrchestrationAttachmentsSnapshot,
+  useOrchestrationComposerBridge,
+} from "@/features/composer/orchestration/useOrchestrationComposerBridge.js";
+import {
+  ComposerImageHoverPreview,
+  OrchestrationAttachmentScopeChip,
+} from "@/features/composer/orchestration/OrchestrationAttachmentControls.js";
 import { resetDraft as resetOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
 import { usePromptEditorDragState } from "@/features/composer/editor/usePromptEditorDragState.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -476,15 +480,6 @@ function ConversationComposerImpl({
     ...(remoteSessionId ? { remoteSessionId } : {}),
   });
   const draftScopeId = sessionId ?? draftRootScopeId;
-  const orchestration = useComposerOrchestration({
-    workspacePath,
-    workspaceIdentity,
-    remoteSessionId,
-    scopeId: draftScopeId,
-    modelSelectionView,
-    modelSelectionState,
-    modelSelectionReload,
-  });
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const draftResetVersion = useLCodeSessionStore(
     (state) => state.getWorkspaceState(workspacePath, workspaceIdentity).draftResetVersion ?? 0,
@@ -858,6 +853,28 @@ function ConversationComposerImpl({
     disabled,
     listenAddToChatEvents: listenAddToChatEvents && !disabled,
   });
+  const orchestrationBridge = useOrchestrationComposerBridge({ inputApiRef, updateText });
+  const orchestrationAttachmentSnapshot = useOrchestrationAttachmentsSnapshot(
+    attachmentsApi.attachments,
+    isImageChatComposerAttachment,
+  );
+  const orchestration = useComposerOrchestration({
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    scopeId: draftScopeId,
+    modelSelectionView,
+    modelSelectionState,
+    modelSelectionReload,
+    liveEditorText: text,
+    attachments: orchestrationAttachmentSnapshot.items,
+    onTargetSwitch: orchestrationBridge.onTargetSwitch,
+  });
+  useOrchestrationAttachmentAutoBind(
+    orchestration,
+    orchestrationAttachmentSnapshot.ids,
+    orchestrationBridge.activeTargetRef,
+  );
   const { addAttachmentFiles } = attachmentsApi;
   useImperativeHandle(
     disabled ? null : imageDraftAttachmentTarget,
@@ -1444,8 +1461,8 @@ function ConversationComposerImpl({
   });
   const canStop = Boolean(snapshot?.control.canStop);
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
-  const hasText = text.trim().length > 0;
-  const slashConflict = orchestration.enabled && conflictsWithAssignments(text);
+  const hasText = text.trim().length > 0 || orchestration.goalText.trim().length > 0;
+  const slashConflict = orchestration.enabled && conflictsWithAssignments(orchestration.goalText);
   const hasDraftToSubmit =
     Boolean(orchestration.summary) ||
     hasText ||
@@ -1510,7 +1527,10 @@ function ConversationComposerImpl({
     ) => {
       // 恢复期间允许输入；键盘与按钮都要在同一提交边界等待可执行状态。
       if (disabled) return;
-      const submittedText = textRef.current;
+      const submittedText = orchestrationBridge.resolveEffectiveGoalText(
+        orchestration,
+        textRef.current,
+      );
       const trimmed = submittedText.trim() || orchestration.summary;
       const submittedQueueItemIds =
         snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [];
@@ -1531,7 +1551,9 @@ function ConversationComposerImpl({
       let cleanupRevision = contentRevisionRef.current;
       const base = createSubmissionFromComposer?.() ?? null;
       const submission =
-        base && orchestration.plan ? { ...base, orchestration: orchestration.plan } : base;
+        base && orchestration.resolvedPlan
+          ? { ...base, orchestration: orchestration.resolvedPlan }
+          : base;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
       if (
         (!trimmed &&
@@ -1543,7 +1565,8 @@ function ConversationComposerImpl({
           !submittedShareContext) ||
         pendingRef.current ||
         !orchestration.valid ||
-        (!!orchestration.plan && (!submission || conflictsWithAssignments(submittedText))) ||
+        (!!orchestration.resolvedPlan &&
+          (!submission || conflictsWithAssignments(submittedText))) ||
         !submissionReady ||
         (createSubmissionFromComposer !== undefined && submission === null) ||
         attachmentsApi.hasUnreadyAttachments
@@ -1844,6 +1867,7 @@ function ConversationComposerImpl({
       draftMode,
       createSubmissionFromComposer,
       orchestration,
+      orchestrationBridge,
       disabled,
       submissionReady,
       getCodeCommentContexts,
@@ -1870,13 +1894,22 @@ function ConversationComposerImpl({
   // Lexical onChange（首字符也稳定回传，见 LexicalChatInput.TextContentPlugin）。
   const handleEditorChange = useCallback(
     (value: string) => {
-      conversationTelemetry?.recordComposerTextChange(value);
-      updateText(value);
-      // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
-      updateComposerContent({ text: value });
-      scheduleDraftPersist();
+      orchestrationBridge.handleEditorChange(orchestration, value, (goalValue) => {
+        conversationTelemetry?.recordComposerTextChange(goalValue);
+        updateText(goalValue);
+        // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
+        updateComposerContent({ text: goalValue });
+        scheduleDraftPersist();
+      });
     },
-    [conversationTelemetry, scheduleDraftPersist, updateComposerContent, updateText],
+    [
+      conversationTelemetry,
+      orchestration,
+      orchestrationBridge,
+      scheduleDraftPersist,
+      updateComposerContent,
+      updateText,
+    ],
   );
 
   const handleEditorFocus = useCallback(() => {
@@ -2007,13 +2040,14 @@ function ConversationComposerImpl({
 
   // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
   // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。
-  const placeholder = intl.formatMessage({
+  const basePlaceholder = intl.formatMessage({
     id: resolveChatPlaceholderKey({
       hasHistoryMessages: (snapshot?.rows.totalCount ?? 0) > 0,
       isTaskProcessing: canStop,
       compactNewTask: false,
     }),
   });
+  const placeholder = orchestrationBridge.resolvePlaceholder(orchestration, basePlaceholder);
   const sendTooltipTitle = intl.formatMessage({
     id: mode === "enqueue" ? "chat.queue.enqueue" : "chat.send",
   });
@@ -2111,7 +2145,7 @@ function ConversationComposerImpl({
         {composerAttachments.length > 0 ? (
           <Attachments
             variant="inline"
-            className="flex max-w-full flex-wrap gap-2"
+            className="flex max-w-full flex-wrap items-start gap-2 pt-1.5 pr-1.5"
             data-composer-file-attachments-row="true"
           >
             {orderedComposerAttachments.map((attachment) => {
@@ -2148,218 +2182,243 @@ function ConversationComposerImpl({
               const showUploadStatus =
                 !attachment.localZeroCopy &&
                 (attachment.uploadStatus !== "ready" || attachment.showComplete);
+              const showOrchestrationScope =
+                Boolean(createSubmissionFromComposer) &&
+                orchestration.enabled &&
+                orchestration.tasks.length > 0;
               return (
-                <ComposerAttachmentCard
+                <div
                   key={attachment.id}
-                  variant={isMediaAttachment ? "grid" : "inline"}
-                  data-composer-attachment-kind={
-                    isVideoAttachment
-                      ? "video"
-                      : isMediaAttachment
-                        ? "image"
-                        : isPdfAttachment
-                          ? "pdf"
-                          : "file"
-                  }
-                  data-testid={testId(TID_V4_ATTACHMENT, attachment.id)}
-                  data-upload-status={attachment.uploadStatus}
-                  className={
-                    isMediaAttachment
-                      ? "flex h-12 w-fit gap-1 rounded-lg border border-border bg-surface pr-1"
-                      : "h-12 w-fit max-w-full min-w-0 gap-1 rounded-lg border border-border bg-surface p-1.5 [--attachment-bg:var(--color-surface)]"
-                  }
-                  data={{
-                    id: attachment.id,
-                    type: "file",
-                    filename: attachment.filename,
-                    ...(isClipboardTextAttachment
-                      ? {
-                          description: intl.formatMessage(
-                            {
-                              id: "chat.attachments.clipboardText.description",
-                            },
-                            {
-                              lineCount: formatAttachmentLineCount(attachment, locale),
-                            },
-                          ),
-                          displayName: intl.formatMessage({
-                            id: "chat.attachments.clipboardText",
-                          }),
-                          sourceKind: "clipboard-text" as const,
+                  className={cn(
+                    isMediaAttachment && showOrchestrationScope
+                      ? "flex flex-col items-center gap-1"
+                      : "contents",
+                  )}
+                >
+                  <ComposerAttachmentCard
+                    variant={isMediaAttachment ? "grid" : "inline"}
+                    overlayActions={isMediaAttachment}
+                    hoverPreview={
+                      canPreviewImageAttachment && attachment.objectUrl ? (
+                        <ComposerImageHoverPreview
+                          src={attachment.objectUrl}
+                          filename={attachment.filename}
+                          control={createSubmissionFromComposer ? orchestration : undefined}
+                          attachmentId={attachment.id}
+                        />
+                      ) : undefined
+                    }
+                    data-composer-attachment-kind={
+                      isVideoAttachment
+                        ? "video"
+                        : isMediaAttachment
+                          ? "image"
+                          : isPdfAttachment
+                            ? "pdf"
+                            : "file"
+                    }
+                    data-testid={testId(TID_V4_ATTACHMENT, attachment.id)}
+                    data-upload-status={attachment.uploadStatus}
+                    className={
+                      isMediaAttachment
+                        ? "relative size-14 shrink-0 overflow-visible rounded-lg border border-border bg-surface p-0"
+                        : "h-12 w-fit max-w-full min-w-0 gap-1 rounded-lg border border-border bg-surface p-1.5 [--attachment-bg:var(--color-surface)]"
+                    }
+                    data={{
+                      id: attachment.id,
+                      type: "file",
+                      filename: attachment.filename,
+                      ...(isClipboardTextAttachment
+                        ? {
+                            description: intl.formatMessage(
+                              {
+                                id: "chat.attachments.clipboardText.description",
+                              },
+                              {
+                                lineCount: formatAttachmentLineCount(attachment, locale),
+                              },
+                            ),
+                            displayName: intl.formatMessage({
+                              id: "chat.attachments.clipboardText",
+                            }),
+                            sourceKind: "clipboard-text" as const,
+                          }
+                        : {}),
+                      mediaType,
+                      url: attachment.objectUrl ?? "",
+                    }}
+                    actions={
+                      <ComposerAttachmentActions
+                        attachmentId={attachment.id}
+                        failed={attachment.uploadStatus === "failed"}
+                        isMedia={isMediaAttachment}
+                        retryLabel={intl.formatMessage({ id: "chat.attachments.upload.retry" })}
+                        removeLabel={intl.formatMessage({ id: "chat.attachments.remove" })}
+                        extraLeading={
+                          !isMediaAttachment && showOrchestrationScope ? (
+                            <OrchestrationAttachmentScopeChip
+                              control={orchestration}
+                              attachmentId={attachment.id}
+                            />
+                          ) : null
                         }
-                      : {}),
-                    mediaType,
-                    url: attachment.objectUrl ?? "",
-                  }}
-                  actions={
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      {attachment.uploadStatus === "failed" && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-md"
-                          data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_RETRY, attachment.id)}
-                          aria-label={intl.formatMessage({ id: "chat.attachments.upload.retry" })}
-                          className="text-destructive"
-                          onClick={() => attachmentsApi.retryAttachment(attachment.id)}
-                        >
-                          <RotateCcwIcon className="size-3.5" />
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-md"
-                        data-composer-attachment-remove={attachment.id}
-                        aria-label={intl.formatMessage({ id: "chat.attachments.remove" })}
-                        onClick={(event) => {
+                        onRetry={() => attachmentsApi.retryAttachment(attachment.id)}
+                        onRemove={(event) => {
                           // 键盘移除末项后原按钮会卸载，提前交还输入焦点。触屏保留软键盘状态。
                           if (event.detail === 0 && composerAttachments.length === 1)
                             inputApiRef.current?.focus();
                           attachmentsApi.removeAttachment(attachment.id);
                         }}
-                      >
-                        <XIcon className="size-3.5" />
-                      </Button>
-                    </div>
-                  }
-                  // 附件支持非图片格式，PDF 走独立 PdfViewer，
-                  // 其他文件展示类型图标和文件名，避免 doc 等普通文件被当成图片渲染失败。
-                  // 图片与视频统一按添加顺序进入发送前 gallery，
-                  // 保证同一组媒体可以连续导航。
-                  onOpen={
-                    canPreviewImageAttachment || canPreviewVideoAttachment
-                      ? () => {
-                          const previewIndex = composerMediaPreviewItems.findIndex(
-                            (item) => item.src === attachment.objectUrl,
-                          );
-                          if (previewIndex < 0) return;
-                          setAttachmentPreviewIndex(previewIndex);
-                          setAttachmentPreviewOpen(true);
-                        }
-                      : canPreviewPdfAttachment
+                      />
+                    }
+                    // 附件支持非图片格式，PDF 走独立 PdfViewer，
+                    // 其他文件展示类型图标和文件名，避免 doc 等普通文件被当成图片渲染失败。
+                    // 图片与视频统一按添加顺序进入发送前 gallery，
+                    // 保证同一组媒体可以连续导航。
+                    onOpen={
+                      canPreviewImageAttachment || canPreviewVideoAttachment
                         ? () => {
-                            setPdfAttachmentPreview({
-                              filename: attachment.filename,
-                              mediaType: "application/pdf",
-                              url: attachment.objectUrl,
-                            });
-                            setPdfAttachmentPreviewOpen(true);
+                            const previewIndex = composerMediaPreviewItems.findIndex(
+                              (item) => item.src === attachment.objectUrl,
+                            );
+                            if (previewIndex < 0) return;
+                            setAttachmentPreviewIndex(previewIndex);
+                            setAttachmentPreviewOpen(true);
                           }
-                        : undefined
-                  }
-                  openLabel={
-                    canPreviewVideoAttachment
-                      ? videoAttachmentPreviewTitle
-                      : canPreviewImageAttachment
-                        ? attachmentPreviewTitle
                         : canPreviewPdfAttachment
-                          ? intl.formatMessage({ id: "chat.attachments.preview.openPdf" })
+                          ? () => {
+                              setPdfAttachmentPreview({
+                                filename: attachment.filename,
+                                mediaType: "application/pdf",
+                                url: attachment.objectUrl,
+                              });
+                              setPdfAttachmentPreviewOpen(true);
+                            }
                           : undefined
-                  }
-                >
-                  <div
-                    className={cn(
-                      "relative shrink-0",
-                      isMediaAttachment
-                        ? "size-11 overflow-hidden rounded-md"
-                        : "size-9 rounded-md bg-background",
-                    )}
+                    }
+                    openLabel={
+                      canPreviewVideoAttachment
+                        ? videoAttachmentPreviewTitle
+                        : canPreviewImageAttachment
+                          ? attachmentPreviewTitle
+                          : canPreviewPdfAttachment
+                            ? intl.formatMessage({ id: "chat.attachments.preview.openPdf" })
+                            : undefined
+                    }
                   >
-                    <AttachmentPreview
+                    <div
                       className={cn(
-                        isMediaAttachment ? "size-full rounded-none" : "size-9 rounded-md",
+                        "relative shrink-0",
+                        isMediaAttachment
+                          ? "size-full overflow-hidden rounded-[7px]"
+                          : "size-9 rounded-md bg-background",
                       )}
-                      fallbackIcon={
-                        isClipboardTextAttachment ? (
-                          <ClipboardPenLineIcon className="size-3.5 text-muted-foreground" />
-                        ) : (
-                          <FileDisplayIcon
-                            src={fileDisplayDescriptor.fileIconSrc}
-                            size={16}
-                            className="size-4 shrink-0"
-                          />
-                        )
-                      }
-                    />
-                    {showUploadStatus && isMediaAttachment ? (
+                    >
+                      <AttachmentPreview
+                        className={cn(
+                          isMediaAttachment ? "size-full rounded-none" : "size-9 rounded-md",
+                        )}
+                        fallbackIcon={
+                          isClipboardTextAttachment ? (
+                            <ClipboardPenLineIcon className="size-3.5 text-muted-foreground" />
+                          ) : (
+                            <FileDisplayIcon
+                              src={fileDisplayDescriptor.fileIconSrc}
+                              size={16}
+                              className="size-4 shrink-0"
+                            />
+                          )
+                        }
+                      />
+                      {showUploadStatus && isMediaAttachment ? (
+                        <span
+                          data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_PROGRESS, attachment.id)}
+                          role={attachment.uploadStatus === "failed" ? "alert" : "status"}
+                          aria-label={uploadStatusLabel}
+                          className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-ui-xs font-semibold text-foreground"
+                        >
+                          <svg
+                            aria-hidden="true"
+                            className="absolute inset-0 size-full -rotate-90 text-brand"
+                            viewBox="0 0 24 24"
+                          >
+                            <circle
+                              className="stroke-border"
+                              cx="12"
+                              cy="12"
+                              fill="none"
+                              pathLength="100"
+                              r="9"
+                              strokeWidth="2"
+                            />
+                            <circle
+                              className={
+                                attachment.uploadStatus === "failed"
+                                  ? "stroke-destructive"
+                                  : "stroke-current"
+                              }
+                              cx="12"
+                              cy="12"
+                              fill="none"
+                              pathLength="100"
+                              r="9"
+                              strokeDasharray={`${attachment.uploadProgress} 100`}
+                              strokeLinecap="round"
+                              strokeWidth="2"
+                            />
+                          </svg>
+                          <span className="relative">
+                            {attachment.uploadStatus === "failed"
+                              ? "!"
+                              : `${attachment.uploadProgress}%`}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+                    {!isMediaAttachment ? (
+                      isClipboardTextAttachment ? (
+                        <AttachmentInfo className="max-w-48 text-ui-base text-foreground" />
+                      ) : (
+                        <div className="min-w-0 max-w-40 flex-1">
+                          <span
+                            className="block truncate text-ui-base font-medium text-foreground"
+                            title={attachment.filename}
+                          >
+                            {attachment.filename}
+                          </span>
+                          <span className="block truncate text-ui-sm font-normal text-foreground-subtle">
+                            {getComposerAttachmentTypeLabel(
+                              attachment.filename,
+                              attachment.mimeType,
+                            )}
+                          </span>
+                        </div>
+                      )
+                    ) : null}
+                    {showUploadStatus && !isMediaAttachment ? (
                       <span
                         data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_PROGRESS, attachment.id)}
                         role={attachment.uploadStatus === "failed" ? "alert" : "status"}
-                        aria-label={uploadStatusLabel}
-                        className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-ui-xs font-semibold text-foreground"
+                        title={uploadStatusLabel}
+                        className={cn(
+                          "max-w-28 truncate text-ui-sm font-normal text-foreground-subtle",
+                          attachment.uploadStatus === "failed" && "text-destructive",
+                        )}
                       >
-                        <svg
-                          aria-hidden="true"
-                          className="absolute inset-0 size-full -rotate-90 text-brand"
-                          viewBox="0 0 24 24"
-                        >
-                          <circle
-                            className="stroke-border"
-                            cx="12"
-                            cy="12"
-                            fill="none"
-                            pathLength="100"
-                            r="9"
-                            strokeWidth="2"
-                          />
-                          <circle
-                            className={
-                              attachment.uploadStatus === "failed"
-                                ? "stroke-destructive"
-                                : "stroke-current"
-                            }
-                            cx="12"
-                            cy="12"
-                            fill="none"
-                            pathLength="100"
-                            r="9"
-                            strokeDasharray={`${attachment.uploadProgress} 100`}
-                            strokeLinecap="round"
-                            strokeWidth="2"
-                          />
-                        </svg>
-                        <span className="relative">
-                          {attachment.uploadStatus === "failed"
-                            ? "!"
-                            : `${attachment.uploadProgress}%`}
-                        </span>
+                        {attachment.uploadStatus === "uploading"
+                          ? `${attachment.uploadProgress}%`
+                          : uploadStatusLabel}
                       </span>
                     ) : null}
-                  </div>
-                  {!isMediaAttachment ? (
-                    isClipboardTextAttachment ? (
-                      <AttachmentInfo className="max-w-48 text-ui-base text-foreground" />
-                    ) : (
-                      <div className="min-w-0 max-w-40 flex-1">
-                        <span
-                          className="block truncate text-ui-base font-medium text-foreground"
-                          title={attachment.filename}
-                        >
-                          {attachment.filename}
-                        </span>
-                        <span className="block truncate text-ui-sm font-normal text-foreground-subtle">
-                          {getComposerAttachmentTypeLabel(attachment.filename, attachment.mimeType)}
-                        </span>
-                      </div>
-                    )
+                  </ComposerAttachmentCard>
+                  {isMediaAttachment && showOrchestrationScope ? (
+                    <OrchestrationAttachmentScopeChip
+                      control={orchestration}
+                      attachmentId={attachment.id}
+                      compact
+                    />
                   ) : null}
-                  {showUploadStatus && !isMediaAttachment ? (
-                    <span
-                      data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_PROGRESS, attachment.id)}
-                      role={attachment.uploadStatus === "failed" ? "alert" : "status"}
-                      title={uploadStatusLabel}
-                      className={cn(
-                        "max-w-28 truncate text-ui-sm font-normal text-foreground-subtle",
-                        attachment.uploadStatus === "failed" && "text-destructive",
-                      )}
-                    >
-                      {attachment.uploadStatus === "uploading"
-                        ? `${attachment.uploadProgress}%`
-                        : uploadStatusLabel}
-                    </span>
-                  ) : null}
-                </ComposerAttachmentCard>
+                </div>
               );
             })}
           </Attachments>
@@ -2407,7 +2466,9 @@ function ConversationComposerImpl({
     codeCommentContexts,
     composerAttachments,
     composerMediaPreviewItems,
+    createSubmissionFromComposer,
     orderedComposerAttachments,
+    orchestration,
     intl,
     locale,
     removeCodeCommentContext,

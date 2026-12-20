@@ -44,6 +44,8 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
         }
         await byId("orchestration-toggle").click();
         await byId("orchestration-panel").waitFor();
+        // 0 步空态不展示按步骤/并发切换，明确呈现 AI 自动规划态
+        assert.equal(await byId("orchestration-mode-steps").count(), 0);
 
         // 空态支持直接从面板重载失败的模型目录并一键套用/清空预设骨架
         if (width === 1280) {
@@ -144,22 +146,71 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
           plan,
         );
         await byId("orchestration-row").nth(1).waitFor();
-        // 行内点击「并行添加」直接新增卡片并在行内输入框打字，零弹窗
+        // 单输入框架构：步骤卡片内彻底没有独立文本输入框，点击并行添加后由底部唯一富文本主输入框承接编辑
+        assert.equal(
+          await page
+            .locator(
+              '[data-testid="orchestration-panel"] input[type="text"], [data-testid="orchestration-panel"] textarea',
+            )
+            .count(),
+          0,
+        );
         await byId("orchestration-parallel").last().click();
-        await byId("orchestration-inline-task").last().fill("Build UI");
-        await byId("orchestration-workflow").click();
-        await byId("orchestration-workflow-name").click();
-        await page.getByRole("option", { name: "review-diff" }).click();
-        await byId("orchestration-task").fill("Review");
-        await byId("orchestration-save").click();
-        assert.equal(await byId("orchestration-row").count(), 4);
+        await byId("orchestration-focus-bar").waitFor();
+        await editor.fill("Build UI @DESIGN.md");
+        // 编辑步骤期间上传图片：图片右上角展示关闭按钮、自动归属当前步骤，并支持多选归属到多个步骤 + 桌面悬停放大预览
+        const samplePng = {
+          name: "mockup.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC",
+            "base64",
+          ),
+        };
+        await page.locator('input[type="file"][multiple]').setInputFiles(samplePng);
+        const imageCard = page.locator('[data-composer-attachment-kind="image"]').first();
+        await imageCard.waitFor();
+        const removeBtn = imageCard.locator("[data-composer-attachment-remove]");
+        const cardBox = await imageCard.boundingBox();
+        const removeBox = await removeBtn.boundingBox();
+        assert.ok(cardBox && removeBox);
+        assert.ok(removeBox.x >= cardBox.x + cardBox.width - 24);
+        assert.ok(removeBox.y <= cardBox.y + 8);
+
+        // 同时将该图片也勾选给第 2 步第一个任务（Build API），验证一张图多步公用
+        const apiTaskId = await byId("orchestration-row").nth(1).getAttribute("data-task-id");
+        assert.ok(apiTaskId);
+        await byId(`orchestration-step-attach-${apiTaskId}`).click();
+        await page
+          .locator(`[data-testid^="orchestration-step-attach-item-${apiTaskId}-"]`)
+          .first()
+          .click();
+        await page.keyboard.press("Escape");
 
         if (width === 1280) {
           await mkdir(".artifacts/orchestration-redesign", { recursive: true });
           await page.screenshot({
             path: ".artifacts/orchestration-redesign/composer-swimlanes-1280.png",
           });
+          // 桌面端鼠标移入图片缩略图应浮层放大预览并展示该图片当前用于哪些步骤
+          await imageCard.hover();
+          await byId("composer-attachment-hover-preview").waitFor();
+          await page.screenshot({
+            path: ".artifacts/orchestration-redesign/image-hover-zoom-1280.png",
+          });
+          await page.mouse.move(10, 10);
         }
+
+        // 点击「完成并返回总需求」切换回总需求编辑态
+        await byId("orchestration-focus-done").click();
+        await byId("orchestration-focus-bar").waitFor({ state: "detached" });
+
+        await byId("orchestration-workflow").click();
+        await byId("orchestration-workflow-name").click();
+        await page.getByRole("option", { name: "review-diff" }).click();
+        await byId("orchestration-task").fill("Review");
+        await byId("orchestration-save").click();
+        assert.equal(await byId("orchestration-row").count(), 4);
 
         // 重新勾选「发后退出」，发送后应消费计划并自动关闭编排面板
         await byId("orchestration-auto-exit").check();
@@ -171,7 +222,9 @@ test("task assignments in the conversation composer", { timeout: 180_000 }, asyn
           [["main"], ["agent", "agent"], ["workflow"]],
         );
         assert.equal(stages[2][0].workflow.name, "review-diff");
-        assert.equal(mixed.text, "1. Write requirements\n2. Build API\n3. Build UI\n4. Review");
+        assert.match(stages[1][0].task, /Build API[\s\S]*mockup\.png/);
+        assert.match(stages[1][1].task, /Build UI @DESIGN\.md[\s\S]*mockup\.png/);
+        assert.match(mixed.text, /^1\. Write requirements\n2\. Build API/);
         await byId("orchestration-panel").waitFor({ state: "detached" });
         assert.deepEqual(errors, []);
       } catch (error) {

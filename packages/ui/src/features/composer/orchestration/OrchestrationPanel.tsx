@@ -1,19 +1,11 @@
 import { useState } from "react";
-import {
-  ChevronDown,
-  ChevronUp,
-  GitBranch,
-  Plus,
-  Sparkles,
-  Waypoints,
-  Workflow,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, GitBranch, Plus, Waypoints, Workflow, X } from "lucide-react";
 import type { TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { type ComposerOrchestration, useDispatchLabels } from "./useComposerOrchestration.js";
+import { OrchestrationEmptyGuide, OrchestrationGoalBar } from "./OrchestrationFocusBar.js";
 import { OrchestrationTaskCard } from "./OrchestrationTaskCard.js";
 import { TaskEditor } from "./TaskEditor.js";
 
@@ -26,7 +18,6 @@ export function OrchestrationPanel({
 }) {
   const t = useDispatchLabels();
   const { intl } = useLCodeIntl();
-  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragTarget, setDragTarget] = useState<{
     stageIndex: number;
@@ -43,11 +34,6 @@ export function OrchestrationPanel({
     ? ["steps", "auto", "workflow"]
     : ["steps", "auto"];
 
-  const handleQuickAdd = (stage?: number, parallel = false) => {
-    const id = control.addInlineTask(stage, parallel);
-    if (id) setFocusedTaskId(id);
-  };
-
   const modelLoadFailed =
     control.scope.modelSelectionState.status === "error" && control.scope.modelSelectionReload;
 
@@ -57,7 +43,7 @@ export function OrchestrationPanel({
       className="min-w-0 space-y-1.5 border-b border-border pb-2"
       data-testid="orchestration-panel"
     >
-      {/* 面板顶栏：折叠、模式切换、发后退出、清空、退出编排 */}
+      {/* 面板顶栏：折叠、有步骤时才展示执行模式切换、发后退出、清空、退出编排 */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Button
@@ -73,41 +59,42 @@ export function OrchestrationPanel({
             <Waypoints className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{count ? t("count", { count }) : t("emptyTitle")}</span>
             {collapsed ? (
-              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+              <ChevronDown className="size-3.5 shrink-0" />
             ) : (
-              <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
+              <ChevronUp className="size-3.5 shrink-0" />
             )}
           </Button>
-          {!collapsed && count > 0 ? (
+          {count > 0 ? (
             <div
-              className="inline-flex rounded-lg border border-border/75 bg-surface/50 p-0.5"
               role="group"
               aria-label={t("togglePlan")}
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5"
             >
               {modes.map((mode) => (
                 <button
                   key={mode}
                   type="button"
-                  aria-pressed={mode === plan.mode}
-                  onClick={() => change({ ...plan, mode })}
+                  data-testid={`orchestration-mode-${mode}`}
+                  aria-pressed={plan.mode === mode}
                   className={cn(
-                    "cursor-pointer rounded-md px-2 py-0.5 text-ui-xs font-medium transition-colors",
-                    mode === plan.mode
-                      ? "bg-popover text-foreground shadow-2xs"
+                    "cursor-pointer rounded-md px-2 py-0.5 text-ui-xs transition-colors",
+                    plan.mode === mode
+                      ? "bg-background font-medium text-foreground shadow-xs"
                       : "text-foreground-subtle hover:text-foreground",
                   )}
+                  onClick={() => change({ ...plan, mode })}
                 >
-                  {t(mode)}
+                  {t(mode === "workflow" ? "entire" : mode)}
                 </button>
               ))}
             </div>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <label
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle hover:bg-hover hover:text-foreground"
             title={t("autoExitHint")}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle select-none"
           >
             <input
               type="checkbox"
@@ -124,8 +111,8 @@ export function OrchestrationPanel({
               variant="ghost"
               size="sm"
               data-testid="orchestration-clear"
+              className="h-6 px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
               onClick={control.clearPlan}
-              className="h-6 rounded-md px-1.5 text-ui-xs text-foreground-subtle"
             >
               {t("clear")}
             </Button>
@@ -135,10 +122,8 @@ export function OrchestrationPanel({
             variant="ghost"
             size="sm"
             data-testid="orchestration-exit"
-            aria-label={t("disable")}
-            title={t("disable")}
+            className="h-6 gap-0.5 px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
             onClick={control.disable}
-            className="h-6 gap-0.5 rounded-md px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
           >
             <span>{t("exit")}</span>
             <X className="size-3" aria-hidden="true" />
@@ -146,215 +131,202 @@ export function OrchestrationPanel({
         </div>
       </div>
 
-      {modelLoadFailed ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={control.scope.modelSelectionReload}
-          className="h-6 px-1.5 text-ui-xs text-warning"
-          data-testid="orchestration-model-reload"
-        >
-          {intl.formatMessage({ id: "chat.toolbar.model.loadFailedRetry" })}
-        </Button>
-      ) : null}
-
-      {!control.valid && control.taskIssues.size === 0 ? (
-        <p role="alert" className="px-1 text-ui-xs text-warning">
-          {t("unavailable")}
-        </p>
-      ) : null}
-
-      {collapsed ? null : (
-        <div className="lcode-panel-scroll max-h-[min(36dvh,20rem)] min-w-0 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
-          {count === 0 ? (
-            <div className="space-y-2 px-0.5">
-              <div className="flex items-start gap-2 rounded-lg border border-border/75 bg-surface/55 px-2.5 py-2 text-ui-xs">
-                <Sparkles className="mt-0.5 size-3.5 shrink-0 text-foreground-subtle" />
-                <div className="min-w-0 space-y-0.5">
-                  <div className="font-medium text-foreground">{t("emptyBannerTitle")}</div>
-                  <p className="text-foreground-subtle">{t("emptyBannerDesc")}</p>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <div className="px-1 text-ui-xs font-medium text-foreground-subtlest">
-                  {t("preset.heading")}
-                </div>
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                  {control.presets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-testid={`orchestration-preset-${preset.id}`}
-                      onClick={() => control.applyPreset(preset)}
-                      className="min-w-0 cursor-pointer rounded-lg border border-border/80 bg-surface/50 px-2.5 py-2 text-left transition-colors hover:border-border-hover hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                    >
-                      <div className="truncate text-ui-xs font-medium text-foreground">
-                        {preset.title}
-                      </div>
-                      <div className="mt-0.5 line-clamp-2 text-ui-xs text-foreground-subtle">
-                        {preset.description}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
+      {!collapsed ? (
+        <div className="space-y-2">
+          {modelLoadFailed ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-ui-xs">
+              <span>{intl.formatMessage({ id: "chat.toolbar.modelLoadFailed" })}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-ui-xs"
+                data-testid="orchestration-model-reload"
+                onClick={control.scope.modelSelectionReload}
+              >
+                {t("refresh")}
+              </Button>
             </div>
+          ) : null}
+
+          {count === 0 ? (
+            <OrchestrationEmptyGuide control={control} />
           ) : (
-            <div className="space-y-1.5">
-              {plan.stages.map((stage, index) => {
-                const isLaneDrop =
-                  dragTarget?.stageIndex === index && dragTarget.placement === "parallel";
-                const isInsertBefore =
-                  dragTarget?.stageIndex === index && dragTarget.placement === "before";
-                return (
-                  <div key={stage[0]!.id} className="min-w-0 space-y-1">
-                    {index > 0 ? (
+            <>
+              <OrchestrationGoalBar control={control} />
+
+              {/* 步骤泳道：纯展示 + 点击切换底部唯一主输入框目标 */}
+              <div className="lcode-panel-scroll max-h-[38vh] space-y-1.5 overflow-y-auto pr-0.5">
+                {plan.stages.map((stage, stageIndex) => {
+                  const isParallelTarget =
+                    dragTarget?.stageIndex === stageIndex && dragTarget.placement === "parallel";
+                  const isBeforeTarget =
+                    dragTarget?.stageIndex === stageIndex && dragTarget.placement === "before";
+
+                  return (
+                    <div key={`stage-${stageIndex}`} className="space-y-1.5">
+                      {stageIndex > 0 ? (
+                        <div
+                          onDragOver={(event) => {
+                            if (!draggingId) return;
+                            event.preventDefault();
+                            setDragTarget({ stageIndex, placement: "before" });
+                          }}
+                          onDragLeave={() => setDragTarget(null)}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            const sourceId = event.dataTransfer.getData("text/plain") || draggingId;
+                            if (sourceId) control.moveTaskTo(sourceId, stageIndex, "before");
+                            setDraggingId(null);
+                            setDragTarget(null);
+                          }}
+                          className={cn(
+                            "flex items-center gap-2 rounded py-0.5 text-ui-xs text-foreground-subtlest transition-colors",
+                            isBeforeTarget && "bg-primary/10 text-primary",
+                          )}
+                        >
+                          <span className="h-px flex-1 bg-border/70" />
+                          <span>{plan.mode === "steps" ? t("stageConnector") : t("auto")}</span>
+                          <span className="h-px flex-1 bg-border/70" />
+                        </div>
+                      ) : null}
+
                       <div
+                        data-testid={`orchestration-stage-${stageIndex}`}
                         onDragOver={(event) => {
                           if (!draggingId) return;
                           event.preventDefault();
-                          setDragTarget({ stageIndex: index, placement: "before" });
+                          setDragTarget({ stageIndex, placement: "parallel" });
                         }}
-                        onDragLeave={() => setDragTarget(null)}
+                        onDragLeave={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                            setDragTarget(null);
+                          }
+                        }}
                         onDrop={(event) => {
                           event.preventDefault();
-                          if (draggingId) control.moveTaskTo(draggingId, index, "before");
+                          const sourceId = event.dataTransfer.getData("text/plain") || draggingId;
+                          if (sourceId) control.moveTaskTo(sourceId, stageIndex, "parallel");
                           setDraggingId(null);
                           setDragTarget(null);
                         }}
                         className={cn(
-                          "flex items-center justify-center gap-2 rounded py-0.5 text-ui-xs text-foreground-subtlest transition-colors",
-                          isInsertBefore && "bg-primary/15 text-foreground",
+                          "space-y-1.5 rounded-xl border border-border/80 bg-surface/50 p-2 transition-colors",
+                          isParallelTarget && "border-primary bg-primary/5 ring-1 ring-primary/20",
                         )}
                       >
-                        <span className="h-px w-8 bg-border/80" aria-hidden="true" />
-                        <span>{plan.mode === "steps" ? t("stageConnector") : "·"}</span>
-                        <span className="h-px w-8 bg-border/80" aria-hidden="true" />
-                      </div>
-                    ) : null}
-
-                    <div
-                      data-testid="orchestration-stage"
-                      data-stage-index={index}
-                      onDragOver={(event) => {
-                        if (!draggingId) return;
-                        event.preventDefault();
-                        setDragTarget({ stageIndex: index, placement: "parallel" });
-                      }}
-                      onDragLeave={() => setDragTarget(null)}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        if (draggingId) control.moveTaskTo(draggingId, index, "parallel");
-                        setDraggingId(null);
-                        setDragTarget(null);
-                      }}
-                      className={cn(
-                        "min-w-0 rounded-xl border p-1.5 transition-colors",
-                        isLaneDrop
-                          ? "border-primary bg-primary/10"
-                          : "border-border/75 bg-popover-header/55 dark:bg-surface/45",
-                      )}
-                    >
-                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 px-1 text-ui-xs text-foreground-subtle">
-                        <div className="inline-flex items-center gap-1.5">
-                          <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/10 font-mono text-ui-xs font-semibold text-foreground">
-                            {index + 1}
-                          </span>
-                          <span className="font-medium">
-                            {plan.mode === "auto" ? t("auto") : t("stage", { index: index + 1 })}
-                          </span>
-                          {stage.length > 1 ? (
-                            <span className="rounded-full bg-info/15 px-1.5 py-0.2 text-ui-xs text-info">
-                              {t("parallelCount", { count: stage.length })}
+                        <div className="flex items-center justify-between gap-2 text-ui-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex size-4.5 items-center justify-center rounded-full bg-muted font-mono text-ui-xs font-semibold text-foreground">
+                              {stageIndex + 1}
                             </span>
+                            <span className="font-medium text-foreground-subtle">
+                              {plan.mode === "steps"
+                                ? t("stage", { index: stageIndex + 1 })
+                                : t("autoStageTitle", { index: stageIndex + 1 })}
+                            </span>
+                            {stage.length > 1 ? (
+                              <span className="rounded-full bg-muted/80 px-1.5 py-0.2 text-ui-xs text-foreground-subtle">
+                                {t("parallelCount", { count: stage.length })}
+                              </span>
+                            ) : null}
+                          </div>
+                          {!full ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              data-testid="orchestration-parallel"
+                              className="h-6 gap-1 px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+                              onClick={() => control.addInlineTask(stageIndex, true)}
+                            >
+                              <GitBranch className="size-3" aria-hidden="true" />
+                              <span>{t("parallel")}</span>
+                            </Button>
                           ) : null}
                         </div>
-                        <Button
-                          type="button"
-                          disabled={full}
-                          size="sm"
-                          className="h-6 gap-1 rounded-md px-1.5 text-ui-xs"
-                          variant="ghost"
-                          data-testid="orchestration-parallel"
-                          onClick={() => handleQuickAdd(index, true)}
-                        >
-                          <GitBranch className="size-3" aria-hidden="true" />
-                          <span>{t("parallel")}</span>
-                        </Button>
-                      </div>
 
-                      <div
-                        className={cn(
-                          "min-w-0 gap-1.5",
-                          stage.length > 1 ? "grid grid-cols-1 sm:grid-cols-2" : "space-y-1.5",
-                        )}
-                      >
-                        {stage.map((item) => (
-                          <OrchestrationTaskCard
-                            key={item.id}
-                            control={control}
-                            plan={plan}
-                            item={item}
-                            index={index}
-                            issue={control.taskIssues.get(item.id)}
-                            autoFocus={focusedTaskId === item.id}
-                            onDragStart={() => setDraggingId(item.id)}
-                            onDragEnd={() => {
-                              setDraggingId(null);
-                              setDragTarget(null);
-                            }}
-                            onQuickNextStep={() => handleQuickAdd(index + 1, false)}
-                          />
-                        ))}
+                        <div
+                          className={cn(
+                            "grid gap-1.5",
+                            stage.length > 1
+                              ? "grid-cols-1 @md/composer:grid-cols-2"
+                              : "grid-cols-1",
+                          )}
+                        >
+                          {stage.map((item) => (
+                            <OrchestrationTaskCard
+                              key={item.id}
+                              control={control}
+                              plan={plan}
+                              item={item}
+                              stageIndex={stageIndex}
+                              issue={control.taskIssues.get(item.id)}
+                              dragging={draggingId === item.id}
+                              onDragStart={(event) => {
+                                setDraggingId(item.id);
+                                event.dataTransfer.effectAllowed = "move";
+                                event.dataTransfer.setData("text/plain", item.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggingId(null);
+                                setDragTarget(null);
+                              }}
+                            />
+                          ))}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </>
           )}
 
-          {/* 底部添加动作栏 */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-            <div className="flex flex-wrap items-center gap-1">
-              <Button
-                type="button"
-                disabled={full}
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1 rounded-lg px-2 text-ui-xs"
-                data-testid="orchestration-add"
-                onClick={() => handleQuickAdd(plan.stages.length, false)}
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>{count ? t("nextStep") : t("add")}</span>
-              </Button>
-              {workflows ? (
+          {/* 底部快速操作区 */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!full ? (
                 <Button
                   type="button"
-                  disabled={full}
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  className="h-7 gap-1 rounded-lg px-2 text-ui-xs"
-                  data-testid="orchestration-workflow"
-                  onClick={() => open({ kind: "workflow" }, plan.stages.length, false, !count)}
+                  data-testid="orchestration-add-step"
+                  className="h-7 gap-1 rounded-lg px-2.5 text-ui-xs"
+                  onClick={() => control.addInlineTask(plan.stages.length, false)}
                 >
-                  <Workflow className="size-3.5" aria-hidden="true" />
-                  <span>{t(count ? "byWorkflow" : "entire")}</span>
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>{count ? t("nextStep") : t("add")}</span>
                 </Button>
               ) : null}
-              {full ? <span className="text-ui-xs text-foreground-subtle">{t("full")}</span> : null}
+              {!full && workflows ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="orchestration-workflow"
+                  className="h-7 gap-1 rounded-lg px-2 text-ui-xs text-foreground-subtle hover:text-foreground"
+                  onClick={() =>
+                    open({ kind: "workflow", workflow: {} }, plan.stages.length, false, count === 0)
+                  }
+                >
+                  <Workflow className="size-3.5" aria-hidden="true" />
+                  <span>{t("byWorkflow")}</span>
+                </Button>
+              ) : null}
             </div>
-            {count > 1 ? (
-              <span className="hidden text-ui-xs text-foreground-subtlest sm:inline">
+            {full ? (
+              <span className="text-ui-xs text-foreground-subtle">{t("full")}</span>
+            ) : count > 1 ? (
+              <span className="hidden text-ui-xs text-foreground-subtlest @md/composer:inline">
                 {t("dragHint")}
               </span>
             ) : null}
           </div>
         </div>
-      )}
-      {editor ? <TaskEditor key={editor.item.id} control={control} editor={editor} /> : null}
+      ) : null}
+
+      {editor ? <TaskEditor control={control} editor={editor} /> : null}
     </fieldset>
   );
 }

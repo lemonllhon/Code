@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { ModelSelectionView } from "@lcode/services";
-import { LCODE_AGENT_PROVIDER, type ModelSelection } from "@lcode/shared";
+import { LCODE_AGENT_PROVIDER } from "@lcode/shared";
 import {
   taskOrchestrationSchema,
   type OrchestrationTask,
@@ -12,36 +12,38 @@ import { useSubagents } from "@/features/settings/plugins-mcp/hooks/useSubagents
 import type { ModelSelectionState } from "@/features/settings/providers/hooks/useModelSelectionView.js";
 import {
   buildPlanChoicesFromView,
-  findPlanChoice,
+  formatPlanSelectionDisplay,
   resolvePlanAgentDisplayName,
-  type PlanChoice,
 } from "@/features/settings/model-plans/planModelHelpers.js";
 import {
   acceptDraft,
   buildPlanSummaryText,
-  clearDraftPlan,
   createOrchestrationTaskId,
   editTask,
-  moveTaskToStage,
+  readDraft,
+  resolveOrchestrationForSubmission,
   saveDraft,
   scopeKey,
   useOrchestrationDraft,
+  type OrchestrationAttachmentMeta,
 } from "./orchestrationDraft.js";
+import {
+  inspectOrchestrationTaskIssue,
+  type OrchestrationTaskIssue,
+} from "./orchestrationValidation.js";
 import { makeDispatchMentions } from "./dispatchMentions.js";
-import { buildOrchestrationPresets, type OrchestrationPreset } from "./orchestrationPresets.js";
+import { buildOrchestrationPresets } from "./orchestrationPresets.js";
+import { useOrchestrationDraftActions } from "./useOrchestrationDraftActions.js";
 
 export {
   promoteDraft as promoteOrchestrationDraft,
   importOrchestrationDraft,
+  type OrchestrationAttachmentMeta,
 } from "./orchestrationDraft.js";
-
-export type OrchestrationTaskIssue =
-  | "emptyTask"
-  | "missingRole"
-  | "workflowDisabled"
-  | "missingModel"
-  | "missingFallback"
-  | "missingWorkflowModel";
+export {
+  inspectOrchestrationTaskIssue,
+  type OrchestrationTaskIssue,
+} from "./orchestrationValidation.js";
 
 interface Scope {
   workspacePath: string;
@@ -51,6 +53,9 @@ interface Scope {
   modelSelectionView?: ModelSelectionView | null;
   modelSelectionState: ModelSelectionState;
   modelSelectionReload?: () => void;
+  liveEditorText?: string;
+  attachments?: readonly OrchestrationAttachmentMeta[];
+  onTargetSwitch?: (nextTarget: "goal" | string, nextText: string) => void;
 }
 export type TaskSeed = Pick<OrchestrationTask, "kind" | "role" | "selection" | "workflow">;
 interface Editor {
@@ -71,42 +76,21 @@ export function useDispatchLabels() {
   );
 }
 
-function optionAvailable(choices: readonly PlanChoice[], selection?: ModelSelection) {
-  if (!selection) return true;
-  const choice = findPlanChoice([...choices], selection);
-  return (
-    !!choice &&
-    (!selection.options?.reasoningLevel ||
-      choice.reasoningLevel.includes(selection.options.reasoningLevel)) &&
-    (!selection.options?.speed || choice.speed.includes(selection.options.speed))
-  );
-}
-
-export function inspectOrchestrationTaskIssue(
-  task: OrchestrationTask,
-  ctx: { roles: ReadonlyMap<string, string>; workflows: boolean; choices: readonly PlanChoice[] },
-): OrchestrationTaskIssue | null {
-  if (!task.task.trim()) return "emptyTask";
-  if (task.kind === "workflow" && !ctx.workflows) return "workflowDisabled";
-  if (task.role && !ctx.roles.has(task.role)) return "missingRole";
-  if (!optionAvailable(ctx.choices, task.selection)) return "missingModel";
-  if (!optionAvailable(ctx.choices, task.fallback)) return "missingFallback";
-  if (
-    task.workflow &&
-    (!optionAvailable(ctx.choices, task.workflow.selection) ||
-      (task.workflow.actors ?? []).some((actor) => !optionAvailable(ctx.choices, actor.selection)))
-  ) {
-    return "missingWorkflowModel";
-  }
-  return null;
-}
-
 export function useComposerOrchestration(scope: Scope) {
-  const { workspacePath, workspaceIdentity, scopeId, modelSelectionView } = scope;
+  const {
+    workspacePath,
+    workspaceIdentity,
+    scopeId,
+    modelSelectionView,
+    liveEditorText = "",
+    attachments = [],
+    onTargetSwitch,
+  } = scope;
   const key = scopeKey(workspacePath, workspaceIdentity, scopeId);
   const draft = useOrchestrationDraft(key);
   const [editing, setEditing] = useState<Editor | null>(null);
-  const { enabled, collapsed, autoExit } = draft;
+  const clearModalEditor = useCallback(() => setEditing(null), []);
+  const { enabled, collapsed, autoExit, attachmentScopes } = draft;
   const editor = editing?.key === key && enabled ? editing : null;
   const { locale, intl } = useLCodeIntl();
   const t = useDispatchLabels();
@@ -136,29 +120,93 @@ export function useComposerOrchestration(scope: Scope) {
   );
   const plan = enabled ? draft.plan : undefined;
   const tasks = useMemo(() => plan?.stages.flat() ?? [], [plan]);
-  // 空正文时使用有序摘要，避免任务开头的斜杠被识别为整轮命令。
-  const summary = useMemo(() => (plan ? buildPlanSummaryText(plan) : ""), [plan]);
+  const editingTarget = useMemo<"goal" | string>(() => {
+    if (!enabled || draft.editingTarget === "goal") return "goal";
+    return tasks.some((item) => item.id === draft.editingTarget) ? draft.editingTarget : "goal";
+  }, [draft.editingTarget, enabled, tasks]);
+  const goalText = enabled && editingTarget !== "goal" ? draft.goalText : liveEditorText;
+
+  const executorLabelOf = useCallback(
+    (item: OrchestrationTask): string => {
+      if (item.kind === "main") return t("main");
+      if (item.kind === "workflow") return item.workflow?.name ?? t("workflow");
+      if (item.role) return roles.get(item.role) ?? item.role;
+      return t("autoRole");
+    },
+    [roles, t],
+  );
+
+  const activeTargetInfo = useMemo(() => {
+    if (!enabled || !plan || editingTarget === "goal") return null;
+    for (let stageIndex = 0; stageIndex < plan.stages.length; stageIndex += 1) {
+      const task = plan.stages[stageIndex]?.find((item) => item.id === editingTarget);
+      if (task) {
+        const modelLabel =
+          task.kind === "agent" && task.selection
+            ? formatPlanSelectionDisplay(task.selection, choices, intl).summary
+            : task.kind === "main"
+              ? t("main")
+              : t("rolePlan");
+        return { stageIndex, task, executorLabel: executorLabelOf(task), modelLabel };
+      }
+    }
+    return null;
+  }, [choices, editingTarget, enabled, executorLabelOf, intl, plan, t]);
+
+  const resolvedSubmission = useMemo(() => {
+    if (!plan) return { plan: undefined, emptyTaskIds: [] as string[] };
+    return resolveOrchestrationForSubmission({
+      plan,
+      goalText,
+      attachments,
+      attachmentScopes,
+      formatInheritedTask: (item) =>
+        t("inheritedTaskTemplate", { executor: executorLabelOf(item) }),
+      formatAttachmentRef: (files) => t("stepAttachmentRefPrefix", { files: files.join(", ") }),
+    });
+  }, [attachmentScopes, attachments, executorLabelOf, goalText, plan, t]);
+
+  const summary = useMemo(
+    () => (resolvedSubmission.plan ? buildPlanSummaryText(resolvedSubmission.plan) : ""),
+    [resolvedSubmission.plan],
+  );
+  const allowEmptyTask = goalText.trim().length > 0;
   const taskIssues = useMemo(() => {
     const map = new Map<string, OrchestrationTaskIssue>();
     for (const item of tasks) {
-      const issue = inspectOrchestrationTaskIssue(item, { roles, workflows, choices });
+      const issue = inspectOrchestrationTaskIssue(item, {
+        roles,
+        workflows,
+        choices,
+        allowEmptyTask,
+      });
       if (issue) map.set(item.id, issue);
     }
     return map;
-  }, [choices, roles, tasks, workflows]);
+  }, [allowEmptyTask, choices, roles, tasks, workflows]);
   const usable = useCallback(
     (task: OrchestrationTask) =>
       inspectOrchestrationTaskIssue(task, { roles, workflows, choices }) === null,
     [roles, workflows, choices],
   );
   const valid = useMemo(
-    () => !plan || (taskOrchestrationSchema.safeParse(plan).success && taskIssues.size === 0),
-    [plan, taskIssues],
+    () =>
+      !resolvedSubmission.plan ||
+      (resolvedSubmission.emptyTaskIds.length === 0 &&
+        taskOrchestrationSchema.safeParse(resolvedSubmission.plan).success &&
+        taskIssues.size === 0),
+    [resolvedSubmission.emptyTaskIds.length, resolvedSubmission.plan, taskIssues],
   );
-  const change = useCallback(
-    (next: TaskOrchestration) => saveDraft(key, { ...draft, plan: next }),
-    [draft, key],
-  );
+
+  const actions = useOrchestrationDraftActions({
+    key,
+    liveEditorText,
+    tasks,
+    editingTarget,
+    clearModalEditor,
+    onTargetSwitch,
+  });
+
   const open = useCallback(
     (
       seed: TaskSeed | OrchestrationTask,
@@ -168,78 +216,25 @@ export function useComposerOrchestration(scope: Scope) {
     ) => {
       if (!("id" in seed) && draft.plan.stages.flat().length >= 24) return;
       const item =
-        "id" in seed
-          ? seed
-          : {
-              ...seed,
-              task: "",
-              id: createOrchestrationTaskId("task"),
-            };
+        "id" in seed ? seed : { ...seed, task: "", id: createOrchestrationTaskId("task") };
       setEditing({ key, original: draft.plan, item, stage, parallel, entire });
     },
     [key, draft.plan],
   );
-  const addInlineTask = useCallback(
-    (stage = draft.plan.stages.length, parallel = false, seed?: Partial<TaskSeed>) => {
-      if (draft.plan.stages.flat().length >= 24) return null;
-      const id = createOrchestrationTaskId("task");
-      const item: OrchestrationTask = {
-        id,
-        kind: seed?.kind ?? "agent",
-        task: "",
-        ...(seed?.role ? { role: seed.role } : {}),
-        ...(seed?.selection ? { selection: seed.selection } : {}),
-        ...(seed?.workflow ? { workflow: seed.workflow } : {}),
-      };
-      const next = editTask(draft.plan, item, stage, parallel);
-      if (!draft.plan.stages.length) next.mode = "steps";
-      saveDraft(key, { ...draft, enabled: true, collapsed: false, plan: next });
-      return id;
-    },
-    [draft, key],
-  );
-  const updateTaskInline = useCallback(
-    (id: string, updater: (current: OrchestrationTask) => OrchestrationTask) => {
-      const stages = draft.plan.stages.map((group) =>
-        group.map((item) => (item.id === id ? updater(item) : item)),
-      );
-      const nextMode =
-        draft.plan.mode === "workflow" &&
-        (stages.length !== 1 || stages[0]?.length !== 1 || stages[0]?.[0]?.kind !== "workflow")
-          ? "steps"
-          : draft.plan.mode;
-      saveDraft(key, { ...draft, plan: { mode: nextMode, stages } });
-    },
-    [draft, key],
-  );
-  const moveTaskTo = useCallback(
-    (id: string, targetStage: number, placement: "parallel" | "before" | "after" = "parallel") => {
-      const next = moveTaskToStage(draft.plan, id, targetStage, placement);
-      if (next !== draft.plan) {
-        saveDraft(key, { ...draft, plan: next });
-      }
-    },
-    [draft, key],
-  );
-  const applyPreset = useCallback(
-    (preset: OrchestrationPreset) => {
-      const next = preset.build();
-      setEditing(null);
-      saveDraft(key, { ...draft, enabled: true, collapsed: false, plan: next });
-    },
-    [draft, key],
-  );
+
   const presets = useMemo(
     () => (enabled ? buildOrchestrationPresets({ t, roles, workflows, choices }) : []),
     [choices, enabled, roles, t, workflows],
   );
+  // 仅在编辑「总需求」时提供 @模型/@角色 快捷点名；编辑具体步骤时让 @ 专注于文件/会话/插件引用。
   const mentions = useMemo(
     () =>
-      enabled && tasks.length < 24
+      enabled && editingTarget === "goal" && tasks.length < 24
         ? makeDispatchMentions(t, open, choices, roles, workflows)
         : undefined,
-    [enabled, t, open, choices, roles, workflows, tasks.length],
+    [enabled, editingTarget, t, open, choices, roles, workflows, tasks.length],
   );
+
   function preview(item: OrchestrationTask) {
     if (!editor || editor.original !== plan || !usable(item)) return;
     const next = editTask(editor.original, item, editor.stage, editor.parallel);
@@ -248,19 +243,22 @@ export function useComposerOrchestration(scope: Scope) {
     const checked = taskOrchestrationSchema.safeParse(next);
     return checked.success ? checked.data : undefined;
   }
-  const toggle = useCallback(() => {
-    setEditing(null);
-    saveDraft(key, { ...draft, enabled: !enabled, collapsed: false });
-  }, [draft, enabled, key]);
+
   return {
     key,
     scope,
     enabled,
     collapsed,
     autoExit,
+    editingTarget,
+    activeTargetInfo,
+    goalText,
+    attachments,
+    attachmentScopes,
     editor,
     workflows,
     plan,
+    resolvedPlan: resolvedSubmission.plan,
     valid,
     taskIssues,
     summary,
@@ -272,32 +270,20 @@ export function useComposerOrchestration(scope: Scope) {
     roleError: catalog.error,
     loadingRoles: catalog.loading,
     refreshRoles: catalog.refresh,
-    toggle,
-    disable: () => {
-      setEditing(null);
-      saveDraft(key, { ...draft, enabled: false, collapsed: false });
-    },
-    clearPlan: () => {
-      setEditing(null);
-      clearDraftPlan(key);
-    },
-    setAutoExit: (nextAutoExit: boolean) => saveDraft(key, { ...draft, autoExit: nextAutoExit }),
-    collapse: () => saveDraft(key, { ...draft, collapsed: !collapsed }),
-    change,
+    executorLabelOf,
     open,
-    addInlineTask,
-    updateTaskInline,
-    moveTaskTo,
-    applyPreset,
     preview,
-    close: () => setEditing(null),
+    close: clearModalEditor,
     commit: (item: OrchestrationTask) => {
       const next = preview(item);
       if (!next) return;
-      saveDraft(key, { enabled: true, collapsed: false, autoExit: draft.autoExit, plan: next });
+      const latest = readDraft(key);
+      saveDraft(key, { ...latest, enabled: true, collapsed: false, plan: next });
+      if (latest.editingTarget === item.id) onTargetSwitch?.(item.id, item.task);
       setEditing(null);
     },
     accept: () => acceptDraft(key, plan),
+    ...actions,
   };
 }
 

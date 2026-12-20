@@ -10,15 +10,20 @@ import {
   buildPlanSummaryText,
   clearDraftPlan,
   editTask,
+  extractTaskMentions,
   importOrchestrationDraft,
   moveTask,
   moveTaskToStage,
   promoteDraft,
+  pruneAttachmentScopes,
   readDraft,
   removeTask,
   resetDraft,
+  resolveOrchestrationForSubmission,
   saveDraft,
   scopeKey,
+  setAttachmentScopeShared,
+  toggleAttachmentScopeTask,
 } from "./orchestrationDraft.js";
 import { buildOrchestrationPresets } from "./orchestrationPresets.js";
 
@@ -97,7 +102,15 @@ test("draft isolation, autoExit default, opt-out stay-open, clearDraftPlan and s
   assert.equal(readDraft(scopeKey("/w", "host-b", "real")).enabled, false);
 
   // 关闭 autoExit 后，消费计划但模式留在当前会话
-  saveDraft(promotedKey, { enabled: true, collapsed: false, autoExit: false, plan });
+  saveDraft(promotedKey, {
+    enabled: true,
+    collapsed: false,
+    autoExit: false,
+    editingTarget: "goal",
+    goalText: "",
+    attachmentScopes: {},
+    plan,
+  });
   acceptDraft(promotedKey, plan);
   const continuous = readDraft(promotedKey);
   assert.equal(continuous.enabled, true);
@@ -105,12 +118,23 @@ test("draft isolation, autoExit default, opt-out stay-open, clearDraftPlan and s
   assert.deepEqual(continuous.plan.stages, []);
 
   // clearDraftPlan 只清空计划条目，保留开启态与 autoExit 选择
-  saveDraft(promotedKey, { enabled: true, collapsed: true, autoExit: false, plan });
+  saveDraft(promotedKey, {
+    enabled: true,
+    collapsed: true,
+    autoExit: false,
+    editingTarget: "api",
+    goalText: "keep goal",
+    attachmentScopes: { img1: ["api"] },
+    plan,
+  });
   clearDraftPlan(promotedKey);
   const cleared = readDraft(promotedKey);
   assert.equal(cleared.enabled, true);
   assert.equal(cleared.collapsed, false);
   assert.equal(cleared.autoExit, false);
+  assert.equal(cleared.editingTarget, "goal");
+  assert.equal(cleared.goalText, "keep goal");
+  assert.deepEqual(cleared.attachmentScopes, {});
   assert.deepEqual(cleared.plan.stages, []);
 });
 
@@ -157,4 +181,62 @@ test("buildOrchestrationPresets generates schema-valid plans adapted to availabl
       false,
     );
   }
+});
+
+test("multi-step attachment scoping, mention extraction, and goal inheritance resolve cleanly", () => {
+  assert.deepEqual(extractTaskMentions("Check @DESIGN.md and @src/app.tsx and @DESIGN.md"), [
+    "@DESIGN.md",
+    "@src/app.tsx",
+  ]);
+
+  let scopes: Record<string, string[]> = {};
+  scopes = toggleAttachmentScopeTask(scopes, "img-1", "ui");
+  scopes = toggleAttachmentScopeTask(scopes, "img-1", "review");
+  assert.deepEqual(scopes["img-1"], ["ui", "review"]);
+  scopes = toggleAttachmentScopeTask(scopes, "img-1", "review");
+  assert.deepEqual(scopes["img-1"], ["ui"]);
+  scopes = setAttachmentScopeShared(scopes, "img-1");
+  assert.equal("img-1" in scopes, false);
+
+  const pruned = pruneAttachmentScopes(
+    { "img-1": ["ui", "deleted"], "img-2": ["api"] },
+    new Set(["ui", "api"]),
+    new Set(["img-1"]),
+  );
+  assert.deepEqual(pruned, { "img-1": ["ui"] });
+
+  const draftPlan = {
+    mode: "steps" as const,
+    stages: [
+      [
+        { id: "ui", kind: "agent" as const, role: "frontend", task: "" },
+        { id: "api", kind: "agent" as const, role: "backend", task: "Build API" },
+      ],
+    ],
+  };
+  const resolved = resolveOrchestrationForSubmission({
+    plan: draftPlan,
+    goalText: "Rebuild settings page using mockup",
+    attachments: [
+      { id: "img-1", filename: "mockup.png", isImage: true },
+      { id: "doc-1", filename: "spec.md", isImage: false },
+    ],
+    attachmentScopes: { "img-1": ["ui", "api"] },
+    formatInheritedTask: (item) => `Inherit as ${item.role ?? item.kind}`,
+    formatAttachmentRef: (files) => `[Attached: ${files.join(", ")}]`,
+  });
+  assert.deepEqual(resolved.emptyTaskIds, []);
+  assert.equal(resolved.plan.stages[0]?.[0]?.task, "Inherit as frontend\n[Attached: mockup.png]");
+  assert.equal(resolved.plan.stages[0]?.[1]?.task, "Build API\n[Attached: mockup.png]");
+  assert.equal(taskOrchestrationSchema.safeParse(resolved.plan).success, true);
+
+  const missingGoal = resolveOrchestrationForSubmission({
+    plan: draftPlan,
+    goalText: "",
+    attachments: [],
+    attachmentScopes: {},
+    formatInheritedTask: () => "unused",
+    formatAttachmentRef: () => "",
+  });
+  assert.deepEqual(missingGoal.emptyTaskIds, ["ui"]);
 });

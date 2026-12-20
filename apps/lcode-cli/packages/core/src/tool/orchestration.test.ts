@@ -67,6 +67,7 @@ test("only explicit tasks are executable, proposals are inert, incomplete text i
   assert.match(draft.instruction(), /lcode-orchestration/);
   assert.throws(() => draft.claim("agent", "api", "call"));
   const c = new OrchestrationController({ mode: "auto", stages: plan.stages.slice(1, 2) });
+  assert.match(c.instruction(), /step-scoped attachments/);
   assert.equal(c.continueAfterText("ok"), true);
   assert.throws(() => c.continueAfterText("ok"), /remaining assignments/);
   assert.equal(draft.continueAfterText("not a proposal"), true);

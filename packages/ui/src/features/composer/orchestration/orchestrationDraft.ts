@@ -55,6 +55,8 @@ export function clearDraftPlan(key: string) {
     ...current,
     enabled: true,
     collapsed: false,
+    editingTarget: "goal",
+    attachmentScopes: {},
     plan: initial.plan,
   });
 }
@@ -72,6 +74,9 @@ export function importOrchestrationDraft(
       enabled: true,
       collapsed: false,
       autoExit: current.autoExit,
+      editingTarget: "goal",
+      goalText: current.goalText,
+      attachmentScopes: {},
       plan: checked.data,
     });
   }
@@ -110,6 +115,9 @@ export function acceptDraft(key: string, submitted?: TaskOrchestration) {
       ...draft,
       enabled: shouldExit ? false : draft.enabled,
       collapsed: false,
+      editingTarget: "goal",
+      goalText: "",
+      attachmentScopes: {},
       plan: initial.plan,
     });
   }
@@ -218,4 +226,121 @@ export function moveTaskToStage(
   insertAt = Math.max(0, Math.min(insertAt, stages.length));
   stages.splice(insertAt, 0, [task]);
   return withStages(plan, stages);
+}
+
+/** 从步骤文本提取 @文件/@会话/@插件 引用标签用于卡片预览（仅展示，不改变执行权限）。 */
+export function extractTaskMentions(text: string): string[] {
+  if (!text) return [];
+  const matches = text.match(/(?:^|\s)(@[^\s@]{1,80})/g);
+  if (!matches) return [];
+  return [...new Set(matches.map((item) => item.trim()))].slice(0, 6);
+}
+
+/** 多对多附件归属：切换某附件是否绑定到指定步骤（全部取消时回到全部步骤共享）。 */
+export function toggleAttachmentScopeTask(
+  scopes: Record<string, string[]>,
+  attachmentId: string,
+  taskId: string,
+): Record<string, string[]> {
+  const current = scopes[attachmentId] ?? [];
+  const exists = current.includes(taskId);
+  const nextIds = exists ? current.filter((id) => id !== taskId) : [...current, taskId];
+  const next = { ...scopes };
+  if (nextIds.length === 0) delete next[attachmentId];
+  else next[attachmentId] = nextIds;
+  return next;
+}
+
+/** 将某附件设为全部步骤共享（清除专属步骤绑定）。 */
+export function setAttachmentScopeShared(
+  scopes: Record<string, string[]>,
+  attachmentId: string,
+): Record<string, string[]> {
+  if (!(attachmentId in scopes)) return scopes;
+  const next = { ...scopes };
+  delete next[attachmentId];
+  return next;
+}
+
+/** 清理已删除步骤或已移除附件的悬挂归属记录，避免残留无效 taskId。 */
+export function pruneAttachmentScopes(
+  scopes: Record<string, string[]>,
+  validTaskIds: ReadonlySet<string>,
+  validAttachmentIds?: ReadonlySet<string>,
+): Record<string, string[]> {
+  let changed = false;
+  const next: Record<string, string[]> = {};
+  for (const [attId, ids] of Object.entries(scopes)) {
+    if (validAttachmentIds && !validAttachmentIds.has(attId)) {
+      changed = true;
+      continue;
+    }
+    const filtered = ids.filter((id) => validTaskIds.has(id));
+    if (filtered.length !== ids.length) changed = true;
+    if (filtered.length > 0) next[attId] = filtered;
+    else if (ids.length > 0) changed = true;
+  }
+  return changed ? next : scopes;
+}
+
+export interface OrchestrationAttachmentMeta {
+  id: string;
+  filename: string;
+  objectUrl?: string;
+  isImage?: boolean;
+}
+
+/**
+ * 提交前解析最终 TaskOrchestration：
+ * - 若步骤未写独立说明但本轮总需求非空，则自动按角色/执行者生成承接指令，不再因空卡片锁死发送；
+ * - 若本步骤绑定了专属图片/文件，则在指令末尾追加清晰附件清单，方便主会话派发时透传路径。
+ */
+export function resolveOrchestrationForSubmission(params: {
+  plan: TaskOrchestration;
+  goalText: string;
+  attachments: readonly OrchestrationAttachmentMeta[];
+  attachmentScopes: Record<string, string[]>;
+  formatInheritedTask: (task: OrchestrationTask) => string;
+  formatAttachmentRef: (filenames: string[]) => string;
+}): { plan: TaskOrchestration; emptyTaskIds: string[] } {
+  const {
+    plan,
+    goalText,
+    attachments,
+    attachmentScopes,
+    formatInheritedTask,
+    formatAttachmentRef,
+  } = params;
+  if (!plan.stages.length) return { plan, emptyTaskIds: [] };
+
+  const hasGoal = goalText.trim().length > 0;
+  const emptyTaskIds: string[] = [];
+
+  const stages = plan.stages.map((stage) =>
+    stage.map((item) => {
+      let resolvedText = item.task.trim();
+      if (!resolvedText) {
+        if (hasGoal) {
+          resolvedText = formatInheritedTask(item).trim();
+        } else {
+          emptyTaskIds.push(item.id);
+          return item;
+        }
+      }
+      const boundFiles = attachments
+        .filter((att) => (attachmentScopes[att.id] ?? []).includes(item.id))
+        .map((att) => att.filename);
+      if (boundFiles.length > 0) {
+        const refLine = formatAttachmentRef(boundFiles);
+        const combined = `${resolvedText}\n${refLine}`;
+        resolvedText = combined.slice(0, 6000);
+      }
+      return resolvedText === item.task ? item : { ...item, task: resolvedText };
+    }),
+  );
+
+  return {
+    plan: { ...plan, stages },
+    emptyTaskIds,
+  };
 }

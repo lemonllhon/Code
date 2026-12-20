@@ -1,11 +1,19 @@
 import { create } from "zustand";
 import { taskOrchestrationSchema, type TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 
+export type OrchestrationEditingTarget = "goal" | string;
+
 export interface OrchestrationDraft {
   enabled: boolean;
   collapsed: boolean;
   /** 非空编排发送被接受后自动退出编排模式，避免下一句普通对话误入 AI 规划空态。 */
   autoExit: boolean;
+  /** 底部唯一主输入框当前编辑目标："goal"（本轮总需求）或指定步骤 task.id。 */
+  editingTarget: OrchestrationEditingTarget;
+  /** 当底部主输入框正在编辑某具体步骤时，暂存本轮总需求文本，防止切换目标或刷新丢失。 */
+  goalText: string;
+  /** 本轮各附件（按 attachmentId）多选绑定的步骤 taskId 列表；空数组或缺省表示全部步骤共享。 */
+  attachmentScopes: Record<string, string[]>;
   plan: TaskOrchestration;
 }
 
@@ -18,6 +26,9 @@ export const initialDraft: OrchestrationDraft = {
   enabled: false,
   collapsed: false,
   autoExit: true,
+  editingTarget: "goal",
+  goalText: "",
+  attachmentScopes: {},
   plan: { mode: "auto", stages: [] },
 };
 
@@ -44,13 +55,27 @@ export function restoreDraft(key: string): OrchestrationDraft {
           }
         : rawPlan;
     const plan = taskOrchestrationSchema.safeParse(sanitizedPlan);
-    if (plan.success)
+    if (plan.success) {
+      const validIds = new Set(plan.data.stages.flat().map((task) => task.id));
+      const restoredScopes: Record<string, string[]> = {};
+      if (value.attachmentScopes && typeof value.attachmentScopes === "object") {
+        for (const [attId, ids] of Object.entries(value.attachmentScopes)) {
+          if (!Array.isArray(ids)) continue;
+          const filtered = ids.filter((id) => typeof id === "string" && validIds.has(id));
+          if (filtered.length > 0) restoredScopes[attId] = [...new Set(filtered)];
+        }
+      }
       return {
         enabled: value.enabled === true,
         collapsed: value.collapsed === true,
         autoExit: value.autoExit !== false,
+        // 刷新或重新打开会话时统一回到「总需求」焦点，确保与主输入框草稿严格对齐。
+        editingTarget: "goal",
+        goalText: typeof value.goalText === "string" ? value.goalText : "",
+        attachmentScopes: restoredScopes,
         plan: plan.data,
       };
+    }
   } catch {
     // 隐私模式下仍支持窗口内切换会话。
     return initialDraft;
