@@ -115,3 +115,22 @@ test("宽屏状态面板自适应会话容器高度且顶部控制栏与滚动�
   assert.doesNotMatch(chromeBlock, /\babsolute\b/u);
   assert.match(chromeBlock, /\bshrink-0\b/u);
 });
+
+test("编排状态分区按 turnId 隔离、补齐后续分割线，并在智能体折叠态展示已结束计数", () => {
+  assert.match(
+    source,
+    /<ConversationOrchestrationStatusSection\s+key=\{orchestrationProgress\.turnId\}/u,
+  );
+  const subagentSection = source.slice(
+    source.indexOf("function SubagentStatusSection("),
+    source.indexOf("function EndedDirectoryRow("),
+  );
+  assert.match(subagentSection, /data-testid="status-panel-ended-agents-summary"/u);
+  assert.match(subagentSection, /!isOpen && endedSubagentCount > 0/u);
+  const trailingSections = source.slice(source.indexOf("<ConversationOrchestrationStatusSection"));
+  assert.equal(
+    (trailingSections.match(/canRenderOrchestration \|\|/gu) ?? []).length >= 3,
+    true,
+    "工作流/智能体/终端分区必须将 canRenderOrchestration 纳入顶部分割线判定",
+  );
+});

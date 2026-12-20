@@ -242,7 +242,16 @@ export function projectTurnOrchestrationProgress(params: {
   };
 }
 
-/** 从完整会话快照窗口提取最新一次非空任务编排的实时进度，供右上角状态面板联动展示。 */
+/**
+ * 从完整会话快照窗口提取最新真实用户轮次（origin === "realUser"）的非空任务编排进度，
+ * 供右上角状态面板联动展示。
+ *
+ * 修复原因：此前倒序扫描整个 rows 窗口抓任意历史 orchestration，用户取消任务编排并
+ * 发起新一轮普通对话后，右上角仍长期死锁在上一轮的「任务编排 · 全部完成」。
+ * 修复依据：先定位最新一轮真实用户输入所在的 turnId（同轮 guided 引导不覆盖，后台结果
+ * 等非 realUser 合成轮次不打断当前编排展示），仅当该最新真实轮次本身带有非空编排时
+ * 才投影进度，确保 desktop-continuous 实时流与 web-remote-replayable 冷恢复严格一致。
+ */
 export function selectSessionOrchestrationProgress(params: {
   rows?: readonly ConversationRow[];
   workflowRuns?: readonly WorkflowRunState[];
@@ -250,29 +259,40 @@ export function selectSessionOrchestrationProgress(params: {
   const { rows, workflowRuns } = params;
   if (!rows?.length) return null;
 
-  let latestOrchestrated: { turnId: string; plan: TaskOrchestration } | null = null;
+  let latestRealUserTurnId: string | null = null;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
-    if (row?.kind === "userInput" && row.orchestration && row.orchestration.stages.length > 0) {
-      latestOrchestrated = { turnId: row.turnId, plan: row.orchestration };
+    if (row?.kind === "userInput" && row.origin === "realUser") {
+      latestRealUserTurnId = row.turnId;
       break;
     }
   }
-  if (!latestOrchestrated) return null;
+  if (!latestRealUserTurnId) return null;
 
+  let latestOrchestrationPlan: TaskOrchestration | null = null;
   let turnHeader: TurnHeaderRow | undefined;
   const workRows: ConversationRow[] = [];
   for (const row of rows) {
-    if (row.turnId !== latestOrchestrated.turnId) continue;
-    if (row.kind === "turnHeader") turnHeader = row;
-    else if (row.kind === "subagent" || row.kind === "toolCall") workRows.push(row);
+    if (row.turnId !== latestRealUserTurnId) continue;
+    if (row.kind === "turnHeader") {
+      turnHeader = row;
+    } else if (
+      row.kind === "userInput" &&
+      row.orchestration &&
+      row.orchestration.stages.length > 0
+    ) {
+      latestOrchestrationPlan = row.orchestration;
+    } else if (row.kind === "subagent" || row.kind === "toolCall") {
+      workRows.push(row);
+    }
   }
+  if (!latestOrchestrationPlan) return null;
 
   const workflowRunByToolCallId = buildWorkflowRunByToolCallId(workflowRuns);
 
   return projectTurnOrchestrationProgress({
-    turnId: latestOrchestrated.turnId,
-    plan: latestOrchestrated.plan,
+    turnId: latestRealUserTurnId,
+    plan: latestOrchestrationPlan,
     turnHeader,
     workRows,
     workflowRunByToolCallId,

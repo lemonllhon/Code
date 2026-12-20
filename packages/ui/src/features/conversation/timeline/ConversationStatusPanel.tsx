@@ -1195,7 +1195,15 @@ function SubagentStatusSection({
       separated={separated}
       title={title}
       trailing={(isOpen) =>
-        subagents.length === 0 ? null : isOpen ? (
+        subagents.length === 0 ? (
+          // 修复原因：无运行中代理且仅剩历史已结束代理时，默认折叠的「智能体」标题行右侧原本为空，
+          // 视觉上像一条截断空行。折叠态补充「已结束 N」计数，展开后交由内部目录行展示避免重复。
+          !isOpen && endedSubagentCount > 0 ? (
+            <span data-testid="status-panel-ended-agents-summary" className="shrink-0 tabular-nums">
+              {intl.formatMessage({ id: "chat.statusPanel.endedAgents" })} {endedSubagentCount}
+            </span>
+          ) : null
+        ) : isOpen ? (
           <span>{formatRunningSubagentCount(intl.formatMessage, subagents.length)}</span>
         ) : (
           <>
@@ -2012,6 +2020,7 @@ function ConversationStatusPanelImpl({
                   ? canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
+                    canRenderOrchestration ||
                     canRenderWorkflows ||
                     canRenderAgents ||
                     canRenderTerminals
@@ -2032,6 +2041,7 @@ function ConversationStatusPanelImpl({
                   ? canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
+                    canRenderOrchestration ||
                     canRenderWorkflows ||
                     canRenderAgents ||
                     canRenderTerminals ||
@@ -2042,6 +2052,7 @@ function ConversationStatusPanelImpl({
           ) : null}
           {canRenderOrchestration && orchestrationProgress ? (
             <ConversationOrchestrationStatusSection
+              key={orchestrationProgress.turnId}
               progress={orchestrationProgress}
               parentSessionId={parentSessionId}
               rootSessionId={rootSessionId}
@@ -2069,6 +2080,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
+                    canRenderOrchestration ||
                     ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution)
                   }
                   parentSessionId={parentSessionId}
@@ -2091,6 +2103,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
+                    canRenderOrchestration ||
                     ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution) ||
                     canRenderWorkflows
                   }
@@ -2112,6 +2125,7 @@ function ConversationStatusPanelImpl({
                     canRenderGit ||
                     canRenderGoal ||
                     canRenderSessionPlans ||
+                    canRenderOrchestration ||
                     ((canRenderRoles || canRenderContextReadout) && !hasActiveExecution) ||
                     canRenderWorkflows ||
                     canRenderAgents

@@ -84,6 +84,32 @@ for (const width of [390, 1280])
       await el("apply-stop").click();
       assert.equal((await receipt()).action, "stop");
 
+      // 5. 右上角状态面板：运行中自动展开、完成后自动折叠且允许手动展开；新普通轮次立即清除旧编排；
+      //    折叠态智能体标题展示「已结束 2」并在展开后交由内部目录行展示
+      const statusPanel = el("chat-summary-panel");
+      await statusPanel.waitFor();
+      const orchToggle = statusPanel.getByTestId("status-panel-orchestration-toggle");
+      assert.equal(await orchToggle.getAttribute("aria-expanded"), "true");
+      assert.equal(
+        await statusPanel.getByTestId("status-panel-ended-agents-summary").textContent(),
+        "已结束 2",
+      );
+
+      await el("phase-done").click();
+      assert.equal(await orchToggle.getAttribute("aria-expanded"), "false");
+      assert.match(await orchToggle.textContent(), /全部完成 · 2 项/);
+      await orchToggle.click();
+      assert.equal(await orchToggle.getAttribute("aria-expanded"), "true");
+
+      await el("phase-normal-followup").click();
+      assert.equal(await statusPanel.getByTestId("status-panel-orchestration").count(), 0);
+      assert.equal(
+        await statusPanel.getByTestId("status-panel-ended-agents-summary").textContent(),
+        "已结束 2",
+      );
+      await statusPanel.locator('[data-status-section-trigger="agent"]').click();
+      assert.equal(await statusPanel.getByTestId("status-panel-ended-agents-summary").count(), 0);
+
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
         false,

@@ -211,3 +211,168 @@ test("projectTurnOrchestrationProgress maps CreateWorkflow toolCall to live Work
   assert.equal(completed.overallStatus, "done");
   assert.equal(completed.doneCount, 4);
 });
+
+test("selectSessionOrchestrationProgress clears stale orchestration after a follow-up normal realUser turn", () => {
+  const rows: ConversationRow[] = [
+    {
+      kind: "turnHeader",
+      rowId: 1,
+      turnId: "turn-orch",
+      origin: "userInput",
+      state: "completedSuccess",
+      startedAt: 100,
+      createdAt: 100,
+      createdAtSeq: 1,
+    },
+    {
+      kind: "userInput",
+      rowId: 2,
+      turnId: "turn-orch",
+      text: "Release v6.7.2",
+      origin: "realUser",
+      orchestration: samplePlan,
+      createdAt: 100,
+      createdAtSeq: 2,
+    },
+    {
+      kind: "turnHeader",
+      rowId: 3,
+      turnId: "turn-normal",
+      origin: "userInput",
+      state: "running",
+      startedAt: 200,
+      createdAt: 200,
+      createdAtSeq: 3,
+    },
+    {
+      kind: "userInput",
+      rowId: 4,
+      turnId: "turn-normal",
+      text: "Release v6.7.3 without orchestration",
+      origin: "realUser",
+      createdAt: 200,
+      createdAtSeq: 4,
+    },
+  ];
+
+  assert.equal(selectSessionOrchestrationProgress({ rows, workflowRuns: [] }), null);
+});
+
+test("selectSessionOrchestrationProgress clears stale orchestration when latest realUser turn is an empty proposal draft", () => {
+  const rows: ConversationRow[] = [
+    {
+      kind: "turnHeader",
+      rowId: 1,
+      turnId: "turn-orch",
+      origin: "userInput",
+      state: "completedSuccess",
+      startedAt: 100,
+      createdAt: 100,
+      createdAtSeq: 1,
+    },
+    {
+      kind: "userInput",
+      rowId: 2,
+      turnId: "turn-orch",
+      text: "Done orchestration",
+      origin: "realUser",
+      orchestration: samplePlan,
+      createdAt: 100,
+      createdAtSeq: 2,
+    },
+    {
+      kind: "turnHeader",
+      rowId: 3,
+      turnId: "turn-proposal",
+      origin: "userInput",
+      state: "running",
+      startedAt: 200,
+      createdAt: 200,
+      createdAtSeq: 3,
+    },
+    {
+      kind: "userInput",
+      rowId: 4,
+      turnId: "turn-proposal",
+      text: "Draft next plan",
+      origin: "realUser",
+      orchestration: { mode: "auto", stages: [] },
+      createdAt: 200,
+      createdAtSeq: 4,
+    },
+  ];
+
+  assert.equal(selectSessionOrchestrationProgress({ rows, workflowRuns: [] }), null);
+});
+
+test("selectSessionOrchestrationProgress keeps active orchestration across same-turn guided steer and backgroundResult turns", () => {
+  const rows: ConversationRow[] = [
+    {
+      kind: "turnHeader",
+      rowId: 1,
+      turnId: "turn-orch",
+      origin: "userInput",
+      state: "running",
+      startedAt: 100,
+      createdAt: 100,
+      createdAtSeq: 1,
+    },
+    {
+      kind: "userInput",
+      rowId: 2,
+      turnId: "turn-orch",
+      text: "Run orchestration",
+      origin: "realUser",
+      orchestration: samplePlan,
+      createdAt: 100,
+      createdAtSeq: 2,
+    },
+    {
+      kind: "userInput",
+      rowId: 3,
+      turnId: "turn-orch",
+      text: "Focus on API first",
+      origin: "realUser",
+      guided: true,
+      createdAt: 120,
+      createdAtSeq: 3,
+    },
+    {
+      kind: "subagent",
+      rowId: 4,
+      turnId: "turn-orch",
+      childSessionId: "child-api",
+      orchestration: { id: "api", agentId: "a1", attempt: "1" },
+      subagentType: "backend",
+      status: "running",
+      summaryText: "Working",
+      createdAt: 130,
+      createdAtSeq: 4,
+    },
+    {
+      kind: "turnHeader",
+      rowId: 5,
+      turnId: "turn-bg",
+      origin: "backgroundResult",
+      state: "completedSuccess",
+      startedAt: 140,
+      createdAt: 140,
+      createdAtSeq: 5,
+    },
+    {
+      kind: "userInput",
+      rowId: 6,
+      turnId: "turn-bg",
+      text: "Background result delivered",
+      origin: "backgroundResult",
+      createdAt: 140,
+      createdAtSeq: 6,
+    },
+  ];
+
+  const progress = selectSessionOrchestrationProgress({ rows, workflowRuns: [] });
+  assert.ok(progress);
+  assert.equal(progress.turnId, "turn-orch");
+  assert.equal(progress.overallStatus, "running");
+  assert.equal(progress.byTaskId.get("api")?.status, "running");
+});

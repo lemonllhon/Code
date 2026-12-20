@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
-import type { TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
+import type { ConversationRow, TaskOrchestration } from "@lcode/shared/lcode-protocol-v4";
 import { ConversationRowView } from "@/features/conversation/timeline/ConversationRowView.js";
+import { ConversationStatusPanel } from "@/features/conversation/timeline/ConversationStatusPanel.js";
 import type { ConversationRowRenderContext } from "@/features/conversation/timeline/conversationRowContext.js";
-import { projectTurnOrchestrationProgress } from "@/features/conversation/timeline/orchestrationProgressModel.js";
+import {
+  projectTurnOrchestrationProgress,
+  selectSessionOrchestrationProgress,
+} from "@/features/conversation/timeline/orchestrationProgressModel.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
@@ -60,6 +64,7 @@ const samplePlan: TaskOrchestration = {
 
 function FixtureApp() {
   const [record, setRecord] = useState("");
+  const [panelPhase, setPanelPhase] = useState<"running" | "done" | "normalFollowUp">("running");
   const subagentRows = (["failed", "running"] as const).map((status) => ({
     kind: "subagent" as const,
     rowId: status === "running" ? 3 : 2,
@@ -72,6 +77,68 @@ function FixtureApp() {
     subagentType: "backend",
     summaryText: "test",
   }));
+
+  const statusRows: ConversationRow[] = [
+    {
+      kind: "turnHeader",
+      rowId: 10,
+      turnId: "turn-orch",
+      origin: "userInput",
+      state: panelPhase === "running" ? "running" : "completedSuccess",
+      startedAt: 1,
+      createdAt: 1,
+      createdAtSeq: 10,
+    },
+    {
+      kind: "userInput",
+      rowId: 11,
+      turnId: "turn-orch",
+      origin: "realUser",
+      text: "Run orchestrated turn",
+      orchestration: samplePlan,
+      createdAt: 1,
+      createdAtSeq: 11,
+    },
+    {
+      kind: "subagent",
+      rowId: 12,
+      turnId: "turn-orch",
+      childSessionId: "child-orch",
+      orchestration: { agentId: "a1", id: "api", attempt: "1" },
+      status: panelPhase === "running" ? "running" : "success",
+      subagentType: "backend",
+      summaryText: "API task",
+      createdAt: 2,
+      createdAtSeq: 12,
+    },
+    ...(panelPhase === "normalFollowUp"
+      ? ([
+          {
+            kind: "turnHeader",
+            rowId: 13,
+            turnId: "turn-normal",
+            origin: "userInput",
+            state: "running",
+            startedAt: 3,
+            createdAt: 3,
+            createdAtSeq: 13,
+          },
+          {
+            kind: "userInput",
+            rowId: 14,
+            turnId: "turn-normal",
+            origin: "realUser",
+            text: "Follow up without orchestration",
+            createdAt: 3,
+            createdAtSeq: 14,
+          },
+        ] as const)
+      : []),
+  ];
+  const panelOrchestrationProgress = selectSessionOrchestrationProgress({
+    rows: statusRows,
+    workflowRuns: [],
+  });
 
   const turnOrchestrationProgress = projectTurnOrchestrationProgress({
     turnId: "t",
@@ -155,6 +222,39 @@ function FixtureApp() {
       <output data-testid="record" className="break-all">
         {record}
       </output>
+      <section className="mt-4 space-y-2 border-t border-border pt-4">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="phase-running"
+            onClick={() => setPanelPhase("running")}
+          >
+            Running
+          </button>
+          <button type="button" data-testid="phase-done" onClick={() => setPanelPhase("done")}>
+            Done
+          </button>
+          <button
+            type="button"
+            data-testid="phase-normal-followup"
+            onClick={() => setPanelPhase("normalFollowUp")}
+          >
+            Normal Follow-up
+          </button>
+        </div>
+        <div className="relative min-h-72">
+          <ConversationStatusPanel
+            workspacePath="/fixture"
+            parentSessionId="test"
+            rootSessionId="test"
+            layoutMode="inline"
+            summaryPanelVariantOverride="panel"
+            orchestrationProgress={panelOrchestrationProgress}
+            endedSubagentCount={2}
+            onOpenSubagentDirectory={() => setRecord("open-ended-agents")}
+          />
+        </div>
+      </section>
     </main>
   );
 }

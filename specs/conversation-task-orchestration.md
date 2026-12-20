@@ -9,7 +9,7 @@
 ## 运行期可视化与干预闭环
 
 - **同源活体进度投影（零协议破坏）**：纯投影函数 `projectTurnOrchestrationProgress` 基于现有 V4 快照（`UserInputRow.orchestration`、`TurnHeaderRow.state`、`SubagentRow.orchestration`、`CreateWorkflow ToolCallRow` 与 `WorkflowRunState`）推导每步/每项的实时状态（等待 / 运行中 / 已完成 / 失败 / 已取消），对 `desktop-continuous` 实时流与 `web-remote-replayable` 冷恢复严格等价。
-- **时间线卡片与状态面板联动**：已提交的 `OrchestrationPlanCard` 展示实时步骤进度、人类可读的模型/供应商名与单任务快捷操作（运行中管理、失败修复、查看子会话）；当前会话存在活跃或最近编排进度时，同步在右上角 `ConversationStatusPanel` 展示紧凑步骤摘要。
+- **时间线卡片与状态面板联动**：已提交的 `OrchestrationPlanCard` 在各自轮次永久保留步骤进度、人类可读的模型/供应商名与单任务快捷操作（运行中管理、失败修复、查看子会话）；右上角 `ConversationStatusPanel` 仅投影**最新真实用户轮次（`origin === "realUser"`）**的非空任务编排进度——同轮 `guided: true` 引导与后续 `backgroundResult`/`mailbox`/`goalContinuation`/`synthetic` 合成轮次不清除当前编排展示，但一旦用户退出编排并发起新一轮普通对话（或空计划规划轮次），右上角立即清除上一轮已完成的编排区块，避免旧轮状态长期残留；编排区块按 `turnId` 隔离折叠状态，在实时流中由运行态进入 `done` 时自动折叠为紧凑摘要行（保留用户手动展开）并在 `failed` 时自动展开；状态面板同步补齐编排区块与后续分区的顶部分割线，并在 `智能体` 分区无运行中代理且折叠时于标题行右侧展示「已结束 N」计数。
 - **无互斥陷阱的干预弹窗**：运行中子任务管理拆分为独立三模式切换（「补充指令」/「切换模型」/「停止任务」），消除同时输入导致动作按钮互相禁用的问题；失败恢复弹窗展示失败摘要，支持直接换模重试或一键起草后续剩余步骤。
 
 ## 契约与顺序

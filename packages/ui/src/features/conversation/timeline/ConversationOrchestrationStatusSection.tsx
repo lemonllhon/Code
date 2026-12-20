@@ -65,7 +65,21 @@ export function ConversationOrchestrationStatusSection({
 }) {
   const t = useDispatchLabels();
   const isHot = progress.overallStatus === "running" || progress.overallStatus === "failed";
-  const [expanded, setExpanded] = useState(isHot);
+  // 修复原因：此前 useState(isHot) 只在挂载时取值，实时流中编排从 running 变为 done 时
+  // 不会自动收起，切到新编排轮次也不会重置折叠态。
+  // 修复依据：将手动折叠覆写绑定到 (turnId, overallStatus)，状态跃迁或换轮时自动回到 isHot
+  // 默认策略（运行/失败展开、完成折叠），同状态内完整保留用户手动点击结果。
+  const [expandedOverride, setExpandedOverride] = useState<{
+    turnId: string;
+    status: TurnOrchestrationProgress["overallStatus"];
+    expanded: boolean;
+  } | null>(null);
+  const expanded =
+    expandedOverride &&
+    expandedOverride.turnId === progress.turnId &&
+    expandedOverride.status === progress.overallStatus
+      ? expandedOverride.expanded
+      : isHot;
 
   const pct =
     progress.totalCount > 0 ? Math.round((progress.doneCount / progress.totalCount) * 100) : 0;
@@ -99,7 +113,13 @@ export function ConversationOrchestrationStatusSection({
         type="button"
         aria-expanded={expanded}
         data-testid="status-panel-orchestration-toggle"
-        onClick={() => setExpanded((prev) => !prev)}
+        onClick={() =>
+          setExpandedOverride({
+            turnId: progress.turnId,
+            status: progress.overallStatus,
+            expanded: !expanded,
+          })
+        }
         className="group flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-ui-sm transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
       >
         <Waypoints
