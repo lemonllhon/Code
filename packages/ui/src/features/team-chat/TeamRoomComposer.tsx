@@ -1,14 +1,15 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { AtSign, FileText, Paperclip, RefreshCw, Send, X } from "lucide-react";
+import { ArrowUp, AtSign, Hand, Plus, RefreshCw } from "lucide-react";
 import type { TeamMember, TeamMessageAttachment, TeamRoom } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.js";
-import { ComposerImageHoverPreview } from "@/features/composer/core/ComposerImageHoverPreview.js";
+import { Spinner } from "@/components/ui/spinner.js";
+import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { logger } from "@/shared/lib/logger.js";
-import { isCoarseTouchDevice } from "@/shared/lib/pickerFocus.js";
+import { cn } from "@/shared/lib/utils.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamComposerAttachmentStrip } from "./TeamComposerAttachmentStrip.js";
 import { nextClientTempId } from "./teamChatModels.js";
 
 export interface TeamRoomComposerProps {
@@ -50,10 +51,13 @@ export function TeamRoomComposer({
   const [staging, setStaging] = useState(false);
   const [sending, setSending] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isPaused = room.status === "paused_rate_limit" || room.status === "paused_stagnant";
+  const adminMember = members.find((m) => m.isAdmin) ?? members[0];
+  const submitDisabled = (!text.trim() && attachments.length === 0) || sending || staging;
 
   const addFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).slice(0, 8);
@@ -132,7 +136,20 @@ export function TeamRoomComposer({
     }
   };
 
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      if (!dragActive) setDragActive(true);
+    }
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragActive(false);
+  };
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    setDragActive(false);
     const files = Array.from(e.dataTransfer.files ?? []);
     if (files.length > 0) {
       e.preventDefault();
@@ -159,9 +176,7 @@ export function TeamRoomComposer({
   return (
     <div
       data-testid="team-room-composer"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
-      className="relative border-t border-border bg-background px-3 py-2.5 md:px-5"
+      className="relative mx-auto w-full max-w-4xl px-3 pb-3 pt-1.5 md:px-5"
     >
       <input
         ref={fileInputRef}
@@ -178,7 +193,7 @@ export function TeamRoomComposer({
       {isPaused ? (
         <div
           data-testid="team-composer-checkpoint-banner"
-          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-1.5"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-1.5"
         >
           <span className="min-w-0 flex-1 text-ui-xs text-foreground">
             {t("teamChat.room.checkpointBanner")}
@@ -196,77 +211,10 @@ export function TeamRoomComposer({
         </div>
       ) : null}
 
-      {attachments.length > 0 ? (
-        <div
-          data-testid="team-composer-attachments"
-          className="mb-2 flex flex-wrap items-center gap-2"
-        >
-          {attachments.map((att) =>
-            att.isImage && att.previewDataUrl ? (
-              <div
-                key={att.id}
-                data-testid={`team-attachment-item-${att.id}`}
-                className="relative size-14 shrink-0 overflow-visible rounded-lg border border-border bg-surface-subtle"
-              >
-                {!isCoarseTouchDevice() ? (
-                  <HoverCard openDelay={160} closeDelay={80}>
-                    <HoverCardTrigger asChild>
-                      <img
-                        src={att.previewDataUrl}
-                        alt={att.name}
-                        className="size-full rounded-lg object-cover"
-                      />
-                    </HoverCardTrigger>
-                    <HoverCardContent side="top" className="w-auto p-2">
-                      <ComposerImageHoverPreview src={att.previewDataUrl} filename={att.name} />
-                    </HoverCardContent>
-                  </HoverCard>
-                ) : (
-                  <img
-                    src={att.previewDataUrl}
-                    alt={att.name}
-                    className="size-full rounded-lg object-cover"
-                  />
-                )}
-                <button
-                  type="button"
-                  aria-label={t("teamChat.room.removeAttachment")}
-                  onClick={() =>
-                    setAttachments((prev) => prev.filter((item) => item.id !== att.id))
-                  }
-                  className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm hover:bg-destructive hover:text-white"
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            ) : (
-              <span
-                key={att.id}
-                data-testid={`team-attachment-item-${att.id}`}
-                className="inline-flex max-w-[200px] items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-ui-xs text-foreground"
-              >
-                <FileText className="size-3.5 shrink-0 text-foreground-muted" />
-                <span className="truncate">{att.name}</span>
-                <button
-                  type="button"
-                  aria-label={t("teamChat.room.removeAttachment")}
-                  onClick={() =>
-                    setAttachments((prev) => prev.filter((item) => item.id !== att.id))
-                  }
-                  className="text-foreground-subtlest hover:text-destructive"
-                >
-                  <X className="size-3" />
-                </button>
-              </span>
-            ),
-          )}
-        </div>
-      ) : null}
-
       {mentionOpen ? (
         <div
           data-testid="team-mention-popover"
-          className="mb-2 flex flex-wrap gap-1.5 rounded-lg border border-border bg-background p-2 shadow-md"
+          className="mb-2 flex flex-wrap gap-1.5 rounded-xl border border-border bg-popover p-2 shadow-md"
         >
           <button
             type="button"
@@ -291,31 +239,32 @@ export function TeamRoomComposer({
         </div>
       ) : null}
 
-      <div className="flex items-end gap-1.5 rounded-xl border border-border bg-surface-subtle/50 px-2 py-2 focus-within:border-primary/60">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="team-attach-trigger"
-          aria-label={t("teamChat.room.attachBtn")}
-          disabled={staging}
-          onClick={() => fileInputRef.current?.click()}
-          className="h-8 w-8 shrink-0 p-0 text-foreground-muted hover:text-foreground"
-        >
-          <Paperclip className="size-4" />
-        </Button>
+      {/* 复用主会话 ChatPromptEditor 同款 chat-prompt-shell 视觉壳子，自然融入壁纸与明暗主题。 */}
+      <div
+        data-composer-presentation="default"
+        data-composer-drop-active={dragActive ? "true" : undefined}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={cn(
+          "chat-prompt-shell relative flex flex-col gap-2.5 overflow-hidden rounded-2xl border p-3 transition-colors",
+          "border-input-border bg-input hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+          dragActive && "border-brand bg-input-focused ring-1 ring-brand/30",
+        )}
+      >
+        {dragActive ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
+            <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">
+              <Hand className="size-4 text-foreground" />
+              <span>{t("teamChat.room.composerDropHint")}</span>
+            </div>
+          </div>
+        ) : null}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="team-mention-trigger"
-          aria-label="@"
-          onClick={() => setMentionOpen((v) => !v)}
-          className="h-8 w-8 shrink-0 p-0 text-foreground-muted hover:text-foreground"
-        >
-          <AtSign className="size-4" />
-        </Button>
+        <TeamComposerAttachmentStrip
+          attachments={attachments}
+          onRemove={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
+        />
 
         <textarea
           ref={textareaRef}
@@ -333,27 +282,73 @@ export function TeamRoomComposer({
               void handleSubmit();
             }
           }}
-          rows={1}
+          rows={2}
           placeholder={t("teamChat.room.composerPlaceholder")}
-          className="max-h-36 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-1 text-ui-base text-foreground placeholder:text-foreground-subtlest focus:outline-none"
+          className="max-h-40 min-h-[40px] w-full resize-none bg-transparent text-ui-base leading-relaxed text-foreground placeholder:text-foreground-subtlest focus:outline-none"
         />
 
-        <Button
-          type="button"
-          size="sm"
-          data-testid="team-room-send-btn"
-          disabled={(!text.trim() && attachments.length === 0) || sending || staging}
-          onClick={() => void handleSubmit()}
-          className="h-8 shrink-0 gap-1"
-        >
-          <Send className="size-3.5" />
-          <span className="hidden sm:inline">
-            {staging ? t("teamChat.room.attachmentUploading") : t("teamChat.room.composerSend")}
-          </span>
-        </Button>
-      </div>
+        <div className="flex items-center gap-2" data-composer-toolbar>
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <ControlHintTooltip title={t("teamChat.room.attachBtn")}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-md"
+                data-testid="team-attach-trigger"
+                aria-label={t("teamChat.room.attachBtn")}
+                disabled={staging}
+                onClick={() => fileInputRef.current?.click()}
+                className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+              >
+                <Plus className="size-4" />
+              </Button>
+            </ControlHintTooltip>
 
-      <p className="mt-1 text-ui-xs text-foreground-subtlest">{t("teamChat.room.zeroEchoHint")}</p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="team-mention-trigger"
+              aria-label="@"
+              onClick={() => setMentionOpen((v) => !v)}
+              className="h-8 shrink-0 gap-1 rounded-lg px-2 text-ui-xs text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+            >
+              <AtSign className="size-3.5" />
+              <span>{t("teamChat.room.composerMentionTrigger")}</span>
+            </Button>
+
+            {adminMember?.modelSelection ? (
+              <span className="hidden min-w-0 truncate pl-1 text-ui-xs text-foreground-subtlest md:inline">
+                {adminMember.displayName} · {adminMember.modelSelection.modelId}
+                {adminMember.modelSelection.options?.reasoningLevel
+                  ? ` · ${adminMember.modelSelection.options.reasoningLevel}`
+                  : ""}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <ControlHintTooltip title={t("teamChat.room.composerSend")} shortcut="Enter">
+              <Button
+                type="button"
+                size="icon-md"
+                data-testid="team-room-send-btn"
+                aria-label={t("teamChat.room.composerSend")}
+                disabled={submitDisabled}
+                onClick={() => void handleSubmit()}
+                className="composer-submit-primary gap-1 rounded-lg bg-brand text-ui-base text-foreground-inverse hover:bg-brand/80"
+              >
+                {sending || staging ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <ArrowUp className="size-4" />
+                )}
+                <span className="sr-only">{t("teamChat.room.composerSend")}</span>
+              </Button>
+            </ControlHintTooltip>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

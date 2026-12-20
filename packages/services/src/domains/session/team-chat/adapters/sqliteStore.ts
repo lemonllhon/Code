@@ -14,6 +14,7 @@ import type {
   TeamRoomSummary,
   TeamTask,
 } from "@lcode/shared";
+import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host/hiddenInternalSessions.js";
 import type { TeamChatStorePort } from "../app/ports.js";
 import { TEAM_CHAT_SCHEMA_SQL, type SqliteDatabase } from "./sqliteSchema.js";
 
@@ -28,6 +29,7 @@ function parseJson<T>(raw: unknown): T {
 
 export class TeamChatSqliteStore implements TeamChatStorePort {
   private readonly db: SqliteDatabase;
+  private readonly boundSessionIds = new Set<string>();
   private closed = false;
 
   constructor(dbPath: string) {
@@ -40,6 +42,18 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       process.platform === "win32" ? "PRAGMA journal_mode = DELETE;" : "PRAGMA journal_mode = WAL;",
     );
     this.db.exec(TEAM_CHAT_SCHEMA_SQL);
+    const memberRows = this.db.prepare("SELECT data_json FROM team_members").all();
+    for (const row of memberRows) {
+      const parsed = parseJson<TeamMember>(row.data_json);
+      if (parsed.boundSessionId) {
+        this.boundSessionIds.add(parsed.boundSessionId);
+        registerHiddenInternalSessionId(parsed.boundSessionId);
+      }
+    }
+  }
+
+  hasBoundSessionId(sessionId: string): boolean {
+    return this.boundSessionIds.has(sessionId);
   }
 
   getRoom(roomId: string): TeamRoom | null {
@@ -180,6 +194,10 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
         "INSERT OR REPLACE INTO team_members (room_id, member_id, sort_order, data_json) VALUES (?, ?, ?, ?)",
       )
       .run(roomId, member.memberId, sortOrder, JSON.stringify(member));
+    if (member.boundSessionId) {
+      this.boundSessionIds.add(member.boundSessionId);
+      registerHiddenInternalSessionId(member.boundSessionId);
+    }
     return member;
   }
 

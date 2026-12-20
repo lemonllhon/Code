@@ -365,6 +365,18 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         const existed = rooms.delete(mutation.roomId);
         if (existed) notify(mutation.roomId, "deleted");
         return null;
+      } else if (mutation.kind === "rename") {
+        snap.room = {
+          ...snap.room,
+          name: mutation.name.trim() || snap.room.name,
+          updatedAt: Date.now(),
+        };
+      } else if (mutation.kind === "archive") {
+        snap.room = {
+          ...snap.room,
+          archivedAt: mutation.archived ? Date.now() : undefined,
+          updatedAt: Date.now(),
+        };
       } else if (mutation.kind === "bindProject") {
         snap.room = {
           ...snap.room,

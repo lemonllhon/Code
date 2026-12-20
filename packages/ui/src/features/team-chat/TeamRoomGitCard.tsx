@@ -18,25 +18,27 @@ export function TeamRoomGitCard({ project }: { project: TeamRoomProjectBinding |
   const { intl } = useLCodeIntl();
   const t = (id: string, values?: Record<string, string | number>) =>
     intl.formatMessage({ id }, values);
+  const workspacePath = project?.workspacePath;
+  const workspaceIdentity = project?.workspaceIdentity;
   const resolution = useWorkspaceServicesResolution(
-    project?.workspacePath,
+    workspacePath,
     project?.remoteSessionId,
-    project?.workspaceIdentity,
+    workspaceIdentity,
   );
   const [gitState, setGitState] = useState<GitCardSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadGit = useCallback(async () => {
     const gitService = resolution.services.gitService;
-    if (!project || !resolution.rpcReady || !gitService?.getRepositorySummary) {
+    if (!workspacePath || !resolution.rpcReady || !gitService?.getRepositorySummary) {
       setGitState(null);
       return;
     }
     setLoading(true);
     try {
       const req = {
-        workspacePath: project.workspacePath,
-        ...(project.workspaceIdentity ? { workspaceIdentity: project.workspaceIdentity } : {}),
+        workspacePath,
+        ...(workspaceIdentity ? { workspaceIdentity } : {}),
       };
       const summary = await gitService.getRepositorySummary(req);
       if (!summary.isRepository) {
@@ -71,7 +73,7 @@ export function TeamRoomGitCard({ project }: { project: TeamRoomProjectBinding |
     } finally {
       setLoading(false);
     }
-  }, [project, resolution.rpcReady, resolution.services.gitService]);
+  }, [resolution.rpcReady, resolution.services.gitService, workspaceIdentity, workspacePath]);
 
   useEffect(() => {
     void loadGit();

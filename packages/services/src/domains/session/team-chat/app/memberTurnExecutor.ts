@@ -94,15 +94,21 @@ export async function runSingleMemberTurn(
   const abortController = new AbortController();
   activeAbortByKey.set(abortKey, abortController);
 
+  let currentMember = updatedMember;
+
   try {
-    let activeSelection = updatedMember.modelSelection;
+    let activeSelection = currentMember.modelSelection;
     let result = await runner.runMemberTurn({
       room,
-      member: updatedMember,
+      member: currentMember,
       modelSelection: activeSelection,
       prompt,
       ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
       signal: abortController.signal,
+      onSessionBound: (boundSessionId) => {
+        currentMember = { ...currentMember, boundSessionId, updatedAt: nowFn() };
+        store.upsertMember(roomId, currentMember);
+      },
       onYieldFloor: () => {
         appendSystemEvent(
           room,
@@ -124,7 +130,7 @@ export async function runSingleMemberTurn(
           createdAt: nowFn(),
         });
         store.upsertMember(roomId, {
-          ...updatedMember,
+          ...currentMember,
           status: "awaiting_approval",
           updatedAt: nowFn(),
         });
@@ -165,8 +171,8 @@ export async function runSingleMemberTurn(
       result = await runner.runMemberTurn({
         room,
         member: {
-          ...updatedMember,
-          boundSessionId: result.sessionId ?? updatedMember.boundSessionId,
+          ...currentMember,
+          boundSessionId: result.sessionId ?? currentMember.boundSessionId,
         },
         modelSelection: activeSelection,
         prompt,
@@ -182,7 +188,7 @@ export async function runSingleMemberTurn(
 
     if (result.cancelled) {
       store.upsertMember(roomId, {
-        ...updatedMember,
+        ...currentMember,
         ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
         status: "paused",
         activeTaskSummary: undefined,
@@ -197,7 +203,7 @@ export async function runSingleMemberTurn(
 
     if (result.errorCode || result.errorMessage) {
       store.upsertMember(roomId, {
-        ...updatedMember,
+        ...currentMember,
         ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
         status: isRateLimited ? "rate_limited" : "failed",
         lastErrorCode: result.errorCode ?? (isRateLimited ? "provider.rate_limited" : "failed"),
@@ -234,6 +240,10 @@ export async function runSingleMemberTurn(
           },
         );
       } else if (curRoom) {
+        const stillWorking = store.listMembers(roomId).some((m) => m.status === "working");
+        if (!stillWorking && curRoom.status === "running") {
+          store.updateRoom({ ...curRoom, status: "idle", updatedAt: endNow });
+        }
         appendSystemEvent(
           curRoom,
           `${member.displayName} 执行失败：${result.errorMessage ?? result.errorCode}`,
@@ -263,13 +273,21 @@ export async function runSingleMemberTurn(
     });
 
     store.upsertMember(roomId, {
-      ...updatedMember,
+      ...currentMember,
       ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
       status: context.assignedCall ? "done" : "idle",
       activeTaskSummary: undefined,
       lastReadSeq: Math.max(latestSeq, appended.seq),
       updatedAt: endNow,
     });
+    const postRoom = store.getRoom(roomId);
+    if (
+      postRoom &&
+      postRoom.status === "running" &&
+      !store.listMembers(roomId).some((m) => m.status === "working")
+    ) {
+      store.updateRoom({ ...postRoom, status: "idle", updatedAt: endNow });
+    }
     if (context.assignedCall) {
       store.upsertCall({
         ...context.assignedCall,
@@ -298,6 +316,38 @@ export async function runSingleMemberTurn(
       if (actions.delegate?.length && updatedMember.isAdmin) {
         await deps.onAdminDelegations(roomId, updatedMember, actions.delegate);
       }
+    }
+  } catch (err) {
+    // 底层 V4 命令拒收或 RPC 异常必须收敛为失败状态并通知用户，避免成员永远停在「执行中」。
+    const failNow = nowFn();
+    const message = err instanceof Error ? err.message : String(err);
+    const rateLimited = isRateLimitFailure(undefined, message);
+    store.upsertMember(roomId, {
+      ...currentMember,
+      status: rateLimited ? "rate_limited" : "failed",
+      lastErrorCode: rateLimited ? "provider.rate_limited" : "execution_error",
+      lastErrorMessage: message,
+      activeTaskSummary: undefined,
+      updatedAt: failNow,
+    });
+    if (context.assignedCall) {
+      store.upsertCall({
+        ...context.assignedCall,
+        status: rateLimited ? "rate_limited" : "failed",
+        endedAt: failNow,
+        errorCode: rateLimited ? "provider.rate_limited" : "execution_error",
+        errorMessage: message,
+      });
+    }
+    const curRoom = store.getRoom(roomId);
+    if (curRoom) {
+      if (rateLimited) {
+        store.updateRoom({ ...curRoom, status: "paused_rate_limit", updatedAt: failNow });
+      }
+      appendSystemEvent(curRoom, `${member.displayName} 执行失败：${message}`, {
+        kind: rateLimited ? "rate_limited" : "member_failed",
+        memberId,
+      });
     }
   } finally {
     activeAbortByKey.delete(abortKey);

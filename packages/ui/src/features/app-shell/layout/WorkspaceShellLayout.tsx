@@ -371,7 +371,10 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const sidebarTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sidePaneTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isSidebarDrawerOpen = isNarrowWebLayout && isSidebarVisible;
-  const isSidePaneDrawerOpen = isNarrowWebLayout && workspaceMainView === "chat" && isSidePaneOpen;
+  const isSidePaneDrawerOpen =
+    isNarrowWebLayout &&
+    (workspaceMainView === "chat" || workspaceMainView === "team-chat") &&
+    isSidePaneOpen;
   const isPanelDrawerOpen = isSidebarDrawerOpen || isSidePaneDrawerOpen;
   const closeNarrowSidebarAfterNavigation = useCallback(() => {
     if (isNarrowWebLayout) handleCloseSidebar();
@@ -493,8 +496,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       isTerminalOpen &&
       executionReady &&
       workspaceMainView !== "automations" &&
-      workspaceMainView !== "plugin-store" &&
-      workspaceMainView !== "team-chat",
+      workspaceMainView !== "plugin-store",
     expandedSize: "30%",
     rememberExpandedSize: true,
   });
@@ -507,7 +509,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     // 截图 surface 由 browser-use tab 自己的 fixed 承载层提供尺寸，不能再把整个右侧
     // ResizablePanel 撑开；否则自动化页会闪出空白的 tab 栏，且面板过渡期间 guest surface
     // 仍可能被 Chromium 判定为不可合成。
-    open: workspaceMainView === "chat" && isSidePaneOpen,
+    open: (workspaceMainView === "chat" || workspaceMainView === "team-chat") && isSidePaneOpen,
     expandedSize: SIDE_PANE_DEFAULT_EXPANDED_SIZE,
     rememberExpandedSize: true,
     resizeOnInitialVisibleMount: false,
@@ -1725,11 +1727,9 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     updateState?.kind === "update-available" ||
     updateState?.kind === "download-progress" ||
     updateState?.kind === "update-downloaded";
-  // 草稿和已有任务复用同一 Header，Web 草稿也保留面板/终端/帮助入口；不借布局裁剪能力。
+  // 草稿、已有任务与团队群聊复用同一 Header，保留顶部窗口控制与终端/面板/帮助入口。
   const shouldRenderWorkspaceHeader =
-    workspaceMainView !== "automations" &&
-    workspaceMainView !== "plugin-store" &&
-    workspaceMainView !== "team-chat";
+    workspaceMainView !== "automations" && workspaceMainView !== "plugin-store";
   // ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
   // 即使 workspace/task 没变化也会在 React DevTools Components 轨道里持续表现为子树 props 变化。
   const workspaceOnlyResetKeys = useMemo(() => [workspaceKey], [workspaceKey]);
@@ -1934,9 +1934,15 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                             handleSelectTaskInChat(path, id, identity)
                           }
                           reserveWindowControls={!isSidePaneVisible}
-                          variant={activeTaskId === null ? "draft" : "task"}
+                          variant={
+                            workspaceMainView === "team-chat" || activeTaskId === null
+                              ? "draft"
+                              : "task"
+                          }
                           draftDropTargetController={
-                            activeTaskId === null ? draftHeaderDropTargetController : undefined
+                            workspaceMainView === "chat" && activeTaskId === null
+                              ? draftHeaderDropTargetController
+                              : undefined
                           }
                           readOnlyReason={workspaceReadOnlyReason}
                           workspaceAbsPath={workspaceAbsPath}
@@ -1948,7 +1954,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                           activeTaskTitle={activeTaskTitle}
                           activeTaskChangeSummary={activeTaskChangeSummary}
                           hasUpdateReady={hasUpdateStatusButton}
-                          activeTaskId={activeTaskId}
+                          activeTaskId={workspaceMainView === "team-chat" ? null : activeTaskId}
                           user={user}
                           activeTraceId={activeTraceId}
                           activeSessionId={activeSessionId}

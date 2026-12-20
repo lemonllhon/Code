@@ -4,7 +4,7 @@
 // scope 携带 endpoint 维度与该 endpoint 的 agentService（resolveWorkspaceServices 产物），
 // remote shard（web/手机远控/SSH workspace）经 @lcode/rpc proxy 走同一条 sessions-index 链路。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LCodeTaskMeta } from "@lcode/shared";
+import { isTeamChatInternalSessionTitle, type LCodeTaskMeta } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { compareLCodeTaskListItems } from "@/features/sidebar/model/taskListOrdering.js";
 import { mapSessionSummaryToTaskMeta } from "./mapSessionSummaryToTaskMeta.js";
@@ -181,6 +181,8 @@ export function useWorkspaceSessionsIndexItems(
         hydratingEndpointKeys.add(scope.endpointKey ?? LOCAL_SESSIONS_INDEX_ENDPOINT);
       }
       for (const summary of store.getSessions()) {
+        // 团队群聊成员底层会话不混入侧栏普通任务列表。
+        if (isTeamChatInternalSessionTitle(summary.title)) continue;
         metas.push(
           mapSessionSummaryToTaskMeta(summary, {
             workspacePath: scope.workspacePath,

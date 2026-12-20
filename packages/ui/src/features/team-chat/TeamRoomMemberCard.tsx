@@ -7,6 +7,7 @@ import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import {
   decodeModelSelectionKey,
   encodeModelSelectionKey,
+  findTeamModelOption,
   type TeamModelOption,
 } from "./teamChatModels.js";
 import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
@@ -41,6 +42,8 @@ export function TeamRoomMemberCard({
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
   const [skillDraft, setSkillDraft] = useState("");
+  const selectedModelOption = findTeamModelOption(member.modelSelection, modelOptions);
+  const reasoningChoices = selectedModelOption?.reasoningLevels ?? [];
 
   return (
     <div
@@ -88,27 +91,64 @@ export function TeamRoomMemberCard({
         </div>
       </div>
 
-      <select
-        data-testid={`team-member-model-select-${member.roleName}`}
-        aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
-        value={encodeModelSelectionKey(member.modelSelection)}
-        onChange={(e) =>
-          void onMutate({
-            kind: "updateMemberModel",
-            roomId,
-            memberId: member.memberId,
-            modelSelection: decodeModelSelectionKey(e.target.value) ?? null,
-          })
-        }
-        className="h-7 w-full rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
-      >
-        <option value="">{t("teamChat.builder.modelDefault")}</option>
-        {modelOptions.map((opt) => (
-          <option key={opt.key} value={opt.key}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+      <div className="flex items-center gap-1.5">
+        <select
+          data-testid={`team-member-model-select-${member.roleName}`}
+          aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
+          value={encodeModelSelectionKey(member.modelSelection)}
+          onChange={(e) =>
+            void onMutate({
+              kind: "updateMemberModel",
+              roomId,
+              memberId: member.memberId,
+              modelSelection:
+                decodeModelSelectionKey(e.target.value, undefined, modelOptions) ?? null,
+            })
+          }
+          className="h-7 min-w-0 flex-1 rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
+        >
+          <option value="">{t("teamChat.builder.modelDefault")}</option>
+          {modelOptions.map((opt) => (
+            <option key={opt.key} value={opt.key}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        {member.modelSelection && reasoningChoices.length > 1 ? (
+          <select
+            data-testid={`team-member-reasoning-select-${member.roleName}`}
+            aria-label={`${member.displayName} ${t("teamChat.builder.reasoningLabel")}`}
+            value={
+              member.modelSelection.options?.reasoningLevel ??
+              selectedModelOption?.defaultReasoningLevel ??
+              reasoningChoices[0] ??
+              ""
+            }
+            onChange={(e) => {
+              if (!member.modelSelection) return;
+              void onMutate({
+                kind: "updateMemberModel",
+                roomId,
+                memberId: member.memberId,
+                modelSelection: {
+                  ...member.modelSelection,
+                  options: {
+                    ...member.modelSelection.options,
+                    reasoningLevel: e.target.value,
+                  },
+                },
+              });
+            }}
+            className="h-7 w-20 shrink-0 rounded border border-border bg-surface-subtle/50 px-1.5 text-ui-xs text-foreground"
+          >
+            {reasoningChoices.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
 
       <div className="flex items-center gap-1.5">
         <span className="shrink-0 text-ui-xs text-foreground-subtlest">
@@ -123,7 +163,8 @@ export function TeamRoomMemberCard({
               kind: "updateMemberModel",
               roomId,
               memberId: member.memberId,
-              fallbackSelection: decodeModelSelectionKey(e.target.value) ?? null,
+              fallbackSelection:
+                decodeModelSelectionKey(e.target.value, undefined, modelOptions) ?? null,
             })
           }
           className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-ui-xs text-foreground"

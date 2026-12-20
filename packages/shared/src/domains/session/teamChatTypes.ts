@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { modelSelectionSchema } from "../providers/model-selection.js";
 
+export const TEAM_CHAT_CONTEXT_PROMPT_PREFIX = "<lcode_team_context ";
+
+export function isTeamChatInternalSessionTitle(title?: string | null): boolean {
+  return typeof title === "string" && title.trimStart().startsWith(TEAM_CHAT_CONTEXT_PROMPT_PREFIX);
+}
+
 export const teamWorkspaceIsolationSchema = z.enum(["shared", "worktree"]);
 export type TeamWorkspaceIsolation = z.infer<typeof teamWorkspaceIsolationSchema>;
 

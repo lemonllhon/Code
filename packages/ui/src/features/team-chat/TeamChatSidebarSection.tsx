@@ -2,7 +2,8 @@ import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
-import { TeamChatAvatarMosaic } from "./TeamChatAvatarMosaic.js";
+import { useOptionalTeamChatSidebarContext } from "./TeamChatSidebarContext.js";
+import { TeamSidebarRoomItem } from "./TeamSidebarRoomItem.js";
 import { useTeamChatSummaryList } from "./useTeamChat.js";
 
 export function TeamChatSidebarNavButton({
@@ -13,7 +14,9 @@ export function TeamChatSidebarNavButton({
   onOpenTeamChat?: (roomId?: string) => void;
 }) {
   const { intl } = useLCodeIntl();
-  const { attentionCount } = useTeamChatSummaryList();
+  const ctx = useOptionalTeamChatSidebarContext();
+  const fallback = useTeamChatSummaryList(undefined, !ctx);
+  const attentionCount = ctx ? ctx.attentionCount : fallback.attentionCount;
   return (
     <Button
       variant="ghost"
@@ -51,10 +54,13 @@ export function TeamChatSidebarRoomsStrip({
   onOpenRoom?: (roomId: string) => void;
 }) {
   const { intl } = useLCodeIntl();
-  const { rooms } = useTeamChatSummaryList();
+  const ctx = useOptionalTeamChatSidebarContext();
+  if (!ctx) return null;
   // 项目绑定群已直接内嵌在下方各自项目行内；顶部精简区仅展示未绑项目的自由群，避免重复占地。
-  const freeRooms = rooms.filter((item) => !item.room.project);
+  const freeRooms = ctx.rooms.filter((item) => !item.room.project);
   if (freeRooms.length === 0) return null;
+
+  const actions = onOpenRoom ? { ...ctx, openRoom: onOpenRoom } : ctx;
 
   return (
     <div data-testid="team-chat-sidebar-rooms" className="border-b border-border/60 px-2 pb-2 pt-1">
@@ -63,46 +69,16 @@ export function TeamChatSidebarRoomsStrip({
         <span>{freeRooms.length}</span>
       </div>
       <div className="flex flex-col gap-0.5">
-        {freeRooms.slice(0, 5).map((item) => {
-          const { room, members, pendingApprovalCount, rateLimitedMemberCount } = item;
-          const isPaused = room.status === "paused_rate_limit" || rateLimitedMemberCount > 0;
-          const hasApproval = pendingApprovalCount > 0;
-          return (
-            <button
-              key={room.roomId}
-              type="button"
-              data-testid={`sidebar-team-room-${room.roomId}`}
-              onClick={() => onOpenRoom?.(room.roomId)}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-hover",
-                activeRoomId === room.roomId && "bg-selected",
-              )}
-            >
-              <TeamChatAvatarMosaic members={members} size="sm" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-ui-xs font-medium text-foreground">{room.name}</div>
-                <div className="truncate text-ui-xs text-foreground-subtlest">
-                  {room.project
-                    ? (room.project.projectLabel ?? room.project.workspacePath)
-                    : intl.formatMessage({ id: "teamChat.nav.freeGroupTag" })}
-                </div>
-              </div>
-              {isPaused ? (
-                <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-ui-xs text-amber-700 dark:text-amber-300">
-                  {intl.formatMessage({ id: "teamChat.nav.pausedTag" })}
-                </span>
-              ) : hasApproval ? (
-                <span className="shrink-0 rounded bg-red-500/15 px-1 py-0.5 text-ui-xs text-red-600 dark:text-red-400">
-                  {intl.formatMessage({ id: "teamChat.nav.approvalTag" })}
-                </span>
-              ) : room.project?.isolation === "worktree" ? (
-                <span className="shrink-0 rounded bg-surface-subtle px-1 py-0.5 text-ui-xs text-foreground-muted">
-                  {intl.formatMessage({ id: "teamChat.nav.worktreeTag" })}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+        {freeRooms.slice(0, 5).map((item) => (
+          <TeamSidebarRoomItem
+            key={item.room.roomId}
+            item={item}
+            active={(activeRoomId ?? ctx.activeRoomId) === item.room.roomId}
+            testId={`sidebar-team-room-${item.room.roomId}`}
+            subtitle={intl.formatMessage({ id: "teamChat.nav.freeGroupTag" })}
+            actions={actions}
+          />
+        ))}
       </div>
     </div>
   );

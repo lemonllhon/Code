@@ -76,12 +76,6 @@ export {
   createWorktreeService,
   createCheckoutCoordinator,
 } from "#src/domains/workspace-git/worktree/node.js";
-import {
-  buildLocalMediaPreviewUrl,
-  isProviderProvisioningAccountCredentialKey,
-  describeProviderProvisioningFailure,
-  type ProviderProvisioningTrigger,
-} from "@lcode/shared";
 
 export {
   materializeLCodeBuiltinProviderConfig,
@@ -545,6 +539,10 @@ import {
   findLocalProjectForWorkspace,
   buildProjectContextSnapshot,
   OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
+  buildLocalMediaPreviewUrl,
+  isProviderProvisioningAccountCredentialKey,
+  describeProviderProvisioningFailure,
+  type ProviderProvisioningTrigger,
   type TeamRoom,
 } from "@lcode/shared";
 
@@ -2596,7 +2594,7 @@ export function createLocalServices(options: {
         artifactSource: createLocalConversationShareArtifactSource(),
       });
   // services 集合建好后在 return 前统一登记进 sharedSqliteRepos 侧表
-  const teamChat = createHostTeamChat(lcodeAgentService, options?.resolveTeamChatAgentService);
+  const teamChat = createHostTeamChat(lcodeAgentService, providerRuntime.modelSelection, options);
   const sqliteReposToClose: Array<{ close(): void }> = [teamChat, taskIndexRepo];
   const services = new ServiceCollection()
     .register(

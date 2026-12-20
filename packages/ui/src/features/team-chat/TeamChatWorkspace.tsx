@@ -17,7 +17,11 @@ import { TeamRoomBuilder } from "./TeamRoomBuilder.js";
 import { TeamRoomComposer } from "./TeamRoomComposer.js";
 import { TeamRoomRightPanel } from "./TeamRoomRightPanel.js";
 import { TeamRoomTimeline } from "./TeamRoomTimeline.js";
-import { flattenModelSelectionView, nextClientTempId } from "./teamChatModels.js";
+import {
+  ensureCompleteModelSelection,
+  flattenModelSelectionView,
+  nextClientTempId,
+} from "./teamChatModels.js";
 import { useTeamChatCatalogs } from "./useTeamChatCatalogs.js";
 import { useTeamChatUiIntentStore } from "./teamChatUiIntentStore.js";
 import { useTeamChatRoomState, useTeamChatSummaryList } from "./useTeamChat.js";
@@ -54,6 +58,19 @@ export function TeamChatWorkspace({
     () =>
       modelRead.state.status === "ready" ? flattenModelSelectionView(modelRead.state.view) : [],
     [modelRead.state],
+  );
+  const effectiveDefaultModel = useMemo(
+    () =>
+      ensureCompleteModelSelection(
+        defaultModelSelection ??
+          (modelRead.state.status === "ready"
+            ? (modelRead.state.view.preferredSelection ??
+              modelRead.state.view.effectiveSelection ??
+              undefined)
+            : undefined),
+        modelOptions,
+      ),
+    [defaultModelSelection, modelOptions, modelRead.state],
   );
 
   const pendingBuilderProjectKey = useTeamChatUiIntentStore((s) => s.pendingBuilderProjectKey);
@@ -116,7 +133,22 @@ export function TeamChatWorkspace({
   };
 
   const handleCreateRoom = async (input: CreateTeamRoomInput) => {
-    const created = await roomState.createRoom(input);
+    const normalized: CreateTeamRoomInput = {
+      ...input,
+      members: input.members.map((m) => {
+        const modelSelection = ensureCompleteModelSelection(
+          m.modelSelection ?? effectiveDefaultModel,
+          modelOptions,
+        );
+        const fallbackSelection = ensureCompleteModelSelection(m.fallbackSelection, modelOptions);
+        return {
+          ...m,
+          ...(modelSelection ? { modelSelection } : {}),
+          ...(fallbackSelection ? { fallbackSelection } : {}),
+        };
+      }),
+    };
+    const created = await roomState.createRoom(normalized);
     if (created) {
       await refreshList();
       openRoom(created.room.roomId);
@@ -139,13 +171,13 @@ export function TeamChatWorkspace({
 
   if (viewMode === "builder") {
     return (
-      <div className="h-full min-h-0 overflow-y-auto bg-background">
+      <div className="h-full min-h-0 overflow-y-auto bg-transparent">
         <TeamRoomBuilder
           projects={projects}
           extraRoles={catalogs.extraRoles}
           availableSkills={catalogs.availableSkills}
           modelOptions={modelOptions}
-          defaultModelSelection={defaultModelSelection}
+          defaultModelSelection={effectiveDefaultModel}
           initialProjectKey={builderSeedProjectKey}
           onCancel={backToHub}
           onCreate={handleCreateRoom}
@@ -159,7 +191,7 @@ export function TeamChatWorkspace({
     return (
       <div
         data-testid="team-chat-room"
-        className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background"
+        className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent"
       >
         <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
@@ -305,19 +337,19 @@ export function TeamChatWorkspace({
   }
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto bg-background">
+    <div className="h-full min-h-0 overflow-y-auto bg-transparent">
       <TeamChatHub
         rooms={rooms}
         projects={projects}
         modelOptions={modelOptions}
-        defaultModelSelection={defaultModelSelection}
+        defaultModelSelection={effectiveDefaultModel}
         onParseQuickTeam={(prompt) =>
           roomState.parseQuickTeam({
             prompt,
             projects: [...projects],
             roles: [...catalogs.quickRoleCandidates],
             models: toQuickModelCandidates(modelOptions),
-            ...(defaultModelSelection ? { defaultModelSelection } : {}),
+            ...(effectiveDefaultModel ? { defaultModelSelection: effectiveDefaultModel } : {}),
           })
         }
         onCreateRoom={handleCreateRoom}

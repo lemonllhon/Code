@@ -44,7 +44,7 @@ export function TeamAddMemberInline({
 
   const handleConfirm = async () => {
     if (submitting) return;
-    const selection = decodeModelSelectionKey(modelKey);
+    const selection = decodeModelSelectionKey(modelKey, undefined, modelOptions);
     let member: CreateTeamRoomMemberInput | null = null;
     if (selectedRole === "__custom__") {
       const trimmed = customName.trim();

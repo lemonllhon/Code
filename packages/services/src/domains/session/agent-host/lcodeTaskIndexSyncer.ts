@@ -50,6 +50,7 @@ import type {
 } from "./lcodeAgent.js";
 import { LCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "./lcodeAgent.js";
 import { formatTaskMetaModelSelectionFromSnapshot } from "./lcodeConfigOptions.js";
+import { isHiddenInternalSession, isVisibleSessionSummary } from "./hiddenInternalSessions.js";
 
 const logger = createServiceLogger("lcode-task-index-syncer");
 
@@ -671,10 +672,8 @@ export function createLCodeTaskIndexSyncer(
     _deliveryKind: TopicDeliveryKind,
   ): void {
     state.summaries.set(next.sessionId, next);
-    // draft 裁决：纯内存态、不落盘，也绝不进 task index sqlite。
-    if (next.phase === "draft") {
-      return;
-    }
+    // draft 与群聊等内部子会话绝不进 task index sqlite，避免污染侧栏普通任务与未读红点。
+    if (next.phase === "draft" || isHiddenInternalSession(next.sessionId, next.title)) return;
     const target = sessionTargetFrom(state.target, next.sessionId);
     const becameVisibleTask = previous === undefined || previous.phase === "draft";
     // 终态迁移 = 基线里真实观察到非终态 → 终态。无基线的会话（冷恢复 hydration、
@@ -707,7 +706,7 @@ export function createLCodeTaskIndexSyncer(
     state: WorkspaceIngestState,
     summaries: Iterable<SessionSummary>,
   ): Promise<void> {
-    const candidates = [...summaries].filter((summary) => summary.phase !== "draft");
+    const candidates = [...summaries].filter(isVisibleSessionSummary);
     if (candidates.length === 0) return;
     // 纯 V4 UI 不经过 lcodeSessionService.initializeWorkspace；若把首帧
     // 当成“已有 sqlite 存量”的静默基线，远端新库就会永远是 0 行。这里只做原子
@@ -1677,6 +1676,7 @@ export function createLCodeTaskIndexSyncer(
     const meta = buildMetaFromSnapshot(snapshot, options);
     // 旧 child 标签页的显式 resume 仍会同步快照；只读详情不能重新写成主任务。
     if (snapshot.session.sessionKind === "subagent_child") return meta;
+    if (isHiddenInternalSession(meta.taskId, meta.title)) return meta;
     const workspace = snapshot.session.workspace;
     const reconciledWorktreeScope = Boolean(
       (workspace.executionBindingId || workspace.executionSetRef) &&

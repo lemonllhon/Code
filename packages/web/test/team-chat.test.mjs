@@ -66,7 +66,8 @@ for (const width of [390, 1280]) {
       await approveBtn.click();
       await page.getByText("审批已通过并继续执行").waitFor();
 
-      // 5.5 群聊输入框上传图片附件，预览右上角 × 并发送后在时间线渲染缩略图
+      // 5.5 群聊输入框复用 chat-prompt-shell 壳子并支持图片附件上传与时间线缩略图渲染
+      await page.locator('[data-testid="team-room-composer"] .chat-prompt-shell').waitFor();
       const tinyPngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2d8AAAAASUVORK5CYII=";
       await el("team-room-file-input").setInputFiles({
@@ -155,9 +156,26 @@ for (const width of [390, 1280]) {
       assert.match(await el("team-room-project-badge").textContent(), /ProtoScope/);
       assert.match(await el("team-room-project-badge").textContent(), /第 2 段/);
 
-      // 8. 桌面侧栏项目内嵌群聊行与项目「+群」快捷建群入口验证
+      // 8. 桌面侧栏项目内嵌群聊行、右键菜单（重命名/删除）与项目「+群」快捷建群入口验证
       if (width >= 1024) {
-        await el("project-team-rooms-local:E:/ProtoScope").waitFor();
+        const projectRoomsBox = el("project-team-rooms-local:E:/ProtoScope");
+        await projectRoomsBox.waitFor();
+        const nestedRoomBtn = projectRoomsBox
+          .locator('[data-testid^="project-sidebar-team-room-"]')
+          .first();
+        await nestedRoomBtn.click({ button: "right" });
+        const renameMenuItem = page
+          .locator('[data-testid^="sidebar-team-room-ctx-rename-"]')
+          .first();
+        await renameMenuItem.waitFor();
+        await renameMenuItem.click();
+        const renameInput = page
+          .locator('[data-testid^="sidebar-team-room-rename-input-"]')
+          .first();
+        await renameInput.fill("ProtoScope 联调小队");
+        await renameInput.press("Enter");
+        await projectRoomsBox.getByText("ProtoScope 联调小队").waitFor();
+
         await el("project-new-team-group-local:E:/ProtoScope").click();
         await el("team-chat-builder").waitFor();
         assert.equal(await el("team-builder-project-select").inputValue(), "local:E:/ProtoScope");

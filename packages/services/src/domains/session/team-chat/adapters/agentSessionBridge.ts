@@ -1,7 +1,9 @@
 import {
   textFromLCodeMessageParts,
   type LCodeMessageWithParts,
+  type LCodeSessionProjection,
   type LCodeSessionStateSnapshot,
+  type ModelSelection,
 } from "@lcode/shared";
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
@@ -38,6 +40,7 @@ function collectAssistantOutput(
   previousMessageCount: number,
   startedAt: number,
   yielded: boolean,
+  projectionError?: LCodeSessionProjection["lastError"],
 ): {
   text: string;
   toolSummary?: MemberTurnRunResult["toolSummary"];
@@ -84,6 +87,15 @@ function collectAssistantOutput(
     }
   }
 
+  // 当模型创建阶段直接失败（如缺少必填 reasoningLevel），CLI 不会写入 assistant message，
+  // 错误只落在 projection.lastError，这里必须回落提取，否则群聊永远看不到报错。
+  if (!errorCode && projectionError) {
+    errorCode = projectionError.code ?? projectionError.type;
+  }
+  if (!errorMessage && projectionError) {
+    errorMessage = projectionError.message || projectionError.detail;
+  }
+
   return {
     text: textParts.join("\n").trim(),
     ...(toolCount > 0
@@ -112,6 +124,7 @@ function readPendingApprovals(snapshot: LCodeSessionStateSnapshot): string[] {
  */
 export function createAgentSessionBridge(deps: {
   resolveAgentService: (room: MemberTurnRunRequest["room"]) => ILCodeAgentService | null;
+  resolveModelSelection?: (selection: ModelSelection) => Promise<ModelSelection>;
 }): TeamMemberExecutionPort {
   return {
     async runMemberTurn(request: MemberTurnRunRequest): Promise<MemberTurnRunResult> {
@@ -130,8 +143,15 @@ export function createAgentSessionBridge(deps: {
       }
       const target = resolveWorkspaceTarget(request.room);
       const startedAt = Date.now();
+      const effectiveModelSelection =
+        request.modelSelection && deps.resolveModelSelection
+          ? await deps.resolveModelSelection(request.modelSelection)
+          : request.modelSelection;
       let sessionId = request.member.boundSessionId;
       let previousMessageCount = 0;
+      let previousEventSeq = -1;
+      let previousTurnCount = -1;
+      let previousLastErrorKey = "null";
 
       if (!sessionId) {
         const createEnvelope = createHostCommandEnvelope({
@@ -154,8 +174,8 @@ export function createAgentSessionBridge(deps: {
                       },
                 }
               : {}),
-            ...(request.modelSelection
-              ? { config: { modelSelection: request.modelSelection } }
+            ...(effectiveModelSelection
+              ? { config: { modelSelection: effectiveModelSelection } }
               : {}),
           },
         });
@@ -179,10 +199,15 @@ export function createAgentSessionBridge(deps: {
           };
         }
         sessionId = createdSessionId;
+        // 会话刚创建就立即回调登记，保证后续 sessions-index 与 task-index 第一时间识别为群聊内部会话。
+        request.onSessionBound?.(createdSessionId);
       } else {
         try {
           const prior = await agent.readSession({ ...target, sessionId });
           previousMessageCount = prior.messages.length;
+          previousEventSeq = prior.runtime.eventSeq;
+          previousTurnCount = prior.projection.turnCount;
+          previousLastErrorKey = JSON.stringify(prior.projection.lastError ?? null);
         } catch (_priorSessionMissing) {
           // 历史绑定会话已被清理或处于新工作区时退回 0 计数继续发送。
           previousMessageCount = 0;
@@ -204,7 +229,7 @@ export function createAgentSessionBridge(deps: {
           text: request.prompt,
           requestedDelivery: "startNow",
           ...(v4Attachments.length > 0 ? { attachments: v4Attachments } : {}),
-          ...(request.modelSelection ? { modelSelection: request.modelSelection } : {}),
+          ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
           ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
         },
       });
@@ -244,15 +269,31 @@ export function createAgentSessionBridge(deps: {
           if (snapshot.runtime.activeTurnId) {
             observedRunning = true;
           }
-          const settled =
+          const newSlice = snapshot.messages.slice(Math.max(0, previousMessageCount));
+          const hasNewAssistantMessage = newSlice.some((msg) => msg.info.role === "assistant");
+          const projectionError = snapshot.projection.lastError;
+          const errorKey = JSON.stringify(projectionError ?? null);
+          const hasErrorProgress =
+            errorKey !== previousLastErrorKey ||
+            snapshot.runtime.eventSeq > previousEventSeq ||
+            snapshot.projection.turnCount > previousTurnCount;
+          // CLI 在模型创建阶段 10ms 内即报错时不会写入任何 message，activeTurnId 也已清空；
+          // 必须检测 projection.status === "error" + lastError 立即收敛，避免轮询死等 10 分钟。
+          const hasTerminalError =
             !snapshot.runtime.activeTurnId &&
-            (observedRunning || snapshot.messages.length > previousMessageCount);
+            snapshot.projection.status === "error" &&
+            Boolean(projectionError) &&
+            (observedRunning || hasErrorProgress || Date.now() - startedAt >= POLL_INTERVAL_MS * 2);
+          const settled =
+            hasTerminalError ||
+            (!snapshot.runtime.activeTurnId && (observedRunning || hasNewAssistantMessage));
           if (settled) {
             const output = collectAssistantOutput(
               snapshot.messages,
               previousMessageCount,
               startedAt,
               yielded,
+              snapshot.projection.status === "error" ? projectionError : undefined,
             );
             const rateLimited = isRateLimitFailure(output.errorCode, output.errorMessage);
             return {

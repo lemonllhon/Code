@@ -3,7 +3,11 @@ import test from "node:test";
 import { parseCommandEnvelope, type CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 import type { LCodeSessionStateSnapshot } from "@lcode/shared";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
-import { createTeamChatService } from "./node.js";
+import {
+  isVisibleSessionSummary,
+  isVisibleTaskMeta,
+} from "#src/domains/session/agent-host/hiddenInternalSessions.js";
+import { completeTeamModelSelection, createTeamChatService } from "./node.js";
 
 function waitTick(ms = 40): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -29,7 +33,8 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
         const sessionId = `v4_sess_${++nextSessionIdx}`;
         sessions.set(sessionId, {
           sessionId,
-          runtime: { activeTurnId: null, pendingRequestIds: [] },
+          runtime: { eventSeq: 0, activeTurnId: undefined, pendingRequestIds: [] },
+          projection: { status: "idle", turnCount: 0 },
           messages: [],
         } as unknown as LCodeSessionStateSnapshot);
         return {
@@ -175,6 +180,137 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
     const remoteSnap = await service.getRoomSnapshot({ roomId: remoteRoom.room.roomId });
     assert.equal(remoteSnap?.members[0]?.lastErrorCode, "remote_host_disconnected");
     assert.ok(remoteSnap?.messages.some((m) => m.text.includes("远端 SSH/WSL 工作区尚未连接")));
+  } finally {
+    close();
+  }
+});
+
+test("agentSessionBridge completes required reasoningLevel, converges immediate projection.lastError without hanging, and hides bound member sessions", async () => {
+  const catalogView = {
+    providers: [
+      {
+        providerId: "oauth:workbuddy-ai",
+        models: [
+          {
+            modelId: "hy4flash-free",
+            config: {
+              optionSpecs: {
+                reasoningLevel: { values: ["low", "medium", "high"] },
+                speed: { values: ["default", "fast"] },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  // 1. 缺省 reasoningLevel 时自动补齐目录末档与默认速度，避免 CLI 报 Reasoning level is required
+  const completed = completeTeamModelSelection(catalogView, {
+    providerId: "oauth:workbuddy-ai",
+    modelId: "hy4flash-free",
+  });
+  assert.equal(completed.options?.reasoningLevel, "high");
+  assert.equal(completed.options?.speed, "default");
+
+  // 2. CLI 在写入任何 message 前即报 projection.status="error" + lastError：必须立即收敛，不能假卡 10 分钟
+  let sentModelSelection: unknown;
+  let createdSid = "";
+  const fakeFailingAgent = {
+    async sendConversationCommandV4(params: { envelope: unknown }) {
+      const parsed = parseCommandEnvelope(params.envelope);
+      assert.equal(parsed.ok, true);
+      const env = parsed.envelope;
+      if (env.type === "createSession") {
+        createdSid = "v4_err_sess_1";
+        return {
+          status: "accepted" as const,
+          commandId: env.commandId,
+          result: { type: "createSession" as const, sessionId: createdSid },
+        };
+      }
+      if (env.type === "sendText") {
+        sentModelSelection = (env.payload as { modelSelection?: unknown }).modelSelection;
+      }
+      return { status: "accepted" as const, commandId: env.commandId };
+    },
+    async readSession() {
+      return {
+        sessionId: createdSid,
+        runtime: { eventSeq: 2, activeTurnId: undefined, pendingRequestIds: [] },
+        projection: {
+          status: "error",
+          turnCount: 0,
+          lastError: {
+            type: "invalid_model_request",
+            code: "invalid_model_request",
+            message: "Reasoning level is required for oauth:workbuddy-ai/hy4flash-free",
+          },
+        },
+        messages: [],
+      } as unknown as LCodeSessionStateSnapshot;
+    },
+  } as unknown as ILCodeAgentService;
+
+  const { service, isInternalSession, close } = createTeamChatService({
+    dbPath: ":memory:",
+    resolveAgentService: () => fakeFailingAgent,
+    resolveModelSelection: async (sel) => completeTeamModelSelection(catalogView, sel),
+  });
+
+  try {
+    const room = await service.createRoom({
+      name: "错误收敛测试群",
+      project: null,
+      members: [
+        {
+          roleName: "chief",
+          displayName: "Chief",
+          isAdmin: true,
+          modelSelection: { providerId: "oauth:workbuddy-ai", modelId: "hy4flash-free" },
+        },
+      ],
+    });
+    const started = Date.now();
+    await service.sendMessage({ roomId: room.room.roomId, text: "你们谁在" });
+
+    for (let i = 0; i < 30; i += 1) {
+      const snap = await service.getRoomSnapshot({ roomId: room.room.roomId });
+      if (snap?.members[0]?.status === "failed") break;
+      await waitTick(30);
+    }
+
+    const elapsedMs = Date.now() - started;
+    assert.ok(
+      elapsedMs < 3000,
+      `Immediate projection error should converge fast, got ${elapsedMs}ms`,
+    );
+    assert.deepEqual(sentModelSelection, {
+      providerId: "oauth:workbuddy-ai",
+      modelId: "hy4flash-free",
+      options: { reasoningLevel: "high", speed: "default" },
+    });
+
+    const snap = await service.getRoomSnapshot({ roomId: room.room.roomId });
+    assert.equal(snap?.members[0]?.status, "failed");
+    assert.equal(snap?.members[0]?.lastErrorCode, "invalid_model_request");
+    assert.equal(snap?.room.status, "idle");
+    assert.ok(snap?.messages.some((m) => m.text.includes("Reasoning level is required")));
+
+    // 3. 群成员绑定会话与 <lcode_team_context 标题必须被侧栏任务与索引彻底隐藏
+    assert.equal(isInternalSession(createdSid, ""), true);
+    assert.equal(
+      isVisibleSessionSummary({ sessionId: createdSid, title: "", phase: "error" }),
+      false,
+    );
+    assert.equal(
+      isVisibleTaskMeta({
+        taskId: "sess_legacy_leaked",
+        title: '<lcode_team_context room="hoppscotch 协作小队" part="1"> You ...',
+      }),
+      false,
+    );
+    assert.equal(isVisibleTaskMeta({ taskId: "sess_normal", title: "排查 LSP 问题" }), true);
   } finally {
     close();
   }

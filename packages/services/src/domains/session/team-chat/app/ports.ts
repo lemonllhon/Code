@@ -48,6 +48,7 @@ export interface MemberTurnRunRequest {
   prompt: string;
   attachments?: readonly TeamMessageAttachment[];
   signal: AbortSignal;
+  onSessionBound?: (sessionId: string) => void;
   onYieldFloor?: () => void;
   onApprovalRequired?: (approval: {
     childSessionId: string;

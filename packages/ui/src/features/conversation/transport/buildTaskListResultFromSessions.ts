@@ -1,7 +1,7 @@
 // 左侧列表投影：tasks-index 决定持久行集合与 membership，sessions-index 只补实时 activity/detail。
 // 这里保持纯函数，供 Project/Timeline/Pinned/Archived/Grouped 共用同一字段权威。
 import type { WindowHostControllerTaskListItem } from "@lcode/services";
-import type { LCodeTaskMeta } from "@lcode/shared";
+import { isTeamChatInternalSessionTitle, type LCodeTaskMeta } from "@lcode/shared";
 import { matchesTaskListMembershipKind } from "@lcode/shared/lcode-protocol-v4";
 import { buildTaskEntityKey } from "@/features/sidebar/model/taskQueryCache.js";
 import { compareLCodeTaskListItems } from "@/features/sidebar/model/taskListOrdering.js";
@@ -96,13 +96,15 @@ export function mergeTaskIndexRowsWithSessions(
   const sessionByEntityKey = new Map(
     details.map((session) => [buildTaskEntityKey(session), session]),
   );
-  return params.taskIndexItems.map((task) => {
-    const session = sessionByEntityKey.get(buildTaskEntityKey(task));
-    if (!session) return task;
-    // Controller 行已合入 Host 索引的锁，可能比缓存的分组行更新。普通会话摘要没有锁的写权。
-    const locked = fromController ? (session.locked ?? task.locked) : task.locked;
-    return mergeTaskIndexRowWithSession(task, session, locked);
-  });
+  return params.taskIndexItems
+    .filter((task) => !isTeamChatInternalSessionTitle(task.title))
+    .map((task) => {
+      const session = sessionByEntityKey.get(buildTaskEntityKey(task));
+      if (!session) return task;
+      // Controller 行已合入 Host 索引的锁，可能比缓存的分组行更新。普通会话摘要没有锁的写权。
+      const locked = fromController ? (session.locked ?? task.locked) : task.locked;
+      return mergeTaskIndexRowWithSession(task, session, locked);
+    });
 }
 
 /** unreadAt join：map 已加载时以 tasks-index 为准，未加载时不动原 meta，避免首帧闪烁。 */

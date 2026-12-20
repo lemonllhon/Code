@@ -39,7 +39,10 @@ export function useOptionalTeamChatService(
   return overrideService ?? baseServices.teamChatService ?? null;
 }
 
-export function useTeamChatSummaryList(overrideService?: ITeamChatService | null): {
+export function useTeamChatSummaryList(
+  overrideService?: ITeamChatService | null,
+  enabled = true,
+): {
   rooms: readonly TeamRoomSummary[];
   attentionCount: number;
   loading: boolean;
@@ -47,10 +50,10 @@ export function useTeamChatSummaryList(overrideService?: ITeamChatService | null
 } {
   const service = useOptionalTeamChatService(overrideService);
   const [rooms, setRooms] = useState<readonly TeamRoomSummary[]>([]);
-  const [loading, setLoading] = useState(Boolean(service));
+  const [loading, setLoading] = useState(Boolean(service && enabled));
 
   const refresh = useCallback(async () => {
-    if (!service) {
+    if (!service || !enabled) {
       setRooms([]);
       setLoading(false);
       return;
@@ -63,16 +66,17 @@ export function useTeamChatSummaryList(overrideService?: ITeamChatService | null
     } finally {
       setLoading(false);
     }
-  }, [service]);
+  }, [enabled, service]);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
     if (!service) return;
     const sub = service.onDidChange(() => {
       void refresh();
     });
     return () => sub.dispose();
-  }, [refresh, service]);
+  }, [enabled, refresh, service]);
 
   const attentionCount = rooms.reduce(
     (sum, item) =>

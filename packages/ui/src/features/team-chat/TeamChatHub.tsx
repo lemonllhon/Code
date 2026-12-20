@@ -138,7 +138,9 @@ export function TeamChatHub({
   const updateDraftMemberModel = (index: number, encoded: string) => {
     setDraftMembers((prev) =>
       prev.map((m, idx) =>
-        idx === index ? { ...m, modelSelection: decodeModelSelectionKey(encoded) } : m,
+        idx === index
+          ? { ...m, modelSelection: decodeModelSelectionKey(encoded, undefined, modelOptions) }
+          : m,
       ),
     );
   };

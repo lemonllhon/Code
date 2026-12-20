@@ -91,6 +91,9 @@ export interface TeamModelOption {
   readonly modelId: string;
   readonly modelName: string;
   readonly label: string;
+  readonly reasoningLevels: readonly string[];
+  readonly defaultReasoningLevel?: string;
+  readonly defaultSpeed?: string;
 }
 
 export function flattenModelSelectionView(view?: ModelSelectionView | null): TeamModelOption[] {
@@ -100,6 +103,11 @@ export function flattenModelSelectionView(view?: ModelSelectionView | null): Tea
     const providerName = provider.providerName ?? provider.providerId;
     for (const model of provider.models) {
       const modelName = model.modelId;
+      const reasoningLevels = model.config?.optionSpecs?.reasoningLevel?.values ?? [];
+      const defaultReasoningLevel = reasoningLevels.at(-1);
+      const speedValues = model.config?.optionSpecs?.speed?.values ?? [];
+      const defaultSpeed =
+        speedValues.find((v) => v === "standard" || v === "default") ?? speedValues[0];
       options.push({
         key: `${provider.providerId}::${model.modelId}`,
         providerId: provider.providerId,
@@ -107,6 +115,9 @@ export function flattenModelSelectionView(view?: ModelSelectionView | null): Tea
         modelId: model.modelId,
         modelName,
         label: `${providerName} / ${modelName}`,
+        reasoningLevels,
+        ...(defaultReasoningLevel ? { defaultReasoningLevel } : {}),
+        ...(defaultSpeed ? { defaultSpeed } : {}),
       });
     }
   }
@@ -128,9 +139,44 @@ export function encodeModelSelectionKey(selection?: ModelSelection): string {
   return selection ? `${selection.providerId}::${selection.modelId}` : "";
 }
 
+export function findTeamModelOption(
+  selection: ModelSelection | undefined,
+  options?: readonly TeamModelOption[],
+): TeamModelOption | undefined {
+  if (!selection || !options?.length) return undefined;
+  return options.find(
+    (opt) => opt.providerId === selection.providerId && opt.modelId === selection.modelId,
+  );
+}
+
+export function ensureCompleteModelSelection(
+  selection: ModelSelection | undefined,
+  options?: readonly TeamModelOption[],
+): ModelSelection | undefined {
+  if (!selection) return undefined;
+  const hit = findTeamModelOption(selection, options);
+  if (!hit) return selection;
+  const currentReasoning = selection.options?.reasoningLevel;
+  const reasoningLevel =
+    currentReasoning && hit.reasoningLevels.includes(currentReasoning)
+      ? currentReasoning
+      : hit.defaultReasoningLevel;
+  const speed = selection.options?.speed ?? hit.defaultSpeed;
+  if (!reasoningLevel && !speed) return selection;
+  return {
+    ...selection,
+    options: {
+      ...selection.options,
+      ...(reasoningLevel ? { reasoningLevel } : {}),
+      ...(speed ? { speed } : {}),
+    },
+  };
+}
+
 export function decodeModelSelectionKey(
   key: string,
   reasoningLevel?: string,
+  options?: readonly TeamModelOption[],
 ): ModelSelection | undefined {
   if (!key) return undefined;
   const sep = key.indexOf("::");
@@ -138,10 +184,23 @@ export function decodeModelSelectionKey(
   const providerId = key.slice(0, sep);
   const modelId = key.slice(sep + 2);
   if (!providerId || !modelId) return undefined;
+  const hit = options?.find((opt) => opt.key === key);
+  const resolvedReasoning =
+    reasoningLevel && (!hit?.reasoningLevels.length || hit.reasoningLevels.includes(reasoningLevel))
+      ? reasoningLevel
+      : hit?.defaultReasoningLevel;
+  const resolvedSpeed = hit?.defaultSpeed;
   return {
     providerId,
     modelId,
-    ...(reasoningLevel ? { options: { reasoningLevel } } : {}),
+    ...(resolvedReasoning || resolvedSpeed
+      ? {
+          options: {
+            ...(resolvedReasoning ? { reasoningLevel: resolvedReasoning } : {}),
+            ...(resolvedSpeed ? { speed: resolvedSpeed } : {}),
+          },
+        }
+      : {}),
   };
 }
 

@@ -5,12 +5,13 @@ import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import {
   decodeModelSelectionKey,
   encodeModelSelectionKey,
+  findTeamModelOption,
   type TeamModelOption,
 } from "./teamChatModels.js";
 
 import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
 
-const REASONING_OPTIONS = ["", "low", "medium", "high"] as const;
+const FALLBACK_REASONING_OPTIONS = ["low", "medium", "high"] as const;
 
 export function TeamBuilderMemberCard({
   member,
@@ -35,6 +36,10 @@ export function TeamBuilderMemberCard({
 }) {
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
+  const selectedModelOption = findTeamModelOption(member.modelSelection, modelOptions);
+  const reasoningChoices = selectedModelOption?.reasoningLevels.length
+    ? selectedModelOption.reasoningLevels
+    : FALLBACK_REASONING_OPTIONS;
 
   return (
     <div
@@ -83,7 +88,7 @@ export function TeamBuilderMemberCard({
               const reasoning = member.modelSelection?.options?.reasoningLevel;
               onChange((m) => ({
                 ...m,
-                modelSelection: decodeModelSelectionKey(e.target.value, reasoning),
+                modelSelection: decodeModelSelectionKey(e.target.value, reasoning, modelOptions),
               }));
             }}
             className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"
@@ -102,7 +107,11 @@ export function TeamBuilderMemberCard({
             {t("teamChat.builder.reasoningLabel")}
           </span>
           <select
-            value={member.modelSelection?.options?.reasoningLevel ?? ""}
+            value={
+              member.modelSelection?.options?.reasoningLevel ??
+              selectedModelOption?.defaultReasoningLevel ??
+              ""
+            }
             onChange={(e) => {
               const nextLevel = e.target.value || undefined;
               onChange((m) => ({
@@ -119,9 +128,12 @@ export function TeamBuilderMemberCard({
             }}
             className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"
           >
-            {REASONING_OPTIONS.map((lvl) => (
-              <option key={lvl || "default"} value={lvl}>
-                {lvl || t("teamChat.builder.reasoningDefault")}
+            {!selectedModelOption?.reasoningLevels.length ? (
+              <option value="">{t("teamChat.builder.reasoningDefault")}</option>
+            ) : null}
+            {reasoningChoices.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
               </option>
             ))}
           </select>
@@ -137,7 +149,7 @@ export function TeamBuilderMemberCard({
             onChange={(e) =>
               onChange((m) => ({
                 ...m,
-                fallbackSelection: decodeModelSelectionKey(e.target.value),
+                fallbackSelection: decodeModelSelectionKey(e.target.value, undefined, modelOptions),
               }))
             }
             className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"

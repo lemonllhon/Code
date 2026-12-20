@@ -1,5 +1,6 @@
 /* oxlint-disable max-lines -- 迁移期需要在一个门面里集中维护旧 task projection 到 LCode session 的协议适配。 */
 import { createHash } from "node:crypto";
+import { isVisibleTaskMeta } from "./hiddenInternalSessions.js";
 import {
   createProjectTaskFinalizer,
   finalizeRemovedProjectTasks,
@@ -2179,7 +2180,7 @@ export function createLCodeTaskServiceAdapter(
         pinned: false,
         archived: false,
       });
-      return tasks.map(rememberIndexedTaskMeta);
+      return tasks.filter(isVisibleTaskMeta).map(rememberIndexedTaskMeta);
     },
 
     async listPinnedTaskIds(): Promise<string[]> {
@@ -2199,7 +2200,7 @@ export function createLCodeTaskServiceAdapter(
         pinned: true,
         archived: false,
       });
-      return tasks.map(rememberIndexedTaskMeta);
+      return tasks.filter(isVisibleTaskMeta).map(rememberIndexedTaskMeta);
     },
 
     async listDeletedTaskIds(params): Promise<string[]> {
@@ -2220,7 +2221,7 @@ export function createLCodeTaskServiceAdapter(
       });
       return {
         ...result,
-        items: result.items.map(rememberIndexedTaskMeta),
+        items: result.items.filter(isVisibleTaskMeta).map(rememberIndexedTaskMeta),
       };
     },
 
@@ -2287,7 +2288,7 @@ export function createLCodeTaskServiceAdapter(
         provider: GLM_PROVIDER,
         archived: true,
       });
-      return tasks.map(rememberIndexedTaskMeta);
+      return tasks.filter(isVisibleTaskMeta).map(rememberIndexedTaskMeta);
     },
 
     async archiveStaleTasks(params): Promise<LCodeTaskMeta[]> {

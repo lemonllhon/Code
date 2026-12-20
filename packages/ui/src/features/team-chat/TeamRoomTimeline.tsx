@@ -89,7 +89,11 @@ export function TeamRoomTimeline({
     setBusyControl(true);
     try {
       const replacement = useNewModel
-        ? decodeModelSelectionKey(selectedReplacementKey || modelOptions[0]?.key || "")
+        ? decodeModelSelectionKey(
+            selectedReplacementKey || modelOptions[0]?.key || "",
+            undefined,
+            modelOptions,
+          )
         : undefined;
       await onControl({
         action: "resumeCheckpoint",
