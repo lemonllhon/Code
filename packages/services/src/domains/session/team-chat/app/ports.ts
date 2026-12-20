@@ -76,7 +76,7 @@ export interface TeamMemberExecutionPort {
     room: TeamRoom;
     sessionId: string;
     interactionId: string;
-    decision: "approve" | "reject";
+    decision: "approve" | "approve_always" | "reject";
     note?: string;
   }): Promise<void>;
 }

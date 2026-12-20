@@ -212,6 +212,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           name: input.name,
           announcement: "",
           project: input.project ?? null,
+          permissionMode: input.permissionMode ?? "build",
           adminMemberId: members.find((m) => m.isAdmin)?.memberId ?? members[0]?.memberId ?? null,
           partIndex: 1,
           status: "idle",
@@ -384,6 +385,12 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           partIndex: snap.room.partIndex + 1,
           updatedAt: Date.now(),
         };
+      } else if (mutation.kind === "setPermissionMode") {
+        snap.room = {
+          ...snap.room,
+          permissionMode: mutation.permissionMode,
+          updatedAt: Date.now(),
+        };
       } else if (mutation.kind === "updateGoal") {
         snap.goal = mutation.goal;
       } else if (mutation.kind === "addMember") {
@@ -488,16 +495,22 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           senderModel: frontend.modelSelection
             ? `${frontend.modelSelection.providerId}/${frontend.modelSelection.modelId}`
             : undefined,
-          text: `断点续跑完成（frontendRun=${frontendRunCount}, backendRun=${backendRunCount}）`,
+          text:
+            "断点续跑完成（`frontendRun=" +
+            frontendRunCount +
+            "`, `backendRun=" +
+            backendRunCount +
+            "`）",
           mentions: [],
           attachments: [],
         });
       } else if (input.action === "resolveApproval") {
+        const approved = input.decision === "approve" || input.decision === "approve_always";
         snap.approvals = snap.approvals.map((a) =>
           a.approvalId === input.approvalId
             ? {
                 ...a,
-                status: input.decision === "approve" ? "approved" : "rejected",
+                status: approved ? "approved" : "rejected",
                 resolvedAt: Date.now(),
               }
             : a,
@@ -507,7 +520,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           envelope: "event",
           senderType: "system",
           senderName: "系统协调",
-          text: input.decision === "approve" ? "审批已通过并继续执行" : "审批已拒绝",
+          text: approved ? "审批已通过并继续执行" : "审批已拒绝",
           mentions: [],
           attachments: [],
         });

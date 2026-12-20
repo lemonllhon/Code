@@ -218,6 +218,24 @@ export function formatShortModelLabel(
   return reasoning ? `${base} · ${reasoning}` : base;
 }
 
+export function formatFriendlySenderModel(
+  rawSenderModel: string | undefined,
+  options: readonly TeamModelOption[],
+): string | undefined {
+  if (!rawSenderModel) return undefined;
+  const slashIdx = rawSenderModel.indexOf("/");
+  if (slashIdx > 0) {
+    const providerId = rawSenderModel.slice(0, slashIdx);
+    const modelId = rawSenderModel.slice(slashIdx + 1);
+    const hit = options.find((opt) => opt.providerId === providerId && opt.modelId === modelId);
+    if (hit) return hit.label;
+    const providerHit = options.find((opt) => opt.providerId === providerId);
+    if (providerHit) return `${providerHit.providerName} / ${modelId}`;
+    return `${providerId.replace(/^oauth:/, "")} / ${modelId}`;
+  }
+  return rawSenderModel;
+}
+
 export function buildProjectBindingFromCandidate(
   candidate: ParseQuickTeamProjectCandidate | undefined,
   isolation: TeamWorkspaceIsolation,

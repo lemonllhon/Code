@@ -11,6 +11,7 @@ function makeRoom(project: TeamRoom["project"]): TeamRoom {
     name: "Test",
     announcement: "",
     project,
+    permissionMode: "build",
     adminMemberId: "m1",
     partIndex: 1,
     status: "idle",

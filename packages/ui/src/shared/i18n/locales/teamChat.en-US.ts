@@ -110,8 +110,9 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.room.checkpointBanner":
     'Paused at safe checkpoint (completed work preserved). Type "continue" or click to resume only blocked tasks.',
   "teamChat.room.quickContinueBtn": "Resume",
-  "teamChat.room.approvalTitle": "High-Risk Action Approval",
-  "teamChat.room.approvalApprove": "Approve",
+  "teamChat.room.approvalTitle": "Permission Approval",
+  "teamChat.room.approvalApprove": "Allow Once",
+  "teamChat.room.approvalApproveAlways": "Always Allow",
   "teamChat.room.approvalReject": "Reject",
   "teamChat.room.approvalApproved": "Approved",
   "teamChat.room.approvalRejected": "Rejected",

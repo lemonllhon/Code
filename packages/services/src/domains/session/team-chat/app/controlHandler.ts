@@ -200,9 +200,10 @@ export async function handleControlRoom(
     .listApprovals(room.roomId)
     .find((a) => a.approvalId === input.approvalId);
   if (target && target.status === "pending") {
+    const approved = input.decision === "approve" || input.decision === "approve_always";
     deps.store.upsertApproval({
       ...target,
-      status: input.decision === "approve" ? "approved" : "rejected",
+      status: approved ? "approved" : "rejected",
       resolvedAt: now,
     });
     if (target.childSessionId) {
@@ -222,11 +223,13 @@ export async function handleControlRoom(
     if (!stillPending && room.status === "paused_approval") {
       deps.store.updateRoom({ ...room, status: "running", updatedAt: now });
     }
-    deps.appendSystemEvent(
-      room,
-      `你已${input.decision === "approve" ? "批准" : "拒绝"}审批：${target.title}`,
-      { kind: "approval_resolved", approvalId: target.approvalId, decision: input.decision },
-    );
+    const actionLabel =
+      input.decision === "approve_always" ? "批准（始终允许）" : approved ? "批准" : "拒绝";
+    deps.appendSystemEvent(room, `你已${actionLabel}审批：${target.title}`, {
+      kind: "approval_resolved",
+      approvalId: target.approvalId,
+      decision: input.decision,
+    });
   }
   return deps.store.getRoomSnapshot(room.roomId)!;
 }

@@ -48,7 +48,7 @@ for (const width of [390, 1280]) {
       await el("team-composer-checkpoint-banner").waitFor();
       await el("team-checkpoint-model-select").selectOption("anthropic::claude-4.5-sonnet");
       await el("team-checkpoint-switch-resume-btn").click();
-      await page.getByText("断点续跑完成（frontendRun=2, backendRun=1）").waitFor();
+      await el("team-room-timeline").locator("code", { hasText: "frontendRun=2" }).waitFor();
 
       // 4. 再次触发 429 断点 -> 直接输入「继续」无缝接跑
       await el("team-room-input").fill("模拟限流第二轮");
@@ -56,11 +56,20 @@ for (const width of [390, 1280]) {
       await el("team-checkpoint-card").waitFor();
       await el("team-room-input").fill("继续");
       await el("team-room-send-btn").click();
-      await page.getByText("断点续跑完成（frontendRun=4, backendRun=2）").waitFor();
+      await el("team-room-timeline").locator("code", { hasText: "frontendRun=4" }).waitFor();
 
-      // 5. 群内高风险审批卡片批准
+      // 4.5 群聊输入框权限模式下拉（支持切到「完全访问」）
+      await el("team-permission-mode-trigger").click();
+      await el("team-permission-mode-item-yolo").click();
+      assert.equal(
+        await el("team-permission-mode-trigger").getAttribute("data-permission-mode"),
+        "yolo",
+      );
+
+      // 5. 群内高风险审批卡片批准（同时验证「始终允许」按钮存在）
       await el("team-room-input").fill("模拟审批推送分支");
       await el("team-room-send-btn").click();
+      await page.locator('[data-testid^="team-approval-approve-always-"]').first().waitFor();
       const approveBtn = page.locator('[data-testid^="team-approval-approve-"]').first();
       await approveBtn.waitFor();
       await approveBtn.click();

@@ -253,6 +253,13 @@ export function TeamChatWorkspace({
             <TeamRoomComposer
               room={room}
               members={members}
+              onChangePermissionMode={async (permissionMode) => {
+                await roomState.mutateRoom({
+                  kind: "setPermissionMode",
+                  roomId: room.roomId,
+                  permissionMode,
+                });
+              }}
               onSend={async (text, attachments) => {
                 await roomState.sendMessage({
                   roomId: room.roomId,

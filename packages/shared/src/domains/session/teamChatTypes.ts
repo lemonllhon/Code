@@ -10,6 +10,9 @@ export function isTeamChatInternalSessionTitle(title?: string | null): boolean {
 export const teamWorkspaceIsolationSchema = z.enum(["shared", "worktree"]);
 export type TeamWorkspaceIsolation = z.infer<typeof teamWorkspaceIsolationSchema>;
 
+export const teamPermissionModeSchema = z.enum(["plan", "build", "edit", "yolo"]);
+export type TeamPermissionMode = z.infer<typeof teamPermissionModeSchema>;
+
 export const teamRoomStatusSchema = z.enum([
   "idle",
   "running",
@@ -238,6 +241,7 @@ export const teamRoomSchema = z.object({
   name: z.string().trim().min(1).max(80),
   announcement: z.string().max(2000).default(""),
   project: teamRoomProjectBindingSchema.nullable().default(null),
+  permissionMode: teamPermissionModeSchema.default("build"),
   adminMemberId: z.string().nullable().default(null),
   partIndex: z.number().int().positive().default(1),
   status: teamRoomStatusSchema.default("idle"),

@@ -1,14 +1,11 @@
 import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
-  Check,
   ChevronDown,
   ChevronRight,
   FileText,
   RefreshCw,
-  ShieldAlert,
   Wrench,
-  X,
 } from "lucide-react";
 import type {
   TeamApproval,
@@ -19,9 +16,15 @@ import type {
   TeamRoomControlInput,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { MessageResponse } from "@/features/conversation/markdown-elements/message.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
-import { decodeModelSelectionKey, type TeamModelOption } from "./teamChatModels.js";
+import {
+  decodeModelSelectionKey,
+  formatFriendlySenderModel,
+  type TeamModelOption,
+} from "./teamChatModels.js";
 
 export interface TeamRoomTimelineProps {
   room: TeamRoom;
@@ -107,7 +110,10 @@ export function TeamRoomTimeline({
     }
   };
 
-  const handleApproval = async (approvalId: string, decision: "approve" | "reject") => {
+  const handleApproval = async (
+    approvalId: string,
+    decision: "approve" | "approve_always" | "reject",
+  ) => {
     if (busyControl) return;
     setBusyControl(true);
     try {
@@ -191,13 +197,22 @@ export function TeamRoomTimeline({
                 ) : null}
                 {msg.senderModel ? (
                   <span className="rounded bg-surface-subtle px-1.5 py-0.25 text-ui-xs text-foreground-muted">
-                    {msg.senderModel}
+                    {formatFriendlySenderModel(msg.senderModel, modelOptions)}
                   </span>
                 ) : null}
               </div>
 
-              <div className="rounded-2xl rounded-tl-sm border border-border/80 bg-surface-subtle/50 px-3.5 py-2.5 text-ui-base text-foreground whitespace-pre-wrap break-words">
-                {renderMessageTextWithMentions(msg.text)}
+              <div className="rounded-2xl rounded-tl-sm border border-border/80 bg-surface-subtle/50 px-3.5 py-2.5 text-ui-base text-foreground break-words">
+                <MessageResponse
+                  streaming={false}
+                  renderLCodeFileCitations={false}
+                  workspacePath={room.project?.workspacePath}
+                  workspaceIdentity={room.project?.workspaceIdentity}
+                  workspaceRemoteSessionId={room.project?.remoteSessionId}
+                  className="text-ui-base leading-relaxed [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                >
+                  {msg.text}
+                </MessageResponse>
               </div>
 
               {msg.toolSummary && msg.toolSummary.toolCount > 0 ? (
@@ -245,53 +260,12 @@ export function TeamRoomTimeline({
         );
       })}
 
-      {pendingApprovals.map((approval) => {
-        const owner = memberById.get(approval.memberId);
-        return (
-          <div
-            key={approval.approvalId}
-            data-testid={`team-approval-card-${approval.approvalId}`}
-            className="rounded-xl border border-red-500/40 bg-red-500/5 p-3.5"
-          >
-            <div className="flex items-center gap-2 text-ui-sm font-semibold text-foreground">
-              <ShieldAlert className="size-4 text-red-600 dark:text-red-400" />
-              <span>{t("teamChat.room.approvalTitle")}</span>
-              {owner ? (
-                <span className="text-ui-xs font-normal text-foreground-muted">
-                  · {owner.displayName}
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-1 text-ui-sm font-medium text-foreground">{approval.title}</div>
-            <div className="mt-0.5 text-ui-xs text-foreground-muted break-words">
-              {approval.detail}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                data-testid={`team-approval-approve-${approval.approvalId}`}
-                disabled={busyControl}
-                onClick={() => void handleApproval(approval.approvalId, "approve")}
-                className="gap-1"
-              >
-                <Check className="size-3.5" />
-                {t("teamChat.room.approvalApprove")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                data-testid={`team-approval-reject-${approval.approvalId}`}
-                disabled={busyControl}
-                onClick={() => void handleApproval(approval.approvalId, "reject")}
-                className="gap-1"
-              >
-                <X className="size-3.5" />
-                {t("teamChat.room.approvalReject")}
-              </Button>
-            </div>
-          </div>
-        );
-      })}
+      <TeamApprovalCards
+        approvals={pendingApprovals}
+        memberById={memberById}
+        busy={busyControl}
+        onResolve={(approvalId, decision) => void handleApproval(approvalId, decision)}
+      />
 
       {showCheckpointCard ? (
         <div

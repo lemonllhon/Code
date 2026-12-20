@@ -104,8 +104,9 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.room.checkpointBanner":
     "群已停在安全断点（已完成成果保留），输入「继续」或点击右侧按钮即可仅续跑未完成任务。",
   "teamChat.room.quickContinueBtn": "继续续跑",
-  "teamChat.room.approvalTitle": "高风险操作审批",
-  "teamChat.room.approvalApprove": "批准执行",
+  "teamChat.room.approvalTitle": "操作权限审批",
+  "teamChat.room.approvalApprove": "允许本次",
+  "teamChat.room.approvalApproveAlways": "始终允许",
   "teamChat.room.approvalReject": "拒绝",
   "teamChat.room.approvalApproved": "已批准",
   "teamChat.room.approvalRejected": "已拒绝",

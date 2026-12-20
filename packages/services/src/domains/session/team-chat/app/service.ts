@@ -99,6 +99,7 @@ export function createTeamChatAppService(deps: {
         name: input.name,
         announcement: input.announcement ?? "",
         project: input.project ?? null,
+        permissionMode: input.permissionMode ?? "build",
         adminMemberId: admin?.memberId ?? null,
         partIndex: 1,
         status: "idle",
@@ -177,6 +178,13 @@ export function createTeamChatAppService(deps: {
           });
           break;
         }
+        case "setPermissionMode":
+          deps.store.updateRoom({
+            ...room,
+            permissionMode: input.permissionMode,
+            updatedAt: now,
+          });
+          break;
         case "addMember": {
           const member = buildMemberFromInput(input.member, now);
           deps.store.upsertMember(room.roomId, member);

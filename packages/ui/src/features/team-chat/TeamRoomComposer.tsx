@@ -1,6 +1,11 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ArrowUp, AtSign, Hand, Plus, RefreshCw } from "lucide-react";
-import type { TeamMember, TeamMessageAttachment, TeamRoom } from "@lcode/shared";
+import type {
+  TeamMember,
+  TeamMessageAttachment,
+  TeamPermissionMode,
+  TeamRoom,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
@@ -10,6 +15,7 @@ import { logger } from "@/shared/lib/logger.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamComposerAttachmentStrip } from "./TeamComposerAttachmentStrip.js";
+import { TeamPermissionModeSelect } from "./TeamPermissionModeSelect.js";
 import { nextClientTempId } from "./teamChatModels.js";
 
 export interface TeamRoomComposerProps {
@@ -17,6 +23,7 @@ export interface TeamRoomComposerProps {
   members: readonly TeamMember[];
   onSend: (text: string, attachments: readonly TeamMessageAttachment[]) => Promise<void>;
   onQuickContinue: () => Promise<void>;
+  onChangePermissionMode?: (mode: TeamPermissionMode) => Promise<void>;
 }
 
 const MAX_INLINE_PREVIEW_BYTES = 256 * 1024;
@@ -38,6 +45,7 @@ export function TeamRoomComposer({
   members,
   onSend,
   onQuickContinue,
+  onChangePermissionMode,
 }: TeamRoomComposerProps) {
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
@@ -303,6 +311,13 @@ export function TeamRoomComposer({
                 <Plus className="size-4" />
               </Button>
             </ControlHintTooltip>
+
+            {onChangePermissionMode ? (
+              <TeamPermissionModeSelect
+                value={room.permissionMode ?? "build"}
+                onChange={(mode) => void onChangePermissionMode(mode)}
+              />
+            ) : null}
 
             <Button
               type="button"

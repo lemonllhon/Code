@@ -5,6 +5,7 @@ import {
   teamGoalSchema,
   teamMemoryScopeSchema,
   teamMessageAttachmentSchema,
+  teamPermissionModeSchema,
   teamRoomProjectBindingSchema,
   teamTaskStatusSchema,
   teamWorkspaceIsolationSchema,
@@ -41,6 +42,7 @@ export const createTeamRoomInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
   announcement: z.string().max(2000).optional(),
   project: teamRoomProjectBindingSchema.nullable().optional(),
+  permissionMode: teamPermissionModeSchema.optional(),
   members: z.array(createTeamRoomMemberInputSchema).min(1).max(12),
   initialPrompt: z.string().max(16000).optional(),
 });
@@ -112,6 +114,11 @@ export const teamRoomMutationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("bindProject"),
     roomId: z.string().trim().min(1),
     project: teamRoomProjectBindingSchema.nullable(),
+  }),
+  z.object({
+    kind: z.literal("setPermissionMode"),
+    roomId: z.string().trim().min(1),
+    permissionMode: teamPermissionModeSchema,
   }),
   z.object({
     kind: z.literal("addMember"),
@@ -225,7 +232,7 @@ export const teamRoomControlInputSchema = z.discriminatedUnion("action", [
     action: z.literal("resolveApproval"),
     roomId: z.string().trim().min(1),
     approvalId: z.string().trim().min(1),
-    decision: z.enum(["approve", "reject"]),
+    decision: z.enum(["approve", "approve_always", "reject"]),
     note: z.string().max(1000).optional(),
   }),
 ]);

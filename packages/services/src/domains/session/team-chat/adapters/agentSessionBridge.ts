@@ -1,10 +1,4 @@
-import {
-  textFromLCodeMessageParts,
-  type LCodeMessageWithParts,
-  type LCodeSessionProjection,
-  type LCodeSessionStateSnapshot,
-  type ModelSelection,
-} from "@lcode/shared";
+import type { LCodeSessionStateSnapshot, ModelSelection } from "@lcode/shared";
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import {
@@ -17,6 +11,7 @@ import type {
   MemberTurnRunResult,
   TeamMemberExecutionPort,
 } from "../app/ports.js";
+import { collectAssistantOutput, describePendingApproval } from "./sessionSnapshotHelpers.js";
 
 const FLOOR_YIELD_MS = 15_000;
 const TURN_TIMEOUT_MS = 10 * 60_000;
@@ -33,85 +28,6 @@ function resolveWorkspaceTarget(room: MemberTurnRunRequest["room"]) {
     };
   }
   return { workspacePath: getConversationWorkspaceDir() };
-}
-
-function collectAssistantOutput(
-  messages: readonly LCodeMessageWithParts[],
-  previousMessageCount: number,
-  startedAt: number,
-  yielded: boolean,
-  projectionError?: LCodeSessionProjection["lastError"],
-): {
-  text: string;
-  toolSummary?: MemberTurnRunResult["toolSummary"];
-  errorCode?: string;
-  errorMessage?: string;
-} {
-  const slice = messages.slice(Math.max(0, previousMessageCount));
-  const textParts: string[] = [];
-  let toolCount = 0;
-  let editedFiles = 0;
-  const details: string[] = [];
-  let errorCode: string | undefined;
-  let errorMessage: string | undefined;
-
-  for (const msg of slice) {
-    if (msg.info.role !== "assistant") continue;
-    const text = textFromLCodeMessageParts(msg.parts).trim();
-    if (text) textParts.push(text);
-    for (const part of msg.parts) {
-      if (part.type !== "tool") continue;
-      toolCount += 1;
-      if (
-        part.tool === "Edit" ||
-        part.tool === "Write" ||
-        part.tool === "ApplyPatch" ||
-        part.tool === "NotebookEdit"
-      ) {
-        editedFiles += 1;
-      }
-      if (details.length < 12) {
-        details.push(`${part.tool} (${part.state.status})`);
-      }
-    }
-    if (msg.info.error && typeof msg.info.error === "object") {
-      const errObj = msg.info.error as Record<string, unknown>;
-      const dataObj =
-        errObj.data && typeof errObj.data === "object"
-          ? (errObj.data as Record<string, unknown>)
-          : undefined;
-      if (typeof dataObj?.code === "string") errorCode = dataObj.code;
-      else if (typeof errObj.name === "string") errorCode = errObj.name;
-      if (typeof dataObj?.message === "string") errorMessage = dataObj.message;
-      else if (typeof errObj.message === "string") errorMessage = errObj.message;
-    }
-  }
-
-  // 当模型创建阶段直接失败（如缺少必填 reasoningLevel），CLI 不会写入 assistant message，
-  // 错误只落在 projection.lastError，这里必须回落提取，否则群聊永远看不到报错。
-  if (!errorCode && projectionError) {
-    errorCode = projectionError.code ?? projectionError.type;
-  }
-  if (!errorMessage && projectionError) {
-    errorMessage = projectionError.message || projectionError.detail;
-  }
-
-  return {
-    text: textParts.join("\n").trim(),
-    ...(toolCount > 0
-      ? {
-          toolSummary: {
-            toolCount,
-            editedFiles,
-            elapsedMs: Math.max(0, Date.now() - startedAt),
-            details,
-            yieldedFloor: yielded,
-          },
-        }
-      : {}),
-    ...(errorCode ? { errorCode } : {}),
-    ...(errorMessage ? { errorMessage } : {}),
-  };
 }
 
 function readPendingApprovals(snapshot: LCodeSessionStateSnapshot): string[] {
@@ -143,6 +59,7 @@ export function createAgentSessionBridge(deps: {
       }
       const target = resolveWorkspaceTarget(request.room);
       const startedAt = Date.now();
+      const roomMode = request.room.permissionMode ?? "build";
       const effectiveModelSelection =
         request.modelSelection && deps.resolveModelSelection
           ? await deps.resolveModelSelection(request.modelSelection)
@@ -174,9 +91,11 @@ export function createAgentSessionBridge(deps: {
                       },
                 }
               : {}),
-            ...(effectiveModelSelection
-              ? { config: { modelSelection: effectiveModelSelection } }
-              : {}),
+            config: {
+              mode: roomMode,
+              ...(roomMode === "plan" ? { planEnabled: true } : {}),
+              ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
+            },
           },
         });
         const createAck = assertV4CommandAckOk(
@@ -228,6 +147,8 @@ export function createAgentSessionBridge(deps: {
         payload: {
           text: request.prompt,
           requestedDelivery: "startNow",
+          mode: roomMode,
+          ...(roomMode === "plan" ? { planEnabled: true } : {}),
           ...(v4Attachments.length > 0 ? { attachments: v4Attachments } : {}),
           ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
           ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
@@ -258,12 +179,17 @@ export function createAgentSessionBridge(deps: {
           for (const interactionId of readPendingApprovals(snapshot)) {
             if (seenApprovals.has(interactionId)) continue;
             seenApprovals.add(interactionId);
+            const described = describePendingApproval(
+              snapshot,
+              interactionId,
+              request.member.displayName,
+            );
             request.onApprovalRequired?.({
               childSessionId: sessionId,
               interactionId,
-              title: `${request.member.displayName} 需要执行审批`,
-              detail: `会话 ${sessionId} 等待权限或输入确认（${interactionId}）`,
-              riskLevel: "high",
+              title: described.title,
+              detail: described.detail,
+              riskLevel: described.riskLevel,
             });
           }
           if (snapshot.runtime.activeTurnId) {
@@ -334,18 +260,32 @@ export function createAgentSessionBridge(deps: {
       const agent = deps.resolveAgentService(request.room);
       if (!agent) return;
       const target = resolveWorkspaceTarget(request.room);
+      const approved = request.decision === "approve" || request.decision === "approve_always";
+      const optionId =
+        request.decision === "approve_always"
+          ? "allowAlways"
+          : request.decision === "approve"
+            ? "allowOnce"
+            : "deny";
       const envelope = createHostCommandEnvelope({
         type: "resolveInteraction",
         sessionId: request.sessionId,
         payload: {
           interactionId: request.interactionId,
           answer: {
-            action: request.decision === "approve" ? "accept" : "decline",
+            // CLI 权限裁决严格按 optionId（allowOnce / allowAlways / deny）放行，
+            // 缺省 optionId 会兜底拒绝；同时保留 action 兼容 elicitation / plan 确认。
+            optionId,
+            action: approved ? "accept" : "decline",
             ...(request.note ? { freeText: request.note } : {}),
           },
         },
       });
-      await agent.sendConversationCommandV4({ ...target, envelope });
+      assertV4CommandAckOk(
+        "resolveInteraction",
+        await agent.sendConversationCommandV4({ ...target, envelope }),
+        "resolve team member approval",
+      );
     },
   };
 }
