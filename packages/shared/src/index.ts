@@ -1,6 +1,7 @@
 export * from "./domains/workspace-git/projectNative.js";
 export * from "./domains/session/session-import.js";
 export * from "./domains/session/session-mailbox.js";
+export * from "./domains/session/teamChatRequests.js";
 export * from "./domains/session/composer-predictions.js";
 export * from "./domains/ui-platform/wallpaperMarket.js";
 export * from "./domains/ui-platform/petMarket.js";

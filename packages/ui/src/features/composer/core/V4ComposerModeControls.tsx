@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
-import { CompassIcon, WaypointsIcon, XIcon, ChevronDownIcon } from "lucide-react";
+import { CompassIcon, XIcon, ChevronDownIcon } from "lucide-react";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_CHAT_MODE_SELECT_ITEM,
@@ -43,8 +43,6 @@ function V4ComposerModeSwitchImpl({
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSwitchMode,
-  orchestrationEnabled,
-  onToggleOrchestration,
 }: Pick<
   V4ComposerToolbarProps,
   | "workspacePath"
@@ -55,10 +53,7 @@ function V4ComposerModeSwitchImpl({
   | "activeConfigPicker"
   | "onConfigPickerOpenChange"
   | "onSwitchMode"
-> & {
-  orchestrationEnabled?: boolean;
-  onToggleOrchestration?: () => void;
-}) {
+>) {
   const { intl } = useLCodeIntl();
   const ownerDocument = useOwnerDocument() ?? document;
   const displayProvider = provider ?? LCODE_AGENT_PROVIDER;
@@ -163,26 +158,6 @@ function V4ComposerModeSwitchImpl({
               )}
             </span>
           </DropdownMenuCheckboxItem>
-          {onToggleOrchestration && (
-            <DropdownMenuCheckboxItem
-              checked={orchestrationEnabled === true}
-              onCheckedChange={(checked) => {
-                if (checked !== (orchestrationEnabled === true)) {
-                  onToggleOrchestration();
-                }
-              }}
-              data-testid="orchestration-toggle"
-              className="min-h-13 items-start gap-3 py-2"
-            >
-              <WaypointsIcon className="mt-0.5 size-4.5 shrink-0" />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span>{intl.formatMessage({ id: "chat.orchestration.title" })}</span>
-                <span className="text-ui-sm text-foreground-subtle">
-                  {intl.formatMessage({ id: "chat.orchestration.modeDescription" })}
-                </span>
-              </span>
-            </DropdownMenuCheckboxItem>
-          )}
           <DropdownMenuSeparator />
           <DropdownMenuRadioGroup value={selected.id} onValueChange={onSwitchMode}>
             {permissions.map((mode) => {

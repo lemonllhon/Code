@@ -125,6 +125,8 @@ export const ServiceChannels = {
   LCodeAgent: "lcode-agent",
   /** LCode session 应用服务 */
   LCodeSession: "lcode-session",
+  /** 团队群聊多角色协作服务 */
+  TeamChat: "team-chat",
   /** 会话分享发布、预览与 continuation API 编排 */
   ConversationShare: "conversation-share",
   /** 文件系统监视服务 */

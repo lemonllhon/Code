@@ -48,6 +48,7 @@ import type { IConversationShareService } from "#src/domains/session/share/conve
 export interface IServiceAccessor {
   readonly gitManagementService?: import("#src/domains/workspace-git/git-management/contract.js").IGitManagementService;
   readonly sidebarOrganizationService?: import("#src/domains/workspace-git/sidebar-organization/contract.js").ISidebarOrganizationService;
+  readonly teamChatService?: import("#src/domains/session/team-chat/contract.js").ITeamChatService;
   readonly fileService: IFileService;
   readonly mediaPreviewService?: IMediaPreviewService;
   readonly gitService: IGitService;

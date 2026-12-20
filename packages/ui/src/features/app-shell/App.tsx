@@ -58,11 +58,8 @@ import { useAppChromeState } from "@/features/app-shell/layout/useAppChromeState
 import { useWorkspaceSessionReload } from "@/features/app-shell/layout/useWorkspaceSessionReload.js";
 import { useWorkspaceShellLifecycle } from "@/features/app-shell/layout/useWorkspaceShellLifecycle.js";
 import { useWorkspaceShellLCodeState } from "@/features/app-shell/layout/useWorkspaceShellLCodeState.js";
-import { useWorkspaceMainViewSettingsExit } from "@/features/app-shell/layout/useWorkspaceMainViewSettingsExit.js";
-import {
-  useWorkspaceTaskNavigation,
-  type AutomationsNavigationTarget,
-} from "@/features/app-shell/layout/useWorkspaceTaskNavigation.js";
+import { useWorkspaceMainViewState } from "@/features/app-shell/layout/useWorkspaceMainViewState.js";
+import { useWorkspaceTaskNavigation } from "@/features/app-shell/layout/useWorkspaceTaskNavigation.js";
 import { useTaskSidePaneMemoryBridge } from "@/features/app-shell/side-pane/useTaskSidePaneMemoryBridge.js";
 import {
   resolveAppWorkspaceRpcTarget,
@@ -71,7 +68,7 @@ import {
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { useWorkspaceTerminalTaskNotifications } from "@/features/conversation/hooks/useTaskNotifications.js";
-import type { AppProps, WorkspaceMainView } from "@/features/app-shell/layout/types.js";
+import type { AppProps } from "@/features/app-shell/layout/types.js";
 import type {
   ChatSearchResultHighlightRequest,
   ChatViewSummaryPanelVariant,
@@ -905,42 +902,29 @@ function WorkspaceApp({
     [locale, services.lcodeAgentService, setLocale, theme, setTheme, testMessages],
   );
   useTestActions(testActions);
-  const [workspaceMainView, setWorkspaceMainView] = useState<WorkspaceMainView>("chat");
-  const [openAutomationId, setOpenAutomationId] = useState<string | null>(null);
-  const [openAutomationTab, setOpenAutomationTab] = useState<NonNullable<
-    AutomationsNavigationTarget["automationTab"]
-  > | null>(null);
-  const [pluginStoreReturnScopeKey, setPluginStoreReturnScopeKey] = useState("user");
-  const [pluginStoreOpenVersion, setPluginStoreOpenVersion] = useState(0);
-  const handleNavigateToTaskMain = useCallback(() => {
-    setWorkspaceMainView("chat");
-  }, []);
-  const { preserveNextSettingsExit } = useWorkspaceMainViewSettingsExit({
-    isWorkspaceVisible,
+  const {
     workspaceMainView,
-    onExitSettings: handleNavigateToTaskMain,
-  });
-  const handleNavigateToAutomationsMain = useCallback((target: AutomationsNavigationTarget) => {
-    setOpenAutomationId(target.automationId ?? null);
-    setOpenAutomationTab(target.automationTab ?? null);
-    setWorkspaceMainView("automations");
-  }, []);
-  const handleNavigateToPluginStoreMain = useCallback(() => {
-    // 通用入口没有 scope 上下文，默认回到 User；Settings 显式带 scope 的入口会在
-    // 导航完成后覆盖这次默认值，避免沿用上一次 Workspace scope。
-    setPluginStoreReturnScopeKey("user");
-    setPluginStoreOpenVersion((version) => version + 1);
-    preserveNextSettingsExit();
-    setWorkspaceMainView("plugin-store");
-  }, [preserveNextSettingsExit]);
-  const handleOpenAutomationConsumed = useCallback(() => {
-    setOpenAutomationId(null);
-    setOpenAutomationTab(null);
-  }, []);
+    setWorkspaceMainView,
+    openAutomationId,
+    openAutomationTab,
+    pluginStoreReturnScopeKey,
+    setPluginStoreReturnScopeKey,
+    pluginStoreOpenVersion,
+    setPluginStoreOpenVersion,
+    openTeamRoomId,
+    setOpenTeamRoomId,
+    preserveNextSettingsExit,
+    handleNavigateToTaskMain,
+    handleNavigateToAutomationsMain,
+    handleNavigateToPluginStoreMain,
+    handleNavigateToTeamChatMain,
+    handleOpenAutomationConsumed,
+  } = useWorkspaceMainViewState(isWorkspaceVisible);
   const {
     handleSelectTask,
     handleOpenAutomations,
     handleOpenPluginStore,
+    handleOpenTeamChat,
     handleTaskNavBack,
     handleTaskNavForward,
     canGoBack,
@@ -955,6 +939,7 @@ function WorkspaceApp({
     onNavigateToTask: handleNavigateToTaskMain,
     onNavigateToAutomations: handleNavigateToAutomationsMain,
     onNavigateToPluginStore: handleNavigateToPluginStoreMain,
+    onNavigateToTeamChat: handleNavigateToTeamChatMain,
   });
   const handleOpenPluginStoreForScope = useCallback(
     (_target: PluginStoreOpenTarget = {}) => {
@@ -1212,10 +1197,13 @@ function WorkspaceApp({
         pluginStoreOpenVersion={pluginStoreOpenVersion}
         openAutomationId={openAutomationId}
         openAutomationTab={openAutomationTab}
+        openTeamRoomId={openTeamRoomId}
+        onActiveTeamRoomIdChange={setOpenTeamRoomId}
         onWorkspaceMainViewChange={setWorkspaceMainView}
         onOpenAutomationConsumed={handleOpenAutomationConsumed}
         handleOpenAutomations={handleOpenAutomations}
         handleOpenPluginStore={handleOpenPluginStoreForScope}
+        handleOpenTeamChat={handleOpenTeamChat}
         handleManageInstalledPlugins={handleManageInstalledPlugins}
         onConnectRemote={onConnectRemote}
         onSelectRemoteProject={onSelectRemoteProject}

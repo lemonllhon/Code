@@ -1,0 +1,296 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, PanelRightOpen, X } from "lucide-react";
+import type { IModelSelectionService, ITeamChatService } from "@lcode/services";
+import type {
+  CreateTeamRoomInput,
+  ModelSelection,
+  ParseQuickTeamProjectCandidate,
+} from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
+import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { TeamChatAvatarMosaic } from "./TeamChatAvatarMosaic.js";
+import { TeamChatHub, toQuickModelCandidates } from "./TeamChatHub.js";
+import { TeamGoalIsland } from "./TeamGoalIsland.js";
+import { TeamRoomBuilder } from "./TeamRoomBuilder.js";
+import { TeamRoomComposer } from "./TeamRoomComposer.js";
+import { TeamRoomRightPanel } from "./TeamRoomRightPanel.js";
+import { TeamRoomTimeline } from "./TeamRoomTimeline.js";
+import { flattenModelSelectionView, nextClientTempId } from "./teamChatModels.js";
+import { useTeamChatRoomState, useTeamChatSummaryList } from "./useTeamChat.js";
+
+export interface TeamChatWorkspaceProps {
+  projects: readonly ParseQuickTeamProjectCandidate[];
+  initialRoomId?: string | null;
+  onActiveRoomIdChange?: (roomId: string | null) => void;
+  teamChatServiceOverride?: ITeamChatService | null;
+  modelSelectionServiceOverride?: IModelSelectionService | null;
+  defaultModelSelection?: ModelSelection;
+}
+
+export function TeamChatWorkspace({
+  projects,
+  initialRoomId = null,
+  onActiveRoomIdChange,
+  teamChatServiceOverride,
+  modelSelectionServiceOverride,
+  defaultModelSelection,
+}: TeamChatWorkspaceProps) {
+  const { intl } = useLCodeIntl();
+  const t = (id: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id }, values);
+  const baseServices = useBaseWorkspaceServices();
+  const modelRead = useModelSelectionServiceView(
+    modelSelectionServiceOverride ?? baseServices.modelSelectionService,
+  );
+  const modelOptions = useMemo(
+    () =>
+      modelRead.state.status === "ready" ? flattenModelSelectionView(modelRead.state.view) : [],
+    [modelRead.state],
+  );
+
+  const [viewMode, setViewMode] = useState<"hub" | "builder" | "room">(
+    initialRoomId ? "room" : "hub",
+  );
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(initialRoomId);
+  const [builderSeedProjectKey, setBuilderSeedProjectKey] = useState<string | undefined>(undefined);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialRoomId && initialRoomId !== activeRoomId) {
+      setActiveRoomId(initialRoomId);
+      setViewMode("room");
+    }
+  }, [activeRoomId, initialRoomId]);
+
+  const { rooms, refresh: refreshList } = useTeamChatSummaryList(teamChatServiceOverride);
+  const roomState = useTeamChatRoomState(
+    viewMode === "room" ? activeRoomId : null,
+    teamChatServiceOverride,
+  );
+
+  const openRoom = (roomId: string) => {
+    setActiveRoomId(roomId);
+    setViewMode("room");
+    setMobilePanelOpen(false);
+    onActiveRoomIdChange?.(roomId);
+  };
+
+  const backToHub = () => {
+    setViewMode("hub");
+    setActiveRoomId(null);
+    setMobilePanelOpen(false);
+    onActiveRoomIdChange?.(null);
+    void refreshList();
+  };
+
+  const handleCreateRoom = async (input: CreateTeamRoomInput) => {
+    const created = await roomState.createRoom(input);
+    if (created) {
+      await refreshList();
+      openRoom(created.room.roomId);
+    }
+  };
+
+  const handleDeleteRoom = async (roomId: string) => {
+    await roomState.deleteRoom(roomId);
+    if (activeRoomId === roomId) backToHub();
+    else await refreshList();
+  };
+
+  if (!roomState.service) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-ui-caption text-foreground-muted">
+        {t("teamChat.room.serviceUnavailable")}
+      </div>
+    );
+  }
+
+  if (viewMode === "builder") {
+    return (
+      <div className="h-full min-h-0 overflow-y-auto bg-background">
+        <TeamRoomBuilder
+          projects={projects}
+          modelOptions={modelOptions}
+          defaultModelSelection={defaultModelSelection}
+          initialProjectKey={builderSeedProjectKey}
+          onCancel={backToHub}
+          onCreate={handleCreateRoom}
+        />
+      </div>
+    );
+  }
+
+  if (viewMode === "room" && roomState.snapshot) {
+    const { room, members, messages, calls, goal, tasks, approvals, memories } = roomState.snapshot;
+    return (
+      <div
+        data-testid="team-chat-room"
+        className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background"
+      >
+        <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 md:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="team-room-back-btn"
+              onClick={backToHub}
+              className="h-8 gap-1 px-2 text-ui-xs"
+            >
+              <ArrowLeft className="size-4" />
+              <span className="hidden sm:inline">{t("teamChat.room.back")}</span>
+            </Button>
+            <TeamChatAvatarMosaic members={members} size="sm" />
+            <div className="min-w-0">
+              <h1 className="truncate text-ui-base font-semibold text-foreground">{room.name}</h1>
+              <div className="text-ui-xs text-foreground-muted">
+                {t("teamChat.room.membersCount", { count: members.length })}
+              </div>
+            </div>
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="team-mobile-panel-toggle"
+            onClick={() => setMobilePanelOpen((v) => !v)}
+            className="h-8 gap-1 px-2.5 text-ui-xs lg:hidden"
+          >
+            <PanelRightOpen className="size-4" />
+            <span>{t("teamChat.room.openDrawer")}</span>
+          </Button>
+        </header>
+
+        <TeamGoalIsland
+          room={room}
+          goal={goal}
+          onMutate={async (mutation) => {
+            await roomState.mutateRoom(mutation);
+          }}
+          onControl={async (control) => {
+            await roomState.controlRoom(control);
+          }}
+        />
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <TeamRoomTimeline
+              room={room}
+              members={members}
+              messages={messages}
+              calls={calls}
+              approvals={approvals}
+              modelOptions={modelOptions}
+              onControl={async (control) => {
+                await roomState.controlRoom(control);
+              }}
+            />
+            <TeamRoomComposer
+              room={room}
+              members={members}
+              onSend={async (text) => {
+                await roomState.sendMessage({
+                  roomId: room.roomId,
+                  text,
+                  clientMessageId: nextClientTempId("tmsg"),
+                });
+              }}
+              onQuickContinue={async () => {
+                await roomState.controlRoom({
+                  action: "resumeCheckpoint",
+                  roomId: room.roomId,
+                  applyToAllBlocked: true,
+                });
+              }}
+            />
+          </div>
+
+          <div className="hidden w-80 shrink-0 border-l border-border lg:block">
+            <TeamRoomRightPanel
+              room={room}
+              members={members}
+              tasks={tasks}
+              memories={memories}
+              projects={projects}
+              modelOptions={modelOptions}
+              onMutate={async (mutation) => {
+                await roomState.mutateRoom(mutation);
+              }}
+              onControl={async (control) => {
+                await roomState.controlRoom(control);
+              }}
+            />
+          </div>
+        </div>
+
+        {mobilePanelOpen ? (
+          <div
+            data-testid="team-mobile-panel-drawer"
+            className="fixed inset-0 z-50 flex justify-end bg-black/40 lg:hidden"
+          >
+            <div className="flex h-full w-[88vw] max-w-sm flex-col bg-background shadow-xl">
+              <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                <span className="text-ui-sm font-semibold text-foreground">
+                  {t("teamChat.room.openDrawer")}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="team-mobile-panel-close"
+                  onClick={() => setMobilePanelOpen(false)}
+                  className="h-8 w-8 p-0"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1">
+                <TeamRoomRightPanel
+                  room={room}
+                  members={members}
+                  tasks={tasks}
+                  memories={memories}
+                  projects={projects}
+                  modelOptions={modelOptions}
+                  onMutate={async (mutation) => {
+                    await roomState.mutateRoom(mutation);
+                  }}
+                  onControl={async (control) => {
+                    await roomState.controlRoom(control);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full min-h-0 overflow-y-auto bg-background">
+      <TeamChatHub
+        rooms={rooms}
+        projects={projects}
+        modelOptions={modelOptions}
+        defaultModelSelection={defaultModelSelection}
+        onParseQuickTeam={(prompt) =>
+          roomState.parseQuickTeam({
+            prompt,
+            projects: [...projects],
+            roles: [],
+            models: toQuickModelCandidates(modelOptions),
+            ...(defaultModelSelection ? { defaultModelSelection } : {}),
+          })
+        }
+        onCreateRoom={handleCreateRoom}
+        onOpenRoom={openRoom}
+        onDeleteRoom={handleDeleteRoom}
+        onOpenBuilder={(seed) => {
+          setBuilderSeedProjectKey(seed);
+          setViewMode("builder");
+        }}
+      />
+    </div>
+  );
+}

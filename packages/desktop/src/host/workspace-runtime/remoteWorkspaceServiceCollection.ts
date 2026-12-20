@@ -38,6 +38,7 @@ import {
   ISkillSyncService,
   ISubagentsService,
   ISystemService,
+  ITeamChatService,
   ITerminalService,
   IUsageStatsService,
   IWorktreeService,
@@ -367,5 +368,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
   registerRemoteProviderProvisioningExecutor(services, remoteProviderProvisioningService);
   const organization = params.sourceServices?.getOptional(ISidebarOrganizationService);
   if (organization) services.register(ISidebarOrganizationService, organization);
+  const teamChat = params.sourceServices?.getOptional(ITeamChatService);
+  if (teamChat) services.register(ITeamChatService, teamChat);
   return services;
 }

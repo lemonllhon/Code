@@ -2596,12 +2596,14 @@ export function createLocalServices(options: {
         artifactSource: createLocalConversationShareArtifactSource(),
       });
   // services 集合建好后在 return 前统一登记进 sharedSqliteRepos 侧表
-  const sqliteReposToClose: Array<{ close(): void }> = [];
+  const teamChatOwner = createTeamChatService({ resolveAgentService: () => lcodeAgentService });
+  const sqliteReposToClose: Array<{ close(): void }> = [teamChatOwner, taskIndexRepo];
   const services = new ServiceCollection()
     .register(
       ISidebarOrganizationService,
       createSidebarOrganizationService(join(resolveAppConfigDir(), "sidebar-organization.json")),
     )
+    .register(ITeamChatService, teamChatOwner.service)
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)
@@ -2786,8 +2788,7 @@ export function createLocalServices(options: {
     },
   );
 
-  // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭
-  sqliteReposToClose.push(taskIndexRepo);
+  // 见 sharedSqliteRepos 声明处注释：登记全部 sqlite 句柄，dispose 链统一关闭
   sharedSqliteRepos.set(services, sqliteReposToClose);
   managedGitAuthorizationDisposers.set(services, () => gitManagementOwner.dispose());
   managedTerminalOwners.set(services, terminalService);
@@ -2943,3 +2944,5 @@ import {
 } from "#src/domains/providers/model-provider/providerAccountsSource.js";
 import { ISidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/contract.js";
 import { createSidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/node.js";
+import { createTeamChatService, ITeamChatService } from "#src/domains/session/team-chat/node.js";
+export { createTeamChatService } from "#src/domains/session/team-chat/node.js";

@@ -34,7 +34,16 @@ export interface PluginStoreNavEntry extends WorkspaceNavEntryBase {
   kind: "plugin-store";
 }
 
-export type WorkspaceNavEntry = TaskNavEntry | AutomationsNavEntry | PluginStoreNavEntry;
+export interface TeamChatNavEntry extends WorkspaceNavEntryBase {
+  kind: "team-chat";
+  roomId?: string;
+}
+
+export type WorkspaceNavEntry =
+  | TaskNavEntry
+  | AutomationsNavEntry
+  | PluginStoreNavEntry
+  | TeamChatNavEntry;
 
 export interface TaskNavigationHistory {
   entries: WorkspaceNavEntry[];
@@ -60,6 +69,10 @@ export function isPluginStoreNavEntry(entry: WorkspaceNavEntry): entry is Plugin
   return entry.kind === "plugin-store";
 }
 
+export function isTeamChatNavEntry(entry: WorkspaceNavEntry): entry is TeamChatNavEntry {
+  return entry.kind === "team-chat";
+}
+
 function isSameNavEntry(left: WorkspaceNavEntry, right: WorkspaceNavEntry): boolean {
   if (
     left.kind !== right.kind ||
@@ -77,6 +90,7 @@ function isSameNavEntry(left: WorkspaceNavEntry, right: WorkspaceNavEntry): bool
       left.automationTab === rightAutomations.automationTab
     );
   }
+  if (left.kind === "team-chat") return left.roomId === (right as TeamChatNavEntry).roomId;
   return true;
 }
 
@@ -147,6 +161,20 @@ export function pushPluginStoreNavEntry(
     kind: "plugin-store",
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  });
+}
+
+export function pushTeamChatNavEntry(
+  history: TaskNavigationHistory,
+  workspacePath: string,
+  workspaceIdentity?: string,
+  roomId?: string,
+): TaskNavigationHistory {
+  return pushEntry(history, {
+    kind: "team-chat",
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    ...(roomId ? { roomId } : {}),
   });
 }
 

@@ -101,6 +101,18 @@ modules:
     managed: false
     publicEntrypoints: [packages/services/src/domains/session/memory/memory.ts]
     owner: project-memory
+  - id: team-chat
+    roots: [packages/services/src/domains/session/team-chat]
+    managed: true
+    requires: [shared, rpc, services]
+    publicEntrypoints:
+      [
+        packages/services/src/domains/session/team-chat/contract.ts,
+        packages/services/src/domains/session/team-chat/node.ts,
+      ]
+    layers: { domain: domain, app: app, adapters: adapters }
+    layerOrder: [domain, app, adapters]
+    owner: team-chat
   - id: lcode-cua
     roots: [packages/lcode-cua]
     managed: false

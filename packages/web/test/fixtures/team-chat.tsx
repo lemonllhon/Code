@@ -1,0 +1,511 @@
+import { createRoot } from "react-dom/client";
+import type { IServiceAccessor, ITeamChatService, ModelSelectionView } from "@lcode/services";
+import type {
+  CreateTeamRoomInput,
+  ParseQuickTeamProjectCandidate,
+  TeamChatChangeEvent,
+  TeamMemoryEntry,
+  TeamMember,
+  TeamRoomSnapshot,
+  TeamRoomSummary,
+} from "@lcode/shared";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { TeamChatWorkspace } from "@/features/team-chat/TeamChatWorkspace.js";
+import { platform } from "./git-backup-platform.js";
+import "@lcode/ui/styles.css";
+
+const modelView = {
+  revision: 1,
+  providers: [
+    {
+      providerId: "deepseek",
+      providerName: "DeepSeek",
+      config: { api: { type: "openai-chat-completions" } },
+      models: [{ modelId: "deepseek-v4.1", modelName: "DeepSeek V4.1", config: {} }],
+    },
+    {
+      providerId: "openai",
+      providerName: "OpenAI",
+      config: { api: { type: "openai-chat-completions" } },
+      models: [{ modelId: "gpt-5.3", modelName: "GPT-5.3", config: {} }],
+    },
+    {
+      providerId: "anthropic",
+      providerName: "Anthropic",
+      config: { api: { type: "anthropic" } },
+      models: [{ modelId: "claude-4.5-sonnet", modelName: "Claude 4.5 Sonnet", config: {} }],
+    },
+  ],
+} as unknown as ModelSelectionView;
+
+const fixtureProjects: ParseQuickTeamProjectCandidate[] = [
+  { workspaceKey: "local:E:/zcode-full", workspacePath: "E:/zcode-full", label: "zcode-full" },
+  { workspaceKey: "local:E:/ProtoScope", workspacePath: "E:/ProtoScope", label: "ProtoScope" },
+];
+
+const SECRET_REGEX = /(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY)/i;
+
+function createInMemoryTeamChatFixtureService(): ITeamChatService {
+  const listeners = new Set<(event: TeamChatChangeEvent) => void>();
+  const emitter = {
+    event: (listener: (event: TeamChatChangeEvent) => void) => {
+      listeners.add(listener);
+      return { dispose: () => listeners.delete(listener) };
+    },
+    fire: (event: TeamChatChangeEvent) => {
+      for (const listener of listeners) listener(event);
+    },
+  };
+  const rooms = new Map<string, TeamRoomSnapshot>();
+  let seqCounter = 0;
+  let idCounter = 0;
+  let backendRunCount = 0;
+  let frontendRunCount = 0;
+
+  const nextId = (prefix: string) => `${prefix}_${++idCounter}`;
+  const notify = (roomId: string, kind: TeamChatChangeEvent["kind"]) => {
+    const snap = rooms.get(roomId);
+    emitter.fire({ roomId, seq: snap?.latestSeq ?? 0, revision: snap?.revision ?? 0, kind });
+  };
+
+  const appendMsg = (
+    snap: TeamRoomSnapshot,
+    msg: Omit<
+      TeamRoomSnapshot["messages"][number],
+      "seq" | "messageId" | "roomId" | "partIndex" | "createdAt"
+    >,
+  ) => {
+    const seq = ++seqCounter;
+    snap.messages = [
+      ...snap.messages,
+      {
+        ...msg,
+        roomId: snap.room.roomId,
+        messageId: nextId("tmsg"),
+        partIndex: snap.room.partIndex,
+        seq,
+        createdAt: Date.now(),
+      },
+    ];
+    snap.latestSeq = seq;
+    snap.revision += 1;
+  };
+
+  const toSummary = (snap: TeamRoomSnapshot): TeamRoomSummary => ({
+    room: snap.room,
+    members: snap.members,
+    activeGoalTitle: snap.goal?.title,
+    activeGoalStageLabel: snap.goal
+      ? `${snap.goal.stages.filter((s) => s.status === "passed").length}/${snap.goal.stages.length}`
+      : undefined,
+    pendingApprovalCount: snap.approvals.filter((a) => a.status === "pending").length,
+    rateLimitedMemberCount: snap.members.filter((m) => m.status === "rate_limited").length,
+    lastMessagePreview: snap.messages.at(-1)?.text.slice(0, 80),
+    lastMessageAt: snap.messages.at(-1)?.createdAt,
+    latestSeq: snap.latestSeq,
+  });
+
+  const service: ITeamChatService = {
+    onDidChange: emitter.event,
+
+    async listRooms() {
+      return [...rooms.values()].map(toSummary);
+    },
+
+    async getRoomSnapshot({ roomId, afterSeq }) {
+      const snap = rooms.get(roomId);
+      if (!snap) return null;
+      return {
+        ...snap,
+        messages: afterSeq ? snap.messages.filter((m) => m.seq > afterSeq) : [...snap.messages],
+      };
+    },
+
+    async parseQuickTeam(input) {
+      const isolation = /独立分支|worktree/i.test(input.prompt) ? "worktree" : "shared";
+      const matched = input.projects.find((p) =>
+        input.prompt.toLowerCase().includes(p.label.toLowerCase()),
+      );
+      return {
+        roomName: matched ? `${matched.label} 登录模块交付小队` : "团队协作小队",
+        project: matched
+          ? {
+              workspaceKey: matched.workspaceKey,
+              workspacePath: matched.workspacePath,
+              projectLabel: matched.label,
+              isolation,
+            }
+          : null,
+        projectMatchReason: matched ? `自动命中项目「${matched.label}」` : "自由群",
+        isolation,
+        members: [
+          {
+            roleName: "chief",
+            displayName: "Chief",
+            avatar: "C",
+            color: "blue",
+            isAdmin: true,
+            readOnly: false,
+          },
+          {
+            roleName: "backend",
+            displayName: "后端工程师",
+            avatar: "后",
+            color: "emerald",
+            isAdmin: false,
+            readOnly: false,
+            modelSelection: { providerId: "deepseek", modelId: "deepseek-v4.1" },
+          },
+          {
+            roleName: "frontend",
+            displayName: "前端工程师",
+            avatar: "前",
+            color: "cyan",
+            isAdmin: false,
+            readOnly: false,
+            modelSelection: { providerId: "openai", modelId: "gpt-5.3" },
+          },
+          {
+            roleName: "reviewer",
+            displayName: "代码审查专家",
+            avatar: "审",
+            color: "orange",
+            isAdmin: false,
+            readOnly: true,
+            modelSelection: { providerId: "anthropic", modelId: "claude-4.5-sonnet" },
+          },
+        ],
+        initialPrompt: input.prompt,
+      };
+    },
+
+    async createRoom(input: CreateTeamRoomInput) {
+      const now = Date.now();
+      const roomId = nextId("room");
+      const members: TeamMember[] = input.members.map((m) => ({
+        memberId: m.memberId ?? nextId("tmem"),
+        roleName: m.roleName,
+        displayName: m.displayName,
+        avatar: m.avatar ?? m.displayName.slice(0, 1),
+        color: m.color ?? "blue",
+        readOnly: Boolean(m.readOnly),
+        isAdmin: Boolean(m.isAdmin),
+        modelSelection: m.modelSelection,
+        fallbackSelection: m.fallbackSelection,
+        skills: m.skills ?? [],
+        status: "idle",
+        lastReadSeq: 0,
+        updatedAt: now,
+      }));
+      const snap: TeamRoomSnapshot = {
+        room: {
+          roomId,
+          name: input.name,
+          announcement: "",
+          project: input.project ?? null,
+          adminMemberId: members.find((m) => m.isAdmin)?.memberId ?? members[0]?.memberId ?? null,
+          partIndex: 1,
+          status: "idle",
+          stagnantCount: 0,
+          revision: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+        members,
+        messages: [],
+        calls: [],
+        goal: null,
+        pastGoals: [],
+        tasks: [],
+        approvals: [],
+        memories: [],
+        latestSeq: 0,
+        revision: 1,
+      };
+      rooms.set(roomId, snap);
+      notify(roomId, "created");
+      return { ...snap };
+    },
+
+    async sendMessage(input) {
+      const snap = rooms.get(input.roomId);
+      if (!snap) throw new Error("Room not found");
+      appendMsg(snap, {
+        envelope: "invite",
+        senderType: "user",
+        senderName: "你",
+        text: input.text,
+        mentions: [],
+        attachments: [],
+      });
+
+      if (
+        snap.room.status === "paused_rate_limit" &&
+        /^(继续|continue)$/i.test(input.text.trim())
+      ) {
+        await service.controlRoom({ action: "resumeCheckpoint", roomId: input.roomId });
+        return {
+          roomId: input.roomId,
+          messageId: snap.messages.at(-1)!.messageId,
+          seq: snap.latestSeq,
+          resumedCheckpoint: true,
+          invitedMemberIds: [],
+        };
+      }
+
+      if (input.text.includes("模拟审批")) {
+        const backend = snap.members.find((m) => m.roleName === "backend") ?? snap.members[0]!;
+        snap.approvals = [
+          ...snap.approvals,
+          {
+            approvalId: nextId("tapp"),
+            roomId: input.roomId,
+            memberId: backend.memberId,
+            interactionId: "int_push",
+            title: "执行 git push --force-with-lease",
+            detail: "需要批准推送分支至远端仓库",
+            riskLevel: "high",
+            status: "pending",
+            createdAt: Date.now(),
+          },
+        ];
+        snap.room.status = "paused_approval";
+        notify(input.roomId, "updated");
+      } else if (input.text.includes("模拟限流")) {
+        const chief = snap.members.find((m) => m.isAdmin) ?? snap.members[0]!;
+        const backend = snap.members.find((m) => m.roleName === "backend") ?? chief;
+        const frontend = snap.members.find((m) => m.roleName === "frontend") ?? chief;
+        backendRunCount += 1;
+        frontendRunCount += 1;
+        const batchId = nextId("batch");
+        appendMsg(snap, {
+          envelope: "visible",
+          senderType: "member",
+          senderMemberId: chief.memberId,
+          senderName: chief.displayName,
+          senderRole: chief.roleName,
+          text: `收到！@${backend.displayName} 和 @${frontend.displayName} 并行开工。`,
+          mentions: [`@${backend.displayName}`, `@${frontend.displayName}`],
+          attachments: [],
+        });
+        appendMsg(snap, {
+          envelope: "result",
+          senderType: "member",
+          senderMemberId: backend.memberId,
+          senderName: backend.displayName,
+          senderRole: backend.roleName,
+          senderModel: "deepseek/deepseek-v4.1",
+          text: `后端接口完成（run #${backendRunCount}），单测 6/6 全过。`,
+          mentions: [],
+          attachments: [],
+          toolSummary: {
+            toolCount: 2,
+            editedFiles: 1,
+            elapsedMs: 1200,
+            details: ["Edit auth.ts", "Run vitest"],
+          },
+        });
+        backend.status = "done";
+        frontend.status = "rate_limited";
+        frontend.lastErrorCode = "http_429";
+        snap.calls = [
+          {
+            callId: nextId("call"),
+            roomId: input.roomId,
+            batchId,
+            callerMemberId: chief.memberId,
+            targetMemberId: backend.memberId,
+            goal: "后端实现",
+            status: "done",
+            attempt: 1,
+            startedAt: Date.now(),
+            endedAt: Date.now(),
+          },
+          {
+            callId: nextId("call"),
+            roomId: input.roomId,
+            batchId,
+            callerMemberId: chief.memberId,
+            targetMemberId: frontend.memberId,
+            goal: "前端实现",
+            status: "rate_limited",
+            attempt: 1,
+            startedAt: Date.now(),
+            endedAt: Date.now(),
+            errorCode: "http_429",
+          },
+        ];
+        snap.room.status = "paused_rate_limit";
+        notify(input.roomId, "updated");
+      } else {
+        notify(input.roomId, "message");
+      }
+      return {
+        roomId: input.roomId,
+        messageId: snap.messages.at(-1)!.messageId,
+        seq: snap.latestSeq,
+        resumedCheckpoint: false,
+        invitedMemberIds: [],
+      };
+    },
+
+    async mutateRoom(mutation) {
+      const snap = rooms.get(mutation.roomId);
+      if (!snap) return null;
+      if (mutation.kind === "delete") {
+        const existed = rooms.delete(mutation.roomId);
+        if (existed) notify(mutation.roomId, "deleted");
+        return null;
+      } else if (mutation.kind === "bindProject") {
+        snap.room = {
+          ...snap.room,
+          project: mutation.project,
+          partIndex: snap.room.partIndex + 1,
+          updatedAt: Date.now(),
+        };
+      } else if (mutation.kind === "updateGoal") {
+        snap.goal = mutation.goal;
+      } else if (mutation.kind === "updateMemberModel") {
+        snap.members = snap.members.map((m) =>
+          m.memberId === mutation.memberId
+            ? {
+                ...m,
+                ...(mutation.modelSelection !== undefined
+                  ? { modelSelection: mutation.modelSelection ?? undefined }
+                  : {}),
+                ...(mutation.fallbackSelection !== undefined
+                  ? { fallbackSelection: mutation.fallbackSelection ?? undefined }
+                  : {}),
+              }
+            : m,
+        );
+      } else if (mutation.kind === "updateMemberSkills") {
+        snap.members = snap.members.map((m) =>
+          m.memberId === mutation.memberId ? { ...m, skills: mutation.skills } : m,
+        );
+      } else if (mutation.kind === "upsertTask") {
+        const existingIdx = mutation.taskId
+          ? snap.tasks.findIndex((t) => t.taskId === mutation.taskId)
+          : -1;
+        const nextTask = {
+          taskId: mutation.taskId ?? nextId("task"),
+          roomId: snap.room.roomId,
+          ownerMemberId: mutation.ownerMemberId,
+          title: mutation.title,
+          status: mutation.status ?? ("active" as const),
+          notes: existingIdx >= 0 ? snap.tasks[existingIdx]!.notes : [],
+          createdAt: existingIdx >= 0 ? snap.tasks[existingIdx]!.createdAt : Date.now(),
+          updatedAt: Date.now(),
+        };
+        snap.tasks =
+          existingIdx >= 0
+            ? snap.tasks.map((t, idx) => (idx === existingIdx ? nextTask : t))
+            : [...snap.tasks, nextTask];
+      } else if (mutation.kind === "addMemory") {
+        if (SECRET_REGEX.test(mutation.title) || SECRET_REGEX.test(mutation.content)) {
+          throw new Error("TEAM_MEMORY_SECRET_BLOCKED");
+        }
+        const now = Date.now();
+        const entry: TeamMemoryEntry = {
+          memoryId: nextId("tmemry"),
+          scope: mutation.scope,
+          scopeKey: mutation.scopeKey,
+          title: mutation.title,
+          content: mutation.content,
+          createdAt: now,
+          updatedAt: now,
+        };
+        snap.memories = [entry, ...snap.memories];
+      } else if (mutation.kind === "deleteMemory") {
+        snap.memories = snap.memories.filter((m) => m.memoryId !== mutation.memoryId);
+      }
+      notify(mutation.roomId, "updated");
+      return { ...snap };
+    },
+
+    async controlRoom(input) {
+      const snap = rooms.get(input.roomId);
+      if (!snap) throw new Error("Room not found");
+      if (input.action === "resumeCheckpoint") {
+        const frontend = snap.members.find((m) => m.status === "rate_limited") ?? snap.members[0]!;
+        if (input.modelSelection) frontend.modelSelection = input.modelSelection;
+        frontendRunCount += 1;
+        frontend.status = "done";
+        frontend.lastErrorCode = undefined;
+        snap.calls = snap.calls.map((c) =>
+          c.status === "rate_limited" ? { ...c, status: "done" } : c,
+        );
+        snap.room.status = "idle";
+        appendMsg(snap, {
+          envelope: "result",
+          senderType: "member",
+          senderMemberId: frontend.memberId,
+          senderName: frontend.displayName,
+          senderRole: frontend.roleName,
+          senderModel: frontend.modelSelection
+            ? `${frontend.modelSelection.providerId}/${frontend.modelSelection.modelId}`
+            : undefined,
+          text: `断点续跑完成（frontendRun=${frontendRunCount}, backendRun=${backendRunCount}）`,
+          mentions: [],
+          attachments: [],
+        });
+      } else if (input.action === "resolveApproval") {
+        snap.approvals = snap.approvals.map((a) =>
+          a.approvalId === input.approvalId
+            ? {
+                ...a,
+                status: input.decision === "approve" ? "approved" : "rejected",
+                resolvedAt: Date.now(),
+              }
+            : a,
+        );
+        snap.room.status = "idle";
+        appendMsg(snap, {
+          envelope: "event",
+          senderType: "system",
+          senderName: "系统协调",
+          text: input.decision === "approve" ? "审批已通过并继续执行" : "审批已拒绝",
+          mentions: [],
+          attachments: [],
+        });
+      }
+      notify(input.roomId, "updated");
+      return { ...snap };
+    },
+
+    async listMemories(input) {
+      const snap = rooms.get(input.roomId);
+      return snap?.memories ?? [];
+    },
+  };
+  return service;
+}
+
+const teamChatService = createInMemoryTeamChatFixtureService();
+const services = {
+  teamChatService,
+  modelSelectionService: {
+    getView: async () => modelView,
+    onDidChange: () => ({ dispose() {} }),
+  },
+} as unknown as IServiceAccessor;
+
+createRoot(document.getElementById("root")!).render(
+  <LCodeIntlProvider locale="zh-CN">
+    <PlatformProvider platform={platform}>
+      <ServiceProvider services={services}>
+        <TabStoreProvider>
+          <TooltipProvider>
+            <div style={{ height: "100vh", width: "100vw", overflow: "hidden" }}>
+              <TeamChatWorkspace projects={fixtureProjects} />
+            </div>
+          </TooltipProvider>
+        </TabStoreProvider>
+      </ServiceProvider>
+    </PlatformProvider>
+  </LCodeIntlProvider>,
+);

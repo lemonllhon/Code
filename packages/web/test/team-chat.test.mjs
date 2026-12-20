@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+for (const width of [390, 1280]) {
+  test(
+    `team-chat full flow (quick team, 429 checkpoint resume, goal, memory vault gate, approval, free-group bindProject) at ${width}px`,
+    { timeout: 90000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({ viewport: { width, height: 860 } });
+      const errors = [];
+      page.on("pageerror", (e) => {
+        errors.push(e.message);
+        t.diagnostic("pageerror: " + e.message);
+      });
+      page.on("console", (msg) => {
+        if (msg.type() === "error") t.diagnostic("console.error: " + msg.text());
+      });
+      page.setDefaultTimeout(15000);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/team-chat.html`);
+      const el = (id) => page.getByTestId(id);
+
+      // 1. 一句话快速组队自动命中项目与 Worktree 隔离
+      await el("team-chat-quick-input").fill(
+        "给 zcode-full 的登录模块拉个后端+前端+审查小队，后端用 DeepSeek，前端用 GPT，审查用 Claude，开独立分支",
+      );
+      await el("team-chat-quick-submit").click();
+      await el("team-chat-quick-confirm").waitFor();
+      assert.equal(await el("quick-draft-project-select").inputValue(), "local:E:/zcode-full");
+      assert.equal(await el("quick-draft-isolation-select").inputValue(), "worktree");
+      await el("team-chat-quick-confirm-btn").click();
+      await el("team-chat-room").waitFor();
+      assert.match(await el("team-room-project-badge").textContent(), /zcode-full/);
+
+      // 2. 顶部群目标灵动岛设定阶段目标
+      await el("team-goal-set-open").click();
+      await el("team-goal-title-input").fill("完成登录模块重构");
+      await el("team-goal-stages-input").fill("接口设计\n前后端实现");
+      await el("team-goal-save-btn").click();
+      await el("team-goal-capsule").waitFor();
+      assert.match(await el("team-goal-capsule").textContent(), /阶段 1\/2/);
+
+      // 3. 模拟并行委派 + 429 断点暂停 -> 换模续跑（保留已完成后端成果，不重跑后端）
+      await el("team-room-input").fill("模拟限流并并行推进");
+      await el("team-room-send-btn").click();
+      await el("team-checkpoint-card").waitFor();
+      await el("team-composer-checkpoint-banner").waitFor();
+      await el("team-checkpoint-model-select").selectOption("anthropic::claude-4.5-sonnet");
+      await el("team-checkpoint-switch-resume-btn").click();
+      await page.getByText("断点续跑完成（frontendRun=2, backendRun=1）").waitFor();
+
+      // 4. 再次触发 429 断点 -> 直接输入「继续」无缝接跑
+      await el("team-room-input").fill("模拟限流第二轮");
+      await el("team-room-send-btn").click();
+      await el("team-checkpoint-card").waitFor();
+      await el("team-room-input").fill("继续");
+      await el("team-room-send-btn").click();
+      await page.getByText("断点续跑完成（frontendRun=4, backendRun=2）").waitFor();
+
+      // 5. 群内高风险审批卡片批准
+      await el("team-room-input").fill("模拟审批推送分支");
+      await el("team-room-send-btn").click();
+      const approveBtn = page.locator('[data-testid^="team-approval-approve-"]').first();
+      await approveBtn.waitFor();
+      await approveBtn.click();
+      await page.getByText("审批已通过并继续执行").waitFor();
+
+      // 6. 右侧面板（390px 通过抽屉打开）：在线改模型 + 群任务板 + 记忆凭据硬拦截
+      if (width < 1024) {
+        await el("team-mobile-panel-toggle").click();
+        await el("team-mobile-panel-drawer").waitFor();
+      }
+      const panelScope =
+        width < 1024 ? el("team-mobile-panel-drawer") : el("team-room-right-panel");
+      await panelScope
+        .getByTestId("team-member-model-select-backend")
+        .selectOption("openai::gpt-5.3");
+      await panelScope.getByTestId("team-panel-tab-tasks").click();
+      await panelScope.getByTestId("team-add-task-input").fill("补齐单测覆盖");
+      await panelScope.getByTestId("team-add-task-btn").click();
+      await panelScope.getByText("补齐单测覆盖").waitFor();
+
+      await panelScope.getByTestId("team-panel-tab-memory").click();
+      await panelScope.getByTestId("team-memory-title-input").fill("密钥");
+      await panelScope
+        .getByTestId("team-memory-content-input")
+        .fill("api_key=sk-1234567890abcdefghijklmnop");
+      await panelScope.getByTestId("team-memory-save-btn").click();
+      await panelScope.getByTestId("team-memory-error").waitFor();
+
+      await panelScope.getByTestId("team-memory-title-input").fill("代码规范");
+      await panelScope.getByTestId("team-memory-content-input").fill("提交前执行 pnpm typecheck");
+      await panelScope.getByTestId("team-memory-save-btn").click();
+      await panelScope.getByText("提交前执行 pnpm typecheck").waitFor();
+
+      if (width < 1024) {
+        await el("team-mobile-panel-close").click();
+      }
+
+      // 7. 返回工作台 -> 自定义拉自由群 + 自定义角色 -> 群内中途挂载项目
+      await el("team-room-back-btn").click();
+      await el("team-chat-open-builder").click();
+      await el("team-chat-builder").waitFor();
+      await el("team-builder-name-input").fill("个人博客自由小队");
+      await el("team-builder-project-select").selectOption("");
+      await el("team-builder-add-custom-role-toggle").click();
+      await el("team-builder-custom-role-name").fill("增长顾问");
+      await el("team-builder-custom-role-confirm").click();
+      await el("team-builder-create-btn").click();
+      await el("team-chat-room").waitFor();
+      assert.match(await el("team-room-project-badge").textContent(), /自由群/);
+
+      if (width < 1024) {
+        await el("team-mobile-panel-toggle").click();
+        await el("team-mobile-panel-drawer").waitFor();
+      }
+      const freePanel = width < 1024 ? el("team-mobile-panel-drawer") : el("team-room-right-panel");
+      await freePanel.getByTestId("team-bind-project-toggle").click();
+      await freePanel.getByTestId("team-bind-project-select").selectOption("local:E:/ProtoScope");
+      await freePanel.getByTestId("team-bind-project-confirm").click();
+      if (width < 1024) {
+        await el("team-mobile-panel-close").click();
+      }
+      assert.match(await el("team-room-project-badge").textContent(), /ProtoScope/);
+      assert.match(await el("team-room-project-badge").textContent(), /第 2 段/);
+
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+        false,
+      );
+      assert.deepEqual(errors, []);
+    },
+  );
+}

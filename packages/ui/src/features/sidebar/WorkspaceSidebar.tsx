@@ -31,6 +31,10 @@ import { resolveWorktreeFileTarget } from "@/features/worktree/model/worktreeFil
 import { cn } from "@/shared/lib/utils.js";
 import { SidebarOrganizationProvider } from "@/features/sidebar/hooks/useSidebarOrganization.js";
 import { UnifiedSidebarTree } from "@/features/sidebar/tree/UnifiedSidebarTree.js";
+import {
+  TeamChatSidebarNavButton,
+  TeamChatSidebarRoomsStrip,
+} from "@/features/team-chat/TeamChatSidebarSection.js";
 import type { DesktopWorkspaceReconnect } from "@/features/remote-connection/hooks/windowWorkspaceReconnect.js";
 interface SidebarFileTreeTarget {
   workspacePath: string;
@@ -91,8 +95,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenCommandCenter,
   onOpenAutomations,
   onOpenPluginStore,
+  onOpenTeamChat,
   automationsActive = false,
   pluginStoreActive = false,
+  teamChatActive = false,
+  activeTeamRoomId = null,
   onFileTreeOpenChange,
   hideTopSpacer = false,
 }: {
@@ -144,8 +151,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenCommandCenter: () => void;
   onOpenAutomations?: () => void;
   onOpenPluginStore?: () => void;
+  onOpenTeamChat?: (roomId?: string) => void;
   automationsActive?: boolean;
   pluginStoreActive?: boolean;
+  teamChatActive?: boolean;
+  activeTeamRoomId?: string | null;
   onFileTreeOpenChange?: (open: boolean) => void;
   hideTopSpacer?: boolean;
 }) {
@@ -232,6 +242,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 />
               </div>
             </ControlHintTooltip>
+            <TeamChatSidebarNavButton active={teamChatActive} onOpenTeamChat={onOpenTeamChat} />
             <Button
               variant="ghost"
               onClick={onOpenCommandCenter}
@@ -278,6 +289,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
             </Button>
           </div>
+          <TeamChatSidebarRoomsStrip
+            activeRoomId={teamChatActive ? activeTeamRoomId : null}
+            onOpenRoom={(roomId) => onOpenTeamChat?.(roomId)}
+          />
           <SidebarOrganizationProvider isDesktop={isDesktop || isMacDesktop || isWindowsDesktop}>
             <UnifiedSidebarTree
               workspacePath={workspacePath}

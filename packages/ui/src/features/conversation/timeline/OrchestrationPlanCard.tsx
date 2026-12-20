@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { buildPlanChoicesFromView } from "@/features/settings/model-plans/planModelHelpers.js";
-import { useDispatchLabels } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import { useDispatchLabels } from "./orchestrationLabels.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
 import {
   formatReadableOrchestrationModel,

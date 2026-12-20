@@ -9,7 +9,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import { cn } from "@/shared/lib/utils.js";
-import { useDispatchLabels } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import { useDispatchLabels } from "./orchestrationLabels.js";
 import type {
   OpenSubagentSideTabRequest,
   OpenWorkflowRunSideTabRequest,

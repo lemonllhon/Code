@@ -10,22 +10,7 @@ import type {
   ConversationComposerSendResult,
 } from "./ConversationComposer.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
-import {
-  buildPlanSummaryText,
-  readDraft,
-  scopeKey,
-  importOrchestrationDraft,
-} from "@/features/composer/orchestration/orchestrationDraft.js";
-
-// 工作树的执行目录可能不同，草稿必须与输入框使用相同的工作区身份。
-export function draftImporter(path: string, identity: string | undefined, sessionId: string) {
-  const key = scopeKey(path, identity, sessionId);
-  return (plan: TaskOrchestration, replace = false) => {
-    if (!replace && readDraft(key).plan.stages.length) return false;
-    importOrchestrationDraft(path, identity, sessionId, plan);
-    return true;
-  };
-}
+import { buildPlanSummaryText } from "./orchestrationLabels.js";
 
 export type OrchestrationControlDispatcher = (
   type: "controlOrchestratedSubagent",
@@ -38,8 +23,8 @@ export type OrchestrationControlDispatcher = (
  * 确保提案卡「确认并立即执行」复用 Composer 提交与 Host 能力门禁同一路径，不新增旁路派发。
  */
 export function useOrchestrationRowBridge(
-  workspacePath: string,
-  workspaceIdentity: string | undefined,
+  _workspacePath: string,
+  _workspaceIdentity: string | undefined,
   sessionId: string | null | undefined,
   blocked: boolean,
   dispatchControl: OrchestrationControlDispatcher,
@@ -53,14 +38,13 @@ export function useOrchestrationRowBridge(
   >(() => {
     if (!sessionId || blocked) return {};
     return {
-      onImportAssignments: draftImporter(workspacePath, workspaceIdentity, sessionId),
       onExecuteAssignments: async (plan) => (await executeRef.current?.(plan)) === true,
       onControlAssignment: async (payload) => {
         const ack = await dispatchControl("controlOrchestratedSubagent", payload, sessionId);
         return ack.status === "accepted" || ack.status === "duplicate";
       },
     };
-  }, [blocked, dispatchControl, sessionId, workspaceIdentity, workspacePath]);
+  }, [blocked, dispatchControl, sessionId]);
 
   const bindExecutor = useCallback(
     (

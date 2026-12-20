@@ -41,6 +41,7 @@ import {
   ISkillSyncService,
   ISubagentsService,
   ISystemService,
+  ITeamChatService,
   ITerminalService,
   IUsageStatsService,
   IWindowControllerService,
@@ -57,6 +58,7 @@ import type { WindowWorkspaceScope } from "@lcode/shared";
  */
 export class RemoteServiceAccess implements IServiceAccessor {
   readonly sidebarOrganizationService: ISidebarOrganizationService;
+  readonly teamChatService: ITeamChatService;
   readonly fileService: IFileService;
   readonly mediaPreviewService: IMediaPreviewService;
   readonly gitService: IGitService;
@@ -112,6 +114,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.sidebarOrganizationService = ProxyChannel.toService<ISidebarOrganizationService>(
       channelClient.getChannel(ISidebarOrganizationService.channelName),
+    );
+    this.teamChatService = ProxyChannel.toService<ITeamChatService>(
+      channelClient.getChannel(ITeamChatService.channelName),
     );
     this.windowWorkspaceService = ProxyChannel.toService<IWindowWorkspaceService>(
       channelClient.getChannel(IWindowWorkspaceService.channelName),

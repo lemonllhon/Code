@@ -19,8 +19,10 @@ import { workflowRoleRoutingZhCN } from "./workflowRoleRouting.js";
 import { roleTeamPanelZhCN } from "./roleTeamPanel.js";
 import { previewCardsZhCN } from "./previewCards.js";
 import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
+import { teamChatZhCN } from "./teamChat.zh-CN.js";
 const zhCN: Record<string, string> = {
   ...orchestrationZhCN,
+  ...teamChatZhCN,
   ...feedbackEnhancementsZhCN,
   ...previewCardsZhCN,
   ...lspZhCN,

@@ -7,7 +7,7 @@ import {
   formatPlanSelectionDisplay,
   type PlanChoice,
 } from "@/features/settings/model-plans/planModelHelpers.js";
-import { useDispatchLabels } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import { useDispatchLabels } from "./orchestrationLabels.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
 import type {
   OrchestrationTaskLiveEntry,

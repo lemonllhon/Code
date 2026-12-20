@@ -1,4 +1,3 @@
-import { promoteDraft as promoteOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
 import { useOrchestrationRowBridge } from "./orchestrationDraftImporter.js";
 import type { OpenGitReview } from "./gitTurnReview.js";
 import { shouldDeferDraftRuntime } from "@/features/composer/core/draftRuntimeStartupPolicy.js";
@@ -1603,12 +1602,6 @@ export function SessionPane({
       newlyCreatedSessionIdRef.current = createdSessionId;
       useDraftExecutionStore.getState().reset(draftScope);
       promoteComposerDraft(createdSessionId);
-      promoteOrchestrationDraft(
-        workspacePath,
-        workspaceIdentity,
-        draftRootScopeId,
-        createdSessionId,
-      );
       // 只有 draft create/promote 的 accepted 边界能继承 grouped placement。
       // fork 和普通任务导航仍复用 onSessionCreated，但不会污染已有 task 的分组排序。
       if (groupedDraftTask) {

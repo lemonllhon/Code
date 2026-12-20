@@ -147,7 +147,7 @@ interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "team-chat";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   executionWorkspace?: import("@lcode/shared").LCodeWorkspaceRef | null;
@@ -162,10 +162,13 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   pluginStoreOpenVersion: number;
   openAutomationId: string | null;
   openAutomationTab: AutomationsNavigationTab | null;
+  openTeamRoomId: string | null;
+  onActiveTeamRoomIdChange: (roomId: string | null) => void;
   onWorkspaceMainViewChange: (view: WorkspaceMainView) => void;
   onOpenAutomationConsumed: () => void;
   handleOpenAutomations: OpenAutomationsMain;
   handleOpenPluginStore: () => void;
+  handleOpenTeamChat: (roomId?: string) => void;
   handleManageInstalledPlugins: () => void;
   workspaceShellLCodeState: WorkspaceShellLCodeState;
   theme: Theme;

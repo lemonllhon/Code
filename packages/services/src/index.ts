@@ -353,3 +353,4 @@ export { IClientConfigService } from "#src/domains/settings/client-config/client
 export * from "#src/domains/providers/model-provider/providerAccountService.js";
 export { ISidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/contract.js";
 export { IGitManagementService } from "#src/domains/workspace-git/git-management/contract.js";
+export { ITeamChatService } from "#src/domains/session/team-chat/contract.js";

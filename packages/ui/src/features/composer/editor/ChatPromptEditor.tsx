@@ -24,10 +24,6 @@ import { appendWorkspaceFileMentionToComposer } from "@/features/file-explorer/m
 import { usePromptEditorDragState } from "./usePromptEditorDragState.js";
 import { PromptEditorFocusRef, runAfterFrame, useEditorCancelShortcut } from "./editorFocus.js";
 import { ChatPromptActionMenu } from "./ChatPromptActionMenu.js";
-import { DispatchMentionContext } from "../orchestration/dispatchMentions.js";
-import { OrchestrationFocusBar } from "../orchestration/OrchestrationFocusBar.js";
-import { OrchestrationPanel } from "../orchestration/OrchestrationPanel.js";
-import type { ComposerOrchestration } from "../orchestration/useComposerOrchestration.js";
 import { PromptTriggerPanelHost } from "./PromptTriggerPanelHost.js";
 import { useComposerToolbarFit } from "./useComposerToolbarFit.js";
 import {
@@ -38,7 +34,6 @@ import {
 import "./promptBarSurface.css";
 
 export function ChatPromptEditor({
-  orchestration,
   workspacePath,
   workspaceIdentity,
   fileWorkspacePath,
@@ -102,7 +97,6 @@ export function ChatPromptEditor({
   enableSlashPanel,
   enableActionMenuQuickCommands = true,
 }: {
-  orchestration?: ComposerOrchestration;
   workspacePath: string;
   workspaceIdentity?: string;
   fileWorkspacePath?: string;
@@ -394,43 +388,37 @@ export function ChatPromptEditor({
           </div>
         ) : null}
 
-        {orchestration?.enabled ? (
-          <OrchestrationPanel control={orchestration} disabled={disabled} />
-        ) : null}
-        {orchestration?.enabled ? <OrchestrationFocusBar control={orchestration} /> : null}
         <PromptEditorFocusRef value={resolvedInputApiRef}>{topContent}</PromptEditorFocusRef>
-        <DispatchMentionContext.Provider value={orchestration?.mentions}>
-          <LexicalChatInput
-            placeholder={placeholder}
-            prediction={prediction}
-            disabled={disabled}
-            submitDisabled={submitDisabled}
-            allowSubmitWhenEmpty={allowSubmitWhenEmpty}
-            enterSubmits={enterSubmits}
-            onSubmit={handleEditorSubmit}
-            onModifiedSubmit={onModifiedSubmit}
-            onChange={handleTextChange}
-            onFocus={onFocus}
-            triggerPanelContainer={resolvedTriggerPanelContainer}
-            workspacePath={workspacePath}
-            workspaceIdentity={workspaceIdentity}
-            fileWorkspacePath={fileWorkspacePath}
-            fileWorkspaceIdentity={fileWorkspaceIdentity}
-            fileSourceFolderPaths={fileSourceFolderPaths}
-            taskId={taskId}
-            skillCatalogSessionId={skillCatalogSessionId}
-            inputTestId={inputTestId}
-            editorApiRef={resolvedInputApiRef}
-            promptHistory={promptHistory}
-            compactPlaceholder={compactPlaceholder}
-            onWhiteboardMentionSelected={onWhiteboardMentionSelected}
-            onPaste={onPaste}
-            excludedSlashCommandNames={excludedSlashCommandNames}
-            appSlashCommands={appSlashCommands}
-            enableMentionPanel={enableMentionPanel}
-            enableSlashPanel={enableSlashPanel}
-          />
-        </DispatchMentionContext.Provider>
+        <LexicalChatInput
+          placeholder={placeholder}
+          prediction={prediction}
+          disabled={disabled}
+          submitDisabled={submitDisabled}
+          allowSubmitWhenEmpty={allowSubmitWhenEmpty}
+          enterSubmits={enterSubmits}
+          onSubmit={handleEditorSubmit}
+          onModifiedSubmit={onModifiedSubmit}
+          onChange={handleTextChange}
+          onFocus={onFocus}
+          triggerPanelContainer={resolvedTriggerPanelContainer}
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          fileWorkspacePath={fileWorkspacePath}
+          fileWorkspaceIdentity={fileWorkspaceIdentity}
+          fileSourceFolderPaths={fileSourceFolderPaths}
+          taskId={taskId}
+          skillCatalogSessionId={skillCatalogSessionId}
+          inputTestId={inputTestId}
+          editorApiRef={resolvedInputApiRef}
+          promptHistory={promptHistory}
+          compactPlaceholder={compactPlaceholder}
+          onWhiteboardMentionSelected={onWhiteboardMentionSelected}
+          onPaste={onPaste}
+          excludedSlashCommandNames={excludedSlashCommandNames}
+          appSlashCommands={appSlashCommands}
+          enableMentionPanel={enableMentionPanel}
+          enableSlashPanel={enableSlashPanel}
+        />
         <div
           ref={toolbarRef}
           data-composer-toolbar

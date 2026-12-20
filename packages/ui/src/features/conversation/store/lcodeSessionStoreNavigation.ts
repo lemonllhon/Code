@@ -10,6 +10,7 @@ import {
   goForward as navGoForward,
   pushAutomationsNavEntry,
   pushPluginStoreNavEntry,
+  pushTeamChatNavEntry,
   removeTaskFromHistory,
   type AutomationsNavigationTab,
   type WorkspaceNavEntry,
@@ -55,6 +56,17 @@ export function createNavigationSlice(set: SetFn, get: GetFn) {
           state.taskNavHistory,
           workspacePath,
           workspaceIdentity,
+        ),
+      }));
+    },
+
+    taskNavPushTeamChat: (workspacePath: string, workspaceIdentity?: string, roomId?: string) => {
+      set((state) => ({
+        taskNavHistory: pushTeamChatNavEntry(
+          state.taskNavHistory,
+          workspacePath,
+          workspaceIdentity,
+          roomId,
         ),
       }));
     },

@@ -91,23 +91,6 @@ const existing = query.has("existing");
 const worktree = query.has("worktree");
 const initialSessionId = existing ? (query.get("session") ?? "existing-session") : null;
 const workspacePath = remoteProviders ? "/fixture/ssh" : "/fixture/origin";
-const orchestration = query.has("orchestration");
-const indexSnapshot = { workspaceId: workspacePath, logEpoch: "epoch-1", seq: 1, sessions: [] };
-if (orchestration) {
-  const { useDynamicWorkflowAvailabilityStore } =
-    await import("@/features/workflow/store/dynamicWorkflowAvailabilityStore.js");
-  const { importOrchestrationDraft } =
-    await import("@/features/composer/orchestration/useComposerOrchestration.js");
-  const { orchestrationProposal } = await import("@lcode/shared/lcode-protocol-v4");
-  useDynamicWorkflowAvailabilityStore.setState({ status: "ready", enabled: true });
-  Object.assign(globalThis, {
-    __importPlan: (text: string) => {
-      const plan = orchestrationProposal(text);
-      if (plan)
-        importOrchestrationDraft(workspacePath, undefined, initialSessionId ?? "__draft__", plan);
-    },
-  });
-}
 const oauthCompatibility = query.has("oauthCompatibility");
 const catalogSpeeds = query.get("catalogSpeeds")?.split(",");
 const speedOptions =
@@ -195,49 +178,11 @@ const view = remoteProviders
 const services = {
   settingService: { get: async () => ({}), update: async () => {} },
   clientConfigService: { getSnapshot: async () => ({ pluginStoreOrder: null }) },
-  lcodeAgentService: orchestration
-    ? {
-        onAgentRuntimeRestarted: () => ({ dispose: () => undefined }),
-        onDynamicSessionsIndexFrame: () => () => ({ dispose: () => undefined }),
-        helloConversationV4: async () => ({ protocolVersion: 4 }),
-        initializeConversationV4: async () => ({ initialized: true }),
-        subscribeSessionsIndexV4: async () => ({
-          subscriptionId: "test-index",
-          snapshot: indexSnapshot,
-        }),
-        resyncSessionsIndexV4: async () => ({ snapshot: indexSnapshot }),
-        unsubscribeSessionsIndexV4: async () => undefined,
-        listSavedWorkflows: async () => ({ workflows: [], invalid: [], dir: "/fixture/workflows" }),
-        listSavedWorkflowRuns: async () => ({ runs: [] }),
-      }
-    : {},
-  ...(orchestration
-    ? {
-        fileService: { searchWorkspaceFiles: async () => [] },
-        pluginManagementService: {
-          getPluginReferenceCatalog: async () => ({
-            plugins: [],
-            authority: existing ? "session" : "workspace",
-          }),
-        },
-      }
-    : {}),
+  lcodeAgentService: {},
   // 输入预览也会读取 @ 子代理目录；空目录需显式返回，避免用缺失服务制造控制台错误。
   subagentsService: {
     list: async () => ({
-      agents: orchestration
-        ? [
-            {
-              name: "backend",
-              id: "backend",
-              enabled: true,
-              scope: "built-in",
-              source: "built-in",
-              description: "API",
-              path: "",
-            },
-          ]
-        : [],
+      agents: [],
       userAgents: [],
       pluginAgents: [],
       capability: { userScopeAvailable: false },

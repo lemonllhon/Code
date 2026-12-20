@@ -4,10 +4,9 @@ import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js
 import {
   canGoBack as navCanGoBack,
   canGoForward as navCanGoForward,
-  isAutomationsNavEntry,
-  isPluginStoreNavEntry,
   type AutomationsNavigationTab,
 } from "@/features/sidebar/model/taskNavigationHistory.js";
+import { tryDispatchNonTaskNavEntry } from "./workspaceNavDispatch.js";
 import { shouldBlockTaskSelectionDuringModelRestart } from "@/features/sidebar/model/taskSwitchGuard.js";
 import { logger } from "@/shared/lib/logger.js";
 import { toast } from "@/components/ui/toast.js";
@@ -47,6 +46,7 @@ export function useWorkspaceTaskNavigation({
   onNavigateToTask,
   onNavigateToAutomations,
   onNavigateToPluginStore,
+  onNavigateToTeamChat,
 }: {
   intl: { formatMessage: (descriptor: { id: string }) => string };
   workspaceAbsPath: string;
@@ -58,6 +58,7 @@ export function useWorkspaceTaskNavigation({
   onNavigateToTask?: () => void;
   onNavigateToAutomations?: (target: AutomationsNavigationTarget) => void;
   onNavigateToPluginStore?: (target: Omit<AutomationsNavigationTarget, "automationId">) => void;
+  onNavigateToTeamChat?: (roomId?: string) => void;
 }) {
   // 跨 workspace 选择会先同步切换 tab，但本次 React render 捕获的 ambient
   // services 仍可能属于旧 remote attachment。local 目标必须固定从 window base attachment
@@ -68,6 +69,7 @@ export function useWorkspaceTaskNavigation({
   const taskNavHistory = useLCodeSessionStore((s) => s.taskNavHistory);
   const taskNavPushAutomations = useLCodeSessionStore((s) => s.taskNavPushAutomations);
   const taskNavPushPluginStore = useLCodeSessionStore((s) => s.taskNavPushPluginStore);
+  const taskNavPushTeamChat = useLCodeSessionStore((s) => s.taskNavPushTeamChat);
   const taskNavGoBack = useLCodeSessionStore((s) => s.taskNavGoBack);
   const taskNavGoForward = useLCodeSessionStore((s) => s.taskNavGoForward);
   const removeTaskFromNavHistory = useLCodeSessionStore((s) => s.removeTaskFromNavHistory);
@@ -239,6 +241,14 @@ export function useWorkspaceTaskNavigation({
     onNavigateToPluginStore?.({ workspacePath: workspaceAbsPath, workspaceIdentity });
   }, [onNavigateToPluginStore, taskNavPushPluginStore, workspaceAbsPath, workspaceIdentity]);
 
+  const handleOpenTeamChat = useCallback(
+    (roomId?: string) => {
+      taskNavPushTeamChat(workspaceAbsPath, workspaceIdentity, roomId);
+      onNavigateToTeamChat?.(roomId);
+    },
+    [onNavigateToTeamChat, taskNavPushTeamChat, workspaceAbsPath, workspaceIdentity],
+  );
+
   const handleTaskNavBack = useCallback(() => {
     const currentWorkspaceState = useLCodeSessionStore
       .getState()
@@ -265,33 +275,17 @@ export function useWorkspaceTaskNavigation({
     const taskMetaByEntityKey = useTaskQueryCacheStore.getState().taskMetaByEntityKey;
     while (entry) {
       const currentEntry = entry;
-      if (isAutomationsNavEntry(currentEntry)) {
-        activateTabByPath(
-          currentEntry.workspacePath,
-          currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : undefined,
-        );
-        onNavigateToAutomations?.({
-          workspacePath: currentEntry.workspacePath,
-          ...(currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : {}),
-          ...(currentEntry.automationId ? { automationId: currentEntry.automationId } : {}),
-          ...(currentEntry.automationTab ? { automationTab: currentEntry.automationTab } : {}),
-        });
+      if (
+        tryDispatchNonTaskNavEntry(currentEntry, {
+          activateTabByPath,
+          onNavigateToAutomations,
+          onNavigateToPluginStore,
+          onNavigateToTeamChat,
+        })
+      ) {
         return;
       }
-      if (isPluginStoreNavEntry(currentEntry)) {
-        activateTabByPath(
-          currentEntry.workspacePath,
-          currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : undefined,
-        );
-        onNavigateToPluginStore?.(currentEntry);
-        return;
-      }
+      if (currentEntry.kind !== "task") return;
       const navWorkspaceState = useLCodeSessionStore
         .getState()
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
@@ -321,6 +315,7 @@ export function useWorkspaceTaskNavigation({
     intl,
     onNavigateToAutomations,
     onNavigateToPluginStore,
+    onNavigateToTeamChat,
     removeTaskFromNavHistory,
     taskNavGoBack,
     workspaceAbsPath,
@@ -351,33 +346,17 @@ export function useWorkspaceTaskNavigation({
     const taskMetaByEntityKey = useTaskQueryCacheStore.getState().taskMetaByEntityKey;
     while (entry) {
       const currentEntry = entry;
-      if (isAutomationsNavEntry(currentEntry)) {
-        activateTabByPath(
-          currentEntry.workspacePath,
-          currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : undefined,
-        );
-        onNavigateToAutomations?.({
-          workspacePath: currentEntry.workspacePath,
-          ...(currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : {}),
-          ...(currentEntry.automationId ? { automationId: currentEntry.automationId } : {}),
-          ...(currentEntry.automationTab ? { automationTab: currentEntry.automationTab } : {}),
-        });
+      if (
+        tryDispatchNonTaskNavEntry(currentEntry, {
+          activateTabByPath,
+          onNavigateToAutomations,
+          onNavigateToPluginStore,
+          onNavigateToTeamChat,
+        })
+      ) {
         return;
       }
-      if (isPluginStoreNavEntry(currentEntry)) {
-        activateTabByPath(
-          currentEntry.workspacePath,
-          currentEntry.workspaceIdentity
-            ? { workspaceIdentity: currentEntry.workspaceIdentity }
-            : undefined,
-        );
-        onNavigateToPluginStore?.(currentEntry);
-        return;
-      }
+      if (currentEntry.kind !== "task") return;
       const navWorkspaceState = useLCodeSessionStore
         .getState()
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
@@ -406,6 +385,7 @@ export function useWorkspaceTaskNavigation({
     intl,
     onNavigateToAutomations,
     onNavigateToPluginStore,
+    onNavigateToTeamChat,
     removeTaskFromNavHistory,
     taskNavGoForward,
     workspaceAbsPath,
@@ -425,6 +405,7 @@ export function useWorkspaceTaskNavigation({
     handleSelectTask,
     handleOpenAutomations,
     handleOpenPluginStore,
+    handleOpenTeamChat,
     handleTaskNavBack,
     handleTaskNavForward,
     canGoBack,

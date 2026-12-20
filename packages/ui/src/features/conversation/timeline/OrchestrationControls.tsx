@@ -17,7 +17,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { Tier } from "@/features/settings/model-plans/PlanControls.js";
 import { buildPlanChoicesFromView } from "@/features/settings/model-plans/planModelHelpers.js";
-import { useDispatchLabels } from "@/features/composer/orchestration/useComposerOrchestration.js";
+import { useDispatchLabels } from "./orchestrationLabels.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
 
 export { OrchestrationPlanCard } from "./OrchestrationPlanCard.js";

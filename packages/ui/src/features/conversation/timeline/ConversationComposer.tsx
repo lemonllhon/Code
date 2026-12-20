@@ -90,17 +90,7 @@ import {
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
 import type { EditorState } from "lexical";
 import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
-import { useComposerOrchestration } from "@/features/composer/orchestration/useComposerOrchestration.js";
-import {
-  useOrchestrationAttachmentAutoBind,
-  useOrchestrationAttachmentsSnapshot,
-  useOrchestrationComposerBridge,
-} from "@/features/composer/orchestration/useOrchestrationComposerBridge.js";
-import {
-  ComposerImageHoverPreview,
-  OrchestrationAttachmentScopeChip,
-} from "@/features/composer/orchestration/OrchestrationAttachmentControls.js";
-import { resetDraft as resetOrchestrationDraft } from "@/features/composer/orchestration/orchestrationDraft.js";
+import { ComposerImageHoverPreview } from "@/features/composer/core/ComposerImageHoverPreview.js";
 import { usePromptEditorDragState } from "@/features/composer/editor/usePromptEditorDragState.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { advanceComposerDraftRevision } from "@/features/composer/core/composerDraftRevision.js";
@@ -218,18 +208,9 @@ import { ExecutionSwitchStatus } from "./ExecutionSwitchStatus.js";
 import { readComposerCapsuleRefs } from "@/features/composer/core/contextCapsuleRefs.js";
 import { ContextCapsuleNotice } from "@/features/composer/core/ContextCapsuleNotice.js";
 import { GoalCommandNotice } from "@/features/composer/core/GoalCommandNotice.js";
-import { parseSelectionSideSlashCommand, parseV4VisibleSlashCommand } from "./slashCommands.js";
+import { parseV4VisibleSlashCommand } from "./slashCommands.js";
 
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
-
-function conflictsWithAssignments(value: string) {
-  // 这些入口会消费整条输入或另起工作流，不能按普通 sendText 发送本轮分工。
-  return (
-    !!parseV4VisibleSlashCommand(value) ||
-    !!parseSelectionSideSlashCommand(value) ||
-    /^\/(?:combination-rule|workflow|lemon)(?:\s|$)/i.test(value.trim())
-  );
-}
 
 export interface ConversationComposerSendOptions {
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
@@ -853,28 +834,6 @@ function ConversationComposerImpl({
     disabled,
     listenAddToChatEvents: listenAddToChatEvents && !disabled,
   });
-  const orchestrationBridge = useOrchestrationComposerBridge({ inputApiRef, updateText });
-  const orchestrationAttachmentSnapshot = useOrchestrationAttachmentsSnapshot(
-    attachmentsApi.attachments,
-    isImageChatComposerAttachment,
-  );
-  const orchestration = useComposerOrchestration({
-    workspacePath,
-    workspaceIdentity,
-    remoteSessionId,
-    scopeId: draftScopeId,
-    modelSelectionView,
-    modelSelectionState,
-    modelSelectionReload,
-    liveEditorText: text,
-    attachments: orchestrationAttachmentSnapshot.items,
-    onTargetSwitch: orchestrationBridge.onTargetSwitch,
-  });
-  useOrchestrationAttachmentAutoBind(
-    orchestration,
-    orchestrationAttachmentSnapshot.ids,
-    orchestrationBridge.activeTargetRef,
-  );
   const { addAttachmentFiles } = attachmentsApi;
   useImperativeHandle(
     disabled ? null : imageDraftAttachmentTarget,
@@ -1180,7 +1139,6 @@ function ConversationComposerImpl({
     )
       return;
     // 显式 New task 不复用未发送附件；取消控制器后，迟到上传不能复活旧内容。
-    resetOrchestrationDraft(orchestration.key);
     if (draftPersistTimerRef.current !== null) window.clearTimeout(draftPersistTimerRef.current);
     draftPersistTimerRef.current = null;
     inputApiRef.current?.clear();
@@ -1196,7 +1154,6 @@ function ConversationComposerImpl({
   }, [
     workspaceKey,
     draftResetVersion,
-    orchestration.key,
     sessionId,
     updateText,
     attachmentsApi.clearAttachments,
@@ -1461,10 +1418,8 @@ function ConversationComposerImpl({
   });
   const canStop = Boolean(snapshot?.control.canStop);
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
-  const hasText = text.trim().length > 0 || orchestration.goalText.trim().length > 0;
-  const slashConflict = orchestration.enabled && conflictsWithAssignments(orchestration.goalText);
+  const hasText = text.trim().length > 0;
   const hasDraftToSubmit =
-    Boolean(orchestration.summary) ||
     hasText ||
     hasAttachments ||
     hasCodeCommentContexts ||
@@ -1473,7 +1428,6 @@ function ConversationComposerImpl({
     hasConversationSelectionReferences ||
     Boolean(pendingShareContext);
   const hasComposerDraftContent =
-    Boolean(orchestration.summary) ||
     text.length > 0 ||
     hasAttachments ||
     hasCodeCommentContexts ||
@@ -1503,8 +1457,6 @@ function ConversationComposerImpl({
   const routingAllowsSend = draftMode || (snapshot !== null && mode !== "reject");
   const attachmentsReady = !attachmentsApi.hasUnreadyAttachments;
   const canSend =
-    !slashConflict &&
-    orchestration.valid &&
     !disabled &&
     !pending &&
     hasDraftToSubmit &&
@@ -1527,11 +1479,8 @@ function ConversationComposerImpl({
     ) => {
       // 恢复期间允许输入；键盘与按钮都要在同一提交边界等待可执行状态。
       if (disabled) return;
-      const submittedText = orchestrationBridge.resolveEffectiveGoalText(
-        orchestration,
-        textRef.current,
-      );
-      const trimmed = submittedText.trim() || orchestration.summary;
+      const submittedText = textRef.current;
+      const trimmed = submittedText.trim();
       const submittedQueueItemIds =
         snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [];
       const hasPendingAttachments = attachmentsApi.attachments.length > 0;
@@ -1549,11 +1498,7 @@ function ConversationComposerImpl({
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
       const submittedDraft = snapshotDraftOfEditor();
       let cleanupRevision = contentRevisionRef.current;
-      const base = createSubmissionFromComposer?.() ?? null;
-      const submission =
-        base && orchestration.resolvedPlan
-          ? { ...base, orchestration: orchestration.resolvedPlan }
-          : base;
+      const submission = createSubmissionFromComposer?.() ?? null;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
       if (
         (!trimmed &&
@@ -1564,9 +1509,6 @@ function ConversationComposerImpl({
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
         pendingRef.current ||
-        !orchestration.valid ||
-        (!!orchestration.resolvedPlan &&
-          (!submission || conflictsWithAssignments(submittedText))) ||
         !submissionReady ||
         (createSubmissionFromComposer !== undefined && submission === null) ||
         attachmentsApi.hasUnreadyAttachments
@@ -1817,7 +1759,6 @@ function ConversationComposerImpl({
           return;
         }
         setHeldQueueConfirmation(null);
-        orchestration.accept();
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
         await attachmentsApi.adoptSentAttachments(submittedAttachmentIds);
         // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
@@ -1866,8 +1807,6 @@ function ConversationComposerImpl({
       draftConfig,
       draftMode,
       createSubmissionFromComposer,
-      orchestration,
-      orchestrationBridge,
       disabled,
       submissionReady,
       getCodeCommentContexts,
@@ -1894,22 +1833,13 @@ function ConversationComposerImpl({
   // Lexical onChange（首字符也稳定回传，见 LexicalChatInput.TextContentPlugin）。
   const handleEditorChange = useCallback(
     (value: string) => {
-      orchestrationBridge.handleEditorChange(orchestration, value, (goalValue) => {
-        conversationTelemetry?.recordComposerTextChange(goalValue);
-        updateText(goalValue);
-        // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
-        updateComposerContent({ text: goalValue });
-        scheduleDraftPersist();
-      });
+      conversationTelemetry?.recordComposerTextChange(value);
+      updateText(value);
+      // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
+      updateComposerContent({ text: value });
+      scheduleDraftPersist();
     },
-    [
-      conversationTelemetry,
-      orchestration,
-      orchestrationBridge,
-      scheduleDraftPersist,
-      updateComposerContent,
-      updateText,
-    ],
+    [conversationTelemetry, scheduleDraftPersist, updateComposerContent, updateText],
   );
 
   const handleEditorFocus = useCallback(() => {
@@ -2040,14 +1970,13 @@ function ConversationComposerImpl({
 
   // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
   // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。
-  const basePlaceholder = intl.formatMessage({
+  const placeholder = intl.formatMessage({
     id: resolveChatPlaceholderKey({
       hasHistoryMessages: (snapshot?.rows.totalCount ?? 0) > 0,
       isTaskProcessing: canStop,
       compactNewTask: false,
     }),
   });
-  const placeholder = orchestrationBridge.resolvePlaceholder(orchestration, basePlaceholder);
   const sendTooltipTitle = intl.formatMessage({
     id: mode === "enqueue" ? "chat.queue.enqueue" : "chat.send",
   });
@@ -2182,19 +2111,8 @@ function ConversationComposerImpl({
               const showUploadStatus =
                 !attachment.localZeroCopy &&
                 (attachment.uploadStatus !== "ready" || attachment.showComplete);
-              const showOrchestrationScope =
-                Boolean(createSubmissionFromComposer) &&
-                orchestration.enabled &&
-                orchestration.tasks.length > 0;
               return (
-                <div
-                  key={attachment.id}
-                  className={cn(
-                    isMediaAttachment && showOrchestrationScope
-                      ? "flex flex-col items-center gap-1"
-                      : "contents",
-                  )}
-                >
+                <div key={attachment.id} className="contents">
                   <ComposerAttachmentCard
                     variant={isMediaAttachment ? "grid" : "inline"}
                     overlayActions={isMediaAttachment}
@@ -2203,8 +2121,6 @@ function ConversationComposerImpl({
                         <ComposerImageHoverPreview
                           src={attachment.objectUrl}
                           filename={attachment.filename}
-                          control={createSubmissionFromComposer ? orchestration : undefined}
-                          attachmentId={attachment.id}
                         />
                       ) : undefined
                     }
@@ -2254,14 +2170,6 @@ function ConversationComposerImpl({
                         isMedia={isMediaAttachment}
                         retryLabel={intl.formatMessage({ id: "chat.attachments.upload.retry" })}
                         removeLabel={intl.formatMessage({ id: "chat.attachments.remove" })}
-                        extraLeading={
-                          !isMediaAttachment && showOrchestrationScope ? (
-                            <OrchestrationAttachmentScopeChip
-                              control={orchestration}
-                              attachmentId={attachment.id}
-                            />
-                          ) : null
-                        }
                         onRetry={() => attachmentsApi.retryAttachment(attachment.id)}
                         onRemove={(event) => {
                           // 键盘移除末项后原按钮会卸载，提前交还输入焦点。触屏保留软键盘状态。
@@ -2411,13 +2319,6 @@ function ConversationComposerImpl({
                       </span>
                     ) : null}
                   </ComposerAttachmentCard>
-                  {isMediaAttachment && showOrchestrationScope ? (
-                    <OrchestrationAttachmentScopeChip
-                      control={orchestration}
-                      attachmentId={attachment.id}
-                      compact
-                    />
-                  ) : null}
                 </div>
               );
             })}
@@ -2466,9 +2367,7 @@ function ConversationComposerImpl({
     codeCommentContexts,
     composerAttachments,
     composerMediaPreviewItems,
-    createSubmissionFromComposer,
     orderedComposerAttachments,
-    orchestration,
     intl,
     locale,
     removeCodeCommentContext,
@@ -2661,7 +2560,6 @@ function ConversationComposerImpl({
 
   // 左下：模式选择 + CUA 入口 + 当前 session 后台任务入口。followupMode 由 app 设置页同步到 CLI，
   // 不在 composer 暴露局部开关；后台入口只消费同一 snapshot，不维护第二份任务状态。
-  const onToggleOrchestration = createSubmissionFromComposer ? orchestration.toggle : undefined;
   const leadingActionsNode = useMemo(
     () => (
       <>
@@ -2674,8 +2572,6 @@ function ConversationComposerImpl({
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
-          orchestrationEnabled={orchestration.enabled}
-          onToggleOrchestration={onToggleOrchestration}
         />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
@@ -2704,8 +2600,6 @@ function ConversationComposerImpl({
       backgroundWorkOpenTarget,
       onOpenRunningBackgroundWorks,
       onSwitchMode,
-      onToggleOrchestration,
-      orchestration.enabled,
       provider,
       remoteSessionId,
       runningSubagentCount,
@@ -2802,15 +2696,8 @@ function ConversationComposerImpl({
           />
         ) : null}
         <ContextCapsuleNotice text={text} existingSession={Boolean(sessionId)} />
-        {slashConflict ? (
-          <p role="alert" className="px-3 py-1 text-ui-sm text-warning">
-            {intl.formatMessage({ id: "chat.orchestration.slashConflict" })}
-          </p>
-        ) : (
-          <GoalCommandNotice text={text} />
-        )}
+        <GoalCommandNotice text={text} />
         <ChatPromptEditor
-          orchestration={createSubmissionFromComposer ? orchestration : undefined}
           presentation="prompt-bar"
           modelEmphasis={modelEmphasis}
           workspacePath={workspacePath}
@@ -2825,16 +2712,9 @@ function ConversationComposerImpl({
           disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
           submitDisabled={
-            disabled ||
-            pending ||
-            !routingAllowsSend ||
-            !attachmentsReady ||
-            !submissionReady ||
-            slashConflict ||
-            !orchestration.valid
+            disabled || pending || !routingAllowsSend || !attachmentsReady || !submissionReady
           }
           allowSubmitWhenEmpty={
-            Boolean(orchestration.summary) ||
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
             // 导致空文本仅附代码评论时 Enter 被编辑器判为空，必须改点发送按钮。
             hasCodeCommentContexts ||

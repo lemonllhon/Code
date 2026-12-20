@@ -30,6 +30,7 @@ import { TID_APP_HEADER } from "@lcode/shared";
 import { useOpenWorkspaceExecutionKeys } from "./useOpenWorkspaceExecutionKeys.js";
 import { requestDraftSidePanePromotion } from "@/features/terminal/sidePaneTerminalLifecycle.js";
 import { V4WorkspaceChatArea } from "@/features/conversation/timeline/V4WorkspaceChatArea.js";
+import { WorkspaceSecondaryMainViews } from "./WorkspaceSecondaryMainViews.js";
 import {
   V4SplitPaneEntryProvider,
   type V4SplitPaneSessionTarget,
@@ -55,17 +56,11 @@ import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
 import { DraftWorkspaceExecutionControls } from "@/features/worktree/DraftWorkspaceExecutionControls.js";
 import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
 
-import {
-  AUTOMATIONS_TOAST_ANCHOR_ID,
-  AutomationsSection,
-} from "@/features/settings/automations/AutomationsSection.js";
 import type {
   SavedWorkflowLaunchTarget,
   SavedWorkflowsOpenArtifactParams,
   SavedWorkflowsOpenRunParams,
 } from "@/features/settings/automations/saved-workflows/SavedWorkflowsSection.js";
-import { AutomationsMainBreadcrumbFrame } from "@/features/settings/automations/AutomationsMainBreadcrumbFrame.js";
-import { PluginStorePage } from "@/features/settings/plugins-mcp/PluginStorePage.js";
 import { TaskFindDialog } from "@/features/command-center/find/TaskFindDialog.js";
 import { WorkspaceHeader } from "@/features/app-shell/header/WorkspaceHeader.js";
 import {
@@ -217,10 +212,13 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   pluginStoreOpenVersion,
   openAutomationId,
   openAutomationTab,
+  openTeamRoomId,
+  onActiveTeamRoomIdChange,
   onWorkspaceMainViewChange,
   onOpenAutomationConsumed,
   handleOpenAutomations,
   handleOpenPluginStore,
+  handleOpenTeamChat,
   handleManageInstalledPlugins,
   onConnectRemote,
   onSelectRemoteProject,
@@ -495,7 +493,8 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       isTerminalOpen &&
       executionReady &&
       workspaceMainView !== "automations" &&
-      workspaceMainView !== "plugin-store",
+      workspaceMainView !== "plugin-store" &&
+      workspaceMainView !== "team-chat",
     expandedSize: "30%",
     rememberExpandedSize: true,
   });
@@ -1236,6 +1235,13 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     handleOpenPluginStore();
     closeNarrowSidebarAfterNavigation();
   }, [closeNarrowSidebarAfterNavigation, handleOpenPluginStore]);
+  const handleOpenTeamChatFromSidebar = useCallback(
+    (roomId?: string) => {
+      handleOpenTeamChat(roomId);
+      closeNarrowSidebarAfterNavigation();
+    },
+    [closeNarrowSidebarAfterNavigation, handleOpenTeamChat],
+  );
   const handleCreateProjectDraft = useCallback<
     WorkspaceShellLayoutProps["handleStartDraftInWorkspace"]
   >(
@@ -1721,7 +1727,9 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     updateState?.kind === "update-downloaded";
   // 草稿和已有任务复用同一 Header，Web 草稿也保留面板/终端/帮助入口；不借布局裁剪能力。
   const shouldRenderWorkspaceHeader =
-    workspaceMainView !== "automations" && workspaceMainView !== "plugin-store";
+    workspaceMainView !== "automations" &&
+    workspaceMainView !== "plugin-store" &&
+    workspaceMainView !== "team-chat";
   // ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
   // 即使 workspace/task 没变化也会在 React DevTools Components 轨道里持续表现为子树 props 变化。
   const workspaceOnlyResetKeys = useMemo(() => [workspaceKey], [workspaceKey]);
@@ -1830,6 +1838,9 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                       automationsActive={workspaceMainView === "automations"}
                       onOpenPluginStore={handleOpenPluginsFromSidebar}
                       pluginStoreActive={workspaceMainView === "plugin-store"}
+                      onOpenTeamChat={handleOpenTeamChatFromSidebar}
+                      teamChatActive={workspaceMainView === "team-chat"}
+                      activeTeamRoomId={openTeamRoomId}
                       onFileTreeOpenChange={setIsSidebarFileTreeOpen}
                       hideTopSpacer={!isNativeDesktop}
                     />
@@ -1978,83 +1989,30 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                       </ScopedErrorBoundary>
                     ) : null}
                     <div className="min-h-0 flex-1 overflow-hidden">
-                      {workspaceMainView === "automations" ? (
-                        <main
-                          id={AUTOMATIONS_TOAST_ANCHOR_ID}
-                          className="flex h-full min-h-0 flex-1 flex-col bg-background"
-                        >
-                          <AutomationsMainBreadcrumbFrame
-                            isDesktop={Boolean(isDesktop)}
-                            sectionLabel={intl.formatMessage({
-                              id: "settings.automations.title",
-                            })}
-                            ariaLabel={intl.formatMessage({
-                              id: "automations.breadcrumbLabel",
-                            })}
-                          >
-                            <div
-                              // 不同 Automations tab 的内容高度不同，滚动条出现/消失会改变
-                              // mx-auto 内容列的可用宽度，造成整页左右弹动；预留稳定槽位保持居中基准不变。
-                              className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-                            >
-                              <ScopedErrorBoundary
-                                scope="automations-main"
-                                resetKeys={workspaceOnlyResetKeys}
-                                variant="panel"
-                                className="min-h-full"
-                              >
-                                <div className="mx-auto flex w-full max-w-5xl flex-col px-4 py-4 md:px-6 md:py-6">
-                                  <AutomationsSection
-                                    workspacePath={workspaceAbsPath}
-                                    workspaceIdentity={workspaceIdentity}
-                                    onCreateViaChat={handleCreateAutomationInChat}
-                                    onNavigateToLaunchedRun={handleNavigateToLaunchedRun}
-                                    onOpenWorkflowRun={handleOpenSavedWorkflowRun}
-                                    onOpenWorkflowArtifact={handleOpenSavedWorkflowArtifact}
-                                    openAutomationId={openAutomationId}
-                                    openAutomationTab={openAutomationTab}
-                                    onOpenAutomationConsumed={onOpenAutomationConsumed}
-                                    onOpenSession={({
-                                      sessionId,
-                                      workspacePath,
-                                      workspaceIdentity,
-                                    }) =>
-                                      handleSelectTaskInChat(
-                                        workspacePath,
-                                        sessionId,
-                                        workspaceIdentity,
-                                      )
-                                    }
-                                  />
-                                </div>
-                              </ScopedErrorBoundary>
-                            </div>
-                          </AutomationsMainBreadcrumbFrame>
-                        </main>
-                      ) : workspaceMainView === "plugin-store" ? (
-                        <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
-                          <AutomationsMainBreadcrumbFrame
-                            isDesktop={Boolean(isDesktop)}
-                            sectionLabel={intl.formatMessage({
-                              id: "workspace.openPluginsSettings",
-                            })}
-                            ariaLabel={intl.formatMessage({
-                              id: "settings.breadcrumbLabel",
-                            })}
-                          >
-                            <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-                              <div className="mx-auto flex w-full max-w-4xl flex-col px-4 py-4 md:px-6 md:py-6">
-                                <PluginStorePage
-                                  key={`plugin-store:${pluginStoreOpenVersion}`}
-                                  workspacePath={workspaceAbsPath}
-                                  workspaceIdentity={workspaceIdentity}
-                                  onCreateTask={handleCreateTaskInChat}
-                                  onManageInstalled={handleManageInstalledPlugins}
-                                />
-                              </div>
-                            </div>
-                          </AutomationsMainBreadcrumbFrame>
-                        </main>
+                      {workspaceMainView !== "chat" ? (
+                        <WorkspaceSecondaryMainViews
+                          workspaceMainView={workspaceMainView}
+                          isDesktop={Boolean(isDesktop)}
+                          workspaceAbsPath={workspaceAbsPath}
+                          workspaceIdentity={workspaceIdentity}
+                          workspaceOnlyResetKeys={workspaceOnlyResetKeys}
+                          workspaceTabs={workspaceTabs}
+                          openAutomationId={openAutomationId}
+                          openAutomationTab={openAutomationTab}
+                          onOpenAutomationConsumed={onOpenAutomationConsumed}
+                          pluginStoreOpenVersion={pluginStoreOpenVersion}
+                          openTeamRoomId={openTeamRoomId}
+                          onActiveTeamRoomIdChange={onActiveTeamRoomIdChange}
+                          onCreateAutomationInChat={handleCreateAutomationInChat}
+                          onNavigateToLaunchedRun={handleNavigateToLaunchedRun}
+                          onOpenWorkflowRun={handleOpenSavedWorkflowRun}
+                          onOpenWorkflowArtifact={handleOpenSavedWorkflowArtifact}
+                          onSelectSession={({ sessionId, workspacePath, workspaceIdentity }) =>
+                            handleSelectTaskInChat(workspacePath, sessionId, workspaceIdentity)
+                          }
+                          onCreateTaskInChat={handleCreateTaskInChat}
+                          onManageInstalledPlugins={handleManageInstalledPlugins}
+                        />
                       ) : (
                         <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                           {renderChatFindDialog()}

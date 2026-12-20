@@ -467,11 +467,10 @@ export interface LCodeSessionStoreState {
     automationId?: string,
     automationTab?: AutomationsNavigationTab,
   ) => void;
-  /** 记录插件市场主视图导航。 */
+  /** 记录插件市场与团队群聊主视图导航。 */
   taskNavPushPluginStore: (workspacePath: string, workspaceIdentity?: string) => void;
-  /** 后退，返回目标 entry；到头了返回 null */
+  taskNavPushTeamChat: (workspacePath: string, workspaceIdentity?: string, roomId?: string) => void;
   taskNavGoBack: () => WorkspaceNavEntry | null;
-  /** 前进，返回目标 entry；到头了返回 null */
   taskNavGoForward: () => WorkspaceNavEntry | null;
   /** task 被删除时清理导航历史中的对应 task 条目 */
   removeTaskFromNavHistory: (taskId: string) => void;

@@ -201,6 +201,11 @@ export function getTasksIndexDatabasePath(): string {
   return join(getAppConfigDir(), "tasks-index.sqlite");
 }
 
+/** ~/.lcode/v2/team-chat.sqlite */
+export function getTeamChatDatabasePath(): string {
+  return join(getAppConfigDir(), "team-chat.sqlite");
+}
+
 /** workspace 级身份键：远程优先使用 workspaceIdentity，本地回退 workspacePath。 */
 function getWorkspaceKey(workspacePath: string, workspaceIdentity?: string): string {
   return workspaceIdentity?.trim() || workspacePath;

@@ -1,14 +1,5 @@
 /* eslint-disable max-lines */
-import {
-  useCallback,
-  useContext,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { DispatchMentionContext } from "../orchestration/dispatchMentions.js";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { LCodeProvider } from "@lcode/shared";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { createPortal } from "react-dom";
@@ -123,7 +114,6 @@ export function MentionPlugin({
       activeTrigger?.trigger === "$" ||
       activeTrigger?.trigger === "#");
   const isContextTrigger = activeTrigger?.trigger === "@";
-  const dispatchMentions = useContext(DispatchMentionContext);
   const isSessionTrigger = activeTrigger?.trigger === "#";
   const isSkillTrigger = activeTrigger?.trigger === "$";
 
@@ -229,14 +219,12 @@ export function MentionPlugin({
 
     // 产品约束：@ 固定为 Plugin → 文件 → 对话 → 画板；旧 # / $ 面板继续走
     // 原单分组 provider。这里仅重排发现入口，候选自身的 canonical markdown 不变。
-    return buildVisibleMentionGroups([
-      ...(isContextTrigger && dispatchMentions ? dispatchMentions(deferredActiveQuery) : []),
-      ...getMentionPanelGroupOrder(activeTrigger?.trigger).map((groupId) => groupsById[groupId]),
-    ]);
+    return buildVisibleMentionGroups(
+      getMentionPanelGroupOrder(activeTrigger?.trigger).map((groupId) => groupsById[groupId]),
+    );
   }, [
     isContextTrigger,
     deferredActiveQuery,
-    dispatchMentions,
     fileResult.emptyText,
     fileResult.error,
     fileResult.items,

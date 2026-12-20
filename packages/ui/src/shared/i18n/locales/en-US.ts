@@ -19,8 +19,10 @@ import { workflowRoleRoutingEnUS } from "./workflowRoleRouting.js";
 import { roleTeamPanelEnUS } from "./roleTeamPanel.js";
 import { previewCardsEnUS } from "./previewCards.js";
 import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
+import { teamChatEnUS } from "./teamChat.en-US.js";
 const enUS: Record<string, string> = {
   ...orchestrationEnUS,
+  ...teamChatEnUS,
   ...feedbackEnhancementsEnUS,
   ...previewCardsEnUS,
   ...lspEnUS,
