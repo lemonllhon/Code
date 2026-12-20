@@ -73,11 +73,17 @@ export async function runSingleMemberTurn(
   store.upsertMember(roomId, updatedMember);
   notifyRoom(roomId, "updated");
 
+  const unreadMessages = store.listMessages(roomId, member.lastReadSeq);
+  const unreadAttachments = unreadMessages
+    .filter((msg) => msg.senderType === "user" && msg.attachments.length > 0)
+    .flatMap((msg) => msg.attachments)
+    .slice(-12);
+
   const prompt = buildMemberTurnPrompt({
     room,
     member: updatedMember,
     members,
-    unreadMessages: store.listMessages(roomId, member.lastReadSeq),
+    unreadMessages,
     goal: store.getGoalState(roomId).goal,
     tasks: store.listTasks(roomId),
     memories: store.listMemories(roomId, [member.roleName]),
@@ -95,6 +101,7 @@ export async function runSingleMemberTurn(
       member: updatedMember,
       modelSelection: activeSelection,
       prompt,
+      ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
       signal: abortController.signal,
       onYieldFloor: () => {
         appendSystemEvent(
@@ -163,6 +170,7 @@ export async function runSingleMemberTurn(
         },
         modelSelection: activeSelection,
         prompt,
+        ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
         signal: abortController.signal,
       });
     }

@@ -119,7 +119,11 @@ export function buildMemberTurnPrompt(input: MemberTurnPromptInput): string {
   if (unreadMessages.length > 0) {
     lines.push("<recent_room_messages>");
     for (const msg of unreadMessages.slice(-20)) {
-      lines.push(`[#${msg.seq} ${msg.senderName} (${msg.envelope})]: ${msg.text}`);
+      const attNote =
+        msg.attachments.length > 0
+          ? ` [attachments: ${msg.attachments.map((a) => (a.path ? `${a.name} (${a.path})` : a.name)).join(", ")}]`
+          : "";
+      lines.push(`[#${msg.seq} ${msg.senderName} (${msg.envelope})]: ${msg.text}${attNote}`);
     }
     lines.push("</recent_room_messages>");
   }

@@ -162,6 +162,7 @@ import {
   type WindowRemoteConnectionHandle,
 } from "./workspace-runtime/windowRemoteConnectionRegistry.js";
 import { createWindowWorkspaceAttachmentService } from "./workspace-runtime/windowWorkspaceAttachmentService.js";
+import { resolveTeamChatAgentForHost } from "./workspace-runtime/teamChatAgentResolver.js";
 import { createWindowWorkspaceReconnectOwner } from "./workspace-runtime/windowWorkspaceReconnectOwner.js";
 type RemoteBackendHostConnection = RemoteConnection & {
   backend: IRemoteBackend;
@@ -2705,6 +2706,12 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 });
               },
               onAutomationManualRunRequested: dispatchManualAutomationRun,
+              resolveTeamChatAgentService: (room) =>
+                resolveTeamChatAgentForHost({
+                  room,
+                  registry: windowRemoteConnectionRegistry,
+                  getLocalServices: () => activeServices,
+                }),
               onProviderProvisioningSourceChanged: (trigger) => {
                 parentPort?.postMessage({
                   type: HostResponseTypes.ProviderProvisioningSourceChanged,

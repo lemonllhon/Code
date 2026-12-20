@@ -117,10 +117,15 @@ export function createAgentSessionBridge(deps: {
     async runMemberTurn(request: MemberTurnRunRequest): Promise<MemberTurnRunResult> {
       const agent = deps.resolveAgentService(request.room);
       if (!agent) {
+        const isRemote = Boolean(
+          request.room.project?.workspaceIdentity || request.room.project?.remoteSessionId,
+        );
         return {
           text: "",
-          errorCode: "agent_unavailable",
-          errorMessage: "Target workspace host agent is unavailable.",
+          errorCode: isRemote ? "remote_host_disconnected" : "agent_unavailable",
+          errorMessage: isRemote
+            ? "绑定的远端 SSH/WSL 工作区尚未连接，请先在侧栏重连后再继续群聊。"
+            : "Target workspace host agent is unavailable.",
         };
       }
       const target = resolveWorkspaceTarget(request.room);
@@ -184,12 +189,21 @@ export function createAgentSessionBridge(deps: {
         }
       }
 
+      const v4Attachments = (request.attachments ?? [])
+        .filter((att) => Boolean(att.path?.trim()))
+        .map((att) => ({
+          ref: att.path!.trim(),
+          fileName: att.name,
+          mime: att.mimeType ?? (att.isImage ? "image/png" : "application/octet-stream"),
+          bytes: att.bytes ?? 0,
+        }));
       const sendEnvelope = createHostCommandEnvelope({
         type: "sendText",
         sessionId,
         payload: {
           text: request.prompt,
           requestedDelivery: "startNow",
+          ...(v4Attachments.length > 0 ? { attachments: v4Attachments } : {}),
           ...(request.modelSelection ? { modelSelection: request.modelSelection } : {}),
           ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
         },

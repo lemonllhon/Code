@@ -18,11 +18,15 @@ import { TeamRoomComposer } from "./TeamRoomComposer.js";
 import { TeamRoomRightPanel } from "./TeamRoomRightPanel.js";
 import { TeamRoomTimeline } from "./TeamRoomTimeline.js";
 import { flattenModelSelectionView, nextClientTempId } from "./teamChatModels.js";
+import { useTeamChatCatalogs } from "./useTeamChatCatalogs.js";
+import { useTeamChatUiIntentStore } from "./teamChatUiIntentStore.js";
 import { useTeamChatRoomState, useTeamChatSummaryList } from "./useTeamChat.js";
 
 export interface TeamChatWorkspaceProps {
   projects: readonly ParseQuickTeamProjectCandidate[];
   initialRoomId?: string | null;
+  initialBuilderProjectKey?: string | null;
+  onBuilderRequestConsumed?: () => void;
   onActiveRoomIdChange?: (roomId: string | null) => void;
   teamChatServiceOverride?: ITeamChatService | null;
   modelSelectionServiceOverride?: IModelSelectionService | null;
@@ -32,6 +36,8 @@ export interface TeamChatWorkspaceProps {
 export function TeamChatWorkspace({
   projects,
   initialRoomId = null,
+  initialBuilderProjectKey = null,
+  onBuilderRequestConsumed,
   onActiveRoomIdChange,
   teamChatServiceOverride,
   modelSelectionServiceOverride,
@@ -50,12 +56,28 @@ export function TeamChatWorkspace({
     [modelRead.state],
   );
 
+  const pendingBuilderProjectKey = useTeamChatUiIntentStore((s) => s.pendingBuilderProjectKey);
+  const consumeBuilderProjectKey = useTeamChatUiIntentStore((s) => s.consumeBuilderProjectKey);
+  const resolvedBuilderSeed = initialBuilderProjectKey ?? pendingBuilderProjectKey;
+
   const [viewMode, setViewMode] = useState<"hub" | "builder" | "room">(
-    initialRoomId ? "room" : "hub",
+    resolvedBuilderSeed ? "builder" : initialRoomId ? "room" : "hub",
   );
   const [activeRoomId, setActiveRoomId] = useState<string | null>(initialRoomId);
-  const [builderSeedProjectKey, setBuilderSeedProjectKey] = useState<string | undefined>(undefined);
+  const [builderSeedProjectKey, setBuilderSeedProjectKey] = useState<string | undefined>(
+    resolvedBuilderSeed ?? undefined,
+  );
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+
+  useEffect(() => {
+    if (resolvedBuilderSeed) {
+      setBuilderSeedProjectKey(resolvedBuilderSeed);
+      setViewMode("builder");
+      setActiveRoomId(null);
+      onBuilderRequestConsumed?.();
+      consumeBuilderProjectKey();
+    }
+  }, [consumeBuilderProjectKey, onBuilderRequestConsumed, resolvedBuilderSeed]);
 
   useEffect(() => {
     if (initialRoomId && initialRoomId !== activeRoomId) {
@@ -68,6 +90,14 @@ export function TeamChatWorkspace({
   const roomState = useTeamChatRoomState(
     viewMode === "room" ? activeRoomId : null,
     teamChatServiceOverride,
+  );
+  const activeCatalogProject =
+    roomState.snapshot?.room.project ??
+    projects.find((p) => p.workspaceKey === builderSeedProjectKey) ??
+    projects[0];
+  const catalogs = useTeamChatCatalogs(
+    activeCatalogProject?.workspacePath,
+    activeCatalogProject?.workspaceIdentity,
   );
 
   const openRoom = (roomId: string) => {
@@ -112,6 +142,8 @@ export function TeamChatWorkspace({
       <div className="h-full min-h-0 overflow-y-auto bg-background">
         <TeamRoomBuilder
           projects={projects}
+          extraRoles={catalogs.extraRoles}
+          availableSkills={catalogs.availableSkills}
           modelOptions={modelOptions}
           defaultModelSelection={defaultModelSelection}
           initialProjectKey={builderSeedProjectKey}
@@ -189,10 +221,11 @@ export function TeamChatWorkspace({
             <TeamRoomComposer
               room={room}
               members={members}
-              onSend={async (text) => {
+              onSend={async (text, attachments) => {
                 await roomState.sendMessage({
                   roomId: room.roomId,
                   text,
+                  ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
                   clientMessageId: nextClientTempId("tmsg"),
                 });
               }}
@@ -214,6 +247,8 @@ export function TeamChatWorkspace({
               memories={memories}
               projects={projects}
               modelOptions={modelOptions}
+              extraRoles={catalogs.extraRoles}
+              availableSkills={catalogs.availableSkills}
               onMutate={async (mutation) => {
                 await roomState.mutateRoom(mutation);
               }}
@@ -252,6 +287,8 @@ export function TeamChatWorkspace({
                   memories={memories}
                   projects={projects}
                   modelOptions={modelOptions}
+                  extraRoles={catalogs.extraRoles}
+                  availableSkills={catalogs.availableSkills}
                   onMutate={async (mutation) => {
                     await roomState.mutateRoom(mutation);
                   }}
@@ -278,7 +315,7 @@ export function TeamChatWorkspace({
           roomState.parseQuickTeam({
             prompt,
             projects: [...projects],
-            roles: [],
+            roles: [...catalogs.quickRoleCandidates],
             models: toQuickModelCandidates(modelOptions),
             ...(defaultModelSelection ? { defaultModelSelection } : {}),
           })

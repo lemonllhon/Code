@@ -114,6 +114,10 @@ import {
   PROMPT_RULES_TARGET,
   useOpenPromptSettings,
 } from "@/features/settings/prompts-memory/hooks/useOpenPromptSettings.js";
+import {
+  ProjectTeamGroupQuickButton,
+  ProjectTeamRoomsList,
+} from "@/features/team-chat/TeamChatSidebarContext.js";
 
 export type SortableBindings = Pick<ReturnType<typeof useSortable>, "attributes" | "listeners">;
 
@@ -1163,6 +1167,13 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                             </Button>
                           </ControlHintTooltip>
                         ) : null}
+                        {!isDisconnectedRemoteWorkspace ? (
+                          <ProjectTeamGroupQuickButton
+                            workspaceKey={tab.workspaceIdentity?.trim() || tab.workspacePath}
+                            disabled={Boolean(readOnlyReason)}
+                            onMouseDown={handleActionMouseDown}
+                          />
+                        ) : null}
                         {organization?.isDesktop ? (
                           <SidebarLspStatus
                             tab={tab}
@@ -1184,6 +1195,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
 
         {showTaskList ? (
           <CollapsibleContent className="ml-4 border-l border-border/60 pl-1">
+            <ProjectTeamRoomsList
+              workspaceKey={tab.workspaceIdentity?.trim() || tab.workspacePath}
+            />
             <TaskList
               workspacePath={tab.workspacePath}
               remoteSessionId={tab.remoteSessionId}

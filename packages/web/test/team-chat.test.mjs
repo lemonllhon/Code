@@ -66,16 +66,46 @@ for (const width of [390, 1280]) {
       await approveBtn.click();
       await page.getByText("审批已通过并继续执行").waitFor();
 
-      // 6. 右侧面板（390px 通过抽屉打开）：在线改模型 + 群任务板 + 记忆凭据硬拦截
+      // 5.5 群聊输入框上传图片附件，预览右上角 × 并发送后在时间线渲染缩略图
+      const tinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2d8AAAAASUVORK5CYII=";
+      await el("team-room-file-input").setInputFiles({
+        name: "design-spec.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(tinyPngBase64, "base64"),
+      });
+      await el("team-composer-attachments").waitFor();
+      await el("team-room-input").fill("附上最新设计图");
+      await el("team-room-send-btn").click();
+      await el("team-room-timeline").locator('img[alt="design-spec.png"]').waitFor();
+
+      // 6. 右侧面板（390px 通过抽屉打开）：Git 实时状态 + 在线改主模/429备选 + 动态加/删自定义角色 + 已装 Skill 选单 + 任务板 + 记忆凭据硬拦截
       if (width < 1024) {
         await el("team-mobile-panel-toggle").click();
         await el("team-mobile-panel-drawer").waitFor();
       }
       const panelScope =
         width < 1024 ? el("team-mobile-panel-drawer") : el("team-room-right-panel");
+      await panelScope.getByTestId("team-room-git-card").waitFor();
+      assert.match(
+        await panelScope.getByTestId("team-room-git-branch").textContent(),
+        /feat\/login-worktree/,
+      );
+      assert.match(await panelScope.getByTestId("team-room-git-changes").textContent(), /3/);
       await panelScope
         .getByTestId("team-member-model-select-backend")
         .selectOption("openai::gpt-5.3");
+      await panelScope
+        .getByTestId("team-member-fallback-select-backend")
+        .selectOption("anthropic::claude-4.5-sonnet");
+      await panelScope.getByTestId("team-member-skill-select-backend").selectOption("tdd-workflow");
+      await panelScope.getByTestId("team-member-card-backend").getByText("tdd-workflow").waitFor();
+      await panelScope.getByTestId("team-add-member-toggle").click();
+      await panelScope.getByTestId("team-add-member-role-select").selectOption("sec_auditor");
+      await panelScope.getByTestId("team-add-member-confirm-btn").click();
+      await panelScope.getByTestId("team-member-card-sec_auditor").waitFor();
+      await panelScope.getByTestId("team-remove-member-sec_auditor").click();
+      await panelScope.getByTestId("team-member-card-sec_auditor").waitFor({ state: "detached" });
       await panelScope.getByTestId("team-panel-tab-tasks").click();
       await panelScope.getByTestId("team-add-task-input").fill("补齐单测覆盖");
       await panelScope.getByTestId("team-add-task-btn").click();
@@ -124,6 +154,15 @@ for (const width of [390, 1280]) {
       }
       assert.match(await el("team-room-project-badge").textContent(), /ProtoScope/);
       assert.match(await el("team-room-project-badge").textContent(), /第 2 段/);
+
+      // 8. 桌面侧栏项目内嵌群聊行与项目「+群」快捷建群入口验证
+      if (width >= 1024) {
+        await el("project-team-rooms-local:E:/ProtoScope").waitFor();
+        await el("project-new-team-group-local:E:/ProtoScope").click();
+        await el("team-chat-builder").waitFor();
+        assert.equal(await el("team-builder-project-select").inputValue(), "local:E:/ProtoScope");
+        await el("team-builder-role-chip-sec_auditor").waitFor();
+      }
 
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),

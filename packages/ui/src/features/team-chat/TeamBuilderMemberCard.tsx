@@ -8,12 +8,15 @@ import {
   type TeamModelOption,
 } from "./teamChatModels.js";
 
+import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
+
 const REASONING_OPTIONS = ["", "low", "medium", "high"] as const;
 
 export function TeamBuilderMemberCard({
   member,
   canRemove,
   modelOptions,
+  availableSkills = [],
   skillDraft,
   onSkillDraftChange,
   onAddSkill,
@@ -23,6 +26,7 @@ export function TeamBuilderMemberCard({
   member: CreateTeamRoomMemberInput;
   canRemove: boolean;
   modelOptions: readonly TeamModelOption[];
+  availableSkills?: readonly TeamSkillOption[];
   skillDraft: string;
   onSkillDraftChange: (value: string) => void;
   onAddSkill: () => void;
@@ -171,6 +175,30 @@ export function TeamBuilderMemberCard({
             </button>
           </span>
         ))}
+        {availableSkills.length > 0 ? (
+          <select
+            data-testid={`team-builder-skill-select-${member.roleName}`}
+            value=""
+            onChange={(e) => {
+              const picked = e.target.value;
+              if (!picked) return;
+              onChange((m) => ({
+                ...m,
+                skills: [...new Set([...(m.skills ?? []), picked])],
+              }));
+            }}
+            className="h-7 max-w-[170px] rounded border border-border bg-background px-2 text-ui-xs text-foreground"
+          >
+            <option value="">{t("teamChat.room.selectSkillPlaceholder")}</option>
+            {availableSkills
+              .filter((s) => !(member.skills ?? []).includes(s.name))
+              .map((skill) => (
+                <option key={skill.id} value={skill.name}>
+                  {skill.name}
+                </option>
+              ))}
+          </select>
+        ) : null}
         <input
           value={skillDraft}
           onChange={(e) => onSkillDraftChange(e.target.value)}

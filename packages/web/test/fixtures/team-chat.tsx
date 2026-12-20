@@ -15,6 +15,11 @@ import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TeamChatWorkspace } from "@/features/team-chat/TeamChatWorkspace.js";
+import {
+  ProjectTeamGroupQuickButton,
+  ProjectTeamRoomsList,
+  TeamChatSidebarProvider,
+} from "@/features/team-chat/TeamChatSidebarContext.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 
@@ -240,7 +245,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         senderName: "你",
         text: input.text,
         mentions: [],
-        attachments: [],
+        attachments: input.attachments ?? [],
       });
 
       if (
@@ -369,6 +374,28 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         };
       } else if (mutation.kind === "updateGoal") {
         snap.goal = mutation.goal;
+      } else if (mutation.kind === "addMember") {
+        const m = mutation.member;
+        snap.members = [
+          ...snap.members,
+          {
+            memberId: m.memberId ?? nextId("tmem"),
+            roleName: m.roleName,
+            displayName: m.displayName,
+            avatar: m.avatar ?? m.displayName.slice(0, 1),
+            color: m.color ?? "indigo",
+            readOnly: Boolean(m.readOnly),
+            isAdmin: Boolean(m.isAdmin),
+            modelSelection: m.modelSelection,
+            fallbackSelection: m.fallbackSelection,
+            skills: m.skills ?? [],
+            status: "idle",
+            lastReadSeq: snap.latestSeq,
+            updatedAt: Date.now(),
+          },
+        ];
+      } else if (mutation.kind === "removeMember") {
+        snap.members = snap.members.filter((m) => m.memberId !== mutation.memberId);
       } else if (mutation.kind === "updateMemberModel") {
         snap.members = snap.members.map((m) =>
           m.memberId === mutation.memberId
@@ -492,6 +519,67 @@ const services = {
     getView: async () => modelView,
     onDidChange: () => ({ dispose() {} }),
   },
+  subagentsService: {
+    list: async () => ({
+      agents: [],
+      userAgents: [
+        {
+          id: "sec_auditor",
+          name: "sec_auditor",
+          description: "安全审计专家",
+          systemPrompt: "Audit auth flows and permissions.",
+          color: "orange",
+          disallowedTools: ["Edit", "Write"],
+          skills: ["code-review"],
+        },
+      ],
+      pluginAgents: [],
+      capability: { canCreate: true },
+    }),
+  },
+  skillsService: {
+    list: async () => ({
+      skills: [
+        {
+          id: "code-review",
+          name: "code-review",
+          description: "Code Review",
+          body: "",
+          path: "",
+          scope: "workspace",
+          enabled: true,
+        },
+        {
+          id: "tdd-workflow",
+          name: "tdd-workflow",
+          description: "TDD Workflow",
+          body: "",
+          path: "",
+          scope: "user",
+          enabled: true,
+        },
+      ],
+      capability: {},
+      diagnostics: [],
+    }),
+  },
+  gitService: {
+    getRepositorySummary: async (req: { workspacePath: string }) => ({
+      workspacePath: req.workspacePath,
+      repoRoot: req.workspacePath,
+      workspaceInRepoPath: "",
+      autoRefreshWatchPaths: [],
+      branchName: "feat/login-worktree",
+      trackingBranchName: null,
+      headRefType: "branch",
+      ahead: 2,
+      behind: 0,
+      isDirty: true,
+      isGitAvailable: true,
+      isRepository: true,
+    }),
+    getChanges: async () => [{ path: "auth.ts" }, { path: "login.tsx" }, { path: "auth.test.ts" }],
+  },
 } as unknown as IServiceAccessor;
 
 createRoot(document.getElementById("root")!).render(
@@ -500,9 +588,23 @@ createRoot(document.getElementById("root")!).render(
       <ServiceProvider services={services}>
         <TabStoreProvider>
           <TooltipProvider>
-            <div style={{ height: "100vh", width: "100vw", overflow: "hidden" }}>
-              <TeamChatWorkspace projects={fixtureProjects} />
-            </div>
+            <TeamChatSidebarProvider activeRoomId={null}>
+              <div style={{ display: "flex", height: "100vh", width: "100vw", overflow: "hidden" }}>
+                <div
+                  data-testid="fixture-sidebar-project-strip"
+                  className="hidden w-52 shrink-0 flex-col border-r border-border bg-surface-subtle/40 p-2 md:flex"
+                >
+                  <div className="flex items-center justify-between px-1 py-1 text-ui-xs font-semibold">
+                    <span>ProtoScope</span>
+                    <ProjectTeamGroupQuickButton workspaceKey="local:E:/ProtoScope" />
+                  </div>
+                  <ProjectTeamRoomsList workspaceKey="local:E:/ProtoScope" />
+                </div>
+                <div style={{ minWidth: 0, flex: 1, height: "100%", overflow: "hidden" }}>
+                  <TeamChatWorkspace projects={fixtureProjects} />
+                </div>
+              </div>
+            </TeamChatSidebarProvider>
           </TooltipProvider>
         </TabStoreProvider>
       </ServiceProvider>

@@ -478,12 +478,6 @@ import { ensureAppCaCert } from "#src/domains/runtime-environment/runtime-tools/
 import { createServiceLogger, type ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { createOfficialMcpAuthHeadersResolver } from "#src/domains/extensions/mcp/officialMcpCredentials.js";
 import {
-  createOfficialMcpTrustedOriginRegistry,
-  findLocalProjectForWorkspace,
-  buildProjectContextSnapshot,
-  OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
-} from "@lcode/shared";
-import {
   BROKER_GENERATION_ENV,
   BROKER_SOCKET_ENV,
   BROKER_UNAVAILABLE_ENV,
@@ -547,6 +541,11 @@ import {
   LCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
   LCODE_VERSION,
   buildRuntimeLCodeApiUrl,
+  createOfficialMcpTrustedOriginRegistry,
+  findLocalProjectForWorkspace,
+  buildProjectContextSnapshot,
+  OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
+  type TeamRoom,
 } from "@lcode/shared";
 
 // 这些 conversation-share 实现依赖 Node 文件系统；仅通过 @lcode/services/node 暴露，
@@ -1376,6 +1375,7 @@ export function createLocalServices(options: {
     automation: LCodeAutomation;
     run: LCodeAutomationRun;
   }) => Promise<void>;
+  resolveTeamChatAgentService?: (room: TeamRoom) => ILCodeAgentService | null;
   // 注入点：默认 resolver 已能覆盖 dev/桌面/SSH 远端三类形态；
   // 测试或特殊宿主想强制走自定义 binary/参数时从这里注入。
   lcodeAgentCommandResolver?: LCodeAgentCommandResolver;
@@ -2596,14 +2596,14 @@ export function createLocalServices(options: {
         artifactSource: createLocalConversationShareArtifactSource(),
       });
   // services 集合建好后在 return 前统一登记进 sharedSqliteRepos 侧表
-  const teamChatOwner = createTeamChatService({ resolveAgentService: () => lcodeAgentService });
-  const sqliteReposToClose: Array<{ close(): void }> = [teamChatOwner, taskIndexRepo];
+  const teamChat = createHostTeamChat(lcodeAgentService, options?.resolveTeamChatAgentService);
+  const sqliteReposToClose: Array<{ close(): void }> = [teamChat, taskIndexRepo];
   const services = new ServiceCollection()
     .register(
       ISidebarOrganizationService,
       createSidebarOrganizationService(join(resolveAppConfigDir(), "sidebar-organization.json")),
     )
-    .register(ITeamChatService, teamChatOwner.service)
+    .register(ITeamChatService, teamChat.service)
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)
@@ -2944,5 +2944,4 @@ import {
 } from "#src/domains/providers/model-provider/providerAccountsSource.js";
 import { ISidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/contract.js";
 import { createSidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/node.js";
-import { createTeamChatService, ITeamChatService } from "#src/domains/session/team-chat/node.js";
-export { createTeamChatService } from "#src/domains/session/team-chat/node.js";
+import { createHostTeamChat, ITeamChatService } from "#src/domains/session/team-chat/node.js";

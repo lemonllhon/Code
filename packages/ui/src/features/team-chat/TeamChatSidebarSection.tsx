@@ -52,16 +52,18 @@ export function TeamChatSidebarRoomsStrip({
 }) {
   const { intl } = useLCodeIntl();
   const { rooms } = useTeamChatSummaryList();
-  if (rooms.length === 0) return null;
+  // 项目绑定群已直接内嵌在下方各自项目行内；顶部精简区仅展示未绑项目的自由群，避免重复占地。
+  const freeRooms = rooms.filter((item) => !item.room.project);
+  if (freeRooms.length === 0) return null;
 
   return (
     <div data-testid="team-chat-sidebar-rooms" className="border-b border-border/60 px-2 pb-2 pt-1">
       <div className="mb-1 flex items-center justify-between px-2 text-ui-xs font-medium text-foreground-subtlest">
-        <span>{intl.formatMessage({ id: "teamChat.nav.sidebarSection" })}</span>
-        <span>{rooms.length}</span>
+        <span>{intl.formatMessage({ id: "teamChat.sidebar.freeGroupsSection" })}</span>
+        <span>{freeRooms.length}</span>
       </div>
       <div className="flex flex-col gap-0.5">
-        {rooms.slice(0, 5).map((item) => {
+        {freeRooms.slice(0, 5).map((item) => {
           const { room, members, pendingApprovalCount, rateLimitedMemberCount } = item;
           const isPaused = room.status === "paused_rate_limit" || rateLimitedMemberCount > 0;
           const hasApproval = pendingApprovalCount > 0;

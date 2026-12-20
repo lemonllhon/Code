@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseCommandEnvelope, type CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
+import type { LCodeSessionStateSnapshot } from "@lcode/shared";
+import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
+import { createTeamChatService } from "./node.js";
+
+function waitTick(ms = 40): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only disallowlist, and attachments end-to-end", async () => {
+  const receivedEnvelopes: CommandEnvelope[] = [];
+  const sessions = new Map<string, LCodeSessionStateSnapshot>();
+  let nextSessionIdx = 0;
+
+  const fakeAgentService = {
+    async sendConversationCommandV4(params: { envelope: unknown }) {
+      const parsed = parseCommandEnvelope(params.envelope);
+      assert.equal(
+        parsed.ok,
+        true,
+        "Every TeamChat bridge command must pass strict V4 schema validation",
+      );
+      const env = parsed.envelope;
+      receivedEnvelopes.push(env);
+
+      if (env.type === "createSession") {
+        const sessionId = `v4_sess_${++nextSessionIdx}`;
+        sessions.set(sessionId, {
+          sessionId,
+          runtime: { activeTurnId: null, pendingRequestIds: [] },
+          messages: [],
+        } as unknown as LCodeSessionStateSnapshot);
+        return {
+          status: "accepted" as const,
+          commandId: env.commandId,
+          result: { type: "createSession" as const, sessionId },
+        };
+      }
+
+      if (env.type === "sendText" && env.sessionId) {
+        const snap = sessions.get(env.sessionId)!;
+        const payload = env.payload as { text: string; toolDisallowlist?: string[] };
+        const isChief = payload.text.includes('You are "Chief"');
+        const replyText =
+          isChief && snap.messages.length === 0
+            ? '收到需求，先请 @审查专家 看一下附件和登录鉴权方案。\n```lcode-team-actions\n{"delegate":[{"to":"reviewer","goal":"检查登录模块与附件设计图"}]}\n```'
+            : isChief
+              ? "全部成员已反馈，结论清晰可以推进。"
+              : "只读审查通过：未发现越权写操作，接口与附件一致。";
+        snap.messages.push({
+          info: { id: `m_${snap.messages.length + 1}`, role: "assistant" },
+          parts: [
+            { type: "text", text: replyText },
+            { type: "tool", tool: "Read", state: { status: "completed", title: "Read auth.ts" } },
+          ],
+        } as unknown as LCodeSessionStateSnapshot["messages"][number]);
+        return { status: "accepted" as const, commandId: env.commandId };
+      }
+
+      return { status: "accepted" as const, commandId: env.commandId };
+    },
+
+    async readSession(params: { sessionId: string }) {
+      const snap = sessions.get(params.sessionId);
+      assert.ok(snap, `Session ${params.sessionId} should exist`);
+      return { ...snap, messages: [...snap.messages] };
+    },
+  } as unknown as ILCodeAgentService;
+
+  const { service, close } = createTeamChatService({
+    dbPath: ":memory:",
+    resolveAgentService: (room) =>
+      room.project?.workspaceIdentity?.startsWith("ssh:") ? null : fakeAgentService,
+  });
+
+  try {
+    // 1. 本地 Worktree 项目真实走通 createSession -> sendText(attachments) -> Admin 委派只读 reviewer(toolDisallowlist) -> Admin 汇总
+    const created = await service.createRoom({
+      name: "V4 协议实跑验证群",
+      project: {
+        workspaceKey: "local:E:/zcode-full",
+        workspacePath: "E:/zcode-full",
+        projectLabel: "zcode-full",
+        isolation: "worktree",
+      },
+      members: [
+        {
+          roleName: "chief",
+          displayName: "Chief",
+          isAdmin: true,
+          modelSelection: { providerId: "openai", modelId: "gpt-5.3" },
+        },
+        {
+          roleName: "reviewer",
+          displayName: "审查专家",
+          readOnly: true,
+          modelSelection: { providerId: "anthropic", modelId: "claude-4.5-sonnet" },
+        },
+      ],
+    });
+
+    await service.sendMessage({
+      roomId: created.room.roomId,
+      text: "请结合设计图检查登录接口",
+      attachments: [
+        {
+          id: "att_1",
+          name: "login-spec.png",
+          path: "E:/staged/login-spec.png",
+          mimeType: "image/png",
+          isImage: true,
+          bytes: 2048,
+        },
+      ],
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      const snap = await service.getRoomSnapshot({ roomId: created.room.roomId });
+      if (
+        snap?.room.status === "idle" &&
+        snap.messages.some((m) => m.text.includes("全部成员已反馈"))
+      ) {
+        break;
+      }
+      await waitTick(40);
+    }
+
+    const finalSnap = await service.getRoomSnapshot({ roomId: created.room.roomId });
+    assert.ok(finalSnap);
+    assert.equal(finalSnap.room.status, "idle");
+    assert.ok(finalSnap.messages.some((m) => m.text.includes("只读审查通过")));
+    assert.ok(finalSnap.messages.some((m) => m.text.includes("全部成员已反馈")));
+
+    const createCmds = receivedEnvelopes.filter((e) => e.type === "createSession");
+    assert.equal(createCmds.length, 2);
+    assert.equal(
+      (createCmds[0]!.payload as { execution?: { mode?: string } }).execution?.mode,
+      "worktree",
+    );
+
+    const sendCmds = receivedEnvelopes.filter((e) => e.type === "sendText");
+    assert.ok(sendCmds.length >= 3);
+    const firstSendPayload = sendCmds[0]!.payload as {
+      attachments?: Array<{ ref: string; fileName: string; mime: string }>;
+    };
+    assert.equal(firstSendPayload.attachments?.[0]?.ref, "E:/staged/login-spec.png");
+    assert.equal(firstSendPayload.attachments?.[0]?.fileName, "login-spec.png");
+
+    const reviewerSend = sendCmds.find((c) =>
+      (c.payload as { text: string }).text.includes('You are "审查专家"'),
+    );
+    assert.ok(reviewerSend);
+    assert.deepEqual((reviewerSend.payload as { toolDisallowlist?: string[] }).toolDisallowlist, [
+      "Edit",
+      "Write",
+      "NotebookEdit",
+    ]);
+
+    // 2. 断连远端 SSH 工作区严格 fail-closed，不得静默落到本机 Host
+    const remoteRoom = await service.createRoom({
+      name: "断连远端测试群",
+      project: {
+        workspaceKey: "ssh:devbox:/srv/app",
+        workspacePath: "/srv/app",
+        workspaceIdentity: "ssh:devbox:/srv/app",
+        projectLabel: "remote-app",
+        isolation: "shared",
+      },
+      members: [{ roleName: "chief", displayName: "Chief", isAdmin: true }],
+    });
+    await service.sendMessage({ roomId: remoteRoom.room.roomId, text: "检查远端日志" });
+    await waitTick(80);
+    const remoteSnap = await service.getRoomSnapshot({ roomId: remoteRoom.room.roomId });
+    assert.equal(remoteSnap?.members[0]?.lastErrorCode, "remote_host_disconnected");
+    assert.ok(remoteSnap?.messages.some((m) => m.text.includes("远端 SSH/WSL 工作区尚未连接")));
+  } finally {
+    close();
+  }
+});

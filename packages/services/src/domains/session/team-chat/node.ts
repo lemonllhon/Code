@@ -8,11 +8,22 @@ import { createAgentSessionBridge } from "./adapters/agentSessionBridge.js";
 import { createTeamChatAppService } from "./app/service.js";
 import type { TeamMemberExecutionPort } from "./app/ports.js";
 
+export type TeamChatAgentResolver = (room: TeamRoom) => ILCodeAgentService | null;
+
 export interface CreateTeamChatServiceOptions {
   dbPath?: string;
-  resolveAgentService?: (room: TeamRoom) => ILCodeAgentService | null;
+  resolveAgentService?: TeamChatAgentResolver;
   memberRunner?: TeamMemberExecutionPort;
   now?: () => number;
+}
+
+export function createHostTeamChat(
+  fallback: ILCodeAgentService,
+  resolve?: TeamChatAgentResolver,
+): { service: ITeamChatService; close(): void } {
+  return createTeamChatService({
+    resolveAgentService: (room) => (resolve ? resolve(room) : fallback),
+  });
 }
 
 export function createTeamChatService(options: CreateTeamChatServiceOptions = {}): {

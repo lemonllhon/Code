@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FileText,
   RefreshCw,
   ShieldAlert,
   Wrench,
@@ -133,6 +134,28 @@ export function TeamRoomTimeline({
           return (
             <div key={msg.messageId} className="flex justify-end">
               <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary/15 px-3.5 py-2.5 text-ui-base text-foreground whitespace-pre-wrap break-words">
+                {msg.attachments.length > 0 ? (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {msg.attachments.map((att) =>
+                      att.isImage && att.previewDataUrl ? (
+                        <img
+                          key={att.id}
+                          src={att.previewDataUrl}
+                          alt={att.name}
+                          className="h-16 w-16 rounded-md border border-border object-cover"
+                        />
+                      ) : (
+                        <span
+                          key={att.id}
+                          className="inline-flex items-center gap-1 rounded bg-background/80 px-2 py-0.5 text-ui-xs text-foreground"
+                        >
+                          <FileText className="size-3" />
+                          {att.name}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : null}
                 {renderMessageTextWithMentions(msg.text)}
               </div>
             </div>

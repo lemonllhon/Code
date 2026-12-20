@@ -16,6 +16,8 @@ export interface TeamRoleTemplate {
   readonly color: string;
   readonly readOnly: boolean;
   readonly isAdmin?: boolean;
+  readonly systemPrompt?: string;
+  readonly defaultModelSelection?: ModelSelection;
   readonly skills?: readonly string[];
 }
 
@@ -176,6 +178,7 @@ export function memberInputFromTemplate(
   tpl: TeamRoleTemplate,
   defaultModel?: ModelSelection,
 ): CreateTeamRoomMemberInput {
+  const model = tpl.defaultModelSelection ?? defaultModel;
   return {
     roleName: tpl.roleName,
     displayName: tpl.displayName,
@@ -183,7 +186,8 @@ export function memberInputFromTemplate(
     color: tpl.color,
     readOnly: tpl.readOnly,
     isAdmin: Boolean(tpl.isAdmin),
-    ...(defaultModel ? { modelSelection: defaultModel } : {}),
+    ...(tpl.systemPrompt ? { systemPrompt: tpl.systemPrompt } : {}),
+    ...(model ? { modelSelection: model } : {}),
     ...(tpl.skills?.length ? { skills: [...tpl.skills] } : {}),
   };
 }

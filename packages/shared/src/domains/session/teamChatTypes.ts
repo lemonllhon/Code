@@ -102,6 +102,8 @@ export const teamMessageAttachmentSchema = z.object({
   path: z.string().optional(),
   mimeType: z.string().optional(),
   isImage: z.boolean().optional(),
+  bytes: z.number().int().nonnegative().optional(),
+  previewDataUrl: z.string().max(524288).optional(),
 });
 export type TeamMessageAttachment = z.infer<typeof teamMessageAttachmentSchema>;
 

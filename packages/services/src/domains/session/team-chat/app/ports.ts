@@ -6,6 +6,7 @@ import type {
   TeamMember,
   TeamMemoryEntry,
   TeamMessage,
+  TeamMessageAttachment,
   TeamMessageToolSummary,
   TeamRoom,
   TeamRoomListFilter,
@@ -45,6 +46,7 @@ export interface MemberTurnRunRequest {
   member: TeamMember;
   modelSelection?: ModelSelection;
   prompt: string;
+  attachments?: readonly TeamMessageAttachment[];
   signal: AbortSignal;
   onYieldFloor?: () => void;
   onApprovalRequired?: (approval: {

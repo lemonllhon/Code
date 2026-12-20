@@ -35,6 +35,7 @@ import {
   TeamChatSidebarNavButton,
   TeamChatSidebarRoomsStrip,
 } from "@/features/team-chat/TeamChatSidebarSection.js";
+import { TeamChatSidebarProvider } from "@/features/team-chat/TeamChatSidebarContext.js";
 import type { DesktopWorkspaceReconnect } from "@/features/remote-connection/hooks/windowWorkspaceReconnect.js";
 interface SidebarFileTreeTarget {
   workspacePath: string;
@@ -293,29 +294,34 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             activeRoomId={teamChatActive ? activeTeamRoomId : null}
             onOpenRoom={(roomId) => onOpenTeamChat?.(roomId)}
           />
-          <SidebarOrganizationProvider isDesktop={isDesktop || isMacDesktop || isWindowsDesktop}>
-            <UnifiedSidebarTree
-              workspacePath={workspacePath}
-              workspaceIdentity={workspaceIdentity}
-              activeTaskId={activeTaskId}
-              onSelectTask={onSelectTask}
-              onStartDraftInWorkspace={onStartDraftInWorkspace}
-              onCreateTask={onCreateTask}
-              onCreateConversationTask={onCreateConversationTask}
-              onOpenFolderFromWorkspaceMenu={onOpenFolderFromWorkspaceMenu}
-              onOpenRemoteWorkspace={onOpenRemoteWorkspace}
-              onRemoveLocalProject={onRemoveLocalProject}
-              onRemoveRemoteProject={onRemoveRemoteProject}
-              onReconnectRemoteWorkspace={onReconnectRemoteWorkspace}
-              onCancelRemoteProject={onCancelRemoteProject}
-              reconnectingRemoteWorkspaceKeys={reconnectingRemoteWorkspaceKeys}
-              remoteWorkspaceErrorByWorkspaceKey={remoteWorkspaceErrorByWorkspaceKey}
-              reconnectingRemoteWorkspaceLogsByWorkspaceKey={
-                reconnectingRemoteWorkspaceLogsByWorkspaceKey
-              }
-              onOpenFileTree={handleOpenFileTree}
-            />
-          </SidebarOrganizationProvider>
+          <TeamChatSidebarProvider
+            activeRoomId={teamChatActive ? activeTeamRoomId : null}
+            onOpenTeamChat={onOpenTeamChat}
+          >
+            <SidebarOrganizationProvider isDesktop={isDesktop || isMacDesktop || isWindowsDesktop}>
+              <UnifiedSidebarTree
+                workspacePath={workspacePath}
+                workspaceIdentity={workspaceIdentity}
+                activeTaskId={activeTaskId}
+                onSelectTask={onSelectTask}
+                onStartDraftInWorkspace={onStartDraftInWorkspace}
+                onCreateTask={onCreateTask}
+                onCreateConversationTask={onCreateConversationTask}
+                onOpenFolderFromWorkspaceMenu={onOpenFolderFromWorkspaceMenu}
+                onOpenRemoteWorkspace={onOpenRemoteWorkspace}
+                onRemoveLocalProject={onRemoveLocalProject}
+                onRemoveRemoteProject={onRemoveRemoteProject}
+                onReconnectRemoteWorkspace={onReconnectRemoteWorkspace}
+                onCancelRemoteProject={onCancelRemoteProject}
+                reconnectingRemoteWorkspaceKeys={reconnectingRemoteWorkspaceKeys}
+                remoteWorkspaceErrorByWorkspaceKey={remoteWorkspaceErrorByWorkspaceKey}
+                reconnectingRemoteWorkspaceLogsByWorkspaceKey={
+                  reconnectingRemoteWorkspaceLogsByWorkspaceKey
+                }
+                onOpenFileTree={handleOpenFileTree}
+              />
+            </SidebarOrganizationProvider>
+          </TeamChatSidebarProvider>
           <WorkspaceSidebarFooter
             className="pr-3"
             theme={theme}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookMarked, FolderGit2, ListTodo, Square, Users, X } from "lucide-react";
+import { BookMarked, FolderGit2, ListTodo, Plus, Square, Users } from "lucide-react";
 import type {
   ParseQuickTeamProjectCandidate,
   TeamMemoryEntry,
@@ -13,15 +13,17 @@ import type {
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
-import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamAddMemberInline } from "./TeamAddMemberInline.js";
 import { TeamMemoryPanel } from "./TeamMemoryPanel.js";
+import { TeamRoomGitCard } from "./TeamRoomGitCard.js";
+import { TeamRoomMemberCard } from "./TeamRoomMemberCard.js";
 import { TeamTaskBoardPanel } from "./TeamTaskBoardPanel.js";
 import {
   buildProjectBindingFromCandidate,
-  decodeModelSelectionKey,
-  encodeModelSelectionKey,
   type TeamModelOption,
+  type TeamRoleTemplate,
 } from "./teamChatModels.js";
+import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
 
 export interface TeamRoomRightPanelProps {
   room: TeamRoom;
@@ -30,19 +32,11 @@ export interface TeamRoomRightPanelProps {
   memories: readonly TeamMemoryEntry[];
   projects: readonly ParseQuickTeamProjectCandidate[];
   modelOptions: readonly TeamModelOption[];
+  extraRoles?: readonly TeamRoleTemplate[];
+  availableSkills?: readonly TeamSkillOption[];
   onMutate: (mutation: TeamRoomMutation) => Promise<void>;
   onControl: (control: TeamRoomControlInput) => Promise<void>;
 }
-
-const MEMBER_STATUS_I18N: Record<TeamMember["status"], string> = {
-  idle: "teamChat.room.memberStatusIdle",
-  working: "teamChat.room.memberStatusWorking",
-  done: "teamChat.room.memberStatusDone",
-  rate_limited: "teamChat.room.memberStatusRateLimited",
-  awaiting_approval: "teamChat.room.memberStatusAwaitingApproval",
-  paused: "teamChat.room.memberStatusPaused",
-  failed: "teamChat.room.memberStatusFailed",
-};
 
 export function TeamRoomRightPanel({
   room,
@@ -51,6 +45,8 @@ export function TeamRoomRightPanel({
   memories,
   projects,
   modelOptions,
+  extraRoles = [],
+  availableSkills = [],
   onMutate,
   onControl,
 }: TeamRoomRightPanelProps) {
@@ -62,7 +58,7 @@ export function TeamRoomRightPanel({
   const [bindIsolation, setBindIsolation] = useState<TeamWorkspaceIsolation>(
     room.project?.isolation ?? "shared",
   );
-  const [skillDraft, setSkillDraft] = useState<Record<string, string>>({});
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
 
   const handleBindProject = async () => {
     const candidate = projects.find((p) => p.workspaceKey === bindKey);
@@ -76,7 +72,7 @@ export function TeamRoomRightPanel({
       data-testid="team-room-right-panel"
       className="flex h-full min-h-0 flex-col bg-surface-subtle/40"
     >
-      <div className="flex items-center border-b border-border px-2 py-1.5 gap-1">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
         {(
           [
             { id: "members", icon: Users, label: t("teamChat.room.tabMembers") },
@@ -134,7 +130,7 @@ export function TeamRoomRightPanel({
               </div>
               <div className="mt-1 truncate text-ui-xs text-foreground-muted">
                 {room.project
-                  ? `${room.project.projectLabel} (${room.project.isolation})`
+                  ? `${room.project.projectLabel ?? room.project.workspacePath} (${room.project.isolation})`
                   : t("teamChat.nav.freeGroupTag")}
               </div>
               {bindOpen ? (
@@ -174,126 +170,59 @@ export function TeamRoomRightPanel({
               ) : null}
             </div>
 
-            <div className="flex items-center justify-between">
+            <TeamRoomGitCard project={room.project} />
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-ui-xs font-semibold text-foreground-muted">
                 {t("teamChat.room.tabMembers")} ({members.length})
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                data-testid="team-stop-all-btn"
-                onClick={() => void onControl({ action: "stopAll", roomId: room.roomId })}
-                className="h-6 gap-1 px-2 text-ui-xs"
-              >
-                <Square className="size-3" />
-                {t("teamChat.room.stopAll")}
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="team-add-member-toggle"
+                  onClick={() => setAddMemberOpen((v) => !v)}
+                  className="h-6 gap-1 px-2 text-ui-xs"
+                >
+                  <Plus className="size-3" />
+                  {t("teamChat.room.addMemberBtn")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="team-stop-all-btn"
+                  onClick={() => void onControl({ action: "stopAll", roomId: room.roomId })}
+                  className="h-6 gap-1 px-2 text-ui-xs"
+                >
+                  <Square className="size-3" />
+                  {t("teamChat.room.stopAll")}
+                </Button>
+              </div>
             </div>
 
+            {addMemberOpen ? (
+              <TeamAddMemberInline
+                existingMembers={members}
+                extraRoles={extraRoles}
+                modelOptions={modelOptions}
+                onAdd={async (member) => {
+                  await onMutate({ kind: "addMember", roomId: room.roomId, member });
+                }}
+                onClose={() => setAddMemberOpen(false)}
+              />
+            ) : null}
+
             {members.map((member) => (
-              <div
+              <TeamRoomMemberCard
                 key={member.memberId}
-                data-testid={`team-member-card-${member.roleName}`}
-                className="flex flex-col gap-2 rounded-lg border border-border bg-background p-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <TeamMemberAvatar avatar={member.avatar} color={member.color} size="sm" />
-                    <div className="min-w-0">
-                      <div className="truncate text-ui-sm font-medium text-foreground">
-                        {member.displayName}
-                      </div>
-                      <div className="text-ui-xs text-foreground-muted">
-                        {t(MEMBER_STATUS_I18N[member.status])}
-                      </div>
-                    </div>
-                  </div>
-                  {member.status === "working" ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        void onControl({
-                          action: "stopMember",
-                          roomId: room.roomId,
-                          memberId: member.memberId,
-                        })
-                      }
-                      className="h-6 px-2 text-ui-xs text-destructive"
-                    >
-                      {t("teamChat.room.stopMember")}
-                    </Button>
-                  ) : null}
-                </div>
-
-                <select
-                  data-testid={`team-member-model-select-${member.roleName}`}
-                  aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
-                  value={encodeModelSelectionKey(member.modelSelection)}
-                  onChange={(e) =>
-                    void onMutate({
-                      kind: "updateMemberModel",
-                      roomId: room.roomId,
-                      memberId: member.memberId,
-                      modelSelection: decodeModelSelectionKey(e.target.value) ?? null,
-                    })
-                  }
-                  className="h-7 w-full rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
-                >
-                  <option value="">{t("teamChat.builder.modelDefault")}</option>
-                  {modelOptions.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="flex flex-wrap items-center gap-1">
-                  {member.skills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.25 text-ui-xs text-foreground"
-                    >
-                      {skill}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void onMutate({
-                            kind: "updateMemberSkills",
-                            roomId: room.roomId,
-                            memberId: member.memberId,
-                            skills: member.skills.filter((s) => s !== skill),
-                          })
-                        }
-                      >
-                        <X className="size-2.5" />
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    value={skillDraft[member.memberId] ?? ""}
-                    onChange={(e) =>
-                      setSkillDraft((prev) => ({ ...prev, [member.memberId]: e.target.value }))
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        const val = (skillDraft[member.memberId] ?? "").trim();
-                        if (!val) return;
-                        setSkillDraft((prev) => ({ ...prev, [member.memberId]: "" }));
-                        void onMutate({
-                          kind: "updateMemberSkills",
-                          roomId: room.roomId,
-                          memberId: member.memberId,
-                          skills: [...new Set([...member.skills, val])],
-                        });
-                      }
-                    }}
-                    placeholder="+ Skill"
-                    className="h-6 w-24 rounded border border-border bg-background px-1.5 text-ui-xs text-foreground"
-                  />
-                </div>
-              </div>
+                roomId={room.roomId}
+                member={member}
+                canRemove={members.length > 1 && !member.isAdmin}
+                modelOptions={modelOptions}
+                availableSkills={availableSkills}
+                onMutate={onMutate}
+                onControl={onControl}
+              />
             ))}
           </div>
         ) : null}

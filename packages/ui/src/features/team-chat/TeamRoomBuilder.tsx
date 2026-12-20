@@ -21,9 +21,12 @@ import {
   type TeamRoleTemplate,
 } from "./teamChatModels.js";
 
+import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
+
 export interface TeamRoomBuilderProps {
   projects: readonly ParseQuickTeamProjectCandidate[];
   extraRoles?: readonly TeamRoleTemplate[];
+  availableSkills?: readonly TeamSkillOption[];
   modelOptions: readonly TeamModelOption[];
   defaultModelSelection?: ModelSelection;
   initialProjectKey?: string;
@@ -34,6 +37,7 @@ export interface TeamRoomBuilderProps {
 export function TeamRoomBuilder({
   projects,
   extraRoles = [],
+  availableSkills = [],
   modelOptions,
   defaultModelSelection,
   initialProjectKey,
@@ -304,6 +308,7 @@ export function TeamRoomBuilder({
               member={member}
               canRemove={members.length > 1}
               modelOptions={modelOptions}
+              availableSkills={availableSkills}
               skillDraft={skillDraftByIdx[idx] ?? ""}
               onSkillDraftChange={(val) => setSkillDraftByIdx((prev) => ({ ...prev, [idx]: val }))}
               onAddSkill={() => handleAddSkill(idx)}
