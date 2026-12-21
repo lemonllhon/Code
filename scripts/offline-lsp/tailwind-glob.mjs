@@ -1,56 +1,50 @@
 import { isAbsolute, relative, resolve as resolvePath } from "node:path";
 
-function expandBraces(pattern, limit = 64) {
-  const results = [pattern];
-  for (let pass = 0; pass < 4; pass++) {
-    let expandedAny = false;
-    const next = [];
-    for (const item of results) {
-      let open = -1;
-      let close = -1;
-      let depth = 0;
-      for (let i = 0; i < item.length; i++) {
-        if (item[i] === "{") {
-          if (depth === 0) open = i;
-          depth++;
-        } else if (item[i] === "}") {
-          depth--;
-          if (depth === 0 && open >= 0) {
-            close = i;
-            break;
-          }
-        }
+// 花括号与 @() 可互相嵌套，须在各自层级使用对应的结束符和分隔符。
+function expandGroup(pattern) {
+  const stack = [];
+  const parts = [];
+  let open, start, separator;
+  for (let i = 0; i < pattern.length; i++) {
+    const grouped = pattern.startsWith("@(", i);
+    if (pattern[i] === "{" || grouped) {
+      if (!stack.length) {
+        open = i;
+        start = i + (grouped ? 2 : 1);
+        separator = grouped ? "|" : ",";
       }
-      if (open < 0 || close < 0) {
-        next.push(item);
-        continue;
-      }
-      expandedAny = true;
-      const prefix = item.slice(0, open);
-      const suffix = item.slice(close + 1);
-      const body = item.slice(open + 1, close);
-      const parts = [];
-      let d = 0;
-      let start = 0;
-      for (let i = 0; i < body.length; i++) {
-        if (body[i] === "{") d++;
-        else if (body[i] === "}") d--;
-        else if (body[i] === "," && d === 0) {
-          parts.push(body.slice(start, i));
-          start = i + 1;
-        }
-      }
-      parts.push(body.slice(start));
-      for (const part of parts) {
-        if (next.length >= limit) break;
-        next.push(prefix + part + suffix);
+      stack.push(grouped ? ")" : "}");
+      if (grouped) i++;
+    } else if (stack.length === 1 && pattern[i] === separator) {
+      parts.push(pattern.slice(start, i));
+      start = i + 1;
+    } else if (stack.length && pattern[i] === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length) {
+        parts.push(pattern.slice(start, i));
+        return parts.map((part) => pattern.slice(0, open) + part + pattern.slice(i + 1));
       }
     }
-    results.length = 0;
-    results.push(...next);
-    if (!expandedAny || results.length >= limit) break;
+    if (parts.length >= 64) return null;
   }
-  return results;
+  return stack.length ? null : [pattern];
+}
+
+function expandBraces(pattern) {
+  let results = [pattern];
+  for (let pass = 0; pass < 8; pass++) {
+    const next = [];
+    let changed = false;
+    for (const item of results) {
+      const expanded = expandGroup(item);
+      if (!expanded || next.length + expanded.length > 64) return null;
+      changed ||= expanded.length !== 1 || expanded[0] !== item;
+      next.push(...expanded);
+    }
+    if (!changed) return next;
+    results = next;
+  }
+  return null;
 }
 
 function matchCharClass(pat, startIdx, ch) {
@@ -164,7 +158,10 @@ export function contentPatternMatchesFile(configDir, rawPattern, docPath, option
   if (negated && !options.allowNegated) return false;
   if (negated) pattern = pattern.slice(1).trim();
   if (!pattern) return false;
-  for (const expanded of expandBraces(pattern)) {
+  const patterns = expandBraces(pattern);
+  // 无法完整展开时保守处理，尤其不能把截断的排除组当成没有命中。
+  if (!patterns) return negated;
+  for (const expanded of patterns) {
     if (matchSingleExpandedPattern(configDir, expanded, docPath, Boolean(options.matchDirPrefix))) {
       return true;
     }

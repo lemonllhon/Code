@@ -51,36 +51,6 @@ export function findPyLambdaBodyEnd(tokens: readonly PyToken[], from: number, to
   return to;
 }
 
-export function extractPyCalleeChain(
-  tokens: readonly PyToken[],
-  openParenIdx: number,
-): { calleeTok?: PyToken; calleeIsAttr: boolean; calleeChain: string[]; calleeBaseTok?: PyToken } {
-  const prev = openParenIdx > 0 ? tokens[openParenIdx - 1] : undefined;
-  const calleeTok = prev?.kind === "id" ? prev : undefined;
-  const calleeIsAttr = Boolean(
-    openParenIdx >= 2 &&
-    tokens[openParenIdx - 2]?.kind === "op" &&
-    tokens[openParenIdx - 2]!.text === ".",
-  );
-  const calleeChain: string[] = [];
-  let calleeBaseTok = calleeTok;
-  if (calleeTok) {
-    calleeChain.unshift(calleeTok.text);
-    let k = openParenIdx - 1;
-    while (
-      k >= 2 &&
-      tokens[k - 1]?.kind === "op" &&
-      tokens[k - 1]!.text === "." &&
-      isPyIdentName(tokens[k - 2])
-    ) {
-      calleeBaseTok = tokens[k - 2]!;
-      calleeChain.unshift(calleeBaseTok.text);
-      k -= 2;
-    }
-  }
-  return { calleeTok, calleeIsAttr, calleeChain, calleeBaseTok };
-}
-
 /** 解码 Python 普通字符串字面量（排除 bytes `b"..."`），供 `**{"key": val}` 已知键核验使用。 */
 export function decodePyStringLiteral(raw: string): string | undefined {
   const match = /^([rRuUbB]{0,2})('''|"""|'|")([\s\S]*)\2$/u.exec(raw);

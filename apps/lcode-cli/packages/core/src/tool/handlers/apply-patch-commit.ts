@@ -82,6 +82,7 @@ export async function loadInitialSimulatedFile(
   filePath: string,
   states: Map<string, SimulatedFileEntry>,
   context: ToolExecutionContext,
+  semantic: boolean,
 ): Promise<LoadSimulatedResult> {
   const cached = states.get(filePath);
   if (cached) return { entry: cached, ok: true };
@@ -145,12 +146,17 @@ export async function loadInitialSimulatedFile(
     };
   }
 
+  // LSP 的 UTF-8 解码器移除一个 BOM，预览再把三种换行统一为 LF。
+  // 只对语义补丁做相同转换，原始读取仍负责版本校验、回退和写回格式。
+  const content = semantic
+    ? read.content.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n")
+    : read.content;
   const loaded: SimulatedFileEntry = {
-    currentLfContent: normalizeLineEndings(read.content),
+    currentLfContent: normalizeLineEndings(content),
     encoding: read.encoding,
     exists: true,
     lineEndings: read.lineEndings ?? (read.content.includes("\r\n") ? "CRLF" : "LF"),
-    originalContent: read.content,
+    originalContent: content,
     path: filePath,
     rawRead: read,
     touched: false,
@@ -198,7 +204,7 @@ export async function commitSimulatedApplyPatch(params: {
         content: null,
         filePath: path,
         kind: "delete",
-        originalFile: entry.originalContent,
+        originalFile: entry.rawRead?.content ?? entry.originalContent,
         structuredPatch: createStructuredPatch({
           filePath: path,
           newContent: "",
@@ -214,8 +220,14 @@ export async function commitSimulatedApplyPatch(params: {
       memoryRoot: context.memoryRoot,
       sessionId: context.sessionId,
     });
-    const finalContent =
-      entry.lineEndings === "CRLF" ? stampedLf.replace(/\r?\n/gu, "\r\n") : stampedLf;
+    const original = entry.rawRead?.content ?? entry.originalContent;
+    const crOnly = params.semantic && original?.includes("\r") && !original.includes("\n");
+    const body = crOnly
+      ? stampedLf.replaceAll("\n", "\r")
+      : entry.lineEndings === "CRLF"
+        ? stampedLf.replace(/\r?\n/gu, "\r\n")
+        : stampedLf;
+    const finalContent = params.semantic && original?.startsWith("\uFEFF") ? "\uFEFF" + body : body;
 
     try {
       if (
@@ -264,11 +276,11 @@ export async function commitSimulatedApplyPatch(params: {
       filePath: path,
       kind: entry.movedFrom ? "move" : entry.originalContent === null ? "add" : "update",
       ...(entry.movedFrom ? { movedFrom: entry.movedFrom } : {}),
-      originalFile: entry.originalContent,
+      originalFile: original,
       structuredPatch: createStructuredPatch({
         filePath: path,
         newContent: finalContent,
-        oldContent: entry.originalContent ?? "",
+        oldContent: original ?? "",
       }),
     });
   }

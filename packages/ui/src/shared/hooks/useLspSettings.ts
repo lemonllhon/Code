@@ -286,6 +286,8 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
     supportsAutoFetch,
     dependencyStatus,
     statuses,
+    // 动态状态的读取阶段需要透出给设置页：error 阶段状态表为空，不能把缺失项解读为已停或已授权。
+    livePhase,
     toggleMember(path: string) {
       const member = statuses.get(path);
       if (!pending && member?.root && member.trusted !== undefined)

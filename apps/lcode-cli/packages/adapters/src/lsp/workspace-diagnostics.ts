@@ -5,6 +5,11 @@ import type { LanguageConnection } from "./connection.js";
 import { Report } from "./diagnostics.js";
 import { LspError, isRecord, malformed, readSource } from "./documents.js";
 
+const MAX_WORKSPACE_DIAGNOSTICS = 100;
+const MAX_NATIVE_FILES = 200;
+const MAX_WORKSPACE_BYTES = 60_000;
+type Reason = NonNullable<LspResult["reasons"]>[number];
+
 export async function queryWorkspaceDiagnostics(
   connection: LanguageConnection,
   caps: Record<string, unknown>,
@@ -26,9 +31,14 @@ export async function queryWorkspaceDiagnostics(
     items: [],
   };
   let partial = false;
-  let truncated = value.items.length > 200;
+  let bytes = Buffer.byteLength(JSON.stringify(workspace));
+  let bytesExhausted = false;
+  let truncated = value.items.length > MAX_NATIVE_FILES;
+  let omitted = 0;
+  const reasons = new Set<Reason>();
+  if (truncated) reasons.add("location_limit");
   const budget = { remainingBytes: 8 * 1024 * 1024 };
-  for (const doc of value.items.slice(0, 200)) {
+  for (const doc of value.items.slice(0, MAX_NATIVE_FILES)) {
     signal.throwIfAborted();
     if (!isRecord(doc) || typeof doc.uri !== "string") return malformed();
     if (doc.kind !== "full" || !doc.uri.startsWith("file:")) {
@@ -54,26 +64,44 @@ export async function queryWorkspaceDiagnostics(
       partial = true;
       continue;
     }
+    // 单文档首页的 50 条上限会丢掉工作区第 51 条以后的诊断，分页之前按工作区剩余容量收集。
     const report = new Report();
     report.add(doc.items);
-    const result = report.finish(1);
-    partial ||= result.status === "partial";
-    workspace.files.push(file_path);
-    workspace.items.push(...(result.diagnostics ?? []).map((item) => ({ ...item, file_path })));
-    if (workspace.items.length > 100 || Buffer.byteLength(JSON.stringify(workspace)) > 60000) {
-      workspace.files.pop();
-      workspace.items = workspace.items.filter((item) => item.file_path !== file_path);
+    const page = report.collect(MAX_WORKSPACE_DIAGNOSTICS - workspace.items.length);
+    for (const reason of page.reasons ?? []) reasons.add(reason);
+    omitted += page.omitted;
+    truncated ||= page.truncated;
+    // 路径也占用输出预算。保留能放下的最长前缀，不能因最后一条过大丢掉整个文件。
+    bytes += Buffer.byteLength(JSON.stringify(file_path)) + Number(workspace.files.length > 0);
+    if (bytes > MAX_WORKSPACE_BYTES) {
       truncated = true;
-      break;
+      reasons.add("output_limit");
+      omitted += page.diagnostics.length;
+      continue;
+    }
+    workspace.files.push(file_path);
+    for (const diagnostic of page.diagnostics) {
+      const row = { ...diagnostic, file_path };
+      const size = Buffer.byteLength(JSON.stringify(row)) + Number(workspace.items.length > 0);
+      if (bytesExhausted || bytes + size > MAX_WORKSPACE_BYTES) {
+        bytesExhausted = true;
+        truncated = true;
+        reasons.add("output_limit");
+        omitted++;
+        continue;
+      }
+      bytes += size;
+      workspace.items.push(row);
     }
   }
-  partial ||= truncated || !workspace.files.length;
+  partial ||= truncated || omitted > 0 || reasons.size > 0 || !workspace.files.length;
+  if (partial) reasons.add("workspace_incomplete");
   return {
     operation: "workspaceDiagnostics",
     workspace,
     status: partial ? "partial" : workspace.items.length ? "ok" : "empty",
     truncated,
-    omitted: 0,
-    ...(partial ? { reasons: ["workspace_incomplete"] } : {}),
+    omitted,
+    ...(reasons.size ? { reasons: [...reasons] } : {}),
   };
 }

@@ -165,7 +165,8 @@ export class SlotFileChangeTracker {
         connectionRoot,
         this.watchedExtensions,
         this.watchIgnoredDirs,
-        this.tracksStructure(),
+        // TS/Vue 热同步也需要启动快照，重复通知按上次交付的集合统一分类。
+        this.tracksStructure() || this.server.watchMode === "didChangeWatchedFiles",
         signal,
         {
           serverRoot: this.serverRoot,
@@ -247,16 +248,10 @@ export class SlotFileChangeTracker {
       }
       return;
     }
-    if (this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath)) {
-      this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
-        this.trackAncestorDirs(connectionRoot, absPath);
-        this.onInvalidate(wasActive ? "dependency_watch" : "explicit", seq);
-      });
-      return;
-    }
+    const reload = this.server.watchMode === "invalidate" || this.requiresStructureReload(absPath);
     this.dispatchVerifiedChange(watcher, eventType, absPath, normPath, (seq) => {
       this.trackAncestorDirs(connectionRoot, absPath);
-      if (wasActive) this.onInvalidate("dependency_watch", seq);
+      if (reload || wasActive) this.onInvalidate(wasActive ? "dependency_watch" : "explicit", seq);
       else this.queueChange(absPath);
     });
   }
@@ -356,6 +351,12 @@ export class SlotFileChangeTracker {
     return flushPendingWatchUpdates(
       {
         server: this.server,
+        hasFileBaseline: (path) => {
+          const rel =
+            relativeWithinWatchRoot(this.serverRoot, path) ??
+            relativeWithinWatchRoot(this.root, path);
+          return !!rel && !isIgnoredWatchPath(rel, this.watchIgnoredDirs);
+        },
         nodeModulesRoot: this.nodeModulesRoot,
         pendingDirChecks: this.pendingDirChecks,
         pendingChanges: this.pendingChanges,

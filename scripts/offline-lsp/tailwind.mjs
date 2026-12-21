@@ -68,6 +68,25 @@ const SKIP_SCAN_DIRS = new Set([
 const marker =
   /@import\s+["']tailwindcss(?:\/[^"']+)?["']|@tailwind\s+(?:base|utilities|components)\b/;
 const standard = loadDesignSystem(defaults);
+let previousReset;
+// 同一前缀可对应颜色、字号和布局等多种规则。交给离线编译器处理已知命名空间的重置，避免整组误禁。
+function standardTheme(theme) {
+  if (!theme.disabled?.size) return standard;
+  const css = [...theme.disabled]
+    .sort()
+    .map((name) => name + ": initial;")
+    .join("");
+  if (previousReset?.css !== css)
+    previousReset = { css, system: loadDesignSystem(defaults + "\n@theme {" + css + "}") };
+  return previousReset.system;
+}
+
+function coversFile(hit, folder, docPath) {
+  return (
+    hit.theme &&
+    (!hit.contentPatterns.length || contentPatternsMatchFile(folder, hit.contentPatterns, docPath))
+  );
+}
 
 async function probeFolderTheme(doc, ctx, dir, folder) {
   const read = (name) => readRelative(doc, ctx, relative(dir, join(folder, name)));
@@ -191,13 +210,7 @@ async function monorepoFallbackTheme(doc, ctx, dir, docPath, currentPkgDir, curr
   let folder = dirname(currentPkgDir);
   for (let depth = 0; depth < 8; depth++) {
     const hit = await probeFolderTheme(doc, ctx, dir, folder);
-    if (hit.theme) {
-      const coversDoc =
-        hit.kind !== "config" ||
-        hit.contentPatterns.length === 0 ||
-        contentPatternsMatchFile(folder, hit.contentPatterns, docPath);
-      if (coversDoc) return hit.theme;
-    }
+    if (coversFile(hit, folder, docPath)) return hit.theme;
     if (!relative(folder, ctx.workspaceRoot)) break;
     folder = dirname(folder);
   }
@@ -216,17 +229,12 @@ async function monorepoFallbackTheme(doc, ctx, dir, docPath, currentPkgDir, curr
   for (const candidateDir of candidateDirs) {
     if (!relative(candidateDir, currentPkgDir)) continue;
     const hit = await probeFolderTheme(doc, ctx, dir, candidateDir);
-    if (!hit.theme) continue;
-    const hasExplicitContent = hit.kind === "config" && hit.contentPatterns.length > 0;
-    const contentMatches = hasExplicitContent
-      ? contentPatternsMatchFile(candidateDir, hit.contentPatterns, docPath)
-      : false;
-    const pkg =
-      !hasExplicitContent && currentPkgName
-        ? await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")))
-        : null;
-    const depMatches = Boolean(pkg && packageDependsOn(pkg.text, currentPkgName));
-    if (hasExplicitContent ? !contentMatches : !depMatches) continue;
+    if (!coversFile(hit, candidateDir, docPath)) continue;
+    if (!hit.contentPatterns.length) {
+      if (!currentPkgName) continue;
+      const pkg = await readRelative(doc, ctx, relative(dir, join(candidateDir, "package.json")));
+      if (!pkg || !packageDependsOn(pkg.text, currentPkgName)) continue;
+    }
     linked.push({ theme: hit.theme, sourcePath: hit.sourcePath });
   }
   if (!linked.length) return null;
@@ -254,7 +262,7 @@ async function project(doc, ctx) {
   let stoppedPkgDoc;
   for (let depth = 0; depth < 10; depth++) {
     const hit = await probeFolderTheme(doc, canonicalCtx, dir, folder);
-    if (hit.theme) return hit.theme;
+    if (coversFile(hit, folder, docPath)) return hit.theme;
     legacy ||= hit.legacy;
     if (!relative(folder, canonicalCtx.workspaceRoot)) break;
     const pkgDoc = await readRelative(
@@ -315,10 +323,9 @@ async function resolve(input, pos, ctx) {
     const definitions = [];
     for (const item of matches) {
       const custom = customRule(item.name, locations);
-      const css = custom?.css ?? (await standard).candidatesToCss([item.name])[0];
+      const css = custom?.css ?? (await standardTheme(locations)).candidatesToCss([item.name])[0];
       if (css) lines.push(item.conditional ? "Candidate: " + item.name + "\n" + css : css);
-      if (custom?.locations?.length) definitions.push(...custom.locations);
-      else if (custom?.location) definitions.push(custom.location);
+      if (custom) definitions.push(...custom.locations);
     }
     const token = matches[0];
     return {
@@ -356,7 +363,7 @@ export default {
         },
       ];
     const issues = [];
-    const system = await standard;
+    const system = await standardTheme(theme);
     let remaining = 2048;
     for (const tokens of groups(doc)) {
       const seen = new Map();

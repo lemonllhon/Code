@@ -90,21 +90,45 @@ export function findEnclosingFunctionLike(
   return undefined;
 }
 
-export function resolveParameterType(
+export function parameterSlots(
   ts: typeof Ts,
   checker: Ts.TypeChecker,
   sig: Ts.Signature,
-  index: number,
   callSite: Ts.Node,
-): Ts.Type | undefined {
+) {
   const params = sig.getParameters();
-  const param = params[index] ?? params[params.length - 1];
-  if (!param) return undefined;
-  const decl = param.valueDeclaration;
-  const isRest = Boolean(decl && ts.isParameter(decl) && decl.dotDotDotToken);
-  if (index >= params.length && !isRest) return undefined;
-  const type = checker.getTypeOfSymbolAtLocation(param, callSite);
-  return isRest ? checker.getIndexTypeOfType(type, ts.IndexKind.Number) : type;
+  const last = params.at(-1);
+  const decl = last?.valueDeclaration;
+  const rest =
+    last && decl && ts.isParameter(decl) && decl.dotDotDotToken
+      ? checker.getTypeOfSymbolAtLocation(last, callSite)
+      : undefined;
+  const fixed = params.length - (rest ? 1 : 0);
+  // 回调的剩余元组在语法上只有一个声明，实际可能提供多个参数。按元素计数，避免漏掉第二位以后的字段来源。
+  const tuple = rest && checker.isTupleType(rest) ? (rest as Ts.TupleTypeReference) : undefined;
+  const elements = tuple ? checker.getTypeArguments(tuple) : undefined;
+  const length = fixed + (elements?.length ?? (rest ? 1 : 0));
+  function at(index: number): Ts.Type | undefined {
+    if (index < fixed) return checker.getTypeOfSymbolAtLocation(params[index]!, callSite);
+    if (!rest) return undefined;
+    if (tuple && elements) {
+      const offset = index - fixed;
+      if (offset < tuple.target.fixedLength) return elements[offset];
+      if (!(tuple.target.combinedFlags & ts.ElementFlags.Variable)) return undefined;
+      if (tuple.target.fixedLength === elements.length - 1) return elements.at(-1);
+    }
+    return checker.getIndexTypeOfType(rest, ts.IndexKind.Number);
+  }
+  return { length, at };
+}
+
+export function correspondingTypeArguments(source: Ts.Type, target: Ts.Type): boolean {
+  // 可赋值的用户泛型不一定同序。只对同一声明及标准可变集合与其只读视图逐项配对。
+  const from = source.symbol;
+  const to = target.symbol;
+  if (!from || !to) return false;
+  if (from === to) return true;
+  return ["Map", "Set", "Array"].includes(from.name) && to.name === "Readonly" + from.name;
 }
 
 export function getTypeReferenceArguments(

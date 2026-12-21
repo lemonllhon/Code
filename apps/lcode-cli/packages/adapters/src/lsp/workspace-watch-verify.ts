@@ -37,6 +37,8 @@ export interface WatchedChangeMeta {
 
 export interface WatchedFileVersion extends WatchedChangeMeta {
   readonly exists: boolean;
+  /** false 表示无法确认是否存在或无法读取正文，版本未知；绝不能与另一次失败判为同一版本。 */
+  readonly readable?: boolean;
   readonly hash?: string;
 }
 
@@ -44,31 +46,33 @@ export async function captureWatchedFileVersion(absPath: string): Promise<Watche
   try {
     const info = await stat(absPath);
     const isDir = info.isDirectory();
-    if (isDir || info.size > MAX_VERSION_HASH_BYTES) {
-      return {
-        exists: true,
-        isDir,
-        mtimeMs: info.mtimeMs,
-        ctimeMs: info.ctimeMs,
-        size: info.size,
-      };
-    }
-    const content = await readFile(absPath);
-    const hash = createHash("sha256").update(content).digest("hex");
-    return {
-      exists: true,
-      isDir: false,
+    const base = {
       mtimeMs: info.mtimeMs,
       ctimeMs: info.ctimeMs,
       size: info.size,
-      hash,
+      isDir,
     };
-  } catch {
-    return { exists: false, isDir: false, mtimeMs: 0, ctimeMs: 0, size: 0 };
+    if (isDir || info.size > MAX_VERSION_HASH_BYTES) {
+      return { exists: true, readable: true, ...base };
+    }
+    try {
+      const content = await readFile(absPath);
+      const hash = createHash("sha256").update(content).digest("hex");
+      return { exists: true, readable: true, ...base, hash };
+    } catch {
+      // Windows 排他写锁会让 stat 成功而 read 失败（EBUSY）：文件仍存在，只是版本未知。
+      return { exists: true, readable: false, ...base };
+    }
+  } catch (error) {
+    // ENOENT/ENOTDIR 可以确认删除。同一删除的回声若误判为外部修改，会让刚复用的连接重启。
+    const code = (error as NodeJS.ErrnoException).code;
+    const missing = code === "ENOENT" || code === "ENOTDIR";
+    return { exists: false, readable: missing, isDir: false, mtimeMs: 0, ctimeMs: 0, size: 0 };
   }
 }
 
 export function isSameWatchedFileVersion(a: WatchedFileVersion, b: WatchedFileVersion): boolean {
+  if (a.readable === false || b.readable === false) return false;
   return (
     a.exists === b.exists &&
     a.isDir === b.isDir &&

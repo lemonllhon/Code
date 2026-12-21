@@ -436,6 +436,53 @@ test("semantic patch rechecks preview, read authorization, exact content and sta
   assert.equal(await readFile(path, "utf8"), "let fresh;");
 });
 
+for (const ending of ["\n", "\r\n", "\r"]) {
+  test(`semantic patch preserves BOM and ${JSON.stringify(ending)} on disk and in read state`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-semantic-format-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = join(root, "a.ts");
+    const before = "let old;\nlet other;";
+    const after = "let fresh;\nlet other;";
+    const format = (text: string) => "\uFEFF" + text.replaceAll("\n", ending);
+    await writeFile(file, format(before));
+    const state: ReadFileStateMap = new Map();
+    await seedReadState(state, file);
+    const context = createExecContext(root, createRealFsPort(), state, []);
+    context.allowLspRead = async () => true;
+    const patch =
+      "*** Begin Patch\n*** Update File: a.ts\n@@\n-let old;\n+let fresh;\n let other;\n*** End Patch";
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+    const semantic = {
+      operation: "previewRename",
+      file_path: "a.ts",
+      line: 1,
+      character: 5,
+      query: "fresh",
+      digest: previewDigest(context, file, "previewRename", 1, 5, "fresh", hash(patch)),
+    };
+    context.lspPort = {
+      query: async () => ({
+        operation: "previewRename",
+        status: "ok",
+        omitted: 0,
+        truncated: false,
+        preview: {
+          text: "fresh",
+          patch,
+          digest: hash(patch),
+          files: [{ file_path: "a.ts", before: hash(before), after: hash(after) }],
+        },
+      }),
+    };
+    const result = await applyPatchToolEntry.handler({ patch, semantic }, context);
+    assert.deepEqual(await readFile(file), Buffer.from(format(after)), JSON.stringify(result));
+    assert.equal(
+      findLatestReadFileState(state, file)?.content,
+      format(after).replaceAll("\r\n", "\n"),
+    );
+  });
+}
+
 test("semantic patch refuses partial or workspace_incomplete rename previews even when digest matches", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "semantic-partial-"));
   t.after(() => rm(root, { recursive: true, force: true }));

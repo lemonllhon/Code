@@ -1,6 +1,6 @@
+import { canonPyName, extractPyCallee, type PyCallee } from "./rename-python-callee.js";
 import {
   extractKnownPyDictKeys,
-  extractPyCalleeChain,
   findPyLambdaBodyEnd,
   type PyImportBindingSpec,
   type PyParamInfo,
@@ -16,6 +16,7 @@ import {
 } from "./rename-python-lexer.js";
 
 export type { PyParamInfo, PyParamKind };
+export { canonPyName };
 
 export interface PySymbol {
   readonly key: string;
@@ -34,6 +35,8 @@ export interface PyScope {
   readonly symbols: Map<string, PySymbol>;
   readonly knownDictVars: Map<string, Set<string>>;
   readonly aliases: Map<string, string>;
+  /** 变量到实例类名的静态关联（`x = ClassName()`），用于属性调用接收者归类。 */
+  readonly instanceTypes: Map<string, string>;
   needsClassCell?: boolean;
   hasWildcardImport?: boolean;
 }
@@ -53,10 +56,8 @@ export interface PyIdent {
   symbol?: PySymbol;
 }
 export interface PyCallInfo {
-  readonly calleeTok?: PyToken;
-  readonly calleeIsAttr: boolean;
-  readonly calleeChain: readonly string[];
-  readonly calleeBaseTok?: PyToken;
+  readonly callee?: PyCallee;
+  readonly firstArgument?: PyCallee;
   readonly scope: PyScope;
   readonly kwargs: ReadonlyArray<{ tok: PyToken; canonName: string }>;
   readonly unpackedKwargKeys: readonly string[];
@@ -72,7 +73,8 @@ export interface PyClassInfo {
   readonly classScope: PyScope;
   readonly classSymbolScope: PyScope;
   readonly className: string;
-  readonly baseRefs: Array<{ tok: PyToken; scope: PyScope }>;
+  readonly hasUnknownBase: boolean;
+  readonly baseRefs: Array<{ callee: PyCallee; scope: PyScope }>;
   readonly attrNames: Set<string>;
 }
 export interface PyScopeTree {
@@ -85,14 +87,6 @@ export interface PyScopeTree {
   readonly imports: readonly PyImportBinding[];
   readonly nonCodeRanges: readonly { start: number; end: number }[];
   readonly syntaxErrors: readonly string[];
-}
-
-export function canonPyName(raw: string, enclosingClassName?: string): string {
-  const norm = raw.normalize("NFKC");
-  if (!enclosingClassName) return norm;
-  if (!norm.startsWith("__") || norm.endsWith("__")) return norm;
-  const baseCls = enclosingClassName.normalize("NFKC").replace(/^_+/u, "");
-  return baseCls.length > 0 ? `_${baseCls}${norm}` : norm;
 }
 
 export function lookupKnownPyDictVar(
@@ -126,18 +120,11 @@ export function createPythonExprScanner(params: {
   // 根因：此前仅把显式 `k=v` 登记为调用关键字，遗漏 `**{"tax": 2}` / `**dict(tax=2)` 等已知键字典展开；
   // 且未记录调用接收者链（如 `billing.total(...)`），无法跨文件关联调用目标。
   // 修复依据：同时收集显式关键字、已知键字典展开与调用链，供跨文件形参冲突检查与仅限位置形参编辑裁剪复用。
-  const scanCallArgs = (
-    from: number,
-    to: number,
-    scope: PyScope,
-    calleeTok?: PyToken,
-    calleeIsAttr = false,
-    calleeChain: readonly string[] = [],
-    calleeBaseTok?: PyToken,
-  ) => {
+  const scanCallArgs = (from: number, to: number, scope: PyScope, callee?: PyCallee) => {
     const seenKwargs = new Set<string>();
     const kwargs: Array<{ tok: PyToken; canonName: string }> = [];
     const unpackedKwargKeys = new Set<string>();
+    let firstArgument: PyCallee | undefined;
     for (const arg of splitPyTopLevel(tokens, from, to, ",")) {
       if (arg.from >= arg.to) continue;
       if (tokens[arg.from]?.kind === "op" && tokens[arg.from]!.text === "**") {
@@ -163,14 +150,15 @@ export function createPythonExprScanner(params: {
         kwargs.push({ tok: kwTok, canonName: canon });
         record(kwTok, scope, false, false, true);
         scanExpr(arg.from + 2, arg.to, scope);
-      } else scanExpr(arg.from, arg.to, scope);
+      } else {
+        if (arg.from === from) firstArgument = extractPyCallee(tokens, arg.to, scope, arg.from);
+        scanExpr(arg.from, arg.to, scope);
+      }
     }
     if (kwargs.length > 0 || unpackedKwargKeys.size > 0) {
       recordCall({
-        calleeTok,
-        calleeIsAttr,
-        calleeChain,
-        calleeBaseTok,
+        callee,
+        firstArgument,
         scope,
         kwargs,
         unpackedKwargKeys: [...unpackedKwargKeys],
@@ -350,11 +338,7 @@ export function createPythonExprScanner(params: {
         );
         if (firstFor >= 0) scanComprehension(i + 1, close, firstFor, scope);
         else if (isCall) {
-          const { calleeTok, calleeIsAttr, calleeChain, calleeBaseTok } = extractPyCalleeChain(
-            tokens,
-            i,
-          );
-          scanCallArgs(i + 1, close, scope, calleeTok, calleeIsAttr, calleeChain, calleeBaseTok);
+          scanCallArgs(i + 1, close, scope, extractPyCallee(tokens, i, scope));
         } else scanExpr(i + 1, close, scope);
         i = close;
         continue;

@@ -139,6 +139,9 @@ export async function workspaceScan(
   try {
     let paths = input.files;
     let native: Workspace | undefined;
+    // 工作区二次分页不能抹掉原生报告在适配器处已发生的裁剪。
+    let nativeOmitted = 0;
+    let nativeTruncated = false;
     let canonicalNative: CanonicalNativeReport | undefined;
     let nativeServer: string | undefined;
     let nativeHash: string | undefined;
@@ -152,6 +155,8 @@ export async function workspaceScan(
           position: { line: 0, character: 0 },
         });
         native = result.workspace!;
+        nativeOmitted = result.omitted;
+        nativeTruncated = result.truncated;
         nativeServer = services.get(canonicalAnchorPath);
         nativeHash = result.sourceHash;
         if (nativeHash && !leasedQueryPaths.has(canonicalAnchorPath)) {
@@ -352,8 +357,8 @@ export async function workspaceScan(
       operation: "workspaceDiagnostics",
       workspace,
       status: reasons.size ? "partial" : size ? "ok" : "empty",
-      omitted,
-      truncated: !!omitted,
+      omitted: omitted + nativeOmitted,
+      truncated: nativeTruncated || !!omitted,
       ...(reasons.size ? { reasons: [...reasons] } : {}),
     };
     if (reasons.size || !context.sessionId || scans.get(key) !== ticket) return result;

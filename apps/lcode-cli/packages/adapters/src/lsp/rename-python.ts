@@ -295,8 +295,13 @@ export function verifyPythonRename(
         const out = new Set<PyClassInfo>();
         const walk = (cur: PyClassInfo) => {
           for (const ref of cur.baseRefs) {
+            if (ref.callee.isAttribute) continue;
             const target = classBySym.get(
-              unit.before.resolve(ref.scope, ref.tok.text.normalize("NFKC"), ref.tok.start),
+              unit.before.resolve(
+                ref.scope,
+                ref.callee.chain[0]!.normalize("NFKC"),
+                ref.callee.nameTok.start,
+              ),
             );
             if (target && !out.has(target)) {
               out.add(target);

@@ -4,8 +4,6 @@ import {
   discoverPythonWorkspaceSources,
   discoverPythonWorkspaceSourcesSync,
   isPySourceFile,
-  moduleNamesForPyFile,
-  pyImportTargetsFile,
   pyPathKey,
   type ExtraPythonSource,
   type PythonWorkspaceDiscovery,
@@ -14,152 +12,16 @@ import {
   canonPyName,
   type PyCallInfo,
   type PyFuncInfo,
-  type PyImportBinding,
   type PyParamInfo,
-  type PyScope,
-  type PyScopeTree,
-  type PySymbol,
 } from "./rename-python-expr.js";
+import {
+  callMatchesFunction,
+  pythonTargetName,
+  type ResolvedPythonUnit,
+} from "./rename-python-target.js";
 import type { RenamedSpan } from "./rename-ts-host.js";
 
 export { discoverPythonWorkspaceSources, type ExtraPythonSource, type PythonWorkspaceDiscovery };
-
-export interface ResolvedPythonUnit extends PyScopeTree {
-  readonly resolve: (scope: PyScope, canonName: string, refOffset?: number) => PySymbol;
-}
-
-const pathKey = pyPathKey;
-const moduleNamesForFile = moduleNamesForPyFile;
-const importTargetsFile = pyImportTargetsFile;
-const collectReexportPackages = collectPyReexportPackages;
-
-function resolveAliasName(scope: PyScope, name: string): string {
-  let curName = name;
-  const seen = new Set<string>();
-  for (let hop = 0; hop < 4 && !seen.has(curName); hop++) {
-    seen.add(curName);
-    const canon = canonPyName(curName, scope.enclosingClassName);
-    let next: string | undefined;
-    for (let s: PyScope | undefined = scope; s; s = s.parent) {
-      const hit = s.aliases.get(canon);
-      if (hit) {
-        next = hit;
-        break;
-      }
-      if (s.defs.has(canon)) break;
-    }
-    if (!next) break;
-    curName = next;
-  }
-  return curName;
-}
-
-function findVisibleImports(unit: ResolvedPythonUnit, scope: PyScope): PyImportBinding[] {
-  const scopes = new Set<PyScope>();
-  for (let s: PyScope | undefined = scope; s; s = s.parent) scopes.add(s);
-  return unit.imports.filter((imp) => scopes.has(imp.scope));
-}
-
-function callMatchesFunction(params: {
-  workspaceRoot: string;
-  defFile: string;
-  defUnit: ResolvedPythonUnit;
-  fn: PyFuncInfo;
-  callerFile: string;
-  callerUnit: ResolvedPythonUnit;
-  call: PyCallInfo;
-  reexportPackages: ReadonlySet<string>;
-}): boolean {
-  const { workspaceRoot, defFile, defUnit, fn, callerFile, callerUnit, call, reexportPackages } =
-    params;
-  if (!call.calleeTok) return false;
-  const fnName = fn.nameTok.text;
-  const fnCanon = canonPyName(fnName, fn.nameScope.enclosingClassName);
-  const sameFile = pathKey(defFile) === pathKey(callerFile);
-
-  if (sameFile) {
-    const fnSym = defUnit.resolve(fn.nameScope, fnCanon, fn.nameTok.start);
-    if (call.calleeIsAttr) {
-      return (
-        fn.nameScope.kind === "class" &&
-        canonPyName(call.calleeTok.text, call.scope.enclosingClassName) === fnCanon
-      );
-    }
-    const resolvedName = resolveAliasName(call.scope, call.calleeTok.text);
-    const calleeCanon = canonPyName(resolvedName, call.scope.enclosingClassName);
-    return callerUnit.resolve(call.scope, calleeCanon, call.calleeTok.start) === fnSym;
-  }
-
-  const visibleImports = findVisibleImports(callerUnit, call.scope);
-  if (!call.calleeIsAttr) {
-    if (fn.nameScope.kind !== "module") return false;
-    const localName = resolveAliasName(call.scope, call.calleeTok.text);
-    const localSym = callerUnit.resolve(
-      call.scope,
-      canonPyName(localName, call.scope.enclosingClassName),
-      call.calleeTok.start,
-    );
-    for (const imp of visibleImports) {
-      if (imp.kind === "from" && imp.localName === localName && imp.importedName === fnName) {
-        const impSym = callerUnit.resolve(
-          imp.scope,
-          canonPyName(localName, imp.scope.enclosingClassName),
-        );
-        if (impSym !== localSym) continue;
-        if (
-          importTargetsFile(imp, callerFile, defFile, workspaceRoot) ||
-          (imp.level === 0 && reexportPackages.has(imp.module))
-        ) {
-          return true;
-        }
-      } else if (
-        imp.kind === "wildcard" &&
-        localName === fnName &&
-        localSym.key.startsWith("builtin:") &&
-        (importTargetsFile(imp, callerFile, defFile, workspaceRoot) ||
-          (imp.level === 0 && reexportPackages.has(imp.module)))
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // 属性调用：`billing.total(...)`、`pkg.billing.total(...)` 或类方法 `obj.method(...)`
-  if (canonPyName(call.calleeTok.text, call.scope.enclosingClassName) !== fnCanon) return false;
-  if (fn.nameScope.kind === "module" && call.calleeChain.length >= 2) {
-    const baseName = resolveAliasName(call.scope, call.calleeChain[0]!);
-    const attrPrefix = call.calleeChain.slice(1, -1).join(".");
-    for (const imp of visibleImports) {
-      if (imp.kind === "module" && imp.localName === baseName) {
-        const fullMod = attrPrefix ? `${imp.module}.${attrPrefix}` : imp.module;
-        if (
-          moduleNamesForFile(workspaceRoot, defFile).has(fullMod) ||
-          reexportPackages.has(fullMod)
-        ) {
-          return true;
-        }
-      } else if (imp.kind === "from" && imp.localName === baseName) {
-        const extra = attrPrefix ? `${imp.importedName}.${attrPrefix}` : imp.importedName;
-        if (importTargetsFile(imp, callerFile, defFile, workspaceRoot, extra)) return true;
-      }
-    }
-    return false;
-  }
-  if (fn.nameScope.kind === "class") {
-    const ownerClass = fn.nameScope.enclosingClassName;
-    return visibleImports.some(
-      (imp) =>
-        importTargetsFile(imp, callerFile, defFile, workspaceRoot) ||
-        (imp.kind === "from" &&
-          Boolean(ownerClass) &&
-          imp.importedName === ownerClass &&
-          (importTargetsFile(imp, callerFile, defFile, workspaceRoot) ||
-            (imp.level === 0 && reexportPackages.has(imp.module)))),
-    );
-  }
-  return false;
-}
 
 export interface EditablePythonEntry {
   readonly filePath: string;
@@ -226,10 +88,10 @@ export function selectPrunedPositionalOnlyKwargStarts(params: {
           callerFile,
           callerUnit,
           call,
-          reexportPackages: collectReexportPackages(
+          reexportPackages: collectPyReexportPackages(
             workspaceRoot,
             item.filePath,
-            item.fn.nameTok.text,
+            pythonTargetName(item.fn),
             allUnits,
           ),
         }),
@@ -248,10 +110,10 @@ export function selectPrunedPositionalOnlyKwargStarts(params: {
           (hitPosOnly || (allRenamedArePosOnly && posOnlyNames.has(kw.canonName))) &&
           !hitKwBindable
         ) {
-          let set = prunedByFile.get(pathKey(entry.filePath));
+          let set = prunedByFile.get(pyPathKey(entry.filePath));
           if (!set) {
             set = new Set();
-            prunedByFile.set(pathKey(entry.filePath), set);
+            prunedByFile.set(pyPathKey(entry.filePath), set);
           }
           set.add(kw.tok.start);
         }
@@ -281,16 +143,25 @@ export function verifyPythonParameterCallCollisions(params: {
   reject: (reason: string) => never;
 }): void {
   const { workspaceRoot, newName, editedUnits, analyze, reject } = params;
-  const targetFuncs: Array<{ filePath: string; unit: ResolvedPythonUnit; fn: PyFuncInfo }> = [];
+  const targetFuncs: Array<{
+    filePath: string;
+    unit: ResolvedPythonUnit;
+    fn: PyFuncInfo;
+    renamedOldNames: ReadonlySet<string>;
+  }> = [];
   for (const edited of editedUnits) {
     for (const fn of edited.before.funcs) {
-      const hasRenamedKwBindableParam = fn.params.some(
-        (p) =>
-          (p.kind === "positional_or_keyword" || p.kind === "keyword_only") &&
-          edited.spans.some((sp) => p.start >= sp.beforeStart && p.start < sp.beforeEnd),
+      const renamedOldNames = new Set(
+        fn.params
+          .filter(
+            (p) =>
+              (p.kind === "positional_or_keyword" || p.kind === "keyword_only") &&
+              edited.spans.some((sp) => p.start >= sp.beforeStart && p.start < sp.beforeEnd),
+          )
+          .map((p) => p.canonName),
       );
-      if (hasRenamedKwBindableParam) {
-        targetFuncs.push({ filePath: edited.filePath, unit: edited.before, fn });
+      if (renamedOldNames.size) {
+        targetFuncs.push({ filePath: edited.filePath, unit: edited.before, fn, renamedOldNames });
       }
     }
   }
@@ -337,16 +208,28 @@ export function verifyPythonParameterCallCollisions(params: {
   ];
 
   for (const target of targetFuncs) {
-    const reexportPackages = collectReexportPackages(
+    const reexportPackages = collectPyReexportPackages(
       workspaceRoot,
       target.filePath,
-      target.fn.nameTok.text,
+      pythonTargetName(target.fn),
       allCallers,
     );
+    // 预绑定及字典展开往往没有对应编辑。新名会抢走值，旧名则会退入 **kwargs。
+    // 显式关键字已同步编辑时跳过，保留正常的调用点重命名。
+    const targetKw = canonPyName(newName, target.fn.fnScope.enclosingClassName);
+    const changesBinding = (key: string) => key === targetKw || target.renamedOldNames.has(key);
     for (const caller of allCallers) {
       for (const call of caller.unit.calls) {
+        const explicitConflict = call.kwargs.some(
+          (kw) =>
+            changesBinding(kw.canonName) &&
+            !caller.spans.some(
+              (sp) => kw.tok.start >= sp.beforeStart && kw.tok.end <= sp.beforeEnd,
+            ),
+        );
+        if (!explicitConflict && !call.unpackedKwargKeys.some(changesBinding)) continue;
         if (
-          !callMatchesFunction({
+          callMatchesFunction({
             workspaceRoot,
             defFile: target.filePath,
             defUnit: target.unit,
@@ -357,22 +240,8 @@ export function verifyPythonParameterCallCollisions(params: {
             reexportPackages,
           })
         ) {
-          continue;
-        }
-        const targetKw = canonPyName(newName, call.scope.enclosingClassName);
-        const explicitConflict = call.kwargs.some(
-          (kw) =>
-            kw.canonName === targetKw &&
-            !caller.spans.some(
-              (sp) => kw.tok.start >= sp.beforeStart && kw.tok.end <= sp.beforeEnd,
-            ),
-        );
-        const unpackedConflict = call.unpackedKwargKeys.some(
-          (key) => canonPyName(key, call.scope.enclosingClassName) === targetKw,
-        );
-        if (explicitConflict || unpackedConflict) {
           reject(
-            `Rename to "${newName}" conflicts with existing keyword argument "${newName}" in call to "${target.fn.nameTok.text}".`,
+            `Rename to "${newName}" changes keyword argument binding in call to "${target.fn.nameTok.text}".`,
           );
         }
       }

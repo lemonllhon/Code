@@ -20,6 +20,7 @@ import {
   useAllLocalLspProjects,
   useLspProjectMembers,
   type LocalLspProjectGroup,
+  type LspWorkspaceStatusesPhase,
 } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { LspDependencySettings } from "./LspDependencySettings.js";
@@ -29,9 +30,66 @@ import {
   isOptionalLspServer,
   LspServerTabPanel,
   type KnownLspServer,
+  type LspAuthorizedRootsState,
 } from "./LspServerTabPanel.js";
 
 type LspSettingsTab = "builtIn" | "optional" | "projects" | "runtime";
+
+/**
+ * 读取不完整时可以确认已知的授权，只有覆盖全部登记根才能确认“全机无授权”。
+ */
+export function resolveLspAuthorizedRootsState({
+  primaryWorkspacePath,
+  snapshotTrusted,
+  statuses,
+  watchedPaths,
+  livePhase,
+}: {
+  primaryWorkspacePath: string;
+  snapshotTrusted?: boolean;
+  statuses: ReadonlyMap<string, { trusted?: boolean }>;
+  watchedPaths: readonly string[];
+  livePhase: LspWorkspaceStatusesPhase;
+}): LspAuthorizedRootsState {
+  if (snapshotTrusted === true) return "authorized";
+  if (livePhase !== "ready" || watchedPaths.length === 0) return "unknown";
+  // 未知条目不能提前结束遍历，后续目录仍可能有确定的授权。
+  let complete = true;
+  for (const path of watchedPaths) {
+    const trusted = path === primaryWorkspacePath ? snapshotTrusted : statuses.get(path)?.trusted;
+    if (trusted) return "authorized";
+    if (trusted === undefined) complete = false;
+  }
+  return complete ? "none" : "unknown";
+}
+
+/** 区分“确知无授权”“确知有授权”“无法确认”三种提示，避免错误阶段误报空状态。 */
+export function LspAuthorizedRootsNotice({
+  state,
+  message,
+  onManage,
+}: {
+  state: LspAuthorizedRootsState;
+  message: (key: string) => string;
+  onManage: () => void;
+}) {
+  if (state === "authorized") return null;
+  if (state === "none") {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-sm text-foreground-subtle">
+        <span>{message("noAuthorizedRoots")}</span>
+        <Button size="sm" variant="outline" data-testid="lsp-goto-projects" onClick={onManage}>
+          {message("manageProjectAuth")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <SettingsNotice tone="neutral" role="status" testId="lsp-auth-unknown-notice">
+      {message("authorizationIncomplete")}
+    </SettingsNotice>
+  );
+}
 
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useLCodeIntl();
@@ -87,12 +145,15 @@ function LocalLanguageServers({
   const { snapshot, pending, change, refresh, result, reload, restore } = settings;
   const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
-  // 修复：内置与可选服务属于本机全局能力；只要本机任一已登记项目目录已授权，
-  // 关闭当前项目或其中某个子目录不应把仍对其他已授权目录生效的全局语言服务误标为「未授权」。
-  const hasAuthorizedWorkspace = Boolean(
-    snapshot &&
-    (snapshot.trusted || [...settings.statuses.values()].some((entry) => entry.trusted === true)),
-  );
+  // 内置与可选服务属于本机全局能力：任一已登记目录确知已授权即可使用。
+  // 但“全机无授权”必须覆盖全部登记根且都确知，读取失败时只能给出中性提示。
+  const authorizationState = resolveLspAuthorizedRootsState({
+    primaryWorkspacePath: workspacePath,
+    snapshotTrusted: snapshot?.trusted,
+    statuses: settings.statuses,
+    watchedPaths,
+    livePhase: settings.livePhase,
+  });
   const knownServers: KnownLspServer[] = (snapshot?.servers ?? []).flatMap((server) => {
     const parsed = lspManagedIdSchema.safeParse(server.id);
     return parsed.success ? [{ ...server, id: parsed.data }] : [];
@@ -159,18 +220,14 @@ function LocalLanguageServers({
               />
             }
             detail={
-              snapshot.enabled && !hasAuthorizedWorkspace && effectiveTab !== "projects" ? (
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-sm text-foreground-subtle">
-                  <span>{message("noAuthorizedRoots")}</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    data-testid="lsp-goto-projects"
-                    onClick={() => setActiveTab("projects")}
-                  >
-                    {message("manageProjectAuth")}
-                  </Button>
-                </div>
+              snapshot.enabled &&
+              authorizationState !== "authorized" &&
+              effectiveTab !== "projects" ? (
+                <LspAuthorizedRootsNotice
+                  state={authorizationState}
+                  message={message}
+                  onManage={() => setActiveTab("projects")}
+                />
               ) : null
             }
           />
@@ -261,7 +318,7 @@ function LocalLanguageServers({
                   entries={builtInEntries}
                   knownCount={knownServers.length}
                   enabled={snapshot.enabled}
-                  hasAuthorizedWorkspace={hasAuthorizedWorkspace}
+                  authorizationState={authorizationState}
                   settings={settings}
                 />
               </TabsContent>
@@ -272,7 +329,7 @@ function LocalLanguageServers({
                   entries={optionalEntries}
                   knownCount={knownServers.length}
                   enabled={snapshot.enabled}
-                  hasAuthorizedWorkspace={hasAuthorizedWorkspace}
+                  authorizationState={authorizationState}
                   settings={settings}
                 />
               </TabsContent>

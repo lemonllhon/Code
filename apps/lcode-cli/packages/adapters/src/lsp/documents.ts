@@ -86,6 +86,7 @@ export async function readSource(
       }
       if (used !== info.size)
         throw new LspError("source_changed", "The source changed. Read it again.");
+      // UTF-8 解码器已剥离一个 BOM；再次剥离会误删正文起始的 U+FEFF，导致预览摘要不匹配。
       const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, used));
       if (text.includes("\0"))
         throw new LspError("invalid_document", "LSP requires UTF-8 source text.");

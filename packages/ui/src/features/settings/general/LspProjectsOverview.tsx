@@ -14,6 +14,20 @@ function normalizeFolderKey(path: string): string {
   return path.trim().replaceAll("\\", "/").toLowerCase();
 }
 
+export type LspRuntimeKey = "running" | "unknown" | "disabled" | "standby" | "notRunning";
+
+/** 与侧栏一致：只有明确收到 false 才能给出待命/未启动的确定结论。 */
+export function resolveLspRuntimeKey(status?: {
+  running?: boolean;
+  enabled?: boolean;
+  trusted?: boolean;
+}): LspRuntimeKey {
+  if (status?.running === true) return "running";
+  if (status?.running !== false) return "unknown";
+  if (status.enabled === false) return "disabled";
+  return status.enabled && status.trusted ? "standby" : "notRunning";
+}
+
 export function LspProjectsOverview({
   projectGroups,
   primaryWorkspacePath,
@@ -40,17 +54,18 @@ export function LspProjectsOverview({
   };
 
   const resolveMemberStatus = (workspacePath: string) => {
+    const live = settings.livePhase === "ready" ? settings.statuses.get(workspacePath) : undefined;
     if (workspacePath === primaryWorkspacePath && settings.snapshot) {
-      const live = settings.statuses.get(workspacePath);
+      // 读取失败或尚未结算时保留快照中已知的授权事实，但绝不把缺失的 running 解释成 false。
       return {
         root: settings.snapshot.root,
         enabled: settings.snapshot.enabled,
         trusted: settings.snapshot.trusted,
-        running: Boolean(live?.running),
+        running: live?.running,
         activeServers: live?.activeServers,
       };
     }
-    return settings.statuses.get(workspacePath);
+    return live;
   };
 
   // 统计跨多个本机项目重复引用的共享目录（如 zcode-full 同时属于 Lcode 与「插件」）。
@@ -110,10 +125,28 @@ export function LspProjectsOverview({
                 !member.remote && status?.enabled === true && status.trusted === true,
             ).length;
             const running = resolvedRows.some(({ status }) => status?.running === true);
+            const unknownRuntime = resolvedRows.some(
+              ({ member, status }) => !member.remote && status?.running === undefined,
+            );
             const allActive = localMembers.length > 0 && activeCount === localMembers.length;
             const partial = activeCount > 0 && !allActive;
-            const tone: StatusDotTone =
-              running || allActive ? "green" : partial ? "amber" : "muted";
+            // 开启比例包含未知目录，按钮方向只取可写目录。总开关关闭时保留授权，仍应提供开启操作。
+            const canToggle = toggleTargets.length > 0;
+            const disableAll =
+              canToggle && settings.snapshot?.enabled && toggleTargets.every((t) => t.trusted);
+            const hintId =
+              localMembers.length > toggleTargets.length
+                ? `lsp-project-batch-hint-${group.id}`
+                : undefined;
+            const tone: StatusDotTone = running
+              ? "green"
+              : unknownRuntime
+                ? "muted"
+                : allActive
+                  ? "green"
+                  : partial
+                    ? "amber"
+                    : "muted";
 
             return (
               <div
@@ -123,7 +156,7 @@ export function LspProjectsOverview({
               >
                 <div
                   className={cn(
-                    "flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2",
+                    "flex min-w-0 flex-col items-stretch justify-between gap-2 px-3 py-2 sm:flex-row sm:items-center",
                     expanded && "border-b border-border/60",
                   )}
                 >
@@ -160,24 +193,36 @@ export function LspProjectsOverview({
                               active: activeCount,
                               total: localMembers.length,
                             })}
-                        {running ? ` · ${message("running")}` : ""}
+                        {running
+                          ? ` · ${message("running")}`
+                          : unknownRuntime
+                            ? ` · ${message("unknown")}`
+                            : ""}
                       </span>
                     </span>
                   </button>
-                  {toggleTargets.length > 0 ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      data-testid={`lsp-project-batch-${group.id}`}
-                      disabled={settings.pending}
-                      onClick={() =>
-                        settings.setGroupTrusted(toggleTargets, !allActive, {
-                          enableGlobalIfOff: true,
-                        })
-                      }
-                    >
-                      {message(allActive ? "disableAll" : "enableAll")}
-                    </Button>
+                  {localMembers.length > 0 ? (
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        data-testid={`lsp-project-batch-${group.id}`}
+                        disabled={settings.pending || !canToggle}
+                        aria-describedby={hintId}
+                        onClick={() =>
+                          settings.setGroupTrusted(toggleTargets, !disableAll, {
+                            enableGlobalIfOff: true,
+                          })
+                        }
+                      >
+                        {message(disableAll ? "disableAll" : "enableAll")}
+                      </Button>
+                      {hintId ? (
+                        <span id={hintId} className="text-ui-xs text-foreground-subtle">
+                          {message(canToggle ? "skipUnknownFolders" : "noToggleableFolders")}
+                        </span>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
                 {expanded ? (
@@ -189,16 +234,7 @@ export function LspProjectsOverview({
                         !member.remote &&
                         (folderProjectCounts.get(normalizeFolderKey(canonicalPath)) ?? 0) > 1;
                       const checked = Boolean(status?.enabled === true && status.trusted === true);
-                      const runtimeKey =
-                        status?.running === true
-                          ? "running"
-                          : status?.enabled === false
-                            ? "disabled"
-                            : status?.enabled && status.trusted
-                              ? "standby"
-                              : status?.trusted === undefined
-                                ? "unknown"
-                                : "notRunning";
+                      const runtimeKey = resolveLspRuntimeKey(status);
                       return (
                         <div
                           key={member.id}
