@@ -3,10 +3,16 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { lcodeProtocolMethods, lcodeProtocolNotifications } from "@lcode/shared";
+import {
+  buildRemoteWorkspaceIdentity,
+  lcodeProtocolMethods,
+  lcodeProtocolNotifications,
+} from "@lcode/shared";
 import { V4_METHODS } from "@lcode/shared/lcode-protocol-v4";
 import { runtimeMemoryBudget, RuntimeMemoryBudgetError } from "@lcode/shared/node";
 import {
+  createAccountProviderConfigSnapshot,
+  ProviderConfigMap,
   createRegistryModelConfig,
   ModelConfig,
   parseProviderConfig,
@@ -15,6 +21,7 @@ import {
 } from "@lcode/provider";
 import { getConversationWorkspaceDir, setDataBaseDir } from "#src/foundation/paths.js";
 import { createLCodeAgentService } from "./lcodeAgentService.js";
+import { createLCodeAgentConnectionScope } from "./lcodeAgentConnectionScope.js";
 import { getLocalLspConnections } from "./lspConnections.js";
 
 function readyView(): ModelSelectionView {
@@ -57,6 +64,116 @@ function readyView(): ModelSelectionView {
       },
     ],
   };
+}
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  for (const failure of ["before", "before-create", "after", "release", "twice"] as const) {
+    test(`${clientMode} cold send when Agent closes: ${failure}`, { timeout: 20000 }, async (t) => {
+      const root = await mkdtemp(join(tmpdir(), "lcode-cold-send-"));
+      setDataBaseDir(root);
+      t.mock.method(runtimeMemoryBudget, "acquire", async () => ({ heapMb: 256, release() {} }));
+      const account = createAccountProviderConfigSnapshot("fixture", ProviderConfigMap.empty());
+      const read = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const target = {
+        workspacePath: root,
+        workspaceIdentity: buildRemoteWorkspaceIdentity("/fixture", {
+          kind: "ssh",
+          host: "example.invalid",
+          username: "fixture",
+        }),
+        remoteSessionId: "fixture-remote",
+      };
+      let launches = 0;
+      const service = createLCodeAgentService({
+        modelSelectionReadinessSource: { getView: async () => readyView() },
+        accountProviderConfigSource: {
+          async read() {
+            read.resolve();
+            await resume.promise;
+            return account;
+          },
+          onDidChange: () => () => {},
+        },
+        commandResolver: () => {
+          const generation = ++launches;
+          return {
+            command: process.execPath,
+            args: [
+              "-e",
+              `
+            const lines = require("node:readline").createInterface({input:process.stdin});
+            let synced = false;
+            lines.on("line", line => {
+              const {id, method, params} = JSON.parse(line);
+              const reply = result => process.stdout.write(JSON.stringify({id,result})+"\\n");
+              if (method === ${JSON.stringify(V4_METHODS.conversationSubscribe)}) process.exit(0);
+              if (method === "provider/updateAccountConfig") {
+                if (${failure === "twice"}) process.exit(0);
+                synced = true;
+                return reply({receivedRevision:params.revision, providerCount:0, status:"received"});
+              }
+              if (method === ${JSON.stringify(V4_METHODS.command)}) {
+                const key = params.type === "createSession" ? params.payload.workspaceId : params.activationWorkspace?.workspaceKey;
+                if (${failure === "after"} || !synced || key !== ${JSON.stringify(target.workspaceIdentity)}) process.exit(1);
+                return reply({commandId:params.commandId,status:"accepted",revisionAtDecision:${generation}});
+              }
+              reply({idle:true});
+            });
+          `,
+            ],
+          };
+        },
+      });
+      const scope = createLCodeAgentConnectionScope(service, {
+        connectionId: "fixture",
+        clientMode,
+      });
+      t.after(async () => {
+        resume.resolve();
+        await scope.dispose();
+        await service.disposeAllAndWait();
+        setDataBaseDir(null);
+        await rm(root, { recursive: true, force: true });
+      });
+      const hello = await scope.service.helloConversationV4();
+      await scope.service.initializeConversationV4({
+        kind: "clientHello",
+        protocolVersion: hello.protocolVersion,
+        clientId: "fixture",
+        appVersion: "fixture",
+      });
+      const command = scope.service.sendConversationCommandV4({
+        ...target,
+        envelope: {
+          clientId: "fixture",
+          commandId: "stable",
+          issuedAt: 1,
+          ...(failure === "before-create"
+            ? {
+                sessionId: null,
+                type: "createSession" as const,
+                payload: { workspaceId: target.workspaceIdentity },
+              }
+            : { sessionId: "session", type: "sendText" as const, payload: { text: "fixture" } }),
+        },
+      });
+      await read.promise;
+      if (failure === "before") assert.equal(await service.releaseIdleWorkspace?.(target), false);
+      if (failure === "release") await service.disposeWorkspace(target);
+      else if (failure !== "after")
+        await assert.rejects(service.subscribeSessionsIndexV4(target), /transport closed/);
+      resume.resolve();
+      const recovered = failure === "before" || failure === "before-create";
+      if (recovered) {
+        const ack = await command;
+        assert.equal(ack.commandId, "stable");
+        assert.equal(ack.revisionAtDecision, 2);
+      } else if (failure === "after") await assert.rejects(command, /transport closed/);
+      else await assert.rejects(command, { code: "LCODE_AGENT_RUNTIME_UNAVAILABLE" });
+      assert.equal(launches, recovered || failure === "twice" ? 2 : 1);
+    });
+  }
 }
 
 test("the foreground no-project menu keeps its warm Agent without a conversation subscription", async (t) => {

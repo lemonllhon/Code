@@ -302,7 +302,6 @@ import {
   utf8JsonByteLength,
   LCODE_ATTACHMENT_FAULT_CODES,
   LCodeAttachmentFaultError,
-  type CommandAck,
   type ConversationTopicWireCandidate,
   type ConversationTelemetryFact,
   type SessionsIndexTopicWireCandidate,
@@ -319,6 +318,7 @@ import { AutomationRepo } from "#src/domains/session/task-index/automationRepo.j
 import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
 import { LCodeAgentMcpStatusModeUnsupportedError } from "./lcodeAgentErrors.js";
 import {
+  createV4CommandPreparations,
   resolveV4ConversationCommand,
   tryGetExistingReadOnlyClient,
 } from "./v4CommandClientResolution.js";
@@ -1030,7 +1030,7 @@ export function createLCodeAgentService(
     getProcessManager: () => processManager,
     getPluginProcessManager: () => pluginProcessManager,
     getMcpStatusProcessManager: () => mcpStatusProcessManager,
-    cancelWaitingWorkspaceStartup: (workspaceKey) => cancelWaitingWorkspaceStartup(workspaceKey),
+    releaseIdleWorkspace: releaseIdleWorkspaceInternal,
   });
   const processManager = new LCodeAgentProcessManager({
     ...options,
@@ -1200,7 +1200,9 @@ export function createLCodeAgentService(
   /** 动态工作流灰度门的进程内单次判定；见 resolveDynamicWorkflowGate 的注释。 */
   let dynamicWorkflowGate: Promise<boolean> | undefined;
   const waitingWorkspaceStartups = new Map<string, WaitingWorkspaceStartup>();
+  const commandPreparations = createV4CommandPreparations();
   function cancelWaitingWorkspaceStartup(workspaceKey: string): void {
+    commandPreparations.cancel(workspaceKey);
     const waiting = waitingWorkspaceStartups.get(workspaceKey);
     if (waiting) {
       waiting.cancelled = true;
@@ -1208,6 +1210,7 @@ export function createLCodeAgentService(
     }
   }
   function cancelAllWaitingWorkspaceStartups(): void {
+    commandPreparations.cancel();
     for (const waiting of waitingWorkspaceStartups.values()) {
       waiting.cancelled = true;
     }
@@ -1441,20 +1444,23 @@ export function createLCodeAgentService(
     });
   });
 
-  async function syncAccountProviderConfigToClient(params: {
+  async function ensureAccountProviderConfigSynced(params: {
     client: LCodeProtocolClient;
     reason: string;
+    workspace: LCodeAgentWorkspaceTarget;
   }): Promise<void> {
     if (!accountProviderConfigSource) return;
     const previous = accountConfigSyncByClient.get(params.client) ?? Promise.resolve();
     const current = previous
       .catch(() => {
-        // 前一次失败不能阻断后续���新的 Account Config；当前调用会重新尝试。
+        // 前一次失败不能阻断后续更新；当前调用会重新读取账号配置。
       })
       .then(async () => {
         // 排队前异步读取可能晚返回，把旧结果排在新结果之后。读取与交付
         // 共用现有 Client 串行队列；不新增发送屏障，也不按内容 revision 猜测时间先后。
         const snapshot = await accountProviderConfigSource.read();
+        // 读取账号期间 stdio 可能已经关闭，不能再向旧进程交付新账号。
+        if (params.client.isDisposed) throw createRuntimeUnavailableError(params.workspace);
         if (accountConfigReceivedRevisionByClient.get(params.client) === snapshot.revision) return;
         const result = await params.client.request(
           lcodeProtocolMethods.providerUpdateAccountConfig,
@@ -1480,6 +1486,9 @@ export function createLCodeAgentService(
     accountConfigSyncByClient.set(params.client, current);
     try {
       await current;
+    } catch (error) {
+      if (params.client.isDisposed) throw createRuntimeUnavailableError(params.workspace);
+      throw error;
     } finally {
       if (accountConfigSyncByClient.get(params.client) === current) {
         accountConfigSyncByClient.delete(params.client);
@@ -1487,22 +1496,12 @@ export function createLCodeAgentService(
     }
   }
 
-  async function ensureAccountProviderConfigSynced(params: {
-    client: LCodeProtocolClient;
-    reason: string;
-    workspace: LCodeAgentWorkspaceTarget;
-  }): Promise<void> {
-    await syncAccountProviderConfigToClient({
-      client: params.client,
-      reason: params.reason,
-    });
-  }
-
   async function handleAccountProviderConfigChanged(reason: string): Promise<void> {
     await Promise.all(
       Array.from(activeClientsByWorkspaceKey.values()).map(async (active) => {
-        await syncAccountProviderConfigToClient({
+        await ensureAccountProviderConfigSynced({
           client: active.client,
+          workspace: active.workspace,
           reason,
         });
       }),
@@ -3479,7 +3478,7 @@ export function createLCodeAgentService(
 
   async function releaseIdleWorkspaceInternal(params: LCodeAgentWorkspaceTarget): Promise<boolean> {
     const workspaceKey = resolveWorkspaceKey(params);
-    cancelWaitingWorkspaceStartup(workspaceKey);
+    // 内存回收也会探测受保护工作区；拒绝释放时不能打断已有发送的启动或换代。
     if (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity))
       return false;
     if (
@@ -3487,6 +3486,7 @@ export function createLCodeAgentService(
       !idleWatchdog.hasOtherLiveLocalWorkspace(workspaceKey)
     )
       return false;
+    cancelWaitingWorkspaceStartup(workspaceKey);
     return processManager.releaseIdleWorkspace(params);
   }
 
@@ -5359,6 +5359,13 @@ export function createLCodeAgentService(
         Math.round(performance.now() - providerRegistryStartedAt),
       );
       const { resumeThoughtLevel, taskMetaReadMs } = await taskMeta;
+      // 读取索引期间可能发生换代，订阅由视图统一退避，Host 不另启重试。
+      if (
+        client.isDisposed ||
+        activeClientsByWorkspaceKey.get(resolveWorkspaceKey(params))?.client !== client
+      ) {
+        throw createRuntimeUnavailableError(params);
+      }
       const topic = conversationTopic(params.sessionId);
       const cliRequestStartedAt = performance.now();
       const result = await client.request(
@@ -5442,93 +5449,98 @@ export function createLCodeAgentService(
           }),
       );
       try {
-        const resolved = await resolveV4ConversationCommand({
-          target: params,
-          envelope: params.envelope,
-          getClient,
-          getExistingClient: (target) => getReadOnlyClient(target, "existing-only"),
-        });
-        if (resolved.kind === "noop") {
-          timing.finish("completed");
-          return resolved.ack;
-        }
-        const { client } = resolved;
-        timing.mark("client_ready");
-        await ensureSubmissionSupport(client, params.envelope.type, params.envelope.payload);
-        // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
-        // 真值；host 内部 adapter 直调仍兼容显式 clientMode。
-        if (params.envelope.type === "createSession") {
-          // V4 草稿预热直接走 command 转发；新会话创建前只需等待 Account Config，
-          // LCode Built-in / Personal 已由 Worker 进程 Registry 自己装配。
-          await ensureAccountProviderConfigSynced({
-            client,
-            reason: "v4_command_create_session",
-            workspace: params,
-          });
-        }
-        let envelope = await buildConversationCommandEnvelope(params);
-        timing.mark("command_ready");
-        // TTFT 首版只允许可信桌面本地 continuous，手机/远端透传不能开启本地观测。
-        if (
-          commandClientMode !== "desktop-continuous" ||
-          params.workspaceIdentity?.trim() ||
-          params.remoteSessionId
-        ) {
-          const { ttft: _ttft, ...withoutTtft } = envelope;
-          envelope = withoutTtft;
-        }
-        if (envelope.type === "sendText" && envelope.sessionId) {
-          const payload = commandPayloadSchemas.sendText.parse(envelope.payload);
-          const browserAmbientContext = await collectBrowserAmbientContext(
-            options?.browserControlExecutor,
-            {
-              sessionId: envelope.sessionId,
-              workspacePath: params.workspacePath,
-              ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
-              ...(params.remoteSessionId ? { remoteSessionId: params.remoteSessionId } : {}),
-              clientMode: commandClientMode,
-            },
-          );
-          if (browserAmbientContext) {
-            envelope = {
-              ...envelope,
-              payload: { ...payload, browserAmbientContext },
+        const workspaceKey = resolveWorkspaceKey(params);
+        return await commandPreparations.run({
+          type: params.envelope.type,
+          workspaceKey,
+          isCurrent: (client) => activeClientsByWorkspaceKey.get(workspaceKey)?.client === client,
+          unavailable: () => createRuntimeUnavailableError(params),
+          resolve: () =>
+            resolveV4ConversationCommand({
+              target: params,
+              envelope: params.envelope,
+              getClient,
+              getExistingClient: (target) => getReadOnlyClient(target, "existing-only"),
+            }),
+          prepare: async (client) => {
+            timing.mark("client_ready");
+            await ensureSubmissionSupport(client, params.envelope.type, params.envelope.payload);
+            // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
+            // 真值；host 内部 adapter 直调仍兼容显式 clientMode。
+            if (params.envelope.type === "createSession") {
+              // V4 草稿预热直接走 command 转发；新会话创建前只需等待 Account Config，
+              // LCode Built-in / Personal 已由 Worker 进程 Registry 自己装配。
+              await ensureAccountProviderConfigSynced({
+                client,
+                reason: "v4_command_create_session",
+                workspace: params,
+              });
+            }
+            let envelope = await buildConversationCommandEnvelope(params);
+            timing.mark("command_ready");
+            // TTFT 首版只允许可信桌面本地 continuous，手机/远端透传不能开启本地观测。
+            if (
+              commandClientMode !== "desktop-continuous" ||
+              params.workspaceIdentity?.trim() ||
+              params.remoteSessionId
+            ) {
+              const { ttft: _ttft, ...withoutTtft } = envelope;
+              envelope = withoutTtft;
+            }
+            if (envelope.type === "sendText" && envelope.sessionId) {
+              const payload = commandPayloadSchemas.sendText.parse(envelope.payload);
+              const browserAmbientContext = await collectBrowserAmbientContext(
+                options?.browserControlExecutor,
+                {
+                  sessionId: envelope.sessionId,
+                  workspacePath: params.workspacePath,
+                  ...(params.workspaceIdentity
+                    ? { workspaceIdentity: params.workspaceIdentity }
+                    : {}),
+                  ...(params.remoteSessionId ? { remoteSessionId: params.remoteSessionId } : {}),
+                  clientMode: commandClientMode,
+                },
+              );
+              if (browserAmbientContext) {
+                envelope = {
+                  ...envelope,
+                  payload: { ...payload, browserAmbientContext },
+                };
+              }
+            }
+            const { activationWorkspace: _untrustedActivation, ...wireEnvelope } = envelope;
+            const connection = readTrustedLCodeAgentV4Connection(params);
+            let activationWorkspace: LCodeWorkspaceRef | undefined;
+            if (connection && envelope.type === "sendText" && envelope.sessionId) {
+              const ownershipKey = v4SubscriptionOwnershipKey({
+                workspaceKey: resolveWorkspaceKey(params),
+                topic: conversationTopic(envelope.sessionId),
+                connectionId: connection.connectionId,
+              });
+              const routeKey = v4RouteKeyByOwnership.get(ownershipKey);
+              if (!routeKey || v4SubscriptionRoutes.get(routeKey)?.client !== client) {
+                // 冷历史或旧代订阅不能证明当前进程已恢复会话。发送前交付实际执行端的账号配置。
+                await ensureAccountProviderConfigSynced({
+                  client,
+                  reason: "v4_command_cold_send",
+                  workspace: params,
+                });
+                activationWorkspace = buildWorkspaceRef(params);
+              }
+            }
+            return async () => {
+              timing.finish("completed");
+              const ack = await client.request(
+                V4_METHODS.command,
+                activationWorkspace ? { ...wireEnvelope, activationWorkspace } : wireEnvelope,
+                commandAckSchema,
+              );
+              // duplicate 仅证明曾处理过命令，不能用迟到回执覆盖之后的会话配置。
+              pendingInteractionCleanup.onCommandAck(params, envelope, ack);
+              return ack;
             };
-          }
-        }
-        const { activationWorkspace: _untrustedActivation, ...wireEnvelope } = envelope;
-        const connection = readTrustedLCodeAgentV4Connection(params);
-        let activationWorkspace: LCodeWorkspaceRef | undefined;
-        if (connection && envelope.type === "sendText" && envelope.sessionId) {
-          const ownershipKey = v4SubscriptionOwnershipKey({
-            workspaceKey: resolveWorkspaceKey(params),
-            topic: conversationTopic(envelope.sessionId),
-            connectionId: connection.connectionId,
-          });
-          const routeKey = v4RouteKeyByOwnership.get(ownershipKey);
-          if (!routeKey || v4SubscriptionRoutes.get(routeKey)?.client !== client) {
-            // 冷历史或旧代订阅不能证明当前进程已恢复会话。发送前交付实际执行端的账号配置。
-            await ensureAccountProviderConfigSynced({
-              client,
-              reason: "v4_command_cold_send",
-              workspace: params,
-            });
-            activationWorkspace = buildWorkspaceRef(params);
-          }
-        }
-        timing.finish("completed");
-        const ack: CommandAck = await client.request(
-          V4_METHODS.command,
-          activationWorkspace ? { ...wireEnvelope, activationWorkspace } : wireEnvelope,
-          commandAckSchema,
-        );
-        // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
-        // 任一 authority 到达后即返回；人工审核不能占用 Host RPC，因此继续使用统一默认
-        // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
-        // duplicate 只证明 commandId 曾处理过，不证明其目标仍是当前 session 配置。
-        // 旧 B 命令在用户已切 C 后重放时，不能借 duplicate 把派生缓存再改回 B。
-        pendingInteractionCleanup.onCommandAck(params, envelope, ack);
-        return ack;
+          },
+        });
       } catch (error) {
         timing.finish("failed");
         throw error;

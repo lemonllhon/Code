@@ -172,3 +172,31 @@ Desktop continuous 与手机 replayable 使用同一 Host 读顺序和 CLI 冷�
 - Agent 已启动而 CLI 首次恢复该会话时，Host 也记录冷订阅的阶段与总耗时。沿用 CLI ACK 已有的 sessionRuntimeState，分辨进程冷与会话冷。复用进程且复用会话的普通订阅沿现行日志。
 - Renderer 在同代的 initial snapshot 实际应用后记录到达、应用和 ACK 到投影应用总耗时。此指标是投影就绪，完整 React 绘制继续由已有 telemetry 计算。补放、旧代首帧和重复分片不重复计入；保留 desktop-continuous 与 web-remote-replayable 交付规则。
 - Host 夹具覆盖两种交付模式，验证冷进程、热进程冷会话均记录，热进程热会话沿通常日志。Renderer 夹具验证只记录同代首帧实际应用，旧代、重复 initial 和 recovery 不增加样本。远控全量 259 项通过、1 项跳过。
+
+## 2026-12-21 冷发送和订阅在 Agent 退出时的行为（#7）
+
+Host 以现有 workspace identity 和当前活动 client 为准。账号配置读取、能力协商和浏览器上下文准备期间，Agent 可能已经退出。仅对 createSession 和 sendText 的派发前准备允许一次换代，沿用原始 commandId、workspaceIdentity、remoteSessionId 和可信连接。新一代必须重新协商能力并取得当前账号配置。显式释放、关闭 Host 和撤销工作区启动会取消这项恢复。已交给 command 请求的失败仍由命令查询与既有确认机制处理，绝不自动再发。deleteSession 仍只使用现存进程。
+
+```mermaid
+sequenceDiagram
+  participant View as 桌面连续流或手机补放
+  participant Host as 窗口 Host
+  participant CLI as 工作区 Agent
+  View->>Host: 同一工作区与命令标识
+  Host->>CLI: 准备会话与账号配置
+  CLI-->>Host: 进程失效
+  alt 未派发且工作区未释放
+    Host->>CLI: 至多重新准备一次
+    Host->>CLI: 仅向当前代发送一次命令
+  else 已派发
+    Host-->>View: 保留原错误，查询命令状态
+  end
+  View->>Host: 订阅失败由视图统一退避
+  Host-->>View: 当前代首帧或恢复帧应用完成才复位计数
+```
+
+订阅准备失效返回既有 runtime unavailable 错误。连续启动信号不能清零重试次数，三次退避耗尽后保留历史和手动重连入口，旧代迟到帧无效。桌面连续订阅与手机快照补放使用相同上限，保留原投影水位规则。内存压力回收与常规释放共享无项目工作区前景保护，远程工作区不参与本地回收。不改变协议、持久化和运行中命令所有权。
+
+回收探测命中受保护工作区时必须在取消等待前返回。验收时让 SSH 工作区在读取配置过程中收到一次无效回收请求，再模拟 Agent 退出，仍应完成一次换代并仅派发一条命令。新建会话和向已有会话发送都要覆盖准备期间的进程退出。
+
+订阅 ACK 只代表路由已建立，不能复位计数。视图须处于 live 且已完成同步（含水位对齐的续传或同订阅恢复）。验收覆盖每次拿到 ACK 后、首帧前退出，耗尽后停止自动重连；同步完成后新的断线获得完整重试额度。

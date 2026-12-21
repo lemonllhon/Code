@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  isRemoteWorkspaceIdentity,
   lcodeProtocolMethods,
   lcodeSessionStateSnapshotSchema,
   resolveWorkspaceKey,
@@ -131,7 +130,7 @@ export function createAgentServiceMemoryReclaimer(deps: {
   getProcessManager: () => LCodeAgentProcessManager;
   getPluginProcessManager: () => LCodeAgentProcessManager;
   getMcpStatusProcessManager: () => LCodeAgentProcessManager;
-  cancelWaitingWorkspaceStartup: (workspaceKey: string) => void;
+  releaseIdleWorkspace: (workspace: LCodeAgentWorkspaceTarget) => Promise<boolean>;
 }): NonNullable<LCodeAgentProcessManagerOptions["reclaimMemoryUnderPressure"]> {
   return async (context) => {
     if (await deps.injectedReclaimer?.(context)) {
@@ -151,14 +150,8 @@ export function createAgentServiceMemoryReclaimer(deps: {
       for (const candidate of chatManager.listLiveWorkspaces()) {
         const candidateKey = resolveWorkspaceKey(candidate);
         if (candidateKey === context.workspaceKey) continue;
-        if (
-          (candidate as LCodeAgentWorkspaceTarget).workspaceIdentity &&
-          isRemoteWorkspaceIdentity((candidate as LCodeAgentWorkspaceTarget).workspaceIdentity!)
-        ) {
-          continue;
-        }
-        deps.cancelWaitingWorkspaceStartup(candidateKey);
-        if (await chatManager.releaseIdleWorkspace(candidate)) {
+        // 内存压力也必须经过前景无项目和远程保护，不能绕过 Host 直接释放进程。
+        if (await deps.releaseIdleWorkspace(candidate)) {
           return true;
         }
       }

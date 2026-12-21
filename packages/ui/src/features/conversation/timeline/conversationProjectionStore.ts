@@ -288,6 +288,8 @@ export class ConversationProjectionStore {
         (this.awaitingInitial !== null ||
           this.recovery !== null ||
           !this.subscriptionHasAppliedBase));
+    // ACK 到首帧之间也会退出；只有当前订阅真正同步完成才复位重连额度。
+    if (next.status === "live" && !syncing) this.runtimeRecycleRetryAttempt = 0;
     if (Object.keys(patch).length === 0 && this.state.syncing === syncing) return;
     this.state = { ...next, syncing };
     for (const listener of this.listeners) listener();
@@ -406,7 +408,6 @@ export class ConversationProjectionStore {
       // 的在途 resync 注定被 notOwned 拒绝。换代成功即丢弃旧 recovery——新订阅的 initial
       // 会原子替换整个投影，旧恢复流已无意义；否则其迟到失败会把 live 的新订阅打成 error。
       this.discardRecovery();
-      this.runtimeRecycleRetryAttempt = 0;
       this.initialSubscribeAckAt = monotonicNow();
       this.subscriptionHasAppliedBase = Boolean(
         snapshot && result.ack.mode === "resume" && result.ack.logEpoch === snapshot.logEpoch,
@@ -592,25 +593,24 @@ export class ConversationProjectionStore {
     // 旧 subscriptionId 属于已死 runtime，不得再 unsubscribe（host 侧 owner 已失效）。
     this.setState({ status: "connecting", subscriptionId: null });
     // 不能只 dormant 等 available：agent 懒启动，dispose 后无人拉起时该信号永不到达，
-    // 面板会永久转圈。退避重连自身会拉起 runtime；available 先到则复位计数并即时重连。
+    // 面板会永久转圈。退避重连自身会拉起 runtime；仅完成同步才能复位计数。
     if (this.scheduleRuntimeRecycleReconnect(this.generation)) return;
     // 退避额度耗尽（runtime 反复回收）：必须落 error 暴露「重新连接」入口，
     // 否则 connecting 无 timer 就是永久转圈，连手动重试都没有。
     this.setState({ status: "error", lastError: RUNTIME_RECYCLED_ERROR });
   }
 
-  /** 新 runtime 就绪：与 onRuntimeRestart 同义，携原水位重订阅。 */
   private handleRuntimeAvailable(): void {
     if (this.closed) return;
-    this.clearRuntimeRecycleRetry();
-    this.runtimeRecycleRetryAttempt = 0;
-    if (this.connectInFlight === this.generation) {
-      // 冷启动 spawn 会在首次 subscribe ACK
-      // 返回前广播 available。若这里立即再 connect，服务端会按同一 connection/topic
-      // 替换旧订阅；旧 ACK 随即被本地代际防护退订，首帧交接存在竞态，面板可能永久无快照。
-      // 当前在途 connect 已经负责完成这次启动，不需要重复重订阅。
+    // spawn 可能紧接着断流，不能让每一代的 available 续满退避额度或绕过手动重试。
+    if (
+      this.state.status === "error" &&
+      this.runtimeRecycleRetryAttempt >= RUNTIME_RECYCLE_RETRY_DELAYS_MS.length
+    )
       return;
-    }
+    // 当前在途订阅自己触发的 available，重订会驱逐尚未收到 ACK 的订阅。
+    if (this.connectInFlight === this.generation) return;
+    this.clearRuntimeRecycleRetry();
     this.handleRuntimeRestart("runtimeRestart");
   }
 

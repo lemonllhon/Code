@@ -102,6 +102,81 @@ function endpoint(
 }
 
 for (const profile of ["continuous", "replayable"] as const) {
+  test(`${profile}: ACK without initial delivery cannot replenish runtime retries`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const publisher = new ConversationTopicPublisher("remote-task", "epoch");
+    publisher.ingest(title(1));
+    const peer = endpoint(publisher, "flapping-after-ack", profile);
+    const subscribe = peer.transport.subscribe;
+    let attempts = 0;
+    peer.transport.subscribe = async (params) => {
+      attempts++;
+      peer.runtime("available");
+      return subscribe(params);
+    };
+    const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
+    const off = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
+    t.after(async () => {
+      off();
+      await store.close();
+    });
+    peer.transport.dropInitial = true;
+    await store.connect();
+    const interrupt = async (delay: number) => {
+      peer.runtime("unavailable");
+      t.mock.timers.tick(delay);
+      await nextTurn();
+    };
+    for (const delay of [250, 1000, 3000, 3000]) await interrupt(delay);
+    assert.equal(attempts, 4);
+    assert.equal(store.getState().status, "error");
+    await store.retry();
+    await interrupt(250);
+    peer.transport.dropInitial = false;
+    await interrupt(1000);
+    assert.equal(store.getState().syncing, false);
+    assert.equal(store.getState().snapshot?.seq, 1);
+    await interrupt(250);
+    assert.equal(store.getState().syncing, false);
+    assert.equal(attempts, 8);
+  });
+
+  test(`${profile}: repeated spawn before subscription ACK exhausts the retry budget`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const publisher = new ConversationTopicPublisher("remote-task", "epoch");
+    publisher.ingest(title(1));
+    const peer = endpoint(publisher, "flapping", profile);
+    const subscribe = peer.transport.subscribe;
+    let attempts = 0;
+    const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
+    const off = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
+    t.after(async () => {
+      off();
+      await store.close();
+    });
+    await store.connect();
+    peer.transport.subscribe = async () => {
+      attempts++;
+      peer.runtime("available");
+      peer.runtime("unavailable");
+      throw new Error("fault.subscription.runtimeRestarted");
+    };
+    peer.runtime("unavailable");
+    for (const delay of [250, 1000, 3000, 3000]) {
+      t.mock.timers.tick(delay);
+      await nextTurn();
+    }
+    assert.equal(attempts, 3);
+    assert.equal(store.getState().status, "error");
+    assert.equal(store.getState().snapshot?.seq, 1);
+    peer.runtime("available");
+    await nextTurn();
+    assert.equal(attempts, 3);
+    peer.transport.subscribe = subscribe;
+    await store.retry();
+    assert.equal(store.getState().status, "live");
+  });
+
   test(`${profile}: reconnect to the same publisher settles without any new task output`, async (t) => {
     const publisher = new ConversationTopicPublisher("remote-task", "epoch");
     publisher.ingest(title(1));
