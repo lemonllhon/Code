@@ -370,3 +370,45 @@ test("real TS semantic rename blocks shadowing & keywords, allows property keywo
   assert.doesNotMatch(firstPart!, /secondCount/);
   assert.match(secondPart!, /const secondCount = base \+ 1;/);
 });
+
+test("real TS Read, previewRename and ApplyPatch preserve UTF-8 BOM and line separators", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-format-e2e-"));
+  const manager = await createWorkspaceLiveLsp(root);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const executor = buildExecutor({
+    sessionId: "lsp-format",
+    getWorkingDirectory: () => root,
+    workspaceRoot: root,
+    lspPort: manager,
+  });
+  const formats = ["\n", "\r\n", "\r"];
+  await writeFile(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+  const source = (id: number, name: string) =>
+    "\uFEFF" +
+    [`const ${name} = 7;`, "// 中文", `export const result = ${name};`, ""].join(formats[id]);
+  for (const id of formats.keys())
+    await writeFile(join(root, `src${id}.ts`), source(id, "oldValue"));
+  for (const id of formats.keys()) {
+    const file_path = `src${id}.ts`;
+    const request = { operation: "previewRename", file_path, line: 3, character: 23 };
+    const read = await executor.execute({ id: "read-" + id, name: "Read", input: { file_path } });
+    assert.equal(read.success, true, JSON.stringify(read.error));
+    const planned = await executor.execute({
+      id: "preview-" + id,
+      name: "LSP",
+      input: { ...request, new_name: "freshValue" },
+    });
+    assert.equal(planned.success, true, JSON.stringify(planned.error));
+    const { patch, digest } = parseJsonBody(planned.modelContent).preview;
+    const written = await executor.execute({
+      id: "write-" + id,
+      name: "ApplyPatch",
+      input: { patch, semantic: { ...request, query: "freshValue", digest } },
+    });
+    assert.equal(written.success, true, JSON.stringify(written.error ?? written.modelContent));
+    assert.deepEqual(await readFile(join(root, file_path)), Buffer.from(source(id, "freshValue")));
+  }
+});

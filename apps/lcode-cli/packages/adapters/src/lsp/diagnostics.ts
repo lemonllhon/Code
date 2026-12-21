@@ -205,6 +205,17 @@ export class Report {
    * 修复依据：先将全部规范化后的诊断按稳定全序排序，再执行 `offset`、`MAX_DIAGNOSTICS` 与字节上限切片。
    */
   finish(version: number): LspResult {
+    const page = this.collect(MAX_DIAGNOSTICS);
+    return {
+      operation: "diagnostics",
+      version,
+      status: page.reasons?.length ? "partial" : page.diagnostics.length ? "ok" : "empty",
+      ...page,
+    };
+  }
+
+  // 工作区与单文档共用校验、排序和脱敏，按各自的协议预算只截取一次。
+  collect(limit: number) {
     // 根因：codeActions 此前复用常规诊断首页（50 条上限），当目标错误排在第 51 条及以后时上下文丢失。
     // 修复依据：传入 matchPosition 时先按光标覆盖范围过滤再执行排序与 50 条切片，不扩大常规诊断单页输出。
     const scoped = this.matchPosition
@@ -216,7 +227,7 @@ export class Report {
     const start = Math.min(this.offset, sorted.length);
     const diagnostics: Diagnostic[] = [];
     for (let i = start; i < sorted.length; i++) {
-      if (diagnostics.length === MAX_DIAGNOSTICS) {
+      if (diagnostics.length === limit) {
         this.reasons.add("location_limit");
         break;
       }
@@ -233,10 +244,7 @@ export class Report {
     const { reasons } = this;
     const omitted = Math.max(0, sorted.length - (start + diagnostics.length));
     return {
-      operation: "diagnostics",
-      version,
       diagnostics,
-      status: reasons.size ? "partial" : diagnostics.length ? "ok" : "empty",
       truncated: omitted > 0 || reasons.has("output_limit"),
       omitted,
       ...(reasons.size ? { reasons: [...reasons] } : {}),

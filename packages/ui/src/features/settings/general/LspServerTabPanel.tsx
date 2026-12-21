@@ -21,6 +21,13 @@ import { LspPackageControls } from "./LspPackageControls.js";
 type Settings = ReturnType<typeof useLspSettings>;
 type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
 export type KnownLspServer = Omit<Server, "id"> & { id: LspManagedId };
+export type LspAuthorizedRootsState = "authorized" | "none" | "unknown";
+
+const availability = {
+  authorized: "available",
+  none: "untrusted",
+  unknown: "unknownTrust",
+} as const;
 
 const languages: Record<LspManagedId, string> = {
   typescript: "TypeScript / JavaScript",
@@ -53,7 +60,7 @@ export function LspServerTabPanel({
   entries,
   knownCount,
   enabled,
-  hasAuthorizedWorkspace,
+  authorizationState,
   settings,
 }: {
   group: "builtIn" | "optional";
@@ -61,7 +68,7 @@ export function LspServerTabPanel({
   entries: readonly KnownLspServer[];
   knownCount: number;
   enabled: boolean;
-  hasAuthorizedWorkspace: boolean;
+  authorizationState: LspAuthorizedRootsState;
   settings: Settings;
 }) {
   const { intl } = useLCodeIntl();
@@ -103,12 +110,12 @@ export function LspServerTabPanel({
           {entries.map((server) => {
             const { id, detail } = server;
             const optional = isOptionalLspServer(id);
+            // 服务探测依赖主目录，授权结论则覆盖本机所有目录。读取不全时保留未知状态。
             const status =
-              server.status === "untrusted" &&
+              (server.status === "untrusted" || server.status === "available") &&
               enabled &&
-              !server.switchedOff &&
-              hasAuthorizedWorkspace
-                ? "available"
+              !server.switchedOff
+                ? availability[authorizationState]
                 : server.status;
             // CLI 的 missing 也包含仅缺语言包的情况，不能把已检测到的 SDK 显示为缺失。
             const missingPack = optional && server.packInstalled === false && status === "missing";

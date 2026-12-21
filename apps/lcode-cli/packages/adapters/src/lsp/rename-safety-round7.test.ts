@@ -7,6 +7,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { bundledServers } from "./discovery.js";
 import { createLspManager } from "./index.js";
+import { applyPreviewPatch } from "./test-support/apply-preview-patch.js";
 
 function findPythonCommand(): string | undefined {
   for (const cmd of process.platform === "win32" ? ["python", "py"] : ["python3", "python"]) {
@@ -24,51 +25,6 @@ function findPythonCommand(): string | undefined {
 function runPython(cmd: string, file: string, cwd: string): string {
   const args = cmd === "py" ? ["-3", file] : [file];
   return execFileSync(cmd, args, { cwd, encoding: "utf8", windowsHide: true }).trim();
-}
-
-async function applyPreviewPatch(root: string, patchText: string): Promise<void> {
-  const lines = patchText.split("\n");
-  let idx = 0;
-  while (idx < lines.length) {
-    const line = lines[idx++]!;
-    if (!line.startsWith("*** Update File: ")) continue;
-    const relPath = line.slice("*** Update File: ".length).trim();
-    const target = join(root, relPath);
-    const original = await readFile(target, "utf8");
-    const eol = original.includes("\r\n") ? "\r\n" : "\n";
-    const trailingNl = original.endsWith("\n");
-    const fileLines = original.replaceAll("\r\n", "\n").split("\n");
-    if (trailingNl) fileLines.pop();
-    while (idx < lines.length && !lines[idx]!.startsWith("*** ")) {
-      if (!lines[idx]!.startsWith("@@")) {
-        idx++;
-        continue;
-      }
-      idx++;
-      const oldBlock: string[] = [];
-      const newBlock: string[] = [];
-      while (
-        idx < lines.length &&
-        !lines[idx]!.startsWith("@@") &&
-        !lines[idx]!.startsWith("*** ")
-      ) {
-        const row = lines[idx++]!;
-        if (row.startsWith(" ")) {
-          oldBlock.push(row.slice(1));
-          newBlock.push(row.slice(1));
-        } else if (row.startsWith("-")) oldBlock.push(row.slice(1));
-        else if (row.startsWith("+")) newBlock.push(row.slice(1));
-      }
-      const pos = fileLines.findIndex(
-        (_, start) =>
-          start + oldBlock.length <= fileLines.length &&
-          oldBlock.every((text, offset) => fileLines[start + offset] === text),
-      );
-      assert.ok(pos >= 0, `hunk mismatch in ${relPath}: ${JSON.stringify(oldBlock)}`);
-      fileLines.splice(pos, oldBlock.length, ...newBlock);
-    }
-    await writeFile(target, fileLines.join(eol) + (trailingNl ? eol : ""));
-  }
 }
 
 test(
@@ -449,23 +405,25 @@ test(
       writeFile(join(root, "helper.ts"), "export function readValue(): number { return 42; }\n"),
     ]);
 
-    const queryAtIndex = async (beforeErrors: number) => {
+    // 本例只对照诊断排序。逐次在活动监视器下新建查询目标时，迟到的写入事件可能使下一次查询失效。
+    // 启动服务前备齐三个输入，文件创建后的热同步由独立的 TS / Vue 用例验证。
+    const prepareCase = async (beforeErrors: number) => {
       const lines = Array.from(
         { length: beforeErrors },
         (_, i) => `const bad${i}: number = "err${i}";`,
       );
-      const targetLine = lines.length;
       lines.push("export const answer = readValue();");
       const fileName = `case_${beforeErrors}.ts`;
       await writeFile(join(root, fileName), lines.join("\n") + "\n");
-      const res = await manager.query({
-        workspaceRoot: root,
-        filePath: fileName,
-        operation: "codeActions",
-        position: { line: targetLine, character: 23 },
-      });
-      return res;
     };
+    await Promise.all([0, 49, 50].map(prepareCase));
+    const queryAtIndex = (beforeErrors: number) =>
+      manager.query({
+        workspaceRoot: root,
+        filePath: `case_${beforeErrors}.ts`,
+        operation: "codeActions",
+        position: { line: beforeErrors, character: 23 },
+      });
 
     const at1 = await queryAtIndex(0);
     const at50 = await queryAtIndex(49);

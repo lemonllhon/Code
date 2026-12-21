@@ -11,6 +11,9 @@ export const lspZhCN = {
   "settings.lsp.notRunning": "未启动",
   "settings.lsp.unknown": "运行状态未知",
   "settings.lsp.unknownTrust": "授权未知",
+  "settings.lsp.authorizationIncomplete": "尚无法确认本机是否有已授权的目录，请刷新后查看。",
+  "settings.lsp.skipUnknownFolders": "授权未知的目录不参与切换",
+  "settings.lsp.noToggleableFolders": "授权未知，当前没有可切换的目录",
   "settings.lsp.warning": "授权后，语言服务器可在此目录运行并读取项目文件。请只授权可信目录。",
   "settings.lsp.authorize": "授权",
   "settings.lsp.revoke": "撤销授权",
@@ -142,6 +145,10 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.notRunning": "Not running",
   "settings.lsp.unknown": "Runtime status unknown",
   "settings.lsp.unknownTrust": "Authorization unknown",
+  "settings.lsp.authorizationIncomplete":
+    "Refresh to check whether any local folders are authorized.",
+  "settings.lsp.skipUnknownFolders": "Folders with unknown authorization are skipped",
+  "settings.lsp.noToggleableFolders": "No folders can be toggled until authorization is known",
   "settings.lsp.warning":
     "Language servers can run in this directory and read project files. Only authorize directories you trust.",
   "settings.lsp.authorize": "Authorize",

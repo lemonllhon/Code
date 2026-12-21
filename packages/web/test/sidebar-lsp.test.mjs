@@ -82,6 +82,23 @@ test(
       `idle LSP icons must align vertically across different project name lengths (${idleToolsBox.x} vs ${idleSingleBox.x})`,
     );
     assert.equal(await project(base.name).locator("[data-project-folder-count]").count(), 0);
+    // 项目新建群聊入口位于新建任务与语言服务器之间，分别核对顺序和 gap-1，避免误判图标偏移。
+    const newGroup = (parent) =>
+      parent.getByRole("button", { name: "为该项目新建群聊", exact: true });
+    async function checkTrailingActions(parent, newTask, languageServers) {
+      const group = await newGroup(parent).boundingBox();
+      assert.ok(group, "each local project should expose its new group button");
+      for (const [left, right] of [
+        [newTask, group],
+        [group, languageServers],
+      ]) {
+        const gap = right.x - left.x - left.width;
+        assert.ok(
+          Math.abs(gap - 4) <= 1,
+          `expected adjacent sidebar actions with gap-1, got ${gap}px`,
+        );
+      }
+    }
     // 悬停项目标题展开操作区后，LSP 图标固定位于所有操作按钮之后（最右端），横向位置零位移且与空闲态/远端断连态严格对齐。
     await project(base.name).getByText(base.name, { exact: true }).hover();
     const singleMore = project(base.name).getByRole("button", { name: "更多", exact: true });
@@ -97,11 +114,7 @@ test(
       Math.abs(hoveredSingleBox.x - idleSingleBox.x) <= 1,
       `single LSP icon must stay pinned at the far right edge on hover (${idleSingleBox.x} -> ${hoveredSingleBox.x})`,
     );
-    assert.ok(
-      singleNewThreadBox.x + singleNewThreadBox.width <= hoveredSingleBox.x &&
-        hoveredSingleBox.x - (singleNewThreadBox.x + singleNewThreadBox.width) <= 8,
-      `single LSP icon must sit immediately after trailing action buttons (${singleNewThreadBox.x}+${singleNewThreadBox.width} vs ${hoveredSingleBox.x})`,
-    );
+    await checkTrailingActions(project(base.name), singleNewThreadBox, hoveredSingleBox);
     await row.getByText(combination.name, { exact: true }).hover();
     const comboMore = row.getByRole("button", { name: "更多", exact: true });
     await comboMore.waitFor();
@@ -113,11 +126,7 @@ test(
       Math.abs(hoveredToolsBox.x - idleToolsBox.x) <= 1,
       `combo LSP icon must stay pinned at the far right edge on hover (${idleToolsBox.x} -> ${hoveredToolsBox.x})`,
     );
-    assert.ok(
-      comboNewThreadBox.x + comboNewThreadBox.width <= hoveredToolsBox.x &&
-        hoveredToolsBox.x - (comboNewThreadBox.x + comboNewThreadBox.width) <= 8,
-      `combo LSP icon must sit immediately after trailing action buttons (${comboNewThreadBox.x}+${comboNewThreadBox.width} vs ${hoveredToolsBox.x})`,
-    );
+    await checkTrailingActions(row, comboNewThreadBox, hoveredToolsBox);
     assert.ok(
       Math.abs(hoveredToolsBox.x - hoveredSingleBox.x) <= 1,
       `hovered LSP icons must stay aligned in one rightmost column (${hoveredToolsBox.x} vs ${hoveredSingleBox.x})`,
@@ -262,6 +271,8 @@ test(
       true,
     );
     await row.getByRole("button", { name: "新建任务", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await newGroup(row).evaluate((el) => el === document.activeElement), true);
     await page.keyboard.press("Tab");
     assert.equal(await tools.evaluate((el) => el === document.activeElement), true);
     await tooltip.filter({ hasText: /已关闭/ }).waitFor();

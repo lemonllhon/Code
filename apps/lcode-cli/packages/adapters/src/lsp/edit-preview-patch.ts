@@ -65,9 +65,11 @@ export function applyTextEdits(
   edits: unknown[],
   skipBeforeStarts?: ReadonlySet<number>,
 ): { before: string; after: string; spans: RenamedSpan[] } {
-  const lines = text.split(/\r\n|\n/);
+  // 行索引必须与查询/编辑共用一套换行识别：CRLF、LF 以及少见的 CR-only 都是行分隔符。
+  const breaks = /\r\n|\n|\r/gu;
+  const lines = text.split(breaks);
   const rawStarts = [0];
-  for (const match of text.matchAll(/\n/g)) rawStarts.push(match.index + 1);
+  for (const match of text.matchAll(breaks)) rawStarts.push(match.index + match[0].length);
   const before = lines.join("\n");
   const lfStarts = [0];
   for (let i = 0; i < lines.length - 1; i++) lfStarts.push(lfStarts[i]! + lines[i]!.length + 1);
@@ -105,7 +107,7 @@ export function applyTextEdits(
       return {
         beforeStart: offset(edit.range.start),
         beforeEnd: offset(edit.range.end),
-        replacement: edit.newText.replaceAll("\r\n", "\n"),
+        replacement: edit.newText.replace(/\r\n?/gu, "\n"),
       };
     })
     .sort((a, b) => a.beforeStart - b.beforeStart || a.beforeEnd - b.beforeEnd);

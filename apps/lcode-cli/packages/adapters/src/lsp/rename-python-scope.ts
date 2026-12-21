@@ -13,6 +13,11 @@ import {
   type PySymbol,
 } from "./rename-python-expr.js";
 import {
+  captureAliasName,
+  extractConstructorCallName,
+  extractPyCallee,
+} from "./rename-python-callee.js";
+import {
   extractKnownPyDictKeys,
   parsePyImportStatement,
   scanPyCasePattern,
@@ -58,6 +63,7 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
       symbols: new Map(),
       knownDictVars: new Map(),
       aliases: new Map(),
+      instanceTypes: new Map(),
     };
     scopes.push(created);
     return created;
@@ -162,9 +168,12 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
     );
     if (dictKeys.size > 0) scope.knownDictVars.set(lhsCanon, dictKeys);
     else scope.knownDictVars.delete(lhsCanon);
+    const ctorName = extractConstructorCallName(tokens, rhsFrom, rhsTo, scope);
     if (rhsTo - rhsFrom === 1 && isPyIdentName(tokens[rhsFrom]))
-      scope.aliases.set(lhsCanon, tokens[rhsFrom]!.text);
+      scope.aliases.set(lhsCanon, captureAliasName(scope, tokens[rhsFrom]!.text));
     else scope.aliases.delete(lhsCanon);
+    if (ctorName) scope.instanceTypes.set(lhsCanon, ctorName);
+    else scope.instanceTypes.delete(lhsCanon);
   };
 
   const parseSimpleLine = (start: number, scope: PyScope): number => {
@@ -227,17 +236,18 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
           bindTarget(idx, colonIdx, scope);
           scanExpr(colonIdx + 1, eqIdx >= 0 ? eqIdx : end, scope);
           if (eqIdx >= 0) {
-            trackAssignedValue(idx, colonIdx, eqIdx + 1, end, scope);
             scanExpr(eqIdx + 1, end, scope);
+            trackAssignedValue(idx, colonIdx, eqIdx + 1, end, scope);
           }
         } else if (eqIdx >= 0) {
           const parts = splitPyTopLevel(tokens, idx, end, "=");
           const rhs = parts[parts.length - 1]!;
+          // Bill = Bill(...) 的右侧仍调用原对象，不能先清除 Bill 的旧绑定。
+          scanExpr(rhs.from, rhs.to, scope);
           for (let p = 0; p < parts.length - 1; p++) {
             bindTarget(parts[p]!.from, parts[p]!.to, scope);
             trackAssignedValue(parts[p]!.from, parts[p]!.to, rhs.from, rhs.to, scope);
           }
-          scanExpr(rhs.from, rhs.to, scope);
         } else scanExpr(idx, end, scope);
       }
       idx = end;
@@ -291,12 +301,15 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
         record(nameTok, scope, true, true);
         const tp = parseTypeParams(kwIdx + 2, scope);
         let cur = tp.next;
-        const baseRefs: Array<{ tok: PyToken; scope: PyScope }> = [];
+        let hasUnknownBase = false;
+        const baseRefs: PyClassInfo["baseRefs"] = [];
         if (tokens[cur]?.text === "(") {
           const close = findPyMatchingClose(tokens, cur, tokens.length);
           for (const arg of splitPyTopLevel(tokens, cur + 1, close, ",")) {
-            if (arg.to - arg.from === 1 && isPyIdentName(tokens[arg.from]))
-              baseRefs.push({ tok: tokens[arg.from]!, scope: tp.scope });
+            // 限定名基类与普通构造调用使用同一条模块解析路径，保留声明时的导入别名。
+            const callee = extractPyCallee(tokens, arg.to, tp.scope, arg.from);
+            if (callee) baseRefs.push({ callee, scope: tp.scope });
+            else if (arg.to > arg.from) hasUnknownBase = true;
           }
           scanCallArgs(cur + 1, close, tp.scope);
           cur = close + 1;
@@ -309,6 +322,7 @@ export function buildPythonScopeTree(source: string): PyScopeTree {
           classSymbolScope: scope,
           className: canonPyName(nameTok.text, scope.enclosingClassName),
           baseRefs,
+          hasUnknownBase,
           attrNames: new Set(),
         };
         classes.push(clsInfo);

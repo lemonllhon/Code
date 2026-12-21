@@ -78,3 +78,46 @@ test("bounded diagnostics compare complete scopes only and omit denied files", a
   assert.equal(partial.workspace?.comparison, undefined);
   assert.deepEqual(partial.workspace?.files, ["a.ts"]);
 });
+
+test("native diagnostics keep subsequent offsets and upstream omission metadata", async () => {
+  const workspaceRoot = resolve(".");
+  const anchor = {
+    workspaceRoot,
+    filePath: resolve("a.ts"),
+    position: { line: 0, character: 0 },
+    operation: "workspaceDiagnostics" as const,
+  };
+  const context = {
+    workspaceRoot,
+    abortSignal: new AbortController().signal,
+    allowLspRead: async () => true,
+  } as ToolExecutionContext;
+  const point = { line: 1, character: 1 };
+  for (const omitted of [0, 3]) {
+    const items = Array.from({ length: 70 }, (_, i) => ({
+      file_path: "a.ts",
+      message: "d" + i,
+      severity: 1 as const,
+      range: { start: point, end: point },
+    }));
+    const result = await workspaceScan(
+      context,
+      {
+        query: async () => ({
+          operation: "workspaceDiagnostics",
+          workspace: { scope: "workspace", files: ["a.ts"], items },
+          status: omitted ? "partial" : "ok",
+          omitted,
+          truncated: !!omitted,
+          ...(omitted ? { reasons: ["output_limit" as const] } : {}),
+        }),
+      },
+      { operation: anchor.operation, file_path: "a.ts", offset: 50 },
+      anchor,
+    );
+    assert.equal(result.workspace?.items.length, 20);
+    assert.equal(result.omitted, omitted);
+    assert.equal(result.truncated, !!omitted);
+    if (omitted) assert.ok(result.reasons?.includes("output_limit"));
+  }
+});

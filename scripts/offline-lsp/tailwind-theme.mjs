@@ -11,6 +11,7 @@ const scales = {
   margin: "margin",
   width: "width",
   height: "height",
+  size: "size",
   minWidth: "min-w",
   maxWidth: "max-w",
   minHeight: "min-h",
@@ -141,13 +142,24 @@ function collectConfigTokens(doc, parsed) {
     }
     const literal = (node) => ["StringLiteral", "NumericLiteral"].includes(node?.type);
     let text;
+    let lineHeight;
     if (literal(value)) text = String(value.value);
-    else if (value?.type === "ArrayExpression" && value.elements.every(literal))
+    // 字号元组的第二项是行高或选项，只有字体族等列表才以逗号拼接。
+    else if (value?.type === "ArrayExpression" && prefix.startsWith("--text-")) {
+      const [first, second] = value.elements.map((el) => resolve(unwrap(el)));
+      if (!literal(first)) return;
+      text = String(first.value);
+      const lh = literal(second)
+        ? second
+        : resolve(unwrap(properties(second).get("lineHeight")?.value));
+      if (literal(lh)) lineHeight = String(lh.value);
+    } else if (value?.type === "ArrayExpression" && value.elements.every(literal)) {
       text = value.elements.map((item) => item.value).join(", ");
-    else return;
+    } else return;
     visited.delete(prop);
     tokens.set(prefix, {
       value: text,
+      ...(lineHeight === undefined ? {} : { lineHeight }),
       location: { uri: doc.uri, range: rangeAt(prop.key.start, prop.key.end) },
     });
   }
@@ -243,12 +255,23 @@ export async function cssTheme(doc, ctx) {
     const { rangeAt } = createLineIndex(file.text);
     for (const block of text.matchAll(/@theme\b[^{}]*\{([^{}]*)\}/g)) {
       const start = block.index + block[0].indexOf("{") + 1;
-      for (const token of block[1].matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g)) {
+      for (const token of block[1].matchAll(/(--[\w*-]+)\s*:\s*([^;{}]+)/g)) {
+        const key = token[1];
+        const value = token[2].trim();
         const at = start + token.index;
-        tokens.set(token[1], {
-          value: token[2].trim(),
-          location: { uri: file.uri, range: rangeAt(at, at + token[1].length) },
-        });
+        const location = { uri: file.uri, range: rangeAt(at, at + key.length) };
+        // 重置以声明顺序为准，清理旧值后继续接收同一命名空间内的新声明。
+        if (/^--(?:[\w-]+-)?\*$/.test(key) && /^initial$/i.test(value)) {
+          const namespace = key.slice(0, -1);
+          for (const existing of tokens.keys()) {
+            if (existing.startsWith(namespace)) tokens.delete(existing);
+          }
+          if (key === "--*" || Object.values(scales).includes(namespace.slice(2, -1))) {
+            (tokens.disabled ??= new Set()).add(key);
+          }
+          continue;
+        }
+        tokens.set(key, { value, location });
       }
     }
   }

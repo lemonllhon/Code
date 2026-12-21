@@ -69,6 +69,8 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
   }
 
   const states = new Map<string, SimulatedFileEntry>();
+  const loadFile = (path: string) =>
+    loadInitialSimulatedFile(path, states, context, !!parsed.semantic);
   const orderedTouchedPaths: string[] = [];
   const markTouched = (entry: SimulatedFileEntry) => {
     if (!entry.touched) {
@@ -90,7 +92,7 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
       workingDirectory: patchBaseDir,
       workspaceRoot: context.workspaceRoot,
     });
-    const loadedResult = await loadInitialSimulatedFile(targetPath, states, context);
+    const loadedResult = await loadFile(targetPath);
     if (!loadedResult.ok) return loadedResult.failure;
     const loaded = loadedResult.entry;
 
@@ -140,7 +142,7 @@ const applyPatchHandler: ToolHandler = async (input, context) => {
 
     let destState = loaded;
     if (destPath !== targetPath) {
-      const loadedDest = await loadInitialSimulatedFile(destPath, states, context);
+      const loadedDest = await loadFile(destPath);
       if (!loadedDest.ok) return loadedDest.failure;
       if (loadedDest.entry.exists) {
         const destReadErr = checkUntouchedExistingReadState(loadedDest.entry, context);

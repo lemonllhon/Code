@@ -11,6 +11,7 @@ export interface WatchFlushContext {
   knownDirs?: Set<string>;
   knownDirsTruncated: boolean;
   knownFiles?: Set<string>;
+  hasFileBaseline?: (path: string) => boolean;
 }
 
 /** 刷新槽位挂起的目录核验与文件变更，返回 "restart" 表示必须重建语言服务连接。 */
@@ -60,18 +61,23 @@ export async function flushPendingWatchUpdates(
     snapshot.map(async ({ uri, absPath }) => {
       const exists = await stat(absPath).then(
         (info) => info.isFile(),
-        () => false,
+        (error: NodeJS.ErrnoException) =>
+          error.code === "ENOENT" || error.code === "ENOTDIR" ? false : undefined,
       );
       const normKey = normalizeWatchPath(absPath);
-      const created = Boolean(exists && ctx.knownFiles && !ctx.knownFiles.has(normKey));
-      return { uri, exists, normKey, created, type: !exists ? 3 : created ? 1 : 2 };
+      // 只从已确认的快照推断新建。忽略目录或快照截断时不应把所有修改都误报成新建。
+      const created =
+        exists &&
+        ctx.knownFiles &&
+        !ctx.knownFiles.has(normKey) &&
+        ctx.hasFileBaseline?.(absPath) !== false;
+      return { uri, exists, normKey, type: !exists ? 3 : created ? 1 : 2 };
     }),
   );
   signal.throwIfAborted();
   if (connection.failure) return "ok";
-  for (const item of resolved) {
-    if (item.created) ctx.knownFiles?.add(item.normKey);
-  }
+  // 访问失败不代表删除，失去文件状态时重建连接以重新同步。
+  if (resolved.some((item) => item.exists === undefined)) return "restart";
   for (const { uri, seq } of snapshot) {
     if (ctx.pendingChanges.get(uri)?.seq === seq) ctx.pendingChanges.delete(uri);
   }
@@ -94,5 +100,10 @@ export async function flushPendingWatchUpdates(
     )
     .map(({ uri, type }) => ({ uri, type }));
   if (changes.length) connection.notify("workspace/didChangeWatchedFiles", { changes });
+  // 新建和删除都在本轮交付后生效，避免多次入队提前覆盖新建、删除后重建误判为修改。
+  for (const item of resolved) {
+    if (item.type === 1) ctx.knownFiles?.add(item.normKey);
+    else if (!item.exists) ctx.knownFiles?.delete(item.normKey);
+  }
   return "ok";
 }

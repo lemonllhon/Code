@@ -213,12 +213,13 @@ export async function queryEditPreview(
     range: { start: point(d.range.start), end: point(d.range.end) },
   }));
   const range = diagnostics[0]?.range ?? { start: position, end: position };
-  const value = await connection.request(
+  const response = await connection.request(
     "textDocument/codeAction",
     { textDocument, range, context: { diagnostics, only: ["quickfix"] } },
     signal,
   );
-  if (value === null) return empty();
+  // 服务返回 null 与 [] 都只是“没有建议”，不能抹掉诊断阶段的覆盖范围信息。
+  const value = response === null ? [] : response;
   if (!Array.isArray(value)) return malformed();
   const actions = value.slice(0, 5).map((action: unknown) => {
     if (!isRecord(action) || typeof action.title !== "string") return malformed();
@@ -254,10 +255,12 @@ export async function queryEditPreview(
       files: [],
       text: actions.map((item, i) => String(i + 1) + ". " + item.title).join("\n"),
     });
+    result.omitted = report.omitted;
+    result.truncated = report.truncated;
     const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>(report.reasons);
     if (value.length > 5) {
       result.truncated = true;
-      result.omitted = value.length - 5;
+      result.omitted += value.length - 5;
       reasons.add("output_limit");
     }
     if (reasons.size) {
