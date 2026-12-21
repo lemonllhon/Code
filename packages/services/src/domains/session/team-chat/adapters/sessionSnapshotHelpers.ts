@@ -1,11 +1,80 @@
 import {
+  resolveWorkspaceKey,
   textFromLCodeMessageParts,
   type LCodeMessageWithParts,
   type LCodeSessionProjection,
   type LCodeSessionStateSnapshot,
   type TeamMemberLivePhase,
+  type TeamRoomProjectBinding,
 } from "@lcode/shared";
+import type { LCodeAgentSessionTarget } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { MemberTurnRunResult } from "../app/ports.js";
+
+export function memberResumeBlocker(
+  snapshot: LCodeSessionStateSnapshot,
+  target: LCodeAgentSessionTarget,
+  project: TeamRoomProjectBinding | null,
+  sourceOnly: boolean,
+): string | undefined {
+  // 工作树的执行目录不同于群绑定的项目，必须比对原项目身份，并保留本地路径兼容。
+  const workspace = snapshot.session.workspace;
+  const { executionBindingId, originWorkspacePath, originWorkspaceIdentity } = workspace;
+  const isWorktreeRoom = project?.isolation === "worktree";
+  const origin =
+    isWorktreeRoom && originWorkspacePath
+      ? { workspacePath: originWorkspacePath, workspaceIdentity: originWorkspaceIdentity }
+      : workspace;
+  if (
+    snapshot.session.sessionId !== target.sessionId ||
+    resolveWorkspaceKey(origin) !== resolveWorkspaceKey(target) ||
+    isWorktreeRoom !== Boolean(executionBindingId) ||
+    (isWorktreeRoom && !originWorkspacePath) ||
+    (project?.executionBindingId && project.executionBindingId !== executionBindingId)
+  ) {
+    return "恢复的会话、项目或工作树与原绑定不符，消息未发送。请检查群绑定后重试。";
+  }
+  // runtime 只包含尚未结束的轮次；历史投影中的 currentTurnId 在任务结束后仍可存在。
+  if (
+    !sourceOnly &&
+    (snapshot.runtime.activeTurnId || snapshot.runtime.pendingRequestIds?.length)
+  ) {
+    return "原会话仍在执行或等待审批，消息未发送。请先处理上一轮任务再重试。";
+  }
+  return undefined;
+}
+
+export function memberTurnBaseline(prior?: LCodeSessionStateSnapshot) {
+  return {
+    messageCount: prior?.messages.length ?? 0,
+    eventSeq: prior?.runtime.eventSeq ?? -1,
+    turnCount: prior?.projection.turnCount ?? -1,
+    lastErrorKey: JSON.stringify(prior?.projection.lastError ?? null),
+  };
+}
+
+export function hasMemberTurnSettled(
+  snapshot: LCodeSessionStateSnapshot,
+  baseline: ReturnType<typeof memberTurnBaseline>,
+  observedRunning: boolean,
+): boolean {
+  if (snapshot.runtime.activeTurnId) return false;
+  if (observedRunning) return true;
+  // 模型创建可能在写入消息前就失败。旧错误也可一直留在恢复快照中，
+  // 只有相对本轮基线的变化才是新失败的依据，不能按轮询经过的时间推断。
+  const projection = snapshot.projection;
+  if (
+    projection.status === "error" &&
+    projection.lastError &&
+    (JSON.stringify(projection.lastError) !== baseline.lastErrorKey ||
+      snapshot.runtime.eventSeq > baseline.eventSeq ||
+      projection.turnCount > baseline.turnCount)
+  ) {
+    return true;
+  }
+  return snapshot.messages
+    .slice(baseline.messageCount)
+    .some((msg) => msg.info.role === "assistant");
+}
 
 export function collectAssistantOutput(
   messages: readonly LCodeMessageWithParts[],

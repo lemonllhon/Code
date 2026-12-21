@@ -16,6 +16,7 @@ import type {
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { toast } from "@/components/ui/toast.js";
 import { logger } from "@/shared/lib/logger.js";
+import { teamCheckpointReason } from "./teamCheckpointView.js";
 
 function mergeRoomSnapshot(
   prev: TeamRoomSnapshot | null,
@@ -83,11 +84,9 @@ export function useTeamChatSummaryList(
   const attentionCount = rooms.reduce(
     (sum, item) =>
       sum +
-      (item.room.status === "paused_rate_limit" ||
-      item.room.status === "paused_approval" ||
-      item.room.status === "paused_stagnant" ||
+      (item.room.status === "paused_approval" ||
       item.pendingApprovalCount > 0 ||
-      item.rateLimitedMemberCount > 0
+      teamCheckpointReason(item.room, item.members)
         ? 1
         : 0),
     0,

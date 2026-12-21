@@ -5,8 +5,10 @@ import type {
   CreateTeamRoomInput,
   ModelSelection,
   ParseQuickTeamProjectCandidate,
+  TeamRoomControlInput,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
@@ -17,6 +19,7 @@ import { TeamRoomBuilder } from "./TeamRoomBuilder.js";
 import { TeamRoomComposer } from "./TeamRoomComposer.js";
 import { TeamRoomRightPanel } from "./TeamRoomRightPanel.js";
 import { TeamRoomTimeline } from "./TeamRoomTimeline.js";
+import { teamCheckpointView } from "./teamCheckpointView.js";
 import {
   ensureCompleteModelSelection,
   flattenModelSelectionView,
@@ -85,6 +88,7 @@ export function TeamChatWorkspace({
     resolvedBuilderSeed ?? undefined,
   );
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [resumingRoomId, setResumingRoomId] = useState<string | null>(null);
 
   useEffect(() => {
     if (resolvedBuilderSeed) {
@@ -189,6 +193,26 @@ export function TeamChatWorkspace({
   if (viewMode === "room" && roomState.snapshot) {
     const { room, members, messages, calls, goal, tasks, approvals, memories, liveTurns } =
       roomState.snapshot;
+    const checkpoint = teamCheckpointView(room, members, calls, resumingRoomId === room.roomId);
+    // 输入区和时间线共用提交状态，避免并行成员尚未结算时从另一处重复恢复。
+    const handleControl = async (control: TeamRoomControlInput) => {
+      if (control.action !== "resumeCheckpoint") {
+        await roomState.controlRoom(control);
+        return;
+      }
+      if (!checkpoint || checkpoint.busy) return;
+      setResumingRoomId(room.roomId);
+      try {
+        await roomState.controlRoom({
+          ...control,
+          memberId: control.memberId ?? checkpoint.blockedMembers[0]?.memberId,
+        });
+      } catch {
+        toast(t("teamChat.room.checkpointRetryFailed"), { variant: "warning" });
+      } finally {
+        setResumingRoomId((id) => (id === room.roomId ? null : id));
+      }
+    };
     return (
       <div
         data-testid="team-chat-room"
@@ -244,17 +268,16 @@ export function TeamChatWorkspace({
               room={room}
               members={members}
               messages={messages}
-              calls={calls}
+              checkpoint={checkpoint}
               approvals={approvals}
               liveTurns={liveTurns}
               modelOptions={modelOptions}
-              onControl={async (control) => {
-                await roomState.controlRoom(control);
-              }}
+              onControl={handleControl}
             />
             <TeamRoomComposer
               room={room}
               members={members}
+              checkpoint={checkpoint}
               onChangePermissionMode={async (permissionMode) => {
                 await roomState.mutateRoom({
                   kind: "setPermissionMode",
@@ -271,10 +294,9 @@ export function TeamChatWorkspace({
                 });
               }}
               onQuickContinue={async () => {
-                await roomState.controlRoom({
+                await handleControl({
                   action: "resumeCheckpoint",
                   roomId: room.roomId,
-                  applyToAllBlocked: true,
                 });
               }}
             />

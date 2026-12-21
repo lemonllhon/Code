@@ -11,6 +11,7 @@ import {
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TeamChatAvatarMosaic } from "./TeamChatAvatarMosaic.js";
+import { teamCheckpointReason } from "./teamCheckpointView.js";
 
 export interface TeamSidebarRoomActions {
   readonly openRoom: (roomId: string) => void;
@@ -36,8 +37,8 @@ export function TeamSidebarRoomItem({
 }) {
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
-  const { room, members, pendingApprovalCount, rateLimitedMemberCount } = item;
-  const isPaused = room.status === "paused_rate_limit" || rateLimitedMemberCount > 0;
+  const { room, members, pendingApprovalCount } = item;
+  const isPaused = Boolean(teamCheckpointReason(room, members));
   const hasApproval = pendingApprovalCount > 0;
   const isRunning =
     room.status === "running" || members.some((member) => member.status === "working");

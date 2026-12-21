@@ -18,12 +18,14 @@ test("agentSessionBridge serializes concurrent first-time worktree creation and 
     };
   }> = [];
   let createdCount = 0;
+  const sentSessions = new Set<string>();
 
   const fakeAgent = {
     async sendConversationCommandV4(params: { envelope: unknown }) {
       const parsed = parseCommandEnvelope(params.envelope);
       assert.equal(parsed.ok, true);
       const env = parsed.envelope as CommandEnvelope;
+      if (env.type === "sendText" && env.sessionId) sentSessions.add(env.sessionId);
       if (env.type === "createSession") {
         const payload = env.payload as (typeof createPayloads)[number];
         createPayloads.push(payload);
@@ -43,20 +45,25 @@ test("agentSessionBridge serializes concurrent first-time worktree creation and 
     },
     async readSession(params: { sessionId: string }) {
       return {
-        sessionId: params.sessionId,
         session: {
+          sessionId: params.sessionId,
           workspace: {
+            workspacePath: "E:/checkout",
+            workspaceKey: "E:/checkout",
+            originWorkspacePath: "E:/demo-repo",
             executionBindingId: "wt_bind_shared_1",
           },
         },
         runtime: { eventSeq: 2, activeTurnId: undefined, pendingRequestIds: [] },
         projection: { status: "idle", turnCount: 1, pendingPermissions: [] },
-        messages: [
-          {
-            info: { id: `m_${params.sessionId}`, role: "assistant" },
-            parts: [{ type: "text", text: `完成 ${params.sessionId}` }],
-          },
-        ],
+        messages: sentSessions.has(params.sessionId)
+          ? [
+              {
+                info: { id: `m_${params.sessionId}`, role: "assistant" },
+                parts: [{ type: "text", text: `完成 ${params.sessionId}` }],
+              },
+            ]
+          : [],
       } as unknown as LCodeSessionStateSnapshot;
     },
   } as unknown as ILCodeAgentService;

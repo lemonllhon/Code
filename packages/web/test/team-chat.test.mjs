@@ -46,6 +46,8 @@ for (const width of [390, 1280]) {
       await el("team-room-send-btn").click();
       await el("team-checkpoint-card").waitFor();
       await el("team-composer-checkpoint-banner").waitFor();
+      assert.match(await el("team-checkpoint-card").innerText(), /模型限流/);
+      assert.match(await el("team-checkpoint-card").innerText(), /后端工程师/);
       await el("team-checkpoint-model-select").selectOption("anthropic::claude-4.5-sonnet");
       await el("team-checkpoint-switch-resume-btn").click();
       await el("team-room-timeline").locator("code", { hasText: "frontendRun=2" }).waitFor();
@@ -57,6 +59,68 @@ for (const width of [390, 1280]) {
       await el("team-room-input").fill("继续");
       await el("team-room-send-btn").click();
       await el("team-room-timeline").locator("code", { hasText: "frontendRun=4" }).waitFor();
+
+      // 上一批已完成的委派不能混入 Chief 独立回合的恢复卡。旧版错误也必须可用键盘重试。
+      if (width === 390) await page.setViewportSize({ width: 320, height: 860 });
+      const checkpoint = el("team-checkpoint-card");
+      const retry = el("team-checkpoint-retry-same-btn");
+      async function pauseAt(kind) {
+        await el("team-room-input").fill(`模拟断点 ${kind}`);
+        await el("team-room-send-btn").click();
+        await checkpoint.waitFor();
+        assert.ok(await checkpoint.evaluate((card) => card.scrollWidth <= card.clientWidth));
+      }
+      await pauseAt("pending");
+      assert.equal(await retry.isDisabled(), true);
+      assert.equal(await el("team-composer-quick-continue").isDisabled(), true);
+      for (const kind of ["legacy", "session_unavailable", "session_not_found"]) {
+        await pauseAt(kind);
+        if (kind === "legacy") {
+          await el("team-room-back-btn").click();
+          const hubCard = page.locator('[data-testid^="team-room-card-"]').first();
+          await hubCard.getByText("成员会话暂时不可用").waitFor();
+          assert.doesNotMatch(await hubCard.innerText(), /限流|429|换模/);
+          await hubCard.getByRole("button", { name: "查看断点" }).click();
+          await checkpoint.waitFor();
+        }
+        const content = await checkpoint.innerText();
+        assert.match(content, /会话/);
+        assert.match(content, /原会话.*工作树/);
+        assert.doesNotMatch(content, /限流|429|换模|后端工程师|前端工程师/);
+        assert.equal(await el("team-checkpoint-model-select").count(), 0);
+        assert.equal(await el("team-checkpoint-switch-resume-btn").count(), 0);
+        assert.equal(await checkpoint.getByRole("checkbox").count(), 0);
+        const recover = checkpoint.getByRole("button", { name: "重试恢复会话" });
+        if (kind === "session_not_found") {
+          await recover.press("Enter");
+          await page.getByText("无法提交重试请求，请稍后重试。").waitFor();
+          assert.equal(await recover.isEnabled(), true);
+        }
+        await recover.press("Enter");
+        await checkpoint.waitFor({ state: "detached" });
+        await el("team-room-timeline").getByText("仅重试", { exact: true }).last().waitFor();
+      }
+      assert.equal(await el("team-room-timeline").getByText("仅重试", { exact: true }).count(), 3);
+      await pauseAt("execution_error");
+      assert.match(await checkpoint.innerText(), /执行失败/);
+      assert.doesNotMatch(await checkpoint.innerText(), /会话|限流|429/);
+      await retry.click();
+      await checkpoint.waitFor({ state: "detached" });
+      await pauseAt("stagnant");
+      assert.match(await checkpoint.innerText(), /无进展/);
+      assert.doesNotMatch(await checkpoint.innerText(), /失败|限流|429|换模/);
+      assert.equal(await el("team-checkpoint-model-select").count(), 0);
+      await el("team-composer-quick-continue").press("Enter");
+      await checkpoint.waitFor({ state: "detached" });
+      await pauseAt("mixed");
+      assert.match(await checkpoint.innerText(), /Chief.*会话/);
+      assert.match(await checkpoint.innerText(), /前端工程师.*限流/);
+      assert.equal(await checkpoint.getByRole("checkbox").count(), 0);
+      await el("team-checkpoint-model-select").selectOption("openai::gpt-5.3");
+      await el("team-checkpoint-switch-resume-btn").press("Enter");
+      await el("team-room-timeline").getByText("换模对象 frontend gpt-5.3").waitFor();
+      await checkpoint.waitFor({ state: "detached" });
+      if (width === 390) await page.setViewportSize({ width, height: 860 });
 
       // 4.5 群聊输入框权限模式下拉（支持切到「完全访问」）
       await el("team-permission-mode-trigger").click();

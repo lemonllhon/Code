@@ -1,12 +1,6 @@
-import type {
-  ModelSelection,
-  TeamCall,
-  TeamChatChangeEvent,
-  TeamChatNotice,
-  TeamMember,
-  TeamMemberLiveTurn,
-  TeamRoom,
-} from "@lcode/shared";
+import { recordMemberTurnFailure } from "./memberTurnFailure.js";
+import { isTeamSessionFailure, resolveWorkspaceKey } from "@lcode/shared";
+import type { ModelSelection, TeamMember } from "@lcode/shared";
 import {
   isRateLimitFailure,
   parseTeamActionsFromReply,
@@ -14,7 +8,11 @@ import {
 } from "../domain/protocol.js";
 import { buildMemberTurnPrompt } from "../domain/promptBuilder.js";
 import { applyMemberTeamActions } from "./actionApplier.js";
-import type { TeamChatStorePort, TeamMemberExecutionPort } from "./ports.js";
+import type {
+  MemberTurnDispatchContext,
+  MemberTurnExecutorDeps,
+  MemberTurnRunRequest,
+} from "./ports.js";
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -22,34 +20,6 @@ function makeId(prefix: string): string {
 
 function formatModelLabel(selection?: ModelSelection): string | undefined {
   return selection ? `${selection.providerId}/${selection.modelId}` : undefined;
-}
-
-export interface MemberTurnDispatchContext {
-  assignedCall?: TeamCall;
-  completedSiblingCalls?: readonly TeamCall[];
-  isResume?: boolean;
-  supplementText?: string;
-}
-
-export interface MemberTurnExecutorDeps {
-  store: TeamChatStorePort;
-  runner: TeamMemberExecutionPort;
-  activeAbortByKey: Map<string, AbortController>;
-  nowFn: () => number;
-  notifyRoom: (roomId: string, kind: TeamChatChangeEvent["kind"], notice?: TeamChatNotice) => void;
-  setLiveTurn: (roomId: string, turn: TeamMemberLiveTurn) => void;
-  clearLiveTurn: (roomId: string, memberId: string) => void;
-  appendSystemEvent: (
-    room: TeamRoom,
-    text: string,
-    meta?: Record<string, unknown>,
-    notice?: TeamChatNotice,
-  ) => void;
-  onAdminDelegations: (
-    roomId: string,
-    caller: TeamMember,
-    delegations: ReadonlyArray<{ to: string; goal: string; taskTitle?: string }>,
-  ) => Promise<void>;
 }
 
 export async function runSingleMemberTurn(
@@ -70,13 +40,27 @@ export async function runSingleMemberTurn(
     status: "working",
     lastErrorCode: undefined,
     lastErrorMessage: undefined,
+    lastFailureSource: undefined,
     activeTaskSummary: context.assignedCall?.goal ?? "正在回复群消息",
     updatedAt: nowFn(),
   };
   store.upsertMember(roomId, updatedMember);
   notifyRoom(roomId, "updated");
 
-  const unreadMessages = store.listMessages(roomId, member.lastReadSeq);
+  const currentPart = () => store.getRoom(roomId)?.partIndex === room.partIndex;
+  // 重试事件可能挤掉原提问。按邀请序号保留当时的输入，旧版断点从未读消息中定位提问。
+  const unread = store
+    .listMessages(roomId, member.lastReadSeq)
+    .filter((msg) => msg.partIndex === room.partIndex);
+  const inviteSeq =
+    context.inviteSeq ??
+    (context.isResume &&
+    !context.assignedCall &&
+    !context.completedSiblingCalls?.length &&
+    isTeamSessionFailure(member.lastErrorCode, member.lastErrorMessage)
+      ? unread.findLast((msg) => msg.senderType === "user")?.seq
+      : undefined);
+  const unreadMessages = inviteSeq ? unread.filter((msg) => msg.seq <= inviteSeq) : unread;
   const unreadAttachments = unreadMessages
     .filter((msg) => msg.senderType === "user" && msg.attachments.length > 0)
     .flatMap((msg) => msg.attachments)
@@ -101,22 +85,37 @@ export async function runSingleMemberTurn(
 
   try {
     let activeSelection = currentMember.modelSelection;
-    let result = await runner.runMemberTurn({
+    const request: MemberTurnRunRequest = {
       room,
       member: currentMember,
+      worktreeSourceSessionId:
+        room.project?.isolation === "worktree" &&
+        !room.project.executionBindingId &&
+        !currentMember.boundSessionId
+          ? members.find((candidate) => candidate.boundSessionId)?.boundSessionId
+          : undefined,
       modelSelection: activeSelection,
       prompt,
       ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
       signal: abortController.signal,
       onSessionBound: (boundSessionId) => {
+        if (!currentPart()) return;
         currentMember = { ...currentMember, boundSessionId, updatedAt: nowFn() };
         store.upsertMember(roomId, currentMember);
       },
       onProjectWorktreeBound: ({ executionBindingId, worktreeBranch }) => {
         const latestRoom = store.getRoom(roomId);
-        if (!latestRoom?.project || latestRoom.project.executionBindingId === executionBindingId) {
-          return;
+        // 并行恢复只能认领原项目同一段的工作树，迟到的回调不能覆盖已有树。
+        if (
+          !room.project ||
+          !latestRoom?.project ||
+          room.partIndex !== latestRoom.partIndex ||
+          resolveWorkspaceKey(room.project) !== resolveWorkspaceKey(latestRoom.project)
+        ) {
+          return false;
         }
+        if (latestRoom.project.executionBindingId === executionBindingId) return;
+        if (latestRoom.project.executionBindingId) return false;
         store.updateRoom({
           ...latestRoom,
           project: {
@@ -140,6 +139,7 @@ export async function runSingleMemberTurn(
         });
       },
       onYieldFloor: () => {
+        if (!currentPart()) return;
         appendSystemEvent(
           room,
           `${member.displayName} 正在后台持续执行（已让出群发言权，可随时插话）`,
@@ -147,6 +147,7 @@ export async function runSingleMemberTurn(
         );
       },
       onApprovalRequired: (approval) => {
+        if (!currentPart()) return;
         const entry = store.upsertApproval({
           approvalId: makeId("tapp"),
           roomId,
@@ -181,14 +182,15 @@ export async function runSingleMemberTurn(
           },
         );
       },
-    });
-
+    };
+    let result = await runner.runMemberTurn(request);
+    if (!currentPart()) return;
     const safeForAutoFallback =
       (updatedMember.readOnly || (result.toolSummary?.editedFiles ?? 0) === 0) &&
       Boolean(updatedMember.fallbackSelection) &&
       !abortController.signal.aborted;
     if (
-      (result.rateLimited || isRateLimitFailure(result.errorCode, result.errorMessage)) &&
+      isRateLimitFailure(result.errorCode, result.errorMessage, result.rateLimited) &&
       safeForAutoFallback &&
       updatedMember.fallbackSelection
     ) {
@@ -199,22 +201,18 @@ export async function runSingleMemberTurn(
         { kind: "auto_fallback", memberId },
       );
       result = await runner.runMemberTurn({
-        room,
+        ...request,
         member: {
           ...currentMember,
           boundSessionId: result.sessionId ?? currentMember.boundSessionId,
         },
         modelSelection: activeSelection,
-        prompt,
-        ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
-        signal: abortController.signal,
       });
+      if (!currentPart()) return;
     }
 
     const endNow = nowFn();
     const latestSeq = store.getRoomSnapshot(roomId, 0)?.latestSeq ?? member.lastReadSeq;
-    const isRateLimited =
-      result.rateLimited || isRateLimitFailure(result.errorCode, result.errorMessage);
 
     if (result.cancelled) {
       store.upsertMember(roomId, {
@@ -234,54 +232,7 @@ export async function runSingleMemberTurn(
 
     if (result.errorCode || result.errorMessage) {
       deps.clearLiveTurn(roomId, memberId);
-      store.upsertMember(roomId, {
-        ...currentMember,
-        ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
-        status: isRateLimited ? "rate_limited" : "failed",
-        lastErrorCode: result.errorCode ?? (isRateLimited ? "provider.rate_limited" : "failed"),
-        lastErrorMessage: result.errorMessage ?? "Execution failed",
-        activeTaskSummary: undefined,
-        updatedAt: endNow,
-      });
-      if (context.assignedCall) {
-        store.upsertCall({
-          ...context.assignedCall,
-          status: isRateLimited ? "rate_limited" : "failed",
-          endedAt: endNow,
-          errorCode: result.errorCode,
-          errorMessage: result.errorMessage,
-        });
-      }
-      const curRoom = store.getRoom(roomId);
-      if (curRoom && isRateLimited) {
-        store.updateRoom({ ...curRoom, status: "paused_rate_limit", updatedAt: endNow });
-        appendSystemEvent(
-          curRoom,
-          `${member.displayName} 触发 429 模型限流已暂停在断点（已完成成员成果保留），可换模型续跑或直接输入「继续」。`,
-          {
-            kind: "rate_limited",
-            memberId,
-            errorCode: result.errorCode ?? "provider.rate_limited",
-          },
-          {
-            kind: "rate_limited",
-            roomId,
-            roomName: curRoom.name,
-            memberId,
-            summary: `${member.displayName} 触发模型限流，群已停在安全断点等待续跑`,
-          },
-        );
-      } else if (curRoom) {
-        const stillWorking = store.listMembers(roomId).some((m) => m.status === "working");
-        if (!stillWorking && curRoom.status === "running") {
-          store.updateRoom({ ...curRoom, status: "idle", updatedAt: endNow });
-        }
-        appendSystemEvent(
-          curRoom,
-          `${member.displayName} 执行失败：${result.errorMessage ?? result.errorCode}`,
-          { kind: "member_failed", memberId },
-        );
-      }
+      recordMemberTurnFailure(deps, room, currentMember, { ...context, inviteSeq }, result);
       return;
     }
 
@@ -352,38 +303,24 @@ export async function runSingleMemberTurn(
     }
   } catch (err) {
     // 底层 V4 命令拒收或 RPC 异常必须收敛为失败状态并通知用户，避免成员永远停在「执行中」。
-    const failNow = nowFn();
+    if (!currentPart()) return;
     const message = err instanceof Error ? err.message : String(err);
-    const rateLimited = isRateLimitFailure(undefined, message);
-    store.upsertMember(roomId, {
-      ...currentMember,
-      status: rateLimited ? "rate_limited" : "failed",
-      lastErrorCode: rateLimited ? "provider.rate_limited" : "execution_error",
-      lastErrorMessage: message,
-      activeTaskSummary: undefined,
-      updatedAt: failNow,
-    });
-    if (context.assignedCall) {
-      store.upsertCall({
-        ...context.assignedCall,
-        status: rateLimited ? "rate_limited" : "failed",
-        endedAt: failNow,
-        errorCode: rateLimited ? "provider.rate_limited" : "execution_error",
-        errorMessage: message,
-      });
-    }
-    const curRoom = store.getRoom(roomId);
-    if (curRoom) {
-      if (rateLimited) {
-        store.updateRoom({ ...curRoom, status: "paused_rate_limit", updatedAt: failNow });
-      }
-      appendSystemEvent(curRoom, `${member.displayName} 执行失败：${message}`, {
-        kind: rateLimited ? "rate_limited" : "member_failed",
-        memberId,
-      });
-    }
+    const errorCode = isTeamSessionFailure(undefined, message)
+      ? "session_not_found"
+      : isRateLimitFailure(undefined, message)
+        ? "provider.rate_limited"
+        : "execution_error";
+    recordMemberTurnFailure(
+      deps,
+      room,
+      currentMember,
+      { ...context, inviteSeq },
+      { text: "", errorCode, errorMessage: message },
+    );
   } finally {
-    deps.clearLiveTurn(roomId, memberId);
-    activeAbortByKey.delete(abortKey);
+    if (activeAbortByKey.get(abortKey) === abortController) {
+      deps.clearLiveTurn(roomId, memberId);
+      activeAbortByKey.delete(abortKey);
+    }
   }
 }

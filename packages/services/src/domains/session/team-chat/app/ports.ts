@@ -2,6 +2,9 @@ import type {
   ModelSelection,
   TeamApproval,
   TeamCall,
+  TeamChatChangeEvent,
+  TeamChatNotice,
+  TeamMemberLiveTurn,
   TeamGoal,
   TeamMember,
   TeamMemberLivePhase,
@@ -45,6 +48,8 @@ export interface TeamChatStorePort {
 export interface MemberTurnRunRequest {
   room: TeamRoom;
   member: TeamMember;
+  /** 旧群缺少树 ID 时只借用已有成员定位工作树，不复用其对话。 */
+  worktreeSourceSessionId?: string;
   modelSelection?: ModelSelection;
   prompt: string;
   attachments?: readonly TeamMessageAttachment[];
@@ -53,7 +58,7 @@ export interface MemberTurnRunRequest {
   onProjectWorktreeBound?: (binding: {
     executionBindingId: string;
     worktreeBranch?: string;
-  }) => void;
+  }) => void | false;
   onLiveProgress?: (progress: {
     phase: TeamMemberLivePhase;
     text?: string;
@@ -91,4 +96,33 @@ export interface TeamMemberExecutionPort {
     decision: "approve" | "approve_always" | "reject";
     note?: string;
   }): Promise<void>;
+}
+
+export interface MemberTurnDispatchContext {
+  inviteSeq?: number;
+  assignedCall?: TeamCall;
+  completedSiblingCalls?: readonly TeamCall[];
+  isResume?: boolean;
+  supplementText?: string;
+}
+
+export interface MemberTurnExecutorDeps {
+  store: TeamChatStorePort;
+  runner: TeamMemberExecutionPort;
+  activeAbortByKey: Map<string, AbortController>;
+  nowFn: () => number;
+  notifyRoom: (roomId: string, kind: TeamChatChangeEvent["kind"], notice?: TeamChatNotice) => void;
+  setLiveTurn: (roomId: string, turn: TeamMemberLiveTurn) => void;
+  clearLiveTurn: (roomId: string, memberId: string) => void;
+  appendSystemEvent: (
+    room: TeamRoom,
+    text: string,
+    meta?: Record<string, unknown>,
+    notice?: TeamChatNotice,
+  ) => void;
+  onAdminDelegations: (
+    roomId: string,
+    caller: TeamMember,
+    delegations: ReadonlyArray<{ to: string; goal: string; taskTitle?: string }>,
+  ) => Promise<void>;
 }

@@ -89,6 +89,13 @@ export const teamMemberSchema = z.object({
   status: teamMemberStatusSchema.default("idle"),
   lastErrorCode: z.string().optional(),
   lastErrorMessage: z.string().optional(),
+  lastFailureSource: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("invite"), seq: z.number().int().positive() }),
+      z.object({ kind: z.literal("call"), callId: z.string().min(1) }),
+      z.object({ kind: z.literal("summary"), batchId: z.string().min(1) }),
+    ])
+    .optional(),
   activeTaskSummary: z.string().optional(),
   lastReadSeq: z.number().int().nonnegative().default(0),
   updatedAt: z.number().int().nonnegative(),
@@ -153,6 +160,69 @@ export const teamCallSchema = z.object({
   progressSignature: z.string().optional(),
 });
 export type TeamCall = z.infer<typeof teamCallSchema>;
+
+export function isTeamSessionFailure(errorCode?: string, errorMessage?: string): boolean {
+  const code = errorCode?.toLowerCase();
+  if (
+    code === "session_not_found" ||
+    code === "session_unavailable" ||
+    code === "proto.sessionnotfound"
+  ) {
+    return true;
+  }
+  // 旧版本将 V4 拒绝统一存成 execution_error，只有明确的协议错误才能判定为会话丢失。
+  return (
+    (!code || code === "execution_error") &&
+    /(?:^|\bsendText rejected\s*\()proto\.sessionNotFound(?:$|\))/iu.test(
+      errorMessage?.trim() ?? "",
+    )
+  );
+}
+
+export function resolveTeamCheckpoint(members: readonly TeamMember[], calls: readonly TeamCall[]) {
+  const failed = members.filter((m) => m.status === "failed" || m.status === "rate_limited");
+  const newest = failed.toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
+  const source = newest?.lastFailureSource;
+  if (source?.kind === "invite") {
+    const blockedMembers = failed.filter(
+      (m) => m.lastFailureSource?.kind === "invite" && m.lastFailureSource.seq === source.seq,
+    );
+    return { blockedMembers, blockedCalls: [], doneCalls: [] };
+  }
+  if (newest && source?.kind === "summary") {
+    const doneCalls = calls.filter(
+      (call) => call.batchId === source.batchId && call.status === "done",
+    );
+    return { blockedMembers: [newest], blockedCalls: [], doneCalls };
+  }
+  const byMember = new Map(failed.map((member) => [member.memberId, member]));
+  // 直接邀请没有委派记录。不能仅凭群里最后一次委派，重跑历史任务或带入无关成果。
+  const lastBatchId = calls.at(-1)?.batchId;
+  const matching = calls.filter((call) => {
+    const member = byMember.get(call.targetMemberId);
+    if (!member || member.status !== call.status) return false;
+    if (member.lastFailureSource)
+      return (
+        member.lastFailureSource.kind === "call" && member.lastFailureSource.callId === call.callId
+      );
+    return (
+      call.batchId === lastBatchId &&
+      (!call.errorCode || !member.lastErrorCode || call.errorCode === member.lastErrorCode) &&
+      (!call.errorMessage ||
+        !member.lastErrorMessage ||
+        call.errorMessage === member.lastErrorMessage)
+    );
+  });
+  const batchId = matching.find((call) => call.targetMemberId === newest?.memberId)?.batchId;
+  const blockedCalls = matching.filter((call) => call.batchId === batchId);
+  const blockedMembers = failed.filter((member) =>
+    batchId
+      ? blockedCalls.some((call) => call.targetMemberId === member.memberId)
+      : member === newest,
+  );
+  const doneCalls = calls.filter((call) => call.batchId === batchId && call.status === "done");
+  return { blockedMembers, blockedCalls, doneCalls };
+}
 
 export const teamGoalTaskSchema = z.object({
   id: z.string().trim().min(1),

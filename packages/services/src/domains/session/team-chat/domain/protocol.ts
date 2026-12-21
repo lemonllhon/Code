@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { TeamCall, TeamMember } from "@lcode/shared";
+import { isTeamSessionFailure, type TeamCall, type TeamMember } from "@lcode/shared";
 
 const ALL_MENTION_ALIASES = new Set(["all", "everyone", "所有人", "全体"]);
 
@@ -230,7 +230,14 @@ export function parseTeamActionsFromReply(rawText: string): {
 }
 
 /** 识别 429 / 限流错误码与文案，用于触发安全备用切换或断点暂停。 */
-export function isRateLimitFailure(errorCode?: string, errorMessage?: string): boolean {
+export function isRateLimitFailure(
+  errorCode?: string,
+  errorMessage?: string,
+  rateLimited?: boolean,
+): boolean {
+  // 恢复原会话在供应商调用之前，路径或会话 ID 中偶然出现 429 不能触发备用模型。
+  if (isTeamSessionFailure(errorCode, errorMessage)) return false;
+  if (rateLimited) return true;
   const code = (errorCode ?? "").toLowerCase();
   if (
     code.includes("rate_limit") ||

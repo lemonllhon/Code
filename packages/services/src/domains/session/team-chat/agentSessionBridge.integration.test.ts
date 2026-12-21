@@ -15,6 +15,7 @@ function waitTick(ms = 40): Promise<void> {
 
 test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only disallowlist, and attachments end-to-end", async () => {
   const receivedEnvelopes: CommandEnvelope[] = [];
+  const resumedSessions: string[] = [];
   const sessions = new Map<string, LCodeSessionStateSnapshot>();
   let nextSessionIdx = 0;
 
@@ -32,7 +33,15 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
       if (env.type === "createSession") {
         const sessionId = `v4_sess_${++nextSessionIdx}`;
         sessions.set(sessionId, {
-          sessionId,
+          session: {
+            sessionId,
+            workspace: {
+              workspacePath: "E:/checkout",
+              workspaceKey: "E:/checkout",
+              originWorkspacePath: "E:/zcode-full",
+              executionBindingId: "room-tree",
+            },
+          },
           runtime: { eventSeq: 0, activeTurnId: undefined, pendingRequestIds: [] },
           projection: { status: "idle", turnCount: 0 },
           messages: [],
@@ -67,6 +76,10 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
       return { status: "accepted" as const, commandId: env.commandId };
     },
 
+    async resumeSession(params: { sessionId: string }) {
+      resumedSessions.push(params.sessionId);
+      return sessions.get(params.sessionId)!;
+    },
     async readSession(params: { sessionId: string }) {
       const snap = sessions.get(params.sessionId);
       assert.ok(snap, `Session ${params.sessionId} should exist`);
@@ -140,6 +153,7 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
 
     const createCmds = receivedEnvelopes.filter((e) => e.type === "createSession");
     assert.equal(createCmds.length, 2);
+    assert.deepEqual(resumedSessions, ["v4_sess_1"], "Chief should reuse the original session");
     assert.equal(
       (createCmds[0]!.payload as { execution?: { mode?: string } }).execution?.mode,
       "worktree",

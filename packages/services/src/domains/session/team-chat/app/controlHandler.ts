@@ -1,3 +1,4 @@
+import { isTeamSessionFailure, resolveTeamCheckpoint } from "@lcode/shared";
 import type {
   TeamCall,
   TeamChatNotice,
@@ -5,8 +6,11 @@ import type {
   TeamRoomControlInput,
   TeamRoomSnapshot,
 } from "@lcode/shared";
-import type { MemberTurnDispatchContext } from "./memberTurnExecutor.js";
-import type { TeamChatStorePort, TeamMemberExecutionPort } from "./ports.js";
+import type {
+  MemberTurnDispatchContext,
+  TeamChatStorePort,
+  TeamMemberExecutionPort,
+} from "./ports.js";
 
 export interface TeamControlHandlerDeps {
   readonly store: TeamChatStorePort;
@@ -39,15 +43,34 @@ export async function handleResumeCheckpoint(
   const room = deps.store.getRoom(input.roomId);
   if (!room) throw new Error(`Team room not found: ${input.roomId}`);
   const members = deps.store.listMembers(room.roomId);
-  const now = deps.nowFn();
+  const {
+    blockedMembers,
+    blockedCalls,
+    doneCalls: completedSiblings,
+  } = resolveTeamCheckpoint(members, deps.store.listCalls(room.roomId));
+  const targets =
+    room.status === "paused_stagnant" && blockedMembers.length === 0
+      ? members.filter((m) => m.memberId === (room.adminMemberId ?? members[0]?.memberId))
+      : blockedMembers;
 
+  // 重复点击或旧客户端的断点请求不能在成员已经执行或结算后再次唤起管理员。
+  if (
+    targets.length === 0 ||
+    room.status === "archived" ||
+    room.status === "paused_approval" ||
+    room.status === "running" ||
+    members.some((m) => m.status === "working" || m.status === "awaiting_approval") ||
+    (input.memberId && !targets.some((m) => m.memberId === input.memberId))
+  ) {
+    return deps.store.getRoomSnapshot(room.roomId)!;
+  }
+
+  const now = deps.nowFn();
   if (input.modelSelection) {
-    for (const member of members) {
-      const shouldSwitch =
-        (input.memberId && member.memberId === input.memberId) ||
-        (input.applyToAllBlocked &&
-          (member.status === "rate_limited" || member.status === "failed"));
-      if (!shouldSwitch) continue;
+    for (const member of blockedMembers) {
+      // 兼容旧卡片传入的批量换模参数。会话恢复必须沿用原成员的模型与绑定。
+      if (isTeamSessionFailure(member.lastErrorCode, member.lastErrorMessage)) continue;
+      if (!input.applyToAllBlocked && member.memberId !== input.memberId) continue;
       deps.store.upsertMember(room.roomId, {
         ...member,
         modelSelection: input.modelSelection,
@@ -56,25 +79,19 @@ export async function handleResumeCheckpoint(
     }
   }
 
-  const calls = deps.store.listCalls(room.roomId);
-  const latestBatchId = calls.at(-1)?.batchId;
-  const latestBatch = latestBatchId ? calls.filter((c) => c.batchId === latestBatchId) : [];
-  const blockedCalls = latestBatch.filter(
-    (c) => c.status === "rate_limited" || c.status === "failed" || c.status === "paused",
-  );
-  const completedSiblings = latestBatch.filter((c) => c.status === "done");
-
   deps.store.updateRoom({ ...room, status: "running", stagnantCount: 0, updatedAt: now });
   deps.appendSystemEvent(
     room,
     completedSiblings.length > 0
-      ? `已从断点恢复：保留 ${completedSiblings.length} 项已完成成果，仅续跑 ${blockedCalls.length || 1} 项未完成任务。`
-      : "已从断点恢复执行。",
-    { kind: "checkpoint_resumed", skippedCount: completedSiblings.length },
+      ? `保留 ${completedSiblings.length} 项已完成成果，正在重试 ${targets.length} 项未完成任务。`
+      : blockedMembers.length > 0
+        ? "正在重试未完成的任务。"
+        : "正在继续推进群任务。",
+    { kind: "checkpoint_retrying", skippedCount: completedSiblings.length },
   );
 
-  if (blockedCalls.length > 0 && latestBatchId) {
-    const callerId = blockedCalls[0]!.callerMemberId;
+  if (blockedCalls.length > 0) {
+    const { batchId, callerMemberId } = blockedCalls[0]!;
     void (async () => {
       await Promise.all(
         blockedCalls.map((call) => {
@@ -95,24 +112,18 @@ export async function handleResumeCheckpoint(
           });
         }),
       );
-      await deps.settleBatchBarrier(room.roomId, latestBatchId, callerId);
+      if (deps.store.getRoom(room.roomId)?.partIndex !== room.partIndex) return;
+      await deps.settleBatchBarrier(room.roomId, batchId, callerMemberId);
       deps.settleRoomIdleStatus(room.roomId);
     })();
   } else {
-    const blockedMembers = members.filter(
-      (m) => m.status === "rate_limited" || m.status === "failed" || m.status === "paused",
-    );
-    const targets =
-      blockedMembers.length > 0
-        ? blockedMembers
-        : room.adminMemberId
-          ? members.filter((m) => m.memberId === room.adminMemberId)
-          : members.slice(0, 1);
     void (async () => {
       await Promise.all(
         targets.map((m) =>
           deps.executeMemberTurn(room.roomId, m.memberId, {
             isResume: true,
+            completedSiblingCalls: completedSiblings,
+            inviteSeq: m.lastFailureSource?.kind === "invite" ? m.lastFailureSource.seq : undefined,
             supplementText: input.supplementText,
           }),
         ),

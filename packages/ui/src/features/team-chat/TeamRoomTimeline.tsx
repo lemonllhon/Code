@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import type {
   TeamApproval,
-  TeamCall,
   TeamMember,
   TeamMemberLiveTurn,
   TeamMessage,
@@ -23,6 +22,11 @@ import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamLiveTurnBubbles } from "./TeamLiveTurnBubbles.js";
 import {
+  checkpointTitles,
+  teamMemberIssue,
+  type TeamCheckpointView,
+} from "./teamCheckpointView.js";
+import {
   decodeModelSelectionKey,
   formatFriendlySenderModel,
   type TeamModelOption,
@@ -32,7 +36,7 @@ export interface TeamRoomTimelineProps {
   room: TeamRoom;
   members: readonly TeamMember[];
   messages: readonly TeamMessage[];
-  calls: readonly TeamCall[];
+  checkpoint: TeamCheckpointView;
   approvals: readonly TeamApproval[];
   liveTurns?: readonly TeamMemberLiveTurn[];
   modelOptions: readonly TeamModelOption[];
@@ -59,7 +63,7 @@ export function TeamRoomTimeline({
   room,
   members,
   messages,
-  calls,
+  checkpoint,
   approvals,
   liveTurns = [],
   modelOptions,
@@ -76,42 +80,27 @@ export function TeamRoomTimeline({
   const [busyControl, setBusyControl] = useState(false);
 
   const memberById = new Map(members.map((m) => [m.memberId, m] as const));
-  const latestBatchId = calls.at(-1)?.batchId;
-  const latestBatch = latestBatchId ? calls.filter((c) => c.batchId === latestBatchId) : [];
-  const doneCalls = latestBatch.filter((c) => c.status === "done");
-  const blockedCalls = latestBatch.filter(
-    (c) => c.status === "rate_limited" || c.status === "failed" || c.status === "paused",
-  );
-  const blockedMembers = members.filter(
-    (m) => m.status === "rate_limited" || m.status === "failed",
-  );
-  const showCheckpointCard =
-    room.status === "paused_rate_limit" ||
-    room.status === "paused_stagnant" ||
-    blockedMembers.length > 0;
+  const switchTarget = modelOptions.length ? checkpoint?.switchTarget : undefined;
+  const replacementKey =
+    modelOptions.find((opt) => opt.key === selectedReplacementKey)?.key ??
+    modelOptions[0]?.key ??
+    "";
+  const applyToAllBlocked = Boolean(checkpoint?.canSwitchAll && applyAllBlocked);
   const pendingApprovals = approvals.filter((a) => a.status === "pending");
 
   const handleResumeWithModel = async (useNewModel: boolean) => {
-    if (busyControl) return;
-    setBusyControl(true);
-    try {
-      const replacement = useNewModel
-        ? decodeModelSelectionKey(
-            selectedReplacementKey || modelOptions[0]?.key || "",
-            undefined,
-            modelOptions,
-          )
-        : undefined;
-      await onControl({
-        action: "resumeCheckpoint",
-        roomId: room.roomId,
-        ...(blockedMembers[0] ? { memberId: blockedMembers[0].memberId } : {}),
-        ...(replacement ? { modelSelection: replacement } : {}),
-        applyToAllBlocked: applyAllBlocked,
-      });
-    } finally {
-      setBusyControl(false);
-    }
+    if (busyControl || !checkpoint || checkpoint.busy) return;
+    const replacement = useNewModel
+      ? decodeModelSelectionKey(replacementKey, undefined, modelOptions)
+      : undefined;
+    if (useNewModel && (!replacement || !switchTarget)) return;
+    await onControl({
+      action: "resumeCheckpoint",
+      roomId: room.roomId,
+      ...(replacement && switchTarget
+        ? { memberId: switchTarget.memberId, modelSelection: replacement, applyToAllBlocked }
+        : {}),
+    });
   };
 
   const handleApproval = async (
@@ -278,81 +267,86 @@ export function TeamRoomTimeline({
         onResolve={(approvalId, decision) => void handleApproval(approvalId, decision)}
       />
 
-      {showCheckpointCard ? (
+      {checkpoint ? (
         <div
           data-testid="team-checkpoint-card"
-          className="rounded-xl border border-amber-500/60 bg-amber-500/10 p-4"
+          className="min-w-0 rounded-xl border border-warning/60 bg-warning/10 p-4 [overflow-wrap:anywhere]"
         >
-          <div className="flex items-center gap-2 text-ui-sm font-semibold text-foreground">
-            <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
-            <span>{t("teamChat.room.checkpointTitle")}</span>
+          <div
+            role="status"
+            className="flex items-center gap-2 text-ui-sm font-semibold text-foreground"
+          >
+            <AlertTriangle className="size-4 shrink-0 text-warning" />
+            <span>{t(checkpointTitles[checkpoint.reason])}</span>
           </div>
-          <p className="mt-1 text-ui-xs text-foreground-muted">
-            {t("teamChat.room.checkpointDesc", {
-              done: doneCalls.length,
-              blocked: blockedCalls.length || blockedMembers.length || 1,
-            })}
-          </p>
-
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {doneCalls.map((call) => {
-              const target = memberById.get(call.targetMemberId);
-              return (
-                <span
-                  key={call.callId}
-                  className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-ui-xs font-medium text-emerald-700 dark:text-emerald-300"
-                >
-                  ✓ {target?.displayName ?? call.targetMemberId}
-                </span>
-              );
-            })}
-            {(blockedCalls.length > 0
-              ? blockedCalls.map((c) => memberById.get(c.targetMemberId))
-              : blockedMembers
-            )
-              .filter((m): m is TeamMember => Boolean(m))
-              .map((m) => (
-                <span
-                  key={m.memberId}
-                  className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-ui-xs font-medium text-amber-800 dark:text-amber-200"
-                >
-                  ⏸ {m.displayName} ({m.lastErrorCode ?? "429"})
-                </span>
-              ))}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {modelOptions.length > 0 ? (
-              <select
-                data-testid="team-checkpoint-model-select"
-                aria-label={t("teamChat.room.checkpointSwitchModel")}
-                value={selectedReplacementKey}
-                onChange={(e) => setSelectedReplacementKey(e.target.value)}
-                className="h-8 max-w-full rounded border border-border bg-background px-2 text-ui-xs text-foreground"
+          {checkpoint.hasSessionFailure ? (
+            <p className="mt-1 text-ui-xs text-foreground-muted">
+              {t("teamChat.room.checkpointSessionDesc")}
+            </p>
+          ) : null}
+          {checkpoint.doneCalls.length > 0 ? (
+            <p className="mt-1 text-ui-xs text-foreground-muted">
+              {t("teamChat.room.checkpointDesc", { done: checkpoint.doneCalls.length })}
+            </p>
+          ) : null}
+          <div className="mt-2.5 flex flex-wrap gap-1.5 empty:hidden">
+            {checkpoint.doneCalls.map((call) => (
+              <span
+                key={call.callId}
+                className="rounded-lg bg-success/15 px-2.5 py-0.5 text-ui-xs font-medium text-foreground"
               >
-                {modelOptions.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <label className="flex items-center gap-1.5 text-ui-xs text-foreground">
-              <input
-                type="checkbox"
-                checked={applyAllBlocked}
-                onChange={(e) => setApplyAllBlocked(e.target.checked)}
-              />
-              {t("teamChat.room.checkpointApplyAll")}
-            </label>
+                ✓ {memberById.get(call.targetMemberId)?.displayName ?? call.targetMemberId}
+              </span>
+            ))}
+            {checkpoint.blockedMembers.map((member) => (
+              <span
+                key={member.memberId}
+                className="rounded-lg bg-warning/20 px-2.5 py-0.5 text-ui-xs font-medium text-foreground"
+              >
+                {member.displayName} ·{" "}
+                {t(checkpointTitles[teamMemberIssue(member) ?? checkpoint.reason])}
+              </span>
+            ))}
           </div>
-
+          {switchTarget ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-ui-xs text-foreground">
+              <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                {applyToAllBlocked
+                  ? t("teamChat.room.checkpointSwitchModel")
+                  : t("teamChat.room.checkpointSwitchTarget", { name: switchTarget.displayName })}
+                <select
+                  data-testid="team-checkpoint-model-select"
+                  disabled={checkpoint.busy}
+                  value={replacementKey}
+                  onChange={(e) => setSelectedReplacementKey(e.target.value)}
+                  className="min-h-8 min-w-0 max-w-full rounded-lg border border-input-border bg-input px-2 text-ui-xs"
+                >
+                  {modelOptions.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {checkpoint.canSwitchAll ? (
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={checkpoint.busy}
+                    checked={applyAllBlocked}
+                    onChange={(e) => setApplyAllBlocked(e.target.checked)}
+                  />
+                  {t("teamChat.room.checkpointApplyAll")}
+                </label>
+              ) : null}
+            </div>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            {modelOptions.length > 0 ? (
+            {switchTarget ? (
               <Button
                 size="sm"
                 data-testid="team-checkpoint-switch-resume-btn"
-                disabled={busyControl}
+                disabled={busyControl || checkpoint.busy}
                 onClick={() => void handleResumeWithModel(true)}
                 className="gap-1"
               >
@@ -362,12 +356,20 @@ export function TeamRoomTimeline({
             ) : null}
             <Button
               size="sm"
-              variant="outline"
+              variant={switchTarget ? "outline" : "default"}
               data-testid="team-checkpoint-retry-same-btn"
-              disabled={busyControl}
+              disabled={busyControl || checkpoint.busy}
               onClick={() => void handleResumeWithModel(false)}
             >
-              {t("teamChat.room.checkpointRetryOriginal")}
+              {t(
+                checkpoint.reason === "session"
+                  ? "teamChat.room.checkpointRetrySession"
+                  : checkpoint.reason === "stagnant"
+                    ? "teamChat.room.quickContinueBtn"
+                    : switchTarget
+                      ? "teamChat.room.checkpointRetryOriginal"
+                      : "teamChat.room.checkpointRetry",
+              )}
             </Button>
           </div>
         </div>

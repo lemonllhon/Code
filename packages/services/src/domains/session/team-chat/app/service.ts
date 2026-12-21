@@ -155,12 +155,19 @@ export function createTeamChatAppService(deps: {
             ...room,
             project: input.project,
             partIndex: nextPart,
+            status: room.status === "archived" ? "archived" : "idle",
             updatedAt: now,
           });
           for (const member of deps.store.listMembers(room.roomId)) {
             deps.store.upsertMember(room.roomId, {
               ...member,
               boundSessionId: undefined,
+              // 断点归原项目段所有，换段不能把旧成员请求当成新项目的首次执行。
+              status: "idle",
+              activeTaskSummary: undefined,
+              lastErrorCode: undefined,
+              lastErrorMessage: undefined,
+              lastFailureSource: undefined,
               updatedAt: now,
             });
           }

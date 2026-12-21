@@ -17,9 +17,13 @@ import {
   parseUserMentions,
   resolveMemberByHandle,
 } from "../domain/protocol.js";
-import { runSingleMemberTurn, type MemberTurnDispatchContext } from "./memberTurnExecutor.js";
+import { runSingleMemberTurn } from "./memberTurnExecutor.js";
 import { handleControlRoom, handleResumeCheckpoint } from "./controlHandler.js";
-import type { TeamChatStorePort, TeamMemberExecutionPort } from "./ports.js";
+import type {
+  MemberTurnDispatchContext,
+  TeamChatStorePort,
+  TeamMemberExecutionPort,
+} from "./ports.js";
 
 const STAGNANT_PAUSE_LIMIT = 3;
 
@@ -125,12 +129,19 @@ export class TeamChatCoordinator {
     const hasPausedCheckpoint =
       room.status === "paused_rate_limit" || room.status === "paused_stagnant";
     if (hasPausedCheckpoint && isContinueDirective(input.text)) {
-      await this.resumeCheckpoint({ action: "resumeCheckpoint", roomId: room.roomId });
+      const resumed = await this.resumeCheckpoint({
+        action: "resumeCheckpoint",
+        roomId: room.roomId,
+      });
+      // 并行成员尚未结束时控制请求会被忽略，不能把收到口令误报为恢复成功。
+      const accepted = resumed.room.status === "running";
+      if (!accepted)
+        this.appendSystemEvent(room, "当前断点暂不可用，未重试。请等成员执行结束后再继续。");
       return {
         roomId: room.roomId,
         messageId: msg.messageId,
         seq: msg.seq,
-        resumedCheckpoint: true,
+        resumedCheckpoint: accepted,
         invitedMemberIds: [],
       };
     }
@@ -151,7 +162,7 @@ export class TeamChatCoordinator {
     });
     this.notifyRoom(room.roomId, "updated");
 
-    void this.runInvitedMembers(room.roomId, targets);
+    void this.runInvitedMembers(room.roomId, targets, msg.seq);
     return {
       roomId: room.roomId,
       messageId: msg.messageId,
@@ -161,8 +172,14 @@ export class TeamChatCoordinator {
     };
   }
 
-  private async runInvitedMembers(roomId: string, targets: readonly TeamMember[]): Promise<void> {
-    await Promise.all(targets.map((member) => this.executeMemberTurn(roomId, member.memberId, {})));
+  private async runInvitedMembers(
+    roomId: string,
+    targets: readonly TeamMember[],
+    inviteSeq: number,
+  ): Promise<void> {
+    await Promise.all(
+      targets.map((member) => this.executeMemberTurn(roomId, member.memberId, { inviteSeq })),
+    );
     this.settleRoomIdleStatus(roomId);
   }
 
@@ -252,7 +269,8 @@ export class TeamChatCoordinator {
         this.executeMemberTurn(roomId, call.targetMemberId, { assignedCall: call }),
       ),
     );
-    await this.settleBatchBarrier(roomId, batchId, caller.memberId);
+    if (this.store.getRoom(roomId)?.partIndex === room.partIndex)
+      await this.settleBatchBarrier(roomId, batchId, caller.memberId);
   }
 
   private async settleBatchBarrier(

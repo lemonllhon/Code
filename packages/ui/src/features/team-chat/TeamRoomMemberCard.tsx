@@ -4,6 +4,7 @@ import type { TeamMember, TeamRoomControlInput, TeamRoomMutation } from "@lcode/
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { teamMemberIssue } from "./teamCheckpointView.js";
 import {
   decodeModelSelectionKey,
   encodeModelSelectionKey,
@@ -58,7 +59,11 @@ export function TeamRoomMemberCard({
               {member.displayName}
             </div>
             <div className="text-ui-xs text-foreground-muted">
-              {t(MEMBER_STATUS_I18N[member.status])}
+              {t(
+                teamMemberIssue(member) === "session"
+                  ? "teamChat.room.checkpointSession"
+                  : MEMBER_STATUS_I18N[member.status],
+              )}
             </div>
           </div>
         </div>

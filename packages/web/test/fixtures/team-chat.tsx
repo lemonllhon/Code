@@ -55,6 +55,7 @@ const fixtureProjects: ParseQuickTeamProjectCandidate[] = [
 const SECRET_REGEX = /(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY)/i;
 
 function createInMemoryTeamChatFixtureService(): ITeamChatService {
+  let rejectNextResume = false;
   const listeners = new Set<(event: TeamChatChangeEvent) => void>();
   const emitter = {
     event: (listener: (event: TeamChatChangeEvent) => void) => {
@@ -311,6 +312,47 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           });
           notify(input.roomId, "message");
         }, 400);
+      } else if (input.text.startsWith("模拟断点")) {
+        const chief = snap.members.find((m) => m.isAdmin)!;
+        const frontend = snap.members.find((m) => m.roleName === "frontend")!;
+        const kind = input.text.split(" ")[1];
+        rejectNextResume = kind === "session_not_found";
+        frontend.status = kind === "pending" ? "working" : "idle";
+        snap.room.status = "idle";
+        if (kind === "stagnant") {
+          snap.room.status = "paused_stagnant";
+        } else {
+          chief.status = "failed";
+          chief.boundSessionId = "original-chief-session";
+          chief.lastErrorCode =
+            kind === "legacy"
+              ? "execution_error"
+              : kind === "mixed" || kind === "pending"
+                ? "session_unavailable"
+                : kind;
+          chief.lastErrorMessage =
+            kind === "legacy" ? "v4 command sendText rejected (proto.sessionNotFound)" : undefined;
+          if (kind === "mixed") {
+            frontend.status = "rate_limited";
+            frontend.lastErrorCode = "http_429";
+            snap.room.status = "paused_rate_limit";
+            const batchId = nextId("batch");
+            snap.calls = [chief, frontend].map((member) => ({
+              callId: nextId("call"),
+              roomId: input.roomId,
+              batchId,
+              callerMemberId: snap.members.find((m) => m.roleName === "backend")!.memberId,
+              targetMemberId: member.memberId,
+              goal: "回归验证",
+              status: member === chief ? "failed" : "rate_limited",
+              errorCode: member.lastErrorCode,
+              attempt: 1,
+              startedAt: Date.now(),
+              endedAt: Date.now(),
+            }));
+          }
+        }
+        notify(input.roomId, "updated");
       } else if (input.text.includes("模拟限流")) {
         const chief = snap.members.find((m) => m.isAdmin) ?? snap.members[0]!;
         const backend = snap.members.find((m) => m.roleName === "backend") ?? chief;
@@ -507,6 +549,36 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       const snap = rooms.get(input.roomId);
       if (!snap) throw new Error("Room not found");
       if (input.action === "resumeCheckpoint") {
+        if (rejectNextResume) {
+          rejectNextResume = false;
+          throw new Error("fixture: retry submission failed");
+        }
+        if (
+          snap.members.some((m) => m.status === "failed") ||
+          snap.room.status === "paused_stagnant"
+        ) {
+          const target = snap.members.find((m) => m.memberId === input.memberId);
+          appendMsg(snap, {
+            envelope: "event",
+            senderType: "system",
+            senderName: "系统协调",
+            text: input.modelSelection
+              ? `换模对象 ${input.applyToAllBlocked ? "全部" : target?.roleName} ${input.modelSelection.modelId}`
+              : "仅重试",
+            mentions: [],
+            attachments: [],
+          });
+          snap.members = snap.members.map((m) => ({
+            ...m,
+            status: "idle",
+            lastErrorCode: undefined,
+            lastErrorMessage: undefined,
+          }));
+          snap.calls = [];
+          snap.room.status = "idle";
+          notify(input.roomId, "updated");
+          return { ...snap };
+        }
         const frontend = snap.members.find((m) => m.status === "rate_limited") ?? snap.members[0]!;
         if (input.modelSelection) frontend.modelSelection = input.modelSelection;
         frontendRunCount += 1;

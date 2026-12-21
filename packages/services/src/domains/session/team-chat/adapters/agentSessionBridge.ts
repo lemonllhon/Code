@@ -1,4 +1,4 @@
-import type { LCodeSessionStateSnapshot, ModelSelection } from "@lcode/shared";
+import { resolveWorkspaceKey, type ModelSelection } from "@lcode/shared";
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import {
@@ -15,7 +15,10 @@ import {
   collectAssistantOutput,
   describePendingApproval,
   extractLiveTurnProgress,
+  hasMemberTurnSettled,
+  memberTurnBaseline,
 } from "./sessionSnapshotHelpers.js";
+import { prepareMemberSnapshot } from "./memberSessionPreparation.js";
 
 const FLOOR_YIELD_MS = 15_000;
 const TURN_TIMEOUT_MS = 10 * 60_000;
@@ -24,19 +27,13 @@ const LIVE_PROGRESS_MIN_INTERVAL_MS = 250;
 const READ_ONLY_DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
 
 function resolveWorkspaceTarget(room: MemberTurnRunRequest["room"]) {
-  if (room.project) {
-    return {
-      workspacePath: room.project.workspacePath,
-      ...(room.project.workspaceIdentity
-        ? { workspaceIdentity: room.project.workspaceIdentity }
-        : {}),
-    };
-  }
-  return { workspacePath: getConversationWorkspaceDir() };
-}
-
-function readPendingApprovals(snapshot: LCodeSessionStateSnapshot): string[] {
-  return snapshot.runtime.pendingRequestIds ?? [];
+  if (!room.project) return { workspacePath: getConversationWorkspaceDir() };
+  const { workspacePath, workspaceIdentity, remoteSessionId } = room.project;
+  return {
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    ...(remoteSessionId ? { remoteSessionId } : {}),
+  };
 }
 
 /**
@@ -52,6 +49,8 @@ export function createAgentSessionBridge(deps: {
 
   return {
     async runMemberTurn(request: MemberTurnRunRequest): Promise<MemberTurnRunResult> {
+      let sessionId = request.member.boundSessionId;
+      if (request.signal.aborted) return { sessionId, text: "", cancelled: true };
       const agent = deps.resolveAgentService(request.room);
       if (!agent) {
         const isRemote = Boolean(
@@ -72,11 +71,8 @@ export function createAgentSessionBridge(deps: {
         request.modelSelection && deps.resolveModelSelection
           ? await deps.resolveModelSelection(request.modelSelection)
           : request.modelSelection;
-      let sessionId = request.member.boundSessionId;
-      let previousMessageCount = 0;
-      let previousEventSeq = -1;
-      let previousTurnCount = -1;
-      let previousLastErrorKey = "null";
+      if (request.signal.aborted) return { sessionId, text: "", cancelled: true };
+      let baseline = memberTurnBaseline();
 
       const isWorktreeRoom = request.room.project?.isolation === "worktree";
       const worktreeKey =
@@ -84,7 +80,22 @@ export function createAgentSessionBridge(deps: {
           ? `${request.room.roomId}:${request.room.partIndex}:${request.room.project.workspaceKey}`
           : undefined;
       let resolvedBindingId = request.room.project?.executionBindingId;
-      let boundWorktreeReported = Boolean(resolvedBindingId);
+      // 旧群可能只在原成员的会话里保有树 ID。新成员先找回同一棵树，再创建独立会话。
+      const resumeId =
+        sessionId ??
+        (isWorktreeRoom && !resolvedBindingId ? request.worktreeSourceSessionId : undefined);
+      if (resumeId) {
+        const prepared = await prepareMemberSnapshot(
+          agent,
+          request,
+          { ...target, sessionId: resumeId },
+          sessionId ? "resume" : "worktree_source",
+        );
+        if (!prepared.ok) return prepared.result;
+        resolvedBindingId = prepared.bindingId;
+        baseline = prepared.baseline;
+        if (request.signal.aborted) return { sessionId, text: "", cancelled: true };
+      }
 
       if (!sessionId) {
         let resolvePendingWorktree: ((bindingId: string | undefined) => void) | undefined;
@@ -94,7 +105,14 @@ export function createAgentSessionBridge(deps: {
           if (inflight) {
             request.onLiveProgress?.({ phase: "preparing_worktree", elapsedMs: 0 });
             resolvedBindingId = await inflight;
-            boundWorktreeReported = Boolean(resolvedBindingId);
+            if (request.signal.aborted) return { text: "", cancelled: true };
+            if (!resolvedBindingId) {
+              return {
+                text: "",
+                errorCode: "session_unavailable",
+                errorMessage: "同组成员未能确认工作树，消息未发送。请检查项目后重试。",
+              };
+            }
           } else {
             isWorktreeCreator = true;
             pendingWorktreeByKey.set(
@@ -105,16 +123,16 @@ export function createAgentSessionBridge(deps: {
             );
           }
         }
-        request.onLiveProgress?.({
-          phase: isWorktreeRoom && !resolvedBindingId ? "preparing_worktree" : "initializing",
-          elapsedMs: Math.max(0, Date.now() - startedAt),
-        });
         try {
+          request.onLiveProgress?.({
+            phase: isWorktreeRoom && !resolvedBindingId ? "preparing_worktree" : "initializing",
+            elapsedMs: Math.max(0, Date.now() - startedAt),
+          });
           const createEnvelope = createHostCommandEnvelope({
             type: "createSession",
             sessionId: null,
             payload: {
-              workspaceId: target.workspaceIdentity ?? target.workspacePath,
+              workspaceId: resolveWorkspaceKey(target),
               ...(isWorktreeRoom
                 ? {
                     execution: resolvedBindingId
@@ -147,7 +165,7 @@ export function createAgentSessionBridge(deps: {
             typeof createAck.result.sessionId === "string"
               ? createAck.result.sessionId
               : undefined;
-          if (!createdSessionId) {
+          if (!createdSessionId || createdSessionId === request.worktreeSourceSessionId) {
             return {
               text: "",
               errorCode: "session_create_failed",
@@ -157,20 +175,17 @@ export function createAgentSessionBridge(deps: {
           sessionId = createdSessionId;
           // 会话刚创建就立即回调登记，保证后续 sessions-index 与 task-index 第一时间识别为群聊内部会话。
           request.onSessionBound?.(createdSessionId);
-          if (isWorktreeRoom && !resolvedBindingId) {
-            let createdSnap: LCodeSessionStateSnapshot | undefined;
-            try {
-              createdSnap = await agent.readSession({ ...target, sessionId: createdSessionId });
-            } catch (bindingProbeFailed) {
-              void bindingProbeFailed;
-              // 若创建瞬间快照尚未就绪，留待后续轮询首次 readSession 时补记。
-            }
-            const bindingId = createdSnap?.session?.workspace?.executionBindingId;
-            if (bindingId) {
-              resolvedBindingId = bindingId;
-              boundWorktreeReported = true;
-              request.onProjectWorktreeBound?.({ executionBindingId: bindingId });
-            }
+          if (isWorktreeRoom) {
+            const prepared = await prepareMemberSnapshot(
+              agent,
+              request,
+              { ...target, sessionId },
+              "created",
+              resolvedBindingId,
+            );
+            if (!prepared.ok) return prepared.result;
+            resolvedBindingId = prepared.bindingId;
+            baseline = prepared.baseline;
           }
         } finally {
           if (isWorktreeCreator && worktreeKey) {
@@ -178,19 +193,9 @@ export function createAgentSessionBridge(deps: {
             resolvePendingWorktree?.(resolvedBindingId);
           }
         }
-      } else {
-        try {
-          const prior = await agent.readSession({ ...target, sessionId });
-          previousMessageCount = prior.messages.length;
-          previousEventSeq = prior.runtime.eventSeq;
-          previousTurnCount = prior.projection.turnCount;
-          previousLastErrorKey = JSON.stringify(prior.projection.lastError ?? null);
-        } catch (_priorSessionMissing) {
-          // 历史绑定会话已被清理或处于新工作区时退回 0 计数继续发送。
-          previousMessageCount = 0;
-        }
       }
 
+      if (request.signal.aborted) return { sessionId, text: "", cancelled: true };
       const v4Attachments = (request.attachments ?? [])
         .filter((att) => Boolean(att.path?.trim()))
         .map((att) => ({
@@ -212,11 +217,17 @@ export function createAgentSessionBridge(deps: {
           ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
         },
       });
-      assertV4CommandAckOk(
-        "sendText",
-        await agent.sendConversationCommandV4({ ...target, envelope: sendEnvelope }),
-        "send team member turn",
-      );
+      const ack = await agent.sendConversationCommandV4({ ...target, envelope: sendEnvelope });
+      // 恢复与发送之间仍可能切换 CLI。仅明确拒收才提示恢复，未知结果不自动重发。
+      if (ack.status === "rejected" && ack.reasonCode === "proto.sessionNotFound") {
+        return {
+          sessionId,
+          text: "",
+          errorCode: "session_not_found",
+          errorMessage: "发送时找不到成员的原会话，消息未被接收。请重试恢复原会话。",
+        };
+      }
+      assertV4CommandAckOk("sendText", ack, "send team member turn");
       request.onLiveProgress?.({
         phase: "thinking",
         elapsedMs: Math.max(0, Date.now() - startedAt),
@@ -240,14 +251,7 @@ export function createAgentSessionBridge(deps: {
             return { sessionId, text: "", cancelled: true };
           }
           const snapshot = await agent.readSession({ ...target, sessionId });
-          if (isWorktreeRoom && !boundWorktreeReported) {
-            const bindingId = snapshot?.session?.workspace?.executionBindingId;
-            if (bindingId) {
-              boundWorktreeReported = true;
-              request.onProjectWorktreeBound?.({ executionBindingId: bindingId });
-            }
-          }
-          for (const interactionId of readPendingApprovals(snapshot)) {
+          for (const interactionId of snapshot.runtime.pendingRequestIds ?? []) {
             if (seenApprovals.has(interactionId)) continue;
             seenApprovals.add(interactionId);
             const described = describePendingApproval(
@@ -266,31 +270,13 @@ export function createAgentSessionBridge(deps: {
           if (snapshot.runtime.activeTurnId) {
             observedRunning = true;
           }
-          const newSlice = snapshot.messages.slice(Math.max(0, previousMessageCount));
-          const hasNewAssistantMessage = newSlice.some((msg) => msg.info.role === "assistant");
-          const projectionError = snapshot.projection.lastError;
-          const errorKey = JSON.stringify(projectionError ?? null);
-          const hasErrorProgress =
-            errorKey !== previousLastErrorKey ||
-            snapshot.runtime.eventSeq > previousEventSeq ||
-            snapshot.projection.turnCount > previousTurnCount;
-          // CLI 在模型创建阶段 10ms 内即报错时不会写入任何 message，activeTurnId 也已清空；
-          // 必须检测 projection.status === "error" + lastError 立即收敛，避免轮询死等 10 分钟。
-          const hasTerminalError =
-            !snapshot.runtime.activeTurnId &&
-            snapshot.projection.status === "error" &&
-            Boolean(projectionError) &&
-            (observedRunning || hasErrorProgress || Date.now() - startedAt >= POLL_INTERVAL_MS * 2);
-          const settled =
-            hasTerminalError ||
-            (!snapshot.runtime.activeTurnId && (observedRunning || hasNewAssistantMessage));
-          if (settled) {
+          if (hasMemberTurnSettled(snapshot, baseline, observedRunning)) {
             const output = collectAssistantOutput(
               snapshot.messages,
-              previousMessageCount,
+              baseline.messageCount,
               startedAt,
               yielded,
-              snapshot.projection.status === "error" ? projectionError : undefined,
+              snapshot.projection.status === "error" ? snapshot.projection.lastError : undefined,
             );
             const rateLimited = isRateLimitFailure(output.errorCode, output.errorMessage);
             return {
@@ -303,7 +289,7 @@ export function createAgentSessionBridge(deps: {
             };
           }
           if (request.onLiveProgress) {
-            const progress = extractLiveTurnProgress(snapshot, previousMessageCount, startedAt);
+            const progress = extractLiveTurnProgress(snapshot, baseline.messageCount, startedAt);
             const toolsKey = progress.activeTools.join(",");
             const sig = `${progress.phase}:${toolsKey}:${progress.toolCount}:${progress.text.length}`;
             const phaseOrToolsChanged = !lastLiveSig.startsWith(`${progress.phase}:${toolsKey}:`);

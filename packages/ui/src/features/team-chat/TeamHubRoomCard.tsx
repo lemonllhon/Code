@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TeamChatAvatarMosaic, TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { checkpointTitles, teamCheckpointReason } from "./teamCheckpointView.js";
 
 export function TeamHubRoomCard({
   summary,
@@ -25,9 +26,8 @@ export function TeamHubRoomCard({
 }) {
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
-  const { room, members, pendingApprovalCount, rateLimitedMemberCount, lastMessagePreview } =
-    summary;
-  const isPaused429 = room.status === "paused_rate_limit" || rateLimitedMemberCount > 0;
+  const { room, members, pendingApprovalCount, lastMessagePreview } = summary;
+  const reason = teamCheckpointReason(room, members);
   const hasApproval = pendingApprovalCount > 0;
 
   return (
@@ -35,8 +35,8 @@ export function TeamHubRoomCard({
       data-testid={`team-room-card-${room.roomId}`}
       className={cn(
         "flex flex-col justify-between gap-3 rounded-xl border p-4 transition-colors",
-        isPaused429
-          ? "border-amber-500/60 bg-amber-500/5"
+        reason
+          ? "border-warning/60 bg-warning/5"
           : "border-border bg-background hover:bg-surface-hover/40",
       )}
     >
@@ -71,10 +71,10 @@ export function TeamHubRoomCard({
                 {t("teamChat.nav.freeGroupTag")}
               </span>
             )}
-            {isPaused429 ? (
-              <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="size-3" />
-                {t("teamChat.room.statusRateLimited")}
+            {reason ? (
+              <span className="inline-flex items-center gap-1 rounded bg-warning/20 px-1.5 py-0.5 font-medium text-foreground">
+                <AlertTriangle className="size-3 shrink-0" />
+                {t(checkpointTitles[reason])}
               </span>
             ) : null}
             {hasApproval ? (
@@ -105,12 +105,12 @@ export function TeamHubRoomCard({
         </div>
         <Button
           size="sm"
-          variant={isPaused429 ? "default" : "secondary"}
+          variant={reason ? "default" : "secondary"}
           data-testid={`team-room-enter-${room.roomId}`}
           onClick={() => onOpenRoom(room.roomId)}
           className="shrink-0 gap-1"
         >
-          {isPaused429 ? (
+          {reason ? (
             <>
               <RefreshCw className="size-3.5" />
               {t("teamChat.hub.resumeNow")}

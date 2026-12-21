@@ -17,10 +17,12 @@ import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamComposerAttachmentStrip } from "./TeamComposerAttachmentStrip.js";
 import { TeamPermissionModeSelect } from "./TeamPermissionModeSelect.js";
 import { nextClientTempId } from "./teamChatModels.js";
+import { checkpointTitles, type TeamCheckpointView } from "./teamCheckpointView.js";
 
 export interface TeamRoomComposerProps {
   room: TeamRoom;
   members: readonly TeamMember[];
+  checkpoint: TeamCheckpointView;
   onSend: (text: string, attachments: readonly TeamMessageAttachment[]) => Promise<void>;
   onQuickContinue: () => Promise<void>;
   onChangePermissionMode?: (mode: TeamPermissionMode) => Promise<void>;
@@ -43,6 +45,7 @@ function readPreviewDataUrl(file: File): Promise<string | undefined> {
 export function TeamRoomComposer({
   room,
   members,
+  checkpoint,
   onSend,
   onQuickContinue,
   onChangePermissionMode,
@@ -63,7 +66,6 @@ export function TeamRoomComposer({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isPaused = room.status === "paused_rate_limit" || room.status === "paused_stagnant";
   const adminMember = members.find((m) => m.isAdmin) ?? members[0];
   const submitDisabled = (!text.trim() && attachments.length === 0) || sending || staging;
 
@@ -198,23 +200,28 @@ export function TeamRoomComposer({
         }}
       />
 
-      {isPaused ? (
+      {checkpoint ? (
         <div
           data-testid="team-composer-checkpoint-banner"
-          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-1.5"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-1.5"
         >
           <span className="min-w-0 flex-1 text-ui-xs text-foreground">
-            {t("teamChat.room.checkpointBanner")}
+            {t(checkpointTitles[checkpoint.reason])}
           </span>
           <Button
             size="sm"
             variant="default"
             data-testid="team-composer-quick-continue"
+            disabled={checkpoint.busy}
             onClick={() => void onQuickContinue()}
             className="h-7 shrink-0 gap-1 text-ui-xs"
           >
             <RefreshCw className="size-3" />
-            {t("teamChat.room.quickContinueBtn")}
+            {t(
+              checkpoint.reason === "stagnant"
+                ? "teamChat.room.quickContinueBtn"
+                : "teamChat.room.checkpointRetry",
+            )}
           </Button>
         </div>
       ) : null}
