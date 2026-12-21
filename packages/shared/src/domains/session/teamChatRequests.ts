@@ -263,7 +263,7 @@ export const teamChatChangeEventSchema = z.object({
   roomId: z.string().trim().min(1),
   seq: z.number().int().nonnegative(),
   revision: z.number().int().nonnegative(),
-  kind: z.enum(["created", "updated", "message", "deleted", "notice"]),
+  kind: z.enum(["created", "updated", "message", "deleted", "notice", "progress"]),
   notice: teamChatNoticeSchema.optional(),
 });
 export type TeamChatChangeEvent = z.infer<typeof teamChatChangeEventSchema>;

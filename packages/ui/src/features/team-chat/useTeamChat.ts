@@ -72,7 +72,9 @@ export function useTeamChatSummaryList(
     if (!enabled) return;
     void refresh();
     if (!service) return;
-    const sub = service.onDidChange(() => {
+    const sub = service.onDidChange((event) => {
+      // 流式进度仅驱动当前打开群聊的增量快照，不反复重拉侧栏群列表。
+      if (event.kind === "progress") return;
       void refresh();
     });
     return () => sub.dispose();
@@ -144,7 +146,9 @@ export function useTeamChatRoomState(
         setSnapshot(null);
         return;
       }
-      void loadSnapshot(event.kind === "message" || event.kind === "notice");
+      void loadSnapshot(
+        event.kind === "message" || event.kind === "notice" || event.kind === "progress",
+      );
     });
     return () => sub.dispose();
   }, [loadSnapshot, roomId, service]);

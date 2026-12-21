@@ -93,6 +93,11 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.room.memberStatusAwaitingApproval": "待审批",
   "teamChat.room.memberStatusPaused": "已暂停",
   "teamChat.room.memberStatusFailed": "失败",
+  "teamChat.room.livePreparingWorktree": "正在准备 Worktree 隔离分支…",
+  "teamChat.room.liveInitializing": "正在初始化成员会话…",
+  "teamChat.room.liveThinking": "正在思考…",
+  "teamChat.room.liveRunningTools": "正在调用工具：{tools}…",
+  "teamChat.room.liveStreaming": "正在回复…",
   "teamChat.room.toolSummary": "已调用 {tools} 次工具 · 修改 {files} 个文件 · {seconds}s",
   "teamChat.room.checkpointTitle": "模型限流断点保护：已完成成果已保留",
   "teamChat.room.checkpointDesc":

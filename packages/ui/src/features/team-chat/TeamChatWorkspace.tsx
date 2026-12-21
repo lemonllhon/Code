@@ -187,7 +187,8 @@ export function TeamChatWorkspace({
   }
 
   if (viewMode === "room" && roomState.snapshot) {
-    const { room, members, messages, calls, goal, tasks, approvals, memories } = roomState.snapshot;
+    const { room, members, messages, calls, goal, tasks, approvals, memories, liveTurns } =
+      roomState.snapshot;
     return (
       <div
         data-testid="team-chat-room"
@@ -245,6 +246,7 @@ export function TeamChatWorkspace({
               messages={messages}
               calls={calls}
               approvals={approvals}
+              liveTurns={liveTurns}
               modelOptions={modelOptions}
               onControl={async (control) => {
                 await roomState.controlRoom(control);

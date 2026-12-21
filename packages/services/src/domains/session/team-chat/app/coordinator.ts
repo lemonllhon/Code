@@ -4,6 +4,7 @@ import type {
   TeamChatChangeEvent,
   TeamChatNotice,
   TeamMember,
+  TeamMemberLiveTurn,
   TeamMessageReceipt,
   TeamRoom,
   TeamRoomControlInput,
@@ -28,6 +29,7 @@ function makeId(prefix: string): string {
 
 export class TeamChatCoordinator {
   private readonly activeAbortByKey = new Map<string, AbortController>();
+  private readonly liveTurnsByRoom = new Map<string, Map<string, TeamMemberLiveTurn>>();
 
   constructor(
     private readonly store: TeamChatStorePort,
@@ -35,6 +37,33 @@ export class TeamChatCoordinator {
     private readonly emitChange: (event: TeamChatChangeEvent) => void,
     private readonly nowFn: () => number = () => Date.now(),
   ) {}
+
+  getLiveTurns(roomId: string): TeamMemberLiveTurn[] {
+    const map = this.liveTurnsByRoom.get(roomId);
+    return map ? [...map.values()] : [];
+  }
+
+  private setLiveTurn = (roomId: string, turn: TeamMemberLiveTurn): void => {
+    let map = this.liveTurnsByRoom.get(roomId);
+    if (!map) {
+      map = new Map();
+      this.liveTurnsByRoom.set(roomId, map);
+    }
+    map.set(turn.memberId, turn);
+    const room = this.store.getRoom(roomId);
+    this.emitChange({
+      roomId,
+      seq: 0,
+      revision: room?.revision ?? 0,
+      kind: "progress",
+    });
+  };
+
+  private clearLiveTurn = (roomId: string, memberId: string): void => {
+    const map = this.liveTurnsByRoom.get(roomId);
+    if (!map?.delete(memberId)) return;
+    if (map.size === 0) this.liveTurnsByRoom.delete(roomId);
+  };
 
   private notifyRoom = (
     roomId: string,
@@ -149,6 +178,8 @@ export class TeamChatCoordinator {
         activeAbortByKey: this.activeAbortByKey,
         nowFn: this.nowFn,
         notifyRoom: this.notifyRoom,
+        setLiveTurn: this.setLiveTurn,
+        clearLiveTurn: this.clearLiveTurn,
         appendSystemEvent: this.appendSystemEvent,
         onAdminDelegations: (rid, caller, delegations) =>
           this.dispatchDelegatedBatch(rid, caller, delegations),

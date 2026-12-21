@@ -267,6 +267,26 @@ export const teamRoomSummarySchema = z.object({
 });
 export type TeamRoomSummary = z.infer<typeof teamRoomSummarySchema>;
 
+export const teamMemberLivePhaseSchema = z.enum([
+  "preparing_worktree",
+  "initializing",
+  "thinking",
+  "running_tools",
+  "streaming",
+]);
+export type TeamMemberLivePhase = z.infer<typeof teamMemberLivePhaseSchema>;
+
+export const teamMemberLiveTurnSchema = z.object({
+  memberId: z.string().trim().min(1),
+  phase: teamMemberLivePhaseSchema,
+  text: z.string().max(16000).default(""),
+  activeTools: z.array(z.string().max(120)).max(12).default([]),
+  toolCount: z.number().int().nonnegative().default(0),
+  elapsedMs: z.number().int().nonnegative().default(0),
+  updatedAt: z.number().int().nonnegative(),
+});
+export type TeamMemberLiveTurn = z.infer<typeof teamMemberLiveTurnSchema>;
+
 export const teamRoomSnapshotSchema = z.object({
   room: teamRoomSchema,
   members: z.array(teamMemberSchema),
@@ -277,6 +297,7 @@ export const teamRoomSnapshotSchema = z.object({
   tasks: z.array(teamTaskSchema),
   approvals: z.array(teamApprovalSchema),
   memories: z.array(teamMemoryEntrySchema),
+  liveTurns: z.array(teamMemberLiveTurnSchema).optional(),
   latestSeq: z.number().int().nonnegative(),
   fromSeq: z.number().int().nonnegative(),
   isIncremental: z.boolean().default(false),

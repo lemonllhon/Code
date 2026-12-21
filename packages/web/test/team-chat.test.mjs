@@ -66,6 +66,16 @@ for (const width of [390, 1280]) {
         "yolo",
       );
 
+      // 4.6 实时执行状态与流式气泡（完成后自动清除占位气泡并落库最终回复）
+      await el("team-room-input").fill("模拟流式分析");
+      await el("team-room-send-btn").click();
+      const liveBubble = el("team-live-turn-chief");
+      await liveBubble.waitFor();
+      assert.equal(await liveBubble.getAttribute("data-live-phase"), "streaming");
+      assert.match(await liveBubble.textContent(), /正在分析仓库结构与变更/);
+      await el("team-room-timeline").getByText("流式分析完成。").waitFor();
+      await liveBubble.waitFor({ state: "detached" });
+
       // 5. 群内高风险审批卡片批准（同时验证「始终允许」按钮存在）
       await el("team-room-input").fill("模拟审批推送分支");
       await el("team-room-send-btn").click();
@@ -142,6 +152,7 @@ for (const width of [390, 1280]) {
       await el("team-room-back-btn").click();
       await el("team-chat-open-builder").click();
       await el("team-chat-builder").waitFor();
+      assert.equal(await el("team-builder-isolation-select").inputValue(), "shared");
       await el("team-builder-name-input").fill("个人博客自由小队");
       await el("team-builder-project-select").selectOption("");
       await el("team-builder-add-custom-role-toggle").click();

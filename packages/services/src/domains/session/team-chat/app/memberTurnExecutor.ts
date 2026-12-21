@@ -4,6 +4,7 @@ import type {
   TeamChatChangeEvent,
   TeamChatNotice,
   TeamMember,
+  TeamMemberLiveTurn,
   TeamRoom,
 } from "@lcode/shared";
 import {
@@ -36,6 +37,8 @@ export interface MemberTurnExecutorDeps {
   activeAbortByKey: Map<string, AbortController>;
   nowFn: () => number;
   notifyRoom: (roomId: string, kind: TeamChatChangeEvent["kind"], notice?: TeamChatNotice) => void;
+  setLiveTurn: (roomId: string, turn: TeamMemberLiveTurn) => void;
+  clearLiveTurn: (roomId: string, memberId: string) => void;
   appendSystemEvent: (
     room: TeamRoom,
     text: string,
@@ -108,6 +111,33 @@ export async function runSingleMemberTurn(
       onSessionBound: (boundSessionId) => {
         currentMember = { ...currentMember, boundSessionId, updatedAt: nowFn() };
         store.upsertMember(roomId, currentMember);
+      },
+      onProjectWorktreeBound: ({ executionBindingId, worktreeBranch }) => {
+        const latestRoom = store.getRoom(roomId);
+        if (!latestRoom?.project || latestRoom.project.executionBindingId === executionBindingId) {
+          return;
+        }
+        store.updateRoom({
+          ...latestRoom,
+          project: {
+            ...latestRoom.project,
+            executionBindingId,
+            ...(worktreeBranch ? { worktreeBranch } : {}),
+          },
+          updatedAt: nowFn(),
+        });
+        notifyRoom(roomId, "updated");
+      },
+      onLiveProgress: (progress) => {
+        deps.setLiveTurn(roomId, {
+          memberId,
+          phase: progress.phase,
+          text: progress.text ?? "",
+          activeTools: [...(progress.activeTools ?? [])],
+          toolCount: progress.toolCount ?? 0,
+          elapsedMs: progress.elapsedMs,
+          updatedAt: nowFn(),
+        });
       },
       onYieldFloor: () => {
         appendSystemEvent(
@@ -197,11 +227,13 @@ export async function runSingleMemberTurn(
       if (context.assignedCall) {
         store.upsertCall({ ...context.assignedCall, status: "cancelled", endedAt: endNow });
       }
+      deps.clearLiveTurn(roomId, memberId);
       notifyRoom(roomId, "updated");
       return;
     }
 
     if (result.errorCode || result.errorMessage) {
+      deps.clearLiveTurn(roomId, memberId);
       store.upsertMember(roomId, {
         ...currentMember,
         ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
@@ -296,6 +328,7 @@ export async function runSingleMemberTurn(
         resultSummary: (cleanText || "Completed").slice(0, 1000),
       });
     }
+    deps.clearLiveTurn(roomId, memberId);
     notifyRoom(roomId, "message");
 
     if (actions) {
@@ -350,6 +383,7 @@ export async function runSingleMemberTurn(
       });
     }
   } finally {
+    deps.clearLiveTurn(roomId, memberId);
     activeAbortByKey.delete(abortKey);
   }
 }

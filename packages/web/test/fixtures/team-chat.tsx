@@ -281,6 +281,36 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         ];
         snap.room.status = "paused_approval";
         notify(input.roomId, "updated");
+      } else if (input.text.includes("模拟流式")) {
+        const chief = snap.members.find((m) => m.isAdmin) ?? snap.members[0]!;
+        chief.status = "working";
+        snap.liveTurns = [
+          {
+            memberId: chief.memberId,
+            phase: "streaming",
+            text: "正在分析仓库结构与变更...",
+            activeTools: ["Read"],
+            toolCount: 1,
+            elapsedMs: 2400,
+            updatedAt: Date.now(),
+          },
+        ];
+        notify(input.roomId, "progress");
+        setTimeout(() => {
+          chief.status = "idle";
+          snap.liveTurns = [];
+          appendMsg(snap, {
+            envelope: "visible",
+            senderType: "member",
+            senderMemberId: chief.memberId,
+            senderName: chief.displayName,
+            senderRole: chief.roleName,
+            text: "流式分析完成。",
+            mentions: [],
+            attachments: [],
+          });
+          notify(input.roomId, "message");
+        }, 400);
       } else if (input.text.includes("模拟限流")) {
         const chief = snap.members.find((m) => m.isAdmin) ?? snap.members[0]!;
         const backend = snap.members.find((m) => m.roleName === "backend") ?? chief;

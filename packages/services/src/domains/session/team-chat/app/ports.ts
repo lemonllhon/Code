@@ -4,6 +4,7 @@ import type {
   TeamCall,
   TeamGoal,
   TeamMember,
+  TeamMemberLivePhase,
   TeamMemoryEntry,
   TeamMessage,
   TeamMessageAttachment,
@@ -49,6 +50,17 @@ export interface MemberTurnRunRequest {
   attachments?: readonly TeamMessageAttachment[];
   signal: AbortSignal;
   onSessionBound?: (sessionId: string) => void;
+  onProjectWorktreeBound?: (binding: {
+    executionBindingId: string;
+    worktreeBranch?: string;
+  }) => void;
+  onLiveProgress?: (progress: {
+    phase: TeamMemberLivePhase;
+    text?: string;
+    activeTools?: readonly string[];
+    toolCount?: number;
+    elapsedMs: number;
+  }) => void;
   onYieldFloor?: () => void;
   onApprovalRequired?: (approval: {
     childSessionId: string;

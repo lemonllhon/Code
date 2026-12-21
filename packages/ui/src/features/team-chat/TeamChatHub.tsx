@@ -121,8 +121,9 @@ export function TeamChatHub({
           : preset === "debug"
             ? t("teamChat.hub.presetDebugTitle")
             : t("teamChat.hub.presetContentTitle");
+      // 预设小队默认共享当前工作区以实现秒级首响；需隔离分支时可在建群页或指令中显式选择 Worktree。
       const project =
-        preset === "content" ? null : buildProjectBindingFromCandidate(activeProject, "worktree");
+        preset === "content" ? null : buildProjectBindingFromCandidate(activeProject, "shared");
       await onCreateRoom({
         name,
         project,

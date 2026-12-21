@@ -11,6 +11,7 @@ import type {
   TeamApproval,
   TeamCall,
   TeamMember,
+  TeamMemberLiveTurn,
   TeamMessage,
   TeamRoom,
   TeamRoomControlInput,
@@ -20,6 +21,7 @@ import { MessageResponse } from "@/features/conversation/markdown-elements/messa
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamLiveTurnBubbles } from "./TeamLiveTurnBubbles.js";
 import {
   decodeModelSelectionKey,
   formatFriendlySenderModel,
@@ -32,6 +34,7 @@ export interface TeamRoomTimelineProps {
   messages: readonly TeamMessage[];
   calls: readonly TeamCall[];
   approvals: readonly TeamApproval[];
+  liveTurns?: readonly TeamMemberLiveTurn[];
   modelOptions: readonly TeamModelOption[];
   onControl: (control: TeamRoomControlInput) => Promise<void>;
 }
@@ -58,6 +61,7 @@ export function TeamRoomTimeline({
   messages,
   calls,
   approvals,
+  liveTurns = [],
   modelOptions,
   onControl,
 }: TeamRoomTimelineProps) {
@@ -259,6 +263,13 @@ export function TeamRoomTimeline({
           </div>
         );
       })}
+
+      <TeamLiveTurnBubbles
+        room={room}
+        members={members}
+        liveTurns={liveTurns}
+        modelOptions={modelOptions}
+      />
 
       <TeamApprovalCards
         approvals={pendingApprovals}

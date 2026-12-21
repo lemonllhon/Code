@@ -11,11 +11,16 @@ import type {
   MemberTurnRunResult,
   TeamMemberExecutionPort,
 } from "../app/ports.js";
-import { collectAssistantOutput, describePendingApproval } from "./sessionSnapshotHelpers.js";
+import {
+  collectAssistantOutput,
+  describePendingApproval,
+  extractLiveTurnProgress,
+} from "./sessionSnapshotHelpers.js";
 
 const FLOOR_YIELD_MS = 15_000;
 const TURN_TIMEOUT_MS = 10 * 60_000;
 const POLL_INTERVAL_MS = 350;
+const LIVE_PROGRESS_MIN_INTERVAL_MS = 250;
 const READ_ONLY_DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
 
 function resolveWorkspaceTarget(room: MemberTurnRunRequest["room"]) {
@@ -42,6 +47,9 @@ export function createAgentSessionBridge(deps: {
   resolveAgentService: (room: MemberTurnRunRequest["room"]) => ILCodeAgentService | null;
   resolveModelSelection?: (selection: ModelSelection) => Promise<ModelSelection>;
 }): TeamMemberExecutionPort {
+  // 同群同段并发首次建树时串行共享首个 Worktree binding，避免每个成员各自重复检出新 Worktree。
+  const pendingWorktreeByKey = new Map<string, Promise<string | undefined>>();
+
   return {
     async runMemberTurn(request: MemberTurnRunRequest): Promise<MemberTurnRunResult> {
       const agent = deps.resolveAgentService(request.room);
@@ -70,56 +78,106 @@ export function createAgentSessionBridge(deps: {
       let previousTurnCount = -1;
       let previousLastErrorKey = "null";
 
+      const isWorktreeRoom = request.room.project?.isolation === "worktree";
+      const worktreeKey =
+        isWorktreeRoom && request.room.project
+          ? `${request.room.roomId}:${request.room.partIndex}:${request.room.project.workspaceKey}`
+          : undefined;
+      let resolvedBindingId = request.room.project?.executionBindingId;
+      let boundWorktreeReported = Boolean(resolvedBindingId);
+
       if (!sessionId) {
-        const createEnvelope = createHostCommandEnvelope({
-          type: "createSession",
-          sessionId: null,
-          payload: {
-            workspaceId: target.workspaceIdentity ?? target.workspacePath,
-            ...(request.room.project?.isolation === "worktree"
-              ? {
-                  execution: request.room.project.executionBindingId
-                    ? {
-                        mode: "worktree" as const,
-                        existingBinding: {
-                          bindingId: request.room.project.executionBindingId,
-                        },
-                      }
-                    : {
-                        mode: "worktree" as const,
-                        taskName: request.room.name,
-                      },
-                }
-              : {}),
-            config: {
-              mode: roomMode,
-              ...(roomMode === "plan" ? { planEnabled: true } : {}),
-              ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
-            },
-          },
-        });
-        const createAck = assertV4CommandAckOk(
-          "createSession",
-          await agent.sendConversationCommandV4({ ...target, envelope: createEnvelope }),
-          "create team member session",
-        );
-        const createdSessionId =
-          createAck.result &&
-          typeof createAck.result === "object" &&
-          "sessionId" in createAck.result &&
-          typeof createAck.result.sessionId === "string"
-            ? createAck.result.sessionId
-            : undefined;
-        if (!createdSessionId) {
-          return {
-            text: "",
-            errorCode: "session_create_failed",
-            errorMessage: "Failed to create member session.",
-          };
+        let resolvePendingWorktree: ((bindingId: string | undefined) => void) | undefined;
+        let isWorktreeCreator = false;
+        if (isWorktreeRoom && worktreeKey && !resolvedBindingId) {
+          const inflight = pendingWorktreeByKey.get(worktreeKey);
+          if (inflight) {
+            request.onLiveProgress?.({ phase: "preparing_worktree", elapsedMs: 0 });
+            resolvedBindingId = await inflight;
+            boundWorktreeReported = Boolean(resolvedBindingId);
+          } else {
+            isWorktreeCreator = true;
+            pendingWorktreeByKey.set(
+              worktreeKey,
+              new Promise<string | undefined>((resolve) => {
+                resolvePendingWorktree = resolve;
+              }),
+            );
+          }
         }
-        sessionId = createdSessionId;
-        // 会话刚创建就立即回调登记，保证后续 sessions-index 与 task-index 第一时间识别为群聊内部会话。
-        request.onSessionBound?.(createdSessionId);
+        request.onLiveProgress?.({
+          phase: isWorktreeRoom && !resolvedBindingId ? "preparing_worktree" : "initializing",
+          elapsedMs: Math.max(0, Date.now() - startedAt),
+        });
+        try {
+          const createEnvelope = createHostCommandEnvelope({
+            type: "createSession",
+            sessionId: null,
+            payload: {
+              workspaceId: target.workspaceIdentity ?? target.workspacePath,
+              ...(isWorktreeRoom
+                ? {
+                    execution: resolvedBindingId
+                      ? {
+                          mode: "worktree" as const,
+                          existingBinding: { bindingId: resolvedBindingId },
+                        }
+                      : {
+                          mode: "worktree" as const,
+                          taskName: request.room.name,
+                        },
+                  }
+                : {}),
+              config: {
+                mode: roomMode,
+                ...(roomMode === "plan" ? { planEnabled: true } : {}),
+                ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
+              },
+            },
+          });
+          const createAck = assertV4CommandAckOk(
+            "createSession",
+            await agent.sendConversationCommandV4({ ...target, envelope: createEnvelope }),
+            "create team member session",
+          );
+          const createdSessionId =
+            createAck.result &&
+            typeof createAck.result === "object" &&
+            "sessionId" in createAck.result &&
+            typeof createAck.result.sessionId === "string"
+              ? createAck.result.sessionId
+              : undefined;
+          if (!createdSessionId) {
+            return {
+              text: "",
+              errorCode: "session_create_failed",
+              errorMessage: "Failed to create member session.",
+            };
+          }
+          sessionId = createdSessionId;
+          // 会话刚创建就立即回调登记，保证后续 sessions-index 与 task-index 第一时间识别为群聊内部会话。
+          request.onSessionBound?.(createdSessionId);
+          if (isWorktreeRoom && !resolvedBindingId) {
+            let createdSnap: LCodeSessionStateSnapshot | undefined;
+            try {
+              createdSnap = await agent.readSession({ ...target, sessionId: createdSessionId });
+            } catch (bindingProbeFailed) {
+              void bindingProbeFailed;
+              // 若创建瞬间快照尚未就绪，留待后续轮询首次 readSession 时补记。
+            }
+            const bindingId = createdSnap?.session?.workspace?.executionBindingId;
+            if (bindingId) {
+              resolvedBindingId = bindingId;
+              boundWorktreeReported = true;
+              request.onProjectWorktreeBound?.({ executionBindingId: bindingId });
+            }
+          }
+        } finally {
+          if (isWorktreeCreator && worktreeKey) {
+            pendingWorktreeByKey.delete(worktreeKey);
+            resolvePendingWorktree?.(resolvedBindingId);
+          }
+        }
       } else {
         try {
           const prior = await agent.readSession({ ...target, sessionId });
@@ -159,10 +217,16 @@ export function createAgentSessionBridge(deps: {
         await agent.sendConversationCommandV4({ ...target, envelope: sendEnvelope }),
         "send team member turn",
       );
+      request.onLiveProgress?.({
+        phase: "thinking",
+        elapsedMs: Math.max(0, Date.now() - startedAt),
+      });
 
       const seenApprovals = new Set<string>();
       let yielded = false;
       let observedRunning = false;
+      let lastLiveSig = "thinking::0";
+      let lastLiveEmitAt = Date.now();
       const yieldTimer = setTimeout(() => {
         yielded = true;
         request.onYieldFloor?.();
@@ -176,6 +240,13 @@ export function createAgentSessionBridge(deps: {
             return { sessionId, text: "", cancelled: true };
           }
           const snapshot = await agent.readSession({ ...target, sessionId });
+          if (isWorktreeRoom && !boundWorktreeReported) {
+            const bindingId = snapshot?.session?.workspace?.executionBindingId;
+            if (bindingId) {
+              boundWorktreeReported = true;
+              request.onProjectWorktreeBound?.({ executionBindingId: bindingId });
+            }
+          }
           for (const interactionId of readPendingApprovals(snapshot)) {
             if (seenApprovals.has(interactionId)) continue;
             seenApprovals.add(interactionId);
@@ -230,6 +301,21 @@ export function createAgentSessionBridge(deps: {
               ...(output.errorMessage ? { errorMessage: output.errorMessage } : {}),
               ...(rateLimited ? { rateLimited: true } : {}),
             };
+          }
+          if (request.onLiveProgress) {
+            const progress = extractLiveTurnProgress(snapshot, previousMessageCount, startedAt);
+            const toolsKey = progress.activeTools.join(",");
+            const sig = `${progress.phase}:${toolsKey}:${progress.toolCount}:${progress.text.length}`;
+            const phaseOrToolsChanged = !lastLiveSig.startsWith(`${progress.phase}:${toolsKey}:`);
+            const nowMs = Date.now();
+            if (
+              sig !== lastLiveSig &&
+              (phaseOrToolsChanged || nowMs - lastLiveEmitAt >= LIVE_PROGRESS_MIN_INTERVAL_MS)
+            ) {
+              lastLiveSig = sig;
+              lastLiveEmitAt = nowMs;
+              request.onLiveProgress(progress);
+            }
           }
           await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
         }

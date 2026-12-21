@@ -58,7 +58,7 @@ export function TeamRoomBuilder({
   const [projectKey, setProjectKey] = useState(
     initialProjectKey ?? projects[0]?.workspaceKey ?? "",
   );
-  const [isolation, setIsolation] = useState<TeamWorkspaceIsolation>("worktree");
+  const [isolation, setIsolation] = useState<TeamWorkspaceIsolation>("shared");
   const [initialPrompt, setInitialPrompt] = useState("");
   const [members, setMembers] = useState<CreateTeamRoomMemberInput[]>(() => [
     memberInputFromTemplate(BUILTIN_TEAM_ROLE_TEMPLATES[0]!, defaultModelSelection),
@@ -210,8 +210,8 @@ export function TeamRoomBuilder({
             onChange={(e) => setIsolation(e.target.value as TeamWorkspaceIsolation)}
             className="h-9 rounded-md border border-border bg-background px-2.5 text-ui-sm text-foreground disabled:opacity-50"
           >
-            <option value="worktree">{t("teamChat.builder.isolationWorktree")}</option>
             <option value="shared">{t("teamChat.builder.isolationShared")}</option>
+            <option value="worktree">{t("teamChat.builder.isolationWorktree")}</option>
           </select>
         </label>
       </section>

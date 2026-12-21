@@ -99,6 +99,11 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.room.memberStatusAwaitingApproval": "Approval",
   "teamChat.room.memberStatusPaused": "Paused",
   "teamChat.room.memberStatusFailed": "Failed",
+  "teamChat.room.livePreparingWorktree": "Preparing isolated Worktree branch…",
+  "teamChat.room.liveInitializing": "Initializing member session…",
+  "teamChat.room.liveThinking": "Thinking…",
+  "teamChat.room.liveRunningTools": "Running tools: {tools}…",
+  "teamChat.room.liveStreaming": "Responding…",
   "teamChat.room.toolSummary": "{tools} tool calls · {files} files edited · {seconds}s",
   "teamChat.room.checkpointTitle": "429 Checkpoint Protection: Completed Work Preserved",
   "teamChat.room.checkpointDesc":

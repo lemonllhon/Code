@@ -3,6 +3,7 @@ import {
   type LCodeMessageWithParts,
   type LCodeSessionProjection,
   type LCodeSessionStateSnapshot,
+  type TeamMemberLivePhase,
 } from "@lcode/shared";
 import type { MemberTurnRunResult } from "../app/ports.js";
 
@@ -136,5 +137,60 @@ export function describePendingApproval(
     title: `${memberName} 请求执行 ${perm.toolName}`,
     detail: detailParts.join("\n") || `工具 ${perm.toolName} 等待审批`,
     riskLevel,
+  };
+}
+
+function stripLiveTeamActionsFence(rawText: string): string {
+  // 剥离完整或尚未闭合的 ```lcode-team-actions 协作块，避免流式气泡中闪出原始 JSON 指令。
+  return rawText
+    .replace(/```lcode-team-actions\s*\n[\s\S]*?```/gu, "")
+    .replace(/```lcode-team-actions[\s\S]*$/u, "")
+    .trim();
+}
+
+export function extractLiveTurnProgress(
+  snapshot: LCodeSessionStateSnapshot,
+  previousMessageCount: number,
+  startedAt: number,
+): {
+  phase: TeamMemberLivePhase;
+  text: string;
+  activeTools: string[];
+  toolCount: number;
+  elapsedMs: number;
+} {
+  const slice = snapshot.messages.slice(Math.max(0, previousMessageCount));
+  const textParts: string[] = [];
+  const activeToolSet = new Set<string>();
+  let toolCount = 0;
+
+  for (const call of snapshot.projection?.activeToolCalls ?? []) {
+    if (call.status === "running" || call.status === "pending") {
+      activeToolSet.add(call.toolName);
+    }
+  }
+  for (const msg of slice) {
+    if (msg.info.role !== "assistant") continue;
+    const raw = textFromLCodeMessageParts(msg.parts).trim();
+    if (raw) textParts.push(raw);
+    for (const part of msg.parts) {
+      if (part.type !== "tool") continue;
+      toolCount += 1;
+      if (part.state.status === "running" || part.state.status === "pending") {
+        activeToolSet.add(part.tool);
+      }
+    }
+  }
+
+  const text = stripLiveTeamActionsFence(textParts.join("\n")).slice(-16000);
+  const activeTools = [...activeToolSet].slice(0, 8);
+  const phase: TeamMemberLivePhase =
+    text.length > 0 ? "streaming" : activeTools.length > 0 ? "running_tools" : "thinking";
+  return {
+    phase,
+    text,
+    activeTools,
+    toolCount,
+    elapsedMs: Math.max(0, Date.now() - startedAt),
   };
 }

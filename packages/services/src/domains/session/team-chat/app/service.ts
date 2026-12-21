@@ -79,7 +79,9 @@ export function createTeamChatAppService(deps: {
 
     async getRoomSnapshot(request) {
       const parsed = teamRoomSnapshotRequestSchema.parse(request);
-      return deps.store.getRoomSnapshot(parsed.roomId, parsed.afterSeq);
+      const snap = deps.store.getRoomSnapshot(parsed.roomId, parsed.afterSeq);
+      if (!snap) return null;
+      return { ...snap, liveTurns: coordinator.getLiveTurns(parsed.roomId) };
     },
 
     async parseQuickTeam(input) {
@@ -113,7 +115,8 @@ export function createTeamChatAppService(deps: {
 
       if (input.initialPrompt?.trim()) {
         await coordinator.sendMessage({ roomId, text: input.initialPrompt.trim() });
-        return deps.store.getRoomSnapshot(roomId) ?? snapshot;
+        const fresh = deps.store.getRoomSnapshot(roomId);
+        return fresh ? { ...fresh, liveTurns: coordinator.getLiveTurns(roomId) } : snapshot;
       }
       return snapshot;
     },
@@ -305,7 +308,8 @@ export function createTeamChatAppService(deps: {
       }
 
       emitRoomUpdated(room.roomId, "updated");
-      return deps.store.getRoomSnapshot(room.roomId);
+      const fresh = deps.store.getRoomSnapshot(room.roomId);
+      return fresh ? { ...fresh, liveTurns: coordinator.getLiveTurns(room.roomId) } : null;
     },
 
     async sendMessage(rawInput) {
@@ -313,7 +317,8 @@ export function createTeamChatAppService(deps: {
     },
 
     async controlRoom(rawInput) {
-      return coordinator.controlRoom(teamRoomControlInputSchema.parse(rawInput));
+      const snap = await coordinator.controlRoom(teamRoomControlInputSchema.parse(rawInput));
+      return { ...snap, liveTurns: coordinator.getLiveTurns(snap.room.roomId) };
     },
 
     async listMemories(rawInput) {
