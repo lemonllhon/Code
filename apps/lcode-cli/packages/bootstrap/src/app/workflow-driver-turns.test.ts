@@ -4,11 +4,17 @@ import test from "node:test";
 import {
   createRootTraceContext,
   createSessionId,
+  type DynamicWorkflowRunPort,
   type MessageWithParts,
-  type WorkflowEscalatePort,
   type WorkflowSubmitPort,
 } from "@lcode/contracts";
 import type { AgentRuntime, ExecuteTurnOptions, TurnResult } from "@lcode/core";
+import {
+  createToolExecutor,
+  createToolRegistry,
+  PermissionService,
+  registerBuiltInTools,
+} from "@lcode/core";
 import {
   InMemoryJournalStore,
   type InstanceRef,
@@ -98,28 +104,83 @@ async function fixture(input: {
   return { driver, journal, order, residency, runId, session, escalationRegistry };
 }
 
+async function startQuestionRun(t: test.TestContext) {
+  const turn = defer<TurnResult>();
+  let ports!: Parameters<ActorRuntimeFactory>[0];
+  const h = await fixture({
+    runtimeFactory: readyActorRuntimeFactory((input) => {
+      ports = input;
+      return {
+        executeTurn: () => turn.promise,
+        closeBrowserSession: async () => {},
+      } as unknown as AgentRuntime;
+    }),
+  });
+  t.after(async () => {
+    h.driver.cancelAsk(instance);
+    turn.resolve(resolvedTurn());
+    h.driver.dispose?.();
+    await Promise.all(h.residency);
+  });
+  h.driver.startAsk(h.session, instance, { instructions: "ask then submit", typed: true });
+  return { ...h, ports };
+}
+
+test("plan mode lets a workflow actor ask, receive one parent answer and submit", async (t) => {
+  const h = await startQuestionRun(t);
+  const parked = defer<void>();
+  t.after(h.escalationRegistry.subscribe(h.runId, () => parked.resolve()));
+  const plan = { mode: "plan" as const, emitEvent: async () => {} };
+  const registry = createToolRegistry();
+  registerBuiltInTools(registry, { includeSubmitResult: true, includeEscalate: true });
+  const actor = createToolExecutor({
+    ...plan,
+    registry,
+    permissionService: new PermissionService(),
+    sessionId: createSessionId(h.session.id),
+    workflowEscalatePort: h.ports.escalatePort,
+    workflowSubmitPort: h.ports.submitPort,
+  });
+  const parentRegistry = createToolRegistry();
+  registerBuiltInTools(parentRegistry);
+  const parent = createToolExecutor({
+    ...plan,
+    registry: parentRegistry,
+    permissionService: new PermissionService(),
+    sessionId: createSessionId(),
+    dynamicWorkflowRunPort: {
+      resolveQuestion: async (id, answer) => h.escalationRegistry.resolve(id, answer),
+    } as DynamicWorkflowRunPort,
+  });
+  const pending = actor.execute({ id: "ask", name: "escalate", input: { question: "Format?" } });
+  await Promise.race([parked.promise, pending]);
+  const [question] = h.escalationRegistry.pendingFor(h.runId);
+  assert.ok(question, "actor question must reach the workflow");
+  const answer = (id: string) =>
+    parent.execute({
+      id,
+      name: "ResolveWorkflowQuestion",
+      input: { question_id: question.qid, answer: "JSON" },
+    });
+  assert.equal((await answer("first")).success, true);
+  assert.equal((await answer("repeated")).success, false);
+  const reply = await pending;
+  assert.equal(reply.modelContent, "JSON");
+  assert.equal(reply.turnControl, undefined);
+  const result = await actor.execute({
+    id: "submit",
+    name: "submit_result",
+    input: { result: reply.modelContent },
+  });
+  assert.equal(result.turnControl?.reason, "subagent_terminal");
+  assert.equal(h.journal.getNode(h.runId, instance.siteId, instance.ordinal)?.result, "JSON");
+});
+
 test("restarting the same run rejects a stale escalation without answering its replacement", async (t) => {
   async function startRun() {
-    const turn = defer<TurnResult>();
-    let port!: WorkflowEscalatePort;
-    const h = await fixture({
-      runtimeFactory: readyActorRuntimeFactory(({ escalatePort }) => {
-        port = escalatePort;
-        return {
-          executeTurn: () => turn.promise,
-          closeBrowserSession: async () => {},
-        } as unknown as AgentRuntime;
-      }),
-    });
-    t.after(async () => {
-      h.driver.cancelAsk(instance);
-      turn.resolve(resolvedTurn());
-      h.driver.dispose?.();
-      await Promise.all(h.residency);
-    });
-    h.driver.startAsk(h.session, instance, { instructions: "get the requirement", typed: true });
+    const h = await startQuestionRun(t);
     const ask = () => {
-      const response = port.escalate({
+      const response = h.ports.escalatePort.escalate({
         question: "Which format?",
         toolCallId: "call",
         trace: createRootTraceContext({ sessionId: createSessionId(h.session.id) }),

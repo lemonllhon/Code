@@ -93,6 +93,8 @@ export function createSubmitResultToolEntry(resultSchema?: JsonSchema): ToolEntr
             "After a validation rejection, resubmit the entire corrected result, preserving every required field, not just the fields named in the error.",
           ].join(" ")
         : "Submit the structured result for the current ask. The required JSON shape is described in the ask instructions.",
+      // 只读 actor 也必须向引擎交付结果。提交只改变当前会话，不授予工作区写权限。
+      allowedInPlanMode: true,
       readOnly: false,
       destructive: false,
       // 载荷性质：声明 concurrentSafe:false，调度器会把它放进独立的串行组。这样一个有效提交

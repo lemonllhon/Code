@@ -127,13 +127,14 @@ export const resolveWorkflowQuestionToolEntry: ToolEntry = {
   metadata: {
     name: RESOLVE_WORKFLOW_QUESTION_TOOL_NAME,
     description: RESOLVE_WORKFLOW_QUESTION_DESCRIPTION,
-    // 作答会让一个停驻的 actor 带着这段文字继续干活——不是只读。
+    // 计划模式也要能答复已停驻的问题。仅按本会话的待答编号投递文本，不启动任务或改变子代理权限。
+    allowedInPlanMode: true,
     readOnly: false,
     destructive: false,
     concurrentSafe: true,
     timeoutMs: RESOLVE_WORKFLOW_QUESTION_TIMEOUT_MS,
     maxOutputBytes: RESOLVE_WORKFLOW_QUESTION_MODEL_BYTES,
-    sideEffectScope: "none",
+    sideEffectScope: "session",
     riskLevel: "low",
     // 免确认：作答只是把一段文字送进一个已获批准的 run（run 本身在 CreateWorkflow 的确认窗
     // 已经过关），与 ResumeWorkflowRun 同一风险档。弹窗还会把一个正在等答案的 actor 挂更久。
@@ -149,7 +150,7 @@ export const resolveWorkflowQuestionToolEntry: ToolEntry = {
     permission: "resolveWorkflowQuestion",
     reason: "resolveWorkflowQuestion answers a blocked subagent inside a running workflow run",
     riskLevel: "low",
-    sideEffectScope: "none",
+    sideEffectScope: "session",
     needsApproval: false,
     // question_id 进入模式匹配面（照 ResumeWorkflowRun 的 run_id）。
     patternSources: ["toolName", "input"],

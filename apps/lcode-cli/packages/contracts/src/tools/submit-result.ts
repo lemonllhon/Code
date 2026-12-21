@@ -16,6 +16,8 @@ export const SubmitResultInputSchema = z
     // 由引擎在 WorkflowSubmitPort 侧校验；这样工具声明可跨 ask 冻结、命中 prompt 缓存。
     result: z
       .unknown()
+      // 仅用 unknown 会把缺字段的 {} 送到引擎，浪费一次修复机会。显式 null 仍是合法结果。
+      .refine((value) => value !== undefined, "The result field is required.")
       .describe(
         "The structured result for this ask, matching the JSON schema given in the ask instructions.",
       ),

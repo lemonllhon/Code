@@ -97,6 +97,8 @@ export const escalateToolEntry: ToolEntry = {
   metadata: {
     name: ESCALATE_TOOL_NAME,
     description: ESCALATE_DESCRIPTION,
+    // 只读 actor 必须能把阻塞问题交回主会话，计划模式下仍走原有提问端口和预算。
+    allowedInPlanMode: true,
     readOnly: false,
     destructive: false,
     // 与 submit_result 刻意不同：升级**不是**终态工具。它不结束 turn，也不排斥兄弟工具——
