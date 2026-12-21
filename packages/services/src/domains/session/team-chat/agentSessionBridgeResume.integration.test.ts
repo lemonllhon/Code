@@ -275,7 +275,7 @@ test("a restored turn that is still running or awaiting approval cannot be mista
     const f = fixture();
     if (status === "running") f.prior.runtime.activeTurnId = "other-turn";
     else f.prior.runtime.pendingRequestIds = ["permission"];
-    assert.equal((await f.run()).errorCode, "session_unavailable");
+    assert.equal((await f.run()).errorCode, "session_busy_before_send");
     assert.deepEqual(f.operations, ["resume"]);
   }
 });
@@ -344,9 +344,8 @@ test("only explicit sendText rejection maps to session_not_found and no outcome 
       const result = await f.run();
       assert.equal(result.errorCode, "session_not_found");
       assert.equal(result.sessionId, sessionId);
-    } else {
-      await assert.rejects(f.run(), outcome === "failed" ? /sendText failed/ : /lost ACK/);
-    }
+    } else if (outcome === "failed") await assert.rejects(f.run(), /sendText failed/);
+    else assert.equal((await f.run()).errorCode, "member_turn_unconfirmed");
     assert.deepEqual(f.operations, ["resume", "sendText"]);
   }
 });
@@ -361,4 +360,36 @@ test("an unchanged error on a restored snapshot cannot close the next turn after
   assert.equal(result.text, "本轮回复");
   assert.equal(result.errorMessage, undefined);
   assert.equal(reads, 5);
+});
+
+test("a long-running Chief with pending approval remains observable beyond ten minutes", async (t) => {
+  const f = fixture(tree);
+  const approvals: string[] = [];
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  f.request.onApprovalRequired = ({ interactionId }) => approvals.push(interactionId);
+  let reads = 0;
+  f.agent.readSession = async () => {
+    now += 11 * 60_000;
+    const snap = snapshot(tree, "历史回复", "部分回复");
+    if (++reads === 1) snap.runtime.activeTurnId = "long";
+    else if (reads <= 3) snap.runtime.pendingRequestIds = ["permission"];
+    else return f.after;
+    return snap;
+  };
+  const result = await f.run();
+  assert.equal(result.text, "本轮回复");
+  assert.equal(reads, 4);
+  assert.deepEqual(approvals, ["permission"]);
+  assert.deepEqual(f.operations, ["resume", "sendText"]);
+});
+
+test("loss of an accepted turn is an observation checkpoint, never an ordinary retry", async () => {
+  const f = fixture();
+  f.agent.readSession = async () => {
+    throw new Error("connection closed");
+  };
+  const lost = await f.run();
+  assert.equal(lost.errorCode, "member_turn_unconfirmed");
+  assert.deepEqual(f.operations, ["resume", "sendText"]);
 });

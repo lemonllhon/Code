@@ -71,16 +71,22 @@ export interface TeamChatStorePort {
   close(): void;
 }
 
+/** 关闭窗口只解除观察。用户主动停止仍使用原有的 abort 路径。 */
+export const TEAM_OBSERVER_CLOSED = Symbol("team-observer-closed");
+
 export interface MemberTurnRunRequest {
   room: TeamRoom;
   member: TeamMember;
   /** 旧群缺少树 ID 时只借用已有成员定位工作树，不复用其对话。 */
   worktreeSourceSessionId?: string;
+  /** 只观察原任务。无可核验凭据时也不能退化成新建或重发。 */
+  observeTurn?: { messageId?: string; invite?: TeamMessage };
   modelSelection?: ModelSelection;
   prompt: string;
   attachments?: readonly TeamMessageAttachment[];
   signal: AbortSignal;
   onSessionBound?: (sessionId: string) => void;
+  onMessageObserved?: (messageId: string) => void;
   onProjectWorktreeBound?: (binding: {
     executionBindingId: string;
     worktreeBranch?: string;
@@ -104,6 +110,7 @@ export interface MemberTurnRunRequest {
 
 export interface MemberTurnRunResult {
   sessionId?: string;
+  observedMessageId?: string;
   text: string;
   toolSummary?: TeamMessageToolSummary;
   errorCode?: string;

@@ -43,7 +43,12 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       process.platform === "win32" ? "PRAGMA journal_mode = DELETE;" : "PRAGMA journal_mode = WAL;",
     );
     this.db.exec(TEAM_CHAT_SCHEMA_SQL);
-    this.sessions = new TeamSessionHistory(this.db);
+    try {
+      this.sessions = new TeamSessionHistory(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
   }
 
   hasBoundSessionId(sessionId: string): boolean {
@@ -59,12 +64,7 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   tryEnterRoomTurn(roomId: string, memberId: string): (() => void) | undefined {
-    if (this.closed) return undefined;
-    const leave = this.sessions.tryEnter(roomId, memberId);
-    if (!leave) return undefined;
-    return () => {
-      if (!this.closed) leave();
-    };
+    return this.closed ? undefined : this.sessions.tryEnter(roomId, memberId);
   }
 
   isRoomDeletionClaimed(roomId: string): boolean {

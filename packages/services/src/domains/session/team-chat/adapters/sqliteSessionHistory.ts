@@ -4,6 +4,7 @@ import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
 import type { TeamSessionRecord } from "../app/ports.js";
 import { teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
+import { recoverDetachedTeamTurns } from "./sqliteTurnRecovery.js";
 
 function scopeKey(project: TeamRoom["project"]): string {
   return project ? resolveWorkspaceKey(project) : getConversationWorkspaceDir();
@@ -16,6 +17,7 @@ function freeProject(workspacePath: string): NonNullable<TeamRoom["project"]> {
 /** 成员当前绑定可变，历史归属只追加。以下写事务均不跨 Host/CLI 调用。 */
 export class TeamSessionHistory {
   private readonly ownerId = randomUUID();
+  private retired = false;
 
   constructor(private readonly db: SqliteDatabase) {
     // 旧库只有当前绑定可证实。换段中断时不可把已经登记过的旧会话回填到新项目。
@@ -36,6 +38,8 @@ export class TeamSessionHistory {
       for (const row of rows) {
         this.bind(JSON.parse(String(row.room)), JSON.parse(String(row.member)));
       }
+      // 与绑定回填、另一窗口的执行准入和删除认领互斥，不能先查无主再异步写入。
+      recoverDetachedTeamTurns(db, this);
     });
     for (const row of db.prepare("SELECT DISTINCT session_id FROM team_room_sessions").all()) {
       registerHiddenInternalSessionId(String(row.session_id));
@@ -62,6 +66,7 @@ export class TeamSessionHistory {
   }
 
   tryEnter(roomId: string, memberId: string): (() => void) | undefined {
+    if (this.retired) return undefined;
     // 派发准入与删除认领争用同一写事务，防止另一窗口观察到空闲后本窗口又提交执行。
     return teamWrite(this.db, () => {
       if (this.isClaimed(roomId)) return undefined;
@@ -75,6 +80,8 @@ export class TeamSessionHistory {
         .run(memberId, turnId, this.ownerId, process.pid, roomId);
       if (!inserted.changes) return undefined;
       return () => {
+        // 关闭窗口时 releaseAll 已释放本窗口的租约，迟到的 finally 不能再访问已关闭的库。
+        if (this.retired) return;
         // 同一成员的汇总和嵌套委派可能重叠，释放时只能移除本次回合。
         this.db
           .prepare("DELETE FROM team_room_turns WHERE room_id = ? AND turn_id = ? AND owner_id = ?")
@@ -131,6 +138,8 @@ export class TeamSessionHistory {
   }
 
   releaseAll(): void {
+    if (this.retired) return;
+    this.retired = true;
     teamWrite(this.db, () => {
       this.db.prepare("DELETE FROM team_room_turns WHERE owner_id = ?").run(this.ownerId);
       this.db.prepare("DELETE FROM team_room_deletion_claims WHERE owner_id = ?").run(this.ownerId);

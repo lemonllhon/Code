@@ -1,18 +1,24 @@
 import {
   isTeamSessionFailure,
+  isTeamTurnObservation,
   resolveTeamCheckpoint,
   type TeamCall,
   type TeamMember,
   type TeamRoom,
 } from "@lcode/shared";
 
-export function teamMemberIssue(member: TeamMember): "session" | "limited" | "failure" | undefined {
+export function teamMemberIssue(
+  member: TeamMember,
+): "observation" | "session" | "limited" | "failure" | undefined {
   if (member.status !== "failed" && member.status !== "rate_limited") return undefined;
+  // 旧版跟踪超时后再次恢复可能被原回合拒绝，须先识别已受理的任务，不能当普通会话失败重发。
+  if (isTeamTurnObservation(member.lastErrorCode, member.lastErrorMessage)) return "observation";
   if (isTeamSessionFailure(member.lastErrorCode, member.lastErrorMessage)) return "session";
   return member.status === "rate_limited" ? "limited" : "failure";
 }
 
 export const checkpointTitles = {
+  observation: "teamChat.room.checkpointObservation",
   session: "teamChat.room.checkpointSession",
   failure: "teamChat.room.checkpointFailure",
   limited: "teamChat.room.checkpointTitle",
@@ -47,13 +53,20 @@ export function teamCheckpointView(
   const { blockedMembers, blockedCalls, doneCalls } = resolveTeamCheckpoint(members, calls);
   const reason = teamCheckpointReason(room, blockedMembers);
   if (!reason) return null;
-  const switchable = blockedMembers.filter((member) => teamMemberIssue(member) !== "session");
+  // 同次邀请还有其他失败时，协调器先核对原任务。此时不能把查看进度描述成换模重试。
+  const observationTarget = blockedMembers.find(
+    (member) => teamMemberIssue(member) === "observation",
+  );
+  const switchable = observationTarget
+    ? []
+    : blockedMembers.filter((member) => teamMemberIssue(member) !== "session");
   const batchId = blockedCalls[0]?.batchId;
   return {
     reason,
     blockedMembers,
     doneCalls,
-    hasSessionFailure: switchable.length < blockedMembers.length,
+    observationTarget,
+    hasSessionFailure: !observationTarget && switchable.length < blockedMembers.length,
     switchTarget:
       reason === "stagnant"
         ? undefined
@@ -75,3 +88,10 @@ export function teamCheckpointView(
 }
 
 export type TeamCheckpointView = ReturnType<typeof teamCheckpointView>;
+
+export function checkpointAction(checkpoint: NonNullable<TeamCheckpointView>, canSwitch: boolean) {
+  if (checkpoint.observationTarget) return "teamChat.room.checkpointCheckProgress";
+  if (checkpoint.reason === "session") return "teamChat.room.checkpointRetrySession";
+  if (checkpoint.reason === "stagnant") return "teamChat.room.quickContinueBtn";
+  return canSwitch ? "teamChat.room.checkpointRetryOriginal" : "teamChat.room.checkpointRetry";
+}

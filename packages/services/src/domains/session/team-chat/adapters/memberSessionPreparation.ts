@@ -4,28 +4,37 @@ import type {
   LCodeAgentSessionTarget,
 } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { MemberTurnRunRequest, MemberTurnRunResult } from "../app/ports.js";
-import { memberResumeBlocker, memberTurnBaseline } from "./sessionSnapshotHelpers.js";
+import {
+  memberResumeBlocker,
+  memberTurnBaseline,
+  memberTurnBusy,
+} from "./sessionSnapshotHelpers.js";
 
 type SessionPreparation =
   | { ok: false; result: MemberTurnRunResult }
-  | { ok: true; bindingId?: string; baseline: ReturnType<typeof memberTurnBaseline> };
+  | {
+      ok: true;
+      bindingId?: string;
+      baseline: ReturnType<typeof memberTurnBaseline>;
+      snapshot: LCodeSessionStateSnapshot;
+    };
 
 /** 只有第一次新建后可直接读取。已有绑定可能已被 CLI 回收，须先恢复原会话。 */
 export async function prepareMemberSnapshot(
   agent: ILCodeAgentService,
   request: MemberTurnRunRequest,
   target: LCodeAgentSessionTarget,
-  purpose: "resume" | "worktree_source" | "created",
+  purpose: "resume" | "worktree_source" | "created" | "observe",
   expectedBindingId?: string,
 ): Promise<SessionPreparation> {
   // 新成员只借用原成员的工作树，失败或取消时也不能把来源会话登记给新成员。
   const sourceOnly = purpose === "worktree_source";
   const ownSession = sourceOnly ? {} : { sessionId: target.sessionId };
-  const failed = (errorMessage: string): SessionPreparation => ({
+  const failed = (errorMessage: string, errorCode = "session_unavailable"): SessionPreparation => ({
     ok: false,
     result: request.signal.aborted
       ? { ...ownSession, text: "", cancelled: true }
-      : { ...ownSession, text: "", errorCode: "session_unavailable", errorMessage },
+      : { ...ownSession, text: "", errorCode, errorMessage },
   });
   let snapshot: LCodeSessionStateSnapshot;
   try {
@@ -42,8 +51,15 @@ export async function prepareMemberSnapshot(
   if (request.signal.aborted) {
     return { ok: false, result: { ...ownSession, text: "", cancelled: true } };
   }
-  const blocker = memberResumeBlocker(snapshot, target, request.room.project, sourceOnly);
+  const blocker = memberResumeBlocker(snapshot, target, request.room.project);
   if (blocker) return failed(blocker);
+  // 新邀请在派发前就明确被挡下。与旧任务断线后需要取回结果的断点区分。
+  if (!sourceOnly && purpose !== "observe" && memberTurnBusy(snapshot)) {
+    return failed(
+      "原会话仍在执行或等待审批，消息未发送。请先处理上一轮任务再重试。",
+      "session_busy_before_send",
+    );
+  }
   const bindingId = snapshot.session.workspace.executionBindingId;
   if (
     (expectedBindingId && bindingId !== expectedBindingId) ||
@@ -51,5 +67,10 @@ export async function prepareMemberSnapshot(
   ) {
     return failed("群会话分段或工作树绑定已变更，消息未发送。请确认当前群项目后重试。");
   }
-  return { ok: true, bindingId, baseline: memberTurnBaseline(sourceOnly ? undefined : snapshot) };
+  return {
+    ok: true,
+    snapshot,
+    bindingId,
+    baseline: memberTurnBaseline(sourceOnly ? undefined : snapshot),
+  };
 }

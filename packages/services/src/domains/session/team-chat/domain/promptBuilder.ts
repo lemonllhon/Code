@@ -119,11 +119,7 @@ export function buildMemberTurnPrompt(input: MemberTurnPromptInput): string {
   if (unreadMessages.length > 0) {
     lines.push("<recent_room_messages>");
     for (const msg of unreadMessages.slice(-20)) {
-      const attNote =
-        msg.attachments.length > 0
-          ? ` [attachments: ${msg.attachments.map((a) => (a.path ? `${a.name} (${a.path})` : a.name)).join(", ")}]`
-          : "";
-      lines.push(`[#${msg.seq} ${msg.senderName} (${msg.envelope})]: ${msg.text}${attNote}`);
+      lines.push(formatTeamPromptMessage(msg));
     }
     lines.push("</recent_room_messages>");
   }
@@ -163,4 +159,13 @@ export function buildMemberTurnPrompt(input: MemberTurnPromptInput): string {
   );
 
   return lines.join("\n");
+}
+
+/** 旧任务恢复须与最初送达的邀请逐字比对，包括序号和附件，不能按当前群消息猜测。 */
+export function formatTeamPromptMessage(msg: TeamMessage): string {
+  const attNote =
+    msg.attachments.length > 0
+      ? ` [attachments: ${msg.attachments.map((a) => (a.path ? `${a.name} (${a.path})` : a.name)).join(", ")}]`
+      : "";
+  return `[#${msg.seq} ${msg.senderName} (${msg.envelope})]: ${msg.text}${attNote}`;
 }

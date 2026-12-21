@@ -5,25 +5,16 @@ import {
   assertV4CommandAckOk,
   createHostCommandEnvelope,
 } from "#src/domains/session/agent-host/lcodeV4HostCommand.js";
-import { isRateLimitFailure } from "../domain/protocol.js";
 import type {
   MemberTurnRunRequest,
   MemberTurnRunResult,
   TeamMemberExecutionPort,
 } from "../app/ports.js";
-import {
-  collectAssistantOutput,
-  describePendingApproval,
-  extractLiveTurnProgress,
-  hasMemberTurnSettled,
-  memberTurnBaseline,
-} from "./sessionSnapshotHelpers.js";
+import { memberTurnBaseline } from "./sessionSnapshotHelpers.js";
+import { trackMemberTurn } from "./trackMemberTurn.js";
+import { unconfirmedTurn } from "./memberTurnObservation.js";
 import { prepareMemberSnapshot } from "./memberSessionPreparation.js";
 
-const FLOOR_YIELD_MS = 15_000;
-const TURN_TIMEOUT_MS = 10 * 60_000;
-const POLL_INTERVAL_MS = 350;
-const LIVE_PROGRESS_MIN_INTERVAL_MS = 250;
 const READ_ONLY_DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
 
 function resolveWorkspaceTarget(room: MemberTurnRunRequest["room"]) {
@@ -52,6 +43,23 @@ export function createAgentSessionBridge(deps: {
       let sessionId = request.member.boundSessionId;
       if (request.signal.aborted) return { sessionId, text: "", cancelled: true };
       const agent = deps.resolveAgentService(request.room);
+      // 观察断点只有恢复原会话这一条路径，任何失败均不得落入创建会话、换模或 sendText。
+      if (request.observeTurn) {
+        const unknown = () => unconfirmedTurn(sessionId, request.observeTurn?.messageId);
+        if (!sessionId || !agent) return unknown();
+        const target = { ...resolveWorkspaceTarget(request.room), sessionId };
+        const prior = await prepareMemberSnapshot(agent, request, target, "observe");
+        if (!prior.ok) return prior.result.cancelled ? prior.result : unknown();
+        return trackMemberTurn({
+          request,
+          agent,
+          target,
+          baseline: prior.baseline,
+          startedAt: Date.now(),
+          initial: prior.snapshot,
+          stop: () => this.stopMemberSession({ room: request.room, sessionId: target.sessionId }),
+        });
+      }
       if (!agent) {
         const isRemote = Boolean(
           request.room.project?.workspaceIdentity || request.room.project?.remoteSessionId,
@@ -217,7 +225,13 @@ export function createAgentSessionBridge(deps: {
           ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
         },
       });
-      const ack = await agent.sendConversationCommandV4({ ...target, envelope: sendEnvelope });
+      let ack;
+      try {
+        ack = await agent.sendConversationCommandV4({ ...target, envelope: sendEnvelope });
+      } catch {
+        // 回执丢失时 CLI 可能已经接收。只允许核验原任务，不把网络异常当成明确拒收。
+        return unconfirmedTurn(sessionId);
+      }
       // 恢复与发送之间仍可能切换 CLI。仅明确拒收才提示恢复，未知结果不自动重发。
       if (ack.status === "rejected" && ack.reasonCode === "proto.sessionNotFound") {
         return {
@@ -233,87 +247,16 @@ export function createAgentSessionBridge(deps: {
         elapsedMs: Math.max(0, Date.now() - startedAt),
       });
 
-      const seenApprovals = new Set<string>();
-      let yielded = false;
-      let observedRunning = false;
-      let lastLiveSig = "thinking::0";
-      let lastLiveEmitAt = Date.now();
-      const yieldTimer = setTimeout(() => {
-        yielded = true;
-        request.onYieldFloor?.();
-      }, FLOOR_YIELD_MS);
-
-      try {
-        const deadline = Date.now() + TURN_TIMEOUT_MS;
-        while (Date.now() < deadline) {
-          if (request.signal.aborted) {
-            await this.stopMemberSession({ room: request.room, sessionId });
-            return { sessionId, text: "", cancelled: true };
-          }
-          const snapshot = await agent.readSession({ ...target, sessionId });
-          for (const interactionId of snapshot.runtime.pendingRequestIds ?? []) {
-            if (seenApprovals.has(interactionId)) continue;
-            seenApprovals.add(interactionId);
-            const described = describePendingApproval(
-              snapshot,
-              interactionId,
-              request.member.displayName,
-            );
-            request.onApprovalRequired?.({
-              childSessionId: sessionId,
-              interactionId,
-              title: described.title,
-              detail: described.detail,
-              riskLevel: described.riskLevel,
-            });
-          }
-          if (snapshot.runtime.activeTurnId) {
-            observedRunning = true;
-          }
-          if (hasMemberTurnSettled(snapshot, baseline, observedRunning)) {
-            const output = collectAssistantOutput(
-              snapshot.messages,
-              baseline.messageCount,
-              startedAt,
-              yielded,
-              snapshot.projection.status === "error" ? snapshot.projection.lastError : undefined,
-            );
-            const rateLimited = isRateLimitFailure(output.errorCode, output.errorMessage);
-            return {
-              sessionId,
-              text: output.text,
-              ...(output.toolSummary ? { toolSummary: output.toolSummary } : {}),
-              ...(output.errorCode ? { errorCode: output.errorCode } : {}),
-              ...(output.errorMessage ? { errorMessage: output.errorMessage } : {}),
-              ...(rateLimited ? { rateLimited: true } : {}),
-            };
-          }
-          if (request.onLiveProgress) {
-            const progress = extractLiveTurnProgress(snapshot, baseline.messageCount, startedAt);
-            const toolsKey = progress.activeTools.join(",");
-            const sig = `${progress.phase}:${toolsKey}:${progress.toolCount}:${progress.text.length}`;
-            const phaseOrToolsChanged = !lastLiveSig.startsWith(`${progress.phase}:${toolsKey}:`);
-            const nowMs = Date.now();
-            if (
-              sig !== lastLiveSig &&
-              (phaseOrToolsChanged || nowMs - lastLiveEmitAt >= LIVE_PROGRESS_MIN_INTERVAL_MS)
-            ) {
-              lastLiveSig = sig;
-              lastLiveEmitAt = nowMs;
-              request.onLiveProgress(progress);
-            }
-          }
-          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-        }
-        return {
-          sessionId,
-          text: "",
-          errorCode: "member_turn_timeout",
-          errorMessage: "Member turn timed out waiting for completion.",
-        };
-      } finally {
-        clearTimeout(yieldTimer);
-      }
+      const activeTarget = { ...target, sessionId };
+      return trackMemberTurn({
+        request,
+        agent,
+        target: activeTarget,
+        baseline,
+        startedAt,
+        stop: () =>
+          this.stopMemberSession({ room: request.room, sessionId: activeTarget.sessionId }),
+      });
     },
 
     async stopMemberSession(request): Promise<void> {
@@ -340,7 +283,8 @@ export function createAgentSessionBridge(deps: {
 
     async resolveMemberApproval(request): Promise<void> {
       const agent = deps.resolveAgentService(request.room);
-      if (!agent) return;
+      // 未交付的决定仍须保留待批，不能在 Host 失联时伪造批准成功。
+      if (!agent) throw new Error("TEAM_APPROVAL_HOST_UNAVAILABLE");
       const target = resolveWorkspaceTarget(request.room);
       const approved = request.decision === "approve" || request.decision === "approve_always";
       const optionId =

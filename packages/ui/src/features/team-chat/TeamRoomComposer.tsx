@@ -200,7 +200,8 @@ export function TeamRoomComposer({
         }}
       />
 
-      {checkpoint ? (
+      {/* 观察仅保留时间线中的进度入口，避免输入区再次提示用户重新派发。 */}
+      {checkpoint && !checkpoint.observationTarget ? (
         <div
           data-testid="team-composer-checkpoint-banner"
           className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-1.5"

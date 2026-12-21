@@ -89,6 +89,8 @@ export const teamMemberSchema = z.object({
   status: teamMemberStatusSchema.default("idle"),
   lastErrorCode: z.string().optional(),
   lastErrorMessage: z.string().optional(),
+  /** 已受理但跟踪中断时的原用户消息。恢复只能读取该消息对应的答复。 */
+  lastTurnMessageId: z.string().min(1).optional(),
   lastFailureSource: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("invite"), seq: z.number().int().positive() }),
@@ -161,11 +163,23 @@ export const teamCallSchema = z.object({
 });
 export type TeamCall = z.infer<typeof teamCallSchema>;
 
+export function isTeamTurnObservation(errorCode?: string, errorMessage?: string): boolean {
+  // 旧版的手动重试会把 timeout 覆盖成忙碌拒发，不能在原任务结束后变为普通重发。
+  return (
+    errorCode === "member_turn_timeout" ||
+    errorCode === "member_turn_unconfirmed" ||
+    (errorCode === "session_unavailable" &&
+      Boolean(errorMessage?.startsWith("原会话仍在执行或等待审批")))
+  );
+}
+
 export function isTeamSessionFailure(errorCode?: string, errorMessage?: string): boolean {
+  if (isTeamTurnObservation(errorCode, errorMessage)) return true;
   const code = errorCode?.toLowerCase();
   if (
     code === "session_not_found" ||
     code === "session_unavailable" ||
+    code === "session_busy_before_send" ||
     code === "proto.sessionnotfound"
   ) {
     return true;

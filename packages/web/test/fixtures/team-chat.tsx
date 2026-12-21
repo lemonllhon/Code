@@ -56,6 +56,8 @@ const SECRET_REGEX = /(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]
 
 function createInMemoryTeamChatFixtureService(): ITeamChatService {
   let rejectNextResume = false;
+  let rejectNextApproval = false;
+  let observeOriginal = false;
   let rejectFirstWorktreePreview = true;
   let rejectFirstBind = true;
   let rejectFirstArchiveList = true;
@@ -309,6 +311,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       }
 
       if (input.text.includes("模拟审批")) {
+        rejectNextApproval = input.text.includes("交付失败");
         const backend = snap.members.find((m) => m.roleName === "backend") ?? snap.members[0]!;
         snap.approvals = [
           ...snap.approvals,
@@ -324,6 +327,19 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
             createdAt: Date.now(),
           },
         ];
+        if (rejectNextApproval) {
+          const current = snap.approvals.at(-1)!;
+          backend.boundSessionId = "current-backend-session";
+          current.childSessionId = backend.boundSessionId;
+          snap.approvals = [
+            ...snap.approvals,
+            { ...current, approvalId: "old-part", childSessionId: "previous-session" },
+            { ...current, approvalId: "other-room", roomId: "another-room" },
+            { ...current, approvalId: "other-member", memberId: snap.room.adminMemberId! },
+            { ...current, approvalId: "unbound", childSessionId: undefined },
+            { ...current, approvalId: "removed", memberId: "missing", childSessionId: undefined },
+          ];
+        }
         snap.room.status = "paused_approval";
         notify(input.roomId, "updated");
       } else if (input.text.includes("模拟流式")) {
@@ -360,7 +376,13 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         const chief = snap.members.find((m) => m.isAdmin)!;
         const frontend = snap.members.find((m) => m.roleName === "frontend")!;
         const kind = input.text.split(" ")[1];
-        rejectNextResume = kind === "session_not_found";
+        rejectNextResume = kind === "session_not_found" || kind === "member_turn_unconfirmed";
+        observeOriginal = [
+          "member_turn_timeout",
+          "member_turn_unconfirmed",
+          "legacy_busy",
+          "mixed_busy",
+        ].includes(kind);
         frontend.status = kind === "pending" ? "working" : "idle";
         snap.room.status = "idle";
         if (kind === "stagnant") {
@@ -376,7 +398,14 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
                 : kind;
           chief.lastErrorMessage =
             kind === "legacy" ? "v4 command sendText rejected (proto.sessionNotFound)" : undefined;
-          if (kind === "mixed") {
+          if (kind === "legacy_busy" || kind === "mixed_busy") {
+            chief.lastErrorCode = "session_unavailable";
+            chief.lastErrorMessage =
+              "原会话仍在执行或等待审批，消息未发送。请先处理上一轮任务再重试。";
+          }
+          if (kind === "mixed" || kind === "mixed_busy") {
+            if (kind === "mixed_busy")
+              snap.members = [frontend, ...snap.members.filter((m) => m !== frontend)];
             frontend.status = "rate_limited";
             frontend.lastErrorCode = "http_429";
             snap.room.status = "paused_rate_limit";
@@ -628,7 +657,22 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       if (input.action === "resumeCheckpoint") {
         if (rejectNextResume) {
           rejectNextResume = false;
-          throw new Error("fixture: retry submission failed");
+          throw new Error("fixture: submission failed");
+        }
+        const observing = observeOriginal;
+        if (observing) {
+          if (
+            input.modelSelection ||
+            !snap.members.some((m) => m.memberId === input.memberId && m.isAdmin)
+          )
+            throw new Error("Observation must target the original member without switching models");
+          await new Promise<void>((resolve) => {
+            window.addEventListener("team-fixture:finish-observation", () => resolve(), {
+              once: true,
+            });
+            window.dispatchEvent(new Event("team-fixture:observing"));
+          });
+          observeOriginal = false;
         }
         if (
           snap.members.some((m) => m.status === "failed") ||
@@ -641,7 +685,9 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
             senderName: "系统协调",
             text: input.modelSelection
               ? `换模对象 ${input.applyToAllBlocked ? "全部" : target?.roleName} ${input.modelSelection.modelId}`
-              : "仅重试",
+              : observing
+                ? "已查看原任务"
+                : "仅重试",
             mentions: [],
             attachments: [],
           });
@@ -684,6 +730,10 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           attachments: [],
         });
       } else if (input.action === "resolveApproval") {
+        if (rejectNextApproval) {
+          rejectNextApproval = false;
+          throw new Error("fixture: approval delivery failed");
+        }
         const approved = input.decision === "approve" || input.decision === "approve_always";
         snap.approvals = snap.approvals.map((a) =>
           a.approvalId === input.approvalId
@@ -787,7 +837,11 @@ const services = {
 } as unknown as IServiceAccessor;
 
 createRoot(document.getElementById("root")!).render(
-  <LCodeIntlProvider locale="zh-CN">
+  <LCodeIntlProvider
+    initialLocale={
+      new URLSearchParams(location.search).get("locale") === "en-US" ? "en-US" : "zh-CN"
+    }
+  >
     <PlatformProvider platform={platform}>
       <ServiceProvider services={services}>
         <TabStoreProvider>

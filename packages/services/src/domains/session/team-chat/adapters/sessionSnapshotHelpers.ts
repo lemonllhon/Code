@@ -14,7 +14,6 @@ export function memberResumeBlocker(
   snapshot: LCodeSessionStateSnapshot,
   target: LCodeAgentSessionTarget,
   project: TeamRoomProjectBinding | null,
-  sourceOnly: boolean,
 ): string | undefined {
   // 工作树的执行目录不同于群绑定的项目，必须比对原项目身份，并保留本地路径兼容。
   const workspace = snapshot.session.workspace;
@@ -33,14 +32,12 @@ export function memberResumeBlocker(
   ) {
     return "恢复的会话、项目或工作树与原绑定不符，消息未发送。请检查群绑定后重试。";
   }
-  // runtime 只包含尚未结束的轮次；历史投影中的 currentTurnId 在任务结束后仍可存在。
-  if (
-    !sourceOnly &&
-    (snapshot.runtime.activeTurnId || snapshot.runtime.pendingRequestIds?.length)
-  ) {
-    return "原会话仍在执行或等待审批，消息未发送。请先处理上一轮任务再重试。";
-  }
   return undefined;
+}
+
+/** 历史投影 currentTurnId 可长期存在，只有运行时仍在执行或待批才算忙碌。 */
+export function memberTurnBusy(snapshot: LCodeSessionStateSnapshot) {
+  return Boolean(snapshot.runtime.activeTurnId || snapshot.runtime.pendingRequestIds?.length);
 }
 
 export function memberTurnBaseline(prior?: LCodeSessionStateSnapshot) {
@@ -57,7 +54,8 @@ export function hasMemberTurnSettled(
   baseline: ReturnType<typeof memberTurnBaseline>,
   observedRunning: boolean,
 ): boolean {
-  if (snapshot.runtime.activeTurnId) return false;
+  // 等待审批时可能暂时没有 activeTurnId，已有部分答复仍不代表执行结束。
+  if (memberTurnBusy(snapshot)) return false;
   if (observedRunning) return true;
   // 模型创建可能在写入消息前就失败。旧错误也可一直留在恢复快照中，
   // 只有相对本轮基线的变化才是新失败的依据，不能按轮询经过的时间推断。

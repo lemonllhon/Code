@@ -6,6 +6,15 @@ import type {
   MemberTurnExecutorDeps,
 } from "./ports.js";
 
+export function memberTurnSource(
+  context: MemberTurnDispatchContext,
+): TeamMember["lastFailureSource"] {
+  if (context.assignedCall) return { kind: "call", callId: context.assignedCall.callId };
+  if (context.inviteSeq) return { kind: "invite", seq: context.inviteSeq };
+  const batchId = context.completedSiblingCalls?.[0]?.batchId;
+  return batchId ? { kind: "summary", batchId } : undefined;
+}
+
 // 成员、委派和群通知使用同一次失败分类。直接邀请和汇总没有委派 ID，仍须保留来源。
 export function recordMemberTurnFailure(
   deps: MemberTurnExecutorDeps,
@@ -23,21 +32,14 @@ export function recordMemberTurnFailure(
     result.errorMessage,
     result.rateLimited,
   );
-  const summaryBatchId = context.completedSiblingCalls?.[0]?.batchId;
-  const lastFailureSource: TeamMember["lastFailureSource"] = context.assignedCall
-    ? { kind: "call", callId: context.assignedCall.callId }
-    : context.inviteSeq
-      ? { kind: "invite", seq: context.inviteSeq }
-      : summaryBatchId
-        ? { kind: "summary", batchId: summaryBatchId }
-        : undefined;
   store.upsertMember(roomId, {
     ...currentMember,
     ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
     status: isRateLimited ? "rate_limited" : "failed",
     lastErrorCode: result.errorCode ?? (isRateLimited ? "provider.rate_limited" : "failed"),
     lastErrorMessage: result.errorMessage ?? "Execution failed",
-    lastFailureSource,
+    lastTurnMessageId: result.observedMessageId,
+    lastFailureSource: memberTurnSource(context),
     activeTaskSummary: undefined,
     updatedAt: endNow,
   });

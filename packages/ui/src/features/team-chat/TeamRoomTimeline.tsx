@@ -16,12 +16,14 @@ import type {
   TeamRoomControlInput,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { MessageResponse } from "@/features/conversation/markdown-elements/message.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamLiveTurnBubbles } from "./TeamLiveTurnBubbles.js";
 import {
+  checkpointAction,
   checkpointTitles,
   teamMemberIssue,
   type TeamCheckpointView,
@@ -86,7 +88,16 @@ export function TeamRoomTimeline({
     modelOptions[0]?.key ??
     "";
   const applyToAllBlocked = Boolean(checkpoint?.canSwitchAll && applyAllBlocked);
-  const pendingApprovals = approvals.filter((a) => a.status === "pending");
+  // 换段后旧审批仍留在群历史里。只显示当前绑定，两边都没有会话 ID 时兼容旧回包。
+  const pendingApprovals = approvals.filter((approval) => {
+    const member = memberById.get(approval.memberId);
+    return (
+      approval.roomId === room.roomId &&
+      approval.status === "pending" &&
+      member &&
+      member.boundSessionId === approval.childSessionId
+    );
+  });
 
   const handleResumeWithModel = async (useNewModel: boolean) => {
     if (busyControl || !checkpoint || checkpoint.busy) return;
@@ -111,6 +122,9 @@ export function TeamRoomTimeline({
     setBusyControl(true);
     try {
       await onControl({ action: "resolveApproval", roomId: room.roomId, approvalId, decision });
+    } catch {
+      // 宿主未确认交付时继续展示服务端的待批卡，不在本地推断审批成功。
+      toast(t("teamChat.room.approvalDeliveryFailed"), { variant: "warning" });
     } finally {
       setBusyControl(false);
     }
@@ -279,9 +293,13 @@ export function TeamRoomTimeline({
             <AlertTriangle className="size-4 shrink-0 text-warning" />
             <span>{t(checkpointTitles[checkpoint.reason])}</span>
           </div>
-          {checkpoint.hasSessionFailure ? (
+          {checkpoint.observationTarget || checkpoint.hasSessionFailure ? (
             <p className="mt-1 text-ui-xs text-foreground-muted">
-              {t("teamChat.room.checkpointSessionDesc")}
+              {t(
+                checkpoint.observationTarget
+                  ? "teamChat.room.checkpointObservationDesc"
+                  : "teamChat.room.checkpointSessionDesc",
+              )}
             </p>
           ) : null}
           {checkpoint.doneCalls.length > 0 ? (
@@ -361,15 +379,7 @@ export function TeamRoomTimeline({
               disabled={busyControl || checkpoint.busy}
               onClick={() => void handleResumeWithModel(false)}
             >
-              {t(
-                checkpoint.reason === "session"
-                  ? "teamChat.room.checkpointRetrySession"
-                  : checkpoint.reason === "stagnant"
-                    ? "teamChat.room.quickContinueBtn"
-                    : switchTarget
-                      ? "teamChat.room.checkpointRetryOriginal"
-                      : "teamChat.room.checkpointRetry",
-              )}
+              {t(checkpointAction(checkpoint, Boolean(switchTarget)))}
             </Button>
           </div>
         </div>

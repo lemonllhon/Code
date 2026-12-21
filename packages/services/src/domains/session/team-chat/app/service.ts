@@ -192,6 +192,7 @@ export function createTeamChatAppService(deps: {
               lastErrorCode: undefined,
               lastErrorMessage: undefined,
               lastFailureSource: undefined,
+              lastTurnMessageId: undefined,
               updatedAt: now,
             });
           }
@@ -365,6 +366,7 @@ export function createTeamChatAppService(deps: {
   return {
     service,
     dispose() {
+      deletion.closeObservers();
       emitter.dispose();
     },
   };

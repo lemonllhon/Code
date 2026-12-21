@@ -1,5 +1,7 @@
-import { recordMemberTurnFailure } from "./memberTurnFailure.js";
+import { memberTurnSource, recordMemberTurnFailure } from "./memberTurnFailure.js";
+import { TEAM_OBSERVER_CLOSED } from "./ports.js";
 import { isTeamSessionFailure, resolveWorkspaceKey } from "@lcode/shared";
+import { shouldObserveMemberTurn } from "./shouldObserveMemberTurn.js";
 import type { ModelSelection, TeamMember } from "@lcode/shared";
 import {
   isRateLimitFailure,
@@ -35,19 +37,25 @@ export async function runSingleMemberTurn(
   const member = members.find((m) => m.memberId === memberId);
   if (!member) return;
 
+  const abortController = new AbortController();
   const updatedMember: TeamMember = {
     ...member,
     status: "working",
     lastErrorCode: undefined,
     lastErrorMessage: undefined,
-    lastFailureSource: undefined,
+    // 成功结算前保留来源；若跟踪中关闭窗口，下次只能按原任务重新挂接。
+    lastFailureSource:
+      memberTurnSource(context) ?? (context.isResume ? member.lastFailureSource : undefined),
+    lastTurnMessageId: context.isResume ? member.lastTurnMessageId : undefined,
     activeTaskSummary: context.assignedCall?.goal ?? "正在回复群消息",
     updatedAt: nowFn(),
   };
   store.upsertMember(roomId, updatedMember);
   notifyRoom(roomId, "updated");
 
-  const currentPart = () => store.getRoom(roomId)?.partIndex === room.partIndex;
+  const currentPart = () =>
+    abortController.signal.reason !== TEAM_OBSERVER_CLOSED &&
+    store.getRoom(roomId)?.partIndex === room.partIndex;
   // 重试事件可能挤掉原提问。按邀请序号保留当时的输入，旧版断点从未读消息中定位提问。
   const unread = store
     .listMessages(roomId, member.lastReadSeq)
@@ -61,6 +69,7 @@ export async function runSingleMemberTurn(
       ? unread.findLast((msg) => msg.senderType === "user")?.seq
       : undefined);
   const unreadMessages = inviteSeq ? unread.filter((msg) => msg.seq <= inviteSeq) : unread;
+  const observeOnly = context.isResume && shouldObserveMemberTurn(member, unread, inviteSeq);
   const unreadAttachments = unreadMessages
     .filter((msg) => msg.senderType === "user" && msg.attachments.length > 0)
     .flatMap((msg) => msg.attachments)
@@ -78,7 +87,6 @@ export async function runSingleMemberTurn(
   });
 
   const abortKey = `${roomId}:${memberId}`;
-  const abortController = new AbortController();
   // 插话、委派汇总可能重叠，同成员的后续回合不能覆盖上一轮的停止句柄。
   const controllers = activeAbortByKey.get(abortKey) ?? new Set<AbortController>();
   controllers.add(abortController);
@@ -91,6 +99,16 @@ export async function runSingleMemberTurn(
     const request: MemberTurnRunRequest = {
       room,
       member: currentMember,
+      ...(observeOnly
+        ? {
+            observeTurn: {
+              messageId: member.lastTurnMessageId,
+              invite: unreadMessages.find(
+                (msg) => msg.seq === inviteSeq && msg.senderType === "user",
+              ),
+            },
+          }
+        : {}),
       worktreeSourceSessionId:
         room.project?.isolation === "worktree" &&
         !room.project.executionBindingId &&
@@ -101,12 +119,18 @@ export async function runSingleMemberTurn(
       prompt,
       ...(unreadAttachments.length > 0 ? { attachments: unreadAttachments } : {}),
       signal: abortController.signal,
+      onMessageObserved: (lastTurnMessageId) => {
+        if (!currentPart()) return;
+        currentMember = { ...currentMember, lastTurnMessageId, updatedAt: nowFn() };
+        store.upsertMember(roomId, currentMember);
+      },
       onSessionBound: (boundSessionId) => {
         if (!currentPart()) return;
         currentMember = { ...currentMember, boundSessionId, updatedAt: nowFn() };
         store.upsertMember(roomId, currentMember);
       },
       onProjectWorktreeBound: ({ executionBindingId, worktreeBranch }) => {
+        if (abortController.signal.aborted) return false;
         const latestRoom = store.getRoom(roomId);
         // 并行恢复只能认领原项目同一段的工作树，迟到的回调不能覆盖已有树。
         if (
@@ -131,6 +155,7 @@ export async function runSingleMemberTurn(
         notifyRoom(roomId, "updated");
       },
       onLiveProgress: (progress) => {
+        if (abortController.signal.aborted) return;
         deps.setLiveTurn(roomId, {
           memberId,
           phase: progress.phase,
@@ -151,18 +176,30 @@ export async function runSingleMemberTurn(
       },
       onApprovalRequired: (approval) => {
         if (!currentPart()) return;
-        const entry = store.upsertApproval({
-          approvalId: makeId("tapp"),
-          roomId,
-          memberId,
-          childSessionId: approval.childSessionId,
-          interactionId: approval.interactionId,
-          title: approval.title,
-          detail: approval.detail,
-          riskLevel: approval.riskLevel,
-          status: "pending",
-          createdAt: nowFn(),
-        });
+        // 断线重挂不再产生第二张相同交互的审批卡。
+        const existing = store
+          .listApprovals(roomId)
+          .find(
+            (a) =>
+              a.memberId === memberId &&
+              a.childSessionId === approval.childSessionId &&
+              a.interactionId === approval.interactionId,
+          );
+        if (existing && existing.status !== "pending") return;
+        const entry =
+          existing ??
+          store.upsertApproval({
+            approvalId: makeId("tapp"),
+            roomId,
+            memberId,
+            childSessionId: approval.childSessionId,
+            interactionId: approval.interactionId,
+            title: approval.title,
+            detail: approval.detail,
+            riskLevel: approval.riskLevel,
+            status: "pending",
+            createdAt: nowFn(),
+          });
         store.upsertMember(roomId, {
           ...currentMember,
           status: "awaiting_approval",
@@ -171,6 +208,10 @@ export async function runSingleMemberTurn(
         const latestRoom = store.getRoom(roomId);
         if (latestRoom) {
           store.updateRoom({ ...latestRoom, status: "paused_approval", updatedAt: nowFn() });
+        }
+        if (existing) {
+          notifyRoom(roomId, "updated");
+          return;
         }
         appendSystemEvent(
           room,
@@ -189,6 +230,7 @@ export async function runSingleMemberTurn(
     let result = await runner.runMemberTurn(request);
     if (!currentPart()) return;
     const safeForAutoFallback =
+      !observeOnly &&
       (updatedMember.readOnly || (result.toolSummary?.editedFiles ?? 0) === 0) &&
       Boolean(updatedMember.fallbackSelection) &&
       !abortController.signal.aborted;
@@ -262,6 +304,8 @@ export async function runSingleMemberTurn(
       ...currentMember,
       ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
       status: context.assignedCall ? "done" : "idle",
+      lastFailureSource: undefined,
+      lastTurnMessageId: undefined,
       activeTaskSummary: undefined,
       lastReadSeq: Math.max(latestSeq, appended.seq),
       updatedAt: endNow,
@@ -285,7 +329,8 @@ export async function runSingleMemberTurn(
     deps.clearLiveTurn(roomId, memberId);
     notifyRoom(roomId, "message");
 
-    if (actions) {
+    // 补取迟到答复仅恢复展示和任务板结算，不能再次执行委派或其他副作用。
+    if (actions && !observeOnly) {
       const applied = applyMemberTeamActions({
         store,
         room: store.getRoom(roomId) ?? room,
@@ -308,17 +353,24 @@ export async function runSingleMemberTurn(
     // 底层 V4 命令拒收或 RPC 异常必须收敛为失败状态并通知用户，避免成员永远停在「执行中」。
     if (!currentPart()) return;
     const message = err instanceof Error ? err.message : String(err);
-    const errorCode = isTeamSessionFailure(undefined, message)
-      ? "session_not_found"
-      : isRateLimitFailure(undefined, message)
-        ? "provider.rate_limited"
-        : "execution_error";
+    const errorCode = observeOnly
+      ? "member_turn_unconfirmed"
+      : isTeamSessionFailure(undefined, message)
+        ? "session_not_found"
+        : isRateLimitFailure(undefined, message)
+          ? "provider.rate_limited"
+          : "execution_error";
     recordMemberTurnFailure(
       deps,
       room,
       currentMember,
       { ...context, inviteSeq },
-      { text: "", errorCode, errorMessage: message },
+      {
+        text: "",
+        errorCode,
+        errorMessage: observeOnly ? "未能核实原任务状态，未重新发送。" : message,
+        observedMessageId: observeOnly ? member.lastTurnMessageId : undefined,
+      },
     );
   } finally {
     controllers.delete(abortController);

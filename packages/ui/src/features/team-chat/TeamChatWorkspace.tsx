@@ -206,10 +206,20 @@ export function TeamChatWorkspace({
       try {
         await roomState.controlRoom({
           ...control,
-          memberId: control.memberId ?? checkpoint.blockedMembers[0]?.memberId,
+          memberId:
+            checkpoint.observationTarget?.memberId ??
+            control.memberId ??
+            checkpoint.blockedMembers[0]?.memberId,
         });
       } catch {
-        toast(t("teamChat.room.checkpointRetryFailed"), { variant: "warning" });
+        toast(
+          t(
+            checkpoint.observationTarget
+              ? "teamChat.room.checkpointCheckFailed"
+              : "teamChat.room.checkpointRetryFailed",
+          ),
+          { variant: "warning" },
+        );
       } finally {
         setResumingRoomId((id) => (id === room.roomId ? null : id));
       }

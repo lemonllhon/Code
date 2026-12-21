@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { TEAM_OBSERVER_CLOSED } from "./ports.js";
 import {
   teamRoomDeletionPreviewSchema,
   type TeamChatChangeEvent,
@@ -47,6 +48,7 @@ function deletionError(error: unknown) {
 
 /** 删除期间的准入与在途回合由本窗口协调，冻结状态、历史归属和逐项进度只认 SQLite。 */
 export class RoomDeletion {
+  private closed = false;
   readonly activeAbortByKey = new Map<string, Set<AbortController>>();
   private readonly stopping = new Set<string>();
   private readonly inFlight = new Map<string, Set<Promise<unknown>>>();
@@ -69,7 +71,14 @@ export class RoomDeletion {
   }
 
   isStopping(roomId: string) {
-    return this.stopping.has(roomId);
+    return this.closed || this.stopping.has(roomId);
+  }
+
+  closeObservers() {
+    this.closed = true;
+    for (const controllers of this.activeAbortByKey.values()) {
+      for (const controller of controllers) controller.abort(TEAM_OBSERVER_CLOSED);
+    }
   }
 
   assertWritable(roomId: string) {

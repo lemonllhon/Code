@@ -148,6 +148,11 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.room.toolSummary": "{tools} tool calls · {files} files edited · {seconds}s",
   "teamChat.room.checkpointTitle": "Model rate limit reached",
   "teamChat.room.checkpointSession": "Member session unavailable",
+  "teamChat.room.checkpointObservation": "Task status unknown",
+  "teamChat.room.checkpointObservationDesc":
+    "Check the original session for results or pending approvals. The task won’t be sent again.",
+  "teamChat.room.checkpointCheckProgress": "Check task progress",
+  "teamChat.room.checkpointCheckFailed": "Task progress is unavailable. Check again later.",
   "teamChat.room.checkpointFailure": "Member execution failed",
   "teamChat.room.checkpointMixed": "Members blocked for different reasons",
   "teamChat.room.checkpointSessionDesc":
@@ -164,6 +169,8 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.room.checkpointRetryFailed": "Could not submit the retry request. Try again later.",
   "teamChat.room.quickContinueBtn": "Continue",
   "teamChat.room.approvalTitle": "Permission Approval",
+  "teamChat.room.approvalDeliveryFailed":
+    "Could not confirm delivery of the decision. Check your connection and review pending approvals.",
   "teamChat.room.approvalApprove": "Allow Once",
   "teamChat.room.approvalApproveAlways": "Always Allow",
   "teamChat.room.approvalReject": "Reject",

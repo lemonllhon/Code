@@ -18,7 +18,7 @@ import {
   resolveMemberByHandle,
 } from "../domain/protocol.js";
 import { runSingleMemberTurn } from "./memberTurnExecutor.js";
-import { handleControlRoom, handleResumeCheckpoint } from "./controlHandler.js";
+import { handleControlRoom } from "./controlHandler.js";
 import type { RoomDeletion } from "./roomDeletion.js";
 import type {
   MemberTurnDispatchContext,
@@ -34,6 +34,7 @@ function makeId(prefix: string): string {
 
 export class TeamChatCoordinator {
   private readonly liveTurnsByRoom = new Map<string, Map<string, TeamMemberLiveTurn>>();
+  private readonly approvalFlights = new Map<string, Promise<void>>();
 
   constructor(
     private readonly store: TeamChatStorePort,
@@ -130,7 +131,7 @@ export class TeamChatCoordinator {
     const hasPausedCheckpoint =
       room.status === "paused_rate_limit" || room.status === "paused_stagnant";
     if (hasPausedCheckpoint && isContinueDirective(input.text)) {
-      const resumed = await this.resumeCheckpoint({
+      const resumed = await this.controlRoom({
         action: "resumeCheckpoint",
         roomId: room.roomId,
       });
@@ -277,7 +278,10 @@ export class TeamChatCoordinator {
         this.executeMemberTurn(roomId, call.targetMemberId, { assignedCall: call }),
       ),
     );
-    if (this.store.getRoom(roomId)?.partIndex === room.partIndex)
+    if (
+      !this.deletion.isStopping(roomId) &&
+      this.store.getRoom(roomId)?.partIndex === room.partIndex
+    )
       await this.settleBatchBarrier(roomId, batchId, caller.memberId);
   }
 
@@ -285,6 +289,7 @@ export class TeamChatCoordinator {
     roomId: string,
     batchId: string,
     callerMemberId: string,
+    observeOnly = false,
   ): Promise<void> {
     if (this.deletion.isStopping(roomId)) return;
     const room = this.store.getRoom(roomId);
@@ -319,6 +324,8 @@ export class TeamChatCoordinator {
       return;
     }
 
+    // 检查迟到结果只收口既有任务，不能启动新的管理员汇总轮次。
+    if (observeOnly) return this.notifyRoom(roomId, "updated");
     const sig = computeProgressSignature(batchCalls);
     const nextStagnant =
       room.lastProgressSignature && room.lastProgressSignature === sig ? room.stagnantCount + 1 : 0;
@@ -359,21 +366,15 @@ export class TeamChatCoordinator {
     return {
       store: this.store,
       runner: this.runner,
+      approvalFlights: this.approvalFlights,
+      isStopping: this.deletion.isStopping.bind(this.deletion),
       activeAbortByKey: this.deletion.activeAbortByKey,
       nowFn: this.nowFn,
       appendSystemEvent: this.appendSystemEvent,
-      executeMemberTurn: (roomId: string, memberId: string, context: MemberTurnDispatchContext) =>
-        this.executeMemberTurn(roomId, memberId, context),
-      settleBatchBarrier: (roomId: string, batchId: string, callerMemberId: string) =>
-        this.settleBatchBarrier(roomId, batchId, callerMemberId),
-      settleRoomIdleStatus: (roomId: string) => this.settleRoomIdleStatus(roomId),
+      executeMemberTurn: this.executeMemberTurn.bind(this),
+      settleBatchBarrier: this.settleBatchBarrier.bind(this),
+      settleRoomIdleStatus: this.settleRoomIdleStatus.bind(this),
     };
-  }
-
-  resumeCheckpoint(
-    input: Extract<TeamRoomControlInput, { action: "resumeCheckpoint" }>,
-  ): Promise<TeamRoomSnapshot> {
-    return handleResumeCheckpoint(this.buildControlDeps(), input);
   }
 
   controlRoom(input: TeamRoomControlInput): Promise<TeamRoomSnapshot> {
@@ -381,6 +382,7 @@ export class TeamChatCoordinator {
   }
 
   private settleRoomIdleStatus(roomId: string): void {
+    if (this.deletion.isStopping(roomId)) return;
     const room = this.store.getRoom(roomId);
     if (!room || room.status !== "running") return;
     const members = this.store.listMembers(roomId);

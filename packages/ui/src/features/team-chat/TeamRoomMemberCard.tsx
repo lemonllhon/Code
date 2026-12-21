@@ -4,7 +4,7 @@ import type { TeamMember, TeamRoomControlInput, TeamRoomMutation } from "@lcode/
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
-import { teamMemberIssue } from "./teamCheckpointView.js";
+import { checkpointTitles, teamMemberIssue } from "./teamCheckpointView.js";
 import {
   decodeModelSelectionKey,
   encodeModelSelectionKey,
@@ -45,6 +45,8 @@ export function TeamRoomMemberCard({
   const [skillDraft, setSkillDraft] = useState("");
   const selectedModelOption = findTeamModelOption(member.modelSelection, modelOptions);
   const reasoningChoices = selectedModelOption?.reasoningLevels ?? [];
+  const issue = teamMemberIssue(member);
+  const observing = issue === "observation";
 
   return (
     <div
@@ -60,8 +62,8 @@ export function TeamRoomMemberCard({
             </div>
             <div className="text-ui-xs text-foreground-muted">
               {t(
-                teamMemberIssue(member) === "session"
-                  ? "teamChat.room.checkpointSession"
+                observing || issue === "session"
+                  ? checkpointTitles[issue]
                   : MEMBER_STATUS_I18N[member.status],
               )}
             </div>
@@ -99,6 +101,7 @@ export function TeamRoomMemberCard({
       <div className="flex items-center gap-1.5">
         <select
           data-testid={`team-member-model-select-${member.roleName}`}
+          disabled={observing}
           aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
           value={encodeModelSelectionKey(member.modelSelection)}
           onChange={(e) =>
@@ -122,6 +125,7 @@ export function TeamRoomMemberCard({
         {member.modelSelection && reasoningChoices.length > 1 ? (
           <select
             data-testid={`team-member-reasoning-select-${member.roleName}`}
+            disabled={observing}
             aria-label={`${member.displayName} ${t("teamChat.builder.reasoningLabel")}`}
             value={
               member.modelSelection.options?.reasoningLevel ??
@@ -161,6 +165,7 @@ export function TeamRoomMemberCard({
         </span>
         <select
           data-testid={`team-member-fallback-select-${member.roleName}`}
+          disabled={observing}
           aria-label={`${member.displayName} ${t("teamChat.builder.fallbackLabel")}`}
           value={encodeModelSelectionKey(member.fallbackSelection)}
           onChange={(e) =>
