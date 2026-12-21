@@ -161,6 +161,7 @@ export function useTeamChatRoomState(
   const [loading, setLoading] = useState(false);
   const latestSeqRef = useRef<number>(0);
   const generation = useRef(0);
+  const snapshotReads = useRef({ next: 0, applied: 0 });
 
   const loadSnapshot = useCallback(
     async (incremental: boolean) => {
@@ -173,12 +174,17 @@ export function useTeamChatRoomState(
         return;
       }
       if (!incremental) setLoading(true);
+      const read = ++snapshotReads.current.next;
       try {
         const snap = await service.getRoomSnapshot({
           roomId,
           ...(incremental && latestSeqRef.current > 0 ? { afterSeq: latestSeqRef.current } : {}),
         });
         if (version !== generation.current) return;
+        // 工具进度不递增消息序号。新快照已含请求游标后的全部消息，迟到的旧快照
+        // 不能覆盖同一序号的正文，也不能让已完成的成员重新显示为运行中。
+        if (read < snapshotReads.current.applied) return;
+        snapshotReads.current.applied = read;
         if (snap) {
           latestSeqRef.current = Math.max(latestSeqRef.current, snap.latestSeq);
           setSnapshot((prev) => (incremental ? mergeRoomSnapshot(prev, snap) : snap));

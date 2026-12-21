@@ -26,6 +26,7 @@ import { createServiceDescriptor } from "#src/di/descriptors.js";
  */
 export interface ITeamChatService {
   listRooms(filter?: TeamRoomListFilter): Promise<TeamRoomSummary[]>;
+  /** afterSeq 仅过滤消息。每次快照都包含当前成员进度，含本轮可选的最近工具摘要。 */
   getRoomSnapshot(request: TeamRoomSnapshotRequest): Promise<TeamRoomSnapshot | null>;
   createRoom(input: CreateTeamRoomInput): Promise<TeamRoomSnapshot>;
   parseQuickTeam(input: ParseQuickTeamInput): Promise<QuickTeamDraft>;

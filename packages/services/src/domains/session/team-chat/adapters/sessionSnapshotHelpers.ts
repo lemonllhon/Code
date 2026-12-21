@@ -4,11 +4,12 @@ import {
   type LCodeMessageWithParts,
   type LCodeSessionProjection,
   type LCodeSessionStateSnapshot,
-  type TeamMemberLivePhase,
+  type TeamMemberLiveTurn,
   type TeamRoomProjectBinding,
 } from "@lcode/shared";
 import type { LCodeAgentSessionTarget } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { MemberTurnRunResult } from "../app/ports.js";
+import { summarizeMemberTools } from "./memberToolProgress.js";
 
 export function memberResumeBlocker(
   snapshot: LCodeSessionStateSnapshot,
@@ -88,9 +89,7 @@ export function collectAssistantOutput(
 } {
   const slice = messages.slice(Math.max(0, previousMessageCount));
   const textParts: string[] = [];
-  let toolCount = 0;
-  let editedFiles = 0;
-  const details: string[] = [];
+  const { toolCount, editedFiles, recentTools } = summarizeMemberTools(slice);
   let errorCode: string | undefined;
   let errorMessage: string | undefined;
 
@@ -98,21 +97,6 @@ export function collectAssistantOutput(
     if (msg.info.role !== "assistant") continue;
     const text = textFromLCodeMessageParts(msg.parts).trim();
     if (text) textParts.push(text);
-    for (const part of msg.parts) {
-      if (part.type !== "tool") continue;
-      toolCount += 1;
-      if (
-        part.tool === "Edit" ||
-        part.tool === "Write" ||
-        part.tool === "ApplyPatch" ||
-        part.tool === "NotebookEdit"
-      ) {
-        editedFiles += 1;
-      }
-      if (details.length < 12) {
-        details.push(`${part.tool} (${part.state.status})`);
-      }
-    }
     if (msg.info.error && typeof msg.info.error === "object") {
       const errObj = msg.info.error as Record<string, unknown>;
       const dataObj =
@@ -143,7 +127,9 @@ export function collectAssistantOutput(
             toolCount,
             editedFiles,
             elapsedMs: Math.max(0, Date.now() - startedAt),
-            details,
+            details: recentTools.map(({ tool, status, target }) =>
+              target ? `${tool} ${target} (${status})` : `${tool} (${status})`,
+            ),
             yieldedFloor: yielded,
           },
         }
@@ -219,44 +205,25 @@ export function extractLiveTurnProgress(
   snapshot: LCodeSessionStateSnapshot,
   previousMessageCount: number,
   startedAt: number,
-): {
-  phase: TeamMemberLivePhase;
-  text: string;
-  activeTools: string[];
-  toolCount: number;
-  elapsedMs: number;
-} {
+): Omit<TeamMemberLiveTurn, "memberId" | "updatedAt"> {
   const slice = snapshot.messages.slice(Math.max(0, previousMessageCount));
   const textParts: string[] = [];
-  const activeToolSet = new Set<string>();
-  let toolCount = 0;
-
-  for (const call of snapshot.projection?.activeToolCalls ?? []) {
-    if (call.status === "running" || call.status === "pending") {
-      activeToolSet.add(call.toolName);
-    }
-  }
+  const { toolCount, activeTools, recentTools } = summarizeMemberTools(
+    slice,
+    snapshot.projection?.activeToolCalls,
+  );
   for (const msg of slice) {
     if (msg.info.role !== "assistant") continue;
     const raw = textFromLCodeMessageParts(msg.parts).trim();
     if (raw) textParts.push(raw);
-    for (const part of msg.parts) {
-      if (part.type !== "tool") continue;
-      toolCount += 1;
-      if (part.state.status === "running" || part.state.status === "pending") {
-        activeToolSet.add(part.tool);
-      }
-    }
   }
 
   const text = stripLiveTeamActionsFence(textParts.join("\n")).slice(-16000);
-  const activeTools = [...activeToolSet].slice(0, 8);
-  const phase: TeamMemberLivePhase =
-    text.length > 0 ? "streaming" : activeTools.length > 0 ? "running_tools" : "thinking";
   return {
-    phase,
+    phase: text.length > 0 ? "streaming" : activeTools.length > 0 ? "running_tools" : "thinking",
     text,
     activeTools,
+    recentTools,
     toolCount,
     elapsedMs: Math.max(0, Date.now() - startedAt),
   };

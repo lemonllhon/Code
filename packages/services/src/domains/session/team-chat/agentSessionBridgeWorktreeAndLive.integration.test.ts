@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseCommandEnvelope, type CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
-import type { LCodeSessionStateSnapshot, TeamChatChangeEvent } from "@lcode/shared";
+import type { LCodeSessionStateSnapshot, TeamMemberLiveTurn } from "@lcode/shared";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import { createTeamChatService } from "./node.js";
 
@@ -118,8 +118,9 @@ test("agentSessionBridge serializes concurrent first-time worktree creation and 
 });
 
 test("team-chat emits progress liveTurns with stripped lcode-team-actions fence and clears them on settle", async () => {
-  const seenEvents: TeamChatChangeEvent[] = [];
-  const observedLiveSnapshots: Array<{ phase: string; text: string; activeTools: string[] }> = [];
+  const settledMessage = Promise.withResolvers<void>();
+  const observedLiveSnapshots: TeamMemberLiveTurn[] = [];
+  const sent: string[] = [];
   let pollStep = 0;
 
   const fakeAgent = {
@@ -127,6 +128,7 @@ test("team-chat emits progress liveTurns with stripped lcode-team-actions fence 
       const parsed = parseCommandEnvelope(params.envelope);
       assert.equal(parsed.ok, true);
       const env = parsed.envelope as CommandEnvelope;
+      if (env.type === "sendText") sent.push((env.payload as { text: string }).text);
       if (env.type === "createSession") {
         return {
           status: "accepted" as const,
@@ -136,46 +138,54 @@ test("team-chat emits progress liveTurns with stripped lcode-team-actions fence 
       }
       return { status: "accepted" as const, commandId: env.commandId };
     },
-    async readSession() {
+    async readSession({ sessionId, workspacePath }: { sessionId: string; workspacePath: string }) {
       pollStep += 1;
-      if (pollStep === 1) {
-        return {
-          sessionId: "live_sess_1",
-          runtime: { eventSeq: 1, activeTurnId: "turn_1", pendingRequestIds: [] },
-          projection: {
-            status: "running",
-            turnCount: 1,
-            activeToolCalls: [{ toolCallId: "tc_1", toolName: "Read", status: "running" }],
-          },
-          messages: [],
-        } as unknown as LCodeSessionStateSnapshot;
-      }
-      if (pollStep === 2) {
-        return {
-          sessionId: "live_sess_1",
-          runtime: { eventSeq: 2, activeTurnId: "turn_1", pendingRequestIds: [] },
-          projection: { status: "running", turnCount: 1, activeToolCalls: [] },
-          messages: [
-            {
-              info: { id: "m_live", role: "assistant" },
-              parts: [
-                {
-                  type: "text",
-                  text: '正在输出前半段内容\n```lcode-team-actions\n{"tasks":[{"title":"hidden',
-                },
-              ],
-            },
-          ],
-        } as unknown as LCodeSessionStateSnapshot;
-      }
+      const settled = pollStep >= 5;
+      const active = pollStep < 3;
+      const status = pollStep === 1 ? "pending" : "running";
+      const text = settled
+        ? "最终回复已完成。"
+        : (pollStep === 3 ? "正在输出前半段内容" : "正在输出后半段内容") +
+          '\n```lcode-team-actions\n{"tasks":[{"title":"hidden';
       return {
-        sessionId: "live_sess_1",
-        runtime: { eventSeq: 3, activeTurnId: undefined, pendingRequestIds: [] },
-        projection: { status: "idle", turnCount: 1, activeToolCalls: [] },
+        session: { sessionId, workspace: { workspacePath } },
+        runtime: {
+          eventSeq: pollStep,
+          activeTurnId: settled ? undefined : "turn_1",
+          pendingRequestIds: [],
+        },
+        projection: {
+          status: settled ? "idle" : "running",
+          turnCount: 1,
+          activeToolCalls: active ? [{ toolCallId: "tc_1", toolName: "Read", status }] : [],
+        },
         messages: [
           {
-            info: { id: "m_live", role: "assistant" },
-            parts: [{ type: "text", text: "最终回复已完成。" }],
+            info: { messageId: "user", sessionId, role: "user", time: { created: 1 } },
+            parts: [{ type: "text", text: sent[0] }],
+          },
+          {
+            info: {
+              messageId: "m_live",
+              sessionId,
+              role: "assistant",
+              parentMessageId: "user",
+              time: { created: 2 },
+            },
+            parts: [
+              {
+                type: "tool",
+                callId: "tc_1",
+                tool: "Read",
+                state: {
+                  input: { file_path: "/private/main.ts" },
+                  ...(active
+                    ? { status: "pending", raw: "" }
+                    : { status: "completed", output: "hidden" }),
+                },
+              },
+              ...(active ? [] : [{ type: "text", text }]),
+            ],
           },
         ],
       } as unknown as LCodeSessionStateSnapshot;
@@ -188,17 +198,12 @@ test("team-chat emits progress liveTurns with stripped lcode-team-actions fence 
   });
 
   const sub = service.onDidChange((event) => {
-    seenEvents.push(event);
+    // 已完成消息通知发生在清理 liveTurns 之后，不用固定延时猜测最后一次轮询是否返回。
+    if (event.kind === "message" && event.seq > 1) settledMessage.resolve();
     if (event.kind === "progress") {
-      void service.getRoomSnapshot({ roomId: event.roomId }).then((snap) => {
+      void service.getRoomSnapshot({ roomId: event.roomId, afterSeq: 1 }).then((snap) => {
         const live = snap?.liveTurns?.[0];
-        if (live) {
-          observedLiveSnapshots.push({
-            phase: live.phase,
-            text: live.text,
-            activeTools: live.activeTools,
-          });
-        }
+        if (live) observedLiveSnapshots.push(live);
       });
     }
   });
@@ -212,17 +217,7 @@ test("team-chat emits progress liveTurns with stripped lcode-team-actions fence 
 
     await service.sendMessage({ roomId: created.room.roomId, text: "hi" });
 
-    for (let i = 0; i < 60; i += 1) {
-      const snap = await service.getRoomSnapshot({ roomId: created.room.roomId });
-      if (snap?.messages.some((m) => m.text.includes("最终回复已完成"))) break;
-      await waitTick(40);
-    }
-
-    await waitTick(20);
-    assert.ok(
-      seenEvents.some((e) => e.kind === "progress"),
-      "Expected at least one progress event",
-    );
+    await settledMessage.promise;
     assert.ok(
       observedLiveSnapshots.some(
         (s) => s.phase === "running_tools" && s.activeTools.includes("Read"),
@@ -233,10 +228,23 @@ test("team-chat emits progress liveTurns with stripped lcode-team-actions fence 
     assert.ok(streamingSnap, "Expected streaming live phase");
     assert.equal(streamingSnap.text, "正在输出前半段内容");
     assert.equal(streamingSnap.text.includes("lcode-team-actions"), false);
+    assert.ok(observedLiveSnapshots.some((s) => s.text === "正在输出后半段内容"));
+    const progress = observedLiveSnapshots.filter((s) => s.toolCount > 0);
+    assert.ok(progress.every((s) => s.toolCount === 1 && s.recentTools?.[0]?.target === "main.ts"));
+    assert.deepEqual(
+      progress.map((s) => s.recentTools?.[0]?.status),
+      ["pending", "running", "completed", "completed"],
+    );
+    assert.doesNotMatch(JSON.stringify(progress), /hidden|private|lcode-team-actions/u);
+    assert.equal(sent.length, 1);
 
     const finalSnap = await service.getRoomSnapshot({ roomId: created.room.roomId });
     assert.equal(finalSnap?.liveTurns?.length ?? 0, 0, "liveTurns must be cleared after settle");
     assert.ok(finalSnap?.messages.some((m) => m.text.includes("最终回复已完成")));
+    assert.deepEqual(
+      finalSnap?.messages.find((m) => m.senderType === "member")?.toolSummary?.details,
+      ["Read main.ts (completed)"],
+    );
   } finally {
     sub.dispose();
     close();

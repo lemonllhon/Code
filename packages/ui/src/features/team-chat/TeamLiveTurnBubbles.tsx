@@ -3,6 +3,7 @@ import { Spinner } from "@/components/ui/spinner.js";
 import { MessageResponse } from "@/features/conversation/markdown-elements/message.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamToolActivity } from "./TeamToolActivity.js";
 import { formatShortModelLabel, type TeamModelOption } from "./teamChatModels.js";
 
 function formatElapsed(ms: number): string {
@@ -103,15 +104,20 @@ export function TeamLiveTurnBubbles({
                   )}
                 </span>
               ) : null}
-              <span className="inline-flex items-center gap-1 text-ui-xs text-foreground-muted">
-                <Spinner className="size-3" />
-                <span>{statusTextFor(turn)}</span>
+              <span className="inline-flex min-w-0 items-center gap-1 text-ui-xs text-foreground-muted">
+                <Spinner className="size-3 shrink-0" />
+                <span className="[overflow-wrap:anywhere]">{statusTextFor(turn)}</span>
                 {turn.elapsedMs >= 1000 ? (
                   <span className="tabular-nums opacity-80">{formatElapsed(turn.elapsedMs)}</span>
                 ) : null}
               </span>
             </div>
 
+            {member.activeTaskSummary ? (
+              <p className="mb-1 line-clamp-2 text-ui-sm text-foreground [overflow-wrap:anywhere]">
+                {member.activeTaskSummary}
+              </p>
+            ) : null}
             {turn.text ? (
               <div className="rounded-2xl rounded-tl-sm border border-border/80 bg-surface-subtle/50 px-3.5 py-2.5 text-ui-base text-foreground break-words">
                 <MessageResponse
@@ -125,12 +131,9 @@ export function TeamLiveTurnBubbles({
                   {turn.text}
                 </MessageResponse>
               </div>
-            ) : (
-              <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-dashed border-border/80 bg-surface-subtle/35 px-3.5 py-2 text-ui-xs text-foreground-muted">
-                <Spinner className="size-3.5" />
-                <span>{statusTextFor(turn)}</span>
-              </div>
-            )}
+            ) : null}
+            {/* 工具通常在下一次模型思考前已结束，摘要必须独立于正文和当前阶段。 */}
+            <TeamToolActivity summary={turn} />
           </div>
         </div>
       ))}

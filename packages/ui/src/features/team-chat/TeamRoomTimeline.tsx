@@ -1,12 +1,5 @@
 import { useState, type ReactNode } from "react";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  RefreshCw,
-  Wrench,
-} from "lucide-react";
+import { AlertTriangle, FileText, RefreshCw } from "lucide-react";
 import type {
   TeamApproval,
   TeamMember,
@@ -22,6 +15,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamLiveTurnBubbles } from "./TeamLiveTurnBubbles.js";
+import { TeamToolActivity } from "./TeamToolActivity.js";
 import {
   checkpointAction,
   checkpointTitles,
@@ -74,7 +68,6 @@ export function TeamRoomTimeline({
   const { intl } = useLCodeIntl();
   const t = (id: string, values?: Record<string, string | number>) =>
     intl.formatMessage({ id }, values);
-  const [expandedToolsByMsg, setExpandedToolsByMsg] = useState<Record<string, boolean>>({});
   const [selectedReplacementKey, setSelectedReplacementKey] = useState<string>(
     modelOptions[0]?.key ?? "",
   );
@@ -180,7 +173,6 @@ export function TeamRoomTimeline({
         }
 
         const senderMember = msg.senderMemberId ? memberById.get(msg.senderMemberId) : undefined;
-        const toolsOpen = Boolean(expandedToolsByMsg[msg.messageId]);
         return (
           <div key={msg.messageId} className="flex items-start gap-2.5">
             <TeamMemberAvatar
@@ -222,46 +214,7 @@ export function TeamRoomTimeline({
                 </MessageResponse>
               </div>
 
-              {msg.toolSummary && msg.toolSummary.toolCount > 0 ? (
-                <div className="mt-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedToolsByMsg((prev) => ({
-                        ...prev,
-                        [msg.messageId]: !prev[msg.messageId],
-                      }))
-                    }
-                    className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-2 py-1 text-ui-xs text-foreground-muted hover:text-foreground"
-                  >
-                    <Wrench className="size-3" />
-                    <span>
-                      {t("teamChat.room.toolSummary", {
-                        tools: msg.toolSummary.toolCount,
-                        files: msg.toolSummary.editedFiles,
-                        seconds: Math.max(
-                          0.1,
-                          Number(((msg.toolSummary.elapsedMs ?? 0) / 1000).toFixed(1)),
-                        ),
-                      })}
-                    </span>
-                    {toolsOpen ? (
-                      <ChevronDown className="size-3" />
-                    ) : (
-                      <ChevronRight className="size-3" />
-                    )}
-                  </button>
-                  {toolsOpen && msg.toolSummary.details.length > 0 ? (
-                    <ul className="mt-1 rounded-md border border-border bg-background px-3 py-2 text-ui-xs text-foreground-muted">
-                      {msg.toolSummary.details.map((detail, i) => (
-                        <li key={i} className="truncate py-0.5">
-                          · {detail}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
+              {msg.toolSummary ? <TeamToolActivity summary={msg.toolSummary} /> : null}
             </div>
           </div>
         );

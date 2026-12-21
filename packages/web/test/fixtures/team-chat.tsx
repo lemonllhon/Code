@@ -64,7 +64,8 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
   let rejectFirstBind = true;
   let rejectFirstArchiveList = true;
   let delayBeforeDelete = false;
-  async function returnAfterDelete() {
+  let delayNextProgress = false;
+  async function waitForRelease() {
     await new Promise<void>((resolve) =>
       window.addEventListener("team-fixture:release-old-data", () => resolve(), { once: true }),
     );
@@ -140,7 +141,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       const summaries = [...rooms.values()]
         .filter((snap) => filter?.includeArchived || !snap.room.archivedAt)
         .map(toSummary);
-      if (delayBeforeDelete) await returnAfterDelete();
+      if (delayBeforeDelete) await waitForRelease();
       return summaries;
     },
 
@@ -172,13 +173,20 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
     async getRoomSnapshot({ roomId, afterSeq }) {
       const snap = rooms.get(roomId);
       if (!snap) return null;
-      if (delayBeforeDelete) await returnAfterDelete();
-      return {
+      if (delayBeforeDelete) await waitForRelease();
+      const snapshot = {
         ...snap,
         fromSeq: afterSeq ?? 0,
         isIncremental: Boolean(afterSeq),
         messages: afterSeq ? snap.messages.filter((m) => m.seq > afterSeq) : [...snap.messages],
       };
+      if (delayNextProgress) {
+        delayNextProgress = false;
+        const released = waitForRelease();
+        window.dispatchEvent(new Event("team-fixture:progress-held"));
+        await released;
+      }
+      return snapshot;
     },
 
     async parseQuickTeam(input) {
@@ -348,6 +356,116 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         }
         snap.room.status = "paused_approval";
         notify(input.roomId, "updated");
+      } else if (input.text === "模拟成员工具进度") {
+        const backend = snap.members.find((m) => m.roleName === "backend")!;
+        const frontend = snap.members.find((m) => m.roleName === "frontend")!;
+        const reviewer = snap.members.find((m) => m.roleName === "reviewer")!;
+        const workers = [backend, frontend, reviewer];
+        snap.members = snap.members.map((m) =>
+          workers.includes(m)
+            ? {
+                ...m,
+                status: "working",
+                activeTaskSummary: m === backend ? "核对登录接口" : undefined,
+              }
+            : m,
+        );
+        const backendTools = [
+          { tool: "Glob", status: "completed", target: "src" },
+          { tool: "Read", status: "completed", target: "package.json" },
+          { tool: "Read", status: "completed", target: "index.ts" },
+          { tool: "Read", status: "completed", target: "login.ts" },
+          { tool: "Grep", status: "completed", target: "api" },
+          {
+            tool: "Read",
+            status: "completed",
+            target: "validateAuthenticationRequestParameters.test.ts",
+          },
+          { tool: "Read", status: "completed", target: "types.ts" },
+          { tool: "Grep", status: "completed", target: "http" },
+          { tool: "Read", status: "completed", target: "router.ts" },
+          { tool: "Read", status: "completed", target: "config.ts" },
+          { tool: "Grep", status: "error", target: "routes" },
+          { tool: "Read", status: "completed", target: "server.ts" },
+        ] satisfies NonNullable<TeamRoomSnapshot["liveTurns"]>[number]["recentTools"];
+        const base = {
+          text: "",
+          activeTools: [],
+          elapsedMs: 74000,
+          updatedAt: Date.now(),
+        };
+        snap.liveTurns = [
+          {
+            ...base,
+            memberId: backend.memberId,
+            phase: "thinking",
+            toolCount: 26,
+            recentTools: backendTools,
+          },
+          {
+            ...base,
+            memberId: frontend.memberId,
+            phase: "running_tools",
+            activeTools: ["Read"],
+            toolCount: 3,
+            recentTools: [{ tool: "Read", status: "running", target: "login.tsx" }],
+          },
+          // 旧版快照不带 recentTools，也应能看到本轮累计次数。
+          { ...base, memberId: reviewer.memberId, phase: "thinking", toolCount: 5 },
+        ];
+        notify(input.roomId, "progress");
+        // 用事件推进同一 seq 的进度，不靠定时器抢在任务结束前检查。
+        window.addEventListener(
+          "team-fixture:hold-progress",
+          () => {
+            delayNextProgress = true;
+            notify(input.roomId, "progress");
+          },
+          { once: true },
+        );
+        window.addEventListener(
+          "team-fixture:stream-tools",
+          () => {
+            snap.liveTurns = snap.liveTurns?.map((turn) =>
+              turn.memberId === backend.memberId
+                ? { ...turn, text: "正在核对接口定义。", phase: "streaming", updatedAt: Date.now() }
+                : turn,
+            );
+            notify(input.roomId, "progress");
+          },
+          { once: true },
+        );
+        window.addEventListener(
+          "team-fixture:finish-tools",
+          () => {
+            snap.members = snap.members.map((m) => ({
+              ...m,
+              status: "idle",
+              activeTaskSummary: undefined,
+            }));
+            snap.liveTurns = [];
+            appendMsg(snap, {
+              envelope: "visible",
+              senderType: "member",
+              senderMemberId: backend.memberId,
+              senderName: backend.displayName,
+              senderRole: backend.roleName,
+              text: "接口核对完成。",
+              mentions: [],
+              attachments: [],
+              toolSummary: {
+                toolCount: 26,
+                editedFiles: 0,
+                elapsedMs: 76000,
+                details: backendTools.map(
+                  ({ tool, status, target }) => `${tool} ${target} (${status})`,
+                ),
+              },
+            });
+            notify(input.roomId, "message");
+          },
+          { once: true },
+        );
       } else if (input.text.includes("模拟流式")) {
         const chief = snap.members.find((m) => m.isAdmin) ?? snap.members[0]!;
         chief.status = "working";

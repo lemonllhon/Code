@@ -98,6 +98,7 @@ export interface MemberTurnRunRequest {
     phase: TeamMemberLivePhase;
     text?: string;
     activeTools?: readonly string[];
+    recentTools?: TeamMemberLiveTurn["recentTools"];
     toolCount?: number;
     elapsedMs: number;
   }) => void;

@@ -48,7 +48,7 @@ export async function runSingleMemberTurn(
     lastFailureSource:
       memberTurnSource(context) ?? (context.isResume ? member.lastFailureSource : undefined),
     lastTurnMessageId: context.isResume ? member.lastTurnMessageId : undefined,
-    activeTaskSummary: context.assignedCall?.goal ?? "正在回复群消息",
+    activeTaskSummary: context.assignedCall?.goal,
     updatedAt: nowFn(),
   };
   store.upsertMember(roomId, updatedMember);
@@ -134,6 +134,7 @@ export async function runSingleMemberTurn(
           phase: progress.phase,
           text: progress.text ?? "",
           activeTools: [...(progress.activeTools ?? [])],
+          recentTools: progress.recentTools,
           toolCount: progress.toolCount ?? 0,
           elapsedMs: progress.elapsedMs,
           updatedAt: nowFn(),

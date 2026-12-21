@@ -361,11 +361,19 @@ export const teamMemberLivePhaseSchema = z.enum([
 ]);
 export type TeamMemberLivePhase = z.infer<typeof teamMemberLivePhaseSchema>;
 
+// 快速工具可能在两次快照之间完成。只传成员可见的摘要，避免原始输入和输出进入群快照。
+const teamLiveToolSchema = z.strictObject({
+  tool: z.string().min(1).max(120),
+  status: z.enum(["pending", "running", "completed", "error"]),
+  target: z.string().min(1).max(120).optional(),
+});
+
 export const teamMemberLiveTurnSchema = z.object({
   memberId: z.string().trim().min(1),
   phase: teamMemberLivePhaseSchema,
   text: z.string().max(16000).default(""),
   activeTools: z.array(z.string().max(120)).max(12).default([]),
+  recentTools: z.array(teamLiveToolSchema).max(12).optional(),
   toolCount: z.number().int().nonnegative().default(0),
   elapsedMs: z.number().int().nonnegative().default(0),
   updatedAt: z.number().int().nonnegative(),

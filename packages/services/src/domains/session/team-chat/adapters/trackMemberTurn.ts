@@ -19,7 +19,6 @@ import { locateObservedTurn, unconfirmedTurn } from "./memberTurnObservation.js"
 
 const FLOOR_YIELD_MS = 15_000;
 const POLL_INTERVAL_MS = 350;
-const LIVE_PROGRESS_MIN_INTERVAL_MS = 250;
 
 /** 群发言权与 CLI 轮次的生命周期独立。原任务在运行、审批或工具调用中时必须持续跟踪。 */
 export async function trackMemberTurn(input: {
@@ -36,8 +35,7 @@ export async function trackMemberTurn(input: {
   const seenApprovals = new Set<string>();
   let yielded = Boolean(request.observeTurn);
   let observedRunning = false;
-  let lastLiveSig = "thinking::0";
-  let lastLiveEmitAt = Date.now();
+  let lastLiveSig: string | undefined;
   let pending = input.initial;
   let messageId = request.observeTurn?.messageId;
   const unknown = () => unconfirmedTurn(sessionId, messageId);
@@ -134,16 +132,11 @@ export async function trackMemberTurn(input: {
           observed ? 0 : baseline.messageCount,
           startedAt,
         );
-        const toolsKey = progress.activeTools.join(",");
-        const sig = `${progress.phase}:${toolsKey}:${progress.toolCount}:${progress.text.length}`;
-        const phaseOrToolsChanged = !lastLiveSig.startsWith(`${progress.phase}:${toolsKey}:`);
-        const nowMs = Date.now();
-        if (
-          sig !== lastLiveSig &&
-          (phaseOrToolsChanged || nowMs - lastLiveEmitAt >= LIVE_PROGRESS_MIN_INTERVAL_MS)
-        ) {
+        // 每轮只读取一次。按可见内容去重，不能漏掉等长正文、满 16000 字的滚动尾部或同名工具状态变化。
+        const { phase, text, activeTools, recentTools, toolCount } = progress;
+        const sig = JSON.stringify([phase, text, activeTools, recentTools, toolCount]);
+        if (sig !== lastLiveSig) {
           lastLiveSig = sig;
-          lastLiveEmitAt = nowMs;
           request.onLiveProgress(progress);
         }
       }
