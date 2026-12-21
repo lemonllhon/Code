@@ -1,12 +1,18 @@
 import { isTeamChatInternalSessionTitle, type ModelSelection, type TeamRoom } from "@lcode/shared";
 import { getTeamChatDatabasePath } from "#src/foundation/paths.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
+import type { ILCodeTaskService } from "#src/domains/session/task-index/lcodeTaskService.js";
 export { ITeamChatService } from "./contract.js";
 import type { ITeamChatService } from "./contract.js";
 import { TeamChatSqliteStore } from "./adapters/sqliteStore.js";
 import { createAgentSessionBridge } from "./adapters/agentSessionBridge.js";
 import { createTeamChatAppService } from "./app/service.js";
-import type { TeamMemberExecutionPort } from "./app/ports.js";
+import type { TeamMemberExecutionPort, TeamSessionCleanupPort } from "./app/ports.js";
+import {
+  createTeamSessionCleanup,
+  type TeamChatCleanupResolver,
+} from "./adapters/teamSessionCleanup.js";
+export type { TeamChatCleanupResolver };
 
 export type TeamChatAgentResolver = (room: TeamRoom) => ILCodeAgentService | null;
 
@@ -63,6 +69,7 @@ export interface CreateTeamChatServiceOptions {
   resolveAgentService?: TeamChatAgentResolver;
   resolveModelSelection?: (selection: ModelSelection) => Promise<ModelSelection>;
   memberRunner?: TeamMemberExecutionPort;
+  sessionCleanup?: TeamSessionCleanupPort;
   now?: () => number;
 }
 
@@ -78,7 +85,12 @@ export function createTeamChatService(options: CreateTeamChatServiceOptions = {}
       resolveAgentService: options.resolveAgentService ?? (() => null),
       resolveModelSelection: options.resolveModelSelection,
     });
-  const app = createTeamChatAppService({ store, runner, now: options.now });
+  const app = createTeamChatAppService({
+    store,
+    runner,
+    sessionCleanup: options.sessionCleanup,
+    now: options.now,
+  });
 
   return {
     service: app.service,
@@ -96,8 +108,12 @@ export function createTeamChatService(options: CreateTeamChatServiceOptions = {}
 
 export function createHostTeamChat(
   fallback: ILCodeAgentService,
-  models?: { getView(): Promise<ModelCatalogLikeView> },
-  opts?: { resolveTeamChatAgentService?: TeamChatAgentResolver },
+  tasks: ILCodeTaskService,
+  provider: { modelSelection: { getView(): Promise<ModelCatalogLikeView> } },
+  opts?: {
+    resolveTeamChatAgentService?: TeamChatAgentResolver;
+    resolveTeamChatCleanup?: TeamChatCleanupResolver;
+  },
 ): {
   service: ITeamChatService;
   isInternalSession(sessionId?: string | null, title?: string | null): boolean;
@@ -106,13 +122,11 @@ export function createHostTeamChat(
   const resolve = opts?.resolveTeamChatAgentService;
   return createTeamChatService({
     resolveAgentService: (room) => (resolve ? resolve(room) : fallback),
-    ...(models
-      ? {
-          resolveModelSelection: async (selection) => {
-            const view = await models.getView();
-            return completeTeamModelSelection(view, selection);
-          },
-        }
-      : {}),
+    sessionCleanup: createTeamSessionCleanup(
+      { agentService: fallback, taskService: tasks },
+      opts?.resolveTeamChatCleanup,
+    ),
+    resolveModelSelection: async (selection) =>
+      completeTeamModelSelection(await provider.modelSelection.getView(), selection),
   });
 }

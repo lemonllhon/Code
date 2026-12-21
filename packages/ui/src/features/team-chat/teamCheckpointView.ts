@@ -24,7 +24,7 @@ export function teamCheckpointReason(
   room: TeamRoom,
   members: readonly TeamMember[],
 ): keyof typeof checkpointTitles | null {
-  if (room.status === "archived") return null;
+  if (room.archivedAt !== undefined || room.status === "archived") return null;
   let reason: ReturnType<typeof teamMemberIssue>;
   for (const member of members) {
     const issue = teamMemberIssue(member);

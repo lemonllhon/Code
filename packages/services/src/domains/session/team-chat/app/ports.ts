@@ -19,7 +19,33 @@ import type {
   TeamTask,
 } from "@lcode/shared";
 
+export interface TeamSessionRecord {
+  roomId: string;
+  memberId: string;
+  partIndex: number;
+  sessionId: string;
+  project: TeamRoom["project"];
+  completed: boolean;
+}
+
+export interface TeamSessionCleanupPort {
+  countMessages(record: TeamSessionRecord): Promise<number | null>;
+  purge(record: TeamSessionRecord): Promise<void>;
+}
+
 export interface TeamChatStorePort {
+  isRoomTurnActive(roomId: string, memberId?: string): boolean;
+  tryEnterRoomTurn(roomId: string, memberId: string): (() => void) | undefined;
+  claimRoomDeletion(roomId: string): void;
+  releaseRoomDeletion(roomId: string): void;
+  isRoomDeletionClaimed(roomId: string): boolean;
+  assertRoomSessionOwnership(roomId: string): void;
+  listRoomSessions(roomId: string): TeamSessionRecord[];
+  beginRoomDeletion(
+    roomId: string,
+    validate: (room: TeamRoom, sessions: TeamSessionRecord[]) => void,
+  ): void;
+  markRoomSessionDeleted(record: TeamSessionRecord): void;
   listRooms(filter?: TeamRoomListFilter): TeamRoomSummary[];
   getRoomSnapshot(roomId: string, afterSeq?: number): TeamRoomSnapshot | null;
   getRoom(roomId: string): TeamRoom | null;
@@ -88,7 +114,11 @@ export interface MemberTurnRunResult {
 
 export interface TeamMemberExecutionPort {
   runMemberTurn(request: MemberTurnRunRequest): Promise<MemberTurnRunResult>;
-  stopMemberSession(request: { room: TeamRoom; sessionId: string }): Promise<void>;
+  stopMemberSession(request: {
+    room: TeamRoom;
+    sessionId: string;
+    forDeletion?: boolean;
+  }): Promise<void>;
   resolveMemberApproval(request: {
     room: TeamRoom;
     sessionId: string;
@@ -109,7 +139,7 @@ export interface MemberTurnDispatchContext {
 export interface MemberTurnExecutorDeps {
   store: TeamChatStorePort;
   runner: TeamMemberExecutionPort;
-  activeAbortByKey: Map<string, AbortController>;
+  activeAbortByKey: Map<string, Set<AbortController>>;
   nowFn: () => number;
   notifyRoom: (roomId: string, kind: TeamChatChangeEvent["kind"], notice?: TeamChatNotice) => void;
   setLiveTurn: (roomId: string, turn: TeamMemberLiveTurn) => void;

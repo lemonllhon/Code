@@ -318,14 +318,24 @@ export function createAgentSessionBridge(deps: {
 
     async stopMemberSession(request): Promise<void> {
       const agent = deps.resolveAgentService(request.room);
-      if (!agent) return;
+      if (!agent) {
+        if (request.forDeletion) throw new Error("TEAM_DELETE_UNAVAILABLE");
+        return;
+      }
       const target = resolveWorkspaceTarget(request.room);
       const envelope = createHostCommandEnvelope({
         type: "stop",
         sessionId: request.sessionId,
         payload: {},
       });
-      await agent.sendConversationCommandV4({ ...target, envelope });
+      const ack = await agent.sendConversationCommandV4({ ...target, envelope });
+      // 回收后的会话没有驻留回合可停。其余拒绝必须保留群聊，不能进入永久删除。
+      if (
+        request.forDeletion &&
+        !(ack.status === "rejected" && ack.reasonCode === "proto.sessionNotFound")
+      ) {
+        assertV4CommandAckOk("stop", ack, "stop before deleting team session");
+      }
     },
 
     async resolveMemberApproval(request): Promise<void> {

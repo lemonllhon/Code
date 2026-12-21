@@ -5,6 +5,7 @@ import {
   parseQuickTeamInputSchema,
   sendTeamMessageInputSchema,
   teamRoomControlInputSchema,
+  teamRoomDeletionRequestSchema,
   teamRoomListFilterSchema,
   teamRoomMutationSchema,
   teamRoomSnapshotRequestSchema,
@@ -17,7 +18,12 @@ import type { ITeamChatService } from "../contract.js";
 import { assertNoSecretInTeamMemory } from "../domain/protocol.js";
 import { parseQuickTeamPrompt } from "../domain/quickTeamParser.js";
 import { TeamChatCoordinator } from "./coordinator.js";
-import type { TeamChatStorePort, TeamMemberExecutionPort } from "./ports.js";
+import { RoomDeletion } from "./roomDeletion.js";
+import type {
+  TeamChatStorePort,
+  TeamMemberExecutionPort,
+  TeamSessionCleanupPort,
+} from "./ports.js";
 
 function makeId(prefix: string, now: number): string {
   return `${prefix}_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -48,15 +54,20 @@ function buildMemberFromInput(
 export function createTeamChatAppService(deps: {
   store: TeamChatStorePort;
   runner: TeamMemberExecutionPort;
+  sessionCleanup?: TeamSessionCleanupPort;
   now?: () => number;
 }): { service: ITeamChatService; dispose(): void } {
   const nowFn = deps.now ?? (() => Date.now());
   const emitter = new Emitter<TeamChatChangeEvent>();
+  const deletion = new RoomDeletion(deps.store, deps.runner, deps.sessionCleanup, (event) =>
+    emitter.fire(event),
+  );
   const coordinator = new TeamChatCoordinator(
     deps.store,
     deps.runner,
     (event) => emitter.fire(event),
     nowFn,
+    deletion,
   );
 
   const emitRoomUpdated = (roomId: string, kind: TeamChatChangeEvent["kind"] = "updated"): void => {
@@ -86,6 +97,10 @@ export function createTeamChatAppService(deps: {
 
     async parseQuickTeam(input) {
       return parseQuickTeamPrompt(parseQuickTeamInputSchema.parse(input));
+    },
+
+    async previewRoomDeletion(input) {
+      return deletion.preview(teamRoomDeletionRequestSchema.parse(input).roomId);
     },
 
     async createRoom(rawInput) {
@@ -125,6 +140,18 @@ export function createTeamChatAppService(deps: {
       const input = teamRoomMutationSchema.parse(rawInput);
       const room = deps.store.getRoom(input.roomId);
       if (!room) return null;
+      if (input.kind === "delete") {
+        await deletion.remove(room, input.confirmationToken);
+        return null;
+      }
+      deletion.assertWritable(room.roomId);
+      // 在途的首次建会话必须先完成登记，否则换段或移除会丢失其原工作区。
+      if (input.kind === "bindProject" || input.kind === "removeMember") {
+        deletion.assertInactive(
+          room.roomId,
+          input.kind === "removeMember" ? input.memberId : undefined,
+        );
+      }
       const now = nowFn();
 
       switch (input.kind) {
@@ -134,20 +161,17 @@ export function createTeamChatAppService(deps: {
         case "archive":
           deps.store.updateRoom({
             ...room,
-            status: input.archived ? "archived" : "idle",
+            // 归档只控制列表可见性。覆盖正在执行或暂停的状态会让还原后的“继续”错开原断点。
+            status:
+              room.status === "idle" || room.status === "archived"
+                ? input.archived
+                  ? "archived"
+                  : "idle"
+                : room.status,
             archivedAt: input.archived ? now : undefined,
             updatedAt: now,
           });
           break;
-        case "delete":
-          deps.store.deleteRoom(room.roomId);
-          emitter.fire({
-            roomId: room.roomId,
-            seq: 0,
-            revision: room.revision + 1,
-            kind: "deleted",
-          });
-          return null;
         case "bindProject": {
           // 中途挂载/切换项目或 Worktree：推进 partIndex 换段，保留全部群历史，重置成员会话绑定以便下轮切入新工作区。
           const nextPart = room.partIndex + 1;
@@ -320,11 +344,15 @@ export function createTeamChatAppService(deps: {
     },
 
     async sendMessage(rawInput) {
-      return coordinator.sendMessage(sendTeamMessageInputSchema.parse(rawInput));
+      const input = sendTeamMessageInputSchema.parse(rawInput);
+      deletion.assertWritable(input.roomId);
+      return coordinator.sendMessage(input);
     },
 
     async controlRoom(rawInput) {
-      const snap = await coordinator.controlRoom(teamRoomControlInputSchema.parse(rawInput));
+      const input = teamRoomControlInputSchema.parse(rawInput);
+      deletion.assertWritable(input.roomId);
+      const snap = await deletion.track(input.roomId, coordinator.controlRoom(input));
       return { ...snap, liveTurns: coordinator.getLiveTurns(snap.room.roomId) };
     },
 

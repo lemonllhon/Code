@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Plus, Sparkles, Users } from "lucide-react";
+import type { ITeamChatService } from "@lcode/services";
 import type {
   CreateTeamRoomInput,
   CreateTeamRoomMemberInput,
   ModelSelection,
   ParseQuickTeamProjectCandidate,
   QuickTeamDraft,
-  TeamRoomSummary,
   TeamWorkspaceIsolation,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamHubRoomCard } from "./TeamHubRoomCard.js";
 import { TeamQuickDraftCard } from "./TeamQuickDraftCard.js";
+import { useTeamChatSummaryList, useTeamRoomArchive } from "./useTeamChat.js";
 import {
   BUILTIN_TEAM_ROLE_TEMPLATES,
   buildProjectBindingFromCandidate,
@@ -24,19 +25,19 @@ import {
 } from "./teamChatModels.js";
 
 export interface TeamChatHubProps {
-  rooms: readonly TeamRoomSummary[];
+  service: ITeamChatService;
   projects: readonly ParseQuickTeamProjectCandidate[];
   modelOptions: readonly TeamModelOption[];
   defaultModelSelection?: ModelSelection;
   onParseQuickTeam: (prompt: string) => Promise<QuickTeamDraft | null>;
   onCreateRoom: (input: CreateTeamRoomInput) => Promise<void>;
   onOpenRoom: (roomId: string) => void;
-  onDeleteRoom: (roomId: string) => Promise<void>;
+  onDeleteRoom: (roomId: string) => void;
   onOpenBuilder: (seedProjectKey?: string) => void;
 }
 
 export function TeamChatHub({
-  rooms,
+  service,
   projects,
   modelOptions,
   defaultModelSelection,
@@ -58,9 +59,12 @@ export function TeamChatHub({
   const [draftRoomName, setDraftRoomName] = useState("");
   const [creating, setCreating] = useState(false);
   const [filterKey, setFilterKey] = useState<string>("all");
+  const archived = filterKey === "archived";
+  const { rooms, loading, failed, refresh } = useTeamChatSummaryList(service, { archived });
+  const setArchived = useTeamRoomArchive(service);
 
   const filteredRooms = useMemo(() => {
-    if (filterKey === "all") return rooms;
+    if (filterKey === "all" || filterKey === "archived") return rooms;
     if (filterKey === "free") return rooms.filter((item) => !item.room.project);
     return rooms.filter((item) => item.room.project?.workspaceKey === filterKey);
   }, [filterKey, rooms]);
@@ -169,7 +173,7 @@ export function TeamChatHub({
             size="sm"
             data-testid="team-chat-open-builder"
             onClick={() =>
-              onOpenBuilder(filterKey !== "all" && filterKey !== "free" ? filterKey : undefined)
+              onOpenBuilder(projects.find((p) => p.workspaceKey === filterKey)?.workspaceKey)
             }
             className="shrink-0 gap-1.5"
           >
@@ -226,12 +230,14 @@ export function TeamChatHub({
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-ui-base font-semibold text-foreground">
-            {t("teamChat.hub.activeRooms")} ({filteredRooms.length})
+            {t(archived ? "teamChat.hub.archivedRooms" : "teamChat.hub.activeRooms")} (
+            {filteredRooms.length})
           </h2>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               variant={filterKey === "all" ? "secondary" : "ghost"}
+              aria-pressed={filterKey === "all"}
               onClick={() => setFilterKey("all")}
               className="h-7 px-2.5 text-ui-xs"
             >
@@ -240,6 +246,7 @@ export function TeamChatHub({
             <Button
               size="sm"
               variant={filterKey === "free" ? "secondary" : "ghost"}
+              aria-pressed={filterKey === "free"}
               onClick={() => setFilterKey("free")}
               className="h-7 px-2.5 text-ui-xs"
             >
@@ -250,18 +257,39 @@ export function TeamChatHub({
                 key={p.workspaceKey}
                 size="sm"
                 variant={filterKey === p.workspaceKey ? "secondary" : "ghost"}
+                aria-pressed={filterKey === p.workspaceKey}
                 onClick={() => setFilterKey(p.workspaceKey)}
                 className="h-7 max-w-[140px] truncate px-2.5 text-ui-xs"
               >
                 {p.label}
               </Button>
             ))}
+            <Button
+              size="sm"
+              variant={archived ? "secondary" : "ghost"}
+              aria-pressed={archived}
+              onClick={() => setFilterKey("archived")}
+              className="h-7 px-2.5 text-ui-xs"
+            >
+              {t("teamChat.hub.filterArchived")}
+            </Button>
           </div>
         </div>
 
-        {filteredRooms.length === 0 ? (
+        {loading ? (
+          <div role="status" className="text-ui-caption text-foreground-muted">
+            {t("common.loading")}
+          </div>
+        ) : failed ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-ui-caption">
+            {t("teamChat.hub.listFailed")}
+            <Button variant="outline" size="sm" onClick={() => void refresh()}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : filteredRooms.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-6 text-center text-ui-caption text-foreground-muted">
-            {t("teamChat.hub.emptyRooms")}
+            {t(archived ? "teamChat.hub.emptyArchive" : "teamChat.hub.emptyRooms")}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -270,7 +298,8 @@ export function TeamChatHub({
                 key={item.room.roomId}
                 summary={item}
                 onOpenRoom={onOpenRoom}
-                onDeleteRoom={(id) => void onDeleteRoom(id)}
+                onArchiveRoom={setArchived}
+                onDeleteRoom={onDeleteRoom}
               />
             ))}
           </div>

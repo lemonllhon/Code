@@ -99,6 +99,15 @@ test("taskCleanup physically deletes root task, internal subagents and dwf actor
   );
 
   const matching = await store.taskCleanup({ workspacePath, rootSessionId: "root" });
+  const query = { workspacePath, rootSessionId: "root", includeMessageCount: true } as const;
+  const preview = await store.taskCleanup(query);
+  assert.deepEqual(preview, { ...matching, messageCount: 1 });
+  assert.equal(store.debugCounts("root" as SessionId).messages, 1);
+  await assert.rejects(
+    store.taskCleanup({ ...query, sessionIds: matching.sessionIds }),
+    /query-only/,
+  );
+  await assert.rejects(store.taskCleanup({ ...query, workspacePath: "/other" }), /outside/);
   assert.deepEqual(matching.sessionIds, [
     "dwf-actor-sess-1",
     "nested-wf-child",
@@ -125,6 +134,7 @@ test("taskCleanup physically deletes root task, internal subagents and dwf actor
 
   // Retry after SQLite delete returns persisted journal IDs for idempotent diagnostics cleanup.
   assert.deepEqual(await store.taskCleanup({ workspacePath, rootSessionId: "root" }), matching);
+  assert.deepEqual(await store.taskCleanup(query), { ...matching, messageCount: 0 });
 });
 
 test("taskCleanup matches worktree-bound tasks by their origin project workspace scope", async (t) => {

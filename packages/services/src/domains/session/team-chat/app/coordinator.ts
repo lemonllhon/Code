@@ -19,6 +19,7 @@ import {
 } from "../domain/protocol.js";
 import { runSingleMemberTurn } from "./memberTurnExecutor.js";
 import { handleControlRoom, handleResumeCheckpoint } from "./controlHandler.js";
+import type { RoomDeletion } from "./roomDeletion.js";
 import type {
   MemberTurnDispatchContext,
   TeamChatStorePort,
@@ -32,7 +33,6 @@ function makeId(prefix: string): string {
 }
 
 export class TeamChatCoordinator {
-  private readonly activeAbortByKey = new Map<string, AbortController>();
   private readonly liveTurnsByRoom = new Map<string, Map<string, TeamMemberLiveTurn>>();
 
   constructor(
@@ -40,6 +40,7 @@ export class TeamChatCoordinator {
     private readonly runner: TeamMemberExecutionPort,
     private readonly emitChange: (event: TeamChatChangeEvent) => void,
     private readonly nowFn: () => number = () => Date.now(),
+    private readonly deletion: RoomDeletion,
   ) {}
 
   getLiveTurns(roomId: string): TeamMemberLiveTurn[] {
@@ -162,7 +163,7 @@ export class TeamChatCoordinator {
     });
     this.notifyRoom(room.roomId, "updated");
 
-    void this.runInvitedMembers(room.roomId, targets, msg.seq);
+    void this.deletion.track(room.roomId, this.runInvitedMembers(room.roomId, targets, msg.seq));
     return {
       roomId: room.roomId,
       messageId: msg.messageId,
@@ -188,22 +189,29 @@ export class TeamChatCoordinator {
     memberId: string,
     context: MemberTurnDispatchContext,
   ): Promise<void> {
-    return runSingleMemberTurn(
-      {
-        store: this.store,
-        runner: this.runner,
-        activeAbortByKey: this.activeAbortByKey,
-        nowFn: this.nowFn,
-        notifyRoom: this.notifyRoom,
-        setLiveTurn: this.setLiveTurn,
-        clearLiveTurn: this.clearLiveTurn,
-        appendSystemEvent: this.appendSystemEvent,
-        onAdminDelegations: (rid, caller, delegations) =>
-          this.dispatchDelegatedBatch(rid, caller, delegations),
-      },
+    if (this.deletion.isStopping(roomId)) return Promise.resolve();
+    // 各窗口的 CLI 驻留状态互不相通。派发前登记回合，阻止另一窗口抢先删除。
+    const release = this.store.tryEnterRoomTurn(roomId, memberId);
+    if (!release) return Promise.resolve();
+    return this.deletion.track(
       roomId,
-      memberId,
-      context,
+      runSingleMemberTurn(
+        {
+          store: this.store,
+          runner: this.runner,
+          activeAbortByKey: this.deletion.activeAbortByKey,
+          nowFn: this.nowFn,
+          notifyRoom: this.notifyRoom,
+          setLiveTurn: this.setLiveTurn,
+          clearLiveTurn: this.clearLiveTurn,
+          appendSystemEvent: this.appendSystemEvent,
+          onAdminDelegations: (rid, caller, delegations) =>
+            this.dispatchDelegatedBatch(rid, caller, delegations),
+        },
+        roomId,
+        memberId,
+        context,
+      ).finally(release),
     );
   }
 
@@ -278,6 +286,7 @@ export class TeamChatCoordinator {
     batchId: string,
     callerMemberId: string,
   ): Promise<void> {
+    if (this.deletion.isStopping(roomId)) return;
     const room = this.store.getRoom(roomId);
     if (!room) return;
     const batchCalls = this.store.listCalls(roomId).filter((c) => c.batchId === batchId);
@@ -350,7 +359,7 @@ export class TeamChatCoordinator {
     return {
       store: this.store,
       runner: this.runner,
-      activeAbortByKey: this.activeAbortByKey,
+      activeAbortByKey: this.deletion.activeAbortByKey,
       nowFn: this.nowFn,
       appendSystemEvent: this.appendSystemEvent,
       executeMemberTurn: (roomId: string, memberId: string, context: MemberTurnDispatchContext) =>

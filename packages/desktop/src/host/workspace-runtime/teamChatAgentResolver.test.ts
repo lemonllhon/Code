@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TeamRoom } from "@lcode/shared";
-import { ILCodeAgentService, ServiceCollection } from "@lcode/services";
-import { resolveTeamChatAgentForHost } from "./teamChatAgentResolver.js";
+import { buildRemoteWorkspaceIdentity, type TeamRoom } from "@lcode/shared";
+import { ILCodeAgentService, ILCodeTaskService, ServiceCollection } from "@lcode/services";
+import {
+  createTeamChatHostResolvers,
+  resolveTeamChatAgentForHost,
+} from "./teamChatAgentResolver.js";
 
 function makeRoom(project: TeamRoom["project"]): TeamRoom {
   const now = Date.now();
@@ -21,6 +24,68 @@ function makeRoom(project: TeamRoom["project"]): TeamRoom {
     updatedAt: now,
   };
 }
+
+test("team deletion resolves an SSH reconnect by exact workspace identity and rejects mismatched or unavailable attachments", () => {
+  const workspacePath = "/app";
+  const workspaceIdentity = buildRemoteWorkspaceIdentity(workspacePath, {
+    kind: "ssh",
+    host: "example.invalid",
+    port: 22,
+    username: "test",
+  });
+  const project = {
+    workspacePath,
+    workspaceIdentity,
+    workspaceKey: workspaceIdentity,
+    remoteSessionId: "old",
+    isolation: "shared" as const,
+  };
+  const agent = {} as ILCodeAgentService;
+  const tasks = {} as ILCodeTaskService;
+  const services = new ServiceCollection()
+    .register(ILCodeAgentService, agent)
+    .register(ILCodeTaskService, tasks);
+  const local = new ServiceCollection()
+    .register(ILCodeAgentService, {} as ILCodeAgentService)
+    .register(ILCodeTaskService, {} as ILCodeTaskService);
+  const live = { remoteSessionId: "current", workspacePath, workspaceIdentity };
+  const wrong = {
+    ...live,
+    workspaceIdentity: buildRemoteWorkspaceIdentity(workspacePath, { kind: "wsl" }),
+  };
+  let byId: typeof live | null = null;
+  let byIdentity: typeof live | null = live;
+  let connected = true;
+  const scopes: unknown[] = [];
+  const resolvers = createTeamChatHostResolvers({
+    getLocalServices: () => local,
+    registry: {
+      getSession: () => byId,
+      findSessionForWorkspace: () => byIdentity,
+      resolveScopedServices(scope) {
+        if (!connected) throw new Error("disconnected");
+        scopes.push(scope);
+        return services;
+      },
+    },
+  });
+  const result = resolvers.resolveTeamChatCleanup(project);
+  assert.equal(result?.agentService, agent);
+  assert.equal(result?.taskService, tasks);
+  assert.equal(result?.remoteSessionId, "current");
+  assert.deepEqual(scopes, [{ kind: "remote", ...live }]);
+  byId = wrong;
+  assert.equal(resolvers.resolveTeamChatCleanup(project), null);
+  byId = null;
+  byIdentity = wrong;
+  assert.equal(resolvers.resolveTeamChatCleanup(project), null);
+  byIdentity = null;
+  assert.equal(resolvers.resolveTeamChatCleanup(project), null);
+  byIdentity = live;
+  connected = false;
+  assert.equal(resolvers.resolveTeamChatCleanup(project), null);
+  assert.equal(scopes.length, 1);
+});
 
 test("resolveTeamChatAgentForHost routes local/free rooms locally, connected remote rooms remotely, and fails closed when remote disconnects", () => {
   const localAgent = { kind: "local" } as unknown as ILCodeAgentService;

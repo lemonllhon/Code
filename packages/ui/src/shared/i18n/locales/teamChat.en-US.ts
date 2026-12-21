@@ -20,6 +20,12 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.hub.confirmCreate": "Create & Start",
   "teamChat.hub.confirmCancel": "Cancel",
   "teamChat.hub.activeRooms": "Active Team Rooms",
+  "teamChat.hub.archivedRooms": "Archived Rooms",
+  "teamChat.hub.filterArchived": "Archived",
+  "teamChat.hub.restoreRoom": "Restore Room",
+  "teamChat.hub.emptyArchive": "No archived rooms.",
+  "teamChat.hub.archiveFailed": "Could not change the room's archive status. Try again.",
+  "teamChat.hub.listFailed": "Could not load rooms.",
   "teamChat.hub.emptyRooms":
     "No team rooms yet. Start one with a single sentence above or click Custom Group.",
   "teamChat.hub.filterAll": "All Rooms",
@@ -37,6 +43,42 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.hub.presetContentDesc":
     "Starts as a free group (Writer + Engineer); mount a code repository anytime",
   "teamChat.hub.deleteRoom": "Delete Room",
+  "teamChat.delete.title": "Permanently delete this group?",
+  "teamChat.delete.conflict":
+    "A member session may belong to another group. Verify session ownership before deleting this group.",
+  "teamChat.delete.resumeTitle": "Resume deleting this group?",
+  "teamChat.delete.loading": "Checking what will be deleted…",
+  "teamChat.delete.previewFailed":
+    "Could not check what will be deleted. Check the connection and try again.",
+  "teamChat.delete.retryPreview": "Try again",
+  "teamChat.delete.counts":
+    "{members, plural, one {# member} other {# members}} · {sessions, plural, one {# member session} other {# member sessions}} in total",
+  "teamChat.delete.messages":
+    "{count, plural, one {# internal message} other {# internal messages}} to delete",
+  "teamChat.delete.messagesUnknown": "Internal message count unavailable",
+  "teamChat.delete.progress":
+    "{done} of {total} sessions cleared. Only the remaining items will be processed.",
+  "teamChat.delete.stopFirst": "Active tasks will stop before deletion.",
+  "teamChat.delete.scope":
+    "Group history, goals, tasks, approvals and group memory will be permanently deleted, along with member sessions across all stages, subagent traces and diagnostic data. This cannot be undone.",
+  "teamChat.delete.keep":
+    "Projects, source files, worktrees, collaboration sets and shared role memories are kept.",
+  "teamChat.delete.submitting": "Deleting…",
+  "teamChat.delete.confirm": "Delete permanently",
+  "teamChat.delete.stopAndDelete": "Stop and delete permanently",
+  "teamChat.delete.resume": "Resume deletion",
+  "teamChat.delete.pending": "Deletion pending",
+  "teamChat.delete.readOnly": "This group is read-only until deletion finishes.",
+  "teamChat.delete.busy":
+    "Tasks are still running. If a task is running in another window, stop it there before retrying.",
+  "teamChat.room.bindingFailed":
+    "Could not change the project binding or group membership. Try again later.",
+  "teamChat.delete.locked": "A member task is locked. Unlock it before retrying.",
+  "teamChat.delete.changed":
+    "What will be deleted has changed. Review the updated details and confirm again.",
+  "teamChat.delete.offline":
+    "The cleanup service in the original workspace is unavailable. Reconnect and retry.",
+  "teamChat.delete.failed": "Deletion did not finish. Check progress and try again.",
   "teamChat.builder.title": "Create Custom Team Group",
   "teamChat.builder.backToHub": "Back to Hub",
   "teamChat.builder.roomName": "Group Name",

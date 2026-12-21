@@ -3,6 +3,7 @@ import {
   isRemoteWorkspaceIdentity,
   localProjectPathKey,
   type LCodeSessionTaskCleanupParams,
+  type LCodeSessionTaskCleanupResult,
 } from "@lcode/shared";
 import type { SqliteStoreAccess } from "./store-access.js";
 
@@ -68,7 +69,7 @@ export const taskCleanupMethods = {
   async taskCleanup(
     this: SqliteStoreAccess,
     input: LCodeSessionTaskCleanupParams,
-  ): Promise<{ sessionIds: string[] }> {
+  ): Promise<LCodeSessionTaskCleanupResult> {
     const scope = input.workspaceIdentity?.trim() || input.workspacePath;
     const rootId = input.rootSessionId;
     const journalKey = `${JOURNAL_KEY_PREFIX}${rootId}`;
@@ -155,9 +156,18 @@ export const taskCleanupMethods = {
       ].sort();
     };
 
-    if (input.sessionIds === undefined) {
-      return { sessionIds: read() };
+    if (input.includeMessageCount) {
+      // 预览只读，先校验工作区归属。读不到根会话时不能通过裸 ID 统计其他项目消息。
+      if (input.sessionIds !== undefined) throw new Error("Message count is query-only");
+      const sessionIds = read();
+      const count = sessionIds.includes(rootId)
+        ? (this.db
+            .prepare("select count(*) as total from message where session_id = ?")
+            .get(rootId) as { total: number })
+        : undefined;
+      return { sessionIds, messageCount: count?.total ?? 0 };
     }
+    if (input.sessionIds === undefined) return { sessionIds: read() };
 
     this.throwBeforeWrite();
     this.db.exec("BEGIN IMMEDIATE");

@@ -330,6 +330,7 @@ import { IOnboardingRecordService } from "#src/domains/settings/onboarding/onboa
 import { ICredentialService } from "#src/domains/providers/credential/credential.js";
 import { IBroadcastService } from "#src/foundation/broadcast/broadcast.js";
 import { ILCodeTaskService } from "#src/domains/session/task-index/lcodeTaskService.js";
+import type { TeamChatCleanupResolver } from "#src/domains/session/team-chat/node.js";
 import { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { CuaOperationStateReporter } from "#src/domains/session/agent-host/cuaOperationTurnTracker.js";
 import { ILCodeSessionService } from "#src/domains/session/session-rpc/lcodeSession.js";
@@ -1374,6 +1375,7 @@ export function createLocalServices(options: {
     run: LCodeAutomationRun;
   }) => Promise<void>;
   resolveTeamChatAgentService?: (room: TeamRoom) => ILCodeAgentService | null;
+  resolveTeamChatCleanup?: TeamChatCleanupResolver;
   // 注入点：默认 resolver 已能覆盖 dev/桌面/SSH 远端三类形态；
   // 测试或特殊宿主想强制走自定义 binary/参数时从这里注入。
   lcodeAgentCommandResolver?: LCodeAgentCommandResolver;
@@ -2594,14 +2596,14 @@ export function createLocalServices(options: {
         artifactSource: createLocalConversationShareArtifactSource(),
       });
   // services 集合建好后在 return 前统一登记进 sharedSqliteRepos 侧表
-  const teamChat = createHostTeamChat(lcodeAgentService, providerRuntime.modelSelection, options);
-  const sqliteReposToClose: Array<{ close(): void }> = [teamChat, taskIndexRepo];
+  const teams = createHostTeamChat(lcodeAgentService, lcodeTaskService, providerRuntime, options);
+  const sqliteReposToClose: Array<{ close(): void }> = [teams, taskIndexRepo];
   const services = new ServiceCollection()
     .register(
       ISidebarOrganizationService,
       createSidebarOrganizationService(join(resolveAppConfigDir(), "sidebar-organization.json")),
     )
-    .register(ITeamChatService, teamChat.service)
+    .register(ITeamChatService, teams.service)
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)

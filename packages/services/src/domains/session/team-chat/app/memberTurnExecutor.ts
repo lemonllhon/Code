@@ -79,7 +79,10 @@ export async function runSingleMemberTurn(
 
   const abortKey = `${roomId}:${memberId}`;
   const abortController = new AbortController();
-  activeAbortByKey.set(abortKey, abortController);
+  // 插话、委派汇总可能重叠，同成员的后续回合不能覆盖上一轮的停止句柄。
+  const controllers = activeAbortByKey.get(abortKey) ?? new Set<AbortController>();
+  controllers.add(abortController);
+  activeAbortByKey.set(abortKey, controllers);
 
   let currentMember = updatedMember;
 
@@ -214,7 +217,7 @@ export async function runSingleMemberTurn(
     const endNow = nowFn();
     const latestSeq = store.getRoomSnapshot(roomId, 0)?.latestSeq ?? member.lastReadSeq;
 
-    if (result.cancelled) {
+    if (result.cancelled || abortController.signal.aborted) {
       store.upsertMember(roomId, {
         ...currentMember,
         ...(result.sessionId ? { boundSessionId: result.sessionId } : {}),
@@ -318,7 +321,8 @@ export async function runSingleMemberTurn(
       { text: "", errorCode, errorMessage: message },
     );
   } finally {
-    if (activeAbortByKey.get(abortKey) === abortController) {
+    controllers.delete(abortController);
+    if (!controllers.size) {
       deps.clearLiveTurn(roomId, memberId);
       activeAbortByKey.delete(abortKey);
     }

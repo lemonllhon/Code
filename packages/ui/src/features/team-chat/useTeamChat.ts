@@ -14,6 +14,7 @@ import type {
   TeamRoomSummary,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import { logger } from "@/shared/lib/logger.js";
 import { teamCheckpointReason } from "./teamCheckpointView.js";
@@ -40,51 +41,107 @@ export function useOptionalTeamChatService(
   return overrideService ?? baseServices.teamChatService ?? null;
 }
 
+/** 换段与移除成员必须等在途会话登记完成，服务拒绝时保留原选择。 */
+export function useTeamBindingChange() {
+  const { intl } = useLCodeIntl();
+  return useCallback(
+    async (request: Promise<unknown>) => {
+      try {
+        await request;
+        return true;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const id = message.includes("TEAM_DELETE_BUSY")
+          ? "teamChat.delete.busy"
+          : "teamChat.room.bindingFailed";
+        toast(intl.formatMessage({ id }), { variant: "warning" });
+        return false;
+      }
+    },
+    [intl],
+  );
+}
+
+export function useTeamRoomArchive(service: ITeamChatService | null) {
+  const { intl } = useLCodeIntl();
+  return useCallback(
+    async (roomId: string, archived: boolean) => {
+      if (!service) return false;
+      try {
+        await service.mutateRoom({ kind: "archive", roomId, archived });
+        return true;
+      } catch {
+        toast(intl.formatMessage({ id: "teamChat.hub.archiveFailed" }), { variant: "warning" });
+        return false;
+      }
+    },
+    [intl, service],
+  );
+}
+
 export function useTeamChatSummaryList(
   overrideService?: ITeamChatService | null,
-  enabled = true,
+  { enabled = true, archived = false }: { enabled?: boolean; archived?: boolean } = {},
 ): {
   rooms: readonly TeamRoomSummary[];
   attentionCount: number;
   loading: boolean;
+  failed: boolean;
   refresh: () => Promise<void>;
 } {
   const service = useOptionalTeamChatService(overrideService);
   const [rooms, setRooms] = useState<readonly TeamRoomSummary[]>([]);
   const [loading, setLoading] = useState(Boolean(service && enabled));
+  const [failed, setFailed] = useState(false);
+  const listRequest = useRef(0);
 
   const refresh = useCallback(async () => {
+    // 删除前的 updated 可能比 deleted 触发的查询更晚返回，只有最新请求能更新列表。
+    const request = ++listRequest.current;
     if (!service || !enabled) {
       setRooms([]);
       setLoading(false);
       return;
     }
     try {
-      const list = await service.listRooms({ includeArchived: false });
-      setRooms(list);
+      const list = await service.listRooms({ includeArchived: archived });
+      if (request !== listRequest.current) return;
+      setRooms(list.filter((item) => (item.room.archivedAt !== undefined) === archived));
+      setFailed(false);
     } catch (error) {
+      if (request === listRequest.current) setFailed(true);
       logger.warn("[TeamChat] listRooms failed", error);
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
-  }, [enabled, service]);
+  }, [archived, enabled, service]);
 
   useEffect(() => {
     if (!enabled) return;
+    setRooms([]);
+    setLoading(true);
+    setFailed(false);
     void refresh();
     if (!service) return;
     const sub = service.onDidChange((event) => {
       // 流式进度仅驱动当前打开群聊的增量快照，不反复重拉侧栏群列表。
       if (event.kind === "progress") return;
+      if (event.kind === "deleted") {
+        setRooms((prev) => prev.filter((item) => item.room.roomId !== event.roomId));
+      }
       void refresh();
     });
-    return () => sub.dispose();
+    return () => {
+      listRequest.current++;
+      sub.dispose();
+    };
   }, [enabled, refresh, service]);
 
   const attentionCount = rooms.reduce(
     (sum, item) =>
       sum +
-      (item.room.status === "paused_approval" ||
+      (item.room.deletionPending ||
+      item.room.status === "paused_approval" ||
       item.pendingApprovalCount > 0 ||
       teamCheckpointReason(item.room, item.members)
         ? 1
@@ -92,7 +149,7 @@ export function useTeamChatSummaryList(
     0,
   );
 
-  return { rooms, attentionCount, loading, refresh };
+  return { rooms, attentionCount, loading, failed, refresh };
 }
 
 export function useTeamChatRoomState(
@@ -103,11 +160,15 @@ export function useTeamChatRoomState(
   const [snapshot, setSnapshot] = useState<TeamRoomSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const latestSeqRef = useRef<number>(0);
+  const generation = useRef(0);
 
   const loadSnapshot = useCallback(
     async (incremental: boolean) => {
+      // 全量刷新、切换群和删除使旧请求失效；同一批流式增量仍按消息序号合并。
+      const version = incremental ? generation.current : ++generation.current;
       if (!service || !roomId) {
         setSnapshot(null);
+        setLoading(false);
         latestSeqRef.current = 0;
         return;
       }
@@ -117,6 +178,7 @@ export function useTeamChatRoomState(
           roomId,
           ...(incremental && latestSeqRef.current > 0 ? { afterSeq: latestSeqRef.current } : {}),
         });
+        if (version !== generation.current) return;
         if (snap) {
           latestSeqRef.current = Math.max(latestSeqRef.current, snap.latestSeq);
           setSnapshot((prev) => (incremental ? mergeRoomSnapshot(prev, snap) : snap));
@@ -126,7 +188,7 @@ export function useTeamChatRoomState(
       } catch (error) {
         logger.warn("[TeamChat] getRoomSnapshot failed", error);
       } finally {
-        setLoading(false);
+        if (version === generation.current) setLoading(false);
       }
     },
     [roomId, service],
@@ -142,6 +204,9 @@ export function useTeamChatRoomState(
       }
       if (event.roomId !== roomId) return;
       if (event.kind === "deleted") {
+        generation.current++;
+        latestSeqRef.current = 0;
+        setLoading(false);
         setSnapshot(null);
         return;
       }
@@ -149,7 +214,10 @@ export function useTeamChatRoomState(
         event.kind === "message" || event.kind === "notice" || event.kind === "progress",
       );
     });
-    return () => sub.dispose();
+    return () => {
+      generation.current++;
+      sub.dispose();
+    };
   }, [loadSnapshot, roomId, service]);
 
   const parseQuickTeam = useCallback(
@@ -171,8 +239,9 @@ export function useTeamChatRoomState(
   const sendMessage = useCallback(
     async (input: SendTeamMessageInput) => {
       if (!service) return null;
+      const version = generation.current;
       const receipt = await service.sendMessage(input);
-      void loadSnapshot(true);
+      if (version === generation.current) void loadSnapshot(true);
       return receipt;
     },
     [loadSnapshot, service],
@@ -181,8 +250,9 @@ export function useTeamChatRoomState(
   const mutateRoom = useCallback(
     async (mutation: TeamRoomMutation): Promise<TeamRoomSnapshot | null> => {
       if (!service) return null;
+      const version = generation.current;
       const next = await service.mutateRoom(mutation);
-      if (next && next.room.roomId === roomId) {
+      if (version === generation.current && next && next.room.roomId === roomId) {
         latestSeqRef.current = next.latestSeq;
         setSnapshot(next);
       }
@@ -194,23 +264,15 @@ export function useTeamChatRoomState(
   const controlRoom = useCallback(
     async (input: TeamRoomControlInput): Promise<TeamRoomSnapshot | null> => {
       if (!service) return null;
+      const version = generation.current;
       const next = await service.controlRoom(input);
-      if (next.room.roomId === roomId) {
+      if (version === generation.current && next.room.roomId === roomId) {
         latestSeqRef.current = next.latestSeq;
         setSnapshot(next);
       }
       return next;
     },
     [roomId, service],
-  );
-
-  const deleteRoom = useCallback(
-    async (targetRoomId: string): Promise<boolean> => {
-      if (!service) return false;
-      await service.mutateRoom({ kind: "delete", roomId: targetRoomId });
-      return true;
-    },
-    [service],
   );
 
   const listMemories = useCallback(
@@ -231,7 +293,6 @@ export function useTeamChatRoomState(
     sendMessage,
     mutateRoom,
     controlRoom,
-    deleteRoom,
     listMemories,
   };
 }

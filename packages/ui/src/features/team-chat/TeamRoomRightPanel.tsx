@@ -24,6 +24,7 @@ import {
   type TeamRoleTemplate,
 } from "./teamChatModels.js";
 import type { TeamSkillOption } from "./useTeamChatCatalogs.js";
+import { useTeamBindingChange } from "./useTeamChat.js";
 
 export interface TeamRoomRightPanelProps {
   room: TeamRoom;
@@ -59,12 +60,19 @@ export function TeamRoomRightPanel({
     room.project?.isolation ?? "shared",
   );
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const commitBindingChange = useTeamBindingChange();
+  const active = (member: TeamMember) =>
+    member.status === "working" || member.status === "awaiting_approval";
+  const busy = members.some(active);
 
   const handleBindProject = async () => {
     const candidate = projects.find((p) => p.workspaceKey === bindKey);
     const project = buildProjectBindingFromCandidate(candidate, bindIsolation);
-    await onMutate({ kind: "bindProject", roomId: room.roomId, project });
-    setBindOpen(false);
+    if (
+      await commitBindingChange(onMutate({ kind: "bindProject", roomId: room.roomId, project }))
+    ) {
+      setBindOpen(false);
+    }
   };
 
   return (
@@ -122,6 +130,7 @@ export function TeamRoomRightPanel({
                   size="sm"
                   variant="ghost"
                   data-testid="team-bind-project-toggle"
+                  disabled={busy}
                   onClick={() => setBindOpen((v) => !v)}
                   className="h-6 px-2 text-ui-xs"
                 >
@@ -161,6 +170,7 @@ export function TeamRoomRightPanel({
                   <Button
                     size="sm"
                     data-testid="team-bind-project-confirm"
+                    disabled={busy}
                     onClick={() => void handleBindProject()}
                     className="h-7 text-ui-xs"
                   >
@@ -217,10 +227,14 @@ export function TeamRoomRightPanel({
                 key={member.memberId}
                 roomId={room.roomId}
                 member={member}
-                canRemove={members.length > 1 && !member.isAdmin}
+                canRemove={members.length > 1 && !member.isAdmin && !active(member)}
                 modelOptions={modelOptions}
                 availableSkills={availableSkills}
-                onMutate={onMutate}
+                onMutate={async (mutation) => {
+                  if (mutation.kind === "removeMember")
+                    await commitBindingChange(onMutate(mutation));
+                  else await onMutate(mutation);
+                }}
                 onControl={onControl}
               />
             ))}

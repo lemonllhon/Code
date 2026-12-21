@@ -5,8 +5,14 @@ import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useTeamChatUiIntentStore } from "./teamChatUiIntentStore.js";
-import { useOptionalTeamChatService, useTeamChatSummaryList } from "./useTeamChat.js";
+import {
+  useOptionalTeamChatService,
+  useTeamBindingChange,
+  useTeamChatSummaryList,
+  useTeamRoomArchive,
+} from "./useTeamChat.js";
 import { TeamSidebarRoomItem, type TeamSidebarRoomActions } from "./TeamSidebarRoomItem.js";
+import { useTeamRoomDeletion } from "./useTeamRoomDeletion.js";
 
 interface TeamChatSidebarContextValue extends TeamSidebarRoomActions {
   readonly rooms: readonly TeamRoomSummary[];
@@ -31,8 +37,14 @@ export function TeamChatSidebarProvider({
   children: ReactNode;
 }) {
   const service = useOptionalTeamChatService();
+  const commitBindingChange = useTeamBindingChange();
+  const setArchived = useTeamRoomArchive(service);
   const { rooms, attentionCount, refresh } = useTeamChatSummaryList();
   const requestBuilderForProject = useTeamChatUiIntentStore((s) => s.requestBuilderForProject);
+  const { requestDelete, dialog } = useTeamRoomDeletion(service, (roomId) => {
+    if (activeRoomId === roomId) onOpenTeamChat?.();
+    void refresh();
+  });
 
   const value = useMemo<TeamChatSidebarContextValue>(
     () => ({
@@ -56,35 +68,37 @@ export function TeamChatSidebarProvider({
       },
       unbindProject: async (roomId) => {
         if (!service) return;
-        await service.mutateRoom({ kind: "bindProject", roomId, project: null });
+        await commitBindingChange(
+          service.mutateRoom({ kind: "bindProject", roomId, project: null }),
+        );
         await refresh();
       },
       archiveRoom: async (roomId) => {
-        if (!service) return;
-        await service.mutateRoom({ kind: "archive", roomId, archived: true });
+        if (!(await setArchived(roomId, true))) return;
         if (activeRoomId === roomId) onOpenTeamChat?.();
         await refresh();
       },
-      deleteRoom: async (roomId) => {
-        if (!service) return;
-        await service.mutateRoom({ kind: "delete", roomId });
-        if (activeRoomId === roomId) onOpenTeamChat?.();
-        await refresh();
-      },
+      deleteRoom: requestDelete,
     }),
     [
       activeRoomId,
       attentionCount,
+      commitBindingChange,
       onOpenTeamChat,
       refresh,
       requestBuilderForProject,
+      requestDelete,
       rooms,
       service,
+      setArchived,
     ],
   );
 
   return (
-    <TeamChatSidebarContext.Provider value={value}>{children}</TeamChatSidebarContext.Provider>
+    <TeamChatSidebarContext.Provider value={value}>
+      {children}
+      {dialog}
+    </TeamChatSidebarContext.Provider>
   );
 }
 

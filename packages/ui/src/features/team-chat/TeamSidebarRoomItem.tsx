@@ -19,7 +19,7 @@ export interface TeamSidebarRoomActions {
   readonly stopAllMembers: (roomId: string) => Promise<void>;
   readonly unbindProject: (roomId: string) => Promise<void>;
   readonly archiveRoom: (roomId: string) => Promise<void>;
-  readonly deleteRoom: (roomId: string) => Promise<void>;
+  readonly deleteRoom: (roomId: string) => void;
 }
 
 export function TeamSidebarRoomItem({
@@ -42,13 +42,15 @@ export function TeamSidebarRoomItem({
   const hasApproval = pendingApprovalCount > 0;
   const isRunning =
     room.status === "running" || members.some((member) => member.status === "working");
-  const statusTone = hasApproval
-    ? "approval"
-    : isPaused
-      ? "paused"
-      : isRunning
-        ? "running"
-        : "idle";
+  const statusTone = room.deletionPending
+    ? "paused"
+    : hasApproval
+      ? "approval"
+      : isPaused
+        ? "paused"
+        : isRunning
+          ? "running"
+          : "idle";
 
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(room.name);
@@ -68,11 +70,11 @@ export function TeamSidebarRoomItem({
   const commitRename = async () => {
     const trimmed = renameDraft.trim();
     setRenaming(false);
-    if (!trimmed || trimmed === room.name) return;
+    if (room.deletionPending || !trimmed || trimmed === room.name) return;
     await actions.renameRoom(room.roomId, trimmed);
   };
 
-  if (renaming) {
+  if (renaming && !room.deletionPending) {
     return (
       <div className="flex w-full items-center gap-2 rounded-md bg-selected px-2 py-1">
         <TeamChatAvatarMosaic members={members} size="sm" statusTone={statusTone} />
@@ -117,7 +119,11 @@ export function TeamSidebarRoomItem({
               <div className="truncate text-ui-xs text-foreground-subtlest">{subtitle}</div>
             ) : null}
           </div>
-          {isPaused ? (
+          {room.deletionPending ? (
+            <span className="shrink-0 rounded-md bg-warning/20 px-1.5 py-0.5 text-ui-xs text-foreground">
+              {t("teamChat.delete.pending")}
+            </span>
+          ) : isPaused ? (
             <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-ui-xs text-amber-700 dark:text-amber-300">
               {t("teamChat.nav.pausedTag")}
             </span>
@@ -147,39 +153,46 @@ export function TeamSidebarRoomItem({
           <MessageSquare className="mr-2 size-3.5" />
           {t("teamChat.sidebar.ctxOpen")}
         </ContextMenuItem>
-        <ContextMenuItem
-          data-testid={`sidebar-team-room-ctx-rename-${room.roomId}`}
-          onSelect={() => {
-            pendingRenameFocusRef.current = true;
-          }}
-        >
-          <Pencil className="mr-2 size-3.5" />
-          {t("teamChat.sidebar.ctxRename")}
-        </ContextMenuItem>
-        {isRunning ? (
-          <ContextMenuItem onSelect={() => void actions.stopAllMembers(room.roomId)}>
-            <Square className="mr-2 size-3.5" />
-            {t("teamChat.sidebar.ctxStopAll")}
-          </ContextMenuItem>
+        {!room.deletionPending ? (
+          <>
+            <ContextMenuItem
+              data-testid={`sidebar-team-room-ctx-rename-${room.roomId}`}
+              onSelect={() => {
+                pendingRenameFocusRef.current = true;
+              }}
+            >
+              <Pencil className="mr-2 size-3.5" />
+              {t("teamChat.sidebar.ctxRename")}
+            </ContextMenuItem>
+            {isRunning ? (
+              <ContextMenuItem onSelect={() => void actions.stopAllMembers(room.roomId)}>
+                <Square className="mr-2 size-3.5" />
+                {t("teamChat.sidebar.ctxStopAll")}
+              </ContextMenuItem>
+            ) : null}
+            {room.project ? (
+              <ContextMenuItem
+                disabled={isRunning || hasApproval}
+                onSelect={() => void actions.unbindProject(room.roomId)}
+              >
+                <FolderMinus className="mr-2 size-3.5" />
+                {t("teamChat.sidebar.ctxUnbindProject")}
+              </ContextMenuItem>
+            ) : null}
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => void actions.archiveRoom(room.roomId)}>
+              <Archive className="mr-2 size-3.5" />
+              {t("teamChat.sidebar.ctxArchive")}
+            </ContextMenuItem>
+          </>
         ) : null}
-        {room.project ? (
-          <ContextMenuItem onSelect={() => void actions.unbindProject(room.roomId)}>
-            <FolderMinus className="mr-2 size-3.5" />
-            {t("teamChat.sidebar.ctxUnbindProject")}
-          </ContextMenuItem>
-        ) : null}
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => void actions.archiveRoom(room.roomId)}>
-          <Archive className="mr-2 size-3.5" />
-          {t("teamChat.sidebar.ctxArchive")}
-        </ContextMenuItem>
         <ContextMenuItem
           data-testid={`sidebar-team-room-ctx-delete-${room.roomId}`}
           variant="destructive"
-          onSelect={() => void actions.deleteRoom(room.roomId)}
+          onSelect={() => actions.deleteRoom(room.roomId)}
         >
           <Trash2 className="mr-2 size-3.5" />
-          {t("teamChat.sidebar.ctxDelete")}
+          {t(room.deletionPending ? "teamChat.delete.resume" : "teamChat.sidebar.ctxDelete")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

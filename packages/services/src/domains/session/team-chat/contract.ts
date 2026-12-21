@@ -10,6 +10,7 @@ import {
   type TeamMemoryEntry,
   type TeamMessageReceipt,
   type TeamRoomControlInput,
+  type TeamRoomDeletionPreview,
   type TeamRoomListFilter,
   type TeamRoomMutation,
   type TeamRoomSnapshot,
@@ -28,6 +29,7 @@ export interface ITeamChatService {
   getRoomSnapshot(request: TeamRoomSnapshotRequest): Promise<TeamRoomSnapshot | null>;
   createRoom(input: CreateTeamRoomInput): Promise<TeamRoomSnapshot>;
   parseQuickTeam(input: ParseQuickTeamInput): Promise<QuickTeamDraft>;
+  previewRoomDeletion(input: { roomId: string }): Promise<TeamRoomDeletionPreview>;
   mutateRoom(input: TeamRoomMutation): Promise<TeamRoomSnapshot | null>;
   sendMessage(input: SendTeamMessageInput): Promise<TeamMessageReceipt>;
   controlRoom(input: TeamRoomControlInput): Promise<TeamRoomSnapshot>;

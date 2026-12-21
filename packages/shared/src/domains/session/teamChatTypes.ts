@@ -315,6 +315,7 @@ export const teamRoomSchema = z.object({
   adminMemberId: z.string().nullable().default(null),
   partIndex: z.number().int().positive().default(1),
   status: teamRoomStatusSchema.default("idle"),
+  deletionPending: z.boolean().optional(),
   stagnantCount: z.number().int().nonnegative().default(0),
   lastProgressSignature: z.string().optional(),
   revision: z.number().int().nonnegative().default(0),

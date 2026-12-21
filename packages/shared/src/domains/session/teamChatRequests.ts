@@ -95,6 +95,21 @@ export const quickTeamDraftSchema = z.object({
 });
 export type QuickTeamDraft = z.infer<typeof quickTeamDraftSchema>;
 
+export const teamRoomDeletionRequestSchema = z.strictObject({ roomId: z.string().trim().min(1) });
+export const teamRoomDeletionPreviewSchema = z.strictObject({
+  roomId: z.string().min(1),
+  roomName: z.string().min(1),
+  memberCount: z.number().int().nonnegative(),
+  sessionCount: z.number().int().nonnegative(),
+  messageCount: z.number().int().nonnegative().nullable(),
+  completedCount: z.number().int().nonnegative(),
+  hasActive: z.boolean(),
+  hasWorktree: z.boolean(),
+  confirmationToken: z.string().min(1),
+  pending: z.boolean(),
+});
+export type TeamRoomDeletionPreview = z.infer<typeof teamRoomDeletionPreviewSchema>;
+
 export const teamRoomMutationSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("rename"),
@@ -106,9 +121,10 @@ export const teamRoomMutationSchema = z.discriminatedUnion("kind", [
     roomId: z.string().trim().min(1),
     archived: z.boolean(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("delete"),
     roomId: z.string().trim().min(1),
+    confirmationToken: z.string().trim().min(1),
   }),
   z.object({
     kind: z.literal("bindProject"),

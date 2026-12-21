@@ -15,7 +15,7 @@ export function TeamChatSidebarNavButton({
 }) {
   const { intl } = useLCodeIntl();
   const ctx = useOptionalTeamChatSidebarContext();
-  const fallback = useTeamChatSummaryList(undefined, !ctx);
+  const fallback = useTeamChatSummaryList(undefined, { enabled: !ctx });
   const attentionCount = ctx ? ctx.attentionCount : fallback.attentionCount;
   return (
     <Button

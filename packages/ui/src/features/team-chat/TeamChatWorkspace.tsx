@@ -6,6 +6,7 @@ import type {
   ModelSelection,
   ParseQuickTeamProjectCandidate,
   TeamRoomControlInput,
+  TeamRoomMutation,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -27,7 +28,8 @@ import {
 } from "./teamChatModels.js";
 import { useTeamChatCatalogs } from "./useTeamChatCatalogs.js";
 import { useTeamChatUiIntentStore } from "./teamChatUiIntentStore.js";
-import { useTeamChatRoomState, useTeamChatSummaryList } from "./useTeamChat.js";
+import { useTeamChatRoomState } from "./useTeamChat.js";
+import { useTeamRoomDeletion } from "./useTeamRoomDeletion.js";
 
 export interface TeamChatWorkspaceProps {
   projects: readonly ParseQuickTeamProjectCandidate[];
@@ -107,7 +109,6 @@ export function TeamChatWorkspace({
     }
   }, [activeRoomId, initialRoomId]);
 
-  const { rooms, refresh: refreshList } = useTeamChatSummaryList(teamChatServiceOverride);
   const roomState = useTeamChatRoomState(
     viewMode === "room" ? activeRoomId : null,
     teamChatServiceOverride,
@@ -133,7 +134,6 @@ export function TeamChatWorkspace({
     setActiveRoomId(null);
     setMobilePanelOpen(false);
     onActiveRoomIdChange?.(null);
-    void refreshList();
   };
 
   const handleCreateRoom = async (input: CreateTeamRoomInput) => {
@@ -153,17 +153,12 @@ export function TeamChatWorkspace({
       }),
     };
     const created = await roomState.createRoom(normalized);
-    if (created) {
-      await refreshList();
-      openRoom(created.room.roomId);
-    }
+    if (created) openRoom(created.room.roomId);
   };
 
-  const handleDeleteRoom = async (roomId: string) => {
-    await roomState.deleteRoom(roomId);
+  const { requestDelete, dialog } = useTeamRoomDeletion(roomState.service, (roomId) => {
     if (activeRoomId === roomId) backToHub();
-    else await refreshList();
-  };
+  });
 
   if (!roomState.service) {
     return (
@@ -193,9 +188,15 @@ export function TeamChatWorkspace({
   if (viewMode === "room" && roomState.snapshot) {
     const { room, members, messages, calls, goal, tasks, approvals, memories, liveTurns } =
       roomState.snapshot;
-    const checkpoint = teamCheckpointView(room, members, calls, resumingRoomId === room.roomId);
+    const checkpoint = room.deletionPending
+      ? null
+      : teamCheckpointView(room, members, calls, resumingRoomId === room.roomId);
+    const handleMutation = async (mutation: TeamRoomMutation) => {
+      if (!room.deletionPending) await roomState.mutateRoom(mutation);
+    };
     // 输入区和时间线共用提交状态，避免并行成员尚未结算时从另一处重复恢复。
     const handleControl = async (control: TeamRoomControlInput) => {
+      if (room.deletionPending) return;
       if (control.action !== "resumeCheckpoint") {
         await roomState.controlRoom(control);
         return;
@@ -213,17 +214,33 @@ export function TeamChatWorkspace({
         setResumingRoomId((id) => (id === room.roomId ? null : id));
       }
     };
+    const panel = room.deletionPending ? null : (
+      <TeamRoomRightPanel
+        room={room}
+        members={members}
+        tasks={tasks}
+        memories={memories}
+        projects={projects}
+        modelOptions={modelOptions}
+        extraRoles={catalogs.extraRoles}
+        availableSkills={catalogs.availableSkills}
+        onMutate={handleMutation}
+        onControl={handleControl}
+      />
+    );
     return (
       <div
         data-testid="team-chat-room"
         className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent"
       >
+        {dialog}
         <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
               data-testid="team-room-back-btn"
+              aria-label={t("teamChat.room.back")}
               onClick={backToHub}
               className="h-8 gap-1 px-2 text-ui-xs"
             >
@@ -239,28 +256,28 @@ export function TeamChatWorkspace({
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="team-mobile-panel-toggle"
-            onClick={() => setMobilePanelOpen((v) => !v)}
-            className="h-8 gap-1 px-2.5 text-ui-xs lg:hidden"
-          >
-            <PanelRightOpen className="size-4" />
-            <span>{t("teamChat.room.openDrawer")}</span>
-          </Button>
+          {panel ? (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="team-mobile-panel-toggle"
+              onClick={() => setMobilePanelOpen((v) => !v)}
+              className="h-8 gap-1 px-2.5 text-ui-xs lg:hidden"
+            >
+              <PanelRightOpen className="size-4" />
+              <span>{t("teamChat.room.openDrawer")}</span>
+            </Button>
+          ) : null}
         </header>
 
-        <TeamGoalIsland
-          room={room}
-          goal={goal}
-          onMutate={async (mutation) => {
-            await roomState.mutateRoom(mutation);
-          }}
-          onControl={async (control) => {
-            await roomState.controlRoom(control);
-          }}
-        />
+        {!room.deletionPending ? (
+          <TeamGoalIsland
+            room={room}
+            goal={goal}
+            onMutate={handleMutation}
+            onControl={handleControl}
+          />
+        ) : null}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -269,60 +286,52 @@ export function TeamChatWorkspace({
               members={members}
               messages={messages}
               checkpoint={checkpoint}
-              approvals={approvals}
-              liveTurns={liveTurns}
+              approvals={room.deletionPending ? [] : approvals}
+              liveTurns={room.deletionPending ? [] : liveTurns}
               modelOptions={modelOptions}
               onControl={handleControl}
             />
-            <TeamRoomComposer
-              room={room}
-              members={members}
-              checkpoint={checkpoint}
-              onChangePermissionMode={async (permissionMode) => {
-                await roomState.mutateRoom({
-                  kind: "setPermissionMode",
-                  roomId: room.roomId,
-                  permissionMode,
-                });
-              }}
-              onSend={async (text, attachments) => {
-                await roomState.sendMessage({
-                  roomId: room.roomId,
-                  text,
-                  ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
-                  clientMessageId: nextClientTempId("tmsg"),
-                });
-              }}
-              onQuickContinue={async () => {
-                await handleControl({
-                  action: "resumeCheckpoint",
-                  roomId: room.roomId,
-                });
-              }}
-            />
+            {room.deletionPending ? (
+              <div
+                data-testid="team-room-deletion-pending"
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3"
+              >
+                <p role="status" className="text-ui-caption text-foreground-subtle">
+                  {t("teamChat.delete.readOnly")}
+                </p>
+                <Button variant="outline" onClick={() => requestDelete(room.roomId)}>
+                  {t("teamChat.delete.resume")}
+                </Button>
+              </div>
+            ) : (
+              <TeamRoomComposer
+                room={room}
+                members={members}
+                checkpoint={checkpoint}
+                onChangePermissionMode={(permissionMode) =>
+                  handleMutation({ kind: "setPermissionMode", roomId: room.roomId, permissionMode })
+                }
+                onSend={async (text, attachments) => {
+                  await roomState.sendMessage({
+                    roomId: room.roomId,
+                    text,
+                    ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+                    clientMessageId: nextClientTempId("tmsg"),
+                  });
+                }}
+                onQuickContinue={() =>
+                  handleControl({ action: "resumeCheckpoint", roomId: room.roomId })
+                }
+              />
+            )}
           </div>
 
-          <div className="hidden w-80 shrink-0 border-l border-border lg:block">
-            <TeamRoomRightPanel
-              room={room}
-              members={members}
-              tasks={tasks}
-              memories={memories}
-              projects={projects}
-              modelOptions={modelOptions}
-              extraRoles={catalogs.extraRoles}
-              availableSkills={catalogs.availableSkills}
-              onMutate={async (mutation) => {
-                await roomState.mutateRoom(mutation);
-              }}
-              onControl={async (control) => {
-                await roomState.controlRoom(control);
-              }}
-            />
-          </div>
+          {panel ? (
+            <div className="hidden w-80 shrink-0 border-l border-border lg:block">{panel}</div>
+          ) : null}
         </div>
 
-        {mobilePanelOpen ? (
+        {mobilePanelOpen && panel ? (
           <div
             data-testid="team-mobile-panel-drawer"
             className="fixed inset-0 z-50 flex justify-end bg-black/40 lg:hidden"
@@ -342,24 +351,7 @@ export function TeamChatWorkspace({
                   <X className="size-4" />
                 </Button>
               </div>
-              <div className="min-h-0 flex-1">
-                <TeamRoomRightPanel
-                  room={room}
-                  members={members}
-                  tasks={tasks}
-                  memories={memories}
-                  projects={projects}
-                  modelOptions={modelOptions}
-                  extraRoles={catalogs.extraRoles}
-                  availableSkills={catalogs.availableSkills}
-                  onMutate={async (mutation) => {
-                    await roomState.mutateRoom(mutation);
-                  }}
-                  onControl={async (control) => {
-                    await roomState.controlRoom(control);
-                  }}
-                />
-              </div>
+              <div className="min-h-0 flex-1">{panel}</div>
             </div>
           </div>
         ) : null}
@@ -369,8 +361,9 @@ export function TeamChatWorkspace({
 
   return (
     <div className="h-full min-h-0 overflow-y-auto bg-transparent">
+      {dialog}
       <TeamChatHub
-        rooms={rooms}
+        service={roomState.service}
         projects={projects}
         modelOptions={modelOptions}
         defaultModelSelection={effectiveDefaultModel}
@@ -385,7 +378,7 @@ export function TeamChatWorkspace({
         }
         onCreateRoom={handleCreateRoom}
         onOpenRoom={openRoom}
-        onDeleteRoom={handleDeleteRoom}
+        onDeleteRoom={requestDelete}
         onOpenBuilder={(seed) => {
           setBuilderSeedProjectKey(seed);
           setViewMode("builder");

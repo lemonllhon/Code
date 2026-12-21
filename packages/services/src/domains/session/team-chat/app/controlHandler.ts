@@ -15,7 +15,7 @@ import type {
 export interface TeamControlHandlerDeps {
   readonly store: TeamChatStorePort;
   readonly runner: TeamMemberExecutionPort;
-  readonly activeAbortByKey: Map<string, AbortController>;
+  readonly activeAbortByKey: Map<string, Set<AbortController>>;
   readonly nowFn: () => number;
   readonly appendSystemEvent: (
     room: TeamRoom,
@@ -56,6 +56,7 @@ export async function handleResumeCheckpoint(
   // 重复点击或旧客户端的断点请求不能在成员已经执行或结算后再次唤起管理员。
   if (
     targets.length === 0 ||
+    room.archivedAt !== undefined ||
     room.status === "archived" ||
     room.status === "paused_approval" ||
     room.status === "running" ||
@@ -148,9 +149,16 @@ export async function handleControlRoom(
     const targets =
       input.action === "stopMember"
         ? members.filter((m) => m.memberId === input.memberId)
-        : members.filter((m) => m.status === "working" || m.status === "awaiting_approval");
+        : members.filter(
+            (m) =>
+              m.status === "working" ||
+              m.status === "awaiting_approval" ||
+              deps.activeAbortByKey.has(`${room.roomId}:${m.memberId}`),
+          );
     for (const m of targets) {
-      deps.activeAbortByKey.get(`${room.roomId}:${m.memberId}`)?.abort();
+      deps.activeAbortByKey
+        .get(`${room.roomId}:${m.memberId}`)
+        ?.forEach((controller) => controller.abort());
       if (m.boundSessionId) {
         await deps.runner.stopMemberSession({ room, sessionId: m.boundSessionId });
       }

@@ -110,6 +110,7 @@ import {
   lcodeSessionWorktreeCleanupResultSchema,
   lcodeSessionWorkspaceCleanupParamsSchema,
   lcodeSessionTaskCleanupParamsSchema,
+  lcodeSessionTaskCleanupResultSchema,
   lcodeSessionWorktreeRebindParamsSchema,
   lcodeSessionWorktreeRebindResultSchema,
   lcodeSessionCompactResultSchema,
@@ -4889,7 +4890,7 @@ export function createLCodeAgentService(
         client.request(
           lcodeProtocolMethods.sessionTaskCleanup,
           cleanup,
-          lcodeSessionWorktreeCleanupResultSchema,
+          lcodeSessionTaskCleanupResultSchema,
         ),
       );
     },

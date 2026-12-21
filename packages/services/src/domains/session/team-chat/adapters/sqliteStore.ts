@@ -15,8 +15,9 @@ import type {
   TeamTask,
 } from "@lcode/shared";
 import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host/hiddenInternalSessions.js";
-import type { TeamChatStorePort } from "../app/ports.js";
-import { TEAM_CHAT_SCHEMA_SQL, type SqliteDatabase } from "./sqliteSchema.js";
+import type { TeamChatStorePort, TeamSessionRecord } from "../app/ports.js";
+import { TEAM_CHAT_SCHEMA_SQL, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
+import { TeamSessionHistory } from "./sqliteSessionHistory.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as {
@@ -29,7 +30,7 @@ function parseJson<T>(raw: unknown): T {
 
 export class TeamChatSqliteStore implements TeamChatStorePort {
   private readonly db: SqliteDatabase;
-  private readonly boundSessionIds = new Set<string>();
+  private readonly sessions: TeamSessionHistory;
   private closed = false;
 
   constructor(dbPath: string) {
@@ -42,18 +43,55 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       process.platform === "win32" ? "PRAGMA journal_mode = DELETE;" : "PRAGMA journal_mode = WAL;",
     );
     this.db.exec(TEAM_CHAT_SCHEMA_SQL);
-    const memberRows = this.db.prepare("SELECT data_json FROM team_members").all();
-    for (const row of memberRows) {
-      const parsed = parseJson<TeamMember>(row.data_json);
-      if (parsed.boundSessionId) {
-        this.boundSessionIds.add(parsed.boundSessionId);
-        registerHiddenInternalSessionId(parsed.boundSessionId);
-      }
-    }
+    this.sessions = new TeamSessionHistory(this.db);
   }
 
   hasBoundSessionId(sessionId: string): boolean {
-    return this.boundSessionIds.has(sessionId);
+    return this.sessions.has(sessionId);
+  }
+
+  listRoomSessions(roomId: string): TeamSessionRecord[] {
+    return this.sessions.list(roomId);
+  }
+
+  assertRoomSessionOwnership(roomId: string): void {
+    this.sessions.assertOwnership(roomId);
+  }
+
+  tryEnterRoomTurn(roomId: string, memberId: string): (() => void) | undefined {
+    if (this.closed) return undefined;
+    const leave = this.sessions.tryEnter(roomId, memberId);
+    if (!leave) return undefined;
+    return () => {
+      if (!this.closed) leave();
+    };
+  }
+
+  isRoomDeletionClaimed(roomId: string): boolean {
+    return this.sessions.isClaimed(roomId);
+  }
+
+  isRoomTurnActive(roomId: string, memberId?: string): boolean {
+    return this.sessions.isTurnActive(roomId, memberId);
+  }
+
+  claimRoomDeletion(roomId: string): void {
+    this.sessions.claim(roomId);
+  }
+
+  releaseRoomDeletion(roomId: string): void {
+    if (!this.closed) this.sessions.release(roomId);
+  }
+
+  beginRoomDeletion(
+    roomId: string,
+    validate: (room: TeamRoom, sessions: TeamSessionRecord[]) => void,
+  ): void {
+    this.sessions.begin(roomId, validate);
+  }
+
+  markRoomSessionDeleted(record: TeamSessionRecord): void {
+    this.sessions.markCompleted(record);
   }
 
   getRoom(roomId: string): TeamRoom | null {
@@ -110,8 +148,7 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   createRoom(room: TeamRoom, members: readonly TeamMember[]): TeamRoomSnapshot {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    teamWrite(this.db, () => {
       this.db
         .prepare(
           "INSERT INTO team_rooms (room_id, workspace_key, archived_at, revision, updated_at, data_json) VALUES (?, ?, ?, ?, ?, ?)",
@@ -129,20 +166,18 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       );
       members.forEach((member, idx) => {
         insertMember.run(room.roomId, member.memberId, idx, JSON.stringify(member));
+        this.sessions.bind(room, member);
       });
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
+    for (const member of members) registerHiddenInternalSessionId(member.boundSessionId);
     return this.getRoomSnapshot(room.roomId)!;
   }
 
   updateRoom(room: TeamRoom): TeamRoom {
     const next: TeamRoom = { ...room, revision: room.revision + 1 };
-    this.db
+    const changed = this.db
       .prepare(
-        "UPDATE team_rooms SET workspace_key = ?, archived_at = ?, revision = ?, updated_at = ?, data_json = ? WHERE room_id = ?",
+        "UPDATE team_rooms SET workspace_key = ?, archived_at = ?, revision = ?, updated_at = ?, data_json = ? WHERE room_id = ? AND COALESCE(json_extract(data_json, '$.deletionPending'), 0) = 0",
       )
       .run(
         next.project?.workspaceKey ?? null,
@@ -152,58 +187,34 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
         JSON.stringify(next),
         next.roomId,
       );
+    if (!changed.changes) throw new Error("Team room missing or deletion pending");
     return next;
   }
 
   deleteRoom(roomId: string): boolean {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const res = this.db.prepare("DELETE FROM team_rooms WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_members WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_messages WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_calls WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_goals WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_tasks WHERE room_id = ?").run(roomId);
-      this.db.prepare("DELETE FROM team_approvals WHERE room_id = ?").run(roomId);
-      this.db
-        .prepare("DELETE FROM team_memories WHERE scope = 'group' AND scope_key = ?")
-        .run(roomId);
-      this.db.exec("COMMIT");
-      return Number(res.changes) > 0;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    return this.sessions.finish(roomId);
   }
 
   upsertMember(roomId: string, member: TeamMember): TeamMember {
-    const existing = this.db
-      .prepare("SELECT sort_order FROM team_members WHERE room_id = ? AND member_id = ?")
-      .get(roomId, member.memberId);
-    const sortOrder = existing
-      ? Number(existing.sort_order)
-      : Number(
-          this.db
-            .prepare(
-              "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM team_members WHERE room_id = ?",
-            )
-            .get(roomId)?.next_order ?? 0,
-        );
-    this.db
-      .prepare(
-        "INSERT OR REPLACE INTO team_members (room_id, member_id, sort_order, data_json) VALUES (?, ?, ?, ?)",
-      )
-      .run(roomId, member.memberId, sortOrder, JSON.stringify(member));
-    if (member.boundSessionId) {
-      this.boundSessionIds.add(member.boundSessionId);
-      registerHiddenInternalSessionId(member.boundSessionId);
-    }
+    teamWrite(this.db, () => {
+      this.db
+        .prepare(`
+        INSERT INTO team_members (room_id, member_id, sort_order, data_json)
+        VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM team_members WHERE room_id = ?), ?)
+        ON CONFLICT(room_id,member_id) DO UPDATE SET data_json = excluded.data_json
+      `)
+        .run(roomId, member.memberId, roomId, JSON.stringify(member));
+      if (member.boundSessionId) this.sessions.bind(this.getRoom(roomId)!, member);
+    });
+    registerHiddenInternalSessionId(member.boundSessionId);
     return member;
   }
 
   deleteMember(roomId: string, memberId: string): void {
     this.db
-      .prepare("DELETE FROM team_members WHERE room_id = ? AND member_id = ?")
+      .prepare(`DELETE FROM team_members WHERE room_id = ? AND member_id = ?
+        AND EXISTS (SELECT 1 FROM team_rooms WHERE room_id = team_members.room_id
+          AND COALESCE(json_extract(data_json, '$.deletionPending'), 0) = 0)`)
       .run(roomId, memberId);
   }
 
@@ -215,8 +226,7 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   appendMessage(roomId: string, message: Omit<TeamMessage, "seq">): TeamMessage {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    return teamWrite(this.db, () => {
       const seqRow = this.db
         .prepare(
           "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM team_messages WHERE room_id = ?",
@@ -233,12 +243,8 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       if (room) {
         this.updateRoom({ ...room, updatedAt: Math.max(room.updatedAt, full.createdAt) });
       }
-      this.db.exec("COMMIT");
       return full;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   listMessages(roomId: string, afterSeq = 0): TeamMessage[] {
@@ -309,7 +315,11 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   deleteMemory(memoryId: string): boolean {
-    const res = this.db.prepare("DELETE FROM team_memories WHERE memory_id = ?").run(memoryId);
+    const res = this.db
+      .prepare(`DELETE FROM team_memories WHERE memory_id = ?
+      AND (scope <> 'group' OR EXISTS (SELECT 1 FROM team_rooms WHERE room_id = team_memories.scope_key
+        AND COALESCE(json_extract(data_json, '$.deletionPending'), 0) = 0))`)
+      .run(memoryId);
     return Number(res.changes) > 0;
   }
 
@@ -380,6 +390,10 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.db.close();
+    try {
+      this.sessions.releaseAll();
+    } finally {
+      this.db.close();
+    }
   }
 }

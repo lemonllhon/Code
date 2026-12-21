@@ -742,7 +742,7 @@ export interface ILCodeAgentService {
     params: LCodeAgentWorkspaceTarget & {
       cleanup: import("@lcode/shared").LCodeSessionTaskCleanupParams;
     },
-  ): Promise<{ sessionIds: string[] }>;
+  ): Promise<import("@lcode/shared").LCodeSessionTaskCleanupResult>;
   /** 受信 Host 的环境恢复维护；不启动模型或 hydrate session。 */
   rebindWorktreeSessions(
     params: LCodeAgentWorkspaceTarget & {

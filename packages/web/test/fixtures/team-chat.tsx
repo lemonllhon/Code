@@ -56,6 +56,16 @@ const SECRET_REGEX = /(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]
 
 function createInMemoryTeamChatFixtureService(): ITeamChatService {
   let rejectNextResume = false;
+  let rejectFirstWorktreePreview = true;
+  let rejectFirstBind = true;
+  let rejectFirstArchiveList = true;
+  let delayBeforeDelete = false;
+  async function returnAfterDelete() {
+    await new Promise<void>((resolve) =>
+      window.addEventListener("team-fixture:release-old-data", () => resolve(), { once: true }),
+    );
+  }
+  const deleteTokenByRoom = new Map<string, string>();
   const listeners = new Set<(event: TeamChatChangeEvent) => void>();
   const emitter = {
     event: (listener: (event: TeamChatChangeEvent) => void) => {
@@ -118,13 +128,47 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
   const service: ITeamChatService = {
     onDidChange: emitter.event,
 
-    async listRooms() {
-      return [...rooms.values()].map(toSummary);
+    async listRooms(filter) {
+      if (filter?.includeArchived && rejectFirstArchiveList) {
+        rejectFirstArchiveList = false;
+        throw new Error("fixture: archive list unavailable");
+      }
+      const summaries = [...rooms.values()]
+        .filter((snap) => filter?.includeArchived || !snap.room.archivedAt)
+        .map(toSummary);
+      if (delayBeforeDelete) await returnAfterDelete();
+      return summaries;
+    },
+
+    async previewRoomDeletion({ roomId }) {
+      const snap = rooms.get(roomId);
+      if (!snap) throw new Error("Room not found");
+      const hasWorktree = snap.room.project?.isolation === "worktree";
+      if (hasWorktree && rejectFirstWorktreePreview) {
+        rejectFirstWorktreePreview = false;
+        throw new Error("fixture: TEAM_DELETE_CONFLICT (ownership)");
+      }
+      const pending = Boolean(snap.room.deletionPending);
+      const confirmationToken = nextId("preview");
+      deleteTokenByRoom.set(roomId, confirmationToken);
+      return {
+        roomId,
+        roomName: snap.room.name,
+        memberCount: snap.members.length,
+        sessionCount: hasWorktree ? 3 : 0,
+        completedCount: pending && hasWorktree ? 1 : 0,
+        messageCount: pending ? null : hasWorktree ? 59 : 0,
+        hasActive: hasWorktree && !pending,
+        hasWorktree,
+        pending,
+        confirmationToken,
+      };
     },
 
     async getRoomSnapshot({ roomId, afterSeq }) {
       const snap = rooms.get(roomId);
       if (!snap) return null;
+      if (delayBeforeDelete) await returnAfterDelete();
       return {
         ...snap,
         messages: afterSeq ? snap.messages.filter((m) => m.seq > afterSeq) : [...snap.messages],
@@ -435,6 +479,29 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       const snap = rooms.get(mutation.roomId);
       if (!snap) return null;
       if (mutation.kind === "delete") {
+        if (
+          !mutation.confirmationToken ||
+          deleteTokenByRoom.get(mutation.roomId) !== mutation.confirmationToken
+        ) {
+          throw new Error("fixture: missing or stale confirmation");
+        }
+        deleteTokenByRoom.delete(mutation.roomId);
+        if (snap.room.archivedAt && !snap.room.deletionPending) {
+          snap.room = { ...snap.room, deletionPending: true };
+          notify(mutation.roomId, "updated");
+          throw new Error("fixture: TEAM_DELETE_FAILED");
+        }
+        if (snap.room.project?.isolation === "worktree" && !snap.room.deletionPending) {
+          snap.room = { ...snap.room, deletionPending: true };
+          notify(mutation.roomId, "updated");
+          throw new Error("fixture: TEAM_DELETE_UNAVAILABLE (disconnected)");
+        }
+        if (snap.room.deletionPending || snap.room.archivedAt) {
+          // 模拟删除前的更新触发查询，旧响应要等浏览器观察到删除结果后才返回。
+          delayBeforeDelete = true;
+          notify(mutation.roomId, "updated");
+          delayBeforeDelete = false;
+        }
         const existed = rooms.delete(mutation.roomId);
         if (existed) notify(mutation.roomId, "deleted");
         return null;
@@ -447,10 +514,20 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       } else if (mutation.kind === "archive") {
         snap.room = {
           ...snap.room,
+          status:
+            snap.room.status === "idle" || snap.room.status === "archived"
+              ? mutation.archived
+                ? "archived"
+                : "idle"
+              : snap.room.status,
           archivedAt: mutation.archived ? Date.now() : undefined,
           updatedAt: Date.now(),
         };
       } else if (mutation.kind === "bindProject") {
+        if (rejectFirstBind) {
+          rejectFirstBind = false;
+          throw new Error("fixture: TEAM_DELETE_BUSY");
+        }
         snap.room = {
           ...snap.room,
           project: mutation.project,
