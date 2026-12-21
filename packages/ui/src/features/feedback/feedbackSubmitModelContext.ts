@@ -60,13 +60,15 @@ export function isTextInputFocused(ownerDocument: Document): boolean {
   );
 }
 
-export function useActiveFeedbackModelContext(): FeedbackAgentModelContext {
+export function useActiveFeedbackModelContext(
+  includeActiveModel = true,
+): FeedbackAgentModelContext {
   const activeWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
   const activeWorkspaceIdentity = useTabStore(
     (state) => state.activeWorkspaceIdentity ?? undefined,
   );
   const workspaceLCodeState = useLCodeSessionStore((state) =>
-    activeWorkspacePath
+    includeActiveModel && activeWorkspacePath
       ? selectWorkspaceLCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
       : null,
   );

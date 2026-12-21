@@ -88,7 +88,6 @@ export function FeedbackSubmitForm({
   const appliedDraftRef = useRef<FeedbackSubmitDraft | null>(null);
   const mountedRef = useRef(true);
   const activeSubmissionJobRef = useRef<FeedbackSubmissionJob | null>(null);
-  const modelContext = useActiveFeedbackModelContext();
   const [description, setDescription] = useState("");
   const [contact, setContact] = useState(() => readFeedbackContactPreference());
   const [screenshots, setScreenshots] = useState<ScreenshotAttachmentDraft[]>([]);
@@ -102,6 +101,9 @@ export function FeedbackSubmitForm({
     null,
   );
   const [submissionJob, setSubmissionJob] = useState<FeedbackSubmissionJob | null>(null);
+  // 群菜单可从任意标签页打开，提交和跳至 GitHub 必须使用同一个草稿的模型范围。
+  const includeActiveModel = (submissionJob?.formDraft ?? initialDraft)?.includeActiveModel;
+  const modelContext = useActiveFeedbackModelContext(includeActiveModel);
   const [error, setError] = useState<string | null>(null);
   const submissionCopy = useFeedbackSubmissionCopy(formatMessage);
 
@@ -257,6 +259,7 @@ export function FeedbackSubmitForm({
         ticketType,
         ticketSeverity,
         ticketModule,
+        includeActiveModel,
         modelContext,
         locale,
         copy: submissionCopy,
@@ -305,6 +308,7 @@ export function FeedbackSubmitForm({
     description,
     feedbackService,
     formatMessage,
+    includeActiveModel,
     includeLogs,
     locale,
     modelContext,

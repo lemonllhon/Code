@@ -2,6 +2,9 @@ import { createContext, useContext, useMemo, type MouseEvent, type ReactNode } f
 import { Users } from "lucide-react";
 import type { TeamRoomSummary } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
+import { buildTeamChatFeedbackDraft } from "@/features/feedback/model/teamChatFeedbackDraft.js";
+import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useTeamChatUiIntentStore } from "./teamChatUiIntentStore.js";
@@ -37,6 +40,9 @@ export function TeamChatSidebarProvider({
   children: ReactNode;
 }) {
   const service = useOptionalTeamChatService();
+  const { intl } = useLCodeIntl();
+  const feedbackAvailable = Boolean(useBaseWorkspaceServices().feedbackService);
+  const openSubmit = useFeedbackStore((state) => state.openSubmit);
   const commitBindingChange = useTeamBindingChange();
   const setArchived = useTeamRoomArchive(service);
   const { rooms, attentionCount, refresh } = useTeamChatSummaryList();
@@ -79,11 +85,21 @@ export function TeamChatSidebarProvider({
         await refresh();
       },
       deleteRoom: requestDelete,
+      // 右键目标不一定是正在查看的群，不切换会话，也不读取群消息。
+      feedbackRoom: feedbackAvailable
+        ? (item) =>
+            openSubmit(
+              buildTeamChatFeedbackDraft(item, (id, values) => intl.formatMessage({ id }, values)),
+            )
+        : undefined,
     }),
     [
       activeRoomId,
       attentionCount,
       commitBindingChange,
+      feedbackAvailable,
+      intl,
+      openSubmit,
       onOpenTeamChat,
       refresh,
       requestBuilderForProject,

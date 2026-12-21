@@ -203,5 +203,9 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.sidebar.ctxUnbindProject": "解绑为自由群",
   "teamChat.sidebar.ctxArchive": "归档群聊",
   "teamChat.sidebar.ctxDelete": "删除群聊",
+  "teamChat.feedback.heading": "群聊问题",
+  "teamChat.feedback.room": "群 ID {id} · 第 {part} 段 · 消息序号 {seq}",
+  "teamChat.feedback.worktree": "独立工作树（Worktree）",
+  "teamChat.feedback.members": "成员 {count} · 待审批 {pending} · 限流 {limited}",
   "teamChat.sidebar.renamePlaceholder": "输入新群名，回车保存",
 };

@@ -32,6 +32,7 @@ export async function startSimplifiedFeedbackSubmission({
   ticketType,
   ticketSeverity,
   ticketModule,
+  includeActiveModel,
   modelContext,
   locale,
   copy,
@@ -49,6 +50,7 @@ export async function startSimplifiedFeedbackSubmission({
   ticketType: FeedbackTicketType;
   ticketSeverity: FeedbackTicketSeverity;
   ticketModule: FeedbackTicketModule;
+  includeActiveModel?: boolean;
   modelContext: FeedbackAgentModelContext;
   locale: "zh-CN" | "en-US";
   copy: FeedbackSubmissionCopy;
@@ -69,6 +71,7 @@ export async function startSimplifiedFeedbackSubmission({
     contact,
     screenshots: attachmentDrafts,
     includeLogs,
+    includeActiveModel,
     type: ticketType,
     severity: ticketSeverity,
     module: ticketModule,

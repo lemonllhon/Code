@@ -23,6 +23,8 @@ export interface FeedbackSubmitDraft {
   readonly severity?: FeedbackTicketSeverity;
   readonly screenshots?: readonly FeedbackAttachmentDraft[];
   readonly includeLogs?: boolean;
+  /** 群聊等跨会话反馈不应关联当前工作区打开的普通会话模型。 */
+  readonly includeActiveModel?: boolean;
 }
 
 interface FeedbackUiState {

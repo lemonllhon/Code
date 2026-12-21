@@ -15,6 +15,8 @@ import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TeamChatWorkspace } from "@/features/team-chat/TeamChatWorkspace.js";
+import { TeamChatSidebarRoomsStrip } from "@/features/team-chat/TeamChatSidebarSection.js";
+import { TeamFeedbackFixture, teamFeedbackService } from "./team-chat-feedback.js";
 import {
   ProjectTeamGroupQuickButton,
   ProjectTeamRoomsList,
@@ -173,6 +175,8 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       if (delayBeforeDelete) await returnAfterDelete();
       return {
         ...snap,
+        fromSeq: afterSeq ?? 0,
+        isIncremental: Boolean(afterSeq),
         messages: afterSeq ? snap.messages.filter((m) => m.seq > afterSeq) : [...snap.messages],
       };
     },
@@ -277,6 +281,8 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         approvals: [],
         memories: [],
         latestSeq: 0,
+        fromSeq: 0,
+        isIncremental: false,
         revision: 1,
       };
       rooms.set(roomId, snap);
@@ -375,7 +381,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       } else if (input.text.startsWith("模拟断点")) {
         const chief = snap.members.find((m) => m.isAdmin)!;
         const frontend = snap.members.find((m) => m.roleName === "frontend")!;
-        const kind = input.text.split(" ")[1];
+        const kind = input.text.split(" ")[1] ?? "";
         rejectNextResume = kind === "session_not_found" || kind === "member_turn_unconfirmed";
         observeOriginal = [
           "member_turn_timeout",
@@ -787,6 +793,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
 const teamChatService = createInMemoryTeamChatFixtureService();
 const services = {
   teamChatService,
+  feedbackService: teamFeedbackService,
   modelSelectionService: {
     getView: async () => modelView,
     onDidChange: () => ({ dispose() {} }),
@@ -875,12 +882,14 @@ createRoot(document.getElementById("root")!).render(
                     <ProjectTeamGroupQuickButton workspaceKey="local:E:/ProtoScope" />
                   </div>
                   <ProjectTeamRoomsList workspaceKey="local:E:/ProtoScope" />
+                  {teamFeedbackService && <TeamChatSidebarRoomsStrip />}
                 </div>
                 <div style={{ minWidth: 0, flex: 1, height: "100%", overflow: "hidden" }}>
                   <TeamChatWorkspace projects={fixtureProjects} />
                 </div>
               </div>
             </TeamChatSidebarProvider>
+            {teamFeedbackService && <TeamFeedbackFixture />}
           </TooltipProvider>
         </TabStoreProvider>
       </ServiceProvider>

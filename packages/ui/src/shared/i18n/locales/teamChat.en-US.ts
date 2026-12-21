@@ -224,5 +224,10 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.sidebar.ctxUnbindProject": "Unbind to Free Group",
   "teamChat.sidebar.ctxArchive": "Archive Group",
   "teamChat.sidebar.ctxDelete": "Delete Group",
+  "teamChat.feedback.heading": "Team chat issue",
+  "teamChat.feedback.room": "Room ID {id} · Part {part} · Message sequence {seq}",
+  "teamChat.feedback.worktree": "Isolated worktree",
+  "teamChat.feedback.members":
+    "Members {count} · Pending approvals {pending} · Rate limited {limited}",
   "teamChat.sidebar.renamePlaceholder": "Enter new group name, press Enter",
 };

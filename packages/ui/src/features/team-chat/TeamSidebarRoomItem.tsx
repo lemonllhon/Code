@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, FolderMinus, MessageSquare, Pencil, Square, Trash2 } from "lucide-react";
+import {
+  Archive,
+  FolderMinus,
+  MessageSquare,
+  MessageSquareWarning,
+  Pencil,
+  Square,
+  Trash2,
+} from "lucide-react";
 import type { TeamRoomSummary } from "@lcode/shared";
 import {
   ContextMenu,
@@ -20,6 +28,7 @@ export interface TeamSidebarRoomActions {
   readonly unbindProject: (roomId: string) => Promise<void>;
   readonly archiveRoom: (roomId: string) => Promise<void>;
   readonly deleteRoom: (roomId: string) => void;
+  readonly feedbackRoom?: (item: TeamRoomSummary) => void;
 }
 
 export function TeamSidebarRoomItem({
@@ -55,7 +64,7 @@ export function TeamSidebarRoomItem({
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(room.name);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const pendingRenameFocusRef = useRef(false);
+  const afterMenuClose = useRef<"rename" | "feedback" | null>(null);
 
   useEffect(() => {
     if (!renaming) return;
@@ -141,12 +150,13 @@ export function TeamSidebarRoomItem({
       <ContextMenuContent
         className="w-48"
         onCloseAutoFocus={(event) => {
-          // 遵循 Radix 关闭焦距时序：菜单完全关闭后再切换为内联重命名输入框，避免焦点被抢回触发按钮。
-          if (pendingRenameFocusRef.current) {
-            event.preventDefault();
-            pendingRenameFocusRef.current = false;
-            setRenaming(true);
-          }
+          // 等菜单释放焦点再打开反馈表单或重命名，避免焦点被抢回群聊行。
+          const action = afterMenuClose.current;
+          afterMenuClose.current = null;
+          if (!action) return;
+          event.preventDefault();
+          if (action === "feedback") actions.feedbackRoom?.(item);
+          else setRenaming(true);
         }}
       >
         <ContextMenuItem onSelect={() => actions.openRoom(room.roomId)}>
@@ -158,7 +168,7 @@ export function TeamSidebarRoomItem({
             <ContextMenuItem
               data-testid={`sidebar-team-room-ctx-rename-${room.roomId}`}
               onSelect={() => {
-                pendingRenameFocusRef.current = true;
+                afterMenuClose.current = "rename";
               }}
             >
               <Pencil className="mr-2 size-3.5" />
@@ -194,6 +204,20 @@ export function TeamSidebarRoomItem({
           <Trash2 className="mr-2 size-3.5" />
           {t(room.deletionPending ? "teamChat.delete.resume" : "teamChat.sidebar.ctxDelete")}
         </ContextMenuItem>
+        {actions.feedbackRoom ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              data-testid={`sidebar-team-room-ctx-feedback-${room.roomId}`}
+              onSelect={() => {
+                afterMenuClose.current = "feedback";
+              }}
+            >
+              <MessageSquareWarning className="mr-2 size-3.5" />
+              {t("taskList.feedback")}
+            </ContextMenuItem>
+          </>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );
