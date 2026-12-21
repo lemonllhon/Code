@@ -230,7 +230,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
     // model factory 提前构造，供三条 workflow child 装配线共享父会话同一份 Registry 视图。
     const modelFactory = providerModelRuntime.modelFactory;
     // 子运行时必须复用完整的有效端口；重新扫描 config roots 会遗漏插件技能和灰度禁用项。
-    const skillPort = createAppSkillPort({ options, configResult, pluginOutcome, runtimeConfig });
+    const skillPort = createAppSkillPort({ options, configResult, pluginOutcome, runtimeConfig, logger });
     const workflowDeps = {
       skillPort,
       agentTelemetry: modelTelemetry.agentExecution,

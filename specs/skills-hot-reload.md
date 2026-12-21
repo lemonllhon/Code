@@ -10,6 +10,7 @@
 2. **会话端口配置冻结**：`createAppSkillPort` 在创建 `LCodeApp` 时一次性固化 `config.json` 中的 `skills.roots`、`manualPaths` 与 `disabledPaths`，运行期新增路径或切换技能使用模式无法作用于驻留会话与子智能体。
 3. **设置页缺少目录监听与跨窗口同步**：`SkillsSection`（含 `PluginsSection` 内 `forceMount` 页签）仅在挂载或切换工作区时拉取一次，无文件系统监听（含首次创建前 `.lcode/skills` 尚不存在的父目录监听）、窗口聚焦重验与跨窗口广播。
 4. **对话引用面板缺少变更失效订阅**：`useSkills` 在面板打开驻留期间或跨窗格变更技能后不会接收技能变更通知。
+5. **插件技能根快照冻结**：`createAppSkillPort` 的 `pluginOutcome.skillRoots` 来自应用启动时一次 `discoverNodePluginsSync`；而自定义命令（`custom-commands.ts`）与 CLI 技能列表（`skills.ts`）每次调用都重跑 `resolveLCodePlugins`。驻留 agent 进程存活期间安装或升级插件后，启动快照里的版本化缓存路径可能已失效或被新版本替换，出现「命令可见、技能缺失」的不对称：`/命令` 的 required-skill 解析报 `Skill not found`，而 `plugins list` 显示插件已安装且启用。
 
 ## 产品规则与边界
 
@@ -21,12 +22,14 @@
   - 已注入到历史消息中的既往 `<skill_content>` 工具结果属于历史事实，不回溯撤回。
 - **首次创建零目录监听**：当 `.lcode/skills` 或 `.agents/skills` 尚未创建时，Host `SkillsService.list()` 返回最近已存在父目录的非递归监听目标（`recursive: false`）；目录创建并落盘首个技能后，自动切换为技能根目录监听（Windows / macOS 使用 `recursive: true`，Linux 使用根目录 + 技能子目录有界非递归监听），所有句柄统一经 `IFileWatcherService` 与 attachment 资源作用域托管回收。
 - **Desktop 与手机 Web 一致性**：不新增流、snapshot 或 queue 协议；`desktop-continuous` 与 `web-remote-replayable` 共用目标 Host 的 `SkillsService`、`IFileWatcherService` 与 CLI `skills/referenceCatalog`，Main 与 relay 不缓存技能业务状态。
+- **插件技能根未命中重解析**：`SkillPort.loadSkill` 未命中时，用与 CLI 实时解析同一入口（`resolveLCodePlugins`，含 official 插件默认启用名单）重解析插件一次；根集合变化时经适配器缓存签名作废旧实例并重试一次，随后 `discoverSkills` 目录随之自愈。重解析失败或重试仍未命中时抛出原始错误。每次未命中至多重解析一次，不循环；端口只持有可替换的内存副本，不落盘、不新增第二事实源。hooks、MCP 与命令根的事件驱动全量刷新不在本条范围。
 
 ## 状态所有者与事件顺序
 
 - **磁盘与配置事实所有者**：文件系统中的 `SKILL.md` 与目标 Host CLI `config.json`（由 `SkillsService` 串行写队列独占设置写入）。
 - **会话目录与提示词投影所有者**：目标工作区 CLI 进程内的 `AgentRuntime`（按需在 `getSkillCatalog` 与每轮 `prepareTurnExecutionModel` 从 `SkillPort` 热读，不维护第二份持久化缓存）。
 - **UI 投影与跨窗口协调**：`SkillsSection` 与 `useSkills` 只持有服务端返回投影；同窗口与跨窗口通过 `BroadcastService`（`state:skills`，按 `hostAuthority` 隔离本机与不同远端主机）和 `IFileWatcherService` 事件驱动静默重拉。
+- **插件技能根刷新所有者**：插件发现仍由启动路径 `resolveStartupPlugins` 与 CLI 实时解析入口 `resolveLCodePlugins` 所有（两者传同一份 `DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS`）；技能端口只在 load 未命中时重调用后者刷新自己的内存副本，不落盘、不提供第二个写入口。
 
 ```mermaid
 sequenceDiagram
@@ -62,3 +65,4 @@ sequenceDiagram
 2. **运行期模式热切换**：会话运行期间修改 `config.json` 技能模式（`auto` ↔ `manual` ↔ `disabled`）：`getSkillCatalog()`、下一轮默认提示词 `Skills` 段与 `Skill` 工具加载权限同步生效；无变更轮次的前缀消息保持完全一致。
 3. **首次建目录与外部文件变更自动刷新**：工作区初始不存在 `.lcode/skills` 目录时打开设置「技能」页，随后在磁盘创建 `.lcode/skills/<name>/SKILL.md`、修改描述或删除目录，设置页自动无闪烁更新列表，无需手动点击刷新或重启客户端。
 4. **跨窗口与面板同步**：技能模式变更、导入、删除或广播通知到达时，设置页与已打开的 Composer `/`、`$` 引用目录同步刷新且按 `hostAuthority` 隔离。
+5. **驻留期安装插件即用**：agent 进程启动后安装或升级含技能的插件（不重启客户端）：首次 `SkillPort.loadSkill` 该插件技能触发一次重解析并成功加载（裸名与 `plugin:skill` 限定名均可）；随后 `discoverSkills` 目录包含该技能；加载不存在的技能仍抛 `Skill not found`，且不产生额外重解析循环。
