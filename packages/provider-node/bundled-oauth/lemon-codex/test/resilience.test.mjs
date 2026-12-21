@@ -227,7 +227,7 @@ test("write RPC AddUserMessage never retries on transient transport EOF", async 
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 });
 
-test("unconfirmed tool turn blocks immediate retry with error.code=continuation_conflict then releases after guard window", async (t) => {
+test("unconfirmed tool turn reports the first transport failure and releases after guard window", async (t) => {
   let attach = 0;
   let idleFired = 0;
   const { driver, send, requests } = fixture(
@@ -242,7 +242,12 @@ test("unconfirmed tool turn blocks immediate retry with error.code=continuation_
     idleFired += 1;
   });
   await send("first");
-  assert.equal((await send(outputs)).status, 502);
+  const first = await send(outputs, { stream: true });
+  assert.equal(first.status, 409);
+  const firstBody = await first.json();
+  assert.equal(firstBody.error.code, "tool_ack_unconfirmed_transport");
+  assert.match(firstBody.error.message, /30 秒/);
+  assert.doesNotMatch(firstBody.error.message, /unexpected end/);
   assert.equal(driver.hasActiveToolContinuation(), true);
 
   const fullHistory = [
@@ -257,7 +262,7 @@ test("unconfirmed tool turn blocks immediate retry with error.code=continuation_
   ];
   const conflict = await send(fullHistory, {}, { allowDetachedToolContinuation: true });
   assert.equal(conflict.status, 409);
-  assert.equal((await conflict.json()).error?.code, "continuation_conflict");
+  assert.deepEqual(await conflict.json(), firstBody);
   assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 
@@ -311,10 +316,12 @@ test("response body errors with connection codes never allow a second tool ackno
     }
   });
   await send("first");
-  assert.equal((await send(outputs)).status, 502);
+  const first = await send(outputs);
+  assert.equal(first.status, 409);
+  assert.equal((await first.json()).error.code, "tool_ack_unconfirmed_read");
   const conflict = await send(outputs);
   assert.equal(conflict.status, 409);
-  assert.equal((await conflict.json()).error.code, "continuation_conflict");
+  assert.equal((await conflict.json()).error.code, "tool_ack_unconfirmed_read");
   assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
 });
 

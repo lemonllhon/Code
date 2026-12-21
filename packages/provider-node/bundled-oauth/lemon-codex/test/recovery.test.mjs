@@ -206,7 +206,7 @@ test("a lost tool acknowledgement never triggers a duplicate dispatch", async (t
     if (op === "RespondServerRequest") throw new Error("connection lost");
   });
   await send("first");
-  assert.equal((await send(outputs)).status, 502);
+  assert.equal((await send(outputs)).status, 409);
   assert.equal((await send(outputs)).status, 409);
   assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
@@ -319,20 +319,37 @@ test("detached tools cannot attach to a response with no pending tool turn", asy
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 });
 
-for (const invalid of ["<html>offline</html>", "null", "[]"]) {
-  test(`malformed tool acknowledgement is uncertain and cannot be resent: ${invalid}`, async (t) => {
+for (const [status, invalid] of [
+  [200, "<html>offline</html>"],
+  [200, "null"],
+  [200, "[]"],
+  [200, JSON.stringify({ error: { message: "bad gateway" } })],
+  [200, JSON.stringify({ success: false })],
+  [502, "<html>bad gateway</html>"],
+  [503, ""],
+  [504, "gateway timeout"],
+  [500, "{}"],
+  [502, JSON.stringify({ message: " " })],
+]) {
+  test(`malformed tool acknowledgement is uncertain and cannot be resent: ${status} ${invalid}`, async (t) => {
     let attach = 0;
     const { send, requests } = fixture(t, (op) => {
       if (op === "Attach" && !attach++) return calls;
-      if (op === "RespondServerRequest") return new Response(invalid);
+      if (op === "RespondServerRequest") return new Response(invalid, { status });
     });
     await send("first");
-    assert.equal((await send(outputs)).status, 502);
+    const first = await send(outputs);
+    assert.equal(first.status, 409);
+    assert.equal((await first.json()).error.code, "tool_ack_unconfirmed_invalid");
     const conflict = await send(outputs);
     assert.equal(conflict.status, 409);
-    assert.equal(conflict.headers.get("x-lcode-driver-error-code"), "continuation_conflict");
-    assert.equal((await conflict.json()).error?.code, "continuation_conflict");
-    assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
+    assert.equal(conflict.headers.get("x-lcode-driver-error-code"), "tool_ack_unconfirmed_invalid");
+    assert.equal((await conflict.json()).error?.code, "tool_ack_unconfirmed_invalid");
+    assert.deepEqual(
+      requests.filter((c) => c.op === "RespondServerRequest").map((c) => c.request.requestId),
+      ["req-a"],
+    );
+    assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
   });
 }
 

@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { gunzipSync } from "node:zlib";
+import { account, fixture } from "./backport-test-support.js";
+
+test("WorkBuddy restores only this Chat request's verified budget alias in 11133 limits", async (t) => {
+  const rejected = {
+    code: 11133,
+    msg: "Invalid request parameters",
+    extError: { param: "max_tokens", message: "max_tokens: maximum is 512" },
+  };
+  let rejection = rejected;
+  const chat = "/v2/chat/completions";
+  const native = "/v1/messages";
+  const f = await fixture(t, "workbuddy", ({ path }) =>
+    path === chat || path === native ? { status: 400, json: rejection } : { json: {} },
+  );
+  const a = account({
+    type: "oauth",
+    uid: "fixture",
+    access: "fixture",
+    refresh: "fixture",
+    expires: Date.now() + 3600_000,
+  });
+  const alias = { max_completion_tokens: 1024 };
+  const original = { max_tokens: 1024 };
+  const renamed = /max_completion_tokens: maximum is 512/;
+  const unchanged = /max_tokens: maximum is 512/;
+  const cases = [
+    [chat, alias, renamed],
+    [chat, original, unchanged],
+    [chat, { ...alias, max_tokens: 2048 }],
+    [chat, { ...alias, max_output_tokens: 1024 }],
+    [chat, { max_completion_tokens: "1024" }],
+    [chat, { max_completion_tokens: -1 }],
+    [chat, { max_completion_tokens: 1024.5 }],
+    [chat, { max_completion_tokens: 512 }],
+    [native, alias],
+    [native, original, unchanged],
+    [chat, alias, null, { ...rejected, param: "tools" }],
+    [chat, alias, null, { ...rejected, msg: "max_tokens: maximum is 256" }],
+    [
+      chat,
+      alias,
+      null,
+      { ...rejected, extError: { message: "max_completion_tokens: maximum is 512" } },
+    ],
+    [chat, alias, renamed],
+  ];
+  for (const [index, [path, budget, expected, refusal]] of cases.entries()) {
+    rejection = refusal ?? rejected;
+    const response = await f.driver.fetch(
+      new Request("https://copilot.tencent.com" + path, {
+        method: "POST",
+        body: JSON.stringify({
+          model: path === chat ? "deepseek-v4.1-flash" : "claude-fixture",
+          messages: [{ role: "user", content: "fixture" }],
+          reasoning_effort: "high",
+          ...budget,
+        }),
+      }),
+      a.context,
+    );
+    const posts = f.calls.filter((call) => call.path === chat || call.path === native);
+    assert.equal(posts.length, index + 1);
+    const post = posts.at(-1);
+    const bytes = post.headers["content-encoding"] === "gzip" ? gunzipSync(post.bytes) : post.bytes;
+    const sent = JSON.parse(bytes.toString());
+    assert.equal(
+      sent.max_tokens,
+      path === chat ? (budget.max_tokens ?? budget.max_completion_tokens) : budget.max_tokens,
+    );
+    assert.equal(
+      sent.max_completion_tokens,
+      path === native ? budget.max_completion_tokens : undefined,
+    );
+    assert.equal(response.status, 400);
+    const { error } = await response.json();
+    assert.equal(error.code, 11133);
+    if (expected) assert.match(error.message, expected);
+    else assert.doesNotMatch(error.message, /max_completion_tokens: maximum is/);
+  }
+  assert.deepEqual(a.writes, []);
+});
+
+for (const [channel, origin] of [
+  ["workbuddy", "https://copilot.tencent.com"],
+  ["workbuddy-ai", "https://www.workbuddy.ai"],
+]) {
+  test(`${channel} projects only safe parameter evidence from 11133 and sends once`, async (t) => {
+    let rejection;
+    const f = await fixture(t, channel, ({ path }) =>
+      path.endsWith("/chat/completions") ? { status: 400, json: rejection } : { json: {} },
+    );
+    const a = account({
+      type: "oauth",
+      uid: "fixture",
+      access: "fixture",
+      refresh: "fixture",
+      expires: Date.now() + 3600_000,
+    });
+    const rejected = { code: 11133, msg: "Invalid request parameters", requestId: "req-1" };
+    const cases = [
+      [
+        { ...rejected, extError: { message: "tools[0].function.parameters: invalid secret-data" } },
+        /工具定义/,
+      ],
+      [
+        {
+          error: {
+            ...rejected,
+            extError: { message: "max_tokens: Input should be less than or equal to 8192" },
+          },
+        },
+        /max_tokens: maximum is 8192/,
+      ],
+      [{ ...rejected, extError: { message: "messages[2].content: invalid secret-data" } }, /消息/],
+      [{ ...rejected, extError: { param: "reasoning_effort", message: "secret-data" } }, /推理/],
+      [{ ...rejected, debug: "tools[0]", data: { text: "secret-data" } }, /未指明/],
+      [{ ...rejected, msg: "Invalid request parameters: secret-data" }, /未指明/],
+      [{ ...rejected, msg: "prompt is too long: secret-data" }, /prompt is too long/],
+      [
+        {
+          ...rejected,
+          param: "tools",
+          extError: { param: "max_tokens", message: "max_tokens: maximum is 512" },
+        },
+        /未指明/,
+      ],
+      [
+        { ...rejected, extError: { message: "tools[0].description: max_tokens: maximum is 512" } },
+        /工具定义/,
+      ],
+      [{ ...rejected, extError: { message: "max_tokens: maximum is 1024.50" } }, /输出/],
+    ];
+    for (const [index, [body, expected]] of cases.entries()) {
+      rejection = body;
+      const response = await f.driver.fetch(
+        new Request(origin + "/v2/chat/completions", {
+          method: "POST",
+          body: JSON.stringify({
+            model: "deepseek-v4.1-flash",
+            messages: [{ role: "user", content: "fixture" }],
+            reasoning_effort: "high",
+            max_tokens: 128000,
+            tools: [
+              { type: "function", function: { name: "read", parameters: { type: "object" } } },
+            ],
+          }),
+        }),
+        a.context,
+      );
+      const posts = f.calls.filter((call) => call.path.endsWith("/chat/completions"));
+      assert.equal(posts.length, index + 1);
+      const sent = JSON.parse(gunzipSync(posts.at(-1).bytes).toString());
+      assert.equal(sent.tools[0].function.name, "read");
+      assert.equal(sent.max_tokens, 128000);
+      assert.equal(response.status, 400);
+      const projected = await response.json();
+      assert.equal(projected.error?.code, 11133);
+      assert.equal(projected.error.request_id, "req-1");
+      assert.match(projected.error.message, expected);
+      assert.doesNotMatch(JSON.stringify(projected), /secret-data|512|1024/);
+      assert.deepEqual(a.writes, []);
+    }
+  });
+}

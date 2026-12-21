@@ -34,6 +34,7 @@ import {
 } from "./lib/constants.mjs";
 import {
   AeonChildSessionManager,
+  UnconfirmedToolAcknowledgementError,
   listLiveModels,
   readAccountRateLimits,
 } from "./lib/aeon-client.mjs";
@@ -388,12 +389,9 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
               if (canRetireStalePending) {
                 sessions.clearPendingTurn(pending.threadId);
               } else {
-                return failure(
-                  409,
-                  pending.unconfirmed
-                    ? "Previous tool acknowledgement outcome is uncertain; wait briefly and retry"
-                    : "Tool results do not match the active turn",
-                );
+                // 保护期内的重复请求与首次失败共用同一类别，不能退化为允许后台重试的普通续接冲突。
+                if (pending.unconfirmed) throw pending.unconfirmed;
+                return failure(409, "Tool results do not match the active turn");
               }
             } else {
               const toolsExplicitlyCleared =
@@ -434,6 +432,8 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
         });
       } catch (error) {
         signal.throwIfAborted();
+        if (error instanceof UnconfirmedToolAcknowledgementError)
+          return failure(409, error.message, error.errorCode);
         return buildProtocolErrorResponse(protocol, error);
       }
     },

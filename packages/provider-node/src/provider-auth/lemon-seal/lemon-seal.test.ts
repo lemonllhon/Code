@@ -487,7 +487,12 @@ test("sealed driver recovers HTTP 400 thread-not-found on Resume and emits error
   }
 });
 
-test("sealed driver preserves active tool turn on PRE_SEND connect timeout and resumes cleanly on retry", async () => {
+test("sealed driver preserves active tool turn on PRE_SEND connect timeout and resumes cleanly on retry", () =>
+  verifySealedToolAck("pre-send"));
+test("sealed driver rejects an uncertain tool acknowledgement without a second write", () =>
+  verifySealedToolAck("unconfirmed"));
+
+async function verifySealedToolAck(stage: "pre-send" | "unconfirmed") {
   let attachCount = 0;
   let respondCount = 0;
   const { oauth, mockFetch, rpcCalls } = createSealedFixture((op) => {
@@ -536,7 +541,9 @@ test("sealed driver preserves active tool turn on PRE_SEND connect timeout and r
     if (op === "RespondServerRequest") {
       respondCount += 1;
       if (respondCount === 1) {
-        throw new Error("PRE_SEND: timeout: connect");
+        throw new Error(
+          stage === "pre-send" ? "PRE_SEND: timeout: connect" : "io: unexpected end of file",
+        );
       }
     }
     return undefined;
@@ -577,7 +584,7 @@ test("sealed driver preserves active tool turn on PRE_SEND connect timeout and r
       }),
       ctx,
     );
-    assert.equal(failed.status, 502);
+    assert.equal(failed.status, stage === "pre-send" ? 502 : 409);
     assert.equal(driver.hasActiveToolContinuation?.(), true);
 
     const resumed = await driver.fetch(
@@ -588,6 +595,16 @@ test("sealed driver preserves active tool turn on PRE_SEND connect timeout and r
       }),
       ctx,
     );
+    if (stage === "unconfirmed") {
+      assert.equal(resumed.status, 409);
+      for (const response of [failed, resumed]) {
+        const body = (await response.json()) as { error: { code: string } };
+        assert.equal(body.error.code, "tool_ack_unconfirmed_transport");
+      }
+      assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 1);
+      assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
+      return;
+    }
     assert.equal(resumed.status, 200);
     assert.match(await resumed.text(), /resumed-after-presend/u);
     assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
@@ -596,4 +613,4 @@ test("sealed driver preserves active tool turn on PRE_SEND connect timeout and r
   } finally {
     await driver.dispose?.();
   }
-});
+}

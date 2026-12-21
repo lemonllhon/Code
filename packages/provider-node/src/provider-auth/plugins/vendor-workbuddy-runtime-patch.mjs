@@ -2,7 +2,76 @@ import { patchWorkBuddyCarryover } from "./vendor-workbuddy-carryover-patch.mjs"
 import { patchWorkBuddyDecember18 } from "./vendor-workbuddy-1218-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 
+// 11133 的 msg 通常只有通用标题。只从正式错误字段提取类别，避免把厂商回显的工具参数和提示词转发给 CLI。
+const PARAMETER_REJECTION = String.raw`
+  if (isRequestRejection && res.status === 400 && codes.includes(11133) && !channelDenied && !systemRequired) {
+    const ext = at?.extError ?? v?.extError
+    const fields = [ext?.param, v?.extError?.param, at?.param, v?.param].filter(value => typeof value === "string" && value.trim()).map(value => value.trim())
+    const field = fields[0]
+    const reason = typeof ext?.message === "string" && ext.message.trim() ? ext.message.trim() : message?.trim() ?? ""
+    const param = field ?? reason
+    // 仅严格的上限句式可以交回 Runner 现有的单次输出预算收敛逻辑。字段冲突、嵌套参数和非整数都不能触发。
+    const limit = /^(max_tokens|max_completion_tokens):\s*(?:(?:input |value )?(?:must|should) be (?:at most|less than or equal to)|maximum is)\s+([1-9]\d{0,8})\.?$/i.exec(reason)
+    let detail = "服务端未指明不兼容的字段。"
+    const conflictingLimit = limit && [message, at?.msg, at?.message, v?.msg, v?.message, v?.extError?.message]
+      .some(value => typeof value === "string" && value.trim() && value.trim() !== reason && !/^invalid request parameters\.?$/i.test(value.trim()))
+    if (conflictingLimit || fields.some(value => value !== field)) detail = "服务端未指明唯一的出错字段。"
+    else if (limit && (!field || field === limit[1]) && (renamedBudget === undefined ||
+      (limit[1] === "max_tokens" && Number(limit[2]) < renamedBudget))) {
+      detail = (renamedBudget === undefined ? limit[1].toLowerCase() : "max_completion_tokens") + ": maximum is " + limit[2]
+    }
+    else if (!field && /^(?:prompt|input) is too long\b/i.test(reason)) detail = "输入超过上下文窗口（prompt is too long）。"
+    else if (/^tools?(?:\[|\.|:|\s|$)/i.test(param)) detail = "请检查工具定义和参数格式。"
+    else if (/^messages?(?:\[|\.|:|\s|$)/i.test(param)) detail = "请检查消息内容和格式。"
+    else if (/^(?:max_tokens|max_completion_tokens)\b/i.test(param)) detail = "请检查输出长度设置。"
+    else if (/^reasoning_effort\b/i.test(param)) detail = "请检查推理强度设置。"
+    else if (/^tool_choice\b/i.test(param)) detail = "请检查工具选择设置。"
+    else if (/^service_tier\b/i.test(param)) detail = "请检查速度档位设置。"
+    const requestId = [at?.request_id, at?.requestId, v?.request_id, v?.requestId, at?.data?.requestId, v?.data?.requestId]
+      .find(value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(value))
+    return again(JSON.stringify({ error: {
+      code: 11133, type: "invalid_request_error", request_id: requestId,
+      message: "WorkBuddy 拒绝了请求参数（11133）。" + detail
+    } }))
+  }`;
+
+// Chat 发包将 max_completion_tokens 改写成 max_tokens，Runner 只接受与原请求一致的上限。
+// 在现有解析对象上核验改名前后的值，仅把数字沿本次调用传给错误处理，避免跨请求误归因。
+function patchWorkBuddyBudgetAlias(source) {
+  source = replacePinned(
+    source,
+    "    let changed = systemOn(chat)",
+    `    const original = chat.max_completion_tokens
+    const onlyCompletion = Number.isSafeInteger(original) && original > 0 &&
+      chat.max_tokens === undefined && chat.max_output_tokens === undefined
+    let changed = systemOn(chat)`,
+  );
+  source = replacePinned(
+    source,
+    "    return { body, chat, names: fit.names, changed }",
+    `    const renamedBudget = onlyCompletion && changed && chat.max_completion_tokens === undefined &&
+      chat.max_tokens === original ? original : undefined
+    return { body, chat, names: fit.names, changed, renamedBudget }`,
+  );
+  source = replacePinned(
+    source,
+    "let chat, changed, names\n            ;({ body, chat, changed, names } = prepared(body, native))",
+    "let chat, changed, names, renamedBudget\n            ;({ body, chat, changed, names, renamedBudget } = prepared(body, native))",
+  );
+  source = replacePinned(
+    source,
+    "if (res.status >= 400) return explained(res)",
+    "if (res.status >= 400) return explained(res, completion ? renamedBudget : undefined)",
+  );
+  return replacePinned(
+    source,
+    "async function explained(res) {",
+    "async function explained(res, renamedBudget) {",
+  );
+}
+
 export function patchWorkBuddyRuntime(source) {
+  source = patchWorkBuddyBudgetAlias(source);
   // 上游 #2108 已确认这两个型号恢复视觉能力；仍以账号目录的 supportsImages 为准。
   source = replacePinned(source, "noImages: /^glm-/", "noImages: /^(?:glm-5\\.3|glm-5\\.2)$/");
   // 只认续期端点明确的撤销证据；短暂 401 或 5xx 不注销账号。
@@ -241,6 +310,7 @@ async function current(site, client, auth) {`,
   const channelDenied = isRequestRejection && details.some(value => /\\bunapproved channel\\b/i.test(value))
   const systemRequired = isRequestRejection && codes.includes(11128) &&
     details.some(value => /\\bfirst message is not (?:a )?system prompt\\b/i.test(value))
+${PARAMETER_REJECTION}
   if (!channelDenied && !systemRequired && !isRestricted && !isExhausted) return again(text)
   if (channelDenied || systemRequired) {
     const upstreamCode = codes.find(code => code === 11128 || code === 11004) ??

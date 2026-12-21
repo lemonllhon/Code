@@ -166,6 +166,34 @@ for (const apiType of ["openai-chat-completions", "openai-responses"] as const) 
   });
 }
 
+test("WorkBuddy 11133 reduces a matching explicit output ceiling once, never guessing another field", async (t) => {
+  for (const [detail, accepted] of [
+    ["max_completion_tokens: maximum is 512", true],
+    ["max_tokens: maximum is 512", false],
+    ["请检查工具定义和参数格式。", false],
+    ["服务端未指明不兼容的字段。", false],
+  ] as const) {
+    const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
+      firstReply: Response.json(
+        {
+          error: {
+            type: "invalid_request_error",
+            code: 11133,
+            message: "WorkBuddy 拒绝了请求参数（11133）。" + detail,
+          },
+        },
+        { status: 400 },
+      ),
+    });
+    if (accepted) await fixture.run(true);
+    else await assert.rejects(fixture.run(true), rejectWithProviderMessage(/11133/u));
+    assert.deepEqual(
+      fixture.requests.map(({ body }) => body.max_completion_tokens),
+      accepted ? [1024, 512] : [1024],
+    );
+  }
+});
+
 test("explicit output ceiling gives a single retry and respects single-attempt admission", async (t) => {
   for (const streaming of [true, false]) {
     for (const single of [true, false]) {

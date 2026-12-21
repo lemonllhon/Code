@@ -361,6 +361,22 @@ function isTransientTransportError(err, signal) {
 }
 
 class ToolAcknowledgementReadError extends Error {}
+class InvalidToolAcknowledgementError extends Error {}
+
+// 写回可能已经生效。首次就给出不可重发的明确类别，避免 502 触发整包重试后被通用 409 覆盖。
+// 仅保留固定分类，不把网络异常原文、代理响应或工具内容挂到会话上。
+export class UnconfirmedToolAcknowledgementError extends Error {
+  constructor(error) {
+    const [kind, detail] =
+      error instanceof ToolAcknowledgementReadError
+        ? ["read", "读取工具回执失败"]
+        : error instanceof InvalidToolAcknowledgementError
+          ? ["invalid", "无法识别工具回执"]
+          : ["transport", "回传工具结果时连接异常"];
+    super(`${detail}，无法确认结果是否已送达。请等待 30 秒并核实工具执行结果后再继续。`);
+    this.errorCode = "tool_ack_unconfirmed_" + kind;
+  }
+}
 
 // 原因：日志确认 4/6 次“工具确认结果不确定”由建连超时（timeout: connect）等零字节发包前失败引起，
 // 远端从未收到该次工具回传，将其误标为 unconfirmed 会引发 409 冲突并锁死当前会话 30 秒。
@@ -423,7 +439,18 @@ export async function callAsbUnary(
       parsed = null;
     }
 
+    const toolAck = method === RPC_METHODS.RESPOND_SERVER_REQUEST;
     if (!res.ok) {
+      // 空 5xx 或网关错误页不能证明服务端拒绝了写入。只有结构化拒绝才保留原有的未确认项续传语义。
+      if (
+        toolAck &&
+        res.status >= 500 &&
+        ![parsed?.message, parsed?.detail, parsed?.error?.message].some(
+          (value) => typeof value === "string" && value.trim(),
+        )
+      ) {
+        throw new InvalidToolAcknowledgementError("Invalid tool acknowledgement");
+      }
       const msg =
         parsed?.message ||
         parsed?.detail ||
@@ -467,12 +494,18 @@ export async function callAsbUnary(
       });
     }
 
-    // 代理可能用 HTTP 200 返回 HTML。无法辨认的回执和断网一样属于结果未知，不能当作明确拒绝重试。
+    // 代理也会在 HTTP 200 中返回 HTML 或错误信封。没有明确 RPC 裁决时不能记为成功并继续写下一条。
     if (
-      method === RPC_METHODS.RESPOND_SERVER_REQUEST &&
-      (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      toolAck &&
+      (!parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        parsed.error != null ||
+        parsed.success === false ||
+        parsed.ok === false ||
+        (parsed.code != null && parsed.code !== 0 && parsed.code !== "OK"))
     ) {
-      throw new Error("Invalid tool acknowledgement");
+      throw new InvalidToolAcknowledgementError("Invalid tool acknowledgement");
     }
     return parsed ?? {};
   }
@@ -2016,9 +2049,14 @@ export async function* executeAeonChildStream(
             grpcUrl,
           });
         } catch (error) {
-          if (!(error instanceof AsbRpcError) && !isPreSendTransportError(error)) {
-            matchedPending.unconfirmed = true;
+          if (
+            !signal?.aborted &&
+            !(error instanceof AsbRpcError) &&
+            !isPreSendTransportError(error)
+          ) {
+            matchedPending.unconfirmed = new UnconfirmedToolAcknowledgementError(error);
             matchedPending.unconfirmedAt = Date.now();
+            throw matchedPending.unconfirmed;
           }
           throw error;
         }
