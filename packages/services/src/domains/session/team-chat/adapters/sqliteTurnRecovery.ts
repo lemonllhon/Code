@@ -1,5 +1,6 @@
-import { resolveWorkspaceKey, type TeamMember, type TeamRoom } from "@lcode/shared";
+import { resolveWorkspaceKey, type TeamCall, type TeamMember, type TeamRoom } from "@lcode/shared";
 import type { SqliteDatabase } from "./sqliteSchema.js";
+import { writeTeamCall } from "./sqliteTasks.js";
 
 const code = "member_turn_unconfirmed";
 const detail = "成员任务跟踪已中断，请查看原任务进度。未重新发送消息。";
@@ -52,13 +53,25 @@ export function recoverDetachedTeamTurns(
     `).run(code, detail, roomId, memberId);
     // 原邀请、消息 ID、更新时间和同批兄弟结果保持原样，避免恢复旧任务改变断点排序。
     if (lastFailureSource?.kind === "call") {
-      db.prepare(`
-        UPDATE team_calls SET data_json = json_set(data_json,
-          '$.status', 'failed', '$.errorCode', ?, '$.errorMessage', ?)
-        WHERE room_id = ? AND call_id = ?
-          AND json_extract(data_json, '$.targetMemberId') = ?
-          AND json_extract(data_json, '$.status') = 'running'
-      `).run(code, detail, roomId, lastFailureSource.callId, memberId);
+      const current = db
+        .prepare(`
+          SELECT data_json FROM team_calls
+          WHERE room_id = ? AND call_id = ?
+            AND json_extract(data_json, '$.targetMemberId') = ?
+            AND json_extract(data_json, '$.status') = 'running'
+        `)
+        .get(roomId, lastFailureSource.callId, memberId);
+      if (current) {
+        const call = JSON.parse(String(current.data_json)) as TeamCall;
+        writeTeamCall(db, {
+          ...call,
+          roomId,
+          callId: lastFailureSource.callId,
+          status: "failed",
+          errorCode: code,
+          errorMessage: detail,
+        });
+      }
     }
     touched.set(roomId, room);
   }

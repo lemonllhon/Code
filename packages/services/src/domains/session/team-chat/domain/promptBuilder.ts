@@ -7,11 +7,13 @@ import type {
   TeamRoom,
   TeamTask,
 } from "@lcode/shared";
+import { canReceiveDelegation } from "./protocol.js";
 
 export interface MemberTurnPromptInput {
   room: TeamRoom;
   member: TeamMember;
   members: readonly TeamMember[];
+  coordinationOnly?: boolean;
   unreadMessages: readonly TeamMessage[];
   goal: TeamGoal | null;
   tasks: readonly TeamTask[];
@@ -100,7 +102,8 @@ export function buildMemberTurnPrompt(input: MemberTurnPromptInput): string {
     lines.push(`<group_goal>${formatGoalLedger(goal, member)}</group_goal>`);
   }
   if (tasks.length > 0) {
-    const activeTasks = tasks.filter((t) => t.status !== "cancelled").slice(-10);
+    // 仓储按最近更新降序返回，优先展示本轮正在处理的卡片。
+    const activeTasks = tasks.filter((t) => t.status !== "cancelled").slice(0, 10);
     lines.push(
       `<group_tasks>${JSON.stringify(
         activeTasks.map((t) => ({
@@ -147,18 +150,63 @@ export function buildMemberTurnPrompt(input: MemberTurnPromptInput): string {
     lines.push(`User supplement: ${supplementText.trim()}`);
   }
 
+  if (input.coordinationOnly) {
+    lines.push(...coordinationRules(members, Boolean(completedSiblingCalls?.length)));
+  }
   lines.push(
     "<zero_echo_protocol>",
     "- Mentioning @Name in prose is DISPLAY-ONLY and does NOT wake other members.",
     "- Never write empty acknowledgment echo replies.",
     member.isAdmin
-      ? '- To delegate work in parallel, update group goal, track tasks, or save non-secret memories, append ONE fenced ```lcode-team-actions``` JSON block: {"delegate":[{"to":"backend","goal":"...","taskTitle":"..."}],"goal":{"action":"set|pass|rework|complete","title":"...","objective":"...","acceptance":"...","evidence":"...","stages":[...]},"tasks":[{"action":"open|update|complete","title":"..."}],"memories":[{"scope":"group|role","title":"...","content":"..."}]}. Never include secrets/tokens/keys in memories.'
+      ? '- Optional keys in the same lcode-team-actions JSON object: {"goal":{"action":"set|pass|rework|complete","title":"...","objective":"...","acceptance":"...","evidence":"...","stages":[...]},"tasks":[{"action":"open|update|complete","title":"..."}],"memories":[{"scope":"group|role","title":"...","content":"..."}]}. Never include secrets/tokens/keys in memories.'
       : '- Complete your task with concrete evidence. Optionally append ONE fenced ```lcode-team-actions``` JSON block for {"tasks":[...],"memories":[{"scope":"role|group","title":"...","content":"..."}]} (never include secrets/tokens/keys; only admin may delegate).',
     "</zero_echo_protocol>",
     "</lcode_team_context>",
   );
 
   return lines.join("\n");
+}
+
+function coordinationRules(members: readonly TeamMember[], summary: boolean): string[] {
+  const available = members
+    .filter(canReceiveDelegation)
+    .map(({ memberId, displayName, roleName, skills, readOnly }) => ({
+      memberId,
+      displayName,
+      roleName,
+      skills,
+      readOnly,
+    }));
+  const lines = [
+    "<team_coordination>",
+    "You coordinate this group. You have no project tools. Never perform the work yourself or use private subagents.",
+    summary
+      ? "Summarize the verified results and remaining gaps. Only delegate a distinct next step if still required by the user's request. Never repeat completed work."
+      : "For any work request (including investigation, review, testing, reports, implementation or continuing unfinished work), you MUST delegate to the best matching available group members now. Do not just describe a plan or claim completion.",
+    'Answer greetings, questions about the group, progress checks or clarifications directly. For discussion or when blocked, end with the same fenced block containing {"delegate":[]} instead of assigning work.',
+    `Available assignees: ${JSON.stringify(available)}`,
+  ];
+  if (available.length) {
+    lines.push(
+      "Assign independent work in parallel, at most one goal per member (max 12). Match role and skills. Give read-only members analysis only. Keep edits disjoint. State the scope, constraints and evidence required for each goal.",
+      "End your brief reply with ONE fenced JSON block as below. Use exact memberId values. The group creates a board card per delegate automatically. Do not open duplicate tasks.",
+      "```lcode-team-actions",
+      '{"delegate":[{"to":"<memberId>","goal":"<specific assignment>","taskTitle":"<short title>"}]}',
+      "```",
+    );
+  }
+  lines.push(
+    "If no suitable member is available, explain what is blocked and ask for the missing role or clarification.",
+    "</team_coordination>",
+  );
+  return lines;
+}
+
+export function requestCoordinationDecision(members: readonly TeamMember[]): string {
+  return [
+    "Your previous reply had no valid group action. No member has been assigned. Provide the corrected coordination decision for the same request. Do not repeat the work.",
+    ...coordinationRules(members, false),
+  ].join("\n");
 }
 
 /** 旧任务恢复须与最初送达的邀请逐字比对，包括序号和附件，不能按当前群消息猜测。 */

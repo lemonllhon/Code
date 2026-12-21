@@ -1,5 +1,5 @@
 import { isTeamSessionFailure, resolveTeamCheckpoint } from "@lcode/shared";
-import { shouldObserveMemberTurn } from "./shouldObserveMemberTurn.js";
+import { needsTurnObservation } from "./shouldObserveMemberTurn.js";
 import type {
   TeamApproval,
   TeamCall,
@@ -54,18 +54,9 @@ export async function handleResumeCheckpoint(
     doneCalls: completedSiblings,
   } = resolveTeamCheckpoint(members, deps.store.listCalls(room.roomId));
   // 查询已受理的任务与重发是两种不同的操作。混合断点先只查进度，不能附带换模或重发其他成员。
-  const observations = blockedMembers.filter((member) => {
-    if (!isTeamSessionFailure(member.lastErrorCode, member.lastErrorMessage)) return false;
-    const unread = deps.store
-      .listMessages(room.roomId, member.lastReadSeq)
-      .filter((m) => m.partIndex === room.partIndex);
-    const source = member.lastFailureSource;
-    return shouldObserveMemberTurn(
-      member,
-      unread,
-      source?.kind === "invite" ? source.seq : undefined,
-    );
-  });
+  const observations = blockedMembers.filter((member) =>
+    needsTurnObservation(deps.store, room, member),
+  );
   const observeOnly = observations.length > 0;
   const targets = observeOnly
     ? observations

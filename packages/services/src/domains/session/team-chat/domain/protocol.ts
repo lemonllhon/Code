@@ -214,6 +214,8 @@ export function parseTeamActionsFromReply(rawText: string): {
   let lastParsed: TeamActionsEnvelope | null = null;
   let match: RegExpExecArray | null = null;
   while ((match = regex.exec(rawText)) !== null) {
+    // 讨论中引用的协议样例没有调度权，只有回复末尾的动作块可以提交。
+    if (rawText.slice(regex.lastIndex).trim()) continue;
     const jsonBody = match[1]?.trim();
     if (!jsonBody) continue;
     let rawJson: unknown = null;
@@ -223,7 +225,7 @@ export function parseTeamActionsFromReply(rawText: string): {
       // 模型输出半截或格式错误的结构化动作块时安全降级为纯可见文本，不中断群时间线。
     }
     const parsed = rawJson === null ? null : teamActionsEnvelopeSchema.safeParse(rawJson);
-    if (parsed?.success) lastParsed = parsed.data;
+    if (parsed?.success && Object.keys(parsed.data).length > 0) lastParsed = parsed.data;
   }
   const cleanText = rawText.replace(regex, "").trim();
   return { cleanText, actions: lastParsed };
@@ -265,10 +267,18 @@ export function resolveMemberByHandle(
 ): TeamMember | undefined {
   const normalized = handle.trim().replace(/^@+/u, "").toLowerCase();
   if (!normalized) return undefined;
-  return members.find(
-    (member) =>
-      member.memberId.toLowerCase() === normalized ||
-      member.roleName.toLowerCase() === normalized ||
-      member.displayName.toLowerCase() === normalized,
+  // 可同时有多位同角色成员。明确 ID 优先，含糊的名称不能误派给第一位。
+  const byId = members.find((m) => m.memberId === handle.trim());
+  if (byId) return byId;
+  const matching = members.filter(
+    (m) =>
+      m.memberId.toLowerCase() === normalized ||
+      m.roleName.toLowerCase() === normalized ||
+      m.displayName.toLowerCase() === normalized,
   );
+  return matching.length === 1 ? matching[0] : undefined;
+}
+
+export function canReceiveDelegation(member: TeamMember): boolean {
+  return !member.isAdmin && (member.status === "idle" || member.status === "done");
 }

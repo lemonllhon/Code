@@ -48,9 +48,31 @@ for (const width of [390, 1280]) {
       await el("team-composer-checkpoint-banner").waitFor();
       assert.match(await el("team-checkpoint-card").innerText(), /模型限流/);
       assert.match(await el("team-checkpoint-card").innerText(), /后端工程师/);
+      async function openPanel() {
+        if (width < 1024) await el("team-mobile-panel-toggle").click();
+        return width < 1024 ? el("team-mobile-panel-drawer") : el("team-room-right-panel");
+      }
+      async function verifyTaskBoard(frontendStatus) {
+        const panel = await openPanel();
+        const tasks = panel.getByTestId("team-panel-tab-tasks");
+        await tasks.click();
+        assert.match(await tasks.innerText(), /\(2\)/);
+        for (const [title, owner, status] of [
+          ["后端实现", "后端工程师", "done"],
+          ["前端实现", "前端工程师", frontendStatus],
+        ]) {
+          const card = panel.getByText(title, { exact: true }).locator("../..");
+          await card.getByText(owner, { exact: true }).waitFor();
+          await card.getByRole("button", { name: status, exact: true }).waitFor();
+        }
+        await panel.getByTestId("team-panel-tab-members").click();
+        if (width < 1024) await el("team-mobile-panel-close").click();
+      }
+      await verifyTaskBoard("blocked");
       await el("team-checkpoint-model-select").selectOption("anthropic::claude-4.5-sonnet");
       await el("team-checkpoint-switch-resume-btn").click();
       await el("team-room-timeline").locator("code", { hasText: "frontendRun=2" }).waitFor();
+      await verifyTaskBoard("done");
 
       // 4. 再次触发 429 断点 -> 直接输入「继续」无缝接跑
       await el("team-room-input").fill("模拟限流第二轮");
@@ -168,12 +190,7 @@ for (const width of [390, 1280]) {
       await el("team-room-timeline").locator('img[alt="design-spec.png"]').waitFor();
 
       // 6. 右侧面板（390px 通过抽屉打开）：Git 实时状态 + 在线改主模/429备选 + 动态加/删自定义角色 + 已装 Skill 选单 + 任务板 + 记忆凭据硬拦截
-      if (width < 1024) {
-        await el("team-mobile-panel-toggle").click();
-        await el("team-mobile-panel-drawer").waitFor();
-      }
-      const panelScope =
-        width < 1024 ? el("team-mobile-panel-drawer") : el("team-room-right-panel");
+      const panelScope = await openPanel();
       await panelScope.getByTestId("team-room-git-card").waitFor();
       assert.match(
         await panelScope.getByTestId("team-room-git-branch").textContent(),

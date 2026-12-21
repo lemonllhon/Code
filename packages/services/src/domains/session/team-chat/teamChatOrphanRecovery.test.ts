@@ -109,23 +109,45 @@ test("a detached pending approval stays actionable, while another member's live 
   release();
 });
 
+const active = teamCallSchema.parse({
+  roomId: "one",
+  callId: "current",
+  batchId: "batch",
+  callerMemberId: "chief",
+  targetMemberId: "a",
+  goal: "review",
+  startedAt: 1,
+  status: "running",
+  attempt: 3,
+});
+
+test("a rejected board insert rolls back the new call", async (t) => {
+  const { store, path } = await fixture(t);
+  store.createRoom(room("one"), [member("a")]);
+  const writer = new DatabaseSync(path);
+  try {
+    // 首次建卡失败时委派也必须回滚，否则重启后会出现没有任务卡的后台任务。
+    writer.exec(
+      "CREATE TRIGGER interrupt_task BEFORE INSERT ON team_tasks BEGIN SELECT RAISE(ABORT, 'task-interrupted'); END;",
+    );
+    assert.throws(() => store.upsertCall(active), /task-interrupted/);
+    assert.deepEqual(store.listCalls("one"), []);
+    assert.deepEqual(store.listTasks("one"), []);
+    writer.exec("DROP TRIGGER interrupt_task");
+  } finally {
+    writer.close();
+  }
+  store.upsertCall(active);
+  assert.deepEqual(store.listCalls("one"), [active]);
+  assert.equal(store.listTasks("one").length, 1);
+});
+
 test("current delegated call and member become checkable atomically without changing completed siblings", async (t) => {
   const { store, open, path } = await fixture(t);
   store.createRoom(room("one"), [
     member("a", { lastFailureSource: { kind: "call", callId: "current" } }),
     member("b", { status: "done" }),
   ]);
-  const active = teamCallSchema.parse({
-    roomId: "one",
-    callId: "current",
-    batchId: "batch",
-    callerMemberId: "chief",
-    targetMemberId: "a",
-    goal: "review",
-    startedAt: 1,
-    status: "running",
-    attempt: 3,
-  });
   const done = {
     ...active,
     callId: "done",
@@ -135,6 +157,24 @@ test("current delegated call and member become checkable atomically without chan
   };
   store.upsertCall(active);
   store.upsertCall(done);
+  // 旧版已登记的卡片同样要跟随断点恢复，原备注和同批已完成任务都不能丢失。
+  const currentTask = store.upsertTask({
+    taskId: "task_current",
+    roomId: "one",
+    ownerMemberId: "a",
+    title: "审核",
+    status: "active",
+    notes: [{ text: "已核对接口", createdAt: 2 }],
+    createdAt: 1,
+    updatedAt: 2,
+  });
+  const completedTask = store.upsertTask({
+    ...currentTask,
+    taskId: "task_done",
+    ownerMemberId: "b",
+    status: "done",
+    resultSummary: "done",
+  });
   store.close();
   const raw = new DatabaseSync(path);
   try {
@@ -142,6 +182,14 @@ test("current delegated call and member become checkable atomically without chan
       "CREATE TRIGGER interrupt_recovery BEFORE UPDATE ON team_rooms BEGIN SELECT RAISE(ABORT, 'test-interrupted'); END;",
     );
     assert.throws(open, /test-interrupted/);
+    assert.equal(
+      raw
+        .prepare(
+          "SELECT json_extract(data_json, '$.status') AS status FROM team_tasks WHERE room_id = 'one' AND task_id = 'task_current'",
+        )
+        .get()?.status,
+      "active",
+    );
     for (const table of ["team_members", "team_calls"]) {
       assert.equal(
         raw
@@ -164,6 +212,15 @@ test("current delegated call and member become checkable atomically without chan
   assert.equal(checkpoint.blockedCalls[0]?.callId, "current");
   assert.equal(checkpoint.blockedCalls[0]?.attempt, 3);
   assert.equal(checkpoint.blockedCalls[0]?.errorCode, "member_turn_unconfirmed");
+  assert.equal(next.tasks.length, 2);
+  const recovered = next.tasks.find((task) => task.taskId === "task_current");
+  assert.equal(recovered?.status, "blocked");
+  assert.deepEqual(recovered.notes, currentTask.notes);
+  assert.deepEqual(
+    next.tasks.find((task) => task.taskId === "task_done"),
+    completedTask,
+  );
+  assert.deepEqual(open().getRoomSnapshot("one")?.tasks, next.tasks);
 });
 
 test("reopen skips archived, unbound, changed-segment and deletion-owned rooms", async (t) => {

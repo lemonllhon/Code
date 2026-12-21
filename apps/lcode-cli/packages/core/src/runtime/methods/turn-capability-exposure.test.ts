@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { McpPort, ModelTextRequest, ModelTextResult } from "@lcode/contracts";
+import { registerMcpTools } from "../../mcp/index.js";
 import { CapabilityExposure } from "../../tool/capability-exposure.js";
 import { createToolRegistry } from "../../tool/registry.js";
 import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
@@ -7,9 +9,76 @@ import type { ToolEntry } from "../../tool/types.js";
 import { projectTurnCapabilities } from "./turn-capability-exposure.js";
 import { persistModelStepToolResults } from "./turn-tool-result-persistence.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
+import type { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { InMemoryRuntimeTaskRegistry } from "../../runtime-task/registry.js";
+import { createMockRuntime } from "./lint-runtime-fixture.js";
+
+for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+  for (const streaming of ["off", "on"] as const) {
+    test(`${deliveryKind}/${streaming}: full mode blocks forced MCP calls only in the coordination turn`, async (t) => {
+      const name = "mcp__fixture__inspect";
+      const { runtime, model } = createMockRuntime({
+        clientMode: deliveryKind,
+        deliveryKind,
+        capabilityExposure: "full",
+        mode: "yolo",
+        modelStreaming: streaming,
+        streamingToolExecution: streaming === "on" ? "readOnly" : "off",
+        toolAllowlist: ["BashBatch", "Read", name],
+      });
+      t.after(() => (runtime as unknown as AgentRuntime).closeBrowserSession());
+      let calls = 0;
+      registerMcpTools(
+        runtime.registry,
+        {
+          callTool: async () => {
+            calls++;
+            return { content: [{ type: "text", text: "inspected" }] };
+          },
+        } as unknown as McpPort,
+        [
+          {
+            serverName: "fixture",
+            toolName: "inspect",
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: true },
+            approval: "allow",
+          },
+        ],
+      );
+      const exposures: string[][] = [];
+      function next(request: ModelTextRequest): ModelTextResult {
+        const step = exposures.push(request.tools?.map((tool) => tool.name) ?? []);
+        if (step === 1 || step === 3) {
+          return {
+            text: "",
+            finishReason: "tool-calls",
+            usage: {},
+            toolCalls: [{ id: `inspect-${step}`, name, input: {} }],
+          };
+        }
+        return { text: "Done", finishReason: "stop", usage: {} };
+      }
+      model.generateText = async (request) => next(request);
+      model.streamText = async function* (request) {
+        const result = next(request);
+        for (const toolCall of result.toolCalls ?? []) yield { type: "tool_call", toolCall };
+        if (result.text) yield { type: "text_delta", text: result.text };
+        yield { type: "finish", finishReason: result.finishReason, usage: result.usage };
+      };
+
+      await runtime.executeTurn("coordinate", undefined, { toolDisallowlist: ["*", "BashBatch"] });
+      assert.equal(calls, 0);
+      assert.deepEqual(exposures.slice(), [[], []]);
+      await runtime.executeTurn("inspect");
+      assert.equal(calls, 1);
+      assert.ok(exposures[2]?.includes(name));
+      assert.ok(exposures[2]?.includes("BashBatch"));
+    });
+  }
+}
 
 function fixture() {
   const registry = createToolRegistry();

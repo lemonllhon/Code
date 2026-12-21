@@ -18,6 +18,7 @@ import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host
 import type { TeamChatStorePort, TeamSessionRecord } from "../app/ports.js";
 import { TEAM_CHAT_SCHEMA_SQL, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
 import { TeamSessionHistory } from "./sqliteSessionHistory.js";
+import { writeTeamCall, writeTeamTask } from "./sqliteTasks.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as {
@@ -254,13 +255,8 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       .map((row) => parseJson<TeamMessage>(row.data_json));
   }
 
-  upsertCall(call: TeamCall): TeamCall {
-    this.db
-      .prepare(
-        "INSERT OR REPLACE INTO team_calls (room_id, call_id, started_at, data_json) VALUES (?, ?, ?, ?)",
-      )
-      .run(call.roomId, call.callId, call.startedAt, JSON.stringify(call));
-    return call;
+  upsertCall(call: TeamCall, taskTitle?: string): TeamCall {
+    return teamWrite(this.db, () => writeTeamCall(this.db, call, taskTitle));
   }
 
   listCalls(roomId: string): TeamCall[] {
@@ -290,12 +286,7 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   upsertTask(task: TeamTask): TeamTask {
-    this.db
-      .prepare(
-        "INSERT OR REPLACE INTO team_tasks (room_id, task_id, updated_at, data_json) VALUES (?, ?, ?, ?)",
-      )
-      .run(task.roomId, task.taskId, task.updatedAt, JSON.stringify(task));
-    return task;
+    return writeTeamTask(this.db, task);
   }
 
   listTasks(roomId: string): TeamTask[] {

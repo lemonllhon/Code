@@ -160,7 +160,15 @@ test("real agentSessionBridge validates V4 envelopes, worktree intent, read-only
     );
 
     const sendCmds = receivedEnvelopes.filter((e) => e.type === "sendText");
-    assert.ok(sendCmds.length >= 3);
+    assert.equal(sendCmds.length, 3);
+    const chiefTurns = sendCmds.filter((command) => command.sessionId === "v4_sess_1");
+    assert.equal(chiefTurns.length, 2);
+    for (const turn of chiefTurns) {
+      const denied = (turn.payload as { toolDisallowlist?: string[] }).toolDisallowlist;
+      for (const tool of ["*", "BashBatch", "Edit", "NotebookEdit", "Task", "Agent"]) {
+        assert.ok(denied?.includes(tool), `Chief coordination must disable ${tool}`);
+      }
+    }
     const firstSendPayload = sendCmds[0]!.payload as {
       attachments?: Array<{ ref: string; fileName: string; mime: string }>;
     };
@@ -244,6 +252,7 @@ test("agentSessionBridge completes required reasoningLevel, converges immediate 
         };
       }
       if (env.type === "sendText") {
+        assert.equal((env.payload as { toolDisallowlist?: string[] }).toolDisallowlist, undefined);
         sentModelSelection = (env.payload as { modelSelection?: unknown }).modelSelection;
       }
       return { status: "accepted" as const, commandId: env.commandId };

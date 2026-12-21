@@ -22,7 +22,12 @@ export function projectTurnRequestTools(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): ModelToolContract[] {
-  if (state.orchestration?.proposing || state.orchestration?.blocked) {
+  // 群管理员协调轮使用整项 "*"。仅过滤工具列表时，full 模式仍会执行模型强行返回的调用。
+  if (
+    state.toolDisallowlist?.includes("*") ||
+    state.orchestration?.proposing ||
+    state.orchestration?.blocked
+  ) {
     state.capabilityRequest = { tools: [], candidateCount: 0, admit: () => "not_exposed" };
     return [];
   }

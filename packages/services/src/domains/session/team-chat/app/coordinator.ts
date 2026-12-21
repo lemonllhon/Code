@@ -1,3 +1,5 @@
+import { resolveTeamCheckpoint } from "@lcode/shared";
+import { needsTurnObservation } from "./shouldObserveMemberTurn.js";
 import type {
   SendTeamMessageInput,
   TeamCall,
@@ -10,12 +12,11 @@ import type {
   TeamRoomControlInput,
   TeamRoomSnapshot,
 } from "@lcode/shared";
+import { checkDelegation } from "../domain/delegation.js";
 import {
   computeProgressSignature,
-  detectWaitCycle,
   isContinueDirective,
   parseUserMentions,
-  resolveMemberByHandle,
 } from "../domain/protocol.js";
 import { runSingleMemberTurn } from "./memberTurnExecutor.js";
 import { handleControlRoom } from "./controlHandler.js";
@@ -113,6 +114,16 @@ export class TeamChatCoordinator {
     if (!room) throw new Error(`Team room not found: ${input.roomId}`);
     const members = this.store.listMembers(room.roomId);
     const parsedMentions = parseUserMentions(input.text, members);
+    const busy = members.some((m) => m.status === "working" || m.status === "awaiting_approval");
+    const continuing =
+      !input.attachments?.length &&
+      isContinueDirective(input.text) &&
+      (busy ||
+        room.status === "paused_rate_limit" ||
+        room.status === "paused_stagnant" ||
+        resolveTeamCheckpoint(members, this.store.listCalls(room.roomId)).blockedMembers.some((m) =>
+          needsTurnObservation(this.store, room, m),
+        ));
     const msg = this.store.appendMessage(room.roomId, {
       roomId: room.roomId,
       messageId: input.clientMessageId ?? makeId("tmsg"),
@@ -122,21 +133,19 @@ export class TeamChatCoordinator {
       senderName: "你",
       text: input.text,
       mentions: parsedMentions.displayTokens,
+      ...(continuing ? { meta: { kind: "checkpoint_continue" } } : {}),
       attachments: input.attachments ?? [],
       createdAt: this.nowFn(),
     });
     this.notifyRoom(room.roomId, "message");
 
-    // 当群处于 429 限流暂停或无进展暂停，用户直接输入「继续 / continue」时无缝接跑断点批次。
-    const hasPausedCheckpoint =
-      room.status === "paused_rate_limit" || room.status === "paused_stagnant";
-    if (hasPausedCheckpoint && isContinueDirective(input.text)) {
-      const resumed = await this.controlRoom({
-        action: "resumeCheckpoint",
-        roomId: room.roomId,
-      });
-      // 并行成员尚未结束时控制请求会被忽略，不能把收到口令误报为恢复成功。
-      const accepted = resumed.room.status === "running";
+    // 已受理却中断跟踪时群也可能为空闲。续跑须先走原断点，不能交给管理员重新拆分。
+    if (continuing) {
+      const accepted =
+        !busy &&
+        room.status !== "running" &&
+        (await this.controlRoom({ action: "resumeCheckpoint", roomId: room.roomId })).room
+          .status === "running";
       if (!accepted)
         this.appendSystemEvent(room, "当前断点暂不可用，未重试。请等成员执行结束后再继续。");
       return {
@@ -207,7 +216,7 @@ export class TeamChatCoordinator {
           clearLiveTurn: this.clearLiveTurn,
           appendSystemEvent: this.appendSystemEvent,
           onAdminDelegations: (rid, caller, delegations) =>
-            this.dispatchDelegatedBatch(rid, caller, delegations),
+            this.dispatchDelegatedBatch(rid, caller, delegations, context.completedSiblingCalls),
         },
         roomId,
         memberId,
@@ -220,31 +229,33 @@ export class TeamChatCoordinator {
     roomId: string,
     caller: TeamMember,
     delegations: ReadonlyArray<{ to: string; goal: string; taskTitle?: string }>,
+    completed: readonly TeamCall[] = [],
   ): Promise<void> {
     const room = this.store.getRoom(roomId);
     if (!room) return;
     const members = this.store.listMembers(roomId);
-    const activeCalls = this.store.listCalls(roomId);
+    const activeCalls = this.store
+      .listCalls(roomId)
+      .filter((call) => call.status === "running" || call.status === "queued");
     const batchId = makeId("batch");
     const createdCalls: TeamCall[] = [];
     const now = this.nowFn();
 
     for (const item of delegations) {
-      const target = resolveMemberByHandle(members, item.to);
-      if (!target) {
-        this.appendSystemEvent(room, `委派忽略：未找到群成员「${item.to}」。`, {
-          kind: "delegate_rejected",
+      const check = checkDelegation(
+        caller,
+        item,
+        members,
+        [...activeCalls, ...createdCalls],
+        completed,
+      );
+      if (!check.target) {
+        this.appendSystemEvent(room, check.error, {
+          kind: check.cycle ? "cycle_blocked" : "delegate_rejected",
         });
         continue;
       }
-      if (detectWaitCycle([...activeCalls, ...createdCalls], caller.memberId, target.memberId)) {
-        this.appendSystemEvent(
-          room,
-          `等待图判环拦截：禁止 ${caller.displayName} → ${target.displayName} 形成循环委派。`,
-          { kind: "cycle_blocked" },
-        );
-        continue;
-      }
+      const { target } = check;
       const call: TeamCall = {
         callId: makeId("call"),
         roomId,
@@ -256,17 +267,7 @@ export class TeamChatCoordinator {
         attempt: 1,
         startedAt: now,
       };
-      this.store.upsertCall(call);
-      this.store.upsertTask({
-        taskId: `task_${call.callId}`,
-        roomId,
-        ownerMemberId: target.memberId,
-        title: item.taskTitle ?? item.goal.slice(0, 120),
-        status: "active",
-        notes: [],
-        createdAt: now,
-        updatedAt: now,
-      });
+      this.store.upsertCall(call, item.taskTitle);
       createdCalls.push(call);
     }
 
@@ -297,19 +298,6 @@ export class TeamChatCoordinator {
     const batchCalls = this.store.listCalls(roomId).filter((c) => c.batchId === batchId);
     if (batchCalls.length === 0) return;
 
-    const tasks = this.store.listTasks(roomId);
-    for (const call of batchCalls) {
-      const task = tasks.find((t) => t.taskId === `task_${call.callId}`);
-      if (!task) continue;
-      this.store.upsertTask({
-        ...task,
-        status:
-          call.status === "done" ? "done" : call.status === "cancelled" ? "cancelled" : "blocked",
-        ...(call.resultSummary ? { resultSummary: call.resultSummary } : {}),
-        updatedAt: this.nowFn(),
-      });
-    }
-
     const hasBlocked = batchCalls.some(
       (c) => c.status === "rate_limited" || c.status === "failed" || c.status === "paused",
     );
@@ -325,7 +313,8 @@ export class TeamChatCoordinator {
     }
 
     // 检查迟到结果只收口既有任务，不能启动新的管理员汇总轮次。
-    if (observeOnly) return this.notifyRoom(roomId, "updated");
+    if (observeOnly || batchCalls.some((c) => c.status !== "done"))
+      return this.notifyRoom(roomId, "updated");
     const sig = computeProgressSignature(batchCalls);
     const nextStagnant =
       room.lastProgressSignature && room.lastProgressSignature === sig ? room.stagnantCount + 1 : 0;

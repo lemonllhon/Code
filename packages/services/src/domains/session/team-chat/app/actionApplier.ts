@@ -53,6 +53,7 @@ export function applyMemberTeamActions(params: {
 
   if (actions.tasks?.length) {
     const existingTasks = store.listTasks(room.roomId);
+    const callCards = new Set(store.listCalls(room.roomId).map((call) => `task_${call.callId}`));
     for (const item of actions.tasks) {
       const matched =
         (item.taskId ? existingTasks.find((t) => t.taskId === item.taskId) : undefined) ??
@@ -63,7 +64,26 @@ export function applyMemberTeamActions(params: {
             t.status !== "cancelled" &&
             (!item.title || t.title === item.title),
         );
+      // 任务动作可以补充进度，但不能凭模型回复替换委派卡、抢走负责人或改写执行结果。
+      if (matched && callCards.has(matched.taskId) && item.action !== "open") {
+        if (
+          item.action === "update" &&
+          item.progress &&
+          matched.ownerMemberId === member.memberId
+        ) {
+          store.upsertTask({ ...matched, progress: item.progress, updatedAt: now });
+        }
+        continue;
+      }
       if (item.action === "open") {
+        if (item.taskId && callCards.has(item.taskId)) continue;
+        // 同一计划里的委派已自动建卡，避免管理员名下再挂一张永远进行中的同名卡。
+        if (
+          member.isAdmin &&
+          item.title &&
+          actions.delegate?.some((d) => item.title === d.taskTitle || item.title === d.goal)
+        )
+          continue;
         const task: TeamTask = {
           taskId: item.taskId ?? makeId("ttask", now),
           roomId: room.roomId,

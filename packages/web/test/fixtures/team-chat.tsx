@@ -490,6 +490,19 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
             errorCode: "http_429",
           },
         ];
+        snap.tasks = [
+          ...snap.tasks,
+          ...snap.calls.map((call) => ({
+            taskId: `task_${call.callId}`,
+            roomId: input.roomId,
+            ownerMemberId: call.targetMemberId,
+            title: call.goal,
+            status: call.status === "done" ? ("done" as const) : ("blocked" as const),
+            notes: [],
+            createdAt: call.startedAt,
+            updatedAt: call.endedAt ?? call.startedAt,
+          })),
+        ];
         snap.room.status = "paused_rate_limit";
         notify(input.roomId, "updated");
       } else {
@@ -709,6 +722,11 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         frontend.lastErrorCode = undefined;
         snap.calls = snap.calls.map((c) =>
           c.status === "rate_limited" ? { ...c, status: "done" } : c,
+        );
+        snap.tasks = snap.tasks.map((task) =>
+          snap.calls.some((c) => task.taskId === `task_${c.callId}` && c.status === "done")
+            ? { ...task, status: "done" }
+            : task,
         );
         snap.room.status = "idle";
         appendMsg(snap, {

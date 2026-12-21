@@ -1,4 +1,4 @@
-import { resolveWorkspaceKey, type ModelSelection } from "@lcode/shared";
+import { LCODE_KNOWN_TOOL_NAMES, resolveWorkspaceKey, type ModelSelection } from "@lcode/shared";
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import {
@@ -16,6 +16,8 @@ import { unconfirmedTurn } from "./memberTurnObservation.js";
 import { prepareMemberSnapshot } from "./memberSessionPreparation.js";
 
 const READ_ONLY_DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
+// 首轮分工和汇总不能借原生子代理或命令绕过群任务板。旧 CLI 只按名称过滤，兼带已知工具。
+const COORDINATION_DISALLOWED_TOOLS = ["*", ...LCODE_KNOWN_TOOL_NAMES, "NotebookEdit"] as const;
 
 function resolveWorkspaceTarget(room: MemberTurnRunRequest["room"]) {
   if (!room.project) return { workspacePath: getConversationWorkspaceDir() };
@@ -222,7 +224,11 @@ export function createAgentSessionBridge(deps: {
           ...(roomMode === "plan" ? { planEnabled: true } : {}),
           ...(v4Attachments.length > 0 ? { attachments: v4Attachments } : {}),
           ...(effectiveModelSelection ? { modelSelection: effectiveModelSelection } : {}),
-          ...(request.member.readOnly ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] } : {}),
+          ...(request.coordinationOnly
+            ? { toolDisallowlist: [...COORDINATION_DISALLOWED_TOOLS] }
+            : request.member.readOnly
+              ? { toolDisallowlist: [...READ_ONLY_DISALLOWED_TOOLS] }
+              : {}),
         },
       });
       let ack;

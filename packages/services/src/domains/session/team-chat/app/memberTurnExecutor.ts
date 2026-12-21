@@ -1,15 +1,16 @@
 import { memberTurnSource, recordMemberTurnFailure } from "./memberTurnFailure.js";
 import { TEAM_OBSERVER_CLOSED } from "./ports.js";
 import { isTeamSessionFailure, resolveWorkspaceKey } from "@lcode/shared";
-import { shouldObserveMemberTurn } from "./shouldObserveMemberTurn.js";
+import { prepareTurnInput } from "./prepareTurnInput.js";
 import type { ModelSelection, TeamMember } from "@lcode/shared";
 import {
+  canReceiveDelegation,
   isRateLimitFailure,
   parseTeamActionsFromReply,
   parseUserMentions,
 } from "../domain/protocol.js";
-import { buildMemberTurnPrompt } from "../domain/promptBuilder.js";
 import { applyMemberTeamActions } from "./actionApplier.js";
+import { coordinationFollowup } from "./coordinationDecision.js";
 import type {
   MemberTurnDispatchContext,
   MemberTurnExecutorDeps,
@@ -56,35 +57,8 @@ export async function runSingleMemberTurn(
   const currentPart = () =>
     abortController.signal.reason !== TEAM_OBSERVER_CLOSED &&
     store.getRoom(roomId)?.partIndex === room.partIndex;
-  // 重试事件可能挤掉原提问。按邀请序号保留当时的输入，旧版断点从未读消息中定位提问。
-  const unread = store
-    .listMessages(roomId, member.lastReadSeq)
-    .filter((msg) => msg.partIndex === room.partIndex);
-  const inviteSeq =
-    context.inviteSeq ??
-    (context.isResume &&
-    !context.assignedCall &&
-    !context.completedSiblingCalls?.length &&
-    isTeamSessionFailure(member.lastErrorCode, member.lastErrorMessage)
-      ? unread.findLast((msg) => msg.senderType === "user")?.seq
-      : undefined);
-  const unreadMessages = inviteSeq ? unread.filter((msg) => msg.seq <= inviteSeq) : unread;
-  const observeOnly = context.isResume && shouldObserveMemberTurn(member, unread, inviteSeq);
-  const unreadAttachments = unreadMessages
-    .filter((msg) => msg.senderType === "user" && msg.attachments.length > 0)
-    .flatMap((msg) => msg.attachments)
-    .slice(-12);
-
-  const prompt = buildMemberTurnPrompt({
-    room,
-    member: updatedMember,
-    members,
-    unreadMessages,
-    goal: store.getGoalState(roomId).goal,
-    tasks: store.listTasks(roomId),
-    memories: store.listMemories(roomId, [member.roleName]),
-    ...context,
-  });
+  const { prompt, invite, inviteSeq, observeOnly, coordinationOnly, unreadAttachments } =
+    prepareTurnInput(store, room, member, members, context);
 
   const abortKey = `${roomId}:${memberId}`;
   // 插话、委派汇总可能重叠，同成员的后续回合不能覆盖上一轮的停止句柄。
@@ -99,13 +73,12 @@ export async function runSingleMemberTurn(
     const request: MemberTurnRunRequest = {
       room,
       member: currentMember,
+      coordinationOnly,
       ...(observeOnly
         ? {
             observeTurn: {
               messageId: member.lastTurnMessageId,
-              invite: unreadMessages.find(
-                (msg) => msg.seq === inviteSeq && msg.senderType === "user",
-              ),
+              invite,
             },
           }
         : {}),
@@ -256,6 +229,21 @@ export async function runSingleMemberTurn(
       if (!currentPart()) return;
     }
 
+    const planning = coordinationOnly && !context.completedSiblingCalls?.length;
+    if (planning) {
+      const clarification = coordinationFollowup(
+        store,
+        request,
+        result,
+        currentMember,
+        activeSelection,
+      );
+      if (clarification) {
+        result = await runner.runMemberTurn(clarification);
+        if (!currentPart()) return;
+      }
+    }
+
     const endNow = nowFn();
     const latestSeq = store.getRoomSnapshot(roomId, 0)?.latestSeq ?? member.lastReadSeq;
 
@@ -282,6 +270,7 @@ export async function runSingleMemberTurn(
     }
 
     const { cleanText, actions } = parseTeamActionsFromReply(result.text);
+    const delegates = coordinationOnly ? actions?.delegate : undefined;
     const replyMentions = parseUserMentions(cleanText, members).displayTokens;
     const appended = store.appendMessage(roomId, {
       roomId,
@@ -293,7 +282,13 @@ export async function runSingleMemberTurn(
       senderName: member.displayName,
       senderRole: member.roleName,
       senderModel: formatModelLabel(activeSelection),
-      text: cleanText || "已完成任务。",
+      text:
+        cleanText ||
+        (delegates?.length
+          ? "正在分配成员任务。"
+          : coordinationOnly
+            ? "本轮未派发成员任务。"
+            : "已完成任务。"),
       mentions: replyMentions,
       attachments: [],
       ...(result.toolSummary ? { toolSummary: result.toolSummary } : {}),
@@ -310,14 +305,7 @@ export async function runSingleMemberTurn(
       lastReadSeq: Math.max(latestSeq, appended.seq),
       updatedAt: endNow,
     });
-    const postRoom = store.getRoom(roomId);
-    if (
-      postRoom &&
-      postRoom.status === "running" &&
-      !store.listMembers(roomId).some((m) => m.status === "working")
-    ) {
-      store.updateRoom({ ...postRoom, status: "idle", updatedAt: endNow });
-    }
+    // 房间在整批成员及汇总结束后统一收口，避免派发前短暂切到空闲。
     if (context.assignedCall) {
       store.upsertCall({
         ...context.assignedCall,
@@ -327,7 +315,6 @@ export async function runSingleMemberTurn(
       });
     }
     deps.clearLiveTurn(roomId, memberId);
-    notifyRoom(roomId, "message");
 
     // 补取迟到答复仅恢复展示和任务板结算，不能再次执行委派或其他副作用。
     if (actions && !observeOnly) {
@@ -345,9 +332,17 @@ export async function runSingleMemberTurn(
       for (const notice of applied.notices) {
         notifyRoom(roomId, "notice", notice);
       }
-      if (actions.delegate?.length && updatedMember.isAdmin) {
-        await deps.onAdminDelegations(roomId, updatedMember, actions.delegate);
-      }
+    }
+    // 单独的任务动作没有后续委派事件，必须先写入再通知，否则订阅方读到的仍是空板。
+    notifyRoom(roomId, "message");
+    // 保留讨论答复，但派发结果只能由协调器确认，不能把模型正文中的承诺当成委派成功。
+    if (planning && !actions && cleanText && members.some(canReceiveDelegation)) {
+      appendSystemEvent(room, "没有收到有效的分工决定，本轮未派发任务。可直接 @成员 指定工作。", {
+        kind: "delegate_rejected",
+      });
+    }
+    if (delegates?.length && !abortController.signal.aborted) {
+      await deps.onAdminDelegations(roomId, updatedMember, delegates);
     }
   } catch (err) {
     // 底层 V4 命令拒收或 RPC 异常必须收敛为失败状态并通知用户，避免成员永远停在「执行中」。

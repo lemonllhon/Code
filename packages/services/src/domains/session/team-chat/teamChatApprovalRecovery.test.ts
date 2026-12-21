@@ -160,6 +160,46 @@ test("resolving a legacy timeout approval leaves the original checkpoint usable"
   assert.equal(result.members[0]?.lastErrorCode, "member_turn_timeout");
 });
 
+test("typing continue with a legacy timeout keeps the original invite even without source metadata", async (t) => {
+  const observed: (number | undefined)[] = [];
+  const f = await setup(t, {
+    async runMemberTurn(req) {
+      observed.push(req.observeTurn?.invite?.seq);
+      return { text: "原回合已完成" };
+    },
+  });
+  const { roomId, store } = f;
+  const fields = { roomId, partIndex: 1, mentions: [], attachments: [], createdAt: 1 };
+  const original = store.appendMessage(roomId, {
+    ...fields,
+    messageId: "original",
+    envelope: "invite",
+    senderType: "user",
+    senderName: "你",
+    text: "查问题",
+  });
+  store.appendMessage(roomId, {
+    ...fields,
+    messageId: "timeout",
+    envelope: "event",
+    senderType: "system",
+    senderName: "系统",
+    text: "Member turn timed out waiting for completion.",
+    meta: { kind: "member_failed", memberId: "chief" },
+  });
+  store.upsertMember(roomId, {
+    ...f.snapshot().members[0]!,
+    status: "failed",
+    lastErrorCode: "session_unavailable",
+    lastErrorMessage: "旧会话恢复失败",
+    boundSessionId: "original",
+  });
+  const receipt = await f.service.sendMessage({ roomId, text: "继续" });
+  await setImmediate();
+  assert.deepEqual(observed, [original.seq]);
+  assert.equal(receipt.resumedCheckpoint, true);
+});
+
 test("old, foreign and user-authored timeout text cannot turn an unsent invitation into a progress check", async (t) => {
   const f = await setup(t, {});
   const chief = {

@@ -57,7 +57,8 @@ export interface TeamChatStorePort {
   listMembers(roomId: string): TeamMember[];
   appendMessage(roomId: string, message: Omit<TeamMessage, "seq">): TeamMessage;
   listMessages(roomId: string, afterSeq?: number): TeamMessage[];
-  upsertCall(call: TeamCall): TeamCall;
+  /** 同事务维护对应的任务卡。只有首次委派需要传入标题。 */
+  upsertCall(call: TeamCall, taskTitle?: string): TeamCall;
   listCalls(roomId: string): TeamCall[];
   upsertGoal(roomId: string, goal: TeamGoal | null, pastGoals: readonly TeamGoal[]): void;
   getGoalState(roomId: string): { goal: TeamGoal | null; pastGoals: TeamGoal[] };
@@ -77,6 +78,8 @@ export const TEAM_OBSERVER_CLOSED = Symbol("team-observer-closed");
 export interface MemberTurnRunRequest {
   room: TeamRoom;
   member: TeamMember;
+  /** 只限制当前管理员协调轮，不改变会话或工作树的权限。 */
+  coordinationOnly?: boolean;
   /** 旧群缺少树 ID 时只借用已有成员定位工作树，不复用其对话。 */
   worktreeSourceSessionId?: string;
   /** 只观察原任务。无可核验凭据时也不能退化成新建或重发。 */
