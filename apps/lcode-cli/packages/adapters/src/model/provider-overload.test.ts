@@ -119,6 +119,52 @@ test("a successful HTTP status does not hide an HTTP/2 peer disconnect", () => {
   assert.equal(classifyModelFailure(error, AbortSignal.abort()).reason, "cancelled");
 });
 
+test("Node HTTP/2 resets inside successful SDK responses preserve the Runner/Core retry boundary", () => {
+  const reset = Object.assign(new Error("synthetic reset"), { code: "ERR_HTTP2_STREAM_ERROR" });
+  const wrap = (cause: unknown, statusCode = 200) =>
+    new APICallError({
+      message: "Failed to process successful response",
+      url: "https://example.test/responses",
+      requestBodyValues: {},
+      statusCode,
+      cause: new TypeError("terminated", { cause }),
+    });
+  for (const error of [reset, wrap(reset)]) {
+    const failure = classifyModelFailure(error);
+    assert.equal(failure.reason, "network_error");
+    assert.equal(failure.retryable, true);
+    assert.equal(failure.statusCode, error === reset ? undefined : 200);
+    assert.equal(classifyModelFailure(error, AbortSignal.abort()).reason, "cancelled");
+    for (const [attempt, committed, expected] of [
+      [1, false, true],
+      [1, true, false],
+      [3, false, false],
+    ] as const) {
+      const decision = resolveStreamFailureDecision({
+        attempt,
+        maxAttempts: 3,
+        emittedRetryBoundaryEvent: committed,
+        error,
+        failure,
+        responseHeaders: {},
+      });
+      assert.equal(decision.canRetry, expected);
+    }
+  }
+  assert.equal(classifyModelFailure(wrap(reset, 401)).reason, "auth_failed");
+  assert.deepEqual(
+    classifyModelFailure(wrap(reset, 409)),
+    classifyModelFailure(wrap(undefined, 409)),
+  );
+  for (const cause of [
+    new Error("Stream closed with error code NGHTTP2_INTERNAL_ERROR"),
+    Object.assign(new Error("closed"), { code: "ERR_HTTP2_INVALID_STREAM" }),
+    { code: "ERR_HTTP2_STREAM_ERROR" },
+  ]) {
+    assert.equal(classifyModelFailure(wrap(cause)).retryable, false);
+  }
+});
+
 test("a premature transport EOF uses the network budget before visible output only", () => {
   const wrap = (cause: Error) =>
     new APICallError({

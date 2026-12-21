@@ -251,12 +251,20 @@ export function isProxyFailure(code?: string): boolean {
   return code?.toUpperCase().includes("PROXY") ?? false;
 }
 
+const NODE_HTTP2_STREAM_ERROR = "ERR_HTTP2_STREAM_ERROR";
+
 export function isPrematureTransportClose(error: unknown): boolean {
   const seen = new WeakSet<object>();
   let current = error;
   while (current && !markSeen(current, seen)) {
     const record = asRecord(current);
     const message = record.message;
+    // SSE 收到 200 后仍可能被重置。SDK 会把 Node 的错误包在 terminated 的 cause 内，
+    // 只认原生错误码，避免误把供应商业务字段或明确的 HTTP 拒绝交给流恢复。
+    if (current instanceof Error && record.code === NODE_HTTP2_STREAM_ERROR) {
+      const status = getStatusCode(error);
+      return status === undefined || status === 200;
+    }
     // 只接受精确传输断连信号（含原生客户端对端断连 Peer disconnected），不匹配自由业务文案或截断 JSON。
     if (message === "HTTP/2 peer closed the connection" || message === "Peer disconnected")
       return true;
