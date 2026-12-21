@@ -30,8 +30,9 @@ test("background extraction verifies then commits through the governed port with
     ],
   );
   assert.notEqual(h.requests[0]!.messages, h.requests[1]!.messages);
+  // 增量提取与核验的预算分别为 16384、8192，此夹具模型的单次输出上限是 8192。
   assert.equal(h.requests[0]!.options!.maxOutputTokens, 8192);
-  assert.equal(h.requests[1]!.options!.maxOutputTokens, 4096);
+  assert.equal(h.requests[1]!.options!.maxOutputTokens, 8192);
   assert.equal(h.saved[0]!.draft.sources.filter((source) => source.kind === "session").length, 1);
   assert.equal(h.saved[0]!.draft.sources[0]!.boundaryMessageId, h.boundary);
   assert.equal(h.runtime.memoryExtractionScheduler!.getCursor(), h.boundary);

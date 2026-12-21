@@ -76,7 +76,11 @@ test("local memory storage remains configurable while workspace memory is disabl
     </LCodeIntlProvider>,
   );
   assert.match(markup, /data-testid="settings-memory-storage-location"/);
+  assert.match(markup, /aria-label="首选记忆存储位置"/);
   assert.match(markup, /本机资料目录/);
+  assert.match(markup, /不会自动写入项目/);
+  assert.match(markup, /每个会话只使用一处记忆/);
+  assert.match(markup, /只补齐缺少的文件/);
   assert.match(markup, /保留原文件/);
   assert.match(markup, /多文件夹项目以主文件夹为准/);
   assert.doesNotMatch(markup, /data-testid="settings-memory-storage-location"[^>]*disabled/);

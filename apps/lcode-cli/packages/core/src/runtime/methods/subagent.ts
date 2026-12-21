@@ -57,7 +57,7 @@ import { deriveChildClientPorts } from "../helpers/child-client-ports.js";
 import { createCoordinatorResponsePort } from "../../subagent/coordinator-response.js";
 import { isStaleBranchRuntimeTaskEvent } from "./runtime-command-generation.js";
 import { loadPersistentAgentMemory } from "../../subagent/persistent-memory.js";
-import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
+import { runtimeProjectMemoryRoot } from "../helpers/project-memory.js";
 import { createOfficialCuaPolicy } from "../../subagent/computer-use-policy.js";
 import {
   resolveSubagentSkillPort,
@@ -224,10 +224,7 @@ export function createDefaultSubagentPort(
       // 若父工作区未启用或缺少 projectMemory 适配器端口，则在构建期直接下架 Memory* 工具，杜绝暴露不可用工具。
       const childMemoryRoot =
         persistentMemory?.rootDir ??
-        resolveEnabledProjectMemoryRoot(
-          this.config,
-          this.config.workspacePath ?? this.workspaceRoot,
-        );
+        runtimeProjectMemoryRoot(this, this.config.workspacePath ?? this.workspaceRoot);
       const childProjectMemoryAvailable = Boolean(
         childMemoryRoot && childFileSystemPort?.projectMemory,
       );

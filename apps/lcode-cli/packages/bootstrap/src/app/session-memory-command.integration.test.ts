@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createNodeFileSystemAdapter, createSqliteSessionStore } from "@lcode/adapters";
+import { denyProjectMemoryDirectory } from "./memory-preference.test-support.js";
 import { AgentRuntime, resolveProjectMemoryRoot } from "@lcode/core";
 import {
   createInMemorySessionEventStore,
@@ -14,22 +15,31 @@ import {
 } from "@lcode/contracts";
 import { listProtocolSlashCommands } from "../lcode-protocol/slash-commands.js";
 
-for (const storageLocation of ["workspace", "profile"] as const) {
+for (const location of ["workspace", "profile", "fallback"] as const) {
+  const fallback = location === "fallback";
+  const storageLocation = fallback ? "workspace" : location;
+  const actual = fallback ? "profile" : storageLocation;
   for (const { enabled, use } of [
     { enabled: true, use: true },
     { enabled: false, use: true },
     { enabled: true, use: false },
   ]) {
-    test(`submitted /memory inventories and maintains the selected ${storageLocation} root (enabled=${enabled}, use=${use})`, async () => {
+    if (fallback && (!enabled || !use)) continue;
+    test(`submitted /memory inventories and maintains the selected ${location} root (enabled=${enabled}, use=${use})`, async (t) => {
       const root = await mkdtemp(join(await realpath(tmpdir()), "explicit-memory-"));
+      if (fallback) denyProjectMemoryDirectory(t, root);
       const cliStorageRoot = join(root, "profile");
       const workspaceIdentity = "fixture-project";
       const memory = { enabled, use, storageLocation, cliStorageRoot, workspaceIdentity };
-      const active = resolveProjectMemoryRoot({ ...memory, workspacePath: root });
+      const active = resolveProjectMemoryRoot({
+        ...memory,
+        storageLocation: actual,
+        workspacePath: root,
+      });
       const alternate = resolveProjectMemoryRoot({
         ...memory,
         workspacePath: root,
-        storageLocation: storageLocation === "profile" ? "workspace" : "profile",
+        storageLocation: actual === "profile" ? "workspace" : "profile",
       });
       const store = createSqliteSessionStore({ dbPath: join(root, "session.db") });
       const sessionId = "sess_memory_command_fixture" as SessionId;

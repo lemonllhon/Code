@@ -19,6 +19,7 @@ import {
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { AgentRuntime } from "../agent-runtime.js";
+import { buildRoleTeamRosterOverlay } from "../../subagent/role-roster-overlay.js";
 import { createEvent } from "./events.js";
 import {
   appendProjectMemoryRecallForTurn,
@@ -40,7 +41,10 @@ import {
 
 test("ordinary requests share their projected messages with the request event", () => {
   const state = createLoopState([createRuntimeUserEntry("task")]);
-  const request = beginTurnModelRequest({ config: {} } as AgentRuntimeInternal, state);
+  const request = beginTurnModelRequest(
+    { config: { subagents: { enabled: false } } } as AgentRuntimeInternal,
+    state,
+  );
   assert.equal(request.recordedMessages, request.messages);
 });
 
@@ -56,7 +60,8 @@ test("output continuations apply only the current project instruction", async ()
     content: "Unique project instruction V1",
     selection,
   };
-  Object.assign(model.properties, { contextWindow: 14500 });
+  // 按当前文本估算器缩小夹具窗口，只有长提示词所在的续轮会触发输出预算裁剪。
+  Object.assign(model.properties, { contextWindow: 13000 });
   Object.assign(model.optionSpecs.maxOutputTokens, { max: 8000 });
   const caps: number[] = [];
   const second = {
@@ -204,12 +209,18 @@ test("turn-loop micro and auto compact detach recall and restore it after canoni
       _trace: TraceContext,
       _events: SessionEvent[],
       _signal: AbortSignal,
-      context: { phase: string; turnRequestState: RegularTurnLoopState["turnRequestState"] },
+      context: {
+        phase: string;
+        turnRequestState: RegularTurnLoopState["turnRequestState"];
+        lastCompactWasCapacityPressure?: boolean;
+      },
     ) {
       calls.push("auto");
       assert.equal(context.phase, CompactPhase.MidTurn);
       assert.deepEqual(context.turnRequestState.entries, [microSummary]);
       context.turnRequestState.entries = [autoSummary];
+      // 只有实际发生容量压缩才会计入快速回填保护。
+      context.lastCompactWasCapacityPressure = true;
       return "compacted" as const;
     },
   } as unknown as AgentRuntimeInternal;
@@ -230,18 +241,24 @@ test("turn-loop records and persists the filtered projection without mutating ca
   const canonicalHistory = new MessageHistoryImpl();
   const canonical = createRuntimeUserEntry("canonical real user");
   const outputStyle = systemReminderAttachmentEntry("output_style", "style remains recorded");
-  canonicalHistory.init([canonical, outputStyle]);
+  // 角色策略首次出现会写入正式历史。预置已有策略，同时验证请求投影不会重复追加它。
+  const roster = systemReminderAttachmentEntry(
+    "role_team_roster",
+    buildRoleTeamRosterOverlay({ profiles: [], autoRoleDelegation: true }),
+  );
+  canonicalHistory.init([canonical, outputStyle, roster]);
   const canonicalBefore = JSON.stringify(canonicalHistory.borrowReadOnlyRuntimeEntries());
   const recall = systemReminderAttachmentEntry("memory_recall", "private recalled fact");
   const sessionRecall = systemReminderAttachmentEntry(
     "session_recall",
     "private prior-session fact",
   );
-  const state = createLoopState([
+  const expectedEntries = [
     ...canonicalHistory.borrowReadOnlyRuntimeEntries(),
     recall,
     sessionRecall,
-  ]);
+  ];
+  const state = createLoopState([...expectedEntries]);
   const persisted: SessionEvent[] = [];
   const runtime = {
     appendEvent: async (event: SessionEvent) => {
@@ -264,6 +281,7 @@ test("turn-loop records and persists the filtered projection without mutating ca
     /private recalled fact|private prior-session fact/u,
   );
   assert.equal(request.requestEntries.at(-1), sessionRecall);
+  assert.deepEqual(request.requestEntries, expectedEntries);
   assert.equal(JSON.stringify(canonicalHistory.borrowReadOnlyRuntimeEntries()), canonicalBefore);
   assert.doesNotMatch(canonicalBefore, /memory_recall|session_recall|private recalled fact/u);
 
@@ -314,7 +332,7 @@ test("bound guidance follows the built-in system prefix and changes only at requ
   };
   const runtime = {
     activeForegroundExecution: active,
-    config: {},
+    config: { subagents: { enabled: false } },
   } as unknown as AgentRuntimeInternal;
   const request = (supportsMidConversationSystem: boolean) =>
     beginTurnModelRequest(runtime, {
@@ -461,6 +479,7 @@ test("a fork resolves the destination binding when its admitted input had no pro
     messageHistory: { setCacheMiss() {}, borrowReadOnlyRuntimeEntries: () => [input] },
     config: {
       taskType: "fork",
+      subagents: { enabled: false },
       readProjectPromptPolicy: async (model: typeof target) => {
         assert.deepEqual(model, target);
         if (++reads === 1) throw new Error("temporary read failure");

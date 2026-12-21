@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { denyProjectMemoryDirectory } from "./memory-preference.test-support.js";
 import {
   createNodeExecutionAdapter,
   createNodeFileSystemAdapter,
@@ -18,14 +19,27 @@ import {
   type SessionId,
 } from "@lcode/contracts";
 
-test("real Bash cwd, SQLite cold resume and legacy path records retain one project-local memory scope", async (t) => {
+test("real Bash cwd, SQLite cold resume and legacy path records retain one project-local memory scope", (t) =>
+  verifyMemoryScope(t, "workspace"));
+test("a fallback profile survives real extraction, SQLite cold resume and legacy paths without duplicate writes", (t) =>
+  verifyMemoryScope(t, "fallback"));
+test("two unwritable locations allow ordinary turns without unusable memory tools or extraction", (t) =>
+  verifyMemoryScope(t, "unavailable"));
+
+async function verifyMemoryScope(
+  t: test.TestContext,
+  mode: "workspace" | "fallback" | "unavailable",
+) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "lcode-memory-cwd-"));
+  if (mode !== "workspace") denyProjectMemoryDirectory(t, root, mode === "unavailable");
+  const fallback = mode === "fallback";
   const dbPath = join(root, "session.db");
   const store = createSqliteSessionStore({ dbPath });
   let coldStore: ReturnType<typeof createSqliteSessionStore> | undefined;
   const execution = createNodeExecutionAdapter();
   const sessionId = "memory-scope-cold-fixture" as SessionId;
   let auxiliaryRequests = 0;
+  const exposedTools: string[] = [];
   const model = {
     providerId: "fixture",
     modelId: "fixture",
@@ -39,8 +53,10 @@ test("real Bash cwd, SQLite cold resume and legacy path records retain one proje
     },
     bind: () => model,
     generateText: async (request: ModelRequest) => {
-      if (request.tools?.length)
+      if (request.tools?.length) {
+        exposedTools.push(...request.tools.map((tool) => tool.name));
         return { text: "Completed fixture.", finishReason: "stop", usage: {} };
+      }
       auxiliaryRequests++;
       const evidence = JSON.parse(String(request.messages[1]!.content));
       if (evidence.items)
@@ -92,7 +108,7 @@ test("real Bash cwd, SQLite cold resume and legacy path records retain one proje
         subagents: { enabled: false },
         mcp: { enabled: false },
         titleGeneration: { enabled: false },
-        toolAllowlist: ["Bash"],
+        toolAllowlist: ["Bash", "MemorySearch", "MemoryHistory", "MemoryReview"],
       },
       {
         sessionStore,
@@ -123,15 +139,35 @@ test("real Bash cwd, SQLite cold resume and legacy path records retain one proje
       JSON.stringify(probe).includes("child"),
       "real node subprocess executes in changed cwd",
     );
-    await runtime.executeTurn(
+    const turn = await runtime.executeTurn(
       "Remember the durable fixture requires a stable project root.",
       undefined,
       { abortSignal: t.signal },
     );
     await drain(runtime);
+    if (mode === "unavailable") {
+      assert.equal(turn.response, "Completed fixture.");
+      assert.equal(runtime.isProjectMemoryEnabled(), false);
+      assert.equal(auxiliaryRequests, 0);
+      assert.ok(exposedTools.includes("Bash"));
+      assert.ok(!exposedTools.some((name) => name.startsWith("Memory")));
+      return;
+    }
     assert.equal(auxiliaryRequests, 2, "actual runtime schedules generator and verifier");
-    const memoryPath = join(root, ".lcode", "memory", "fact.md");
+    const active = resolveProjectMemoryRoot({
+      workspacePath: root,
+      cliStorageRoot: join(root, "profile", "cli"),
+      storageLocation: fallback ? "profile" : "workspace",
+    });
+    const memoryPath = join(active, "fact.md");
     assert.match(await readFile(memoryPath, "utf8"), /stable project root/u);
+    const search = await runtime.getToolExecutor().execute({
+      id: "fixture-search",
+      name: "MemorySearch",
+      input: { query: "fixture architecture" },
+    } as never);
+    assert.equal(search.success, true, JSON.stringify(search));
+    assert.match(JSON.stringify(search), /fact\.md/u);
     await assert.rejects(readFile(join(root, "child", ".lcode", "memory", "fact.md")), {
       code: "ENOENT",
     });
@@ -169,13 +205,15 @@ test("real Bash cwd, SQLite cold resume and legacy path records retain one proje
     await drain(legacy);
     assert.equal(auxiliaryRequests, 4, "old record directory fallback remains usable");
     assert.match(await readFile(memoryPath, "utf8"), /stable project root/u);
+    if (fallback)
+      await assert.rejects(readFile(join(root, ".lcode", "memory", "fact.md")), { code: "ENOENT" });
   } finally {
     runtime.beginShutdown();
     coldStore?.close();
     store.close();
     await rm(root, { recursive: true, force: true });
   }
-});
+}
 
 for (const original of ["profile", "workspace"] as const) {
   test(`real delayed ${original} Runtime keeps its root without reverting a newer placement`, async () => {

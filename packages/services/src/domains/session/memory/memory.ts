@@ -32,11 +32,15 @@ export interface IMemoryService {
   /** 列出本机 profile 与已知本地项目/工作树中的记忆；目录浏览不触发迁移。 */
   listProjectMemories(): Promise<ProjectMemoryWorkspaceSummary[]>;
 
-  /** 复制已知本机项目/工作树记忆并保留源，再通过 SettingService 提交位置。 */
+  /** 逐项目准备可用记忆根并保留源文件，SettingService 仅提交首选位置。 */
   changeStorageLocation(params: { location: "profile" | "workspace" }): Promise<{
     location: "profile" | "workspace";
     copiedCount: number;
     conflictCount: number;
+    /** 因权限限制而改用备用位置的项目数。 */
+    fallbackCount?: number;
+    /** 本次没有可用记忆位置的项目数。 */
+    unavailableCount?: number;
   }>;
 
   /** 原样读取一个 Project Memory Markdown 文件。 */

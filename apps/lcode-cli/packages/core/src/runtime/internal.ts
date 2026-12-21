@@ -126,6 +126,7 @@ export interface AgentRuntimeInternal
   contextSourceSnapshot?: ContextSourceSnapshot;
   latestContextBuildResult?: ContextBuildResult;
   memoryRoot?: string;
+  memoryRootPreparation?: Promise<string | undefined>;
   memoryIndexContent?: string;
   projectMemoryRecallIndex?: ProjectMemoryRecallIndex;
   memoryExtractionScheduler?: ProjectMemoryExtractionScheduler;

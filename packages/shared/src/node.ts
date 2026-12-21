@@ -62,6 +62,8 @@ export {
 export {
   resolveProjectMemoryRoot,
   prepareProjectMemoryStorage,
+  readPreparedMemoryLocation,
+  isMemoryStoragePermissionError,
   ProjectMemoryStorageError,
   type ProjectMemoryStorageLocation,
   type ProjectMemoryStorageInput,

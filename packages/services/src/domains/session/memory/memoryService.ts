@@ -1,12 +1,17 @@
 import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isRemoteWorkspaceIdentity } from "@lcode/shared";
-import { resolveProjectMemoryRoot, withFileLock } from "@lcode/shared/node";
+import {
+  readPreparedMemoryLocation,
+  resolveProjectMemoryRoot,
+  withFileLock,
+} from "@lcode/shared/node";
 import type { ISettingService } from "#src/domains/settings/app-settings/setting.js";
 import type { IMemoryService, ProjectMemoryWorkspaceSummary } from "./memory.js";
 import { readProjectMemoryFileFromStableHandle } from "./projectMemoryStableRead.js";
 import {
   isMemoryNotFound,
+  isUnavailableMemoryPath,
   listMemoryFiles,
   requireMemoryDirectoryChain,
   requireMemoryFile,
@@ -80,7 +85,7 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
           const stat = await lstat(memoryRoot);
           if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
         } catch (error) {
-          if (isMemoryNotFound(error)) continue;
+          if (isUnavailableMemoryPath(error)) continue;
           throw error;
         }
         result.push({
@@ -91,7 +96,7 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
         });
       }
     } catch (error) {
-      if (!isMemoryNotFound(error)) throw error;
+      if (!isUnavailableMemoryPath(error)) throw error;
     }
     if (options.settingService) {
       for (const [workspacePath, label] of workspacePaths) {
@@ -133,7 +138,7 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
             });
           }
         } catch (error) {
-          if (!isMemoryNotFound(error)) throw error;
+          if (!isUnavailableMemoryPath(error)) throw error;
         }
       }
     }
@@ -176,19 +181,24 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
         throw new Error("Remote Project Memory workspace cannot be read from local MemoryService");
       }
       const settings = options.settingService ? await options.settingService.get() : undefined;
-      const preferred: "profile" | "workspace" =
-        settings?.memoryStorageLocation === "workspace" ? "workspace" : "profile";
+      const input = {
+        cliStorageRoot: cliStorageRoot(),
+        workspacePath: resolve(workspacePath),
+        workspaceIdentity,
+        storageLocation: settings?.memoryStorageLocation ?? "profile",
+        storageRevision: settings?.memoryStorageRevision ?? 0,
+      };
+      // 只读预览不能触发迁移。回退期间优先读取同一身份和偏好版本已准备的根，避免同名旧文件遮住当前记忆。
+      const prepared = await readPreparedMemoryLocation(input).catch((error: unknown) => {
+        if (!isUnavailableMemoryPath(error)) throw error;
+        return undefined;
+      });
+      const preferred = prepared ?? input.storageLocation;
       const candidates: ReadonlyArray<"profile" | "workspace"> =
         preferred === "workspace" ? ["workspace", "profile"] : ["profile", "workspace"];
-      const resolvedPath = resolve(workspacePath);
-      let notFoundError: unknown = null;
+      let unavailableError: unknown;
       for (const storageLocation of candidates) {
-        const memoryRoot = resolveProjectMemoryRoot({
-          cliStorageRoot: cliStorageRoot(),
-          workspacePath: resolvedPath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
-          storageLocation,
-        });
+        const memoryRoot = resolveProjectMemoryRoot({ ...input, storageLocation });
         try {
           const filePath = await requireMemoryFile(memoryRoot, params.fileName);
           return await readProjectMemoryFileFromStableHandle({
@@ -199,14 +209,11 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
             },
           });
         } catch (error) {
-          if (isMemoryNotFound(error)) {
-            notFoundError ??= error;
-            continue;
-          }
-          throw error;
+          if (!isUnavailableMemoryPath(error)) throw error;
+          if (!unavailableError || isMemoryNotFound(unavailableError)) unavailableError = error;
         }
       }
-      throw notFoundError ?? new Error("Project Memory file not found");
+      throw unavailableError ?? new Error("Project Memory file not found");
     },
     async getWorkspaceGovernance(params) {
       const scope = (await scopes()).find((candidate) => candidate.id === params.workspaceId);
@@ -253,6 +260,8 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
           throw new Error("Project Memory storage revision is exhausted or invalid");
         let copiedCount = 0;
         let conflictCount = 0;
+        let fallbackCount = 0;
+        let unavailableCount = 0;
         for (const workspace of await listLocalMemoryWorkspaces(
           settings,
           options.worktreeService,
@@ -269,6 +278,11 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
             },
             options.worktreeService,
           );
+          if (!result) {
+            unavailableCount++;
+            continue;
+          }
+          if (result.effectiveLocation && result.effectiveLocation !== location) fallbackCount++;
           copiedCount += result.copiedCount;
           conflictCount += result.conflictCount;
         }
@@ -276,7 +290,13 @@ export function createMemoryService(options: MemoryServiceOptions = {}): IMemory
           memoryStorageLocation: location,
           memoryStorageRevision: storageRevision,
         });
-        return { location, copiedCount, conflictCount };
+        return {
+          location,
+          copiedCount,
+          conflictCount,
+          ...(fallbackCount ? { fallbackCount } : {}),
+          ...(unavailableCount ? { unavailableCount } : {}),
+        };
       });
     },
   };

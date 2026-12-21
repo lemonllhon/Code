@@ -19,7 +19,7 @@
 
 长会话日志确认 5 次自动提取在 4096 总输出处以 `length` 结束，其中两次正文为空、输出全为推理。最低公开档位不保证供应商关闭推理，不能仅增加解析容错或接纳部分 JSON。
 
-- 自动 incremental profile 的生成/核验总输出上限分别为 8192/4096；全量手动 review 保持 4096/2048。页式证据窗口也使用相同自动档位，并分别按模型输出上限和 contextWindow/8 截小；输入窗口及 context 预留按较大的生成上限计算，不能挤占核验空间。
+- 自动 incremental profile 的生成和核验总输出上限已经按[后续预算调整](user-logs-remediation-2026-12-13.md)提高到 16384 和 8192，全量手动 review 保持 4096 和 2048。页式证据窗口也使用相同自动档位，并分别按模型输出上限和 contextWindow/8 截小。输入窗口及 context 预留按较大的生成上限计算，不能挤占核验空间。
 - 原最低公开推理档、输入/候选/字符上限、两阶段验证、取消和 CAS 不变。不新增请求、供应商特判、自动升档重试或历史补提取。`length` 即使包含合法片段也必须拒绝。
 - Runtime/SessionStore/ProjectMemory 所有者和 Desktop continuous / 手机 replayable 的事件顺序保持原契约，见 [会话错误调查](session-error-reliability.md)。回归须覆盖旧预算不足而新预算下完整返回，以及模型输出/context 更小的情况；可控模型不能证明真实供应商生成质量。
 

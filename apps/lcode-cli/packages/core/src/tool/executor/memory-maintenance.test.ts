@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CollaborationMode } from "@lcode/contracts";
 import { PermissionService } from "../../permission/service.js";
+// 按运行时入口先初始化工具表，避免单独加载记忆处理器时循环读取未完成的注册项。
+import { builtInTools } from "../handlers/index.js";
 import { memoryReviewToolEntry, memorySearchToolEntry } from "../handlers/memory.js";
 import { memoryHistoryToolEntry } from "../handlers/memory-history.js";
-import { builtInTools } from "../handlers/index.js";
 import { resolveRuntimePermissionCapability } from "./permission-capability.js";
 import { applyMemoryFilePermission } from "./memory-file-permission.js";
 import { runPreToolUseHooks, runPostToolUseHooks, runPermissionRequestHooks } from "./hook-flow.js";

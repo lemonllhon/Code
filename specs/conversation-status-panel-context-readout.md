@@ -112,7 +112,7 @@ sequenceDiagram
   - `ProjectRuleReadoutItem` 在纯模型层保留快照已有字段 `rawPath`、`revision` 与 `facts`（`InstructionProjectFacts`）；
   - **规则文件预览（`status === "loaded"`）**：按需调用当前工作区 `IFileService.readTextFile({ path: rawPath, offset: 0, length: 16_384 })`（覆盖本地桌面、远端 SSH/WSL/Docker 与手机 Web 远控），并在前端会话级有界 LRU/Map 缓存（上限 32 项、切会话或工作区自动失效、并发去重并丢弃过期响应）；
   - **项目概况预览（`status === "facts"`）**：直接消费快照内的 `facts`（`root`、`packageManager`、`scripts`、`files`），零磁盘 I/O 秒开结构化清单；
-  - **记忆召回预览**：秒开快照内的完整未截断 `title`、`type`、`filename`、`description` 与屏蔽状态；对于**本地工作区**，通过 `IMemoryService.readWorkspaceMemoryFile({ workspacePath, workspaceIdentity, fileName })`（后端复用 `resolveProjectMemoryRoot` + `requireMemoryFile` 严格目录链与防穿越校验，优先查当前存储位置并在 `ENOENT` 时回查另一本地存储位置，严格拒绝远端 identity 与非本地路径）按需读取并剥离 YAML frontmatter 后展示 Markdown 正文；对于**远端工作区或服务不可用场景**，严禁误读本机磁盘，平滑降级展示快照完整标题、文件名与 `description` 摘要并附只读降级提示。
+  - **记忆召回预览**立即展示快照中的完整 `title`、`type`、`filename`、`description` 与屏蔽状态。对于**本地工作区**，通过 `IMemoryService.readWorkspaceMemoryFile({ workspacePath, workspaceIdentity, fileName })` 按需读取并剥离 YAML frontmatter 后展示 Markdown 正文。后端按[记忆存储偏好](workspace-memory-storage-location.md)优先读取同一项目、同一偏好版本已准备的实际位置，无匹配标记时使用设置中的首选位置。仅在文件缺失（`ENOENT`）或权限受限（`EPERM`、`EACCES`、`EROFS`）时回查同一项目身份的另一位置。两处都使用 `resolveProjectMemoryRoot` 与 `requireMemoryFile` 校验目录链和路径，不触发迁移。显式按来源打开的文件只从指定根读取。对于**远端工作区或服务不可用场景**，严禁误读本机磁盘，降级展示快照完整标题、文件名与 `description` 摘要并附只读降级提示。
 - **悬停位置、样式与触屏隔离**：
   - **桌面端跟行左浮（精简正文卡）**：复用 Radix `HoverCard` + Portal（不被面板滚动容器裁切），固定 `side="left"`、`align="start"`、`sideOffset={10}`、`collisionPadding={12}`，悬停延迟 `200ms` / 离开缓冲 `140ms`，鼠标移入浮层卡内保持打开并支持独立滚动阅读；
   - **两层悬停粒度**：
@@ -131,6 +131,6 @@ sequenceDiagram
 - **R05（门禁与无回归）**：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、V4 协议与状态面板存量测试全绿。
 - **R06（宽屏自适应高度与滚动顶栏零重叠）**：独立 Chromium 浏览器在 `1440px` 宽 `@container/conversation`（含高窗格与矮分屏窗格）下验证展开卡片能突破旧 `512px`（`32rem`）上限伸展利用下方空间且不超过窗格净高、内容不足时紧凑贴合不强行拉满，以及在卡片内滚动后 `data-status-panel-chrome="true"` 与滚动内容及首位 `自动分工` 开关零边界重叠；在 `390px` 窄屏下仍受 `min(64dvh, 32rem)` 约束且按钮可点击。
 - **R07（项目规则与记忆召回悬停 / 触屏内容预览）**：
-  - 本地 `IMemoryService.readWorkspaceMemoryFile` 单元测试验证按 `(workspacePath, workspaceIdentity)` 精确命中当前 `storageLocation` 及 `ENOENT` 时回查另一存储位置、支持 worktree 身份隔离，并拒绝远端 identity、非本地路径及 `..` / 符号链接穿越；
+  - 本地 `IMemoryService.readWorkspaceMemoryFile` 测试验证按 `(workspacePath, workspaceIdentity)` 命中已准备的实际位置，缺失或权限受限时回查另一位置。同名文件不遮挡回退期间的记忆，worktree 身份保持隔离，拒绝远端 identity、非本地路径及 `..` 或符号链接穿越。
   - UI 单测验证 `buildConversationContextReadoutModel` 保留 `rawPath`、`revision`、`facts`，中英文 i18n 键集完全对齐，缓存命中去重与远端工作区零本地 I/O 降级；
   - 独立 Chromium E2E 验证 `1440px` 下收起态主行悬停弹总览卡、展开后悬停规则文件/项目概况/记忆条目在面板左侧弹出（`card.right <= panel.left`）且鼠标移入卡片可保持打开并滚动、点击「屏蔽」不误触预览；`390px` 下点击条目文字弹出预览弹窗并可通过关闭按钮或 `Escape` 关闭、点击「屏蔽」直接切换不弹预览。

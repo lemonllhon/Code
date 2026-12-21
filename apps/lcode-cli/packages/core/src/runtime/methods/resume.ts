@@ -148,6 +148,11 @@ export async function resumeFromStore(
   this.messageHistory = new MessageHistoryImpl();
   this.contextBuilder = null;
   this.contextInitialized = false;
+  // 冷恢复可能切换项目身份或重新命中首选位置，不沿用前一作用域的登记和索引。
+  this.memoryRootPreparation = undefined;
+  this.memoryRoot = undefined;
+  this.memoryIndexContent = undefined;
+  this.projectMemoryRecallIndex = undefined;
   this.mutedMemoryFilenames = undefined;
   this.mutedMemoryRecallLoaded = false;
   this.mutedMemoryRecallDirty = false;

@@ -71,7 +71,8 @@ const worktreeWorkspaceCatalog: ProjectMemoryWorkspaceSummary = {
     },
   ],
 };
-const includeWorktreeCatalog = new URLSearchParams(window.location.search).has("worktree-memory");
+const fixtureOptions = new URLSearchParams(window.location.search);
+const includeWorktreeCatalog = fixtureOptions.has("worktree-memory");
 let snapshot = {
   location: "profile" as Location,
   revision: 0,
@@ -231,7 +232,7 @@ const memoryService: IMemoryService = {
         });
       if (failure) {
         failure = false;
-        throw new Error("Fixture target is read-only");
+        throw new Error("Fixture copy exceeds its safety budget");
       }
       const copiedCount = location === "workspace" && !snapshot.projectCopied ? 1 : 0;
       emit({ projectCopied: snapshot.projectCopied || location === "workspace" });
@@ -239,7 +240,14 @@ const memoryService: IMemoryService = {
         memoryStorageLocation: location,
         memoryStorageRevision: snapshot.revision + (location === snapshot.location ? 0 : 1),
       });
-      return { location, copiedCount, conflictCount: 1 };
+      return {
+        location,
+        copiedCount,
+        conflictCount: 1,
+        ...(fixtureOptions.has("restricted-memory") && location === "workspace"
+          ? { fallbackCount: 2, unavailableCount: 1 }
+          : {}),
+      };
     } finally {
       emit({ pending: false });
     }

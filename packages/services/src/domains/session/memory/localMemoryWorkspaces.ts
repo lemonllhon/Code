@@ -7,9 +7,9 @@ import type {
   IWorktreeService,
   WorktreeBinding,
 } from "#src/domains/workspace-git/worktree/contract.js";
-import { prepareProjectMemoryStorage } from "@lcode/shared/node";
+import { isMemoryStoragePermissionError, prepareProjectMemoryStorage } from "@lcode/shared/node";
 import { getConversationWorkspaceDir } from "#src/foundation/paths.js";
-import { isMemoryNotFound } from "./projectMemoryCatalog.js";
+import { isUnavailableMemoryPath } from "./projectMemoryCatalog.js";
 
 export interface LocalMemoryWorkspace {
   workspacePath: string;
@@ -138,7 +138,8 @@ export async function listLocalMemoryWorkspaces(
         throw new Error("Project Memory workspace directory cannot be a link");
       if (stat.isDirectory()) existing.push(scope);
     } catch (error) {
-      if (!isMemoryNotFound(error)) throw error;
+      // 最近项目可能位于已撤销访问权的系统目录，无法验证项目根时跳过该目录。
+      if (!isUnavailableMemoryPath(error)) throw error;
     }
   }
   return existing;
@@ -150,9 +151,18 @@ export async function prepareLocalMemoryStorage(
   workspace: LocalMemoryWorkspace,
   input: Parameters<typeof prepareProjectMemoryStorage>[0],
   worktreeService?: MemoryWorktreeService,
-) {
+): Promise<Awaited<ReturnType<typeof prepareProjectMemoryStorage>> | undefined> {
+  // 只有记忆准备器耗尽允许的位置才能跳过当前项目。工作树租约和绑定核验失败必须上报。
+  const prepare = async () => {
+    try {
+      return await prepareProjectMemoryStorage(input);
+    } catch (error) {
+      if (!isMemoryStoragePermissionError(error)) throw error;
+      return undefined;
+    }
+  };
   const binding = workspace.worktreeBinding;
-  if (!binding) return prepareProjectMemoryStorage(input);
+  if (!binding) return prepare();
   if (!worktreeService) throw new Error("Project Memory worktree owner is unavailable");
   // 原因：发现与复制之间可能已开始归档/删除，单次 lstat 不能保护工作树目录生命周期。
   // 复用原 checkout shared lease 并在锁内重读 owner，防止复制创建已删除目录；不等待独占 writer。
@@ -178,7 +188,7 @@ export async function prepareLocalMemoryStorage(
       (current.workspaceIdentity?.trim() || "") !== (binding.workspaceIdentity?.trim() || "")
     )
       throw new Error("Project Memory worktree scope changed before storage preparation");
-    return await prepareProjectMemoryStorage(input);
+    return await prepare();
   } finally {
     await worktreeService.releaseCheckout({ token: lease.token, ownerId: lease.ownerId });
   }

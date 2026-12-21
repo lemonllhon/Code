@@ -276,7 +276,13 @@ export interface ProjectMemoryPort {
     storageLocation: "profile" | "workspace";
     storageRevision?: number;
     previousStorageLocation?: "profile" | "workspace";
-  }): Promise<{ rootDir: string; copiedCount: number; conflictCount: number }>;
+  }): Promise<{
+    rootDir: string;
+    copiedCount: number;
+    conflictCount: number;
+    /** Only returned when the storage owner selected an allowed fallback for this workspace. */
+    effectiveLocation?: "profile" | "workspace";
+  }>;
   /** Optional bounded observation capability; content writes remain on this port. */
   effects?: ProjectMemoryEffectPort;
   learning?: ProjectMemoryLearningPort;

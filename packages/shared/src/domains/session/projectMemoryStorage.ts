@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstat, opendir } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRemoteWorkspaceIdentity } from "../runtime-environment/remote-workspace-identity.js";
 import { withFileLock } from "../../node/privateFilePersistence.js";
 import {
+  isMemoryStoragePermissionError,
   localMemoryStoragePath,
   memoryStorageErrorCode,
   MemoryStorageDirectories,
@@ -11,7 +12,16 @@ import {
   readMemoryStorageFile,
   publishMemoryStorageFile,
 } from "../../node/projectMemoryStorageIO.js";
-export { ProjectMemoryStorageError } from "../../node/projectMemoryStorageIO.js";
+import {
+  FILE_LIMIT,
+  copyMemoryFiles,
+  memoryFileBaseline,
+  verifyMemoryWritable,
+} from "../../node/projectMemoryStorageTransfer.js";
+export {
+  isMemoryStoragePermissionError,
+  ProjectMemoryStorageError,
+} from "../../node/projectMemoryStorageIO.js";
 
 export type ProjectMemoryStorageLocation = "profile" | "workspace";
 export interface ProjectMemoryStorageInput {
@@ -64,16 +74,15 @@ export function resolveProjectMemoryRoot(input: ProjectMemoryStorageInput): stri
   return join(input.cliStorageRoot, "memories", "projects", `${slug}-${hash}`, "memory");
 }
 
-const FILE_LIMIT = 256;
-const SCAN_LIMIT = 1024;
-const DEPTH_LIMIT = 8;
-const FILE_BYTES = 256 * 1024;
-const TOTAL_BYTES = 16 * 1024 * 1024;
-const MARKER_BYTES = 4096;
+const MARKER_BYTES = 4096 + FILE_LIMIT * 68;
 type LocationMarker = {
+  schemaVersion: 1 | 2 | 3;
   workspaceKey: string;
   location: ProjectMemoryStorageLocation;
-} & ({ schemaVersion: 1 } | { schemaVersion: 2; storageRevision: number });
+  storageRevision?: number;
+  fallbackBaseline?: string[];
+  pendingRead?: true;
+};
 
 function assertStorageRevision(revision: number | undefined): void {
   if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0))
@@ -85,7 +94,8 @@ function isOlderPreparation(
   revision: number | undefined,
 ): boolean {
   return (
-    marker?.schemaVersion === 2 && (revision === undefined || revision < marker.storageRevision)
+    marker?.storageRevision !== undefined &&
+    (revision === undefined || revision < marker.storageRevision)
   );
 }
 
@@ -105,76 +115,138 @@ async function readMarker(
   if (
     !marker ||
     typeof marker !== "object" ||
-    ![1, 2].includes(marker.schemaVersion) ||
-    Object.keys(marker).length !== (marker.schemaVersion === 1 ? 3 : 4) ||
+    ![1, 2, 3].includes(marker.schemaVersion) ||
     marker.workspaceKey !== key
   )
     throw new ProjectMemoryStorageError("invalid_marker");
   assertLocation(marker.location);
-  if (marker.schemaVersion === 2) {
+  const versioned =
+    marker.schemaVersion === 2 ||
+    (marker.schemaVersion === 3 && marker.storageRevision !== undefined);
+  const fallback = marker.fallbackBaseline !== undefined;
+  const pending = marker.pendingRead === true;
+  if (
+    (marker.schemaVersion === 3) !== (fallback || pending) ||
+    Object.keys(marker).length !== 3 + Number(versioned) + Number(fallback) + Number(pending)
+  )
+    throw new ProjectMemoryStorageError("invalid_marker");
+  if (versioned) {
     if (typeof marker.storageRevision !== "number")
       throw new ProjectMemoryStorageError("invalid_marker");
     assertStorageRevision(marker.storageRevision);
   }
+  if (
+    fallback &&
+    (marker.location !== "workspace" ||
+      !Array.isArray(marker.fallbackBaseline) ||
+      marker.fallbackBaseline.length > FILE_LIMIT ||
+      marker.fallbackBaseline.some(
+        (id: unknown) => typeof id !== "string" || !/^[a-f0-9]{64}$/u.test(id),
+      ))
+  )
+    throw new ProjectMemoryStorageError("invalid_marker");
   return marker;
 }
 
-async function sourceFiles(
-  rootDir: string,
-  directories: MemoryStorageDirectories,
-): Promise<Array<{ name: string; bytes: Buffer }>> {
-  const files: Array<{ name: string; bytes: Buffer }> = [];
-  let scanned = 0;
-  let totalBytes = 0;
-  const walk = async (directory: string, prefix: string, depth: number): Promise<void> => {
-    await directories.chain(directory);
-    const stream = await opendir(directory);
-    for await (const entry of stream) {
-      if (++scanned > SCAN_LIMIT) throw new ProjectMemoryStorageError("budget_exceeded");
-      const path = join(directory, entry.name);
-      const info = await lstat(path);
-      if (info.isSymbolicLink()) throw new ProjectMemoryStorageError("invalid_path");
-      const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (info.isDirectory()) {
-        if (depth >= DEPTH_LIMIT) throw new ProjectMemoryStorageError("budget_exceeded");
-        await walk(path, name, depth + 1);
-      } else if (entry.name.endsWith(".md")) {
-        if (
-          !info.isFile() ||
-          name.length > 240 ||
-          name
-            .split("/")
-            .some(
-              (part) =>
-                /[. ]$|[<>:"|?*\\]/u.test(part) ||
-                [...part].some((char) => char.charCodeAt(0) < 32) ||
-                /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(part),
-            )
-        )
-          throw new ProjectMemoryStorageError("invalid_path");
-        if (files.length >= FILE_LIMIT) throw new ProjectMemoryStorageError("budget_exceeded");
-        const bytes = await readMemoryStorageFile(path, FILE_BYTES, directories);
-        if (!bytes) throw new ProjectMemoryStorageError("invalid_path");
-        if ((totalBytes += bytes.length) > TOTAL_BYTES)
-          throw new ProjectMemoryStorageError("budget_exceeded");
-        files.push({ name, bytes });
-      }
-    }
-  };
-  await walk(rootDir, "", 0);
-  return files.sort((left, right) => left.name.localeCompare(right.name));
+/** 仅查询已准备且匹配当前偏好版本的实际位置。查看记忆不能发起迁移或创建目录。 */
+export async function readPreparedMemoryLocation(
+  input: ProjectMemoryStorageInput,
+): Promise<ProjectMemoryStorageLocation | undefined> {
+  assertStorageRevision(input.storageRevision);
+  const location = input.storageLocation ?? "profile";
+  assertLocation(location);
+  const profile = resolveProjectMemoryRoot({ ...input, storageLocation: "profile" });
+  const path = join(dirname(profile), "storage-location.json");
+  try {
+    const marker = await readMarker(path, workspaceKey(input), new MemoryStorageDirectories());
+    if (!marker || marker.location !== location || marker.storageRevision !== input.storageRevision)
+      return undefined;
+    return marker.fallbackBaseline ? "profile" : location;
+  } catch (error) {
+    if (memoryStorageErrorCode(error) === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
-export async function prepareProjectMemoryStorage(
-  input: ProjectMemoryStorageInput & {
-    storageLocation: ProjectMemoryStorageLocation;
-    previousStorageLocation?: ProjectMemoryStorageLocation;
-  },
-): Promise<{ rootDir: string; copiedCount: number; conflictCount: number }> {
+async function withStorageLocks<T>(
+  roots: string[],
+  run: (directories: MemoryStorageDirectories) => Promise<T>,
+) {
+  const directories = new MemoryStorageDirectories();
+  for (const root of roots) {
+    await directories.chain(root, true);
+    await directories.chain(join(dirname(root), "memory-state"), true);
+  }
+  const locks = [
+    ...new Set(roots.map((root) => join(dirname(root), "memory-state", "writer"))),
+  ].sort((left, right) =>
+    process.platform === "win32"
+      ? left.toLowerCase().localeCompare(right.toLowerCase())
+      : left.localeCompare(right),
+  );
+  const lock = async (index: number, operation: () => Promise<T>): Promise<T> => {
+    if (index === locks.length) return operation();
+    await directories.validate();
+    try {
+      const info = await lstat(`${locks[index]!}.lock`);
+      if (!info.isDirectory() || info.isSymbolicLink())
+        throw new ProjectMemoryStorageError("invalid_path");
+    } catch (error) {
+      if (memoryStorageErrorCode(error) !== "ENOENT") throw error;
+    }
+    return withFileLock(locks[index]!, () => lock(index + 1, operation));
+  };
+  return lock(0, async () => {
+    await directories.validate();
+    for (const path of locks) {
+      const info = await lstat(`${path}.lock`);
+      if (!info.isDirectory() || info.isSymbolicLink())
+        throw new ProjectMemoryStorageError("invalid_path");
+    }
+    return run(directories);
+  });
+}
+
+function containsPath(left: string, right: string) {
+  const value = relative(left, right);
+  return !isAbsolute(value) && value !== ".." && !value.startsWith(`..${sep}`);
+}
+
+function checkSeparateRoots(profile: string, workspace: string) {
+  if (
+    containsPath(profile, workspace) ||
+    containsPath(workspace, profile) ||
+    containsPath(join(dirname(profile), "memory-state"), workspace) ||
+    containsPath(join(dirname(workspace), "memory-state"), profile)
+  )
+    throw new ProjectMemoryStorageError("invalid_path");
+}
+
+type PrepareInput = ProjectMemoryStorageInput & {
+  storageLocation: ProjectMemoryStorageLocation;
+  previousStorageLocation?: ProjectMemoryStorageLocation;
+};
+
+interface PreparedMemory {
+  rootDir: string;
+  copiedCount: number;
+  conflictCount: number;
+  effectiveLocation?: ProjectMemoryStorageLocation;
+}
+
+function needsProjectRoot(input: PrepareInput, marker: LocationMarker | undefined) {
+  if (input.storageLocation === "workspace") return true;
+  if (isOlderPreparation(marker, input.storageRevision)) return false;
+  if (marker?.pendingRead) return true;
+  if (marker?.fallbackBaseline) return false;
+  return marker?.location === "workspace" || input.previousStorageLocation === "workspace";
+}
+
+export async function prepareProjectMemoryStorage(input: PrepareInput): Promise<PreparedMemory> {
   assertLocation(input.storageLocation);
   assertStorageRevision(input.storageRevision);
   if (input.previousStorageLocation !== undefined) assertLocation(input.previousStorageLocation);
-  const rootDir = resolveProjectMemoryRoot(input);
+  const preferred = resolveProjectMemoryRoot(input);
   const profile = localMemoryStoragePath(
     resolveProjectMemoryRoot({ ...input, storageLocation: "profile" }),
   );
@@ -185,126 +257,119 @@ export async function prepareProjectMemoryStorage(
   await directories.chain(join(dirname(profile), "memory-state"), true);
   const markerPath = join(dirname(profile), "storage-location.json");
   const initial = await readMarker(markerPath, key, directories);
-  let needsWorkspace =
-    input.storageLocation === "workspace" ||
-    (!isOlderPreparation(initial, input.storageRevision) &&
-      (initial?.location === "workspace" || input.previousStorageLocation === "workspace"));
 
-  // 原因：设置命令和首次 Runtime 初始化可并发；profile writer 锁同时串行迁移标记。
-  // 初读marker过期时至多重新取得一次双根锁，绝不逆序追加锁或无限重试。
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const workspace = needsWorkspace
-      ? resolveProjectMemoryRoot({ ...input, storageLocation: "workspace" })
-      : undefined;
-    if (workspace) {
-      const contained = (left: string, right: string) => {
-        const value = relative(left, right);
-        return !isAbsolute(value) && value !== ".." && !value.startsWith(`..${sep}`);
+  async function prepare(
+    workspace?: string,
+    readOnly = false,
+  ): Promise<PreparedMemory | undefined> {
+    const roots = workspace && !readOnly ? [profile, workspace] : [profile];
+    return withStorageLocks(roots, async (pins) => {
+      const marker = await readMarker(markerPath, key, pins);
+      const fallback = readOnly && input.storageLocation === "workspace";
+      const result: PreparedMemory = {
+        rootDir: fallback ? profile : preferred,
+        copiedCount: 0,
+        conflictCount: 0,
+        ...(fallback ? { effectiveLocation: "profile" } : {}),
       };
-      if (
-        contained(profile, workspace) ||
-        contained(workspace, profile) ||
-        contained(join(dirname(profile), "memory-state"), workspace) ||
-        contained(join(dirname(workspace), "memory-state"), profile)
-      )
-        throw new ProjectMemoryStorageError("invalid_path");
-    }
-    const roots = [profile, ...(workspace ? [workspace] : [])];
-    for (const root of roots) {
-      await directories.chain(root, true);
-      await directories.chain(join(dirname(root), "memory-state"), true);
-    }
-    const locks = [
-      ...new Set(roots.map((root) => join(dirname(root), "memory-state", "writer"))),
-    ].sort((left, right) =>
-      process.platform === "win32"
-        ? left.toLowerCase().localeCompare(right.toLowerCase())
-        : left.localeCompare(right),
-    );
-    const lock = async <T>(index: number, operation: () => Promise<T>): Promise<T> => {
-      if (index === locks.length) return operation();
-      await directories.validate();
-      try {
-        const info = await lstat(`${locks[index]!}.lock`);
-        if (!info.isDirectory() || info.isSymbolicLink())
-          throw new ProjectMemoryStorageError("invalid_path");
-      } catch (error) {
-        if (memoryStorageErrorCode(error) !== "ENOENT") throw error;
-      }
-      return withFileLock(locks[index]!, () => lock(index + 1, operation));
-    };
-    const result = await lock(0, async () => {
-      await directories.validate();
-      for (const path of locks) {
-        const info = await lstat(`${path}.lock`);
-        if (!info.isDirectory() || info.isSymbolicLink())
-          throw new ProjectMemoryStorageError("invalid_path");
-      }
-      const marker = await readMarker(markerPath, key, directories);
-      // 原因：旧Runtime可在设置切换后才首次初始化；锁只提供串行顺序，不代表配置新旧。
-      // 旧版本只使用其冻结根，不能反向复制/回退marker并复活新位置已删除的文件。
+      // 老会话和无版本 CLI 不能覆盖更新的选择，也不能反向复制或复活已删除记忆。
       if (isOlderPreparation(marker, input.storageRevision)) {
         if (input.previousStorageLocation !== undefined)
           throw new ProjectMemoryStorageError("revision_conflict");
-        return { rootDir, copiedCount: 0, conflictCount: 0 };
+        return result;
       }
       if (
-        marker?.schemaVersion === 2 &&
+        marker?.storageRevision !== undefined &&
         marker.storageRevision === input.storageRevision &&
         marker.location !== input.storageLocation
       )
         throw new ProjectMemoryStorageError("revision_conflict");
-      if (!workspace && marker?.location === "workspace") return undefined;
-      let copiedCount = 0;
-      let conflictCount = 0;
+      if (!workspace && needsProjectRoot(input, marker)) return undefined;
+
+      await verifyMemoryWritable(result.rootDir, pins);
       const explicitSwitch =
         input.previousStorageLocation !== undefined &&
         input.previousStorageLocation !== input.storageLocation;
-      const versionChanged =
-        input.storageRevision !== undefined &&
-        (marker?.schemaVersion !== 2 || marker.storageRevision !== input.storageRevision);
-      if (marker?.location !== input.storageLocation || explicitSwitch || versionChanged) {
-        // 原因：copy后setting提交可能失败，marker不能替代SettingService的权威旧位置；
-        // 显式重试必须补齐旧位置期间新增文件，Runtime无previous仍保持不复活删除文件。
-        const previous = input.previousStorageLocation ?? marker?.location ?? "profile";
-        if (previous !== input.storageLocation) {
-          const source = previous === "profile" ? profile : workspace!;
-          // 先冻结并验证所有源文件及总预算，再写任何目标文件。
-          const files = await sourceFiles(source, directories);
-          for (const file of files) {
-            const target = join(rootDir, ...file.name.split("/"));
-            await directories.chain(dirname(target), true);
-            let current = await readMemoryStorageFile(target, FILE_BYTES, directories);
-            if (!current && (await publishMemoryStorageFile(target, file.bytes, directories)))
-              copiedCount++;
-            else {
-              current ??= await readMemoryStorageFile(target, FILE_BYTES, directories);
-              if (!current || !current.equals(file.bytes)) conflictCount++;
-            }
-          }
-        }
-        const next: LocationMarker = {
-          workspaceKey: key,
-          location: input.storageLocation,
-          ...(input.storageRevision === undefined
-            ? { schemaVersion: 1 as const }
-            : { schemaVersion: 2 as const, storageRevision: input.storageRevision }),
-        };
-        // 原因：固定staging名在崩溃后会永久阻断重试；随机临时文件原子替换同一marker。
-        if (
-          !(await publishMemoryStorageFile(
-            markerPath,
-            Buffer.from(JSON.stringify(next)),
-            directories,
-            Boolean(marker),
-          ))
-        )
-          throw new ProjectMemoryStorageError("invalid_marker");
+      const unchanged =
+        marker?.location === input.storageLocation &&
+        marker.storageRevision === input.storageRevision;
+      if (
+        unchanged &&
+        !marker.pendingRead &&
+        fallback === Boolean(marker.fallbackBaseline) &&
+        (!explicitSwitch || fallback)
+      )
+        return result;
+
+      // 标记保存偏好版本，临时回退不能伪装成设置切换。同一版本恢复只补齐新增或修改过的文件。
+      // 待读取只描述尚未导入的项目文件，不能把正在使用的本机目录误当成项目目录。
+      const previous =
+        marker?.pendingRead && input.storageLocation === "profile"
+          ? "workspace"
+          : marker?.fallbackBaseline
+            ? "profile"
+            : (input.previousStorageLocation ?? marker?.location ?? "profile");
+      let baseline: string[] | undefined;
+      if (fallback) {
+        baseline =
+          marker?.fallbackBaseline?.slice() ??
+          (previous === "workspace" ? await memoryFileBaseline(profile, pins) : []);
       }
-      return { rootDir, copiedCount, conflictCount };
+      let pendingRead: true | undefined;
+      if (workspace && (fallback || previous !== input.storageLocation)) {
+        const source = result.rootDir === profile ? workspace : profile;
+        const copied = await copyMemoryFiles(source, result.rootDir, pins, {
+          readOnly,
+          skip: source === profile ? marker?.fallbackBaseline : undefined,
+          imported: baseline,
+        });
+        if (copied) Object.assign(result, copied);
+        // 无法读取不是空目录。保留待补齐状态，后续获得权限时仅执行一次。
+        else if (unchanged && marker.pendingRead && fallback === Boolean(marker.fallbackBaseline))
+          return result;
+        else pendingRead = true;
+      }
+      if (baseline && baseline.length > FILE_LIMIT)
+        throw new ProjectMemoryStorageError("budget_exceeded");
+      const next: LocationMarker = {
+        workspaceKey: key,
+        location: input.storageLocation,
+        schemaVersion: fallback || pendingRead ? 3 : input.storageRevision === undefined ? 1 : 2,
+        storageRevision: input.storageRevision,
+        fallbackBaseline: baseline,
+        pendingRead,
+      };
+      if (
+        !(await publishMemoryStorageFile(
+          markerPath,
+          Buffer.from(JSON.stringify(next)),
+          pins,
+          Boolean(marker),
+        ))
+      )
+        throw new ProjectMemoryStorageError("invalid_marker");
+      return result;
     });
+  }
+
+  // 只持有 profile 锁时发现另一个会话切换到了项目，先释放，再按全局顺序取得双根锁。
+  if (!needsProjectRoot(input, initial)) {
+    const result = await prepare();
     if (result) return result;
-    needsWorkspace = true;
+  }
+  const workspace = resolveProjectMemoryRoot({ ...input, storageLocation: "workspace" });
+  checkSeparateRoots(profile, workspace);
+  try {
+    const result = await prepare(workspace);
+    if (result) return result;
+  } catch (error) {
+    // 安装目录可能可以读取，却无法创建 .lcode 或 writer.lock。释放全部锁后只锁本机根，
+    // 重新核对同一项目和版本。资料目录自己的错误不能通过改写项目规避。
+    if (!isMemoryStoragePermissionError(error)) throw error;
+    const path = (error as NodeJS.ErrnoException).path;
+    if (path && containsPath(dirname(profile), path)) throw error;
+    const result = await prepare(workspace, true);
+    if (result) return result;
   }
   throw new ProjectMemoryStorageError("invalid_marker");
 }

@@ -2976,18 +2976,6 @@ const zhCN: Record<string, string> = {
     "在新建会话或应用重启后恢复的会话中使用增强 Find 和 Grep。当前会话保持现有设置；Windows 的 Find 保持不变。",
   "settings.memory": "记忆",
   "settings.memory.workspaceMemory": "工作区记忆",
-  "settings.memory.storage.label": "记忆存储位置",
-  "settings.memory.storage.description":
-    "本机资料目录便于集中管理和备份，项目主文件夹便于随项目携带和迁移。切换会复制既有记忆并保留原文件，两处不会持续同步。适用于本机项目；多文件夹项目以主文件夹为准，远程工作区保持原位置。",
-  "settings.memory.storage.profile": "本机资料目录（默认）",
-  "settings.memory.storage.workspace": "项目主文件夹（.lcode/memory）",
-  "settings.memory.storage.saving": "正在复制记忆并保存设置…",
-  "settings.memory.storage.failed": "切换未能确认：{reason}。请重新打开此设置页确认当前位置。",
-  "settings.memory.storage.saved":
-    "已切换：复制 {copiedCount} 个文件，{conflictCount} 个同名内容冲突保留目标版本。原文件已保留。",
-  "settings.memory.storage.timing": "新建或重新打开的会话生效，已运行会话保持原位置。",
-  "settings.memory.storage.source.profile": "本机资料目录",
-  "settings.memory.storage.source.workspace": "项目主文件夹",
   "settings.memoryDescription":
     "在工作区中保存并复用长期上下文，新会话生效。开启后可能增加模型调用和 Token 成本。",
   "settings.memory.sessionRecall": "自动历史召回",

@@ -48,7 +48,9 @@ export const memorySearchToolEntry: ToolEntry = {
       signal: context.abortSignal,
       traceContext: context.traceContext,
     });
-    return { status: "ok", ...outcome };
+    // 屏蔽前的候选集只供会话面板使用，直接透传会破坏 MemorySearch 的严格输出契约。
+    const { candidateResults: _candidates, ...result } = outcome;
+    return { status: "ok", ...result };
   },
 };
 

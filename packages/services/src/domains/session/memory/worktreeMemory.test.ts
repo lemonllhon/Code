@@ -278,3 +278,25 @@ test("migration revalidates the binding under its checkout lease and never recre
     code: "ENOENT",
   });
 });
+
+test("a worktree lease denial is not a memory-directory permission fallback", async (t) => {
+  const f = await fixture(t);
+  let commits = 0;
+  const service = createMemoryService({
+    settingService: {
+      get: async () => f.settings(),
+      update: async () => {
+        commits++;
+      },
+    },
+    worktreeService: {
+      list: async () => [f.binding],
+      acquireCheckout: async () => {
+        throw Object.assign(new Error("checkout denied"), { code: "EPERM" });
+      },
+      releaseCheckout: async () => {},
+    },
+  });
+  await assert.rejects(service.changeStorageLocation({ location: "workspace" }), /checkout denied/);
+  assert.equal(commits, 0);
+});

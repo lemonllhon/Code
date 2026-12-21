@@ -1,4 +1,28 @@
 export const memoryGovernanceZhCN: Record<string, string> = {
+  "settings.memory.storage.label": "首选记忆存储位置",
+  "settings.memory.storage.description":
+    "本机资料目录便于集中备份，项目主文件夹便于随项目迁移。切换时只补齐缺少的文件，保留原文件，两处不实时同步。多文件夹项目以主文件夹为准，远程工作区保持原位置。",
+  "settings.memory.storage.profilePolicy":
+    "本机资料目录不可写时，本会话暂停记忆，不会自动写入项目。",
+  "settings.memory.storage.workspacePolicy":
+    "项目主文件夹不可写时，改用本机资料目录。恢复可写后，新会话会在项目中补齐缺少的文件。",
+  "settings.memory.storage.profile": "本机资料目录（默认）",
+  "settings.memory.storage.workspace": "项目主文件夹（.lcode/memory）",
+  "settings.memory.storage.saving": "正在复制记忆并保存设置…",
+  "settings.memory.storage.failed": "切换未能确认（{reason}）。请重新打开设置页确认首选位置。",
+  "settings.memory.storage.saved":
+    "已切换首选位置。已复制 {files}，跳过 {conflicts}，保留目标版本。原文件已保留。",
+  "settings.memory.storage.file.one": "{count} 个文件",
+  "settings.memory.storage.file.other": "{count} 个文件",
+  "settings.memory.storage.conflict.one": "{count} 个同名冲突",
+  "settings.memory.storage.conflict.other": "{count} 个同名冲突",
+  "settings.memory.storage.project.one": "{count} 个项目",
+  "settings.memory.storage.project.other": "{count} 个项目",
+  "settings.memory.storage.fallback": "{projects}改用本机资料目录。",
+  "settings.memory.storage.unavailable": "{projects}暂停记忆，任务可继续运行。",
+  "settings.memory.storage.timing": "每个会话只使用一处记忆。新设置在新建或重新打开会话时生效。",
+  "settings.memory.storage.source.profile": "本机资料目录",
+  "settings.memory.storage.source.workspace": "项目主文件夹",
   "settings.memory.status.enabled": "已开启",
   "settings.memory.status.disabled": "已关闭",
   "settings.memory.tabs.ariaLabel": "记忆管理分区",
@@ -73,6 +97,32 @@ export const memoryGovernanceZhCN: Record<string, string> = {
 };
 
 export const memoryGovernanceEnUS: Record<string, string> = {
+  "settings.memory.storage.label": "Preferred memory location",
+  "settings.memory.storage.description":
+    "Use the local profile for backups or keep memories with the project. Switching copies only missing files and keeps the originals without syncing. Multi-folder projects use the primary folder. Remote workspaces are unaffected.",
+  "settings.memory.storage.profilePolicy":
+    "If the local profile is read-only, memory pauses for the session. LCode won’t write memories to the project automatically.",
+  "settings.memory.storage.workspacePolicy":
+    "If the project folder is read-only, LCode uses the local profile. When the folder is writable again, new sessions copy missing files back to the project.",
+  "settings.memory.storage.profile": "Local profile (default)",
+  "settings.memory.storage.workspace": "Project primary folder (.lcode/memory)",
+  "settings.memory.storage.saving": "Copying memories and saving the setting…",
+  "settings.memory.storage.failed":
+    "Unable to confirm the switch ({reason}). Reopen settings to check the preferred location.",
+  "settings.memory.storage.saved":
+    "Preference saved. Copied {files} and kept the destination version for {conflicts}. Source files were kept.",
+  "settings.memory.storage.file.one": "{count} file",
+  "settings.memory.storage.file.other": "{count} files",
+  "settings.memory.storage.conflict.one": "{count} conflict",
+  "settings.memory.storage.conflict.other": "{count} conflicts",
+  "settings.memory.storage.project.one": "{count} project",
+  "settings.memory.storage.project.other": "{count} projects",
+  "settings.memory.storage.fallback": "{projects} switched to the local profile.",
+  "settings.memory.storage.unavailable": "Memory is paused for {projects}. Tasks can still run.",
+  "settings.memory.storage.timing":
+    "Each session uses one location. Changes apply to new or reopened sessions.",
+  "settings.memory.storage.source.profile": "Local profile",
+  "settings.memory.storage.source.workspace": "Project primary folder",
   "settings.memory.status.enabled": "Enabled",
   "settings.memory.status.disabled": "Disabled",
   "settings.memory.tabs.ariaLabel": "Memory management sections",

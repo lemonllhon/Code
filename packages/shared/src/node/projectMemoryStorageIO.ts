@@ -32,6 +32,11 @@ export const memoryStorageErrorCode = (error: unknown): string | undefined =>
     ? error.code
     : undefined;
 
+export function isMemoryStoragePermissionError(error: unknown): boolean {
+  const code = memoryStorageErrorCode(error);
+  return code === "EPERM" || code === "EROFS" || code === "EACCES";
+}
+
 export function localMemoryStoragePath(path: string): string {
   if (
     !isAbsolute(path) ||

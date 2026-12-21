@@ -1,9 +1,15 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { isMemoryStoragePermissionError } from "@lcode/shared/node";
 import type { ProjectMemoryFileSummary } from "./memory.js";
 
 export function isMemoryNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+// 列举及按工作区预览允许略过不可读路径。显式指定的记忆根和治理操作仍按原始错误处理。
+export function isUnavailableMemoryPath(error: unknown): boolean {
+  return isMemoryNotFound(error) || isMemoryStoragePermissionError(error);
 }
 
 function isMemoryFileName(name: string): boolean {
@@ -65,23 +71,24 @@ export async function requireMemoryFile(root: string, name: string): Promise<str
 }
 
 export async function listMemoryFiles(root: string): Promise<ProjectMemoryFileSummary[]> {
-  try {
-    await requireMemoryDirectoryChain(root);
-  } catch (error) {
-    if (isMemoryNotFound(error)) return [];
-    throw error;
-  }
   const files: ProjectMemoryFileSummary[] = [];
   let scanned = 0;
   async function visit(directory: string, prefix: string, depth: number): Promise<void> {
     if (depth > 8) throw new Error("Project Memory catalog exceeds directory depth limit");
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
+    let entries;
+    try {
+      await requireMemoryDirectoryChain(directory);
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch (error) {
+      if (isUnavailableMemoryPath(error)) return;
+      throw error;
+    }
+    for (const entry of entries) {
       if (++scanned > 1024) throw new Error("Project Memory catalog exceeds entry limit");
       if (entry.isSymbolicLink()) continue;
       const name = prefix ? `${prefix}/${entry.name}` : entry.name;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
-        await requireMemoryDirectoryChain(path);
         await visit(path, name, depth + 1);
       } else if (entry.isFile() && isMemoryFileName(name)) {
         try {
@@ -94,7 +101,7 @@ export async function listMemoryFiles(root: string): Promise<ProjectMemoryFileSu
             updatedAt: metadata.mtimeMs,
           });
         } catch (error) {
-          if (!isMemoryNotFound(error)) throw error;
+          if (!isUnavailableMemoryPath(error)) throw error;
         }
         if (files.length > 256) throw new Error("Project Memory catalog exceeds file limit");
       }

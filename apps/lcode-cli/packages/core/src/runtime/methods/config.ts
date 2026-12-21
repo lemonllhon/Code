@@ -24,6 +24,11 @@ import {
 } from "../helpers/child-client-ports.js";
 import type { AgentRuntimeConfig, ActiveTurnInfo } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import {
+  MEMORY_HISTORY_TOOL_NAME,
+  MEMORY_REVIEW_TOOL_NAME,
+  MEMORY_SEARCH_TOOL_NAME,
+} from "@lcode/contracts";
 import { cloneModelSelection } from "../model-selection.js";
 import { applyRuntimeExecutionState } from "../execution-state.js";
 
@@ -147,8 +152,18 @@ export function getTools(this: AgentRuntimeInternal, model?: Model): ModelToolCo
   if (this.cachedTools === null) {
     this.cachedTools = filterRuntimeVisibleTools.call(this, this.registry.toContracts());
   }
+  // 目录准备可能晚于工具缓存。无可用根时仅收起本会话不可执行的记忆工具。
+  const memoryUnavailable = this.memoryRootPreparation && !this.memoryRoot;
   return this.cachedTools
-    .filter((tool) => tool.name !== "WebSearch" || shouldExposeWebSearch.call(this, model))
+    .filter((tool) => {
+      if (tool.name === "WebSearch") return shouldExposeWebSearch.call(this, model);
+      return (
+        !memoryUnavailable ||
+        (tool.name !== MEMORY_SEARCH_TOOL_NAME &&
+          tool.name !== MEMORY_HISTORY_TOOL_NAME &&
+          tool.name !== MEMORY_REVIEW_TOOL_NAME)
+      );
+    })
     .map((tool) =>
       projectToolModelContract(tool, this.registry.get(tool.name), {
         model,
@@ -287,7 +302,9 @@ function shouldExposeWebSearch(this: AgentRuntimeInternal, model?: Model): boole
   if (!model) return true;
   if (model.properties.supportsNativeWebSearch) return true;
   // 仅当模型不支持原生搜索且用户显式配置了可用的外置兜底后端时，才暴露 WebSearch 工具。
-  return isWebSearchFallbackUsable(resolveEffectiveWebSearchFallback(this.config.webSearchFallback));
+  return isWebSearchFallbackUsable(
+    resolveEffectiveWebSearchFallback(this.config.webSearchFallback),
+  );
 }
 import {
   isWebSearchFallbackUsable,

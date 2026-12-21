@@ -17,7 +17,7 @@ import { isStaleBranchRuntimeTaskEvent } from "../methods/runtime-command-genera
 import { getSessionShellSelectionFromConfig } from "../methods/session-shell-environment.js";
 import { createRuntimeSessionModePort } from "../session-mode-port.js";
 import type { AgentRuntimeDeps } from "../types.js";
-import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
+import { runtimeProjectMemoryRoot } from "./project-memory.js";
 import { capabilityDiscoveryApplicable } from "../../tool/capability-exposure.js";
 import { registerBuiltInTools } from "../deps.js";
 import {
@@ -293,8 +293,7 @@ function createRuntimeToolExecutor(
     remoteSessionId: runtime.config.remoteSessionId,
     clientMode: runtime.config.clientMode,
     deliveryKind: runtime.config.deliveryKind,
-    getMemoryRoot: () =>
-      deps.memoryRoot ?? resolveEnabledProjectMemoryRoot(runtime.config, runtime.workspaceRoot),
+    getMemoryRoot: () => deps.memoryRoot ?? runtimeProjectMemoryRoot(runtime),
     getMemoryWorkspaceIdentity: () => runtime.config.memory?.workspaceIdentity,
     selectMemoryCandidates: (query) => {
       const root = deps.memoryRoot ?? runtime.memoryRoot;

@@ -4,6 +4,7 @@ import {
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
 import { resolveProjectMemoryRoot } from "../../memory/project-root.js";
+import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import {
   diffMemoryInventories,
   explicitSessionEvidence,
@@ -39,7 +40,11 @@ export async function runSessionMemoryCommand(
     sessionStore: store,
     projectContextForTools: project,
   } = runtime;
-  const storageLocation = memory?.storageLocation ?? "profile";
+  // 只读项目回退后，盘点、维护和只读对照必须分别指向生效根与原项目根。
+  const storageLocation =
+    root && root !== resolveEnabledProjectMemoryRoot(runtime.config, runtime.workspaceRoot)
+      ? "profile"
+      : (memory?.storageLocation ?? "profile");
   let alternateMemoryRoot: string | null = null;
   if (memory?.cliStorageRoot) {
     try {

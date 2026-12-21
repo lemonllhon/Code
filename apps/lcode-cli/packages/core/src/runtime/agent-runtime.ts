@@ -183,6 +183,7 @@ export class AgentRuntime {
   private contextSourceSnapshot?: ContextSourceSnapshot;
   private latestContextBuildResult?: ContextBuildResult;
   private memoryRoot?: string;
+  private memoryRootPreparation?: Promise<string | undefined>;
   private memoryIndexContent?: string;
   private projectMemoryRecallIndex?: ProjectMemoryRecallIndex;
   private memoryExtractionScheduler?: ProjectMemoryExtractionScheduler;
@@ -380,8 +381,7 @@ export class AgentRuntime {
 
 export interface AgentRuntime extends AgentRuntimeControlApi, AgentRuntimeExecutionApi {}
 
-// 原 class 方法不可枚举；先装配生命周期方法，保留 prototype 的既有定义顺序。
-// 状态仍仅存于同一个 AgentRuntime 实例，不把生命周期 API 变成实例状态。
+// 原类方法不可枚举，按原定义顺序装配，状态只存于同一实例。
 Object.defineProperties(AgentRuntime.prototype, {
   closeBrowserSession: { configurable: true, value: closeBrowserSession, writable: true },
   retainSessionStoreDependentCloseWork: {

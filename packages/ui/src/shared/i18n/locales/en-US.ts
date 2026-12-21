@@ -3163,20 +3163,6 @@ const enUS: Record<string, string> = {
     "Use enhanced Find and Grep in new sessions and sessions restored after an app restart. Active sessions keep their current setting; Find remains unchanged on Windows.",
   "settings.memory": "Memory",
   "settings.memory.workspaceMemory": "Workspace Memory",
-  "settings.memory.storage.label": "Memory storage location",
-  "settings.memory.storage.description":
-    "Use the local profile for central management and backups, or the project folder to carry memories when moving a project. Switching copies memories and keeps the source; the locations are not continuously synced. Local projects only; multi-folder projects use the primary folder. Remote workspaces keep their current location.",
-  "settings.memory.storage.profile": "Local profile (default)",
-  "settings.memory.storage.workspace": "Project primary folder (.lcode/memory)",
-  "settings.memory.storage.saving": "Copying memories and saving the setting…",
-  "settings.memory.storage.failed":
-    "Unable to confirm the switch: {reason}. Reopen these settings to check the current location.",
-  "settings.memory.storage.saved":
-    "Location changed: copied {copiedCount} files; kept the target version for {conflictCount} content conflicts. Source files were kept.",
-  "settings.memory.storage.timing":
-    "Applies to new or reopened sessions. Running sessions keep their current location.",
-  "settings.memory.storage.source.profile": "Local profile",
-  "settings.memory.storage.source.workspace": "Project primary folder",
   "settings.memoryDescription":
     "Save and reuse long-term context in workspaces. Applies to new sessions and may increase model requests and token costs.",
   "settings.memory.sessionRecall": "Automatic history recall",

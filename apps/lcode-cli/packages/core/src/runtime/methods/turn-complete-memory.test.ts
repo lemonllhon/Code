@@ -65,11 +65,12 @@ async function complete(
   const traceContext = createRootTraceContext();
   const runtime = {
     config: { memory: { enabled: true, cliStorageRoot: "fixture-storage" } },
+    branchGeneration: 0,
     sessionId: "session-fixture",
     workspaceRoot: "fixture-workspace",
     accountTargetTurnCompletion: async () => {},
     runtimeTaskRegistry: { all: () => ({}) },
-    messageHistory: { getCacheStats: () => ({}) },
+    messageHistory: { getCacheStats: () => ({}), borrowReadOnlyRuntimeEntries: () => [] },
     createEvent: event,
     appendEvent: async () => {
       completed += 1;
@@ -89,6 +90,8 @@ async function complete(
     modelResponse: "MemoryReview create is only text here",
     toolCallCount: 1,
     historyRoundCount: 1,
+    // 轮次完成先收集本轮的临时上下文，再判断是否提取记忆。夹具与真实请求共用分支版本。
+    turnRequestState: { branchGeneration: 0, entries: [] },
     tokenCount: 0,
     turnTraceContext: traceContext,
     ...statePatch,

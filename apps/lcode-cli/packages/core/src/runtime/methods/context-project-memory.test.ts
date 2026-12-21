@@ -8,6 +8,8 @@ import {
 } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
+import { memoryExtractionAdmission } from "../helpers/project-memory-extraction-admission.js";
+import { isProjectMemoryEnabled } from "../helpers/project-memory-extraction.js";
 import {
   createConfigOnlyContextSnapshot,
   ensureContextInitialized,
@@ -184,4 +186,107 @@ test("workspace storage rejects missing capability and a foreign prepared root b
     assert.deepEqual(h.calls, []);
     assert.notEqual(h.runtime.contextInitialized, true);
   }
+});
+
+test("a prepared fallback uses this identity's profile for context and extraction, once per runtime", async () => {
+  const h = harness();
+  const memory = h.runtime.config.memory!;
+  memory.workspaceIdentity = "isolated-project";
+  const profile = resolveEnabledProjectMemoryRoot(h.runtime.config, h.runtime.workspaceRoot)!;
+  memory.storageLocation = "workspace";
+  Object.assign(h.runtime, {
+    sessionStore: { readTranscriptWindow() {} },
+    isRemoteWorkspace: () => false,
+  });
+  let preparations = 0;
+  h.fileSystemPort.projectMemory!.prepareStorage = async (input) => {
+    assert.equal(input.storageLocation, "workspace");
+    preparations++;
+    return { rootDir: profile, effectiveLocation: "profile", copiedCount: 0, conflictCount: 0 };
+  };
+  const trace = h.runtime.rootTraceContext;
+  await Promise.all([
+    h.runtime.ensureContextInitialized(trace),
+    h.runtime.loadProjectMemoryRoot(trace),
+  ]);
+  assert.equal(await h.runtime.loadProjectMemoryRoot(trace), profile);
+  assert.equal(h.runtime.memoryRoot, profile);
+  assert.equal(memoryExtractionAdmission(h.runtime).root, profile);
+  assert.equal(preparations, 1);
+  assert.deepEqual(h.calls, [
+    { kind: "ensure", path: profile },
+    { kind: "register", path: profile },
+  ]);
+  assert.equal(h.runtime.config.memory!.storageLocation, "workspace");
+});
+
+test("a fallback cannot register a different identity or promote private storage to a project", async () => {
+  for (const promote of [true, false]) {
+    const h = harness();
+    const memory = h.runtime.config.memory!;
+    memory.storageLocation = promote ? "workspace" : "profile";
+    const wrongRoot = resolveEnabledProjectMemoryRoot(h.runtime.config, h.runtime.workspaceRoot)!;
+    memory.storageLocation = promote ? "profile" : "workspace";
+    if (!promote) memory.workspaceIdentity = "another-project";
+    h.fileSystemPort.projectMemory!.prepareStorage = async () => ({
+      rootDir: wrongRoot,
+      effectiveLocation: promote ? "workspace" : "profile",
+      copiedCount: 0,
+      conflictCount: 0,
+    });
+    await assert.rejects(h.runtime.ensureContextInitialized(h.runtime.rootTraceContext));
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test("unwritable storage skips memory for this runtime without hiding other initialization failures", async () => {
+  for (const code of [
+    "EPERM",
+    "EACCES",
+    "EROFS",
+    "EIO",
+    "ELOCKED",
+    "invalid_path",
+    "invalid_marker",
+    "revision_conflict",
+  ]) {
+    const h = harness();
+    let preparations = 0;
+    const error = Object.assign(new Error("fixture"), { code });
+    h.fileSystemPort.projectMemory!.prepareStorage = async () => {
+      preparations++;
+      throw error;
+    };
+    if (!["EPERM", "EACCES", "EROFS"].includes(code)) {
+      await assert.rejects(
+        h.runtime.ensureContextInitialized(h.runtime.rootTraceContext),
+        (caught) => caught === error,
+      );
+      assert.equal(h.runtime.contextInitialized, undefined);
+      continue;
+    }
+    await h.runtime.ensureContextInitialized(h.runtime.rootTraceContext);
+    assert.equal(await h.runtime.loadProjectMemoryRoot(h.runtime.rootTraceContext), undefined);
+    assert.equal(h.runtime.memoryRoot, undefined);
+    assert.equal(isProjectMemoryEnabled.call(h.runtime), false);
+    assert.equal(memoryExtractionAdmission(h.runtime).root, undefined);
+    assert.equal(h.runtime.config.memory!.enabled, true);
+    assert.equal(h.runtime.contextInitialized, true);
+    assert.equal(preparations, 1);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test("a permission loss inside registration never leaves a partially governed root available", async () => {
+  const h = harness();
+  h.fileSystemPort.projectMemory!.registerRoot = async () => {
+    throw createFileSystemError({
+      code: "permission_denied",
+      message: "registration denied",
+      cause: Object.assign(new Error(), { code: "EACCES" }),
+    });
+  };
+  await h.runtime.ensureContextInitialized(h.runtime.rootTraceContext);
+  assert.equal(h.runtime.memoryRoot, undefined);
+  assert.equal(h.runtime.contextInitialized, true);
 });

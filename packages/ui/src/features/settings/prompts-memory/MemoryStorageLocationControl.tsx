@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   TID_SETTINGS_MEMORY_STORAGE_LOCATION,
@@ -29,11 +29,16 @@ export function MemoryStorageLocationControl({
   onChange: (location: MemoryStorageLocation) => Promise<MemoryStorageChangeResult>;
 }) {
   const { intl } = useLCodeIntl();
+  const feedbackId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MemoryStorageChangeResult | null>(null);
   const active = useRef(true);
   const inFlight = useRef(false);
+  // 其他窗口切换首选位置后，不能在切回时重新展示上一次迁移的回退和冲突统计。
+  useEffect(() => {
+    setResult((previous) => (previous?.location === location ? previous : null));
+  }, [location]);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -71,7 +76,11 @@ export function MemoryStorageLocationControl({
       if (active.current) setBusy(false);
     }
   }
-  const message = (key: string) => intl.formatMessage({ id: `settings.memory.storage.${key}` });
+  const message = (key: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id: `settings.memory.storage.${key}` }, values);
+  const quantity = (key: "project" | "file" | "conflict", count: number) =>
+    message(`${key}.${count === 1 ? "one" : "other"}`, { count });
+  const saved = result?.location === location ? result : null;
   return (
     <>
       <SettingsRow
@@ -88,6 +97,7 @@ export function MemoryStorageLocationControl({
               size="lg"
               className="w-full"
               aria-label={message("label")}
+              aria-describedby={feedbackId}
               title={message(location)}
               data-testid={TID_SETTINGS_MEMORY_STORAGE_LOCATION}
             >
@@ -101,6 +111,7 @@ export function MemoryStorageLocationControl({
         }
       />
       <div
+        id={feedbackId}
         className="min-w-0 space-y-1 px-4 pb-3 text-ui-sm leading-5 text-foreground-subtle"
         data-testid={TID_SETTINGS_MEMORY_STORAGE_FEEDBACK}
       >
@@ -115,14 +126,25 @@ export function MemoryStorageLocationControl({
             {intl.formatMessage({ id: "settings.memory.storage.failed" }, { reason: error })}
           </p>
         ) : null}
-        {result ? (
-          <p role="status">
-            {intl.formatMessage(
-              { id: "settings.memory.storage.saved" },
-              { copiedCount: result.copiedCount, conflictCount: result.conflictCount },
-            )}
-          </p>
+        {saved ? (
+          <div role="status">
+            <p>
+              {message("saved", {
+                files: quantity("file", saved.copiedCount),
+                conflicts: quantity("conflict", saved.conflictCount),
+              })}
+            </p>
+            {saved.fallbackCount ? (
+              <p>{message("fallback", { projects: quantity("project", saved.fallbackCount) })}</p>
+            ) : null}
+            {saved.unavailableCount ? (
+              <p>
+                {message("unavailable", { projects: quantity("project", saved.unavailableCount) })}
+              </p>
+            ) : null}
+          </div>
         ) : null}
+        <p>{message(location === "workspace" ? "workspacePolicy" : "profilePolicy")}</p>
         <p>{message("timing")}</p>
       </div>
     </>

@@ -13,12 +13,12 @@ test(
       new URL("../../../.lcode/component-quality/memory-settings/", import.meta.url),
     );
     await mkdir(screenshots, { recursive: true });
-    async function pageFor(width = 1280) {
+    async function pageFor(width = 1280, query = "") {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(10_000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:${port}/test/fixtures/memory-settings.html`);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/memory-settings.html${query}`);
       await page.getByTestId("settings-memory-tab-settings").waitFor();
       t.after(async () => {
         assert.deepEqual(errors, [], diagnostics());
@@ -40,6 +40,11 @@ test(
       }
       await page.getByTestId("settings-memory-storage-location").click();
       await page.getByRole("option", { name, exact: true }).click();
+    }
+    async function savedStatus(page) {
+      const status = page.getByTestId("settings-memory-storage-feedback").getByRole("status");
+      await status.filter({ hasText: "已切换" }).waitFor();
+      return status;
     }
     await t.test(
       "copies once, keeps the old value while busy, refreshes both source catalogs",
@@ -63,15 +68,9 @@ test(
           .getByTestId("fixture-committed-location")
           .filter({ hasText: "workspace" })
           .waitFor();
-        await page
-          .getByTestId("settings-memory-storage-feedback")
-          .getByRole("status")
-          .filter({ hasText: "已切换" })
-          .waitFor();
-        assert.match(
-          await page.getByTestId("settings-memory-storage-feedback").innerText(),
-          /复制 1 个文件.*1 个同名内容冲突保留目标版本.*原文件已保留/s,
-        );
+        const text = await (await savedStatus(page)).innerText();
+        assert.match(text, /复制 1 个文件.*1 个同名冲突.*保留目标版本.*原文件已保留/s);
+        assert.doesNotMatch(text, /改用本机资料目录|暂停记忆/);
         await openLibraryTab(page);
         await page.getByTestId("settings-memory-scope-trigger").click();
         await page.getByRole("menuitemradio", { name: /项目主文件夹/ }).click();
@@ -97,13 +96,52 @@ test(
           .waitFor();
       },
     );
+    await t.test(
+      "320px restricted projects keep the preference and report actual outcomes",
+      async () => {
+        const page = await pageFor(320, "?restricted-memory");
+        await openPolicyTab(page);
+        const select = page.getByTestId("settings-memory-storage-location");
+        await choose(page, "项目主文件夹（.lcode/memory）");
+        const feedback = page.getByTestId("settings-memory-storage-feedback");
+        const status = await savedStatus(page);
+        assert.match(
+          await status.innerText(),
+          /复制 1 个文件.*1 个同名冲突.*2 个项目改用本机资料目录.*1 个项目暂停记忆/s,
+        );
+        assert.match(await feedback.innerText(), /恢复可写.*新会话.*补齐/);
+        assert.equal(await select.getAttribute("aria-label"), "首选记忆存储位置");
+        assert.equal(
+          await select.getAttribute("aria-describedby"),
+          await feedback.getAttribute("id"),
+        );
+        assert.ok(await feedback.getAttribute("id"));
+        assert.match(await select.innerText(), /项目主文件夹/);
+        assert.equal(await page.getByTestId("fixture-committed-location").innerText(), "workspace");
+        assert.equal(await page.getByTestId("fixture-change-count").innerText(), "1");
+        assert.equal(await page.getByRole("alert").count(), 0);
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        );
+        await page
+          .locator(".space-y-6")
+          .screenshot({ path: `${screenshots}/mobile-320-zh-dark.png` });
+        await page.getByTestId("fixture-external-profile").click();
+        await select.filter({ hasText: "本机资料目录" }).waitFor();
+        assert.equal(await status.count(), 0);
+        await page.getByTestId("fixture-other-window-workspace").click();
+        await page.getByTestId("fixture-settings-notification").click();
+        await select.filter({ hasText: "项目主文件夹" }).waitFor();
+        assert.equal(await status.count(), 0);
+      },
+    );
     await t.test("failed copy keeps the prior setting and can retry", async () => {
       const page = await pageFor();
       await openPolicyTab(page);
       await page.getByTestId("fixture-fail").click();
       await choose(page, "项目主文件夹（.lcode/memory）");
       await page.getByRole("alert").waitFor();
-      assert.match(await page.getByRole("alert").innerText(), /切换未能确认.*read-only/);
+      assert.match(await page.getByRole("alert").innerText(), /切换未能确认.*safety budget/);
       assert.equal(await page.getByTestId("fixture-committed-location").innerText(), "profile");
       assert.match(
         await page.getByTestId("settings-memory-storage-location").innerText(),
@@ -128,7 +166,7 @@ test(
       await page.getByTestId("settings-memory-count").waitFor();
     });
     await t.test("390px English/light keyboard selection works with memory disabled", async () => {
-      const page = await pageFor(390);
+      const page = await pageFor(390, "?restricted-memory");
       await page.getByLabel("Language", { exact: true }).selectOption("en-US");
       await page.getByLabel("Theme", { exact: true }).selectOption("zai-light");
       await page.getByTestId("settings-memory-switch").click();
@@ -150,7 +188,7 @@ test(
       assert.match(await select.innerText(), /Project primary folder/);
       assert.match(
         await page.getByTestId("settings-memory-storage-feedback").innerText(),
-        /Source files were kept.*new or reopened sessions/s,
+        /1 file\b.*1 conflict\b.*Source files were kept.*2 projects.*local profile.*1 project.*new or reopened sessions/s,
       );
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -167,6 +205,7 @@ test(
         "forest-dark",
         "cinnabar",
         "inkpurple",
+        "kraft",
       ]) {
         await page.getByLabel("Theme", { exact: true }).selectOption(theme);
         assert.equal(
@@ -248,11 +287,7 @@ test(
         .getByTestId("settings-memory-storage-location")
         .filter({ hasText: "项目主文件夹" })
         .waitFor();
-      await page
-        .getByTestId("settings-memory-storage-feedback")
-        .getByRole("status")
-        .filter({ hasText: "已切换" })
-        .waitFor();
+      await savedStatus(page);
       assert.equal(await page.getByRole("alert").count(), 0);
       assert.equal(await page.getByTestId("fixture-committed-location").innerText(), "workspace");
     });
@@ -268,11 +303,7 @@ test(
         .filter({ hasText: "workspace" })
         .waitFor();
       await page.getByTestId("fixture-release-read").click();
-      await page
-        .getByTestId("settings-memory-storage-feedback")
-        .getByRole("status")
-        .filter({ hasText: "已切换" })
-        .waitFor();
+      await savedStatus(page);
       assert.match(
         await page.getByTestId("settings-memory-storage-location").innerText(),
         /项目主文件夹/,
@@ -349,11 +380,7 @@ test(
         assert.equal(await page.getByTestId("fixture-settings-syncs").innerText(), "0");
         assert.equal(await page.getByTestId("fixture-change-count").innerText(), "0");
         await choose(page, "本机资料目录（默认）");
-        await page
-          .getByTestId("settings-memory-storage-feedback")
-          .getByRole("status")
-          .filter({ hasText: "已切换" })
-          .waitFor();
+        await savedStatus(page);
         assert.equal(await page.getByTestId("fixture-change-count").innerText(), "1");
         assert.equal(await page.getByTestId("fixture-settings-syncs").innerText(), "1");
       },

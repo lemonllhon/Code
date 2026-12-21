@@ -22,7 +22,7 @@ import {
   captureProjectMemoryReviewContext,
   type ProjectMemoryAgentContext,
 } from "./project-memory-agent.js";
-import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
+import { runtimeProjectMemoryRoot } from "./project-memory.js";
 import { logMemoryExtractionSkipped } from "./project-memory-extraction-outcome.js";
 import { createMemoryReviewModel } from "../../memory/review-model.js";
 import { memoryExtractionAdmission } from "./project-memory-extraction-admission.js";
@@ -43,7 +43,7 @@ export type ProjectMemoryExtractionScheduler =
   MemoryExtractionScheduler<ProjectMemoryExtractionSnapshot>;
 
 export function isProjectMemoryEnabled(this: AgentRuntimeInternal): boolean {
-  return resolveEnabledProjectMemoryRoot(this.config, this.workspaceRoot) !== undefined;
+  return runtimeProjectMemoryRoot(this) !== undefined;
 }
 
 export function scheduleProjectMemoryExtraction(

@@ -13,9 +13,11 @@ import type {
   ContextBuilderConfig,
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { ensureMemoryDirectoryExists } from "../../memory/directory.js";
 import { refreshProjectMemoryIndex } from "../helpers/project-memory-index-refresh.js";
-import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
+import {
+  prepareRuntimeProjectMemory,
+  resolveEnabledProjectMemoryRoot,
+} from "../helpers/project-memory.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
 import { getContextSourceShellDisplayName } from "./session-shell-environment.js";
@@ -164,29 +166,23 @@ export async function loadProjectMemoryRoot(
     });
     return undefined;
   }
-  const memory = this.config.memory!;
-  const prepareStorage = this.fileSystemPort.projectMemory?.prepareStorage;
-  // 原因：新runtime首次选位置也必须走同一有锁复制器，不能靠设置页已枚举全部项目。
-  // workspace模式缺迁移能力必须明确拒绝；旧profile端口保留兼容初始化。
-  if (prepareStorage) {
-    const prepared = await prepareStorage.call(this.fileSystemPort.projectMemory, {
-      cliStorageRoot: memory.cliStorageRoot!,
-      workspacePath: this.workspaceRoot,
-      workspaceIdentity: memory.workspaceIdentity,
-      storageLocation: memory.storageLocation ?? "profile",
-      storageRevision: memory.storageRevision,
-    });
-    if (prepared.rootDir !== memoryRoot)
-      throw new Error("Memory storage preparation returned a different scope");
-  } else if (memory.storageLocation === "workspace") {
-    throw new Error(
-      "Project-local memory storage requires the governed storage preparation capability",
-    );
+  // 预热、首轮和抽取重试可能并行。共用一次准备，登记完成前不暴露未治理的根。
+  const preparation = (this.memoryRootPreparation ??= prepareRuntimeProjectMemory(
+    this,
+    this.fileSystemPort,
+    memoryRoot,
+    traceContext,
+  ));
+  try {
+    const root = await preparation;
+    if (this.memoryRootPreparation !== preparation)
+      throw new Error("Project Memory scope changed while preparing storage");
+    this.memoryRoot = root;
+    return root;
+  } catch (error) {
+    if (this.memoryRootPreparation === preparation) this.memoryRootPreparation = undefined;
+    throw error;
   }
-  await ensureMemoryDirectoryExists(this.fileSystemPort, memoryRoot, traceContext, this.logger);
-  // 初始化与 resume 共用已解析的 Project Memory 根；profile memoryRoot 不能登记为治理根。
-  await this.fileSystemPort.projectMemory?.registerRoot(memoryRoot);
-  return memoryRoot;
 }
 
 export function logMemorySkipped(
