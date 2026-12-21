@@ -87,6 +87,82 @@ for (const [channel, origin] of [
   ["workbuddy", "https://copilot.tencent.com"],
   ["workbuddy-ai", "https://www.workbuddy.ai"],
 ]) {
+  test(`${channel} adapts only the built-in LSP rename pattern on DeepSeek Flash Chat`, async (t) => {
+    const chat = "/v2/chat/completions";
+    const native = "/v1/messages";
+    const flash = "deepseek-v4.1-flash";
+    const identifier = String.raw`^[\p{ID_Start}_$][\p{ID_Continue}$]*$`;
+    const f = await fixture(t, channel, ({ path }) =>
+      path === chat || path === native
+        ? { status: 400, json: { code: 11133, msg: "Invalid request parameters" } }
+        : { json: {} },
+    );
+    const a = account({
+      type: "oauth",
+      uid: "fixture",
+      access: "fixture",
+      refresh: "fixture",
+      expires: Date.now() + 3600_000,
+    });
+    const cases = [
+      [chat, flash, identifier, true],
+      [chat, flash + "-sg", identifier, true, "Target name."],
+      [chat, flash, "^[a-z]+$", false],
+      [chat, "glm-5.3", identifier, false],
+      [native, flash, identifier, false],
+    ];
+    for (const [index, [path, model, pattern, adapt, description]] of cases.entries()) {
+      const newName = {
+        type: "string",
+        pattern,
+        maxLength: 128,
+        ...(description && { description }),
+      };
+      const parameters = { type: "object", properties: { new_name: newName } };
+      const tools = ["LSP", "other"].map((name) =>
+        path === native
+          ? { name, input_schema: parameters }
+          : { type: "function", function: { name, parameters } },
+      );
+      const response = await f.driver.fetch(
+        new Request(origin + path, {
+          method: "POST",
+          body: JSON.stringify({
+            model,
+            tools,
+            max_tokens: 4096,
+            messages: [{ role: "user", content: "fixture" }],
+          }),
+        }),
+        a.context,
+      );
+      const posts = f.calls.filter((call) => call.path === chat || call.path === native);
+      assert.equal(posts.length, index + 1);
+      const post = posts.at(-1);
+      const bytes =
+        post.headers["content-encoding"] === "gzip" ? gunzipSync(post.bytes) : post.bytes;
+      const sent = JSON.parse(bytes.toString());
+      assert.equal(sent.model, model);
+      assert.equal(sent.max_tokens, 4096);
+      if (adapt) {
+        const field = sent.tools[0].function.parameters.properties.new_name;
+        assert.equal(field.pattern, undefined);
+        assert.match(field.description, /Unicode identifier/);
+        if (description) assert.ok(field.description.startsWith(description));
+        tools[0].function.parameters = {
+          type: "object",
+          properties: {
+            new_name: { type: "string", maxLength: 128, description: field.description },
+          },
+        };
+      }
+      assert.deepEqual(sent.tools, tools);
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error.message, /未指明/);
+    }
+    assert.deepEqual(a.writes, []);
+  });
+
   test(`${channel} projects only safe parameter evidence from 11133 and sends once`, async (t) => {
     let rejection;
     const f = await fixture(t, channel, ({ path }) =>
