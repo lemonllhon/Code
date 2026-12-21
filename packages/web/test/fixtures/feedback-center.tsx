@@ -21,6 +21,7 @@ interface FeedbackFixtureState {
   listQueries: FeedbackListQuery[];
   deletedIds: string[];
   failNextDelete: boolean;
+  submissionSteps: string[];
   openSubmit: () => void;
   openTickets: () => void;
 }
@@ -31,6 +32,7 @@ declare global {
 
 const params = new URLSearchParams(location.search);
 const locale = params.get("locale") === "en-US" ? "en-US" : "zh-CN";
+const logs = params.get("logs");
 
 let tickets: FeedbackTicketSummary[] = [
   {
@@ -61,6 +63,7 @@ const fixtureState: FeedbackFixtureState = {
   listQueries: [],
   deletedIds: [],
   failNextDelete: false,
+  submissionSteps: [],
   openSubmit: () => useFeedbackStore.getState().openSubmit(),
   openTickets: () => useFeedbackStore.getState().openTickets(),
 };
@@ -93,6 +96,7 @@ const stubDetail: FeedbackTicketDetail = {
 
 const feedbackService: IFeedbackService = {
   create: async (input) => {
+    fixtureState.submissionSteps.push("create");
     const created: FeedbackTicketDetail = {
       ...stubDetail,
       title: input.title,
@@ -124,16 +128,28 @@ const feedbackService: IFeedbackService = {
     is_staff: false,
     created_at: new Date().toISOString(),
   }),
-  uploadAttachmentWithProgress: async (_id, kind, file) => ({
-    id: 1,
-    kind,
-    filename: file.filename ?? "diagnostic-logs.zip",
-    size: 128,
-    redacted: true,
-    created_at: new Date().toISOString(),
-  }),
+  uploadAttachmentWithProgress: async (_id, kind, file) => {
+    const resumed = fixtureState.submissionSteps.includes("upload");
+    fixtureState.submissionSteps.push("upload");
+    if (logs === "failure") throw new Error("fetch failed");
+    if (logs === "retry" && !resumed) {
+      throw Object.assign(new Error("paused"), { name: "FeedbackUploadCanceledError" });
+    }
+    return {
+      id: 1,
+      kind,
+      filename: file.filename ?? "diagnostic-logs.zip",
+      size: 128,
+      redacted: true,
+      created_at: new Date().toISOString(),
+    };
+  },
   cancelUpload: async () => {},
-  onDynamicUploadProgress: () => () => ({ dispose: () => {} }),
+  onDynamicUploadProgress: () => () => ({
+    dispose: () => {
+      fixtureState.submissionSteps.push("dispose");
+    },
+  }),
   uploadAttachmentData: async (_id, kind, file) => ({
     id: 2,
     kind,
@@ -147,12 +163,20 @@ const feedbackService: IFeedbackService = {
     osPlatform: "win32",
     osArch: "x64",
   }),
-  prepareCompactLogArchive: async () => ({
-    path: "/tmp/diagnostic-logs.zip",
-    filename: "diagnostic-logs.zip",
-    size: 128,
-  }),
-  cleanupPreparedLogArchive: async () => {},
+  prepareCompactLogArchive: async () => {
+    fixtureState.submissionSteps.push("prepare");
+    const archive = { path: "/tmp/diagnostic-logs.zip", size: 128 };
+    if (!logs || logs === "legacy") return archive;
+    if (logs === "count") return { ...archive, includedLogFiles: 1 };
+    return {
+      ...archive,
+      includedLogFiles: logs === "empty" ? 0 : 3,
+      truncatedLogFiles: logs === "partial" || logs === "retry" ? 2 : 0,
+    };
+  },
+  cleanupPreparedLogArchive: async () => {
+    fixtureState.submissionSteps.push("cleanup");
+  },
 };
 
 useFeedbackStore.getState().openSubmit();

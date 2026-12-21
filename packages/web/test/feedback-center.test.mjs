@@ -90,5 +90,74 @@ test(
         await page.close();
       });
     }
+
+    const upload = ["create", "prepare", "upload", "cleanup", "dispose"];
+    for (const [logs, detail, expectedSteps] of [
+      ["empty", "未附日志，今天没有可用的诊断日志。", ["create", "prepare", "cleanup", "dispose"]],
+      ["partial", "Uploaded logs (3 total, 2 truncated).", upload],
+      ["full", "已上传 3 份日志，均未截断。", upload],
+      ["count", "已上传 1 份日志。", upload],
+      [
+        "retry",
+        "已上传 3 份日志，其中 2 份仅保留末尾记录。",
+        ["create", "prepare", "upload", "upload", "cleanup", "dispose"],
+      ],
+      ["legacy", undefined, upload],
+      ["disabled", undefined, ["create"]],
+      ["failure", undefined, upload],
+    ]) {
+      await t.test(`feedback log submission: ${logs}`, async (scenario) => {
+        const mobile = logs === "partial";
+        const page = await browser.newPage({
+          viewport: { width: mobile ? 320 : 1280, height: 844 },
+        });
+        scenario.after(() => page.close());
+        page.setDefaultTimeout(10_000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        const locale = mobile ? "en-US" : "zh-CN";
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/feedback-center.html?locale=${locale}&logs=${logs}`,
+        );
+        await page.locator("textarea").fill("Fixture issue");
+        if (logs === "disabled") await page.getByTestId("feedback-logs-opt-in").click();
+        await page
+          .getByRole("button", { name: mobile ? "Submit feedback" : "提交反馈", exact: true })
+          .click();
+        const toast = page.locator('#lcode-toast-host [role="status"]');
+        if (logs === "retry") {
+          const resume = page.getByRole("button", { name: "继续上传", exact: true });
+          await resume.waitFor();
+          assert.equal(await toast.count(), 0);
+          await resume.click();
+        }
+        if (logs === "failure") {
+          await page.getByText("反馈提交失败", { exact: true }).waitFor();
+          assert.equal(await toast.count(), 0);
+        } else {
+          await toast.waitFor();
+          const expected = detail
+            ? `${mobile ? "Ticket created. " : "工单已创建。"}${detail}`
+            : "反馈已提交，我们会尽快处理。";
+          assert.equal(await toast.textContent(), expected);
+          if (detail) {
+            const summary = page.locator("button").getByText(detail, { exact: true });
+            await summary.waitFor();
+            assert.ok(await summary.evaluate((node) => node.scrollWidth <= node.clientWidth));
+            assert.equal(
+              await page
+                .getByText(mobile ? "Submitting feedback" : "正在提交反馈", { exact: true })
+                .count(),
+              0,
+            );
+          }
+        }
+        assert.deepEqual(
+          await page.evaluate(() => globalThis.__feedbackFixture.submissionSteps),
+          expectedSteps,
+        );
+        assert.deepEqual(errors, []);
+      });
+    }
   },
 );

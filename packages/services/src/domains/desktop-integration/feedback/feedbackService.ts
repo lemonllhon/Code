@@ -1,7 +1,7 @@
 import { basename, join } from "node:path";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
-import type { ApiClient, FeedbackDeviceInfo } from "@lcode/shared";
+import type { ApiClient, FeedbackDeviceInfo, FeedbackLogArchive } from "@lcode/shared";
 import {
   LCODE_BUILD_TIME,
   LCODE_COMMIT,
@@ -32,7 +32,7 @@ export interface CreateFeedbackServiceOptions {
     options?: {
       onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
     },
-  ) => Promise<{ path: string; size: number }>;
+  ) => Promise<FeedbackLogArchive>;
   revealPath?: (path: string) => Promise<void>;
   localStoreDir?: string;
 }

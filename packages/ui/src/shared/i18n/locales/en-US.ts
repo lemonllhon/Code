@@ -7538,6 +7538,11 @@ const enUS: Record<string, string> = {
   "feedback.submission.submittedLabel": "Feedback submitted",
   "feedback.submission.submittedDetail": "We will review it soon.",
   "feedback.submission.submittedToast": "Feedback submitted. We will review it soon.",
+  "feedback.submission.logToast": "Ticket created. {detail}",
+  "feedback.submission.noLogsDetail": "No diagnostic logs were available to attach today.",
+  "feedback.submission.logCount": "Uploaded logs ({count} total).",
+  "feedback.submission.logsUncut": "Uploaded logs ({count} total, none truncated).",
+  "feedback.submission.logCounts": "Uploaded logs ({count} total, {truncated} truncated).",
   "feedback.submission.failedLabel": "Feedback submission failed",
   "feedback.submission.networkErrorDetail":
     "Could not connect to the feedback service. Check your network, VPN, or proxy settings, then try again.",
@@ -7545,10 +7550,10 @@ const enUS: Record<string, string> = {
     "Feedback was created, but additional materials failed to upload. Open the existing feedback to add the missing files; do not submit it again.",
   "feedback.submission.pausingLogLabel": "Pausing log upload",
   "feedback.submission.pausingLogDetail": "Cancel request received. Please wait.",
-  "feedback.submission.exportingLogLabel": "Exporting full logs",
+  "feedback.submission.exportingLogLabel": "Exporting diagnostic logs",
   "feedback.submission.exportingLogDetail":
     "This may take a few seconds depending on local log size",
-  "feedback.submission.uploadingLogLabel": "Uploading full logs",
+  "feedback.submission.uploadingLogLabel": "Uploading diagnostic logs",
   "feedback.submission.logUploadSuccessLabel": "Log upload completed",
   "feedback.submission.logUploadPausedLabel": "Log upload paused",
   "feedback.submission.logUploadPausedDetail":

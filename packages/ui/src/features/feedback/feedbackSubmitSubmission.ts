@@ -13,11 +13,8 @@ import {
   buildFeedbackTitle,
 } from "./feedbackSubmitDescription.js";
 import type { FeedbackAgentModelContext } from "./feedbackSubmitModelContext.js";
-import {
-  startFeedbackSubmissionJob,
-  type FeedbackSubmissionCopy,
-  type FeedbackSubmissionJob,
-} from "./feedbackSubmissionJob.js";
+import type { FeedbackSubmissionCopy } from "./feedbackSubmissionCopy.js";
+import { startFeedbackSubmissionJob, type FeedbackSubmissionJob } from "./feedbackSubmissionJob.js";
 
 const FEEDBACK_LCODE_AGENT_LABEL = "LCode Agent";
 
@@ -57,7 +54,7 @@ export async function startSimplifiedFeedbackSubmission({
   copy: FeedbackSubmissionCopy;
   formatMessage: (descriptor: { id: string }, values?: Record<string, string>) => string;
   onTicketCreated?: (ticketId: string) => void;
-  onCompleted: (ticketId: string) => void;
+  onCompleted: (ticketId: string, logDetail?: string) => void;
   onError: (message: string) => void;
 }): Promise<FeedbackSubmissionJob> {
   const device = await feedbackService.getDeviceSnapshot();

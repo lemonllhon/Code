@@ -1,7 +1,8 @@
 /* eslint-disable max-lines -- 反馈后台提交状态机集中维护创建、截图、日志上传、取消和降级逻辑；本次修 413/fetch 回归，不拆文件避免扩大行为面。 */
-import type { CreateFeedbackTicketInput, FeedbackAttachmentKind } from "@lcode/shared";
+import type { CreateFeedbackTicketInput, FeedbackLogArchive } from "@lcode/shared";
 import type { FeedbackUploadProgress, IFeedbackService } from "@lcode/services";
 import type { FeedbackSubmitDraft } from "./feedbackStore.js";
+import { DEFAULT_SUBMISSION_COPY, type FeedbackSubmissionCopy } from "./feedbackSubmissionCopy.js";
 import { getErrorMessage } from "@/shared/lib/errorMessage.js";
 import { logger } from "@/shared/lib/logger.js";
 
@@ -20,30 +21,6 @@ export interface FeedbackSubmissionProgressState {
   uploadedBytes?: number;
   totalBytes?: number;
   indeterminate?: boolean;
-}
-
-export interface FeedbackSubmissionCopy {
-  connectingLabel: string;
-  connectingDetail: string;
-  cancelingCreateLabel: string;
-  cancelingCreateDetail: string;
-  canceledLabel: string;
-  canceledDetail: string;
-  uploadingScreenshotLabel: string;
-  submittedLabel: string;
-  submittedDetail: string;
-  failedLabel: string;
-  networkErrorDetail: string;
-  postCreateNetworkErrorDetail: string;
-  pausingLogLabel: string;
-  pausingLogDetail: string;
-  exportingLogLabel: string;
-  exportingLogDetail: string;
-  uploadingLogLabel: string;
-  logUploadSuccessLabel: string;
-  logUploadPausedLabel: string;
-  logUploadPausedDetail: string;
-  preparingUploadDetail: string;
 }
 
 export type FeedbackSubmissionJobStatus = "running" | "paused-log" | "success" | "error";
@@ -80,36 +57,11 @@ interface StartFeedbackSubmissionJobOptions {
   formDraft: FeedbackSubmitDraft;
   copy?: FeedbackSubmissionCopy;
   onTicketCreated?: (ticketId: string) => void;
-  onCompleted?: (ticketId: string) => void;
+  onCompleted?: (ticketId: string, logDetail?: string) => void;
   onError?: (message: string) => void;
 }
 
 type LogUploadAction = "continue";
-
-const DEFAULT_SUBMISSION_COPY: FeedbackSubmissionCopy = {
-  connectingLabel: "正在连接反馈服务",
-  connectingDetail: "创建成功后会继续上传截图和日志",
-  cancelingCreateLabel: "正在取消提交",
-  cancelingCreateDetail: "已收到取消请求，正在停止创建反馈。",
-  canceledLabel: "反馈提交已取消",
-  canceledDetail: "反馈提交已取消",
-  uploadingScreenshotLabel: "正在上传截图",
-  submittedLabel: "反馈已提交",
-  submittedDetail: "我们会尽快处理。",
-  failedLabel: "反馈提交失败",
-  networkErrorDetail: "无法连接反馈服务，请检查网络、VPN 或代理设置后重试。",
-  postCreateNetworkErrorDetail:
-    "反馈已创建，但后续材料上传失败。请打开已创建的反馈补充材料，不要重复提交。",
-  pausingLogLabel: "正在暂停日志上传",
-  pausingLogDetail: "已收到取消请求，稍等一下。",
-  exportingLogLabel: "正在导出完整日志",
-  exportingLogDetail: "会根据本机日志大小耗时数秒",
-  uploadingLogLabel: "正在上传完整日志",
-  logUploadSuccessLabel: "日志上传成功",
-  logUploadPausedLabel: "已暂停日志上传",
-  logUploadPausedDetail: "日志是定位问题的必需材料，请继续上传。",
-  preparingUploadDetail: "准备上传",
-};
 
 let nextJobSeq = 0;
 const submissionJobs = new Map<string, FeedbackSubmissionJob>();
@@ -281,11 +233,11 @@ export function startFeedbackSubmissionJob(
           .catch(() => undefined);
       }
 
+      let logDetail: string | undefined;
       if (options.includeLogs) {
-        await uploadLogsUntilComplete(options.feedbackService, ticket.id, copy, {
+        logDetail = await uploadLogsUntilComplete(options.feedbackService, ticket.id, copy, {
           setState,
           setProgress,
-          getActiveProgressId: () => activeUploadProgressId,
           setActiveProgressId: (id) => {
             activeUploadProgressId = id;
           },
@@ -302,11 +254,11 @@ export function startFeedbackSubmissionJob(
         progress: {
           kind: "success",
           label: copy.submittedLabel,
-          detail: copy.submittedDetail,
+          detail: logDetail ?? copy.submittedDetail,
           progress: 100,
         },
       });
-      options.onCompleted?.(ticket.id);
+      options.onCompleted?.(ticket.id, logDetail);
       logger.info("[FeedbackSubmissionJob] 后台反馈提交完成", {
         jobId,
         ticketId: ticket.id,
@@ -453,14 +405,13 @@ async function uploadLogsUntilComplete(
   callbacks: {
     setState: (patch: Partial<FeedbackSubmissionJobState>) => void;
     setProgress: (progress: FeedbackSubmissionProgressState) => void;
-    getActiveProgressId: () => string | null;
     setActiveProgressId: (id: string | null) => void;
     waitForLogUploadAction: () => Promise<LogUploadAction>;
   },
-): Promise<void> {
-  let archive: { path: string; size: number } | null = null;
+): Promise<string | undefined> {
+  let archive: FeedbackLogArchive | undefined;
   const progressId = `feedback-log-${ticketId}-${Date.now()}`;
-  // 完整日志需要先在本机压缩成 zip，只显示不确定进度会让用户误以为导出已经瞬间完成。
+  // 日志先在本机压缩成 zip，用户需要区分准备和实际上传的进度。
   const progressSubscription = feedbackService.onDynamicUploadProgress(progressId)((progress) => {
     callbacks.setProgress(formatUploadProgress(progress, copy));
   });
@@ -473,8 +424,10 @@ async function uploadLogsUntilComplete(
       indeterminate: true,
     });
     archive = await feedbackService.prepareCompactLogArchive({ full: true, progressId });
-    let shouldRetryLogUpload = true;
-    while (shouldRetryLogUpload) {
+    // 只有新版明确报告 0 才跳过上传。仅含说明的 ZIP 也有大小，旧版则不提供日志数量。
+    const { includedLogFiles, truncatedLogFiles } = archive;
+    if (includedLogFiles === 0) return copy.noLogsDetail;
+    for (;;) {
       try {
         callbacks.setActiveProgressId(progressId);
         callbacks.setProgress({
@@ -487,22 +440,26 @@ async function uploadLogsUntilComplete(
         });
         await feedbackService.uploadAttachmentWithProgress(
           ticketId,
-          "log" satisfies FeedbackAttachmentKind,
+          "log",
           {
             path: archive.path,
             contentType: "application/zip",
           },
           progressId,
         );
-        shouldRetryLogUpload = false;
+        const detail =
+          includedLogFiles === undefined
+            ? undefined
+            : copy.uploadedLogsDetail(includedLogFiles, truncatedLogFiles);
         callbacks.setProgress({
           kind: "success",
           label: copy.logUploadSuccessLabel,
-          detail: copy.submittedDetail,
+          detail: detail ?? copy.submittedDetail,
           progress: 100,
           uploadedBytes: archive.size,
           totalBytes: archive.size,
         });
+        return detail;
       } catch (logUploadError) {
         if (!isUploadCanceledError(logUploadError)) {
           // 完整日志是排障必需附件，413/断网等自动上传失败不能降级成 compact 日志并继续成功。
@@ -523,7 +480,6 @@ async function uploadLogsUntilComplete(
         });
         await callbacks.waitForLogUploadAction();
         callbacks.setState({ status: "running" });
-        shouldRetryLogUpload = true;
       } finally {
         callbacks.setActiveProgressId(null);
       }

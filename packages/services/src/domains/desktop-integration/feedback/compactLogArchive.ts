@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { FeedbackLogArchive } from "@lcode/shared";
 import { getAppConfigDir, getFeedbackLogArchiveDir } from "#src/foundation/paths.js";
 import { createFeedbackDiagnosticArchive } from "./feedbackLogArchive.js";
 
@@ -13,9 +14,9 @@ export async function prepareCompactLogArchive(options?: {
   createFullArchive?: (
     sourceDir: string,
     options?: { onProgress?: (event: ArchiveProgressEvent) => void },
-  ) => Promise<{ path: string; size: number }>;
+  ) => Promise<FeedbackLogArchive>;
   onProgress?: (event: ArchiveProgressEvent) => void;
-}): Promise<{ path: string; size: number }> {
+}): Promise<FeedbackLogArchive> {
   const sourceDir = getAppConfigDir();
   if (options?.full && options.createFullArchive) {
     return options.createFullArchive(sourceDir, { onProgress: options.onProgress });

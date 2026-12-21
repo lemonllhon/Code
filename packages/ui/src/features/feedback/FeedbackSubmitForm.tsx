@@ -268,8 +268,12 @@ export function FeedbackSubmitForm({
               }
             }
           : undefined,
-        onCompleted: (ticketId) => {
-          toast(formatMessage("feedback.submission.submittedToast"), { durationMs: 3000 });
+        onCompleted: (ticketId, logDetail) => {
+          // 附件由后台任务上传，表单此时可能已关闭，仍需告知用户实际附带的日志数量。
+          const message = logDetail
+            ? formatMessage("feedback.submission.logToast", { detail: logDetail })
+            : formatMessage("feedback.submission.submittedToast");
+          toast(message, { durationMs: 3000 });
           if (!mountedRef.current) return;
           window.setTimeout(() => {
             if (mountedRef.current && activeSubmissionJobRef.current?.id === job.id) {

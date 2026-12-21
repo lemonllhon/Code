@@ -1145,7 +1145,7 @@ async function writeLogArchiveDirectory(
 export async function createFeedbackLogArchiveFromExportLogs(
   sourceDir: string,
   options: CreateFeedbackLogArchiveFromExportLogsOptions = {},
-): Promise<{ path: string; size: number }> {
+): ReturnType<typeof createFeedbackDiagnosticArchive> {
   return createFeedbackDiagnosticArchive({
     sources: [
       { directory: join(sourceDir, "logs"), archivePrefix: "logs" },

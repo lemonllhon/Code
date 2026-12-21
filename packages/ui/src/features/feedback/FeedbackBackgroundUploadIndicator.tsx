@@ -192,11 +192,16 @@ function FeedbackBackgroundUploadIndicatorView({
           aria-label={intl.formatMessage({ id: "feedback.background.open" })}
         >
           <div className="min-w-0 truncate text-ui-base font-medium leading-5 text-foreground">
-            {intl.formatMessage({ id: "feedback.background.title" })}
+            {isSuccess ? progress.label : intl.formatMessage({ id: "feedback.background.title" })}
           </div>
           <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-ui-base leading-5 text-foreground-subtle">
-              {progress.label}
+            <span
+              className={cn(
+                "min-w-0 text-ui-base leading-5 text-foreground-subtle",
+                isSuccess ? "break-words" : "truncate",
+              )}
+            >
+              {isSuccess ? progress.detail : progress.label}
             </span>
             {progress.progress !== undefined ? (
               <span className="shrink-0 font-mono text-ui-xs text-foreground-subtle">
@@ -204,7 +209,7 @@ function FeedbackBackgroundUploadIndicatorView({
               </span>
             ) : null}
           </div>
-          {expanded ? (
+          {expanded && !isSuccess ? (
             <div className="mt-0.5 flex min-w-0 items-center gap-2 text-ui-xs text-foreground-subtlest">
               <span className="min-w-0 truncate">
                 {error ||
@@ -272,7 +277,8 @@ function FeedbackBackgroundUploadIndicatorView({
           />
         )}
       </div>
-      {expanded && isPaused ? (
+      {/* 卡片在上传中已挂载时不会随暂停自动展开，继续按钮必须独立于展开状态。 */}
+      {isPaused ? (
         <div className="flex items-center justify-end gap-2 border-t border-border bg-surface px-3 py-2">
           <Button type="button" size="sm" onClick={onContinueUpload}>
             {intl.formatMessage({ id: "feedback.submit.continueUpload" })}

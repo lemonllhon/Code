@@ -348,9 +348,10 @@ export const hostFeedbackLogArchiveResultMessageSchema = z.object({
   ok: z.boolean(),
   path: z.string().optional(),
   size: z.number().int().nonnegative().optional(),
+  includedLogFiles: z.number().int().nonnegative().optional(),
+  truncatedLogFiles: z.number().int().nonnegative().optional(),
   error: z.string().optional(),
 });
-
 // main → host：定时任务到点派发。会话内 cron 带 targetTaskId 时直接 sendPrompt 到当前会话；
 // 历史未绑定任务才 fallback createTask + sendPrompt 建 session。
 export const hostCronRunMessageSchema = z.object({

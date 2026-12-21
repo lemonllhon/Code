@@ -6,7 +6,6 @@ import { redactFeedbackText } from "@lcode/shared";
 export function buildTaskFeedbackDescription({
   taskTitle,
   taskId,
-  workspacePath,
   taskSessionPath,
   taskLogPath,
   formatMessage,
@@ -25,14 +24,15 @@ export function buildTaskFeedbackDescription({
       formatMessage("feedback.submit.template.section.taskInfo"),
       formatMessage("feedback.submit.template.section.taskTitle", { title: taskTitle }),
       taskId ? formatMessage("feedback.submit.template.section.taskId", { id: taskId }) : null,
-      formatMessage("feedback.submit.template.section.taskWorkspace", { path: workspacePath }),
+      // 任务模板会进入公开工单，挂载点和自定义目录无法仅靠用户主目录规则识别。
+      formatMessage("feedback.submit.template.section.taskWorkspace", { path: "[USER_PATH]" }),
       taskSessionPath
         ? formatMessage("feedback.submit.template.section.taskSessionPath", {
-            path: taskSessionPath,
+            path: "[USER_PATH]",
           })
         : null,
       taskLogPath
-        ? formatMessage("feedback.submit.template.section.taskLogPath", { path: taskLogPath })
+        ? formatMessage("feedback.submit.template.section.taskLogPath", { path: "[USER_PATH]" })
         : null,
       "",
       formatMessage("feedback.submit.template.section.problem"),

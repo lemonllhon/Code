@@ -110,7 +110,7 @@ import type {
 } from "@lcode/server/remote";
 import { createRemoteConnectionProgressContext } from "@lcode/server/remote/remoteConnectionProgressContext.js";
 import { desktopConnectionRelays } from "./workspace-runtime/desktopConnectionRelays.js";
-import type { RemoteTarget } from "@lcode/shared";
+import type { FeedbackLogArchive, RemoteTarget } from "@lcode/shared";
 import { resolveAutomationSubmissionModelSelection } from "./automation-cron/automationModelSelection.js";
 import { createAttachmentResourceScope } from "./attachments/attachmentResourceScope.js";
 import { scopeConversationShareServiceForAttachment } from "./attachments/conversationShareAttachmentService.js";
@@ -202,7 +202,7 @@ if (process.platform !== "darwin")
   process.title = formatLCodeHostProcessName(process.env["LCODE_PROCESS_LABEL"]);
 
 interface PendingFeedbackLogArchiveRequest {
-  resolve: (archive: { path: string; size: number }) => void;
+  resolve: (archive: FeedbackLogArchive) => void;
   reject: (error: Error) => void;
   onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
 }
@@ -313,7 +313,7 @@ function createFullFeedbackLogArchiveViaMain(
   options?: {
     onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
   },
-): Promise<{ path: string; size: number }> {
+): Promise<FeedbackLogArchive> {
   const requestId = `feedback-log-archive-${Date.now()}-${nextFeedbackLogArchiveRequestSeq++}`;
   options?.onProgress?.({ processedBytes: 0, totalBytes: 0 });
 
@@ -323,9 +323,7 @@ function createFullFeedbackLogArchiveViaMain(
       reject,
       onProgress: options?.onProgress,
     });
-    // 问题反馈以前在 host service 内走 compactLogArchive 的 full fallback，
-    // 收集范围和“导出日志”不一致，缺少 lcode-cli 日志、rollout/debug 以及导出链路脱敏。
-    // 这里把完整日志打包委托给 main process 的导出日志同源逻辑，host 只拿 zip 路径继续上传。
+    // 仅 Main 归档当日日志，Host 透传本次收集数量，不能用 ZIP 大小猜测是否有日志。
     try {
       parentPort.postMessage({
         type: HostResponseTypes.FeedbackLogArchiveRequest,
@@ -2217,7 +2215,8 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     pendingFeedbackLogArchiveRequests.delete(msg.requestId);
     if (msg.ok && msg.path && typeof msg.size === "number") {
       pending.onProgress?.({ processedBytes: msg.size, totalBytes: msg.size });
-      pending.resolve({ path: msg.path, size: msg.size });
+      const { path, size, includedLogFiles, truncatedLogFiles } = msg;
+      pending.resolve({ path, size, includedLogFiles, truncatedLogFiles });
       return;
     }
     pending.reject(new Error(msg.error ?? "反馈日志归档创建失败"));

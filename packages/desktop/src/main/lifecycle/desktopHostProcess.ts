@@ -397,8 +397,7 @@ export function spawnHostProcess(
             type: HostMessageTypes.FeedbackLogArchiveResult,
             requestId: request.requestId,
             ok: true,
-            path: archive.path,
-            size: archive.size,
+            ...archive,
           });
         })
         .catch((error) => {

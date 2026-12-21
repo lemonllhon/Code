@@ -5,8 +5,14 @@ import { arch, platform, release } from "node:os";
 import { join, posix } from "node:path";
 import { PassThrough } from "node:stream";
 import { finished, pipeline } from "node:stream/promises";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { ZipFile } from "yazl";
-import { redactFeedbackText, LCODE_VERSION, LCODE_COMMIT } from "@lcode/shared";
+import {
+  redactFeedbackText,
+  LCODE_VERSION,
+  LCODE_COMMIT,
+  type FeedbackLogArchive,
+} from "@lcode/shared";
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
@@ -55,6 +61,50 @@ function decodeDiagnosticLog(buffer: Buffer): string | null {
   }
 }
 
+/** 截断后丢弃首尾残行和无记录头的续行，防止跨行正文、私钥片段脱离原字段上传。 */
+function decodeLogTail(bytes: Buffer): string | null {
+  // 桌面和 CLI 都写 UTF-8。按换行字节切齐后再严格解码，避免从多字节字符中间开始。
+  const first = bytes.indexOf(10);
+  const last = bytes.lastIndexOf(10);
+  if (first < 0 || first === last) return "";
+  const decoded = decodeDiagnosticLog(bytes.subarray(first + 1, last + 1));
+  if (decoded === null) return null;
+  const records: string[] = [];
+  for (const line of decoded.split(/\r?\n/)) {
+    if (/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\] \[(?:info|warn|error|debug)\]/.test(line)) {
+      records.push(line);
+    } else if (line.startsWith("{")) {
+      try {
+        const record = JSON.parse(line);
+        if (typeof record.timestamp === "string" && typeof record.event === "string")
+          records.push(line);
+      } catch {
+        // 不完整的结构化记录不能作为普通文本收集。
+        continue;
+      }
+    }
+  }
+  return records.length ? records.join("\n") + "\n" : "";
+}
+
+async function redactDiagnosticSnapshot(text: string, framedTail: boolean, signal: AbortSignal) {
+  // 仅截尾后的独立单行记录可以分批处理。原始多行文本及跨行私钥必须保持完整边界。
+  if (!framedTail || text.includes("-----BEGIN ")) {
+    return Buffer.from(redactFeedbackText(text, { diagnostic: true }));
+  }
+  const batches: Buffer[] = [];
+  for (let start = 0; start < text.length; ) {
+    const newline = text.indexOf("\n", start + ZIP_CHUNK_BYTES - 1);
+    const end = newline === -1 ? text.length : newline + 1;
+    const redacted = redactFeedbackText(text.slice(start, end), { diagnostic: true });
+    // 单行 JSON 解码再序列化会去掉末尾换行，不能让相邻批次拼成同一条。
+    batches.push(Buffer.from(redacted.endsWith("\n") ? redacted : redacted + "\n"));
+    start = end;
+    if (start < text.length) await yieldToEventLoop(undefined, { signal });
+  }
+  return Buffer.concat(batches);
+}
+
 /** 反馈上传唯一归档入口：白名单来源、有界读取、无法安全解码时禁止原文兜底。 */
 export async function createFeedbackDiagnosticArchive(options: {
   sources: readonly FeedbackLogSource[];
@@ -62,7 +112,7 @@ export async function createFeedbackDiagnosticArchive(options: {
   now?: () => Date;
   maxTotalBytes?: number;
   onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
-}): Promise<{ path: string; size: number }> {
+}): Promise<Required<FeedbackLogArchive>> {
   const now = options.now?.() ?? new Date();
   // 按本地自然日筛选文件；次日零点由日历计算，兼容夏令时的 23/25 小时日。
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -72,13 +122,17 @@ export async function createFeedbackDiagnosticArchive(options: {
   const outputDir = await mkdtemp(join(options.outputRootDir, "archive-"));
   const path = join(outputDir, "lcode-diagnostic-logs.zip");
   let includedLogFiles = 0;
+  let truncatedLogFiles = 0;
   const skippedLogFilesByReason: Record<string, number> = {};
   const skipLogFile = (reason: string) => {
     skippedLogFilesByReason[reason] = (skippedLogFilesByReason[reason] ?? 0) + 1;
   };
   let totalBytes = 0;
   let visited = 0;
-  const budget = Math.min(options.maxTotalBytes ?? MAX_TOTAL_BYTES, MAX_TOTAL_BYTES);
+  const budget = Math.max(
+    0,
+    Math.min(Math.floor(options.maxTotalBytes ?? MAX_TOTAL_BYTES), MAX_TOTAL_BYTES),
+  );
   const zip = new ZipFile();
   const controller = new AbortController();
   const { signal } = controller;
@@ -117,14 +171,14 @@ export async function createFeedbackDiagnosticArchive(options: {
             continue;
           }
           const info = await lstat(absolutePath).catch(() => null);
-          if (
-            !info?.isFile() ||
-            info.nlink !== 1 ||
-            info.size > MAX_FILE_BYTES ||
-            totalBytes + info.size > budget ||
-            !isToday(info.mtimeMs)
-          ) {
-            skipLogFile("metadata-policy");
+          if (!info?.isFile() || info.nlink !== 1 || !isToday(info.mtimeMs)) {
+            skipLogFile(
+              !info?.isFile() ? "not-file" : info.nlink !== 1 ? "hard-link" : "outside-day",
+            );
+            continue;
+          }
+          if (!info.size || totalBytes >= budget) {
+            skipLogFile(!info.size ? "empty" : "budget");
             continue;
           }
           // O_NOFOLLOW 防止检查后把文件替换为链接；按打开后的 inode 再校验。
@@ -143,38 +197,50 @@ export async function createFeedbackDiagnosticArchive(options: {
               opened.nlink !== 1 ||
               opened.ino !== info.ino ||
               opened.dev !== info.dev ||
-              !isToday(opened.mtimeMs) ||
-              opened.size > MAX_FILE_BYTES ||
-              totalBytes + opened.size > budget
+              !isToday(opened.mtimeMs)
             ) {
               skipLogFile("opened-file-policy");
               continue;
             }
             // 日志追加是正常场景：只读打开时确认的长度，后续追加留待下次归档。
             // 不能用 size+1 探测增长并丢弃整份 active 日志；短读则仍保守跳过。
-            const bytes = Buffer.alloc(opened.size);
+            // 超限日志通常包含故障现场。仅从同一个已验证句柄读快照末尾，不扩充总预算。
+            const limit = Math.min(MAX_FILE_BYTES, budget - totalBytes);
+            const bytes = Buffer.alloc(Math.min(opened.size, limit));
+            const offset = opened.size - bytes.length;
             let length = 0;
             while (length < bytes.length) {
-              const read = await handle.read(bytes, length, bytes.length - length, length);
+              const read = await handle.read(bytes, length, bytes.length - length, offset + length);
               if (!read.bytesRead) break;
               length += read.bytesRead;
             }
-            if (length !== opened.size) {
+            if (length !== bytes.length) {
               skipLogFile("short-read");
               continue;
             }
-            const text = decodeDiagnosticLog(bytes.subarray(0, length));
+            const text = offset ? decodeLogTail(bytes) : decodeDiagnosticLog(bytes);
             if (text === null) {
               skipLogFile("unsupported-text");
               continue;
             }
-            const data = Buffer.from(redactFeedbackText(text, { diagnostic: true }));
-            if (data.length > MAX_FILE_BYTES || totalBytes + data.length > budget) {
-              skipLogFile("redacted-size-limit");
+            if (!text.trim()) {
+              skipLogFile(offset ? "no-complete-record" : "empty");
               continue;
+            }
+            let data = await redactDiagnosticSnapshot(text, offset > 0, signal);
+            const expanded = data.length > limit;
+            if (expanded) {
+              // 短字段换成脱敏标记后可能超限。仍只留下预算内的完整记录，不能回退到原文。
+              const tail = decodeLogTail(data.subarray(-limit));
+              if (!tail) {
+                skipLogFile("redacted-size-limit");
+                continue;
+              }
+              data = Buffer.from(tail);
             }
             await appendRedactedLog(zip, name, data, signal);
             includedLogFiles++;
+            if (offset || expanded) truncatedLogFiles++;
             totalBytes += Math.max(length, data.length);
           } finally {
             await handle.close();
@@ -194,6 +260,7 @@ export async function createFeedbackDiagnosticArchive(options: {
           `node: ${process.version}`,
           `os: ${platform()} ${release()} (${arch()})`,
           `includedLogFiles: ${includedLogFiles}`,
+          `truncatedLogFiles: ${truncatedLogFiles}`,
           `skippedLogFiles: ${Object.values(skippedLogFilesByReason).reduce((sum, count) => sum + count, 0)}`,
           `skippedLogFilesByReason: ${JSON.stringify(skippedLogFilesByReason)}`,
           "Scope: diagnostic text log files modified today (local time); credentials and structured payloads redacted.",
@@ -205,7 +272,7 @@ export async function createFeedbackDiagnosticArchive(options: {
     await writing;
     const { size } = await stat(path);
     options.onProgress?.({ processedBytes: size, totalBytes: size });
-    return { path, size };
+    return { path, size, includedLogFiles, truncatedLogFiles };
   } catch (error) {
     controller.abort(error);
     await writing.catch(() => {});

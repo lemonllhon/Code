@@ -5,6 +5,7 @@ import type {
   FeedbackComment,
   FeedbackListQuery,
   FeedbackListResult,
+  FeedbackLogArchive,
   FeedbackTicketDetail,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
@@ -51,10 +52,10 @@ export interface IFeedbackService {
     },
   ): Promise<FeedbackAttachment>;
   getDeviceSnapshot(): Promise<import("@lcode/shared").FeedbackDeviceInfo>;
-  prepareCompactLogArchive(options?: { full?: boolean; progressId?: string }): Promise<{
-    path: string;
-    size: number;
-  }>;
+  prepareCompactLogArchive(options?: {
+    full?: boolean;
+    progressId?: string;
+  }): Promise<FeedbackLogArchive>;
   cleanupPreparedLogArchive(path: string): Promise<void>;
 }
 

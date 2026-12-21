@@ -16,6 +16,14 @@ export type FeedbackTicketStatus =
 
 export type FeedbackAttachmentKind = "log" | "image" | "other";
 
+/** 旧版桌面端只返回文件位置和大小，缺少统计时不能推断没有日志。 */
+export interface FeedbackLogArchive {
+  path: string;
+  size: number;
+  includedLogFiles?: number;
+  truncatedLogFiles?: number;
+}
+
 export type FeedbackTicketModule =
   | "Plugin / MCP"
   | "Agent任务执行失败"

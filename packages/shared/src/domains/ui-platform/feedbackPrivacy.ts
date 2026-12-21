@@ -1,5 +1,7 @@
 /** 仅用于用户反馈的排障材料；不得应用到模型请求或认证载荷。 */
 const REDACTED = "[REDACTED]";
+const locationKey =
+  /^(?:workspace(?:key|identity|path)|remoteSessionId|cwd|(?:task|session|project|log|file)Path)$/i;
 const sensitiveKey =
   /(?:password|passwd|passphrase|secret|token|apikey|accesskey|privatekey|authorization|cookie|credential)/i;
 const diagnosticBodyKey =
@@ -11,13 +13,18 @@ function normalizeKey(key: string): string {
 
 function shouldRedactKey(key: string, diagnostic: boolean): boolean {
   const normalized = normalizeKey(key);
-  return sensitiveKey.test(normalized) || (diagnostic && diagnosticBodyKey.test(normalized));
+  return (
+    locationKey.test(normalized) ||
+    sensitiveKey.test(normalized) ||
+    (diagnostic && diagnosticBodyKey.test(normalized))
+  );
 }
 
 // 与 JSON 对象共用键名判定；带引号、转义和分隔符的字段不能走另一份精简名单。
 function fieldKeys(text: string): Array<{ key: string; quoted: boolean; end: number }> {
   const fields = [];
-  const pattern = /(?:"((?:\\.|[^"\\])*)"|'([^']*)'|([\w.-]+))\s*[:=]\s*/g;
+  // 长工具输入不含分隔符时，不能从标识符中每个字符重新扫描整段。
+  const pattern = /(?:"((?:\\.|[^"\\])*)"|'([^']*)'|(?<![\w.-])([\w.-]+))\s*[:=]\s*/g;
   for (const match of text.matchAll(pattern)) {
     let key = match[1] ?? match[2] ?? match[3] ?? "";
     if (match[1] !== undefined) {
@@ -67,14 +74,25 @@ function redactValues(text: string, diagnostic: boolean): string {
       REDACTED,
     )
     .replace(/\bBearer\s+[^\s"'\\,;]+/gi, `Bearer ${REDACTED}`)
+    // 先处理完整密钥，再移除路径，避免误删多行密钥的起始标记。
     .replace(
-      /([\w.-]+)(\s*[=:]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;"'<>]+)/g,
+      /^([ \t]*(?:工作区|任务会话|任务日志|Workspace|Task session|Task log)[ \t]*[:：])[^\r\n]*/gim,
+      "$1 [USER_PATH]",
+    )
+    .replace(/\bremote:(?:ssh|wsl|docker):[^\r\n"',}]+/gi, "[REMOTE_WORKSPACE]")
+    .replace(
+      /(^|[\s"'=(:,：])(?:[a-z]:[\\/]|\\\\[^\\/\s]+[\\/]|\/(?:Users|home|mnt|srv|Volumes|media|workspaces?|opt|root|var|tmp)\/)[^"'\r\n<>|,]*/gim,
+      "$1[USER_PATH]",
+    )
+    .replace(
+      /(?<![\w.-])([\w.-]+)(\s*[=:]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;"'<>]+)/g,
       (match, key: string, separator: string) =>
         shouldRedactKey(key, false) ? `${key}${separator}${REDACTED}` : match,
     )
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>\\]+/gi, (raw) => {
       try {
         const url = new URL(raw);
+        if (url.protocol === "file:") return "[USER_PATH]";
         // URL 凭据并不只在 userinfo/query 中，webhook 和重置链接常将秘密放在路径里。
         if (shouldRedactUrlPath(url, diagnostic) && url.pathname && url.pathname !== "/") {
           url.pathname = `/${REDACTED}`;
