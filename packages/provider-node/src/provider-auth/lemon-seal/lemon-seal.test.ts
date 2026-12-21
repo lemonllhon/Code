@@ -487,6 +487,35 @@ test("sealed driver recovers HTTP 400 thread-not-found on Resume and emits error
   }
 });
 
+test("sealed driver observes the accepted turn after rpc#5 loses the thread, without resubmission", async () => {
+  let n = 0;
+  const { oauth, mockFetch, rpcCalls } = createSealedFixture((op) => {
+    if (op !== "Attach") return;
+    if (++n === 1) return [];
+    if (n === 2) return Response.json({ message: "unknown thread: th-1" }, { status: 400 });
+  });
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  try {
+    const response = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-6.2-sol", input: "observe", stream: true }),
+      }),
+      createTestContext(),
+    );
+    const body = await response.text();
+    assert.match(body, /sealed-hello/u);
+    assert.match(body, /response\.completed/u);
+    assert.deepEqual(
+      rpcCalls.map((call) => call.op),
+      ["Prewarm", "Attach", "AddUserMessage", "Attach", "Resume", "Attach"],
+    );
+  } finally {
+    await driver.dispose?.();
+  }
+});
+
 test("sealed driver preserves active tool turn on PRE_SEND connect timeout and resumes cleanly on retry", () =>
   verifySealedToolAck("pre-send"));
 test("sealed driver rejects an uncertain tool acknowledgement without a second write", () =>

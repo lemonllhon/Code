@@ -17,6 +17,7 @@ import type { ClassifiedModelFailure } from "./failure-classifier.js";
 import { isRetryableFailure } from "./failure-classifier.js";
 import type { ModelRetryBudget } from "@lcode/contracts";
 import { isUnboundedRetryBudget } from "./retry-budget.js";
+import { isUncertainDeliveryCode } from "./provider-request-rejection.js";
 import { routingFailureInfoSchema } from "@lcode/shared";
 
 /** `ProviderStop` 的判定键：通知文案表按它选句子（不是按 reason）。 */
@@ -84,13 +85,8 @@ export function resolveWorkflowModelFailurePolicy(
   providerCode: string | undefined,
 ): WorkflowModelFailurePolicy {
   if (failure.reason === ModelFailureReason.Cancelled) return { decision: "cancelled" };
-  // 工作流的无上限重试会跨过保护期并重放可能已送达的工具结果，必须与主对话一起停下。
-  if (
-    providerCode === "tool_ack_unconfirmed_transport" ||
-    providerCode === "tool_ack_unconfirmed_read" ||
-    providerCode === "tool_ack_unconfirmed_invalid"
-  )
-    return { decision: "stop", kind: "other" };
+  // 工作流的无上限重试可能重放已送达的工具结果或原任务，必须与主对话一起停下。
+  if (isUncertainDeliveryCode(providerCode)) return { decision: "stop", kind: "other" };
   // 无上限只适用于瞬态故障；已耗尽的专用空响应预算不能被 workflow 再次放大。
   if (failure.retryBudgetExhausted) return { decision: "stop", kind: "other" };
   // 续开整个 turn 也是重放；没有未派发证明的终态不能交给普通网络退避。

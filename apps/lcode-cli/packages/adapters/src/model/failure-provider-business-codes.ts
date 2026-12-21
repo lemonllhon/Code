@@ -6,9 +6,11 @@ import {
   type ModelFailureReason,
   type ModelRetryReason,
 } from "@lcode/contracts";
-
 import { isContentRefusalCode } from "@lcode/provider";
-import { WALLET_REQUEST_NOT_SUPPORTED } from "./provider-request-rejection.js";
+import {
+  isUncertainDeliveryCode,
+  WALLET_REQUEST_NOT_SUPPORTED,
+} from "./provider-request-rejection.js";
 export {
   isRetryableProviderBusinessNetworkFailure,
   isRetryableProviderBusinessTimeoutFailure,
@@ -364,8 +366,9 @@ export function getProviderBusinessCodeMapping(
   providerCode: string,
   providerId?: string,
 ): ProviderBusinessCodeMapping | undefined {
-  // 这是供应商对请求的明确拒绝，不能在 HTTP 200 SSE 中落为 unknown 后被 workflow 无限重试。
-  // WorkBuddy 的渠道与格式错误也须保留真实提示，403 不能降成登录失败。
+  // HTTP 200 的流内失败也可能已执行，必须优先于通用网络错误映射停止重试。
+  if (isUncertainDeliveryCode(providerCode)) return TERMINAL_BUSINESS_MAPPING;
+  // 明确拒绝不能在 HTTP 200 SSE 下被工作流无限重试，WorkBuddy 的 403 渠道和格式错误也保留原提示。
   if (
     providerCode === WALLET_REQUEST_NOT_SUPPORTED ||
     providerCode === "workbuddy_channel_rejected" ||

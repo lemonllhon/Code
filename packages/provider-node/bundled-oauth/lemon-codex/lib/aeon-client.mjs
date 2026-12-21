@@ -331,6 +331,24 @@ export function isMissingThreadError(err) {
   return false;
 }
 
+function threadObservationLost() {
+  return new AsbRpcError(
+    "云端线程已失效，无法确认本轮执行结果。未重发消息或工具结果，请先核实执行情况再继续。",
+    { httpStatus: 400, errorCode: "thread_observation_lost" },
+  );
+}
+
+// 原线程恢复后可能回放历史消息。只接受明确归属原回合的单个事件，包括工具请求和结束通知。
+function matchesObservedTurn(result, threadId, turnId) {
+  const events = Object.values(result?.serverRequest ?? result?.notification ?? {});
+  const params = events[0]?.params;
+  if (events.length !== 1 || !params || (params.threadId && params.threadId !== threadId))
+    return false;
+  return (
+    (params.turnId ?? params.turn?.id) === turnId && (!params.turn?.id || params.turn.id === turnId)
+  );
+}
+
 // 原因：本地工具耗时较长或经历路由冷却后，Path 1 Attach 可能成功，但首个 RespondServerRequest (#7) 会收到
 // HTTP 404/410 "pending server request not found"；此时本批 0 条结果已被服务端受理，原分支仅在 attaching=true 时允许冷重放。
 // 修复依据：仅对 404/410 且服务端明确报告挂起请求或线程缺失的 AsbRpcError 判定为挂起回合已过期，
@@ -363,18 +381,29 @@ function isTransientTransportError(err, signal) {
 class ToolAcknowledgementReadError extends Error {}
 class InvalidToolAcknowledgementError extends Error {}
 
+function unconfirmedMessage(detail, remainingMs) {
+  const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
+  return `${detail}，无法确认结果是否已送达。请等待 ${seconds} 秒并核实工具执行结果后再继续。`;
+}
+
 // 写回可能已经生效。首次就给出不可重发的明确类别，避免 502 触发整包重试后被通用 409 覆盖。
 // 仅保留固定分类，不把网络异常原文、代理响应或工具内容挂到会话上。
 export class UnconfirmedToolAcknowledgementError extends Error {
-  constructor(error) {
+  constructor(error, ttlMs) {
     const [kind, detail] =
       error instanceof ToolAcknowledgementReadError
         ? ["read", "读取工具回执失败"]
         : error instanceof InvalidToolAcknowledgementError
           ? ["invalid", "无法识别工具回执"]
           : ["transport", "回传工具结果时连接异常"];
-    super(`${detail}，无法确认结果是否已送达。请等待 30 秒并核实工具执行结果后再继续。`);
+    super(unconfirmedMessage(detail, ttlMs));
+    this.detail = detail;
     this.errorCode = "tool_ack_unconfirmed_" + kind;
+  }
+
+  // 保护窗口属于首次未确认的回执。用户再次继续时只能提示剩余时间，不能重新计时。
+  messageForRemaining(remainingMs) {
+    return unconfirmedMessage(this.detail, remainingMs);
   }
 }
 
@@ -1090,6 +1119,7 @@ export class AeonChildSessionManager {
       principalKey: cred ? credPrincipalKey(cred) : "",
       calls: new Map(),
       answeredRequestIds: new Set(),
+      answeredCallIds: new Set(),
       toolMetaMap: toolMetaMap || null,
       lastUsage: lastUsage || null,
       inFlight: false,
@@ -1097,7 +1127,7 @@ export class AeonChildSessionManager {
     };
     pending.turnId = turnId || pending.turnId;
     pending.model = model || pending.model;
-    // 同一云端回合可能连续多轮调用工具。上一批只保留服务端请求 ID 用于过滤重放事件。
+    // 同一云端回合可能连续多轮调用工具。上一批仅保留已答请求和调用 ID，用于过滤重放事件。
     for (const cid of pending.calls.keys()) {
       const key = this._pendingCallKey(pending.principalKey, cid);
       if (this.pendingByCallId.get(key) === pending) this.pendingByCallId.delete(key);
@@ -1500,6 +1530,26 @@ export async function* executeAeonChildStream(
     return attachRes;
   }
 
+  // 长时间无输出后 Attach 可能报告线程失效。只唤醒同一线程，绝不重新提交已派发的回合。
+  async function resumeObservation(threadId, confirmedTurnId, attachCtl) {
+    attachCtl.signal.throwIfAborted();
+    if (!confirmedTurnId) throw threadObservationLost();
+    try {
+      const resumed = await resumeThread(cred, threadId, {
+        wait: true,
+        fetchImpl,
+        signal: attachCtl.signal,
+        grpcUrl,
+      });
+      attachCtl.signal.throwIfAborted();
+      if (resumed?.thread?.id && resumed.thread.id !== threadId) throw threadObservationLost();
+      return await openAttach(threadId, attachCtl);
+    } catch {
+      attachCtl.signal.throwIfAborted();
+      throw threadObservationLost();
+    }
+  }
+
   // Shared NDJSON envelope pump supporting both notifications and native dynamicToolCall serverRequests.
   async function* pumpAttachStream({
     attachRes,
@@ -1508,6 +1558,7 @@ export async function* executeAeonChildStream(
     turnIdRef,
     appliedServiceTier,
     answeredRequestIds,
+    answeredCallIds,
     activeToolMetaMap,
     allowReconnectOnEmptyEof = true,
     priorUsage = null,
@@ -1547,10 +1598,15 @@ export async function* executeAeonChildStream(
       }
     };
 
+    // turnStarted 可能来自历史回放。只有进入读流前已确认的回合 ID 能用来恢复。
+    const confirmedTurnId = turnIdRef.value;
     let currentAttachRes = attachRes;
     let reattachedOnce = false;
+    let resumedObservation = false;
     try {
       while (true) {
+        let readFailure;
+        let missingThread = false;
         try {
           for await (const env of iterNdjsonEnvelopes(currentAttachRes.body, {
             signal: attachCtl.signal,
@@ -1567,13 +1623,20 @@ export async function* executeAeonChildStream(
               const mappedStatus = env.error?.code
                 ? mapGrpcCodeToHttpStatus(env.error.code)
                 : undefined;
-              throw new AsbRpcError(msg, {
+              const streamError = new AsbRpcError(msg, {
                 code: env.error?.code,
                 httpStatus: mappedStatus,
                 body: env.error,
                 codexErrorInfo,
               });
+              // HTTP 200 也可能在 NDJSON 内报告 Attach 失败，和 HTTP 错误共用恢复预算。
+              if (!isMissingThreadError(streamError)) throw streamError;
+              missingThread = true;
+              break;
             }
+
+            if (resumedObservation && !matchesObservedTurn(env?.result, threadId, confirmedTurnId))
+              continue;
 
             // Native ServerRequest handling (dynamicTools -> itemToolCall)
             const sr = env?.result?.serverRequest;
@@ -1589,6 +1652,14 @@ export async function* executeAeonChildStream(
                 if (reqId) seenNewReqIds.add(reqId);
                 if (p.turnId && !turnIdRef.value) turnIdRef.value = p.turnId;
                 const callId = sanitizeToolCallId(p.callId || reqId);
+                // 回放可能更换请求 ID，按原调用 ID 再去重，且不交付无法回执的工具。
+                if (
+                  resumedObservation &&
+                  (!reqId ||
+                    answeredCallIds?.has(callId) ||
+                    collectedToolCalls.some((call) => call.callId === callId))
+                )
+                  continue;
                 const name = String(p.tool || "");
                 const rawArgs = p.arguments;
                 let argumentsObj = {};
@@ -1839,6 +1910,14 @@ export async function* executeAeonChildStream(
               const p = notif.turnCompleted.params;
               const tid = p.turn?.id;
               if (turnIdRef.value && tid && tid !== turnIdRef.value) continue;
+              if (
+                resumedObservation &&
+                !emittedFinalOutput &&
+                !p.turn?.error &&
+                (!p.turn?.status || p.turn.status === "TURN_STATUS_COMPLETED")
+              ) {
+                throw threadObservationLost();
+              }
               completed = true;
               sawStepProgress = true;
               clearSettle();
@@ -1887,41 +1966,39 @@ export async function* executeAeonChildStream(
             }
           }
         } catch (streamErr) {
-          // 根因：Path 1 工具续接在 RespondServerRequest 成功后若底层 NDJSON 传输闪断（非 AsbRpcError 且尚未输出任何增量），
-          // 直接抛错会在 finally 中清空 pendingTurns 并迫使后续重试跌落全量冷重放。
-          // 修复依据：在零输出且未取消时，与空 EOF 一致仅做一次只读 openAttach 重挂观察既有云端回合，不重发任何推理请求。
-          if (
-            !(streamErr instanceof AsbRpcError) &&
-            !completed &&
-            !parkedForTools &&
-            !emittedFinalOutput &&
-            !emittedReasoning &&
-            !attachCtl.signal.aborted &&
-            allowReconnectOnEmptyEof &&
-            !reattachedOnce
-          ) {
-            reattachedOnce = true;
-            currentAttachRes = await openAttach(threadId, attachCtl);
-            continue;
-          }
-          throw streamErr;
+          if (streamErr instanceof AsbRpcError || attachCtl.signal.aborted) throw streamErr;
+          if (resumedObservation) throw threadObservationLost();
+          readFailure = streamErr;
         }
 
-        // If the NDJSON stream ended prematurely before any output or turnCompleted (e.g. upstream idle timeout during reasoning),
-        // re-attach once to the durable cloud thread before failing.
-        if (
+        // 工具回执或消息已经送达。空 EOF 和读取异常共用一次重挂预算，不能重新发起推理。
+        const canObserve =
           !completed &&
           !parkedForTools &&
           !emittedFinalOutput &&
           !emittedReasoning &&
           !attachCtl.signal.aborted &&
           allowReconnectOnEmptyEof &&
-          !reattachedOnce
-        ) {
+          !resumedObservation;
+        if (canObserve && !reattachedOnce && !missingThread) {
           reattachedOnce = true;
-          currentAttachRes = await openAttach(threadId, attachCtl);
+          try {
+            currentAttachRes = await openAttach(threadId, attachCtl);
+            continue;
+          } catch (err) {
+            attachCtl.signal.throwIfAborted();
+            if (!isMissingThreadError(err)) throw err;
+            missingThread = true;
+          }
+        }
+        if (missingThread) {
+          attachCtl.signal.throwIfAborted();
+          if (!canObserve) throw threadObservationLost();
+          currentAttachRes = await resumeObservation(threadId, confirmedTurnId, attachCtl);
+          resumedObservation = true;
           continue;
         }
+        if (readFailure) throw readFailure;
         break;
       }
     } catch (err) {
@@ -1998,6 +2075,7 @@ export async function* executeAeonChildStream(
       throw abortErr;
     }
 
+    if (!completed && resumedObservation) throw threadObservationLost();
     if (!completed)
       throw new AsbRpcError("ASB ThreadService/Attach stream closed before turn completion", {
         httpStatus: 502,
@@ -2054,7 +2132,10 @@ export async function* executeAeonChildStream(
             !(error instanceof AsbRpcError) &&
             !isPreSendTransportError(error)
           ) {
-            matchedPending.unconfirmed = new UnconfirmedToolAcknowledgementError(error);
+            matchedPending.unconfirmed = new UnconfirmedToolAcknowledgementError(
+              error,
+              sessionManager.unconfirmedPendingTtlMs,
+            );
             matchedPending.unconfirmedAt = Date.now();
             throw matchedPending.unconfirmed;
           }
@@ -2063,6 +2144,7 @@ export async function* executeAeonChildStream(
         entry.answered = true;
         entry.resultHash = toolResultHash(resItem);
         matchedPending.answeredRequestIds.add(entry.requestId);
+        matchedPending.answeredCallIds.add(entry.callId);
       }
       responsesComplete = true;
 
@@ -2089,6 +2171,7 @@ export async function* executeAeonChildStream(
         turnIdRef,
         appliedServiceTier: matchedPending.appliedServiceTier,
         answeredRequestIds: matchedPending.answeredRequestIds,
+        answeredCallIds: matchedPending.answeredCallIds,
         activeToolMetaMap: effectiveToolMetaMap,
         priorUsage: matchedPending.lastUsage || null,
         isResumedToolTurn: true,

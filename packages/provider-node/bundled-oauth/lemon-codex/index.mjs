@@ -389,8 +389,15 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
               if (canRetireStalePending) {
                 sessions.clearPendingTurn(pending.threadId);
               } else {
-                // 保护期内的重复请求与首次失败共用同一类别，不能退化为允许后台重试的普通续接冲突。
-                if (pending.unconfirmed) throw pending.unconfirmed;
+                // 继续请求仍受首次失败的保护期限约束。保留不可重发的类别，仅提示剩余时间。
+                if (pending.unconfirmed)
+                  return failure(
+                    409,
+                    pending.unconfirmed.messageForRemaining(
+                      sessions.pendingDeadline(pending) - Date.now(),
+                    ),
+                    pending.unconfirmed.errorCode,
+                  );
                 return failure(409, "Tool results do not match the active turn");
               }
             } else {

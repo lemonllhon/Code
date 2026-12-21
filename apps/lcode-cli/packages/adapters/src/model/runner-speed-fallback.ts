@@ -11,6 +11,7 @@ import {
   unwrapRetryError,
 } from "./failure-inspection.js";
 import { isFastModelSpeed, isStandardModelSpeed } from "./model-speed-observation.js";
+import { isUncertainDeliveryCode } from "./provider-request-rejection.js";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
 
 function isFastSpeedParameterRejection(resolved: ResolvedAiSdkModel, error: unknown): boolean {
@@ -63,6 +64,9 @@ export function speedFailureAttributionForAttempt(
   const field = resolved.providerKind === "anthropic" ? "speed" : "service_tier";
   const sent = resolved.rawRequestBodyCapture?.body?.[field];
   if (typeof sent !== "string" || !isFastModelSpeed(sent)) return undefined;
+
+  // 切换档位无法确认原任务是否已执行，通用中断提示还会遮住核实结果的警告。
+  if (isUncertainDeliveryCode(inspectProviderFailure(error).providerErrorCode)) return undefined;
 
   if (
     failure.reason === ModelFailureReason.Cancelled ||

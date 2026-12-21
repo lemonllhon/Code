@@ -12,12 +12,8 @@ use crate::crypto::sha256;
 use crate::frame::{BufBuilder, EncryptedWriter, OP_UP_CHUNK, OP_UP_END, OP_UP_ERR, OP_UP_HEAD};
 use crate::vault::{ExpandedUpstream, UpstreamKind};
 
-// 原因：ureq 连接池默认 max_idle_age=15s，且未对非流式 unary RPC 设置收发超时；工具执行或思考停顿 5~14s 后
-// 边缘/代理侧可能已半关闭空闲连接，若将其交给非幂等 POST 写操作会直接触发 EOF 并把回合打入 unconfirmed。
-// 修复依据：将连接池空闲上限收紧至 4s，工具回传单请求空闲上限收紧至 2s（保留并行工具批次内复用），
-// 回合派发使用独立可取消 Agent，同时为非流式 unary 请求与流式握手补充有界超时。
+// 只读请求可复用连接，限制空闲上限以减少使用已被上游半关闭的连接。
 const POOL_MAX_IDLE_AGE: Duration = Duration::from_secs(4);
-const TOOL_REPLY_MAX_IDLE_AGE: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEND_HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
 const UNARY_READ_TIMEOUT: Duration = Duration::from_secs(45);
@@ -149,16 +145,17 @@ fn is_stream_accept(expanded: &ExpandedUpstream) -> bool {
 }
 
 fn is_isolated_cancellable_request(expanded: &ExpandedUpstream) -> bool {
+    // 工具回传与派发都是非幂等写入。短时间空闲也不能保证连接仍可用，复用后断流会导致送达状态未知。
+    // 两种写入都使用独立可取消的连接，不通过重试探测连接是否失效。
     matches!(
         expanded.kind,
-        UpstreamKind::StreamOrMedia | UpstreamKind::UnaryDispatch
+        UpstreamKind::StreamOrMedia | UpstreamKind::UnaryDispatch | UpstreamKind::UnaryToolReply
     ) || expanded.url.contains("/images/")
         || is_stream_accept(expanded)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RequestTransportPolicy {
-    max_idle_age: Option<Duration>,
     send_request: Option<Duration>,
     send_body: Option<Duration>,
     recv_response: Option<Duration>,
@@ -169,7 +166,6 @@ struct RequestTransportPolicy {
 fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPolicy {
     if is_stream_accept(expanded) {
         return RequestTransportPolicy {
-            max_idle_age: None,
             send_request: Some(SEND_HEADERS_TIMEOUT),
             send_body: Some(SEND_HEADERS_TIMEOUT),
             recv_response: Some(STREAM_HEADERS_TIMEOUT),
@@ -179,7 +175,6 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
     }
     if expanded.kind == UpstreamKind::StreamOrMedia || expanded.url.contains("/images/") {
         return RequestTransportPolicy {
-            max_idle_age: None,
             send_request: None,
             send_body: None,
             recv_response: None,
@@ -188,16 +183,7 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
         };
     }
     match expanded.kind {
-        UpstreamKind::UnaryDispatch => RequestTransportPolicy {
-            max_idle_age: None,
-            send_request: Some(SEND_HEADERS_TIMEOUT),
-            send_body: Some(UNARY_WRITE_TIMEOUT),
-            recv_response: Some(UNARY_WRITE_TIMEOUT),
-            recv_body: Some(UNARY_WRITE_TIMEOUT),
-            per_read: None,
-        },
-        UpstreamKind::UnaryToolReply => RequestTransportPolicy {
-            max_idle_age: Some(TOOL_REPLY_MAX_IDLE_AGE),
+        UpstreamKind::UnaryDispatch | UpstreamKind::UnaryToolReply => RequestTransportPolicy {
             send_request: Some(SEND_HEADERS_TIMEOUT),
             send_body: Some(UNARY_WRITE_TIMEOUT),
             recv_response: Some(UNARY_WRITE_TIMEOUT),
@@ -205,7 +191,6 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
             per_read: None,
         },
         UpstreamKind::UnaryRead => RequestTransportPolicy {
-            max_idle_age: None,
             send_request: Some(SEND_HEADERS_TIMEOUT),
             send_body: Some(UNARY_READ_TIMEOUT),
             recv_response: Some(UNARY_READ_TIMEOUT),
@@ -305,9 +290,6 @@ pub fn execute_native_upstream(
     let call_res = if is_get {
         let mut req = agent.get(&expanded.url);
         let mut cfg = req.config();
-        if let Some(age) = policy.max_idle_age {
-            cfg = cfg.max_idle_age(age);
-        }
         if policy.send_request.is_some() {
             cfg = cfg.timeout_send_request(policy.send_request);
         }
@@ -330,9 +312,6 @@ pub fn execute_native_upstream(
     } else {
         let mut req = agent.post(&expanded.url);
         let mut cfg = req.config();
-        if let Some(age) = policy.max_idle_age {
-            cfg = cfg.max_idle_age(age);
-        }
         if policy.send_request.is_some() {
             cfg = cfg.timeout_send_request(policy.send_request);
         }
@@ -475,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn isolates_stream_media_and_dispatch_while_tightening_tool_reply_idle_age() {
+    fn isolates_stream_media_and_non_idempotent_writes_but_reuses_read_connections() {
         let dispatch = sample(
             UpstreamKind::UnaryDispatch,
             "https://example.invalid/rpc",
@@ -491,10 +470,20 @@ mod tests {
             "https://example.invalid/rpc",
             "application/json",
         );
-        assert!(!is_isolated_cancellable_request(&tool_reply));
+        assert!(is_isolated_cancellable_request(&tool_reply));
         let reply_policy = resolve_transport_policy(&tool_reply);
-        assert_eq!(reply_policy.max_idle_age, Some(TOOL_REPLY_MAX_IDLE_AGE));
-        assert_eq!(reply_policy.recv_response, Some(UNARY_WRITE_TIMEOUT));
+        assert_eq!(reply_policy, dispatch_policy);
+        assert_eq!(reply_policy.send_body, Some(UNARY_WRITE_TIMEOUT));
+        let read = sample(
+            UpstreamKind::UnaryRead,
+            "https://example.invalid/rpc",
+            "application/json",
+        );
+        assert!(!is_isolated_cancellable_request(&read));
+        assert_eq!(
+            resolve_transport_policy(&read).recv_body,
+            Some(UNARY_READ_TIMEOUT)
+        );
 
         let stream = sample(
             UpstreamKind::StreamOrMedia,
@@ -521,10 +510,14 @@ mod tests {
 
     #[test]
     fn marks_only_guaranteed_pre_send_errors_with_prefix() {
-        assert!(format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Connect))
-            .starts_with("PRE_SEND: "));
-        assert!(format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Resolve))
-            .starts_with("PRE_SEND: "));
+        assert!(
+            format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Connect))
+                .starts_with("PRE_SEND: ")
+        );
+        assert!(
+            format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::Resolve))
+                .starts_with("PRE_SEND: ")
+        );
         assert!(format_ureq_error(&ureq::Error::HostNotFound).starts_with("PRE_SEND: "));
         assert!(format_ureq_error(&ureq::Error::ConnectionFailed).starts_with("PRE_SEND: "));
         assert!(format_ureq_error(&ureq::Error::Io(std::io::Error::new(
@@ -533,10 +526,14 @@ mod tests {
         )))
         .starts_with("PRE_SEND: "));
 
-        assert!(!format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::RecvResponse))
-            .starts_with("PRE_SEND: "));
-        assert!(!format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::SendBody))
-            .starts_with("PRE_SEND: "));
+        assert!(
+            !format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::RecvResponse))
+                .starts_with("PRE_SEND: ")
+        );
+        assert!(
+            !format_ureq_error(&ureq::Error::Timeout(ureq::Timeout::SendBody))
+                .starts_with("PRE_SEND: ")
+        );
         assert!(!format_ureq_error(&ureq::Error::Io(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
             "eof"

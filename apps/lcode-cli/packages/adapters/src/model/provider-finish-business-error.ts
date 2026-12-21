@@ -7,6 +7,8 @@ import {
   unwrapRetryError,
 } from "./failure-inspection.js";
 import { classifyRoutingFailure } from "./failure-routing.js";
+import { findProviderBusinessError } from "./failure-provider-business.js";
+import { isUncertainDeliveryCode } from "./provider-request-rejection.js";
 import { asRecord, stringProperty } from "./runner-record.js";
 
 const BIGMODEL_BRACKETED_BUSINESS_CODE_PATTERN = /^\[(\d{4})\](?=\[)/;
@@ -36,6 +38,10 @@ export function detectProviderBusinessFinishError(
     )
   )
     return undefined;
+
+  // SDK 将流内失败包成通用解析错误；重新拼装会丢失核实任务结果的提示和原始传输状态。
+  const businessError = findProviderBusinessError(original);
+  if (businessError && isUncertainDeliveryCode(businessError.providerCode)) return businessError;
 
   const rawFinishReason = readRawFinishReason(record);
   const extracted = extractBusinessFailurePayload(record);

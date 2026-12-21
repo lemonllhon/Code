@@ -228,6 +228,7 @@ test("write RPC AddUserMessage never retries on transient transport EOF", async 
 });
 
 test("unconfirmed tool turn reports the first transport failure and releases after guard window", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   let attach = 0;
   let idleFired = 0;
   const { driver, send, requests } = fixture(
@@ -236,7 +237,7 @@ test("unconfirmed tool turn reports the first transport failure and releases aft
       if (op === "Attach" && !attach++) return calls;
       if (op === "RespondServerRequest") throw new Error("io: unexpected end of file");
     },
-    { unconfirmedPendingTtlMs: 40 },
+    { unconfirmedPendingTtlMs: 30_000 },
   );
   driver.onToolContinuationIdle(() => {
     idleFired += 1;
@@ -260,13 +261,23 @@ test("unconfirmed tool turn reports the first transport failure and releases aft
     })),
     ...outputs,
   ];
-  const conflict = await send(fullHistory, {}, { allowDetachedToolContinuation: true });
-  assert.equal(conflict.status, 409);
-  assert.deepEqual(await conflict.json(), firstBody);
+  for (const [elapsed, wait] of [
+    [8_500, 22],
+    [14_700, 7],
+    [6_799, 1],
+  ]) {
+    t.mock.timers.tick(elapsed);
+    const conflict = await send(fullHistory, {}, { allowDetachedToolContinuation: true });
+    assert.equal(conflict.status, 409);
+    const { error } = await conflict.json();
+    assert.equal(error.code, firstBody.error.code);
+    assert.equal(error.message, firstBody.error.message.replace("30 秒", wait + " 秒"));
+    assert.equal(driver.hasActiveToolContinuation(), true);
+  }
   assert.equal(requests.filter((c) => c.op === "RespondServerRequest").length, 1);
   assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
 
-  await new Promise((r) => setTimeout(r, 70));
+  t.mock.timers.tick(2);
   assert.equal(driver.hasActiveToolContinuation(), false);
   assert.ok(idleFired >= 1, "expected idle notification after unconfirmed guard window elapsed");
 

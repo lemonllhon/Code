@@ -301,6 +301,70 @@ test("fast-tier server interruption fails with interrupted speedFailure and neve
   );
 });
 
+for (const code of [
+  "tool_ack_unconfirmed_transport",
+  "tool_ack_unconfirmed_invalid",
+  "tool_ack_unconfirmed_read",
+  "thread_observation_lost",
+]) {
+  const threadLost = code === "thread_observation_lost";
+  const message = threadLost
+    ? "线程无法继续观察，请先核实任务。"
+    : "请等待 7 秒并核实工具执行结果后再继续。";
+  const error = { type: "invalid_request_error", code, message };
+  for (const format of threadLost
+    ? ["generate", "stream", "sse", "admitted"]
+    : ["generate", "stream"]) {
+    test(`fast-tier ${format}: ${code} retains the safety warning without speed attribution`, async (t) => {
+      const response = {
+        id: "resp_test",
+        created_at: 1,
+        model: "test-model",
+        status: "in_progress",
+        output: [],
+      };
+      const prefix =
+        format === "admitted"
+          ? ["response.created", "response.in_progress"].map((type, sequence_number) => ({
+              type,
+              sequence_number,
+              response,
+            }))
+          : [];
+      const fixture = await speedRejectionFixture(t, "openai-responses", {
+        firstReply:
+          format === "sse" || format === "admitted"
+            ? sse([
+                ...prefix,
+                {
+                  type: "response.failed",
+                  sequence_number: prefix.length,
+                  response: { ...response, status: "failed", error },
+                },
+                { type: "error", code, message },
+              ])
+            : Response.json({ error }, { status: threadLost ? 400 : 409 }),
+        maxAttempts: 3,
+      });
+      await assert.rejects(fixture.run(format !== "generate"), (cause: unknown) => {
+        assert.ok(cause instanceof Error);
+        const context = (cause as { context?: Record<string, unknown> }).context;
+        assert.equal(context?.providerCode, code);
+        assert.equal(context?.retryDisposition, "terminal");
+        assert.equal(context?.speedFailure, undefined);
+        assert.ok(cause.message.includes(message));
+        return true;
+      });
+      assert.deepEqual(
+        fixture.requests.map(({ body }) => body.service_tier),
+        ["priority"],
+      );
+      assert.deepEqual(fixture.fallbacks, []);
+      assert.deepEqual(fixture.completedFallbacks, []);
+    });
+  }
+}
+
 test("auth failure on fast tier does not emit speedFailure", async (t) => {
   const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
     status: 401,
