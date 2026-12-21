@@ -47,6 +47,7 @@ sequenceDiagram
   - **二次确认、菜单区分与运行态防护**：
     - 活动任务菜单（项目/分区/置顶/工作树及分组视图右键菜单、会话顶栏 `···` 菜单）中，「归档任务」与「彻底删除任务」通过菜单分隔线与常规编辑/组织项隔离；「彻底删除任务」使用 `destructive` 语义变体（`text-destructive font-medium` + 前置 `Trash2` 图标），并在素笺褐（`kraft`）等暖色主题下保持清晰的红色相与 `>= 4.5:1` 对比度，确保与普通菜单项一眼可辨。
     - 活动任务与单项已归档任务彻底删除统一弹出结构化破坏性二次确认框（共享 `ConfirmDialog` 支持富文本 `ReactNode` 描述并保持 `DialogDescription` 无障碍关联），正文分为三层视觉层级：① 独立卡片高亮展示待删除任务名称（`bg-surface` 容器 + `font-semibold text-foreground`）；② 醒目强调「永久删除」与「删除后无法恢复」（`font-semibold text-destructive`）；③ 底部分隔次级说明「所属项目、源码目录、工作树与协作工作集不受影响」（`text-ui-sm text-foreground-subtle`）。
+    - 共享 `ConfirmDialogHost` 按当前可见请求的 `showCloseButton` 决定是否为右上角关闭按钮留位。无关闭按钮时，标题、任务卡片、警告和分隔线与页脚共用左右各 20px 的内容边距。在桌面和手机窄屏下均应对齐且无水平溢出。带关闭按钮的确认框仍保留标题避让，取消和确认行为不变。
     - 正在运行、预热、存在待决交互或排队阻塞命令的会话禁止直接删除，CLI `sessionResidentPool.withMaintenance` 独占门禁做权威 fail-closed 拦截并提示先停止任务。
 - **状态所有者与跨层清理顺序**：
   - CLI `SessionStore` 与诊断适配器拥有会话持久化事实：新增协议 `session/taskCleanup`，核验 `workspaceIdentity?.trim() || workspacePath`（同时兼容源目录会话与 `runtime/worktree_binding` 原项目归属会话），写入幂等重试 journal，关闭 resident 会话并从存活 Workspace Agent 的 `v4Gateway.indexPublishers` 移除冷/热会话摘要以广播 `session.removed`，随后在 SQLite 事务内删除 `input_history`、`dwf_run`、`workflow_run`、`session`（外键与触发器级联清理 `message`、`part`、`session_entry`、`session_input`、`*_usage`、`selection_context_*`），最后删除 `model-io-*.jsonl` 与 `cli/{agents,artifacts,exec}/<id>` 私有目录。

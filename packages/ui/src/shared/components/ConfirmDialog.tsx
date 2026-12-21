@@ -107,7 +107,8 @@ export function ConfirmDialogHost() {
           displayedRequest?.compact && "top-[44%] min-h-[161px] gap-4 sm:max-w-[400px]",
         )}
       >
-        <DialogHeader className="gap-2">
+        {/* DialogHeader 默认为右上角关闭按钮留位。未显示该按钮时去掉预留，让正文与页脚对齐。 */}
+        <DialogHeader className={cn("gap-2", !displayedRequest?.showCloseButton && "pr-0")}>
           <DialogTitle className="text-ui-lg font-semibold text-foreground">
             {displayedRequest?.title}
           </DialogTitle>
