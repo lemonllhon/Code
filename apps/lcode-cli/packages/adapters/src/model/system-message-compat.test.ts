@@ -43,18 +43,21 @@ test("OpenAI-compatible requests serialize project guidance within the leading s
 });
 
 for (const scope of [
-  { name: "third-party API", baseUrl: "https://fixture.invalid/v1", merge: true },
-  { name: "official API", baseUrl: "https://api.openai.com/v1", merge: false },
-  { name: "OAuth", baseUrl: "https://fixture.invalid/v1", merge: false, oauth: true },
+  { name: "third-party API", baseUrl: "https://fixture.invalid/v1", thirdParty: true },
+  { name: "official API", baseUrl: "https://api.openai.com/v1", thirdParty: false },
+  { name: "OAuth", baseUrl: "https://fixture.invalid/v1", thirdParty: false, oauth: true },
 ]) {
   test(`Responses ${scope.name} preserves project guidance and the system prefix on the wire`, async (t) => {
     const wire: Array<Array<{ role: string; content: unknown }>> = [];
-    const execution = new AiSdkModelExecution({}, {
-      transport: async (url, init) => {
-        wire.push((await new Request(url, init).json()).input);
-        return Response.json({ error: { message: "request body captured" } }, { status: 400 });
+    const execution = new AiSdkModelExecution(
+      {},
+      {
+        transport: async (url, init) => {
+          wire.push((await new Request(url, init).json()).input);
+          return Response.json({ error: { message: "request body captured" } }, { status: 400 });
+        },
       },
-    });
+    );
     t.after(() => execution.dispose());
     const provider = parseProviderConfig({
       group: "standard-personal",
@@ -76,11 +79,15 @@ for (const scope of [
       })
       .resolveRequest({
         options: { reasoningLevel: "medium", maxOutputTokens: 128 },
-        ...(scope.oauth ? { requestAuth: {
-          apiKey: "fixture-ticket",
-          baseURL: "http://127.0.0.1:19731/v1",
-          protocol: "openai-responses" as const,
-        } } : {}),
+        ...(scope.oauth
+          ? {
+              requestAuth: {
+                apiKey: "fixture-ticket",
+                baseURL: "http://127.0.0.1:19731/v1",
+                protocol: "openai-responses" as const,
+              },
+            }
+          : {}),
       });
     const resolved = {
       ...model,
@@ -120,16 +127,28 @@ for (const scope of [
     let streamError: unknown;
     await streamText({
       ...createStreamTextOptions(input),
-      onError: ({ error }) => { streamError = error; },
+      onError: ({ error }) => {
+        streamError = error;
+      },
     }).consumeStream();
     assert.match(String(streamError), /request body captured/u);
-    const prefix = scope.merge
-      ? [{ role: "system", content: original.slice(0, 3).map(({ content }) => content).join("") }]
+    const prefix = scope.thirdParty
+      ? [
+          {
+            role: "system",
+            content: original
+              .slice(0, 3)
+              .map(({ content }) => content)
+              .join(""),
+          },
+        ]
       : original.slice(0, 3);
-    assert.deepEqual(wire, [0, 1].map(() => [
+    // 第三方 Responses 网关依赖显式消息类型，官方 API 和 OAuth 仍沿用 SDK 的原始结构。
+    const expected = [
       ...prefix,
       { role: "user", content: [{ type: "input_text", text: "Review the changes." }] },
-    ]));
+    ].map((message) => (scope.thirdParty ? { ...message, type: "message" } : message));
+    assert.deepEqual(wire, [expected, expected]);
     assert.deepEqual(request.messages, original);
   });
 }
