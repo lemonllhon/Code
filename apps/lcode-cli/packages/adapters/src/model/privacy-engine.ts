@@ -1,5 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { restorePrivacyTokens, PrivacyStreamingRestorer } from "./privacy-restoration.js";
+import {
+  restorePrivacyTokens,
+  PrivacyStreamingRestorer,
+  UnknownPrivacyPlaceholderError,
+} from "./privacy-restoration.js";
 import { formatVisualPlaceholder, isVisualPlaceholder } from "./privacy-lookalike.js";
 import { findPrivacyMatches, escapePrivacyLiteral } from "@lcode/shared/privacy-rules";
 import type { EffectiveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
@@ -178,7 +182,7 @@ export class PrivacyEngine {
     const placeholders: Placeholder[] = [];
     const expected = new Map<string, number>();
     for (const match of text.matchAll(TOKEN)) {
-      if (!this.values.has(match[0])) throw new Error("Unknown privacy placeholder in input");
+      if (!this.values.has(match[0])) throw new UnknownPrivacyPlaceholderError("request_input");
       if (placeholders.length >= MAX_MATCHES) throw new Error("Privacy match budget exceeded");
       placeholders.push({
         start: match.index!,

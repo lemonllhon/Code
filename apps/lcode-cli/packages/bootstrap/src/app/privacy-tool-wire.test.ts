@@ -136,7 +136,11 @@ for (const streaming of ["on", "off"] as const)
           {
             providerId: `custom:${protocol}`,
             modelId: "fixture",
-            options: { reasoningLevel: "off" },
+            // OpenAI 兼容的自定义模型要求显式速度，Anthropic 夹具没有该选项。
+            options: {
+              reasoningLevel: "off",
+              ...(protocol === "anthropic-messages" ? {} : { speed: "default" }),
+            },
           },
           { transient: true },
         );

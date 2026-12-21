@@ -1,12 +1,44 @@
 import { resolveVisualPlaceholder } from "./privacy-lookalike.js";
 
 const BODY = /(?:LCODE_[A-Z]+_[a-f0-9]{32}|[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8})/giu;
-const STRICT_UNKNOWN =
-  /(?:LCODE_|\{\{[\t ]*[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}[\t ]*\}\}|(?<![\p{L}\p{N}_])L_[A-Z]{2,6}_[A-Z0-9]{8}(?![\p{L}\p{N}_]))/iu;
+// 变量嵌套展开可能连续闭合两个 ${…}，对象键和解构也会紧邻单左括号。
+// 只按变量位置辨别这些语法，双左括号、签发类别和摘要仍独立检查，不能放过同一参数里的残片。
+const DOUBLE_BRACED_LONG = /\{\{\s*LCODE_|(?<!\$\{)LCODE_[A-Z0-9_]{0,64}[\t ]{0,8}\}\}/iu;
+const SINGLE_BRACED_LONG =
+  /(?<!\$)\{\s*LCODE_(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*\s*(?:[:,=]|\}\s*=))/iu;
+const RESERVED_LONG =
+  /LCODE_(?:KEY|TOKEN|PASSWORD|PRIVATEKEY|CREDENTIAL|SECRET|EMAIL|PHONE|CNID|USCC|PLATE|LANDLINE|WALLET|WALLETARRAY|MNEMONIC|WORD|RULE|KNOWN)_/iu;
+const HASH_LIKE_LONG = /LCODE_[A-Z]+_(?:[A-F0-9]{8}|[A-Z0-9]{24})/iu;
+const STRICT_VISUAL =
+  /(?:\{\{[\t ]*[LI1]_[A-Z0-9]{2,6}_[A-Z0-9]{8}[\t ]*\}\}|(?<![\p{L}\p{N}_])L_[A-Z]{2,6}_[A-Z0-9]{8}(?![\p{L}\p{N}_]))/iu;
 const WORD = /[\p{L}\p{N}_]/u;
 const MAX_TEXT = 8_000_000;
 const MAX_TOKENS = 20_000;
 const MAX_TAIL = 128;
+
+export class UnknownPrivacyPlaceholderError extends Error {
+  readonly code = "unknown_privacy_placeholder";
+
+  constructor(readonly stage: "request_input" | "tool_input") {
+    super(
+      stage === "request_input"
+        ? "Unknown privacy placeholder in input. Remove copied placeholders or start a new conversation with the original context."
+        : "Unknown privacy placeholder in tool arguments. Check previous tool results, then ask the model to rebuild the arguments from the original source.",
+    );
+  }
+}
+
+function assertNoUnknownPlaceholder(text: string): void {
+  if (
+    DOUBLE_BRACED_LONG.test(text) ||
+    SINGLE_BRACED_LONG.test(text) ||
+    RESERVED_LONG.test(text) ||
+    HASH_LIKE_LONG.test(text) ||
+    STRICT_VISUAL.test(text)
+  ) {
+    throw new UnknownPrivacyPlaceholderError("tool_input");
+  }
+}
 
 /** 只容忍已知 hash 与视觉短令牌的展示/形似变化；边界先验证，再一次性恢复原值。 */
 export function restorePrivacyTokens(
@@ -46,12 +78,12 @@ export function restorePrivacyTokens(
     const value = canonical ? values.get(canonical) : undefined;
     if (value === undefined) continue;
     const between = text.slice(end, start);
-    if (strict && STRICT_UNKNOWN.test(between)) throw new Error("Unknown privacy placeholder");
+    if (strict) assertNoUnknownPlaceholder(between);
     result += between + (json ? JSON.stringify(value).slice(1, -1) : value);
     end = stop;
   }
   const tail = text.slice(end);
-  if (strict && STRICT_UNKNOWN.test(tail)) throw new Error("Unknown privacy placeholder");
+  if (strict) assertNoUnknownPlaceholder(tail);
   return result + tail;
 }
 
