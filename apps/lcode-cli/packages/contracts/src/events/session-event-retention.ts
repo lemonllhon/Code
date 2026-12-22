@@ -11,6 +11,7 @@ export const TRANSIENT_SESSION_EVENT_TYPES: ReadonlySet<SessionEventType> = new 
   SessionEventType.ToolCallProgress,
   SessionEventType.StreamingToolLedgerUpdated,
   SessionEventType.ModelNetworkStatus,
+  SessionEventType.ModelWaitPrepared,
 ]);
 
 /**

@@ -15,6 +15,7 @@ import {
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { extractOutlineFromText } from "./outline-extractor.js";
+import { readPreparedOutline } from "./outline-preparation.js";
 import { executeOutlineSymbolSearch } from "./outline-symbol-search.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
@@ -140,7 +141,9 @@ const outlineHandler: ToolHandler = async (input, context) => {
     }
     throw error;
   }
-  const extracted = extractOutlineFromText(readRes.content, filePath, maxSymbols + 1);
+  const extracted =
+    readPreparedOutline(context.readFileState, filePath, readRes.content, maxSymbols + 1) ??
+    extractOutlineFromText(readRes.content, filePath, maxSymbols + 1);
   const truncated = extracted.symbols.length > maxSymbols;
   const symbols = truncated ? extracted.symbols.slice(0, maxSymbols) : extracted.symbols;
 

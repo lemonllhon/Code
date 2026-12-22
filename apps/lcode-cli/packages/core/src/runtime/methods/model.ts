@@ -113,6 +113,7 @@ export async function runModelTextRequest(
         : {}),
     },
     statusSink: this.createModelStatusSink(projectedOptions.traceContext, projectedOptions.events, {
+      waitPreparation: projectedOptions.waitPreparation,
       ...(projectedOptions.onModelNetworkStatus
         ? { onStatus: projectedOptions.onModelNetworkStatus }
         : {}),

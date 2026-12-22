@@ -50,6 +50,7 @@ export const TRANSCRIPT_DERIVED_EVENT_TYPES = new Set<string>([
   SessionEventType.ModelSelected,
   SessionEventType.ModelStreaming,
   SessionEventType.ModelNetworkStatus,
+  SessionEventType.ModelWaitPrepared,
   SessionEventType.ModelComplete,
   SessionEventType.AssistantFeedbackUpdated,
   SessionEventType.StreamRecoveryStarted,

@@ -172,6 +172,68 @@ test("L10: ConversationSessionActivityRow renders elapsed wait time after 5s for
   assert.match(longWaitEn, /Loading long context \(188k tokens, 1m [89]s\)\.\.\./);
 });
 
+test("#21: model waits show only observed work, including zero new diagnostics and the long context clock", () => {
+  const activity = {
+    phase: "waitingForModel" as const,
+    startedAt: Date.now() - 14_000,
+    inputTokens: 188_400,
+    waitWork: {
+      changedFiles: 2,
+      additions: 3,
+      deletions: 0,
+      comparedEdits: 1,
+      newDiagnostics: 0,
+      outlines: 2,
+      memoryMatches: 4,
+      historyMatches: 3,
+    },
+  };
+  const zh = renderInLocale("zh-CN", <ConversationSessionActivityRow activity={activity} />);
+  assert.match(zh, /变更文件 2/);
+  assert.match(zh, /\+3 −0/);
+  assert.match(zh, /新增诊断 0/);
+  assert.match(zh, /大纲就绪 2/);
+  assert.doesNotMatch(zh, /记忆命中|历史命中/);
+  assert.match(zh, /188k tokens/);
+  assert.match(zh, /等待 1[45] 秒/);
+  assert.doesNotMatch(zh, /响应流停滞|已收到响应流事件/);
+
+  const en = renderInLocale("en-US", <ConversationSessionActivityRow activity={activity} />);
+  assert.match(en, /Files changed 2/);
+  assert.match(en, /New diagnostics 0/);
+  assert.match(en, /Outlines ready 2/);
+  assert.doesNotMatch(en, /Memory matches|History matches/);
+  assert.match(en, /Waiting 1[45]s/);
+  const recall = renderInLocale(
+    "zh-CN",
+    <ConversationSessionActivityRow
+      activity={{ ...activity, waitWork: { memoryMatches: 4, historyMatches: 3 } }}
+    />,
+  );
+  assert.match(recall, /记忆命中 4 · 历史命中 3/);
+});
+
+test("#21: unknown counts stay absent and stream stages require evidence even on short waits", () => {
+  const activity = { phase: "waitingForModel" as const, startedAt: Date.now() };
+  const partial = renderInLocale(
+    "zh-CN",
+    <ConversationSessionActivityRow activity={{ ...activity, waitWork: { changedFiles: 1 } }} />,
+  );
+  assert.match(partial, /变更文件 1/);
+  assert.doesNotMatch(partial, /诊断|记忆|大纲|\+0|−0|响应流/);
+  const streaming = renderInLocale(
+    "zh-CN",
+    <ConversationSessionActivityRow activity={{ ...activity, waitStage: "streaming" }} />,
+  );
+  assert.match(streaming, /已收到响应流事件/);
+  assert.doesNotMatch(streaming, /响应流停滞/);
+  const stalled = renderInLocale(
+    "en-US",
+    <ConversationSessionActivityRow activity={{ ...activity, waitStage: "stalled" }} />,
+  );
+  assert.match(stalled, /Response stream stalled/);
+});
+
 test("L10: ConversationLiveToolSummary forwards isRunning, renders Bash outputPreview tail and >=5s per-tool elapsed", () => {
   const now = Date.now();
   const context = {

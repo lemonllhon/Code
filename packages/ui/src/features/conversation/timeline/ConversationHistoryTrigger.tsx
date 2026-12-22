@@ -124,7 +124,10 @@ export function ConversationHistoryTrigger({
             ) : (
               <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
             )}
-            <span className="shrink-0 font-medium text-chat-tool-target">{label}</span>
+            {/* 窄屏下长标题会把计时徽标挤到时刻按钮上。只允许标题收缩，保留计时和两个操作区。 */}
+            <span className="min-w-0 truncate font-medium text-chat-tool-target @sm/work-card:shrink-0">
+              {label}
+            </span>
             {stepsText && (
               <span
                 data-testid="conversation-work-card-steps"

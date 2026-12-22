@@ -10,6 +10,7 @@ import { projectPathApi } from "../project-routing.js";
 import type { ToolExecutionContext } from "../types.js";
 import { rethrowSearchTargetError } from "./file-target-recovery.js";
 import { extractOutlineFromText } from "./outline-extractor.js";
+import { readPreparedOutline } from "./outline-preparation.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const DEFAULT_FALLBACK_GLOB =
@@ -162,7 +163,9 @@ export async function executeOutlineSymbolSearch(
     context.abortSignal?.throwIfAborted();
     try {
       const readRes = await fsPort.readTextFile({ path: candidate, maxBytes: 2 * 1024 * 1024 });
-      const extracted = extractOutlineFromText(readRes.content, candidate, 2_000);
+      const extracted =
+        readPreparedOutline(context.readFileState, candidate, readRes.content, 2_000) ??
+        extractOutlineFromText(readRes.content, candidate, 2_000);
       scannedFiles += 1;
       const disp = toDisplayPath(candidate, context.workingDirectory);
       for (const sym of extracted.symbols) {

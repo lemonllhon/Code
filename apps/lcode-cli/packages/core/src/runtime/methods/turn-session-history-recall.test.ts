@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   READ_SESSION_CONTEXT_TOOL_NAME,
+  createRootTraceContext,
   type ListSessionsInput,
   type MessageId,
   type MessageWithParts,
@@ -26,6 +27,7 @@ import {
   collectLoadedPriorSessionIds,
 } from "./turn-session-history-recall.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { collectTurnWaitFacts } from "./turn-wait-facts.js";
 
 const WORKSPACE_ROOT = "C:\\workspace\\alpha";
 const REMOTE_A = "remote:alpha" as WorkspaceId;
@@ -99,6 +101,7 @@ test("SAR-2/3/4 enabled recall is memory-independent, identity-scoped, bounded, 
     workspaceID: REMOTE_A,
   });
   assert.deepEqual(messageReads, [matching.id]);
+  assert.deepEqual(collectTurnWaitFacts(state), { historyMatches: 1 });
   assert.equal(state.turnRequestState.entries.length, 2);
   const attachment = state.turnRequestState.entries[1];
   assert.equal(attachment?.kind, "attachment");
@@ -161,6 +164,7 @@ test("SAR-3 automatic candidate, projection, result, preview, and attachment bud
   const attachment = state.turnRequestState.entries[1];
   if (attachment?.kind !== "attachment") throw new Error("expected recall attachment");
   assert.equal(attachment.content.match(/Prior session /gu)?.length, 3);
+  assert.deepEqual(collectTurnWaitFacts(state), { historyMatches: 3 });
   assert.ok(attachment.content.length <= SESSION_HISTORY_AUTO_RECALL_ATTACHMENT_CHARACTER_LIMIT);
 });
 
@@ -251,12 +255,18 @@ test("SAR-20 excludes explicitly cited and live ReadSessionContext sessions and 
         input: { sessionId: freshMatch.id },
       },
     ]),
-    createRuntimeToolResultEntry("call_live", READ_SESSION_CONTEXT_TOOL_NAME, "loaded content"),
+    createRuntimeToolResultEntry(
+      "call_live",
+      READ_SESSION_CONTEXT_TOOL_NAME,
+      "loaded content",
+      false,
+    ),
     {
       ...createRuntimeToolResultEntry(
         "call_archived",
         READ_SESSION_CONTEXT_TOOL_NAME,
         "archived stub",
+        false,
       ),
       archivedToolResultHash: "hash-1",
     },
@@ -339,18 +349,20 @@ test("zero-score fully scanned discovery candidates skip readTranscriptWindow", 
 });
 
 function createRecallState(query: string): RegularTurnLoopState {
-  return {
+  const state: Partial<RegularTurnLoopState> = {
     memoryRecallAttempted: false,
     modelStepCount: 0,
     sessionHistoryRecallAttempted: false,
     turnAbortSignal: new AbortController().signal,
     turnRecallQuery: query,
     turnRequestState: {
+      branchGeneration: 0,
       entries: [createRuntimeUserEntry(query)],
       outputTokenContinuationCount: 0,
     },
-    turnTraceContext: {},
-  } as RegularTurnLoopState;
+    turnTraceContext: createRootTraceContext(),
+  };
+  return state as RegularTurnLoopState;
 }
 
 function createRuntime(

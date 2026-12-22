@@ -37,6 +37,9 @@ import {
 import { recoverFailedModelStep } from "./turn-model-step-failure.js";
 import { commitModelStepResult } from "./turn-model-step-result.js";
 import { createModelSwitchRequest } from "./model-switch-request.js";
+import { createModelWaitPreparation } from "./model-wait-preparation.js";
+import { prepareTurnWaitFiles } from "../helpers/turn-wait-files.js";
+import { collectTurnWaitFacts } from "./turn-wait-facts.js";
 export {
   closeFailedModelStepAndActivateFailover,
   closeRetryYieldRecoveryStepIfNeeded,
@@ -108,9 +111,7 @@ export async function persistTurnModelRequestEvent(
       ...(input.directoryInstructions?.length
         ? { directoryInstructions: input.directoryInstructions }
         : {}),
-      ...(input.memoryRecallItems?.length
-        ? { memoryRecallItems: input.memoryRecallItems }
-        : {}),
+      ...(input.memoryRecallItems?.length ? { memoryRecallItems: input.memoryRecallItems } : {}),
       providerId: String(input.model.providerId),
       modelId: String(input.model.modelId),
       querySource: input.querySource,
@@ -274,6 +275,38 @@ async function runModelBackedTurnStepImpl(
   };
   let result: RuntimeModelTextResult;
   const switchRequest = createModelSwitchRequest(this, state);
+  const changes = this.currentTurnFileChanges;
+  const branch = state.turnRequestState.branchGeneration;
+  const isCurrent = () =>
+    this.branchGeneration === branch && this.currentTurnFileChanges === changes;
+  const waitPreparation =
+    querySource === "main_turn" && !state.imageGeneration
+      ? createModelWaitPreparation({
+          signal: switchRequest.signal,
+          prepare: async (signal) => {
+            if (!isCurrent()) return {};
+            const facts = collectTurnWaitFacts(state);
+            if (!changes.size && !state.waitReadPaths?.length) return facts;
+            const files = await prepareTurnWaitFiles(this, signal, state.waitReadPaths);
+            return { ...facts, ...files };
+          },
+          publish: async (requestId, work) => {
+            // 仅用原事件通道投递瞬态事实。不能把统计加入模型消息、重放原工具或另建队列。
+            if (!isCurrent()) return;
+            const event = this.createEvent(
+              SessionEventType.ModelWaitPrepared,
+              { requestId, work },
+              modelTraceContext,
+            );
+            await this.appendEvent(event, modelTraceContext);
+          },
+          onFailure: () =>
+            this.logger?.debug("Model wait preparation skipped", {
+              event: "model.wait.preparation_skipped",
+              module: "core.runtime",
+            }),
+        })
+      : undefined;
   try {
     switchRequest.signal.throwIfAborted();
     const imageGenerationPrompt =
@@ -312,6 +345,7 @@ async function runModelBackedTurnStepImpl(
         latestStreamSnapshot = snapshot;
       },
       onModelNetworkStatus: recordModelNetworkStatus,
+      waitPreparation,
       onProviderMediaCount: (count) => {
         execution.requestMediaCount = count;
       },
@@ -330,6 +364,7 @@ async function runModelBackedTurnStepImpl(
     switchRequest.signal.throwIfAborted();
   } catch (error) {
     // 先解除旧 step 观察，恢复和工具收尾不能被后续选择借旧请求 controller 再次取消。
+    waitPreparation?.cancel();
     switchRequest.close();
     return await recoverFailedModelStep.call(this, state, options, execution, {
       error,
@@ -338,6 +373,7 @@ async function runModelBackedTurnStepImpl(
       failedRequestId: latestFailedModelRequestId ?? latestModelRequestId,
     });
   } finally {
+    waitPreparation?.cancel();
     switchRequest.close();
   }
 

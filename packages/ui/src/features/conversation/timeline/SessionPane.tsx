@@ -208,6 +208,7 @@ import { useConversationRoleTeam } from "./useConversationRoleTeam.js";
 import { SessionSubscriptionErrorPanel } from "./SessionSubscriptionErrorPanel.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { ConversationTimeline } from "./ConversationTimeline.js";
+import { ConversationWaitBackground } from "./ConversationModelWait.js";
 import { resolveMatchedImportedShare } from "./conversationTimelineIsolation.js";
 import { ConversationShareImportNotice } from "@/features/conversation/share/ConversationShareImportNotice.js";
 import { ConversationShareConfirmationDock } from "@/features/conversation/share/ConversationShareConfirmationDock.js";
@@ -6226,7 +6227,13 @@ export function SessionPane({
   );
   return (
     <ImageDraftAttachmentContext value={readOnly ? null : imageDraftAttachmentTarget}>
-      {content}
+      <ConversationWaitBackground
+        terminals={runningTerminalCount}
+        agents={runningAgentCount}
+        workflows={runningWorkflowCount}
+      >
+        {content}
+      </ConversationWaitBackground>
       {combinationDialog}
     </ImageDraftAttachmentContext>
   );

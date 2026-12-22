@@ -21,6 +21,7 @@ import {
 
 export interface PreparedProjectMemoryRecall {
   attachment?: string;
+  matchCount?: number;
   injection?: RegularTurnLoopState["memoryEffectInjection"];
   recalledItems?: MemoryRecallItem[];
   scope?: RegularTurnLoopState["memoryEffectScope"];
@@ -83,6 +84,7 @@ export async function prepareProjectMemoryRecallForTurn(
     }
     if (outcome.attachment) {
       prepared.attachment = outcome.attachment;
+      prepared.matchCount = outcome.results.length;
       if (runtime.config?.memory?.observationEnabled === true) {
         prepared.injection = freezeMemoryInjection(outcome.results);
         prepared.scope = {
@@ -137,8 +139,11 @@ export function commitPreparedProjectMemoryRecall(
     state.memoryRecallItems = prepared.recalledItems;
   }
   if (!prepared.attachment) return;
+  state.memoryRecallMatchCount = prepared.matchCount;
   // 跨轮实时 overlay 已原位保活同一记忆召回正文时跳过重复追加，避免污染尾部与浪费 Token；正文变更时仍追加最新结果。
-  if (!hasLatestOverlayContent(state.turnRequestState.entries, "memory_recall", prepared.attachment)) {
+  if (
+    !hasLatestOverlayContent(state.turnRequestState.entries, "memory_recall", prepared.attachment)
+  ) {
     appendTurnRequestEntries(state.turnRequestState, [
       systemReminderAttachmentEntry("memory_recall", prepared.attachment),
     ]);

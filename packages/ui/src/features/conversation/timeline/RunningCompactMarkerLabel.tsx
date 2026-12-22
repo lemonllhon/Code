@@ -8,6 +8,7 @@ import {
   resolveSessionActivityDisplay,
 } from "./conversationToolLiveSummary.js";
 import { formatConversationWorkDuration } from "./conversationWorkDuration.js";
+import { ConversationModelWait } from "./ConversationModelWait.js";
 
 type CompactMarker = Extract<TimelineMarkerRow["marker"], { type: "compact" }>;
 
@@ -173,7 +174,17 @@ export function ConversationSessionActivityRow({ activity }: { activity: Session
       <span className="flex size-4 shrink-0 items-center justify-center">
         <LoaderIcon aria-hidden="true" className="size-3.5 animate-spin text-foreground-subtle" />
       </span>
-      <span className="min-w-0 truncate tabular-nums">{label}</span>
+      {activity.phase === "waitingForModel" ? (
+        <ConversationModelWait
+          key={activity.startedAt}
+          activity={activity}
+          fallback={label}
+          duration={duration}
+          tokens={display.values?.tokens}
+        />
+      ) : (
+        <span className="min-w-0 truncate tabular-nums">{label}</span>
+      )}
     </div>
   );
 }

@@ -21,6 +21,12 @@ export const SESSION_HISTORY_AUTO_RECALL_BOUNDS: SessionHistorySearchBounds = {
 export function formatSessionHistoryAutoRecallAttachment(
   output: SessionHistorySearchOutput,
 ): string | undefined {
+  return buildSessionHistoryAutoRecallAttachment(output)?.attachment;
+}
+
+export function buildSessionHistoryAutoRecallAttachment(
+  output: SessionHistorySearchOutput,
+): { attachment: string; matchCount: number } | undefined {
   if (output.status !== "ok" || output.matches.length === 0) return undefined;
 
   const lines = [
@@ -32,6 +38,7 @@ export function formatSessionHistoryAutoRecallAttachment(
   const guidance =
     "ReadSessionContext with a focused query before relying on details beyond these previews.";
   let body = lines.join("\n");
+  let matchCount = 0;
   for (const [index, match] of output.matches
     .slice(0, SESSION_HISTORY_AUTO_RECALL_RESULT_LIMIT)
     .entries()) {
@@ -50,8 +57,10 @@ export function formatSessionHistoryAutoRecallAttachment(
       Math.min(600, remaining),
     );
     body += header + preview;
+    // 只计入真正放进附件的预览。预算不足时，命中候选数会高于实际采用数。
+    matchCount++;
   }
-  return `${body}\n${guidance}`;
+  return { attachment: `${body}\n${guidance}`, matchCount };
 }
 
 function singleLine(value: string): string {

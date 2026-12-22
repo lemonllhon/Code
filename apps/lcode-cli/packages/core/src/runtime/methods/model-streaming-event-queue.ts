@@ -1,7 +1,46 @@
 import type { ModelStreamingPayload, SessionEvent, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import type { RunModelTextRequestOptions } from "../types.js";
 
 const MODEL_STREAMING_EVENT_WRITE_HIGH_WATER_MARK = 128;
+
+export function createModelStreamingEventWriter(
+  runtime: AgentRuntimeInternal,
+  options: Pick<RunModelTextRequestOptions, "events" | "traceContext" | "waitPreparation">,
+) {
+  const streamingEventQueue = createModelStreamingEventQueue({
+    runtime,
+    events: options.events,
+    traceContext: options.traceContext,
+  });
+  let waiting = options.waitPreparation;
+  function enqueue(payload: ModelStreamingPayload) {
+    // 在流读取端停止后台分片，不能等落库队列排空。空起始事件和空白片段仍未交付可见内容。
+    if (
+      waiting &&
+      (payload.kind === "tool_input_start" ||
+        payload.kind === "tool_call" ||
+        ((payload.kind === "text_delta" || payload.kind === "reasoning_delta") &&
+          payload.delta.trim()) ||
+        payload.done)
+    ) {
+      waiting.cancel();
+      waiting = undefined;
+    }
+    streamingEventQueue.enqueue(payload);
+  }
+  return {
+    streamingEventQueue,
+    async enqueueStreamingEvent(payload: ModelStreamingPayload) {
+      enqueue(payload);
+      await streamingEventQueue.maybeApplyBackpressure();
+    },
+    async enqueueStreamingEventAndDrain(payload: ModelStreamingPayload) {
+      enqueue(payload);
+      await streamingEventQueue.drain();
+    },
+  };
+}
 
 interface ModelStreamingEventQueue {
   drain(): Promise<void>;

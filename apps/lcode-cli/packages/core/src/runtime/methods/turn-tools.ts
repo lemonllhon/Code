@@ -36,6 +36,8 @@ import {
   type ModelStepToolPart,
 } from "./turn-tool-result-persistence.js";
 import { handleToolCallAnomalyWarnings } from "./turn-tool-warnings.js";
+import { recordTurnWaitBatch } from "./turn-wait-facts.js";
+import { querySourceForTask } from "./turn-model-step-usage.js";
 
 export async function executeToolCallsForModelStep(
   this: AgentRuntimeInternal,
@@ -332,6 +334,14 @@ export async function executeToolCallsForModelStep(
   });
 
   await state.orchestration?.settle(results, this.dynamicWorkflowRunPort, state.turnAbortSignal);
+  // 合并已流式完成和常规工具的结果后只记录一次。后续模型请求重试不重复收集。
+  if (!state.turnAbortSignal?.aborted && querySourceForTask(this.config.taskType) === "main_turn") {
+    recordTurnWaitBatch(
+      state,
+      results,
+      this.config.workspaceIdentity?.trim() || this.workspaceRoot,
+    );
+  }
   const stopTurnResult = results.find((result) => result.turnControl?.stopTurnAfterResult === true);
   if (stopTurnResult) {
     await persistToolModelStepFinish(this, state, options);

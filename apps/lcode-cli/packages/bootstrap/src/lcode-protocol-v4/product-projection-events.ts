@@ -30,7 +30,9 @@ import {
   onStreamRecoveryRetryStarted,
 } from "./product-projection-model-recovery.js";
 import {
+  advanceWaitStage,
   clearApiRetryAndNonCompactActivity,
+  onModelWaitPrepared,
   streamingFactClearsWaitingActivity,
 } from "./product-projection-activity.js";
 import { isLCodeModelRetryRecoveryProgressPayload } from "@lcode/shared";
@@ -160,15 +162,30 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
         );
       const streamingDeltas = onModelStreaming(host, fact);
       const shouldClearActivity = streamingFactClearsWaitingActivity(fact, streamingDeltas);
+      // 首个空壳流事件只说明流已开始。实际可见内容仍由原逻辑接管，保留原始等待起点。
+      const streamStarted =
+        fact.stream.kind === "reasoning_start" ||
+        fact.stream.kind === "text_start" ||
+        fact.stream.kind === "tool_input_start" ||
+        fact.stream.kind === "text_delta" ||
+        fact.stream.kind === "reasoning_delta";
       const controlDeltas =
         shouldClearApiRetry || shouldClearActivity
           ? clearApiRetryAndNonCompactActivity(host, {
               clearApiRetry: shouldClearApiRetry,
               clearActivity: shouldClearActivity,
             })
-          : [];
+          : streamStarted
+            ? advanceWaitStage(host, "streaming")
+            : [];
       return controlDeltas.length > 0 ? [...streamingDeltas, ...controlDeltas] : streamingDeltas;
     }
+    case SessionEventType.ModelWaitPrepared:
+      return event.turnId &&
+        acceptsActiveModelEvent(host, event) &&
+        host.snapshot.usage.modelOutput?.turnId === turnIdOf(host, event)
+        ? onModelWaitPrepared(host, event)
+        : [];
     case SessionEventType.ModelNetworkStatus:
       return [
         ...(acceptsActiveModelEvent(host, event) &&

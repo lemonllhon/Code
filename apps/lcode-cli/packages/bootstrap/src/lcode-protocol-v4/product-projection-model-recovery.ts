@@ -9,6 +9,7 @@ import type {
 import { type ApiRetryState, type ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
 import { isSessionModelQuerySource } from "./model-output-statistics.js";
 import {
+  advanceWaitStage,
   clearApiRetryAndNonCompactActivity,
   waitingForModelActivityPatch,
 } from "./product-projection-activity.js";
@@ -53,6 +54,18 @@ export function onModelNetworkStatus(
   const payload = event.payload as ModelNetworkStatusPayload;
   // 辅助标题/记忆请求可与前台并发，不能把它们的重试或完成投影成会话重连。
   if (!isSessionModelQuerySource(payload.querySource)) return [];
+  // 模型切换后上一请求的终态或退避事件可能迟到，不能清空或遮住新请求的等待进度。
+  const active = host.snapshot.usage.modelOutput?.activeRequestId;
+  if (
+    active &&
+    payload.requestId &&
+    payload.requestId !== active &&
+    (payload.type === "model_request_completed" ||
+      payload.type === "model_retry_scheduled" ||
+      payload.type === "model_request_failed" ||
+      payload.type === "model_stream_stalled")
+  )
+    return [];
   switch (payload.type) {
     case "model_retry_scheduled": {
       const attempt = positiveInteger(payload.attempt, 1);
@@ -65,6 +78,7 @@ export function onModelNetworkStatus(
       });
     }
     case "model_request_started": {
+      if (active && payload.requestId === active) return [];
       const activityPatch = waitingForModelActivityPatch(host, ms(event));
       if (
         host.snapshot.control.stopState === "stopping" &&
@@ -157,9 +171,10 @@ export function onModelNetworkStatus(
     // 根因：runner-stream-observation 在 reasoning_start/text_start/tool_input_start（尚无可见字符）
     // 即发布 model_first_content，提前清除 waitingForModel 会让 UI 出现空白塌陷或回闪旧工具。
     // 修复依据：仅作为遥测里程碑忽略，待真正可见的 ModelStreaming / ToolCall / 完成事件清除等待态。
+    case "model_stream_stalled":
+      return active && active === payload.requestId ? advanceWaitStage(host, "stalled") : [];
     case "model_first_content":
     case "model_first_text":
-    case "model_stream_stalled":
     case "model_first_provider_event":
     // 准入等待的两端是 runtime 观测，不是 UI 状态：
     // 不映射成重试/等待标签。

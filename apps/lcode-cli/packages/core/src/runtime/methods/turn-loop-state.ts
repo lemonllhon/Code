@@ -138,6 +138,12 @@ export interface RegularTurnLoopState {
   /** 本轮命中的脱敏记忆召回元信息（仅用于 V4 状态面板投影与冷恢复）。 */
   memoryRecallItems?: import("@lcode/shared/lcode-protocol-v4").MemoryRecallItem[];
   memoryRecallItemsPublished?: boolean;
+  /** 仅本轮已采用的召回项计数。候选面板还会包含已屏蔽项，不能替代实际命中数。 */
+  memoryRecallMatchCount?: number;
+  historyRecallMatchCount?: number;
+  /** 最近一批已完成的编辑对比，以及本轮完整读取的少量路径。仅驻留在本轮内存中。 */
+  waitEditDiagnostics?: { comparedEdits: number; newDiagnostics: number };
+  waitReadPaths?: string[];
   /** 本轮是否已注入 turn-local 角色协作清单 overlay，保证轮内多步工具循环前缀稳定。 */
   roleTeamRosterInjected?: boolean;
   /** Frozen actual attachment refs, never memory text or query. */

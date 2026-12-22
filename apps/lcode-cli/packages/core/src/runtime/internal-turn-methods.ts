@@ -300,6 +300,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     events: SessionEvent[],
     options?: {
       onStatus?: (event: ModelNetworkStatusEvent) => void;
+      waitPreparation?: import("./methods/model-wait-preparation.js").ModelWaitPreparation;
       streamRecovery?: ModelStreamRecoveryStatus;
     },
   ): ModelStatusSink;

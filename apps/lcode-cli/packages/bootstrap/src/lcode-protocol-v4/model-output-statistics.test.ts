@@ -38,6 +38,57 @@ function facts(sessionId = "session-one", querySource = "main_turn") {
   return { event, start, network, completed };
 }
 
+test("等待阶段只接受当前请求的一次有效结果，不接受过期、越界、辅助或结束后的更新", () => {
+  const f = facts();
+  const projection = new ProductProjection("session-one", "epoch-one");
+  const send = (e: SessionEvent) => projection.applyEvent(e);
+  const activity = () => projection.getSnapshot().control.activity;
+  const work = { comparedEdits: 2, newDiagnostics: 0 };
+  const done = (requestId: string) =>
+    f.event(SessionEventType.ModelWaitPrepared, { requestId, work });
+  send(f.start());
+  send(f.network("model_request_started", "one"));
+  send(f.network("model_request_started", "two"));
+  const before = activity();
+  send(done("one"));
+  send(f.network("model_stream_stalled", "one"));
+  send(f.network("model_request_completed", "one"));
+  send(f.network("model_request_failed", "one"));
+  send(f.event(SessionEventType.ModelWaitPrepared, { requestId: "two", work }, "other"));
+  send(
+    f.event(SessionEventType.ModelWaitPrepared, {
+      requestId: "two",
+      work: { ...work, path: "invalid" },
+    }),
+  );
+  send(f.network("model_stream_stalled", "two", { querySource: "title" }));
+  assert.ok(before);
+  assert.equal(activity(), before);
+  send(done("two"));
+  assert.deepEqual(activity()?.waitWork, work);
+  send(f.network("model_retry_scheduled", "one", { attempt: 1, maxAttempts: 3, delayMs: 500 }));
+  assert.equal(projection.getSnapshot().control.apiRetry, null);
+  const after = activity();
+  send(done("two"));
+  assert.equal(activity(), after);
+  send(f.network("model_stream_stalled", "two"));
+  assert.equal(activity()?.waitStage, "stalled");
+  send(f.network("model_request_started", "three"));
+  assert.equal(activity()?.waitWork, undefined);
+  assert.equal(activity()?.waitStage, undefined);
+  send(
+    f.event(SessionEventType.ModelStreaming, {
+      kind: "text_delta",
+      delta: "answer",
+      done: false,
+      assistantMessageId: "answer1",
+    }),
+  );
+  send(done("three"));
+  send(f.network("model_stream_stalled", "three"));
+  assert.equal(activity(), undefined);
+});
+
 test("主会话和工作流子会话直接投影真实请求均速，ModelComplete 不丢新状态", () => {
   for (const querySource of ["main_turn", "subagent", "workflow_child"]) {
     const f = facts("session-one", querySource);

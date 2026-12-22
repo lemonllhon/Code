@@ -7,7 +7,7 @@ import {
 import {
   SESSION_HISTORY_AUTO_RECALL_BOUNDS,
   SESSION_HISTORY_AUTO_RECALL_RESULT_LIMIT,
-  formatSessionHistoryAutoRecallAttachment,
+  buildSessionHistoryAutoRecallAttachment,
 } from "../../session-context/session-history-auto-recall.js";
 import { analyzeHistoryQuery } from "../../session-context/session-history-query.js";
 import { isSessionHistorySearchTaskType } from "../../session-context/session-history-search.js";
@@ -24,6 +24,7 @@ const INFO_SUMMARY_LATENCY_THRESHOLD_MS = 50;
 
 export interface PreparedSessionHistoryRecall {
   attachment?: string;
+  matchCount?: number;
 }
 
 /**
@@ -129,7 +130,7 @@ export async function prepareSessionHistoryRecallForTurn(
       return {};
     }
 
-    const attachment = formatSessionHistoryAutoRecallAttachment(output);
+    const prepared = buildSessionHistoryAutoRecallAttachment(output);
     const completionMetadata = {
       ...traceContextToLogContext(state.turnTraceContext),
       candidateSessionCount: output.candidateSessionCount,
@@ -139,7 +140,7 @@ export async function prepareSessionHistoryRecallForTurn(
       failedSessionCount: output.failedSessionCount,
       matchCount: output.matches.length,
       module: "core.runtime",
-      outputCharacterCount: attachment?.length ?? 0,
+      outputCharacterCount: prepared?.attachment.length ?? 0,
       projectedCharacterCount: output.projectedCharacterCount,
       scannedMessageCount: output.scannedMessageCount,
       scannedSessionCount: output.scannedSessionCount,
@@ -149,7 +150,7 @@ export async function prepareSessionHistoryRecallForTurn(
     if (output.matches.length > 0 || durationMs >= INFO_SUMMARY_LATENCY_THRESHOLD_MS) {
       runtime.logger?.info?.("Session history recall summary", completionMetadata);
     }
-    return attachment ? { attachment } : {};
+    return prepared ?? {};
   } catch (error) {
     if (state.turnAbortSignal.aborted) return {};
     // 自动召回只是辅助上下文；异常不能阻断主 turn，也不能回退注入未过滤 transcript。
@@ -169,6 +170,7 @@ export function commitPreparedSessionHistoryRecall(
   prepared: PreparedSessionHistoryRecall,
 ): void {
   if (!prepared.attachment) return;
+  state.historyRecallMatchCount = prepared.matchCount;
   // 跨轮实时 overlay 已原位保活同一历史召回正文时跳过重复追加；正文变更时追加最新结果。
   if (
     !hasLatestOverlayContent(state.turnRequestState.entries, "session_recall", prepared.attachment)

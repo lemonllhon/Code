@@ -1,8 +1,16 @@
 import type { RoutingFailureInfo } from "@lcode/shared/provider-routing";
 import type {
-  TurnFileChangeSummary,
-  TurnFileChangeSummaryItem,
-} from "./turn-file-changes.js";
+  ModelStreamingPayload,
+  ModelNetworkStatusPayload,
+  ModelWaitPreparedPayload,
+} from "./model-streaming.js";
+export type {
+  ModelStreamingKind,
+  ModelStreamingPayload,
+  ModelNetworkStatusPayload,
+  ModelWaitPreparedPayload,
+} from "./model-streaming.js";
+import type { TurnFileChangeSummary, TurnFileChangeSummaryItem } from "./turn-file-changes.js";
 export type { TurnFileChangeSummary, TurnFileChangeSummaryItem };
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
@@ -41,19 +49,13 @@ import type {
   EventId,
   InteractionRequestOrigin,
   MessageId,
-  PartId,
   QueryId,
   SessionId,
   ToolCallId,
   TraceId,
   TurnId,
 } from "../interfaces/shared.js";
-import type {
-  ModelNetworkStatusEvent,
-  ModelSelection,
-  ModelUsage,
-  ModelUsageSummary,
-} from "../model/index.js";
+import type { ModelSelection, ModelUsage, ModelUsageSummary } from "../model/index.js";
 import { createModelUsageSummary } from "../model/index.js";
 import type { CheckpointCreatedPayload, RewindTriggeredPayload } from "../rewind/index.js";
 import type { SkillTelemetryMetadata } from "../skills/index.js";
@@ -136,6 +138,7 @@ export const SessionEventType = {
   StreamRecoveryRetryStarted: "stream_recovery_retry_started",
   StreamRecoveryBlocked: "stream_recovery_blocked",
   ModelNetworkStatus: "model_network_status",
+  ModelWaitPrepared: "model_wait_prepared",
   ModelAnomalyWarning: "model_anomaly_warning",
   NetworkRequestStatus: "network_request_status",
   ModelComplete: "model_complete",
@@ -720,35 +723,6 @@ export interface ExecutionFailoverChangedPayload {
   transition?: ExecutionFailoverTransition;
 }
 
-export type ModelStreamingKind =
-  | "start"
-  | "text_start"
-  | "text_delta"
-  | "text_end"
-  | "reasoning_start"
-  | "reasoning_delta"
-  | "reasoning_end"
-  | "tool_input_start"
-  | "tool_input_delta"
-  | "tool_input_end"
-  | "tool_call"
-  | "finish"
-  | "error";
-
-export interface ModelStreamingPayload {
-  delta: string;
-  done: boolean;
-  kind?: ModelStreamingKind;
-  assistantMessageId?: MessageId;
-  partId?: PartId;
-  toolCallId?: ToolCallId;
-  toolName?: string;
-  input?: unknown;
-  providerExecuted?: boolean;
-}
-
-export type ModelNetworkStatusPayload = ModelNetworkStatusEvent;
-
 export type ModelAnomalyWarningCategory =
   | "tool_call_budget"
   | "repeated_tool_call"
@@ -1248,6 +1222,7 @@ export type SessionEventPayload =
   | StreamRecoveryRetryStartedPayload
   | StreamRecoveryBlockedPayload
   | ModelNetworkStatusPayload
+  | ModelWaitPreparedPayload
   | ModelAnomalyWarningPayload
   | NetworkRequestStatusPayload
   | ModelCompletePayload

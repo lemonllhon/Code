@@ -893,6 +893,7 @@ export interface RunModelTextRequestOptions {
   /** 本地终止态（maxTurns 收口/定时任务上限）下拦截幻觉工具流事件，避免 UI 残留永不结束的卡片。 */
   suppressToolCallEvents?: boolean;
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
+  waitPreparation?: import("./methods/model-wait-preparation.js").ModelWaitPreparation;
   streamRecovery?: ModelStreamRecoveryStatus;
   tools: ModelToolContract[];
   toolChoice?: ModelToolChoice;

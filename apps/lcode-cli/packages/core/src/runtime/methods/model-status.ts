@@ -9,6 +9,7 @@ import type {
 import type { AgentRuntimeInternal } from "../internal.js";
 
 interface ModelStatusSinkOptions {
+  waitPreparation?: import("./model-wait-preparation.js").ModelWaitPreparation;
   onStatus?: (event: ModelNetworkStatusEvent) => void;
   streamRecovery?: ModelStreamRecoveryStatus;
 }
@@ -25,6 +26,11 @@ export function createModelStatusSink(
         ? { ...statusEvent, streamRecovery: options.streamRecovery }
         : statusEvent;
       options.onStatus?.(eventPayload);
+      if (
+        eventPayload.type === "model_request_failed" ||
+        eventPayload.type === "model_request_completed"
+      )
+        options.waitPreparation?.cancel(eventPayload.requestId);
       this.logModelNetworkStatus(eventPayload, traceContext);
       const event = this.createEvent(
         SessionEventType.ModelNetworkStatus,
@@ -33,6 +39,12 @@ export function createModelStatusSink(
       );
       await this.appendEvent(event, traceContext);
       events.push(event);
+      // 先完成 started 事件的分配和发布。等待摘要不能越过请求归属边界。
+      if (
+        eventPayload.type === "model_request_started" &&
+        (!eventPayload.querySource || eventPayload.querySource === "main_turn")
+      )
+        options.waitPreparation?.start(eventPayload.requestId);
     },
   };
 }

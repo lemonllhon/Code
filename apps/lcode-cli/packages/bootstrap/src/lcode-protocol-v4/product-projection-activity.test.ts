@@ -221,6 +221,14 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
       querySource: "main_turn",
     });
 
+    const work = { changedFiles: 2, additions: 4, deletions: 1, memoryMatches: 1 };
+    emit(SessionEventType.ModelWaitPrepared, { requestId: "r1", work });
+    emit(SessionEventType.ModelStreaming, {
+      kind: "text_start",
+      delta: "",
+      done: false,
+      assistantMessageId: "a1",
+    });
     const online = publisher.reserveFlush(subscribed.ack.subscriptionId);
     assert.ok(online);
     const deltaFrame = transmit(online);
@@ -240,6 +248,9 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
 
     assert.deepEqual(reconstructed.control.activity, resyncFrame.payload.snapshot.control.activity);
     assert.equal(resyncFrame.payload.snapshot.control.activity?.phase, "waitingForModel");
+    assert.deepEqual(reconstructed.control.activity?.waitWork, work);
+    assert.equal(reconstructed.control.activity?.waitStage, "streaming");
+    assert.equal(reconstructed.control.activity?.startedAt, 7000);
 
     emit(SessionEventType.CompactStarted, {
       operationId: "cmp-parity",
@@ -267,6 +278,7 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
       compactResyncFrame.payload.snapshot.control.activity,
     );
     assert.equal(compactResyncFrame.payload.snapshot.control.activity?.phase, "compacting");
+    assert.equal(compactResyncFrame.payload.snapshot.control.activity?.waitWork, undefined);
     assert.equal(compactResyncFrame.payload.snapshot.control.activity?.inputTokens, 209_146);
   });
 }

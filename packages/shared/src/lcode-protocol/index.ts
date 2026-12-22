@@ -1,4 +1,5 @@
 export * from "../lcode-protocol-v4/orchestration.js";
+export * from "../lcode-protocol-v4/session-activity.js";
 import {
   mcpToolApprovalsSchema,
   mcpServerPolicyFields,

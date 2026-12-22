@@ -3,7 +3,7 @@ import type { ModelReasoningContentBlock, ModelToolCall, ModelUsage, ToolCallId 
 import { normalizeStreamError, normalizeModelToolCallsForRuntime } from "../helpers/index.js";
 import type { RunModelTextRequestOptions, RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { createModelStreamingEventQueue } from "./model-streaming-event-queue.js";
+import { createModelStreamingEventWriter } from "./model-streaming-event-queue.js";
 import { getOrCreateReasoningBlock } from "./reasoning-stream.js";
 import type { Model, ModelInvocationContext, ModelRequest } from "../deps.js";
 import { validateModelStreamResult } from "./model-stream-result.js";
@@ -53,23 +53,8 @@ export async function consumeModelTextStream(
   const generatedImageResults = new Map<string, unknown>();
   const toolInputDeltaBuffers = new Map<ToolCallId, string>();
   const publishStreamSnapshot = () => options.onStreamSnapshot?.({ reasoning, text });
-  const streamingEventQueue = createModelStreamingEventQueue({
-    events: options.events,
-    runtime: this,
-    traceContext: options.traceContext,
-  });
-  const enqueueStreamingEvent = async (
-    payload: Parameters<typeof streamingEventQueue.enqueue>[0],
-  ) => {
-    streamingEventQueue.enqueue(payload);
-    await streamingEventQueue.maybeApplyBackpressure();
-  };
-  const enqueueStreamingEventAndDrain = async (
-    payload: Parameters<typeof streamingEventQueue.enqueue>[0],
-  ) => {
-    streamingEventQueue.enqueue(payload);
-    await streamingEventQueue.drain();
-  };
+  const { streamingEventQueue, enqueueStreamingEvent, enqueueStreamingEventAndDrain } =
+    createModelStreamingEventWriter(this, options);
   const flushToolInputDelta = async (toolCallId: ToolCallId) => {
     const delta = toolInputDeltaBuffers.get(toolCallId);
     if (!delta) {

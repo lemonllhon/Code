@@ -1,8 +1,29 @@
 import { structuredPatch } from "diff";
 import type { DiffHunk, TurnFileChangeSummary } from "../deps.js";
-import type { RuntimeTurnFileChangeMap } from "../types.js";
+import type { RuntimeTurnFileChangeEntry, RuntimeTurnFileChangeMap } from "../types.js";
 
 const DIFF_TIMEOUT_MS = 5_000;
+const WAIT_DIFF_TIMEOUT_MS = 3;
+type FileStat = { additions: number; deletions: number };
+// 等待期只保留精确差异。弱键跟随当轮快照回收，且同一个 entry 发生原地改写时必须失效。
+const preparedStats = new WeakMap<RuntimeTurnFileChangeEntry, FileStat | null>();
+
+export function prepareTurnFileStat(entry: RuntimeTurnFileChangeEntry): FileStat | undefined {
+  if (entry.provenance === "git_turn_diff")
+    return { additions: entry.fallbackAdditions, deletions: entry.fallbackDeletions };
+  if (entry.afterContent === undefined) return undefined;
+  const cached = preparedStats.get(entry);
+  if (cached !== undefined) return cached ?? undefined;
+  const stat = diffLineStat(
+    entry.beforeContent ?? "",
+    entry.afterContent,
+    entry.path,
+    WAIT_DIFF_TIMEOUT_MS,
+  );
+  // null 仅阻止相同快照在后续请求中反复耗尽短预算，终态仍走原有完整计算。
+  preparedStats.set(entry, stat ?? null);
+  return stat;
+}
 
 export function recordTurnFileChange(
   changes: RuntimeTurnFileChangeMap,
@@ -30,6 +51,7 @@ export function recordTurnFileChange(
     return;
   }
 
+  preparedStats.delete(existing);
   existing.afterContent = input.afterContent ?? existing.afterContent;
   if (existing.provenance === "git_turn_diff") {
     existing.beforeContent = input.beforeContent;
@@ -55,7 +77,13 @@ export function buildTurnFileChangeSummary(
               additions: entry.fallbackAdditions,
               deletions: entry.fallbackDeletions,
             }
-          : diffLineStat(entry.beforeContent ?? "", entry.afterContent, entry.path);
+          : (preparedStats.get(entry) ??
+            diffLineStat(
+              entry.beforeContent ?? "",
+              entry.afterContent,
+              entry.path,
+              DIFF_TIMEOUT_MS,
+            ) ?? { additions: 0, deletions: 0 });
       const provenance = entry.provenance ?? "builtin_file_tool";
       return {
         additions: stat.additions,
@@ -83,12 +111,20 @@ function diffLineStat(
   beforeContent: string,
   afterContent: string,
   filePath: string,
-): { additions: number; deletions: number } {
-  return countPatchLines(
-    structuredPatch(filePath, filePath, beforeContent, afterContent, undefined, undefined, {
-      timeout: DIFF_TIMEOUT_MS,
-    })?.hunks ?? [],
+  timeout: number,
+): FileStat | undefined {
+  const diff = structuredPatch(
+    filePath,
+    filePath,
+    beforeContent,
+    afterContent,
+    undefined,
+    undefined,
+    {
+      timeout,
+    },
   );
+  return diff ? countPatchLines(diff.hunks) : undefined;
 }
 
 function countPatchLines(hunks: DiffHunk[]): { additions: number; deletions: number } {
