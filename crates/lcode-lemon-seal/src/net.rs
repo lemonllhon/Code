@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use ureq::config::Config;
 use ureq::tls::{parse_pem, Certificate, PemItem, RootCerts, TlsConfig};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector};
 use ureq::{Agent, Proxy};
 
 use crate::crypto::sha256;
@@ -117,7 +119,8 @@ impl AgentPool {
             .tls_config(tls_cfg);
 
         if !proxy_url.is_empty() {
-            let proxy = Proxy::new(proxy_url).map_err(|e| format!("E_PROXY: {e}"))?;
+            let proxy = Proxy::new(proxy_url)
+                .map_err(|_| String::from("PRE_SEND: network configuration"))?;
             cfg_builder = cfg_builder.proxy(Some(proxy));
         } else {
             cfg_builder = cfg_builder.proxy(None);
@@ -152,6 +155,40 @@ fn is_isolated_cancellable_request(expanded: &ExpandedUpstream) -> bool {
         UpstreamKind::StreamOrMedia | UpstreamKind::UnaryDispatch | UpstreamKind::UnaryToolReply
     ) || expanded.url.contains("/images/")
         || is_stream_accept(expanded)
+}
+
+// TLS 握手和写后断流都可能只返回 UnexpectedEof。只有默认连接器还未交出连接时，
+// 才能确定工具回执没有写入。沿用原有代理、证书、握手与取消策略，不在这里重试。
+#[derive(Debug, Default)]
+struct ToolReplyConnector(DefaultConnector);
+
+impl Connector for ToolReplyConnector {
+    type Out = <DefaultConnector as Connector>::Out;
+
+    fn connect(
+        &self,
+        details: &ConnectionDetails,
+        chained: Option<()>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        self.0.connect(details, chained).map_err(|err| match err {
+            ureq::Error::Io(_) | ureq::Error::ConnectProxyFailed(_) => {
+                ureq::Error::ConnectionFailed
+            }
+            _ => err,
+        })
+    }
+}
+
+fn dedicated_agent(config: Config, kind: UpstreamKind) -> Agent {
+    if kind == UpstreamKind::UnaryToolReply {
+        Agent::with_parts(
+            config,
+            ToolReplyConnector::default(),
+            DefaultResolver::default(),
+        )
+    } else {
+        config.new_agent()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,20 +243,13 @@ fn resolve_transport_policy(expanded: &ExpandedUpstream) -> RequestTransportPoli
 // 修复依据：仅在发起请求阶段（call_res）对确定性发包前错误附加 PRE_SEND: 前缀，
 // 已发包后的响应读取阶段（reader.read）绝不使用该函数。
 fn is_guaranteed_pre_send_error(err: &ureq::Error) -> bool {
-    match err {
+    matches!(
+        err,
         ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve)
-        | ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::InvalidProxyUrl => true,
-        ureq::Error::Io(io_err) => matches!(
-            io_err.kind(),
-            std::io::ErrorKind::ConnectionRefused
-                | std::io::ErrorKind::AddrNotAvailable
-                | std::io::ErrorKind::NetworkUnreachable
-                | std::io::ErrorKind::HostUnreachable
-        ),
-        _ => false,
-    }
+            | ureq::Error::HostNotFound
+            | ureq::Error::ConnectionFailed
+            | ureq::Error::InvalidProxyUrl
+    )
 }
 
 fn format_ureq_error(err: &ureq::Error) -> String {
@@ -271,7 +301,7 @@ pub fn execute_native_upstream(
 
     let isolated = is_isolated_cancellable_request(&expanded);
     let agent = if isolated {
-        let dedicated = entry.config.new_agent();
+        let dedicated = dedicated_agent(entry.config, expanded.kind);
         abort_handle.bind_dedicated_agent(dedicated.clone());
         dedicated
     } else {
@@ -443,6 +473,57 @@ pub fn execute_native_upstream(
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_a_tool_reply_dropped_during_handshake_is_pre_send() {
+        use std::net::TcpListener;
+        for (tls, proxy) in [(false, false), (true, true), (true, false)] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = server.local_addr().unwrap();
+            let probe = std::thread::spawn(move || {
+                let (mut stream, _) = server.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut buf = [0; 4096];
+                let mut received = Vec::new();
+                loop {
+                    let size = stream.read(&mut buf).unwrap();
+                    assert_ne!(size, 0);
+                    received.extend_from_slice(&buf[..size]);
+                    if proxy {
+                        if received.ends_with(b"\r\n\r\n") {
+                            assert!(received.starts_with(b"CONNECT "));
+                            break;
+                        }
+                    } else if tls {
+                        assert_eq!(received[0], 22); // TLS handshake
+                        break;
+                    }
+                    if received.ends_with(b"fixture-reply") {
+                        assert!(received.starts_with(b"POST "));
+                        break;
+                    }
+                }
+            });
+            let proxy_url = if proxy {
+                format!("http://{address}")
+            } else {
+                String::new()
+            };
+            let config = AgentPool::new().resolve(&proxy_url, &[]).unwrap().config;
+            let agent = dedicated_agent(config, UpstreamKind::UnaryToolReply);
+            let scheme = if tls { "https" } else { "http" };
+            let target = if proxy {
+                String::from("https://example.invalid/")
+            } else {
+                format!("{scheme}://{address}/")
+            };
+            let err = agent.post(target).send("fixture-reply").unwrap_err();
+            probe.join().unwrap();
+            assert_eq!(is_guaranteed_pre_send_error(&err), tls, "{err:?}");
+        }
+    }
+
     fn sample(kind: UpstreamKind, url: &str, accept: &str) -> ExpandedUpstream {
         ExpandedUpstream {
             url: String::from(url),
@@ -520,7 +601,8 @@ mod tests {
         );
         assert!(format_ureq_error(&ureq::Error::HostNotFound).starts_with("PRE_SEND: "));
         assert!(format_ureq_error(&ureq::Error::ConnectionFailed).starts_with("PRE_SEND: "));
-        assert!(format_ureq_error(&ureq::Error::Io(std::io::Error::new(
+        // 连接器已将建连错误归类。其余阶段的裸 IO 错误不能单凭错误码放行重发。
+        assert!(!format_ureq_error(&ureq::Error::Io(std::io::Error::new(
             std::io::ErrorKind::ConnectionRefused,
             "refused"
         )))

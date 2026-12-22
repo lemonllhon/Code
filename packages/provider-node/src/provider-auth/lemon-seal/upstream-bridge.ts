@@ -75,11 +75,12 @@ export async function dispatchSealedUpstream(params: {
       const net = await networkOptions.resolveNetwork();
       proxyUrl = normalizeConfiguredProxy(net);
       caPem = await caCache.resolve(net);
-    } catch (err) {
+    } catch {
+      // 尚未调用 startUpstream，不存在已写出的工具回执。只传递固定分类，不暴露代理或证书内容。
       getWorker()?.postMessage({
         t: "uerr",
         id: upId,
-        message: err instanceof Error ? err.message : String(err),
+        message: "PRE_SEND: network configuration",
       });
       return;
     }
