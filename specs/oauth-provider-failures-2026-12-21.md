@@ -43,11 +43,14 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  A[CLI 持有完整 LSP 校验规则] --> B[WorkBuddy Chat 解析请求副本]
-  B --> C[fitTools 按模型和字段签名适配]
-  C --> D[原有单次发送]
+  A[CLI 持有完整 LSP 校验规则] --> B[WorkBuddy Worker 解析 Chat 请求副本]
+  B --> C[provider 按模型和字段签名适配]
+  C --> F[厂商 fitTools 处理其他兼容项]
+  F --> D[原有单次发送]
   D --> E[CLI 按原规则校验工具调用]
 ```
+
+自定义网关与内置 Worker 的共同处理规则见 [#23 工具参数兼容](workbuddy-flash-issue-23.md)。
 
 - 两个 WorkBuddy 区域的 Chat 请求，仅对 `deepseek-v4.1-flash` 及同型号付费别名 `deepseek-v4.1-flash-sg` 的 `LSP.new_name` 字符串字段匹配完整的 `^[\p{ID_Start}_$][\p{ID_Continue}$]*$`。将此条约束改为参数描述中的文字提示，保留原描述、长度限制和其它字段。CLI 继续校验 Unicode 标识符。
 - 验收检查生产 Worker 的实际请求体和发送次数。相同正则出现在其它工具、同一字段使用其它正则、其它型号、原生 Messages 时均保留原约束。请求的工具数量、模型选择、预算和账号状态不受影响。无指名字段的 11133 继续返回未知原因，不自动重试。

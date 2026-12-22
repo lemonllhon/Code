@@ -72,22 +72,6 @@ function patchWorkBuddyBudgetAlias(source) {
 
 export function patchWorkBuddyRuntime(source) {
   source = patchWorkBuddyBudgetAlias(source);
-  // LSP 的 JS Unicode 属性转义无法在部分正则引擎编译。只在 Flash 的 Chat 请求副本中
-  // 把这条已知约束改为文字提示，保留工具及 CLI 执行前的完整标识符校验。
-  source = replacePinned(
-    source,
-    "    if (fitSchema(fn.parameters)) changed = true",
-    String.raw`    if (fn.name === "LSP" && (b.model === "deepseek-v4.1-flash" || b.model === "deepseek-v4.1-flash-sg")) {
-      const field = fn.parameters.properties?.new_name
-      if (field?.type === "string" && field.pattern === "^[\\p{ID_Start}_$][\\p{ID_Continue}$]*$") {
-        delete field.pattern
-        const hint = "Start with a Unicode identifier start character, _ or $. Use Unicode identifier continuation characters or $ thereafter."
-        field.description = typeof field.description === "string" && field.description ? field.description + " " + hint : hint
-        changed = true
-      }
-    }
-    if (fitSchema(fn.parameters)) changed = true`,
-  );
   // 上游 #2108 已确认这两个型号恢复视觉能力；仍以账号目录的 supportsImages 为准。
   source = replacePinned(source, "noImages: /^glm-/", "noImages: /^(?:glm-5\\.3|glm-5\\.2)$/");
   // 只认续期端点明确的撤销证据；短暂 401 或 5xx 不注销账号。

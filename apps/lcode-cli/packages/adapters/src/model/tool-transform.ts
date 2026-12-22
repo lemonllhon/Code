@@ -14,7 +14,7 @@ export interface AiSdkToolTransformOptions {
   supportsNativeWebSearch?: boolean;
   providerKind?: "openai" | "anthropic" | "openai-compatible" | "gateway" | "custom";
 
-  /** 本次请求的模型 id，仅用于首方 strict 资格判定；缺席即不启用 strict。 */
+  /** 本次请求的模型 id，用于首方 strict 资格与模型专属参数投影。 */
   modelId?: string;
 }
 
@@ -47,6 +47,7 @@ export function toAiSdkTools(
             strictSchema ?? (contract.inputSchema as JsonSchema),
             options,
           ),
+          options.modelId,
         ),
       ),
       // OpenAI 路径使用 Responses；省略 strict 会让上游尝试严格化 schema，
@@ -89,10 +90,14 @@ export function toAiSdkTools(
   return entries.length > 0 ? (Object.fromEntries(entries) as ToolSet) : undefined;
 }
 
-function compileToolInputSchema(toolName: string, schema: JsonSchema): JsonSchema {
+function compileToolInputSchema(
+  toolName: string,
+  schema: JsonSchema,
+  modelId?: string,
+): JsonSchema {
   try {
     // 统一在模型边界生成 object 根；原 Runtime schema 继续严格校验动作与权限参数。
-    return objectToolSchema(schema) as JsonSchema;
+    return objectToolSchema(schema, { toolName, modelId }) as JsonSchema;
   } catch (cause) {
     throw new AiSdkModelAdapterError(
       ModelErrorCode.InvalidModelRequest,

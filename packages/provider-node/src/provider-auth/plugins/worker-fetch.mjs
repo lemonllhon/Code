@@ -55,6 +55,7 @@ export async function fetchPluginModel({
       {
         objectRoots: true,
         oneOfAsAnyOf: channel === "cline",
+        workBuddyChat: workbuddy,
       },
     );
     payloadDirty = true;

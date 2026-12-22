@@ -76,3 +76,37 @@ test("unresolvable, cyclic and scalar roots fail explicitly instead of losing a 
     assert.throws(() => objectToolSchema(schema), /schema|Schema/);
   }
 });
+
+test("WorkBuddy Flash projects only the exact LSP identifier once and leaves the contract intact", () => {
+  const field = {
+    type: "string",
+    description: "New name.",
+    pattern: "^[\\p{ID_Start}_$][\\p{ID_Continue}$]*$",
+    maxLength: 128,
+  };
+  const original = { type: "object", properties: { new_name: field, other: field } };
+  const snapshot = structuredClone(original);
+  const flash = "deepseek-v4.1-flash";
+  const target = { toolName: "LSP", modelId: "workbuddy/" + flash };
+  for (const prefix of ["workbuddy/", "workbuddy-ai/"]) {
+    for (const suffix of ["", "-sg"]) {
+      const route = { ...target, modelId: prefix + flash + suffix };
+      const projected = objectToolSchema(original, route);
+      const name = projected.properties.new_name;
+      assert.equal(name.pattern, undefined);
+      assert.match(name.description, /^New name\. .*Unicode identifier/);
+      assert.equal(name.maxLength, 128);
+      assert.deepEqual(projected.properties.other, field);
+      assert.deepEqual(objectToolSchema(projected, route), projected);
+    }
+  }
+  for (const modelId of [flash, "other/" + flash, target.modelId + "-other", "workbuddy/other"]) {
+    assert.deepEqual(objectToolSchema(original, { ...target, modelId }), snapshot);
+  }
+  assert.deepEqual(objectToolSchema(original, { ...target, toolName: "other" }), snapshot);
+  for (const changed of [{ pattern: "^[a-z]+$" }, { type: "number" }]) {
+    const other = { type: "object", properties: { new_name: { ...field, ...changed } } };
+    assert.deepEqual(objectToolSchema(other, target), other);
+  }
+  assert.deepEqual(original, snapshot);
+});

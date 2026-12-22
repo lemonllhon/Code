@@ -98,8 +98,36 @@ function assertObjectRoot(schema: Json): void {
     throw new ToolSchemaCompatibilityError("function parameters require an object root");
 }
 
-/** 仅投影函数参数根；原工具执行校验保持原 Schema，不增加包装参数或改工具名。 */
-export function objectToolSchema(root: Json): Json {
+type ToolSchemaTarget = {
+  toolName: string;
+  modelId?: string;
+  workBuddyChat?: boolean;
+};
+
+// 自定义网关不会经过内置 OAuth Worker。两条链路都在出站副本移除部分正则引擎
+// 无法编译的 JS 属性转义，CLI 仍使用原始 Unicode 标识符规则执行校验。
+function projectFlashRename(schema: Json, target?: ToolSchemaTarget): Json {
+  if (target?.toolName !== "LSP" || !target.modelId) return schema;
+  const id = target.workBuddyChat
+    ? target.modelId
+    : /^workbuddy(?:-ai)?\/(.+)$/.exec(target.modelId)?.[1];
+  if (id !== "deepseek-v4.1-flash" && id !== "deepseek-v4.1-flash-sg") return schema;
+  const properties = record(schema.properties);
+  const field = record(properties.new_name);
+  if (field.type !== "string" || field.pattern !== "^[\\p{ID_Start}_$][\\p{ID_Continue}$]*$")
+    return schema;
+  const { pattern: _pattern, ...rest } = field;
+  const hint =
+    "Start with a Unicode identifier start character, _ or $. Use Unicode identifier continuation characters or $ thereafter.";
+  const description =
+    typeof field.description === "string" && field.description
+      ? field.description + " " + hint
+      : hint;
+  return { ...schema, properties: { ...properties, new_name: { ...rest, description } } };
+}
+
+/** 投影函数参数根和已知模型约束；原工具执行校验保持原 Schema，不增加包装参数或改工具名。 */
+export function objectToolSchema(root: Json, target?: ToolSchemaTarget): Json {
   const fold = (value: Json, depth: number): Json => {
     if (depth > MAX_DEPTH) throw new ToolSchemaCompatibilityError("root reference depth exceeded");
     const schema = localRef(root, value);
@@ -149,7 +177,7 @@ export function objectToolSchema(root: Json): Json {
     else delete out.required;
     return out;
   };
-  return fold(root, 0);
+  return projectFlashRename(fold(root, 0), target);
 }
 
 /** Cline 的语法编译器不支持 oneOf；只遍历 Schema 位置，不能改参数名或普通 JSON 数据。 */
@@ -187,7 +215,7 @@ function oneOfAsAnyOf(schema: Json, depth = 0): Json {
 export function prepareToolSchemas(
   body: Json,
   protocol: AuthWireProtocol,
-  options: { objectRoots?: boolean; oneOfAsAnyOf?: boolean },
+  options: { objectRoots?: boolean; oneOfAsAnyOf?: boolean; workBuddyChat?: boolean },
 ): Json {
   if (!Array.isArray(body.tools)) return body;
   const tools = list(body.tools).map((raw) => {
@@ -198,7 +226,16 @@ export function prepareToolSchemas(
     const key = protocol === "anthropic-messages" ? "input_schema" : "parameters";
     if (!fn[key] || typeof fn[key] !== "object") return tool;
     let schema = record(fn[key]);
-    if (options.objectRoots) schema = objectToolSchema(schema);
+    if (options.objectRoots) {
+      const target =
+        options.workBuddyChat &&
+        protocol === "openai-chat-completions" &&
+        typeof body.model === "string" &&
+        typeof fn.name === "string"
+          ? { toolName: fn.name, modelId: body.model, workBuddyChat: true }
+          : undefined;
+      schema = objectToolSchema(schema, target);
+    }
     if (options.oneOfAsAnyOf) schema = oneOfAsAnyOf(schema);
     const normalized = { ...fn, [key]: schema };
     return protocol === "openai-chat-completions" ? { ...tool, function: normalized } : normalized;
