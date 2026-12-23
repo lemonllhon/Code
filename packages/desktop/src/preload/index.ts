@@ -2,6 +2,7 @@ import {
   databaseStartupControlSchema,
   databaseStartupStateSchema,
   databaseStartupPortPayloadSchema,
+  taskNotificationStatusSchema,
 } from "@lcode/shared";
 /* eslint-disable max-lines -- preload bridge 集中暴露桌面平台 IPC，拆散会让 contextBridge 权限边界更难审计。 */
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -934,8 +935,15 @@ window.addEventListener("message", (event) => {
   });
 });
 
-ipcRenderer.on(PlatformChannels.TaskNotificationSound, () => {
-  window.postMessage(InternalChannels.TaskNotificationSound, "*");
+ipcRenderer.on(PlatformChannels.TaskNotificationSound, (_event, status: unknown) => {
+  // 只有旧版主进程省略状态时才播放原提示音，未知状态不应回退成另一种事件。
+  if (status === undefined) {
+    window.postMessage(InternalChannels.TaskNotificationSound, "*");
+    return;
+  }
+  const parsed = taskNotificationStatusSchema.safeParse(status);
+  if (parsed.success)
+    window.postMessage({ type: InternalChannels.TaskNotificationSound, status: parsed.data }, "*");
 });
 
 ipcRenderer.on(PlatformChannels.UpdateReady, (_event, version: string) => {

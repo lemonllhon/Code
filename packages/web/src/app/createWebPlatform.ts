@@ -104,7 +104,7 @@ export function createWebPlatform(): IPlatformService {
           body: payload.body,
           silent: true,
         });
-        void playTaskNotificationSound();
+        void playTaskNotificationSound(payload.status);
       } catch {
         // 浏览器通知不可用时静默忽略，避免打断主流程
       }

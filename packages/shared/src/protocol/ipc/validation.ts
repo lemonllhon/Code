@@ -5,6 +5,7 @@ import {
 import { automationSessionCreateTelemetrySchema } from "../../domains/session/sessionCreateTelemetry.js";
 /* eslint-disable max-lines -- 运行时 schema 当前集中在共享包入口，外部 relay payload 校验加入后先保持单一导出面。 */
 import { z } from "zod";
+import { taskNotificationStatusSchema } from "./taskNotificationStatus.js";
 import { lcodeProcessDiagnosticSchema } from "../../domains/telemetry/process-diagnostic.js";
 import { browserCommandSchema } from "../../browser-use/commands.js";
 import { browserCommandResultSchema } from "../../browser-use/result.js";
@@ -101,15 +102,12 @@ export const rendererLogPayloadSchema = z.object({
   args: z.array(z.unknown()),
 });
 
+export { taskNotificationStatusSchema };
+export type TaskNotificationStatus = z.infer<typeof taskNotificationStatusSchema>;
+
 export const taskNotificationPayloadSchema = z.object({
   taskId: nonEmptyStringSchema,
-  status: z.enum([
-    "completed",
-    "failed",
-    "permission_request",
-    "elicitation_request",
-    "feedback_update",
-  ]),
+  status: taskNotificationStatusSchema,
   requestId: nonEmptyStringSchema.optional(),
   title: z.string(),
   body: z.string(),

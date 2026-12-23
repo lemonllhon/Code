@@ -1,3 +1,4 @@
+import { notificationSoundsZhCN } from "./notificationSounds.js";
 import { orchestrationZhCN } from "./orchestration.js";
 import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
@@ -22,6 +23,7 @@ import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
 import { teamChatZhCN } from "./teamChat.zh-CN.js";
 const zhCN: Record<string, string> = {
   ...orchestrationZhCN,
+  ...notificationSoundsZhCN,
   ...teamChatZhCN,
   ...feedbackEnhancementsZhCN,
   ...previewCardsZhCN,
@@ -3089,13 +3091,14 @@ const zhCN: Record<string, string> = {
   "settings.autoDownloadAndInstallUpdatesDescription":
     "开启后检测到更新会自动开始下载；下载完成后，如有任务正在运行，重启更新前仍会要求确认。",
   "settings.notification": "任务通知",
-  "settings.notificationDescription": "任务完成、失败或需要确认时发送桌面通知。",
+  "settings.notificationDescription": "任务完成、失败、中止或需要你处理时发送桌面通知。",
   "settings.notificationSound": "通知声音",
-  "settings.notificationSoundDescription": "通知开启后，可单独关闭任务通知提示音。",
+  "settings.notificationSoundDescription": "为不同通知选择提示音、设为静音或导入自己的音频。",
   "notification.taskWithTitle": "任务：{title}",
   "notification.taskWaiting": "任务等待你的确认",
   "notification.completed": "任务已完成",
   "notification.completedBody": "任务已完成",
+  "notification.interrupted": "任务已中止",
   "notification.error": "任务出错",
   "notification.permissionRequired": "需要你的确认",
   "notification.inputRequired": "需要你的回复",

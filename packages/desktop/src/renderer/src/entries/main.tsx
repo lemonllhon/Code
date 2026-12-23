@@ -23,6 +23,7 @@ import { connectViaMessagePort, createMessagePortServiceConnection } from "@lcod
 import {
   InternalChannels,
   databaseStartupStateSchema,
+  taskNotificationStatusSchema,
   type DatabaseStartupControl,
   collectTelemetryRendererContext,
   parseLaunchMarks,
@@ -261,8 +262,13 @@ function handleServicePortMessage(event: MessageEvent): void {
     return;
   }
 
-  if (event.data === InternalChannels.TaskNotificationSound) {
+  if (event.source === window && event.data === InternalChannels.TaskNotificationSound) {
     void playTaskNotificationSound();
+    return;
+  }
+  if (event.source === window && event.data?.type === InternalChannels.TaskNotificationSound) {
+    const status = taskNotificationStatusSchema.safeParse(event.data.status);
+    if (status.success) void playTaskNotificationSound(status.data);
     return;
   }
 

@@ -9,16 +9,16 @@ import type {
 import type { IntlInstance } from "@/shared/i18n/index.js";
 
 type FormatMessage = IntlInstance["formatMessage"];
+type TerminalStatus = Extract<
+  TaskNotificationPayload["status"],
+  "completed" | "interrupted" | "failed"
+>;
 
-function terminalStatusForPhase(
-  phase: SessionPhase,
-): Extract<TaskNotificationPayload["status"], "completed" | "failed"> | null {
-  if (phase === "completedSuccess" || phase === "completedInterrupted") {
-    return "completed";
-  }
-  if (phase === "error") {
-    return "failed";
-  }
+function terminalStatusForPhase(phase: SessionPhase): TerminalStatus | null {
+  // 中止并不代表成功。先保留原始终态，通知标题和提示音才能使用相同的分类。
+  if (phase === "completedSuccess") return "completed";
+  if (phase === "completedInterrupted") return "interrupted";
+  if (phase === "error") return "failed";
   return null;
 }
 
@@ -36,7 +36,7 @@ function taskTitleBody(
 
 function terminalPayloadForSession(
   session: SessionSummary,
-  status: Extract<TaskNotificationPayload["status"], "completed" | "failed">,
+  status: TerminalStatus,
   formatMessage: FormatMessage,
 ): TaskNotificationPayload {
   if (status === "completed") {
@@ -48,11 +48,12 @@ function terminalPayloadForSession(
     };
   }
 
+  const messageId = status === "interrupted" ? "notification.interrupted" : "notification.error";
   return {
     taskId: session.sessionId,
     status,
-    title: formatMessage({ id: "notification.error" }),
-    body: taskTitleBody(session.title, "notification.error", formatMessage),
+    title: formatMessage({ id: messageId }),
+    body: taskTitleBody(session.title, messageId, formatMessage),
   };
 }
 
@@ -124,7 +125,7 @@ function pendingInteractionPayload(params: {
   if (isPlanApprovalInteraction(interaction.payload)) {
     return {
       taskId,
-      status: "elicitation_request",
+      status: "plan_approval",
       requestId,
       title: formatMessage({ id: "notification.planApprovalRequired" }),
       body: formatMessage({ id: "notification.planApprovalBody" }),

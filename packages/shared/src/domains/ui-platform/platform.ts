@@ -42,7 +42,7 @@ import type {
   RendererActionTraceBatchV1,
   RendererActionTraceConfigV1,
 } from "../telemetry/rendererActionTrace.js";
-import type { RendererHeapSample } from "../../protocol/ipc/validation.js";
+import type { RendererHeapSample, TaskNotificationStatus } from "../../protocol/ipc/validation.js";
 import type {
   CuaAccessibilitySettingsResult,
   OpenCuaPermissionOnboardingOptions,
@@ -62,7 +62,7 @@ export type {
 
 export interface TaskNotificationPayload {
   taskId: string;
-  status: "completed" | "failed" | "permission_request" | "elicitation_request" | "feedback_update";
+  status: TaskNotificationStatus;
   requestId?: string;
   title: string;
   body: string;

@@ -65,11 +65,7 @@ test("theme selection is bounded by the actual control column, not the viewport"
 // 控件列宽度由 SettingsRow 的 grid 决定；行内控件再声明固定宽度会与之互相覆盖，
 // 导致同卡片下拉框右边界参差或被截断（见 specs/settings-control-column.md）。
 test("settings select triggers defer their width to the SettingsRow control column", async () => {
-  const sources = [
-    "./SettingsPageHelpers.tsx",
-    "../appearance/SettingsCodePreview.tsx",
-    "../../worktree/ExecutionPolicySettings.tsx",
-  ];
+  const sources = ["./SettingsPageHelpers.tsx", "../../worktree/ExecutionPolicySettings.tsx"];
   // 只匹配独立的数字宽度与任意值宽度（w-52 / w-[260px]）；w-full 是允许的流体宽度，
   // min-w-0 / max-w-full 这类前缀工具类不算控件自带宽度。
   const fixedWidth = /(?<![\w-])w-(?:\d+|\[[^\]]+\])(?![\w-])/;
@@ -101,6 +97,21 @@ test("settings select triggers defer their width to the SettingsRow control colu
     }
     assert.ok(checked > 0, `${relative} must render select triggers inside settings rows`);
   }
+  // 外观主题和通知音效使用独立的 flex / grid 容器，控件必须能跟随窄屏收缩。
+  for (const [relative, sizing] of [
+    ["../appearance/SettingsCodePreview.tsx", /\bmin-w-0\b.*\bflex-1\b/],
+    ["./TaskNotificationSoundSettings.tsx", /\bw-full\b/],
+  ] as const) {
+    const source = await readFile(new URL(relative, import.meta.url), "utf8");
+    const triggers = source.match(/<SelectTrigger[\s\S]*?>/g) ?? [];
+    assert.ok(triggers.length > 0, `${relative} must render a responsive select`);
+    for (const trigger of triggers) {
+      const className = trigger.match(/className="([^"]*)"/)?.[1] ?? "";
+      assert.doesNotMatch(className, fixedWidth);
+      assert.match(className, sizing);
+      assert.match(trigger, /size="lg"/);
+    }
+  }
 });
 
 test("settings height inherits the window frame and keeps separate navigation/content scroll owners", async () => {
@@ -112,7 +123,8 @@ test("settings height inherits the window frame and keeps separate navigation/co
   assert.doesNotMatch(pageClass, /\bh-screen\b|\bmin-h-full\b|overflow-[xy]-hidden/);
   assert.ok(pageClass.includes("grid-cols-[68px_minmax(0,1fr)]"));
   const navClass = source.match(/<nav\b[\s\S]*?className="([^"]+)"/)?.[1] ?? "";
-  const mainClass = source.match(/<main\s+className="([^"]+)"/)?.[1] ?? "";
+  // 主内容区用 cn 按当前分区切换滚动槽，滚动所有者仍须在无条件的类名中声明。
+  const mainClass = source.match(/<main\s+className=(?:\{cn\(\s*)?"([^"]+)"/)?.[1] ?? "";
   for (const owner of [navClass, mainClass]) {
     assert.match(owner, /\bmin-h-0\b/);
     assert.match(owner, /\boverflow-y-auto\b/);

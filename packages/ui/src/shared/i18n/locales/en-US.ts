@@ -1,3 +1,4 @@
+import { notificationSoundsEnUS } from "./notificationSounds.js";
 import { orchestrationEnUS } from "./orchestration.js";
 import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
@@ -22,6 +23,7 @@ import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
 import { teamChatEnUS } from "./teamChat.en-US.js";
 const enUS: Record<string, string> = {
   ...orchestrationEnUS,
+  ...notificationSoundsEnUS,
   ...teamChatEnUS,
   ...feedbackEnhancementsEnUS,
   ...previewCardsEnUS,
@@ -3283,14 +3285,15 @@ const enUS: Record<string, string> = {
     "When enabled, updates start downloading as soon as they are found. Restart still requires confirmation when tasks are running.",
   "settings.notification": "Task notifications",
   "settings.notificationDescription":
-    "Send desktop notifications when a task completes, fails, or needs approval.",
+    "Send desktop notifications when a task completes, fails, is interrupted, or needs your attention.",
   "settings.notificationSound": "Notification sound",
   "settings.notificationSoundDescription":
-    "When notifications are enabled, you can mute the task notification sound separately.",
+    "Choose a sound for each notification, mute individual events, or import your own audio.",
   "notification.taskWithTitle": "Task: {title}",
   "notification.taskWaiting": "Task waiting for your confirmation",
   "notification.completed": "Task completed",
   "notification.completedBody": "Task completed",
+  "notification.interrupted": "Task interrupted",
   "notification.error": "Task error occurred",
   "notification.permissionRequired": "Your confirmation is needed",
   "notification.inputRequired": "Your response is needed",

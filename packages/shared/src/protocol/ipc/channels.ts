@@ -374,9 +374,9 @@ export const PlatformChannels = {
   ClearFinalArmsCustomEventsE2E: "lcode:e2e:clear-final-arms-custom-events",
   /** E2E preload → Main：配置只针对目标 event name 的真实网络抑制。 */
   ConfigureFinalArmsCustomEventsE2E: "lcode:e2e:configure-final-arms-custom-events",
-  /** Renderer → Main：触发任务完成/失败的系统通知 */
+  /** Renderer → Main：触发任务终态和待处理交互的系统通知 */
   ShowTaskNotification: "lcode:show-task-notification",
-  /** Main → Preload：通知 renderer 播放任务通知提示音 */
+  /** Main → Preload：仅传已展示通知的状态，提示音由 renderer 按本机偏好选择 */
   TaskNotificationSound: "lcode:task-notification-sound",
   /** Main → Preload：用户点击了系统通知，携带 taskId 让 renderer 跳转到对应任务 */
   TaskNotificationClick: "lcode:task-notification-click",
@@ -986,7 +986,7 @@ export interface PlatformChannelMap extends RemoteControlPlatformChannelContract
     response: void;
   };
   [PlatformChannels.TaskNotificationSound]: {
-    request: void;
+    request: TaskNotificationPayload["status"];
     response: void;
   };
   [PlatformChannels.TaskNotificationClick]: {

@@ -64,7 +64,7 @@ test(
       );
       return;
     }
-    const { InternalChannels } = await tsImport(
+    const { InternalChannels, PlatformChannels } = await tsImport(
       "../../shared/src/protocol/ipc/channels.ts",
       import.meta.url,
     );
@@ -105,10 +105,13 @@ test(
         { print: "function", require: "undefined" },
       );
       await page.evaluate(
-        ({ state, control, port }) => {
+        ({ state, control, port, sound }) => {
           window.receivedStartup = [];
+          window.receivedSounds = [];
           window.receivedPort = false;
           window.addEventListener("message", (event) => {
+            if (event.source === window && (event.data === sound || event.data?.type === sound))
+              window.receivedSounds.push(event.data);
             if (event.data?.type === state) window.receivedStartup.push(event.data.state);
             if (event.data?.type === port) {
               event.ports[0].onmessage = (reply) => {
@@ -124,6 +127,7 @@ test(
           state: InternalChannels.DatabaseStartupState,
           control: InternalChannels.DatabaseStartupControl,
           port: InternalChannels.ServicePort,
+          sound: InternalChannels.TaskNotificationSound,
         },
       );
       const state = {
@@ -137,8 +141,11 @@ test(
         disk: [],
       };
       await electron.evaluate(
-        ({ BrowserWindow, MessageChannelMain }, { state, channels }) => {
+        ({ BrowserWindow, MessageChannelMain }, { state, channels, sound }) => {
           const contents = BrowserWindow.getAllWindows()[0].webContents;
+          contents.send(sound, "invalid");
+          contents.send(sound, "plan_approval");
+          contents.send(sound);
           contents.send(channels.DatabaseStartupState, { ...state, phase: "invalid" });
           contents.send(channels.DatabaseStartupState, state);
           const { port1, port2 } = new MessageChannelMain();
@@ -152,10 +159,14 @@ test(
             port2,
           ]);
         },
-        { state, channels: InternalChannels },
+        { state, channels: InternalChannels, sound: PlatformChannels.TaskNotificationSound },
       );
       await page.waitForFunction(() => window.receivedStartup.length === 1 && window.receivedPort);
       assert.deepEqual(await page.evaluate(() => window.receivedStartup), [state]);
+      assert.deepEqual(await page.evaluate(() => window.receivedSounds), [
+        { type: InternalChannels.TaskNotificationSound, status: "plan_approval" },
+        InternalChannels.TaskNotificationSound,
+      ]);
       assert.deepEqual(await electron.evaluate(() => globalThis.controls), [
         { action: "snapshot" },
       ]);

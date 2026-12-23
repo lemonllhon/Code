@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
 import { Archive, Bell, Globe2, HardDrive, MessageSquare, Terminal } from "lucide-react";
 import { SettingsBadge, SettingsGroupCard, SettingsRow } from "./SettingsPageParts.js";
+import { TaskNotificationSoundSettings } from "./TaskNotificationSoundSettings.js";
 import { DataBaseDirControl } from "@/features/settings/general/DataBaseDirControl.js";
 import { IntegratedTerminalShellControl } from "@/features/settings/general/IntegratedTerminalShellControl.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -403,21 +404,17 @@ export function GeneralSectionContent({
             id: "settings.notificationDescription",
           })}
           control={
-            <Switch checked={notificationEnabled} onCheckedChange={setNotificationEnabled} />
-          }
-        />
-        <SettingsRow
-          label={intl.formatMessage({ id: "settings.notificationSound" })}
-          description={intl.formatMessage({
-            id: "settings.notificationSoundDescription",
-          })}
-          control={
             <Switch
-              checked={notificationSoundEnabled}
-              disabled={!notificationEnabled}
-              onCheckedChange={setNotificationSoundEnabled}
+              aria-label={t("settings.notification")}
+              checked={notificationEnabled}
+              onCheckedChange={setNotificationEnabled}
             />
           }
+        />
+        <TaskNotificationSoundSettings
+          notificationEnabled={notificationEnabled}
+          notificationSoundEnabled={notificationSoundEnabled}
+          setNotificationSoundEnabled={setNotificationSoundEnabled}
         />
         {isWindowsDesktop ? (
           <SettingsRow
