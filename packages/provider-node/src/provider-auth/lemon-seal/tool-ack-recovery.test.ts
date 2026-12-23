@@ -3,6 +3,109 @@ import test from "node:test";
 import { createLemonSealedAuthDriver } from "./index.js";
 import { createSealedFixture, createTestContext } from "./lemon-seal.test.js";
 
+function lookupCalls(ids: string[], threadId: unknown) {
+  return ids.map((callId, index) => ({
+    result: {
+      serverRequest: {
+        itemToolCall: {
+          id: { string: `req-${index}` },
+          params: { threadId, turnId: "turn-1", callId, tool: "lookup", arguments: "{}" },
+        },
+      },
+    },
+  }));
+}
+
+test(
+  "sealed cancellation at 1/8 admits a queued user turn without replaying the batch",
+  { timeout: 30_000 },
+  async (t) => {
+    const ids = Array.from({ length: 8 }, (_, i) => `call_${i}`);
+    const controller = new AbortController();
+    const interrupted = Promise.withResolvers<void>();
+    let initial = true;
+    const { oauth, mockFetch, rpcCalls } = createSealedFixture(async (op, request, init) => {
+      if (op === "Attach" && initial) {
+        initial = false;
+        return lookupCalls(ids, request.threadId);
+      }
+      if (
+        op === "RespondServerRequest" &&
+        request.requestId === "req-0" &&
+        !controller.signal.aborted
+      ) {
+        // 仅在真实写入到达夹具后取消，等待密封进程将取消传回，避免用延时猜测交接顺序。
+        const signal = init.signal!;
+        const stopped = Promise.withResolvers<void>();
+        signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+        controller.abort();
+        await stopped.promise;
+        signal.throwIfAborted();
+      }
+      if (op === "InterruptTurn") interrupted.resolve();
+    });
+    const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+    t.after(() => driver.dispose?.());
+    const send = (input: unknown[], turn: string, signal?: AbortSignal) =>
+      driver.fetch(
+        new Request("https://lemon.lcode.invalid/v1/responses", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "gpt-6.2-sol",
+            stream: true,
+            tools: [{ type: "function", name: "lookup", parameters: { type: "object" } }],
+            input,
+          }),
+        }),
+        createTestContext({
+          requestTurnKey: turn,
+          allowDetachedToolContinuation: turn === "new",
+          signal,
+        }),
+      );
+    const user = { role: "user", content: "run lookups" };
+    const start = await (await send([user], "old")).text();
+    for (const id of ids) assert.ok(start.includes(`"call_id":"${id}"`));
+    const history = [
+      user,
+      ...ids.map((call_id) => ({
+        type: "function_call",
+        call_id,
+        name: "lookup",
+        arguments: "{}",
+      })),
+      ...ids.map((call_id) => ({
+        type: "function_call_output",
+        call_id,
+        output: `result-${call_id}`,
+      })),
+    ];
+    await assert.rejects(send(history, "old", controller.signal), { name: "AbortError" });
+    await interrupted.promise;
+    const queued = await send(
+      [...history, { role: "user", content: "summarize these results" }],
+      "new",
+    );
+    assert.equal(queued.status, 200);
+    assert.match(await queued.text(), /sealed-hello/u);
+    const replay = await send(history, "old");
+    assert.equal(replay.status, 409);
+    assert.match(await replay.text(), /tool_ack_unconfirmed_transport/u);
+    const writes = rpcCalls.filter((call) => call.op === "RespondServerRequest");
+    assert.deepEqual(
+      writes.map((call) => call.request.requestId),
+      ["req-0"],
+    );
+    const prompts = rpcCalls.filter((call) => call.op === "AddUserMessage");
+    assert.equal(prompts.length, 2);
+    assert.notEqual(prompts[0]!.request.threadId, prompts[1]!.request.threadId);
+    const submitted = JSON.stringify(prompts[1]!.request.input);
+    for (const id of ids) assert.ok(submitted.includes(`result-${id}`));
+    assert.equal(submitted.match(/summarize these results/gu)?.length, 1);
+  },
+);
+
 for (const [size, confirmed] of [
   [1, true],
   [3, true],
@@ -23,16 +126,7 @@ for (const [size, confirmed] of [
       const threadId = request.threadId;
       if (initial) {
         initial = false;
-        return ids.map((callId, index) => ({
-          result: {
-            serverRequest: {
-              itemToolCall: {
-                id: { string: `req-${index}` },
-                params: { threadId, turnId, callId, tool: "lookup", arguments: "{}" },
-              },
-            },
-          },
-        }));
+        return lookupCalls(ids, threadId);
       }
 
       // 最后一条写入到达后，已打开的原流才交付终稿。错误线程的完成帧不能解除保护。

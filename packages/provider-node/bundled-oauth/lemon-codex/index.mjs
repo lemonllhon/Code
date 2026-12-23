@@ -39,6 +39,8 @@ import {
   readAccountRateLimits,
 } from "./lib/aeon-client.mjs";
 import {
+  completeToolBatch,
+  replySource,
   parseResponsesRequest,
   parseChatRequest,
   parseAnthropicRequest,
@@ -73,45 +75,6 @@ const services = new Set(["orbit_cca", "orbit_cca_desktop", "orbit_cca_web", "co
 function windowLimit(id, maximum) {
   const limit = getMaxModelContextWindow(id);
   return maximum > 0 ? Math.min(limit, maximum) : limit;
-}
-
-// 冷恢复只接受最后一批可逐一核对的调用和结果，防止孤立工具输出被当成新提示。
-function completeToolBatch(protocol, input, received) {
-  const calls = [];
-  if (protocol === "responses") {
-    // 与转换器一致，跳过工具结果后的用户提醒，再仅匹配该批次紧邻的调用。
-    let i = input.findLastIndex(
-      (item) => item?.type === "function_call_output" || item?.type === "custom_tool_call_output",
-    );
-    i -= received.size;
-    for (; i >= 0; i--) {
-      const item = input[i];
-      // 原因：Responses API 把同一助手回合内的正文说明与工具调用展开为同级元素，正文位于工具调用之间或之后时
-      // 原回溯会提前 break 导致冷恢复误报 409；Chat / Anthropic 因同属单条 assistant 消息原本即允许二者并存。
-      // 修复依据：跳过同一助手回合内的普通文本消息与推理占位，仍在 user / developer / tool_output / compaction 边界立即截断。
-      if (
-        item?.type === "reasoning" ||
-        item?.type === "item_reference" ||
-        (item?.role === "assistant" && (!item.type || item.type === "message"))
-      ) {
-        continue;
-      }
-      if (item?.type !== "function_call" && item?.type !== "custom_tool_call") break;
-      calls.push(item.call_id);
-    }
-  } else {
-    const assistant = input.findLast((item) => item?.role === "assistant");
-    if (protocol === "chat" && Array.isArray(assistant?.tool_calls)) {
-      for (const call of assistant.tool_calls) calls.push(call?.id);
-    } else if (Array.isArray(assistant?.content)) {
-      for (const block of assistant.content) if (block?.type === "tool_use") calls.push(block.id);
-    }
-  }
-  return (
-    calls.length === received.size &&
-    new Set(calls).size === received.size &&
-    calls.every((id) => received.has(id))
-  );
 }
 
 function toModel(row) {
@@ -363,7 +326,8 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
         const chain = sessions.getChain(parsed.previousResponseId, cred);
         if (parsed.previousResponseId && chain?.requestedModel !== parsed.model)
           return failure(409, "Previous response expired or belongs to another session or model");
-        if (parsed.toolResults?.length) {
+        // 无效输出格式由协议层直接返回 400，不能提前消耗排队输入的交接资格。
+        if (parsed.toolResults?.length && !parsed.outputSchemaError) {
           const pending = sessions.matchPendingToolResults(cred, parsed.toolResults);
           const received = new Set(parsed.toolResults.map((result) => result.callId));
           if (received.has("") || received.size !== parsed.toolResults.length)
@@ -371,7 +335,24 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
           parsed.canReplayFullHistory =
             parsed.canReplayFullHistory && completeToolBatch(protocol, input, received);
           if (pending) {
+            const turnKey = context.requestTurnKey?.trim();
             if (
+              protocol === "responses" &&
+              turnKey &&
+              context.requestSessionKey?.trim() &&
+              received.size === pending.calls.size &&
+              [...received].every((id) => pending.calls.has(id))
+            )
+              parsed.replySource = () => replySource(input, parsed, turnKey);
+            parsed.detachedFrom = sessions.claimQueuedInput(
+              pending,
+              parsed,
+              context.allowDetachedToolContinuation,
+            );
+            if (parsed.detachedFrom) {
+              parsed.toolResults = [];
+              parsed.replySource = undefined;
+            } else if (
               pending.requestedModel !== parsed.model ||
               (chain && chain.threadId !== pending.threadId) ||
               !sessions.acceptsToolResults(pending, parsed.toolResults)

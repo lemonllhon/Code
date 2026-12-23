@@ -1202,6 +1202,7 @@ export class AeonChildSessionManager {
     appliedServiceTier,
     calls,
     answeredRequestIds,
+    answeredCallIds,
     toolMetaMap,
     lastUsage,
   }) {
@@ -1217,7 +1218,8 @@ export class AeonChildSessionManager {
       principalKey: cred ? credPrincipalKey(cred) : "",
       calls: new Map(),
       answeredRequestIds: new Set(),
-      answeredCallIds: new Set(),
+      // 新线程也可能再次挂起，已执行调用的防重范围必须跨后续各批保留。
+      answeredCallIds: new Set(answeredCallIds),
       toolMetaMap: toolMetaMap || null,
       lastUsage: lastUsage || null,
       inFlight: false,
@@ -1271,6 +1273,35 @@ export class AeonChildSessionManager {
       if (pending.calls.has(cid)) return pending;
     }
     return null;
+  }
+
+  claimQueuedInput(pending, parsed, allowDetached) {
+    const cancelled = pending.cancelledReply;
+    if (
+      !cancelled ||
+      !pending.unconfirmed ||
+      pending.inFlight ||
+      pending.requestedModel !== parsed.model ||
+      parsed.previousResponseId ||
+      !parsed.canReplayFullHistory ||
+      allowDetached !== true
+    )
+      return;
+    const current = parsed.replySource?.();
+    if (
+      !current ||
+      current.turnKey === cancelled.turnKey ||
+      current.batchHash !== cancelled.batchHash ||
+      ![...current.users].some((user) => !cancelled.users.has(user))
+    )
+      return;
+
+    // 新输入只可认领一次。旧批次保留原 409 和到期时间，新线程只收到历史上下文。
+    pending.cancelledReply = undefined;
+    return {
+      threadId: pending.threadId,
+      callIds: new Set([...pending.answeredCallIds, ...pending.calls.keys()]),
+    };
   }
 
   acceptsToolResults(pending, toolResults) {
@@ -1521,6 +1552,8 @@ export async function* executeAeonChildStream(
     toolMetaMap,
     toolChoiceNone = false,
     toolResults,
+    replySource,
+    detachedFrom,
     conversationPrefixHash,
     outputSchema,
     reasoningSummary = true,
@@ -2156,6 +2189,7 @@ export async function* executeAeonChildStream(
         appliedServiceTier,
         calls: collectedToolCalls,
         answeredRequestIds,
+        answeredCallIds,
         toolMetaMap: activeToolMetaMap,
         lastUsage: latestUsage,
       });
@@ -2238,6 +2272,8 @@ export async function* executeAeonChildStream(
         } catch (error) {
           if (!(error instanceof AsbRpcError) && !isPreSendTransportError(error)) {
             const started = Date.now();
+            // 只记录上层取消直接中断写入的事实。网络断线后再取消观察不具备交接资格。
+            const cancelled = signal?.aborted && error?.name === "AbortError";
             const ttl = sessionManager.unconfirmedPendingTtlMs;
             // 仅最后一条送达不明时，才可能用原回合终稿直接结束；整段读取期间仍由 inFlight 防重。
             if (
@@ -2259,6 +2295,7 @@ export async function* executeAeonChildStream(
               matchedPending.calls.size - toAnswer.length + index + 1,
               matchedPending.calls.size,
             );
+            if (cancelled) matchedPending.cancelledReply = replySource?.();
             // 用户取消只停止观察，不能让随后的完整历史请求绕过原批次防重。
             signal?.throwIfAborted();
             throw matchedPending.unconfirmed;
@@ -2384,6 +2421,13 @@ export async function* executeAeonChildStream(
     resume = false,
     priorUsage = null,
   }) {
+    // 排队输入只能进入独立线程，避免再次写入取消时仍有未知回执的原线程。
+    if (detachedFrom && detachedFrom.threadId === tid) {
+      throw new AsbRpcError("The cancelled tool turn is still protected", {
+        httpStatus: 409,
+        errorCode: "continuation_conflict",
+      });
+    }
     const attachCtl = new AbortController();
     const onParentAbort = () => attachCtl.abort();
     if (signal) {
@@ -2452,6 +2496,7 @@ export async function* executeAeonChildStream(
         turnIdRef,
         appliedServiceTier: tierApplied,
         answeredRequestIds: new Set(),
+        answeredCallIds: detachedFrom?.callIds,
         activeToolMetaMap: toolMetaMap,
         priorUsage,
         isResumedToolTurn: false,

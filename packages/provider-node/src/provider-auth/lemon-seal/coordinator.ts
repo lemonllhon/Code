@@ -337,6 +337,9 @@ export class LazySealedCoordinator {
   }
 
   #failAllOps(err: Error): void {
+    // Worker 异常退出也必须撤销准备中的请求，避免无人接收回执时继续发送。
+    for (const cancel of this.#upstreamAborts.values()) cancel();
+    this.#upstreamAborts.clear();
     for (const op of this.#ops.values()) {
       op.cleanupSignal?.();
       op.reject(err);
@@ -347,8 +350,6 @@ export class LazySealedCoordinator {
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
-    for (const cancel of this.#upstreamAborts.values()) cancel();
-    this.#upstreamAborts.clear();
     this.#failAllOps(new Error("Provider driver disposed"));
 
     const worker = this.#worker;

@@ -1121,6 +1121,71 @@ function serializeTurnForHash(t) {
   return `${t.role}:${String(t.text || "").trim()}:${imgSig}`;
 }
 
+function responseToolBatch(input, size) {
+  const calls = [];
+  // 与转换器一致，跳过工具结果后的用户提醒，再仅匹配该批次紧邻的调用。
+  const end = input.findLastIndex(
+    (item) => item?.type === "function_call_output" || item?.type === "custom_tool_call_output",
+  );
+  for (let i = end - size; i >= 0; i--) {
+    const item = input[i];
+    // 原因：Responses API 把同一助手回合内的正文说明与工具调用展开为同级元素，正文位于工具调用之间或之后时
+    // 原回溯会提前 break 导致冷恢复误报 409；Chat / Anthropic 因同属单条 assistant 消息原本即允许二者并存。
+    // 修复依据：跳过同一助手回合内的普通文本消息与推理占位，仍在 user / developer / tool_output / compaction 边界立即截断。
+    if (
+      item?.type === "reasoning" ||
+      item?.type === "item_reference" ||
+      (item?.role === "assistant" && (!item.type || item.type === "message"))
+    ) {
+      continue;
+    }
+    if (item?.type !== "function_call" && item?.type !== "custom_tool_call") break;
+    calls.push(item);
+  }
+  return { calls, outputs: input.slice(end + 1 - size, end + 1) };
+}
+
+// 冷恢复只接受最后一批可逐一核对的调用和结果，防止孤立工具输出被当成新提示。
+export function completeToolBatch(protocol, input, received) {
+  const calls = [];
+  if (protocol === "responses") {
+    for (const item of responseToolBatch(input, received.size).calls) calls.push(item.call_id);
+  } else {
+    const assistant = input.findLast((item) => item?.role === "assistant");
+    if (protocol === "chat" && Array.isArray(assistant?.tool_calls)) {
+      for (const call of assistant.tool_calls) calls.push(call?.id);
+    } else if (Array.isArray(assistant?.content)) {
+      for (const block of assistant.content) if (block?.type === "tool_use") calls.push(block.id);
+    }
+  }
+  return (
+    calls.length === received.size &&
+    new Set(calls).size === received.size &&
+    calls.every((id) => received.has(id))
+  );
+}
+
+// Responses 会把末尾提醒和新输入拼在最后一项结果上。只在回传取消和交接时
+// 对合并前的原始结果取摘要，不保留正文，也不把开发者提醒当作新用户指令。
+export function replySource(input, parsed, turnKey) {
+  const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const { calls, outputs } = responseToolBatch(input, parsed.toolResults.length);
+  const turns = parsed.filteredTurns;
+  const tail = turns.slice(turns.findLastIndex((turn) => turn.role === "tool") + 1);
+  const users = normalizeTurnsForHash(tail).filter(
+    (turn) =>
+      turn.role === "user" && !turn.fromMidDeveloper && (turn.text?.trim() || turn.images?.length),
+  );
+  return {
+    turnKey,
+    batchHash: digest([
+      calls.map((item) => [item.type, item.call_id, item.name, item.arguments, item.input]),
+      outputs.map((item) => [item.type, item.call_id, item.output]),
+    ]),
+    users: new Set(users.map((turn) => digest([turn.text?.trim(), turn.images]))),
+  };
+}
+
 function computeTurnChainInfo({ turns, configFingerprint, hasTrailingToolResults }) {
   const filtered = turns.filter((t) => t.text || (t.images && t.images.length > 0));
   const stableFiltered = normalizeTurnsForHash(filtered);
@@ -3072,6 +3137,8 @@ export async function executeProtocolRequest(
     toolMetaMap: parsed.toolMetaMap,
     toolChoiceNone: parsed.toolChoiceNone === true,
     toolResults: parsed.toolResults,
+    replySource: parsed.replySource,
+    detachedFrom: parsed.detachedFrom,
     conversationPrefixHash: parsed.conversationPrefixHash,
     outputSchema: parsed.outputSchema,
     reasoningSummary: parsed.reasoningSummary,
