@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LucideProvider } from "lucide-react";
 import {
   APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
-  DesktopCommandIds,
   appRuntimePreferencesChangedBroadcastPayloadSchema,
   type RemoteTarget,
 } from "@lcode/shared";
@@ -97,7 +96,7 @@ import { resolveProviderAvailabilityState } from "@/features/settings/providers/
 import { useProviderAvailabilityLoginEntryGuard } from "@/features/app-shell/bootstrap/useProviderAvailabilityLoginEntryGuard.js";
 import { ensureProviderFamilyDomainMigration } from "@/features/settings/providers/model/providerFamilyDomainMigration.js";
 import { useSettings } from "@/shared/hooks/useSettingService.js";
-import { CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT } from "@/shared/lib/closeActiveContext.js";
+import { bindDesktopContextClose } from "./bootstrap/desktopContextClose.js";
 import { AssistantCodeCommentFeatureProvider } from "@/features/conversation/cards/AssistantCodeCommentFeatureProvider.js";
 import { RemoteMobileHostBridge } from "@/features/app-shell/remote-client/RemoteMobileHostBridge.js";
 import {
@@ -775,23 +774,10 @@ function RootInner({
     isRestoringOAuthSession: isResolvingStartupAuthState || providerStartupSyncPending,
   });
 
-  useEffect(() => {
-    if (!platform.onCloseActiveContextRequest) {
-      return;
-    }
-
-    return platform.onCloseActiveContextRequest(() => {
-      const event = new Event(CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT, { cancelable: true });
-      window.dispatchEvent(event);
-      if (event.defaultPrevented) {
-        return;
-      }
-
-      // 关闭请求先广播给 workspace 层判断 side pane active tab。
-      // 没有可见 workspace 或没有可关闭的 side pane tab 时，才回落到关窗口语义。
-      void platform.executeDesktopCommand(DesktopCommandIds.CloseWindow);
-    });
-  }, [platform]);
+  useEffect(
+    () => bindDesktopContextClose(platform, tabStoreApi, isMacDesktop),
+    [platform, tabStoreApi, isMacDesktop],
+  );
 
   useRootOAuthEffects({
     accountIntentKey: JSON.stringify([
