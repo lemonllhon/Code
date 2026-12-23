@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { createGunzip } from "node:zlib";
-import { cachedFile, sha256 } from "./cache.mjs";
+import { cachedFile, readNativeNotice, sha256 } from "./cache.mjs";
 import { buildGopls } from "./gopls.mjs";
 import { sourcesFor } from "./sources.mjs";
 
@@ -91,7 +91,7 @@ async function stage(server, target, work, cache, offline) {
   } else {
     await unpack(await cachedFile(cache, server, offline), server, dest);
     for (const notice of notices) {
-      await copyFile(await cachedFile(cache, notice, offline), join(dest, notice.name));
+      await writeFile(join(dest, notice.name), await readNativeNotice(notice));
     }
   }
   for (const path of requiredFiles(server)) {

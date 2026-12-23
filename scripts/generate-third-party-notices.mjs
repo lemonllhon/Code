@@ -3,6 +3,8 @@ import { writeNoticeArtifacts } from "./notice-artifacts.mjs";
 export { writeNoticeArtifacts } from "./notice-artifacts.mjs";
 import { join, relative } from "node:path";
 import YAML from "yaml";
+import { readNativeNotice } from "./native-lsp/cache.mjs";
+import { nativeNoticeInputs } from "./native-lsp/sources.mjs";
 import { collectNpmNotices, hashBytes } from "./third-party-npm.mjs";
 import {
   noticesFileName,
@@ -43,6 +45,7 @@ export async function generateThirdPartyNotices(root = repositoryRoot) {
   }
   await readInput("package.json");
   await readInput("pnpm-lock.yaml");
+  for (const notice of nativeNoticeInputs()) await readNativeNotice(notice, readInput);
   await readInput("third-party/native-search/sources.json");
   const mise = await readMiseNotices(root, { verify: true });
   await readInput("third-party/mise/sources.json");

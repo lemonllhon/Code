@@ -41,6 +41,17 @@ function notice(repo, tag, path, digest, name = path) {
   return { name, source: `https://raw.githubusercontent.com/${repo}/${tag}/${path}`, digest };
 }
 
+// 发行输入覆盖全部目标，相同许可原文只登记一次。
+export function nativeNoticeInputs() {
+  const inputs = new Map();
+  for (const target of Object.keys(phpantom)) {
+    for (const { notices } of sourcesFor(target)) {
+      for (const item of notices) inputs.set(item.digest, item);
+    }
+  }
+  return inputs.values();
+}
+
 export function sourcesFor(target) {
   if (typeof target !== "string" || !Object.hasOwn(phpantom, target)) {
     throw new Error(`Unsupported native LSP target: ${target}`);

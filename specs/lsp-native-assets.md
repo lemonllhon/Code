@@ -3,7 +3,8 @@
 遵循 [LSP 导航 P0–P5](lsp-navigation.md)。`scripts/native-lsp/index.mjs` 是四个原生目录的唯一构建写入者。上层构建器按目标独占绝对输出目录 `packages/language-servers`，调用 `await stageNativeServers(root, target)`，接受成功返回的 `{id, version, source, license, sha256}[]` 后才可发布。`sha256` 是落盘入口的 SHA-256，不是压缩包摘要。`nativeRequiredFiles(target)` 同步返回相对 root 的正斜线文件路径。仅支持 `win32/darwin/linux` 与 `x64/arm64` 六种组合，不从宿主推断目标，不修改 SDK、其他服务、清单和运行期发现逻辑。
 
 ```text
-调用方指定目标 → 校验固定来源/缓存 → 独立临时目录解包或交叉编译
+调用方指定目标 → 校验归档缓存或 Go 模块 → 独立临时目录解包或交叉编译
+  → 从仓库读取并校验固定许可原文，按各服务要求写入临时目录（gopls 从模块提取）
   → 校验目标架构、许可、头文件及执行位 → 替换四个服务目录 → 返回入口摘要
 ```
 
@@ -14,7 +15,8 @@
 - PHPantom 1.1.0 和 rust-analyzer 2026-12-07 使用各自 GitHub Release 的平台归档及同标签许可；目标入口分别为 `phpantom/phpantom_lsp` 和 `rust-analyzer/rust-analyzer`。Windows 所有入口加 `.exe`。
 - gopls v0.25.0 校验 Go 官方模块与 go.mod 的 h1，按目标 `GOOS/GOARCH`、`CGO_ENABLED=0` 构建 `gopls/gopls`，保留许可。CI 使用 Go 1.27（本机基线 1.27.4），依赖走 Go 模块缓存和校验数据库。
 - clangd 23.1.0 使用 clangd 官方 x64 与 macOS 通用 ZIP，Windows、Linux Arm64 使用同版本 LLVM 官方 tar.xz。保留 `clangd/bin/clangd`、完整 `clangd/lib/clang/23/include` 树和许可。仅在构建时需要 Node 24.21、tar（Arm64 需支持 xz）及 Linux 的 unzip，Windows 使用系统 bsdtar。
-- `LCODE_NATIVE_LSP_CACHE` 可指定绝对构建缓存目录，默认 `~/.cache/lcode/native-lsp`。离线构建先在联网机按相同目标预热并转移缓存（含 `go/mod`），再设 `LCODE_NATIVE_LSP_OFFLINE=1`；缺失归档或许可按报错中的固定 URL 补交至 `<缓存目录>/<SHA-256>` 后重跑。版本更新须核对官方 Release API 中各归档 `digest`、同标签许可和 Go 校验库，更换锁定值并复验六目标。缓存和二进制不进库。
+- PHPantom、rust-analyzer、clangd 的五份许可原文按 SHA-256 共享 `third-party/upstream/<摘要>.txt`，登记为发行输入。`scripts/native-lsp/sources.mjs` 维护同标签来源、摘要和目标文件名。六个目标均直接校验并写入同一份原始字节，在线和离线构建都不读取许可缓存或请求 GitHub Raw。即使 Raw 返回 429，归档与 Go 依赖齐备时仍应完成制备。仓库原文缺失或摘要不符则报错，保留已有服务目录。
+- `LCODE_NATIVE_LSP_CACHE` 可指定绝对构建缓存目录，默认 `~/.cache/lcode/native-lsp`。离线构建先在联网机按相同目标预热并转移归档及 Go 模块缓存（含 `go/mod`），再设 `LCODE_NATIVE_LSP_OFFLINE=1`。缺失归档按报错中的固定 URL 补交至 `<缓存目录>/<SHA-256>` 后重跑。版本更新须核对官方 Release API 中各归档 `digest`、同标签许可和 Go 校验库，同步更新许可原文、锁定值与发行清单并复验六目标。缓存和二进制不进库。
 - 默认测试检查六目标必需文件和锁定输入、无效目标、缓存校验失败。`LCODE_NATIVE_LSP_TEST_TARGET=<target>` 另测真实构建、内容摘要、许可、完整头文件、无关目录保留、可执行位及本机版本命令。资产验证、实际目标端 LSP 查询和最终安装包体积分别记录；交叉构建不会运行外平台文件。
 
 ## 目标条件与实测边界

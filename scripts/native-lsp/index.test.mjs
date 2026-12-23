@@ -8,7 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { nativeRequiredFiles, stageNativeServers } from "./index.mjs";
 import { sourcesFor } from "./sources.mjs";
-import { cachedFile } from "./cache.mjs";
+import { cachedFile, readNativeNotice } from "./cache.mjs";
 
 const entries = [
   "phpantom/phpantom_lsp",
@@ -59,6 +59,45 @@ test("six native targets have explicit official inputs and relative bundle paths
       }
     }
   }
+});
+
+test("all six targets have pinned repository notices even when GitHub Raw returns 429", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
+  const inventory = JSON.parse(
+    await readFile(join(import.meta.dirname, "../../third-party/inventory.json"), "utf8"),
+  );
+  for (const platform of ["linux", "win32", "darwin"]) {
+    for (const arch of ["x64", "arm64"]) {
+      const files = [];
+      for (const { id, notices } of sourcesFor(`${platform}-${arch}`)) {
+        for (const notice of notices) {
+          const bytes = await readNativeNotice(notice);
+          assert.equal(createHash("sha256").update(bytes).digest("hex"), notice.digest);
+          assert.ok(Object.hasOwn(inventory.inputs, `third-party/upstream/${notice.digest}.txt`));
+          files.push(`${id}/${notice.name}`);
+        }
+      }
+      assert.deepEqual(files, [
+        "phpantom/LICENSE",
+        "rust-analyzer/LICENSE-MIT",
+        "rust-analyzer/LICENSE-APACHE",
+        "clangd/LICENSE.TXT",
+        "clangd/LICENSE-CLANG.TXT",
+      ]);
+    }
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("missing or altered license bytes fail without a network fallback", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
+  const notice = sourcesFor("darwin-arm64").find(({ id }) => id === "clangd").notices[1];
+  await assert.rejects(readNativeNotice({ ...notice, digest: "0".repeat(64) }), /ENOENT/u);
+  await assert.rejects(
+    readNativeNotice(notice, async () => Buffer.from("changed")),
+    /SHA-256 mismatch.*clang\/LICENSE\.TXT/u,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test("invalid destinations or targets fail before network access", async () => {
@@ -121,6 +160,16 @@ test("stage real pinned services without touching siblings", { skip: !target }, 
   );
   for (const file of nativeRequiredFiles(target))
     assert.ok((await stat(join(root, file))).size > 0, file);
+  for (const { id, notices } of sourcesFor(target)) {
+    for (const { name, digest } of notices) {
+      assert.equal(
+        createHash("sha256")
+          .update(await readFile(join(root, id, name)))
+          .digest("hex"),
+        digest,
+      );
+    }
+  }
   assert.equal(await readFile(join(root, "unrelated"), "utf8"), "preserved");
   await assert.rejects(stat(join(root, "clangd", "obsolete")), { code: "ENOENT" });
   const expectedHeaders = {
