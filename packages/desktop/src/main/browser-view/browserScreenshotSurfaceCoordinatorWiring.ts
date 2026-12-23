@@ -1,5 +1,6 @@
 import { PlatformChannels } from "@lcode/shared";
 import { DesktopBrowserScreenshotActivityController } from "./browserScreenshotActivityController.js";
+import { resolveScreenshotHostWindow } from "./browserScreenshotHostWindow.js";
 import { DesktopBrowserScreenshotSurfaceCoordinator } from "./browserScreenshotSurfaceCoordinator.js";
 
 interface BrowserWindowForScreenshotSurface {
@@ -20,8 +21,12 @@ interface GuestWebContentsForScreenshotActivity {
 }
 
 /** 将截图表面协调器绑定到 owner BrowserWindow；协调器本身不依赖 Electron 全局对象，便于测试。 */
-export function createDesktopBrowserScreenshotSurfaceCoordinator(options: {
+export function createDesktopBrowserScreenshots(options: {
   fromId(windowId: number): BrowserWindowForScreenshotSurface | null;
+  resolveToolWindow?(
+    ownerWebContentsId: number,
+    hostWebContentsId: number,
+  ): BrowserWindowForScreenshotSurface | null;
   fromWebContentsId(webContentsId: number): GuestWebContentsForScreenshotActivity | null;
   log?(message: string): void;
   warn?(message: string): void;
@@ -29,9 +34,10 @@ export function createDesktopBrowserScreenshotSurfaceCoordinator(options: {
   activityTimeoutMs?: number;
   allowTransparentWindowBootstrap?: boolean;
   hideTaskbarDuringTransparentWindowBootstrap?: boolean;
-}): DesktopBrowserScreenshotSurfaceCoordinator {
+}) {
   const activityController = new DesktopBrowserScreenshotActivityController({
     fromId: options.fromId,
+    resolveToolWindow: options.resolveToolWindow,
     fromWebContentsId: options.fromWebContentsId,
     allowTransparentWindowBootstrap:
       options.allowTransparentWindowBootstrap ??
@@ -40,7 +46,7 @@ export function createDesktopBrowserScreenshotSurfaceCoordinator(options: {
       options.hideTaskbarDuringTransparentWindowBootstrap ?? process.platform === "win32",
     log: options.log,
   });
-  return new DesktopBrowserScreenshotSurfaceCoordinator({
+  const coordinator = new DesktopBrowserScreenshotSurfaceCoordinator({
     timeoutMs: options.timeoutMs,
     activityTimeoutMs: options.activityTimeoutMs,
     acquireActivity: (windowId, payload) =>
@@ -81,4 +87,16 @@ export function createDesktopBrowserScreenshotSurfaceCoordinator(options: {
     log: options.log,
     warn: options.warn,
   });
+  return {
+    coordinator,
+    resolveCaptureWindow(windowId: number, guestId: number) {
+      const guest = options.fromWebContentsId(guestId);
+      if (!guest || guest.isDestroyed() || guest.id !== guestId) return null;
+      return resolveScreenshotHostWindow(
+        options.fromId(windowId),
+        guest.hostWebContents?.id,
+        options.resolveToolWindow,
+      );
+    },
+  };
 }

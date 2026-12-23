@@ -209,6 +209,11 @@ test(
     );
     for (const outward of [true, false]) {
       const previous = guestId;
+      // 拆出覆盖带存储的恢复，放回覆盖正式桌面未启用跨进程恢复存储的路径。
+      if (!outward)
+        await electron.evaluate(() => {
+          globalThis.manager.residencyOptions.recoveryStore = undefined;
+        });
 
       assert.equal(
         await electron.evaluate(
@@ -230,21 +235,26 @@ test(
         ),
         false,
       );
-      const snapshot = await electron.evaluate(() =>
-        globalThis.recovery.getPageState("fixture-browser"),
-      );
-
-      assert.equal(snapshot.entries[snapshot.activeIndex].url, two);
-      assert.ok(snapshot.entries.some((entry) => entry.url === one));
+      if (outward) {
+        const snapshot = await electron.evaluate(() =>
+          globalThis.recovery.getPageState("fixture-browser"),
+        );
+        assert.equal(snapshot.entries[snapshot.activeIndex].url, two);
+        assert.ok(snapshot.entries.some((entry) => entry.url === one));
+      }
       guestId = await page.evaluate(
         async ({ outward, previous }) => {
-          const view = window.relocatedView ?? document.querySelector("webview");
-          window.relocatedView = view;
+          const oldView = window.relocatedView ?? document.querySelector("webview");
           if (outward) window.toolChild = window.open("about:blank", "fixture");
           if (outward && window.toolChild.document.readyState !== "complete")
             await new Promise((done) =>
               window.toolChild.addEventListener("load", done, { once: true }),
             );
+          const target = outward ? window.toolChild.document : document;
+          oldView.remove();
+          const view = target.createElement("webview");
+          view.style.cssText = oldView.style.cssText;
+          window.relocatedView = view;
           let stop;
           await new Promise((done, reject) => {
             // 放回时让所有挂接事件先于 ID 可读，之后不再补发通知。
@@ -255,9 +265,8 @@ test(
               if (!readable) throw new Error("The WebView must be attached to the DOM");
               return originalId.call(view);
             };
-            view.remove();
             view.setAttribute("src", "lcode-browser-restore://pending");
-            (outward ? window.toolChild.document.body : document.body).append(view);
+            target.body.append(view);
             stop = window.guestAttachment.watchBrowserGuestAttachment(view, {
               subscribe: (listener) =>
                 window.testBridge.onAttached((id) => {
@@ -286,6 +295,14 @@ test(
         { outward, previous },
       );
       assert.notEqual(guestId, previous);
+      assert.equal(
+        await electron.evaluate(
+          ({ webContents }, id) =>
+            webContents.fromId(id).hostWebContents.id === globalThis.owner.webContents.id,
+          guestId,
+        ),
+        !outward,
+      );
 
       const result = await electron.evaluate(() => {
         const owner = globalThis.manager.getTabOwner("fixture-browser");

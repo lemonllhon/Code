@@ -32,8 +32,9 @@ const WEBVIEW_DETACHED_ERROR_FRAGMENTS = [
 ] as const;
 
 function isWebviewDetachedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  if (!message) {
+  // 独立窗口创建的 webview 会抛出该窗口的 Error，不能用主窗口的构造器判断。
+  const message = error && typeof error === "object" && "message" in error ? error.message : error;
+  if (typeof message !== "string") {
     return false;
   }
   return WEBVIEW_DETACHED_ERROR_FRAGMENTS.some((fragment) => message.includes(fragment));

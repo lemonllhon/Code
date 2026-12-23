@@ -55,7 +55,7 @@ async function fixture(t) {
   };
   const send = (check) =>
     manager.sendGuestCdpCommand(tab, guest, "Input.dispatchMouseEvent", {}, undefined, check);
-  return { manager, guest, tab, gate, events, warnings, send, attach };
+  return { manager, guest, tab, gate, events, warnings, send, attach, testElectron };
 }
 
 test("concurrent commands share recovery and cancellation only blocks the cancelled input", async (t) => {
@@ -162,6 +162,64 @@ test("a late attach cannot revive a guest during teardown", async (t) => {
   assert.equal(manager.attachGuest("tab", guest.id).ok, false);
   assert.equal(tab.guestLifecycle, "detaching");
   assert.equal(guest.debugger.isAttached(), false);
+});
+
+test("tool window moves wait for native work, including captures abandoned by the caller", async (t) => {
+  const { manager, tab, guest, gate, send } = await fixture(t);
+  const move = () => manager.detachGuestBeforeReplacement(tab.tabId, guest.id, 0, true);
+  const input = send();
+  try {
+    assert.equal(await move(), false);
+    assert.equal(tab.guestLifecycle, "attached");
+  } finally {
+    gate.resolve();
+    await input;
+  }
+  const capture = Promise.withResolvers();
+  manager.abandonBackendCapture(tab.tabId, capture.promise);
+  assert.equal(await move(), false);
+  assert.equal(guest.debugger.isAttached(), true);
+  capture.resolve();
+  await capture.promise;
+  // 空闲的 Electron webview 在开着调试器时仍可能返回 true。
+  guest.isBeingCaptured = () => true;
+  assert.equal(await move(), true);
+});
+
+test("only the last completed native command starts a fresh idle interval", async (t) => {
+  const { manager, guest, tab, gate, send } = await fixture(t);
+  gate.resolve();
+  await send();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  manager.clearGuestCdpIdleRelease(tab);
+  manager.cdpIdleReleaseMs = 100;
+  await send();
+  const command = Promise.withResolvers();
+  guest.debugger.sendCommand = () => command.promise;
+  const pending = send();
+  assert.equal(tab.guestCdpIdleTimer, undefined);
+  guest.debugger.sendCommand = async () => {};
+  await send();
+  assert.equal(tab.guestCdpIdleTimer, undefined);
+  command.resolve();
+  await pending;
+  t.mock.timers.tick(99);
+  assert.equal(guest.debugger.isAttached(), true);
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  assert.equal(guest.debugger.isAttached(), false);
+});
+
+test("a retired tool window guest cannot reattach before DOM removal or replace its successor", async (t) => {
+  const { manager, tab, guest, attach, testElectron } = await fixture(t);
+  assert.equal(await manager.detachGuestBeforeReplacement(tab.tabId, guest.id, 0, true), true);
+  assert.equal(manager.attachGuest(tab.tabId, guest.id).ok, false);
+  assert.equal(guest.debugger.isAttached(), false);
+  const next = attach(2);
+  testElectron.webContents.fromId = () => guest;
+  assert.equal(manager.attachGuest(tab.tabId, guest.id).ok, false);
+  assert.equal(tab.guest, next.guest);
+  assert.equal(next.guest.debugger.isAttached(), true);
 });
 
 test("repeated attach after idle leaves the next command responsible for CDP replay", async (t) => {

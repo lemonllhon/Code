@@ -11,6 +11,17 @@ type ToolWindowEntry = { window: BrowserWindow; closing: boolean };
 const owners = new Map<number, Map<string, ToolWindowEntry>>();
 let registered = false;
 
+/** 只有从该主窗口创建且仍在使用中的工具窗口可承载其浏览器截图。 */
+export function resolveDesktopToolWindow(ownerWebContentsId: number, hostWebContentsId: number) {
+  const children = owners.get(ownerWebContentsId);
+  if (!children) return null;
+  for (const { window, closing } of children.values()) {
+    if (!closing && !window.isDestroyed() && window.webContents.id === hostWebContentsId)
+      return window;
+  }
+  return null;
+}
+
 export function configureDesktopToolWindows(
   win: BrowserWindow,
   configureChild: (child: BrowserWindow) => void,

@@ -1,10 +1,10 @@
 /* oxlint-disable max-lines -- UnifiedBrowserView 集中维护稳定 webview 的导航、事件和 guest 生命周期；横向滚动链已下沉独立 hook。 */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import type {
   BrowserViewScreenshotSurfacePreparePayload,
   EmbeddedBrowserViewportPreference,
 } from "@lcode/shared";
-import { BROWSER_VIEW_RESTORE_BOOTSTRAP_URL } from "@lcode/shared";
 import { cn } from "@/shared/lib/utils.js";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
 import { useBeforeToolWindowMove } from "@/features/app-shell/hooks/useToolWindowMove.js";
@@ -137,6 +137,7 @@ export function UnifiedBrowserView({
   const [webview, setWebview] = useState<ElectronWebviewTag | null>(null);
   const [guestAttachRetryNonce, setGuestAttachRetryNonce] = useState(0);
   const toolWindowRestorePendingRef = useRef<number | null>(null);
+  const [toolWindowRestore, setToolWindowRestore] = useState<"moving" | number | null>(null);
   const ownerDocument = useOwnerDocument();
   const detachedScreenshotRequest = useDetachedBrowserScreenshotRequest({
     enabled: Boolean(
@@ -420,8 +421,10 @@ export function UnifiedBrowserView({
   }, [browserKey, platform]);
 
   const prepareToolWindowMove = useCallback(async () => {
+    if (toolWindowRestorePendingRef.current !== null) return false;
     const guest = lastReportedGuestRef.current;
-    if (!guest) return true;
+    if (!guest) return !webview;
+    if (!webview?.isConnected) return false;
     // Electron 跨 document 会销毁 guest；先保存历史并确认 CDP 断开，再允许移动 DOM。
     const ready =
       (await platform.browserViewDetachGuest?.({
@@ -429,18 +432,20 @@ export function UnifiedBrowserView({
         webContentsId: guest.webContentsId,
         preservePageState: true,
       })) === true;
-    if (ready && webview) {
+    if (ready) {
       // about:blank 一旦提交就无法恢复 Chromium 历史；复用预算恢复的 bootstrap，先 attach 再恢复。
       toolWindowRestorePendingRef.current = guest.webContentsId;
     }
     return ready;
   }, [browserKey, platform, webview]);
-  const prepareToolWindowReconnect = useCallback(() => {
-    // 已脱离旧 document 后才改 src，避免向旧 guest 发起无意义的 bootstrap 导航。
-    if (webview && toolWindowRestorePendingRef.current !== null)
-      webview.setAttribute("src", BROWSER_VIEW_RESTORE_BOOTSTRAP_URL);
-  }, [webview]);
-  useBeforeToolWindowMove(prepareToolWindowMove, prepareToolWindowReconnect);
+  const suspendToolWindowWebview = useCallback(() => {
+    if (toolWindowRestorePendingRef.current === null) return undefined;
+    // 跨文档复用 webview 会让 Electron 继续以原窗口作为宿主，焦点换算可能触发
+    // Chromium 原生检查失败。先同步卸载，仅在容器进入目标文档后创建新节点。
+    flushSync(() => setToolWindowRestore("moving"));
+    return () => setToolWindowRestore(webviewGeneration);
+  }, [webviewGeneration]);
+  useBeforeToolWindowMove(prepareToolWindowMove, suspendToolWindowWebview);
 
   const {
     cancelPicking: cancelWebElementPicking,
@@ -1100,7 +1105,7 @@ export function UnifiedBrowserView({
         browserRegionRef={browserRegionRef}
         browserState={browserState}
         desktopZoomFactor={desktopZoomFactor}
-        isResidencyRestore={isResidencyRestore}
+        isResidencyRestore={isResidencyRestore || toolWindowRestore === webviewGeneration}
         formatMessage={intl.formatMessage}
         isEmptyBrowserState={isEmptyBrowserState}
         isComposed={isVisible || shouldComposeSurface}
@@ -1113,7 +1118,7 @@ export function UnifiedBrowserView({
         onViewportResize={notifyBrowserViewportResize}
         onViewportSizeChange={handleResponsiveViewportSizeChange}
         onWebviewRef={handleWebviewRef}
-        shouldMountWebview={shouldMountWebview}
+        shouldMountWebview={shouldMountWebview && toolWindowRestore !== "moving"}
         showResizeWarning={showResizeWarning}
         webviewGeneration={webviewGeneration}
         viewportSize={effectiveViewportSize}

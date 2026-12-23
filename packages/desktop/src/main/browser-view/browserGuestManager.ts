@@ -87,6 +87,8 @@ interface ManagedTab {
   guestGeneration: number;
   /** 曾经成功绑定过 guest；用于区分新建 tab 的首次等待与已有 tab 的自愈。 */
   hasAttachedGuest: boolean;
+  /** 未注入持久化存储时，仅在跨窗口接管期间持有一次导航历史。 */
+  movePageState?: BrowserTabPageStateRecord;
   attachFailure?: GuestRecoveryReason;
   rebindRequested: boolean;
   cdpAttached: boolean;
@@ -376,6 +378,8 @@ function safeNumber(read: () => number | undefined): number | undefined {
 
 export class BrowserGuestManager {
   private readonly tabs = new Map<string, ManagedTab>();
+  // 迁移确认到旧 DOM 真正销毁之间，迟到的挂接回执不能重新连接旧窗口的调试器。
+  private readonly retiredGuests = new WeakSet<GuestWebContents>();
 
   /** 资源管理器：当前仍活着的浏览器 guest webContents id，用于把其 renderer 归到内置插件 browser-use */
   listGuestWebContentsIds(): number[] {
@@ -451,10 +455,10 @@ export class BrowserGuestManager {
     private readonly resizeScreenshotToCssPixels?: ControlledView["resizeScreenshotToCssPixels"],
     private readonly screenshotSurfaceCoordinator?: BrowserScreenshotSurfaceCoordinator,
     private readonly residencyOptions: BrowserGuestManagerResidencyOptions = {},
-    // 隐藏窗口截图的透明 presentation 依赖 owner BrowserWindow；测试注入替身，生产由
-    // index.ts 接 BrowserWindow.fromId。不注入时该能力整体禁用，行为与旧版一致。
-    private readonly resolveOwnerWindow?: (
+    // 透明呈现必须跟随网页实际宿主，避免拆窗后把原工作区唤醒。
+    private readonly resolveCaptureWindow?: (
       windowId: number,
+      guestId: number,
     ) => BrowserWindowForTransparentBootstrap | null,
     // CDP 命令流空闲多久后主动释放（detach）。guest renderer 被
     // Chromium 杀且 render-process-gone 未送达 main 时，destroyed 直达 + CDP attached 即
@@ -482,6 +486,8 @@ export class BrowserGuestManager {
   ): BrowserGuestAttachResult {
     let tab = this.tabs.get(tabId);
     const guest = webContents.fromId(webContentsId) as GuestWebContents | undefined;
+    if (guest && this.retiredGuests.has(guest))
+      return { ok: false, reason: "destroyed", recoveryRequested: false };
     if (!guest || guest.isDestroyed()) {
       const recoveryRequested =
         tab && tab.lifecycle !== "closed"
@@ -582,10 +588,7 @@ export class BrowserGuestManager {
 
     const isSameGuest = tab.guest === guest;
     // 迟到的 dom-ready 不能把正在解绑的页面重新标成可收命令。
-    if (
-      (isSameGuest && tab.guestLifecycle === "detaching") ||
-      safeBool(() => Boolean(guest.isCrashed?.()), true)
-    ) {
+    if (tab.guestLifecycle === "detaching" || safeBool(() => Boolean(guest.isCrashed?.()), true)) {
       return { ok: false, reason: "destroyed", recoveryRequested: false };
     }
     const residency = this.residencyCoordinator.get(tabId);
@@ -747,7 +750,12 @@ export class BrowserGuestManager {
     desktopZoomFactor = 1,
   ): Promise<void> {
     const tab = this.tabs.get(tabId);
-    if (!tab || tab.lifecycle === "closed" || tab.owner.windowId !== windowId) {
+    if (
+      !tab ||
+      tab.lifecycle === "closed" ||
+      tab.guestLifecycle === "detaching" ||
+      tab.owner.windowId !== windowId
+    ) {
       throw new Error(`browser tab '${tabId}' is unavailable for viewport update`);
     }
     if (viewport) {
@@ -1789,8 +1797,8 @@ export class BrowserGuestManager {
     context: InternalExecutionContext,
     guest: GuestWebContents,
   ): TransparentWindowBootstrap | undefined {
-    if (!this.resolveOwnerWindow) return undefined;
-    const win = this.resolveOwnerWindow(context.windowId);
+    if (!this.resolveCaptureWindow) return undefined;
+    const win = this.resolveCaptureWindow(context.windowId, guest.id);
     if (!win) return undefined;
     return (
       startBrowserScreenshotTransparentWindowBootstrap({
@@ -2933,35 +2941,20 @@ export class BrowserGuestManager {
 
   private releaseGuestCdpAfterIdle(tab: ManagedTab, reason: string): void {
     const guest = tab.guest;
-    if (!guest || tab.guestLifecycle !== "attached") return;
-    const generation = tab.guestGeneration;
-    void (async () => {
-      // 在途 CDP 命令（playwright cdp.send / viewport override / dialog 处理）结束后再断开，
-      // 避免中途拆掉正在使用的管线；超时兜底与 runGuestTeardown 共用同一预算。
-      const settled = await this.waitForGuestCdpIdle(tab, DEFAULT_GUEST_CDP_TEARDOWN_TIMEOUT_MS);
-      if (!settled) {
-        this.warn(
-          `browser guest cdp release pending timeout tabId=${tab.tabId} ` +
-            `pending=${tab.pendingCdpCommands} reason=${reason}`,
-        );
-      }
-      // 等待期间 tab 可能已换代/关闭/再次进入命令期，此时放弃本轮释放。
-      if (this.tabs.get(tab.tabId) !== tab || tab.guest !== guest) return;
-      if (tab.guestLifecycle !== "attached" || tab.guestGeneration !== generation) return;
-      if (tab.pendingCdpCommands > 0 || tab.guestCdpRestoreFlight) return;
-      if (safeBool(() => guest.isDestroyed(), true)) return;
-      try {
-        if (!guest.debugger.isAttached()) {
-          tab.cdpAttached = false;
-          return;
-        }
+    // 等待旧命令再释放会越过下一次命令的空闲期。由最后一条原生命令的 finally 重新计时。
+    if (!guest || tab.guestLifecycle !== "attached" || this.tabs.get(tab.tabId) !== tab) return;
+    if (tab.pendingCdpCommands > 0 || tab.guestCdpRestoreFlight) return;
+    if (safeBool(() => guest.isDestroyed(), true)) return;
+    this.clearGuestCdpIdleRelease(tab);
+    try {
+      if (guest.debugger.isAttached()) {
         guest.debugger.detach();
-        tab.cdpAttached = false;
         this.log?.(`[browser-use] cdp released after ${reason} tabId=${tab.tabId}`);
-      } catch (error) {
-        this.warn(`browser guest cdp release failed tabId=${tab.tabId} reason=${reason}`, error);
       }
-    })();
+      tab.cdpAttached = false;
+    } catch (error) {
+      this.warn(`browser guest cdp release failed tabId=${tab.tabId} reason=${reason}`, error);
+    }
   }
 
   /**
@@ -3518,6 +3511,7 @@ export class BrowserGuestManager {
     const generation = tab.guestGeneration;
     const assertCurrentGuest = this.guestDispatchGuard(tab, guest);
     assertCurrentGuest();
+    this.clearGuestCdpIdleRelease(tab);
     tab.pendingCdpCommands += 1;
     try {
       const result = await guest.debugger.sendCommand(method, params, sessionId);
@@ -3538,7 +3532,8 @@ export class BrowserGuestManager {
     } finally {
       if (tab.guest === guest && tab.guestGeneration === generation) {
         tab.pendingCdpCommands -= 1;
-        if (tab.guestLifecycle === "attached") this.scheduleGuestCdpIdleRelease(tab);
+        if (tab.guestLifecycle === "attached" && tab.pendingCdpCommands === 0)
+          this.scheduleGuestCdpIdleRelease(tab);
       }
     }
   }
@@ -3735,7 +3730,9 @@ export class BrowserGuestManager {
   }
 
   private async restoreGuestState(tab: ManagedTab, guest: GuestWebContents): Promise<boolean> {
-    const pageState = await this.residencyOptions.recoveryStore?.getPageState(tab.tabId);
+    const moved = tab.movePageState;
+    tab.movePageState = undefined;
+    const pageState = moved ?? (await this.residencyOptions.recoveryStore?.getPageState(tab.tabId));
     if (pageState && pageState.entries.length > 0) {
       const activePageState = pageState.entries[pageState.activeIndex];
       if (tab.cachedUrl && activePageState?.url !== tab.cachedUrl) {
@@ -3816,7 +3813,10 @@ export class BrowserGuestManager {
     return isCurrentGuest() ? guest : null;
   }
 
-  private async persistRecoverySnapshot(tab: ManagedTab, guest: GuestWebContents): Promise<void> {
+  private async persistRecoverySnapshot(
+    tab: ManagedTab,
+    guest: GuestWebContents,
+  ): Promise<BrowserTabPageStateRecord | undefined> {
     tab.cachedUrl = safeStr(() => guest.getURL(), tab.cachedUrl);
     tab.cachedTitle = safeStr(() => guest.getTitle(), tab.cachedTitle);
     await this.persistShell(tab);
@@ -3830,7 +3830,8 @@ export class BrowserGuestManager {
         activeIndex: guest.navigationHistory.getActiveIndex(),
         updatedAt: this.now(),
       };
-      await this.residencyOptions.recoveryStore?.upsertPageState(pageState);
+      if (!this.residencyOptions.recoveryStore) return pageState;
+      await this.residencyOptions.recoveryStore.upsertPageState(pageState);
     } catch (error) {
       // 快照失败不能让资源预算永久突破；shell 的 restoreUrl 已先保存。
       this.warn(`browser tab page-state snapshot failed tabId=${tab.tabId}`, error);
@@ -4075,14 +4076,23 @@ export class BrowserGuestManager {
       return true;
     }
 
-    // 移动工具窗口不是关闭浏览器，不能中止已经接受的操作、录制或下载。
+    // 外层操作取消后，原生截图、视口更新或 CDP 命令可能尚未结算。
+    // 在进入不可逆的 teardown 前拒绝迁移，保留原窗口的网页和进行中的任务。
     if (
       preservePageState &&
-      (this.hasRunningRequestForTab(tabId) ||
+      (tab.guestLifecycle !== "attached" ||
+        tab.pendingCdpCommands > 0 ||
+        tab.guestCdpRestoreFlight ||
+        tab.viewportMutation ||
+        this.guestRecoveryFlights.has(tabId) ||
+        this.hasRunningRequestForTab(tabId) ||
+        // 即使是空闲的内嵌网页，Electron 也可能报告 isBeingCaptured()。
+        // 此处只按实际登记的截图、录制和未结算的采集判断。
         this.inFlightScreenshots.has(tabId) ||
         [...this.recordings.values()].some(
-          (recording) => recording.tabId === tabId && recording.status === "running",
+          (entry) => entry.tabId === tabId && entry.status === "running",
         ) ||
+        this.abandonedScreenshotCaptures.has(tabId) ||
         this.hasPendingDownloadForTab(tabId))
     )
       return false;
@@ -4154,15 +4164,17 @@ export class BrowserGuestManager {
       return true;
     }
 
+    let movePageState: BrowserTabPageStateRecord | undefined;
     if (preservePageState) {
       // 拖出/放回会重建 webview，安全断开之前保存现有历史，避免放回后只剩初始 URL。
-      await this.persistRecoverySnapshot(tab, guest);
+      movePageState = await this.persistRecoverySnapshot(tab, guest);
       if (tab.guest !== guest || tab.guestGeneration !== generation || tab.lifecycle === "closed")
         return false;
     }
     try {
       if (guest.debugger.isAttached()) guest.debugger.detach();
       if (guest.debugger.isAttached()) {
+        tab.guestLifecycle = "attached";
         this.warn(
           `browser guest replacement cdp detach not confirmed tabId=${tab.tabId} ` +
             `guestId=${safeStr(() => String(guest.id), "?")}`,
@@ -4188,8 +4200,12 @@ export class BrowserGuestManager {
     );
     tab.cdpAttached = false;
     tab.guestLifecycle = "detached";
+    this.retiredGuests.add(guest);
     this.detachGuest(tab);
-    if (preservePageState) tab.attachFailure = "guest-destroyed";
+    if (preservePageState) {
+      tab.movePageState = movePageState;
+      tab.attachFailure = "guest-destroyed";
+    }
     return true;
   }
 

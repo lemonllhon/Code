@@ -27,6 +27,22 @@ export type ToolWindowSurface = {
 type WindowEntry = { handle: NativeToolWindow; dispose: () => void; token: string };
 const MIME = "application/x-lcode-tool-window";
 
+function moveToolWindowHost(surface: ToolWindowSurface, target: HTMLElement) {
+  // 原生网页必须留在创建它的文档内销毁。摘下网页时 React 会重新登记守卫，
+  // 所以先固定本轮参与者，容器挂到目标文档之后才允许创建新网页。
+  const participants = [...surface.guards];
+  const resume: Array<() => void> = [];
+  try {
+    for (const guard of participants) {
+      const reconnect = guard.suspend?.();
+      if (reconnect) resume.push(reconnect);
+    }
+    target.append(surface.host);
+  } finally {
+    for (const reconnect of resume) reconnect();
+  }
+}
+
 /** 唯一持有 native handle 的呈现控制器。标签事实和资源关闭始终交给 useAppPanels。 */
 export function useSidePaneToolWindows({
   enabled,
@@ -180,9 +196,7 @@ export function useSidePaneToolWindows({
           ? retainTaskSidePaneMemory(toolWindowWorkspaceKey(surface.owner))
           : () => {};
         cleanup.push(releaseMemory);
-        surface.host.remove();
-        for (const guard of surface.guards) guard.reconnect?.();
-        target.body.append(surface.host);
+        moveToolWindowHost(surface, target.body);
         const disposers = cleanup;
         windows.current.set(id, {
           handle,
@@ -223,9 +237,7 @@ export function useSidePaneToolWindows({
           return;
         }
         // 先把仍挂载的 DOM 移回 opener，再销毁 native window，避免组件被随窗口释放。
-        surface.host.remove();
-        for (const guard of surface.guards) guard.reconnect?.();
-        surface.anchor.append(surface.host);
+        moveToolWindowHost(surface, surface.anchor);
         release(id);
         if (activate) callbacks.current.onActivateTab(surface.tabId ?? id);
       } catch (error) {

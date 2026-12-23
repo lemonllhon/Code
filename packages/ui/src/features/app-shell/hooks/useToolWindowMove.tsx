@@ -1,6 +1,9 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, type ReactNode } from "react";
 
-export type ToolWindowMoveGuard = { prepare: () => Promise<boolean>; reconnect?: () => void };
+export type ToolWindowMoveGuard = {
+  prepare: () => Promise<boolean>;
+  suspend?: () => (() => void) | undefined;
+};
 const Context = createContext<Set<ToolWindowMoveGuard> | null>(null);
 
 export function ToolWindowMoveProvider({
@@ -14,13 +17,16 @@ export function ToolWindowMoveProvider({
 }
 
 /** webview 跨 document 前先获得 Main 的 teardown ACK，禁止绕过 guest 生命周期。 */
-export function useBeforeToolWindowMove(prepare: () => Promise<boolean>, reconnect?: () => void) {
+export function useBeforeToolWindowMove(
+  prepare: () => Promise<boolean>,
+  suspend?: ToolWindowMoveGuard["suspend"],
+) {
   const guards = useContext(Context);
-  useEffect(() => {
-    const guard = { prepare, reconnect };
+  useLayoutEffect(() => {
+    const guard = { prepare, suspend };
     guards?.add(guard);
     return () => {
       guards?.delete(guard);
     };
-  }, [prepare, reconnect, guards]);
+  }, [prepare, suspend, guards]);
 }

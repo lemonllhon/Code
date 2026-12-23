@@ -6,24 +6,14 @@ import {
 import {
   startBrowserScreenshotTransparentWindowBootstrap,
   TRANSPARENT_WINDOW_PRESENTATION_GRACE_MS,
-  type BrowserWindowForTransparentBootstrap,
   type TransparentWindowBootstrap,
 } from "./browserTransparentWindowBootstrap.js";
 
-interface BrowserWindowForActivity extends BrowserWindowForTransparentBootstrap {
-  webContents: {
-    id: number;
-    isDestroyed(): boolean;
-    capturePage(rect: { x: number; y: number; width: number; height: number }): Promise<unknown>;
-  };
-}
-
-interface GuestWebContentsForActivity {
-  id: number;
-  isDestroyed(): boolean;
-  readonly hostWebContents: { id: number } | null;
-  capturePage(rect: { x: number; y: number; width: number; height: number }): Promise<unknown>;
-}
+import {
+  resolveScreenshotHostWindow,
+  type BrowserWindowForActivity,
+  type GuestWebContentsForActivity,
+} from "./browserScreenshotHostWindow.js";
 
 interface ScreenshotActivityState {
   key: string;
@@ -70,6 +60,10 @@ export class DesktopBrowserScreenshotActivityController {
   constructor(
     private readonly options: {
       fromId(windowId: number): BrowserWindowForActivity | null;
+      resolveToolWindow?(
+        ownerWebContentsId: number,
+        hostWebContentsId: number,
+      ): BrowserWindowForActivity | null;
       fromWebContentsId(webContentsId: number): GuestWebContentsForActivity | null;
       allowTransparentWindowBootstrap?: boolean;
       hideTaskbarDuringTransparentWindowBootstrap?: boolean;
@@ -422,17 +416,14 @@ export class DesktopBrowserScreenshotActivityController {
         guest: GuestWebContentsForActivity;
       }
     | undefined {
-    const win = this.options.fromId(windowId);
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return undefined;
     const guest = this.options.fromWebContentsId(webContentsId);
-    if (
-      !guest ||
-      guest.isDestroyed() ||
-      guest.id !== webContentsId ||
-      guest.hostWebContents?.id !== win.webContents.id
-    ) {
-      return undefined;
-    }
+    if (!guest || guest.isDestroyed() || guest.id !== webContentsId) return undefined;
+    const win = resolveScreenshotHostWindow(
+      this.options.fromId(windowId),
+      guest.hostWebContents?.id,
+      this.options.resolveToolWindow,
+    );
+    if (!win) return undefined;
     return { window: win, owner: win.webContents, guest };
   }
 

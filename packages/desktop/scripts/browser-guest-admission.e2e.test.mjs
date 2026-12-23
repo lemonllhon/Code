@@ -6,12 +6,13 @@ import { createRequire } from "node:module";
 import { _electron } from "playwright-core";
 import { startWorkflowProgressBrowser } from "../../web/test/workflow-execution-progress-browser.mjs";
 import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
+import { checkBusyMove, checkWindowRoundTrip } from "./browser-guest-window-cases.mjs";
 
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
 
 test(
-  "worktree Agent newTab mounts and attaches through the real side pane",
+  "worktree Agent newTab preserves the page across busy moves, window changes and redocking",
   { timeout: 120_000 },
   async (t) => {
     const { port } = await startWorkflowProgressBrowser(t);
@@ -24,6 +25,7 @@ test(
         await electron
           .evaluate(({ BrowserWindow }) => {
             globalThis.manager?.disposeAll();
+            globalThis.screenshots?.coordinator.dispose();
             for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.destroy();
           })
           .catch(() => {});
@@ -36,6 +38,16 @@ test(
       `
     const {contextBridge,ipcRenderer}=require('electron');
     const api={browserViewAttachGuest:p=>ipcRenderer.invoke('fixture:attach',p),browserViewDetachGuest:p=>ipcRenderer.invoke('fixture:detach',p),browserViewCloseTab:p=>ipcRenderer.invoke('fixture:close',p)};
+    api.closeToolWindow=id=>ipcRenderer.send('lcode:close-tool-window',id);
+    for (const phase of ['Prepare','Release']) {
+      const channel='lcode:browser-view-screenshot-surface-'+phase.toLowerCase();
+      api['onBrowserViewScreenshotSurface'+phase]=callback=>{
+        const handler=(_,payload)=>callback(payload);
+        ipcRenderer.on(channel,handler);
+        return ()=>ipcRenderer.removeListener(channel,handler);
+      };
+    }
+    api.browserViewScreenshotSurfaceReady=p=>ipcRenderer.send('lcode:browser-view-screenshot-surface-ready',p);
     for(const name of ['Ready','Operation','Visibility','CloseTab','ViewportChanged','GuestAttached','Suspend','Restore'])api['onBrowserView'+name]=callback=>{const handler=(_,p)=>callback(p);ipcRenderer.on(name,handler);return()=>ipcRenderer.removeListener(name,handler)};
     for(const name of ['ReportResidency','SuspendReady','EnsureResident','UpdateViewport'])api['browserView'+name]=async()=>{};
     contextBridge.exposeInMainWorld('lcode',api);
@@ -51,18 +63,37 @@ test(
       stdin: {
         resolveDir: desktopRoot,
         contents: `
-        import {app,BrowserWindow,ipcMain} from 'electron';
+        import {app,BrowserWindow,ipcMain,session,webContents,nativeImage} from 'electron';
         import {BrowserGuestManager} from ${source};
+        import {createDesktopBrowserScreenshots} from './src/main/browser-view/browserScreenshotSurfaceCoordinatorWiring.ts';
+        import {installBrowserRestoreBootstrapProtocol} from './src/main/browser-view/browserRestoreBootstrapProtocol.ts';
+        import {EMBEDDED_BROWSER_PARTITION} from './src/main/browser-view/browserPartition.ts';
+        import * as tools from './src/main/windows/desktopToolWindows.ts';
         import {resolveBrowserOwnerWorkspaceKey} from ${JSON.stringify(resolve(desktopRoot, "src/main/browser-view/browserWorkspaceScope.ts").replaceAll("\\", "/"))};
         import {createBrowserControlMainBridge} from ${JSON.stringify(resolve(desktopRoot, "src/host/workspace-runtime/browserControlMainBridge.ts").replaceAll("\\", "/"))};
         import {createProtocolBrowserControlBroker} from ${JSON.stringify(resolve(desktopRoot, "../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/browser-control-broker.ts").replaceAll("\\", "/"))};
-        import {lcodeBrowserExecuteParamsSchema,hostBrowserExecuteRequestResponseSchema} from '@lcode/shared';
+        import {lcodeBrowserExecuteParamsSchema,hostBrowserExecuteRequestResponseSchema,PlatformChannels} from '@lcode/shared';
         process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
         process.on('unhandledRejection',error=>{console.error(error);app.exit(1)});
         app.setPath('userData',${JSON.stringify(join(directory, "profile"))});app.disableHardwareAcceleration();
         globalThis.events=[];
         const send=(name,tabId,owner)=>{globalThis.events.push({name,tabId,owner});globalThis.owner.webContents.send(name,{...owner,tabId})};
-        globalThis.manager=new BrowserGuestManager(m=>globalThis.events.push(m),10000,(id,o)=>send('CloseTab',id,o),(id,o)=>send('Ready',id,o),undefined,(viewport,owner,tabId)=>globalThis.owner.webContents.send('ViewportChanged',{...owner,tabId,viewport}));
+        const screenshots=globalThis.screenshots=createDesktopBrowserScreenshots({
+          fromId:id=>BrowserWindow.fromId(id),
+          fromWebContentsId:id=>webContents.fromId(id),
+          resolveToolWindow:tools.resolveDesktopToolWindow,
+        });
+        ipcMain.on(PlatformChannels.BrowserViewScreenshotSurfaceReady,({sender},payload)=>{
+          screenshots.coordinator.handleReady({windowId:BrowserWindow.fromWebContents(sender).id,senderWebContentsId:sender.id,payload});
+        });
+        globalThis.manager=new BrowserGuestManager(
+          m=>globalThis.events.push(m),10000,(id,o)=>send('CloseTab',id,o),(id,o)=>send('Ready',id,o),undefined,
+          (viewport,owner,tabId)=>globalThis.owner.webContents.send('ViewportChanged',{...owner,tabId,viewport}),
+          (png,target)=>nativeImage.createFromBuffer(Buffer.from(png,'base64')).resize(target).toPNG().toString('base64'),
+          screenshots.coordinator,
+          {},
+          screenshots.resolveCaptureWindow,
+        );
         const bridge=createBrowserControlMainBridge({postToMain:message=>{
           const params=hostBrowserExecuteRequestResponseSchema.parse(message);
           globalThis.manager.execute({...params,windowId:globalThis.owner.id,workspaceKey:resolveBrowserOwnerWorkspaceKey(params)},params.command).then(result=>bridge.handleResult({requestId:params.requestId,result}));
@@ -71,20 +102,33 @@ test(
         const broker=createProtocolBrowserControlBroker({sessions,requestClient:async(_method,params,schema)=>schema.parse(await bridge.execute(lcodeBrowserExecuteParamsSchema.parse(params)))});
         globalThis.browserCommand=async(sessionId,command)=>{const [backend]=await bridge.list();return broker.execute({sessionId,browserId:backend.id,browserGeneration:backend.generation,command})};
         ipcMain.handle('fixture:attach',(_e,p)=>globalThis.manager.attachGuest(p.key,p.webContentsId,{...p,windowId:globalThis.owner.id}));
-        ipcMain.handle('fixture:detach',(_e,p)=>globalThis.manager.detachGuestBeforeReplacement(p.key,p.webContentsId,globalThis.owner.id));
+        ipcMain.handle('fixture:detach',async (_e,p)=>{
+          const allowed=await globalThis.manager.detachGuestBeforeReplacement(p.key,p.webContentsId,globalThis.owner.id,p.preservePageState);
+          globalThis.moveDecision?.resolve(allowed);
+          return allowed;
+        });
         ipcMain.handle('fixture:close',(_e,p)=>globalThis.manager.closeTabFromRenderer({...p,windowId:globalThis.owner.id}));
         app.whenReady().then(async () => {
+          installBrowserRestoreBootstrapProtocol(session.fromPartition(EMBEDDED_BROWSER_PARTITION).protocol);
+          app.on('browser-window-created',(_,child)=>{
+            child.setIgnoreMouseEvents(true);
+            child.setOpacity(0);
+            child.setSkipTaskbar(true);
+            child.setFocusable(false);
+          });
           const win = new BrowserWindow({
             show: false, width: 1280, height: 820,
             webPreferences: { preload: ${JSON.stringify(join(directory, "preload.cjs"))}, webviewTag: true, contextIsolation: true, nodeIntegration: false },
           });
           globalThis.owner = win;
-          win.webContents.on('did-attach-webview', (_, guest) => {
+          const watchGuest=host=>host.webContents.on('did-attach-webview', (_, guest) => {
             const id = guest.id;
             globalThis.events.push({ name: 'native-attached', id });
             guest.once('destroyed', () => globalThis.events.push({ name: 'native-destroyed', id }));
             win.webContents.send('GuestAttached', { webContentsId: id });
           });
+          watchGuest(win);
+          tools.configureDesktopToolWindows(win,watchGuest);
           await win.loadURL('http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html?browser-guest&worktree');
         });
         app.on('before-quit',()=>globalThis.manager.disposeAll());app.on('window-all-closed',()=>app.quit());
@@ -199,6 +243,7 @@ test(
         ?.value.includes("#guest-admission"),
     );
     const committedAddress = await address.inputValue();
+    await checkBusyMove(electron, page, tabId, firstGuest);
     // 模拟同步读取到一半时旧 guest 已被销毁，不能用半份快照覆盖地址栏。
     await page.locator("webview").evaluate((view) => {
       const originalURL = view.getURL;
@@ -256,6 +301,7 @@ test(
       { name: "native-attached", id: firstGuest },
       { name: "native-attached", id: guestIds.find((id) => id !== firstGuest) },
     ]);
+    await checkWindowRoundTrip(electron, page, tabId, firstGuest, errors);
     assert.deepEqual(errors, []);
   },
 );

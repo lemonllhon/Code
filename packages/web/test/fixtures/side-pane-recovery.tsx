@@ -18,6 +18,7 @@ import { useAppPanels } from "@/features/app-shell/hooks/useAppPanels.js";
 import { useNarrowWebLayout } from "@/shared/hooks/useNarrowWebLayout.js";
 import { WorkspaceHeaderActionSection } from "@/features/app-shell/header/WorkspaceHeaderActionSection.js";
 import { AnimatedSidePanePanel } from "@/features/app-shell/side-pane/AnimatedSidePanePanel.js";
+import { useTaskSidePaneMemoryBridge } from "@/features/app-shell/side-pane/useTaskSidePaneMemoryBridge.js";
 import {
   WorkspaceBodyPanelGroup,
   WorkspaceShellSurface,
@@ -52,6 +53,12 @@ const platform = browserGuestFixture
       ...(
         await import("../../../desktop/src/renderer/src/platform/desktopBrowserPlatformBridge.js")
       ).desktopBrowserPlatformBridge,
+      openToolWindow: (
+        await import("../../../desktop/src/renderer/src/platform/desktopToolWindow.js")
+      ).openDesktopToolWindow,
+      onBrowserViewScreenshotSurfacePrepare: window.lcode.onBrowserViewScreenshotSurfacePrepare,
+      onBrowserViewScreenshotSurfaceRelease: window.lcode.onBrowserViewScreenshotSurfaceRelease,
+      browserViewScreenshotSurfaceReady: window.lcode.browserViewScreenshotSurfaceReady,
     }
   : basePlatform;
 const { readSession, reads, services: worksetServices } = worksetPreviewFixture(origin, base);
@@ -113,6 +120,13 @@ const broadcast = { send: async () => {}, onMessage: () => noop } as IBroadcastS
 function Fixture() {
   const [task, setTask] = useState("parent");
   const [refresh, setRefresh] = useState(0);
+  // Agent 导航后需要同步已提交地址，才能和正式工作区一样显示实际网页并接收焦点。
+  const { browserRestoreUrls, handleBrowserUrlChange } = useTaskSidePaneMemoryBridge({
+    activeTaskId: task,
+    gitSelectedSourceId: "unstaged",
+    setGitSelectedSourceId: noop,
+    workspaceAbsPath: origin,
+  });
   const narrow = useNarrowWebLayout(false);
   const panels = useAppPanels({
     workspaceAbsPath: origin,
@@ -354,7 +368,7 @@ function Fixture() {
           panelElementRef={side.panelElementRef}
           onPanelResize={side.onPanelResize}
           browserNavigationRequest={null}
-          browserRestoreUrls={{}}
+          browserRestoreUrls={browserRestoreUrls}
           fileChangeFindActiveIndex={0}
           fileChangeFindNavigationRequestId={0}
           fileChangeFindQuery=""
@@ -378,7 +392,7 @@ function Fixture() {
           onOpenSubagentSession={noop}
           onRefreshGit={noop}
           onBrowserNavigationRequestHandled={noop}
-          onBrowserUrlChange={noop}
+          onBrowserUrlChange={handleBrowserUrlChange}
           onBrowserPageMetadataChange={noop}
           onSelectGitSource={noop}
           onCloseSidePane={panels.handleCloseSidePane}

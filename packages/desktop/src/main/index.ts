@@ -92,7 +92,8 @@ import {
 } from "./browser-view/browserOperationIndicator.js";
 import { installBrowserRestoreBootstrapProtocol } from "./browser-view/browserRestoreBootstrapProtocol.js";
 import { resolveBrowserOwnerWorkspaceKey } from "./browser-view/browserWorkspaceScope.js";
-import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browser-view/browserScreenshotSurfaceCoordinatorWiring.js";
+import { createDesktopBrowserScreenshots } from "./browser-view/browserScreenshotSurfaceCoordinatorWiring.js";
+import { resolveDesktopToolWindow } from "./windows/desktopToolWindows.js";
 import { createElectronBrowserWebmRecorder } from "./browser-view/electronBrowserWebmRecorder.js";
 import { logWindowsBundledRuntimeIntegrityDiagnostic } from "./lifecycle/bundledRuntimeDiagnostic.js";
 import { createCuaPipFocusRouter, resolveCuaPipWindowKey } from "./windows/cuaPipFocusRouter.js";
@@ -341,12 +342,10 @@ ipcMain.on(PlatformChannels.EmbeddedBrowserJavaScriptDialog, (event, payload: un
     payload,
   );
 });
-// browser-use CDP-on-guest pivot：main 进程按 key 管理 `<webview>` guest 的
-// webContents + CDP，为 executor 提供 ControlledView。所有 execute/attach 出口都走这里。
-// BrowserGuestManager 虽是 main singleton，但 tab owner 带 window/workspace/session/generation；
-// create/close 只投递到 owner window，禁止旧的全窗口广播造成跨窗口 attach。
-const browserScreenshotSurfaceCoordinator = createDesktopBrowserScreenshotSurfaceCoordinator({
+// 拆窗只变更取帧位置。创建、关闭与截图握手仍按原标签的窗口和会话投递。
+const browserScreenshots = createDesktopBrowserScreenshots({
   fromId: (windowId) => BrowserWindow.fromId(windowId),
+  resolveToolWindow: resolveDesktopToolWindow,
   fromWebContentsId: (webContentsId) => webContents.fromId(webContentsId) ?? null,
   log: (message) => logger.debug(message),
   warn: (message) => logger.warn(message),
@@ -415,7 +414,7 @@ const browserGuestManager = new BrowserGuestManager(
     if (resized.isEmpty()) return undefined;
     return resized.toPNG().toString("base64");
   },
-  browserScreenshotSurfaceCoordinator,
+  browserScreenshots.coordinator,
   {
     // Browser shell/pageState 不跨进程恢复，以保持“完整退出即清空”的语义，
     // 并避免恢复的 shell 与新 webview 重复 attach。因此不注入 recoveryStore；
@@ -457,8 +456,7 @@ const browserGuestManager = new BrowserGuestManager(
         createElectronBrowserWebmRecorder(input, (message) => logger.debug(message)),
     },
   },
-  // 隐藏窗口截图的透明 presentation：capture 期间 showInactive + opacity 0 主动要帧。
-  (windowId) => BrowserWindow.fromId(windowId),
+  browserScreenshots.resolveCaptureWindow,
 );
 setBrowserUseGuestWebContentsIdsProvider(() => browserGuestManager.listGuestWebContentsIds());
 
@@ -1046,7 +1044,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
 
   markForceQuit(reason);
   windowsCuaOperationIndicator.dispose();
-  browserScreenshotSurfaceCoordinator.dispose();
+  browserScreenshots.coordinator.dispose();
   // Bug 根因：资源样本改为 5 分钟窗口后，退出仍直接 stop 会清空未满窗口的数据。
   // 退出时只排空已存在的角色 / Agent 内存窗口，不启动新采样、目录扫描或外部探针。
   stopDesktopResourceTelemetry({ flushPendingWindows: true });
@@ -2037,7 +2035,7 @@ app.whenReady().then(async () => {
         viewport: payload.viewport,
         surfaceScale: payload.surfaceScale,
       });
-      browserScreenshotSurfaceCoordinator.handleReady({
+      browserScreenshots.coordinator.handleReady({
         windowId,
         senderWebContentsId,
         payload,
@@ -2281,7 +2279,7 @@ app.whenReady().then(async () => {
 app.on("browser-window-created", (_, win) => {
   const windowWebContentsId = win.webContents.id;
   win.on("closed", () => {
-    browserScreenshotSurfaceCoordinator.handleWindowDestroyed(win.id);
+    browserScreenshots.coordinator.handleWindowDestroyed(win.id);
     browserGuestManager.closeWindow(win.id);
     windowWorkspaceMap.delete(win.id);
     windowTaskRealtimeHostIdMap.delete(win.id);
