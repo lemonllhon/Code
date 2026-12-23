@@ -4,6 +4,8 @@ import { createLemonSealedAuthDriver } from "./index.js";
 import { createSealedFixture, createTestContext } from "./lemon-seal.test.js";
 
 for (const [size, confirmed] of [
+  [1, true],
+  [3, true],
   [8, true],
   [6, false],
 ] as const) {
@@ -35,6 +37,20 @@ for (const [size, confirmed] of [
 
       // 最后一条写入到达后，已打开的原流才交付终稿。错误线程的完成帧不能解除保护。
       const frames = [
+        {
+          threadTokenUsageUpdated: {
+            params: { threadId, tokenUsage: { last: { inputTokens: 9 } } },
+          },
+        },
+        {
+          itemCompleted: {
+            params: {
+              threadId,
+              turnId,
+              item: { agentMessage: { id: "progress", phase: "commentary", text: "not-final" } },
+            },
+          },
+        },
         {
           itemCompleted: {
             params: {
@@ -96,7 +112,7 @@ for (const [size, confirmed] of [
       const sse = await result.text();
       assert.equal(sse.match(/"delta":"batch-done"/gu)?.length, 1);
       assert.match(sse, /"type":"response\.completed"/u);
-      assert.doesNotMatch(sse, /response\.failed|tool_ack_unconfirmed/u);
+      assert.doesNotMatch(sse, /response\.failed|tool_ack_unconfirmed|not-final/u);
     } else {
       for (const rejected of [result, await send(continuation)]) {
         assert.equal(rejected.status, 409);

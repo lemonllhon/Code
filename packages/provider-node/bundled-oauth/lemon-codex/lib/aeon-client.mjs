@@ -973,6 +973,54 @@ export async function* iterNdjsonEnvelopes(
   }
 }
 
+// Attach 会先回放线程用量和进度。它们不证明回执送达，也不能挡住后续终稿。
+// 只跳过已知的只读事件，避免把携带相同回合 ID 的新工具、混合事件或错误当成进度。
+function classifyToolObservation(env, threadId, turnId, hasAnswer) {
+  const result = env?.result;
+  const note = result?.notification;
+  if (env?.error || result?.error || result?.serverRequest || !note) return;
+  const events = Object.entries(note);
+  if (events.length !== 1) return;
+  const [kind, event] = events[0];
+  const p = event?.params;
+  if (!p || event.error || p.error || p.turn?.error) return;
+  if (p.turnId !== undefined && p.turnId !== turnId) return;
+  if (p.turn !== undefined && p.turn?.id !== turnId) return;
+  if (kind === "turnCompleted") {
+    if (hasAnswer && p.threadId === threadId && p.turn?.status === "TURN_STATUS_COMPLETED")
+      return "complete";
+    return;
+  }
+  if (p.turn?.status !== undefined && p.turn.status !== "TURN_STATUS_IN_PROGRESS") return;
+  // 旧版只带 turnId 的文字增量只能丢弃，绝不用于补全终稿的归属。
+  if (kind === "itemAgentMessageDelta" || kind === "itemReasoningSummaryTextDelta") {
+    if (p.threadId !== undefined && p.threadId !== threadId) return;
+    if (!hasAnswer && p.turnId === turnId && typeof p.delta === "string") return "skip";
+    return;
+  }
+  if (p.threadId !== threadId) return;
+  if (kind === "threadTokenUsageUpdated") {
+    // 用量快照允许省略 turnId，仅消耗本次读取预算，不进入计费或消息投影。
+    const usage = p.tokenUsage;
+    if (usage && typeof usage === "object" && !Array.isArray(usage) && !usage.error) return "skip";
+    return;
+  }
+  if (hasAnswer) return;
+  if (kind === "turnStarted" && p.turn?.id === turnId) return "skip";
+  if (p.turnId !== turnId) return;
+  if (kind === "itemReasoningSummaryPartAdded") return "skip";
+  if (kind !== "itemStarted" && kind !== "itemCompleted") return;
+  const item = p.item;
+  if (!item || Object.keys(item).length !== 1) return;
+  const message = item.agentMessage;
+  const content = message ?? item.reasoning;
+  if (!content || content.error || typeof content.id !== "string" || !content.id.trim()) return;
+  if (kind === "itemStarted" || item.reasoning) return "skip";
+  if (typeof message.text !== "string" || !message.text.trim()) return;
+  if (["commentary", "AGENT_MESSAGE_PHASE_COMMENTARY"].includes(message.phase)) return "skip";
+  if (["final_answer", "AGENT_MESSAGE_PHASE_FINAL_ANSWER"].includes(message.phase)) return "answer";
+}
+
 // 回执丢失时，原 Attach 可能已有完整的回合终稿。核实期间不发送 RPC、不向外输出增量，
 // 不把工具请求、历史回放或超时当作确认。只将可核实的两个事件交还给同一个事件处理器。
 async function observeCompletedToolTurn(body, ctl, pending, budgetMs) {
@@ -986,42 +1034,12 @@ async function observeCompletedToolTurn(body, ctl, pending, budgetMs) {
       signal: ctl.signal,
       maxBytes: 1024 * 1024,
     })) {
-      if (ctl.signal.aborted || ++count > 256 || env?.error || env?.result?.serverRequest) return;
-      const note = env?.result?.notification;
-      if (!note || note.error || !matchesObservedTurn(env.result, threadId, turnId)) return;
-      const item = note.itemCompleted?.params;
-      const message = item?.item?.agentMessage;
-      if (message) {
-        if (
-          answer ||
-          item.threadId !== threadId ||
-          item.turnId !== turnId ||
-          item.error ||
-          message.error ||
-          Object.keys(item.item).length !== 1 ||
-          typeof message.id !== "string" ||
-          !message.id.trim() ||
-          !["final_answer", "AGENT_MESSAGE_PHASE_FINAL_ANSWER"].includes(message.phase) ||
-          typeof message.text !== "string" ||
-          !message.text.trim()
-        )
-          return;
-        answer = env;
-      }
-      const end = note.turnCompleted?.params;
-      if (end) {
-        if (
-          answer &&
-          end.threadId === threadId &&
-          end.turn?.id === turnId &&
-          end.turn.status === "TURN_STATUS_COMPLETED" &&
-          !end.turn.error &&
-          !end.error
-        ) {
-          return [answer, env];
-        }
-        return;
-      }
+      if (ctl.signal.aborted || ++count > 256) return;
+      const kind = classifyToolObservation(env, threadId, turnId, Boolean(answer));
+      if (kind === "skip") continue;
+      if (kind === "complete") return [answer, env];
+      if (kind !== "answer") return;
+      answer = env;
     }
   } catch {
     // 旁路读取失败不能覆盖首次写入的不确定状态，外层优先处理用户取消。

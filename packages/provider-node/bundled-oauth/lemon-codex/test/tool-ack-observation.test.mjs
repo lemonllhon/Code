@@ -17,6 +17,15 @@ const done = (params = {}) =>
     turn: { id: turnId, status: "TURN_STATUS_COMPLETED" },
     ...params,
   });
+const usage = (params = {}) =>
+  notification("threadTokenUsageUpdated", {
+    threadId,
+    tokenUsage: { last: { inputTokens: 1 } },
+    ...params,
+  });
+const progress = final({
+  item: { agentMessage: { id: "progress-id", text: "progress only", phase: "commentary" } },
+});
 
 function interrupted(t, frames, failAt = 2, error = new Error("io: unexpected end of file")) {
   let attach = 0;
@@ -30,6 +39,41 @@ function interrupted(t, frames, failAt = 2, error = new Error("io: unexpected en
 }
 
 for (const stream of [false, true]) {
+  test(
+    "skip only attributable Attach progress before verifying the answer, stream=" + stream,
+    async (t) => {
+      const { send, requests, driver } = interrupted(t, [
+        notification("turnStarted", {
+          threadId,
+          turn: { id: turnId, status: "TURN_STATUS_IN_PROGRESS" },
+        }),
+        usage(),
+        complete[0],
+        progress,
+        notification("itemStarted", {
+          threadId,
+          turnId,
+          item: { agentMessage: { id: "answer-id" } },
+        }),
+        notification("itemAgentMessageDelta", { threadId, turnId, delta: "partial" }),
+        final(),
+        usage({ turnId }),
+        done(),
+      ]);
+      await send("first");
+      const res = await send(outputs, { stream });
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.match(text, /verified answer/);
+      assert.doesNotMatch(text, /progress only|partial|unconfirmed/);
+      assert.equal(driver.hasActiveToolContinuation(), false);
+      assert.deepEqual(
+        requests.map(({ op, request }) => (op === "RespondServerRequest" ? request.requestId : op)),
+        ["Prewarm", "Attach", "AddUserMessage", "Attach", "req-a", "req-b"],
+      );
+    },
+  );
+
   test(
     "recover only the original completed answer on lost last reply, stream=" + stream,
     async (t) => {
@@ -73,6 +117,66 @@ for (const [reason, frames, failAt] of [
   ["another turn", [final({ turnId: "older" }), done()]],
   ["another thread", [final(), done({ threadId: "older" })]],
   ["commentary", [final({}, "commentary"), done()]],
+  ["progress after answer", [final(), progress, done()]],
+  [
+    "delta after answer",
+    [final(), notification("itemAgentMessageDelta", { threadId, turnId, delta: "other" }), done()],
+  ],
+  ["threadless usage", [usage({ threadId: undefined, turnId }), final(), done()]],
+  ["other usage thread", [usage({ threadId: "foreign" }), final(), done()]],
+  ["other usage turn", [usage({ turnId: "foreign" }), final(), done()]],
+  ["conflicting usage turn", [usage({ turnId, turn: { id: "old" } }), final(), done()]],
+  ["usage error", [usage({ turnId, error: { message: "private" } }), final(), done()]],
+  [
+    "failed turn on usage",
+    [usage({ turn: { id: turnId, status: "TURN_STATUS_FAILED" } }), final(), done()],
+  ],
+  [
+    "interrupted turn",
+    [
+      notification("turnStarted", {
+        threadId,
+        turn: { id: turnId, status: "TURN_STATUS_INTERRUPTED" },
+      }),
+      final(),
+      done(),
+    ],
+  ],
+  [
+    "delta from another thread",
+    [
+      notification("itemAgentMessageDelta", { threadId: "other", turnId, delta: "other" }),
+      final(),
+      done(),
+    ],
+  ],
+  [
+    "unattributed delta",
+    [notification("itemAgentMessageDelta", { delta: "other" }), final(), done()],
+  ],
+  ["invalid usage", [usage({ turnId, tokenUsage: [] }), final(), done()]],
+  ["usage limit", [...Array(255).fill(usage()), final(), done()]],
+  ["new tool before answer", [calls[0], final(), done()]],
+  ...["itemStarted", "itemCompleted"].map((type) => [
+    "tool " + type,
+    [
+      notification(type, { threadId, turnId, item: { dynamicToolCall: { id: "unseen" } } }),
+      final(),
+      done(),
+    ],
+  ]),
+  ["unknown event", [notification("unexpected", { threadId, turnId }), final(), done()]],
+  [
+    "mixed events",
+    [
+      {
+        result: {
+          notification: { ...usage().result.notification, ...final().result.notification },
+        },
+      },
+      done(),
+    ],
+  ],
   [
     "malformed id",
     [
