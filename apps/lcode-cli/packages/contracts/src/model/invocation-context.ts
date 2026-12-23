@@ -11,6 +11,13 @@ import type {
   ModelStreamRecoveryStatus,
 } from "./index.js";
 
+/** 仅当前流失败时交给 Core 的未交付输出统计，不包含原文、签名或工具参数。 */
+export interface DiscardedStreamOutput {
+  readonly reasoningBytes: number;
+  readonly textBytes: number;
+  readonly providerExecutionObserved: boolean;
+}
+
 export interface OutputTokenProbeAttempt {
   readonly candidate: number;
   /** 同次搜索的临时绑定身份，避免配置换代后混用两条出站路由的结果。 */
@@ -46,6 +53,7 @@ export interface ModelInvocationContext {
   traceContext?: TraceContext;
   streamIdleTimeoutRetryNumber?: number;
   streamRecovery?: ModelStreamRecoveryStatus;
+  onStreamOutputDiscarded?: (output: DiscardedStreamOutput) => void;
   preserveProviderStreamBoundaries?: boolean;
   refreshRuntimeHeadersBeforeAttempt?: ((input: {
     routingTokens?: {

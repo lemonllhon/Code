@@ -92,6 +92,9 @@ export class PrivacyStreamingRestorer {
   private tail = "";
   private previous = "";
   constructor(private restore: (text: string) => string) {}
+  get pendingBytes(): number {
+    return Buffer.byteLength(this.tail);
+  }
   push(text: string): string {
     const value = this.tail + text;
     let cut = value.length;

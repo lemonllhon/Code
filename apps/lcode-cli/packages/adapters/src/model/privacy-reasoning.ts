@@ -1,6 +1,11 @@
-import type { ModelEvent, ModelReasoningContentBlock } from "@lcode/contracts";
+import {
+  getCurrentModelInvocationContext,
+  type ModelEvent,
+  type ModelReasoningContentBlock,
+} from "@lcode/contracts";
 import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
 import { PrivacyReasoningBuffer } from "./privacy-reasoning-buffer.js";
+import { isRetrySafePreludeStreamEvent } from "./stream-retry-boundary.js";
 
 /** 空签名是现有 serializer 的 unsigned 契约；其余不可解释的非空 metadata 保守视为不透明。 */
 function opaqueReasoning(metadata: unknown, depth = 0): boolean {
@@ -49,11 +54,39 @@ interface Block {
 export async function* restorePrivacyReasoningStream(
   source: AsyncIterable<ModelEvent>,
   engine: PrivacyEngine,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  textRestorers: ReadonlyMap<string, PrivacyTextRestorer>,
 ): AsyncIterable<ModelEvent> {
   const active = new Map<string, Block>();
   const blocks = new Map<number, Block>();
   const pending = new PrivacyReasoningBuffer();
+  let onDiscard = getCurrentModelInvocationContext()?.onStreamOutputDiscarded;
+  let providerExecutionObserved = false;
+  function reportDiscardedOutput() {
+    if (!onDiscard) return;
+    const report = onDiscard;
+    onDiscard = undefined;
+    // 立即换模只中止当前请求。保留未决的远端执行风险，不能把中止变成恢复资格。
+    if (signal?.aborted) {
+      if (providerExecutionObserved)
+        report({ reasoningBytes: 0, textBytes: 0, providerExecutionObserved });
+      return;
+    }
+    // 签名可能最后才到。断流时只统计尚未交付的内容，不能通过 flush 泄露原文，
+    // 也不能把序列化开销、纯签名或工具参数冒充有效输出。
+    let reasoningBytes = 0;
+    let textBytes = 0;
+    for (const restorer of textRestorers.values()) textBytes += restorer.pendingBytes;
+    let crossedBoundary = textBytes > 0;
+    for (const [event] of pending.entries()) {
+      if (event.type !== "reasoning_delta" && event.type !== "text_delta") continue;
+      crossedBoundary ||= !isRetrySafePreludeStreamEvent(event);
+      if (event.type === "reasoning_delta") reasoningBytes += Buffer.byteLength(event.text);
+      else textBytes += Buffer.byteLength(event.text);
+    }
+    if (crossedBoundary || (pending.hasEntries && providerExecutionObserved))
+      report({ reasoningBytes, textBytes, providerExecutionObserved });
+  }
   let nextBlockIndex = 0;
   function* drain(): Iterable<ModelEvent> {
     for (const [event, index] of pending.entries()) {
@@ -88,8 +121,14 @@ export async function* restorePrivacyReasoningStream(
   }
   try {
     for await (const event of source) {
+      // 工具事件可能也被前面的推理块压住，Core 账本尚不可见其远端副作用。
+      providerExecutionObserved ||=
+        event.type === "provider_image_result" ||
+        (event.type === "tool_input_start" && event.providerExecuted === true) ||
+        (event.type === "tool_call" && event.toolCall.providerExecuted === true);
       signal?.throwIfAborted();
       if (event.type === "error") {
+        reportDiscardedOutput();
         pending.clear();
         active.clear();
         blocks.clear();
@@ -138,6 +177,9 @@ export async function* restorePrivacyReasoningStream(
       } else yield event;
     }
     yield* flush();
+  } catch (error) {
+    reportDiscardedOutput();
+    throw error;
   } finally {
     pending.clear();
     active.clear();

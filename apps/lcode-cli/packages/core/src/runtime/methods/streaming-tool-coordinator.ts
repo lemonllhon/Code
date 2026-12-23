@@ -1,5 +1,6 @@
 import { classifyStreamingToolDomain, executeDuringStream } from "./streaming-tool-execution.js";
 /* eslint-disable max-lines -- streaming tool ledger 与失败恢复安全性必须在同一 coordinator 内判定。 */
+import { readModelFailureDisposition, type DiscardedStreamOutput } from "@lcode/contracts";
 import { TurnMachineImpl } from "../deps.js";
 import type { MessageId, Model, ModelToolCall, ToolCallId, TraceContext } from "../deps.js";
 import { emitStreamingToolLedgerUpdate } from "../helpers/index.js";
@@ -26,6 +27,7 @@ interface StreamingToolCoordinator {
   abandon(reason: "cancelled" | "model_failed"): Promise<void>;
   drain(toolCalls: readonly ModelToolCall[]): Promise<StreamedToolExecutionResult[]>;
   recordReasoningDelta(text: string): void;
+  recordDiscardedOutput(output: DiscardedStreamOutput): void;
   recordTextDelta(text: string): void;
   recoverFromModelFailure(
     error: unknown,
@@ -33,6 +35,7 @@ interface StreamingToolCoordinator {
     options?: { allowProviderFailover?: boolean; failedRequestId?: string },
   ): Promise<{
     failoverSafe: boolean;
+    providerExecutionUnconfirmed?: boolean;
     providerFailoverOverrideUsed: boolean;
     recovered: boolean;
   }>;
@@ -53,6 +56,7 @@ export function createStreamingToolCoordinator(
   const acceptedToolCalls = new Map<string, ModelToolCall>();
   let discardedReasoningBytes = 0;
   let discardedTextBytes = 0;
+  let bufferedOutput: DiscardedStreamOutput | undefined;
   let providerExecutedToolObserved = false;
   let workspaceStreamingOpen = true;
   let todoStreamingOpen = true;
@@ -185,7 +189,26 @@ export function createStreamingToolCoordinator(
       discardedTextBytes += new TextEncoder().encode(text).byteLength;
     },
 
+    recordDiscardedOutput(output) {
+      if (closed || abortController.signal.aborted) return;
+      bufferedOutput = output;
+      providerExecutedToolObserved ||= output.providerExecutionObserved;
+    },
+
     async recoverFromModelFailure(error, assistantCreatedAt, recoveryOptions = {}) {
+      // 暂存的推理可能挡住后续远端工具。即使已有可见正文或本地调用，也不能
+      // 越过远端副作用和明确的重试裁决，靠错误文案或切换供应商重新派发。
+      if (
+        bufferedOutput &&
+        (providerExecutedToolObserved || readModelFailureDisposition(error) !== "retryable")
+      ) {
+        return {
+          failoverSafe: false,
+          providerExecutionUnconfirmed: providerExecutedToolObserved,
+          providerFailoverOverrideUsed: false,
+          recovered: false,
+        };
+      }
       if (
         state.turnAbortSignal.aborted ||
         !hasStreamRecoveryBudget(state, runtime.config?.subagentRequestRetries)
@@ -204,6 +227,11 @@ export function createStreamingToolCoordinator(
           ? { failedRequestId: recoveryOptions.failedRequestId }
           : {}),
       };
+      // 已越过 Runner 重试边界的片段可能全部留在脱敏缓冲，尚未触发 Core 的 delta 回调。
+      const discarded = {
+        discardedReasoningBytes: discardedReasoningBytes + (bufferedOutput?.reasoningBytes ?? 0),
+        discardedTextBytes: discardedTextBytes + (bufferedOutput?.textBytes ?? 0),
+      };
       if (acceptedToolCalls.size === 0) {
         // provider-executed 工具没有本地 ledger 可供幂等恢复。此时只允许原有的同供应商
         // retryable 恢复，不能借 failover override 把非重试错误转成一次旧供应商重投。
@@ -213,8 +241,7 @@ export function createStreamingToolCoordinator(
           allowProviderFailover,
           abortController,
           assistantCreatedAt,
-          discardedReasoningBytes,
-          discardedTextBytes,
+          ...discarded,
           error,
           options: recoveryEventOptions,
           runtime,
@@ -276,8 +303,7 @@ export function createStreamingToolCoordinator(
       });
       await emitStreamRecoveryRetryEvents(runtime, state, recoveryEventOptions, {
         ...recoveryAttempt,
-        discardedReasoningBytes,
-        discardedTextBytes,
+        ...discarded,
         reason: "latest_committed_tool_result",
         toolCallIds: streamedToolResults.map((result) => result.toolCallId),
       });

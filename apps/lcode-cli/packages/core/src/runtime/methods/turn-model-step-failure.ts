@@ -270,7 +270,8 @@ export async function recoverFailedModelStep(
   ) {
     return "continue";
   }
-  if (isModelContextExceededError(finalError)) {
+  // 压缩后也会重发模型请求，不能绕过脱敏缓冲中尚未确认的远端工具执行。
+  if (!streamRecovery.providerExecutionUnconfirmed && isModelContextExceededError(finalError)) {
     if (
       await recoverModelStepAfterContextExceeded.call(
         this,

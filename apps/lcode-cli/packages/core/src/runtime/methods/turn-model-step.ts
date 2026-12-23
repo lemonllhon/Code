@@ -350,6 +350,7 @@ async function runModelBackedTurnStepImpl(
         execution.requestMediaCount = count;
       },
       onStreamReasoningDelta: (text) => streamingToolCoordinator.recordReasoningDelta(text),
+      onStreamOutputDiscarded: streamingToolCoordinator.recordDiscardedOutput,
       onStreamTextDelta: (text) => streamingToolCoordinator.recordTextDelta(text),
       onStreamToolCall: (toolCall) => streamingToolCoordinator.accept(toolCall),
       suppressToolCallEvents:

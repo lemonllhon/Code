@@ -173,6 +173,28 @@ test("immediate switching cancels only the request after the target is durably a
   request.close();
 });
 
+test("context recovery cannot replay a remote tool hidden by privacy buffering", async () => {
+  const f = stepFixture();
+  const failure = Object.assign(new Error("context window exceeded"), {
+    context: { reason: "context_exceeded", retryable: false },
+  });
+  let compacted = false;
+  f.runtime.runModelTextRequest = async (options) => {
+    options.onStreamOutputDiscarded?.({
+      reasoningBytes: 1,
+      textBytes: 0,
+      providerExecutionObserved: true,
+    });
+    throw failure;
+  };
+  f.runtime.reactiveCompactAfterContextExceeded = async () => {
+    compacted = true;
+    throw new Error("unexpected compact");
+  };
+  await assert.rejects(f.start(), (error) => error === failure);
+  assert.equal(compacted, false);
+});
+
 test("an unavailable or incompatible target leaves the old request running", async () => {
   for (const unavailable of [true, false]) {
     const f = fixture();

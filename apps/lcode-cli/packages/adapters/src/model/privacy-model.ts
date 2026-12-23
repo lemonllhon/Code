@@ -218,7 +218,13 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
         model.streamText(projected),
         engine,
         projected.abortSignal,
+        text,
       )) {
+        // error 是失败终态，不能继续按正常 EOF 还原并补发尚未确认的占位符前缀。
+        if (event.type === "error") {
+          yield event;
+          return;
+        }
         if (event.type === "text_delta") {
           const restored = stream(event.id ?? "", text).push(event.text);
           if (restored) yield { ...event, text: restored };

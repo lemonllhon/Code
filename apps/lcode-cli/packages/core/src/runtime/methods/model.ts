@@ -144,6 +144,7 @@ export async function runModelTextRequest(
     // 必须把 recovery 次数带过去，才能把 idle timeout 从首请求窗口逐次递增。
     streamIdleTimeoutRetryNumber: projectedOptions.streamRecovery?.retryNumber,
     streamRecovery: projectedOptions.streamRecovery,
+    onStreamOutputDiscarded: projectedOptions.onStreamOutputDiscarded,
   };
   const modelRequest: ModelRequest = {
     nativeContext: nativeContextFromEntries(projectedOptions.sourceEntries ?? []),

@@ -44,3 +44,29 @@ flowchart LR
 2. **CLI 网关误包 500 的不支持模型文案**：HTTP 500 + `"The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account."` 归一为 `InvalidRequest / retryable: false / statusCode: 400`。
 3. **CLI `timeout_error` 与 `network_error_retryable` / `Peer disconnected`**：在无状态码或 HTTP 200 SSE 边界分别归类为可重试的 `timeout` 与 `network_error`；在 `400/401/403/409` 下保持原 4xx 非网络分类；原有 `upstream-http2-stream-recovery.test.ts` 的 `no-code` / `near-code` 断言全部保持通过。
 4. **Core 流恢复**：流中途已输出推理内容后发生 `Peer disconnected` 或 `network_error` / `timeout`，`isRetryableStreamRecoveryFailure` 返回 `true` 且 `classifyStreamRecoveryFailure` 归类为 `provider_network_error` / `provider_timeout`。
+
+## #29 隐私缓冲尚未交付时断流
+
+Runner 收到非空推理或有效正文后停止本次物理请求的直接重试。按[隐私回放规则](privacy-reasoning-replay.md)，签名可能迟到，文本占位符也可能跨块。断流时这些内容必须丢弃，Core 不能把未收到内容等同于没有越过重试边界。
+
+- 隐私装饰器只持有当前请求的缓冲。在源抛错或发出 error 时，按调用作用域通过 `ModelInvocationContext` 的可选回调报告尚未交付的推理和正文 UTF-8 字节数。不得补发内容、签名、占位符或工具。正常结束、取消、空块、仅工具输入不产生新的恢复资格。
+- 仅当错误具备明确的可重试资格且没有未确认的工具副作用时，丢弃的字节才可用于恢复。终态拒绝、回执不明、已耗尽预算和用户停止不得因此重试。已接收的本地调用继续由原工具账本处理，未提交的本地参数不能变成调用，供应商执行的工具和图像结果不能借缓冲重放。
+- 若缓冲遮住了供应商执行信号，禁止经切换模型、压缩上下文等路径重放。单次请求因切换而中止时仅保留风险标记，字节数归零。整轮取消仍由原取消路径收尾。没有远端执行风险时保留原上下文超限压缩流程。
+- 每个模型步骤由原 Core 协调器统一决定恢复，沿用本轮限额、失败请求关联和上一安全锚点。上一步已经提交的工具结果保留在历史中，不重新提交用户输入。回调仅在当前模型调用中有效，不改变数据库、外部协议或传输，桌面 continuous 和手机 replayable 共用原恢复事件序列。
+
+```mermaid
+sequenceDiagram
+  participant R as Runner
+  participant P as 隐私装饰器
+  participant C as Core 步骤协调器
+  R->>P: 非空片段，越过直接重试边界
+  R->>P: 流异常或 error
+  P->>C: 报告丢弃字节数和远端执行风险标记
+  P->>C: 原错误
+  C->>C: 校验取消、错误资格、预算和工具账本
+  C->>R: 满足条件时从原锚点发起关联的新请求
+```
+
+验收覆盖开启脱敏后连续 12 个推理片段、没有结束事件即断开，前一工具仅执行一次，恢复后终态成功。交错正文、占位符前缀、异常与 error 两个入口、取消、已耗尽预算、工具执行风险和正常签名回放分别回归。日志和会话事件中不能出现丢弃的原文。
+
+本地验收使用 [Responses 流式夹具](../apps/lcode-cli/packages/bootstrap/src/app/privacy-stream-recovery.integration.test.ts)。修复前同一序列触发回合失败。修复后 3 次模型请求依次返回 Write、断流和成功回复。后两次请求携带相同的 Write 结果，工具只执行一次，丢弃的 348 字节未出现在后续请求、会话事件或历史中。未连接线上供应商。

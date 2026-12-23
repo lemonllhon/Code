@@ -8,6 +8,7 @@ import type {
   BackgroundResultOriginMeta,
   ContextUsageBreakdownItem,
   CoordinatorResponsePort,
+  DiscardedStreamOutput,
   ForkChildSessionMetadata,
   ForkCommitBundle,
   JsonSchema,
@@ -887,6 +888,7 @@ export interface RunModelTextRequestOptions {
   /** retry-yield claim 失配后，仅供同 selection 的下一次 Adapter 请求延续 retry budget。 */
   retryAttemptOffset?: number;
   onStreamSnapshot?: (snapshot: RuntimeModelStreamSnapshot) => void;
+  onStreamOutputDiscarded?: (output: DiscardedStreamOutput) => void;
   onStreamReasoningDelta?: (text: string) => void;
   onStreamTextDelta?: (text: string) => void;
   onStreamToolCall?: (toolCall: ModelToolCall) => void;

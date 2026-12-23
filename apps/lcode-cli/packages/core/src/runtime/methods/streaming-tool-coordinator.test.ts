@@ -148,6 +148,103 @@ test("normalized network EOF recovers a reasoning-only step from the prior safe 
   assert.equal(appendedEvents.length, 4);
 });
 
+test("discarded private output recovers a retryable step once with exact byte counts", async () => {
+  const { appendedEvents, runtime } = createRuntimeFixture();
+  const state = createLoopState();
+  state.modelResponse = "";
+  const coordinator = createCoordinator(runtime, state);
+  coordinator.recordDiscardedOutput({
+    reasoningBytes: 348,
+    textBytes: 0,
+    providerExecutionObserved: false,
+  });
+  const recovery = await coordinator.recoverFromModelFailure(
+    { context: { reason: "network_error", retryable: true } },
+    1_000,
+    { failedRequestId: "failed" },
+  );
+  assert.equal(recovery.recovered, true);
+  assert.equal(state.streamRecoveryRetryCount, 1);
+  assert.equal(state.pendingStreamRecoveryRequest?.recoveredFromRequestId, "failed");
+  assert.equal(appendedEvents.length, 4);
+  assert.partialDeepStrictEqual(appendedEvents[2]?.payload, {
+    discardedReasoningBytes: 348,
+    discardedTextBytes: 0,
+  });
+});
+
+for (const local of [false, true])
+  test(`a hidden provider tool prevents replay after visible text (local call: ${local})`, async () => {
+    const { appendedEvents, runtime } = createRuntimeFixture();
+    const state = createLoopState();
+    const coordinator = createCoordinator(runtime, state);
+    coordinator.recordTextDelta("visible");
+    if (local) coordinator.accept({ id: "local", name: "Write", input: {} });
+    coordinator.recordDiscardedOutput({
+      reasoningBytes: 1,
+      textBytes: 0,
+      providerExecutionObserved: true,
+    });
+    const recovery = await coordinator.recoverFromModelFailure(
+      { context: { reason: "network_error", retryable: true } },
+      1_000,
+      { allowProviderFailover: true },
+    );
+    assert.deepEqual(recovery, {
+      recovered: false,
+      failoverSafe: false,
+      providerExecutionUnconfirmed: true,
+      providerFailoverOverrideUsed: false,
+    });
+    assert.deepEqual(appendedEvents, []);
+    await coordinator.abandon("model_failed");
+  });
+
+test("buffered output cannot override cancellation, execution risk or a terminal disposition", async () => {
+  for (const mode of [
+    "cancel",
+    "limit",
+    "provider",
+    "deferred",
+    "terminal",
+    "exhausted",
+    "unknown",
+  ] as const) {
+    const { appendedEvents, runtime } = createRuntimeFixture();
+    const state = createLoopState(mode === "limit" ? 10 : 0);
+    if (mode === "cancel") state.turnAbortSignal = AbortSignal.abort();
+    const coordinator = createCoordinator(runtime, state);
+    if (mode === "terminal" || mode === "exhausted") coordinator.recordTextDelta("visible");
+    if (mode === "provider")
+      coordinator.accept({ id: "remote", name: "remote", input: {}, providerExecuted: true });
+    coordinator.recordDiscardedOutput({
+      reasoningBytes: 1,
+      textBytes: 0,
+      providerExecutionObserved: mode === "deferred",
+    });
+    const error = {
+      message: "Peer disconnected",
+      context:
+        mode === "unknown"
+          ? {}
+          : {
+              retryable: mode !== "terminal",
+              retryBudgetExhausted: mode === "exhausted",
+              ...(mode === "terminal"
+                ? { providerErrorCode: "tool_ack_unconfirmed_transport" }
+                : {}),
+            },
+    };
+    const recovery = await coordinator.recoverFromModelFailure(error, 1_000, {
+      allowProviderFailover: true,
+    });
+    assert.equal(recovery.recovered, false, mode);
+    if (mode === "provider" || mode === "deferred" || mode === "terminal" || mode === "exhausted")
+      assert.equal(recovery.failoverSafe, false, mode);
+    assert.deepEqual(appendedEvents, [], mode);
+  }
+});
+
 test("exhausted recovery budget is failover-unsafe while a tool handle is unresolved", async () => {
   let releasePendingPersist: (() => void) | undefined;
   const pendingPersist = new Promise<void>((resolve) => {
