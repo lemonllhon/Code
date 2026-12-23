@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithModelInvocationContext, type ModelEvent } from "@lcode/contracts";
-import { replayFixture, request } from "./privacy-replay.fixture.js";
+// 桌面打包使用根工作区的编译器，默认标准库缺少 Array.fromAsync 声明，统一复用夹具的异步迭代。
+import { collect, replayFixture, request } from "./privacy-replay.fixture.js";
 
 function observe(source: () => AsyncIterable<ModelEvent>) {
   const discarded: unknown[] = [];
@@ -53,7 +54,7 @@ test("an error does not drain a pending text placeholder into history", async (t
     yield { type: "error", error };
   };
   const { stream, discarded } = observe(() => f.wrap().streamText(request));
-  assert.deepEqual(await Array.fromAsync(stream), [{ type: "error", error }]);
+  assert.deepEqual(await collect(stream), [{ type: "error", error }]);
   assert.deepEqual(discarded, [
     { reasoningBytes: 0, textBytes: 8, providerExecutionObserved: false },
   ]);
@@ -70,7 +71,7 @@ test("provider execution buffered behind reasoning fences replay without publish
     throw new Error("Peer disconnected");
   };
   const { stream, discarded } = observe(() => f.wrap().streamText(request));
-  await assert.rejects(Array.fromAsync(stream), /Peer disconnected/);
+  await assert.rejects(collect(stream), /Peer disconnected/);
   assert.deepEqual(discarded, [
     { reasoningBytes: 1, textBytes: 0, providerExecutionObserved: true },
   ]);
@@ -87,7 +88,7 @@ test("interrupting a single request preserves only the risk of a buffered provid
   const { stream, discarded } = observe(() =>
     f.wrap().streamText({ ...request, abortSignal: controller.signal }),
   );
-  await assert.rejects(Array.fromAsync(stream), /abort/iu);
+  await assert.rejects(collect(stream), /abort/iu);
   assert.deepEqual(discarded, [
     { reasoningBytes: 0, textBytes: 0, providerExecutionObserved: true },
   ]);
@@ -110,8 +111,8 @@ test("cancel, empty reasoning, local input alone and normal finish do not report
     const { stream, discarded } = observe(() =>
       f.wrap().streamText({ ...request, abortSignal: controller.signal }),
     );
-    if (mode === "finish") await Array.fromAsync(stream);
-    else await assert.rejects(Array.fromAsync(stream), /Peer disconnected|abort/iu);
+    if (mode === "finish") await collect(stream);
+    else await assert.rejects(collect(stream), /Peer disconnected|abort/iu);
     assert.deepEqual(discarded, [], mode);
   }
 });

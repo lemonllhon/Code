@@ -70,3 +70,5 @@ sequenceDiagram
 验收覆盖开启脱敏后连续 12 个推理片段、没有结束事件即断开，前一工具仅执行一次，恢复后终态成功。交错正文、占位符前缀、异常与 error 两个入口、取消、已耗尽预算、工具执行风险和正常签名回放分别回归。日志和会话事件中不能出现丢弃的原文。
 
 本地验收使用 [Responses 流式夹具](../apps/lcode-cli/packages/bootstrap/src/app/privacy-stream-recovery.integration.test.ts)。修复前同一序列触发回合失败。修复后 3 次模型请求依次返回 Write、断流和成功回复。后两次请求携带相同的 Write 结果，工具只执行一次，丢弃的 348 字节未出现在后续请求、会话事件或历史中。未连接线上供应商。
+
+桌面打包会连同适配器测试一起编译。除 CLI 子工作区测试外，须从仓库根目录执行 `pnpm --filter @lcode/adapters build`，验证断流测试兼容桌面打包使用的 TypeScript 和标准库声明。
