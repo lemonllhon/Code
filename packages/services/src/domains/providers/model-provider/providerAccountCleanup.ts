@@ -123,14 +123,18 @@ export async function setStoredAccountEnabled(
   enabled: boolean,
 ): Promise<void> {
   if (typeof enabled !== "boolean") throw new Error("Invalid account enabled state");
+  let disabled = false;
   await deps.mutate((accounts) => {
     const account = accounts.find((item) => item.connectionId === connectionId);
     if (!account) throw new Error("Unknown account");
+    // 重复启用会让原会话误判为账号已换代。写锁内核对最新状态，只有真实转换才撤销旧绑定。
+    if (account.enabled === enabled) return;
     account.enabled = enabled;
     account.generation++;
     account.routingEpoch = (account.routingEpoch ?? 0) + 1;
+    disabled = !enabled;
   });
-  if (!enabled) deps.abort(connectionId);
+  if (disabled) deps.abort(connectionId);
 }
 
 /** 清除无调度路径中指向已删除账号的会话偏好缓存。 */

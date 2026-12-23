@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { AuthGrant } from "@lcode/provider-node";
 import type { ProviderAccountQuota, ProviderAccountQuotaWindow } from "@lcode/shared";
+import { admitProviderAccount } from "./providerAccountAdmission.js";
+import { setStoredAccountEnabled } from "./providerAccountCleanup.js";
+import { resolveProviderAccountRoutes } from "./providerAccountRouting.js";
 import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
+import type { StoredAccount } from "./providerAccountStoreSchema.js";
 
 const routes = ["a", "b"].map((connectionId) => ({
   account: { connectionId, generation: 1, channelId: "fixture" },
@@ -56,6 +61,102 @@ const request = () =>
     method: "POST",
     body: '{"model":"model"}',
   });
+
+const channel = { id: "plugin-lemon-codex", name: "Lemon Codex" };
+const grant = {
+  type: "oauth" as const,
+  accountId: "fixture",
+  access: "original",
+  profile: { roles: ["a", "b"], organization: "one" },
+};
+
+async function boundSession(scheduler: ProviderAccountScheduler) {
+  const accounts: StoredAccount[] = [];
+  const admit = (value: AuthGrant) => admitProviderAccount(accounts, channel, value);
+  admit(grant);
+  const account = accounts[0]!;
+  const model = { ...routes[0]!.model, routingPortability: "provider-session-bound" as const };
+  account.models = [model];
+  const reserve = (turn: string) =>
+    scheduler.reserve(
+      channel.id,
+      resolveProviderAccountRoutes(accounts, channel.id, model.id),
+      request(),
+      invocation(turn),
+    );
+  const first = await reserve("first");
+  first.lease.dispatch();
+  first.finish(account, new Response("ok"), true);
+  // 另一个合法候选不得接管原账号的会话。
+  admit({ ...grant, accountId: "other", access: "other" });
+  accounts[1]!.models = [model];
+  const aborted: string[] = [];
+  const enable = (enabled: boolean) =>
+    setStoredAccountEnabled(
+      {
+        mutate: async (update) => update(accounts),
+        abort: (id) => aborted.push(id),
+      },
+      account.connectionId,
+      enabled,
+    );
+  return { account, admit, reserve, enable, aborted };
+}
+
+for (const operation of ["repeat enable", "reorder grant keys"]) {
+  test(`a bound session survives an equivalent account write: ${operation}`, async (t) => {
+    const scheduler = owner(() => []);
+    t.after(() => scheduler.dispose());
+    const { account, admit, reserve, enable, aborted } = await boundSession(scheduler);
+    if (operation === "repeat enable") await enable(true);
+    else {
+      const equivalent = {
+        profile: { organization: "one", omitted: undefined, roles: ["a", "b"] },
+        access: grant.access,
+        accountId: grant.accountId,
+        type: grant.type,
+      };
+      assert.equal(admit(equivalent).status, "exists");
+    }
+    const next = await reserve("next");
+    assert.equal(next.lease.routeId, account.connectionId);
+    next.lease.cancel();
+    assert.deepEqual([account.generation, account.routingEpoch], [1, 1]);
+    assert.deepEqual(aborted, []);
+  });
+}
+
+test("only actual enable transitions invalidate a binding and abort once on disable", async (t) => {
+  const scheduler = owner(() => []);
+  t.after(() => scheduler.dispose());
+  const { account, reserve, enable, aborted } = await boundSession(scheduler);
+  await enable(false);
+  await enable(false);
+  assert.deepEqual(aborted, [account.connectionId]);
+  assert.deepEqual([account.generation, account.routingEpoch], [2, 2]);
+  await assert.rejects(reserve("disabled"), { code: "binding-blocked" });
+  await enable(true);
+  assert.deepEqual([account.generation, account.routingEpoch], [3, 3]);
+  await assert.rejects(reserve("reenabled"), { code: "binding-blocked" });
+});
+
+for (const [update, next] of [
+  ["access", { ...grant, access: "updated" }],
+  ["array order", { ...grant, profile: { ...grant.profile, roles: ["b", "a"] } }],
+  ["explicit null", { ...grant, profile: { ...grant.profile, extra: null } }],
+  ["expired", grant],
+] as const) {
+  test(`a bound session remains isolated after an actual grant update: ${update}`, async (t) => {
+    const scheduler = owner(() => []);
+    t.after(() => scheduler.dispose());
+    const { account, admit, reserve } = await boundSession(scheduler);
+    if (update === "expired") account.authorizationStatus = "expired";
+    assert.equal(admit(next).status, "updated");
+    assert.deepEqual([account.generation, account.routingEpoch], [2, 2]);
+    assert.equal(account.authorizationStatus, undefined);
+    await assert.rejects(reserve("updated"), { code: "binding-blocked", retryable: false });
+  });
+}
 
 test("agy reauthorization keeps old session binding isolated while a new session can start", async () => {
   const scheduler = owner(() => []);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { stableNativeAccountIdentity, type AuthGrant } from "@lcode/provider-node";
 import type { ProviderAccountImportResult } from "@lcode/shared";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
@@ -54,6 +55,14 @@ const sameCredential = (left: AuthGrant, right: AuthGrant) =>
         ? left.key === right.key
         : left.access && left.access === right.access,
   );
+
+// 对象键顺序会因授权来源或读盘而变化，直接比较字符串会误撤销会话绑定。
+// 按凭据库实际持久化的 JSON 值比较，保留数组顺序和 null，省略未保存的 undefined 字段。
+function sameStoredGrant(left: AuthGrant, right: AuthGrant): boolean {
+  const before = JSON.stringify(left);
+  const after = JSON.stringify(right);
+  return before === after || isDeepStrictEqual(JSON.parse(before), JSON.parse(after));
+}
 
 /** Called only inside the account storage mutation, so concurrent windows share the same dedupe. */
 export function admitProviderAccount(
@@ -132,7 +141,7 @@ export function admitProviderAccount(
       existing.authorizationStatus === "expired" ||
       existing.error !== undefined ||
       Boolean(existing.checkin && checkinRequiresAction(existing.checkin.result));
-    if (!needsRecovery && JSON.stringify(existing.grant) === JSON.stringify(next))
+    if (!needsRecovery && sameStoredGrant(existing.grant, next))
       return { status: "exists", connectionId: existing.connectionId };
     // 同一身份的重新授权更新凭据，但保留connection、启停和用户别名，避免拆散统计归属。
     existing.grant = next;
