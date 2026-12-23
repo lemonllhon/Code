@@ -58,7 +58,8 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.delete.messagesUnknown": "Internal message count unavailable",
   "teamChat.delete.progress":
     "{done} of {total} sessions cleared. Only the remaining items will be processed.",
-  "teamChat.delete.stopFirst": "Active tasks will stop before deletion.",
+  "teamChat.delete.stopFirst":
+    "Before deleting this group, LCode will stop member tasks that are running or awaiting confirmation, including cancellable background tasks.",
   "teamChat.delete.scope":
     "Group history, goals, tasks, approvals and group memory will be permanently deleted, along with member sessions across all stages, subagent traces and diagnostic data. This cannot be undone.",
   "teamChat.delete.keep":
@@ -70,7 +71,7 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.delete.pending": "Deletion pending",
   "teamChat.delete.readOnly": "This group is read-only until deletion finishes.",
   "teamChat.delete.busy":
-    "Tasks are still running. If a task is running in another window, stop it there before retrying.",
+    "Some tasks are running or awaiting confirmation. If a task is in another window, stop it or handle the pending request there, then try again.",
   "teamChat.room.bindingFailed":
     "Could not change the project binding or group membership. Try again later.",
   "teamChat.delete.locked": "A member task is locked. Unlock it before retrying.",

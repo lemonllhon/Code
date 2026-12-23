@@ -191,13 +191,14 @@ function TeamRoomDeletionDialog({
               aria-busy={submitting}
               onClick={() => void confirm()}
             >
+              {/* 继续清理时原会话仍可能有待确认项，按钮必须明确本次也会停止任务。 */}
               {t(
                 submitting
                   ? "teamChat.delete.submitting"
-                  : preview.pending
-                    ? "teamChat.delete.resume"
-                    : preview.hasActive
-                      ? "teamChat.delete.stopAndDelete"
+                  : preview.hasActive
+                    ? "teamChat.delete.stopAndDelete"
+                    : preview.pending
+                      ? "teamChat.delete.resume"
                       : "teamChat.delete.confirm",
               )}
             </Button>

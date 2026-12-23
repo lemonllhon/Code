@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
-import { TEAM_OBSERVER_CLOSED } from "./ports.js";
+import { TEAM_DELETION_STOP, TEAM_OBSERVER_CLOSED } from "./ports.js";
+import { needsTurnObservation } from "./shouldObserveMemberTurn.js";
 import {
+  lcodeSessionTaskCleanupRefusalSchema,
+  resolveWorkspaceKey,
   teamRoomDeletionPreviewSchema,
   type TeamChatChangeEvent,
   type TeamMember,
@@ -18,6 +21,14 @@ function running(member: TeamMember): boolean {
   return member.status === "working" || member.status === "awaiting_approval";
 }
 
+interface StopTarget {
+  record: TeamSessionRecord;
+  foreground: boolean;
+  backgroundWorkIds: string[];
+  activeTurnId?: string;
+  pendingRequestIds?: string[];
+}
+
 // 只确认服务端读到的归属，调用方不能提交待删除的会话 ID 或路径。
 function scopeToken(room: TeamRoom, members: TeamMember[], records: TeamSessionRecord[]): string {
   return createHash("sha256")
@@ -28,7 +39,7 @@ function scopeToken(room: TeamRoom, members: TeamMember[], records: TeamSessionR
         room.partIndex,
         room.project,
         room.deletionPending ? room.revision : null,
-        members.map((m) => [m.memberId, m.roleName]),
+        members.map((m) => [m.memberId, m.roleName, m.boundSessionId]),
         records,
       ]),
     )
@@ -41,7 +52,15 @@ function deletionError(error: unknown) {
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
   if (code === "TASK_LOCKED" || detail.includes("TASK_LOCKED"))
     return new Error("TEAM_DELETE_LOCKED");
-  if (/TASK_CLEANUP_BUSY|running|stop it before/i.test(detail))
+  const refusal = lcodeSessionTaskCleanupRefusalSchema.safeParse(
+    error && typeof error === "object" && "data" in error ? error.data : null,
+  );
+  if (refusal.success) {
+    return new Error(
+      refusal.data.code === "TASK_CLEANUP_BUSY" ? "TEAM_DELETE_BUSY" : "TEAM_DELETE_CHANGED",
+    );
+  }
+  if (code === "TASK_CLEANUP_BUSY" || /TASK_CLEANUP_BUSY|running|stop it before/i.test(detail))
     return new Error("TEAM_DELETE_BUSY");
   return new Error("TEAM_DELETE_FAILED");
 }
@@ -104,20 +123,67 @@ export class RoomDeletion {
       throw new Error("TEAM_DELETE_BUSY");
   }
 
-  private describe(room: TeamRoom) {
+  private async describe(room: TeamRoom) {
     const members = this.store.listMembers(room.roomId);
     const records = this.store.listRoomSessions(room.roomId);
     const scope = scopeToken(room, members, records);
+    const targets: StopTarget[] = [];
+    const approvals = this.store.listApprovals(room.roomId);
+    // 跟踪中断后，成员可能已标成 failed，而原会话仍在等交互或执行后台任务。
+    // 只检查未清理的原绑定，历史会话仅采信原 Host 的驻留事实。
+    for (const record of records) {
+      if (record.completed) continue;
+      const member = members.find(
+        (m) =>
+          m.memberId === record.memberId &&
+          m.boundSessionId === record.sessionId &&
+          room.partIndex === record.partIndex &&
+          (!room.project ||
+            (record.project &&
+              resolveWorkspaceKey(room.project) === resolveWorkspaceKey(record.project))),
+      );
+      const observed = await this.cleanup?.inspectActivity?.(record);
+      const tracked =
+        member &&
+        (running(member) || this.activeAbortByKey.has(`${room.roomId}:${member.memberId}`));
+      const unconfirmed =
+        !observed &&
+        member &&
+        (member.lastErrorCode === "session_busy_before_send" ||
+          needsTurnObservation(this.store, room, member) ||
+          approvals.some(
+            (a) =>
+              a.status === "pending" &&
+              a.memberId === member.memberId &&
+              a.childSessionId === record.sessionId,
+          ));
+      const foreground = Boolean(
+        observed?.activeTurnId || observed?.pendingRequestIds.length || tracked || unconfirmed,
+      );
+      if (foreground || observed?.backgroundWorkIds.length) {
+        targets.push({
+          record,
+          foreground,
+          backgroundWorkIds: observed?.backgroundWorkIds ?? [],
+          activeTurnId: observed?.activeTurnId,
+          pendingRequestIds: observed?.pendingRequestIds,
+        });
+      }
+    }
     const hasActive =
+      targets.length > 0 ||
       members.some(running) ||
       this.inFlight.has(room.roomId) ||
       this.store.isRoomTurnActive(room.roomId);
     return {
       members,
       records,
+      targets,
       scope,
       hasActive,
-      confirmationToken: `${scope}.${room.revision}.${Number(hasActive)}`,
+      confirmationToken: createHash("sha256")
+        .update(JSON.stringify([scope, room.revision, hasActive, targets]))
+        .digest("hex"),
     };
   }
 
@@ -125,7 +191,7 @@ export class RoomDeletion {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error("TEAM_DELETE_CHANGED");
     this.store.assertRoomSessionOwnership(roomId);
-    const { members, records, hasActive, confirmationToken } = this.describe(room);
+    const { members, records, hasActive, confirmationToken } = await this.describe(room);
     const remaining = records.filter((record) => !record.completed);
     let messageCount: number | null = 0;
     for (const record of remaining) {
@@ -153,7 +219,7 @@ export class RoomDeletion {
     });
   }
 
-  private async drain(room: TeamRoom, members: TeamMember[]) {
+  private async drain(room: TeamRoom, members: TeamMember[], targets: StopTarget[]) {
     const { roomId } = room;
     const active = members.filter(
       (member) => running(member) || this.activeAbortByKey.has(`${roomId}:${member.memberId}`),
@@ -162,16 +228,23 @@ export class RoomDeletion {
     for (const member of active) {
       this.activeAbortByKey
         .get(`${roomId}:${member.memberId}`)
-        ?.forEach((controller) => controller.abort());
+        ?.forEach((controller) => controller.abort(TEAM_DELETION_STOP));
     }
     const stops = await Promise.allSettled(
-      active.map(async (member) => {
-        if (member.boundSessionId)
+      targets.map(async ({ record, foreground, backgroundWorkIds }) => {
+        if (foreground)
           await this.runner.stopMemberSession({
-            room,
-            sessionId: member.boundSessionId,
+            room: {
+              ...room,
+              project: this.cleanup?.resolveStopProject?.(record) ?? record.project,
+            },
+            sessionId: record.sessionId,
             forDeletion: true,
           });
+        for (const workId of backgroundWorkIds) {
+          if (!this.cleanup?.cancelBackgroundWork) throw new Error("TEAM_DELETE_UNAVAILABLE");
+          await this.cleanup.cancelBackgroundWork(record, workId);
+        }
       }),
     );
     while (this.inFlight.has(roomId)) await Promise.allSettled(this.inFlight.get(roomId)!);
@@ -189,7 +262,14 @@ export class RoomDeletion {
       if (
         !old?.boundSessionId ||
         old.boundSessionId !== latest.boundSessionId ||
-        old.updatedAt !== latest.updatedAt
+        old.updatedAt !== latest.updatedAt ||
+        !targets.some(
+          ({ record, foreground }) =>
+            foreground &&
+            record.partIndex === room.partIndex &&
+            record.memberId === latest.memberId &&
+            record.sessionId === latest.boundSessionId,
+        )
       )
         throw new Error("TEAM_DELETE_BUSY");
       this.store.upsertMember(roomId, {
@@ -212,10 +292,21 @@ export class RoomDeletion {
     this.store.claimRoomDeletion(roomId);
     this.stopping.add(roomId);
     try {
-      const initial = this.describe(room);
-      if (initial.confirmationToken !== confirmationToken) throw new Error("TEAM_DELETE_CHANGED");
       this.store.assertRoomSessionOwnership(roomId);
-      if (!room.deletionPending && initial.hasActive) await this.drain(room, initial.members);
+      const initial = await this.describe(room);
+      if (initial.confirmationToken !== confirmationToken) throw new Error("TEAM_DELETE_CHANGED");
+      // 驻留预检是异步的，停止前重新核对归属和绑定，禁止误停新会话。
+      const current = this.store.getRoom(roomId);
+      if (
+        !current ||
+        current.revision !== room.revision ||
+        scopeToken(current, this.store.listMembers(roomId), this.store.listRoomSessions(roomId)) !==
+          initial.scope
+      )
+        throw new Error("TEAM_DELETE_CHANGED");
+      this.store.assertRoomSessionOwnership(roomId);
+      // 旧版本可能在未停止待确认任务时就冻结群。重新确认后同样先停止未清理的任务。
+      if (initial.hasActive) await this.drain(room, initial.members, initial.targets);
       this.store.beginRoomDeletion(roomId, (latest, records) => {
         const members = this.store.listMembers(roomId);
         if (scopeToken(latest, members, records) !== initial.scope)

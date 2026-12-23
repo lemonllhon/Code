@@ -30,6 +30,14 @@ export interface TeamSessionRecord {
 
 export interface TeamSessionCleanupPort {
   countMessages(record: TeamSessionRecord): Promise<number | null>;
+  resolveStopProject?(record: TeamSessionRecord): TeamRoom["project"];
+  /** 只读原 Host 的驻留状态。冷会话或离线返回 null，不能推断为空闲。 */
+  inspectActivity?(record: TeamSessionRecord): Promise<{
+    activeTurnId?: string;
+    pendingRequestIds: string[];
+    backgroundWorkIds: string[];
+  } | null>;
+  cancelBackgroundWork?(record: TeamSessionRecord, workId: string): Promise<void>;
   purge(record: TeamSessionRecord): Promise<void>;
 }
 
@@ -74,6 +82,8 @@ export interface TeamChatStorePort {
 
 /** 关闭窗口只解除观察。用户主动停止仍使用原有的 abort 路径。 */
 export const TEAM_OBSERVER_CLOSED = Symbol("team-observer-closed");
+/** 删除协调器统一停止已确认的会话，观察循环不再额外发送一次 stop。 */
+export const TEAM_DELETION_STOP = Symbol("team-deletion-stop");
 
 export interface MemberTurnRunRequest {
   room: TeamRoom;

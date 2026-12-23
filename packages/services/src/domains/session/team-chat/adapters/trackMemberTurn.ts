@@ -5,7 +5,7 @@ import type {
 } from "#src/domains/session/agent-host/lcodeAgent.js";
 import type { MemberTurnRunRequest, MemberTurnRunResult } from "../app/ports.js";
 import { isRateLimitFailure } from "../domain/protocol.js";
-import { TEAM_OBSERVER_CLOSED } from "../app/ports.js";
+import { TEAM_DELETION_STOP, TEAM_OBSERVER_CLOSED } from "../app/ports.js";
 import {
   collectAssistantOutput,
   describePendingApproval,
@@ -48,7 +48,11 @@ export async function trackMemberTurn(input: {
   try {
     for (;;) {
       if (request.signal.aborted) {
-        if (request.signal.reason !== TEAM_OBSERVER_CLOSED) await input.stop();
+        if (
+          request.signal.reason !== TEAM_OBSERVER_CLOSED &&
+          request.signal.reason !== TEAM_DELETION_STOP
+        )
+          await input.stop();
         return { sessionId, text: "", cancelled: true };
       }
       let snapshot: LCodeSessionStateSnapshot;

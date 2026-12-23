@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
+import { buildRemoteWorkspaceIdentity, type LCodeSessionStateSnapshot } from "@lcode/shared";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import { createLCodeTaskIndexSyncer } from "#src/domains/session/agent-host/lcodeTaskIndexSyncer.js";
 import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
@@ -106,6 +106,37 @@ test("remote session cleanup resolves a fresh attachment per operation, preserve
   };
   const session = record(project);
   let attached = "preview";
+  const calls: string[] = [];
+  remote.target.agentService.readSession = async (params) => {
+    calls.push("read:" + params.remoteSessionId);
+    assert.equal(params.workspaceIdentity, workspaceIdentity);
+    const backgroundJobs: LCodeSessionStateSnapshot["projection"]["backgroundJobs"] = [
+      { taskId: "work", status: "running", cancellable: true },
+    ];
+    const runtime: LCodeSessionStateSnapshot["runtime"] = {
+      eventSeq: 1,
+      stateRevision: 1,
+      activeTurnId: "turn",
+      pendingRequestIds: [],
+    };
+    const workspace: LCodeSessionStateSnapshot["session"]["workspace"] = {
+      workspacePath,
+      workspaceKey: workspaceIdentity,
+      workspaceIdentity,
+    };
+    return {
+      session: { sessionId: params.sessionId, workspace },
+      runtime,
+      projection: { backgroundJobs },
+    } as LCodeSessionStateSnapshot;
+  };
+  remote.target.agentService.sendConversationCommandV4 = async (params) => {
+    calls.push("cancel:" + params.remoteSessionId);
+    assert.equal(params.workspaceIdentity, workspaceIdentity);
+    assert.equal(params.envelope.sessionId, session.sessionId);
+    assert.deepEqual(params.envelope.payload, { workId: "work" });
+    return { status: "accepted", commandId: params.envelope.commandId, revisionAtDecision: 1 };
+  };
   const cleanup = createTeamSessionCleanup(local.target, (original) => {
     assert.equal(original.workspaceIdentity, project.workspaceIdentity);
     assert.equal(original.workspacePath, project.workspacePath);
@@ -125,7 +156,14 @@ test("remote session cleanup resolves a fresh attachment per operation, preserve
       },
     },
   ]);
+  assert.deepEqual(await cleanup.inspectActivity?.(session), {
+    activeTurnId: "turn",
+    pendingRequestIds: [],
+    backgroundWorkIds: ["work"],
+  });
   attached = "";
+  assert.equal(await cleanup.inspectActivity?.(session), null);
+  await assert.rejects(cleanup.cancelBackgroundWork!(session, "work"), /TEAM_DELETE_UNAVAILABLE/);
   await assert.rejects(cleanup.purge(session), /TEAM_DELETE_UNAVAILABLE/);
   await assert.rejects(
     createTeamSessionCleanup(local.target).purge(session),
@@ -141,6 +179,8 @@ test("remote session cleanup resolves a fresh attachment per operation, preserve
   );
   assert.deepEqual(remote.deletes, []);
   attached = "reconnected";
+  await cleanup.cancelBackgroundWork!(session, "work");
+  assert.deepEqual(calls, ["read:preview", "cancel:reconnected"]);
   await cleanup.purge(session);
   assert.deepEqual(remote.deletes, [
     {

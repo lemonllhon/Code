@@ -385,16 +385,13 @@ for (const width of [390, 1280]) {
       assert.match(preview, /3 个成员会话/);
       assert.match(preview, /59 条内部消息/);
       assert.match(preview, /保留.*工作树/);
-      assert.match(preview, /停止.*删除/);
+      assert.match(preview, /停止.*待确认.*后台任务.*删除/);
+      assert.equal(await confirm.innerText(), "停止并彻底删除");
       assert.match(preview, /无法恢复/);
       assert.equal(await dialog.getByRole("checkbox").count(), 0);
-      assert.ok(
-        await dialog.evaluate(
-          (node) =>
-            node.scrollWidth <= node.clientWidth &&
-            node.getBoundingClientRect().right <= innerWidth,
-        ),
-      );
+      const fitsViewport = (node) =>
+        node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth;
+      assert.ok(await dialog.evaluate(fitsViewport));
       await dialog.getByRole("button", { name: "取消" }).click();
       await dialog.waitFor({ state: "detached" });
       await erase.click();
@@ -417,6 +414,8 @@ for (const width of [390, 1280]) {
       assert.equal(await el("team-room-right-panel").count(), 0);
       await el("team-room-deletion-pending").getByRole("button", { name: "继续清理" }).click();
       await dialog.getByText(/已清理 1.*共 3/).waitFor();
+      assert.match(await dialog.innerText(), /停止.*待确认.*后台任务.*删除/);
+      assert.equal(await confirm.innerText(), "停止并彻底删除");
       await confirm.click();
       await dialog.waitFor({ state: "detached" });
       await el("team-chat-quick-input").waitFor();

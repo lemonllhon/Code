@@ -163,7 +163,8 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
         sessionCount: hasWorktree ? 3 : 0,
         completedCount: pending && hasWorktree ? 1 : 0,
         messageCount: pending ? null : hasWorktree ? 59 : 0,
-        hasActive: hasWorktree && !pending,
+        // 原工作区恢复连接后，剩余会话仍有待确认项，不能仅因清理已开始就隐藏停止提示。
+        hasActive: hasWorktree,
         hasWorktree,
         pending,
         confirmationToken,

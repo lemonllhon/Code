@@ -50,7 +50,8 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.delete.messages": "将删除 {count} 条内部消息",
   "teamChat.delete.messagesUnknown": "内部消息数暂不可用",
   "teamChat.delete.progress": "已清理 {done} 个会话，共 {total} 个。仅处理剩余项。",
-  "teamChat.delete.stopFirst": "将先停止正在执行的任务，再删除群聊。",
+  "teamChat.delete.stopFirst":
+    "将先停止本群成员正在执行或待确认的任务，包括可取消的后台任务，再删除群聊。",
   "teamChat.delete.scope":
     "群聊记录、目标、任务、审批和群记忆，以及各阶段的成员会话、子代理轨迹和诊断数据将永久删除，无法恢复。",
   "teamChat.delete.keep": "保留项目、源码、工作树、协作工作集和跨群角色记忆。",
@@ -60,7 +61,8 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.delete.resume": "继续清理",
   "teamChat.delete.pending": "清理未完成",
   "teamChat.delete.readOnly": "群聊清理尚未完成，目前只能查看历史记录。",
-  "teamChat.delete.busy": "仍有任务在执行。若任务在其他窗口运行，请在该窗口先停止任务，再重试。",
+  "teamChat.delete.busy":
+    "仍有任务在执行或等待确认。若任务在其他窗口运行，请在该窗口先停止任务或处理待确认项，再重试。",
   "teamChat.room.bindingFailed": "未能更改项目绑定或群成员。请稍后重试。",
   "teamChat.delete.locked": "成员任务已锁定。请先解锁该任务再重试。",
   "teamChat.delete.changed": "删除范围已变更。请核对最新信息后重新确认。",
