@@ -60,10 +60,10 @@ async function resolveMemoryStateDir(memoryRoot: string): Promise<string> {
   };
   try {
     return (await resolveRelocated()) ?? controlDir;
-  } catch (_noRelocation) {
+  } catch {
     // 缺失或未搬迁均沿用默认 memory-state 目录。
+    return controlDir;
   }
-  return controlDir;
 }
 
 async function readGovernanceDisk(stateDir: string): Promise<GovernanceDiskState> {

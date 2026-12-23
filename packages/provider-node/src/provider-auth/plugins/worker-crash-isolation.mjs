@@ -40,6 +40,7 @@ export function installWorkerCrashIsolation({ channel, scopes, isClosed }) {
       process.stderr.write(`[plugin-worker:${tag}] ${kind}: ${detail}\n`);
     } catch (_stderrClosed) {
       // stderr 关闭时静默忽略，防止二次异常递归。
+      void _stderrClosed;
     }
   };
   process.on("unhandledRejection", (reason) => report("unhandledRejection", reason));

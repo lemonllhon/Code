@@ -54,11 +54,12 @@ export async function readZCodeLocal(channel, options = {}) {
   const home = options.home ?? homedir();
   let seed = options.seed ?? process.env.ZCODE_CREDENTIAL_SECRET;
   if (!seed) {
-    let name = "";
+    let name;
     try {
       name = userInfo().username;
-    } catch (_userInfoUnavailable) {
+    } catch {
       // 无可读用户名时回退为空串，凭据派生仍可由平台与 home 唯一确定。
+      name = "";
     }
     seed = `zcode-credential-fallback:${process.platform}:${home}:${name.slice(name.lastIndexOf("\\") + 1)}`;
   }
@@ -84,11 +85,12 @@ export async function readZCodeLocal(channel, options = {}) {
       break;
     }
   }
-  let info = {};
+  let info;
   try {
     info = JSON.parse(read(`oauth:${channel}:user_info`) || "{}");
-  } catch (_userInfoMalformed) {
+  } catch {
     // 用户资料 JSON 损坏时按空资料继续，其余凭据字段仍可使用。
+    info = {};
   }
   const profileIdOf = (raw, fam) => {
     if (!raw || typeof raw !== "object") return "";
@@ -125,6 +127,7 @@ export async function readZCodeLocal(channel, options = {}) {
           [org, project] = parts.slice(1).map(decodeURIComponent);
         } catch (_badLegacyEncoding) {
           // 旧字段含非法百分号编码时保留空 org/project，不影响其余凭据读取。
+          void _badLegacyEncoding;
         }
     }
   }
@@ -135,17 +138,19 @@ export async function readZCodeLocal(channel, options = {}) {
   // 原因：ZCode 4.x 国内登录（oauth:active_provider=zai_cn）将原始用户 profile 存于 oauth:zai_cn:user_info（主键 user_id），
   // 关联 BigModel 业务令牌存于 oauth:linked_bigmodel 且仅在 linked.userId 精确匹配当前用户时有效（plugins f5075c3b0）。
   if (!token && channel === "bigmodel" && text(read("oauth:active_provider")) === "zai_cn") {
-    let cnInfo = null;
-    let linked = null;
+    let cnInfo;
+    let linked;
     try {
       cnInfo = JSON.parse(read("oauth:zai_cn:user_info") || "null");
-    } catch (_cnInfoMalformed) {
+    } catch {
       // 国内用户资料 JSON 损坏时保持 null，跳过关联账号复用。
+      cnInfo = null;
     }
     try {
       linked = JSON.parse(read("oauth:linked_bigmodel") || "null");
-    } catch (_linkedMalformed) {
+    } catch {
       // 关联账号 JSON 损坏时保持 null，跳过关联账号复用。
+      linked = null;
     }
     const cnId = profileIdOf(cnInfo, "zai_cn");
     const linkedToken = text(linked?.accessToken);
@@ -200,6 +205,7 @@ export async function readZCodeLocal(channel, options = {}) {
         adoptAllowedOrigin();
       } catch (_invalidOriginUrl) {
         // 端点 URL 非法或含凭据时保留 base 的 origin，不覆盖为不可信来源。
+        void _invalidOriginUrl;
       }
       return {
         site: channel,

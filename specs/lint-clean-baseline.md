@@ -12,6 +12,12 @@
 8. Split oversized modules by coherent responsibility and preserve existing public entrypoints through explicit re-exports. Stateful classes retain one owner; extracted execution helpers borrow that owner's state through narrow types rather than keeping a parallel cache, queue, connection or cleanup path.
 9. Preserve all pre-existing local feature changes. Type, schema, protocol, event order, default values, side-effect timing and fail-closed guards remain unchanged; any actual behavior defect discovered during cleanup gets a specific regression and a documented semantic correction.
 
+### Service and provider warning cleanup
+
+- Keep the existing recovery decisions in team action parsing, memory directory selection, extension usage and scanning, OCR cleanup and local provider processing. Use explicit fallback control flow where available. When only discarding an expected failure, retain its descriptive binding and reason and explicitly discard the value without logging it.
+- In the team approval integration test, establish that both session creation and message submission were observed before checking their payloads against the protocol schemas. Both commands must still carry the room's selected mode.
+- Verify the existing failure paths, the empty-catch gate, embedded worker consistency and notice inventory. No runtime contract, state owner, persistence format, lint rule or release workflow changes.
+
 ### CLI adapter cleanup (rules 7–9)
 
 - Scope: `adapters/src/{storage,config,fs,browser,skills}/**`; public entrypoints, callable arity, defaults, persisted serialization, SQL text, historical migration versions and transaction/lock ordering remain unchanged. Oversized definitions and migration lists may move to responsibility-specific modules while keeping their original order.

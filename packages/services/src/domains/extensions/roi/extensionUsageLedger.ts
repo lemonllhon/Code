@@ -84,11 +84,13 @@ export function readSkillUsageSignalsFromSqlite(
     db = scanSkillRows();
   } catch (_dbUnavailable) {
     // 数据库尚未初始化或结构较旧时安全降级为空统计，绝不阻断技能列表加载。
+    void _dbUnavailable;
   } finally {
     try {
       db?.close();
     } catch (_closeIgnored) {
       // 只读句柄关闭失败不影响已读取的统计结果。
+      void _closeIgnored;
     }
   }
   return counts;
@@ -139,11 +141,13 @@ export function readMcpUsageFromSqlite(
     db = scanMcpRows();
   } catch (_mcpDbUnavailable) {
     // 兼容旧库或未建库状态。
+    void _mcpDbUnavailable;
   } finally {
     try {
       db?.close();
     } catch (_closeIgnored) {
       // 只读句柄关闭失败不影响已读取的 MCP 统计结果。
+      void _closeIgnored;
     }
   }
   return byServer;
@@ -172,6 +176,7 @@ export async function syncMcpFirstSeenWatermark(
     await loadSeen();
   } catch (_noWatermarkFile) {
     // 首次运行无水位文件。
+    void _noWatermarkFile;
   }
   const activeSet = new Set(serverNames);
   for (const name of activeSet) {
@@ -199,6 +204,7 @@ export async function syncMcpFirstSeenWatermark(
       await persistSeen();
     } catch (_readOnlyDir) {
       // 只读目录或权限受限时保留内存结果，不阻断列表展示。
+      void _readOnlyDir;
     }
   }
   return seen;

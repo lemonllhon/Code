@@ -141,8 +141,9 @@ export async function scanExtensionDirectory(
     };
     try {
       await scanOne();
-    } catch (_fileReadFailed) {
+    } catch {
       // 单文件读取失败跳过，不阻断同目录其余文件的安全审计。
+      continue;
     }
   }
   const report = scanner.report();

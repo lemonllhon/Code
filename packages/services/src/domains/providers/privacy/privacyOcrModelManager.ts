@@ -331,6 +331,7 @@ export class PrivacyOcrModelManager {
       await removeStale();
     } catch (_rootDirUnavailable) {
       // rootDir 尚未创建或读取受限时忽略清理
+      void _rootDirUnavailable;
     }
   }
 }

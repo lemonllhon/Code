@@ -218,11 +218,12 @@ export function parseTeamActionsFromReply(rawText: string): {
     if (rawText.slice(regex.lastIndex).trim()) continue;
     const jsonBody = match[1]?.trim();
     if (!jsonBody) continue;
-    let rawJson: unknown = null;
+    let rawJson: unknown;
     try {
       rawJson = JSON.parse(jsonBody);
-    } catch (_invalidActionJson) {
+    } catch {
       // 模型输出半截或格式错误的结构化动作块时安全降级为纯可见文本，不中断群时间线。
+      continue;
     }
     const parsed = rawJson === null ? null : teamActionsEnvelopeSchema.safeParse(rawJson);
     if (parsed?.success && Object.keys(parsed.data).length > 0) lastParsed = parsed.data;

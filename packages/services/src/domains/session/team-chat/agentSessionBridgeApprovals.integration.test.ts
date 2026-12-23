@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseCommandEnvelope, type CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
+import {
+  commandPayloadSchemas,
+  parseCommandEnvelope,
+  type CommandEnvelope,
+} from "@lcode/shared/lcode-protocol-v4";
 import type { LCodeSessionStateSnapshot } from "@lcode/shared";
 import type { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
 import { createTeamChatService } from "./node.js";
@@ -137,10 +141,13 @@ test("agentSessionBridge extracts real pendingPermissions detail, sends optionId
     }
 
     assert.equal(approvalResolvedOption, "allowOnce");
+    // 缺少命令时先明确指出缺失的步骤，避免可选链返回 undefined 后被类型断言掩盖。
     const createEnv = seenEnvelopes.find((e) => e.type === "createSession");
-    assert.equal((createEnv?.payload as { config?: { mode?: string } }).config?.mode, "yolo");
+    assert.ok(createEnv, "Expected a createSession command");
+    assert.equal(commandPayloadSchemas.createSession.parse(createEnv.payload).config?.mode, "yolo");
     const sendEnv = seenEnvelopes.find((e) => e.type === "sendText");
-    assert.equal((sendEnv?.payload as { mode?: string }).mode, "yolo");
+    assert.ok(sendEnv, "Expected a sendText command");
+    assert.equal(commandPayloadSchemas.sendText.parse(sendEnv.payload).mode, "yolo");
     const finalSnap = await service.getRoomSnapshot({ roomId: created.room.roomId });
     assert.ok(finalSnap?.messages.some((m) => m.text.includes("命令已批准并完成检查")));
   } finally {
