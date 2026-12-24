@@ -1,9 +1,12 @@
-import { useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { TeamMember, TeamRoomControlInput, TeamRoomMutation } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { cn } from "@/shared/lib/utils.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamModelSelect } from "./TeamModelSelect.js";
+import { TeamSkillPicker } from "./TeamSkillPicker.js";
 import { checkpointTitles, teamMemberIssue } from "./teamCheckpointView.js";
 import {
   decodeModelSelectionKey,
@@ -21,6 +24,14 @@ const MEMBER_STATUS_I18N: Record<TeamMember["status"], string> = {
   awaiting_approval: "teamChat.room.memberStatusAwaitingApproval",
   paused: "teamChat.room.memberStatusPaused",
   failed: "teamChat.room.memberStatusFailed",
+};
+
+const MEMBER_STATUS_TEXT_COLOR: Readonly<Partial<Record<TeamMember["status"], string>>> = {
+  working: "text-emerald-700 dark:text-emerald-400",
+  rate_limited: "text-amber-700 dark:text-amber-400",
+  awaiting_approval: "text-red-600 dark:text-red-400",
+  paused: "text-amber-700 dark:text-amber-400",
+  failed: "text-red-600 dark:text-red-400",
 };
 
 export function TeamRoomMemberCard({
@@ -42,34 +53,60 @@ export function TeamRoomMemberCard({
 }) {
   const { intl } = useLCodeIntl();
   const t = (id: string) => intl.formatMessage({ id });
-  const [skillDraft, setSkillDraft] = useState("");
   const selectedModelOption = findTeamModelOption(member.modelSelection, modelOptions);
   const reasoningChoices = selectedModelOption?.reasoningLevels ?? [];
   const issue = teamMemberIssue(member);
   const observing = issue === "observation";
+  const statusLabel = t(
+    observing || issue === "session" ? checkpointTitles[issue] : MEMBER_STATUS_I18N[member.status],
+  );
+  const currentReasoning =
+    member.modelSelection?.options?.reasoningLevel ??
+    selectedModelOption?.defaultReasoningLevel ??
+    reasoningChoices[0] ??
+    "";
 
   return (
     <div
       data-testid={`team-member-card-${member.roleName}`}
-      className="flex flex-col gap-2 rounded-lg border border-border bg-background p-2.5"
+      className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-background/75 p-3 transition-colors hover:border-border"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <TeamMemberAvatar avatar={member.avatar} color={member.color} size="sm" />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <TeamMemberAvatar
+            avatar={member.avatar}
+            color={member.color}
+            roleName={member.roleName}
+            status={member.status}
+            size="sm"
+          />
           <div className="min-w-0">
-            <div className="truncate text-ui-sm font-medium text-foreground">
-              {member.displayName}
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-ui-sm font-semibold text-foreground">
+                {member.displayName}
+              </span>
+              {member.isAdmin ? (
+                <span className="shrink-0 rounded-md bg-amber-500/14 px-1.5 py-px text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                  {t("teamChat.builder.adminBadge")}
+                </span>
+              ) : null}
+              {member.readOnly ? (
+                <span className="shrink-0 rounded-md bg-stone-500/12 px-1.5 py-px text-[10px] font-medium text-stone-700 dark:text-stone-300">
+                  {t("teamChat.builder.readOnlyBadge")}
+                </span>
+              ) : null}
             </div>
-            <div className="text-ui-xs text-foreground-muted">
-              {t(
-                observing || issue === "session"
-                  ? checkpointTitles[issue]
-                  : MEMBER_STATUS_I18N[member.status],
+            <div
+              className={cn(
+                "text-ui-xs text-foreground-subtlest",
+                MEMBER_STATUS_TEXT_COLOR[member.status],
               )}
+            >
+              {statusLabel}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {member.status === "working" ? (
             <Button
               size="sm"
@@ -90,7 +127,7 @@ export function TeamRoomMemberCard({
               onClick={() =>
                 void onMutate({ kind: "removeMember", roomId, memberId: member.memberId })
               }
-              className="rounded p-1 text-foreground-subtlest hover:bg-surface-hover hover:text-destructive"
+              className="rounded-md p-1 text-foreground-subtlest transition-colors hover:bg-surface-hover hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
             </button>
@@ -99,41 +136,34 @@ export function TeamRoomMemberCard({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <select
-          data-testid={`team-member-model-select-${member.roleName}`}
+        <TeamModelSelect
+          testId={`team-member-model-select-${member.roleName}`}
+          ariaLabel={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
           disabled={observing}
-          aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
+          size="xs"
+          align="end"
           value={encodeModelSelectionKey(member.modelSelection)}
-          onChange={(e) =>
+          modelOptions={modelOptions}
+          emptyLabel={t("teamChat.builder.modelDefault")}
+          onChange={(nextKey) =>
             void onMutate({
               kind: "updateMemberModel",
               roomId,
               memberId: member.memberId,
-              modelSelection:
-                decodeModelSelectionKey(e.target.value, undefined, modelOptions) ?? null,
+              modelSelection: decodeModelSelectionKey(nextKey, undefined, modelOptions) ?? null,
             })
           }
-          className="h-7 min-w-0 flex-1 rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
-        >
-          <option value="">{t("teamChat.builder.modelDefault")}</option>
-          {modelOptions.map((opt) => (
-            <option key={opt.key} value={opt.key}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          className="min-w-0 flex-1"
+        />
         {member.modelSelection && reasoningChoices.length > 1 ? (
-          <select
-            data-testid={`team-member-reasoning-select-${member.roleName}`}
+          <OptionSelect
+            testId={`team-member-reasoning-select-${member.roleName}`}
+            label={`${member.displayName} ${t("teamChat.builder.reasoningLabel")}`}
             disabled={observing}
-            aria-label={`${member.displayName} ${t("teamChat.builder.reasoningLabel")}`}
-            value={
-              member.modelSelection.options?.reasoningLevel ??
-              selectedModelOption?.defaultReasoningLevel ??
-              reasoningChoices[0] ??
-              ""
-            }
-            onChange={(e) => {
+            size="sm"
+            value={currentReasoning}
+            options={reasoningChoices.map((lvl) => ({ value: lvl, label: lvl }))}
+            onChange={(nextLevel) => {
               if (!member.modelSelection) return;
               void onMutate({
                 kind: "updateMemberModel",
@@ -143,60 +173,51 @@ export function TeamRoomMemberCard({
                   ...member.modelSelection,
                   options: {
                     ...member.modelSelection.options,
-                    reasoningLevel: e.target.value,
+                    reasoningLevel: nextLevel,
                   },
                 },
               });
             }}
-            className="h-7 w-20 shrink-0 rounded border border-border bg-surface-subtle/50 px-1.5 text-ui-xs text-foreground"
-          >
-            {reasoningChoices.map((lvl) => (
-              <option key={lvl} value={lvl}>
-                {lvl}
-              </option>
-            ))}
-          </select>
+            className="h-7 w-[72px] shrink-0 rounded-lg px-2 text-ui-xs"
+          />
         ) : null}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <span className="shrink-0 text-ui-xs text-foreground-subtlest">
-          {t("teamChat.room.fallbackModelShort")}:
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-[11px] text-foreground-subtlest">
+          {t("teamChat.room.fallbackModelShort")}
         </span>
-        <select
-          data-testid={`team-member-fallback-select-${member.roleName}`}
+        <TeamModelSelect
+          testId={`team-member-fallback-select-${member.roleName}`}
+          ariaLabel={`${member.displayName} ${t("teamChat.builder.fallbackLabel")}`}
           disabled={observing}
-          aria-label={`${member.displayName} ${t("teamChat.builder.fallbackLabel")}`}
+          size="xs"
+          align="end"
           value={encodeModelSelectionKey(member.fallbackSelection)}
-          onChange={(e) =>
+          modelOptions={modelOptions}
+          emptyLabel={t("teamChat.builder.fallbackNone")}
+          onChange={(nextKey) =>
             void onMutate({
               kind: "updateMemberModel",
               roomId,
               memberId: member.memberId,
-              fallbackSelection:
-                decodeModelSelectionKey(e.target.value, undefined, modelOptions) ?? null,
+              fallbackSelection: decodeModelSelectionKey(nextKey, undefined, modelOptions) ?? null,
             })
           }
-          className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-ui-xs text-foreground"
-        >
-          <option value="">{t("teamChat.builder.fallbackNone")}</option>
-          {modelOptions.map((opt) => (
-            <option key={opt.key} value={opt.key}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          className="min-w-0 flex-1 bg-transparent"
+        />
       </div>
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1.5">
         {member.skills.map((skill) => (
           <span
             key={skill}
-            className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.25 text-ui-xs text-foreground"
+            className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface-subtle/80 px-2 py-0.5 text-ui-xs text-foreground"
           >
             {skill}
             <button
               type="button"
+              className="text-foreground-subtlest transition-colors hover:text-foreground"
               onClick={() =>
                 void onMutate({
                   kind: "updateMemberSkills",
@@ -210,51 +231,20 @@ export function TeamRoomMemberCard({
             </button>
           </span>
         ))}
-        {availableSkills.length > 0 ? (
-          <select
-            data-testid={`team-member-skill-select-${member.roleName}`}
-            value=""
-            onChange={(e) => {
-              const picked = e.target.value;
-              if (!picked) return;
-              void onMutate({
-                kind: "updateMemberSkills",
-                roomId,
-                memberId: member.memberId,
-                skills: [...new Set([...member.skills, picked])],
-              });
-            }}
-            className="h-6 max-w-[130px] rounded border border-border bg-background px-1 text-ui-xs text-foreground"
-          >
-            <option value="">+ Skill</option>
-            {availableSkills
-              .filter((s) => !member.skills.includes(s.name))
-              .map((skill) => (
-                <option key={skill.id} value={skill.name}>
-                  {skill.name}
-                </option>
-              ))}
-          </select>
-        ) : null}
-        <input
-          value={skillDraft}
-          onChange={(e) => setSkillDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              const val = skillDraft.trim();
-              if (!val) return;
-              setSkillDraft("");
-              void onMutate({
-                kind: "updateMemberSkills",
-                roomId,
-                memberId: member.memberId,
-                skills: [...new Set([...member.skills, val])],
-              });
-            }
-          }}
-          placeholder="+ Skill"
-          className="h-6 w-20 rounded border border-border bg-background px-1.5 text-ui-xs text-foreground"
+        <TeamSkillPicker
+          testId={`team-member-skill-select-${member.roleName}`}
+          selectedSkills={member.skills}
+          availableSkills={availableSkills}
+          disabled={observing}
+          onAddSkill={(picked) =>
+            void onMutate({
+              kind: "updateMemberSkills",
+              roomId,
+              memberId: member.memberId,
+              skills: [...new Set([...member.skills, picked])],
+            })
+          }
+          placeholder={t("teamChat.builder.skillsPlaceholder")}
         />
       </div>
     </div>

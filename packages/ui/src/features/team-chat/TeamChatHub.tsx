@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, Sparkles, Users } from "lucide-react";
+import { MessageSquarePlus, Plus, Sparkles, Users } from "lucide-react";
 import type { ITeamChatService } from "@lcode/services";
 import type {
   CreateTeamRoomInput,
@@ -12,6 +12,8 @@ import type {
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { cn } from "@/shared/lib/utils.js";
+import { TeamHubPresets } from "./TeamHubPresets.js";
 import { TeamHubRoomCard } from "./TeamHubRoomCard.js";
 import { TeamQuickDraftCard } from "./TeamQuickDraftCard.js";
 import { useTeamChatSummaryList, useTeamRoomArchive } from "./useTeamChat.js";
@@ -150,23 +152,33 @@ export function TeamChatHub({
     );
   };
 
+  const filterBtnClass = (active: boolean) =>
+    cn(
+      "h-7 rounded-md px-2.5 text-ui-xs transition-colors",
+      active
+        ? "bg-background font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/70"
+        : "text-foreground-muted hover:bg-surface-hover/70 hover:text-foreground",
+    );
+
   return (
     <div
       data-testid="team-chat-hub"
-      className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6"
+      className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8"
     >
-      <section className="rounded-xl border border-border bg-surface-subtle/60 p-4 md:p-5">
+      <section className="rounded-2xl border border-border/80 bg-surface-subtle/50 p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <Users className="size-5 text-foreground" />
-              <h1 className="text-ui-lg font-semibold text-foreground">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background/75 text-foreground-subtle shadow-xs">
+              <Users className="size-4.5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-ui-lg font-semibold tracking-tight text-foreground">
                 {t("teamChat.hub.title")}
               </h1>
+              <p className="mt-0.5 text-ui-caption leading-relaxed text-foreground-muted">
+                {t("teamChat.hub.subtitle")}
+              </p>
             </div>
-            <p className="mt-1 text-ui-caption text-foreground-muted">
-              {t("teamChat.hub.subtitle")}
-            </p>
           </div>
           <Button
             variant="default"
@@ -175,9 +187,9 @@ export function TeamChatHub({
             onClick={() =>
               onOpenBuilder(projects.find((p) => p.workspaceKey === filterKey)?.workspaceKey)
             }
-            className="shrink-0 gap-1.5"
+            className="h-8 shrink-0 gap-1.5 rounded-lg px-3"
           >
-            <Plus className="size-4" />
+            <Plus className="size-3.5" />
             {t("teamChat.hub.customBuilderBtn")}
           </Button>
         </div>
@@ -194,13 +206,13 @@ export function TeamChatHub({
               }
             }}
             placeholder={t("teamChat.hub.quickPlaceholder")}
-            className="min-w-0 flex-1 text-ui-base"
+            className="h-10 min-w-0 flex-1 rounded-xl border-input-border bg-background/80 px-3.5 text-ui-base placeholder:text-foreground-subtlest"
           />
           <Button
             data-testid="team-chat-quick-submit"
             disabled={!quickPrompt.trim() || parsing}
             onClick={() => void handleQuickParse()}
-            className="shrink-0 gap-1.5"
+            className="h-10 shrink-0 gap-1.5 rounded-xl px-4"
           >
             <Sparkles className="size-4" />
             {parsing ? t("teamChat.hub.quickParsing") : t("teamChat.hub.quickSubmit")}
@@ -229,26 +241,28 @@ export function TeamChatHub({
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-ui-base font-semibold text-foreground">
-            {t(archived ? "teamChat.hub.archivedRooms" : "teamChat.hub.activeRooms")} (
-            {filteredRooms.length})
+          <h2 className="flex items-center gap-1.5 text-ui-base font-semibold text-foreground">
+            <span>{t(archived ? "teamChat.hub.archivedRooms" : "teamChat.hub.activeRooms")}</span>
+            <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-ui-xs font-medium tabular-nums text-foreground-muted">
+              {filteredRooms.length}
+            </span>
           </h2>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-surface-subtle/40 p-0.5">
             <Button
               size="sm"
-              variant={filterKey === "all" ? "secondary" : "ghost"}
+              variant="ghost"
               aria-pressed={filterKey === "all"}
               onClick={() => setFilterKey("all")}
-              className="h-7 px-2.5 text-ui-xs"
+              className={filterBtnClass(filterKey === "all")}
             >
               {t("teamChat.hub.filterAll")}
             </Button>
             <Button
               size="sm"
-              variant={filterKey === "free" ? "secondary" : "ghost"}
+              variant="ghost"
               aria-pressed={filterKey === "free"}
               onClick={() => setFilterKey("free")}
-              className="h-7 px-2.5 text-ui-xs"
+              className={filterBtnClass(filterKey === "free")}
             >
               {t("teamChat.hub.filterFree")}
             </Button>
@@ -256,20 +270,23 @@ export function TeamChatHub({
               <Button
                 key={p.workspaceKey}
                 size="sm"
-                variant={filterKey === p.workspaceKey ? "secondary" : "ghost"}
+                variant="ghost"
                 aria-pressed={filterKey === p.workspaceKey}
                 onClick={() => setFilterKey(p.workspaceKey)}
-                className="h-7 max-w-[140px] truncate px-2.5 text-ui-xs"
+                className={cn(
+                  filterBtnClass(filterKey === p.workspaceKey),
+                  "max-w-[140px] truncate",
+                )}
               >
                 {p.label}
               </Button>
             ))}
             <Button
               size="sm"
-              variant={archived ? "secondary" : "ghost"}
+              variant="ghost"
               aria-pressed={archived}
               onClick={() => setFilterKey("archived")}
-              className="h-7 px-2.5 text-ui-xs"
+              className={filterBtnClass(archived)}
             >
               {t("teamChat.hub.filterArchived")}
             </Button>
@@ -288,8 +305,13 @@ export function TeamChatHub({
             </Button>
           </div>
         ) : filteredRooms.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border p-6 text-center text-ui-caption text-foreground-muted">
-            {t(archived ? "teamChat.hub.emptyArchive" : "teamChat.hub.emptyRooms")}
+          <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/80 bg-surface-subtle/25 px-6 py-8 text-center">
+            <span className="inline-flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-foreground-subtlest">
+              <MessageSquarePlus className="size-4.5" />
+            </span>
+            <p className="max-w-md text-ui-caption text-foreground-muted">
+              {t(archived ? "teamChat.hub.emptyArchive" : "teamChat.hub.emptyRooms")}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -306,44 +328,10 @@ export function TeamChatHub({
         )}
       </section>
 
-      <section className="flex flex-col gap-2.5">
-        <h2 className="text-ui-sm font-semibold text-foreground-muted">
-          {t("teamChat.hub.presetsTitle")}
-        </h2>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          {(
-            [
-              {
-                id: "fullstack",
-                title: t("teamChat.hub.presetFullstackTitle"),
-                desc: t("teamChat.hub.presetFullstackDesc"),
-              },
-              {
-                id: "debug",
-                title: t("teamChat.hub.presetDebugTitle"),
-                desc: t("teamChat.hub.presetDebugDesc"),
-              },
-              {
-                id: "content",
-                title: t("teamChat.hub.presetContentTitle"),
-                desc: t("teamChat.hub.presetContentDesc"),
-              },
-            ] as const
-          ).map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              disabled={creating}
-              data-testid={`team-preset-${preset.id}`}
-              onClick={() => void handleLaunchPreset(preset.id)}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-border bg-surface-subtle/40 p-3.5 text-left transition-colors hover:bg-surface-hover"
-            >
-              <span className="text-ui-sm font-semibold text-foreground">{preset.title}</span>
-              <span className="text-ui-xs text-foreground-muted">{preset.desc}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      <TeamHubPresets
+        creating={creating}
+        onLaunchPreset={(preset) => void handleLaunchPreset(preset)}
+      />
     </div>
   );
 }

@@ -164,6 +164,7 @@ nul
 !/packages/web/test/workflow-role-and-model-routing.test.mjs
 !/packages/web/test/feedback-center.test.mjs
 !/packages/web/test/team-chat.test.mjs
+!/packages/web/test/team-chat-hub-lifecycle-cases.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/feedback-center.html

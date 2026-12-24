@@ -248,7 +248,12 @@ export function TeamRoomComposer({
               onClick={() => insertMention(member.displayName)}
               className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-1 text-ui-xs text-foreground hover:bg-surface-hover"
             >
-              <TeamMemberAvatar avatar={member.avatar} color={member.color} size="xs" />
+              <TeamMemberAvatar
+                avatar={member.avatar}
+                color={member.color}
+                roleName={member.roleName}
+                size="xs"
+              />
               <span>@{member.displayName}</span>
             </button>
           ))}

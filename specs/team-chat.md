@@ -251,6 +251,12 @@ sequenceDiagram
   - 自动识别隔离方式（提及分支/隔离/Worktree 时推荐 `worktree`）、所需角色（中英文别名覆盖 10 个内置研发角色 + 已有自定义角色）及显式提及的供应商/模型关键词（如 `DeepSeek`、`Claude`、`GPT`、`Gemini`、`WorkBuddy`）；
   - 返回可编辑的 `QuickTeamDraft` 确认卡，支持行内调整项目、隔离方式与每位成员的具体模型、推理强度和 429 备用模型，确认后一步创建并立即发出首轮任务。
 - **自定义拉群**：支持手动选择绑定项目（含远端与自由群）、隔离模式（共享工作区 / Worktree）、群管理员、勾选任意内置或自定义角色，并为每位成员独立指定具体 `ModelSelection`、推理强度、429 `fallbackSelection` 及专属 `skills[]`。
+- **成员配置与换模选择器 UI（纯展示层，不改状态所有者）**：
+  - 主模型、429 备用模型、断点换模、快速组队草稿及行内加人中的模型选择统一使用 `TeamModelSelect`：按供应商分组（展示供应商 Logo 与模型数），按模型目录显示名/modelId 与供应商名过滤，超过 6 个模型时显示搜索框；选项展示目录显示名、视觉能力徽标与计费徽标。空值项（跟随默认/无备用）仅在传入 `emptyLabel` 且未输入搜索词时展示；禁用期间收起浮层，恢复可用后不自动重开旧浮层。触发器以 `data-value` 暴露当前编码 key，选项以 `data-model-option` 暴露编码 key。
+  - 项目、隔离方式、角色、推理档位与角色记忆范围等枚举下拉统一使用 `OptionSelect`（内部以 `option:` 前缀区分空值与占位，触发器暴露 `data-value`）。
+  - 技能挂载统一使用 `TeamSkillPicker` 浮层选择器（替代原下拉 + 独立文本输入双控件）：过滤已选技能、按名称/描述匹配，支持点击已装技能或输入名称后回车添加；成员侧在 `observing` 状态下禁用。写入仍走原 `onChange` / `updateMemberSkills` 去重并集与断点 `updateMemberModel` 变异路径，不新增本地持久化事实源。
+  - 成员头像 `TeamMemberAvatar` 优先按内置 `roleName`（其次按头像首字）映射角色图标并使用柔和 ring 色调，Chief 默认琥珀色；传入 `status` 时在右下角显示状态点。群大厅筛选栏为分段控件，底部预设小队卡片由独立 `TeamHubPresets` 组件渲染，保持页面组件低于路径行数上限。
+  - 以上组件所有可见提示文案均来自 `teamChat.*` 中英文 i18n（含模型搜索占位/空态、技能添加入口与空态提示），不硬编码单语言文案。Chromium 回归（`packages/web/test/team-chat.test.mjs`、`team-chat-observation.test.mjs`）通过 `data-value` 与 `[data-slot="popover-content"] [data-model-option]` / `[data-skill-option]` / `[data-slot="select-item"]` 交互验证。
 
 ---
 

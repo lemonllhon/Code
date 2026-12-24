@@ -6,8 +6,10 @@ import type {
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
+import { TeamModelSelect } from "./TeamModelSelect.js";
 import { encodeModelSelectionKey, type TeamModelOption } from "./teamChatModels.js";
 
 export function TeamQuickDraftCard({
@@ -67,39 +69,39 @@ export function TeamQuickDraftCard({
             className="text-ui-sm"
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-ui-xs text-foreground-muted">
             {t("teamChat.builder.projectLabel")}
           </span>
-          <select
-            data-testid="quick-draft-project-select"
+          <OptionSelect
+            testId="quick-draft-project-select"
+            label={t("teamChat.builder.projectLabel")}
             value={draftProjectKey}
-            onChange={(e) => onProjectKeyChange(e.target.value)}
-            className="h-9 rounded-md border border-border bg-background px-2.5 text-ui-sm text-foreground"
-          >
-            <option value="">{t("teamChat.builder.projectFreeOption")}</option>
-            {projects.map((p) => (
-              <option key={p.workspaceKey} value={p.workspaceKey}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={onProjectKeyChange}
+            options={[
+              { value: "", label: t("teamChat.builder.projectFreeOption") },
+              ...projects.map((p) => ({ value: p.workspaceKey, label: p.label })),
+            ]}
+            className="h-9 w-full rounded-lg text-ui-sm"
+          />
+        </div>
         {draftProjectKey ? (
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="text-ui-xs text-foreground-muted">
               {t("teamChat.builder.isolationLabel")}
             </span>
-            <select
-              data-testid="quick-draft-isolation-select"
+            <OptionSelect
+              testId="quick-draft-isolation-select"
+              label={t("teamChat.builder.isolationLabel")}
               value={draftIsolation}
-              onChange={(e) => onIsolationChange(e.target.value as TeamWorkspaceIsolation)}
-              className="h-9 rounded-md border border-border bg-background px-2.5 text-ui-sm text-foreground"
-            >
-              <option value="shared">{t("teamChat.builder.isolationShared")}</option>
-              <option value="worktree">{t("teamChat.builder.isolationWorktree")}</option>
-            </select>
-          </label>
+              onChange={(val) => onIsolationChange(val as TeamWorkspaceIsolation)}
+              options={[
+                { value: "shared", label: t("teamChat.builder.isolationShared") },
+                { value: "worktree", label: t("teamChat.builder.isolationWorktree") },
+              ]}
+              className="h-9 w-full rounded-lg text-ui-sm"
+            />
+          </div>
         ) : null}
       </div>
 
@@ -113,33 +115,31 @@ export function TeamQuickDraftCard({
               <TeamMemberAvatar
                 avatar={member.avatar ?? member.displayName}
                 color={member.color}
+                roleName={member.roleName}
                 size="sm"
               />
               <span className="text-ui-sm font-medium text-foreground">{member.displayName}</span>
               {member.isAdmin ? (
-                <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-ui-xs text-blue-600 dark:text-blue-400">
+                <span className="rounded-md bg-amber-500/14 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                   {t("teamChat.builder.adminBadge")}
                 </span>
               ) : null}
               {member.readOnly ? (
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-ui-xs text-amber-700 dark:text-amber-300">
+                <span className="rounded-md bg-stone-500/12 px-1.5 py-0.5 text-[11px] font-medium text-stone-700 dark:text-stone-300">
                   {t("teamChat.builder.readOnlyBadge")}
                 </span>
               ) : null}
             </div>
-            <select
-              aria-label={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
+            <TeamModelSelect
+              ariaLabel={`${member.displayName} ${t("teamChat.builder.modelLabel")}`}
+              size="sm"
+              align="end"
               value={encodeModelSelectionKey(member.modelSelection)}
-              onChange={(e) => onMemberModelChange(idx, e.target.value)}
-              className="h-8 max-w-full rounded border border-border bg-background px-2 text-ui-xs text-foreground"
-            >
-              <option value="">{t("teamChat.builder.modelDefault")}</option>
-              {modelOptions.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              modelOptions={modelOptions}
+              emptyLabel={t("teamChat.builder.modelDefault")}
+              onChange={(nextKey) => onMemberModelChange(idx, nextKey)}
+              className="w-full max-w-[260px]"
+            />
           </div>
         ))}
       </div>

@@ -9,6 +9,7 @@ import type {
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TeamBuilderMemberCard } from "./TeamBuilderMemberCard.js";
@@ -70,7 +71,6 @@ export function TeamRoomBuilder({
   const [customName, setCustomName] = useState("");
   const [customPrompt, setCustomPrompt] = useState("");
   const [customReadOnly, setCustomReadOnly] = useState(false);
-  const [skillDraftByIdx, setSkillDraftByIdx] = useState<Record<number, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   const toggleTemplateRole = (tpl: TeamRoleTemplate) => {
@@ -113,16 +113,6 @@ export function TeamRoomBuilder({
     updater: (member: CreateTeamRoomMemberInput) => CreateTeamRoomMemberInput,
   ) => {
     setMembers((prev) => prev.map((m, i) => (i === idx ? updater(m) : m)));
-  };
-
-  const handleAddSkill = (idx: number) => {
-    const raw = (skillDraftByIdx[idx] ?? "").trim();
-    if (!raw) return;
-    updateMember(idx, (m) => ({
-      ...m,
-      skills: [...new Set([...(m.skills ?? []), raw])],
-    }));
-    setSkillDraftByIdx((prev) => ({ ...prev, [idx]: "" }));
   };
 
   const handleSubmit = async () => {
@@ -180,40 +170,40 @@ export function TeamRoomBuilder({
           />
         </label>
 
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-ui-xs font-medium text-foreground-muted">
             {t("teamChat.builder.projectLabel")}
           </span>
-          <select
-            data-testid="team-builder-project-select"
+          <OptionSelect
+            testId="team-builder-project-select"
+            label={t("teamChat.builder.projectLabel")}
             value={projectKey}
-            onChange={(e) => setProjectKey(e.target.value)}
-            className="h-9 rounded-md border border-border bg-background px-2.5 text-ui-sm text-foreground"
-          >
-            <option value="">{t("teamChat.builder.projectFreeOption")}</option>
-            {projects.map((p) => (
-              <option key={p.workspaceKey} value={p.workspaceKey}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setProjectKey}
+            options={[
+              { value: "", label: t("teamChat.builder.projectFreeOption") },
+              ...projects.map((p) => ({ value: p.workspaceKey, label: p.label })),
+            ]}
+            className="h-9 w-full rounded-lg text-ui-sm"
+          />
+        </div>
 
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-ui-xs font-medium text-foreground-muted">
             {t("teamChat.builder.isolationLabel")}
           </span>
-          <select
-            data-testid="team-builder-isolation-select"
+          <OptionSelect
+            testId="team-builder-isolation-select"
+            label={t("teamChat.builder.isolationLabel")}
             disabled={!projectKey}
             value={isolation}
-            onChange={(e) => setIsolation(e.target.value as TeamWorkspaceIsolation)}
-            className="h-9 rounded-md border border-border bg-background px-2.5 text-ui-sm text-foreground disabled:opacity-50"
-          >
-            <option value="shared">{t("teamChat.builder.isolationShared")}</option>
-            <option value="worktree">{t("teamChat.builder.isolationWorktree")}</option>
-          </select>
-        </label>
+            onChange={(val) => setIsolation(val as TeamWorkspaceIsolation)}
+            options={[
+              { value: "shared", label: t("teamChat.builder.isolationShared") },
+              { value: "worktree", label: t("teamChat.builder.isolationWorktree") },
+            ]}
+            className="h-9 w-full rounded-lg text-ui-sm"
+          />
+        </div>
       </section>
 
       <section className="flex flex-col gap-3 rounded-xl border border-border p-4">
@@ -249,7 +239,12 @@ export function TeamRoomBuilder({
                     : "border-border bg-background text-foreground-muted hover:bg-surface-hover",
                 )}
               >
-                <TeamMemberAvatar avatar={tpl.avatar} color={tpl.color} size="xs" />
+                <TeamMemberAvatar
+                  avatar={tpl.avatar}
+                  color={tpl.color}
+                  roleName={tpl.roleName}
+                  size="xs"
+                />
                 <span>{tpl.displayName}</span>
                 {tpl.readOnly ? (
                   <span className="text-foreground-subtlest">
@@ -309,9 +304,6 @@ export function TeamRoomBuilder({
               canRemove={members.length > 1}
               modelOptions={modelOptions}
               availableSkills={availableSkills}
-              skillDraft={skillDraftByIdx[idx] ?? ""}
-              onSkillDraftChange={(val) => setSkillDraftByIdx((prev) => ({ ...prev, [idx]: val }))}
-              onAddSkill={() => handleAddSkill(idx)}
               onRemove={() => setMembers((prev) => prev.filter((_, i) => i !== idx))}
               onChange={(updater) => updateMember(idx, updater)}
             />

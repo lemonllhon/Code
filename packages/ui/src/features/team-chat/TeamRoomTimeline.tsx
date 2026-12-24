@@ -15,6 +15,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TeamApprovalCards } from "./TeamApprovalCards.js";
 import { TeamMemberAvatar } from "./TeamChatAvatarMosaic.js";
 import { TeamLiveTurnBubbles } from "./TeamLiveTurnBubbles.js";
+import { TeamModelSelect } from "./TeamModelSelect.js";
 import { TeamToolActivity } from "./TeamToolActivity.js";
 import {
   checkpointAction,
@@ -178,6 +179,7 @@ export function TeamRoomTimeline({
             <TeamMemberAvatar
               avatar={senderMember?.avatar ?? msg.senderName}
               color={senderMember?.color}
+              roleName={senderMember?.roleName}
               size="md"
               className="mt-0.5"
             />
@@ -185,12 +187,12 @@ export function TeamRoomTimeline({
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
                 <span className="text-ui-sm font-semibold text-foreground">{msg.senderName}</span>
                 {senderMember?.isAdmin ? (
-                  <span className="rounded bg-blue-500/15 px-1.5 py-0.25 text-ui-xs text-blue-600 dark:text-blue-400">
+                  <span className="rounded-md bg-amber-500/14 px-1.5 py-px text-[10px] font-medium text-amber-800 dark:text-amber-300">
                     {t("teamChat.builder.adminBadge")}
                   </span>
                 ) : null}
                 {senderMember?.readOnly ? (
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.25 text-ui-xs text-amber-700 dark:text-amber-300">
+                  <span className="rounded-md bg-stone-500/12 px-1.5 py-px text-[10px] font-medium text-stone-700 dark:text-stone-300">
                     {t("teamChat.builder.readOnlyBadge")}
                   </span>
                 ) : null}
@@ -281,24 +283,23 @@ export function TeamRoomTimeline({
           </div>
           {switchTarget ? (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-ui-xs text-foreground">
-              <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                {applyToAllBlocked
-                  ? t("teamChat.room.checkpointSwitchModel")
-                  : t("teamChat.room.checkpointSwitchTarget", { name: switchTarget.displayName })}
-                <select
-                  data-testid="team-checkpoint-model-select"
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                <span>
+                  {applyToAllBlocked
+                    ? t("teamChat.room.checkpointSwitchModel")
+                    : t("teamChat.room.checkpointSwitchTarget", { name: switchTarget.displayName })}
+                </span>
+                <TeamModelSelect
+                  testId="team-checkpoint-model-select"
+                  ariaLabel={t("teamChat.room.checkpointSwitchModel")}
                   disabled={checkpoint.busy}
+                  size="sm"
                   value={replacementKey}
-                  onChange={(e) => setSelectedReplacementKey(e.target.value)}
-                  className="min-h-8 min-w-0 max-w-full rounded-lg border border-input-border bg-input px-2 text-ui-xs"
-                >
-                  {modelOptions.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  modelOptions={modelOptions}
+                  onChange={setSelectedReplacementKey}
+                  className="max-w-full min-w-[200px]"
+                />
+              </div>
               {checkpoint.canSwitchAll ? (
                 <label className="flex items-center gap-1.5">
                   <input

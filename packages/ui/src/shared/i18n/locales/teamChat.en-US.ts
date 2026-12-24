@@ -11,7 +11,7 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.hub.title": "Team Chat Workspace",
   "teamChat.hub.subtitle":
     "Assemble a project-bound or free multi-agent team in one sentence or customize every role and model — transparent collaboration with 429 checkpoint resume.",
-  "teamChat.hub.customBuilderBtn": "+ Custom Group",
+  "teamChat.hub.customBuilderBtn": "Custom Group",
   "teamChat.hub.quickPlaceholder":
     "Describe your team in one sentence, e.g., Spin up backend + frontend + reviewer for zcode-full login using DeepSeek and Claude in a worktree…",
   "teamChat.hub.quickSubmit": "Quick Team",
@@ -90,7 +90,7 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.builder.isolationShared": "Shared project workspace",
   "teamChat.builder.isolationWorktree": "Isolated Worktree branch (recommended for code edits)",
   "teamChat.builder.roleBankTitle": "Choose Team Roles",
-  "teamChat.builder.addCustomRole": "+ Custom Role",
+  "teamChat.builder.addCustomRole": "Custom Role",
   "teamChat.builder.customRoleName": "Role name (e.g., Writer / Security Advisor)",
   "teamChat.builder.customRolePrompt": "Role instructions (optional)",
   "teamChat.builder.customRoleReadOnly": "Read-only (block file edits)",
@@ -105,6 +105,10 @@ export const teamChatEnUS: Record<string, string> = {
   "teamChat.builder.fallbackNone": "None (pause at checkpoint on 429)",
   "teamChat.builder.skillsLabel": "Bound Skills",
   "teamChat.builder.skillsPlaceholder": "Type skill name and press Enter",
+  "teamChat.builder.modelSearchPlaceholder": "Search models or providers…",
+  "teamChat.builder.modelSearchEmpty": "No matching models",
+  "teamChat.builder.skillAddCustom": 'Add "{name}"',
+  "teamChat.builder.skillEmptyHint": "Type a name and press Enter to add",
   "teamChat.builder.adminBadge": "Admin",
   "teamChat.builder.readOnlyBadge": "Read-only",
   "teamChat.builder.createBtn": "Create Group",

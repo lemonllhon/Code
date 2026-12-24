@@ -11,7 +11,7 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.hub.title": "团队群聊工作台",
   "teamChat.hub.subtitle":
     "一句话由 Chief 自动匹配项目并拉齐角色，或自定义角色与模型——群聊过程全程透明，429 限流不丢断点。",
-  "teamChat.hub.customBuilderBtn": "+ 自定义拉群",
+  "teamChat.hub.customBuilderBtn": "自定义拉群",
   "teamChat.hub.quickPlaceholder":
     "跟 Chief 说一句话快速组队，例如：给 zcode-full 的登录模块拉个后端+前端+审查小队，后端用 DeepSeek、审查用 Claude，开独立分支…",
   "teamChat.hub.quickSubmit": "一句话建群",
@@ -78,7 +78,7 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.builder.isolationShared": "共享项目主工作区",
   "teamChat.builder.isolationWorktree": "独立 Worktree 分支（推荐并行改代码）",
   "teamChat.builder.roleBankTitle": "选择群成员角色",
-  "teamChat.builder.addCustomRole": "+ 自定义角色",
+  "teamChat.builder.addCustomRole": "自定义角色",
   "teamChat.builder.customRoleName": "角色名称（如：写手 / 安全顾问）",
   "teamChat.builder.customRolePrompt": "角色职责说明（可选）",
   "teamChat.builder.customRoleReadOnly": "只读权限（禁止写文件）",
@@ -92,6 +92,10 @@ export const teamChatZhCN: Record<string, string> = {
   "teamChat.builder.fallbackNone": "无（限流时停在断点等你换模）",
   "teamChat.builder.skillsLabel": "绑定 Skills",
   "teamChat.builder.skillsPlaceholder": "输入 Skill 名后回车添加",
+  "teamChat.builder.modelSearchPlaceholder": "搜索模型或供应商…",
+  "teamChat.builder.modelSearchEmpty": "无匹配模型",
+  "teamChat.builder.skillAddCustom": '添加 "{name}"',
+  "teamChat.builder.skillEmptyHint": "输入名称后回车添加",
   "teamChat.builder.adminBadge": "群管理员",
   "teamChat.builder.readOnlyBadge": "只读",
   "teamChat.builder.createBtn": "创建群聊",

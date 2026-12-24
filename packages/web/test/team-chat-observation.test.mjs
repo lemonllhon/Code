@@ -43,7 +43,12 @@ test(
       for (const button of [retry, quick, select, change])
         assert.equal(await button.isDisabled(), true);
       await page.evaluate(() => window.dispatchEvent(new Event("team-fixture:release-old-data")));
-      await select.selectOption("anthropic::claude-4.5-sonnet");
+      await select.click();
+      await page
+        .locator(
+          '[data-slot="popover-content"][data-state="open"] [data-model-option="anthropic::claude-4.5-sonnet"]',
+        )
+        .click();
       assert.equal(await result.count(), 1, "迟到的重试回包不能覆盖再次失败状态");
       await change.press("Enter");
       await card.waitFor({ state: "detached" });

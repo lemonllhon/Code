@@ -2,7 +2,9 @@ import { useState } from "react";
 import type { CreateTeamRoomMemberInput, TeamMember } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { TeamModelSelect } from "./TeamModelSelect.js";
 import {
   BUILTIN_TEAM_ROLE_TEMPLATES,
   decodeModelSelectionKey,
@@ -77,21 +79,23 @@ export function TeamAddMemberInline({
   return (
     <div
       data-testid="team-add-member-form"
-      className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-background p-2.5"
+      className="flex flex-col gap-2 rounded-xl border border-input-border-focused/40 bg-background/85 p-2.5"
     >
-      <select
-        data-testid="team-add-member-role-select"
+      <OptionSelect
+        testId="team-add-member-role-select"
+        label={t("teamChat.builder.roleBankTitle")}
+        size="sm"
         value={selectedRole}
-        onChange={(e) => setSelectedRole(e.target.value)}
-        className="h-7 rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
-      >
-        {allTemplates.map((tpl) => (
-          <option key={tpl.roleName} value={tpl.roleName}>
-            {tpl.displayName} ({tpl.roleName})
-          </option>
-        ))}
-        <option value="__custom__">{t("teamChat.builder.addCustomRole")}</option>
-      </select>
+        onChange={setSelectedRole}
+        options={[
+          ...allTemplates.map((tpl) => ({
+            value: tpl.roleName,
+            label: `${tpl.displayName} (${tpl.roleName})`,
+          })),
+          { value: "__custom__", label: t("teamChat.builder.addCustomRole") },
+        ]}
+        className="h-8 w-full rounded-lg text-ui-xs"
+      />
 
       {selectedRole === "__custom__" ? (
         <div className="flex flex-col gap-1.5">
@@ -107,25 +111,24 @@ export function TeamAddMemberInline({
               type="checkbox"
               checked={customReadOnly}
               onChange={(e) => setCustomReadOnly(e.target.checked)}
+              className="accent-brand"
             />
             {t("teamChat.builder.customRoleReadOnly")}
           </label>
         </div>
       ) : null}
 
-      <select
-        data-testid="team-add-member-model-select"
+      <TeamModelSelect
+        testId="team-add-member-model-select"
+        ariaLabel={t("teamChat.builder.modelLabel")}
+        size="sm"
+        align="end"
         value={modelKey}
-        onChange={(e) => setModelKey(e.target.value)}
-        className="h-7 rounded border border-border bg-surface-subtle/50 px-2 text-ui-xs text-foreground"
-      >
-        <option value="">{t("teamChat.builder.modelDefault")}</option>
-        {modelOptions.map((opt) => (
-          <option key={opt.key} value={opt.key}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        modelOptions={modelOptions}
+        emptyLabel={t("teamChat.builder.modelDefault")}
+        onChange={setModelKey}
+        className="w-full"
+      />
 
       <div className="flex justify-end gap-1.5">
         <Button size="sm" variant="ghost" onClick={onClose} className="h-7 px-2 text-ui-xs">

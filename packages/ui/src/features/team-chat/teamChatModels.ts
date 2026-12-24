@@ -1,6 +1,8 @@
+import type { ProviderConfigObject } from "@lcode/provider";
 import type { ModelSelectionView } from "@lcode/services";
 import type {
   CreateTeamRoomMemberInput,
+  ModelBilling,
   ModelSelection,
   ParseQuickTeamModelCandidate,
   ParseQuickTeamProjectCandidate,
@@ -8,6 +10,7 @@ import type {
   TeamRoomProjectBinding,
   TeamWorkspaceIsolation,
 } from "@lcode/shared";
+import { shouldShowModelVisionBadge } from "@/features/settings/providers/model/modelVisionBadge.js";
 
 export interface TeamRoleTemplate {
   readonly roleName: string;
@@ -88,12 +91,26 @@ export interface TeamModelOption {
   readonly key: string;
   readonly providerId: string;
   readonly providerName: string;
+  readonly providerLogo?: ProviderConfigObject["logo"] | null;
+  readonly providerChannelId?: string;
   readonly modelId: string;
   readonly modelName: string;
+  readonly displayName?: string;
+  readonly billing?: ModelBilling;
+  readonly supportsVisionInput?: boolean;
   readonly label: string;
   readonly reasoningLevels: readonly string[];
   readonly defaultReasoningLevel?: string;
   readonly defaultSpeed?: string;
+}
+
+function resolveProviderChannelId(
+  providerId: string,
+  access: ProviderConfigObject["access"],
+): string | undefined {
+  if (access?.type === "oauth-account") return access.channelId;
+  if (providerId.startsWith("oauth:")) return providerId.slice("oauth:".length);
+  return undefined;
 }
 
 export function flattenModelSelectionView(view?: ModelSelectionView | null): TeamModelOption[] {
@@ -101,19 +118,35 @@ export function flattenModelSelectionView(view?: ModelSelectionView | null): Tea
   const options: TeamModelOption[] = [];
   for (const provider of view.providers) {
     const providerName = provider.providerName ?? provider.providerId;
+    const providerLogo = provider.config?.logo ?? null;
+    const providerChannelId = resolveProviderChannelId(
+      provider.providerId,
+      provider.config?.access,
+    );
     for (const model of provider.models) {
       const modelName = model.modelId;
+      const displayName = model.catalog?.name?.trim() || model.modelId;
       const reasoningLevels = model.config?.optionSpecs?.reasoningLevel?.values ?? [];
       const defaultReasoningLevel = reasoningLevels.at(-1);
       const speedValues = model.config?.optionSpecs?.speed?.values ?? [];
       const defaultSpeed =
         speedValues.find((v) => v === "standard" || v === "default") ?? speedValues[0];
+      const supportsVisionInput = shouldShowModelVisionBadge(
+        model.modelId,
+        model.config?.properties?.inputFormat?.supportsImage,
+        provider.config?.access,
+      );
       options.push({
         key: `${provider.providerId}::${model.modelId}`,
         providerId: provider.providerId,
         providerName,
+        ...(providerLogo ? { providerLogo } : {}),
+        ...(providerChannelId ? { providerChannelId } : {}),
         modelId: model.modelId,
         modelName,
+        displayName,
+        ...(model.catalog?.billing ? { billing: model.catalog.billing } : {}),
+        ...(supportsVisionInput ? { supportsVisionInput: true } : {}),
         label: `${providerName} / ${modelName}`,
         reasoningLevels,
         ...(defaultReasoningLevel ? { defaultReasoningLevel } : {}),

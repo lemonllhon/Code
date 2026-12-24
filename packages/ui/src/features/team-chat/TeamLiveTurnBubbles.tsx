@@ -84,6 +84,8 @@ export function TeamLiveTurnBubbles({
           <TeamMemberAvatar
             avatar={member.avatar}
             color={member.color}
+            roleName={member.roleName}
+            status={member.status}
             size="md"
             className="mt-0.5"
           />
@@ -91,7 +93,7 @@ export function TeamLiveTurnBubbles({
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
               <span className="text-ui-sm font-semibold text-foreground">{member.displayName}</span>
               {member.isAdmin ? (
-                <span className="rounded bg-blue-500/15 px-1.5 py-0.25 text-ui-xs text-blue-600 dark:text-blue-400">
+                <span className="rounded-md bg-amber-500/14 px-1.5 py-px text-[10px] font-medium text-amber-800 dark:text-amber-300">
                   {t("teamChat.builder.adminBadge")}
                 </span>
               ) : null}

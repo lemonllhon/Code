@@ -11,6 +11,7 @@ import type {
   TeamWorkspaceIsolation,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TeamAddMemberInline } from "./TeamAddMemberInline.js";
@@ -144,28 +145,30 @@ export function TeamRoomRightPanel({
               </div>
               {bindOpen ? (
                 <div className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
-                  <select
-                    data-testid="team-bind-project-select"
+                  <OptionSelect
+                    testId="team-bind-project-select"
+                    label={t("teamChat.builder.projectLabel")}
+                    size="sm"
                     value={bindKey}
-                    onChange={(e) => setBindKey(e.target.value)}
-                    className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"
-                  >
-                    <option value="">{t("teamChat.builder.projectFreeOption")}</option>
-                    {projects.map((p) => (
-                      <option key={p.workspaceKey} value={p.workspaceKey}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setBindKey}
+                    options={[
+                      { value: "", label: t("teamChat.builder.projectFreeOption") },
+                      ...projects.map((p) => ({ value: p.workspaceKey, label: p.label })),
+                    ]}
+                    className="h-8 w-full rounded-lg text-ui-xs"
+                  />
                   {bindKey ? (
-                    <select
+                    <OptionSelect
+                      label={t("teamChat.builder.isolationLabel")}
+                      size="sm"
                       value={bindIsolation}
-                      onChange={(e) => setBindIsolation(e.target.value as TeamWorkspaceIsolation)}
-                      className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"
-                    >
-                      <option value="shared">{t("teamChat.builder.isolationShared")}</option>
-                      <option value="worktree">{t("teamChat.builder.isolationWorktree")}</option>
-                    </select>
+                      onChange={(val) => setBindIsolation(val as TeamWorkspaceIsolation)}
+                      options={[
+                        { value: "shared", label: t("teamChat.builder.isolationShared") },
+                        { value: "worktree", label: t("teamChat.builder.isolationWorktree") },
+                      ]}
+                      className="h-8 w-full rounded-lg text-ui-xs"
+                    />
                   ) : null}
                   <Button
                     size="sm"

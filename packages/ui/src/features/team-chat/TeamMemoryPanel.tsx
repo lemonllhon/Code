@@ -3,6 +3,7 @@ import { ShieldAlert, Trash2 } from "lucide-react";
 import type { TeamMemoryEntry, TeamMember, TeamRoomMutation } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
 export function TeamMemoryPanel({
@@ -75,17 +76,17 @@ export function TeamMemoryPanel({
         </Button>
       </div>
       {memoryScope === "role" ? (
-        <select
+        <OptionSelect
+          label={t("teamChat.room.memoryRoleTab")}
+          size="sm"
           value={memoryRoleKey}
-          onChange={(e) => setMemoryRoleKey(e.target.value)}
-          className="h-8 rounded border border-border bg-background px-2 text-ui-xs text-foreground"
-        >
-          {members.map((m) => (
-            <option key={m.memberId} value={m.roleName}>
-              {m.displayName} ({m.roleName})
-            </option>
-          ))}
-        </select>
+          onChange={setMemoryRoleKey}
+          options={members.map((m) => ({
+            value: m.roleName,
+            label: `${m.displayName} (${m.roleName})`,
+          }))}
+          className="h-8 w-full rounded-lg text-ui-xs"
+        />
       ) : null}
       <Input
         data-testid="team-memory-title-input"

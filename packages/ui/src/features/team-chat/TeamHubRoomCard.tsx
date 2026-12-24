@@ -137,7 +137,7 @@ export function TeamHubRoomCard({
               key={m.memberId}
               className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.5 text-ui-xs text-foreground"
             >
-              <TeamMemberAvatar avatar={m.avatar} color={m.color} size="xs" />
+              <TeamMemberAvatar avatar={m.avatar} color={m.color} roleName={m.roleName} size="xs" />
               <span>{m.displayName}</span>
             </span>
           ))}
