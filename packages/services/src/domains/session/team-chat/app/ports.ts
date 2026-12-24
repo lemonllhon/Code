@@ -67,6 +67,8 @@ export interface TeamChatStorePort {
   listMessages(roomId: string, afterSeq?: number): TeamMessage[];
   /** 同事务维护对应的任务卡。只有首次委派需要传入标题。 */
   upsertCall(call: TeamCall, taskTitle?: string): TeamCall;
+  /** 在提交本次成功结果的同一事务中判定是否为批次最后一项。 */
+  finishCall(call: TeamCall): boolean;
   listCalls(roomId: string): TeamCall[];
   upsertGoal(roomId: string, goal: TeamGoal | null, pastGoals: readonly TeamGoal[]): void;
   getGoalState(roomId: string): { goal: TeamGoal | null; pastGoals: TeamGoal[] };
@@ -148,6 +150,8 @@ export interface TeamMemberExecutionPort {
     note?: string;
   }): Promise<void>;
 }
+
+export type MemberTurnOutcome = "batch_completed" | undefined;
 
 export interface MemberTurnDispatchContext {
   inviteSeq?: number;

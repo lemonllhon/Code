@@ -1,4 +1,8 @@
-import { isTeamSessionFailure, resolveTeamCheckpoint } from "@lcode/shared";
+import {
+  canResumeTeamCheckpoint,
+  isTeamSessionFailure,
+  resolveTeamCheckpoint,
+} from "@lcode/shared";
 import { needsTurnObservation } from "./shouldObserveMemberTurn.js";
 import type {
   TeamApproval,
@@ -10,6 +14,7 @@ import type {
 } from "@lcode/shared";
 import type {
   MemberTurnDispatchContext,
+  MemberTurnOutcome,
   TeamChatStorePort,
   TeamMemberExecutionPort,
 } from "./ports.js";
@@ -31,12 +36,12 @@ export interface TeamControlHandlerDeps {
     roomId: string,
     memberId: string,
     context: MemberTurnDispatchContext,
-  ) => Promise<void>;
+  ) => Promise<MemberTurnOutcome>;
   readonly settleBatchBarrier: (
     roomId: string,
     batchId: string,
     callerMemberId: string,
-    observeOnly?: boolean,
+    allowSummary: boolean,
   ) => Promise<void>;
   readonly settleRoomIdleStatus: (roomId: string) => void;
 }
@@ -48,11 +53,12 @@ export async function handleResumeCheckpoint(
   const room = deps.store.getRoom(input.roomId);
   if (!room) throw new Error(`Team room not found: ${input.roomId}`);
   const members = deps.store.listMembers(room.roomId);
+  const calls = deps.store.listCalls(room.roomId);
   const {
     blockedMembers,
     blockedCalls: failedCalls,
     doneCalls: completedSiblings,
-  } = resolveTeamCheckpoint(members, deps.store.listCalls(room.roomId));
+  } = resolveTeamCheckpoint(members, calls);
   // 查询已受理的任务与重发是两种不同的操作。混合断点先只查进度，不能附带换模或重发其他成员。
   const observations = blockedMembers.filter((member) =>
     needsTurnObservation(deps.store, room, member),
@@ -70,11 +76,14 @@ export async function handleResumeCheckpoint(
   // 重复点击或旧客户端的断点请求不能在成员已经执行或结算后再次唤起管理员。
   if (
     targets.length === 0 ||
-    room.archivedAt !== undefined ||
-    room.status === "archived" ||
-    room.status === "paused_approval" ||
-    room.status === "running" ||
-    members.some((m) => m.status === "working" || m.status === "awaiting_approval") ||
+    !canResumeTeamCheckpoint(
+      room,
+      members,
+      calls,
+      deps.store.listApprovals(room.roomId),
+      Boolean(input.memberId),
+    ) ||
+    targets.some((m) => deps.store.isRoomTurnActive(room.roomId, m.memberId)) ||
     (input.memberId && !targets.some((m) => m.memberId === input.memberId))
   ) {
     return deps.store.getRoomSnapshot(room.roomId)!;
@@ -110,7 +119,7 @@ export async function handleResumeCheckpoint(
   if (blockedCalls.length > 0) {
     const { batchId, callerMemberId } = blockedCalls[0]!;
     void (async () => {
-      await Promise.all(
+      const results = await Promise.all(
         blockedCalls.map((call) => {
           const retried: TeamCall = {
             ...call,
@@ -134,7 +143,12 @@ export async function handleResumeCheckpoint(
         deps.store.getRoom(room.roomId)?.partIndex !== room.partIndex
       )
         return;
-      await deps.settleBatchBarrier(room.roomId, batchId, callerMemberId, observeOnly);
+      await deps.settleBatchBarrier(
+        room.roomId,
+        batchId,
+        callerMemberId,
+        !observeOnly && results.includes("batch_completed"),
+      );
       deps.settleRoomIdleStatus(room.roomId);
     })();
   } else {

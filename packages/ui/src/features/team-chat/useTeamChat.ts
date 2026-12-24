@@ -163,6 +163,19 @@ export function useTeamChatRoomState(
   const generation = useRef(0);
   const snapshotReads = useRef({ next: 0, applied: 0 });
 
+  const applySnapshot = useCallback(
+    (version: number, read: number, snap: TeamRoomSnapshot | null, incremental = false) => {
+      // 原模型或换模重试可能立即失败。失败消息触发的读取先到时，不能再用派发时
+      // “仍在执行”的控制回包覆盖断点。工具进度也可能同序号更新，故所有快照共用请求顺序。
+      if (version !== generation.current || read < snapshotReads.current.applied) return;
+      if (snap && (snap.room.roomId !== roomId || snap.latestSeq < latestSeqRef.current)) return;
+      snapshotReads.current.applied = read;
+      latestSeqRef.current = snap?.latestSeq ?? 0;
+      setSnapshot((prev) => (incremental ? mergeRoomSnapshot(prev, snap) : snap));
+    },
+    [roomId],
+  );
+
   const loadSnapshot = useCallback(
     async (incremental: boolean) => {
       // 全量刷新、切换群和删除使旧请求失效；同一批流式增量仍按消息序号合并。
@@ -180,24 +193,14 @@ export function useTeamChatRoomState(
           roomId,
           ...(incremental && latestSeqRef.current > 0 ? { afterSeq: latestSeqRef.current } : {}),
         });
-        if (version !== generation.current) return;
-        // 工具进度不递增消息序号。新快照已含请求游标后的全部消息，迟到的旧快照
-        // 不能覆盖同一序号的正文，也不能让已完成的成员重新显示为运行中。
-        if (read < snapshotReads.current.applied) return;
-        snapshotReads.current.applied = read;
-        if (snap) {
-          latestSeqRef.current = Math.max(latestSeqRef.current, snap.latestSeq);
-          setSnapshot((prev) => (incremental ? mergeRoomSnapshot(prev, snap) : snap));
-        } else {
-          setSnapshot(null);
-        }
+        applySnapshot(version, read, snap, incremental);
       } catch (error) {
         logger.warn("[TeamChat] getRoomSnapshot failed", error);
       } finally {
         if (version === generation.current) setLoading(false);
       }
     },
-    [roomId, service],
+    [applySnapshot, roomId, service],
   );
 
   useEffect(() => {
@@ -257,28 +260,24 @@ export function useTeamChatRoomState(
     async (mutation: TeamRoomMutation): Promise<TeamRoomSnapshot | null> => {
       if (!service) return null;
       const version = generation.current;
+      const read = ++snapshotReads.current.next;
       const next = await service.mutateRoom(mutation);
-      if (version === generation.current && next && next.room.roomId === roomId) {
-        latestSeqRef.current = next.latestSeq;
-        setSnapshot(next);
-      }
+      if (next) applySnapshot(version, read, next);
       return next;
     },
-    [roomId, service],
+    [applySnapshot, service],
   );
 
   const controlRoom = useCallback(
     async (input: TeamRoomControlInput): Promise<TeamRoomSnapshot | null> => {
       if (!service) return null;
       const version = generation.current;
+      const read = ++snapshotReads.current.next;
       const next = await service.controlRoom(input);
-      if (version === generation.current && next.room.roomId === roomId) {
-        latestSeqRef.current = next.latestSeq;
-        setSnapshot(next);
-      }
+      applySnapshot(version, read, next);
       return next;
     },
-    [roomId, service],
+    [applySnapshot, service],
   );
 
   const listMemories = useCallback(

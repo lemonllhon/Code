@@ -3,6 +3,59 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "team-chat retries a failed model while its sibling is still running",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 320]) {
+      const page = await browser.newPage({ viewport: { width, height: 860 } });
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.setDefaultTimeout(12000);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/team-chat.html`);
+      const el = (id) => page.getByTestId(id);
+      await el("team-chat-quick-input").fill("给 zcode-full 组建后端、前端和审查小队");
+      await el("team-chat-quick-submit").click();
+      await el("team-chat-quick-confirm-btn").click();
+      await el("team-room-input").fill("模拟并行失败");
+      await el("team-room-send-btn").click();
+      const card = el("team-checkpoint-card");
+      await card.getByText(/后端工程师.*执行失败/).waitFor();
+      assert.ok(await card.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      const retry = el("team-checkpoint-retry-same-btn");
+      const quick = el("team-composer-quick-continue");
+      const select = el("team-checkpoint-model-select");
+      const change = el("team-checkpoint-switch-resume-btn");
+      await el("team-room-input").fill("模拟审批");
+      await el("team-room-send-btn").click();
+      const approval = page.locator('[data-testid^="team-approval-approve-"]').first();
+      await approval.waitFor();
+      for (const button of [retry, quick, select, change])
+        assert.equal(await button.isDisabled(), true);
+      await approval.click();
+      await page.getByText("审批已通过并继续执行").waitFor();
+      for (const button of [retry, quick, select, change])
+        assert.equal(await button.isEnabled(), true, `parallel retry: ${button}`);
+      assert.equal(await el("team-bind-project-toggle").isDisabled(), true);
+      await (width === 320 ? quick : retry).press("Enter");
+      const result = el("team-room-timeline").getByText("backend 原模型 再次失败", { exact: true });
+      await result.waitFor();
+      for (const button of [retry, quick, select, change])
+        assert.equal(await button.isDisabled(), true);
+      await page.evaluate(() => window.dispatchEvent(new Event("team-fixture:release-old-data")));
+      await select.selectOption("anthropic::claude-4.5-sonnet");
+      assert.equal(await result.count(), 1, "迟到的重试回包不能覆盖再次失败状态");
+      await change.press("Enter");
+      await card.waitFor({ state: "detached" });
+      await el("team-room-timeline").getByText("backend claude-4.5-sonnet 已完成").waitFor();
+      assert.match(await el("team-member-card-frontend").textContent(), /执行中/);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  },
+);
+
+test(
   "team-chat checks accepted turns without retrying and preserves undelivered approvals",
   { timeout: 90000 },
   async (t) => {

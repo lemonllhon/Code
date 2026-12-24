@@ -1,7 +1,9 @@
 import {
+  canResumeTeamCheckpoint,
   isTeamSessionFailure,
   isTeamTurnObservation,
   resolveTeamCheckpoint,
+  type TeamApproval,
   type TeamCall,
   type TeamMember,
   type TeamRoom,
@@ -47,10 +49,11 @@ export function teamCheckpointView(
   room: TeamRoom,
   members: readonly TeamMember[],
   calls: readonly TeamCall[],
+  approvals: readonly TeamApproval[],
   submitting: boolean,
 ) {
   // 独立回合失败时，旧委派记录仍在快照中。只用调度器认定的本次断点展示成果及确定换模对象。
-  const { blockedMembers, blockedCalls, doneCalls } = resolveTeamCheckpoint(members, calls);
+  const { blockedMembers, doneCalls } = resolveTeamCheckpoint(members, calls);
   const reason = teamCheckpointReason(room, blockedMembers);
   if (!reason) return null;
   // 同次邀请还有其他失败时，协调器先核对原任务。此时不能把查看进度描述成换模重试。
@@ -60,7 +63,6 @@ export function teamCheckpointView(
   const switchable = observationTarget
     ? []
     : blockedMembers.filter((member) => teamMemberIssue(member) !== "session");
-  const batchId = blockedCalls[0]?.batchId;
   return {
     reason,
     blockedMembers,
@@ -72,18 +74,8 @@ export function teamCheckpointView(
         ? undefined
         : (switchable.find((m) => m.status === "rate_limited") ?? switchable[0]),
     canSwitchAll: switchable.length > 1 && switchable.length === blockedMembers.length,
-    busy:
-      submitting ||
-      room.status === "running" ||
-      room.status === "paused_approval" ||
-      (reason !== "stagnant" && blockedMembers.length === 0) ||
-      calls.some(
-        (call) =>
-          call.batchId === batchId && (call.status === "running" || call.status === "queued"),
-      ) ||
-      members.some(
-        (member) => member.status === "working" || member.status === "awaiting_approval",
-      ),
+    // 同批其他人仍在工作时，普通模型失败已可单独重试。两处入口沿用协调器的准入判定。
+    busy: submitting || !canResumeTeamCheckpoint(room, members, calls, approvals),
   };
 }
 

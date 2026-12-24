@@ -1,4 +1,5 @@
 export * from "./teamChatTypes.js";
+export { canResumeTeamCheckpoint } from "./teamCheckpointAdmission.js";
 import { z } from "zod";
 import { modelSelectionSchema } from "../providers/model-selection.js";
 import {

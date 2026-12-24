@@ -23,6 +23,7 @@ import { handleControlRoom } from "./controlHandler.js";
 import type { RoomDeletion } from "./roomDeletion.js";
 import type {
   MemberTurnDispatchContext,
+  MemberTurnOutcome,
   TeamChatStorePort,
   TeamMemberExecutionPort,
 } from "./ports.js";
@@ -198,11 +199,11 @@ export class TeamChatCoordinator {
     roomId: string,
     memberId: string,
     context: MemberTurnDispatchContext,
-  ): Promise<void> {
-    if (this.deletion.isStopping(roomId)) return Promise.resolve();
+  ): Promise<MemberTurnOutcome> {
+    if (this.deletion.isStopping(roomId)) return Promise.resolve(undefined);
     // 各窗口的 CLI 驻留状态互不相通。派发前登记回合，阻止另一窗口抢先删除。
     const release = this.store.tryEnterRoomTurn(roomId, memberId);
-    if (!release) return Promise.resolve();
+    if (!release) return Promise.resolve(undefined);
     return this.deletion.track(
       roomId,
       runSingleMemberTurn(
@@ -274,7 +275,7 @@ export class TeamChatCoordinator {
     if (createdCalls.length === 0) return;
     this.notifyRoom(roomId, "updated");
 
-    await Promise.all(
+    const results = await Promise.all(
       createdCalls.map((call) =>
         this.executeMemberTurn(roomId, call.targetMemberId, { assignedCall: call }),
       ),
@@ -283,14 +284,19 @@ export class TeamChatCoordinator {
       !this.deletion.isStopping(roomId) &&
       this.store.getRoom(roomId)?.partIndex === room.partIndex
     )
-      await this.settleBatchBarrier(roomId, batchId, caller.memberId);
+      await this.settleBatchBarrier(
+        roomId,
+        batchId,
+        caller.memberId,
+        results.includes("batch_completed"),
+      );
   }
 
   private async settleBatchBarrier(
     roomId: string,
     batchId: string,
     callerMemberId: string,
-    observeOnly = false,
+    allowSummary: boolean,
   ): Promise<void> {
     if (this.deletion.isStopping(roomId)) return;
     const room = this.store.getRoom(roomId);
@@ -298,22 +304,9 @@ export class TeamChatCoordinator {
     const batchCalls = this.store.listCalls(roomId).filter((c) => c.batchId === batchId);
     if (batchCalls.length === 0) return;
 
-    const hasBlocked = batchCalls.some(
-      (c) => c.status === "rate_limited" || c.status === "failed" || c.status === "paused",
-    );
-    if (hasBlocked) {
-      const hasRateLimited = batchCalls.some((c) => c.status === "rate_limited");
-      this.store.updateRoom({
-        ...room,
-        status: hasRateLimited ? "paused_rate_limit" : "idle",
-        updatedAt: this.nowFn(),
-      });
-      this.notifyRoom(roomId, "updated");
-      return;
-    }
-
-    // 检查迟到结果只收口既有任务，不能启动新的管理员汇总轮次。
-    if (observeOnly || batchCalls.some((c) => c.status !== "done"))
+    // 仅最后完成者可启动汇总。其他路径（含观察旧任务）交由统一空闲判定收口，
+    // 防止局部失败覆盖仍在执行、等待审批或已暂停的群状态。
+    if (!allowSummary || batchCalls.some((c) => c.status !== "done"))
       return this.notifyRoom(roomId, "updated");
     const sig = computeProgressSignature(batchCalls);
     const nextStagnant =

@@ -497,6 +497,30 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
           });
           notify(input.roomId, "message");
         }, 400);
+      } else if (input.text.startsWith("模拟并行失败")) {
+        const chief = snap.members.find((m) => m.isAdmin)!;
+        const backend = snap.members.find((m) => m.roleName === "backend")!;
+        const frontend = snap.members.find((m) => m.roleName === "frontend")!;
+        const batchId = nextId("batch");
+        const failedId = nextId("call");
+        backend.status = "failed";
+        backend.lastFailureSource = { kind: "call", callId: failedId };
+        backend.lastErrorCode = "execution_error";
+        frontend.status = "working";
+        snap.room.status = "running";
+        snap.calls = [backend, frontend].map((member) => ({
+          callId: member === backend ? failedId : nextId("call"),
+          roomId: input.roomId,
+          batchId,
+          callerMemberId: chief.memberId,
+          targetMemberId: member.memberId,
+          goal: member.roleName,
+          status: member === backend ? "failed" : "running",
+          attempt: 1,
+          startedAt: Date.now(),
+          ...(member === backend ? { endedAt: Date.now(), errorCode: member.lastErrorCode } : {}),
+        }));
+        notify(input.roomId, "updated");
       } else if (input.text.startsWith("模拟断点")) {
         const chief = snap.members.find((m) => m.isAdmin)!;
         const frontend = snap.members.find((m) => m.roleName === "frontend")!;
@@ -793,6 +817,34 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
       const snap = rooms.get(input.roomId);
       if (!snap) throw new Error("Room not found");
       if (input.action === "resumeCheckpoint") {
+        if (snap.room.status === "running" && snap.calls.some((c) => c.status === "failed")) {
+          const call = snap.calls.find((c) => c.status === "failed")!;
+          const target = snap.members.find((m) => m.memberId === call.targetMemberId)!;
+          if (input.memberId !== target.memberId || input.applyToAllBlocked)
+            throw new Error("Parallel retry must target the failed member");
+          // 模拟派发回包在新一次失败通知后才送达。保留同批成员，不能因重试清空整个批次。
+          const dispatched = structuredClone(snap);
+          dispatched.members.find((m) => m.memberId === target.memberId)!.status = "working";
+          dispatched.calls.find((c) => c.callId === call.callId)!.status = "running";
+          if (input.modelSelection) target.modelSelection = input.modelSelection;
+          call.attempt += 1;
+          const failedAgain = call.attempt === 2;
+          if (!failedAgain) {
+            target.status = "done";
+            call.status = "done";
+          }
+          appendMsg(snap, {
+            envelope: "event",
+            senderType: "system",
+            senderName: "群协调器",
+            text: `${target.roleName} ${input.modelSelection?.modelId ?? "原模型"} ${failedAgain ? "再次失败" : "已完成"}`,
+            mentions: [],
+            attachments: [],
+          });
+          notify(input.roomId, "message");
+          if (failedAgain) await waitForRelease();
+          return dispatched;
+        }
         if (rejectNextResume) {
           rejectNextResume = false;
           throw new Error("fixture: submission failed");
@@ -887,7 +939,7 @@ function createInMemoryTeamChatFixtureService(): ITeamChatService {
               }
             : a,
         );
-        snap.room.status = "idle";
+        snap.room.status = snap.members.some((m) => m.status === "working") ? "running" : "idle";
         appendMsg(snap, {
           envelope: "event",
           senderType: "system",

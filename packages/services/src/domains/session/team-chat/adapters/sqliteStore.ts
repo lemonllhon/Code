@@ -18,7 +18,7 @@ import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host
 import type { TeamChatStorePort, TeamSessionRecord } from "../app/ports.js";
 import { TEAM_CHAT_SCHEMA_SQL, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
 import { TeamSessionHistory } from "./sqliteSessionHistory.js";
-import { writeTeamCall, writeTeamTask } from "./sqliteTasks.js";
+import { finishTeamCall, writeTeamCall, writeTeamTask } from "./sqliteTasks.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as {
@@ -257,6 +257,10 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
 
   upsertCall(call: TeamCall, taskTitle?: string): TeamCall {
     return teamWrite(this.db, () => writeTeamCall(this.db, call, taskTitle));
+  }
+
+  finishCall(call: TeamCall): boolean {
+    return teamWrite(this.db, () => finishTeamCall(this.db, call));
   }
 
   listCalls(roomId: string): TeamCall[] {

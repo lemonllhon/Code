@@ -18,6 +18,29 @@ export function writeTeamTask(db: SqliteDatabase, task: TeamTask): TeamTask {
   return task;
 }
 
+/** 原委派与手动重试可能同时结算，只有写入最后一项的事务取得汇总权。 */
+export function finishTeamCall(db: SqliteDatabase, call: TeamCall): boolean {
+  const { roomId, callId, batchId, attempt } = call;
+  // 过期结果和已经完成的回调都不能覆盖新尝试或再次触发汇总。
+  const current = db
+    .prepare(`
+    SELECT 1 FROM team_calls WHERE room_id = ? AND call_id = ?
+      AND json_extract(data_json, '$.batchId') = ?
+      AND json_extract(data_json, '$.attempt') = ?
+      AND json_extract(data_json, '$.status') = 'running'
+  `)
+    .get(roomId, callId, batchId, attempt);
+  if (!current || call.status !== "done") return false;
+  writeTeamCall(db, call);
+  return !db
+    .prepare(`
+    SELECT 1 FROM team_calls WHERE room_id = ?
+      AND json_extract(data_json, '$.batchId') = ?
+      AND json_extract(data_json, '$.status') <> 'done' LIMIT 1
+  `)
+    .get(roomId, batchId);
+}
+
 /** 仅在已有写事务内调用。等待整批结束会导致先失败和重试中的成员长时间显示旧状态。 */
 export function writeTeamCall(db: SqliteDatabase, call: TeamCall, taskTitle?: string): TeamCall {
   db.prepare(

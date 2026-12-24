@@ -190,11 +190,11 @@ export function TeamChatWorkspace({
       roomState.snapshot;
     const checkpoint = room.deletionPending
       ? null
-      : teamCheckpointView(room, members, calls, resumingRoomId === room.roomId);
+      : teamCheckpointView(room, members, calls, approvals, resumingRoomId === room.roomId);
     const handleMutation = async (mutation: TeamRoomMutation) => {
       if (!room.deletionPending) await roomState.mutateRoom(mutation);
     };
-    // 输入区和时间线共用提交状态，避免并行成员尚未结算时从另一处重复恢复。
+    // 输入区和时间线共用提交状态，避免同一断点从另一处重复恢复。
     const handleControl = async (control: TeamRoomControlInput) => {
       if (room.deletionPending) return;
       if (control.action !== "resumeCheckpoint") {

@@ -27,6 +27,19 @@ function fixture(t: TestContext, ...roomIds: string[]) {
   return store;
 }
 
+test("only the current attempt that completes a batch can trigger its summary", (t) => {
+  const store = fixture(t, "one");
+  const retry = { ...call, attempt: 2 };
+  const sibling = { ...call, callId: "other", targetMemberId: "other" };
+  store.upsertCall(retry);
+  store.upsertCall(sibling);
+  assert.equal(store.finishCall({ ...call, status: "done" }), false);
+  assert.equal(store.listCalls("one").find((c) => c.callId === call.callId)?.attempt, 2);
+  assert.equal(store.finishCall({ ...sibling, status: "done" }), false);
+  assert.equal(store.finishCall({ ...retry, status: "done" }), true);
+  assert.equal(store.finishCall({ ...retry, status: "done" }), false);
+});
+
 test("long goals and results remain valid on a queued task without shortening the call", (t) => {
   const store = fixture(t, "one");
   const goal = "检查".repeat(300);

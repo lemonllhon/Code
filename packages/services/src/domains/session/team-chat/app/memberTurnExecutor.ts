@@ -14,6 +14,7 @@ import { coordinationFollowup } from "./coordinationDecision.js";
 import type {
   MemberTurnDispatchContext,
   MemberTurnExecutorDeps,
+  MemberTurnOutcome,
   MemberTurnRunRequest,
 } from "./ports.js";
 
@@ -30,7 +31,7 @@ export async function runSingleMemberTurn(
   roomId: string,
   memberId: string,
   context: MemberTurnDispatchContext,
-): Promise<void> {
+): Promise<MemberTurnOutcome> {
   const { store, runner, activeAbortByKey, nowFn, notifyRoom, appendSystemEvent } = deps;
   const room = store.getRoom(roomId);
   if (!room) return;
@@ -307,8 +308,9 @@ export async function runSingleMemberTurn(
       updatedAt: endNow,
     });
     // 房间在整批成员及汇总结束后统一收口，避免派发前短暂切到空闲。
+    let completedBatch = false;
     if (context.assignedCall) {
-      store.upsertCall({
+      completedBatch = store.finishCall({
         ...context.assignedCall,
         status: "done",
         endedAt: endNow,
@@ -345,6 +347,7 @@ export async function runSingleMemberTurn(
     if (delegates?.length && !abortController.signal.aborted) {
       await deps.onAdminDelegations(roomId, updatedMember, delegates);
     }
+    if (completedBatch) return "batch_completed";
   } catch (err) {
     // 底层 V4 命令拒收或 RPC 异常必须收敛为失败状态并通知用户，避免成员永远停在「执行中」。
     if (!currentPart()) return;
