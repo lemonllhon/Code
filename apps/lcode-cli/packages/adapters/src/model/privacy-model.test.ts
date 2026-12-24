@@ -207,10 +207,12 @@ test("persistence failure, blocked rule and unknown tool placeholders never disp
     }).generateText(request),
   );
   assert.equal(calls, 0);
-  await assert.rejects(
-    withModelPrivacy(inner, { ...options, owner: f.owner }).generateText(request),
-    /Unknown privacy placeholder/u,
+  const result = await withModelPrivacy(inner, { ...options, owner: f.owner }).generateText(
+    request,
   );
+  assert.deepEqual(result.toolCalls, [
+    { id: "bad", name: "Bash", input: {}, inputError: { code: "unknown_privacy_placeholder" } },
+  ]);
   assert.equal(calls, 1);
 });
 test("scope and native windows bind to privacy revision without modifying ciphertext", async (t) => {

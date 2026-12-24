@@ -108,7 +108,8 @@ desktop continuous / mobile replayable ← 同一错误事件与历史，不新�
 ### 产品规则与接口
 
 - 已确认通用模型适配器曾把非法 JSON、JSON `null` 和原生 `null` 转成普通空对象，随后被误报成字段缺失；没有必填字段的工具还可能接受这个空对象。工作流 actor 与普通会话共用此路径，修复适用于所有本地执行工具。
-- 模型适配器是模型参数解析结果的唯一所有者。`ModelToolCall` 增加可选 `inputError`，通过严格运行时 schema 表达 `{ code: "invalid_json" | "null_input", inputLength?: number }`。它只携带原因类别和原始字符数，不携带原始正文、JSON parser 的消息或猜测出的文件路径/内容。
+- 模型适配器是模型参数解析结果的唯一所有者。`ModelToolCall` 增加可选 `inputError`，通过严格运行时 schema 表达 `{ code: "invalid_json" | "null_input" | "unknown_privacy_placeholder", inputLength?: number }`。它只携带原因类别和可选的原始字符数，不携带原始正文、JSON parser 的消息或猜测出的文件路径/内容。
+- [脱敏还原失败](privacy-enhancement-2026-11-16.md)仅传错误码。提示模型从原始来源重新构造本次调用，不猜测占位符或复用已失效的参数，不重复已完成的操作。记忆循环须在进入工具策略与执行前拦截所有 `inputError` 并记为失败。
 - 解析失败的 `input: {}` 只作为已有模型历史、工具展示的安全占位；`inputError` 必须贯穿 streaming 与 non-streaming 的调用转换。执行器在初次输入校验阶段优先拒绝该调用，不允许 runtime schema 默认值、宽松 schema、Hook、权限确认或 handler 把它变成有效操作。
 - provider-visible 错误明确说明参数为非法/不完整 JSON，或参数为 `null`；说明本次没有执行工具，要求重新提交完整 JSON 对象，大内容可拆分提交。真正的 `{}` 缺参仍使用原字段级校验提示。
 - 不把所有解析失败归因为输出上限。`length`/`max_tokens` 与 `error` 保留原模型结束事实；仅依据 JSON 失败不能推断供应商中断、超出预算或服务端原因。

@@ -57,6 +57,30 @@ function toolResult(
   };
 }
 
+test("memory tools reject invalid arguments before an empty object can reach execution", async () => {
+  const h = harness([
+    { id: "blocked", name: "Read", input: {}, inputError: { code: "unknown_privacy_placeholder" } },
+    { id: "malformed", name: "Read", input: {}, inputError: { code: "invalid_json" } },
+    { id: "valid", name: "Read", input: { file_path: "fixture.md" } },
+  ]);
+  const actions: string[] = [];
+  const result = await runMemoryAgentLoop({
+    ...h.input,
+    executeTool: async (call) => {
+      actions.push(call.id);
+      return toolResult(call);
+    },
+  });
+  assert.deepEqual(actions, ["valid"]);
+  assert.equal(result.failedToolCalls, 2);
+  const errors = h.requests[1]!.messages.filter((message) => message.isError);
+  assert.deepEqual(
+    errors.map((message) => message.toolCallId),
+    ["blocked", "malformed"],
+  );
+  assert.match(String(errors[0]!.content), /original source/u);
+});
+
 test("tools in the same response execute in declaration order, including same-file writes", async () => {
   const calls = ["Read", "Write", "Edit"].map((name, index) => ({
     id: String(index),

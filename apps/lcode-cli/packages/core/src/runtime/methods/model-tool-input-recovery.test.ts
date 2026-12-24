@@ -111,8 +111,11 @@ for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const)
   });
 }
 
-for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const) {
-  test(`${mode} repairs only malformed arguments without replaying a successful sibling`, async () => {
+const repairCases = (["non-streaming", "end-of-stream", "during-stream"] as const).flatMap((mode) =>
+  (["invalid_json", "unknown_privacy_placeholder"] as const).map((code) => ({ mode, code })),
+);
+for (const { mode, code } of repairCases) {
+  test(`${mode} repairs ${code} without replaying a successful sibling`, async () => {
     const actions: string[] = [];
     let requests = 0;
     const { runtime, model } = createMockRuntime({
@@ -155,7 +158,7 @@ for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const)
               id: "bad-json",
               name: toolName,
               input: {},
-              inputError: { code: "invalid_json", inputLength: 2 },
+              inputError: { code },
             },
           ],
         };
@@ -170,6 +173,10 @@ for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const)
           /Required top-level fields.*command.*string/,
         );
         assert.match(JSON.stringify(feedback.content), /already completed/);
+        if (code === "unknown_privacy_placeholder") {
+          assert.match(JSON.stringify(feedback.content), /original source/);
+          assert.doesNotMatch(JSON.stringify(feedback.content), /invalid or incomplete JSON/);
+        }
         return {
           text: "",
           finishReason: "tool-calls",

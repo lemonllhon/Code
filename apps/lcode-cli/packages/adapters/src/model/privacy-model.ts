@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
-import type { Model, ModelRequest, ModelResult, ModelMessageContentBlock } from "@lcode/contracts";
+import type {
+  Model,
+  ModelRequest,
+  ModelResult,
+  ModelMessageContentBlock,
+  ModelToolCall,
+} from "@lcode/contracts";
 import type { EffectiveProviderExecutionPolicy, ExecutionPolicyObservation } from "@lcode/shared";
 import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
+import { UnknownPrivacyPlaceholderError } from "./privacy-restoration.js";
 import { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";
 import { privacyBusinessValues as strings, privacyToolText } from "./privacy-business-values.js";
 import { projectPrivacyMediaAsync } from "./privacy-media.js";
@@ -98,19 +105,40 @@ function project(
     })),
   };
 }
+function restoreToolCall(
+  call: ModelToolCall,
+  engine: PrivacyEngine,
+  executionObserved: boolean,
+): ModelToolCall {
+  try {
+    return { ...call, input: strings(call.input, (t) => engine.restoreValue(t, true)) };
+  } catch (error) {
+    // 直接抛出会把单次参数错误当作整条流中断，连带丢失兄弟调用的结果。
+    // 仅对尚未执行的本地调用丢弃全部参数，沿用执行器的拒绝回执。已执行的调用不可建议重做。
+    if (
+      call.providerExecuted ||
+      executionObserved ||
+      !(error instanceof UnknownPrivacyPlaceholderError) ||
+      error.stage !== "tool_input"
+    )
+      throw error;
+    return { id: call.id, name: call.name, input: {}, inputError: { code: error.code } };
+  }
+}
+
 function restoreResult(
   result: ModelResult,
   engine: PrivacyEngine,
   observation: ExecutionPolicyObservation,
 ): ModelResult {
+  const resultIds = new Set(result.toolResults?.map(({ id }) => id));
   return {
     ...result,
     text: engine.restore(result.text),
     reasoning: result.reasoning?.map((block) => restorePrivacyReasoning(block, engine)),
-    toolCalls: result.toolCalls?.map((call) => ({
-      ...call,
-      input: strings(call.input, (t) => engine.restoreValue(t, true)),
-    })),
+    toolCalls: result.toolCalls?.map((call) =>
+      restoreToolCall(call, engine, resultIds.has(call.id)),
+    ),
     toolResults: result.toolResults?.map((call) => ({
       ...call,
       input: strings(call.input, (t) => engine.restoreValue(t, true)),
@@ -206,6 +234,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
       const { projected, engine, observation } = await prepare(request);
       const text = new Map<string, PrivacyTextRestorer>(),
         tools = new Map<string, PrivacyTextRestorer>();
+      const providerExecuted = new Set<string>();
       const stream = (id: string, map: Map<string, PrivacyTextRestorer>, json = false) => {
         let r = map.get(id);
         if (!r) {
@@ -225,6 +254,9 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
           yield event;
           return;
         }
+        // 部分供应商只在参数开始时标注已执行，结束事件不能抹掉这一事实。
+        if (event.type === "tool_input_start" && event.providerExecuted)
+          providerExecuted.add(event.id);
         if (event.type === "text_delta") {
           const restored = stream(event.id ?? "", text).push(event.text);
           if (restored) yield { ...event, text: restored };
@@ -248,10 +280,11 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
         } else if (event.type === "tool_call")
           yield {
             ...event,
-            toolCall: {
-              ...event.toolCall,
-              input: strings(event.toolCall.input, (t) => engine.restoreValue(t, true)),
-            },
+            toolCall: restoreToolCall(
+              event.toolCall,
+              engine,
+              providerExecuted.has(event.toolCall.id),
+            ),
           };
         else if (event.type === "finish") {
           for (const [id, r] of text) {

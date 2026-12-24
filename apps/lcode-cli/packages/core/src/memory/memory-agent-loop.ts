@@ -11,6 +11,7 @@ import type {
 import { modelContentForToolResult, isErrorForToolResult } from "../runtime/helpers/tool-result.js";
 import { projectMessagesForModelMediaPolicy } from "../runtime/helpers/media-budget.js";
 import { isRuntimeReadOnlyBashCommand } from "../tool/handlers/bash-semantics.js";
+import { malformedInputReason } from "../tool/malformed-input-guidance.js";
 import type { ExecutableToolCall, ToolExecutionResult } from "../tool/types.js";
 import { resolveSafeMemoryFilePath } from "./memory-file-path.js";
 import { auxiliaryModelOptions } from "../model/auxiliary-model-options.js";
@@ -139,6 +140,14 @@ function evaluateMemoryAgentToolPolicy(
   // catalog miss 被合并进 Memory 权限拒绝会让未注册工具没有先走
   // No such tool 错误处理。此分支只闭合原 call id，不进入工具执行面。
   if (!contract) return denyUnavailableMemoryAgentTool(input.toolCall.name);
+
+  // 记忆循环自行构造执行参数时会丢弃 inputError，必须先拒绝，避免把占位 {} 当成合法读取。
+  if (input.toolCall.inputError !== undefined) {
+    return {
+      allowed: false,
+      reason: `${malformedInputReason(input.toolCall.inputError.code)} No tool action was performed. Retry only this call.`,
+    };
+  }
 
   if (
     input.toolCall.name === "Agent" ||

@@ -8,7 +8,7 @@ import type { RuntimeInputValidationIssue } from "../input-normalization.js";
 import { createInitialInputValidationModelContent } from "../input-validation-model-content.js";
 import { validateJsonSchemaValue } from "../json-schema.js";
 import type { ToolEntry } from "../types.js";
-import { malformedInputSchemaGuidance } from "../malformed-input-guidance.js";
+import { malformedInputReason, malformedInputSchemaGuidance } from "../malformed-input-guidance.js";
 
 const INITIAL_INPUT_VALIDATION_MODEL_CONTENT_KEY = "initialInputValidationModelContent";
 
@@ -91,11 +91,9 @@ export function validateInitialModelToolInput(
     // 根因：adapter 的空对象占位会触发误导的缺参提示，甚至通过宽松 schema。
     // 严格校验安全诊断后直接拒绝，模型沿原 tool result 通道重交，不调用 handler。
     const parsed = ModelToolInputErrorSchema.safeParse(inputError);
-    const reason = !parsed.success
-      ? "Model tool input error metadata is invalid."
-      : parsed.data.code === "null_input"
-        ? "Tool arguments must be a JSON object, but received null."
-        : "Tool arguments contain invalid or incomplete JSON.";
+    const reason = parsed.success
+      ? malformedInputReason(parsed.data.code)
+      : "Model tool input error metadata is invalid.";
     const guidance = parsed.success ? malformedInputSchemaGuidance(entry.inputSchema) : "";
     const message = `InputValidationError: ${entry.metadata.name} failed: ${reason} No tool action was performed.${guidance} Retry only this tool call with a complete JSON object; do not repeat already completed calls. Split large content into smaller calls if necessary.`;
     return createInputValidationError(

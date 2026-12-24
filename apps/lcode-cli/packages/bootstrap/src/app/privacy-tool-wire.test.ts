@@ -175,6 +175,46 @@ for (const streaming of ["on", "off"] as const)
       },
     );
 
+for (const streaming of ["on", "off"] as const)
+  for (const protocol of [
+    "openai-chat-completions",
+    "openai-responses",
+    "anthropic-messages",
+  ] as const)
+    test(
+      `real Runner ${protocol}/${streaming} pairs an unknown placeholder with a safe tool error`,
+      { timeout: 30000 },
+      async (t) => {
+        const f = await matrixFixture(t, streaming, ["Read"]);
+        const unknown = "{{LCODE_KEY_" + "a".repeat(32) + "}}";
+        let turn = 0;
+        f.setReply((api, token, stream) =>
+          ++turn === 1
+            ? readCall(api, "rejected-path/" + unknown, stream)
+            : wireReply(api, token, stream),
+        );
+        await f.app.setModel(
+          {
+            providerId: `custom:${protocol}`,
+            modelId: "fixture",
+            options: {
+              reasoningLevel: "off",
+              ...(protocol === "anthropic-messages" ? {} : { speed: "default" }),
+            },
+          },
+          { transient: true },
+        );
+        await f.app.submitPrompt(`Read the fixture. api_key=${syntheticSecret}`);
+        assert.equal(f.requests.length, 2);
+        const continuation = f.requests[1]!.body;
+        assert.match(continuation, /fixture_read/u);
+        assert.match(continuation, /Rebuild the arguments from the original source/u);
+        assert.ok(!continuation.includes(unknown));
+        assert.ok(!continuation.includes("rejected-path"));
+        assert.ok(!continuation.includes(syntheticSecret));
+      },
+    );
+
 for (const protocol of [
   "openai-chat-completions",
   "openai-responses",

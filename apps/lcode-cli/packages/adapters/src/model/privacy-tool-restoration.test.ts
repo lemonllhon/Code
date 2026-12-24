@@ -97,7 +97,44 @@ test("stream and non-stream tools accept ordinary project identifiers with no is
   assert.deepEqual(events.find((e) => e.type === "tool_call")?.toolCall.input, publicInput);
 });
 
-test("unknown tool arguments are rejected before delivery without including private details", async (t) => {
+test("unknown arguments isolate one local call without losing its sibling or leaking the input", async (t) => {
+  const f = await replayFixture(t);
+  const model = f.wrap();
+  const sibling = { id: "good", name: "Read", input: { file_path: "fixture" } };
+  const bad = { id: "bad", name: "Bash", input: { command: secret, nested: [unknownToken] } };
+  const failure = {
+    id: bad.id,
+    name: bad.name,
+    input: {},
+    inputError: { code: "unknown_privacy_placeholder" },
+  };
+  f.reply.generate = async () => ({
+    text: "",
+    usage: {},
+    finishReason: "tool-calls",
+    toolCalls: [sibling, bad],
+  });
+  f.reply.stream = async function* () {
+    yield { type: "tool_call", toolCall: sibling };
+    yield { type: "tool_input_start", id: bad.id, toolName: bad.name };
+    yield { type: "tool_input_delta", id: bad.id, delta: JSON.stringify(bad.input) };
+    yield { type: "tool_input_end", id: bad.id };
+    yield { type: "tool_call", toolCall: bad };
+    yield { type: "finish", finishReason: "tool-calls", usage: {} };
+  };
+  const result = await model.generateText(request);
+  assert.deepEqual(result.toolCalls, [sibling, failure]);
+  const events = await collect(model.streamText(request));
+  assert.deepEqual(
+    events.flatMap((e) => (e.type === "tool_call" ? [e.toolCall] : [])),
+    [sibling, failure],
+  );
+  assert.equal(events.at(-1)?.type, "finish");
+  assert.equal(f.calls.length, 2);
+  assert.equal(bad.input.nested[0], unknownToken);
+});
+
+test("provider execution or an existing result forbids suggesting that a call never ran", async (t) => {
   const f = await replayFixture(t);
   const model = f.wrap();
   const toolCall = {
@@ -114,14 +151,20 @@ test("unknown tool arguments are rejected before delivery without including priv
     return true;
   };
   for (const output of [
-    { toolCalls: [toolCall] },
+    { toolCalls: [{ ...toolCall, providerExecuted: true }] },
     { toolResults: [{ ...toolCall, output: "ok" }] },
+    { toolCalls: [toolCall], toolResults: [{ ...toolCall, input: {}, output: "ok" }] },
   ]) {
     f.reply.generate = async () => ({ text: "", usage: {}, finishReason: "tool-calls", ...output });
     await assert.rejects(model.generateText(request), check);
   }
   f.reply.stream = async function* () {
-    yield { type: "tool_input_start", id: toolCall.id, toolName: toolCall.name };
+    yield {
+      type: "tool_input_start",
+      id: toolCall.id,
+      toolName: toolCall.name,
+      providerExecuted: true,
+    };
     yield { type: "tool_input_delta", id: toolCall.id, delta: JSON.stringify(toolCall.input) };
     yield { type: "tool_input_end", id: toolCall.id };
     yield { type: "tool_call", toolCall };
@@ -132,7 +175,11 @@ test("unknown tool arguments are rejected before delivery without including priv
   }, check);
   assert.ok(delivered.includes("tool_input_end"));
   assert.ok(!delivered.includes("tool_call"));
-  assert.equal(f.calls.length, 3);
+  f.reply.stream = async function* () {
+    yield { type: "tool_call", toolCall: { ...toolCall, providerExecuted: true } };
+  };
+  await assert.rejects(collect(model.streamText(request)), check);
+  assert.equal(f.calls.length, 5);
 });
 
 test("foreign tokens in a request stop dispatch and suggest removing copied placeholders", async (t) => {
