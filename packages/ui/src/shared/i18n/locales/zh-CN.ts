@@ -6666,6 +6666,9 @@ const zhCN: Record<string, string> = {
   "settings.oauth.geminiChannel": "Gemini Code Assist · 云端接口",
   "settings.oauth.antigravityCliChannel": "本机 Antigravity CLI · 自动准备",
   "chat.error.routing.quota": "当前连接暂无可用配额，请等待额度更新后重试。",
+  "chat.error.routing.boundQuota":
+    "本次请求绑定的账号配额已用尽，无法安全切换账号。请等待额度恢复，或新建会话使用其他可用账号。",
+  "chat.error.routing.quotaReset": "预计重置时间为 {time}。",
   "chat.error.routing.dispatchUncertain": "本次请求是否已发出尚未确认，请等待状态确认后再继续。",
   "chat.error.booleanThinkingRequired":
     "供应商要求 thinking 使用布尔值。请在该模型的高级设置中填入布尔 thinking 映射。",

@@ -79,6 +79,7 @@ function Fixture() {
     binding: "binding-blocked",
     busy: "concurrency-full",
     quota: "quota-exhausted",
+    "bound-quota": "quota-exhausted",
     dispatch: "dispatch-uncertain",
   };
   const routingCode = codes[state] ?? "route-cooling";
@@ -118,7 +119,7 @@ function Fixture() {
                     routing: {
                       code: routingCode,
                       phase: "admission",
-                      scope: "model",
+                      scope: state === "bound-quota" ? "account" : "model",
                       dispatch: state === "dispatch" ? "uncertain" : "unsent",
                       ...(!codes[state]
                         ? {
@@ -128,12 +129,12 @@ function Fixture() {
                                 : state,
                           }
                         : {}),
-                      ...(state === "cooling" || state === "exhausted"
+                      ...(state === "cooling" || state === "exhausted" || state === "bound-quota"
                         ? { retryAt: 2000000000000 }
                         : {}),
                     },
                     retryDisposition:
-                      state === "binding"
+                      state === "binding" || state === "bound-quota"
                         ? "terminal"
                         : state === "exhausted"
                           ? "exhausted"
@@ -160,6 +161,7 @@ function Fixture() {
             "busy",
             "binding",
             "quota",
+            "bound-quota",
             "dispatch",
             "429",
             "boolean-thinking",

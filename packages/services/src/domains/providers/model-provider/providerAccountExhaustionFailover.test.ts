@@ -92,6 +92,37 @@ function createPoolFixture(
   return { scheduler, calls, invoke };
 }
 
+for (const status of [401, 402, 403]) {
+  for (const scope of ["provider", "request"]) {
+    test(`OAuth ${status} with explicit ${scope} scope never rotates or disables one account`, async (t) => {
+      const now = { value: 1_000_000 };
+      const channel = "codex";
+      const f = createPoolFixture(
+        channel,
+        [makeAccount("a", channel), makeAccount("b", channel)],
+        (_, index) =>
+          index === 1
+            ? Response.json(
+                { error: { code: "quota" } },
+                { status, headers: { "x-lcode-rate-limit-scope": scope } },
+              )
+            : new Response("ok"),
+        now,
+      );
+      t.after(() => f.scheduler.dispose());
+      const failed = await f.invoke();
+      await failed.text();
+      assert.equal(failed.headers.get("x-lcode-rate-limit-scope"), scope);
+      assert.equal(failed.headers.has(PROVIDER_ROUTING_FAILOVER_HEADER), false);
+      assert.equal(f.scheduler.readDiagnostics(channel)?.blockedCount, 0);
+      if (scope === "request") {
+        await (await f.invoke("other")).text();
+        assert.deepEqual(f.calls, ["a", "a"]);
+      }
+    });
+  }
+}
+
 test("non-Codex OAuth 402 cools only the spent account, emits failover header, and switches to backup account", async () => {
   const now = { value: 1_000_000 };
   const accounts = [makeAccount("acc-a", "minimax"), makeAccount("acc-b", "minimax")];

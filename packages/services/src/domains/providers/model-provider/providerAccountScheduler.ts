@@ -7,6 +7,7 @@ import {
   type RoutingCandidate,
   type ProviderRoutingPolicy,
 } from "@lcode/provider";
+import { planAccountRequest } from "./providerAccountRouting.js";
 import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
 import {
   type RoutingAccount as Account,
@@ -60,7 +61,9 @@ export class ProviderAccountScheduler {
     request: Request,
     invocation?: RoutingInvocation,
     hasHostTicket = false,
+    sharedBody?: ArrayBuffer,
   ) {
+    const { signal } = request;
     const stored = await this.readPolicy(channel);
     const policy: ProviderRoutingPolicy = {
       version: 1,
@@ -109,7 +112,7 @@ export class ProviderAccountScheduler {
         account.generation,
         account.routingEpoch,
       );
-      const windows = providerAccountRoutingWindows(
+      const { windows, rateLimitAllowed } = providerAccountRoutingWindows(
         channel,
         account.connectionId,
         model,
@@ -152,33 +155,26 @@ export class ProviderAccountScheduler {
         portability: model.routingPortability ?? cache?.portability ?? "unknown",
         cacheGroupId: cache?.groupId,
         cacheSwitchCost: cache?.switchCost,
-        ...(!this.recovery.available(all, now) || blocked ? { unavailable: "route-cooling" } : {}),
+        ...(!this.recovery.available(all, now) || blocked
+          ? { unavailable: "route-cooling" }
+          : rateLimitAllowed === false
+            ? { unavailable: "quota-exhausted" }
+            : {}),
       };
     });
-    const scopeKey = JSON.stringify([
-      context.workspaceKey,
-      context.remoteSessionId ?? null,
-      context.sessionId,
-      context.executionId ?? null,
-      context.actorId ?? null,
+    const { input, plan, canTransfer } = planAccountRequest(
+      entry.owner,
+      candidates,
+      context,
       channel,
-      routes[0]?.model.protocol,
-      routes[0]?.model.id,
-      context.compatibilityKey ?? null,
-    ]);
-    const input = {
-      attemptId: context.attemptId,
-      // 已验证票据由签发 Host 用单调时间复核，CLI 墙钟不参与本次准入。
-      createdAt: hasHostTicket ? undefined : context.createdAt,
-      scopeKey,
-      turnId: context.turnId,
-      modelKey: JSON.stringify([routes[0]?.model.protocol, routes[0]?.model.id, "completion"]),
-      workUnits: context.tokens?.total ?? 4096,
-      tokens: context.tokens,
+      routes[0]?.model,
       demands,
-      signal: request.signal,
-    };
-    const plan = entry.owner.plan(candidates, input);
+      signal,
+      hasHostTicket,
+      sharedBody,
+    );
+    let accountFailover = false;
+    let responseCache: RoutingCacheFacts | undefined;
     const original = entry.owner.reserve(candidates, input, plan.revision);
     const resources = recoveryKeys.get(original.routeId)!;
     const affected = (scope: string | undefined, status: number) =>
@@ -224,13 +220,13 @@ export class ProviderAccountScheduler {
         selectedAccount.generation,
         selectedAccount.routingEpoch,
       );
-    const creditFailure = (response?: Response) => {
+    const creditFailure = (scope?: string) => {
       const at = this.now();
       this.recovery.fail(
         permit,
-        [resources.account],
-        at + resolveCreditFailureDelayMs(channel, response, at),
-        channel === "codex" ? codexCreditHint(quota()) : undefined,
+        affected(scope ?? "key", 402),
+        at + resolveCreditFailureDelayMs(channel, undefined, at),
+        channel === "codex" && (!scope || scope === "key") ? codexCreditHint(quota()) : undefined,
       );
     };
     const recordRejection = (
@@ -261,7 +257,8 @@ export class ProviderAccountScheduler {
             affected(usage.rateLimitScope, usage.statusCode),
             this.now() + (usage.retryAfterMs ?? 1000),
           );
-        if (usage.statusCode === 402) creditFailure();
+        if (usage.statusCode === 402 && usage.rateLimitScope !== "request")
+          creditFailure(usage.rateLimitScope);
         lease.observeUsage({
           outcome: usage.outcome,
           statusCode: usage.statusCode,
@@ -285,15 +282,22 @@ export class ProviderAccountScheduler {
       ) => {
         // 在响应头阶段登记账号/模型冷却与阻断；Agent 反馈与物理结束按 permit 幂等，不会重复延长。
         recordRejection(selectedAccount, response, flags);
-        const cache = readRoutingCacheFacts(response.headers, this.now());
-        if (cache) this.cacheFacts.set(cacheKey(lease.routeId), cache);
+        responseCache = readRoutingCacheFacts(response.headers, this.now());
+        if (responseCache) this.cacheFacts.set(cacheKey(lease.routeId), responseCache);
       },
       canFailover: (
         response: Response,
         flags?: { requestRejected?: boolean; modelRefused?: boolean },
+        bytes?: ArrayBuffer,
       ) => {
+        if (
+          responseCache?.portability === "account-bound" ||
+          responseCache?.portability === "provider-session-bound"
+        )
+          return false;
         const at = this.now();
-        return canFailoverOAuthRoute({
+        accountFailover = canFailoverOAuthRoute({
+          canTransfer: () => canTransfer(bytes),
           owner: entry.owner,
           candidates,
           selectedRouteId: lease.routeId,
@@ -313,6 +317,7 @@ export class ProviderAccountScheduler {
             );
           },
         });
+        return accountFailover;
       },
       validate: async () => {
         if (
@@ -334,11 +339,13 @@ export class ProviderAccountScheduler {
       ) => {
         if (response) recordRejection(account, response, { requestRejected, modelRefused });
         // 已进入物理调用后无响应的失败仍需冷却；保留未知消费，不能靠下一请求直接重试失效连接。
-        if (!response && !request.signal.aborted)
+        if (!response && !signal.aborted)
           this.recovery.fail(permit, [resources.model], this.now() + 1000);
         lease.finish({
           statusCode: response?.status,
-          outcome: request.signal.aborted ? "cancelled" : success ? "unknown" : "failed",
+          portability: responseCache?.portability,
+          accountFailover,
+          outcome: signal.aborted ? "cancelled" : success ? "unknown" : "failed",
           replaySafeFailure: Boolean(response && !response.ok),
           ...(success
             ? {

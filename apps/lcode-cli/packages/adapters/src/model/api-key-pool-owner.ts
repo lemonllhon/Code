@@ -2,7 +2,6 @@ import {
   RoutingError,
   RoutingRecovery,
   RateLimitWindow,
-  readRateLimitHint,
   type ProviderApiKey,
   type ProviderRoutingPolicy,
   type RoutingRequest,
@@ -18,9 +17,9 @@ import { ApiKeyRouting } from "./api-key-routing.js";
 import { acquireApiKeyLease, type ApiKeyAcquireExclusions } from "./api-key-acquisition.js";
 import { apiKeyRecoveryError } from "./api-key-recovery-error.js";
 import {
+  affectedKeyIndexes,
   hasAlternateApiKey,
   resolveApiKeyObservePolicy,
-  resolveApiKeyQuotaCooldown,
 } from "./api-key-quota-exhaustion.js";
 import type { ApiKeyQuotaSnapshot } from "@lcode/shared";
 import type { ApiKeySharedQuotaClient } from "./api-key-shared-client.js";
@@ -77,10 +76,20 @@ export class ApiKeyPool {
     for (const id of this.failures) this.remove(id);
   }
 
-  get activeLeaseCount(): number { return this.leases; }
-  get routingEnabled(): boolean { return this.routing.enabled; }
-  get availableCount(): number { this.restoreExpired(); return this.count; }
-  get coolingKeyCount(): number { this.restoreExpired(); return this.cooling.size; }
+  get activeLeaseCount(): number {
+    return this.leases;
+  }
+  get routingEnabled(): boolean {
+    return this.routing.enabled;
+  }
+  get availableCount(): number {
+    this.restoreExpired();
+    return this.count;
+  }
+  get coolingKeyCount(): number {
+    this.restoreExpired();
+    return this.cooling.size;
+  }
 
   async acquire(
     signal?: AbortSignal,
@@ -218,6 +227,7 @@ export class ApiKeyPool {
           : "failed";
     const canRotate = () =>
       rejected &&
+      !reservation?.hardBound &&
       !probe &&
       !this.disposed &&
       this.shared.remainingMs() === 0 &&
@@ -279,19 +289,26 @@ export class ApiKeyPool {
         if (released || this.disposed) return;
         statusCode = status;
         if (reservation) reservation.observeHeaders(headers);
-        else this.routing.observe(key.id, headers);
-        const quotaExhausted = status === 402 || options?.quotaExhausted === true;
-        if (permit && (quotaExhausted || status === 429 || (status >= 500 && status <= 599))) {
-          if (rateObserved) return;
-          rateObserved = true;
-          const decision = resolveApiKeyObservePolicy({
-            status,
-            headers,
-            options,
-            quotaPoolId: key.routing?.quotaPoolId,
-            resources,
-            now: this.recoveryNow(),
-          });
+        else this.routing.observe(key.id, headers, undefined, context?.modelKey);
+        if (rateObserved) return;
+        const decision = resolveApiKeyObservePolicy({
+          status,
+          headers,
+          options,
+          routed: Boolean(permit),
+          quotaPoolId: key.routing?.quotaPoolId,
+          resources,
+          now: this.recoveryNow(),
+        });
+        if (!decision) return;
+        rateObserved = true;
+        if (decision === "revoke") {
+          rejected = true;
+          this.failures.add(key.id);
+          this.remove(key.id);
+          return;
+        }
+        if (permit) {
           if (decision.affected && !reservation?.sharedQuotaInput)
             this.recovery.fail(permit, [decision.affected], this.recoveryNow() + decision.delayMs);
           if (decision.rejectedPoolId) rejectedPoolId = decision.rejectedPoolId;
@@ -299,29 +316,16 @@ export class ApiKeyPool {
           this.routing.touch(key.id);
           return;
         }
-        if ((quotaExhausted || status === 429) && !rateObserved) {
-          rateObserved = true;
-          const hint = readRateLimitHint(headers, this.recoveryNow());
-          const delayMs = quotaExhausted
-            ? resolveApiKeyQuotaCooldown(headers, status, this.recoveryNow()).delayMs
-            : hint.delayMs;
-          if (!quotaExhausted && hint.scope === "model" && context?.modelKey) {
-            this.modelCooldowns.extend(key.id, context.modelKey, this.shared.now() + delayMs);
-            return;
-          }
-          if (!quotaExhausted && hint.scope !== "key") {
-            this.shared.extend(delayMs, hint.resetAt);
-            return;
-          }
-          rejected = true;
-          this.cooling.extend(index, this.shared.now() + delayMs);
-          this.remove(key.id);
-          return;
-        }
-        if (status !== 401 && status !== 403) return;
+        const until = this.shared.now() + decision.delayMs;
+        if (decision.scope === "model" && context?.modelKey)
+          return this.modelCooldowns.extend(key.id, context.modelKey, until);
+        if (!decision.rejected || decision.scope === "model")
+          return this.shared.extend(decision.delayMs, decision.resetAt);
         rejected = true;
-        this.failures.add(key.id);
-        this.remove(key.id);
+        for (const i of affectedKeyIndexes(this.keys, index, decision.rejectedPoolId)) {
+          this.cooling.extend(i, until);
+          this.remove(this.keys[i]!.id);
+        }
       },
       release: () => {
         if (released) return;

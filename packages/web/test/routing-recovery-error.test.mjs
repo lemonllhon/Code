@@ -96,6 +96,7 @@ for (const [width, locale, theme] of [
               busy: "当前连接正在处理其他请求",
               binding: "当前会话绑定的账号连接已不可用",
               quota: "当前连接暂无可用配额",
+              "bound-quota": "本次请求绑定的账号配额已用尽",
               dispatch: "本次请求是否已发出尚未确认",
             }
           : {
@@ -107,6 +108,7 @@ for (const [width, locale, theme] of [
               busy: "The connection is handling another request",
               binding: "The account connection bound to this conversation is unavailable",
               quota: "The connection has no available quota",
+              "bound-quota": "The account tied to this request has run out of quota",
               dispatch: "Request dispatch has not been confirmed",
             };
       for (const state of [
@@ -118,6 +120,7 @@ for (const [width, locale, theme] of [
         "busy",
         "binding",
         "quota",
+        "bound-quota",
         "dispatch",
       ]) {
         await page.getByTestId(`state-${state}`).click();
@@ -129,6 +132,20 @@ for (const [width, locale, theme] of [
           "routing state must remain readable on mobile",
         );
         assert.equal((await banner.textContent()).includes("Connection routing:"), false);
+        if (state === "bound-quota") {
+          const time = await page.evaluate(() => new Date(2000000000000).toLocaleString());
+          assert.ok((await banner.textContent()).includes(time));
+          await banner
+            .getByRole("button", { name: locale === "zh-CN" ? "展开详情" : "Show details" })
+            .click();
+          const dialog = page.getByRole("dialog");
+          const content = await dialog.textContent();
+          assert.match(content, /scope=account/u);
+          assert.match(content, /retryAt=2000000000000/u);
+          assert.match(content, /dispatch=unsent/u);
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+        }
         if (state === "uncertain" || state === "exhausted" || state === "binding") {
           await banner
             .getByRole("button", { name: locale === "zh-CN" ? "展开详情" : "Show details" })

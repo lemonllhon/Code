@@ -65,6 +65,8 @@ export const providerAccountQuotaSchema = z
     status: z.enum(["ready", "unknown", "unsupported", "error", "disabled", "removed"]),
     windows: z.array(providerAccountQuotaWindowSchema).max(100),
     stale: z.boolean(),
+    /** 仅保存厂商对同一份套餐限额的明确裁决，百分比仍如实展示。 */
+    rateLimitAllowed: z.boolean().optional(),
     partial: z.boolean().optional(),
     // checkedAt belongs to the last successful reading, not a failed refresh or cache hit.
     checkedAt: timestamp.optional(),

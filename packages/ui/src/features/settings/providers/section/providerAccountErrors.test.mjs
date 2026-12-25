@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getProviderAccountDependencyError } from "@/features/settings/providers/model/providerAccountErrors.ts";
+import { getProviderAccountDependencyError } from "../model/providerAccountErrors.ts";
 
 test("Quick desktop dependencies are actionable and never inferred from provider prose", () => {
   assert.equal(

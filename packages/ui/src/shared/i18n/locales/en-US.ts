@@ -6989,6 +6989,9 @@ const enUS: Record<string, string> = {
   "settings.oauth.antigravityCliChannel": "Local Antigravity CLI · Automatic setup",
   "chat.error.routing.quota":
     "The connection has no available quota. Retry after its quota updates.",
+  "chat.error.routing.boundQuota":
+    "The account tied to this request has run out of quota. Switching accounts is not safe for this request. Wait for a reset or start a new conversation with another available account.",
+  "chat.error.routing.quotaReset": "Expected reset at {time}.",
   "chat.error.routing.dispatchUncertain":
     "Request dispatch has not been confirmed. Wait for confirmation before continuing.",
   "chat.error.booleanThinkingRequired":

@@ -140,8 +140,9 @@ export class ApiKeySharedQuotaClient {
             const quotaCooldown = isQuotaExhausted
               ? resolveApiKeyQuotaCooldown(headers, effectiveStatus)
               : undefined;
+            const explicitPool = input.explicitPool ?? !input.poolId.startsWith("key:");
             const rateLimitScope = isQuotaExhausted
-              ? (explicitScope ?? (input.poolId.startsWith("key:") ? "key" : "pool"))
+              ? (explicitScope ?? (explicitPool ? "pool" : "key"))
               : effectiveStatus === 429
                 ? hint.scope
                 : explicitScope;
@@ -152,6 +153,8 @@ export class ApiKeySharedQuotaClient {
               // 超过 TTL 的租约在 end 后退休，随后 observeUsage 错报 owner-stale。
               outcome: "unknown" as const,
               statusCode: effectiveStatus,
+              // 400/403 也可能明确表示额度不足，保留原始 HTTP 状态及判定，避免共享 owner 丢失模型级拒绝。
+              ...(isQuotaExhausted ? { quotaExhausted: true } : {}),
               retryAfterMs: quotaCooldown ? quotaCooldown.delayMs : hint.delayMs,
               ...(resetAt === undefined ? {} : { quotaResetAt: resetAt }),
               rateLimitScope,

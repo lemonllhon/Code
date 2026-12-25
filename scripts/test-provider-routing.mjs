@@ -21,7 +21,7 @@ const groups = [
   ],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:network-hot-update|local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:model-request-portability|network-hot-update|local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/domains/session/agent-host",

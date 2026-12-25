@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import type {
   ProviderApiKey,
   ProviderRoutingPolicy,
   RoutingFinish,
+  RoutingRequest,
   RoutingWindow,
+  SharedQuotaInput,
 } from "@lcode/provider";
 /** 新规则只接受策略；旧批量权重和优先级不再改变执行，额度身份由原快照另行管理。 */
 export function apiKeyRoutingPolicy(
@@ -10,6 +13,30 @@ export function apiKeyRoutingPolicy(
   _keys: readonly ProviderApiKey[],
 ): ProviderRoutingPolicy {
   return policy;
+}
+
+/** 私有额度由调度器校验，文件 owner 只接收共享约束和本次实际预留的身份。 */
+export function buildApiKeySharedQuotaInput(
+  key: ProviderApiKey,
+  context: RoutingRequest,
+  createdAt: number,
+  candidateWindows: readonly RoutingWindow[],
+  windows: readonly RoutingWindow[],
+  policy?: ProviderRoutingPolicy | null,
+): Omit<SharedQuotaInput, "providerId"> {
+  const poolId = key.routing?.quotaPoolId;
+  const { attemptId, scopeKey, modelKey, tokens, demands } = context;
+  return {
+    explicitPool: Boolean(poolId),
+    poolId: poolId ?? "key:" + createHash("sha256").update(key.id).digest("hex"),
+    reserveRules: policy?.reserveRules?.filter(
+      (rule) =>
+        !candidateWindows.some((window) => !window.shared && window.resourceId === rule.resourceId),
+    ),
+    keyId: key.id,
+    request: { createdAt, attemptId, scopeKey, modelKey, tokens, demands },
+    windows,
+  };
 }
 
 export function buildApiKeyActualDemands(

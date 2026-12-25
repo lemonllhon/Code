@@ -2,6 +2,25 @@ import type { AuthModel } from "@lcode/provider-node";
 import type { RoutingWindow } from "@lcode/provider";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 
+function codexRateLimitAllowed(
+  channel: string,
+  cached: ReturnType<ProviderAccountQuotas["peek"]>,
+  now: number,
+): boolean | undefined {
+  const value = cached?.value;
+  // 旧周期、失败回显或部分结果都不能给当前账号授权，也不能延续上个周期的拒绝。
+  if (
+    channel !== "codex" ||
+    !value ||
+    value.status !== "ready" ||
+    value.stale ||
+    value.partial ||
+    value.windows.some((w) => w.kind === "rate" && w.resetAt && Date.parse(w.resetAt) <= now)
+  )
+    return;
+  return value.rateLimitAllowed;
+}
+
 /** 原额度 owner 的只读投影；不保存额外读数、借记或恢复状态。 */
 export function providerAccountRoutingWindows(
   channel: string,
@@ -10,12 +29,13 @@ export function providerAccountRoutingWindows(
   cached: ReturnType<ProviderAccountQuotas["peek"]>,
   demands: Record<string, number>,
   now: number,
-): RoutingWindow[] {
+): { windows: RoutingWindow[]; rateLimitAllowed?: boolean } {
+  const rateLimitAllowed = codexRateLimitAllowed(channel, cached, now);
   // ZCode bucket 使用小写模型名；沿驱动同一规则匹配，避免漏掉实际限额。
   const matchesModel = (id: string) =>
     id === model.id ||
     ((channel === "zai" || channel === "bigmodel") && id.toLowerCase() === model.id.toLowerCase());
-  return (cached?.value.windows ?? [])
+  const windows: RoutingWindow[] = (cached?.value.windows ?? [])
     .filter(
       (window) =>
         (!window.modelId || matchesModel(window.modelId)) &&
@@ -65,7 +85,10 @@ export function providerAccountRoutingWindows(
         resetMode: window.resetMode ?? "unknown",
         revision: cached!.revision,
         kind:
-          window.unlimited || window.id === "reset-credits"
+          window.unlimited ||
+          window.id === "reset-credits" ||
+          // 只旁置与明确允许相冲突的满额百分比。原始读数仍用于展示和临界刷新。
+          (rateLimitAllowed === true && window.kind === "rate" && window.usedPercent === 100)
             ? "informational"
             : (window.kind ?? (wholeBalanceExpiring ? "expiring-balance" : "unknown")),
         quality:
@@ -80,6 +103,7 @@ export function providerAccountRoutingWindows(
         ...(expiresAt !== undefined && Number.isFinite(expiresAt) ? { expiresAt } : {}),
       };
     });
+  return { windows, rateLimitAllowed };
 }
 
 export interface RoutingAccount {

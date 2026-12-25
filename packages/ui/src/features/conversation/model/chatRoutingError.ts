@@ -31,7 +31,19 @@ export function formatRoutingErrorMessage(
       values.time = date.toLocaleString();
     } else id = "chat.error.routing.cooling";
   }
-  const message = intl.formatMessage({ id }, values);
+  // 绑定账号耗尽不代表整个池都没额度。只有 Host 明确给出作用域和重置时间才补充对应信息。
+  if (id === "chat.error.routing.quota" && routing?.scope === "account")
+    id = "chat.error.routing.boundQuota";
+  let message = intl.formatMessage({ id }, values);
+  if (
+    routing?.code === "quota-exhausted" &&
+    !routing.recoveryState &&
+    routing.retryAt !== undefined
+  ) {
+    const reset = new Date(routing.retryAt);
+    if (Number.isFinite(reset.valueOf()))
+      message += ` ${intl.formatMessage({ id: "chat.error.routing.quotaReset" }, { time: reset.toLocaleString() })}`;
+  }
   return attribution?.retryBudgetExhausted || attribution?.retryDisposition === "exhausted"
     ? `${message} ${intl.formatMessage({ id: "chat.error.routing.retriesEnded" })}`
     : message;

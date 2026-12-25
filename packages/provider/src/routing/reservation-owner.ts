@@ -7,11 +7,12 @@ import type {
 } from "@lcode/shared/provider-routing";
 import { RoutingLedger } from "./ledger.js";
 import { RoutingHistory, routingHealthRelevant } from "./history.js";
-import { RoutingBindings } from "./bindings.js";
+import { RoutingBindings, stricterPortability } from "./bindings.js";
 import { routingDemand } from "./values.js";
 import { routingWindowKey, type RoutingBinding } from "./planner.js";
 import { RoutingError } from "./error.js";
 export interface RoutingReservation {
+  readonly hardBound?: boolean;
   readonly routeId: string;
   readonly createdAt: number;
   readonly sequence: number;
@@ -132,12 +133,13 @@ export abstract class RoutingReservationOwner {
           candidate.windows.map((window) => [routingWindowKey(window), window.revision] as const),
         ),
     );
+    const constraint = this.bindings.constraint(request, chosen);
     const initialBinding: RoutingBinding = {
       cacheGroupId: chosen.cacheGroupId,
       routeId: chosen.id,
       generation: chosen.generation,
       turnId: request.turnId,
-      portability: chosen.portability,
+      portability: stricterPortability(constraint ?? chosen.portability, chosen.portability),
       cacheUntil: 0,
       pressure: plan.pressures[chosen.id] ?? 0,
       readingRevision: Math.max(0, ...windows.map((window) => window.revision)),
@@ -264,6 +266,7 @@ export abstract class RoutingReservationOwner {
       this.bindings.compact(this.now());
     };
     const lease: RoutingReservation = {
+      hardBound: constraint !== undefined,
       routeId: chosen.id,
       createdAt,
       sequence,
@@ -300,6 +303,8 @@ export abstract class RoutingReservationOwner {
           return;
         }
         validateUsage(result);
+        // 首次调用时还没有厂商的缓存契约。确认绑定前只采纳更严格的约束，迟到用量也沿用它。
+        binding.tighten(result.portability);
         state.settled = true;
         cacheUntil = result.cacheUntil ?? 0;
         this.ledger.finish(windows, sequence, result.actualDemands ?? usage.actualDemands);
@@ -325,6 +330,7 @@ export abstract class RoutingReservationOwner {
             ? { ...initialBinding, cacheUntil }
             : undefined,
           result.replaySafeFailure || replaySafeFailure,
+          result.accountFailover,
         );
         if (this.lastDecision?.sequence === sequence) {
           this.lastDecision.phase = "ended";

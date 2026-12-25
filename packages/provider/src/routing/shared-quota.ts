@@ -8,6 +8,8 @@ import type {
 export interface SharedQuotaInput {
   providerId: string;
   poolId: string;
+  /** 池名允许用户自定义，不能依赖前缀区分显式共享池与自动生成的单 Key 池。 */
+  explicitPool?: boolean;
   keyId: string;
   /** @deprecated 兼容旧调用方，不限制在途请求数。 */
   maxInFlight?: number;
@@ -62,6 +64,8 @@ export interface SharedQuotaView {
 export interface SharedQuotaFeedback {
   outcome?: "success" | "failed" | "cancelled" | "unknown";
   statusCode?: number;
+  /** 原响应中的明确额度业务码，不以 HTTP 400/403 本身推断余额。 */
+  quotaExhausted?: boolean;
   retryAfterMs?: number;
   /** 已归一化月度额度的绝对截止事实；缺省仍受普通限流上限约束。 */
   quotaResetAt?: number;

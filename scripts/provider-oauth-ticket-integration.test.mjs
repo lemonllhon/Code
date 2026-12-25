@@ -18,6 +18,84 @@ const sse =
   ].join("\n\n") + "\n\n";
 const protocol = "openai-chat-completions";
 
+for (const mode of ["generate", "stream"]) {
+  test(`OAuth ${mode}: Runner continues the same turn through a verified account handoff without user retry`, async (t) => {
+    const channel = "copilot";
+    const modelId = "fixture-model";
+    const f = await quotaRoutingFixture(t, protocol, 2, channel, modelId, "unknown");
+    f.setResponse(() =>
+      f.posts.length === 2
+        ? Response.json(
+            { error: { code: "insufficient_quota", message: "Account exhausted" } },
+            { status: 402 },
+          )
+        : new Response(sse, { headers: { "content-type": "text/event-stream" } }),
+    );
+    const execution = new AiSdkModelExecution({ env: {} });
+    t.after(() => execution.disposeAndWait());
+    const cfg = createRegistryProviderConfig(
+      parseProviderConfig({
+        group: "standard-personal",
+        access: { type: "oauth-account", channelId: channel },
+        api: { type: protocol, baseUrl: "https://fixture.invalid/v1" },
+      }),
+    );
+    assert.ok(cfg.ok);
+    const binding = execution.bindModel({
+      providerId: `oauth:${channel}`,
+      modelId,
+      providerConfig: cfg.config,
+      supportsJsonSchemaOutput: false,
+      optionSpecs: { reasoningLevel: { map: "{}" }, maxOutputTokens: { map: "{}" } },
+    });
+    const resolveModel = (requestAuth) => ({
+      ...binding.resolveRequest({
+        options: { reasoningLevel: "off", maxOutputTokens: 16 },
+        requestAuth,
+      }),
+      properties: { contextWindow: 4096 },
+    });
+    let issued = 0;
+    async function run(content) {
+      const input = {
+        env: { LCODE_RUNTIME_ENV: "test" },
+        modelIoFullRetentionEnabled: false,
+        resolved: resolveModel(),
+        resolveModel,
+        runtime: defaultRuntime,
+        retry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false },
+        request: {
+          messages: [{ role: "user", content }],
+          maxOutputTokens: 16,
+          refreshRuntimeHeadersBeforeAttempt: async () => ({
+            headersApplied: true,
+            requestAuth: await f.service.resolveRequestAuth(channel, modelId, protocol, "session", {
+              capability: "single-attempt-routing-v1",
+              workspaceKey: "workspace",
+              sessionId: "session",
+              turnId: "turn",
+              attemptId: `try-${++issued}`,
+            }),
+          }),
+        },
+      };
+      if (mode === "generate") return (await runGenerateText(input)).text;
+      let text = "";
+      for await (const event of runStreamText(input)) {
+        if (event.type === "error") throw event.error;
+        if (event.type === "text_delta") text += event.text;
+      }
+      return text;
+    }
+    assert.equal(await run("first"), "completed");
+    assert.equal(await run("continue"), "completed");
+    assert.equal(issued, 3);
+    assert.equal(f.posts.length, 3);
+    assert.equal(f.posts[0].id, f.posts[1].id);
+    assert.notEqual(f.posts[1].id, f.posts[2].id);
+  });
+}
+
 for (const [channel, modelId, mode, wallJump] of [
   ["workbuddy-ai", "hy4flash-free", "stream", 9_552],
   ["copilot", "fixture-model", "generate", -10_000],

@@ -15,6 +15,7 @@ export * from "./runtime-paths.js";
 export * from "./provider-auth/index.js";
 export { exportPortableProviderGrant } from "./provider-auth/backup.js";
 export { stableNativeAccountIdentity } from "./provider-auth/native/identity.js";
+export { isPortableModelRequest } from "./provider-auth/native/model-request-portability.js";
 export * from "./provider-network.js";
 export { normalizeContentRefusalResponse } from "./content-refusal.js";
 export { terminateNodeProcessTree, type NodeProcessTreeOptions } from "./process-tree.js";

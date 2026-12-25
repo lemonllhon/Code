@@ -6,6 +6,59 @@ import {
 } from "#src/domains/providers/testing/providerAccountQuotaRefresh.fixture.js";
 import { PROVIDER_AUTH_CHANNELS } from "./providerAccountStoreSchema.js";
 
+test("Codex: an explicit grant survives a rounded weekly percentage until the next near-limit refresh", async (t) => {
+  const f = await quotaRoutingFixture(t, "openai-responses", 1, "codex");
+  let allowed = true;
+  const reset = Date.now() + 2 * 86400_000;
+  f.setQuota(async () => ({
+    rate_limit: {
+      allowed,
+      limit_reached: !allowed,
+      primary_window: { used_percent: 10, reset_after_seconds: 1200 },
+      secondary_window: { used_percent: 100, reset_at: reset / 1000 },
+    },
+  }));
+  assert.equal((await f.send("first")).status, 200);
+  assert.equal((await f.send("second")).status, 200);
+  const quota = await f.service.getQuota(f.ids[0]!);
+  assert.equal(quota.windows[1]?.usedPercent, 100);
+  assert.equal(quota.windows[1]?.remainingPercent, 0);
+  assert.equal(f.quotaReads, 1);
+  allowed = false;
+  f.advance(15_000);
+  assert.equal((await f.send("denied")).status, 409);
+  assert.equal(JSON.parse(f.bodies.get("denied")!).error.routing.retryAt, reset);
+  assert.equal(f.quotaReads, 2);
+  assert.equal(f.posts.length, 2);
+});
+
+test("Codex: no grant from credits or incomplete flags, and an explicit denial beats a low percentage", async (t) => {
+  const f = await quotaRoutingFixture(t, "openai-responses", 1, "codex");
+  for (const [index, flags] of [
+    {},
+    { allowed: true },
+    { allowed: true, limit_reached: true },
+    { allowed: "true", limit_reached: false },
+    { allowed: false, limit_reached: true },
+  ].entries()) {
+    f.setQuota(async () => ({
+      credits: { balance: 50 },
+      rate_limit: {
+        ...flags,
+        primary_window: { used_percent: flags.allowed === false ? 20 : 100 },
+      },
+    }));
+    await f.service.getQuota(f.ids[0]!, true);
+    const denied = await f.send(`denied-${index}`);
+    assert.equal(denied.headers.get("x-zcode-routing-reason"), "quota-exhausted");
+  }
+  assert.equal(f.posts.length, 0);
+  f.setQuota(async () => reading("codex"));
+  await f.service.getQuota(f.ids[0]!, true);
+  assert.equal((await f.send("recovered")).status, 200);
+  assert.equal(f.posts.length, 1);
+});
+
 function reading(channel: string) {
   if (channel === "codex") return { rate_limit: { primary_window: { used_percent: 20 } } };
   if (channel === "copilot")

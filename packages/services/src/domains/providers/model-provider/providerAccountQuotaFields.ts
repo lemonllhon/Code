@@ -9,6 +9,7 @@ export type QuotaReading = Pick<
   ProviderAccountQuota,
   | "status"
   | "windows"
+  | "rateLimitAllowed"
   | "plan"
   | "balance"
   | "error"

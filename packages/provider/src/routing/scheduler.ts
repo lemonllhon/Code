@@ -25,8 +25,19 @@ export class RoutingScheduler extends RoutingReservationOwner {
     this.policy = providerRoutingPolicySchema.parse(policy);
   }
 
-  plan(candidates: readonly RoutingCandidate[], request: RoutingRequest): RoutingPlan {
-    return this.decision(candidates, request, this.directory).plan;
+  plan(
+    candidates: readonly RoutingCandidate[],
+    request: RoutingRequest,
+    options?: { previewAccountRejection: boolean },
+  ): RoutingPlan {
+    // 预览只用于收到明确拒绝后的备选检查，真正预留必须等上一请求结算后重新验证。
+    return this.decision(
+      candidates,
+      request,
+      this.directory,
+      this.now(),
+      options?.previewAccountRejection,
+    ).plan;
   }
 
   setPolicy(policy: ProviderRoutingPolicy): void {
@@ -45,6 +56,7 @@ export class RoutingScheduler extends RoutingReservationOwner {
     request: RoutingRequest,
     directory?: RoutingDirectory,
     now = this.now(),
+    previewRejection = false,
   ) {
     const credits = new Map(
       candidates.map((candidate) => {
@@ -64,7 +76,8 @@ export class RoutingScheduler extends RoutingReservationOwner {
         request.modelKey,
       ),
     );
-    const calculate = () =>
+    const binding = this.bindings.get(request.scopeKey, request.turnId);
+    const calculate = (transfer = false) =>
       planRouting(this.policy, projected, request, {
         orderIndex: directory?.order,
         directorySize: directory?.ids.length,
@@ -75,10 +88,25 @@ export class RoutingScheduler extends RoutingReservationOwner {
         cursor: this.cursor,
         selections: this.selections,
         ledger: this.ledger,
-        binding: this.bindings.get(request.scopeKey, request.turnId),
+        binding: transfer ? undefined : binding,
       });
     let plan = calculate(),
       round = this.round;
+    // 仅本轮原账号确实耗尽或明确拒绝且请求已自包含时才重算候选，仍只做一次预留。
+    // 冷却、原账号缺失/换代、显式绑定和无可用替代都保留原来的拒绝结果。
+    let transfer = false;
+    if (
+      !directory &&
+      request.accountQuotaPolicy === "rebind-if-exhausted" &&
+      projected.every((item) => item.portability === "unknown") &&
+      this.bindings.canRebind(request, plan.reason, previewRejection)
+    ) {
+      const alternative = calculate(true);
+      if (alternative.routes.length) {
+        plan = alternative;
+        transfer = true;
+      }
+    }
     // routes 只供有界展示；补充轮次必须检查同 tier 的全部合格候选，避免第 33 个 Key 饿死。
     const tier = plan.tiers?.[plan.routes[0] ?? ""];
     const eligible = candidates.filter(
@@ -104,7 +132,7 @@ export class RoutingScheduler extends RoutingReservationOwner {
           candidate.id,
           credits.get(candidate.id)! + steps * QUANTUM * routingWeight(this.policy, candidate.id),
         );
-      plan = calculate();
+      plan = calculate(transfer);
     }
     return { plan, credits, round };
   }
@@ -148,6 +176,7 @@ export class RoutingScheduler extends RoutingReservationOwner {
       request.modelKey,
       request.createdAt,
       request.turnId,
+      request.accountQuotaPolicy,
       request.workUnits,
       request.demands,
       request.tokens,
@@ -181,6 +210,10 @@ export class RoutingScheduler extends RoutingReservationOwner {
       throw new RoutingError(rejection.code, {
         phase: "admission",
         dispatch: "unsent",
+        // 绑定拒绝只说明原账号耗尽，其他执行者仍可能使用同模型的其他账号。
+        ...(request.accountQuotaPolicy && plan.reason === "quota-exhausted"
+          ? { scope: "account" as const }
+          : {}),
         ...(rejection.retryAt !== undefined ? { retryAt: rejection.retryAt } : {}),
       });
     }

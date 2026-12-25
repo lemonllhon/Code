@@ -83,11 +83,17 @@ export function codex(raw: Data, now: number): QuotaReading {
         now,
       ),
     );
-  return finish(
-    windows,
-    label(raw.plan_type),
-    balance !== undefined ? `${balance} credits` : undefined,
-  );
+  // 用量展示可能与实际准入不一致。只有同一次读取的两个布尔标记互相印证，才采纳厂商裁决。
+  const explicit =
+    hasRateWindow && typeof rate.allowed === "boolean" && rate.limit_reached === !rate.allowed;
+  return {
+    ...finish(
+      windows,
+      label(raw.plan_type),
+      balance !== undefined ? `${balance} credits` : undefined,
+    ),
+    ...(explicit ? { rateLimitAllowed: rate.allowed as boolean } : {}),
+  };
 }
 export function copilot(raw: Data, now: number): QuotaReading {
   const snapshots = record(raw.quota_snapshots),

@@ -62,6 +62,58 @@ const request = () =>
     body: '{"model":"model"}',
   });
 
+test("only the bound account is exhausted, while an independent actor can still send", async (t) => {
+  let exhausted: string | undefined;
+  const reset = Date.now() + 86400_000;
+  const scheduler = new ProviderAccountScheduler(async () => undefined, {
+    peek: (id) => ({
+      revision: exhausted ? 2 : 1,
+      value: {
+        connectionId: id,
+        source: "upstream",
+        status: "ready",
+        stale: false,
+        windows: [
+          {
+            id: "week",
+            name: "week",
+            kind: "rate",
+            usedPercent: id === exhausted ? 100 : 10,
+            resetAt: new Date(reset).toISOString(),
+          },
+        ],
+      },
+    }),
+  });
+  t.after(() => scheduler.dispose());
+  const reserve = (attemptId: string, actorId: string) =>
+    scheduler.reserve("fixture", routes, request(), {
+      ...invocation(attemptId),
+      actorId,
+      turnId: "turn",
+    });
+  const first = await reserve("first", "main");
+  exhausted = first.lease.routeId;
+  first.lease.dispatch();
+  first.finish(
+    routes.find((r) => r.account.connectionId === exhausted)!.account,
+    new Response("ok"),
+    true,
+  );
+  await assert.rejects(reserve("continuation", "main"), {
+    details: {
+      code: "quota-exhausted",
+      phase: "admission",
+      dispatch: "unsent",
+      scope: "account",
+      retryAt: reset,
+    },
+  });
+  const next = await reserve("separate", "child");
+  assert.notEqual(next.lease.routeId, exhausted);
+  next.lease.cancel();
+});
+
 const channel = { id: "plugin-lemon-codex", name: "Lemon Codex" };
 const grant = {
   type: "oauth" as const,

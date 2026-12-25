@@ -17,6 +17,7 @@ export const sharedWindowsSchema = z.array(windowSchema).max(100);
 export const sharedInputSchema = z.strictObject({
   providerId: z.string().min(1),
   poolId: identifier,
+  explicitPool: z.boolean().optional(),
   keyId: z.string().min(1),
   maxInFlight: z.number().int().min(1).max(1024).optional(),
   reserveRules: providerRoutingPolicySchema.shape.reserveRules,
@@ -137,6 +138,7 @@ export const sharedFeedbackSchema = z
   .strictObject({
     outcome: z.enum(["success", "failed", "cancelled", "unknown"]).optional(),
     statusCode: z.number().int().min(400).max(599).optional(),
+    quotaExhausted: z.boolean().optional(),
     retryAfterMs: amount.max(MAX_MONTHLY_QUOTA_DELAY_MS).optional(),
     quotaResetAt: amount.optional(),
     rateLimitScope: z.enum(["key", "model", "pool", "provider", "request", "shared"]).optional(),

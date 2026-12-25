@@ -20,6 +20,7 @@ export async function quotaRoutingFixture(
   count = 1,
   channelId = "commandcode-plan",
   modelId = "model",
+  routingPortability: "portable" | "unknown" = "portable",
 ) {
   let time = Date.parse("2026-10-22T04:00:00Z");
   t.mock.method(Date, "now", () => time);
@@ -64,7 +65,7 @@ export async function quotaRoutingFixture(
           name: "Fixture",
           baseURL: "https://fixture.invalid/v1",
           protocol,
-          routingPortability: "portable",
+          routingPortability,
         },
       ],
       quota: async (context) => {
@@ -96,19 +97,24 @@ export async function quotaRoutingFixture(
       : protocol === "openai-responses"
         ? "/responses"
         : "/chat/completions";
-  async function send(attemptId: string, signal?: AbortSignal) {
+  async function send(
+    attemptId: string,
+    signal?: AbortSignal,
+    turnId = attemptId,
+    payload: unknown = { model: modelId, messages: [] },
+  ) {
     const auth = await service.resolveRequestAuth(channelId, modelId, protocol, "session", {
       capability: "single-attempt-routing-v1",
       workspaceKey: "fixture-workspace",
       sessionId: "session",
-      turnId: attemptId,
+      turnId,
       attemptId,
     });
     tickets.set(attemptId, auth);
     const response = await fetch(auth.baseURL + suffix, {
       method: "POST",
       headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: modelId, messages: [] }),
+      body: JSON.stringify(payload),
       signal,
     });
     bodies.set(attemptId, await response.text());

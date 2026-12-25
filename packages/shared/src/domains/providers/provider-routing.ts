@@ -258,6 +258,8 @@ export interface RoutingCandidate {
   };
 }
 export interface RoutingRequest {
+  /** 仅 Host 的本地准入决定，不接受来自路由票据、调用方或供应商的换号声明。 */
+  accountQuotaPolicy?: "keep" | "rebind-if-exhausted";
   createdAt?: number;
   modelKey?: string;
   attemptId: string;
@@ -270,6 +272,9 @@ export interface RoutingRequest {
   deadline?: number;
 }
 export interface RoutingFinish {
+  /** 本次物理响应只能收紧绑定。仅本地 Host 能确认单账号拒绝允许重选。 */
+  portability?: RoutingCandidate["portability"];
+  accountFailover?: boolean;
   statusCode?: number;
   retryAfterMs?: number;
   rateLimitScope?: "key" | "model" | "pool" | "provider" | "request" | "shared";

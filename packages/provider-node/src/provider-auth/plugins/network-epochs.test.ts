@@ -255,7 +255,8 @@ test(
   "structured tool continuation stays with its original epoch until the vendor releases its owner",
   { timeout: 2000 },
   async (t) => {
-    const f = setup(t);
+    // 只有声明了工具续接能力的渠道查询原 worker，通用 fixture 不拥有 CLI 租约。
+    const f = setup(t, undefined, undefined, "antigravity-cli");
     const sessionKey = "workspace/remote/session";
     const scope = createHash("sha256").update(sessionKey).digest("hex");
     await f.pool.call("fixtureToolLease", {
@@ -301,7 +302,7 @@ test(
   "authorization on an unchanged network cannot borrow or cancel a pending tool owner",
   { timeout: 2000 },
   async (t) => {
-    const f = setup(t);
+    const f = setup(t, undefined, undefined, "antigravity-cli");
     const sessionKey = "workspace/auth-beside-tools/session";
     const scope = createHash("sha256").update(sessionKey).digest("hex");
     await f.pool.call("fixtureToolLease", { sessionScope: scope, model: "m", toolIds: ["call-1"] });

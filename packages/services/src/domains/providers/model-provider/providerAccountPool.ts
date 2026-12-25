@@ -104,9 +104,12 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
     // 额度读取可能已 CAS 轮换凭据或退休账号；准入必须使用读取后的当前候选。
     routes = resolveProviderAccountRoutes(await host.read(), channelId, modelId, protocol);
   }
+  // 在预留前一次性取得原始字节，供本地判定和最终唯一派发复用。读取中断不能遗留预留。
+  const sharedBody = routes.length > 0 ? await request.arrayBuffer() : undefined;
+  request.signal.throwIfAborted();
   assertTicketFresh?.("before-reservation");
   const selected = await routing
-    ?.reserve(channelId, routes, request, invocation, Boolean(assertTicketFresh))
+    ?.reserve(channelId, routes, request, invocation, Boolean(assertTicketFresh), sharedBody)
     .catch((error) => {
       const retryAt = quotas?.routingRetryAt(routes.map(({ account }) => account.connectionId));
       if (error instanceof RoutingError && error.code === "reserve-unverifiable" && retryAt) {
@@ -131,8 +134,6 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
     (a, b) =>
       Number(b.account.connectionId === preferred) - Number(a.account.connectionId === preferred),
   );
-  // 预先单次提取请求体 ArrayBuffer，避免多账号路由与单次派发内经 request.clone() 额外复制大体积流与缓冲。
-  const sharedBody = routes.length > 0 ? await request.arrayBuffer() : undefined;
   for (const [index, { account, model }] of routes.entries()) {
     let transferred = false;
     let dispatched = false;
@@ -240,10 +241,14 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         headers.set("x-zcode-routing-strategy", selected.plan.effectiveStrategy);
         headers.set("x-zcode-routing-reason", selected.plan.fallbackReason ?? selected.plan.reason);
         if (
-          selected.canFailover(response, {
-            requestRejected: workBuddyRequestRejected,
-            modelRefused,
-          })
+          selected.canFailover(
+            response,
+            {
+              requestRejected: workBuddyRequestRejected,
+              modelRefused,
+            },
+            sharedBody,
+          )
         ) {
           headers.set(PROVIDER_ROUTING_FAILOVER_HEADER, "account");
         }

@@ -109,47 +109,72 @@ export function resolveApiKeyObservePolicy(input: {
   status: number;
   headers: Headers;
   options?: ApiKeyObserveOptions;
+  routed: boolean;
   quotaPoolId?: string;
   resources: { key: string; model: string; shared?: string };
   now: number;
-}): {
-  scope: string;
-  delayMs: number;
-  affected?: string;
-  rejected: boolean;
-  rejectedPoolId?: string;
-} {
+}):
+  | "revoke"
+  | undefined
+  | {
+      scope: string;
+      delayMs: number;
+      resetAt?: number;
+      affected?: string;
+      rejected: boolean;
+      rejectedPoolId?: string;
+    } {
   const quotaExhausted = input.status === 402 || input.options?.quotaExhausted === true;
+  const auth = input.status === 401 || input.status === 403;
+  if (
+    !auth &&
+    !quotaExhausted &&
+    input.status !== 429 &&
+    !(input.routed && input.status >= 500 && input.status <= 599)
+  )
+    return;
   const explicitScope = readRateLimitScope(input.headers);
+  // 只有凭据本身失效才摘除整把 Key；请求级拒绝不改变健康度，其他作用域只隔离相关资源。
+  if (explicitScope === "request") return;
+  if (auth && !quotaExhausted && (!explicitScope || explicitScope === "key")) return "revoke";
   const hint = readRateLimitHint(input.headers, input.now);
   const scope = quotaExhausted
     ? (explicitScope ?? (input.quotaPoolId ? "pool" : "key"))
     : !explicitScope && input.status !== 429
       ? "model"
       : hint.scope;
-  const delayMs = quotaExhausted
-    ? resolveApiKeyQuotaCooldown(input.headers, input.status, input.now).delayMs
-    : hint.delayMs;
+  const { delayMs, resetAt } = quotaExhausted
+    ? resolveApiKeyQuotaCooldown(input.headers, input.status, input.now)
+    : hint;
   const affected =
-    scope === "request"
-      ? undefined
-      : scope === "key"
-        ? input.resources.key
-        : scope === "model"
-          ? input.resources.model
-          : scope === "shared" || scope === "pool"
-            ? input.resources.shared
-            : "provider";
+    scope === "key"
+      ? input.resources.key
+      : scope === "model"
+        ? input.resources.model
+        : scope === "shared" || scope === "pool"
+          ? input.resources.shared
+          : "provider";
   const poolScoped = (scope === "pool" || scope === "shared") && Boolean(input.quotaPoolId);
   return {
     scope,
     delayMs,
+    resetAt,
     affected,
     rejected:
-      (quotaExhausted || input.status === 429) &&
+      (quotaExhausted || input.status === 429 || auth) &&
       (scope === "key" || scope === "model" || poolScoped),
     ...(poolScoped ? { rejectedPoolId: input.quotaPoolId } : {}),
   };
+}
+
+/** 无路由许可的兼容入口也须同时冷却同池成员；单 Key 拒绝不扫描整个目录。 */
+export function* affectedKeyIndexes(
+  keys: readonly { routing?: { quotaPoolId?: string } }[],
+  index: number,
+  poolId?: string,
+) {
+  if (!poolId) yield index;
+  else for (const [i, key] of keys.entries()) if (key.routing?.quotaPoolId === poolId) yield i;
 }
 
 /** 判定单把 Key 失败后是否存在另一把不同（且不在同已冷却共享池）的可用候选 Key。 */

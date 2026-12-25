@@ -154,7 +154,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           if (Object.keys(state.resources).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
           const demands: Record<string, number> = {};
-          const explicitPool = !parsed.poolId.startsWith("key:");
+          const explicitPool = parsed.explicitPool ?? !parsed.poolId.startsWith("key:");
           const quotaScope = explicitPool ? ("pool" as const) : ("key" as const);
           // 完整约束由文件 owner 提供；新进程的空快照不能漏掉已确认长窗。
           for (const window of Object.values(state.current).map(

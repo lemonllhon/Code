@@ -105,7 +105,10 @@ export async function normalizeAccountQuotaResponse(
   cached: Cached,
   now: number,
 ): Promise<Response> {
-  if (channel === "codex" && response.status === 402) {
+  // 402 可能明确属于单个请求、模型或共享池。只有账号级余额拒绝才能补写 key 标记。
+  const scope = readRateLimitScope(response.headers);
+  const accountCredit = response.status === 402 && (!scope || scope === "key");
+  if (channel === "codex" && accountCredit) {
     const normalized = await codexCreditResponse(response, channel, cached, now);
     if (!normalized.headers.has(PROVIDER_ROUTING_FAILOVER_HEADER)) return normalized;
     const headers = new Headers(normalized.headers);
@@ -118,7 +121,7 @@ export async function normalizeAccountQuotaResponse(
   }
   const hasUntrustedMarkers =
     response.headers.has(CREDIT_MARKER) || response.headers.has(PROVIDER_ROUTING_FAILOVER_HEADER);
-  if (response.status === 402) {
+  if (accountCredit) {
     const headers = new Headers(response.headers);
     headers.delete(CREDIT_MARKER);
     headers.delete(PROVIDER_ROUTING_FAILOVER_HEADER);
@@ -235,6 +238,20 @@ export function recordAccountRejection(input: {
 }): void {
   const { channel, account, model, response, recovery, permit, blocked, resources, now, flags } =
     input;
+  const scope = readRateLimitScope(response.headers);
+  if ([401, 402, 403].includes(response.status) && scope && scope !== "key") {
+    // 明确的请求拒绝不能禁用凭据；其余范围只登记对应资源，避免波及同账号的其他模型。
+    if (scope !== "request" && !flags?.requestRejected)
+      recovery.fail(
+        permit,
+        input.affected(scope, response.status),
+        now +
+          (response.status === 402
+            ? resolveCreditFailureDelayMs(channel, response, now)
+            : readRateLimitHint(response.headers, now).delayMs),
+      );
+    return;
+  }
   if (response.status === 402) {
     recovery.fail(
       permit,
@@ -287,11 +304,19 @@ export function canFailoverOAuthRoute(input: {
   resources: { provider: string; shared: readonly string[] };
   flags?: { requestRejected?: boolean; modelRefused?: boolean };
   providerAvailable: boolean;
+  canTransfer?: () => boolean;
   isUnavailable: (id: string) => boolean;
 }): boolean {
   if (!input.providerAvailable) return false;
   const { response, flags, resources } = input;
   const scope = readRateLimitScope(response.headers);
+  // Cursor 的套餐拒绝也标记为非凭据错误，但驱动明确限定在当前账号的模型上。
+  if (
+    scope === "provider" ||
+    scope === "request" ||
+    (flags?.requestRejected && !flags.modelRefused)
+  )
+    return false;
   const hasDedicatedPool = resources.shared.some((key) => key !== resources.provider);
   const failoverable =
     response.status === 402 ||
@@ -309,9 +334,13 @@ export function canFailoverOAuthRoute(input: {
       ? { ...candidate, unavailable: "route-cooling" }
       : candidate,
   );
-  const nextPlan = input.owner.plan(refreshed, {
+  const next = {
     ...input.request,
     attemptId: `${input.request.attemptId}#failover`,
-  });
+  };
+  // 明确的单账号拒绝可以预览本次物理流释放后的候选，不在响应头阶段抢占或解除绑定。
+  const portable = input.canTransfer?.() === true;
+  if (portable) next.accountQuotaPolicy = "rebind-if-exhausted";
+  const nextPlan = input.owner.plan(refreshed, next, { previewAccountRejection: portable });
   return nextPlan.routes.some((routeId) => routeId !== input.selectedRouteId);
 }
