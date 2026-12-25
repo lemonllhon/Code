@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  createSessionId,
+  SessionEventType,
+  type Model,
+  type ModelTextRequest,
+  type ModelTextResult,
+  type SessionEvent,
+  type SessionStorePort,
+  type TodoItem,
+} from "@lcode/contracts";
+import { AgentRuntime } from "./agent-runtime.js";
+
+const reminder = "Before your final reply";
+const initial = Array.from(
+  { length: 6 },
+  (_, i): TodoItem => ({
+    content: i === 5 ? "Remove the scheduled job and verify" : `Preparation ${i}`,
+    status: i === 5 ? "in_progress" : "completed",
+    priority: "medium",
+  }),
+);
+const done = initial.map((item): TodoItem => ({ ...item, status: "completed" }));
+
+for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+  for (const verified of [true, false]) {
+    test(`${deliveryKind}: reconcile 5/6 after work, verified=${verified}`, async (t) => {
+      const root = await mkdtemp(join(tmpdir(), "lcode-todo-completion-"));
+      let runtime: AgentRuntime;
+      t.after(async () => {
+        try {
+          await runtime?.closeBrowserSession();
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      });
+      const writes: TodoItem[][] = [];
+      const requests: string[] = [];
+      const events: SessionEvent[] = [];
+      const persisted: unknown[] = [];
+      const deleted: string[] = [];
+      const sessionStore = {
+        createSession: async () => ({}),
+        getSession: async () => null,
+        messages: async () => [],
+        saveMessage: async (message: unknown) => {
+          persisted.push(message);
+        },
+        savePart: async (part: unknown) => {
+          persisted.push(part);
+        },
+        saveParts: async (batch: unknown) => {
+          persisted.push(batch);
+        },
+        readTodos: async () => writes.at(-1) ?? [],
+        updateTodos: async ({ todos }: { todos: TodoItem[] }) => {
+          writes.push(structuredClone(todos));
+        },
+      } as unknown as SessionStorePort;
+      const next = (request: ModelTextRequest): ModelTextResult => {
+        const body = JSON.stringify(request.messages);
+        requests.push(body);
+        const step = requests.length;
+        const call = (name: string, input: Record<string, unknown>): ModelTextResult => ({
+          text: "",
+          usage: {},
+          finishReason: "tool-calls",
+          toolCalls: [{ id: `fixture-${step}`, name, input }],
+        });
+        if (step === 1) return call("TodoWrite", { todos: initial });
+        if (step === 2) return call("CronDelete", { id: "scheduled-job" });
+        if (step === 3 && verified) return call("CronList", {});
+        if (step === 4 && verified && body.includes(reminder))
+          return call("TodoWrite", { todos: done });
+        if (!verified && step === 4) return call("CronList", {});
+        return { text: verified ? "Verified." : "Unverified.", usage: {}, finishReason: "stop" };
+      };
+      const model = {
+        providerId: "fixture",
+        modelId: "fixture",
+        options: {},
+        optionSpecs: { maxOutputTokens: { max: 4096 }, reasoningLevel: { values: [] } },
+        properties: {
+          contextWindow: 128000,
+          inputFormat: { supportsText: true },
+          outputFormat: { supportsText: true },
+          supportsToolCall: true,
+          supportsMidConversationSystem: deliveryKind === "desktop-continuous",
+        },
+        generateText: async (request: ModelTextRequest) => next(request),
+        streamText: async function* (request: ModelTextRequest) {
+          const result = next(request);
+          for (const toolCall of result.toolCalls ?? []) yield { type: "tool_call", toolCall };
+          if (result.text) yield { type: "text_delta", text: result.text };
+          yield { type: "finish", finishReason: result.finishReason, usage: result.usage };
+        },
+      } as unknown as Model;
+      runtime = new AgentRuntime(
+        createSessionId(),
+        {
+          clientMode: deliveryKind,
+          deliveryKind,
+          workingDirectory: root,
+          mode: "yolo",
+          taskType: "interactive",
+          modelSelection: { providerId: "fixture", modelId: "fixture" },
+          compact: { enabled: false },
+          memory: { enabled: false },
+          mcp: { enabled: false },
+          subagents: { enabled: false },
+          titleGeneration: { enabled: false },
+          modelStreaming: deliveryKind === "desktop-continuous" ? "on" : "off",
+          toolAllowlist: ["CronDelete", "CronList", "TodoWrite"],
+          nativeSearchEnhancementsEnabled: false,
+        },
+        {
+          modelFactory: () => model,
+          sessionStore,
+          automationPort: {
+            create: async () => assert.fail("unexpected create"),
+            update: async () => assert.fail("unexpected update"),
+            list: async () => [],
+            delete: async ({ id }) => {
+              deleted.push(id);
+              return verified;
+            },
+          },
+          eventStore: {
+            append: async (event: SessionEvent) => {
+              const stored = { ...event, sequenceNumber: events.length + 1 };
+              events.push(stored);
+              return stored;
+            },
+            getEvents: async () => events,
+          } as never,
+        },
+      );
+      (
+        runtime as unknown as { ensureContextInitialized(): Promise<void> }
+      ).ensureContextInitialized = async () => {};
+      const run = (text: string) => runtime.executeTurn(text, undefined, { abortSignal: t.signal });
+      await run("Remove the scheduled job.");
+      assert.deepEqual(deleted, ["scheduled-job"]);
+      assert.deepEqual(writes[0], initial);
+      const afterWork = requests[2]!;
+      assert.equal(
+        afterWork.split(reminder).length - 1,
+        1,
+        "check the current plan before replying",
+      );
+      assert.ok(afterWork.lastIndexOf("fixture-2") >= 0);
+      assert.ok(afterWork.lastIndexOf("fixture-2") < afterWork.indexOf(reminder));
+      assert.ok(afterWork.slice(afterWork.indexOf(reminder)).includes("TodoWrite"));
+      assert.ok(afterWork.includes("5/6"));
+      assert.deepEqual(writes, verified ? [initial, done] : [initial]);
+      assert.equal(requests.length, verified ? 5 : 3);
+      if (!verified) {
+        await run("List the jobs.");
+        assert.equal(requests.length, 5);
+        assert.deepEqual(writes, [initial]);
+        assert.ok(requests.slice(3).every((body) => !body.includes(reminder)));
+      } else {
+        // 下一次查询和完成后的回复保留既有前缀，不在最新结果之后重复或平移核对提示。
+        for (const body of requests.slice(3)) {
+          assert.equal(body.split(reminder).length - 1, 1);
+          assert.ok(body.indexOf(reminder) < body.indexOf("fixture-3"));
+        }
+        assert.ok(requests[4]!.includes("fixture-4"));
+      }
+      assert.ok(!JSON.stringify(persisted).includes(reminder));
+      assert.ok(!JSON.stringify(events).includes(reminder));
+      assert.equal(
+        events.filter((e) => e.type === SessionEventType.TurnComplete).length,
+        verified ? 1 : 2,
+      );
+    });
+  }
+}

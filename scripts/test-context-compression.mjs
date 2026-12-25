@@ -24,6 +24,8 @@ export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
   "apps/lcode-cli/packages/core/src/tool/project-routing.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/edit-read-recovery.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/turn-read-budget.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/turn-todo-review.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/todo-completion.integration.test.ts",
   "apps/lcode-cli/packages/core/src/session-context/context-capsule.integration.test.ts",
   "apps/lcode-cli/packages/core/src/session-context/session-history-search.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/background-first-send.test.ts",

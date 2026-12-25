@@ -23,6 +23,7 @@ import { projectToolNameForNonEmptyBoundary } from "./tool-part-persistence.js";
 import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-metadata.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordToolUsageFromResult } from "./turn-tool-usage.js";
+import { nextTodoReview } from "./turn-todo-review.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
 import {
   assertTurnRequestBranch,
@@ -229,6 +230,7 @@ export async function persistModelStepToolResults(
   if (deferredCheckpointCancellation) {
     throw deferredCheckpointCancellation;
   }
+  state.todoReview = nextTodoReview(state.todoReview, results);
 }
 
 async function enqueueFollowUpUserInputFromToolResult(

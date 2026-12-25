@@ -62,7 +62,11 @@ test("budget notice pins in place as a cache-stable turn-local overlay without e
       ),
       turnRequestState: { entries, outputTokenContinuationCount: 0 },
     } as RegularTurnLoopState;
-    const runtime = { config: {}, messageHistory: history } as AgentRuntimeInternal;
+    // 单独验证复核提示。默认角色清单会另插一条独立的常驻消息，不能计入这里的三条。
+    const runtime = {
+      config: { subagents: { enabled: false } },
+      messageHistory: history,
+    } as AgentRuntimeInternal;
     const initialMachine = state.turnMachine;
     state.fileInvestigation = { pending: "Reading review: recent file revisits" };
     const first = beginTurnModelRequest(runtime, state);
@@ -104,9 +108,10 @@ test("withTurnRecallOverlaysDetached pins read_budget_review on no-op/microcompa
   const recentTool = createRuntimeToolResultEntry("recent", "Read", "recent read", false);
   const memoryOverlay = systemReminderAttachmentEntry("memory_recall", "memory");
   const reviewOverlay = systemReminderAttachmentEntry("read_budget_review", "Reading review");
+  const todoOverlay = systemReminderAttachmentEntry("todo_review", "Checklist review");
   const requestState: TurnRequestState = {
     branchGeneration: 1,
-    entries: [user, memoryOverlay, oldTool, recentTool, reviewOverlay],
+    entries: [user, memoryOverlay, oldTool, recentTool, reviewOverlay, todoOverlay],
     outputTokenContinuationCount: 0,
   };
 
@@ -114,7 +119,14 @@ test("withTurnRecallOverlaysDetached pins read_budget_review on no-op/microcompa
   await withTurnRecallOverlaysDetached(requestState, async () => {
     assert.deepEqual(requestState.entries, [user, oldTool, recentTool]);
   });
-  assert.deepEqual(requestState.entries, [user, memoryOverlay, oldTool, recentTool, reviewOverlay]);
+  assert.deepEqual(requestState.entries, [
+    user,
+    memoryOverlay,
+    oldTool,
+    recentTool,
+    reviewOverlay,
+    todoOverlay,
+  ]);
 
   // 2. 微压缩仅替换早期工具结果、保留原锚点 recentTool 时，read_budget_review 原位保留
   const archivedOldTool = createRuntimeToolResultEntry("old", "Read", "[archived]", false);
@@ -127,6 +139,7 @@ test("withTurnRecallOverlaysDetached pins read_budget_review on no-op/microcompa
     archivedOldTool,
     recentTool,
     reviewOverlay,
+    todoOverlay,
   ]);
 
   // 3. 全量压缩替换了原锚点 recentTool 时，read_budget_review 自动释放，而 memory_recall 照旧恢复

@@ -4,25 +4,20 @@ import {
   CompactReason,
   CoreErrorType,
   createCoreError,
-  createMessageId,
   traceContextToLogContext,
 } from "../deps.js";
 import {
   buildRuntimeModeReminderBody,
   buildPlanModeExitReminderBody,
   buildRuntimeOutputStyleReminderBody,
-  buildTodoReminderBody,
   createCompactRapidRefillError,
   throwIfTurnAborted,
-  shouldBuildTodoReminder,
 } from "../helpers/index.js";
-import {
-  systemReminderAttachmentEntry,
-  todoReminderRuntimeMetadata,
-} from "../../agent/message-history.js";
+import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { runSessionMemoryCommand } from "./session-memory-command.js";
 import { runModelBackedTurnStep } from "./turn-model-step.js";
+import { prepareTurnTodoReminder } from "./turn-todo-review.js";
 import {
   evaluateRapidRefill,
   MAX_CONSECUTIVE_RAPID_REFILLS,
@@ -222,25 +217,7 @@ async function runModelLoop(
         systemReminderAttachmentEntry("runtime_mode", runtimeModeReminderBody),
       ]);
     }
-    if (
-      !outputTokenRecoveryActive &&
-      tools.some((tool) => tool.name === "TodoWrite") &&
-      shouldBuildTodoReminder(state.turnRequestState.entries)
-    ) {
-      const currentTodos = await this.readSessionTodosForContext(state.turnTraceContext);
-      const reminderBody = buildTodoReminderBody(currentTodos);
-      commitTurnRequestEntries(this, state.turnRequestState, [
-        systemReminderAttachmentEntry("todo_reminder", reminderBody),
-      ]);
-      await this.persistSyntheticUserNoticeForSession({
-        messageID: createMessageId(),
-        metadata: { runtimeMessage: todoReminderRuntimeMetadata() },
-        sessionId: this.sessionId,
-        source: "todo_reminder",
-        text: reminderBody,
-        traceContext: state.turnTraceContext,
-      });
-    }
+    await prepareTurnTodoReminder(this, state, tools, outputTokenRecoveryActive);
     const outputStyleReminderBody =
       state.modelStepCount === 0
         ? buildRuntimeOutputStyleReminderBody(state.turnOutputStyle)

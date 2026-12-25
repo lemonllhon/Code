@@ -96,6 +96,8 @@ export interface RegularTurnLoopState {
   maxRetainedHistoricalMedia?: number;
   readBudget?: { readCharacters: number };
   readReviewNoticeIssued?: boolean;
+  /** 本轮核对提示只保留进度，不持有清单正文或工具输出。 */
+  todoReview?: { progress: string; afterWork: boolean };
   fileInvestigation?: import("./turn-file-investigation.js").FileInvestigation;
   capabilityExposure?: import("../../tool/capability-exposure.js").CapabilityExposure;
   capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;
@@ -282,9 +284,11 @@ export async function withTurnRecallOverlaysDetached<TResult>(
           insertedAfterAnchor.set(anchor, list);
         } else if (
           !state.carriedOverlayEntries?.has(entry) &&
-          (entry.kind !== "attachment" || entry.metadata.source !== "read_budget_review")
+          (entry.kind !== "attachment" ||
+            (entry.metadata.source !== "read_budget_review" &&
+              entry.metadata.source !== "todo_review"))
         ) {
-          // 跨轮携带的历史 overlay 与 read_budget_review 仅依附其原锚点；
+          // 跨轮携带的历史 overlay 与读取、待办复核提示仅依附其原锚点；
           // 全量 compact 替换原锚点后自动释放，避免陈旧历史召回或旧规则碎片被搬运到新摘要尾部。
           trailing.push(entry);
         }
@@ -309,6 +313,7 @@ export function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
       entry.metadata.source === "git_context" ||
       entry.metadata.source === "project_directory_rules" ||
       entry.metadata.source === "turn_budget_wrapup" ||
+      entry.metadata.source === "todo_review" ||
       entry.metadata.source === "read_budget_review")
   );
 }
