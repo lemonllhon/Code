@@ -102,6 +102,55 @@ function endpoint(
 }
 
 for (const profile of ["continuous", "replayable"] as const) {
+  for (const resume of [false, true]) {
+    test(`${profile}: slow ${resume ? "resume" : "snapshot"} ACK activates the original subscription`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const publisher = new ConversationTopicPublisher("remote-task", "epoch");
+      publisher.ingest(title(1));
+      const peer = endpoint(publisher, "slow", profile);
+      const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
+      const off = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
+      t.after(async () => {
+        off();
+        await store.close();
+      });
+      if (resume) await store.connect();
+      const previous = store.getState().snapshot;
+      const subscribe = peer.transport.subscribe;
+      const pending = Promise.withResolvers<void>();
+      const requests: Parameters<typeof subscribe>[0][] = [];
+      peer.transport.subscribe = async (params) => {
+        requests.push(params);
+        const response = await subscribe(params);
+        await pending.promise;
+        return response;
+      };
+      const connecting = store.connect();
+      t.mock.timers.tick(timeoutMs);
+      await connecting;
+      assert.equal(store.getState().lastError, "fault.subscription.subscribeAckTimedOut");
+      assert.equal(store.getState().status, "connecting");
+      assert.equal(store.getState().syncing, true);
+      assert.equal(store.getState().snapshot, previous);
+      t.mock.timers.tick(6_072);
+      if (resume) peer.runtime("available");
+      pending.resolve();
+      await nextTurn();
+      assert.equal(requests.length, 1, "a slow cold start must not subscribe twice");
+      assert.deepEqual(requests[0]?.base, previous ? { logEpoch: "epoch", seq: 1 } : undefined);
+      assert.equal(store.getState().status, "live");
+      assert.equal(store.getState().lastError, null);
+      assert.equal(store.getState().syncing, false);
+      assert.equal(store.getState().snapshot?.seq, 1);
+      if (resume) assert.equal(store.getState().snapshot, previous);
+      publisher.ingest(title(2));
+      peer.flush(store.getState().subscriptionId!);
+      assert.equal(store.getState().snapshot?.seq, 2);
+      assert.equal(store.getState().lastUpdateIsOnlineDelta, true);
+      assert.deepEqual(peer.recoveries, []);
+    });
+  }
+
   test(`${profile}: ACK without initial delivery cannot replenish runtime retries`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const publisher = new ConversationTopicPublisher("remote-task", "epoch");
@@ -210,31 +259,58 @@ for (const profile of ["continuous", "replayable"] as const) {
   });
 }
 
-test("missing initial delivery recovers the same subscription without another task command", async (t) => {
+for (const delay of [0, timeoutMs + 1]) {
+  test(`ACK after ${delay}ms starts a fresh initial delivery deadline and recovers the same subscription`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const publisher = new ConversationTopicPublisher("remote-task", "epoch");
+    publisher.ingest(title(1));
+    const peer = endpoint(publisher, "connection");
+    peer.transport.dropInitial = true;
+    const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
+    const offFrame = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
+    t.after(async () => {
+      offFrame();
+      await store.close();
+    });
+    const initial = await peer.transport.subscribe({ topic: publisher.topic });
+    const pending = Promise.withResolvers<typeof initial>();
+    peer.transport.subscribe = () => pending.promise;
+    const connecting = store.connect();
+    t.mock.timers.tick(delay);
+    pending.resolve(initial);
+    await connecting;
+    await nextTurn();
+    const subscriptionId = store.getState().subscriptionId;
+    assert.equal(subscriptionId, initial.ack.subscriptionId);
+    assert.equal(store.getState().syncing, true);
+    t.mock.timers.tick(timeoutMs - 1);
+    assert.equal(peer.recoveries.length, 0);
+    t.mock.timers.tick(1);
+    await nextTurn();
+    assert.deepEqual(peer.recoveries, [{ subscriptionId, base: null, forceSnapshot: true }]);
+    assert.equal(store.getState().subscriptionId, subscriptionId);
+    assert.equal(store.getState().snapshot?.seq, 1);
+    assert.equal(store.getState().syncing, false);
+    t.mock.timers.tick(timeoutMs * 4);
+    assert.equal(peer.recoveries.length, 1, "successful recovery cancels both deadlines");
+  });
+}
+
+test("a transport rejection replaces the local slow-subscription notice", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const publisher = new ConversationTopicPublisher("remote-task", "epoch");
-  publisher.ingest(title(1));
   const peer = endpoint(publisher, "connection");
-  peer.transport.dropInitial = true;
+  const pending = Promise.withResolvers<never>();
+  peer.transport.subscribe = () => pending.promise;
   const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
-  const offFrame = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
-  t.after(async () => {
-    offFrame();
-    await store.close();
-  });
-  await store.connect();
-  const subscriptionId = store.getState().subscriptionId;
-  assert.equal(store.getState().syncing, true);
-  t.mock.timers.tick(timeoutMs - 1);
-  assert.equal(peer.recoveries.length, 0);
-  t.mock.timers.tick(1);
+  t.after(() => store.close());
+  const connecting = store.connect();
+  t.mock.timers.tick(timeoutMs);
+  await connecting;
+  pending.reject(new Error("fault.proto.sessionNotFound"));
   await nextTurn();
-  assert.deepEqual(peer.recoveries, [{ subscriptionId, base: null, forceSnapshot: true }]);
-  assert.equal(store.getState().subscriptionId, subscriptionId);
-  assert.equal(store.getState().snapshot?.seq, 1);
-  assert.equal(store.getState().syncing, false);
-  t.mock.timers.tick(timeoutMs * 4);
-  assert.equal(peer.recoveries.length, 1, "successful recovery cancels both deadlines");
+  assert.equal(store.getState().status, "error");
+  assert.equal(store.getState().lastError, "fault.proto.sessionNotFound");
 });
 
 test("a missing subscribe ACK times out; retry works and releases a late old ACK", async (t) => {
@@ -260,11 +336,13 @@ test("a missing subscribe ACK times out; retry works and releases a late old ACK
   const connecting = store.connect();
   t.mock.timers.tick(timeoutMs);
   await nextTurn();
-  assert.equal(store.getState().status, "error");
-  assert.equal(store.getState().syncing, false);
+  assert.equal(store.getState().status, "connecting");
+  assert.equal(store.getState().syncing, true);
   await connecting;
   peer.transport.subscribe = subscribe;
-  await store.retry();
+  const retry = store.retry();
+  assert.equal(store.getState().lastError, null, "retry clears the old waiting notice immediately");
+  await retry;
   const activeId = store.getState().subscriptionId;
   pending.resolve(old);
   await nextTurn();
@@ -274,32 +352,36 @@ test("a missing subscribe ACK times out; retry works and releases a late old ACK
   assert.equal(store.getState().syncing, false);
 });
 
-test("an abandoned subscribe cannot suppress the next runtime's available signal", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const publisher = new ConversationTopicPublisher("remote-task", "epoch");
-  const peer = endpoint(publisher, "connection");
-  const subscribe = peer.transport.subscribe;
-  const pending = Promise.withResolvers<Awaited<ReturnType<typeof subscribe>>>();
-  peer.transport.subscribe = () => pending.promise;
-  const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
-  const offFrame = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
-  t.after(async () => {
-    offFrame();
-    await store.close();
+for (const delay of [0, timeoutMs]) {
+  test(`an abandoned subscribe after ${delay}ms cannot suppress the next runtime's available signal`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const publisher = new ConversationTopicPublisher("remote-task", "epoch");
+    const peer = endpoint(publisher, "connection");
+    const subscribe = peer.transport.subscribe;
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof subscribe>>>();
+    peer.transport.subscribe = () => pending.promise;
+    const store = new ConversationProjectionStore(publisher.topic, peer.asTransport);
+    const offFrame = peer.transport.onFrame((frame, context) => store.handleFrame(frame, context));
+    t.after(async () => {
+      offFrame();
+      await store.close();
+    });
+    const connecting = store.connect();
+    t.mock.timers.tick(delay);
+    await nextTurn();
+    peer.runtime("unavailable");
+    peer.transport.subscribe = subscribe;
+    peer.runtime("available");
+    await nextTurn();
+    assert.equal(store.getState().status, "live");
+    assert.equal(store.getState().syncing, false);
+    await connecting;
+    pending.reject(new Error("old runtime was replaced"));
+    await nextTurn();
+    t.mock.timers.tick(timeoutMs * 4);
+    assert.equal(store.getState().status, "live");
   });
-  const connecting = store.connect();
-  peer.runtime("unavailable");
-  peer.transport.subscribe = subscribe;
-  peer.runtime("available");
-  await nextTurn();
-  assert.equal(store.getState().status, "live");
-  assert.equal(store.getState().syncing, false);
-  await connecting;
-  pending.reject(new Error("old runtime was replaced"));
-  await nextTurn();
-  t.mock.timers.tick(timeoutMs * 4);
-  assert.equal(store.getState().status, "live");
-});
+}
 
 test("an unanswered recovery fails within a deadline and ignores its late result", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  PROTOCOL_V4_LIMITS,
   conversationSnapshotSchema,
   type ConversationSnapshot,
   type ConversationTopicFrame,
@@ -11,6 +12,7 @@ import { resolveTerminalFailedSendCommandId } from "./conversationProjectionHelp
 import { ConversationProjectionStore } from "./conversationProjectionStore.js";
 import { pendingCommandRegistry } from "@/features/conversation/transport/pendingCommandRegistry.js";
 import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import { waitForWorktreeRepair } from "./worktreeRepair.js";
 
 const topic = "conversation/workflow-parent";
 function snapshot(seq = 1): ConversationSnapshot {
@@ -120,6 +122,52 @@ function harness() {
   } as unknown as ConversationTransport;
   const store = new ConversationProjectionStore(topic, transport);
   return { store, recovery, transport };
+}
+
+for (const outcome of ["completed", "rejected", "closed"] as const) {
+  test(`worktree repair keeps its lease through a slow subscribe until ${outcome}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { store, transport } = harness();
+    t.after(() => store.close());
+    const pending = deferred<V4ConversationSubscribeResult>();
+    transport.subscribe = () => pending.promise;
+    const connecting = store.connect();
+    const release = t.mock.fn();
+    const repair = waitForWorktreeRepair({
+      store,
+      sessionId: "workflow-parent",
+      startedAt: 0,
+      openKind: "cold",
+      release,
+    }).then(
+      () => "completed",
+      (error: Error) => error.message,
+    );
+    t.mock.timers.tick(PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
+    await connecting;
+    assert.equal(release.mock.callCount(), 0);
+    assert.equal(store.getState().status, "connecting");
+    if (outcome === "rejected") {
+      pending.reject(new Error("fault.proto.sessionNotFound"));
+      assert.equal(await repair, "fault.proto.sessionNotFound");
+    } else if (outcome === "closed") {
+      await store.close();
+      pending.reject(new Error("disconnected"));
+      assert.equal(await repair, "worktreeRepairDisconnected");
+    } else {
+      pending.resolve({ ack: { subscriptionId: "sub", logEpoch: "epoch", mode: "snapshot" } });
+      await Promise.resolve();
+      store.handleFrame(frame("sub", 1), { deliveryKind: "initial" });
+      assert.equal(store.getState().status, "live");
+      assert.equal(release.mock.callCount(), 0);
+      const completed = frame("sub", 2);
+      assert.equal(completed.payload.kind, "snapshot");
+      completed.payload.snapshot.control.phase = "completedSuccess";
+      store.handleFrame(completed);
+      assert.equal(await repair, "completed");
+    }
+    assert.equal(release.mock.callCount(), 1);
+  });
 }
 
 test("a reused Agent's cold initial snapshot is timed once after application", async (t) => {

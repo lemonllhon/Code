@@ -5,8 +5,22 @@ import { toast } from "@/components/ui/toast.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { buildErrorFeedbackDescription } from "@/features/feedback/model/errorFeedbackDraft.js";
+import {
+  SUBSCRIBE_ACK_TIMEOUT,
+  type ConversationStoreState,
+} from "./conversationProjectionStore.js";
+
+export function subscribeNotice(
+  state: Pick<ConversationStoreState, "status" | "lastError">,
+): "waiting" | "error" | null {
+  if (state.status === "error") return "error";
+  return state.status === "connecting" && state.lastError === SUBSCRIBE_ACK_TIMEOUT
+    ? "waiting"
+    : null;
+}
 
 interface SessionSubscriptionErrorPanelProps {
+  kind: "waiting" | "error";
   error: string;
   sessionId: string;
   workspacePath: string;
@@ -14,6 +28,7 @@ interface SessionSubscriptionErrorPanelProps {
 }
 
 export function SessionSubscriptionErrorPanel({
+  kind,
   error,
   sessionId,
   workspacePath,
@@ -48,7 +63,13 @@ export function SessionSubscriptionErrorPanel({
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-ui-base">
-      <p className="max-w-full break-words text-center font-mono text-destructive">{error}</p>
+      {kind === "waiting" ? (
+        <p role="status" className="max-w-full break-words text-center text-foreground-subtle">
+          {intl.formatMessage({ id: "chat.subscription.waitingForAck" })}
+        </p>
+      ) : (
+        <p className="max-w-full break-words text-center font-mono text-destructive">{error}</p>
+      )}
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button type="button" variant="outline" onClick={handleOpenFeedback}>
           {intl.formatMessage({ id: "chat.error.feedback" })}

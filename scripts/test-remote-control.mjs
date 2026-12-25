@@ -40,6 +40,7 @@ const files = [
   "packages/services/src/domains/desktop-integration/cua-permission-broker/cuaPipSessionService.test.ts",
   "packages/ui/src/features/tool-calls/model/toolDiffPreview.test.ts",
   "packages/ui/src/features/conversation/timeline/conversationProjectionStore.workflowSync.test.ts",
+  "packages/ui/src/features/conversation/timeline/SessionSubscriptionErrorPanel.test.tsx",
   "packages/ui/src/features/tool-calls/core/fileSummaries.test.ts",
   "packages/ui/src/features/sidebar/hooks/groupedWorkspaceService.test.ts",
   "packages/ui/src/features/browser-use/hooks/remoteBrowserWorkspaceCatalog.test.ts",

@@ -6952,6 +6952,8 @@ const enUS: Record<string, string> = {
   "chat.slash.emptyResults": "No matching slash commands",
   // Errors
   "chat.error.connectionLost": "Connection to agent lost",
+  "chat.subscription.waitingForAck":
+    "Connecting to this session is taking longer than usual. You can keep waiting or reconnect.",
   "chat.worktreeRecoveryRequired":
     "This workset is unavailable. Restore the worktree or remove the unavailable folder from the project, then retry.",
   "chat.retryWorktreeRecovery": "Retry workset recovery",

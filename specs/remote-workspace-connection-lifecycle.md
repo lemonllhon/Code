@@ -104,13 +104,47 @@ Desktop 保持 `desktop-continuous`，手机 attachment 保持 `web-remote-repla
 
 - 原 publisher 在 `base.seq === current.seq` 时只返回 resume ACK，不发送 initial；store 的同步闸门必须等待 initial，因此远端任务暂时没有新输出时会一直同步。现在即使水位对齐也预留、发送空 initial delta，仍遵循 physical batch admission 后 commit，以及失败回滚旧订阅的规则。
 - ACK 后首帧完全缺失时，assembler 无分片可计时，store 原先也没有等待上限。现在 30 秒后进入同一订阅的 recovery：保留有效水位，未应用本代 base 时强制 snapshot。恢复 ACK 与恢复帧各有 30 秒等待上限；失败进入既有错误及重新连接入口。
-- subscribe ACK 本身永久 pending 时，现在 30 秒结束本地等待；切换代际和关闭视图立即结束旧等待，迟到 ACK 仅释放其无人消费的订阅。当前 connect 以代际标识，旧连接的 pending 不再挡住新 runtime 的 available。
+- subscribe ACK 本身永久 pending 时，30 秒结束本地等待。切换代际和关闭视图立即结束旧等待，过期代的 ACK 仅释放其无人消费的订阅。当前 connect 以代际标识，旧连接的 pending 不得挡住新 runtime 的 available。
 
 上述恢复只读取投影、管理订阅，不发送 stop/restart 或任务执行命令，远端任务继续由原 owner 执行。服务端与客户端均保持现有 wire schema；新客户端遇到省略空 initial 的旧服务端可经 watchdog 的 same-sub recovery 收口。
 
 新增 12 个定向场景，覆盖 continuous/replayable 水位对齐重连、首帧完全丢失、旧服务端行为、subscribe/recovery ACK 超时、恢复帧超时、迟到结果隔离、代际切换与关闭清理，以及空 initial 的回滚和后续在线水位。会话重连与 publisher 契约回归已加入 `test:remote-control`。
 
 验证：V4 publisher/store 相关测试 340 项全部通过；`test:remote-control` 共 259 项，258 通过、1 项 POSIX 检查在 Windows 跳过。首次同时运行多组检查时，远端子进程测试出现一次 hello 握手超时；结束其他检查后完整重跑通过。根项目 `typecheck`、CLI `check`（27 个任务）、`verify:pre-push` 均通过。本次未连接反馈者的设备或真实 SSH/WSL/Docker 网络，不能凭截图断言现场只有上述原因。
+
+## 慢订阅在原连接上继续收取确认（#36）
+
+冷启动、握手与历史恢复都可能发生在首次订阅确认之前。Renderer 的 30 秒等待上限只约束 `connect()` 的调用方。Host 和 CLI 仍然拥有原订阅，原请求是否结束由 transport 的确认或拒绝决定。两端不修改协议、持久化格式、任务 owner 或租约。
+
+```mermaid
+sequenceDiagram
+  participant V as 会话视图
+  participant S as ConversationProjectionStore
+  participant T as Transport / Host / CLI
+  V->>S: connect，建立本代等待
+  S->>T: subscribe（可带可信 base）
+  opt 30 秒仍在等待
+    S-->>V: 结束本地等待，提供等待说明和手动重连入口
+    S-->>V: 保持 connecting 与 syncing，任务观察者继续持有租约
+    T-->>S: 本代启动的 available 不触发第二次订阅
+  end
+  alt 当前代收到确认
+    T-->>S: ACK
+    S->>T: 登记 subscriptionId 后 activate
+    T-->>S: initial snapshot 或 resume delta
+    S-->>V: 应用首帧并结束同步
+  else 当前代明确拒绝
+    T-->>S: 真实错误取代等待提示，沿用原恢复或失败路径
+  else 手动重连、换代或关闭
+    S->>S: 使旧代失效并结束旧等待
+    T-->>S: 旧 ACK 只清理其原订阅，旧错误忽略
+  end
+```
+
+- Store 按代际管理唯一订阅。超过等待上限后保留反馈原始错误码，面板用本地化文案说明仍可等待或重连。永久挂起时不自动重订阅、重放输入或重试工作流。真实 runtime unavailable、transport 替换和手动重连仍可开启新一代。
+- 仅在 `status=connecting` 且 `lastError=fault.subscription.subscribeAckTimedOut` 时显示慢连接提示。此时工作树修复继续等待真实任务终态，草稿预热保留原会话，工作流显示同步中，打开会话与订阅失败统计均不记错。重新连接立即清除等待标记。实际拒绝进入 `error`，即使错误码相同也不能继续提示等待；关闭进入 `closed`，工作树修复按原规则释放租约。
+- 桌面 `desktop-continuous` 与手机 `web-remote-replayable` 都以同一代有效 ACK 建立首帧闸门。迟到 ACK 后才开始计算首帧期限，缺帧继续走原订阅 recovery。对齐的 resume 也须收到 initial，不能把 ACK 当作已同步。
+- 验收覆盖 30 秒本地等待结束、约 36 秒同代确认后自动恢复并继续接收在线增量、缺首帧、永久挂起、拒绝、关闭、重试和换代。确保新订阅不被旧结果覆盖。
 
 ## 本次验证记录（2026-10-11）
 

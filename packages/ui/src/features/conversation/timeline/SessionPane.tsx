@@ -205,7 +205,7 @@ import { PendingCommandRecoveryBanner } from "./PendingCommandRecoveryBanner.js"
 import { WorkspaceHookPendingBanner } from "./WorkspaceHookPendingBanner.js";
 import { ConversationStatusPanel } from "./ConversationStatusPanel.js";
 import { useConversationRoleTeam } from "./useConversationRoleTeam.js";
-import { SessionSubscriptionErrorPanel } from "./SessionSubscriptionErrorPanel.js";
+import { SessionSubscriptionErrorPanel, subscribeNotice } from "./SessionSubscriptionErrorPanel.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { ConversationTimeline } from "./ConversationTimeline.js";
 import { ConversationWaitBackground } from "./ConversationModelWait.js";
@@ -4878,17 +4878,16 @@ export function SessionPane({
     };
   }, [lease, paneId, retainHistoryWindow]);
 
-  // subscribe ACK 会先把 store 置 live，initial snapshot 稍后才到；只看
-  // status 会在无投影窗口提前启用编辑器。正式 session 必须等首个 snapshot 才可输入。
+  // ACK 先于首帧将 store 置 live，正式会话必须等首个 snapshot 才可输入。
   const connecting = sessionId !== null && (state.status === "connecting" || snapshot === null);
   const queueEditActiveForCurrentComposer =
     queueEditOperation?.sessionId === sessionId && queueEditOperation.workspaceKey === workspaceKey;
-  const errored = sessionId !== null && state.status === "error";
+  const notice = sessionId !== null && subscribeNotice(state);
   useSessionSubscriptionErrorTelemetry({
     supervisor: conversationTelemetry,
     sessionId,
     lastError: state.lastError,
-    visible: errored && telemetryVisible && conversationTelemetryForegroundEnabled,
+    visible: notice === "error" && telemetryVisible && conversationTelemetryForegroundEnabled,
   });
   // retry 的产品裁决属于行级权威投影。这里仅提供命令能力，入口是否展示
   // 完全读取 row.actions.canRetry，禁止再用 pane phase 形成第二套 guard。
@@ -6071,7 +6070,7 @@ export function SessionPane({
           </div>
         ) : null}
 
-        {executionRecoveryBlocked && !errored ? (
+        {executionRecoveryBlocked && !notice ? (
           <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-ui-base">
             <div role="status" className="min-w-0">
               <p>
@@ -6103,8 +6102,9 @@ export function SessionPane({
           </div>
         ) : null}
 
-        {errored ? (
+        {notice ? (
           <SessionSubscriptionErrorPanel
+            kind={notice}
             error={state.lastError ?? intl.formatMessage({ id: "chat.error.connectionLost" })}
             sessionId={sessionId}
             workspacePath={workspacePath}

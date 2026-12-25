@@ -73,13 +73,14 @@ const ACCEPTED_INPUT_COMMAND_TYPES = new Set(["sendText"]);
 /** 退避耗尽时展示给用户的 lastError（无底层 error 对象可引用的换代路径）。 */
 const RUNTIME_RECYCLED_ERROR = "LCode agent runtime 已被回收，重连未成功";
 const INCOMPLETE_PROJECTION = "fault.history.incompleteProjection";
+export const SUBSCRIBE_ACK_TIMEOUT = "fault.subscription.subscribeAckTimedOut";
 
 export type ConversationStoreStatus =
-  // subscribe 在途（首连或断档重订阅）。
+  // subscribe 在途，超过本地等待时限也仍可收到当前代的 ACK。
   | "connecting"
   // 已订阅且帧连续。
   | "live"
-  // subscribe 失败，等待 retry()。
+  // subscribe 失败，可 retry()。
   | "error"
   // 已释放（SessionDataLayer 退订后），不再接受任何操作。
   | "closed";
@@ -173,8 +174,7 @@ export class ConversationProjectionStore {
   private generation = 0;
   // 首次订阅尚未拿到 ACK 时，runtime available 只是当前启动流程的正常完成信号；
   // 只记录当前代，旧连接永久 pending 不得挡住下一代的 available。
-  private connectInFlight: number | null = null;
-  private cancelPendingSubscribe: (() => void) | null = null;
+  private connectInFlight: { generation: number; endWait: () => void } | null = null;
   /**
    * subscribe ACK mode 持久到该代首个 logical frame；不能只依赖同步 activate 栈，
    * 因为 notification 可在 ACK Promise resolve 后异步到达。
@@ -280,6 +280,8 @@ export class ConversationProjectionStore {
 
   private setState(patch: Partial<ConversationStoreState>): void {
     const next = { ...this.state, ...patch };
+    // 新一轮等待（包括手动重连及 runtime 换代）不沿用上一代的超时提示。
+    if (patch.status === "connecting" && patch.lastError === undefined) next.lastError = null;
     // subscribe ACK 不代表 initial 已应用，same-sub recovery 也不切 status。
     // 从同一 owner 的现有闸门派生提示，避免历史 activity 在恢复期间被误读成实时输出。
     const syncing =
@@ -295,46 +297,9 @@ export class ConversationProjectionStore {
     for (const listener of this.listeners) listener();
   }
 
-  private subscribeWithDeadline(
-    params: Parameters<ConversationTransport["subscribe"]>[0],
-  ): ReturnType<ConversationTransport["subscribe"]> {
-    return new Promise((resolve, reject) => {
-      let pending = true;
-      const finish = (): boolean => {
-        if (!pending) return false;
-        pending = false;
-        clearTimeout(timer);
-        if (this.cancelPendingSubscribe === cancel) this.cancelPendingSubscribe = null;
-        return true;
-      };
-      const cancel = () => {
-        if (finish()) reject(new Error("fault.subscription.connectSuperseded"));
-      };
-      const timer = setTimeout(() => {
-        if (finish()) reject(new Error("fault.subscription.subscribeAckTimedOut"));
-      }, PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
-      this.cancelPendingSubscribe = cancel;
-      // 只结束本地等待，不取消 CLI 中的任务。迟到 ACK 的无人消费订阅须释放。
-      try {
-        void this.transport.subscribe(params).then(
-          (result) => {
-            if (finish()) resolve(result);
-            else {
-              void this.transport.unsubscribe(result.ack.subscriptionId).catch((error) => {
-                logger.warn(
-                  `[v4-store] late subscribe cleanup ${this.topic} 失败: ${String(error)}`,
-                );
-              });
-            }
-          },
-          (error) => {
-            if (finish()) reject(error);
-          },
-        );
-      } catch (error) {
-        if (finish()) reject(error);
-      }
-    });
+  private cancelPendingSubscribe(): void {
+    this.connectInFlight?.endWait();
+    this.connectInFlight = null;
   }
 
   /**
@@ -360,7 +325,7 @@ export class ConversationProjectionStore {
       return;
     }
     const generation = ++this.generation;
-    this.cancelPendingSubscribe?.();
+    this.cancelPendingSubscribe();
     this.discardRecovery();
     this.discardInitial();
     const snapshot = options.forceSnapshot ? null : this.state.snapshot;
@@ -378,14 +343,48 @@ export class ConversationProjectionStore {
       rendererPrepareMs: roundedDuration(connectStartedAt, subscribeStartedAt),
     };
     this.initialSubscribeAckAt = null;
-    this.connectInFlight = generation;
+    const waiting = new Promise<void>((endWait) => {
+      this.connectInFlight = { generation, endWait };
+    });
     this.setState({ status: "connecting", rendererTiming: this.sessionOpenRendererTiming });
-    try {
-      const result = await this.subscribeWithDeadline({
+    if (this.closed || generation !== this.generation) return;
+    // 冷启动和历史恢复可能超过本地等待时限。若此时终结订阅，稍后到达的有效 ACK
+    // 会被误退订，启动的 available 还会重复发起订阅。仅释放调用方，原请求继续受代际约束。
+    const deadline = setTimeout(() => {
+      if (this.connectInFlight?.generation !== generation) return;
+      this.connectInFlight.endWait();
+      logger.lifecycle.warn("v4 conversation store still waiting for subscribe ACK", {
+        durationMs: roundedDuration(subscribeStartedAt, monotonicNow()),
+        event: "v4.conversation.store.connect.waiting",
+        generation,
+        module: "ui.v4.conversation_projection_store",
+        status: "pending",
+        topic: this.topic,
+      });
+      // error 会中止工作树修复并丢弃草稿预热，等待到期只改变面板提示。
+      this.setState({ status: "connecting", lastError: SUBSCRIBE_ACK_TIMEOUT });
+    }, PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
+    const subscription = this.subscribeAndActivate(
+      generation,
+      subscribeStartedAt,
+      {
         topic: this.topic,
         base: snapshot ? { logEpoch: snapshot.logEpoch, seq: snapshot.seq } : undefined,
         ...(options.retryWorkflowExecution ? { retryWorkflowExecution: true } : {}),
-      });
+      },
+      options.initialOverflowRetry,
+    );
+    return Promise.race([waiting, subscription]).finally(() => clearTimeout(deadline));
+  }
+
+  private async subscribeAndActivate(
+    generation: number,
+    subscribeStartedAt: number,
+    params: Parameters<ConversationTransport["subscribe"]>[0],
+    initialOverflowRetry?: boolean,
+  ): Promise<void> {
+    try {
+      const result = await this.transport.subscribe(params);
       if (generation !== this.generation || this.closed) {
         // 过期代际：这份订阅已无人消费，立即退订。
         logger.lifecycle.warn("v4 conversation store connect ACK became stale", {
@@ -410,7 +409,7 @@ export class ConversationProjectionStore {
       this.discardRecovery();
       this.initialSubscribeAckAt = monotonicNow();
       this.subscriptionHasAppliedBase = Boolean(
-        snapshot && result.ack.mode === "resume" && result.ack.logEpoch === snapshot.logEpoch,
+        params.base && result.ack.mode === "resume" && result.ack.logEpoch === params.base.logEpoch,
       );
       // 公共 result 已是 ACK-only；initial 与 online 统一走 notification。
       // 先设置同代闸门再发布，避免 ACK 与首帧之间闪现「已同步」；activate 仍在 subId 入 store 后。
@@ -449,10 +448,11 @@ export class ConversationProjectionStore {
       this.subscriptionHasAppliedBase = false;
       if (
         message.includes("fault.subscription.initialFrameStagingOverflow") &&
-        !options.initialOverflowRetry
+        !initialOverflowRetry
       ) {
         // ACK 前 physical batch 已残缺，active same-sub 尚不存在；只能 fresh
         // subscribe 强制 snapshot。最多自动一次，避免异常 peer 造成重试风暴。
+        this.connectInFlight = null;
         await this.connect({ forceSnapshot: true, initialOverflowRetry: true });
         return;
       }
@@ -481,7 +481,7 @@ export class ConversationProjectionStore {
       logger.warn(`[v4-store] subscribe ${this.topic} 失败: ${message}`);
       this.setState({ status: "error", lastError: message });
     } finally {
-      if (this.connectInFlight === generation) this.connectInFlight = null;
+      if (this.connectInFlight?.generation === generation) this.connectInFlight = null;
     }
   }
 
@@ -589,7 +589,7 @@ export class ConversationProjectionStore {
     this.discardInitial();
     this.subscriptionHasAppliedBase = false;
     this.generation += 1;
-    this.cancelPendingSubscribe?.();
+    this.cancelPendingSubscribe();
     // 旧 subscriptionId 属于已死 runtime，不得再 unsubscribe（host 侧 owner 已失效）。
     this.setState({ status: "connecting", subscriptionId: null });
     // 不能只 dormant 等 available：agent 懒启动，dispose 后无人拉起时该信号永不到达，
@@ -609,7 +609,7 @@ export class ConversationProjectionStore {
     )
       return;
     // 当前在途订阅自己触发的 available，重订会驱逐尚未收到 ACK 的订阅。
-    if (this.connectInFlight === this.generation) return;
+    if (this.connectInFlight?.generation === this.generation) return;
     this.clearRuntimeRecycleRetry();
     this.handleRuntimeRestart("runtimeRestart");
   }
@@ -1048,7 +1048,7 @@ export class ConversationProjectionStore {
     // transport 已先失效旧 ownership/assembler；旧 transport/runtime subId 不得再 unsubscribe，
     // 直接 fresh subscribe，保留旧 snapshot 直到新 snapshot 原子替换。
     this.generation += 1;
-    this.cancelPendingSubscribe?.();
+    this.cancelPendingSubscribe();
     this.discardRecovery();
     this.discardInitial();
     this.subscriptionHasAppliedBase = false;
@@ -1504,7 +1504,7 @@ export class ConversationProjectionStore {
     this.discardInitial();
     this.subscriptionHasAppliedBase = false;
     this.generation++;
-    this.cancelPendingSubscribe?.();
+    this.cancelPendingSubscribe();
     const { subscriptionId } = this.state;
     // 已关闭 store 可能仍被异步退订/旧组件引用；原先只改 status 会保留整段大历史。
     // snapshot 是可恢复投影，立即释放，不影响 CLI 中的任务、队列和持久历史。
