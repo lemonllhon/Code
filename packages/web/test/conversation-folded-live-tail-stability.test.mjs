@@ -342,8 +342,29 @@ test(
             assert.equal(scrollProps.out, "auto", JSON.stringify(scrollProps));
           }
 
-          // 6. 收起并完结整轮：卡片收口为单行已完成态，正式回复正常呈现，控制台零报错
+          // 6. 最终回复不能代替漏写的第六项。实时收口和冷加载都应保留未勾选的标题。
           await workHeader.click();
+          const unchecked = "Verify the remote references " + "and compare checksums ".repeat(8);
+          const proposed = Array.from({ length: 6 }, (_, i) => ({
+            content: i === 5 ? unchecked.trim() : `Prepare step ${i + 1}`,
+            status: "completed",
+          }));
+          await deliver(
+            apply2("tool_call_scheduled", {
+              toolCallId: "todo-2",
+              toolName: "TodoWrite",
+              input: { todos: proposed },
+            }),
+          );
+          // PreToolUse 可改写模型提交的输入，执行卡只展示实际回执中的 5/6。
+          const committed = proposed.with(5, { content: unchecked.trim(), status: "in_progress" });
+          await deliver(
+            apply2("tool_call_result", {
+              toolCallId: "todo-2",
+              duration: 1,
+              result: { success: true, content: JSON.stringify({ todos: committed }) },
+            }),
+          );
           await deliver(
             apply2("model_streaming", {
               kind: "text_delta",
@@ -364,6 +385,30 @@ test(
           await page.getByText("All release tags pushed.", { exact: true }).waitFor();
           assert.equal(await workCard.getAttribute("data-work-card-state"), "completed");
           assert.equal(await workCard.getByTestId("conversation-work-card-live-bar").count(), 0);
+          const checkSummary = async (target, english) => {
+            const card = target.getByTestId("conversation-work-card").last();
+            const summary = card.getByTestId("conversation-work-card-settled-todo-summary");
+            await summary.waitFor();
+            assert.match(
+              await card.locator("button[data-history-open]").innerText(),
+              english ? /Turn ended/ : /本轮已结束/,
+            );
+            assert.match(await summary.innerText(), english ? /Todos 5\/6/ : /待办 5\/6/);
+            assert.match(await summary.innerText(), english ? /Unchecked/ : /未勾选/);
+            assert.ok((await summary.textContent()).includes(unchecked.trim()));
+            assert.ok(await summary.evaluate((node) => node.scrollWidth <= node.clientWidth));
+          };
+          await checkSummary(page, false);
+          const restored = await browser.newPage({ viewport: { width, height: 760 } });
+          try {
+            await restored.addInitScript((snapshot) => {
+              window.__initialProjectedSnapshot = snapshot;
+            }, projection.getSnapshot());
+            await restored.goto(`${page.url()}&english`, { waitUntil: "commit" });
+            await checkSummary(restored, true);
+          } finally {
+            await restored.close();
+          }
           assert.deepEqual(errors, []);
         } finally {
           await page.close();

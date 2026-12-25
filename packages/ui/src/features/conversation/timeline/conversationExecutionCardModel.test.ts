@@ -85,6 +85,50 @@ test("L13: buildConversationExecutionCardModel aggregates step counts, tool cate
   ]);
 });
 
+test("the checklist changes only on committed main-agent writes, including an explicit clear", () => {
+  const rows = [
+    makeTool(1, "TodoWrite", "success", {
+      todos: [{ id: "last", content: "Check remote references", status: "in_progress" }],
+    }),
+  ];
+  for (const status of [
+    "running",
+    "pendingApproval",
+    "inputStreaming",
+    "error",
+    "cancelled",
+  ] as const) {
+    rows.push(makeTool(rows.length + 1, "TodoWrite", status, { todos: [] }));
+    assert.equal(buildConversationExecutionCardModel(rows).planSteps[0]?.id, "last", status);
+  }
+  rows.push(
+    makeTool(7, "TodoWrite", "success", { todos: [{ status: "completed" }] }),
+    makeTool(8, "TodoWrite", "success", { source: "subagent", todos: [] }),
+    makeTool(9, "TodoRead", "success", { todos: [] }),
+  );
+  assert.equal(buildConversationExecutionCardModel(rows).planSteps[0]?.id, "last");
+  rows.push(makeTool(10, "TodoWrite", "success", { todos: [] }));
+  assert.deepEqual(buildConversationExecutionCardModel(rows).planSteps, []);
+});
+
+test("a TodoWrite receipt overrides the proposed 5/6 checklist and can clear it", () => {
+  const todos = Array.from({ length: 6 }, (_, i) => ({
+    content: `Step ${i + 1}`,
+    status: i === 5 ? "in_progress" : "completed",
+  }));
+  const row = makeTool(1, "TodoWrite", "success", { todos });
+  const project = (text: string) =>
+    buildConversationExecutionCardModel([{ ...row, output: { text } }]).planSteps;
+  const committed = todos.map((step) => ({ ...step, status: "completed" }));
+  const steps = project(JSON.stringify({ oldTodos: todos, todos: committed }));
+  assert.equal(steps.filter((step) => step.status === "completed").length, 6);
+  assert.deepEqual(project(JSON.stringify({ todos: [] })), []);
+  const proposed = buildConversationExecutionCardModel([row]).planSteps;
+  assert.equal(proposed.filter((step) => step.status === "completed").length, 5);
+  assert.deepEqual(project("ok"), proposed);
+  assert.deepEqual(project('{"todos":['), proposed);
+});
+
 test("L13: formatSingleLineNarrationPreview collapses multi-line markdown narration and locale keys are complete", () => {
   assert.equal(formatSingleLineNarrationPreview("   \n  "), undefined);
   assert.equal(
@@ -98,6 +142,8 @@ test("L13: formatSingleLineNarrationPreview collapses multi-line markdown narrat
   for (const key of [
     "chat.history.card.runningTitle",
     "chat.history.card.completedTitle",
+    "chat.history.card.endedTitle",
+    "chat.history.card.uncheckedTodo",
     "chat.history.card.stoppedTitle",
     "chat.history.card.stepsProgress",
     "chat.history.card.stepsTotal",

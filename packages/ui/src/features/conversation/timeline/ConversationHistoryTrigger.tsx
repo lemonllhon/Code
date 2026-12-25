@@ -3,6 +3,7 @@ import {
   ChevronRightIcon,
   CircleStopIcon,
   Clock3Icon,
+  ListTodoIcon,
   Loader2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -28,6 +29,7 @@ export function ConversationHistoryTrigger({
   open,
   running,
   interrupted = false,
+  hasUncheckedTodos = false,
   hideToolAction = false,
   testId,
   shared,
@@ -41,6 +43,7 @@ export function ConversationHistoryTrigger({
   open: boolean;
   running: boolean;
   interrupted?: boolean;
+  hasUncheckedTodos?: boolean;
   hideToolAction?: boolean;
   testId?: string;
   shared?: boolean;
@@ -121,6 +124,8 @@ export function ConversationHistoryTrigger({
               />
             ) : interrupted ? (
               <CircleStopIcon aria-hidden className="size-4 shrink-0 text-warning" />
+            ) : hasUncheckedTodos ? (
+              <ListTodoIcon aria-hidden className="size-4 shrink-0 text-chat-meta" />
             ) : (
               <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
             )}
@@ -301,6 +306,9 @@ export function AssistantHistoryStatus({
   const hasStructuredSteps = Boolean(
     summary && (summary.totalSteps > 0 || summary.planSteps.length > 0),
   );
+  // 回合结束只说明模型停止执行。未勾选的待办沿用已提交状态，不能宣称任务全部完成。
+  const hasUncheckedTodos =
+    !running && !interrupted && summary?.planSteps.some((step) => step.status !== "completed");
 
   const label =
     variant === "card"
@@ -311,7 +319,11 @@ export function AssistantHistoryStatus({
             ? intl.formatMessage({ id: "chat.history.card.runningTitle" })
             : intl.formatMessage({ id: "chat.history.workingFor" }, { duration: "" }).trim()
           : hasStructuredSteps
-            ? intl.formatMessage({ id: "chat.history.card.completedTitle" })
+            ? intl.formatMessage({
+                id: hasUncheckedTodos
+                  ? "chat.history.card.endedTitle"
+                  : "chat.history.card.completedTitle",
+              })
             : intl.formatMessage({ id: "chat.history.worked" })
       : interrupted
         ? intl.formatMessage({ id: "chat.history.stopped" })
@@ -330,6 +342,7 @@ export function AssistantHistoryStatus({
       momentPicker={momentPicker}
       running={running}
       interrupted={interrupted}
+      hasUncheckedTodos={hasUncheckedTodos}
       variant={variant}
       summary={summary}
       durationLabel={durationLabel ?? undefined}

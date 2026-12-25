@@ -51,8 +51,15 @@ export function ConversationExecutionCard({
   const { intl } = useLCodeIntl();
   const running = state === "running";
   const showFoldedRunningBody = running && !open && !reviewing;
-  const completedStepCount = planSteps.filter((step) => step.status === "completed").length;
   const showSettledTodoSummary = !running && !open && !reviewing && planSteps.length > 0;
+  let completedStepCount = 0;
+  let unchecked: LCodePlanStep | undefined;
+  if (showSettledTodoSummary) {
+    for (const step of planSteps) {
+      if (step.status === "completed") completedStepCount++;
+      else unchecked ??= step;
+    }
+  }
   const liveFallbackLabel =
     fallbackPhaseText ?? intl.formatMessage({ id: "chat.history.card.updatingStatus" });
   const foldedLiveStatus = liveRow ? (
@@ -157,19 +164,25 @@ export function ConversationExecutionCard({
           data-testid="conversation-work-card-settled-todo-summary"
           className="flex min-h-8 min-w-0 items-center gap-2 border-t border-border/50 bg-surface/25 px-3 py-1.5 text-ui-sm @sm/work-card:px-3.5"
         >
-          <CheckCircle2Icon
-            aria-hidden
-            className={cn(
-              "size-3.5 shrink-0",
-              completedStepCount >= planSteps.length ? "text-success" : "text-foreground-subtle",
-            )}
-          />
-          <span className="tabular-nums text-foreground-subtle">
+          {unchecked ? (
+            <CircleIcon aria-hidden className="size-3.5 shrink-0 text-foreground-subtle" />
+          ) : (
+            <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-success" />
+          )}
+          <span className="shrink-0 tabular-nums text-foreground-subtle">
             {intl.formatMessage(
               { id: "chat.executionCard.todoSummary" },
               { completed: String(completedStepCount), total: String(planSteps.length) },
             )}
           </span>
+          {unchecked && (
+            <span className="min-w-0 truncate text-chat-meta" title={unchecked.title}>
+              {intl.formatMessage(
+                { id: "chat.history.card.uncheckedTodo" },
+                { title: unchecked.title },
+              )}
+            </span>
+          )}
         </div>
       ) : null}
 

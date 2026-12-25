@@ -1,5 +1,6 @@
 import {
   extractPlanStepsFromToolInput,
+  extractPlanStepsFromToolOutput,
   isMainAgentToolProjectionSource,
   type LCodePlanStep,
 } from "@lcode/shared";
@@ -76,8 +77,12 @@ export function buildConversationExecutionCardModel(
     if (!isMainAgentToolProjectionSource(row.input, row.display)) continue;
 
     if (row.toolName === "TodoWrite" || row.toolName === "TodoRead") {
-      if (row.toolName === "TodoWrite" && row.status !== "error" && row.status !== "cancelled") {
-        const extracted = extractPlanStepsFromToolInput({ title: row.toolName, input: row.input });
+      // 待审批、流式参数或执行中的清单尚未提交，不能覆盖上一次成功写入的待办。
+      if (row.toolName === "TodoWrite" && row.status === "success") {
+        // PreToolUse 可改写输入。与 V4 投影一致，优先使用实际写入的清单（包括清空）。
+        const extracted =
+          extractPlanStepsFromToolOutput({ title: row.toolName, output: row.output?.text }) ??
+          extractPlanStepsFromToolInput({ title: row.toolName, input: row.input });
         if (extracted !== null) {
           planSteps = extracted;
         }

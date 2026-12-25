@@ -26,7 +26,8 @@ const { DEFAULT_CODE_PREVIEW_SETTINGS } =
   await import("@/features/preview/model/codePreviewSettings.js");
 const { LCodeIntlProvider } = await import("@/shared/i18n/IntlProvider.js");
 const { ConversationExecutionCard } = await import("./ConversationExecutionCard.js");
-const { ConversationHistoryTrigger } = await import("./ConversationHistoryTrigger.js");
+const { ConversationHistoryTrigger, AssistantHistoryStatus } =
+  await import("./ConversationHistoryTrigger.js");
 
 test("L14: ConversationExecutionCard 仅在 running 状态挂载 data-lcode-live-execution 失焦豁免作用域", () => {
   const context = {
@@ -54,7 +55,11 @@ test("L14: ConversationExecutionCard 仅在 running 状态挂载 data-lcode-live
                 />
               }
               context={context}
-              planSteps={[{ id: "s1", title: "核对构建记录", status: "in_progress" }]}
+              planSteps={[
+                { id: "s1", title: "构建", status: "completed" },
+                { id: "s2", title: "核对构建记录", status: "in_progress" },
+                { id: "s3", title: "归档", status: "pending" },
+              ]}
             />
           </Collapsible>
         </TooltipProvider>
@@ -64,4 +69,50 @@ test("L14: ConversationExecutionCard 仅在 running 状态挂载 data-lcode-live
   assert.match(renderCard("running"), /data-lcode-live-execution="true"/);
   assert.doesNotMatch(renderCard("completed"), /data-lcode-live-execution/);
   assert.doesNotMatch(renderCard("interrupted"), /data-lcode-live-execution/);
+  assert.match(renderCard("completed"), /待办 1\/3/);
+  assert.match(renderCard("completed"), /未勾选 · 核对构建记录/);
+  assert.doesNotMatch(renderCard("completed"), /归档/);
+});
+
+test("ending a turn with unchecked todos is distinct from completion, interruption and live work", () => {
+  const render = (
+    state: "running" | "completed" | "interrupted",
+    status?: "pending" | "in_progress" | "completed",
+  ) =>
+    renderToStaticMarkup(
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <TooltipProvider>
+          <Collapsible open={false}>
+            <AssistantHistoryStatus
+              segment={{
+                key: "phase",
+                workStatus: { state },
+                assistantHistoryDefaultOpen: false,
+                flowItems: [],
+                assistantHistoryRows: [],
+                assistantFollowingRows: [],
+                assistantWorkRows: [],
+              }}
+              summary={{
+                totalSteps: 1,
+                completedSteps: 1,
+                categories: [],
+                planSteps: status ? [{ id: "last", title: "Check references", status }] : [],
+              }}
+              open={false}
+              momentPicker={null}
+            />
+          </Collapsible>
+        </TooltipProvider>
+      </LCodeIntlProvider>,
+    );
+  assert.match(render("running", "in_progress"), /正在执行任务/);
+  assert.match(render("interrupted", "pending"), /已停止执行/);
+  assert.match(render("completed"), /已完成任务/);
+  assert.match(render("completed", "completed"), /已完成任务/);
+  for (const status of ["pending", "in_progress"] as const) {
+    const html = render("completed", status);
+    assert.match(html, /本轮已结束/);
+    assert.doesNotMatch(html, /已完成任务|text-success/);
+  }
 });
