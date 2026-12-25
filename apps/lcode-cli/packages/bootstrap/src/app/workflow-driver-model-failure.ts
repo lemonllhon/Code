@@ -11,6 +11,7 @@ import {
   inspectWorkflowModelFailure,
   type WorkflowModelFailureInspection,
 } from "@lcode/adapters/model";
+import { workflowUnconfirmedDelivery } from "@lcode/core";
 import {
   refToString,
   WorkflowError,
@@ -51,7 +52,7 @@ export function handleModelTurnFailure(
   if (inspected === undefined) return false;
   switch (inspected.policy.decision) {
     case "stop":
-      // 确定性的模型侧错误：整个 run 停下（stopped(provider)，可恢复），不结算节点。
+      // 包括送达不明的回执。整次 run 暂停（可恢复），不结算节点也不自动重派。
       host.sink.stopRun(providerStopError(state, inspected, error));
       return true;
     case "context_exceeded":
@@ -133,6 +134,7 @@ function providerStopError(
   cause: unknown,
 ): WorkflowError {
   const kind = inspected.policy.decision === "stop" ? inspected.policy.kind : "other";
+  // 禁止自动重试不等于模型永久拒绝。仅将受控提示交给 journal，原异常仍由 cause 持有。
   const rawMessage = (
     inspected.rawMessage ?? (cause instanceof Error ? cause.message : String(cause))
   ).slice(0, PROVIDER_STOP_RAW_MESSAGE_MAX_CHARS);
@@ -147,6 +149,13 @@ function providerStopError(
     ...(rawMessage.length === 0 ? {} : { rawMessage }),
     ...(inspected.resetAt === undefined ? {} : { resetAt: inspected.resetAt }),
   };
+  const delivery = workflowUnconfirmedDelivery(details);
+  if (delivery) {
+    return new WorkflowError("ProviderStop", delivery.message, {
+      cause,
+      providerStop: { ...details, rawMessage: delivery.guidance },
+    });
+  }
   const code = inspected.providerCode === undefined ? "" : ` [${inspected.providerCode}]`;
   return new WorkflowError(
     "ProviderStop",

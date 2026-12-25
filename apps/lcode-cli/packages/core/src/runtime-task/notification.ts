@@ -5,7 +5,10 @@ import type {
   ModelUsage,
 } from "@lcode/contracts";
 import type { RuntimeTaskType } from "./registry.js";
-import { formatWorkflowProviderStopError } from "./workflow-notification-copy.js";
+import {
+  formatWorkflowProviderStopError,
+  workflowUnconfirmedDelivery,
+} from "./workflow-notification-copy.js";
 import {
   escapeLocalBashXml,
   escapeXml,
@@ -20,6 +23,7 @@ export {
   formatWorkflowEscalationNotification,
   formatWorkflowProviderStopError,
   formatWorkflowStallNotification,
+  workflowUnconfirmedDelivery,
   type WorkflowEscalationNotificationInput,
   type WorkflowStallNotificationInput,
 } from "./workflow-notification-copy.js";
@@ -233,6 +237,7 @@ function formatLocalWorkflowTaskNotification(input: TaskNotificationInput): stri
       workflowDeliveryGuidance({
         status: input.runStatus ?? input.status,
         stopReason: input.stopReason,
+        unconfirmed: workflowUnconfirmedDelivery(input.failure?.providerStop) !== undefined,
         hasArtifacts: input.artifacts !== undefined,
         runId: input.taskId,
         scriptPath: input.scriptPath,
@@ -255,6 +260,7 @@ function formatLocalWorkflowTaskNotification(input: TaskNotificationInput): stri
 function workflowDeliveryGuidance(input: {
   status: string;
   stopReason: DynamicWorkflowRunStopReason | undefined;
+  unconfirmed: boolean;
   hasArtifacts: boolean;
   runId: string;
   scriptPath: string | undefined;
@@ -304,6 +310,12 @@ function workflowDeliveryGuidance(input: {
     ].join("\n");
   }
   if (stopReason === "provider") {
+    if (input.unconfirmed) {
+      return [
+        "Show the finished findings and their evidence. Explain what remains unconfirmed. Verify the original actions with the user before resuming or amending this run.",
+        ...artifactsShort,
+      ].join("\n");
+    }
     return [
       "A provider-side error stopped this run; the <error> block above names the cause and the fix. Present what the run finished: the reported items above are finished findings — show them individually with their evidence.",
       `Then resolve the cause with the user before calling ResumeWorkflowRun with run_id="${input.runId}" — finished steps replay from the journal. Do not rebuild the workflow.`,

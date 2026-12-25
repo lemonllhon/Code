@@ -8,6 +8,54 @@
 import type { DynamicWorkflowRunError } from "@lcode/contracts";
 import { escapeXml, truncateTaskNotification } from "./notification-xml.js";
 
+const ACK_GUIDANCE_SUFFIX =
+  /^(?:（本批第 [1-9]\d{0,8}\/[1-9]\d{0,8} 项）)?，无法确认结果是否已送达。请等待 [1-9]\d? 秒并核实工具执行结果后再继续。$/u;
+
+/** 回传后失联只说明送达不明。仅按业务码分支，提示格式校验只负责过滤异常原文。 */
+function deliveryGuidance(providerCode?: string, rawMessage?: string) {
+  let reason: string;
+  switch (providerCode) {
+    case "thread_observation_lost":
+      return {
+        kind: "observation",
+        guidance:
+          "云端线程已失效，无法确认本轮执行结果。未重发消息或工具结果，请先核实执行情况再继续。",
+      } as const;
+    case "tool_ack_unconfirmed_transport":
+      reason = "回传工具结果时连接异常";
+      break;
+    case "tool_ack_unconfirmed_read":
+      reason = "读取工具回执失败";
+      break;
+    case "tool_ack_unconfirmed_invalid":
+      reason = "无法识别工具回执";
+      break;
+    default:
+      return undefined;
+  }
+  // 只保留驱动的固定句式、原批次序号和剩余时间。旧记录没有秒数时不能重置保护期。
+  const guidance =
+    typeof rawMessage === "string" &&
+    rawMessage.startsWith(reason) &&
+    ACK_GUIDANCE_SUFFIX.test(rawMessage.slice(reason.length))
+      ? rawMessage
+      : `${reason}，无法确认结果是否已送达。请核实工具执行结果并等待保护期结束后再继续。`;
+  return { kind: "ack", guidance } as const;
+}
+
+/** 新结算与旧 journal 共用同一条展示规则，避免重开详情后又显示旧的永久错误。 */
+export function workflowUnconfirmedDelivery(details: DynamicWorkflowRunError["providerStop"]) {
+  if (!details) return;
+  const delivery = deliveryGuidance(details.providerCode, details.rawMessage);
+  if (!delivery) return;
+  const label = details.subagentName ?? details.subagent;
+  const actor = label ? `（子代理 ${label}）` : "";
+  return {
+    ...delivery,
+    message: `工作流已暂停${actor}。${delivery.guidance}工作流未自动重试，恢复时可能重新派发未结算的任务。 [${details.providerCode}]`,
+  };
+}
+
 /**
  * `stopped(provider)` 的 `<error>` 块：
  * 按 `providerStop.kind` 选两句（什么错了 / 做什么），后接固定的事实行与 provider 原文行。
@@ -29,8 +77,18 @@ export function formatWorkflowProviderStopError(
   const phase = details.phase === undefined ? "" : ` (phase "${details.phase}")`;
   const model = details.modelId ?? "the current model";
   const code = details.providerCode ?? details.reason;
+  const delivery = workflowUnconfirmedDelivery(details);
   const resume = `then call ResumeWorkflowRun with run_id="${runId}"`;
   const sentences = ((): [string, string] => {
+    // 旧 journal 也用 kind=other。展示时再次按 code 区分，不能把未确认写成明确拒绝。
+    if (delivery) {
+      const outcome =
+        delivery.kind === "ack" ? "tool result delivery" : "the original turn's outcome";
+      return [
+        `Workflow paused because subagent ${subagent}${phase} could not confirm ${outcome}. The workflow will not retry automatically.`,
+        `Verify the original actions with the user first. Do not retry automatically. ResumeWorkflowRun with run_id="${runId}" may re-dispatch unfinished work.`,
+      ];
+    }
     switch (details.kind) {
       case "auth":
         return [
@@ -76,11 +134,12 @@ export function formatWorkflowProviderStopError(
     ...(details.phase === undefined ? [] : [`phase=${details.phase}`]),
     `code=${code}`,
   ].join(" ");
+  const guidance = delivery?.guidance ?? details.rawMessage;
   return [
     sentences[0],
     sentences[1],
     facts,
-    ...(details.rawMessage === undefined ? [] : [`raw: ${details.rawMessage}`]),
+    ...(guidance === undefined ? [] : [`raw: ${guidance}`]),
   ].join("\n");
 }
 

@@ -337,15 +337,15 @@ test("response body errors with connection codes never allow a second tool ackno
 });
 
 for (const errMsg of ["PRE_SEND: timeout: connect", "timeout: connect"]) {
-  test(`pre-send tool-ack failure (${errMsg}) keeps active turn alive so retry resumes without 409`, async (t) => {
+  test(`repeated pre-send tool-ack failure (${errMsg}) preserves the last checkpoint`, async (t) => {
     let attach = 0;
     let respondCount = 0;
     const { driver, send, requests } = fixture(t, (op) => {
       if (op === "Attach" && !attach++) return calls;
       if (op === "RespondServerRequest") {
         respondCount += 1;
-        // 仅第一次发包前建连超时失败；第二项或第二次重试恢复成功（同时验证部分确认后不重发第一项）
-        if (respondCount === 2) throw new Error(errMsg);
+        // 第二项原地重连仍失败。上层再续传时，第一项已确认，不能被再次发送。
+        if (respondCount === 2 || respondCount === 3) throw new Error(errMsg);
       }
     });
     await send("first");
@@ -358,10 +358,9 @@ for (const errMsg of ["PRE_SEND: timeout: connect", "timeout: connect"]) {
     assert.equal(resumed.status, 200);
     assert.match(await resumed.text(), /answer/);
     assert.equal(requests.filter((c) => c.op === "AddUserMessage").length, 1);
-    assert.equal(
-      requests.filter((c) => c.op === "RespondServerRequest").length,
-      3,
-      "first call answered once, second call retried once after pre-send connect timeout",
+    assert.deepEqual(
+      requests.filter((c) => c.op === "RespondServerRequest").map((c) => c.request.requestId),
+      ["req-a", "req-b", "req-b", "req-b"],
     );
     assert.equal(driver.hasActiveToolContinuation(), false);
   });

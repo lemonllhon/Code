@@ -421,7 +421,7 @@ export class UnconfirmedToolAcknowledgementError extends Error {
 // 远端从未收到该次工具回传，将其误标为 unconfirmed 会引发 409 冲突并锁死当前会话 30 秒。
 // 修复依据：仅对原生传输层明确标注的 PRE_SEND: 或确定性发包前建连/DNS 失败放行，
 // 发包后断流、收包超时或无法解析的 200 响应仍严格进入 unconfirmed 防重发保护。
-export function isPreSendTransportError(err) {
+export function isPreSendTransportError(err, { transientOnly = false } = {}) {
   if (!err || err instanceof AsbRpcError || err instanceof ToolAcknowledgementReadError)
     return false;
   if (err.name === "AbortError" || err.signIn) return false;
@@ -432,9 +432,10 @@ export function isPreSendTransportError(err) {
   ) {
     return true;
   }
-  const msg = String(err.message || err).trim();
-  if (!msg) return false;
-  if (/^PRE_SEND:\s*/i.test(msg)) return true;
+  const raw = String(err.message || err).trim();
+  const msg = raw.replace(/^PRE_SEND:\s*/i, "");
+  // 原生标记也包含代理配置错误。可证明未写出，不代表值得立即重连。
+  if (msg !== raw && !transientOnly) return true;
   return (
     /^timeout:\s*(?:connect|resolve)\b/i.test(msg) ||
     // 写出后发生的读异常也可能包含连接错误码，旧传输仅识别明确的建连、解析阶段。
@@ -779,6 +780,24 @@ export async function respondDynamicToolCall(
     cred,
     { fetchImpl, signal, grpcUrl },
   );
+}
+
+async function respondPendingToolCall(cred, options, pending, position) {
+  try {
+    return await respondDynamicToolCall(cred, options);
+  } catch (error) {
+    // 已有逐项确认后整包退避会中断后续回传。仅在当前项确定未写出时，
+    // 沿用在途批次和同一份结果重连一次。第二次若送达不明，交给原防重逻辑。
+    if (
+      position === 1 ||
+      pending.reconnected ||
+      options.signal.aborted ||
+      !isPreSendTransportError(error, { transientOnly: true })
+    )
+      throw error;
+    pending.reconnected = true;
+    return respondDynamicToolCall(cred, options);
+  }
 }
 
 export async function rejectServerRequest(
@@ -1233,6 +1252,7 @@ export class AeonChildSessionManager {
       if (this.pendingByCallId.get(key) === pending) this.pendingByCallId.delete(key);
     }
     pending.calls.clear();
+    pending.reconnected = false;
     pending.appliedServiceTier = appliedServiceTier ?? pending.appliedServiceTier;
     if (cred) pending.principalKey = credPrincipalKey(cred);
     if (toolMetaMap && toolMetaMap.size > 0) pending.toolMetaMap = toolMetaMap;
@@ -2253,22 +2273,29 @@ export async function* executeAeonChildStream(
       attaching = false;
       const byCallId = new Map(toolResults.map((r) => [String(r.callId), r]));
       const toAnswer = [...matchedPending.calls.values()].filter((c) => !c.answered);
+      const alreadyAnswered = matchedPending.calls.size - toAnswer.length;
       let verifiedCompletion;
       for (const [index, entry] of toAnswer.entries()) {
         // 派发前取消无需保护；进入写入后取消已经不能证明请求没有送达。
         attachCtl.signal.throwIfAborted();
         const resItem = byCallId.get(entry.callId);
+        const position = alreadyAnswered + index + 1;
         // 仅在服务端确认后记账。连接中断无法判定提交结果时，不允许再次发送该批次。
         try {
-          await respondDynamicToolCall(cred, {
-            threadId,
-            requestId: entry.requestId,
-            content: resItem.content,
-            success: !resItem.isError,
-            fetchImpl,
-            signal: attachCtl.signal,
-            grpcUrl,
-          });
+          await respondPendingToolCall(
+            cred,
+            {
+              threadId,
+              requestId: entry.requestId,
+              content: resItem.content,
+              success: !resItem.isError,
+              fetchImpl,
+              signal: attachCtl.signal,
+              grpcUrl,
+            },
+            matchedPending,
+            position,
+          );
         } catch (error) {
           if (!(error instanceof AsbRpcError) && !isPreSendTransportError(error)) {
             const started = Date.now();
@@ -2292,7 +2319,7 @@ export async function* executeAeonChildStream(
             matchedPending.unconfirmed = new UnconfirmedToolAcknowledgementError(
               error,
               ttl - (Date.now() - started),
-              matchedPending.calls.size - toAnswer.length + index + 1,
+              position,
               matchedPending.calls.size,
             );
             if (cancelled) matchedPending.cancelledReply = replySource?.();

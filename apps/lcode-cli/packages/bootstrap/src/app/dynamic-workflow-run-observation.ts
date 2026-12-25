@@ -5,6 +5,7 @@
 // 本文件承载「registry + journal → 对外读面」的纯合成规则（无 I/O、无状态）。
 
 import type { DwfRunListItem, DwfRunSessionListItem } from "@lcode/adapters/storage";
+import { workflowUnconfirmedDelivery } from "@lcode/core";
 import type { ModelSelection } from "@lcode/shared/model-selection";
 import {
   boundDynamicWorkflowRunEventPayload,
@@ -464,7 +465,7 @@ export function terminalResultField(
 /**
  * errored 恒带失败；stopped 只对 provider / interrupted 带（user / model 停下没有失败可言）。
  * journal 的 `failure_json` 是**权威**：它带结构化 code，`Interrupted`（进程死了）、
- * `ProviderStop`（模型侧确定性错误）与 `DriverError`（脚本真失败）因此可以被模型分辨——所以
+ * `ProviderStop`（供应商拒绝或送达不明）与 `DriverError`（脚本真失败）因此可以被模型分辨——所以
  * 这里原样透出 code，绝不折叠成一个通用失败；`ProviderStop` 的结构化明细一并透出。
  */
 export function terminalErrorField(
@@ -481,33 +482,26 @@ export function terminalErrorField(
       : entry?.terminal?.status === "stopped"
         ? entry.terminal.error
         : undefined;
-  if (memoryError !== undefined) {
-    // 引擎构造之前就失败的路径（子进程无法 spawn、构造抛错）在注册表里放的是一个包装过的
-    // 普通 Error——运行时可能没有 code。归到 DriverError 而不是编一个新码：那条路径的失败
-    // 确实来自引擎之外的驱动层。
-    const code = typeof memoryError.code === "string" ? memoryError.code : "DriverError";
-    const providerStop = (memoryError as { providerStop?: WorkflowErrorJson["providerStop"] })
-      .providerStop;
-    return {
-      error: {
-        code,
-        message: memoryError.message,
-        ...(providerStop === undefined ? {} : { providerStop }),
-      },
-    };
-  }
-  if (row?.failure !== undefined) {
-    return {
-      error: {
-        code: row.failure.code,
-        message: row.failure.message,
-        ...(row.failure.providerStop === undefined
-          ? {}
-          : { providerStop: row.failure.providerStop }),
-      },
-    };
-  }
-  return {};
+  const failure = memoryError ?? row?.failure;
+  if (failure === undefined) return {};
+  // 引擎构造前的普通 Error 没有业务码，沿用驱动层失败分类。
+  const code = typeof failure.code === "string" ? failure.code : "DriverError";
+  const providerStop = "providerStop" in failure ? failure.providerStop : undefined;
+  // 旧记录的 message 曾把送达不明写成永久错误。工具卡只接收 message，必须在分流前纠正。
+  const delivery = workflowUnconfirmedDelivery(providerStop);
+  return {
+    error: {
+      code,
+      message: delivery?.message ?? failure.message,
+      ...(providerStop === undefined
+        ? {}
+        : {
+            providerStop: delivery
+              ? { ...providerStop, rawMessage: delivery.guidance }
+              : providerStop,
+          }),
+    },
+  };
 }
 
 /**
@@ -601,6 +595,9 @@ export function toSessionSummary(
   const status = synthesizeRunStatus(entry, row.status);
   const stopReason = stopReasonOf(entry, row);
   const live = entry !== undefined && entry.terminal === undefined;
+  const failure = live ? undefined : row.failure;
+  const failureMessage =
+    workflowUnconfirmedDelivery(failure?.providerStop)?.message ?? failure?.message;
   return {
     runId: row.runId,
     ...(row.toolCallId === undefined ? {} : { toolCallId: row.toolCallId }),
@@ -609,8 +606,8 @@ export function toSessionSummary(
     status,
     ...(stopReason === undefined ? {} : { stopReason }),
     ...lineageFields(row.resumedFrom, supersededByOf(entry, row)),
-    ...(live || row.failure?.code === undefined ? {} : { failureCode: row.failure.code }),
-    ...(live || row.failure?.message === undefined ? {} : { failureMessage: row.failure.message }),
+    ...(failure?.code === undefined ? {} : { failureCode: failure.code }),
+    ...(failureMessage === undefined ? {} : { failureMessage }),
     resumable: isResumableSettlement(status, stopReason),
   };
 }

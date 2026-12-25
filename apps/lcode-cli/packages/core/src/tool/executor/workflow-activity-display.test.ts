@@ -10,6 +10,8 @@ import { toGetWorkflowRunSubagents } from "../handlers/get-workflow-run-roster-o
 import { createWorkflowObservationDisplay } from "./workflow-observation-display.js";
 import { formatWorkflowRunSubagentsBlock } from "../handlers/get-workflow-run-format-roster.js";
 import { buildWorkflowRunSummary } from "../handlers/get-workflow-run-summary.js";
+import { formatGetWorkflowRunModelContent } from "../handlers/get-workflow-run-format.js";
+import { workflowUnconfirmedDelivery } from "../../runtime-task/notification.js";
 
 const activity = {
   kind: "model" as const,
@@ -66,6 +68,34 @@ test("GetWorkflowRun 活动经过输出和 display 保持双方 strict 契约一
     getWorkflowRunToolResultDisplayPayloadSchema.parse(display),
     toolCallGetWorkflowRunDisplaySchema.parse(display),
   );
+});
+
+test("送达不明时卡片只展示安全提示，模型不会收到立即重派的指引", () => {
+  const providerStop = {
+    kind: "other" as const,
+    reason: "unknown",
+    providerCode: "tool_ack_unconfirmed_transport",
+    subagentName: "planner",
+    rawMessage:
+      "回传工具结果时连接异常（本批第 4/10 项），无法确认结果是否已送达。请等待 30 秒并核实工具执行结果后再继续。",
+  };
+  const message = workflowUnconfirmedDelivery(providerStop)!.message;
+  const result = {
+    ...output(),
+    status: "stopped",
+    stopReason: "provider",
+    summary: "工作流已暂停",
+    error: { code: "ProviderStop", message, providerStop },
+  };
+  const display = createWorkflowObservationDisplay("GetWorkflowRun", result);
+  assert.ok(display?.kind === "get_workflow_run");
+  assert.deepEqual(display.error, { code: "ProviderStop", message });
+  assert.match(display.error.message, /已暂停.*planner.*4\/10.*30 秒/);
+  toolCallGetWorkflowRunDisplaySchema.parse(display);
+  const content = formatGetWorkflowRunModelContent(result);
+  assert.ok(typeof content === "string");
+  assert.match(content, /verify the original actions/i);
+  assert.doesNotMatch(content, /refused|permanent|again the same way|amended now/i);
 });
 
 test("入队来源与前次交付跨越 CLI/shared 严格输出边界且保留旧数据兼容", () => {

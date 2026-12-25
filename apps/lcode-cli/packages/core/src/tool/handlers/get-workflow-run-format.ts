@@ -16,7 +16,10 @@ import {
   type GetWorkflowRunOutput,
   type ModelMessageContent,
 } from "@lcode/contracts";
-import { formatWorkflowProviderStopError } from "../../runtime-task/notification.js";
+import {
+  formatWorkflowProviderStopError,
+  workflowUnconfirmedDelivery,
+} from "../../runtime-task/notification.js";
 import { formatPublishedArtifactLine } from "../executor/workflow-published-artifacts.js";
 import {
   formatWorkflowRunHealthBlock,
@@ -195,6 +198,17 @@ function routingBlocks(run: GetWorkflowRunOutput): string[] {
       `<superseded>This run was stopped by an AmendWorkflow and superseded by ${successor}, which owns its unfinished work. Do not resume it (ResumeWorkflowRun will refuse) and do not amend it again; read or amend ${successor} instead.</superseded>`,
     );
     return blocks;
+  }
+  // 未结算节点可能已经执行过工具。恢复和修订都会重新派发，不能再附上立即修订脚本的通用指引。
+  if (
+    isWorkflowRunResumableOutput(run) &&
+    run.stopReason === "provider" &&
+    workflowUnconfirmedDelivery(run.error?.providerStop)
+  ) {
+    return [
+      "<resumable>Verify the original actions with the user first. ResumeWorkflowRun may re-dispatch unfinished work. Do not resume automatically.</resumable>",
+      "<amendable>AmendWorkflow may also repeat unfinished work. Do not amend automatically.</amendable>",
+    ];
   }
   if (isWorkflowRunResumableOutput(run)) blocks.push(formatResumableHint(run));
   blocks.push(formatAmendableHint(run));
