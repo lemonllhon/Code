@@ -17,6 +17,7 @@ import type {
 import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host/hiddenInternalSessions.js";
 import type { TeamChatStorePort, TeamSessionRecord } from "../app/ports.js";
 import { migrateTeamSchema, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
+import { readRoomSummaries } from "./sqliteRoomSummaries.js";
 import { TeamSessionHistory } from "./sqliteSessionHistory.js";
 import { finishTeamCall, writeTeamCall, writeTeamTask } from "./sqliteTasks.js";
 
@@ -107,51 +108,7 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
   }
 
   listRooms(filter?: TeamRoomListFilter): TeamRoomSummary[] {
-    const clauses: string[] = [];
-    const params: unknown[] = [];
-    if (!filter?.includeArchived) {
-      clauses.push("archived_at IS NULL");
-    }
-    if (filter?.workspaceKey) {
-      clauses.push("workspace_key = ?");
-      params.push(filter.workspaceKey);
-    }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const rows = this.db
-      .prepare(`SELECT data_json FROM team_rooms ${where} ORDER BY updated_at DESC`)
-      .all(...params);
-    return rows.map((row) => {
-      const room = parseJson<TeamRoom>(row.data_json);
-      const members = this.listMembers(room.roomId);
-      const { goal } = this.getGoalState(room.roomId);
-      const approvals = this.listApprovals(room.roomId);
-      const latestMsgRow = this.db
-        .prepare(
-          "SELECT seq, created_at, data_json FROM team_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1",
-        )
-        .get(room.roomId);
-      const latestMsg = latestMsgRow ? parseJson<TeamMessage>(latestMsgRow.data_json) : undefined;
-      const activeStage = goal?.stages[goal.currentStageIndex];
-      return {
-        room,
-        members,
-        ...(goal ? { activeGoalTitle: goal.title } : {}),
-        ...(goal && activeStage
-          ? {
-              activeGoalStageLabel: `${goal.currentStageIndex + 1}/${goal.stages.length} · ${activeStage.title}`,
-            }
-          : {}),
-        pendingApprovalCount: approvals.filter((a) => a.status === "pending").length,
-        rateLimitedMemberCount: members.filter((m) => m.status === "rate_limited").length,
-        ...(latestMsg
-          ? {
-              lastMessagePreview: `${latestMsg.senderName}: ${latestMsg.text.slice(0, 80)}`,
-              lastMessageAt: latestMsg.createdAt,
-            }
-          : {}),
-        latestSeq: latestMsgRow ? Number(latestMsgRow.seq) : 0,
-      };
-    });
+    return readRoomSummaries(this.db, filter);
   }
 
   createRoom(room: TeamRoom, members: readonly TeamMember[]): TeamRoomSnapshot {
