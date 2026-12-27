@@ -3,7 +3,7 @@
 // ============================================================
 // 工作流 actor（子 AgentRuntime）用它把一个**真阻塞**升级给创建这条工作流的主代理，并停驻
 // 在自己那次 ask 里等答案。handler 把问题交给注入的 WorkflowEscalatePort，阻塞等待结局：
-//   - answered → 返回主代理给的答案文本；actor 的轮次就地继续，ask 照常 settle。
+//   - answered → 返回主代理或用户的首个有效答案。actor 的轮次就地继续，ask 照常 settle。
 //   - refused  → 返回端口写好的文案（预算已尽 / 无在飞 ask）。
 //
 // 两支都是**普通工具结果**，不是 ToolHandlerFailure。这与 submit_result 的 reject 分道：
@@ -47,7 +47,7 @@ const ESCALATE_DESCRIPTION = [
   "",
   "Ask ONE focused question that can be answered in a sentence, and put your evidence in `context`: what you already tried, and exactly where you are stuck. The quality of the answer depends on it.",
   "",
-  "The cost: this call BLOCKS until the main agent answers, which may take a long time. You get at most 3 escalations per ask; the 4th tells you the budget is spent and to proceed on your own best judgement. Do not spend them on questions not worth waiting for.",
+  "This call BLOCKS until the main agent or user answers. Include options when there are clear alternatives. You get at most 3 escalations per ask. The 4th tells you the budget is spent and to proceed on your own best judgement.",
 ].join("\n");
 
 const escalateHandler: ToolHandler = async (input, context) => {
@@ -71,6 +71,7 @@ const escalateHandler: ToolHandler = async (input, context) => {
   const outcome = await context.workflowEscalatePort.escalate({
     toolCallId: context.toolCallId,
     question: parsed.question,
+    ...(parsed.options === undefined ? {} : { options: parsed.options }),
     ...(parsed.context === undefined ? {} : { context: parsed.context }),
     trace: resolveToolTraceContext(context),
   });
@@ -142,7 +143,7 @@ export const escalateToolEntry: ToolEntry = {
   cancellation: {
     supported: true,
     cleanup: "none",
-    userVisibleMessage: "escalate was cancelled before the main agent answered",
+    userVisibleMessage: "escalate was cancelled before an answer was received",
   },
   trace: {
     required: true,

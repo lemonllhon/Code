@@ -9,7 +9,8 @@ import { executionIntentSchema } from "../domains/workspace-git/worktreeExecutio
 import { createSessionRequestedConfigSchema } from "./create-session-command.js";
 import { resolveWorktreeConflictsPayloadSchema } from "./worktree-command.js";
 import { conversationRowTargetSchema, timestampSchema } from "./core.js";
-import { attachmentRefSchema, workflowImageAttachmentRefSchema } from "./attachment-ref.js";
+import { attachmentRefSchema } from "./attachment-ref.js";
+import { workflowAskPayloadSchemas } from "./workflow-ask-command.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { promptRunInstructionSchema } from "../domains/session/promptManagement.js";
@@ -40,6 +41,11 @@ import { taskOrchestrationSchema, controlOrchestratedSubagentSchema } from "./or
 import { setMutedMemoryRecallPayloadSchema } from "./memory-recall.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
 export type { ContextCapsuleRef } from "./shared-context-ref.js";
+export {
+  WORKFLOW_QUESTION_ANSWER_MAX_LENGTH,
+  WORKFLOW_QUESTION_REJECTED_FAULT_PREFIX,
+} from "./workflow-ask-command.js";
+
 export const commandPayloadSchemas = {
   resolveWorktreeConflicts: resolveWorktreeConflictsPayloadSchema,
   // firstInput 缺省 → phase=draft 空会话；携带 → 直接 turnHeader+userInput rows。
@@ -213,26 +219,7 @@ export const commandPayloadSchemas = {
   // 只会误伤）。门在 CLI 侧（可恢复集 = cancelled ∪ failed+Interrupted），拒绝以
   // fault.command.workflowRunResumeRejected.<reason> 回 ACK。
   resumeWorkflowRun: z.object({ workId: z.string(), name: z.string().optional() }),
-  controlWorkflowAsk: z
-    .object({
-      runId: z.string().min(1),
-      siteId: z.string().min(1),
-      ordinal: z.number().int().positive(),
-      attempt: z.number().int().positive(),
-      action: z.enum(["stop", "retry"]),
-      supplement: z.string().trim().min(1).max(32_768).optional(),
-      attachments: z.array(workflowImageAttachmentRefSchema).max(8).optional(),
-    })
-    .strict(),
-  reviseWorkflowAsk: z
-    .object({
-      runId: z.string().min(1),
-      siteId: z.string().min(1),
-      ordinal: z.number().int().positive(),
-      supplement: z.string().trim().min(1).max(32_768).optional(),
-      attachments: z.array(workflowImageAttachmentRefSchema).max(8).optional(),
-    })
-    .strict(),
+  ...workflowAskPayloadSchemas,
   // startSavedWorkflow：中枢「运行」直接请 agent 在新会话里启动已保存工作流（免 baseRevision）。
   // 拒绝以 fault.command.savedWorkflowStartRejected.<reason> 回 ACK；无 dwf 端口 → V4CapabilityUnsupportedError。
   startSavedWorkflow: z.object({

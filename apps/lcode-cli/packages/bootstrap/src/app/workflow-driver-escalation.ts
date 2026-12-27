@@ -86,6 +86,22 @@ export function withdrawSessionEscalations(host: EscalationHost, state: SessionS
       new WorkflowError("Cancelled", `Escalation ${qid} was cancelled along with its ask.`),
     );
   }
+  // 暂停单个 ask 时 run 仍在运行，不能等 run-settled 清除待答卡片。先撤下全部登记，
+  // 再逐题落库并广播，避免事件回调重入时另一个已取消的问题仍可被认领。
+  for (const [qid] of entries) {
+    try {
+      host.record({ type: "escalation-withdrawn", qid });
+    } catch (error) {
+      // 单条观察事件失败不能打断取消流程或阻止其余题目退场。
+      host.deps.logger?.warn?.("Dynamic workflow escalation withdrawal not journaled", {
+        errorMessage: error instanceof Error ? error.message : String(error),
+        event: "dynamic_workflow.escalation.withdrawn_journal_failed",
+        module: "bootstrap.app",
+        qid,
+        runId: host.deps.runId ?? "run",
+      });
+    }
+  }
 }
 
 /**
@@ -109,7 +125,8 @@ export function makeSessionEscalatePort(
   return {
     escalate: (request: EscalateQuestionRequest): Promise<WorkflowEscalateOutcome> => {
       const state = host.sessions.get(sessionId);
-      if (state === undefined || state.currentInstance === undefined) {
+      // 取消和提交后 currentInstance 仍在，迟到的并行工具调用不能重新登记无人等待的问题。
+      if (!state?.currentInstance || state.cancelled || state.accepted) {
         // 无在飞 ask：问题无处停驻。不停驻、不悬挂（与 submit 的同名守卫同一条论证）。
         return Promise.resolve({
           kind: "refused",
@@ -134,15 +151,20 @@ export function makeSessionEscalatePort(
       // 时钟**只读一次**，事件与停驻记录共用：两处各调一次 Date.now() 会让同一个问题在事件轨
       // 与快照上带着相差几毫秒的两个提问时刻，而下游要拿它算「等了多久」。
       const askedAt = Date.now();
+      // 实时事件和注册表快照必须携带同一组选项，避免重连后待答卡片只剩文字。
+      const details = {
+        ...(actorName === undefined ? {} : { actorName }),
+        question: request.question,
+        ...(request.options === undefined ? {} : { options: request.options }),
+        ...(context === undefined ? {} : { context }),
+        askedAt,
+      };
       host.deps.escalationRegistry.park(
         {
           qid,
           runId: host.deps.runId ?? "run",
           actor: refToString(actor),
-          ...(actorName === undefined ? {} : { actorName }),
-          question: request.question,
-          ...(context === undefined ? {} : { context }),
-          askedAt,
+          ...details,
         },
         (answer) => {
           respondToParkedEscalation(host, qid, answer);
@@ -156,10 +178,7 @@ export function makeSessionEscalatePort(
           type: "escalation-raised",
           qid,
           actor,
-          ...(actorName === undefined ? {} : { actorName }),
-          question: request.question,
-          ...(context === undefined ? {} : { context }),
-          askedAt,
+          ...details,
         });
       } catch (error) {
         // journal 写不进去就没有 durable 的问答记录，而停驻会让 actor 无限期阻塞在一个

@@ -102,7 +102,7 @@ test("phase rows use the shared activity details and attach questions only to th
       />
     </LCodeIntlProvider>,
   );
-  assert.match(html, /等待主代理答复/);
+  assert.match(html, /等待你或主代理答复/);
   assert.match(html, /workflow-activity-open/);
   assert.match(html, /workflow-run-agent-open/);
   assert.equal((html.match(/data-testid="workflow-run-question"/g) ?? []).length, 1);

@@ -39,6 +39,7 @@ export interface ParkedQuestionInput {
   actorName?: string;
   question: string;
   context?: string;
+  options?: readonly string[];
   askedAt: number;
 }
 
@@ -58,7 +59,11 @@ export interface WorkflowEscalationRegistry {
    */
   withdraw(qid: string): void;
   /** 结算一个停驻项。三类结构化拒绝各自陈述现状与下一步。 */
-  resolve(qid: string, answer: string): DynamicWorkflowResolveQuestionResult;
+  resolve(
+    qid: string,
+    answer: string,
+    expectedRunId?: string,
+  ): DynamicWorkflowResolveQuestionResult;
   /** 某个 run 上此刻停驻的问题，按提问顺序。快照 `pendingQuestions` 的投影源。 */
   pendingFor(runId: string): DynamicWorkflowRunPendingQuestion[];
   subscribe(runId: string, notify: () => void): () => void;
@@ -68,15 +73,17 @@ interface ParkedQuestion extends ParkedQuestionInput {
   settle: (answer: string) => void;
 }
 
-export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
+export function createWorkflowEscalationRegistry(
+  isRunActive?: (runId: string) => boolean,
+): WorkflowEscalationRegistry {
   // Map 的插入序即提问序（pendingFor 直接依赖它，不另存序号）。
   const parked = new Map<string, ParkedQuestion>();
-  const retired = new Map<string, RetiredReason>();
+  const retired = new Map<string, { runId: string; reason: RetiredReason }>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const retire = (qid: string, reason: RetiredReason): void => {
-    parked.delete(qid);
-    retired.set(qid, reason);
+  const retire = (entry: ParkedQuestion, reason: RetiredReason): void => {
+    parked.delete(entry.qid);
+    retired.set(entry.qid, { runId: entry.runId, reason });
     while (retired.size > RETIRED_HISTORY_LIMIT) {
       // Map 的迭代序是插入序，所以第一个键就是最老的那条。
       const oldest = retired.keys().next();
@@ -106,34 +113,15 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
     withdraw(qid) {
       // 只对停驻中的项有意义：已 resolved 的 qid 不该被降级成 `run_not_in_flight`
       // （那会把「答案已送达」改写成「没人在等」，对主代理是两个不同的事实）。
-      if (!parked.has(qid)) return;
-      retire(qid, "withdrawn");
+      const entry = parked.get(qid);
+      if (entry) retire(entry, "withdrawn");
     },
 
-    resolve(qid, answer) {
-      const entry = parked.get(qid);
-      if (entry === undefined) {
-        const reason = retired.get(qid);
-        if (reason === "resolved") {
-          return {
-            ok: false,
-            reason: "already_resolved",
-            message:
-              `Question ${qid} was already answered and the subagent has moved on with that ` +
-              `answer. No need to answer again; if you have more to add, wait for its next ` +
-              `escalation.`,
-          };
-        }
-        if (reason === "withdrawn") {
-          return {
-            ok: false,
-            reason: "run_not_in_flight",
-            message:
-              `The ask that raised question ${qid} is no longer in flight (the run was ` +
-              `cancelled, or that ask already failed), so nobody is waiting for this answer. ` +
-              `Use GetWorkflowRun to see the run's current state before deciding what to do next.`,
-          };
-        }
+    resolve(qid, answer, expectedRunId) {
+      // 用户的卡片可能来自旧快照。核对归属、检查取消及退场必须在同一个同步片内完成，
+      // 运行编号错配时，连已回答或已撤回的状态也不应返回。
+      const entry = parked.get(qid) ?? retired.get(qid);
+      if (!entry || (expectedRunId !== undefined && expectedRunId !== entry.runId)) {
         return {
           ok: false,
           reason: "unknown_question",
@@ -144,7 +132,27 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
             `the run's pendingQuestions for the ids that are actually awaiting an answer.`,
         };
       }
-      retire(qid, "resolved");
+      if ("reason" in entry && entry.reason === "resolved") {
+        return {
+          ok: false,
+          reason: "already_resolved",
+          message:
+            `Question ${qid} was already answered and the subagent has moved on with that ` +
+            `answer. No need to answer again; if you have more to add, wait for its next ` +
+            `escalation.`,
+        };
+      }
+      if ("reason" in entry || isRunActive?.(entry.runId) === false) {
+        return {
+          ok: false,
+          reason: "run_not_in_flight",
+          message:
+            `The ask that raised question ${qid} is no longer in flight (the run was ` +
+            `cancelled, or that ask already failed), so nobody is waiting for this answer. ` +
+            `Use GetWorkflowRun to see the run's current state before deciding what to do next.`,
+        };
+      }
+      retire(entry, "resolved");
       // settle 在退场之后调用：它会同步解开 actor 那一侧的 deferred，而那条链上的任何再入
       // （例如同一轮里紧接着又一次 escalate）都必须看到一张已经不含本 qid 的表。
       entry.settle(answer);
@@ -161,6 +169,7 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
           ...(entry.actorName === undefined ? {} : { actorName: entry.actorName }),
           question: entry.question,
           ...(entry.context === undefined ? {} : { context: entry.context }),
+          ...(entry.options?.length ? { options: [...entry.options] } : {}),
           askedAt: entry.askedAt,
         });
       }

@@ -17,6 +17,7 @@ import { mcpApprovalEnUS } from "./mcpApproval.js";
 import { usageStatsEnUS } from "./usageStats.js";
 import { settingsLayoutEnUS } from "./settingsLayout.js";
 import { workflowRoleRoutingEnUS } from "./workflowRoleRouting.js";
+import { workflowQuestionsEnUS } from "./workflowQuestions.js";
 import { roleTeamPanelEnUS } from "./roleTeamPanel.js";
 import { previewCardsEnUS } from "./previewCards.js";
 import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
@@ -42,6 +43,7 @@ const enUS: Record<string, string> = {
   ...usageStatsEnUS,
   ...settingsLayoutEnUS,
   ...workflowRoleRoutingEnUS,
+  ...workflowQuestionsEnUS,
   ...roleTeamPanelEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",
@@ -6200,7 +6202,7 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.activity.retry": "Retry {count}",
   "chat.toolCall.workflow.activity.retryIn": "Expected to continue in {seconds}s",
   "chat.toolCall.workflow.activity.retryDue": "Waiting for the retry to start",
-  "chat.toolCall.workflow.activity.question": "Waiting for the main agent’s reply",
+  "chat.toolCall.workflow.activity.question": "Waiting for you or the main agent to reply",
   "chat.toolCall.workflow.activity.paused": "Paused",
   "chat.toolCall.workflow.activity.ended": "This execution has ended",
   "chat.toolCall.workflow.activity.syncing": "Syncing; showing the last known state",
@@ -6698,8 +6700,7 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.artifacts.preset.otherColumn": "Other",
   "chat.toolCall.workflow.run.artifacts.preset.empty": "No data yet",
   "chat.toolCall.workflow.run.artifacts.preset.items": "{count} items",
-  // 待答问题区（升级问答）：actor 停驻在自己那次 ask 里等
-  // 主代理回话。只读——应答者是主代理，不是用户，所以文案不能读起来像在请用户作答。
+  // 工作流提问由用户和主代理共同处理，先答生效。
   "chat.toolCall.workflow.run.questions.title": "Waiting on an answer",
   "chat.toolCall.workflow.run.graph.unavailable":
     "The workflow graph is not in this conversation's visible history.",
@@ -6770,7 +6771,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.event.importCacheClosed": "Cache closed by a workspace write",
   "chat.toolCall.workflow.run.event.report": "Reported",
   "chat.toolCall.workflow.run.event.phaseEntered": "Entered phase",
-  "chat.toolCall.workflow.run.event.escalationRaised": "Asked main agent",
+  "chat.toolCall.workflow.run.event.escalationRaised": "Subagent asked a question",
+  "chat.toolCall.workflow.run.event.escalationWithdrawn": "Question withdrawn",
   "chat.toolCall.workflow.run.event.escalationResolved": "Answered",
   "chat.toolCall.workflow.run.event.runSettled": "Run settled · {status}",
   "chat.toolCall.workflow.run.event.unknown": "{type}",

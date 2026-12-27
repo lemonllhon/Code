@@ -348,12 +348,12 @@ export { journalActorResolvedModel } from "./workflow-actor-runtime.js";
  * 引擎实际发出的种类：run-started / actor-created / node-queued / node-dispatched /
  * node-repairing / node-nudged / node-settled / usage-updated / log / report / phase-entered /
  * run-settled。
- * （`executing` 不是可观察事件；`compaction` v1 从不发出。）另有两种由 **driver** 发出、
- * 走同样两条轨的事件：escalation-raised / escalation-resolved（workflow-driver.ts 的升级桥接）。
+ * （`executing` 不是可观察事件；`compaction` v1 从不发出。）driver 的提问、回答和撤回也走这两条轨：
+ * escalation-raised / escalation-resolved / escalation-withdrawn。
  *
  * 新增一个事件种类在**本函数**里是零改动的，这正是"不重塑字段名"买到的东西：`type` 取判别式、
  * payload 是其余字段，这里没有按种类的分支可漏。**但下游确实有一个按种类的 switch**：
- * `lcode-protocol-v4/product-projection.ts` 的 `applyWorkflowRunEvent` 逐种类归约，其
+ * shared 的 `lcode-protocol-v4/workflow-runs-reducer.ts` 逐种类归约，其
  * `eventType` 形参是 `string` 而不是 `RunEvent["type"]`，漏一支 tsc 不会报——加事件种类时
  * 要去读那个 switch，不能指望编译器。
  */

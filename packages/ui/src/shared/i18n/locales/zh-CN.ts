@@ -17,6 +17,7 @@ import { mcpApprovalZhCN } from "./mcpApproval.js";
 import { usageStatsZhCN } from "./usageStats.js";
 import { settingsLayoutZhCN } from "./settingsLayout.js";
 import { workflowRoleRoutingZhCN } from "./workflowRoleRouting.js";
+import { workflowQuestionsZhCN } from "./workflowQuestions.js";
 import { roleTeamPanelZhCN } from "./roleTeamPanel.js";
 import { previewCardsZhCN } from "./previewCards.js";
 import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
@@ -42,6 +43,7 @@ const zhCN: Record<string, string> = {
   ...usageStatsZhCN,
   ...settingsLayoutZhCN,
   ...workflowRoleRoutingZhCN,
+  ...workflowQuestionsZhCN,
   ...roleTeamPanelZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
@@ -6194,7 +6196,7 @@ const zhCN: Record<string, string> = {
   "chat.toolCall.workflow.activity.retry": "第 {count} 次重试",
   "chat.toolCall.workflow.activity.retryIn": "预计 {seconds} 秒后继续",
   "chat.toolCall.workflow.activity.retryDue": "等待重试开始",
-  "chat.toolCall.workflow.activity.question": "等待主代理答复",
+  "chat.toolCall.workflow.activity.question": "等待你或主代理答复",
   "chat.toolCall.workflow.activity.paused": "已暂停",
   "chat.toolCall.workflow.activity.ended": "本次执行已结束",
   "chat.toolCall.workflow.activity.syncing": "同步中，当前为上次状态",
@@ -6377,8 +6379,7 @@ const zhCN: Record<string, string> = {
   "chat.toolCall.workflow.run.artifacts.preset.otherColumn": "其他",
   "chat.toolCall.workflow.run.artifacts.preset.empty": "暂无数据",
   "chat.toolCall.workflow.run.artifacts.preset.items": "{count} 条",
-  // 待答问题区（升级问答）：actor 停驻在自己那次 ask 里等
-  // 主代理回话。只读——应答者是主代理，不是用户，所以文案不能读起来像在请用户作答。
+  // 工作流提问由用户和主代理共同处理，先答生效。
   "chat.toolCall.workflow.run.questions.title": "待答问题",
   "chat.toolCall.workflow.run.graph.unavailable": "当前会话的可见历史里没有这张工作流图。",
   // 被 8-run 上限淘汰后的措辞必须诚实：丢的是实时状态，run 本身与它的记录都还在。
@@ -6456,7 +6457,8 @@ const zhCN: Record<string, string> = {
   "chat.toolCall.workflow.run.event.phaseEntered": "进入阶段",
   // 升级问答：两行都以 qid 打头（它们通常隔着几十行，qid 是唯一的关联键）。措辞与专用工具卡
   // （chat.toolCall.workflow.escalate.* / resolveQuestion.*）对齐：日志行与卡面说同一件事。
-  "chat.toolCall.workflow.run.event.escalationRaised": "询问主代理",
+  "chat.toolCall.workflow.run.event.escalationRaised": "子代理提问",
+  "chat.toolCall.workflow.run.event.escalationWithdrawn": "问题已撤回",
   "chat.toolCall.workflow.run.event.escalationResolved": "已回答",
   "chat.toolCall.workflow.run.event.runSettled": "实例结算 · {status}",
   "chat.toolCall.workflow.run.event.unknown": "{type}",

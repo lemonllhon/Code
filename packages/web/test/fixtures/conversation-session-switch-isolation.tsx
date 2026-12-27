@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
 import {
   conversationSnapshotSchema,
+  type CommandEnvelope,
   type ConversationRow,
   type ConversationSnapshot,
   type ConversationTopicFrame,
@@ -113,6 +114,32 @@ function createSwitchHarness() {
     ["sess-alpha", buildSnapshot("sess-alpha", alphaRows, { includeImportedShare: true })],
     ["sess-beta", buildSnapshot("sess-beta", betaRows)],
   ]);
+  const commands: CommandEnvelope[] = [];
+  if (new URLSearchParams(location.search).has("workflowQuestion")) {
+    const snapshot = snapshots.get("sess-beta")!;
+    snapshots.set(
+      "sess-beta",
+      conversationSnapshotSchema.parse({
+        ...snapshot,
+        workflowRuns: {
+          revision: 1,
+          runs: [
+            {
+              runId: "run-beta",
+              status: "running",
+              usage: { spentTokens: 0, nodesUsed: 0 },
+              actors: [],
+              nodes: [],
+              lastEventSequence: 1,
+              pendingQuestions: [
+                { qid: "q-beta", question: "Pick the target", options: ["A", "B"] },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+  }
 
   let frameListener:
     | ((frame: ConversationTopicFrame, ctx?: { deliveryKind: TopicFrameDeliveryKind }) => void)
@@ -154,11 +181,15 @@ function createSwitchHarness() {
       ack: { subscriptionId, mode: "snapshot" },
     }),
     unsubscribe: async () => {},
-    sendCommand: async () => ({
-      commandId: "noop",
-      status: "rejected",
-      reasonCode: "fixture_disabled",
-    }),
+    sendCommand: async (envelope) => {
+      commands.push(envelope);
+      return {
+        commandId: envelope.commandId,
+        status: "rejected",
+        reasonCode: "fixture_disabled",
+        revisionAtDecision: 1,
+      };
+    },
     queryCommands: async () => ({ commands: [] }),
     rowsRange: async () => ({ rows: [], atLogEpoch: "epoch", hasMore: false }),
     plans: async () => ({ plans: [], atSeq: 1, atLogEpoch: "epoch" }),
@@ -330,7 +361,11 @@ function createSwitchHarness() {
     );
   };
 
-  const emitReplayableSnapshot = (sessionId: string, text: string) => {
+  const emitReplayableSnapshot = (
+    sessionId: string,
+    text: string,
+    questionState?: "otherInput" | "ownerLost" | "ready",
+  ) => {
     const current = snapshots.get(sessionId);
     const sub = activeSubscriptions.get(sessionId);
     if (!current || !sub) throw new Error(`No active subscription for ${sessionId}`);
@@ -351,6 +386,19 @@ function createSwitchHarness() {
       seq: nextSeq,
       logEpoch: current.logEpoch,
     });
+    if (questionState) updated.workflowRuns = current.workflowRuns;
+    if (questionState === "ownerLost") updated.workflowOwnerUnavailable = "owner_changed";
+    if (questionState === "otherInput") {
+      updated.pendingInteractions = [
+        {
+          interactionId: "blocking-input",
+          kind: "userInput",
+          anchorRowId: null,
+          createdAt: Date.now(),
+          payload: { kind: "userInput", prompt: "Main agent prompt", freeText: true },
+        },
+      ];
+    }
     snapshots.set(sessionId, updated);
     frameListener?.(
       {
@@ -365,7 +413,7 @@ function createSwitchHarness() {
     );
   };
 
-  return { contextValue, services, emitContinuousDelta, emitReplayableSnapshot };
+  return { contextValue, services, emitContinuousDelta, emitReplayableSnapshot, commands };
 }
 
 function SessionSwitchIsolationFixture() {
@@ -374,6 +422,7 @@ function SessionSwitchIsolationFixture() {
 
   Object.assign(globalThis, {
     __switchIsolationFixture: {
+      commands: harness.commands,
       selectSession: (next: string | null) => setSessionId(next),
       startDraft: () => setSessionId(null),
       emitContinuousDelta: harness.emitContinuousDelta,

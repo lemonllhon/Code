@@ -44,7 +44,7 @@ function createFixture(overrides: Partial<V4GatewayHost> = {}) {
 }
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
-  test(`${clientMode}: Read-First cold subscribe skips synchronous resume and activates transparently on first command`, async (t) => {
+  test(`${clientMode}: cold history rejects stale questions without activating until the first regular command`, async (t) => {
     let active = false;
     let resumeCalls = 0;
     let loadCalls = 0;
@@ -94,6 +94,19 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     assert.equal(resumeCalls, 0);
     assert.equal(loadCalls, 1);
     assert.equal(sub2.ack.openTiming?.sessionRuntimeState, "warm");
+
+    const stale = await gateway.handleCommand({
+      commandId: "answer-old-question",
+      clientId: "client-1",
+      sessionId: "session-one",
+      type: "resolveWorkflowQuestion",
+      payload: { runId: "old-run", qid: "old-question", answer: "yes" },
+      issuedAt: 1_000,
+    });
+    assert.equal(resumeCalls, 0, "a persisted question cannot wake its previous actor");
+    assert.deepEqual(executedCommands, []);
+    assert.equal(stale.status, "rejected");
+    assert.equal(stale.reasonCode, "proto.sessionNotFound");
 
     const wiresBeforeCommand = wires.length;
     // 并发两条写命令必须共享单飞 READY，只激活一次且保留原 revision / logEpoch。

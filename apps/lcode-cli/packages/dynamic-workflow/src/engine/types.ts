@@ -8,7 +8,7 @@ import type {
   WorkflowModelSelection,
   WorkflowRunModelProvenance,
 } from "./actor-model-provenance.js";
-import type { ActorSessionSeed } from "./actor-record.js";
+import type { ActorRecord, ActorSessionSeed } from "./actor-record.js";
 import type { WorkflowAskRevision } from "./workflow-ask-revision.js";
 import type { WorkflowImageRef } from "./workflow-image-ref.js";
 export {
@@ -21,9 +21,7 @@ export {
   type WorkflowModelSelection,
   type WorkflowRunModelProvenance,
 } from "./actor-model-provenance.js";
-export type { ActorRecord, ActorSessionSeed } from "./actor-record.js";
-export type { WorkflowAskRevision } from "./workflow-ask-revision.js";
-export type { WorkflowImageRef } from "./workflow-image-ref.js";
+export type { ActorRecord, ActorSessionSeed, WorkflowAskRevision, WorkflowImageRef };
 
 import type {
   ArtifactContentOp,
@@ -770,7 +768,7 @@ export type RunEvent =
   /**
    * 一个 actor 把阻塞问题升级给了主代理，并停驻在自己那次 ask 里等答案。
    *
-   * **引擎核心从不发这两个事件**——它们由 driver 在执行 ask 的边界内发出（与 repair /
+   * **引擎核心从不发这些事件**——它们由 driver 在执行 ask 的边界内发出（与 repair /
    * nudge 轮次同层），零 I/O 状态机不感知升级。之所以仍然住在这份词汇表里：它们走的是与
    * 其他 run 事件完全相同的两条轨（journal 的 dwf_event + driver.emit 的实时扇出），而那两条
    * 轨的形状由 `RunEvent` 定义。升级**不写 dwf_node 行**（等待不是工作量）。
@@ -786,6 +784,7 @@ export type RunEvent =
        */
       actorName?: string;
       question: string;
+      options?: string[];
       context?: string;
       /**
        * 提问时刻（epoch 毫秒）。**必填**：读者要回答的第一个问题恒是「这个问题已经等了多久」，
@@ -793,12 +792,12 @@ export type RunEvent =
        * （driver.emit → progress sink → 侧栏）拿不到它，让 UI 用「收到事件的本地时刻」兜底就会
        * 在冷启动重放整段历史时把每个问题都显示成刚刚提的。
        *
-       * 与快照 `pendingQuestions[].askedAt` **同一个瞬间**（driver 只取一次 `Date.now()`，
-       * 事件与停驻记录共用），所以两条读面上的等待时长永远一致。
+       * 与快照 `pendingQuestions[].askedAt` 共用 driver 记录的同一个时刻。
        */
       askedAt: number;
     }
   | { type: "escalation-resolved"; qid: string; answer: string }
+  | { type: "escalation-withdrawn"; qid: string }
   /** run 级停滞观察（见 {@link RunStallInfo}）；run 结算后到达的调用被忽略。 */
   | ({ type: "run-stalled" } & RunStallInfo)
   /**

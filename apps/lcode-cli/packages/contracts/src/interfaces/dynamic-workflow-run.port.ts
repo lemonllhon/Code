@@ -152,18 +152,21 @@ export interface DynamicWorkflowRunPort {
     excludeRunIds: ReadonlySet<string>;
   }): Promise<DynamicWorkflowRunProgressPayload[]>;
   /**
-   * 回答一个 actor 升级上来的阻塞问题。服务
-   * `ResolveWorkflowQuestion` 工具。
+   * 回答一个 actor 升级上来的阻塞问题。主代理工具只传全局唯一的 qid，
+   * 用户从工作流卡片作答还需传入 expectedRunId，防止跨运行错答。
    *
-   * 只收一个不透明 token 而不是 `(runId, qid)` 对：qid 全局唯一（跨 run），多 run 并发时
-   * 让模型自己配对是错配的温床。答案原样成为 actor 那次 `escalate` 调用的工具结果，
+   * 答案原样成为 actor 那次 `escalate` 调用的工具结果，
    * actor 的轮次随即继续；run 状态全程不动（升级是 ask 内部的一次慢工具调用，
    * 不是 run 生命周期事件）。
    *
    * **可选成员**，照 {@link resume} 的先例（消费方 `typeof` 探测）：端口 stub 不必为一个
    * 应答面全员陪跑；对消费方「端口缺席」与「方法缺席」是同一个业务失败。
    */
-  resolveQuestion?(qid: string, answer: string): Promise<DynamicWorkflowResolveQuestionResult>;
+  resolveQuestion?(
+    qid: string,
+    answer: string,
+    expectedRunId?: string,
+  ): Promise<DynamicWorkflowResolveQuestionResult>;
   /**
    * 本 run 的用户面产物清单（journal `kind = "artifact"` 行按 id 分组、版本升序）。UI 冷恢复与中枢详情的 durable 读法。
    * 未知 runId 返回 `undefined`。**可选成员**，理由同 {@link listRuns}（journal 带产物

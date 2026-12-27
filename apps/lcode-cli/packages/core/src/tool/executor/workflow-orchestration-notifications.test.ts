@@ -11,15 +11,15 @@ import { maybeEnqueueBackgroundTaskNotification } from "./background-task-notifi
 import type { ToolExecutorDeps } from "./types.js";
 
 test("an orchestration question is persisted for UI without enqueuing a second turn", async () => {
-  let notifications = 0;
+  const notifications: string[] = [];
   let events = 0;
   const runtime = {
     appendEvent: async () => {
       events++;
     },
     createEvent: () => ({}),
-    enqueueBackgroundTaskNotification: () => {
-      notifications++;
+    enqueueBackgroundTaskNotification: ({ text }: { text: string }) => {
+      notifications.push(text);
     },
     runtimeTaskRegistry: { get: (runId: string) => ({ workflowOwnedByTurn: runId === "owned" }) },
   };
@@ -30,12 +30,18 @@ test("an orchestration question is persisted for UI without enqueuing a second t
         runId,
         eventType: "escalation-raised",
         sequence: 1,
-        payload: { qid: "q1", question: "Which branch?" },
+        payload: { qid: "q1", question: "Which branch?", options: ["main", "<other>"] },
       } as never,
     );
+    await recordDynamicWorkflowRunProgress.call(
+      runtime as never,
+      { runId, eventType: "escalation-withdrawn", sequence: 2, payload: { qid: "q1" } } as never,
+    );
   }
-  assert.equal(events, 2);
-  assert.equal(notifications, 1);
+  assert.equal(events, 4);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0]!, /<option>main<\/option>/);
+  assert.match(notifications[0]!, /<option>&lt;other&gt;<\/option>/);
 });
 
 test("the orchestrating turn consumes workflow results, including live replacements, only once", () => {

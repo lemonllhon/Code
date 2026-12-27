@@ -13,6 +13,16 @@ import { toToolJsonSchema } from "./json-schema.js";
 
 export const ESCALATE_TOOL_NAME = "escalate";
 
+// 建议只用于选择，正文仍可独立回答。去重时忽略两端空白，展示时保留原文。
+export const EscalateOptionsSchema = z
+  .array(z.string().min(1).max(200).regex(/\S/))
+  .min(2)
+  .max(6)
+  .refine(
+    (items) => new Set(items.map((item) => item.trim())).size === items.length,
+    "Provide distinct options",
+  );
+
 export const EscalateInputSchema = z
   .object({
     question: z
@@ -21,6 +31,9 @@ export const EscalateInputSchema = z
       .describe(
         "The single focused question that unblocks you. One question per call, answerable in a sentence.",
       ),
+    options: EscalateOptionsSchema.optional().describe(
+      "When the question has clear alternatives, offer 2 to 6 distinct, short suggested answers. A free-text answer is always allowed.",
+    ),
     context: z
       .string()
       .optional()
@@ -37,7 +50,7 @@ export const EscalateInputJsonSchema = toToolJsonSchema(EscalateInputSchema);
 /**
  * 一次升级的结局。
  *
- * - `answered`：`message` 是主代理给出的答案原文，`qid` 是这次问答的全局唯一 id。
+ * - `answered`：`message` 是主代理或用户的首个有效答案原文，`qid` 是这次问答的全局唯一 id。
  * - `refused`：`message` 是陈述现状与下一步的文案（预算已尽 / 无在飞 ask），`reason` 是
  *   判别键。**这不是错误**——把「预算已尽」渲染成 error tool_result 会让模型当成可重试的
  *   故障，反复撞同一堵墙，而那正是本特性要消灭的行为。

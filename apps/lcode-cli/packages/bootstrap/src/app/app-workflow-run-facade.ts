@@ -13,6 +13,7 @@ export function createAppWorkflowRunFacade(input: {
   Pick<
     LCodeApp,
     | "resumeWorkflowRun"
+    | "resolveWorkflowQuestion"
     | "controlWorkflowAsk"
     | "reviseWorkflowAsk"
     | "startSavedWorkflow"
@@ -42,6 +43,13 @@ export function createAppWorkflowRunFacade(input: {
             }
             return result;
           },
+        }),
+    ...(typeof dynamicWorkflowRunPort?.resolveQuestion !== "function"
+      ? {}
+      : {
+          // 用户直接唤醒已停驻的 actor，不在父会话额外开启一轮模型请求。
+          resolveWorkflowQuestion: ({ runId, qid, answer }) =>
+            dynamicWorkflowRunPort.resolveQuestion!(qid, answer, runId),
         }),
     ...(dynamicWorkflowRunPort === undefined ||
     typeof dynamicWorkflowRunPort.controlAsk !== "function"

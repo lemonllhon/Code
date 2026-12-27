@@ -206,6 +206,7 @@ export interface WorkflowEscalationNotificationInput {
   /** actor 的人类可读名；匿名 actor 缺席，调用方给结构化 ref 作兜底。 */
   actor: string;
   question: string;
+  options?: string[];
   context?: string;
 }
 
@@ -223,6 +224,7 @@ export function formatWorkflowEscalationNotification(
     `  <question-id>${escapeXml(input.qid)}</question-id>`,
     `  <subagent>${escapeXml(input.actor)}</subagent>`,
     `  <question>${escapeXml(input.question)}</question>`,
+    ...(input.options ?? []).map((option) => `  <option>${escapeXml(option)}</option>`),
   ];
   if (input.context !== undefined && input.context.length > 0) {
     lines.push(`  <context>${escapeXml(input.context)}</context>`);
@@ -232,6 +234,7 @@ export function formatWorkflowEscalationNotification(
     "",
     `Subagent ${input.actor} in workflow run ${input.runLabel} (${input.runId}) escalated a blocking question and is parked on that call waiting for your answer.`,
     `Next step: call ResolveWorkflowQuestion with question_id="${input.qid}" and your answer.`,
+    "The user can answer directly too. The first answer wins. If already answered, do not retry.",
     "The run is still running: only the subagent that asked is parked — every other subagent and the script's control flow keep going. So do not drop what you are doing, but do not leave it unanswered either: nothing times out on its behalf.",
     "If this notification is ever lost, GetWorkflowRun lists the questions this run still owes an answer to.",
   );

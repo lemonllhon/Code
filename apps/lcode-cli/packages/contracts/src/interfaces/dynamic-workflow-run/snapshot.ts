@@ -74,10 +74,10 @@ export type DynamicWorkflowRunSnapshot = Omit<WorkflowTaskSnapshot, "output"> & 
   failure?: DynamicWorkflowRunError;
   reports?: readonly unknown[];
   /**
-   * 此刻停驻在这个 run 上、等主代理作答的升级问题。
+   * 此刻停驻在这个 run 上、等主代理或用户作答的升级问题。
    *
-   * **从内存注册表投影，不是 journal 重放**：journal 里有 `escalation-raised` 与
-   * `escalation-resolved` 两类事件，但「现在还欠谁一个答案」是进程内的活事实——重放出来的
+   * **从内存注册表投影**：journal 记录提问、回答和撤回，
+   * 但「现在还欠谁一个答案」是进程内的活事实——重放出来的
    * 未配对 raised 在进程亡故后只会说谎（停驻的 deferred 早已随进程消失，resume 会让 actor
    * 重新提问、得新 qid）。
    *

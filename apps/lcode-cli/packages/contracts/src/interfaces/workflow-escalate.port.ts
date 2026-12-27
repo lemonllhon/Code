@@ -2,7 +2,7 @@
 // Workflow Escalate Port - actor 向主代理升级阻塞问题的边界
 // ============================================================
 // 与 {@link WorkflowSubmitPort} 完全同构且刻意分开：
-// submit 结算的是**这次 ask 的结果**（引擎裁决），escalate 结算的是**一次问答**（主代理作答），
+// submit 结算的是**这次 ask 的结果**（引擎裁决），escalate 结算的是**一次问答**（主代理或用户作答），
 // 两者的对端、生命周期与失败形态都不同，合并成一个端口只会让两条时序互相解释不清。
 
 import type { TraceContext } from "../tracing/tracer.js";
@@ -13,6 +13,8 @@ export interface EscalateQuestionRequest {
   toolCallId: ToolCallId | string;
   /** 阻塞点本身：一个聚焦的、可用一句话回答的问题。 */
   question: string;
+  /** 可选的建议答案。允许提交选项之外的正文。 */
+  options?: string[];
   /** 可选的补充上下文（actor 已经试过什么、卡在哪一行）。 */
   context?: string;
   trace: TraceContext;
@@ -28,7 +30,7 @@ export interface EscalateQuestionRequest {
 export type WorkflowEscalateOutcome =
   | {
       kind: "answered";
-      /** 主代理经 `ResolveWorkflowQuestion` 给出的答案文本，原样成为工具结果。 */
+      /** 注册表最先接受的答案文本，原样成为工具结果。 */
       answer: string;
       /** 本次问答的全局唯一 id（供日志与人类追溯；模型不需要读它）。 */
       qid: string;
@@ -46,7 +48,7 @@ export type WorkflowEscalateOutcome =
 
 export interface WorkflowEscalatePort {
   /**
-   * 升级一个阻塞问题并**阻塞**等待主代理作答。
+   * 升级一个阻塞问题并等待主代理或用户作答。
    *
    * 与 {@link WorkflowSubmitPort.respond} 同一条纪律：resolve 可能耗时任意长（按设计不设
    * 超时——「超时后自行判断」恰恰重新引入本特性要消灭的投机绕过）。逃生舱是既有的取消：

@@ -31,7 +31,6 @@
 import { verifyWorkflowImageRefs } from "./workflow-image-refs.js";
 import { waitForWorkflowOutcome } from "./workflow-wait.js";
 import type {
-  DynamicWorkflowResolveQuestionResult,
   DynamicWorkflowRunPort,
   DynamicWorkflowRunResumeResult,
   DynamicWorkflowRunSnapshot,
@@ -71,10 +70,7 @@ import {
 } from "./dynamic-workflow-run-lifecycle.js";
 import { resolveWorkflowConcurrencyCeiling } from "./workflow-concurrency-ceiling.js";
 import { routeWorkflowRunOwners } from "./workflow-run-owner-router.js";
-import {
-  createWorkflowEscalationRegistry,
-  type WorkflowEscalationRegistry,
-} from "./workflow-escalation-registry.js";
+import { createWorkflowEscalationRegistry } from "./workflow-escalation-registry.js";
 import { createWorkflowRunJournalReader } from "./dynamic-workflow-run-journal-reader.js";
 import type { DynamicWorkflowRunServiceDeps } from "./dynamic-workflow-run-service-types.js";
 
@@ -140,13 +136,17 @@ export function createDynamicWorkflowRunService(
   const resumeAdmissions = new Map<string, Promise<DynamicWorkflowRunResumeResult>>();
   const amendAdmissions = new Map<string, Promise<void>>();
   const revisionAdmissions = new Map<string, Promise<DynamicWorkflowAskRevisionResult>>();
-  /**
-   * 升级问答的停驻表。**一张，跨本服务名下所有在飞 run**：
-   * qid 全局唯一正是为此——`resolveQuestion` 只收一个不透明 token，多 run 并发时让模型自己配对
-   * `(runId, qid)` 是错配的温床。纯内存，与停驻的 deferred 同命（进程亡故即清空，靠 resume
-   * 后 actor 重新提问自愈；持久化一张 pending 表只会说谎）。
-   */
-  const escalations: WorkflowEscalationRegistry = createWorkflowEscalationRegistry();
+  // 本服务的并行运行共用一张内存表。进程重启后由恢复的 actor 重新提问。
+  const escalations = createWorkflowEscalationRegistry((runId) => {
+    // cancel 先触发 abort，driver 随后才撤回问题。这个间隙不能接受任何迟到的回答。
+    const entry = runs.get(runId);
+    return (
+      entry !== undefined &&
+      (entry.parentSessionId === undefined || entry.parentSessionId === deps.parentSessionId) &&
+      entry.terminal === undefined &&
+      !entry.controller.signal.aborted
+    );
+  });
 
   // 空本地注册表不是旧 owner 退休证据；仅持有存储的 fenced lease 才能条件收敛。
   reconcileOrphanRuns(deps);
@@ -310,20 +310,11 @@ export function createDynamicWorkflowRunService(
       );
     },
 
-    /**
-     * 回答一个 actor 升级上来的阻塞问题。查表 → driver 结算 → `escalate` 的工具结果变成这段
-     * 答案，actor 的轮次就地继续。**run 状态全程不动**：升级是 ask 内部的一次慢工具调用，
-     * 不是 run 生命周期事件（按设计 escalate 不终结/冻结 run）。
-     *
-     * 三类结构化拒绝的判别与文案都在注册表里（它才知道一个 qid 是从没存在过、已被回答，
-     * 还是随 ask 一起撤下了）。本方法刻意不加二次判断——两处各判一次，同一个 qid 迟早会在
-     * 两个层上得到不同的解释。
-     */
-    async resolveQuestion(
-      qid: string,
-      answer: string,
-    ): Promise<DynamicWorkflowResolveQuestionResult> {
-      return escalations.resolve(qid, answer);
+    // 注册表负责核对问题归属并结算原 actor 的工具调用。用户和主代理在此共享同一条写入路径。
+    async resolveQuestion(qid, answer, expectedRunId) {
+      assertOpen();
+      deps.executionOwner?.assertOwned();
+      return escalations.resolve(qid, answer, expectedRunId);
     },
 
     async cancel(

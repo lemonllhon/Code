@@ -15,6 +15,7 @@ import {
   SAVED_WORKFLOW_START_REJECTED_FAULT_PREFIX,
   WORKFLOW_RUN_RESUME_REJECTED_FAULT_PREFIX,
   WORKFLOW_RUN_SETTINGS_REJECTED_FAULT_PREFIX,
+  WORKFLOW_QUESTION_REJECTED_FAULT_PREFIX,
   WORKFLOW_ASK_CONTROL_REJECTED_FAULT_PREFIX,
   WORKFLOW_ASK_REVISION_REJECTED_FAULT_PREFIX,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -197,14 +198,7 @@ async function cancelBackgroundWork(
   return undefined;
 }
 
-/**
- * resumeWorkflowRun：workId ≡ runId 直传 app 能力。
- * - 能力缺席（journal 不可用 / 端口无 resume）→ 能力不支持错误（同 cancel 的语义）。
- * - 业务拒绝（not_found / not_resumable / already_running / script_missing /
- *   script_mismatch / compile_failed）以 `fault.command.workflowRunResumeRejected.<reason>` 的 reasonCode
- *   回 ACK——网关对携带 reasonCode 的领域错误原样上行，UI 按词表分流；不用错误文本做判断。
- *   compile_failed 的有界诊断经 `error.message` 收进 `ack.message`（与 startSavedWorkflow 同一约定）。
- */
+// 网关把业务拒绝码和编译失败的有界诊断分别放入 ACK 的 reasonCode 和 message。
 class V4WorkflowRunResumeRejectedError extends Error {
   readonly reasonCode: string;
   constructor(reason: string, message?: string) {
@@ -223,12 +217,30 @@ async function resumeWorkflowRun(
   if (!record.app.resumeWorkflowRun) {
     throw new V4CapabilityUnsupportedError("resumeWorkflowRun", record.app.sessionId);
   }
-  // 注意：方法必须经 app 调用（不可解构，实现可能依赖 this 绑定）。
   const result = await record.app.resumeWorkflowRun({
     workId: payload.workId,
     ...(payload.name === undefined ? {} : { name: payload.name }),
   });
   if (!result.ok) throw new V4WorkflowRunResumeRejectedError(result.reason, result.message);
+  return undefined;
+}
+
+async function resolveWorkflowQuestion(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["resolveWorkflowQuestion"];
+  const record = requireRecord(host, envelope.sessionId);
+  if (!record.app.resolveWorkflowQuestion) {
+    throw new V4CapabilityUnsupportedError("resolveWorkflowQuestion", record.app.sessionId);
+  }
+  const result = await record.app.resolveWorkflowQuestion(payload);
+  if (!result.ok) {
+    // 主代理和用户可能同时作答。只有实际结算了该问题才能返回 accepted。
+    throw Object.assign(new Error(`workflow question rejected: ${result.reason}`), {
+      reasonCode: `${WORKFLOW_QUESTION_REJECTED_FAULT_PREFIX}${result.reason}`,
+    });
+  }
   return undefined;
 }
 
@@ -378,6 +390,7 @@ export const interactionBackgroundHandlers = {
   snoozeInteractionAutoResolution,
   cancelBackgroundWork,
   resumeWorkflowRun,
+  resolveWorkflowQuestion,
   controlWorkflowAsk,
   reviseWorkflowAsk,
   startSavedWorkflow,

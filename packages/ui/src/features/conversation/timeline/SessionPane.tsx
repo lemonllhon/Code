@@ -290,7 +290,7 @@ import type {
   ConversationFindMatchState,
 } from "./legacyChatViewTypes.js";
 import type { SessionLease } from "@/features/conversation/transport/sessionDataLayer.js";
-import { V4InteractionDialogs } from "./V4InteractionDialogs.js";
+import { ConversationInteractionDock } from "./ConversationInteractionDock.js";
 import {
   useScopedConversationTelemetryForegroundEnabled,
   useScopedConversationTelemetrySupervisor,
@@ -5792,11 +5792,13 @@ export function SessionPane({
           onResume={handleResumeQueue}
         />
       ) : null}
-      {/* v4 权限/问答等待态只是 runtime 的阻塞交互，必须和 composer
-          共享 timeline bottom dock；渲染在 SessionPane 外层会脱离主列宽度并挤占下半屏。 */}
+      {/* 权限、问答与工作流共用输入区，避免脱离主列或遮挡会话。 */}
       {sessionId && snapshot ? (
-        <V4InteractionDialogs
+        <ConversationInteractionDock
           key="conversation-interactions"
+          executionRecoveryBlocked={executionRecoveryBlocked}
+          workflowDisplay={workflowDisplay}
+          onWorkflowAnswer={(input) => dispatchCommand("resolveWorkflowQuestion", input, sessionId)}
           sessionId={sessionId}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}

@@ -19,6 +19,7 @@ import { workflowProjectionDisplay } from "@/features/workflow/timeline/timeline
 import { ConversationStatusPanel } from "@/features/conversation/timeline/ConversationStatusPanel.js";
 import { WorkflowRunSubagentRoster } from "@/features/tool-calls/renderers/GetWorkflowRunRosterToolRenderer.js";
 import { useConversationProjection } from "@/features/conversation/timeline/useConversationProjection.js";
+import { QuestionFixture } from "./workflow-user-answer.js";
 import {
   graph,
   progressPermission,
@@ -206,6 +207,13 @@ function App() {
       <p className="break-words text-ui-sm" data-testid="fixture-opened">
         Opened: {opened}
       </p>
+      {run && (
+        <QuestionFixture
+          run={run}
+          syncing={state.syncing || state.status !== "live"}
+          active={selected === "question"}
+        />
+      )}
       <section className="grid gap-2" data-testid="fixture-stop-reasons">
         {(["user", "model", "superseded", "interrupted"] as const).map((stopReason) => (
           <WorkflowRunStatus

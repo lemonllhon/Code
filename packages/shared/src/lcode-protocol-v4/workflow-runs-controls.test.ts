@@ -1,7 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandPayloadSchemas } from "./command.js";
+import { commandPayloadSchemas, parseCommandEnvelope } from "./command.js";
 import { reduceWorkflowRunsState } from "./workflow-runs-reducer.js";
+
+test("answering a workflow question requires a bounded run, question and nonblank answer without CAS", () => {
+  const payload = { runId: "r".repeat(128), qid: "q".repeat(128), answer: " a\n" };
+  const parse = (overrides: object) =>
+    parseCommandEnvelope({
+      clientId: "ui",
+      commandId: "answer",
+      sessionId: "parent",
+      type: "resolveWorkflowQuestion",
+      issuedAt: 1,
+      payload: { ...payload, ...overrides },
+    });
+  const parsed = parse({});
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.envelope.payload, payload);
+  assert.equal(parse({ answer: "x".repeat(8192) }).ok, true);
+  for (const invalid of [
+    { runId: undefined },
+    { runId: "  " },
+    { runId: "r".repeat(129) },
+    { qid: "" },
+    { qid: "q".repeat(129) },
+    { qid: 42 },
+    { answer: " \n\t" },
+    { answer: "x".repeat(8193) },
+    { sessionId: "foreign" },
+  ]) {
+    assert.equal(parse(invalid).ok, false);
+  }
+});
 
 test("ask pause and retry project the current attempt and discard stale progress", () => {
   let state: ReturnType<typeof reduceWorkflowRunsState> | undefined;

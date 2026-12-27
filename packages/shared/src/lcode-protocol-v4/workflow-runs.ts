@@ -19,6 +19,13 @@ import {
 
 export { WORKFLOW_RUNS_LIMITS } from "./workflow-runs-limits.js";
 
+// 与 CLI 的 EscalateOptionsSchema 同界，确保实时进度与重连快照能展示同一组选项。
+export const workflowQuestionOptionsSchema = z
+  .array(z.string().min(1).max(200).regex(/\S/))
+  .min(2)
+  .max(6)
+  .refine((items) => new Set(items.map((item) => item.trim())).size === items.length);
+
 /**
  * 一个被控制流进入过的阶段（`phase("…")` 标记）。`name` 是作者原词（时间线按它关联 display 的 `phases[].name`）；`rounds` 是进入
  * 次数——单调（reducer 取 max），所以 resume 重放的前缀不会把它加倍。
@@ -228,6 +235,7 @@ export const workflowRunPendingQuestionSchema = z.object({
   actorOrdinal: z.number().int().nonnegative().optional(),
   actorName: z.string().min(1).max(WORKFLOW_RUNS_LIMITS.maxActorNameLength).optional(),
   question: z.string().min(1).max(WORKFLOW_RUNS_LIMITS.maxQuestionLength),
+  options: workflowQuestionOptionsSchema.optional(),
   context: z.string().min(1).max(WORKFLOW_RUNS_LIMITS.maxQuestionLength).optional(),
   /**
    * 提问时刻（epoch 毫秒），由事件携带——本模块是纯归约，没有时钟可用。

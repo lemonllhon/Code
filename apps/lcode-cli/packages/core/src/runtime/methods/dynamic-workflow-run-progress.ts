@@ -1,3 +1,4 @@
+import { EscalateOptionsSchema } from "@lcode/contracts";
 import {
   SessionEventType,
   type DynamicWorkflowRunProgressPayload,
@@ -106,7 +107,7 @@ const ESCALATION_RAISED_EVENT_TYPE = "escalation-raised";
  * 三条纪律：
  *   - **每个 raised 恰好一条通知**，不重发、不催办。通知被丢弃（stale branch / shutdown）
  *     后的兜底是查询——GetWorkflowRun 的 pendingQuestions，不是重试。
- *   - **`escalation-resolved` 不发通知**：作答方就是主代理自己，回执已经是那次工具调用的结果。
+ *   - 已答或已撤回只更新进度，不再触发主代理答题通知。
  *   - **绝不抛异常**：这是观察面，而 run 的真相在 journal。载荷形状不对就跳过并记一条日志——
  *     它跨了端口边界又被有界化裁剪过，防御性读取是它应得的待遇。
  */
@@ -135,6 +136,7 @@ function notifyEscalationRaised(
   // 脚本首行派生）→ runId。刻意不去查端口——通知是同步产出的，而这条路径不做 I/O。
   const runLabel = this.runtimeTaskRegistry.get(payload.runId)?.description ?? payload.runId;
   const context = stringField(payload.payload, "context");
+  const options = EscalateOptionsSchema.safeParse(payload.payload.options);
   // 匿名 actor 没有 actorName（引擎刻意不合成兜底标签，见 RunEvent 的注释）：这里落到
   // 结构化 ref `site@ordinal`，它在 run 内唯一定位，读成句子也还过得去。通知文本与 manifest
   // 载荷共用同一条兜底链——两处若各兜各的，同一个 actor 会在两处显示不同的名字。
@@ -169,6 +171,7 @@ function notifyEscalationRaised(
       qid,
       actor,
       question,
+      ...(options.success ? { options: options.data } : {}),
       ...(context === undefined ? {} : { context }),
     }),
     traceContext,

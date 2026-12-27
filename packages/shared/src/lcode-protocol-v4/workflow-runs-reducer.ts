@@ -25,6 +25,7 @@
 
 import {
   WORKFLOW_RUNS_LIMITS,
+  workflowQuestionOptionsSchema,
   type WorkflowRunActor,
   type WorkflowRunNode,
   type WorkflowRunPendingQuestion,
@@ -361,16 +362,7 @@ function applyWorkflowRunEvent(
       if (typeof payload.spentTokens !== "number") return run;
       return { ...run, usage: { ...run.usage, spentTokens: payload.spentTokens } };
     }
-    /**
-     * escalation：一个 actor 把阻塞问题升级给主代理，并停在自己那次 ask 里等答案。
-     *
-     * 与 report 一样**不碰 `nodes[]` 与 actor 状态**：升级没有 node 生命周期、不计步数
-     * （等待不是工作量，与 report 豁免同一 doctrine）。它也不该把提问的 actor 翻成 idle——
-     * 那个 actor 的 ask 仍然是 dispatched 的，状态照旧由节点相位派生，这里一个字都不改。
-     *
-     * 去重键是 `qid` 而不是站点实例：升级没有 site 身份。upsert（而非 push）让重放天然幂等——
-     * 同一条 raised 事件再来一次得到逐字节相同的表，顶层的 JSON 比对随即返回 null。
-     */
+    // 按 qid 更新使重放幂等。等待答复不计步数，提问的 actor 仍由节点相位派生状态。
     case "escalation-raised": {
       const qid = nonEmptyString(payload.qid);
       const question = nonEmptyString(payload.question);
@@ -381,6 +373,8 @@ function applyWorkflowRunEvent(
       const actorRef = workflowInstanceRef(payload.actor);
       const actorName = boundedActorName(nonEmptyString(payload.actorName));
       const context = nonEmptyString(payload.context);
+      // 旧事件没有选项，损坏的选项也不应让待答问题消失。
+      const options = workflowQuestionOptionsSchema.safeParse(payload.options);
       // 提问时刻只能由事件携带：本模块无时钟（文件头的纯度约定）。事件侧必填，但老 journal
       // 重放得出的事件可能没有它——缺席时整个字段不落，渲染侧据此不显示等待时长。
       const askedAt =
@@ -392,6 +386,7 @@ function applyWorkflowRunEvent(
         ...(actorRef ? { actorSiteId: actorRef.siteId, actorOrdinal: actorRef.ordinal } : {}),
         ...(actorName === undefined ? {} : { actorName }),
         question: boundedQuestionText(question),
+        ...(options.success ? { options: options.data } : {}),
         ...(context === undefined ? {} : { context: boundedQuestionText(context) }),
         ...(askedAt === undefined ? {} : { askedAt }),
       };
@@ -407,13 +402,8 @@ function applyWorkflowRunEvent(
       };
     }
 
-    /**
-     * 主代理答了：那个 actor 的轮次就地继续，问题不再欠着。
-     *
-     * 答案本身**不落投影**：它作为 `escalate` 的工具结果活在 actor 轮次的转录里（缓存命中时
-     * 整轮逐字节重放），这里只需要把问题从"欠答"表里划掉。事件日志那一行仍然带着答案原文，
-     * 那是审计面，与"现在还欠谁"这个活事实是两回事。
-     */
+    // 已答与撤回都只移除原题。仅已答事件有答案，投影无需保存答案正文。
+    case "escalation-withdrawn":
     case "escalation-resolved": {
       const qid = nonEmptyString(payload.qid);
       if (qid === undefined) return run;

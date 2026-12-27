@@ -47,6 +47,11 @@ export interface LCodeAppWorkflow {
     workId: string;
     name?: string;
   }): Promise<DynamicWorkflowRunResumeResult>;
+  resolveWorkflowQuestion?(input: {
+    runId: string;
+    qid: string;
+    answer: string;
+  }): Promise<import("@lcode/contracts").DynamicWorkflowResolveQuestionResult>;
   controlWorkflowAsk?(
     input: import("@lcode/contracts").DynamicWorkflowAskControlRequest,
   ): Promise<import("@lcode/contracts").DynamicWorkflowAskControlResult>;

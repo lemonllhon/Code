@@ -135,6 +135,9 @@ function pendingQuestionBlocks(run: GetWorkflowRunOutput): string[] {
     const lines = [
       `[${escapeWorkflowRunText(question.qid)}] ${escapeWorkflowRunText(who)} ${asked}`,
       escapeWorkflowRunText(question.question),
+      ...(question.options ?? []).map(
+        (option) => `<option>${escapeWorkflowRunText(option)}</option>`,
+      ),
     ];
     if (question.context !== undefined)
       lines.push(`context: ${escapeWorkflowRunText(question.context)}`);

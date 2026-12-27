@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
+import { EscalateOptionsSchema } from "./escalate.js";
 import {
   GET_WORKFLOW_RUN_ROSTER_LIMITS,
   GetWorkflowRunHealthSchema,
@@ -86,6 +87,7 @@ export const GetWorkflowRunPendingQuestionSchema = z
     /** 该 actor 的人类可读名；匿名 actor 缺席（读侧自己决定怎么渲染「无名」）。 */
     actorName: z.string().optional(),
     question: z.string(),
+    options: EscalateOptionsSchema.optional(),
     context: z.string().optional(),
     /** 提问时刻（epoch ms，与 createdAt / updatedAt 同一把尺）。 */
     askedAt: z.number(),

@@ -3,6 +3,7 @@ import {
   conversationTopicFrameSchema,
   type ConversationSnapshot,
   type V4ConversationSubscribeResult,
+  type WorkflowRunPendingQuestion,
 } from "@lcode/shared/lcode-protocol-v4";
 import { ConversationProjectionStore } from "@/features/conversation/timeline/conversationProjectionStore.js";
 import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
@@ -90,15 +91,19 @@ let seq = 0;
 let scenario: ProgressScenario = "model";
 let current: ConversationSnapshot = base;
 
-export function sendScene(next: ProgressScenario) {
+export function sendScene(next: ProgressScenario, questions?: WorkflowRunPendingQuestion[]) {
   scenario = next;
   sourceNow = Date.now();
   seq += 1;
+  const run = progressRun(next, sourceNow);
+  // 与工作流投影一致，最后一个问题解决后整个字段消失。ACK 本身不修改已有快照。
+  if (questions?.length) run.pendingQuestions = questions;
+  else if (questions) delete run.pendingQuestions;
   current = conversationSnapshotSchema.parse({
     ...base,
     seq,
     revision: seq,
-    workflowRuns: { revision: seq, runs: [progressRun(next, sourceNow)] },
+    workflowRuns: { revision: seq, runs: [run] },
   });
   store.handleFrame(
     conversationTopicFrameSchema.parse({

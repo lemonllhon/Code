@@ -62,15 +62,19 @@ export async function handleCommand(
           if (!guard) throw new Error("Cold command workspace validation is unavailable");
           await guard.call(gateway.host, sessionId, envelope.activationWorkspace, true);
         }
-        const declined = await activateColdCommandSession(
-          gateway,
-          sessionId,
-          envelope.commandId,
-          envelope.type === "sendText",
-          deferred.resumeThoughtLevel,
-          envelope.activationWorkspace ?? deferred.workspace,
-        );
-        if (declined) return declined;
+        // 旧快照里的 qid 只属于当时的内存注册表。作答不可唤醒冷会话，
+        // 仍交给 inbox 复用原命令回执，缺少活跃实例时由它拒绝。
+        if (envelope.type !== "resolveWorkflowQuestion") {
+          const declined = await activateColdCommandSession(
+            gateway,
+            sessionId,
+            envelope.commandId,
+            envelope.type === "sendText",
+            deferred.resumeThoughtLevel,
+            envelope.activationWorkspace ?? deferred.workspace,
+          );
+          if (declined) return declined;
+        }
       } catch (error) {
         const currentSnapshot = gateway.publishers.get(sessionId)?.getSnapshot();
         return {

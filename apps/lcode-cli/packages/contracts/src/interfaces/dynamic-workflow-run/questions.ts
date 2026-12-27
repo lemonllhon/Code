@@ -13,6 +13,7 @@ export interface DynamicWorkflowRunPendingQuestion {
    */
   actorName?: string;
   question: string;
+  options?: string[];
   /** actor 补充的上下文（`escalate` 的可选 `context`）。 */
   context?: string;
   /** 提问时刻（epoch ms）。主代理据它判断「这个问题已经等了多久」。 */

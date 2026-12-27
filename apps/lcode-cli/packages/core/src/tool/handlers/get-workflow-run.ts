@@ -145,6 +145,7 @@ const getWorkflowRunHandler: ToolHandler = async (input, context) => {
             actor: pending.actor,
             ...(pending.actorName === undefined ? {} : { actorName: pending.actorName }),
             question: pending.question,
+            ...(pending.options === undefined ? {} : { options: pending.options }),
             ...(pending.context === undefined ? {} : { context: pending.context }),
             askedAt: pending.askedAt,
           })),

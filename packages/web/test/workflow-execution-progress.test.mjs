@@ -317,7 +317,7 @@ test(
         }
         await select("question");
         await progress.getByTestId("workflow-run-question").waitFor();
-        assert.match(await progress.innerText(), /Waiting for the main agent/);
+        assert.match(await progress.innerText(), /Waiting for you or the main agent to reply/);
         assert.match(
           await progress.getByTestId("workflow-run-question").innerText(),
           /Which file should be reviewed/,

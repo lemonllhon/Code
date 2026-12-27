@@ -170,9 +170,8 @@ const EVENT_KEY_PREFIX = "chat.toolCall.workflow.run.event.";
  *
  * 词汇表按**引擎实际发出的**种类写：run-started / actor-created / node-queued /
  * node-dispatched / node-repairing / node-nudged / node-settled / usage-updated / log /
- * import-cache-closed / report / escalation-raised / escalation-resolved / run-settled，以及自适应并发的
- * node-waiting / node-executing / concurrency-changed（default 分支先交给同族模块）。后两个由 driver 在执行 ask
- * 的边界内发出（引擎核心不感知升级），但走的是完全相同的两条轨，所以在这里与其余同族。
+ * import-cache-closed / report / escalation-raised、resolved、withdrawn / run-settled，以及自适应并发的
+ * node-waiting / node-executing / concurrency-changed（default 分支先交给同族模块）。
  * `payload` 是事件对象去掉 `type` 后的其余字段（run service 的映射契约），
  * 所以这里的读法就是引擎的字段名，不做二次重塑。
  *
@@ -328,17 +327,7 @@ export function workflowRunEventLines(
         };
       }
 
-      /**
-       * 升级问答：actor 撞上真阻塞，把问题升级给主代理，
-       * 停在自己那次 ask 里等答案；主代理按 qid 作答后它就地继续。
-       *
-       * 两行都以 **qid 打头**，尽管 raised 那一行的主角是"谁问了什么"：qid 是这两条事件之间
-       * 唯一的关联键，而它们在日志里通常隔着几十行（等待就是这个特性的全部内容）。少了它，
-       * 一条 "已作答" 就无从知道答的是上面哪一问。
-       *
-       * 正文按 detail 列的既有习惯截断（与 report 摘要同一个上限）：事件日志是一行一条，
-       * 完整的问题正文另有主场——上面的「待答问题」区。
-       */
+      // 提问、答复和撤回可能相隔多行，统一用 qid 开头以便核对。暂停子代理撤回的问题不能显示成已答。
       case "escalation-raised": {
         const question = typeof payload.question === "string" ? payload.question : undefined;
         // actor 名缺席（匿名 actor）时退回站点实例：这一行宁可说 `actor#1@1`，也不能不说是谁。
@@ -357,6 +346,15 @@ export function workflowRunEventLines(
         };
       }
 
+      case "escalation-withdrawn": {
+        const detail = nonEmptyText(payload.qid);
+        return {
+          ...base,
+          label: formatMessage(key("escalationWithdrawn")),
+          ...(detail === undefined ? {} : { detail }),
+          tone: "default",
+        };
+      }
       case "escalation-resolved": {
         const answer = typeof payload.answer === "string" ? payload.answer : undefined;
         const detail = joinDetail(

@@ -9,6 +9,58 @@ async function nextPaint(page) {
 }
 
 test(
+  "workflow answers use only the active parent session and disappear on replay",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 760 } });
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/conversation-session-switch-isolation.html?workflowQuestion`,
+    );
+    const dock = page.getByTestId("workflow-question-dock");
+    await page.getByText("ALPHA reply 3").waitFor();
+    assert.equal(await dock.count(), 0);
+    const select = (id) =>
+      page.evaluate((value) => window.__switchIsolationFixture.selectSession(value), id);
+    await select("sess-beta");
+    await page.getByText("BETA reply 2").waitFor();
+    const answer = dock.getByTestId("workflow-question-answer");
+    await answer.fill("local draft", { timeout: 5000 });
+    await select("sess-alpha");
+    await page.getByText("ALPHA reply 3").waitFor();
+    assert.equal(await dock.count(), 0);
+    await select("sess-beta");
+    assert.equal(await answer.inputValue(), "");
+    await dock.getByTestId("workflow-question-option").last().click();
+    const replay = (stage) =>
+      page.evaluate(
+        (value) =>
+          window.__switchIsolationFixture.emitReplayableSnapshot("sess-beta", value, value),
+        stage,
+      );
+    await replay("otherInput");
+    await page.getByText("Main agent prompt").first().waitFor();
+    assert.equal(await dock.isVisible(), false);
+    await replay("ownerLost");
+    await page.getByText("Main agent prompt").first().waitFor({ state: "hidden" });
+    assert.ok(!(await answer.isVisible()) || (await answer.isDisabled()));
+    await replay("ready");
+    assert.equal(await answer.inputValue(), "B");
+    await dock.getByTestId("workflow-question-submit").click();
+    await dock.getByTestId("workflow-question-error").waitFor();
+    const commands = await page.evaluate(() => window.__switchIsolationFixture.commands);
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].type, "resolveWorkflowQuestion");
+    assert.equal(commands[0].sessionId, "sess-beta");
+    assert.deepEqual(commands[0].payload, { runId: "run-beta", qid: "q-beta", answer: "B" });
+    await page.evaluate(() =>
+      window.__switchIsolationFixture.emitReplayableSnapshot("sess-beta", "Resolved"),
+    );
+    await dock.waitFor({ state: "detached" });
+  },
+);
+
+test(
   "session switch and new draft isolate timeline DOM, clear inline mask, prune detached ResizeObservers, and block stale importedShare",
   { timeout: 120_000 },
   async (t) => {

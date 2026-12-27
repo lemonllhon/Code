@@ -18,9 +18,12 @@ import {
 import {
   InMemoryJournalStore,
   type InstanceRef,
+  type RunEvent,
   type WorkflowReportSink,
 } from "@lcode/dynamic-workflow";
 import { createAgentRuntimeWorkflowDriver } from "./workflow-driver.js";
+import { toProgressPayload } from "./dynamic-workflow-run-launch.js";
+import { replayRunProgress } from "./dynamic-workflow-run-replay.js";
 import { defer } from "./workflow-driver-helpers.js";
 import { createWorkflowEscalationRegistry } from "./workflow-escalation-registry.js";
 import type {
@@ -47,6 +50,7 @@ async function fixture(input: {
   const order: string[] = [];
   const residency: Promise<unknown>[] = [];
   const journal = new InMemoryJournalStore();
+  const emitted: RunEvent[] = [];
   const escalationRegistry = createWorkflowEscalationRegistry();
   const runId = "turn-cleanup-order";
   journal.createRun({ runId, status: "running", caps: { maxConcurrency: 1 }, spentTokens: 0 });
@@ -93,7 +97,7 @@ async function fixture(input: {
     runId,
     journal,
     escalationRegistry,
-    emit: () => {},
+    emit: (event: RunEvent) => emitted.push(event),
     runtimeFactory: input.runtimeFactory,
     ...(input.transcript === undefined ? {} : { actorTranscriptStore: input.transcript }),
     registerResidencyBlockingWork: (work: Promise<unknown>) => {
@@ -101,7 +105,7 @@ async function fixture(input: {
     },
   } as unknown as AgentRuntimeWorkflowDriverDeps)(sink);
   const session = await driver.createActorSession({ siteId: "actor#1", ordinal: 1 }, {});
-  return { driver, journal, order, residency, runId, session, escalationRegistry };
+  return { driver, journal, emitted, order, residency, runId, session, escalationRegistry };
 }
 
 async function startQuestionRun(t: test.TestContext) {
@@ -152,10 +156,31 @@ test("plan mode lets a workflow actor ask, receive one parent answer and submit"
       resolveQuestion: async (id, answer) => h.escalationRegistry.resolve(id, answer),
     } as DynamicWorkflowRunPort,
   });
-  const pending = actor.execute({ id: "ask", name: "escalate", input: { question: "Format?" } });
+  const options = ["JSON", "CSV"];
+  const pending = actor.execute({
+    id: "ask",
+    name: "escalate",
+    input: { question: "Format?", options },
+  });
   await Promise.race([parked.promise, pending]);
   const [question] = h.escalationRegistry.pendingFor(h.runId);
   assert.ok(question, "actor question must reach the workflow");
+  assert.deepEqual(question.options, options);
+  const raised = h.journal
+    .listEvents(h.runId)
+    .find(({ event }) => event.type === "escalation-raised");
+  assert.ok(raised?.event.type === "escalation-raised");
+  const live = toProgressPayload({ runId: h.runId, ...raised, occurredAt: raised.timeCreated });
+  const replay = replayRunProgress(
+    { runId: h.runId, status: "running" } as Parameters<typeof replayRunProgress>[0],
+    h.journal,
+    1,
+  );
+  assert.deepEqual(live.payload.options, question.options);
+  assert.deepEqual(
+    replay.find((entry) => entry.sequence === raised.sequence),
+    live,
+  );
   const answer = (id: string) =>
     parent.execute({
       id,
@@ -221,6 +246,61 @@ test("restarting the same run rejects a stale escalation without answering its r
   await assert.rejects(withdrawn.response, /cancel/i);
   const late = restored.escalationRegistry.resolve(withdrawn.qid, "late");
   assert.equal(late.ok ? "accepted" : late.reason, "run_not_in_flight");
+  restored.driver.cancelAsk(instance);
+  const expected = { type: "escalation-withdrawn", qid: withdrawn.qid };
+  assert.deepEqual(
+    restored.emitted.filter((event) => event.type === expected.type),
+    [expected],
+  );
+  const replay = replayRunProgress(
+    { runId: restored.runId, status: "running" } as Parameters<typeof replayRunProgress>[0],
+    restored.journal,
+    1,
+  );
+  assert.deepEqual(
+    replay.filter(({ eventType }) => eventType === expected.type).map(({ payload }) => payload),
+    [{ qid: withdrawn.qid }],
+  );
+});
+
+test("a failed withdrawal journal write cannot leave sibling questions parked", async (t) => {
+  const h = await startQuestionRun(t);
+  const rejected = ["a", "b"].map((toolCallId) =>
+    assert.rejects(
+      h.ports.escalatePort.escalate({
+        question: "Cancel?",
+        toolCallId,
+        trace: createRootTraceContext({ sessionId: createSessionId(h.session.id) }),
+      }),
+      /cancel/i,
+    ),
+  );
+  const second = h.escalationRegistry.pendingFor(h.runId)[1]!;
+  const append = h.journal.appendEvent.bind(h.journal);
+  h.journal.appendEvent = () => {
+    h.journal.appendEvent = append;
+    throw new Error("unavailable");
+  };
+  h.driver.cancelAsk(instance);
+  await Promise.all(rejected);
+  assert.deepEqual(h.escalationRegistry.pendingFor(h.runId), []);
+  assert.deepEqual(h.emitted.at(-1), { type: "escalation-withdrawn", qid: second.qid });
+});
+
+test("a late tool call cannot park another question after cancellation or acceptance", async (t) => {
+  for (const end of ["cancel", "accept"]) {
+    const h = await startQuestionRun(t);
+    if (end === "cancel") h.driver.cancelAsk(instance);
+    else h.driver.respondToSubmit(instance, { kind: "accept" });
+    const pending = h.ports.escalatePort.escalate({
+      question: "Late?",
+      toolCallId: "late",
+      trace: createRootTraceContext({ sessionId: createSessionId(h.session.id) }),
+    });
+    assert.deepEqual(h.escalationRegistry.pendingFor(h.runId), []);
+    const result = await pending;
+    assert.equal(result.kind === "refused" && result.reason, "no_active_ask");
+  }
 });
 
 test("accepted turn cleanup waits for transcript handlers and runtime lease release", async () => {
