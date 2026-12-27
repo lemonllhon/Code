@@ -638,12 +638,18 @@ export class TaskIndexRepo {
       workspaceIdentity?: string;
       taskId: string;
     },
-    readingOnly = false,
+    projection: "meta" | "excerpt" | "body" = "meta",
   ): TaskIndexRow | null {
+    // 通用元数据操作只需要标量与 meta_json；只有展示旧摘要或迁移索引行才取文本。
+    const textColumn = {
+      meta: "''",
+      excerpt: "substr(searchable_text, 1, 640)",
+      body: "searchable_text",
+    }[projection];
     const row = this.getDatabase()
       .prepare(
         `SELECT ${TASK_META_COLUMNS},
-          ${readingOnly ? "substr(searchable_text, 1, 640)" : "searchable_text"} AS searchable_text,
+          ${textColumn} AS searchable_text,
           meta_json
         FROM tasks
         WHERE workspace_key = ? AND task_id = ?`,
@@ -1065,20 +1071,9 @@ export class TaskIndexRepo {
       if (!tombstone) throw new Error("Permanent task deletion tombstone is missing");
       return rowToMeta(tombstone);
     }
-    // searchable_text 传 undefined 表示"不动现有值"。读一次 row 拿到当前值，
-    // 否则 ON CONFLICT 时 excluded.searchable_text 会被赋成空字符串，把已索引正文清空。
-    const existing =
-      record.searchableText === undefined
-        ? this.getTaskRow({
-            workspacePath: record.meta.workspacePath,
-            workspaceIdentity: record.meta.workspaceIdentity,
-            taskId: record.meta.taskId,
-          })
-        : null;
-    const searchableText =
-      record.searchableText !== undefined
-        ? record.searchableText.slice(0, TASK_SEARCH_TEXT_MAX_CHARS)
-        : (existing?.searchable_text ?? "");
+    // 无正文的 UPSERT 省略该列：新增行沿用默认空串，冲突行原样保留，无需读回再绑定。
+    const searchableText = record.searchableText?.slice(0, TASK_SEARCH_TEXT_MAX_CHARS);
+    const writesBody = searchableText !== undefined;
     this.getDatabase()
       .prepare(
         `INSERT INTO tasks (
@@ -1102,7 +1097,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          ${writesBody ? "searchable_text," : ""}
           meta_json
         ) VALUES (
           @workspace_key,
@@ -1125,7 +1120,7 @@ export class TaskIndexRepo {
           @archived,
           @deleted,
           @title_overridden,
-          @searchable_text,
+          ${writesBody ? "@searchable_text," : ""}
           @meta_json
         )
         ON CONFLICT(workspace_key, task_id) DO UPDATE SET
@@ -1154,7 +1149,7 @@ export class TaskIndexRepo {
           archived = excluded.archived,
           deleted = excluded.deleted,
           title_overridden = excluded.title_overridden,
-          searchable_text = excluded.searchable_text,
+          ${writesBody ? "searchable_text = excluded.searchable_text," : ""}
           meta_json = excluded.meta_json`,
       )
       .run({
@@ -1180,7 +1175,7 @@ export class TaskIndexRepo {
         archived: record.archived ? 1 : 0,
         deleted: record.deleted ? 1 : 0,
         title_overridden: record.titleOverridden ? 1 : 0,
-        searchable_text: searchableText,
+        ...(writesBody ? { searchable_text: searchableText } : {}),
         meta_json: serializeMetaJson(record.meta),
       });
     const persisted = this.getTaskRow(record.meta);
@@ -1216,7 +1211,7 @@ export class TaskIndexRepo {
       const database = this.getDatabase();
       database.exec("BEGIN IMMEDIATE");
       try {
-        const row = this.getTaskRow(source);
+        const row = this.getTaskRow(source, "body");
         if (!row) {
           database.exec("COMMIT");
           return false;
@@ -1536,7 +1531,7 @@ export class TaskIndexRepo {
           WHERE workspace_key=? AND task_id=? AND archived=0 AND deleted=0`)
           .run(params.locked ? 1 : 0, workspaceKey(params), params.taskId);
         if (!result.changes) throw new TaskIndexStateError("TASK_NOT_ACTIVE", params.taskId);
-        return rowToMeta(this.getTaskRow(params, true)!, true);
+        return rowToMeta(this.getTaskRow(params, "excerpt")!, true);
       });
     });
   }
@@ -2548,7 +2543,7 @@ export class TaskIndexRepo {
     taskId: string;
   }): Promise<LCodeTaskMeta | null> {
     await this.ensureReady();
-    const row = this.getTaskRow(params, true);
+    const row = this.getTaskRow(params, "excerpt");
     if (!row || row.deleted === 1) {
       return null;
     }
