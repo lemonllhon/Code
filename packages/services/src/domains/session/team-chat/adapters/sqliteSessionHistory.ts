@@ -19,11 +19,13 @@ export class TeamSessionHistory {
   private readonly ownerId = randomUUID();
   private retired = false;
 
-  constructor(private readonly db: SqliteDatabase) {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  /** 每次打开都在写事务内核验：旧写入者可能在迁移完成后才登记绑定。 */
+  reconcileOnOpen(): void {
     // 旧库只有当前绑定可证实。换段中断时不可把已经登记过的旧会话回填到新项目。
-    teamWrite(db, () => {
-      const rows = db
-        .prepare(`
+    const rows = this.db
+      .prepare(`
         SELECT r.data_json AS room, m.data_json AS member
         FROM team_rooms r JOIN team_members m ON m.room_id = r.room_id
         WHERE json_extract(m.data_json, '$.boundSessionId') IS NOT NULL
@@ -34,14 +36,16 @@ export class TeamSessionHistory {
             AND s.member_id = m.member_id
           )
       `)
-        .all();
-      for (const row of rows) {
-        this.bind(JSON.parse(String(row.room)), JSON.parse(String(row.member)));
-      }
-      // 与绑定回填、另一窗口的执行准入和删除认领互斥，不能先查无主再异步写入。
-      recoverDetachedTeamTurns(db, this);
-    });
-    for (const row of db.prepare("SELECT DISTINCT session_id FROM team_room_sessions").all()) {
+      .all();
+    for (const row of rows) {
+      this.bind(JSON.parse(String(row.room)), JSON.parse(String(row.member)));
+    }
+    // 与绑定回填、另一窗口的执行准入和删除认领互斥，不能先查无主再异步写入。
+    recoverDetachedTeamTurns(this.db, this);
+  }
+
+  registerHiddenSessions(): void {
+    for (const row of this.db.prepare("SELECT DISTINCT session_id FROM team_room_sessions").all()) {
       registerHiddenInternalSessionId(String(row.session_id));
     }
   }

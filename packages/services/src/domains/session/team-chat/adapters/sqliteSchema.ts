@@ -36,7 +36,7 @@ BEGIN SELECT RAISE(ABORT, 'Team room missing or deletion pending'); END;`,
   )
   .join("\n");
 
-export const TEAM_CHAT_SCHEMA_SQL = `
+const schemaV1 = `
 CREATE TABLE IF NOT EXISTS team_rooms (
   room_id TEXT PRIMARY KEY,
   workspace_key TEXT,
@@ -140,3 +140,23 @@ WHEN NEW.scope = 'group' AND NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'Team room missing or deletion pending'); END;
 `;
+
+// 数组下标是迁移前版本；已发布的步骤不能改写，只能追加。
+const migrations = [schemaV1] as const;
+
+/** 仅在打开连接的 BEGIN IMMEDIATE 事务内调用，避免多个窗口基于同一旧版本升级。 */
+export function migrateTeamSchema(db: SqliteDatabase): void {
+  const version = db.prepare("PRAGMA user_version").get()?.user_version;
+  if (
+    typeof version !== "number" ||
+    !Number.isInteger(version) ||
+    version < 0 ||
+    version > migrations.length
+  ) {
+    throw new Error(`Unsupported team chat schema version: ${version}`);
+  }
+  for (let index = version; index < migrations.length; index++) {
+    db.exec(migrations[index]!);
+    db.exec(`PRAGMA user_version = ${index + 1}`);
+  }
+}

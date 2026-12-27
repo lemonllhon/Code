@@ -16,7 +16,7 @@ import type {
 } from "@lcode/shared";
 import { registerHiddenInternalSessionId } from "#src/domains/session/agent-host/hiddenInternalSessions.js";
 import type { TeamChatStorePort, TeamSessionRecord } from "../app/ports.js";
-import { TEAM_CHAT_SCHEMA_SQL, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
+import { migrateTeamSchema, teamWrite, type SqliteDatabase } from "./sqliteSchema.js";
 import { TeamSessionHistory } from "./sqliteSessionHistory.js";
 import { finishTeamCall, writeTeamCall, writeTeamTask } from "./sqliteTasks.js";
 
@@ -39,13 +39,19 @@ export class TeamChatSqliteStore implements TeamChatStorePort {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
-    this.db.exec("PRAGMA busy_timeout = 5000;");
-    this.db.exec(
-      process.platform === "win32" ? "PRAGMA journal_mode = DELETE;" : "PRAGMA journal_mode = WAL;",
-    );
-    this.db.exec(TEAM_CHAT_SCHEMA_SQL);
     try {
+      this.db.exec("PRAGMA busy_timeout = 5000;");
+      this.db.exec(
+        process.platform === "win32"
+          ? "PRAGMA journal_mode = DELETE;"
+          : "PRAGMA journal_mode = WAL;",
+      );
       this.sessions = new TeamSessionHistory(this.db);
+      teamWrite(this.db, () => {
+        migrateTeamSchema(this.db);
+        this.sessions.reconcileOnOpen();
+      });
+      this.sessions.registerHiddenSessions();
     } catch (error) {
       this.db.close();
       throw error;
