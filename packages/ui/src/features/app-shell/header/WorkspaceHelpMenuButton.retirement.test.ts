@@ -6,7 +6,7 @@ async function readSource(relativePath: string): Promise<string> {
   return readFile(new URL(relativePath, import.meta.url), "utf8");
 }
 
-test("workspace help menu omits feedback, product docs and community entries", async () => {
+test("workspace help menu keeps retired issue, product request, docs and community entries hidden", async () => {
   const source = await readSource("./WorkspaceHelpMenuButton.tsx");
   for (const id of [
     "workspaceHeader.help.issueReport",
@@ -17,6 +17,14 @@ test("workspace help menu omits feedback, product docs and community entries", a
   ]) {
     assert.equal(source.includes(id), false, id);
   }
+});
+
+test("the same feedback host serves settings and workspaces through the base service", async () => {
+  const root = await readSource("../Root.tsx");
+  const workspace = await readSource("../App.tsx");
+  assert.equal(root.match(/<FeedbackHost\b/g)?.length, 1);
+  assert.match(root, /<FeedbackHost feedbackService=\{services\.feedbackService\}/u);
+  assert.doesNotMatch(workspace, /<FeedbackHost\b/u);
 });
 
 test("retired help menu action helper modules are removed", async () => {

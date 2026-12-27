@@ -3,7 +3,7 @@ import {
   TID_WORKSPACE_HELP_MENU_RESOURCE_MANAGER,
   TID_WORKSPACE_HELP_MENU_TRIGGER,
 } from "@lcode/shared";
-import { ActivityIcon, CircleHelpIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
+import { ActivityIcon, CircleHelpIcon, InfoIcon, LightbulbIcon, RefreshCwIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -16,6 +16,7 @@ import {
 import { cn } from "@/shared/lib/utils.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { useDesktopUpdateMenu } from "@/features/app-shell/hooks/useDesktopUpdateMenu.js";
+import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
@@ -33,6 +34,7 @@ export function WorkspaceHelpMenuButton({
   const { intl } = useLCodeIntl();
   const platform = usePlatform();
   const updateMenu = useDesktopUpdateMenu(isDesktop);
+  const openSubmit = useFeedbackStore((state) => state.openSubmit);
   const helpMenuLabel = intl.formatMessage({ id: "workspaceHeader.help.menu" });
   const handleOpenResourceManager = () => {
     void platform.executeDesktopCommand(DesktopCommandIds.OpenResourceManager);
@@ -67,6 +69,13 @@ export function WorkspaceHelpMenuButton({
         align="end"
         className="min-w-0 w-max [&_[data-slot=dropdown-menu-item]]:pr-6"
       >
+        <DropdownMenuItem
+          data-testid="workspace-help-menu-suggestion"
+          onSelect={() => openSubmit({ type: "feature" })}
+        >
+          <LightbulbIcon className="size-4" />
+          {intl.formatMessage({ id: "feedback.suggestion.title" })}
+        </DropdownMenuItem>
         {/* Windows/Linux 没有原生菜单栏，自绘标题栏箭头菜单也已下线，
             资源管理器只能从这里进；Web 端没有该窗口，不渲染。 */}
         {isDesktop ? (

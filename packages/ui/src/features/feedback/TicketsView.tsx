@@ -4,6 +4,7 @@ import {
   CopyIcon,
   ExternalLink,
   Inbox,
+  LightbulbIcon,
   Loader2,
   PlusCircle,
   RefreshCcw,
@@ -277,6 +278,18 @@ function FeedbackTicketList({
                   onClick={() => onOpenExternal(item)}
                   className="line-clamp-2 w-full text-left text-ui-base leading-5 text-foreground hover:underline focus-visible:outline-none focus-visible:underline md:truncate"
                 >
+                  {item.type === "feature" && (
+                    <span
+                      data-testid="feedback-suggestion-tag"
+                      title={formatMessage({ id: "feedback.suggestion.title" })}
+                      className="mr-1 inline-flex align-text-bottom text-foreground-subtle"
+                    >
+                      <LightbulbIcon
+                        aria-label={formatMessage({ id: "feedback.suggestion.title" })}
+                        className="size-4"
+                      />
+                    </span>
+                  )}
                   {item.title}
                 </button>
                 <div className="mt-1 hidden text-ui-xs text-foreground-subtle md:block">

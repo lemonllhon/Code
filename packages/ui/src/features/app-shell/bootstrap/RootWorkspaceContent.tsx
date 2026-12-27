@@ -7,7 +7,7 @@ import { WorkspaceSettingsLayer } from "./WorkspaceSettingsLayer.js";
 import { useLspWorkspaceActivation } from "./useLspWorkspaceActivation.js";
 import type { AppProps } from "@/features/app-shell/layout/types.js";
 import type { RootProps } from "./types.js";
-import type { IFeedbackService, IServiceAccessor } from "@lcode/services";
+import type { IServiceAccessor } from "@lcode/services";
 import { ConversationTelemetryWorkspaceAttachment } from "@/features/conversation/telemetry/ConversationTelemetryAttachment.js";
 import { LocalProjectsProvider } from "@/features/sidebar/LocalProjectsContext.js";
 import {
@@ -23,7 +23,6 @@ interface RootWorkspaceContentProps {
     | import("@/features/settings/remote-control/hooks/useRemoteDeviceManagement.js").RemoteDeviceManagement
     | undefined;
   workspaceScopedServices: IServiceAccessor;
-  baseFeedbackService: IFeedbackService;
   workspaceShellPath: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
@@ -66,7 +65,6 @@ interface RootWorkspaceContentProps {
 export function RootWorkspaceContent({
   remoteDevices,
   workspaceScopedServices,
-  baseFeedbackService,
   workspaceShellPath,
   workspaceIdentity,
   workspaceRemoteSessionId,
@@ -189,7 +187,6 @@ export function RootWorkspaceContent({
               <LocalProjectsProvider projects={localProjects}>
                 <StableWorkspaceApp
                   services={workspaceScopedServices}
-                  baseFeedbackService={baseFeedbackService}
                   onConnectRemote={handleConnectRemote}
                   onPrepareProjectWorkspace={onPrepareProjectWorkspace}
                   onSelectRemoteProject={handleSelectRemoteProject}

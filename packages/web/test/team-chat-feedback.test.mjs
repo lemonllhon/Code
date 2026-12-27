@@ -13,8 +13,11 @@ async function createRoom(page, project) {
     project ? "project-new-team-group-local:E:/ProtoScope" : "team-chat-open-builder",
   ).click();
   await el("team-chat-builder").waitFor();
-  if (project) await el("team-builder-isolation-select").selectOption("worktree");
-  else await el("team-builder-project-select").selectOption("");
+  // 群聊创建页使用自绘下拉菜单，原生 selectOption 无法在触发按钮上选择。
+  const select = el(project ? "team-builder-isolation-select" : "team-builder-project-select");
+  await select.click();
+  await page.getByRole("option", { name: project ? /Worktree/ : /自由群|Free group/ }).click();
+  assert.equal(await select.getAttribute("data-value"), project ? "worktree" : "");
   await el("team-builder-name-input").fill(project ? "private-room-bound" : "private-room-free");
   await el("team-builder-add-custom-role-toggle").click();
   await el("team-builder-custom-role-name").fill("private-role");

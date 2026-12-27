@@ -5,13 +5,7 @@ import {
   useState,
   type ClipboardEvent as ReactClipboardEvent,
 } from "react";
-import {
-  buildLCodeGitHubNewIssueUrl,
-  LCODE_VERSION,
-  type FeedbackTicketModule,
-  type FeedbackTicketSeverity,
-  type FeedbackTicketType,
-} from "@lcode/shared";
+import { buildLCodeGitHubNewIssueUrl, LCODE_VERSION } from "@lcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { FeedbackErrorTip } from "./FeedbackBadges.js";
 import { readFeedbackContactPreference } from "./feedbackContactPreference.js";
@@ -30,11 +24,9 @@ import {
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { isTextInputFocused, useActiveFeedbackModelContext } from "./feedbackSubmitModelContext.js";
 import { getErrorMessage } from "@/shared/lib/errorMessage.js";
-import { logger } from "@/shared/lib/logger.js";
 import type { FeedbackSubmitDraft } from "./feedbackStore.js";
 import {
   cancelFeedbackCreateSubmissionJob,
-  getFeedbackSubmissionJob,
   type FeedbackSubmissionJob,
   type FeedbackSubmissionProgressState,
 } from "./feedbackSubmissionJob.js";
@@ -67,7 +59,7 @@ export function FeedbackSubmitForm({
   feedbackService,
   platform,
   initialDraft,
-  submissionJobId,
+  initialJob,
   onSubmitted,
   onViewTickets,
   onCancel,
@@ -75,7 +67,7 @@ export function FeedbackSubmitForm({
   feedbackService: IFeedbackService;
   platform: IPlatformService;
   initialDraft?: FeedbackSubmitDraft | null;
-  submissionJobId?: string | null;
+  initialJob: FeedbackSubmissionJob | null;
   onSubmitted: (ticketId: string) => void;
   onViewTickets: () => void;
   onCancel: () => void;
@@ -87,22 +79,24 @@ export function FeedbackSubmitForm({
   );
   const appliedDraftRef = useRef<FeedbackSubmitDraft | null>(null);
   const mountedRef = useRef(true);
-  const activeSubmissionJobRef = useRef<FeedbackSubmissionJob | null>(null);
+  const activeSubmissionJobRef = useRef(initialJob);
   const [description, setDescription] = useState("");
   const [contact, setContact] = useState(() => readFeedbackContactPreference());
   const [screenshots, setScreenshots] = useState<ScreenshotAttachmentDraft[]>([]);
-  const [includeLogs, setIncludeLogs] = useState(true);
-  const [ticketType, setTicketType] = useState<FeedbackTicketType>(DEFAULT_FEEDBACK_TYPE);
-  const [ticketSeverity, setTicketSeverity] =
-    useState<FeedbackTicketSeverity>(DEFAULT_FEEDBACK_SEVERITY);
-  const [ticketModule, setTicketModule] = useState<FeedbackTicketModule>(DEFAULT_FEEDBACK_MODULE);
+  const [logsEnabled, setLogsEnabled] = useState(initialDraft?.includeLogs ?? true);
   const [submitting, setSubmitting] = useState(false);
   const [submitProgress, setSubmitProgress] = useState<FeedbackSubmissionProgressState | null>(
     null,
   );
-  const [submissionJob, setSubmissionJob] = useState<FeedbackSubmissionJob | null>(null);
-  // 群菜单可从任意标签页打开，提交和跳至 GitHub 必须使用同一个草稿的模型范围。
-  const includeActiveModel = (submissionJob?.formDraft ?? initialDraft)?.includeActiveModel;
+  const [submissionJob, setSubmissionJob] = useState(initialJob);
+  // 类型随草稿或原后台任务确定。首帧就隔离建议与当前会话，避免读取到问题反馈的默认日志和模型。
+  const draft = submissionJob?.formDraft ?? initialDraft;
+  const ticketType = draft?.type ?? DEFAULT_FEEDBACK_TYPE;
+  const ticketModule = draft?.module ?? DEFAULT_FEEDBACK_MODULE;
+  const ticketSeverity = draft?.severity ?? DEFAULT_FEEDBACK_SEVERITY;
+  const suggestion = ticketType === "feature";
+  const includeLogs = !suggestion && logsEnabled;
+  const includeActiveModel = !suggestion && draft?.includeActiveModel !== false;
   const modelContext = useActiveFeedbackModelContext(includeActiveModel);
   const [error, setError] = useState<string | null>(null);
   const submissionCopy = useFeedbackSubmissionCopy(formatMessage);
@@ -113,10 +107,7 @@ export function FeedbackSubmitForm({
     if (draft.contact !== undefined) {
       setContact(draft.contact);
     }
-    setTicketType(draft.type ?? DEFAULT_FEEDBACK_TYPE);
-    setTicketSeverity(draft.severity ?? DEFAULT_FEEDBACK_SEVERITY);
-    setTicketModule(draft.module ?? DEFAULT_FEEDBACK_MODULE);
-    setIncludeLogs(draft.includeLogs ?? true);
+    setLogsEnabled(draft.includeLogs ?? true);
     setScreenshots(
       (draft.screenshots ?? []).map((item, index) => ({
         id: `draft-${Date.now()}-${index}`,
@@ -152,25 +143,6 @@ export function FeedbackSubmitForm({
     });
     return () => subscription.dispose();
   }, [formatMessage, submissionJob]);
-
-  useEffect(() => {
-    if (submissionJob) return;
-    if (!submissionJobId) return;
-    // 后台提交必须由用户点击的 card 通过 jobId 精确绑定。
-    // 新建问题上报不再猜测“最后一个活动 job”，避免旧上传状态锁住新表单。
-    const selectedJob = getFeedbackSubmissionJob(submissionJobId);
-    if (!selectedJob) return;
-    logger.debug("[FeedbackSubmitForm] 恢复后台反馈任务", {
-      jobId: selectedJob.id,
-      hasFormDraft: Boolean(selectedJob.formDraft),
-      screenshotCount: selectedJob.formDraft.screenshots?.length ?? 0,
-    });
-    // 恢复 job 进度时必须同时恢复该 job 的原始表单，否则问题描述为空。
-    // 表单快照随 job 保存，确保并发提交时点击不同 card 能看到各自的内容。
-    applySubmitDraft(selectedJob.formDraft);
-    activeSubmissionJobRef.current = selectedJob;
-    setSubmissionJob(selectedJob);
-  }, [applySubmitDraft, submissionJob, submissionJobId]);
 
   useEffect(() => {
     if (!initialDraft || appliedDraftRef.current === initialDraft) return;
@@ -233,7 +205,13 @@ export function FeedbackSubmitForm({
   const handleSubmit = useCallback(async () => {
     const trimmedDescription = description.trim();
     if (!trimmedDescription) {
-      setError(formatMessage("feedback.submit.missingDescription"));
+      setError(
+        formatMessage(
+          suggestion
+            ? "feedback.submit.feature.missingDescription"
+            : "feedback.submit.missingDescription",
+        ),
+      );
       return;
     }
     setSubmitting(true);
@@ -275,7 +253,9 @@ export function FeedbackSubmitForm({
           // 附件由后台任务上传，表单此时可能已关闭，仍需告知用户实际附带的日志数量。
           const message = logDetail
             ? formatMessage("feedback.submission.logToast", { detail: logDetail })
-            : formatMessage("feedback.submission.submittedToast");
+            : formatMessage(
+                suggestion ? "feedback.suggestion.submitted" : "feedback.submission.submittedToast",
+              );
           toast(message, { durationMs: 3000 });
           if (!mountedRef.current) return;
           window.setTimeout(() => {
@@ -316,6 +296,7 @@ export function FeedbackSubmitForm({
     onSubmitted,
     screenshots,
     submissionCopy,
+    suggestion,
     ticketModule,
     ticketSeverity,
     ticketType,
@@ -329,6 +310,7 @@ export function FeedbackSubmitForm({
       <ScrollFadeViewport className="px-6 pb-4 pt-3">
         <div className="mx-auto flex max-w-[720px] flex-col gap-3">
           <DescriptionSection
+            suggestion={suggestion}
             value={description}
             max={DESCRIPTION_MAX}
             onChange={setDescription}
@@ -344,7 +326,11 @@ export function FeedbackSubmitForm({
           >
             <FeedbackScreenshotPicker
               screenshots={screenshots}
-              screenshotHint={formatMessage("feedback.submit.simple.screenshotHint")}
+              screenshotHint={formatMessage(
+                suggestion
+                  ? "feedback.submit.feature.screenshotHint"
+                  : "feedback.submit.simple.screenshotHint",
+              )}
               screenshotPrivacyHint={formatMessage("feedback.submit.simple.screenshotPrivacyHint")}
               addScreenshotLabel={formatMessage("feedback.submit.addScreenshot")}
               removeScreenshotLabel={formatMessage("feedback.submit.removeScreenshot")}
@@ -355,24 +341,28 @@ export function FeedbackSubmitForm({
             />
           </Section>
           <ContactSection
+            suggestion={suggestion}
             value={contact}
             max={CONTACT_MAX}
             onChange={setContact}
             formatMessage={formatMessage}
           />
-          <LogUploadToggle
-            checked={includeLogs}
-            onCheckedChange={setIncludeLogs}
-            label={formatMessage("feedback.submit.simple.logsLabel")}
-            hint={formatMessage("feedback.submit.simple.logsHint")}
-          />
+          {!suggestion && (
+            <LogUploadToggle
+              checked={includeLogs}
+              onCheckedChange={setLogsEnabled}
+              label={formatMessage("feedback.submit.simple.logsLabel")}
+              hint={formatMessage("feedback.submit.simple.logsHint")}
+            />
+          )}
           {error ? <FeedbackErrorTip message={error} /> : null}
         </div>
       </ScrollFadeViewport>
       <SubmitFooter
+        suggestion={suggestion}
         submitting={submitting}
         submitProgress={submitProgress}
-        submitDisabled={submitting || !description.trim()}
+        submitDisabled={submitting || submitProgress?.kind === "success" || !description.trim()}
         onViewTickets={onViewTickets}
         onOpenGitHubIssues={() =>
           platform.openExternal(

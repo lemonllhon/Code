@@ -298,21 +298,24 @@ export function buildLCodeGitHubNewIssueUrl(params: {
     ? cleanTitleBase
     : `${prefix} ${cleanTitleBase}`;
 
+  const suggestion = params.type === "feature";
   const envLines = [
     params.appVersion ? `- LCode Version: \`${redactFeedbackText(params.appVersion)}\`` : null,
     params.osPlatform || params.osArch
       ? `- Platform: \`${[params.osPlatform, params.osArch].filter(Boolean).join("-")}\``
       : null,
-    params.module ? `- Module: ${params.module}` : null,
-    params.severity ? `- Severity: ${params.severity}` : null,
-    params.modelDisplay ? `- Model: \`${redactFeedbackText(params.modelDisplay)}\`` : null,
+    !suggestion && params.module ? `- Module: ${params.module}` : null,
+    !suggestion && params.severity ? `- Severity: ${params.severity}` : null,
+    !suggestion && params.modelDisplay
+      ? `- Model: \`${redactFeedbackText(params.modelDisplay)}\``
+      : null,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
 
   const buildUrlWithDesc = (descSlice: string): string => {
     const body = [
-      "### 问题描述",
+      suggestion ? "### 优化建议" : "### 问题描述",
       "",
       descSlice || cleanTitleBase,
       ...(envLines ? ["", "### 运行环境", "", envLines] : []),

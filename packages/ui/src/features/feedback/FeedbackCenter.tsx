@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsContent } from "@/components/ui/tabs.js";
 import { Button } from "@/components/ui/button.js";
 import { useFeedbackStore } from "./feedbackStore.js";
+import { getFeedbackSubmissionJob } from "./feedbackSubmissionJob.js";
 import { FeedbackSubmitForm } from "./FeedbackSubmitForm.js";
 import { TicketsView } from "./TicketsView.js";
 import { FeedbackBackgroundUploadIndicator } from "./FeedbackBackgroundUploadIndicator.js";
@@ -20,14 +21,22 @@ export const FeedbackCenter = memo(function FeedbackCenterComponent({
 }) {
   const open = useFeedbackStore((state) => state.open);
   const tab = useFeedbackStore((state) => state.tab);
-  const submitDraft = useFeedbackStore((state) => state.submitDraft);
+  const newDraft = useFeedbackStore((state) => state.submitDraft);
   const submissionJobId = useFeedbackStore((state) => state.submissionJobId);
+  // 只恢复用户点选的后台任务，标题和表单共用该任务的快照。
+  const selectedJob = submissionJobId ? getFeedbackSubmissionJob(submissionJobId) : null;
+  const submitDraft = selectedJob?.formDraft ?? newDraft;
+  const suggestion = submitDraft?.type === "feature";
   const setTab = useFeedbackStore((state) => state.setTab);
   const close = useFeedbackStore((state) => state.close);
   const openTickets = useFeedbackStore((state) => state.openTickets);
   const { intl } = useLCodeIntl();
   const titleId =
-    tab === "tickets" ? "feedback.center.ticketsTitle" : "feedback.center.submitTitle";
+    tab === "tickets"
+      ? "feedback.center.ticketsTitle"
+      : suggestion
+        ? "feedback.suggestion.title"
+        : "feedback.center.submitTitle";
 
   if (!feedbackService) return null;
 
@@ -79,13 +88,18 @@ export const FeedbackCenter = memo(function FeedbackCenterComponent({
             onValueChange={(value) => setTab(value as typeof tab)}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
-            <TabsContent value="submit" className="min-h-0 flex-1 overflow-hidden outline-none">
+            {/* 查看列表时卸载表单会丢失未提交的建议和截图。只在当前新建建议弹窗内保留编辑器。 */}
+            <TabsContent
+              value="submit"
+              forceMount={suggestion && !selectedJob ? true : undefined}
+              className="min-h-0 flex-1 overflow-hidden outline-none data-[state=inactive]:hidden"
+            >
               <FeedbackSubmitForm
-                key={submissionJobId ?? "new-feedback"}
+                key={submissionJobId ?? submitDraft?.type ?? "new-feedback"}
                 feedbackService={feedbackService}
                 platform={platform}
                 initialDraft={submitDraft}
-                submissionJobId={submissionJobId}
+                initialJob={selectedJob}
                 onSubmitted={(ticketId) => openTickets(ticketId)}
                 onViewTickets={() => setTab("tickets")}
                 onCancel={close}

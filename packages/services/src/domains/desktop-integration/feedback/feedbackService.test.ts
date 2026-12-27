@@ -68,6 +68,23 @@ async function readBodyBytes(body: ApiRequestInit["body"]): Promise<Buffer> {
   return Buffer.alloc(0);
 }
 
+test("GitHub suggestion drafts use the feature category without a bug template or diagnostics", () => {
+  const url = new URL(
+    buildLCodeGitHubNewIssueUrl({
+      description: "Group my workflows\nBy active project",
+      type: "feature",
+      severity: "P2-中",
+      modelDisplay: "session-only",
+      appVersion: "6.9.4",
+    }),
+  );
+  assert.equal(url.searchParams.get("title"), "[Feature] Group my workflows");
+  const body = url.searchParams.get("body") ?? "";
+  assert.match(body, /Group my workflows\nBy active project/);
+  assert.match(body, /6\.9\.4/);
+  assert.doesNotMatch(body, /问题描述|Severity|session-only/);
+});
+
 test("GitHub Issues URL helpers redact sensitive tokens, cap URL length, and resolve external links", () => {
   const fakePat = ["ghp", "1234567890abcdefghijklmnopqrstuvwx"].join("_");
   const fakeOpenAi = ["sk", "proj", "1234567890abcdefghijklmnopqrstuvwx"].join("-");

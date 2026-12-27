@@ -63,6 +63,37 @@ export async function startSimplifiedFeedbackSubmission({
   const framework = DEFAULT_FEEDBACK_TICKET_FRAMEWORK;
   const normalizedDescription = description.trim();
   const trimmedContact = contact.trim();
+  // 产品建议与当前任务无关。只提交建议正文和版本、平台，不把问题诊断模板或会话字段写入公开工单。
+  const context =
+    ticketType === "feature"
+      ? {
+          description: normalizedDescription,
+          device: {
+            appVersion: device.appVersion,
+            osPlatform: device.osPlatform,
+            osArch: device.osArch,
+          },
+        }
+      : {
+          description: buildDeveloperFacingDescription({
+            raw: normalizedDescription,
+            modelContext,
+            ticketType,
+            ticketModule,
+            ticketSeverity,
+            formatMessage,
+          }),
+          severity: ticketSeverity,
+          module: ticketModule,
+          framework,
+          device: {
+            ...device,
+            agentProvider: FEEDBACK_LCODE_AGENT_LABEL,
+            agentFramework: framework,
+            ...(modelContext.model ? { agentModel: modelContext.model } : {}),
+            ...(modelContext.display ? { agentModelDisplay: modelContext.display } : {}),
+          },
+        };
   persistFeedbackContactPreference(trimmedContact);
   const attachmentDrafts = screenshots.map(({ id: _id, ...screenshot }) => ({ ...screenshot }));
   const formDraft: FeedbackSubmitDraft = {
@@ -80,25 +111,8 @@ export async function startSimplifiedFeedbackSubmission({
     feedbackService,
     ticketInput: {
       title: buildFeedbackTitle(title ?? normalizedDescription, formatMessage),
-      description: buildDeveloperFacingDescription({
-        raw: normalizedDescription,
-        modelContext,
-        ticketType,
-        ticketModule,
-        ticketSeverity,
-        formatMessage,
-      }),
       type: ticketType,
-      severity: ticketSeverity,
-      module: ticketModule,
-      framework,
-      device: {
-        ...device,
-        agentProvider: FEEDBACK_LCODE_AGENT_LABEL,
-        agentFramework: framework,
-        ...(modelContext.model ? { agentModel: modelContext.model } : {}),
-        ...(modelContext.display ? { agentModelDisplay: modelContext.display } : {}),
-      },
+      ...context,
       source: "desktop-app",
       contact: trimmedContact || undefined,
       locale,

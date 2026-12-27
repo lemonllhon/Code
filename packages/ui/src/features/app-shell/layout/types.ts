@@ -13,7 +13,7 @@ import type {
   UpdateStatePayload,
   UserInfo,
 } from "@lcode/shared";
-import type { IFeedbackService, IServiceAccessor } from "@lcode/services";
+import type { IServiceAccessor } from "@lcode/services";
 import type {
   BrowserNavigationRequest,
   RecentClosedSidePaneTab,
@@ -94,7 +94,6 @@ export type SelectSidebarTask = (
 
 export interface AppProps {
   services: IServiceAccessor;
-  baseFeedbackService: IFeedbackService;
   onPrepareProjectWorkspace?: (
     target: import("@/features/sidebar/hooks/useProjectWorkspacePreparation.js").ProjectWorkspaceTarget,
   ) => Promise<void>;
@@ -149,7 +148,7 @@ interface GitChangeSummary {
 
 export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "team-chat";
 
-export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
+export interface WorkspaceShellLayoutProps extends AppProps {
   executionWorkspace?: import("@lcode/shared").LCodeWorkspaceRef | null;
   executionBinding?: import("@lcode/services").WorktreeBinding;
   sessionPreview?: import("@/features/worktree/hooks/useActiveExecutionWorkspace.js").ExecutionWorkspaceView["preview"];

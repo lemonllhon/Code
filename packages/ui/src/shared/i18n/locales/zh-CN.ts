@@ -7072,14 +7072,14 @@ const zhCN: Record<string, string> = {
   "feedback.submit.feature.titlePlaceholder": "例如：希望支持一键导出任务报告",
   "feedback.submit.feature.descriptionLabel": "建议内容",
   "feedback.submit.feature.descriptionPlaceholder":
-    "写你希望新增或优化什么：使用场景是什么、现在哪里不方便、理想效果是什么、这个建议能帮你节省什么。",
+    "使用 LCode 时，哪一步不太方便？你希望怎样改进？",
   "feedback.submit.feature.helper.1": "使用场景",
   "feedback.submit.feature.helper.2": "当前不方便之处",
   "feedback.submit.feature.helper.3": "期望能力 / 交互",
   "feedback.submit.feature.helper.4": "带来的价值",
   "feedback.submit.feature.supplementalDescription":
     "建议也需要选择模块，方便我们评估优先级和影响范围。",
-  "feedback.submit.feature.screenshotHint": "可以贴参考截图、草图或当前不顺手的界面。",
+  "feedback.submit.feature.screenshotHint": "可粘贴当前界面的截图或改进草图。",
   "feedback.submit.feature.missingTitle": "请写一个建议标题",
   "feedback.submit.feature.missingDescription": "请写一下建议内容",
   "feedback.submit.performance.sectionTitle": "哪里运行很慢",

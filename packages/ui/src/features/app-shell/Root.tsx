@@ -9,6 +9,7 @@ import {
   type RemoteTarget,
 } from "@lcode/shared";
 import { SharedTooltipProvider } from "@/shared/components/ControlHintTooltip.js";
+import { FeedbackHost } from "@/features/feedback/FeedbackHost.js";
 import { ModelSelectionLoadErrorNotice } from "@/features/app-shell/bootstrap/ModelSelectionLoadErrorNotice.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
@@ -1179,6 +1180,8 @@ function RootInner({
       }}
     >
       <RootShell sidebarDesktop={Boolean(isDesktop || isMacDesktop || isWindowsDesktop)}>
+        {/* 无工作区的设置页也能提建议。窗口只挂一个反馈中心，固定使用基础服务，不随 SSH 切换。 */}
+        <FeedbackHost feedbackService={services.feedbackService} platform={platform} />
         {rootModelSelectionErrorNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
@@ -1208,7 +1211,6 @@ function RootInner({
             <RootWorkspaceContent
               remoteDevices={allowRemoteWorkspace ? remoteDevices : undefined}
               workspaceScopedServices={workspaceScopedServices}
-              baseFeedbackService={services.feedbackService}
               workspaceShellPath={workspaceShellPath}
               workspaceIdentity={workspaceShellIdentity}
               workspaceRemoteSessionId={effectiveWorkspaceRemoteSessionId}

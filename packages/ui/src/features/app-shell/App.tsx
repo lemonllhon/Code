@@ -38,7 +38,6 @@ import {
 } from "@/features/command-center/find/taskFindNavigationState.js";
 import { createQuickPickCommands } from "@/features/command-center/find/quickPickCommands.js";
 import { CommandCenterDialog } from "@/features/command-center/palette/CommandCenterDialog.js";
-import { FeedbackHost } from "@/features/feedback/FeedbackHost.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import {
   resolveQuickPickConversationNavigation,
@@ -105,7 +104,6 @@ export function App(props: AppProps) {
 
 function WorkspaceApp({
   services,
-  baseFeedbackService,
   onConnectRemote,
   onPrepareProjectWorkspace,
   onSelectRemoteProject,
@@ -1186,9 +1184,6 @@ function WorkspaceApp({
         onSearchResultHighlightRequest={handleSearchResultHighlightRequest}
         onOpenCodeViewer={handleOpenCodeViewerIfWritable}
       />
-      {/* 反馈是应用级能力，必须固定走本机 base host；SSH session 连接中或断开时，
-          workspace-scoped services 会切成断连代理，不能让反馈提交跟随远程 session 失效。 */}
-      <FeedbackHost feedbackService={baseFeedbackService} platform={platform} />
       <WorkspaceShellLayout
         isNarrowWebLayout={isNarrowWebLayout}
         services={services}

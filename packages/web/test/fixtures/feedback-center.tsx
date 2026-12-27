@@ -1,13 +1,17 @@
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { IFeedbackService } from "@lcode/services";
 import type {
+  CreateFeedbackTicketInput,
   FeedbackListQuery,
   FeedbackTicketDetail,
   FeedbackTicketSummary,
   IPlatformService,
 } from "@lcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { WorkspaceHelpMenuButton } from "@/features/app-shell/header/WorkspaceHelpMenuButton.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
 import { FeedbackCenter } from "@/features/feedback/FeedbackCenter.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
@@ -21,6 +25,8 @@ interface FeedbackFixtureState {
   listQueries: FeedbackListQuery[];
   deletedIds: string[];
   failNextDelete: boolean;
+  failNextCreate: boolean;
+  created: CreateFeedbackTicketInput[];
   submissionSteps: string[];
   openSubmit: () => void;
   openTickets: () => void;
@@ -33,6 +39,9 @@ declare global {
 const params = new URLSearchParams(location.search);
 const locale = params.get("locale") === "en-US" ? "en-US" : "zh-CN";
 const logs = params.get("logs");
+const help = params.get("help");
+// Web 根节点标记负责启用触屏输入字号下限，桌面端不设置。
+if (help === "web") document.documentElement.dataset.lcodeBrowserThemeSurface = "light";
 
 let tickets: FeedbackTicketSummary[] = [
   {
@@ -63,6 +72,8 @@ const fixtureState: FeedbackFixtureState = {
   listQueries: [],
   deletedIds: [],
   failNextDelete: false,
+  failNextCreate: false,
+  created: [],
   submissionSteps: [],
   openSubmit: () => useFeedbackStore.getState().openSubmit(),
   openTickets: () => useFeedbackStore.getState().openTickets(),
@@ -97,6 +108,11 @@ const stubDetail: FeedbackTicketDetail = {
 const feedbackService: IFeedbackService = {
   create: async (input) => {
     fixtureState.submissionSteps.push("create");
+    if (fixtureState.failNextCreate) {
+      fixtureState.failNextCreate = false;
+      throw new Error("Fixture temporarily offline");
+    }
+    fixtureState.created.push(input);
     const created: FeedbackTicketDetail = {
       ...stubDetail,
       title: input.title,
@@ -150,14 +166,17 @@ const feedbackService: IFeedbackService = {
       fixtureState.submissionSteps.push("dispose");
     },
   }),
-  uploadAttachmentData: async (_id, kind, file) => ({
-    id: 2,
-    kind,
-    filename: file.filename,
-    size: 64,
-    redacted: false,
-    created_at: new Date().toISOString(),
-  }),
+  uploadAttachmentData: async (id, kind, file) => {
+    fixtureState.submissionSteps.push([id, kind, file.filename].join("/"));
+    return {
+      id: 2,
+      kind,
+      filename: file.filename,
+      size: 64,
+      redacted: false,
+      created_at: new Date().toISOString(),
+    };
+  },
   getDeviceSnapshot: async () => ({
     appVersion: "6.6.32",
     osPlatform: "win32",
@@ -179,13 +198,35 @@ const feedbackService: IFeedbackService = {
   },
 };
 
-useFeedbackStore.getState().openSubmit();
+function HelpEntry() {
+  const tabs = useTabStoreApi();
+  useEffect(() => {
+    // 桌面有其他活动会话，Web 未打开工作区。两种情况都只应提交用户写下的建议。
+    if (help !== "desktop") return;
+    const workspacePath = "/fixture/unrelated";
+    useLCodeSessionStore.getState().setConfigOptions(workspacePath, [
+      {
+        id: "model",
+        category: "model",
+        name: "Model",
+        type: "select",
+        currentValue: "unrelated-model",
+        options: [{ value: "unrelated-model", name: "unrelated-display" }],
+      },
+    ]);
+    tabs.setState({ activeWorkspacePath: workspacePath });
+  }, [tabs]);
+  return <WorkspaceHelpMenuButton isDesktop={help === "desktop"} />;
+}
+
+if (!help) useFeedbackStore.getState().openSubmit();
 
 createRoot(document.getElementById("root")!).render(
   <LCodeIntlProvider initialLocale={locale}>
     <PlatformProvider platform={fixturePlatform}>
       <TabStoreProvider>
         <TooltipProvider>
+          {help && <HelpEntry />}
           <FeedbackCenter feedbackService={feedbackService} platform={fixturePlatform} />
         </TooltipProvider>
       </TabStoreProvider>

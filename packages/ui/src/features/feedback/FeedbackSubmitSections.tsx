@@ -1,5 +1,5 @@
 import { TID_FEEDBACK_LOGS_OPT_IN, TID_FEEDBACK_OPEN_GITHUB } from "@lcode/shared";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
@@ -11,53 +11,75 @@ import type { FeedbackSubmissionProgressState } from "./feedbackSubmissionJob.js
 import { ExternalLinkIcon, InboxIcon } from "lucide-react";
 
 export function DescriptionSection({
+  suggestion,
   value,
   max,
   onChange,
   formatMessage,
 }: {
+  suggestion: boolean;
   value: string;
   max: number;
   onChange: (value: string) => void;
   formatMessage: (id: string) => string;
 }) {
+  const privacyId = useId();
+  const label = formatMessage(
+    suggestion
+      ? "feedback.submit.feature.descriptionLabel"
+      : "feedback.submit.simple.descriptionTitle",
+  );
   return (
-    <Section
-      title={formatMessage("feedback.submit.simple.descriptionTitle")}
-      right={<Counter value={value.length} max={max} />}
-    >
+    <Section title={label} right={<Counter value={value.length} max={max} />}>
       <Field>
         <Textarea
-          autoFocus
+          autoFocus={!suggestion}
+          aria-label={label}
+          aria-describedby={suggestion ? privacyId : undefined}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           rows={5}
           maxLength={max}
-          placeholder={formatMessage("feedback.submit.simple.descriptionPlaceholder")}
+          placeholder={formatMessage(
+            suggestion
+              ? "feedback.submit.feature.descriptionPlaceholder"
+              : "feedback.submit.simple.descriptionPlaceholder",
+          )}
           // Textarea 默认的 field-sizing-content 会让无换行长文本撑大输入框宽度。
           // 反馈弹窗宽度固定，这里切到固定尺寸并允许长词换行，避免整窗横向溢出。
           className="field-sizing-fixed h-[136px] max-h-[136px] min-w-0 max-w-full resize-none overflow-y-auto rounded-xl border-input-border bg-input text-ui-base leading-6 whitespace-pre-wrap break-words text-foreground placeholder:text-foreground-subtlest hover:border-input-border-hover focus-visible:border-input-border-focused focus-visible:bg-input-focused"
         />
       </Field>
+      {suggestion && (
+        <p id={privacyId} className="text-ui-sm leading-5 text-foreground-subtle">
+          {formatMessage("feedback.suggestion.privacy")}
+        </p>
+      )}
     </Section>
   );
 }
 
 export function ContactSection({
+  suggestion,
   value,
   max,
   onChange,
   formatMessage,
 }: {
+  suggestion: boolean;
   value: string;
   max: number;
   onChange: (value: string) => void;
   formatMessage: (id: string) => string;
 }) {
+  const label = formatMessage(
+    suggestion ? "feedback.suggestion.contact" : "feedback.submit.simple.contactTitle",
+  );
   return (
-    <Section title={formatMessage("feedback.submit.simple.contactTitle")}>
+    <Section title={label}>
       <Field>
         <Input
+          aria-label={label}
           type="text"
           inputMode="email"
           autoComplete="email"
@@ -106,6 +128,7 @@ export function LogUploadToggle({
 }
 
 export function SubmitFooter({
+  suggestion,
   submitting,
   submitProgress,
   submitDisabled,
@@ -115,6 +138,7 @@ export function SubmitFooter({
   onSubmit,
   formatMessage,
 }: {
+  suggestion: boolean;
   submitting: boolean;
   submitProgress: FeedbackSubmissionProgressState | null;
   submitDisabled: boolean;
@@ -178,7 +202,7 @@ export function SubmitFooter({
                 {formatMessage("feedback.submit.submitting")}
               </>
             ) : (
-              formatMessage("feedback.submit.submit")
+              formatMessage(suggestion ? "feedback.suggestion.submit" : "feedback.submit.submit")
             )}
           </Button>
         </div>

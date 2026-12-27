@@ -7417,15 +7417,14 @@ const enUS: Record<string, string> = {
   "feedback.submit.feature.titlePlaceholder": "Example: Support one-click task report export",
   "feedback.submit.feature.descriptionLabel": "Suggestion",
   "feedback.submit.feature.descriptionPlaceholder":
-    "Describe what you want added or improved: the scenario, what is inconvenient now, the ideal behavior, and what it would save you.",
+    "What were you trying to do in LCode? What got in the way, and what would work better?",
   "feedback.submit.feature.helper.1": "Scenario",
   "feedback.submit.feature.helper.2": "Current friction",
   "feedback.submit.feature.helper.3": "Expected capability / interaction",
   "feedback.submit.feature.helper.4": "Value",
   "feedback.submit.feature.supplementalDescription":
     "Choose a module so we can assess priority and impact.",
-  "feedback.submit.feature.screenshotHint":
-    "You can attach a reference screenshot, sketch, or current awkward screen.",
+  "feedback.submit.feature.screenshotHint": "You can paste a screenshot or sketch of your idea.",
   "feedback.submit.feature.missingTitle": "Please enter a suggestion title",
   "feedback.submit.feature.missingDescription": "Please describe the suggestion",
   "feedback.submit.performance.sectionTitle": "What feels slow?",
