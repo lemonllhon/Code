@@ -4535,15 +4535,20 @@ export function createLCodeAgentService(
         });
         // Renderer 取消经 RPC token 到达本地；鉴权准备期间取消不能再启动付费请求。
         signal?.throwIfAborted();
-        const operationId = signal ? randomUUID() : undefined;
+        const operationId = signal || params.composerPrediction ? randomUUID() : undefined;
+        let cancelSent = false;
         const cancel = () => {
-          if (!operationId) return;
+          if (!operationId || cancelSent) return;
+          cancelSent = true;
           void client
             .request(
               lcodeProtocolMethods.workspaceCancelGenerateText,
               { operationId },
               lcodeWorkspaceCancelGenerateTextResultSchema,
-              { timeoutMs: 5_000 },
+              {
+                timeoutMs: 5_000,
+                ...(params.composerPrediction ? { timeoutAffectsRuntimeHealth: false } : {}),
+              },
             )
             .catch((error: unknown) => {
               // 取消是 best-effort 控制面操作，失败不能覆盖调用方原本的 AbortError；
@@ -4582,6 +4587,12 @@ export function createLCodeAgentService(
               ...(params.requestTimeoutMs ? { timeoutMs: params.requestTimeoutMs } : {}),
             },
           );
+        } catch (error) {
+          // 协议等待超时只移除本地请求，冷激活中的预测仍可能启动模型。
+          // 用原客户端和同一操作 ID 通知取消，保留原超时且不回收主会话。
+          if (params.composerPrediction && error instanceof LCodeProtocolRequestTimeoutError)
+            cancel();
+          throw error;
         } finally {
           signal?.removeEventListener("abort", cancel);
         }

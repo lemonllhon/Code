@@ -3,7 +3,7 @@ import {
   COMPOSER_PREDICTION_TIMEOUT_MS,
   composerPredictionResponseSchema,
 } from "@lcode/shared";
-import type { TurnId } from "@lcode/contracts";
+import { ModelErrorCode, type TurnId } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type {
   WorkspaceGenerateTextInput,
@@ -66,6 +66,18 @@ interface Boundary {
 }
 const boundaries = new WeakMap<AgentRuntimeInternal, Boundary>();
 
+function isSignalCancellation(error: unknown, signal: AbortSignal): boolean {
+  // 模型适配器会把 signal.reason 转为结构化取消。只认确实触发的信号及取消证据，
+  // 避免刚好在截止时返回的鉴权、额度或存储错误被当成空建议。
+  return (
+    signal.aborted &&
+    (error === signal.reason ||
+      (error instanceof Error &&
+        (error.name === "AbortError" ||
+          ("code" in error && error.code === ModelErrorCode.ModelRequestCancelled))))
+  );
+}
+
 function isEligibleRuntime(runtime: AgentRuntimeInternal): boolean {
   return (
     !runtime.config.parentSessionId &&
@@ -104,6 +116,8 @@ export async function withComposerPrediction(
   ) => Promise<WorkspaceGenerateTextResult>,
 ): Promise<WorkspaceGenerateTextResult> {
   const requested = input.composerPrediction!;
+  const caller = options?.abortSignal;
+  caller?.throwIfAborted();
   const isManual = requested.trigger === "manual";
   const empty = (): WorkspaceGenerateTextResult => ({
     text: "",
@@ -141,27 +155,38 @@ export async function withComposerPrediction(
     return empty();
   }
 
+  const current = () => boundaries.get(runtime) === boundary && isCurrent(runtime, boundary);
   const revalidate = async (
     result: WorkspaceGenerateTextResult,
-  ): Promise<WorkspaceGenerateTextResult> =>
-    isCurrent(runtime, boundary) &&
-    boundary.fingerprint === reviewHash((await readComposerPredictionTurn(runtime, boundary)) ?? null)
-      ? result
-      : empty();
+  ): Promise<WorkspaceGenerateTextResult> => {
+    caller?.throwIfAborted();
+    if (!current()) return empty();
+    if (!result.text) return result;
+    const transcript = await readComposerPredictionTurn(runtime, boundary);
+    caller?.throwIfAborted();
+    return current() && boundary.fingerprint === reviewHash(transcript ?? null) ? result : empty();
+  };
 
-  if (boundary.inFlight) {
+  // 原调用被取消时，多个手动等待者会同时醒来。每次重新读取同一槽位，
+  // 只让第一个仍有效的调用接替，其他调用复用新请求。
+  while (boundary.inFlight) {
     const activeFlight = boundary.inFlight;
-    if (!isManual) {
-      return revalidate(await activeFlight.promise);
-    }
+    let shared: WorkspaceGenerateTextResult;
     try {
-      return await revalidate(await activeFlight.promise);
+      shared = await activeFlight.promise;
     } catch (error) {
-      if (!activeFlight.callerSignal?.aborted || options?.abortSignal?.aborted) {
+      caller?.throwIfAborted();
+      if (
+        !isManual ||
+        !activeFlight.callerSignal ||
+        !isSignalCancellation(error, activeFlight.callerSignal)
+      ) {
         throw error;
       }
-      // 仅前一次请求被其他调用方取消时，才允许本次未取消的手动请求发起新尝试。
+      if (!current()) return empty();
+      continue;
     }
+    return revalidate(shared);
   }
 
   if (!isManual && boundary.autoConsumed) {
@@ -174,14 +199,16 @@ export async function withComposerPrediction(
   if (!isManual) {
     boundary.autoConsumed = true;
   }
-  const signal = options?.abortSignal
-    ? AbortSignal.any([options.abortSignal, AbortSignal.timeout(COMPOSER_PREDICTION_TIMEOUT_MS)])
-    : AbortSignal.timeout(COMPOSER_PREDICTION_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(COMPOSER_PREDICTION_TIMEOUT_MS);
+  const signal = caller ? AbortSignal.any([caller, deadline]) : deadline;
   // promise 在第一次 await 前登记，自动/手动并发共享单飞；自动路径失败也不补发，手动路径仅在无非空缓存时显式发起新一次尝试。
   const run = (async (): Promise<WorkspaceGenerateTextResult> => {
     signal.throwIfAborted();
     const projection = await runtime.getProjection();
+    // 异步读取期间可能已切换会话或到达截止；生成前检查以免继续占用模型。
+    signal.throwIfAborted();
     if (
+      !current() ||
       projection.target ||
       projection.pendingPermissions.length ||
       projection.pendingSteerInputs.length ||
@@ -192,7 +219,8 @@ export async function withComposerPrediction(
     )
       return empty();
     const frozen = await readComposerPredictionTurn(runtime, boundary);
-    if (!frozen || !isCurrent(runtime, boundary)) return empty();
+    signal.throwIfAborted();
+    if (!frozen || !current()) return empty();
     const frozenHash = reviewHash(frozen);
     boundary.fingerprint = frozenHash;
     const selection = runtime.getSessionModelSelection();
@@ -211,12 +239,15 @@ export async function withComposerPrediction(
     );
     signal.throwIfAborted();
     if (
-      !isCurrent(runtime, boundary) ||
+      !current() ||
       result.finishReason === "length" ||
       result.toolCalls?.length ||
-      result.text.length > RESPONSE_LIMIT ||
-      reviewHash((await readComposerPredictionTurn(runtime, boundary)) ?? null) !== frozenHash
+      result.text.length > RESPONSE_LIMIT
     )
+      return { ...result, text: "", toolCalls: undefined };
+    const transcript = await readComposerPredictionTurn(runtime, boundary);
+    signal.throwIfAborted();
+    if (!current() || reviewHash(transcript ?? null) !== frozenHash)
       return { ...result, text: "", toolCalls: undefined };
     const text = parseComposerPredictionSuggestion(result.text);
     const resolved = { ...result, text };
@@ -224,9 +255,14 @@ export async function withComposerPrediction(
       boundary.cached = resolved;
     }
     return resolved;
-  })();
+  })().catch((error: unknown) => {
+    // 预测的独立预算耗尽属于正常结束。保留截止原因与既有模型用量事实，
+    // 不把客户端主动取消、上游自行取消或非取消故障改成成功。
+    if (!isSignalCancellation(error, deadline) || signal.reason !== deadline.reason) throw error;
+    return { ...empty(), finishReason: "prediction_deadline" };
+  });
 
-  const flight = { promise: run, callerSignal: options?.abortSignal };
+  const flight = { promise: run, callerSignal: caller };
   boundary.inFlight = flight;
   if (!isManual) {
     boundary.autoOutcome = run;

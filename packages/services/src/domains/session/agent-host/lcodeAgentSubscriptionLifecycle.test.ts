@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { CancellationToken, Event } from "@lcode/rpc";
 import {
   buildRemoteWorkspaceIdentity,
+  COMPOSER_PREDICTION_QUERY_SOURCE,
   lcodeProtocolMethods,
   lcodeProtocolNotifications,
 } from "@lcode/shared";
@@ -21,6 +23,8 @@ import {
 } from "@lcode/provider";
 import { getConversationWorkspaceDir, setDataBaseDir } from "#src/foundation/paths.js";
 import { createLCodeAgentService } from "./lcodeAgentService.js";
+import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
+import { LCodeProtocolClient, LCodeProtocolRequestTimeoutError } from "./lcodeProtocolClient.js";
 import { createLCodeAgentConnectionScope } from "./lcodeAgentConnectionScope.js";
 import { getLocalLspConnections } from "./lspConnections.js";
 
@@ -65,6 +69,65 @@ function readyView(): ModelSelectionView {
     ],
   };
 }
+
+test("prediction protocol timeout cancels its operation once without recycling the Agent", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-prediction-timeout-"));
+  setDataBaseDir(root);
+  const started = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  let operationId: string | undefined;
+  const cancelled: string[] = [];
+  let unhealthy = 0;
+  const client = new LCodeProtocolClient({
+    kind: "memory",
+    onMessage: Event.None,
+    onClose: Event.None,
+    send: async (message) => {
+      if (!("method" in message)) return;
+      const params = message.params as { operationId: string };
+      if (message.method === lcodeProtocolMethods.workspaceGenerateText) {
+        operationId = params.operationId;
+        started.resolve();
+      } else if (message.method === lcodeProtocolMethods.workspaceCancelGenerateText) {
+        cancelled.push(params.operationId);
+      }
+    },
+    dispose() {},
+  });
+  client.onRequestTimeout(() => unhealthy++);
+  t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => client);
+  const service = createLCodeAgentService({
+    modelSelectionReadinessSource: { getView: async () => readyView() },
+  });
+  t.after(async () => {
+    t.mock.timers.reset();
+    client.dispose();
+    await service.disposeAllAndWait();
+    setDataBaseDir(null);
+    await rm(root, { recursive: true, force: true });
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = service.generateWorkspaceText(
+    {
+      workspacePath: root,
+      querySource: COMPOSER_PREDICTION_QUERY_SOURCE,
+      selection: { providerId: "fixture", modelId: "model" },
+      composerPrediction: { sessionId: "sess_fixture", boundaryMessageId: "msg_fixture" },
+      requestTimeoutMs: 35_000,
+    },
+    CancellationToken.fromAbortSignal(controller.signal),
+  );
+  await Promise.race([started.promise, pending]);
+  assert.ok(operationId);
+  const rejected = assert.rejects(pending, LCodeProtocolRequestTimeoutError);
+  t.mock.timers.tick(35_000);
+  await rejected;
+  controller.abort();
+  assert.deepEqual(cancelled, [operationId]);
+  t.mock.timers.tick(5_000);
+  assert.equal(unhealthy, 0);
+  assert.equal(client.pendingOperationRequestCount, 0);
+});
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   for (const failure of ["before", "before-create", "after", "release", "twice"] as const) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { MessageWithParts, TurnId } from "@lcode/contracts";
+import { ModelErrorCode, type MessageWithParts, type TurnId } from "@lcode/contracts";
+import { COMPOSER_PREDICTION_TIMEOUT_MS } from "@lcode/shared";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   markComposerPredictionBoundary,
@@ -81,6 +82,150 @@ test("recovery has no prediction permission; concurrent live requests share one 
   ]);
   assert.equal(calls, 1);
   assert.ok(result.every((r) => r.text === "补充断线重连的回归验证"));
+});
+
+function liveFixture() {
+  const f = fixture();
+  markComposerPredictionBoundary(
+    f.runtime,
+    f.input.composerPrediction.boundaryMessageId,
+    "turn_prediction" as TurnId,
+  );
+  const manual = {
+    ...f.input,
+    composerPrediction: { ...f.input.composerPrediction, trigger: "manual" as const },
+  };
+  return { ...f, manual };
+}
+
+test("only the local prediction deadline turns a model cancellation into an empty suggestion", async (t) => {
+  const { runtime, input, manual } = liveFixture();
+  const deadline = new AbortController();
+  const timeout = t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.equal(ms, COMPOSER_PREDICTION_TIMEOUT_MS);
+    return deadline.signal;
+  });
+  let calls = 0;
+  const cancelled = Object.assign(new Error("cancelled"), {
+    code: ModelErrorCode.ModelRequestCancelled,
+  });
+  const generate = async () => {
+    calls++;
+    deadline.abort(new DOMException("deadline", "TimeoutError"));
+    throw cancelled;
+  };
+  const options = { abortSignal: new AbortController().signal };
+  const result = await withComposerPrediction(runtime, input, options, generate);
+  assert.equal(result.text, "");
+  assert.equal(result.finishReason, "prediction_deadline");
+  assert.deepEqual(await withComposerPrediction(runtime, input, options, generate), result);
+  assert.equal(calls, 1);
+  timeout.mock.restore();
+  await assert.rejects(withComposerPrediction(runtime, manual, options, generate), cancelled);
+  assert.equal(calls, 2, "manual requests may try again but upstream cancellation stays visible");
+});
+
+test("caller cancellation or an unrelated failure wins over a concurrent deadline", async (t) => {
+  for (const external of [true, false]) {
+    const { runtime, input } = liveFixture();
+    const deadline = new AbortController();
+    const caller = new AbortController();
+    const timeout = t.mock.method(AbortSignal, "timeout", () => deadline.signal);
+    const failure = new Error("upstream failure");
+    await assert.rejects(
+      withComposerPrediction(runtime, input, { abortSignal: caller.signal }, async (_, signal) => {
+        if (external) caller.abort();
+        deadline.abort(new DOMException("deadline", "TimeoutError"));
+        throw external ? signal.reason : failure;
+      }),
+      (error) => error === (external ? caller.signal.reason : failure),
+    );
+    timeout.mock.restore();
+  }
+});
+
+test("cancelling while loading the projection never starts model generation", async () => {
+  const { runtime, input } = liveFixture();
+  const caller = new AbortController();
+  let calls = 0;
+  const pending = withComposerPrediction(
+    runtime,
+    input,
+    { abortSignal: caller.signal },
+    async () => {
+      calls++;
+      return { text: "", selection: input.selection, finishReason: "stop" };
+    },
+  );
+  caller.abort();
+  await assert.rejects(pending, (error) => error === caller.signal.reason);
+  assert.equal(calls, 0);
+});
+
+test("manual waiters replace a cancelled flight only once, never replace a real failure", async () => {
+  for (const cancelled of [true, false]) {
+    const { runtime, input, manual } = liveFixture();
+    const caller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const failure = new Error("upstream failure");
+    let calls = 0;
+    const generate = async () => {
+      if (++calls === 1) {
+        started.resolve();
+        await release.promise;
+        throw cancelled ? caller.signal.reason : failure;
+      }
+      return {
+        text: '{"suggestion":"运行测试"}',
+        selection: input.selection,
+        finishReason: "stop",
+      };
+    };
+    const first = withComposerPrediction(runtime, input, { abortSignal: caller.signal }, generate);
+    await started.promise;
+    const waiters = [1, 2].map(() => withComposerPrediction(runtime, manual, undefined, generate));
+    caller.abort();
+    release.resolve();
+    await assert.rejects(first, (error) => error === (cancelled ? caller.signal.reason : failure));
+    if (cancelled) {
+      assert.deepEqual(
+        (await Promise.all(waiters)).map((r) => r.text),
+        ["运行测试", "运行测试"],
+      );
+      assert.equal(calls, 2);
+    } else {
+      await Promise.all(
+        waiters.map((waiter) => assert.rejects(waiter, (error) => error === failure)),
+      );
+      assert.equal(calls, 1);
+    }
+  }
+});
+
+test("cancel during the final transcript check neither delivers nor caches a suggestion", async () => {
+  const { runtime, input, manual, h } = liveFixture();
+  const caller = new AbortController();
+  const read = h.store.readTranscriptWindow!.bind(h.store);
+  let calls = 0;
+  h.store.readTranscriptWindow = async (params) => {
+    const result = await read(params);
+    if (calls === 1) caller.abort();
+    return result;
+  };
+  const generate = async () => {
+    calls++;
+    return { text: '{"suggestion":"运行测试"}', selection: input.selection, finishReason: "stop" };
+  };
+  await assert.rejects(
+    withComposerPrediction(runtime, input, { abortSignal: caller.signal }, generate),
+    (error) => error === caller.signal.reason,
+  );
+  assert.equal(
+    (await withComposerPrediction(runtime, manual, undefined, generate)).text,
+    "运行测试",
+  );
+  assert.equal(calls, 2);
 });
 
 test("new branch or user input invalidates an in-flight prediction and never retries it", async () => {
@@ -525,7 +670,12 @@ test("manual trigger retries once after auto empty or failure while auto stays s
     ...failedAuto.input,
     composerPrediction: { ...failedAuto.input.composerPrediction, trigger: "manual" as const },
   };
-  const firstManual = withComposerPrediction(failedAuto.runtime, manualReq, undefined, failGenerate);
+  const firstManual = withComposerPrediction(
+    failedAuto.runtime,
+    manualReq,
+    undefined,
+    failGenerate,
+  );
   const secondManual = withComposerPrediction(
     failedAuto.runtime,
     manualReq,
@@ -591,7 +741,11 @@ test("manual trigger rejects ineligible runtimes, active turns, stale boundaries
   );
 
   // 错误助手消息、压缩摘要或未收口 tool-calls 助手消息均拒绝。
-  for (const patch of [{ error: { name: "Error", message: "boom" } }, { summary: true }, { finish: "tool-calls" }]) {
+  for (const patch of [
+    { error: { name: "Error", message: "boom" } },
+    { summary: true },
+    { finish: "tool-calls" },
+  ]) {
     const bad = fixture();
     const last = bad.h.transcripts.get(REVIEW_CURRENT_SESSION)!.at(-1)!;
     last.info = { ...last.info, ...patch } as MessageWithParts["info"];
