@@ -196,6 +196,17 @@ export async function verifyStatusBarAndSelectorQuotas(page, port) {
   assert.ok(await editor.evaluate((el) => el === document.activeElement));
   assert.match(await detail.innerText(), /Primary Codex/);
   assert.match(await detail.innerText(), /Backup Codex/);
+  // 周期同名时仍可区分不同额度池；只供展示的耗尽窗口保留 0% 和重置时间。
+  const quotaText = await detail.innerText();
+  assert.match(quotaText, /Standard · 5 hours\s*97%/);
+  assert.match(
+    quotaText,
+    /ExtendedModelFamilyWithALongUnbrokenIdentifier · 5 hours\s*0%\s*(?:Resets in 3h|3h 后重置)/,
+  );
+  assert.match(quotaText, /7 days\s*72%/);
+  assert.equal(quotaText.match(/Mini pool/g)?.length, 1);
+  const longPool = detail.getByText(/ExtendedModelFamily/);
+  assert.ok(await longPool.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await quotaPill.click();
   await detail.getByTestId("token-usage-quota-refresh").click();
   await page.waitForFunction(() =>

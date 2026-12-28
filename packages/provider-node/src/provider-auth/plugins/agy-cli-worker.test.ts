@@ -1081,6 +1081,10 @@ test(
                   },
                 ],
               },
+              {
+                displayName: "Claude and GPT models",
+                buckets: [{ bucketId: "5h", remainingFraction: 0 }],
+              },
             ],
           }),
         );
@@ -1106,11 +1110,24 @@ test(
 
     // 1. 后台读取（quotaPrintOnly=false）直接走纯 HTTP，不调用假 CLI 的 /usage（假 CLI /usage 恒报错）。
     const first = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
-      windows: Array<{ name: string; used?: number }>;
+      windows: Array<{
+        name: string;
+        used?: number;
+        pool?: string;
+        aside?: boolean;
+        models?: string[];
+      }>;
       error?: string;
     };
     assert.equal(first.error, undefined);
-    assert.ok(first.windows.some((window) => window.name === "5 hours" && window.used === 20));
+    // 没有模型映射时，Host 依靠 pool 和 aside 识别分组读数，避免单组耗尽误拦其他模型。
+    assert.deepEqual(
+      first.windows.map(({ name, pool, used, aside, models }) => [name, pool, used, aside, models]),
+      [
+        ["5 hours", "Gemini", 20, true, undefined],
+        ["5 hours", "Claude & GPT", 100, true, undefined],
+      ],
+    );
     assert.equal(loadCodeAssistCalls, 1);
 
     // 2. 瞬态 503 失败后即使夹杂一次失败的 printOnly=true 手动刷新，后台下一次读取也不受 60s/120s held 阻挡，立即恢复。

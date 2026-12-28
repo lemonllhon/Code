@@ -97,6 +97,7 @@ export function createTokenUsageQuotaFixture(
                 {
                   id: "primary",
                   name: "5 hours",
+                  pool: "Standard",
                   remainingPercent: codexRemaining,
                   kind: "rate" as const,
                   resetAt: primaryReset,
@@ -105,12 +106,22 @@ export function createTokenUsageQuotaFixture(
                 {
                   id: "mini",
                   name: "Mini pool",
+                  pool: "Mini pool",
                   includedModelIds: ["codex-mini"],
                   remainingPercent: 12,
                   kind: "rate" as const,
                 },
               ]
-            : [{ id: "primary", name: "5 hours", remainingPercent: 0, kind: "rate" as const }];
+            : [
+                {
+                  id: "primary",
+                  name: "5 hours",
+                  pool: "ExtendedModelFamilyWithALongUnbrokenIdentifier",
+                  remainingPercent: 0,
+                  kind: "informational" as const,
+                  resetAt: primaryReset,
+                },
+              ];
         return {
           connectionId,
           channelId: "codex",

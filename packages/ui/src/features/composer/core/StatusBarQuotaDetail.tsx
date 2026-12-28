@@ -14,6 +14,9 @@ function OAuthWindowRow({ window }: { window: ProviderAccountQuotaWindow }) {
   const { intl, locale } = useLCodeIntl();
   const oauthMsg = (key: string) => intl.formatMessage({ id: `settings.oauthUsage.${key}` });
   const remaining = readWindowRemainingPercent(window);
+  // 不同额度池会返回同名周期，保留池名并允许长名称换行，避免截掉周期。
+  const pool = window.pool?.trim();
+  const label = pool && pool !== window.name ? `${pool} · ${window.name}` : window.name;
   const resetText = formatQuotaResetCountdown(window.resetAt, locale);
   const expiresIso = window.expiresAt ?? window.expiringAt;
   const formatNum = (value: number) =>
@@ -22,8 +25,11 @@ function OAuthWindowRow({ window }: { window: ProviderAccountQuotaWindow }) {
   return (
     <div className="min-w-0 space-y-1">
       <div className="flex items-center justify-between gap-2 text-ui-xs">
-        <span className="min-w-0 truncate font-medium text-foreground" title={window.name}>
-          {window.name}
+        <span
+          className="min-w-0 whitespace-normal font-medium text-foreground [overflow-wrap:anywhere]"
+          title={label}
+        >
+          {label}
         </span>
         <span className="shrink-0 font-mono tabular-nums text-foreground">
           {window.unlimited

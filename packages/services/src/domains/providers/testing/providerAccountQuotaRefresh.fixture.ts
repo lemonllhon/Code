@@ -19,9 +19,10 @@ export async function quotaRoutingFixture(
   protocol: AuthWireProtocol = "anthropic-messages",
   count = 1,
   channelId = "commandcode-plan",
-  modelId = "model",
+  models: string | readonly [string, ...string[]] = "model",
   routingPortability: "portable" | "unknown" = "portable",
 ) {
+  const modelIds = typeof models === "string" ? [models] : models;
   let time = Date.parse("2026-10-22T04:00:00Z");
   t.mock.method(Date, "now", () => time);
   const directory = await mkdtemp(join(tmpdir(), "oauth-quota-refresh-"));
@@ -59,15 +60,14 @@ export async function quotaRoutingFixture(
         method: "code",
         complete: async (code) => ({ type: "oauth", access: "fixture-only", accountId: code }),
       }),
-      models: async () => [
-        {
-          id: modelId,
+      models: async () =>
+        modelIds.map((id) => ({
+          id,
           name: "Fixture",
           baseURL: "https://fixture.invalid/v1",
           protocol,
           routingPortability,
-        },
-      ],
+        })),
       quota: async (context) => {
         quotaReads++;
         return readQuota(context);
@@ -97,7 +97,8 @@ export async function quotaRoutingFixture(
       : protocol === "openai-responses"
         ? "/responses"
         : "/chat/completions";
-  async function send(
+  async function sendForModel(
+    modelId: string,
     attemptId: string,
     signal?: AbortSignal,
     turnId = attemptId,
@@ -126,7 +127,8 @@ export async function quotaRoutingFixture(
     posts,
     tickets,
     bodies,
-    send,
+    send: sendForModel.bind(null, modelIds[0]!),
+    sendForModel,
     suffix,
     get quotaReads() {
       return quotaReads;

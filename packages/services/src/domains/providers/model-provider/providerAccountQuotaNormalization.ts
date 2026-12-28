@@ -42,6 +42,19 @@ function pluginWindow(
     if (!Object.hasOwn(value, canonical) && Object.hasOwn(value, legacy))
       scoped[canonical] = value[legacy];
   if (value.aside !== true) return scoped;
+  // agy 未匹配到模型目录时会省略 models。单组耗尽不能拦截整个账号，
+  // 即使 windowOf 过滤了不宜展示的池名，原始分组事实仍然有效。
+  if (
+    channel === "antigravity-cli" &&
+    typeof value.pool === "string" &&
+    value.pool.trim() &&
+    value.scope === undefined &&
+    value.quotaPoolId === undefined &&
+    value.model === undefined &&
+    scoped.includedModelIds === undefined &&
+    scoped.excludedModelIds === undefined
+  )
+    return { ...scoped, kind: "informational" };
   // 角色由固定 Cursor hook 的计费分支提供；任意 aside 仍不具有放宽权限。
   if (channel === "cursor" && ["included", "on-demand"].includes(String(value.billingRole)))
     return { ...scoped, kind: "informational" };

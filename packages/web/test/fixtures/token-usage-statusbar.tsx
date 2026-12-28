@@ -40,6 +40,17 @@ import { createTokenUsageQuotaFixture } from "./token-usage-quota-overlay.js";
 import "@lcode/ui/styles.css";
 
 // 只 mock 服务边界；UI、编辑器、设置保存、portal 和工具行全部使用生产组件。
+// 输入框会预加载 @ 角色，缺少服务时反复初始化会干扰额度浮层的真实交互。
+Object.assign(services, {
+  subagentsService: {
+    list: async () => ({
+      agents: [],
+      userAgents: [],
+      pluginAgents: [],
+      capability: { userScopeAvailable: false },
+    }),
+  },
+});
 const originalGet = services.settingService.get;
 services.settingService.get = async () => ({
   ...(await originalGet()),

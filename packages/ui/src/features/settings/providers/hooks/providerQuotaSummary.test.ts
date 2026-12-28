@@ -98,6 +98,45 @@ test("selectPrimaryOAuthWindow prefers model-scoped windows, critical bottleneck
   assert.equal(selectPrimaryOAuthWindow(mixed, "codex-mini")?.id, "mini");
 });
 
+test("Antigravity CLI keeps grouped quota details accessible without assigning Claude usage to Neon", () => {
+  const channelId = "antigravity-cli";
+  const neon = "gemini-4-neon";
+  const pool = { id: "5h", name: "5 hours", pool: "Claude", usedPercent: 100 };
+  const unknown = {
+    account: { ...account("unknown"), channelId },
+    quota: oauthQuota("unknown", [{ ...pool, kind: "informational" }]),
+  };
+  const scoped = {
+    account: { ...account("scoped"), channelId },
+    quota: oauthQuota("scoped", [{ ...pool, includedModelIds: ["claude"] }]),
+  };
+  const filtered = {
+    account: { ...account("filtered"), channelId },
+    quota: oauthQuota("filtered", [
+      { id: "5h", name: "5 hours", kind: "informational", usedPercent: 100 },
+    ]),
+  };
+  for (const entry of [unknown, scoped, filtered]) {
+    const badge = summarizeOAuthChannelQuota([entry], "zh-CN", neon)?.badge;
+    assert.equal(badge?.primary, "—");
+    assert.equal(badge?.severity, "normal");
+    assert.equal(badge?.prefix, undefined);
+    assert.equal(findModelQuotaBadge([entry], neon, "en-US"), null);
+  }
+  assert.equal(summarizeOAuthChannelQuota([unknown], "en-US"), null);
+  const legacy = { ...unknown, account: { ...unknown.account, channelId: "agy-cli" } };
+  assert.equal(summarizeOAuthChannelQuota([legacy], "en-US", neon)?.badge.primary, "—");
+  assert.equal(summarizeOAuthChannelQuota([scoped], "en-US")?.badge.primary, "0%");
+  const summary = summarizeOAuthChannelQuota([unknown, scoped], "en-US", "claude");
+  assert.equal(summary?.selectedConnectionId, "scoped");
+  assert.equal(summary?.badge.primary, "0%");
+  assert.equal(summary?.badge.severity, "danger");
+  assert.equal(
+    summarizeOAuthChannelQuota([{ ...unknown, account: account("unknown") }], "en-US", neon),
+    null,
+  );
+});
+
 test("summarizeOAuthChannelQuota selects healthiest enabled account and appends account count", () => {
   const summary = summarizeOAuthChannelQuota(
     [
