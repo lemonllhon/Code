@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { tsImport } from "tsx/esm/api";
+import * as todos from "./conversation-todo-details-browser.mjs";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 const LONG_NARRATION = [
@@ -63,6 +64,7 @@ test(
           input: "Prepare release checklist",
           messageId: "u1",
         });
+        const previousTodos = todos.addCompletedTodos(apply);
         const filler = Array.from(
           { length: 14 },
           (_, i) => `- Step ${i + 1}: Verified artifact integrity, tag hashes, and mirror parity.`,
@@ -344,7 +346,7 @@ test(
 
           // 6. 最终回复不能代替漏写的第六项。实时收口和冷加载都应保留未勾选的标题。
           await workHeader.click();
-          const unchecked = "Verify the remote references " + "and compare checksums ".repeat(8);
+          const unchecked = "Verify the remote references " + "checksum".repeat(24);
           const proposed = Array.from({ length: 6 }, (_, i) => ({
             content: i === 5 ? unchecked.trim() : `Prepare step ${i + 1}`,
             status: "completed",
@@ -397,15 +399,20 @@ test(
             assert.match(await summary.innerText(), english ? /Unchecked/ : /未勾选/);
             assert.ok((await summary.textContent()).includes(unchecked.trim()));
             assert.ok(await summary.evaluate((node) => node.scrollWidth <= node.clientWidth));
+            await todos.checkSettledTodos(card, committed, english && width === 390);
           };
           await checkSummary(page, false);
-          const restored = await browser.newPage({ viewport: { width, height: 760 } });
+          const restored = await browser.newPage({
+            viewport: { width: width === 390 ? 320 : width, height: 760 },
+            hasTouch: width === 390,
+          });
           try {
             await restored.addInitScript((snapshot) => {
               window.__initialProjectedSnapshot = snapshot;
             }, projection.getSnapshot());
             await restored.goto(`${page.url()}&english`, { waitUntil: "commit" });
             await checkSummary(restored, true);
+            await todos.checkCompletedTodos(restored, previousTodos, width);
           } finally {
             await restored.close();
           }

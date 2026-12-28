@@ -29,6 +29,41 @@ const { ConversationExecutionCard } = await import("./ConversationExecutionCard.
 const { ConversationHistoryTrigger, AssistantHistoryStatus } =
   await import("./ConversationHistoryTrigger.js");
 
+test("settled checklist is independently expandable with or without tool history", () => {
+  const render = (open: boolean, reviewing = false, count = 3) =>
+    renderToStaticMarkup(
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <ConversationExecutionCard
+          state="completed"
+          open={open}
+          reviewing={reviewing}
+          header={null}
+          expandedContent="工具记录"
+          context={{
+            workspacePath: "/repo",
+            theme: "light",
+            codePreviewSettings: DEFAULT_CODE_PREVIEW_SETTINGS,
+          }}
+          planSteps={Array.from({ length: count }, (_, i) => ({
+            id: String(i),
+            title: `已核对第 ${i + 1} 项`,
+            status: "completed" as const,
+          }))}
+        />
+      </LCodeIntlProvider>,
+    );
+  for (const open of [false, true]) {
+    const html = render(open);
+    assert.match(html, /<button[^>]*data-testid="conversation-work-card-settled-todo-summary"/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.match(html, /待办 3\/3/);
+    assert.doesNotMatch(html, /已核对第/);
+    assert.equal(html.includes("工具记录"), open);
+  }
+  assert.doesNotMatch(render(false, true), /settled-todo-summary/);
+  assert.doesNotMatch(render(false, false, 0), /settled-todo-summary/);
+});
+
 test("L14: ConversationExecutionCard 仅在 running 状态挂载 data-lcode-live-execution 失焦豁免作用域", () => {
   const context = {
     workspacePath: "/repo",
@@ -71,6 +106,10 @@ test("L14: ConversationExecutionCard 仅在 running 状态挂载 data-lcode-live
   assert.doesNotMatch(renderCard("interrupted"), /data-lcode-live-execution/);
   assert.match(renderCard("completed"), /待办 1\/3/);
   assert.match(renderCard("completed"), /未勾选 · 核对构建记录/);
+  assert.match(
+    renderCard("interrupted"),
+    /<button[^>]*data-testid="conversation-work-card-settled-todo-summary"/,
+  );
   assert.doesNotMatch(renderCard("completed"), /归档/);
 });
 
