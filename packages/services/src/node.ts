@@ -5,9 +5,13 @@ import {
 } from "@lcode/provider";
 import {
   ownsServiceResource,
-  disposeResourceSteps,
   takeServiceResourceDisposers,
 } from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
+import {
+  runServiceShutdown,
+  type ServiceShutdown,
+} from "#src/foundation/lifecycle/serviceShutdown.js";
+export { getPendingServiceDisposals } from "#src/foundation/lifecycle/serviceShutdown.js";
 export {
   registerBorrowedServiceResources,
   registerServiceResourceDisposer,
@@ -555,14 +559,6 @@ export {
   conversationShareConnectionScopeFactory,
 };
 
-interface ServiceWithDisposeAll {
-  disposeAll: () => void;
-}
-
-interface ServiceWithDisposeAllAndWait {
-  disposeAllAndWait: () => Promise<void>;
-}
-
 const CUA_PRODUCT_HELPER_AGENT_ENV_RETRY_MS = 30_000;
 // Cold-start budget: the Helper's first cold launch (large Node SEA + first-time Gatekeeper/notarization
 // assessment) routinely exceeds the old 5s health budget; warm it is <1s. Give the cold path
@@ -631,23 +627,6 @@ function trackCuaProductHelperStartup(
         cuaProductHelperTrackedStart.delete(host);
       }
     },
-  );
-}
-
-function hasDisposeAll(instance: unknown): instance is ServiceWithDisposeAll {
-  return (
-    typeof instance === "object" &&
-    instance !== null &&
-    "disposeAll" in instance &&
-    typeof (instance as { disposeAll?: unknown }).disposeAll === "function"
-  );
-}
-
-function hasDisposeAllAndWait(instance: unknown): instance is ServiceWithDisposeAllAndWait {
-  return (
-    typeof instance === "object" &&
-    instance !== null &&
-    typeof (instance as { disposeAllAndWait?: unknown }).disposeAllAndWait === "function"
   );
 }
 
@@ -2817,6 +2796,15 @@ function ownedDisposableServices(services: ServiceCollection) {
   );
 }
 
+/** 只接收已确认归当前 Host 所有的实例，不能在借用的 RPC 代理上探测本地清理方法。 */
+function disposeOwnedService(instance: unknown, mode: "sync" | "wait"): void | Promise<void> {
+  if (typeof instance !== "object" || instance === null) return;
+  const service = instance as { disposeAll?(): void; disposeAllAndWait?(): Promise<void> };
+  if (mode === "wait" && typeof service.disposeAllAndWait === "function")
+    return service.disposeAllAndWait();
+  if ("disposeAll" in service && typeof service.disposeAll === "function") service.disposeAll();
+}
+
 export function disposeServiceResources(services: ServiceCollection): void {
   for (const dispose of takeServiceResourceDisposers(services)) {
     try {
@@ -2843,9 +2831,7 @@ export function disposeServiceResources(services: ServiceCollection): void {
   const disposableServices = ownedDisposableServices(services);
 
   for (const { service } of disposableServices) {
-    if (hasDisposeAll(service)) {
-      service.disposeAll();
-    }
+    disposeOwnedService(service, "sync");
   }
 
   // 同步 best-effort：终止托管的 Computer Use Helper（不 await，避免阻断同步 dispose 路径）。
@@ -2865,71 +2851,71 @@ export function disposeServiceResources(services: ServiceCollection): void {
   managedHostApiNetworkTransports.get(services)?.dispose();
 }
 
-const serviceDisposals = new WeakMap<ServiceCollection, Promise<void>>();
-
 export function disposeServiceResourcesAndWait(services: ServiceCollection): Promise<void> {
-  const existing = serviceDisposals.get(services);
-  if (existing) return existing;
-  const closing = drainProviderServiceResources(
-    {
-      runtime: providerRuntimes.get(services),
-      hostNetwork: managedHostApiNetworkTransports.get(services),
-    },
-    () => disposeOtherServiceResourcesAndWait(services),
+  return runServiceShutdown(services, (shutdown) =>
+    drainProviderServiceResources(
+      {
+        runtime: shutdown.owner("provider-runtime", providerRuntimes.get(services)),
+        hostNetwork: shutdown.owner(
+          "host-api-network",
+          managedHostApiNetworkTransports.get(services),
+        ),
+      },
+      () => disposeLocalResources(services, shutdown),
+    ),
   );
-  serviceDisposals.set(services, closing);
-  return closing;
 }
 
-async function disposeOtherServiceResourcesAndWait(services: ServiceCollection): Promise<void> {
+function disposeLocalResources(services: ServiceCollection, shutdown: ServiceShutdown) {
   const disposableServices = ownedDisposableServices(services);
   // 远端 collection 混有借用代理，只有显式拥有的本地实例可以探测 dispose 钩子。
   // 每一步独立结算，Agent 清理失败也必须继续关闭运行环境、Helper 和 SQLite。
-  await disposeResourceSteps([
-    ...takeServiceResourceDisposers(services).map((run, index) => ({
-      name: `local-subscription-${index}`,
-      run,
-    })),
-    { name: "terminal-owner", run: () => managedTerminalOwners.get(services)?.disposeAllAndWait() },
-    { name: "git-backup", run: () => managedGitBackupDisposers.get(services)?.() },
-    { name: "git-authorization", run: () => managedGitAuthorizationDisposers.get(services)?.() },
-    ...disposableServices.map(({ service, name }) => ({
-      name,
-      run: () => {
-        if (hasDisposeAllAndWait(service)) return service.disposeAllAndWait();
-        if (hasDisposeAll(service)) service.disposeAll();
+  return shutdown.disposeLocal({
+    consumers: [
+      ...takeServiceResourceDisposers(services).map((run, index) => ({
+        name: `local-subscription-${index}`,
+        run,
+      })),
+      {
+        name: "terminal-owner",
+        run: () => managedTerminalOwners.get(services)?.disposeAllAndWait(),
       },
-    })),
-    {
-      name: "runtime-environment",
-      run: () => managedRuntimeEnvironmentDisposers.get(services)?.(),
-    },
-    { name: "computer-use-helper", run: () => managedCuaHelperHosts.get(services)?.stop() },
-    ...(sharedSqliteRepos.get(services) ?? []).map((repo, index) => ({
-      name: `sqlite-${index}`,
-      run: () => repo.close(),
-    })),
-    ...(providerProvisioningTriggerDisposers.get(services) ?? []).map((run, index) => ({
-      name: `provider-trigger-${index}`,
-      run,
-    })),
-    {
-      name: "release-registrations",
-      run: () => {
-        managedTerminalOwners.delete(services);
-        managedGitBackupDisposers.delete(services);
-        managedGitAuthorizationDisposers.delete(services);
-        managedRuntimeEnvironmentDisposers.delete(services);
-        managedCuaHelperHosts.delete(services);
-        managedBuiltinPluginPidResolvers.delete(services);
-        sharedSqliteRepos.delete(services);
-        providerProvisioningTriggerDisposers.delete(services);
-        providerProvisioningSources.delete(services);
-        providerAccountRelayOwners.delete(services);
-        remoteProviderAccountRelays.delete(services);
+      { name: "git-backup", run: () => managedGitBackupDisposers.get(services)?.() },
+      { name: "git-authorization", run: () => managedGitAuthorizationDisposers.get(services)?.() },
+      ...disposableServices.map(({ service, name }) => ({
+        name,
+        run: () => disposeOwnedService(service, "wait"),
+      })),
+    ],
+    stopHelper: () => managedCuaHelperHosts.get(services)?.stop(),
+    storage: [
+      {
+        name: "runtime-environment",
+        run: () => managedRuntimeEnvironmentDisposers.get(services)?.(),
       },
+      ...(sharedSqliteRepos.get(services) ?? []).map((repo, index) => ({
+        name: `sqlite-${index}`,
+        run: () => repo.close(),
+      })),
+      ...(providerProvisioningTriggerDisposers.get(services) ?? []).map((run, index) => ({
+        name: `provider-trigger-${index}`,
+        run,
+      })),
+    ],
+    release: () => {
+      managedTerminalOwners.delete(services);
+      managedGitBackupDisposers.delete(services);
+      managedGitAuthorizationDisposers.delete(services);
+      managedRuntimeEnvironmentDisposers.delete(services);
+      managedCuaHelperHosts.delete(services);
+      managedBuiltinPluginPidResolvers.delete(services);
+      sharedSqliteRepos.delete(services);
+      providerProvisioningTriggerDisposers.delete(services);
+      providerProvisioningSources.delete(services);
+      providerAccountRelayOwners.delete(services);
+      remoteProviderAccountRelays.delete(services);
     },
-  ]);
+  });
 }
 
 import {

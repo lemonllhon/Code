@@ -47,6 +47,7 @@ import {
   disposeResourceSteps,
   disposeServiceResources,
   disposeServiceResourcesAndWait,
+  getPendingServiceDisposals,
   type HostApiNetworkTransport,
 } from "@lcode/services/node";
 import {
@@ -2046,6 +2047,7 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
               {
                 name: "service-dispose",
                 run: () => disposeServiceResourcesAndWait(servicesToDispose),
+                pendingResources: () => getPendingServiceDisposals(servicesToDispose),
                 timeoutMs: 3_500,
               },
             ]

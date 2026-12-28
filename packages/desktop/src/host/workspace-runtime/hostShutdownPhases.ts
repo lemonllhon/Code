@@ -1,6 +1,7 @@
 interface HostShutdownPhase {
   name: string;
   run: () => Promise<void>;
+  pendingResources?: () => Array<{ name: string; elapsedMs: number }>;
   timeoutMs?: number;
 }
 
@@ -47,6 +48,8 @@ export async function runHostShutdownPhases(
         elapsedMs: Date.now() - startedAt,
         phase: phase.name,
         timeoutMs,
+        // Agent 已退出不代表其它 owner 都已结算。只在超时当下读取未完成的清理项。
+        ...(phase.pendingResources ? { pendingResources: phase.pendingResources() } : {}),
       });
       continue;
     }
