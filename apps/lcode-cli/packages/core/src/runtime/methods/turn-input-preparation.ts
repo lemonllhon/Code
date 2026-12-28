@@ -129,6 +129,18 @@ export async function prepareTurnInput(
         browserAmbientContext: options?.browserAmbientContext,
       }).map((entry) => {
         const metadata = runtimeInputMetadata(options?.inputPresentation);
+        // 单行命令展开后也可能长得像普通真人输入，不能让它成为下一轮的项目记忆主题。
+        if (
+          entry.kind !== "attachment" &&
+          (input !== displayInput ||
+            options?.inputSource !== undefined ||
+            options?.automationId !== undefined)
+        ) {
+          return {
+            ...entry,
+            metadata: { ...(metadata ?? entry.metadata!), excludeFromRecallTopic: true as const },
+          };
+        }
         return entry.kind !== "attachment" && metadata ? { ...entry, metadata } : entry;
       }),
     );

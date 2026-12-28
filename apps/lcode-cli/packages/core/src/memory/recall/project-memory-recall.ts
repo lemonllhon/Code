@@ -16,6 +16,7 @@ import { reconcilePagedRecall } from "./paged-recall.js";
 import { applyMemoryRankingSignals, rankMemoryDocuments } from "./ranking.js";
 import { tokenizeMemoryRecallText } from "./tokenizer.js";
 import { RecallRelevance } from "./relevance.js";
+import { lacksRecallSubject } from "./topic.js";
 import { rankedMemoryExcerpt, selectMemoryExcerpt } from "./excerpt.js";
 import type {
   IndexedMemoryDocument,
@@ -86,6 +87,7 @@ export class ProjectMemoryRecallIndex {
   async recall(
     input: MemoryRecallInput & {
       query: string;
+      recentUserQueries?: readonly string[];
       /** 会话级已屏蔽的相对文件名集合：不注入模型正文，但保留在 candidateResults 供 UI 展示与恢复。 */
       mutedFilenames?: ReadonlySet<string>;
       /** Evaluation time in epoch milliseconds, injectable for deterministic expiration tests. */
@@ -100,9 +102,14 @@ export class ProjectMemoryRecallIndex {
       this.documents = new Map();
     }
     const queryTokens = tokenizeMemoryRecallText(input.query);
-    if (queryTokens.length === 0) return emptyRecallOutcome(this.documents.size);
+    if (queryTokens.length === 0 || lacksRecallSubject(input.query))
+      return emptyRecallOutcome(this.documents.size);
 
-    const relevance = new RecallRelevance(input.query, input.mutedFilenames);
+    const relevance = new RecallRelevance(
+      input.query,
+      input.mutedFilenames,
+      input.recentUserQueries,
+    );
     const snapshot = await this.reconcile(input, input.now ?? Date.now(), queryTokens, relevance);
     // 并发搜索只发布最新请求；旧 root 的慢读取不能覆盖新 root，调用者也只排名自己的快照。
     if (sequence === this.requestSequence) this.documents = snapshot.documents;

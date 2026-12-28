@@ -48,11 +48,12 @@ function corpus(paged: boolean, files: Record<string, string>, negative?: string
     });
   }
   const index = new ProjectMemoryRecallIndex();
-  return (query: string, muted: string[] = []) =>
+  return (query: string, muted: string[] = [], recentUserQueries: string[] = []) =>
     index.recall({
       fileSystem,
       rootDir,
       query,
+      recentUserQueries,
       mutedFilenames: new Set(muted),
       ...(negative ? { rankingExperiment: { workspaceKey: "fixture" } } : {}),
     });
@@ -66,6 +67,127 @@ const topics = {
   "five.md": "OrbitLab how to arrange panels in the client.",
 };
 for (const paged of [false, true]) {
+  test(`one shared word in a product query needs topic evidence, paged=${paged}`, async () => {
+    const recall = corpus(paged, {
+      "delivery.md": "OrbitCode 发布前先核实构建产物，再推送标签。",
+      "gateway.md": "---\ndescription: OrbitCode 网关\n---\nOrbitCode 反馈工单添加标签。",
+      "other.md": "Boot settings",
+      "setup.md": "Installation",
+      "notes.md": "Storage and backup",
+      "versions.md": "---\ndescription: 发布流程\n---\nOrbitCode 的校验步骤。",
+    });
+    assert.deepEqual((await recall("OrbitCode 发布标签")).results.map((r) => r.filename).sort(), [
+      "delivery.md",
+      "versions.md",
+    ]);
+  });
+
+  test(`a shared product name cannot displace the actual task, paged=${paged}`, async () => {
+    const recall = corpus(paged, {
+      "tags.md": "三路发布标签之前核实构建产物。",
+      "gateway.md": "---\ndescription: OrbitCode 网关\n---\nOrbitCode 接收反馈，不上传记忆。",
+      "extension.md": "---\ndescription: OrbitCode 扩展\n---\nOrbitCode 扩展插件管理及权限问题。",
+      "other.md": "Fresh installation.",
+    });
+    assert.deepEqual(
+      (await recall("OrbitCode 进行三路发布")).results.map((r) => r.filename),
+      ["tags.md"],
+    );
+    assert.deepEqual((await recall("OrbitCode 记忆召回问题")).results, []);
+    assert.ok((await recall("OrbitCode")).results.length > 0);
+    assert.equal((await recall("OrbitCode 网关")).results[0]?.filename, "gateway.md");
+  });
+
+  test(`subject changes, missing acronyms and alternate names remain independent, paged=${paged}`, async () => {
+    const recall = corpus(paged, {
+      "sse.md": "SSE 代码测试报告，核对服务性能和失败列表。",
+      "database.md": "数据库迁移测试报告和数据库索引性能。核对数据库测试报告。",
+      "other.md": "Unrelated notes.",
+    });
+    const recent = ["核对 SSE 测试报告"];
+    for (const query of ["核对数据库测试报告", "修订数据库测试报告"]) {
+      assert.deepEqual(await recall(query, [], recent), await recall(query));
+      assert.ok((await recall(query)).results.some((r) => r.filename === "database.md"));
+    }
+    assert.equal((await recall("核对 FTP 测试报告", [], recent)).results.length, 0);
+    assert.equal((await recall("对照 FTP 测试报告", [], recent)).results.length, 0);
+    const aliases = corpus(paged, {
+      "qxr.md": "QXR 服务组件与部署步骤。",
+      "guide.md": "---\ndescription: 目录服务部署步骤\n---\n目录服务需要本机组件。",
+      "other.md": "其他服务的部署步骤，只有附录提过 QXR。",
+    });
+    const result = await aliases("检查目录服务 QXR 部署");
+    assert.deepEqual(result.results.map((r) => r.filename).sort(), ["guide.md", "qxr.md"]);
+  });
+
+  test(`follow-ups require current evidence within the recent topic before candidate trimming, paged=${paged}`, async () => {
+    const focus = "审查 Atlas 2.0.1 QXR 缺陷报告";
+    const revise = "按审查结果修订报告摘要，区分测试失败和未执行的条目。";
+    const verify = "把修订后的摘要和测试结果列出，核对计数。";
+    const recall = corpus(paged, {
+      ...Object.fromEntries(
+        Array.from({ length: 12 }, (_, i) => [
+          "archive-" + i + ".md",
+          "发布 " +
+            i +
+            " 记录 QXR 的路径。审查缺陷报告摘要，区分测试结果、失败和未执行的条目，核对计数。",
+        ]),
+      ),
+      "qxr-check.md": "缺陷报告列出测试结果，说明失败原因。",
+      "protocol.md": "---\ndescription: QXR usage\n---\n服务地址格式。",
+    });
+    for (const [query, recent] of [
+      [focus, []],
+      [revise, [focus]],
+      [verify, [revise, focus]],
+    ] as const) {
+      const result = await recall(query, [], [...recent]);
+      assert.deepEqual(
+        result.results.map((r) => r.filename),
+        ["qxr-check.md"],
+      );
+      assert.doesNotMatch(result.attachment!, /发布/u);
+    }
+    assert.equal((await recall(revise, ["qxr-check.md"], [focus])).attachment, undefined);
+    assert.equal(
+      (await recall("后续需要进行修改代码还是说其他的", [], [verify, revise])).attachment,
+      undefined,
+    );
+  });
+
+  test(`focus is not a substitute for intent and cannot leak across topic changes, paged=${paged}`, async () => {
+    const recall = corpus(paged, {
+      "sse-guide.md": "Summarize test failures and compatibility notes. 追踪报告结果。",
+      "ftp.md": "Summarize transfer failures in the audit report. 核对下载报告和失败结果。",
+      "noise.md":
+        "Summarize the failures in the test report and check the report. 其他代码修改后续。",
+    });
+    const prior = "Review the SSE test report";
+    assert.deepEqual(
+      (await recall("Summarize the failures in that test report", [], [prior])).results.map(
+        (r) => r.filename,
+      ),
+      ["sse-guide.md"],
+    );
+    assert.deepEqual(
+      (await recall("Review FTP transfer failures", [], [prior])).results.map((r) => r.filename),
+      ["ftp.md"],
+    );
+    assert.equal((await recall("noise.md", [], [prior])).results[0]?.filename, "noise.md");
+    assert.ok(
+      (await recall("另一个问题，核对下载报告和失败结果", [], ["审查 SSE 报告结果"])).results.some(
+        (r) => r.filename === "ftp.md",
+      ),
+    );
+    assert.equal((await recall("后续需要修改代码还是其他的", [], [prior])).results.length, 0);
+    assert.equal((await recall("继续", [], [prior])).results.length, 0);
+    assert.ok(
+      (await recall("SSE test failures and FTP transfer failures")).results.some(
+        (r) => r.filename === "ftp.md",
+      ),
+    );
+  });
+
   test(`specific evidence beats shared identifiers and common phrasing, paged=${paged}`, async () => {
     const recall = corpus(paged, topics);
     for (const [query, name] of [

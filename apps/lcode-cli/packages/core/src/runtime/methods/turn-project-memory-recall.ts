@@ -27,6 +27,38 @@ export interface PreparedProjectMemoryRecall {
   scope?: RegularTurnLoopState["memoryEffectScope"];
 }
 
+const MAX_RECENT_ENTRIES = 192;
+const MAX_RECENT_INPUTS = 2;
+
+function recentUserQueries(state: RegularTurnLoopState, query: string): string[] {
+  const { entries } = state.turnRequestState;
+  const previous: string[] = [];
+  let aligned = false;
+  // 请求里还有工具结果、系统附件和内部续轮。仅从能与本轮原文对齐的连续真实用户输入取主题。
+  const start = Math.max(0, entries.length - MAX_RECENT_ENTRIES);
+  for (let index = entries.length - 1; index >= start; index--) {
+    const entry = entries[index]!;
+    if (entry.metadata?.compactProvenance === "summary") break;
+    if (entry.kind === "attachment" || entry.message.role !== "user") continue;
+    const content = entry.message.content;
+    if (
+      entry.metadata?.source !== "real_user" ||
+      entry.metadata.excludeFromRecallTopic ||
+      typeof content !== "string" ||
+      entry.inlineGuide
+    )
+      break;
+    if (!aligned) {
+      if (content.trim() !== query) break;
+      aligned = true;
+    } else {
+      previous.push(content);
+      if (previous.length === MAX_RECENT_INPUTS) break;
+    }
+  }
+  return previous;
+}
+
 export async function prepareProjectMemoryRecallForTurn(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
@@ -54,6 +86,7 @@ export async function prepareProjectMemoryRecallForTurn(
       fileSystem: runtime.fileSystemPort,
       ...(mutedFilenames && mutedFilenames.size > 0 ? { mutedFilenames } : {}),
       query,
+      recentUserQueries: recentUserQueries(state, query),
       rootDir: runtime.memoryRoot,
       signal: state.turnAbortSignal,
       traceContext: state.turnTraceContext,

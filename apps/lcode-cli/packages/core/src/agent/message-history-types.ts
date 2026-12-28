@@ -43,6 +43,8 @@ export interface RuntimeMessageMetadata {
   compactProvenance?: "summary" | "preserved_tail";
   capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
   source: RuntimeMessageSource;
+  /** 运行时展开文本没有可供下一轮引用的用户原文。 */
+  excludeFromRecallTopic?: true;
   inputPresentation?: RuntimeInputPresentation;
 }
 
