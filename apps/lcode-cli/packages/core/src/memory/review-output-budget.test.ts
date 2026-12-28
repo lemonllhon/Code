@@ -22,6 +22,8 @@ function incremental() {
 
 test("incremental generation and verification reserve total output for reasoning and JSON without another request", async () => {
   const h = incremental();
+  // 夹具默认只支持 8192，无法区分生成与核验两档。这里单独验证两阶段各自的上限。
+  h.model.optionSpecs.maxOutputTokens.max = 32_768;
   h.state.reply = (request) =>
     request.options!.maxOutputTokens! < 6000
       ? { text: "", finishReason: "length" }
@@ -41,7 +43,7 @@ test("incremental generation and verification reserve total output for reasoning
   assert.equal(result.acceptedItemIds.length, 1);
   assert.deepEqual(
     h.requests.map((r) => r.options!.maxOutputTokens),
-    [8192, 4096],
+    [16_384, 8_192],
   );
   assert.ok(h.requests.every((r) => r.options!.reasoningLevel === "low" && r.tools?.length === 0));
   assert.equal(h.requests.length, 2);
@@ -65,7 +67,13 @@ test("paged automatic evidence reserves generation and verification separately w
     throw new Error("profile must not perform IO");
   };
   assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 8192);
-  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 4096);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 8192);
+  h.model.optionSpecs.maxOutputTokens.max = 32_768;
+  assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 16_384);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 8_192);
+  Object.assign(h.model.properties, { contextWindow: 98_304 });
+  assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 12_288);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 8_192);
   Object.assign(h.model.properties, { contextWindow: 8192 });
   const small = memoryReviewProfile(h.context);
   assert.equal(small.generationOutputTokenLimit, 1024);

@@ -42,8 +42,8 @@ for (const scenario of [
       providerId: "fixture",
       modelId: "fixture",
       displayName: "Fixture",
-      optionSpecs: { maxOutputTokens: { max: 8192 }, reasoningLevel: { values: ["low"] } },
-      options: { maxOutputTokens: 8192, reasoningLevel: "low" },
+      optionSpecs: { maxOutputTokens: { max: 16_384 }, reasoningLevel: { values: ["low"] } },
+      options: { maxOutputTokens: 16_384, reasoningLevel: "low" },
       properties: {
         contextWindow: 1_000_000,
         inputFormat: { supportsText: true },
@@ -293,7 +293,7 @@ for (const scenario of [
       if (scenario === "same-turn payload") assert.ok(requests.length > 2);
       for (const request of requests) {
         const verification = Boolean(JSON.parse(String(request.messages[1]!.content)).items);
-        assert.equal(request.options!.maxOutputTokens, verification ? 4096 : 8192);
+        assert.equal(request.options!.maxOutputTokens, verification ? 8_192 : 16_384);
       }
       assert.equal(await readFile(join(root, ".lcode", "memory", "testing.md"), "utf8"), FACT);
       assert.doesNotMatch(

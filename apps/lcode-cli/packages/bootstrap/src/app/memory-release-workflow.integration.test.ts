@@ -150,14 +150,14 @@ for (const accept of [true, false]) {
       );
       assert.deepEqual(
         requests.map((r) => r.options!.maxOutputTokens),
-        [8192, 4096],
+        [8192, 8192],
       );
       const warnings = diagnostics.filter((d) => d.event === "memory.extraction.budget_warning");
       assert.deepEqual(
         warnings.map((d) => [d.phase, d.actual, d.limit]),
         [
           ["generation", REPORTED_OUTPUT, 8192],
-          ["verification", REPORTED_OUTPUT, 4096],
+          ["verification", REPORTED_OUTPUT, 8192],
         ],
       );
       assert.doesNotMatch(JSON.stringify(warnings), /发布|release-workflow\.md/u);

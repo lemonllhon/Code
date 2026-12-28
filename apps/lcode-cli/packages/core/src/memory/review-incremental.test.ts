@@ -58,7 +58,7 @@ test("background uses only the last completed real-user turn with a fixed source
   h.state.reply = () => reviewDecisionResponse(draft);
   await verifyMemoryReviewDraft({ draft, context: h.context });
   assert.equal(h.requests.length, 2);
-  assert.equal(h.requests[1]!.options!.maxOutputTokens, 4096);
+  assert.equal(h.requests[1]!.options!.maxOutputTokens, 8192);
   assert.ok(JSON.stringify(h.requests[1]).length <= 20_000);
   assert.ok(!JSON.stringify(h.requests[1]).includes("IN_FLIGHT_NEW_USER"));
 });
