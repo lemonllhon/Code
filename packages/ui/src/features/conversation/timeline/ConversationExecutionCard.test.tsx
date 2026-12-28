@@ -155,3 +155,70 @@ test("ending a turn with unchecked todos is distinct from completion, interrupti
     assert.doesNotMatch(html, /已完成任务|text-success/);
   }
 });
+
+test("L15: card header keeps moment picker as direct flex child and hides redundant tool tail on clean multi-step completion", () => {
+  const renderTrigger = (options: {
+    totalSteps: number;
+    status?: "success" | "error" | "deferred";
+    reportedExit?: { name: string; code: string; source: string };
+  }) =>
+    renderToStaticMarkup(
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <TooltipProvider>
+          <Collapsible open={false}>
+            <ConversationHistoryTrigger
+              label="已完成任务"
+              overview={{
+                action: "Verify local objects",
+                status: options.status ?? "success",
+                requiresAttention: false,
+                reportedExit: options.reportedExit,
+                failure: undefined,
+                failureInputRejected: false,
+                nonExecutionReason: options.status === "deferred" ? "todoReview" : undefined,
+              }}
+              open={false}
+              running={false}
+              variant="card"
+              summary={{
+                totalSteps: options.totalSteps,
+                completedSteps: options.totalSteps,
+                categories: [{ key: "command", count: options.totalSteps }],
+                planSteps: [],
+              }}
+              durationLabel="8 分 13 秒"
+              momentPicker={
+                <div data-testid="moment-picker-stub" className="max-w-[55%]">
+                  时刻
+                </div>
+              }
+            />
+          </Collapsible>
+        </TooltipProvider>
+      </LCodeIntlProvider>,
+    );
+
+  const cleanMultiStep = renderTrigger({ totalSteps: 32 });
+  assert.doesNotMatch(cleanMultiStep, /已调用 Verify local objects/);
+  assert.match(
+    cleanMultiStep,
+    /data-conversation-history-header[^>]*>[\s\S]*<\/button><div data-testid="moment-picker-stub"/,
+  );
+
+  const singleStep = renderTrigger({ totalSteps: 1 });
+  assert.match(singleStep, /已调用 Verify local objects/);
+
+  const multiStepWithExit = renderTrigger({
+    totalSteps: 2,
+    reportedExit: { name: "release-state", code: "1", source: "check" },
+  });
+  assert.match(multiStepWithExit, /已调用 Verify local objects/);
+  // 告警按钮和时刻选择器均应作为全宽顶栏的直接子项，避免 shrink-0 容器压缩时刻按钮。
+  assert.match(
+    multiStepWithExit,
+    /<\/button><div class="shrink-0"><button[^>]*aria-label="工作记录有异常详情"[\s\S]*<\/button><\/div><div data-testid="moment-picker-stub"/,
+  );
+
+  const deferred = renderTrigger({ totalSteps: 2, status: "deferred" });
+  assert.match(deferred, /本次未执行/);
+});

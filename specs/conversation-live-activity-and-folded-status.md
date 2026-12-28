@@ -539,3 +539,54 @@ sequenceDiagram
     - 窗口触发 `blur`（`html[data-lcode-window-focus="blurred"]` 且 `document.hidden === false`）时，输入框粒子 `.composer-model-spark` 与非活跃执行区独立 spinner 仍为 `animationPlayState === "paused"`；
     - 同一失焦可见态下，运行中统一执行卡片（`conversation-work-card`）顶栏旋转图标、任务清单进行中旋转图标、运行工具 `.animated-gradient-text` 及等待模型旋转图标均保持 `animationPlayState === "running"`，整轮结束后 `data-lcode-live-execution` 立即移除；
     - 页面进入 `document.hidden === true`（最小化/隐藏）时，上述活跃执行区动画同样进入 `animationPlayState === "paused"`，恢复可见后立即恢复 `running`。
+
+## 2026-12-28（续十）：执行卡片顶栏布局、Bash 摘要、Explore 分类与思考耗时/空过渡降噪
+
+> `todo_review_required`（待办更新步骤未执行工具区分与历史旧文案兼容）已由 `dbf5c1fa` / `4e6c524d` 完整落地，本节不改动其语义与准入逻辑。
+
+会话 `sess_01a27e78-1a24-7c5c-8e0e-24412e9d0dbb` 复盘确认仍有 5 项展示与投影缺陷同时影响可读性：
+
+1. `ConversationHistoryTrigger`（`variant="card"`）将 `HistoryWarning` 与 `ConversationMomentPicker` 包裹进无显式宽度的 `shrink-0` 容器，而 `ConversationMomentPicker` 外层保留给 `inline` 布局使用的 `max-w-[55%]`；`55%` 按右侧固有宽度解析，导致「时刻」按钮被压成「时」。
+2. 已完成的多步执行卡片（`totalSteps > 1`）顶栏仍重复展示最后一条工具的 `已调用 ...`，在已有步数/分类胶囊与耗时胶囊时显得杂乱并挤压可用宽度（单步完成卡仍保留该操作摘要以便说明唯一执行的动作）。
+3. `executeInput.ts` 的 `getExecuteSecondaryText` 仅在 `BashBatch` 分支读取 `description`，单条 `Bash` 忽略 `description` 直接显示冗长 `cd ... && export PATH=...`，与顶栏 `formatToolOperationLabel` 不一致。
+4. `exploreToolCall.ts` 的 `EXECUTE_READ_COMMAND_RE` 忽略大小写且匹配任意子串，导致 `--source=HEAD`（误命中 `\bhead\b`）、`2>&1 | tail -25`（误命中 `\btail\b`）以及复合命令中的 `git diff --stat` 将 Worker 构建、单元测试、Chromium 测试、`prepare-release.mjs` 与 `pnpm typecheck` 误判为 `Explore`（`查阅 · X 文件`），与顶栏 `检索` / `命令` 分类矛盾。
+5. `ProductProjection` 未向 `ReasoningRow.durationMs` 写入思考耗时（尽管数据库 `part.time` 已持久化真实起止时间），导致所有历史思考行均兜底为「持续了几秒」；同时展开态工作历史中夹在工具调用之间、无任何 `assistantText` 旁白的已完成过渡思考行形成重复占位条。
+
+### 规则与所有权
+
+```text
+live: reasoning_start(ts) → reasoning_end(ts) ───┐
+cold: reasoning part(time.start, time.end) ────────┴→ ProductProjection.closeReasoningRow(host, state, endedAtMs)
+                                                        └→ ReasoningRow.durationMs = max(0, endedAtMs - row.createdAt)
+```
+
+- **顶栏布局与完成态去噪**（`ConversationHistoryTrigger.tsx`）：
+  - `variant="card"` 将 `HistoryWarning` 与 `momentPicker` 直接作为全宽 `data-conversation-history-header` flex 容器的直接子项（右侧留白放在容器 `pr-2.5`），确保 `ConversationMomentPicker` 的 `max-w-[55%]` 始终相对整卡顶栏宽度计算，未选中时完整显示「时刻」，选中长标题时在窄屏（320px/390px）仍能正确截断并留出「回到最新」空间。
+  - `variant="card"` 在 `!running && !interrupted && !currentFailed && overview.status === "success" && !details && (summary?.totalSteps ?? 0) > 1` 时省略顶栏尾部的 `已调用 ...` 文案；单步完成卡（`totalSteps <= 1`）、存在异常详情（`reportedExit` / 真实 `failure`）、运行中、失败、取消、未执行（`deferred`）、已中断与 `inline` 样式保持原行为。
+- **Bash 摘要统一**（`packages/ui/src/features/tool-calls/renderers/executeInput.ts`）：
+  - `getExecuteSecondaryText` 对单条 `Bash` 同样优先返回非空的 `record.description.trim()`；缺失 `description` 时回退 `parsed_cmd` / `command` / `cmd` / `script`。展开后的命令代码块（`getExecuteContentParts`）保持展示完整原始命令。
+- **Explore 命令分类收紧**（`packages/ui/src/features/tool-calls/model/exploreToolCall.ts`）：
+  - Shell 命令仍先剥离外壳调用并拒绝写命令/写重定向；按 `&&`、`||`、`;`、换行分段，忽略纯环境准备段（`cd`/`pushd`/`popd`/`export`/`unset`/`set`/`echo`/`printf`/`true`/`:`/纯环境变量赋值）。
+  - 要求至少存在 1 个有效业务段，且**每个**有效业务段的首个命令位为真实只读检索命令（POSIX 小写工具区分大小写匹配，`head`/`tail`/`cut`/`sort`/`uniq`/`wc`/`grep`/`rg`/`sed -n`/`awk`/`tr` 仅在首段已通过或作为管道下游时放行；PowerShell 读 cmdlet 在命令位忽略大小写匹配）。`--source=HEAD`、`node ... | tail -25`、`pnpm typecheck | tail -12`、`node build.mjs && git diff --stat` 等一律判为 `false`（归入命令）。
+- **思考耗时投影**（`product-projection-model-stream.ts`、`product-projection-turns.ts`、`product-projection-model-recovery.ts`、`transcript-hydration-assistant.ts`）：
+  - `closeReasoningRow` 接收可选事件时间戳 `endedAtMs`（绝不使用 `Date.now()`）；当 `endedAtMs` 为有限数字且 `>= row.createdAt` 时写入 `durationMs: Math.max(0, endedAtMs - row.createdAt)`。
+  - `synthesizeReasoningPart` 在合并后的 `reasoning` part 同时具备有限 `time.start` / `time.end`（且 `end >= start`）时，将 `time.start` 与 `time.end` 分别作为 `reasoning_start` / `reasoning_end` 的 `sourceTimestampMs`；缺少 `time` 的旧数据保持既有 `sourceEventOrdinal` 确定性时间戳不变。
+  - `desktop-continuous` 与 `web-remote-replayable` 共用同一 `ProductProjection` 归约路径。
+- **空过渡思考行降噪**（`conversationAssistantWorkItems.ts`）：
+  - 仅在 `buildAssistantWorkRenderItems`（展开态工作历史视图）内隐藏同时满足以下条件的 `reasoning` 行：
+    1. `row.state === "complete"`（保留 `streaming` 与 `interrupted`）；
+    2. 非当前轮首条思考（`row.rowId !== reasoningVisibility.messageStreamFirstReasoningRowId`）；
+    3. 所属响应（或紧邻至下一条 `reasoning`/非 `TodoWrite` 工具之前）不存在非空 `assistantText` 旁白；
+    4. 其后紧接非 `TodoWrite` 的工具调用且非官方 CUA 工具（避免影响无后续工具的独立思考段落及 CUA 组内上下文）。
+  - 原始 `reasoning` 仍完整保留在协议快照、会话库与轨迹面板中，不丢失数据。
+
+### 验收
+
+- **L15**：
+  - 单测验证：
+    - `executeInput.test.ts`：单条 `Bash` 含 `description` 时返回 `description`，展开 `getExecuteContentParts` 仍返回完整命令；
+    - `exploreToolCall` 单测：`--source=HEAD`、`node ... | tail -25`、`pnpm typecheck | tail -12`、`node build.mjs && git diff --stat`、`prepare-release.mjs --stage && git status` 返回 `false`；`cd /repo && git diff v6.9.9..HEAD -- a.md | head -220`、`rg "foo" src`、`Get-ChildItem src` 返回 `true`；
+    - `ConversationExecutionCard.test.tsx`：卡片顶栏中 `HistoryWarning` 与 `momentPicker` 为 `data-conversation-history-header` 的直接子项（无 `shrink-0` 压缩包裹）；多步成功完成卡省略 `已调用 ...`，单步完成卡与失败/未执行卡保留；
+    - `conversationAssistantWorkItems` 单测：带旁白的已完成思考、首条思考、`streaming`/`interrupted` 思考及 CUA 思考保留；夹在工具间的无旁白已完成过渡思考隐藏；
+    - `transcript-hydration-reasoning.test.ts` 与实时投影单测：有 `time.start/end` 的思考在 `desktop-continuous` 与 `web-remote-replayable` 两条链路产出一致 `durationMs`，缺少 `time` 的旧数据保持原 `createdAt`。
+  - 浏览器 Playwright E2E 验证：`conversation-history-diagnostics.test.mjs` 及新建/扩展断言验证桌面与 390px 窄屏下「时刻」按钮完整展示（`width` 足以容纳完整文本无截断）、无误报警告、单条 `Bash` 展示 `description`、构建/测试命令不误合并为 `查阅`。

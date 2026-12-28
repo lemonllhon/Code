@@ -132,7 +132,7 @@ export function onTurnComplete(host: TurnCompleteHost, event: SessionEvent): Con
       : undefined;
 
   const deltas: ConversationDelta[] = [
-    ...closeStreamingRows(host, streamClose),
+    ...closeStreamingRows(host, streamClose, { endedAtMs: ms(event) }),
     // turn 终态一并收口在飞的 foreground tool row（收口不变量：被 profile
     // 过滤的 inputText 流必须被不可过滤的 row.upserted 蕴含，见 profiles.ts）。
     ...closeOpenToolRows(host, event, payload.resultType === "cancelled" ? "cancelled" : "error"),
@@ -226,7 +226,7 @@ export function onTurnError(host: TurnErrorHost, event: SessionEvent): Conversat
         }
       : undefined;
   return [
-    ...closeStreamingRows(host, "interrupted"),
+    ...closeStreamingRows(host, "interrupted", { endedAtMs: ms(event) }),
     ...closeOpenToolRows(host, event, "error"),
     ...upsertTurnHeader(host, event, "failed"),
     {

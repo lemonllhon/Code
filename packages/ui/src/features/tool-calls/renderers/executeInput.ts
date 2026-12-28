@@ -99,6 +99,12 @@ export function getExecuteSecondaryText(input: unknown): string | undefined {
     return `${batch.commands.length} ${noun}: ${first}`;
   }
 
+  // 原因：单条 Bash 此前忽略 input.description，收起态直接泄露长串 cd/export PATH 前缀，与 BashBatch 和顶栏不一致。
+  // 修复依据：优先返回非空 description；展开后的命令代码块（getExecuteContentParts）仍展示完整原始命令。
+  if (typeof record.description === "string" && record.description.trim().length > 0) {
+    return record.description.trim();
+  }
+
   const parsedCommand = record.parsed_cmd;
   if (Array.isArray(parsedCommand)) {
     for (const item of parsedCommand) {

@@ -34,6 +34,7 @@ import type {
 import type {
   CommandAck,
   CommandPayloadMap,
+  ConversationRow,
   TaskOrchestration,
   ConversationRowTarget,
   SessionActivitySummary,
@@ -245,6 +246,53 @@ export function isConversationReasoningRowVisible(
     visibility.messageStreamShowReasoning === true ||
     visibility.messageStreamFirstReasoningRowId === rowId
   );
+}
+
+export function isBareTransitionReasoningRow(
+  rows: readonly ConversationRow[],
+  index: number,
+  visibility: ConversationReasoningVisibility,
+): boolean {
+  const row = rows[index];
+  if (!row || row.kind !== "reasoning" || row.state !== "complete") return false;
+  if (
+    visibility.messageStreamFirstReasoningRowId !== undefined &&
+    row.rowId === visibility.messageStreamFirstReasoningRowId
+  ) {
+    return false;
+  }
+  // 原因：展开态工作历史中夹在工具调用之间且无过程旁白的已完成过渡思考会形成重复占位条。
+  // 修复依据：仅在渲染列表内隐藏此类空过渡思考，保留首条思考、流式/中断态、带旁白思考及 CUA 上下文。
+  const responseId = row.assistantResponseId;
+  if (
+    responseId &&
+    rows.some(
+      (candidate) =>
+        candidate.kind === "assistantText" &&
+        candidate.assistantResponseId === responseId &&
+        candidate.text.trim().length > 0,
+    )
+  ) {
+    return false;
+  }
+  let sawFollowingNonTodoTool = false;
+  for (let cursor = index + 1; cursor < rows.length; cursor += 1) {
+    const next = rows[cursor]!;
+    if (next.kind === "reasoning") break;
+    if (next.kind === "assistantText" && next.text.trim().length > 0) return false;
+    if (next.kind === "toolCall") {
+      if (next.toolName === "TodoWrite" || next.toolName === "TodoRead") continue;
+      if (
+        next.toolName.startsWith("mcp__computer-use__") ||
+        next.toolName.startsWith("mcp__plugin_lcode-cua_computer-use__")
+      ) {
+        return false;
+      }
+      sawFollowingNonTodoTool = true;
+      break;
+    }
+  }
+  return sawFollowingNonTodoTool;
 }
 
 /** 仅在能明确归属到单条真实用户输入时提取本轮最新提示词请求记录。 */

@@ -4,6 +4,29 @@ import { getExecuteContentParts, getExecuteSecondaryText } from "./executeInput.
 
 test("getExecuteSecondaryText and getExecuteContentParts format Bash and BashBatch inputs cleanly", () => {
   assert.equal(getExecuteSecondaryText({ command: "git status -sb" }), "git status -sb");
+  assert.equal(
+    getExecuteSecondaryText({
+      command: 'cd /repo && export PATH="/node:/usr/bin" && pnpm typecheck 2>&1 | tail -12',
+      description: "Run full typecheck with 8 GiB heap",
+    }),
+    "Run full typecheck with 8 GiB heap",
+  );
+  assert.equal(
+    getExecuteSecondaryText({
+      command: "pnpm typecheck",
+      description: "   ",
+    }),
+    "pnpm typecheck",
+  );
+  assert.deepEqual(
+    getExecuteContentParts({
+      command: "cd /repo && pnpm typecheck",
+      description: "Run full typecheck",
+    }),
+    {
+      executionCommand: "cd /repo && pnpm typecheck",
+    },
+  );
   assert.deepEqual(getExecuteContentParts({ command: "git status -sb" }), {
     executionCommand: "git status -sb",
   });

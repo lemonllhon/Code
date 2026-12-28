@@ -211,7 +211,9 @@ test(
 
         const page = await openPage();
         const history = page.locator("button[data-history-open]").first();
-        await history.getByText(/Verify assets/).waitFor({ timeout: 60_000 });
+        await history
+          .getByText(copyCode === 3 ? /已完成任务/ : /Verify assets/)
+          .waitFor({ timeout: 60_000 });
         await history.hover();
         const hint = page.getByRole("tooltip");
         assert.equal(await hint.count(), 0);
@@ -290,6 +292,17 @@ test(
       await history
         .getByText(/Inspect current release and workspace state/)
         .waitFor({ timeout: 60_000 });
+      const desktopMoment = page.getByTestId("conversation-moment-picker").first();
+      await desktopMoment.waitFor({ timeout: 10_000 });
+      const desktopMetrics = await desktopMoment.evaluate((el) => {
+        const span = el.querySelector("span");
+        return {
+          text: el.textContent?.trim(),
+          clipped: span ? span.scrollWidth > span.clientWidth + 1 : false,
+        };
+      });
+      assert.equal(desktopMetrics.text, "时刻");
+      assert.equal(desktopMetrics.clipped, false);
       await page.getByRole("button", { name: "工作记录有异常详情", exact: true }).first().hover();
       const hint = page.getByRole("tooltip");
       await hint.waitFor();
@@ -318,6 +331,17 @@ test(
         .getByRole("button", { name: "工作记录有异常详情", exact: true })
         .first();
       await warning.tap({ timeout: 60_000 });
+      const mobileMoment = touch.getByTestId("conversation-moment-picker").first();
+      await mobileMoment.waitFor({ timeout: 10_000 });
+      const mobileMetrics = await mobileMoment.evaluate((el) => {
+        const span = el.querySelector("span");
+        return {
+          text: el.textContent?.trim(),
+          clipped: span ? span.scrollWidth > span.clientWidth + 1 : false,
+        };
+      });
+      assert.equal(mobileMetrics.text, "时刻");
+      assert.equal(mobileMetrics.clipped, false);
       const details = touch.getByRole("dialog", { name: "工作记录有异常详情" });
       await details.getByText(/release-state 返回退出码 1/).waitFor();
       assert.equal(

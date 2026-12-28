@@ -34,7 +34,7 @@ import {
   isPersistedStreamRecoveryDiscard,
 } from "./transcript-hydration-errors.js";
 
-import { messageCreatedAtMs, normalizeTurnResult } from "./transcript-hydration-values.js";
+import { messageCreatedAtMs, normalizeTurnResult, reasoningTimeBounds } from "./transcript-hydration-values.js";
 
 import { synthesizeGoalVerificationPart } from "./transcript-hydration-goal.js";
 
@@ -144,32 +144,24 @@ function synthesizeReasoningPart(
   representedPartCount = 1,
 ): void {
   if (part.text.length === 0) return;
+  // 原因：冷恢复此前丢弃 reasoning part.time，导致历史思考行无法还原真实耗时。
+  const bounds = reasoningTimeBounds([part]);
   push(
     SessionEventType.ModelStreaming,
-    {
-      kind: "reasoning_start",
-      delta: "",
-      done: false,
-      assistantMessageId,
-      partId: part.id,
-    },
+    { kind: "reasoning_start", delta: "", done: false, assistantMessageId, partId: part.id },
     turnId,
+    bounds?.start,
   );
   push(
     SessionEventType.ModelStreaming,
-    {
-      kind: "reasoning_delta",
-      delta: part.text,
-      done: false,
-      partId: part.id,
-    },
+    { kind: "reasoning_delta", delta: part.text, done: false, partId: part.id },
     turnId,
   );
   push(
     SessionEventType.ModelStreaming,
     { kind: "reasoning_end", delta: "", done: false, partId: part.id },
     turnId,
-    undefined,
+    bounds?.end,
     representedPartCount * REASONING_EVENTS_PER_PART - (REASONING_EVENTS_PER_PART - 1),
   );
 }
@@ -322,10 +314,11 @@ export function synthesizeAssistantParts(
   const flushReasoning = () => {
     const first = reasoningParts[0];
     if (!first) return;
+    const mergedTime = reasoningTimeBounds(reasoningParts) ?? first.time;
     // UI 虽已合并行，但每个词仍合成三条事件，publisher 会反复编码增长的完整
     // 思考行，实测大历史恢复耗时数秒。仅折叠展示事件，原 parts 与签名保持原样。
     synthesizeReasoningPart(
-      { ...first, text: reasoningParts.map((part) => part.text).join("") },
+      { ...first, ...(mergedTime ? { time: mergedTime } : {}), text: reasoningParts.map((part) => part.text).join("") },
       String(message.info.id),
       push,
       turnId,

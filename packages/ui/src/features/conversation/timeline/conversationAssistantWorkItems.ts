@@ -7,6 +7,7 @@ import {
 import type { TaskChatToolCallTreeNode } from "@/features/tool-calls/model/toolCallTree.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import {
+  isBareTransitionReasoningRow,
   isConversationReasoningRowVisible,
   type ConversationReasoningVisibility,
 } from "./conversationRowContext.js";
@@ -287,15 +288,14 @@ export function buildAssistantWorkRenderItems(
   // Explore 的阶段边界和尾部状态必须基于用户实际可见的行序。等待 command 的 Shell
   // 若只在循环中跳过，仍会占据数组位置，导致前一个 Explore 被误判为已结束；
   // 隐藏 reasoning 也有相同问题。先统一剔除暂不可见行，再做配对、分组和尾部判断。
-  const visibleRows = rows.filter((row) => {
-    if (
-      row.kind === "reasoning" &&
-      !isConversationReasoningRowVisible(row.rowId, reasoningVisibility)
-    ) {
-      return false;
-    }
-    return !shouldDeferUnclassifiedShellToolCall(row);
-  });
+  const visibleRows = rows.filter(
+    (row, rowIndex) =>
+      !(
+        row.kind === "reasoning" &&
+        (!isConversationReasoningRowVisible(row.rowId, reasoningVisibility) ||
+          isBareTransitionReasoningRow(rows, rowIndex, reasoningVisibility))
+      ) && !shouldDeferUnclassifiedShellToolCall(row),
+  );
   const { subagentByAgentToolRowId, claimedSubagentRowIds } = pairSubagentRows(visibleRows);
   const preparedRows = prepareCuaGroups(
     visibleRows,

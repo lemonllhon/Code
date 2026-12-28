@@ -507,3 +507,70 @@ test("sqlite before_tool_parts write path hydrates identically to live stream ac
     store.close();
   }
 });
+
+test("L15: reasoning durationMs is projected identically across live streaming and cold hydration", async () => {
+  const { ProductProjection } = await import("./product-projection.js");
+  const messages = transcript([
+    { type: "reasoning", id: "r-1", text: "first ", time: { start: 1_000, end: 3_500 } },
+    { type: "reasoning", id: "r-2", text: "second", time: { start: 3_500, end: 7_200 } },
+    { type: "text", id: "body", text: "done" },
+  ]);
+  for (const deliveryProfile of ["continuous", "replayable"] as const) {
+    const publisher = new ConversationTopicPublisher("fixture-dur", "epoch");
+    const sub = publisher.subscribe({ connectionId: `conn-${deliveryProfile}`, deliveryProfile });
+    publisher.rehydrate(
+      synthesizeEventsFromMessages(messages, { sessionId: "fixture-dur", baseTimestampMs: 500 }),
+    );
+    const flush = publisher.reserveFlush(sub.ack.subscriptionId);
+    assert.equal(flush?.frame.payload.kind, "snapshot");
+    assert.equal(flush?.commit(), true);
+    const reasoning = publisher
+      .getRowsRange({ limit: 20 }, deliveryProfile)
+      .rows.filter((row) => row.kind === "reasoning");
+    assert.equal(reasoning.length, 1);
+    assert.equal(reasoning[0]!.createdAt, 1_000);
+    assert.equal(reasoning[0]!.durationMs, 6_200);
+  }
+
+  // 直接验证实时事件流闭环同样按事件时间差写入 durationMs（无时间戳缺省时保留原行为）。
+  const live = new ProductProjection("fixture-live-dur", "observed");
+  let seq = 0;
+  const emit = (type: SessionEventType, payload: unknown, timestampMs: number) => {
+    live.applyEvent({
+      id: `live-${++seq}` as never,
+      sessionId: "fixture-live-dur" as never,
+      turnId: "turn-1" as never,
+      traceId: "trace" as never,
+      sequenceNumber: seq,
+      timestamp: new Date(timestampMs),
+      type,
+      payload,
+    });
+  };
+  emit(
+    SessionEventType.TurnStarted,
+    { turnNumber: 1, input: "hi", messageId: "user-1" },
+    1_000,
+  );
+  emit(
+    SessionEventType.ModelStreaming,
+    { kind: "reasoning_start", delta: "", done: false, assistantMessageId: "asst-1", partId: "p1" },
+    1_000,
+  );
+  emit(
+    SessionEventType.ModelStreaming,
+    { kind: "reasoning_delta", delta: "checking", done: false, partId: "p1" },
+    2_000,
+  );
+  emit(
+    SessionEventType.ModelStreaming,
+    { kind: "reasoning_end", delta: "", done: false, partId: "p1" },
+    7_200,
+  );
+  const liveReasoning = live
+    .getSnapshot()
+    .rows.window.filter((row) => row.kind === "reasoning");
+  assert.equal(liveReasoning.length, 1);
+  assert.equal(liveReasoning[0]!.createdAt, 1_000);
+  assert.equal(liveReasoning[0]!.durationMs, 6_200);
+});

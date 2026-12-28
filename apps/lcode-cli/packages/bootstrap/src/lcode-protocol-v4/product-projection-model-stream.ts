@@ -193,7 +193,7 @@ export function onModelStreaming(
       ];
     }
     case "reasoning_end":
-      return closeReasoningRow(host);
+      return closeReasoningRow(host, "complete", ms(event));
     case "tool_input_start":
       return openToolRow(host, event, payload, fact.entityId);
     case "tool_input_delta": {
@@ -346,7 +346,7 @@ function openReasoningRow(
     // 取消前已入队的片段仍需守恒；停止态只追加 interrupted 内容，不复活思考动画。
     return tail.state === state ? [] : [{ op: "row.upserted", row: { ...tail, state } }];
   }
-  const close = closeReasoningRow(host);
+  const close = closeReasoningRow(host, "complete", ms(event));
   const row: ReasoningRow = {
     ...rowBase(host, event, turnId, fact.entityId),
     kind: "reasoning",
@@ -366,24 +366,29 @@ function openReasoningRow(
 function closeReasoningRow(
   host: CloseReasoningRowHost,
   state: "complete" | "interrupted" = "complete",
+  endedAtMs?: number,
 ): ConversationDelta[] {
   if (host.streamingReasoningRowId === null) return [];
   const row = findRow(host, host.streamingReasoningRowId);
   host.streamingReasoningRowId = null;
   if (row?.kind !== "reasoning") return [];
-  return [
-    { op: "row.upserted", row: { ...row, state: row.state === "interrupted" ? row.state : state } },
-  ];
+  // 仅用事件自带时间戳计算耗时（不用 Date.now），保持 live 与 cold 恢复确定性一致。
+  const durationMs =
+    endedAtMs !== undefined && Number.isFinite(endedAtMs) && endedAtMs >= row.createdAt
+      ? endedAtMs - row.createdAt
+      : row.durationMs;
+  const next = { ...row, state: row.state === "interrupted" ? row.state : state };
+  if (durationMs !== undefined) next.durationMs = durationMs;
+  return [{ op: "row.upserted", row: next }];
 }
 
 export function closeStreamingRows(
   host: CloseStreamingRowsHost,
   state: "complete" | "interrupted",
-  options?: { retainForQueuedDeltas: boolean },
+  options?: { retainForQueuedDeltas?: boolean; endedAtMs?: number },
 ): ConversationDelta[] {
-  const textRowId = host.streamingTextRowId;
-  const reasoningRowId = host.streamingReasoningRowId;
-  const deltas = [...closeTextRow(host, state), ...closeReasoningRow(host, state)];
+  const { streamingTextRowId: textRowId, streamingReasoningRowId: reasoningRowId } = host;
+  const deltas = [...closeTextRow(host, state), ...closeReasoningRow(host, state, options?.endedAtMs)];
   if (options?.retainForQueuedDeltas) {
     // 取消确认早于已入队 delta 的交付；保留原行索引供 interrupted 内容追加，
     // 否则正文也会被拆成两行。真正的 stream end / TurnComplete 再释放索引。

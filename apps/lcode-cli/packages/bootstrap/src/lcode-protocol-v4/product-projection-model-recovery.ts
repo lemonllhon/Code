@@ -87,7 +87,7 @@ export function onModelNetworkStatus(
       ) {
         // 模型切换只取消旧请求，同轮的新请求是明确恢复边界，不能继承停止展示。
         return [
-          ...closeStreamingRows(host, "interrupted"),
+          ...closeStreamingRows(host, "interrupted", { endedAtMs: ms(event) }),
           {
             op: "state.updated",
             patch: controlPatch(host, {
@@ -149,7 +149,10 @@ export function onModelNetworkStatus(
         // 实测 stop 已在毫秒内取消模型，但千余个 reasoning part 的持久化延迟了
         // TurnComplete。先收口实时流与停止展示，整轮/lease 仍等真实收尾，不伪造完成。
         return [
-          ...closeStreamingRows(host, "interrupted", { retainForQueuedDeltas: true }),
+          ...closeStreamingRows(host, "interrupted", {
+            retainForQueuedDeltas: true,
+            endedAtMs: ms(event),
+          }),
           {
             op: "state.updated",
             patch: controlPatch(host, {
@@ -214,7 +217,7 @@ export function onStreamRecoveryTailDiscarded(
   // toolCallId 再开一行，UI 于是并排出现两张「正在编写工作流」。已提交（running /
   // pendingApproval）的行不在此列，它们的终态由 executor 自己发布。
   return [
-    ...closeStreamingRows(host, "interrupted"),
+    ...closeStreamingRows(host, "interrupted", { endedAtMs: ms(event) }),
     ...closeOpenToolRows(host, event, "cancelled", (row) => row.status === "inputStreaming"),
   ];
 }

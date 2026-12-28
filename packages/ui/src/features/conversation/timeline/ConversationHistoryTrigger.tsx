@@ -108,8 +108,22 @@ export function ConversationHistoryTrigger({
         : durationLabel
       : undefined;
 
+    const hideCompletedMultiStepAction =
+      !running &&
+      !interrupted &&
+      !currentFailed &&
+      !details &&
+      overview?.status === "success" &&
+      (summary?.totalSteps ?? 0) > 1;
+
     return (
-      <div data-conversation-history-header className="flex w-full min-w-0 items-center gap-1.5">
+      <div
+        data-conversation-history-header
+        className={cn(
+          "flex w-full min-w-0 items-center gap-1.5",
+          (details || momentPicker) && "pr-2.5",
+        )}
+      >
         <CollapsibleTrigger asChild>
           <button
             type="button"
@@ -154,7 +168,7 @@ export function ConversationHistoryTrigger({
                 )}
               </span>
             ))}
-            {overview && !hideToolAction && (
+            {overview && !hideToolAction && !hideCompletedMultiStepAction && (
               <span className="min-w-0 truncate text-ui-caption text-chat-meta">
                 {currentFailed
                   ? overview.action
@@ -185,16 +199,16 @@ export function ConversationHistoryTrigger({
             />
           </button>
         </CollapsibleTrigger>
-        {(details || momentPicker) && (
-          <div className="flex shrink-0 items-center gap-1 pr-2.5">
-            {details && (
-              <HistoryWarning label={intl.formatMessage({ id: "chat.history.hasWarning" })}>
-                {details}
-              </HistoryWarning>
-            )}
-            {momentPicker}
+        {/* 根因：此前把 momentPicker 包进无定宽的 shrink-0 容器，导致其 max-w-[55%] 按右侧固有宽度结算，
+            把「时刻」按钮压成「时」。修复依据：作为全宽顶栏 flex 直接子项渲染，与 inline 模式保持一致。 */}
+        {details && (
+          <div className="shrink-0">
+            <HistoryWarning label={intl.formatMessage({ id: "chat.history.hasWarning" })}>
+              {details}
+            </HistoryWarning>
           </div>
         )}
+        {momentPicker}
       </div>
     );
   }

@@ -27,6 +27,15 @@ function finiteTimeMs(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+export function reasoningTimeBounds(
+  parts: readonly Extract<MessagePart, { type: "reasoning" }>[],
+): { start: number; end?: number } | undefined {
+  const start = finiteTimeMs(parts[0]?.time?.start);
+  if (start === undefined) return undefined;
+  const end = finiteTimeMs(parts.at(-1)?.time?.end);
+  return end !== undefined && end >= start ? { start, end } : { start };
+}
+
 export function messageCreatedAtMs(message: MessageWithParts): number | undefined {
   return finiteTimeMs(message.info.time.created);
 }
