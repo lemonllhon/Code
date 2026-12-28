@@ -5,7 +5,9 @@ import {
 } from "./constants.js";
 import { unpinV8SlicedString } from "../../tool/distiller/unpin-string.js";
 
-const PARAGRAPH_BREAK = /\n[\t ]*\n/gu;
+// 合并后的主题常以连续小节和列表保存。仅按空行分割会把整页看成一个段落，
+// 导致公共名称在开头命中时遮住真正命中的后部限制。
+const PARAGRAPH_BREAK = /\n[\t ]*\n|\n(?=[\t ]*(?:#{1,6}|[-*+]|\d+[.)])\s)/gu;
 const OMITTED_PREFIX = "…\n";
 const OMITTED_SUFFIX = "\n…";
 const GRAPHEME_SEGMENTER = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -67,9 +69,20 @@ function selectParagraphNeighborhoods(
     start = match.index + match[0].length;
   }
   blocks.push({ start, end: content.length, score: 0 });
-  for (const block of blocks) {
+  const frequency = new Map<string, number>();
+  const headings: number[] = [];
+  let heading = -1;
+  const matches = blocks.map((block, index) => {
     const text = normalize(content.slice(block.start, block.end));
-    block.score = terms.filter((term) => text.includes(term)).length;
+    if (/^[\t ]*#{1,6}\s/u.test(text)) heading = index;
+    headings.push(heading);
+    const found = terms.filter((term) => text.includes(term));
+    for (const term of found) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+    return found;
+  });
+  // 公共名称可能拆出多个词且逐行重复，按段落频次降权，避免挤掉后部唯一命中。
+  for (const [index, found] of matches.entries()) {
+    blocks[index]!.score = found.reduce((score, term) => score + 1 / frequency.get(term)!, 0);
   }
   const hits = blocks
     .map((block, index) => ({ ...block, index }))
@@ -81,8 +94,10 @@ function selectParagraphNeighborhoods(
     let text = ordered[0] === 0 ? "" : OMITTED_PREFIX;
     let previous = -1;
     for (const index of ordered) {
-      if (previous >= 0) text += index === previous + 1 ? "\n\n" : "\n\n…\n\n";
       const block = blocks[index]!;
+      if (previous >= 0)
+        text +=
+          index === previous + 1 ? content.slice(blocks[previous]!.end, block.start) : "\n\n…\n\n";
       text += content.slice(block.start, block.end);
       previous = index;
     }
@@ -98,13 +113,8 @@ function selectParagraphNeighborhoods(
       index++
     )
       next.add(index);
-    for (let index = hit.index; index >= 0; index--) {
-      const block = blocks[index]!;
-      if (/^#{1,6}\s/u.test(content.slice(block.start, block.end))) {
-        next.add(index);
-        break;
-      }
-    }
+    const nearestHeading = headings[hit.index]!;
+    if (nearestHeading >= 0) next.add(nearestHeading);
     // 简短开篇可能规定整篇适用范围，不能因它没有查询词而丢掉。
     if (blocks[0]!.end <= 200) next.add(0);
     if (render(next).length <= limit) {

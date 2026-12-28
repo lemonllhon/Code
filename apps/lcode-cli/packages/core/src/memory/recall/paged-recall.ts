@@ -1,12 +1,12 @@
 import { relative, sep } from "node:path";
 import { isFileSystemPortError, type FileSystemPort, type TraceContext } from "@lcode/contracts";
-import { rankedMemoryExcerpt } from "./excerpt.js";
 import { parseMemoryDocument } from "./document.js";
 import { rankMemoryDocuments } from "./ranking.js";
 import { tokenizeMemoryRecallText } from "./tokenizer.js";
 import type { IndexedMemoryDocument, MemoryCandidateScanStats } from "./types.js";
 import { mapWithFixedConcurrency } from "./concurrency.js";
 import { MEMORY_RECALL_SCAN_CONCURRENCY } from "./constants.js";
+import type { RecallRelevance } from "./relevance.js";
 
 const PAGE_BYTES = 64 * 1024;
 const RETAINED_MATCHES = 8;
@@ -24,6 +24,7 @@ export async function reconcilePagedRecall(
   scan: MemoryCandidateScanStats,
   queryTokens: readonly string[],
   now: number,
+  relevance: RecallRelevance,
 ) {
   let documentCount = 0;
   let tokenCount = 0;
@@ -41,6 +42,8 @@ export async function reconcilePagedRecall(
           bytes = 0;
         let expired = false;
         const fileFrequencies = new Map<string, number>();
+        const coverage = new Set<string>();
+        let source: IndexedMemoryDocument | undefined;
         for await (const doc of readFilePages(input, path)) {
           if (doc.validUntilMs !== undefined && doc.validUntilMs <= now) {
             expired = true;
@@ -49,13 +52,17 @@ export async function reconcilePagedRecall(
           count++;
           tokens += doc.tokenCount;
           bytes += doc.indexedBytes;
-          for (const term of new Set(queryTokens))
+          source = doc;
+          for (const term of new Set(queryTokens)) {
+            if (doc.termFrequencies.has(term) || doc.metadataTokens.has(term)) coverage.add(term);
             if (doc.termFrequencies.has(term))
               fileFrequencies.set(term, (fileFrequencies.get(term) ?? 0) + 1);
+          }
         }
         // 文件完整流和 revision 验证结束后才收录，不能累计失败文件的半份统计。
         // 分页后仍按文件统计过期状态；不能在生成器提前返回而把过期文件漏记成零。
         if (expired) expiredFiles.add(path);
+        if (source) relevance.observe(source, coverage);
         documentCount += count;
         tokenCount += tokens;
         indexedBytes += bytes;
@@ -80,8 +87,7 @@ export async function reconcilePagedRecall(
     async (path) => {
       try {
         let localTop: IndexedMemoryDocument[] = [];
-        // 在同一文件同一版本内按已交付片段竞争候选，重复分页不能先占满全局名额。
-        const excerpts = new WeakMap<IndexedMemoryDocument, string>();
+        // 文件内和跨文件共享资格检查，重复分页和同内容副本都不能先占满全局名额。
         for await (const doc of readFilePages(input, path)) {
           if (doc.validUntilMs !== undefined && doc.validUntilMs <= now) {
             continue;
@@ -91,19 +97,13 @@ export async function reconcilePagedRecall(
             queryTokens,
             corpus,
           });
-          const seen = new Set<string>();
-          localTop = [];
-          for (const entry of ranked) {
-            const excerpt = excerpts.get(entry.document) ?? rankedMemoryExcerpt(entry);
-            excerpts.set(entry.document, excerpt);
-            if (seen.has(excerpt)) continue;
-            seen.add(excerpt);
-            localTop.push(entry.document);
-            if (localTop.length === RETAINED_MATCHES) break;
-          }
+          localTop = relevance.select(ranked, RETAINED_MATCHES).map((entry) => entry.document);
         }
-        top = rankMemoryDocuments({ documents: [...top, ...localTop], queryTokens, corpus })
-          .slice(0, RETAINED_MATCHES)
+        top = relevance
+          .select(
+            rankMemoryDocuments({ documents: [...top, ...localTop], queryTokens, corpus }),
+            RETAINED_MATCHES,
+          )
           .map((entry) => entry.document);
       } catch {
         input.signal?.throwIfAborted();

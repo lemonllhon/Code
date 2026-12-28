@@ -15,6 +15,7 @@ import { scanMemoryCandidatePaths } from "./manifest.js";
 import { reconcilePagedRecall } from "./paged-recall.js";
 import { applyMemoryRankingSignals, rankMemoryDocuments } from "./ranking.js";
 import { tokenizeMemoryRecallText } from "./tokenizer.js";
+import { RecallRelevance } from "./relevance.js";
 import { rankedMemoryExcerpt, selectMemoryExcerpt } from "./excerpt.js";
 import type {
   IndexedMemoryDocument,
@@ -101,14 +102,17 @@ export class ProjectMemoryRecallIndex {
     const queryTokens = tokenizeMemoryRecallText(input.query);
     if (queryTokens.length === 0) return emptyRecallOutcome(this.documents.size);
 
-    const snapshot = await this.reconcile(input, input.now ?? Date.now(), queryTokens);
+    const relevance = new RecallRelevance(input.query, input.mutedFilenames);
+    const snapshot = await this.reconcile(input, input.now ?? Date.now(), queryTokens, relevance);
     // 并发搜索只发布最新请求；旧 root 的慢读取不能覆盖新 root，调用者也只排名自己的快照。
     if (sequence === this.requestSequence) this.documents = snapshot.documents;
-    let ranked = rankMemoryDocuments({
-      documents: [...snapshot.documents.values()],
-      queryTokens,
-      ...("corpus" in snapshot ? { corpus: snapshot.corpus } : {}),
-    });
+    let ranked = relevance.eligible(
+      rankMemoryDocuments({
+        documents: [...snapshot.documents.values()],
+        queryTokens,
+        ...("corpus" in snapshot ? { corpus: snapshot.corpus } : {}),
+      }),
+    );
     const effects = input.fileSystem.projectMemory?.effects;
     if (input.rankingExperiment && effects) {
       try {
@@ -136,11 +140,12 @@ export class ProjectMemoryRecallIndex {
         input.rankingExperiment.onUnavailable?.();
       }
     }
+    relevance.prioritizeMentions(ranked);
     const mutedFilenames = input.mutedFilenames;
     const candidateFormatted = formatMemoryRecallAttachment(ranked);
     const activeRanked =
       mutedFilenames && mutedFilenames.size > 0
-        ? ranked.filter((entry) => !mutedFilenames.has(entry.document.filename))
+        ? ranked.filter((entry) => !relevance.isMuted(entry.document))
         : ranked;
     const formatted =
       activeRanked === ranked ? candidateFormatted : formatMemoryRecallAttachment(activeRanked);
@@ -157,10 +162,15 @@ export class ProjectMemoryRecallIndex {
     };
   }
 
-  private async reconcile(input: MemoryRecallInput, now: number, queryTokens: readonly string[]) {
+  private async reconcile(
+    input: MemoryRecallInput,
+    now: number,
+    queryTokens: readonly string[],
+    relevance: RecallRelevance,
+  ) {
     const { paths, scan } = await scanMemoryCandidatePaths(input);
     if (input.fileSystem.projectMemory?.readContentPage)
-      return reconcilePagedRecall(input, paths, scan, queryTokens, now);
+      return reconcilePagedRecall(input, paths, scan, queryTokens, now, relevance);
     const statSettled = await mapWithFixedConcurrency(
       paths,
       MEMORY_RECALL_SCAN_CONCURRENCY,
@@ -207,6 +217,14 @@ export class ProjectMemoryRecallIndex {
         continue;
       }
       documents.set(document.filePath, document);
+      relevance.observe(
+        document,
+        new Set(
+          queryTokens.filter(
+            (term) => document.termFrequencies.has(term) || document.metadataTokens.has(term),
+          ),
+        ),
+      );
       health.indexedBytes += document.indexedBytes;
       // 删除、权限失败与到期项不进入新快照，不能用旧缓存填补本次读取失败。
     }
