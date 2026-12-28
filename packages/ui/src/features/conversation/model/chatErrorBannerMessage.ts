@@ -109,6 +109,13 @@ export function resolveChatErrorBannerDisplayMessage(
   }
 
   const providerBusinessCode = resolveProviderBusinessErrorCode(error);
+  // 该轮可能已执行工具，不能把空回复解释成登录过期或建议直接重发原任务。
+  if (
+    error.attribution?.providerErrorCode === "OAUTH_AGY_EMPTY_RESPONSE" ||
+    providerBusinessCode === "OAUTH_AGY_EMPTY_RESPONSE"
+  ) {
+    return intl.formatMessage({ id: "lcode.error.agyEmptyResponse" });
+  }
   const providerBusinessMessageId = getProviderBusinessErrorMessageId(providerBusinessCode);
   if (providerBusinessMessageId) {
     return intl.formatMessage({ id: providerBusinessMessageId });

@@ -1,4 +1,5 @@
 import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
+import { limitEmptyResponseRetry } from "./empty-completion-retry.js";
 import {
   ModelErrorCode,
   ModelProtocolError,
@@ -47,6 +48,7 @@ export async function handleGenerateFailure(
   retryState: Pick<
     ModelRunnerRetryState,
     | "signatureRepairAttempted"
+    | "emptyCompletionRetryCount"
     | "requestMessages"
     | "pendingRetryYield"
     | "fallbackOutputTokens"
@@ -168,12 +170,20 @@ export async function handleGenerateFailure(
         maxAttempts: input.retry.maxAttempts,
       }));
   if (reasoningFailure) failure.retryable = false;
-  const canRetry =
-    !reasoningFailure &&
-    (Boolean(fallbackTokens) ||
-      retryWithRepairedHistory ||
-      rotateRoute ||
-      canRetryWithFailurePolicy);
+  const canRetry = limitEmptyResponseRetry({
+    providerCode: providerErrorCode,
+    failure,
+    request: input.request,
+    retryState,
+    attempt: attemptState.attempt,
+    maxAttempts: input.retry.maxAttempts,
+    allowed:
+      !reasoningFailure &&
+      (Boolean(fallbackTokens) ||
+        retryWithRepairedHistory ||
+        rotateRoute ||
+        canRetryWithFailurePolicy),
+  });
 
   if (attemptState.options) {
     await recordGenerateTextDebug({

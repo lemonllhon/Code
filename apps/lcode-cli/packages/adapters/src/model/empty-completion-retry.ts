@@ -1,6 +1,7 @@
 import { ModelErrorCode, ModelFailureReason, ModelRetryReason } from "@lcode/contracts";
 import type { Logger, ModelStatusSink } from "@lcode/contracts";
 import type { ClassifiedModelFailure } from "./failure-classifier.js";
+import { AGY_EMPTY_RESPONSE } from "./failure-provider-business-codes.js";
 import {
   calculateRetryDelay,
   logRetryDelayDecision,
@@ -79,6 +80,42 @@ export function canRetryEmptyCompletion(input: {
     input.retryCount < EMPTY_COMPLETION_MAX_RETRIES &&
     input.attempt < input.maxAttempts
   );
+}
+
+/** 桥接器把空结束作为异常抛出。它与正常返回的空 completion 必须共用同一请求的一次机会。 */
+export function limitEmptyResponseRetry(input: {
+  providerCode?: string;
+  failure: ClassifiedModelFailure;
+  allowed: boolean;
+  request: AiSdkModelTextRequest;
+  retryState: Pick<ModelRunnerRetryState, "emptyCompletionRetryCount">;
+  attempt: number;
+  maxAttempts: number;
+}): boolean {
+  const { failure, request, retryState } = input;
+  if (
+    input.providerCode !== AGY_EMPTY_RESPONSE ||
+    failure.code !== ModelErrorCode.InvalidModelResponse
+  )
+    return input.allowed;
+  if (
+    input.allowed &&
+    failure.retryable &&
+    request.preserveProviderStreamBoundaries !== true &&
+    canRetryEmptyCompletion({
+      abortSignal: request.abortSignal,
+      attempt: input.attempt,
+      maxAttempts: input.maxAttempts,
+      retryCount: retryState.emptyCompletionRetryCount,
+    })
+  ) {
+    retryState.emptyCompletionRetryCount++;
+    return true;
+  }
+  // 工作流会继续重试普通 server_error，必须同时封住外层重试入口。
+  failure.retryable = false;
+  failure.retryBudgetExhausted = true;
+  return false;
 }
 
 export async function scheduleEmptyCompletionRetry(input: {

@@ -8,6 +8,7 @@ import {
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { retryBudgetMaxAttempts } from "./retry-budget.js";
 import { isExpiredOAuthTicket } from "./oauth-ticket-retry.js";
+import { AGY_EMPTY_RESPONSE } from "./failure-provider-business-codes.js";
 import { shouldReportRoutingFailure } from "./routing-feedback.js";
 import { createDeferredRetryYieldGate } from "./runner-failover-yield.js";
 import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
@@ -35,6 +36,9 @@ export async function handleStreamErrorEvent(
 ): Promise<StreamChunkResult> {
   // SDK 会把 Host 的 HTTP 准入拒绝包装成 error chunk，交给外层 Runner 统一持有重领次数。
   if (isExpiredOAuthTicket(unwrapRetryError(error))) throw error;
+  // SSE error 事件和直接抛出的 HTTP 异常都交给外层 Runner，避免各自获得一次空响应重试。
+  const providerErrorCode = inspectProviderFailure(error).providerErrorCode;
+  if (providerErrorCode === AGY_EMPTY_RESPONSE) throw error;
   const reasoningFailure = reasoningFailureForAttempt(
     input.input.request,
     input.input.resolved,
@@ -75,7 +79,6 @@ export async function handleStreamErrorEvent(
     classified,
   );
   const rawResponseHeaders = getResponseHeaders(unwrapRetryError(error));
-  const providerErrorCode = inspectProviderFailure(error).providerErrorCode;
   input.apiKeyAttempt?.observeFailure(
     classified.statusCode,
     rawResponseHeaders,

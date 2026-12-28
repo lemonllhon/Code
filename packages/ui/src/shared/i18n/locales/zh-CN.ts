@@ -6872,6 +6872,8 @@ const zhCN: Record<string, string> = {
   "lcode.error.providerBusiness.3009": "当前系统繁忙，请切换模型、升级账户，或稍后再试。",
   "lcode.error.providerBusiness.3010": "当前系统繁忙，请切换模型、升级账户，或稍后再试。",
   "lcode.error.providerBusiness.3102": "已超过单次最长运行时间，请创建新的闲时任务继续。",
+  "lcode.error.agyEmptyResponse":
+    "Antigravity 本次没有返回正文或新的工具调用。请先检查已有的工具执行结果，再继续任务或切换模型。",
   "lcode.error.modelSuspiciousEmpty": "模型未返回任何内容。",
   "lcode.error.providerBusiness.2007": "上游服务暂时不可用，请稍后重试。",
   "lcode.error.providerBusiness.429": "请求过于频繁，请稍后重试。",

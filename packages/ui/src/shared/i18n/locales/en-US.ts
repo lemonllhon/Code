@@ -7202,6 +7202,8 @@ const enUS: Record<string, string> = {
     "The system is busy. Please switch models, upgrade your account, or try again later.",
   "lcode.error.providerBusiness.3102":
     "This run exceeded the maximum single-run time. Create a new off-peak task to continue.",
+  "lcode.error.agyEmptyResponse":
+    "Antigravity returned no text or new tool calls. Check any earlier tool results before continuing the task or switching models.",
   "lcode.error.modelSuspiciousEmpty":
     "The model returned no content (often caused by an expired token or plan issues). Please send again.",
   "lcode.error.providerBusiness.2007":

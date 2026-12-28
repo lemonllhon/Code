@@ -72,12 +72,12 @@ if (args.includes("--help")) {
     return control("tools/list");
   };
   process.stdin.once("end", () => mcp?.stdin.end());
-  const update = (text) =>
+  const update = (text, sessionUpdate = "agent_message_chunk") =>
     send({
       method: "session/update",
       params: {
         sessionId: session,
-        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+        update: { sessionUpdate, content: { type: "text", text } },
       },
     });
   const advertise = (sessionId, name) =>
@@ -167,6 +167,16 @@ if (args.includes("--help")) {
         return send({ id, result: { stopReason: "end_turn" } });
       }
       if (text.includes("fixture-empty")) return send({ id, result: { stopReason: "end_turn" } });
+      if (text.includes("fixture-thought-only")) {
+        update("fixture thought", "agent_thought_chunk");
+        return send({ id, result: { stopReason: "end_turn" } });
+      }
+      if (text.includes("fixture-silent-after-lookup")) {
+        // 原请求必须消费工具结果才能结束。冷恢复只使用历史，重复发起工具会暴露为额外的 tool_use。
+        if (text.includes("fixture-completed-lookup")) update("Recovered lookup result");
+        else await control("tools/call", { name: "lookup", arguments: { value: 7 } });
+        return send({ id, result: { stopReason: "end_turn" } });
+      }
       if (text.includes("fixture-schema")) {
         update(JSON.stringify((await control("tools/list")).tools));
       } else if (text.includes("fixture-slash")) {

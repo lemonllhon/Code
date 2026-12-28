@@ -28,6 +28,7 @@ interface ProviderBusinessCodeMapping {
 
 const WORKBUDDY_PROVIDER_IDS = new Set(["oauth:workbuddy", "oauth:workbuddy-ai"]);
 const WORKBUDDY_FREQUENCY_LIMIT_CODE = "6004";
+export const AGY_EMPTY_RESPONSE = "OAUTH_AGY_EMPTY_RESPONSE";
 
 const TERMINAL_RATE_LIMIT_MAPPING: ProviderBusinessCodeMapping = {
   code: ModelErrorCode.ModelRateLimited,
@@ -60,7 +61,16 @@ const RETRYABLE_TIMEOUT_MAPPING: ProviderBusinessCodeMapping = {
   retryable: true,
 };
 
+const RETRYABLE_SERVER_MAPPING: ProviderBusinessCodeMapping = {
+  code: ModelErrorCode.ModelRequestFailed,
+  reason: ModelFailureReasonValue.ServerError,
+  retryReason: ModelRetryReasonValue.ServerError,
+  retryable: true,
+};
+
 const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapping>([
+  // 只有桥接器明确确认的空结束才走空响应预算，不能凭通用 api_error 或错误文案重发。
+  [AGY_EMPTY_RESPONSE, { ...RETRYABLE_SERVER_MAPPING, code: ModelErrorCode.InvalidModelResponse }],
   [
     "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
     {
@@ -85,15 +95,7 @@ const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapp
       retryable: true,
     },
   ],
-  [
-    "500",
-    {
-      code: ModelErrorCode.ModelRequestFailed,
-      reason: ModelFailureReasonValue.ServerError,
-      retryReason: ModelRetryReasonValue.ServerError,
-      retryable: true,
-    },
-  ],
+  ["500", RETRYABLE_SERVER_MAPPING],
   [
     "1006",
     {
@@ -162,24 +164,8 @@ const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapp
   ],
   // BigModel 文档里的恢复类错误需要显式入表；同时把 1261 标成超窗，
   // 长期配额、套餐权限、公平使用限制和 provider 明确终止型业务码则显式终止，避免 generic 429 兜底误重试。
-  [
-    "1120",
-    {
-      code: ModelErrorCode.ModelRequestFailed,
-      reason: ModelFailureReasonValue.ServerError,
-      retryReason: ModelRetryReasonValue.ServerError,
-      retryable: true,
-    },
-  ],
-  [
-    "1230",
-    {
-      code: ModelErrorCode.ModelRequestFailed,
-      reason: ModelFailureReasonValue.ServerError,
-      retryReason: ModelRetryReasonValue.ServerError,
-      retryable: true,
-    },
-  ],
+  ["1120", RETRYABLE_SERVER_MAPPING],
+  ["1230", RETRYABLE_SERVER_MAPPING],
   [
     "1234",
     {
@@ -306,15 +292,7 @@ const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapp
       retryable: true,
     },
   ],
-  [
-    "2007",
-    {
-      code: ModelErrorCode.ModelRequestFailed,
-      reason: ModelFailureReasonValue.ServerError,
-      retryReason: ModelRetryReasonValue.ServerError,
-      retryable: true,
-    },
-  ],
+  ["2007", RETRYABLE_SERVER_MAPPING],
 ]);
 
 // 这些 code 均来自 provider 官方文档，且语义需要用户充值、调整套餐或等待长期额度重置。

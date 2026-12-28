@@ -194,10 +194,17 @@ export function cannotSignIn(s) {
     '          throw new AgentTurnError("agy bridge: the model ended its reply twice',
     "",
   );
+  // 原因：流式 SDK 只保留 error.type 和 message，通用 api_error 会让空结束被判为不可重试。
+  // 只给已排除拒绝、工具延期和取消的 emptyEnding 打标，重试仍由 Runner 准入和计数。
   source = replacePinned(
     source,
-    "the model ended its reply twice with no text and no tool call",
-    "the model ended its reply with no text and no tool call",
+    `          throw new AgentTurnError("agy bridge: the model ended its reply twice with no text and no tool call" +
+            (turn.invalidOutputSeen ? " (agy: Model produced invalid output)" : "") +
+            "; send the request again, or try another model")`,
+    `          const code = "OAUTH_AGY_EMPTY_RESPONSE"
+          throw Object.assign(new AgentTurnError("agy bridge: the model ended its reply with no text and no tool call" +
+            (turn.invalidOutputSeen ? " (agy: Model produced invalid output)" : "") +
+            "; send the request again, or try another model", code), { code })`,
   );
   // 修复：工具超过 150s 触发 MCP defer 且 agy 提前结束本轮 prompt 时，不能在后台杀掉进程（否则客户端提交
   // tool_result 时租约已空必报 409）。保持 turn/proc 存活并等待客户端下一次已准入 HTTP tool_result 唤醒
@@ -252,6 +259,7 @@ function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.regist
     '  const out = { type, message: String(error?.message ?? error) }\n  if (type === "invalid_request_error") out.status = 400',
     `  const out = { type, message: String(error?.message ?? error) }
   if (typeof error?.code === "string" && error.code) out.code = error.code
+  if (type === "OAUTH_AGY_EMPTY_RESPONSE") out.status = 502
   if (type === "OAUTH_AGY_TURN_OUTPUT_TIMEOUT") out.status = 504
   if (type === "invalid_request_error") out.status = out.code = 400`,
   );

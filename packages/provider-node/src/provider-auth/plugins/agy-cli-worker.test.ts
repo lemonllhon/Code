@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPluginAuthFixtureDriver } from "../plugins.js";
 import type { AuthGrant, AuthDriverContext, AuthDriverNetworkOptions } from "../driver.js";
+import { sseData } from "./vendor-test-support.js";
 
 async function setup(
   t: import("node:test").TestContext,
@@ -216,17 +217,94 @@ test(
   },
 );
 
+async function assertEmptyResponse(response: Response, stream: boolean) {
+  assert.equal(response.status, stream ? 200 : 502);
+  const body = await response.text();
+  const events = stream ? sseData(body) : [JSON.parse(body)];
+  if (stream) assert.equal(events[0]?.type, "message_start");
+  assert.equal(events.filter((event) => event.type === "error").length, 1);
+  assert.ok(
+    !events.some(
+      (event) => event.type === "message_stop" || event.content_block?.type === "tool_use",
+    ),
+  );
+  const last = events.at(-1);
+  assert.equal(last?.type, "error");
+  assert.equal(last.error.type, "OAUTH_AGY_EMPTY_RESPONSE");
+  assert.equal(last.error.code, "OAUTH_AGY_EMPTY_RESPONSE");
+  assert.equal(last.error.status, 502);
+  assert.notEqual(last.error.noRetry, true);
+  assert.match(last.error.message, /no text and no tool call/);
+}
+
+for (const [content, stream] of [
+  ["fixture-empty", false],
+  ["fixture-empty", true],
+  ["fixture-thought-only", true],
+] as const) {
+  test(
+    `agy production Worker: empty reply (${content}, stream=${stream}) keeps the error code without a second prompt`,
+    { timeout: 25000 },
+    async (t) => {
+      const f = await setup(t);
+      const response = await f.driver.fetch(
+        f.request([{ role: "user", content }], { stream }),
+        f.context,
+      );
+      await assertEmptyResponse(response, stream);
+      assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+    },
+  );
+}
+
 test(
-  "agy production Worker: empty reply does not issue a second prompt",
-  { timeout: 25000 },
+  "agy production Worker: empty reply after a consumed lookup requires a trusted detached continuation",
+  { timeout: 30000 },
   async (t) => {
     const f = await setup(t);
-    const response = await f.driver.fetch(
-      f.request([{ role: "user", content: "fixture-empty" }]),
-      f.context,
-    );
-    assert.equal(response.status, 502, await response.clone().text());
-    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+    const tools = [
+      {
+        name: "lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const user = { role: "user", content: "fixture-silent-after-lookup" };
+    const first = await f.driver.fetch(f.request([user], { tools }), f.context);
+    assert.equal(first.status, 200);
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const calls = answer.content.filter((item) => item.type === "tool_use");
+    assert.equal(calls.length, 1);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+    const history = [
+      user,
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: calls[0]!.id, content: "fixture-completed-lookup" },
+        ],
+      },
+    ];
+    const response = await f.driver.fetch(f.request(history, { tools, stream: true }), f.context);
+    await assertEmptyResponse(response, true);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), false);
+    // 结果已交付且租约已消费。普通续接不能重放，只有 Runner 明确准入的恢复才能冷启动。
+    const rejected = await f.driver.fetch(f.request(history, { tools }), f.context);
+    assert.equal(rejected.status, 409);
+    await rejected.text();
+    const prompts = async () => (await f.calls()).filter((c) => c.method === "session/prompt");
+    assert.equal((await prompts()).length, 1);
+    const recovered = await f.driver.fetch(f.request(history, { tools }), {
+      ...f.context,
+      allowDetachedToolContinuation: true,
+    });
+    assert.equal(recovered.status, 200);
+    const result = (await recovered.json()) as { content: { type: string; text?: string }[] };
+    assert.deepEqual(result.content, [{ type: "text", text: "Recovered lookup result" }]);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), false);
+    const all = await prompts();
+    assert.equal(all.length, 2);
+    assert.match(JSON.stringify(all[1]!.params.prompt), /fixture-completed-lookup/);
   },
 );
 

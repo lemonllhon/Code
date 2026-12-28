@@ -1,4 +1,5 @@
 import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
+import { limitEmptyResponseRetry } from "./empty-completion-retry.js";
 import {
   ModelErrorCode,
   ModelFailureReason as ModelFailureReasonValue,
@@ -72,7 +73,11 @@ type AttemptState = Pick<
 >;
 type RetryState = Pick<
   ModelRunnerRetryState,
-  "pendingRetryYield" | "fallbackOutputTokens" | "signatureRepairAttempted" | "oauthTicketReissued"
+  | "pendingRetryYield"
+  | "fallbackOutputTokens"
+  | "signatureRepairAttempted"
+  | "oauthTicketReissued"
+  | "emptyCompletionRetryCount"
 >;
 
 export async function handleStreamFailure(
@@ -231,6 +236,15 @@ export async function handleStreamFailure(
   if (retryWithRepairedHistory || fallbackTokens) {
     failureDecision.canRetry = true;
   }
+  failureDecision.canRetry = limitEmptyResponseRetry({
+    providerCode: providerErrorCode,
+    failure,
+    allowed: failureDecision.canRetry,
+    request: input.request,
+    retryState,
+    attempt: state.attempt,
+    maxAttempts: input.retry.maxAttempts,
+  });
 
   logStreamFailureDiagnostics({
     attempt: state.attempt,

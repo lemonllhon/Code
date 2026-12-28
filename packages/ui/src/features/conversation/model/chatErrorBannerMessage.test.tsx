@@ -58,6 +58,26 @@ test("U02: resolveChatErrorBannerDisplayMessage localizes compact_rapid_refill_b
   );
 });
 
+test("Antigravity empty response uses its own localized recovery guidance", () => {
+  const error = {
+    code: "InvalidModelResponse",
+    message: "Turn execution failed",
+    attribution: { providerErrorCode: "OAUTH_AGY_EMPTY_RESPONSE", reason: "server_error" },
+  };
+  const zh = resolveChatErrorBannerDisplayMessage(error, makeIntl("zh-CN"));
+  const en = resolveChatErrorBannerDisplayMessage(error, makeIntl("en-US"));
+  assert.match(zh, /Antigravity.*正文.*工具.*继续/u);
+  assert.match(en, /Antigravity.*text.*tool.*continu/iu);
+  assert.doesNotMatch(zh + en, /额度|授权|token|plan issues/iu);
+  assert.equal(
+    resolveChatErrorBannerDisplayMessage(
+      { message: "ordinary failure", code: "api_error" },
+      makeIntl("zh-CN"),
+    ),
+    "ordinary failure",
+  );
+});
+
 test("U02: DialogHeader reserves pr-8 right clearance for DialogContent close button", () => {
   const html = renderToStaticMarkup(<DialogHeader>Error title</DialogHeader>);
   assert.match(html, /class="[^"]*\bpr-8\b[^"]*"/u);
