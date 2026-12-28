@@ -387,7 +387,12 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
                 (Array.isArray(body.tools) &&
                   body.tools.length === 0 &&
                   (pending.toolMetaMap?.size ?? 0) > 0);
-              if (toolsExplicitlyCleared && parsed.canReplayFullHistory) {
+              // 回执 ID 已失效时仍由原批次核验是否已部分送达，禁用工具不代表可以重发。
+              if (
+                toolsExplicitlyCleared &&
+                parsed.canReplayFullHistory &&
+                !pending.requestMissing
+              ) {
                 // 原因：已挂起线程在首轮建链时已注册动态工具表，续写回传工具结果无法卸载已注册工具，模型在收口步仍会继续发工具调用；
                 // 修复依据：在核验通过当前活跃工具租约后主动释放挂起回合，切入 dynamicTools=[] 的无工具线程完成纯文本收口。
                 sessions.clearPendingTurn(pending.threadId);

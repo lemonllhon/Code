@@ -516,7 +516,7 @@ test("sealed driver observes the accepted turn after rpc#5 loses the thread, wit
   }
 });
 
-test("sealed driver preserves active tool turn on PRE_SEND connect timeout and resumes cleanly on retry", () =>
+test("sealed driver reconnects a single PRE_SEND failure in the original request", () =>
   verifySealedToolAck("pre-send"));
 test("sealed driver rejects an uncertain tool acknowledgement without a second write", () =>
   verifySealedToolAck("unconfirmed"));
@@ -613,7 +613,15 @@ async function verifySealedToolAck(stage: "pre-send" | "unconfirmed") {
       }),
       ctx,
     );
-    assert.equal(failed.status, stage === "pre-send" ? 502 : 409);
+    if (stage === "pre-send") {
+      assert.equal(failed.status, 200);
+      assert.match(await failed.text(), /resumed-after-presend/u);
+      assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
+      assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 2);
+      assert.equal(driver.hasActiveToolContinuation?.(), false);
+      return;
+    }
+    assert.equal(failed.status, 409);
     assert.equal(driver.hasActiveToolContinuation?.(), true);
 
     const resumed = await driver.fetch(
@@ -624,21 +632,13 @@ async function verifySealedToolAck(stage: "pre-send" | "unconfirmed") {
       }),
       ctx,
     );
-    if (stage === "unconfirmed") {
-      assert.equal(resumed.status, 409);
-      for (const response of [failed, resumed]) {
-        const body = (await response.json()) as { error: { code: string } };
-        assert.equal(body.error.code, "tool_ack_unconfirmed_transport");
-      }
-      assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 1);
-      assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
-      return;
+    assert.equal(resumed.status, 409);
+    for (const response of [failed, resumed]) {
+      const body = (await response.json()) as { error: { code: string } };
+      assert.equal(body.error.code, "tool_ack_unconfirmed_transport");
     }
-    assert.equal(resumed.status, 200);
-    assert.match(await resumed.text(), /resumed-after-presend/u);
+    assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 1);
     assert.equal(rpcCalls.filter((c) => c.op === "AddUserMessage").length, 1);
-    assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 2);
-    assert.equal(driver.hasActiveToolContinuation?.(), false);
   } finally {
     await driver.dispose?.();
   }

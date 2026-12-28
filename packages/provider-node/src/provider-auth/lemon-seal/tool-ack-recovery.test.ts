@@ -50,6 +50,51 @@ async function startLookups(
   return () => send(continuation);
 }
 
+test("sealed driver continues after a missing first request only with the complete batch", async (t) => {
+  let initial = true;
+  const { oauth, mockFetch, rpcCalls } = createSealedFixture((op, request) => {
+    if (op === "Attach" && initial) {
+      initial = false;
+      return lookupCalls(["lookup-a"], request.threadId);
+    }
+    if (op === "RespondServerRequest")
+      return Response.json(
+        { message: "unknown thread service server request id: req-0" },
+        { status: 400 },
+      );
+    return undefined;
+  });
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  t.after(() => driver.dispose?.());
+  const resume = await startLookups(driver, ["lookup-a"]);
+  const partial = await resume();
+  assert.equal(partial.status, 400);
+  assert.match(await partial.text(), /thread_observation_lost/u);
+  const recovered = await driver.fetch(
+    new Request("https://lemon.lcode.invalid/v1/responses", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-6.2-sol",
+        tools: [{ type: "function", name: "lookup", parameters: { type: "object" } }],
+        input: [
+          { role: "user", content: "run lookups" },
+          { type: "function_call", name: "lookup", arguments: "{}", call_id: "lookup-a" },
+          { type: "function_call_output", call_id: "lookup-a", output: "ok-lookup-a" },
+        ],
+      }),
+    }),
+    createTestContext(),
+  );
+  assert.equal(recovered.status, 200);
+  assert.match(await recovered.text(), /sealed-hello/u);
+  assert.equal(rpcCalls.filter((c) => c.op === "RespondServerRequest").length, 1);
+  const messages = rpcCalls.filter((c) => c.op === "AddUserMessage");
+  assert.equal(messages.length, 2);
+  assert.notEqual(messages[0]?.request.threadId, messages[1]?.request.threadId);
+  assert.match(JSON.stringify(messages[1]?.request.input), /ok-lookup-a/u);
+});
+
 for (const scenario of ["connect", "disconnect", "connect then disconnect"] as const) {
   test(`sealed tool reply at 4/10: ${scenario}`, { timeout: 30_000 }, async (t) => {
     const ids = Array.from({ length: 10 }, (_, i) => `call_${i}`);
