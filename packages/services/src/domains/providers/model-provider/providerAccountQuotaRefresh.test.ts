@@ -131,6 +131,79 @@ test("a failed refresh preserves the exclusive probe and automatically recovers 
   assert.equal(f.posts.length, 2);
 });
 
+test("an early quota outage cannot block concurrent turns or extend the original reading", async (t) => {
+  const f = await quotaRoutingFixture(t, "openai-responses", 1, "plugin-lemon-codex");
+  const id = f.ids[0]!;
+  const original = await f.service.getQuota(id);
+  f.advance(10_000);
+  f.setQuota(async () => {
+    throw new Error("fixture unavailable");
+  });
+  const ui = await f.service.getQuota(id, true);
+  assert.equal(ui.error, "request_failed");
+  assert.equal(ui.stale, true);
+  assert.equal(ui.checkedAt, original.checkedAt);
+  const responses = await Promise.all([f.send("left"), f.send("right")]);
+  assert.deepEqual(
+    responses.map((response) => response.status),
+    [200, 200],
+  );
+  assert.equal(f.quotaReads, 2);
+  f.advance(1_001);
+  assert.equal((await f.send("after-backoff")).status, 200);
+  assert.equal(f.quotaReads, 2, "a valid reading avoids blocking inference on another probe");
+  f.advance(48_998);
+  await f.service.getQuota(id, true);
+  assert.equal((await f.send("last-valid")).status, 200);
+  f.advance(1);
+  assert.equal((await f.send("probe")).status, 200);
+  assert.equal((await f.send("wait")).status, 503);
+  assert.equal(f.quotaReads, 3);
+  assert.equal(f.posts.length, 5);
+});
+
+for (const mode of ["exhausted", "denied", "spent"] as const)
+  test(`an early failed refresh cannot bypass quota restrictions (${mode})`, async (t) => {
+    const f = await quotaRoutingFixture(
+      t,
+      "openai-responses",
+      1,
+      mode === "denied" ? "codex" : "fixture",
+    );
+    const id = f.ids[0]!;
+    f.setQuota(async () =>
+      mode === "denied"
+        ? {
+            rate_limit: {
+              allowed: false,
+              limit_reached: true,
+              primary_window: { used_percent: 20 },
+            },
+          }
+        : {
+            windows: [
+              {
+                id: "short",
+                name: "Budget",
+                remaining: mode === "spent" ? 1 : 0,
+                limit: 1,
+                unit: "requests",
+              },
+            ],
+          },
+    );
+    await f.service.getQuota(id);
+    if (mode === "spent") assert.equal((await f.send("spend")).status, 200);
+    f.setQuota(async () => {
+      throw new Error("fixture unavailable");
+    });
+    f.advance(10_000);
+    await f.service.getQuota(id, true);
+    const blocked = await f.send("blocked");
+    assert.equal(blocked.headers.get("x-zcode-routing-reason"), "quota-exhausted");
+    assert.equal(f.posts.length, mode === "spent" ? 1 : 0);
+  });
+
 test("fresh unknown Token bounds remain probe-limited instead of force refreshing to bypass protection", async (t) => {
   const f = await quotaRoutingFixture(t);
   f.setQuota(async () => ({

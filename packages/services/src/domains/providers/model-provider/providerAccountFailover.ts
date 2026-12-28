@@ -294,6 +294,16 @@ export function recordAccountRejection(input: {
   }
 }
 
+/** 5xx 和冲突不能证明未送达；即便驱动返回 400，已部分回传的工具或失联的远端回合也必须留在原账号。 */
+export function isConfirmedAccountRejection(response: Response): boolean {
+  const code = response.headers.get("x-lcode-driver-error-code");
+  return (
+    [400, 401, 402, 403, 429].includes(response.status) &&
+    !code?.startsWith("tool_ack_unconfirmed_") &&
+    code !== "thread_observation_lost"
+  );
+}
+
 /** 仅当失败归属当前账号/模型/局部共享池，且路由规划确认存在其他可用且未被硬绑定排斥的账号时，才允许触发账号切换。 */
 export function canFailoverOAuthRoute(input: {
   owner: RoutingScheduler;
@@ -307,7 +317,7 @@ export function canFailoverOAuthRoute(input: {
   canTransfer?: () => boolean;
   isUnavailable: (id: string) => boolean;
 }): boolean {
-  if (!input.providerAvailable) return false;
+  if (!input.providerAvailable || !isConfirmedAccountRejection(input.response)) return false;
   const { response, flags, resources } = input;
   const scope = readRateLimitScope(response.headers);
   // Cursor 的套餐拒绝也标记为非凭据错误，但驱动明确限定在当前账号的模型上。

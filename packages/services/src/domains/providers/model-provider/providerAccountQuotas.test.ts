@@ -190,6 +190,8 @@ test("a recovery read cannot force-refresh a newer reading after its asynchronou
   );
   try {
     await f.owner.get("a");
+    // 原读数过期后，检验迟到的自动恢复请求不会再次强刷另一等待者刚取得的新读数。
+    f.advance(60_001);
     fail = true;
     await f.owner.get("a", true);
     fail = false;
@@ -283,6 +285,7 @@ test("failed refresh preserves last successful time/windows and sanitizes errors
     return { windows: [{ name: "Weekly", used: 25 }], plan: "Pro" };
   });
   const success = await f.owner.get("a");
+  const original = f.owner.peek("a", 1);
   fail = true;
   f.advance(10_000);
   const failure = await f.owner.get("a", true);
@@ -293,6 +296,44 @@ test("failed refresh preserves last successful time/windows and sanitizes errors
   assert.equal(failure.windows[0]!.usedPercent, 25);
   assert.equal(failure.error, "request_failed");
   assert.equal(JSON.stringify(failure).includes("private"), false);
+  assert.deepEqual(f.owner.peek("a", 1), original);
+  f.advance(50_000);
+  assert.equal(f.owner.peek("a", 1)?.value.stale, true);
+});
+
+test("an early failed refresh cannot extend a near-limit grant past the refresh boundary", async (t) => {
+  let calls = 0;
+  const f = fixture(async () => {
+    if (calls++) throw new Error("fixture unavailable");
+    return { windows: [{ name: "Weekly", used: 96 }] };
+  });
+  t.after(() => f.close());
+  await f.owner.get("a");
+  f.advance(14_999);
+  await f.owner.get("a", true);
+  assert.equal(f.owner.peek("a", 1)?.value.stale, false);
+  f.advance(1);
+  assert.equal(f.owner.peek("a", 1)?.value.stale, true);
+});
+
+test("an intervening window reset ends reuse of a valid reading after an early error", async (t) => {
+  const start = Date.parse("2026-10-11T04:00:00Z");
+  let calls = 0;
+  const f = fixture(async () => {
+    if (calls++) throw new Error("fixture unavailable");
+    return {
+      windows: [{ name: "Budget", used: 20, resetsAt: new Date(start + 5_000).toISOString() }],
+    };
+  });
+  t.after(() => f.close());
+  const initial = await f.owner.get("a");
+  assert.equal(Date.parse(initial.windows[0]!.resetAt!), start + 5_000);
+  await f.owner.get("a", true);
+  assert.equal(f.owner.routingRetryAt(["a"]), start + 5_000);
+  f.advance(5_000);
+  assert.equal(f.owner.peek("a", 1)?.value.stale, true);
+  await f.owner.prepareRouting(["a"], new AbortController().signal);
+  assert.equal(calls, 3);
 });
 
 test("a failed final local read releases the flight so manual refresh can recover", async () => {

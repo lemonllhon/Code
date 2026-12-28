@@ -14,15 +14,18 @@ import {
 } from "./providerAccountQuotaContext.js";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
-interface CachedQuota {
+interface QuotaSnapshot {
   readStartedAt: number;
-  routingEpoch: number;
   revision: number;
-  generation: number;
   expiresAt: number;
+  value: ProviderAccountQuota;
+}
+interface CachedQuota extends QuotaSnapshot {
+  routingEpoch: number;
+  generation: number;
   routingFailures: number;
   routingRetryAt?: number;
-  value: ProviderAccountQuota;
+  lastReady?: QuotaSnapshot;
 }
 interface Flight {
   printOnly: boolean;
@@ -35,6 +38,32 @@ const TIMEOUT = 30_000;
 const ROUTING_RETRY_BASE = 1000;
 const ROUTING_RETRY_MAX = 30_000;
 const log = createServiceLogger("provider-account-quota");
+
+function nearLimitRefreshAt(value: ProviderAccountQuota): number {
+  if (value.stale || !value.checkedAt) return Infinity;
+  const nearLimit = value.windows.some(
+    (window) =>
+      window.kind !== "informational" &&
+      ((window.usedPercent ?? 0) >= 95 ||
+        (window.remaining !== undefined &&
+          window.limit !== undefined &&
+          window.limit > 0 &&
+          window.remaining / window.limit <= 0.05)),
+  );
+  return nearLimit ? Date.parse(value.checkedAt) + 15_000 : Infinity;
+}
+
+// 提前读取失败只能改变展示和退避。保留原修订和原有效期，避免无故开启单次探测或放过已耗尽的窗口。
+function retainReady(cached: CachedQuota, now: number): QuotaSnapshot | undefined {
+  const { value, readStartedAt, revision, expiresAt } = cached.lastReady ?? cached;
+  if (value.status !== "ready" || value.stale || value.partial) return;
+  let until = Math.min(expiresAt, nearLimitRefreshAt(value));
+  for (const window of value.windows) {
+    for (const deadline of [window.resetAt, window.expiresAt, window.expiringAt])
+      if (deadline) until = Math.min(until, Date.parse(deadline));
+  }
+  if (until > now) return { value, readStartedAt, revision, expiresAt: until };
+}
 
 /** Host-owned transient cache. Credentials and last-success readings never leave their account. */
 export class ProviderAccountQuotas {
@@ -60,10 +89,13 @@ export class ProviderAccountQuotas {
         : cached.generation !== generation)
     )
       return undefined;
+    const now = this.now();
+    const snapshot =
+      cached.lastReady && cached.lastReady.expiresAt > now ? cached.lastReady : cached;
     return {
-      revision: cached.revision,
-      readStartedAt: cached.readStartedAt,
-      value: { ...cached.value, stale: cached.value.stale || cached.expiresAt <= this.now() },
+      revision: snapshot.revision,
+      readStartedAt: snapshot.readStartedAt,
+      value: { ...snapshot.value, stale: snapshot.value.stale || snapshot.expiresAt <= now },
     };
   }
   invalidate(connectionId: string): void {
@@ -120,17 +152,7 @@ export class ProviderAccountQuotas {
               (cached?.routingRetryAt !== undefined && cached.routingRetryAt <= this.now()) ||
                 (cached &&
                   cached.routingRetryAt === undefined &&
-                  !cached.value.stale &&
-                  this.now() - Date.parse(cached.value.checkedAt ?? "") >= 15_000 &&
-                  cached.value.windows.some(
-                    (window) =>
-                      window.kind !== "informational" &&
-                      ((window.usedPercent ?? 0) >= 95 ||
-                        (window.remaining !== undefined &&
-                          window.limit !== undefined &&
-                          window.limit > 0 &&
-                          window.remaining / window.limit <= 0.05)),
-                  ))
+                  nearLimitRefreshAt(cached.value) <= this.now())
                 ? cached.revision
                 : undefined,
             ),
@@ -311,22 +333,29 @@ export class ProviderAccountQuotas {
       ...(reading.status === "error" ? lastSuccessfulReading(previous) : {}),
     });
     const cached = this.#cache.get(connectionId);
-    const previousFailures =
-      cached?.routingEpoch === (latest.routingEpoch ?? 0) ? cached.routingFailures : 0;
-    const retryable =
-      (value.status === "error" && value.error === "request_failed") || value.partial === true;
+    const sameEpoch = cached?.routingEpoch === (latest.routingEpoch ?? 0);
+    const previousFailures = sameEpoch ? cached.routingFailures : 0;
+    const requestFailed = value.status === "error" && value.error === "request_failed";
+    const retryable = requestFailed || value.partial === true;
     const routingFailures = retryable ? Math.min(previousFailures + 1, 6) : 0;
+    const now = this.now();
+    const lastReady = sameEpoch && requestFailed ? retainReady(cached, now) : undefined;
+    // 短退避先于原读数到期时，正常请求不必再次等待故障中的额度接口。强制刷新仍复用同一 flight。
     const routingRetryAt = retryable
-      ? this.now() + Math.min(ROUTING_RETRY_BASE * 2 ** (routingFailures - 1), ROUTING_RETRY_MAX)
+      ? Math.max(
+          lastReady?.expiresAt ?? 0,
+          now + Math.min(ROUTING_RETRY_BASE * 2 ** (routingFailures - 1), ROUTING_RETRY_MAX),
+        )
       : undefined;
     this.#cache.set(connectionId, {
       readStartedAt,
       routingEpoch: latest.routingEpoch ?? 0,
       revision: ++this.#revision,
       generation,
-      expiresAt: this.now() + TTL,
+      expiresAt: now + TTL,
       routingFailures,
       routingRetryAt,
+      lastReady,
       value,
     });
     if (retryable)

@@ -24,6 +24,7 @@ import { codexCreditHint, recoverAccountCredit } from "./providerAccountCreditRe
 import {
   canFailoverOAuthRoute,
   isAccountRouteBlocked,
+  isConfirmedAccountRejection,
   normalizeAccountQuotaResponse,
   recordAccountRejection,
   resolveCreditFailureDelayMs,
@@ -64,11 +65,11 @@ export class ProviderAccountScheduler {
     sharedBody?: ArrayBuffer,
   ) {
     const { signal } = request;
-    const stored = await this.readPolicy(channel);
-    const policy: ProviderRoutingPolicy = {
+    const currentPolicy = async (): Promise<ProviderRoutingPolicy> => ({
       version: 1,
-      strategy: stored?.strategy ?? "reliable-first",
-    };
+      strategy: (await this.readPolicy(channel))?.strategy ?? "reliable-first",
+    });
+    const policy = await currentPolicy();
     if (!invocation) throw new RoutingError("routing-capability-required");
     const context = routingInvocationSchema.parse(invocation);
     const signature = JSON.stringify(policy);
@@ -82,13 +83,13 @@ export class ProviderAccountScheduler {
     }
     const now = this.now(),
       demands: Record<string, number> = {};
-    const providerRecoveryKey = JSON.stringify(["provider", channel]);
-    if (routes.length && !this.recovery.available([providerRecoveryKey], now))
+    const providerKey = JSON.stringify(["provider", channel]);
+    if (routes.length && !this.recovery.available([providerKey], now))
       throw new RoutingError("route-cooling", {
         scope: "provider",
         phase: "admission",
         dispatch: "unsent",
-        retryAt: this.recovery.retryAt([providerRecoveryKey]),
+        retryAt: this.recovery.retryAt([providerKey]),
       });
     const recoveryKeys = new Map<
       string,
@@ -131,7 +132,6 @@ export class ProviderAccountScheduler {
       const shared = windows
         .filter((window) => window.shared)
         .map((window) => JSON.stringify(["pool", window.resourceId]));
-      const providerKey = JSON.stringify(["provider", channel]);
       const accountKey = JSON.stringify([
         "account",
         channel,
@@ -174,6 +174,7 @@ export class ProviderAccountScheduler {
       sharedBody,
     );
     let accountFailover = false;
+    let rejectionConfirmed = false;
     let responseCache: RoutingCacheFacts | undefined;
     const original = entry.owner.reserve(candidates, input, plan.revision);
     const resources = recoveryKeys.get(original.routeId)!;
@@ -233,7 +234,8 @@ export class ProviderAccountScheduler {
       account: T,
       response: Response,
       flags?: { requestRejected?: boolean; modelRefused?: boolean },
-    ) =>
+    ) => {
+      rejectionConfirmed = isConfirmedAccountRejection(response);
       recordAccountRejection({
         channel,
         account,
@@ -248,6 +250,7 @@ export class ProviderAccountScheduler {
         now: this.now(),
         flags,
       });
+    };
     try {
       feedbackHandle = this.feedback.retain(JSON.stringify(context), (usage) => {
         const actualDemands = buildAccountActualDemands(selected.windows, usage);
@@ -262,7 +265,8 @@ export class ProviderAccountScheduler {
         lease.observeUsage({
           outcome: usage.outcome,
           statusCode: usage.statusCode,
-          replaySafeFailure: usage.replaySafeFailure,
+          // 用量可能早于物理流结束，不能让按状态码推断的反馈绕过驱动明确的回执不确定标志。
+          replaySafeFailure: rejectionConfirmed && !signal.aborted && usage.replaySafeFailure,
           workUnits: usage.workUnits,
           ...(Object.keys(actualDemands).length ? { actualDemands } : {}),
         });
@@ -305,7 +309,7 @@ export class ProviderAccountScheduler {
           response,
           resources,
           flags,
-          providerAvailable: this.recovery.available([providerRecoveryKey], at),
+          providerAvailable: this.recovery.available([providerKey], at),
           isUnavailable: (id) => {
             const route = routes.find((item) => item.account.connectionId === id);
             const keys = recoveryKeys.get(id);
@@ -320,12 +324,7 @@ export class ProviderAccountScheduler {
         return accountFailover;
       },
       validate: async () => {
-        if (
-          JSON.stringify({
-            version: 1,
-            strategy: (await this.readPolicy(channel))?.strategy ?? "reliable-first",
-          }) !== signature
-        ) {
+        if (JSON.stringify(await currentPolicy()) !== signature) {
           lease.cancel();
           throw new RoutingError("policy-conflict");
         }
@@ -346,7 +345,7 @@ export class ProviderAccountScheduler {
           portability: responseCache?.portability,
           accountFailover,
           outcome: signal.aborted ? "cancelled" : success ? "unknown" : "failed",
-          replaySafeFailure: Boolean(response && !response.ok),
+          replaySafeFailure: rejectionConfirmed && !signal.aborted,
           ...(success
             ? {
                 cacheUntil:

@@ -603,6 +603,46 @@ test("OAuth requests-unit expiring-balance windows settle actualDemands=1 and ac
   }
 });
 
+for (const [status, code, keepsBinding] of [
+  [502, "server_error", true],
+  [503, "server_error", true],
+  [409, "tool_ack_unconfirmed_transport", true],
+  [400, "tool_ack_unconfirmed_invalid", true],
+  [400, "thread_observation_lost", true],
+  [400, "invalid_request_error", false],
+] as const)
+  for (const feedback of ["before", "after"] as const)
+    test(`HTTP ${status} ${code} with feedback ${feedback} finish respects delivery certainty`, async (t) => {
+      const scheduler = owner(() => []);
+      t.after(() => scheduler.dispose());
+      const origin = routes[0]!;
+      const ctx = invocation("first");
+      const first = await scheduler.reserve("fixture", [origin], request(), ctx);
+      first.lease.dispatch();
+      const response = new Response(null, {
+        status,
+        headers: { "x-lcode-rate-limit-scope": "request", "x-lcode-driver-error-code": code },
+      });
+      first.observeHeaders(response);
+      assert.equal(first.canFailover(response), false);
+      const report = () =>
+        scheduler.observeUsage(ctx, {
+          statusCode: status,
+          outcome: "failed",
+          rateLimitScope: "request",
+          replaySafeFailure: status === 400,
+        });
+      if (feedback === "before") report();
+      first.finish(origin.account, response);
+      if (feedback === "after") report();
+      const continuation = scheduler.reserve("fixture", [routes[1]!], request(), {
+        ...ctx,
+        attemptId: "continuation",
+      });
+      if (keepsBinding) await assert.rejects(continuation, { code: "binding-blocked" });
+      else (await continuation).lease.cancel();
+    });
+
 test("request-scoped 502 failure does not put shared account model into cooling or block sibling sessions", async () => {
   const scheduler = owner(() => []);
   const singleAccount = routes.slice(0, 1);
