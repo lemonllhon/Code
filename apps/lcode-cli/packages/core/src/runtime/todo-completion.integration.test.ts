@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   createSessionId,
   SessionEventType,
+  type FileSystemPort,
   type Model,
   type ModelTextRequest,
   type ModelTextResult,
@@ -27,8 +28,10 @@ const initial = Array.from(
 const done = initial.map((item): TodoItem => ({ ...item, status: "completed" }));
 
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
-  for (const verified of [true, false]) {
-    test(`${deliveryKind}: reconcile 5/6 after work, verified=${verified}`, async (t) => {
+  for (const scenario of ["verified", "blocked", "multi-step", "text-only"] as const) {
+    test(`${deliveryKind}: reconcile a checklist, ${scenario}`, async (t) => {
+      const verified = scenario !== "blocked";
+      const multi = scenario === "multi-step" || scenario === "text-only";
       const root = await mkdtemp(join(tmpdir(), "lcode-todo-completion-"));
       let runtime: AgentRuntime;
       t.after(async () => {
@@ -40,6 +43,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       });
       const writes: TodoItem[][] = [];
       const requests: string[] = [];
+      const exposed: string[][] = [];
       const events: SessionEvent[] = [];
       const persisted: unknown[] = [];
       const deleted: string[] = [];
@@ -64,6 +68,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       const next = (request: ModelTextRequest): ModelTextResult => {
         const body = JSON.stringify(request.messages);
         requests.push(body);
+        exposed.push((request.tools ?? []).map((tool) => tool.name));
         const step = requests.length;
         const call = (name: string, input: Record<string, unknown>): ModelTextResult => ({
           text: "",
@@ -71,6 +76,28 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           finishReason: "tool-calls",
           toolCalls: [{ id: `fixture-${step}`, name, input }],
         });
+        if (multi) {
+          if (step <= 3) {
+            return {
+              text: "",
+              usage: {},
+              finishReason: "tool-calls",
+              toolCalls: Array.from({ length: step < 3 ? 2 : 1 }, (_, i) => ({
+                id: `lookup-${step}-${i}`,
+                name: "Glob",
+                input: { pattern: `fixture-${step}-${i}.*` },
+              })),
+            };
+          }
+          if (step === 4 && scenario === "text-only")
+            return { text: "Next I will verify.", usage: {}, finishReason: "stop" };
+          if (step === 4 && exposed.at(-1)?.length === 1 && body.includes("Create the checklist"))
+            return call("TodoWrite", { todos: initial });
+          if (step === 5) return call("CronDelete", { id: "scheduled-job" });
+          if (step === 6) return call("CronList", {});
+          if (step === 7 && body.includes(reminder)) return call("TodoWrite", { todos: done });
+          return { text: "Done.", usage: {}, finishReason: "stop" };
+        }
         if (step === 1) return call("TodoWrite", { todos: initial });
         if (step === 2) return call("CronDelete", { id: "scheduled-job" });
         if (step === 3 && verified) return call("CronList", {});
@@ -114,11 +141,14 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           subagents: { enabled: false },
           titleGeneration: { enabled: false },
           modelStreaming: deliveryKind === "desktop-continuous" ? "on" : "off",
-          toolAllowlist: ["CronDelete", "CronList", "TodoWrite"],
+          toolAllowlist: ["CronDelete", "CronList", "TodoWrite", "Glob"],
           nativeSearchEnhancementsEnabled: false,
         },
         {
           modelFactory: () => model,
+          fileSystemPort: {
+            searchFiles: async () => ({ files: [], truncated: false, durationMs: 1 }),
+          } as unknown as FileSystemPort,
           sessionStore,
           automationPort: {
             create: async () => assert.fail("unexpected create"),
@@ -144,6 +174,26 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       ).ensureContextInitialized = async () => {};
       const run = (text: string) => runtime.executeTurn(text, undefined, { abortSignal: t.signal });
       await run("Remove the scheduled job.");
+      if (multi) {
+        assert.deepEqual(exposed[3], ["TodoWrite"]);
+        assert.deepEqual(exposed[4], exposed[0]);
+        if (scenario === "text-only") {
+          assert.deepEqual(writes, []);
+          assert.deepEqual(deleted, ["scheduled-job"]);
+          assert.equal(requests.length, 7);
+          assert.equal(events.filter((e) => e.type === SessionEventType.TurnComplete).length, 1);
+          return;
+        }
+        assert.deepEqual(writes, [initial, done]);
+        assert.deepEqual(deleted, ["scheduled-job"]);
+        assert.equal(requests.length, 8);
+        await run("Thanks.");
+        assert.deepEqual(exposed[8], exposed[0]);
+        assert.equal(requests.length, 9);
+        assert.ok(!requests[8]!.includes("Create the checklist"));
+        assert.ok(!JSON.stringify([persisted, events]).includes("Create the checklist"));
+        return;
+      }
       assert.deepEqual(deleted, ["scheduled-job"]);
       assert.deepEqual(writes[0], initial);
       const afterWork = requests[2]!;

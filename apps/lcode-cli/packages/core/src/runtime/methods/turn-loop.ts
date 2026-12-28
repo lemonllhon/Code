@@ -192,7 +192,7 @@ async function runModelLoop(
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
     // loop state；但 queryId 仍是 automation-*。provider 请求边界必须按 queryId 再硬过滤
     // 创建/修改工具；删除自身的权限由 handler 根据本轮可信身份校验。
-    const tools = projectTurnRequestTools(this, state);
+    const availableTools = projectTurnRequestTools(this, state);
     finishTools();
     if (!outputTokenRecoveryActive && this.needsPlanModeExitReminder) {
       this.needsPlanModeExitReminder = false;
@@ -217,7 +217,12 @@ async function runModelLoop(
         systemReminderAttachmentEntry("runtime_mode", runtimeModeReminderBody),
       ]);
     }
-    await prepareTurnTodoReminder(this, state, tools, outputTokenRecoveryActive);
+    const tools = await prepareTurnTodoReminder(
+      this,
+      state,
+      availableTools,
+      outputTokenRecoveryActive,
+    );
     const outputStyleReminderBody =
       state.modelStepCount === 0
         ? buildRuntimeOutputStyleReminderBody(state.turnOutputStyle)

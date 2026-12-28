@@ -69,7 +69,9 @@ export function modelContentForToolResult(result: ToolExecutionResult): ModelMes
   return stringifyToolResultOutput(result);
 }
 
-export function isErrorForToolResult(result: ToolExecutionResult): boolean {
+export function isErrorForToolResult(
+  result: Pick<ToolExecutionResult, "toolName" | "success" | "output">,
+): boolean {
   if (!result.success) return true;
   if (!isRecord(result.output)) return false;
 

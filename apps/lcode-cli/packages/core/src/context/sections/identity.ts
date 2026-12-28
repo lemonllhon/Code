@@ -26,7 +26,7 @@ export function buildHarnessBlock(): string {
     "- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.",
     "- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.",
     "- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.",
-    "- Prefer the dedicated file/search tools over shell commands when one fits. Group independent read-only tool calls (and optional TodoWrite updates) in a single response—they execute in parallel.",
+    "- Prefer the dedicated file/search tools over shell commands when one fits. Group independent read-only tool calls and TodoWrite updates in a single response—they execute in parallel.",
     "- Reference code as `file_path:line_number` \u2014 it's clickable.",
   ].join("\n");
 }
@@ -39,7 +39,14 @@ function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
   const identityLines = ["", intro, "", IMPORTANT_NOTICE].join("\n");
 
   // 语言规则随主会话的稳定身份提供，模型提示词仍由请求阶段按已选版本追加。
-  return [identityLines, "", LANGUAGE_GUIDANCE, "", buildHarnessBlock()].join("\n");
+  return [
+    identityLines,
+    "",
+    LANGUAGE_GUIDANCE,
+    "",
+    buildHarnessBlock(),
+    "- For multi-step work, use TodoWrite when available to create a short checklist of user goals at the start. Update it at each milestone and verify it before replying. Keep blocked work open. Skip the checklist for simple questions and quick single operations.",
+  ].join("\n");
 }
 
 export function buildIdentitySection(outputStyle?: OutputStylePromptConfig): ContextSection {

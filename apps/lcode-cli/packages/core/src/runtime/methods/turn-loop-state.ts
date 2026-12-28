@@ -96,8 +96,14 @@ export interface RegularTurnLoopState {
   maxRetainedHistoricalMedia?: number;
   readBudget?: { readCharacters: number };
   readReviewNoticeIssued?: boolean;
-  /** 本轮核对提示只保留进度，不持有清单正文或工具输出。 */
-  todoReview?: { progress: string; afterWork: boolean };
+  /** 只记录本轮最近一次清单后的工作量与进度，不持有清单正文或工具输出。 */
+  todoReview?: {
+    progress?: string;
+    afterWork: boolean;
+    batches: number;
+    steps: number;
+    checkpoint: "available" | "active" | "used";
+  };
   fileInvestigation?: import("./turn-file-investigation.js").FileInvestigation;
   capabilityExposure?: import("../../tool/capability-exposure.js").CapabilityExposure;
   capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;

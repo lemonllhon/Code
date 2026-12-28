@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ToolExecutionResult } from "../deps.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { nextTodoReview, planTodoReminder } from "./turn-todo-review.js";
+import { nextTodoReview, planTodoReminder, prepareTurnTodoReminder } from "./turn-todo-review.js";
+import type { AgentRuntimeInternal } from "../internal.js";
 
 const work = { toolName: "Git", success: true, output: {} };
 function write(status?: "in_progress" | "pending" | "completed", success = true) {
@@ -31,16 +32,96 @@ const state = (todoReview: RegularTurnLoopState["todoReview"]) => ({ todoReview 
 test("a batch uses the last successful checklist, including a clear, in declaration order", () => {
   const pending = review(write("pending"));
   assert.equal(planTodoReminder(state(pending), tools, false)?.kind, "periodic");
-  assert.equal(review(work), undefined);
+  assert.equal(review(work)?.progress, undefined);
   const active = nextTodoReview(pending, [work, write("completed", false)]);
   const plan = planTodoReminder(state(active), tools, false);
   assert.equal(plan?.kind, "review");
   assert.match(plan.content, /0\/1/);
-  assert.deepEqual(review(work, write("pending"), work), active);
-  assert.equal(nextTodoReview(active, [write("completed"), work]), undefined);
-  assert.equal(nextTodoReview(active, [work, write()]), undefined);
-  assert.equal(review(write("in_progress"), work, write("completed")), undefined);
-  assert.equal(review(write("pending", false), work), undefined);
+  assert.equal(review(work, write("pending"), work)?.progress, active?.progress);
+  assert.equal(nextTodoReview(active, [write("completed"), work])?.progress, undefined);
+  assert.equal(nextTodoReview(active, [work, write()])?.progress, undefined);
+  assert.equal(review(write("in_progress"), work, write("completed"))?.progress, undefined);
+  assert.equal(review(write("pending", false), work)?.progress, undefined);
+});
+
+const catalog = ["TodoWrite", "Git"].map((name) => ({ name, inputSchema: {} }));
+const runtime = {
+  config: { taskType: "interactive" },
+  getPlanEnabled: () => false,
+  sessionStore: {},
+} as unknown as AgentRuntimeInternal;
+function working(batches: Result[][], overrides: Partial<RegularTurnLoopState> = {}) {
+  let todoReview: RegularTurnLoopState["todoReview"];
+  for (const batch of batches) todoReview = nextTodoReview(todoReview, batch);
+  return {
+    todoReview,
+    turnRecallQuery: "test",
+    turnRequestState: { entries: [] },
+    ...overrides,
+  } as RegularTurnLoopState;
+}
+const longWork = [[work, work], [work, work], [work]];
+const prepare = (s: RegularTurnLoopState) => prepareTurnTodoReminder(runtime, s, catalog, false);
+
+test("create once after substantial work, with a narrowed admission snapshot", async () => {
+  const s = working(longWork);
+  s.capabilityRequest = { tools: catalog, candidateCount: 2, admit: () => "stale_registration" };
+  assert.deepEqual(await prepare(s), [catalog[0]]);
+  assert.equal(s.capabilityRequest.admit("Git"), "not_exposed");
+  assert.equal(s.capabilityRequest.admit("TodoWrite"), "stale_registration");
+  assert.deepEqual(await prepare(s), [catalog[0]], "same tools when rebuilding an unanswered step");
+  assert.equal(s.turnRequestState.entries.length, 1, "retry preserves the request prefix");
+  s.todoReview = nextTodoReview(s.todoReview, [write("pending", false)]);
+  assert.deepEqual(await prepare(s), catalog);
+});
+
+test("refresh open work, never force a cleared or completed list back into existence", async () => {
+  const batches = Array.from({ length: 6 }, () => [work]);
+  const s = working([[write("pending")], ...batches]);
+  assert.deepEqual(await prepare(s), [catalog[0]]);
+  assert.match(JSON.stringify(s.turnRequestState.entries), /Update the checklist/);
+  for (const closed of [write("completed"), write()]) {
+    assert.deepEqual(await prepare(working([[closed], ...batches])), catalog);
+  }
+});
+
+test("no checkpoint for small, parallel, unavailable, internal or recovery requests", async () => {
+  for (const s of [
+    working([[work, work, work, work, work]]),
+    working([[work], [work], [work], [work], [{ ...work, success: false }]]),
+    working([[work], [work], [work], [work], [{ ...work, output: { isError: true } }]]),
+    working([
+      [work],
+      [work],
+      [work],
+      [work],
+      [
+        {
+          toolName: "Bash",
+          success: true,
+          output: { status: "failed", exitCode: 1, interrupted: false },
+        },
+      ],
+    ]),
+    working(longWork, { turnRecallQuery: undefined }),
+    working(longWork, { maxTurnsSoftWarningNotified: true }),
+    working(longWork, { automationId: "test" }),
+  ])
+    assert.deepEqual(await prepare(s), catalog);
+  const s = working(longWork);
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, catalog, true), catalog);
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, [], false), []);
+  for (const other of [
+    { ...runtime, sessionStore: undefined },
+    { ...runtime, getPlanEnabled: () => true },
+    { ...runtime, config: { taskType: "subagent_child" } },
+  ]) {
+    assert.deepEqual(
+      await prepareTurnTodoReminder(other as AgentRuntimeInternal, s, catalog, false),
+      catalog,
+    );
+  }
+  assert.deepEqual(s.turnRequestState.entries, []);
 });
 
 test("review is evidence-based even on tool failure, never requested in text-only or recovery steps", () => {

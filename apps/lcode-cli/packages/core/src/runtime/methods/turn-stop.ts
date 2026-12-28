@@ -16,6 +16,7 @@ import {
 } from "./turn-output-token-continuation.js";
 import { createRuntimeAssistantEntry } from "../../agent/message-history.js";
 import { continueAfterBackgroundBash } from "./background-bash-completion.js";
+import { continueAfterChecklistText } from "./turn-todo-review.js";
 
 interface AssistantPersistenceAnchor {
   latestAssistantMessageId: AgentRuntimeInternal["latestAssistantMessageId"];
@@ -230,6 +231,7 @@ export async function finishModelStepWithoutToolCalls(
     );
     return "break";
   }
+  const resumeChecklistWork = continueAfterChecklistText(state);
   if (state.orchestration?.continueAfterText(state.modelResponse)) {
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
@@ -242,7 +244,7 @@ export async function finishModelStepWithoutToolCalls(
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
   }
-  if (await continueAfterBackgroundBash(this, state)) {
+  if (resumeChecklistWork || (await continueAfterBackgroundBash(this, state))) {
     // 有限后台工作必须先返回真实结果供模型收尾；此处尚未形成最终 fork/完成边界。
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
