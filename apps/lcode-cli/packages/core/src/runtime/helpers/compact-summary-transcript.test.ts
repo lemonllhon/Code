@@ -1,9 +1,91 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CompactTrigger, type ModelRequest } from "@lcode/contracts";
 import type { ModelInputMessage } from "../../agent/message-history.js";
 import { projectCompactSummaryTranscript } from "./compact-summary-transcript.js";
-import { buildCompactSummaryRequestMessages } from "../methods/compact-active-helpers.js";
+import {
+  buildCompactSummaryRequestMessages,
+  prepareCompactSummaryRequestMessages,
+} from "../methods/compact-active-helpers.js";
+import { createMockRuntime } from "../methods/lint-runtime-fixture.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
+
+test("the compact runner sends the verified source map to the model only", async () => {
+  const { runtime, model, storedEvents } = createMockRuntime();
+  const sent: ModelRequest[] = [];
+  const stream = model.streamText.bind(model);
+  Object.assign(model, {
+    privacyScope: "fixture",
+    streamText(request: ModelRequest) {
+      sent.push(request);
+      return stream(request);
+    },
+  });
+  runtime.messageHistory.addUser("Inspect the fixture");
+  runtime.messageHistory.addAssistant("", [{ id: "call", name: "Read", input: {} }]);
+  runtime.messageHistory.addToolResult("call", "Read", "First result", true);
+  runtime.messageHistory.addAssistant("Previous response");
+  runtime.messageHistory.addUser("Continue");
+  runtime.messageHistory.addAssistant("New response");
+  const result = await runtime.compactActiveConversation(undefined, runtime.rootTraceContext, [], {
+    model,
+    trigger: CompactTrigger.Manual,
+  });
+  assert.equal(result.outcome, "compacted");
+  assert.equal(sent.length, 1);
+  const request = sent[0]!;
+  const verified = request.messages.filter((m, i) => request.privacyHistory?.get(i) === m);
+  assert.match(JSON.stringify(verified), /First result/);
+  assert.doesNotMatch(JSON.stringify(verified), /New response|Continue/);
+  assert.doesNotMatch(JSON.stringify(storedEvents), /privacyHistory/);
+});
+
+test("compaction keeps privacy provenance only for completed historical messages", async () => {
+  const { runtime, model } = createMockRuntime();
+  const entries = (
+    [
+      { role: "user", content: "Prior turn" },
+      { role: "assistant", content: [{ type: "reasoning", text: "omitted" }] },
+      {
+        role: "assistant",
+        content: "old answer",
+        toolCalls: [{ id: "a", name: "Read", input: {} }],
+      },
+      { role: "tool", toolCallId: "a", toolName: "Read", content: "old result" },
+      { role: "user", content: "Historical tool result Read (a). Still real user text." },
+      { role: "assistant", content: "current answer" },
+    ] satisfies ModelInputMessage[]
+  ).map((message) => ({ message }));
+  for (const useNative of [true, false]) {
+    const { messages, privacyHistory } = await prepareCompactSummaryRequestMessages(
+      runtime,
+      entries,
+      {
+        compactModel: model,
+        compactPrompt: "Summarize",
+        modelTraceContext: runtime.rootTraceContext,
+        stripMediaForSummary: false,
+        aggressiveSummaryTranscript: true,
+        useNative,
+      },
+    );
+    const selected = messages.filter((m, i) => privacyHistory?.get(i) === m);
+    assert.equal(selected.length, useNative ? 3 : 2);
+    assert.match(JSON.stringify(selected), /old result/);
+    assert.match(JSON.stringify(selected), /old answer/);
+    assert.doesNotMatch(JSON.stringify(selected), /real user text|current answer|Summarize/);
+    assert.equal(selected.at(-1)?.role, useNative ? "tool" : "user");
+    const prefix = await prepareCompactSummaryRequestMessages(runtime, entries.slice(0, 4), {
+      compactModel: model,
+      compactPrompt: "Summarize",
+      modelTraceContext: runtime.rootTraceContext,
+      stripMediaForSummary: false,
+      preservedEntries: entries.slice(4),
+      useNative,
+    });
+    assert.equal(prefix.privacyHistory?.size, selected.length);
+  }
+});
 
 test("C08 standalone summary retains tool evidence without executable calls or signed reasoning", () => {
   const messages: ModelInputMessage[] = [

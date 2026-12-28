@@ -44,6 +44,8 @@ export interface ResolvedModelOptions {
 
 export interface ModelRequest {
   nativeContext?: { window: NativeCompactionWindow; marker: string };
+  /** 本地隐私回放，仅对本请求中仍在对应位置的历史消息对象有效。 */
+  privacyHistory?: ReadonlyMap<number, ModelInputMessage>;
   messages: ModelInputMessage[];
   tools?: ModelToolContract[];
   toolChoice?: ModelToolChoice;

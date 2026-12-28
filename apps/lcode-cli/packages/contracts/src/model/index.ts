@@ -2,6 +2,7 @@ export * from "./image-media.js";
 export { ModelToolInputErrorSchema, type ModelToolInputError } from "./tool-input-error.js";
 
 export * from "./model.js";
+export { selectPrivacyHistory } from "./privacy-history.js";
 
 export * from "./invocation-context.js";
 

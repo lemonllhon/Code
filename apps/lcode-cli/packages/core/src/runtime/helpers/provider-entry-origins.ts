@@ -1,5 +1,9 @@
 import { parseRuntimeInputPresentation } from "@lcode/contracts";
-import { isRuntimeAttachmentEntry, type RuntimeMessageEntry } from "../../agent/message-history.js";
+import {
+  isRuntimeAttachmentEntry,
+  type ModelInputMessage,
+  type RuntimeMessageEntry,
+} from "../../agent/message-history.js";
 import {
   formatIncomingMessage,
   isMidTurnInputPresentation,
@@ -47,6 +51,30 @@ function isCanonicalRealUser(entry: RuntimeMessageEntry): boolean {
 
 export function isPresentedInput(entry: RuntimeMessageEntry): boolean {
   return parseRuntimeInputPresentation(entry.metadata?.inputPresentation) !== undefined;
+}
+
+// 恢复会话后，旧轮次可能缺少占位符映射。插话和工具媒体也可投影为 user，
+// 按角色倒推会误把本轮工具内容当作历史，必须用投影前的来源确定界线。
+export function isPrivacyTurnInput(entry: RuntimeMessageEntry | undefined): boolean {
+  return (
+    entry !== undefined &&
+    entry.kind !== "attachment" &&
+    !entry.inlineGuide &&
+    isCanonicalRealUser(entry) &&
+    !entry.metadata?.inputPresentation
+  );
+}
+
+export function privacyHistoryEndIndex({
+  messages,
+  sourceEntries,
+}: {
+  messages: readonly ModelInputMessage[];
+  sourceEntries?: readonly (RuntimeMessageEntry | undefined)[];
+}): number | undefined {
+  if (!sourceEntries || sourceEntries.length !== messages.length) return undefined;
+  const index = sourceEntries.findLastIndex(isPrivacyTurnInput);
+  return index > 0 && messages[index]?.role === "user" ? index : undefined;
 }
 
 export function projectIncomingMessageEntries(

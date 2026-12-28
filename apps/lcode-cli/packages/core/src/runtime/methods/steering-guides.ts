@@ -188,6 +188,8 @@ async function drainPendingInputUnlocked(
       buildUserContentFromTurn(pendingInput.input, resolvedAttachments),
       runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata(),
     );
+    // 附件或审批反馈没有展示标记，但仍在同一轮消费。不能据此把本轮工具内容降为旧历史。
+    runtimeEntry.inlineGuide = true;
     this.messageHistory.addEntries([runtimeEntry]);
     runtimeEntries.push(runtimeEntry);
     await this.persistUserPrompt(

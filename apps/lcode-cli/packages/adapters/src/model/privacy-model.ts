@@ -24,74 +24,78 @@ export interface PrivacyModelOptions {
   scope(): PrivacyExecutionScope;
   policy(): EffectiveProviderExecutionPolicy;
 }
+function withoutPrivacyBoundary(request: ModelRequest): ModelRequest {
+  if (!("privacyHistory" in request)) return request;
+  const { privacyHistory: _local, ...payload } = request;
+  return payload;
+}
+
 function project(
   request: ModelRequest,
+  original: ModelRequest,
   engine: PrivacyEngine,
   omitted: { count: number },
 ): ModelRequest {
-  const businessText = (text: string) =>
-    privacyToolText(
-      text,
-      (t, field) => engine.mask(t, field),
-      (t) => engine.assertAllowed(t),
-      (value) => engine.maskArray(value),
-    );
+  const strict = engine.mask.bind(engine);
+  const replay = engine.maskHistory.bind(engine);
+  const checkKey = (key: string) => {
+    if (!engine.ownsPlaceholders(key)) throw new UnknownPrivacyPlaceholderError("request_input");
+  };
   return {
-    ...request,
+    ...withoutPrivacyBoundary(request),
     messages: request.messages
-      .map((message) => ({
-        ...message,
-        content:
-          typeof message.content === "string"
-            ? message.role === "tool"
-              ? businessText(message.content)
-              : engine.mask(message.content)
-            : message.content.flatMap<ModelMessageContentBlock>((block) => {
-                if (block.type === "text")
-                  return [
-                    {
-                      ...block,
-                      text:
-                        message.role === "tool"
-                          ? businessText(block.text)
-                          : engine.mask(block.text),
-                    },
-                  ];
-                if (block.type === "file" && block.text !== undefined)
-                  return [
-                    {
-                      ...block,
-                      text:
-                        message.role === "tool"
-                          ? businessText(block.text)
-                          : engine.mask(block.text),
-                    },
-                  ];
-                if (block.type === "reasoning" && message.role === "assistant") {
-                  const projected = projectPrivacyReasoning(block, engine);
-                  if (!projected) {
-                    omitted.count++;
-                    return [];
+      .map((message, index) => {
+        const mask =
+          original.privacyHistory?.get(index) === original.messages[index] ? replay : strict;
+        const source = original.messages[index]!.content;
+        const projectText = (text: string, convert = mask) =>
+          message.role === "tool"
+            ? privacyToolText(
+                text,
+                convert,
+                (t) => engine.assertAllowed(t),
+                (value) => engine.maskArray(value),
+                checkKey,
+              )
+            : convert(text);
+        return {
+          ...message,
+          content:
+            typeof message.content === "string"
+              ? projectText(message.content)
+              : message.content.flatMap<ModelMessageContentBlock>((block, blockIndex) => {
+                  if (block.type === "text") {
+                    // media 策略可能已把文件文本转换成 text，不能把它误判为历史模型正文。
+                    const missingAllowed =
+                      Array.isArray(source) && source[blockIndex]?.type === "text";
+                    return [
+                      { ...block, text: projectText(block.text, missingAllowed ? mask : strict) },
+                    ];
                   }
-                  return [projected];
-                }
-                if (block.type === "reasoning")
-                  return [{ ...block, text: engine.mask(block.text) }];
-                return [block];
-              }),
-        ...(message.toolCalls
-          ? {
-              toolCalls: message.toolCalls.map((call) => ({
-                ...call,
-                input: strings(
-                  call.input,
-                  (t, field) => engine.mask(t, field),
-                  (value) => engine.maskArray(value),
-                ),
-              })),
-            }
-          : {}),
-      }))
+                  if (block.type === "file" && block.text !== undefined)
+                    return [{ ...block, text: projectText(block.text, strict) }];
+                  if (block.type === "reasoning" && message.role === "assistant") {
+                    const projected = projectPrivacyReasoning(block, engine);
+                    if (!projected) {
+                      omitted.count++;
+                      return [];
+                    }
+                    return [projected];
+                  }
+                  if (block.type === "reasoning")
+                    return [{ ...block, text: engine.mask(block.text) }];
+                  return [block];
+                }),
+          ...(message.toolCalls
+            ? {
+                toolCalls: message.toolCalls.map((call) => ({
+                  ...call,
+                  input: strings(call.input, mask, (value) => engine.maskArray(value), checkKey),
+                })),
+              }
+            : {}),
+        };
+      })
       .filter(
         (message) =>
           message.role !== "assistant" ||
@@ -105,13 +109,25 @@ function project(
     })),
   };
 }
+
+function restoreToolInput(input: unknown, engine: PrivacyEngine) {
+  return strings(
+    input,
+    (t) => engine.restoreValue(t, true),
+    undefined,
+    (key) => {
+      engine.restore(key, true);
+    },
+  );
+}
+
 function restoreToolCall(
   call: ModelToolCall,
   engine: PrivacyEngine,
   executionObserved: boolean,
 ): ModelToolCall {
   try {
-    return { ...call, input: strings(call.input, (t) => engine.restoreValue(t, true)) };
+    return { ...call, input: restoreToolInput(call.input, engine) };
   } catch (error) {
     // 直接抛出会把单次参数错误当作整条流中断，连带丢失兄弟调用的结果。
     // 仅对尚未执行的本地调用丢弃全部参数，沿用执行器的拒绝回执。已执行的调用不可建议重做。
@@ -141,7 +157,7 @@ function restoreResult(
     ),
     toolResults: result.toolResults?.map((call) => ({
       ...call,
-      input: strings(call.input, (t) => engine.restoreValue(t, true)),
+      input: restoreToolInput(call.input, engine),
       output: strings(call.output, (t) => engine.restoreValue(t)),
     })),
     providerMetadata: { ...result.providerMetadata, executionPolicy: observation },
@@ -165,7 +181,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
     const mediaResult = await projectPrivacyMediaAsync(request, policy.privacy, engine, {
       signal: request.abortSignal,
     });
-    const projected = project(mediaResult.request, engine, omitted);
+    const projected = project(mediaResult.request, request, engine, omitted);
     const sent = JSON.stringify({ messages: projected.messages, tools: projected.tools });
     const issuedText =
       sent.match(/\{\{(?:LCODE_[A-Z]+_[a-f0-9]{32}|L_[A-Z]{2,6}_[a-z0-9]{8})\}\}/gu) ?? [];
@@ -222,13 +238,13 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
       return withModelPrivacy(model.bind(values), options);
     },
     async generateText(request) {
-      if (options.enabled?.() === false) return model.generateText(request);
+      if (options.enabled?.() === false) return model.generateText(withoutPrivacyBoundary(request));
       const { projected, engine, observation } = await prepare(request);
       return restoreResult(await model.generateText(projected), engine, observation);
     },
     async *streamText(request) {
       if (options.enabled?.() === false) {
-        yield* model.streamText(request);
+        yield* model.streamText(withoutPrivacyBoundary(request));
         return;
       }
       const { projected, engine, observation } = await prepare(request);
@@ -310,7 +326,8 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
           async compact(request: ModelRequest) {
             if (options.scope().lifetime === "request")
               throw new Error("Request-scoped privacy cannot produce a reusable native window");
-            if (options.enabled?.() === false) return model.compact!(request);
+            if (options.enabled?.() === false)
+              return model.compact!(withoutPrivacyBoundary(request));
             const { projected, scopeKey } = await prepare(request);
             const result = await model.compact!(projected);
             return result.status === "compacted"

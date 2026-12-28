@@ -1,7 +1,11 @@
 import { shouldAutoCompact } from "../../compact/policy.js";
 import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import { DEFAULT_CONTEXT_WORKING_TOKENS } from "@lcode/shared/provider-execution-policy";
-import { beginLocalTurnPreparation, type ModelRequest } from "@lcode/contracts";
+import {
+  beginLocalTurnPreparation,
+  selectPrivacyHistory,
+  type ModelRequest,
+} from "@lcode/contracts";
 import { runWithModelInvocationContext, traceContextToLogContext } from "../deps.js";
 import {
   logModelRequestMediaSummary,
@@ -22,6 +26,7 @@ import {
 import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-session-type.js";
 import { consumeModelTextStream } from "./model-stream.js";
 import { nativeContextFromEntries, nativeModelScope } from "./compact-native-context.js";
+import { privacyHistoryEndIndex } from "../helpers/provider-entry-origins.js";
 
 export async function runModelTextRequest(
   this: AgentRuntimeInternal,
@@ -146,7 +151,11 @@ export async function runModelTextRequest(
     streamRecovery: projectedOptions.streamRecovery,
     onStreamOutputDiscarded: projectedOptions.onStreamOutputDiscarded,
   };
+  const historyEnd = privacyHistoryEndIndex(projectedOptions);
   const modelRequest: ModelRequest = {
+    ...(historyEnd !== undefined && model.privacyScope
+      ? { privacyHistory: selectPrivacyHistory(projectedOptions.messages, historyEnd) }
+      : {}),
     nativeContext: nativeContextFromEntries(projectedOptions.sourceEntries ?? []),
     messages: projectedOptions.messages,
     tools: projectedOptions.tools,

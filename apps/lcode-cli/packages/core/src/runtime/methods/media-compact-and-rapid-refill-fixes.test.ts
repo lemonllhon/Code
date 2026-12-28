@@ -236,7 +236,7 @@ test("C15: compact summary projects media before transcript role rewrite and agg
     ]).flat(),
   ];
 
-  const normalSummary = await prepareCompactSummaryRequestMessages(runtime, entries, {
+  const { messages: normalSummary } = await prepareCompactSummaryRequestMessages(runtime, entries, {
     compactModel: model,
     compactPrompt: "Summarize",
     modelTraceContext: runtime.rootTraceContext,

@@ -30,6 +30,8 @@ import type { RuntimeModelTextResult, RunModelTextRequestOptions } from "../type
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import { projectCompactSummaryTranscript } from "../helpers/compact-summary-transcript.js";
+import { isPrivacyTurnInput, privacyHistoryEndIndex } from "../helpers/provider-entry-origins.js";
+import { selectPrivacyHistory, type ModelInputMessage, type ModelRequest } from "@lcode/contracts";
 
 const COMPACT_TOOL_USE_DENIAL_MESSAGE = "Tool use is not allowed during compaction";
 const COMPACT_TOOL_USE_DENIAL_REASON = "compaction agent should only produce text summary";
@@ -97,6 +99,7 @@ export async function prepareCompactSummaryRequestMessages(
     compactModel: Model;
     compactPrompt: string;
     logProjections?: boolean;
+    preservedEntries?: readonly RuntimeMessageEntry[];
     maxRetainedHistoricalMedia?: number;
     modelTraceContext: TraceContext;
     stripMediaForSummary: boolean;
@@ -104,7 +107,7 @@ export async function prepareCompactSummaryRequestMessages(
     useMidConversationSystem?: boolean;
     useNative: boolean;
   },
-): Promise<RunModelTextRequestOptions["messages"]> {
+): Promise<Pick<ModelRequest, "messages" | "privacyHistory">> {
   // 原因：此前先将 role="tool" 转录为普通 user 并剥掉 toolCallId/toolCalls，再跑媒体滑窗，
   // 导致并行工具截图分组失效、无法关联 file_path 来源，且漏掉附件路径物化。
   // 修复依据：在转录之前先物化路径并执行媒体能力/滑窗投影；需要剥图时先剥图避免误触保护上限。
@@ -170,12 +173,32 @@ export async function prepareCompactSummaryRequestMessages(
       },
     );
   }
-  return options.useNative
-    ? mediaPolicyProjection.messages
-    : projectCompactSummaryTranscript(mediaPolicyProjection.messages, {
-        aggressive: options.aggressiveSummaryTranscript,
-        targetInputBudgetTokens: options.targetInputBudgetTokens,
-      });
+  // 摘要指令是额外追加的 user，不是新一轮。先在原角色、调用 ID 均完整时
+  // 认领历史，再跟踪转录实际保留的消息，不能把转录后的 user 一概当成旧工具结果。
+  const projected = mediaPolicyProjection.messages;
+  const end = options.preservedEntries?.some(isPrivacyTurnInput)
+    ? "before-preserved-turn"
+    : privacyHistoryEndIndex(
+        options.useNative
+          ? built
+          : {
+              messages: built.messages.slice(0, -1),
+              sourceEntries: built.sourceEntries.slice(0, -1),
+            },
+      );
+  const history = selectPrivacyHistory(projected, end);
+  if (options.useNative) return { messages: projected, privacyHistory: history };
+  const origins: number[] = [];
+  const transcript = projectCompactSummaryTranscript(projected, {
+    aggressive: options.aggressiveSummaryTranscript,
+    targetInputBudgetTokens: options.targetInputBudgetTokens,
+    onRetainedMessage: (index) => origins.push(index),
+  });
+  const privacyHistory = new Map<number, ModelInputMessage>();
+  for (const [index, source] of origins.entries()) {
+    if (history.has(source)) privacyHistory.set(index, transcript[index]!);
+  }
+  return { messages: transcript, privacyHistory };
 }
 
 export function buildCompactSummaryRequestMessages(

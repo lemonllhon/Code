@@ -155,6 +155,7 @@ export async function requestCompactConversationSummary(
           }))
         : compactTools;
     const projectionArgs = {
+      preservedEntries,
       aggressiveSummaryTranscript,
       archiveReadAvailable: options.archiveReadAvailable,
       compactModel,
@@ -166,16 +167,17 @@ export async function requestCompactConversationSummary(
       useMidConversationSystem,
       useNative,
     };
-    const projectedRequestMessages = await prepareCompactSummaryRequestMessages(
-      this,
-      entriesForSummary,
-      { ...projectionArgs, logProjections: true },
-    );
+    const { messages: projectedRequestMessages, privacyHistory } =
+      await prepareCompactSummaryRequestMessages(this, entriesForSummary, {
+        ...projectionArgs,
+        logProjections: true,
+      });
     const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
     const projectedRecordableMessages =
       recordableEntries === entriesForSummary
         ? projectedRequestMessages
-        : await prepareCompactSummaryRequestMessages(this, recordableEntries, projectionArgs);
+        : (await prepareCompactSummaryRequestMessages(this, recordableEntries, projectionArgs))
+            .messages;
     const summaryHadMedia = countCompactMediaBlocks(projectedRequestMessages) > 0;
 
     const modelRequestEvent = this.createEvent(
@@ -198,6 +200,7 @@ export async function requestCompactConversationSummary(
     const networkEventStartIndex = events.length;
     const compactSummaryMaxOutputTokens = capCompactSummaryMaxOutputTokens(compactModel);
     const compactModelRequest = {
+      ...(privacyHistory?.size && compactModel.privacyScope ? { privacyHistory } : {}),
       abortSignal: options.abortSignal,
       maxOutputTokens: compactSummaryMaxOutputTokens,
       messages: projectedRequestMessages,
@@ -238,6 +241,7 @@ export async function requestCompactConversationSummary(
           () =>
             compactModel.compact!({
               messages: projectedRequestMessages,
+              ...(compactModelRequest.privacyHistory ? { privacyHistory } : {}),
               tools: requestTools,
               nativeContext: nativeContextFromEntries(entriesForSummary),
               abortSignal: options.abortSignal,

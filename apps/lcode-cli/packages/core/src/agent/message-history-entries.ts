@@ -218,6 +218,7 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
       : {}),
     ...(entry.archiveUsageSignature ? { archiveUsageSignature: entry.archiveUsageSignature } : {}),
     ...(entry.queryScope ? { queryScope: entry.queryScope } : {}),
+    ...(entry.inlineGuide ? { inlineGuide: true as const } : {}),
   };
 }
 

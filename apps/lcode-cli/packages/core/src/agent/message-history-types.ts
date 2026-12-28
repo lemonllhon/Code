@@ -68,6 +68,8 @@ export interface RuntimeMessageMessageEntry {
   }>;
   /** 仅在当前 query 内生效；不得进入 canonical history 或 Session persistence。 */
   queryScope?: "output_token_continuation";
+  /** 行内消费的同轮输入。只用于运行时投影，不影响用户身份、压缩保留和持久化。 */
+  inlineGuide?: true;
 }
 
 export interface RuntimeAttachmentEntry {

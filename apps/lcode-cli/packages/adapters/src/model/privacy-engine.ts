@@ -23,6 +23,9 @@ export interface PrivacyEngineState {
   sent: [string, PrivacyPrefix][];
 }
 const TOKEN = /\{\{(?:LCODE_[A-Z]+_[a-f0-9]{32}|L_[A-Z]{2,6}_[a-z0-9]{8})\}\}/gu;
+const UNAVAILABLE = "[LCODE_KNOWN_VALUE_UNAVAILABLE]";
+// 模型可能在后续摘要中复述缺失标记。即使它处于凭据字段也不能签发可执行的映射。
+const INPUT_ATOM = new RegExp(`${TOKEN.source}|${escapePrivacyLiteral(UNAVAILABLE)}`, "gu");
 const MAX_BYTES = 8_000_000;
 const MAX_MATCHES = 20_000;
 type Span = { start: number; end: number; value: string; kind: string };
@@ -129,6 +132,9 @@ export class PrivacyEngine {
   mask(text: string, field?: string): string {
     return this.project(text, true, field);
   }
+  maskHistory(text: string, field?: string): string {
+    return this.project(text, true, field, true);
+  }
   /** 为图片涂黑框签发 18 字符视觉短令牌，并与正文占位符共享同一加密映射表。 */
   issueVisualToken(value: string, kind: string): string {
     if (value.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
@@ -177,12 +183,16 @@ export class PrivacyEngine {
       ? JSON.parse(restored)
       : restored;
   }
-  private project(text: string, commit: boolean, field?: string): string {
+  private project(text: string, commit: boolean, field?: string, history = false): string {
     if (text.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
     const placeholders: Placeholder[] = [];
     const expected = new Map<string, number>();
-    for (const match of text.matchAll(TOKEN)) {
-      if (!this.values.has(match[0])) throw new UnknownPrivacyPlaceholderError("request_input");
+    let unavailable: Set<string> | undefined;
+    for (const match of text.matchAll(INPUT_ATOM)) {
+      if (match[0] !== UNAVAILABLE && !this.values.has(match[0])) {
+        if (!history) throw new UnknownPrivacyPlaceholderError("request_input");
+        (unavailable ??= new Set()).add(match[0]);
+      }
       if (placeholders.length >= MAX_MATCHES) throw new Error("Privacy match budget exceeded");
       placeholders.push({
         start: match.index!,
@@ -283,7 +293,11 @@ export class PrivacyEngine {
       this.bytes += delta;
       this.sent.set(sourceKey, prefix);
     }
-    return result;
+    // 冷恢复或切换供应商后，不能跨作用域还原。先按原文执行阻止规则并脱敏相邻值，
+    // 最后只改发送副本。KNOWN_ 是严格工具校验的保留前缀，不给缺失值签发映射。
+    return unavailable
+      ? result.replace(TOKEN, (token) => (unavailable.has(token) ? UNAVAILABLE : token))
+      : result;
   }
   restore(text: string, strict = false, json = false): string {
     // 原因：已知映射的真实值可以含字面 LCODE 前缀；只验证模型给出的语法，不二次解释还原后的明文。

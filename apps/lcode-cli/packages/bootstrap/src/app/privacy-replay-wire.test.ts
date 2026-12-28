@@ -1,6 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { matrixFixture, syntheticSecret } from "./testing/global-policy-wire-fixture.js";
+import { wireReply } from "./testing/global-policy-wire-response.js";
+
+for (const streaming of ["on", "off"] as const)
+  test(`real App/Runner ${streaming}: a missing historical value does not block the next turn`, async (t) => {
+    const f = await matrixFixture(t, streaming);
+    const token = "{{LCODE_SECRET_0123456789abcdef0123456789abcdef}}";
+    const policy = { privacy: { secrets: true } };
+    f.setPreferences({ privacyProtectionEnabled: false, policy });
+    await f.app.setModel(
+      {
+        providerId: "custom:openai-chat-completions",
+        modelId: "fixture",
+        options: { reasoningLevel: "off", speed: "default" },
+      },
+      { transient: true },
+    );
+    f.setReply((api, _, stream) => wireReply(api, `Historical value: ${token}`, stream));
+    await f.app.submitPrompt("Initial request");
+    f.setPreferences({ privacyProtectionEnabled: true, policy });
+    f.setAuthProtocol("openai-chat-completions");
+    await f.app.setModel(
+      { providerId: "oauth:zai", modelId: "fixture", options: { reasoningLevel: "off" } },
+      { transient: true },
+    );
+    f.setReply((api, _, stream) => wireReply(api, "Done", stream));
+    await f.app.submitPrompt(`Continue safely. api_key=${syntheticSecret}`);
+    assert.equal(f.requests.length, 2);
+    const body = f.requests[1]!.body;
+    assert.ok(body.includes("Historical value: [LCODE_KNOWN_VALUE_UNAVAILABLE]"));
+    assert.ok(!body.includes(token) && !body.includes(syntheticSecret));
+    assert.ok(!body.includes("privacyHistory"));
+  });
 
 for (const streaming of ["on", "off"] as const)
   for (const protocol of ["anthropic-messages", "openai-chat-completions"] as const)

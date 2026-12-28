@@ -24,6 +24,7 @@ type CompactSummaryModelRequest = {
   abortSignal?: AbortSignal;
   maxOutputTokens?: number;
   messages: Parameters<Model["generateText"]>[0]["messages"];
+  privacyHistory?: Parameters<Model["generateText"]>[0]["privacyHistory"];
   modelCall?: ModelInvocationContext["modelCall"];
   modelRequestSessionType?: ModelInvocationContext["modelRequestSessionType"];
   metadata?: ModelInvocationContext["metadata"];
@@ -303,6 +304,7 @@ function compactModelStream(
 function cleanRequest(request: CompactSummaryModelRequest) {
   return {
     messages: request.messages,
+    ...(request.privacyHistory ? { privacyHistory: request.privacyHistory } : {}),
     tools: request.tools,
     abortSignal: request.abortSignal,
     ...(request.maxOutputTokens !== undefined
