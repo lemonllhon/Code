@@ -9,6 +9,8 @@ export const memoryRecallItemSchema = z.object({
   title: z.string().trim().min(1).max(256),
   description: z.string().max(512).optional(),
   type: z.enum(["user", "feedback", "project", "reference"]).optional(),
+  // 本轮是否选入模型上下文。旧版快照没有记录这一事实，不能把缺失值当成未注入。
+  injected: z.boolean().optional(),
 });
 export type MemoryRecallItem = z.infer<typeof memoryRecallItemSchema>;
 

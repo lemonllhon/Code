@@ -2034,6 +2034,7 @@ function ConversationStatusPanelImpl({
           ) : null}
           {canRenderContextReadout && contextReadout ? (
             <ConversationContextReadoutSection
+              key={executionSessionId}
               controller={contextReadout}
               orderClassName={hasActiveExecution ? "order-4" : "order-1"}
               separated={

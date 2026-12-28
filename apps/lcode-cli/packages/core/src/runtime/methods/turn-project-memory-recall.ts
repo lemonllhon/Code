@@ -74,17 +74,14 @@ export async function prepareProjectMemoryRecallForTurn(
         : {}),
     });
     const prepared: PreparedProjectMemoryRecall = {};
-    // 合并未屏蔽前的顶层候选与实际注入项：确保已屏蔽记忆仍可在面板恢复，同时新补位注入的记忆也完整可见。
-    const recalledItems = toMemoryRecallItems([
-      ...(outcome.candidateResults ?? []),
-      ...outcome.results,
-    ]);
+    const recalledItems = toMemoryRecallItems(outcome.results, outcome.candidateResults);
     if (recalledItems.length > 0) {
       prepared.recalledItems = recalledItems;
     }
     if (outcome.attachment) {
       prepared.attachment = outcome.attachment;
-      prepared.matchCount = outcome.results.length;
+      // 同一文件可贡献多段正文。任务卡与右栏按同一份去重后的文件清单计数。
+      prepared.matchCount = recalledItems.filter((item) => item.injected).length;
       if (runtime.config?.memory?.observationEnabled === true) {
         prepared.injection = freezeMemoryInjection(outcome.results);
         prepared.scope = {

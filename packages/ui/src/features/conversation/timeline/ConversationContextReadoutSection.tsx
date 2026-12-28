@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   BookOpenIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   LayersIcon,
   SlidersHorizontalIcon,
@@ -15,7 +14,13 @@ import {
   ContextPreviewModal,
   type ContextPreviewModalTarget,
 } from "./ConversationContextPreviewCard.js";
-import { ContextMemoryItemRow, ContextRuleItemRow } from "./ConversationContextReadoutRows.js";
+import {
+  ContextChevron,
+  ContextMemoryItemRow,
+  ContextRuleItemRow,
+  MemoryGroup,
+} from "./ConversationContextReadoutRows.js";
+import type { MemoryRecallReadoutItem } from "./conversationContextReadoutModel.js";
 import type { ConversationContextReadoutController } from "./useConversationContextReadout.js";
 
 const ROW_HEADER_CLASS =
@@ -25,17 +30,9 @@ const TRAY_LIST_CLASS =
 const MANAGE_BTN_CLASS =
   "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused";
 
-type ModalTargetRef = { kind: "rule"; key: string } | { kind: "memory"; filename: string };
-
-function ContextChevron({ expanded }: { expanded: boolean }) {
-  const Icon = expanded ? ChevronDownIcon : ChevronRightIcon;
-  return (
-    <Icon
-      className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
-      aria-hidden="true"
-    />
-  );
-}
+type ModalTargetRef =
+  | { kind: "rule"; key: string }
+  | { kind: "memory"; filename: string; turnId?: string };
 
 function ContextManageButton({
   testId,
@@ -82,6 +79,7 @@ export function ConversationContextReadoutSection({
     loadRulePreview,
     loadMemoryPreview,
   } = controller;
+  const recall = model.memoryRecall;
 
   const modalTarget = useMemo<ContextPreviewModalTarget | null>(() => {
     if (!modalRef) return null;
@@ -89,9 +87,12 @@ export function ConversationContextReadoutSection({
       const rule = model.projectRules.items.find((entry) => entry.key === modalRef.key);
       return rule ? { kind: "rule", rule } : null;
     }
-    const item = model.memoryRecall.items.find((entry) => entry.filename === modalRef.filename);
+    if (modalRef.turnId !== recall.turnId) return null;
+    const matches = (entry: MemoryRecallReadoutItem) => entry.filename === modalRef.filename;
+    const item =
+      recall.current.find(matches) ?? recall.history.find(matches) ?? recall.muted.find(matches);
     return item ? { kind: "memory", item } : null;
-  }, [modalRef, model.memoryRecall.items, model.projectRules.items]);
+  }, [modalRef, recall, model.projectRules.items]);
 
   const modelPromptValueText = model.modelPrompt.matched
     ? intl.formatMessage(
@@ -108,15 +109,31 @@ export function ConversationContextReadoutSection({
       : intl.formatMessage({ id: "chat.statusPanel.context.projectRulesEmpty" });
 
   const memoryCountText =
-    model.memoryRecall.totalCount > 0
+    recall.currentCount > 0
       ? intl.formatMessage(
           { id: "chat.statusPanel.context.memoryRecallCount" },
-          { count: String(model.memoryRecall.activeCount) },
+          { count: String(recall.currentCount) },
         )
       : intl.formatMessage({ id: "chat.statusPanel.context.memoryRecallEmpty" });
 
   const modelPromptClickable = Boolean(!readOnly && onOpenModelPromptSettings);
   const modalOpen = modalTarget !== null;
+  const renderMemory = (item: MemoryRecallReadoutItem) => (
+    <ContextMemoryItemRow
+      key={item.filename}
+      item={item}
+      isPending={pendingMuteFilenames.has(item.filename)}
+      activeHoverId={activeHoverId}
+      onHoverIdChange={setActiveHoverId}
+      hoverDisabled={modalOpen}
+      loadMemoryPreview={loadMemoryPreview}
+      onSelect={() => {
+        setActiveHoverId(null);
+        setModalRef({ kind: "memory", filename: item.filename, turnId: recall.turnId });
+      }}
+      onToggleMute={readOnly ? undefined : onToggleMuteMemory}
+    />
+  );
 
   return (
     <section
@@ -257,12 +274,11 @@ export function ConversationContextReadoutSection({
       {/* 记忆召回（支持按条屏蔽 / 恢复并持久化到当前会话） */}
       <div className="min-w-0">
         <ContextOverviewHoverTrigger
-          enabled={!memoryExpanded && !modalOpen && model.memoryRecall.items.length > 0}
+          enabled={!memoryExpanded && !modalOpen && recall.current.length > 0}
           kind="memory-overview"
           activeHoverId={activeHoverId}
           onHoverIdChange={setActiveHoverId}
-          memories={model.memoryRecall.items}
-          activeMemoryCount={model.memoryRecall.activeCount}
+          memories={recall.current}
         >
           <button
             type="button"
@@ -284,76 +300,57 @@ export function ConversationContextReadoutSection({
             <span className="min-w-0 flex-1 truncate text-right text-ui-xs tabular-nums">
               <span
                 className={
-                  model.memoryRecall.activeCount > 0
+                  recall.currentCount > 0
                     ? "font-medium text-foreground-subtle"
                     : "text-foreground-subtlest"
                 }
               >
                 {memoryCountText}
               </span>
-              {model.memoryRecall.mutedCount > 0 ? (
-                <span className="ml-1 text-foreground-subtlest">
-                  {intl.formatMessage(
-                    { id: "chat.statusPanel.context.memoryRecallMutedSuffix" },
-                    { count: String(model.memoryRecall.mutedCount) },
-                  )}
-                </span>
-              ) : null}
             </span>
             <ContextChevron expanded={memoryExpanded} />
           </button>
         </ContextOverviewHoverTrigger>
 
         {memoryExpanded ? (
-          <div data-testid="status-panel-context-memory-recall-list" className={TRAY_LIST_CLASS}>
-            {model.memoryRecall.items.length > 0 ? (
-              <>
-                {model.memoryRecall.items.map((item) => (
-                  <ContextMemoryItemRow
-                    key={item.filename}
-                    item={item}
-                    isPending={pendingMuteFilenames.has(item.filename)}
-                    activeHoverId={activeHoverId}
-                    onHoverIdChange={setActiveHoverId}
-                    hoverDisabled={modalOpen}
-                    loadMemoryPreview={loadMemoryPreview}
-                    onSelect={() => {
-                      setActiveHoverId(null);
-                      setModalRef({ kind: "memory", filename: item.filename });
-                    }}
-                    onToggleMute={onToggleMuteMemory}
-                  />
-                ))}
-                <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-1">
-                  <span className="min-w-0 truncate px-1 text-ui-xs text-foreground-subtlest">
-                    {intl.formatMessage({
-                      id: "chat.statusPanel.context.memoryMuteNextTurnHint",
-                    })}
-                  </span>
-                  {onOpenMemorySettings ? (
-                    <ContextManageButton
-                      testId="status-panel-context-manage-memory"
-                      label={intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
-                      onClick={onOpenMemorySettings}
-                    />
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="px-1.5 py-1 text-ui-xs leading-4.5 text-foreground-subtle">
-                  {intl.formatMessage({ id: "chat.statusPanel.context.memoryRecallEmptyHint" })}
-                </p>
+          <div
+            key={recall.turnId}
+            data-testid="status-panel-context-memory-recall-list"
+            className={cn(TRAY_LIST_CLASS, "max-h-56")}
+          >
+            {recall.current.map(renderMemory)}
+            {recall.currentCount === 0 && (
+              <p className="px-1.5 py-1 text-ui-xs leading-4.5 text-foreground-subtle">
+                {intl.formatMessage({ id: "chat.statusPanel.context.memoryRecallEmptyHint" })}
+              </p>
+            )}
+            {recall.currentCount > recall.current.length && (
+              <p className="px-1.5 py-1 text-ui-xs text-foreground-subtle">
+                {intl.formatMessage(
+                  { id: "chat.statusPanel.context.memoryNowMuted" },
+                  { count: String(recall.currentCount - recall.current.length) },
+                )}
+              </p>
+            )}
+            {recall.history.length > 0 && (
+              <MemoryGroup kind="history" items={recall.history} renderItem={renderMemory} />
+            )}
+            {recall.muted.length > 0 && (
+              <MemoryGroup kind="muted" items={recall.muted} renderItem={renderMemory} />
+            )}
+            {!readOnly && (onToggleMuteMemory || onOpenMemorySettings) && (
+              <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-1">
+                <span className="min-w-0 px-1 text-ui-xs text-foreground-subtlest">
+                  {intl.formatMessage({ id: "chat.statusPanel.context.memoryMuteNextTurnHint" })}
+                </span>
                 {onOpenMemorySettings ? (
-                  <div className="flex justify-end border-t border-border/60 pt-1">
-                    <ContextManageButton
-                      testId="status-panel-context-manage-memory"
-                      label={intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
-                      onClick={onOpenMemorySettings}
-                    />
-                  </div>
+                  <ContextManageButton
+                    testId="status-panel-context-manage-memory"
+                    label={intl.formatMessage({ id: "chat.statusPanel.context.manageMemory" })}
+                    onClick={onOpenMemorySettings}
+                  />
                 ) : null}
-              </>
+              </div>
             )}
           </div>
         ) : null}

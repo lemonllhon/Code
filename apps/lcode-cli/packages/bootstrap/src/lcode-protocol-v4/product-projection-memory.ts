@@ -25,7 +25,8 @@ export function mergeMemoryRecallItems(
       prev &&
       prev.title === item.title &&
       prev.description === item.description &&
-      prev.type === item.type
+      prev.type === item.type &&
+      prev.injected === item.injected
     ) {
       continue;
     }

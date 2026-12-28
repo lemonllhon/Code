@@ -8,7 +8,15 @@ import { collectTurnWaitFacts, recordTurnWaitBatch } from "./turn-wait-facts.js"
 
 test("waiting counts adopted memory once and never reports muted candidates or their text", async () => {
   const candidateResults = [{ filename: "ignored.md" }, { filename: "private.md" }];
-  for (const matches of [0, 1]) {
+  const passages = [
+    { filename: "private.md", content: "first passage" },
+    { filename: "private.md", content: "second passage" },
+  ];
+  for (const { results, matches } of [
+    { results: [], matches: 0 },
+    { results: passages, matches: 1 },
+    { results: [...passages, { filename: "replacement.md", content: "replacement" }], matches: 2 },
+  ]) {
     let calls = 0;
     const runtime = {
       config: {},
@@ -20,7 +28,7 @@ test("waiting counts adopted memory once and never reports muted candidates or t
           return {
             attachment: matches ? "private memory" : undefined,
             candidateResults,
-            results: candidateResults.slice(1, 1 + matches),
+            results,
           };
         },
       },
@@ -34,9 +42,16 @@ test("waiting counts adopted memory once and never reports muted candidates or t
     await appendProjectMemoryRecallForTurn(runtime, state);
     await appendProjectMemoryRecallForTurn(runtime, state);
     assert.equal(calls, 1);
-    assert.equal(state.memoryRecallItems?.length, 2);
-    assert.equal(state.turnRequestState.entries.length, matches);
-    assert.deepEqual(collectTurnWaitFacts(state), matches ? { memoryMatches: 1 } : {});
+    const items = state.memoryRecallItems;
+    assert.ok(items);
+    assert.equal(items.length, matches === 2 ? 3 : 2);
+    assert.deepEqual(Object.fromEntries(items.map((item) => [item.filename, item.injected])), {
+      "ignored.md": false,
+      "private.md": matches > 0,
+      ...(matches === 2 ? { "replacement.md": true } : {}),
+    });
+    assert.equal(state.turnRequestState.entries.length, matches ? 1 : 0);
+    assert.deepEqual(collectTurnWaitFacts(state), matches ? { memoryMatches: matches } : {});
   }
 });
 

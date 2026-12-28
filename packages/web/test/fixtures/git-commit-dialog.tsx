@@ -44,6 +44,7 @@ import {
 } from "@/features/conversation/timeline/V4ConversationContext.js";
 import { ConversationCommitMessageButton } from "@/features/composer/core/ConversationCommitMessageButton.js";
 import { ConversationStatusPanel } from "@/features/conversation/timeline/ConversationStatusPanel.js";
+import { buildConversationContextReadoutModel } from "@/features/conversation/timeline/conversationContextReadoutModel.js";
 import type { ConversationContextReadoutController } from "@/features/conversation/timeline/useConversationContextReadout.js";
 import {
   canGenerateSessionCommitSummary,
@@ -1086,6 +1087,7 @@ function StatusPanelStageFixture() {
   const [layoutMode, setLayoutMode] = useState<"none" | "auto" | "inline">("auto");
   const [variant, setVariant] = useState<"mini" | "panel" | null>(null);
   const [mutedFiles, setMutedFiles] = useState<string[]>([]);
+  const [recallTurn, setRecallTurn] = useState<1 | 2 | 3>(1);
 
   const stageAgents = SPECIALIST_ROLE_PRESETS.map((preset) => ({
     id: `built-in:built-in:${preset.name}`,
@@ -1102,13 +1104,14 @@ function StatusPanelStageFixture() {
     readOnly: preset.readOnly,
   }));
 
+  const layoutMemory = {
+    filename: "panel-layout.md",
+    title: "状态面板宽屏自适应高度与窄屏浮层断点规则",
+    description: "宽屏态放开面板高度并保持底部留白，窄屏保持 64dvh 浮层上限。",
+    type: "project" as const,
+  };
   const memoryItems = [
-    {
-      filename: "panel-layout.md",
-      title: "状态面板宽屏自适应高度与窄屏浮层断点规则",
-      description: "宽屏态放开面板高度并保持底部留白，窄屏保持 64dvh 浮层上限。",
-      type: "project" as const,
-    },
+    layoutMemory,
     {
       filename: "git-workflow.md",
       title: "提交审核与分支切换默认沿用当前工作树身份",
@@ -1127,7 +1130,33 @@ function StatusPanelStageFixture() {
       description: "优先使用人类可读模型标签，无标签时回退模型 ID。",
       type: "project" as const,
     },
-  ].map((item) => ({ ...item, muted: mutedFiles.includes(item.filename) }));
+  ].map((item) => ({ ...item, injected: true }));
+  // 直接走产品的轮头投影，避免固定四条的假数据掩盖跨轮累计和空轮泄漏。
+  const rows = [
+    memoryItems,
+    [
+      { ...layoutMemory, injected: false },
+      { filename: "report-review.md", title: "核对报告摘要", injected: true },
+      { filename: "test-results.md", title: "复核测试结果", injected: true },
+      { filename: "evidence.md", title: "检查验证依据", injected: true },
+      { filename: "coverage.md", title: "标记未覆盖场景", injected: true },
+    ],
+    [],
+  ]
+    .slice(0, recallTurn)
+    .map(
+      (memoryRecall, index): ConversationRow => ({
+        kind: "turnHeader",
+        rowId: index + 1,
+        turnId: `recall-${index + 1}`,
+        origin: "userInput",
+        state: "completedSuccess",
+        startedAt: 1000 * (index + 1),
+        createdAt: 1000 * (index + 1),
+        createdAtSeq: index + 1,
+        memoryRecall,
+      }),
+    );
 
   const rulePreviewBody = [
     "# 核心原则",
@@ -1183,12 +1212,8 @@ function StatusPanelStageFixture() {
         summaryNames: ["AGENTS.md"],
         overflowCount: 1,
       },
-      memoryRecall: {
-        items: memoryItems,
-        activeCount: memoryItems.filter((item) => !item.muted).length,
-        mutedCount: memoryItems.filter((item) => item.muted).length,
-        totalCount: memoryItems.length,
-      },
+      memoryRecall: buildConversationContextReadoutModel({ rows, mutedMemoryFilenames: mutedFiles })
+        .memoryRecall,
     },
     onOpenModelPromptSettings: () => {},
     onOpenProjectRulesSettings: () => {},
@@ -1225,11 +1250,13 @@ function StatusPanelStageFixture() {
   ).__statusPanelStageFixture = {
     configure: (params: {
       stageHeight?: number;
+      recallTurn?: 1 | 2 | 3;
       richContent?: boolean;
       layoutMode?: "none" | "auto" | "inline";
       variant?: "mini" | "panel" | null;
     }) => {
       if (params.stageHeight !== undefined) setStageHeight(params.stageHeight);
+      if (params.recallTurn !== undefined) setRecallTurn(params.recallTurn);
       if (params.richContent !== undefined) setRichContent(params.richContent);
       if (params.layoutMode !== undefined) setLayoutMode(params.layoutMode);
       if (params.variant !== undefined) setVariant(params.variant);

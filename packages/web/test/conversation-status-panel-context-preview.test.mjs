@@ -3,6 +3,89 @@ import { mkdir } from "node:fs/promises";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function checkMemoryTurns(page, panel, { mobile }) {
+  const main = panel.getByTestId("status-panel-context-memory-recall");
+  const history = panel.getByTestId("status-panel-context-memory-history-toggle");
+  const muted = panel.getByTestId("status-panel-context-memory-muted-toggle");
+  const items = panel.getByTestId("status-panel-context-memory-item");
+  const layout = panel.locator('[data-memory-filename="panel-layout.md"]');
+  const oldRule = panel.locator('[data-memory-filename="git-workflow.md"]');
+  const dialog = page.getByTestId("status-panel-context-preview-dialog");
+  const switchTurn = (recallTurn) =>
+    page.evaluate(
+      (turn) => globalThis.__statusPanelStageFixture.configure({ recallTurn: turn }),
+      recallTurn,
+    );
+
+  // 屏蔽只影响后续轮次，本轮已发生的四次注入仍应计数。
+  await layout.getByTestId("status-panel-context-memory-mute-toggle").click();
+  assert.match(await main.textContent(), /本轮命中\s*4\s*条/u);
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await items.count(), 3);
+  await muted.click();
+  assert.equal(await layout.getAttribute("data-memory-muted"), "true");
+
+  // 第二轮四个新文件加一个未注入候选，不能显示历史累计八条。
+  await switchTurn(2);
+  await panel.locator('[data-memory-filename="report-review.md"]').waitFor();
+  assert.match(await main.textContent(), /本轮命中\s*4\s*条/u);
+  assert.equal(await items.count(), 4);
+  assert.equal(await oldRule.count(), 0);
+  assert.equal(await layout.count(), 0);
+  await panel.getByTestId("status-panel-context-project-rules").click();
+  await page.mouse.move(0, 0);
+  await panel.getByTestId("status-panel-context-memory-recall-list").scrollIntoViewIfNeeded();
+  await panel.screenshot({
+    path: `.artifacts/conversation-status-panel/memory-current-turn-${mobile ? 390 : 1440}.png`,
+  });
+  if (!mobile) {
+    await main.click();
+    await page.mouse.move(0, 0);
+    await main.hover();
+    const overview = page.locator(
+      '[data-testid="status-panel-context-hover-preview"][data-preview-kind="memory-overview"]',
+    );
+    await overview.waitFor({ state: "visible" });
+    const text = await overview.textContent();
+    assert.match(text, /核对报告摘要/u);
+    assert.doesNotMatch(text, /提交审核与分支切换|状态面板宽屏自适应/u);
+    await main.click();
+  }
+
+  await history.click();
+  await oldRule.waitFor({ state: "visible" });
+  if (mobile) {
+    await oldRule.getByTestId("status-panel-context-memory-trigger").click();
+    await dialog.waitFor({ state: "visible" });
+    assert.match(await dialog.textContent(), /历史/u);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  }
+  await muted.click();
+  assert.equal(await layout.getAttribute("data-memory-muted"), "true");
+  if (mobile) {
+    await layout.getByTestId("status-panel-context-memory-mute-toggle").click();
+    assert.equal(await muted.count(), 0);
+    assert.match(await main.textContent(), /本轮命中\s*4\s*条/u);
+    await history.click();
+    assert.equal(await layout.count(), 0, "恢复候选不能将其补记为本轮命中");
+  }
+
+  await switchTurn(3);
+  await main.filter({ hasText: "本轮暂无命中" }).waitFor();
+  assert.equal(await items.count(), 0, "新轮无召回，旧轮和屏蔽组应重置为折叠");
+  if (!mobile) {
+    await muted.click();
+    await layout.getByTestId("status-panel-context-memory-mute-toggle").click();
+    assert.equal(await muted.count(), 0);
+    assert.equal(await items.count(), 0);
+  }
+  await history.click();
+  assert.equal(await items.count(), 8);
+  assert.equal(await layout.getAttribute("data-memory-muted"), "false");
+  assert.match(await main.textContent(), /本轮暂无命中/u);
+}
+
 test(
   "状态面板项目规则与记忆召回悬停左浮预览、滚动可读及 390px 触屏点击详情互不干扰",
   { timeout: 120_000 },
@@ -79,7 +162,9 @@ test(
 
         // 将鼠标直接移入浮层卡内应保持打开且正文容器可滚动
         await ruleHover.hover();
-        const ruleScrollCheck = await ruleHover.evaluate((el) => {
+        const ruleScrollCheck = await ruleHover.evaluate(async (el) => {
+          // HoverCard 从右侧滑入时已可见，应在动画落位后检查与面板的实际间距。
+          await Promise.all(el.getAnimations().map((animation) => animation.finished));
           const panelEl = document.querySelector('[data-testid="chat-summary-panel"]');
           const scroller = el.querySelector(".lcode-panel-scroll");
           const rect = el.getBoundingClientRect();
@@ -93,7 +178,10 @@ test(
             scrollTop: scroller?.scrollTop ?? 0,
           };
         });
-        assert.ok(ruleScrollCheck.hoverRight <= ruleScrollCheck.panelLeft + 1);
+        assert.ok(
+          ruleScrollCheck.hoverRight <= ruleScrollCheck.panelLeft + 1,
+          JSON.stringify(ruleScrollCheck),
+        );
         assert.ok(
           ruleScrollCheck.scrollHeight > ruleScrollCheck.clientHeight &&
             ruleScrollCheck.scrollTop > 0,
@@ -133,15 +221,7 @@ test(
           path: ".artifacts/conversation-status-panel/context-hover-memory-1440.png",
         });
 
-        // 6. 点击右侧「屏蔽」按钮：正常切换屏蔽状态且不弹详情弹窗
-        await firstMemoryItem.getByTestId("status-panel-context-memory-mute-toggle").click();
-        await waitFrames(page);
-        assert.equal(await firstMemoryItem.getAttribute("data-memory-muted"), "true");
-        assert.equal(
-          await page.getByTestId("status-panel-context-preview-dialog").count(),
-          0,
-          "点击屏蔽按钮不得打开详情弹窗",
-        );
+        await checkMemoryTurns(page, panel, { mobile: false });
 
         assert.deepEqual(errors, []);
       } finally {
@@ -211,10 +291,7 @@ test(
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
 
-        await firstMem.getByTestId("status-panel-context-memory-mute-toggle").click();
-        await waitFrames(page);
-        assert.equal(await firstMem.getAttribute("data-memory-muted"), "true");
-        assert.equal(await dialog.count(), 0);
+        await checkMemoryTurns(page, panel, { mobile: true });
 
         assert.deepEqual(errors, []);
       } finally {

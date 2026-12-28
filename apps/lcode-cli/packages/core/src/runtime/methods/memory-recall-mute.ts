@@ -162,11 +162,7 @@ export async function setMutedMemoryRecall(
 
   const trace = options.traceContext ?? this.rootTraceContext;
   await this.appendEvent(
-    this.createEvent(
-      SessionEventType.MemoryRecallMuteChanged,
-      { mutedFilenames: sorted },
-      trace,
-    ),
+    this.createEvent(SessionEventType.MemoryRecallMuteChanged, { mutedFilenames: sorted }, trace),
     trace,
   );
   return { changed: true, mutedFilenames: sorted };
@@ -196,13 +192,14 @@ function deriveMemoryTitle(filename: string, description?: string): string {
  */
 export function toMemoryRecallItems(
   results: readonly MemoryRecallResult[],
+  candidates: readonly MemoryRecallResult[] = [],
 ): MemoryRecallItem[] {
   const items: MemoryRecallItem[] = [];
   const seen = new Set<string>();
-  for (const result of results) {
-    if (items.length >= MEMORY_RECALL_PROJECTION_MAX_ITEMS) break;
+  const append = (result: MemoryRecallResult, injected: boolean) => {
+    if (items.length >= MEMORY_RECALL_PROJECTION_MAX_ITEMS) return;
     const filename = normalizeMutedMemoryFilename(result.filename);
-    if (!filename || seen.has(filename)) continue;
+    if (!filename || seen.has(filename)) return;
     seen.add(filename);
     const trimmedDescription = result.description?.trim();
     const title = deriveMemoryTitle(filename, trimmedDescription);
@@ -213,9 +210,13 @@ export function toMemoryRecallItems(
     items.push({
       filename,
       title,
+      injected,
       ...(description && description !== title ? { description } : {}),
       ...(result.type ? { type: result.type } : {}),
     });
-  }
+  };
+  // 实际入选的文件（包括屏蔽后补位的文件）优先。候选可能同名，不能覆盖已注入事实。
+  for (const result of results) append(result, true);
+  for (const candidate of candidates) append(candidate, false);
   return items;
 }

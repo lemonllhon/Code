@@ -125,13 +125,19 @@ export function MemoryPreviewHeaderContent({ item }: { item: MemoryRecallReadout
           <span
             className={cn(
               "rounded px-1.5 py-0.5 text-ui-xs",
-              item.muted ? "bg-warning/15 text-warning" : "bg-success/15 text-success",
+              item.muted
+                ? "bg-warning/15 text-warning"
+                : item.historical
+                  ? "bg-foreground/6 text-foreground-subtle"
+                  : "bg-success/15 text-success",
             )}
           >
             {intl.formatMessage({
               id: item.muted
                 ? "chat.statusPanel.context.preview.memoryMutedBadge"
-                : "chat.statusPanel.context.preview.memoryActiveBadge",
+                : item.historical
+                  ? "chat.statusPanel.context.memoryHistory"
+                  : "chat.statusPanel.context.preview.memoryActiveBadge",
             })}
           </span>
         </span>

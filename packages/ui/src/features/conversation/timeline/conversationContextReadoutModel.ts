@@ -5,7 +5,11 @@ import {
   type InstructionProjectFacts,
   type PromptLibrary,
 } from "@lcode/shared";
-import type { ConversationRow, MemoryRecallItem } from "@lcode/shared/lcode-protocol-v4";
+import {
+  normalizeMutedMemoryFilename,
+  type ConversationRow,
+  type MemoryRecallItem,
+} from "@lcode/shared/lcode-protocol-v4";
 
 const COMPACT_RULE_SUMMARY_LIMIT = 2;
 
@@ -38,13 +42,16 @@ export interface ProjectRulesReadout {
 
 export interface MemoryRecallReadoutItem extends MemoryRecallItem {
   muted: boolean;
+  historical?: boolean;
+  previewTurnId?: string;
 }
 
 export interface MemoryRecallReadout {
-  items: MemoryRecallReadoutItem[];
-  activeCount: number;
-  mutedCount: number;
-  totalCount: number;
+  turnId?: string;
+  currentCount: number;
+  current: MemoryRecallReadoutItem[];
+  history: MemoryRecallReadoutItem[];
+  muted: MemoryRecallReadoutItem[];
 }
 
 export interface ConversationContextReadoutModel {
@@ -181,30 +188,43 @@ function collectMemoryRecall(
   rows: readonly ConversationRow[],
   mutedMemoryFilenames?: readonly string[],
 ): MemoryRecallReadout {
-  const mutedSet = new Set(mutedMemoryFilenames ?? []);
-  const byFilename = new Map<string, MemoryRecallItem>();
-  // 从最新轮向前归并：最近命中的记忆优先置顶，同时保留本会话早期命中的可见性。
+  const mutedSet = new Set<string>();
+  for (const raw of mutedMemoryFilenames ?? []) {
+    const filename = normalizeMutedMemoryFilename(raw);
+    if (filename) mutedSet.add(filename);
+  }
+  const seen = new Set<string>();
+  const result: MemoryRecallReadout = { currentCount: 0, current: [], history: [], muted: [] };
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
-    if (row?.kind !== "turnHeader" || !row.memoryRecall?.length) continue;
-    for (const item of row.memoryRecall) {
-      if (!byFilename.has(item.filename)) {
-        byFilename.set(item.filename, item);
+    if (row?.kind !== "turnHeader") continue;
+    // 最新轮即使还没有召回数据也必须划定边界，否则旧命中会一直冒充本轮命中。
+    const current = result.turnId === undefined;
+    if (current) result.turnId = row.turnId;
+    for (const item of row.memoryRecall ?? []) {
+      if (seen.has(item.filename)) continue;
+      const muted = mutedSet.has(item.filename);
+      // 屏蔽决定后续轮次，不能把恢复的纯候选补算成本轮注入。旧快照只能按当前屏蔽状态估计。
+      const injected = item.injected ?? !muted;
+      if (!muted && !injected) continue;
+      seen.add(item.filename);
+      if (current && injected) result.currentCount++;
+      const entry = { ...item, muted, previewTurnId: result.turnId };
+      if (muted) {
+        result.muted.push(entry);
+      } else if (current) {
+        result.current.push(entry);
+      } else {
+        result.history.push({ ...entry, historical: true });
       }
     }
   }
-  const items: MemoryRecallReadoutItem[] = [...byFilename.values()].map((item) => ({
-    ...item,
-    muted: mutedSet.has(item.filename),
-  }));
-  const mutedCount = items.filter((item) => item.muted).length;
-  const activeCount = items.length - mutedCount;
-  return {
-    items,
-    activeCount,
-    mutedCount,
-    totalCount: items.length,
-  };
+  // 尾部窗口可能不再包含屏蔽时的轮头，恢复入口仍以会话配置为准。
+  for (const filename of mutedSet) {
+    if (!seen.has(filename))
+      result.muted.push({ filename, title: filename, muted: true, previewTurnId: result.turnId });
+  }
+  return result;
 }
 
 function resolveModelPromptReadout(input: {
@@ -307,6 +327,10 @@ export function buildConversationContextReadoutModel(
     projectRules,
     memoryRecall,
     hasAnySignal:
-      modelPrompt.matched || projectRules.items.length > 0 || memoryRecall.totalCount > 0,
+      modelPrompt.matched ||
+      projectRules.items.length > 0 ||
+      memoryRecall.currentCount > 0 ||
+      memoryRecall.history.length > 0 ||
+      memoryRecall.muted.length > 0,
   };
 }

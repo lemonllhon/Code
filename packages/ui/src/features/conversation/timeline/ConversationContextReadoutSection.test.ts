@@ -219,18 +219,106 @@ test("buildConversationContextReadoutModel deduplicates project rules and tracks
   assert.deepEqual(model.projectRules.summaryNames, ["AGENTS.md", "DESIGN.md"]);
   assert.equal(model.projectRules.overflowCount, 2);
 
-  assert.equal(model.memoryRecall.totalCount, 3);
-  assert.equal(model.memoryRecall.activeCount, 2);
-  assert.equal(model.memoryRecall.mutedCount, 1);
-  // 最新轮命中的排在前面
+  const recall = model.memoryRecall;
+  assert.equal(recall.currentCount, 1);
   assert.deepEqual(
-    model.memoryRecall.items.map((item) => ({ filename: item.filename, muted: item.muted })),
-    [
-      { filename: "recent_fix.md", muted: false },
-      { filename: "user_style.md", muted: true },
-      { filename: "arch_rule.md", muted: false },
-    ],
+    recall.current.map((item) => item.filename),
+    ["recent_fix.md"],
   );
+  assert.deepEqual(
+    recall.history.map((item) => item.filename),
+    ["arch_rule.md"],
+  );
+  assert.deepEqual(
+    recall.muted.map((item) => item.filename),
+    ["user_style.md"],
+  );
+});
+
+test("recall counts the latest turn even when earlier turns overlap or the next turn has no hits", () => {
+  const turn = (rowId: number, names?: string[]) =>
+    makeTurnHeaderRow({
+      rowId,
+      turnId: String(rowId),
+      state: "running",
+      memoryRecall: names?.map((name) => ({ filename: name + ".md", title: name + rowId })),
+    });
+  const rows = [
+    turn(1, ["a", "b", "c", "d"]),
+    turn(2, ["a", "b", "e", "f"]),
+    turn(3, ["a", "c", "g", "h"]),
+  ];
+  const recall = buildConversationContextReadoutModel({ rows }).memoryRecall;
+  assert.equal(recall.currentCount, 4);
+  assert.ok([...recall.current, ...recall.history].every((item) => item.previewTurnId === "3"));
+  assert.deepEqual(
+    recall.current.map((item) => item.title),
+    ["a3", "c3", "g3", "h3"],
+  );
+  assert.deepEqual(
+    recall.history.map((item) => item.title),
+    ["b2", "e2", "f2", "d1"],
+  );
+  assert.ok(recall.history.every((item) => item.historical));
+  for (const next of [turn(4), turn(4, [])]) {
+    const empty = buildConversationContextReadoutModel({ rows: [...rows, next] }).memoryRecall;
+    assert.equal(empty.turnId, "4");
+    assert.equal(empty.currentCount, 0);
+    assert.deepEqual(empty.current, []);
+    assert.equal(empty.history.length, 8);
+  }
+});
+
+test("next-turn mute changes do not rewrite injection facts or promote an excluded candidate", () => {
+  const rows = [
+    makeTurnHeaderRow({
+      memoryRecall: [{ filename: "past.md", title: "Earlier", injected: true }],
+    }),
+    makeTurnHeaderRow({
+      rowId: 2,
+      turnId: "2",
+      memoryRecall: [
+        { filename: "candidate.md", title: "Excluded", injected: false },
+        { filename: "past.md", title: "Excluded now", injected: false },
+        { filename: "replacement.md", title: "Replacement", injected: true },
+      ],
+    }),
+  ];
+  const read = (...mutedMemoryFilenames: string[]) =>
+    buildConversationContextReadoutModel({ rows, mutedMemoryFilenames }).memoryRecall;
+  const muted = read(
+    "candidate.md",
+    "replacement.md",
+    "older/note.md",
+    "older/note.md",
+    "../invalid",
+  );
+  assert.equal(muted.currentCount, 1);
+  assert.deepEqual(muted.current, []);
+  assert.deepEqual(
+    muted.muted.map((item) => item.title),
+    ["Excluded", "Replacement", "older/note.md"],
+  );
+  assert.ok(muted.muted.every((item) => item.muted));
+  assert.deepEqual(
+    muted.history.map((item) => item.title),
+    ["Earlier"],
+  );
+  const restored = read();
+  assert.equal(restored.currentCount, 1);
+  assert.deepEqual(
+    restored.current.map((item) => item.title),
+    ["Replacement"],
+  );
+  assert.deepEqual(restored.muted, []);
+  assert.deepEqual(
+    restored.history.map((item) => item.title),
+    ["Earlier"],
+  );
+  const cold = buildConversationContextReadoutModel({ mutedMemoryFilenames: ["older/note.md"] });
+  assert.equal(cold.hasAnySignal, true);
+  assert.equal(cold.memoryRecall.muted[0]?.title, "older/note.md");
+  assert.equal(cold.memoryRecall.currentCount, 0);
 });
 
 test("ConversationContextReadoutSection renders zh-CN and en-US with complete i18n parity", () => {
@@ -287,8 +375,8 @@ test("ConversationContextReadoutSection renders zh-CN and en-US with complete i1
   assert.match(zhHtml, /项目规则/u);
   assert.match(zhHtml, /AGENTS\.md/u);
   assert.match(zhHtml, /记忆召回/u);
-  assert.match(zhHtml, /1 条命中/u);
-  assert.match(zhHtml, /· 1 已屏蔽/u);
+  assert.match(zhHtml, /本轮命中 1 条/u);
+  assert.doesNotMatch(zhHtml, /Concise replies/u);
 
   const enHtml = renderToStaticMarkup(
     createElement(LCodeIntlProvider, {
@@ -305,8 +393,7 @@ test("ConversationContextReadoutSection renders zh-CN and en-US with complete i1
   assert.match(enHtml, /Active · Code Review Guard/u);
   assert.match(enHtml, /Project Rules/u);
   assert.match(enHtml, /Memory Recall/u);
-  assert.match(enHtml, /1 active/u);
-  assert.match(enHtml, /· 1 muted/u);
+  assert.match(enHtml, /1 this turn/u);
 
   // buildConversationStatusPanelModel counts hasContextReadout in hasContent
   const panelModel = buildConversationStatusPanelModel({ hasContextReadout: true });

@@ -8,7 +8,20 @@
 
 1. **模型提示词（Model Prompt）**：当前选中模型在当前项目下是否命中专属模型提示词（按 `(项目 + 模型)` 严格隔离，切换模型时即时反映），点击可直达「设置 → 提示词与规则 → 模型提示词」对应项目/条目。
 2. **项目规则（Project Rules）**：本会话已加载生效的规则文件清单（如 `AGENTS.md`、`CLAUDE.md`、子目录规则与项目事实摘要），点击可展开明细列表查看每条规则来源与状态，并可一键跳转到「设置 → 提示词与规则 → 项目规则」管理。
-3. **记忆召回（Memory Recall）**：本会话最新命中的项目记忆条目与有效条数，点击可展开召回明细并对**单条记忆执行会话级「屏蔽 / 恢复」**（即时同步到桌面实时流与手机 Web 远控，且在后续轮次真实排除被屏蔽记忆的模型注入正文），并可一键跳转到「设置 → 项目记忆」。
+3. **记忆召回（Memory Recall）**：默认展示本轮命中，历史命中与已屏蔽各自折叠。单条屏蔽或恢复实时同步到桌面与手机，影响后续轮次，支持跳转到「设置 → 项目记忆」。
+
+### 轮次边界与兼容
+
+```text
+Runtime 本轮筛选 → 候选与实际注入文件的并集，各项记录 injected
+  ├─ ModelRequest → 桌面连续流 ────────────┐
+  └─ step-start → 冷加载及手机重连回放 ──┴→ 同一 turnHeader
+最新轮头 + 已加载旧轮 + 会话屏蔽集合 → 右栏本轮计数、默认清单与两个独立折叠组
+```
+
+- 以最新轮头为界，包括等待召回、无命中与失败的轮次。新轮无数据时显示本轮暂无命中，不沿用上一轮。统计本轮实际选入上下文的不同文件，不统计历史、纯候选或历史检索结果。屏蔽与恢复不改写已发生的注入。旧快照缺少标记时按该轮元数据扣除当前屏蔽项估计，不回填或重扫。
+- 清单按文件名去重。已屏蔽组优先，其次本轮，再次已加载的历史命中（最近在前）。本轮命中后才屏蔽的文件移入已屏蔽组并提示数量。会话屏蔽集合中缺失元数据的条目用合法相对文件名提供恢复入口。仅候选且未注入的条目恢复后不能变成本轮命中。折叠组默认关闭，切轮或切换会话后重置。收起态悬停只预览本轮未屏蔽条目，历史详情明确标识来源。
+- 验收包括多轮交叠累计 8 条而本轮 4 条、下一轮空结果、候选被屏蔽后其他文件补位、恢复与旧快照、两种交付方式投影一致、桌面及手机展开与屏蔽交互。不修改排序、源文件或存储位置。
 
 ---
 
@@ -22,7 +35,7 @@ sequenceDiagram
   participant Core as AgentRuntime (唯一执行与屏蔽所有者)
   participant Store as SessionStore (SQLite step-start / session_entry)
 
-  Note over Core,Store: 1. 模型回合执行：记忆召回 + 项目规则 + 模型提示词同源落盘与投影
+  Note over Core,Store: 1. 任务卡和右栏按本轮选入的不同文件计数，同一文件多段只计一次，正文与观测仍保留各段
   Core->>Core: prepareProjectMemoryRecallForTurn() 召回候选，排除 mutedMemoryFilenames 后生成注入正文
   Core->>Store: 持久化 step-start(promptRequest, directoryInstructionSnapshots, memoryRecallItems)
   Core->>V4: 追加 ModelRequest 事件(promptInstruction, directoryInstructions, memoryRecallItems)
@@ -45,7 +58,7 @@ sequenceDiagram
 | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 当前模型专属提示词绑定                         | `PromptLibrary`（按 `(promptProjectKey, currentModelSelection)` 解析）+ `turnHeader.promptRequests`（已发送记录）                              | 前端按当前选中模型实时解析绑定状态，同时结合最新 `turnHeader.promptRequests` 区分已应用状态；切换模型严格隔离，绝不串味。                                                                                                                                                     |
 | 本会话已加载的项目/目录规则                    | `AgentRuntime` 写入 `step-start.directoryInstructionSnapshots` 与 `ModelRequest.directoryInstructions` → V4 `turnHeader.directoryInstructions` | 复用既有 V4 热流与 `transcript-hydration-turn-output.ts` 冷水合，前端零重复扫描磁盘。                                                                                                                                                                                         |
-| 本会话召回命中的记忆条目                       | `AgentRuntime` 写入 `step-start.memoryRecallItems` 与 `ModelRequest.memoryRecallItems` → V4 `turnHeader.memoryRecall`                          | 仅下发脱敏有界元数据（`filename`、`title`、`description`、`type`，最多 16 条），绝不下发原始记忆正文或绝对磁盘路径；冷热投影严格等价。                                                                                                                                        |
+| 本会话召回命中的记忆条目                       | `AgentRuntime` 写入 `step-start.memoryRecallItems` 与 `ModelRequest.memoryRecallItems` → V4 `turnHeader.memoryRecall`                          | 仅下发脱敏有界元数据（`filename`、`title`、`description`、`type`、`injected`，最多 16 条），绝不下发原始记忆正文或绝对磁盘路径；冷热投影严格等价。                                                                                                                            |
 | 会话级已屏蔽记忆集合（`mutedMemoryFilenames`） | `AgentRuntime`（内存 `Set<string>` + `session_entry` `type="v4/muted_memory_recall"` 持久化）→ V4 `snapshot.config.mutedMemoryFilenames`       | 唯一写入路径为 V4 命令 `setMutedMemoryRecall`；经 `MemoryRecallMuteChanged` 事件实时推送 `state.updated`；在途重连走 `cold-memory-authority.ts`，重启冷恢复走 `cold-conversation-materialization.ts` 读取 `session_entry` 合成等价事件，runtime resume 时同步恢复内存 `Set`。 |
 
 ---
@@ -55,7 +68,7 @@ sequenceDiagram
 ### 3.1 V4 协议（100% Additive，向后兼容旧快照与旧客户端）
 
 - **新增共享契约** `packages/shared/src/lcode-protocol-v4/memory-recall.ts`：
-  - `memoryRecallItemSchema`：`{ filename: string(1..512), title: string(1..256), description?: string(0..512), type?: "user" | "feedback" | "project" | "reference" }`；上限 `MEMORY_RECALL_PROJECTION_MAX_ITEMS = 16`。
+  - `memoryRecallItemSchema`：`{ filename: string(1..512), title: string(1..256), description?: string(0..512), type?: "user" | "feedback" | "project" | "reference", injected?: boolean }`；上限 `MEMORY_RECALL_PROJECTION_MAX_ITEMS = 16`。同名文件合并时保留注入标记变化。
   - `mutedMemoryFilenamesSchema`：`z.array(z.string().trim().min(1).max(512)).max(64)`。
 - **Row / Snapshot / Command 扩展**：
   - `TurnHeaderRow`（`rows.ts`）：新增可选 `memoryRecall: z.array(memoryRecallItemSchema).max(16).optional()`。
@@ -88,8 +101,8 @@ sequenceDiagram
   - **三行紧凑叠层读数**（位于 `ConversationStatusPanel` 展开区，有活跃工作流/子智能体时排在运行区之后不抢首屏进度高度）：
     1. **模型提示词**：显示当前模型是否命中专属提示词（命中：`已叠加 · {title}` 高亮；未命中：`当前模型未绑定`）；点击直达设置页对应项目的「模型提示词」标签页。
     2. **项目规则**：右侧紧凑摘要展示已加载规则文件名（如 `AGENTS.md · DESIGN.md` 或计数），点击展开规则明细列表（路径 + 状态标签 + 底部「管理规则」按钮跳转设置页「项目规则」标签页）。
-    3. **记忆召回**：右侧显示有效命中条数（如 `3 条命中`，有屏蔽时补充 `· N 已屏蔽`），点击展开记忆清单，每条展示标题、可选类型标签，已屏蔽项呈降不透明 + 删除线；非只读态每条提供「屏蔽 / 恢复」按钮（调用 `setMutedMemoryRecall`，请求中防重入禁用，失败弹 Toast）；底部提供「管理记忆」按钮跳转设置页「项目记忆」。
-  - **只读与窄屏保护**：只读态（分享/历史只读）正常展示三项读数与展开明细，隐藏写操作（「屏蔽/恢复」与设置跳转）；所有行带 `min-w-0` + `truncate` 与独立列表滚动限高（`max-h-44 overflow-y-auto`），在 `320px–390px` 手机视口不溢出、不破坏关闭/最小化控件。
+    3. **记忆召回**：右侧显示本轮命中条数，点击展开本轮清单及两个独立折叠组。每条展示标题、可选类型标签，已屏蔽项呈降不透明 + 删除线；非只读态每条提供「屏蔽 / 恢复」按钮（调用 `setMutedMemoryRecall`，请求中防重入禁用，失败弹 Toast）；底部提供「管理记忆」按钮跳转设置页「项目记忆」。
+  - **只读与窄屏保护**：只读态（分享/历史只读）正常展示三项读数与展开明细，隐藏写操作（「屏蔽/恢复」与设置跳转）；所有行带 `min-w-0` + `truncate` 与独立列表滚动限高（规则 `max-h-44`，记忆含两个折叠组 `max-h-56`），在 `320px–390px` 手机视口不溢出、不破坏关闭/最小化控件。
 
 ### 3.4 宽屏自适应高度与顶部控制栏防重叠（`ConversationStatusPanel`）
 
@@ -109,6 +122,7 @@ sequenceDiagram
 
 - **唯一状态所有者与按需只读加载（零流式快照膨胀）**：
   - V4 会话快照继续严格保持有界元数据，不下发规则或记忆全文；
+  - 正文预览展示当前项目文件。记忆预览的有界缓存和在途请求在会话与工作区内按最新轮 ID 和文件名隔离（历史项和屏蔽项也使用查看时的最新轮）。同轮并发读取合并，跨轮同名文件重新读取，前一轮迟到的响应不得覆盖新轮正文。规则缓存仍按路径与版本复用。
   - `ProjectRuleReadoutItem` 在纯模型层保留快照已有字段 `rawPath`、`revision` 与 `facts`（`InstructionProjectFacts`）；
   - **规则文件预览（`status === "loaded"`）**：按需调用当前工作区 `IFileService.readTextFile({ path: rawPath, offset: 0, length: 16_384 })`（覆盖本地桌面、远端 SSH/WSL/Docker 与手机 Web 远控），并在前端会话级有界 LRU/Map 缓存（上限 32 项、切会话或工作区自动失效、并发去重并丢弃过期响应）；
   - **项目概况预览（`status === "facts"`）**：直接消费快照内的 `facts`（`root`、`packageManager`、`scripts`、`files`），零磁盘 I/O 秒开结构化清单；
@@ -117,7 +131,7 @@ sequenceDiagram
   - **桌面端跟行左浮（精简正文卡）**：复用 Radix `HoverCard` + Portal（不被面板滚动容器裁切），固定 `side="left"`、`align="start"`、`sideOffset={10}`、`collisionPadding={12}`，悬停延迟 `200ms` / 离开缓冲 `140ms`，鼠标移入浮层卡内保持打开并支持独立滚动阅读；
   - **两层悬停粒度**：
     1. **展开态子条目悬停**：移入任意项目规则行或记忆召回文字触发区（严格排除右侧「屏蔽 / 恢复」按钮），左侧弹出该条规则正文 / 项目概况清单 / 记忆正文；
-    2. **收起态主行悬停**：当「项目规则」或「记忆召回」处于收起态且存在有效条目时，移入主行弹出轻量总览卡（列出所有生效规则或所有命中记忆的完整标题与摘要）；展开后不再对主行弹总览卡，避免干扰子条目悬停。
+    2. **收起态主行悬停**：当「项目规则」或「记忆召回」处于收起态且存在有效条目时，移入主行弹出轻量总览卡（列出所有生效规则或本轮未屏蔽记忆的完整标题与摘要）；展开后不再对主行弹总览卡，避免干扰子条目悬停。
   - **移动端 / 触屏兼容（`320px–390px`）**：桌面悬停不依赖触屏事件，触屏或点击条目文字触发区通过 Radix `Dialog` 打开自适应预览弹窗（支持 `Escape` 与点击遮罩关闭），点击右侧「屏蔽 / 恢复」按钮保持事件隔离不触发弹窗。
 
 ---

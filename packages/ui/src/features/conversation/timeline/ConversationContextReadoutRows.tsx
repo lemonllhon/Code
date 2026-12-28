@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from "react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import type {
@@ -9,6 +11,52 @@ import type {
   ContextMemoryPreviewResult,
   ContextRulePreviewResult,
 } from "./useConversationContextPreview.js";
+
+export function ContextChevron({ expanded }: { expanded: boolean }) {
+  const Icon = expanded ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <Icon
+      className="size-3 shrink-0 text-foreground-subtlest opacity-70 transition-opacity group-hover:opacity-100"
+      aria-hidden="true"
+    />
+  );
+}
+
+export function MemoryGroup({
+  kind,
+  items,
+  renderItem,
+}: {
+  kind: "history" | "muted";
+  items: readonly MemoryRecallReadoutItem[];
+  renderItem: (item: MemoryRecallReadoutItem) => ReactNode;
+}) {
+  const { intl } = useLCodeIntl();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="min-w-0 border-t border-border/60 pt-1">
+      <button
+        type="button"
+        data-testid={`status-panel-context-memory-${kind}-toggle`}
+        aria-expanded={expanded}
+        className="group flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-ui-xs text-foreground-subtle hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <ContextChevron expanded={expanded} />
+        <span className="truncate">
+          {intl.formatMessage({
+            id:
+              kind === "history"
+                ? "chat.statusPanel.context.memoryHistory"
+                : "chat.statusPanel.context.memoryMuted",
+          })}
+        </span>
+        <span className="tabular-nums text-foreground-subtlest">{items.length}</span>
+      </button>
+      {expanded && items.map(renderItem)}
+    </div>
+  );
+}
 
 export function ContextRuleItemRow({
   rule,

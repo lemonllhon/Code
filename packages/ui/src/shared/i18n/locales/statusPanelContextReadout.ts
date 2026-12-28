@@ -16,11 +16,12 @@ export const statusPanelContextReadoutZhCN: Record<string, string> = {
     "首轮发送或访问子目录时会自动加载仓库内的 AGENTS.md 等规则文件。",
   "chat.statusPanel.context.manageRules": "管理规则",
   "chat.statusPanel.context.memoryRecall": "记忆召回",
-  "chat.statusPanel.context.memoryRecallCount": "{count} 条命中",
-  "chat.statusPanel.context.memoryRecallMutedSuffix": "· {count} 已屏蔽",
-  "chat.statusPanel.context.memoryRecallEmpty": "暂无命中",
-  "chat.statusPanel.context.memoryRecallEmptyHint":
-    "对话命中项目记忆后将显示在此处，支持按条屏蔽或恢复。",
+  "chat.statusPanel.context.memoryRecallCount": "本轮命中 {count} 条",
+  "chat.statusPanel.context.memoryHistory": "历史命中",
+  "chat.statusPanel.context.memoryMuted": "已屏蔽",
+  "chat.statusPanel.context.memoryNowMuted": "其中 {count} 条已移至「已屏蔽」。",
+  "chat.statusPanel.context.memoryRecallEmpty": "本轮暂无命中",
+  "chat.statusPanel.context.memoryRecallEmptyHint": "本轮暂无匹配的项目记忆。",
   "chat.statusPanel.context.memoryMute": "屏蔽",
   "chat.statusPanel.context.memoryRestore": "恢复",
   "chat.statusPanel.context.memoryMuteNextTurnHint": "屏蔽或恢复将在下一轮模型请求生效",
@@ -40,7 +41,7 @@ export const statusPanelContextReadoutZhCN: Record<string, string> = {
   "chat.statusPanel.context.preview.factsPackageManager": "包管理器",
   "chat.statusPanel.context.preview.factsScripts": "已识别脚本",
   "chat.statusPanel.context.preview.factsFiles": "关键入口文件",
-  "chat.statusPanel.context.preview.memoryActiveBadge": "本轮已注入",
+  "chat.statusPanel.context.preview.memoryActiveBadge": "本轮命中",
   "chat.statusPanel.context.preview.memoryMutedBadge": "已屏蔽 · 下轮不注入",
   "chat.statusPanel.context.preview.memoryRemoteFallback":
     "远端工作区当前展示快照完整标题与摘要，可在对应宿主机记忆库查看正文。",
@@ -50,10 +51,8 @@ export const statusPanelContextReadoutZhCN: Record<string, string> = {
   "chat.statusPanel.context.preview.rulesOverviewHint": "点击展开后悬停单条可查看完整规则内容",
   "chat.statusPanel.context.preview.rulesOverviewFactsSummary":
     "自动探测项目概况 · {scripts} 个脚本 · {files} 个关键文件",
-  "chat.statusPanel.context.preview.memoryOverviewTitle":
-    "本会话命中的记忆召回（{active}/{total} 生效）",
+  "chat.statusPanel.context.preview.memoryOverviewTitle": "本轮未屏蔽的记忆（{count}）",
   "chat.statusPanel.context.preview.memoryOverviewHint": "点击展开可查看记忆正文或按条屏蔽",
-  "chat.statusPanel.context.preview.memoryOverviewMuted": "已屏蔽",
   "chat.statusPanel.context.preview.openRuleDetail": "查看项目规则：{path}",
   "chat.statusPanel.context.preview.openMemoryDetail": "查看记忆详情：{title}",
 };
@@ -76,11 +75,12 @@ export const statusPanelContextReadoutEnUS: Record<string, string> = {
     "Repository rules such as AGENTS.md load automatically on the first turn or when visiting subdirectories.",
   "chat.statusPanel.context.manageRules": "Manage Rules",
   "chat.statusPanel.context.memoryRecall": "Memory Recall",
-  "chat.statusPanel.context.memoryRecallCount": "{count} active",
-  "chat.statusPanel.context.memoryRecallMutedSuffix": "· {count} muted",
-  "chat.statusPanel.context.memoryRecallEmpty": "None",
-  "chat.statusPanel.context.memoryRecallEmptyHint":
-    "Recalled project memories appear here and can be muted or restored per item.",
+  "chat.statusPanel.context.memoryRecallCount": "{count} this turn",
+  "chat.statusPanel.context.memoryHistory": "Past matches",
+  "chat.statusPanel.context.memoryMuted": "Muted",
+  "chat.statusPanel.context.memoryNowMuted": "Moved to Muted after recall this turn ({count}).",
+  "chat.statusPanel.context.memoryRecallEmpty": "No matches this turn",
+  "chat.statusPanel.context.memoryRecallEmptyHint": "No project memories matched this turn.",
   "chat.statusPanel.context.memoryMute": "Mute",
   "chat.statusPanel.context.memoryRestore": "Restore",
   "chat.statusPanel.context.memoryMuteNextTurnHint":
@@ -103,7 +103,7 @@ export const statusPanelContextReadoutEnUS: Record<string, string> = {
   "chat.statusPanel.context.preview.factsPackageManager": "Package manager",
   "chat.statusPanel.context.preview.factsScripts": "Detected scripts",
   "chat.statusPanel.context.preview.factsFiles": "Key files",
-  "chat.statusPanel.context.preview.memoryActiveBadge": "Injected",
+  "chat.statusPanel.context.preview.memoryActiveBadge": "This turn",
   "chat.statusPanel.context.preview.memoryMutedBadge": "Muted · next turn",
   "chat.statusPanel.context.preview.memoryRemoteFallback":
     "Remote workspaces show the full snapshot title and summary; open the remote host memory store for the full body.",
@@ -115,11 +115,9 @@ export const statusPanelContextReadoutEnUS: Record<string, string> = {
     "Expand and hover an item to inspect its full rules",
   "chat.statusPanel.context.preview.rulesOverviewFactsSummary":
     "Auto-detected project facts · {scripts} scripts · {files} key files",
-  "chat.statusPanel.context.preview.memoryOverviewTitle":
-    "Recalled Memories ({active}/{total} active)",
+  "chat.statusPanel.context.preview.memoryOverviewTitle": "Unmuted memories this turn ({count})",
   "chat.statusPanel.context.preview.memoryOverviewHint":
     "Expand to inspect memory content or mute per item",
-  "chat.statusPanel.context.preview.memoryOverviewMuted": "Muted",
   "chat.statusPanel.context.preview.openRuleDetail": "Inspect project rule: {path}",
   "chat.statusPanel.context.preview.openMemoryDetail": "Inspect memory: {title}",
 };

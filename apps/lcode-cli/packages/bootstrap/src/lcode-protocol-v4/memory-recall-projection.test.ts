@@ -8,10 +8,12 @@ import {
 } from "@lcode/contracts";
 import {
   MUTED_MEMORY_RECALL_SESSION_ENTRY_TYPE,
+  memoryRecallItemSchema,
   parseCommandEnvelope,
   type MemoryRecallItem,
 } from "@lcode/shared/lcode-protocol-v4";
 import { ProductProjection } from "./product-projection.js";
+import { mergeMemoryRecallItems } from "./product-projection-memory.js";
 import {
   loadPersistedConversationMaterialization,
   mergeColdConversationEvents,
@@ -42,16 +44,29 @@ function makeEvent(
 const SAMPLE_RECALL_ITEMS: MemoryRecallItem[] = [
   {
     filename: "user_style.md",
+    injected: false,
     title: "Prefer concise Chinese responses",
     type: "user",
   },
   {
     filename: "project_arch.md",
+    injected: true,
     title: "Enforce architecture governance",
     description: "Always run pnpm architecture:check --changed before committing",
     type: "project",
   },
 ];
+
+test("memory recall accepts legacy metadata, validates injection and folds flag-only changes once", () => {
+  const legacy = { filename: "guide.md", title: "Guide" };
+  const candidate = { ...legacy, injected: false };
+  const injected = { ...legacy, injected: true };
+  assert.deepEqual(memoryRecallItemSchema.parse(legacy), legacy);
+  assert.equal(memoryRecallItemSchema.safeParse({ ...legacy, injected: "false" }).success, false);
+  assert.deepEqual(mergeMemoryRecallItems([legacy], [candidate]), [candidate]);
+  assert.deepEqual(mergeMemoryRecallItems([candidate], [injected]), [injected]);
+  assert.equal(mergeMemoryRecallItems([injected], [injected]), undefined);
+});
 
 test("live desktop-continuous and cold web-remote-replayable projections produce identical memoryRecall and mutedMemoryFilenames", async () => {
   // 1. Live desktop-continuous projection
@@ -183,7 +198,9 @@ test("live desktop-continuous and cold web-remote-replayable projections produce
     sessionId: "session-1",
     contextWindow: 200_000,
     memoryEvents: [
-      makeEvent(10, SessionEventType.MemoryRecallMuteChanged, { mutedFilenames: ["user_style.md"] }),
+      makeEvent(10, SessionEventType.MemoryRecallMuteChanged, {
+        mutedFilenames: ["user_style.md"],
+      }),
       makeEvent(11, SessionEventType.MemoryRecallMuteChanged, { mutedFilenames: [] }),
     ],
     messages: source.messages,
@@ -202,6 +219,11 @@ test("live desktop-continuous and cold web-remote-replayable projections produce
   }
   reconnectedProjection.completeHydrationReplay();
   assert.deepEqual(reconnectedProjection.getSnapshot().config.mutedMemoryFilenames, []);
+  assert.deepEqual(
+    reconnectedProjection.getSnapshot().rows.window.find((row) => row.kind === "turnHeader")
+      ?.memoryRecall,
+    SAMPLE_RECALL_ITEMS,
+  );
 });
 
 test("setMutedMemoryRecall envelope validation, handler noop semantics, and child session guard", async () => {
@@ -231,7 +253,13 @@ test("setMutedMemoryRecall envelope validation, handler noop semantics, and chil
       traceContext: { traceId: "trace-1" },
       app: {
         runtime: {
-          setMutedMemoryRecall: async ({ filename, muted }: { filename: string; muted: boolean }) => {
+          setMutedMemoryRecall: async ({
+            filename,
+            muted,
+          }: {
+            filename: string;
+            muted: boolean;
+          }) => {
             callCount += 1;
             return {
               changed: callCount === 1,

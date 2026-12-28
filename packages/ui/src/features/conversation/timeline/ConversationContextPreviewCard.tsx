@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/dialog.js";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { cn } from "@/shared/lib/utils.js";
 import type {
   MemoryRecallReadoutItem,
   ProjectRuleReadoutItem,
@@ -161,7 +160,6 @@ export function ContextOverviewHoverTrigger({
   onHoverIdChange,
   rules,
   memories,
-  activeMemoryCount,
   children,
 }: {
   enabled: boolean;
@@ -170,7 +168,6 @@ export function ContextOverviewHoverTrigger({
   onHoverIdChange: (id: string | null) => void;
   rules?: readonly ProjectRuleReadoutItem[];
   memories?: readonly MemoryRecallReadoutItem[];
-  activeMemoryCount?: number;
   children: ReactNode;
 }) {
   const { intl } = useLCodeIntl();
@@ -211,10 +208,7 @@ export function ContextOverviewHoverTrigger({
                 )
               : intl.formatMessage(
                   { id: "chat.statusPanel.context.preview.memoryOverviewTitle" },
-                  {
-                    active: String(activeMemoryCount ?? 0),
-                    total: String(memories?.length ?? 0),
-                  },
+                  { count: String(memories?.length ?? 0) },
                 )}
           </span>
           <span className="shrink-0 rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
@@ -257,10 +251,7 @@ export function ContextOverviewHoverTrigger({
             : (memories ?? []).map((mem) => (
                 <div
                   key={mem.filename}
-                  className={cn(
-                    "rounded-lg border border-border/75 bg-surface/50 px-2.5 py-1.5 text-ui-xs",
-                    mem.muted && "opacity-60",
-                  )}
+                  className="rounded-lg border border-border/75 bg-surface/50 px-2.5 py-1.5 text-ui-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="min-w-0 flex-1 font-medium text-foreground [overflow-wrap:anywhere]">
@@ -271,13 +262,6 @@ export function ContextOverviewHoverTrigger({
                         <span className="rounded bg-foreground/6 px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
                           {intl.formatMessage({
                             id: `chat.statusPanel.context.memoryType.${mem.type}`,
-                          })}
-                        </span>
-                      ) : null}
-                      {mem.muted ? (
-                        <span className="rounded bg-warning/15 px-1.5 py-0.5 text-ui-xs text-warning">
-                          {intl.formatMessage({
-                            id: "chat.statusPanel.context.preview.memoryOverviewMuted",
                           })}
                         </span>
                       ) : null}

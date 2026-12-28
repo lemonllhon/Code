@@ -173,7 +173,8 @@ export function createConversationContextPreviewLoader(params: {
     if (!workspacePath.trim() || !memoryService?.readWorkspaceMemoryFile) {
       return { kind: "fallback", reason: "unavailable" };
     }
-    const cacheKey = item.filename;
+    // 整理记忆后可能沿用原文件名，跨轮不能命中上一轮的正文或合并到仍在途的旧读取。
+    const cacheKey = JSON.stringify([item.previewTurnId, item.filename]);
     const cached = memoryCache.get(cacheKey);
     if (cached) return cached;
     const active = memoryInFlight.get(cacheKey);

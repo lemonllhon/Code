@@ -127,12 +127,14 @@ test("toMemoryRecallItems strips filePath and raw content and derives clean titl
   assert.equal(items.length, 2);
   assert.deepEqual(items[0], {
     filename: "feedback/no-mocks.md",
+    injected: true,
     title: "Use real SQLite databases in integration tests",
     description: "Use real SQLite databases in integration tests\nMore details on line 2",
     type: "feedback",
   });
   assert.deepEqual(items[1], {
     filename: "git_branch_convention.md",
+    injected: true,
     title: "git branch convention",
   });
   const serialized = JSON.stringify(items);

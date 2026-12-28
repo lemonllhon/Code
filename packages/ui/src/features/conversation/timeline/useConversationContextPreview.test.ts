@@ -112,6 +112,46 @@ test("createConversationContextPreviewLoader serves facts zero-IO, caches rules,
   assert.equal(readCount, 3);
 });
 
+test("memory previews isolate cached and late responses when the next turn reuses a filename", async () => {
+  let reads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const loader = createConversationContextPreviewLoader({
+    workspacePath: "/repo/demo",
+    isRemoteWorkspace: false,
+    memoryService: {
+      readWorkspaceMemoryFile: async () => {
+        const version = ++reads;
+        if (version === 1) await pending;
+        return { content: "revision " + version, updatedAt: version };
+      },
+    },
+  });
+  const read = (previewTurnId: string) =>
+    loader.loadMemoryPreview({
+      filename: "topic.md",
+      title: "Topic",
+      muted: false,
+      previewTurnId,
+    });
+  const previous = read("one");
+  const latest = read("two");
+  const concurrent = read("two");
+  release();
+  assert.equal(reads, 2);
+  await previous;
+  const result = await latest;
+  assert.equal(result.kind, "body");
+  assert.equal(result.body, "revision 2");
+  assert.deepEqual(await concurrent, result);
+  assert.deepEqual(await read("two"), result);
+  const next = await read("three");
+  assert.equal(next.kind, "body");
+  assert.equal(next.body, "revision 3");
+});
+
 test("createConversationContextPreviewLoader reads local workspace memory and never reads local disk for remote sessions", async () => {
   let memoryReadCalls = 0;
   const memoryItem: MemoryRecallReadoutItem = {
