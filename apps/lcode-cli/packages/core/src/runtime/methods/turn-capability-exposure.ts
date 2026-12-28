@@ -48,7 +48,11 @@ export function projectTurnRequestTools(
     ? []
     : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
   if (state.memoryCommand?.kind === "learn") {
-    state.capabilityRequest = projectLearnMemoryTools(runtime, eligible);
+    state.capabilityRequest = projectLearnMemoryTools(
+      runtime,
+      eligible,
+      state.memoryCommand.alternateMemoryRoot,
+    );
     return state.capabilityRequest.tools;
   }
   if (state.memoryCommand) {
@@ -57,6 +61,10 @@ export function projectTurnRequestTools(
     state.capabilityRequest = {
       tools,
       candidateCount: tools.length,
+      explainRejection: () =>
+        runtime.config.language?.startsWith("en")
+          ? "Use only MemoryMaintenance for active memory. For the alternate location compare file names and sizes in alternateDiff only."
+          : "本轮只使用 MemoryMaintenance 处理当前记忆。另一位置只按 alternateDiff 比对文件名和大小。",
       admit: (name) =>
         name === MAINTENANCE_TOOL && tools.length && runtime.registry.get(name) === entry
           ? undefined

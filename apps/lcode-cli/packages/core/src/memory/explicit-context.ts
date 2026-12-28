@@ -313,8 +313,8 @@ export function formatExplicitMemoryReceipt(input: {
   if (facts.alternateMemoryRoot) {
     lines.push(
       en
-        ? `- Alternate root (read-only): \`${facts.alternateMemoryRoot}\``
-        : `- 另一存储位置（只读检查）：\`${facts.alternateMemoryRoot}\``,
+        ? `- Alternate root (file names and sizes only, no content reads): \`${facts.alternateMemoryRoot}\``
+        : `- 另一存储位置（仅比对文件名和大小，不读取正文）：\`${facts.alternateMemoryRoot}\``,
     );
   }
   if (facts.projectContext) {

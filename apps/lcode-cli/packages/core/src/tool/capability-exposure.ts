@@ -40,6 +40,8 @@ export interface CapabilityRequestSnapshot {
     signal?: AbortSignal;
   }): Promise<boolean>;
   admit(name: string, input?: unknown): CapabilityAdmissionFailure | undefined;
+  /** 仅解释本轮 not_exposed 拒绝，返回可安全回传的范围提示，不回显原始输入。 */
+  explainRejection?(name: string, input?: unknown): string;
 }
 const fingerprints = new WeakMap<ToolEntry, string>();
 /** 小中型 MCP 服务器显式命中时的有界预选上限；超大服务器仍按需由 ToolSearch 分批展开。 */

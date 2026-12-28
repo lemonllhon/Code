@@ -16,7 +16,7 @@ import {
 import type { HookRunResult } from "../../hooks/types.js";
 import type { ExecutableToolCall, ToolEntry, ToolExecutionResult } from "../types.js";
 import type { BackgroundTaskTracker } from "./background-tasks.js";
-import { createToolHandlerFailureError, isToolHandlerFailure } from "./errors.js";
+import { admissionError, createToolHandlerFailureError, isToolHandlerFailure } from "./errors.js";
 import { emitToolCallResult, emitToolCallStarted } from "./events.js";
 import { runPostToolUseFailureHooks, runPostToolUseHooks } from "./hook-flow.js";
 import { resolveToolCallCapabilityFlags } from "./permission-capability.js";
@@ -164,13 +164,13 @@ export async function executeAdmittedToolHandler(
       ...waits,
     });
     // 权限或资源等待期间注册表可能更换；已经等待过审批也不能执行旧请求未绑定的新处理器。
-    const reason = options?.capabilityRequest?.admit(canonicalToolCall.name, executionInput);
-    if (reason)
-      throw createCoreError(
-        CoreErrorType.ToolNotFound,
-        "Tool registration or input is no longer valid for this request.",
-        { recoverable: true, context: { reason } },
-      );
+    const rejection = admissionError(
+      options?.capabilityRequest,
+      canonicalToolCall.name,
+      executionInput,
+      "recheck",
+    );
+    if (rejection) throw rejection;
     const context = createToolExecutionContext({
       deps,
       canonicalToolCall,

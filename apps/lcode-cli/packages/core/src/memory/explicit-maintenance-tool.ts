@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   MaintenanceFileNameSchema,
   ProjectMemoryChangeSchema,
+  createFileSystemError,
   isFileSystemPortError,
   type ProjectMemoryPort,
 } from "@lcode/contracts";
@@ -26,18 +27,42 @@ import {
 export const MAINTENANCE_TOOL = "MemoryMaintenance";
 const offset = z.number().int().nonnegative().optional();
 const fileName = z.string();
-const schema = z.discriminatedUnion("action", [
+const readActions = [
   z.strictObject({ action: z.literal("session"), offset }),
   z.strictObject({ action: z.literal("read"), fileName, offset }),
+] as const;
+const jointActions = [
+  ...readActions,
   z.strictObject({ action: z.literal("write"), fileName, content: z.string() }),
-  z.strictObject({ action: z.literal("delete_empty"), fileName }),
   z.strictObject({ action: z.literal("retire_merged"), fileName, target: z.string() }),
+] as const;
+const readOnlySchema = z.discriminatedUnion("action", readActions);
+const jointSchema = z.discriminatedUnion("action", jointActions);
+const fullSchema = z.discriminatedUnion("action", [
+  ...jointActions,
+  z.strictObject({ action: z.literal("delete_empty"), fileName }),
   z.strictObject({
     action: z.literal("retire_invalid"),
     fileName,
     reason: z.string().trim().min(1),
   }),
 ]);
+
+// 部分模型适配器会将 oneOf 展平；描述中也需明确每个动作能用的字段，避免混用。
+const readScope =
+  "Use a relative fileName under the active root. For read, copy activeInventory.entries[].fileName. This tool cannot access AGENTS.md or alternate files. Compare alternate names and byte sizes only.";
+const readInstructions =
+  readScope +
+  " read takes fileName and optional offset (UTF-8 bytes, starting at 0). session takes only offset (characters), starting with nextSessionOffset if provided. Continue each file or session only at its own nextOffset. Stop when absent.";
+const writeInstructions =
+  "write takes only fileName and content. Read all pages before replacing or retiring notes. Only retire_merged takes fileName (unchanged source) and target (distinct relative fileName). Preserve all original Markdown blocks in order in a target with matching type and scope. Verify the target and update MEMORY.md links to it before retirement. Keep conflicts separate.";
+const cleanupInstructions =
+  "delete_empty requires fileName of a listed zero-byte file. retire_invalid requires fileName and a specific reason. Never use it as a fallback.";
+
+export const readOnlyMaintenanceContract = {
+  description: readInstructions,
+  inputSchema: z.toJSONSchema(readOnlySchema),
+};
 
 export interface VerifiedChange {
   hash?: string;
@@ -51,12 +76,23 @@ export function createExplicitMaintenanceTool(input: {
   maintain: NonNullable<ProjectMemoryPort["maintain"]>;
   root: string;
   inventory: MemoryInventory;
+  onlyInAlternate?: ReadonlySet<string>;
   session: string;
   turnId: string;
+  joint?: boolean;
+  readOnly?: boolean;
   mutedFilenames?: ReadonlySet<string>;
   onVerifiedChange?: (event: VerifiedChange, verifiedHash?: string) => void;
 }): ToolEntry {
   const { root, inventory, session, readPage, maintain } = input;
+  const schema = input.readOnly ? readOnlySchema : input.joint ? jointSchema : fullSchema;
+  const description = [
+    readInstructions,
+    !input.readOnly && writeInstructions,
+    !input.readOnly && !input.joint && cleanupInstructions,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const files = new Map(inventory.entries.map((entry) => [entry.fileName, entry]));
   const reads = new Map<string, { hash: string; next?: number }>();
   const index = "MEMORY.md";
@@ -79,7 +115,7 @@ export function createExplicitMaintenanceTool(input: {
         workingDirectory: root,
       })
     )
-      throw new Error(`Unsafe memory path: ${name}`);
+      throw new Error(`Unsafe memory path: ${readScope}`);
     return path;
   }
   function complete(name: string) {
@@ -91,11 +127,7 @@ export function createExplicitMaintenanceTool(input: {
     ...memoryToolPolicies,
     capability: "Maintain the active Project Memory during this explicit command",
     metadata: {
-      ...memoryToolMetadata(
-        MAINTENANCE_TOOL,
-        "Read session by character offset and Markdown by UTF-8 byte offset (continue with nextOffset). Read all pages before replacing or retiring notes. Fix MEMORY.md links first. delete_empty requires a listed zero-byte file. For retire_merged, leave the source unchanged, preserve all original Markdown blocks in order in a distinct target with matching type and scope, read and verify it, and link it from MEMORY.md. Keep conflicts separate. Never use retire_invalid as a fallback; it requires a specific reason.",
-        true,
-      ),
+      ...memoryToolMetadata(MAINTENANCE_TOOL, description, true),
       destructive: true,
       needsApproval: true,
     },
@@ -125,6 +157,8 @@ export function createExplicitMaintenanceTool(input: {
     },
     inputSchema: z.toJSONSchema(schema),
     runtimeInputSchema: schema,
+    // 仅提示缺参时，模型会在 target、fileName 等字段间反复试错。给出本轮有效的参数组合。
+    getInputValidationHint: () => description,
     outputSchema: { type: "object" },
     handler: async (raw, context) => {
       if (context.turnId !== input.turnId)
@@ -147,19 +181,45 @@ export function createExplicitMaintenanceTool(input: {
       if (name.toLowerCase() === "memory.md" && !isIndex)
         throw new Error("Use the canonical MEMORY.md index");
       if (call.action === "read") {
+        // 清单已证明仅另一处有该文件，不向活动根发起试读。经核验的新写入会更新 files。
+        if (input.onlyInAlternate?.has(name) && !files.has(name))
+          throw createFileSystemError({
+            code: "not_found",
+            message:
+              "Alternate-only file. Compare its name and size in alternateDiff. Do not request its contents.",
+          });
         const offset = call.offset ?? 0;
         const previous = reads.get(name);
-        if (offset && previous?.next !== offset)
-          throw new Error("Continue from the returned nextOffset");
-        const page = await readPage(
-          {
-            ...base,
-            offset,
-            maxBytes: MAINTENANCE_PAGE,
-            expectedHash: offset ? previous?.hash : undefined,
-          },
-          options,
-        );
+        // 记忆文件按 UTF-8 字节分页，不能用会话偏移或文本长度推算下一页。
+        if (offset && previous?.next !== offset) {
+          if (!previous) throw new Error("File not started. Start at offset 0.");
+          if (previous.next === undefined)
+            throw new Error("End of file reached. Do not request another page.");
+          throw new Error(`Continue this file at nextOffset ${previous.next}.`);
+        }
+        let page;
+        try {
+          page = await readPage(
+            {
+              ...base,
+              offset,
+              maxBytes: MAINTENANCE_PAGE,
+              expectedHash: offset ? previous?.hash : undefined,
+            },
+            options,
+          );
+        } catch (error) {
+          options.signal.throwIfAborted();
+          // 清单外同名文件缺失时说明可读范围，避免模型改用其他根目录反复尝试。
+          const missing = isFileSystemPortError(error)
+            ? error.code === "not_found"
+            : error instanceof Error && "code" in error && error.code === "ENOENT";
+          if (files.has(name) || !missing) throw error;
+          throw createFileSystemError({
+            code: "not_found",
+            message: `File missing from the active root. Do not retry. ${readScope}`,
+          });
+        }
         reads.set(name, { hash: page.hash, next: page.nextOffset });
         if (isIndex) indexContent = (offset ? indexContent : "") + page.content;
         return { path, ...page };

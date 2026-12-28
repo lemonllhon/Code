@@ -1,10 +1,40 @@
 import { CoreErrorType, createCoreError, isCoreError } from "@lcode/contracts";
 import { executionFailureLogFields } from "../../errors/execution-failure-log.js";
 import { projectExecutionErrorPayload } from "../../errors/error-payload.js";
+import type { CapabilityRequestSnapshot } from "../capability-exposure.js";
 import type { ExecutableToolCall, ToolExecutionResult, ToolHandlerFailure } from "../types.js";
 import { getInitialInputValidationModelContent } from "./validation.js";
 
 const HANDLER_FAILURE_MODEL_MESSAGES = new WeakMap<Error, string>();
+
+export function admissionError(
+  request: CapabilityRequestSnapshot | undefined,
+  name: string,
+  input: unknown,
+  phase: "initial" | "recheck",
+) {
+  const reason = request?.admit(name, input);
+  if (!reason) return;
+  const options = { recoverable: true, context: { reason } };
+  // 受限命令可能拒绝已暴露工具的某个输入。此时推荐 ToolSearch 会诱发重复失败，
+  // 首次准入和审批后复核都应回传该命令给出的纠错提示，保留失败事件。
+  if (reason === "not_exposed" && request?.explainRejection) {
+    return createCoreError(
+      CoreErrorType.ToolExecutionFailed,
+      request.explainRejection(name, input),
+      options,
+    );
+  }
+  const message =
+    phase === "recheck"
+      ? "Tool registration or input is no longer valid for this request."
+      : reason === "not_exposed"
+        ? "Tool is not exposed in this request. Call ToolSearch first, then use the tool in the next model request."
+        : reason === "not_registered"
+          ? "Tool is not registered. Use a declared tool name or ToolSearch to discover available capabilities."
+          : "Tool registration changed. Discover it again in the next model request.";
+  return createCoreError(CoreErrorType.ToolNotFound, message, options);
+}
 
 export function createErrorResult(
   toolCall: ExecutableToolCall,

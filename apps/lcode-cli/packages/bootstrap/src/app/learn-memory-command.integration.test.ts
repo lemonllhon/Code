@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,6 +23,17 @@ test("/learn --memory confirms each write even in yolo and checks the saved topi
     workspaceIdentity: "fixture-project",
   };
   const active = resolveProjectMemoryRoot({ ...memory, workspacePath: root });
+  const alternate = resolveProjectMemoryRoot({
+    ...memory,
+    workspacePath: root,
+    storageLocation: "profile",
+  });
+  // 先完成首次存储位置切换，避免初始化迁移把用于比对的旧文件复制到活动根。
+  const fileSystemPort = createNodeFileSystemAdapter();
+  await fileSystemPort.projectMemory!.prepareStorage!({ ...memory, workspacePath: root });
+  await mkdir(alternate, { recursive: true });
+  await writeFile(join(alternate, "legacy.md"), "UNREAD_ALTERNATE_CONTENT");
+  await writeFile(join(alternate, "release.md"), "UNREAD_ALTERNATE_CONTENT");
   const command = "/learn --memory 发布流程";
   const note = "---\ndescription: 发布流程\ntype: project\n---\n发布流程需要检查构建产物。";
   const index = "- [发布流程](release.md)";
@@ -47,9 +58,17 @@ test("/learn --memory confirms each write even in yolo and checks the saved topi
     ["Write", { file_path: join(active, "AGENTS.md"), content: "wrong store" }],
     ["Write", { file_path: join(root, "AGENTS.md"), content: "project rules" }],
     ["Read", { file_path: join(root, "AGENTS.md") }],
+    ["Read", { file_path: join(active, "MEMORY.md") }],
+    [maintain, { action: "read", fileName: "MEMORY.md" }],
+    ["Read", { file_path: join(alternate, "legacy.md") }],
+    [maintain, { action: "read", target: "release.md" }],
+    [maintain, { action: "write", fileName: "release.md", content: "wrong", reason: "extra" }],
+    [maintain, { action: "read", fileName: "legacy.md" }],
+    [maintain, { action: "read", fileName: "release.md" }],
   ] as const;
   let step = 0;
   let visible: string[] = [];
+  const requests: ModelRequest[] = [];
   const model = {
     providerId: "fixture",
     modelId: "review",
@@ -63,6 +82,7 @@ test("/learn --memory confirms each write even in yolo and checks the saved topi
     },
     bind: () => model,
     async generateText(req: ModelRequest) {
+      requests.push(req);
       if (!step) visible = req.tools?.map((tool) => tool.name) ?? [];
       const call = visible.includes(maintain) && calls[step++];
       return call
@@ -96,7 +116,7 @@ test("/learn --memory confirms each write even in yolo and checks the saved topi
     },
     {
       sessionStore: store,
-      fileSystemPort: createNodeFileSystemAdapter(),
+      fileSystemPort,
       modelFactory: () => model,
       eventStore: createInMemorySessionEventStore(),
       projectPromptConfig: async (input) => {
@@ -140,8 +160,35 @@ test("/learn --memory confirms each write even in yolo and checks the saved topi
   await assert.rejects(readFile(join(active, "AGENTS.md")), { code: "ENOENT" });
   assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "project rules");
   await assert.rejects(readFile(join(active, "denied.md")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(active, "legacy.md")), { code: "ENOENT" });
   assert.equal(await readFile(join(active, "release.md"), "utf8"), note);
   assert.equal(await readFile(join(active, "MEMORY.md"), "utf8"), index);
+  const first = requests[0]!;
+  const prompt = JSON.stringify(first.messages);
+  assert.match(prompt, /alternateDiff/);
+  assert.match(prompt, /metadata only/i);
+  assert.doesNotMatch(prompt, /Compare both stores|UNREAD_ALTERNATE_CONTENT/);
+  assert.match(first.tools!.find((tool) => tool.name === "Read")!.description!, /AGENTS\.md/);
+  const memorySchema = JSON.stringify(
+    first.tools!.find((tool) => tool.name === maintain)!.inputSchema,
+  );
+  assert.doesNotMatch(memorySchema, /delete_empty|retire_invalid|"reason"/);
+  const resultAfter = (step: number) =>
+    JSON.stringify(requests[step]!.messages.filter((m) => m.role === "tool").at(-1));
+  assert.match(resultAfter(12), /MemoryMaintenance.*fileName/);
+  assert.match(resultAfter(13), /release\.md/);
+  assert.match(resultAfter(14), /alternateDiff/);
+  assert.doesNotMatch(resultAfter(14), /ToolSearch|UNREAD_ALTERNATE_CONTENT/);
+  assert.match(resultAfter(15), /activeInventory.*fileName/);
+  assert.match(resultAfter(16), /write takes only fileName and content/);
+  assert.match(resultAfter(17), /alternateDiff/);
+  assert.match(resultAfter(18), /发布流程需要检查构建产物/);
+  assert.doesNotMatch(
+    JSON.stringify(requests.map((req) => req.messages)),
+    /UNREAD_ALTERNATE_CONTENT/,
+  );
+  assert.equal(await readFile(join(alternate, "legacy.md"), "utf8"), "UNREAD_ALTERNATE_CONTENT");
+  assert.equal(await readFile(join(alternate, "release.md"), "utf8"), "UNREAD_ALTERNATE_CONTENT");
   assert.match(response, /主题召回复核[^\n]*1\/1[^\n]*release\.md/);
   const review = await runtime.executeTurn(command);
   assert.match(review.response, /已有记忆命中[^\n]*release\.md/);

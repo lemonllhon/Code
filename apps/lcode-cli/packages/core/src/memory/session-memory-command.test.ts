@@ -221,6 +221,7 @@ test("memory inventory diff, readable receipt, session budget, and extraction is
     alternateDiff: diff,
   });
   assert.match(receipt, /项目记忆盘点/);
+  assert.match(receipt, /仅比对文件名和大小，不读取正文/);
   assert.match(receipt, /legacy-only\.md/);
   assert.match(receipt, /仅旧位置有 1 项/);
   assert.doesNotMatch(receipt, /rev-index|rev-release|"activeInventory"/);
