@@ -3,6 +3,7 @@ import type { TaskChatToolCallTreeNode } from "@/features/tool-calls/model/toolC
 import type { AssistantWorkRow } from "./conversationTurnRenderUnits.js";
 import type { ConversationTurnFlowItem } from "./conversationTurnFlowItems.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 
 export type ConversationCuaGroupEvent =
   | { kind: "tool"; row: ToolCallRow; node: TaskChatToolCallTreeNode }
@@ -35,7 +36,8 @@ function isToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
 function isOfficialCuaToolCallRow(row: AssistantWorkRow): boolean {
   return (
     isToolCallRow(row) &&
-    OFFICIAL_CUA_TOOL_PREFIXES.some((prefix) => row.toolName.startsWith(prefix))
+    OFFICIAL_CUA_TOOL_PREFIXES.some((prefix) => row.toolName.startsWith(prefix)) &&
+    toolCallPresentationStatus(row) !== "deferred"
   );
 }
 

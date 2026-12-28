@@ -1,4 +1,8 @@
-import { extractPlanStepsFromToolInput, isMainAgentToolProjectionSource } from "@lcode/shared";
+import {
+  extractPlanStepsFromToolInput,
+  isMainAgentToolProjectionSource,
+  toolNonExecutionReason,
+} from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { formatToolOperationLabel } from "./conversationToolLiveSummary.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
@@ -83,9 +87,10 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   const current = active ?? latest;
   const hasFailed = Boolean(executionFailed || inputRejectedFailed);
   // 单个待审批或待回答的步骤也要展开，时刻筛选不能遮住真实交互。
-  if (!current || (count < 2 && !hasFailed && !reportedExit && !requiresAttention))
-    return undefined;
+  if (!current) return undefined;
   const status = toolCallPresentationStatus(current);
+  if (count < 2 && status !== "deferred" && !hasFailed && !reportedExit && !requiresAttention)
+    return undefined;
   const earlierExecutionFailure =
     executionFailed && executionFailed !== current ? executionFailed : undefined;
   const earlierInputRejection =
@@ -94,6 +99,7 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   return {
     action: conversationWorkOperation(current),
     status: status === "error" && toolInputRejected(current) ? ("inputRejected" as const) : status,
+    nonExecutionReason: status === "deferred" ? toolNonExecutionReason(current.error) : undefined,
     requiresAttention,
     reportedExit,
     failure: earlierFailure ? conversationWorkOperation(earlierFailure) : undefined,

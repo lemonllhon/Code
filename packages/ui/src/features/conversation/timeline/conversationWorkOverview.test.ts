@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ReasoningRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { latestFoldedConversationProcessRow } from "./conversationLiveProcess.js";
+import { buildAssistantWorkRenderItems } from "./conversationAssistantWorkItems.js";
+import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { buildConversationExecutionCardModel } from "./conversationExecutionCardModel.js";
 import { prepareCuaGroupFlowItems } from "./conversationCuaGroups.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 import {
@@ -185,6 +188,57 @@ test("tool input validation distinguishes rejected arguments from execution fail
     true,
   );
   assert.equal(shouldShowCollapsedWorkFailureWarning(overview), true);
+});
+
+test("checklist-only refusals stay inspectable without inflating executed steps or hiding real failures", () => {
+  const message =
+    "Tool is not exposed in this request. Call ToolSearch first, then use the tool in the next model request.";
+  const before = tool(1, "success", "Check inputs");
+  const next = tool(3, "success", "Prepare release");
+  const realFailure = tool(4, "error", "Verify build");
+  for (const [code, detail, reason] of [
+    ["todo_review_required", "localized diagnostic", "todoReview"],
+    ["tool_not_found", message, "unavailable"],
+    ["fault.runtime.toolFailed", message, "unavailable"],
+  ] as const) {
+    const blocked = { ...tool(2, "error", "Prepare release"), error: { code, message: detail } };
+    const current = conversationWorkOverview([before, blocked]);
+    assert.equal(conversationWorkOverview([blocked])?.nonExecutionReason, reason);
+    assert.equal(current?.status, "deferred");
+    assert.equal(current?.nonExecutionReason, reason);
+    assert.equal(shouldShowCollapsedWorkFailureWarning(current), false);
+    const node = toolCallRowToLegacyNode(blocked);
+    assert.equal(node.toolCall.status, "deferred");
+    assert.equal(node.toolCall.nonExecutionReason, reason);
+    assert.deepEqual(node.toolCall.input, blocked.input);
+    const rows = [before, blocked, next];
+    assert.equal(buildAssistantWorkRenderItems(rows, {}).length, 3);
+    assert.equal(conversationWorkOverview(rows)?.failure, undefined);
+    assert.equal(shouldShowCollapsedWorkFailureWarning(conversationWorkOverview(rows)), false);
+    const card = buildConversationExecutionCardModel(rows);
+    assert.equal(card.totalSteps, 2);
+    assert.equal(card.completedSteps, 2);
+    assert.deepEqual(card.categories, [{ key: "command", count: 2 }]);
+    const mixed = conversationWorkOverview([realFailure, blocked, next]);
+    assert.equal(mixed?.failure, "Verify build");
+    assert.equal(shouldShowCollapsedWorkFailureWarning(mixed), true);
+    const cua = { ...blocked, toolName: "mcp__computer-use__click" };
+    const cuaItems = buildAssistantWorkRenderItems([cua], {}, { enableCuaGrouping: true });
+    assert.deepEqual(
+      cuaItems.map((item) => item.kind),
+      ["row"],
+    );
+  }
+  for (const error of [
+    { code: "fault.runtime.toolFailed", message: message + " extra" },
+    { code: "outcome_unknown", message },
+    { code: "permission_denied", message },
+  ]) {
+    assert.equal(
+      conversationWorkOverview([{ ...realFailure, error }, next])?.failure,
+      "Verify build",
+    );
+  }
 });
 
 test("directory rule deferral keeps the retry separate from genuine failures", () => {

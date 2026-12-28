@@ -12,6 +12,7 @@ import type {
   LCodeTaskSnapshotBodyRef,
   LCodeTaskSnapshotToolFieldRef,
   LCodeTaskSnapshotToolSlice,
+  toolNonExecutionReason,
 } from "@lcode/shared";
 
 export interface TaskChatToolCall {
@@ -24,6 +25,7 @@ export interface TaskChatToolCall {
   title?: string;
   input: unknown;
   status: string;
+  nonExecutionReason?: ReturnType<typeof toolNonExecutionReason>;
   /** parentToolUseId 归属的子 agent 正文输出。 */
   content?: string;
   /** parentToolUseId 归属的子 agent 思考输出。 */

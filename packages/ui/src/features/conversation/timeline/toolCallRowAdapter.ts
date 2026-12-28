@@ -2,7 +2,8 @@
 // 纯函数：ToolCallBlock 及其 renderers（execute/read/edit/...）吃的是旧 LCode Agent 的
 // TaskChatToolCall 形态；v4 row 自包含，字段一一映射即可，不需要看别的行。
 import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
-import { buildLCodeStreamingToolInputPreview } from "@lcode/shared";
+import { buildLCodeStreamingToolInputPreview, toolNonExecutionReason } from "@lcode/shared";
+import { formatToolOperationLabel } from "./conversationToolLiveSummary.js";
 import type { SubagentRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { agentFailureMessageId } from "../model/agentFailureSummary.js";
 import type { TaskChatToolCallTreeNode } from "@/features/tool-calls/model/toolCallTree.js";
@@ -119,6 +120,8 @@ export function adaptToolCallRow(
   const failedAgent = isAgent && legacyStatus === "failed";
   const terminalAgent = failedAgent || (isAgent && legacyStatus === "stopped");
   const errorText = resolveV4ToolErrorText(row);
+  const nonExecutionReason =
+    legacyStatus === "deferred" ? toolNonExecutionReason(row.error) : undefined;
   const inputPreview = resolveToolInputPreview(row);
   // CUA 等结构化展示事实位于 output.display；顶层 display 仅是旧 Node REPL 图片通道。
   // 优先读取 canonical output，同时保留旧快照和 Browser 轮尾截图的兼容路径。
@@ -134,6 +137,7 @@ export function adaptToolCallRow(
       kind: row.toolName,
       input: inputPreview.input,
       status: legacyStatus,
+      ...(nonExecutionReason ? { nonExecutionReason, title: formatToolOperationLabel(row) } : {}),
       output: terminalAgent ? undefined : row.output?.text,
       ...(failedAgent
         ? {

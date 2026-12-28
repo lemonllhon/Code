@@ -67,10 +67,14 @@ test("create once after substantial work, with a narrowed admission snapshot", a
   const s = working(longWork);
   s.capabilityRequest = { tools: catalog, candidateCount: 2, admit: () => "stale_registration" };
   assert.deepEqual(await prepare(s), [catalog[0]]);
-  assert.equal(s.capabilityRequest.admit("Git"), "not_exposed");
+  assert.equal(s.capabilityRequest.admit("Git"), "todo_review_required");
   assert.equal(s.capabilityRequest.admit("TodoWrite"), "stale_registration");
   assert.deepEqual(await prepare(s), [catalog[0]], "same tools when rebuilding an unanswered step");
   assert.equal(s.turnRequestState.entries.length, 1, "retry preserves the request prefix");
+  const instruction = JSON.stringify(s.turnRequestState.entries);
+  assert.match(instruction, /end this response/i);
+  assert.match(instruction, /no other tool/i);
+  assert.doesNotMatch(instruction, /Then continue with the remaining work/);
   s.todoReview = nextTodoReview(s.todoReview, [write("pending", false)]);
   assert.deepEqual(await prepare(s), catalog);
 });
@@ -80,6 +84,7 @@ test("refresh open work, never force a cleared or completed list back into exist
   const s = working([[write("pending")], ...batches]);
   assert.deepEqual(await prepare(s), [catalog[0]]);
   assert.match(JSON.stringify(s.turnRequestState.entries), /Update the checklist/);
+  assert.equal(s.capabilityRequest?.admit("Bash"), "todo_review_required");
   for (const closed of [write("completed"), write()]) {
     assert.deepEqual(await prepare(working([[closed], ...batches])), catalog);
   }

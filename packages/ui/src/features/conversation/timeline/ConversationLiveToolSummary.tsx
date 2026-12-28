@@ -29,6 +29,7 @@ import {
   resolveSemanticToolKindMessageId,
 } from "./conversationToolLiveSummary.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { deferredToolActionId } from "./toolCallPresentationStatus.js";
 
 function resolveLiveToolIcon(toolName: string, explore: boolean, shell: boolean, write: boolean) {
   if (explore) return SearchIcon;
@@ -65,6 +66,22 @@ export function ConversationLiveToolSummary({
       {runningElapsedLabel}
     </span>
   ) : null;
+  if (toolCall.nonExecutionReason) {
+    const label = intl.formatMessage(
+      { id: deferredToolActionId(toolCall.nonExecutionReason) },
+      { name: toolCall.title ?? row.toolName },
+    );
+    return (
+      <ToolLayout
+        toolId={row.toolCallId}
+        icon={<WrenchIcon className="size-4 shrink-0 text-foreground-subtle" />}
+        canToggle={false}
+        kindLabel={row.toolName}
+        primaryText={label}
+        title={label}
+      />
+    );
+  }
   if (isCuaToolCall(toolCall)) {
     const summary = buildCuaSummaryPresentation(toolCall, intl);
     const status = intl.formatMessage({

@@ -3,6 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { ExecuteToolCallBlock } from "@/features/tool-calls/renderers/ExecuteToolRenderer.js";
+import { DeferredToolCall } from "@/features/tool-calls/renderers/DeferredToolRenderer.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { ConversationLiveToolSummary } from "./ConversationLiveToolSummary.js";
@@ -232,6 +233,63 @@ test("#21: unknown counts stay absent and stream stages require evidence even on
     <ConversationSessionActivityRow activity={{ ...activity, waitStage: "stalled" }} />,
   );
   assert.match(stalled, /Response stream stalled/);
+});
+
+test("a refused release command shows the actual reason in both locales", () => {
+  const context = {
+    workspacePath: "/repo",
+    theme: "dark" as const,
+    codePreviewSettings: {} as never,
+  };
+  const row: ToolCallRow = {
+    kind: "toolCall",
+    rowId: 2,
+    createdAt: 2,
+    createdAtSeq: 2,
+    turnId: "turn-1",
+    entityId: "tool-2",
+    toolCallId: "call-2",
+    status: "error",
+    toolName: "Bash",
+    inputText: "",
+    input: { command: "pnpm check", description: "Verify inputs" },
+    error: { code: "todo_review_required", message: "not sent" },
+  };
+  for (const [locale, current, historical] of [
+    ["zh-CN", /本次未执行，当前步骤仅更新待办/, /本次未执行，该步骤未开放此工具/],
+    [
+      "en-US",
+      /was not run. This step only updates the checklist/,
+      /was not run. This tool was unavailable for this step/,
+    ],
+  ] as const) {
+    const legacy = {
+      ...row,
+      error: {
+        code: "fault.runtime.toolFailed",
+        message:
+          "Tool is not exposed in this request. Call ToolSearch first, then use the tool in the next model request.",
+      },
+    };
+    for (const [call, expected] of [
+      [row, current],
+      [legacy, historical],
+    ] as const) {
+      const html = renderInLocale(
+        locale,
+        <ConversationLiveToolSummary row={call} context={context} />,
+      );
+      assert.match(html, expected);
+      assert.doesNotMatch(html, /执行失败|failed|ToolSearch|目录规则|directory instructions/i);
+      const expanded = renderInLocale(
+        locale,
+        <DeferredToolCall toolCallNode={toolCallRowToLegacyNode(call)} />,
+      );
+      assert.match(expanded, expected);
+      assert.match(expanded, /Verify inputs/);
+      assert.doesNotMatch(expanded, /执行失败|failed|ToolSearch|目录规则|directory instructions/i);
+    }
+  }
 });
 
 test("L10: ConversationLiveToolSummary forwards isRunning, renders Bash outputPreview tail and >=5s per-tool elapsed", () => {

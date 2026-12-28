@@ -1,4 +1,9 @@
-import { isTodoToolName, TodoWriteOutputSchema, type ModelToolContract } from "@lcode/contracts";
+import {
+  CoreErrorType,
+  isTodoToolName,
+  TodoWriteOutputSchema,
+  type ModelToolContract,
+} from "@lcode/contracts";
 import {
   systemReminderAttachmentEntry,
   todoReminderRuntimeMetadata,
@@ -132,12 +137,15 @@ export async function prepareTurnTodoReminder(
     state.capabilityRequest = {
       tools: checklist,
       candidateCount: previous?.candidateCount ?? tools.length,
-      admit: (name) => (name === "TodoWrite" ? previous?.admit(name) : "not_exposed"),
+      // 本步临时收窄不等于工作工具未注册。保留待办原准入，其他调用不执行也不排队。
+      admit: (name, input) =>
+        name === "TodoWrite" ? previous?.admit(name, input) : CoreErrorType.TodoReviewRequired,
     };
     // 无输出重试须重建同一个请求。只在收到工具结果或真实文本回复后消耗这次机会。
     review.checkpoint = "active";
     const action = review.progress ? "Update the checklist" : "Create the checklist";
-    const content = `${action} for this multi-step task now. For this response only, call TodoWrite once with the full list of actual milestones, including remaining work. Mark only verified results completed. Keep blocked or unverified steps open. Then continue with the remaining work without repeating earlier actions.`;
+    // 旧提示让模型随即继续工作，可能同一响应又发出命令。明确跨响应边界后才恢复工作工具。
+    const content = `${action} for this multi-step task now. Call TodoWrite once with the full list of actual milestones, including remaining work, then end this response. Make no other tool calls in this response, in parallel or in sequence. Mark only verified results completed. Keep blocked or unverified steps open. Continue remaining work only on the next normal request, using the tools then available. Do not repeat earlier actions.`;
     if (!hasLatestOverlayContent(request.entries, "todo_review", content)) {
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     }

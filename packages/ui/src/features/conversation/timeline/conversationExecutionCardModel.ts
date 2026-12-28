@@ -2,6 +2,7 @@ import {
   extractPlanStepsFromToolInput,
   extractPlanStepsFromToolOutput,
   isMainAgentToolProjectionSource,
+  toolNonExecutionReason,
   type LCodePlanStep,
 } from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
@@ -75,6 +76,8 @@ export function buildConversationExecutionCardModel(
   for (const row of rows) {
     if (row.kind !== "toolCall") continue;
     if (!isMainAgentToolProjectionSource(row.input, row.display)) continue;
+    // 未派发的命令在历史中可查，但不增加已执行的步骤和分类数。
+    if (row.status === "error" && toolNonExecutionReason(row.error)) continue;
 
     if (row.toolName === "TodoWrite" || row.toolName === "TodoRead") {
       // 待审批、流式参数或执行中的清单尚未提交，不能覆盖上一次成功写入的待办。

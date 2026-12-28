@@ -72,6 +72,8 @@ test("cold history preserves a deferred tool reason independently of its message
   const assistant = messages[1]!;
   for (const [callID, metadata] of [
     ["deferred", { errorType: "directory_instructions_deferred" }],
+    ["checklist", { errorType: "todo_review_required" }],
+    ["unrecognized", { errorType: "untrusted_legacy_type" }],
     ["failed", {}],
   ] as const) {
     assistant.parts.push({
@@ -93,7 +95,58 @@ test("cold history preserves a deferred tool reason independently of its message
   const results = synthesizeEventsFromMessages(messages, { sessionId: "session-1" })
     .filter((event) => event.type === SessionEventType.ToolCallResult)
     .map(({ payload }) => (payload as ToolCallResultPayload).result.error?.type);
-  assert.deepEqual(results, ["directory_instructions_deferred", "fault.runtime.toolFailed"]);
+  assert.deepEqual(results, [
+    "directory_instructions_deferred",
+    "todo_review_required",
+    "fault.runtime.toolFailed",
+    "fault.runtime.toolFailed",
+  ]);
+});
+
+test("the todo checkpoint refusal has the same identity and no start event on live and cold timelines", () => {
+  const toolCallId = "before-dispatch";
+  const reason = { code: "todo_review_required", message: "Step reserved for checklist" };
+  const call = { toolCallId, toolName: "Bash", input: { description: "check fixture" } };
+  const live = new ProductProjection("session-1", "live");
+  live.applyEvent(
+    event(1, SessionEventType.TurnStarted, { turnNumber: 1, input: "hello", messageId: "user-1" }),
+  );
+  live.applyEvent(event(2, SessionEventType.ToolCallScheduled, call));
+  live.applyEvent(
+    event(3, SessionEventType.ToolCallError, {
+      toolCallId,
+      error: { type: reason.code, message: reason.message },
+    }),
+  );
+  const messages = transcript();
+  messages[1]!.parts.unshift({
+    type: "tool",
+    id: "step" as ToolPart["id"],
+    messageID: messages[1]!.info.id,
+    sessionID: messages[1]!.info.sessionID,
+    callID: toolCallId,
+    tool: call.toolName,
+    state: {
+      status: "error",
+      input: call.input,
+      error: reason.message,
+      metadata: { errorType: reason.code },
+      time: { start: 127, end: 131 },
+    },
+  });
+  const cold = new ProductProjection("session-1", "cold");
+  cold.beginHydrationReplay();
+  const entries = synthesizeEventsFromMessages(messages, { sessionId: "session-1" });
+  for (const entry of entries) cold.applyHydrationEvent(entry);
+  cold.completeHydrationReplay();
+  for (const projection of [live, cold]) {
+    const row = projection.getSnapshot().rows.window.find((r) => r.kind === "toolCall");
+    assert.ok(row?.kind === "toolCall");
+    assert.equal(row.toolCallId, toolCallId);
+    assert.deepEqual(row.error, reason);
+    assert.equal(row.startedAt, undefined);
+  }
+  assert.ok(!entries.some((entry) => entry.type === SessionEventType.ToolCallStarted));
 });
 
 test("hydration retains input identity, source timestamps, feedback and legacy goal events", () => {
@@ -196,8 +249,12 @@ test("cold hydration presents the applied prompt version and metadata-only direc
     },
   };
   const rule = {
-    directory: "/fixture/checkout/src", memberRoot: "/fixture/checkout", memberId: "app",
-    label: "App", path: "/fixture/checkout/AGENTS.md", status: "loaded" as const,
+    directory: "/fixture/checkout/src",
+    memberRoot: "/fixture/checkout",
+    memberId: "app",
+    label: "App",
+    path: "/fixture/checkout/AGENTS.md",
+    status: "loaded" as const,
     revision: "fixture-revision",
   };
   messages[1]!.parts.unshift({

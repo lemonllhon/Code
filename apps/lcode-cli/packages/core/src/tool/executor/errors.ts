@@ -16,6 +16,14 @@ export function admissionError(
   const reason = request?.admit(name, input);
   if (!reason) return;
   const options = { recoverable: true, context: { reason } };
+  // 待办专用请求之外的工具会在下一次请求按当时权限重新投影，无需搜索或自动重放。
+  if (reason === CoreErrorType.TodoReviewRequired) {
+    return createCoreError(
+      CoreErrorType.TodoReviewRequired,
+      "This call was not executed or queued. This response allows only TodoWrite. Do not retry in this response. No tool discovery is needed. On the next normal request, choose the action again only if still needed and permitted.",
+      options,
+    );
+  }
   // 受限命令可能拒绝已暴露工具的某个输入。此时推荐 ToolSearch 会诱发重复失败，
   // 首次准入和审批后复核都应回传该命令给出的纠错提示，保留失败事件。
   if (reason === "not_exposed" && request?.explainRejection) {

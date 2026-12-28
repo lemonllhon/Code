@@ -16,6 +16,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import { TID_CHAT_ASSISTANT_HISTORY_TRIGGER, testId as makeTestId } from "@lcode/shared";
 import type { ConversationExecutionCardSummary } from "./conversationExecutionCardModel.js";
+import { deferredToolActionId } from "./toolCallPresentationStatus.js";
 import type { ConversationTurnWorkSegment } from "./conversationTurnWorkSegments.js";
 import { formatConversationWorkDuration } from "./conversationWorkDuration.js";
 import {
@@ -55,7 +56,7 @@ export function ConversationHistoryTrigger({
   const { intl } = useLCodeIntl();
   const actionId =
     overview?.status === "deferred"
-      ? "chat.history.toolDeferredForRules"
+      ? deferredToolActionId(overview.nonExecutionReason)
       : overview?.status === "cancelled"
         ? "chat.history.toolCancelled"
         : running && overview?.status === "pendingApproval"

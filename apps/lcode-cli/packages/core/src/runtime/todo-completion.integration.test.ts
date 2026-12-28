@@ -7,6 +7,7 @@ import {
   createSessionId,
   SessionEventType,
   type FileSystemPort,
+  type MessagePart,
   type Model,
   type ModelTextRequest,
   type ModelTextResult,
@@ -28,10 +29,19 @@ const initial = Array.from(
 const done = initial.map((item): TodoItem => ({ ...item, status: "completed" }));
 
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
-  for (const scenario of ["verified", "blocked", "multi-step", "text-only"] as const) {
+  for (const scenario of [
+    "verified",
+    "blocked",
+    "multi-step",
+    "text-only",
+    "refresh-skip",
+    "refresh-resubmit",
+  ] as const) {
     test(`${deliveryKind}: reconcile a checklist, ${scenario}`, async (t) => {
       const verified = scenario !== "blocked";
       const multi = scenario === "multi-step" || scenario === "text-only";
+      const refresh = scenario === "refresh-skip" || scenario === "refresh-resubmit";
+      const resubmit = scenario === "refresh-resubmit";
       const root = await mkdtemp(join(tmpdir(), "lcode-todo-completion-"));
       let runtime: AgentRuntime;
       t.after(async () => {
@@ -46,18 +56,23 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       const exposed: string[][] = [];
       const events: SessionEvent[] = [];
       const persisted: unknown[] = [];
+      const parts: MessagePart[] = [];
+      const shellSteps: number[] = [];
       const deleted: string[] = [];
       const sessionStore = {
         createSession: async () => ({}),
         getSession: async () => null,
+        readTarget: async () => null,
         messages: async () => [],
         saveMessage: async (message: unknown) => {
           persisted.push(message);
         },
-        savePart: async (part: unknown) => {
+        savePart: async (part: MessagePart) => {
+          parts.push(part);
           persisted.push(part);
         },
-        saveParts: async (batch: unknown) => {
+        saveParts: async (batch: { parts: MessagePart[] }) => {
+          parts.push(...batch.parts);
           persisted.push(batch);
         },
         readTodos: async () => writes.at(-1) ?? [],
@@ -76,6 +91,34 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           finishReason: "tool-calls",
           toolCalls: [{ id: `fixture-${step}`, name, input }],
         });
+        if (refresh) {
+          const todo = { id: `todo-${step}`, name: "TodoWrite", input: { todos: initial } };
+          const shell = { id: "not-run", name: "Bash", input: { command: "echo fixture" } };
+          if (step <= 6) {
+            const lookup = {
+              id: `lookup-${step}`,
+              name: "Glob",
+              input: { pattern: `fixture-${step}.*` },
+            };
+            return {
+              text: "",
+              usage: {},
+              finishReason: "tool-calls",
+              toolCalls: step === 1 ? [todo, lookup] : [lookup],
+            };
+          }
+          if (step === 7) {
+            // 模拟模型忽略待办专用指令，把工作命令放在清单调用之前或之后。
+            return {
+              text: "",
+              usage: {},
+              finishReason: "tool-calls",
+              toolCalls: resubmit ? [todo, shell] : [shell, todo],
+            };
+          }
+          if (step === 8 && resubmit) return call("Bash", shell.input);
+          return { text: "Checked.", usage: {}, finishReason: "stop" };
+        }
         if (multi) {
           if (step <= 3) {
             return {
@@ -141,11 +184,34 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           subagents: { enabled: false },
           titleGeneration: { enabled: false },
           modelStreaming: deliveryKind === "desktop-continuous" ? "on" : "off",
-          toolAllowlist: ["CronDelete", "CronList", "TodoWrite", "Glob"],
+          toolAllowlist: [
+            "CronDelete",
+            "CronList",
+            "TodoWrite",
+            "Glob",
+            ...(refresh ? ["Bash"] : []),
+          ],
           nativeSearchEnhancementsEnabled: false,
         },
         {
           modelFactory: () => model,
+          executionPort: {
+            async run() {
+              shellSteps.push(requests.length);
+              const empty = { text: "", bytes: 0, truncated: false };
+              return {
+                status: "completed",
+                exitCode: 0,
+                stdout: empty,
+                stderr: empty,
+                durationMs: 1,
+                timedOut: false,
+                cancelled: false,
+                startedAt: new Date(),
+                completedAt: new Date(),
+              };
+            },
+          },
           fileSystemPort: {
             searchFiles: async () => ({ files: [], truncated: false, durationMs: 1 }),
           } as unknown as FileSystemPort,
@@ -174,6 +240,38 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       ).ensureContextInitialized = async () => {};
       const run = (text: string) => runtime.executeTurn(text, undefined, { abortSignal: t.signal });
       await run("Remove the scheduled job.");
+      if (refresh) {
+        assert.deepEqual(exposed[6], ["TodoWrite"]);
+        assert.match(requests[6]!, /Update the checklist/);
+        assert.deepEqual(exposed[7], exposed[0]);
+        assert.ok(exposed[7]!.includes("Bash"));
+        assert.deepEqual(writes, [initial, initial]);
+        const failures = events.filter((event) => event.type === SessionEventType.ToolCallError);
+        assert.deepEqual(
+          failures.map((event) => event.payload.toolCallId),
+          ["not-run"],
+        );
+        assert.deepEqual(shellSteps, resubmit ? [8] : []);
+        assert.equal(failures[0]!.payload.error.type, "todo_review_required");
+        assert.match(requests[7]!, /not executed/i);
+        assert.match(requests[7]!, /next normal request/i);
+        assert.doesNotMatch(requests[7]!, /ToolSearch/);
+        assert.ok(
+          !events.some(
+            (event) =>
+              (event.type === SessionEventType.ToolCallStarted ||
+                event.type === SessionEventType.PermissionRequested) &&
+              event.payload.toolCallId === "not-run",
+          ),
+        );
+        const part = parts.find(
+          (item) =>
+            item.type === "tool" && item.callID === "not-run" && item.state.status === "error",
+        );
+        assert.ok(part?.type === "tool" && part.state.status === "error");
+        assert.equal(part.state.metadata?.errorType, "todo_review_required");
+        return;
+      }
       if (multi) {
         assert.deepEqual(exposed[3], ["TodoWrite"]);
         assert.deepEqual(exposed[4], exposed[0]);

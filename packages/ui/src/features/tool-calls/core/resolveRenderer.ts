@@ -63,12 +63,12 @@ import { TaskOutputToolCallBlock } from "@/features/tool-calls/renderers/TaskOut
 import { TaskStopToolCallBlock } from "@/features/tool-calls/renderers/TaskStopToolRenderer.js";
 import { TodoToolCallBlock } from "@/features/tool-calls/renderers/TodoToolRenderer.js";
 import { AskQuestionToolCallBlock } from "@/features/tool-calls/renderers/AskQuestionToolRenderer.js";
-import { DirectoryRulesDeferredToolCall } from "@/features/tool-calls/renderers/DirectoryRulesDeferredToolRenderer.js";
+import { DeferredToolCall } from "@/features/tool-calls/renderers/DeferredToolRenderer.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import type { ToolCallBlockRenderContext } from "./shared.js";
 
 export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
-  if (context.toolCallNode.toolCall.status === "deferred") return DirectoryRulesDeferredToolCall;
+  if (context.toolCallNode.toolCall.status === "deferred") return DeferredToolCall;
   if (context.toolCallNode.toolCall.kind === "changesGroup") {
     return ChangesGroupToolCallBlock;
   }

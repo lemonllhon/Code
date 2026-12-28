@@ -1,3 +1,4 @@
+import { TODO_REVIEW_REQUIRED } from "@lcode/shared";
 import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
 
 // ============================================================
@@ -29,6 +30,7 @@ export const CoreErrorType = {
   // Tool errors
   ToolNotFound: "tool_not_found",
   DirectoryInstructionsDeferred: DIRECTORY_INSTRUCTIONS_DEFERRED,
+  TodoReviewRequired: TODO_REVIEW_REQUIRED,
   ToolExecutionFailed: "tool_execution_failed",
   ToolTimeout: "tool_timeout",
   ToolCancelled: "tool_cancelled",

@@ -182,7 +182,9 @@ function momentAction(row: MomentRow): ConversationMomentAction | undefined {
   if (row.kind !== "toolCall") return;
   const tool = { kind: row.toolName, input: row.input };
   const family = resolveToolCallIdentity(tool).family;
-  const failed = toolCallPresentationStatus(row) === "error";
+  const status = toolCallPresentationStatus(row);
+  if (status === "deferred") return;
+  const failed = status === "error";
   const write = family === "file-write";
   if (write || isExploreToolCall(tool)) {
     const input = row.input;

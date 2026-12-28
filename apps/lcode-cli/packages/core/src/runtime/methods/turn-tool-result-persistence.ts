@@ -1,4 +1,4 @@
-import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
+import { isPreservedToolDeferral } from "@lcode/shared";
 import { createPartId, traceContextToLogContext } from "../deps.js";
 import type {
   MessageId,
@@ -113,8 +113,8 @@ export async function persistModelStepToolResults(
                   ...mcpToolPartMetadata(
                     this.registry.getMetadata(result.toolName)?.mcpPresentation,
                   ),
-                  ...(result.error?.type === DIRECTORY_INSTRUCTIONS_DEFERRED
-                    ? { errorType: DIRECTORY_INSTRUCTIONS_DEFERRED }
+                  ...(isPreservedToolDeferral(result.error?.type)
+                    ? { errorType: result.error.type }
                     : {}),
                   ...(result.error?.failureReason
                     ? { failureReason: result.error.failureReason }

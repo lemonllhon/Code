@@ -325,6 +325,7 @@ export * from "./domains/session/tool-call-summary.js";
 export * from "./domains/session/tool-identity.js";
 export * from "./domains/session/streaming-tool-input-preview.js";
 export * from "./domains/session/tool-plan-adapter.js";
+export * from "./domains/session/tool-admission.js";
 export * from "./domains/session/permission-request-preview.js";
 export * from "./domains/settings/settings-sync.js";
 export * from "./domains/ui-platform/uuid.js";
@@ -345,9 +346,7 @@ export * from "./domains/settings/database-startup.js";
 export * from "./domains/ui-platform/startupAnimation.js";
 export * from "./domains/telemetry/processResourceTelemetry.js";
 export * from "./domains/session/execution-state.js";
-
 export { bashOutputDisplaySchema } from "./domains/session/bash-output-display.js";
-
 export * from "./domains/session/localTtft.js";
 export * from "./domains/extensions/pluginStoreOrder.js";
 export * from "./domains/extensions/plugin-icon.js";

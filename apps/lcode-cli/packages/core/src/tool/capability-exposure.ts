@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type CoreErrorType,
   CapabilityDiscoveryHintSchema,
   TOOL_SEARCH_DEFAULT_LIMIT,
   TOOL_SEARCH_MAX_LIMIT,
@@ -22,7 +23,11 @@ import {
   discoveryActionTerms,
   preselectCapabilityGroups,
 } from "./capability-groups.js";
-export type CapabilityAdmissionFailure = "not_exposed" | "not_registered" | "stale_registration";
+export type CapabilityAdmissionFailure =
+  | "not_exposed"
+  | "not_registered"
+  | "stale_registration"
+  | typeof CoreErrorType.TodoReviewRequired;
 export interface CapabilityRequestSnapshot {
   tools: ModelToolContract[];
   candidateCount: number;

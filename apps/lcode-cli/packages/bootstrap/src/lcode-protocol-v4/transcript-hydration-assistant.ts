@@ -9,7 +9,7 @@
 // 合成事件是「视图重建」用途：只需产出与真实事件流「归约等价」的最小序列。
 // v4 冷恢复只能重放 ProductProjection 认识的事件；如果 transcript 里的
 // tool/reasoning/subagent/compact part 不反向合成，重启后历史可见运行态会从快照里消失。
-import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
+import { isPreservedToolDeferral, TODO_REVIEW_REQUIRED } from "@lcode/shared";
 import type { MessagePart, MessageWithParts } from "@lcode/contracts";
 
 import { parseCompletedToolPartMetadata, SessionEventType } from "@lcode/contracts";
@@ -205,7 +205,8 @@ function synthesizeToolPart(
   const started =
     part.state.status === "running" ||
     part.state.status === "completed" ||
-    part.state.status === "error";
+    // 待办专用步骤在工具派发前就拒绝了调用，冷恢复不能凭错误记录合成“已启动”。
+    (part.state.status === "error" && part.state.metadata?.errorType !== TODO_REVIEW_REQUIRED);
   if (started) {
     push(
       SessionEventType.ToolCallStarted,
@@ -255,10 +256,9 @@ function synthesizeToolPart(
           success: false,
           content: part.state.error,
           error: {
-            type:
-              part.state.metadata?.errorType === DIRECTORY_INSTRUCTIONS_DEFERRED
-                ? DIRECTORY_INSTRUCTIONS_DEFERRED
-                : "fault.runtime.toolFailed",
+            type: isPreservedToolDeferral(part.state.metadata?.errorType)
+              ? part.state.metadata.errorType
+              : "fault.runtime.toolFailed",
             message: part.state.error,
           },
         },
