@@ -28,7 +28,8 @@ export function useSlashCommandMentionPanelSections(
           description: suggestion.description,
           content: (
             <span className="min-w-0 flex-1 flex items-center gap-2">
-              <span className="truncate text-ui-base font-medium text-foreground max-w-[40%]">
+              {/* 窄屏下原来的 40% 会截掉区分联合命令的固定参数，先为命令名留足空间。 */}
+              <span className="truncate text-ui-base font-medium text-foreground max-w-[60%]">
                 {`/${suggestion.value}`}
               </span>
               <span className="truncate text-ui-base text-foreground-subtlest flex-1">

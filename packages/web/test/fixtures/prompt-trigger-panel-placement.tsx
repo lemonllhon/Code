@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { appSettingsSchema } from "@lcode/shared";
+import {
+  appSettingsSchema,
+  BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES,
+  builtinSlashCommandSuggestions,
+} from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import type { ConversationRow } from "@lcode/shared/lcode-protocol-v4";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
@@ -26,11 +30,14 @@ const SLASH_COMMANDS = [
   { name: "rename", description: "重命名当前会话标题" },
   { name: "reset", description: "重置当前会话上下文" },
   { name: "compact", description: "Compact the current conversation with optional instructions." },
-  {
-    name: "learn",
-    description: "Review project prompts and rules, then choose which changes to save.",
-    source: "builtin" as const,
-  },
+  ...BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.filter((entry) => entry.name === "learn")
+    .flatMap(builtinSlashCommandSuggestions)
+    .map(({ name, summary, usage }) => ({
+      name,
+      description: summary,
+      inputHint: usage,
+      source: "builtin" as const,
+    })),
   {
     name: "memory",
     description: "Legacy memory description",
@@ -266,6 +273,7 @@ function Fixture() {
   const { locale, setLocale } = useLCodeIntl();
   const [rows, setRows] = useState<ConversationRow[]>(() => buildFixtureRows(turnCount));
   const [composerText, setComposerText] = useState("");
+  const [submitted, setSubmitted] = useState("");
   const rowContext = useMemo(
     () => ({
       workspacePath: WORKSPACE_PATH,
@@ -290,6 +298,9 @@ function Fixture() {
           Switch language
         </button>
         <span data-testid="fixture-composer-draft">{composerText}</span>
+        <span hidden data-testid="fixture-submitted">
+          {submitted}
+        </span>
       </header>
       <main className="@container/conversation relative flex min-h-0 flex-1 flex-col">
         <ConversationTimeline
@@ -319,7 +330,10 @@ function Fixture() {
                 inputTestId="fixture-main-input"
                 shellTestId="fixture-main-shell"
                 onChange={setComposerText}
-                onSubmit={() => true}
+                onSubmit={(value) => {
+                  setSubmitted(value);
+                  return true;
+                }}
               />
             </div>
           }

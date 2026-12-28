@@ -26,6 +26,21 @@ test("every builtin has Chinese help and keeps its executable usage and aliases"
   });
 });
 
+test("the learn memory suggestion still dispatches learn with the original arguments", () => {
+  const entries = listSlashCommandSuggestions();
+  const index = entries.findIndex((item) => item.name === "learn");
+  const preset = entries[index + 1]!;
+  assert.equal(preset.name, "learn --memory");
+  assert.match(preset.summary, /rules and memory/);
+  assert.match(preset.summaryZh!, /规则和记忆/);
+  assert.deepEqual(parseSlashCommand(`/${preset.name} 发布流程`), {
+    type: "known",
+    name: "learn",
+    rawName: "learn",
+    args: "--memory 发布流程",
+  });
+});
+
 test("memory accepts an optional multiline focus and is discoverable in both locales", () => {
   for (const args of ["", "发布流程\n和验证步骤"]) {
     assert.deepEqual(parseSlashCommand(`/memory ${args}`), {

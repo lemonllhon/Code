@@ -1,13 +1,17 @@
 export { parseLCodeMemoryCommand, type LCodeMemoryCommand } from "./lcode-memory-command.js";
 
-export type BuiltinLCodeSlashCommandHelpEntry = {
+type BuiltinSlashSuggestion = {
   aliases?: readonly string[];
-  details: readonly string[];
-  detailsZh: readonly string[];
   summaryZh: string;
   name: string;
   summary: string;
   usage: string;
+};
+
+export type BuiltinLCodeSlashCommandHelpEntry = BuiltinSlashSuggestion & {
+  details: readonly string[];
+  detailsZh: readonly string[];
+  presets?: readonly BuiltinSlashSuggestion[];
 };
 
 export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlashCommandHelpEntry[] =
@@ -75,6 +79,14 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use /learn --memory [topic] to review rules and Project Memory together. Confirm each change and check recall after saving.",
       ],
       name: "learn",
+      presets: [
+        {
+          name: "learn --memory",
+          usage: "/learn --memory [topic]",
+          summary: "Review project rules and memory together, then confirm each change.",
+          summaryZh: "联合审阅项目规则和记忆，逐项确认保存。",
+        },
+      ],
       summaryZh: "提炼会话经验，审阅项目配置和规则，可联合整理记忆。",
       detailsZh: [
         "用 /learn --review [范围] 只读审阅提示词、模型绑定、项目设置或规则。输入 /learn 总结这次会话的经验，可从用户指令和纠正中提炼建议。",
@@ -296,6 +308,17 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     },
   ] as const;
 
+// 菜单按候选名补全，单独写进 usage 只会出现在帮助里。带固定参数的候选仍由原命令解析。
+export function builtinSlashCommandSuggestions(
+  entry: BuiltinLCodeSlashCommandHelpEntry,
+): readonly BuiltinSlashSuggestion[] {
+  return [entry, ...(entry.presets ?? [])];
+}
+
+const builtinSuggestions = BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.flatMap(
+  builtinSlashCommandSuggestions,
+);
+
 export const PLAN_SLASH_COMMAND_DESCRIPTION = {
   "en-US": "Switch to Plan mode and optionally send a task.",
   "zh-CN": "切换到计划模式，可同时提交任务。",
@@ -306,7 +329,7 @@ export function builtinSlashCommandDescription(
   locale: "en-US" | "zh-CN",
 ): string | undefined {
   if (name === "plan") return PLAN_SLASH_COMMAND_DESCRIPTION[locale];
-  const entry = BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.find(
+  const entry = builtinSuggestions.find(
     (item) => item.name === name || item.aliases?.includes(name),
   );
   return locale === "zh-CN" ? entry?.summaryZh : entry?.summary;

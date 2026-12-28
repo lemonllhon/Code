@@ -38,7 +38,8 @@ export function filterSlashCommands(
   return commands
     .filter(
       (command) =>
-        command.name.toLowerCase().includes(query) ||
+        // 固定参数用于补全，不参与命令名匹配，否则 /mem 会优先选中 /learn --memory。
+        command.name.split(" ", 1)[0]!.toLowerCase().includes(query) ||
         command.aliases?.some((alias) => alias.toLowerCase().includes(query)),
     )
     .map((command) =>

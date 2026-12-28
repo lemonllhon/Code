@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { builtinSlashCommandDescription, parseLCodeMemoryCommand } from "@lcode/shared";
 import {
   invalidateProtocolSlashCommandsCache,
   listProtocolSlashCommands,
@@ -17,6 +18,32 @@ async function writeCustomCommand(dir: string, name: string, description: string
     "utf8",
   );
 }
+
+test("the app catalog offers joint learning once, between learn and memory", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-slash-learn-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const catalog = await listProtocolSlashCommands({
+    workingDirectory: dir,
+    homeDirectory: dir,
+    skipUserConfig: true,
+    cacheTtlMs: 0,
+    dynamicWorkflowEnabled: false,
+  });
+  const names = catalog.map((item) => item.name);
+  const index = names.indexOf("learn");
+  assert.deepEqual(names.slice(index, index + 3), ["learn", "learn --memory", "memory"]);
+  const presets = catalog.filter((item) => item.name === "learn --memory");
+  assert.equal(presets.length, 1);
+  const preset = presets[0]!;
+  assert.equal(preset.source, "builtin");
+  assert.equal(preset.inputHint, "/learn --memory [topic]");
+  assert.equal(builtinSlashCommandDescription(preset.name, "en-US"), preset.description);
+  assert.match(builtinSlashCommandDescription(preset.name, "zh-CN")!, /项目规则和记忆/);
+  assert.deepEqual(parseLCodeMemoryCommand(`/${preset.name} 发布流程`), {
+    kind: "learn",
+    focus: "发布流程",
+  });
+});
 
 test("listProtocolSlashCommands caches within TTL, isolates copies, bypasses on cacheTtlMs=0/env, and refreshes after invalidation", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lcode-slash-cache-"));

@@ -1,5 +1,9 @@
 import { resolve } from "node:path";
-import { BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES, type LCodeSlashCommand } from "@lcode/shared";
+import {
+  BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES,
+  builtinSlashCommandSuggestions,
+  type LCodeSlashCommand,
+} from "@lcode/shared";
 import {
   listLCodeCustomCommands,
   type ListLCodeCustomCommandsOptions,
@@ -210,14 +214,12 @@ function listAppProtocolBuiltinSlashCommands(): LCodeSlashCommand[] {
   const sharedBuiltins = APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES.flatMap((name) => {
     const command = BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.find((entry) => entry.name === name);
     if (!command) return [];
-    return [
-      {
-        description: command.summary,
-        inputHint: command.usage,
-        name: command.name,
-        source: "builtin" as const,
-      },
-    ];
+    return builtinSlashCommandSuggestions(command).map((item) => ({
+      description: item.summary,
+      inputHint: item.usage,
+      name: item.name,
+      source: "builtin" as const,
+    }));
   });
   return [...sharedBuiltins, ...APP_PROTOCOL_APP_ONLY_BUILTIN_SLASH_COMMANDS];
 }

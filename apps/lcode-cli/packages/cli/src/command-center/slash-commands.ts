@@ -1,4 +1,5 @@
 import type { TuiSlashCommandSuggestion } from "@lcode/tui";
+import { builtinSlashCommandSuggestions } from "@lcode/shared";
 import {
   findCustomCommandHelpEntry,
   formatAvailableCommandNames,
@@ -248,7 +249,7 @@ export function listSlashCommandSuggestions(
   customCommands?: CommandCenterCustomCommandListOutcome,
 ): TuiSlashCommandSuggestion[] {
   return [
-    ...SLASH_COMMAND_HELP_ENTRIES.map((entry) => ({
+    ...SLASH_COMMAND_HELP_ENTRIES.flatMap(builtinSlashCommandSuggestions).map((entry) => ({
       ...(entry.aliases ? { aliases: entry.aliases } : {}),
       name: entry.name,
       summary: entry.summary,

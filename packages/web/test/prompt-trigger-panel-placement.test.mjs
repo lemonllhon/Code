@@ -325,7 +325,10 @@ test(
     await page.getByTestId("fixture-main-input").click();
     await page.keyboard.type("/");
     const learn = page.locator('[data-option-id="slash:learn"]');
-    await learn.getByText("查看项目提示词和规则，选择要保存的调整。").waitFor();
+    await learn.getByText("提炼会话经验，审阅项目配置和规则，可联合整理记忆。").waitFor();
+    const joint = page.locator('[data-option-id="slash:learn --memory"]');
+    assert.equal(await joint.count(), 1, "输入 / 应单独展示联合学习命令");
+    await joint.getByText("联合审阅项目规则和记忆，逐项确认保存。").waitFor();
     await page
       .locator('[data-option-id="slash:compact"]')
       .getByText("压缩当前对话，可指定摘要要保留的内容。")
@@ -353,7 +356,63 @@ test(
       "窄屏切换到英文后，命令摘要不应使页面横向溢出",
     );
     await learn
-      .getByText("Review project prompts and rules, then choose which changes to save.")
+      .getByText(
+        "Extract conversation lessons, review project settings and rules, then choose what to save.",
+      )
       .waitFor();
+    await joint
+      .getByText("Review project rules and memory together, then confirm each change.")
+      .waitFor();
+    await page.setViewportSize({ width: 320, height: 800 });
+    const jointLabel = joint.getByText("/learn --memory", { exact: true });
+    assert.ok(
+      await jointLabel.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      "窄屏下联合命令必须显示完整参数",
+    );
+    await joint.click();
+    await joint.waitFor({ state: "detached" });
+    assert.equal(
+      (await page.getByTestId("fixture-composer-draft").textContent()).trim(),
+      "/learn --memory",
+    );
+    assert.equal(await page.getByTestId("fixture-submitted").textContent(), "");
+  },
+);
+
+test(
+  "slash menu keeps /learn primary and submits /learn --memory with an optional topic",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    t.after(() => page.close());
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/prompt-trigger-panel-placement.html`);
+    const editor = page.getByTestId("fixture-main-input");
+    await editor.click();
+    await page.keyboard.type("/");
+    const learn = page.locator('[data-option-id="slash:learn"]');
+    await learn.waitFor();
+    const options = await page
+      .locator('[data-option-id^="slash:"]')
+      .evaluateAll((rows) =>
+        rows
+          .map((row) => row.dataset.optionId)
+          .filter((id) => id.startsWith("slash:learn") || id === "slash:memory"),
+      );
+    assert.deepEqual(options, ["slash:learn", "slash:learn --memory", "slash:memory"]);
+    await page.keyboard.type("learn");
+    await page.locator('[data-option-id="slash:learn"][aria-selected="true"]').waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.locator('[data-option-id="slash:learn --memory"][aria-selected="true"]').waitFor();
+    await page.keyboard.press("Tab");
+    await learn.waitFor({ state: "detached" });
+    const submitted = page.getByTestId("fixture-submitted");
+    assert.equal(await submitted.textContent(), "");
+    await page.keyboard.insertText("发布流程");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="fixture-submitted"]')?.textContent,
+    );
+    assert.equal(await submitted.textContent(), "/learn --memory 发布流程");
   },
 );
