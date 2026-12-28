@@ -1,20 +1,22 @@
 import { createHash } from "node:crypto";
 import type { LspDeliveryLease, LspInputSchema, LspPort, LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
-import { isRelativeLspPath, LSP_MAX_OFFSET, lspResultSchema } from "@lcode/shared";
+import { isRelativeLspPath, lspResultSchema } from "@lcode/shared";
 import type { ToolExecutionContext } from "../execution-context.js";
 import { projectPathApi } from "../project-routing.js";
 import { evidenceKey } from "./lsp-evidence.js";
 import { fitForModel } from "./lsp-format.js";
 import {
-  appendDiagnosticPage,
   canonicalizeNativeWorkspaceReport,
   compareDiagnosticRows,
   compareStringsStrict,
-  createPaginatedFileDiagnosticsState,
-  verifyDiagnosticBoundaryOverlap,
   type CanonicalNativeReport,
 } from "./workspace-scan-diagnostics.js";
+import {
+  scanDiagnosticPages,
+  SCAN_QUERY_BUDGET_MS,
+  WORKSPACE_PAGE_SIZE,
+} from "./workspace-scan-pages.js";
 import {
   createScanTargetResolver,
   scanSourceChangedError,
@@ -25,9 +27,6 @@ import {
 type Input = ReturnType<typeof LspInputSchema.parse>;
 type Workspace = NonNullable<LspResult["workspace"]>;
 type Baseline = NonNullable<Input["baseline"]>;
-
-// 单次内部续页上限与协议 offset 上限保持一致，防止 10_051+ 诊断在续页时请求超过协议 max(10000) 触发 protocol_error。
-const MAX_SCAN_DIAGNOSTICS = LSP_MAX_OFFSET + 50;
 
 // 仅留诊断摘要和原生报告的问题路径。开始新扫描即撤销旧基线，失败、并发迟到或裁剪均不可建立比较。
 type Scan = { scope: string; items: string[]; affected: string[]; nativeServer?: string };
@@ -63,8 +62,10 @@ export async function workspaceScan(
   input: Input,
   anchor: LspQuery,
   onDispatch?: () => void,
+  onIncompleteFile?: (ordinal: number) => void,
 ): Promise<LspResult> {
   const { workspaceRoot, abortSignal: signal } = context;
+  const deadline = performance.now() + SCAN_QUERY_BUDGET_MS;
   const api = projectPathApi(workspaceRoot);
   const resolveTarget = createScanTargetResolver(context);
 
@@ -103,30 +104,35 @@ export async function workspaceScan(
   const workspace: Workspace = { scope: "files", items: [], files: [] };
   const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
 
-  const queryRaw = async (req: LspQuery, propagatePartial = true) => {
-    signal.throwIfAborted();
+  let coldPage = false;
+  const queryRaw = async (req: LspQuery, propagatePartial = true, querySignal = signal) => {
+    querySignal.throwIfAborted();
+    coldPage = false;
     services.delete(req.filePath);
     onDispatch?.();
     const result = lspResultSchema.parse(
       await port.query(
         { ...req, includeSourceHash: true },
         {
-          signal,
+          signal: querySignal,
           trace: context.traceContext,
           retainDelivery: (lease) => {
+            if (querySignal.aborted) return lease.release();
             leases.push(lease);
             leasedQueryPaths.add(req.filePath);
             if (lease.canonicalFilePath && isRelativeLspPath(lease.canonicalFilePath)) {
               canonicalByFilePath.set(req.filePath, lease.canonicalFilePath);
             }
           },
-          onMeta: ({ serverId }) => {
+          onMeta: ({ serverId, reused }) => {
+            if (querySignal.aborted) return;
+            coldPage = reused === false;
             services.set(req.filePath, serverId);
           },
         },
       ),
     );
-    signal.throwIfAborted();
+    querySignal.throwIfAborted();
     if (result.operation !== req.operation)
       throw Object.assign(new Error(), { code: "malformed_response" });
     if (propagatePartial && result.status === "partial") {
@@ -213,8 +219,12 @@ export async function workspaceScan(
 
     const limit = native ? 200 : 20;
     if (paths.length > limit) reasons.add("request_limit");
-    for (const name of paths.slice(0, limit)) {
+    const offset = input.offset ?? 0;
+    const omittedByFile = new Map<string, number>();
+    let expired = false;
+    for (const [index, name] of paths.slice(0, limit).entries()) {
       signal.throwIfAborted();
+      if (expired) break;
       const target = await resolveTarget(name);
       const { filePath, verifyPath, onDisk } = target;
       let { file_path } = target;
@@ -224,75 +234,40 @@ export async function workspaceScan(
       }
       if (workspace.files.includes(file_path)) continue;
       try {
+        let pageOmitted = 0;
         let rows: Workspace["items"];
         if (!native || verify.has(file_path)) {
-          // 根因：单文件 diagnostics 每页上限 50 条，此前汇总层未校验页间顺序漂移且续页上限超过协议 max(10000)。
-          // 修复依据：单文件按页继续拉取并校验跨页顺序、总数一致与去重，翻页前硬性对齐 LSP_MAX_OFFSET，漂移或截断时明确标为 workspace_incomplete。
-          const pageState = createPaginatedFileDiagnosticsState();
-          let pageOffset = 0;
-          let fileHash: string | undefined;
-          const queryDiagPage = (o: number) =>
-            queryRaw(
-              { ...anchor, filePath, operation: "diagnostics", ...(o > 0 ? { offset: o } : {}) },
-              false,
-            );
-          for (;;) {
-            const single = await queryDiagPage(pageOffset);
-            const diagnostics = single.diagnostics!;
-            if (pageOffset === 0) {
-              fileHash = single.sourceHash;
+          const pages = await scanDiagnosticPages({
+            signal,
+            deadline,
+            windowEnd: offset + WORKSPACE_PAGE_SIZE,
+            priorCount: workspace.items.length,
+            reasons,
+            read: (o, querySignal) =>
+              queryRaw(
+                { ...anchor, filePath, operation: "diagnostics", ...(o > 0 ? { offset: o } : {}) },
+                false,
+                querySignal,
+              ),
+            firstPageDuplicate: () => {
               const metaCanonical = canonicalByFilePath.get(filePath);
               if (metaCanonical && metaCanonical.length <= 1024) {
                 file_path = metaCanonical;
-                const canonicalFull = api.resolve(workspaceRoot, file_path);
                 const srv = services.get(filePath);
-                if (srv) services.set(canonicalFull, srv);
+                if (srv) services.set(api.resolve(workspaceRoot, file_path), srv);
               }
-              if (workspace.files.includes(file_path)) break;
-            } else if (fileHash !== single.sourceHash) {
-              throw scanSourceChangedError();
-            }
-            if (single.status === "partial") {
-              const nonPageReasons = (single.reasons ?? []).filter((r) => r !== "location_limit");
-              const canContinuePaging =
-                nonPageReasons.length === 0 &&
-                Boolean(single.reasons?.includes("location_limit")) &&
-                single.omitted > 0 &&
-                diagnostics.length > 0;
-              if (!canContinuePaging) {
-                reasons.add("workspace_incomplete");
-                for (const reason of single.reasons ?? []) reasons.add(reason);
-              }
-            }
-            const overlap = appendDiagnosticPage(
-              pageState,
-              diagnostics,
-              pageOffset,
-              single.omitted,
-            );
-            if (overlap && !pageState.inconsistent) {
-              await verifyDiagnosticBoundaryOverlap({
-                state: pageState,
-                overlap,
-                expectedHash: fileHash,
-                queryPage: queryDiagPage,
-              });
-            }
-            if (single.omitted <= 0 || diagnostics.length === 0) break;
-            const nextOffset = pageOffset + diagnostics.length;
-            if (
-              workspace.items.length + pageState.collected.length >= MAX_SCAN_DIAGNOSTICS ||
-              nextOffset > LSP_MAX_OFFSET
-            ) {
-              reasons.add("workspace_incomplete");
-              reasons.add("location_limit");
-              break;
-            }
-            pageOffset = nextOffset;
+              return workspace.files.includes(file_path);
+            },
+            coldPage: () => coldPage,
+          });
+          if (!pages) continue;
+          if (pages.expired) {
+            expired = true;
+            if (input.files) onIncompleteFile?.(index + 1);
+            if (!pages.rows.length) break;
           }
-          if (workspace.files.includes(file_path)) continue;
-          if (pageState.inconsistent) reasons.add("workspace_incomplete");
-          const collected = [...pageState.collected].sort(compareDiagnosticRows);
+          const { fileHash, rows: collected } = pages;
+          pageOmitted = pages.omitted;
           if (fileHash && !leasedQueryPaths.has(filePath)) {
             unleasedHashes.set(verifyPath, { hash: fileHash, onDisk });
           }
@@ -314,6 +289,7 @@ export async function workspaceScan(
           continue;
         }
         workspace.files.push(file_path);
+        if (pageOmitted) omittedByFile.set(file_path, pageOmitted);
         workspace.items.push(...rows);
       } catch (error) {
         signal.throwIfAborted();
@@ -347,9 +323,11 @@ export async function workspaceScan(
     workspace.items.sort(
       (a, b) => compareStringsStrict(a.file_path, b.file_path) || compareDiagnosticRows(a, b),
     );
-    const offset = input.offset ?? 0;
-    const size = workspace.items.length;
-    workspace.items = workspace.items.slice(offset, offset + 100);
+    // 按终审允许的文件累计省略量，撤权时不能泄露诊断数。
+    const size =
+      workspace.items.length +
+      workspace.files.reduce((total, file) => total + (omittedByFile.get(file) ?? 0), 0);
+    workspace.items = workspace.items.slice(offset, offset + WORKSPACE_PAGE_SIZE);
     const omitted = Math.max(0, size - offset - workspace.items.length);
     if (omitted || offset) reasons.add("location_limit");
     signal.throwIfAborted();

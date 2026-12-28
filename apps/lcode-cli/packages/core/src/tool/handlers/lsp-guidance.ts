@@ -83,6 +83,7 @@ function diagnosticAdvice(rows: LspDiagnostic[]) {
 }
 
 export interface LspGuidanceContext {
+  incompleteFile?: number;
   linked?: boolean[];
   history?: string;
   tailwind: boolean;
@@ -124,7 +125,7 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
     else if (item.status === "empty" && !item.diagnostics && !item.workspace)
       notes.push("no hits here. Check position, scope and Read source");
     // 分页从模型实际收到的行数推进。零行和扫描预算耗尽时重复同一请求没有新证据。
-    if (item.truncated && item.omitted && page) {
+    if (item.truncated && item.omitted && page && !context?.incompleteFile) {
       const next = offset === undefined ? undefined : offset + page.length;
       if (!page.length || (next !== undefined && next > 10000)) {
         notes.push("narrow scope or split file groups");
@@ -251,7 +252,11 @@ export function judgmentGuidance(value: LspToolResult, context?: LspGuidanceCont
     if (reasons.includes("scope_filtered"))
       limits.add("Some data was filtered. Stay within authorized scope.");
     if (reasons.includes("request_limit"))
-      limits.add("Scan limit reached. Pagination cannot recover unscanned data. Narrow the scope.");
+      limits.add(
+        context?.incompleteFile
+          ? `Scan stopped at file #${context.incompleteFile} in the input list. Check it with diagnostics and scan remaining authorized files in smaller groups. Unlisted files are unverified.`
+          : "Scan limit reached. Pagination cannot recover unscanned data. Narrow the scope.",
+      );
     if (references && (context?.stylesheet || styleTarget))
       limits.add(
         "Style references are bounded candidates. Check each package's imports, class prefixes and runtime values with Grep and Read. A missing match cannot rule out a consumer.",

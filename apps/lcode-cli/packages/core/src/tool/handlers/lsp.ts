@@ -58,6 +58,7 @@ const lspHandler: ToolHandler = async (input, context) => {
     let extra: NonNullable<LspToolResult["additionalResults"]> = [];
     let batchMode: "single" | "shared-open" | "sequential" = "single";
     let queryCount = 1 + additional_queries.length;
+    let incompleteFile: number | undefined;
 
     if (operation === "workspaceDiagnostics") {
       queryCount = 0;
@@ -75,6 +76,9 @@ const lspHandler: ToolHandler = async (input, context) => {
         },
         () => {
           queryCount++;
+        },
+        (ordinal) => {
+          incompleteFile = ordinal;
         },
       );
       if (queryCount > 1) batchMode = "sequential";
@@ -294,6 +298,7 @@ const lspHandler: ToolHandler = async (input, context) => {
       stylesheet: /\.(css|scss|less)$/i.test(filePath),
       offsets: [params, ...additional_queries].map((item) => item.offset ?? 0),
       primaryErrorCode,
+      incompleteFile,
     });
     if (!queryCount) return fitted;
     return attachToolExecutionTelemetry(fitted, {
