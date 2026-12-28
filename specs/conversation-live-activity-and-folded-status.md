@@ -582,6 +582,15 @@ cold: reasoning part(time.start, time.end) ────────┴→ Produc
 
 ### 验收
 
+- **无旁白思考行与隐藏待办收口**（`conversationRowContext.ts`、`conversationAssistantWorkItems.ts`、`ConversationTurnGroup.tsx`）：
+  - `isBareTransitionReasoningRow` 支持传入未按 `TodoWrite` 拆段的 `contextRows` 与 `stageTailIsRunning`：跨阶段前的过渡思考（如 `row=25`）也能看到下一阶段的工具调用；在已收口（`stageTailIsRunning !== true`）且上下文包含非 Todo/非 CUA 工具时，末尾孤立无旁白思考（如 `row=76`、`row=78`）一并隐藏。
+  - `buildAssistantWorkRenderItems` 接收 `showTodoToolCalls`，在 `showTodoToolCalls === false` 时提前剔除非待审批/非错误的 `TodoWrite`/`TodoRead`，避免隐藏待办充当「隐形隔墙」打断相邻分组与思考判定。
+- **Explore 口径与子桶对齐**（`exploreToolCall.ts`、`ExploreToolRenderer.tsx`）：
+  - 从 `isExploreToolCall` 移除 `git status/log/show/diff/rev-parse` 与 `wc`，仅保留纯粹的本地文件/文本/目录探查命令（如 `rg`/`grep`/`find`/`ls`/`cat`/`head`/`tail`/`sed -n`/`git grep` 与 PowerShell 读 cmdlet），避免拆分同批 `Bash` 命令或吞掉相邻 `Read` 文件名芯片，并与顶栏 `检索`/`命令` 统计对齐。
+  - `ExploreToolRenderer` 复用 `exploreToolCall.ts` 的引号感知分段与命令位剥离函数，子桶 `search`/`list`/`file` 仅依据工具 `kind` 与命令位匹配判断，避免路径名含 `dir`/`find`/`search` 误判。
+- **思考行跨边界兜底收口**（`product-projection-model-stream.ts`）：
+  - 若上游供应商跳过 `reasoning_end` 而直接进入 `text_start`/`text_delta`（开新正文）或 `tool_input_start`，投影层先按当前事件时间戳关闭挂起的 `streamingReasoningRowId` 并结算 `durationMs`（停止态保持 `interrupted`），防止耗时被拖长至 `TurnComplete`。
+
 - **L15**：
   - 单测验证：
     - `executeInput.test.ts`：单条 `Bash` 含 `description` 时返回 `description`，展开 `getExecuteContentParts` 仍返回完整命令；

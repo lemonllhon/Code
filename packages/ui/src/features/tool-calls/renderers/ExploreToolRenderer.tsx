@@ -12,6 +12,11 @@ import {
   getLspSourceTarget,
 } from "@/features/tool-calls/model/lspPresentation.js";
 import { renderFilePath } from "@/features/tool-calls/core/shared.js";
+import {
+  extractToolCommands,
+  splitUnquoted,
+  stripCommandPreamble,
+} from "@/features/tool-calls/model/exploreToolCall.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
@@ -32,99 +37,6 @@ type ExploreChildSummary = {
   title?: string;
 };
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function unwrapShellCommand(command: string): string {
-  const trimmed = command.trim();
-  const shellCommandMatch = trimmed.match(/^(?:\/bin\/)?(?:zsh|bash|sh)\s+-lc\s+([\s\S]+)$/i);
-  if (!shellCommandMatch?.[1]) {
-    return trimmed;
-  }
-
-  const rawInnerCommand = shellCommandMatch[1].trim();
-  if (
-    (rawInnerCommand.startsWith('"') && rawInnerCommand.endsWith('"')) ||
-    (rawInnerCommand.startsWith("'") && rawInnerCommand.endsWith("'"))
-  ) {
-    return rawInnerCommand.slice(1, -1).trim();
-  }
-
-  return rawInnerCommand;
-}
-
-function collectCommandStrings(input: unknown): string[] {
-  const commandCandidates: string[] = [];
-
-  const collectFromValue = (value: unknown) => {
-    if (typeof value === "string") {
-      const command = value.trim();
-      if (command.length > 0) {
-        commandCandidates.push(command);
-      }
-      return;
-    }
-
-    if (!Array.isArray(value)) {
-      return;
-    }
-
-    if (value.every((item) => typeof item === "string")) {
-      const commandParts = value as string[];
-      const shellCommandIndex = commandParts.findIndex((part) => part === "-lc");
-      if (shellCommandIndex >= 0 && typeof commandParts[shellCommandIndex + 1] === "string") {
-        const shellCommand = commandParts[shellCommandIndex + 1]!.trim();
-        if (shellCommand.length > 0) {
-          commandCandidates.push(shellCommand);
-          return;
-        }
-      }
-
-      const joinedCommand = commandParts.join(" ").trim();
-      if (joinedCommand.length > 0) {
-        commandCandidates.push(joinedCommand);
-      }
-      return;
-    }
-
-    for (const item of value) {
-      if (!isPlainRecord(item)) {
-        continue;
-      }
-
-      const parsedCommand = item.cmd;
-      if (typeof parsedCommand === "string" && parsedCommand.trim().length > 0) {
-        commandCandidates.push(parsedCommand.trim());
-      }
-    }
-  };
-
-  collectFromValue(input);
-
-  if (!isPlainRecord(input)) {
-    return Array.from(
-      new Set(
-        commandCandidates.flatMap((candidate) => unwrapShellCommand(candidate).split(/&&|\|\||;/g)),
-      ),
-    )
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-
-  for (const key of ["command", "cmd", "script", "parsed_cmd"] as const) {
-    collectFromValue(input[key]);
-  }
-
-  return Array.from(
-    new Set(
-      commandCandidates.flatMap((candidate) => unwrapShellCommand(candidate).split(/&&|\|\||;/g)),
-    ),
-  )
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 type ExploreBucket = "search" | "list" | "file";
 
 function getBucketLabel(intl: IntlLike, bucket: ExploreBucket, count: number) {
@@ -132,32 +44,37 @@ function getBucketLabel(intl: IntlLike, bucket: ExploreBucket, count: number) {
   return intl.formatMessage({ id: `chat.toolCall.explore.bucket.${bucket}.${quantity}` });
 }
 
+const EXPLORE_SEARCH_KIND_RE =
+  /(\blsp\b|\bgrep\b|\bsearch\b|\bfetch\b|\bweb.?search\b|\bweb.?fetch\b)/i;
+const EXPLORE_LIST_KIND_RE = /(\bglob\b|\bfind\b|\blist\b|\btree\b|\bdir\b|\bls\b)/i;
+const EXPLORE_POSIX_SEARCH_RE = /^(?:rg|grep|egrep|fgrep|ripgrep|git\s+grep)(?:\s|$)/;
+const EXPLORE_POSIX_LIST_RE = /^(?:ls|find|tree)(?:\s|$)/;
+const EXPLORE_PS_SEARCH_RE = /^(?:select-string|sls)(?:\s|$)/i;
+const EXPLORE_PS_LIST_RE = /^(?:get-childitem|gci|dir)(?:\s|$)/i;
+
 function classifyExploreToolCall({
   kind,
-  title,
   input,
 }: {
   kind: string;
   title?: string;
   input: unknown;
 }): ExploreBucket {
-  const fingerprint = `${kind} ${title ?? ""}`.toLowerCase();
-  const command = collectCommandStrings(input).join(" ; ").toLowerCase();
-
+  if (EXPLORE_SEARCH_KIND_RE.test(kind)) return "search";
+  if (EXPLORE_LIST_KIND_RE.test(kind)) return "list";
+  // 原因：旧实现忽略大小写并在整段命令/标题内做子串匹配，路径含 dir/find/search 会误分桶。
+  // 修复依据：复用 exploreToolCall 的引号感知分段与命令位剥离，仅检查工具 kind 与实际命令首词。
+  const stages = extractToolCommands(input).flatMap((segment) =>
+    splitUnquoted(segment, ["|"]).map(stripCommandPreamble),
+  );
   if (
-    /(\blsp\b|\bgrep\b|\bsearch\b|\bfetch\b|\bweb.?search\b|\bweb.?fetch\b)/i.test(fingerprint) ||
-    /(^|\s)(rg|grep|ripgrep|git\s+grep)(\s|$)/i.test(command)
+    stages.some((stage) => EXPLORE_POSIX_SEARCH_RE.test(stage) || EXPLORE_PS_SEARCH_RE.test(stage))
   ) {
     return "search";
   }
-
-  if (
-    /(\bglob\b|\bfind\b|\blist\b|\btree\b|\bdir\b|\bls\b)/i.test(fingerprint) ||
-    /(^|\s)(ls|find|tree|dir)(\s|$)/i.test(command)
-  ) {
+  if (stages.some((stage) => EXPLORE_POSIX_LIST_RE.test(stage) || EXPLORE_PS_LIST_RE.test(stage))) {
     return "list";
   }
-
   return "file";
 }
 

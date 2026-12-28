@@ -248,10 +248,50 @@ export function isConversationReasoningRowVisible(
   );
 }
 
+export function isAssistantWorkRowVisible(
+  rows: readonly ConversationRow[],
+  index: number,
+  visibility: ConversationReasoningVisibility,
+  options?: {
+    showTodoToolCalls?: boolean;
+    contextRows?: readonly ConversationRow[];
+    stageTailIsRunning?: boolean;
+  },
+): boolean {
+  const row = rows[index];
+  if (!row) return false;
+  if (isHiddenTodoToolRow(row, options?.showTodoToolCalls)) return false;
+  if (row.kind !== "reasoning") return true;
+  return (
+    isConversationReasoningRowVisible(row.rowId, visibility) &&
+    !isBareTransitionReasoningRow(rows, index, visibility, {
+      contextRows: options?.contextRows,
+      stageTailIsRunning: options?.stageTailIsRunning,
+    })
+  );
+}
+
+export function isHiddenTodoToolRow(
+  row: ConversationRow,
+  showTodoToolCalls: boolean | undefined,
+): boolean {
+  return (
+    showTodoToolCalls === false &&
+    row.kind === "toolCall" &&
+    (row.toolName === "TodoWrite" || row.toolName === "TodoRead") &&
+    row.status !== "pendingApproval" &&
+    row.status !== "error"
+  );
+}
+
 export function isBareTransitionReasoningRow(
   rows: readonly ConversationRow[],
   index: number,
   visibility: ConversationReasoningVisibility,
+  options?: {
+    contextRows?: readonly ConversationRow[];
+    stageTailIsRunning?: boolean;
+  },
 ): boolean {
   const row = rows[index];
   if (!row || row.kind !== "reasoning" || row.state !== "complete") return false;
@@ -261,12 +301,16 @@ export function isBareTransitionReasoningRow(
   ) {
     return false;
   }
-  // 原因：展开态工作历史中夹在工具调用之间且无过程旁白的已完成过渡思考会形成重复占位条。
-  // 修复依据：仅在渲染列表内隐藏此类空过渡思考，保留首条思考、流式/中断态、带旁白思考及 CUA 上下文。
+  const sourceRows = options?.contextRows ?? rows;
+  const sourceIndex = sourceRows === rows ? index : sourceRows.indexOf(row);
+  if (sourceIndex < 0) return false;
+  // 原因：按 TodoWrite 拆段后再局部扫描会漏掉跨阶段过渡思考，且默认隐藏的 TodoWrite 会隔断末尾无旁白思考。
+  // 修复依据：基于未拆段 contextRows 核查伴随旁白，有后续非 Todo/非 CUA 工具时隐藏；
+  // 已收口且上下文含工具时，末尾孤立无旁白思考一并隐藏，纯思考段及流式尾段保留。
   const responseId = row.assistantResponseId;
   if (
     responseId &&
-    rows.some(
+    sourceRows.some(
       (candidate) =>
         candidate.kind === "assistantText" &&
         candidate.assistantResponseId === responseId &&
@@ -275,24 +319,28 @@ export function isBareTransitionReasoningRow(
   ) {
     return false;
   }
+  const isWorkTool = (candidate: ConversationRow) =>
+    candidate.kind === "toolCall" &&
+    candidate.toolName !== "TodoWrite" &&
+    candidate.toolName !== "TodoRead";
+  const isCuaTool = (candidate: ConversationRow) =>
+    candidate.kind === "toolCall" &&
+    (candidate.toolName.startsWith("mcp__computer-use__") ||
+      candidate.toolName.startsWith("mcp__plugin_lcode-cua_computer-use__"));
   let sawFollowingNonTodoTool = false;
-  for (let cursor = index + 1; cursor < rows.length; cursor += 1) {
-    const next = rows[cursor]!;
+  for (let cursor = sourceIndex + 1; cursor < sourceRows.length; cursor += 1) {
+    const next = sourceRows[cursor]!;
     if (next.kind === "reasoning") break;
     if (next.kind === "assistantText" && next.text.trim().length > 0) return false;
-    if (next.kind === "toolCall") {
-      if (next.toolName === "TodoWrite" || next.toolName === "TodoRead") continue;
-      if (
-        next.toolName.startsWith("mcp__computer-use__") ||
-        next.toolName.startsWith("mcp__plugin_lcode-cua_computer-use__")
-      ) {
-        return false;
-      }
+    if (isCuaTool(next)) return false;
+    if (isWorkTool(next)) {
       sawFollowingNonTodoTool = true;
       break;
     }
   }
-  return sawFollowingNonTodoTool;
+  if (sawFollowingNonTodoTool) return true;
+  if (options?.stageTailIsRunning === true) return false;
+  return sourceRows.some((candidate) => isWorkTool(candidate) && !isCuaTool(candidate));
 }
 
 /** 仅在能明确归属到单条真实用户输入时提取本轮最新提示词请求记录。 */

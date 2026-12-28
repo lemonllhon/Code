@@ -278,3 +278,24 @@ test("cold hydration consolidates persisted fragments without mutating original 
   assert.deepEqual(pick(projection.getSnapshot()), pick(live.getSnapshot()));
   assert.deepEqual(messages, original);
 });
+
+test("L15: missing reasoning_end still closes and computes durationMs at text_start or tool_input_start", () => {
+  for (const boundary of ["text_start", "tool_input_start"] as const) {
+    const { projection, stream, event } = fixture();
+    projection.applyEvent(stream("reasoning_start", ""));
+    projection.applyEvent(stream("reasoning_delta", "thinking without end"));
+    if (boundary === "text_start") {
+      projection.applyEvent(stream("text_start", ""));
+    } else {
+      projection.applyEvent(
+        stream("tool_input_start", "", { toolCallId: "tool-1", toolName: "Read" }),
+      );
+    }
+    const row = reasoning(projection.getSnapshot())[0]!;
+    assert.equal(row.state, "complete");
+    // seq=2 (200ms) 开思考，seq=4 (400ms) 切换正文/工具，耗时必须定格在 200ms 而非 TurnComplete。
+    assert.equal(row.durationMs, 200);
+    projection.applyEvent(event(SessionEventType.TurnComplete, { resultType: "success" }));
+    assert.equal(reasoning(projection.getSnapshot())[0]!.durationMs, 200);
+  }
+});

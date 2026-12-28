@@ -7,8 +7,7 @@ import {
 import type { TaskChatToolCallTreeNode } from "@/features/tool-calls/model/toolCallTree.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import {
-  isBareTransitionReasoningRow,
-  isConversationReasoningRowVisible,
+  isAssistantWorkRowVisible,
   type ConversationReasoningVisibility,
 } from "./conversationRowContext.js";
 import type { AssistantWorkRow } from "./conversationTurnRenderUnits.js";
@@ -62,6 +61,8 @@ export const ENABLE_CHANGES_TOOL_CALL_GROUPING = false;
 
 interface ConversationAssistantWorkRenderOptions {
   stageTailIsRunning?: boolean;
+  showTodoToolCalls?: boolean;
+  reasoningContextRows?: readonly AssistantWorkRow[];
   enableCuaGrouping?: boolean;
   enableExploreGrouping?: boolean;
   enableTerminalGrouping?: boolean;
@@ -71,10 +72,8 @@ interface ConversationAssistantWorkRenderOptions {
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
 
 const isToolCallRow = (row: AssistantWorkRow): row is ToolCallRow => row.kind === "toolCall";
-
 const isAgentToolCallRow = (row: AssistantWorkRow): row is ToolCallRow =>
   isToolCallRow(row) && SUBAGENT_TOOL_NAMES.has(row.toolName);
-
 const canGroupToolCall = (row: AssistantWorkRow): row is ToolCallRow =>
   isToolCallRow(row) && toolCallPresentationStatus(row) !== "deferred";
 
@@ -290,11 +289,11 @@ export function buildAssistantWorkRenderItems(
   // 隐藏 reasoning 也有相同问题。先统一剔除暂不可见行，再做配对、分组和尾部判断。
   const visibleRows = rows.filter(
     (row, rowIndex) =>
-      !(
-        row.kind === "reasoning" &&
-        (!isConversationReasoningRowVisible(row.rowId, reasoningVisibility) ||
-          isBareTransitionReasoningRow(rows, rowIndex, reasoningVisibility))
-      ) && !shouldDeferUnclassifiedShellToolCall(row),
+      isAssistantWorkRowVisible(rows, rowIndex, reasoningVisibility, {
+        showTodoToolCalls: options?.showTodoToolCalls,
+        contextRows: options?.reasoningContextRows,
+        stageTailIsRunning: options?.stageTailIsRunning,
+      }) && !shouldDeferUnclassifiedShellToolCall(row),
   );
   const { subagentByAgentToolRowId, claimedSubagentRowIds } = pairSubagentRows(visibleRows);
   const preparedRows = prepareCuaGroups(

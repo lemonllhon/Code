@@ -54,7 +54,7 @@ function normalizeCommandCandidate(candidate: string): string[] {
   return splitCommandSegments(unwrapped);
 }
 
-function extractToolCommands(input: unknown): string[] {
+export function extractToolCommands(input: unknown): string[] {
   const commandCandidates: string[] = [];
 
   const collectFromValue = (value: unknown) => {
@@ -159,7 +159,7 @@ function splitUnquoted(input: string, delimiters: readonly string[]): string[] {
   return parts;
 }
 
-function stripCommandPreamble(stage: string): string {
+export function stripCommandPreamble(stage: string): string {
   return stage
     .trim()
     .replace(/^(?:(?:env|command)\s+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/u, "");
@@ -167,11 +167,10 @@ function stripCommandPreamble(stage: string): string {
 
 const SETUP_ONLY_SEGMENT_RE = /^(?:cd|pushd|popd|export|unset|set|echo|printf|true|:)(?:\s|$)/;
 const ENV_ASSIGNMENT_ONLY_RE = /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)$/;
-// 原因：旧正则带 /i 且不限命令位，把 --source=HEAD、2>&1 | tail -25 及含 git diff 的构建/测试命令误判为 Explore。
-// 修复依据：POSIX 小写只读工具区分大小写并锚定命令位；PowerShell 读 cmdlet 在命令位忽略大小写；
-// 管道过滤器仅在首段已确认只读后放行，避免 node/pnpm 等命令尾接 | tail 被误归为「查阅」。
+// 原因：将 git status/log/show/diff/rev-parse 与 wc 判为 Explore 会拆碎同批 Bash 并吞掉相邻 Read 文件名芯片，
+// 也与顶栏「检索/命令」统计分裂。修复依据：仅将纯粹的本地文件/文本/目录探查命令归入 Explore。
 const POSIX_READ_PRIMARY_RE =
-  /^(?:rg|grep|egrep|fgrep|ripgrep|find|ls|cat|head|tail|wc|stat|pwd|which|readlink|tree|sed\s+-n|git\s+(?:status|log|show|diff|grep|rev-parse))(?:\s|$)/;
+  /^(?:rg|grep|egrep|fgrep|ripgrep|find|ls|cat|head|tail|stat|pwd|which|readlink|tree|sed\s+-n|git\s+grep)(?:\s|$)/;
 const POSIX_PIPE_FILTER_RE =
   /^(?:rg|grep|egrep|fgrep|ripgrep|head|tail|wc|cut|sort|uniq|sed\s+-n|awk|tr)(?:\s|$)/;
 const POWERSHELL_READ_CMDLET_RE =
@@ -210,6 +209,8 @@ function isReadOnlyCommandSegment(segment: string): boolean {
     );
   });
 }
+
+export { splitUnquoted };
 
 export function isShellToolCallAwaitingCommand({ kind, input }: { kind: string; input: unknown }) {
   const identity = resolveToolCallIdentity({ kind, input });

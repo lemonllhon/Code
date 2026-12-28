@@ -337,12 +337,14 @@ function ConversationAssistantWorkItems({
   rows,
   context,
   stageTailIsRunning = false,
+  reasoningContextRows,
   assistantCodeCommentProjectionEnabled = false,
   historyContainer,
 }: {
   rows: readonly AssistantWorkRow[];
   context: ConversationRowRenderContext;
   stageTailIsRunning?: boolean;
+  reasoningContextRows?: readonly AssistantWorkRow[];
   /** running turn 的正文可能暂时落在 history renderer，仍需隐藏特化协议原文。 */
   assistantCodeCommentProjectionEnabled?: boolean;
   historyContainer?: {
@@ -352,6 +354,7 @@ function ConversationAssistantWorkItems({
 }) {
   const showReasoning = context.messageStreamShowReasoning === true;
   const firstReasoningRowId = context.messageStreamFirstReasoningRowId;
+  const showTodoToolCalls = context.messageStreamShowTodos === true;
   const items = useMemo(
     () =>
       buildAssistantWorkRenderItems(
@@ -364,6 +367,8 @@ function ConversationAssistantWorkItems({
         },
         {
           stageTailIsRunning,
+          showTodoToolCalls,
+          ...(reasoningContextRows ? { reasoningContextRows } : {}),
           enableCuaGrouping: ENABLE_CUA_TOOL_CALL_GROUPING,
           enableExploreGrouping:
             context.toolGroupingExploreEnabled ?? ENABLE_EXPLORE_TOOL_CALL_GROUPING,
@@ -377,6 +382,8 @@ function ConversationAssistantWorkItems({
       context.toolGroupingChangesEnabled,
       context.toolGroupingExploreEnabled,
       context.toolGroupingTerminalEnabled,
+      reasoningContextRows,
+      showTodoToolCalls,
       stageTailIsRunning,
       firstReasoningRowId,
       rows,
@@ -697,6 +704,7 @@ function ConversationWorkSegmentFlow({
                   rows={rows}
                   context={context}
                   stageTailIsRunning={stageTailIsRunning && isLast}
+                  reasoningContextRows={item.rows}
                   assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
                 />
               )}

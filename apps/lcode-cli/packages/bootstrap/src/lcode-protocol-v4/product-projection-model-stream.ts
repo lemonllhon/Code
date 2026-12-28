@@ -158,28 +158,20 @@ export function onModelStreaming(
     return [];
   }
   const payload = fact.stream;
+  const closePrior = () =>
+    closeReasoningRow(host, host.snapshot.control.stopState === "stopping" ? "interrupted" : "complete", ms(event));
   switch (payload.kind) {
     case "text_start":
-      return openTextRow(host, event, fact);
+      return [...closePrior(), ...openTextRow(host, event, fact)];
     case "text_delta": {
-      const open = host.streamingTextRowId === null ? openTextRow(host, event, fact) : [];
-      return [
-        ...open,
-        {
-          op: "row.delta",
-          rowId: host.streamingTextRowId as number,
-          path: "text",
-          append: payload.delta,
-        },
-      ];
+      const open = host.streamingTextRowId === null ? [...closePrior(), ...openTextRow(host, event, fact)] : [];
+      return [...open, { op: "row.delta", rowId: host.streamingTextRowId as number, path: "text", append: payload.delta }];
     }
     case "text_end":
       return closeTextRow(host, "complete");
     case "reasoning_start":
       return openReasoningRow(host, event, fact);
     case "reasoning_delta": {
-      // 缺 start 的兼容流也可能切换回复或在正文/工具后继续思考；旧索引会把
-      // 新 delta 写回先前的行，导致内容越过真实边界。只向当前末行追加。
       const current = isCurrentReasoningAppend(host, event, payload.assistantResponseId);
       const open = current ? [] : openReasoningRow(host, event, fact);
       return [
@@ -195,14 +187,13 @@ export function onModelStreaming(
     case "reasoning_end":
       return closeReasoningRow(host, "complete", ms(event));
     case "tool_input_start":
-      return openToolRow(host, event, payload, fact.entityId);
-    case "tool_input_delta": {
+      return [...closePrior(), ...openToolRow(host, event, payload, fact.entityId)];
+    case "tool_input_delta":
       return appendStreamingToolInput(host, event, payload);
-    }
     case "tool_input_end":
       return flushStreamingToolInput(host, String(payload.toolCallId ?? ""));
     case "tool_call":
-      return finalizeStreamingToolInput(host, event, payload);
+      return [...closePrior(), ...finalizeStreamingToolInput(host, event, payload)];
     default:
       return [];
   }
