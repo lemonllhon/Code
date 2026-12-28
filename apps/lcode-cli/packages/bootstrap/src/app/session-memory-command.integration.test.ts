@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +31,15 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
       if (fallback) denyProjectMemoryDirectory(t, root);
       const cliStorageRoot = join(root, "profile");
       const workspaceIdentity = "fixture-project";
-      const memory = { enabled, use, storageLocation, cliStorageRoot, workspaceIdentity };
+      const memory = {
+        enabled,
+        use,
+        storageLocation,
+        cliStorageRoot,
+        workspaceIdentity,
+        observationEnabled: true,
+      };
+      const fileSystemPort = createNodeFileSystemAdapter();
       const active = resolveProjectMemoryRoot({
         ...memory,
         storageLocation: actual,
@@ -45,8 +54,10 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
       const sessionId = "sess_memory_command_fixture" as SessionId;
       const eventStore = createInMemorySessionEventStore();
       const receipt = "Verified release.md and MEMORY.md";
-      const finalBody = "Read the release manifest before publishing.";
+      const fragment = "Read the release manifest before publishing.";
+      const finalBody = "Existing workflow\n\n" + fragment;
       let review = false;
+      let inspectOnly = false;
       let step = 0;
       const model = {
         providerId: "fixture",
@@ -63,6 +74,8 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
         async generateText(req: ModelRequest) {
           if (!review) return { text: "Understood.", finishReason: "stop", usage: {} };
           const text = req.messages.map((m) => String(m.content)).join("\n");
+          if (inspectOnly)
+            return { text: "No changes requested.", finishReason: "stop", usage: {} };
           if (step === 0) {
             const system = req.messages
               .filter((m) => m.role === "system")
@@ -78,6 +91,12 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
             assert.match(text, /EARLY_FACT/);
             assert.match(text, /retired-note\.md/);
             assert.match(text, /nested\/fragment\.md/);
+            assert.match(text, /overlapCandidates/);
+            assert.match(
+              text,
+              /"recallSummary":\{"status":"observed","turns":1,"entries":1,"characters":33/,
+            );
+            assert.doesNotMatch(text, /fixture-private-turn/);
             const openingEvents = await eventStore.getEvents(sessionId);
             assert.ok(
               openingEvents.some(
@@ -174,7 +193,7 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
         },
         {
           sessionStore: store,
-          fileSystemPort: createNodeFileSystemAdapter(),
+          fileSystemPort,
           modelFactory: () => model,
           eventStore,
         },
@@ -204,11 +223,40 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
         await writeFile(join(alternate, "retired-note.md"), "OLD_PRIVATE_BODY");
         await writeFile(join(active, "release.md"), "Existing workflow");
         await mkdir(join(active, "nested"));
-        await writeFile(join(active, "nested", "fragment.md"), finalBody);
+        await writeFile(join(active, "nested", "fragment.md"), fragment);
+        await writeFile(join(active, "unindexed.md"), "Keep this separate.");
         await writeFile(join(active, "obsolete.md"), "Old release checklist");
         await writeFile(join(active, "long-note.md"), "x".repeat(16001));
         await writeFile(join(active, "release"), "");
         await writeFile(join(root, "AGENTS.md"), "Fixture rules.");
+        if (enabled && use) {
+          const source = (await store.messages({ sessionID: sessionId })).find(
+            (m) => m.info.role === "user",
+          )!;
+          await fileSystemPort.projectMemory!.effects!.recordTurn({
+            rootDir: active,
+            turn: {
+              schemaVersion: 1,
+              workspaceKey:
+                "sha256:" + createHash("sha256").update(workspaceIdentity).digest("hex"),
+              sessionId,
+              sourceMessageId: source.info.id,
+              turnId: "fixture-private-turn",
+              observedAt: 123,
+              status: "completed",
+              verification: "unknown",
+              entries: [
+                {
+                  fileName: "release.md",
+                  sourceHash: null,
+                  matchedTermCount: 1,
+                  metadataMatchCount: 1,
+                  injectedCharacters: 33,
+                },
+              ],
+            },
+          });
+        }
         review = true;
         const { response } = await runtime.executeTurn("/memory 发布流程", undefined, {
           intent: {
@@ -243,6 +291,9 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
         });
         if (enabled && use) {
           assert.ok(response.includes(receipt));
+          assert.match(response, /项目记忆复核/);
+          assert.match(response, /nested\/fragment\.md.*→.*release\.md/);
+          assert.match(response, /未索引 1.*unindexed\.md/);
           assert.equal(await readFile(join(active, "release.md"), "utf8"), finalBody);
           assert.match(await readFile(join(active, "MEMORY.md"), "utf8"), /\(release\.md\)/);
           for (const removed of ["release", "nested/fragment.md", "obsolete.md", "long-note.md"])
@@ -258,9 +309,28 @@ for (const location of ["workspace", "profile", "fallback"] as const) {
         );
         assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "Fixture rules.");
         const messages = await store.messages({ sessionID: sessionId });
-        assert.ok(
-          messages.some((m) => m.parts.some((p) => p.type === "text" && p.text === response)),
+        const texts = messages.flatMap((m) =>
+          m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])),
         );
+        if (enabled && use) {
+          const audit = texts.find((text) => text.includes("项目记忆复核"));
+          assert.ok(audit && texts.includes(receipt));
+          assert.equal(response, receipt + "\n\n" + audit);
+          assert.ok(texts.some((text) => text.includes("累计 33 字符")));
+          const events = await eventStore.getEvents(sessionId);
+          assert.ok(
+            events.some(
+              (event) =>
+                event.type === SessionEventType.ModelStreaming &&
+                JSON.stringify(event.payload).includes("项目记忆复核"),
+            ),
+          );
+          inspectOnly = true;
+          const rerun = await runtime.executeTurn("/memory");
+          assert.match(rerun.response, /已核验变更 0/);
+          assert.match(rerun.response, /未索引 1.*unindexed\.md/);
+          assert.equal(await readFile(join(active, "release.md"), "utf8"), finalBody);
+        } else assert.ok(texts.includes(response));
       } finally {
         runtime.beginShutdown();
         await store.close();

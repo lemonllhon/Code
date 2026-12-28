@@ -319,7 +319,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     t.after(() => page.close());
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/prompt-trigger-panel-placement.html`);
     await page.getByTestId("fixture-main-input").click();
@@ -337,7 +337,7 @@ test(
     for (const [name, description] of [
       ["goal", "查看或设置当前会话目标。"],
       ["init", "创建或更新工作区的 AGENTS.md。"],
-      ["memory", "整理项目记忆文件并更新 MEMORY.md 索引。"],
+      ["memory", "整理合并项目记忆文件并更新 MEMORY.md 索引。"],
       ["plan", "切换到计划模式，可同时提交任务。"],
     ]) {
       await page.locator(`[data-option-id="slash:${name}"]`).getByText(description).waitFor();
@@ -345,8 +345,13 @@ test(
     await page.getByRole("button", { name: "Switch language" }).click();
     await page
       .locator('[data-option-id="slash:memory"]')
-      .getByText("Organize Project Memory files and update the MEMORY.md index.")
+      .getByText("Organize and merge Project Memory files and update the MEMORY.md index.")
       .waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      false,
+      "窄屏切换到英文后，命令摘要不应使页面横向溢出",
+    );
     await learn
       .getByText("Review project prompts and rules, then choose which changes to save.")
       .waitFor();

@@ -33,7 +33,7 @@ const SLASH_COMMANDS = [
   },
   {
     name: "memory",
-    description: "Organize Project Memory files and update the MEMORY.md index.",
+    description: "Legacy memory description",
     source: "builtin" as const,
   },
   { name: "help", description: "Custom help description", source: "custom" as const },

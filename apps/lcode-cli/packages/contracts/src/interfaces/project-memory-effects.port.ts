@@ -117,6 +117,11 @@ export interface ProjectMemoryEffectPort {
     input: { rootDir: string; workspaceKey: string; limit?: number },
     options?: ProjectMemoryOperationOptions,
   ): Promise<MemoryEffectSnapshot>;
+  /** Explicit maintenance only. Filter the bounded ledger before applying any UI window. */
+  readSessionTurns?(
+    input: { rootDir: string; workspaceKey: string; sessionId: string },
+    options?: ProjectMemoryOperationOptions,
+  ): Promise<MemoryEffectTurn[]>;
   recordFeedback(
     input: { rootDir: string; feedback: MemoryEffectFeedback },
     options?: ProjectMemoryOperationOptions,

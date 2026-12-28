@@ -59,6 +59,27 @@ test("observation is durable and duplicate settlement does not change time or co
   );
 });
 
+test("maintenance selects the bounded session ledger before the UI window", async (t) => {
+  const h = await memoryFixture(t);
+  const { rootDir } = h;
+  const effects = h.memory.effects!;
+  for (let i = 0; i < 23; i++) {
+    const turn = observation({ turnId: String(i), sessionId: i === 1 ? "other" : "target" });
+    await effects.recordTurn({ rootDir, turn });
+  }
+  const scope = { rootDir, workspaceKey, sessionId: "target" };
+  assert.equal((await effects.read(scope)).turns.length, 20);
+  const turns = await effects.readSessionTurns!(scope);
+  assert.equal(turns.length, 22);
+  assert.equal(turns[0]?.turnId, "0");
+  assert.ok(turns.every((t) => t.sessionId === "target"));
+  await assert.rejects(
+    effects.readSessionTurns!({ ...scope, workspaceKey: digest("other") }),
+    hasCode("invalid_path"),
+  );
+  await assert.rejects(effects.readSessionTurns!(scope, { signal: AbortSignal.abort() }));
+});
+
 test("feedback binds an actually injected revision and command id, never task success", async (t) => {
   const h = await memoryFixture(t);
   await h.memory.effects!.recordTurn({ rootDir: h.rootDir, turn: observation() });

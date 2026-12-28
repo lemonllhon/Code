@@ -233,6 +233,8 @@ test("memory inventory diff, readable receipt, session budget, and extraction is
   });
   assert.equal(bounded.truncated, true);
   assert.equal(bounded.omittedMessageCount, 1);
+  assert.ok(bounded.sourceMessageIds.has(first!.info.id));
+  assert.ok(!bounded.sourceMessageIds.has(command!.info.id));
   assert.match(bounded.text, /Review both manifests/);
   assert.doesNotMatch(bounded.text, /Use the shared release manifest/);
 
@@ -312,7 +314,14 @@ test("MemoryMaintenance allows concurrent read/session, session-level allowlist,
   assert.deepEqual(tool.permission.alwaysAllowPatternSources, ["toolName"]);
   await tool.handler({ action: "read", fileName: "old.md" }, ctx);
   await tool.handler({ action: "read", fileName: "target.md" }, ctx);
-  await tool.handler({ action: "write", fileName: "target.md", content: "merged body" }, ctx);
+  await tool.handler(
+    { action: "write", fileName: "target.md", content: "initial\n\nold content" },
+    ctx,
+  );
+  await tool.handler(
+    { action: "write", fileName: "MEMORY.md", content: "[target](target.md)" },
+    ctx,
+  );
   // write 内部已校验哈希并更新 reads，无需对 target.md 再多跑一轮冗余 read 即可直接 retire_merged。
   const retired = await tool.handler(
     { action: "retire_merged", fileName: "old.md", target: "target.md" },

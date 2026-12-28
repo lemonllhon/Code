@@ -81,13 +81,15 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     {
       name: "memory",
       usage: "/memory [topic]",
-      summary: "Organize Project Memory files and update the MEMORY.md index.",
-      summaryZh: "整理项目记忆文件并更新 MEMORY.md 索引。",
+      summary: "Organize and merge Project Memory files and update the MEMORY.md index.",
+      summaryZh: "整理合并项目记忆文件并更新 MEMORY.md 索引。",
       details: [
-        "Show the active storage location, session project, members and file inventories. Review active memory files with current-session evidence, then report verified changes and their paths.",
+        "List the storage location, project, members and memory files. Review the current session and available recall statistics.",
+        "Find duplicates on the same topic, check the index and report verified changes with file paths. To focus on a topic, try /memory release process.",
       ],
       detailsZh: [
-        "先列出当前存储位置、会话项目、成员和记忆清单，再结合当前会话整理生效目录并逐项报告落盘路径。可指定主题，例如 /memory 发布流程。",
+        "列出存储位置、会话项目、成员和记忆文件，查看当前会话和可用的召回统计。",
+        "检查同一主题下的重复内容，核对索引，列出已验证的变更和文件路径。可指定主题，例如 /memory 发布流程。",
       ],
     },
     {

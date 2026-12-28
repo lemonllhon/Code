@@ -166,6 +166,22 @@ export class MemoryEffects implements ProjectMemoryEffectPort {
     );
   }
 
+  readSessionTurns(
+    input: Parameters<NonNullable<ProjectMemoryEffectPort["readSessionTurns"]>>[0],
+    options?: ProjectMemoryOperationOptions,
+  ) {
+    // 界面只展示整个项目最近 20 轮；先按会话选取有界台账，避免其他会话挤掉早期记录。
+    return this.withRoot(
+      input.rootDir,
+      async ({ store }) => {
+        const ledger = await this.load(store.root, input.workspaceKey);
+        throwIfAborted(options?.signal);
+        return ledger.turns.filter((turn) => turn.sessionId === input.sessionId);
+      },
+      options,
+    );
+  }
+
   read(
     input: Parameters<ProjectMemoryEffectPort["read"]>[0],
     options?: ProjectMemoryOperationOptions,

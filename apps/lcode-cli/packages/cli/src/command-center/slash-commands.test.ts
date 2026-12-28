@@ -35,9 +35,15 @@ test("memory accepts an optional multiline focus and is discoverable in both loc
       args,
     });
   }
-  assert.match(formatSlashCommandHelp("memory", undefined, "zh-CN"), /记忆文件.*MEMORY\.md 索引/);
-  assert.match(
-    formatSlashCommandHelp("memory", undefined, "en-US"),
-    /Memory files.*MEMORY\.md index/,
-  );
+  const zh = formatSlashCommandHelp("memory", undefined, "zh-CN");
+  const en = formatSlashCommandHelp("memory", undefined, "en-US");
+  for (const help of [zh, en]) assert.ok(help.startsWith("/memory [topic]\n"));
+  assert.match(zh, /合并项目记忆文件.*MEMORY\.md 索引/);
+  assert.match(zh, /同一主题.*重复.*核对索引/);
+  assert.match(zh, /可用的召回统计/);
+  assert.match(zh, /\/memory 发布流程/);
+  assert.match(en, /merge Project Memory files.*MEMORY\.md index/);
+  assert.match(en, /duplicates.*same topic.*check the index/);
+  assert.match(en, /available recall statistics/);
+  assert.match(en, /\/memory release process/);
 });

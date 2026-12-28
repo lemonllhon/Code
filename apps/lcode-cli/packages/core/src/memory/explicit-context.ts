@@ -29,6 +29,7 @@ export type MemoryInventoryDiff = {
 };
 
 export type ExplicitSessionEvidence = {
+  sourceMessageIds: ReadonlySet<string>;
   text: string;
   truncated: boolean;
   omittedMessageCount: number;
@@ -220,6 +221,13 @@ export async function explicitSessionEvidence(
   kept.reverse();
   const omittedMessageCount = blocks.length - kept.length;
   return {
+    // 只用于匹配生效分支的历史注入，不能因模型原文预算裁剪丢失早期轮次。
+    sourceMessageIds: new Set(
+      active
+        .slice(0, -1)
+        .filter((m) => m.info.role === "user")
+        .map((m) => m.info.id),
+    ),
     text: kept.join("\n\n"),
     truncated: omittedMessageCount > 0,
     omittedMessageCount,
