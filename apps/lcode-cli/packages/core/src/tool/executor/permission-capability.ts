@@ -1,7 +1,36 @@
 import type { ModelToolSideEffectScope, PermissionBrokerResult } from "@lcode/contracts";
 import type { PermissionToolCapability } from "../../permission/service.js";
 import type { ToolEntry, ToolRuntimePermissionCapabilityContext } from "../types.js";
-import type { ToolExecutorDeps } from "./types.js";
+import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
+import { resolveToolEntryModelContract } from "../model-contract.js";
+
+/** 复用用户专属审批。按每次解析后的实际动作判定，避免 inspect/read 也触发弹窗。 */
+export function resolveRequestToolEntry(
+  registered: ToolEntry | undefined,
+  model: ToolExecuteOptions["model"],
+  options?: ToolExecuteOptions,
+): ToolEntry | undefined {
+  if (!registered) return;
+  const entry = resolveToolEntryModelContract(registered, { model });
+  if (!options?.capabilityRequest?.requireUserApprovalForWrites) return entry;
+  return {
+    ...entry,
+    resolvePermissionCapability(input, context) {
+      const capability = entry.resolvePermissionCapability?.(input, context);
+      if (capability?.readOnly ?? entry.metadata.readOnly) return capability;
+      return {
+        ...capability,
+        needsApproval: true,
+        permission: {
+          ...capability?.permission,
+          needsApproval: true,
+          approvalSource: "user",
+          askOptions: { allowAlways: false },
+        },
+      };
+    },
+  };
+}
 
 export function scopePermissionApprovalResult(
   result: PermissionBrokerResult,

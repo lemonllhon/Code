@@ -1,14 +1,21 @@
+import { parseLCodeMemoryCommand, type LCodeMemoryCommand } from "@lcode/shared";
 import { RewindScope } from "../deps.js";
 import type { MessageId } from "../deps.js";
 import type { ParsedRewindCommand } from "../types.js";
 
 export function parseSessionMemoryCommand(
   input: string,
-  options?: { inputSource?: string; inputVisibility?: string; displayInput?: string },
-): string | undefined {
+  options?: {
+    inputSource?: string;
+    inputVisibility?: string;
+    displayInput?: string;
+    automationId?: string;
+  },
+): LCodeMemoryCommand | undefined {
   if (options?.inputSource || options?.inputVisibility === "model-only") return undefined;
-  const match = /^\/memory(?:\s+([\s\S]*))?$/iu.exec((options?.displayInput ?? input).trim());
-  return match ? (match[1] ?? "") : undefined;
+  const command = parseLCodeMemoryCommand(options?.displayInput ?? input);
+  if (command?.kind === "learn" && options?.automationId !== undefined) return undefined;
+  return command;
 }
 
 export function parseCompactCommand(input: string): string | undefined | null {

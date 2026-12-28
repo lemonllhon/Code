@@ -29,6 +29,7 @@ export type MemoryInventoryDiff = {
 };
 
 export type ExplicitSessionEvidence = {
+  lastUserQuery?: string;
   sourceMessageIds: ReadonlySet<string>;
   text: string;
   truncated: boolean;
@@ -190,12 +191,18 @@ export async function explicitSessionEvidence(
   if (!active) throw new Error("Current session branch is unavailable");
   const evidence = messagesOutsideMemoryReviewTurns(active.slice(0, -1));
   const maxChars = options?.maxChars ?? EXPLICIT_SESSION_MAX_CHARS;
+  let lastUserQuery: string | undefined;
   const blocks = evidence.flatMap((message) => {
     const role = searchableRole(message);
     if (!role) return [];
     const parts = message.parts.flatMap((p) =>
       p.type === "text" && !p.synthetic && !p.ignored ? [p.text] : [],
     );
+    if (role === "user") {
+      const text = parts.join("\n").trim();
+      // 未指定主题时只尝试最近的真实问题，不用模型给出的标题或文件名自证召回。
+      lastUserQuery = text && text.length <= 768 && !text.startsWith("/") ? text : undefined;
+    }
     const rawTools = projectReviewToolEvidence([message]).text;
     const tools =
       rawTools.length > EXPLICIT_SESSION_TOOL_EVIDENCE_MAX_CHARS
@@ -228,6 +235,7 @@ export async function explicitSessionEvidence(
         .filter((m) => m.info.role === "user")
         .map((m) => m.info.id),
     ),
+    ...(lastUserQuery ? { lastUserQuery } : {}),
     text: kept.join("\n\n"),
     truncated: omittedMessageCount > 0,
     omittedMessageCount,

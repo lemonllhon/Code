@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { parseLCodeMemoryCommand } from "@lcode/shared";
 
 const BUILTIN_PROMPT_COMMAND_PATTERN = /^\/([^\s]+)(?:\s+([\s\S]*))?$/;
 
@@ -15,7 +16,7 @@ function buildLearnPrompt(args: string): string {
   const flag = LEARN_REVIEW_FLAG.exec(args);
   const scope = flag ? (flag[1] ?? "") : args;
   if (LEARN_OPTION.test(scope)) {
-    return "Unknown /learn option. This turn is read-only. Do not invoke tools. Reply only with usage for /learn, /learn --review [scope], and /learn <explicit target and change>.";
+    return "Unknown /learn option. This turn is read-only. Do not invoke tools. Reply only with usage for /learn, /learn --review [scope], /learn --memory [topic], and /learn <explicit target and change>.";
   }
 
   // 自然语言审阅也要传入原始范围。只保留布尔值会把“整理提示词”错误扩大为全项目盘点。
@@ -60,6 +61,8 @@ export function resolveLCodeBuiltinPromptCommand(
   options: ResolveLCodeBuiltinPromptCommandOptions = {},
 ): string | undefined {
   const invocation = parseBuiltinPromptCommandInvocation(input);
+  // 排队时只保证保留 input。联合轮次由 Runtime 盘点后注入指令，提前展开会丢掉工具边界。
+  if (invocation?.name === "learn" && parseLCodeMemoryCommand(input)) return input;
   if (invocation?.name === "learn") return buildLearnPrompt(invocation.args);
   if (!invocation || invocation.name !== "init") {
     return undefined;

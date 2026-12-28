@@ -132,7 +132,7 @@ export async function completeRegularTurn(
   if (!isAutomationMutationRestrictedTurn(loopState))
     scheduleIdleBackgroundCompact(this, turnTraceContext, loopState.model);
   const foregroundReview =
-    loopState.memoryFocus !== undefined ||
+    loopState.memoryCommand !== undefined ||
     containsForegroundMemoryReview(events, this.sessionId, turnId);
   if (
     options?.modelExecution?.memoryExtraction !== "skip" &&

@@ -11,6 +11,7 @@ import {
   capabilityDiscoveryApplicable,
 } from "../../tool/capability-exposure.js";
 import { MAINTENANCE_TOOL } from "../../memory/explicit-maintenance-tool.js";
+import { projectLearnMemoryTools } from "./learn-memory-tools.js";
 import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
@@ -46,7 +47,11 @@ export function projectTurnRequestTools(
   const eligible = stripTools
     ? []
     : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
-  if (state.memoryFocus !== undefined) {
+  if (state.memoryCommand?.kind === "learn") {
+    state.capabilityRequest = projectLearnMemoryTools(runtime, eligible);
+    return state.capabilityRequest.tools;
+  }
+  if (state.memoryCommand) {
     const tools = eligible.filter((tool) => tool.name === MAINTENANCE_TOOL);
     const entry = runtime.registry.get(MAINTENANCE_TOOL);
     state.capabilityRequest = {

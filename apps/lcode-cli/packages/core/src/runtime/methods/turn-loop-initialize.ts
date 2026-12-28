@@ -58,7 +58,9 @@ export function createRegularTurnLoopState(
   if (this.activeForegroundExecution) {
     updateForegroundModelSelection(this.activeForegroundExecution, executionSelection);
   }
-  const turnRecallQuery = resolveTurnRecallQuery(displayInput, options);
+  const memoryCommand = parseSessionMemoryCommand(input, options);
+  const turnRecallQuery =
+    memoryCommand?.kind === "learn" ? undefined : resolveTurnRecallQuery(displayInput, options);
   const hydratedTurnRequest = hydrateTurnRequestStateWithLiveOverlays(this);
   return {
     foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
@@ -78,7 +80,7 @@ export function createRegularTurnLoopState(
     anomalyWarningsInjected: 0,
     backgroundSubagentResultConsumed: options?.backgroundSubagentResultConsumed === true,
     workflowResultConsumed: options?.workflowResultConsumed === true,
-    memoryFocus: parseSessionMemoryCommand(input, options),
+    memoryCommand,
     currentUserMessageId: userMessageId,
     events,
     executionFailoverVisitedModels: new Set([executionModelSelectionIdentity(executionSelection)]),

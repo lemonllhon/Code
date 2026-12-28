@@ -40,6 +40,7 @@ const schema = z.discriminatedUnion("action", [
 ]);
 
 export interface VerifiedChange {
+  hash?: string;
   action: "write" | "retire_merged" | "retire_invalid" | "delete_empty";
   fileName: string;
   target?: string;
@@ -53,7 +54,7 @@ export function createExplicitMaintenanceTool(input: {
   session: string;
   turnId: string;
   mutedFilenames?: ReadonlySet<string>;
-  onVerifiedChange?: (event: VerifiedChange) => void;
+  onVerifiedChange?: (event: VerifiedChange, verifiedHash?: string) => void;
 }): ToolEntry {
   const { root, inventory, session, readPage, maintain } = input;
   const files = new Map(inventory.entries.map((entry) => [entry.fileName, entry]));
@@ -206,7 +207,7 @@ export function createExplicitMaintenanceTool(input: {
         // write 内部已通过 readPage + sha256 完成落盘核验，直接记录最新已读哈希避免模型平白多跑一轮二次 read。
         reads.set(name, { hash });
         if (isIndex) indexContent = call.content;
-        input.onVerifiedChange?.({ action: "write", fileName: name });
+        input.onVerifiedChange?.({ action: "write", fileName: name }, hash);
         return { path, status: "verified", hash };
       }
       if (!entry || entry.kind !== "file")
@@ -285,11 +286,14 @@ export function createExplicitMaintenanceTool(input: {
       }
       files.delete(name);
       reads.delete(name);
-      input.onVerifiedChange?.({
-        action: call.action,
-        fileName: name,
-        ...(call.action === "retire_merged" ? { target: call.target } : {}),
-      });
+      input.onVerifiedChange?.(
+        {
+          action: call.action,
+          fileName: name,
+          ...(call.action === "retire_merged" ? { target: call.target } : {}),
+        },
+        call.action === "retire_merged" ? complete(call.target) : undefined,
+      );
       return { path, status: "verified_removed" };
     },
   };

@@ -1,3 +1,5 @@
+export { parseLCodeMemoryCommand, type LCodeMemoryCommand } from "./lcode-memory-command.js";
+
 export type BuiltinLCodeSlashCommandHelpEntry = {
   aliases?: readonly string[];
   details: readonly string[];
@@ -70,16 +72,18 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
       details: [
         "Use /learn --review [scope] to review prompts, model bindings, project settings or rules without saving. For lessons from the current conversation, try /learn summarize lessons from this session.",
         "Check the evidence, duplicates and conflicts. Choose numbered suggestions to save, or specify an exact target and change. Each saved change is checked against its source.",
+        "Use /learn --memory [topic] to review rules and Project Memory together. Confirm each change and check recall after saving.",
       ],
       name: "learn",
-      summaryZh: "提炼会话经验，审阅项目配置和规则，按编号选择保存。",
+      summaryZh: "提炼会话经验，审阅项目配置和规则，可联合整理记忆。",
       detailsZh: [
         "用 /learn --review [范围] 只读审阅提示词、模型绑定、项目设置或规则。输入 /learn 总结这次会话的经验，可从用户指令和纠正中提炼建议。",
         "核对依据、重复项和冲突后，按编号选择要保存的建议。也可以直接指定目标和修改内容，保存后逐项复核。",
+        "用 /learn --memory [主题] 联合审阅规则和项目记忆，逐项确认保存，更新索引并复核召回。例如 /learn --memory 发布流程。",
       ],
       summary:
         "Extract conversation lessons, review project settings and rules, then choose what to save.",
-      usage: "/learn [scope or change | --review [scope]]",
+      usage: "/learn [scope or change | --review [scope] | --memory [topic]]",
     },
     {
       name: "memory",
@@ -89,10 +93,12 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
       details: [
         "List the storage location, project, members and memory files. Review the current session and available recall statistics.",
         "Find duplicates on the same topic, check the index and report verified changes with file paths. To focus on a topic, try /memory release process.",
+        "Use /learn --memory [topic] to review rules at the same time.",
       ],
       detailsZh: [
         "列出存储位置、会话项目、成员和记忆文件，查看当前会话和可用的召回统计。",
         "检查同一主题下的重复内容，核对索引，列出已验证的变更和文件路径。可指定主题，例如 /memory 发布流程。",
+        "如需同时检查规则，可用 /learn --memory [主题]。",
       ],
     },
     {

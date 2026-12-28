@@ -238,6 +238,18 @@ test("memory inventory diff, readable receipt, session budget, and extraction is
   assert.match(bounded.text, /Review both manifests/);
   assert.doesNotMatch(bounded.text, /Use the shared release manifest/);
 
+  const joint = reviewMessage(REVIEW_CURRENT_SESSION, "/learn --memory CI", "joint");
+  const suggestion = { ...second!, info: { ...second!.info, role: "assistant" as const } };
+  const jointHistory = [first!, joint, suggestion, command!];
+  const previous = await explicitSessionEvidence(
+    { ...h.store, messages: async () => jointHistory },
+    REVIEW_CURRENT_SESSION,
+    command!.info.id,
+  );
+  assert.doesNotMatch(previous.text, /--memory|Review both manifests/);
+  assert.match(previous.lastUserQuery!, /Use the shared release manifest/);
+  assert.deepEqual(messagesAfterLastMemoryReviewTurn([first!, joint]), []);
+
   assert.equal(isMemoryReviewOperation(MAINTENANCE_TOOL, { action: "read" }), true);
   const nextUser = reviewMessage(REVIEW_CURRENT_SESSION, "Continue normal work", "next-user");
   const maintenanceAssistant = {

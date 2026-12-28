@@ -66,8 +66,8 @@ export async function runRegularTurnLoop(
   state: RegularTurnLoopState,
 ): Promise<void> {
   this.backgroundCompact?.cancelPending();
-  if (state.memoryFocus !== undefined)
-    return runSessionMemoryCommand(this, state, state.memoryFocus, () =>
+  if (state.memoryCommand)
+    return runSessionMemoryCommand(this, state, state.memoryCommand, () =>
       runModelLoop.call(this, state),
     );
   return runModelLoop.call(this, state);

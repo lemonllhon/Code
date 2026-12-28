@@ -49,6 +49,19 @@ test("the independent memory command is not expanded as learn", () => {
   assert.equal(resolveLCodeBuiltinPromptCommand("/memory"), undefined);
 });
 
+test("joint learning preserves the raw command for runtime admission and busy queues", () => {
+  for (const input of ["/learn --memory", "/LEARN --MEMORY 发布流程\n核对产物"]) {
+    assert.equal(resolveLCodeBuiltinPromptCommand(input), input);
+  }
+  for (const args of ["--memory-extra", "--memory --apply", "--review --memory"]) {
+    assert.match(resolveLCodeBuiltinPromptCommand("/learn " + args)!, /Unknown .*option/);
+  }
+  const help = BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.find((item) => item.name === "learn")!;
+  assert.match(help.usage, /--memory/u);
+  assert.match(help.detailsZh.join(" "), /--memory.*确认.*召回/u);
+  assert.match(help.details.join(" "), /--memory.*confirm.*recall/iu);
+});
+
 test("scoped learn reviews retain the complete request and never offer the write path", () => {
   for (const scope of [
     "整理提示词",

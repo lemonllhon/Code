@@ -1,3 +1,4 @@
+import { parseLCodeMemoryCommand } from "@lcode/shared";
 import {
   createMemoryExtractionSchedulerInternal,
   type MemoryExtractionExecutionStatus,
@@ -100,7 +101,7 @@ function isExplicitMemoryCommandUserMessage(message: MessageWithParts): boolean 
     message.parts.some(
       (part) =>
         part.type === "text" &&
-        /^\/memory(?:\s|$)/iu.test(part.text.trim()) &&
+        parseLCodeMemoryCommand(part.text) !== undefined &&
         !part.synthetic &&
         !part.ignored,
     )
@@ -152,13 +153,7 @@ export function messagesOutsideMemoryReviewTurns(
     }
     if (isRealUserReviewBoundary(message)) {
       start = kept.length;
-      skip = message.parts.some(
-        (part) =>
-          part.type === "text" &&
-          /^\/memory(?:\s|$)/iu.test(part.text.trim()) &&
-          !part.synthetic &&
-          !part.ignored,
-      );
+      skip = isExplicitMemoryCommandUserMessage(message);
     }
     if (
       message.parts.some(

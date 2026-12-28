@@ -164,12 +164,12 @@ export async function executeAdmittedToolHandler(
       ...waits,
     });
     // 权限或资源等待期间注册表可能更换；已经等待过审批也不能执行旧请求未绑定的新处理器。
-    const exposureFailure = options?.capabilityRequest?.admit(canonicalToolCall.name);
-    if (exposureFailure)
+    const reason = options?.capabilityRequest?.admit(canonicalToolCall.name, executionInput);
+    if (reason)
       throw createCoreError(
         CoreErrorType.ToolNotFound,
-        "Tool registration is no longer valid for this request.",
-        { recoverable: true, context: { reason: exposureFailure } },
+        "Tool registration or input is no longer valid for this request.",
+        { recoverable: true, context: { reason } },
       );
     const context = createToolExecutionContext({
       deps,

@@ -9,6 +9,8 @@ import {
   type CapabilityDiscoveryHint,
   type CapabilityDiscoveryPort,
   type CapabilityExposureMode,
+  type FileSystemPort,
+  type TraceContext,
   type ModelToolContract,
 } from "@lcode/contracts";
 import type { ToolRegistry } from "./registry.js";
@@ -25,7 +27,19 @@ export interface CapabilityRequestSnapshot {
   tools: ModelToolContract[];
   candidateCount: number;
   discovery?: CapabilityDiscoveryPort;
-  admit(name: string): CapabilityAdmissionFailure | undefined;
+  /** 收窄本次请求的写权限，不修改共享注册表或后续轮次。 */
+  requireUserApprovalForWrites?: boolean;
+  /** 原生文件工具完成设备路由后，按目标设备的文件端口复核本轮路径边界。 */
+  allowFile?(target: {
+    name: string;
+    input: unknown;
+    workspaceRoot: string;
+    workingDirectory: string;
+    fs?: FileSystemPort;
+    trace: TraceContext;
+    signal?: AbortSignal;
+  }): Promise<boolean>;
+  admit(name: string, input?: unknown): CapabilityAdmissionFailure | undefined;
 }
 const fingerprints = new WeakMap<ToolEntry, string>();
 /** 小中型 MCP 服务器显式命中时的有界预选上限；超大服务器仍按需由 ToolSearch 分批展开。 */

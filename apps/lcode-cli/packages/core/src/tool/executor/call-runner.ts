@@ -17,11 +17,11 @@ import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitToolCallError } from "./events.js";
 import { runPreToolUseHooks } from "./hook-flow.js";
 import { resolveToolPermission } from "./permission-flow.js";
+import { resolveRequestToolEntry } from "./permission-capability.js";
 import { runToolCallWithTelemetry } from "./telemetry.js";
 import { withPlanExitDeniedTurnStop, withWorkflowRefineDeniedFollowUp } from "./turn-control.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateInitialModelToolInput, validateInput } from "./validation.js";
-import { resolveToolEntryModelContract } from "../model-contract.js";
 import {
   appendPreToolAdditionalContextsToErrorResult,
   deferForDirectoryInstructions,
@@ -67,11 +67,7 @@ async function executeToolCallImpl(
   const emptyToolName = isEmptyToolName(toolCall.name);
   const registeredEntry = emptyToolName ? undefined : deps.registry.get(toolCall.name);
   const model = options?.model ?? deps.model;
-  const entry = registeredEntry
-    ? resolveToolEntryModelContract(registeredEntry, {
-        model,
-      })
-    : undefined;
+  const entry = resolveRequestToolEntry(registeredEntry, model, options);
   let canonicalToolCall =
     entry && toolCall.name !== entry.metadata.name
       ? { ...toolCall, name: entry.metadata.name }
@@ -88,7 +84,7 @@ async function executeToolCallImpl(
   const turnId = traceContext.turnId ?? deps.turnId;
 
   // 完整 registry 仍保留延迟能力，必须先按本请求快照校验；否则同批发现或别名可绕过展开边界。
-  const exposureFailure = options?.capabilityRequest?.admit(toolCall.name);
+  const exposureFailure = options?.capabilityRequest?.admit(toolCall.name, toolCall.input);
   if (exposureFailure) {
     const result = createErrorResult(
       toolCall,
@@ -264,6 +260,7 @@ async function executeToolCallImpl(
       traceContext,
       options?.signal,
       telemetry,
+      options?.capabilityRequest,
     );
   const initialRuleDeferral = await checkDirectoryInstructions();
   if (initialRuleDeferral) return initialRuleDeferral;
@@ -364,7 +361,10 @@ async function executeToolCallImpl(
       }
       return { allowed: false as const, result };
     }
-    if (executionInput !== permissionResult.executionInput) {
+    if (
+      executionInput !== permissionResult.executionInput ||
+      options?.capabilityRequest?.allowFile
+    ) {
       executionInput = permissionResult.executionInput;
       const approvedRuleDeferral = await checkDirectoryInstructions();
       if (approvedRuleDeferral) return { allowed: false as const, result: approvedRuleDeferral };
