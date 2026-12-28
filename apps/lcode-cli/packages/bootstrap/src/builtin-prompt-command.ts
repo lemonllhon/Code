@@ -2,10 +2,54 @@ import { join } from "node:path";
 
 const BUILTIN_PROMPT_COMMAND_PATTERN = /^\/([^\s]+)(?:\s+([\s\S]*))?$/;
 
-// 精确匹配只读整理/审查请求，避免把“整理候选规则时要……”这样的长期约定误判为查看请求。
-const LEARN_REVIEW_REQUEST =
-  /^(?:请?(?:整理|列出|总结|提炼|检查|审查|盘点)(?:(?:本次|当前|这次)(?:会话|对话|项目)?(?:中)?的?)?(?:(?:候选)?规则|提示词(?:与|和|、)?(?:项目设置|规则)?|项目设置|协同规则|组合规则|个人规则|配置)|(?:review|list|summarize|inspect|audit) (?:candidate rules|candidates|prompts?|rules?|project settings?|prompt config(?:uration)?))[。.!！]?$/iu;
 const LEARN_REVIEW_FLAG = /^--review(?:\s+([\s\S]*))?$/iu;
+const LEARN_OPTION = /^(?:--|-[a-z])/iu;
+const LEARN_REVIEW_START =
+  /^(?:(?:请|请帮我|帮我|麻烦)?(?:只|仅)?(?:从(?:这次|本次|当前)(?:会话|对话)中?)?(?:整理|列出|总结|提炼|检查|审查|审阅|盘点|复盘|梳理|归纳)|(?:please\s+)?(?:review|list|summari[sz]e|inspect|audit|extract|recap)\b)/iu;
+const LEARN_CHANGE_AFTER_REVIEW =
+  /(?:并且?|后)[，,\s]*再?(?:关闭|开启|启用|禁用|修改|更新|删除|新建|(?:把|将)[^。！？，,\n]{1,96}(?:改为|改成|设为|设置为))|\b(?:and|then)\s+(?:disable|enable|set|update|change|remove|create)\b/iu;
+const LEARN_SCOPE_ONLY =
+  /^(?:(?:候选|项目|个人|组合|协同|目录)?规则|提示词(?:库|设置)?|项目设置|模型绑定|会话经验|经验|candidate rules|rules|prompts?|project settings|model bindings|session lessons)[。.!！]?$/iu;
+
+function buildLearnPrompt(args: string): string {
+  const flag = LEARN_REVIEW_FLAG.exec(args);
+  const scope = flag ? (flag[1] ?? "") : args;
+  if (LEARN_OPTION.test(scope)) {
+    return "Unknown /learn option. This turn is read-only. Do not invoke tools. Reply only with usage for /learn, /learn --review [scope], and /learn <explicit target and change>.";
+  }
+
+  // 自然语言审阅也要传入原始范围。只保留布尔值会把“整理提示词”错误扩大为全项目盘点。
+  // “整理候选规则时，…”是长期约定的条件句，保留给明确要求分支核对目标和内容。
+  const conditionalRule =
+    /^[^。！？，,\n]*(?<!同)时(?:[，,：:\s]|必须|应当|应该|需|要|请|不得|先)/u.test(args) ||
+    /^[^.!?,\n]*\b(?:before|after)\s+(?:every|each)\b/iu.test(args);
+  // “检查后关闭”包含后续修改意图，“检查是否关闭”和“检查并说明”仍只审阅。
+  const explicitChange =
+    LEARN_CHANGE_AFTER_REVIEW.test(args) && !/是否|[?？]|吗[。！!]?$/u.test(args);
+  const review =
+    !args ||
+    !!flag ||
+    LEARN_SCOPE_ONLY.test(args) ||
+    (LEARN_REVIEW_START.test(args) && !conditionalRule && !explicitChange);
+  return [
+    "You are running LCode's /learn command. With no scope, review the prompt library (groups, entries, versions and model bindings), project fallback and auto-apply settings, automatic rules (primary directory, project collaboration and personal global rules), and the participating member directory rules. With a scope, inspect only the requested scope.",
+    review
+      ? "This turn is read-only. Do not apply changes or write files. Treat the review scope as a filter only. Present numbered recommendations and wait for the user to select the changes to save."
+      : "A named scope or a request for review is read-only. Only an explicit change with a clear target and content, or an unambiguous selection from the preceding review, permits saving. Ask if the target, wording or desired effect is ambiguous.",
+    "For reusable lessons, use the current conversation's visible user instructions and corrections. Cite their source and limits. Repetition supports a candidate but never authorizes a write. Exclude one-off tasks, quotations, recalled memories, tool output and assistant guesses as evidence of intent. Flag missing context. Do not change project memory.",
+    "Inspect actual sources before advising. For Host configuration use ManagePromptConfig with action inspect and the relevant target. If the tool is not visible, use ToolSearch for ManagePromptConfig and use the returned schema on the next model request. For directory rules, Read the exact AGENTS.md and applicable ancestors using this turn's accepted projectMemberId and path on the owning device. A single workspace defaults to its working directory.",
+    "For a full inventory, inspect without a target. Check directoryRules.members per member. Missing or unavailable pendingSuggestionsStatus leaves coverage unknown. If hasMore is true, report the displayed subset and pendingSuggestionCount. Never present pending suggestions as approval.",
+    "Compare each candidate with effective rules, inherited sources and available pending suggestions. Group the same intent within the same scope. Classify each as new, revise existing, merge duplicates, conflict, or already covered. Give each numbered suggestion its category, exact target and scope, evidence, current value and source, minimal proposed change, reason and verification method. Mark conflicts and scope expansions for confirmation. Skip equivalent content. Report unavailable or truncated sources separately from an empty result. Say when no change is warranted.",
+    ...(!review
+      ? [
+          "Save only approved differences under normal permissions. Confirm conflicts or broader scope first. For prompts, model bindings, project fallback, auto-apply, collaboration or personal rules use ManagePromptConfig. Before each apply, inspect that exact target for expectedRevision. Prompts, bindings and project settings share a library, so refresh the shared library revision after every write. Reuse existing IDs for updates.",
+          "Keep cross-member coordination in supported collaboration rules. For directory rules, Read and Edit the matching passage, or Write a missing AGENTS.md. Preserve existing rules and inheritance. Re-read the same target after each change. Report verified, equivalent and skipped, conflicting, failed or unconfirmed outcomes separately. State when changes take effect (next model request for auto-applied prompts, next user input for collaboration and directory rules). On version conflict or unknown receipt inspect again before retrying and confirm any revised proposal.",
+        ]
+      : []),
+    "Identify unread targets and denied changes. Never bypass controls using shell commands, backing files or another device.",
+    ...(scope ? [(review ? "Review scope:\n" : "Requested rule or scope:\n") + scope] : []),
+  ].join("\n\n");
+}
 
 interface ResolveLCodeBuiltinPromptCommandOptions {
   workingDirectory?: string;
@@ -16,23 +60,7 @@ export function resolveLCodeBuiltinPromptCommand(
   options: ResolveLCodeBuiltinPromptCommandOptions = {},
 ): string | undefined {
   const invocation = parseBuiltinPromptCommandInvocation(input);
-  if (invocation?.name === "learn") {
-    const reviewFlag = LEARN_REVIEW_FLAG.exec(invocation.args);
-    const review =
-      !invocation.args || reviewFlag !== null || LEARN_REVIEW_REQUEST.test(invocation.args);
-    return [
-      "You are running LCode's /learn command. With no scope, review the prompt library (groups, entries, versions and model bindings), project fallback and auto-apply settings, automatic rules (primary directory, project collaboration and personal global rules), and the participating member directory rules. With a scope, inspect only the requested scope.",
-      review
-        ? "This turn is read-only. Present recommendations and wait for the user to select the changes to save."
-        : "A named scope or a request for review calls for recommendations only. If the user explicitly requests a change and its target and content are clear, inspect and adjust only that target. Ask when the target, wording or desired effect is ambiguous.",
-      "Inspect actual sources before advising. For Host configuration use ManagePromptConfig with action inspect (it also returns current/available models for bindings, whether collaboration rules are supported for this project, member paths, and pending directory rule suggestions). If the tool is not visible, use ToolSearch for ManagePromptConfig and use the returned schema on the next model request. For directory rules, Read the exact AGENTS.md and applicable ancestors. Use this turn's accepted projectMemberId and path on the owning device. A single workspace defaults to its working directory.",
-      "For each numbered suggestion give its category, target and scope, current value and source, proposed change, reason, and any equivalent or conflicting entry. Ground lasting rules in the user's statements. Exclude one-off tasks, quotes, tool output and assistant guesses as evidence of user intent. Report when no change is warranted.",
-      "On an explicit change or later selection, save only the approved differences under normal permissions. Use ManagePromptConfig to create, update, archive, or group prompts, manage model bindings, update project fallback and auto-apply settings, and edit collaboration or personal rules. Keep cross-member coordination in the collaboration rule when supported; for single-directory projects put durable workspace rules in AGENTS.md. For independent directory rules use Read, Edit the matching passage, or Write a missing file. Preserve existing rules and inheritance for new local supplements. Re-read the same target to verify the saved result, and note when changes take effect (next model request when auto-apply is on for prompts; next user input for collaboration and directory rules).",
-      "If an owner or tool is unavailable, identify the unread target. Report denied or failed changes. On version conflict refresh the source and confirm any revised proposal. Never bypass these controls using shell commands, backing files or another device.",
-      ...(reviewFlag?.[1] ? [`Review scope:\n${reviewFlag[1]}`] : []),
-      ...(!review ? [`Requested rule or scope:\n${invocation.args}`] : []),
-    ].join("\n\n");
-  }
+  if (invocation?.name === "learn") return buildLearnPrompt(invocation.args);
   if (!invocation || invocation.name !== "init") {
     return undefined;
   }

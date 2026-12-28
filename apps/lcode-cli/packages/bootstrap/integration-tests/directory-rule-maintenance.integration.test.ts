@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LCODE_PROMPT_LIBRARY_FILE_ENV } from "@lcode/shared";
@@ -15,6 +15,85 @@ import { resolveLCodeBuiltinPromptCommand } from "../src/builtin-prompt-command.
 import { listProtocolSlashCommands } from "../src/lcode-protocol/slash-commands.js";
 import { SessionEventType, type TurnStartedPayload } from "@lcode/contracts";
 import type { AgentRuntime } from "@lcode/core";
+
+function createRuleFacade(runtime: ReturnType<typeof createMockRuntime>["runtime"], root: string) {
+  return createInputFacade({
+    runtime: runtime as unknown as AgentRuntime,
+    sessionId: runtime.sessionId,
+    traceContext: runtime.rootTraceContext,
+    logger: {
+      debug() {},
+      info() {},
+      warn() {},
+      error() {},
+      child() {
+        return this;
+      },
+    },
+    prepareUserExecutionBoundary: async () => {},
+    customCommandPromptResolver: async (text) =>
+      resolveLCodeBuiltinPromptCommand(text, { workingDirectory: root }),
+  });
+}
+
+for (const [args, scope, target] of [
+  ["检查项目设置", "检查项目设置", "projectSettings"],
+  ["总结这次会话的经验", "总结这次会话的经验", undefined],
+  ["--review 个人规则", "个人规则", "personalRule"],
+] as const) {
+  test(`learn delivers a read-only scope to the model and preserves the original input: ${args}`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-learn-review-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const calls: unknown[] = [];
+    const { runtime, model, storedEvents } = createMockRuntime(
+      { workingDirectory: root, toolAllowlist: ["ManagePromptConfig"] },
+      undefined,
+      undefined,
+      {
+        projectPromptConfig: async (input) => {
+          calls.push(input);
+          return { revision: "fixture-revision", snapshot: {} };
+        },
+      },
+    );
+    const app = createRuleFacade(runtime, root);
+    const user = "/learn " + args;
+    const prior = "本项目发布前都要核对清单。";
+    if (!target) await app.submitPrompt(prior);
+    const requests: string[] = [];
+    model.streamText = async function* (request) {
+      requests.push(JSON.stringify(request.messages));
+      if (target && requests.length === 1) {
+        yield {
+          type: "tool_call",
+          toolCall: {
+            id: "inspect-config",
+            name: "ManagePromptConfig",
+            input: { action: "inspect", target },
+          },
+        };
+        yield { type: "finish", finishReason: "tool-calls", usage: {} };
+        return;
+      }
+      yield { type: "text_delta", text: "已核对，等待用户选择。" };
+      yield { type: "finish", finishReason: "stop", usage: {} };
+    };
+    await app.submitPrompt(user);
+    // 会话历史原文正确并不代表模型收到了范围，须分别核对两条链路。
+    assert.deepEqual(
+      storedEvents
+        .filter((e) => e.type === SessionEventType.TurnStarted)
+        .map((e) => (e.payload as TurnStartedPayload).input),
+      target ? [user] : [prior, user],
+    );
+    assert.ok(requests[0]?.includes("Review scope:\\n" + scope), "missing review scope: " + scope);
+    assert.match(requests[0]!, /wait for the user to select/);
+    if (!target) assert.ok(requests[0]!.includes(prior));
+    assert.deepEqual(calls, target ? [{ action: "inspect", target }] : []);
+    if (target) assert.match(requests[1]!, /fixture-revision/);
+    assert.deepEqual(await readdir(root), []);
+  });
+}
 
 for (const input of [
   "Remember this project rule for future releases: validate both manifests before publishing.",
@@ -46,23 +125,7 @@ for (const input of [
     const content = "- Validate both manifests before publishing.";
     const learn = input.startsWith("/learn");
     const selection = input.startsWith("保存第");
-    const app = createInputFacade({
-      runtime: runtime as unknown as AgentRuntime,
-      sessionId: runtime.sessionId,
-      traceContext: runtime.rootTraceContext,
-      logger: {
-        debug() {},
-        info() {},
-        warn() {},
-        error() {},
-        child() {
-          return this;
-        },
-      },
-      prepareUserExecutionBoundary: async () => {},
-      customCommandPromptResolver: async (text) =>
-        resolveLCodeBuiltinPromptCommand(text, { workingDirectory: root }),
-    });
+    const app = createRuleFacade(runtime, root);
     const priorInputs: string[] = [];
     if (selection) {
       priorInputs.push("本仓库发布前都应核对两个清单。");

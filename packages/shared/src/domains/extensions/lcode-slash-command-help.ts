@@ -68,14 +68,17 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     },
     {
       details: [
-        "Inspect prompt content and model bindings, project fallback and auto-apply settings, and personal, collaboration and directory rules. Use /learn --review [scope] for a numbered review, or specify an exact change and target.",
+        "Use /learn --review [scope] to review prompts, model bindings, project settings or rules without saving. For lessons from the current conversation, try /learn summarize lessons from this session.",
+        "Check the evidence, duplicates and conflicts. Choose numbered suggestions to save, or specify an exact target and change. Each saved change is checked against its source.",
       ],
       name: "learn",
-      summaryZh: "查看项目提示词和规则，选择要保存的调整。",
+      summaryZh: "提炼会话经验，审阅项目配置和规则，按编号选择保存。",
       detailsZh: [
-        "盘点提示词正文与模型绑定、项目回退提示词与自动应用设置，以及个人、组合和目录规则。用 /learn --review [范围] 查看编号建议，也可直接指定要调整的目标与内容。",
+        "用 /learn --review [范围] 只读审阅提示词、模型绑定、项目设置或规则。输入 /learn 总结这次会话的经验，可从用户指令和纠正中提炼建议。",
+        "核对依据、重复项和冲突后，按编号选择要保存的建议。也可以直接指定目标和修改内容，保存后逐项复核。",
       ],
-      summary: "Review project prompts and rules, then choose which changes to save.",
+      summary:
+        "Extract conversation lessons, review project settings and rules, then choose what to save.",
       usage: "/learn [scope or change | --review [scope]]",
     },
     {

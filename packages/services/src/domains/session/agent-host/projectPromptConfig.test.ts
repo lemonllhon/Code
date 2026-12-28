@@ -417,6 +417,10 @@ test("ManagePromptConfig supports prompt creation, updates, archiving, version c
   const baseFiles = createPromptFileOperations(join(root, "library.json"));
   const files = {
     ...baseFiles,
+    readInstructionFile: async () => {
+      // 全量盘点会读个人配置，测试不能读取当前用户的真实规则。
+      throw new Error("No personal settings fixture");
+    },
     readRuleSuggestions: async () => ({
       pending: [{ id: "sug-1", text: "Always run pnpm typecheck", count: 2, evidence: [] }],
     }),

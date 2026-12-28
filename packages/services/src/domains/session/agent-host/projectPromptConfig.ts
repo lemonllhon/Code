@@ -50,6 +50,7 @@ const targets = [
   "combinationRule",
   "personalRule",
 ] as const;
+const MAX_PENDING_SUGGESTIONS = 20;
 
 export function configRevision(target: string, key: string, revision: string | number | null) {
   return createHash("sha256")
@@ -122,7 +123,14 @@ async function readDirectoryRulesOverview(
       ];
   const entries = await Promise.all(
     members.map(async (member) => {
-      let pendingSuggestions: Array<{ id: string; text: string; count: number }> = [];
+      const summary = {
+        ...(member.memberId ? { memberId: member.memberId } : {}),
+        label: member.label,
+        role: member.role,
+        workspacePath: member.workspacePath,
+        isPrimary: member.isPrimary,
+        environment: member.environment,
+      };
       if (files.readRuleSuggestions) {
         try {
           const view = await files.readRuleSuggestions({
@@ -131,24 +139,24 @@ async function readDirectoryRulesOverview(
             projectId: frozen?.projectId,
             deviceId: member.deviceId,
           });
-          pendingSuggestions = view.pending.slice(0, 20).map((item) => ({
-            id: item.id,
-            text: item.text,
-            count: item.count,
-          }));
+          return {
+            ...summary,
+            pendingSuggestionsStatus: "available",
+            pendingSuggestionCount: view.pending.length,
+            hasMore: view.pending.length > MAX_PENDING_SUGGESTIONS,
+            pendingSuggestions: view.pending
+              .slice(0, MAX_PENDING_SUGGESTIONS)
+              .map(({ id, text, count }) => ({
+                id,
+                text,
+                count,
+              })),
+          };
         } catch {
-          // 建议读取失败不阻断整体盘点。
+          // 单个成员读取失败不能中断其他成员的盘点，也不能把未读取误报为零条建议。
         }
       }
-      return {
-        ...(member.memberId ? { memberId: member.memberId } : {}),
-        label: member.label,
-        role: member.role,
-        workspacePath: member.workspacePath,
-        isPrimary: member.isPrimary,
-        environment: member.environment,
-        pendingSuggestions,
-      };
+      return { ...summary, pendingSuggestionsStatus: "unavailable", pendingSuggestions: [] };
     }),
   );
   return {

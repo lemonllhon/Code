@@ -168,10 +168,23 @@ export function parseProjectPromptLibraryChange(
       };
     }
     const project = patch.scope === "project" ? key : undefined;
+    const nextFolders = patch.folders ?? [];
+    // 新建没有 ID，重复提交会生成副本。只有同作用域、同分组的有效最新版完全一致才跳过。
+    if (
+      lib.prompts.some(
+        (prompt) =>
+          !prompt.archived &&
+          prompt.project === project &&
+          prompt.title === patch.title &&
+          prompt.versions.at(-1)?.content === patch.content &&
+          isDeepStrictEqual(prompt.folders, nextFolders),
+      )
+    )
+      return;
     return {
       kind: "savePrompt",
       title: patch.title,
-      folders: patch.folders ?? [],
+      folders: nextFolders,
       ...(project ? { project } : {}),
       content: patch.content,
     };
