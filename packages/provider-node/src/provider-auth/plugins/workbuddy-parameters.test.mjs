@@ -163,6 +163,82 @@ for (const [channel, origin] of [
     assert.deepEqual(a.writes, []);
   });
 
+  test(`${channel} auto separates only the trailing Read image projection on the first Chat POST`, async (t) => {
+    const chat = "/v2/chat/completions";
+    const native = "/v1/messages";
+    const f = await fixture(t, channel, ({ path }) =>
+      path === chat || path === native
+        ? {
+            status: 400,
+            json: { code: 11133, msg: "Invalid request parameters", requestId: "fixture-id" },
+          }
+        : { json: {} },
+    );
+    const a = account({
+      type: "oauth",
+      uid: "fixture",
+      access: "fixture",
+      refresh: "fixture",
+      expires: Date.now() + 3600_000,
+    });
+    const prompt = { role: "user", content: "Check these files" };
+    const call = (id) => ({
+      id,
+      type: "function",
+      function: { name: "Read", arguments: "{}" },
+    });
+    const one = { role: "assistant", content: null, tool_calls: [call("a")] };
+    const read = { role: "tool", tool_call_id: "a", content: "[Attached image/png: Read image]" };
+    const text = { role: "tool", tool_call_id: "b", content: "File text" };
+    const parallel = [{ ...one, tool_calls: [call("a"), call("b")] }, read, text];
+    const image = { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } };
+    const media = {
+      role: "user",
+      content: [{ type: "text", text: "Tool result media from Read:" }, image],
+    };
+    const follow = { role: "user", content: "Continue" };
+    const separator = { role: "assistant", content: "" };
+    const cases = [
+      [chat, "auto", [one, read, media], 2],
+      [chat, "auto", [...parallel, media, follow], 3],
+      [chat, "auto", [one, read, separator, media]],
+      [chat, "auto", [one, read, media, { role: "assistant", content: "Done" }, follow]],
+      [chat, "auto", [one, read, { ...media, content: [image] }]],
+      [chat, "auto", [one, read, { ...media, content: media.content.slice(0, 1) }]],
+      [chat, "auto", [one, { ...read, tool_call_id: "wrong" }, media]],
+      [chat, "auto", [one, { ...read, content: "File text" }, media]],
+      [chat, "auto", [one, read, follow]],
+      [chat, "glm-5.3", [one, read, media]],
+      [native, "auto", [one, read, media]],
+    ];
+    for (const [index, [path, model, tail, insertAt]] of cases.entries()) {
+      const response = await f.driver.fetch(
+        new Request(origin + path, {
+          method: "POST",
+          body: JSON.stringify({ model, messages: [prompt, ...tail], max_tokens: 4096 }),
+        }),
+        a.context,
+      );
+      const posts = f.calls.filter((p) => p.path === chat || p.path === native);
+      assert.equal(posts.length, index + 1);
+      const post = posts.at(-1);
+      const bytes =
+        post.headers["content-encoding"] === "gzip" ? gunzipSync(post.bytes) : post.bytes;
+      const sent = JSON.parse(bytes.toString());
+      const expected = [...tail];
+      if (insertAt) expected.splice(insertAt, 0, separator);
+      assert.deepEqual(sent.messages.slice(-expected.length), expected, `case ${index}`);
+      assert.equal(sent.max_tokens, 4096);
+      const { error } = await response.json();
+      assert.equal(error.code, 11133);
+      assert.equal(error.request_id, "fixture-id");
+      assert.match(error.message, /未指明/);
+      assert.equal(error.message.includes("Read 返回的图片"), Boolean(insertAt));
+      assert.doesNotMatch(error.message, /base64|File text|Continue/);
+    }
+    assert.deepEqual(a.writes, []);
+  });
+
   test(`${channel} projects only safe parameter evidence from 11133 and sends once`, async (t) => {
     let rejection;
     const f = await fixture(t, channel, ({ path }) =>

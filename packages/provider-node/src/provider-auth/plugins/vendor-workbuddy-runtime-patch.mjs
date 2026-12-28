@@ -2,6 +2,32 @@ import { patchWorkBuddyCarryover } from "./vendor-workbuddy-carryover-patch.mjs"
 import { patchWorkBuddyDecember18 } from "./vendor-workbuddy-1218-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 
+// 单次发送不能依赖厂商在 400 后再次发包来补角色分隔。只识别 CLI 实际生成的
+// Read 图片投影，并核对相邻工具批次的来源，避免改写普通用户上传的图片。
+const READ_IMAGE_TAIL = String.raw`
+function hasReadImageTail(chat) {
+  const messages = chat?.messages
+  if (chat?.model !== "auto" || !Array.isArray(messages)) return false
+  let index = messages.length - 1
+  while (index >= 0 && messages[index]?.role === "user") index--
+  if (messages[index]?.role !== "tool") return false
+  const parts = messages[index + 1]?.content
+  if (!Array.isArray(parts) || parts[0]?.type !== "text" ||
+      parts[0].text !== "Tool result media from Read:" ||
+      parts[1]?.type !== "image_url" || typeof parts[1].image_url?.url !== "string" ||
+      !parts[1].image_url.url.startsWith("data:image/")) return false
+  const ids = new Set()
+  while (index >= 0 && messages[index]?.role === "tool") {
+    const result = messages[index--]
+    if (result.tool_call_id && typeof result.content === "string" &&
+        /^\[Attached image\/[\w.+-]+: Read image\]$/.test(result.content)) ids.add(result.tool_call_id)
+  }
+  const caller = messages[index]
+  return caller?.role === "assistant" && Array.isArray(caller.tool_calls) &&
+    caller.tool_calls.some(call => call?.function?.name === "Read" && ids.has(call.id))
+}
+`;
+
 // 11133 的 msg 通常只有通用标题。只从正式错误字段提取类别，避免把厂商回显的工具参数和提示词转发给 CLI。
 const PARAMETER_REJECTION = String.raw`
   if (isRequestRejection && res.status === 400 && codes.includes(11133) && !channelDenied && !systemRequired) {
@@ -12,7 +38,7 @@ const PARAMETER_REJECTION = String.raw`
     const param = field ?? reason
     // 仅严格的上限句式可以交回 Runner 现有的单次输出预算收敛逻辑。字段冲突、嵌套参数和非整数都不能触发。
     const limit = /^(max_tokens|max_completion_tokens):\s*(?:(?:input |value )?(?:must|should) be (?:at most|less than or equal to)|maximum is)\s+([1-9]\d{0,8})\.?$/i.exec(reason)
-    let detail = "服务端未指明不兼容的字段。"
+    let detail = "服务端未指明不兼容的字段。" + (readImageTail ? "本次请求包含 Read 返回的图片。" : "")
     const conflictingLimit = limit && [message, at?.msg, at?.message, v?.msg, v?.message, v?.extError?.message]
       .some(value => typeof value === "string" && value.trim() && value.trim() !== reason && !/^invalid request parameters\.?$/i.test(value.trim()))
     if (conflictingLimit || fields.some(value => value !== field)) detail = "服务端未指明唯一的出错字段。"
@@ -61,17 +87,28 @@ function patchWorkBuddyBudgetAlias(source) {
   source = replacePinned(
     source,
     "if (res.status >= 400) return explained(res)",
-    "if (res.status >= 400) return explained(res, completion ? renamedBudget : undefined)",
+    "if (res.status >= 400) return explained(res, completion ? renamedBudget : undefined, readImageTail)",
   );
   return replacePinned(
     source,
     "async function explained(res) {",
-    "async function explained(res, renamedBudget) {",
+    "async function explained(res, renamedBudget, readImageTail) {",
   );
 }
 
 export function patchWorkBuddyRuntime(source) {
   source = patchWorkBuddyBudgetAlias(source);
+  source = replacePinned(
+    source,
+    "function replyAfterToolsOn(b) {",
+    READ_IMAGE_TAIL + "function replyAfterToolsOn(b) {",
+  );
+  source = replacePinned(
+    source,
+    "if (!native && endsAfterTools.has(model) && replyAfterToolsOn(chat)) changed = true",
+    `const readImageTail = completion && hasReadImageTail(chat)
+            if (!native && (readImageTail || endsAfterTools.has(model)) && replyAfterToolsOn(chat)) changed = true`,
+  );
   // 上游 #2108 已确认这两个型号恢复视觉能力；仍以账号目录的 supportsImages 为准。
   source = replacePinned(source, "noImages: /^glm-/", "noImages: /^(?:glm-5\\.3|glm-5\\.2)$/");
   // 只认续期端点明确的撤销证据；短暂 401 或 5xx 不注销账号。
