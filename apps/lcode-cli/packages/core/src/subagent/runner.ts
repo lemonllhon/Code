@@ -1762,16 +1762,20 @@ async function finalizeBackgroundCompletion(
   }));
   if (!task) return;
   await completeRuntimeTaskFailoverTarget(options, lifecycle);
-  enqueueBackgroundNotification(
+  const resultEnqueued = enqueueBackgroundNotification(
     options,
     registry,
     lifecycle.agentId,
     notification,
     lifecycle.runTraceContext,
   );
-  if (task) {
-    await emitBackgroundTaskCompletedEvent(options, request, lifecycle.runTraceContext, task);
-  }
+  await emitBackgroundTaskCompletedEvent(
+    options,
+    request,
+    lifecycle.runTraceContext,
+    task,
+    resultEnqueued,
+  );
 
   await emitSubagentEvent(
     options,
@@ -1842,16 +1846,20 @@ async function finalizeBackgroundFailure(
   }));
   if (!task) return;
   await completeRuntimeTaskFailoverTarget(options, lifecycle);
-  enqueueBackgroundNotification(
+  const resultEnqueued = enqueueBackgroundNotification(
     options,
     registry,
     lifecycle.agentId,
     notification,
     lifecycle.runTraceContext,
   );
-  if (task) {
-    await emitBackgroundTaskCompletedEvent(options, request, lifecycle.runTraceContext, task);
-  }
+  await emitBackgroundTaskCompletedEvent(
+    options,
+    request,
+    lifecycle.runTraceContext,
+    task,
+    resultEnqueued,
+  );
 
   await emitSubagentEvent(
     options,
@@ -2005,6 +2013,7 @@ async function emitBackgroundTaskCompletedEvent(
   request: SubagentRunRequest,
   traceContext: TraceContext,
   task: RuntimeTaskSnapshot,
+  resultEnqueued: boolean,
 ): Promise<void> {
   if (!isTerminalRuntimeTask(task)) return;
   await emitSubagentEvent(
@@ -2015,6 +2024,8 @@ async function emitBackgroundTaskCompletedEvent(
     {
       taskId: task.taskId,
       lifecycleId: task.lifecycleId,
+      // 子代理失败也能唤醒父轮。只凭终态无法区分等待汇总和父队列缺席。
+      resultEnqueued,
       toolCallId: String(request.parentToolCallId),
       toolName: "Agent",
       taskKind: "subagent",
@@ -2042,6 +2053,7 @@ async function emitRuntimeTaskBackgroundCompletedEvent(
     {
       taskId: task.taskId,
       lifecycleId: task.lifecycleId,
+      resultEnqueued: true,
       toolCallId: String(task.parentToolCallId ?? task.taskId),
       toolName: "Agent",
       taskKind: "subagent",

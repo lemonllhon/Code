@@ -338,6 +338,10 @@ test("stop then immediate resume waits for the old background run settlement", a
     const taskId = started.backgroundTaskId!;
     const stopped = await port.stopTask(taskId);
     assert.equal(stopped?.status, "killed");
+    const stopEvent = emitted.find(
+      (event) => event.type === SessionEventType.BackgroundTaskCompleted,
+    );
+    assert.equal((stopEvent?.payload as { resultEnqueued?: boolean })?.resultEnqueued, true);
 
     const resumeRequest = createMessage(taskId, outputRootDir);
     const resumed = port.sendMessage(resumeRequest);

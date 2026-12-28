@@ -184,6 +184,12 @@ const jsonObjectSchema = z.record(z.string(), z.unknown());
 const timestampMsSchema = z.number().int().nonnegative();
 const protocolInstantSchema = z.union([timestampMsSchema, nonEmptyString, z.date()]);
 
+// 新 CLI 的后台终态事件携带本代结果的入队回执。旧事件缺失时不能推断失败任务仍会唤醒父轮。
+export const lcodeBackgroundTaskDeliverySchema = z.object({
+  lifecycleId: nonEmptyString,
+  resultEnqueued: z.boolean(),
+});
+
 // CLI 后台结果已进入父 runtime 的事实；V4 仍只发布现有 backgroundWorks delta。
 // 按生命周期而非 workId 单独结算，避免 SendMessage / workflow resume 被旧通知误清除。
 export const lcodeBackgroundTaskResultConsumedPayloadSchema = z

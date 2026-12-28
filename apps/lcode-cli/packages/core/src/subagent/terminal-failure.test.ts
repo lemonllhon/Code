@@ -12,8 +12,9 @@ import {
 import { createExploreSubagentPort } from "./runner.js";
 import { createTurnFailureError } from "../runtime/helpers/turn-errors.js";
 
-for (const background of [false, true]) {
-  test(`Agent final failure retains original result and safe parent correlation (background=${background})`, async (t) => {
+for (const mode of ["foreground", "background", "no-queue"]) {
+  test(`Agent final failure retains original result and safe parent correlation (${mode})`, async (t) => {
+    const background = mode !== "foreground";
     const root = await mkdtemp(join(tmpdir(), "agent-failure-"));
     t.after(() => rm(root, { recursive: true, force: true }));
     const logs: unknown[] = [];
@@ -57,7 +58,7 @@ for (const background of [false, true]) {
       emitParentEvent: async (event) => {
         events.push(event);
       },
-      enqueueParentTaskNotification: () => undefined,
+      enqueueParentTaskNotification: mode === "no-queue" ? undefined : () => undefined,
       retainBackgroundRunSettlement: (work) => settlements.push(work),
       runExploreAgent: async (req) => {
         await req.onSessionReady?.();
@@ -80,6 +81,13 @@ for (const background of [false, true]) {
       /private upstream|private prompt|private description/,
     );
     if (background) {
+      const completed = events.find(
+        (event) => event.type === SessionEventType.BackgroundTaskCompleted,
+      );
+      assert.equal(
+        (completed?.payload as { resultEnqueued?: boolean })?.resultEnqueued,
+        mode === "background",
+      );
       const entry = logs.find((log) => JSON.stringify(log).includes("subagent.background.failed"));
       for (const field of [
         "trace-test",

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { IPlatformService, TaskNotificationPayload } from "@lcode/shared";
-import type { ConversationSnapshot, SessionSummary } from "@lcode/shared/lcode-protocol-v4";
+import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import { useServices } from "@/shared/hooks/useServices.js";
 import type { IntlInstance } from "@/shared/i18n/index.js";
 import { logger } from "@/shared/lib/logger.js";
@@ -13,7 +13,7 @@ import {
   releaseSessionsIndex,
   type SessionsIndexScope,
 } from "@/features/conversation/transport/sessionsIndexRegistry.js";
-import type { SessionsIndexStoreStatus } from "@/features/conversation/transport/sessionsIndexStore.js";
+import type { SessionsIndexStore } from "@/features/conversation/transport/sessionsIndexStore.js";
 
 type FormatMessage = IntlInstance["formatMessage"];
 type TaskNotificationPlatform = Pick<IPlatformService, "showTaskNotification">;
@@ -35,31 +35,9 @@ interface PendingInteractionTaskNotificationsParams {
   formatMessage: FormatMessage;
 }
 
-interface SessionsIndexNotificationState {
-  signature: string;
-  sessions: readonly SessionSummary[];
-  status: SessionsIndexStoreStatus;
-}
-
 function trimOptional(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-function buildWorkspaceNotificationSignature(params: {
-  workspacePath: string;
-  workspaceIdentity?: string;
-  endpointKey?: string;
-}): string {
-  return [
-    params.endpointKey ?? "__base__",
-    params.workspaceIdentity ?? "",
-    params.workspacePath,
-  ].join("\0");
-}
-
-function toSessionMap(sessions: readonly SessionSummary[]): Map<string, SessionSummary> {
-  return new Map(sessions.map((session) => [session.sessionId, session]));
 }
 
 function showTaskNotification(
@@ -77,14 +55,39 @@ function showTaskNotification(
   }
 }
 
-/**
- * v4 任务终态通知编排。
- *
- * v4 重构删掉旧 renderer background monitor 后，platform 通知通道仍在，
- * 但 sessions-index 事实没有再被翻译成展示命令，导致任务完成/失败没有系统通知。
- * 这里只在 renderer 做“已观察边沿”的通知意图，事实仍以 sessions-index 为准；
- * 是否因窗口活跃而抑制通知继续交给 desktop/web platform 层判断。
- */
+// 直接比较同一订阅相邻的不可变索引，避免 React 批处理吞掉中间的等待状态。
+// 首帧与换代快照只建立基线，不能把冷启动的历史成功当作刚刚完成的任务。
+export function subscribeTerminalTaskNotifications(
+  store: SessionsIndexStore,
+  platform: TaskNotificationPlatform,
+  formatMessage: FormatMessage,
+): () => void {
+  let current = store.getState();
+  let hasBaseline = store.getStatus() === "live";
+  return store.subscribe(() => {
+    const previous = current;
+    current = store.getState();
+    if (store.getStatus() !== "live") {
+      hasBaseline = false;
+      return;
+    }
+    // 重连 ACK 可先于新快照抵达，此时 store 中仍是上次连接的旧引用。
+    if (previous === current) return;
+    const comparable =
+      hasBaseline &&
+      previous.workspaceId === current.workspaceId &&
+      previous.logEpoch === current.logEpoch;
+    hasBaseline = true;
+    if (!comparable) return;
+    const payloads = collectTerminalTaskNotificationPayloads({
+      previousBySessionId: previous.sessions,
+      sessions: current.sessions.values(),
+      formatMessage,
+    });
+    for (const payload of payloads) showTaskNotification(platform, payload);
+  });
+}
+
 export function useWorkspaceTerminalTaskNotifications({
   workspacePath,
   workspaceIdentity: rawWorkspaceIdentity,
@@ -98,34 +101,12 @@ export function useWorkspaceTerminalTaskNotifications({
   const workspaceIdentity = trimOptional(rawWorkspaceIdentity);
   const endpointKey = trimOptional(rawEndpointKey);
   const workspaceKey = workspaceIdentity ?? workspacePath;
-  const signature = useMemo(
-    () =>
-      buildWorkspaceNotificationSignature({
-        workspacePath,
-        ...(workspaceIdentity ? { workspaceIdentity } : {}),
-        ...(endpointKey ? { endpointKey } : {}),
-      }),
-    [endpointKey, workspaceIdentity, workspacePath],
-  );
-  const [indexState, setIndexState] = useState<SessionsIndexNotificationState>({
-    signature,
-    sessions: [],
-    status: "idle",
-  });
-  const previousBySessionIdRef = useRef<Map<string, SessionSummary> | null>(null);
-
-  useEffect(() => {
-    previousBySessionIdRef.current = null;
-    setIndexState({ signature, sessions: [], status: "idle" });
-  }, [signature]);
 
   useEffect(() => {
     if (!enabled || !rpcReady || !platform) {
       // App 壳在 remote attachment 就绪前会先挂载，旧通知 hook
       // 只看用户开关就订阅 sessions-index，从而越过 conversation 的 readiness gate
       // 访问断连代理。这里共用 workspace rpcReady；本地 workspace 始终为 true。
-      previousBySessionIdRef.current = null;
-      setIndexState({ signature, sessions: [], status: "idle" });
       return;
     }
 
@@ -136,15 +117,7 @@ export function useWorkspaceTerminalTaskNotifications({
       ...(endpointKey ? { endpointKey } : {}),
     };
     const store = acquireSessionsIndex(registryScope, lcodeAgentService);
-    const syncState = () => {
-      setIndexState({
-        signature,
-        sessions: store.getSessions(),
-        status: store.getStatus(),
-      });
-    };
-    const unsubscribe = store.subscribe(syncState);
-    syncState();
+    const unsubscribe = subscribeTerminalTaskNotifications(store, platform, formatMessage);
 
     return () => {
       unsubscribe();
@@ -155,40 +128,12 @@ export function useWorkspaceTerminalTaskNotifications({
     endpointKey,
     platform,
     rpcReady,
-    signature,
+    formatMessage,
     workspaceIdentity,
     workspaceKey,
     workspacePath,
     lcodeAgentService,
   ]);
-
-  useEffect(() => {
-    if (
-      !enabled ||
-      !platform ||
-      indexState.signature !== signature ||
-      indexState.status !== "live"
-    ) {
-      return;
-    }
-
-    const previousBySessionId = previousBySessionIdRef.current;
-    const nextBySessionId = toSessionMap(indexState.sessions);
-    if (!previousBySessionId) {
-      previousBySessionIdRef.current = nextBySessionId;
-      return;
-    }
-
-    const payloads = collectTerminalTaskNotificationPayloads({
-      previousBySessionId,
-      sessions: indexState.sessions,
-      formatMessage,
-    });
-    for (const payload of payloads) {
-      showTaskNotification(platform, payload);
-    }
-    previousBySessionIdRef.current = nextBySessionId;
-  }, [enabled, formatMessage, indexState, platform, signature]);
 }
 
 /**

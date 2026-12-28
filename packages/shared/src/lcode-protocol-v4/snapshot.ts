@@ -359,6 +359,8 @@ export const backgroundWorkSummarySchema = z.object({
   // resultPending = 已完成、结果在 continuation inbox 等待前台空闲；
   // 投递后条目消失（结果本体成为 origin=backgroundResult 的 userInput row）。
   status: z.enum(["running", "resultPending", "failed", "cancelled"]),
+  // 新运行时确认本代终态是否已交给父队列，旧记录不补造交接事实。
+  resultEnqueued: z.boolean().optional(),
   startedAt: timestampSchema,
   endedAt: timestampSchema.optional(),
   cancellable: z.boolean().optional(),

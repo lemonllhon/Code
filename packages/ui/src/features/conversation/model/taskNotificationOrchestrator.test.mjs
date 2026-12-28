@@ -8,6 +8,50 @@ import {
 
 const formatMessage = ({ id }) => id;
 
+function terminalChanges(previous, current) {
+  const session = { sessionId: "parent", title: "", phase: "completedSuccess" };
+  return collectTerminalTaskNotificationPayloads({
+    previousBySessionId: new Map([[session.sessionId, { ...session, ...previous }]]),
+    sessions: [{ ...session, ...current }],
+    formatMessage,
+  }).map((payload) => payload.status);
+}
+
+test("waits for all child results and the parent summary even when the running frame is conflated", () => {
+  const running = { phase: "running" };
+  const child = { completionPending: true, hasBackgroundWork: true };
+  const result = { completionPending: true, hasBackgroundWork: false };
+  const settled = { completionPending: false };
+  assert.deepEqual(terminalChanges(running, child), []);
+  assert.deepEqual(terminalChanges(child, result), []);
+  assert.deepEqual(terminalChanges(result, running), []);
+  assert.deepEqual(terminalChanges(running, settled), ["completed"]);
+  assert.deepEqual(terminalChanges(result, settled), ["completed"]);
+  assert.deepEqual(terminalChanges(settled, settled), []);
+});
+
+test("legacy live workflows block success but a long-lived shell does not", () => {
+  const running = { phase: "running" };
+  for (const status of ["pending", "running"]) {
+    const workflow = { workflowActivity: { runs: [{ status }] } };
+    assert.deepEqual(terminalChanges(running, workflow), []);
+    assert.deepEqual(terminalChanges(workflow, {}), ["completed"]);
+  }
+  assert.deepEqual(terminalChanges(running, { hasBackgroundWork: true }), ["completed"]);
+  assert.deepEqual(
+    terminalChanges(running, { hasBackgroundWork: true, completionPending: false }),
+    ["completed"],
+  );
+});
+
+test("a pending child does not suppress failure or interruption", () => {
+  const child = { completionPending: true };
+  assert.deepEqual(terminalChanges(child, { ...child, phase: "error" }), ["failed"]);
+  assert.deepEqual(terminalChanges(child, { ...child, phase: "completedInterrupted" }), [
+    "interrupted",
+  ]);
+});
+
 test("terminal notifications distinguish success, interruption and failure without replaying a baseline", () => {
   const sessions = ["completedSuccess", "completedInterrupted", "error"].map((phase) => ({
     sessionId: phase,

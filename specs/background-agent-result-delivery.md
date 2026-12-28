@@ -33,3 +33,21 @@ Agent 启动 → 子 Agent runtime → RuntimeTaskRegistry（任务状态唯一�
 4. 对不存在的任务 ID 保持明确错误；对 Bash、远程任务及 workflow 的 `TaskOutput` 语义不变。
 5. 上游 429/503 在既有重试上限后成为 Agent 失败终态并通知父任务；本次不修改 provider 重试策略。
 6. active-loop 内联结果与 outer-drain 批量结果均移除已消费的后台工作；重复消费幂等，迟到终态不复活条目，新一代不被旧通知移除。
+
+## 整体完成通知
+
+父轮可以提前结束以让出执行权。此时单轮的成功仅用来收口轮次，系统「任务已完成」和成功提示音要等依赖的子代理、工作流交回结果并由父任务汇总。无需等待允许常驻的 Bash 服务。失败、中止、审批及提问沿用各自的通知。
+
+```text
+RuntimeTaskRegistry → V4 snapshot → sessions-index 摘要 → 同工作区同代际的通知观察者
+父轮成功，子代理运行中                         completionPending=true   静默
+子代理交回结果，等待父轮消费                   completionPending=true   静默
+父轮开始汇总，同步移除已消费结果               running                  静默
+父轮成功，所有结果处理完毕                     completedSuccess         通知一次
+```
+
+- CLI 从已有投影派生可选布尔字段 `SessionSummary.completionPending`，不另存任务状态。子代理、工作流处于 running 或 resultPending 均保留等待，continuation 按现有消费代次同步清除。工作流活性也取自同一投影。保留原有 phase、sessionEnded 和侧栏 hasBackgroundWork 语义。
+- 子代理异常或取消若仍需父轮接收结果，保留该次交接信号直到消费。旧的失败记录或没有后续交接的终态不能永久阻塞。父轮自身失败或被用户中止直接通知对应状态。
+- `BackgroundTaskCompleted.resultEnqueued?: boolean` 表示这一代结果是否已进入父队列，随 `BackgroundWorkSummary` 投影。只有确认入队且有消费代次的失败或停止才继续等待。明确未入队的终态不等待。旧事件无此字段时沿用已有 `resultPending` 语义，兼容旧的成功交接，不从历史失败、取消或遗失记录推断仍需汇总。
+- Renderer 对比同一会话前后摘要的有效终态。即便合并帧省略了汇总轮的 running，也能从等待转为完成。首次订阅、切换工作区和重新建立索引代际只建立基线，重复帧不重发。旧 CLI 缺字段时兼容既有摘要。Desktop 连续推送与手机 Web 快照恢复共用同一派生规则，不重放历史通知或业务命令。
+- 验收覆盖上图、并行子任务、后台结果交接、常驻预览、旧摘要、失败与中止、首次订阅及重连。不得通过固定延时、重复查询或在窗口中另起计时器猜测任务完成。

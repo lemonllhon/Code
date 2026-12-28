@@ -9,6 +9,7 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import {
   parseLCodeBackgroundTaskNotificationText,
+  lcodeBackgroundTaskDeliverySchema,
   lcodeBackgroundTaskNotificationToolUpdateStatus,
   lcodeBackgroundTaskResultConsumedPayloadSchema,
   resolveLCodeBackgroundTaskControlKind,
@@ -171,11 +172,17 @@ export function onBackgroundTaskLifecycle(
     existing?.title ||
     payload.toolName ||
     workId;
+  // 终态和交接是两个事实。旧事件未标记入队，不能据失败/停止断言父队列仍有结果。
+  const delivery =
+    event.type === SessionEventType.BackgroundTaskCompleted
+      ? lcodeBackgroundTaskDeliverySchema.safeParse(payload)
+      : undefined;
   const next: BackgroundWorkSummary = {
     workId,
     kind,
     title,
     status,
+    ...(delivery?.success ? { resultEnqueued: delivery.data.resultEnqueued } : {}),
     startedAt:
       event.type === SessionEventType.BackgroundTaskStarted
         ? ms(event)
@@ -202,6 +209,7 @@ export function onBackgroundTaskLifecycle(
   if (
     existing &&
     existing.status === next.status &&
+    existing.resultEnqueued === next.resultEnqueued &&
     existing.title === next.title &&
     existing.kind === next.kind &&
     existing.cancellable === next.cancellable &&

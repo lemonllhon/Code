@@ -4,6 +4,7 @@
 // 事件订阅与 flush 调度归 gateway（v4-gateway）。
 import {
   deriveSessionWorkflowActivity,
+  isSessionWorkflowRunLive,
   type ConversationSnapshot,
   type SessionSummary,
   type SessionsIndexDelta,
@@ -51,6 +52,14 @@ function deriveSessionSummary(
     workflowRuns: snapshot.workflowRuns,
     backgroundWorks: snapshot.backgroundWorks,
   });
+  // 父轮可先让出执行权，直到汇总轮接手，已入队的异常结果也必须继续等待。
+  // 旧事件没有入队回执，只认 resultPending。常驻预览不参与任务完成判断。
+  const completionPending =
+    snapshot.backgroundWorks.some(
+      (work) =>
+        work.kind !== "bash" &&
+        (work.status === "running" || (work.resultEnqueued ?? work.status === "resultPending")),
+    ) || workflowActivity?.runs.some((run) => isSessionWorkflowRunLive(run.status)) === true;
   // workspaceHookReview 由 Hooks Settings 呈现，不降级成 permission/userInput 侧栏徽标。
   const pending = snapshot.pendingInteractions.find(
     (interaction) => interaction.kind === "permission" || interaction.kind === "userInput",
@@ -91,6 +100,7 @@ function deriveSessionSummary(
     // 忠实透传 control.sessionEnded（语义：成功轮收口后即 true，不代表已删除）。
     sessionEnded: snapshot.control.sessionEnded,
     hasBackgroundWork,
+    completionPending,
     ...(workflowActivity === undefined ? {} : { workflowActivity }),
     ...(pendingInteraction ? { pendingInteraction } : {}),
     ...(permissionCount > 0 || userInputCount > 0
@@ -123,6 +133,7 @@ function summariesEqual(a: SessionSummary, b: SessionSummary): boolean {
     a.phase === b.phase &&
     a.sessionEnded === b.sessionEnded &&
     a.hasBackgroundWork === b.hasBackgroundWork &&
+    a.completionPending === b.completionPending &&
     // phase 翻转 / 结算 / 在跑子代理数变化永不被 conflation 吃掉；反之只改 node 的事件在这里判等
     // （真实系统里它仍会因 lastActivityAt 推进而产帧——那是活动事实，语义不变）。
     JSON.stringify(a.workflowActivity ?? null) === JSON.stringify(b.workflowActivity ?? null) &&
@@ -193,6 +204,9 @@ export class SessionsIndexProjection {
       if (summary.phase === "draft" && prev.phase !== "draft") {
         summary.phase = prev.phase;
         summary.sessionEnded = prev.sessionEnded;
+        // 冷恢复的临时空快照不能把仍待汇总的成功轮变成已完成。
+        if (prev.completionPending === undefined) delete summary.completionPending;
+        else summary.completionPending = prev.completionPending;
         if (summary.goalStatus === undefined && prev.goalStatus !== undefined) {
           summary.goalStatus = prev.goalStatus;
         }

@@ -29,7 +29,7 @@ export function maybeEnqueueBackgroundTaskNotification(
   snapshot: BackgroundTaskSnapshot | undefined,
   traceContext: TraceContext,
   output?: Record<string, unknown>,
-): void {
+): boolean {
   if (!deps.enqueueBackgroundTaskNotification) {
     deps.logger?.debug?.("Background task notification queue unavailable", {
       ...traceContextToLogContext(traceContext),
@@ -39,13 +39,13 @@ export function maybeEnqueueBackgroundTaskNotification(
       taskStatus: status,
       toolName: toolCall.name,
     });
-    return;
+    return false;
   }
 
   // 主轮已在等待终态并注入结果。再次排队会让验收或后续步骤重复执行。
   if (deps.runtimeTaskRegistry?.get(taskId)?.workflowOwnedByTurn) {
     claimRuntimeBackgroundTaskNotification(deps, toolCall, taskId);
-    return;
+    return false;
   }
 
   // 被修订替代的 run 不发终态通知：
@@ -63,7 +63,7 @@ export function maybeEnqueueBackgroundTaskNotification(
       taskStatus: status,
       toolName: toolCall.name,
     });
-    return;
+    return false;
   }
 
   if (
@@ -83,7 +83,7 @@ export function maybeEnqueueBackgroundTaskNotification(
       taskStatus: status,
       toolName: toolCall.name,
     });
-    return;
+    return false;
   }
 
   const text = formatBackgroundTaskNotification(deps, toolCall, taskId, status, snapshot, output);
@@ -97,7 +97,7 @@ export function maybeEnqueueBackgroundTaskNotification(
       taskStatus: status,
       toolName: toolCall.name,
     });
-    return;
+    return false;
   }
   // TaskOutput 读取终态会先把同一 registry task 标成 notified；
   // completion 只有成功 claim 后才能入队，避免模型同时收到 tool result 和重复通知。
@@ -110,7 +110,7 @@ export function maybeEnqueueBackgroundTaskNotification(
       taskStatus: status,
       toolName: toolCall.name,
     });
-    return;
+    return false;
   }
   try {
     deps.enqueueBackgroundTaskNotification({
@@ -151,7 +151,7 @@ export function maybeEnqueueBackgroundTaskNotification(
       module: "core.tool.executor",
       taskId,
     });
-    return;
+    return false;
   }
   deps.logger?.info?.("Background task notification enqueued", {
     ...traceContextToLogContext(traceContext),
@@ -161,6 +161,7 @@ export function maybeEnqueueBackgroundTaskNotification(
     taskStatus: status,
     toolName: toolCall.name,
   });
+  return true;
 }
 
 export function formatBackgroundTaskNotification(

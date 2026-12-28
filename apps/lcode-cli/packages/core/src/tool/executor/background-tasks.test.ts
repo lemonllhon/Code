@@ -117,6 +117,10 @@ test("workflow poller and terminal waiter share one completion claim", async (co
     1,
   );
   assert.match(setup.notifications[0]!.text, /&quot;answer&quot;: 42/);
+  assert.equal(
+    (setup.events.at(-1)?.payload as { resultEnqueued?: boolean })?.resultEnqueued,
+    true,
+  );
   assert.equal(setup.registry.get("workflow-task")?.resultText, '{\n  "answer": 42\n}');
 });
 
@@ -140,6 +144,25 @@ test("notification enqueue failure releases the registry claim without retrying"
   assert.equal(attempts, 1);
   assert.equal(setup.registry.get("lost-task")?.notified, false);
   assert.equal(setup.registry.get("lost-task")?.status, "lost");
+});
+
+test("parent-owned workflow acknowledges completion without a second aggregation turn", async () => {
+  const setup = fixture({
+    dynamicWorkflowRunPort: {
+      getTask: async () => ({ taskId: "local", status: "completed", output: "ok" }),
+    } as unknown as ToolExecutorDeps["dynamicWorkflowRunPort"],
+  });
+  await setup.tracker.trackBackgroundTask(
+    call("CreateWorkflow", { orchestrationTaskId: "step" }),
+    { status: "backgrounded", backgroundTaskId: "local" },
+    trace,
+    undefined,
+  );
+  assert.equal(setup.notifications.length, 0);
+  assert.equal(
+    (setup.events.at(-1)?.payload as { resultEnqueued?: boolean })?.resultEnqueued,
+    false,
+  );
 });
 
 test("superseded workflow claims completion but does not enqueue a model turn", async () => {
@@ -166,6 +189,10 @@ test("superseded workflow claims completion but does not enqueue a model turn", 
   assert.equal(setup.registry.get("superseded")?.notified, true);
   assert.equal(setup.notifications.length, 0);
   assert.equal(setup.events.at(-1)?.type, SessionEventType.BackgroundTaskCompleted);
+  assert.equal(
+    (setup.events.at(-1)?.payload as { resultEnqueued?: boolean })?.resultEnqueued,
+    false,
+  );
 });
 
 test("workflow results never fall back to launch prose and manifests preserve truncation", () => {

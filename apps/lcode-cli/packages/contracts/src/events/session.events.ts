@@ -925,6 +925,8 @@ export type BackgroundTaskUpdatedPayload = BackgroundTaskPayloadBase;
 
 export type BackgroundTaskCompletedPayload = BackgroundTaskPayloadBase & {
   status: Exclude<BackgroundTaskStatus, "running">;
+  /** 本代终态结果已进入父通知队列。旧事件缺省，与任务本身成败独立。 */
+  resultEnqueued?: boolean;
 };
 
 export type BackgroundTaskResultConsumedPayload = LCodeBackgroundTaskResultConsumedPayload;

@@ -48,6 +48,8 @@ export const sessionSummarySchema = z.object({
   sessionEnded: z.boolean(),
   // 列表小圆点用（此处保留布尔，避免为侧栏订阅整个 backgroundWorks）。
   hasBackgroundWork: z.boolean(),
+  // 仅整体完成通知使用。包含待汇总的结果，排除常驻预览。旧 CLI 和冷种子可缺省。
+  completionPending: z.boolean().optional(),
   // 侧栏工作流运行行：有界的 run 摘要，
   // 只装画迷你轨道要的字段；会话没有任何 run 时缺席。optional 兼容旧 frame / 旧 CLI。
   workflowActivity: sessionWorkflowActivitySchema.optional(),

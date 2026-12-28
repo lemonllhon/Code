@@ -76,6 +76,30 @@ export class BackgroundTaskTracker {
       toolName: toolCall.name,
     });
 
+    const publishTerminal = (snapshot?: BackgroundTaskSnapshot) => {
+      const status = snapshot?.status ?? "lost";
+      updateRuntimeBackgroundTask(this.deps, toolCall, taskId, status, snapshot);
+      const resultEnqueued = maybeEnqueueBackgroundTaskNotification(
+        this.deps,
+        toolCall,
+        taskId,
+        status,
+        snapshot,
+        traceContext,
+        snapshot ? undefined : output,
+      );
+      const payload = backgroundTaskPayload(this.deps, toolCall, taskId, status, snapshot, output);
+      // 被主轮直接接管或被修订替代的工作流不会再唤醒父轮。子代理由 runner 自行确认交接。
+      if (payload.taskKind === "workflow") payload.resultEnqueued = resultEnqueued;
+      return emitBackgroundTaskEvent(
+        this.deps,
+        SessionEventType.BackgroundTaskCompleted,
+        payload,
+        traceContext,
+        turnId,
+      );
+    };
+
     if (!hasSnapshotProvider && !hasDirectWaiter) {
       this.deps.logger?.info?.("Background task tracking lost without snapshot source", {
         ...traceContextToLogContext(traceContext),
@@ -85,23 +109,7 @@ export class BackgroundTaskTracker {
         taskId,
         toolName: toolCall.name,
       });
-      updateRuntimeBackgroundTask(this.deps, toolCall, taskId, "lost");
-      maybeEnqueueBackgroundTaskNotification(
-        this.deps,
-        toolCall,
-        taskId,
-        "lost",
-        undefined,
-        traceContext,
-        output,
-      );
-      await emitBackgroundTaskEvent(
-        this.deps,
-        SessionEventType.BackgroundTaskCompleted,
-        backgroundTaskPayload(this.deps, toolCall, taskId, "lost", undefined, output),
-        traceContext,
-        turnId,
-      );
+      await publishTerminal();
       this.backgroundPollers.delete(taskId);
       return;
     }
@@ -179,23 +187,7 @@ export class BackgroundTaskTracker {
             taskId,
             toolName: toolCall.name,
           });
-          updateRuntimeBackgroundTask(this.deps, toolCall, taskId, "lost");
-          maybeEnqueueBackgroundTaskNotification(
-            this.deps,
-            toolCall,
-            taskId,
-            "lost",
-            undefined,
-            traceContext,
-            output,
-          );
-          await emitBackgroundTaskEvent(
-            this.deps,
-            SessionEventType.BackgroundTaskCompleted,
-            backgroundTaskPayload(this.deps, toolCall, taskId, "lost", undefined, output),
-            traceContext,
-            turnId,
-          );
+          await publishTerminal();
           stopped = true;
           stopTracking();
           return;
@@ -235,22 +227,7 @@ export class BackgroundTaskTracker {
           taskStatus: snapshot.status,
           toolName: toolCall.name,
         });
-        updateRuntimeBackgroundTask(this.deps, toolCall, taskId, snapshot.status, snapshot);
-        maybeEnqueueBackgroundTaskNotification(
-          this.deps,
-          toolCall,
-          taskId,
-          snapshot.status,
-          snapshot,
-          traceContext,
-        );
-        await emitBackgroundTaskEvent(
-          this.deps,
-          SessionEventType.BackgroundTaskCompleted,
-          backgroundTaskPayload(this.deps, toolCall, taskId, snapshot.status, snapshot, output),
-          traceContext,
-          turnId,
-        );
+        await publishTerminal(snapshot);
         stopped = true;
         stopTracking();
       } finally {

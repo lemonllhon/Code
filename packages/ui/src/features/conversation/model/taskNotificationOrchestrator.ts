@@ -1,10 +1,10 @@
 import type { TaskNotificationPayload } from "@lcode/shared";
-import type {
-  ConversationSnapshot,
-  PendingInteraction,
-  SessionPhase,
-  SessionSummary,
-  UserInputRequestPayload,
+import {
+  isSessionWorkflowRunLive,
+  type ConversationSnapshot,
+  type PendingInteraction,
+  type SessionSummary,
+  type UserInputRequestPayload,
 } from "@lcode/shared/lcode-protocol-v4";
 import type { IntlInstance } from "@/shared/i18n/index.js";
 
@@ -14,9 +14,17 @@ type TerminalStatus = Extract<
   "completed" | "interrupted" | "failed"
 >;
 
-function terminalStatusForPhase(phase: SessionPhase): TerminalStatus | null {
+function terminalStatusForSession(session: SessionSummary): TerminalStatus | null {
+  const { phase } = session;
+  if (phase === "completedSuccess") {
+    // 父轮让出执行权时也会成功收口；待子任务结果汇总后才通知。旧帧仅能识别
+    // 工作流，hasBackgroundWork 还包括常驻 Bash，不能用它阻止成功通知。
+    const pending =
+      session.completionPending ??
+      session.workflowActivity?.runs.some((run) => isSessionWorkflowRunLive(run.status));
+    return pending ? null : "completed";
+  }
   // 中止并不代表成功。先保留原始终态，通知标题和提示音才能使用相同的分类。
-  if (phase === "completedSuccess") return "completed";
   if (phase === "completedInterrupted") return "interrupted";
   if (phase === "error") return "failed";
   return null;
@@ -59,18 +67,19 @@ function terminalPayloadForSession(
 
 export function collectTerminalTaskNotificationPayloads(params: {
   previousBySessionId: ReadonlyMap<string, SessionSummary>;
-  sessions: readonly SessionSummary[];
+  sessions: Iterable<SessionSummary>;
   formatMessage: FormatMessage;
 }): TaskNotificationPayload[] {
   const payloads: TaskNotificationPayload[] = [];
   for (const session of params.sessions) {
-    const status = terminalStatusForPhase(session.phase);
+    const previous = params.previousBySessionId.get(session.sessionId);
+    if (!previous || previous === session) continue;
+
+    const status = terminalStatusForSession(session);
     if (!status) continue;
 
-    const previous = params.previousBySessionId.get(session.sessionId);
-    if (!previous) continue;
-
-    const previousStatus = terminalStatusForPhase(previous.phase);
+    // 索引合并推送可能跳过汇总轮的 running，前后两帧 phase 均为成功。
+    const previousStatus = terminalStatusForSession(previous);
     if (previousStatus === status) continue;
 
     payloads.push(terminalPayloadForSession(session, status, params.formatMessage));
