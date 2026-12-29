@@ -1,5 +1,10 @@
 import { useMemo, useRef, type ComponentProps } from "react";
-import { Group, useDefaultLayout, type LayoutStorage } from "react-resizable-panels";
+import {
+  Group,
+  SeparatorOverlay,
+  useDefaultLayout,
+  type LayoutStorage,
+} from "react-resizable-panels";
 import { cn } from "@/shared/lib/utils.js";
 import { WorkspaceWallpaper } from "@/features/app-shell/wallpaper/WorkspaceWallpaper.js";
 import "@/features/app-shell/wallpaper/wallpaper.css";
@@ -154,9 +159,31 @@ export function WorkspaceBodyPanelGroup({
       defaultLayout={defaultLayout}
       onLayoutChange={isNarrowWebLayout ? undefined : onLayoutChange}
       disabled={isNarrowWebLayout}
-      className={cn("flex h-full w-full min-h-0 flex-1", isNarrowWebLayout && "!overflow-visible")}
+      // 逐像素改宽会让会话和右栏所有内容反复重排。由布局组预览分隔线，
+      // 松手时才提交尺寸，保留抽屉的定位上下文和键盘即时调宽行为。
+      resizePreviewMode={isNarrowWebLayout ? "panel" : "separator"}
+      onPointerDownCapture={(event) => {
+        // 布局库先在 document 命中扩大的拖动区、聚焦手柄并阻止默认操作，
+        // 却到首次移动才捕获指针。若直接跨入 iframe，会丢失移动和松手。
+        // 只提前捕获本组已受理的拖动，释放、取消和提交仍交给布局库。
+        if (isNarrowWebLayout || !event.defaultPrevented || !event.isPrimary || event.button !== 0)
+          return;
+        const group = event.currentTarget;
+        const handle = group.ownerDocument.activeElement;
+        if (
+          handle?.parentElement === group &&
+          handle.hasAttribute("data-workspace-side-pane-resize-handle")
+        ) {
+          handle.setPointerCapture(event.pointerId);
+        }
+      }}
+      className={cn(
+        "flex h-full w-full min-h-0 flex-1 [&>[data-resize-preview]]:z-30",
+        isNarrowWebLayout && "!overflow-visible",
+      )}
     >
       {children}
+      <SeparatorOverlay className="relative mx-auto w-0.5 after:absolute after:inset-x-0 after:inset-y-[var(--workspace-panel-radius,var(--radius-xl))] after:rounded-full after:bg-foreground-subtlest/50" />
     </Group>
   );
 }

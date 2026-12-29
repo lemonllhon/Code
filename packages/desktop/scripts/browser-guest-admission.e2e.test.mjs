@@ -243,6 +243,38 @@ test(
         ?.value.includes("#guest-admission"),
     );
     const committedAddress = await address.inputValue();
+    // 设备模拟时 webview 逻辑宽度固定，拖动会逐帧重排的是外层画布。
+    // 等首次展开动画结束后测量画布，并检查同一个 guest 始终存活。
+    await page.waitForFunction(() => {
+      const panel = document.querySelector("[data-workspace-side-pane-panel]");
+      return panel?.getAnimations().length === 0 && panel.querySelector("webview")?.clientWidth > 0;
+    });
+    const divider = await page.locator("[data-workspace-side-pane-resize-handle]").boundingBox();
+    assert.ok(divider);
+    const guestGeometry = () =>
+      page.locator("webview").evaluate((view) => ({
+        id: view.getWebContentsId(),
+        canvasWidth: view.closest("[data-responsive-browser-mode]").clientWidth,
+      }));
+    const before = await guestGeometry();
+    const x = divider.x + divider.width / 2;
+    const y = divider.y + divider.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      for (const distance of [48, 96]) {
+        await page.mouse.move(x - distance, y, { steps: 4 });
+        assert.deepEqual(await guestGeometry(), before);
+      }
+    } finally {
+      await page.mouse.up();
+    }
+    await page.waitForFunction(
+      (width) => document.querySelector("[data-responsive-browser-mode]")?.clientWidth > width,
+      before.canvasWidth,
+    );
+    assert.equal((await guestGeometry()).id, firstGuest);
+    assert.deepEqual(await nativeLifecycle(), [{ name: "native-attached", id: firstGuest }]);
     await checkBusyMove(electron, page, tabId, firstGuest);
     // 模拟同步读取到一半时旧 guest 已被销毁，不能用半份快照覆盖地址栏。
     await page.locator("webview").evaluate((view) => {

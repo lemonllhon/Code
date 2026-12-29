@@ -71,8 +71,39 @@ let earlyReads = 0;
 let subscribeAttempts = 0;
 let closedSideSessions = 0;
 const planAttachmentParents: string[] = [];
+const resizeFixture = query.has("resize-preview") ? await import("./mobile-layout-data.js") : null;
+const terminalResizes: number[] = [];
+const previewFiles = new Map<string, { dataBase64: string; mediaType: string }>();
+async function readPreview({ path }: { path: string }) {
+  const file = previewFiles.get(path);
+  if (!file) throw new Error("Missing resize fixture " + path);
+  reads.push(path);
+  return { ...file, path, totalBytes: atob(file.dataBase64).length };
+}
 const services: IServiceAccessor = {
   ...base,
+  ...(resizeFixture
+    ? {
+        terminalService: {
+          ...resizeFixture.services.terminalService,
+          resize: async ({ cols }: { cols: number }) => {
+            terminalResizes.push(cols);
+          },
+        },
+        fileService: {
+          ...base.fileService,
+          stat: async ({ path }: { path: string }) => ({ type: "file" as const, path }),
+          readMediaPreview: readPreview,
+          readBinaryPreview: readPreview,
+        },
+        mediaPreviewService: {
+          prepare: async ({ path }: { path: string }) => {
+            const file = await readPreview({ path });
+            return { ...file, kind: "inline" as const, size: file.totalBytes };
+          },
+        },
+      }
+    : {}),
   ...(query.has("workset-preview") ? worksetServices : {}),
   clientConfigService: { getSnapshot: async () => ({ pluginStoreOrder: null }) },
   lcodeTaskService: {
@@ -206,6 +237,11 @@ function Fixture() {
       refresh: () => setRefresh((value) => value + 1),
       themes: THEME_OPTIONS.map((theme) => theme.id),
       theme: applyTheme,
+      openPreview: panels.handleOpenCodeViewer,
+      previewFiles,
+      openTerminal: panels.handleOpenTerminalTab,
+      terminalCounters: resizeFixture?.counters,
+      terminalResizes,
       openFile: (path: string) =>
         panels.handleOpenCodeViewer({
           type: "text",

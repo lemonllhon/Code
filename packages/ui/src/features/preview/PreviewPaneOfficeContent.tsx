@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useMemo, type ErrorInfo, type ReactNode } from "react";
 import type { FileBinaryPreview } from "@lcode/shared";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useDocumentLinkOpener } from "./hooks/useDocumentLinkOpener.js";
 import {
   decodeBase64ToArrayBuffer,
   type OfficeFilePreviewKind,
@@ -76,7 +77,7 @@ export function PreviewPaneOfficeContent({
   error,
   kind,
   loading,
-  onOpenBrowserUrl,
+  onOpenBrowserUrl: openBrowserUrl,
   preview,
   resolvedTheme,
   sourcePath,
@@ -89,6 +90,7 @@ export function PreviewPaneOfficeContent({
   resolvedTheme: "light" | "dark";
   sourcePath: string;
 }) {
+  const onOpenBrowserUrl = useDocumentLinkOpener(openBrowserUrl);
   const { intl } = useLCodeIntl();
   const errorMessage = intl.formatMessage({
     id: "codeViewer.officeUnavailable",

@@ -59,20 +59,25 @@ export function resolveAnimatedSidePanePanelLayout() {
   };
 }
 
+export function hasPreviewPaneWidth(visibleInlineSizePx: number | null) {
+  return (
+    visibleInlineSizePx === null ||
+    visibleInlineSizePx >= MIN_PREVIEW_PANE_HEAVY_CONTENT_VISIBLE_INLINE_SIZE_PX
+  );
+}
+
 export function shouldRenderPreviewPaneHeavyContent({
   isActiveTab,
   isMediaPreview = false,
   isResizeSettling = false,
   isSidePaneVisible,
-  minVisibleInlineSizePx = MIN_PREVIEW_PANE_HEAVY_CONTENT_VISIBLE_INLINE_SIZE_PX,
-  visibleInlineSizePx,
+  hasVisibleWidth,
 }: {
   isActiveTab: boolean;
   isMediaPreview?: boolean;
   isResizeSettling?: boolean;
   isSidePaneVisible: boolean;
-  minVisibleInlineSizePx?: number;
-  visibleInlineSizePx: number | null;
+  hasVisibleWidth: boolean;
 }) {
   if (!isSidePaneVisible || !isActiveTab) {
     return false;
@@ -84,9 +89,5 @@ export function shouldRenderPreviewPaneHeavyContent({
     return isMediaPreview;
   }
 
-  if (visibleInlineSizePx === null) {
-    return true;
-  }
-
-  return visibleInlineSizePx >= minVisibleInlineSizePx;
+  return hasVisibleWidth;
 }

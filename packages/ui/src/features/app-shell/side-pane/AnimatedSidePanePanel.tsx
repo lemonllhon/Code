@@ -78,6 +78,7 @@ import {
 } from "./SidePaneTabTrigger.js";
 import { resolveSidePaneTabsOverflow, SIDE_PANE_DEFAULT_EXPANDED_RATIO } from "./sidePaneLayout.js";
 import {
+  hasPreviewPaneWidth,
   resolveAnimatedSidePanePanelLayout,
   resolveOpenTabLauncherItemIds,
   shouldOfferSelectionSideConversation,
@@ -207,29 +208,29 @@ function readViewportInlineIntersectionSize(element: HTMLElement | null) {
   return Math.max(0, Math.round(visibleRight - visibleLeft));
 }
 
-function useViewportInlineIntersectionSize<TElement extends HTMLElement>(
+function usePreviewPaneVisibleWidth<TElement extends HTMLElement>(
   elementRef: RefObject<TElement | null>,
   enabled: boolean,
 ) {
-  const [visibleInlineSizePx, setVisibleInlineSizePx] = useState<number | null>(null);
+  // 只有越过可见阈值才需要切换重内容。逐像素保存宽度会让所有标签反复渲染。
+  const [hasVisibleWidth, setHasVisibleWidth] = useState(true);
 
   useEffect(() => {
     if (!enabled || typeof window === "undefined") {
-      setVisibleInlineSizePx(null);
+      setHasVisibleWidth(true);
       return;
     }
 
     const element = elementRef.current;
     if (!element) {
-      setVisibleInlineSizePx(null);
+      setHasVisibleWidth(true);
       return;
     }
 
     let frameId: number | null = null;
     const update = () => {
       frameId = null;
-      const next = readViewportInlineIntersectionSize(element);
-      setVisibleInlineSizePx((current) => (current === next ? current : next));
+      setHasVisibleWidth(hasPreviewPaneWidth(readViewportInlineIntersectionSize(element)));
     };
     const scheduleUpdate = () => {
       if (frameId !== null) {
@@ -265,7 +266,7 @@ function useViewportInlineIntersectionSize<TElement extends HTMLElement>(
     };
   }, [elementRef, enabled]);
 
-  return visibleInlineSizePx;
+  return hasVisibleWidth;
 }
 
 function useWindowResizeSettling(enabled: boolean) {
@@ -602,10 +603,7 @@ export function AnimatedSidePanePanel({
     right: false,
   });
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
-  const sidePaneVisibleInlineSizePx = useViewportInlineIntersectionSize(
-    panelElementRef,
-    hasRenderedSidePane,
-  );
+  const hasVisibleWidth = usePreviewPaneVisibleWidth(panelElementRef, hasRenderedSidePane);
   const isWindowResizeSettling = useWindowResizeSettling(hasRenderedSidePane);
   const widthUnlockTimerRef = useRef<number | null>(null);
   const previousIsVisibleRef = useRef(isVisible);
@@ -1310,7 +1308,7 @@ export function AnimatedSidePanePanel({
                       (tab.source.type === "file" && inferMediaPreview(tab.source.path) !== null),
                     isResizeSettling: isWindowResizeSettling,
                     isSidePaneVisible: tabVisible,
-                    visibleInlineSizePx: detached ? null : sidePaneVisibleInlineSizePx,
+                    hasVisibleWidth: detached || hasVisibleWidth,
                   })}
                 />
               ) : tab.type === "git" ? (
@@ -1794,7 +1792,7 @@ export function AnimatedSidePanePanel({
             "hover:bg-transparent data-[separator=hover]:bg-transparent data-[separator=active]:bg-transparent focus-visible:bg-transparent",
             "aria-[orientation=vertical]:[mask-image:none] aria-[orientation=vertical]:[-webkit-mask-image:none]",
             "after:pointer-events-none after:absolute after:rounded-full after:bg-foreground-subtlest/50 after:opacity-0 after:transition-opacity after:content-[''] after:inset-y-[var(--workspace-panel-radius,var(--radius-xl))] after:w-0.5",
-            "hover:after:opacity-100 data-[separator=hover]:after:opacity-100 data-[separator=active]:after:opacity-100 focus-visible:after:opacity-100",
+            "hover:after:opacity-100 data-[separator=hover]:after:opacity-100 data-[separator=active]:after:hidden focus-visible:after:opacity-100",
           )}
         />
       ) : null}
