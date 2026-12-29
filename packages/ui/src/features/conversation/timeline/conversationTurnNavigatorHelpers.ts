@@ -27,6 +27,24 @@ export interface ConversationTurnNavigatorVirtualItem {
   size: number;
 }
 
+export function buildConversationTurnNavigatorVirtualItems(
+  virtualRows: readonly { index: number; start: number; size: number }[],
+  liveUnitIndex: number | null,
+  totalSize: number,
+): ConversationTurnNavigatorVirtualItem[] {
+  const historyItems = virtualRows.map((row) => ({
+    index: row.index,
+    size: row.size,
+    start: row.start,
+  }));
+  if (liveUnitIndex === null) return historyItems;
+  // live tail 不参与 virtualizer 测高；覆盖剩余滚动区即可供目录判定当前轮次。
+  return [
+    ...historyItems,
+    { index: liveUnitIndex, start: totalSize, size: Number.MAX_SAFE_INTEGER - totalSize },
+  ];
+}
+
 interface ResolveConversationTurnNavigatorActiveUnitIndexOptions {
   items: readonly ConversationTurnNavigatorItem[];
   virtualItems: readonly ConversationTurnNavigatorVirtualItem[];

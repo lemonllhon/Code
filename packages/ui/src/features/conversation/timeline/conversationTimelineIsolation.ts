@@ -111,3 +111,114 @@ export function resolveMatchedImportedShare<
   }
   return input.importedShare;
 }
+
+export interface HeldSessionPresentation<
+  TSnapshot,
+  TGitSummary = unknown,
+  TChangeSummary = unknown,
+> {
+  readonly sessionId: string;
+  readonly workspaceKey: string;
+  readonly remoteSessionId?: string | null;
+  readonly readOnly: boolean;
+  readonly snapshot: TSnapshot;
+  readonly gitSummary?: TGitSummary;
+  readonly gitDirtyFileCount?: number;
+  readonly gitWorktreeChangeSummary?: TChangeSummary;
+}
+
+export interface SessionSwitchPresentation<
+  TSnapshot,
+  TGitSummary = unknown,
+  TChangeSummary = unknown,
+> {
+  readonly displaySessionId: string | null;
+  readonly displaySnapshot: TSnapshot | null;
+  readonly isSwitching: boolean;
+  readonly held: HeldSessionPresentation<TSnapshot, TGitSummary, TChangeSummary> | null;
+}
+
+/**
+ * 原因：冷切会话等待首份快照期间若立即把 timelineSnapshot 置空，ConversationTimeline
+ * 会卸载消息层并闪出纯空白画布，StatusPanel 也会失去 Git 摘要塌缩成「角色 · 自动分工」。
+ * 修复依据：仅在同 workspaceKey / remoteSessionId / readOnly 下从真实会话切向另一真实会话、
+ * 且无订阅错误时，原子保留上一已就绪展示组合并标记 isSwitching=true；切草稿/跨工作区/出错立即清空。
+ */
+export function resolveSessionSwitchPresentation<
+  TSnapshot,
+  TGitSummary = unknown,
+  TChangeSummary = unknown,
+>(input: {
+  sessionId: string | null;
+  workspaceKey: string;
+  remoteSessionId?: string | null;
+  readOnly: boolean;
+  liveSnapshot: TSnapshot | null;
+  hasNotice: boolean;
+  previousHeld: HeldSessionPresentation<TSnapshot, TGitSummary, TChangeSummary> | null;
+}): SessionSwitchPresentation<TSnapshot, TGitSummary, TChangeSummary> {
+  if (input.sessionId === null || input.hasNotice) {
+    return {
+      displaySessionId: input.sessionId,
+      displaySnapshot: null,
+      isSwitching: false,
+      held: null,
+    };
+  }
+  if (input.liveSnapshot !== null) {
+    return {
+      displaySessionId: input.sessionId,
+      displaySnapshot: input.liveSnapshot,
+      isSwitching: false,
+      held: null,
+    };
+  }
+  const previous = input.previousHeld;
+  const canHoldPrevious =
+    previous !== null &&
+    previous.workspaceKey === input.workspaceKey &&
+    (previous.remoteSessionId ?? null) === (input.remoteSessionId ?? null) &&
+    previous.readOnly === input.readOnly &&
+    previous.sessionId !== input.sessionId;
+  if (canHoldPrevious) {
+    return {
+      displaySessionId: previous.sessionId,
+      displaySnapshot: previous.snapshot,
+      isSwitching: true,
+      held: previous,
+    };
+  }
+  return {
+    displaySessionId: input.sessionId,
+    displaySnapshot: null,
+    isSwitching: false,
+    held: null,
+  };
+}
+
+export const SESSION_SWITCH_STAGGER_STEP_MS = 35;
+export const SESSION_SWITCH_STAGGER_MAX_DELAY_MS = 210;
+
+/** 为会话切换首帧可见的渲染单元生成递增延迟（ms），封顶 210ms 避免长列表拖沓。 */
+export function resolveSessionSwitchStaggerDelays(
+  visibleUnitKeys: readonly string[],
+  liveUnitKey?: string | null,
+): Map<string, number> {
+  const delays = new Map<string, number>();
+  let order = 0;
+  for (const key of visibleUnitKeys) {
+    if (delays.has(key)) continue;
+    delays.set(
+      key,
+      Math.min(order * SESSION_SWITCH_STAGGER_STEP_MS, SESSION_SWITCH_STAGGER_MAX_DELAY_MS),
+    );
+    order += 1;
+  }
+  if (liveUnitKey && !delays.has(liveUnitKey)) {
+    delays.set(
+      liveUnitKey,
+      Math.min(order * SESSION_SWITCH_STAGGER_STEP_MS, SESSION_SWITCH_STAGGER_MAX_DELAY_MS),
+    );
+  }
+  return delays;
+}

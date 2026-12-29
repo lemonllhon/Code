@@ -192,6 +192,7 @@ import {
   V4ComposerModelControls,
   type ModelSelectionSource,
 } from "@/features/composer/core/V4ComposerToolbar.js";
+import { RollingToolbarLabelResetScope } from "@/features/composer/toolbar/RollingToolbarLabel.js";
 import {
   resolveV4ComposerConfigPickerState,
   type V4ComposerConfigPicker,
@@ -1968,13 +1969,14 @@ function ConversationComposerImpl({
     executionWorkspaceIdentity,
   ]);
 
-  // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
-  // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。
+  // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史（非连接中） → newTask；
+  // 有历史或正在连接已有会话且空闲 → followUpAsk；有历史处理中 → followUpQueue。
   const placeholder = intl.formatMessage({
     id: resolveChatPlaceholderKey({
       hasHistoryMessages: (snapshot?.rows.totalCount ?? 0) > 0,
       isTaskProcessing: canStop,
       compactNewTask: false,
+      isKnownSessionConnecting: sessionId !== null && snapshot === null,
     }),
   });
   const sendTooltipTitle = intl.formatMessage({
@@ -2414,31 +2416,33 @@ function ConversationComposerImpl({
   );
   const modelControlsNode = useMemo(
     () => (
-      <V4ComposerModelControls
-        statusBarContainer={activeStatusBarContainer}
-        statusBarPosition={statusBarPositionOverride}
-        workspacePath={workspacePath}
-        workspaceIdentity={workspaceIdentity}
-        modelSelectionView={modelSelectionView}
-        promptBoundModelValues={promptBoundModelValues}
-        modelSelectionState={modelSelectionState}
-        modelSelectionReload={modelSelectionReload}
-        sessionId={sessionId ?? null}
-        provider={provider}
-        draftMode={draftMode}
-        draftConfig={draftConfig}
-        usage={composerUsage}
-        sessionSnapshot={snapshot}
-        disabled={disabled}
-        activeConfigPicker={activeConfigPicker}
-        onConfigPickerOpenChange={handleConfigPickerOpenChange}
-        onSelectModel={handleSelectModelTrace}
-        onSelectThought={onSelectThought}
-        onSelectSpeed={onSelectSpeed}
-        onSwitchMode={onSwitchMode}
-        onRecoverCustomModelSelection={onRecoverCustomModelSelection}
-        onSendCompressionCommand={onSendCompressionCommand}
-      />
+      <RollingToolbarLabelResetScope resetKey={sessionId ?? "draft"}>
+        <V4ComposerModelControls
+          statusBarContainer={activeStatusBarContainer}
+          statusBarPosition={statusBarPositionOverride}
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          modelSelectionView={modelSelectionView}
+          promptBoundModelValues={promptBoundModelValues}
+          modelSelectionState={modelSelectionState}
+          modelSelectionReload={modelSelectionReload}
+          sessionId={sessionId ?? null}
+          provider={provider}
+          draftMode={draftMode}
+          draftConfig={draftConfig}
+          usage={composerUsage}
+          sessionSnapshot={snapshot}
+          disabled={disabled}
+          activeConfigPicker={activeConfigPicker}
+          onConfigPickerOpenChange={handleConfigPickerOpenChange}
+          onSelectModel={handleSelectModelTrace}
+          onSelectThought={onSelectThought}
+          onSelectSpeed={onSelectSpeed}
+          onSwitchMode={onSwitchMode}
+          onRecoverCustomModelSelection={onRecoverCustomModelSelection}
+          onSendCompressionCommand={onSendCompressionCommand}
+        />
+      </RollingToolbarLabelResetScope>
     ),
     [
       activeStatusBarContainer,

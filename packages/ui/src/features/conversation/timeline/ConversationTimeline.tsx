@@ -48,6 +48,7 @@ import {
 } from "./conversationTurnRenderUnits.js";
 import { ConversationTurnRenderUnitCache } from "./conversationTurnRenderUnitCache.js";
 import {
+  buildConversationTurnNavigatorVirtualItems,
   resolveConversationTurnNavigatorActiveQueryRowId,
   type ConversationTurnNavigatorQueryPosition,
   type ConversationTurnNavigatorVirtualItem,
@@ -119,6 +120,7 @@ import {
   pruneDisconnectedVirtualizerElements,
   resolveTimelineRegionKeys,
 } from "./conversationTimelineIsolation.js";
+import { useSessionSwitchEnterAnimation } from "./useSessionSwitchEnterAnimation.js";
 import type { ConversationSelectionReference } from "@/features/conversation/model/conversationSelectionReference.js";
 
 // memo 组件参数中的 `pendingGuides = []` 会在每次调用时创建新引用，
@@ -225,6 +227,7 @@ interface ConversationTimelineProps {
   hideTurnNavigator?: boolean;
   /** 仅在跟随底部状态切换时通知宿主，用于窗口头部回收判定。 */
   onFollowingChange?: (following: boolean) => void;
+  switching?: boolean;
 }
 
 /**
@@ -273,6 +276,7 @@ function ConversationTimelineImpl({
   shareSelection,
   hideTurnNavigator = false,
   onFollowingChange,
+  switching = false,
 }: ConversationTimelineProps) {
   const { intl } = useLCodeIntl();
   // 原因：虚拟窗口常从最近消息开始；不能把准备详情放到任意窗口的第一条续发下面。
@@ -439,16 +443,7 @@ function ConversationTimelineImpl({
     centerYPx: number;
     maxHeightPx: number;
   } | null>(null);
-  // 根因：草稿与会话切换或跨会话导航复用同一内容列与 dock，CSS 150ms 过渡会把导航切页演成整页横移跳动。
-  // 修复依据：sessionKey 变化当帧跳过过渡，仅同会话内交互切换面板保留 150ms 平滑过渡。
-  const previousSessionKeyRef = useRef(sessionKey);
-  const suppressLayoutTransition = previousSessionKeyRef.current !== sessionKey;
-  useLayoutEffect(() => {
-    previousSessionKeyRef.current = sessionKey;
-  }, [sessionKey]);
-  const layoutTransitionClassName = suppressLayoutTransition
-    ? undefined
-    : "transition-[width,max-width,transform] duration-150 ease-out @min-[1280px]/conversation:transition-[transform]";
+  // 会话切换动画与布局过渡由 useSessionSwitchEnterAnimation 统一协调。
   const summaryPanelInlineOffsetClassName =
     getConversationStatusPanelOffsetClassName(summaryPanelLayout);
   const contentWidthClassName = getConversationContentWidthClassName({
@@ -572,23 +567,10 @@ function ConversationTimelineImpl({
   };
   const virtualRows = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
-  const turnNavigatorVirtualItems: ConversationTurnNavigatorVirtualItem[] = useMemo(() => {
-    const historyItems = virtualRows.map((row) => ({
-      index: row.index,
-      size: row.size,
-      start: row.start,
-    }));
-    if (liveUnitIndex === null) return historyItems;
-    return [
-      ...historyItems,
-      {
-        index: liveUnitIndex,
-        start: totalSize,
-        // live tail 不参与 virtualizer 测高；覆盖剩余滚动区即可供目录判定当前轮次。
-        size: Number.MAX_SAFE_INTEGER - totalSize,
-      },
-    ];
-  }, [liveUnitIndex, totalSize, virtualRows]);
+  const turnNavigatorVirtualItems: ConversationTurnNavigatorVirtualItem[] = useMemo(
+    () => buildConversationTurnNavigatorVirtualItems(virtualRows, liveUnitIndex, totalSize),
+    [liveUnitIndex, totalSize, virtualRows],
+  );
   const mountedRowsKey = useMemo(
     () =>
       [
@@ -597,6 +579,18 @@ function ConversationTimelineImpl({
       ].join(":"),
     [liveUnit, virtualRows],
   );
+  const switchAnim = useSessionSwitchEnterAnimation({
+    sessionKey,
+    switching,
+    isEmptyRegion,
+    mountedRowsKey,
+    messageLayerRef,
+    virtualizer,
+    virtualRows,
+    virtualizedUnits,
+    liveUnitKey: liveUnit?.key ?? null,
+  });
+  const layoutTransitionClassName = switchAnim.layoutTransitionClassName;
 
   const markProgrammaticScroll = useCallback(() => {
     wheelDampingRef.current?.cancel();
@@ -984,12 +978,6 @@ function ConversationTimelineImpl({
       () => reanchorAfterLayoutHeightChange(scrollElement),
     );
   }, [Boolean(bottomDock), isEmptyRegion, reanchorAfterLayoutHeightChange, sessionKey]);
-
-  useLayoutEffect(() => {
-    // 原因：React 19 在 removeChild 前调 ref(null)，旧 turn 的 isConnected 仍为 true；
-    // commit 后再清脱离节点，防止 elementsCache 与 ResizeObserver 滞留已卸载 DOM。
-    pruneDisconnectedVirtualizerElements(virtualizer);
-  }, [isEmptyRegion, mountedRowsKey, sessionKey, virtualizer]);
 
   useLayoutEffect(() => {
     const element = liveTailRef.current;
@@ -1674,6 +1662,7 @@ function ConversationTimelineImpl({
         data-total-row-count={totalCount}
         data-following={backToBottomVisible ? "false" : "true"}
         data-loading-older={loadingOlder ? "true" : "false"}
+        aria-busy={switching ? "true" : undefined}
         onKeyDownCapture={handleKeyDownCapture}
         onPointerCancelCapture={handlePointerEndCapture}
         onPointerDownCapture={handlePointerDownCapture}
@@ -1732,7 +1721,8 @@ function ConversationTimelineImpl({
               key={regionKeys.messageLayerKey}
               ref={messageLayerRef}
               data-v4-timeline-message-layer="true"
-              className="relative w-full flex-1 [mask-repeat:no-repeat] [-webkit-mask-repeat:no-repeat]"
+              data-session-switching={switching ? "true" : undefined}
+              className={switchAnim.messageLayerClassName}
             >
               {/*
                * headerSlot 必须落在被 mask 的消息层内、并套用与实时消息列相同的宽度类：
@@ -1780,6 +1770,9 @@ function ConversationTimelineImpl({
                 {virtualRows.map((virtualRow) => {
                   const unit = virtualizedUnits[virtualRow.index];
                   if (!unit) return null;
+                  const { className: enterClass, ...enterAttrs } = switchAnim.getEnterProps(
+                    unit.key,
+                  );
                   return (
                     <div
                       key={`${virtualRow.key}:${rowContext.logEpoch ?? ""}`}
@@ -1788,7 +1781,8 @@ function ConversationTimelineImpl({
                       data-v4-turn-unit="true"
                       data-v4-turn-unit-key={String(virtualRow.key)}
                       data-turn-id={unit.turnId}
-                      className="flow-root w-full"
+                      className={cn("flow-root w-full", enterClass)}
+                      {...enterAttrs}
                     >
                       <ConversationTurnGroup
                         unit={unit}
@@ -1804,42 +1798,50 @@ function ConversationTimelineImpl({
                   );
                 })}
               </div>
-              {liveUnit !== null && liveUnitIndex !== null ? (
-                <div
-                  key={`${liveUnit.key}:${rowContext.logEpoch ?? ""}`}
-                  ref={liveTailRef}
-                  data-index={liveUnitIndex}
-                  data-v4-running-live-tail="true"
-                  data-v4-turn-unit="true"
-                  data-turn-id={liveUnit.turnId}
-                  data-v4-timeline-content-column="true"
-                  className={cn(
-                    "relative mx-auto w-full shrink-0",
-                    layoutTransitionClassName,
-                    contentWidthClassName,
-                    summaryPanelInlineOffsetClassName,
-                  )}
-                >
-                  <ConversationTurnGroup
-                    unit={liveUnit}
-                    apiRetry={apiRetry}
-                    context={renderRowContext}
-                    onFork={onFork}
-                    onRetry={onRetry}
-                    onFeedbackChange={onFeedbackChange}
-                    onEdit={onEdit}
-                    shareSelection={shareSelection}
-                  />
-                  {imageGenerationPending &&
-                  !liveUnit.assistantTextRows.some(
-                    (row) => extractMarkdownArtifactImageRefs(row.text).length > 0,
-                  ) ? (
-                    <div className="px-4 pb-5 @md/conversation:px-6">
-                      <GeneratedImagePlaceholder generating />
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+              {liveUnit !== null && liveUnitIndex !== null
+                ? (() => {
+                    const { className: liveEnterClass, ...liveEnterAttrs } =
+                      switchAnim.getEnterProps(liveUnit.key);
+                    return (
+                      <div
+                        key={`${liveUnit.key}:${rowContext.logEpoch ?? ""}`}
+                        ref={liveTailRef}
+                        data-index={liveUnitIndex}
+                        data-v4-running-live-tail="true"
+                        data-v4-turn-unit="true"
+                        data-turn-id={liveUnit.turnId}
+                        data-v4-timeline-content-column="true"
+                        className={cn(
+                          "relative mx-auto w-full shrink-0",
+                          layoutTransitionClassName,
+                          contentWidthClassName,
+                          summaryPanelInlineOffsetClassName,
+                          liveEnterClass,
+                        )}
+                        {...liveEnterAttrs}
+                      >
+                        <ConversationTurnGroup
+                          unit={liveUnit}
+                          apiRetry={apiRetry}
+                          context={renderRowContext}
+                          onFork={onFork}
+                          onRetry={onRetry}
+                          onFeedbackChange={onFeedbackChange}
+                          onEdit={onEdit}
+                          shareSelection={shareSelection}
+                        />
+                        {imageGenerationPending &&
+                        !liveUnit.assistantTextRows.some(
+                          (row) => extractMarkdownArtifactImageRefs(row.text).length > 0,
+                        ) ? (
+                          <div className="px-4 pb-5 @md/conversation:px-6">
+                            <GeneratedImagePlaceholder generating />
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })()
+                : null}
               {pendingGuides.length > 0 ? (
                 <div
                   key="pending-guides"

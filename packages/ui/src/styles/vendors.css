@@ -62,6 +62,31 @@
   }
 }
 
+/* 会话切换「整块错峰落位」：仅动合成层 opacity / transform，使用 backwards 填充，
+   动画完成后自动释放 stacking context 与 GPU 图层，避免常驻 transform 影响内部定位。 */
+@keyframes lcode-session-block-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lcode-session-block-rise {
+  animation: lcode-session-block-rise 220ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--lcode-session-switch-delay, 0ms) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-session-block-rise {
+    animation: none;
+  }
+}
+
 /* 会话引用 armed 状态只改变伪元素描边透明度，避免动画 box-shadow + CSS 变量触发每帧重绘；
    reduced-motion 保留静态目标提示。 */
 .session-reference-target::after {

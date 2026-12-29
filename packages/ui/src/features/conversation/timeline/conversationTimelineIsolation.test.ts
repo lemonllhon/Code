@@ -7,7 +7,10 @@ import {
   observeTimelineHeaderSlotHeight,
   pruneDisconnectedVirtualizerElements,
   resolveMatchedImportedShare,
+  resolveSessionSwitchPresentation,
+  resolveSessionSwitchStaggerDelays,
   resolveTimelineRegionKeys,
+  type HeldSessionPresentation,
 } from "./conversationTimelineIsolation.js";
 
 test("resolveTimelineRegionKeys 为空态、消息层与虚拟历史列提供互不碰撞的分支与会话键", () => {
@@ -144,4 +147,108 @@ test("resolveMatchedImportedShare 在草稿态、无预期 contextId、不匹配
     }),
     unsupportedOnlyShare,
   );
+});
+
+test("resolveSessionSwitchPresentation holds previous session only for clean same-scope cold switches", () => {
+  const heldA: HeldSessionPresentation<{ id: string }, { dirty: boolean }> = {
+    sessionId: "sess-a",
+    workspaceKey: "ws-1",
+    remoteSessionId: null,
+    readOnly: false,
+    snapshot: { id: "snap-a" },
+    gitSummary: { dirty: true },
+  };
+
+  // 同工作区冷切到另一真实会话：保留上一展示组合并标记 switching
+  const coldSwitch = resolveSessionSwitchPresentation({
+    sessionId: "sess-b",
+    workspaceKey: "ws-1",
+    remoteSessionId: null,
+    readOnly: false,
+    liveSnapshot: null,
+    hasNotice: false,
+    previousHeld: heldA,
+  });
+  assert.equal(coldSwitch.isSwitching, true);
+  assert.equal(coldSwitch.displaySessionId, "sess-a");
+  assert.equal(coldSwitch.displaySnapshot, heldA.snapshot);
+  assert.equal(coldSwitch.held, heldA);
+
+  // 暖切/首帧到达：直接切到新会话且不再 switching
+  const snapB = { id: "snap-b" };
+  const ready = resolveSessionSwitchPresentation({
+    sessionId: "sess-b",
+    workspaceKey: "ws-1",
+    remoteSessionId: null,
+    readOnly: false,
+    liveSnapshot: snapB,
+    hasNotice: false,
+    previousHeld: heldA,
+  });
+  assert.equal(ready.isSwitching, false);
+  assert.equal(ready.displaySessionId, "sess-b");
+  assert.equal(ready.displaySnapshot, snapB);
+  assert.equal(ready.held, null);
+
+  // 切草稿、出现订阅错误、跨工作区、跨远端、切换只读：全部立即清空，绝不泄漏旧会话
+  const blockedCases = [
+    {
+      sessionId: null,
+      workspaceKey: "ws-1",
+      remoteSessionId: null,
+      readOnly: false,
+      hasNotice: false,
+    },
+    {
+      sessionId: "sess-b",
+      workspaceKey: "ws-1",
+      remoteSessionId: null,
+      readOnly: false,
+      hasNotice: true,
+    },
+    {
+      sessionId: "sess-b",
+      workspaceKey: "ws-2",
+      remoteSessionId: null,
+      readOnly: false,
+      hasNotice: false,
+    },
+    {
+      sessionId: "sess-b",
+      workspaceKey: "ws-1",
+      remoteSessionId: "rem-1",
+      readOnly: false,
+      hasNotice: false,
+    },
+    {
+      sessionId: "sess-b",
+      workspaceKey: "ws-1",
+      remoteSessionId: null,
+      readOnly: true,
+      hasNotice: false,
+    },
+  ];
+  for (const item of blockedCases) {
+    const res = resolveSessionSwitchPresentation({
+      ...item,
+      liveSnapshot: null,
+      previousHeld: heldA,
+    });
+    assert.equal(res.isSwitching, false);
+    assert.equal(res.displaySnapshot, null);
+    assert.equal(res.held, null);
+  }
+});
+
+test("resolveSessionSwitchStaggerDelays staggers visible units by 35ms and caps at 210ms", () => {
+  const delays = resolveSessionSwitchStaggerDelays(
+    ["u0", "u1", "u2", "u3", "u4", "u5", "u6", "u7"],
+    "live-u8",
+  );
+  assert.equal(delays.get("u0"), 0);
+  assert.equal(delays.get("u1"), 35);
+  assert.equal(delays.get("u2"), 70);
+  assert.equal(delays.get("u6"), 210);
+  assert.equal(delays.get("u7"), 210);
+  assert.equal(delays.get("live-u8"), 210);
 });

@@ -88,7 +88,6 @@ import { localizeConversationShareUrl } from "@lcode/shared";
 import type {
   ConversationShareAllowedArtifact,
   ConversationShareTurnPreflightResult,
-  ImportedConversationShare,
 } from "@lcode/services";
 import { toast } from "@/components/ui/toast.js";
 import { Button } from "@/components/ui/button.js";
@@ -209,7 +208,8 @@ import { SessionSubscriptionErrorPanel, subscribeNotice } from "./SessionSubscri
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { ConversationTimeline } from "./ConversationTimeline.js";
 import { ConversationWaitBackground } from "./ConversationModelWait.js";
-import { resolveMatchedImportedShare } from "./conversationTimelineIsolation.js";
+import { useImportedConversationShare } from "./useImportedConversationShare.js";
+import { useSessionSwitchPresentation } from "./useSessionSwitchPresentation.js";
 import { ConversationShareImportNotice } from "@/features/conversation/share/ConversationShareImportNotice.js";
 import { ConversationShareConfirmationDock } from "@/features/conversation/share/ConversationShareConfirmationDock.js";
 import { ConversationShareSuccessDock } from "@/features/conversation/share/ConversationShareSuccessDock.js";
@@ -307,7 +307,7 @@ import {
 } from "./slashCommands.js";
 import { useSlashCommands } from "@/features/composer/hooks/useSlashCommands.js";
 import { useV4Conversation } from "./V4ConversationContext.js";
-import { useConversationProjection } from "./useConversationProjection.js";
+import { useConversationProjectionStore } from "./useConversationProjection.js";
 import { usePendingCommandRecovery } from "@/features/conversation/transport/usePendingCommandRecovery.js";
 import { shouldFocusTimelineAfterComposerSend } from "./promptScrollFocusPolicy.js";
 import {
@@ -667,7 +667,9 @@ export function SessionPane({
       ? binding.lease
       : null;
   const [repairLease, setRepairLease] = useState<SessionLease | null>(null);
-  const state = useConversationProjection(lease);
+  const state = useConversationProjectionStore(
+    lease?.store ?? (sessionId ? layer.peek(sessionId) : null),
+  );
   const snapshot = state.snapshot;
   const worktreeRecoveryRequired =
     snapshot?.sessionId === sessionId ? snapshot.worktreeRecoveryRequired : undefined;
@@ -4920,69 +4922,34 @@ export function SessionPane({
     !isDraft && (lease === null || sessionLeaseReady) && snapshot?.sessionId === sessionId
       ? snapshot
       : null;
-  const shareHandoverContext =
-    timelineSnapshot?.sharedContextImport && "contextId" in timelineSnapshot.sharedContextImport
-      ? timelineSnapshot.sharedContextImport
-      : null;
-  // 导入的分享对话：读取落盘的公开 rows 用于会话顶部的只读块。
-  // 分享页可能过期或未上线，所以只��本地副本，不回源。
-  const [importedShare, setImportedShare] = useState<ImportedConversationShare | null>(null);
-  const importedShareContextId =
-    shareHandoverContext && shareHandoverContext.status !== "discarded"
-      ? shareHandoverContext.contextId
-      : null;
-  // 原因：importedShare 仅在 passive useEffect 清空；渲染当下按草稿态与 contextId 门控，防止切任务/新建任务首帧泄漏旧分享块。
-  const activeImportedShare = resolveMatchedImportedShare({
+  const sw = useSessionSwitchPresentation({
+    sessionId,
     isDraft,
-    expectedContextId: importedShareContextId,
-    importedShare,
+    workspacePath,
+    workspaceIdentity,
+    workspaceKey,
+    remoteSessionId,
+    readOnly,
+    paneId,
+    notice,
+    timelineSnapshot,
+    timelineScrollMemoryKey,
+    effectiveGitSummary,
+    gitDirtyFileCount,
+    gitWorktreeChangeSummary,
+    rowContext,
   });
-  useEffect(() => {
-    if (!importedShareContextId) {
-      setImportedShare(null);
-      return;
-    }
-    let disposed = false;
-    void conversationShareService
-      .getImportedConversation({
-        workspacePath,
-        contextId: importedShareContextId,
-      })
-      .then((imported) => {
-        if (disposed) return;
-        setImportedShare(imported);
-      })
-      .catch((error: unknown) => {
-        if (disposed) return;
-        // 只读块是增强，读不到就不渲染，不打断会话。
-        logger.warn("[conversation-share] 读取导入的分享对话失败", { error });
-        setImportedShare(null);
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [conversationShareService, importedShareContextId, workspacePath]);
-  // normalizeConversationShareMarkdown 在 artifactNames 里找不到匹配名字时，会把正文里的
-  // 文件引用替换成空字符串（直接删掉）。不接这份映射，只读块里的文件引用会静默消失。
-  const importedShareArtifactNames = useMemo(
-    () =>
-      new Map(
-        (activeImportedShare?.artifacts ?? []).map((artifact) => [
-          artifact.artifactId,
-          artifact.displayName,
-        ]),
-      ),
-    [activeImportedShare],
-  );
-  const importedShareArtifactWorkspaceRelativePaths = useMemo(() => {
-    const entries: Array<[string, string]> = [];
-    for (const artifact of activeImportedShare?.artifacts ?? []) {
-      if (artifact.workspaceRelativePath) {
-        entries.push([artifact.artifactId, artifact.workspaceRelativePath]);
-      }
-    }
-    return new Map(entries);
-  }, [activeImportedShare]);
+  const {
+    shareHandoverContext,
+    activeImportedShare,
+    importedShareArtifactNames,
+    importedShareArtifactWorkspaceRelativePaths,
+  } = useImportedConversationShare({
+    isDraft,
+    timelineSnapshot,
+    workspacePath,
+    conversationShareService,
+  });
   useLayoutEffect(() => {
     if (
       !timelineBottomRequest ||
@@ -5971,13 +5938,16 @@ export function SessionPane({
             workspaceIdentity={executionWorkspaceIdentity}
             originWorkspacePath={workspacePath}
             originWorkspaceIdentity={workspaceIdentity}
-            executionSessionId={sessionId ?? undefined}
-            reviewEpoch={snapshot?.logEpoch}
-            executionBindingId={snapshot?.executionWorkspace?.executionBindingId}
-            gitSummary={effectiveGitSummary}
-            gitDirtyFileCount={gitDirtyFileCount}
+            executionSessionId={sw.displaySessionId ?? undefined}
+            reviewEpoch={sw.displayTimelineSnapshot?.logEpoch ?? snapshot?.logEpoch}
+            executionBindingId={
+              sw.displayTimelineSnapshot?.executionWorkspace?.executionBindingId ??
+              snapshot?.executionWorkspace?.executionBindingId
+            }
+            gitSummary={sw.displayGitSummary}
+            gitDirtyFileCount={sw.displayGitDirtyFileCount}
             gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
-            gitWorktreeChangeSummary={gitWorktreeChangeSummary}
+            gitWorktreeChangeSummary={sw.displayGitWorktreeChangeSummary}
             activeTaskChangeSummary={activeTaskChangeSummary}
             autoGeneratedGitCommitMessageDraft={currentAutoGeneratedGitCommitMessageDraft}
             commitDialogScopeKey={commitDialogScopeKey}
@@ -5988,7 +5958,11 @@ export function SessionPane({
             commitMessageConversationContext={
               currentAutoGitCommitMessageTarget?.conversationContext ?? null
             }
-            goal={selectionSideChat ? null : (snapshot?.goal ?? null)}
+            goal={
+              selectionSideChat
+                ? null
+                : (sw.displayTimelineSnapshot?.goal ?? snapshot?.goal ?? null)
+            }
             sessionPlans={state.sessionPlans}
             roleAgents={roleTeam.agents}
             autoRoleDelegation={roleTeam.autoRoleDelegation}
@@ -6003,9 +5977,13 @@ export function SessionPane({
             onMentionRole={roleTeam.onMentionRole}
             onOpenRoleSettings={roleTeam.onOpenRoleSettings}
             onRetryLoadRoles={roleTeam.onRetry}
-            backgroundWorks={snapshot?.backgroundWorks ?? []}
+            backgroundWorks={
+              sw.displayTimelineSnapshot?.backgroundWorks ?? snapshot?.backgroundWorks ?? []
+            }
             runningSubagents={subagents.running}
-            workflowRuns={snapshot?.workflowRuns?.runs ?? []}
+            workflowRuns={
+              sw.displayTimelineSnapshot?.workflowRuns?.runs ?? snapshot?.workflowRuns?.runs ?? []
+            }
             workflowDisplay={workflowDisplay}
             endedSubagentCount={subagents.endedTotal}
             rootSessionId={rootSessionId ?? sessionId ?? undefined}
@@ -6124,19 +6102,36 @@ export function SessionPane({
               scrollToBottomActionRef={timelineScrollToBottomRef}
               scrollToQueryActionRef={timelineScrollToQueryRef}
               selectionPanelLayoutContainerRef={conversationLayoutContainerRef}
-              rows={timelineSnapshot?.rows.window ?? []}
-              pendingGuides={timelineSnapshot ? pendingGuideProjection?.pendingGuides : []}
-              apiRetry={timelineSnapshot?.control.apiRetry ?? null}
-              totalCount={timelineSnapshot?.rows.totalCount ?? 0}
-              sessionKey={sessionId ?? "draft"}
-              scrollMemoryKey={timelineScrollMemoryKey}
-              rowContext={rowContext}
-              onFork={forkActionsEnabled ? handleFork : undefined}
-              onRetry={retryActionsEnabled ? handleRetry : undefined}
-              onFeedbackChange={retryActionsEnabled ? handleAssistantFeedback : undefined}
-              onEdit={editActionsEnabled ? handleEdit : undefined}
-              canLoadOlder={timelineSnapshot ? hasOlderRows(timelineSnapshot) : false}
-              loadingOlder={timelineSnapshot ? state.loadingOlder : false}
+              rows={sw.displayTimelineSnapshot?.rows.window ?? []}
+              pendingGuides={
+                !sw.isSwitchingSession && sw.displayTimelineSnapshot
+                  ? pendingGuideProjection?.pendingGuides
+                  : []
+              }
+              apiRetry={
+                sw.isSwitchingSession
+                  ? null
+                  : (sw.displayTimelineSnapshot?.control.apiRetry ?? null)
+              }
+              totalCount={sw.displayTimelineSnapshot?.rows.totalCount ?? 0}
+              sessionKey={sw.displaySessionId ?? "draft"}
+              scrollMemoryKey={sw.displayScrollMemoryKey}
+              rowContext={sw.displayRowContext}
+              switching={sw.isSwitchingSession}
+              onFork={!sw.isSwitchingSession && forkActionsEnabled ? handleFork : undefined}
+              onRetry={!sw.isSwitchingSession && retryActionsEnabled ? handleRetry : undefined}
+              onFeedbackChange={
+                !sw.isSwitchingSession && retryActionsEnabled ? handleAssistantFeedback : undefined
+              }
+              onEdit={!sw.isSwitchingSession && editActionsEnabled ? handleEdit : undefined}
+              canLoadOlder={
+                !sw.isSwitchingSession && sw.displayTimelineSnapshot
+                  ? hasOlderRows(sw.displayTimelineSnapshot)
+                  : false
+              }
+              loadingOlder={
+                !sw.isSwitchingSession && sw.displayTimelineSnapshot ? state.loadingOlder : false
+              }
               onLoadOlder={handleLoadOlder}
               onFollowingChange={setTimelineFollowing}
               bottomDock={conversationBottomDock}

@@ -313,3 +313,66 @@ sequenceDiagram
    - 从多轮已滚动离底（带内联 `maskImage`）的会话切到「新建任务」草稿态：断言原 `messageLayer` 与 `virtualHistory` DOM 节点已从文档完全脱离（`isConnected === false`），原节点内联 mask 已清空；新 `data-v4-welcome-region` 为全新 DOM 节点、无任何内联 mask、无任何 `data-v4-turn-unit` 残留，仅显示草稿欢迎态；同时 `bottomDock` 输入框 DOM 节点未被重挂。
    - 从会话 A 切到会话 B（含共享 `turnId` 与 `desktop-continuous` / `web-remote-replayable` 恢复场景）及从含 `importedShare` 的会话切到草稿/另一会话：断言无旧轮次 DOM 或旧分享导入块残留、无 `pageerror` 与滚动错位。
    - 运行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 与相关单测/E2E 验证通过。
+
+## 会话切换防闪烁与整块错峰落位（2026-12-29）
+
+### 根因与产品规则
+
+录屏抽帧（15 fps）与源码对照确认，会话切换闪烁由五件事叠加造成：
+
+1. **冷切空白帧（~130 ms）**：`SessionPane` 在新会话尚未返回首份快照时把 `timelineSnapshot` 置为 `null`，而 `ConversationTimeline` 对非草稿会话 `emptyState = null`，直接渲染纯空白区域。
+2. **热切首帧延迟**：`layer.acquire(effectiveSessionId)` 位于 `useLayoutEffect`，首次 render 时即使会话已在 `SessionDataLayer` 30 s `keep_warm` 缓存中，`lease` 仍为 `null`。
+3. **输入框占位符误闪为「新建任务」**：`ConversationComposer` 仅凭 `(snapshot?.rows.totalCount ?? 0) > 0` 判断是否有历史；已有会话连接/冷拉取期间 `snapshot === null`，误显示 `chat.placeholder.newTask`。
+4. **状态胶囊塌缩闪烁**：冷切期间 `effectiveGitSummary` 依赖 `executionWorkspacePath`（取自 `snapshot`）与含 `sessionId` 的 `autoGitDisplayScopeKey` 而短暂缺席，工作区级 `roleTeam` 仍在，右上角胶囊从「更改 +N -M」闪成「N 角色 · 自动分工」。
+5. **底栏滚动标签重影与硬切无过渡**：`RollingToolbarLabel` 对所有 `label` 变更统一执行 200 ms 纵向滚动；跨会话切换时旧会话模型/思考档位向上滑出、新会话从下方滑入形成错配重影；同时时间线切换为 1 帧硬跳。
+
+### 单一所有者与原子边界
+
+- **`SessionDataLayer`**：仍唯一拥有 `keep_warm` 缓存与订阅生命周期。`SessionPane` 可在 render 期调用只读 `layer.peek(effectiveSessionId)` 直读已暖投影（不增引用、不发起 connect），`useLayoutEffect` 仍唯一负责 `acquire`/`release`。
+- **`SessionPane`**：继续绑定目标 `sessionId` 给 `ConversationComposer`（草稿、提交、CAS 与 `connecting` 禁用门禁绝不读取旧会话）。仅当满足以下全部条件时，向 `ConversationTimeline` 与 `ConversationStatusPanel` **原子保留**上一已就绪会话的展示组合 `(displaySessionId, displaySnapshot, displayScrollMemoryKey, displayGitSummary)` 并标记 `isSwitching = true`：
+  - 目标 `sessionId !== null`（切到「新建任务」草稿立即解除保留，严格满足上一节草稿隔离规则）。
+  - 当前无订阅错误面板（`!notice`）。
+  - 与上一已就绪会话属于同一 `workspaceKey`、`remoteSessionId` 与 `readOnly` 边界。
+  - 目标会话的首份匹配快照尚未到达（`liveTimelineSnapshot === null`）。
+- **`ConversationTimeline`**：
+  - `switching === true` 时对滚动容器标 `aria-busy="true"`，并对消息层施加 `inert` 与柔和压暗（`opacity-45`），同时宿主屏蔽 `onFork`/`onRetry`/`onEdit`/`onFeedbackChange`，杜绝误操作与空白帧。
+  - `sessionKey` 与 `rows`/`scrollMemoryKey` 永远成对原子切换，不破坏虚拟测高缓存与滚动记忆隔离。
+  - 当在两个非草稿会话之间切换（`prevSessionKey !== "draft" && sessionKey !== "draft" && prevSessionKey !== sessionKey`）且新会话首帧已挂载渲染单元时，对**当前可视区域**的轮次容器施加 `.lcode-session-block-rise`（`opacity: 0 → 1`、`translate3d(0, 10px, 0) → (0, 0, 0)`，`220ms cubic-bezier(0.22, 1, 0.36, 1)`，错峰 `35ms`、上限 `210ms`，`animation-fill-mode: backwards` 避免完成后残留堆叠上下文）。`loadOlder`、滚动新挂入轮次、同会话流式增量不重复触发；`prefers-reduced-motion: reduce` 禁用动画并立即完整显示。
+- **`ConversationComposer`**：`resolveChatPlaceholderKey` 新增 `isKnownSessionConnecting?: boolean`；已有会话等待首份快照时保持 `followUpAsk`（或运行态 `followUpQueue`），不再误闪 `newTask`。
+- **`RollingToolbarLabel`**：新增可选 `resetKey?: string | null`；`V4ComposerModelControls` 传入 `sessionId ?? "draft"`，跨会话切换时 `<AnimatePresence key={resetKey}>` 直接复位为新会话标签（零滚动重影），同会话内切模型/思考档位继续保留 200 ms 滚动动画。
+- **双链路一致**：Desktop `desktop-continuous` 与手机 Web `web-remote-replayable` 共用同一套展示规则，不新增协议字段或持久化状态。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant U as 用户点击会话 B
+    participant L as SessionDataLayer (keep_warm/订阅唯一 owner)
+    participant P as SessionPane (原子展示组合 owner)
+    participant C as ConversationComposer / Toolbar
+    participant T as ConversationTimeline
+
+    U->>P: sessionId 从 A 切到 B
+    alt B 命中 keep_warm 缓存
+        P->>L: render 期只读 layer.peek(B)
+        L-->>P: 同步返回 B 的 snapshot
+        P-->>T: 同帧原子切换 (B, snapshotB, switching=false)
+        P-->>C: real sessionId=B, resetKey=B（零滚动重影）
+        T->>T: 对可视轮次执行整块错峰落位 (220ms, 35ms 错峰)
+    else B 冷开等待首帧
+        P->>P: resolveSessionSwitchPresentation -> 原子保留 A 且 isSwitching=true
+        P-->>T: (A, snapshotA, switching=true) 压暗+inert，零白板
+        P-->>C: real sessionId=B, isKnownSessionConnecting=true（不闪 newTask），resetKey=B
+        L-->>P: B 首份 snapshot 抵达
+        P-->>T: 同帧原子切换 (B, snapshotB, switching=false)
+        T->>T: 对 B 的可视轮次执行整块错峰落位
+    end
+```
+
+### 验收场景
+
+1. **纯逻辑单测**：
+   - `conversationTimelineIsolation.test.ts`：`resolveSessionSwitchPresentation` 覆盖同工作区冷切保留、暖切直切、切草稿立即清空、跨工作区/远端/只读立即清空、订阅错误立即清空；`resolveSessionSwitchStaggerDelays` 校验可视单元按 `35ms` 错峰且封顶 `210ms`。
+   - `chatPlaceholder.test.ts`：校验 `isKnownSessionConnecting: true` 时返回 `followUpAsk` / `followUpQueue` 而非 `newTask`。
+   - `RollingToolbarLabel.test.tsx`：校验传 `resetKey` 渲染层级不变且无异常。
+2. **构建与静态检查**：`pnpm architecture:check --changed`、`pnpm lint`、`pnpm typecheck` 与上述目标测试全部通过。

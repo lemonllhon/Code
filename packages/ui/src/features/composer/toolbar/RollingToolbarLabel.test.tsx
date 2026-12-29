@@ -23,3 +23,19 @@ for (const reducedMotion of [false, true]) {
     assert.match(markup, /OpenAI\/<\/span><span>a-very-long-model-name/);
   });
 }
+
+test("RollingToolbarLabel keeps consistent structure when resetKey is provided", () => {
+  const markup = renderToStaticMarkup(
+    <RollingToolbarLabel
+      label="DeepSeek-V4.1-Flash"
+      prefix="WorkBuddy AI/"
+      resetKey="sess-deploy"
+      value="DeepSeek-V4.1-Flash"
+    />,
+  );
+  assert.match(
+    markup,
+    /<span(?=[^>]*data-toolbar-label-root="true")[^>]*><span(?=[^>]*data-toolbar-label-content="true")/,
+  );
+  assert.match(markup, /WorkBuddy AI\/<\/span><span>DeepSeek-V4\.1-Flash/);
+});

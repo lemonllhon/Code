@@ -1,6 +1,23 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/shared/lib/utils.js";
+
+const RollingToolbarLabelResetContext = createContext<string | null>(null);
+
+/** 为同一作用域下的所有 RollingToolbarLabel 注入复位键（如会话 ID），跨作用域直切不滚动。 */
+export function RollingToolbarLabelResetScope({
+  resetKey,
+  children,
+}: {
+  resetKey: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <RollingToolbarLabelResetContext.Provider value={resetKey}>
+      {children}
+    </RollingToolbarLabelResetContext.Provider>
+  );
+}
 
 const LABEL_ROLL_TRANSITION = {
   duration: 0.2,
@@ -49,6 +66,7 @@ export function RollingToolbarLabel({
   value,
   reducedMotionOverride,
   reserveLabels,
+  resetKey,
 }: {
   label: string;
   className?: string;
@@ -59,8 +77,16 @@ export function RollingToolbarLabel({
   reducedMotionOverride?: boolean;
   /** 用当前目录的全部标签预留宽度，防止浮层锚点随文字滚动改变。 */
   reserveLabels?: readonly string[];
+  /**
+   * 原因：跨会话切换时 AnimatePresence 会把旧会话模型/档位滚动滑出，与新会话标签叠加形成重影。
+   * 修复依据：传入会话键作为 AnimatePresence 的 key，跨会话时直接复位不播放滚动动画，
+   * 同会话内切模型/思考档位仍保留 200ms 平滑滚动。
+   */
+  resetKey?: string | null;
 }) {
   const prefersReducedMotion = usePrefersReducedMotion();
+  const contextResetKey = useContext(RollingToolbarLabelResetContext);
+  const effectiveResetKey = resetKey === undefined ? contextResetKey : resetKey;
   const reducedMotion = reducedMotionOverride ?? prefersReducedMotion;
   const content =
     prefix !== undefined && value !== undefined ? (
@@ -111,7 +137,7 @@ export function RollingToolbarLabel({
   return (
     <span className={rootClassName} data-toolbar-label-root="true" title={label}>
       {widthReservations}
-      <AnimatePresence initial={false} mode="popLayout">
+      <AnimatePresence key={effectiveResetKey ?? undefined} initial={false} mode="popLayout">
         <motion.span
           key={label}
           className={contentClassName}
