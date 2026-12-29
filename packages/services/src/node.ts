@@ -520,9 +520,12 @@ import {
 import { createCanonicalCuaHelperInstaller } from "#src/domains/desktop-integration/cua-permission-broker/cuaHelperInstaller.js";
 import { WindowsCuaHelperHost } from "#src/domains/desktop-integration/cua-permission-broker/windowsCuaDevHelperHost.js";
 import { HELPER_APP_NAME } from "@lcode/lcode-cua/broker/helperConstants";
-import { createComputerUseRuntime } from "@lcode/lcode-cua";
 import { readMacCuaPermissionStatus } from "#src/domains/desktop-integration/cua-permission-broker/macCuaPermissionStatus.js";
-import { probeDesktopWindow } from "#src/domains/desktop-integration/cua-permission-broker/cuaWindowRead.js";
+import {
+  diagnoseDesktopWindow,
+  hasMacDiagnosticPermissions,
+  helperStartFailure,
+} from "#src/domains/desktop-integration/cua-permission-broker/cuaWindowDiagnostics.js";
 import {
   LCODE_JWT_INVALID_BROADCAST_CHANNEL,
   formatLogPrefix,
@@ -1743,8 +1746,10 @@ export function createLocalServices(options: {
     defaultCuaProductHelperLifecycle.peek()?.helper === helper;
 
   const cuaPipSessionEnabled =
-    process.platform === "darwin" && options?.serviceAuthorityMode === "desktop-local";
-  const cuaPipSessionService = createCuaPipSessionService({
+    ["darwin", "win32", "linux"].includes(process.platform) &&
+    options?.serviceAuthorityMode === "desktop-local";
+  const { connectDesktop, ...cuaPipSessionService } = createCuaPipSessionService({
+    parentPort: options?.parentPort,
     enabled: cuaPipSessionEnabled,
     resolveCredentials: async () => {
       const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
@@ -1753,6 +1758,8 @@ export function createLocalServices(options: {
         return cuaHelperAcquireInFlightCount > 0 ? undefined : null;
       }
       const host = helper.host;
+      // 已启动且未协商预览通道的旧 Helper 不会稍后补发地址，直接跳过，避免重复轮询。
+      if (host.running && !host.pipSocketPath) return null;
       // 只有启动所有者已登记失败且没有在途启动时结束 PiP 等待，调用方超时仍可能恢复。
       if (
         !host.running &&
@@ -1798,10 +1805,10 @@ export function createLocalServices(options: {
   // 继续持有旧 transport，无法连接新的 broker。
   const cuaPermissionLogger = createServiceLogger("cua-permission");
   const cuaPermissionService: ICuaPermissionService = {
-    async testWindowRead(workspacePath, workspaceIdentity) {
+    async testWindowRead(workspacePath, workspaceIdentity, diagnosticOptions) {
       const pid = Number(process.env.LCODE_CUA_LAUNCHER_PID);
       if (
-        (process.platform !== "win32" && process.platform !== "linux") ||
+        !["win32", "linux", "darwin"].includes(process.platform) ||
         options?.serviceAuthorityMode !== "desktop-local" ||
         !workspacePath?.trim() ||
         !Number.isSafeInteger(pid) ||
@@ -1816,18 +1823,27 @@ export function createLocalServices(options: {
         const helper = await getOrCreateDefaultCuaProductHelper(context);
         if (!helper) return { ok: false, reason: "unavailable" };
         const transport = await helper.host.start();
-        if (!isDefaultCuaProductHelperCurrent(helper)) return { ok: false, reason: "unavailable" };
-        const runtime = createComputerUseRuntime({
-          brokerSocketPath: transport.socketPath,
-          brokerCapability: transport.pluginAuthority,
-          brokerGeneration: transport.generation,
+        const { host, macPermissionHost } = helper;
+        const isCurrent = () =>
+          isDefaultCuaProductHelperCurrent(helper) &&
+          host.running &&
+          host.socketPath === transport.socketPath &&
+          host.generation === transport.generation &&
+          (host.pid === undefined || host.pid === transport.pid) &&
+          isCuaEnabledForContext(context);
+        if (isCurrent() && host.pipSocketPath) await connectDesktop();
+        const hasMacPermissions = () =>
+          hasMacDiagnosticPermissions(macPermissionHost, isCurrent, cuaPermissionLogger);
+        return await diagnoseDesktopWindow({
+          transport,
+          pid,
+          ...context,
+          isCurrent,
+          probeWindowCapture: diagnosticOptions?.probeWindowCapture === true,
+          ...(process.platform === "darwin" ? { hasMacPermissions } : {}),
         });
-        const result = await probeDesktopWindow(runtime, pid, workspacePath, workspaceIdentity);
-        return isDefaultCuaProductHelperCurrent(helper)
-          ? result
-          : { ok: false, reason: "unavailable" };
-      } catch {
-        return { ok: false, reason: "helper-start-failed" };
+      } catch (error) {
+        return helperStartFailure(error);
       }
     },
     async getStatus(

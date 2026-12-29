@@ -1,16 +1,15 @@
-// Windows 打包链真机自检：packaged CLI -> shared node_repl -> runtime -> packaged Helper。
-// 默认不读取桌面；显式设置 LCODE_CUA_PACKAGED_NODE_REPL_E2E=1 才执行。
-// 可选 LCODE_CUA_E2E_APP_NAME 会进一步覆盖 getApp -> 状态树 + 截图路径。
+// 打包链真机自检：使用包内 Electron Node、CLI、官方 node_repl 和真实 Helper。
+// 默认只验证鉴权与测试会话停止。界面读写必须显式启用且只能定位测试自建的窗口。
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { access } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { access, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { exerciseFixture, launchFixture, resolvePackagedProbe } from "./packaged-fixture.mjs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
-  BROKER_CAPABILITY_ENV,
   BROKER_GENERATION_ENV,
   createHelperBootstrapCredentials,
   mintBrokerSocketPath,
@@ -29,25 +28,20 @@ const NODE_REPL_HOST_ENV = "LCODE_CUA_NODE_REPL_HOST";
 const PLUGIN_ID_ENV = "LCODE_PLUGIN_ID";
 const OFFICIAL_CUA_PLUGIN_ID = "computer-use@lcode-plugins-official";
 const MCP_PROTOCOL_VERSION = "2026-07-28";
-const MAX_DIAGNOSTIC_BYTES = 8192;
-const targetAppName = process.env.LCODE_CUA_E2E_APP_NAME?.trim();
 
-const enabled = process.env[ENABLE_ENV] === "1";
-if (!enabled) {
-  console.log(`e2e-packaged-node-repl: skipped (set ${ENABLE_ENV}=1 after building win-unpacked)`);
-  process.exit(0);
-}
-if (process.platform !== "win32") {
-  console.log("e2e-packaged-node-repl: skipped (Windows packaged validation only)");
+if (process.env[ENABLE_ENV] !== "1") {
+  console.log(`e2e-packaged-node-repl: skipped (set ${ENABLE_ENV}=1 after packaging)`);
   process.exit(0);
 }
 
-const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const repoRoot = resolve(packageRoot, "..", "..");
-const unpackedRoot = resolve(repoRoot, "packages", "desktop", "dist", "win-unpacked");
-const executable = resolve(unpackedRoot, "LCode.exe");
-const resourcesRoot = resolve(unpackedRoot, "resources");
-const helperRoot = resolve(resourcesRoot, "tools", "cua-helper");
+const isMac = process.platform === "darwin";
+const desktop = resolve(import.meta.dirname, "../../desktop");
+const arch = process.env.LCODE_TARGET_ARCH || process.arch;
+const { executable, resourcesRoot, helperRoot, helperExecutable } = resolvePackagedProbe(
+  resolve(desktop, process.env.LCODE_DESKTOP_DIST_DIR || "dist"),
+  process.platform,
+  arch,
+);
 const helperEntry = resolve(helperRoot, "helper-entry.js");
 const helperAddon = resolve(helperRoot, "xa11y-native-loader.js");
 const glmRoot = resolve(resourcesRoot, "glm");
@@ -58,62 +52,48 @@ const cuaClient = resolve(cuaPluginRoot, "scripts", "computer-use-client.mjs");
 
 const requiredArtifacts = [
   executable,
-  helperEntry,
-  helperAddon,
   agentEntry,
   nodeReplServer,
   cuaClient,
+  ...(isMac ? [helperExecutable] : [helperEntry, helperAddon]),
 ];
-for (const artifact of requiredArtifacts) {
-  try {
-    await access(artifact);
-  } catch (error) {
-    throw new Error(
-      `Packaged Computer Use E2E artifact is missing: ${artifact}. ` +
-        "Run pnpm bundle:desktop -- --os win --arch x64 first.",
-      { cause: error },
-    );
-  }
-}
+for (const artifact of requiredArtifacts) await access(artifact);
 
-const baseEnv = Object.fromEntries(
-  Object.entries(process.env).filter((entry) => entry[1] !== undefined),
-);
-const socketPath = mintBrokerSocketPath();
+const directory = await mkdtemp(join(isMac ? "/tmp" : tmpdir(), "lcode-cua-e2e-"));
+const socketPath = mintBrokerSocketPath({ dir: directory });
 const capability = randomBytes(32).toString("base64url");
 const generation = 0;
-const helperEnv = {
-  ...baseEnv,
-  ELECTRON_RUN_AS_NODE: "1",
-  [HELPER_ADDON_ENV]: helperAddon,
+const baseEnv = {
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name, value]) =>
+        value !== undefined && !/^LCODE_CUA_|^NODE_OPTIONS$|^ELECTRON_RUN_AS_NODE$/iu.test(name),
+    ),
+  ),
+  LCODE_HOME: join(directory, "lcode"),
+  LCODE_DATA_BASE_DIR: directory,
 };
-delete helperEnv[PLUGIN_AUTHORITY_ENV];
-delete helperEnv[BROKER_CAPABILITY_ENV];
-delete helperEnv[BROKER_GENERATION_ENV];
-
-const helper = fork(helperEntry, ["--socket", socketPath, "--parent-pid", String(process.pid)], {
-  cwd: helperRoot,
-  env: helperEnv,
-  execPath: executable,
-  silent: true,
-  windowsHide: true,
-});
-let helperDiagnostics = "";
-helper.stderr?.on("data", (chunk) => {
-  helperDiagnostics = appendDiagnostic(helperDiagnostics, chunk);
-});
-
-const helperReady = waitForHelperReady();
-let client;
-let mcpDiagnostics = "";
-
+let client, fixture, helper;
 try {
-  await helperReady;
-
+  // CI 的 Node 测试器不是已安装应用的 Electron NodeService，不能使用 Launch Services
+  // 授权流程。启动归档内 SEA，复用 Helper 的父子 IPC 凭据握手，不请求系统权限。
+  const args = ["--socket", socketPath, "--parent-pid", String(process.pid)];
+  helper = spawn(isMac ? helperExecutable : executable, isMac ? args : [helperEntry, ...args], {
+    cwd: helperRoot,
+    env: isMac
+      ? baseEnv
+      : { ...baseEnv, ELECTRON_RUN_AS_NODE: "1", [HELPER_ADDON_ENV]: helperAddon },
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    windowsHide: true,
+  });
+  await waitForHelperReady();
+  if (process.env.LCODE_CUA_PACKAGED_UI_E2E === "1") {
+    fixture = await launchFixture(directory, "LCode-" + randomUUID());
+  }
   const transport = new StdioClientTransport({
     command: executable,
     args: [agentEntry, "__lcode-plugin-host", nodeReplServer],
-    cwd: repoRoot,
+    cwd: directory,
     env: {
       ...baseEnv,
       ELECTRON_RUN_AS_NODE: "1",
@@ -127,9 +107,8 @@ try {
     },
     stderr: "pipe",
   });
-  transport.stderr?.on("data", (chunk) => {
-    mcpDiagnostics = appendDiagnostic(mcpDiagnostics, chunk);
-  });
+
+  transport.stderr?.resume();
   client = new Client(
     { name: "lcode-packaged-cua-e2e", version: "1.0.0" },
     { versionNegotiation: { mode: { pin: MCP_PROTOCOL_VERSION } } },
@@ -149,109 +128,74 @@ const { setupComputerUseRuntime } = await import(
 );
 await setupComputerUseRuntime({ globals: globalThis });
 `;
-  const code = targetAppName
-    ? `${bootstrapCode}
-const appName = ${JSON.stringify(targetAppName)};
-const app = await agent.computerUse.getApp(appName);
-const observation = await app.getAXStateAndScreenshot({ disableDiffing: true });
-if (!observation || typeof observation.state !== "string" || !observation.state.trim()) {
-  throw new Error("Packaged node_repl getApp returned no accessibility state");
-}
-const screenshot = observation.screenshot;
-// Bug 根因：SDK 模块与 cell 可处于不同 VM realm，跨 realm 的 instanceof Uint8Array
-// 会把真实截图误判为缺失；ArrayBuffer.isView 按底层 slot 判断，不依赖构造器身份。
-if (!ArrayBuffer.isView(screenshot) || screenshot.byteLength < 8) {
-  throw new Error("Packaged node_repl getApp returned no screenshot bytes");
-}
-const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-if (!pngSignature.every((byte, index) => screenshot[index] === byte)) {
-  throw new Error("Packaged node_repl getApp returned a non-PNG screenshot");
-}
-({ appName, stateLength: observation.state.length, screenshotBytes: screenshot.byteLength });
+
+  const exercise = fixture
+    ? `
+const fixture = ${JSON.stringify(fixture.target)};
+const ref = await (${exerciseFixture.toString()})(agent.computerUse.computer, fixture);
+const app = await agent.computerUse.getApp(ref);
+const observation = await app.getAXStateAndScreenshot({disableDiffing:true});
+if (!observation?.state || !ArrayBuffer.isView(observation.screenshot)) throw new Error("Missing test-window observation");
 `
-    : `${bootstrapCode}
-const apps = await agent.computerUse.computer.list_apps({});
-if (!Array.isArray(apps) || apps.length === 0) {
-  throw new Error("Packaged node_repl list_apps returned no applications");
-}
-({ appCount: apps.length });
+    : "";
+  const code = `${bootstrapCode}
+${exercise}
+await agent.computerUse.stop("packaged self-test");
+nodeRepl.write("CUA_SESSION_STOPPED");
 `;
   const result = await client.callTool(
     {
       name: "js",
-      arguments: {
-        code,
-        title: targetAppName
-          ? `Validate packaged Computer Use getApp for ${targetAppName}`
-          : "Validate packaged Computer Use application discovery",
-      },
+      arguments: { code, title: "Validate packaged Computer Use", timeout_ms: 30000 },
       _meta: {
         "com.zcode/request-context": {
           runtime_scope: "main",
-          session_id: "packaged-cua-e2e",
-          workspace_key: "packaged-cua-e2e",
-          workspace_path: repoRoot,
+          session_id: randomUUID(),
+          workspace_key: directory,
+          workspace_path: directory,
           client_mode: "desktop-continuous",
           delivery_kind: "desktop-continuous",
         },
       },
     },
-    { timeout: 30_000 },
+    { timeout: 45_000 },
   );
   assert.notEqual(result.isError, true, describeMcpFailure(result));
-  if (targetAppName) {
-    const framePair = findOfficialCuaFrameContentPair(result.content);
-    assert.ok(
-      framePair,
-      `Packaged node_repl getApp returned no official PNG frame: ${describeMcpFailure(result)}`,
-    );
-    assert.ok(
-      Number.isSafeInteger(result.structuredContent?.element_count),
-      `Packaged node_repl getApp returned no accessibility element count: ${describeMcpFailure(result)}`,
-    );
-    const frameRef = JSON.parse(framePair.imageRef.text);
-    const png = Buffer.from(framePair.image.data, "base64");
+  assert.ok(
+    result.content.some(
+      (block) => block.type === "text" && block.text.includes("CUA_SESSION_STOPPED"),
+    ),
+    "Packaged Helper did not finish the test session",
+  );
+  if (fixture) {
+    const pair = findOfficialCuaFrameContentPair(result.content);
+    assert.ok(pair, "Missing test-window screenshot");
+    const png = Buffer.from(pair.image.data, "base64");
     assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    console.log(
-      `e2e-packaged-node-repl: packaged CLI + node_repl + Helper getApp(${JSON.stringify(targetAppName)}) ok (${frameRef.width}x${frameRef.height}, ${result.structuredContent.element_count} elements)`,
-    );
-  } else {
-    assert.ok(
-      Array.isArray(result.structuredContent) && result.structuredContent.length > 0,
-      `Packaged node_repl list_apps returned no structured applications: ${describeMcpFailure(result)}`,
-    );
-    console.log(
-      `e2e-packaged-node-repl: packaged CLI + node_repl + Helper list_apps ok (${result.structuredContent.length} applications)`,
-    );
+    assert.equal(await fixture.read(), fixture.target.value);
   }
-  console.log("e2e-packaged-node-repl: PASS");
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  throw new Error(
-    [
-      message,
-      mcpDiagnostics ? `MCP stderr:\n${mcpDiagnostics}` : "",
-      helperDiagnostics ? `Helper stderr:\n${helperDiagnostics}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    { cause: error },
+  console.log(
+    `e2e-packaged-node-repl: ${process.platform}-${arch} ${fixture ? "window, input, screenshot and stop" : "authenticated stop"} passed`,
   );
 } finally {
-  await client?.close().catch(() => undefined);
-  if (helper.exitCode === null && helper.signalCode === null) {
-    helper.send?.({ protocol: HELPER_CONTROL_PROTOCOL, type: "shutdown" });
+  try {
+    await Promise.all([client?.close(), fixture?.close()]);
+  } finally {
     try {
-      await waitForHelperExit(3000);
-    } catch {
-      helper.kill();
-      await waitForHelperExit(3000).catch(() => undefined);
+      if (helper?.exitCode === null && helper.signalCode === null && helper.pid) {
+        if (helper.connected)
+          helper.send({ protocol: HELPER_CONTROL_PROTOCOL, type: "shutdown" }, () => {});
+        try {
+          await waitForHelperExit(3000);
+        } catch {
+          helper.kill();
+          await waitForHelperExit(3000);
+        }
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
     }
   }
-}
-
-function appendDiagnostic(current, chunk) {
-  return `${current}${chunk.toString("utf8")}`.slice(-MAX_DIAGNOSTIC_BYTES);
 }
 
 function describeMcpFailure(result) {
@@ -315,7 +259,7 @@ function waitForHelperReady(timeoutMs = 15_000) {
         return;
       }
       if (message.type === "error") {
-        fail(new Error(message.message || "Packaged Helper reported a startup error."));
+        fail(new Error("Packaged Helper reported a startup error."));
         return;
       }
       if (message.type !== "ready") return;
@@ -330,7 +274,7 @@ function waitForHelperReady(timeoutMs = 15_000) {
     const onExit = (code, signal) =>
       fail(
         new Error(
-          `Packaged Helper exited before ready (code=${String(code)}, signal=${String(signal)}). ${helperDiagnostics}`,
+          `Packaged Helper exited before ready (code=${String(code)}, signal=${String(signal)}).`,
         ),
       );
     helper.on("message", onMessage);

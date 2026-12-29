@@ -86,7 +86,7 @@ export function ComputerUseSection({
     !remoteSessionId &&
     !remoteTarget &&
     !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
-  // Windows 只复用插件总开关；macOS 才具备 TCC 权限、Helper 状态和附加设置能力。
+  // 三端共享手动分项检测；只有 macOS 使用系统授权面板。
   const supportsLocalMacWorkspace =
     !isWindowsDesktop &&
     (isMacDesktop ?? supportsLocalMacCuaPermissionOnboarding(platform)) &&
@@ -747,9 +747,7 @@ export function ComputerUseSection({
             />
           }
         />
-        {cuaEnabled &&
-        workspacePath &&
-        (availability.kind === "local-windows" || availability.kind === "local-linux") ? (
+        {cuaEnabled && workspacePath && !macOsBelowCuaFloor ? (
           <ComputerUseWindowTest
             key={workspaceIdentity?.trim() || workspacePath}
             workspacePath={workspacePath}

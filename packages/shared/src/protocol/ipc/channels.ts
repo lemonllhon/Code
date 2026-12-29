@@ -567,6 +567,7 @@ export const HostMessageTypes = {
   LocalMediaPreviewPathAuthorizeResult: "local-media-preview-path-authorize-result",
   /** Main → Host：全局前台 LCode 窗口派生的 producer focus fact。 */
   CuaPipFocusChanged: "cua-pip-focus-changed",
+  CuaDesktopResult: "cua-desktop-result",
   /** main → host：要求 Host 现读本地 Source，并同步指定 Remote Environment。 */
   ProviderProvisioningExecute: "provider-provisioning-execute",
   /** main → host：资源管理器请求 Host 采样其后代进程（Agent / MCP / 终端）的 CPU 与内存 */
@@ -614,6 +615,7 @@ export const HostResponseTypes = {
   WorkspaceRunningTaskCountChanged: "workspace-running-task-count-changed",
   /** host → main：Windows desktop-local CUA turn 的操作提示状态 */
   CuaOperationState: "cua-operation-state",
+  CuaDesktopRequest: "cua-desktop-request",
   /** host → main：workspace generation 已可安全 attach */
   RemoteWorkspaceAcquired: "remote-workspace-acquired",
   /** 广播消息 */

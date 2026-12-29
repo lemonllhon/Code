@@ -12,6 +12,8 @@ export interface PipSessionClientOptions {
   timeoutMs?: number;
   reconnectAttempts?: number;
   reconnectDelayMs?: number;
+  onDesktopCommand?: (command: unknown) => Promise<boolean>;
+  onDesktopDisconnect?: () => void;
   getSnapshot?: () => PipSessionSnapshot | Promise<PipSessionSnapshot>;
   peerChecker?: (peer: unknown) => boolean;
   onDiagnostic?: (diagnostic: { code: string; message?: string }) => void;

@@ -81,11 +81,13 @@ test("Node Helper host bootstraps credentials over exact child IPC only", async 
     childProcess,
     mintSocketPath: () => "helper-pipe",
     mintPluginAuthority: () => "authority",
-    healthProbe: async () => ({ bundleId: null, pid: child.pid }),
+    healthProbe: async () => ({ bundleId: null, pid: child.pid, features: ["windowPreview"] }),
   });
 
   const handle = await host.start();
   assert.equal(handle.pid, child.pid);
+  assert.equal(handle.pipSocketPath, "helper-pipe.pip");
+  assert.equal(host.pipSocketPath, "helper-pipe.pip");
   assert.ok(forkCall);
   assert.equal(forkCall.argv.includes("--capability"), false);
   assert.equal(forkCall.argv.includes("--generation"), false);
@@ -93,6 +95,7 @@ test("Node Helper host bootstraps credentials over exact child IPC only", async 
   assert.equal(forkCall.options.env?.LCODE_CUA_PLUGIN_AUTHORITY, undefined);
   assert.equal(forkCall.options.env?.LCODE_CUA_PERMISSION_BROKER_CAPABILITY, undefined);
   assert.equal(forkCall.options.env?.LCODE_CUA_PERMISSION_BROKER_GENERATION, undefined);
+  assert.equal(forkCall.options.env?.LCODE_CUA_DESKTOP_CHANNEL, "1");
   assert.deepEqual(child.sent[0], {
     protocol: HELPER_CONTROL_PROTOCOL,
     type: "bootstrap_credentials",
@@ -102,6 +105,7 @@ test("Node Helper host bootstraps credentials over exact child IPC only", async 
     generation: 0,
   });
   await host.stop();
+  assert.equal(host.pipSocketPath, null);
 });
 
 test("Node Helper host rejects ready before credential bootstrap", async () => {
@@ -127,4 +131,33 @@ test("Node Helper host rejects ready before credential bootstrap", async () => {
   });
 
   await assert.rejects(host.start(), /credential bootstrap/u);
+});
+
+test("Linux Helper startup preserves allowlisted reason codes through child cleanup", async () => {
+  for (const reasonCode of ["UINPUT_DENIED", "unexpected"]) {
+    const child = new FakeChild();
+    const host = new WindowsCuaHelperHost({
+      runtime,
+      childProcess: {
+        fork() {
+          queueMicrotask(() =>
+            child.emit("message", {
+              protocol: HELPER_CONTROL_PROTOCOL,
+              type: "error",
+              message: "local failure",
+              reasonCode,
+            }),
+          );
+          return child;
+        },
+      },
+    });
+    await assert.rejects(
+      host.start(),
+      (error: unknown) =>
+        error instanceof Error &&
+        ("reasonCode" in error ? error.reasonCode : undefined) ===
+          (reasonCode === "unexpected" ? undefined : reasonCode),
+    );
+  }
 });

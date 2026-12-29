@@ -12,7 +12,7 @@ import { BROKER_SOCKET_ENV, BrokerError, isPlainBrokerObject } from "./broker-pr
 const DEFAULT_HEALTH_POLL_INTERVAL_MS = 50;
 const DEFAULT_HEALTH_TRY_TIMEOUT_MS = 500;
 
-function validateHelperHealth(value) {
+export function validateHelperHealth(value) {
   if (!isPlainBrokerObject(value)) return undefined;
   const bundleId = value.bundleId;
   const pid = value.pid;
@@ -20,7 +20,22 @@ function validateHelperHealth(value) {
     return undefined;
   if (pid !== null && (!Number.isSafeInteger(pid) || pid <= 0)) return undefined;
   if (!Object.hasOwn(value, "bundleId") || !Object.hasOwn(value, "pid")) return undefined;
-  return { bundleId, pid };
+  // 旧进程不声明版本和扩展。仅保留有界的协议标识，不能把其它握手数据带入设置或据此推断授权。
+  const { helperVersion, features } = value;
+  const validVersion =
+    typeof helperVersion === "string" && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/u.test(helperVersion);
+  const validFeatures =
+    Array.isArray(features) &&
+    features.length <= 64 &&
+    features.every(
+      (name) => typeof name === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/u.test(name),
+    );
+  return {
+    bundleId,
+    pid,
+    ...(validVersion ? { helperVersion } : {}),
+    ...(validFeatures ? { features: [...new Set(features)] } : {}),
+  };
 }
 
 function abortableDelay(ms, signal) {

@@ -5,6 +5,12 @@ import {
 import { automationSessionCreateTelemetrySchema } from "../../domains/session/sessionCreateTelemetry.js";
 /* eslint-disable max-lines -- 运行时 schema 当前集中在共享包入口，外部 relay payload 校验加入后先保持单一导出面。 */
 import { z } from "zod";
+import {
+  hostCuaDesktopRequestSchema,
+  hostCuaDesktopResultSchema,
+  hostCuaPipFocusChangedMessageSchema,
+} from "./cuaDesktop.js";
+export * from "./cuaDesktop.js";
 import { taskNotificationStatusSchema } from "./taskNotificationStatus.js";
 import { lcodeProcessDiagnosticSchema } from "../../domains/telemetry/process-diagnostic.js";
 import { browserCommandSchema } from "../../browser-use/commands.js";
@@ -390,20 +396,6 @@ export const hostLocalMediaPreviewPathAuthorizeResultMessageSchema = z
   })
   .strict();
 
-export const hostCuaPipFocusChangedMessageSchema = z
-  .object({
-    type: z.literal("cua-pip-focus-changed"),
-    event: z
-      .object({
-        kind: z.literal("focus-changed"),
-        revision: z.number().int().nonnegative().safe(),
-        sourceWindowId: nonEmptyStringSchema.max(255),
-        sessionId: nonEmptyStringSchema.max(255).nullable(),
-      })
-      .strict(),
-  })
-  .strict();
-
 export const hostProviderProvisioningExecuteMessageSchema = z
   .object({
     type: z.literal("provider-provisioning-execute"),
@@ -455,6 +447,7 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   hostBrowserExecuteResultMessageSchema,
   hostLocalMediaPreviewPathAuthorizeResultMessageSchema,
   hostCuaPipFocusChangedMessageSchema,
+  hostCuaDesktopResultSchema,
   hostProviderProvisioningExecuteMessageSchema,
 ]);
 
@@ -945,6 +938,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostAgentRunningTaskCountChangedResponseSchema,
   hostWorkspaceRunningTaskCountChangedResponseSchema,
   hostCuaOperationStateResponseSchema,
+  hostCuaDesktopRequestSchema,
   hostBroadcastEnvelopeSchema,
   hostBroadcastClaimRequestResponseSchema,
   hostBroadcastClaimCommitResponseSchema,

@@ -3,6 +3,8 @@
 // - transport/凭据失败返回占位文案；Helper 已认证的产品错误保留结构化 envelope。
 // - 权限结论不缓存：Helper 在副作用发生处重新裁决权限并拥有 snapshot/index。
 // - signal 中止不抛 AbortError（桥层会折叠成协议错误丢形状），以失败形状结束。
+import { validateHelperHealth } from "./broker-health.js";
+import { DEFAULT_CALL_TIMEOUT_MS } from "./broker-client.js";
 import {
   BROKER_CAPABILITY_ENV,
   BROKER_GENERATION_ENV,
@@ -34,7 +36,10 @@ function warn(logger, message, meta) {
 }
 
 function brokerProductErrorResult(error) {
-  if (!(error instanceof BrokerError) || UNAVAILABLE_BROKER_ERROR_CODES.has(error.code)) {
+  if (
+    !(error instanceof BrokerError) ||
+    (!error.possiblySent && UNAVAILABLE_BROKER_ERROR_CODES.has(error.code))
+  ) {
     return undefined;
   }
   // 根因：此前把 Helper 已认证返回的 APP_NOT_FOUND 等业务错误和“根本没有 runtime”混为一谈，
@@ -45,7 +50,7 @@ function brokerProductErrorResult(error) {
     ...(error.details === undefined ? {} : { details: error.details }),
     action_sent: error.possiblySent === true,
     dispatch_status: error.possiblySent === true ? "possibly_sent" : "not_sent",
-    retryable: error.retryable === true,
+    retryable: !error.possiblySent && error.retryable === true,
   };
   try {
     return {
@@ -88,6 +93,61 @@ function readBrokerCredentials(options) {
   return { socketPath, capability, generation: configuredGeneration };
 }
 
+function sessionKey(context) {
+  return JSON.stringify(
+    [context.workspaceKey, context.sessionId].map((value) =>
+      typeof value === "string" ? value.trim() : null,
+    ),
+  );
+}
+
+function actionPlan(method, args) {
+  if (
+    method === "stop_computer_control" &&
+    (!isPlainObject(args) ||
+      Object.keys(args).some((key) => key !== "reason") ||
+      (args.reason !== undefined && typeof args.reason !== "string"))
+  ) {
+    return { error: "Invalid Computer Use stop parameters." };
+  }
+  if (method === "paste" && (args.format === "html" || args.format === "md")) {
+    return {
+      feature: "richPaste",
+      fallback: "Update the local Computer Use Helper or explicitly choose plain text.",
+    };
+  }
+  if (method === "key") {
+    const hold = args.hold_seconds ?? 0;
+    const repeat = args.repeat ?? 1;
+    if (
+      !Number.isFinite(hold) ||
+      hold < 0 ||
+      !Number.isSafeInteger(repeat) ||
+      repeat < 1 ||
+      repeat > 100 ||
+      hold * repeat > 60
+    ) {
+      return { error: "Invalid key repeat or total hold exceeds 60 seconds." };
+    }
+    // 长按超出旧客户端的等待窗口时，断连并不能让旧 Helper 及时松键。先确认可中断。
+    const holdMs = Math.ceil(hold * repeat * 1000);
+    const timeoutMs = DEFAULT_CALL_TIMEOUT_MS + holdMs;
+    if (holdMs >= DEFAULT_CALL_TIMEOUT_MS || repeat > 1) {
+      return {
+        feature: "interrupt",
+        timeoutMs,
+        fallback:
+          "Update the local Computer Use Helper to perform interruptible long or repeated keys.",
+      };
+    }
+    return { timeoutMs };
+  }
+  return {
+    timeoutMs:
+      method === "get_app_state" ? BROKER_GET_APP_STATE_TIMEOUT_MS : DEFAULT_CALL_TIMEOUT_MS,
+  };
+}
+
 function isCallToolResult(value) {
   return isPlainObject(value) && Array.isArray(value.content);
 }
@@ -103,6 +163,14 @@ export function createBrokerComputerUseRuntime(options = {}) {
     typeof options?.callBrokerMethod === "function" ? options.callBrokerMethod : callBrokerMethod;
   let disposed = false;
 
+  const lifetime = new AbortController();
+  const probing = new Map();
+  function stopProbes(context) {
+    for (const [controller, key] of probing) {
+      if (key === sessionKey(context)) controller.abort();
+    }
+  }
+
   const call = async (method, params, signal, timeoutMs) => {
     if (disposed || !credentials || signal?.aborted) return undefined;
     try {
@@ -110,7 +178,7 @@ export function createBrokerComputerUseRuntime(options = {}) {
         ...credentials,
         method,
         params,
-        signal,
+        signal: signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     } catch (error) {
@@ -133,26 +201,53 @@ export function createBrokerComputerUseRuntime(options = {}) {
       ) {
         return unavailableResult();
       }
+      if (disposed || !credentials || input.signal?.aborted) return unavailableResult();
+      const args = input.arguments ?? {};
+      const plan = actionPlan(input.toolName, args);
+      if (plan.error)
+        return brokerProductErrorResult(new BrokerError(plan.error, { code: "invalid_request" }));
+      if (input.toolName === "stop_computer_control") stopProbes(input.context);
+      if (plan.feature) {
+        // 能力检测阶段还未把动作交给 Helper，必须防止跨过同一会话已发出的停止指令。
+        const controller = new AbortController();
+        probing.set(controller, sessionKey(input.context));
+        try {
+          const signal = input.signal
+            ? AbortSignal.any([controller.signal, input.signal])
+            : controller.signal;
+          const health = validateHelperHealth(await call("broker_info", {}, signal));
+          if (disposed || signal.aborted) return unavailableResult();
+          if (!health?.features?.includes(plan.feature)) {
+            return brokerProductErrorResult(
+              new BrokerError(plan.fallback, { code: "action_unavailable" }),
+            );
+          }
+        } finally {
+          probing.delete(controller);
+        }
+      }
+      const timeoutMs = plan.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
       const result = await call(
         "execute",
         {
           method: input.toolName,
-          input: input.arguments ?? {},
+          input: args,
+          deadlineAtMs: Date.now() + timeoutMs,
           context: input.context,
         },
         input.signal,
-        // Bug 根因：producer 的应用启动就绪预算约 10 秒，broker 旧缺省 5 秒会先断开，
-        // 把仍在正常启动的应用伪报为 TIMEOUT。只放宽观察，不拖慢动作、健康检查和关闭路径。
-        input.toolName === "get_app_state" ? BROKER_GET_APP_STATE_TIMEOUT_MS : undefined,
+        timeoutMs,
       );
       return isCallToolResult(result) ? result : unavailableResult();
     },
     async closeSession(context) {
       if (!isPlainObject(context)) return;
+      stopProbes(context);
       await call("close_session", { context });
     },
     async dispose() {
       disposed = true;
+      lifetime.abort();
     },
   };
 }

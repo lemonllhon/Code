@@ -156,6 +156,8 @@ export default defineConfig([
     // desktop 保持 undici 为外部依赖，remote 单文件 bundle 再单独内联。
     external: desktopNodeRuntimeExternals,
     noExternal: [
+      "marked",
+      "parse5",
       "@lcode/server",
       "@lcode/shared",
       "@lcode/rpc",

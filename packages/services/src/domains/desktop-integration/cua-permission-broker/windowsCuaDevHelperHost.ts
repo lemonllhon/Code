@@ -1,10 +1,7 @@
 /* eslint-disable max-lines -- Windows two-phase transport lifecycle must remain one linearized state machine. */
 import { randomBytes } from "node:crypto";
 
-import { LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY } from "@lcode/shared";
 import {
-  BROKER_CAPABILITY_ENV,
-  BROKER_GENERATION_ENV,
   createHelperBootstrapCredentials,
   parseHelperBootstrapRequest,
   type HelperHealth,
@@ -18,7 +15,7 @@ import {
 
 import { createServiceLogger, type ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import {
-  ADDON_ENV,
+  helperChildEnv,
   WindowsCuaChildLifecycle,
   asError,
   defaultChildProcess,
@@ -116,6 +113,9 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
   }
   get socketPath(): string | null {
     return this.handle?.socketPath ?? null;
+  }
+  get pipSocketPath(): string | null {
+    return this.handle?.pipSocketPath ?? null;
   }
   get pluginAuthority(): string | null {
     return this.handle ? this.authority : null;
@@ -333,22 +333,11 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
       "--parent-pid",
       String(process.pid),
     ];
-    const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      ...this.options.runtime.commandEnv,
-      [ADDON_ENV]: this.options.runtime.addonPath,
-      ELECTRON_RUN_AS_NODE: "1",
-    };
-    // 根因：argv/env 可被同机进程检查；常驻 Helper 的 credential tuple 只能在 exact child
-    // 发出 nonce challenge 后经 Node IPC 一次性交付。
-    delete childEnv[LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY];
-    delete childEnv[BROKER_CAPABILITY_ENV];
-    delete childEnv[BROKER_GENERATION_ENV];
     let child: WindowsCuaChild;
     try {
       child = this.childProcess.fork(this.options.runtime.command, argv, {
         cwd: this.options.runtime.root,
-        env: childEnv,
+        env: helperChildEnv(this.options.runtime),
         // fork 默认继承 Host 的 Node 参数。--inspect-brk 或 --input-type 会让独立 Helper 在握手前暂停或退出。
         execArgv: [],
       });
@@ -451,9 +440,11 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
         if (!ready)
           return fail(new Error(`Invalid ${this.helperName} control message`), "malformed-message");
         if (ready.type === "error") {
-          // The helper reported its own startup failure — surface the
-          // diagnostic instead of discarding it as a malformed message.
-          return fail(new Error(ready.message), "helper-reported-error");
+          // 子进程预检先于 Broker 就绪，丢弃 reasonCode 会把权限和显示环境错误都折叠为启动失败。
+          return fail(
+            Object.assign(new Error(ready.message), { reasonCode: ready.reasonCode }),
+            "helper-reported-error",
+          );
         }
         if (!bootstrapCompleted) {
           return fail(
@@ -486,6 +477,9 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
             const handle: CuaHelperHandle = {
               socketPath,
               launchSocketPath: socketPath,
+              ...(health.features?.includes("windowPreview")
+                ? { pipSocketPath: `${socketPath}.pip` }
+                : {}),
               pluginAuthority: this.authority,
               generation: 0,
               helperAppPath: this.options.runtime.entryPath,

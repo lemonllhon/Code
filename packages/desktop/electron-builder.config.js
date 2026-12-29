@@ -31,7 +31,7 @@ import {
 import {
   importCuaReleaseForTarget,
   MAC_CUA_SIGN_IGNORE,
-  verifyEmbeddedCuaRelease,
+  createCuaReleaseChecks,
 } from "./scripts/cua-release-import.mjs";
 import {
   resolveMiseTarget,
@@ -107,7 +107,7 @@ const macSigningPolicy = resolveMacAppSigningPolicy(
   targetPlatform.os === "darwin" ? process.env : {},
 );
 const workspaceRoot = resolve(import.meta.dirname, "../..");
-const importedCuaReleases = new Map();
+const cuaReleaseChecks = createCuaReleaseChecks();
 const desktopPackageRoot = import.meta.dirname;
 const runtimeModuleLookupRoots = [
   desktopPackageRoot,
@@ -577,7 +577,7 @@ export default {
         requireAdhoc: macSigningPolicy.requireAdhoc,
         env: process.env,
       });
-      importedCuaReleases.set(resourcesDir, release);
+      cuaReleaseChecks.record(resourcesDir, release);
     });
     if (actualCuaTarget.os === "darwin") {
       await runTimedAsync("afterPack:signPackagedMise", () =>
@@ -650,13 +650,7 @@ export default {
   },
   afterSign: async (context) => {
     const resourcesDir = resolvePackagedResourcesDir(context);
-    if (importedCuaReleases.has(resourcesDir)) {
-      await verifyEmbeddedCuaRelease(
-        importedCuaReleases.get(resourcesDir),
-        context.electronPlatformName === "darwin" ? resolve(resourcesDir, "../..") : undefined,
-      );
-      importedCuaReleases.delete(resourcesDir);
-    }
+    await cuaReleaseChecks.afterSign(resourcesDir);
     if (context.electronPlatformName !== "darwin") return;
     await verifySignedMiseRuntimeAssets({
       resourcesDir,
@@ -669,6 +663,7 @@ export default {
       requireAdhoc: macSigningPolicy.requireAdhoc,
     });
   },
+  afterAllArtifactBuild: cuaReleaseChecks.afterAllArtifactBuild,
   extraResources: [
     ...(process.env.LCODE_BUNDLE_REMOTE_ASSETS === "1"
       ? [

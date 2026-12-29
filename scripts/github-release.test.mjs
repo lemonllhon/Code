@@ -181,6 +181,15 @@ test("Actions builds every supported platform and publishes only completed tag b
     packageStep.run,
     "pnpm bundle:desktop -- --os ${{ matrix.os }} --arch ${{ matrix.arch }}",
   );
+  const cuaCheck = buildSteps.find((step) => step.run?.includes("e2e-packaged-node-repl.mjs"));
+  assert.ok(cuaCheck && buildSteps.indexOf(cuaCheck) > buildSteps.indexOf(packageStep));
+  assert.ok(
+    buildSteps.indexOf(cuaCheck) <
+      buildSteps.findIndex((step) => step.run?.includes("stage-release-artifacts.mjs")),
+  );
+  assert.equal(cuaCheck.if, undefined);
+  assert.equal(cuaCheck.env.LCODE_CUA_PACKAGED_NODE_REPL_E2E, "1");
+  assert.match(cuaCheck.run, /xvfb-run .*XA11Y_LINUX_INPUT_BACKEND=x11 dbus-run-session -- node/u);
   const installIndex = buildSteps.findIndex((step) => step.name === "Install dependencies");
   const restoreInputIndex = buildSteps.findIndex(
     (step) => step.name === "Restore committed release input after install",

@@ -457,11 +457,13 @@ technology after an access refusal.
 - `pressKey` accepts xdotool-style keysyms as well as short names: `"a"`,
   `"Return"`, `"Tab"`, `"Control_L+a"`, `"super+c"`, `"Up"`. macOS uses `cmd`;
   Linux and Windows use `ctrl`. `{ holdSeconds }` holds the key or chord.
-- Use `paste` for rich text, or for a target `setValue` cannot set; for plain text
-  into a settable element `setValue` is the better path. It borrows the system
-  pasteboard and restores the user's clipboard afterwards. A paste no app reads
-  fails with a timeout rather than reporting success. A paste shortcut cannot name
-  a target field, so it lands wherever the keyboard focus is — check the result.
+- Prefer `setValue` for settable plain text fields. Plain `paste` types text directly.
+  HTML and Markdown require the richPaste capability and an active desktop turn.
+  Rich paste keeps basic formatting, removes attributes and external resources,
+  and temporarily borrows the text clipboard. It refuses unsupported clipboard
+  formats and preserves newer copies. Check the focused field before and after.
+  A change in the focused value can confirm input but cannot confirm formatting.
+  If dispatch is uncertain, observe the result before making another edit.
 - There is no need to open or launch apps; `agent.computerUse.getApp(...)` launches the app in
   the background if it is not already running. There is no separate launch tool.
   Its argument is a display name, a

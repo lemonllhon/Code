@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import test from "node:test";
 import yazl from "yazl";
 import {
+  createCuaReleaseChecks,
   createMacCuaBuildVersion,
   importMacCuaReleaseArchive,
   importNodeCuaReleaseArchive,
@@ -17,8 +18,37 @@ import {
   verifyEmbeddedCuaRelease,
 } from "./cua-release-import.mjs";
 import { resolveCuaReleaseArchiveForPackaging } from "./cua-release-local-resolver.mjs";
+import "./cua-host-env.test.mjs";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
+
+test("final build check runs without afterSign and rejects changes after signing", async (t) => {
+  const { default: config } = await import("../electron-builder.config.js");
+  assert.equal(typeof config.afterAllArtifactBuild, "function");
+  await assert.rejects(config.afterAllArtifactBuild(), /Missing imported/u);
+  const root = await mkdtemp(join(tmpdir(), "lcode-cua-checks-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = { platform: "linux", arch: "x64", version: "1.0.7" };
+  const zip = await createNodeReleaseZipFixture(root, target);
+  for (const signed of [false, true]) {
+    const resources = join(root, signed ? "signed" : "unsigned");
+    const release = await importNodeCuaReleaseArchive({
+      ...target,
+      ...zip,
+      resourcesDir: resources,
+    });
+    const checks = createCuaReleaseChecks();
+    checks.record(resources, release);
+    if (signed) await checks.afterSign(resources);
+    await writeFile(join(release.runtimePath, "helper-entry.js"), "changed");
+    await assert.rejects(checks.afterAllArtifactBuild(), /changed/u);
+  }
+  const release = await importNodeCuaReleaseArchive({ ...target, ...zip, resourcesDir: root });
+  const checks = createCuaReleaseChecks();
+  checks.record(root, release);
+  await checks.afterAllArtifactBuild();
+  await assert.rejects(checks.afterAllArtifactBuild(), /Missing imported/u);
+});
 
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
@@ -160,9 +190,13 @@ test("imports verified macOS Helper archive and detects post-import outer signin
     },
   });
   await verifyEmbeddedCuaRelease(release);
+  const checks = createCuaReleaseChecks();
+  checks.record(join(root, "Contents/Resources"), release);
+  await checks.afterSign(join(root, "Contents/Resources"));
   assert.ok(new RegExp(MAC_CUA_SIGN_IGNORE).test(release.appPath));
   await writeFile(join(release.appPath, "Contents/MacOS/LCode Computer Use"), "mutated");
   await assert.rejects(verifyEmbeddedCuaRelease(release), /changed/u);
+  await assert.rejects(checks.afterAllArtifactBuild(), /changed/u);
 });
 
 test("imports verified Windows and Linux Helper archives and rejects ABI, hash or zip-slip violations", async (t) => {

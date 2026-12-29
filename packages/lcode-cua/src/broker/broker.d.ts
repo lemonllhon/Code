@@ -147,6 +147,8 @@ export declare function callBrokerMethod<T = unknown>(args: CallBrokerMethodArgs
 export interface HelperHealth {
   bundleId: string | null;
   pid: number | null;
+  helperVersion?: string;
+  features?: string[];
 }
 
 interface ProbeHelperHealthBaseOptions {
@@ -203,6 +205,7 @@ export declare function errorResponseFromException(
 export declare function serializeResponse(response: BrokerResponse): string;
 
 export interface BrokerHandlerContext {
+  connectionSignal?: AbortSignal;
   request: BrokerRequest;
   anonymous: boolean;
   readOnly: boolean;
@@ -238,10 +241,12 @@ export interface NativeAutomationBackend {
 export declare function dispatchRequest(
   backend: NativeAutomationBackend,
   request: BrokerRequest,
+  connectionSignal?: AbortSignal,
 ): Promise<BrokerResponse>;
 export declare function handleRequestLine(
   backend: NativeAutomationBackend,
   line: string,
+  connectionSignal?: AbortSignal,
 ): Promise<BrokerResponse>;
 
 export declare function isBrokerMethod(method: unknown): method is BrokerMethod;
@@ -292,7 +297,11 @@ export interface CuaPermissionRestartOptions {
 }
 
 export interface ICuaPermissionService {
-  testWindowRead(workspacePath: string, workspaceIdentity?: string): Promise<CuaWindowReadResult>;
+  testWindowRead(
+    workspacePath: string,
+    workspaceIdentity?: string,
+    options?: { probeWindowCapture?: boolean },
+  ): Promise<CuaWindowReadResult>;
   getStatus(
     workspacePath: string,
     workspaceIdentity?: string,
@@ -305,9 +314,34 @@ export interface ICuaPermissionService {
   ): Promise<CuaPermissionRestartResult>;
 }
 
-export type CuaWindowReadResult =
+export type CuaStartupReason =
+  | "NO_DISPLAY"
+  | "X11_DISPLAY_REQUIRED"
+  | "INVALID_BACKEND"
+  | "UINPUT_DENIED"
+  | "ATSPI_UNAVAILABLE"
+  | "INPUT_UNAVAILABLE"
+  | "NATIVE_UNAVAILABLE";
+
+export interface CuaWindowDiagnostics extends Pick<HelperHealth, "helperVersion" | "features"> {
+  keyboard?: boolean;
+  pointer?: boolean;
+  text?: boolean;
+}
+
+export type CuaWindowReadResult = {
+  diagnostics?: CuaWindowDiagnostics;
+  capture?: "passed" | "failed";
+} & (
   | { ok: true }
   | {
       ok: false;
-      reason: "unavailable" | "helper-start-failed" | "window-not-found" | "window-read-failed";
-    };
+      reason:
+        | "unavailable"
+        | "helper-start-failed"
+        | "window-not-found"
+        | "window-read-failed"
+        | "permission-required";
+      reasonCode?: CuaStartupReason;
+    }
+);

@@ -234,9 +234,11 @@ X keysym style: `"a"`, `"Return"`, `"Tab"`, `"Control_L+a"`, `"super+c"`, `"Up"`
 macOS uses `cmd`; Linux and Windows use `ctrl`. Use `{ holdSeconds }` to hold a
 key or chord for a duration rather than simulating repeated presses.
 
-Bind keyboard input to an app or element; never send it unbound. `paste` is for
-rich text, or a target `setValue` cannot set — not for plain text a settable
-element accepts.
+Bind keyboard input to a specific app or element. Prefer `setValue` for settable
+plain text fields. Plain `paste` types text. HTML and Markdown paste require
+richPaste support, a live desktop turn and a restorable clipboard. Basic formatting
+is preserved. Verify the focused field after pasting. If the result is uncertain,
+observe before taking any further action. Never automatically repeat input.
 
 `performSecondaryAction` accepts only an action the element advertises in the
 current tree. Do not guess an action name.

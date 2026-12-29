@@ -735,6 +735,9 @@ importers:
       koffi:
         specifier: 2.15.6
         version: 2.15.6
+      marked:
+        specifier: 16.4.2
+        version: 16.4.2
       module-details-from-path:
         specifier: ^1.0.4
         version: 1.0.4
@@ -744,6 +747,9 @@ importers:
       node-pty:
         specifier: 1.1.0
         version: 1.1.0(patch_hash=43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d)
+      parse5:
+        specifier: 7.3.0
+        version: 7.3.0
       playwright-core:
         specifier: 1.59.1
         version: 1.59.1

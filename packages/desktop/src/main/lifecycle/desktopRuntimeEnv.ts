@@ -523,11 +523,9 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     ...sanitizeLCodeRuntimeEnv(rawInheritedEnv),
     ...buildLCodeToolEnvPassthroughEnv(rawInheritedEnv),
   });
-  // A release app must never inherit the local unsigned-Helper escape hatch.
-  // Otherwise a developer shell/launchctl variable can make the signed app
-  // reject its verified bundled Helper and route onboarding to a stale dev app.
-  if (packagedDesktop) {
-    delete inheritedEnv.LCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL;
+  // 开发目录优先于随包清单，已打包 Host 按 Windows 大小写语义清理开发覆盖。
+  for (const key of packagedDesktop ? Object.keys(inheritedEnv) : []) {
+    if (/^LCODE_CUA_(DEV_ROOT|HELPER_ALLOW_UNSIGNED_LOCAL)$/iu.test(key)) delete inheritedEnv[key];
   }
   const dynamicWorkflowModeHostEnv = resolveDynamicWorkflowModeHostEnv({
     inheritedValue: rawInheritedEnv[LCODE_DYNAMIC_WORKFLOW_MODE_ENV],

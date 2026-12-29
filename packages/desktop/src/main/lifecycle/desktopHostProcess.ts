@@ -65,25 +65,9 @@ export interface WindowBootstrapOptions {
   locale?: string;
 }
 
-export interface HostInitMessage {
-  type: typeof HostMessageTypes.InitLocal;
-  hostId?: string;
-  databaseStartupId?: string;
-  deliveryKind?: TaskRealtimeHostDeliveryKind;
-  deviceMid?: string;
-  feedbackApiBase?: string;
-  workspacePath?: string;
-  workspaceIdentity?: string;
-  agentWarmupTargets?: Array<{
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }>;
-  agentSpawnFallbackCwd?: string;
-  /** Main 解析后的 LCode Built-in Provider Config 路径；Host/Services 不感知 Electron 安装布局。 */
-  lcodeBuiltinProviderConfigFilePath: string;
-  /** Main 提前异步采集并过滤的本机 runtime 环境；只允许传给 InitLocal。 */
-  runtimeProcessEnvPatch?: Record<string, string>;
-}
+import type { HostInitMessage } from "./hostInitMessage.js";
+export type { HostInitMessage } from "./hostInitMessage.js";
+import { attachCuaDesktopEffects } from "../windows/cuaDesktopEffects.js";
 
 interface SpawnHostProcessOptions {
   onExitedRetryRequested?: () => void;
@@ -273,12 +257,22 @@ export function spawnHostProcess(
     options?.onExitedRetryRequested,
     () => isHostProcessDisposing(child),
   );
+  const desktopEffects = attachCuaDesktopEffects(
+    child,
+    win,
+    () =>
+      dependencies.windowHostProcessMap.get(windowId) === child && !isHostProcessDisposing(child),
+  );
   child.on("message", (message: unknown) => {
     const result = hostResponseMessageSchema.safeParse(message);
     if (!result.success) {
       return;
     }
 
+    if (result.data.type === HostResponseTypes.CuaDesktopRequest) {
+      desktopEffects(result.data);
+      return;
+    }
     if (result.data.type === HostResponseTypes.DatabaseStartupState) {
       databaseStartupRelay.receive(result.data.state);
       if (

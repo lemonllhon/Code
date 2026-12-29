@@ -92,6 +92,52 @@ function startServer({
   };
 }
 
+test(
+  "managed preview reassembles a large fragmented frame and adjacent UTF-8 message",
+  { timeout: 5000 },
+  async () => {
+    const data = "a".repeat(2 * 1024 * 1024);
+    const peer = startServer({
+      onFrame({ frame, socket }) {
+        if (frame.kind !== "desktop-connect") return false;
+        const payload = Buffer.from(
+          [
+            { id: frame.id, ok: true, applied: true },
+            { id: "a", kind: "desktop", command: { kind: "preview", data } },
+            { id: "b", kind: "desktop", command: { kind: "hide", sessionId: "中文" } },
+          ]
+            .map((v) => JSON.stringify(v))
+            .join("\n") + "\n",
+        );
+        for (let i = 0; i < payload.length; i += 16381)
+          socket.write(payload.subarray(i, i + 16381));
+        return true;
+      },
+    });
+    const seen = [],
+      done = Promise.withResolvers();
+    const client = createPipSessionClient(
+      clientOptions(await peer.listen(), {
+        onDesktopCommand(c) {
+          seen.push(c);
+          if (seen.length === 2) done.resolve();
+        },
+      }),
+    );
+    try {
+      await client.connect();
+      await done.promise;
+      assert.deepEqual(seen, [
+        { kind: "preview", data },
+        { kind: "hide", sessionId: "中文" },
+      ]);
+    } finally {
+      client.close();
+      await peer.close();
+    }
+  },
+);
+
 function clientOptions(socketPath, overrides = {}) {
   return {
     socketPath,

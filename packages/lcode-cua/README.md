@@ -14,9 +14,14 @@ reference so later coordinate actions cannot silently retarget after focus
 changes. The product runtime never executes native accessibility or input
 drivers inside `node_repl` or the Desktop Host process.
 
-On Windows, `LCODE_CUA_HELPER_E2E=1 pnpm --dir packages/lcode-cua e2e:helper`
-checks the public runtime, broker, real Helper, UIA tree, window screenshot,
-session close, and authenticated shutdown without sending input.
+After building the native desktop distribution, set `LCODE_CUA_PACKAGED_NODE_REPL_E2E=1`
+and run `pnpm --dir packages/lcode-cua e2e:packaged-node-repl`. Match the build's
+`LCODE_ENV` and `LCODE_PREVIEW_IDENTITY`. The release matrix checks the packaged
+CLI, official node_repl and authenticated Helper on Windows, macOS and Linux.
+The default probe stops only its own test session. On an isolated desktop with
+the required grants, also set `LCODE_CUA_PACKAGED_UI_E2E=1` to observe a new test
+window, set and read back Chinese text, and check its screenshot. The same
+optional variable in the build repository enables this interactive CI step.
 
 See `specs/computer-use-open-replacement.md` for the action surface, the
 wire contracts, permission ownership, model compatibility, and packaging

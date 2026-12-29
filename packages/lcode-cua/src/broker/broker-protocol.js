@@ -290,7 +290,7 @@ export function serializeResponse(response) {
   return `${line}\n`;
 }
 
-export async function dispatchRequest(backend, request) {
+export async function dispatchRequest(backend, request, connectionSignal) {
   let validated;
   try {
     validated = validateBrokerRequest(request);
@@ -314,6 +314,7 @@ export async function dispatchRequest(backend, request) {
     }
     const context = {
       request: validated,
+      ...(connectionSignal ? { connectionSignal } : {}),
       anonymous,
       readOnly: isReadOnlyBrokerMethod(validated.method),
     };
@@ -343,12 +344,12 @@ export async function dispatchRequest(backend, request) {
   }
 }
 
-export async function handleRequestLine(backend, line) {
+export async function handleRequestLine(backend, line, connectionSignal) {
   let request;
   try {
     request = parseRequestLineOrThrow(line);
   } catch (error) {
     return errorResponseFromException(error);
   }
-  return await dispatchRequest(backend, request);
+  return await dispatchRequest(backend, request, connectionSignal);
 }

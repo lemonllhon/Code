@@ -110,7 +110,10 @@ export function createPipSessionClient(options = {}) {
   }
 
   function terminate(socket, error) {
-    if (state.readySocket === socket) state.readySocket = undefined;
+    if (state.readySocket === socket) {
+      state.readySocket = undefined;
+      options.onDesktopDisconnect?.();
+    }
     state.sockets.delete(socket);
     failPendingForSocket(socket, error);
     if (!socket.destroyed) socket.destroy();
@@ -123,6 +126,27 @@ export function createPipSessionClient(options = {}) {
     } catch {
       diagnostic("bad_frame", "pip-session channel received a non-JSON frame");
       terminate(socket, codedError("pip-session channel received an invalid frame", "bad_frame"));
+      return;
+    }
+    if (
+      frame?.kind === "desktop" &&
+      state.readySocket === socket &&
+      options.onDesktopCommand &&
+      typeof frame.id === "string" &&
+      frame.id.length <= 64 &&
+      isRecord(frame.command)
+    ) {
+      const ack = frame.command.kind === "prepare" || frame.command.kind === "verify";
+      const reply = (ok) => {
+        if (ack && state.readySocket === socket && !socket.destroyed)
+          socket.write(
+            JSON.stringify({ id: frame.id, kind: "desktop-ack", ok: ok === true }) + "\n",
+          );
+      };
+      const valid = () => state.readySocket === socket && !socket.destroyed;
+      void Promise.resolve()
+        .then(() => valid() && options.onDesktopCommand(frame.command))
+        .then(reply, () => reply(false));
       return;
     }
     const entry = typeof frame?.id === "string" ? state.pending.get(frame.id) : undefined;
@@ -159,36 +183,32 @@ export function createPipSessionClient(options = {}) {
   }
 
   function attach(socket) {
-    let buffer = Buffer.alloc(0);
+    // 反向帧只在桌面适配器开启时用于可信 PNG，普通 PiP 客户端仍沿用 1 MiB 上限。
+    const frameLimit = options.onDesktopCommand ? 13 * 1024 * 1024 : MAX_FRAME_BYTES;
+    // 大截图会跨很多数据块，只在找到完整帧后拼接一次。
+    let pieces = [],
+      length = 0;
     const decoder = new TextDecoder("utf-8", { fatal: true });
     socket.setNoDelay(true);
     socket.on("data", (chunk) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      for (;;) {
-        const newline = buffer.indexOf(0x0a);
-        if (newline < 0) {
-          if (buffer.length > MAX_FRAME_BYTES) {
-            const error = codedError(
-              "pip-session channel frame exceeded the 1 MiB limit",
-              "bad_frame",
-            );
-            diagnostic(error.code, error.message);
-            terminate(socket, error);
-          }
-          return;
-        }
-        if (newline > MAX_FRAME_BYTES) {
-          const error = codedError(
-            "pip-session channel frame exceeded the 1 MiB limit",
-            "bad_frame",
-          );
+      let start = 0;
+      while (start < chunk.length && !socket.destroyed) {
+        const newline = chunk.indexOf(0x0a, start);
+        const part = chunk.subarray(start, newline < 0 ? chunk.length : newline);
+        length += part.length;
+        if (length > frameLimit) {
+          const error = codedError("pip-session channel frame exceeded the limit", "bad_frame");
           diagnostic(error.code, error.message);
           terminate(socket, error);
           return;
         }
-        const bytes = buffer.subarray(0, newline);
-        buffer = buffer.subarray(newline + 1);
-        if (bytes.length === 0) continue;
+        if (part.length) pieces.push(part);
+        if (newline < 0) return;
+        start = newline + 1;
+        if (!length) continue;
+        const bytes = pieces.length === 1 ? pieces[0] : Buffer.concat(pieces, length);
+        pieces = [];
+        length = 0;
         let line;
         try {
           line = decoder.decode(bytes);
@@ -285,6 +305,14 @@ export function createPipSessionClient(options = {}) {
       if (state.closed || socket.destroyed)
         throw codedError("pip-session client is closed", "closed");
       state.readySocket = socket;
+      if (options.onDesktopCommand) {
+        // 旧 Helper 严格拒绝未知事件。保留原 PiP 会话，双方均明确支持时才接收桌面请求。
+        try {
+          await request(socket, { kind: "desktop-connect" }, "event");
+        } catch (error) {
+          if (error?.code !== "invalid_request") throw error;
+        }
+      }
     } catch (error) {
       terminate(socket, error);
       throw error;
@@ -359,6 +387,7 @@ export function createPipSessionClient(options = {}) {
     close() {
       if (state.closed) return;
       state.closed = true;
+      if (state.readySocket) options.onDesktopDisconnect?.();
       state.readySocket = undefined;
       const error = codedError("pip-session client closed", "closed");
       for (const socket of state.sockets) terminate(socket, error);

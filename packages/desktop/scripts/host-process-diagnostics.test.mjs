@@ -139,7 +139,7 @@ test("production spawn requests pipes and wires structured logs, raw stderr and 
       import {EventEmitter} from 'node:events';
       import {PassThrough} from 'node:stream';
       export const spawned=[];
-      export const app={},BrowserWindow={};
+      export const app={},BrowserWindow={},clipboard={},screen={};
       export class MessageChannelMain {port1={};port2={}}
       export const utilityProcess={fork(modulePath,args,options){
         const child=Object.assign(new EventEmitter(),{pid:42,postMessage(){},
@@ -176,7 +176,10 @@ test("production spawn requests pipes and wires structured logs, raw stderr and 
   const { entries, logger } = recorder();
   const map = new Map();
   const running = new Map();
-  const win = { id: 1, webContents: { id: 7, postMessage() {} } };
+  const win = Object.assign(new EventEmitter(), {
+    id: 1,
+    webContents: { id: 7, postMessage() {} },
+  });
   const child = spawnHostProcess(
     win,
     "fixture",

@@ -12,7 +12,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { readPinnedCuaHelperReleaseConfig } from "../../../scripts/cua-helper-release-registry.mjs";
 import { resolveCuaReleaseArchiveForPackaging } from "./cua-release-local-resolver.mjs";
@@ -253,4 +253,29 @@ export async function verifyEmbeddedCuaRelease(release, outerAppPath) {
     return;
   }
   await verifyEmbeddedNodeCuaRelease(release);
+}
+
+export function createCuaReleaseChecks() {
+  // Linux 及没有签名的构建会跳过 afterSign。保留导入时的原始摘要到构建完成，
+  // 禁止在最终阶段从产物重新登记可信摘要，防止漏掉签名或后续 hook 改写的内容。
+  const imported = new Map();
+  const verify = async (resourcesDir) => {
+    const release = imported.get(resourcesDir);
+    await verifyEmbeddedCuaRelease(
+      release,
+      release?.platform === "darwin" ? resolve(resourcesDir, "../..") : undefined,
+    );
+  };
+  return {
+    record(resourcesDir, release) {
+      imported.set(resourcesDir, release);
+    },
+    afterSign: verify,
+    async afterAllArtifactBuild() {
+      if (imported.size === 0) throw new Error("Missing imported CUA Helper release record");
+      for (const directory of imported.keys()) await verify(directory);
+      imported.clear();
+      return [];
+    },
+  };
 }

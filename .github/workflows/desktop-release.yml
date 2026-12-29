@@ -72,7 +72,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm libarchive-tools fakeroot ruby-dev xz-utils
+          sudo apt-get install -y rpm libarchive-tools fakeroot ruby-dev xz-utils xvfb xauth dbus-x11 at-spi2-core libxkbcommon0 libxtst6 libgtk-3-0t64 libnss3 libasound2t64
           sudo gem install fpm --no-document
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -106,6 +106,17 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Package and verify desktop app identity
         run: pnpm bundle:desktop -- --os ${{ matrix.os }} --arch ${{ matrix.arch }}
+      - name: Verify packaged Computer Use through the official node_repl
+        shell: bash
+        env:
+          LCODE_CUA_PACKAGED_NODE_REPL_E2E: "1"
+          LCODE_CUA_PACKAGED_UI_E2E: ${{ vars.LCODE_CUA_PACKAGED_UI_E2E || '0' }}
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            xvfb-run -a env XDG_SESSION_TYPE=x11 XA11Y_LINUX_INPUT_BACKEND=x11 dbus-run-session -- node packages/lcode-cua/scripts/e2e-packaged-node-repl.mjs
+          else
+            node packages/lcode-cua/scripts/e2e-packaged-node-repl.mjs
+          fi
       - name: Stage versioned installers
         run: node scripts/stage-release-artifacts.mjs ${{ steps.version.outputs.version }} ${{ matrix.os }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7

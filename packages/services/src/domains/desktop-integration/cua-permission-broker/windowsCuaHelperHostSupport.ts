@@ -1,6 +1,10 @@
 import { fork as nodeFork, type ForkOptions } from "node:child_process";
 
+import { LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY } from "@lcode/shared";
 import {
+  BROKER_CAPABILITY_ENV,
+  BROKER_GENERATION_ENV,
+  type CuaStartupReason,
   mintBrokerSocketPath,
   probeHelperHealth,
   type HelperHealth,
@@ -13,7 +17,36 @@ import type { ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import type { WindowsCuaRuntime } from "./windowsCuaDevRuntime.js";
 
 const CONTROL_PROTOCOL = WINDOWS_DEV_CONTROL_PROTOCOL;
-export const ADDON_ENV = HELPER_ADDON_ENV;
+export function helperChildEnv(runtime: WindowsCuaRuntime): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...runtime.commandEnv,
+    [HELPER_ADDON_ENV]: runtime.addonPath,
+    ELECTRON_RUN_AS_NODE: "1",
+    LCODE_CUA_DESKTOP_CHANNEL: "1",
+  };
+  // 根因：argv/env 可被同机进程检查；常驻 Helper 只能在 exact child 发出 nonce 后经 IPC 取凭据。
+  delete env[LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY];
+  delete env[BROKER_CAPABILITY_ENV];
+  delete env[BROKER_GENERATION_ENV];
+  return env;
+}
+
+const startupReasons = new Set<CuaStartupReason>([
+  "NO_DISPLAY",
+  "X11_DISPLAY_REQUIRED",
+  "INVALID_BACKEND",
+  "UINPUT_DENIED",
+  "ATSPI_UNAVAILABLE",
+  "INPUT_UNAVAILABLE",
+  "NATIVE_UNAVAILABLE",
+]);
+
+export function startupReason(error: unknown): CuaStartupReason | undefined {
+  if (!error || typeof error !== "object" || !("reasonCode" in error)) return undefined;
+  const reason = error.reasonCode;
+  return startupReasons.has(reason as CuaStartupReason) ? (reason as CuaStartupReason) : undefined;
+}
 
 export interface WindowsCuaChild {
   readonly pid?: number;
@@ -188,7 +221,12 @@ export class WindowsCuaChildLifecycle {
 type WindowsDevHelperControlMessage =
   | { protocol: typeof CONTROL_PROTOCOL; type: "transport_ready"; socketPath: string; pid: number }
   | { protocol: typeof CONTROL_PROTOCOL; type: "ready"; socketPath: string; pid: number }
-  | { protocol: typeof CONTROL_PROTOCOL; type: "error"; message: string };
+  | {
+      protocol: typeof CONTROL_PROTOCOL;
+      type: "error";
+      message: string;
+      reasonCode?: CuaStartupReason;
+    };
 
 /**
  * Parse a `lcode-cua-windows-dev/v1` control message from the helper child.
@@ -212,7 +250,12 @@ export function parseReadyMessage(
     if (typeof value.message !== "string" || value.message.length === 0) {
       return null;
     }
-    return { protocol: CONTROL_PROTOCOL, type: "error", message: value.message };
+    return {
+      protocol: CONTROL_PROTOCOL,
+      type: "error",
+      message: value.message,
+      reasonCode: startupReason(value),
+    };
   }
   if (value.type !== "ready" && value.type !== "transport_ready") return "ignore";
   if (

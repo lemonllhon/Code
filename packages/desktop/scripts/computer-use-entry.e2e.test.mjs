@@ -44,8 +44,9 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       const root=createRoot(document.getElementById("root"));
       window.calls=[];
       window.platform={executeDesktopCommand:async()=>{}};
-      window.services={cuaPermissionService:{testWindowRead:(path,identity)=>{
-        window.calls.push([path,identity]); return new Promise(done=>window.finish=done);
+      window.services={cuaPermissionService:{testWindowRead:(path,identity,options)=>{
+        window.calls.push([path,identity]); window.lastOptions=options;
+        return new Promise(done=>window.finish=done);
       }}};
       window.render=(screen,args)=>{
         window.openSettings=()=>window.render(consumeInitialSettingsSection(),args);
@@ -77,9 +78,13 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       },
     ],
   });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.LCODE_TEST_BROWSER_PATH });
   t.after(() => browser.close());
-  for (const userAgent of ["X11; Linux x86_64", "Windows NT 10.0"]) {
+  for (const userAgent of [
+    "X11; Linux x86_64",
+    "Windows NT 10.0",
+    "Macintosh; Intel Mac OS X 14_0",
+  ]) {
     const page = await browser.newPage({ userAgent });
     await page.route("http://cua.test/", (route) =>
       route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }),
@@ -88,6 +93,7 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     const local = {
       isDesktop: true,
+      isMacDesktop: userAgent.startsWith("Macintosh"),
       isWindowsDesktop: userAgent.startsWith("Windows"),
       workspacePath: "/a",
       workspaceIdentity: "one",
@@ -101,10 +107,13 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
     assert.equal(await entry.count(), 0);
     await render("composer", { ...local, remoteSessionId: "remote" });
     assert.equal(await entry.count(), 0);
-    await render("composer", local);
-    await entry.waitFor();
-    assert.equal(await entry.getAttribute("data-cua-state"), "enabled");
-    await entry.click();
+    if (local.isMacDesktop) await render("computerUse", local);
+    else {
+      await render("composer", local);
+      await entry.waitFor();
+      assert.equal(await entry.getAttribute("data-cua-state"), "enabled");
+      await entry.click();
+    }
     const check = page.getByRole("button", { name: "测试窗口读取" });
     await check.waitFor();
     assert.deepEqual(await page.evaluate(() => window.calls), []);
@@ -113,6 +122,7 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       button.click();
     });
     assert.deepEqual(await page.evaluate(() => window.calls), [["/a", "one"]]);
+    assert.notEqual(await page.evaluate(() => window.lastOptions?.probeWindowCapture), true);
     await page.evaluate(() => window.finish({ ok: false, reason: "window-not-found" }));
     await page.getByRole("status").filter({ hasText: "没有找到 LCode 窗口" }).waitFor();
     await check.click();
@@ -122,6 +132,37 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
     await check.click();
     await page.evaluate(() => window.finish({ ok: true }));
     await page.getByRole("status").filter({ hasText: "已验证可以读取 LCode 窗口" }).waitFor();
+    await page.setViewportSize({ width: 375, height: 812 });
+    const capture = page.getByRole("button", { name: "检测窗口截图" });
+    await capture.press("Enter", { timeout: 2500 });
+    await page.waitForFunction(() => window.lastOptions?.probeWindowCapture === true);
+    await page.evaluate(() =>
+      window.finish({
+        ok: true,
+        capture: "failed",
+        diagnostics: {
+          helperVersion: "1.0.8",
+          features: ["interrupt", "inputProbe"],
+          keyboard: true,
+          pointer: true,
+          text: false,
+        },
+      }),
+    );
+    const result = page.getByRole("status").filter({ hasText: "1.0.8" });
+    await result.waitFor({ timeout: 2500 });
+    assert.match(await result.innerText(), /窗口截图\s*检测失败/u);
+    assert.match(await result.innerText(), /键盘\s*接口就绪/u);
+    assert.match(await result.innerText(), /文字输入\s*接口不可用/u);
+    await check.click();
+    await page.evaluate(() => window.finish({ ok: true, diagnostics: {} }));
+    await page.getByRole("status").filter({ hasText: "未声明版本" }).waitFor({ timeout: 2500 });
+    assert.equal(await result.count(), 0);
+    await check.click();
+    await page.evaluate(() =>
+      window.finish({ ok: false, reason: "helper-start-failed", reasonCode: "UINPUT_DENIED" }),
+    );
+    await page.getByRole("status").filter({ hasText: "/dev/uinput" }).waitFor({ timeout: 2500 });
     await render("computerUse", { ...local, remoteSessionId: "remote" });
     assert.equal(await check.count(), 0);
     await page.close();

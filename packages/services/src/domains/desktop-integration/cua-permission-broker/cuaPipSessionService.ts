@@ -1,3 +1,4 @@
+import { createCuaDesktopBridge, type CuaParentPort } from "./cuaDesktopBridge.js";
 import type { PipSessionEvent, PipSessionSnapshot } from "@lcode/lcode-cua/pip-session";
 import {
   createPipSessionClient,
@@ -80,11 +81,12 @@ function redactCapability(message: unknown, ...capabilities: Array<string | unde
 
 export function createCuaPipSessionService(options: {
   enabled: boolean;
+  parentPort?: CuaParentPort | null;
   /** null 表示启动所有者已确认不可用，undefined 表示凭据仍可能到达。 */
   resolveCredentials: () => Promise<CuaPipPresentationCredentials | null | undefined>;
   createClient?: (options: PipSessionClientOptions) => PipSessionClient;
   logger?: ServiceLogger;
-}): CuaPipSessionService {
+}): CuaPipSessionService & { connectDesktop(): Promise<void> } {
   const logger = options.logger ?? createServiceLogger("cua-pip-session");
   const clientFactory = options.createClient ?? createPipSessionClient;
   const activeTurnBySession = new Map<string, TurnStartedEvent>();
@@ -107,6 +109,11 @@ export function createCuaPipSessionService(options: {
     turns: [...activeTurnBySession.values()].map((event) => ({ ...event })),
     ...(latestFocus ? { focus: { ...latestFocus } } : {}),
   });
+
+  const desktop =
+    options.enabled && options.parentPort
+      ? createCuaDesktopBridge(options.parentPort, getSnapshot)
+      : undefined;
 
   const eventIsNewerThanTurn = (
     event: Exclude<PipSessionEvent, FocusEvent>,
@@ -227,6 +234,9 @@ export function createCuaPipSessionService(options: {
       capability: credentials.capability,
       generation: credentials.generation,
       getSnapshot,
+      ...(desktop
+        ? { onDesktopCommand: desktop.execute, onDesktopDisconnect: desktop.disconnect }
+        : {}),
       onDiagnostic: (diagnostic) => {
         const safeMessage = redactCapability(diagnostic.message ?? "", credentials.capability);
         const message = `${diagnostic.code}: ${safeMessage}`;
@@ -291,6 +301,7 @@ export function createCuaPipSessionService(options: {
     // 期间发生的重连握手可能重新展示已经结束的 turn。
     const wasActive = activeTurnBySession.size > 0;
     updateSnapshot(event);
+    desktop?.reconcile();
     if (
       (wasActive && activeTurnBySession.size === 0) ||
       (!wasActive && event.kind === "turn-started")
@@ -351,10 +362,22 @@ export function createCuaPipSessionService(options: {
   };
 
   return {
+    // 诊断时可能尚无活动轮次。协商桌面能力，不合成焦点或 turn，也不阻断基本窗口检查。
+    connectDesktop() {
+      tail = tail
+        .then(async () => {
+          if (!disposed && desktop) await getClient();
+        })
+        .catch(() => {
+          logger.debug(undefined, "desktop handshake unavailable during diagnostics");
+        });
+      return tail;
+    },
     publishFocus: publish,
     publishLifecycle: publish,
     dispose() {
       disposed = true;
+      desktop?.dispose();
       cancelReconnectRetry();
       activeTurnBySession.clear();
       latestFocus = undefined;
