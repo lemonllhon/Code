@@ -574,3 +574,95 @@ test("L15: reasoning durationMs is projected identically across live streaming a
   assert.equal(liveReasoning[0]!.createdAt, 1_000);
   assert.equal(liveReasoning[0]!.durationMs, 6_200);
 });
+
+test("L15: multi-turn cold hydration preserves real tool part timestamps relative to the later turn start", () => {
+  const sessionStart = 1_797_418_134_649;
+  const laterTurnStart = 1_798_479_917_067;
+  const messages = [
+    {
+      info: {
+        id: "user-old",
+        role: "user",
+        time: { created: sessionStart },
+        modelSelection: { providerId: "fixture", modelId: "fixture" },
+        anchor: { turnId: "turn-old" },
+      },
+      parts: [{ type: "text", id: "u-old", text: "old turn" }],
+    },
+    {
+      info: {
+        id: "assistant-old",
+        role: "assistant",
+        parentID: "user-old",
+        time: { created: sessionStart + 100, completed: sessionStart + 200 },
+        anchor: { turnId: "turn-old" },
+      },
+      parts: [{ type: "text", id: "a-old", text: "old reply" }],
+    },
+    {
+      info: {
+        id: "user-new",
+        role: "user",
+        time: { created: laterTurnStart },
+        modelSelection: { providerId: "fixture", modelId: "fixture" },
+        anchor: { turnId: "turn-new" },
+      },
+      parts: [{ type: "text", id: "u-new", text: "release v7.0.1" }],
+    },
+    {
+      info: {
+        id: "assistant-new",
+        role: "assistant",
+        parentID: "user-new",
+        time: { created: laterTurnStart + 500, completed: laterTurnStart + 382_800 },
+        anchor: { turnId: "turn-new" },
+      },
+      parts: [
+        {
+          type: "tool",
+          id: "tool-bash",
+          tool: "Bash",
+          callID: "call-bash",
+          state: {
+            status: "completed",
+            input: { command: "pnpm verify", description: "Verify release" },
+            output: "ok",
+            time: { start: laterTurnStart + 9_649, end: laterTurnStart + 16_089 },
+          },
+        },
+        {
+          type: "tool",
+          id: "tool-todo",
+          tool: "TodoWrite",
+          callID: "call-todo",
+          state: {
+            status: "completed",
+            input: { todos: [{ content: "Run gates", status: "in_progress" }] },
+            output: "ok",
+            time: { start: laterTurnStart + 20_796, end: laterTurnStart + 20_802 },
+          },
+        },
+      ],
+    },
+  ] as unknown as MessageWithParts[];
+
+  const publisher = new ConversationTopicPublisher("fixture-tool-ts", "epoch");
+  publisher.rehydrate(
+    synthesizeEventsFromMessages(messages, {
+      sessionId: "fixture-tool-ts",
+      baseTimestampMs: sessionStart,
+    }),
+  );
+  const tools = publisher
+    .getSnapshot()
+    .rows.window.filter(
+      (row): row is Extract<typeof row, { kind: "toolCall" }> =>
+        row.kind === "toolCall" &&
+        (row.toolCallId === "call-bash" || row.toolCallId === "call-todo"),
+    );
+  assert.equal(tools.length, 2);
+  assert.equal(tools[0]!.createdAt, laterTurnStart + 9_649);
+  assert.equal(tools[0]!.endedAt, laterTurnStart + 16_089);
+  assert.equal(tools[1]!.createdAt, laterTurnStart + 20_796);
+  assert.equal(tools[1]!.endedAt, laterTurnStart + 20_802);
+});

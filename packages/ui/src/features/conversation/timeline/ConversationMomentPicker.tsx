@@ -80,6 +80,7 @@ export function ConversationMomentPicker({
       .slice(0, Math.max(0, moments.length - limit))
       .find((moment) => moment.id === selected.id);
   const visibleMoments = earlierSelection ? [earlierSelection, ...recent] : recent;
+  const hasAnyTime = visibleMoments.some((candidate) => Boolean(candidate.time));
   const label = intl.formatMessage({ id: "chat.history.moments" });
   const title = selected
     ? [selected.time, conversationMomentTitle(selected, office)].filter(Boolean).join(" · ")
@@ -169,14 +170,20 @@ export function ConversationMomentPicker({
                   textValue={conversationMomentTitle(moment, office)}
                   className="items-start py-2 text-ui-sm leading-snug data-[state=checked]:bg-selected data-[state=checked]:font-medium"
                 >
-                  <div className="grid min-w-0 flex-1 grid-cols-[8ch_minmax(0,1fr)] items-baseline gap-2">
-                    <span className="whitespace-nowrap text-foreground-subtle tabular-nums">
-                      {moment.time}
-                    </span>
-                    <span className="border-s border-border ps-2">
+                  {hasAnyTime ? (
+                    <div className="grid min-w-0 flex-1 grid-cols-[8ch_minmax(0,1fr)] items-baseline gap-2">
+                      <span className="whitespace-nowrap text-foreground-subtle tabular-nums">
+                        {moment.time ?? "—"}
+                      </span>
+                      <span className="border-s border-border ps-2">
+                        {conversationMomentTitle(moment, office)}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="min-w-0 flex-1">
                       {conversationMomentTitle(moment, office)}
                     </span>
-                  </div>
+                  )}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

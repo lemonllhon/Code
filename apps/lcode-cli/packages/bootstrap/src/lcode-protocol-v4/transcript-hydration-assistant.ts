@@ -34,7 +34,12 @@ import {
   isPersistedStreamRecoveryDiscard,
 } from "./transcript-hydration-errors.js";
 
-import { messageCreatedAtMs, normalizeTurnResult, reasoningTimeBounds } from "./transcript-hydration-values.js";
+import {
+  messageCreatedAtMs,
+  normalizeTurnResult,
+  reasoningTimeBounds,
+  toolPartTimeBounds,
+} from "./transcript-hydration-values.js";
 
 import { synthesizeGoalVerificationPart } from "./transcript-hydration-goal.js";
 
@@ -181,6 +186,9 @@ function synthesizeToolPart(
   const persistedMetadata = parseCompletedToolPartMetadata(
     "metadata" in part.state ? part.state.metadata : part.metadata,
   );
+  // 原因：冷恢复未透传 tool part.state.time，多轮老会话的工具行退回整段会话首条消息时间，
+  // 导致时刻菜单 elapsed(createdAt, turn.startedAt) 全为 undefined、左侧时间列空白。
+  const timeBounds = toolPartTimeBounds(part);
   push(
     SessionEventType.ToolCallScheduled,
     {
@@ -192,6 +200,7 @@ function synthesizeToolPart(
       schedule: stableToolSchedule(toolCallId),
     },
     turnId,
+    timeBounds?.start,
   );
 
   const started =
@@ -206,13 +215,10 @@ function synthesizeToolPart(
         toolCallId,
         toolName: part.tool,
         ...(persistedMetadata?.display ? { display: persistedMetadata.display } : {}),
-        startedAt: new Date(
-          "time" in part.state && typeof part.state.time.start === "number"
-            ? part.state.time.start
-            : 0,
-        ),
+        startedAt: new Date(timeBounds?.start ?? 0),
       },
       turnId,
+      timeBounds?.start,
     );
   }
 
@@ -234,6 +240,7 @@ function synthesizeToolPart(
         },
       },
       turnId,
+      timeBounds?.end,
     );
     return { resultType: "success", toolCallCount: 1 };
   }
@@ -256,6 +263,7 @@ function synthesizeToolPart(
         },
       },
       turnId,
+      timeBounds?.end,
     );
     return { resultType: "success", toolCallCount: 1 };
   }

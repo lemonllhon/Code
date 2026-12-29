@@ -228,9 +228,18 @@ export function buildConversationWorkMoments(
     rows: readonly MomentRow[],
     officeTitle?: string,
   ) {
+    const anchorTime =
+      anchor.kind === "toolCall" &&
+      typeof anchor.startedAt === "number" &&
+      Number.isFinite(anchor.startedAt) &&
+      startedAt !== undefined &&
+      anchor.createdAt < startedAt &&
+      anchor.startedAt >= startedAt
+        ? anchor.startedAt
+        : anchor.createdAt;
     moments.push({
       id: String(anchor.rowId),
-      time: elapsed(anchor.createdAt, startedAt),
+      time: elapsed(anchorTime, startedAt),
       title: title.slice(0, 160).replace(/\s+/gu, " ").trim(),
       officeTitle: officeTitle?.slice(0, 160),
       rows,

@@ -590,6 +590,10 @@ cold: reasoning part(time.start, time.end) ────────┴→ Produc
   - `ExploreToolRenderer` 复用 `exploreToolCall.ts` 的引号感知分段与命令位剥离函数，子桶 `search`/`list`/`file` 仅依据工具 `kind` 与命令位匹配判断，避免路径名含 `dir`/`find`/`search` 误判。
 - **思考行跨边界兜底收口**（`product-projection-model-stream.ts`）：
   - 若上游供应商跳过 `reasoning_end` 而直接进入 `text_start`/`text_delta`（开新正文）或 `tool_input_start`，投影层先按当前事件时间戳关闭挂起的 `streamingReasoningRowId` 并结算 `durationMs`（停止态保持 `interrupted`），防止耗时被拖长至 `TurnComplete`。
+- **冷恢复工具时间戳还原与「时刻」菜单空白列防护**（`transcript-hydration-values.ts`、`transcript-hydration-assistant.ts`、`conversationWorkMoments.ts`、`ConversationMomentPicker.tsx`）：
+  - `synthesizeToolPart` 此前未向 `ToolCallScheduled` / `ToolCallStarted` / `ToolCallResult` 透传 `part.state.time.start/end`，软件重启冷恢复时多轮老会话的工具 `createdAt` 退回整段会话首条消息时间（远早于当轮 `header.startedAt`），导致 `elapsed()` 全部返回 `undefined`，「时刻」菜单左侧时间列空白。
+  - 现通过纯函数 `toolPartTimeBounds`（有限数字且 `start > 0`，`end >= start`）在 `ToolCallScheduled` / `ToolCallStarted` 透传 `start`，在 `ToolCallResult` 透传 `end`；无时间戳旧记录保持既有确定性序位时间不变。
+  - `buildConversationWorkMoments` 在 `anchor.createdAt < startedAt` 且工具行具备有效的 `startedAt >= startedAt` 时回退使用 `anchor.startedAt`；`ConversationMomentPicker` 仅在可见条目至少有一项带 `time` 时渲染左侧 `8ch` 时间列，避免无时间戳历史记录出现空白占位栏。
 
 - **L15**：
   - 单测验证：

@@ -36,6 +36,16 @@ export function reasoningTimeBounds(
   return end !== undefined && end >= start ? { start, end } : { start };
 }
 
+export function toolPartTimeBounds(
+  part: Extract<MessagePart, { type: "tool" }>,
+): { start: number; end?: number } | undefined {
+  if (!("time" in part.state)) return undefined;
+  const start = finiteTimeMs(part.state.time.start);
+  if (start === undefined || start <= 0) return undefined;
+  const end = "end" in part.state.time ? finiteTimeMs(part.state.time.end) : undefined;
+  return end !== undefined && end >= start ? { start, end } : { start };
+}
+
 export function messageCreatedAtMs(message: MessageWithParts): number | undefined {
   return finiteTimeMs(message.info.time.created);
 }
