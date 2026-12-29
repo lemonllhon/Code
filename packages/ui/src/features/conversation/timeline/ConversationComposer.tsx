@@ -2786,7 +2786,7 @@ function ConversationComposerImpl({
           reserveStatusBarSlot={reserveStatusBarSlot}
           statusBarPosition={statusBarPreferences.position}
           betweenCancelAndSubmitAction={
-            voiceDictation.supported && (
+            voiceDictation.enabled && (
               <VoiceInputMicButton
                 active={voiceDictation.isActive}
                 hasAvailableService={voiceDictation.hasAvailableService}

@@ -1,5 +1,17 @@
 import type { VoiceActiveDictationState, VoiceDictationEvent } from "../model/voiceInputTypes.js";
 
+export const IDLE_VOICE_DICTATION_SNAPSHOT = {
+  phase: "idle" as const,
+  attemptId: null,
+  interimText: "",
+  finalText: null,
+  fallbackReason: null,
+  errorCode: null,
+  errorMessage: null,
+  canAdoptPreview: false,
+  conflict: null,
+};
+
 export interface VoiceAttemptTracker {
   attemptId: string;
   generation: number;

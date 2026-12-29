@@ -45,6 +45,7 @@ import { useVoiceSettingsActions } from "./useVoiceSettingsActions.js";
 import { VoiceChannelDialog } from "./VoiceChannelDialog.js";
 import { VoiceDockerComposeDialog } from "./VoiceDockerComposeDialog.js";
 import { VoiceInputChannelRow } from "./VoiceInputChannelRow.js";
+import { VoiceInputEnableRow } from "./VoiceInputEnableRow.js";
 import { VoiceLocalModelsDialog } from "./VoiceLocalModelsDialog.js";
 import { VoicePaidProbeConfirmDialog } from "./VoicePaidProbeConfirmDialog.js";
 
@@ -208,6 +209,7 @@ export function VoiceInputSettingsCard({
         }
       >
         <div className="space-y-3 p-4 pb-3">
+          <VoiceInputEnableRow />
           {hostState === "failed" ? (
             <SettingsNotice tone="warning" role="status">
               {text("voiceInput.card.loadFailed")}{" "}

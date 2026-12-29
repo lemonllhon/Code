@@ -242,18 +242,20 @@ function VoiceFixtureApp() {
                 <span className="px-2 text-ui-xs text-foreground-subtle">完全访问 · 模型</span>
               }
               betweenCancelAndSubmitAction={
-                <VoiceInputMicButton
-                  active={dictation.isActive}
-                  hasAvailableService={dictation.hasAvailableService}
-                  onCancel={dictation.cancel}
-                  onClick={() => {
-                    if (!dictation.hasAvailableService) {
-                      openSettings();
-                      return;
-                    }
-                    dictation.handleMicClick();
-                  }}
-                />
+                dictation.enabled && (
+                  <VoiceInputMicButton
+                    active={dictation.isActive}
+                    hasAvailableService={dictation.hasAvailableService}
+                    onCancel={dictation.cancel}
+                    onClick={() => {
+                      if (!dictation.hasAvailableService) {
+                        openSettings();
+                        return;
+                      }
+                      dictation.handleMicClick();
+                    }}
+                  />
+                )
               }
               voiceStrip={
                 <VoiceInputStrip
@@ -301,6 +303,7 @@ function VoiceFixtureApp() {
 }
 
 let receive: (event: VoiceDictationEvent) => void = () => {};
+let fixtureSettings = appSettingsSchema.parse({});
 const stubServices = {
   voiceInputService: {
     getSnapshot: async () => ({
@@ -357,8 +360,11 @@ const stubServices = {
     async cancelDictation() {},
   },
   settingService: {
-    get: async () => appSettingsSchema.parse({}),
-    update: async () => {},
+    get: async () => fixtureSettings,
+    update: async (patch: Record<string, unknown>) => {
+      fixtureSettings = appSettingsSchema.parse({ ...fixtureSettings, ...patch });
+      return fixtureSettings;
+    },
   },
   modelSelectionService: {
     getView: async () => ({

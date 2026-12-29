@@ -9,6 +9,7 @@ import {
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
 import type { ComposerVoiceSelectionSnapshot } from "@/features/composer/voiceInsertion.js";
 import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
 import {
   useOptionalVoiceInputAdapter,
   useVoiceInputSupported,
@@ -18,19 +19,10 @@ import { navigateToVoiceInputSettings } from "../model/voiceInputNavigation.js";
 import { useVoiceInputStore } from "../model/voiceInputStore.js";
 import type { VoiceDictationEvent } from "../model/voiceInputTypes.js";
 import { useVoiceCapture } from "./useVoiceCapture.js";
-import { processVoiceAdapterEvent } from "./voiceDictationEventHandler.js";
-
-const IDLE_SNAPSHOT = {
-  phase: "idle" as const,
-  attemptId: null,
-  interimText: "",
-  finalText: null,
-  fallbackReason: null,
-  errorCode: null,
-  errorMessage: null,
-  canAdoptPreview: false,
-  conflict: null,
-};
+import {
+  IDLE_VOICE_DICTATION_SNAPSHOT as IDLE_SNAPSHOT,
+  processVoiceAdapterEvent,
+} from "./voiceDictationEventHandler.js";
 
 export function useVoiceDictation({
   inputApiRef,
@@ -51,6 +43,8 @@ export function useVoiceDictation({
 }) {
   const adapter = useOptionalVoiceInputAdapter();
   const supported = useVoiceInputSupported();
+  const { settings } = useSettings();
+  const enabled = supported && settings?.voiceInputEnabled === true;
   const activeTabId = useOptionalTabStore((state) => state.activeTabId);
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const channels = useVoiceInputStore((state) => state.channels);
@@ -205,6 +199,7 @@ export function useVoiceDictation({
   );
 
   const start = useCallback(async () => {
+    if (!enabled) return;
     const phase = useVoiceInputStore.getState().dictation.phase;
     if (phase !== "idle" && phase !== "error") return;
     if (!summary.effectivePrimary) {
@@ -274,6 +269,7 @@ export function useVoiceDictation({
     }
   }, [
     adapter,
+    enabled,
     draftResetVersion,
     handleAdapterEvent,
     inputApiRef,
@@ -372,8 +368,14 @@ export function useVoiceDictation({
     };
   }, [blocksSubmit, cancel]);
 
+  // 关闭总开关时自动取消正在进行的听写，防止开关关闭后后台仍继续录音或回填。
+  useEffect(() => {
+    if (!enabled && activeAttemptRef.current) cancel();
+  }, [enabled, cancel]);
+
   return {
     supported,
+    enabled,
     state: visibleState,
     hasAvailableService: summary.effectivePrimary !== null,
     blocksSubmit,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
+import { appSettingsSchema } from "@lcode/shared";
 import {
   VOICE_INPUT_STORAGE_KEY,
   createDefaultLocalModels,
@@ -68,6 +69,10 @@ describe("voice-input store & priority semantics", () => {
       },
     });
     useVoiceInputStore.getState().resetStoreForTests();
+  });
+
+  it("starts with voice input master switch off by default", () => {
+    assert.equal(appSettingsSchema.parse({}).voiceInputEnabled, false);
   });
 
   it("starts with no enabled remote endpoint", () => {

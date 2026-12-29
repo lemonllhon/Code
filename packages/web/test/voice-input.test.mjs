@@ -18,6 +18,22 @@ test(
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/voice-input.html?locale=zh-CN&theme=kraft`,
     );
+    // 0. 总开关默认关闭：输入框内必须隐藏麦克风入口，进入设置打开开关后才显示
+    await page.getByTestId("fixture-composer-input").waitFor();
+    assert.equal(await page.getByTestId("voice-input-mic-button").count(), 0);
+    await page.getByTestId("fixture-tab-settings").click();
+    await page.getByTestId("configuration-tab-voice").click();
+    const masterToggle = page.getByTestId("voice-input-enabled-toggle");
+    await masterToggle.waitFor();
+    assert.equal(await masterToggle.getAttribute("aria-checked"), "false");
+    await masterToggle.click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="voice-input-enabled-toggle"]')
+          ?.getAttribute("aria-checked") === "true",
+    );
+    await page.getByTestId("fixture-tab-composer").click();
     await page.getByTestId("voice-input-mic-button").waitFor();
 
     // 1. 空配置首击麦克风：直达「语音输入」标签页并隐藏项目选择器、保留原草稿、绝不调用 getUserMedia
@@ -182,6 +198,19 @@ test(
     const sentCount = await page.evaluate(() => window.__voiceFixture.sentTexts.length);
     assert.equal(sentCount, 0);
 
+    // 9. 关闭总开关后，返回输入框必须重新隐藏麦克风按钮
+    await page.getByTestId("fixture-tab-settings").click();
+    await page.getByTestId("configuration-tab-voice").click();
+    await page.getByTestId("voice-input-enabled-toggle").click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="voice-input-enabled-toggle"]')
+          ?.getAttribute("aria-checked") === "false",
+    );
+    await page.getByTestId("fixture-tab-composer").click();
+    await page.getByTestId("voice-input-mic-button").waitFor({ state: "detached" });
+
     assert.deepEqual(errors, []);
   },
 );
@@ -254,6 +283,13 @@ test(
       `http://127.0.0.1:${port}/test/fixtures/voice-input.html?mode=host&view=settings`,
     );
     await page.getByTestId("configuration-tab-voice").click();
+    await page.getByTestId("voice-input-enabled-toggle").click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="voice-input-enabled-toggle"]')
+          ?.getAttribute("aria-checked") === "true",
+    );
     await page.getByTestId("voice-channel-edit-host-1").click();
     await page.getByTestId("voice-channel-url-input").fill("ws://127.0.0.1:3001");
     assert.equal(
