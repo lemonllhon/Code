@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isRemoteWorkspaceIdentity,
   type AgentSummary,
@@ -9,6 +9,7 @@ import {
 import type {
   CommandAck,
   CommandType,
+  ConversationRow,
   ConversationSnapshot,
   ToolCallRow,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -129,10 +130,23 @@ export function useConversationContextReadout(params: {
     return null;
   }, [draftModel?.model, draftModel?.provider, snapshot?.config]);
 
+  // 原因：流式 delta 每次都会生成新的 rows.window 数组引用，但项目规则/记忆召回/模型提示词仅依赖 turnHeader 行。
+  // 按 turnHeader 元素引用稳定数组，避免运行期每秒数十次无意义重建 readout model 与悬停预览重渲染。
+  const stableTurnHeadersRef = useRef<readonly ConversationRow[]>([]);
+  const nextTurnHeaders = (snapshot?.rows.window ?? []).filter((row) => row.kind === "turnHeader");
+  const prevTurnHeaders = stableTurnHeadersRef.current;
+  if (
+    nextTurnHeaders.length !== prevTurnHeaders.length ||
+    nextTurnHeaders.some((row, index) => row !== prevTurnHeaders[index])
+  ) {
+    stableTurnHeadersRef.current = nextTurnHeaders;
+  }
+  const stableTurnHeaders = stableTurnHeadersRef.current;
+
   const model = useMemo(
     () =>
       buildConversationContextReadoutModel({
-        rows: snapshot?.rows.window,
+        rows: stableTurnHeaders,
         mutedMemoryFilenames: snapshot?.config.mutedMemoryFilenames,
         promptLibrary,
         promptProjectKey,
@@ -144,7 +158,7 @@ export function useConversationContextReadout(params: {
       promptLibrary,
       promptProjectKey,
       snapshot?.config.mutedMemoryFilenames,
-      snapshot?.rows.window,
+      stableTurnHeaders,
       workspacePath,
     ],
   );

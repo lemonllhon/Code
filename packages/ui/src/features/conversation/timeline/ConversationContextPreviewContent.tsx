@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2Icon } from "lucide-react";
 import type { InstructionProjectFacts } from "@lcode/shared";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -157,6 +157,18 @@ export function RulePreviewBody({
   loadRulePreview?: (rule: ProjectRuleReadoutItem) => Promise<ContextRulePreviewResult>;
 }) {
   const { intl } = useLCodeIntl();
+  const ruleRef = useRef(rule);
+  ruleRef.current = rule;
+  // 原因：运行态每次流式 delta 都会重建 ProjectRuleReadoutItem 对象引用；
+  // 此前 effect 依赖整个 rule 对象，导致每帧重跑并先 setState("loading") 再从缓存回填，形成高频闪烁。
+  // 修复依据：仅按稳定内容键（路径 + revision 或 facts 标识）触发加载，键未变时不重置为 loading。
+  const ruleCacheKey =
+    rule.status === "facts"
+      ? `facts:${rule.key}:${rule.facts?.root ?? ""}:${rule.facts?.scripts.length ?? 0}:${rule.facts?.files.length ?? 0}`
+      : `file:${rule.rawPath ?? ""}::${rule.revision ?? ""}`;
+  const loadedKeyRef = useRef<string | null>(
+    rule.status === "facts" && rule.facts ? ruleCacheKey : null,
+  );
   const [state, setState] = useState<
     { status: "idle" | "loading" } | { status: "ready"; result: ContextRulePreviewResult }
   >(() =>
@@ -167,26 +179,34 @@ export function RulePreviewBody({
 
   useEffect(() => {
     if (!active) return;
-    if (rule.status === "facts") {
+    if (loadedKeyRef.current === ruleCacheKey) return;
+    const latestRule = ruleRef.current;
+    if (latestRule.status === "facts") {
+      loadedKeyRef.current = ruleCacheKey;
       setState({
         status: "ready",
-        result: rule.facts ? { kind: "facts", facts: rule.facts } : { kind: "unavailable" },
+        result: latestRule.facts
+          ? { kind: "facts", facts: latestRule.facts }
+          : { kind: "unavailable" },
       });
       return;
     }
     if (!loadRulePreview) {
+      loadedKeyRef.current = ruleCacheKey;
       setState({ status: "ready", result: { kind: "unavailable" } });
       return;
     }
     let cancelled = false;
     setState({ status: "loading" });
-    void loadRulePreview(rule).then((result) => {
-      if (!cancelled) setState({ status: "ready", result });
+    void loadRulePreview(latestRule).then((result) => {
+      if (cancelled) return;
+      loadedKeyRef.current = ruleCacheKey;
+      setState({ status: "ready", result });
     });
     return () => {
       cancelled = true;
     };
-  }, [active, loadRulePreview, rule]);
+  }, [active, loadRulePreview, ruleCacheKey]);
 
   if (state.status !== "ready") {
     return (
@@ -247,25 +267,35 @@ export function MemoryPreviewBody({
   loadMemoryPreview?: (item: MemoryRecallReadoutItem) => Promise<ContextMemoryPreviewResult>;
 }) {
   const { intl } = useLCodeIntl();
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  // 原因：同 RulePreviewBody，运行态流式 delta 重建 item 对象引用会反复把已加载正文打回 loading。
+  // 修复依据：以 [previewTurnId, filename] 为稳定缓存键，仅键变化或首次打开时拉取。
+  const memoryCacheKey = JSON.stringify([item.previewTurnId ?? "", item.filename]);
+  const loadedKeyRef = useRef<string | null>(null);
   const [state, setState] = useState<
     { status: "idle" | "loading" } | { status: "ready"; result: ContextMemoryPreviewResult }
   >({ status: "idle" });
 
   useEffect(() => {
     if (!active) return;
+    if (loadedKeyRef.current === memoryCacheKey) return;
     if (!loadMemoryPreview) {
+      loadedKeyRef.current = memoryCacheKey;
       setState({ status: "ready", result: { kind: "fallback", reason: "unavailable" } });
       return;
     }
     let cancelled = false;
     setState({ status: "loading" });
-    void loadMemoryPreview(item).then((result) => {
-      if (!cancelled) setState({ status: "ready", result });
+    void loadMemoryPreview(itemRef.current).then((result) => {
+      if (cancelled) return;
+      loadedKeyRef.current = memoryCacheKey;
+      setState({ status: "ready", result });
     });
     return () => {
       cancelled = true;
     };
-  }, [active, item, loadMemoryPreview]);
+  }, [active, loadMemoryPreview, memoryCacheKey]);
 
   const descriptionText =
     item.description?.trim() ||

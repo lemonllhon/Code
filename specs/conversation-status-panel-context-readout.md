@@ -148,3 +148,4 @@ sequenceDiagram
   - 本地 `IMemoryService.readWorkspaceMemoryFile` 测试验证按 `(workspacePath, workspaceIdentity)` 命中已准备的实际位置，缺失或权限受限时回查另一位置。同名文件不遮挡回退期间的记忆，worktree 身份保持隔离，拒绝远端 identity、非本地路径及 `..` 或符号链接穿越。
   - UI 单测验证 `buildConversationContextReadoutModel` 保留 `rawPath`、`revision`、`facts`，中英文 i18n 键集完全对齐，缓存命中去重与远端工作区零本地 I/O 降级；
   - 独立 Chromium E2E 验证 `1440px` 下收起态主行悬停弹总览卡、展开后悬停规则文件/项目概况/记忆条目在面板左侧弹出（`card.right <= panel.left`）且鼠标移入卡片可保持打开并滚动、点击「屏蔽」不误触预览；`390px` 下点击条目文字弹出预览弹窗并可通过关闭按钮或 `Escape` 关闭、点击「屏蔽」直接切换不弹预览。
+  - **运行期流式更新防闪烁**：`useConversationContextReadout` 仅按 `turnHeader` 行引用变化重建 readout model，跳过流式正文/工具增量引发的重复构造；`RulePreviewBody` 与 `MemoryPreviewBody` 仅以稳定内容键（路径 + `revision` / `facts` 摘要，以及 `[previewTurnId, filename]`）触发加载，键未变时不把已加载内容重置为 loading。
