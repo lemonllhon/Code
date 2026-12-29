@@ -15,7 +15,7 @@ import {
 } from "./cua-helper-release-registry.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
-const version = "1.0.7";
+const version = "1.0.8";
 const sourceId = "1".repeat(64);
 const sourceCommit = "2".repeat(40);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -79,9 +79,9 @@ async function createPublishedReleaseFixture(t) {
   return { dir, files, release, api };
 }
 
-test("reads pinned Helper version 1.0.7 without coupling main-branch source hashes", async () => {
+test(`reads pinned Helper version ${version} without coupling main-branch source hashes`, async () => {
   const config = await readPinnedCuaHelperReleaseConfig(repoRoot);
-  assert.equal(config.version, "1.0.7");
+  assert.equal(config.version, version);
   assert.deepEqual(Object.keys(config), ["version"]);
 });
 
@@ -89,6 +89,7 @@ test("fetches and verifies macOS, Windows and Linux archives against the 6-platf
   const { dir, files, api } = await createPublishedReleaseFixture(t);
   for (const [platformArg, arch, expectedKey] of [
     ["mac", "arm64", "darwin-arm64"],
+    ["mac", "x64", "darwin-x64"],
     ["win", "x64", "win32-x64"],
     ["win32", "arm64", "win32-arm64"],
     ["linux", "x64", "linux-x64"],
@@ -110,10 +111,9 @@ test("rejects moved tags, draft releases, corrupted downloads and tampered sibli
   const { dir, files, release, api } = await createPublishedReleaseFixture(t);
 
   release.isDraft = true;
-  await assert.rejects(
-    fetchHelperArchive(api, { version }, "win", "x64", join(dir, "draft")),
-    /Publish cua-helper-v1\.0\.7/u,
-  );
+  await assert.rejects(fetchHelperArchive(api, { version }, "win", "x64", join(dir, "draft")), {
+    message: `Publish cua-helper-v${version} before packaging LCode`,
+  });
   release.isDraft = false;
 
   const originalTagCommit = api.tagCommit;

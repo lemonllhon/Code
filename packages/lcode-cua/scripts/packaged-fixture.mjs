@@ -4,6 +4,16 @@ import { createRequire } from "node:module";
 
 import { resolveDesktopProductIdentity } from "../../desktop/scripts/desktop-product-identity.mjs";
 
+export function assertPackagedHelperIdentity(health, pid, version) {
+  // 归档清单不能证明响应来自本次启动的进程。仅在发布验收时强制匹配，开发环境仍可兼容旧版。
+  if (!Number.isSafeInteger(pid) || pid < 1 || health?.pid !== pid)
+    throw new Error("Packaged Helper PID mismatch");
+  if (health.helperVersion !== version)
+    throw new Error(
+      `Packaged Helper version mismatch: expected ${version}, received ${health.helperVersion ?? "unknown"}`,
+    );
+}
+
 export function resolvePackagedProbe(dist, platform, arch, env = process.env) {
   if (!["win32", "linux", "darwin"].includes(platform) || !["x64", "arm64"].includes(arch)) {
     throw new Error("Unsupported Computer Use test target");

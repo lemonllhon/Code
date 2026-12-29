@@ -10,6 +10,7 @@ import yazl from "yazl";
 import {
   createCuaReleaseChecks,
   createMacCuaBuildVersion,
+  importCuaReleaseForTarget,
   importMacCuaReleaseArchive,
   importNodeCuaReleaseArchive,
   MAC_CUA_HELPER_APP_NAME,
@@ -18,9 +19,14 @@ import {
   verifyEmbeddedCuaRelease,
 } from "./cua-release-import.mjs";
 import { resolveCuaReleaseArchiveForPackaging } from "./cua-release-local-resolver.mjs";
+import {
+  helperArchiveName,
+  readPinnedCuaHelperReleaseConfig,
+} from "../../../scripts/cua-helper-release-registry.mjs";
 import "./cua-host-env.test.mjs";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
+const { version: pinnedVersion } = await readPinnedCuaHelperReleaseConfig(workspaceRoot);
 
 test("final build check runs without afterSign and rejects changes after signing", async (t) => {
   const { default: config } = await import("../electron-builder.config.js");
@@ -28,7 +34,7 @@ test("final build check runs without afterSign and rejects changes after signing
   await assert.rejects(config.afterAllArtifactBuild(), /Missing imported/u);
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-checks-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const target = { platform: "linux", arch: "x64", version: "1.0.7" };
+  const target = { platform: "linux", arch: "x64", version: pinnedVersion };
   const zip = await createNodeReleaseZipFixture(root, target);
   for (const signed of [false, true]) {
     const resources = join(root, signed ? "signed" : "unsigned");
@@ -80,7 +86,7 @@ function createLinuxElfFixture(arch, glibc = "GLIBC_2.28") {
 
 async function createNodeReleaseZipFixture(
   root,
-  { platform, arch, version = "1.0.7", nativeBytes },
+  { platform, arch, version = pinnedVersion, nativeBytes },
 ) {
   const srcDir = join(root, `src-${platform}-${arch}-${Math.random().toString(16).slice(2)}`);
   const nativePkg =
@@ -91,7 +97,7 @@ async function createNodeReleaseZipFixture(
     platform === "win32" ? `xa11y.win32-${arch}-msvc.node` : `xa11y.linux-${arch}-gnu.node`;
   const entries = new Map([
     ["helper-entry.js", Buffer.from("export const ok = true;\n")],
-    ["package.json", Buffer.from('{"name":"@lcode/lcode-cua","version":"1.0.7"}\n')],
+    ["package.json", Buffer.from(JSON.stringify({ name: "@lcode/lcode-cua", version }) + "\n")],
     ["xa11y-native-loader.js", Buffer.from("export default async () => ({});\n")],
     [
       "node_modules/@crowecawcaw/xa11y/package.json",
@@ -164,7 +170,7 @@ test("imports verified macOS Helper archive and detects post-import outer signin
   const release = await importMacCuaReleaseArchive({
     archive,
     sha256: sha256("darwin-release"),
-    version: "1.0.7",
+    version: pinnedVersion,
     arch: "arm64",
     resourcesDir: join(root, "Contents/Resources"),
     verifySignature: async () => {},
@@ -182,7 +188,7 @@ test("imports verified macOS Helper archive and detects post-import outer signin
           bundleId: MAC_CUA_HELPER_BUNDLE_ID,
           platform: "darwin",
           arch: "arm64",
-          appVersion: "1.0.7",
+          appVersion: pinnedVersion,
           sourceId,
           buildVersion: expectedPinnedBuildVersion,
         }),
@@ -203,58 +209,31 @@ test("imports verified Windows and Linux Helper archives and rejects ABI, hash o
   const root = await mkdtemp(join(tmpdir(), "lcode-node-import-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
-  const winZip = await createNodeReleaseZipFixture(root, { platform: "win32", arch: "x64" });
-  const winRelease = await importNodeCuaReleaseArchive({
-    ...winZip,
-    platform: "win32",
-    arch: "x64",
-    version: "1.0.7",
-    resourcesDir: join(root, "win-resources"),
-  });
+  async function importFixture(platform, arch, dir, nativeBytes) {
+    const zip = await createNodeReleaseZipFixture(root, { platform, arch, nativeBytes });
+    return importNodeCuaReleaseArchive({
+      ...zip,
+      platform,
+      arch,
+      version: pinnedVersion,
+      resourcesDir: join(root, dir),
+    });
+  }
+
+  const winRelease = await importFixture("win32", "x64", "win-resources");
   await verifyEmbeddedCuaRelease(winRelease);
   assert.ok((await readdir(winRelease.runtimePath)).includes("runtime-manifest.json"));
 
-  const linuxZip = await createNodeReleaseZipFixture(root, { platform: "linux", arch: "arm64" });
-  const linuxRelease = await importNodeCuaReleaseArchive({
-    ...linuxZip,
-    platform: "linux",
-    arch: "arm64",
-    version: "1.0.7",
-    resourcesDir: join(root, "linux-resources"),
-  });
+  const linuxRelease = await importFixture("linux", "arm64", "linux-resources");
   await verifyEmbeddedCuaRelease(linuxRelease);
   await writeFile(join(linuxRelease.runtimePath, "helper-entry.js"), "tampered\n");
   await assert.rejects(verifyEmbeddedCuaRelease(linuxRelease), /changed/u);
-
-  const tooNewGlibc = await createNodeReleaseZipFixture(root, {
-    platform: "linux",
-    arch: "x64",
-    nativeBytes: createLinuxElfFixture("x64", "GLIBC_2.35"),
-  });
   await assert.rejects(
-    importNodeCuaReleaseArchive({
-      ...tooNewGlibc,
-      platform: "linux",
-      arch: "x64",
-      version: "1.0.7",
-      resourcesDir: join(root, "bad-glibc"),
-    }),
+    importFixture("linux", "x64", "bad-glibc", createLinuxElfFixture("x64", "GLIBC_2.35")),
     /GLIBC_2\.28/u,
   );
-
-  const wrongPeArch = await createNodeReleaseZipFixture(root, {
-    platform: "win32",
-    arch: "x64",
-    nativeBytes: createWindowsPeFixture("arm64"),
-  });
   await assert.rejects(
-    importNodeCuaReleaseArchive({
-      ...wrongPeArch,
-      platform: "win32",
-      arch: "x64",
-      version: "1.0.7",
-      resourcesDir: join(root, "bad-pe"),
-    }),
+    importFixture("win32", "x64", "bad-pe", createWindowsPeFixture("arm64")),
     /PE architecture/u,
   );
 });
@@ -262,7 +241,7 @@ test("imports verified Windows and Linux Helper archives and rejects ABI, hash o
 async function windowsImportFixture(t) {
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-rename-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const target = { platform: "win32", arch: "x64", version: "1.0.7" };
+  const target = { platform: "win32", arch: "x64", version: pinnedVersion };
   const zip = await createNodeReleaseZipFixture(root, target);
   return { ...zip, ...target, resourcesDir: join(root, "resources") };
 }
@@ -374,6 +353,36 @@ test(
   },
 );
 
+test("desktop packaging rejects an older Helper even with its correct archive hash", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-helper-upgrade-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const targetPlatform = { os: "win32", arch: "x64", key: "win32-x64" };
+  async function embed(version) {
+    const zip = await createNodeReleaseZipFixture(root, {
+      platform: targetPlatform.os,
+      arch: targetPlatform.arch,
+      version,
+    });
+    return importCuaReleaseForTarget({
+      workspaceRoot,
+      targetPlatform,
+      resourcesDir: join(root, "resources"),
+      env: {
+        GITHUB_ACTIONS: "true",
+        LCODE_CUA_HELPER_ARCHIVE: zip.archive,
+        LCODE_CUA_HELPER_SHA256: zip.sha256,
+      },
+    });
+  }
+  await assert.rejects(embed("1.0.7"), /runtime-manifest\.json identity mismatch/u);
+  const release = await embed(pinnedVersion);
+  await verifyEmbeddedCuaRelease(release);
+  const manifest = JSON.parse(
+    await readFile(join(release.runtimePath, "runtime-manifest.json"), "utf8"),
+  );
+  assert.equal(manifest.helperVersion, pinnedVersion);
+});
+
 test("packaging resolver fails closed in GitHub Actions CI and uses verified local cache offline", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -381,7 +390,7 @@ test("packaging resolver fails closed in GitHub Actions CI and uses verified loc
   await assert.rejects(
     resolveCuaReleaseArchiveForPackaging({
       workspaceRoot,
-      version: "1.0.7",
+      version: pinnedVersion,
       platform: "win32",
       arch: "x64",
       env: { GITHUB_ACTIONS: "true" },
@@ -389,16 +398,16 @@ test("packaging resolver fails closed in GitHub Actions CI and uses verified loc
     /Missing LCODE_CUA_HELPER_ARCHIVE/u,
   );
 
-  const cacheDir = join(root, ".lcode", "cache", "cua-helper", "1.0.7", "win32-x64");
+  const cacheDir = join(root, ".lcode", "cache", "cua-helper", pinnedVersion, "win32-x64");
   await mkdir(cacheDir, { recursive: true });
-  const cachedZip = join(cacheDir, "LCode-Computer-Use-1.0.7-win32-x64.zip");
+  const cachedZip = join(cacheDir, helperArchiveName(pinnedVersion, "win32-x64"));
   await writeFile(cachedZip, "cached-zip-bytes");
   const expectedSha = sha256("cached-zip-bytes");
   await writeFile(`${cachedZip}.sha256`, `${expectedSha}\n`);
 
   const resolved = await resolveCuaReleaseArchiveForPackaging({
     workspaceRoot,
-    version: "1.0.7",
+    version: pinnedVersion,
     platform: "win32",
     arch: "x64",
     env: { LCODE_HOME: join(root, ".lcode"), GITHUB_ACTIONS: "false" },

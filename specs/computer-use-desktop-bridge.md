@@ -16,4 +16,4 @@ Helper 请求 HTML/Markdown → Host 校验活动轮次 → Main 暂借剪贴板
 - 仅支持可安全保存与恢复的文本剪贴板格式，其他内容原样保留并在输入前拒绝。针对 HTML 和 Markdown 生成受限格式，拒绝外部资源与可执行内容。纯文本沿用输入模拟。发出粘贴快捷键后须观察到聚焦值变化才能报告成功，目标应用是否采用格式需重新观察。借用并发互斥，断连或过期释放，用户新复制内容优先。
 - 普通 PiP 帧保留 1 MiB 限制，受管连接仅允许不超过 13 MiB 的传输帧（预览正文至多 12 MiB）。按换行分帧，跨数据块的帧只合并一次，不能因截图分片反复复制整个缓冲区。
 - 验收包含跨分支握手、旧版本、错误会话和断连，预览窗口显示更新与清理，HTML/Markdown 写入、取消、剪贴板竞态、快捷键和不可恢复格式。使用隔离夹具，不对用户桌面执行测试输入。
-- Helper 候选版本 1.0.8，正式 CI 必须先发布六包和收据，再升桌面固定版本。候选联调使用独立开发目录或显式归档和摘要，线上 1.0.7 仍可构建。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向候选 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。
+- 桌面固定使用已发布的 Helper 1.0.8。正式 CI 校验六平台收据并原样导入对应归档。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向 Windows 或 Linux 的 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。

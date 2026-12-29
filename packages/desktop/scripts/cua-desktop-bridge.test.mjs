@@ -1,4 +1,4 @@
-// Candidate-only integration, launched with node --import tsx --test. No desktop access.
+// 使用解包后的 Helper，运行 node --import tsx --test。桌面数据和输入均由测试夹具提供。
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -10,6 +10,7 @@ import { mintBrokerSocketPath, callBrokerMethod, probeHelperHealth } from "@lcod
 import { hostCuaDesktopRequestSchema } from "@lcode/shared";
 import { createCuaPipSessionService } from "../../services/src/domains/desktop-integration/cua-permission-broker/cuaPipSessionService.ts";
 import { createClipboardLease } from "../src/main/windows/cuaClipboard.ts";
+import { readPinnedCuaHelperReleaseConfig } from "../../../scripts/cua-helper-release-registry.mjs";
 
 const root = process.env.LCODE_CUA_BRIDGE_FIXTURE_ROOT;
 const png = Buffer.from(
@@ -133,6 +134,7 @@ test(
       await callBrokerMethod({ socketPath, ...auth, method: "shutdown", params: {} });
       await helper;
     });
+    assert.equal(initial.helperVersion, (await readPinnedCuaHelperReleaseConfig()).version);
     assert.ok(initial.features.includes("windowPreview"));
     assert.ok(!initial.features.includes("richPaste"));
     const service = createCuaPipSessionService({

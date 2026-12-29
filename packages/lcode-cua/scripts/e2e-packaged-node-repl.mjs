@@ -1,12 +1,18 @@
 // 打包链真机自检：使用包内 Electron Node、CLI、官方 node_repl 和真实 Helper。
-// 默认只验证鉴权与测试会话停止。界面读写必须显式启用且只能定位测试自建的窗口。
+// 默认验证进程、版本、鉴权与测试会话停止。界面读写必须显式启用且只能定位测试自建的窗口。
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { exerciseFixture, launchFixture, resolvePackagedProbe } from "./packaged-fixture.mjs";
+import {
+  assertPackagedHelperIdentity,
+  exerciseFixture,
+  launchFixture,
+  resolvePackagedProbe,
+} from "./packaged-fixture.mjs";
+import { readPinnedCuaHelperReleaseConfig } from "../../../scripts/cua-helper-release-registry.mjs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
@@ -14,6 +20,7 @@ import {
   createHelperBootstrapCredentials,
   mintBrokerSocketPath,
   parseHelperBootstrapRequest,
+  probeHelperHealth,
 } from "../src/broker/broker.js";
 import {
   HELPER_ADDON_ENV,
@@ -87,6 +94,10 @@ try {
     windowsHide: true,
   });
   await waitForHelperReady();
+  const { version } = await readPinnedCuaHelperReleaseConfig();
+  const health = await probeHelperHealth(socketPath, { capability, generation });
+  assertPackagedHelperIdentity(health, helper.pid, version);
+  console.log(`e2e-packaged-node-repl: verified Helper ${version} (${process.platform}-${arch})`);
   if (process.env.LCODE_CUA_PACKAGED_UI_E2E === "1") {
     fixture = await launchFixture(directory, "LCode-" + randomUUID());
   }
