@@ -357,13 +357,24 @@ private final class StdinCommandReader {
             handle.readabilityHandler = nil
             self?.queue.async { [weak self] in
                 guard let self, !stopped, !commandInFlight else { return }
-                let chunk: Data
-                do {
-                    chunk = try handle.read(upToCount: 65_536) ?? Data()
-                } catch {
+                // macOS 26 的 FileHandle.read(upToCount:) 在这个管道上会继续等待读满。
+                // Helper 发一条就等回执，短帧不能等下一条或 EOF。单次 read 只取当前可用字节。
+                var chunk = Data(count: 65_536)
+                var count: Int
+                repeat {
+                    count = chunk.withUnsafeMutableBytes { bytes in
+                        Darwin.read(handle.fileDescriptor, bytes.baseAddress, bytes.count)
+                    }
+                } while count < 0 && errno == EINTR
+                if count < 0 {
+                    if errno == EAGAIN || errno == EWOULDBLOCK {
+                        listenForInput()
+                        return
+                    }
                     fail()
                     return
                 }
+                chunk.count = count
                 consume(chunk)
                 if !stopped && !commandInFlight {
                     listenForInput()

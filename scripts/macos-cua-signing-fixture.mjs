@@ -5,7 +5,11 @@ import { copyFile, mkdir, readFile, readdir, realpath, writeFile } from "node:fs
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
-import { stageMacCuaHelperApp } from "./macos-helper-app.mjs";
+import {
+  MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME,
+  stageMacCuaHelperApp,
+} from "./macos-helper-app.mjs";
+import { createMacOsPipPresenter } from "../src/pip/pip-presentation-macos.js";
 import {
   importMacCuaReleaseArchive,
   MAC_CUA_SIGN_IGNORE,
@@ -14,6 +18,23 @@ import {
 } from "./release-artifact.mjs";
 
 const exec = promisify(execFile);
+
+export async function verifyMacPipCommands(appPath) {
+  const presenter = await createMacOsPipPresenter({
+    executablePath: resolve(appPath, "Contents/MacOS", MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME),
+  });
+  // 真正保持 stdin 打开并等待短帧回执，才能发现读满 64 KiB 才返回的死锁。
+  try {
+    await presenter.show({
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      width: 1,
+      height: 1,
+    });
+    await presenter.hide();
+  } finally {
+    await presenter.dispose();
+  }
+}
 
 export async function verifyMacPermissionBinding(result, arch) {
   const nativeKoffi = `Contents/Resources/runtime/node_modules/koffi/build/koffi/darwin_${arch}/koffi.node`;
@@ -180,6 +201,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
   assert.ok(signedPaths.includes(appRoot));
   assert.ok(!signedPaths.some((path) => ignorePattern.test(path)));
   await verifyEmbeddedMacCuaRelease(release, appRoot);
+  await verifyMacPipCommands(release.appPath);
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", appRoot]);
   const icon = await exec("/usr/bin/sips", [
     "-g",
