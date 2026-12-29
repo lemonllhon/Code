@@ -135,10 +135,32 @@ test(
     });
     await page.getByTestId("voice-input-interim-preview").waitFor();
     await page.getByTestId("voice-input-fallback-chip").waitFor();
-    assert.equal(await page.getByTestId("fixture-send-button").isDisabled(), true);
+    assert.equal(await page.getByTestId("fixture-send-button").count(), 0);
     // 临时预览绝不能污染编辑器正文
     assert.equal(await page.getByTestId("fixture-draft-readout").innerText(), "第一段草稿内容。");
     await page.screenshot({ path: ".tmp/voice-input-ui/composer-recording-1280-kraft.png" });
+
+    // 验证空草稿时的原地预览覆盖层（零额外高度，直接贴合占位位置）
+    await page.keyboard.press("Escape");
+    await page.getByTestId("voice-input-active-strip").waitFor({ state: "detached" });
+    await page.getByTestId("fixture-composer-input").click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-active-strip").waitFor();
+    await page.evaluate(() => {
+      window.__voiceFixture.emitInterim("请帮我分析启动流程，看看哪里卡住了");
+      window.__voiceFixture.emitLevel(0.68);
+    });
+    await page.locator("[data-voice-inline-overlay]").waitFor();
+    await page.screenshot({ path: ".tmp/voice-input-ui/composer-recording-empty-1280-kraft.png" });
+    await page.keyboard.press("Escape");
+    await page.getByTestId("voice-input-active-strip").waitFor({ state: "detached" });
+    await page.getByTestId("fixture-composer-input").click();
+    await page.keyboard.type("第一段草稿内容。");
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-active-strip").waitFor();
+    await page.evaluate(() => window.__voiceFixture.emitInterim("请帮我分析启动流程"));
 
     // 模拟录音期间用户手动改稿 → 定稿应弹出冲突横幅而不覆盖
     await page.getByTestId("fixture-composer-input").click();
@@ -242,7 +264,7 @@ test(
     await page.getByTestId("voice-return-to-composer").click();
     await page.getByTestId("voice-input-mic-button").click();
     await page.waitForFunction(() => window.__voiceFixture.frames.length >= 3);
-    await page.getByTestId("voice-input-stop-button").click();
+    await page.getByTestId("voice-input-mic-button").click();
     await page.waitForFunction(() => window.__voiceFixture.finished);
     await page.waitForFunction(() =>
       document

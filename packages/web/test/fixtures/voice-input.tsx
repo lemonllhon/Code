@@ -16,8 +16,10 @@ import {
 } from "@/features/voice-input/model/VoiceInputAdapterContext.js";
 import { useVoiceDictation } from "@/features/voice-input/composer/useVoiceDictation.js";
 import { startVoiceAudioLevelMonitor } from "@/features/voice-input/composer/voiceAudioLevel.js";
+import { VoiceInputInlinePreview } from "@/features/voice-input/composer/VoiceInputInlinePreview.js";
 import { VoiceInputMicButton } from "@/features/voice-input/composer/VoiceInputMicButton.js";
 import { VoiceInputStrip } from "@/features/voice-input/composer/VoiceInputStrip.js";
+import { VoiceInputToolbarPill } from "@/features/voice-input/composer/VoiceInputToolbarPill.js";
 import { useVoiceInputStore } from "@/features/voice-input/model/voiceInputStore.js";
 import type {
   VoiceDictationEvent,
@@ -228,10 +230,22 @@ function VoiceFixtureApp() {
               onSubmit={handleSubmit}
               submitDisabled={dictation.blocksSubmit}
               predictionPaused={dictation.blocksSubmit}
+              voiceOverlay={
+                dictation.isActive && !draftText.trim() ? (
+                  <VoiceInputInlinePreview state={dictation.state} />
+                ) : undefined
+              }
+              voiceToolbarActions={
+                dictation.isActive ? <VoiceInputToolbarPill state={dictation.state} /> : undefined
+              }
+              leadingActions={
+                <span className="px-2 text-ui-xs text-foreground-subtle">完全访问 · 模型</span>
+              }
               betweenCancelAndSubmitAction={
                 <VoiceInputMicButton
                   active={dictation.isActive}
                   hasAvailableService={dictation.hasAvailableService}
+                  onCancel={dictation.cancel}
                   onClick={() => {
                     if (!dictation.hasAvailableService) {
                       openSettings();
@@ -244,8 +258,7 @@ function VoiceFixtureApp() {
               voiceStrip={
                 <VoiceInputStrip
                   state={dictation.state}
-                  onCancel={dictation.cancel}
-                  onStop={dictation.stop}
+                  hasDraftText={Boolean(draftText.trim())}
                   onInsertConflictAtCursor={dictation.insertConflictAtCursor}
                   onDiscardConflict={dictation.discardConflict}
                   onAdoptPreview={dictation.adoptPreview}
@@ -254,16 +267,20 @@ function VoiceFixtureApp() {
                 />
               }
               submitControl={
-                <Button
-                  type="submit"
-                  size="icon-md"
-                  disabled={dictation.blocksSubmit}
-                  data-testid="fixture-send-button"
-                  aria-label="发送"
-                  className="rounded-lg bg-brand text-foreground-inverse"
-                >
-                  <ArrowUpIcon className="size-4" />
-                </Button>
+                dictation.isActive ? (
+                  <></>
+                ) : (
+                  <Button
+                    type="submit"
+                    size="icon-md"
+                    disabled={dictation.blocksSubmit}
+                    data-testid="fixture-send-button"
+                    aria-label="发送"
+                    className="rounded-lg bg-brand text-foreground-inverse"
+                  >
+                    <ArrowUpIcon className="size-4" />
+                  </Button>
+                )
               }
             />
           </div>

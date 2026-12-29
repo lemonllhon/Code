@@ -1319,6 +1319,8 @@ interface LexicalChatInputProps {
   enableSlashPanel?: boolean;
   /** 听写录音/定稿期间暂停灰字建议，避免与实时预览抢占 Esc 或误填。 */
   predictionPaused?: boolean;
+  /** 空框听写时的原地预览 DOM overlay，不写入 Lexical 正文或草稿。 */
+  voiceOverlay?: React.ReactNode;
 }
 
 const EDITOR_THEME = {
@@ -1355,6 +1357,7 @@ export function LexicalChatInput({
   enableMentionPanel = true,
   enableSlashPanel = true,
   predictionPaused = false,
+  voiceOverlay,
 }: LexicalChatInputProps) {
   const inputMountedAtRef = useRef(Date.now());
   const lastReadyLogKeyRef = useRef<string | null>(null);
@@ -1429,7 +1432,7 @@ export function LexicalChatInput({
   // 之前直接写三元 JSX，TypeScript 在合并两条分支时没有正确保留这组联动约束，导致误报缺少 placeholder。
   const showPredictionOverlay = Boolean(prediction?.text || prediction?.loading);
   const contentEditableProps: React.ComponentProps<typeof ContentEditable> =
-    placeholder && !showPredictionOverlay
+    placeholder && !showPredictionOverlay && !voiceOverlay
       ? {
           "aria-placeholder": placeholder,
           placeholder: (
@@ -1477,6 +1480,11 @@ export function LexicalChatInput({
       <LexicalComposer initialConfig={initialConfig}>
         <div className="relative">
           <PlainTextPlugin contentEditable={contentEditable} ErrorBoundary={LexicalErrorBoundary} />
+          {voiceOverlay ? (
+            <div className="pointer-events-none absolute inset-x-0 top-0" data-voice-inline-overlay>
+              {voiceOverlay}
+            </div>
+          ) : null}
           {prediction && (prediction.text || prediction.loading || prediction.canRequest) ? (
             <ComposerPredictionPlugin
               text={predictionPaused ? undefined : prediction.text}

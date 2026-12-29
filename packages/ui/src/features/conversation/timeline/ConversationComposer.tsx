@@ -3,8 +3,10 @@ import { getLocalTtftObserver } from "@/features/conversation/telemetry/localTtf
 import { useComposerPrediction } from "@/features/composer/hooks/useComposerPrediction.js";
 import { resolveComposerModelEmphasisState } from "@/features/composer/core/composerModelEmphasis.js";
 import { useVoiceDictation } from "@/features/voice-input/composer/useVoiceDictation.js";
+import { VoiceInputInlinePreview } from "@/features/voice-input/composer/VoiceInputInlinePreview.js";
 import { VoiceInputMicButton } from "@/features/voice-input/composer/VoiceInputMicButton.js";
 import { VoiceInputStrip } from "@/features/voice-input/composer/VoiceInputStrip.js";
+import { VoiceInputToolbarPill } from "@/features/voice-input/composer/VoiceInputToolbarPill.js";
 /**
  * v4 会话 composer（composer parity）。
  *
@@ -2506,7 +2508,7 @@ function ConversationComposerImpl({
               <span className="sr-only">{stopTooltipTitle}</span>
             </Button>
           </ControlHintTooltip>
-        ) : (
+        ) : voiceDictation.isActive ? null : (
           <ControlHintTooltip
             title={resolvedSendTooltipTitle}
             shortcut={resolvedSendTooltipShortcut}
@@ -2572,6 +2574,7 @@ function ConversationComposerImpl({
       sessionId,
       showStopControl,
       stopTooltipTitle,
+      voiceDictation.isActive,
       workspaceIdentity,
       workspacePath,
     ],
@@ -2729,6 +2732,16 @@ function ConversationComposerImpl({
           placeholder={placeholder}
           prediction={composerPrediction}
           predictionPaused={voiceDictation.blocksSubmit}
+          voiceOverlay={
+            voiceDictation.isActive && !text.trim() ? (
+              <VoiceInputInlinePreview state={voiceDictation.state} />
+            ) : undefined
+          }
+          voiceToolbarActions={
+            voiceDictation.isActive ? (
+              <VoiceInputToolbarPill state={voiceDictation.state} />
+            ) : undefined
+          }
           disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
           submitDisabled={
@@ -2779,14 +2792,14 @@ function ConversationComposerImpl({
                 hasAvailableService={voiceDictation.hasAvailableService}
                 disabled={disabled && !allowDraftWhileConnecting}
                 onClick={voiceDictation.handleMicClick}
+                onCancel={voiceDictation.cancel}
               />
             )
           }
           voiceStrip={
             <VoiceInputStrip
               state={voiceDictation.state}
-              onCancel={voiceDictation.cancel}
-              onStop={voiceDictation.stop}
+              hasDraftText={Boolean(text.trim())}
               onInsertConflictAtCursor={voiceDictation.insertConflictAtCursor}
               onDiscardConflict={voiceDictation.discardConflict}
               onAdoptPreview={voiceDictation.adoptPreview}

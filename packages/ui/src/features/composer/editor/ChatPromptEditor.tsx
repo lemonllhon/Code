@@ -46,6 +46,8 @@ export function ChatPromptEditor({
   placeholder,
   prediction,
   predictionPaused = false,
+  voiceOverlay,
+  voiceToolbarActions,
   disabled = false,
   disabledReason,
   submitting = false,
@@ -112,6 +114,10 @@ export function ChatPromptEditor({
   placeholder?: string;
   prediction?: ComposerPredictionControl;
   predictionPaused?: boolean;
+  /** 空框听写原地预览覆盖层（透传 LexicalChatInput，不修改正文）。 */
+  voiceOverlay?: ReactNode;
+  /** 工具栏融合态声波胶囊：替代左侧模型/权限区，保持原有模式 portal 挂载不闪烁。 */
+  voiceToolbarActions?: ReactNode;
   disabled?: boolean;
   disabledReason?: string;
   submitting?: boolean;
@@ -398,6 +404,7 @@ export function ChatPromptEditor({
           placeholder={placeholder}
           prediction={prediction}
           predictionPaused={predictionPaused}
+          voiceOverlay={voiceOverlay}
           disabled={disabled}
           submitDisabled={submitDisabled}
           allowSubmitWhenEmpty={allowSubmitWhenEmpty}
@@ -456,22 +463,25 @@ export function ChatPromptEditor({
                   showQuickCommands={enableActionMenuQuickCommands}
                 />
               ) : null}
-              {/* 权限/模式选择曾作为 leadingActions 先于动作菜单渲染，导致常驻顺序与产品规范相反。*/}
-              {leadingActions}
-              {onModeSwitchContainerChange ? (
-                <span ref={onModeSwitchContainerChange} className="flex shrink-0 items-center" />
-              ) : null}
-              {trailingActions ? (
-                <span
-                  className={cn(
-                    "flex items-center gap-1",
-                    presentation === "prompt-bar" ? "min-w-0 flex-1" : "ml-auto shrink-0",
-                  )}
-                  data-composer-config-actions
-                >
-                  {trailingActions}
-                </span>
-              ) : null}
+              {voiceToolbarActions}
+              {/* 录音期间隐藏而非卸载左侧控件，避免 modeSwitchContainer portal 解绑造成恢复闪烁。 */}
+              <span className={voiceToolbarActions ? "hidden" : "contents"}>
+                {leadingActions}
+                {onModeSwitchContainerChange ? (
+                  <span ref={onModeSwitchContainerChange} className="flex shrink-0 items-center" />
+                ) : null}
+                {trailingActions ? (
+                  <span
+                    className={cn(
+                      "flex items-center gap-1",
+                      presentation === "prompt-bar" ? "min-w-0 flex-1" : "ml-auto shrink-0",
+                    )}
+                    data-composer-config-actions
+                  >
+                    {trailingActions}
+                  </span>
+                ) : null}
+              </span>
             </div>
           </div>
           <div
