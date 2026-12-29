@@ -535,3 +535,45 @@
 .lcode-message-response .katex {
   color: var(--color-chat-heading);
 }
+
+/* 语音听写录音脉冲与动态波形：仅使用 transform/opacity 走合成层，遵守减弱动态效果偏好。 */
+@keyframes lcode-voice-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes lcode-voice-wave {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lcode-voice-pulse-dot {
+    animation: lcode-voice-pulse 1.35s ease-in-out infinite;
+  }
+
+  .lcode-voice-wave-bar {
+    transform-origin: center;
+    animation: lcode-voice-wave 0.95s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-voice-wave-bar {
+    transform: scaleY(0.55);
+  }
+}

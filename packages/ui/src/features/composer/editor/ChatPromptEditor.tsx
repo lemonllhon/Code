@@ -45,6 +45,7 @@ export function ChatPromptEditor({
   syncInitialValueOnMount = true,
   placeholder,
   prediction,
+  predictionPaused = false,
   disabled = false,
   disabledReason,
   submitting = false,
@@ -64,6 +65,7 @@ export function ChatPromptEditor({
   trailingActions,
   attachmentAction,
   betweenCancelAndSubmitAction,
+  voiceStrip,
   submitControl,
   onStatusBarContainerChange,
   reserveStatusBarSlot = false,
@@ -109,6 +111,7 @@ export function ChatPromptEditor({
   syncInitialValueOnMount?: boolean;
   placeholder?: string;
   prediction?: ComposerPredictionControl;
+  predictionPaused?: boolean;
   disabled?: boolean;
   disabledReason?: string;
   submitting?: boolean;
@@ -135,6 +138,8 @@ export function ChatPromptEditor({
   };
   /** 行内编辑专用：固定插在取消与主提交之间的第二动作。 */
   betweenCancelAndSubmitAction?: ReactNode;
+  /** 听写状态条插槽：紧贴编辑区下方、工具栏上方，不写入 Lexical 正文。 */
+  voiceStrip?: ReactNode;
   submitControl?: ReactNode;
   /** 仅提供原生状态栏布局插槽，不持有会话数据。 */
   onStatusBarContainerChange?: (container: HTMLDivElement | null) => void;
@@ -392,6 +397,7 @@ export function ChatPromptEditor({
         <LexicalChatInput
           placeholder={placeholder}
           prediction={prediction}
+          predictionPaused={predictionPaused}
           disabled={disabled}
           submitDisabled={submitDisabled}
           allowSubmitWhenEmpty={allowSubmitWhenEmpty}
@@ -419,6 +425,7 @@ export function ChatPromptEditor({
           enableMentionPanel={enableMentionPanel}
           enableSlashPanel={enableSlashPanel}
         />
+        {voiceStrip}
         <div
           ref={toolbarRef}
           data-composer-toolbar

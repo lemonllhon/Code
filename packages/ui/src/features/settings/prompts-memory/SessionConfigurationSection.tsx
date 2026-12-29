@@ -10,6 +10,7 @@ import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
 import { SessionConfigurationForm } from "./SessionConfigurationForm.js";
+import { VoiceInputSettingsCard } from "@/features/voice-input/settings/VoiceInputSettingsCard.js";
 import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import {
   Select,
@@ -50,10 +51,18 @@ export function SessionConfigurationSection({
   workspaceTabs,
   activeWorkspacePath,
   activeWorkspaceIdentity,
+  isDesktop = true,
+  focusVoiceInputCard = false,
+  onVoiceInputFocusHandled,
+  onReturnToComposer,
 }: {
   workspaceTabs: WorkspaceTabState[];
   activeWorkspacePath?: string | null;
   activeWorkspaceIdentity?: string;
+  isDesktop?: boolean;
+  focusVoiceInputCard?: boolean;
+  onVoiceInputFocusHandled?: () => void;
+  onReturnToComposer?: () => void;
 }) {
   const { intl } = useLCodeIntl();
   const projects = useSessionConfigurationProjects(workspaceTabs);
@@ -119,6 +128,12 @@ export function SessionConfigurationSection({
       ) : (
         <SessionConfigurationForm key={DEFAULT_SCOPE} />
       )}
+      <VoiceInputSettingsCard
+        isDesktop={isDesktop}
+        shouldFocusOnMount={focusVoiceInputCard}
+        onFocusHandled={onVoiceInputFocusHandled}
+        onReturnToComposer={onReturnToComposer}
+      />
     </div>
   );
 }

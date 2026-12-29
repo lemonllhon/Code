@@ -2,6 +2,9 @@
 import { getLocalTtftObserver } from "@/features/conversation/telemetry/localTtftObserver.js";
 import { useComposerPrediction } from "@/features/composer/hooks/useComposerPrediction.js";
 import { resolveComposerModelEmphasisState } from "@/features/composer/core/composerModelEmphasis.js";
+import { useVoiceDictation } from "@/features/voice-input/composer/useVoiceDictation.js";
+import { VoiceInputMicButton } from "@/features/voice-input/composer/VoiceInputMicButton.js";
+import { VoiceInputStrip } from "@/features/voice-input/composer/VoiceInputStrip.js";
 /**
  * v4 会话 composer（composer parity）。
  *
@@ -526,6 +529,14 @@ function ConversationComposerImpl({
   const activeShareContext = resolveAttachableShareContext(snapshot?.sharedContextImport);
   const pendingShareContext = activeShareContext?.status === "pending" ? activeShareContext : null;
   const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
+  const voiceDictation = useVoiceDictation({
+    inputApiRef,
+    workspaceKey,
+    sessionId,
+    draftRootScopeId,
+    draftResetVersion,
+    remoteSessionId,
+  });
   const sessionReferenceTimerRef = useRef<number | null>(null);
   const sessionReferencePayloadRef = useRef<SessionReferenceDragPayload | null>(null);
   const sessionReferencePhaseRef = useRef<"candidate" | "armed" | null>(null);
@@ -1460,6 +1471,7 @@ function ConversationComposerImpl({
   const canSend =
     !disabled &&
     !pending &&
+    !voiceDictation.blocksSubmit &&
     hasDraftToSubmit &&
     routingAllowsSend &&
     attachmentsReady &&
@@ -1859,6 +1871,7 @@ function ConversationComposerImpl({
   // 由 submit 成功后经 inputApiRef.clear() 清空——失败时草稿留在输入框。
   const handleEditorSubmit = useCallback(
     (value: string) => {
+      if (voiceDictation.blocksSubmit) return false;
       // 原因：直接写 textRef.current = value 不会同步推进 contentRevisionRef 和受控 text 状态，
       // 易与同拍稍后到达的 Lexical update listener 产生版本错位。统一经 updateText 对齐提交基线。
       updateText(value);
@@ -1873,11 +1886,12 @@ function ConversationComposerImpl({
       );
       return false;
     },
-    [submit, updateText],
+    [submit, updateText, voiceDictation.blocksSubmit],
   );
 
   const handleModifiedEditorSubmit = useCallback(
     (value: string) => {
+      if (voiceDictation.blocksSubmit) return false;
       const followupMode = snapshotRef.current?.config.followupMode;
       updateText(value);
       // inputRouting 在 turn 启动初期可能仍为 startNow，不能用它
@@ -1890,7 +1904,7 @@ function ConversationComposerImpl({
       );
       return false;
     },
-    [submit, updateText],
+    [submit, updateText, voiceDictation.blocksSubmit],
   );
 
   const handleClearQueueSend = useCallback(() => {
@@ -2713,10 +2727,16 @@ function ConversationComposerImpl({
           skillCatalogSessionId={skillCatalogSessionId}
           placeholder={placeholder}
           prediction={composerPrediction}
+          predictionPaused={voiceDictation.blocksSubmit}
           disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
           submitDisabled={
-            disabled || pending || !routingAllowsSend || !attachmentsReady || !submissionReady
+            disabled ||
+            pending ||
+            voiceDictation.blocksSubmit ||
+            !routingAllowsSend ||
+            !attachmentsReady ||
+            !submissionReady
           }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
@@ -2751,6 +2771,26 @@ function ConversationComposerImpl({
           onStatusBarContainerChange={setStatusBarContainer}
           reserveStatusBarSlot={reserveStatusBarSlot}
           statusBarPosition={statusBarPreferences.position}
+          betweenCancelAndSubmitAction={
+            <VoiceInputMicButton
+              active={voiceDictation.isActive}
+              hasAvailableService={voiceDictation.hasAvailableService}
+              disabled={disabled && !allowDraftWhileConnecting}
+              onClick={voiceDictation.handleMicClick}
+            />
+          }
+          voiceStrip={
+            <VoiceInputStrip
+              state={voiceDictation.state}
+              onCancel={voiceDictation.cancel}
+              onStop={voiceDictation.stop}
+              onInsertConflictAtCursor={voiceDictation.insertConflictAtCursor}
+              onDiscardConflict={voiceDictation.discardConflict}
+              onAdoptPreview={voiceDictation.adoptPreview}
+              onOpenSettings={voiceDictation.openSettings}
+              onDismissError={voiceDictation.dismissError}
+            />
+          }
           submitControl={submitControlNode}
           className="p-0"
           onChange={handleEditorChange}

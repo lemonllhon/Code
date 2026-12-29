@@ -1452,6 +1452,8 @@ export function SettingsPage({
                               workspaceTabs={workspaceTabs}
                               activeWorkspacePath={activeWorkspacePath}
                               activeWorkspaceIdentity={activeWorkspaceIdentity}
+                              isDesktop={isDesktop}
+                              onReturnToComposer={onBack}
                             />
                           </ServiceProvider>
                         ) : activeSection === "appearance" ? (

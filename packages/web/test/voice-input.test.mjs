@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir } from "node:fs/promises";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+test(
+  "voice input settings, redirects, validation, Docker Compose, models, and dictation strip (1280 kraft)",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    await mkdir(".tmp/voice-input-ui", { recursive: true });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/voice-input.html?locale=zh-CN&theme=kraft`,
+    );
+    await page.getByTestId("voice-input-mic-button").waitFor();
+
+    // 1. 空配置首击麦克风：直达设置卡片、保留原草稿、绝不调用 getUserMedia
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-settings-card").waitFor();
+    const mediaCalls = await page.evaluate(() => window.__voiceFixture.getUserMediaCalls);
+    assert.equal(mediaCalls, 0);
+    assert.equal(await page.getByTestId("fixture-draft-readout").innerText(), "第一段草稿内容。");
+
+    // 2. 查看并关闭 Docker Compose 弹窗
+    await page.getByTestId("voice-docker-compose-button").click();
+    await page.getByTestId("voice-docker-compose-dialog").waitFor();
+    const composeText = await page.getByTestId("voice-docker-compose-content").innerText();
+    assert.match(composeText, /funasr-wss-server-2pass/);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("voice-docker-compose-dialog").waitFor({ state: "detached" });
+
+    // 3. 添加自建 FunASR：校验拒绝 URL 凭据，再填入合法地址并授权启用
+    await page.getByTestId("voice-add-service-button").click();
+    await page.getByTestId("voice-channel-name-input").fill("办公室 FunASR");
+    await page.getByTestId("voice-channel-url-input").fill("ws://user:pass@127.0.0.1:10096");
+    await page.getByTestId("voice-channel-save").click();
+    await page.getByTestId("voice-channel-url-error").waitFor();
+
+    await page.getByTestId("voice-channel-url-input").fill("ws://127.0.0.1:10096");
+    await page.getByTestId("voice-remote-consent-checkbox").click();
+    await page.getByTestId("voice-channel-save").click();
+    await page.getByTestId("voice-channel-dialog").waitFor({ state: "detached" });
+
+    // 4. 添加本地离线模型（未下载）与 AI 供应商（需独立确认检测）
+    await page.getByTestId("voice-add-service-button").click();
+    await page.getByTestId("voice-kind-local").click();
+    await page.getByTestId("voice-channel-name-input").fill("本地离线中英");
+    await page.getByTestId("voice-channel-save").click();
+    await page.getByTestId("voice-channel-dialog").waitFor({ state: "detached" });
+
+    await page.getByTestId("voice-add-service-button").click();
+    await page.getByTestId("voice-remote-ai").click();
+    await page.getByTestId("voice-channel-name-input").fill("云端 Whisper");
+    await page.getByTestId("voice-ai-mode-standalone").click();
+    await page.getByTestId("voice-ai-api-key-input").fill("sk-ephemeral-test-only");
+    await page.getByTestId("voice-remote-consent-checkbox").click();
+    await page.getByTestId("voice-channel-save").click();
+    await page.getByTestId("voice-channel-dialog").waitFor({ state: "detached" });
+
+    // 确保 localStorage 未保存任何明文 API 密钥
+    const stored = await page.evaluate(
+      () => localStorage.getItem("lcode-voice-input-config-v1") ?? "",
+    );
+    assert.equal(stored.includes("sk-ephemeral-test-only"), false);
+
+    // 5. 批量检测应跳过付费 AI 供应商与未下载本地模型（仅检测自建 FunASR）
+    await page.getByTestId("voice-probe-batch-button").click();
+    await page.waitForFunction(() => window.__voiceFixture.probedIds.length === 1);
+
+    // 启用自建 FunASR（刚才创建时未开 switch，启用后即为可用首选）
+    const firstRowToggle = page.locator('[data-testid^="voice-channel-toggle-"]').first();
+    await firstRowToggle.click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-testid="voice-effective-primary"]')
+        ?.textContent?.includes("办公室 FunASR"),
+    );
+
+    // 付费端单独点击检测应弹确认框
+    const aiProbeButton = page.locator('[data-testid^="voice-channel-probe-"]').last();
+    await aiProbeButton.click();
+    await page.getByTestId("voice-paid-probe-dialog").waitFor();
+    await page.getByTestId("voice-paid-probe-confirm").click();
+    await page.getByTestId("voice-paid-probe-dialog").waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.__voiceFixture.probedIds.length === 2);
+    await page.waitForTimeout(250);
+
+    // 截图：设置卡片（含 3 类服务、优先级摘要、当前可用首选）
+    await page.screenshot({ path: ".tmp/voice-input-ui/settings-1280-kraft.png", fullPage: true });
+
+    // 6. 打开离线模型下载弹窗并验证进度条与取消
+    await page.getByTestId("voice-manage-models-button").click();
+    await page.getByTestId("voice-local-models-dialog").waitFor();
+    await page.getByTestId("voice-model-download-x-asr-480ms-punct-int8").click();
+    await page.getByTestId("voice-model-cancel-x-asr-480ms-punct-int8").waitFor();
+    await page.screenshot({ path: ".tmp/voice-input-ui/models-1280-kraft.png" });
+    await page.getByTestId("voice-model-cancel-x-asr-480ms-punct-int8").click();
+    await page.keyboard.press("Escape");
+
+    // 7. 点击「返回输入框」，启动模拟听写，验证波形、实时预览、切换备用、发送锁定与冲突保护
+    await page.getByTestId("voice-return-to-composer").click();
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-active-strip").waitFor();
+    await page.evaluate(() => {
+      window.__voiceFixture.emitFallback("主节点超时", "办公室 FunASR (备用)");
+      window.__voiceFixture.emitInterim("请帮我分析启动流程");
+      window.__voiceFixture.emitLevel(0.72);
+    });
+    await page.getByTestId("voice-input-interim-preview").waitFor();
+    await page.getByTestId("voice-input-fallback-chip").waitFor();
+    assert.equal(await page.getByTestId("fixture-send-button").isDisabled(), true);
+    // 临时预览绝不能污染编辑器正文
+    assert.equal(await page.getByTestId("fixture-draft-readout").innerText(), "第一段草稿内容。");
+    await page.screenshot({ path: ".tmp/voice-input-ui/composer-recording-1280-kraft.png" });
+
+    // 模拟录音期间用户手动改稿 → 定稿应弹出冲突横幅而不覆盖
+    await page.getByTestId("fixture-composer-input").click();
+    await page.keyboard.type(" 手动补充");
+    await page.evaluate(() => window.__voiceFixture.emitFinal("请帮我分析启动流程。"));
+    await page.getByTestId("voice-input-conflict-banner").waitFor();
+    await page.getByTestId("voice-conflict-insert").click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-testid="fixture-draft-readout"]')
+        ?.textContent?.includes("请帮我分析启动流程。"),
+    );
+
+    // 8. Esc 优先取消听写且未发送任何消息
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-active-strip").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("voice-input-active-strip").waitFor({ state: "detached" });
+    const sentCount = await page.evaluate(() => window.__voiceFixture.sentTexts.length);
+    assert.equal(sentCount, 0);
+
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "voice input unattached notice & responsive 390px layout (light)",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    page.setDefaultTimeout(10_000);
+    await mkdir(".tmp/voice-input-ui", { recursive: true });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/voice-input.html?locale=zh-CN&theme=light&view=settings&mode=unattached&web=1`,
+    );
+    await page.getByTestId("voice-adapter-pending-notice").waitFor();
+    await page.getByTestId("voice-add-service-button").click();
+    await page.getByTestId("voice-channel-name-input").fill("Home FunASR");
+    await page.getByTestId("voice-channel-url-input").fill("ws://127.0.0.1:10096");
+    await page.getByTestId("voice-remote-consent-checkbox").click();
+    await page.getByTestId("voice-channel-save").click();
+    await page.getByTestId("voice-channel-dialog").waitFor({ state: "detached" });
+    await page.waitForTimeout(250);
+
+    await page.screenshot({ path: ".tmp/voice-input-ui/settings-390-light.png", fullPage: true });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    assert.equal(overflow, 0, `expected zero horizontal overflow on 390px, got ${overflow}px`);
+    assert.deepEqual(errors, []);
+  },
+);

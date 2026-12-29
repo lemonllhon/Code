@@ -20,6 +20,11 @@ import { ComposerPredictionPlugin } from "@/features/composer/editor/ComposerPre
 import type { ComposerPredictionControl } from "@/features/composer/hooks/useComposerPrediction.js";
 import { ComposerOwnerDocumentPlugin } from "@/features/composer/editor/ComposerOwnerDocumentPlugin.js";
 import {
+  createEditorVoiceHandleMethods,
+  type EditorVoiceHandleMethods,
+} from "@/features/composer/voiceInsertion.js";
+import { PasteCapturePlugin } from "@/features/composer/PasteCapturePlugin.js";
+import {
   resolveComposerKeyAction,
   shouldBareEnterFallThroughToNewline,
 } from "@/features/command-center/shortcuts/composerShortcuts.js";
@@ -75,7 +80,7 @@ export interface ChatComposerPasteEvent {
   stopPropagation?: () => void;
 }
 
-export interface LexicalChatInputHandle {
+export interface LexicalChatInputHandle extends EditorVoiceHandleMethods {
   clear: () => void;
   focus: () => void;
   getEditorState: () => EditorState;
@@ -1197,45 +1202,6 @@ function LeadingChineseSlashAliasPlugin({ disabled }: { disabled?: boolean }) {
   return null;
 }
 
-function PasteCapturePlugin({
-  disabled,
-  onPaste,
-}: {
-  disabled?: boolean;
-  onPaste?: (event: ChatComposerPasteEvent) => void;
-}) {
-  const [editor] = useLexicalComposerContext();
-
-  useEffect(() => {
-    if (!onPaste) {
-      return;
-    }
-
-    const handlePaste = (event: ClipboardEvent) => {
-      if (disabled) {
-        return;
-      }
-
-      const wasDefaultPrevented = event.defaultPrevented;
-      onPaste(event);
-      if (event.defaultPrevented && !wasDefaultPrevented) {
-        // 长文本已经被转成附件后，必须阻断 Lexical 后续 paste command，
-        // 否则会出现“附件有了，正文也被插入”的双份内容。
-        event.stopImmediatePropagation();
-      }
-    };
-
-    return editor.registerRootListener((rootElement, previousRootElement) => {
-      previousRootElement?.removeEventListener("paste", handlePaste, {
-        capture: true,
-      });
-      rootElement?.addEventListener("paste", handlePaste, { capture: true });
-    });
-  }, [disabled, editor, onPaste]);
-
-  return null;
-}
-
 /** 暴露 focus / clear / getText 给外部 */
 function insertEditorMention(
   editor: LexicalEditor,
@@ -1307,6 +1273,7 @@ function EditorApiPlugin({
         markdown = `/${commandName}`,
         trailingText = " ",
       ) => replaceEditorWithSlashCommandMention(editor, commandName, markdown, trailingText),
+      ...createEditorVoiceHandleMethods(editor),
     };
 
     return () => {
@@ -1350,6 +1317,8 @@ interface LexicalChatInputProps {
   enableMentionPanel?: boolean;
   /** slash 面板开关；普通会话默认开启，受限用途的共享输入壳可显式关闭。 */
   enableSlashPanel?: boolean;
+  /** 听写录音/定稿期间暂停灰字建议，避免与实时预览抢占 Esc 或误填。 */
+  predictionPaused?: boolean;
 }
 
 const EDITOR_THEME = {
@@ -1385,6 +1354,7 @@ export function LexicalChatInput({
   appSlashCommands,
   enableMentionPanel = true,
   enableSlashPanel = true,
+  predictionPaused = false,
 }: LexicalChatInputProps) {
   const inputMountedAtRef = useRef(Date.now());
   const lastReadyLogKeyRef = useRef<string | null>(null);
@@ -1509,10 +1479,10 @@ export function LexicalChatInput({
           <PlainTextPlugin contentEditable={contentEditable} ErrorBoundary={LexicalErrorBoundary} />
           {prediction && (prediction.text || prediction.loading || prediction.canRequest) ? (
             <ComposerPredictionPlugin
-              text={prediction.text}
-              loading={prediction.loading}
-              canRequest={prediction.canRequest}
-              disabled={disabled}
+              text={predictionPaused ? undefined : prediction.text}
+              loading={predictionPaused ? false : prediction.loading}
+              canRequest={predictionPaused ? false : prediction.canRequest}
+              disabled={disabled || predictionPaused}
               onRequest={prediction.request}
               onDismiss={prediction.dismiss}
             />

@@ -1,4 +1,7 @@
+import { voiceInputEnUS, voiceInputZhCN } from "./voiceInput.js";
+
 export const settingsLayoutZhCN: Record<string, string> = {
+  ...voiceInputZhCN,
   "settings.general.group.languageAndWorkspace": "语言与工作区",
   "settings.general.group.terminalAndSearch": "终端与搜索",
   "settings.general.group.appAndNotifications": "应用与通知",
@@ -20,6 +23,7 @@ export const settingsLayoutZhCN: Record<string, string> = {
 };
 
 export const settingsLayoutEnUS: Record<string, string> = {
+  ...voiceInputEnUS,
   "settings.general.group.languageAndWorkspace": "Language & Workspace",
   "settings.general.group.terminalAndSearch": "Terminal & Search",
   "settings.general.group.appAndNotifications": "Application & Notifications",

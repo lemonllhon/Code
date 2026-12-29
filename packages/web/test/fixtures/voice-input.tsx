@@ -1,0 +1,312 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type { IServiceAccessor } from "@lcode/services";
+import { appSettingsSchema, type IPlatformService } from "@lcode/shared";
+import { ArrowUpIcon } from "lucide-react";
+import { Button } from "@/components/ui/button.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
+import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
+import { VoiceInputAdapterProvider } from "@/features/voice-input/model/VoiceInputAdapterContext.js";
+import { useVoiceDictation } from "@/features/voice-input/composer/useVoiceDictation.js";
+import { VoiceInputMicButton } from "@/features/voice-input/composer/VoiceInputMicButton.js";
+import { VoiceInputStrip } from "@/features/voice-input/composer/VoiceInputStrip.js";
+import { useVoiceInputStore } from "@/features/voice-input/model/voiceInputStore.js";
+import type {
+  VoiceDictationStartRequest,
+  VoiceInputAdapter,
+} from "@/features/voice-input/model/voiceInputTypes.js";
+import { VoiceInputSettingsCard } from "@/features/voice-input/settings/VoiceInputSettingsCard.js";
+import { addPendingSettingsSectionListener } from "@/features/settings/shell/model/settingsNavigation.js";
+import { consumePendingSettingsCardTarget } from "@/features/settings/shell/model/settingsCardIntent.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import "@/styles/index.css";
+
+const params = new URLSearchParams(location.search);
+localStorage.setItem("lcode-locale-preference", params.get("locale") ?? "zh-CN");
+const theme = params.get("theme") ?? "kraft";
+applyTheme(theme === "light" ? "zai-light" : theme === "dark" ? "zai-dark" : "kraft");
+
+useVoiceInputStore.getState().resetStoreForTests();
+
+const fixtureState = {
+  view: "composer" as "composer" | "settings",
+  probedIds: [] as string[],
+  getUserMediaCalls: 0,
+  sentTexts: [] as string[],
+  activeRequest: null as VoiceDictationStartRequest | null,
+  currentGeneration: 1,
+  emitInterim: (text: string, seq = 1, generation?: number) => {
+    const req = fixtureState.activeRequest;
+    if (!req) return;
+    req.onEvent({
+      type: "interim",
+      attemptId: req.attemptId,
+      generation: generation ?? fixtureState.currentGeneration,
+      seq,
+      text,
+    });
+  },
+  emitFallback: (reason: string, channelName = "Backup FunASR") => {
+    const req = fixtureState.activeRequest;
+    if (!req) return;
+    fixtureState.currentGeneration += 1;
+    req.onEvent({
+      type: "fallback",
+      attemptId: req.attemptId,
+      generation: fixtureState.currentGeneration,
+      channelId: "backup-funasr",
+      channelName,
+      reason,
+    });
+  },
+  emitFinal: (text: string, seq = 99, generation?: number) => {
+    const req = fixtureState.activeRequest;
+    if (!req) return;
+    req.onEvent({
+      type: "final",
+      attemptId: req.attemptId,
+      generation: generation ?? fixtureState.currentGeneration,
+      seq,
+      text,
+    });
+  },
+  emitLevel: (level: number) => {
+    useVoiceInputStore.getState().patchDictation({ audioLevel: level });
+  },
+};
+
+if (navigator.mediaDevices) {
+  const original = navigator.mediaDevices.getUserMedia?.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    fixtureState.getUserMediaCalls += 1;
+    if (original) return original(constraints);
+    throw new Error("no media device in fixture");
+  };
+}
+
+const mockAdapter: VoiceInputAdapter = {
+  kind: "mock",
+  async probeChannel(channel) {
+    fixtureState.probedIds.push(channel.id);
+    return { ok: true, latencyMs: channel.kind === "aiProvider" ? 312 : 84 };
+  },
+  async startDictation(request) {
+    fixtureState.activeRequest = request;
+    fixtureState.currentGeneration = 1;
+    const primary = request.channels[0];
+    request.onEvent({
+      type: "ready",
+      attemptId: request.attemptId,
+      channelId: primary?.id ?? "mock-1",
+      channelName: primary?.name ?? "Office FunASR",
+      generation: 1,
+      isBatchOnly: primary?.kind === "aiProvider",
+    });
+  },
+  async finishDictation() {
+    // 由测试通过 __voiceFixture.emitFinal() 显式控制定稿时机。
+  },
+  async cancelDictation() {
+    fixtureState.activeRequest = null;
+  },
+  async downloadLocalModel(_modelId, onProgress) {
+    onProgress({ status: "downloading", progress: 42 });
+    return new Promise(() => {
+      // 保持下载中状态，便于视觉截图和取消按钮验证。
+    });
+  },
+  async cancelLocalModelDownload() {},
+  async deleteLocalModel() {
+    return { ok: true };
+  },
+};
+
+const useMock = params.get("mode") !== "unattached";
+const initialView = params.get("view") === "settings" ? "settings" : "composer";
+fixtureState.view = initialView;
+
+Object.assign(window, { __voiceFixture: fixtureState });
+
+function VoiceFixtureApp() {
+  const [view, setView] = useState<"composer" | "settings">(initialView);
+  const [focusCard, setFocusCard] = useState(
+    () => consumePendingSettingsCardTarget() === "voiceInput",
+  );
+  const [draftText, setDraftText] = useState("第一段草稿内容。");
+  const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
+
+  const openSettings = useCallback(() => {
+    fixtureState.view = "settings";
+    setView("settings");
+    setFocusCard(true);
+  }, []);
+
+  useEffect(() => {
+    return addPendingSettingsSectionListener((section, detail) => {
+      if (section === "configuration" && detail?.cardTarget === "voiceInput") {
+        openSettings();
+      }
+    });
+  }, [openSettings]);
+
+  const dictation = useVoiceDictation({
+    inputApiRef,
+    workspaceKey: "/fixture/workspace",
+    sessionId: null,
+    draftRootScopeId: "__draft__",
+    draftResetVersion: 0,
+  });
+
+  const handleSubmit = useCallback(
+    (value: string) => {
+      if (dictation.blocksSubmit) return false;
+      fixtureState.sentTexts.push(value);
+      return false;
+    },
+    [dictation.blocksSubmit],
+  );
+
+  return (
+    <div className="min-h-screen bg-background p-4 text-foreground lg:p-8">
+      <div className="mx-auto max-w-4xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={view === "composer" ? "secondary" : "ghost"}
+              data-testid="fixture-tab-composer"
+              onClick={() => setView("composer")}
+            >
+              Composer
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={view === "settings" ? "secondary" : "ghost"}
+              data-testid="fixture-tab-settings"
+              onClick={() => setView("settings")}
+            >
+              Settings
+            </Button>
+          </div>
+          <span
+            className="font-mono text-ui-xs text-foreground-subtle"
+            data-testid="fixture-draft-readout"
+          >
+            {draftText}
+          </span>
+        </div>
+
+        <section className={view === "composer" ? "block" : "hidden"}>
+          <div className="mx-auto max-w-2xl rounded-2xl border border-card-border bg-card p-3">
+            <ChatPromptEditor
+              workspacePath="/fixture/workspace"
+              taskId={null}
+              initialValue="第一段草稿内容。"
+              placeholder="输入消息…"
+              presentation="prompt-bar"
+              enableMentionPanel={false}
+              enableSlashPanel={false}
+              submitLabel="发送"
+              inputTestId="fixture-composer-input"
+              inputApiRef={inputApiRef}
+              onChange={setDraftText}
+              onSubmit={handleSubmit}
+              submitDisabled={dictation.blocksSubmit}
+              predictionPaused={dictation.blocksSubmit}
+              betweenCancelAndSubmitAction={
+                <VoiceInputMicButton
+                  active={dictation.isActive}
+                  hasAvailableService={dictation.hasAvailableService}
+                  onClick={() => {
+                    if (!dictation.hasAvailableService) {
+                      openSettings();
+                      return;
+                    }
+                    dictation.handleMicClick();
+                  }}
+                />
+              }
+              voiceStrip={
+                <VoiceInputStrip
+                  state={dictation.state}
+                  onCancel={dictation.cancel}
+                  onStop={dictation.stop}
+                  onInsertConflictAtCursor={dictation.insertConflictAtCursor}
+                  onDiscardConflict={dictation.discardConflict}
+                  onAdoptPreview={dictation.adoptPreview}
+                  onOpenSettings={openSettings}
+                  onDismissError={dictation.dismissError}
+                />
+              }
+              submitControl={
+                <Button
+                  type="submit"
+                  size="icon-md"
+                  disabled={dictation.blocksSubmit}
+                  data-testid="fixture-send-button"
+                  aria-label="发送"
+                  className="rounded-lg bg-brand text-foreground-inverse"
+                >
+                  <ArrowUpIcon className="size-4" />
+                </Button>
+              }
+            />
+          </div>
+        </section>
+
+        <section className={view === "settings" ? "block" : "hidden"}>
+          <VoiceInputSettingsCard
+            isDesktop={params.get("web") !== "1"}
+            shouldFocusOnMount={focusCard}
+            onFocusHandled={() => setFocusCard(false)}
+            onReturnToComposer={() => setView("composer")}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+const stubServices = {
+  settingService: {
+    get: async () => appSettingsSchema.parse({}),
+    update: async () => {},
+  },
+  modelSelectionService: {
+    getView: async () => ({
+      revision: 1,
+      providers: [
+        { providerId: "workbuddy", providerName: "WorkBuddy AI", models: [], config: {} },
+        { providerId: "openai", providerName: "OpenAI", models: [], config: {} },
+      ],
+    }),
+    onDidChange: () => ({ dispose() {} }),
+  },
+} as unknown as IServiceAccessor;
+
+const stubPlatform = {
+  onAppSettingsChanged: () => () => {},
+} as unknown as IPlatformService;
+
+createRoot(document.getElementById("root")!).render(
+  <ServiceProvider services={stubServices}>
+    <PlatformProvider platform={stubPlatform}>
+      <TabStoreProvider>
+        <LCodeIntlProvider>
+          <TooltipProvider>
+            <VoiceInputAdapterProvider adapter={useMock ? mockAdapter : null}>
+              <VoiceFixtureApp />
+            </VoiceInputAdapterProvider>
+          </TooltipProvider>
+        </LCodeIntlProvider>
+      </TabStoreProvider>
+    </PlatformProvider>
+  </ServiceProvider>,
+);
