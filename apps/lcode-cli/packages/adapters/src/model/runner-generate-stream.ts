@@ -1,5 +1,6 @@
 import { streamText } from "ai";
 import type { generateText } from "ai";
+import { isToolOrArtifact, STREAM_TOOL_EVIDENCE } from "./runner-diagnostic-summary.js";
 
 /** 最终结果接口不要求 HTTP 非流式；统一收集 SSE，兼容只支持流式的模型且不重放 POST。 */
 export async function generateTextFromStream(
@@ -8,7 +9,10 @@ export async function generateTextFromStream(
   // 由原 Runner 记录安全错误事实，避免 SDK 默认 onError 将原始错误额外打印到 stderr。
   const result = streamText({ ...options, onError: () => {} });
   // SDK 的聚合字段不会单独消费流；错误块也不能被当成有文字的成功结果。
+  // SDK 的 steps 可能不包含未闭合的工具输入。即使收集结果只剩思考，也要禁止重新派发。
+  let toolEvidence = false;
   for await (const part of result.fullStream) {
+    if (isToolOrArtifact(part.type)) toolEvidence = true;
     if (part.type === "error") throw part.error;
     if (part.type === "abort") {
       options.abortSignal?.throwIfAborted();
@@ -25,6 +29,7 @@ export async function generateTextFromStream(
   const output = options.output ? await result.output : undefined;
   // StepResult 多个字段是 getter，不能用展开运算符丢掉 text、reasoning 或工具结果。
   return {
+    ...(toolEvidence ? { [STREAM_TOOL_EVIDENCE]: true } : {}),
     content: last.content,
     text: last.text,
     reasoning: last.reasoning,

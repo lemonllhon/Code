@@ -7,46 +7,93 @@ import {
   normalizeReasoning,
 } from "./runner-normalization.js";
 import { AiSdkModelAdapterError } from "./errors.js";
+import { exhaustedEmptyCompletionError, handOffReasoningOnly } from "./empty-completion-retry.js";
+import {
+  hasServerToolEvidence,
+  isToolOrArtifact,
+  STREAM_TOOL_EVIDENCE,
+} from "./runner-diagnostic-summary.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import { observeToolChoiceCompletion } from "./tool-choice-assist.js";
-import type { AiSdkGenerateTextResult, AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
-import { isReasoningOnlyStopCompletion, isZeroOutputModelCompletion } from "./runner-diagnostics.js";
+import type {
+  AiSdkGenerateTextResult,
+  AiSdkModelTextRequest,
+  ResolvedAiSdkModel,
+} from "./runner-runtime.js";
+import {
+  isExpectedRawStop,
+  isReasoningOnlyStopCompletion,
+  isZeroOutputModelCompletion,
+} from "./runner-diagnostics.js";
 
 export function normalizeGenerateTextCompletion(
   result: AiSdkGenerateTextResult,
   logger: Logger | undefined,
-  structured: boolean,
+  request: AiSdkModelTextRequest,
+  emptyRetries: number,
 ) {
   // totalUsage 会丢弃 raw；明确的零必须从单次 usage 的原始字段取得证据。
   const usage = normalizeUsage(result.totalUsage ?? result.usage, result.usage?.raw);
   const toolCalls = normalizeToolCalls(result, logger);
+  const toolResults = normalizeToolResults(result, toolCalls);
   const reasoning = normalizeReasoning(result.reasoning);
-  const text = structured ? serializeStructuredOutput(result) : result.text;
+  const text = request.responseJsonSchema ? serializeStructuredOutput(result) : result.text;
   const reasoningLength = reasoning?.reduce((total, block) => total + block.text.length, 0) ?? 0;
-  const rawFinishReason = (result.providerMetadata as Record<string, unknown> | undefined)
-    ?.rawFinishReason;
+  // SDK 原生字段优先，防止把拒绝、过滤或截断误当作可以续写的 stop。
+  const rawFinishReason = result.rawFinishReason ?? result.providerMetadata?.rawFinishReason;
+  const summary = {
+    finishReason: result.finishReason,
+    reasoningLength,
+    toolCallCount: toolCalls?.length ?? 0,
+  };
+  const reasoningOnly = isReasoningOnlyStopCompletion({
+    ...summary,
+    rawFinishReason,
+    nonWhitespaceTextLength: text.trim().length,
+  });
+  const empty =
+    reasoningOnly || isZeroOutputModelCompletion({ ...summary, textLength: text.length, usage });
+  if (
+    empty &&
+    request.preserveProviderStreamBoundaries !== true &&
+    ((reasoningOnly && !isExpectedRawStop(rawFinishReason)) ||
+      STREAM_TOOL_EVIDENCE in result ||
+      toolResults?.length ||
+      result.content?.some((part) => isToolOrArtifact(part.type)) ||
+      result.sources?.length ||
+      result.files?.length ||
+      // 聚合结果与最后一步可能没有早先步骤的工具痕迹。
+      result.steps?.some(
+        (step) =>
+          step.toolCalls?.length ||
+          step.toolResults?.length ||
+          step.content?.some((part) => isToolOrArtifact(part.type)) ||
+          hasServerToolEvidence(step.usage?.raw),
+      ) ||
+      hasServerToolEvidence(result.usage?.raw) ||
+      hasServerToolEvidence(result.totalUsage?.raw))
+  ) {
+    // 不明停止原因或未配对的工具结果、产物、服务端用量都不能重发。
+    throw exhaustedEmptyCompletionError(reasoningOnly);
+  }
+  const handOff = reasoningOnly && handOffReasoningOnly(request, emptyRetries);
   return {
-    usage,
-    toolCalls,
-    reasoning,
-    toolResults: normalizeToolResults(result, toolCalls),
-    sources: normalizeSources(result),
-    text,
-    zeroOutput:
-      isZeroOutputModelCompletion({
-        finishReason: result.finishReason,
-        reasoningLength,
-        textLength: text.length,
-        toolCallCount: toolCalls?.length ?? 0,
-        usage,
-      }) ||
-      isReasoningOnlyStopCompletion({
-        finishReason: result.finishReason,
-        rawFinishReason,
-        reasoningLength,
-        nonWhitespaceTextLength: text.trim().length,
-        toolCallCount: toolCalls?.length ?? 0,
-      }),
+    completion: {
+      usage,
+      toolCalls,
+      reasoning,
+      toolResults,
+      sources: normalizeSources(result),
+      text,
+      finishReason: result.finishReason,
+      providerMetadata:
+        !handOff || result.rawFinishReason === undefined
+          ? result.providerMetadata
+          : { ...result.providerMetadata, rawFinishReason: result.rawFinishReason },
+      ...(handOff ? { reasoningOnlyStop: true as const } : {}),
+    },
+    zeroOutput: empty && !handOff,
+    reasoningOnly,
   };
 }
 
@@ -60,8 +107,7 @@ export function assertGenerateTextFinish(
     source: {
       finishReason: result.finishReason,
       providerMetadata: result.providerMetadata,
-      rawFinishReason: (result.providerMetadata as Record<string, unknown> | undefined)
-        ?.rawFinishReason,
+      rawFinishReason: result.rawFinishReason ?? result.providerMetadata?.rawFinishReason,
       response: (result as unknown as { response?: unknown }).response,
     },
   });

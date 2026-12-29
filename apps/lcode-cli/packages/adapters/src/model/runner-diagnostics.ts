@@ -298,6 +298,13 @@ export function isZeroOutputModelCompletion(input: {
 }
 
 const STOP_LIKE_FINISH_REASONS = new Set(["stop", "end_turn", "completed"]);
+// 未知的原始停止原因可能是供应商的拒绝或工具边界，不能仅凭归一化 stop 请求继续。
+export function isExpectedRawStop(reason: unknown): boolean {
+  if (reason == null) return true;
+  if (typeof reason !== "string") return false;
+  const normalized = reason.trim().toLowerCase();
+  return !normalized || STOP_LIKE_FINISH_REASONS.has(normalized);
+}
 const NON_EMPTY_STOP_RAW_RE = /length|max_tokens|content[_-]?filter|refusal|sensitive|safety/iu;
 
 /**
@@ -314,7 +321,10 @@ export function isReasoningOnlyStopCompletion(input: {
 }): boolean {
   const normalized = input.finishReason?.trim().toLowerCase();
   if (!normalized || !STOP_LIKE_FINISH_REASONS.has(normalized)) return false;
-  if (typeof input.rawFinishReason === "string" && NON_EMPTY_STOP_RAW_RE.test(input.rawFinishReason)) {
+  if (
+    typeof input.rawFinishReason === "string" &&
+    NON_EMPTY_STOP_RAW_RE.test(input.rawFinishReason)
+  ) {
     return false;
   }
   return (

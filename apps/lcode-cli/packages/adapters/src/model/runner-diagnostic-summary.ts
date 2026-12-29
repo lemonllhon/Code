@@ -18,6 +18,7 @@ export interface StreamDiagnostics {
   toolCallCount: number;
   usage?: ModelUsage;
   rawUsage?: unknown;
+  hasToolEvidence?: boolean;
 }
 
 export function createStreamDiagnostics(): StreamDiagnostics {
@@ -53,10 +54,22 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
   }
   if (chunkType === "finish-step") {
     diagnostics.rawUsage = asRecord(record.usage)?.raw;
+    // SDK 聚合 totalUsage 可能不保留单步的服务端调用计数和真实停止原因。
+    diagnostics.rawFinishReason =
+      record.rawFinishReason ?? asRecord(record.providerMetadata).rawFinishReason;
+    if (hasServerToolEvidence(diagnostics.rawUsage)) diagnostics.hasToolEvidence = true;
   }
   if (chunkType === "finish") {
     diagnostics.finishReason = stringProperty(record, "finishReason") ?? diagnostics.finishReason;
-    diagnostics.rawFinishReason = record.rawFinishReason;
+    diagnostics.rawFinishReason =
+      record.rawFinishReason ??
+      asRecord(record.providerMetadata).rawFinishReason ??
+      diagnostics.rawFinishReason;
+    if (
+      hasServerToolEvidence(asRecord(record.usage).raw) ||
+      hasServerToolEvidence(asRecord(record.totalUsage).raw)
+    )
+      diagnostics.hasToolEvidence = true;
     diagnostics.lastFinishChunk = chunk;
     diagnostics.usage = normalizeUsage(
       (record.totalUsage ?? record.usage) as Partial<LanguageModelUsage> | undefined,
@@ -69,6 +82,24 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
     diagnostics.lastErrorChunk = chunk;
   }
 }
+
+export function hasServerToolEvidence(raw: unknown): boolean {
+  // 未上报或明确为零才当作无证据。供应商返回字符串、负数等异常计数时不能假定未执行。
+  const counters = asRecord(raw).server_tool_use;
+  if (counters == null) return false;
+  return (
+    typeof counters !== "object" ||
+    Array.isArray(counters) ||
+    Object.values(counters).some((value) => value !== 0)
+  );
+}
+
+export function isToolOrArtifact(type: string): boolean {
+  return type.startsWith("tool-") || type === "source" || type === "file";
+}
+
+// 仅用于本地 SSE 汇总结果，不写入 providerMetadata、网络请求或会话历史。
+export const STREAM_TOOL_EVIDENCE = Symbol("streamToolEvidence");
 
 export function summarizeProviderBody(body: unknown): Record<string, unknown> | undefined {
   if (body === undefined) return undefined;

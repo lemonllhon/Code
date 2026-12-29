@@ -256,12 +256,13 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         getGenerateTextResultMetadata(result)?.response?.headers,
       );
       assertGenerateTextFinish(attemptState.resolved, result);
-      const { usage, toolCalls, toolResults, sources, text, reasoning, zeroOutput } =
-        normalizeGenerateTextCompletion(
-          result,
-          input.logger,
-          Boolean(input.request.responseJsonSchema),
-        );
+      const { completion, zeroOutput, reasoningOnly } = normalizeGenerateTextCompletion(
+        result,
+        input.logger,
+        input.request,
+        retryState.emptyCompletionRetryCount,
+      );
+      const { usage, toolCalls } = completion;
       if (
         input.request.preserveProviderStreamBoundaries !== true &&
         zeroOutput &&
@@ -290,6 +291,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         // 正常 resolve 的空 completion 也进入 backoff；不能在等待 policy 或 sleep 时占用物理请求票据。
         admission.release();
         await prepareEmptyCompletionRetry({
+          reasoningOnly,
           abortSignal: input.request.abortSignal,
           attempt,
           completedAt,
@@ -310,7 +312,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         continue;
       }
       if (input.request.preserveProviderStreamBoundaries !== true && zeroOutput)
-        throw exhaustedEmptyCompletionError();
+        throw exhaustedEmptyCompletionError(reasoningOnly);
       observeGenerateToolChoice(attemptState, toolCalls, result.finishReason, input.logger);
       attemptState.resolved.apiKeyAttempt?.observeUsage?.(usage);
       await attemptState.resolved.apiKeyAttempt?.flushRouting?.();
@@ -366,16 +368,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         statusPublishOptions(input, admission),
       );
 
-      return {
-        text,
-        finishReason: result.finishReason,
-        usage,
-        reasoning,
-        toolCalls,
-        toolResults,
-        sources,
-        providerMetadata: result.providerMetadata as Record<string, unknown> | undefined,
-      };
+      return completion;
     } catch (error) {
       attemptState.finishAdapterPreparation?.(
         input.request.abortSignal?.aborted ? "cancelled" : "failed",

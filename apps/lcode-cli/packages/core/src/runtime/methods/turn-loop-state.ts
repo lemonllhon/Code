@@ -75,8 +75,9 @@ export interface TurnRequestState {
   /** 仅跨轮 KV-Cache 锚点保活带入的历史 overlay 引用；全量 compact 替换其锚点时自动丢弃，不追到新摘要尾部。 */
   carriedOverlayEntries?: ReadonlySet<RuntimeMessageEntry>;
   outputTokenContinuationCount: number;
-  /** 连续非正常空回复（other/unknown/error 且无可见正文与工具调用）的自动续跑次数。 */
+  /** 连续空回复共用计数，只有思考时最多续写一次，结束原因变化不能增加次数。 */
   incompleteEmptyContinuationCount?: number;
+  reasoningOnlyContinuationUsed?: true;
 }
 
 export interface RegularTurnLoopState {

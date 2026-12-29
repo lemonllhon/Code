@@ -866,6 +866,7 @@ export interface DrainedPendingInputDiagnostics {
 }
 
 export interface RunModelTextRequestOptions {
+  allowReasoningOnlyContinuation?: boolean;
   onProviderMediaCount?: (count: number) => void;
   maxRetainedHistoricalMedia?: number;
   imageGenerationPrompt?: string;
@@ -916,6 +917,7 @@ export interface StreamedToolExecutionResult {
 }
 
 export interface RuntimeModelTextResult {
+  reasoningOnlyStop?: true;
   archiveUsageSignature?: string;
   nativeIncomplete?: true;
   nativeWindow?: import("@lcode/contracts").NativeCompactionWindow;

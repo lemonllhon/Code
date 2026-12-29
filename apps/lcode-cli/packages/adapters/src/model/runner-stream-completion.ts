@@ -2,6 +2,7 @@ import type { ModelStreamEvent } from "@lcode/contracts";
 import {
   canRetryEmptyCompletion,
   exhaustedEmptyCompletionError,
+  handOffReasoningOnly,
   prepareEmptyCompletionRetry,
 } from "./empty-completion-retry.js";
 import { classifyModelFailure } from "./failure-classifier.js";
@@ -9,7 +10,9 @@ import { detectProviderBusinessFinishError } from "./provider-finish-business-er
 import { observeToolChoiceCompletion } from "./tool-choice-assist.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { recordStreamTextDebug } from "./runner-debug.js";
+import { isToolOrArtifact } from "./runner-diagnostic-summary.js";
 import {
+  isExpectedRawStop,
   isReasoningOnlyStopCompletion,
   isSuspiciousStreamDiagnostics,
   isZeroOutputModelCompletion,
@@ -46,6 +49,7 @@ type AttemptState = Pick<
   | "emittedError"
   | "pendingRetrySafeEvents"
   | "diagnostics"
+  | "heldReasoningFinish"
   | "attemptRequest"
   | "statusContext"
   | "toolCallAssembler"
@@ -104,6 +108,14 @@ export async function* completeStreamAttempt(
     nonWhitespaceTextLength: state.diagnostics.nonWhitespaceTextChars,
     toolCallCount: state.diagnostics.toolCallCount,
   });
+  const zeroOutput = isZeroOutputModelCompletion({
+    finishReason: state.diagnostics.finishReason,
+    reasoningLength: state.diagnostics.reasoningDeltaChars,
+    textLength: state.diagnostics.textDeltaChars,
+    toolCallCount: state.diagnostics.toolCallCount,
+    usage: state.diagnostics.usage,
+  });
+  let handedOff = false;
   if (!state.emittedError) {
     // 自然 EOF 后合成的业务错误会通过 TerminalStreamChunkError 直接离开外层 catch；
     // compact 上下文在普通主链路为空，因此必须在合成现场显式保留 stream 阶段。
@@ -177,20 +189,32 @@ export async function* completeStreamAttempt(
         );
       }
 
-      const emptyRetryEligible =
-        isZeroOutputModelCompletion({
-          finishReason: state.diagnostics.finishReason,
-          reasoningLength: state.diagnostics.reasoningDeltaChars,
-          textLength: state.diagnostics.textDeltaChars,
-          toolCallCount: state.diagnostics.toolCallCount,
-          usage: state.diagnostics.usage,
-        }) ||
-        // 仅在尚未向桌面/手机 Web 端提交可见思考气泡时才允许适配器内部重试，防止重复或孤立思考气泡。
-        (isReasoningOnlyEmpty && !state.emittedRetryBoundaryEvent);
+      // 工具输入缺少最终调用、服务端工具结果等都不能据空正文推断未执行。
+      const { chunkCounts, hasToolEvidence } = state.diagnostics;
+      const safe =
+        (!isReasoningOnlyEmpty || isExpectedRawStop(state.diagnostics.rawFinishReason)) &&
+        !hasToolEvidence &&
+        !Object.keys(chunkCounts).some(isToolOrArtifact) &&
+        !chunkCounts.abort &&
+        !chunkCounts.error &&
+        chunkCounts.finish === 1;
+      if (
+        safe &&
+        isReasoningOnlyEmpty &&
+        state.heldReasoningFinish &&
+        state.diagnostics.lastChunkType === "finish" &&
+        handOffReasoningOnly(input.request, retryState.emptyCompletionRetryCount)
+      ) {
+        // 原始 finish 直到自然 EOF 和业务错误核验完成后才可交付一次，保留 usage 与原始结束原因。
+        handedOff = true;
+        yield { ...state.heldReasoningFinish, reasoningOnlyStop: true };
+      }
 
       if (
         input.request.preserveProviderStreamBoundaries !== true &&
-        emptyRetryEligible &&
+        safe &&
+        !handedOff &&
+        (zeroOutput || (isReasoningOnlyEmpty && !state.emittedRetryBoundaryEvent)) &&
         canRetryEmptyCompletion({
           abortSignal: input.request.abortSignal,
           attempt: state.attempt,
@@ -215,6 +239,7 @@ export async function* completeStreamAttempt(
         retryState.emptyCompletionRetryCount += 1;
         admission.release();
         await prepareEmptyCompletionRetry({
+          reasoningOnly: isReasoningOnlyEmpty,
           abortSignal: input.request.abortSignal,
           attempt: state.attempt,
           completedAt,
@@ -241,16 +266,10 @@ export async function* completeStreamAttempt(
   if (
     !state.emittedError &&
     input.request.preserveProviderStreamBoundaries !== true &&
-    (isZeroOutputModelCompletion({
-      finishReason: state.diagnostics.finishReason,
-      reasoningLength: state.diagnostics.reasoningDeltaChars,
-      textLength: state.diagnostics.textDeltaChars,
-      toolCallCount: state.diagnostics.toolCallCount,
-      usage: state.diagnostics.usage,
-    }) ||
-      isReasoningOnlyEmpty)
+    !handedOff &&
+    (zeroOutput || isReasoningOnlyEmpty)
   )
-    throw exhaustedEmptyCompletionError();
+    throw exhaustedEmptyCompletionError(isReasoningOnlyEmpty);
 
   logStreamDiagnostics({
     attempt: state.attempt,

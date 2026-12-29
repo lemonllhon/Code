@@ -180,14 +180,18 @@ export async function commitModelStepResult(
       rawFinishReason,
     });
   }
+  const reasoningOnly =
+    result.reasoningOnlyStop || state.turnRequestState.reasoningOnlyContinuationUsed;
   const incompleteEmptyContinuation =
     skipRecoveryForTerminal || outputTokenContinuation !== "none"
       ? "none"
       : classifyIncompleteEmptyContinuation({
           continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
+          reasoningOnlyStop: result.reasoningOnlyStop,
+          reasoningOnlyContinuationUsed: state.turnRequestState.reasoningOnlyContinuationUsed,
           finishReason: result.finishReason,
           rawFinishReason,
-          responseLength,
+          responseLength: reasoningOnly ? state.modelResponse.trim().length : responseLength,
           toolCallCount: providerToolCallCount,
         });
   const baseContinuation =
@@ -313,7 +317,7 @@ export async function commitModelStepResult(
         decision: activeContinuation.decision,
         event: "model.response.incomplete_empty",
         finishReason: result.finishReason,
-        maxContinuations: MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
+        maxContinuations: reasoningOnly ? 1 : MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
         module: "core.runtime",
         rawFinishReason,
         reasoningBlockCount: result.reasoning?.length ?? 0,
@@ -338,8 +342,7 @@ export async function commitModelStepResult(
         if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
         appendOutputTokenContinuation(state.turnRequestState);
       } else if (activeContinuation.kind === "incomplete_empty") {
-        // 上游流提前以 other/unknown/error 断开时，复用 turn-local continuation 自动续跑（上限 2 次）。
-        appendIncompleteEmptyContinuation(state.turnRequestState);
+        appendIncompleteEmptyContinuation(state.turnRequestState, result.reasoningOnlyStop);
       }
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
@@ -348,6 +351,7 @@ export async function commitModelStepResult(
 
     const { error: exhaustedError, persistedError } = createContinuationExhaustedError({
       kind: activeContinuation.kind,
+      reasoningOnlyContinuationUsed: reasoningOnly,
       finishReason: result.finishReason,
       rawFinishReason,
     });

@@ -22,6 +22,8 @@ export interface ModelToolResult {
 }
 
 export interface ModelTextResult {
+  /** Adapter 已排除工具执行、拒绝和业务错误，交给 Core 在原轮次内决定是否续写。 */
+  reasoningOnlyStop?: true;
   nativeWindow?: import("./native-compaction.js").NativeCompactionWindow;
   text: string;
   finishReason: string;
@@ -126,6 +128,8 @@ export type ModelStreamEvent =
     }
   | {
       type: "finish";
+      /** 与非流式 ModelTextResult 同义，保留实际 finishReason 和 usage。 */
+      reasoningOnlyStop?: true;
       finishReason: string;
       providerMetadata?: Record<string, unknown>;
       usage: ModelUsage;

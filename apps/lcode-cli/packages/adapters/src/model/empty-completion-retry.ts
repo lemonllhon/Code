@@ -21,11 +21,12 @@ import type { ModelRunnerRetryState } from "./runner-request-state.js";
 const EMPTY_COMPLETION_MAX_RETRIES = 1;
 const EMPTY_COMPLETION_MESSAGE =
   "Model returned no text, no tool calls, and no usage before completing the turn.";
+const REASONING_ONLY_MESSAGE = "Model returned no text or tool calls after reasoning.";
 
-export function createEmptyCompletionFailure(): ClassifiedModelFailure {
+export function createEmptyCompletionFailure(reasoningOnly = false): ClassifiedModelFailure {
   return {
     code: ModelErrorCode.InvalidModelResponse,
-    message: EMPTY_COMPLETION_MESSAGE,
+    message: reasoningOnly ? REASONING_ONLY_MESSAGE : EMPTY_COMPLETION_MESSAGE,
     // 物理重试按上游临时空响应处理；该结构化原因也允许 Core 在安全边界接管。
     reason: ModelFailureReason.ServerError,
     retryReason: ModelRetryReason.ServerError,
@@ -33,11 +34,29 @@ export function createEmptyCompletionFailure(): ClassifiedModelFailure {
   };
 }
 
-export function exhaustedEmptyCompletionError(): ModelProtocolError {
+export function exhaustedEmptyCompletionError(reasoningOnly = false): ModelProtocolError {
   // 空响应只允许 adapter 重试一次；耗尽后必须终止，不能作为 length 成功交给 Core 续跑。
-  return new ModelProtocolError(ModelErrorCode.InvalidModelResponse, EMPTY_COMPLETION_MESSAGE, {
-    retryBudgetExhausted: true,
-  });
+  return new ModelProtocolError(
+    ModelErrorCode.InvalidModelResponse,
+    reasoningOnly ? REASONING_ONLY_MESSAGE : EMPTY_COMPLETION_MESSAGE,
+    {
+      retryBudgetExhausted: true,
+    },
+  );
+}
+
+/** 仅思考也可能已经计费。Core 明确接手时保留本次响应，不能在 Adapter 里重放。 */
+export function handOffReasoningOnly(
+  request: AiSdkModelTextRequest,
+  emptyRetries: number,
+): boolean {
+  return (
+    request.allowReasoningOnlyContinuation === true &&
+    request.preserveProviderStreamBoundaries !== true &&
+    !request.responseJsonSchema &&
+    !request.abortSignal?.aborted &&
+    emptyRetries === 0
+  );
 }
 
 export async function prepareEmptyCompletionRetry(
@@ -49,7 +68,7 @@ export async function prepareEmptyCompletionRetry(
 ): Promise<void> {
   // generate/stream 共用同一 backoff 与 failover 交接，物理票据由调用方在等待前释放。
   await scheduleEmptyCompletionRetry(input);
-  const failure = createEmptyCompletionFailure();
+  const failure = createEmptyCompletionFailure(input.reasoningOnly);
   const gate = createDeferredRetryYieldGate(
     {
       attempt: input.attempt,
@@ -119,6 +138,7 @@ export function limitEmptyResponseRetry(input: {
 }
 
 export async function scheduleEmptyCompletionRetry(input: {
+  reasoningOnly?: boolean;
   abortSignal?: AbortSignal;
   attempt: number;
   completedAt: number;
@@ -134,7 +154,7 @@ export async function scheduleEmptyCompletionRetry(input: {
   statusSink?: ModelStatusSink;
   streamOutputCommitted?: boolean;
 }): Promise<void> {
-  const failure = createEmptyCompletionFailure();
+  const failure = createEmptyCompletionFailure(input.reasoningOnly);
   await publishModelStatus(
     {
       ...input.statusContext,

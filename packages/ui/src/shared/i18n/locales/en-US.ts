@@ -7204,8 +7204,9 @@ const enUS: Record<string, string> = {
     "This run exceeded the maximum single-run time. Create a new off-peak task to continue.",
   "lcode.error.agyEmptyResponse":
     "Antigravity returned no text or new tool calls. Check any earlier tool results before continuing the task or switching models.",
-  "lcode.error.modelSuspiciousEmpty":
-    "The model returned no content (often caused by an expired token or plan issues). Please send again.",
+  "lcode.error.reasoningOnlyResponse":
+    "LCode asked the model to continue once, but it still returned no text or tool calls. Review completed actions before continuing.",
+  "lcode.error.modelSuspiciousEmpty": "The model returned no content.",
   "lcode.error.providerBusiness.2007":
     "The upstream service is temporarily unavailable. Please try again later.",
   "lcode.error.providerBusiness.429":

@@ -317,6 +317,13 @@ async function runModelBackedTurnStepImpl(
     if (imageGenerationPrompt) state.imageGeneration = undefined;
     result = await this.runModelTextRequest({
       abortSignal: switchRequest.signal,
+      // 只有能在原任务内消费续写的正常步骤接管，生图、终止步和流恢复不叠加尝试。
+      allowReasoningOnlyContinuation:
+        (querySource === "main_turn" || querySource === "subagent") &&
+        !imageGenerationPrompt &&
+        !streamRecoveryRequest &&
+        !state.maxTurnsWrapUpActive &&
+        !state.automationCreateLimitReached,
       imageGenerationPrompt,
       assistantMessageId,
       events: state.events,

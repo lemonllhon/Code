@@ -20,8 +20,10 @@ const OUTPUT_TOKEN_CONTINUE_PROMPT =
 const INCOMPLETE_EMPTY_CONTINUE_PROMPT =
   "Your previous response ended unexpectedly before producing a reply or tool call. Continue directly — no apology, no recap.";
 
-const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE =
-  "The model's response exceeded the output token maximum.";
+const REASONING_ONLY_CONTINUE_PROMPT =
+  "The previous response contained reasoning but no answer or tool call. Continue the original task from the existing results. Do not repeat completed actions. Provide the answer or take the next authorized step.";
+
+const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE = "The model's response exceeded the output token maximum.";
 
 const INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE =
   "The model response ended unexpectedly without producing any text or tool call.";
@@ -66,6 +68,8 @@ export function isIncompleteEmptyFinishReason(
 }
 
 export function classifyIncompleteEmptyContinuation(input: {
+  reasoningOnlyStop?: true;
+  reasoningOnlyContinuationUsed?: true;
   finishReason: string | undefined;
   rawFinishReason: string | undefined;
   responseLength: number;
@@ -77,6 +81,23 @@ export function classifyIncompleteEmptyContinuation(input: {
   // 修复依据：仅在无可见正文、无工具调用且原始/归一化 finishReason 均非明确终态（如 stop/
   // content-filter/refusal/length）时允许有界自动续跑，耗尽后转显式可重试错误。
   if (input.responseLength > 0 || input.toolCallCount > 0) return "none";
+  // #45：已交付思考后不能重放同一请求。仅接受适配器核实过的正常终态，
+  // 连续空答共用原预算，避免 stop 与 unknown 交替时再次续写。
+  if (input.reasoningOnlyStop || input.reasoningOnlyContinuationUsed) {
+    const normalEnd = /^(?:stop|end_turn|completed)$/iu;
+    const raw = input.rawFinishReason?.trim();
+    if (normalEnd.test(input.finishReason?.trim() ?? "") && (!raw || normalEnd.test(raw))) {
+      return input.reasoningOnlyContinuationUsed || input.continuationCount > 0
+        ? "exhausted"
+        : "continue";
+    }
+    if (
+      input.reasoningOnlyContinuationUsed &&
+      isIncompleteEmptyFinishReason(input.finishReason, input.rawFinishReason)
+    )
+      return "exhausted";
+    return "none";
+  }
   if (!isIncompleteEmptyFinishReason(input.finishReason, input.rawFinishReason)) {
     return "none";
   }
@@ -109,9 +130,11 @@ function createOutputTokenContinuationEntry(): RuntimeMessageEntry {
   };
 }
 
-function createIncompleteEmptyContinuationEntry(): RuntimeMessageEntry {
+function createIncompleteEmptyContinuationEntry(reasoningOnly: boolean): RuntimeMessageEntry {
   return {
-    ...createRuntimeUserEntry(INCOMPLETE_EMPTY_CONTINUE_PROMPT),
+    ...createRuntimeUserEntry(
+      reasoningOnly ? REASONING_ONLY_CONTINUE_PROMPT : INCOMPLETE_EMPTY_CONTINUE_PROMPT,
+    ),
     queryScope: "output_token_continuation",
   };
 }
@@ -211,8 +234,12 @@ export function appendOutputTokenContinuation(state: TurnRequestState): void {
   state.outputTokenContinuationCount += 1;
 }
 
-export function appendIncompleteEmptyContinuation(state: TurnRequestState): void {
-  appendTurnRequestEntries(state, [createIncompleteEmptyContinuationEntry()]);
+export function appendIncompleteEmptyContinuation(
+  state: TurnRequestState,
+  reasoningOnly = false,
+): void {
+  appendTurnRequestEntries(state, [createIncompleteEmptyContinuationEntry(reasoningOnly)]);
+  if (reasoningOnly) state.reasoningOnlyContinuationUsed = true;
   state.incompleteEmptyContinuationCount = (state.incompleteEmptyContinuationCount ?? 0) + 1;
 }
 
@@ -225,6 +252,7 @@ export function isTurnContinuationRecoveryActive(state: TurnRequestState): boole
 export function completeOutputTokenRecovery(state: TurnRequestState): void {
   state.outputTokenContinuationCount = 0;
   state.incompleteEmptyContinuationCount = 0;
+  state.reasoningOnlyContinuationUsed = undefined;
 }
 
 export function finishOutputTokenRecovery(state: TurnRequestState): void {
@@ -233,6 +261,7 @@ export function finishOutputTokenRecovery(state: TurnRequestState): void {
 
 export function createContinuationExhaustedError(input: {
   kind: "output_limit" | "incomplete_empty";
+  reasoningOnlyContinuationUsed?: true;
   finishReason?: string;
   rawFinishReason?: string;
 }): {
@@ -240,13 +269,20 @@ export function createContinuationExhaustedError(input: {
   persistedError: { data: Record<string, unknown>; name: string };
 } {
   const isOutputLimit = input.kind === "output_limit";
-  const message = isOutputLimit
-    ? OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE
-    : INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE;
-  const reason = isOutputLimit ? "model_output_limit_exceeded" : "incomplete_empty_model_response";
+  const reasoningOnly = !isOutputLimit && input.reasoningOnlyContinuationUsed;
+  const message = reasoningOnly
+    ? "The model still returned no answer or tool call after one continuation. Check completed actions before continuing."
+    : isOutputLimit
+      ? OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE
+      : INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE;
+  const reason = reasoningOnly
+    ? "empty_model_response"
+    : isOutputLimit
+      ? "model_output_limit_exceeded"
+      : "incomplete_empty_model_response";
   const error = createCoreError(CoreErrorType.ModelError, message, {
     context: {
-      providerCode: reason,
+      providerCode: reasoningOnly ? "reasoning_only_response" : reason,
       reason,
       source: "provider",
       ...(!isOutputLimit && input.finishReason !== undefined

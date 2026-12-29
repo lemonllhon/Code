@@ -1,6 +1,9 @@
 import type { ModelStreamEvent } from "@lcode/contracts";
 import { type AttemptAdmission } from "./request-admission.js";
-import { isReasoningOnlyStopCompletion, isZeroOutputModelCompletion } from "./runner-diagnostics.js";
+import {
+  isReasoningOnlyStopCompletion,
+  isZeroOutputModelCompletion,
+} from "./runner-diagnostics.js";
 import { publishModelStatus, publishModelTelemetryMilestone } from "./runner-status.js";
 import { readNextWithStreamIdleTimeout } from "./stream-idle-timeout.js";
 
@@ -28,6 +31,7 @@ type AttemptState = Pick<
   | "retryScheduledFromStreamChunk"
   | "pendingRetrySafeEvents"
   | "diagnostics"
+  | "heldReasoningFinish"
   | "attemptAbortController"
   | "statusContext"
   | "toolCallAssembler"
@@ -138,9 +142,10 @@ export async function* consumeStreamAttempt(
       }
       throw error;
     }
+    const finish = event.visibleEvents.find((entry) => entry.type === "finish");
     const shouldHoldEmptyCompletionEvents =
       !event.emittedError &&
-      event.visibleEvents.some((visibleEvent) => visibleEvent.type === "finish") &&
+      finish &&
       input.request.preserveProviderStreamBoundaries !== true &&
       (isZeroOutputModelCompletion({
         finishReason: state.diagnostics.finishReason,
@@ -157,6 +162,7 @@ export async function* consumeStreamAttempt(
           toolCallCount: state.diagnostics.toolCallCount,
         }));
     if (shouldHoldEmptyCompletionEvents) {
+      if (state.diagnostics.reasoningDeltaChars > 0) state.heldReasoningFinish = finish;
       // finish 会把已缓存的 start 一并刷给 core；先暂存到自然 EOF，确认这是
       // generic empty 后再决定重试或终止，避免第一次 attempt 的 finish/start 泄漏到 UI。
       event.visibleEvents.length = 0;

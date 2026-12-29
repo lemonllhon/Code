@@ -6,7 +6,7 @@
 
 1. **`R01` 仅思考/纯空白 `stop` 空回复检测恢复与前奏边界**：
    - `stream-retry-boundary.ts`：纯空白 `text_delta`（`text.trim().length === 0`）留在 retry-safe 前奏缓冲中，不提前锁定流提交边界（收到真实非空白文本或工具事件后按原序释放）。
-   - `runner-diagnostics.ts` / `runner-generate-result.ts` / `runner-stream-consume.ts` / `runner-stream-completion.ts`：识别 `finishReason === "stop"` 且仅有 `reasoning`（`reasoningLength > 0`）、无非空白文本且无工具调用的假完成（排除 `length`/`max_tokens`/`content-filter`/`refusal`/`sensitive`）；在未向 UI 提交输出前触发单次有界重试，已提交或耗尽时失败终止而非伪装 200 成功。
+   - `runner-diagnostics.ts` / `runner-generate-result.ts` / `runner-stream-consume.ts` / `runner-stream-completion.ts`：识别 `finishReason === "stop"` 且仅有 `reasoning`（`reasoningLength > 0`）、无非空白文本且无工具调用的假完成（排除 `length`/`max_tokens`/`content-filter`/`refusal`/`sensitive`）。已提交的输出绝不在 Adapter 内重放。普通 Agent 步骤按 #45 将安全的仅思考结果交回 Core 续写，其他调用保留原有边界。
 2. **`R02` 保守工具参数 JSON 修复与流式并发槽位回归**：
    - `tool-input-normalization.ts`：仅在 `JSON.parse` 失败时执行单遍保守修复（裸键补引号、未加引号的简单字符串值补引号同时保留 `true`/`false`/`null`/合法数字、去除尾逗号、转义字符串内裸控制字符与非法反斜杠如 Windows 路径），修复后必须成功解析为普通对象，否则保持 `invalid_json`；后续仍由原 Zod schema 与权限门禁严格校验。
    - 补齐 `StreamingToolCallAssembler` 并发/交错多工具调用隔离回归测试。
@@ -25,6 +25,24 @@
 7. **`R07` 高精度 CJK + Run-Cap 零依赖 Token 估算器与通用 400 后验超窗重分类**：
    - 新增 `packages/shared/src/domains/session/token-estimator.ts`（`estimatePromptTokens` + 保守下界 `estimatePromptTokensConservative`），接入 `apps/lcode-cli/packages/core/src/compact/manual.ts` 与 `context/utils.ts`，消除缩进 JSON / 长空白 3–21x 误高估。
    - `failure-classifier.ts` 新增后验重分类辅助 `reclassifyGenericContextOverflow400`：仅在厂商返回通用 400（如 `inference request is invalid`）且保守估算已达到模型窗口时重标为 `ContextExceeded`，绝不前置拒发。
+
+## #45 仅返回思考就停止时保留进度
+
+主会话和子代理的正常模型步骤通过调用级 `allowReasoningOnlyContinuation` 明确由 Core 接管。该标记不出站。所有模型使用同一规则，流式和非流式都要保留原 finish 原因、思考和用量，禁止把有用量的响应描述成无用量。仅 Adapter 可以在确认安全时给内部 finish 或 ModelTextResult 附上 `reasoningOnlyStop: true`。不涉及跨进程或持久化协议变化。
+
+```text
+Adapter 收到完整响应 → 先检查业务错误、结束原因及工具证据
+  ├─ 有正文、工具、拒绝、过滤、截断或取消 → 走原有对应分支，不触发本恢复
+  └─ 正常 stop 而只有思考 → 保留本次用量和思考，不物理重试
+       → Core 持久化本步 → 同轮临时续写提示 → 下一模型步
+           ├─ 正文或工具 → 原权限与执行流程
+           └─ 再次仅思考 → 明确告知没有答复，不再续写
+桌面连续流与手机可恢复流 ← 同一轮次、同一事件序列，恢复时不发 TurnComplete
+```
+
+只在没有非空白正文、没有工具输入或调用、没有提供方执行工具的结果或用量证据、无业务错误且终态明确时允许交接。已重试过的空响应、后台压缩、探测和独立调用不得叠加续写。Core 沿用已有 incomplete-empty 续写计数，一段连续空回复遇到仅思考终态最多发一次续写，只有实际工作或答复才重置。续写不得要求重做已完成的操作，不新增用户消息、不创建新轮次、不重放已提交工具。保留原有真正零输出、长度截断及其他异常结束的预算。验收覆盖真实形状的流、非流式、连续失败、恢复后工作、用户取消、工具痕迹、不同调用方和双端交付。
+
+同一段续写仍未给出正文或工具时，Core 用 `reason=empty_model_response`、`providerCode=reasoning_only_response` 解释本次终止。会话错误横幅按结构化归因（`providerErrorCode`）提供中英文提示，说明本轮已续写一次、请先核对现有结果再继续，不引导重新登录或重发任务。保留旧错误的通用空响应提示。
 
 ## 状态流转与验收场景
 

@@ -55,6 +55,8 @@ export interface ModelInvocationContext {
   streamRecovery?: ModelStreamRecoveryStatus;
   onStreamOutputDiscarded?: (output: DiscardedStreamOutput) => void;
   preserveProviderStreamBoundaries?: boolean;
+  /** 正常 Agent 步骤由 Core 持有仅思考续写预算，Adapter 不重放已提交的输出。 */
+  allowReasoningOnlyContinuation?: boolean;
   refreshRuntimeHeadersBeforeAttempt?: ((input: {
     routingTokens?: {
       input?: number;

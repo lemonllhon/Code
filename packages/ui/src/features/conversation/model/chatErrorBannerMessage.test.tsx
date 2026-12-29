@@ -5,6 +5,7 @@ import { DialogHeader } from "@/components/ui/dialog.js";
 import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 import enUS from "@/shared/i18n/locales/en-US.js";
 import zhCN from "@/shared/i18n/locales/zh-CN.js";
+import { normalizeLCodeUiError } from "@/shared/lib/lcodeUiError.js";
 import {
   isCompactRapidRefillBreakerError,
   resolveChatErrorBannerDisplayMessage,
@@ -75,6 +76,41 @@ test("Antigravity empty response uses its own localized recovery guidance", () =
       makeIntl("zh-CN"),
     ),
     "ordinary failure",
+  );
+});
+
+test("reasoning-only continuation guidance uses the structured code for live and saved errors", () => {
+  const attribution = {
+    source: "provider",
+    reason: "empty_model_response",
+    providerErrorCode: "reasoning_only_response",
+  };
+  for (const payload of [
+    { message: "Turn execution failed", data: { lcode: { error: { attribution } } } },
+    { message: "Model returned no text", attribution },
+  ]) {
+    const error = normalizeLCodeUiError(payload);
+    const zh = resolveChatErrorBannerDisplayMessage(error, makeIntl("zh-CN"));
+    const en = resolveChatErrorBannerDisplayMessage(error, makeIntl("en-US"));
+    assert.match(zh, /续写一次.*正文.*工具.*核对.*继续/u);
+    assert.match(en, /once.*text.*tool.*review.*continu/iu);
+    assert.doesNotMatch(zh + en, /重发|登录|sign in|send again|token/iu);
+  }
+});
+
+test("legacy empty responses do not imply a continuation, login failure or safe replay", () => {
+  const error = {
+    code: "InvalidModelResponse",
+    message: "Model returned no text, no tool calls, and no usage before completing the turn.",
+    attribution: { reason: "empty_model_response" },
+  };
+  assert.equal(
+    resolveChatErrorBannerDisplayMessage(error, makeIntl("zh-CN")),
+    "模型未返回任何内容。",
+  );
+  assert.equal(
+    resolveChatErrorBannerDisplayMessage(error, makeIntl("en-US")),
+    "The model returned no content.",
   );
 });
 

@@ -78,4 +78,6 @@ export interface ModelTextRequest extends ModelRequestSettings {
    * 与 content block provenance；tool input 提交不受此开关控制，所有请求都等待 AI SDK end。
    */
   preserveProviderStreamBoundaries?: boolean;
+  /** 仅运行时内部交接标记，不发送给提供方。 */
+  allowReasoningOnlyContinuation?: boolean;
 }

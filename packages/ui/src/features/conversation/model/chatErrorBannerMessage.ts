@@ -108,6 +108,11 @@ export function resolveChatErrorBannerDisplayMessage(
     return intl.formatMessage({ id: "chat.error.booleanThinkingRequired" });
   }
 
+  // 只有 Core 确认续写耗尽才提示核对已执行的操作，普通空响应不能据此推断已续写。
+  if (error.attribution?.providerErrorCode === "reasoning_only_response") {
+    return intl.formatMessage({ id: "lcode.error.reasoningOnlyResponse" });
+  }
+
   const providerBusinessCode = resolveProviderBusinessErrorCode(error);
   // 该轮可能已执行工具，不能把空回复解释成登录过期或建议直接重发原任务。
   if (
