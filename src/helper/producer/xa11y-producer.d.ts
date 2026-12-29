@@ -165,6 +165,9 @@ export interface Xa11yProducerOptions {
   paste?: (input: {
     text: string;
     format: "text" | "md" | "html";
+    signal: AbortSignal;
+    checkActive(): Promise<void>;
+    readFocus(): Promise<string | undefined>;
     context: Xa11yProducerContext;
   }) => Promise<void>;
   /** Helper lease/queue stop seam；producer 自身始终先清当前 session snapshot。 */
@@ -210,6 +213,7 @@ export interface Xa11yProducer {
     method: Xa11yProducerMethod,
     params: unknown,
     context: Xa11yProducerContext,
+    control?: { signal?: AbortSignal; deadlineAtMs?: number },
   ): Promise<unknown>;
   execute(input: {
     method: Xa11yProducerMethod;

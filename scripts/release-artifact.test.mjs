@@ -55,7 +55,7 @@ async function macFixture(t) {
   const root = await mkdtemp(join(tmpdir(), "lcode-signed-helper-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const sourceId = "a".repeat(64);
-  const version = "1.0.7";
+  const version = "1.0.8";
   const archive = join(root, "release.zip");
   await writeFile(archive, "test release");
   const sha256 = createHash("sha256").update("test release").digest("hex");
@@ -128,7 +128,7 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
     resolve(cuaRoot, "package.json"),
     JSON.stringify({
       name: "@lcode/lcode-cua",
-      version: "1.0.7",
+      version: "1.0.8",
       type: "module",
       lcodeCuaRuntime: {
         schema: 1,
@@ -138,7 +138,10 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
     }),
   );
   await writeFixtureFile(resolve(cuaRoot, "helper-entry.js"), "export const ok = true;\n");
-  await writeFixtureFile(resolve(cuaRoot, "xa11y-native-loader.js"), "export const load = () => ({});\n");
+  await writeFixtureFile(
+    resolve(cuaRoot, "xa11y-native-loader.js"),
+    "export const load = () => ({});\n",
+  );
   await writeFixtureFile(
     resolve(xa11yRoot, "package.json"),
     JSON.stringify({ name: "@crowecawcaw/xa11y", version: "0.15.0", main: "index.js" }),
@@ -178,7 +181,7 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
       electronPlatformName: platform,
       appOutDir: resolve(root, `stage-${platform}`),
       targetPlatform: { os: platform, arch, key: `${platform}-${arch}` },
-      helperVersion: "1.0.7",
+      helperVersion: "1.0.8",
       sourceId,
       lcodeCuaRoot: cuaRoot,
       verifyWindowsPe: platform === "win32",
@@ -188,18 +191,18 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
         "@crowecawcaw/xa11y-linux-arm64-gnu": linuxNativeRoot,
       },
     });
-    assert.equal(staged.manifest.helperVersion, "1.0.7");
+    assert.equal(staged.manifest.helperVersion, "1.0.8");
     assert.equal(staged.manifest.sourceId, sourceId);
     assert.equal("electronVersion" in staged.manifest, false);
 
-    const zipPath = resolve(root, `LCode-Computer-Use-1.0.7-${platform}-${arch}.zip`);
+    const zipPath = resolve(root, `LCode-Computer-Use-1.0.8-${platform}-${arch}.zip`);
     const zipSha = await createDeterministicNodeCuaZip(staged.runtimeRoot, zipPath);
     const imported = await importNodeCuaReleaseArchive({
       archive: zipPath,
       sha256: zipSha,
       platform,
       arch,
-      version: "1.0.7",
+      version: "1.0.8",
       resourcesDir: resolve(root, `imported-${platform}`),
       verifyWindowsPe: platform === "win32",
     });
@@ -212,7 +215,7 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
         sha256: zipSha,
         platform,
         arch: arch === "x64" ? "arm64" : "x64",
-        version: "1.0.7",
+        version: "1.0.8",
         resourcesDir: resolve(root, `wrong-arch-${platform}`),
       }),
       /identity mismatch/u,
@@ -246,7 +249,7 @@ test("rejects zip-slip traversal paths in Node Helper ZIP archives", async (t) =
       sha256: zipSha,
       platform: "win32",
       arch: "x64",
-      version: "1.0.7",
+      version: "1.0.8",
       resourcesDir: join(root, "resources"),
     }),
     /invalid relative path|canonical relative path/iu,

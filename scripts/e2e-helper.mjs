@@ -1,5 +1,6 @@
 // 产品链路真机自检：公开 runtime -> broker -> 独立 Helper -> xa11y UIA/AX。
-// 默认不读取桌面；Windows 上显式设置 LCODE_CUA_HELPER_E2E=1 才执行。
+// 默认不读取桌面，仅显式启用后读取本次新建的测试窗口。
+import { launchDesktopFixture, resolveFixtureElectron } from "../src/testing/desktop-fixture.js";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -22,15 +23,11 @@ import { findOfficialCuaFrameContentPair } from "../src/contracts/frame-contract
 import { createComputerUseRuntime } from "../index.js";
 
 const enabled = process.env.LCODE_CUA_HELPER_E2E === "1";
-const targetAppName = process.env.LCODE_CUA_E2E_APP_NAME?.trim();
 if (!enabled) {
-  console.log("e2e-helper: skipped (set LCODE_CUA_HELPER_E2E=1 on a real Windows desktop)");
+  console.log("e2e-helper: skipped (set LCODE_CUA_HELPER_E2E=1 and LCODE_CUA_TEST_ELECTRON)");
   process.exit(0);
 }
-if (process.platform !== "win32") {
-  console.log("e2e-helper: skipped (Windows real-machine validation only)");
-  process.exit(0);
-}
+resolveFixtureElectron();
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const helperEntry = resolve(packageRoot, "helper-entry.js");
@@ -147,95 +144,47 @@ const runtime = createComputerUseRuntime({
   brokerSocketPath: socketPath,
   brokerCapability: capability,
   brokerGeneration: generation,
-  logger: {
-    warn(message, meta) {
-      console.error(`e2e-helper: ${message}`, meta);
-    },
-  },
 });
 
-function structuredArray(result, label) {
-  assert.ok(!result?.isError, `${label} failed: ${JSON.stringify(result?.content)}`);
-  assert.ok(Array.isArray(result.structuredContent), `${label} returned no structured array`);
-  return result.structuredContent;
-}
-
+let fixture;
 try {
   await ready;
   const health = await probeHelperHealth(socketPath, { capability, generation, timeoutMs: 5000 });
   assert.equal(health.pid, child.pid);
-
-  const apps = structuredArray(
-    await runtime.execute({ toolName: "list_apps", arguments: {}, context }),
-    "list_apps",
+  fixture = await launchDesktopFixture();
+  const { pid, title } = fixture;
+  const rows = await runtime.execute({
+    toolName: "list_windows",
+    arguments: { app_ref: { pid } },
+    context,
+  });
+  assert.equal(Array.isArray(rows.structuredContent), true);
+  const matches = rows.structuredContent.filter((row) => row.title === title);
+  assert.equal(matches.length, 1);
+  const window_id = matches[0].window_id;
+  assert.ok(
+    Number.isSafeInteger(window_id) || (window_id === null && rows.structuredContent.length === 1),
   );
-  assert.ok(apps.length > 0, "list_apps returned no applications");
-
-  let observation;
-  if (targetAppName) {
-    const state = await runtime.execute({
-      toolName: "get_app_state",
-      arguments: {
-        app_ref: { name: targetAppName },
-        include_screenshot: true,
-        disable_diffing: true,
-      },
-      context,
-    });
-    assert.ok(
-      !state?.isError,
-      `get_app_state(${JSON.stringify(targetAppName)}) failed: ${JSON.stringify(state?.content)}`,
-    );
-    assert.ok(
-      Array.isArray(state?.structuredContent?.elements),
-      `get_app_state(${JSON.stringify(targetAppName)}) returned no accessibility elements`,
-    );
-    const framePair = findOfficialCuaFrameContentPair(state.content);
-    assert.ok(
-      framePair,
-      `get_app_state(${JSON.stringify(targetAppName)}) returned no official PNG frame`,
-    );
-    observation = { state, framePair };
-  } else {
-    for (const app of [...apps].sort((left, right) => Number(right.active) - Number(left.active))) {
-      if (!Number.isSafeInteger(app?.pid) || app.pid <= 0) continue;
-      const windowsResult = await runtime.execute({
-        toolName: "list_windows",
-        arguments: { app_ref: { pid: app.pid } },
-        context,
-      });
-      if (windowsResult?.isError || !Array.isArray(windowsResult?.structuredContent)) continue;
-      const windows = [...windowsResult.structuredContent].sort(
-        (left, right) =>
-          Number(right.focused) - Number(left.focused) || Number(right.main) - Number(left.main),
-      );
-      for (const window of windows) {
-        const appRef = {
-          pid: app.pid,
-          ...(Number.isSafeInteger(window.window_id) ? { window_id: window.window_id } : {}),
-        };
-        const state = await runtime.execute({
-          toolName: "get_app_state",
-          arguments: { app_ref: appRef, include_screenshot: true, disable_diffing: true },
-          context,
-        });
-        if (state?.isError || !Array.isArray(state?.structuredContent?.elements)) continue;
-        const framePair = findOfficialCuaFrameContentPair(state.content);
-        if (!framePair) continue;
-        observation = { state, framePair };
-        break;
-      }
-      if (observation) break;
-    }
-  }
-  assert.ok(observation, "No window returned both an accessibility tree and an official PNG frame");
-
-  const { state, framePair } = observation;
+  const state = await runtime.execute({
+    toolName: "get_app_state",
+    arguments: {
+      app_ref: { pid, ...(window_id === null ? {} : { window_id }) },
+      include_screenshot: true,
+      disable_diffing: true,
+    },
+    context,
+  });
+  assert.equal(state.structuredContent?.app?.pid, pid);
+  assert.equal(state.structuredContent?.window?.title, title);
+  assert.equal(state.structuredContent?.window?.window_id, window_id);
+  assert.ok(state.structuredContent?.elements?.some((item) => item.name === "Fixture input"));
+  const framePair = findOfficialCuaFrameContentPair(state.content);
+  assert.ok(framePair, "Missing fixture screenshot");
   const frameRef = JSON.parse(framePair.imageRef.text);
   const png = Buffer.from(framePair.image.data, "base64");
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   console.log(
-    `e2e-helper: UIA + screenshot ok (${frameRef.width}x${frameRef.height}, ${state.structuredContent.elements.length} elements)`,
+    `e2e-helper: fixture tree + screenshot ok (${frameRef.width}x${frameRef.height}, ${state.structuredContent.elements.length} elements)`,
   );
 
   await runtime.closeSession(context);
@@ -250,14 +199,18 @@ try {
   console.log("e2e-helper: closeSession + shutdown ok");
   console.log("e2e-helper: PASS");
 } finally {
-  await runtime.dispose();
-  if (child.exitCode === null && child.signalCode === null) {
-    child.send?.({ protocol: HELPER_CONTROL_PROTOCOL, type: "shutdown" });
-    try {
-      await waitForExit(3000);
-    } catch {
-      child.kill();
-      await waitForExit(3000).catch(() => undefined);
+  try {
+    await Promise.all([runtime.dispose(), fixture?.close()]);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      if (child.connected)
+        child.send({ protocol: HELPER_CONTROL_PROTOCOL, type: "shutdown" }, () => {});
+      try {
+        await waitForExit(3000);
+      } catch {
+        child.kill();
+        await waitForExit(3000);
+      }
     }
   }
 }

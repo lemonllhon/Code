@@ -1476,3 +1476,386 @@ test("closeSession and dispose are isolated and idempotent", async () => {
   await producer.dispose();
   await expectCode(producer.dispatch("list_apps", {}, context("session-b")), "CONTROL_STOPPED");
 });
+
+test("verified stop interrupts a hold and removes queued input without crossing sessions", async () => {
+  const fixture = createFixture();
+  const waiting = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const producer = fixture.createProducer({
+    delay: () => {
+      waiting.resolve();
+      return finish.promise;
+    },
+  });
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  const key = {
+    method: "key",
+    input: { text: "ctrl+a", app_ref: appRef(), hold_seconds: 6, repeat: 2 },
+    context: context(),
+  };
+  const first = backend
+    .execute({ ...key, deadlineAtMs: Date.now() + 17000 })
+    .catch((error) => error);
+  const queued = backend
+    .execute({ ...key, input: { text: "x", app_ref: appRef() } })
+    .catch((error) => error);
+  const other = backend.execute({
+    ...key,
+    context: context("b"),
+    input: { text: "b", app_ref: appRef() },
+  });
+  await waiting.promise;
+  const stop = backend.execute({ method: "stop_computer_control", input: {}, context: context() });
+  await new Promise((resolve) => setImmediate(resolve));
+  const released = fixture.log.filter(([name]) => name === "input.keyUp");
+  finish.resolve();
+  await Promise.all([stop, other]);
+  assert.deepEqual(released, [
+    ["input.keyUp", "a"],
+    ["input.keyUp", "Ctrl"],
+  ]);
+  assert.equal((await first).possiblySent, true);
+  assert.equal((await queued).possiblySent, false);
+  assert.deepEqual(
+    fixture.log.filter(([name]) => name === "input.press"),
+    [["input.press", "b"]],
+  );
+  assert.equal(fixture.log.filter(([name]) => name === "input.keyDown").length, 2);
+  assert.equal(fixture.stopCalls.length, 1);
+  await backend.dispose();
+});
+
+test("aborted smooth drag releases mouse and modifiers before another step", async () => {
+  const fixture = createFixture();
+  const abort = new AbortController();
+  const producer = fixture.createProducer({
+    motionProfile: "smooth",
+    motionDurationMs: 100,
+    motionSegmentPixels: 20,
+    delay: async () => abort.abort(),
+  });
+  await observe(producer, "session-a", { include_screenshot: true });
+  await assert.rejects(
+    producer.dispatch(
+      "left_click_drag",
+      { from_target: [0, 0], to: [190, 80], modifiers: "ctrl", app_ref: appRef() },
+      context(),
+      { signal: abort.signal },
+    ),
+    { code: "CONTROL_STOPPED", actionSent: true },
+  );
+  assert.equal(fixture.log.filter(([name]) => name === "input.moveTo").length, 2);
+  assert.deepEqual(fixture.log.slice(-2), [
+    ["input.mouseUp", "left"],
+    ["input.keyUp", "Ctrl"],
+  ]);
+});
+
+test("a repeated key stops on loss of focus without refocusing or retrying", async () => {
+  const fixture = createFixture();
+  const producer = fixture.createProducer({
+    delay: async () => {
+      fixture.window.active = false;
+      fixture.app.isForeground = false;
+    },
+  });
+  await assert.rejects(
+    producer.dispatch(
+      "key",
+      { app_ref: appRef(), text: "a", repeat: 2, hold_seconds: 1 },
+      context(),
+    ),
+    { code: "FOREGROUND_REQUIRED", actionSent: true },
+  );
+  assert.deepEqual(fixture.log, [
+    ["input.keyDown", "a"],
+    ["input.keyUp", "a"],
+  ]);
+});
+
+test("rejects aggregate hold over one minute and expired dispatch before native input", async () => {
+  const fixture = createFixture();
+  const producer = fixture.createProducer();
+  const input = { app_ref: appRef(), text: "a", repeat: 2, hold_seconds: 31 };
+  await expectCode(producer.dispatch("key", input, context()), "INVALID_REQUEST");
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  await assert.rejects(
+    backend.execute({
+      method: "key",
+      input: { ...input, hold_seconds: 0 },
+      context: context(),
+      deadlineAtMs: Date.now() - 1,
+    }),
+    { code: "timeout", possiblySent: false },
+  );
+  assert.equal(fixture.loadCount, 0);
+  await backend.dispose();
+});
+
+test("paste focus read has no snapshot side effects and preflight errors remain not sent", async () => {
+  const fixture = createFixture();
+  const { CuaHelperError } = await import("../../broker/broker-protocol.js");
+  const producer = fixture.createProducer({
+    paste: async ({ readFocus, checkActive }) => {
+      assert.equal(await readFocus(), "abcd");
+      await checkActive();
+      throw new CuaHelperError("Unavailable", { code: "action_unavailable", possiblySent: false });
+    },
+  });
+  await observe(producer, "session-a", { include_screenshot: true });
+  const backend = createHelperBackend({ capability: "secret", generation: 3, producer });
+  await assert.rejects(
+    backend.execute({
+      method: "paste",
+      input: { app_ref: appRef(), text: "x", format: "html" },
+      context: context(),
+    }),
+    { code: "action_unavailable", possiblySent: false },
+  );
+  assert.equal(fixture.ids, 2);
+  await backend.dispose();
+});
+
+test(
+  "disconnected request is interrupted; invalid stop and other workspaces cannot affect a held chord",
+  { timeout: 3000 },
+  async (t) => {
+    const { callBrokerMethod, mintBrokerSocketPath } = await import("../../broker/broker.js");
+    const { createHelperBrokerServer } = await import("../../../helper-entry.js");
+    const fixture = createFixture();
+    const held = Promise.withResolvers();
+    const released = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    fixture.input.keyUp = async (key) => {
+      fixture.log.push(["input.keyUp", key]);
+      released.resolve();
+    };
+    const producer = fixture.createProducer({
+      delay: () => {
+        held.resolve();
+        return gate.promise;
+      },
+    });
+    const auth = { capability: "fixture", generation: 3 };
+    const backend = createHelperBackend({ ...auth, producer });
+    const socketPath = mintBrokerSocketPath();
+    const server = await createHelperBrokerServer({ socketPath, backend });
+    t.after(async () => {
+      gate.resolve();
+      await server.close();
+      await backend.dispose();
+    });
+    const abort = new AbortController();
+    const call = (method, input, owner = context(), extra = {}) =>
+      callBrokerMethod({
+        socketPath,
+        ...auth,
+        method: "execute",
+        params: { method, input, context: owner, deadlineAtMs: Date.now() + 17000 },
+        ...extra,
+      });
+    const key = call(
+      "key",
+      { text: "a", app_ref: appRef(), hold_seconds: 6, repeat: 2 },
+      context(),
+      { signal: abort.signal },
+    ).catch((error) => error);
+    await held.promise;
+    await assert.rejects(call("stop_computer_control", {}, context(), { generation: 2 }), {
+      code: "not_authorized",
+    });
+    await assert.rejects(call("stop_computer_control", { reason: 1 }), { code: "invalid_request" });
+    await call("stop_computer_control", {}, { ...context(), workspaceKey: "other" });
+    assert.deepEqual(fixture.log, [["input.keyDown", "a"]]);
+    abort.abort();
+    assert.equal((await key).possiblySent, true);
+    await released.promise;
+    await call("key", { text: "b", app_ref: appRef() });
+    assert.deepEqual(fixture.log, [
+      ["input.keyDown", "a"],
+      ["input.keyUp", "a"],
+      ["input.press", "b"],
+    ]);
+  },
+);
+
+test("capability probe requires authentication and skips screen capture", () => {
+  const backend = createHelperBackend({
+    producer: {},
+    inputProbe: () => ({ keyboard: true }),
+    permissionStatus: () => assert.fail("should not capture"),
+  });
+  assert.throws(() => backend.permission_status({ probeInput: true }, { anonymous: true }), {
+    code: "not_authorized",
+  });
+  assert.deepEqual(backend.permission_status({ probeInput: true }, { anonymous: false }), {
+    keyboard: true,
+  });
+});
+
+test("a request deadline interrupts a held chord before the next repeat", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const fixture = createFixture();
+  const gate = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  const producer = fixture.createProducer({
+    delay: () => {
+      held.resolve();
+      return gate.promise;
+    },
+  });
+  const backend = createHelperBackend({ capability: "fixture", generation: 2, producer });
+  const pending = backend.execute({
+    method: "key",
+    input: { text: "x", repeat: 2, hold_seconds: 1, app_ref: appRef() },
+    deadlineAtMs: Date.now() + 3000,
+    context: context(),
+  });
+  await held.promise;
+  t.mock.timers.tick(3000);
+  await assert.rejects(pending, { code: "timeout", possiblySent: true, retryable: false });
+  assert.deepEqual(fixture.log, [
+    ["input.keyDown", "x"],
+    ["input.keyUp", "x"],
+  ]);
+  gate.resolve();
+  await backend.dispose();
+});
+
+test("closing a session stops launch readiness polling and a later queued action", async () => {
+  const fixture = createFixture();
+  fixture.apps = [];
+  const gate = Promise.withResolvers();
+  const polling = Promise.withResolvers();
+  const producer = fixture.createProducer({
+    launcher: { async launch() {} },
+    delay: () => {
+      polling.resolve();
+      return gate.promise;
+    },
+  });
+  const backend = createHelperBackend({ capability: "fixture", generation: 2, producer });
+  const observe = backend
+    .execute({ method: "get_app_state", input: { app_ref: { name: "Notes" } }, context: context() })
+    .catch((error) => error);
+  await polling.promise;
+  const key = backend
+    .execute({ method: "key", input: { text: "x", app_ref: appRef() }, context: context() })
+    .catch((error) => error);
+  const close = backend.close_session({ context: context() });
+  let closed = false;
+  close.then(() => {
+    closed = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  fixture.apps = [fixture.app];
+  gate.resolve();
+  assert.equal(closed, true);
+  assert.deepEqual(await close, { closed: true });
+  assert.equal((await observe).code, "controller_busy");
+  assert.equal((await key).possiblySent, false);
+  assert.deepEqual(fixture.log, []);
+  await backend.dispose();
+});
+
+test("stop during tree capture suppresses later traversal and screenshot", async () => {
+  const fixture = createFixture();
+  const subtree = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  let children = 0;
+  let shots = 0;
+  fixture.window.children = async () => {
+    reading.resolve();
+    return subtree.promise;
+  };
+  fixture.button.children = async () => {
+    children++;
+    return [];
+  };
+  fixture.module.screenshot = async () => {
+    shots++;
+    throw new Error("unexpected screenshot");
+  };
+  const backend = createHelperBackend({
+    capability: "fixture",
+    generation: 1,
+    producer: fixture.createProducer(),
+  });
+  const state = backend
+    .execute({
+      method: "get_app_state",
+      input: { app_ref: appRef(), include_screenshot: true },
+      context: context(),
+    })
+    .catch((error) => error);
+  await reading.promise;
+  const stop = backend.execute({ method: "stop_computer_control", input: {}, context: context() });
+  subtree.resolve([fixture.button]);
+  await stop;
+  assert.equal((await state).code, "controller_busy");
+  assert.equal(children, 0);
+  assert.equal(shots, 0);
+  await backend.dispose();
+});
+
+for (const failure of ["keyUp", "mouseUp"]) {
+  test(`interrupted ${failure} failure survives action, stop and close without skipping modifiers`, async (t) => {
+    const fixture = createFixture();
+    const drag = failure === "mouseUp";
+    const waiting = Promise.withResolvers();
+    const producer = fixture.createProducer({
+      motionProfile: "smooth",
+      motionDurationMs: 100,
+      motionSegmentPixels: 20,
+      delay: async () => {
+        waiting.resolve();
+        await new Promise(() => {});
+      },
+    });
+    const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+    t.after(() => backend.dispose());
+    await observe(producer, "session-a", { include_screenshot: true });
+    const release = fixture.input[failure];
+    fixture.input[failure] = async (button) => {
+      await release(button);
+      if (button !== "Ctrl") throw new Error("private native exception");
+    };
+    const request = drag
+      ? {
+          method: "left_click_drag",
+          input: { from_target: [0, 0], to: [190, 80], modifiers: "ctrl", app_ref: appRef() },
+        }
+      : { method: "key", input: { text: "ctrl+a", hold_seconds: 1, repeat: 2, app_ref: appRef() } };
+    const action = backend.execute({ ...request, context: context() });
+    await waiting.promise;
+    const stop = backend.execute({
+      method: "stop_computer_control",
+      input: {},
+      context: context(),
+    });
+    const close = backend.close_session({ context: context() });
+    const other = backend.close_session({ context: context("other") });
+    const results = await Promise.allSettled([action, stop, close]);
+    assert.deepEqual(await other, { closed: true });
+    assert.deepEqual(
+      fixture.log.filter(([name]) => name.endsWith("Up")),
+      [drag ? ["input.mouseUp", "left"] : ["input.keyUp", "a"], ["input.keyUp", "Ctrl"]],
+    );
+    for (const result of results) {
+      assert.equal(result.status, "rejected");
+      assert.equal(result.reason.code, "internal");
+      assert.deepEqual(result.reason.details, {
+        reason: "input_release_failed",
+        keyboard: !drag,
+        pointer: drag,
+      });
+      assert.equal(result.reason.possiblySent, true);
+      assert.equal(result.reason.retryable, false);
+      assert.doesNotMatch(result.reason.message, /private native/u);
+    }
+    await expectCode(
+      producer.dispatch("left_click", { target: 1, app_ref: appRef() }, context()),
+      "ELEMENT_UNAVAILABLE",
+    );
+  });
+}

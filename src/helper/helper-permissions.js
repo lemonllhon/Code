@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { CuaHelperError } from "../broker/broker-protocol.js";
 import {
@@ -21,17 +22,20 @@ function normalizeXa11yModule(module) {
 export async function loadHelperXa11y(options = {}) {
   const env = options.env ?? process.env;
   const configuredPath = env[HELPER_ADDON_ENV]?.trim();
-  if (!configuredPath) {
-    return normalizeXa11yModule(await import("@crowecawcaw/xa11y"));
-  }
-  const loader = await import(pathToFileURL(resolve(configuredPath)).href);
-  const load = loader.loadXa11y ?? loader.default;
-  if (typeof load !== "function") {
-    throw new CuaHelperError("Configured xa11y loader has no load function.", {
+  try {
+    if (!configuredPath) {
+      return normalizeXa11yModule(await import("@crowecawcaw/xa11y"));
+    }
+    const loader = await import(pathToFileURL(resolve(configuredPath)).href);
+    const load = loader.loadXa11y ?? loader.default;
+    return normalizeXa11yModule(await load());
+  } catch {
+    // 原生模块初始化失败可能没有系统错误码，原始异常还会暴露本机路径。在加载边界统一分类。
+    throw new CuaHelperError("Computer Use native component failed to load.", {
       code: "broker_unavailable",
+      details: { reasonCode: "NATIVE_UNAVAILABLE" },
     });
   }
-  return normalizeXa11yModule(await load());
 }
 
 async function probePermission(xa11y, capability) {
@@ -149,20 +153,59 @@ export function createPermissionAdapter(xa11y, options) {
   };
 }
 
-export function createPasteAdapter(xa11y) {
-  return async ({ text }) => {
-    const simulator = xa11y.inputSim?.();
-    if (!simulator || typeof simulator.typeText !== "function") {
+export function createPasteAdapter(xa11y, { platform = process.platform, desktop } = {}) {
+  return async (request) => {
+    const { text, format = "text", signal, checkActive, readFocus } = request;
+    const simulator = await xa11y.inputSim?.();
+    if (!simulator || (format === "text" && typeof simulator.typeText !== "function")) {
       throw new CuaHelperError("xa11y input simulator is unavailable.", {
         code: "broker_unavailable",
       });
     }
-    // xa11y 没有跨平台剪贴板 API；直接注入同一文本可避免覆盖用户剪贴板，同时保留
-    // `paste` 的可观察结果。富文本格式降级为文本是开源 Helper 的明确兼容语义。
-    // 修复：typeText 抛错时必须在 finally 中释放原生 inputSim 句柄。
+    // 原先丢弃 format，把 HTML 源文直接打进目标窗口。富文本只能经受管桌面暂借剪贴板。
+    let lease;
+    let sent = false;
     try {
-      await simulator.typeText(text);
+      if (format === "text") {
+        signal?.throwIfAborted();
+        sent = true;
+        await simulator.typeText(text);
+        return;
+      }
+      if (!desktop || !checkActive || typeof simulator.chord !== "function")
+        throw new Error("No desktop clipboard");
+      const before = await readFocus?.();
+      signal?.throwIfAborted();
+      lease = await desktop.acquire(request);
+      if (!(await lease.verify())) throw new Error("Clipboard changed");
+      // 剪贴板验证跨进程，等待期间可能已切换窗口；紧邻发送时重新确认目标。
+      await checkActive();
+      signal?.throwIfAborted();
+      sent = true;
+      await simulator.chord("v", [platform === "darwin" ? "Meta" : "Ctrl"]);
+      // 快捷键受理不能证明目标已读取剪贴板。仅观察同窗口聚焦值变化，超限按结果未知返回。
+      const deadline = Date.now() + 1200;
+      do {
+        signal?.throwIfAborted();
+        const after = await readFocus?.();
+        if (typeof after === "string" && after !== before) return;
+        await delay(40, undefined, { signal });
+      } while (Date.now() < deadline);
+      throw new Error("No observed change");
+    } catch (error) {
+      if (error instanceof CuaHelperError && !sent) throw error;
+      throw new CuaHelperError(
+        sent
+          ? "Paste was dispatched. Reobserve the target before further input."
+          : "Paste requires an active target and a restorable desktop clipboard.",
+        {
+          code: sent ? "action_unavailable" : signal?.aborted ? "aborted" : "action_unavailable",
+          possiblySent: sent,
+          retryable: false,
+        },
+      );
     } finally {
+      lease?.release();
       await simulator.dispose?.();
     }
   };

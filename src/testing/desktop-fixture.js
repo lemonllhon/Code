@@ -1,0 +1,104 @@
+import { fork } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
+
+export function resolveFixtureElectron(env = process.env) {
+  const binary = env.LCODE_CUA_TEST_ELECTRON;
+  if (!binary || !isAbsolute(binary)) {
+    throw new Error(
+      "Set LCODE_CUA_TEST_ELECTRON to the absolute path of a test Electron executable.",
+    );
+  }
+  return binary;
+}
+
+// 独立分支不再有同级 desktop 和它的 Playwright 依赖。测试窗口只通过私有 IPC
+// 报告就绪和输入框值，不访问已有应用或用户 profile。
+const fixture = `
+const { app, BrowserWindow } = require("electron");
+const windows = [];
+app.commandLine.appendSwitch("force-renderer-accessibility");
+process.on("disconnect", () => app.quit());
+app.whenReady().then(async () => {
+  for (const title of JSON.parse(process.env.LCODE_TEST_TITLES)) {
+    const win = new BrowserWindow({ width: 640, height: 400, title });
+    windows.push(win);
+    await win.loadURL("data:text/html," + encodeURIComponent(
+      "<title>" + title + "</title><label>Fixture input<input aria-label='Fixture input'></label>"));
+  }
+  process.on("message", async command => {
+    if (command === "close") app.quit();
+    if (command === "read") process.send(await Promise.all(windows.map(win =>
+      win.webContents.executeJavaScript("document.querySelector('input').value"))));
+  });
+  process.send("ready");
+});
+`;
+
+export async function launchDesktopFixture(twoWindows = false) {
+  const execPath = resolveFixtureElectron();
+  const root = await mkdtemp(join(tmpdir(), "lcode-cua-fixture-"));
+  const title = "LCode-" + randomUUID();
+  const entry = join(root, "fixture.cjs");
+  let child;
+  const close = async () => {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit", { signal: AbortSignal.timeout(5_000) });
+      if (child.connected) child.send("close", () => {});
+      try {
+        await exited;
+      } catch {
+        const killed = once(child, "exit", { signal: AbortSignal.timeout(5_000) });
+        child.kill();
+        await killed;
+      }
+    }
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  };
+  const receive = async () => {
+    const guard = new AbortController();
+    const signal = AbortSignal.any([guard.signal, AbortSignal.timeout(15_000)]);
+    try {
+      return await Promise.race([
+        once(child, "message", { signal }).then(([value]) => value),
+        once(child, "exit", { signal }).then(() => {
+          throw new Error("Fixture exited.");
+        }),
+      ]);
+    } finally {
+      guard.abort();
+    }
+  };
+  try {
+    await writeFile(entry, fixture);
+    const env = {
+      ...process.env,
+      LCODE_TEST_TITLES: JSON.stringify(twoWindows ? [title, title + "-other"] : [title]),
+    };
+    delete env.ELECTRON_RUN_AS_NODE;
+    child = fork(entry, ["--user-data-dir=" + join(root, "profile")], {
+      cwd: root,
+      execPath,
+      env,
+      execArgv: [],
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    if ((await receive()) !== "ready") throw new Error("Invalid fixture readiness message.");
+    return {
+      title,
+      pid: child.pid,
+      close,
+      read() {
+        const result = receive();
+        child.send("read", () => {});
+        return result;
+      },
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}

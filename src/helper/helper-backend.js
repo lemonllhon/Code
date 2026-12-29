@@ -1,3 +1,5 @@
+import { getHelperFeatures } from "../contracts/helper-features.js";
+import { createHelperInputQueue } from "./helper-input-queue.js";
 import { timingSafeEqual } from "node:crypto";
 import { CuaHelperError } from "../broker/broker-protocol.js";
 import {
@@ -224,15 +226,7 @@ function trustedCaptureFromResult(method, input, value, context) {
 export function createHelperBackend(options) {
   const { capability, generation, producer } = options;
   let disposed = false;
-  let tail = Promise.resolve();
-  const serialize = (work) => {
-    const result = tail.then(work);
-    tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  };
+  const queue = createHelperInputQueue();
   return {
     authorize(request) {
       const authorized =
@@ -248,9 +242,21 @@ export function createHelperBackend(options) {
     },
     broker_info() {
       options.onActivity?.();
-      return { bundleId: options.bundleId ?? null, pid: process.pid };
+      return {
+        bundleId: options.bundleId ?? null,
+        pid: process.pid,
+        ...getHelperFeatures(options.desktopStatus?.()),
+      };
     },
     permission_status(params, context) {
+      if (params?.probeInput === true) {
+        if (context?.anonymous !== false) {
+          throw new CuaHelperError("Input probe requires authorization.", {
+            code: "not_authorized",
+          });
+        }
+        return options.inputProbe?.() ?? {};
+      }
       const probeScreenCapture = params?.probeScreenCapture === true;
       // 权限面板的默认查询可匿名读取。真实抓屏必须经过 broker 验证的 capability 和 generation。
       if (probeScreenCapture && context?.anonymous !== false) {
@@ -266,18 +272,23 @@ export function createHelperBackend(options) {
         }
       );
     },
-    execute(params) {
+    async execute(params, context) {
       options.onActivity?.();
-      return serialize(async () => {
-        if (disposed)
-          throw new CuaHelperError("Computer Use Helper is stopped.", { code: "controller_busy" });
-        if (!isPlainHelperObject(params) || !isPlainHelperObject(params.context)) {
-          throw new CuaHelperError("Computer Use execute request is invalid.", {
-            code: "invalid_request",
-          });
-        }
-        try {
-          const value = await producer.dispatch(params.method, params.input, params.context);
+      if (disposed)
+        throw new CuaHelperError("Computer Use Helper is stopped.", { code: "controller_busy" });
+      if (!isPlainHelperObject(params) || !isPlainHelperObject(params.context)) {
+        throw new CuaHelperError("Computer Use execute request is invalid.", {
+          code: "invalid_request",
+        });
+      }
+      try {
+        const run = async (control) => {
+          const value = await producer.dispatch(
+            params.method,
+            params.input,
+            params.context,
+            control,
+          );
           const capture = trustedCaptureFromResult(
             params.method,
             params.input,
@@ -297,17 +308,24 @@ export function createHelperBackend(options) {
             }
           }
           return { result: projectProducerResult(params.method, value), responseMeta: {} };
-        } catch (error) {
-          throw producerError(error);
-        }
-      });
+        };
+        if (params.method === "stop_computer_control")
+          return await queue.interrupt(params.context, run, params);
+        return await queue.enqueue(params, context?.connectionSignal, run);
+      } catch (error) {
+        throw producerError(error);
+      }
     },
-    close_session(params) {
+    async close_session(params) {
       options.onActivity?.();
-      return serialize(async () => {
-        if (isPlainHelperObject(params?.context)) await producer.closeSession(params.context);
-        return { closed: true };
-      });
+      try {
+        return await queue.interrupt(params?.context, async () => {
+          await producer.closeSession(params.context);
+          return { closed: true };
+        });
+      } catch (error) {
+        throw producerError(error);
+      }
     },
     shutdown() {
       options.onActivity?.();
@@ -317,7 +335,7 @@ export function createHelperBackend(options) {
     async dispose() {
       if (disposed) return;
       disposed = true;
-      await tail;
+      await queue.dispose();
       await producer.dispose();
     },
   };

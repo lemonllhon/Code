@@ -1,3 +1,10 @@
+import { setImmediate as yieldToBroker } from "node:timers/promises";
+import {
+  actionDelay,
+  checkActive,
+  invokeAction,
+  releasePressedInputs,
+} from "./producer-control.js";
 import { executeMotionPath } from "../motion-profile.js";
 import { mapXa11yError, producerError } from "./producer-errors.js";
 
@@ -9,42 +16,39 @@ export function createProducerActions({
   delay,
   pasteAdapter,
 }) {
-  const { getAppState, snapshotFor, resolveTarget, ensureForeground } = observer;
+  const { getAppState, snapshotFor, resolveTarget, ensureForeground, verifyStillForeground } =
+    observer;
   const { resolveAppAndWindow } = discovery;
   let lastPointerPoint;
 
-  async function invokeAction(work, fallbackCode = "INTERNAL") {
-    try {
-      await work();
-    } catch (error) {
-      throw mapXa11yError(error, fallbackCode, true);
-    }
-  }
-
-  async function moveAlongConfiguredPath(sim, from, to) {
+  async function moveAlongConfiguredPath(context, sim, from, to) {
     await executeMotionPath(
       {
         async moveTo(point) {
+          checkActive(context);
           await sim.moveTo(point);
+          context.sent = true;
           lastPointerPoint = [point[0], point[1]];
         },
       },
       from,
       to,
-      { ...motion, sleep: delay },
+      { ...motion, sleep: (ms) => actionDelay(context, ms, delay) },
     );
   }
 
-  async function prepareCoordinatePointer(sim, target, forceUnknownMove = false) {
+  async function prepareCoordinatePointer(context, sim, target, forceUnknownMove = false) {
     if (target.kind !== "coordinate") {
       lastPointerPoint = undefined;
       return;
     }
     const destination = [target.nativeTarget[0], target.nativeTarget[1]];
     if (motion.profile === "smooth" && lastPointerPoint) {
-      await moveAlongConfiguredPath(sim, lastPointerPoint, destination);
+      await moveAlongConfiguredPath(context, sim, lastPointerPoint, destination);
     } else if (motion.profile === "smooth" && forceUnknownMove) {
+      checkActive(context);
       await sim.moveTo(destination);
+      context.sent = true;
       lastPointerPoint = destination;
     }
   }
@@ -55,6 +59,7 @@ export function createProducerActions({
   }
 
   async function completeAction(params, context, targetResolution) {
+    checkActive(context);
     if (params.returnState === "none") return { action_sent: true };
     const appRef = params.appRef ?? targetResolution?.snapshot.appRef;
     if (!appRef || Object.keys(appRef).length === 0) {
@@ -95,12 +100,13 @@ export function createProducerActions({
     if (params.strategy === "a11y" || (params.strategy === "auto" && canPress)) {
       if (!canPress)
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");
-      await invokeAction(() => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
+      await invokeAction(context, () => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
     } else {
-      await ensureForeground(target.resolved, target.frame);
+      await ensureForeground(context, target.resolved, target.frame);
       const sim = await inputSim();
-      await invokeAction(async () => {
-        await prepareCoordinatePointer(sim, target);
+      await invokeAction(context, async () => {
+        await prepareCoordinatePointer(context, sim, target);
+        checkActive(context);
         await sim.click(target.nativeTarget, {
           button: params.mouseButton,
           count: params.clickCount,
@@ -120,9 +126,9 @@ export function createProducerActions({
         retry: "reobserve",
       });
     }
-    await ensureForeground(to.resolved, from.frame ?? to.frame);
+    await ensureForeground(context, to.resolved, from.frame ?? to.frame);
     const sim = await inputSim();
-    await invokeAction(async () => {
+    await invokeAction(context, async () => {
       if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
         await sim.drag(from.nativeTarget, to.nativeTarget, { held: params.modifiers });
         rememberCoordinateTarget(to);
@@ -130,36 +136,24 @@ export function createProducerActions({
       }
       // Bug 根因：轨迹模块此前没有任何产品调用点，打包后的 Helper 永远只走 xa11y 默认拖拽。
       // 坐标拖拽在同一 inputSim owner 内显式按下/移动/释放，异常时也必须释放按键和鼠标。
-      await prepareCoordinatePointer(sim, from, true);
+      await prepareCoordinatePointer(context, sim, from, true);
       const held = [];
       let mousePressed = false;
-      let failure;
       try {
         for (const modifier of params.modifiers) {
+          checkActive(context);
           await sim.keyDown(modifier);
+          context.sent = true;
           held.push(modifier);
         }
+        checkActive(context);
         await sim.mouseDown("left");
+        context.sent = true;
         mousePressed = true;
-        await moveAlongConfiguredPath(sim, from.nativeTarget, to.nativeTarget);
-      } catch (error) {
-        failure = error;
+        await moveAlongConfiguredPath(context, sim, from.nativeTarget, to.nativeTarget);
+      } finally {
+        await releasePressedInputs(sim, held, mousePressed);
       }
-      if (mousePressed) {
-        try {
-          await sim.mouseUp("left");
-        } catch (error) {
-          failure ??= error;
-        }
-      }
-      for (const modifier of held.toReversed()) {
-        try {
-          await sim.keyUp(modifier);
-        } catch (error) {
-          failure ??= error;
-        }
-      }
-      if (failure) throw failure;
       rememberCoordinateTarget(to);
     });
     return completeAction(params, context, from);
@@ -188,14 +182,20 @@ export function createProducerActions({
         throw producerError("ACTION_UNAVAILABLE", `element does not advertise ${action}`);
       }
       for (let count = 0; count < Math.ceil(params.amount); count += 1) {
-        await invokeAction(() => target.nativeTarget.performAction(action), "ACTION_UNAVAILABLE");
+        if (count) await yieldToBroker();
+        await invokeAction(
+          context,
+          () => target.nativeTarget.performAction(action),
+          "ACTION_UNAVAILABLE",
+        );
       }
     } else if (params.amount > 0) {
-      await ensureForeground(target.resolved, target.frame);
+      await ensureForeground(context, target.resolved, target.frame);
       const [dx, dy] = scrollDelta(target, params.direction, params.amount);
       const sim = await inputSim();
-      await invokeAction(async () => {
-        await prepareCoordinatePointer(sim, target);
+      await invokeAction(context, async () => {
+        await prepareCoordinatePointer(context, sim, target);
+        checkActive(context);
         await sim.scroll(target.nativeTarget, dx, dy);
         rememberCoordinateTarget(target);
       });
@@ -214,25 +214,30 @@ export function createProducerActions({
           "ACTION_UNAVAILABLE",
           "type requires an element target for a11y strategy",
         );
-      await invokeAction(() => target.nativeTarget.typeText(params.text), "ACTION_UNAVAILABLE");
+      await invokeAction(
+        context,
+        () => target.nativeTarget.typeText(params.text),
+        "ACTION_UNAVAILABLE",
+      );
     } else {
       let resolved = target?.resolved;
       if (!resolved && params.appRef) resolved = await resolveAppAndWindow(params.appRef);
       if (!resolved) throw producerError("INVALID_APP", "event typing requires app_ref or target");
-      await ensureForeground(resolved, target?.frame);
+      await ensureForeground(context, resolved, target?.frame);
       const sim = await inputSim();
       if (target) {
         if (target.kind === "element")
-          await invokeAction(() => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
+          await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
         else {
-          await invokeAction(async () => {
-            await prepareCoordinatePointer(sim, target);
+          await invokeAction(context, async () => {
+            await prepareCoordinatePointer(context, sim, target);
+            checkActive(context);
             await sim.click(target.nativeTarget);
             rememberCoordinateTarget(target);
           });
         }
       }
-      await invokeAction(() => sim.typeText(params.text));
+      await invokeAction(context, () => sim.typeText(params.text));
     }
     return completeAction(params, context, target);
   }
@@ -246,7 +251,7 @@ export function createProducerActions({
       throw producerError("ACTION_UNAVAILABLE", `${action} has no event fallback`);
     }
     if (action === "set_value") {
-      await invokeAction(() => target.nativeTarget.setValue(params.value), "NOT_SETTABLE");
+      await invokeAction(context, () => target.nativeTarget.setValue(params.value), "NOT_SETTABLE");
     } else if (action === "select_text") {
       const value = target.entry.row.value;
       if (params.textRange === undefined && value === null) {
@@ -254,6 +259,7 @@ export function createProducerActions({
       }
       const [start, length] = params.textRange ?? [0, value.length];
       await invokeAction(
+        context,
         () => target.nativeTarget.selectText(start, start + length),
         "NOT_SELECTABLE",
       );
@@ -272,36 +278,33 @@ export function createProducerActions({
       targetResolution = await snapshotFor(undefined, context);
       resolved = targetResolution.resolved;
     }
-    await ensureForeground(resolved);
+    await ensureForeground(context, resolved);
     const sim = await inputSim();
     for (let count = 0; count < params.repeat; count += 1) {
+      // 重复输入之间允许 Broker 收到停止请求。失焦即结束，不能自动重新夺回焦点。
+      if (count) {
+        await yieldToBroker();
+        await verifyStillForeground(context, resolved);
+      }
       if (params.holdSeconds > 0) {
         const pressed = [];
-        let failure;
         try {
           for (const held of params.chord.held) {
-            await invokeAction(() => sim.keyDown(held));
+            await invokeAction(context, () => sim.keyDown(held));
             pressed.push(held);
           }
-          await invokeAction(() => sim.keyDown(params.chord.key));
+          await invokeAction(context, () => sim.keyDown(params.chord.key));
           pressed.push(params.chord.key);
-          await delay(params.holdSeconds * 1000);
+          await actionDelay(context, params.holdSeconds * 1000, delay);
         } catch (error) {
-          failure = error;
+          throw mapXa11yError(error, "INTERNAL", true);
+        } finally {
+          await releasePressedInputs(sim, pressed);
         }
-        // keyDown 或首个 keyUp 失败也必须继续释放已按下键，避免把系统留在 Ctrl/Meta 按住状态。
-        for (const pressedKey of pressed.toReversed()) {
-          try {
-            await invokeAction(() => sim.keyUp(pressedKey));
-          } catch (error) {
-            failure ??= error;
-          }
-        }
-        if (failure) throw failure;
       } else if (params.chord.held.length > 0) {
-        await invokeAction(() => sim.chord(params.chord.key, params.chord.held));
+        await invokeAction(context, () => sim.chord(params.chord.key, params.chord.held));
       } else {
-        await invokeAction(() => sim.press(params.chord.key));
+        await invokeAction(context, () => sim.press(params.chord.key));
       }
     }
     return completeAction(params, context, targetResolution);
@@ -318,9 +321,20 @@ export function createProducerActions({
       targetResolution = await snapshotFor(undefined, context);
       resolved = targetResolution.resolved;
     }
-    await ensureForeground(resolved);
+    await ensureForeground(context, resolved);
     await invokeAction(
-      () => pasteAdapter({ text: params.text, format: params.format, context: context.raw }),
+      context,
+      () =>
+        pasteAdapter({
+          text: params.text,
+          format: params.format,
+          context: context.raw,
+          signal: context.signal,
+          checkActive: async () => {
+            await verifyStillForeground(context, resolved);
+          },
+          readFocus: () => observer.readFocus(context, resolved),
+        }),
       "INTERNAL",
     );
     return completeAction(params, context, targetResolution);
@@ -335,6 +349,7 @@ export function createProducerActions({
       throw producerError("ACTION_UNAVAILABLE", "element does not advertise the requested action");
     }
     await invokeAction(
+      context,
       () => target.nativeTarget.performAction(params.action),
       "ACTION_UNAVAILABLE",
     );

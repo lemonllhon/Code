@@ -38,8 +38,11 @@ function isDirectEntrypoint() {
 
 if (isDirectEntrypoint()) {
   runHelperProcess().catch((error) => {
+    // 启动失败时 Broker 尚未就绪。父进程只消费固定错误码，详细错误消息不应下发界面。
+    const reasonCode = error?.details?.reasonCode;
     sendHelperControl("error", {
       message: error instanceof Error ? error.message : "Computer Use Helper startup failed.",
+      ...(reasonCode ? { reasonCode } : {}),
     });
     process.exitCode = 1;
   });

@@ -1,3 +1,4 @@
+import { checkActive } from "./producer-control.js";
 import { TREE_UNAVAILABLE_REASON, mapXa11yError, producerError } from "./producer-errors.js";
 import {
   canonicalAppRef,
@@ -42,8 +43,9 @@ export function createProducerObserver({
   }
 
   async function getAppState(params, context) {
-    const resolved = await resolveAppAndWindow(params.appRef, true);
-    const tree = await captureElementTree(resolved.window.handle, maxElements);
+    const resolved = await resolveAppAndWindow(params.appRef, true, context);
+    const tree = await captureElementTree(resolved.window.handle, maxElements, context);
+    checkActive(context);
     const entries = tree.entries;
     const treeUnavailable = tree.treeUnavailable;
     const sessionSnapshots = sessionMaps(snapshots, context.key);
@@ -54,7 +56,9 @@ export function createProducerObserver({
     if (params.includeScreenshot) {
       try {
         const windowBounds = readBounds(resolved.window.handle);
-        const captured = await captureScreenshot(await xa11y(), resolved.window.handle);
+        const module = await xa11y();
+        checkActive(context);
+        const captured = await captureScreenshot(module, resolved.window.handle);
         frame = {
           ...captured,
           frameId: makeId(),
@@ -267,9 +271,45 @@ export function createProducerObserver({
     }
   }
 
-  async function ensureForeground(resolved, coordinateFrame) {
+  async function verifyStillForeground(context, resolved, coordinateFrame) {
+    checkActive(context);
+    const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
+    const current = await resolveAppAndWindow(ref);
+    checkActive(context);
+    if (
+      !resolved.windowIdentityStable ||
+      current.targetKey !== resolved.targetKey ||
+      !(await isVerifiedForeground(current))
+    ) {
+      throw producerError("FOREGROUND_REQUIRED", "Foreground changed during input", {
+        actionSent: context.sent,
+      });
+    }
+    verifyCoordinateGeometry(current, coordinateFrame);
+    checkActive(context);
+    return current;
+  }
+
+  async function readFocus(context, resolved) {
+    // 富文本回读仅用于同一目标的粘贴确认，不向模型签发新编号、截图或差量基线。
+    const current = await verifyStillForeground(context, resolved);
+    let tree;
+    try {
+      tree = await captureElementTree(current.window.handle, maxElements, context);
+    } catch {
+      return undefined;
+    }
+    checkActive(context);
+    if (tree.treeUnavailable) return undefined;
+    const rows = tree.entries.filter(({ row }) => row.focused && typeof row.value === "string");
+    return rows.length === 1 ? rows[0].row.value : undefined;
+  }
+
+  async function ensureForeground(context, resolved, coordinateFrame) {
+    checkActive(context);
     const foreground = await isVerifiedForeground(resolved);
     verifyCoordinateGeometry(resolved, coordinateFrame);
+    checkActive(context);
     if (foreground) return;
     const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
     if (!resolved.windowIdentityStable || ref.window_id === undefined) {
@@ -318,5 +358,7 @@ export function createProducerObserver({
     snapshotFor,
     resolveTarget,
     ensureForeground,
+    verifyStillForeground,
+    readFocus,
   };
 }

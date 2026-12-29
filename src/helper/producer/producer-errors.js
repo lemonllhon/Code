@@ -32,6 +32,21 @@ export class Xa11yProducerError extends Error {
   }
 }
 
+// 释放失败意味着按键状态未知。只携带设备类别，避免把按键内容和原生异常带进响应。
+export class InputReleaseError extends Xa11yProducerError {
+  constructor(keyboard, pointer) {
+    super(
+      "INTERNAL",
+      "Unable to confirm keyboard or mouse release. Check the input state before continuing.",
+      {
+        actionSent: true,
+        retry: "never",
+        details: { reason: "input_release_failed", keyboard, pointer },
+      },
+    );
+  }
+}
+
 export function producerError(code, message, options) {
   return new Xa11yProducerError(code, message, options);
 }

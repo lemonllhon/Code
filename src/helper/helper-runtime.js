@@ -17,7 +17,8 @@ import {
   runHelperPermissionMode,
 } from "./helper-permissions.js";
 import { createInstalledAppLauncher } from "./launcher/installed-app-launcher.js";
-import { preflightLinuxHelperCapabilities } from "./linux-helper-preflight.js";
+import { createDesktopChannel } from "../pip/desktop-channel.js";
+import { preflightLinuxHelperCapabilities, probeHelperInput } from "./linux-helper-preflight.js";
 import { receiveMacBootstrap } from "./macos-bootstrap-channel.js";
 import { createXa11yProducer } from "./producer/xa11y-producer.js";
 
@@ -104,13 +105,19 @@ export async function runHelperProcess(options = {}) {
   let pipCoordinator;
   let idleTimer;
   const idleTimeoutMs = options.standaloneIdleTimeoutMs ?? STANDALONE_IDLE_TIMEOUT_MS;
+  const desktop = createDesktopChannel();
+  const platform = options.platform ?? process.platform;
+  const useDesktopChannel =
+    platform !== "darwin" &&
+    args.parentPid !== undefined &&
+    (options.env ?? process.env).LCODE_CUA_DESKTOP_CHANNEL === "1";
   const producer =
     options.producer ??
     createXa11yProducer({
       loadXa11y: async () => xa11y,
       platform: options.platform,
       requestAccess: createPermissionAdapter(xa11y, options),
-      paste: createPasteAdapter(xa11y),
+      paste: createPasteAdapter(xa11y, { platform, desktop }),
       launcher:
         options.launcher ??
         createInstalledAppLauncher({
@@ -153,6 +160,11 @@ export async function runHelperProcess(options = {}) {
     producer,
     bundleId:
       options.platform === "darwin" || process.platform === "darwin" ? HELPER_BUNDLE_ID : null,
+    inputProbe: () => probeHelperInput(xa11y),
+    desktopStatus: () => ({
+      windowPreview: Boolean(pipServer && pipCoordinator),
+      richPaste: Boolean(pipServer && desktop.connected),
+    }),
     permissionStatus: (query) => readHelperPermissionStatus(xa11y, { ...options, ...query }),
     onActivity: touchActivity,
     onTrustedCapture: async (capture) => {
@@ -174,10 +186,12 @@ export async function runHelperProcess(options = {}) {
     // shutdown 在客户端表现为“可能已发送但连接断开”。推迟到下一事件循环，先完整回包再回收。
     requestShutdown: () => setImmediate(requestShutdown),
   });
-  if (args.pipMode === "enabled") {
+  if (args.pipMode === "enabled" || useDesktopChannel) {
     try {
       const presenterFactory = options.createPipPresenter ?? createMacOsPipPresenter;
-      const presenter = await presenterFactory({ env: options.env });
+      const presenter = useDesktopChannel
+        ? desktop.presenter
+        : await presenterFactory({ env: options.env });
       pipCoordinator = createPipSessionCoordinator({ presenter });
     } catch (error) {
       await logExit("pip_unavailable", {
@@ -187,7 +201,8 @@ export async function runHelperProcess(options = {}) {
     try {
       const pipServerFactory = options.createPipServer ?? createPipSessionServer;
       pipServer = await pipServerFactory({
-        socketPath: args.pipSocketPath,
+        socketPath: args.pipSocketPath ?? `${args.socketPath}.pip`,
+        desktop,
         capability: credentials.capability,
         generation: credentials.generation,
         coordinator: pipCoordinator ?? null,

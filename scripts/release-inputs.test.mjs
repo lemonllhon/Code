@@ -8,10 +8,10 @@ import { readCuaReleaseInputs } from "./release-inputs.mjs";
 
 const wtRoot = resolve(import.meta.dirname, "..");
 
-test("reads standalone Helper 1.0.7 version, Node version and deterministic 64-hex sourceId", async () => {
+test("reads standalone Helper 1.0.8 version, Node version and deterministic 64-hex sourceId", async () => {
   const first = await readCuaReleaseInputs(wtRoot);
   const second = await readCuaReleaseInputs(wtRoot);
-  assert.equal(first.version, "1.0.7");
+  assert.equal(first.version, "1.0.8");
   assert.equal(first.nodeVersion, "24.21.0");
   assert.match(first.sourceId, /^[0-9a-f]{64}$/u);
   assert.equal(first.sourceId, second.sourceId);
@@ -25,9 +25,7 @@ test("normalizes CRLF line endings identically across Windows and POSIX checkout
   await writeFile(join(dir, "sample.js"), sample);
   const readBack = await readFile(join(dir, "sample.js"));
   assert.equal(
-    createHash("sha256")
-      .update(readBack.toString("utf8").replaceAll("\r\n", "\n"))
-      .digest("hex"),
+    createHash("sha256").update(readBack.toString("utf8").replaceAll("\r\n", "\n")).digest("hex"),
     createHash("sha256").update(normalized).digest("hex"),
   );
 });

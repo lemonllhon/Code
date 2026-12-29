@@ -1,3 +1,4 @@
+import { checkActive } from "./producer-control.js";
 import { normalizeInstalledAppName } from "../launcher/installed-app-launcher.js";
 import {
   TREE_UNAVAILABLE_REASON,
@@ -217,10 +218,11 @@ function pureElementRow(element, index, parentIndex, depth) {
   };
 }
 
-export async function captureElementTree(root, maxElements) {
+export async function captureElementTree(root, maxElements, context) {
   const entries = [];
   let treeUnavailable = false;
   async function visit(element, parentIndex, depth, path) {
+    checkActive(context);
     if (entries.length >= maxElements) {
       throw producerError("STRUCTURED_STATE_UNAVAILABLE", "accessibility tree exceeds limit");
     }

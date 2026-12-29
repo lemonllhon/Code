@@ -341,6 +341,8 @@ export function parseParams(method, rawParams) {
       ) {
         throw producerError("INVALID_REQUEST", "hold_seconds must be between 0 and 60");
       }
+      if ((args.repeat ?? 1) * (args.hold_seconds ?? 0) > 60)
+        throw producerError("INVALID_REQUEST", "Total key hold cannot exceed 60 seconds");
       return {
         chord: parseKeyChord(args.text),
         repeat: args.repeat ?? 1,
@@ -393,5 +395,5 @@ export function parseContext(value) {
   const context = requirePlainObject(value, "context");
   const workspaceKey = nonEmptyString(context.workspaceKey, "context.workspaceKey");
   const sessionId = nonEmptyString(context.sessionId, "context.sessionId");
-  return { raw: context, workspaceKey, sessionId, key: `${workspaceKey}\u0000${sessionId}` };
+  return { raw: context, workspaceKey, sessionId, key: JSON.stringify([workspaceKey, sessionId]) };
 }

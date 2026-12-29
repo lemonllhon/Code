@@ -1,3 +1,4 @@
+import { actionDelay, checkActive } from "./producer-control.js";
 import { normalizeInstalledAppLookupKey } from "../launcher/installed-app-launcher.js";
 import {
   APP_DISCOVERY_HINT,
@@ -21,8 +22,6 @@ export function createProducerDiscovery({
   launchPollAttempts,
   launchPollIntervalMs,
   delay,
-  lifecycle,
-  isDisposed,
 }) {
   const launchAttempts = new Map();
 
@@ -98,22 +97,6 @@ export function createProducerDiscovery({
     });
   }
 
-  async function waitForLaunchPoll() {
-    if (isDisposed() || lifecycle.signal.aborted) {
-      throw producerError("CONTROL_STOPPED", "xa11y producer is disposed");
-    }
-    await new Promise((resolve, reject) => {
-      const abort = () => {
-        reject(producerError("CONTROL_STOPPED", "xa11y producer is disposed"));
-      };
-      lifecycle.signal.addEventListener("abort", abort, { once: true });
-      Promise.resolve()
-        .then(() => delay(launchPollIntervalMs))
-        .then(resolve, reject)
-        .finally(() => lifecycle.signal.removeEventListener("abort", abort));
-    });
-  }
-
   async function listWindowHandles(app) {
     try {
       const windows = await app.handle.windows();
@@ -143,16 +126,17 @@ export function createProducerDiscovery({
     return windows.length === 1 ? { window: windows[0], selection: "sole" } : undefined;
   }
 
-  async function launchAndWaitForApp(ref) {
-    if (isDisposed()) throw producerError("CONTROL_STOPPED", "xa11y producer is disposed");
+  async function launchAndWaitForApp(ref, context) {
+    checkActive(context);
     let installed;
     try {
       installed = await launcher.launch(ref);
+      context.sent = true;
     } catch (error) {
       throw mapLauncherError(error);
     }
     for (let attempt = 0; attempt < launchPollAttempts; attempt += 1) {
-      if (isDisposed()) throw producerError("CONTROL_STOPPED", "xa11y producer is disposed");
+      checkActive(context);
       // Bug 根因：launcher 已唯一解析出安装身份后，旧代码仍用用户原始别名做严格相等，
       // 启动成功的 QQScLauncher/QQ 等名称差异会一直轮询到 APP_NOT_READY。
       const matches = (await listAppHandles()).filter(({ record }) =>
@@ -163,20 +147,20 @@ export function createProducerDiscovery({
         if (selectWindow(windows, ref)) return matches[0];
       }
       if (matches.length > 1) resolveUniqueApp(matches);
-      if (attempt + 1 < launchPollAttempts) await waitForLaunchPoll();
+      if (attempt + 1 < launchPollAttempts) await actionDelay(context, launchPollIntervalMs, delay);
     }
     throw producerError("APP_NOT_READY", "launched application is not ready for observation", {
       retry: "retry",
     });
   }
 
-  async function ensureLaunchedApp(ref) {
+  async function ensureLaunchedApp(ref, context) {
     const key = normalizeInstalledAppLookupKey(ref, platform);
     let attempt = launchAttempts.get(key);
     if (!attempt) {
       // Bug 根因：producer 过去把“未运行”和“未安装”都直接判为 APP_NOT_FOUND，SDK 的
       // getApp 因而永远不会启动桌面应用。启动 promise 由 producer 唯一持有，避免并发重复副作用。
-      attempt = launchAndWaitForApp(ref).finally(() => {
+      attempt = launchAndWaitForApp(ref, context).finally(() => {
         if (launchAttempts.get(key) === attempt) launchAttempts.delete(key);
       });
       launchAttempts.set(key, attempt);
@@ -199,7 +183,7 @@ export function createProducerDiscovery({
     return matches;
   }
 
-  async function resolveApp(ref, allowLaunch = false) {
+  async function resolveApp(ref, allowLaunch = false, context) {
     const apps = await listAppHandles();
     const matches = apps.filter(({ record }) => matchesAppRef(record, ref));
     if (matches.length > 0) return resolveUniqueApp(matches);
@@ -241,11 +225,12 @@ export function createProducerDiscovery({
         if (error?.code !== "APP_NOT_FOUND") throw mapLauncherError(error);
       }
     }
-    return await ensureLaunchedApp(ref);
+    checkActive(context);
+    return await ensureLaunchedApp(ref, context);
   }
 
-  async function resolveAppAndWindow(ref, allowLaunch = false) {
-    const app = await resolveApp(ref, allowLaunch);
+  async function resolveAppAndWindow(ref, allowLaunch = false, context) {
+    const app = await resolveApp(ref, allowLaunch, context);
     const windows = await listWindowHandles(app);
     const selected = selectWindow(windows, ref);
     if (!selected) {

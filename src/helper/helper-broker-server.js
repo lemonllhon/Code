@@ -16,6 +16,10 @@ async function removeUnixSocket(socketPath, platform) {
 }
 
 function readRequest(socket, backend) {
+  // 一条连接只承载一个请求。客户端超时、取消或退出时仅中断该连接绑定的动作。
+  const connection = new AbortController();
+  socket.once("close", () => connection.abort());
+  socket.once("end", () => connection.abort());
   let bytes = 0;
   const chunks = [];
   let complete = false;
@@ -67,7 +71,7 @@ function readRequest(socket, backend) {
       );
       return;
     }
-    void handleRequestLine(backend, line).then(
+    void handleRequestLine(backend, line, connection.signal).then(
       (response) => socket.end(serializeResponse(response)),
       (error) =>
         socket.end(
@@ -83,6 +87,7 @@ function readRequest(socket, backend) {
     );
   });
   socket.once("error", () => {
+    connection.abort();
     complete = true;
   });
 }

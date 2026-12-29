@@ -89,6 +89,7 @@ export async function createPipSessionServer(options = {}) {
     const closeConnection = () => {
       if (connection.closed) return;
       connection.closed = true;
+      options.desktop?.detach(socket);
       if (activeWriter === socket) activeWriter = undefined;
       socket.destroy();
     };
@@ -140,7 +141,10 @@ export async function createPipSessionServer(options = {}) {
       const previous = activeWriter;
       connection.epoch = ++writerEpoch;
       activeWriter = socket;
-      if (previous && previous !== socket) previous.destroy();
+      if (previous && previous !== socket) {
+        options.desktop?.detach(previous);
+        previous.destroy();
+      }
       try {
         await coordinator.applySnapshot(snapshot);
       } catch {
@@ -164,6 +168,24 @@ export async function createPipSessionServer(options = {}) {
     const handleEvent = async (frame, id) => {
       if (!connection.ready || activeWriter !== socket || connection.epoch !== writerEpoch) {
         writeFailureAndClose(id, "writer_replaced", "PiP presentation writer is not active");
+        return;
+      }
+      if (
+        options.desktop &&
+        frame.kind === "desktop-connect" &&
+        exactKeys(frame, new Set(["id", "kind"]))
+      ) {
+        socket.write(response(id, { ok: true, applied: true }));
+        options.desktop.attach(socket);
+        return;
+      }
+      if (
+        options.desktop &&
+        frame.kind === "desktop-ack" &&
+        typeof frame.ok === "boolean" &&
+        exactKeys(frame, new Set(["id", "kind", "ok"]))
+      ) {
+        options.desktop.ack(socket, id, frame.ok);
         return;
       }
       if (!exactKeys(frame, new Set(["id", "kind", "event"])) || frame.kind !== "event") {
@@ -246,6 +268,7 @@ export async function createPipSessionServer(options = {}) {
     socket.once("error", closeConnection);
     socket.once("close", () => {
       connection.closed = true;
+      options.desktop?.detach(socket);
       sockets.delete(socket);
       if (activeWriter === socket) activeWriter = undefined;
     });

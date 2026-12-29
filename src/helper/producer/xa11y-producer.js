@@ -1,7 +1,9 @@
 import { randomUUID as createRandomUUID } from "node:crypto";
+import { checkActive } from "./producer-control.js";
 import { createProducerActions } from "./producer-actions.js";
 import { createProducerDiscovery } from "./producer-discovery.js";
 import {
+  InputReleaseError,
   METHOD_NAMES,
   XA11Y_PRODUCER_METHODS,
   Xa11yProducerError,
@@ -27,9 +29,6 @@ export function createXa11yProducer(options = {}) {
   const loadXa11y = options.loadXa11y ?? defaultLoadXa11y;
   const platform = options.platform ?? process.platform;
   const makeId = options.randomUUID ?? createRandomUUID;
-  const delay =
-    options.delay ??
-    ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   const maxElements =
     Number.isSafeInteger(options.maxElements) && options.maxElements > 0
       ? options.maxElements
@@ -95,9 +94,7 @@ export function createXa11yProducer(options = {}) {
     launcher,
     launchPollAttempts,
     launchPollIntervalMs,
-    delay,
-    lifecycle,
-    isDisposed: () => disposed,
+    delay: options.delay,
   });
 
   const observer = createProducerObserver({
@@ -114,7 +111,7 @@ export function createXa11yProducer(options = {}) {
     observer,
     discovery,
     motion,
-    delay,
+    delay: options.delay,
     pasteAdapter: options.paste,
   });
 
@@ -174,19 +171,44 @@ export function createXa11yProducer(options = {}) {
     }
   }
 
-  async function dispatch(method, rawParams, rawContext) {
+  async function dispatch(method, rawParams, rawContext, control) {
     if (disposed) throw producerError("CONTROL_STOPPED", "xa11y producer is disposed");
     if (typeof method !== "string" || !METHOD_NAMES.has(method)) {
       throw producerError("INVALID_REQUEST", "unknown Computer Use method");
     }
     // 参数与 owner context 必须在 native import、权限提示或输入副作用之前完成校验。
     const params = parseParams(method, rawParams);
-    const context = parseContext(rawContext);
+    const context = {
+      ...parseContext(rawContext),
+      signal: control?.signal
+        ? AbortSignal.any([control.signal, lifecycle.signal])
+        : lifecycle.signal,
+      deadlineAtMs: control?.deadlineAtMs,
+      sent: false,
+    };
+    checkActive(context);
     try {
       const result = await dispatchValidated(method, params, context);
+      checkActive(context);
       if (!disposed) return result;
     } catch (error) {
-      if (!disposed) throw error;
+      // 取消与截止只表示请求不再执行，不能掩盖已按下的键鼠没有确认释放。
+      if (error instanceof InputReleaseError) {
+        clearSession(context);
+        throw error;
+      }
+      if (!disposed) {
+        if (context.signal.aborted || Date.now() >= context.deadlineAtMs) {
+          clearSession(context);
+          context.sent ||= error?.actionSent === true || error?.possiblySent === true;
+          checkActive(context);
+        }
+        if (context.sent && error instanceof Xa11yProducerError && method !== "get_app_state") {
+          error.actionSent = true;
+          error.retry = "reobserve";
+        }
+        throw error;
+      }
     }
     // Bug 根因：dispose 可能发生在 xa11y 的 App.list/tree/screenshot await 内；旧实现会在
     // 清理完成后继续写回 snapshot 并成功返回。最后一道生命周期栅栏统一拒绝晚完成。
