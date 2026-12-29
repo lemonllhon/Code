@@ -24,6 +24,7 @@ export interface MessagePortServiceConnection {
  */
 export function createMessagePortServiceConnection(
   port: MessagePort,
+  options?: { voiceInput?: boolean },
 ): MessagePortServiceConnection {
   logMessagePortDebug("[messageport] creating protocol and client...");
   const protocol = new MessagePortProtocol(port);
@@ -33,7 +34,7 @@ export function createMessagePortServiceConnection(
   });
   logMessagePortDebug("[messageport] client created, waiting for Initialize...");
 
-  const services = new RemoteServiceAccess(client);
+  const services = new RemoteServiceAccess(client, options);
   let disposed = false;
   const onClose = () => dispose(new Error("MessagePort connection closed"));
   const dispose = (reason?: Error) => {
@@ -59,5 +60,5 @@ export function createMessagePortServiceConnection(
  * 暴露 ChannelServer，renderer 用此函数建立 ChannelClient 连接。
  */
 export function connectViaMessagePort(port: MessagePort): IServiceAccessor {
-  return createMessagePortServiceConnection(port).services;
+  return createMessagePortServiceConnection(port, { voiceInput: true }).services;
 }

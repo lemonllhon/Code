@@ -21,6 +21,8 @@ describe("voice-input defaults & validation", () => {
     assert.equal(validateFunAsrUrl("ws://user:pass@127.0.0.1:10096"), "credentials");
     assert.equal(validateFunAsrUrl("ws://127.0.0.1:10096"), null);
     assert.equal(validateFunAsrUrl("wss://voice.internal.example/asr"), null);
+    assert.equal(validateFunAsrUrl("ws://voice.internal.example/asr"), "restricted");
+    assert.equal(validateFunAsrUrl("wss://voice.internal.example/asr?token=value"), "restricted");
   });
 
   it("validates standalone AI provider HTTP base URLs", () => {
@@ -28,6 +30,8 @@ describe("voice-input defaults & validation", () => {
     assert.equal(validateHttpBaseUrl("ftp://api.example.com"), "invalidUrl");
     assert.equal(validateHttpBaseUrl("https://key:sec@api.example.com/v1"), "credentials");
     assert.equal(validateHttpBaseUrl("https://api.openai.com/v1"), null);
+    assert.equal(validateHttpBaseUrl("http://api.example.com/v1"), "restricted");
+    assert.equal(validateHttpBaseUrl("http://localhost:8080/v1"), null);
   });
 
   it("formats elapsed recording timer as MM:SS", () => {

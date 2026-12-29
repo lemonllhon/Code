@@ -1,4 +1,7 @@
+import { voiceServiceZhCN, voiceServiceEnUS } from "./voiceInputService.js";
+
 export const voiceInputZhCN: Record<string, string> = {
+  ...voiceServiceZhCN,
   "voiceInput.card.title": "语音输入",
   "voiceInput.card.scopeBadge": "所有项目共用",
   "voiceInput.card.description":
@@ -12,7 +15,7 @@ export const voiceInputZhCN: Record<string, string> = {
   "voiceInput.card.expandPriority": "展开排序",
   "voiceInput.card.collapsePriority": "收起排序",
   "voiceInput.card.adapterPendingNotice":
-    "语音前端界面与配置契约已就绪，基础 Host 语音服务尚未接入。当前可完整管理服务列表、排序、授权与 Docker 部署模板；实际检测、离线模型下载与录音转写将在后端接入后开放。",
+    "尚未连接语音服务，当前无法保存配置、检测服务或下载模型。",
   "voiceInput.card.webModeNotice":
     "独立 Web 模式下录音由浏览器采集并发送至 Web 服务器；手机远控不转发麦克风。",
   "voiceInput.card.serverLocalBadge": "服务器本地",
@@ -173,11 +176,11 @@ export const voiceInputZhCN: Record<string, string> = {
   "voiceInput.composer.openSettings": "前往配置",
   "voiceInput.composer.dismiss": "关闭",
   "voiceInput.composer.waveformLabel": "实时音量波形",
-  "voiceInput.composer.error.backendUnavailable":
-    "基础 Host 语音服务尚未接入。点击「前往配置」可查看或编辑语音服务。",
+  "voiceInput.composer.error.backendUnavailable": "语音识别服务不可用，请重新检测或切换服务。",
   "voiceInput.composer.error.noChannel": "暂无可用语音识别服务，请先前往设置完成配置与检测。",
   "voiceInput.composer.error.permissionDenied": "未获得麦克风权限，请在系统或浏览器中允许访问。",
-  "voiceInput.composer.error.deviceUnavailable": "未检测到可用麦克风设备。",
+  "voiceInput.composer.error.deviceUnavailable":
+    "无法访问麦克风，请检查设备。网页版需使用 HTTPS 或 localhost。",
   "voiceInput.composer.error.network": "连接识别服务失败，请检查地址与网络。",
   "voiceInput.composer.error.timeout": "识别超时，原草稿已保留。",
   "voiceInput.composer.error.rateLimited": "服务请求过于频繁，请稍后重试。",
@@ -187,6 +190,7 @@ export const voiceInputZhCN: Record<string, string> = {
 };
 
 export const voiceInputEnUS: Record<string, string> = {
+  ...voiceServiceEnUS,
   "voiceInput.card.title": "Voice input",
   "voiceInput.card.scopeBadge": "Shared across projects",
   "voiceInput.card.description":
@@ -200,7 +204,7 @@ export const voiceInputEnUS: Record<string, string> = {
   "voiceInput.card.expandPriority": "Expand order",
   "voiceInput.card.collapsePriority": "Collapse order",
   "voiceInput.card.adapterPendingNotice":
-    "Voice frontend UI and adapter contract are ready; the base Host voice service is not attached yet. You can manage services, priority, consent, and Docker Compose now; real probes, model downloads, and live transcription unlock once the backend attaches.",
+    "The voice service is not connected. Saving settings, checking services and downloading models are unavailable.",
   "voiceInput.card.webModeNotice":
     "In standalone Web mode, audio is captured in the browser and sent to the Web server. Mobile remote control does not forward microphone audio.",
   "voiceInput.card.serverLocalBadge": "Server local",
@@ -372,12 +376,13 @@ export const voiceInputEnUS: Record<string, string> = {
   "voiceInput.composer.dismiss": "Dismiss",
   "voiceInput.composer.waveformLabel": "Live audio waveform",
   "voiceInput.composer.error.backendUnavailable":
-    "Base Host voice service is not attached yet. Open settings to inspect or configure services.",
+    "Speech recognition is unavailable. Check the service again or switch services.",
   "voiceInput.composer.error.noChannel":
     "No voice recognition service is ready. Open settings to configure and probe one.",
   "voiceInput.composer.error.permissionDenied":
     "Microphone permission was denied. Allow access in system or browser settings.",
-  "voiceInput.composer.error.deviceUnavailable": "No microphone device was detected.",
+  "voiceInput.composer.error.deviceUnavailable":
+    "Check your microphone. The Web version requires HTTPS or localhost.",
   "voiceInput.composer.error.network":
     "Failed to connect to the recognition service. Check the URL and network.",
   "voiceInput.composer.error.timeout": "Recognition timed out. Original draft was preserved.",

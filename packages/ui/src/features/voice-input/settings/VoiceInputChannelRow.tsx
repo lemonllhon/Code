@@ -19,6 +19,7 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { cn } from "@/shared/lib/utils.js";
 import {
   formatVoiceProbeTime,
+  voiceFailureLabel,
   getChannelRecipientLabel,
   isChannelCooldownActive,
   isChannelProbeFresh,
@@ -39,7 +40,7 @@ function resolveStatusDisplay(
       return {
         tone: "destructive",
         label: text("voiceInput.status.corrupted"),
-        detail: model.error,
+        detail: voiceFailureLabel(model.error, text),
       };
     }
     if (model.status === "deleting") {
@@ -61,7 +62,7 @@ function resolveStatusDisplay(
     return {
       tone: "warning",
       label: text("voiceInput.status.coolingDown"),
-      detail: channel.probe.reason,
+      detail: voiceFailureLabel(channel.probe.reason, text),
     };
   }
   if (channel.probe.status === "probing") {
@@ -81,14 +82,14 @@ function resolveStatusDisplay(
     return {
       tone: "destructive",
       label: text("voiceInput.status.unavailable"),
-      detail: channel.probe.reason,
+      detail: voiceFailureLabel(channel.probe.reason, text),
     };
   }
   if (channel.probe.status === "failed") {
     return {
       tone: "destructive",
       label: text("voiceInput.status.failed"),
-      detail: channel.probe.reason,
+      detail: voiceFailureLabel(channel.probe.reason, text),
     };
   }
   return { tone: "neutral", label: text("voiceInput.status.untested") };

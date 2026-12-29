@@ -44,6 +44,7 @@ import {
   ITeamChatService,
   ITerminalService,
   IUsageStatsService,
+  IVoiceInputService,
   IWindowControllerService,
   IWindowWorkspaceService,
   IWorktreeService,
@@ -57,6 +58,7 @@ import type { WindowWorkspaceScope } from "@lcode/shared";
  * 新增服务只需在此添加一个 getter。
  */
 export class RemoteServiceAccess implements IServiceAccessor {
+  readonly voiceInputService?: IVoiceInputService;
   readonly sidebarOrganizationService: ISidebarOrganizationService;
   readonly teamChatService: ITeamChatService;
   readonly fileService: IFileService;
@@ -108,7 +110,16 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly feedbackService: IFeedbackService;
   readonly promptAttachmentTransferService: IPromptAttachmentTransferService;
 
-  constructor(private readonly channelClient: IChannelClient) {
+  constructor(
+    private readonly channelClient: IChannelClient,
+    options?: { voiceInput?: boolean },
+  ) {
+    // 仅基础连接声明此能力，工作区切换、远控、stdio 和中继不创建语音代理。
+    if (options?.voiceInput) {
+      this.voiceInputService = ProxyChannel.toService<IVoiceInputService>(
+        channelClient.getChannel(IVoiceInputService.channelName),
+      );
+    }
     this.projectExecutionSetService = ProxyChannel.toService<IProjectExecutionSetService>(
       channelClient.getChannel(IProjectExecutionSetService.channelName),
     );

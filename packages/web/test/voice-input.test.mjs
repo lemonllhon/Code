@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
@@ -31,6 +32,11 @@ test(
     await page.getByTestId("voice-docker-compose-dialog").waitFor();
     const composeText = await page.getByTestId("voice-docker-compose-content").innerText();
     assert.match(composeText, /funasr-wss-server-2pass/);
+    const template = await readFile(
+      new URL("../../../docker/voice/compose.yml", import.meta.url),
+      "utf8",
+    );
+    assert.equal(composeText.trim(), template.replaceAll("\r", "").trim());
     await page.keyboard.press("Escape");
     await page.getByTestId("voice-docker-compose-dialog").waitFor({ state: "detached" });
 
@@ -177,3 +183,102 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  "production voice adapter sends real microphone frames in order and discards late permission",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      // 模拟的是麦克风设备和 Host，重采样、Worklet、顺序传输和编辑器均走正式代码。
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        const source = ctx.createOscillator();
+        const output = ctx.createMediaStreamDestination();
+        source.connect(output);
+        source.start();
+        await ctx.resume();
+        window.__inputStream = output.stream;
+        if (window.__delayPermission)
+          await new Promise((resolve) => {
+            window.__grant = resolve;
+          });
+        return output.stream;
+      };
+    });
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/voice-input.html?mode=host&view=settings`,
+    );
+    await page.getByTestId("voice-channel-edit-host-1").click();
+    await page.getByTestId("voice-channel-url-input").fill("ws://127.0.0.1:3001");
+    assert.equal(
+      await page.getByTestId("voice-remote-consent-checkbox").getAttribute("aria-checked"),
+      "false",
+    );
+    await page.keyboard.press("Escape");
+    await page.getByTestId("voice-return-to-composer").click();
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.waitForFunction(() => window.__voiceFixture.frames.length >= 3);
+    await page.getByTestId("voice-input-stop-button").click();
+    await page.waitForFunction(() => window.__voiceFixture.finished);
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-testid="fixture-draft-readout"]')
+        ?.textContent?.includes("实际回填"),
+    );
+    const frames = await page.evaluate(() => window.__voiceFixture.frames);
+    assert.ok(frames.some((f) => f.sound));
+    frames.forEach((f, index) => {
+      assert.equal(f.seq, index);
+      if (index < frames.length - 1) assert.equal(f.length, 3200);
+      else assert.ok(f.length > 0 && f.length <= 3200 && f.length % 2 === 0);
+    });
+    assert.equal(await page.evaluate(() => window.__inputStream.active), false);
+    await page.evaluate(() => {
+      window.__delayPermission = true;
+    });
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.waitForFunction(() => !!window.__grant);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.__grant());
+    await page.waitForFunction(() => !window.__inputStream.active);
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("denied", "NotAllowedError");
+      };
+    });
+    await page.getByTestId("voice-input-mic-button").click();
+    await page.getByTestId("voice-input-error-banner").waitFor();
+    assert.match(await page.getByTestId("voice-input-error-banner").innerText(), /麦克风权限/);
+    assert.equal(await page.evaluate(() => window.__voiceFixture.hostStarts), 1);
+    assert.equal(await page.evaluate(() => window.__voiceFixture.sentTexts.length), 0);
+    assert.deepEqual(errors, []);
+  },
+);
+
+test("the packaged microphone worklet is a same-origin file, never an inline data URL", async () => {
+  const { build } = await import("vite");
+  const input = fileURLToPath(
+    new URL("../../ui/src/features/voice-input/composer/voiceAudioLevel.ts", import.meta.url),
+  );
+  const result = await build({
+    configFile: false,
+    envFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      assetsInlineLimit: 4096,
+      rolldownOptions: { input, preserveEntrySignatures: "strict" },
+    },
+  });
+  const output = [result].flat().flatMap((item) => item.output);
+  const file = output.find(
+    (asset) => asset.type === "asset" && /voiceCaptureProcessor.*\.js$/.test(asset.fileName),
+  );
+  assert.ok(file, "The desktop CSP blocks data: worklet modules");
+  assert.ok(output.some((entry) => entry.type === "chunk" && entry.code.includes(file.fileName)));
+});

@@ -39,6 +39,7 @@ export {
   resolveFileDisplayDescriptor,
 } from "@/features/file-explorer/model/FileDisplay.js";
 export { playTaskNotificationSound } from "@/features/conversation/model/taskNotificationSound.js";
+export { startVoiceAudioLevelMonitor as prepareVoiceCapture } from "@/features/voice-input/composer/voiceAudioLevel.js";
 export {
   applyUiFontSizePx,
   loadUiFontSizePx,

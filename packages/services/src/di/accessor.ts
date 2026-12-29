@@ -46,6 +46,7 @@ import type { IConversationShareService } from "#src/domains/session/share/conve
 
 /** UI 层消费的统一服务接口 */
 export interface IServiceAccessor {
+  readonly voiceInputService?: import("#src/domains/voice-input/contract.js").IVoiceInputService;
   readonly gitManagementService?: import("#src/domains/workspace-git/git-management/contract.js").IGitManagementService;
   readonly sidebarOrganizationService?: import("#src/domains/workspace-git/sidebar-organization/contract.js").ISidebarOrganizationService;
   readonly teamChatService?: import("#src/domains/session/team-chat/contract.js").ITeamChatService;

@@ -8,6 +8,7 @@ import {
   VOICE_WARNING_LAST_SECONDS,
   VOICE_WAVEFORM_BAR_COUNT,
   formatVoiceElapsed,
+  voiceFailureLabel,
 } from "../model/voiceInputDefaults.js";
 import type { VoiceActiveDictationState } from "../model/voiceInputTypes.js";
 
@@ -232,7 +233,9 @@ export function VoiceInputStrip({
             >
               <ArrowRightIcon className="size-3 shrink-0" />
               <span className="truncate">
-                {text("voiceInput.composer.fallbackChip", { reason: state.fallbackReason })}
+                {text("voiceInput.composer.fallbackChip", {
+                  reason: voiceFailureLabel(state.fallbackReason, text) ?? "",
+                })}
               </span>
             </span>
           ) : null}

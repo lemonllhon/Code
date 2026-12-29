@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MutableRefObject,
+} from "react";
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
 import type { ComposerVoiceSelectionSnapshot } from "@/features/composer/voiceInsertion.js";
 import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
-import { useOptionalVoiceInputAdapter } from "../model/VoiceInputAdapterContext.js";
 import {
-  VOICE_MAX_RECORDING_SECONDS,
-  createVoiceId,
-  resolveVoicePrioritySummary,
-} from "../model/voiceInputDefaults.js";
+  useOptionalVoiceInputAdapter,
+  useVoiceInputSupported,
+} from "../model/VoiceInputAdapterContext.js";
+import { createVoiceId, resolveVoicePrioritySummary } from "../model/voiceInputDefaults.js";
 import { navigateToVoiceInputSettings } from "../model/voiceInputNavigation.js";
 import { useVoiceInputStore } from "../model/voiceInputStore.js";
 import type { VoiceDictationEvent } from "../model/voiceInputTypes.js";
-import { startVoiceAudioLevelMonitor, type VoiceAudioLevelHandle } from "./voiceAudioLevel.js";
+import { useVoiceCapture } from "./useVoiceCapture.js";
 import { processVoiceAdapterEvent } from "./voiceDictationEventHandler.js";
 
 const IDLE_SNAPSHOT = {
@@ -33,6 +39,7 @@ export function useVoiceDictation({
   draftRootScopeId,
   draftResetVersion,
   remoteSessionId,
+  focused = true,
 }: {
   inputApiRef: MutableRefObject<LexicalChatInputHandle | null>;
   workspaceKey: string;
@@ -40,8 +47,11 @@ export function useVoiceDictation({
   draftRootScopeId?: string;
   draftResetVersion: number;
   remoteSessionId?: string;
+  focused?: boolean;
 }) {
   const adapter = useOptionalVoiceInputAdapter();
+  const supported = useVoiceInputSupported();
+  const activeTabId = useOptionalTabStore((state) => state.activeTabId);
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const channels = useVoiceInputStore((state) => state.channels);
   const localModels = useVoiceInputStore((state) => state.localModels);
@@ -51,14 +61,19 @@ export function useVoiceDictation({
 
   const targetKey = useMemo(
     () =>
-      [workspaceKey, remoteSessionId ?? "", sessionId ?? draftRootScopeId ?? "__draft__"].join("|"),
-    [draftRootScopeId, remoteSessionId, sessionId, workspaceKey],
+      JSON.stringify([
+        workspaceKey,
+        remoteSessionId ?? "",
+        sessionId ?? draftRootScopeId ?? "__draft__",
+        draftResetVersion,
+      ]),
+    [draftRootScopeId, remoteSessionId, sessionId, workspaceKey, draftResetVersion],
   );
   const summary = useMemo(
     () => resolveVoicePrioritySummary(channels, localModels),
     [channels, localModels],
   );
-  const isOwned = dictation.targetKey === targetKey;
+  const isOwned = dictation.targetKey === targetKey && focused;
   const visibleState = isOwned ? dictation : { ...dictation, ...IDLE_SNAPSHOT };
 
   const activeAttemptRef = useRef<{
@@ -69,20 +84,11 @@ export function useVoiceDictation({
     generation: number;
     lastSeq: number;
     committed: boolean;
+    finishing: boolean;
   } | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const audioLevelRef = useRef<VoiceAudioLevelHandle | null>(null);
   const pendingFinalTextRef = useRef<string | null>(null);
-
-  const releaseCaptureResources = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    audioLevelRef.current?.stop();
-    audioLevelRef.current = null;
-  }, []);
-
+  const { releaseCaptureResources, prepareCapture, finishCapture, beginCapture } =
+    useVoiceCapture(activeAttemptRef);
   const openSettings = useCallback(() => {
     navigateToVoiceInputSettings(openSettingsTab);
   }, [openSettingsTab]);
@@ -98,21 +104,32 @@ export function useVoiceDictation({
 
   const stop = useCallback(() => {
     const attempt = activeAttemptRef.current;
-    if (!attempt || !adapter) {
+    if (attempt?.finishing) return;
+    if (!attempt || !adapter || useVoiceInputStore.getState().dictation.phase === "connecting") {
       cancel();
       return;
     }
-    releaseCaptureResources();
+    attempt.finishing = true;
     patchDictation({ phase: "finalizing", audioLevel: 0 });
-    void adapter.finishDictation(attempt.attemptId).catch(() => {
-      if (activeAttemptRef.current?.attemptId !== attempt.attemptId) return;
-      patchDictation({
-        phase: "error",
-        errorCode: "timeout",
-        canAdoptPreview: Boolean(useVoiceInputStore.getState().dictation.interimText),
+    // 完成时送出已采集的尾块并等待确认。取消则由 stop() 丢弃未发送帧。
+    void finishCapture()
+      .then(() => {
+        if (activeAttemptRef.current !== attempt) return;
+        return adapter.finishDictation(attempt.attemptId);
+      })
+      .catch(() => {
+        if (activeAttemptRef.current?.attemptId !== attempt.attemptId) return;
+        const interimText = useVoiceInputStore.getState().dictation.interimText;
+        cancel();
+        patchDictation({
+          targetKey,
+          phase: "error",
+          errorCode: "timeout",
+          interimText,
+          canAdoptPreview: Boolean(interimText),
+        });
       });
-    });
-  }, [adapter, cancel, patchDictation, releaseCaptureResources]);
+  }, [adapter, cancel, patchDictation, targetKey, finishCapture]);
 
   const commitFinalText = useCallback(
     (attemptId: string, finalText: string) => {
@@ -122,6 +139,7 @@ export function useVoiceDictation({
         cancel();
         return;
       }
+      releaseCaptureResources();
       const editorApi = inputApiRef.current;
       if (!editorApi || !finalText) {
         activeAttemptRef.current = null;
@@ -133,7 +151,6 @@ export function useVoiceDictation({
         return;
       }
       attempt.committed = true;
-      releaseCaptureResources();
       if (attempt.snapshot && editorApi.hasChangedSinceVoiceSnapshot(attempt.snapshot)) {
         patchDictation({
           phase: "conflict",
@@ -168,7 +185,13 @@ export function useVoiceDictation({
         attempt: activeAttemptRef.current,
         event,
         currentInterimText: useVoiceInputStore.getState().dictation.interimText,
-        onPatch: patchDictation,
+        onPatch: (patch) => {
+          if (patch.phase === "recording") {
+            if (activeAttemptRef.current?.finishing) return;
+            beginCapture();
+          }
+          patchDictation(patch);
+        },
         onCommitFinal: commitFinalText,
         onTerminate: () => {
           releaseCaptureResources();
@@ -178,10 +201,12 @@ export function useVoiceDictation({
         onReset: resetDictation,
       });
     },
-    [commitFinalText, patchDictation, releaseCaptureResources, resetDictation],
+    [beginCapture, commitFinalText, patchDictation, releaseCaptureResources, resetDictation],
   );
 
   const start = useCallback(async () => {
+    const phase = useVoiceInputStore.getState().dictation.phase;
+    if (phase !== "idle" && phase !== "error") return;
     if (!summary.effectivePrimary) {
       openSettings();
       return;
@@ -209,6 +234,7 @@ export function useVoiceDictation({
       generation: 0,
       lastSeq: -1,
       committed: false,
+      finishing: false,
     };
     patchDictation({
       ...IDLE_SNAPSHOT,
@@ -223,36 +249,10 @@ export function useVoiceDictation({
     });
 
     if (
-      adapter.pushAudio &&
-      typeof navigator !== "undefined" &&
-      typeof navigator.mediaDevices?.getUserMedia === "function"
-    ) {
-      try {
-        audioLevelRef.current = await startVoiceAudioLevelMonitor({
-          shouldContinue: () => activeAttemptRef.current?.attemptId === attemptId,
-          onLevel: (audioLevel) => patchDictation({ audioLevel }),
-        });
-      } catch (error) {
-        releaseCaptureResources();
-        activeAttemptRef.current = null;
-        const name = error instanceof Error ? error.name : "";
-        patchDictation({
-          phase: "error",
-          errorCode: name === "NotAllowedError" ? "permission_denied" : "device_unavailable",
-          canAdoptPreview: false,
-        });
-        return;
-      }
-    }
-
-    const startedAt = Date.now();
-    timerRef.current = window.setInterval(() => {
-      if (activeAttemptRef.current?.attemptId !== attemptId) return;
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      patchDictation({ elapsedSeconds: elapsed });
-      if (elapsed >= VOICE_MAX_RECORDING_SECONDS) stop();
-    }, 500);
-
+      !(await prepareCapture(attemptId, adapter, stop)) ||
+      activeAttemptRef.current?.attemptId !== attemptId
+    )
+      return;
     try {
       await adapter.startDictation({
         attemptId,
@@ -260,14 +260,15 @@ export function useVoiceDictation({
         channels: summary.effectiveCandidates,
         onEvent: handleAdapterEvent,
       });
-    } catch (error) {
+    } catch {
       if (activeAttemptRef.current?.attemptId !== attemptId) return;
+      void adapter.cancelDictation(attemptId).catch(() => undefined);
       releaseCaptureResources();
       activeAttemptRef.current = null;
       patchDictation({
         phase: "error",
         errorCode: "network_error",
-        errorMessage: error instanceof Error ? error.message : null,
+        errorMessage: null,
         canAdoptPreview: false,
       });
     }
@@ -280,6 +281,7 @@ export function useVoiceDictation({
     patchDictation,
     releaseCaptureResources,
     stop,
+    prepareCapture,
     summary.effectiveCandidates,
     summary.effectivePrimary,
     targetKey,
@@ -310,9 +312,13 @@ export function useVoiceDictation({
     resetDictation();
   }, [inputApiRef, resetDictation, visibleState.interimText]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
-      if (!activeAttemptRef.current) return;
+      if (!activeAttemptRef.current) {
+        if (focused && useVoiceInputStore.getState().dictation.targetKey === targetKey)
+          resetDictation();
+        return;
+      }
       const id = activeAttemptRef.current.attemptId;
       activeAttemptRef.current = null;
       pendingFinalTextRef.current = null;
@@ -320,7 +326,15 @@ export function useVoiceDictation({
       void adapter?.cancelDictation(id).catch(() => undefined);
       resetDictation();
     };
-  }, [adapter, draftResetVersion, releaseCaptureResources, resetDictation, targetKey]);
+  }, [
+    activeTabId,
+    adapter,
+    draftResetVersion,
+    focused,
+    releaseCaptureResources,
+    resetDictation,
+    targetKey,
+  ]);
 
   useEffect(() => {
     const onCompositionEnd = () => {
@@ -350,11 +364,16 @@ export function useVoiceDictation({
       event.stopPropagation();
       cancel();
     };
+    window.addEventListener("pagehide", cancel);
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener("pagehide", cancel);
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
   }, [blocksSubmit, cancel]);
 
   return {
+    supported,
     state: visibleState,
     hasAvailableService: summary.effectivePrimary !== null,
     blocksSubmit,

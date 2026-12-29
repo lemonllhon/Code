@@ -19,7 +19,10 @@ export function processVoiceAdapterEvent(params: {
   const { attempt, event } = params;
   if (!attempt || attempt.attemptId !== event.attemptId || attempt.committed) return;
 
+  // 旧识别器的 error/ready 也可能迟到，不能清空新通道的预览或终止本轮听写。
+  if (event.generation < attempt.generation) return;
   if (event.type === "ready") {
+    if (event.generation === attempt.generation && attempt.lastSeq >= 0) return;
     attempt.generation = Math.max(attempt.generation, event.generation);
     attempt.lastSeq = -1;
     params.onPatch({
@@ -45,14 +48,17 @@ export function processVoiceAdapterEvent(params: {
     return;
   }
   if (event.type === "interim") {
-    if (event.generation < attempt.generation) return;
     if (event.generation === attempt.generation && event.seq <= attempt.lastSeq) return;
+    attempt.generation = event.generation;
     attempt.lastSeq = event.seq;
     params.onPatch({ interimText: event.text });
     return;
   }
   if (event.type === "final") {
-    if (event.generation >= attempt.generation) params.onCommitFinal(event.attemptId, event.text);
+    if (event.generation === attempt.generation && event.seq <= attempt.lastSeq) return;
+    attempt.generation = event.generation;
+    attempt.lastSeq = event.seq;
+    params.onCommitFinal(event.attemptId, event.text);
     return;
   }
   params.onTerminate();

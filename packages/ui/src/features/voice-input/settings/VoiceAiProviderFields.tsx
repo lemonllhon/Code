@@ -45,7 +45,7 @@ export function VoiceAiProviderFields({
   showApiKey: boolean;
   credentialConfigured: boolean;
   transcriptionModel: string;
-  errors: { url?: string; provider?: string; model?: string };
+  errors: { apiKey?: string; url?: string; provider?: string; model?: string };
   onAiModeChange: (mode: VoiceAiProviderMode) => void;
   onProviderIdChange: (value: string) => void;
   onApiBaseUrlChange: (value: string) => void;
@@ -167,6 +167,7 @@ export function VoiceAiProviderFields({
                 {showApiKey ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
               </Button>
             </div>
+            {errors.apiKey ? <p className="text-ui-xs text-destructive">{errors.apiKey}</p> : null}
             <p className="text-ui-xs leading-5 text-foreground-subtle">
               {text("voiceInput.dialog.apiKeySecurityHint")}
             </p>

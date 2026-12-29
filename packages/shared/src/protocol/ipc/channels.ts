@@ -109,6 +109,8 @@ export const ServiceChannels = {
   /** Git checkpoint 服务 */
   GitCheckpoint: "git-checkpoint",
   Setting: "setting",
+  /** 仅在基础 Host 上为获准的客户端连接单独挂载。 */
+  VoiceInput: "voice-input",
   /** 凭据管理（从 main IPC 迁移到 host RPC） */
   Credential: "credential",
   /** Computer Use Helper macOS 权限服务 */

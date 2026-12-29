@@ -21,7 +21,7 @@ import {
   IRuntimeEnvironmentService,
   IProviderProvisioningTargetService,
 } from "@lcode/services";
-import { createPublicRuntimeEnvironmentService } from "@lcode/services/node";
+import { attachVoiceInput, createPublicRuntimeEnvironmentService } from "@lcode/services/node";
 import { buildRemoteBridgeServiceCollection } from "./remoteBridgeServices.js";
 import {
   formatLogPrefix,
@@ -43,13 +43,12 @@ const log = (...args: unknown[]) =>
 function setupChannelServer(
   ws: WebSocket,
   services: ServiceCollection,
-  clientMode: "desktop-continuous" | "web-remote-replayable",
+  kind: "web-root" | "web-remote" | "web-host",
 ) {
+  const clientMode = kind === "web-host" ? "desktop-continuous" : "web-remote-replayable";
   const socket = wrapWebSocket(ws);
   const protocol = new SocketProtocol(socket);
   const rawServer = new ChannelServer(protocol, "server");
-  // 用日志中间件包装，统一记录所有 RPC 调用
-  const server = new LoggingChannelServer(rawServer, log);
   const agentService = services.getOptional(ILCodeAgentService);
   const connectionScope = agentService
     ? createLCodeAgentConnectionScope(agentService, {
@@ -59,9 +58,7 @@ function setupChannelServer(
       })
     : undefined;
   const overrides = new Map<string, unknown>();
-  if (connectionScope) {
-    overrides.set(ILCodeAgentService.channelName, connectionScope.service);
-  }
+  if (connectionScope) overrides.set(ILCodeAgentService.channelName, connectionScope.service);
   const runtimeEnvironmentService = services.getOptional(IRuntimeEnvironmentService);
   if (runtimeEnvironmentService) {
     // 只暴露公开管理面；内部 resolver 的 env/lease 不属于 Web 或 trusted relay RPC。
@@ -82,8 +79,10 @@ function setupChannelServer(
       },
     });
   }
-  services.exposeOnChannelServer(server, overrides);
+  services.exposeOnChannelServer(new LoggingChannelServer(rawServer, log), overrides);
+  const voice = attachVoiceInput(services, rawServer, { kind });
   socket.onClose(() => {
+    voice?.dispose();
     void connectionScope?.dispose();
     rawServer.dispose();
   });
@@ -306,14 +305,14 @@ export function createHttpServer(
     "/ws",
     upgradeWebSocket(() => ({
       onOpen(_event, ws) {
-        setupChannelServer(ws.raw as WebSocket, services, "web-remote-replayable");
+        setupChannelServer(ws.raw as WebSocket, services, "web-root");
       },
     })),
   );
 
   const upgradeTrustedHostWebSocket = upgradeWebSocket(() => ({
     onOpen(_event, ws) {
-      setupChannelServer(ws.raw as WebSocket, services, "desktop-continuous");
+      setupChannelServer(ws.raw as WebSocket, services, "web-host");
     },
   }));
   app.use("/ws/host", async (c, next) => {
@@ -377,7 +376,7 @@ export function createHttpServer(
           // 将远程 services 包装为 ServiceCollection，复用 exposeOnChannelServer 统一注册
           const remoteServices = buildRemoteBridgeServiceCollection(connection.services);
 
-          setupChannelServer(ws.raw as WebSocket, remoteServices, "web-remote-replayable");
+          setupChannelServer(ws.raw as WebSocket, remoteServices, "web-remote");
         },
       };
     }),

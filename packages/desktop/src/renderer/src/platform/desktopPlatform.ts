@@ -3,7 +3,7 @@ import {
   openDesktopQuickConversationWindow,
   registerDesktopQuickConversationTarget,
 } from "./desktopQuickConversationWindow.js";
-import { recordArmsCustomEventForE2E } from "@lcode/ui";
+import { prepareVoiceCapture, recordArmsCustomEventForE2E } from "@lcode/ui";
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
   DEFAULT_REMOTE_CONTROL_PAIRING_TTL_MS,
@@ -28,6 +28,7 @@ export function createDesktopPlatform(options: {
 }): IPlatformService {
   return {
     openToolWindow: openDesktopToolWindow,
+    prepareVoiceCapture,
     openQuickConversationWindow: openDesktopQuickConversationWindow,
     registerQuickConversationTarget: registerDesktopQuickConversationTarget,
     canSelectFilePath: true,

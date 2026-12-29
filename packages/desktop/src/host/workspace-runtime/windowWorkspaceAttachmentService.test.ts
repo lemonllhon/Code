@@ -155,6 +155,7 @@ test("错 session/path/identity/generation、内部 channel 与断线均 fail cl
     await assert.rejects(a.service.call({ ...request, scope }));
   await assert.rejects(a.service.call({ ...request, channel: "provider-provisioning-target" }));
   await assert.rejects(a.service.call({ ...request, channel: "window-workspace" }));
+  await assert.rejects(a.service.call({ ...request, channel: "voice-input" }), /不属于公开/);
   f.close();
   await assert.rejects(a.service.call(request));
   a.dispose();

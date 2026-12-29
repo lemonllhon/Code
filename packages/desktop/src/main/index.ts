@@ -233,6 +233,7 @@ import {
 import { logger } from "./telemetry/logger.js";
 import { mainMemoryDiagnosticsRegistry } from "./telemetry/mainMemoryDiagnostics.js";
 import { createPrimaryWindowCoordinator } from "./windows/primaryWindowCoordinator.js";
+import { installVoicePermission } from "./windows/voicePermission.js";
 import { registerRendererHeapSampleIpc } from "./telemetry/processResourceRendererHeapSource.js";
 import { createRendererActionTraceBroker } from "./telemetry/rendererActionTraceBroker.js";
 import { createRendererActionTraceExporter } from "./telemetry/rendererActionTraceExporter.js";
@@ -1884,6 +1885,7 @@ app.whenReady().then(async () => {
       logger.warn("[retired-storage] 分区清理失败，下次启动重试", { partitionPath, error }),
   });
   markMainLaunchAppReady();
+  installVoicePermission(session.defaultSession, windowHostProcessMap, app);
   installLocalMediaPreviewProtocol(session.defaultSession.protocol, {
     isPathAuthorized: localMediaPreviewPathRegistry.isAuthorized,
   });

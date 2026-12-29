@@ -1,11 +1,8 @@
 import { create } from "zustand";
-import { logger } from "@/shared/lib/logger.js";
 import {
-  VOICE_INPUT_STORAGE_KEY,
   createDefaultLocalModels,
   createDefaultVoicePersistedConfig,
   isRemoteVoiceChannel,
-  sanitizePersistedVoiceConfig,
 } from "./voiceInputDefaults.js";
 import { buildVoiceChannelFromDraft } from "./voiceInputChannelBuilder.js";
 import type {
@@ -18,32 +15,7 @@ import type {
   VoiceProbeResult,
 } from "./voiceInputTypes.js";
 
-function readStorage(): VoicePersistedConfig {
-  if (typeof window === "undefined") return createDefaultVoicePersistedConfig();
-  try {
-    const raw = window.localStorage.getItem(VOICE_INPUT_STORAGE_KEY);
-    if (!raw) return createDefaultVoicePersistedConfig();
-    return sanitizePersistedVoiceConfig(JSON.parse(raw));
-  } catch (error) {
-    logger.warn("[voice-input] 读取本地语音配置失败，已回退默认空配置", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return createDefaultVoicePersistedConfig();
-  }
-}
-
-function writeStorage(config: VoicePersistedConfig): void {
-  if (typeof window === "undefined") return;
-  try {
-    const sanitized = sanitizePersistedVoiceConfig(config);
-    window.localStorage.setItem(VOICE_INPUT_STORAGE_KEY, JSON.stringify(sanitized));
-  } catch (error) {
-    logger.warn("[voice-input] 写入本地语音配置失败", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
+// 只保留 Host 快照投影与界面态。不能从浏览器缓存恢复旧地址的检测和外发授权。
 const IDLE_DICTATION: VoiceActiveDictationState = {
   attemptId: null,
   targetKey: null,
@@ -63,6 +35,7 @@ const IDLE_DICTATION: VoiceActiveDictationState = {
 };
 
 export interface VoiceInputStoreState {
+  hostState: "idle" | "loading" | "ready" | "failed";
   revision: number;
   channels: VoiceChannelConfig[];
   localModels: VoiceLocalModelEntry[];
@@ -93,9 +66,10 @@ export interface VoiceInputStoreState {
   resetStoreForTests: () => void;
 }
 
-const initialConfig = readStorage();
+const initialConfig = createDefaultVoicePersistedConfig();
 
 export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
+  hostState: "idle",
   revision: initialConfig.revision,
   channels: initialConfig.channels,
   localModels: createDefaultLocalModels(),
@@ -115,7 +89,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
     return saved;
   },
@@ -129,7 +102,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -154,7 +126,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       channels: nextChannels,
     };
     // 排序不递增 configRevision，也不要求重新检测。
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -172,7 +143,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -186,7 +156,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -206,7 +175,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -263,7 +231,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({
       revision: nextConfig.revision,
       channels: nextChannels,
@@ -292,7 +259,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
       revision: state.revision + 1,
       channels: nextChannels,
     };
-    writeStorage(nextConfig);
     set({ revision: nextConfig.revision, channels: nextChannels });
   },
 
@@ -320,7 +286,6 @@ export const useVoiceInputStore = create<VoiceInputStoreState>((set, get) => ({
 
   resetStoreForTests: () => {
     const defaults = createDefaultVoicePersistedConfig();
-    writeStorage(defaults);
     set({
       revision: defaults.revision,
       channels: defaults.channels,

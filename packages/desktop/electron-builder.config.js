@@ -805,6 +805,7 @@ export default {
       // 修复依据：macOS 15+ 的局域网授权归属主应用；窗口 Host 的 SSH 直连也需要用途说明。
       // 在生成 plist 时声明，保持现有自签流程，不能在签名后改写安装包。
       NSLocalNetworkUsageDescription: `${desktopProductIdentity.productName} needs local network access to connect to SSH servers and other devices you choose.`,
+      NSMicrophoneUsageDescription: `${desktopProductIdentity.productName} uses the microphone to transcribe speech into your draft when you start dictation.`,
       NSAppleEventsUsageDescription: `${desktopProductIdentity.productName} needs Apple Events access to coordinate local automation workflows with user-approved desktop apps.`,
     },
     // 修复依据：identity:null 会完全跳过签名，保留 Electron 原版 Identifier。

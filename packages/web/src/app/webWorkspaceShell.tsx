@@ -297,6 +297,7 @@ export async function renderStandardWebApp(root: ReactRoot): Promise<void> {
 
   try {
     const services = await connectViaWebSocket(bootstrap.wsUrl, {
+      voiceInput: new URL(bootstrap.wsUrl).pathname === "/ws",
       onClose: () => {},
     });
     document.title = "LCode - Web + Server";

@@ -29,7 +29,10 @@ import {
   SettingsStatusBadge,
 } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { useOptionalVoiceInputAdapter } from "../model/VoiceInputAdapterContext.js";
+import {
+  useOptionalVoiceInputAdapter,
+  useVoiceInputSupported,
+} from "../model/VoiceInputAdapterContext.js";
 import { isPaidVoiceChannel, resolveVoicePrioritySummary } from "../model/voiceInputDefaults.js";
 import { focusVoiceInputSettingsCard } from "../model/voiceInputNavigation.js";
 import {
@@ -59,15 +62,15 @@ export function VoiceInputSettingsCard({
   const { intl } = useLCodeIntl();
   const text = (id: string) => intl.formatMessage({ id });
   const adapter = useOptionalVoiceInputAdapter();
+  const supported = useVoiceInputSupported();
+  const hostState = useVoiceInputStore((state) => state.hostState);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const channels = useVoiceInputStore((state) => state.channels);
   const localModels = useVoiceInputStore((state) => state.localModels);
   const hasRecentPassedProbe = useVoiceInputStore((state) => state.hasRecentPassedProbe);
-  const removeChannel = useVoiceInputStore((state) => state.removeChannel);
-  const moveChannel = useVoiceInputStore((state) => state.moveChannel);
-  const setChannelEnabled = useVoiceInputStore((state) => state.setChannelEnabled);
   const actions = useVoiceSettingsActions(adapter);
+  const { removeChannel, moveChannel, setChannelEnabled } = actions;
 
   const [listExpanded, setListExpanded] = useState(true);
   const [channelDialogOpen, setChannelDialogOpen] = useState(false);
@@ -109,6 +112,7 @@ export function VoiceInputSettingsCard({
     onReturnToComposer && (hasRecentPassedProbe || summary.effectivePrimary !== null),
   );
 
+  if (!supported) return null;
   return (
     <div
       ref={cardRef}
@@ -151,6 +155,7 @@ export function VoiceInputSettingsCard({
               <Button
                 type="button"
                 size="sm"
+                disabled={hostState === "failed" || hostState === "loading"}
                 data-testid="voice-add-service-button"
                 onClick={() => {
                   setEditingChannel(null);
@@ -203,7 +208,14 @@ export function VoiceInputSettingsCard({
         }
       >
         <div className="space-y-3 p-4 pb-3">
-          {!adapter ? (
+          {hostState === "failed" ? (
+            <SettingsNotice tone="warning" role="status">
+              {text("voiceInput.card.loadFailed")}{" "}
+              <Button type="button" size="xs" onClick={() => void adapter?.refresh?.()}>
+                {text("voiceInput.row.retryProbe")}
+              </Button>
+            </SettingsNotice>
+          ) : !adapter ? (
             <div data-testid="voice-adapter-pending-notice">
               <SettingsNotice tone="neutral" role="status">
                 {text("voiceInput.card.adapterPendingNotice")}
@@ -344,10 +356,7 @@ export function VoiceInputSettingsCard({
         open={channelDialogOpen}
         editing={editingChannel}
         onOpenChange={setChannelDialogOpen}
-        onSave={(draft) => {
-          actions.saveChannel(draft);
-          setEditingChannel(null);
-        }}
+        onSave={actions.saveChannel}
       />
       <VoiceLocalModelsDialog
         open={modelsDialogOpen}
@@ -366,7 +375,7 @@ export function VoiceInputSettingsCard({
         onCancel={() => setPaidConfirmChannel(null)}
         onConfirm={(channel) => {
           setPaidConfirmChannel(null);
-          void actions.runProbe(channel);
+          void actions.runProbe(channel, true);
         }}
       />
     </div>

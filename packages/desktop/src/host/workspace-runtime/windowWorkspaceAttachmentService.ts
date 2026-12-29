@@ -42,6 +42,8 @@ export function createWindowWorkspaceAttachmentService<T>(options: {
   const catalogEmitter = new Emitter<WindowWorkspaceCatalogEntry[]>();
   const listeners = new Set<{ scope: WindowWorkspaceScope; dispose(): void }>();
   const allowedChannels = new Set<string>(Object.values(ServiceChannels));
+  // 语音通道只能挂在基础连接，绝不能由工作区路由指定录音的接收者。
+  allowedChannels.delete(ServiceChannels.VoiceInput);
   let disposed = false;
   let transportState: "saturated" | "drained" | "closed" = "drained";
   const keyOf = (scope: WindowWorkspaceScope) => JSON.stringify(scope);

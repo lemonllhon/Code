@@ -1,4 +1,4 @@
-import { playTaskNotificationSound } from "@lcode/ui";
+import { playTaskNotificationSound, prepareVoiceCapture } from "@lcode/ui";
 import type { IPlatformService, RemoteTarget } from "@lcode/shared";
 import { resolveWebCommunityUrl, resolveWebHelpConfig } from "./communityUrl.js";
 import { saveWebFile } from "./saveWebFile.js";
@@ -10,6 +10,7 @@ async function resolveFeedbackUrl(): Promise<string | undefined> {
 export function createWebPlatform(): IPlatformService {
   return {
     canSelectFilePath: false,
+    prepareVoiceCapture,
     async writeClipboardText(text) {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
       await navigator.clipboard.writeText(text);

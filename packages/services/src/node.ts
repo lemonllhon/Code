@@ -18,6 +18,9 @@ export {
   disposeResourceSteps,
 } from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
 import { createProjectPromptResolver } from "#src/domains/session/agent-host/projectPromptHost.js";
+import { registerVoiceInputOwner } from "#src/di/voiceInputAttachment.js";
+import { createVoiceInputHost } from "#src/domains/voice-input/service.js";
+export { attachVoiceInput } from "#src/di/voiceInputAttachment.js";
 export {
   attachProjectPromptSettingsRelay,
   createProjectPromptSettingsRelay,
@@ -1455,31 +1458,24 @@ export function createLocalServices(options: {
       }
     },
   });
+  const resolveDefaultNetwork = async () => {
+    const settings = await settingService.get();
+    return {
+      httpProxy: settings.httpProxy,
+      noProxy: settings.httpProxyNoProxy,
+      caCertPath: settings.httpProxyCaCertPath,
+    };
+  };
   const gitManagementOwner = createGitManagementService({
     credentials: credentialService,
-    oauthNetworkOptions: async () => {
-      const settings = await settingService.get();
-      return {
-        httpProxy: settings.httpProxy,
-        noProxy: settings.httpProxyNoProxy,
-        caCertPath: settings.httpProxyCaCertPath,
-      };
-    },
+    oauthNetworkOptions: resolveDefaultNetwork,
   });
   const managedGitCommand = createManagedGitCommand(gitManagementOwner);
   const broadcastService = createBroadcastService(options?.parentPort ?? null);
   // 检查点也必须使用用户配置的 Git，不能在审核/工作树之外悄悄回到系统 binary。
   const gitCheckpointService = createGitCheckpointService({ commandProvider: managedGitCommand });
   const hostApiNetworkTransport =
-    options?.hostApiNetworkTransport ??
-    createHostApiNetworkTransport(async () => {
-      const settings = await settingService.get();
-      return {
-        httpProxy: settings.httpProxy,
-        noProxy: settings.httpProxyNoProxy,
-        caCertPath: settings.httpProxyCaCertPath,
-      };
-    });
+    options?.hostApiNetworkTransport ?? createHostApiNetworkTransport(resolveDefaultNetwork);
   const lcodeJwtLogoutHandlerRef: {
     current: ((input: string | URL, headers: Headers) => void) | null;
   } = { current: null };
@@ -1644,14 +1640,7 @@ export function createLocalServices(options: {
   );
   const providerRuntime = createProviderRuntimeFromConfigRuntime({
     configRuntime: providerConfigRuntime,
-    resolveDefaultNetwork: async () => {
-      const settings = await settingService.get();
-      return {
-        httpProxy: settings.httpProxy,
-        noProxy: settings.httpProxyNoProxy,
-        caCertPath: settings.httpProxyCaCertPath,
-      };
-    },
+    resolveDefaultNetwork,
     accountSource: combinedAccountProviderSource,
     modelSelectionConfiguredDefaultSource,
     disposeModelSelectionConfiguredDefaultSource: () =>
@@ -2725,6 +2714,11 @@ export function createLocalServices(options: {
 
   accountRequestAuthServices.set(services, accountRequestAuthService);
   providerRuntimes.set(services, providerRuntime);
+  if (!isDesktopAttachedRemote) {
+    registerVoiceInputOwner(services, () =>
+      createVoiceInputHost({ providerRuntime, resolveDefaultNetwork }),
+    );
+  }
   if (remoteProviderAccounts) remoteProviderAccountRelays.set(services, remoteProviderAccounts);
   else providerAccountRelayOwners.set(services, providerAccounts as ProviderAccounts);
   providerProvisioningSources.set(services, providerProvisioningSource);

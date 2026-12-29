@@ -1,6 +1,7 @@
 // Descriptors & collection (browser-safe)
 export { type ServiceDescriptor, createServiceDescriptor } from "#src/di/descriptors.js";
 export { ServiceCollection } from "#src/di/collection.js";
+export * from "#src/domains/voice-input/contract.js";
 export {
   IModelSelectionService,
   IProviderSettingsService,

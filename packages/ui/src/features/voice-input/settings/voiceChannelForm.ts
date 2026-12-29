@@ -32,6 +32,7 @@ export interface VoiceChannelFormErrors {
   name?: string;
   url?: string;
   provider?: string;
+  apiKey?: string;
   model?: string;
 }
 
@@ -41,6 +42,11 @@ export function validateAndBuildVoiceChannelDraft(
   text: (id: string) => string,
 ): { draft?: VoiceChannelDraft; errors?: VoiceChannelFormErrors } {
   const errors: VoiceChannelFormErrors = {};
+  const sameCredential =
+    editing?.aiProvider?.mode === "standalone" &&
+    values.aiMode === "standalone" &&
+    editing.aiProvider.apiBaseUrl === values.apiBaseUrl.trim() &&
+    editing.aiProvider.credentialConfigured;
   if (!values.name.trim()) errors.name = text("voiceInput.dialog.nameErrorRequired");
 
   if (values.kind === "funasr") {
@@ -49,6 +55,7 @@ export function validateAndBuildVoiceChannelDraft(
     if (urlError === "invalidUrl") errors.url = text("voiceInput.dialog.urlErrorInvalid");
     if (urlError === "invalidProtocol") errors.url = text("voiceInput.dialog.urlErrorProtocol");
     if (urlError === "credentials") errors.url = text("voiceInput.dialog.urlErrorCredentials");
+    if (urlError === "restricted") errors.url = text("voiceInput.dialog.serviceUrlRestricted");
   }
 
   if (values.kind === "aiProvider") {
@@ -57,9 +64,12 @@ export function validateAndBuildVoiceChannelDraft(
     }
     if (values.aiMode === "standalone") {
       const urlError = validateHttpBaseUrl(values.apiBaseUrl);
+      if (!sameCredential && !values.apiKey.trim())
+        errors.apiKey = text("voiceInput.dialog.apiKeyRequired");
       if (urlError === "required") errors.url = text("voiceInput.dialog.urlErrorRequired");
       if (urlError === "invalidUrl") errors.url = text("voiceInput.dialog.urlErrorInvalid");
       if (urlError === "credentials") errors.url = text("voiceInput.dialog.urlErrorCredentials");
+      if (urlError === "restricted") errors.url = text("voiceInput.dialog.serviceUrlRestricted");
     }
     if (!values.transcriptionModel.trim()) {
       errors.model = text("voiceInput.dialog.transcriptionModelRequired");
@@ -96,8 +106,8 @@ export function validateAndBuildVoiceChannelDraft(
               ...(values.aiMode === "existing" ? { providerId: values.providerId } : {}),
               ...(values.aiMode === "standalone" ? { apiBaseUrl: values.apiBaseUrl.trim() } : {}),
               modelId: values.transcriptionModel.trim(),
-              credentialConfigured: editing?.aiProvider?.credentialConfigured,
-              credentialVersion: editing?.aiProvider?.credentialVersion ?? 0,
+              credentialConfigured: Boolean(sameCredential),
+              credentialVersion: sameCredential ? (editing?.aiProvider?.credentialVersion ?? 0) : 0,
             },
             ...(values.aiMode === "standalone" && values.apiKey.trim()
               ? { pendingApiKey: values.apiKey.trim() }

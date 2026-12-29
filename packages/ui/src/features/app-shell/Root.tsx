@@ -13,6 +13,7 @@ import { FeedbackHost } from "@/features/feedback/FeedbackHost.js";
 import { ModelSelectionLoadErrorNotice } from "@/features/app-shell/bootstrap/ModelSelectionLoadErrorNotice.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { VoiceHostProvider } from "@/features/voice-input/model/VoiceInputAdapterContext.js";
 import { useDynamicWorkflowAvailabilityLoader } from "@/features/workflow/hooks/useDynamicWorkflowAvailability.js";
 import { DirectoryBrowser } from "@/shared/components/directory-browser/DirectoryBrowser.js";
 import { useTabPersistence } from "@/features/app-shell/hooks/useTabPersistence.js";
@@ -147,7 +148,9 @@ export function Root(props: RootProps) {
                     <RemoteBrowserNavigationScopeContext.Provider
                       value={props.remoteBrowserNavigationScope}
                     >
-                      <RootInner {...props} />
+                      <VoiceHostProvider disabled={Boolean(props.remoteBrowserNavigationScope)}>
+                        <RootInner {...props} />
+                      </VoiceHostProvider>
                     </RemoteBrowserNavigationScopeContext.Provider>
                   </AssistantCodeCommentFeatureProvider>
                 </DiffsWorkerPoolProvider>

@@ -36,6 +36,7 @@ import {
 } from "@lcode/services";
 import {
   AutomationRepo,
+  attachVoiceInput,
   createHostApiNetworkTransport,
   createLocalServices,
   createPublicRuntimeEnvironmentService,
@@ -1874,13 +1875,10 @@ function exposeServicesOnMessagePort(
 ): ExposedServicePortHandle {
   const wrappedPort = wrapElectronPort(port);
   const protocol = new MessagePortProtocol(wrappedPort);
-  // remote 模式延迟发送 Initialize：远程建连需要时间，如果构造时就发 Initialize，
-  // renderer 会立即发请求但 channel 还没注册，导致 "Unknown channel" 超时错误。
-  // attach 模式复用已就绪服务，必须立即初始化新的 RPC MessagePort。
+  // remote 模式等远程频道注册后再发 Initialize；复用已就绪服务的 attach 模式立即初始化。
   logger.info(`creating ChannelServer (deferInit=${deferInit})`);
   const rawServer = new ChannelServer(protocol, "host", 1000, deferInit);
-  const loggedServer = new LoggingChannelServer(rawServer, logRpc);
-  const server = new NetworkTelemetryChannelServer(loggedServer);
+  const server = new NetworkTelemetryChannelServer(new LoggingChannelServer(rawServer, logRpc));
   const attachmentChannels = createAttachmentServiceChannels(
     services,
     clientMode,
@@ -1888,6 +1886,7 @@ function exposeServicesOnMessagePort(
     capabilities,
   );
   for (const [name, channel] of attachmentChannels.channels) server.registerChannel(name, channel);
+  const voice = attachVoiceInput(services, rawServer, { kind: attachmentScope.kind, clientMode });
   const workspaceAttachment = createWindowWorkspaceAttachmentService({
     reconnectOwner: windowWorkspaceReconnectOwner,
     canHandleReconnect: clientMode === "desktop-continuous" && attachmentScope.kind === "local",
@@ -1942,6 +1941,7 @@ function exposeServicesOnMessagePort(
       if (disposed) return;
       disposed = true;
       flowStateDisposable.dispose();
+      voice?.dispose();
       workspaceAttachment.dispose();
       // close 排在所有已接收 SAT/DRN 之后；scope.dispose 自身会再次幂等确保 closed，
       // 但绝不让迟到 saturated 在 close 后复活 CLI pause state。

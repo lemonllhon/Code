@@ -10,12 +10,17 @@ import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
 import type { LexicalChatInputHandle } from "@/features/composer/LexicalChatInput.js";
-import { VoiceInputAdapterProvider } from "@/features/voice-input/model/VoiceInputAdapterContext.js";
+import {
+  VoiceInputAdapterProvider,
+  VoiceHostProvider,
+} from "@/features/voice-input/model/VoiceInputAdapterContext.js";
 import { useVoiceDictation } from "@/features/voice-input/composer/useVoiceDictation.js";
+import { startVoiceAudioLevelMonitor } from "@/features/voice-input/composer/voiceAudioLevel.js";
 import { VoiceInputMicButton } from "@/features/voice-input/composer/VoiceInputMicButton.js";
 import { VoiceInputStrip } from "@/features/voice-input/composer/VoiceInputStrip.js";
 import { useVoiceInputStore } from "@/features/voice-input/model/voiceInputStore.js";
 import type {
+  VoiceDictationEvent,
   VoiceDictationStartRequest,
   VoiceInputAdapter,
 } from "@/features/voice-input/model/voiceInputTypes.js";
@@ -36,6 +41,9 @@ useVoiceInputStore.getState().resetStoreForTests();
 const fixtureState = {
   view: "composer" as "composer" | "settings",
   probedIds: [] as string[],
+  frames: [] as { seq: number; length: number; sound: boolean }[],
+  finished: false,
+  hostStarts: 0,
   getUserMediaCalls: 0,
   sentTexts: [] as string[],
   activeRequest: null as VoiceDictationStartRequest | null,
@@ -274,7 +282,62 @@ function VoiceFixtureApp() {
   );
 }
 
+let receive: (event: VoiceDictationEvent) => void = () => {};
 const stubServices = {
+  voiceInputService: {
+    getSnapshot: async () => ({
+      schemaVersion: 1,
+      revision: 1,
+      localModels: [],
+      isServerLocal: true,
+      channels: [
+        {
+          id: "host-1",
+          name: "Host test",
+          kind: "funasr",
+          enabled: true,
+          configRevision: 1,
+          probe: { status: "passed", testedRevision: 1 },
+          remoteConsentAccepted: true,
+          allowAsFallback: true,
+          funasr: { url: "ws://127.0.0.1:3000" },
+        },
+      ],
+    }),
+    onDidDictation(fn: typeof receive) {
+      receive = fn;
+      return {
+        dispose() {
+          receive = () => {};
+        },
+      };
+    },
+    onDidChangeVoice() {
+      return { dispose() {} };
+    },
+    async startDictation(attemptId: string) {
+      fixtureState.hostStarts++;
+      receive({
+        type: "ready",
+        generation: 1,
+        attemptId,
+        channelId: "host-1",
+        channelName: "Host test",
+      });
+    },
+    async pushAudio(_id: string, seq: number, bytes: Uint8Array) {
+      fixtureState.frames.push({
+        seq,
+        length: bytes.byteLength,
+        sound: bytes.some((byte) => byte !== 0),
+      });
+    },
+    async finishDictation(attemptId: string) {
+      fixtureState.finished = true;
+      receive({ type: "final", generation: 1, attemptId, text: "实际回填", seq: 1 });
+    },
+    async cancelDictation() {},
+  },
   settingService: {
     get: async () => appSettingsSchema.parse({}),
     update: async () => {},
@@ -292,6 +355,7 @@ const stubServices = {
 } as unknown as IServiceAccessor;
 
 const stubPlatform = {
+  prepareVoiceCapture: startVoiceAudioLevelMonitor,
   onAppSettingsChanged: () => () => {},
 } as unknown as IPlatformService;
 
@@ -301,9 +365,15 @@ createRoot(document.getElementById("root")!).render(
       <TabStoreProvider>
         <LCodeIntlProvider>
           <TooltipProvider>
-            <VoiceInputAdapterProvider adapter={useMock ? mockAdapter : null}>
-              <VoiceFixtureApp />
-            </VoiceInputAdapterProvider>
+            {params.get("mode") === "host" ? (
+              <VoiceHostProvider>
+                <VoiceFixtureApp />
+              </VoiceHostProvider>
+            ) : (
+              <VoiceInputAdapterProvider adapter={useMock ? mockAdapter : null}>
+                <VoiceFixtureApp />
+              </VoiceInputAdapterProvider>
+            )}
           </TooltipProvider>
         </LCodeIntlProvider>
       </TabStoreProvider>

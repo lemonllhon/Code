@@ -1,10 +1,16 @@
 # LCode 语音输入实施方案
 
-> 状态：前端界面与 `VoiceInputAdapter` 契约已就绪（设置卡片、三种服务弹窗、离线模型弹窗、Docker Compose 复制、输入框麦克风/波形/实时预览/冲突处理/Esc 优先）；后端 Host `IVoiceInputService`、真实 FunASR WebSocket、本地离线下载推理与 AI 供应商转写适配器待接入。自建 FunASR 已独立部署并通过局域网样音测试，先完成自建听写，再做离线下载，最后接入 AI 供应商。每阶段独立验收。
+> 已完成前端与基础 Host 的接入。支持 FunASR 双遍听写、按需下载的本地 X-ASR、已有或独立 API Key 的兼容转写接口。自建与离线已实测，供应商通过模拟端测试，真实付费服务未验证。
 
 **第一次交付的验收方式**　打开一个已有草稿，把光标放在两段文字之间。点麦克风直达配置，填入现有服务器地址并检测。返回后说“请帮我分析启动流程”，实时显示预览。点停止后，文字插入光标处，原文和附件保留，不发送消息。全程无需登录 ZCode、切换聊天模型或在电脑上下载识别模型。
 
 **最终的备用顺序示例**　在家优先用自建服务，离家连不上时自动用已下载的本地模型。两者都失败时，仅当用户允许 AI 供应商接收录音、检测通过且允许作为备用，才向它提交。只想在电脑上处理语音时，停用所有远程服务即可。
+
+### 本轮接入约定
+
+生产环境沿用已完成的语音界面。基础 Host 通过连接专属的 `IVoiceInputService` 提供快照、版本写入、检测、模型管理和听写。前端仅提交编辑指令或配置草稿，不能自行批准检测或指定本轮接收方。初次启用不继承浏览器缓存的检测、凭据和授权。测试适配器与生产数据隔离。
+
+同一连接限一轮录音。界面订阅事件后开始，真实 PCM 从单条麦克风流产生，按序确认后才结束。录音只在当前连接的内存中用于授权降级。撤销、断开、草稿切换或超限立即清理。非当前代次、重复或迟到的回调不修改界面。Host 私有识别器只接收已校验配置。自建先用合成中文短句验证识别正文，再验证离线及供应商通道。生产接入不强制修改用户清单或启用任何预设地址。
 
 ## 1. 使用体验
 
@@ -40,13 +46,13 @@
 
 ## 2. 第一阶段 · 先打通自建 FunASR
 
-### 已有依据与交付差距
+### 实测基线与部署要求
 
 服务器使用 Linux x86-64 CPU 版 FunASR 0.1.13。模型目录约 1.7 GiB，容器只读加载。局域网内 4 段中文合成语音重复两轮，8 次定稿均与样句相符。按实时语速发送，首次临时结果约 0.60–1.24 秒，停录到定稿约 0.39–0.65 秒，容器内存峰值约 3.1 GiB。上述数据只用于回归对照，尚未覆盖真人、口音、噪声、并发或应用内采集。
 
-1. **部署模板**　交付可复制的 `docker/voice/compose.yml`、说明和模型准备清单。现有草稿使用命名卷和 TCP 端口检查，实际部署使用已校验的本地模型与完整 WebSocket 握手。先统一这两处差异，并在干净目录验证首次启动、复用模型重启和断网重建。默认只绑定回环地址，可显式绑定可信内网。示例使用 `ws://127.0.0.1:10096`，不写入真实主机地址或凭据。
+1. **部署模板**　交付可复制的 `docker/voice/compose.yml`、说明和模型准备清单。准备容器校验模型并写入同目录的 `models/`，识别容器只读加载并检查 WebSocket 握手。默认只绑定回环地址，可显式绑定可信内网。示例使用 `ws://127.0.0.1:10096`，不写入真实主机地址或凭据。
 2. **先做服务和检测**　以模拟 WebSocket 服务固化协议测试，再实现基础 Host 的配置、检测、选择和自建适配器。配置只需名称及完整 `ws://` 或 `wss://` 地址。明文仅用于回环或可信内网，禁止携带 URL 凭据。使用已知内容的短语音跑完整转写，校验最终正文包含预期关键词。容器健康、能握手或收到空包均不足以通过。
-3. **再做界面与采集**　接入设置卡片、首次跳转、麦克风、音量、停止和取消。由平台能力采集当前设备声音，统一转换为单声道 16 kHz PCM16LE。每 100 ms 传 3,200 字节，尾块按实际长度送出。首版建议每次最多 120 秒，最后 10 秒提示，到限自动结束并定稿。每次原始音频最多约 3.84 MB，仅在内存中保留。
+3. **再做界面与采集**　接入设置卡片、首次跳转、麦克风、音量、停止和取消。由平台能力采集当前设备声音，统一转换为单声道 16 kHz PCM16LE。每 100 ms 传 3,200 字节，尾块按实际长度送出。每次最多 120 秒，最后 10 秒提示，到限自动结束并定稿。每次原始音频最多约 3.84 MB，仅在内存中保留。
 4. **最后联调**　用已部署服务完成真实中文、多句停顿、中英技术词和手动编辑验证。用可控的模拟第二地址验证断线降级。通过后才进入本地模型阶段。
 
 ### 协议与草稿写入
@@ -96,9 +102,9 @@ sequenceDiagram
 
 ## 4. 模块与职责
 
-下表左侧为当前代码入口，右侧为计划变更。语音服务、卡片和识别适配器均待新增。
+基础 Host 在 `packages/services/src/domains/voice-input/` 实现配置、识别和降级。RPC 挂载由 `packages/services/src/di/voiceInputAttachment.ts` 控制。
 
-| 优先级与当前入口                                                                                                                                         | 计划变更                                                                                                                                                                                                                |
+| 优先级与当前入口                                                                                                                                         | 模块职责                                                                                                                                                                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 必需 · `packages/ui/src/features/conversation/timeline/SessionPane.tsx`、`ConversationComposer.tsx`                                                      | 新会话和已有会话共享输入入口。仅向该处的 `ChatPromptEditor.betweenCancelAndSubmitAction` 注入麦克风，不改变其他编辑框。沿用 `persistDraftNow`，听写完成不调用 `handleEditorSubmit`。                                    |
 | 必需 · `packages/ui/src/features/composer/LexicalChatInput.tsx`、`editor/ComposerPredictionPlugin.tsx`                                                   | 增加选区快照、受控纯文本插入和预览。录音时暂停灰字建议并处理 Esc 优先级。保留 `MentionPlugin`、`SlashCommandPlugin` 的常规手动输入行为。                                                                                |
@@ -109,25 +115,25 @@ sequenceDiagram
 | 条件 · `packages/desktop/electron-builder.config.js`、`packages/desktop/build/entitlements.mac*.plist`                                                   | 核验签名后 macOS 麦克风声明与权限，仅允许受信任应用页面请求音频。Windows、Linux 验证拒绝与设备拔出。独立 Web 检查安全上下文和设备能力，不可用时解释原因。                                                               |
 | 不变 · 任务、会话和远控链路                                                                                                                              | 不改 CLI 协议、消息队列、任务重放或聊天模型选择。语音音频不进入任务历史。功能图当前没有语音节点，待接口和调用方实际存在后再登记。                                                                                       |
 
-**建议接口**　`getSnapshot`、`saveConfig(expectedRevision, patch)`、`probe(channelId)`、`start`、`pushAudio(attemptId, seq, pcmBytes)`、`finish`、`cancel`。Host 返回的 `attemptId` 标识整段听写，切换识别器只递增内部代次。结果事件带听写 ID、识别器代次和事件序号。按序去重，限制待发送队列，队列过载时中止并说明，不能静默丢帧。参考 `packages/rpc/src/serialization.ts`，音频用独立位置参数 `Uint8Array`，避免嵌套对象转 Base64。
+**服务接口**　`getSnapshot`、`saveConfig(expectedRevision, channels, credential?)`、`probeChannel(id, configRevision)`、`startDictation`、`pushAudio(attemptId, seq, pcmBytes)`、`finishDictation`、`cancelDictation`。客户端为本次听写生成 `attemptId`，Host 按连接隔离，切换识别器只递增内部代次。结果事件带听写 ID、识别器代次和事件序号。按序去重，限制待发送队列，队列过载时中止并说明，不能静默丢帧。参考 `packages/rpc/src/serialization.ts`，音频用独立位置参数 `Uint8Array`，避免嵌套对象转 Base64。
 
 **隔离**　按窗口连接、`workspaceIdentity?.trim() || workspacePath`、`remoteSessionId`、`sessionId ?? draftRootScopeId`、`draftResetVersion` 和本次听写 ID 验证目标。配置跟随基础 Host，草稿跟随原工作区和会话。配置快照和运行日志不含密钥、音频、用户原文或识别结果。仅用户采用后的文字走现有草稿持久化。
 
 ## 5. 第二阶段 · 本地离线下载
 
-- 首选验证 [sherpa-onnx X-ASR 中英流式量化带标点模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html) 的 `480ms-punct-int8`。官方模型压缩包约 **134 MB**，另计运行库与解压空间。先核验模型及运行库分发许可、校验值和 [Node.js WASM 示例](https://k2-fsa.github.io/sherpa/onnx/x-asr/javascript-wasm-api.html) 在各平台的兼容性与速度，不预先承诺实测性能。
+- 采用 [sherpa-onnx X-ASR 中英流式量化带标点模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html) 的 `480ms-punct-int8`。官方模型压缩包约 **134 MB**，另需约 4.71 MB 的 sherpa-onnx 2.0.4 WASM 运行库和解压空间。安装需要访问 GitHub 发布资源与 npm，系统需要支持 bzip2 的 tar。下载和解压后均校验固定 SHA-256。
 - 由用户点击下载，展示模型、语言、版本、体积、磁盘占用和进度，支持取消、重试、删除和重下。模型及选配运行库均不进安装包。由 Host 在 `getAppConfigDir()/voice/models/<id>/<revision>` 管理，下载使用版本锁与临时目录，校验清单和文件后离线试跑，再原子激活。更新失败保留旧版。借鉴 `lspDownloads.ts` 和 `lspPackages.ts`，不跨域直接调用内部实现。
 - 推理由独立工作线程执行，按需加载并空闲释放。下载完毕不代表可用。断开外网、禁用全部远程服务，重启后必须能完成本机识别，网络记录无音频外发。独立 Web 的本地模型运行在服务器上，不能宣称浏览器设备完全离线。
 
 ## 6. 第三阶段 · AI 供应商
 
-- **复用供应商管理**　选择已有供应商、可选的密钥条目及独立转写模型。仅保存引用。基础 Host 通过现有 `ProviderRuntime` 解析有效配置，参考 `packages/services/src/domains/providers/model-provider/providerFacadeServices.ts`。供应商停用、删除或凭据变更，旧检测立即失效。不推断聊天模型或 OAuth 登录具有转写权限。
+- **复用供应商管理**　选择已有供应商及独立转写模型，默认使用第一个可用的 API Key。仅保存引用。基础 Host 通过现有 `ProviderRuntime` 解析有效配置，参考 `packages/services/src/domains/providers/model-provider/providerFacadeServices.ts`。供应商停用、删除或凭据变更，旧检测立即失效。不推断聊天模型或 OAuth 登录具有转写权限。
 - **独立配置**　单独填写 API 基础地址、密钥、转写模型，不修改聊天供应商。复用 `domains/providers/credential/credentialService.ts` 的加密机制并隔离私有存储。通用凭据读取接口不能导出语音密钥，UI 仅收到已配置状态。
 - **首批协议**　先支持 [OpenAI 兼容音频转写](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create/)。停止后将 PCM 封装为 WAV，以 multipart 上传文件和模型到 `/v1/audio/transcriptions`，处理基础地址已含 `/v1` 的情况。此模式明确显示「录完转写」。验证真实样音响应、无权限、限流和超时，不能用聊天或模型列表检测代替。其他私有协议按适配器另行验证。
 
 ## 7. 验收清单
 
-除已有独立服务样音外，以下均为待新增测试。每阶段先写失败用例，补实现后再做端到端验证。
+以下是验收目标。已用独立 Chromium 验证界面与模拟录音、用独立 Electron 最小构建验证安全策略与虚拟麦克风、用两条独立 Web 连接验证真实 FunASR 返回和结果隔离。通过下载测试验证模型校验、断网识别、录音中断后重放至本地模型。使用回环 HTTP 测试独立密钥与供应商引用，未调用付费账户。完整安装包、真人麦克风、macOS 与 Linux 真机、全新 Docker 主机从空目录部署仍需单独验收。
 
 | 编号 | 操作                                                                     | 必须观察到的结果与证据                                                                              |
 | ---- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
@@ -142,4 +148,4 @@ sequenceDiagram
 | C1   | 供应商引用及独立密钥各检测一次，再换密钥、禁用、模拟 401、429 和付费超时 | 仅有效授权可用，无凭据回传，不擅自重复付费。模拟端和获准的真实账号分开记录。                        |
 | C2   | 三类服务重排，依次停用首选和次选，再恢复检测                             | 严格按顺序切换，跳过未授权实例，恢复后下次录音回到原优先级。核对每个接收方及结果次数。              |
 
-相邻用例可参考 `packages/web/test/composer-prediction.test.mjs`、`session-configuration.test.mjs`、`remote-session-configuration.test.mjs`、`packages/services/src/rpcBinaryPayload.test.ts` 与 `packages/desktop/src/host/workspace-runtime/lspSettingsAttachment.test.ts`。它们尚未覆盖听写。实施时运行目标测试、`pnpm typecheck`、`pnpm lint` 和 `pnpm architecture:check --changed`，分别记录模拟服务、真机、离线及付费服务的结果。
+语音测试入口包括 `packages/services/src/domains/voice-input/*.test.ts`、`packages/services/src/di/voiceInputAttachment.test.ts`、`packages/ui/src/features/voice-input/` 内测试及 `packages/web/test/voice-input.test.mjs`。服务测试设置 `LCODE_VOICE_TEST_URL` 可连接自建地址，设置 `LCODE_TEST_VOICE_DOWNLOAD=1` 可在临时目录实际下载和试跑。常规测试不调用付费账号。

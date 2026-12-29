@@ -580,6 +580,16 @@ export interface IPlatformService extends IPlatformRemoteControlService {
   /** 写入当前设备剪贴板；手机远控不转发到桌面 Host，能力缺失或权限拒绝必须报错。 */
   writeClipboardText?(text: string): Promise<void>;
 
+  /** 当前设备采集。仅返回本地控制句柄，原始媒体流不会跨平台桥。 */
+  prepareVoiceCapture?(options: {
+    signal?: AbortSignal;
+    shouldContinue: () => boolean;
+    onLevel: (level: number) => void;
+    onPacket: (seq: number, pcm: Uint8Array) => Promise<void>;
+    onError: (code: "device_unavailable" | "network_error") => void;
+    onLimit?: () => void;
+  }): Promise<{ begin(): void; finish(): Promise<void>; stop(): void } | null>;
+
   /** 原生选择并确认 OAuth 插件，返回一次性安装票据。 */
   selectOAuthPlugin?(): Promise<string | null>;
   selectDirectory(): Promise<string | null>;

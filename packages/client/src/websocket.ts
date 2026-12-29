@@ -16,6 +16,7 @@ export interface WebSocketConnectionCloseEvent {
 }
 
 interface WebSocketConnectionOptions {
+  voiceInput?: boolean;
   onClose?: (event: WebSocketConnectionCloseEvent) => void;
   onOpenSocket?: (socket: WebSocket) => void;
 }
@@ -94,7 +95,15 @@ export function connectViaWebSocket(
       settled = true;
       options?.onOpenSocket?.(ws);
       const socket = wrapBrowserWebSocket(ws);
-      resolve(connectViaProtocol(new SocketProtocol(socket)));
+      const protocol = new SocketProtocol(socket);
+      const client = new ChannelClient(protocol);
+      // SocketProtocol 只处理消息，断线时未确认的音频 RPC 会永久等待。释放本次连接，
+      // 由调用方据此终止录音，不把未确认帧带到重连后的另一条连接上。
+      socket.onClose(() => {
+        client.dispose(new Error("WebSocket connection closed"));
+        protocol.dispose();
+      });
+      resolve(new RemoteServiceAccess(client, options));
     });
   });
 }

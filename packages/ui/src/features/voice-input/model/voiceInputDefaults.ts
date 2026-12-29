@@ -60,7 +60,18 @@ export type FunAsrUrlValidationError =
   | "required"
   | "invalidUrl"
   | "invalidProtocol"
-  | "credentials";
+  | "credentials"
+  | "restricted";
+
+function restrictedAddress(url: URL) {
+  if (url.search || url.hash) return true;
+  if (url.protocol === "wss:" || url.protocol === "https:") return false;
+  if (url.hostname === "localhost" || url.hostname === "[::1]") return false;
+  return (
+    !/^(?:127|10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(url.hostname) ||
+    !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)
+  );
+}
 
 export function validateFunAsrUrl(raw: string): FunAsrUrlValidationError | null {
   const value = raw.trim();
@@ -77,13 +88,16 @@ export function validateFunAsrUrl(raw: string): FunAsrUrlValidationError | null 
   if (parsed.username || parsed.password) {
     return "credentials";
   }
+  if (restrictedAddress(parsed)) return "restricted";
   if (!parsed.hostname) {
     return "invalidUrl";
   }
   return null;
 }
 
-export function validateHttpBaseUrl(raw: string): "required" | "invalidUrl" | "credentials" | null {
+export function validateHttpBaseUrl(
+  raw: string,
+): "required" | "invalidUrl" | "credentials" | "restricted" | null {
   const value = raw.trim();
   if (!value) return "required";
   let parsed: URL;
@@ -98,6 +112,7 @@ export function validateHttpBaseUrl(raw: string): "required" | "invalidUrl" | "c
   if (parsed.username || parsed.password) {
     return "credentials";
   }
+  if (restrictedAddress(parsed)) return "restricted";
   if (!parsed.hostname) {
     return "invalidUrl";
   }
@@ -309,4 +324,24 @@ export function sanitizePersistedVoiceConfig(raw: unknown): VoicePersistedConfig
         : 1,
     channels,
   };
+}
+
+/** Host 返回稳定故障码，状态行与切换提示都使用当前界面语言。 */
+export function voiceFailureLabel(code: string | undefined, text: (id: string) => string) {
+  switch (code) {
+    case "network_error":
+      return text("voiceInput.reason.network");
+    case "timeout":
+      return text("voiceInput.reason.timeout");
+    case "rate_limited":
+      return text("voiceInput.reason.rate");
+    case "aborted":
+      return text("voiceInput.reason.aborted");
+    case "backend_unavailable":
+      return text("voiceInput.reason.unavailable");
+    case "unknown_paid_outcome":
+      return text("voiceInput.reason.unknownPaidOutcome");
+    default:
+      return code;
+  }
 }

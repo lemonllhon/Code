@@ -531,6 +531,7 @@ function ConversationComposerImpl({
   const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
   const voiceDictation = useVoiceDictation({
     inputApiRef,
+    focused: autoFocusEnabled,
     workspaceKey,
     sessionId,
     draftRootScopeId,
@@ -2772,12 +2773,14 @@ function ConversationComposerImpl({
           reserveStatusBarSlot={reserveStatusBarSlot}
           statusBarPosition={statusBarPreferences.position}
           betweenCancelAndSubmitAction={
-            <VoiceInputMicButton
-              active={voiceDictation.isActive}
-              hasAvailableService={voiceDictation.hasAvailableService}
-              disabled={disabled && !allowDraftWhileConnecting}
-              onClick={voiceDictation.handleMicClick}
-            />
+            voiceDictation.supported && (
+              <VoiceInputMicButton
+                active={voiceDictation.isActive}
+                hasAvailableService={voiceDictation.hasAvailableService}
+                disabled={disabled && !allowDraftWhileConnecting}
+                onClick={voiceDictation.handleMicClick}
+              />
+            )
           }
           voiceStrip={
             <VoiceInputStrip
