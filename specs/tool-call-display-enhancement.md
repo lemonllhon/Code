@@ -8,7 +8,7 @@ Shell 与 Git 工具族统一使用终端命令卡片呈现：命令头可复制
 
 内建工具（Memory、SessionHistory、ToolSearch、VideoInspect、Cron）在通用 MCP 分流之前识别，避免被 MCP presentation 吞掉；它们各有图标与文案 key，失败态显示错误文本，JSON 结果格式化为代码块。只读分享时间线与正常会话时间线使用同一套「身份到图标/类型标签/主文本」映射，保证同一工具调用在两处呈现一致。
 
-长 token 行内代码（连续 26 个及以上非空白字符，如 40/64 位哈希、分支名）断行显示，短 token 保持整体。代码块头部按钮的换行/复制状态有可访问反馈。工作流程中的过程旁白使用次级色阶与紧凑间距；已完成轮次末尾的纯思考与收口 TodoWrite 并入最后一个折叠阶段，仍在流式中的思考保持独立段落。
+长 token 行内代码（如 40/64 位哈希、长路径、长标识符）不再强制启用 `break-all`：统一依赖 `[overflow-wrap:anywhere]` 优先整颗胶囊换到下一行，仅在单个 token 超过整行可用宽度（如 320px/390px 手机端）时才在内部折行并配合 `box-decoration-clone` 保留圆角边框；水平外边距收紧为 `mx-px` 以贴合中文标点节奏。代码块头部按钮的换行/复制状态有可访问反馈。工作流程中的过程旁白使用次级色阶与紧凑间距；已完成轮次末尾的纯思考与收口 TodoWrite 并入最后一个折叠阶段，仍在流式中的思考保持独立段落。
 
 ## 状态与接口
 
@@ -17,7 +17,7 @@ Shell 与 Git 工具族统一使用终端命令卡片呈现：命令头可复制
 - `resolveRenderer`：内建工具优先于 MCP 分流；族分 switch 中 `git → GitToolCallBlock`、`shell → ExecuteToolCallBlock`。
 - `parseGitToolPresentation(input)` / `normalizeGitToolOutput(output)`：Git 纯辅助函数，前者生成摘要/命令/cwd，后者提取并收束 `Exit code N` / `Git exit code: N`、去重尾行、格式化单行 JSON。
 - `resolveReadonlyToolPresentation({ family, toolName, input, statusLabel, formatMessage })`：只读时间线映射器，按 search/shell/file-read/file-write/git/default 分流，default 回退为通用图标与原始工具名。
-- `shouldBreakLongInlineCode(text)`：长 token 断行判定，纯函数。
+- `messageInlineCodeClassName`：统一行内代码胶囊样式（`mx-px`、`box-decoration-clone`、`[overflow-wrap:anywhere]`，不再强制 `break-all`）。
 - i18n：`chat.toolCall.kind.memory/cron/videoInspect`、`chat.toolCall.git.running/exitCode` 等 key 在 en-US 与 zh-CN 双语同步。
 
 ## 验收场景
@@ -26,7 +26,7 @@ Shell 与 Git 工具族统一使用终端命令卡片呈现：命令头可复制
 2. Git 输出含失败退出码（128）时切换错误态并收掉重复的 `Git exit code` 尾行；成功码 0 同样清除尾行；运行态显示耗时与运行中文案。
 3. Memory / SessionHistory / ToolSearch / VideoInspect / Cron 调用被识别为内建工具而非 MCP，显示各自图标与文案，失败态显示错误文本。
 4. 同一工具调用在只读分享时间线与正常会话时间线得到一致的图标、类型标签与主文本。
-5. 40/64 位哈希等长 token 行内代码断行，短 tag/分支/短语保持整体。
+5. 长路径与 40/64 位哈希行内代码使用 `[overflow-wrap:anywhere]` 与 `box-decoration-clone`（不携带 `break-all`），宽屏优先整颗换行不劈词，窄屏超整行宽度仍可安全折行不横向溢出。
 6. 已完成轮次末尾的纯 reasoning 与收口 TodoWrite 并入最后一个折叠阶段，仍 stream 的 reasoning 保持独立 plain 段；dev/office 标签折叠行为不变。
 7. `packages/ui/src/ToolCallBlocks/renderers/git.test.ts` 与 `packages/ui/src/v4/conversationWorkCollapsibleSections.test.ts` 覆盖上述场景并通过。
 

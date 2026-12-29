@@ -44,7 +44,6 @@ import {
   messageLinkClassName,
   messageMarkdownHeadingClassNames,
   messageStrongClassName,
-  shouldBreakLongInlineCode,
 } from "./markdown-typography.js";
 import { MarkdownListItem, MarkdownOrderedList, MarkdownUnorderedList } from "./markdown-list.js";
 import {
@@ -1336,16 +1335,8 @@ export const MessageResponse = memo(
           const isBlockCode = "data-block" in codeProps;
 
           if (!isBlockCode) {
-            const inlineText = extractCodeText(children);
             return (
-              <code
-                className={cn(
-                  messageInlineCodeClassName,
-                  shouldBreakLongInlineCode(inlineText) && "break-all",
-                  codeClassName,
-                )}
-                {...codeProps}
-              >
+              <code className={cn(messageInlineCodeClassName, codeClassName)} {...codeProps}>
                 {children}
               </code>
             );

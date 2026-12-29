@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shouldBreakLongInlineCode } from "@/features/conversation/markdown-elements/markdown-typography.js";
+import { messageInlineCodeClassName } from "@/features/conversation/markdown-elements/markdown-typography.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import { normalizeGitToolOutput, parseGitToolPresentation } from "./GitToolRenderer.js";
 
@@ -65,13 +65,9 @@ test("normalizeGitToolOutput extracts exit code and removes duplicate trailing G
   assert.equal(succeeded.text, "8372bee9\trefs/tags/v6.0.9");
 });
 
-test("shouldBreakLongInlineCode keeps short tags whole while allowing 40-char commit hashes to break", () => {
-  assert.equal(shouldBreakLongInlineCode("v6.0.9"), false);
-  assert.equal(shouldBreakLongInlineCode("origin/main"), false);
-  assert.equal(shouldBreakLongInlineCode("node scripts/licenses.mjs notices"), false);
-  assert.equal(shouldBreakLongInlineCode("d9dd55d0835e29adae221cc8328ab2d796c71aa9"), true);
-  assert.equal(
-    shouldBreakLongInlineCode("9d9ba0d09b9f8d37e5f20042fd48ab038d3cd3a13bfa22c18634f270ebee3d97"),
-    true,
-  );
+test("messageInlineCodeClassName wraps long tokens cleanly without forcing break-all", () => {
+  assert.match(messageInlineCodeClassName, /\[overflow-wrap:anywhere\]/);
+  assert.match(messageInlineCodeClassName, /box-decoration-clone/);
+  assert.match(messageInlineCodeClassName, /\bmx-px\b/);
+  assert.doesNotMatch(messageInlineCodeClassName, /\bbreak-all\b/);
 });
