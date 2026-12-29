@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from "react";
-import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
+import { CircleHelp } from "lucide-react";
 import type { ProviderRoutingPolicy, RoutingStrategy } from "@lcode/shared";
 import { useOptionalServices } from "@/shared/hooks/useServices.js";
 import { useProviderRouting } from "@/features/settings/providers/hooks/useProviderRouting.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { cn } from "@/shared/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
@@ -24,7 +25,7 @@ const STRATEGIES = [
   "expiry-first",
 ] as const;
 type Selection = (typeof STRATEGIES)[number];
-type Target = { providerId?: string; channelId?: string };
+type Target = { providerId?: string; channelId?: string; embedded?: boolean };
 
 export function ProviderRoutingEditor(target: Target) {
   const services = useOptionalServices();
@@ -33,9 +34,8 @@ export function ProviderRoutingEditor(target: Target) {
   ) : null;
 }
 
-function ConnectedRoutingEditor({ providerId, channelId }: Target) {
+function ConnectedRoutingEditor({ providerId, channelId, embedded = false }: Target) {
   const source = useProviderRouting();
-  const [expanded, setExpanded] = useState(true);
   if (source.state.status !== "ready") return null;
   const view = source.state.view;
   const provider = view.providers.find((item) =>
@@ -50,8 +50,7 @@ function ConnectedRoutingEditor({ providerId, channelId }: Target) {
       key={`${provider.providerId}:${JSON.stringify(provider.effectiveConfig.routing ?? null)}`}
       policy={provider.effectiveConfig.routing}
       revision={view.revision}
-      expanded={expanded}
-      onToggle={() => setExpanded((value) => !value)}
+      embedded={embedded}
       onSave={(revision, policy) => source.save(provider.providerId, revision, policy)}
     />
   );
@@ -60,14 +59,12 @@ function ConnectedRoutingEditor({ providerId, channelId }: Target) {
 function RoutingFields({
   policy,
   revision,
-  expanded,
-  onToggle,
+  embedded,
   onSave,
 }: {
   policy?: ProviderRoutingPolicy | null;
   revision: number;
-  expanded: boolean;
-  onToggle: () => void;
+  embedded: boolean;
   onSave: (revision: number, policy: ProviderRoutingPolicy | null) => Promise<number>;
 }) {
   const { intl } = useLCodeIntl();
@@ -79,16 +76,18 @@ function RoutingFields({
   const [baseRevision, setBaseRevision] = useState(revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const dirty = strategy !== savedStrategy;
   useEffect(() => {
     // 原因：同页保存供应商代理等相邻配置会推进 view.revision，但 routing 对象未变时组件不会重建，
     // 导致 baseRevision 停留在旧版本并在保存连接调度时误报冲突。
     // 修复依据：仅在调度草稿未修改且未提交时同步最新 revision；已有未保存改动时保留旧基线以维持外部冲突保护（SRS-05）。
-    if (!busy && strategy === savedStrategy) {
+    if (!busy && !dirty) {
       setBaseRevision(revision);
       setError(false);
     }
-  }, [busy, revision, savedStrategy, strategy]);
+  }, [busy, dirty, revision]);
   const save = async () => {
+    if (!dirty || busy) return;
     setBusy(true);
     setError(false);
     try {
@@ -107,80 +106,61 @@ function RoutingFields({
   return (
     <section
       data-testid="provider-routing-editor"
-      className="min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3 text-ui-base"
+      className={cn(
+        "min-w-0 space-y-2.5 text-ui-base",
+        !embedded && "rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3",
+      )}
       aria-labelledby={`${id}-title`}
     >
+      {/* 原因：此前连接调度套用独立折叠按钮且帮助图标隔开下拉与保存，与左侧代理表单风格割裂；
+          未改动时保存按钮仍保持主色也容易误导。统一为标签 + 问号帮助 + 下拉 + 未改动禁用的保存按钮。 */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
-        <h3 id={`${id}-title`} className="shrink-0 text-ui-sm font-medium">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-testid="routing-toggle"
-            className="-ml-1.5 gap-1.5 px-1.5 font-medium text-foreground hover:bg-surface/60"
-            aria-expanded={expanded}
-            aria-controls={`${id}-controls`}
-            onClick={onToggle}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Label
+            id={`${id}-title`}
+            htmlFor={`${id}-strategy`}
+            className="shrink-0 text-ui-sm font-medium text-foreground"
           >
-            {expanded ? (
-              <ChevronDown className="size-3.5 text-foreground-subtle" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="size-3.5 text-foreground-subtle" aria-hidden="true" />
-            )}
-            <span>{message("title")}</span>
-            {/* 保留可读的折叠/展开语义供屏幕阅读器使用，不在标题旁贴额外状态字块。 */}
-            <span className="sr-only">{message(expanded ? "collapse" : "expand")}</span>
-          </Button>
-        </h3>
-        <div
-          id={`${id}-controls`}
-          className={expanded ? "flex min-w-0 flex-wrap items-center gap-1.5" : "hidden"}
-        >
-          {expanded && (
-            <>
-              <Label htmlFor={`${id}-strategy`} className="sr-only">
-                {message("strategy")}
-              </Label>
-              <Select
-                value={strategy}
-                onValueChange={(value) => setStrategy(value as Selection)}
-                disabled={busy}
-              >
-                <SelectTrigger
-                  id={`${id}-strategy`}
-                  data-testid="routing-strategy"
-                  className="w-40 shrink-0 sm:w-44"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {STRATEGIES.map((value) => (
-                    <SelectItem key={value} value={value} data-testid={`routing-option-${value}`}>
-                      {message(value)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <RoutingHelp
-                key={strategy}
-                strategy={strategy}
-                label={message("help", { strategy: message(strategy) })}
-                description={message(`${strategy}.description`)}
-              />
-              <Button
-                type="button"
-                data-testid="routing-save"
-                size="sm"
-                onClick={() => void save()}
-                disabled={busy}
-              >
-                {message(busy ? "saving" : "save")}
-              </Button>
-            </>
-          )}
+            {message("title")}
+          </Label>
+          <RoutingHelp
+            key={strategy}
+            strategy={strategy}
+            label={message("help", { strategy: message(strategy) })}
+            description={message(`${strategy}.description`)}
+          />
         </div>
+        <Select
+          value={strategy}
+          onValueChange={(value) => setStrategy(value as Selection)}
+          disabled={busy}
+        >
+          <SelectTrigger
+            id={`${id}-strategy`}
+            data-testid="routing-strategy"
+            className="w-full sm:w-44"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {STRATEGIES.map((value) => (
+              <SelectItem key={value} value={value} data-testid={`routing-option-${value}`}>
+                {message(value)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          data-testid="routing-save"
+          size="sm"
+          onClick={() => void save()}
+          disabled={busy || !dirty}
+        >
+          {message(busy ? "saving" : "save")}
+        </Button>
       </div>
-      {expanded && error && (
+      {error && (
         <SettingsNotice
           tone="destructive"
           surface="inset"

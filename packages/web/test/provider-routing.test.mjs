@@ -8,7 +8,7 @@ for (const [width, locale, theme] of [
   [390, "en-US", "light"],
 ]) {
   test(
-    `compact strategy settings, collapse and contextual help (${width}, ${locale})`,
+    `compact strategy settings, disabled clean save, and contextual help (${width}, ${locale})`,
     { timeout: 90_000 },
     async (t) => {
       const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -66,26 +66,15 @@ for (const [width, locale, theme] of [
         (await editor.getByTestId("routing-strategy").textContent()).trim(),
         locale === "zh-CN" ? "可靠优选" : "Reliable first",
       );
-      await choose("reliable-first");
-      const toggle = editor.getByTestId("routing-toggle");
-      await toggle.click();
-      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-      assert.equal(await editor.getByTestId("routing-strategy").count(), 0);
-      assert.equal(await page.evaluate(() => window.__routingFixture.saves), 0);
-      await toggle.focus();
-      await page.keyboard.press("Enter");
-      assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-      assert.equal(
-        (await editor.getByTestId("routing-strategy").textContent()).trim(),
-        locale === "zh-CN" ? "可靠优选" : "Reliable first",
-      );
+      // 取消冗余折叠按钮，未改动时保存按钮应禁用（与供应商代理一致）。
+      assert.equal(await editor.getByTestId("routing-toggle").count(), 0);
+      assert.equal(await editor.getByTestId("routing-save").isDisabled(), true);
       for (const strategy of [
-        "reliable-first",
-        "primary-backup",
         "primary-backup",
         "share-rotation",
         "headroom-balance",
         "expiry-first",
+        "reliable-first",
       ]) {
         await choose(strategy);
         const help = editor.getByTestId("routing-help");
@@ -131,15 +120,18 @@ for (const [width, locale, theme] of [
       await page.keyboard.press("Escape");
       if (width >= 640) {
         const boxes = await Promise.all(
-          [toggle, editor.getByTestId("routing-strategy"), editor.getByTestId("routing-save")].map(
-            (item) => item.boundingBox(),
-          ),
+          [
+            editor.getByTestId("routing-help"),
+            editor.getByTestId("routing-strategy"),
+            editor.getByTestId("routing-save"),
+          ].map((item) => item.boundingBox()),
         );
         assert.ok(
           Math.max(...boxes.map((b) => b.y + b.height / 2)) -
             Math.min(...boxes.map((b) => b.y + b.height / 2)) <
             3,
         );
+        assert.ok(boxes[0].x < boxes[1].x, "Help icon should sit beside label before select");
         assert.ok(boxes[1].width <= 200, `Selector should be compact: ${boxes[1].width}`);
       }
       await mkdir(".tmp/simple-routing-ui", { recursive: true });
@@ -148,14 +140,6 @@ for (const [width, locale, theme] of [
         fullPage: true,
       });
       await editor.screenshot({ path: `.tmp/simple-routing-ui/${width}-${locale}-panel.png` });
-      await toggle.click();
-      await page.screenshot({
-        path: `.tmp/simple-routing-ui/${width}-${locale}-collapsed.png`,
-        fullPage: true,
-      });
-      await toggle.click();
-      await choose("reliable-first");
-      await save("reliable-first");
       await visit("advanced");
       const metadata = await page.evaluate(() => window.__routingFixture.keyMetadata);
       await choose("expiry-first");
@@ -203,10 +187,12 @@ for (const [width, locale, theme] of [
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/provider-routing.html?locale=${locale}&theme=${theme}&seed=default&layout=row`,
       );
-      const proxyForm = page.locator('[data-provider-proxy="fixture"]');
-      const routingEditor = page.getByTestId("provider-routing-editor");
+      const card = page.getByTestId("provider-connection-controls-row");
+      const proxyForm = card.locator('[data-provider-proxy="fixture"]');
+      const routingEditor = card.getByTestId("provider-routing-editor");
       await proxyForm.waitFor();
       await routingEditor.waitFor();
+      assert.equal(await card.locator("[data-proxy-hot-update-hint]").count(), 1);
       const [proxyBox, routingBox] = await Promise.all([
         proxyForm.boundingBox(),
         routingEditor.boundingBox(),
@@ -231,6 +217,13 @@ for (const [width, locale, theme] of [
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,
       );
+      assert.equal(await routingEditor.getByTestId("routing-save").isDisabled(), true);
+      assert.equal(await proxyForm.locator('button[type="submit"]').isDisabled(), true);
+      await mkdir(".tmp/simple-routing-ui", { recursive: true });
+      await card.screenshot({
+        path: `.tmp/simple-routing-ui/unified-${width}-${locale}.png`,
+        animations: "disabled",
+      });
 
       // 先保存供应商代理推进 view.revision，再紧接着修改并保存连接调度：
       // 未脏的调度草稿应同步最新 revision，不能误报版本冲突。

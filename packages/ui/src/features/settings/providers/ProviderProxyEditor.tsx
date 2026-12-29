@@ -17,28 +17,47 @@ import { isNetworkProxyUrl, type ProxyProfile } from "@lcode/shared";
 import { ProxyAddressInput } from "./ProxyAddressInput.js";
 import { Label } from "@/components/ui/label.js";
 import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
+import { cn } from "@/shared/lib/utils.js";
 
 type Network = NonNullable<ProviderConfigObject["network"]>;
 
 export function ProviderProxyEditor({
   providerId,
   channelId,
+  embedded = false,
+  showHint = true,
+  onCustomModeChange,
 }: {
   providerId?: string;
   channelId?: string;
+  embedded?: boolean;
+  showHint?: boolean;
+  onCustomModeChange?: (expanded: boolean) => void;
 }) {
   const services = useOptionalServices();
   return services?.providerSettingsService ? (
-    <ProviderProxyConnected providerId={providerId} channelId={channelId} />
+    <ProviderProxyConnected
+      providerId={providerId}
+      channelId={channelId}
+      embedded={embedded}
+      showHint={showHint}
+      onCustomModeChange={onCustomModeChange}
+    />
   ) : null;
 }
 
 function ProviderProxyConnected({
   providerId,
   channelId,
+  embedded,
+  showHint,
+  onCustomModeChange,
 }: {
   providerId?: string;
   channelId?: string;
+  embedded: boolean;
+  showHint: boolean;
+  onCustomModeChange?: (expanded: boolean) => void;
 }) {
   const source = useProviderNetwork();
   const provider =
@@ -55,6 +74,9 @@ function ProviderProxyConnected({
       provider={provider}
       profiles={source.state.status === "ready" ? (source.state.view.proxyProfiles ?? []) : []}
       onSave={source.save}
+      embedded={embedded}
+      showHint={showHint}
+      onCustomModeChange={onCustomModeChange}
     />
   ) : null;
 }
@@ -63,10 +85,16 @@ function ProviderProxyFields({
   provider,
   profiles,
   onSave,
+  embedded,
+  showHint,
+  onCustomModeChange,
 }: {
   provider: ProviderSettingsProviderView;
   profiles: readonly ProxyProfile[];
   onSave: (providerId: string, network: Network) => Promise<void>;
+  embedded: boolean;
+  showHint: boolean;
+  onCustomModeChange?: (expanded: boolean) => void;
 }) {
   const { intl } = useLCodeIntl();
   const id = useId();
@@ -107,11 +135,21 @@ function ProviderProxyFields({
     valid = isNetworkProxyUrl(httpProxy.trim());
   }
   if (mode === "profile") valid = profiles.some((profile) => profile.id === profileId);
+  const isCustom = mode === "custom";
+  useEffect(() => {
+    onCustomModeChange?.(isCustom);
+    return () => {
+      onCustomModeChange?.(false);
+    };
+  }, [isCustom, onCustomModeChange]);
   const dirty = JSON.stringify(draft) !== signature;
   return (
     <form
       data-provider-proxy={provider.providerId}
-      className="@container/proxy-editor min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3"
+      className={cn(
+        "@container/proxy-editor min-w-0 space-y-2.5",
+        !embedded && "rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3",
+      )}
       onSubmit={(event) => {
         event.preventDefault();
         if (!dirty || !valid || busy) return;
@@ -169,9 +207,11 @@ function ProviderProxyFields({
           </Button>
         ) : null}
       </div>
-      <p data-proxy-hot-update-hint className="text-ui-xs text-foreground-subtle">
-        {message("hotUpdateHint")}
-      </p>
+      {showHint ? (
+        <p data-proxy-hot-update-hint className="text-ui-xs text-foreground-subtle">
+          {message("hotUpdateHint")}
+        </p>
+      ) : null}
       {mode === "custom" ? (
         <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-border/60 pt-3 @min-[28rem]/proxy-editor:grid-cols-2">
           <div className="min-w-0 @min-[28rem]/proxy-editor:col-span-2">

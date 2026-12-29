@@ -86,13 +86,13 @@ export function ProviderAccountsContent({
             className="gap-4"
           >
             <TabsList
-              className="grid h-auto w-full max-w-sm grid-cols-2 rounded-lg border border-border bg-surface p-0.5"
+              className="inline-flex h-auto w-fit max-w-full flex-wrap rounded-lg border border-border bg-surface p-0.5"
               aria-label={intl.formatMessage({ id: "settings.oauth.manageAccounts" })}
             >
-              <TabsTrigger className="h-full min-w-0 whitespace-normal" value="authorization">
+              <TabsTrigger className="h-full min-w-0 whitespace-normal px-3" value="authorization">
                 {intl.formatMessage({ id: "settings.oauth.authorizationTab" })}
               </TabsTrigger>
-              <TabsTrigger className="h-full min-w-0 whitespace-normal" value="accounts">
+              <TabsTrigger className="h-full min-w-0 whitespace-normal px-3" value="accounts">
                 {intl.formatMessage({ id: "settings.oauth.accounts" })}
               </TabsTrigger>
             </TabsList>
