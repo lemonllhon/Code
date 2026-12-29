@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import {
   assertModelDefaultSpeed,
+  assertNarrowExecutionPriorityPopover,
   runSessionConfigurationProjectCases,
 } from "./session-configuration-project-cases.mjs";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
@@ -15,48 +16,7 @@ test(
     const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
     try {
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/session-configuration.html`);
-      await page.getByTestId("configuration-project").click();
-      await page.getByRole("option", { name: "Project One", exact: true }).click();
-      const trigger = page.getByTestId("configuration-execution");
-      const popover = page.getByTestId("execution-preference-popover");
-      const rules = popover.getByRole("group", { name: "执行方式规则" });
-      const inherit = rules.getByRole("button", { name: "继承全局", exact: true });
-      const custom = rules.getByRole("button", { name: "自定义优先级", exact: true });
-      assert.equal(await popover.count(), 0);
-      assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
-      assert.match(await trigger.innerText(), /继承全局/);
-      await trigger.click();
-      assert.equal(await rules.getByRole("button", { pressed: true }).count(), 1);
-      assert.equal(await inherit.getAttribute("aria-pressed"), "true");
-      assert.equal(await rules.getByRole("button").count(), 3);
-      assert.equal(await popover.getByText("全局优先顺序", { exact: true }).count(), 1);
-      assert.equal(await popover.getByTestId("execution-priority-list").count(), 0);
-      assert.equal(await popover.getByRole("combobox").count(), 0);
-      await custom.press("Space");
-      const up = popover.getByRole("button", { name: "上移工作集", exact: true });
-      await up.press("Enter");
-      await page.waitForFunction(
-        () =>
-          window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
-            .executionPreference?.order?.[1] === "executionSet",
-      );
-      assert.equal(
-        await trigger.getAttribute("title"),
-        "自定义优先级 · 源目录 → 工作集 → 独立工作树",
-      );
-      assert.equal(await custom.getAttribute("aria-pressed"), "true");
-      assert.equal(await popover.getByRole("combobox").count(), 0);
-      const bounds = await popover.boundingBox();
-      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
-      await inherit.press("Space");
-      await popover.getByText("全局优先顺序", { exact: true }).waitFor();
-      await page.keyboard.press("Escape");
-      await popover.waitFor({ state: "hidden" });
-      assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
-      assert.equal(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        true,
-      );
+      await assertNarrowExecutionPriorityPopover(page);
     } finally {
       await page.close();
     }
@@ -106,6 +66,7 @@ test(
         await choose("reasoning", "低");
         await choose("speed", "标准");
         await choose("approval", "自动编辑");
+        await page.getByTestId("configuration-tab-execution").click();
         await page.getByTestId("global-execution-mode").click();
         const list = page.getByTestId("execution-priority-list");
         const handle = await list.getByTestId("execution-priority-drag-worktree").boundingBox();
@@ -133,11 +94,13 @@ test(
               ?.mode === "edit",
         );
         assert.deepEqual((await probe()).submission.modelSelection, defaults);
+        await page.getByTestId("configuration-tab-execution").click();
         assert.match(await page.getByTestId("global-execution-mode").innerText(), /独立工作树/);
         assert.match(
           await page.getByTestId("settings-git-commit-review-mode-select").innerText(),
           /仅生成草稿/,
         );
+        await page.getByTestId("configuration-tab-defaults").click();
         await mkdir("../../.artifacts/session-configuration", { recursive: true });
         await page.screenshot({
           path: "../../.artifacts/session-configuration/desktop.png",
@@ -152,6 +115,7 @@ test(
       await choose("reasoning", "低");
       await choose("speed", "标准");
       await choose("approval", "变更前确认");
+      await page.getByTestId("configuration-tab-execution").click();
       const execution = page.getByTestId("configuration-execution");
       await execution.click();
       const popover = page.getByTestId("execution-preference-popover");
@@ -179,6 +143,7 @@ test(
             ?.modelSelection.providerId === "api-provider",
       );
       assert.equal((await probe()).submission.mode, "build");
+      await page.getByTestId("configuration-tab-defaults").click();
       await choose("project", "Project Two");
       assert.match(await page.getByTestId("configuration-provider").innerText(), /继承默认配置/);
       await choose("approval", "完全访问");
@@ -349,6 +314,7 @@ test(
               .reasoningLevel === "low",
         );
         await choose("approval", english ? "Ask before changes" : "变更前确认");
+        await page.getByTestId("configuration-tab-execution").click();
         await page.getByTestId("settings-git-commit-review-mode-select").click();
         await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "option");
         const lastLabel = await page.getByRole("option").last().textContent();
@@ -394,6 +360,7 @@ test(
         await page.keyboard.press("Escape");
         await popover.waitFor({ state: "hidden" });
         await enlargedFont.evaluate((style) => style.remove());
+        await page.getByTestId("configuration-tab-defaults").click();
         await choose("project", english ? "Default configuration" : "默认配置");
         await page.evaluate(() => window.__sessionConfiguration.removeProvider());
         await page

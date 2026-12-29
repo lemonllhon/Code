@@ -24,7 +24,7 @@ import type {
   VoiceDictationStartRequest,
   VoiceInputAdapter,
 } from "@/features/voice-input/model/voiceInputTypes.js";
-import { VoiceInputSettingsCard } from "@/features/voice-input/settings/VoiceInputSettingsCard.js";
+import { SessionConfigurationSection } from "@/features/settings/prompts-memory/SessionConfigurationSection.js";
 import { addPendingSettingsSectionListener } from "@/features/settings/shell/model/settingsNavigation.js";
 import { consumePendingSettingsCardTarget } from "@/features/settings/shell/model/settingsCardIntent.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
@@ -270,10 +270,11 @@ function VoiceFixtureApp() {
         </section>
 
         <section className={view === "settings" ? "block" : "hidden"}>
-          <VoiceInputSettingsCard
+          <SessionConfigurationSection
+            workspaceTabs={[]}
             isDesktop={params.get("web") !== "1"}
-            shouldFocusOnMount={focusCard}
-            onFocusHandled={() => setFocusCard(false)}
+            focusVoiceInputCard={focusCard}
+            onVoiceInputFocusHandled={() => setFocusCard(false)}
             onReturnToComposer={() => setView("composer")}
           />
         </section>

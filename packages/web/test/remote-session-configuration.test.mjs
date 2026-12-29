@@ -78,6 +78,7 @@ test(
           await choose("reasoning", width === 390 ? "Low" : "低");
           await choose("speed", width === 390 ? "Standard" : "标准");
           await choose("approval", width === 390 ? "Ask before changes" : "变更前确认");
+          await page.getByTestId("configuration-tab-execution").click();
           await page.getByTestId("configuration-execution").click();
           const execution = page.getByTestId("execution-preference-popover");
           await execution

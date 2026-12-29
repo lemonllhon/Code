@@ -20,9 +20,25 @@ test(
     );
     await page.getByTestId("voice-input-mic-button").waitFor();
 
-    // 1. 空配置首击麦克风：直达设置卡片、保留原草稿、绝不调用 getUserMedia
+    // 1. 空配置首击麦克风：直达「语音输入」标签页并隐藏项目选择器、保留原草稿、绝不调用 getUserMedia
     await page.getByTestId("voice-input-mic-button").click();
     await page.getByTestId("voice-input-settings-card").waitFor();
+    assert.equal(await page.getByTestId("configuration-project").count(), 0);
+    await page.getByTestId("configuration-tab-defaults").click();
+    await page.getByTestId("configuration-project").waitFor();
+    await page.screenshot({
+      path: ".tmp/voice-input-ui/config-tabs-defaults-1280-kraft.png",
+      fullPage: true,
+    });
+    await page.getByTestId("configuration-tab-execution").click();
+    await page.getByTestId("configuration-project").waitFor();
+    await page.screenshot({
+      path: ".tmp/voice-input-ui/config-tabs-execution-1280-kraft.png",
+      fullPage: true,
+    });
+    await page.getByTestId("configuration-tab-voice").click();
+    await page.getByTestId("voice-input-settings-card").waitFor();
+    assert.equal(await page.getByTestId("configuration-project").count(), 0);
     const mediaCalls = await page.evaluate(() => window.__voiceFixture.getUserMediaCalls);
     assert.equal(mediaCalls, 0);
     assert.equal(await page.getByTestId("fixture-draft-readout").innerText(), "第一段草稿内容。");
@@ -166,6 +182,8 @@ test(
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/voice-input.html?locale=zh-CN&theme=light&view=settings&mode=unattached&web=1`,
     );
+    await page.getByTestId("configuration-tabs").waitFor();
+    await page.getByTestId("configuration-tab-voice").click();
     await page.getByTestId("voice-adapter-pending-notice").waitFor();
     await page.getByTestId("voice-add-service-button").click();
     await page.getByTestId("voice-channel-name-input").fill("Home FunASR");
@@ -213,6 +231,7 @@ test(
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/voice-input.html?mode=host&view=settings`,
     );
+    await page.getByTestId("configuration-tab-voice").click();
     await page.getByTestId("voice-channel-edit-host-1").click();
     await page.getByTestId("voice-channel-url-input").fill("ws://127.0.0.1:3001");
     assert.equal(

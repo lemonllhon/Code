@@ -91,8 +91,10 @@ function ConfigurationSelect({
 
 export function SessionConfigurationForm({
   project,
+  section = "all",
 }: {
   project?: { workspacePath: string; workspaceIdentity?: string };
+  section?: "defaults" | "execution" | "all";
 }) {
   const { intl } = useLCodeIntl();
   const text = (key: string) => intl.formatMessage({ id: `settings.configuration.${key}` });
@@ -193,123 +195,131 @@ export function SessionConfigurationForm({
   const policy = project ? resolveProjectExecutionPolicy(settings ?? {}, project) : null;
   const execution = resolveSessionExecutionPreference(settings ?? {}, project);
   const loadError = readError ?? (catalog.state.status === "error" ? catalog.state.error : null);
+  const showDefaults = section === "all" || section === "defaults";
+  const showExecution = section === "all" || section === "execution";
   return (
     <div className="min-w-0 space-y-5" data-testid="session-configuration-form">
       <p className="text-ui-sm leading-5 text-foreground-subtle">
         {text(project ? "projectDescription" : "description")}
       </p>
-      <SettingsGroupCard
-        icon={<SlidersHorizontal />}
-        title={intl.formatMessage({ id: "settings.configuration.group.defaults" })}
-      >
-        <ConfigurationSelect
-          id="provider"
-          label={text("provider")}
-          value={selection?.providerId ?? INHERIT}
-          options={providerOptions}
-          disabled={disabled || !view}
-          onChange={(value) => {
-            if (value === INHERIT) void save({ defaultSessionModelSelection: null });
-            else {
-              const selectedProvider = providers.find((item) => item.providerId === value);
-              const first = selectedProvider?.models.find(
-                (item) => item.config.optionSpecs.reasoningLevel.values.length > 0,
-              );
-              if (first) selectModel(value, first.modelId);
+      {showDefaults ? (
+        <SettingsGroupCard
+          icon={<SlidersHorizontal />}
+          title={intl.formatMessage({ id: "settings.configuration.group.defaults" })}
+        >
+          <ConfigurationSelect
+            id="provider"
+            label={text("provider")}
+            value={selection?.providerId ?? INHERIT}
+            options={providerOptions}
+            disabled={disabled || !view}
+            onChange={(value) => {
+              if (value === INHERIT) void save({ defaultSessionModelSelection: null });
+              else {
+                const selectedProvider = providers.find((item) => item.providerId === value);
+                const first = selectedProvider?.models.find(
+                  (item) => item.config.optionSpecs.reasoningLevel.values.length > 0,
+                );
+                if (first) selectModel(value, first.modelId);
+              }
+            }}
+          />
+          <ConfigurationSelect
+            id="model"
+            label={text("model")}
+            value={selection?.modelId ?? INHERIT}
+            options={modelOptions}
+            disabled={disabled || !provider}
+            onChange={(value) => {
+              if (value === INHERIT) void save({ defaultSessionModelSelection: null });
+              else if (provider) selectModel(provider.providerId, value);
+            }}
+          />
+          <ConfigurationSelect
+            id="reasoning"
+            label={text("reasoning")}
+            value={reasoning ?? INHERIT}
+            options={reasoningOptions}
+            disabled={disabled || !reasoningValues.length}
+            onChange={(value) => selectOption("reasoningLevel", value)}
+          />
+          <ConfigurationSelect
+            id="approval"
+            label={text("approval")}
+            value={preference?.defaultSessionApprovalMode ?? INHERIT}
+            options={[
+              automaticOption,
+              ...sessionApprovalModeSchema.options.map((value) => ({
+                value,
+                label: intl.formatMessage({ id: `mode.label.glm.${value}` }),
+              })),
+            ]}
+            disabled={disabled}
+            onChange={(value) =>
+              void save({
+                defaultSessionApprovalMode:
+                  value === INHERIT ? null : sessionApprovalModeSchema.parse(value),
+              })
             }
-          }}
-        />
-        <ConfigurationSelect
-          id="model"
-          label={text("model")}
-          value={selection?.modelId ?? INHERIT}
-          options={modelOptions}
-          disabled={disabled || !provider}
-          onChange={(value) => {
-            if (value === INHERIT) void save({ defaultSessionModelSelection: null });
-            else if (provider) selectModel(provider.providerId, value);
-          }}
-        />
-        <ConfigurationSelect
-          id="reasoning"
-          label={text("reasoning")}
-          value={reasoning ?? INHERIT}
-          options={reasoningOptions}
-          disabled={disabled || !reasoningValues.length}
-          onChange={(value) => selectOption("reasoningLevel", value)}
-        />
-        <ConfigurationSelect
-          id="approval"
-          label={text("approval")}
-          value={preference?.defaultSessionApprovalMode ?? INHERIT}
-          options={[
-            automaticOption,
-            ...sessionApprovalModeSchema.options.map((value) => ({
-              value,
-              label: intl.formatMessage({ id: `mode.label.glm.${value}` }),
-            })),
-          ]}
-          disabled={disabled}
-          onChange={(value) =>
-            void save({
-              defaultSessionApprovalMode:
-                value === INHERIT ? null : sessionApprovalModeSchema.parse(value),
-            })
-          }
-        />
-        <ConfigurationSelect
-          id="speed"
-          label={text("speed")}
-          value={speed ?? MODEL_DEFAULT_SPEED}
-          options={speedOptions}
-          disabled={disabled || !model}
-          onChange={(value) => {
-            if (speedValues.includes(value)) selectOption("speed", value);
-          }}
-        />
-      </SettingsGroupCard>
-      <SettingsGroupCard
-        icon={<ShieldCheck />}
-        title={intl.formatMessage({ id: "settings.configuration.group.executionAndReview" })}
-      >
-        {project ? (
-          <>
-            <SettingsRow
-              label={intl.formatMessage({ id: "worktree.defaultMode" })}
-              controlLayout="wide"
-              control={
-                <ExecutionPriorityControl
-                  globalPriority={execution.globalPriority}
-                  project={execution.projectPreference}
-                  disabled={disabled}
-                  onProjectPreference={(executionPreference) => void save({ executionPreference })}
-                />
-              }
-            />
-            <ConfigurationSelect
-              id="review"
-              label={intl.formatMessage({ id: "settings.gitCommitReviewMode" })}
-              description={intl.formatMessage({ id: "settings.gitCommitReviewModeDescription" })}
-              value={policy?.gitCommitReviewPreference ?? "inherit"}
-              options={[
-                { value: "inherit", label: text("inherit") },
-                ...gitCommitReviewModeSchema.options.map((value) => ({
-                  value,
-                  label: intl.formatMessage({ id: `settings.gitCommitReviewMode.${value}` }),
-                })),
-              ]}
-              disabled={disabled}
-              onChange={(value) =>
-                void save({
-                  gitCommitReviewMode: value as ProjectExecutionPreference["gitCommitReviewMode"],
-                })
-              }
-            />
-          </>
-        ) : (
-          <GlobalExecutionPolicySettings />
-        )}
-      </SettingsGroupCard>
+          />
+          <ConfigurationSelect
+            id="speed"
+            label={text("speed")}
+            value={speed ?? MODEL_DEFAULT_SPEED}
+            options={speedOptions}
+            disabled={disabled || !model}
+            onChange={(value) => {
+              if (speedValues.includes(value)) selectOption("speed", value);
+            }}
+          />
+        </SettingsGroupCard>
+      ) : null}
+      {showExecution ? (
+        <SettingsGroupCard
+          icon={<ShieldCheck />}
+          title={intl.formatMessage({ id: "settings.configuration.group.executionAndReview" })}
+        >
+          {project ? (
+            <>
+              <SettingsRow
+                label={intl.formatMessage({ id: "worktree.defaultMode" })}
+                controlLayout="wide"
+                control={
+                  <ExecutionPriorityControl
+                    globalPriority={execution.globalPriority}
+                    project={execution.projectPreference}
+                    disabled={disabled}
+                    onProjectPreference={(executionPreference) =>
+                      void save({ executionPreference })
+                    }
+                  />
+                }
+              />
+              <ConfigurationSelect
+                id="review"
+                label={intl.formatMessage({ id: "settings.gitCommitReviewMode" })}
+                description={intl.formatMessage({ id: "settings.gitCommitReviewModeDescription" })}
+                value={policy?.gitCommitReviewPreference ?? "inherit"}
+                options={[
+                  { value: "inherit", label: text("inherit") },
+                  ...gitCommitReviewModeSchema.options.map((value) => ({
+                    value,
+                    label: intl.formatMessage({ id: `settings.gitCommitReviewMode.${value}` }),
+                  })),
+                ]}
+                disabled={disabled}
+                onChange={(value) =>
+                  void save({
+                    gitCommitReviewMode: value as ProjectExecutionPreference["gitCommitReviewMode"],
+                  })
+                }
+              />
+            </>
+          ) : (
+            <GlobalExecutionPolicySettings />
+          )}
+        </SettingsGroupCard>
+      ) : null}
       {error || loadError ? (
         <SettingsNotice tone="destructive" role="alert">
           {error ?? getErrorMessage(loadError)}

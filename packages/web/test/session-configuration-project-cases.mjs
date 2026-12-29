@@ -1,5 +1,45 @@
 import assert from "node:assert/strict";
 
+export async function assertNarrowExecutionPriorityPopover(page) {
+  await page.getByTestId("configuration-project").click();
+  await page.getByRole("option", { name: "Project One", exact: true }).click();
+  await page.getByTestId("configuration-tab-execution").click();
+  const trigger = page.getByTestId("configuration-execution");
+  const popover = page.getByTestId("execution-preference-popover");
+  const rules = popover.getByRole("group", { name: "执行方式规则" });
+  const inherit = rules.getByRole("button", { name: "继承全局", exact: true });
+  const custom = rules.getByRole("button", { name: "自定义优先级", exact: true });
+  assert.equal(await popover.count(), 0);
+  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
+  assert.match(await trigger.innerText(), /继承全局/);
+  await trigger.click();
+  assert.equal(await rules.getByRole("button", { pressed: true }).count(), 1);
+  assert.equal(await inherit.getAttribute("aria-pressed"), "true");
+  assert.equal(await rules.getByRole("button").count(), 3);
+  assert.equal(await popover.getByText("全局优先顺序", { exact: true }).count(), 1);
+  assert.equal(await popover.getByTestId("execution-priority-list").count(), 0);
+  assert.equal(await popover.getByRole("combobox").count(), 0);
+  await custom.press("Space");
+  const up = popover.getByRole("button", { name: "上移工作集", exact: true });
+  await up.press("Enter");
+  await page.waitForFunction(
+    () =>
+      window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
+        .executionPreference?.order?.[1] === "executionSet",
+  );
+  assert.equal(await trigger.getAttribute("title"), "自定义优先级 · 源目录 → 工作集 → 独立工作树");
+  assert.equal(await custom.getAttribute("aria-pressed"), "true");
+  assert.equal(await popover.getByRole("combobox").count(), 0);
+  const bounds = await popover.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await inherit.press("Space");
+  await popover.getByText("全局优先顺序", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "hidden" });
+  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
+
 export async function assertModelDefaultSpeed(page, english) {
   const speed = page.getByTestId("configuration-speed");
   const label = english ? "Default" : "默认";
