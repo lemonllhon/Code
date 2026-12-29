@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ToolExecutionResult } from "../deps.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { nextTodoReview, planTodoReminder, prepareTurnTodoReminder } from "./turn-todo-review.js";
+import {
+  continueAfterChecklistText,
+  nextTodoReview,
+  planTodoReminder,
+  prepareTurnTodoReminder,
+} from "./turn-todo-review.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 
 const work = { toolName: "Git", success: true, output: {} };
@@ -56,6 +61,8 @@ function working(batches: Result[][], overrides: Partial<RegularTurnLoopState> =
   return {
     todoReview,
     turnRecallQuery: "test",
+    currentUserMessageId: "fixture-user",
+    turnAbortSignal: new AbortController().signal,
     turnRequestState: { entries: [] },
     ...overrides,
   } as RegularTurnLoopState;
@@ -72,7 +79,8 @@ test("create once after substantial work, with a narrowed admission snapshot", a
   assert.deepEqual(await prepare(s), [catalog[0]], "same tools when rebuilding an unanswered step");
   assert.equal(s.turnRequestState.entries.length, 1, "retry preserves the request prefix");
   const instruction = JSON.stringify(s.turnRequestState.entries);
-  assert.match(instruction, /end this response/i);
+  assert.match(instruction, /Wait for the TodoWrite result/);
+  assert.doesNotMatch(instruction, /end (?:this|your) response/i);
   assert.match(instruction, /no other tool/i);
   assert.doesNotMatch(instruction, /Then continue with the remaining work/);
   s.todoReview = nextTodoReview(s.todoReview, [write("pending", false)]);
@@ -87,6 +95,149 @@ test("refresh open work, never force a cleared or completed list back into exist
   assert.equal(s.capabilityRequest?.admit("Bash"), "todo_review_required");
   for (const closed of [write("completed"), write()]) {
     assert.deepEqual(await prepare(working([[closed], ...batches])), catalog);
+  }
+});
+
+async function checkpoint(results: Result[] = [write("in_progress")]) {
+  const s = working(longWork);
+  await prepare(s);
+  s.todoReview = nextTodoReview(s.todoReview, results);
+  return s;
+}
+
+const progress =
+  "已更新任务清单：预检、核验与专项回归已完成，说明已写入；下一步执行 `build:check`。";
+function finish(s: RegularTurnLoopState, text = progress) {
+  s.modelResponse = text;
+  return continueAfterChecklistText(runtime, s, { text, finishReason: "stop", usage: {} });
+}
+
+test("a committed checklist restores work instructions once, even across request rebuilds", async () => {
+  const s = await checkpoint();
+  s.turnRequestState.entries = []; // 全量压缩后旧提示的锚点可能已不存在。
+  assert.deepEqual(await prepare(s), catalog);
+  await prepare(s);
+  assert.equal(s.turnRequestState.entries.length, 1);
+  assert.match(JSON.stringify(s.turnRequestState.entries), /The checklist update is complete/);
+  assert.ok(finish(s));
+  assert.equal(finish(s), false);
+  const second = await checkpoint();
+  s.todoReview = second.todoReview;
+  await prepare(s);
+  assert.equal(finish(s), false, "one extra progress check per turn");
+});
+
+test("ordinary, missing, mixed, cleared or failed writes cannot arm a progress continuation", async () => {
+  for (const s of [
+    working([[write("in_progress")]]),
+    await checkpoint([write()]),
+    await checkpoint([write("completed")]),
+    await checkpoint([write("pending")]),
+    await checkpoint([write("in_progress", false)]),
+    await checkpoint([write("in_progress"), { ...work, success: false }]),
+  ]) {
+    await prepare(s);
+    assert.doesNotMatch(
+      JSON.stringify(s.turnRequestState.entries),
+      /The checklist update is complete/,
+    );
+    assert.equal(finish(s), false);
+  }
+});
+
+test("a new guide supersedes the checklist restriction even before the write", async () => {
+  const s = working(longWork);
+  assert.deepEqual(await prepare(s), [catalog[0]]);
+  Object.assign(s, { currentUserMessageId: "new-guide", capabilityRequest: undefined });
+  assert.deepEqual(await prepare(s), catalog);
+  assert.equal(s.capabilityRequest, undefined);
+  assert.equal(finish(s), false);
+  assert.deepEqual(await prepare(s), catalog);
+});
+
+test("new instructions, restricted requests, provider tools and cancellation supersede a progress check", async () => {
+  for (const change of [
+    { currentUserMessageId: "guide" },
+    { automationId: "automation" },
+    { maxTurnsSoftWarningNotified: true },
+    { maxTurnsWrapUpActive: true },
+    { turnAbortSignal: AbortSignal.abort() },
+    { pendingStreamRecoveryRequest: {} },
+  ]) {
+    const s = await checkpoint();
+    Object.assign(s, change);
+    await prepare(s);
+    assert.equal(finish(s), false);
+  }
+  for (const [tools, recovering] of [
+    [catalog, true],
+    [catalog.slice(0, 1), false],
+  ] as const) {
+    const s = await checkpoint();
+    await prepareTurnTodoReminder(runtime, s, tools, recovering);
+    assert.equal(finish(s), false);
+  }
+  for (const result of [
+    { finishReason: "length" },
+    { nativeIncomplete: true as const },
+    { toolCalls: [{ name: "provider", id: "owned", input: {}, providerExecuted: true }] },
+  ]) {
+    const s = await checkpoint();
+    await prepare(s);
+    s.modelResponse = progress;
+    assert.equal(
+      continueAfterChecklistText(runtime, s, {
+        text: progress,
+        usage: {},
+        finishReason: "stop",
+        ...result,
+      }),
+      false,
+    );
+  }
+});
+
+test("only a concrete next action immediately after the checklist can prompt further work", async () => {
+  for (const text of [
+    "核对结束。我接下来会运行测试。",
+    "Preflight is complete. Next, I’ll verify the results.",
+  ]) {
+    const s = await checkpoint();
+    await prepare(s);
+    assert.ok(finish(s, text), text);
+  }
+  const s = await checkpoint();
+  await prepare(s);
+  s.todoReview = nextTodoReview(s.todoReview, [work]);
+  assert.equal(finish(s), false);
+});
+
+test("blocked, waiting, conditional or delivered replies are not plans to act", async () => {
+  for (const text of [
+    "已完成核对。下一步执行命令前需要你的批准。",
+    "等待审批通过后，下一步执行检查。",
+    "检查失败，连接中断，下一步执行前先修复连接。",
+    "已停止。下一步执行部署需重新确认。",
+    "已完成。下一步建议执行回归。",
+    "下一步执行回归吗？",
+    "结果尚未确认。接下来运行前先核实。",
+    "检查完毕，下一步执行前先征得同意。",
+    "下一步执行计划仅供参考，不再操作。",
+    "下一步运行测试，前提是环境恢复。",
+    "Next, I will pause until further instructions.",
+    "Next, I will not deploy.",
+    "Next, I will run tests after receiving consent.",
+    "Next, I will run checks only when authorized.",
+    "接下来运行测试。全部通过，任务已完成。",
+    "Next, I will run tests. All tests passed.",
+    "Tests are blocked. Next, I will run the build once approved.",
+    "Awaiting your input. Next, I will run tests.",
+    "Report delivered. Next, you can run the build.",
+    "All checks passed.",
+  ]) {
+    const s = await checkpoint();
+    await prepare(s);
+    assert.equal(finish(s, text), false, text);
   }
 });
 

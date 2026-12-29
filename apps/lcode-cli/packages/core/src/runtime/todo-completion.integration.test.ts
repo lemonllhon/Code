@@ -16,6 +16,7 @@ import {
   type TodoItem,
 } from "@lcode/contracts";
 import { AgentRuntime } from "./agent-runtime.js";
+import { checkSelection, createChecklistQuestion } from "./todo-interaction.test-support.js";
 
 const reminder = "Before your final reply";
 const initial = Array.from(
@@ -27,6 +28,7 @@ const initial = Array.from(
   }),
 );
 const done = initial.map((item): TodoItem => ({ ...item, status: "completed" }));
+const resumeInstruction = "The checklist update is complete.";
 
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
   for (const scenario of [
@@ -36,11 +38,23 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
     "text-only",
     "refresh-skip",
     "refresh-resubmit",
+    "progress-continue",
+    "progress-repeat",
+    "progress-blocked",
+    "progress-confirm",
+    "progress-answer",
+    "progress-complete",
   ] as const) {
     test(`${deliveryKind}: reconcile a checklist, ${scenario}`, async (t) => {
       const verified = scenario !== "blocked";
       const multi = scenario === "multi-step" || scenario === "text-only";
-      const refresh = scenario === "refresh-skip" || scenario === "refresh-resubmit";
+      const progress = scenario.startsWith("progress-");
+      const question = scenario === "progress-answer" ? createChecklistQuestion() : undefined;
+      const refresh = progress || scenario === "refresh-skip" || scenario === "refresh-resubmit";
+      const transition =
+        deliveryKind === "desktop-continuous"
+          ? "已完成预检与输入核对，接下来运行专项测试和完整门禁。"
+          : "Preflight is complete. Next, I will run the tests.";
       const resubmit = scenario === "refresh-resubmit";
       const root = await mkdtemp(join(tmpdir(), "lcode-todo-completion-"));
       let runtime: AgentRuntime;
@@ -106,6 +120,31 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
               finishReason: "tool-calls",
               toolCalls: step === 1 ? [todo, lookup] : [lookup],
             };
+          }
+          if (progress) {
+            // 待办专步返回后，正常请求可能先只给出下一步预告。真实阻塞和确认不能被当作预告。
+            const stop = (text: string): ModelTextResult => ({
+              text,
+              usage: {},
+              finishReason: "stop",
+            });
+            if (step === 7)
+              return call("TodoWrite", {
+                todos: scenario === "progress-complete" ? done : initial,
+              });
+            if (step === 8) {
+              if (question) return call("AskUserQuestion", checkSelection);
+              if (scenario === "progress-blocked")
+                return stop("验证受阻，SSH 连接失败。下一步执行测试需要先恢复连接。");
+              if (scenario === "progress-confirm")
+                return stop("已检查完毕，下一步执行测试。是否继续？");
+              if (scenario === "progress-complete") return stop("All checks passed.");
+              return stop(transition);
+            }
+            if (scenario === "progress-repeat" && step === 9) return stop(transition);
+            if (step === 9) return call("Bash", shell.input);
+            if (step === 10) return call("TodoWrite", { todos: done });
+            return stop("All checks passed.");
           }
           if (step === 7) {
             // 模拟模型忽略待办专用指令，把工作命令放在清单调用之前或之后。
@@ -190,11 +229,13 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
             "TodoWrite",
             "Glob",
             ...(refresh ? ["Bash"] : []),
+            ...(question ? ["AskUserQuestion"] : []),
           ],
           nativeSearchEnhancementsEnabled: false,
         },
         {
           modelFactory: () => model,
+          ...(question && { permissionBroker: question.permissionBroker }),
           executionPort: {
             async run() {
               shellSteps.push(requests.length);
@@ -239,12 +280,35 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         runtime as unknown as { ensureContextInitialized(): Promise<void> }
       ).ensureContextInitialized = async () => {};
       const run = (text: string) => runtime.executeTurn(text, undefined, { abortSignal: t.signal });
-      await run("Remove the scheduled job.");
+      const turn = run("Remove the scheduled job.");
+      if (question) await question.waitForAnswer(turn, requests, events);
+      else await turn;
       if (refresh) {
         assert.deepEqual(exposed[6], ["TodoWrite"]);
         assert.match(requests[6]!, /Update the checklist/);
         assert.deepEqual(exposed[7], exposed[0]);
         assert.ok(exposed[7]!.includes("Bash"));
+        if (progress) {
+          const resumed = scenario === "progress-continue" || Boolean(question);
+          const completed = scenario === "progress-complete";
+          assert.equal(requests.length, resumed ? 11 : scenario === "progress-repeat" ? 9 : 8);
+          assert.deepEqual(shellSteps, resumed ? [9] : []);
+          assert.deepEqual(
+            writes,
+            resumed ? [initial, initial, done] : [initial, completed ? done : initial],
+          );
+          assert.equal(events.filter((e) => e.type === SessionEventType.TurnComplete).length, 1);
+          const started = events.filter((e) => e.type === SessionEventType.ToolCallStarted);
+          assert.equal(started.filter((e) => e.payload.toolName === "Glob").length, 6);
+          assert.ok(!events.some((e) => e.type === SessionEventType.ToolCallError));
+          assert.equal(requests[7]!.split(resumeInstruction).length - 1, completed ? 0 : 1);
+          assert.ok(!JSON.stringify([persisted, events]).includes(resumeInstruction));
+          if (resumed || scenario === "progress-repeat") {
+            assert.deepEqual(exposed[8], exposed[0]);
+            if (!question) assert.ok(requests[8]!.includes(transition));
+          }
+          return;
+        }
         assert.deepEqual(writes, [initial, initial]);
         const failures = events.filter((event) => event.type === SessionEventType.ToolCallError);
         assert.deepEqual(

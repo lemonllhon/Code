@@ -103,8 +103,10 @@ export interface RegularTurnLoopState {
     afterWork: boolean;
     batches: number;
     steps: number;
-    checkpoint: "available" | "active" | "used";
+    checkpoint: "available" | "active" | "resume" | "used";
+    checkpointInput?: MessageId;
   };
+  checklistProgressRechecked?: boolean;
   fileInvestigation?: import("./turn-file-investigation.js").FileInvestigation;
   capabilityExposure?: import("../../tool/capability-exposure.js").CapabilityExposure;
   capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;

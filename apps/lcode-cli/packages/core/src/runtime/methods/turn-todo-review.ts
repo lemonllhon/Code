@@ -15,6 +15,7 @@ import {
   shouldBuildTodoReminder,
 } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import type { RuntimeModelTextResult } from "../types.js";
 import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 import {
   isAutomationMutationRestrictedTurn,
@@ -44,6 +45,7 @@ export function nextTodoReview(
     checkpoint: "available",
   };
   if (current.checkpoint === "active") current = { ...current, checkpoint: "used" };
+  if (current.checkpoint === "resume") current = { ...current, checkpoint: "available" };
   let worked = false;
   let successes = 0;
   for (const result of results) {
@@ -54,14 +56,21 @@ export function nextTodoReview(
     if (result.toolName !== "TodoWrite" || !result.success) continue;
     const parsed = TodoWriteOutputSchema.safeParse(result.output);
     if (!parsed.success) continue;
-    const { completed, total } = parsed.data.summary;
+    const { completed, total, inProgress } = parsed.data.summary;
+    // 只有清单专用步的成功回执需要解除临时限制。普通更新和同批工作不能触发补跑。
+    const resume =
+      previous?.checkpoint === "active" &&
+      results.length === 1 &&
+      completed < total &&
+      inProgress > 0;
     // 成功清空或完成也算一次明确的写入，不能又当成从未建单。
     current = {
       ...(completed < total ? { progress: `${completed}/${total}` } : {}),
       afterWork: false,
       batches: 0,
       steps: 0,
-      checkpoint: completed >= total ? "used" : "available",
+      checkpoint: completed >= total ? "used" : resume ? "resume" : "available",
+      ...(resume ? { checkpointInput: previous.checkpointInput } : {}),
     };
   }
   if (!worked) return current;
@@ -83,13 +92,18 @@ function needsChecklistStep(runtime: AgentRuntimeInternal, state: RegularTurnLoo
       : review.batches < CREATE_BATCHES || review.steps < CREATE_STEPS
   )
     return false;
+  return canReviewChecklist(runtime, state);
+}
+
+function canReviewChecklist(runtime: AgentRuntimeInternal, state: RegularTurnLoopState) {
   const taskType = runtime.config.taskType;
   return (
     (!taskType || taskType === "interactive" || taskType === "fork") &&
     Boolean(runtime.sessionStore) &&
     Boolean(state.turnRecallQuery) &&
     !state.maxTurnsSoftWarningNotified &&
-    (!state.pendingStreamRecoveryRequest || review.checkpoint === "active") &&
+    (!state.pendingStreamRecoveryRequest || state.todoReview?.checkpoint === "active") &&
+    !state.turnAbortSignal.aborted &&
     !state.orchestration &&
     !isAutomationMutationRestrictedTurn(state) &&
     !runtime.getPlanEnabled()
@@ -126,9 +140,33 @@ export async function prepareTurnTodoReminder(
   recovering: boolean,
 ): Promise<ModelToolContract[]> {
   const planned = planTodoReminder(state, tools, recovering);
-  if (!planned) return tools;
   const request = state.turnRequestState;
   const review = state.todoReview;
+  // 同一轮内也可能收到新的用户引导。不能把旧清单的工具限制或继续提示移交给新输入。
+  if (
+    (review?.checkpoint === "active" || review?.checkpoint === "resume") &&
+    review.checkpointInput !== state.currentUserMessageId
+  ) {
+    review.checkpoint = review.checkpoint === "active" ? "used" : "available";
+    return tools;
+  }
+  // 上一次只开放 TodoWrite 的指令仍在该轮上下文中。明确它已经失效，避免下一次只汇报进度就收尾。
+  if (review?.checkpoint === "resume") {
+    if (
+      !planned ||
+      !canReviewChecklist(runtime, state) ||
+      !tools.some((tool) => !isTodoToolName(tool.name))
+    ) {
+      review.checkpoint = "available";
+      return tools;
+    }
+    const content =
+      "The checklist update is complete. Normal tools are available again. Continue the original task now with the next authorized action, not just a progress report. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.";
+    if (!hasLatestOverlayContent(request.entries, "todo_review", content))
+      appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
+    return tools;
+  }
+  if (!planned) return tools;
   if (review && needsChecklistStep(runtime, state)) {
     // 部分供应商会把指定工具的 tool_choice 重置为 auto。只在本次正常请求收窄
     // 实际可见和可执行工具；保留原准入校验。下一步由常规能力投影恢复，不重试工作。
@@ -143,9 +181,10 @@ export async function prepareTurnTodoReminder(
     };
     // 无输出重试须重建同一个请求。只在收到工具结果或真实文本回复后消耗这次机会。
     review.checkpoint = "active";
+    review.checkpointInput = state.currentUserMessageId;
     const action = review.progress ? "Update the checklist" : "Create the checklist";
-    // 旧提示让模型随即继续工作，可能同一响应又发出命令。明确跨响应边界后才恢复工作工具。
-    const content = `${action} for this multi-step task now. Call TodoWrite once with the full list of actual milestones, including remaining work, then end this response. Make no other tool calls in this response, in parallel or in sequence. Mark only verified results completed. Keep blocked or unverified steps open. Continue remaining work only on the next normal request, using the tools then available. Do not repeat earlier actions.`;
+    // “结束回复”可能让模型在清单回执后误结束主任务。只限制这一批调用，不下达结束指令。
+    const content = `${action} for this multi-step task now. Call TodoWrite once with the full list of actual milestones, including remaining work. Make no other tool calls in this response. Mark only verified results completed. Keep blocked or unverified steps open. Wait for the TodoWrite result before continuing the original task.`;
     if (!hasLatestOverlayContent(request.entries, "todo_review", content)) {
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     }
@@ -178,14 +217,71 @@ export async function prepareTurnTodoReminder(
   return tools;
 }
 
-// 模型有时只在清单步骤输出过渡语，此时工作工具仍被收窄，不能把该步当成交付。
-export function continueAfterChecklistText(state: RegularTurnLoopState): boolean {
-  if (state.todoReview?.checkpoint !== "active") return false;
-  state.todoReview.checkpoint = "used";
+const MAX_PROGRESS_CHARS = 240;
+
+// 只识别简短、明确要继续做事的过渡句。待办未勾选、交付后的建议和用户需要作答都不是执行许可。
+function isProgressOnly(text: string): boolean {
+  if (!text || text.length > MAX_PROGRESS_CHARS || /[?？]|\n\s*\n|\x60{3}/u.test(text))
+    return false;
+  if (
+    /等待|待[你您审]|审批|批准|授权|权限|确认|同意|征得|需|请|受阻|阻塞|中断|暂停|停止|取消|失败|无法|不|尚未|如果|前提|前先|建议|可选|仅供|你|您/u.test(
+      text,
+    )
+  )
+    return false;
+  if (
+    /\b(?:wait\w*|await\w*|block\w*|fail\w*|cannot|unable|need\w*|pending|approv\w*|permission|consent|authoriz\w*|confirm\w*|stop\w*|cancel\w*|paus\w*|not|unless|if|once|until|when|after|you|your|recommend\w*)\b|n['’]t\b/iu.test(
+      text,
+    )
+  )
+    return false;
+  // 预告之后可能已给出最终结果。只看末句，保留版本号、路径和命令中的点号。
+  const last =
+    text
+      .replace(/[。.!！]+$/u, "")
+      .split(/[。！!\n]|\.\s+/u)
+      .at(-1)
+      ?.trim() ?? "";
+  return (
+    /(?:^|[，,；;：:\s])我?(?:接下来|下一步|随后|下面)[，,：:\s]*我?(?:将|会)?(?:继续|开始|直接)?(?:执行|运行|验证|检查|测试|核对|处理|修改|修复|构建|提交|推送|更新|完成|实现|排查|调用)/u.test(
+      last,
+    ) ||
+    /(?:^|[;:]\s+)next[, :]+I(?:['’]ll| will| am going to)\s+(?:run|execute|verify|check|test|review|fix|update|build|implement|inspect|compare|validate)\b/iu.test(
+      last,
+    )
+  );
+}
+
+export function continueAfterChecklistText(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  result: RuntimeModelTextResult | undefined,
+): boolean {
+  const review = state.todoReview;
+  if (!review || (review.checkpoint !== "active" && review.checkpoint !== "resume")) return false;
+  const resumed = review.checkpoint === "resume";
+  // 在任何收尾分支之前消耗这一次机会，后台结果、引导和 Stop hook 不能让旧请求再次续跑。
+  review.checkpoint = resumed ? "available" : "used";
+  if (
+    !result ||
+    result.finishReason !== "stop" ||
+    result.nativeIncomplete ||
+    result.toolCalls?.length ||
+    !canReviewChecklist(runtime, state) ||
+    review.checkpointInput !== state.currentUserMessageId
+  )
+    return false;
+  if (resumed) {
+    if (state.checklistProgressRechecked || !isProgressOnly(state.modelResponse.trim()))
+      return false;
+    state.checklistProgressRechecked = true;
+  }
   appendTurnRequestEntries(state.turnRequestState, [
     systemReminderAttachmentEntry(
       "todo_review",
-      "The checklist step has ended. Normal tools are available again. Continue the remaining task or report the verified outcome. Do not repeat work already performed.",
+      resumed
+        ? "Your last message announced a next step. If that work is still authorized and actionable, take the next action now. Otherwise report the verified outcome or the blocker. Do not repeat prior actions."
+        : "The checklist step has ended. Normal tools are available again. Continue the remaining task or report the verified outcome. Do not repeat work already performed.",
     ),
   ]);
   return true;

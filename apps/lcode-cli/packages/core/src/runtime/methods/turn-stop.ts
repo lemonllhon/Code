@@ -208,6 +208,7 @@ export async function finishModelStepWithoutToolCalls(
   if (assistantCommitted) recordModelHistoryRound(state);
   // 先持久化末段，再合成交付物。Stop hook、状态机和消费者都读取完整正文；
   // guide 或 hook 另起请求时，新回答不会再带上上一条回答的截断片段。
+  const continued = Boolean(state.continuedAnswerParts);
   if (state.continuedAnswerParts) {
     state.modelResponse = state.continuedAnswerParts.join("") + state.modelResponse;
     state.continuedAnswerParts = undefined;
@@ -231,7 +232,6 @@ export async function finishModelStepWithoutToolCalls(
     );
     return "break";
   }
-  const resumeChecklistWork = continueAfterChecklistText(state);
   if (state.orchestration?.continueAfterText(state.modelResponse)) {
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
@@ -244,7 +244,14 @@ export async function finishModelStepWithoutToolCalls(
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
   }
-  if (resumeChecklistWork || (await continueAfterBackgroundBash(this, state))) {
+  // 已有后台任务时等待真实结果，不能因清单提示抢先继续或重复启动命令。
+  const background = await continueAfterBackgroundBash(this, state);
+  const resumeChecklistWork = continueAfterChecklistText(
+    this,
+    state,
+    background || continued ? undefined : options.result,
+  );
+  if (resumeChecklistWork || background) {
     // 有限后台工作必须先返回真实结果供模型收尾；此处尚未形成最终 fork/完成边界。
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
