@@ -307,7 +307,14 @@ export function createHelperBackend(options) {
               }
             }
           }
-          return { result: projectProducerResult(params.method, value), responseMeta: {} };
+          // 仅在受管接管请求上签发本轮回执。队列还会等待释放并让释放异常优先于成功。
+          const receipt =
+            params.method === "stop_computer_control" &&
+            params.takeover === true &&
+            value?.stopped === true
+              ? { stopped: true, released: true, turn_id: params.context.turnId }
+              : value;
+          return { result: projectProducerResult(params.method, receipt), responseMeta: {} };
         };
         if (params.method === "stop_computer_control")
           return await queue.interrupt(params.context, run, params);

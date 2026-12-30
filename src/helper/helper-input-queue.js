@@ -50,6 +50,17 @@ export function createHelperInputQueue() {
   let tail = Promise.resolve();
   const tickets = new Set();
   const barriers = new Map();
+  // 接管回执不能只依赖瞬时队列。连接提前断开时，释放失败可能早于用户接管到达。
+  const takeovers = new Map();
+  const failedReleases = new Map();
+  const latestTurn = new Map();
+  const turnKey = (key, context) => JSON.stringify([key, context.turnId ?? null]);
+  const stopped = () =>
+    new CuaHelperError("Computer Use turn was taken over.", {
+      code: "controller_busy",
+      possiblySent: false,
+      retryable: false,
+    });
   let disposed = false;
 
   function enqueue(params, connection, work) {
@@ -59,7 +70,10 @@ export function createHelperInputQueue() {
     const signal = connection
       ? AbortSignal.any([connection, controller.signal])
       : controller.signal;
-    const ticket = { key, controller };
+    const turn = turnKey(key, params.context);
+    if (takeovers.has(turn)) throw stopped();
+    latestTurn.set(key, turn);
+    const ticket = { key, turn, controller };
     tickets.add(ticket);
     const timer = setTimeout(
       () => controller.abort(new DOMException("Expired", "TimeoutError")),
@@ -83,25 +97,54 @@ export function createHelperInputQueue() {
         return result;
       })
       .then(completion.resolve, completion.reject);
-    ticket.done = releaseOutcome(completion.promise).finally(() => {
-      signal.removeEventListener("abort", cancelQueued);
-      clearTimeout(timer);
-      tickets.delete(ticket);
-    });
+    ticket.done = releaseOutcome(completion.promise)
+      .then((failure) => {
+        if (failure) failedReleases.set(turn, failure);
+        return failure;
+      })
+      .finally(() => {
+        signal.removeEventListener("abort", cancelQueued);
+        clearTimeout(timer);
+        tickets.delete(ticket);
+      });
     return completion.promise;
   }
 
   function interrupt(context, finish, stopParams) {
     const { key } = parseContext(context);
     if (stopParams) parseParams("stop_computer_control", stopParams.input);
+    const turn = turnKey(key, context);
+    const takeover = stopParams?.takeover === true;
+    if (takeover) {
+      if (
+        typeof context.turnId !== "string" ||
+        !context.turnId.trim() ||
+        context.turnId.trim() !== context.turnId ||
+        context.turnId.length > 256 ||
+        context.runtimeScope !== "main" ||
+        context.remoteSessionId != null ||
+        context.clientMode !== "desktop-continuous" ||
+        context.deliveryKind !== "desktop-continuous"
+      ) {
+        throw new CuaHelperError("Invalid local takeover scope.", { code: "invalid_request" });
+      }
+      if (takeovers.has(turn)) return takeovers.get(turn);
+    } else if (stopParams && takeovers.has(turn)) {
+      throw stopped();
+    }
+    // 迟到的旧轮请求只能阻断本轮，不能让 stop 清掉新轮次刚拿到的快照。
+    const stale = takeover && latestTurn.has(key) && latestTurn.get(key) !== turn;
     const waits = [barriers.get(key)];
     for (const ticket of tickets) {
-      if (ticket.key !== key) continue;
+      if (ticket.key !== key || (takeover && ticket.turn !== turn)) continue;
       ticket.controller.abort();
       if (ticket.running) waits.push(ticket.done);
     }
     const result = Promise.all(waits).then(async (outcomes) => {
-      const releaseError = outcomes.find((error) => error instanceof InputReleaseError);
+      const releaseError =
+        outcomes.find((error) => error instanceof InputReleaseError) ??
+        (takeover ? failedReleases.get(turn) : undefined);
+      if (stale) throw releaseError ?? stopped();
       // 即使清理键鼠失败，也要让 producer 清掉快照和会话绑定。
       let response;
       try {
@@ -112,6 +155,8 @@ export function createHelperInputQueue() {
       if (releaseError) throw releaseError;
       return response;
     });
+    if (takeover) takeovers.set(turn, result);
+    if (!stopParams) latestTurn.delete(key);
     const barrier = releaseOutcome(result).finally(() => {
       if (barriers.get(key) === barrier) barriers.delete(key);
     });
