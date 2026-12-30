@@ -17,7 +17,9 @@ description: >-
 
 当前 LCode 支持顶层 scalar 和多行 folded/literal description，描述上限 1024 字符。
 不要把另一平台的扩展 frontmatter 或 `agents/openai.yaml` 当作 LCode 开关。初始化器
-用合法的 block description 保存中文与引号；正文应根据真实任务继续实现。
+用合法的 block description 保存中文与引号，正文应根据真实任务继续实现。
+
+新技能默认自动使用，无需声明。按需使用写顶层 `lcode-usage-mode: on-demand`，仅手动写顶层 `disable-model-invocation: true`。两者择一。停用由设置页控制。恢复默认时，新技能回到文件声明的模式。已有技能的本机覆盖和审核基准由设置管理，不通过重写文件清除。
 
 | 范围         | 当前目录                                                         |
 | ------------ | ---------------------------------------------------------------- |

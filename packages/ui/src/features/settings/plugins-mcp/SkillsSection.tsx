@@ -1,23 +1,21 @@
 /* eslint-disable max-lines -- 技能管理面板需共享筛选、安装与开关交互状态，集中维护更便于一致性 */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Trash2, UploadCloud, WandSparkles } from "lucide-react";
+import { Loader2, Undo2, Trash2, UploadCloud, WandSparkles } from "lucide-react";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { SkillUsageModeSelect } from "./SkillUsageModeSelect.js";
 import type {
-  LCodeProvider,
   SkillCategoryState,
   SkillDiagnostic,
   SkillDiagnosticCode,
   SkillSummary,
-  SkillUsageMode,
   SkillWatchTarget,
   SkillsCapability,
   RemoteTarget,
 } from "@lcode/shared";
-import { LCODE_AGENT_PROVIDER, LCODE_SKILL_CREATOR_ID, resolveSkillUsageMode } from "@lcode/shared";
+import { LCODE_AGENT_PROVIDER, resolveSkillUsageMode } from "@lcode/shared";
 import type { CreateTaskRequest } from "@/features/app-shell/layout/types.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
@@ -27,7 +25,6 @@ import {
   useWorkspaceServicesResolution,
 } from "@/shared/hooks/useWorkspaceServices.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
-import { buildSkillMentionMarkdown } from "@/features/composer/mentions/mentionMarkdown.js";
 import { resolveSkillDisplayDescription } from "@/features/settings/plugins-mcp/model/builtinSkillI18n.js";
 import {
   formatSkillPublishedAt,
@@ -42,7 +39,8 @@ import { filterSkillsForProvider } from "@/features/settings/plugins-mcp/model/s
 import { invalidateDeferredDraftSessionForSkillChange } from "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js";
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
-import { skillCreatorTarget } from "./model/skillCreatorTarget.js";
+import { skillCreatorMention, skillCreatorTarget } from "./model/skillCreatorTarget.js";
+import { useSkillModeActions } from "./hooks/useSkillModeActions.js";
 import { SkillLibrary } from "./SkillLibrary.js";
 import { SkillCategoryMenu } from "./SkillCategoryMenu.js";
 import { SkillCreateDialog } from "./SkillCreateDialog.js";
@@ -124,6 +122,10 @@ function SkillSettings({
   const pluginWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
   const pluginWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
   const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
+  const pluginsLoading = usePluginManagementStore((state) => state.loading);
+  const pluginsUnavailable = usePluginManagementStore((state) =>
+    Boolean(state.error && !state.lastFailedPluginId && !state.marketplaceAvailabilityKnown),
+  );
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
   // useConfirmDialog 是纯 Zustand selector（不含 useState），放在这里不会影响 SkillsSection
   // 既有的「按 useState 调用次序」单测桩（见下方 selectedSkill 附近的注释）。
@@ -158,7 +160,6 @@ function SkillSettings({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
-  const [modeChangePending, setModeChangePending] = useState(false);
   const [watchPaths, setWatchPaths] = useState<SkillWatchTarget[]>([]);
   const [categories, setCategories] = useState<SkillCategoryState>();
   const [filter, setFilter] = useState<string | null>(null);
@@ -169,7 +170,7 @@ function SkillSettings({
   const projectionMatchesTarget =
     !activeWorkspacePath || loadedSkillTargetKey === activeSkillTargetKey;
 
-  useEffect(() => {
+  const loadPlugins = useCallback(() => {
     if (!activeWorkspacePath || !targetServiceResolution.rpcReady) return;
     void initializePlugins({
       workspacePath: activeWorkspacePath,
@@ -185,6 +186,8 @@ function SkillSettings({
     scopeFilter,
     targetServiceResolution.rpcReady,
   ]);
+
+  useEffect(loadPlugins, [loadPlugins]);
 
   const workspaceLabel = getWorkspaceBasename(activeWorkspacePath);
   const connectedRemoteSyncTarget =
@@ -359,46 +362,16 @@ function SkillSettings({
     onRefresh: handleAutoRefresh,
   });
 
-  const setMode = useCallback(
-    async (skillId: string, mode: SkillUsageMode) => {
-      if (!activeWorkspacePath) {
-        return;
-      }
-      setModeChangePending(true);
-      setError(null);
-      try {
-        await skillsService.setMode({
-          workspacePath: activeWorkspacePath,
-          workspaceIdentity: activeWorkspaceIdentity,
-          skillId,
-          mode,
-        });
-        await invalidateDeferredDraftSessionForSkillChange({
-          lcodeSessionService,
-          broadcastService: baseServices.broadcastService,
-          originId: invalidationOriginId,
-          workspacePath: activeWorkspacePath,
-          workspaceIdentity: activeWorkspaceIdentity,
-          reason: "settings-skill-mode",
-        });
-        await Promise.all([loadSkills(false), refreshSharedSkillStoreForCurrentWorkspace()]);
-      } catch (modeError) {
-        setError(modeError instanceof Error ? modeError.message : String(modeError));
-      } finally {
-        setModeChangePending(false);
-      }
-    },
-    [
-      activeWorkspaceIdentity,
-      activeWorkspacePath,
-      baseServices.broadcastService,
-      invalidationOriginId,
-      loadSkills,
-      refreshSharedSkillStoreForCurrentWorkspace,
-      skillsService,
-      lcodeSessionService,
-    ],
-  );
+  const { modeChangePending, resetting, setMode, resetModes } = useSkillModeActions({
+    workspacePath: targetServiceResolution.rpcReady ? activeWorkspacePath : null,
+    workspaceIdentity: activeWorkspaceIdentity,
+    service: skillsService,
+    lcodeSessionService,
+    broadcastService: baseServices.broadcastService,
+    originId: invalidationOriginId,
+    refresh: handleAutoRefresh,
+    setError,
+  });
 
   // 删除本地技能：plugin 作用域技能不可单独删除（由卸载插件管理），调用方已在 UI 层屏蔽其入口。
   // 复用应用根部已挂载的确认弹窗 store（useConfirmDialog），与子智能体删除流程保持一致。
@@ -455,28 +428,20 @@ function SkillSettings({
     ],
   );
 
-  const scopedProviderSkills = useMemo(() => {
-    const allProviderSkills = filterSkillsForProvider(skills, LCODE_AGENT_PROVIDER);
-    const pluginStoreMatchesTarget =
-      (pluginWorkspaceIdentity?.trim() || pluginWorkspacePath || "") ===
-        (activeWorkspaceIdentity?.trim() || activeWorkspacePath || "") &&
-      pluginConfigScope === scopeFilter;
-    return selectSkillsForScope(
-      allProviderSkills,
-      pluginStoreMatchesTarget ? selectPluginsForScope(plugins, installedPlugins, scopeFilter) : [],
-      scopeFilter,
-    );
-  }, [
-    activeWorkspaceIdentity,
-    activeWorkspacePath,
-    installedPlugins,
-    pluginWorkspaceIdentity,
-    pluginWorkspacePath,
-    pluginConfigScope,
-    plugins,
-    scopeFilter,
-    skills,
-  ]);
+  const pluginStoreMatchesTarget =
+    (pluginWorkspaceIdentity?.trim() || pluginWorkspacePath || "") === activeSkillTargetKey &&
+    pluginConfigScope === scopeFilter;
+  const scopedProviderSkills = useMemo(
+    () =>
+      selectSkillsForScope(
+        filterSkillsForProvider(skills, LCODE_AGENT_PROVIDER),
+        pluginStoreMatchesTarget
+          ? selectPluginsForScope(plugins, installedPlugins, scopeFilter)
+          : [],
+        scopeFilter,
+      ),
+    [installedPlugins, pluginStoreMatchesTarget, plugins, scopeFilter, skills],
+  );
   const library = useMemo(
     () =>
       projectSkillLibrary(scopedProviderSkills, categories?.custom ?? [], locale, query, filter),
@@ -529,42 +494,16 @@ function SkillSettings({
   );
   const handleCreateSkill = () => {
     if (!creatorTarget || !onCreateTask) return;
-    const effectiveProvider: LCodeProvider = LCODE_AGENT_PROVIDER;
-    const providerSkills = filterSkillsForProvider(skills, effectiveProvider);
-    // 优先匹配官方启用态技能创建器，避免被未启用项或第三方同名技能截获。
-    const skillCreator =
-      providerSkills.find(
-        (skill) =>
-          skill.name === "skill-creator" &&
-          skill.scope === "plugin" &&
-          skill.enabled &&
-          skill.pluginId === LCODE_SKILL_CREATOR_ID,
-      ) ?? providerSkills.find((skill) => skill.name === "skill-creator" && skill.enabled);
-    const markdown = buildSkillMentionMarkdown("skill-creator", skillCreator?.path);
+    const mention = skillCreatorMention(filterSkillsForProvider(skills, LCODE_AGENT_PROVIDER));
 
     // v4 迁移删除旧 pendingComposerPrefill 后，这个入口仍手工操作 session
     // store，只剩返回聊天页的导航，skill-creator 文本没有进入新 Composer。统一委托
     // Root 的新任务入口，让草稿持久化、workspaceIdentity 隔离和 Composer 插入保持单一路径。
     onCreateTask({
       ...creatorTarget,
-      provider: effectiveProvider,
-      initialPrompt: `${markdown} `,
-      initialPromptMention: {
-        id: `skill:${skillCreator?.id ?? "skill-creator"}`,
-        category: "skills",
-        label: "skill-creator",
-        value: "skill-creator",
-        markdown,
-        ...(skillCreator?.description ? { description: skillCreator.description } : {}),
-        ...(skillCreator
-          ? {
-              data: {
-                path: skillCreator.path,
-                scope: skillCreator.scope,
-              },
-            }
-          : {}),
-      },
+      provider: LCODE_AGENT_PROVIDER,
+      initialPrompt: `${mention.markdown} `,
+      initialPromptMention: mention,
     });
   };
 
@@ -684,14 +623,50 @@ function SkillSettings({
   };
 
   const openCreate = () => (saveCategory ? setDialog("create") : handleCreateSkill());
+  const canReset =
+    activeWorkspacePath &&
+    pluginStoreMatchesTarget &&
+    !pluginsLoading &&
+    !pluginsUnavailable &&
+    scopedProviderSkills.length > 0 &&
+    (scopeFilter === "workspace" || capability?.userScopeAvailable);
+  const resetHint = intl.formatMessage({
+    id: "settings.skills.reset." + (pluginsUnavailable ? "unavailable" : scopeFilter),
+  });
   const skillHeaderActions = (
     <SettingsResourceHeaderActions
-      onRefresh={() => void Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
+      beforeRefresh={
+        <TooltipButton
+          type="button"
+          variant="outline"
+          size="default"
+          className="rounded-lg pointer-coarse:min-h-10 @max-md:px-2"
+          data-testid="skill-reset-modes"
+          disabled={!canReset || modeChangePending}
+          aria-busy={resetting}
+          aria-description={resetHint}
+          hint={resetHint}
+          onClick={() => void resetModes(scopeFilter, scopedProviderSkills)}
+        >
+          {resetting ? (
+            <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden="true" />
+          ) : (
+            <Undo2 data-icon="inline-start" aria-hidden="true" />
+          )}
+          {intl.formatMessage({ id: "settings.skills.reset.label" })}
+        </TooltipButton>
+      }
+      refreshTestId="skill-refresh"
+      refreshDisabled={modeChangePending}
+      onRefresh={() => {
+        loadPlugins();
+        void handleAutoRefresh();
+      }}
       onImport={() => setImportDialogOpen(true)}
       onNew={openCreate}
-      newDisabled={!saveCategory && !(creatorTarget && onCreateTask)}
+      newDisabled={resetting || (!saveCategory && !(creatorTarget && onCreateTask))}
       newTestId="skill-categories-new-skill"
-      importDisabled={!capability?.userScopeAvailable}
+      importDisabled={resetting || !capability?.userScopeAvailable}
       importActionId="settings.skills.import.open"
       newActionId="settings.skills.create.open"
     />
@@ -763,7 +738,10 @@ function SkillSettings({
         </div>
       ) : null}
       {targetServiceResolution.rpcReady && error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
+        >
           {error}
         </div>
       ) : null}

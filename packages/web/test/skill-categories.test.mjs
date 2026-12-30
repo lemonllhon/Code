@@ -6,7 +6,7 @@ import { createSkillsService } from "../../services/src/domains/extensions/skill
 import { join } from "node:path";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 test(
-  "skills settings groups, filters, assigns, creates, renames and removes categories without deleting skills",
+  "skill settings manage categories and restore modes for the selected scope across search and filters",
   { timeout: 150000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -26,7 +26,7 @@ test(
       const personal = width === 1280;
       const service = createSkillsService({ isDesktopRuntime: true });
       await mkdir(workspacePath, { recursive: true });
-      const seed = async (name, description, plugin) => {
+      const seed = async (name, description, plugin, inUserScope = personal) => {
         const base = plugin
           ? join(
               data,
@@ -38,7 +38,7 @@ test(
               plugin,
               "0.1.0",
             )
-          : join(personal ? data : workspacePath, ".lcode");
+          : join(inUserScope ? data : workspacePath, ".lcode");
         if (plugin) {
           await mkdir(join(base, ".lcode-plugin"), { recursive: true });
           await writeFile(
@@ -70,6 +70,7 @@ test(
       };
       await seed("chatcut-video-editor", "Edit a short video.");
       await seed("sample", "Example for this workspace.");
+      await seed("other-scope", "Do not reset this skill.", undefined, !personal);
       await seed("verifiable-delivery", "Prepare checks.", "lemon-workflow");
       await seed("web-gui-tester", "Test websites.", "browser-use");
       await seed("skill-creator", "Create a skill.", "skill-creator");
@@ -80,6 +81,18 @@ test(
       await page.exposeFunction("setSkillMode", ({ skillId, mode }) =>
         service.setMode({ workspacePath, skillId, mode }),
       );
+      const resetRequests = [];
+      const firstReset = Promise.withResolvers();
+      let holdReset;
+      await page.exposeFunction("resetSkillModes", async (request) => {
+        resetRequests.push(request);
+        if (resetRequests.length === 1) {
+          await firstReset.promise;
+          throw new Error("skillModes.stale");
+        }
+        if (holdReset) await holdReset.promise;
+        return service.resetModes({ ...request, workspacePath });
+      });
       await page.exposeFunction("updateSkillCategories", ({ action, expectedRevision }) =>
         service.updateCategories({ workspacePath, action, expectedRevision }),
       );
@@ -114,7 +127,21 @@ test(
         }
       };
       await id("categories-manage").waitFor();
+      const defaults = id("reset-modes");
+      await page.getByRole("button", { name: en ? "Defaults" : "默认", exact: true }).waitFor();
+      assert.equal(
+        await defaults.evaluate((button) => button.nextElementSibling?.dataset.testid),
+        "skill-refresh",
+      );
       await id("group-verification").getByText("verifiable-delivery").waitFor();
+      if (en) {
+        const grouping = await id("by-category").boundingBox();
+        const manage = await id("categories-manage").boundingBox();
+        assert.ok(Math.abs(grouping.y - manage.y) < 4);
+        for (const action of ["reset-modes", "refresh", "categories-new-skill"]) {
+          assert.ok((await id(action).boundingBox()).height >= 40);
+        }
+      }
       await noOverflow();
       await screenshot("list");
       const demandLabel = en ? "On demand" : "按需使用";
@@ -277,13 +304,86 @@ test(
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await id("group-verification").getByText("verifiable-delivery", { exact: true }).waitFor();
       await id("group-uncategorized").getByText("ship-it", { exact: true }).waitFor();
+      await id("filter-" + release.id).click();
+      await id("search").fill("deploy-guide");
+      await editorMode.waitFor({ state: "hidden" });
+      const beforeReset = await service.list({ workspacePath });
+      await defaults.press("Enter");
+      await id("reset-modes").and(page.locator(":disabled")).waitFor();
+      await defaults.evaluate((button) => button.click());
+      assert.ok(await id("refresh").isDisabled());
+      assert.ok(await page.getByRole("combobox", { name: /deploy-guide/ }).isDisabled());
+      firstReset.resolve();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: en ? /Refresh/ : /刷新/ })
+        .waitFor();
+      assert.equal(resetRequests.length, 1);
+      assert.equal(resetRequests[0].workspacePath, "/fixture/repo");
+      assert.equal(resetRequests[0].scope, personal ? "user" : "workspace");
+      assert.deepEqual(
+        resetRequests[0].skills,
+        beforeReset.skills
+          .filter((skill) => skill.scope === "plugin" || skill.scope === resetRequests[0].scope)
+          .map(({ id, mode }) => ({ skillId: id, mode })),
+      );
+      await screenshot("reset-retry");
+      if (en) await defaults.tap();
+      else await defaults.click();
+      await page
+        .getByText(en ? /Restored default modes/ : /已恢复.*项技能的默认/)
+        .first()
+        .waitFor();
+      await screenshot("reset-done");
+      assert.equal(await id("search").inputValue(), "deploy-guide");
+      await id("group-" + release.id)
+        .getByText("deploy-guide", { exact: true })
+        .waitFor();
+      await id("search").fill("");
+      await id("filter-all").click();
+      await editorMode.getByText(en ? "Manual only" : "仅手动", { exact: true }).waitFor();
+      await defaults.click();
+      await page
+        .getByText(en ? /already use their defaults/ : /已是默认/)
+        .first()
+        .waitFor();
+      await noOverflow();
+      await page.reload({ timeout: 30000 });
+      await editorMode.getByText(en ? "Manual only" : "仅手动", { exact: true }).waitFor();
+      await id("group-" + release.id)
+        .getByText("deploy-guide", { exact: true })
+        .waitFor();
       await id("categories-new-skill").click();
       await id("create-ai").click();
-      assert.match(await id("ai-prompt").textContent(), /skill-creator/);
+      assert.match(
+        await id("ai-prompt").textContent(),
+        /^\[\$skill-creator:skill-creator\]\(.*SKILL\.md\)\s*$/,
+      );
       assert.deepEqual(JSON.parse(await id("ai-target").textContent()), [
         "/fixture/repo",
         { workspacePath: "/fixture/repo", localProjectId: "project-B" },
       ]);
+      if (personal) {
+        // 用户范围提交过程中切换到项目。共享插件更新应能热同步，提示只属于原页面。
+        const creatorMode = page.getByRole("combobox", {
+          name: "使用模式：skill-creator",
+          exact: true,
+        });
+        await creatorMode.click();
+        await page.getByRole("option", { name: "仅手动", exact: true }).click();
+        await creatorMode.getByText("仅手动", { exact: true }).waitFor();
+        holdReset = Promise.withResolvers();
+        await defaults.click();
+        await defaults.and(page.locator(":disabled")).waitFor();
+        await page.evaluate(() => window.setSkillScope("workspace"));
+        await page.getByText("other-scope", { exact: true }).first().waitFor();
+        await creatorMode.getByText("仅手动", { exact: true }).waitFor();
+        assert.ok(await defaults.isEnabled());
+        holdReset.resolve();
+        await creatorMode.getByText("按需使用", { exact: true }).waitFor();
+        assert.equal(resetRequests.at(-1).scope, "user");
+        assert.equal(await page.getByText(/已恢复.*项技能的默认/).count(), 0);
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }

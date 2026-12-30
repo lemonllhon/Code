@@ -1,4 +1,16 @@
 export const skillUsageModesZhCN = {
+  "settings.skills.reset.label": "默认",
+  "settings.skills.reset.user":
+    "恢复用户范围内全部技能的默认使用模式，包括筛选隐藏的技能。保留分类。",
+  "settings.skills.reset.workspace":
+    "恢复当前项目全部技能的默认使用模式，包括筛选隐藏的技能。保留分类。",
+  "settings.skills.reset.done": "已恢复 {count} 项技能的默认使用模式。",
+  "settings.skills.reset.unchanged": "全部技能已是默认使用模式。",
+  "settings.skills.reset.unavailable": "插件列表加载失败。请刷新后重试。",
+  "settings.skills.reset.stale": "技能列表或使用模式已变化。请刷新后重试。",
+  "settings.skills.reset.override": "项目设置覆盖了部分技能的使用模式。请检查项目配置后重试。",
+  "settings.skills.reset.invalid": "技能配置格式有误。请修正后重试。",
+  "settings.skills.reset.failed": "未能恢复默认使用模式。请刷新后重试。",
   "settings.skills.mode.label": "使用模式：{name}",
   "settings.skills.mode.auto": "自动使用",
   "settings.skills.mode.on-demand": "按需使用",
@@ -16,6 +28,19 @@ export const skillUsageModesZhCN = {
 };
 
 export const skillUsageModesEnUS = {
+  "settings.skills.reset.label": "Defaults",
+  "settings.skills.reset.user":
+    "Restore default modes for all user skills, including filtered results. Categories stay the same.",
+  "settings.skills.reset.workspace":
+    "Restore default modes for all skills in this project, including filtered results. Categories stay the same.",
+  "settings.skills.reset.done": "Restored default modes. Skills updated: {count}.",
+  "settings.skills.reset.unchanged": "All skills already use their defaults.",
+  "settings.skills.reset.unavailable": "Couldn’t load plugins. Refresh and try again.",
+  "settings.skills.reset.stale": "Skills or modes have changed. Refresh and try again.",
+  "settings.skills.reset.override":
+    "Project settings override some skill modes. Check the project configuration and try again.",
+  "settings.skills.reset.invalid": "Fix the invalid skill configuration and try again.",
+  "settings.skills.reset.failed": "Couldn’t restore default modes. Refresh and try again.",
   "settings.skills.mode.label": "Usage mode: {name}",
   "settings.skills.mode.auto": "Automatic",
   "settings.skills.mode.on-demand": "On demand",

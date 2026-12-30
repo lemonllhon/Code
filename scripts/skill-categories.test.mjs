@@ -34,6 +34,9 @@ test("every shipped SKILL has a default category, user selection wins and never 
   }
   assert.ok(covered >= 16);
   assert.equal(resolveSkillCategoryId({ name: "chatcut-video-editor" }, []), "media");
+  for (const name of ["session-projection", "upstream-absorption"])
+    assert.equal(resolveSkillCategoryId({ name }, []), "development");
+  assert.equal(resolveSkillCategoryId({ name: "public-content-check" }, []), "verification");
   assert.equal(resolveSkillCategoryId({ name: "my-unknown" }, []), "uncategorized");
   assert.equal(resolveSkillCategoryId({ name: "toString" }, []), "uncategorized");
 });

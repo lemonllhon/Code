@@ -22,7 +22,7 @@ description: Create, edit, debug and iteratively improve LCode skills. Use for w
 `.lcode/skills/<name>/` 新建；明确路径或 User 范围优先，支持 `.agents/skills/`。
 已有技能编辑原目录，不复制一份同名技能掩盖问题，不改无关宿主的目录。
 
-Node 可用时用当前技能目录的 `scripts/init-skill.mjs` 创建草稿：
+沿用用户指定的默认模式。自动使用为 `--mode auto`，按需使用为 `--mode on-demand`，仅手动为 `--mode manual`。未指定时创建器保留自动默认值。编辑已有技能保留原声明。Node 可用时用当前技能目录的 `scripts/init-skill.mjs` 创建草稿。
 
 ```text
 node <技能目录>/scripts/init-skill.mjs project-review --description "Review this project's changes and report actual checks" --path .lcode/skills --resources references,evals

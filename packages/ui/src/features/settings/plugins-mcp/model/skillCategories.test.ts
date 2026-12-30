@@ -1,5 +1,5 @@
 import test from "node:test";
-import { skillCreatorTarget } from "./skillCreatorTarget.js";
+import { skillCreatorMention, skillCreatorTarget } from "./skillCreatorTarget.js";
 import assert from "node:assert/strict";
 import type { SkillSummary } from "@lcode/shared";
 import { projectSkillLibrary } from "./skillCategories.js";
@@ -32,6 +32,24 @@ test("search across localized categories and descriptions preserves source group
   assert.equal(project("DEPLOY", "verification").count, 0);
   assert.equal(project("DEPLOY", "verification").total, 1);
   assert.equal(resolveSkillDisplayDescription(sample("verifiable-delivery"), "zh-CN"), "Original");
+});
+
+test("AI skill creator qualifies the official mention even if a personal copy comes first", () => {
+  const personal = sample("skill-creator");
+  const official = {
+    ...sample("skill-creator", "skill-creator"),
+    id: "official-creator",
+    path: "/fixture/official/skills/skill-creator/SKILL.md",
+    pluginId: "skill-creator@lcode-plugins-official",
+  };
+  const mention = skillCreatorMention([personal, official]);
+  assert.equal(mention.value, "skill-creator:skill-creator");
+  assert.equal(mention.markdown, "[$skill-creator:skill-creator](" + official.path + ")");
+  assert.equal(mention.data?.path, official.path);
+  const fallback = skillCreatorMention([personal, { ...official, enabled: false }]);
+  assert.equal(fallback.value, "skill-creator");
+  assert.equal(fallback.markdown, "[$skill-creator](" + personal.path + ")");
+  assert.equal(skillCreatorMention([]).markdown, "$skill-creator");
 });
 
 test("AI skill creator pins the selected identity and project and never falls back to a different host", () => {

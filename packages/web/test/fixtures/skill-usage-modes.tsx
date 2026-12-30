@@ -112,6 +112,12 @@ const services = {
       localStorage.setItem(storageKey, skillUsageModeSchema.parse(mode));
       dispatchEvent(new Event("fixture-mode-changed"));
     },
+    resetModes: async () => {
+      const changed = readMode() === "auto" ? 0 : 1;
+      localStorage.removeItem(storageKey);
+      dispatchEvent(new Event("fixture-mode-changed"));
+      return { changed };
+    },
   },
   pluginManagementService: {
     listPlugins: async () => ({ plugins: [], diagnostics: [] }),

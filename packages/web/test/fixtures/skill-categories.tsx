@@ -19,12 +19,15 @@ applyTheme(locale === "en-US" ? "zai-dark" : "kraft");
 const host = window as unknown as {
   listSkills: ISkillsService["list"];
   setSkillMode: ISkillsService["setMode"];
+  resetSkillModes: ISkillsService["resetModes"];
+  setSkillScope: (scope: "user" | "workspace") => void;
   updateSkillCategories: NonNullable<ISkillsService["updateCategories"]>;
 };
 const services = {
   skillsService: {
     list: host.listSkills,
     setMode: host.setSkillMode,
+    resetModes: host.resetSkillModes,
     updateCategories: host.updateSkillCategories,
   },
   pluginManagementService: {
@@ -45,7 +48,7 @@ const services = {
   lcodeSessionService: { closeSession: async () => {} },
 } as unknown as IServiceAccessor;
 
-function App() {
+function App({ scope }: { scope: "user" | "workspace" }) {
   const [search, setSearch] = useState("");
   const [target, setTarget] = useState("");
   const [draft, setDraft] = useState("");
@@ -65,7 +68,7 @@ function App() {
                 <SkillsSection
                   workspacePath="/fixture/repo"
                   localProjectId="project-B"
-                  scopeFilter={params.has("personal") ? "user" : "workspace"}
+                  scopeFilter={scope}
                   searchQuery={search}
                   onCreateTask={(req) => {
                     if (typeof req !== "object") return;
@@ -87,4 +90,6 @@ function App() {
     </ServiceProvider>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+host.setSkillScope = (scope) => root.render(<App scope={scope} />);
+host.setSkillScope(params.has("personal") ? "user" : "workspace");

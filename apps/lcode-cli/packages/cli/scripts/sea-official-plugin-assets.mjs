@@ -64,7 +64,7 @@ const officialSeaPlugins = [
       "skills/skill-creator/references/testing.md",
     ],
     rootPath: join("plugins", "skill-creator-plugin"),
-    version: "0.2.0",
+    version: "0.2.1",
   },
   {
     marketplace: "lcode-plugins-official",

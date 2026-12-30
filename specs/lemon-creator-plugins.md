@@ -3,7 +3,7 @@
 ## 产品规则
 
 - 新增本仓库维护的 `plugin-creator` 与 `skill-creator` 两个内置内容插件，作者 Lemon、
-  版本 `0.1.0`，canonical 身份使用 `@lcode-plugins-official`。默认启用，精确兼容旧
+  版本分别为 `0.1.0` 和 `0.2.1`，canonical 身份使用 `@lcode-plugins-official`。默认启用，精确兼容旧
   `@zcode-plugins-official` 身份；保留显式关闭、options、scope 和第三方同名隔离。
 - 原创建器只作功能与许可参考，不从旧用户缓存发布。新插件使用 LCode 的真实
   `.lcode-plugin/plugin.json`、`${LCODE_PLUGIN_ROOT}`、配置/发现/安装规则，保留 MIT
@@ -21,6 +21,7 @@
 - 技能创建器覆盖意图提取、当前 LCode 格式与路径、创建/编辑、触发描述、渐进加载、
   实际提示词试用和反馈迭代。默认项目 `.lcode/skills/`，用户明确路径优先，支持
   `.agents/skills/`；不错误宣称项目技能总优先或同名只发现一个。
+- 技能创建器与设置页共享新技能的三种启用模式。`init-skill.mjs --mode auto|on-demand|manual` 省略时沿用自动，按需与仅手动使用 [技能声明](skill-usage-modes.md)。非法值在创建目录前拒绝。设置页“默认”恢复这个声明。编辑已有技能应保留原模式，除非用户指定修改。
 - 提供仅依赖 Node 的技能初始化、可携带预检和评估用例格式校验；不引入 Python/
   私有服务依赖。评估工具只验证用例，模型行为评估必须实际运行并记录结果，不能伪造
   触发率/准确率。普通 Desktop 没有命令运行时的场景可用现有文件工具和 UI 完成。

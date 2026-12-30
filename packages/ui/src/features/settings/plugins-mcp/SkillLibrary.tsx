@@ -178,7 +178,7 @@ export function SkillLibrary({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2 @max-md:w-full @max-md:justify-between">
+        <div className="flex flex-wrap items-center gap-2 @max-md:contents">
           {onManage && (
             <Button
               type="button"
@@ -196,7 +196,9 @@ export function SkillLibrary({
               <span className="@md:hidden">{t("manageShort")}</span>
             </Button>
           )}
-          {actions}
+          <div className="@max-md:w-full @max-md:[&>div]:justify-between @max-md:[&_button]:min-h-10 @max-md:[&_button]:min-w-10">
+            {actions}
+          </div>
         </div>
       </div>
       {!onManage && <p className="text-ui-sm text-foreground-subtle">{t("readOnly")}</p>}

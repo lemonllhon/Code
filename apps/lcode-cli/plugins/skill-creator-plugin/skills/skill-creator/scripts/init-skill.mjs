@@ -8,6 +8,7 @@ export async function initSkill({
   name,
   parentPath = resolve(".lcode", "skills"),
   description,
+  mode = "auto",
   body = "This is an authoring draft. Define the actual inputs, requested procedure, available dependencies and verifiable output before using it as a completed skill.",
   resources = [],
 }) {
@@ -18,10 +19,14 @@ export async function initSkill({
   if (resources.some((resource) => !RESOURCE_TYPES.includes(resource)))
     throw new Error("Unsupported skill resource directory");
   if (typeof body !== "string" || !body.trim()) throw new Error("Skill instructions are required");
+  if (!["auto", "on-demand", "manual"].includes(mode))
+    throw new Error("Unsupported skill mode. Choose auto, on-demand or manual.");
   const root = await claimSkillDirectory(parentPath, name);
   const content = [
     "---",
     "name: " + name,
+    ...(mode === "manual" ? ["disable-model-invocation: true"] : []),
+    ...(mode === "on-demand" ? ["lcode-usage-mode: on-demand"] : []),
     "description: |-",
     ...description
       .trim()
@@ -44,17 +49,19 @@ runCli(import.meta.url, async () => {
     options: {
       path: { type: "string" },
       description: { type: "string" },
+      mode: { type: "string" },
       resources: { type: "string" },
     },
   });
   if (positionals.length !== 1)
     throw new Error(
-      "Usage: node init-skill.mjs <name> --description <purpose and trigger> [--path parent] [--resources references,scripts,assets,evals]",
+      "Usage: node init-skill.mjs <name> --description <purpose and trigger> [--mode auto|on-demand|manual] [--path parent] [--resources references,scripts,assets,evals]",
     );
   const root = await initSkill({
     name: positionals[0],
     parentPath: values.path,
     description: values.description,
+    mode: values.mode,
     resources: values.resources
       ? values.resources
           .split(",")

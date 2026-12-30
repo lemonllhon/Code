@@ -49,7 +49,7 @@ test("两个 Lemon 创建器默认可用，命令与技能关联，显式关闭�
     const metadata = outcome.plugins.find((p) => p.id === id);
     assert.ok(metadata);
     assert.equal(metadata.author, "Lemon");
-    assert.equal(metadata.version, name === "skill-creator" ? "0.2.0" : "0.1.0");
+    assert.equal(metadata.version, name === "skill-creator" ? "0.2.1" : "0.1.0");
     assert.equal(metadata.enabled, true);
     const manifest = await sourceJson(join(metadata.rootPath, ".lcode-plugin/plugin.json"));
     assert.equal(manifest.author.name, "Lemon");
@@ -286,6 +286,28 @@ test("插件预检识别缺文件与链接越界；目录名不被误用为插�
   await writeFile(manifestPath, JSON.stringify(manifest));
   assert.ok((await preflightPlugin(plugin)).length > 0);
   assert.equal(await readFile(join(outside, "private.txt"), "utf8"), "retained");
+});
+
+test("创建器设置的初始模式可被 LCode 读取，错误值不创建目录", async (t) => {
+  const root = await fixture(t);
+  const parentPath = join(root, ".lcode/skills");
+  const { initSkill } = await script("skill-creator", "init-skill");
+  const adapter = createNodeSkillAdapter({ homeDirectory: join(root, "empty-home") });
+  for (const mode of ["auto", "on-demand", "manual"]) {
+    const name = "skill-" + mode;
+    await initSkill({ name, parentPath, mode, description: "Test the selected mode." });
+    const { metadata } = await adapter.loadSkill({ name, workingDirectory: root });
+    assert.equal(metadata.policy?.allowImplicitInvocation !== false, mode === "auto", mode);
+    assert.equal(!!metadata.policy?.onDemand, mode === "on-demand", mode);
+  }
+  const invalid = {
+    parentPath,
+    mode: "disabled",
+    name: "unsupported-mode",
+    description: "Invalid setting",
+  };
+  await assert.rejects(initSkill(invalid), /mode/);
+  await assert.rejects(access(join(parentPath, invalid.name)), { code: "ENOENT" });
 });
 
 test("技能初始化可被真实 LCode loader 发现，修改验证与引用问题有证据", async (t) => {

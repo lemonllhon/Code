@@ -13,6 +13,12 @@ export interface ISkillsService {
   updateCategories?(params: SkillCategoryRequest): Promise<SkillCategoryResult>;
   getConflictPolicy?(): Promise<SkillConflictPolicy>;
   setConflictPolicy?(policy: SkillConflictPolicy): Promise<SkillConflictPolicy>;
+  resetModes(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    scope: "user" | "workspace";
+    skills: Array<{ skillId: string; mode: SkillUsageMode }>;
+  }): Promise<{ changed: number }>;
   setMode(params: {
     workspacePath: string;
     workspaceIdentity?: string;

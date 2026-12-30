@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   Download,
   Loader2,
@@ -17,6 +18,7 @@ import {
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
 interface SettingsResourceHeaderActionsProps {
+  beforeRefresh?: ReactNode;
   onRefresh?: () => void;
   onImport?: () => void;
   onExport?: () => void;
@@ -36,6 +38,7 @@ interface SettingsResourceHeaderActionsProps {
 }
 
 export function SettingsResourceHeaderActions({
+  beforeRefresh,
   onRefresh,
   onImport,
   onExport,
@@ -100,6 +103,7 @@ export function SettingsResourceHeaderActions({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {beforeRefresh}
       {onRefresh ? (
         <ControlHintTooltip title={resolvedRefreshLabel}>
           <Button

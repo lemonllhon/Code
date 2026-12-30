@@ -134,6 +134,18 @@ test(
       assert.equal(await trigger.isEnabled(), true);
       await page.evaluate(() => sessionStorage.removeItem("fail-mode-write"));
 
+      // 模式恢复后，同一页已打开的引用菜单和提示词应同步更新。
+      const sampleMention = page
+        .getByTestId("manual-picker")
+        .getByRole("button", { name: "sample", exact: true });
+      await trigger.click();
+      await page.getByRole("option", { name: english ? "Disabled" : "停用", exact: true }).click();
+      await sampleMention.waitFor({ state: "hidden" });
+      await page.getByTestId("skill-reset-modes").click();
+      await sampleMention.waitFor();
+      await trigger.getByText(english ? "Automatic" : "自动使用", { exact: true }).waitFor();
+      assert.match(await page.getByTestId("default-prompt").innerText(), /sample/);
+
       // 验证磁盘新建技能热更新：无需刷新页面或重开客户端，设置页与已打开的引用面板同步出现新技能并自动升级目录监听
       assert.deepEqual(
         await page.evaluate(() =>

@@ -35,6 +35,8 @@ const presets: Record<SkillBuiltinCategoryId, readonly string[]> = {
     "speed-up-perf",
     "dep-refs",
     "architecture-governance",
+    "session-projection",
+    "upstream-absorption",
   ],
   verification: [
     "verifiable-delivery",
@@ -45,6 +47,7 @@ const presets: Record<SkillBuiltinCategoryId, readonly string[]> = {
     "receiving-code-review",
     "code-review",
     "test-reliability",
+    "public-content-check",
     "dogfood",
   ],
   planning: [

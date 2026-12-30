@@ -77,7 +77,7 @@ export const OFFICIAL_CREATOR_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinit
   {
     defaultEnabled: true,
     name: "skill-creator",
-    version: "0.2.0",
+    version: "0.2.1",
     listing: {
       author: {
         name: "Lemon",

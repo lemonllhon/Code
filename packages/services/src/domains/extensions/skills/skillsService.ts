@@ -14,11 +14,7 @@ import type {
   SkillUsageMode,
   SkillWatchTarget,
 } from "@lcode/shared";
-import {
-  declaredSkillUsageMode,
-  resolveSkillModeOverride,
-  skillUsageModeSchema,
-} from "@lcode/shared";
+import { declaredSkillUsageMode, skillUsageModeSchema } from "@lcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readSkillMetadata } from "./skillMetadata.js";
@@ -47,9 +43,14 @@ import {
   resolveInsidePluginRoot,
 } from "#src/domains/extensions/plugins/pluginConfigDiscovery.js";
 import {
-  readConfigDocument,
-  updateConfigDocument,
-} from "#src/domains/extensions/remote-sync/configDocument.js";
+  readSkillModeMap,
+  resetRequest,
+  restoreSkillDefaults,
+  reviewRequest,
+  writeSkillMode,
+  type ReviewedSkillModes,
+  type SkillModeMap,
+} from "./skillModeDefaults.js";
 
 interface DiscoverResult {
   skills: SkillSummary[];
@@ -422,85 +423,8 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function normalizeSkillConfigPath(path: string): string {
-  // 修复依据：统一 `/` 与 Windows 盘符大小写，避免 `C:/` 与 `c:/` 导致模式覆盖失效。
-  return normalizeConfigFilePathKey(path);
-}
-
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-type SkillModeMap = Record<string, SkillUsageMode | undefined>;
-
-function readSkillModeMapFromConfig(config: Record<string, unknown>): SkillModeMap {
-  const result: SkillModeMap = {};
-  // 与 CLI 解析顺序一致，复数 skills 覆盖旧单数 skill，避免设置页和运行态产生两份事实。
-  for (const source of [config.skill, config.skills]) {
-    if (!isObjectRecord(source)) continue;
-    for (const [path, value] of Object.entries(source)) {
-      if (!isAbsolute(path) || !isObjectRecord(value)) continue;
-      // 修复依据：单条损坏 mode 不能用 parse 抛未捕获 ZodError 导致整个技能列表崩溃，改用 safeParse 跳过非法条目。
-      const parsedMode =
-        value.mode === undefined
-          ? { success: true as const, data: undefined }
-          : skillUsageModeSchema.safeParse(value.mode);
-      if (!parsedMode.success) continue;
-      result[normalizeSkillConfigPath(path)] = resolveSkillModeOverride({
-        mode: parsedMode.data,
-        enable: typeof value.enable === "boolean" ? value.enable : undefined,
-      });
-    }
-  }
-  return result;
-}
-
-async function readSkillModeMap(workspacePath?: string): Promise<SkillModeMap> {
-  const userConfig = await readConfigDocument(getUserCliConfigPath());
-  let merged = readSkillModeMapFromConfig(userConfig);
-  if (workspacePath) {
-    // 修复依据：合并工作区 `.lcode/config.json` 中的技能模式覆盖，与 CLI 运行态保持一致。
-    for (const projectConfigPath of await collectWorkspaceCliConfigPaths(workspacePath)) {
-      const projectConfig = await readConfigDocument(projectConfigPath);
-      merged = { ...merged, ...readSkillModeMapFromConfig(projectConfig) };
-    }
-  }
-  return merged;
-}
-
-async function writeSkillMode(path: string, mode: SkillUsageMode | undefined): Promise<void> {
-  const normalizedPath = normalizeSkillConfigPath(path);
-  // 修复依据：此前直接裸 readFile+writeFile 且在读失败时回退 `{}`，并发写入插件/MCP/命令配置时
-  // 会静默清空整个 `~/.lcode/cli/config.json`；改为经带文件锁和原子替换的 updateConfigDocument 写入。
-  await updateConfigDocument(getUserCliConfigPath(), (current) => {
-    const nextConfig: Record<string, unknown> = { ...current };
-    const skillsConfig = isObjectRecord(current.skills) ? { ...current.skills } : {};
-    const legacySkillConfig = isObjectRecord(current.skill) ? { ...current.skill } : undefined;
-    // 清除同一路径的旧 enable 与单数覆盖，否则恢复 auto 后会再次落回旧停用值。
-    if (legacySkillConfig) {
-      for (const key of Object.keys(legacySkillConfig)) {
-        if (normalizeSkillConfigPath(key) === normalizedPath) delete legacySkillConfig[key];
-      }
-      if (Object.keys(legacySkillConfig).length > 0) {
-        nextConfig.skill = legacySkillConfig;
-      } else {
-        delete nextConfig.skill;
-      }
-    }
-    for (const key of Object.keys(skillsConfig)) {
-      if (normalizeSkillConfigPath(key) === normalizedPath) delete skillsConfig[key];
-    }
-    // 仅清理技能时删除覆盖。显式 auto 必须持久化，否则下次发现会退回文件声明的仅手动模式。
-    if (mode !== undefined) {
-      skillsConfig[path.replaceAll("\\", "/")] = { mode };
-    }
-    if (Object.keys(skillsConfig).length > 0) {
-      nextConfig.skills = skillsConfig;
-    } else {
-      delete nextConfig.skills;
-    }
-    return nextConfig;
-  });
 }
 
 interface SkillRootDescriptor {
@@ -741,13 +665,28 @@ function resolveCapabilities(options?: SkillsServiceOptions): SkillsCapability {
 
 function attachUsageMode(skills: SkillSummary[], modeByPath: SkillModeMap): SkillSummary[] {
   return skills.map((skill) => {
-    const mode = modeByPath[normalizeSkillConfigPath(skill.path)] ?? skill.mode ?? "auto";
+    const mode = modeByPath[normalizeConfigFilePathKey(skill.path)] ?? skill.mode ?? "auto";
     return { ...skill, mode, enabled: mode !== "disabled" };
   });
 }
 
+/** 仅本机审核分配使用，不挂到对外服务或 RPC。 */
+export async function applyReviewedSkillModes(params: ReviewedSkillModes) {
+  const request = reviewRequest.parse(params);
+  const { skills } = await discoverSkills({ ...request, provider: "glm", includeUserSkills: true });
+  return restoreSkillDefaults(request, skills);
+}
+
 export function createSkillsService(options?: SkillsServiceOptions): ISkillsService {
   let writeQueue = Promise.resolve();
+  const enqueue = <T>(run: () => Promise<T>) => {
+    const queued = writeQueue.then(run, run);
+    writeQueue = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  };
 
   return {
     async list(params): Promise<SkillsListResult> {
@@ -796,9 +735,23 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       await this.setMode({ ...params, mode: params.enabled ? "auto" : "disabled" });
     },
 
+    async resetModes(params) {
+      const request = resetRequest.parse(params);
+      const { userScopeAvailable } = resolveCapabilities(options);
+      if (request.scope === "user" && !userScopeAvailable) throw new Error("skillModes.scope");
+      return enqueue(async () => {
+        const { skills } = await discoverSkills({
+          ...request,
+          provider: "glm",
+          includeUserSkills: userScopeAvailable,
+        });
+        return restoreSkillDefaults(request, skills);
+      });
+    },
+
     async setMode(params): Promise<void> {
       const mode = skillUsageModeSchema.parse(params.mode);
-      const runUpdate = async () => {
+      return enqueue(async () => {
         const provider = "glm";
         const capability = resolveCapabilities(options);
         const { skills } = await discoverSkills({
@@ -812,11 +765,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
           throw new Error(`Skill not found: ${params.skillId}`);
         }
         await writeSkillMode(skill.path, mode);
-      };
-
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+      });
     },
 
     async copyToCommon(params: {
