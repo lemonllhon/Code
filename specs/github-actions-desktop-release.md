@@ -81,6 +81,12 @@ sequenceDiagram
 - 默认工具沿用 electron-builder 的宿主架构、校验和与镜像下载机制。保留自定义工具入口。每次 `dmgbuild` 自身的卸载退避结束后，若仍占用，清理最多尝试三次，间隔 1、2 秒；再次制盘前等待 5 秒。非占用错误、无法确认清理、再次制盘失败或校验失败均阻断交付，不能走外层下载重试。
 - 验收覆盖直接成功、占用后恢复、已卸载、其他卷及设备复用、诊断受限、持续占用、非目标错误和校验失败。跨平台模拟不替代两种 macOS Runner 的真实制盘和更新产物验收。
 
+### v7.0.8 技能按需加载、工作流验收与电脑控制接管（2026-12-30）
+
+- 自 v7.0.7 至源码基线 `b7c64bbd` 共 16 个提交。技能支持分类、按需搜索和按范围恢复默认模式；工作流交付与评审使用执行证据；任务卡支持停止单个子任务，Computer Use 接入 Helper 1.0.9。Rust 桌面助手相关内容为设计规划，不是本版可用功能。
+- 内置 OAuth Worker 连续两次重建均无差异，3128 项发行输入核验通过，18 项已登记材料缺口保留。技能决策、原回合接管、停止子任务及工作流验收的专项测试共 58 项通过。
+- 移动 Web 从本版附注标签对应的源码构建，在产物提交 `54c3f0b24` 上刷新；按路径和 SHA-256 比较两次构建，发布后分别核对主分支、标签对象和解引用提交、产物分支。
+
 ### v7.0.7 远端部署锁等待诊断与摘要后原回合只读恢复（2026-12-30）
 
 - 桌面版本从 `7.0.6` 更新至 `7.0.7`，发行源码基线为 `74008cc9`（自 v7.0.6 以来 2 个修复提交，7 文件变更，70 插入/9 删除，本轮无独立前置修复）。`1c802a21`（#48）区分远端部署锁竞争与等待者超时：远端脚本观察到已有锁目录时只报告一次，不读取或公开持有者内容；客户端与远端超时均将 token 标为 `waiter=<ownerToken>` 并提示先检查正在进行的远端部署或上传，不延长等待期限、不改变锁归属；锁路径被普通文件占用时立即报路径冲突，不按过期锁移动或删除用户文件。同步更新 `specs/remote-deploy-lock-and-download-failure.md` 与 `packages/server/src/remote/remoteDeployLock.test.ts`。`74008cc9`（#49）修复内置 OAuth `aeon-client.mjs` 摘要后无完成事件直接 EOF、读取异常与流内原线程缺失的观察中断：`summaryInterrupted` 不再要求读失败，仅在已知原回合 ID 时走只读重挂；明确缺失才允许一次 Resume 原线程再 Attach，恢复后以 `skipReplayedSummary` 屏蔽重复摘要，不重发任何工具回执。同步更新 `specs/tool-acknowledgement-progress.md`、`packages/provider-node/bundled-oauth/lemon-codex/test/tool-turn-recovery.test.mjs` 及 `third-party/inventory.json` 中该来源文件的 2 处哈希（SHA-256 `609aa704426b06b0c753b11b73f7caf93b891e32de858132fa9495f645468eee`）。
