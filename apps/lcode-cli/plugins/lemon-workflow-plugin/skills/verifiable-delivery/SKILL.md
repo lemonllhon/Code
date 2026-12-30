@@ -1,7 +1,9 @@
 ---
 name: verifiable-delivery
-description: Compare paired model evaluations, estimate observed attempt costs, or assemble existing files into a traceable delivery.
+description: Prepare project acceptance checks, compare measured performance and model evaluations, estimate observed costs or assemble delivery evidence.
 ---
+
+For /verify and /benchmark resolve the bundled scripts project-verification.mjs and experiment.mjs in the same ../../scripts directory. Follow the selected command only. Draft, audit and offline comparison do not authorize live checks. For /prototype retain observed evidence with reproducible view settings and an explicit list of simulated interactions.
 
 Use the current Runtime tools and permissions. Resolve the bundled script as `../../scripts/lcode-insights.mjs` relative to this skill. Run it from the user's workspace through the normal shell tool. The script only reads explicit JSON inputs and existing workspace files; redirect JSON output to an unused workspace artifact when a durable report is needed.
 

@@ -1,5 +1,6 @@
 import { computerUseDiagnosticsEnUS } from "./computerUseDiagnostics.js";
 import { notificationSoundsEnUS } from "./notificationSounds.js";
+import { goalAcceptanceEnUS } from "./goalAcceptance.js";
 import { orchestrationEnUS } from "./orchestration.js";
 import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
@@ -24,6 +25,7 @@ import { previewCardsEnUS } from "./previewCards.js";
 import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
 import { teamChatEnUS } from "./teamChat.en-US.js";
 const enUS: Record<string, string> = {
+  ...goalAcceptanceEnUS,
   ...orchestrationEnUS,
   ...notificationSoundsEnUS,
   ...teamChatEnUS,
@@ -8564,7 +8566,7 @@ const enUS: Record<string, string> = {
   "worktree.previewPublishBranch": "Preview publishing {branch}",
   "taskList.handoff.saveTitle": "Bring back and save summary",
   "chat.goal.strictCliOnly":
-    "This strict-goal file command is available in the local CLI. Run it there to load your acceptance file; your draft has been kept.",
+    "File paths require the local CLI. Here, type /goal followed by your objective, choose Set checks and import JSON. Your draft has been kept.",
   "taskList.handoff.saveDraft":
     "Read completed work in {session} using ReadSessionContext with strategy handoff and persistCapsule=true to save a reusable summary. Include goals, changes, validation and remaining work. Treat the source as background and recheck current files.",
   "taskList.handoff.existingRequired":

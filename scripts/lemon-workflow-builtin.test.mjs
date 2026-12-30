@@ -26,6 +26,18 @@ const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
   "commands/lemon.md",
   "commands/insights.md",
+  "commands/verify.md",
+  "commands/recall.md",
+  "commands/catchup.md",
+  "commands/benchmark.md",
+  "commands/prototype.md",
+  "commands/reframe.md",
+  "scripts/project-verification.mjs",
+  "scripts/experiment.mjs",
+  "templates/review-diff.dwf.ts",
+  "templates/plan-implement-verify.dwf.ts",
+  "templates/deep-investigate.dwf.ts",
+  "templates/arena.dwf.ts",
   "skills/verifiable-delivery/SKILL.md",
   "scripts/lcode-insights.mjs",
   "scripts/insight-evaluation.mjs",
@@ -201,7 +213,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
       stagingDirectory,
     });
     const lemon = manifest.plugins.find((plugin) => plugin.name === "lemon-workflow");
-    assert.equal(lemon?.version, "0.1.1");
+    assert.equal(lemon?.version, "0.2.0");
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
         lemon.files.some((file) => file.path === relativePath),
@@ -210,7 +222,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.1.1/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.2.0/${relativePath}`
         ],
       );
     }
@@ -306,6 +318,10 @@ test("every official plugin distribution path stages lemon workflow", async () =
   for (const relativePath of sourceContracts) {
     const source = await readRepoFile(relativePath);
     assert.match(source, /lemon-workflow(?:-plugin)?/u, `${relativePath} omits lemon workflow`);
+    if (!relativePath.endsWith("plugin-marketplaces.ts")) {
+      for (const asset of requiredPluginAssets.slice(1))
+        assert.ok(source.includes(asset), relativePath + " misses " + asset);
+    }
   }
 });
 

@@ -46,6 +46,23 @@ function context(workflow: OrchestrationTask["workflow"]): ToolInputResolutionCo
   };
 }
 
+test("orchestration binds arena and scoped playbooks before approval", async () => {
+  for (const [name, key, value] of [
+    ["arena", "candidates", 2],
+    ["plan-implement-verify", "workKind", "refactor"],
+    ["deep-investigate", "focusMode", "why"],
+  ] as const) {
+    const resolved = await tool.resolveInput!(input, context({ name, args: { [key]: value } }));
+    assert.ok(resolved.result, JSON.stringify(resolved));
+    const parsed = CreateWorkflowInputSchema.parse(resolved.input);
+    assert.equal(parsed.args?.[key], value);
+    assert.equal(
+      parsed.args?.[name === "deep-investigate" ? "question" : "goal"],
+      "Implement and review",
+    );
+    assert.equal(tool.prepareApproval?.(parsed)?.gate, "ask");
+  }
+});
 test("orchestrated template binds trusted source, options and fan-out actor before approval and submission", async () => {
   assert.equal(tool.validateInput?.(input).result, true);
   const ctx = context({

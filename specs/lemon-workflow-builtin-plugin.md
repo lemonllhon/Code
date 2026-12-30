@@ -3,8 +3,7 @@
 ## 目标
 
 LCode 的源码构建、桌面安装包、CLI SEA 和远端 Agent 资源必须内置一个默认启用的
-`lemon-workflow` 内容插件。插件提供 `/lemon` 命令以及 `ponytail`、`caveman`、
-`dynamic-workflows` 技能，不依赖用户目录 `~/.lcode` 中已有文件。
+`lemon-workflow` 内容插件。插件提供 `/lemon`、`/insights`、`/verify`、`/benchmark`、`/recall`、`/catchup`、`/prototype`、`/reframe` 以及 `ponytail`、`caveman`、`dynamic-workflows`、`verifiable-delivery` 技能，不依赖用户目录 `~/.lcode` 中已有文件。参见[任务方式](lemon-workflow-playbooks.md)、[项目验收](project-verification-recipes.md)、[只读比较](workflow-arena.md)、[性能比较](workflow-benchmark.md)和[复盘](skill-learning-review.md)。
 
 动态工作流能力缺省为 `alwaysOn`。远端配置或本地开发覆盖仍可显式设置
 `disabled`，但配置缺失、非法或请求失败时不得让内置 `/lemon` 落入“命令存在、工具未装配”
@@ -15,8 +14,8 @@ LCode 的源码构建、桌面安装包、CLI SEA 和远端 Agent 资源必须�
 1. `lemon-workflow` 是纯内容型官方插件，首次启动默认启用，不启动独立进程，不新增 MCP。
 2. 插件内容是构建和运行时的唯一来源。不得在启动时从 `C:\Users\Lemon\.lcode` 复制文件。
 3. `/lemon [任务描述]` 使用参数作为目标；参数为空时使用当前对话中最新任务。
-4. 新任务第一次调用 `CreateWorkflow` 时只传一个内联 `script` 来源。不得调用
-   `EvalWorkflowSnippet`，不得同时传 `path`、`saved` 或其他 snippet 来源。若编译失败，编辑工具
+4. 新任务第一次调用 `CreateWorkflow` 时仅传一个来源，优先复用匹配的模板 `path` 或已有定义 `saved`，否则用 `script`。不得调用
+   `EvalWorkflowSnippet`。若编译失败，编辑工具
    返回的草稿并以 `path` 重交，不能再次输出整份脚本。
 5. 当目标明确要求继续、恢复或唤醒现有 run 时，先使用 `GetWorkflowRun` 或
    `ListWorkflowRuns` 确认 run。仅对 `status === "stopped"` 且
@@ -110,7 +109,9 @@ prod/lockfile 双图校验，通过逐 workspace 查询降低同时打开的文�
 每条分发路径至少校验以下资产：
 
 - `.lcode-plugin/plugin.json`
-- `commands/lemon.md`
+- `commands/lemon.md` 及上述其他七个命令的 Markdown 文件
+- `skills/verifiable-delivery/SKILL.md` 和 `scripts/` 下的 `lcode-insights.mjs`、`insight-evaluation.mjs`、`insight-evidence.mjs`、`experiment.mjs`、`project-verification.mjs`
+- `templates/` 下的 `deep-investigate.dwf.ts`、`plan-implement-verify.dwf.ts`、`review-diff.dwf.ts`、`arena.dwf.ts`
 - `skills/ponytail/SKILL.md`
 - `skills/caveman/SKILL.md`
 - `skills/dynamic-workflows/SKILL.md`
@@ -121,10 +122,10 @@ Desktop 共享 staging 同时暂存 `lemon-workflow-plugin` 和仓库自研的 `
 
 ## 验收场景
 
-1. 全新用户目录启动源码或安装包，无需 `/reload-plugins` 即可发现 `/lemon` 和三个技能。
+1. 全新用户目录启动源码或安装包，无需 `/reload-plugins` 即可发现八个命令和四个技能。
 2. 没有远端 dynamic workflow 配置时，session 仍装配 Create/Get/List/Resume 等 workflow tools。
 3. 远端显式下发 `disabled` 时，workflow UI、tools 与 `/lemon` 入口按现有灰度边界关闭。
-4. `/lemon 新任务` 首次只走 `CreateWorkflow(script=...)`，不调用 `EvalWorkflowSnippet`；编译修复
+4. `/lemon 新任务` 首次只从一个来源创建，不调用 `EvalWorkflowSnippet`。编译修复
    通过草稿 `Edit` + `CreateWorkflow(path=...)` 提交，不重复传完整脚本。
 5. `/lemon 恢复 <run_id>` 先读取状态；未被取代的 stopped run 使用相同 ID 恢复，
    running/pending run 只报告进展，不创建新 run。

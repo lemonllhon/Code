@@ -189,13 +189,16 @@ test("buildWorkflowSeedEvidenceFromRuntime reads parent snapshots and subagentEv
 });
 
 test("listBuiltinWorkflowTemplates discovers all lemon-workflow-plugin templates and validates args", () => {
-  const templatesDir = resolve(import.meta.dirname, "../../../../plugins/lemon-workflow-plugin/templates");
+  const templatesDir = resolve(
+    import.meta.dirname,
+    "../../../../plugins/lemon-workflow-plugin/templates",
+  );
   const templates = listBuiltinWorkflowTemplates([
     { pluginName: "lemon-workflow", dir: templatesDir },
   ]);
 
   const names = templates.map((item) => item.name).sort();
-  assert.deepEqual(names, ["deep-investigate", "plan-implement-verify", "review-diff"]);
+  assert.deepEqual(names, ["arena", "deep-investigate", "plan-implement-verify", "review-diff"]);
 
   const reviewTemplate = templates.find((item) => item.name === "review-diff");
   assert.ok(reviewTemplate);

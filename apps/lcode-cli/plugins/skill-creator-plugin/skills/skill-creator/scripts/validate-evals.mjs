@@ -3,7 +3,10 @@ import { parseArgs } from "node:util";
 import { runCli, validName } from "./skill-files.mjs";
 
 export async function validateEvals(path) {
-  const value = JSON.parse(await readFile(path, "utf8"));
+  return validateEvalCases(JSON.parse(await readFile(path, "utf8")));
+}
+
+export function validateEvalCases(value) {
   const errors = [];
   if (!value || typeof value !== "object" || !validName(value.skillName))
     errors.push("A valid skillName is required");

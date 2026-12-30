@@ -155,6 +155,7 @@ export class OrchestrationController {
         "Task orchestration planning only. Do not execute anything. Propose an editable plan for the latest user request in the user's language.",
         'Return one fenced lcode-orchestration JSON block with this shape: {"mode":"steps","stages":[[{"id":"spec","kind":"main","task":"define acceptance criteria"}],[{"id":"impl","kind":"agent","task":"implement"}],[{"id":"review","kind":"main","task":"verify"}]]}.',
         "Order stages by dependency. Independent tasks go in the same inner array. Use unique IDs, up to 24 tasks. At most one main per stage. kind workflow for an approved workflow, agent for delegation, main for work by the session model.",
+        "Make stages independently verifiable. Keep diagnosis read-only. For fixes reproduce and repeat the same test, for refactors preserve observed behavior, for features include a user-visible check and counterexample. After two failed fixes test the underlying assumption. Do not add workflows without approval.",
         "Only agent tasks may include role (an authorized exact name) and selection {providerId,modelId,options?:{reasoningLevel?,speed?}}. Leave optional fields out unless specified and available. No invented models.",
         JSON.stringify(choices ?? []),
       ].join("\n");

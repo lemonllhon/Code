@@ -23,6 +23,7 @@ const builtinArguments = new Map([
   ["plan-implement-verify", "goal"],
   ["deep-investigate", "question"],
   ["review-diff", "focus"],
+  ["arena", "goal"],
 ]);
 
 function failure(message: string): ToolHandlerFailure {

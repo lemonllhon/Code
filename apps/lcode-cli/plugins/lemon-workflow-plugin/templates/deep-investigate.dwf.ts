@@ -6,6 +6,10 @@ args:
     type: string
     required: true
     description: The core investigation question or incident symptom to trace.
+  focusMode:
+    type: string
+    description: Investigate how current code works, why a decision was made or the cause of a symptom.
+    default: "cause"
   angles:
     type: json
     description: Optional array of specific angles/subsystems to investigate in parallel.
@@ -22,10 +26,18 @@ interface AngleReport {
 
 const question = String(args.question ?? "").trim();
 const rawAngles = Array.isArray(args.angles) ? args.angles : [];
-const angles = rawAngles
+const focusMode = args.focusMode === "why" || args.focusMode === "how" ? args.focusMode : "cause";
+const focus = focusMode === "why"
+  ? "Find a dated decision record, issue or original commit and its constraints. Never infer intent from present code. Mark missing history as unknown."
+  : focusMode === "how"
+    ? "Show the current call chain from entry to observable output, state owner, exceptional branch and lifetime. Separate history from current mechanics."
+    : "Trace the symptom to a falsifiable cause. State which observation would disprove it. Distinguish direct runtime evidence, source and untested predictions.";
+const uniqueAngles = rawAngles
   .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
   .map((item) => item.trim())
-  .slice(0, 6);
+  .filter((item,index,all)=>all.indexOf(item)===index);
+const angles=uniqueAngles.slice(0,6);
+const omittedAngles=uniqueAngles.slice(6);
 
 const effectiveAngles =
   angles.length > 0
@@ -47,11 +59,13 @@ const angleReports = await Promise.all(
       [
         `Question: ${question}`,
         `Assigned angle: ${angle}`,
+        focus,
         "Trace real callers, state owners, and runtime evidence. Clearly separate confirmed facts from unverified hypotheses.",
       ].join("\n"),
     );
     report({ angle: result.angle, facts: result.confirmedFacts.length, citations: result.citations.slice(0, 5) });
-    return result;
+    if(result.citations.some(citation=>citation.trim().length>0)) return result;
+    return {...result,hypotheses:[...result.hypotheses,...result.confirmedFacts],confirmedFacts:[]};
   }),
 );
 
@@ -65,13 +79,15 @@ const synthesizer = agent("investigation-synthesizer", {
 const brief = await synthesizer.ask<string>(
   [
     `Question: ${question}`,
+    focus,
     "Angle reports JSON:",
     JSON.stringify(angleReports, null, 2),
-    "Write a concise Markdown investigation brief with: Confirmed Causes (with path:line), Hypotheses/Unknowns, and Recommended Next Steps.",
+    "Only attribute sourced facts to their cited origin. Keep conflicts, unverified hypotheses, unknowns and the smallest next check separate. Do not make changes.",
   ].join("\n"),
 );
 
-await artifact.markdown("investigation-brief", brief, {
+const coverage = omittedAngles.length ? "\n\nNot investigated: " + omittedAngles.join(", ") : "";
+await artifact.markdown("investigation-brief", brief+coverage, {
   title: "Deep Investigation Brief",
   description: `Synthesized across ${effectiveAngles.length} investigation angle(s)`,
   primary: true,
@@ -80,5 +96,8 @@ await artifact.markdown("investigation-brief", brief, {
 return {
   question,
   anglesInvestigated: effectiveAngles.length,
-  brief,
+  focusMode,
+  reports:angleReports,
+  omittedAngles,
+  brief:brief+coverage,
 };

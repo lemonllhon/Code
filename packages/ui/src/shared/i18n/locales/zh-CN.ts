@@ -1,5 +1,6 @@
 import { computerUseDiagnosticsZhCN } from "./computerUseDiagnostics.js";
 import { notificationSoundsZhCN } from "./notificationSounds.js";
+import { goalAcceptanceZhCN } from "./goalAcceptance.js";
 import { orchestrationZhCN } from "./orchestration.js";
 import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
@@ -24,6 +25,7 @@ import { previewCardsZhCN } from "./previewCards.js";
 import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
 import { teamChatZhCN } from "./teamChat.zh-CN.js";
 const zhCN: Record<string, string> = {
+  ...goalAcceptanceZhCN,
   ...orchestrationZhCN,
   ...notificationSoundsZhCN,
   ...teamChatZhCN,
@@ -8140,7 +8142,7 @@ const zhCN: Record<string, string> = {
   "worktree.previewPublishBranch": "预览发布 {branch}",
   "taskList.handoff.saveTitle": "回带并保存摘要",
   "chat.goal.strictCliOnly":
-    "带验收文件的严格目标命令仅支持本地 CLI，请在 CLI 中执行并加载验收文件；当前草稿已保留。",
+    "指定文件路径的命令仅支持本地 CLI。这里可以输入 /goal 目标，选择“设置验收”并导入 JSON。草稿已保留。",
   "taskList.handoff.saveDraft":
     "请使用 ReadSessionContext 的 handoff 策略读取 {session} 的已完成工作，并设置 persistCapsule=true 保存可复用摘要。整理目标、改动、验证和未完成项；来源仅作背景，请核对当前文件。",
   "taskList.handoff.existingRequired": "请在摘要所属的现有会话中引用它。",

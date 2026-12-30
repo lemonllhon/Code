@@ -1,7 +1,7 @@
 {
   "name": "lemon-workflow",
-  "version": "0.1.1",
-  "description": "Built-in /lemon command for starting and resuming LCode dynamic workflows with Ponytail and Caveman guidance.",
+  "version": "0.2.0",
+  "description": "Plan, review and verify work, compare proposals and measurements, recover project decisions and resume dynamic workflows with /lemon.",
   "author": { "name": "Lemon" },
   "license": "Apache-2.0 AND MIT",
   "commands": "commands",

@@ -84,6 +84,15 @@ const OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS = [
 
 const OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS = [
   "commands/lemon.md",
+  "commands/verify.md",
+  "commands/recall.md",
+  "commands/catchup.md",
+  "commands/benchmark.md",
+  "commands/prototype.md",
+  "commands/reframe.md",
+  "scripts/project-verification.mjs",
+  "scripts/experiment.mjs",
+  "templates/arena.dwf.ts",
   "commands/insights.md",
   "skills/verifiable-delivery/SKILL.md",
   "scripts/lcode-insights.mjs",
@@ -154,11 +163,15 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       displayName: "Lemon Workflow",
       displayName_i18n: { "zh-CN": "Lemon 工作流" },
       description_i18n: {
-        "zh-CN": "使用 Ponytail 与 Caveman 规则启动、恢复和修订 LCode 动态工作流。",
+        "zh-CN": "规划和审查改动，生成项目验收步骤，比较方案与性能，回顾项目决策。",
       },
-      examplePrompts: ["/lemon review the current changes with a dynamic workflow"],
+      examplePrompts: [
+        "/lemon review the current changes with a dynamic workflow",
+        "/verify draft",
+        "/catchup",
+      ],
       examplePrompts_i18n: {
-        "zh-CN": ["/lemon 用动态工作流审查当前改动"],
+        "zh-CN": ["/lemon 用动态工作流审查当前改动", "/verify draft", "/catchup"],
       },
     },
     name: "lemon-workflow",
@@ -174,7 +187,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../lemon-workflow-plugin",
       "../../../lemon-workflow-plugin",
     ],
-    version: "0.1.1",
+    version: "0.2.0",
   },
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，

@@ -49,7 +49,7 @@ test("两个 Lemon 创建器默认可用，命令与技能关联，显式关闭�
     const metadata = outcome.plugins.find((p) => p.id === id);
     assert.ok(metadata);
     assert.equal(metadata.author, "Lemon");
-    assert.equal(metadata.version, "0.1.0");
+    assert.equal(metadata.version, name === "skill-creator" ? "0.2.0" : "0.1.0");
     assert.equal(metadata.enabled, true);
     const manifest = await sourceJson(join(metadata.rootPath, ".lcode-plugin/plugin.json"));
     assert.equal(manifest.author.name, "Lemon");
@@ -130,7 +130,7 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
   });
   for (const definition of definitions) {
     const plugin = assets.manifest.plugins.find((p) => p.name === definition.name);
-    assert.equal(plugin.version, "0.1.0");
+    assert.equal(plugin.version, definition.version);
     for (const file of definition.requiredSeedPaths) {
       assert.ok(plugin.files.some((f) => f.path === file));
       assert.ok(

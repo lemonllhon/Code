@@ -11,6 +11,7 @@ export type PendingCommandReplay =
   | {
       kind: "sensitiveDigest";
       type:
+        | "sendStrictGoalCommand"
         | "resolveInteraction"
         | "respondWorkspaceHookReview"
         | "toggleWorkspaceHookReviewItem"
@@ -48,6 +49,7 @@ export function pendingCommandReplayFor(envelope: CommandEnvelope): PendingComma
     };
   }
   if (
+    envelope.type === "sendStrictGoalCommand" ||
     envelope.type === "resolveInteraction" ||
     envelope.type === "respondWorkspaceHookReview" ||
     envelope.type === "toggleWorkspaceHookReviewItem" ||

@@ -26,7 +26,13 @@ skills: lemon-workflow:dynamic-workflows, lemon-workflow:ponytail, lemon-workflo
 5. 用户要求修改已有 workflow 脚本或设置时，使用 `AmendWorkflow`；不要把脚本变化伪装成 `ResumeWorkflowRun`。旧片段仍在上下文时，用一次 `AmendWorkflow(run_id, edits=[{find, replace}])` 完成精确小改；旧片段不在上下文时才编辑 run 的脚本文件并传 `path`；只有整体重写才传完整 `script`。
 6. 审查“当前改动”且用户没有明确指定 Git 基准时，在 workflow 的第一阶段先调用 `git.changedFiles()` 取得相对 `HEAD` 的工作区实质差异（含未跟踪文件），不得仅以 `git.status()` 的修改标记判断有可审查的内容。如果有文件，使用 `HEAD` 作为审查基准；未跟踪文件用 `files.read(path)` 获取内容。工作区没有内容差异时，先用 `git.log(2)` 确认存在父提交，再用 `git.changedFiles("HEAD^")` 审查最近一次提交，并为逐文件审查提供 `git.diff("HEAD^", path)`；明确告诉用户本次切换到了最近一次提交及其 `HEAD^` 基准。用户明确指定未提交改动、提交或其他基准时严格使用该范围，不自动回退。若选定范围无内容差异或没有父提交，直接报告具体原因，不派发审查代理；无差异不等于审查通过或没有问题。所有审查代理和最终报告必须使用同一个已宣布的比较基准。
 7. Workflow 应包含面向用户的 `phase(...)` 阶段、需要分支时的 typed results、仓库已有的确定性检查，以及按 workflow 规则发布最终报告或 artifact。只添加任务真正需要的阶段，不为形式堆步骤。
-8. 本次任务目标：$ARGUMENTS
+8. 为规划、编码、重构或代码审查 actor 复用精简 Ponytail persona，沿完整调用路径确定行为，复用已有代码后再选最小正确实现。按用户授权选模板和参数，普通任务不要展开全部流程。
+   - 只调查时用只读 deep-investigate。focusMode 取 how 追踪当前实现、why 查证当时决策、cause 排查症状。区分记录与推断，给出推翻假设的最小检查。
+   - 获准实施时用 plan-implement-verify。workKind 取 bug、refactor 或 feature。修复同例先红后绿，重构先固定外部行为，功能先定义可见结果和反例。相同假设连续失败两次，先验证假设。按独立交付结果划分阶段，先明确接口、依赖、停点和验收，再并行无交集的工作。verifyPreset 只选用户授权的实际检查。未选或失败如实报告。
+   - 审查用 review-diff。按 coverage.nextStart 接续未审部分，同一比较基准变化后重新核对。reproduction 只用明确授权且能隔离的受信单测。
+   - 用户明确要求对比备选方案时可用 arena，传入 goal、criteria 和 2 到 4 个 candidates。匿名调序不一致时保留争议。原型隔离验证，选定后才按授权实施并对照原标准重验。不要为普通任务启动竞赛。
+
+9. 本次任务目标：$ARGUMENTS
 
 若 `$ARGUMENTS` 为空，使用当前对话中用户最新的任务作为目标。
 

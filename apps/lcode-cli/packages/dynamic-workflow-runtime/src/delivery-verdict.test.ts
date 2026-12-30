@@ -37,6 +37,7 @@ function slice(id: string, ...writablePaths: string[]) {
 }
 
 interface Scenario {
+  workKind?: string;
   slices?: ReturnType<typeof slice>[];
   verifyPreset?: string;
   exitCode?: number;
@@ -69,6 +70,7 @@ async function run(input: Scenario) {
   const slices = input.slices ?? [slice("one", "src")];
   const commands: unknown[][] = [];
   const asked: string[] = [];
+  const instructions: string[] = [];
   const published: string[] = [];
   const execute = () =>
     runWorkflowScript({
@@ -76,7 +78,12 @@ async function run(input: Scenario) {
       lowered,
       cwd,
       runId: "delivery-verdict",
-      args: { goal: "Implement a feature", maxWorkers: 2, verifyPreset: input.verifyPreset },
+      args: {
+        goal: "Implement a feature",
+        maxWorkers: 2,
+        verifyPreset: input.verifyPreset,
+        workKind: input.workKind,
+      },
       askSpecs,
       caps: { maxConcurrency: 2 },
       validate: (schema, value) => validate(schema as JsonSchema, value),
@@ -85,7 +92,8 @@ async function run(input: Scenario) {
         journal,
         emit: () => {},
         createActorSession: async (_, persona) => ({ id: persona.name ?? "" }),
-        startAsk: ({ id }, instance) => {
+        startAsk: ({ id }, instance, message) => {
+          instructions.push(message.instructions);
           asked.push(id);
           if (id === "planner") {
             sink.askSubmitAttempted(instance, { overview: "Plan", slices });
@@ -139,12 +147,25 @@ async function run(input: Scenario) {
     }
     assert.equal(published.length, 1);
     const delivery = settlement.artifact as Delivery;
-    return { delivery, asked, commands, markdown: published[0]! };
+    return { delivery, asked, instructions, commands, markdown: published[0]! };
   } finally {
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
+test("planner, worker and reviewer receive the same selected playbook without extra actors or checks", async () => {
+  for (const [workKind, pattern] of [
+    ["bug", /reproduce.*two attempts/i],
+    ["refactor", /characterization checks/i],
+    ["feature", /user-visible outcome.*negative case/i],
+  ] as const) {
+    const { instructions, commands, delivery } = await run({ workKind });
+    assert.equal(instructions.length, 3);
+    for (const instruction of instructions) assert.match(instruction, pattern);
+    assert.equal(commands.length, 0);
+    assert.equal(delivery.status, "unverified");
+  }
+});
 for (const [title, input, expected, verification] of [
   ["no check", {}, "unverified", "not-run"],
   ["unsupported preset", { verifyPreset: "custom" }, "unverified", "not-run"],

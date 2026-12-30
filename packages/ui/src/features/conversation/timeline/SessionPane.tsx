@@ -1,3 +1,4 @@
+import { submissionConfigFromCommand, goalCommandFields } from "./goalCommandSubmission.js";
 import { useOrchestrationRowBridge } from "./orchestrationDraftImporter.js";
 import type { OpenGitReview } from "./gitTurnReview.js";
 import { shouldDeferDraftRuntime } from "@/features/composer/core/draftRuntimeStartupPolicy.js";
@@ -301,6 +302,7 @@ import { useSessionSubscriptionErrorTelemetry } from "@/features/conversation/te
 import { useSessionOpenArmsTelemetry } from "@/features/conversation/telemetry/useSessionOpenArmsTelemetry.js";
 import {
   parseV4VisibleSlashCommand,
+  strictGoalSubmission,
   parseSelectionSideSlashCommand,
   type V4VisibleSlashCommand,
 } from "./slashCommands.js";
@@ -457,27 +459,6 @@ const EMPTY_SUBAGENT_PROJECTION: NonNullable<ConversationSnapshot["subagents"]> 
 };
 
 const MAX_CONVERSATION_FILE_CHANGES_CACHE_ENTRIES = 20;
-
-function submissionConfigFromCommand(
-  type: CommandType,
-  payload: Record<string, unknown>,
-): ComposerSubmissionConfig | null {
-  const candidate =
-    type === "createSession"
-      ? (payload.firstInput as Record<string, unknown> | undefined)
-      : type === "sendText" || type === "sendGoalCommand"
-        ? payload
-        : undefined;
-  if (!candidate?.modelSelection || !candidate.mode) return null;
-  return {
-    modelSelection: candidate.modelSelection as ComposerSubmissionConfig["modelSelection"],
-    mode: candidate.mode as ComposerSubmissionConfig["mode"],
-    planEnabled:
-      typeof candidate.planEnabled === "boolean"
-        ? candidate.planEnabled
-        : candidate.mode === "plan",
-  };
-}
 
 function isConversationFileDrag(dataTransfer: DataTransfer): boolean {
   const types = Array.from(dataTransfer.types);
@@ -3590,6 +3571,15 @@ export function SessionPane({
       let slashCommand = parseV4VisibleSlashCommand(text, readyAttachments, {
         contextAttachmentCount,
       });
+      const strict =
+        options?.goalAcceptance &&
+        strictGoalSubmission(
+          slashCommand,
+          options.goalAcceptance.value,
+          sessionId ? snapshotRef.current?.inputRouting.mode : "startNow",
+        );
+      if (options?.goalAcceptance && (!strict || inputContextRefs.length || heldQueueDisposition))
+        return "blocked" as const;
       if (slashCommand?.kind === "unsupportedGoal" && slashCommand.action === "strict") {
         // Composer 之外的发送入口也必须明确拒绝，不能把 CLI 严格语法接纳成 legacy。
         toast(intl.formatMessage({ id: "chat.goal.strictCliOnly" }));
@@ -3666,6 +3656,8 @@ export function SessionPane({
         return "blocked" as const;
       }
       const currentRoutingMode = snapshotRef.current?.inputRouting.mode;
+      if (strict && currentRoutingMode && currentRoutingMode !== "startNow")
+        return "blocked" as const;
       if (
         currentRoutingMode === "choice" &&
         !heldQueueDisposition &&
@@ -3691,6 +3683,27 @@ export function SessionPane({
         // 就绪，命令可能当时没有目标。首发绑定确定的预热 session 前再同步一次
         // 草稿权威配置，禁止 UI 新值与 runtime 旧值分叉。
         await ensureDraftPrewarmConfigBeforeSendRef.current(prewarmTargetBeforeSend);
+      }
+      const { modelSelection } = submission;
+      const draftConfigForSend = () =>
+        buildDraftCreateConfigPayload(
+          { ...draftConfigRef.current, modelSelection },
+          appFollowupMode,
+        );
+      if (strict && options?.goalAcceptance) {
+        // 严格命令需要第二次准入，收到确认后才能提升空会话和移交草稿。
+        return options.goalAcceptance.draft.submit({
+          scope: executionTargetAtSend,
+          sessionId,
+          prewarm: prewarmBindingRef.current,
+          createPayload: { workspaceId: workspaceKey, ...draftConfigForSend() },
+          payload: { ...strict.payload, ...goalCommandFields(submission) },
+          dispatch: (type, payload, id, remember) =>
+            dispatchSubmissionCommand(type, payload, id, undefined, undefined, undefined, remember),
+          isNotSent: isProviderNotReadyError,
+          promote: (id, message) =>
+            handleDraftSessionCreated(id, groupedDraftTaskAtSend, createSourceAtSend, message),
+        });
       }
       // slash 命令优先：已有 session 直接消费；draft 首发 /goal 先建空会话再发命令。
       // 携带附件或网页元素上下文时不消费为 v4 原生命令（compact/goal 等无附件语义），随 sendText 直发。
@@ -3764,10 +3777,7 @@ export function SessionPane({
             throw error;
           }
         }
-        const draftConfigPayload = buildDraftCreateConfigPayload(
-          { ...draftConfigRef.current, modelSelection: submission.modelSelection },
-          appFollowupMode,
-        );
+        const draftConfigPayload = draftConfigForSend();
         const createAck = await dispatchSubmissionCommand(
           "createSession",
           { workspaceId: workspaceKey, ...draftConfigPayload },
@@ -3845,10 +3855,7 @@ export function SessionPane({
         // createSession 携带（CLI 归并请求与 runtime 缺省，首发即用草稿选择）。
         // fallback 有 prewarm 投影时必须以 Agent 当前配置为 base；只有从未拿到投影
         // 才使用冻结的初始化元组。否则 provider fallback 后会把 localStorage 旧模型重新写回。
-        const draftConfigPayload = buildDraftCreateConfigPayload(
-          { ...draftConfigRef.current, modelSelection: submission.modelSelection },
-          appFollowupMode,
-        );
+        const draftConfigPayload = draftConfigForSend();
         if (!sharedContextRefs?.length) {
           const ack = await dispatchSubmissionCommand(
             "createSession",
@@ -3981,6 +3988,12 @@ export function SessionPane({
 
   const dispatchSendText = useCallback(
     (text: string, options?: ConversationComposerSendOptions) => {
+      const draft = options?.goalAcceptance?.draft;
+      if (draft?.waiting)
+        return draft.reconcile(
+          (params) => layer.queryCommands(params),
+          (id, key) => pendingCommandRegistry.settle(id, key),
+        );
       const executionTargetAtSend = executionTargetKeyRef.current;
       if (sessionId === null && !executionReadyRef.current)
         return Promise.resolve("blocked" as const);
@@ -4030,6 +4043,7 @@ export function SessionPane({
     },
     [
       configCommandBarrier,
+      layer,
       createSubmissionFromComposer,
       dispatchSendTextAfterConfig,
       markDraftProviderNotReady,

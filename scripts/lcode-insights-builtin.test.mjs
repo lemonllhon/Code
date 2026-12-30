@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { isReservedLCodeSlashCommandName } from "../apps/lcode-cli/packages/bootstrap/src/slash-command-surface.ts";
 import { fileURLToPath } from "node:url";
 import { resolveLCodePlugins } from "../apps/lcode-cli/packages/bootstrap/src/plugins.ts";
 import { createNodeCustomCommandAdapter } from "../apps/lcode-cli/packages/adapters/src/commands/index.ts";
@@ -27,12 +28,26 @@ test("insights is loaded by the original command adapter and all offline scripts
     { name: "insights", roots: plugins.commandRoots, workingDirectory: root },
   );
   assert.deepEqual(command.metadata.skills, ["lemon-workflow:verifiable-delivery"]);
+  for (const name of ["verify", "prototype", "benchmark", "recall", "catchup", "reframe"]) {
+    const entry = await createNodeCustomCommandAdapter({ includeLcodeCommands: false }).loadCommand(
+      { name, roots: plugins.commandRoots, workingDirectory: root },
+    );
+    assert.equal(isReservedLCodeSlashCommandName(name), false, name);
+    assert.equal(entry.metadata.name, name);
+    assert.deepEqual(
+      entry.metadata.skills,
+      ["verify", "prototype", "benchmark"].includes(name)
+        ? ["lemon-workflow:verifiable-delivery"]
+        : [],
+    );
+    assert.equal(entry.metadata.model, undefined);
+  }
   const { manifest, assets } = await collectSeaOfficialPluginAssets({
     root: fileURLToPath(new URL("../apps/lcode-cli", import.meta.url)),
     stagingDirectory: join(root, "sea"),
   });
   const plugin = manifest.plugins.find((entry) => entry.name === "lemon-workflow");
-  assert.equal(plugin?.version, "0.1.1");
+  assert.equal(plugin?.version, "0.2.0");
   for (const path of [
     "commands/insights.md",
     "skills/verifiable-delivery/SKILL.md",
@@ -49,7 +64,7 @@ test("insights is loaded by the original command adapter and all offline scripts
   for (const name of ["lcode-insights.mjs", "insight-evaluation.mjs", "insight-evidence.mjs"])
     await copyFile(
       assets[
-        `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.1.1/scripts/${name}`
+        `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.2.0/scripts/${name}`
       ],
       join(standalone, name),
     );

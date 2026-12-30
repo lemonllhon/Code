@@ -77,7 +77,7 @@ export const OFFICIAL_CREATOR_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinit
   {
     defaultEnabled: true,
     name: "skill-creator",
-    version: "0.1.0",
+    version: "0.2.0",
     listing: {
       author: {
         name: "Lemon",
@@ -113,6 +113,7 @@ export const OFFICIAL_CREATOR_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinit
       "skills/skill-creator/scripts/skill-frontmatter.mjs",
       "skills/skill-creator/scripts/validate-skill.mjs",
       "skills/skill-creator/scripts/validate-evals.mjs",
+      "skills/skill-creator/scripts/compare-evals.mjs",
       "skills/skill-creator/references/authoring.md",
       "skills/skill-creator/references/testing.md",
     ],

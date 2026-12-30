@@ -1,9 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@lcode/lemon-workflow-plugin",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
-  "description": "Built-in /lemon workflow command with Ponytail, Caveman, and LCode dynamic workflow guidance.",
+  "description": "Built-in project checks, evidence-based review, history, measurement and dynamic workflow commands for LCode.",
   "license": "Apache-2.0 AND MIT",
   "type": "module"
 }

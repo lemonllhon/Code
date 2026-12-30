@@ -1,3 +1,25 @@
+import { goalAcceptanceSchema } from "@lcode/shared";
+
+export const MAX_GOAL_ACCEPTANCE_BYTES = 65536;
+
+export function strictGoalSubmission(
+  command: V4VisibleSlashCommand | null,
+  acceptance: unknown,
+  mode: string | undefined,
+) {
+  if (command?.kind !== "sendGoalCommand" || mode !== "startNow") return null;
+  const parsed = goalAcceptanceSchema.safeParse(acceptance);
+  if (
+    !parsed.success ||
+    new TextEncoder().encode(JSON.stringify(parsed.data)).length > MAX_GOAL_ACCEPTANCE_BYTES
+  )
+    return null;
+  return {
+    type: "sendStrictGoalCommand" as const,
+    payload: { text: command.objective, displayText: command.displayText, acceptance: parsed.data },
+  };
+}
+
 export type V4VisibleSlashCommand =
   | {
       kind: "compact";
@@ -16,6 +38,7 @@ export type V4VisibleSlashCommand =
   | {
       kind: "sendGoalCommand";
       objective: string;
+
       displayText: string;
     }
   | {

@@ -232,6 +232,16 @@ const context = {
       onFrame: () => () => {},
       onAssemblyFault: () => () => {},
       onRuntimeRestart: () => () => {},
+      queryCommands: async ({
+        commands,
+      }: {
+        commands: { sessionId: string | null; commandId: string }[];
+      }) => ({
+        results: commands.map((key) => ({
+          key,
+          result: { commandId: key.commandId, status: "accepted", revisionAtDecision: 1 },
+        })),
+      }),
       plans: async () => ({ plans: [], atSeq: 0, atLogEpoch: "fixture" }),
     } as unknown as ConversationTransport,
   }),
@@ -368,6 +378,23 @@ function ProjectlessSendFixture() {
         onRuntimeRestart: () => () => {},
         sendCommand: async (envelope: CommandEnvelope) => {
           commands.push(envelope);
+          if (query.has("strict-first")) {
+            if (envelope.type === "sendStrictGoalCommand") {
+              if (query.has("lost-ack")) throw new Error("fixture lost receipt");
+              const first = commands.filter((item) => item.type === envelope.type).length === 1;
+              return {
+                commandId: envelope.commandId,
+                status: first ? "failed" : "accepted",
+                revisionAtDecision: 1,
+              };
+            }
+            if (envelope.type === "createSession")
+              return {
+                commandId: envelope.commandId,
+                status: "accepted",
+                result: { type: "createSession", sessionId: "strict-new" },
+              };
+          }
           const payload = envelope.payload as {
             firstInput?: unknown;
             workspaceId?: string;

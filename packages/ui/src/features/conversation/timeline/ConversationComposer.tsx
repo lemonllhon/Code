@@ -219,6 +219,10 @@ import { parseV4VisibleSlashCommand } from "./slashCommands.js";
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
 
 export interface ConversationComposerSendOptions {
+  goalAcceptance?: {
+    value: import("@lcode/shared").GoalAcceptance;
+    draft: import("./goalCommandSubmission.js").StrictGoalDraft;
+  };
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
   submission?: ComposerSubmissionConfig | null;
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
@@ -1492,6 +1496,7 @@ function ConversationComposerImpl({
       expectedHeldQueueItemIds?: readonly string[],
       existingTelemetrySeed?: ConversationPromptTelemetrySeed,
       requestedDelivery?: "startNow" | "queue" | "guide",
+      goalAcceptance?: ConversationComposerSendOptions["goalAcceptance"],
     ) => {
       // 恢复期间允许输入；键盘与按钮都要在同一提交边界等待可执行状态。
       if (disabled) return;
@@ -1515,6 +1520,17 @@ function ConversationComposerImpl({
       const submittedDraft = snapshotDraftOfEditor();
       let cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
+      if (
+        goalAcceptance &&
+        (submission?.planEnabled ||
+          hasPendingAttachments ||
+          hasPendingCodeCommentContexts ||
+          hasPendingWebElementContexts ||
+          hasPendingPptxElementReferences ||
+          hasPendingConversationSelections ||
+          submittedShareContext)
+      )
+        return;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
       if (
         (!trimmed &&
@@ -1709,6 +1725,7 @@ function ConversationComposerImpl({
         // 修复依据：除需先弹暂停队列选择框的首次 choice 门禁外，统一在提交边界立即清空编辑器并锚定 cleanupRevision；
         // 被拦截、需确认或发送异常时由 restoreSubmittedDraft() 在无新输入前提下原样回滚。
         if (
+          !goalAcceptance &&
           shouldOptimisticallyClearComposerOnSubmit({
             draftMode,
             inputRoutingMode: snapshotRef.current?.inputRouting.mode,
@@ -1721,6 +1738,7 @@ function ConversationComposerImpl({
           editorClearedOptimistically = true;
         }
         const sendResult = await onSendText(promptText, {
+          ...(goalAcceptance ? { goalAcceptance } : {}),
           ...(contextCapsuleRefs.length ? { contextCapsuleRefs } : {}),
           submission,
           telemetrySeed,
@@ -1796,6 +1814,7 @@ function ConversationComposerImpl({
         // 避免首发 promote 丢失或误清 promotion 后的新 scope。
         finalizeSubmittedDraft();
         sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
+        return true;
       } catch (error) {
         rollbackPromptHistory();
         restoreSubmittedDraft();
@@ -2718,7 +2737,25 @@ function ConversationComposerImpl({
           />
         ) : null}
         <ContextCapsuleNotice text={text} existingSession={Boolean(sessionId)} />
-        <GoalCommandNotice text={text} />
+        <GoalCommandNotice
+          key={JSON.stringify([
+            workspaceKey,
+            remoteSessionId,
+            draftScopeId,
+            executionWorkspaceIdentity,
+            executionWorkspacePath,
+            draftResetVersion,
+          ])}
+          text={text}
+          onStrictSubmit={
+            suppressGoalCommands
+              ? undefined
+              : async (value, draft) =>
+                  textRef.current === text &&
+                  (await submit(undefined, undefined, undefined, undefined, { value, draft })) ===
+                    true
+          }
+        />
         <ChatPromptEditor
           presentation="prompt-bar"
           modelEmphasis={modelEmphasis}

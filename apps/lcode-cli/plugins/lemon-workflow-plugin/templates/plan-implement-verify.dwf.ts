@@ -6,6 +6,10 @@ args:
     type: string
     required: true
     description: Clear engineering objective to plan, implement, and verify.
+  workKind:
+    type: string
+    description: Choose bug, refactor, feature or general. Investigation alone uses deep-investigate.
+    default: "general"
   maxWorkers:
     type: number
     description: Maximum number of parallel implementation slices.
@@ -43,6 +47,14 @@ interface VerificationVerdict {
 }
 
 const goal = String(args.goal ?? "").trim();
+const kind=args.workKind;
+const playbook = kind==="bug"
+ ? "Reproduce the failure before editing and rerun the same minimal regression after the fix. Preserve both outcomes. If two attempts based on one assumption fail, test that assumption directly before another edit."
+ : kind==="refactor"
+ ? "Capture observable behavior and edge cases before editing. Run identical characterization checks afterward and identify any behavior change."
+ : kind==="feature"
+ ? "Specify the user-visible outcome, a negative case and a real entry point. Exercise those scenarios and retain observable evidence."
+ : "Define the smallest independently verifiable outcome per slice. Identify dependencies before parallel work.";
 const maxWorkers =
   typeof args.maxWorkers === "number" && Number.isFinite(args.maxWorkers) && args.maxWorkers >= 1
     ? Math.min(6, Math.floor(args.maxWorkers))
@@ -60,6 +72,7 @@ const planner = agent("planner", {
 const plan = await planner.ask<ImplementationPlan>(
   [
     `Goal: ${goal}`,
+    playbook,
     `Split the work into at most ${maxWorkers} implementation slice(s).`,
     "CRITICAL: Every slice MUST declare non-empty, pairwise-disjoint `writablePaths` (files or directories) so parallel implementers never collide.",
     "Keep the design minimal: reuse existing helpers and single state owners.",
@@ -142,6 +155,8 @@ if (issues.length) {
         outcome = await worker.ask<SliceOutcome>(
           [
             "Overall goal: " + goal,
+            playbook,
+            "Report evidence in your summary and missing required checks as blockers. Never claim an unrun check.",
             "Slice (" + slice.id + "): " + slice.title,
             "Assigned writablePaths: " + slice.writablePaths.join(", "),
             "Instructions:\n" + slice.instructions,
@@ -237,6 +252,7 @@ if (receipts.length !== outcomes.length) {
   review = await reviewer.ask<VerificationVerdict>(
     [
       "Goal: " + goal,
+      playbook,
       "Plan and reported outcomes:",
       JSON.stringify({ slices, outcomes, issues, blockers }),
       "Selected check:",
