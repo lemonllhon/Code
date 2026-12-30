@@ -22,7 +22,7 @@ const NOTES = {
 type Note = keyof typeof NOTES;
 export type TaskGuidance = {
   anchor: RuntimeMessageEntry;
-  entry: RuntimeMessageEntry;
+  entry?: RuntimeMessageEntry;
   skillVisible: boolean;
   feedback?: TaskFeedback;
 };
@@ -31,7 +31,7 @@ type TaskFeedback = {
   byResult: WeakMap<RuntimeMessageEntry, RuntimeMessageEntry>;
   previousFailure: boolean;
 };
-type Result = Pick<ToolExecutionResult, "toolName" | "success" | "output">;
+type Result = Pick<ToolExecutionResult, "toolName" | "success" | "output" | "fileMutation">;
 type Outcome = "failure" | "unknown" | "completed" | "blocked";
 
 function outcome(result: Result): Outcome {
@@ -80,11 +80,15 @@ export function observeTaskResults(state: RegularTurnLoopState, results: readonl
   if (!hint || state.currentUserMessageId !== state.userMessageId || !results.length) return;
   const anchor = state.turnRequestState.entries.at(-1);
   if (!anchor || anchor === hint.anchor) return;
+  // 执行器仅在写入提交后记录 fileMutation，不能从工具名或模型可见输出推断发生了改动。
   const edited = results.some(
     (result) =>
-      ["Edit", "Write", "ApplyPatch", "NotebookEdit"].includes(result.toolName) &&
+      result.fileMutation &&
+      ["Edit", "Write", "ApplyPatch"].includes(result.toolName) &&
       !isErrorForToolResult(result),
   );
+  // 未识别的请求在首次成功写入前保持静默，既不计入探查命令，也不积累失败次数。
+  if (!hint.entry && !edited && !hint.feedback) return;
   const commands = results.filter(
     (item) => item.toolName === "Bash" || item.toolName === "BashBatch",
   );

@@ -1,10 +1,12 @@
-import { bashToolEntry } from "../../tool/handlers/bash.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createRuntimeUserEntry,
   createRuntimeToolResultEntry,
+  type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
+import { bashToolEntry } from "../../tool/handlers/bash.js";
+import { createMessageId } from "../deps.js";
 import type { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
@@ -17,17 +19,25 @@ const bash = (exitCode?: number, extra: Record<string, unknown> = {}) => ({
   success: true,
   output: { stdout: "opaque-output", stderr: "", interrupted: false, exitCode, ...extra },
 });
-function fixture() {
+const mutation = {
+  toolName: "Edit",
+  success: true,
+  output: {},
+  fileMutation: { path: "private-file", workspaceKey: "private-root" },
+};
+function fixture(query = "Fix the API") {
   const runtime = { config: {}, getPlanEnabled: () => false } as AgentRuntimeInternal;
-  const state = {
-    turnRequestState: { entries: [createRuntimeUserEntry("Fix the API", { source: "real_user" })] },
-    turnRecallQuery: "Fix the API",
-    userMessageId: "original",
-    currentUserMessageId: "original",
+  const raw: RuntimeMessageEntry[] = [createRuntimeUserEntry(query, { source: "real_user" })];
+  const userMessageId = createMessageId();
+  const initial: Partial<RegularTurnLoopState> = {
+    turnRequestState: { entries: raw, branchGeneration: 0, outputTokenContinuationCount: 0 },
+    turnRecallQuery: query,
+    userMessageId,
+    currentUserMessageId: userMessageId,
     modelStepCount: 0,
-  } as RegularTurnLoopState;
+  };
+  const state = initial as RegularTurnLoopState;
   const tools = [{ name: "Bash" }];
-  const raw = state.turnRequestState.entries;
   const project = () => projectTaskGuidance(runtime, state, tools);
   const add = (...batch: Parameters<typeof observeTaskResults>[1]) => {
     for (const result of batch)
@@ -44,7 +54,7 @@ test("tool checks are anchored after complete batches and invisible to storage, 
   const { project, raw, add, state } = fixture();
   assert.doesNotMatch(add(bash(0)), /exit alone/);
   assert.doesNotMatch(add({ toolName: "Edit", success: false, output: {} }), /affected path/);
-  const changes = add({ toolName: "Edit", success: true, output: {} });
+  const changes = add(mutation);
   assert.match(changes, /affected path/);
   assert.equal(changes, JSON.stringify(project()));
   const first = add(bash(1), bash(2));
@@ -62,9 +72,9 @@ test("tool checks are anchored after complete batches and invisible to storage, 
     assert.equal(final.split(phrase).length, 2, phrase);
   assert.doesNotMatch(JSON.stringify(raw), /affected path|nonzero|exit alone/);
   assert.doesNotMatch(final, /opaque-output/);
-  state.currentUserMessageId = "new";
+  state.currentUserMessageId = createMessageId();
   assert.equal(project(), raw);
-  state.currentUserMessageId = "original";
+  state.currentUserMessageId = state.userMessageId;
   raw.splice(1);
   assert.equal(project().length, 2);
   raw.shift();
@@ -84,7 +94,8 @@ test("cancel, missing evidence, denial and successful commands cannot be counted
     const { add } = fixture();
     add(bash(1));
     const result = add(item);
-    if (item.success && item.output.exitCode !== 0) assert.match(result, /unverified/);
+    if (typeof item.output !== "string" && item.output.exitCode !== 0)
+      assert.match(result, /unverified/);
     assert.doesNotMatch(add(bash(1)), /Two command batches/);
   }
 });
@@ -176,3 +187,69 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
     },
   );
 }
+
+test("unclassified turns wait for committed work and do not inherit old command failures", () => {
+  for (const toolName of ["Edit", "Write", "ApplyPatch"]) {
+    const { add, raw, project, state } = fixture("照刚才说的继续吧");
+    assert.equal(project(), raw);
+    add(bash(1), bash(1));
+    add(bash(1));
+    add({ toolName, success: true, output: { fileMutation: mutation.fileMutation } });
+    add({ ...mutation, toolName, success: false });
+    add({ ...mutation, toolName, output: { isError: true } });
+    add({ ...mutation, toolName: "Read" });
+    assert.equal(project(), raw);
+    const projected = add({ ...mutation, toolName });
+    assert.match(projected, /affected path/);
+    assert.doesNotMatch(projected, /private-file|private-root|nonzero|Optional checks/);
+    assert.equal(add(mutation).split("affected path").length, 2);
+    assert.doesNotMatch(add(bash(1)), /Two command batches/);
+    assert.match(add(bash(1)), /Two command batches/);
+    assert.match(add(bash(0)), /exit alone/);
+    state.todoReview = { checkpoint: "active" } as NonNullable<RegularTurnLoopState["todoReview"]>;
+    assert.equal(project(), raw);
+    state.todoReview = undefined;
+    assert.match(JSON.stringify(project()), /affected path/);
+    state.currentUserMessageId = createMessageId();
+    assert.equal(project(), raw);
+    state.currentUserMessageId = state.userMessageId;
+    raw.shift();
+    assert.equal(project(), raw);
+  }
+});
+
+test("explicit limits, conversations and control instructions cannot opt in via a tool receipt", () => {
+  for (const query of [
+    "移除这个模型有风险么",
+    "不移除这个模型",
+    "这类模型不该移除",
+    "这个模型已经被移除了",
+    "刚才已把模型改为新版",
+    "能移除这个模型么",
+    "过滤掉模型的流程",
+    "检查一下模型有没有被移除",
+    "只读检查",
+    "你先别动，等我确认",
+    "不要做任何修改",
+    "先解释一下改动",
+    "怎么调整模型",
+    "移除模型会有什么影响",
+    "先不移除模型",
+    "你好",
+    "换成新接口吗",
+    "讲讲上次的改动",
+    "/verify this task",
+    "Use a workflow",
+    "按计划先讨论",
+    "Only inspect the code",
+    "What changed?",
+    "Wait for approval",
+    "Explain the old implementation",
+    "Review the code and implement a new feature",
+  ]) {
+    const { add, project, raw } = fixture(query);
+    add(mutation);
+    add(bash(1));
+    assert.equal(project(), raw, query);
+  }
+});

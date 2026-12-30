@@ -21,6 +21,8 @@ const CHECKS: Record<Action, string> = {
   fix: "Does the same case fail before the fix and pass afterward? After two failed fixes, recheck the shared premise.",
   review:
     "Which issues are reproduced failures, static findings or unconfirmed risks? What remains unreviewed?",
+  change:
+    "Compare the target before and after the change. Verify that related cases outside the requested scope are unaffected.",
   refactor:
     "Do the same inputs and edge cases yield equivalent results before and after refactoring?",
   feature: "Does the real entry point show the expected outcome on both success and failure?",
@@ -55,8 +57,9 @@ function candidates(action: Action, query: string): string[] {
     return [desktopRequest(query) ? "computer-use:computer-use" : "browser-use:control-browser"];
   const names: string[] = [];
   if (action === "review") names.push("code-review");
-  if (action === "fix" || action === "feature" || action === "refactor")
-    names.push("architecture-governance");
+  const editsCode =
+    action === "change" || action === "fix" || action === "feature" || action === "refactor";
+  if (editsCode) names.push("architecture-governance");
   const specialty = specialtyFor(query);
   if (specialty) names.push(specialty);
   if (action === "verify") {
@@ -79,7 +82,7 @@ function candidates(action: Action, query: string): string[] {
       /卡顿|性能|内存泄漏|延迟|\b(?:performance|latency|memory leak|slow)\b/iu.test(query))
   )
     names.push("speed-up-perf");
-  if (action === "feature" || action === "refactor" || action === "fix") {
+  if (editsCode) {
     if (/界面|布局|按钮|样式|\b(?:ui|layout|buttons?|css)\b/iu.test(query))
       names.push("ui-design-and-responsive");
     if (action === "feature") names.push("feature-boundary-planner");
@@ -104,7 +107,11 @@ export function buildTaskGuidance(
   skills: readonly SkillMetadata[] = [],
 ): string | undefined {
   const action = taskIntent(query);
-  if (!action) return;
+  if (!action || action === "observe") return;
+  return renderGuidance(query, action, skills);
+}
+
+function renderGuidance(query: string, action: Action, skills: readonly SkillMetadata[]) {
   const names: string[] = [];
   let topic: string | undefined;
   for (const name of candidates(action, query)) {
@@ -130,6 +137,7 @@ export function projectTaskGuidance(
   if (
     !state.turnRecallQuery ||
     tools.length === 0 ||
+    state.todoReview?.checkpoint === "active" ||
     state.currentUserMessageId !== state.userMessageId ||
     state.imageGeneration ||
     state.memoryCommand ||
@@ -149,11 +157,8 @@ export function projectTaskGuidance(
       state.workflowResultConsumed
     )
       return entries;
-    const body = buildTaskGuidance(
-      state.turnRecallQuery,
-      skillVisible ? runtime.skillLoadOutcome?.skills : [],
-    );
-    if (!body) return entries;
+    const action = taskIntent(state.turnRecallQuery);
+    if (!action) return entries;
     const anchor = entries.findLast((entry) => entry.metadata?.source === "real_user");
     if (
       !anchor ||
@@ -164,6 +169,16 @@ export function projectTaskGuidance(
       anchor.metadata?.excludeFromRecallTopic
     )
       return entries;
+    // 首步未识别表达不等于禁止后续核验。只绑定已准入的真实用户，等执行器确认写入后再提醒。
+    if (action === "observe") {
+      state.taskGuidance = { anchor, skillVisible: false };
+      return entries;
+    }
+    const body = renderGuidance(
+      state.turnRecallQuery,
+      action,
+      skillVisible ? (runtime.skillLoadOutcome?.skills ?? []) : [],
+    );
     state.taskGuidance = {
       anchor,
       entry: systemReminderAttachmentEntry("prompt_attachment", body),
@@ -171,6 +186,7 @@ export function projectTaskGuidance(
     };
   }
   const hint = state.taskGuidance;
+  if (!hint.entry && !hint.feedback) return entries;
   const index = entries.lastIndexOf(hint.anchor);
   if (index < 0 || (hint.skillVisible && !skillVisible)) return entries;
   const result = [...entries];
@@ -181,6 +197,6 @@ export function projectTaskGuidance(
       if (note) result.splice(i + 1, 0, note);
     }
   }
-  result.splice(index + 1, 0, hint.entry);
+  if (hint.entry) result.splice(index + 1, 0, hint.entry);
   return result;
 }
