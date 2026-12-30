@@ -21,6 +21,8 @@ export function createProducerObserver({
   makeId,
 }) {
   const { resolveAppAndWindow } = discovery;
+  const observations = new WeakMap();
+  let nextObservation = 0;
 
   async function captureScreenshot(module, windowHandle) {
     if (typeof module.screenshot !== "function") {
@@ -43,12 +45,46 @@ export function createProducerObserver({
   }
 
   async function getAppState(params, context) {
+    // 观察可能在异步的窗口枚举、采树或截图中被更新的请求取代。按进入顺序判定
+    // 所有权，关闭会话时原快照表随之脱离，迟到的数据不能创建新会话或删除新目标。
+    const sequence = ++nextObservation;
+    const sessionSnapshots = sessionMaps(snapshots, context.key);
+    const versions = sessionMaps(observations, sessionSnapshots);
     const resolved = await resolveAppAndWindow(params.appRef, true, context);
-    const tree = await captureElementTree(resolved.window.handle, maxElements, context);
-    checkActive(context);
+    const { targetKey } = resolved;
+    if ((versions.get(targetKey) ?? 0) < sequence) versions.set(targetKey, sequence);
+    const isCurrent = () =>
+      snapshots.get(context.key) === sessionSnapshots && versions.get(targetKey) === sequence;
+    function checkCurrent() {
+      if (!isCurrent()) {
+        throw producerError("STALE_STATE", "Window observation was superseded", {
+          retry: "reobserve",
+        });
+      }
+      try {
+        checkActive(context);
+      } catch (error) {
+        invalidate();
+        throw error;
+      }
+    }
+    function invalidate() {
+      if (!isCurrent()) return;
+      sessionSnapshots.delete(targetKey);
+      baselines.get(context.key)?.delete(targetKey);
+    }
+    checkCurrent();
+    let tree;
+    try {
+      tree = await captureElementTree(resolved.window.handle, maxElements, context);
+    } catch (error) {
+      // 原先超限直接越过截图分支，回退使用旧帧或旧控件编号仍能派发输入。
+      invalidate();
+      throw error;
+    }
+    checkCurrent();
     const entries = tree.entries;
     const treeUnavailable = tree.treeUnavailable;
-    const sessionSnapshots = sessionMaps(snapshots, context.key);
     const previousSnapshot = sessionSnapshots.get(resolved.targetKey);
     let frame = params.includeScreenshot ? undefined : previousSnapshot?.frame;
     let screenshot;
@@ -81,21 +117,21 @@ export function createProducerObserver({
         frame = undefined;
         if (treeUnavailable) {
           // 树和截图同时失败时，将原生截图错误交还调用方，同时撤销旧图和旧编号。
-          sessionSnapshots.delete(resolved.targetKey);
-          sessionMaps(baselines, context.key).delete(resolved.targetKey);
+          invalidate();
           throw mapXa11yError(error, "STRUCTURED_STATE_UNAVAILABLE");
         }
         nonActionableReason = `screenshot_unavailable:${error instanceof Error ? error.name : "Error"}`;
       }
     }
 
+    checkCurrent();
     // 只有当前观察同时拿到可映射 PNG，树降级才允许继续；否则维持结构化失败，避免把
     // 没有可操作坐标的半棵树误交给模型。include_screenshot=false 也不能借用旧帧绕过此门。
     if (treeUnavailable && (!params.includeScreenshot || !frame?.mappingAvailable)) {
       // 自绘窗的子树失效后，之前展示的索引也失效。只有 Helper 已确定的 PID 与窗口号
       // 才能让 SDK 保留绑定，等调用方显式取图；此处不签发新帧。
-      sessionMaps(baselines, context.key).delete(resolved.targetKey);
-      if (params.includeScreenshot) sessionSnapshots.delete(resolved.targetKey);
+      if (params.includeScreenshot || params.treeShownToModel) invalidate();
+      else baselines.get(context.key)?.delete(targetKey);
       const appRef = canonicalAppRef(resolved.app.record, resolved.window.record);
       throw producerError(
         "STRUCTURED_STATE_UNAVAILABLE",
@@ -305,12 +341,68 @@ export function createProducerObserver({
     return rows.length === 1 ? rows[0].row.value : undefined;
   }
 
+  function expectedField(target) {
+    if (!target || target.snapshot.treeUnavailable) return undefined;
+    if (target.kind === "element") return target.entry;
+    const [x, y] = target.nativeTarget;
+    const fields = target.snapshot.entries.filter(({ row }) => {
+      if (!row.editable || !row.bounds) return false;
+      const [left, top, width, height] = row.bounds;
+      return x >= left && x < left + width && y >= top && y < top + height;
+    });
+    return fields.length === 1 ? fields[0] : undefined;
+  }
+
+  async function verifyTypingTarget(context, resolved, target) {
+    const field = expectedField(target);
+    if (field) {
+      // focus() 与 click() 可能触发同一窗口内的焦点转移。旧句柄是观察时的快照，
+      // 只能使用重新枚举的窗口判定冲突。无稳定控件身份时不凭显示名称猜测。
+      const current = await verifyStillForeground(context, resolved, target.frame);
+      const tree = await captureElementTree(current.window.handle, maxElements, context);
+      checkActive(context);
+      const focused = tree.entries.filter(({ row }) => row.depth > 0 && row.focused);
+      // Windows 真机 UIA 同时标记 WebView 的祖先容器与文本框 focused。
+      // 先序遍历中同一条祖先链的末项才是键盘目标，平级冲突才应拒绝。
+      const focus = focused.at(-1);
+      const ambiguous = focused.some(
+        (entry) => entry !== focus && !focus.path.startsWith(entry.path + "."),
+      );
+      // Electron 的可编辑 UIA 控件可能没有 stableId。原位置仍有未聚焦的
+      // 编辑框，而实际获得焦点的是另一位置时，不能把两者视为同一个控件。
+      const differentField =
+        field.row.editable &&
+        focus?.row.editable &&
+        !sameWindowGeometry(field.row.bounds, focus.row.bounds) &&
+        tree.entries.some(
+          ({ row }) =>
+            row.editable && !row.focused && sameWindowGeometry(field.row.bounds, row.bounds),
+        );
+      const conflict =
+        focus &&
+        !sameObservedElement(field, focus, target.snapshot.entries, tree.entries) &&
+        (differentField ||
+          (field.row.stable_id && focus.row.stable_id) ||
+          tree.entries.some(({ handle }) => handle === field.handle));
+      if (ambiguous || conflict) {
+        throw producerError("FOREGROUND_REQUIRED", "Keyboard focus changed during input", {
+          actionSent: context.sent,
+        });
+      }
+    }
+    // 最后一次异步操作之后仅复核，不能在用户已经切走时再次抢回窗口。
+    await verifyStillForeground(context, resolved, target?.frame);
+  }
+
   async function ensureForeground(context, resolved, coordinateFrame) {
     checkActive(context);
     const foreground = await isVerifiedForeground(resolved);
     verifyCoordinateGeometry(resolved, coordinateFrame);
     checkActive(context);
     if (foreground) return;
+    if (context.requireForeground) {
+      throw producerError("FOREGROUND_REQUIRED", "Target window must already be foreground");
+    }
     const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
     if (!resolved.windowIdentityStable || ref.window_id === undefined) {
       throw producerError(
@@ -359,6 +451,7 @@ export function createProducerObserver({
     resolveTarget,
     ensureForeground,
     verifyStillForeground,
+    verifyTypingTarget,
     readFocus,
   };
 }

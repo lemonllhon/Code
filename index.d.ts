@@ -6,6 +6,8 @@ export interface ComputerUseRuntimeContext {
   workspaceIdentity?: string;
   remoteSessionId?: string;
   turnId?: string;
+  /** Only perform event input in a foreground window. Requires Helper safeInput. */
+  requireForeground?: boolean;
   clientMode?: "web-remote-replayable" | "desktop-continuous";
   deliveryKind?: "web-remote-replayable" | "desktop-continuous";
   trace?: Record<string, unknown>;

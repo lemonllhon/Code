@@ -18,16 +18,24 @@ export function resolveFixtureElectron(env = process.env) {
 // 独立分支不再有同级 desktop 和它的 Playwright 依赖。测试窗口只通过私有 IPC
 // 报告就绪和输入框值，不访问已有应用或用户 profile。
 const fixture = `
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, screen } = require("electron");
 const windows = [];
 app.commandLine.appendSwitch("force-renderer-accessibility");
 process.on("disconnect", () => app.quit());
 app.whenReady().then(async () => {
+  const { x, y, width } = screen.getPrimaryDisplay().workArea;
+  const size = Math.min(640, Math.floor(width / 2));
   for (const title of JSON.parse(process.env.LCODE_TEST_TITLES)) {
-    const win = new BrowserWindow({ width: 640, height: 400, title });
+    // 前一窗口尚未首帧就被下一窗口遮挡时，UIA 只暴露空 web_area。
+    const win = new BrowserWindow({
+      x: x + windows.length * size, y: y + 30, width: size, height: 400, title,
+      webPreferences: { backgroundThrottling: false },
+    });
     windows.push(win);
     await win.loadURL("data:text/html," + encodeURIComponent(
       "<title>" + title + "</title><label>Fixture input<input aria-label='Fixture input'></label>"));
+    await win.webContents.executeJavaScript(
+      "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
   }
   process.on("message", async command => {
     if (command === "close") app.quit();

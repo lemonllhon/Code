@@ -1188,6 +1188,310 @@ test("uses xa11y inputSim for drag, raw click, key and event typing", async () =
   assert.equal(fixture.log.filter(([name]) => name === "input.chord").length, 2);
 });
 
+for (const platform of ["darwin", "win32", "linux"]) {
+  for (const target of [[10, 45], 3, undefined]) {
+    test(`${platform}: event type stops on focus loss at ${target ?? "initialization"}`, async () => {
+      const f = createFixture();
+      const producer = f.createProducer({ platform });
+      const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+      await observe(producer, "session-a", { include_screenshot: true });
+      const loseFocus = async () => {
+        f.log.push(["focus_lost"]);
+        f.app.isForeground = false;
+        f.window.active = false;
+        return f.input;
+      };
+      if (target === undefined) f.module.inputSim = loseFocus;
+      else if (target === 3) f.field.focus = loseFocus;
+      else f.input.click = loseFocus;
+      await assert.rejects(
+        backend.execute({
+          method: "type",
+          input: { app_ref: appRef(), target, strategy: "event", text: "fixture" },
+          context: context(),
+        }),
+        { code: "foreground_required", possiblySent: target !== undefined, retryable: false },
+      );
+      assert.deepEqual(f.log, [["focus_lost"]]);
+      await backend.dispose();
+    });
+  }
+
+  test(`${platform}: tree overflow invalidates old coordinates and indexes only in its session`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer({ platform, maxElements: 5 });
+    const shot = () =>
+      observe(producer, "session-a", { include_screenshot: true, disable_diffing: false });
+    const first = await shot();
+    const other = await observe(producer, "session-b", { include_screenshot: true });
+    const click = (state, session = "session-a") =>
+      producer.dispatch(
+        "left_click",
+        { app_ref: appRef(), target: { type: "coordinate", x: 2, y: 3, frame_id: state.frame_id } },
+        context(session),
+      );
+    f.window._children.push(f.button);
+    await expectCode(shot(), "STRUCTURED_STATE_UNAVAILABLE");
+    await assert.rejects(click(first), { code: "ELEMENT_UNAVAILABLE", actionSent: false });
+    await assert.rejects(
+      producer.dispatch(
+        "set_value",
+        { app_ref: appRef(), target: 3, value: "unexpected" },
+        context(),
+      ),
+      { code: "ELEMENT_UNAVAILABLE", actionSent: false },
+    );
+    assert.deepEqual(f.log, []);
+    f.window._children.pop();
+    await click(other, "session-b");
+    const fresh = await shot();
+    assert.equal(fresh.mode, "full");
+    await expectCode(click(first), "STALE_STATE");
+    await click(fresh);
+    assert.equal(f.log.length, 2);
+    await producer.dispose();
+  });
+}
+
+for (const target of [[10, 45], 3]) {
+  test(`event typing rejects conflicting editable focus in the same window at ${target}`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer();
+    await observe(producer, "session-a", { include_screenshot: true });
+    const redirect = async () => {
+      f.field.focused = false;
+      f.window._children.push(
+        new MockElement(
+          { role: "text_field", stableId: "other", editable: true, focused: true },
+          f.log,
+        ),
+      );
+    };
+    f.input.click = redirect;
+    f.field.focus = redirect;
+    await assert.rejects(
+      producer.dispatch(
+        "type",
+        { target, app_ref: appRef(), text: "fixture", strategy: "event" },
+        context(),
+      ),
+      { code: "FOREGROUND_REQUIRED", actionSent: true },
+    );
+    assert.deepEqual(f.log, []);
+    await producer.dispose();
+  });
+}
+
+test("UIA reports keyboard focus on a container and its child, which is not a conflict", async () => {
+  const f = createFixture();
+  f.window._children = [
+    new MockElement({ role: "group", focused: true, children: [f.field] }, f.log),
+  ];
+  const producer = f.createProducer();
+  await observe(producer);
+  await producer.dispatch(
+    "type",
+    { app_ref: appRef(), target: 2, strategy: "event", text: "fixture" },
+    context(),
+  );
+  assert.deepEqual(f.log, [
+    ["element.focus", "field"],
+    ["input.typeText", "fixture"],
+  ]);
+  await producer.dispose();
+});
+
+test("renewed UIA handles with no stable IDs reject a different focused field", async () => {
+  const f = createFixture();
+  f.field.stableId = null;
+  f.field.focus = async () => {
+    f.window._children = [
+      new MockElement({ ...f.field, focused: false }, f.log),
+      new MockElement(
+        { ...f.field, focused: true, bounds: { x: 20, y: 10, width: 120, height: 30 } },
+        f.log,
+      ),
+    ];
+  };
+  const producer = f.createProducer();
+  await observe(producer);
+  await assert.rejects(
+    producer.dispatch(
+      "type",
+      { target: 3, app_ref: appRef(), text: "fixture", strategy: "event" },
+      context(),
+    ),
+    { code: "FOREGROUND_REQUIRED", actionSent: true },
+  );
+  assert.deepEqual(f.log, []);
+  await producer.dispose();
+});
+
+test("a focused sibling remains a conflict when the original live field has no stable ID", async () => {
+  const f = createFixture();
+  f.field.stableId = null;
+  f.field.focus = async () => {
+    f.field.focused = false;
+    f.button.focused = true;
+  };
+  const producer = f.createProducer();
+  await observe(producer);
+  await assert.rejects(
+    producer.dispatch(
+      "type",
+      { target: 3, app_ref: appRef(), text: "fixture", strategy: "event" },
+      context(),
+    ),
+    { code: "FOREGROUND_REQUIRED", actionSent: true },
+  );
+  assert.deepEqual(f.log, []);
+  await producer.dispose();
+});
+
+test("the default node cap counts the window and a failed silent rebind cannot reuse an old frame", async () => {
+  const f = createFixture();
+  const producer = f.createProducer();
+  f.window._children = Array(9999).fill(f.field);
+  const first = await observe(producer, "session-a", { include_screenshot: true });
+  assert.equal(first.elements.length, 10000);
+  f.window._children.push(f.field);
+  await expectCode(
+    observe(producer, "session-a", { tree_shown_to_model: false }),
+    "STRUCTURED_STATE_UNAVAILABLE",
+  );
+  await expectCode(
+    producer.dispatch("left_click", { target: [2, 3], app_ref: appRef() }, context()),
+    "ELEMENT_UNAVAILABLE",
+  );
+  assert.deepEqual(f.log, []);
+  await producer.dispose();
+});
+
+for (const end of ["newer", "failure", "closed"]) {
+  test(`a delayed capture cannot replace or invalidate its successor: ${end}`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer({ maxElements: 5 });
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const children = f.window.children;
+    f.window.children = async () => {
+      started.resolve();
+      return pending.promise;
+    };
+    const shot = () => observe(producer, "session-a", { include_screenshot: true });
+    const delayed = shot();
+    await started.promise;
+    f.window.children = children;
+    if (end === "closed") await producer.closeSession(context());
+    const newer = end === "closed" ? undefined : await shot();
+    pending.resolve(end === "failure" ? [...f.window._children, f.field] : f.window._children);
+    await assert.rejects(delayed, (error) =>
+      ["STRUCTURED_STATE_UNAVAILABLE", "STALE_STATE"].includes(error.code),
+    );
+    const click = producer.dispatch(
+      "left_click",
+      { target: { type: "coordinate", x: 5, y: 6, frame_id: newer?.frame_id }, app_ref: appRef() },
+      context(),
+    );
+    if (!newer) await expectCode(click, "ELEMENT_UNAVAILABLE");
+    else assert.equal((await click).action_sent, true);
+    await producer.dispose();
+  });
+}
+
+test("foreground-only diagnostics never reactivate a background window", async () => {
+  const f = createFixture();
+  const producer = f.createProducer();
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  await observe(producer);
+  f.app.isForeground = false;
+  f.window.active = false;
+  f.window.focus = async () => {
+    f.log.push(["unexpected_focus"]);
+    f.app.isForeground = true;
+    f.window.active = true;
+  };
+  for (const [method, input] of [
+    ["key", { text: "ArrowLeft" }],
+    ["left_click", { target: 3, strategy: "event" }],
+    ["type", { target: 3, strategy: "event", text: "fixture" }],
+  ]) {
+    await assert.rejects(
+      backend.execute({
+        method,
+        input: { ...input, app_ref: appRef() },
+        context: { ...context(), requireForeground: true },
+      }),
+      { code: "foreground_required", possiblySent: false },
+    );
+  }
+  await expectCode(
+    producer.dispatch(
+      "key",
+      { app_ref: appRef(), text: "x" },
+      { ...context(), requireForeground: "true" },
+    ),
+    "INVALID_REQUEST",
+  );
+  assert.deepEqual(f.log, []);
+  await backend.dispose();
+});
+
+for (const method of ["left_click", "type", "key"]) {
+  test(`diagnostic ${method} rechecks focus after initializing the simulator`, async () => {
+    const f = createFixture();
+    f.module.inputSim = async () => {
+      f.window.active = false;
+      return f.input;
+    };
+    const producer = f.createProducer();
+    await observe(producer);
+    const input = { app_ref: appRef(), strategy: "event" };
+    if (method !== "key") input.target = 3;
+    if (method !== "left_click") input.text = "x";
+    await assert.rejects(
+      producer.dispatch(method, input, { ...context(), requireForeground: true }),
+      { code: "FOREGROUND_REQUIRED", actionSent: false },
+    );
+    assert.deepEqual(f.log, []);
+    await producer.dispose();
+  });
+}
+
+test("a stale observation timeout cannot remove a newer snapshot or another window", async () => {
+  const f = createFixture();
+  const second = new MockElement(
+    { role: "window", stableId: "8", active: true, raw: { window_id: 8 }, children: [f.button] },
+    f.log,
+  );
+  f.app._windows.push(second);
+  const producer = f.createProducer();
+  const other = appRef({ window_id: 8 });
+  await observe(producer, "session-a", { app_ref: other });
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const children = f.window.children;
+  f.window.children = async () => {
+    started.resolve();
+    return pending.promise;
+  };
+  const controller = new AbortController();
+  const delayed = producer.dispatch("get_app_state", { app_ref: appRef() }, context(), {
+    signal: controller.signal,
+  });
+  await started.promise;
+  f.window.children = children;
+  await observe(producer);
+  controller.abort(new DOMException("fixture", "TimeoutError"));
+  pending.resolve([]);
+  await expectCode(delayed, "TIMEOUT");
+  for (const ref of [appRef(), other]) {
+    await producer.dispatch("left_click", { app_ref: ref, target: 1 }, context());
+  }
+  assert.equal(f.log.length, 2);
+  await producer.dispose();
+});
+
 test("smooth motion profile drives bounded paths between known coordinate targets", async () => {
   const fixture = createFixture();
   const producer = fixture.createProducer({

@@ -38,6 +38,9 @@ export function createProducerActions({
   }
 
   async function prepareCoordinatePointer(context, sim, target, forceUnknownMove = false) {
+    // 测试窗口在异步初始化模拟器时也可能失焦，不能点击用户刚切换到的窗口。
+    if (context.requireForeground)
+      await verifyStillForeground(context, target.resolved, target.frame);
     if (target.kind !== "coordinate") {
       lastPointerPoint = undefined;
       return;
@@ -226,9 +229,10 @@ export function createProducerActions({
       await ensureForeground(context, resolved, target?.frame);
       const sim = await inputSim();
       if (target) {
-        if (target.kind === "element")
+        if (target.kind === "element") {
+          if (context.requireForeground) await verifyStillForeground(context, resolved);
           await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
-        else {
+        } else {
           await invokeAction(context, async () => {
             await prepareCoordinatePointer(context, sim, target);
             checkActive(context);
@@ -237,6 +241,8 @@ export function createProducerActions({
           });
         }
       }
+      // 等待模拟器、聚焦或点击期间，前台窗口及控件都可能改变，必须在键入前重验。
+      await observer.verifyTypingTarget(context, resolved, target);
       await invokeAction(context, () => sim.typeText(params.text));
     }
     return completeAction(params, context, target);
@@ -282,10 +288,8 @@ export function createProducerActions({
     const sim = await inputSim();
     for (let count = 0; count < params.repeat; count += 1) {
       // 重复输入之间允许 Broker 收到停止请求。失焦即结束，不能自动重新夺回焦点。
-      if (count) {
-        await yieldToBroker();
-        await verifyStillForeground(context, resolved);
-      }
+      if (count) await yieldToBroker();
+      if (count || context.requireForeground) await verifyStillForeground(context, resolved);
       if (params.holdSeconds > 0) {
         const pressed = [];
         try {

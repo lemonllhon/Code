@@ -266,9 +266,11 @@ export function sameObservedElement(previous, current, shownEntries, currentEntr
   if (previous.handle === current.handle) return true;
   const id = previous.row.stable_id;
   if (!id || current.row.stable_id !== id) return false;
-  const otherWithSameId = (entry) =>
-    entry.row.index !== current.row.index && entry.row.stable_id === id;
-  return !shownEntries.some(otherWithSameId) && !currentEntries.some(otherWithSameId);
+  // 焦点复核时稳定控件可能被插入的兄弟节点后移，各自的唯一性必须按各自的树判断。
+  return (
+    !shownEntries.some((entry) => entry !== previous && entry.row.stable_id === id) &&
+    !currentEntries.some((entry) => entry !== current && entry.row.stable_id === id)
+  );
 }
 
 export function diffElements(previousEntries, currentEntries) {

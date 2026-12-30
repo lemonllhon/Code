@@ -199,7 +199,8 @@ export function createXa11yProducer(options = {}) {
       }
       if (!disposed) {
         if (context.signal.aborted || Date.now() >= context.deadlineAtMs) {
-          clearSession(context);
+          // 观察由窗口代次负责撤销。迟到的取消不能删除其他窗口及新会话的快照。
+          if (method !== "get_app_state") clearSession(context);
           context.sent ||= error?.actionSent === true || error?.possiblySent === true;
           checkActive(context);
         }

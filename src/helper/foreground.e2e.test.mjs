@@ -43,6 +43,16 @@ test(
     const state = await producer.dispatch("get_app_state", { app_ref }, context);
     const field = state.elements.find((row) => row.name === "Fixture input" && row.editable);
     assert.ok(field, "native UIA must expose our editable fixture input");
+    // 自检只允许已在前台的受控窗口。实际双窗口中拒绝切回后台目标并确认零输入。
+    await assert.rejects(
+      producer.dispatch(
+        "type",
+        { app_ref, target: field.index, text: "blocked", strategy: "event" },
+        { ...context, requireForeground: true },
+      ),
+      { code: "FOREGROUND_REQUIRED", actionSent: false },
+    );
+    assert.deepEqual(await app.read(), ["", ""]);
     let expected = "fixture only";
     try {
       await producer.dispatch(
@@ -64,5 +74,6 @@ test(
       t.diagnostic("Windows foreground policy refused focus; verified fail-closed input.");
     }
     assert.deepEqual(await app.read(), [expected, ""]);
+    if (expected) t.diagnostic("Text reached only the intended test window.");
   },
 );

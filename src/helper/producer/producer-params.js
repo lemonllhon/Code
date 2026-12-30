@@ -395,5 +395,16 @@ export function parseContext(value) {
   const context = requirePlainObject(value, "context");
   const workspaceKey = nonEmptyString(context.workspaceKey, "context.workspaceKey");
   const sessionId = nonEmptyString(context.sessionId, "context.sessionId");
-  return { raw: context, workspaceKey, sessionId, key: JSON.stringify([workspaceKey, sessionId]) };
+  const requireForeground = optionalBoolean(
+    context.requireForeground,
+    false,
+    "context.requireForeground",
+  );
+  return {
+    raw: context,
+    workspaceKey,
+    sessionId,
+    requireForeground,
+    key: JSON.stringify([workspaceKey, sessionId]),
+  };
 }
