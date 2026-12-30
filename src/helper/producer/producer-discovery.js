@@ -1,4 +1,8 @@
 import { actionDelay, checkActive } from "./producer-control.js";
+import {
+  HELPER_BUNDLE_ID,
+  DEV_CUA_HELPER_BUNDLE_ID,
+} from "../../contracts/broker-helper-constants.js";
 import { normalizeInstalledAppLookupKey } from "../launcher/installed-app-launcher.js";
 import {
   APP_DISCOVERY_HINT,
@@ -12,6 +16,8 @@ import {
   internalWindowIdentity,
   matchesAppRef,
   matchesLaunchedApp,
+  popupRole,
+  readProperty,
   windowRecord,
 } from "./producer-tree.js";
 
@@ -231,6 +237,18 @@ export function createProducerDiscovery({
 
   async function resolveAppAndWindow(ref, allowLaunch = false, context) {
     const app = await resolveApp(ref, allowLaunch, context);
+    // 助手抢到焦点时不能反过来读写自己。只匹配独立进程，不封锁 LCode 自检窗口。
+    if (
+      app.record.pid === process.pid ||
+      [HELPER_BUNDLE_ID, DEV_CUA_HELPER_BUNDLE_ID, "dev.lcode.dive"].includes(
+        app.record.bundle_id,
+      ) ||
+      /^lcode[ _-]?(?:dive|desktop[ _-]?assistant|computer[ _-]?use|cua[ _-]?helper)(?:\.exe|\.app)?$/iu.test(
+        app.record.name?.trim(),
+      )
+    ) {
+      throw producerError("PERMISSION_DENIED", "Control of the assistant itself is not allowed");
+    }
     const windows = await listWindowHandles(app);
     const selected = selectWindow(windows, ref);
     if (!selected) {
@@ -250,6 +268,15 @@ export function createProducerDiscovery({
     return {
       app,
       window,
+      // 常规多窗口可能都标成 active。语义动作只需额外拦截前台弹窗，事件输入仍检查本窗焦点。
+      siblingForeground: windows.some(
+        (candidate) =>
+          candidate !== window &&
+          candidate.record.focused &&
+          candidate.record.onscreen &&
+          (popupRole(readProperty(candidate.handle, "role")) ||
+            popupRole(candidate.record.subrole)),
+      ),
       targetKey: `${pid}\u0000${identity}`,
       windowIdentityStable: stableIdentity !== null,
     };

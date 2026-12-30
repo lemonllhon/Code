@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import ts from "typescript";
+import { stageKoffiIntoBundledAgents } from "./koffi-package-assets.mjs";
 import {
   collectWindowsCuaRuntimeManifestFiles,
   compareCanonicalPaths,
@@ -117,7 +118,12 @@ export function requireCompatibleLinuxNativeElf(bytes, arch, label) {
 
 export function requireCompatibleWindowsNativePe(bytes, arch, label) {
   const expectedMachine = WINDOWS_PE_MACHINE[arch];
-  if (expectedMachine === undefined || bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) {
+  if (
+    expectedMachine === undefined ||
+    bytes.length < 64 ||
+    bytes[0] !== 0x4d ||
+    bytes[1] !== 0x5a
+  ) {
     throw new Error(`[windows-cua-runtime-assets] ${label} must be a valid Windows PE DLL`);
   }
   const peOffset =
@@ -540,6 +546,20 @@ export async function stageCuaNodeRuntimeAssets({
       runtimeContractName: nodeTarget.os === "linux" ? "linux" : "windows",
     });
 
+    // 原来仅 macOS 随包附带 FFI。独立发行的指针读取和桌面租约不能借用主程序的依赖。
+    if (isIndependentRelease) {
+      const binding = await stageKoffiIntoBundledAgents({
+        koffiPackageRoot: dependencyPackageRoots?.koffi ?? lcodeCuaRoot,
+        glmDir: stagingRoot,
+        targetPlatform: nodeTarget,
+      });
+      if (nodeTarget.os === "linux") {
+        requireCompatibleLinuxNativeElf(await readFile(binding), nodeTarget.arch, "koffi");
+      } else if (verifyWindowsPe) {
+        requireCompatibleWindowsNativePe(await readFile(binding), nodeTarget.arch, "koffi");
+      }
+      if (typeof signNativeBinary === "function") await signNativeBinary(binding);
+    }
     const files = await collectWindowsCuaRuntimeManifestFiles(await realpath(stagingRoot));
     const manifest = isIndependentRelease
       ? {

@@ -226,7 +226,7 @@ function trustedCaptureFromResult(method, input, value, context) {
 export function createHelperBackend(options) {
   const { capability, generation, producer } = options;
   let disposed = false;
-  const queue = createHelperInputQueue();
+  const queue = createHelperInputQueue(options.withDeviceLease);
   return {
     authorize(request) {
       const authorized =

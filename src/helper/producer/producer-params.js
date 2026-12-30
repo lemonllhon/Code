@@ -197,18 +197,35 @@ export function parseParams(method, rawParams) {
     case "list_windows":
       requireExactKeys(args, ["app_ref"], "params");
       return { appRef: requiredDiscoveryAppRef(method, args.app_ref) };
-    case "get_app_state":
+    case "get_app_state": {
       requireExactKeys(
         args,
-        ["app_ref", "include_screenshot", "disable_diffing", "tree_shown_to_model"],
+        ["app_ref", "include_screenshot", "disable_diffing", "tree_shown_to_model", "pointer_only"],
         "params",
       );
+      const appRef = requiredDiscoveryAppRef(method, args.app_ref);
+      const pointerOnly = optionalBoolean(args.pointer_only, false, "pointer_only");
+      if (
+        pointerOnly &&
+        (appRef.pid === undefined ||
+          appRef.window_id === undefined ||
+          Object.keys(appRef).length !== 2 ||
+          args.include_screenshot !== false ||
+          args.tree_shown_to_model !== false)
+      ) {
+        throw producerError(
+          "INVALID_REQUEST",
+          "Pointer queries require an exact PID and window with screenshot and tree delivery disabled",
+        );
+      }
       return {
-        appRef: requiredDiscoveryAppRef(method, args.app_ref),
+        appRef,
+        pointerOnly,
         includeScreenshot: optionalBoolean(args.include_screenshot, false, "include_screenshot"),
         disableDiffing: optionalBoolean(args.disable_diffing, false, "disable_diffing"),
         treeShownToModel: optionalBoolean(args.tree_shown_to_model, true, "tree_shown_to_model"),
       };
+    }
     case "left_click":
       requireExactKeys(
         args,

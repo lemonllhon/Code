@@ -116,9 +116,7 @@ export async function importMacCuaReleaseArchive({
   verifySignature = verifyMacCuaSignature,
 }) {
   if (!archive)
-    throw new Error(
-      "Set LCODE_CUA_HELPER_ARCHIVE to the independently released macOS Helper ZIP",
-    );
+    throw new Error("Set LCODE_CUA_HELPER_ARCHIVE to the independently released macOS Helper ZIP");
   if (!sha256Pattern.test(sha256 ?? ""))
     throw new Error("Set LCODE_CUA_HELPER_SHA256 to the released archive sha256");
   if ((sourceId !== undefined && !sha256Pattern.test(sourceId)) || !["arm64", "x64"].includes(arch))
@@ -175,7 +173,13 @@ export async function importMacCuaReleaseArchive({
       )
         throw error;
     }
-    return { platform: "darwin", appPath, digest, team: signature?.team, sourceId: resolvedSourceId };
+    return {
+      platform: "darwin",
+      appPath,
+      digest,
+      team: signature?.team,
+      sourceId: resolvedSourceId,
+    };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -327,6 +331,8 @@ async function smokeTestImportedNodeRuntime(runtimePath) {
     const xa11y = raw?.default && typeof raw.default === "object" ? raw.default : raw;
     assert.equal(typeof xa11y?.App, "function");
     assert.equal(typeof xa11y?.inputSim, "function");
+    const { default: koffi } = await import("koffi");
+    assert.equal(typeof koffi.load, "function");
     const entry = await import(${JSON.stringify(entryUrl)});
     assert.equal(typeof entry.runHelperProcess, "function");
   `;

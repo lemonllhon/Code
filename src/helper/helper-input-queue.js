@@ -46,7 +46,7 @@ function deadlineFor({ method, input, deadlineAtMs }) {
 
 // 操作仍然只有一条串行执行链。原先 stop 也排在长按后，用户停止后依然会按下第二次。
 // 每个请求在入队时就登记，取消直接标记同一会话的已登记操作，只等待它自己的输入释放。
-export function createHelperInputQueue() {
+export function createHelperInputQueue(withDeviceLease) {
   let tail = Promise.resolve();
   const tickets = new Set();
   const barriers = new Map();
@@ -92,9 +92,22 @@ export function createHelperInputQueue() {
         // 排队也计入预算，若余量不足不能先按下按键再等待定时器中断。
         deadlineFor({ ...params, deadlineAtMs });
         ticket.running = true;
-        const result = await work({ signal, deadlineAtMs });
-        if (signal.aborted) throw interrupted(signal, true);
-        return result;
+        const execute = async () => {
+          // 获取设备锁期间可能已经接管或耗尽按键预算，必须在派发前复核。
+          if (signal.aborted || disposed) throw interrupted(signal);
+          deadlineFor({ ...params, deadlineAtMs });
+          const result = await work({ signal, deadlineAtMs });
+          if (signal.aborted) throw interrupted(signal, true);
+          return result;
+        };
+        // 名称查找可能透明启动应用。只有已钉住目标的观察和纯枚举可以绕过设备锁。
+        const ref = params.input?.app_ref;
+        const readOnly =
+          params.method === "list_apps" ||
+          params.method === "list_windows" ||
+          (params.method === "get_app_state" &&
+            (ref?.pid !== undefined || ref?.window_id !== undefined));
+        return withDeviceLease && !readOnly ? withDeviceLease(execute) : execute();
       })
       .then(completion.resolve, completion.reject);
     ticket.done = releaseOutcome(completion.promise)

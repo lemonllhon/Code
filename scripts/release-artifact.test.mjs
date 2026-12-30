@@ -186,6 +186,7 @@ test("builds, archives, imports and verifies Windows and Linux Helper ZIPs witho
       lcodeCuaRoot: cuaRoot,
       verifyWindowsPe: platform === "win32",
       dependencyPackageRoots: {
+        koffi: resolve(import.meta.dirname, "../node_modules/koffi"),
         "@crowecawcaw/xa11y": xa11yRoot,
         "@crowecawcaw/xa11y-win32-x64-msvc": winNativeRoot,
         "@crowecawcaw/xa11y-linux-arm64-gnu": linuxNativeRoot,

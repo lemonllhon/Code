@@ -91,6 +91,8 @@ export interface Xa11yWindowInfo {
 }
 
 export interface Xa11yElementInfo {
+  sensitive?: true;
+  popup?: true;
   index: number;
   parent_index: number | null;
   depth: number;
@@ -123,6 +125,7 @@ export interface Xa11yScreenshotData {
 }
 
 export interface Xa11yAppState {
+  tree_complete: boolean;
   state_id: string;
   mode: "full" | "incremental";
   base_state_id: string | null;
@@ -146,6 +149,12 @@ export interface Xa11yAppState {
   };
 }
 
+export interface Xa11yPointerState {
+  app: { pid: number };
+  window: { window_id: number };
+  pointer: { role: string; name: string | null; description: string | null };
+}
+
 export interface Xa11yModuleLike {
   App: { list(): Promise<unknown[]> };
   inputSim?: () => unknown;
@@ -153,6 +162,14 @@ export interface Xa11yModuleLike {
 }
 
 export interface Xa11yProducerOptions {
+  /** 仅由 Helper 进程注入的物理命中端口，不能通过 Broker 参数指定坐标。 */
+  readPointer?: (ref: {
+    pid: number;
+    window_id: number;
+  }) =>
+    | { pid: number; window_id: number; x: number; y: number }
+    | undefined
+    | Promise<{ pid: number; window_id: number; x: number; y: number } | undefined>;
   /** 缺省时首次需要 xa11y 的 dispatch 才动态 import 原生包。 */
   loadXa11y?: () => Promise<Xa11yModuleLike>;
   /** 平台身份归一化；产品 Helper 传入自身平台，测试可注入。 */

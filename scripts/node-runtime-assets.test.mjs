@@ -4,10 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import {
-  stageCuaNodeRuntimeAssets,
-  stageWindowsCuaRuntimeAssets,
-} from "./node-runtime-assets.mjs";
+import { stageCuaNodeRuntimeAssets, stageWindowsCuaRuntimeAssets } from "./node-runtime-assets.mjs";
 
 const X64_NATIVE_PACKAGE = "@crowecawcaw/xa11y-win32-x64-msvc";
 const ARM64_NATIVE_PACKAGE = "@crowecawcaw/xa11y-win32-arm64-msvc";
@@ -130,6 +127,30 @@ async function createFixture() {
 
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+for (const [os, arch] of [
+  ["win32", "x64"],
+  ["linux", "arm64"],
+]) {
+  test(os + " stages only the selected Koffi binding in the release manifest", async () => {
+    const fixture = await createFixture();
+    const result = await stageCuaNodeRuntimeAssets({
+      ...fixture,
+      electronPlatformName: os,
+      helperVersion: "1.0.9",
+      sourceId: "a".repeat(64),
+      targetPlatform: { os, arch, key: os + "-" + arch },
+      dependencyPackageRoots: {
+        ...fixture.dependencyPackageRoots,
+        koffi: resolve(import.meta.dirname, "../node_modules/koffi"),
+      },
+    });
+    assert.deepEqual(
+      result.manifest.files.filter((x) => x.path.endsWith("koffi.node")).map((x) => x.path),
+      ["node_modules/koffi/build/koffi/" + os + "_" + arch + "/koffi.node"],
+    );
+  });
 }
 
 test("stages the Windows helper closure and target xa11y binary", async () => {

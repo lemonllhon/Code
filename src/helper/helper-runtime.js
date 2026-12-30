@@ -7,6 +7,7 @@ import { createPipSessionCoordinator } from "../pip/pip-session-coordinator.js";
 import { createPipSessionServer } from "../pip/pip-session-server.js";
 import { parseHelperArguments } from "./helper-args.js";
 import { createHelperBackend } from "./helper-backend.js";
+import { withDeviceLease } from "./helper-device-lease.js";
 import { createHelperBrokerServer } from "./helper-broker-server.js";
 import { waitForHelperCredentialBootstrap } from "./helper-credential-bootstrap.js";
 import {
@@ -158,10 +159,12 @@ export async function runHelperProcess(options = {}) {
     capability: credentials.capability,
     generation: credentials.generation,
     producer,
+    withDeviceLease,
     bundleId:
       options.platform === "darwin" || process.platform === "darwin" ? HELPER_BUNDLE_ID : null,
     inputProbe: () => probeHelperInput(xa11y),
     desktopStatus: () => ({
+      deviceLease: true,
       windowPreview: Boolean(pipServer && pipCoordinator),
       richPaste: Boolean(pipServer && desktop.connected),
     }),

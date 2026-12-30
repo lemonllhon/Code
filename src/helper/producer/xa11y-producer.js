@@ -100,6 +100,7 @@ export function createXa11yProducer(options = {}) {
   const observer = createProducerObserver({
     xa11y,
     discovery,
+    readPointer: options.readPointer,
     snapshots,
     baselines,
     maxElements,

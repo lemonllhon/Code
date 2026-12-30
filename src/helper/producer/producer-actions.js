@@ -16,8 +16,7 @@ export function createProducerActions({
   delay,
   pasteAdapter,
 }) {
-  const { getAppState, snapshotFor, resolveTarget, ensureForeground, verifyStillForeground } =
-    observer;
+  const { getAppState, snapshotFor, resolveTarget, ensureForeground } = observer;
   const { resolveAppAndWindow } = discovery;
   let lastPointerPoint;
 
@@ -39,7 +38,7 @@ export function createProducerActions({
 
   async function prepareCoordinatePointer(context, sim, target, forceUnknownMove = false) {
     // 异步初始化模拟器时也可能失焦，不能点击用户刚切换到的窗口。
-    await verifyStillForeground(context, target.resolved, target.frame);
+    await observer.verifyInput(context, target.resolved, { targets: [target] });
     if (target.kind !== "coordinate") {
       lastPointerPoint = undefined;
       return;
@@ -56,7 +55,7 @@ export function createProducerActions({
     }
     // 移动期间切换显示器或缩放会改变目标。移动已发生时保留部分派发状态，
     // 按下鼠标或滚动之前再次复核窗口与捕获时的原始几何，不抢回前台。
-    await verifyStillForeground(context, target.resolved, target.frame);
+    await observer.verifyInput(context, target.resolved, { targets: [target] });
   }
 
   function rememberCoordinateTarget(target) {
@@ -106,6 +105,7 @@ export function createProducerActions({
     if (params.strategy === "a11y" || (params.strategy === "auto" && canPress)) {
       if (!canPress)
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");
+      await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
       await invokeAction(context, () => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
     } else {
       await ensureForeground(context, target.resolved, target.frame);
@@ -136,7 +136,7 @@ export function createProducerActions({
     const sim = await inputSim();
     await invokeAction(context, async () => {
       if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
-        await verifyStillForeground(context, to.resolved, from.frame ?? to.frame);
+        await observer.verifyInput(context, to.resolved, { targets: [from, to] });
         await sim.drag(from.nativeTarget, to.nativeTarget, { held: params.modifiers });
         rememberCoordinateTarget(to);
         return;
@@ -148,12 +148,14 @@ export function createProducerActions({
       let mousePressed = false;
       try {
         for (const modifier of params.modifiers) {
+          await observer.verifyInput(context, from.resolved, { targets: [from, to] });
           checkActive(context);
           await sim.keyDown(modifier);
           context.sent = true;
           held.push(modifier);
-          await verifyStillForeground(context, from.resolved, from.frame);
         }
+        // 修饰键循环为空时也要复核终点，否则移动到起点后浮现的其他控件会接收拖放。
+        await observer.verifyInput(context, from.resolved, { targets: [from, to] });
         checkActive(context);
         await sim.mouseDown("left");
         context.sent = true;
@@ -191,6 +193,7 @@ export function createProducerActions({
       }
       for (let count = 0; count < Math.ceil(params.amount); count += 1) {
         if (count) await yieldToBroker();
+        await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
         await invokeAction(
           context,
           () => target.nativeTarget.performAction(action),
@@ -222,6 +225,11 @@ export function createProducerActions({
           "ACTION_UNAVAILABLE",
           "type requires an element target for a11y strategy",
         );
+      await observer.verifyInput(context, target.resolved, {
+        targets: [target],
+        semantic: true,
+        keyboard: target.entry.row.focused,
+      });
       await invokeAction(
         context,
         () => target.nativeTarget.typeText(params.text),
@@ -232,10 +240,11 @@ export function createProducerActions({
       if (!resolved && params.appRef) resolved = await resolveAppAndWindow(params.appRef);
       if (!resolved) throw producerError("INVALID_APP", "event typing requires app_ref or target");
       await ensureForeground(context, resolved, target?.frame);
+      if (!target) await observer.verifyInput(context, resolved, { keyboard: true });
       const sim = await inputSim();
       if (target) {
         if (target.kind === "element") {
-          await verifyStillForeground(context, resolved);
+          await observer.verifyInput(context, resolved, { targets: [target] });
           await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
         } else {
           await invokeAction(context, async () => {
@@ -261,6 +270,7 @@ export function createProducerActions({
     if (params.strategy === "event") {
       throw producerError("ACTION_UNAVAILABLE", `${action} has no event fallback`);
     }
+    await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
     if (action === "set_value") {
       await invokeAction(context, () => target.nativeTarget.setValue(params.value), "NOT_SETTABLE");
     } else if (action === "select_text") {
@@ -290,11 +300,12 @@ export function createProducerActions({
       resolved = targetResolution.resolved;
     }
     await ensureForeground(context, resolved);
+    await observer.verifyInput(context, resolved, { keyboard: true });
     const sim = await inputSim();
     for (let count = 0; count < params.repeat; count += 1) {
       // 重复输入之间允许 Broker 收到停止请求。失焦即结束，不能自动重新夺回焦点。
       if (count) await yieldToBroker();
-      await verifyStillForeground(context, resolved);
+      await observer.verifyInput(context, resolved, { keyboard: true });
       if (params.holdSeconds > 0) {
         const pressed = [];
         try {
@@ -302,7 +313,7 @@ export function createProducerActions({
             await invokeAction(context, () => sim.keyDown(held));
             pressed.push(held);
             // 组合键先按修饰键，再遇到窗口切换时必须经 finally 释放，不能继续派发。
-            await verifyStillForeground(context, resolved);
+            await observer.verifyInput(context, resolved, { keyboard: true });
           }
           await invokeAction(context, () => sim.keyDown(params.chord.key));
           pressed.push(params.chord.key);
@@ -362,6 +373,7 @@ export function createProducerActions({
     if (!target.entry.row.actions.includes(params.action)) {
       throw producerError("ACTION_UNAVAILABLE", "element does not advertise the requested action");
     }
+    await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
     await invokeAction(
       context,
       () => target.nativeTarget.performAction(params.action),

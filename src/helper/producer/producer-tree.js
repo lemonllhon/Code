@@ -16,6 +16,8 @@ const RAW_WINDOW_ID_KEYS = [
   "hwnd",
   "cg_window_id",
   "cgWindowId",
+  "x11_window_id",
+  "xid",
 ];
 
 export function readProperty(value, key, fallback = null) {
@@ -199,11 +201,83 @@ function safeActions(element) {
     : [];
 }
 
-function pureElementRow(element, index, parentIndex, depth) {
-  const role = readProperty(element, "role");
-  const name = readProperty(element, "name");
-  const value = readProperty(element, "value");
-  const description = readProperty(element, "description");
+export function popupRole(role) {
+  return (
+    typeof role === "string" &&
+    /^(?:ax)?(?:alert(?:dialog)?|(?:system)?dialog|sheet|popup(?:menu)?|contextmenu|modal(?:dialog|panel)?|menu|popover)$/iu.test(
+      role.replace(/[ _-]/gu, ""),
+    )
+  );
+}
+
+function isSensitive(element, role, raw) {
+  // 部分后端把受保护输入框映射为普通 text_field，只在原生子角色和属性上标识。
+  try {
+    if (!raw) return true;
+    return (
+      /password|secure|protected/iu.test(
+        [role, raw.subrole, raw.ax_subrole, raw.axSubrole, raw.uia_control_type].join(" "),
+      ) ||
+      [
+        element.isPassword,
+        element.protected,
+        element.sensitive,
+        raw.isPassword,
+        raw.is_password,
+        raw.uia_is_password,
+        raw.protected,
+        raw.password,
+        raw.sensitive,
+        raw.atspi_protected,
+      ].some((flag) => flag === true || flag === 1 || flag === "true")
+    );
+  } catch {
+    return true;
+  }
+}
+
+function pureElementRow(
+  element,
+  index,
+  parentIndex,
+  depth,
+  metadata,
+  parentSensitive,
+  pointerOnly,
+) {
+  let role, name, visible;
+  try {
+    role = element.role;
+    visible = element.visible;
+    if (typeof role !== "string" || !role.trim() || typeof visible !== "boolean")
+      metadata.complete = false;
+  } catch {
+    metadata.complete = false;
+  }
+  let raw;
+  try {
+    raw = element.raw ?? {};
+  } catch {
+    // 读取保护标志失败时不能当作公开字段，也不能作为完整观察证据。
+    metadata.complete = false;
+    raw = { protected: true };
+  }
+  const sensitive = parentSensitive || isSensitive(element, role, raw);
+  const popup =
+    popupRole(role) ||
+    popupRole(raw.subrole ?? raw.ax_subrole ?? raw.axSubrole) ||
+    raw.modal === true ||
+    raw.ax_modal === true;
+  const readContent = !pointerOnly && !sensitive;
+  if (readContent) {
+    try {
+      name = element.name;
+    } catch {
+      metadata.complete = false;
+    }
+  }
+  const value = readContent ? readProperty(element, "value") : null;
+  const description = readContent ? readProperty(element, "description") : null;
   const stableId = readProperty(element, "stableId");
   return {
     index,
@@ -219,7 +293,9 @@ function pureElementRow(element, index, parentIndex, depth) {
     bounds: readBounds(element),
     actions: safeActions(element),
     enabled: readProperty(element, "enabled", false) === true,
-    visible: readProperty(element, "visible", false) === true,
+    visible: visible === true,
+    ...(sensitive ? { sensitive: true } : {}),
+    ...(popup ? { popup: true } : {}),
     focused: readProperty(element, "focused", false) === true,
     active: readProperty(element, "active", false) === true,
     checked: readProperty(element, "checked"),
@@ -230,8 +306,9 @@ function pureElementRow(element, index, parentIndex, depth) {
   };
 }
 
-export async function captureElementTree(root, maxElements, context) {
+export async function captureElementTree(root, maxElements, context, pointerOnly = false) {
   const entries = [];
+  const metadata = { complete: true };
   let treeUnavailable = false;
   async function visit(element, parentIndex, depth, path) {
     checkActive(context);
@@ -239,7 +316,15 @@ export async function captureElementTree(root, maxElements, context) {
       throw producerError("STRUCTURED_STATE_UNAVAILABLE", "accessibility tree exceeds limit");
     }
     const index = entries.length;
-    const row = pureElementRow(element, index, parentIndex, depth);
+    const row = pureElementRow(
+      element,
+      index,
+      parentIndex,
+      depth,
+      metadata,
+      entries[parentIndex]?.row.sensitive,
+      pointerOnly,
+    );
     entries.push({ handle: element, row, path });
     let children;
     try {
@@ -262,10 +347,15 @@ export async function captureElementTree(root, maxElements, context) {
     }
   }
   await visit(root, null, 0, "0");
-  return { entries, treeUnavailable };
+  return {
+    entries,
+    treeUnavailable,
+    complete: !treeUnavailable && metadata.complete && entries.length > 1,
+  };
 }
 
 function equalElementRows(previous, current) {
+  if (previous.sensitive !== current.sensitive || previous.popup !== current.popup) return false;
   // pureElementRow 总是产生同形状的标量、矩形与字符串数组。大树中逐行两次
   // JSON 序列化会重复复制未变的长文本。结构位置仍由 path 标识，忽略重编号。
   for (const key in current) {

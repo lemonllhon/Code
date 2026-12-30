@@ -1,4 +1,12 @@
 import { checkActive } from "./producer-control.js";
+import { describePointer } from "./producer-pointer.js";
+import {
+  checkFocus,
+  checkOverlays,
+  checkWindowForInput,
+  createInputGuard,
+  overlayBaseline,
+} from "./input-guard.js";
 import { TREE_UNAVAILABLE_REASON, mapXa11yError, producerError } from "./producer-errors.js";
 import {
   canonicalAppRef,
@@ -16,6 +24,7 @@ import {
 export function createProducerObserver({
   xa11y,
   discovery,
+  readPointer,
   snapshots,
   baselines,
   maxElements,
@@ -46,6 +55,15 @@ export function createProducerObserver({
   }
 
   async function getAppState(params, context) {
+    // 指针不是普通观察。绕开模板加载、快照和展示基线，避免改变已有控件的输入授权。
+    if (params.pointerOnly) {
+      return describePointer(params.appRef, context, {
+        resolveAppAndWindow,
+        isVerifiedForeground,
+        maxElements,
+        readPointer,
+      });
+    }
     // 观察可能在异步的窗口枚举、采树或截图中被更新的请求取代。按进入顺序判定
     // 所有权，关闭会话时原快照表随之脱离，迟到的数据不能创建新会话或删除新目标。
     const sequence = ++nextObservation;
@@ -102,6 +120,7 @@ export function createProducerObserver({
           width: captured.width,
           height: captured.height,
           frameId: makeId(),
+          guard: overlayBaseline(tree),
           // 原生像素映射固定在截屏时。之后的无图绑定只能沿用这份几何，不能改写旧帧。
           windowBounds,
           mappingAvailable:
@@ -170,11 +189,12 @@ export function createProducerObserver({
     sessionSnapshots.set(resolved.targetKey, snapshot);
     if (params.treeShownToModel && resolved.windowIdentityStable && !treeUnavailable) {
       // 差量基线只需要控件和编号。静默取图更新后旧截图的原生像素可以及时释放。
-      sessionBaselines.set(resolved.targetKey, { stateId, entries });
+      sessionBaselines.set(resolved.targetKey, { stateId, entries, complete: tree.complete });
     }
 
     return {
       state_id: stateId,
+      tree_complete: tree.complete,
       mode: full ? "full" : "incremental",
       base_state_id: full ? null : baseline.stateId,
       app,
@@ -247,6 +267,10 @@ export function createProducerObserver({
       if (
         !entry ||
         !previous ||
+        previous.row.name !== entry.row.name ||
+        previous.row.role !== entry.row.role ||
+        previous.row.sensitive !== entry.row.sensitive ||
+        previous.row.stable_id !== entry.row.stable_id ||
         !sameObservedElement(previous, entry, shown.entries, snapshot.entries)
       ) {
         throw producerError("ELEMENT_UNAVAILABLE", "element index is unknown or stale", {
@@ -318,6 +342,7 @@ export function createProducerObserver({
     const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
     const current = await resolveAppAndWindow(ref);
     checkActive(context);
+    checkWindowForInput(current);
     if (
       !resolved.windowIdentityStable ||
       current.targetKey !== resolved.targetKey ||
@@ -355,11 +380,15 @@ export function createProducerObserver({
       if (explicit && (tree.treeUnavailable || !field)) {
         throw producerError("FOREGROUND_REQUIRED", "Paste requires a verifiable focused target");
       }
+      checkOverlays(baselines.get(context.key)?.get(current.targetKey), tree);
       return { field, entries: tree.entries };
     }
     const before = explicit
       ? { field: target.entry, entries: target.snapshot.entries }
       : await capture();
+    const shown = baselines.get(context.key)?.get(resolved.targetKey);
+    if (!explicit && shown)
+      checkFocus({ field: keyboardFocus(shown.entries), entries: shown.entries }, before);
     const expected = before.field;
     const readFocus = async () => {
       const { field, entries } = await capture();
@@ -403,34 +432,39 @@ export function createProducerObserver({
 
   async function verifyTypingTarget(context, resolved, target) {
     const field = expectedField(target);
-    if (field) {
-      // focus() 与 click() 可能触发同一窗口内的焦点转移。旧句柄是观察时的快照，
-      // 只能使用重新枚举的窗口判定冲突。无稳定控件身份时不凭显示名称猜测。
-      const current = await verifyStillForeground(context, resolved, target.frame);
-      const tree = await captureElementTree(current.window.handle, maxElements, context);
-      checkActive(context);
-      const focus = keyboardFocus(tree.entries);
-      // Electron 的可编辑 UIA 控件可能没有 stableId。原位置仍有未聚焦的
-      // 编辑框，而实际获得焦点的是另一位置时，不能把两者视为同一个控件。
-      const differentField =
-        field.row.editable &&
-        focus?.row.editable &&
-        !sameWindowGeometry(field.row.bounds, focus.row.bounds) &&
-        tree.entries.some(
-          ({ row }) =>
-            row.editable && !row.focused && sameWindowGeometry(field.row.bounds, row.bounds),
-        );
-      const conflict =
-        focus &&
-        !sameObservedElement(field, focus, target.snapshot.entries, tree.entries) &&
-        (differentField ||
-          (field.row.stable_id && focus.row.stable_id) ||
-          tree.entries.some(({ handle }) => handle === field.handle));
-      if (conflict) {
-        throw producerError("FOREGROUND_REQUIRED", "Keyboard focus changed during input", {
-          actionSent: context.sent,
-        });
-      }
+    if (!target) return verifyInput(context, resolved, { keyboard: true });
+    // focus() 与 click() 可能触发同一窗口内的焦点转移。旧句柄是观察时的快照，
+    // 只能使用重新枚举的窗口判定冲突。无稳定控件身份时不凭显示名称猜测。
+    const current = await verifyStillForeground(context, resolved, target.frame);
+    const tree = await captureElementTree(current.window.handle, maxElements, context);
+    checkActive(context);
+    checkOverlays(target.frame?.guard ?? baselines.get(context.key)?.get(current.targetKey), tree);
+    if (!field) return verifyStillForeground(context, resolved, target.frame);
+    const focus = keyboardFocus(tree.entries);
+    // Electron 的可编辑 UIA 控件可能没有 stableId。原位置仍有未聚焦的
+    // 编辑框，而实际获得焦点的是另一位置时，不能把两者视为同一个控件。
+    const differentField =
+      field.row.editable &&
+      focus?.row.editable &&
+      !sameWindowGeometry(field.row.bounds, focus.row.bounds) &&
+      tree.entries.some(
+        ({ row }) =>
+          row.editable && !row.focused && sameWindowGeometry(field.row.bounds, row.bounds),
+      );
+    const conflict =
+      focus &&
+      !sameObservedElement(field, focus, target.snapshot.entries, tree.entries) &&
+      (differentField ||
+        (field.row.stable_id && focus.row.stable_id) ||
+        tree.entries.some(({ handle }) => handle === field.handle));
+    if (
+      conflict ||
+      (field.row.focused && !focus) ||
+      (focus && field.row.stable_id && focus.row.stable_id !== field.row.stable_id)
+    ) {
+      throw producerError("FOREGROUND_REQUIRED", "Keyboard focus changed during input", {
+        actionSent: context.sent,
+      });
     }
     // 最后一次异步操作之后仅复核，不能在用户已经切走时再次抢回窗口。
     await verifyStillForeground(context, resolved, target?.frame);
@@ -438,6 +472,7 @@ export function createProducerObserver({
 
   async function ensureForeground(context, resolved, coordinateFrame) {
     checkActive(context);
+    checkWindowForInput(resolved);
     const foreground = await isVerifiedForeground(resolved);
     verifyCoordinateGeometry(resolved, coordinateFrame);
     checkActive(context);
@@ -487,7 +522,16 @@ export function createProducerObserver({
     verifyCoordinateGeometry(current, coordinateFrame);
   }
 
+  const verifyInput = createInputGuard({
+    snapshots,
+    baselines,
+    maxElements,
+    resolveAppAndWindow,
+    verifyStillForeground,
+    keyboardFocus,
+  });
   return {
+    verifyInput,
     getAppState,
     snapshotFor,
     resolveTarget,

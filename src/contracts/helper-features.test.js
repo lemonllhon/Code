@@ -12,6 +12,7 @@ test("reported helper version matches the package and cannot be mutated", async 
     "safeInput",
     "turnTakeover",
     "pasteTarget",
+    "pointerContext",
     "richPaste",
     "windowPreview",
   ]);
@@ -22,5 +23,7 @@ test("reported helper version matches the package and cannot be mutated", async 
     "safeInput",
     "turnTakeover",
     "pasteTarget",
+    "pointerContext",
   ]);
+  assert.ok(getHelperFeatures({ deviceLease: true }).features.includes("deviceLease"));
 });
