@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { SkillRoot, SkillSource } from "@lcode/contracts";
+import { dataBaseStoragePaths } from "../config/data-base-paths.js";
 
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
@@ -12,6 +13,7 @@ const AGENTS_DIR = ".agents";
 
 export interface SkillRootResolutionOptions {
   homeDirectory?: string;
+  env?: NodeJS.ProcessEnv;
   extraRoots?: string[];
   extraResolvedRoots?: SkillRoot[];
   includeLcodeSkills?: boolean;
@@ -24,7 +26,7 @@ export async function resolveDefaultSkillRoots(
   const resolvedWorkingDirectory = resolve(workingDirectory);
   const roots: SkillRoot[] = [];
   const includeLcode = options.includeLcodeSkills ?? true;
-  const home = options.homeDirectory ?? homedir();
+  const env = options.env ?? process.env;
   let priority = 0;
   const nextPriority = () => {
     priority += PRIORITY_STEP;
@@ -43,6 +45,12 @@ export async function resolveDefaultSkillRoots(
   }
 
   if (includeLcode) {
+    // 设置页和同步都从活动资料根读取两组个人技能。固定使用 homedir() 会漏掉新技能，
+    // 也会把旧资料区的技能自动带进新会话。显式 homeDirectory 仍优先。
+    const paths = dataBaseStoragePaths(env);
+    const home =
+      options.homeDirectory ??
+      (paths ? dirname(paths.root) : env.HOME?.trim() || env.USERPROFILE?.trim() || homedir());
     roots.push(...skillRootsForBase(home, "user", nextPriority));
   }
 

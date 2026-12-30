@@ -34,6 +34,10 @@ import { CommandFileParser } from "#src/domains/extensions/commands/commandFileP
 import type { ISettingService } from "#src/domains/settings/app-settings/setting.js";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { walkSkillMarkdownPaths } from "#src/domains/extensions/skills/skillDiscoveryWalk.js";
+import {
+  getUserLcodeSkillRoot,
+  getWorkspaceLcodeSkillRoot,
+} from "#src/domains/extensions/skills/skillRoots.js";
 import { getUserCliConfigPath } from "#src/domains/extensions/plugins/pluginConfigDiscovery.js";
 import type { ISettingsSyncService } from "./settingsSync.js";
 import { createAgentsFileMigration } from "./agentsFileMigration.js";
@@ -415,14 +419,6 @@ const INLINE_PLUGIN_MARKETPLACE = "inline";
 function resolveUserHomeDir(): string {
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
-}
-
-function getWorkspaceLcodeSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".lcode", "skills");
-}
-
-function getUserLcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".lcode", "skills");
 }
 
 function getWorkspaceLcodeCommandRoot(workspacePath: string): string {

@@ -2,7 +2,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type {
@@ -12,6 +11,10 @@ import type {
   SkillSyncImportResult,
   SkillSyncRemoteStatusResult,
 } from "@lcode/shared";
+import {
+  getUserAgentsSkillRoot,
+  getUserLcodeSkillRoot,
+} from "#src/domains/extensions/skills/skillRoots.js";
 import type { ISkillSyncService } from "./skillSync.js";
 import { createSkillSyncArchive, extractSkillSyncArchive } from "./skillSyncArchive.js";
 import { normalizeSkillSyncRelativePath, resolveSkillSyncPathWithin } from "./skillSyncPath.js";
@@ -125,18 +128,6 @@ export function createSkillSyncService(options?: { maxArchiveBytes?: number }): 
       return await importArchive(params.archive, maxArchiveBytes);
     },
   };
-}
-
-function resolveUserHomeDir(): string {
-  return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || homedir();
-}
-
-function getUserLcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".lcode", "skills");
-}
-
-function getUserAgentsSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".agents", "skills");
 }
 
 async function collectUserSkillCandidates(): Promise<SkillSyncCandidate[]> {

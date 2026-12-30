@@ -115,6 +115,7 @@ function createSkillDiscovery(options: ListLCodeSkillsOptions):
   return {
     enabled: true,
     skillPort: createNodeSkillAdapter({
+      env: options.env,
       extraRoots: configResult.config.skills.roots,
       extraResolvedRoots: pluginOutcome.skillRoots,
       autoPaths: collectAutoPaths(configResult.config.skillOverrides),

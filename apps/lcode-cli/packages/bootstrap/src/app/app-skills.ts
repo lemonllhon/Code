@@ -101,6 +101,7 @@ export function createAppSkillPort(input: {
     if (!cachedAdapter || cachedSignature !== signature) {
       cachedSignature = signature;
       cachedAdapter = createNodeSkillAdapter({
+        env: options.env,
         extraRoots,
         extraResolvedRoots: currentPluginOutcome.skillRoots,
         autoPaths,
