@@ -1,6 +1,7 @@
 import { computerUseDiagnosticsZhCN } from "./computerUseDiagnostics.js";
 import { notificationSoundsZhCN } from "./notificationSounds.js";
 import { goalAcceptanceZhCN } from "./goalAcceptance.js";
+import { skillCategoriesZhCN } from "./skillCategories.js";
 import { orchestrationZhCN } from "./orchestration.js";
 import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
@@ -26,6 +27,7 @@ import { feedbackEnhancementsZhCN } from "./feedbackEnhancements.js";
 import { teamChatZhCN } from "./teamChat.zh-CN.js";
 const zhCN: Record<string, string> = {
   ...goalAcceptanceZhCN,
+  ...skillCategoriesZhCN,
   ...orchestrationZhCN,
   ...notificationSoundsZhCN,
   ...teamChatZhCN,
@@ -4472,9 +4474,6 @@ const zhCN: Record<string, string> = {
   "settings.skills.removeFailed": "移除技能失败。",
   "settings.skills.delete.title": "删除技能",
   "settings.skills.delete.description": "确定删除「{name}」？将从磁盘移除该技能目录，且无法撤销。",
-  "settings.skills.create.open": "新建技能",
-  "settings.skills.create.taskCreateFailed":
-    "无法为当前所选来源创建新会话，请稍后重试或检查该 Agent 是否可用。",
   "settings.skills.import.open": "从外部 Agent 导入技能",
   "settings.skills.import.action": "导入",
   "settings.skills.import.title": "导入外部 Agent 技能",

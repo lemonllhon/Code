@@ -24,6 +24,25 @@ test("frontmatter parsing preserves BOM, quoted scalars, block styles and diagno
   assert.equal(stripFrontmatter("ordinary body"), "ordinary body");
 });
 
+test("skill descriptions preserve literal quotes in block scalars", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-quoted-skill-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const name = "quoted";
+  const path = join(directory, name);
+  await mkdir(path);
+  const description = `"It's OK"`;
+  await writeFile(
+    join(path, "SKILL.md"),
+    ["---", "name: " + name, "description: |-", "  " + description, "---", "Body"].join("\n"),
+  );
+  const root: SkillRoot = { path: directory, scope: "project", source: "agents", priority: 1 };
+  const outcome = await createNodeSkillAdapter().discoverSkills({
+    workingDirectory: directory,
+    roots: [root],
+  });
+  assert.equal(outcome.skills[0]?.description, description);
+});
+
 test("skill adapter retains path identity, disabled paths, aliases and one manifest cache", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-skills-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

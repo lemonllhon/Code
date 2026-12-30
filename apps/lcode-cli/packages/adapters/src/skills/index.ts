@@ -211,7 +211,7 @@ export class NodeSkillAdapter implements SkillPort {
       });
       return null;
     }
-    const rawDescription = parseScalar(parsed.values.description);
+    const rawDescription = parsed.values.description;
     if (!rawDescription && frontmatter) {
       diagnostics.push({
         code: "skill_missing_description",

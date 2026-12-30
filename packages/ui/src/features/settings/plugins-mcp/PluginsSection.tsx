@@ -1074,8 +1074,7 @@ export function PluginsSection({
       null,
     [activeWorkspaceIdentity, activeWorkspacePath, workspaceTabs],
   );
-  const [pickedScopeKey, setPickedScopeKey] = useState(() => initialScopeKey?.trim() || "user");
-  const selectedScopeKey = pickedScopeKey;
+  const [selectedScopeKey, setScopeKey] = useState(() => initialScopeKey?.trim() || "user");
   const fixedTab: PluginTabTarget | null =
     mode === "mcp" ? "mcps" : mode === "skill" ? "skills" : mode === "command" ? "commands" : null;
   const [interactiveTab, setInteractiveTab] = useState<PluginTab>(() =>
@@ -1083,7 +1082,7 @@ export function PluginsSection({
   );
   useEffect(() => setInteractiveTab(normalizePluginTab(initialTab)), [initialTab]);
   useEffect(() => {
-    setPickedScopeKey(initialScopeKey?.trim() || "user");
+    setScopeKey(initialScopeKey?.trim() || "user");
   }, [initialScopeKey]);
   const selectedTab = fixedTab ?? interactiveTab;
   const [searchQueries, setSearchQueries] = useState<Record<PluginTabTarget, string>>({
@@ -1155,19 +1154,19 @@ export function PluginsSection({
 
   useEffect(() => {
     if (
-      pickedScopeKey !== "user" &&
-      !workspaceTabs.some((tab) => workspaceKey(tab) === pickedScopeKey)
+      selectedScopeKey !== "user" &&
+      !workspaceTabs.some((tab) => workspaceKey(tab) === selectedScopeKey)
     ) {
       // 市场返回记录的是具体 workspace identity；目标已关闭或断连时，
       // 静默选中 User 会让用户误以为 Workspace 配置仍在展示，因此提示并显式切换。
-      setPickedScopeKey("user");
+      setScopeKey("user");
       toast(
         intl.formatMessage({
           id: "settings.plugin.scopeUnavailableFallback",
         }),
       );
     }
-  }, [intl, pickedScopeKey, workspaceTabs]);
+  }, [intl, selectedScopeKey, workspaceTabs]);
   const selectedTargetKey = target ? workspaceKey(target) : "";
 
   const updatePluginCount = useCallback(
@@ -1241,7 +1240,7 @@ export function PluginsSection({
             workspaceTabs={workspaceTabs}
             capabilityCounts={capabilityCounts}
             searchQuery={activeSearchQuery}
-            onScopeKeyChange={setPickedScopeKey}
+            onScopeKeyChange={setScopeKey}
             onSearchChange={(value) => {
               setSearchQueries((current) => ({
                 ...current,
@@ -1316,6 +1315,7 @@ export function PluginsSection({
           <TabsContent forceMount value="skills" className="mt-6 data-[state=inactive]:hidden">
             {target ? (
               <SkillsSection
+                localProjectId={target.localProjectId}
                 workspacePath={target.workspacePath}
                 workspaceIdentity={target.workspaceIdentity}
                 remoteSessionId={target.remoteSessionId}

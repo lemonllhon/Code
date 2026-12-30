@@ -22,7 +22,19 @@ import {
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readSkillMetadata } from "./skillMetadata.js";
+import {
+  getUserAgentsSkillRoot,
+  getUserLcodeSkillRoot,
+  getWorkspaceAgentsSkillRoot,
+  getWorkspaceLcodeSkillRoot,
+} from "./skillRoots.js";
 import { resolveSkillWatchTargets } from "./skillWatchPaths.js";
+import {
+  attachSkillCategories,
+  clearSkillCategory,
+  skillCategoryPath,
+  updateSkillCategories,
+} from "./skillCategoryStore.js";
 import { scanExtensionDirectory } from "#src/domains/extensions/security/extensionSecurityScanner.js";
 import { attachSkillRoiMetrics } from "#src/domains/extensions/roi/extensionUsageLedger.js";
 import { readSkillConflictPolicy, writeSkillConflictPolicy } from "./skillConflictPolicyStore.js";
@@ -32,7 +44,6 @@ import {
   getUserCliConfigPath,
   normalizeConfigFilePathKey,
   parseManifestPathList,
-  resolveCliDataBaseDir,
   resolveInsidePluginRoot,
 } from "#src/domains/extensions/plugins/pluginConfigDiscovery.js";
 import {
@@ -62,33 +73,9 @@ const GIT_MARKER = ".git";
 
 /** 对齐 apps/lcode-cli/packages/adapters/src/skills/index.ts:19 */
 const MAX_DESCRIPTION_LENGTH = 1024;
-function resolveUserHomeDir(): string {
-  // 修复依据：动态解析资料根与用户目录，兼容 LCODE_DATA_BASE_DIR / setDataBaseDir / 运行时 HOME 切换。
-  return resolveCliDataBaseDir();
-}
 
 interface SkillsServiceOptions {
   isDesktopRuntime?: boolean;
-}
-
-/** LCode Agent 工作区级技能目录。 */
-function getWorkspaceLcodeSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".lcode", "skills");
-}
-
-/** 兼容目录: workspace 级 `.agents/skills`, 仅在同层 `.lcode/skills` 没读到技能时 fallback。 */
-function getWorkspaceAgentsSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".agents", "skills");
-}
-
-/** LCode Agent 用户级技能目录。 */
-function getUserLcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".lcode", "skills");
-}
-
-/** 兼容目录: 用户级 `~/.agents/skills`。 */
-function getUserAgentsSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".agents", "skills");
 }
 
 function normalizeSkillNameKey(name: string): string {
@@ -763,11 +750,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
   let writeQueue = Promise.resolve();
 
   return {
-    async list(params: {
-      workspacePath: string;
-      workspaceIdentity?: string;
-      provider?: LCodeProvider;
-    }): Promise<SkillsListResult> {
+    async list(params): Promise<SkillsListResult> {
       const capability = resolveCapabilities(options);
       const provider = "glm";
       const {
@@ -788,12 +771,18 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       const watchPaths: SkillWatchTarget[] = await resolveSkillWatchTargets({
         skillRootPaths: watchRootPaths,
         configFilePaths: [
+          skillCategoryPath(),
           ...(capability.userScopeAvailable ? [getUserCliConfigPath()] : []),
           ...workspaceConfigPaths,
         ],
         discoveredSkills: skills,
       });
-      return { skills, capability, diagnostics, watchPaths };
+      const categories = await attachSkillCategories(params, skills);
+      return { skills, capability, diagnostics, watchPaths, categories };
+    },
+
+    updateCategories(params) {
+      return updateSkillCategories(params, resolveCapabilities(options), () => this.list(params));
     },
 
     async setEnabled(params: {
@@ -884,6 +873,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         throw new Error("该技能不在通用目录中");
       }
       await rm(dirname(skill.path), { recursive: true, force: true });
+      await clearSkillCategory(params, skill).catch(() => {});
       await writeSkillMode(skill.path, undefined);
     },
 
@@ -948,6 +938,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         force: true,
       });
       // 修复依据：删除技能后同步清理残留的模式覆写，避免后续同路径重建/重装继承旧 disabled/manual 状态。
+      await clearSkillCategory(params, skill).catch(() => {});
       await writeSkillMode(skill.path, undefined).catch(() => {});
     },
     getConflictPolicy: () => readSkillConflictPolicy(),

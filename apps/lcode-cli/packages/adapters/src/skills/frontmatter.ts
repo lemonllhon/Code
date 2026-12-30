@@ -56,7 +56,8 @@ export function parseFlatYaml(
       values[key] = block.value;
       index = block.nextIndex - 1;
     } else {
-      values[key] = value;
+      // 块标量里的引号属于说明正文。仅在读取普通单行说明时去掉 YAML 的外层引号。
+      values[key] = key === "description" ? (parseScalar(value) ?? "") : value;
     }
   }
 

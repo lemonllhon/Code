@@ -1,5 +1,7 @@
 import type {
   LCodeProvider,
+  SkillCategoryRequest,
+  SkillCategoryResult,
   SkillConflictPolicy,
   SkillsListResult,
   SkillUsageMode,
@@ -8,6 +10,7 @@ import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "#src/di/descriptors.js";
 
 export interface ISkillsService {
+  updateCategories?(params: SkillCategoryRequest): Promise<SkillCategoryResult>;
   getConflictPolicy?(): Promise<SkillConflictPolicy>;
   setConflictPolicy?(policy: SkillConflictPolicy): Promise<SkillConflictPolicy>;
   setMode(params: {

@@ -90,9 +90,10 @@ export async function resolveSkillWatchTargets(params: {
 
   for (const configFilePath of params.configFilePaths ?? []) {
     const configDir = dirname(configFilePath);
-    if (await isExistingDirectory(configDir)) {
-      upsert(configDir, false);
-    }
+    const watchDir = (await isExistingDirectory(configDir))
+      ? configDir
+      : await resolveNearestExistingAncestor(configDir);
+    if (watchDir) upsert(watchDir, false);
   }
 
   return [...byKey.values()].sort((left, right) => left.path.localeCompare(right.path));

@@ -120,6 +120,7 @@ nul
 !/packages/web/test/draft-prewarm-residency.test.mjs
 !/packages/web/test/workspace-help-menu.test.mjs
 !/packages/web/test/skill-usage-modes.test.mjs
+!/packages/web/test/skill-categories.test.mjs
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/session-commit-scope.test.mjs
 !/packages/web/test/session-reference-drag.test.mjs
@@ -206,7 +207,9 @@ nul
 !/packages/web/test/fixtures/workspace-help-menu.html
 !/packages/web/test/fixtures/workspace-help-menu.tsx
 !/packages/web/test/fixtures/skill-usage-modes.html
+!/packages/web/test/fixtures/skill-categories.html
 !/packages/web/test/fixtures/skill-usage-modes.tsx
+!/packages/web/test/fixtures/skill-categories.tsx
 !/packages/web/test/fixtures/git-management-service.ts
 !/packages/web/test/fixtures/worktree-fixture-providers.tsx
 !/packages/web/test/fixtures/worktree-creation-fixture.ts

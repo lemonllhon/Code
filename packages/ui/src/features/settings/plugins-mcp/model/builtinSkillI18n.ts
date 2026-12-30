@@ -31,6 +31,53 @@ const OFFICIAL_PLUGIN_PATH_MARKERS = [
 ];
 
 const BUILTIN_SKILL_DESCRIPTIONS: Record<string, Record<Locale, string>> = {
+  "verifiable-delivery": {
+    "zh-CN": "准备项目验收，比较性能实测与模型评估结果，根据运行记录估算成本。",
+    "en-US":
+      "Prepare acceptance checks, compare measured performance and model evaluations, and estimate observed costs.",
+  },
+  ponytail: {
+    "zh-CN": "为开发、调试和重构选择精简可行的实现，优先使用已有功能和标准库。",
+    "en-US":
+      "Find a minimal working solution using existing features and standard libraries first.",
+  },
+  caveman: {
+    "zh-CN": "保留技术要点并压缩回答篇幅，可选择精简程度。",
+    "en-US": "Shorten responses while retaining technical details, with adjustable brevity.",
+  },
+  "computer-use": {
+    "zh-CN": "操作桌面应用的原生界面和操作系统控件。",
+    "en-US": "Work with native desktop apps and operating system controls.",
+  },
+  "video-studio": {
+    "zh-CN": "用工作区内的图片和视频素材剪辑横屏或竖屏 MP4 短片。",
+    "en-US": "Edit local images and footage into portrait or landscape MP4 videos.",
+  },
+  "lcode-configuration-guide": {
+    "zh-CN": "配置 LCode 的 MCP 服务器、命令、技能、钩子和插件，排查资源加载问题。",
+    "en-US": "Configure and troubleshoot LCode MCP servers, commands, skills, hooks and plugins.",
+  },
+  "diagnosing-lcode-commands": {
+    "zh-CN": "排查斜杠命令缺失、重名、加载错文件或参数展开异常。",
+    "en-US": "Diagnose missing or duplicate slash commands, wrong files and argument expansion.",
+  },
+  "diagnosing-lcode-hooks": {
+    "zh-CN": "检查钩子发现、工作区信任、事件匹配和执行失败。",
+    "en-US": "Check hook discovery, workspace trust, event matching and execution failures.",
+  },
+  "diagnosing-lcode-mcp": {
+    "zh-CN": "排查 MCP 服务器或工具缺失、启动超时和版本协商问题。",
+    "en-US": "Troubleshoot missing MCP servers or tools, startup timeouts and version negotiation.",
+  },
+  "diagnosing-lcode-plugins": {
+    "zh-CN": "检查插件版本、来源、安装位置、启用状态和缺失的功能。",
+    "en-US":
+      "Check plugin versions, provenance, install paths, enabled state and missing features.",
+  },
+  "diagnosing-lcode-skills": {
+    "zh-CN": "排查技能未发现、被禁用、同名冲突和加载后执行失败。",
+    "en-US": "Diagnose missing or disabled skills, name conflicts and failures after loading.",
+  },
   "android-dev": {
     "zh-CN": "通过 android-emulator MCP 工具构建、运行、检查并轻量自动化 Android 应用。",
     "en-US":

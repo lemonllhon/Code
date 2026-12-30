@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 技能管理面板需共享筛选、安装与开关交互状态，集中维护更便于一致性 */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Import, Plus, Trash2, UploadCloud, WandSparkles } from "lucide-react";
+import { Trash2, UploadCloud, WandSparkles } from "lucide-react";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { SkillUsageModeSelect } from "./SkillUsageModeSelect.js";
 import type {
   LCodeProvider,
+  SkillCategoryState,
   SkillDiagnostic,
   SkillDiagnosticCode,
   SkillSummary,
@@ -41,21 +42,19 @@ import { filterSkillsForProvider } from "@/features/settings/plugins-mcp/model/s
 import { invalidateDeferredDraftSessionForSkillChange } from "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js";
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
-import {
-  SettingsResourceGroupHeader,
-  SettingsResourceList,
-} from "@/features/settings/shell/SettingsResourceGroup.js";
+import { skillCreatorTarget } from "./model/skillCreatorTarget.js";
+import { SkillLibrary } from "./SkillLibrary.js";
+import { SkillCategoryMenu } from "./SkillCategoryMenu.js";
+import { SkillCreateDialog } from "./SkillCreateDialog.js";
+import { SkillCategoryManager } from "./SkillCategoryManager.js";
+import { projectSkillLibrary } from "./model/skillCategories.js";
+import { useSkillCategoryActions } from "./hooks/useSkillCategoryActions.js";
 import { SettingsBreadcrumbReporter } from "@/features/settings/shell/SettingsHeaderBreadcrumb.js";
-import {
-  PluginInstallEmptyState,
-  PluginLoadingState,
-  PluginSearchEmptyState,
-} from "./PluginInstallEmptyState.js";
+import { PluginLoadingState } from "./PluginInstallEmptyState.js";
 import {
   resolvePluginDisplayName,
   resolveUniquePluginListingByName,
 } from "./pluginStoreListing.js";
-import { groupSkillsByPlugin } from "./pluginManagedResourceGroups.js";
 import { SkillsImportDialog } from "@/features/settings/prompts-memory/ExternalAgentImportDialog.js";
 import { formatRemoteSkillSyncTarget } from "@/features/settings/remote-control/RemoteSkillSyncDialog.js";
 import {
@@ -64,11 +63,7 @@ import {
 } from "@/features/settings/remote-control/RemoteSyncActions.js";
 import { refreshSharedSkillStoreForWorkspace } from "@/features/settings/plugins-mcp/model/skillStoreRefresh.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
-import {
-  groupScopedSkillsBySource,
-  selectPluginsForScope,
-  selectSkillsForScope,
-} from "./pluginCapabilityProjection.js";
+import { selectPluginsForScope, selectSkillsForScope } from "./pluginCapabilityProjection.js";
 
 function getWorkspaceBasename(workspacePath: string | null): string {
   if (!workspacePath) return "";
@@ -78,6 +73,7 @@ function getWorkspaceBasename(workspacePath: string | null): string {
 interface SkillsSectionProps {
   workspacePath?: string | null;
   workspaceIdentity?: string;
+  localProjectId?: string;
   remoteSessionId?: string;
   remoteTarget?: RemoteTarget;
   scopeFilter: "user" | "workspace";
@@ -90,9 +86,20 @@ interface SkillsSectionProps {
   reportDetailBreadcrumb?: boolean;
 }
 
-export function SkillsSection({
+export function SkillsSection(props: SkillsSectionProps) {
+  // 工作区和远程连接切换时清空未提交表单，防止上一目标的分类被写入新目标。
+  const key = JSON.stringify([
+    props.workspaceIdentity?.trim() || props.workspacePath,
+    props.remoteSessionId,
+    props.localProjectId,
+    props.scopeFilter,
+  ]);
+  return <SkillSettings key={key} {...props} />;
+}
+function SkillSettings({
   workspacePath,
   workspaceIdentity,
+  localProjectId,
   remoteSessionId,
   remoteTarget,
   scopeFilter,
@@ -153,6 +160,10 @@ export function SkillsSection({
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
   const [modeChangePending, setModeChangePending] = useState(false);
   const [watchPaths, setWatchPaths] = useState<SkillWatchTarget[]>([]);
+  const [categories, setCategories] = useState<SkillCategoryState>();
+  const [filter, setFilter] = useState<string | null>(null);
+  const [bySource, setBySource] = useState(false);
+  const [dialog, setDialog] = useState<"create" | "manage" | null>(null);
   const latestRequestIdRef = useRef(0);
   const activeSkillTargetKey = activeWorkspaceIdentity?.trim() || activeWorkspacePath || "";
   const projectionMatchesTarget =
@@ -233,6 +244,7 @@ export function SkillsSection({
       if (!targetServiceResolution.rpcReady) return;
       if (!activeWorkspacePath) {
         setSkills([]);
+        setCategories(undefined);
         setCapability(null);
         setDiagnostics([]);
         setWatchPaths([]);
@@ -255,6 +267,7 @@ export function SkillsSection({
           return;
         }
         setSkills(result.skills);
+        setCategories(result.categories);
         setCapability(result.capability);
         setDiagnostics(result.diagnostics);
         setWatchPaths(result.watchPaths ?? []);
@@ -279,6 +292,8 @@ export function SkillsSection({
       setError(null);
       setImportDialogOpen(false);
       setRemoteSkillSyncOpen(false);
+      setDialog(null);
+      setCategories(undefined);
       return;
     }
     // 首屏或切换 Scope target 时必须显示阻塞 loading；手动刷新仍走后台刷新，
@@ -462,24 +477,27 @@ export function SkillsSection({
     scopeFilter,
     skills,
   ]);
-  const groupedSkills = useMemo(
-    () => groupSkillsByPlugin(scopedProviderSkills, query),
-    [query, scopedProviderSkills],
+  const library = useMemo(
+    () =>
+      projectSkillLibrary(scopedProviderSkills, categories?.custom ?? [], locale, query, filter),
+    [scopedProviderSkills, categories, locale, query, filter],
   );
-  const skillSourceGroups = useMemo(() => {
-    return groupScopedSkillsBySource(
-      [...groupedSkills.local, ...groupedSkills.plugin],
-      scopeFilter === "user"
-        ? intl.formatMessage({ id: "settings.scope.user" })
-        : workspaceLabel || intl.formatMessage({ id: "settings.scope.workspace" }),
-    );
-  }, [groupedSkills.local, groupedSkills.plugin, intl, scopeFilter, workspaceLabel]);
-  const filteredSkillCount = groupedSkills.local.length + groupedSkills.plugin.length;
-  const hasEmptySearchResult = Boolean(query.trim()) && filteredSkillCount === 0;
-  const directInstalledSkillCount = scopedProviderSkills.filter(
-    (skill) => skill.scope !== "plugin",
-  ).length;
-  const hideInstalledGroup = Boolean(query.trim()) && groupedSkills.local.length === 0;
+  const filteredSkillCount = library.count;
+  const saveCategory = useSkillCategoryActions({
+    workspacePath: activeWorkspacePath,
+    workspaceIdentity: activeWorkspaceIdentity,
+    service: skillsService,
+    categories:
+      targetServiceResolution.rpcReady && projectionMatchesTarget ? categories : undefined,
+    refresh,
+    refreshCreatedSkill: handleAutoRefresh,
+    lcodeSessionService,
+    broadcastService: baseServices.broadcastService,
+    originId: invalidationOriginId,
+    resetFilter: (removedId) =>
+      setFilter((current) => (removedId && current !== removedId ? current : null)),
+  });
+  const categoryProps = { custom: library.custom, builtin: library.builtin, onSave: saveCategory };
   const pluginIconItemById = useMemo(
     () =>
       new Map(
@@ -505,10 +523,12 @@ export function SkillsSection({
     projectionMatchesTarget,
     targetServiceResolution.rpcReady,
   ]);
+  const creatorTarget = skillCreatorTarget(
+    { workspacePath, workspaceIdentity, localProjectId, remoteSessionId },
+    targetServiceResolution,
+  );
   const handleCreateSkill = () => {
-    if (!activeWorkspacePath || !onCreateTask) {
-      return;
-    }
+    if (!creatorTarget || !onCreateTask) return;
     const effectiveProvider: LCodeProvider = LCODE_AGENT_PROVIDER;
     const providerSkills = filterSkillsForProvider(skills, effectiveProvider);
     // 优先匹配官方启用态技能创建器，避免被未启用项或第三方同名技能截获。
@@ -526,6 +546,7 @@ export function SkillsSection({
     // store，只剩返回聊天页的导航，skill-creator 文本没有进入新 Composer。统一委托
     // Root 的新任务入口，让草稿持久化、workspaceIdentity 隔离和 Composer 插入保持单一路径。
     onCreateTask({
+      ...creatorTarget,
       provider: effectiveProvider,
       initialPrompt: `${markdown} `,
       initialPromptMention: {
@@ -589,7 +610,7 @@ export function SkillsSection({
     return (
       <div
         key={skill.id}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
+        className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 px-3 py-3 transition-colors hover:bg-hover @lg:grid-cols-[auto_minmax(0,1fr)_auto] @lg:gap-3 @lg:px-4"
       >
         {skill.scope === "plugin" && pluginIconItem ? (
           <PluginStoreAvatar
@@ -618,6 +639,11 @@ export function SkillsSection({
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="truncate text-ui-base font-medium text-foreground">{skill.name}</span>
+            {!bySource && (
+              <span className="max-w-40 truncate text-ui-xs text-foreground-subtle">
+                {renderScopeLabel(skill)}
+              </span>
+            )}
             <ExtensionSecurityBadge report={skill.securityReport} />
             <SkillRoiBadge skill={skill} />
           </div>
@@ -628,7 +654,8 @@ export function SkillsSection({
               })}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-end gap-2 @lg:col-span-1">
+          <SkillCategoryMenu {...categoryProps} skill={skill} showLabel={bySource} />
           <SkillUsageModeSelect
             name={skill.name}
             mode={resolveSkillUsageMode({ mode: skill.mode, enable: skill.enabled })}
@@ -653,19 +680,14 @@ export function SkillsSection({
     );
   };
 
-  const renderSkillList = (groupSkills: SkillSummary[]) => (
-    <SettingsResourceList
-      items={groupSkills}
-      getKey={(skill) => skill.id}
-      renderItem={renderSkillRow}
-    />
-  );
-
+  const openCreate = () => (saveCategory ? setDialog("create") : handleCreateSkill());
   const skillHeaderActions = (
     <SettingsResourceHeaderActions
       onRefresh={() => void Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
       onImport={() => setImportDialogOpen(true)}
-      onNew={handleCreateSkill}
+      onNew={openCreate}
+      newDisabled={!saveCategory && !(creatorTarget && onCreateTask)}
+      newTestId="skill-categories-new-skill"
       importDisabled={!capability?.userScopeAvailable}
       importActionId="settings.skills.import.open"
       newActionId="settings.skills.create.open"
@@ -757,75 +779,37 @@ export function SkillsSection({
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
       ) : loading || !projectionMatchesTarget ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
-      ) : hasEmptySearchResult ? (
-        <PluginSearchEmptyState
-          label={intl.formatMessage({ id: "settings.plugin.skills.searchEmpty" })}
-        />
       ) : (
-        <div className="space-y-6">
-          <section className={hideInstalledGroup ? "hidden" : "space-y-4"}>
-            <div data-skills-plugin-direct-actions="true">
-              <SettingsResourceGroupHeader
-                actions={skillHeaderActions}
-                count={groupedSkills.local.length}
-                title={intl.formatMessage({ id: "settings.plugin.skills.installed" })}
-              />
-            </div>
-            {groupedSkills.local.length > 0 ? (
-              renderSkillList(groupedSkills.local)
-            ) : directInstalledSkillCount === 0 && !query.trim() ? (
-              <PluginInstallEmptyState
-                title={intl.formatMessage({
-                  id: "settings.plugin.skills.emptyInstalledTitle",
-                })}
-                description={intl.formatMessage({
-                  id: "settings.plugin.skills.emptyInstalledDescription",
-                })}
-                actions={
-                  <>
-                    <Button type="button" variant="default" size="lg" onClick={handleCreateSkill}>
-                      <Plus data-icon="inline-start" aria-hidden="true" />
-                      {intl.formatMessage({
-                        id: "settings.plugin.skills.newSkill",
-                      })}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="lg"
-                      disabled={!capability?.userScopeAvailable}
-                      onClick={() => setImportDialogOpen(true)}
-                    >
-                      <Import data-icon="inline-start" aria-hidden="true" />
-                      {intl.formatMessage({
-                        id: "settings.skills.import.action",
-                      })}
-                    </Button>
-                  </>
-                }
-              />
-            ) : null}
-          </section>
-          {skillSourceGroups
-            .filter((group) => group.id.startsWith("plugin:"))
-            .map((group) => (
-              <section key={group.id} className="space-y-4">
-                <SettingsResourceGroupHeader
-                  count={group.skills.length}
-                  title={resolvePluginDisplayName(
-                    {
-                      name: group.label,
-                      listing:
-                        (group.pluginId ? pluginListingById.get(group.pluginId) : undefined) ??
-                        resolveUniquePluginListingByName(availablePlugins, group.label),
-                    },
-                    locale,
-                  )}
-                />
-                {renderSkillList(group.skills)}
-              </section>
-            ))}
+        <div className="@container min-w-0">
+          <SkillLibrary
+            library={library}
+            bySource={bySource}
+            setBySource={setBySource}
+            onFilter={setFilter}
+            onManage={saveCategory ? () => setDialog("manage") : undefined}
+            actions={skillHeaderActions}
+            renderRow={renderSkillRow}
+            sourceLabel={renderScopeLabel}
+          />
         </div>
+      )}
+      {saveCategory && dialog === "create" && (
+        <SkillCreateDialog
+          {...categoryProps}
+          onSave={saveCategory}
+          initialCategoryId={library.selectedId}
+          scope={scopeFilter}
+          canCreate={scopeFilter === "workspace" || Boolean(capability?.userScopeAvailable)}
+          onCreateWithAI={creatorTarget && onCreateTask ? handleCreateSkill : undefined}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {saveCategory && dialog === "manage" && (
+        <SkillCategoryManager
+          {...categoryProps}
+          onSave={saveCategory}
+          onClose={() => setDialog(null)}
+        />
       )}
       <Dialog
         open={selectedSkill !== null}
@@ -842,6 +826,12 @@ export function SkillsSection({
                 <DialogTitle className="truncate pr-8 text-ui-lg">{detailSkill.name}</DialogTitle>
               </DialogHeader>
               <div className="min-h-0 space-y-4 overflow-auto px-4 py-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-ui-base font-medium">
+                    {intl.formatMessage({ id: "settings.skillForms.category" })}
+                  </span>
+                  <SkillCategoryMenu {...categoryProps} skill={detailSkill} showLabel detail />
+                </div>
                 {detailSkill.securityReport ? (
                   <ExtensionSecurityReportPanel
                     report={detailSkill.securityReport}

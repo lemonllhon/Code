@@ -1,6 +1,7 @@
 import { computerUseDiagnosticsEnUS } from "./computerUseDiagnostics.js";
 import { notificationSoundsEnUS } from "./notificationSounds.js";
 import { goalAcceptanceEnUS } from "./goalAcceptance.js";
+import { skillCategoriesEnUS } from "./skillCategories.js";
 import { orchestrationEnUS } from "./orchestration.js";
 import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
@@ -26,6 +27,7 @@ import { feedbackEnhancementsEnUS } from "./feedbackEnhancements.js";
 import { teamChatEnUS } from "./teamChat.en-US.js";
 const enUS: Record<string, string> = {
   ...goalAcceptanceEnUS,
+  ...skillCategoriesEnUS,
   ...orchestrationEnUS,
   ...notificationSoundsEnUS,
   ...teamChatEnUS,
@@ -4766,9 +4768,6 @@ const enUS: Record<string, string> = {
   "settings.skills.delete.title": "Delete skill",
   "settings.skills.delete.description":
     'Delete "{name}"? This removes the skill folder from disk and cannot be undone.',
-  "settings.skills.create.open": "New skill",
-  "settings.skills.create.taskCreateFailed":
-    "Could not create a new task for the selected agent. Check availability and try again.",
   "settings.skills.import.open": "Import skills from external agents",
   "settings.skills.import.action": "Import",
   "settings.skills.import.title": "Import external agent skills",

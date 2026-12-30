@@ -1729,7 +1729,7 @@
     "packages/ui/src/features/conversation/markdown-elements/tool.tsx": "c5485d304aa25bb105f51885e6333cecc22624809bbfedb2e71aaada1eed15ae",
     "packages/ui/src/features/conversation/markdown-elements/workspace-image-thumbnail.test.ts": "dacc5f0061b44fa08465fbeaffbc2bec170db46f2137999cabd0a405e4a6fd01",
     "packages/ui/src/features/conversation/markdown-elements/workspace-image-thumbnail.ts": "4895689b52b8f3664b0ada4291b2af37879856b24e76bc16f5fbb764b9890662",
-    "packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts": "bd463bb386c2ca9802de1cb3c2ec58e4e51448a9b9567a47996c5d17c813370e",
+    "packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts": "c52924a30c552fed3e75953582b62cbf85b19edc0f9f61b74ddce2e2513f45b0",
     "packages/ui/src/shared/assets/provider-icons/model-provider-antigravity.svg": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
     "packages/ui/src/shared/assets/provider-icons/model-provider-aws.svg": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c",
     "packages/ui/src/shared/assets/provider-icons/model-provider-baidu.svg": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75",
@@ -28760,7 +28760,7 @@
       "files": [
         {
           "file": "packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts",
-          "sha256": "bd463bb386c2ca9802de1cb3c2ec58e4e51448a9b9567a47996c5d17c813370e"
+          "sha256": "c52924a30c552fed3e75953582b62cbf85b19edc0f9f61b74ddce2e2513f45b0"
         },
         {
           "file": "apps/lcode-cli/plugins/superpowers-plugin/LICENSE",

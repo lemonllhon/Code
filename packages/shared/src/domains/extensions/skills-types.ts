@@ -3,6 +3,8 @@ import type { ExtensionSecurityReport } from "./extension-security-scan-types.js
 import type { SkillUsageRoiMetrics } from "./extensionRoiAndHealth.js";
 export * from "./extensionRoiAndHealth.js";
 export * from "./skill-conflict-policy.js";
+export * from "./skill-categories.js";
+export * from "./skill-category-content.js";
 
 export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
 export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);
@@ -43,6 +45,8 @@ export interface SkillMetadata {
 }
 
 export interface SkillSummary {
+  /** Host 个人分类覆盖，缺省时由展示层推导，独立于使用模式。 */
+  categoryId?: string;
   id: string;
   name: string;
   description: string;
@@ -106,6 +110,7 @@ export interface SkillWatchTarget {
 }
 
 export interface SkillsListResult {
+  categories?: import("./skill-categories.js").SkillCategoryState;
   skills: SkillSummary[];
   capability: SkillsCapability;
   diagnostics: SkillDiagnostic[];
