@@ -5446,6 +5446,14 @@ export function createLCodeAgentService(
         readTrustedLCodeAgentV4Connection(params)?.clientMode ??
         params.clientMode ??
         "desktop-continuous";
+      if (
+        params.envelope.type === "takeOverComputerUse" &&
+        (commandClientMode !== "desktop-continuous" ||
+          params.remoteSessionId ||
+          isRemoteWorkspaceIdentity(params.workspaceIdentity ?? ""))
+      ) {
+        throw new Error("fault.command.cuaLocalOnly");
+      }
       const timing = createAgentPreparationTiming(
         !!params.envelope.ttft &&
           commandClientMode === "desktop-continuous" &&

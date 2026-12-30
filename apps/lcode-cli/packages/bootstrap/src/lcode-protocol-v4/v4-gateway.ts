@@ -267,6 +267,12 @@ export class ConversationV4Gateway {
     return projectionQueries.isLatestEditableUserRow(this.state, sessionId, rowId);
   }
 
+  getActiveCuaTurn(sessionId: string) {
+    const publisher = this.state.publishers.get(sessionId);
+    const turn = publisher?.getActiveRuntimeTurnId();
+    return turn && publisher?.getSnapshot().control.cuaTurn?.turnId === turn ? turn : null;
+  }
+
   getTurnIdForRow(sessionId: string, rowId: number) {
     return projectionQueries.getTurnIdForRow(this.state, sessionId, rowId);
   }

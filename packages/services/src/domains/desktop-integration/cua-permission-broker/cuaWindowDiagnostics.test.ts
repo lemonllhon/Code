@@ -82,7 +82,29 @@ test("Desktop diagnostics negotiate with the current Helper and skip unknown or 
     "execute",
     "close_session",
   ]);
+  const inputTest = {
+    controller: new AbortController(),
+    locale: "zh-CN" as const,
+    port: {
+      postMessage() {
+        assert.fail("must not open an unsafe test window");
+      },
+      on() {},
+    },
+  };
+  assert.deepEqual(await diagnoseDesktopWindow({ ...params, inputTest }), {
+    ok: false,
+    reason: "input-unsupported",
+    diagnostics: { ...info, keyboard: true, pointer: false, text: true },
+  });
+  assert.deepEqual(calls.splice(0), ["broker_info", "permission_status"]);
   old = true;
+  assert.deepEqual(await diagnoseDesktopWindow({ ...params, inputTest }), {
+    ok: false,
+    reason: "input-unsupported",
+    diagnostics: {},
+  });
+  assert.deepEqual(calls.splice(0), ["broker_info"]);
   assert.deepEqual(await diagnoseDesktopWindow(params), { ok: true, diagnostics: {} });
   assert.deepEqual(calls.splice(0), ["broker_info", "execute", "close_session"]);
   assert.deepEqual(await diagnoseDesktopWindow({ ...params, isCurrent: () => false }), {

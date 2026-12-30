@@ -20,6 +20,7 @@ import {
 } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 import "./computer-use-plugin-staging-cases.mjs";
 import "./computer-use-app-discovery-cases.mjs";
+import "./computer-use-outcome-cases.mjs";
 import "./computer-use-identity-migration.test.mjs";
 import { findOfficialCuaFrameContentPair } from "../packages/lcode-cua/src/contracts/frame-contract.js";
 
@@ -30,6 +31,8 @@ const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
   "docs/computer-use.md",
   "scripts/computer-use-client.mjs",
+  "scripts/action-verification.mjs",
+  "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
 ];
 

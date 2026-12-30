@@ -53,6 +53,18 @@ type Direction = "up" | "down" | "left" | "right" | "u" | "d" | "l" | "r";
 type MouseButton = "left" | "right" | "middle" | "l" | "r" | "m";
 type SelectionType = "text" | "cursor_before" | "cursor_after";
 type Strategy = "auto" | "a11y" | "event";
+type Appears = { kind: "appears"; role: string; name: string; timeoutMs?: number };
+type Checked = { kind: "checked"; equals: boolean; timeoutMs?: number };
+type Value = { kind: "value"; index: number; equals: string; timeoutMs?: number };
+type Outcome = {
+  type: "lcode_cua_outcome";
+  status: "confirmed" | "unconfirmed" | "not_executed";
+  dispatch: "sent" | "possibly_sent" | "not_sent";
+  reason: string;
+  retryable: false;
+  observations: number;
+  elapsedMs: number;
+};
 
 type ClickOptions = {
   mouseButton?: MouseButton;
@@ -80,9 +92,15 @@ interface Target {
   getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
   elements(): Promise<AXElement[]>;
 
+  paste(text: string, options: PasteOptions & { verify: Value }): Promise<Outcome>;
   paste(text: string, options?: PasteOptions): Promise<void>;
+  click(
+    target: number | Vec2,
+    options: ClickOptions & { verify: Checked | Appears },
+  ): Promise<Outcome>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
   drag(from: number | Vec2, to: number | Vec2, options?: DragOptions): Promise<void>;
+  pressKey(key: string, options: PressKeyOptions & { verify: Appears }): Promise<Outcome>;
   pressKey(key: string, options?: PressKeyOptions): Promise<void>;
   scroll(
     target: number | Vec2,
@@ -91,8 +109,19 @@ interface Target {
     options?: ScrollOptions,
   ): Promise<void>;
   selectText(elementIndex: number, text: string, options?: SelectTextOptions): Promise<void>;
+  setValue(
+    elementIndex: number,
+    value: string,
+    options: { verify: { kind: "value"; timeoutMs?: number } },
+  ): Promise<Outcome>;
   setValue(elementIndex: number, value: string): Promise<void>;
+  typeText(text: string, options: { verify: Value }): Promise<Outcome>;
   typeText(text: string): Promise<void>;
+  performSecondaryAction(
+    elementIndex: number,
+    action: string,
+    options: { verify: Appears },
+  ): Promise<Outcome>;
   performSecondaryAction(elementIndex: number, action: string): Promise<void>;
 }
 
@@ -172,7 +201,7 @@ type({text, target?, app_ref?, strategy?="auto", return_state?="none"})
 set_value({target, value, strategy?="auto", app_ref?, return_state?="none"})
 select_text({target, text_range?, app_ref?, return_state?="none"})
 key({text, repeat?, hold_seconds?, app_ref?, strategy?="auto", return_state?="none"})
-paste({text, format?="text", app_ref?, return_state?="none"})
+paste({text, format?="text", target?, app_ref?, return_state?="none"})
 perform_action({target, action, app_ref?, return_state?="none"})
 
 request_access({capabilities?})
@@ -330,6 +359,52 @@ is the specific mistake this section exists to prevent: the element you were
 looking for is absent because you are reading a different window, not because
 the action removed it.
 
+## Verified actions
+
+Pass `verify` only to the bound methods listed above. The SDK pins the observed
+PID and window ID, reads the current accessibility tree, submits the action at
+most once and checks only the requested evidence. It displays a compact outcome
+and returns the same object. It does not capture screenshots during verification.
+
+Choose one applicable example at a time, using indices from a recent observation.
+
+```js
+await app.setValue(field.index, text, { verify: { kind: "value" } });
+await app.click(box.index, { verify: { kind: "checked", equals: true } });
+await app.click(save.index, {
+  verify: { kind: "appears", role: "status", name: "已保存", timeoutMs: 2500 },
+});
+```
+
+- `value` compares exact complete text on the same readable control. For
+  `typeText` and `paste`, include the focused editable control's `index` and
+  its expected full value in `equals`. Never verify passwords. Rich paste
+  checks plain text only and cannot prove formatting.
+  A focused container and its focused editable descendant can coexist. If a
+  second editable field reports focus, stop and check the intended target.
+  Verified paste passes `target: { type: "element", index }` and requires
+  `pasteTarget` support from the active Helper. HTML and Markdown also require
+  `richPaste`. Do not remove the target or change formats after rejection.
+- `checked` requires a single click on a checkbox index and a boolean state.
+  Both field checks require a unique stable control ID. If the value is already
+  correct, `not_executed` with `already_satisfied` skips the write.
+- `appears` checks that one visible control with this exact role and name is
+  newly present. Use a known status specific to this action. A previous success
+  message returns `not_executed` with `already_visible`. It cannot prove that
+  the new request succeeded.
+
+Default readback budget is 1500 ms, configurable from 1 to 5000 ms. A separate
+preflight uses the same bound. Broker action timeouts still apply. A missing
+window ID, changed target, denied permission or unusable condition can prevent
+dispatch. Await each outcome. Do not run other actions in parallel.
+
+Only `confirmed` establishes the requested UI evidence. `not_executed` means
+no write was sent. `unconfirmed` means the write was sent or may have arrived.
+Do not send it again, including via a shortcut or another tool. Reobserve
+read-only when permitted, report uncertainty if it remains, and stop immediately
+on cancellation or access refusal. No input, screenshot or accessibility tree
+is included in the outcome.
+
 ## Workflow
 
 After performing one or more UI actions, call `getAXState()` before deciding what
@@ -378,11 +453,11 @@ await target.getAXState();
   `emitImage`: a second raster in one result breaks the one-raster rule and the
   frame is removed entirely, leaving no picture at all. Pass `{ emit: false }` to
   suppress the display and still get the value back.
-- Action methods display nothing and resolve to `undefined` on success.
+- Actions without `verify` display nothing and resolve to `undefined` on success.
 
 ## Errors
 
-Actions resolve to `undefined` when they succeed and throw `ComputerUseError`
+Actions without `verify` resolve to `undefined` when they succeed and throw `ComputerUseError`
 when they do not. The fields you act on:
 
 - `code` — `PERMISSION_DENIED`, `NOT_AUTHORIZED`, `APP_NOT_FOUND`,

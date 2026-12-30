@@ -330,6 +330,7 @@ export function controlPatch(
   queue?: ConversationSnapshot["queue"],
 ): StatePatch {
   const next: SessionControl = { ...host.snapshot.control, ...control };
+  if (next.phase !== "running" || ("cuaTurn" in control && !control.cuaTurn)) delete next.cuaTurn;
   if ("activity" in control && control.activity === undefined) {
     delete next.activity;
   }

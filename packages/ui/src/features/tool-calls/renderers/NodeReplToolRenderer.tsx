@@ -24,7 +24,10 @@ import { CuaAppSummaryIcon } from "./CuaAppSummaryIcon.js";
 import { ToolSnapshotFieldNotice } from "@/features/tool-calls/core/ToolSnapshotFieldNotice.js";
 import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
 import { NodeReplImageGrid } from "./NodeReplImageGrid.js";
+import { CuaResultLabel, CuaTakeoverControl } from "@/features/cua-permission/CuaTakeover.js";
 import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
+
+import { isCompactResult, looksLikeJson } from "../model/nodeReplResultFormat.js";
 
 const NODE_REPL_TOOL_ICON = (
   <SquareMousePointerIcon className="size-4 shrink-0 text-foreground-subtle" />
@@ -36,31 +39,6 @@ const COLLAPSIBLE_CODE_LAYOUT_STYLE = {
   containIntrinsicSize: "none",
   contentVisibility: "visible",
 } as const;
-const COMPACT_RESULT_MAX_LENGTH = 160;
-
-function looksLikeJson(value: string): boolean {
-  const trimmed = value.trim();
-  if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) {
-    return false;
-  }
-
-  try {
-    JSON.parse(trimmed);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isCompactResult(value: string): boolean {
-  const trimmed = value.trim();
-  return (
-    trimmed.length > 0 &&
-    trimmed.length <= COMPACT_RESULT_MAX_LENGTH &&
-    !trimmed.includes("\n") &&
-    !looksLikeJson(trimmed)
-  );
-}
 
 function getSummary(
   model: NodeReplDisplayModel,
@@ -395,6 +373,8 @@ export function NodeReplToolCallBlock(context: ToolCallBlockRenderContext) {
         title={summary.title}
         renderContent={hasDetails ? renderContent : undefined}
       />
+      <CuaTakeoverControl toolCallId={toolCall.toolId} />
+      <CuaResultLabel text={model.resultText} />
       <ToolSnapshotFieldNotice
         refs={toolCall.snapshotRefs ?? []}
         onLoadFullToolCallFields={

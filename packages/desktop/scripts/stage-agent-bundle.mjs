@@ -90,6 +90,8 @@ const CUA_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
   "docs/computer-use.md",
   "scripts/computer-use-client.mjs",
+  "scripts/action-verification.mjs",
+  "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
 ];
 

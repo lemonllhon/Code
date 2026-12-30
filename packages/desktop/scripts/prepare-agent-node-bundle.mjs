@@ -225,6 +225,8 @@ const officialPluginPackages = [
     requiredSeedPaths: [
       "docs/computer-use.md",
       "scripts/computer-use-client.mjs",
+      "scripts/action-verification.mjs",
+      "scripts/result-envelope.mjs",
       "skills/computer-use/SKILL.md",
     ],
     stagedPath: "packages/lcode-cua-plugin",

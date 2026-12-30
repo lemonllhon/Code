@@ -1,4 +1,27 @@
 export const computerUseDiagnosticsEnUS = {
+  "chat.cua.takeover.scope": "Computer Use",
+  "chat.cua.takeover.ready": "Stop and take over",
+  "chat.cua.takeover.stopping": "Stopping…",
+  "chat.cua.takeover.released": "Keyboard and mouse released for this session",
+  "chat.cua.takeover.unknown": "Keyboard and mouse release unconfirmed",
+  "chat.cua.outcome.confirmed": "Action confirmed",
+  "chat.cua.outcome.unconfirmed": "Action unconfirmed",
+  "chat.cua.outcome.not_executed": "Action not performed",
+  "settings.computerUse.windowTest.verifyButton": "Test input in a separate window",
+  "settings.computerUse.windowTest.stop": "Stop test",
+  "settings.computerUse.windowTest.testing":
+    "Confirm in the desktop dialog. Press Esc in the test window to stop.",
+  "settings.computerUse.windowTest.cancelled": "Input test cancelled.",
+  "settings.computerUse.windowTest.oldHelper":
+    "This helper does not support safe input tests. Update LCode and try again.",
+  "settings.computerUse.windowTest.verifyFailed":
+    "Input could not be verified. Keep the test window active and check desktop permissions.",
+  "settings.computerUse.windowTest.successInput": "Verified real input in the test window.",
+  "settings.computerUse.windowTest.verified": "Verified",
+  "settings.computerUse.windowTest.verifiedNote":
+    "Only verified items were observed in the test window. Other items show interface readiness or declared capabilities.",
+  "settings.computerUse.windowTest.releaseUnknown":
+    "Could not confirm that input was released. Check the keyboard and pointer before continuing.",
   "settings.computerUse.windowTest.label": "Desktop diagnostics",
   "settings.computerUse.windowTest.captureButton": "Test window capture",
   "settings.computerUse.windowTest.privacy":
@@ -6,7 +29,7 @@ export const computerUseDiagnosticsEnUS = {
   "settings.computerUse.windowTest.helper": "Helper",
   "settings.computerUse.windowTest.legacy": "Version not reported",
   "settings.computerUse.windowTest.permission":
-    "Check Accessibility and Screen Recording permissions below.",
+    "Permission not granted. Check Accessibility and Screen Recording below.",
   "settings.computerUse.windowTest.noDisplay":
     "No display session. Start LCode from an X11 or Wayland desktop.",
   "settings.computerUse.windowTest.x11":
@@ -52,13 +75,35 @@ export const computerUseDiagnosticsEnUS = {
 };
 
 export const computerUseDiagnosticsZhCN = {
+  "chat.cua.takeover.scope": "电脑控制",
+  "chat.cua.takeover.ready": "停止并接管",
+  "chat.cua.takeover.stopping": "正在停止…",
+  "chat.cua.takeover.released": "本会话已释放键鼠",
+  "chat.cua.takeover.unknown": "键鼠释放未确认",
+  "chat.cua.outcome.confirmed": "操作结果已确认",
+  "chat.cua.outcome.unconfirmed": "操作结果未确认",
+  "chat.cua.outcome.not_executed": "未执行操作",
+  "settings.computerUse.windowTest.verifyButton": "在测试窗口验证输入",
+  "settings.computerUse.windowTest.stop": "停止自检",
+  "settings.computerUse.windowTest.testing": "请在本机确认。测试窗口内可按 Esc 停止。",
+  "settings.computerUse.windowTest.cancelled": "输入自检已取消。",
+  "settings.computerUse.windowTest.oldHelper":
+    "当前辅助进程不支持安全输入自检。请升级 LCode 后重试。",
+  "settings.computerUse.windowTest.verifyFailed":
+    "未能验证测试结果。请保持测试窗口在前台，并检查桌面权限。",
+  "settings.computerUse.windowTest.successInput": "已验证测试窗口的真实输入。",
+  "settings.computerUse.windowTest.verified": "实测通过",
+  "settings.computerUse.windowTest.verifiedNote":
+    "只有标记为“实测通过”的项目验证了实际效果。其余项目显示接口状态或声明的能力。",
+  "settings.computerUse.windowTest.releaseUnknown": "未能确认键鼠已释放。请先检查键盘和鼠标状态。",
   "settings.computerUse.windowTest.label": "桌面能力检测",
   "settings.computerUse.windowTest.captureButton": "检测窗口截图",
   "settings.computerUse.windowTest.privacy":
     "检测只在本机进行。仅“检测窗口截图”会截取一次 LCode 窗口，图像不会保存或上传。",
   "settings.computerUse.windowTest.helper": "辅助进程",
   "settings.computerUse.windowTest.legacy": "未声明版本",
-  "settings.computerUse.windowTest.permission": "请先在下方分别检查辅助功能和屏幕录制授权。",
+  "settings.computerUse.windowTest.permission":
+    "未授权。请先在下方分别检查辅助功能和屏幕录制权限。",
   "settings.computerUse.windowTest.noDisplay":
     "没有可用的图形会话。请从 X11 或 Wayland 桌面启动 LCode。",
   "settings.computerUse.windowTest.x11": "已选择 X11，但 DISPLAY 不可用。请检查当前桌面会话。",

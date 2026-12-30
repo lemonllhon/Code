@@ -1,4 +1,6 @@
 import { createComputerUseRuntime } from "@lcode/lcode-cua";
+import { isRemoteWorkspaceIdentity } from "@lcode/shared";
+import type { ICuaPermissionService } from "@lcode/lcode-cua/broker";
 import {
   callBrokerMethod,
   probeHelperHealth,
@@ -9,6 +11,7 @@ import type { CuaHelperHandle, CuaHelperHost } from "@lcode/lcode-cua/broker/ser
 import type { ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { readMacCuaPermissionStatus } from "./macCuaPermissionStatus.js";
 import { probeDesktopWindow } from "./cuaWindowRead.js";
+import { runInputDiagnostic, type InputRequest } from "./cuaInputTestBridge.js";
 import { startupReason } from "./windowsCuaHelperHostSupport.js";
 
 interface DesktopDiagnosticRequest {
@@ -17,8 +20,104 @@ interface DesktopDiagnosticRequest {
   workspacePath: string;
   workspaceIdentity?: string;
   probeWindowCapture?: boolean;
+  inputTest?: InputRequest;
   isCurrent: () => boolean;
   hasMacPermissions?: () => Promise<boolean>;
+}
+
+type Scope = Pick<DesktopDiagnosticRequest, "workspacePath" | "workspaceIdentity">;
+export function createWindowDiagnostics(options: {
+  local: boolean;
+  port?: InputRequest["port"] | null;
+  paste?: InputRequest["paste"];
+  prepare(
+    scope: Scope,
+  ): Promise<
+    Pick<DesktopDiagnosticRequest, "transport" | "isCurrent" | "hasMacPermissions"> | undefined
+  >;
+}) {
+  let active: { key: string; runId: string; controller: AbortController } | undefined;
+  let disposed = false;
+  const unavailable = { ok: false, reason: "unavailable" } as const;
+  async function diagnose(scope: Scope, probeWindowCapture: boolean, inputTest?: InputRequest) {
+    const pid = Number(process.env.LCODE_CUA_LAUNCHER_PID);
+    if (
+      disposed ||
+      !options.local ||
+      !["win32", "linux", "darwin"].includes(process.platform) ||
+      typeof scope.workspacePath !== "string" ||
+      !scope.workspacePath.trim() ||
+      (scope.workspaceIdentity != null && typeof scope.workspaceIdentity !== "string") ||
+      !Number.isSafeInteger(pid) ||
+      pid <= 0 ||
+      isRemoteWorkspaceIdentity(scope.workspaceIdentity?.trim() || scope.workspacePath)
+    )
+      return unavailable;
+    try {
+      const prepared = await options.prepare(scope);
+      if (!prepared) return unavailable;
+      const isCurrent = () =>
+        !disposed && !inputTest?.controller.signal.aborted && prepared.isCurrent();
+      const result = await diagnoseDesktopWindow({
+        ...prepared,
+        ...scope,
+        pid,
+        isCurrent,
+        probeWindowCapture,
+        inputTest,
+      });
+      if (inputTest && !isCurrent() && (result.ok || result.reason !== "release-unconfirmed"))
+        return { ok: false, reason: "input-cancelled" } as const;
+      return result;
+    } catch (error) {
+      return helperStartFailure(error);
+    }
+  }
+  const service: Pick<ICuaPermissionService, "testWindowRead" | "testInput" | "cancelInputTest"> = {
+    async testWindowRead(workspacePath, workspaceIdentity, options) {
+      return diagnose({ workspacePath, workspaceIdentity }, options?.probeWindowCapture === true);
+    },
+    async testInput(workspacePath, workspaceIdentity, runId, locale) {
+      if (
+        !options.port ||
+        active ||
+        typeof runId !== "string" ||
+        !runId ||
+        runId.length > 80 ||
+        (locale !== "zh-CN" && locale !== "en-US") ||
+        (workspaceIdentity != null && typeof workspaceIdentity !== "string")
+      )
+        return unavailable;
+      const controller = new AbortController();
+      active = { key: workspaceIdentity?.trim() || workspacePath, runId, controller };
+      try {
+        return await diagnose({ workspacePath, workspaceIdentity }, false, {
+          port: options.port,
+          controller,
+          locale,
+          paste: options.paste,
+        });
+      } finally {
+        active = undefined;
+      }
+    },
+    async cancelInputTest(workspacePath, workspaceIdentity, runId) {
+      if (
+        active &&
+        active.runId === runId &&
+        (workspaceIdentity == null || typeof workspaceIdentity === "string") &&
+        active.key === (workspaceIdentity?.trim() || workspacePath)
+      )
+        active.controller.abort();
+    },
+  };
+  return {
+    service,
+    dispose() {
+      disposed = true;
+      active?.controller.abort();
+    },
+  };
 }
 
 export function helperStartFailure(error: unknown): CuaWindowReadResult {
@@ -46,6 +145,7 @@ export async function diagnoseDesktopWindow({
   workspacePath,
   workspaceIdentity,
   probeWindowCapture,
+  inputTest,
   isCurrent,
   hasMacPermissions,
 }: DesktopDiagnosticRequest): Promise<CuaWindowReadResult> {
@@ -87,13 +187,38 @@ export async function diagnoseDesktopWindow({
     }
   }
   if (!isCurrent()) return unavailable;
-  const runtime = createComputerUseRuntime({
-    brokerSocketPath: socketPath,
-    brokerCapability: auth.capability,
-    brokerGeneration: auth.generation,
-  });
+  const createRuntime = () =>
+    createComputerUseRuntime({
+      brokerSocketPath: socketPath,
+      brokerCapability: auth.capability,
+      brokerGeneration: auth.generation,
+    });
+  if (inputTest) {
+    // 旧版会在窗口切换后主动抢焦，不能以版本字符串或初始化成功代替真实的安全能力。
+    if (!health.features?.includes("safeInput") || !health.features.includes("interrupt")) {
+      return { ok: false, reason: "input-unsupported", diagnostics };
+    }
+    if (
+      diagnostics.pointer === false ||
+      diagnostics.text === false ||
+      diagnostics.keyboard === false
+    )
+      return { ok: false, reason: "input-failed", diagnostics };
+    const result = await runInputDiagnostic(
+      {
+        ...inputTest,
+        paste:
+          health.features.includes("richPaste") && health.features.includes("pasteTarget")
+            ? inputTest.paste
+            : undefined,
+      },
+      { pid, workspacePath, workspaceIdentity, isCurrent },
+      createRuntime,
+    );
+    return { ...result, diagnostics };
+  }
   const result = await probeDesktopWindow(
-    runtime,
+    createRuntime(),
     pid,
     workspacePath,
     workspaceIdentity,

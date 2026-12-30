@@ -213,6 +213,7 @@ export const commandPayloadSchemas = {
   resumeGoal: z.object({}),
   cancelBackgroundWork: z.object({ workId: z.string() }),
   stopSubagentAttempt: z.object({ workId: z.string().min(1), expectedAttempt: z.string().min(1) }),
+  takeOverComputerUse: z.object({ expectedTurnId: z.string().trim().min(1).max(256) }).strict(),
   // cancel & resume：恢复一个已取消 / 被进程死亡
   // 打断的 dwf run。workId ≡ runId（与 cancelBackgroundWork 同一个身份等式）；`name` 可选，
   // 喂恢复后完成通知的主题（重启后原 CreateWorkflow 工具 input 不可得）。刻意不携

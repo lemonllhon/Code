@@ -260,6 +260,114 @@ test("rich formatting requires a capable Helper, plain paste works unchanged", a
   assert.deepEqual(calls, ["broker_info", "execute", "broker_info", "execute"]);
 });
 
+function pasteFixture(probe) {
+  const sent = [];
+  let probes = 0;
+  const runtime = createBrokerComputerUseRuntime({
+    brokerSocketPath: "fixture",
+    brokerCapability: "fixture",
+    brokerGeneration: 4,
+    async callBrokerMethod(req) {
+      if (req.method === "broker_info") {
+        probes++;
+        return { pid: 42, bundleId: null, features: await probe() };
+      }
+      if (req.params.method === "paste") sent.push(req.params.input);
+      return { content: [] };
+    },
+  });
+  const context = mainContext({ turnId: "turn-1" });
+  const paste = (format, signal) =>
+    runtime.execute({
+      context,
+      toolName: "paste",
+      signal,
+      arguments: {
+        format,
+        text: "test",
+        target: { type: "element", index: 2 },
+        app_ref: { pid: 42, window_id: 7 },
+      },
+    });
+  return { runtime, context, paste, sent, probes: () => probes };
+}
+
+test("targeted paste requires pasteTarget and rich formats require both capabilities in the same probe", async () => {
+  for (const format of ["text", "md", "html"]) {
+    for (const features of [
+      undefined,
+      [],
+      ["richPaste"],
+      ["pasteTarget"],
+      ["pasteTarget", "richPaste"],
+    ]) {
+      const f = pasteFixture(() => features);
+      const result = await f.paste(format);
+      assert.equal(f.probes(), 1);
+      if (
+        features?.includes("pasteTarget") &&
+        (format === "text" || features.includes("richPaste"))
+      ) {
+        assert.deepEqual(result, { content: [] });
+        assert.equal(f.sent.length, 1);
+        assert.equal(f.sent[0].format, format);
+        assert.deepEqual(f.sent[0].target, { type: "element", index: 2 });
+      } else {
+        assert.equal(result.isError, true);
+        assert.equal(JSON.parse(result.content[0].text).dispatch_status, "not_sent");
+        assert.deepEqual(f.sent, []);
+      }
+      await f.runtime.dispose();
+    }
+  }
+});
+
+test("targeted paste cannot dispatch after stop, abort or session close during a delayed feature probe", async () => {
+  for (const mode of ["stop", "abort", "close", "other-session"]) {
+    const probe = Promise.withResolvers();
+    const f = pasteFixture(() => probe.promise);
+    const signal = new AbortController();
+    const pending = f.paste("html", signal.signal);
+    if (mode === "abort") signal.abort();
+    else if (mode === "close") await f.runtime.closeSession(f.context);
+    else
+      await f.runtime.execute({
+        toolName: "stop_computer_control",
+        context: mode === "stop" ? f.context : { ...f.context, sessionId: "sibling" },
+      });
+    probe.resolve(["richPaste", "pasteTarget"]);
+    const result = await pending;
+    assert.equal(f.sent.length, mode === "other-session" ? 1 : 0);
+    if (!f.sent.length)
+      assert.equal(JSON.parse(result.content[0].text).dispatch_status, "not_sent");
+    await f.runtime.dispose();
+  }
+});
+
+test("paste never drops or retargets a supplied element during asynchronous negotiation", async () => {
+  const gate = Promise.withResolvers();
+  const f = pasteFixture(() => gate.promise);
+  const args = {
+    target: { type: "element", index: 3 },
+    app_ref: { pid: 42, window_id: 7 },
+    text: "test",
+  };
+  const pending = f.runtime.execute({ context: f.context, toolName: "paste", arguments: args });
+  args.target.index = 10;
+  args.app_ref.window_id = 8;
+  delete args.target;
+  gate.resolve(["pasteTarget"]);
+  await pending;
+  assert.deepEqual(f.sent, [
+    {
+      text: "test",
+      target: { type: "element", index: 3 },
+      app_ref: { pid: 42, window_id: 7 },
+    },
+  ]);
+  await f.runtime.dispose();
+});
+
 test("disposing a runtime aborts an outstanding request and retains possible dispatch status", async () => {
   const dispatch = Promise.withResolvers();
   const runtime = createBrokerComputerUseRuntime({

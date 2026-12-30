@@ -222,6 +222,7 @@ test("gateway preserves all public method arities at its original entrypoint", (
     resolveStableForkCandidate: 2,
     isLatestRetryAssistantRow: 2,
     isLatestEditableUserRow: 2,
+    getActiveCuaTurn: 1,
     getTurnIdForRow: 2,
     getTurnRewindAnchor: 2,
     disposeSession: 1,

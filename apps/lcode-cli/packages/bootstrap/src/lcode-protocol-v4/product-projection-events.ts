@@ -225,10 +225,7 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
     case SessionEventType.ToolCallStarted:
     case SessionEventType.ToolCallProgress: {
       if (staleTurn) return [];
-      const toolDeltas = onToolCallActivity(host, event);
-      return toolDeltas.length > 0
-        ? [...toolDeltas, ...clearApiRetryAndNonCompactActivity(host, { clearActivity: true })]
-        : toolDeltas;
+      return onToolCallActivity(host, event);
     }
     case SessionEventType.ToolCallResult:
       return staleTurn ? [] : onToolCallResult(host, event);

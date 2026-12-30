@@ -1,6 +1,8 @@
 export interface ComputerUseRuntimeContext {
   sessionId: string;
   runtimeScope: "main" | "subagent";
+  /** Never activate or refocus a window when verifying actual native input. */
+  requireForeground?: boolean;
   workspaceKey: string;
   workspacePath?: string;
   workspaceIdentity?: string;

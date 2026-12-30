@@ -41,13 +41,25 @@ export const cuaDesktopCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("release"), ...lease }),
 ]);
 export type CuaDesktopCommand = z.infer<typeof cuaDesktopCommandSchema>;
+// 仅允许 Local Host 直接发起。不要把测试窗口加入 Helper 的反向命令白名单。
+const inputTestSchema = z.strictObject({
+  kind: z.literal("input-test"),
+  testId: z.uuid(),
+  step: z.enum(["open", "ready", "pointer", "text", "paste", "down", "up", "close"]),
+  locale: z.enum(["zh-CN", "en-US"]),
+  canPaste: z.boolean(),
+});
+export type CuaInputTestCommand = z.infer<typeof inputTestSchema>;
+export const CUA_DIAGNOSTIC_TEXT = "你好\nLCode";
+export const CUA_DIAGNOSTIC_PASTE = "LCode";
 export const hostCuaDesktopRequestSchema = z.strictObject({
   type: z.literal("cua-desktop-request"),
   requestId: z.uuid(),
-  command: cuaDesktopCommandSchema,
+  command: z.union([cuaDesktopCommandSchema, inputTestSchema]),
 });
 export const hostCuaDesktopResultSchema = z.strictObject({
   type: z.literal("cua-desktop-result"),
   requestId: z.uuid(),
   ok: z.boolean(),
+  pasteAllowed: z.boolean().optional(),
 });

@@ -83,6 +83,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { createBrowserControlMainBridge } from "./workspace-runtime/browserControlMainBridge.js";
 import { createCuaPipFocusRelay } from "./workspace-runtime/cuaPipFocusRelay.js";
+import { attachCuaDiagnostics } from "./workspace-runtime/cuaDiagnosticsAttachment.js";
 import { materializeBrowserRecordingArtifact } from "./attachments/browserRecordingArtifactMaterializer.js";
 import { createHostDatabaseStartup } from "./database-startup/hostDatabaseStartup.js";
 import {
@@ -765,15 +766,8 @@ const runtimeTaskReporter = {
 } satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["taskRuntimeReporter"];
 
 const cuaOperationStateReporter = {
-  onStateChanged(event) {
-    if (!parentPort) {
-      return;
-    }
-    parentPort.postMessage({
-      type: HostResponseTypes.CuaOperationState,
-      ...event,
-    });
-  },
+  onStateChanged: (event) =>
+    parentPort?.postMessage({ type: HostResponseTypes.CuaOperationState, ...event }),
 } satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["cuaOperationStateReporter"];
 
 let untrackedPromptRpcCount = 0;
@@ -1737,6 +1731,12 @@ function createAttachmentServiceChannels(
     [IWindowControllerService.channelName, controllerAttachment],
   ]);
   attachLspSettings(overrides, services, clientMode, attachmentScope.kind);
+  const releaseCuaDiagnostics = attachCuaDiagnostics(
+    overrides,
+    services,
+    clientMode,
+    attachmentScope.kind,
+  );
   if (resourceScope.terminalService)
     overrides.set(ITerminalService.channelName, resourceScope.terminalService);
   if (resourceScope.fileWatcherService)
@@ -1808,6 +1808,7 @@ function createAttachmentServiceChannels(
     dispose() {
       if (retired) return;
       retired = true;
+      releaseCuaDiagnostics();
       controllerAttachment.dispose();
       void resourceScope.dispose();
       void remoteMediaPreviewProxy

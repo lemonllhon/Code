@@ -110,11 +110,20 @@ function actionPlan(method, args) {
   ) {
     return { error: "Invalid Computer Use stop parameters." };
   }
-  if (method === "paste" && (args.format === "html" || args.format === "md")) {
-    return {
-      feature: "richPaste",
-      fallback: "Update the local Computer Use Helper or explicitly choose plain text.",
-    };
+  if (method === "paste") {
+    const rich = args.format === "html" || args.format === "md";
+    // 旧版只支持向活动控件粘贴。显式目标绝不去掉编号重试，富文本还须同时支持受管剪贴板。
+    if (args.target !== undefined) {
+      return {
+        features: rich ? ["pasteTarget", "richPaste"] : ["pasteTarget"],
+        fallback: "Update the local Computer Use Helper to paste into a verified field.",
+      };
+    }
+    if (rich)
+      return {
+        features: ["richPaste"],
+        fallback: "Update the local Computer Use Helper or explicitly choose plain text.",
+      };
   }
   if (method === "key") {
     const hold = args.hold_seconds ?? 0;
@@ -134,7 +143,7 @@ function actionPlan(method, args) {
     const timeoutMs = DEFAULT_CALL_TIMEOUT_MS + holdMs;
     if (holdMs >= DEFAULT_CALL_TIMEOUT_MS || repeat > 1) {
       return {
-        feature: "interrupt",
+        features: ["interrupt"],
         timeoutMs,
         fallback:
           "Update the local Computer Use Helper to perform interruptible long or repeated keys.",
@@ -202,22 +211,37 @@ export function createBrokerComputerUseRuntime(options = {}) {
         return unavailableResult();
       }
       if (disposed || !credentials || input.signal?.aborted) return unavailableResult();
-      const args = input.arguments ?? {};
-      const plan = actionPlan(input.toolName, args);
+      const { toolName, signal: requestSignal } = input;
+      const context = { ...input.context };
+      const rawArgs = input.arguments ?? {};
+      // 能力探测跨越异步边界，固定这一请求的目标和窗口，不能在探测后重新读取可变参数。
+      const args =
+        toolName === "paste" && isPlainObject(rawArgs)
+          ? {
+              ...rawArgs,
+              ...(isPlainObject(rawArgs.app_ref) ? { app_ref: { ...rawArgs.app_ref } } : {}),
+              ...(isPlainObject(rawArgs.target) ? { target: { ...rawArgs.target } } : {}),
+            }
+          : rawArgs;
+      const plan = actionPlan(toolName, args);
       if (plan.error)
         return brokerProductErrorResult(new BrokerError(plan.error, { code: "invalid_request" }));
-      if (input.toolName === "stop_computer_control") stopProbes(input.context);
-      if (plan.feature) {
+      if (toolName === "stop_computer_control") stopProbes(context);
+      if (plan.features) {
         // 能力检测阶段还未把动作交给 Helper，必须防止跨过同一会话已发出的停止指令。
         const controller = new AbortController();
-        probing.set(controller, sessionKey(input.context));
+        probing.set(controller, sessionKey(context));
         try {
-          const signal = input.signal
-            ? AbortSignal.any([controller.signal, input.signal])
+          const signal = requestSignal
+            ? AbortSignal.any([controller.signal, requestSignal])
             : controller.signal;
           const health = validateHelperHealth(await call("broker_info", {}, signal));
-          if (disposed || signal.aborted) return unavailableResult();
-          if (!health?.features?.includes(plan.feature)) {
+          if (disposed || signal.aborted) {
+            return brokerProductErrorResult(
+              new BrokerError("Computer Use stopped before dispatch.", { code: "controller_busy" }),
+            );
+          }
+          if (!plan.features.every((feature) => health?.features?.includes(feature))) {
             return brokerProductErrorResult(
               new BrokerError(plan.fallback, { code: "action_unavailable" }),
             );
@@ -230,12 +254,12 @@ export function createBrokerComputerUseRuntime(options = {}) {
       const result = await call(
         "execute",
         {
-          method: input.toolName,
+          method: toolName,
           input: args,
           deadlineAtMs: Date.now() + timeoutMs,
-          context: input.context,
+          context,
         },
-        input.signal,
+        requestSignal,
         timeoutMs,
       );
       return isCallToolResult(result) ? result : unavailableResult();

@@ -11,6 +11,9 @@ import {
 } from "@lcode/contracts";
 import type { ConversationDelta, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { isRunning } from "./product-projection-session.js";
+import { clearApiRetryAndNonCompactActivity } from "./product-projection-activity.js";
+import { SessionEventType } from "@lcode/contracts";
+import { isComputerUseCell } from "@lcode/core";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
 import { toProtocolToolCallDisplay } from "./product-projection-tool-payloads.js";
 import { projectBoundedToolInput } from "./product-projection-tool-input-budget.js";
@@ -118,7 +121,17 @@ export function onToolCallActivity(
   const payload = event.payload as ToolCallStartedPayload;
   const row = findToolRow(host, String(payload.toolCallId));
   if (!row) return [];
-  return projectToolActivity(event, row);
+  const deltas = projectToolActivity(event, row);
+  if (!deltas.length) return deltas;
+  const cuaTurn =
+    event.type === SessionEventType.ToolCallStarted &&
+    event.turnId &&
+    row.toolName === "mcp__node_repl__js" &&
+    isComputerUseCell(row.input)
+      ? { turnId: String(event.turnId), toolCallId: row.toolCallId }
+      : undefined;
+  // control 是整块替换。分别从旧快照清理等待状态会同时抹掉新接管入口。
+  return [...deltas, ...clearApiRetryAndNonCompactActivity(host, { clearActivity: true, cuaTurn })];
 }
 
 export function onToolCallResult(

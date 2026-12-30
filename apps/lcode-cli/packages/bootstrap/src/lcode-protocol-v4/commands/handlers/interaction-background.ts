@@ -21,6 +21,7 @@ import {
   WORKFLOW_ASK_REVISION_REJECTED_FAULT_PREFIX,
 } from "@lcode/shared/lcode-protocol-v4";
 import { requireRecord } from "../record-access.js";
+import { takeOverComputerUse } from "./cua-takeover.js";
 import type { V4CommandCoreHost } from "../types.js";
 
 /**
@@ -378,6 +379,7 @@ async function amendWorkflowRunSettings(
 }
 
 export const interactionBackgroundHandlers = {
+  takeOverComputerUse,
   resolveInteraction,
   respondWorkspaceHookReview,
   toggleWorkspaceHookReviewItem,

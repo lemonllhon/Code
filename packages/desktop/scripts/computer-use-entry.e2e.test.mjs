@@ -44,7 +44,10 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       const root=createRoot(document.getElementById("root"));
       window.calls=[];
       window.platform={executeDesktopCommand:async()=>{}};
-      window.services={cuaPermissionService:{testWindowRead:(path,identity,options)=>{
+      window.services={cuaPermissionService:{
+        testInput:(path,identity,runId)=>{window.run=[path,identity,runId];return new Promise(done=>window.inputDone=done)},
+        cancelInputTest:async(path,identity,runId)=>{window.cancelled=[path,identity,runId]},
+        testWindowRead:(path,identity,options)=>{
         window.calls.push([path,identity]); window.lastOptions=options;
         return new Promise(done=>window.finish=done);
       }}};
@@ -163,7 +166,31 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       window.finish({ ok: false, reason: "helper-start-failed", reasonCode: "UINPUT_DENIED" }),
     );
     await page.getByRole("status").filter({ hasText: "/dev/uinput" }).waitFor({ timeout: 2500 });
+    const input = page.getByRole("button", { name: "在测试窗口验证输入" });
+    await input.press("Enter", { timeout: 2500 });
+    await page.getByRole("button", { name: "停止自检" }).click({ timeout: 2500 });
+    assert.deepEqual(
+      await page.evaluate(() => window.run),
+      await page.evaluate(() => window.cancelled),
+    );
+    await page.evaluate(() => window.inputDone({ ok: false, reason: "input-cancelled" }));
+    await page.getByRole("status").filter({ hasText: "输入自检已取消" }).waitFor({ timeout: 2500 });
+    await input.click();
+    await page.evaluate(() =>
+      window.inputDone({
+        ok: true,
+        input: { pointer: "passed", keyboard: "passed", interrupt: "passed", text: "passed" },
+        diagnostics: { features: ["safeInput", "interrupt"] },
+      }),
+    );
+    const verified = page.getByRole("status").filter({ hasText: "已验证测试窗口的真实输入" });
+    await verified.waitFor({ timeout: 2500 });
+    assert.match(await verified.innerText(), /键盘\s*实测通过/u);
+    await input.click();
     await render("computerUse", { ...local, remoteSessionId: "remote" });
+    await page.waitForFunction(() => window.cancelled[2] === window.run[2]);
+    await page.evaluate(() => window.inputDone({ ok: true }));
+    assert.equal(await input.count(), 0);
     assert.equal(await check.count(), 0);
     await page.close();
   }

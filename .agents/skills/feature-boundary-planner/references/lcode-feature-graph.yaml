@@ -2587,7 +2587,48 @@ nodes:
     invariants:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
+  - id: capability.computer-use
+    kind: capability
+    label: Local desktop input, turn takeover and action verification
+    aliases: [电脑控制, 电脑操作, 停止并接管, Computer Use, cua-helper, takeOverComputerUse]
+    codeSeeds:
+      - file: packages/ui/src/features/cua-permission/CuaTakeover.tsx
+        symbol: CuaTakeoverProvider
+      - file: apps/lcode-cli/packages/core/src/mcp/cua-takeover.ts
+        symbol: createCuaTurnGate
+      - file: apps/lcode-cli/plugins/lcode-cua-plugin/scripts/action-verification.mjs
+        symbol: createActionVerification
+      - file: packages/lcode-cua/src/broker/runtime.js
+        symbol: createBrokerComputerUseRuntime
+    invariants:
+      - "A takeover blocks further computer input for the same workspace, session and runtime turn. Only a matching Helper receipt confirms release."
+      - "Read-only action verification cannot replay input or establish authority."
+  - id: surface.computer-use-diagnostics
+    kind: ui-surface
+    label: Local window read, capture and optional input verification
+    aliases: [桌面能力检测, 在测试窗口验证输入, Computer Use diagnostics]
+    codeSeeds:
+      - file: packages/ui/src/features/settings/general/ComputerUseWindowTest.tsx
+        symbol: ComputerUseWindowTest
+      - file: packages/services/src/domains/desktop-integration/cua-permission-broker/cuaInputDiagnostic.ts
+        symbol: verifyIsolatedInput
+      - file: packages/desktop/src/main/windows/cuaInputTestWindow.ts
+        symbol: createInputTestWindow
+    invariants:
+      - "Live input requires confirmation in the isolated local window. Clipboard use requires separate consent."
 edges:
+  - from: capability.computer-use
+    to: state.conversation-product-projection
+    type: projects-runtime-turn-for-takeover
+    rank: must-inspect
+  - from: capability.computer-use
+    to: capability.workspace-identity
+    type: scopes-input-and-takeover
+    rank: must-inspect
+  - from: surface.computer-use-diagnostics
+    to: capability.computer-use
+    type: verifies-isolated-input
+    rank: must-inspect
   - from: capability.lsp-navigation
     to: capability.workspace-identity
     type: isolates-server-slots-by-workspace-and-remote-session

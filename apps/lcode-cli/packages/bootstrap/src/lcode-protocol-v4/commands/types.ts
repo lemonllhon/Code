@@ -68,7 +68,8 @@ export interface V4SessionRecordView {
    * 旧 record 本就携带此字段，窄视图直接透传。
    */
   traceContext: TraceContext;
-  workspace: { workspacePath: string };
+  workspace: { workspacePath: string; workspaceIdentity?: string; remoteSessionId?: string };
+  parentSessionId?: string;
   /** draft 语义：deferred = 未发送首条消息，不进 sqlite；首条 send 时提升 immediate。 */
   persistence: "immediate" | "deferred";
   /** active turn 锁：存在 = turn 运行中（sendText 走 steer 分流、stop 有目标）。 */
@@ -185,6 +186,7 @@ export interface V4CommandCoreHost {
   isLatestEditableUserRow?(sessionId: string, rowId: number): boolean | null;
   /** rowId → product turnId（editUserQuery 无 assistant anchor 时回查 store 用）。 */
   getTurnIdForRow?(sessionId: string, rowId: number): string | null;
+  getActiveCuaTurn?(sessionId: string): string | null;
   /**
    * restoreWarning 时序自愈探针：当前进程 Registry 是否已经发布可用模型。
    * binder 实现；宿主不支持 → 不自愈，维持拒绝。

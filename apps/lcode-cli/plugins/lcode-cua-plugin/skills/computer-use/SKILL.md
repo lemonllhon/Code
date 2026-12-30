@@ -84,6 +84,18 @@ type Direction = "up" | "down" | "left" | "right" | "u" | "d" | "l" | "r";
 type MouseButton = "left" | "right" | "middle" | "l" | "r" | "m";
 type SelectionType = "text" | "cursor_before" | "cursor_after";
 type Strategy = "auto" | "a11y" | "event";
+type Appears = { kind: "appears"; role: string; name: string; timeoutMs?: number };
+type Checked = { kind: "checked"; equals: boolean; timeoutMs?: number };
+type Value = { kind: "value"; index: number; equals: string; timeoutMs?: number };
+type Outcome = {
+  type: "lcode_cua_outcome";
+  status: "confirmed" | "unconfirmed" | "not_executed";
+  dispatch: "sent" | "possibly_sent" | "not_sent";
+  reason: string;
+  retryable: false;
+  observations: number;
+  elapsedMs: number;
+};
 
 type ClickOptions = {
   mouseButton?: MouseButton;
@@ -103,14 +115,31 @@ interface Target {
     { index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]
   >;
 
+  paste(text: string, options: PasteOptions & { verify: Value }): Promise<Outcome>;
   paste(text: string, options?: PasteOptions): Promise<void>;
+  click(
+    target: number | Vec2,
+    options: ClickOptions & { verify: Checked | Appears },
+  ): Promise<Outcome>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
   drag(from: number | Vec2, to: number | Vec2, options?: { modifiers?: string }): Promise<void>;
+  pressKey(key: string, options: PressKeyOptions & { verify: Appears }): Promise<Outcome>;
   pressKey(key: string, options?: PressKeyOptions): Promise<void>;
   scroll(target: number | Vec2, direction: Direction, pages?: number): Promise<void>;
   selectText(elementIndex: number, text: string, options?: SelectTextOptions): Promise<void>;
+  setValue(
+    elementIndex: number,
+    value: string,
+    options: { verify: { kind: "value"; timeoutMs?: number } },
+  ): Promise<Outcome>;
   setValue(elementIndex: number, value: string): Promise<void>;
+  typeText(text: string, options: { verify: Value }): Promise<Outcome>;
   typeText(text: string): Promise<void>;
+  performSecondaryAction(
+    elementIndex: number,
+    action: string,
+    options: { verify: Appears },
+  ): Promise<Outcome>;
   performSecondaryAction(elementIndex: number, action: string): Promise<void>;
 }
 
@@ -135,6 +164,33 @@ declare const agent: {
 
 The full reference is `agent.documentation.get("computer-use")`, fetched on demand;
 read it only for an argument shape or response field this page does not give.
+
+## Verify consequential changes
+
+Use `verify` when the expected result can be checked in the same window. Get
+indices from the current tree. Choose an exact, known result. Never invent a
+status label. For example, to save once and wait for a new visible status:
+
+```js
+const saved = await app.click(save.index, {
+  verify: { kind: "appears", role: "status", name: "已保存", timeoutMs: 2500 },
+});
+```
+
+For a field, use `await app.setValue(field.index, text, { verify: { kind: "value" } })`.
+For a checkbox, use `await app.click(box.index, { verify: { kind: "checked", equals: true } })`.
+Each call displays its outcome. Wait for it before deciding on the next action.
+The SDK sends at most one action, then checks the tree without taking screenshots.
+
+- `confirmed` means the requested evidence appeared. For rich paste this covers
+  plain text only.
+- `not_executed` means no action was sent. An `already_satisfied` field needs no
+  change. An `already_visible` status does not prove a new save.
+- `unconfirmed` means the action may have happened. Never repeat it or submit
+  another way. Check the state read-only if allowed and report any uncertainty.
+
+If the condition cannot be checked reliably, do not use a guessed substitute.
+Stop on loss of permission or user takeover.
 
 ## The loop
 
@@ -240,6 +296,13 @@ richPaste support, a live desktop turn and a restorable clipboard. Basic formatt
 is preserved. Verify the focused field after pasting. If the result is uncertain,
 observe before taking any further action. Never automatically repeat input.
 
+For a focused editable field, verified typing or pasting pins the field index.
+For example, use
+`await app.paste(text, { verify: { kind: "value", index: field.index, equals: finalText } })`
+when you know the complete expected plain text. Verified paste requires the
+Helper's `pasteTarget` capability. If it is missing, stop and report the
+limitation. Never drop the target or retry with another format.
+
 `performSecondaryAction` accepts only an action the element advertises in the
 current tree. Do not guess an action name.
 
@@ -257,7 +320,7 @@ before reading state — no `setTimeout`, no polling loop.
 
 ## Errors and stopping
 
-Actions resolve to `undefined` on success and throw `ComputerUseError` otherwise:
+Actions without `verify` resolve to `undefined` on success and throw `ComputerUseError` otherwise:
 
 - `code` — `PERMISSION_DENIED`, `NOT_AUTHORIZED`, `APP_NOT_FOUND`,
   `APP_NOT_READY`, `AMBIGUOUS_APP`, `LAUNCH_FAILED`, `INVALID_APP`,
@@ -317,7 +380,7 @@ type({text, target?, app_ref?, strategy?, return_state?})
 set_value({target, value, strategy?, app_ref?, return_state?})
 select_text({target, text_range?, app_ref?, return_state?})
 key({text, repeat?, hold_seconds?, app_ref?, strategy?, return_state?})
-paste({text, format?="text", app_ref?, return_state?})
+paste({text, format?="text", target?, app_ref?, return_state?})
 perform_action({target, action, app_ref?, return_state?})
 
 request_access({capabilities?})

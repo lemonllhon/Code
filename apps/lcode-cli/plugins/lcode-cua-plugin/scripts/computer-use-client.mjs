@@ -24,6 +24,17 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createActionVerification } from "./action-verification.mjs";
+import {
+  parseJsonRecord,
+  parseJsonValue,
+  textBlocks,
+  receiptOf,
+  frameIdOf,
+  brokerErrorCodeOf,
+  messageOf,
+} from "./result-envelope.mjs";
 
 const BRIDGE_SYMBOL = Symbol.for("lcode.node-repl.computer-use-bridge");
 
@@ -140,138 +151,8 @@ class ComputerUseError extends Error {
   }
 }
 
-function parseJsonRecord(text) {
-  if (typeof text !== "string") return undefined;
-  try {
-    const parsed = JSON.parse(text);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * 同上，但不排除数组。
- *
- * Bug 原因（2026-09-11 真机）：list_apps 的 envelope 是一个**裸 JSON 数组**，而
- * inventory() 用 parseJsonRecord 去解析它 —— 那个函数对数组显式返回 undefined，
- * 于是紧随其后的 `else if (Array.isArray(parsed))` 是永远进不去的死分支，
- * listApps() 恒返回 []。模型据此判定「应用列表是空的，可能需要先初始化/请求权限」，
- * 白绕了三个 cell。空数组和「拿不到列表」在这里必须能被区分，所以解析要保真。
- */
-function parseJsonValue(text) {
-  if (typeof text !== "string") return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-function textBlocks(result) {
-  const content = Array.isArray(result?.content) ? result.content : [];
-  return content
-    .filter((block) => block?.type === "text" && typeof block.text === "string")
-    .map((block) => block.text);
-}
-
-/** 从 MCP envelope 里挖出结构化收据（顶层、structuredContent 或 action_outcome）。 */
-function receiptOf(result) {
-  const candidates = [];
-  if (result && typeof result === "object") candidates.push(result);
-  if (result?.structuredContent && typeof result.structuredContent === "object") {
-    candidates.push(result.structuredContent);
-  }
-  for (const text of textBlocks(result)) {
-    const parsed = parseJsonRecord(text);
-    if (!parsed) continue;
-    candidates.push(parsed);
-    if (parsed.action_outcome && typeof parsed.action_outcome === "object") {
-      candidates.push(parsed.action_outcome);
-    }
-  }
-  const merged = {};
-  for (const candidate of candidates) {
-    for (const key of [
-      "state_id",
-      "frame_id",
-      "action_sent",
-      "dispatch_status",
-      "state_sync_status",
-      "code",
-      "reason",
-      "snapshot_mode",
-      "base_state_id",
-      "details",
-      "retryable",
-    ]) {
-      if (merged[key] === undefined && candidate[key] !== undefined) {
-        merged[key] = candidate[key];
-      }
-    }
-  }
-  return merged;
-}
-
-/**
- * frame_id 的真实位置：官方 CUA 把它放在图片相邻的 `image_ref` 文本块里
- * （`{"image_ref":{"frame_id":...}}`），而不是收据顶层。SDK 两处都读，
- * 因为 image_ref 才是精确栅格契约的签发载体。
- */
-function frameIdOf(result) {
-  const receipt = receiptOf(result);
-  if (typeof receipt.frame_id === "string") return receipt.frame_id;
-  for (const text of textBlocks(result)) {
-    const parsed = parseJsonRecord(text);
-    const id = parsed?.image_ref?.frame_id;
-    if (typeof id === "string") return id;
-  }
-  return undefined;
-}
-
-function brokerErrorCodeOf(result) {
-  for (const text of textBlocks(result)) {
-    const parsed = parseJsonRecord(text);
-    const code = parsed?.code ?? parsed?.error?.code;
-    if (typeof code === "string") return code;
-  }
-  const receipt = receiptOf(result);
-  return typeof receipt.code === "string" ? receipt.code : undefined;
-}
-
-function messageOf(result, fallback) {
-  const texts = textBlocks(result);
-  for (const text of texts) {
-    const parsed = parseJsonRecord(text);
-    if (typeof parsed?.message === "string" && parsed.message) return parsed.message;
-  }
-  const plain = texts.find((text) => text && !parseJsonRecord(text));
-  return plain ?? texts[0] ?? fallback;
-}
-
-/**
- * 把工具结果归一成「成功 void / 失败抛错」。
- *
- * possibly_sent 的映射是这里唯一需要小心的地方（文档 §5.2）：v1 把它作为
- * isError=false 加一段文本提示，模型经常读漏；v3 变成 reject 且 actionSent=true，
- * 迫使模型先观察再决定，而不是盲重试一个可能已经落地的非幂等动作。
- */
-/**
- * Helper 冷启动的 not-ready 信封。
- *
- * Bug 原因（2026-09-11 真机）：Helper 是懒启动的 —— 第一次调用触发拉起，同时工具层
- * 返回一个**非 error** 结果，单个文本块装着
- *   {kind:"CUA_NOT_READY", reasonCode:"broker_not_accepting", retryable:true,
- *    message:"...is starting up... Retry the same tool call after a brief wait."}
- * 这是 producer 刻意设计的机器可读契约（possibly_sent ⇒ retryable=false，绝不重放；
- * marker 在途 ⇒ 可重试），目的正是"宿主不必解析错误字符串"。
- *
- * 而 SDK 此前对它一无所知：appStateOf 只从 JSON 里挑 state_id/app/window/elements，
- * not-ready 载荷一个键都不匹配，于是整条信号被丢掉，模型收到的是
- * 「missing state_id, elements, app, window」。加上 node_repl 每个 cell 都是全新
- * Worker，每次尝试都停在同一刻冷启动上，模型永远走不过去（真机上它据此去 request_access
- * 并用 shell 排查环境）。
- */
+// Helper 懒启动会返回非错误的 CUA_NOT_READY。只重试明确允许且尚未派发的调用，
+// 否则可能在接管之后补发输入，或把同一个不可逆动作执行两次。
 const NOT_READY_KIND = "CUA_NOT_READY";
 const NOT_READY_MAX_ATTEMPTS = 6;
 const NOT_READY_BACKOFF_MS = [250, 500, 750, 1000, 1500];
@@ -279,13 +160,11 @@ const NOT_READY_BACKOFF_MS = [250, 500, 750, 1000, 1500];
 function notReadyEnvelopeOf(result) {
   if (result?.isError === true) return undefined;
   for (const text of textBlocks(result)) {
-    const parsed = parseJsonRecord(text);
+    const parsed = parseJsonRecord(text, result);
     if (parsed?.kind === NOT_READY_KIND) return parsed;
   }
   return undefined;
 }
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function assertOk(methodName, result) {
   const receipt = receiptOf(result);
@@ -488,8 +367,8 @@ function emitText(globals, text, options) {
   }
 }
 
-function isFrameAuthorityText(value) {
-  const parsed = parseJsonRecord(value);
+function isFrameAuthorityText(value, result) {
+  const parsed = parseJsonRecord(value, result);
   // Bug 根因：旧实现只识别兼容层的 `{image_ref}`，把真正绑定 raster/坐标契约的
   // `lcode_cua_frame_ref` 从投影中过滤掉。这里只负责保留候选，严格校验仍由 host/core 完成。
   return Boolean(
@@ -508,7 +387,8 @@ function projectToHost(globals, result) {
   if (typeof sink !== "function" || !result || !Array.isArray(result.content)) return;
   const media = result.content.filter(
     (block) =>
-      block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
+      block?.type === "image" ||
+      (block?.type === "text" && isFrameAuthorityText(block.text, result)),
   );
   if (media.length > 0) {
     // 带图的观察必须**保留**自己的 structuredContent（投影后）。
@@ -578,7 +458,7 @@ function appStateOf(methodName, result) {
       : {};
   const merged = { ...structured };
   for (const text of textBlocks(result)) {
-    const parsed = parseJsonRecord(text);
+    const parsed = parseJsonRecord(text, result);
     if (!parsed) continue;
     for (const key of [
       "state_id",
@@ -594,7 +474,7 @@ function appStateOf(methodName, result) {
     }
   }
   if (merged.text === undefined) {
-    const tree = textBlocks(result).find((text) => !parseJsonRecord(text));
+    const tree = textBlocks(result).find((text) => !parseJsonRecord(text, result));
     if (tree) merged.text = tree;
   }
   // 诊断性（2026-09-11 真机）：这条过去只说「Re-run the bootstrap and observe again」。
@@ -635,7 +515,7 @@ function appStateOf(methodName, result) {
  */
 function advisoryTextOf(result, treeText) {
   const blocks = textBlocks(result).filter(
-    (text) => text && text !== treeText && !parseJsonRecord(text) && !isFrameAuthorityText(text),
+    (text) => text && text !== treeText && !parseJsonRecord(text, result),
   );
   return blocks.length > 0 ? `\n${blocks.join("\n")}` : "";
 }
@@ -645,9 +525,15 @@ function advisoryTextOf(result, treeText) {
 // ─────────────────────────────────────────────────────────── Target
 
 /**
- * App / Window 共享的交互面 —— Codex `Target` 的 12 个成员，逐字同签。
- * 附加成员数为 0（zoom 已在评审中删除）；LCode 的附加能力只出现在选项袋里。
+ * 仅由绑定与显式观察更新可寻址目标。内部回查绝不把未展示的树作为新索引基线。
  */
+function rememberObservation(binding, state) {
+  binding.stateId = state.state_id;
+  binding.observedRef = { pid: state.app.pid, window_id: state.window.window_id };
+  binding.elements = state.elements;
+  binding.needsObservation = false;
+}
+
 function createTarget(ctx, binding) {
   const { call, globals } = ctx;
 
@@ -679,7 +565,8 @@ function createTarget(ctx, binding) {
     const result = await call("get_app_state", args);
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
-    binding.stateId = state.state_id;
+    if (yieldsTree) rememberObservation(binding, state);
+    else binding.stateId = state.state_id;
     // Bug 根因：UIA 自绘窗口可能只返回根节点，或 children() 在本次观察中失败；
     // producer 会保留截图但不建立增量基线。客户端也必须同步清掉 treeSeen，避免下一次
     // 元素索引被误当作模型已经看过的完整树。
@@ -689,7 +576,19 @@ function createTarget(ctx, binding) {
     return { state, result };
   };
 
-  const act = async (methodName, args) => {
+  const act = async (methodName, args, options) => {
+    if (options && Object.hasOwn(options, "verify")) {
+      return ctx.verification.verify(binding, methodName, args, options);
+    }
+    if (binding.needsObservation) {
+      throw new ComputerUseError(
+        "The previous action may have been sent. Observe the result before any further input. Do not repeat the action.",
+        {
+          code: "STALE_STATE",
+          actionSent: true,
+        },
+      );
+    }
     const result = await call(methodName, args);
     assertOk(methodName, result);
     // 这里原先动作后无条件 `binding.stateId = undefined`，逼下一次索引解析先重新观察。
@@ -776,11 +675,15 @@ function createTarget(ctx, binding) {
       if (typeof text !== "string") {
         throw new ComputerUseError("paste requires text", { code: "INTERNAL" });
       }
-      await act("paste", {
-        app_ref: binding.appRef,
-        text,
-        format: options?.format ?? "text",
-      });
+      return act(
+        "paste",
+        {
+          app_ref: binding.appRef,
+          text,
+          format: options?.format ?? "text",
+        },
+        options,
+      );
     },
 
     async click(target, options) {
@@ -792,16 +695,20 @@ function createTarget(ctx, binding) {
           { code: "INTERNAL" },
         );
       }
-      await act("left_click", {
-        target: bound,
-        // 索引作用域：元素目标不再带 state_id，app_ref 说明"按哪个 app 的最新观察解析"。
-        // 少了它，多 app 会话里的索引会退到"全局最近一次观察"，可能属于另一个 app。
-        app_ref: binding.appRef,
-        mouse_button: button,
-        click_count: options?.clickCount ?? 1,
-        ...(options?.modifiers ? { modifiers: options.modifiers } : {}),
-        ...(options?.strategy ? { strategy: options.strategy } : {}),
-      });
+      return act(
+        "left_click",
+        {
+          target: bound,
+          // 索引作用域：元素目标不再带 state_id，app_ref 说明"按哪个 app 的最新观察解析"。
+          // 少了它，多 app 会话里的索引会退到"全局最近一次观察"，可能属于另一个 app。
+          app_ref: binding.appRef,
+          mouse_button: button,
+          click_count: options?.clickCount ?? 1,
+          ...(options?.modifiers ? { modifiers: options.modifiers } : {}),
+          ...(options?.strategy ? { strategy: options.strategy } : {}),
+        },
+        options,
+      );
     },
 
     async drag(from, to, options) {
@@ -817,12 +724,16 @@ function createTarget(ctx, binding) {
       if (typeof key !== "string" || !key.trim()) {
         throw new ComputerUseError("pressKey requires a key or chord", { code: "INTERNAL" });
       }
-      await act("key", {
-        text: normalizeKeyChord(key, ctx.platform),
-        app_ref: binding.appRef,
-        ...(options?.holdSeconds !== undefined ? { hold_seconds: options.holdSeconds } : {}),
-        ...(options?.strategy ? { strategy: options.strategy } : {}),
-      });
+      return act(
+        "key",
+        {
+          text: normalizeKeyChord(key, ctx.platform),
+          app_ref: binding.appRef,
+          ...(options?.holdSeconds !== undefined ? { hold_seconds: options.holdSeconds } : {}),
+          ...(options?.strategy ? { strategy: options.strategy } : {}),
+        },
+        options,
+      );
     },
 
     async scroll(target, direction, pages, options) {
@@ -850,36 +761,44 @@ function createTarget(ctx, binding) {
       await act("select_text", { target: bound, app_ref: binding.appRef, text_range: range });
     },
 
-    async setValue(elementIndex, value) {
+    async setValue(elementIndex, value, options) {
       if (typeof value !== "string") {
         throw new ComputerUseError("setValue requires a string value", { code: "INTERNAL" });
       }
-      await act("set_value", {
-        target: bindTarget(binding, elementIndex, "setValue"),
-        app_ref: binding.appRef,
-        value,
-      });
+      return act(
+        "set_value",
+        {
+          target: bindTarget(binding, elementIndex, "setValue"),
+          app_ref: binding.appRef,
+          value,
+        },
+        options,
+      );
     },
 
-    async typeText(text) {
+    async typeText(text, options) {
       if (typeof text !== "string") {
         throw new ComputerUseError("typeText requires text", { code: "INTERNAL" });
       }
-      await act("type", { text, app_ref: binding.appRef });
+      return act("type", { text, app_ref: binding.appRef }, options);
     },
 
-    async performSecondaryAction(elementIndex, action) {
+    async performSecondaryAction(elementIndex, action, options) {
       if (typeof action !== "string" || !action.trim()) {
         throw new ComputerUseError(
           "performSecondaryAction requires an action advertised by the element; do not guess one",
           { code: "ACTION_UNAVAILABLE" },
         );
       }
-      await act("perform_action", {
-        target: bindTarget(binding, elementIndex, "performSecondaryAction"),
-        app_ref: binding.appRef,
-        action,
-      });
+      return act(
+        "perform_action",
+        {
+          target: bindTarget(binding, elementIndex, "performSecondaryAction"),
+          app_ref: binding.appRef,
+          action,
+        },
+        options,
+      );
     },
   };
 }
@@ -989,7 +908,7 @@ export async function setupComputerUseRuntime({ globals }) {
 
   const platform = globals.process?.platform ?? process.platform;
 
-  const call = async (methodName, args, bindingProbe = false) => {
+  const ordinaryCall = async (methodName, args, bindingProbe, retrySignal) => {
     // not-ready 是 Helper 冷启动的正常一步，不是失败：payload 明确要求"稍等后重试同一
     // 调用"。只在 retryable 为真时重试 —— possibly_sent 的动作绝不重放（见常量注释）。
     for (let attempt = 0; ; attempt += 1) {
@@ -1005,6 +924,14 @@ export async function setupComputerUseRuntime({ globals }) {
           projectToHost(globals, result);
         }
         return result;
+      }
+      const receipt = receiptOf(result);
+      if (receipt.action_sent === true || receipt.dispatch_status === "possibly_sent") {
+        throw new ComputerUseError("Action may already have been sent. Do not retry.", {
+          actionSent: true,
+          dispatchStatus: "possibly_sent",
+          code: "TIMEOUT",
+        });
       }
       if (notReady.retryable !== true || attempt >= NOT_READY_MAX_ATTEMPTS - 1) {
         // 不可重试，或已等到上限：把 producer 自己的话和 reasonCode 交给模型，
@@ -1022,11 +949,65 @@ export async function setupComputerUseRuntime({ globals }) {
           },
         );
       }
-      await sleep(NOT_READY_BACKOFF_MS[Math.min(attempt, NOT_READY_BACKOFF_MS.length - 1)]);
+      const pause = NOT_READY_BACKOFF_MS[Math.min(attempt, NOT_READY_BACKOFF_MS.length - 1)];
+      try {
+        await sleep(pause, undefined, { signal: retrySignal });
+        retrySignal.throwIfAborted();
+      } catch (error) {
+        if (!retrySignal.aborted) throw error;
+        throw new ComputerUseError("Computer Use was stopped.", { code: "CONTROL_STOPPED" });
+      }
     }
   };
 
-  const ctx = { call, globals, platform };
+  const verification = createActionVerification({
+    async read(app_ref) {
+      bridge.assertAvailable?.();
+      // Helper 同时返回 structuredContent 和同一棵树的 JSON 文本。内部回查直接复用
+      // 结构化表，避免反复 JSON.parse 大树以及把隐藏的树或权限错误投影到工具结果。
+      const result = await bridge.call("get_app_state", {
+        app_ref,
+        include_screenshot: false,
+        tree_shown_to_model: false,
+      });
+      const state = result?.structuredContent;
+      if (
+        !result?.isError &&
+        state?.state_id &&
+        state.app &&
+        state.window &&
+        Array.isArray(state.elements)
+      )
+        return state;
+      assertOk("get_app_state", result);
+      return appStateOf("get_app_state", result);
+    },
+    async write(methodName, args) {
+      bridge.assertAvailable?.();
+      const result = await bridge.call(methodName, args);
+      const receipt = receiptOf(result);
+      if (receipt.dispatch_status === "possibly_sent") return { dispatch: "possibly_sent" };
+      if (receipt.action_sent === true)
+        return { dispatch: result?.isError ? "possibly_sent" : "sent" };
+      if (
+        receipt.dispatch_status === "not_sent" ||
+        receipt.action_sent === false ||
+        notReadyEnvelopeOf(result)
+      ) {
+        const denied = ["permission_denied", "not_authorized"].includes(brokerErrorCodeOf(result));
+        return { dispatch: "not_sent", reason: denied ? "permission_denied" : "rejected" };
+      }
+      return { dispatch: "possibly_sent" };
+    },
+    emit(outcome) {
+      emitText(globals, JSON.stringify(outcome));
+    },
+  });
+  const call = (methodName, args, bindingProbe = false) =>
+    verification.ordinary(methodName, (signal) =>
+      ordinaryCall(methodName, args, bindingProbe, signal),
+    );
+  const ctx = { call, globals, platform, verification };
 
   /** 每个绑定目标在 Worker 内的视图；跨 cell 的真身由 shared host 的 session 持有。 */
   const createBinding = (label, appRef) => ({
@@ -1098,8 +1079,7 @@ export async function setupComputerUseRuntime({ globals }) {
     }
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
-    binding.stateId = state.state_id;
-    binding.elements = state.elements;
+    rememberObservation(binding, state);
     // 绑定成功后把 app_ref 收敛成**解析出来的身份**，不再继续拿模型给的原始字符串。
     //
     // Bug 原因（2026-09-12 真机）：模型写 `getApp("地图")`（Maps 的中文本地化名）。观察成功了
@@ -1197,8 +1177,7 @@ export async function setupComputerUseRuntime({ globals }) {
         });
         assertOk("get_app_state", result);
         const fresh = appStateOf("get_app_state", result);
-        binding.stateId = fresh.state_id;
-        binding.elements = fresh.elements;
+        rememberObservation(binding, fresh);
         binding.treeSeen = false;
         return fresh.elements;
       },
@@ -1281,7 +1260,7 @@ export async function setupComputerUseRuntime({ globals }) {
       const result = await call("request_access", capabilities ? { capabilities } : {});
       assertOk("request_access", result);
       const texts = textBlocks(result);
-      return parseJsonRecord(texts[0]) ?? { ready: true };
+      return parseJsonRecord(texts[0], result) ?? { ready: true };
     },
     async stop(reason) {
       const result = await call("stop_computer_control", reason ? { reason } : {});

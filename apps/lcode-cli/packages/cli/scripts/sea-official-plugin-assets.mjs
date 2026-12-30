@@ -170,6 +170,8 @@ const officialSeaPlugins = [
     requiredSeedPaths: [
       "docs/computer-use.md",
       "scripts/computer-use-client.mjs",
+      "scripts/action-verification.mjs",
+      "scripts/result-envelope.mjs",
       "skills/computer-use/SKILL.md",
     ],
     rootPath: join("plugins", "lcode-cua-plugin"),

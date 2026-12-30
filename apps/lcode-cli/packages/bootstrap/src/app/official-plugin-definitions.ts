@@ -52,6 +52,8 @@ const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
 const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "docs/computer-use.md",
   "scripts/computer-use-client.mjs",
+  "scripts/action-verification.mjs",
+  "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
 ] as const;
 

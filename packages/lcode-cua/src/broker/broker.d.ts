@@ -297,6 +297,17 @@ export interface CuaPermissionRestartOptions {
 }
 
 export interface ICuaPermissionService {
+  testInput(
+    workspacePath: string,
+    workspaceIdentity: string | undefined,
+    runId: string,
+    locale: "zh-CN" | "en-US",
+  ): Promise<CuaWindowReadResult>;
+  cancelInputTest(
+    workspacePath: string,
+    workspaceIdentity: string | undefined,
+    runId: string,
+  ): Promise<void>;
   testWindowRead(
     workspacePath: string,
     workspaceIdentity?: string,
@@ -330,6 +341,12 @@ export interface CuaWindowDiagnostics extends Pick<HelperHealth, "helperVersion"
 }
 
 export type CuaWindowReadResult = {
+  input?: Partial<
+    Record<
+      "pointer" | "keyboard" | "text" | "interrupt" | "richPaste",
+      "passed" | "failed" | "unsupported"
+    >
+  >;
   diagnostics?: CuaWindowDiagnostics;
   capture?: "passed" | "failed";
 } & (
@@ -341,6 +358,10 @@ export type CuaWindowReadResult = {
         | "helper-start-failed"
         | "window-not-found"
         | "window-read-failed"
+        | "input-unsupported"
+        | "input-cancelled"
+        | "input-failed"
+        | "release-unconfirmed"
         | "permission-required";
       reasonCode?: CuaStartupReason;
     }

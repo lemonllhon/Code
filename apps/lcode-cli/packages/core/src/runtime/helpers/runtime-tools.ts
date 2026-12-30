@@ -289,6 +289,8 @@ function createRuntimeToolExecutor(
     getWorkingDirectory: () => runtime.workingDirectory,
     setWorkingDirectory: runtime.setWorkingDirectory.bind(runtime),
     getWorkspaceRoot: () => runtime.workspaceRoot,
+    // 恢复工作集时执行根目录可能变化，电脑控制仍由原会话绑定的工作区接管。
+    cuaWorkspacePath: runtime.config.workspaceBinding?.workspacePath,
     workspaceIdentity: runtime.config.workspaceIdentity?.toString(),
     remoteSessionId: runtime.config.remoteSessionId,
     clientMode: runtime.config.clientMode,

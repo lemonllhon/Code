@@ -1,5 +1,6 @@
 import { BrowserWindow, clipboard, screen, type UtilityProcess } from "electron";
-import { HostMessageTypes, type CuaDesktopCommand } from "@lcode/shared";
+import { HostMessageTypes, type CuaDesktopCommand, type CuaInputTestCommand } from "@lcode/shared";
+import { createInputTestWindow } from "./cuaInputTestWindow.js";
 import { createClipboardLease } from "./cuaClipboard.js";
 import { createPreviewController } from "./cuaPreviewController.js";
 
@@ -81,6 +82,7 @@ export function attachCuaDesktopEffects(
   isCurrent: () => boolean,
 ) {
   const preview = createPreviewController(() => createPreview(win));
+  const inputTest = createInputTestWindow(child, win, isCurrent);
   let disposed = false;
   function reset() {
     preview.hide();
@@ -88,6 +90,7 @@ export function attachCuaDesktopEffects(
   }
   function close() {
     disposed = true;
+    inputTest.dispose();
     win.off("blur", preview.hide);
     win.off("closed", close);
     child.off("exit", close);
@@ -121,7 +124,17 @@ export function attachCuaDesktopEffects(
         return true;
     }
   }
-  return ({ requestId, command }: { requestId: string; command: CuaDesktopCommand }) => {
+  return ({
+    requestId,
+    command,
+  }: {
+    requestId: string;
+    command: CuaDesktopCommand | CuaInputTestCommand;
+  }) => {
+    if (command.kind === "input-test") {
+      if (!disposed) void inputTest.handle({ requestId, command });
+      return;
+    }
     let ok = false;
     try {
       ok = apply(command);

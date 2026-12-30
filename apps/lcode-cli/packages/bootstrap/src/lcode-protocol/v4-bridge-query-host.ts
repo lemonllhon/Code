@@ -40,6 +40,7 @@ export function createV4QueryHost(
   | "isLatestRetryAssistantRow"
   | "isLatestEditableUserRow"
   | "getTurnIdForRow"
+  | "getActiveCuaTurn"
   | "hasUsableRuntimeModelTarget"
   | "getTurnRewindAnchor"
   | "resolveUserMessageIdForRow"
@@ -116,6 +117,7 @@ export function createV4QueryHost(
     isLatestEditableUserRow: (sessionId, rowId) =>
       context.v4Gateway?.isLatestEditableUserRow(sessionId, rowId) ?? null,
 
+    getActiveCuaTurn: (sessionId) => context.v4Gateway?.getActiveCuaTurn(sessionId) ?? null,
     getTurnIdForRow: (sessionId, rowId) =>
       context.v4Gateway?.getTurnIdForRow(sessionId, rowId) ?? null,
 

@@ -97,6 +97,8 @@ export type ApiRetryState = z.infer<typeof apiRetryStateSchema>;
 
 export const sessionControlSchema = z.object({
   phase: sessionPhaseSchema,
+  // 仅在 running 阶段展示入口。运行时轮次与分段后的产品 turnId 可能不同。
+  cuaTurn: z.object({ turnId: z.string().min(1), toolCallId: z.string().min(1) }).optional(),
   sessionEnded: z.boolean(),
   canStop: z.boolean(),
   stopState: z.enum(["idle", "stoppable", "stopping"]),

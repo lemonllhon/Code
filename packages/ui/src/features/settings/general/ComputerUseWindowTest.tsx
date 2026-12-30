@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ICuaPermissionService } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { useServices } from "@/shared/hooks/useServices.js";
@@ -10,6 +10,10 @@ const failureMessages: Record<string, string> = {
   "window-not-found": "settings.computerUse.windowTest.windowMissing",
   "window-read-failed": "settings.computerUse.windowTest.readFailed",
   "permission-required": "settings.computerUse.windowTest.permission",
+  "input-unsupported": "settings.computerUse.windowTest.oldHelper",
+  "input-cancelled": "settings.computerUse.windowTest.cancelled",
+  "input-failed": "settings.computerUse.windowTest.verifyFailed",
+  "release-unconfirmed": "settings.computerUse.windowTest.releaseUnknown",
   NO_DISPLAY: "settings.computerUse.windowTest.noDisplay",
   X11_DISPLAY_REQUIRED: "settings.computerUse.windowTest.x11",
   INVALID_BACKEND: "settings.computerUse.windowTest.backend",
@@ -27,7 +31,14 @@ function DiagnosticResults({ result }: { result: TestResult }) {
   if (!report) return null;
   const message = (key: string) =>
     intl.formatMessage({ id: "settings.computerUse.windowTest." + key });
-  const inputStatus = (value?: boolean) =>
+  const inputStatus = (
+    key: "pointer" | "text" | "keyboard" | "interrupt" | "richPaste",
+    fallback: string,
+  ) => {
+    const state = result.input?.[key];
+    return state ? message(state === "passed" ? "verified" : state) : fallback;
+  };
+  const initialized = (value?: boolean) =>
     message(value === true ? "initialized" : value === false ? "notReady" : "untested");
   const support = (capability: string) =>
     message(
@@ -40,12 +51,12 @@ function DiagnosticResults({ result }: { result: TestResult }) {
   const items = [
     ["helper", report.helperVersion ?? message("legacy")],
     ["screenshot", message(result.capture ?? "untested")],
-    ["keyboard", inputStatus(report.keyboard)],
-    ["pointer", inputStatus(report.pointer)],
-    ["text", inputStatus(report.text)],
-    ["interrupt", support("interrupt")],
+    ["keyboard", inputStatus("keyboard", initialized(report.keyboard))],
+    ["pointer", inputStatus("pointer", initialized(report.pointer))],
+    ["text", inputStatus("text", initialized(report.text))],
+    ["interrupt", inputStatus("interrupt", support("interrupt"))],
     ["preview", support("windowPreview")],
-    ["richPaste", support("richPaste")],
+    ["richPaste", inputStatus("richPaste", support("richPaste"))],
   ] as const;
   return (
     <div className="space-y-2 text-ui-sm">
@@ -57,7 +68,7 @@ function DiagnosticResults({ result }: { result: TestResult }) {
           </div>
         ))}
       </dl>
-      <p className="text-foreground-subtle">{message("note")}</p>
+      <p className="text-foreground-subtle">{message(result.input ? "verifiedNote" : "note")}</p>
     </div>
   );
 }
@@ -69,33 +80,61 @@ export function ComputerUseWindowTest({
   workspacePath: string;
   workspaceIdentity?: string;
 }) {
-  const { intl } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const { cuaPermissionService } = useServices();
-  const inFlight = useRef(false);
-  const [result, setResult] = useState<TestResult | "checking" | null>(null);
-  const checking = result === "checking";
+  const inFlight = useRef<{ cancel?: () => void } | null>(null);
+  useEffect(
+    () => () => {
+      inFlight.current?.cancel?.();
+      inFlight.current = null;
+    },
+    [],
+  );
+  const [result, setResult] = useState<TestResult | "checking" | "testing" | null>(null);
+  const checking = result === "checking" || result === "testing";
   const messageId = !result
     ? "settings.computerUse.windowTest.initial"
     : result === "checking"
       ? "settings.computerUse.windowTest.checking"
-      : result.ok
-        ? "settings.computerUse.windowTest.success"
-        : (failureMessages[result.reasonCode ?? result.reason] ??
-          "settings.computerUse.windowTest.unavailable");
+      : result === "testing"
+        ? "settings.computerUse.windowTest.testing"
+        : result.ok
+          ? result.input
+            ? "settings.computerUse.windowTest.successInput"
+            : "settings.computerUse.windowTest.success"
+          : (failureMessages[result.reasonCode ?? result.reason] ??
+            "settings.computerUse.windowTest.unavailable");
 
-  async function testWindow(probeWindowCapture: boolean) {
+  async function testWindow(probeWindowCapture: boolean, live = false) {
     if (inFlight.current) return;
-    inFlight.current = true;
-    setResult("checking");
+    const runId = live ? crypto.getRandomValues(new Uint32Array(4)).join("-") : "";
+    const request = {
+      cancel: live
+        ? () => {
+            void cuaPermissionService
+              ?.cancelInputTest(workspacePath, workspaceIdentity, runId)
+              .catch(() => {});
+          }
+        : undefined,
+    };
+    inFlight.current = request;
+    setResult(live ? "testing" : "checking");
     try {
-      const next = await cuaPermissionService?.testWindowRead(workspacePath, workspaceIdentity, {
-        probeWindowCapture,
-      });
-      setResult(next ?? { ok: false, reason: "unavailable" });
+      const next = live
+        ? await cuaPermissionService?.testInput(
+            workspacePath,
+            workspaceIdentity,
+            runId,
+            locale?.startsWith("zh") ? "zh-CN" : "en-US",
+          )
+        : await cuaPermissionService?.testWindowRead(workspacePath, workspaceIdentity, {
+            probeWindowCapture,
+          });
+      if (inFlight.current === request) setResult(next ?? { ok: false, reason: "unavailable" });
     } catch {
-      setResult({ ok: false, reason: "unavailable" });
+      if (inFlight.current === request) setResult({ ok: false, reason: "unavailable" });
     } finally {
-      inFlight.current = false;
+      if (inFlight.current === request) inFlight.current = null;
     }
   }
   return (
@@ -105,7 +144,7 @@ export function ComputerUseWindowTest({
       detail={
         <div role="status" className="space-y-2 text-ui-sm" aria-atomic="true">
           <p>{intl.formatMessage({ id: messageId })}</p>
-          {result && result !== "checking" && <DiagnosticResults result={result} />}
+          {result && typeof result !== "string" && <DiagnosticResults result={result} />}
         </div>
       }
       control={
@@ -127,6 +166,23 @@ export function ComputerUseWindowTest({
             onClick={() => void testWindow(true)}
           >
             {intl.formatMessage({ id: "settings.computerUse.windowTest.captureButton" })}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={result === "checking"}
+            className="max-w-full whitespace-normal"
+            onClick={() =>
+              result === "testing" ? inFlight.current?.cancel?.() : void testWindow(false, true)
+            }
+          >
+            {intl.formatMessage({
+              id:
+                result === "testing"
+                  ? "settings.computerUse.windowTest.stop"
+                  : "settings.computerUse.windowTest.verifyButton",
+            })}
           </Button>
         </div>
       }

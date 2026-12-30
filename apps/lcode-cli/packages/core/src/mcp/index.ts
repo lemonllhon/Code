@@ -18,6 +18,9 @@ import { createToolRuleNameSet } from "../tool/tool-visibility.js";
 import { normalizeMcpToolResultForModel } from "./image-normalization.js";
 import { toMcpToolName, toModelVisibleMcpNamePart } from "./name.js";
 
+import { isLCodeCuaGetAppState, toMcpRuntimeArguments } from "./cua-arguments.js";
+import { cuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
+export { cuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
 export { toMcpToolName } from "./name.js";
 
 export {
@@ -219,47 +222,66 @@ function createMcpToolEntry(
       recordOutput: "summary",
     },
     handler: async (input, context) => {
-      const result = await mcpPort.callTool(
-        {
-          serverName: descriptor.serverName,
-          toolName: descriptor.toolName,
-          arguments: toMcpRuntimeArguments(input, isCuaAppObservation),
-          trace: {
-            traceId: context.traceId,
-            spanId: context.spanId,
-            parentSpanId: context.parentSpanId,
-            sessionId: context.sessionId,
-            turnId: context.turnId,
+      const owner =
+        isHostNodeReplExecution && isComputerUseCell(input) && context.turnId && context.sessionId
+          ? {
+              sessionId: context.sessionId,
+              turnId: context.turnId,
+              workingDirectory:
+                context.cuaWorkspacePath || context.workspaceRoot || context.workingDirectory,
+              workspaceIdentity: context.workspaceIdentity,
+            }
+          : undefined;
+      const stop = owner ? cuaTurnGate.signalFor(owner) : undefined;
+      try {
+        const result = await mcpPort.callTool(
+          {
+            serverName: descriptor.serverName,
+            toolName: descriptor.toolName,
+            arguments: toMcpRuntimeArguments(input, isCuaAppObservation),
+            trace: {
+              traceId: context.traceId,
+              spanId: context.spanId,
+              parentSpanId: context.parentSpanId,
+              sessionId: context.sessionId,
+              turnId: context.turnId,
+            },
+            runtimeScope: context.runtimeScope ?? "main",
+            workspacePath: context.workingDirectory,
+            ...(context.remoteSessionId ? { remoteSessionId: context.remoteSessionId } : {}),
+            ...(context.workspaceIdentity?.trim()
+              ? {
+                  workspaceIdentity: context.workspaceIdentity.trim(),
+                  workspaceKey: context.workspaceIdentity.trim(),
+                }
+              : { workspaceKey: owner?.workingDirectory ?? context.workingDirectory }),
+            ...(context.turnId ? { turnId: context.turnId } : {}),
+            clientMode: context.clientMode ?? "desktop-continuous",
+            deliveryKind: context.deliveryKind ?? "desktop-continuous",
           },
-          runtimeScope: context.runtimeScope ?? "main",
-          workspacePath: context.workingDirectory,
-          ...(context.remoteSessionId ? { remoteSessionId: context.remoteSessionId } : {}),
-          ...(context.workspaceIdentity?.trim()
-            ? {
-                workspaceIdentity: context.workspaceIdentity.trim(),
-                workspaceKey: context.workspaceIdentity.trim(),
-              }
-            : { workspaceKey: context.workingDirectory }),
-          ...(context.turnId ? { turnId: context.turnId } : {}),
-          clientMode: context.clientMode ?? "desktop-continuous",
-          deliveryKind: context.deliveryKind ?? "desktop-continuous",
-        },
-        {
-          signal: context.abortSignal,
-          timeoutMs,
-          onProgress: () => context.renewToolDeadline?.(Math.max(timeoutMs, 600_000)),
-        },
-      );
-      // MCP server 会返回大 base64 图片；resultBudget 只看到图片占位文本，
-      // 必须在 handler 阶段保存副本并替换模型可见内容，避免 provider 请求体被打爆。
-      return normalizeMcpToolResultForModel({
-        compressOversizedImages: isHostNodeReplExecution,
-        context,
-        descriptor,
-        preserveOfficialCuaFrames: officialCuaAuthorityVerified,
-        result,
-        toolName: name,
-      });
+          {
+            signal: stop
+              ? context.abortSignal
+                ? AbortSignal.any([context.abortSignal, stop])
+                : stop
+              : context.abortSignal,
+            timeoutMs,
+            onProgress: () => context.renewToolDeadline?.(Math.max(timeoutMs, 600_000)),
+          },
+        );
+        // MCP server 会返回大 base64 图片；resultBudget 只看到图片占位文本，
+        // 必须在 handler 阶段保存副本并替换模型可见内容，避免 provider 请求体被打爆。
+        return normalizeMcpToolResultForModel({
+          compressOversizedImages: isHostNodeReplExecution,
+          context,
+          descriptor,
+          preserveOfficialCuaFrames: officialCuaAuthorityVerified,
+          result,
+          toolName: name,
+        });
+      } finally {
+        if (owner && stop) cuaTurnGate.finish(owner, stop);
+      }
     },
     formatModelContent: (output) => formatMcpToolResult(output),
     // MCP 的业务失败不会抛异常；必须在注册边界传递事实，不能让 executor 猜测错误文字。
@@ -358,39 +380,4 @@ function createModelFacingMcpInputSchema(
     },
     required: [...new Set([...required, "title"])],
   };
-}
-
-function isLCodeCuaGetAppState(
-  descriptor: Pick<McpToolDescriptor, "serverName" | "toolName">,
-): boolean {
-  if (descriptor.toolName.trim().toLowerCase().replace(/-/g, "_") !== "get_app_state") {
-    return false;
-  }
-
-  const serverName = descriptor.serverName.trim().toLowerCase().replace(/_/g, "-");
-  return (
-    descriptor.serverName === LCODE_CUA_OFFICIAL_MCP_SERVER_NAME ||
-    serverName === "lcode-cua" ||
-    serverName === "computer-use" ||
-    (serverName.includes("lcode-cua") && serverName.includes("computer-use"))
-  );
-}
-
-function toRecordInput(input: unknown): Record<string, unknown> {
-  if (input && typeof input === "object" && !Array.isArray(input)) {
-    return input as Record<string, unknown>;
-  }
-  return {};
-}
-
-function toMcpRuntimeArguments(
-  input: unknown,
-  stripCuaUserTitle: boolean,
-): Record<string, unknown> {
-  const argumentsRecord = toRecordInput(input);
-  if (!stripCuaUserTitle || !("title" in argumentsRecord)) return argumentsRecord;
-
-  const runtimeArguments = { ...argumentsRecord };
-  delete runtimeArguments.title;
-  return runtimeArguments;
 }

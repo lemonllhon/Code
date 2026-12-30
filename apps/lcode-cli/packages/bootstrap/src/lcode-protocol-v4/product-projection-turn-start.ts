@@ -254,6 +254,7 @@ export function onTurnStarted(
       op: "state.updated",
       patch: controlPatch(host, {
         phase: "running",
+        cuaTurn: undefined,
         sessionEnded: false,
         canStop: true,
         stopState: "stoppable",

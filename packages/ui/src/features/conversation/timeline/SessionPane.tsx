@@ -84,7 +84,7 @@ import {
   resolveConversationSharePublishErrorMessageId,
   sanitizeConversationShareWarnings,
 } from "@/features/conversation/model/conversationShareError.js";
-import { localizeConversationShareUrl } from "@lcode/shared";
+import { localizeConversationShareUrl, isRemoteWorkspaceIdentity } from "@lcode/shared";
 import type {
   ConversationShareAllowedArtifact,
   ConversationShareTurnPreflightResult,
@@ -302,11 +302,15 @@ import { useSessionOpenArmsTelemetry } from "@/features/conversation/telemetry/u
 import {
   parseV4VisibleSlashCommand,
   parseSelectionSideSlashCommand,
-  v4QueuedCommandText,
   type V4VisibleSlashCommand,
 } from "./slashCommands.js";
 import { useSlashCommands } from "@/features/composer/hooks/useSlashCommands.js";
+import {
+  resolveQueuedComposerRestore,
+  shouldRestoreQueuedComposerFromAck,
+} from "./queuedComposerRestore.js";
 import { useSessionWorkStop } from "./useSessionWorkStop.js";
+import { CuaTakeoverControl, CuaTakeoverProvider } from "@/features/cua-permission/CuaTakeover.js";
 import { useV4Conversation } from "./V4ConversationContext.js";
 import { useConversationProjectionStore } from "./useConversationProjection.js";
 import { usePendingCommandRecovery } from "@/features/conversation/transport/usePendingCommandRecovery.js";
@@ -482,42 +486,6 @@ function isConversationFileDrag(dataTransfer: DataTransfer): boolean {
     types.includes(WORKSPACE_FILE_DRAG_MIME) ||
     Array.from(dataTransfer.items ?? []).some((item) => item.kind === "file")
   );
-}
-
-interface QueuedComposerRestoreTarget {
-  baseRevision: number;
-  queueItemId: string;
-  sourceCommandId: string;
-  inputKind: "sendText" | "sendGoalCommand";
-  text: string;
-  attachments: readonly AttachmentRef[];
-  config?: ComposerRestoreRequest["config"];
-}
-
-function resolveQueuedComposerRestore(
-  snapshot: ConversationSnapshot,
-  queueItemId: string,
-): QueuedComposerRestoreTarget | null {
-  const item = snapshot.queue.items.find((candidate) => candidate.queueItemId === queueItemId);
-  if (!item || item.kind === "compact") return null;
-  const config = {
-    ...(item.mode ? { mode: item.mode } : {}),
-    ...(typeof item.planEnabled === "boolean" ? { planEnabled: item.planEnabled } : {}),
-    ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
-  };
-  return {
-    baseRevision: snapshot.revision,
-    queueItemId,
-    sourceCommandId: item.sourceCommandId,
-    inputKind: item.kind,
-    text: v4QueuedCommandText(item.kind, item.text),
-    attachments: item.attachments.map((attachment) => ({ ...attachment })),
-    ...(Object.keys(config).length > 0 ? { config } : {}),
-  };
-}
-
-function shouldRestoreQueuedComposerFromAck(status: CommandAck["status"]): boolean {
-  return status === "accepted" || status === "duplicate";
 }
 
 /**
@@ -5772,6 +5740,7 @@ export function SessionPane({
           snapshot={snapshot}
         />
       ) : null}
+      <CuaTakeoverControl />
       {composerNode}
       {repairLease && repairWorkspaceRef.current === workspaceKey ? (
         <WorktreeRepairPanel
@@ -6228,7 +6197,26 @@ export function SessionPane({
         agents={runningAgentCount}
         workflows={runningWorkflowCount}
       >
-        {content}
+        <CuaTakeoverProvider
+          enabled={
+            isDesktop &&
+            !readOnly &&
+            !remoteSessionId &&
+            !isRemoteWorkspaceIdentity(workspaceIdentity ?? "") &&
+            !sw.isSwitchingSession
+          }
+          settled={snapshot?.sessionId === sessionId && snapshot?.control.phase !== "running"}
+          sessionId={sessionId}
+          workspaceKey={workspaceKey}
+          dispatch={dispatchCommand}
+          turn={
+            snapshot?.sessionId === sessionId && snapshot?.control.phase === "running"
+              ? snapshot.control.cuaTurn
+              : undefined
+          }
+        >
+          {content}
+        </CuaTakeoverProvider>
       </ConversationWaitBackground>
       {combinationDialog}
     </ImageDraftAttachmentContext>

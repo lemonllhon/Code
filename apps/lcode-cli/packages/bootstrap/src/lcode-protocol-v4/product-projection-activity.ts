@@ -5,6 +5,7 @@ import {
   modelWaitWorkSchema,
   type ConversationDelta,
   type SessionActivitySummary,
+  type SessionControl,
 } from "@lcode/shared/lcode-protocol-v4";
 import type { ModelWaitPreparedPayload, SessionEvent } from "@lcode/contracts";
 import type { CanonicalAssistantSegmentFact } from "./event-normalizer.js";
@@ -60,7 +61,11 @@ export function advanceWaitStage(
 
 export function clearApiRetryAndNonCompactActivity(
   host: ActivityClearHost,
-  options: { clearApiRetry?: boolean; clearActivity?: boolean },
+  options: {
+    clearApiRetry?: boolean;
+    clearActivity?: boolean;
+    cuaTurn?: SessionControl["cuaTurn"];
+  },
 ): ConversationDelta[] {
   const clearRetry = options.clearApiRetry === true && host.snapshot.control.apiRetry !== null;
   const currentActivity = host.snapshot.control.activity;
@@ -68,11 +73,12 @@ export function clearApiRetryAndNonCompactActivity(
     options.clearActivity === true &&
     currentActivity !== undefined &&
     currentActivity.phase !== "compacting";
-  if (!clearRetry && !clearActivity) return [];
+  if (!clearRetry && !clearActivity && !options.cuaTurn) return [];
   return [
     {
       op: "state.updated",
       patch: controlPatch(host, {
+        ...(options.cuaTurn ? { cuaTurn: options.cuaTurn } : {}),
         ...(clearRetry ? { apiRetry: null } : {}),
         ...(clearActivity ? { activity: undefined } : {}),
       }),

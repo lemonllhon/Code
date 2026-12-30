@@ -522,9 +522,8 @@ import { WindowsCuaHelperHost } from "#src/domains/desktop-integration/cua-permi
 import { HELPER_APP_NAME } from "@lcode/lcode-cua/broker/helperConstants";
 import { readMacCuaPermissionStatus } from "#src/domains/desktop-integration/cua-permission-broker/macCuaPermissionStatus.js";
 import {
-  diagnoseDesktopWindow,
+  createWindowDiagnostics,
   hasMacDiagnosticPermissions,
-  helperStartFailure,
 } from "#src/domains/desktop-integration/cua-permission-broker/cuaWindowDiagnostics.js";
 import {
   LCODE_JWT_INVALID_BROADCAST_CHANNEL,
@@ -1804,48 +1803,35 @@ export function createLocalServices(options: {
   // 因为 resolver 优先复用既有 socket/token；裸 host.restart() 可能 fresh 新凭据，使已有 Agent
   // 继续持有旧 transport，无法连接新的 broker。
   const cuaPermissionLogger = createServiceLogger("cua-permission");
-  const cuaPermissionService: ICuaPermissionService = {
-    async testWindowRead(workspacePath, workspaceIdentity, diagnosticOptions) {
-      const pid = Number(process.env.LCODE_CUA_LAUNCHER_PID);
-      if (
-        !["win32", "linux", "darwin"].includes(process.platform) ||
-        options?.serviceAuthorityMode !== "desktop-local" ||
-        !workspacePath?.trim() ||
-        !Number.isSafeInteger(pid) ||
-        pid <= 0 ||
-        (workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()))
-      ) {
-        return { ok: false, reason: "unavailable" };
-      }
-      const context = { workspacePath, workspaceIdentity };
-      if (!isCuaEnabledForContext(context)) return { ok: false, reason: "unavailable" };
-      try {
-        const helper = await getOrCreateDefaultCuaProductHelper(context);
-        if (!helper) return { ok: false, reason: "unavailable" };
-        const transport = await helper.host.start();
-        const { host, macPermissionHost } = helper;
-        const isCurrent = () =>
-          isDefaultCuaProductHelperCurrent(helper) &&
-          host.running &&
-          host.socketPath === transport.socketPath &&
-          host.generation === transport.generation &&
-          (host.pid === undefined || host.pid === transport.pid) &&
-          isCuaEnabledForContext(context);
-        if (isCurrent() && host.pipSocketPath) await connectDesktop();
-        const hasMacPermissions = () =>
-          hasMacDiagnosticPermissions(macPermissionHost, isCurrent, cuaPermissionLogger);
-        return await diagnoseDesktopWindow({
-          transport,
-          pid,
-          ...context,
-          isCurrent,
-          probeWindowCapture: diagnosticOptions?.probeWindowCapture === true,
-          ...(process.platform === "darwin" ? { hasMacPermissions } : {}),
-        });
-      } catch (error) {
-        return helperStartFailure(error);
-      }
+  const diagnostics = createWindowDiagnostics({
+    local: options?.serviceAuthorityMode === "desktop-local",
+    port: options?.parentPort,
+    paste: cuaPipSessionEnabled ? cuaPipSessionService : undefined,
+    async prepare(context) {
+      if (!isCuaEnabledForContext(context)) return;
+      const helper = await getOrCreateDefaultCuaProductHelper(context);
+      if (!helper) return;
+      const transport = await helper.host.start();
+      const { host, macPermissionHost } = helper;
+      const isCurrent = () =>
+        isDefaultCuaProductHelperCurrent(helper) &&
+        host.running &&
+        host.socketPath === transport.socketPath &&
+        host.generation === transport.generation &&
+        (host.pid === undefined || host.pid === transport.pid) &&
+        isCuaEnabledForContext(context);
+      if (isCurrent() && host.pipSocketPath) await connectDesktop();
+      const hasMacPermissions = () =>
+        hasMacDiagnosticPermissions(macPermissionHost, isCurrent, cuaPermissionLogger);
+      return {
+        transport,
+        isCurrent,
+        ...(process.platform === "darwin" ? { hasMacPermissions } : {}),
+      };
     },
+  });
+  const cuaPermissionService: ICuaPermissionService = {
+    ...diagnostics.service,
     async getStatus(
       workspacePath: string,
       workspaceIdentity?: string,
@@ -2713,6 +2699,7 @@ export function createLocalServices(options: {
   // 恢复，不能把"当前还没有 Helper"误当成"不需要生命周期所有者"。dispose 时串行 stop host。
   registerManagedCuaHelperHostForDispose(services, {
     stop: async () => {
+      diagnostics.dispose();
       await defaultCuaProductHelperLifecycle.dispose();
     },
   });
