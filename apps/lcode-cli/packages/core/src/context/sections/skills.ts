@@ -14,11 +14,13 @@ interface SkillsSectionOptions {
   metadataBudget?: number;
 }
 
+export function isImplicitSkill(skill: SkillMetadata): boolean {
+  return skill.policy?.allowImplicitInvocation !== false;
+}
+
 export function buildSkillsSection(options: SkillsSectionOptions): ContextSection | null {
   // 先按使用策略过滤再格式化，避免预算降级到 names-only 时泄漏仅手动技能名称和路径。
-  const skills = options.outcome.skills.filter(
-    (skill) => skill.policy?.allowImplicitInvocation !== false,
-  );
+  const skills = options.outcome.skills.filter(isImplicitSkill);
   if (skills.length === 0) {
     return null;
   }

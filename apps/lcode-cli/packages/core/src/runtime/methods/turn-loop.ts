@@ -247,7 +247,7 @@ async function runModelLoop(
       directoryRules,
       sourceEntries,
       archiveUsageSignature,
-    } = beginTurnModelRequest(this, state, archiveReadAvailable);
+    } = beginTurnModelRequest(this, state, archiveReadAvailable, tools);
 
     // 生产包需要知道 Turn 是否已经跨过 provider 边界；这里只记录请求元数据，
     // 不记录 prompt、消息内容或 streaming chunk，避免泄露内容并控制日志量。

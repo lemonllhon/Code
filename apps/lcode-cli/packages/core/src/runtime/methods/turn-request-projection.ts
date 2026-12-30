@@ -13,6 +13,7 @@ import {
   filterOutputTokenContinuationEntries,
 } from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
+import { projectTaskGuidance } from "./turn-task-guidance.js";
 import { nativeModelScope } from "./compact-native-context.js";
 import {
   isRuntimeAttachmentEntry,
@@ -136,6 +137,7 @@ export function beginTurnModelRequest(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
   archiveReadAvailable?: boolean,
+  tools: readonly { name: string }[] = [],
 ) {
   // 根因：此前每次模型请求都把全量 project_directory_rules 临时追加到数组末尾，导致 Step 0→1
   // 改写首轮系统块破坏缓存前缀，且后续每步工具循环都在 cacheControl 之后重复冷预填充相同规则正文。
@@ -237,7 +239,10 @@ export function beginTurnModelRequest(
       promptInstruction: promptInstruction ?? null,
     };
   }
-  let requestEntries = originalEntries;
+  let requestEntries =
+    promptInstruction || state.orchestration
+      ? originalEntries
+      : projectTaskGuidance(runtime, state, tools);
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
     // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。
