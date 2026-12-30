@@ -74,10 +74,15 @@ function buildRemoteDeployLockScript(
     "control_reader_pid=$!",
     "exec 3<&-",
     `lock_deadline=$(( $(date +%s) + ${Math.ceil(acquireTimeoutMs / 1000)} ))`,
+    "reported_contention=0",
     "while :; do",
     '  if [ -f "$control_file" ]; then echo "[deploy-lock] connection ended while waiting for lock" >&2; exit 1; fi',
-    `  if [ "$(date +%s)" -ge "$lock_deadline" ]; then echo ${quotePosixShellArg(`[deploy-lock] remote lock acquisition timed out after ${acquireTimeoutMs}ms (owner=${ownerToken})`)} >&2; exit 1; fi`,
+    `  if [ "$(date +%s)" -ge "$lock_deadline" ]; then echo ${quotePosixShellArg(`[deploy-lock] remote lock acquisition timed out after ${acquireTimeoutMs}ms (waiter=${ownerToken}); check for an ongoing remote deployment or upload before retrying`)} >&2; exit 1; fi`,
     '  if mkdir "$lock_dir" 2>/dev/null; then break; fi',
+    // 普通文件不是持有者；不能在过期锁回收时移动并删除用户文件。
+    '  if [ -f "$lock_dir" ]; then echo "[deploy-lock] lock path exists but is not a directory" >&2; exit 1; fi',
+    '  if [ ! -d "$lock_dir" ]; then sleep 1; continue; fi',
+    '  if [ "$reported_contention" = 0 ]; then echo "[deploy-lock] existing lock directory observed" >&2; reported_contention=1; fi',
     '  lock_mtime=$({ stat -c %Y "$owner_file" || stat -f %m "$owner_file" || stat -c %Y "$lock_dir" || stat -f %m "$lock_dir"; } 2>/dev/null || printf 0)',
     "  lock_now=$(date +%s)",
     `  if [ "$lock_mtime" -gt 0 ] && [ $((lock_now - lock_mtime)) -ge ${DEPLOY_LOCK_STALE_SECONDS} ]; then`,
@@ -209,7 +214,7 @@ export async function acquireRemoteDeployLock(
         destroyLockStreamBestEffort(stream);
         reject(
           new Error(
-            `[deploy-lock] lock acquisition timed out after ${acquireTimeoutMs}ms (owner=${ownerToken})${stderrText.trim() ? `: ${stderrText.trim()}` : ""}`,
+            `[deploy-lock] lock acquisition timed out after ${acquireTimeoutMs}ms (waiter=${ownerToken}); check for an ongoing remote deployment or upload before retrying${stderrText.trim() ? `: ${stderrText.trim()}` : ""}`,
           ),
         );
       };

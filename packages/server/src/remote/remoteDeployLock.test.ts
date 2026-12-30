@@ -127,13 +127,28 @@ test("remote acquisition deadline stops a waiter even when local stream destruct
   await mkdir(lockDir);
   await writeFile(join(lockDir, "owner"), "other-deployment");
   await assert.rejects(
-    acquireRemoteDeployLock(f.backend, { lockDir, acquireTimeoutMs: 40 }),
-    /timed out/,
+    acquireRemoteDeployLock(f.backend, {
+      lockDir,
+      ownerToken: "waiting-request",
+      acquireTimeoutMs: 40,
+    }),
+    /timed out.*waiter=waiting-request.*check for an ongoing remote deployment/,
   );
   await bounded(f.closed[0]!);
   assert.equal(await readFile(join(lockDir, "owner"), "utf8"), "other-deployment");
   assert.equal(f.disposeCalls(), 0);
   assert.deepEqual(await readdir(f.root), [".deploy.lock"]);
+});
+
+test("a non-directory at the lock path is reported without moving or deleting it", async (t) => {
+  const f = await fixture(t);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  await writeFile(lockDir, "not a lock");
+  await assert.rejects(
+    acquireRemoteDeployLock(f.backend, { lockDir, acquireTimeoutMs: 5000 }),
+    /lock path exists but is not a directory/,
+  );
+  assert.equal(await readFile(lockDir, "utf8"), "not a lock");
 });
 
 test("a lock owner releases on stdin EOF and normal release is idempotent without orphan heartbeats", async (t) => {
