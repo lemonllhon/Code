@@ -1,5 +1,7 @@
 ---
 name: video-studio
+lcode-usage-mode: on-demand
+when_to_use: "剪辑视频、制作短片、拼接本地图片素材和生成横竖屏 MP4"
 description: Assemble short portrait or landscape MP4 videos from local workspace images and footage.
 ---
 

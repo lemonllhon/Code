@@ -1,3 +1,4 @@
+import { projectSkillCatalog } from "../../context/sections/skills.js";
 import { modelMessageContentToText, traceContextToLogContext, estimateTokens } from "../deps.js";
 import type { ModelInputMessage, ModelToolContract, TraceContext } from "../deps.js";
 import type { ContextUsageBreakdownItem } from "@lcode/contracts";
@@ -335,25 +336,16 @@ export function buildToolUsageDetail(
 }
 
 export function buildSkillUsageDetails(this: AgentRuntimeInternal): ContextUsageSkillDetail[] {
-  return (this.skillLoadOutcome?.skills ?? []).map((skill) => {
-    const content = [
-      skill.name,
-      skill.description,
-      skill.whenToUse,
-      skill.source,
-      skill.scope,
-      skill.path,
-    ]
-      .filter((value): value is string => typeof value === "string" && value.length > 0)
-      .join("\n");
-    return {
-      name: skill.name,
-      source: skill.source,
-      scope: skill.scope,
-      path: skill.path,
-      ...this.estimatedMetric(content, "medium"),
-    };
-  });
+  return projectSkillCatalog(
+    this.skillLoadOutcome?.skills ?? [],
+    this.config.skillMetadataBudget,
+  ).map(({ skill, line }) => ({
+    name: skill.name,
+    source: skill.source,
+    scope: skill.scope,
+    path: skill.path,
+    ...this.estimatedMetric(line, "medium"),
+  }));
 }
 
 export function buildMessageRoleBreakdown(

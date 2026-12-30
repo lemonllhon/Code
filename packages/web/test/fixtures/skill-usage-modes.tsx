@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { toolCallRowSchema } from "@lcode/shared/lcode-protocol-v4";
+import { ToolCallBlock } from "@/features/tool-calls/ToolCallBlocks.js";
+import { toolCallRowToLegacyNode } from "@/features/conversation/timeline/toolCallRowAdapter.js";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
 import { skillUsageModeSchema, type SkillSummary, type SkillUsageMode } from "@lcode/shared";
@@ -35,6 +38,13 @@ const skill = (): SkillSummary => ({
   scope: "workspace",
   enabled: readMode() !== "disabled",
   mode: readMode(),
+  securityReport: {
+    findings: [{ kind: "program", level: "warn", file: "SKILL.md", text: "Fixture warning" }],
+    warnCount: 1,
+    noteCount: 0,
+    kinds: ["program"],
+    recommendedSkillMode: "manual",
+  },
 });
 const hotCreatedSkill = (): SkillSummary => ({
   id: "glm:workspace:hot-created",
@@ -149,6 +159,34 @@ function Picker() {
   );
 }
 
+const searchRows = [
+  { id: "looking", input: { query: "edit videos" }, status: "running" },
+  {
+    id: "found",
+    input: { query: "edit videos" },
+    status: "success",
+    output: { text: "video-editor — Edit local videos" },
+  },
+  {
+    id: "loaded",
+    input: { skill: "video-editor" },
+    status: "success",
+    output: { text: "Instructions for editing" },
+  },
+].map(({ id, input, ...row }, index) =>
+  toolCallRowSchema.parse({
+    ...row,
+    kind: "toolCall",
+    rowId: index + 1,
+    createdAt: 1,
+    createdAtSeq: index + 1,
+    turnId: "skills",
+    toolName: "Skill",
+    toolCallId: id,
+    inputText: JSON.stringify(input),
+  }),
+);
+
 function App() {
   const [, setRevision] = useState(0);
   useEffect(() => {
@@ -174,7 +212,10 @@ function App() {
                 source: "agents",
                 safeToAutoLoad: true,
                 frontmatterKeys: [],
-                policy: { allowImplicitInvocation: entry.mode === "auto" },
+                policy: {
+                  allowImplicitInvocation: entry.mode === "auto",
+                  onDemand: entry.mode === "on-demand",
+                },
               },
             ]
           : [],
@@ -193,6 +234,14 @@ function App() {
                   searchQuery=""
                 />
                 <Picker />
+                {searchRows.map((row) => (
+                  <section key={row.toolCallId} data-testid={"skill-" + row.toolCallId}>
+                    <ToolCallBlock
+                      toolCallNode={toolCallRowToLegacyNode(row)}
+                      workspacePath={workspacePath}
+                    />
+                  </section>
+                ))}
                 <output data-testid="stored-mode">{readMode()}</output>
                 <pre data-testid="default-prompt" className="whitespace-pre-wrap break-all">
                   {defaultPrompt}

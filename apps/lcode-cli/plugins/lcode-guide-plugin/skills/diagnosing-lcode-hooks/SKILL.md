@@ -1,5 +1,7 @@
 ---
 name: diagnosing-lcode-hooks
+lcode-usage-mode: on-demand
+when_to_use: "钩子没有触发、事件匹配、工作区信任与钩子报错"
 description: Use when LCode hooks are not discovered, waiting for workspace trust, failing to match an event or failing during execution.
 ---
 

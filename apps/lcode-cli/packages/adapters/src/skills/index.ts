@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import type {
   SkillContent,
   SkillDiagnostic,
+  SkillDiscoverRequest,
   SkillLoadOutcome,
   SkillMetadata,
   SkillOperationOptions,
@@ -21,6 +22,8 @@ import {
   type SkillUsageMode,
 } from "@lcode/shared";
 import { resolveDefaultSkillRoots, type SkillRootResolutionOptions } from "./roots.js";
+import { attachSearchCategories } from "./search-categories.js";
+import { walkSkillMarkdownPaths } from "@lcode/shared/node";
 import { scanSkillFilesUnderRoot } from "./scan.js";
 import { extractFrontmatter, parseFlatYaml, parseScalar, stripFrontmatter } from "./frontmatter.js";
 
@@ -31,6 +34,7 @@ const SAFE_FRONTMATTER_KEYS = new Set([
   "when_to_use",
   "license",
   "metadata",
+  "lcode-usage-mode",
 ]);
 const DEFAULT_MAX_SKILL_BYTES = 100_000;
 const MAX_PLUGIN_MANIFEST_SEARCH_DEPTH = 5;
@@ -46,6 +50,9 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
   manualPaths?: Iterable<string>;
+  onDemandPaths?: Iterable<string>;
+  workspaceIdentity?: string;
+  skipUserConfig?: boolean;
   /** 显式自动覆盖，未配置的路径仍使用文件声明。 */
   autoPaths?: Iterable<string>;
   /** 同名技能冲突持久策略；缺省按 workspace-first 裁决。 */
@@ -63,7 +70,7 @@ export class NodeSkillAdapter implements SkillPort {
   }
 
   async discoverSkills(
-    request: { workingDirectory: string; roots?: SkillRoot[] },
+    request: SkillDiscoverRequest,
     options?: SkillOperationOptions,
   ): Promise<SkillLoadOutcome> {
     throwIfAborted(options);
@@ -93,8 +100,18 @@ export class NodeSkillAdapter implements SkillPort {
       }
     }
 
+    const skills = Array.from(selected.values()).toSorted((a, b) => a.name.localeCompare(b.name));
+    if (request.includeSearchCategories === true) {
+      // 工作目录可能已切到项目子目录，不能用变化后的 cwd 计算项目分类归属。
+      await attachSearchCategories(
+        skills,
+        request.categoryWorkspacePath || workingDirectory,
+        this.options,
+      );
+      throwIfAborted(options);
+    }
     return {
-      skills: Array.from(selected.values()).toSorted((a, b) => a.name.localeCompare(b.name)),
+      skills,
       diagnostics,
       totalDiscovered,
     };
@@ -152,34 +169,36 @@ export class NodeSkillAdapter implements SkillPort {
     skillRoot: SkillRoot,
     diagnostics: SkillDiagnostic[],
   ): Promise<string[]> {
-    try {
-      // manifest 的 skills 项既可指向单个技能目录，也可指向包含多个技能的根目录。
-      // 共享 scan helper 会检查根自身的 SKILL.md，再扫描一层子目录，排除策略与桌面端一致。
-      // 信任边界：plugin-scope 内容不可信，不跟随符号链接（目录级与文件级逃逸
-      // 一并拒绝）；用户级根保持跟随，symlink 技能导入能力不变。
-      return await scanSkillFilesUnderRoot(skillRoot.path, {
-        followSymbolicLinks: skillRoot.source !== "plugin",
-      });
-    } catch (error) {
-      if (isNotFoundError(error)) {
-        return [];
-      }
-      diagnostics.push({
-        code: "skill_scan_failed",
-        severity: "warning",
-        message:
-          error instanceof Error ? error.message : `Failed to scan skill root: ${skillRoot.path}`,
-        path: skillRoot.path,
-      });
-      return [];
+    const onError = (path: string, error: unknown) => {
+      if (!isNotFoundError(error))
+        diagnostics.push({
+          code: "skill_scan_failed",
+          severity: "warning",
+          message: error instanceof Error ? error.message : "Failed to scan skill directory",
+          path,
+        });
+    };
+    // 个人和项目根若只查一层，设置中已分类的嵌套技能在检索和调用时都会消失。
+    if (skillRoot.source !== "plugin") {
+      const files: string[] = [];
+      for await (const path of walkSkillMarkdownPaths(skillRoot.path, { onError }))
+        files.push(path);
+      return files;
     }
+    // 插件仍只扫描 manifest 指定的根和直接子目录，拒绝任何层级的链接。
+    return scanSkillFilesUnderRoot(skillRoot.path, { followSymbolicLinks: false }).catch(
+      (error) => {
+        onError(skillRoot.path, error);
+        return [];
+      },
+    );
   }
 
   private async parseSkill(
     path: string,
     root: SkillRoot,
     diagnostics: SkillDiagnostic[],
-    override: "manual" | "auto" | undefined,
+    override: Exclude<SkillUsageMode, "disabled"> | undefined,
   ): Promise<SkillMetadata | null> {
     let rawContent: string;
     try {
@@ -237,6 +256,7 @@ export class NodeSkillAdapter implements SkillPort {
     // 第三方/旧版 skill 常带 version、homepage 等扩展字段。
     // 这些字段不影响加载，不再作为 warning 暴露，只保留 safeToAutoLoad 的保守判断。
     const pluginAlias = await this.resolvePluginSkillAlias(name, root);
+    const mode = override ?? declaredSkillUsageMode(frontmatter);
 
     return {
       name,
@@ -251,8 +271,8 @@ export class NodeSkillAdapter implements SkillPort {
       safeToAutoLoad: parsed.keys.every((key) => SAFE_FRONTMATTER_KEYS.has(key)),
       frontmatterKeys: parsed.keys,
       policy: {
-        // 第三方的手动声明只影响默认目录，显式加载仍须保留，用户的路径设置优先。
-        allowImplicitInvocation: (override ?? declaredSkillUsageMode(frontmatter)) === "auto",
+        allowImplicitInvocation: mode === "auto",
+        ...(mode === "on-demand" ? { onDemand: true } : {}),
       },
     };
   }
@@ -326,6 +346,7 @@ async function resolveModePaths(
   // 设置使用真实路径，扫描入口可能是链接。按固定顺序合并，工作流额外停用始终优先。
   for (const [mode, paths] of [
     ["auto", options.autoPaths],
+    ["on-demand", options.onDemandPaths],
     ["manual", options.manualPaths],
     ["disabled", options.disabledPaths],
   ] as const) {

@@ -53,6 +53,30 @@ async function fixture(t: TestContext) {
   return { data, settings, preferences, workspace, workspacePath, service, update };
 }
 
+test("new on-demand skills preserve their creation mode and category while overrides leave the file untouched", async (t) => {
+  const { workspace, service, update } = await fixture(t);
+  const { skillId, categoryId } = await update(0, {
+    ...createAction,
+    mode: "on-demand",
+    newCategoryName: "Personal recipes",
+  });
+  const query = async () => (await service.list(workspace)).skills.find((s) => s.id === skillId)!;
+  const skill = await query();
+  assert.equal(skill.mode, "on-demand");
+  assert.equal(skill.enabled, true);
+  assert.equal(skill.categoryId, categoryId);
+  const original = await readFile(skill.path, "utf8");
+  assert.match(original, /^lcode-usage-mode: on-demand$/mu);
+  for (const mode of ["manual", "disabled", "auto", "on-demand"] as const) {
+    await service.setMode({ ...workspace, skillId: skill.id, mode });
+    const next = await query();
+    assert.equal(next.mode, mode);
+    assert.equal(next.enabled, mode !== "disabled");
+    assert.equal(next.categoryId, categoryId);
+  }
+  assert.equal(await readFile(skill.path, "utf8"), original);
+});
+
 test("category mutations check revision across service instances and protect reserved names", async (t) => {
   const { workspace, settings, preferences, service, update } = await fixture(t);
   assert.deepEqual((await service.list(workspace)).categories, { revision: 0, custom: [] });

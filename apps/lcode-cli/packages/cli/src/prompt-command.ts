@@ -318,6 +318,7 @@ export const runPrompt = async (
         : runtimePrompt,
       {
         abortSignal: abortController.signal,
+        ...(runtimePrompt !== prompt ? { originalSlashCommand: prompt } : {}),
         // 常驻订阅装上了就绝不再装 per-turn sink（见上面的单一写者注释）。
         ...(detachEvents ? {} : { onEvent: observer.observe }),
       },

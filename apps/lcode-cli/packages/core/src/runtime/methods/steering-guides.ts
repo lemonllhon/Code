@@ -19,6 +19,7 @@ import {
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { guideSkillReferences } from "./turn-skill-access.js";
 
 function pendingInputDelivery(pendingInput: PendingTurnInput | undefined): "guide" | "queue" {
   const delivery = pendingInput?.delivery ?? pendingInput?.intent?.admittedDelivery;
@@ -255,6 +256,7 @@ async function drainPendingInputUnlocked(
   });
   return {
     injectedMessageIds: messageIds,
+    manualSkillReferences: guideSkillReferences(pendingInput),
     ...(pendingInput.intent ? { intent: pendingInput.intent } : {}),
     latestMessageId: messageIds.at(-1),
     pendingInputIds,

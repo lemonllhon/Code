@@ -11,6 +11,7 @@ import { parseConfigFileToRuntimePatchWithDiagnostics } from "../apps/lcode-cli/
 import {
   collectDisabledPaths,
   collectManualPaths,
+  collectOnDemandPaths,
 } from "../apps/lcode-cli/packages/bootstrap/src/skill-command-overrides.ts";
 import { buildSkillsSection } from "../apps/lcode-cli/packages/core/src/context/sections/skills.ts";
 import { createNodeSkillAdapter } from "../apps/lcode-cli/packages/adapters/src/skills/index.ts";
@@ -23,7 +24,13 @@ test("manual skills stay loadable while all default prompt projections exclude t
   t.after(() => rm(directory, { recursive: true, force: true }));
   const root = join(directory, "skills");
   const paths = {};
-  for (const name of ["auto-sample", "manual-secret", "disabled-sample", "legacy-disabled"]) {
+  for (const name of [
+    "auto-sample",
+    "manual-secret",
+    "on-demand-secret",
+    "disabled-sample",
+    "legacy-disabled",
+  ]) {
     await mkdir(join(root, name), { recursive: true });
     paths[name] = join(root, name, "SKILL.md");
     await writeFile(
@@ -36,6 +43,7 @@ test("manual skills stay loadable while all default prompt projections exclude t
     skills: {
       enabled: true,
       [paths["manual-secret"]]: { mode: "manual" },
+      [paths["on-demand-secret"]]: { mode: "on-demand" },
       [paths["disabled-sample"]]: { mode: "disabled" },
       [paths["legacy-disabled"]]: { enable: false },
     },
@@ -43,13 +51,14 @@ test("manual skills stay loadable while all default prompt projections exclude t
   const adapter = createNodeSkillAdapter({
     disabledPaths: collectDisabledPaths(config.skillOverrides),
     manualPaths: collectManualPaths(config.skillOverrides),
+    onDemandPaths: collectOnDemandPaths(config.skillOverrides),
   });
   const roots = [{ path: root, priority: 1, scope: "project", source: "agents" }];
   const request = { workingDirectory: directory, roots };
   const outcome = await adapter.discoverSkills(request);
   assert.deepEqual(
     outcome.skills.map((skill) => skill.name),
-    ["auto-sample", "manual-secret"],
+    ["auto-sample", "manual-secret", "on-demand-secret"],
   );
   assert.equal(outcome.skills[1]?.policy?.allowImplicitInvocation, false);
   const catalog = await getSkillReferenceCatalog(
@@ -68,11 +77,29 @@ test("manual skills stay loadable while all default prompt projections exclude t
     [
       ["auto-sample", "auto"],
       ["manual-secret", "manual"],
+      ["on-demand-secret", "on-demand"],
     ],
+  );
+  const demand = catalog.skills.find((s) => s.mode === "on-demand");
+  assert.equal(
+    lcodeSkillsReferenceCatalogResultSchema.safeParse({
+      ...catalog,
+      skills: [{ ...demand, mode: "disabled" }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    buildSkillsSection({ outcome: { ...outcome, skills: outcome.skills.slice(1) } }),
+    null,
+  );
+  assert.equal(
+    (await adapter.loadSkill({ ...request, name: "on-demand-secret" })).content,
+    "on-demand-secret body",
   );
   for (const metadataBudget of [20_000, 1]) {
     const content = buildSkillsSection({ outcome, metadataBudget }).content;
     assert.match(content, /auto-sample/);
+    assert.doesNotMatch(content, /on-demand-secret/);
     assert.ok(!content.includes("manual-secret"));
     assert.ok(!content.includes(paths["manual-secret"]));
     assert.doesNotMatch(content, /disabled-sample|legacy-disabled/);
@@ -111,6 +138,10 @@ test("manual skills stay loadable while all default prompt projections exclude t
     roots: [{ ...roots[0], path: linkedRoot }],
   });
   assert.equal(
+    linked.skills.find((skill) => skill.name === "on-demand-secret")?.policy?.onDemand,
+    true,
+  );
+  assert.equal(
     linked.skills.find((skill) => skill.name === "manual-secret")?.policy?.allowImplicitInvocation,
     false,
   );
@@ -124,6 +155,8 @@ test("plugin declaration limits implicit discovery but keeps qualified names exp
   await writeFile(join(directory, ".claude-plugin", "plugin.json"), '{"name":"fixture"}');
   const declarations = {
     explicit: "disable-model-invocation: true # manual",
+    demand: "lcode-usage-mode: on-demand",
+    protected: "lcode-usage-mode: on-demand\ndisable-model-invocation: true",
     ordinary: "disable-model-invocation: false",
     quoted: 'disable-model-invocation: "true"',
     nested: "metadata:\n  disable-model-invocation: true",
@@ -149,10 +182,17 @@ test("plugin declaration limits implicit discovery but keeps qualified names exp
   };
   const adapter = createNodeSkillAdapter();
   const outcome = await adapter.discoverSkills(request);
-  assert.equal(outcome.skills.length, 5);
+  assert.equal(outcome.skills.length, 7);
+  const item = (await adapter.loadSkill({ ...request, name: "fixture:demand" })).metadata;
+  assert.equal(item.safeToAutoLoad, true);
+  assert.deepEqual(item.policy, { allowImplicitInvocation: false, onDemand: true });
+  assert.deepEqual(
+    (await adapter.loadSkill({ ...request, name: "fixture:protected" })).metadata.policy,
+    { allowImplicitInvocation: false },
+  );
   for (const metadataBudget of [20_000, 1]) {
     const content = buildSkillsSection({ outcome, metadataBudget }).content;
-    assert.doesNotMatch(content, /fixture:explicit/);
+    assert.doesNotMatch(content, /fixture:(explicit|demand|protected)/);
     for (const name of ["ordinary", "quoted", "nested", "example"]) {
       assert.ok(content.includes("fixture:" + name));
     }
@@ -166,6 +206,75 @@ test("plugin declaration limits implicit discovery but keeps qualified names exp
     disabled.loadSkill({ ...request, name: "fixture:explicit" }),
     /Skill not found/,
   );
+});
+
+test("only on-demand searches read current Host category assignments in the active workspace", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-demand-categories-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workspacePath = join(directory, "repo");
+  const env = { LCODE_DATA_BASE_DIR: directory };
+  const prev = process.env.LCODE_DATA_BASE_DIR;
+  t.after(() => {
+    if (prev === undefined) delete process.env.LCODE_DATA_BASE_DIR;
+    else process.env.LCODE_DATA_BASE_DIR = prev;
+  });
+  process.env.LCODE_DATA_BASE_DIR = directory;
+  await mkdir(workspacePath);
+  const { createSkillsService } =
+    await import("../packages/services/src/domains/extensions/skills/skillsService.ts");
+  const service = createSkillsService({ isDesktopRuntime: true });
+  const workspace = { workspacePath, workspaceIdentity: "host-a" };
+  const create = {
+    type: "createSkill",
+    scope: "workspace",
+    mode: "on-demand",
+    name: "deploy",
+    body: "Demo",
+    description: "Fixture",
+    categoryId: null,
+  };
+  const update = (expectedRevision, action) =>
+    service.updateCategories({ ...workspace, expectedRevision, action });
+  const { categoryId } = await update(0, { ...create, newCategoryName: "Private releases" });
+  await update(1, { ...create, name: "chatcut-video-editor", scope: "user" });
+  await update(2, { ...create, name: "auto-test", mode: "auto", categoryId });
+  await update(3, { ...create, name: "manual-test", mode: "manual", categoryId });
+  const adapter = createNodeSkillAdapter({ env, workspaceIdentity: "  host-a  " });
+  const request = { workingDirectory: workspacePath };
+  const search = { ...request, includeSearchCategories: true };
+  const entry = (r, name) => r.skills.find((item) => item.name === name);
+  const categories = async (source = adapter, req = search) =>
+    entry(await source.discoverSkills(req), "deploy").searchCategories;
+  const plain = await adapter.discoverSkills(request);
+  assert.ok(plain.skills.every((skill) => !("searchCategories" in skill)));
+  const result = await adapter.discoverSkills(search);
+  assert.deepEqual(entry(result, "deploy").searchCategories, ["Private releases"]);
+  const childDir = join(workspacePath, "src");
+  await mkdir(join(workspacePath, ".git"));
+  await mkdir(childDir);
+  const fromChild = { ...search, workingDirectory: childDir, categoryWorkspacePath: workspacePath };
+  assert.deepEqual(await categories(adapter, fromChild), ["Private releases"]);
+  assert.deepEqual(await categories(createNodeSkillAdapter({ env }), fromChild), []);
+  assert.deepEqual(entry(result, "chatcut-video-editor").searchCategories, [
+    "设计与媒体",
+    "Design & media",
+  ]);
+  for (const name of ["manual-test", "auto-test"])
+    assert.ok(!("searchCategories" in entry(result, name)));
+  await update(4, { type: "rename", id: categoryId, name: "New name" });
+  assert.deepEqual(await categories(), ["New name"]);
+  for (const options of [
+    { workspaceIdentity: "host-b" },
+    { workspaceIdentity: "host-a", skipUserConfig: true },
+    { env: { LCODE_DATA_BASE_DIR: join(directory, "other") }, workspaceIdentity: "host-a" },
+  ]) {
+    const scoped = createNodeSkillAdapter({ env, ...options });
+    assert.deepEqual(await categories(scoped), []);
+  }
+  const loaded = await adapter.loadSkill({ ...request, name: "deploy" });
+  assert.ok(!("searchCategories" in loaded.metadata));
+  await writeFile(join(directory, ".lcode", "cli", "skill-categories.json"), "{broken");
+  assert.deepEqual(await categories(), []);
 });
 
 test("singular and plural skill modes validate, with plural overrides taking precedence", () => {
@@ -217,7 +326,7 @@ test("SkillsService persists mode transitions, legacy aliases and concurrent wri
     const sample = listed.skills.find(s => s.name === 'sample');
     const second = listed.skills.find(s => s.name === 'second');
     assert.equal(sample.mode, 'disabled');
-    for (const mode of ['manual', 'disabled', 'auto']) {
+    for (const mode of ['manual','on-demand', 'disabled', 'auto']) {
       await service.setMode({ workspacePath, skillId: sample.id, mode });
       const fresh = createSkillsService({ isDesktopRuntime: false });
       const skill = (await fresh.list({ workspacePath })).skills.find(s => s.id === sample.id);
@@ -259,6 +368,7 @@ test("SkillsService persists mode transitions, legacy aliases and concurrent wri
         await assert.rejects(inspectLCodeSkill({ ...options, name: 'sample' }), /Skill not found/);
       } else {
         assert.equal(item.policy.allowImplicitInvocation, expected === 'auto');
+        assert.equal(item.policy.onDemand===true,expected==='on-demand');
         assert.equal((await inspectLCodeSkill({ ...options, name: 'sample' })).skill.content, 'new body');
       }
     };
@@ -269,7 +379,7 @@ test("SkillsService persists mode transitions, legacy aliases and concurrent wri
       await check(expected);
       assert.equal(await readFile(configPath, 'utf8'), raw);
     }
-    for (const mode of ['auto', 'disabled', 'manual', 'auto']) {
+    for (const mode of ['auto','on-demand', 'disabled', 'manual', 'auto']) {
       await service.setMode({ workspacePath, skillId: sample.id, mode });
       await check(mode);
     }
@@ -283,7 +393,12 @@ test("SkillsService persists mode transitions, legacy aliases and concurrent wri
     process.execPath,
     ["--import", "tsx", "--input-type=module", "-e", source, directory],
     {
-      env: { ...process.env, HOME: directory, USERPROFILE: directory },
+      env: {
+        ...process.env,
+        HOME: directory,
+        USERPROFILE: directory,
+        LCODE_DATA_BASE_DIR: directory,
+      },
       windowsHide: true,
     },
   );

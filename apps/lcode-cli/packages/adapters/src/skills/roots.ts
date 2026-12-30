@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { SkillRoot, SkillSource } from "@lcode/contracts";
@@ -19,6 +19,15 @@ export interface SkillRootResolutionOptions {
   includeLcodeSkills?: boolean;
 }
 
+export function resolveSkillHome(options: SkillRootResolutionOptions) {
+  const env = options.env ?? process.env;
+  const paths = dataBaseStoragePaths(env);
+  return (
+    options.homeDirectory ??
+    (paths ? dirname(paths.root) : env.HOME?.trim() || env.USERPROFILE?.trim() || homedir())
+  );
+}
+
 export async function resolveDefaultSkillRoots(
   workingDirectory: string,
   options: SkillRootResolutionOptions = {},
@@ -26,7 +35,6 @@ export async function resolveDefaultSkillRoots(
   const resolvedWorkingDirectory = resolve(workingDirectory);
   const roots: SkillRoot[] = [];
   const includeLcode = options.includeLcodeSkills ?? true;
-  const env = options.env ?? process.env;
   let priority = 0;
   const nextPriority = () => {
     priority += PRIORITY_STEP;
@@ -47,10 +55,7 @@ export async function resolveDefaultSkillRoots(
   if (includeLcode) {
     // 设置页和同步都从活动资料根读取两组个人技能。固定使用 homedir() 会漏掉新技能，
     // 也会把旧资料区的技能自动带进新会话。显式 homeDirectory 仍优先。
-    const paths = dataBaseStoragePaths(env);
-    const home =
-      options.homeDirectory ??
-      (paths ? dirname(paths.root) : env.HOME?.trim() || env.USERPROFILE?.trim() || homedir());
+    const home = resolveSkillHome(options);
     roots.push(...skillRootsForBase(home, "user", nextPriority));
   }
 
@@ -61,9 +66,14 @@ export async function resolveDefaultSkillRoots(
     }
   }
 
-  roots.push(...(options.extraResolvedRoots ?? []));
-
-  return roots;
+  // Host 在个人根与项目根重合时保留项目作用域。按真实路径过滤重复的个人根，
+  // 既覆盖目录链接，又保留独立根的原有优先级和项目路径，供分类归属使用。
+  const paths = await Promise.all(roots.map(({ path }) => realpath(path).catch(() => path)));
+  const projectRoots = new Set(paths.filter((_, index) => roots[index]?.scope === "project"));
+  const unique = roots.filter(
+    (entry, index) => entry.scope !== "user" || !projectRoots.has(paths[index] ?? entry.path),
+  );
+  return [...unique, ...(options.extraResolvedRoots ?? [])];
 }
 
 async function resolveProjectSkillDirectories(workingDirectory: string): Promise<string[]> {

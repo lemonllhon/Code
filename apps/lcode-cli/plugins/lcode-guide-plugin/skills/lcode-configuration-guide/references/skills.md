@@ -19,14 +19,18 @@ description: Review this project's changes when the user requests a code review,
 
 默认扫描 User `.lcode/skills/`、`.agents/skills/`，再扫描项目当前目录到 worktree 根
 的对应目录，之后加入插件根；显式 `skills.roots` 在默认根之前。同名安装项按真实文件
-路径保留，不能照旧指南宣称“同名只发现一个”。按裸名称加载时仍先匹配发现顺序中的
-一个；插件技能优先使用 qualified name，并核对加载返回的实际路径和 plugin ID。
+路径保留，不能照旧指南宣称“同名只发现一个”。按裸名称加载时采用当前同名裁决策略。
+插件技能优先使用限定名，并核对实际来源。
 
-设置页提供“自动使用、仅手动、停用”三种模式。自动使用会将名称、描述和路径加入默认
-提示词目录；仅手动不进入默认目录，仍能通过 `/`、`$` 或技能链接显式召回；停用同时
-移除目录并拒绝加载。新建技能与模式更改支持热更新，在 `/`、`$` 引用面板即时可见并在下一轮对话自动生效，已注入历史的正文不回溯撤回。
-单技能覆盖存储在 CLI config 的 `skills[SKILL.md 绝对路径].mode`，可取 `auto`、
-`manual`、`disabled`；省略覆盖默认 auto，旧 `enable: false` 仍视为 disabled。
+自动使用（`auto`）在默认目录中提供名称和简短说明。专项任务找不到匹配项时，使用
+`Skill({query: "关键词"})` 搜索按需使用（`on-demand`）的名称、用途和分类，再以
+`Skill({skill: "插件名:技能名"})` 加载匹配项。搜索结果不属于已加载的指令。
+仅手动（`manual`）不参与 AI 搜索，由用户通过 `/`、`$` 或技能链接明确召回。
+停用（`disabled`）从目录移除并拒绝加载。新建和模式更改在下一轮对话生效，已经加载的正文仍留在历史中。
+
+检查 CLI 配置 `skills[SKILL.md 绝对路径].mode`。路径覆盖和旧 `enable` 优先于文件声明。
+未覆盖时，文件头的 `disable-model-invocation: true` 表示仅手动，其次 `lcode-usage-mode: on-demand`
+表示按需，未声明时为自动。
 
 诊断时区分三层：
 

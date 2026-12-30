@@ -2,6 +2,7 @@ import { computerUseDiagnosticsEnUS } from "./computerUseDiagnostics.js";
 import { notificationSoundsEnUS } from "./notificationSounds.js";
 import { goalAcceptanceEnUS } from "./goalAcceptance.js";
 import { skillCategoriesEnUS } from "./skillCategories.js";
+import { skillUsageModesEnUS } from "./skillUsageModes.js";
 import { orchestrationEnUS } from "./orchestration.js";
 import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
@@ -28,6 +29,7 @@ import { teamChatEnUS } from "./teamChat.en-US.js";
 const enUS: Record<string, string> = {
   ...goalAcceptanceEnUS,
   ...skillCategoriesEnUS,
+  ...skillUsageModesEnUS,
   ...orchestrationEnUS,
   ...notificationSoundsEnUS,
   ...teamChatEnUS,
@@ -4858,12 +4860,6 @@ const enUS: Record<string, string> = {
   "settings.skills.detail.ownerId": "Owner ID",
   "settings.skills.detail.publishedAt": "Published at",
   "settings.skills.detail.enabled": "Enabled",
-  "settings.skills.mode.label": "Usage mode: {name}",
-  "settings.skills.mode.auto": "Automatic",
-  "settings.skills.mode.manual": "Manual only",
-  "settings.skills.mode.disabled": "Disabled",
-  "settings.skills.mode.help":
-    "Manual only: omitted from the default prompt, available for explicit invocation. Skill and mode changes apply automatically on the next turn.",
   "settings.skills.detail.disabled": "Disabled",
   "settings.skills.scope.personal": "Personal",
   "settings.skills.scope.plugin": "Plugin",

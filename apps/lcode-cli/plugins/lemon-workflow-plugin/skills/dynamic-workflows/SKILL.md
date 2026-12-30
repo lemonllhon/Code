@@ -1,7 +1,8 @@
 ---
 name: dynamic-workflows
+lcode-usage-mode: on-demand
 description: "Use when writing, debugging, or resubmitting a dynamic-workflow script for the CreateWorkflow tool: choosing subagent topology, typing subagent results, fanning out over files or git, gating loops on world.run commands, testing pieces with EvalWorkflowSnippet, planner-reviewer loops, confirming findings before reporting them, report() salvage, the report shape a run returns, publishing artifacts the user opens, and handling a backgrounded run."
-when_to_use: "Only for CreateWorkflow scripts. A single delegation or a few independent lookups belong to the Agent tool instead."
+when_to_use: "编写工作流、调试或修复 CreateWorkflow 动态工作流脚本。Only for CreateWorkflow scripts. A single delegation or a few independent lookups belong to the Agent tool instead."
 ---
 
 # Writing dynamic workflows

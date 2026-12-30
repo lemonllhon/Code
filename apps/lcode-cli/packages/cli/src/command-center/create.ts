@@ -62,11 +62,8 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
     }
 
     if (command.type === "unknown") {
-      const customResult = await handleCustomCommand(command.rawName, command.args, deps, options);
-      if (customResult) {
-        await recordSlashCommandInHistory(deps, promptInput.text, command);
-        return customResult;
-      }
+      const customResult = await handleCustomCommand(command, deps, options, promptInput.text);
+      if (customResult) return customResult;
       const customCommands = await listCustomCommandsForHelp(deps);
       return {
         mode: deps.getMode?.(),
@@ -328,7 +325,10 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
         }
         const app = await deps.getApp();
         return attachCurrentSessionMetadata(
-          await app.submitPrompt(buildManualSkillPrompt(command.skillName, command.task), options),
+          await app.submitPrompt(buildManualSkillPrompt(command.skillName, command.task), {
+            ...options,
+            originalSlashCommand: promptInput.text,
+          }),
           deps,
           app,
         );
@@ -372,7 +372,9 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
       };
     })();
 
-    await recordSlashCommandInHistory(deps, promptInput.text, command);
+    // 已经交给 submitPrompt 的手动技能由输入边界记录原文，避免重复写入历史。
+    if (command.name !== "skill" || !command.skillName)
+      await recordSlashCommandInHistory(deps, promptInput.text, command);
     return result;
   };
 }

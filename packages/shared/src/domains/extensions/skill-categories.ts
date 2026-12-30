@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SKILL_ENABLED_MODES } from "./skill-usage-mode.js";
 import { skillMarkdownBytes, MAX_SKILL_MARKDOWN_BYTES } from "./skill-category-content.js";
 import { shouldWalkSkillDirectoryEntry } from "./skill-scan-policy.js";
 
@@ -192,7 +193,7 @@ export const skillCategoryActionSchema = z
           .min(1)
           .max(65536)
           .refine((value) => Boolean(value.trim()) && !value.includes("\0")),
-        mode: z.enum(["auto", "manual"]),
+        mode: z.enum(SKILL_ENABLED_MODES),
         categoryId: selectedId,
         newCategoryName: skillCategoryNameSchema.optional(),
       })

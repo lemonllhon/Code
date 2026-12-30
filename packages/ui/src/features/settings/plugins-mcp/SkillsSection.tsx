@@ -571,6 +571,9 @@ function SkillSettings({
   const detailSkill = selectedSkill
     ? (skills.find((skill) => skill.id === selectedSkill.id) ?? selectedSkill)
     : null;
+  const detailMode = detailSkill
+    ? resolveSkillUsageMode({ mode: detailSkill.mode, enable: detailSkill.enabled })
+    : undefined;
   const selectedSkillPublishedAt = formatSkillPublishedAt(detailSkill?.metadata?.publishedAt);
   const openSkillFilePath = useCallback(
     async (path: string) => {
@@ -837,10 +840,7 @@ function SkillSettings({
                     report={detailSkill.securityReport}
                     showRecommendManual={
                       detailSkill.securityReport.recommendedSkillMode === "manual" &&
-                      resolveSkillUsageMode({
-                        mode: detailSkill.mode,
-                        enable: detailSkill.enabled,
-                      }) === "auto"
+                      (detailMode === "auto" || detailMode === "on-demand")
                     }
                     recommendManualPending={modeChangePending}
                     onSwitchToManual={() => void setMode(detailSkill.id, "manual")}
@@ -871,7 +871,7 @@ function SkillSettings({
                       id: "settings.skills.detail.status",
                     })}
                     value={intl.formatMessage({
-                      id: `settings.skills.mode.${resolveSkillUsageMode({ mode: detailSkill.mode, enable: detailSkill.enabled })}`,
+                      id: `settings.skills.mode.${detailMode}`,
                     })}
                   />
                   <SkillDetailField

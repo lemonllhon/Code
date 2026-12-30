@@ -105,23 +105,30 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
       sessionId: deps.sessionId,
       traceContext: options?.traceContext ?? deps.traceContext,
     });
+    // 交互终端已展开的命令不能再展开一次，手动技能只根据原文与命令声明判定。
+    const original = options?.originalSlashCommand;
     await recordAcceptedInputHistory(
-      promptInput.text,
-      "prompt",
+      original ?? promptInput.text,
+      original !== undefined ? "slash_command" : "prompt",
       options?.traceContext ?? deps.traceContext,
       storedAttachments,
     );
-    const resolvedCommandPrompt = await deps.customCommandPromptResolver?.(promptInput.text, {
-      abortSignal: options?.abortSignal,
-      traceContext: options?.traceContext ?? deps.traceContext,
-    });
+    const resolvedCommandPrompt =
+      original !== undefined
+        ? promptInput.text
+        : await deps.customCommandPromptResolver?.(promptInput.text, {
+            abortSignal: options?.abortSignal,
+            traceContext: options?.traceContext ?? deps.traceContext,
+          });
     const runtimePromptText = resolvedCommandPrompt ?? promptInput.text;
     const turnAttribution = options?.automationId ? { automationId: options.automationId } : {};
     return await deps.runtime.executeTurn(runtimePromptText, storedAttachments, {
       abortSignal: options?.abortSignal,
       browserAmbientContext: options?.browserAmbientContext,
       continueActiveTargetAfterTurn: true,
-      ...(resolvedCommandPrompt !== undefined ? { displayInput: promptInput.text } : {}),
+      ...(resolvedCommandPrompt !== undefined
+        ? { displayInput: original ?? promptInput.text }
+        : {}),
       inputId: options?.inputId,
       ...turnAttribution,
       intent: options?.intent,

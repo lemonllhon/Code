@@ -3,7 +3,7 @@
 // ============================================================
 //
 // 技能目录扫描的共享策略，被 @lcode/services（桌面端递归扫描）与
-// apps/lcode-cli 的 @lcode/adapters（agent 端单层扫描）共同消费，
+// apps/lcode-cli 的 @lcode/adapters（个人和项目递归，插件按 manifest 单层扫描）共同消费，
 // 避免两端对“什么目录该进入”产生分歧。
 //
 // 必须保持纯逻辑、不引入 node:* 依赖，否则会破坏 web bundle。

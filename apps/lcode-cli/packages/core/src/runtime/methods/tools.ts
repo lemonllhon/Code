@@ -173,6 +173,7 @@ export async function executeTools(
     capabilityRequest: options?.capabilityRequest,
     onToolStart: options?.onToolStart,
     automationTurn: options?.automationTurn,
+    manualSkillPolicy: options?.manualSkillPolicy,
     automationId: options?.automationId,
     signal: options?.signal,
     traceContext,

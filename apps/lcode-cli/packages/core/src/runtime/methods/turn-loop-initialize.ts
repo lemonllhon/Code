@@ -12,6 +12,7 @@ import {
 import { resolveTurnRecallQuery, type RegularTurnLoopState } from "./turn-loop-state.js";
 import { hydrateTurnRequestStateWithLiveOverlays } from "./turn-live-overlay-cache.js";
 import { updateForegroundModelSelection } from "./turn-model.js";
+import { collectManualSkillReferences } from "./turn-skill-access.js";
 
 export function createRegularTurnLoopState(
   this: AgentRuntimeInternal,
@@ -94,6 +95,13 @@ export function createRegularTurnLoopState(
     memoryRecallAttempted: false,
     sessionHistoryRecallAttempted: false,
     ...(turnRecallQuery ? { turnRecallQuery } : {}),
+    manualSkillReferences:
+      options?.inputPresentation && options.inputPresentation !== "user_steer"
+        ? []
+        : collectManualSkillReferences(
+            turnRecallQuery && displayInput.slice(0, options?.epilogueStart),
+            options?.displayInput !== undefined ? input : undefined,
+          ),
     modelResponse: "",
     model: loopModel,
     ...(options?.modelExecution?.requestDependencies === undefined

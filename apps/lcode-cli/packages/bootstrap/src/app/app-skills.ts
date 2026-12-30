@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { createConfig, type ConfigResult } from "@lcode/adapters/config";
+import { getInstalledPluginInventoryRevision } from "@lcode/adapters/plugins";
 import {
   createNodeSkillAdapter,
   resolveSkillConflictPolicyFromConfig,
@@ -11,10 +12,12 @@ import {
   collectAutoPaths,
   collectDisabledPaths,
   collectManualPaths,
+  collectOnDemandPaths,
 } from "../skill-command-overrides.js";
 import { createConfigCliOverrides, resolveEffectiveConfigResult } from "./app-config-options.js";
 import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
 import { resolveLCodePlugins } from "./plugin-catalog.js";
+import { resolvePluginContext } from "./plugin-management-context.js";
 import type { LCodeAppOptions } from "./types.js";
 
 export function createAppSkillPort(input: {
@@ -32,37 +35,68 @@ export function createAppSkillPort(input: {
     return options.skillPort;
   }
 
-  // 根因：驻留 agent 的插件技能根是启动快照；进程存活期间安装/升级的插件不会自动进入
-  // 该快照，而命令与 CLI 技能列表每次调用都重解析插件，形成「命令可见、技能缺失」的
-  // 不对称。端口持有一份可替换的内存副本，仅在 load 未命中时用与 CLI 实时解析相同的
-  // 入口（resolveLCodePlugins）刷新；不落盘，不新增第二事实源。
-  let currentPluginOutcome: PluginLoadOutcome = pluginOutcome;
-  let workflowDisabledPaths =
-    runtimeConfig.dynamicWorkflowEnabled === false
-      ? collectDynamicWorkflowDisabledSkillPaths(currentPluginOutcome.skillRoots)
-      : [];
   const defaultWorkingDirectory = resolve(runtimeConfig.workingDirectory ?? process.cwd());
+  const workspaceIdentity =
+    runtimeConfig.workspaceIdentity?.trim() ||
+    runtimeConfig.memory?.workspaceIdentity?.trim() ||
+    options.runtimeConfig?.workspaceIdentity?.trim() ||
+    options.runtimeConfig?.memory?.workspaceIdentity;
   const cliOverrides = createConfigCliOverrides(options);
+  // 仅看启动快照会让已停用插件继续命中，新安装也不能被按需搜索发现。
+  // 复用同一插件发现入口，普通轮次只核对配置和安装记录版本，未变化时不重扫。
+  const pluginContext = (result: ConfigResult) =>
+    resolvePluginContext({
+      configResult: result,
+      pluginStorageRoot: options.pluginStorageRoot,
+      workingDirectory: defaultWorkingDirectory,
+    });
+  let pluginRoots = pluginOutcome.skillRoots;
+  let pluginSignature = pluginOutcome.plugins.some((plugin) => plugin.source === "cache")
+    ? undefined
+    : pluginRootSignature(pluginContext(configResult), "missing");
+  const resolvePluginRoots = async (result: ConfigResult, force: boolean) => {
+    if (!result.config.plugins.enabled) return { roots: [], refreshed: true };
+    try {
+      const context = pluginContext(result);
+      const revision = await getInstalledPluginInventoryRevision(context.pluginStorageRoot);
+      const signature = pluginRootSignature(context, revision);
+      if (!force && pluginSignature === signature) {
+        return { roots: pluginRoots, refreshed: false };
+      }
+      pluginRoots = resolveLCodePlugins({
+        ...context,
+        env: options.env,
+        logger,
+        officialPluginRoots: options.officialPluginRoots,
+      }).skillRoots;
+      pluginSignature = signature;
+      return { roots: pluginRoots, refreshed: true };
+    } catch {
+      // 不能用上一次成功解析的根放行已停用插件，下次发现再试。
+      pluginSignature = undefined;
+      return { roots: [], refreshed: true };
+    }
+  };
+
   let cachedSignature = "";
   let cachedAdapter: NodeSkillAdapter | undefined;
 
   // 根因：驻留会话与预热草稿过去在启动时一次性固化 skillOverrides 与 extraRoots，
-  // 导致运行期切换技能模式（auto/manual/disabled）或新增根目录后必须重开会话/客户端。
+  // 导致运行期切换技能模式或新增根目录后必须重开会话/客户端。
   // 修复依据：每次发现或加载技能时热读最新 CLI config，配置签名未变时复用同一 Adapter 实例与插件清单缓存。
-  const resolveAdapter = (
+  const resolveAdapter = async (
     workingDirectory: string,
-  ): {
-    adapter?: NodeSkillAdapter;
-    liveConfigResult: ConfigResult;
-  } => {
+    force = false,
+  ): Promise<{ adapter?: NodeSkillAdapter; refreshed: boolean }> => {
     let liveConfigResult = configResult;
+    let invalidConfig = false;
     try {
       liveConfigResult = resolveEffectiveConfigResult(
         createConfig({
           env: options.env,
           projectConfigPath: options.projectConfigPath,
           workingDirectory: resolve(workingDirectory || defaultWorkingDirectory),
-          workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
+          workspaceIdentity,
           skipUserConfig: options.skipUserConfig,
           userConfigPath: options.userConfigPath,
           cliOverrides,
@@ -70,16 +104,29 @@ export function createAppSkillPort(input: {
         options,
       );
     } catch {
-      // 外部正在编辑配置文件出现瞬态半写状态时回退启动快照，避免驻留会话中断。
-      liveConfigResult = configResult;
+      // 半写状态只保留个人和项目技能，不使用未经核对的旧插件根。
+      invalidConfig = true;
     }
 
     if (!liveConfigResult.config.features.skill || !liveConfigResult.config.skills.enabled) {
-      return { liveConfigResult };
+      return { refreshed: false };
     }
 
+    const { user, project } = liveConfigResult.sources;
+    const { roots, refreshed } =
+      invalidConfig ||
+      [user, project].some((source) =>
+        source.diagnostics.some((d) => d.code === "config_file_invalid"),
+      )
+        ? { roots: [], refreshed: true }
+        : await resolvePluginRoots(liveConfigResult, force);
+    const workflowDisabledPaths =
+      runtimeConfig.dynamicWorkflowEnabled === false
+        ? collectDynamicWorkflowDisabledSkillPaths(roots)
+        : [];
     const extraRoots = liveConfigResult.config.skills.roots;
     const autoPaths = collectAutoPaths(liveConfigResult.config.skillOverrides);
+    const onDemandPaths = collectOnDemandPaths(liveConfigResult.config.skillOverrides);
     const manualPaths = collectManualPaths(liveConfigResult.config.skillOverrides);
     const disabledPaths = [
       ...collectDisabledPaths(liveConfigResult.config.skillOverrides),
@@ -94,88 +141,68 @@ export function createAppSkillPort(input: {
       extraRoots,
       autoPaths,
       manualPaths,
+      onDemandPaths,
       disabledPaths,
       conflictPolicy,
-      currentPluginOutcome.skillRoots.map((root) => root.path),
+      roots,
     ]);
     if (!cachedAdapter || cachedSignature !== signature) {
       cachedSignature = signature;
       cachedAdapter = createNodeSkillAdapter({
+        workspaceIdentity,
+        skipUserConfig: options.skipUserConfig,
         env: options.env,
         extraRoots,
-        extraResolvedRoots: currentPluginOutcome.skillRoots,
+        extraResolvedRoots: roots,
         autoPaths,
         manualPaths,
+        onDemandPaths,
         disabledPaths,
         conflictPolicy,
       });
     }
-    return { adapter: cachedAdapter, liveConfigResult };
-  };
-
-  const refreshPluginOutcome = (liveConfigResult: ConfigResult): boolean => {
-    try {
-      const next = resolveLCodePlugins({
-        configResult: liveConfigResult,
-        env: options.env,
-        logger,
-        officialPluginRoots: options.officialPluginRoots,
-        pluginStorageRoot: options.pluginStorageRoot,
-        projectConfigPath: options.projectConfigPath,
-        skipUserConfig: options.skipUserConfig,
-        userConfigPath: options.userConfigPath,
-        workingDirectory: defaultWorkingDirectory,
-      });
-      const previousRoots = currentPluginOutcome.skillRoots.map((root) => root.path).sort();
-      const refreshedRoots = next.skillRoots.map((root) => root.path).sort();
-      if (previousRoots.join("\u0000") === refreshedRoots.join("\u0000")) {
-        return false;
-      }
-      currentPluginOutcome = next;
-      if (runtimeConfig.dynamicWorkflowEnabled === false) {
-        workflowDisabledPaths = collectDynamicWorkflowDisabledSkillPaths(next.skillRoots);
-      }
-      return true;
-    } catch {
-      // 重解析失败（配置或插件存储瞬态）时保持旧快照，由调用方按原逻辑抛出原始错误。
-      return false;
-    }
+    return { adapter: cachedAdapter, refreshed };
   };
 
   return {
     async discoverSkills(request, operationOptions) {
-      const { adapter } = resolveAdapter(request.workingDirectory);
+      const { adapter } = await resolveAdapter(request.workingDirectory);
       if (!adapter) {
         return { skills: [], diagnostics: [], totalDiscovered: 0 };
       }
       return adapter.discoverSkills(request, operationOptions);
     },
     async loadSkill(request, operationOptions) {
-      const { adapter, liveConfigResult } = resolveAdapter(request.workingDirectory);
+      const { adapter, refreshed } = await resolveAdapter(request.workingDirectory);
       if (!adapter) {
         throw new Error(`Skill not found: ${request.name}`);
       }
       try {
         return await adapter.loadSkill(request, operationOptions);
       } catch (error) {
-        // 根因：命令与 CLI 技能列表每次调用都重解析插件，而驻留 agent 的插件技能根是
-        // 启动快照；插件在进程存活期间安装/升级后，旧快照里的版本化缓存路径可能已失效
-        // 或被新版本替换，磁盘上存在的技能被解析成 "Skill not found"（startup-marks 记载
-        // 的 official 插件默认启用名单修复属同类问题，但未覆盖技能根快照这条路径）。
-        // 处理：未命中时用与 CLI 相同的入口（resolveLCodePlugins）重解析插件一次；根集合
-        // 变化时经缓存签名作废适配器并重试一次；重解析失败或重试仍未命中时抛出原始错误，
-        // 每次未命中至多重解析一次，不循环。
-        if (!isSkillNotFoundError(error) || !refreshPluginOutcome(liveConfigResult)) {
-          throw error;
-        }
-        const retried = resolveAdapter(request.workingDirectory);
-        if (!retried.adapter) {
-          throw error;
-        }
+        // 手动追加的目录可能没有安装记录。未命中且本次未刷新时至多重解析一次。
+        if (!isSkillNotFoundError(error) || refreshed) throw error;
+        const retried = await resolveAdapter(request.workingDirectory, true);
+        if (!retried.adapter || retried.adapter === adapter) throw error;
         return await retried.adapter.loadSkill(request, operationOptions);
       }
     },
   };
+}
+
+function pluginRootSignature(
+  { configResult, pluginStorageRoot }: ReturnType<typeof resolvePluginContext>,
+  revision: string,
+) {
+  const { enabled, dirs, enabledPlugins, suppressedBuiltins } = configResult.config.plugins;
+  return JSON.stringify([
+    pluginStorageRoot,
+    revision,
+    enabled,
+    dirs,
+    enabledPlugins,
+    suppressedBuiltins,
+  ]);
 }
 
 function isSkillNotFoundError(error: unknown): boolean {

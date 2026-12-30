@@ -1,5 +1,6 @@
 ---
 name: caveman
+disable-model-invocation: true
 description: >
   Ultra-compressed communication mode that cuts output tokens while keeping
   technical accuracy. Levels: lite, full, ultra and the wenyan variants. Use for

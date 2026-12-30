@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "skill mode control persists three modes and keeps manual skills in the explicit picker",
+  "skill mode control persists all four modes, keeps the explicit picker and distinguishes search from loading",
   { timeout: 120000 },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
@@ -13,7 +13,7 @@ test(
       [1280, false],
       [390, true],
     ]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: english });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -35,20 +35,69 @@ test(
           `${error.message}\n${errors.join("\n")}\n${await page.locator("body").innerText()}\n${diagnostics()}`,
         );
       });
-      for (const [mode, label] of [
+      page.setDefaultTimeout(10000);
+      const running = page.getByTestId("skill-looking");
+      const search = page.getByTestId("skill-found");
+      const load = page.getByTestId("skill-loaded");
+      assert.match(await running.innerText(), english ? /Searching skills/ : /正在搜索技能/);
+      assert.match(await search.innerText(), english ? /Search skills/ : /搜索技能/);
+      assert.match(await search.innerText(), /edit videos/);
+      assert.match(await load.innerText(), /video-editor/);
+      assert.doesNotMatch(await load.innerText(), /Search skills|搜索技能/);
+      const toggle = search.getByRole("button");
+      await toggle.press("Enter");
+      await search.getByText("video-editor — Edit local videos", { exact: true }).waitFor();
+      await toggle.press("Enter");
+      const modes = [
+        ["auto", english ? "Automatic" : "自动使用"],
+        ["on-demand", english ? "On demand" : "按需使用"],
         ["manual", english ? "Manual only" : "仅手动"],
         ["disabled", english ? "Disabled" : "停用"],
-        ["auto", english ? "Automatic" : "自动使用"],
-      ]) {
+      ];
+      await trigger.press("Enter");
+      const options = page.getByRole("option");
+      await options.first().waitFor();
+      assert.equal(await options.count(), 4);
+      for (const [i, [, label]] of modes.entries()) {
+        assert.match(await options.nth(i).innerText(), new RegExp(label));
+      }
+      assert.match(await options.nth(1).innerText(), english ? /search/i : /搜索/);
+      assert.ok(
+        await page
+          .getByRole("listbox")
+          .evaluate((list) => list.scrollWidth <= list.clientWidth + 1),
+      );
+      if (process.env.LCODE_CHECK_SCREENSHOTS) {
+        await mkdir(process.env.LCODE_CHECK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({
+          path: resolve(process.env.LCODE_CHECK_SCREENSHOTS, width + "-settings.png"),
+          animations: "disabled",
+        });
+      }
+      await page.keyboard.press("Escape");
+      await page.getByRole("listbox").waitFor({ state: "hidden" });
+      for (const [mode, label] of [...modes.slice(1), modes[0]]) {
         await trigger.click();
         await page.getByRole("option", { name: label, exact: true }).click();
         await page.waitForFunction(
           (mode) => document.querySelector('[data-testid="stored-mode"]').textContent === mode,
           mode,
         );
-        await page.reload();
+        await page.reload({ timeout: 30000 });
         await trigger.waitFor();
         assert.match(await trigger.innerText(), new RegExp(label));
+        await page
+          .getByRole("button", { name: /^sample /i })
+          .first()
+          .click();
+        const details = page.getByRole("dialog");
+        await details.getByText(label, { exact: true }).waitFor();
+        assert.equal(
+          await details.getByTestId("extension-security-switch-manual").count(),
+          mode === "auto" || mode === "on-demand" ? 1 : 0,
+        );
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden" });
         const picker = page.getByTestId("manual-picker");
         if (mode !== "disabled")
           await picker.getByRole("button", { name: "sample", exact: true }).waitFor();
@@ -78,7 +127,7 @@ test(
       await page.evaluate(() => sessionStorage.setItem("fail-mode-write", "true"));
       await trigger.click();
       await page
-        .getByRole("option", { name: english ? "Manual only" : "仅手动", exact: true })
+        .getByRole("option", { name: english ? "On demand" : "按需使用", exact: true })
         .click();
       await page.getByText("Fixture write failed", { exact: true }).waitFor();
       assert.equal(await page.getByTestId("stored-mode").innerText(), "auto");

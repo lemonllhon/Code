@@ -1,5 +1,7 @@
 ---
 name: diagnosing-lcode-plugins
+lcode-usage-mode: on-demand
+when_to_use: "插件版本、插件安装位置错误、意外停用或功能丢失"
 description: Use when LCode plugins have wrong versions, authors or roots, are disabled unexpectedly or contribute missing resources.
 ---
 

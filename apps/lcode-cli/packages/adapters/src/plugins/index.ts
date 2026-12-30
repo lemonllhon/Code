@@ -6,6 +6,7 @@ export {
 } from "./plugin-discovery.js";
 export { readPluginIconFile, readPluginPackageIcon } from "./plugin-icon.js";
 export { loadMarketplaceCatalogSync } from "./marketplace-storage.js";
+export { getInstalledPluginInventoryRevision } from "./marketplace-installed-storage.js";
 export {
   addMarketplace,
   describeMarketplacePlugin,

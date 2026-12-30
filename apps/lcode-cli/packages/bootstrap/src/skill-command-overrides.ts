@@ -17,6 +17,12 @@ export function collectManualPaths(
   return pathsForMode(overrides, "manual");
 }
 
+export function collectOnDemandPaths(
+  overrides: Record<string, EnableOverride> | undefined,
+): string[] {
+  return pathsForMode(overrides, "on-demand");
+}
+
 export function collectAutoPaths(overrides: Record<string, EnableOverride> | undefined): string[] {
   return pathsForMode(overrides, "auto");
 }

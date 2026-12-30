@@ -79,7 +79,7 @@ export function buildSessionGuidanceSection(
 
   if (tools.has("Skill") && hasSkills) {
     lines.push(
-      "- When the user explicitly references a skill using `/<skill-name>`, `$<skill-name>` or a skill link, invoke it via Skill. Manual-only skills may be explicitly invoked even when omitted from the default catalog. Otherwise only use listed skills; never guess names.",
+      "- When the user explicitly references a skill using `/<skill-name>`, `$<skill-name>` or a skill link, invoke it via Skill. Manual-only skills may be explicitly invoked even when omitted from the default catalog. For specialized tasks without a catalog match, search on-demand skills before proceeding.",
     );
   }
 

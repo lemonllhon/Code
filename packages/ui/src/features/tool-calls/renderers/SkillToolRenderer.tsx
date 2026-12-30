@@ -1,10 +1,11 @@
-import { WandSparkles } from "lucide-react";
+import { Search, WandSparkles } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/features/tool-calls/core/ToolSnapshotFieldNotice.js";
 import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
 
+const SEARCH_ICON = <Search className="size-4 shrink-0 text-foreground-subtle" />;
 const SKILL_TOOL_ICON = <WandSparkles className="size-4 shrink-0 text-foreground-subtle" />;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -112,7 +113,13 @@ function extractSkillText(value: unknown): string | null {
 export function SkillToolCallBlock(context: ToolCallBlockRenderContext) {
   const { intl } = useLCodeIntl();
   const { toolCall } = context.toolCallNode;
-  const skillName = getSkillName(toolCall);
+  // 同一工具支持检索和加载，不能把检索误报成“正在运行技能”。
+  const name = getSkillName(toolCall);
+  const query =
+    !name && isPlainRecord(toolCall.input)
+      ? readFirstStringField(toolCall.input, ["query"])
+      : undefined;
+  const skillName = query ?? name;
   const skillArgs = getSkillArgs(toolCall);
   const outputText = extractSkillText(toolCall.output);
   const rawOutputText = isPlainRecord(toolCall.raw)
@@ -122,7 +129,9 @@ export function SkillToolCallBlock(context: ToolCallBlockRenderContext) {
     toolCall.status === "failed"
       ? (context.errorText ?? outputText ?? rawOutputText ?? undefined)
       : (outputText ?? rawOutputText ?? undefined);
-  const skillFallbackLabel = intl.formatMessage({ id: "chat.toolCall.skill.label" });
+  const skillFallbackLabel = intl.formatMessage({
+    id: query ? "chat.toolCall.skill.query" : "chat.toolCall.skill.label",
+  });
   const skillUnknownLabel = intl.formatMessage({ id: "chat.toolCall.skill.unknown" });
   const skillArgsLabel = intl.formatMessage({ id: "chat.toolCall.skill.args" });
   const skillNoOutputLabel = intl.formatMessage({ id: "chat.toolCall.skill.noOutput" });
@@ -144,7 +153,7 @@ export function SkillToolCallBlock(context: ToolCallBlockRenderContext) {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-ui-base text-foreground">
             <span className="text-foreground-subtle">{skillFallbackLabel}</span>
-            <code className="rounded-md bg-surface px-2 py-1 font-mono text-ui-base text-foreground">
+            <code className="min-w-0 rounded-md bg-surface px-2 py-1 font-mono text-ui-base text-foreground [overflow-wrap:anywhere]">
               {skillName ?? toolCall.title ?? skillUnknownLabel}
             </code>
           </div>
@@ -190,7 +199,7 @@ export function SkillToolCallBlock(context: ToolCallBlockRenderContext) {
     <>
       <ToolLayout
         toolId={toolCall.toolId}
-        icon={SKILL_TOOL_ICON}
+        icon={query ? SEARCH_ICON : SKILL_TOOL_ICON}
         showIcon={context.showIcon !== false}
         canToggle={context.canToggle ?? true}
         forceOpen={context.forceOpen ?? false}
@@ -198,7 +207,13 @@ export function SkillToolCallBlock(context: ToolCallBlockRenderContext) {
         kindLabel={
           context.kindLabelOverride ??
           intl.formatMessage({
-            id: context.isRunning ? "chat.toolCall.skill.running" : "chat.toolCall.kind.skill",
+            id: query
+              ? context.isRunning
+                ? "chat.toolCall.skill.searching"
+                : "chat.toolCall.skill.search"
+              : context.isRunning
+                ? "chat.toolCall.skill.running"
+                : "chat.toolCall.kind.skill",
           })
         }
         sourceLabel={context.sourceLabel}

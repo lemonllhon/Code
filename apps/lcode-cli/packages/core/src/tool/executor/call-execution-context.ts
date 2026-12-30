@@ -1,6 +1,7 @@
 import type { SessionEvent, ToolExecutionSpanWriter, TraceContext, TurnId } from "@lcode/contracts";
 import { resolveEmbeddedSearchBranchCapability } from "../../embedded-search/capability.js";
 import type { ExecutableToolCall, ToolExecutionContext } from "../types.js";
+import { restrictManualSkillPort } from "../manual-skill-policy.js";
 import { createToolModelStatusSink, withDefaultToolModelStatusSink } from "./model-status-sink.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 
@@ -80,7 +81,10 @@ export function createToolExecutionContext(input: {
       ...(deps.nativeSearchEnhancementsEnabled === false ? { findAndGrepEnabled: false } : {}),
     },
     ...(deps.webSearchFallback ? { webSearchFallback: deps.webSearchFallback } : {}),
-    skillPort: deps.skillPort,
+    skillPort:
+      canonicalToolCall.name === "Skill"
+        ? restrictManualSkillPort(deps.skillPort, options?.manualSkillPolicy)
+        : deps.skillPort,
     subagentPort: deps.subagentPort,
     coordinatorResponsePort: deps.coordinatorResponsePort,
     workflowSubmitPort: deps.workflowSubmitPort,

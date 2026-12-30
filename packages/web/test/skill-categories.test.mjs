@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createSkillsService } from "../../services/src/domains/extensions/skills/skillsService.ts";
 import { join } from "node:path";
@@ -50,15 +50,22 @@ test(
         await mkdir(dir, { recursive: true });
         await writeFile(
           join(dir, "SKILL.md"),
-          [
-            "---",
-            "name: " + name,
-            "description: " + description,
-            "disable-model-invocation: true",
-            "---",
-            "",
-            "Sample",
-          ].join("\n"),
+          plugin
+            ? await readFile(
+                new URL(
+                  `../../../apps/lcode-cli/plugins/${plugin}-plugin/skills/${name}/SKILL.md`,
+                  import.meta.url,
+                ),
+              )
+            : [
+                "---",
+                "name: " + name,
+                "description: " + description,
+                "disable-model-invocation: true",
+                "---",
+                "",
+                "Sample",
+              ].join("\n"),
         );
       };
       await seed("chatcut-video-editor", "Edit a short video.");
@@ -70,6 +77,9 @@ test(
         ...(await service.list({ workspacePath })),
         watchPaths: [],
       }));
+      await page.exposeFunction("setSkillMode", ({ skillId, mode }) =>
+        service.setMode({ workspacePath, skillId, mode }),
+      );
       await page.exposeFunction("updateSkillCategories", ({ action, expectedRevision }) =>
         service.updateCategories({ workspacePath, action, expectedRevision }),
       );
@@ -107,6 +117,27 @@ test(
       await id("group-verification").getByText("verifiable-delivery").waitFor();
       await noOverflow();
       await screenshot("list");
+      const demandLabel = en ? "On demand" : "按需使用";
+      for (const [name, label] of [
+        ["skill-creator", demandLabel],
+        ["web-gui-tester", en ? "Automatic" : "自动使用"],
+        ["verifiable-delivery", en ? "Automatic" : "自动使用"],
+      ]) {
+        await page
+          .getByRole("combobox", { name: (en ? "Usage mode: " : "使用模式：") + name, exact: true })
+          .getByText(label, { exact: true })
+          .waitFor();
+      }
+      const editorMode = page.getByRole("combobox", {
+        name: en ? "Usage mode: chatcut-video-editor" : "使用模式：chatcut-video-editor",
+        exact: true,
+      });
+      await editorMode.click();
+      const demandOption = page.getByRole("option", { name: demandLabel, exact: true });
+      await demandOption.waitFor();
+      await screenshot("switch-mode");
+      await demandOption.click();
+      await editorMode.getByText(demandLabel, { exact: true }).waitFor();
       await id("filter-verification").click();
       assert.equal(await id("group-media").count(), 0);
       await id("by-source").click();
@@ -192,6 +223,17 @@ test(
         .getByRole("option", { name: en ? "New category" : "新建分类", exact: true })
         .click();
       await id("create-new-category").fill("Releases");
+      await id("create-mode").click();
+      await page.getByRole("option").first().waitFor();
+      assert.equal(await page.getByRole("option").count(), 3);
+      await noOverflow();
+      assert.ok(
+        await page
+          .getByRole("listbox")
+          .evaluate((list) => list.scrollWidth <= list.clientWidth + 1),
+      );
+      await screenshot("usage-modes");
+      await demandOption.click();
       await noOverflow();
       await screenshot("create");
       const revision = (await service.list({ workspacePath })).categories.revision;
@@ -207,12 +249,18 @@ test(
         .filter({ hasText: en ? /elsewhere/ : /别处/ })
         .waitFor();
       assert.equal(await id("create-new-category").inputValue(), "Releases");
+      assert.equal(await id("create-mode").innerText(), demandLabel);
       await id("create-submit").click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await page.getByText("deploy-guide", { exact: true }).first().waitFor();
       await page.reload({ timeout: 30000 });
+      await editorMode.getByText(demandLabel, { exact: true }).waitFor();
       await page.getByText("deploy-guide", { exact: true }).first().waitFor();
       await delivery.getByText("ship-it", { exact: true }).waitFor();
+      const releaseSkill = (await service.list({ workspacePath })).skills.find(
+        (skill) => skill.name === "deploy-guide",
+      );
+      assert.equal(releaseSkill.mode, "on-demand");
       const release = (await service.list({ workspacePath })).categories.custom.find(
         (c) => c.name === "Releases",
       );

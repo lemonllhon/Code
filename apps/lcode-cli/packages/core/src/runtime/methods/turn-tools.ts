@@ -28,7 +28,8 @@ import {
 } from "./tool-part-persistence.js";
 import { drainInlineGuideForNextRequest } from "./turn-guide-drain.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { isAutomationMutationRestrictedTurn, recordCompletedToolBatch } from "./turn-loop-state.js";
+import { recordCompletedToolBatch } from "./turn-loop-state.js";
+import { turnToolAccess } from "./turn-skill-access.js";
 import { emitNestedModelUsageEvents } from "./turn-nested-model-usage.js";
 import { persistToolModelStepFinish } from "./turn-step-finish.js";
 import {
@@ -217,8 +218,7 @@ export async function executeToolCallsForModelStep(
     const execution = await this.executeTools(pendingToolCalls, pendingSchedule, {
       readBudget: state.readBudget,
       capabilityRequest: state.capabilityRequest,
-      automationTurn: isAutomationMutationRestrictedTurn(state),
-      automationId: state.automationId,
+      ...turnToolAccess(this, state),
       signal: state.turnAbortSignal,
       traceContext: options.modelTraceContext,
       subagentModelOverride: state.subagentModelOverride,

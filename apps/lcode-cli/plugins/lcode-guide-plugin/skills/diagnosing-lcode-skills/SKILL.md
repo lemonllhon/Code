@@ -1,5 +1,7 @@
 ---
 name: diagnosing-lcode-skills
+lcode-usage-mode: on-demand
+when_to_use: "技能不生效、找不到技能、重名冲突、加载错误或执行失败"
 description: Use when LCode skills are not discovered, disabled, loading the wrong same-named skill or failing after load.
 ---
 

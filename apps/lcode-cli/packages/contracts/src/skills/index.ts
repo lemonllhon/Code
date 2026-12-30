@@ -36,6 +36,8 @@ export interface SkillRoot {
 
 export interface SkillPolicy {
   allowImplicitInvocation?: boolean;
+  /** 允许按任务检索，默认提示词中不展示。 */
+  onDemand?: boolean;
 }
 
 export interface SkillMetadata {
@@ -54,6 +56,8 @@ export interface SkillMetadata {
   safeToAutoLoad: boolean;
   frontmatterKeys: string[];
   policy?: SkillPolicy;
+  /** 仅供本地按需检索匹配，不写入引用目录、模型上下文或历史。 */
+  searchCategories?: readonly string[];
 }
 
 /** Skill tool result 中允许跨边界传播的最小 metadata；不包含正文或 description。 */
@@ -88,6 +92,9 @@ export interface SkillContent {
 
 export interface SkillDiscoverRequest {
   workingDirectory: string;
+  includeSearchCategories?: boolean;
+  /** 只用于还原项目分类归属，不能扩大当前工作目录的技能发现范围。 */
+  categoryWorkspacePath?: string;
   roots?: SkillRoot[];
   trace?: TraceContext;
 }

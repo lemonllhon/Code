@@ -19,16 +19,9 @@ export function isImplicitSkill(skill: SkillMetadata): boolean {
 }
 
 export function buildSkillsSection(options: SkillsSectionOptions): ContextSection | null {
-  // 先按使用策略过滤再格式化，避免预算降级到 names-only 时泄漏仅手动技能名称和路径。
-  const skills = options.outcome.skills.filter(isImplicitSkill);
-  if (skills.length === 0) {
-    return null;
-  }
-
-  const content = buildSkillsContent(
-    skills,
-    options.metadataBudget ?? DEFAULT_SKILL_METADATA_BUDGET,
-  );
+  const rows = projectSkillCatalog(options.outcome.skills, options.metadataBudget);
+  if (!rows.length) return null;
+  const content = [CATALOG_HEADING, ...rows.map(({ line }) => line)].join("\n");
 
   return {
     name: "Skills",
@@ -42,23 +35,23 @@ export function buildSkillsSection(options: SkillsSectionOptions): ContextSectio
   };
 }
 
-function buildSkillsContent(skills: SkillMetadata[], budget: number): string {
-  const lines = [
-    "Available Skill names. Load each before its applicable operation; explicit prerequisites and test design take precedence.",
-    "",
-  ];
+const CATALOG_HEADING =
+  "Available Skill names. Load each before its applicable operation; explicit prerequisites and test design take precedence.\n";
 
-  const sortedSkills = [...skills].sort((a, b) =>
-    skillDisplayName(a).localeCompare(skillDisplayName(b)),
-  );
-  const skillLines = sortedSkills.map((skill) => formatSkillLine(skill, MAX_DESCRIPTION_CHARS));
-  const full = [...lines, ...skillLines].join("\n");
-  if (full.length <= budget) {
-    return full;
+/** 用量明细与模型共用过滤及降级结果，避免按需、仅手动和未展示的路径产生虚假目录开销。 */
+export function projectSkillCatalog(
+  skills: readonly SkillMetadata[],
+  budget = DEFAULT_SKILL_METADATA_BUDGET,
+) {
+  const rows = skills
+    .filter(isImplicitSkill)
+    .sort((a, b) => skillDisplayName(a).localeCompare(skillDisplayName(b)))
+    .map((skill) => ({ skill, line: formatSkillLine(skill, MAX_DESCRIPTION_CHARS) }));
+  const fullLength = rows.reduce((sum, row) => sum + row.line.length + 1, CATALOG_HEADING.length);
+  if (fullLength > budget) {
+    for (const row of rows) row.line = `- ${skillCatalogName(row.skill)}`;
   }
-
-  const namesOnly = sortedSkills.map((skill) => `- ${skillCatalogName(skill)}`);
-  return [...lines, ...namesOnly].join("\n");
+  return rows;
 }
 
 function formatSkillLine(skill: SkillMetadata, maxDescriptionChars: number): string {

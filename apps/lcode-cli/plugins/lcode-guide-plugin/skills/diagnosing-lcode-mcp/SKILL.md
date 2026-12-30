@@ -1,5 +1,7 @@
 ---
 name: diagnosing-lcode-mcp
+lcode-usage-mode: on-demand
+when_to_use: "MCP 启动超时、工具缺失、连接失败或版本协商异常"
 description: Diagnose missing or failing LCode MCP servers and tools, including startup and version negotiation timeouts, handshake, authentication, tool discovery and per-tool approval. Check the actual Host and configuration source before repairing it.
 ---
 

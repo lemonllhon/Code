@@ -1,5 +1,7 @@
 ---
 name: diagnosing-lcode-commands
+lcode-usage-mode: on-demand
+when_to_use: "斜杠命令不显示、命令重复、参数展开异常或加载错文件"
 description: Use when LCode slash commands are missing, duplicated, loading the wrong file or expanding arguments incorrectly.
 ---
 

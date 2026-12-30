@@ -18,10 +18,15 @@ if (params.has("english")) document.documentElement.dataset.lcodeBrowserThemeSur
 applyTheme(locale === "en-US" ? "zai-dark" : "kraft");
 const host = window as unknown as {
   listSkills: ISkillsService["list"];
+  setSkillMode: ISkillsService["setMode"];
   updateSkillCategories: NonNullable<ISkillsService["updateCategories"]>;
 };
 const services = {
-  skillsService: { list: host.listSkills, updateCategories: host.updateSkillCategories },
+  skillsService: {
+    list: host.listSkills,
+    setMode: host.setSkillMode,
+    updateCategories: host.updateSkillCategories,
+  },
   pluginManagementService: {
     listPlugins: async () => ({
       plugins: (await host.listSkills({ workspacePath: "/fixture/repo" })).skills

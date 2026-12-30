@@ -25,7 +25,7 @@ export interface SkillUsageRoiMetrics {
   inferredReadCalls: number;
   totalCalls: number;
   lastUsedAt?: number;
-  /** auto 模式常驻系统提示词估算 token 开销；manual / disabled 恒为 0。 */
+  /** 只有自动使用模式计入常驻技能目录的估算 token 开销。 */
   promptTokenCost: number;
   isZeroUseAuto: boolean;
   windowDays: number;

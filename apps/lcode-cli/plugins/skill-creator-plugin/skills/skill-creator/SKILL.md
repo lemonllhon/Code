@@ -1,5 +1,7 @@
 ---
 name: skill-creator
+lcode-usage-mode: on-demand
+when_to_use: "编写技能、创建技能、修改 SKILL.md、调试触发词与评测效果"
 description: Create, edit, debug and iteratively improve LCode skills. Use for writing SKILL.md, reusable workflows, better trigger descriptions, supporting resources and realistic usage tests; preserve existing skill identity and the user's chosen scope.
 ---
 

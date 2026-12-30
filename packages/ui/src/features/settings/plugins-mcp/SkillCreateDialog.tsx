@@ -2,9 +2,13 @@ import { useId, useState } from "react";
 import { Sparkles, Plus } from "lucide-react";
 import {
   MAX_SKILL_MARKDOWN_BYTES,
+  SKILL_ENABLED_MODES,
+  type EnabledSkillUsageMode,
+  skillUsageModeSchema,
   skillCategorySkillNameSchema,
   skillMarkdownBytes,
 } from "@lcode/shared";
+import { SkillUsageModeOptions } from "./SkillUsageModeSelect.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -56,7 +60,7 @@ export function SkillCreateDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
-  const [mode, setMode] = useState<"auto" | "manual">("auto");
+  const [mode, setMode] = useState<EnabledSkillUsageMode>("auto");
   const [category, setCategory] = useState(initialCategoryId ?? AUTO);
   const [newName, setNewName] = useState<string>();
   const creating = category === NEW;
@@ -223,7 +227,8 @@ export function SkillCreateDialog({
                         value={mode}
                         disabled={busy}
                         onValueChange={(next) => {
-                          if (next === "auto" || next === "manual") setMode(next);
+                          const result = skillUsageModeSchema.safeParse(next);
+                          if (result.success && result.data !== "disabled") setMode(result.data);
                           clearError();
                         }}
                       >
@@ -233,19 +238,11 @@ export function SkillCreateDialog({
                           className="w-full min-w-0 pointer-coarse:min-h-11"
                           data-testid="skill-create-mode"
                         >
-                          <SelectValue />
+                          <SelectValue>
+                            {intl.formatMessage({ id: "settings.skills.mode." + mode })}
+                          </SelectValue>
                         </SelectTrigger>
-                        <SelectContent position="popper" align="start">
-                          {(["auto", "manual"] as const).map((value) => (
-                            <SelectItem
-                              key={value}
-                              value={value}
-                              className="pointer-coarse:min-h-11"
-                            >
-                              {intl.formatMessage({ id: "settings.skills.mode." + value })}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
+                        <SkillUsageModeOptions modes={SKILL_ENABLED_MODES} align="start" />
                       </Select>
                     </div>
                   </div>

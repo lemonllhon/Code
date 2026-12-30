@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createConfig } from "../apps/lcode-cli/packages/adapters/src/config/index.ts";
+import { createNodeSkillAdapter } from "../apps/lcode-cli/packages/adapters/src/skills/index.ts";
+import { skillCategoryAssignmentKey } from "../packages/shared/src/node.ts";
 import { createInMemorySessionEventStore } from "../apps/lcode-cli/packages/adapters/src/storage/index.ts";
 import { createAppSkillPort } from "../apps/lcode-cli/packages/bootstrap/src/app/app-skills.ts";
 import { getSkillReferenceCatalog } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/skill-reference-catalog.ts";
@@ -28,12 +30,16 @@ test("resident AgentRuntime hot-reloads newly created skills and mode changes wh
   );
   await writeFile(userConfigPath, JSON.stringify({ skills: { enabled: true } }));
 
+  const env = { LCODE_DATA_BASE_DIR: directory };
   const options = {
+    env,
+    pluginStorageRoot: join(directory, "plugins"),
     userConfigPath,
     skipUserConfig: false,
     runtimeConfig: { workingDirectory: workspacePath },
   };
   const configResult = createConfig({
+    env,
     workingDirectory: workspacePath,
     userConfigPath,
   });
@@ -149,7 +155,7 @@ test("resident AgentRuntime hot-reloads newly created skills and mode changes wh
   );
   assert.match(loadedBody, /Hot skill instructions/);
 
-  // 会话存活期间热切换 config.json 技能模式为 manual -> disabled
+  // 会话仍在运行时切换仅手动、按需和停用，目录策略与默认提示词应同步变化。
   await writeFile(
     userConfigPath,
     JSON.stringify({
@@ -198,6 +204,22 @@ test("resident AgentRuntime hot-reloads newly created skills and mode changes wh
     /Skill not found/,
   );
 
+  for (const mode of ["on-demand", "manual", "on-demand"]) {
+    await writeFile(userConfigPath, JSON.stringify({ skills: { [hotSkillPath]: { mode } } }));
+    const current = await runtime.getSkillCatalog(createRootTraceContext());
+    const policy = current.skills.find((item) => item.name === "hot-created")?.policy;
+    assert.equal(policy?.allowImplicitInvocation, false);
+    assert.equal(policy?.onDemand === true, mode === "on-demand");
+    const loaded = await skillPort.loadSkill({
+      name: "hot-created",
+      workingDirectory: workspacePath,
+    });
+    assert.equal(loaded.content, "Hot skill instructions");
+    assert.deepEqual(loaded.metadata.policy, policy);
+    await runtime.executeTurn("hello again");
+    assert.doesNotMatch(JSON.stringify(observedMessagesByTurn.at(-1)), /hot-created/);
+  }
+
   // 同路径上游升级新增仅手动声明，显式 auto 和无配置之间切换必须使驻留目录同步更新。
   await writeFile(
     hotSkillPath,
@@ -225,6 +247,41 @@ test("resident AgentRuntime hot-reloads newly created skills and mode changes wh
   await writeFile(hotSkillPath, "---\nname: hot-created\ndescription: revised\n---\nUpdated body");
   await runtime.executeTurn("check revised catalog");
   assert.match(JSON.stringify(observedMessagesByTurn.at(-1)), /hot-created: revised/);
+});
+
+test("overlapping project and profile skill roots retain the Host workspace category", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-shared-skill-root-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const home = join(directory, "profile");
+  const alias = join(directory, "alias");
+  const relative = join(".lcode", "skills", "demo");
+  const cli = join(home, ".lcode", "cli");
+  await mkdir(join(home, relative), { recursive: true });
+  await mkdir(cli);
+  await writeFile(
+    join(home, relative, "SKILL.md"),
+    "---\nname: demo\ndescription: Demo\nlcode-usage-mode: on-demand\n---\nbody",
+  );
+  await symlink(home, alias, process.platform === "win32" ? "junction" : "dir");
+  const adapter = createNodeSkillAdapter({ homeDirectory: home });
+  for (const workspacePath of [home, alias]) {
+    const path = join(workspacePath, relative, "SKILL.md");
+    const key = skillCategoryAssignmentKey(
+      { workspacePath },
+      { path, scope: "workspace", name: "demo" },
+    );
+    await writeFile(
+      join(cli, "skill-categories.json"),
+      JSON.stringify({ revision: 1, custom: [], assignments: { [key]: "planning" } }),
+    );
+    const result = await adapter.discoverSkills({
+      workingDirectory: workspacePath,
+      includeSearchCategories: true,
+    });
+    assert.equal(result.totalDiscovered, 1);
+    assert.equal(result.skills[0].scope, "project");
+    assert.deepEqual(result.skills[0].searchCategories, ["规划与协作", "Planning & collaboration"]);
+  }
 });
 
 test("resolveSkillWatchTargets falls back to existing parent before first skill creation and upgrades across platforms", async (t) => {

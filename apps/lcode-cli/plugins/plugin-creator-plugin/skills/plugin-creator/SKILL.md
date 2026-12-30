@@ -1,5 +1,7 @@
 ---
 name: plugin-creator
+lcode-usage-mode: on-demand
+when_to_use: "创建插件、开发扩展、更新插件或打包验证本地插件市场"
 description: Create or update LCode plugins, implement their capabilities, validate source and prepare a local development marketplace. Use for plugin manifests, components, local installation and version updates; respect source-only requests and existing authorization.
 ---
 

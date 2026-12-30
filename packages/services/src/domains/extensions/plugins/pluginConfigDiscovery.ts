@@ -87,13 +87,7 @@ export function getUserCliConfigPath(): string {
   return join(getUserCliSettingsDir(), "config.json");
 }
 
-/** 规范化配置中按文件路径索引的 key（统一 `/` 并在 Windows 统一盘符小写）。 */
-export function normalizeConfigFilePathKey(filePath: string): string {
-  const normalized = filePath.replaceAll("\\", "/");
-  return /^[A-Z]:\//.test(normalized)
-    ? `${normalized[0]!.toLowerCase()}${normalized.slice(1)}`
-    : normalized;
-}
+export { normalizeConfigFilePathKey } from "@lcode/shared/node";
 
 export function resolvePluginConfigPath(rawPath: string): string {
   const expanded = rawPath.startsWith(HOME_PREFIX)

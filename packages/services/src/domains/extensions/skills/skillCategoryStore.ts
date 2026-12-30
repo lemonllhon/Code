@@ -1,10 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import {
   isSkillCategoryNameTaken,
-  SKILL_BUILTIN_CATEGORY_IDS,
   skillCategoryActionSchema,
   skillCategoryStateSchema,
   type SkillCategoryRequest,
@@ -13,15 +12,19 @@ import {
   type SkillSummary,
   type SkillsCapability,
 } from "@lcode/shared";
-import { atomicWritePrivateTextFile, withFileLock } from "@lcode/shared/node";
 import {
-  getUserCliSettingsDir,
-  normalizeConfigFilePathKey,
-} from "#src/domains/extensions/plugins/pluginConfigDiscovery.js";
+  atomicWritePrivateTextFile,
+  withFileLock,
+  skillCategoryAssignmentKey as assignmentKey,
+  readSkillCategoryStore as readStore,
+  checkSkillCategory as checkCategory,
+  SKILL_CATEGORY_FILENAME,
+  type SkillCategoryStore as CategoryStore,
+} from "@lcode/shared/node";
+import { getUserCliSettingsDir } from "#src/domains/extensions/plugins/pluginConfigDiscovery.js";
 import { createSkillFile } from "./createSkillFile.js";
 
 type Workspace = Pick<SkillCategoryRequest, "workspacePath" | "workspaceIdentity">;
-type CategoryStore = SkillCategoryState & { assignments: Record<string, string> };
 const requestSchema = z
   .object({
     workspacePath: z.string().refine(isAbsolute),
@@ -30,52 +33,8 @@ const requestSchema = z
     action: skillCategoryActionSchema,
   })
   .strict();
-const assignmentsSchema = z.record(z.string().regex(/^[a-f0-9]{64}$/u), z.string());
-
 export function skillCategoryPath(): string {
-  return join(getUserCliSettingsDir(), "skill-categories.json");
-}
-
-function assignmentKey(workspace: Workspace, skill: SkillSummary): string {
-  const path = skill.sourcePath ?? skill.path;
-  // 发现 ID 含插件缓存版本号。归属只用稳定插件 ID 和技能名，项目归属另含远端身份。
-  const identity =
-    skill.scope === "workspace"
-      ? [
-          workspace.workspaceIdentity?.trim() || workspace.workspacePath,
-          normalizeConfigFilePathKey(relative(workspace.workspacePath, path)),
-        ]
-      : skill.scope === "plugin" && skill.pluginId
-        ? [skill.pluginId, skill.name]
-        : [normalizeConfigFilePathKey(path)];
-  return createHash("sha256")
-    .update(JSON.stringify([skill.scope, ...identity]))
-    .digest("hex");
-}
-
-function checkCategory(store: SkillCategoryState, id: string) {
-  if (
-    !SKILL_BUILTIN_CATEGORY_IDS.some((item) => item === id) &&
-    !store.custom.some((item) => item.id === id)
-  ) {
-    throw new Error("skillCategories.unknown");
-  }
-}
-
-async function readStore(path: string): Promise<CategoryStore> {
-  let raw: string;
-  try {
-    raw = await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return { revision: 0, custom: [], assignments: {} };
-    throw error;
-  }
-  const { assignments, ...state } = JSON.parse(raw);
-  const categories = skillCategoryStateSchema.parse(state);
-  const saved = assignmentsSchema.parse(assignments);
-  for (const id of new Set(Object.values(saved))) checkCategory(categories, id);
-  return { ...categories, assignments: saved };
+  return join(getUserCliSettingsDir(), SKILL_CATEGORY_FILENAME);
 }
 
 async function saveStore(path: string, store: CategoryStore) {

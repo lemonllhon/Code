@@ -267,6 +267,7 @@ export type CommandCenterApp = {
   submitPrompt(
     prompt: TuiPromptInput,
     options?: {
+      originalSlashCommand?: string;
       abortSignal?: AbortSignal;
       onEvent?: TuiSubmitOptions["onEvent"];
     },

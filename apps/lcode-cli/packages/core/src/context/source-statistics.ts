@@ -160,7 +160,15 @@ function entryCategory(entry: RuntimeMessageEntry): SourceName {
   if (source === "memory_recall") return "project_memory_recall";
   if (source === "session_recall") return "history_recall";
   if (entry.kind === "attachment") return "other_attachment";
-  return entry.message.role === "tool" ? toolCategory(entry.message.toolName) : "conversation";
+  if (entry.message.role !== "tool") return "conversation";
+  // Skill 搜索只返回候选，不能把检索开销归为已使用的技能正文。
+  if (
+    entry.message.toolName === "Skill" &&
+    typeof entry.message.content === "string" &&
+    entry.message.content.startsWith('{"matches":[')
+  )
+    return "search_output";
+  return toolCategory(entry.message.toolName);
 }
 
 /** Read 预算沿用同一来源分类，跳过其他工具参数与结构化内容的遍历。 */

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,7 +8,7 @@ import { createAppSkillPort } from "../apps/lcode-cli/packages/bootstrap/src/app
 
 // 复现「驻留 agent 启动快照缺失插件技能根」：启动时 pluginOutcome.skillRoots 为空，
 // 磁盘上插件已安装；loadSkill 必须自动重解析一次并成功，而不是直接抛 Skill not found。
-async function createFixture(t) {
+async function createFixture(t, { dynamicWorkflowEnabled = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "lcode-skill-plugin-refresh-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
 
@@ -35,7 +35,13 @@ async function createFixture(t) {
   );
   await writeFile(
     join(skillDirectory, "SKILL.md"),
-    "---\nname: demo-router\ndescription: Demo router skill for refresh testing\n---\nBody\n",
+    "---\nname: demo-router\ndescription: Demo router skill for refresh testing\nlcode-usage-mode: on-demand\n---\nBody\n",
+  );
+  const workflowRoot = join(installPath, "skills", "dynamic-workflows");
+  await mkdir(workflowRoot);
+  await writeFile(
+    join(workflowRoot, "SKILL.md"),
+    "---\nname: dynamic-workflows\ndescription: Demo workflow\nlcode-usage-mode: on-demand\n---\nWorkflow\n",
   );
   await writeFile(
     join(pluginStorageRoot, "installed_plugins.json"),
@@ -61,16 +67,71 @@ async function createFixture(t) {
     ),
   );
 
-  const configResult = createConfig({ workingDirectory: workspacePath, userConfigPath });
+  const env = { LCODE_DATA_BASE_DIR: directory };
+  const configResult = createConfig({ env, workingDirectory: workspacePath, userConfigPath });
   const port = createAppSkillPort({
-    options: { userConfigPath, skipUserConfig: false, pluginStorageRoot },
+    options: { env, userConfigPath, skipUserConfig: false, pluginStorageRoot },
     configResult,
     pluginOutcome: { plugins: [], hooks: [], mcpServers: {}, skillRoots: [], diagnostics: [] },
-    runtimeConfig: { workingDirectory: workspacePath },
+    runtimeConfig: { workingDirectory: workspacePath, dynamicWorkflowEnabled },
   });
   assert.ok(port);
-  return { directory, workspacePath, port };
+  return { directory, workspacePath, port, userConfigPath, pluginStorageRoot };
 }
+
+test("resident plugin roots honor live enablement before successful loads and searches", async (t) => {
+  const { workspacePath, port, userConfigPath } = await createFixture(t, {
+    dynamicWorkflowEnabled: false,
+  });
+  const request = { workingDirectory: workspacePath };
+  const load = () => port.loadSkill({ ...request, name: "demo-plugin:demo-router" });
+  const names = async (search = true) => {
+    const result = await port.discoverSkills({ ...request, includeSearchCategories: search });
+    return result.skills.filter((s) => s.pluginName === "demo-plugin").map((s) => s.name);
+  };
+  const enable = (enabled) =>
+    writeFile(
+      userConfigPath,
+      JSON.stringify({ plugins: { enabledPlugins: { "demo-plugin@mk-test": enabled } } }),
+    );
+
+  assert.equal((await load()).metadata.policy.onDemand, true);
+  assert.deepEqual(await names(), ["demo-router"]);
+  await enable(false);
+  await assert.rejects(load(), /Skill not found/);
+  assert.deepEqual(await names(), []);
+  await enable(true);
+  assert.deepEqual(await names(), ["demo-router"]);
+  await assert.rejects(
+    port.loadSkill({ ...request, name: "demo-plugin:dynamic-workflows" }),
+    /Skill not found/,
+  );
+  await enable(false);
+  assert.deepEqual(await names(false), []);
+  await enable(true);
+  assert.deepEqual(await names(false), ["demo-router"]);
+});
+
+test("installed inventory changes refresh an active port even when the old files remain", async (t) => {
+  const { workspacePath, port, pluginStorageRoot } = await createFixture(t);
+  const inventory = join(pluginStorageRoot, "installed_plugins.json");
+  const original = await readFile(inventory);
+  const request = { workingDirectory: workspacePath, includeSearchCategories: true };
+  const visible = async () =>
+    (await port.discoverSkills(request)).skills.some((s) => s.name === "demo-router");
+  await rm(inventory);
+  assert.equal(await visible(), false);
+  await writeFile(inventory, original);
+  assert.equal(await visible(), true);
+  await writeFile(inventory, JSON.stringify({ version: 1, plugins: [] }));
+  await assert.rejects(
+    port.loadSkill({ workingDirectory: workspacePath, name: "demo-router" }),
+    /Skill not found/,
+  );
+  assert.equal(await visible(), false);
+  await writeFile(inventory, original);
+  assert.equal(await visible(), true);
+});
 
 test("loadSkill re-resolves plugin skill roots installed after agent startup", async (t) => {
   const { workspacePath, port } = await createFixture(t);

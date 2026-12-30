@@ -162,10 +162,10 @@ export interface RegularTurnLoopState {
   /** Frozen actual attachment refs, never memory text or query. */
   memoryEffectInjection?: MemoryEffectTurn["entries"];
   memoryEffectScope?: { rootDir: string; workspaceKey: string };
-  /** 当前真实用户 query 的 prior-session recall 最多尝试一次。 */
-  sessionHistoryRecallAttempted: boolean;
+  sessionHistoryRecallAttempted: boolean; // 当前真实用户 query 最多尝试一次历史召回。
   /** 两条 recall pipeline 共享的真实用户 query；内部 continuation 不设置。 */
   turnRecallQuery?: string;
+  manualSkillReferences?: readonly import("../../tool/manual-skill-policy.js").ManualSkillReference[];
   modelResponse: string;
   /** 只保留当前回答已提交的截断片段，工具前的旁白不属于最终交付。 */
   continuedAnswerParts?: string[];

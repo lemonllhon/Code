@@ -10,6 +10,7 @@ import {
   collectAutoPaths,
   collectDisabledPaths,
   collectManualPaths,
+  collectOnDemandPaths,
 } from "./skill-command-overrides.js";
 
 export interface ListLCodeSkillsOptions {
@@ -121,6 +122,8 @@ function createSkillDiscovery(options: ListLCodeSkillsOptions):
       autoPaths: collectAutoPaths(configResult.config.skillOverrides),
       disabledPaths: collectDisabledPaths(configResult.config.skillOverrides),
       manualPaths: collectManualPaths(configResult.config.skillOverrides),
+      onDemandPaths: collectOnDemandPaths(configResult.config.skillOverrides),
+      skipUserConfig: options.skipUserConfig,
       conflictPolicy: resolveSkillConflictPolicyFromConfig(options.userConfigPath, options.env),
     }),
     workingDirectory,

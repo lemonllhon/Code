@@ -208,8 +208,10 @@ export interface SubmitPromptOptionsBase {
   modelExecution?: ModelExecutionContext;
 }
 
-export type SubmitPromptOptions = SubmitPromptOptionsBase &
-  import("@lcode/contracts").TurnBackgroundAttribution;
+export type SubmitPromptOptions = SubmitPromptOptionsBase & {
+  /** 进程内 CLI 已展开命令时保留真实的用户输入，不从模型文本中推断手动引用。 */
+  originalSlashCommand?: string;
+} & import("@lcode/contracts").TurnBackgroundAttribution;
 
 export type PrepareUserExecutionBoundary = (
   options?: Pick<SubmitPromptOptions, "abortSignal" | "traceContext">,

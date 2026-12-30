@@ -2,6 +2,7 @@ import { computerUseDiagnosticsZhCN } from "./computerUseDiagnostics.js";
 import { notificationSoundsZhCN } from "./notificationSounds.js";
 import { goalAcceptanceZhCN } from "./goalAcceptance.js";
 import { skillCategoriesZhCN } from "./skillCategories.js";
+import { skillUsageModesZhCN } from "./skillUsageModes.js";
 import { orchestrationZhCN } from "./orchestration.js";
 import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
@@ -28,6 +29,7 @@ import { teamChatZhCN } from "./teamChat.zh-CN.js";
 const zhCN: Record<string, string> = {
   ...goalAcceptanceZhCN,
   ...skillCategoriesZhCN,
+  ...skillUsageModesZhCN,
   ...orchestrationZhCN,
   ...notificationSoundsZhCN,
   ...teamChatZhCN,
@@ -4561,12 +4563,6 @@ const zhCN: Record<string, string> = {
   "settings.skills.detail.ownerId": "Owner ID",
   "settings.skills.detail.publishedAt": "发布时间",
   "settings.skills.detail.enabled": "已启用",
-  "settings.skills.mode.label": "使用模式：{name}",
-  "settings.skills.mode.auto": "自动使用",
-  "settings.skills.mode.manual": "仅手动",
-  "settings.skills.mode.disabled": "停用",
-  "settings.skills.mode.help":
-    "仅手动：默认提示词不包含该技能，仍可手动召回。新建技能与模式更改在下一轮对话中自动生效。",
   "settings.skills.detail.disabled": "已停用",
   "settings.skills.scope.personal": "个人",
   "settings.skills.scope.plugin": "插件",

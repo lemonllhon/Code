@@ -6,28 +6,31 @@ import { z } from "zod";
 import type { ToolCallId, TraceId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
 
-const SkillCurrentInputSchema = z.object({
-  skill: z
-    .string()
-    .describe("The name of a skill from the available-skills list. Do not guess names."),
-  args: z.string().optional().describe("Optional arguments for the skill"),
-});
+const name = z.string().trim().min(1);
+const args = z.string().optional();
+const query = z.string().trim().min(1).max(160);
+const offset = z.number().int().nonnegative().safe();
 
-const LegacySkillInputSchema = z.object({
-  name: z.string().min(1),
-  args: z.string().optional(),
-});
+// Provider 需要顶层 object。运行时分支严格互斥，防止搜索参数误被当作加载请求。
+const SkillCurrentInputSchema = z
+  .object({
+    skill: name.optional().describe("Exact name to load, e.g. plugin:skill"),
+    args: args.describe("Optional load arguments"),
+    query: query.optional().describe("Search keywords instead of a skill name"),
+    offset: offset.optional().describe("Next search offset"),
+  })
+  .strict();
 
-export const SkillInputSchema = z
-  .union([SkillCurrentInputSchema, LegacySkillInputSchema])
-  .transform((input) => ({
-    args: input.args,
-    skill: "skill" in input ? input.skill : input.name,
-  }));
+const load = z.object({ skill: name, args }).strict();
+const search = z.object({ query, offset: offset.optional() }).strict();
+const legacy = z
+  .object({ name, args })
+  .strict()
+  .transform(({ name, args }) => ({ skill: name, args }));
+export const SkillInputSchema = z.union([load, search, legacy]);
 
-export type SkillInput = z.infer<typeof SkillCurrentInputSchema>;
+export type SkillInput = z.infer<typeof load> | z.infer<typeof search>;
 export type SkillRuntimeInput = z.infer<typeof SkillInputSchema>;
-
 export const SkillInputJsonSchema = toToolJsonSchema(SkillCurrentInputSchema);
 
 export interface SkillStructuredOutput {

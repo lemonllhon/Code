@@ -2,6 +2,7 @@
 // 契约：解析 canonical text → 冻结 catalog →
 // 与 live Skill/MCP/Subagent inventory 取交集 → 生成本轮 model-only reminder。
 // 失败语义：对话 fail open（任何异常都不阻塞本轮），能力注入 fail closed（异常时不注入）。
+import { isImplicitSkill } from "../../context/sections/skills.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import {
   buildPluginReferenceReminderBody,
@@ -52,7 +53,8 @@ async function collectLiveMcpServers(
 function collectLivePluginSkills(runtime: AgentRuntimeInternal): LivePluginSkill[] {
   const skills: LivePluginSkill[] = [];
   for (const skill of runtime.skillLoadOutcome?.skills ?? []) {
-    if (skill.source !== "plugin") continue;
+    // 插件级引用不能把整个插件的按需和手动技能当作默认可选目录。
+    if (skill.source !== "plugin" || !isImplicitSkill(skill)) continue;
     if (!skill.pluginName || !skill.qualifiedName) continue;
     skills.push({
       qualifiedName: skill.qualifiedName,

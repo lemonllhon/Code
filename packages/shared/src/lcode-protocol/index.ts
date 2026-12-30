@@ -10,6 +10,7 @@ import { webSearchFallbackConfigSchema } from "../domains/providers/websearch-fa
 import { legacySessionRecoveryPlanSchema } from "../domains/session/legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
 import { isPluginIconDataUrl } from "../domains/extensions/plugin-icon.js";
+import { SKILL_ENABLED_MODES } from "../domains/extensions/skill-usage-mode.js";
 import { extensionSecurityReportSchema } from "../domains/extensions/extension-security-scan-types.js";
 import { isProjectCombinationId } from "../domains/workspace-git/localProjects.js";
 import {
@@ -2894,9 +2895,8 @@ export type LCodePluginsReferenceCatalogResult = z.infer<
 >;
 
 // ── Skill 对话引用 catalog──
-// 新草稿读取 workspace 当前目录；已有 Session 读取 AgentRuntime 首次 context
-// 初始化时冻结的发现结果。该协议只承载 Composer 的只读引用投影，不替代 Settings
-// 的 Skill 管理接口，也不持久化 runtime 快照。
+// 新草稿读取工作区目录，已有会话读取自己的可引用技能。
+// 只读引用协议不持久化运行时快照，也不允许停用技能进入手动目录。
 export const lcodeSkillReferenceCatalogEntrySchema = z
   .object({
     id: nonEmptyString,
@@ -2905,7 +2905,7 @@ export const lcodeSkillReferenceCatalogEntrySchema = z
     path: nonEmptyString,
     scope: z.enum(["workspace", "user", "plugin"]),
     enabled: z.literal(true),
-    mode: z.enum(["auto", "manual"]).optional(),
+    mode: z.enum(SKILL_ENABLED_MODES).optional(),
     pluginName: nonEmptyString.optional(),
   })
   .strict();

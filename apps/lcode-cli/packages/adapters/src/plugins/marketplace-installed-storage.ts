@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { recoverAtomicTargetSync } from "./atomic-directory.js";
 import { isRecord } from "./helpers.js";
@@ -62,6 +63,17 @@ export async function saveInstalledPlugins(
   state: InstalledPluginsState,
 ): Promise<void> {
   await writeJsonFile(join(storageRoot, INSTALLED_PLUGINS_FILE), state);
+}
+
+/** 安装记录由原子替换提交。只探测文件身份与版本，避免常驻会话每轮重扫插件。 */
+export async function getInstalledPluginInventoryRevision(storageRoot: string): Promise<string> {
+  try {
+    const file = await stat(join(storageRoot, INSTALLED_PLUGINS_FILE), { bigint: true });
+    return [file.dev, file.ino, file.size, file.ctimeNs, file.mtimeNs].join(":");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw error;
+  }
 }
 
 export function listInstalledPluginRecords(storageRoot: string): InstalledPluginRecord[] {

@@ -202,6 +202,7 @@ export interface ToolExecuteOptions {
   maxConcurrency?: number;
   onToolStart?: (toolCallId: string) => Promise<void>;
   automationTurn?: boolean;
+  manualSkillPolicy?: import("../manual-skill-policy.js").ManualSkillPolicy;
   automationId?: string;
   signal?: AbortSignal;
   traceContext?: TraceContext;

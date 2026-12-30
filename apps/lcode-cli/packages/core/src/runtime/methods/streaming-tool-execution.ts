@@ -18,10 +18,8 @@ import type { StreamedToolExecutionResult } from "../types.js";
 import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import { persistPendingToolPart } from "./tool-part-persistence.js";
 import { resolveRuntimePermissionCapability } from "../../tool/executor/permission-capability.js";
-import {
-  isAutomationMutationRestrictedTurn,
-  type RegularTurnLoopState,
-} from "./turn-loop-state.js";
+import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { turnToolAccess } from "./turn-skill-access.js";
 
 export async function executeDuringStream(
   runtime: AgentRuntimeInternal,
@@ -105,8 +103,7 @@ export async function executeDuringStream(
     subagentModelOverride: state.subagentModelOverride,
     orchestration: state.orchestration,
     model: state.model,
-    automationTurn: isAutomationMutationRestrictedTurn(state),
-    automationId: state.automationId,
+    ...turnToolAccess(runtime, state),
     signal: options.abortSignal,
     traceContext: options.traceContext,
     onToolStart: async () => {

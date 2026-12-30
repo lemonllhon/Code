@@ -60,6 +60,7 @@ export async function drainInlineGuideForNextRequest(
     }
   }
   state.currentUserMessageId = drained?.latestMessageId ?? state.currentUserMessageId;
+  state.manualSkillReferences = drained.manualSkillReferences ?? [];
   const nextQueryId = drained?.queryIds?.[0];
   if (nextQueryId) {
     // guide 以 user role 续上当前 active turn；后续请求归因到该输入的 query。
