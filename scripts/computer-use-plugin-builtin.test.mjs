@@ -21,6 +21,8 @@ import {
 import "./computer-use-plugin-staging-cases.mjs";
 import "./computer-use-app-discovery-cases.mjs";
 import "./computer-use-outcome-cases.mjs";
+import "./computer-use-context-guard.test.mjs";
+import "./computer-use-extended-outcomes.test.mjs";
 import "./computer-use-identity-migration.test.mjs";
 import { findOfficialCuaFrameContentPair } from "../packages/lcode-cua/src/contracts/frame-contract.js";
 
@@ -32,6 +34,8 @@ const requiredPluginAssets = [
   "docs/computer-use.md",
   "scripts/computer-use-client.mjs",
   "scripts/action-verification.mjs",
+  "scripts/context-guard.mjs",
+  "scripts/scroll-evidence.mjs",
   "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
 ];

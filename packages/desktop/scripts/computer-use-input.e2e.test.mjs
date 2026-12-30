@@ -178,7 +178,7 @@ test(
       turnId = randomUUID();
     const record = {
       workspace: { workspacePath: "/fixture" },
-      activeAbortController: new AbortController(),
+      app: { sessionId, runtime: { getActiveTurnInfo: () => ({ turnId }) } },
     };
     const context = {
       sessionId,

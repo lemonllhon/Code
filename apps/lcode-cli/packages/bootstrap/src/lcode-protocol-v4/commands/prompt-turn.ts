@@ -15,10 +15,12 @@ import { runWithSessionResidencyFinalization } from "../../lcode-protocol/sessio
 import { SessionEventType } from "@lcode/core";
 import { queueItemIdForCommand } from "../command-inbox.js";
 import { observeCheckoutInput, type CheckoutInputRecovery } from "./checkout-input-recovery.js";
+import { observeCuaGuide } from "./handlers/cua-takeover.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 
 interface StartPromptTurnParamsBase {
   content: string;
+  localCuaGuideSession?: string | null;
   /** v4 锚点：inputId=queryId=commandId（权威数据 sourceCommandId 对账）。 */
   inputId: string;
   inputPresentation?: SendInputOptions["inputPresentation"];
@@ -70,6 +72,13 @@ export async function startPromptTurn(
   params: StartPromptTurnParams,
 ): Promise<PromptTurnStartResult> {
   const usesExecutionSelection = params.modelExecution?.selectionScope === "execution";
+  const activeAutomationId = resolveTurnAutomationId(params);
+  const onCuaGuide =
+    params.localCuaGuideSession &&
+    params.intent?.requestedDelivery === "guide" &&
+    !activeAutomationId
+      ? observeCuaGuide(host, record, params.localCuaGuideSession, params.inputId)
+      : undefined;
   if (!usesExecutionSelection && record.restoreWarning) {
     // app 重启后冷恢复可能跑在 provider registry 推送
     // 之前，record 创建时判「模型不可解析」挂上告警；registry 随后到达时 runtime
@@ -95,7 +104,6 @@ export async function startPromptTurn(
   if (record.persistence === "deferred") record.persistence = "immediate";
 
   const previousAutomationId = record.activeAutomationId;
-  const activeAutomationId = resolveTurnAutomationId(params);
   const turnToolDisallowlist = buildTurnToolDisallowlist(params, activeAutomationId);
   const recovery =
     params.checkoutRecovery &&
@@ -115,7 +123,16 @@ export async function startPromptTurn(
         // Bootstrap controller 曾经被当成 Core busy 真相，并由 projection watchdog
         // 清理它；现在 Core admission 自己持有 reservation，Stop 也直接调用 Core execution。
         delivery: "start_turn",
-        ...(recovery ? { onEvent: recovery.onEvent } : {}),
+        ...(onCuaGuide
+          ? {
+              onEvent: (event) => {
+                onCuaGuide(event);
+                return recovery?.onEvent(event);
+              },
+            }
+          : recovery
+            ? { onEvent: recovery.onEvent }
+            : {}),
         ...(params.intent?.requestedDelivery === "guide"
           ? { queueDelivery: "guide" as const }
           : {}),

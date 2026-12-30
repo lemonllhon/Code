@@ -19,8 +19,8 @@ purpose-built skill, connector, API or CLI when one can complete the task.
 `mcp__node_repl__js` creates a fresh Worker per call. JavaScript globals, imports,
 module cache and any binding do not survive into the next call, so `const app`
 does **not** live past the end of the cell. The UI state itself does survive: the
-host keeps each app's accessibility state and raster, so re-binding in the next
-cell is cheap and does not re-observe.
+host keeps each app's accessibility state and raster, and re-binding in the next
+cell silently checks the window before accepting input.
 
 The first executable statement of every CUA cell must be this bootstrap, and the
 bootstrap and the actions must be in the **same** cell:
@@ -53,7 +53,10 @@ type Direction = "up" | "down" | "left" | "right" | "u" | "d" | "l" | "r";
 type MouseButton = "left" | "right" | "middle" | "l" | "r" | "m";
 type SelectionType = "text" | "cursor_before" | "cursor_after";
 type Strategy = "auto" | "a11y" | "event";
-type Appears = { kind: "appears"; role: string; name: string; timeoutMs?: number };
+type Transition =
+  | { kind: "appears" | "disappears"; role: string; name: string; timeoutMs?: number }
+  | { kind: "changed"; index: number; timeoutMs?: number };
+type Scrolled = { kind: "scrolled"; index: number; timeoutMs?: number };
 type Checked = { kind: "checked"; equals: boolean; timeoutMs?: number };
 type Value = { kind: "value"; index: number; equals: string; timeoutMs?: number };
 type Outcome = {
@@ -88,20 +91,30 @@ type AXElement = {
 
 interface Target {
   getAXState(options?: StateOptions): Promise<string>;
-  getScreenshot(options?: ObservationOptions): Promise<Uint8Array>;
-  getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
+  getScreenshot(
+    options?: ObservationOptions & { compareWithPrevious?: boolean },
+  ): Promise<Uint8Array>;
+  getAXStateAndScreenshot(
+    options?: StateOptions & { compareWithPrevious?: boolean },
+  ): Promise<StateAndScreenshot>;
   elements(): Promise<AXElement[]>;
 
   paste(text: string, options: PasteOptions & { verify: Value }): Promise<Outcome>;
   paste(text: string, options?: PasteOptions): Promise<void>;
   click(
     target: number | Vec2,
-    options: ClickOptions & { verify: Checked | Appears },
+    options: ClickOptions & { verify: Checked | Transition },
   ): Promise<Outcome>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
   drag(from: number | Vec2, to: number | Vec2, options?: DragOptions): Promise<void>;
-  pressKey(key: string, options: PressKeyOptions & { verify: Appears }): Promise<Outcome>;
+  pressKey(key: string, options: PressKeyOptions & { verify: Transition }): Promise<Outcome>;
   pressKey(key: string, options?: PressKeyOptions): Promise<void>;
+  scroll(
+    target: number,
+    direction: Direction,
+    pages: number,
+    options: { verify: Scrolled; strategy?: Strategy },
+  ): Promise<Outcome>;
   scroll(
     target: number | Vec2,
     direction: Direction,
@@ -120,7 +133,7 @@ interface Target {
   performSecondaryAction(
     elementIndex: number,
     action: string,
-    options: { verify: Appears },
+    options: { verify: Transition },
   ): Promise<Outcome>;
   performSecondaryAction(elementIndex: number, action: string): Promise<void>;
 }
@@ -155,6 +168,10 @@ declare const agent: {
   computerUse: {
     getState(options?: ObservationOptions): Promise<State>;
     getApp(target: string | AppRef): Promise<App>;
+    describePointer(target: {
+      pid: number;
+      window_id: number;
+    }): Promise<{ role: string; name: string | null; description: string | null }>;
     listApps(options?: ObservationOptions): Promise<AppInfo[]>;
     computer: Computer;
 
@@ -351,13 +368,40 @@ window changed can address an unrelated control afterwards.
 
 So when an action fails unexpectedly, or the tree reads like a different part of
 the app, check the observation's `window` block first: a modal dialog appears
-there as the captured window. Read its contents, then decide. Dismiss it only
-when it is not the intended target — press Escape, or use the dialog's own cancel
-control — and observe again afterwards. When the dialog _is_ the task, act on it.
+there as the captured window. Read its contents, then decide. Do not dismiss an unexpected dialog without
+authorization. Observe again after handling it. When the dialog _is_ the task, act on it.
 Judging "my previous action worked" from a tree that turns out to be the dialog's
 is the specific mistake this section exists to prevent: the element you were
 looking for is absent because you are reading a different window, not because
 the action removed it.
+
+## Observe safely before continuing
+
+For a pointing question use `await agent.computerUse.describePointer({ pid, window_id })`
+with a specific running window selected by the user. Write only the result needed
+to explain the control. This read-only call returns its role and public labels.
+It neither clicks nor authorizes an action. Stop if the Helper, permissions,
+pointer location or target cannot be verified. Do not substitute a screenshot.
+
+Await each action. If focus, target or a visible menu or dialog changes unexpectedly,
+pause and observe the intended window again. Never fall back to guessed coordinates.
+After a correction discard old targets and plans. Reconfirm a changed recipient,
+content or consequence before acting. Respect a takeover for the entire turn.
+
+Use the following conditions only with evidence from the same observed window.
+
+- `{ kind: "disappears", role, name }` waits for a unique, initially visible control
+  to leave the tree. A missing progress message alone cannot establish success.
+- `{ kind: "changed", index }` checks for a different readable value on the same
+  non-sensitive control. Use `value` when an exact final value matters.
+- `await app.scroll(panel.index, "down", 1, { verify: { kind: "scrolled", index: panel.index } })`
+  checks motion of multiple visible rows within that panel. Insufficient or ambiguous
+  anchors prevent confirmation. Do not keep scrolling blindly.
+
+Only when the task already calls for screenshots, two explicit screenshot reads
+with `{ compareWithPrevious: true }` in the same cell can emit a local
+`lcode_cua_visual_hint`. Its `sameBytes` field compares encoded frames. It says
+nothing about completion or permission. No extra captures are taken.
 
 ## Verified actions
 

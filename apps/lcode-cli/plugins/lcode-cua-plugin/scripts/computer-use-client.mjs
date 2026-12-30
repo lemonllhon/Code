@@ -27,6 +27,13 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createActionVerification } from "./action-verification.mjs";
 import {
+  createGuardedInput,
+  rememberObservation,
+  guardContext,
+  compareScreenshot,
+  describePointer,
+} from "./context-guard.mjs";
+import {
   parseJsonRecord,
   parseJsonValue,
   textBlocks,
@@ -232,22 +239,7 @@ function bindTarget(binding, target, what) {
         { code: "INTERNAL" },
       );
     }
-    // 本 cell 没有取过栅格时不再拒绝。
-    //
-    // 工具层的坐标目标本来就允许省略 frame_id —— schemas/parseTarget.ts 的
-    // `CoordinateTarget.frame_id` 注释写着「omitted targets bind inside the current
-    // transport」，frame-pixel-resolver 的 `bindFramePixelTarget` 也早有 explicit /
-    // implicit 两条路，implicit 走 `resolveLatestForAction()`（绑该会话最近一次可动作
-    // 栅格）。所以"必须与截图同 cell"只是这一处 throw 加出来的限制，broker 侧从来不需要。
-    //
-    // 代价（真机 2026-09-14）：node_repl 每个 cell 都是新 Worker，binding 不跨 cell，于是
-    // 每个要点坐标的 cell 都得先截一次图。模型照做前先撞一次这个错误、再补截图重来，
-    // 白花一轮。codex 的 mac 面根本没有帧凭证概念：坐标就是"最近一张 app 窗口截图的像素"，
-    // 只要会话已激活就能直接点。
-    //
-    // 放宽之后安全性不变，且仍比 codex 严：帧过期 / 被替换 / 非可动作，以及 app_ref 与该帧
-    // 真实 owner 不一致（`frame_dispatch_identity_mismatch`），都仍然 fail-closed；一次栅格
-    // 都没有过时，broker 会给出「no actionable frame is available in this transport」。
+    // 跨 cell 可沿用同一会话的最近帧，过期、owner 不符和不可操作仍由 Helper 拒绝。
     return binding.frameId
       ? { type: "coordinate", frame_id: binding.frameId, x, y }
       : { type: "coordinate", x, y };
@@ -469,6 +461,8 @@ function appStateOf(methodName, result) {
       "snapshot_mode",
       "base_state_id",
       "tree_unavailable_reason",
+      "tree_complete",
+      "tree_truncated",
     ]) {
       if (merged[key] === undefined && parsed[key] !== undefined) merged[key] = parsed[key];
     }
@@ -524,16 +518,6 @@ function advisoryTextOf(result, treeText) {
 
 // ─────────────────────────────────────────────────────────── Target
 
-/**
- * 仅由绑定与显式观察更新可寻址目标。内部回查绝不把未展示的树作为新索引基线。
- */
-function rememberObservation(binding, state) {
-  binding.stateId = state.state_id;
-  binding.observedRef = { pid: state.app.pid, window_id: state.window.window_id };
-  binding.elements = state.elements;
-  binding.needsObservation = false;
-}
-
 function createTarget(ctx, binding) {
   const { call, globals } = ctx;
 
@@ -565,8 +549,7 @@ function createTarget(ctx, binding) {
     const result = await call("get_app_state", args);
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
-    if (yieldsTree) rememberObservation(binding, state);
-    else binding.stateId = state.state_id;
+    rememberObservation(binding, state, yieldsTree);
     // Bug 根因：UIA 自绘窗口可能只返回根节点，或 children() 在本次观察中失败；
     // producer 会保留截图但不建立增量基线。客户端也必须同步清掉 treeSeen，避免下一次
     // 元素索引被误当作模型已经看过的完整树。
@@ -589,8 +572,13 @@ function createTarget(ctx, binding) {
         },
       );
     }
-    const result = await call(methodName, args);
-    assertOk(methodName, result);
+    try {
+      const result = await ctx.input(binding, methodName, args);
+      assertOk(methodName, result);
+    } catch (error) {
+      if (error?.actionSent) binding.needsObservation = true;
+      throw error;
+    }
     // 这里原先动作后无条件 `binding.stateId = undefined`，逼下一次索引解析先重新观察。
     //
     // 为什么去掉（2026-09-12，逆向 codex 后）：
@@ -623,6 +611,9 @@ function createTarget(ctx, binding) {
       // yieldsTree=false：只截图不给树文本，所以它不强制整树，也不能把自己算成基线。
       const { state, result } = await observe(options, true, false);
       const bytes = imageBytesOf(result);
+      compareScreenshot(binding, state, bytes, options, (value) =>
+        emitText(globals, value, options),
+      );
       if (!bytes) {
         throw new ComputerUseError(
           // 措辞纪律（2026-09-11 真机）：这里过去写「raise the window and retry」，
@@ -650,6 +641,9 @@ function createTarget(ctx, binding) {
     async getAXStateAndScreenshot(options) {
       const { state, result } = await observe(options, true, true);
       const screenshot = imageBytesOf(result);
+      compareScreenshot(binding, state, screenshot, options, (value) =>
+        emitText(globals, value, options),
+      );
       // 静默丢图是本轮最后一条同类缺陷（codex 这条路径同样静默：screenshot===null 时
       // 直接 return {state}，一句话不给）。真机上模型正是从"没收到图"推断出「截图没有
       // 回传（窗口在副显示器上，坐标为负）」，然后去抢用户焦点——它得到的信息量是零，
@@ -744,13 +738,17 @@ function createTarget(ctx, binding) {
           { code: "INTERNAL" },
         );
       }
-      await act("scroll", {
-        target: bindTarget(binding, target, "scroll"),
-        app_ref: binding.appRef,
-        scroll_direction: LONG_DIRECTION[dir] ?? dir,
-        scroll_amount: pages === undefined ? 1 : pages,
-        ...(options?.strategy ? { strategy: options.strategy } : {}),
-      });
+      return act(
+        "scroll",
+        {
+          target: bindTarget(binding, target, "scroll"),
+          app_ref: binding.appRef,
+          scroll_direction: LONG_DIRECTION[dir] ?? dir,
+          scroll_amount: pages === undefined ? 1 : pages,
+          ...(options?.strategy ? { strategy: options.strategy } : {}),
+        },
+        options,
+      );
     },
 
     async selectText(elementIndex, text, options) {
@@ -908,12 +906,31 @@ export async function setupComputerUseRuntime({ globals }) {
 
   const platform = globals.process?.platform ?? process.platform;
 
-  const ordinaryCall = async (methodName, args, bindingProbe, retrySignal) => {
+  const ordinaryCall = async (methodName, args, bindingProbe, retrySignal, preflight) => {
     // not-ready 是 Helper 冷启动的正常一步，不是失败：payload 明确要求"稍等后重试同一
     // 调用"。只在 retryable 为真时重试 —— possibly_sent 的动作绝不重放（见常量注释）。
     for (let attempt = 0; ; attempt += 1) {
+      // 冷启动的退避期内也可能弹出对话框，每次发送都必须复核，且不能越过 stop。
+      if (preflight) await preflight();
+      if (retrySignal.aborted)
+        throw new ComputerUseError("Computer Use stopped.", { code: "CONTROL_STOPPED" });
       bridge.assertAvailable?.();
-      const result = await bridge.call(methodName, args ?? {});
+      let result;
+      try {
+        result = await bridge.call(methodName, args ?? {});
+      } catch (error) {
+        // 连接丢失时无法证明原生写入未发生。标记结果未知，禁止冷启动重试重发。
+        if (!MUTATING_METHODS.has(methodName) || methodName === "stop_computer_control")
+          throw error;
+        throw new ComputerUseError(
+          "Input delivery is unknown. Observe again without repeating it.",
+          {
+            code: "HELPER_UNAVAILABLE",
+            actionSent: true,
+            dispatchStatus: "possibly_sent",
+          },
+        );
+      }
       const notReady = notReadyEnvelopeOf(result);
       if (!notReady) {
         // 发现失败可能在本 cell 内被捕获并恢复。提前投影会重复输出错误，还会把恢复后的 cell 标成失败。
@@ -960,28 +977,30 @@ export async function setupComputerUseRuntime({ globals }) {
     }
   };
 
+  const read = async (app_ref) => {
+    bridge.assertAvailable?.();
+    // Helper 同时返回 structuredContent 和同一棵树的 JSON 文本。内部回查直接复用
+    // 结构化表，避免反复 JSON.parse 大树以及把隐藏的树或权限错误投影到工具结果。
+    const result = await bridge.call("get_app_state", {
+      app_ref,
+      include_screenshot: false,
+      tree_shown_to_model: false,
+    });
+    const state = result?.structuredContent;
+    if (
+      !result?.isError &&
+      state?.state_id &&
+      state.app &&
+      state.window &&
+      Array.isArray(state.elements)
+    )
+      return state;
+    assertOk("get_app_state", result);
+    return appStateOf("get_app_state", result);
+  };
   const verification = createActionVerification({
-    async read(app_ref) {
-      bridge.assertAvailable?.();
-      // Helper 同时返回 structuredContent 和同一棵树的 JSON 文本。内部回查直接复用
-      // 结构化表，避免反复 JSON.parse 大树以及把隐藏的树或权限错误投影到工具结果。
-      const result = await bridge.call("get_app_state", {
-        app_ref,
-        include_screenshot: false,
-        tree_shown_to_model: false,
-      });
-      const state = result?.structuredContent;
-      if (
-        !result?.isError &&
-        state?.state_id &&
-        state.app &&
-        state.window &&
-        Array.isArray(state.elements)
-      )
-        return state;
-      assertOk("get_app_state", result);
-      return appStateOf("get_app_state", result);
-    },
+    read,
+    guard: guardContext,
     async write(methodName, args) {
       bridge.assertAvailable?.();
       const result = await bridge.call(methodName, args);
@@ -1007,7 +1026,13 @@ export async function setupComputerUseRuntime({ globals }) {
     verification.ordinary(methodName, (signal) =>
       ordinaryCall(methodName, args, bindingProbe, signal),
     );
-  const ctx = { call, globals, platform, verification };
+  const input = createGuardedInput({
+    verification,
+    read,
+    ordinaryCall,
+    ErrorType: ComputerUseError,
+  });
+  const ctx = { call, globals, platform, verification, input };
 
   /** 每个绑定目标在 Worker 内的视图；跨 cell 的真身由 shared host 的 session 持有。 */
   const createBinding = (label, appRef) => ({
@@ -1141,24 +1166,7 @@ export async function setupComputerUseRuntime({ globals }) {
   const bindApp = async (target, windowId) => {
     const binding = await resolveBinding(target, windowId);
     const app = createTarget(ctx, binding);
-    // getApp 不展示状态（2026-09-13）。它仍然做一次观察 —— 身份解析、窗口校验与索引解析
-    // 基线都要它 —— 但不再把那棵树写进输出。
-    //
-    // 根因：Codex 的 `cua.getApp()` 同样自动输出结果，但它的 kernel 是**持久**的，
-    // `const app = await cua.getApp(...)` 跨 cell 存活，所以一个会话只调一次 getApp，
-    // 那次展示确实省掉一次单独观察。LCode 的 node_repl 每个 cell 都是全新 Worker，绑定
-    // 不跨 cell，于是**每个 cell 都要重新 getApp**，那次"顺便展示"就从"一次性省一个往返"
-    // 变成了"每个 cell 都多一棵注定作废的树"。行为照抄了 Codex，前提没跟着抄。
-    //
-    // 代价不只是 token。真机实测（会话 sess_f14c07fd）：8 个 cell 里 5 个吐两棵树，
-    // 36% 的工具输出（43902/120854 字符）是被同 cell 后续观察直接覆盖的前序树；更糟的是
-    // 同一个 `[35]` 在一个 cell 的输出里指向两个不同元素（先出现的 79 元素树里是
-    // `genericelement Yanbao Maquanying Homeland`，后出现的 105 元素树里才是
-    // `button Tsinghua University`），而**只有最后那棵**是索引解析真正会用的，输出里却
-    // 没有任何标记说明这件事。读错就点到无关元素，且不会报错 —— 那个索引在旧树里合法。
-    //
-    // 想看状态就显式 getAXState()，与其它观察方法一致。
-    //
+    // getApp 仅绑定窗口，不重复展示状态。需要向调用方交付树时由显式观察方法负责。
     // 结构化元素视图。Codex 的 Target 只给字符串，但模型写的是代码，单 cell 内
     // 「观察 → 找元素 → 动作」能省一次往返；树被按优先级裁剪（targeting/format.ts 的
     // `indices are sparse` 注记）时，它还是模型拿到隐藏元素索引的唯一途径。因此它已被
@@ -1179,7 +1187,7 @@ export async function setupComputerUseRuntime({ globals }) {
         const fresh = appStateOf("get_app_state", result);
         rememberObservation(binding, fresh);
         binding.treeSeen = false;
-        return fresh.elements;
+        return structuredClone(fresh.elements);
       },
     });
     return app;
@@ -1246,6 +1254,11 @@ export async function setupComputerUseRuntime({ globals }) {
   }
 
   const cua = {
+    async describePointer(ref) {
+      return verification.ordinary("get_app_state", (signal) =>
+        describePointer(bridge, ref, signal, ComputerUseError),
+      );
+    },
     async getState(options) {
       return await inventory(options);
     },

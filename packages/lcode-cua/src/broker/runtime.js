@@ -3,6 +3,7 @@
 // - transport/凭据失败返回占位文案；Helper 已认证的产品错误保留结构化 envelope。
 // - 权限结论不缓存：Helper 在副作用发生处重新裁决权限并拥有 snapshot/index。
 // - signal 中止不抛 AbortError（桥层会折叠成协议错误丢形状），以失败形状结束。
+import { CUA_APP_ASSOCIATIONS_META_KEY } from "../contracts/host-display-contract.js";
 import { validateHelperHealth } from "./broker-health.js";
 import { DEFAULT_CALL_TIMEOUT_MS } from "./broker-client.js";
 import {
@@ -101,7 +102,33 @@ function sessionKey(context) {
   );
 }
 
-function actionPlan(method, args) {
+function actionPlan(method, args, context) {
+  if (method === "get_app_state" && Object.hasOwn(args, "pointer_only")) {
+    const ref = args.app_ref;
+    // 旧 Helper 可能忽略新字段，强制先协商。不能把指针提问降级成导出整窗内容。
+    if (
+      args.pointer_only !== true ||
+      args.include_screenshot !== false ||
+      args.tree_shown_to_model !== false ||
+      context.remoteSessionId ||
+      context.clientMode !== "desktop-continuous" ||
+      context.deliveryKind !== "desktop-continuous" ||
+      !Number.isSafeInteger(ref?.pid) ||
+      ref.pid <= 0 ||
+      !Number.isSafeInteger(ref.window_id) ||
+      ref.window_id < 0 ||
+      Object.keys(ref).some((key) => key !== "pid" && key !== "window_id") ||
+      Object.keys(args).some(
+        (key) =>
+          !["app_ref", "pointer_only", "include_screenshot", "tree_shown_to_model"].includes(key),
+      )
+    )
+      return { error: "Pointer lookup requires a local, specific window and no media." };
+    return {
+      features: ["pointerContext"],
+      fallback: "Pointer context requires a compatible local Helper.",
+    };
+  }
   if (
     method === "stop_computer_control" &&
     (!isPlainObject(args) ||
@@ -161,6 +188,44 @@ function isCallToolResult(value) {
   return isPlainObject(value) && Array.isArray(value.content);
 }
 
+// 只向调用方交付可读标签。即使回包携带额外的屏幕、字段值或诊断内容也不透传。
+function pointerResult(result, ref) {
+  const state = result?.structuredContent;
+  const hit = state?.pointer;
+  if (
+    !isCallToolResult(result) ||
+    result.isError ||
+    !isPlainObject(state) ||
+    state.app?.pid !== ref.pid ||
+    state.window?.window_id !== ref.window_id ||
+    Object.keys(state).some((key) => !["app", "window", "pointer"].includes(key)) ||
+    !isPlainObject(hit) ||
+    typeof hit.role !== "string" ||
+    !hit.role.trim() ||
+    /password|secure|protected/iu.test(hit.role) ||
+    Object.keys(hit).some((key) => !["role", "name", "description"].includes(key)) ||
+    ![hit.role, hit.name, hit.description].every(
+      (value) => value === null || (typeof value === "string" && value.length <= 1024),
+    )
+  ) {
+    return brokerProductErrorResult(
+      new BrokerError("Pointer context unavailable for this window.", {
+        code: "action_unavailable",
+      }),
+    );
+  }
+  const structuredContent = {
+    app: { pid: ref.pid },
+    window: { window_id: ref.window_id },
+    pointer: { role: hit.role, name: hit.name, description: hit.description },
+  };
+  return {
+    content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+    _meta: { [CUA_APP_ASSOCIATIONS_META_KEY]: { primary: { appKey: "pid:" + ref.pid } } },
+    structuredContent,
+  };
+}
+
 /**
  * 产品执行边界。Helper 在副作用发生处重新裁决权限并拥有 snapshot/index；这里不缓存
  * 权限结论，也不在 RPC 失败时回退到本地驱动，避免 node_repl 成为第二个输入所有者。
@@ -216,14 +281,14 @@ export function createBrokerComputerUseRuntime(options = {}) {
       const rawArgs = input.arguments ?? {};
       // 能力探测跨越异步边界，固定这一请求的目标和窗口，不能在探测后重新读取可变参数。
       const args =
-        toolName === "paste" && isPlainObject(rawArgs)
+        (toolName === "paste" || toolName === "get_app_state") && isPlainObject(rawArgs)
           ? {
               ...rawArgs,
               ...(isPlainObject(rawArgs.app_ref) ? { app_ref: { ...rawArgs.app_ref } } : {}),
               ...(isPlainObject(rawArgs.target) ? { target: { ...rawArgs.target } } : {}),
             }
           : rawArgs;
-      const plan = actionPlan(toolName, args);
+      const plan = actionPlan(toolName, args, context);
       if (plan.error)
         return brokerProductErrorResult(new BrokerError(plan.error, { code: "invalid_request" }));
       if (toolName === "stop_computer_control") stopProbes(context);
@@ -262,6 +327,8 @@ export function createBrokerComputerUseRuntime(options = {}) {
         requestSignal,
         timeoutMs,
       );
+      if (toolName === "get_app_state" && args.pointer_only === true)
+        return pointerResult(result, args.app_ref);
       return isCallToolResult(result) ? result : unavailableResult();
     },
     async closeSession(context) {

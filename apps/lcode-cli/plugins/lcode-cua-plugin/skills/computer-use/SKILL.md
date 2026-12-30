@@ -84,7 +84,10 @@ type Direction = "up" | "down" | "left" | "right" | "u" | "d" | "l" | "r";
 type MouseButton = "left" | "right" | "middle" | "l" | "r" | "m";
 type SelectionType = "text" | "cursor_before" | "cursor_after";
 type Strategy = "auto" | "a11y" | "event";
-type Appears = { kind: "appears"; role: string; name: string; timeoutMs?: number };
+type Transition =
+  | { kind: "appears" | "disappears"; role: string; name: string; timeoutMs?: number }
+  | { kind: "changed"; index: number; timeoutMs?: number };
+type Scrolled = { kind: "scrolled"; index: number; timeoutMs?: number };
 type Checked = { kind: "checked"; equals: boolean; timeoutMs?: number };
 type Value = { kind: "value"; index: number; equals: string; timeoutMs?: number };
 type Outcome = {
@@ -109,8 +112,12 @@ type PressKeyOptions = { holdSeconds?: number; strategy?: Strategy };
 
 interface Target {
   getAXState(options?: StateOptions): Promise<string>;
-  getScreenshot(options?: ObservationOptions): Promise<Uint8Array>;
-  getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
+  getScreenshot(
+    options?: ObservationOptions & { compareWithPrevious?: boolean },
+  ): Promise<Uint8Array>;
+  getAXStateAndScreenshot(
+    options?: StateOptions & { compareWithPrevious?: boolean },
+  ): Promise<StateAndScreenshot>;
   elements(): Promise<
     { index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]
   >;
@@ -119,12 +126,18 @@ interface Target {
   paste(text: string, options?: PasteOptions): Promise<void>;
   click(
     target: number | Vec2,
-    options: ClickOptions & { verify: Checked | Appears },
+    options: ClickOptions & { verify: Checked | Transition },
   ): Promise<Outcome>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
   drag(from: number | Vec2, to: number | Vec2, options?: { modifiers?: string }): Promise<void>;
-  pressKey(key: string, options: PressKeyOptions & { verify: Appears }): Promise<Outcome>;
+  pressKey(key: string, options: PressKeyOptions & { verify: Transition }): Promise<Outcome>;
   pressKey(key: string, options?: PressKeyOptions): Promise<void>;
+  scroll(
+    target: number,
+    direction: Direction,
+    pages: number,
+    options: { verify: Scrolled; strategy?: Strategy },
+  ): Promise<Outcome>;
   scroll(target: number | Vec2, direction: Direction, pages?: number): Promise<void>;
   selectText(elementIndex: number, text: string, options?: SelectTextOptions): Promise<void>;
   setValue(
@@ -138,7 +151,7 @@ interface Target {
   performSecondaryAction(
     elementIndex: number,
     action: string,
-    options: { verify: Appears },
+    options: { verify: Transition },
   ): Promise<Outcome>;
   performSecondaryAction(elementIndex: number, action: string): Promise<void>;
 }
@@ -153,6 +166,10 @@ declare const agent: {
   computerUse: {
     getState(options?: ObservationOptions): Promise<State>;
     getApp(target: string | AppRef): Promise<App>;
+    describePointer(target: {
+      pid: number;
+      window_id: number;
+    }): Promise<{ role: string; name: string | null; description: string | null }>;
     listApps(options?: ObservationOptions): Promise<AppInfo[]>;
     computer: Record<string, (args: object) => Promise<unknown>>;
 
@@ -164,6 +181,34 @@ declare const agent: {
 
 The full reference is `agent.documentation.get("computer-use")`, fetched on demand;
 read it only for an argument shape or response field this page does not give.
+
+## Observe safely before continuing
+
+For a pointing question use `await agent.computerUse.describePointer({ pid, window_id })`
+with a specific running window selected by the user. Write only the result needed
+to explain the control. This read-only call returns its role and public labels.
+It neither clicks nor authorizes an action. Stop if the Helper, permissions,
+pointer location or target cannot be verified. Do not substitute a screenshot.
+
+Await each action. If focus, target or a visible menu or dialog changes unexpectedly,
+pause and observe the intended window again. Never fall back to guessed coordinates.
+After a correction discard old targets and plans. Reconfirm a changed recipient,
+content or consequence before acting. Respect a takeover for the entire turn.
+
+Use the following conditions only with evidence from the same observed window.
+
+- `{ kind: "disappears", role, name }` waits for a unique, initially visible control
+  to leave the tree. A missing progress message alone cannot establish success.
+- `{ kind: "changed", index }` checks for a different readable value on the same
+  non-sensitive control. Use `value` when an exact final value matters.
+- `await app.scroll(panel.index, "down", 1, { verify: { kind: "scrolled", index: panel.index } })`
+  checks motion of multiple visible rows within that panel. Insufficient or ambiguous
+  anchors prevent confirmation. Do not keep scrolling blindly.
+
+Only when the task already calls for screenshots, two explicit screenshot reads
+with `{ compareWithPrevious: true }` in the same cell can emit a local
+`lcode_cua_visual_hint`. Its `sameBytes` field compares encoded frames. It says
+nothing about completion or permission. No extra captures are taken.
 
 ## Verify consequential changes
 

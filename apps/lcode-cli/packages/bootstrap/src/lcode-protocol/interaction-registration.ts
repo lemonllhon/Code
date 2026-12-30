@@ -1,3 +1,4 @@
+import { isComputerUseCell } from "@lcode/core";
 import {
   SESSION_ENTRY_USER_INPUT_AUTO_RESOLUTION,
   type PermissionBrokerRequest,
@@ -16,6 +17,12 @@ export function createInteractionRegistrationOptions(
   return {
     sessionId: String(request.sessionId),
     kind,
+    ...(!request.origin &&
+    request.turnId &&
+    request.toolName === "mcp__node_repl__js" &&
+    isComputerUseCell(request.input)
+      ? { cuaTurnId: String(request.turnId) }
+      : {}),
     ...(initialAutoResolution ? { initialAutoResolution } : {}),
     ...(kind === "askUserQuestion" && context
       ? {

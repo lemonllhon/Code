@@ -1865,6 +1865,9 @@ export const lcodeBrowserAmbientContextSchema = z
   .strict();
 export type LCodeBrowserAmbientContext = z.infer<typeof lcodeBrowserAmbientContextSchema>;
 
+/** 仅由本机桌面 Host 在 V4 命令边界写入，不持久化或作为电脑输入权限。 */
+export const lcodeLocalCuaGuideSchema = z.literal(true);
+
 export const lcodeSessionSendParamsSchema = z
   .object({
     sessionId: nonEmptyString,

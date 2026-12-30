@@ -66,6 +66,8 @@ export type V4InteractionAutoResolution =
 
 export interface V4InteractionRegistrationOptions {
   sessionId: string;
+  /** 首次电脑操作进入审批时还没有 ToolCallStarted，仅标记本机会话的对应申请。 */
+  cuaTurnId?: string;
   kind: "askUserQuestion" | "other";
   fullAccess?: () => Promise<void>;
   initialAutoResolution?: V4InteractionAutoResolution;
@@ -164,6 +166,15 @@ export class V4InteractionRegistry {
     this.remove(interactionId, entry);
     entry.resolve(answer);
     return true;
+  }
+
+  pendingCuaApprovals(sessionId: string, turnId: string): string[] {
+    const ids: string[] = [];
+    for (const [id, entry] of this.pending) {
+      if (entry.options?.sessionId === sessionId && entry.options.cuaTurnId === turnId)
+        ids.push(id);
+    }
+    return ids;
   }
 
   /** 带权限副作用的应答只对已登记的同 session 能力开放；失败保留请求供重试。 */

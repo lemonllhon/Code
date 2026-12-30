@@ -248,6 +248,7 @@ import type {
   LCodeAgentWorkspaceConfigSubscribeParams,
 } from "./lcodeAgent.js";
 import { buildProviderRuntimeHeadersLogContext } from "./providerRuntimeHeadersLog.js";
+import { withLocalCuaGuideSource } from "./cuaGuideSource.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -5527,8 +5528,9 @@ export function createLCodeAgentService(
                 };
               }
             }
-            const { activationWorkspace: _untrustedActivation, ...wireEnvelope } = envelope;
             const connection = readTrustedLCodeAgentV4Connection(params);
+            const { activationWorkspace: _untrustedActivation, ...wireEnvelope } =
+              withLocalCuaGuideSource(envelope, params, connection?.clientMode);
             let activationWorkspace: LCodeWorkspaceRef | undefined;
             if (connection && envelope.type === "sendText" && envelope.sessionId) {
               const ownershipKey = v4SubscriptionOwnershipKey({

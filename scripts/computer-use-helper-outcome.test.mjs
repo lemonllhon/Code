@@ -238,3 +238,131 @@ for (const platform of ["win32", "linux", "darwin"]) {
     },
   );
 }
+
+// 联测新旧 Helper。唯一的指针位置、窗口、控件和动作都由当前用例创建。
+for (const platform of ["win32", "darwin", "linux"]) {
+  test(
+    "CUA bound pointer, transitions and overlay safety on " + platform,
+    { skip: !root && "Set LCODE_CUA_HELPER_SOURCE to the cua-helper checkout" },
+    async (t) => {
+      const fromHelper = (file) => import(pathToFileURL(resolve(root, "src/helper", file)).href);
+      const { createXa11yProducer } = await fromHelper("producer/xa11y-producer.js");
+      const { createHelperBackend } = await fromHelper("helper-backend.js");
+      const { setupComputerUseRuntime } = await import(url);
+      const ref = { pid: 42, window_id: 7 };
+      const box = { x: 0, y: 0, width: 500, height: 200 };
+      const base = { pid: 42, visible: true, enabled: true, raw: {}, children: async () => [] };
+      let presses = 0,
+        shots = 0,
+        reads = 0,
+        overlay = false;
+      const button = {
+        ...base,
+        role: "button",
+        stableId: "save",
+        name: "Apply",
+        description: "Apply changes",
+        bounds: { ...box, width: 64, height: 64 },
+        actions: ["press"],
+        press() {
+          presses++;
+        },
+      };
+      const progress = { ...base, role: "status", stableId: "progress", name: "Pending" };
+      const counter = {
+        ...base,
+        role: "label",
+        stableId: "counter",
+        get value() {
+          return String(presses);
+        },
+      };
+      const dialog = { ...base, role: "dialog", name: "other", stableId: "modal" };
+      const win = {
+        ...base,
+        role: "window",
+        stableId: "7",
+        raw: { window_id: 7, main: true },
+        active: true,
+        name: "Fixture",
+        bounds: box,
+        async children() {
+          return [button, counter, ...(presses ? [] : [progress]), ...(overlay ? [dialog] : [])];
+        },
+      };
+      const app = { name: "Fixture", pid: 42, isForeground: true, windows: async () => [win] };
+      const producer = createXa11yProducer({
+        platform,
+        readPointer: () => ({ ...ref, x: 12, y: 13 }),
+        loadXa11y: async () => ({
+          App: { list: async () => [app] },
+          screenshot() {
+            shots++;
+            throw new Error("No capture allowed");
+          },
+        }),
+      });
+      const backend = createHelperBackend({ producer });
+      const runtime = createComputerUseRuntime({
+        brokerSocketPath: "fixture",
+        brokerCapability: "fixture",
+        brokerGeneration: 2,
+        async callBrokerMethod(req) {
+          if (req.method === "broker_info") return backend.broker_info();
+          if (req.params.method === "get_app_state") reads++;
+          try {
+            return (await backend.execute(req.params, { connectionSignal: req.signal })).result;
+          } catch (error) {
+            throw new BrokerError(error.message, error);
+          }
+        },
+      });
+      t.after(async () => {
+        await runtime.dispose();
+        await backend.dispose();
+      });
+      const globals = {
+        [Symbol.for("lcode.node-repl.computer-use-bridge")]: {
+          call: (toolName, args) =>
+            runtime.execute({
+              toolName,
+              arguments: args,
+              context: {
+                sessionId: "s",
+                workspaceKey: "local",
+                turnId: "turn",
+                runtimeScope: "main",
+                clientMode: "desktop-continuous",
+                deliveryKind: "desktop-continuous",
+              },
+            }),
+        },
+      };
+      const sdk = await setupComputerUseRuntime({ globals });
+      if (backend.broker_info().features.includes("pointerContext")) {
+        assert.deepEqual(await sdk.describePointer(ref), {
+          role: "button",
+          name: "Apply",
+          description: "Apply changes",
+        });
+        assert.equal(reads, 1);
+      } else {
+        await assert.rejects(sdk.describePointer(ref), { code: "ACTION_UNAVAILABLE" });
+        assert.equal(reads, 0);
+      }
+      const target = await sdk.getApp(ref);
+      await target.elements();
+      const removed = await target.click(1, {
+        verify: { kind: "disappears", role: "status", name: "Pending" },
+      });
+      assert.equal(removed.reason, "disappeared");
+      await target.elements();
+      const changed = await target.click(1, { verify: { kind: "changed", index: 2 } });
+      assert.equal(changed.reason, "value_changed");
+      overlay = true;
+      await assert.rejects(target.click(1), { code: "STALE_STATE", actionSent: false });
+      assert.equal(presses, 2);
+      assert.equal(shots, 0);
+    },
+  );
+}

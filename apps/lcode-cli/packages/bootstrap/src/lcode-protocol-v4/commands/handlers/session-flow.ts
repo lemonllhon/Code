@@ -208,8 +208,6 @@ async function sendText(
   }
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, payload.attachments);
   const submittedExecutionState = resolveSubmittedExecutionState(record, payload);
-  const submissionIntent = (options: Parameters<typeof inputIntentMetadata>[1]) =>
-    inputIntentMetadata(envelope, { ...options, ...submittedExecutionState });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
   const forceStartNow = payload.requestedDelivery === "startNow";
   const foregroundPromotionLeaseId = forceStartNow ? `send-now:${envelope.commandId}` : undefined;
@@ -264,9 +262,8 @@ async function sendText(
     );
   }
   let started;
-  // 附件命令面：AttachmentRef → TurnAttachment 在闸门后映射（active turn 已排除）。
   try {
-    const intent = submissionIntent({
+    const intent = inputIntentMetadata(envelope, {
       text: payload.text,
       requestedDelivery:
         payload.requestedDelivery ??
@@ -278,10 +275,12 @@ async function sendText(
           : {}),
       attachmentRefs: payload.attachments,
       ...contextRefs,
+      ...submittedExecutionState,
     });
     started = await startPromptTurn(host, record, {
       content: payload.text,
       checkoutRecovery: "defer",
+      localCuaGuideSession: envelope.localCuaGuide ? envelope.sessionId : undefined,
       ...(payload.browserAmbientContext
         ? { browserAmbientContext: payload.browserAmbientContext }
         : {}),

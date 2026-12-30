@@ -1,11 +1,24 @@
 // 只有 SDK 负责组合「一次写入 + 条件回读」。不新增底层工具，不保存输入或历史树。
 import { setTimeout as delay } from "node:timers/promises";
+import { createScrollCheck } from "./scroll-evidence.mjs";
 
 const kinds = {
   appears: ["role", "name"],
+  disappears: ["role", "name"],
+  changed: ["index"],
+  scrolled: ["index"],
   value: ["index", "equals"],
   checked: ["equals"],
 };
+const changeMethods = new Set(["left_click", "key", "perform_action"]);
+const confirmedReasons = new Set([
+  "appeared",
+  "disappeared",
+  "value_changed",
+  "scrolled",
+  "value_matched",
+  "checked_matched",
+]);
 
 function parseGoal(verify, method, args) {
   if (!verify || typeof verify !== "object" || Array.isArray(verify)) return;
@@ -22,14 +35,30 @@ function parseGoal(verify, method, args) {
   )
     return;
   if (method === "left_click" && args.click_count !== 1) return;
-  if (kind === "appears") {
-    if (!["left_click", "key", "perform_action"].includes(method)) return;
+  if (kind === "appears" || kind === "disappears") {
+    if (!changeMethods.has(method)) return;
     if (![verify.role, verify.name].every((value) => typeof value === "string" && value.trim()))
       return;
     return { kind, role: verify.role, name: verify.name, timeoutMs };
   }
   const index = verify.index === undefined ? args.target?.index : verify.index;
   if (!Number.isSafeInteger(index) || index < 0) return;
+  if (kind === "changed") {
+    if (verify.index === undefined || !changeMethods.has(method)) return;
+    return { kind, index, timeoutMs };
+  }
+  if (kind === "scrolled") {
+    if (
+      method !== "scroll" ||
+      args.target?.type !== "element" ||
+      args.target.index !== verify.index ||
+      !["up", "down", "left", "right"].includes(args.scroll_direction) ||
+      !Number.isFinite(args.scroll_amount) ||
+      args.scroll_amount <= 0
+    )
+      return;
+    return { kind, index, timeoutMs, checkScroll: createScrollCheck(args.scroll_direction) };
+  }
   if (kind === "checked") {
     if (method !== "left_click" || typeof verify.equals !== "boolean") return;
     return { kind, index, equals: verify.equals, timeoutMs };
@@ -56,7 +85,57 @@ function uniqueRow(rows, expected) {
   return found;
 }
 
+function readableValue(row) {
+  return (
+    row.sensitive !== true &&
+    !/password|secure|protected/iu.test(row.role) &&
+    typeof row.value === "string"
+  );
+}
+
+// Helper 1.0.9 即使输出增量文本也带完整的 elements 数组。仅根节点、断裂索引
+// 或切换根对象都可能使控件暂时消失，不能把这类丢失算成操作结果。
+function completeTree(rows, root) {
+  if (
+    !Array.isArray(rows) ||
+    rows.length < 2 ||
+    !root?.role ||
+    rows[0]?.role !== root.role ||
+    rows[0].parent_index !== root.parent_index ||
+    rows[0].stable_id !== root.stable_id
+  )
+    return false;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i]?.index !== i) return false;
+    const parent = rows[i].parent_index;
+    if (
+      (root.parent_index !== undefined || parent !== undefined) &&
+      (i === 0 ? parent !== null : !Number.isSafeInteger(parent) || parent < 0 || parent >= i)
+    )
+      return false;
+  }
+  return true;
+}
+
+function checkDisappearance(goal, rows, initial) {
+  const matches = rows.filter((row) => row.role === goal.role && row.name === goal.name);
+  if (matches.length > 1) return "ambiguous";
+  if (initial) {
+    if (!matches.length || matches[0].visible !== true) return "not_visible";
+    if (!uniqueRow(rows, matches[0])) return "target_changed";
+    goal.stableId = matches[0].stable_id;
+    return;
+  }
+  if (matches.length) {
+    if (matches[0].stable_id !== goal.stableId || !uniqueRow(rows, matches[0]))
+      return "target_changed";
+    return;
+  }
+  return rows.some((row) => row.stable_id === goal.stableId) ? "target_changed" : "disappeared";
+}
+
 function checkCondition(goal, original, rows, initial, method) {
+  if (goal.kind === "disappears") return checkDisappearance(goal, rows, initial);
   if (goal.kind === "appears") {
     const hits = rows.filter(
       (row) => row.visible === true && row.role === goal.role && row.name === goal.name,
@@ -67,9 +146,19 @@ function checkCondition(goal, original, rows, initial, method) {
   }
   const row = uniqueRow(rows, original);
   if (!row || (initial && row.index !== goal.index)) return "target_changed";
+  if (goal.kind === "scrolled") return goal.checkScroll(row, rows, initial ? original : undefined);
+  if (goal.kind === "changed") {
+    if (!readableValue(row) || row.visible !== true) return "unreadable";
+    if (row.name !== original.name) return "target_changed";
+    if (initial) {
+      if (!readableValue(original) || original.value !== row.value) return "value_already_changed";
+      goal.previousValue = row.value;
+      return;
+    }
+    return row.value !== goal.previousValue ? "value_changed" : undefined;
+  }
   if (goal.kind === "value") {
-    if (/password|secure|protected/iu.test(row.role) || typeof row.value !== "string")
-      return "unreadable";
+    if (!readableValue(row)) return "unreadable";
     // UIA 经常同时标记容器和输入框为 focused。可编辑目标只能有一个，
     // 另一个聚焦编辑框即使在回读时才出现，也不能让这次输入得到成功结论。
     if (
@@ -107,7 +196,7 @@ async function withinReadBudget(read, deadline, signal) {
   }
 }
 
-export function createActionVerification({ read, write, emit }) {
+export function createActionVerification({ read, write, emit, guard }) {
   let active;
   let inFlight = 0;
   let retries = new AbortController();
@@ -117,7 +206,7 @@ export function createActionVerification({ read, write, emit }) {
     let observations = 0,
       dispatch = "not_sent";
     function done(reason) {
-      const confirmed = ["appeared", "value_matched", "checked_matched"].includes(reason);
+      const confirmed = dispatch === "sent" && confirmedReasons.has(reason);
       const status = confirmed
         ? "confirmed"
         : dispatch === "not_sent"
@@ -137,7 +226,7 @@ export function createActionVerification({ read, write, emit }) {
       return out;
     }
     if (active || inFlight) return done("busy");
-    if (binding.needsObservation) return done("observe_first");
+    if (binding.needsObservation || binding.contextInvalid) return done("observe_first");
     const goal = parseGoal(options.verify, method, args);
     if (!goal) return done("invalid_condition");
     const { pid, window_id } = binding.observedRef ?? {};
@@ -149,13 +238,18 @@ export function createActionVerification({ read, write, emit }) {
     )
       return done("window_changed");
     const app_ref = { pid, window_id };
+    // 先验证展示给模型的编号。旧基线若有重复下标，仅校验新树会让 find
+    // 悄悄采用第一项，无法确定用户想观察哪个控件。
+    const requiresTree = ["disappears", "changed", "scrolled"].includes(goal.kind);
+    const root = binding.elements?.[0];
+    if (requiresTree && !completeTree(binding.elements, root)) return done("unreadable");
     const original = binding.elements?.find((row) => row.index === goal.index);
-    if (goal.kind !== "appears" && !uniqueRow(binding.elements ?? [], original))
+    if (goal.index !== undefined && !uniqueRow(binding.elements ?? [], original))
       return done("target_changed");
 
     active = new AbortController();
     const { signal } = active;
-    let previous = binding.stateId;
+    const observationsSeen = new Set([binding.stateId]);
     async function inspect(initial, deadline) {
       const state = await withinReadBudget(
         () => {
@@ -173,12 +267,20 @@ export function createActionVerification({ read, write, emit }) {
         return "window_changed";
       if (
         state.tree_unavailable_reason ||
+        (state.tree_complete !== undefined && state.tree_complete !== true) ||
+        state.tree_truncated ||
+        (requiresTree && !completeTree(state.elements, root)) ||
         typeof state.state_id !== "string" ||
         !state.state_id ||
-        state.state_id === previous
+        observationsSeen.has(state.state_id)
       )
         return "unreadable";
-      previous = state.state_id;
+      observationsSeen.add(state.state_id);
+      const blocked = guard?.(binding, method, args, state, initial);
+      if (blocked) {
+        binding.contextInvalid = true;
+        return blocked;
+      }
       return checkCondition(goal, original, state.elements, initial, method);
     }
     try {

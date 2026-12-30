@@ -28,6 +28,7 @@ import {
 } from "./workspace-hook-review.js";
 import {
   lcodeBrowserAmbientContextSchema,
+  lcodeLocalCuaGuideSchema,
   lcodeProtocolMcpServerSchema,
 } from "../lcode-protocol/index.js";
 import { conversationContextRefsSchema } from "./shared-context-ref.js";
@@ -324,6 +325,7 @@ export const commandEnvelopeSchema = z.object({
   ttft: localTtftContextSchema.optional(),
   // 仅 Host 在可信路由上为冷发送构造；CLI 必须与持久化归属核对。
   activationWorkspace: lcodeWorkspaceRefSchema.optional(),
+  localCuaGuide: lcodeLocalCuaGuideSchema.optional(),
   // uuid v7，客户端生成，重试不变。
   commandId: z.string(),
   clientId: z.string(),
