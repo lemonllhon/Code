@@ -135,7 +135,9 @@ test(
       await helper;
     });
     assert.equal(initial.helperVersion, (await readPinnedCuaHelperReleaseConfig()).version);
-    assert.ok(initial.features.includes("windowPreview"));
+    for (const feature of ["windowPreview", "safeInput", "turnTakeover", "pasteTarget"]) {
+      assert.ok(initial.features.includes(feature), `Helper missing ${feature}`);
+    }
     assert.ok(!initial.features.includes("richPaste"));
     const service = createCuaPipSessionService({
       parentPort: fixture.port,

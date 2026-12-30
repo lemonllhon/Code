@@ -140,6 +140,8 @@ test("production spawn requests pipes and wires structured logs, raw stderr and 
       import {PassThrough} from 'node:stream';
       export const spawned=[];
       export const app={},BrowserWindow={},clipboard={},screen={};
+      // 输入自检引入了 dialog。普通 Host 启动只加载模块，不应在用户确认前弹窗。
+      export const dialog={showMessageBox(){throw new Error("Unexpected input test on Host startup")}};
       export class MessageChannelMain {port1={};port2={}}
       export const utilityProcess={fork(modulePath,args,options){
         const child=Object.assign(new EventEmitter(),{pid:42,postMessage(){},

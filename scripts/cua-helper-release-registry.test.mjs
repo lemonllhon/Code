@@ -15,7 +15,7 @@ import {
 } from "./cua-helper-release-registry.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
-const version = "1.0.8";
+const version = "1.0.9";
 const sourceId = "1".repeat(64);
 const sourceCommit = "2".repeat(40);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");

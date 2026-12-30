@@ -1,21 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { join, resolve } from "node:path";
+import { readPinnedCuaHelperReleaseConfig } from "../../../scripts/cua-helper-release-registry.mjs";
 import {
   resolvePackagedProbe,
   exerciseFixture,
   assertPackagedHelperIdentity,
 } from "./packaged-fixture.mjs";
 
-test("packaged probe requires a live Helper with the pinned version and matching PID", () => {
-  const health = { pid: 31, helperVersion: "1.0.8" };
-  assert.doesNotThrow(() => assertPackagedHelperIdentity(health, 31, "1.0.8"));
-  assert.throws(() => assertPackagedHelperIdentity({ pid: 31 }, 31, "1.0.8"), /version/u);
+test("packaged probe requires a live Helper with the pinned version and matching PID", async () => {
+  const { version } = await readPinnedCuaHelperReleaseConfig();
+  const health = { pid: 31, helperVersion: version };
+  assert.doesNotThrow(() => assertPackagedHelperIdentity(health, 31, version));
+  assert.throws(() => assertPackagedHelperIdentity({ pid: 31 }, 31, version), /version/u);
   assert.throws(
-    () => assertPackagedHelperIdentity({ ...health, helperVersion: "1.0.7" }, 31, "1.0.8"),
+    () => assertPackagedHelperIdentity({ ...health, helperVersion: "1.0.8" }, 31, version),
     /version/u,
   );
-  assert.throws(() => assertPackagedHelperIdentity(health, 32, "1.0.8"), /PID/u);
+  assert.throws(() => assertPackagedHelperIdentity(health, 32, version), /PID/u);
 });
 
 test("packaged probes target the matrix architecture and the embedded Helper", () => {
