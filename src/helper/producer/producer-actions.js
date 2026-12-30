@@ -38,22 +38,25 @@ export function createProducerActions({
   }
 
   async function prepareCoordinatePointer(context, sim, target, forceUnknownMove = false) {
-    // 测试窗口在异步初始化模拟器时也可能失焦，不能点击用户刚切换到的窗口。
-    if (context.requireForeground)
-      await verifyStillForeground(context, target.resolved, target.frame);
+    // 异步初始化模拟器时也可能失焦，不能点击用户刚切换到的窗口。
+    await verifyStillForeground(context, target.resolved, target.frame);
     if (target.kind !== "coordinate") {
       lastPointerPoint = undefined;
       return;
     }
     const destination = [target.nativeTarget[0], target.nativeTarget[1]];
-    if (motion.profile === "smooth" && lastPointerPoint) {
+    if (motion.profile !== "smooth" || (!lastPointerPoint && !forceUnknownMove)) return;
+    if (lastPointerPoint) {
       await moveAlongConfiguredPath(context, sim, lastPointerPoint, destination);
-    } else if (motion.profile === "smooth" && forceUnknownMove) {
+    } else {
       checkActive(context);
       await sim.moveTo(destination);
       context.sent = true;
       lastPointerPoint = destination;
     }
+    // 移动期间切换显示器或缩放会改变目标。移动已发生时保留部分派发状态，
+    // 按下鼠标或滚动之前再次复核窗口与捕获时的原始几何，不抢回前台。
+    await verifyStillForeground(context, target.resolved, target.frame);
   }
 
   function rememberCoordinateTarget(target) {
@@ -133,6 +136,7 @@ export function createProducerActions({
     const sim = await inputSim();
     await invokeAction(context, async () => {
       if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
+        await verifyStillForeground(context, to.resolved, from.frame ?? to.frame);
         await sim.drag(from.nativeTarget, to.nativeTarget, { held: params.modifiers });
         rememberCoordinateTarget(to);
         return;
@@ -148,6 +152,7 @@ export function createProducerActions({
           await sim.keyDown(modifier);
           context.sent = true;
           held.push(modifier);
+          await verifyStillForeground(context, from.resolved, from.frame);
         }
         checkActive(context);
         await sim.mouseDown("left");
@@ -230,7 +235,7 @@ export function createProducerActions({
       const sim = await inputSim();
       if (target) {
         if (target.kind === "element") {
-          if (context.requireForeground) await verifyStillForeground(context, resolved);
+          await verifyStillForeground(context, resolved);
           await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
         } else {
           await invokeAction(context, async () => {
@@ -289,13 +294,15 @@ export function createProducerActions({
     for (let count = 0; count < params.repeat; count += 1) {
       // 重复输入之间允许 Broker 收到停止请求。失焦即结束，不能自动重新夺回焦点。
       if (count) await yieldToBroker();
-      if (count || context.requireForeground) await verifyStillForeground(context, resolved);
+      await verifyStillForeground(context, resolved);
       if (params.holdSeconds > 0) {
         const pressed = [];
         try {
           for (const held of params.chord.held) {
             await invokeAction(context, () => sim.keyDown(held));
             pressed.push(held);
+            // 组合键先按修饰键，再遇到窗口切换时必须经 finally 释放，不能继续派发。
+            await verifyStillForeground(context, resolved);
           }
           await invokeAction(context, () => sim.keyDown(params.chord.key));
           pressed.push(params.chord.key);

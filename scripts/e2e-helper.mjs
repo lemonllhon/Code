@@ -21,6 +21,7 @@ import {
 } from "../src/contracts/broker-helper-constants.js";
 import { findOfficialCuaFrameContentPair } from "../src/contracts/frame-contract.js";
 import { createComputerUseRuntime } from "../index.js";
+import { percentiles } from "./observation-metrics.mjs";
 
 const enabled = process.env.LCODE_CUA_HELPER_E2E === "1";
 if (!enabled) {
@@ -151,6 +152,8 @@ try {
   await ready;
   const health = await probeHelperHealth(socketPath, { capability, generation, timeoutMs: 5000 });
   assert.equal(health.pid, child.pid);
+  assert.ok(health.features.includes("safeInput"));
+  assert.ok(health.features.includes("turnTakeover"));
   fixture = await launchDesktopFixture();
   const { pid, title } = fixture;
   const rows = await runtime.execute({
@@ -186,6 +189,50 @@ try {
   console.log(
     `e2e-helper: fixture tree + screenshot ok (${frameRef.width}x${frameRef.height}, ${state.structuredContent.elements.length} elements)`,
   );
+
+  if (process.env.LCODE_CUA_BENCHMARK === "1") {
+    const samples = 20;
+    const treeMs = [];
+    const captureMs = [];
+    const pngBytes = [];
+    for (let i = 0; i < samples; i++) {
+      for (const include_screenshot of [false, true]) {
+        const start = performance.now();
+        const sample = await runtime.execute({
+          toolName: "get_app_state",
+          arguments: {
+            app_ref: { pid, ...(window_id === null ? {} : { window_id }) },
+            include_screenshot,
+          },
+          context,
+        });
+        const elapsed = performance.now() - start;
+        assert.equal(sample.structuredContent?.app?.pid, pid);
+        assert.equal(sample.structuredContent?.window?.title, title);
+        assert.equal(sample.structuredContent?.window?.window_id, window_id);
+        if (include_screenshot) {
+          const pair = findOfficialCuaFrameContentPair(sample.content);
+          assert.ok(pair, "Missing benchmark screenshot");
+          captureMs.push(elapsed);
+          pngBytes.push(Buffer.byteLength(pair.image.data, "base64"));
+        } else {
+          assert.ok(!sample.content.some(({ type }) => type === "image"));
+          treeMs.push(elapsed);
+        }
+      }
+    }
+    console.log(
+      "e2e-helper:",
+      JSON.stringify({
+        mode: "native",
+        platform: process.platform,
+        samples,
+        treeMs: percentiles(treeMs),
+        treeWithScreenshotMs: percentiles(captureMs),
+        pngBytes: percentiles(pngBytes),
+      }),
+    );
+  }
 
   await runtime.closeSession(context);
   await callBrokerMethod({

@@ -3,6 +3,7 @@ import { TREE_UNAVAILABLE_REASON, mapXa11yError, producerError } from "./produce
 import {
   canonicalAppRef,
   captureElementTree,
+  containsDesktopPoint,
   diffElements,
   readBounds,
   readProperty,
@@ -96,7 +97,10 @@ export function createProducerObserver({
         checkActive(context);
         const captured = await captureScreenshot(module, resolved.window.handle);
         frame = {
-          ...captured,
+          // 只保留原生映射，不把已交付给调用方的 PNG 另存一份到窗口缓存。
+          shot: captured.shot,
+          width: captured.width,
+          height: captured.height,
           frameId: makeId(),
           // 原生像素映射固定在截屏时。之后的无图绑定只能沿用这份几何，不能改写旧帧。
           windowBounds,
@@ -158,8 +162,6 @@ export function createProducerObserver({
       app,
       window,
       appRef: canonicalAppRef(app, window),
-      appHandle: resolved.app.handle,
-      windowHandle: resolved.window.handle,
       windowIdentityStable: resolved.windowIdentityStable,
       entries,
       frame,
@@ -167,7 +169,8 @@ export function createProducerObserver({
     };
     sessionSnapshots.set(resolved.targetKey, snapshot);
     if (params.treeShownToModel && resolved.windowIdentityStable && !treeUnavailable) {
-      sessionBaselines.set(resolved.targetKey, snapshot);
+      // 差量基线只需要控件和编号。静默取图更新后旧截图的原生像素可以及时释放。
+      sessionBaselines.set(resolved.targetKey, { stateId, entries });
     }
 
     return {
@@ -264,12 +267,15 @@ export function createProducerObserver({
     if (target.x >= frame.width || target.y >= frame.height) {
       throw producerError("INVALID_REQUEST", "coordinate is outside the referenced raster");
     }
-    const desktop = frame.shot.imageToDesktop(target.x, target.y);
-    if (
-      !Array.isArray(desktop) ||
-      desktop.length !== 2 ||
-      desktop.some((coordinate) => typeof coordinate !== "number" || !Number.isFinite(coordinate))
-    ) {
+    // 混合缩放的截图不能按单一 scale 反算。副屏负坐标合法，显示器空洞和
+    // 窗外点不能交给系统输入，也不能把原生换算异常直接带给上层。
+    let desktop;
+    try {
+      desktop = frame.shot.imageToDesktop(target.x, target.y);
+    } catch {
+      desktop = undefined;
+    }
+    if (!containsDesktopPoint(frame.windowBounds, desktop)) {
       throw producerError("STALE_STATE", "xa11y coordinate mapping failed", {
         retry: "reobserve",
       });
@@ -344,12 +350,9 @@ export function createProducerObserver({
   function expectedField(target) {
     if (!target || target.snapshot.treeUnavailable) return undefined;
     if (target.kind === "element") return target.entry;
-    const [x, y] = target.nativeTarget;
-    const fields = target.snapshot.entries.filter(({ row }) => {
-      if (!row.editable || !row.bounds) return false;
-      const [left, top, width, height] = row.bounds;
-      return x >= left && x < left + width && y >= top && y < top + height;
-    });
+    const fields = target.snapshot.entries.filter(
+      ({ row }) => row.editable && containsDesktopPoint(row.bounds, target.nativeTarget),
+    );
     return fields.length === 1 ? fields[0] : undefined;
   }
 

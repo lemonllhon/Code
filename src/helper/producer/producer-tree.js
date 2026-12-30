@@ -80,6 +80,15 @@ export function sameWindowGeometry(captured, current) {
   );
 }
 
+export function containsDesktopPoint(bounds, point) {
+  if (!bounds || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) {
+    return false;
+  }
+  const [x, y] = point;
+  const [left, top, width, height] = bounds;
+  return x >= left && x < left + width && y >= top && y < top + height;
+}
+
 export function appRecord(app) {
   const root = typeof app?.asElement === "function" ? app.asElement() : undefined;
   const raw = readRaw(root);
@@ -164,7 +173,10 @@ export function matchesLaunchedApp(record, ref, installed, platform) {
 
 export function internalWindowIdentity(window, record) {
   const stableId = readProperty(window, "stableId");
-  if (typeof stableId === "string" && stableId.length > 0) return `stable:${stableId}`;
+  // 同一应用重建窗口后可能沿用辅助功能标识。已有原生窗口号时两者必须同时匹配。
+  if (typeof stableId === "string" && stableId.length > 0) {
+    return `stable:${record.window_id}:${stableId}`;
+  }
   if (record.window_id !== null) return `native:${record.window_id}`;
   return null;
 }
@@ -253,13 +265,20 @@ export async function captureElementTree(root, maxElements, context) {
   return { entries, treeUnavailable };
 }
 
-function elementFingerprint(row) {
-  return JSON.stringify({
-    ...row,
-    index: undefined,
-    parent_index: undefined,
-    depth: undefined,
-  });
+function equalElementRows(previous, current) {
+  // pureElementRow 总是产生同形状的标量、矩形与字符串数组。大树中逐行两次
+  // JSON 序列化会重复复制未变的长文本。结构位置仍由 path 标识，忽略重编号。
+  for (const key in current) {
+    if (key === "index" || key === "parent_index" || key === "depth") continue;
+    const a = previous[key];
+    const b = current[key];
+    if (a === b) continue;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+  }
+  return true;
 }
 
 export function sameObservedElement(previous, current, shownEntries, currentEntries) {
@@ -274,20 +293,21 @@ export function sameObservedElement(previous, current, shownEntries, currentEntr
 }
 
 export function diffElements(previousEntries, currentEntries) {
-  const previous = new Map(previousEntries.map((entry) => [entry.path, entry]));
-  const current = new Map(currentEntries.map((entry) => [entry.path, entry]));
+  const remaining = new Map();
+  for (const entry of previousEntries) remaining.set(entry.path, entry.row);
   const added = [];
   const updated = [];
   const removed = [];
-  for (const [path, entry] of current) {
-    const old = previous.get(path);
-    if (!old) added.push(entry.row);
-    else if (elementFingerprint(old.row) !== elementFingerprint(entry.row)) updated.push(entry.row);
-  }
-  for (const [path, entry] of previous) {
-    if (!current.has(path)) {
-      removed.push({ index: entry.row.index, stable_id: entry.row.stable_id });
+  for (const { path, row } of currentEntries) {
+    const old = remaining.get(path);
+    if (!old) added.push(row);
+    else {
+      remaining.delete(path);
+      if (!equalElementRows(old, row)) updated.push(row);
     }
+  }
+  for (const row of remaining.values()) {
+    removed.push({ index: row.index, stable_id: row.stable_id });
   }
   return {
     added_count: added.length,

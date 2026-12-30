@@ -1492,6 +1492,157 @@ test("a stale observation timeout cannot remove a newer snapshot or another wind
   await producer.dispose();
 });
 
+for (const platform of ["win32", "linux", "darwin"]) {
+  test(`${platform}: mixed DPI maps negative desktop coordinates and rejects an unmappable pixel`, async () => {
+    const f = createFixture();
+    f.window.bounds = { x: -200, y: -20, width: 320, height: 100 };
+    f.module.screenshot = async () => ({
+      mappingAvailable: true,
+      width: 520,
+      height: 200,
+      scale: 2,
+      imageToDesktop(x, y) {
+        if (x === 511) throw new Error("display gap");
+        if (x === 512) return [120, 0];
+        return [x < 400 ? x / 2 - 200 : x - 400, y / 2 - 20];
+      },
+      toPng: () => Buffer.from("fixture"),
+    });
+    const producer = f.createProducer({ platform });
+    const state = await observe(producer, "session-a", { include_screenshot: true });
+    const click = (x) =>
+      producer.dispatch(
+        "left_click",
+        {
+          app_ref: appRef(),
+          target: { type: "coordinate", x, y: 10, frame_id: state.frame_id },
+        },
+        context(),
+      );
+    await click(20);
+    await click(450);
+    for (const x of [511, 512]) {
+      await assert.rejects(click(x), {
+        code: "STALE_STATE",
+        actionSent: false,
+        retry: "reobserve",
+      });
+    }
+    assert.deepEqual(
+      f.log.map(([, target]) => target),
+      [
+        [-190, -15],
+        [50, -15],
+      ],
+    );
+    await producer.dispose();
+  });
+
+  test(`${platform}: a rebuilt native window cannot reuse a stable ID from a previous frame`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer({ platform });
+    const state = await observe(producer, "session-a", { include_screenshot: true });
+    f.window.raw = { window_id: 8 };
+    await assert.rejects(
+      producer.dispatch(
+        "left_click",
+        {
+          app_ref: { pid: 42 },
+          target: { type: "coordinate", x: 5, y: 5, frame_id: state.frame_id },
+        },
+        context(),
+      ),
+      { code: "STALE_STATE", actionSent: false },
+    );
+    assert.deepEqual(f.log, []);
+    await producer.dispose();
+  });
+}
+
+for (const method of ["left_click", "type", "scroll", "left_click_drag"]) {
+  test(`a DPI resize during smooth movement stops ${method} before button down`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer({ motionProfile: "smooth", motionDurationMs: 20 });
+    await observe(producer, "session-a", { include_screenshot: true });
+    await producer.dispatch("left_click", { app_ref: appRef(), target: [0, 0] }, context());
+    f.log.length = 0;
+    f.input.moveTo = async () => {
+      f.window.bounds.width = 300;
+    };
+    const target = [180, 70];
+    const input =
+      method === "left_click_drag"
+        ? { from_target: target, to: [10, 20] }
+        : method === "type"
+          ? { target, text: "fixture" }
+          : method === "scroll"
+            ? { target, scroll_direction: "down", scroll_amount: 1 }
+            : { target };
+    await assert.rejects(producer.dispatch(method, { ...input, app_ref: appRef() }, context()), {
+      code: "STALE_STATE",
+      actionSent: true,
+      retry: "reobserve",
+    });
+    assert.deepEqual(
+      f.log.filter(([name]) => name !== "delay"),
+      [],
+    );
+    await producer.dispose();
+  });
+}
+
+for (const method of ["key", "left_click_drag"]) {
+  test(`losing focus after a modifier prevents the final ${method} and releases the modifier`, async () => {
+    const f = createFixture();
+    const producer = f.createProducer({ motionProfile: "smooth" });
+    await observe(producer, "session-a", { include_screenshot: true });
+    f.input.keyDown = async (key) => {
+      f.log.push(["input.keyDown", key]);
+      f.window.active = false;
+    };
+    const input =
+      method === "key"
+        ? { text: "Ctrl+A", hold_seconds: 1 }
+        : { from_target: [5, 6], to: [100, 80], modifiers: "Ctrl" };
+    await assert.rejects(producer.dispatch(method, { app_ref: appRef(), ...input }, context()), {
+      code: "FOREGROUND_REQUIRED",
+      actionSent: true,
+    });
+    assert.deepEqual(
+      f.log.filter(([name]) => name !== "input.moveTo"),
+      [
+        ["input.keyDown", "Ctrl"],
+        ["input.keyUp", "Ctrl"],
+      ],
+    );
+    await producer.dispose();
+  });
+}
+
+test("tree deltas include flags, arrays and moves without treating a renumbering as a change", async () => {
+  const f = createFixture();
+  const producer = f.createProducer();
+  const read = () => observe(producer, "session-a", { disable_diffing: false });
+  await read();
+  f.button.actions.reverse();
+  assert.equal((await read()).changes.updated_count, 0);
+  f.button.actions.push("focus");
+  f.field.bounds.width = 80;
+  f.scroller.selected = true;
+  f.button._children = [];
+  const result = await read();
+  assert.deepEqual(
+    result.changes.updated.map((row) => row.stable_id),
+    ["button", "field", "scroller"],
+  );
+  assert.deepEqual(result.changes.removed, [{ index: 2, stable_id: "label" }]);
+  f.button._children = [new MockElement({ role: "text", stableId: "other" }, f.log)];
+  const next = await read();
+  assert.equal(next.changes.added_count, 1);
+  assert.equal(next.changes.updated_count, 0);
+  await producer.dispose();
+});
+
 test("smooth motion profile drives bounded paths between known coordinate targets", async () => {
   const fixture = createFixture();
   const producer = fixture.createProducer({
