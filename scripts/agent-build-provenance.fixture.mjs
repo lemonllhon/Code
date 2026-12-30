@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { languageServerFilesFor } from "./language-server-assets.mjs";
+import { offlineEntries } from "./offline-lsp/index.mjs";
 import { dirname, resolve } from "node:path";
 import {
   AGENT_CONTEXT_SOURCE_FILES,
@@ -14,6 +15,10 @@ export async function copyAgentProvenanceInputs(root, platformKey = "win32-x64")
   const payload = "fixture language server asset";
   const sha256 = createHash("sha256").update(payload).digest("hex");
   const servers = [
+    // 构建夹具必须与发布清单等长，否则在核验被测插件之前就因缺失语言服务退出。
+    ...Object.keys(offlineEntries),
+    "yaml",
+    "xml",
     "typescript",
     "basedpyright",
     "vue",
