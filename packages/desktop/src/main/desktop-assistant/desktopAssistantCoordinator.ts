@@ -40,6 +40,7 @@ export interface DesktopAssistantCoordinatorOptions {
   captureLease?: ReturnType<typeof createLocalAudioCaptureLease>;
   spawnProcess?: (options: SpawnAssistantBridgeOptions) => AssistantBridgeTransport;
   extraEnv?: Record<string, string>;
+  onStateChanged?: () => void;
 }
 
 /**
@@ -133,7 +134,10 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     }
   }
 
-  async function bindAndEnsureStarted(target: DesktopAssistantBindingTarget): Promise<{
+  async function bindAndEnsureStarted(
+    target: DesktopAssistantBindingTarget,
+    launchOptions?: { extraArgs?: string[] },
+  ): Promise<{
     bindingId: string;
     bindingGeneration: number;
     reusedProcess: boolean;
@@ -183,6 +187,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     const spawned = spawnProcess({
       binaryPath: options.binaryPath,
       nonce,
+      extraArgs: launchOptions?.extraArgs,
       extraEnv: options.extraEnv,
       onMessage: routeMessage,
       onProtocolError: ({ code, message }) => sendError(code, message),
@@ -200,6 +205,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
             .cancelActive(lostBinding.hostAlive)
             .then(() => triggerCrashTakeoverIfNeeded(lostBinding));
         }
+        options.onStateChanged?.();
       },
     });
     transport = spawned;
@@ -227,6 +233,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       });
     });
 
+    options.onStateChanged?.();
     return {
       bindingId: nextBinding.bindingId,
       bindingGeneration: nextBinding.bindingGeneration,
@@ -249,11 +256,55 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       reason,
       modeCapabilities: { ask: false, look: false, act: false },
     });
+    options.onStateChanged?.();
+  }
+
+  function sendConfigSummary(
+    summary: Omit<
+      Extract<HostToAssistantMessage, { type: "host.configSummary" }>,
+      "type" | "bindingId" | "bindingGeneration"
+    >,
+  ): boolean {
+    if (!binding || !binding.hostAlive || !transport) return false;
+    return transport.send({
+      type: "host.configSummary",
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      ...summary,
+    });
+  }
+
+  async function stopProcess(
+    reason: Extract<HostToAssistantMessage, { type: "host.shutdown" }>["reason"] = "owner_closed",
+  ): Promise<void> {
+    invalidateBinding(reason, false);
+    const active = transport;
+    transport = null;
+    if (active) await active.shutdown(reason);
+    options.onStateChanged?.();
+  }
+
+  function forwardDictationEvent(
+    event: Omit<
+      Extract<HostToAssistantMessage, { type: "host.dictationEvent" }>,
+      "type" | "bindingId" | "bindingGeneration"
+    >,
+  ): boolean {
+    if (!binding || !binding.hostAlive || !transport) return false;
+    return transport.send({
+      type: "host.dictationEvent",
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      ...event,
+    });
   }
 
   return {
     captureLease,
     bindAndEnsureStarted,
+    sendConfigSummary,
+    forwardDictationEvent,
+    stopProcess,
     onOwnerWindowMinimized(_windowId: number): void {
       // 主窗口最小化保持助手绑定与接管入口存活。
     },

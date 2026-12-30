@@ -1,11 +1,13 @@
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
+use lcode_dive::notch_ui::{NotchDetail, NotchPlacement};
 use lcode_dive::protocol::{
     parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantToHostMessage,
     BridgeErrorCode, BRIDGE_PROTOCOL, BRIDGE_VERSION, MAX_CONTROL_FRAME_BYTES,
 };
 use lcode_dive::state::MinimalShellState;
+use lcode_dive::window::{run_native_window_bridge, WindowLaunchConfig};
 
 fn write_line(stdout: &mut impl Write, msg: &AssistantToHostMessage) -> io::Result<()> {
     let serialized = serde_json::to_string(msg)
@@ -150,10 +152,77 @@ fn run_bridge_stdio(nonce: String) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+enum LaunchMode {
+    SelfCheck,
+    BridgeStdio {
+        nonce: String,
+        window: bool,
+        placement: NotchPlacement,
+        always_on_top: bool,
+        detail: NotchDetail,
+    },
+}
+
+fn parse_args(args: &[String]) -> Option<LaunchMode> {
+    if args.len() == 1 && args[0] == "--self-check" {
+        return Some(LaunchMode::SelfCheck);
+    }
+    if args.first().map(String::as_str) != Some("--bridge-stdio") {
+        return None;
+    }
+    let mut nonce = format!("dive-{}", std::process::id());
+    let mut window = false;
+    let mut placement = NotchPlacement::Top;
+    let mut always_on_top = true;
+    let mut detail = NotchDetail::Compact;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--window" => {
+                window = true;
+                i += 1;
+            }
+            "--nonce" => {
+                let val = args.get(i + 1)?.trim();
+                if val.is_empty() {
+                    return None;
+                }
+                nonce = val.to_string();
+                i += 2;
+            }
+            "--placement" => {
+                placement = NotchPlacement::parse(args.get(i + 1)?.as_str())?;
+                i += 2;
+            }
+            "--always-on-top" => {
+                always_on_top = match args.get(i + 1)?.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return None,
+                };
+                i += 2;
+            }
+            "--detail" => {
+                detail = NotchDetail::parse(args.get(i + 1)?.as_str())?;
+                i += 2;
+            }
+            _ => return None,
+        }
+    }
+    Some(LaunchMode::BridgeStdio {
+        nonce,
+        window,
+        placement,
+        always_on_top,
+        detail,
+    })
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.as_slice() {
-        [flag] if flag == "--self-check" => {
+    match parse_args(&args) {
+        Some(LaunchMode::SelfCheck) => {
             let report = serde_json::json!({
                 "product": "lcode-dive",
                 "version": env!("CARGO_PKG_VERSION"),
@@ -164,32 +233,40 @@ fn main() -> ExitCode {
                 "hasNativeInput": false,
                 "hasUpdater": false,
                 "offlineReady": true,
+                "nativeWindowSupported": cfg!(windows),
                 "capabilities": ["draft", "progress", "voiceCapture", "takeover"]
             });
             println!("{report}");
             ExitCode::SUCCESS
         }
-        [flag] if flag == "--bridge-stdio" => {
-            let nonce = format!("dive-{}", std::process::id());
-            match run_bridge_stdio(nonce) {
+        Some(LaunchMode::BridgeStdio {
+            nonce,
+            window,
+            placement,
+            always_on_top,
+            detail,
+        }) => {
+            let res = if window {
+                run_native_window_bridge(WindowLaunchConfig {
+                    nonce,
+                    placement,
+                    always_on_top,
+                    detail,
+                })
+            } else {
+                run_bridge_stdio(nonce)
+            };
+            match res {
                 Ok(code) => code,
                 Err(_) => ExitCode::FAILURE,
             }
         }
-        [flag, nonce_flag, nonce]
-            if flag == "--bridge-stdio" && nonce_flag == "--nonce" && !nonce.trim().is_empty() =>
-        {
-            match run_bridge_stdio(nonce.clone()) {
-                Ok(code) => code,
-                Err(_) => ExitCode::FAILURE,
-            }
-        }
-        _ => {
+        None => {
             eprintln!(
                 "{}",
                 serde_json::json!({
                     "code": "unsupported_argument",
-                    "message": "lcode-dive P0 minimal shell only supports --self-check and --bridge-stdio"
+                    "message": "lcode-dive only supports --self-check and --bridge-stdio"
                 })
             );
             ExitCode::from(2)

@@ -1,0 +1,223 @@
+import {
+  isRemoteWorkspaceIdentity,
+  type DesktopAssistantPlacement,
+  type DesktopAssistantProgressDetail,
+} from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
+import { Switch } from "@/components/ui/switch.js";
+import { toast } from "@/components/ui/toast.js";
+import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useDesktopAssistant } from "@/features/desktop-assistant/useDesktopAssistant.js";
+import type { SettingsSectionId } from "@/features/settings/shell/model/settingsNavigation.js";
+import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { DesktopAssistantCapabilitiesAndDiagnostics } from "./DesktopAssistantCapabilitiesAndDiagnostics.js";
+
+export interface DesktopAssistantSectionProps {
+  workspacePath?: string | null;
+  workspaceIdentity?: string;
+  remoteSessionId?: string | null;
+  activeTaskId?: string | null;
+  onSelectSection?: (section: SettingsSectionId) => void;
+}
+
+const PLACEMENTS: readonly DesktopAssistantPlacement[] = ["top", "bottom", "floating"];
+const DETAIL_MODES: readonly DesktopAssistantProgressDetail[] = ["compact", "detailed"];
+
+export function DesktopAssistantSection({
+  workspacePath,
+  workspaceIdentity,
+  remoteSessionId,
+  activeTaskId,
+  onSelectSection,
+}: DesktopAssistantSectionProps) {
+  const { intl } = useLCodeIntl();
+  const platform = usePlatform();
+  const assistant = useDesktopAssistant(platform);
+
+  const isLocalWorkspace =
+    Boolean(workspacePath?.trim()) &&
+    !remoteSessionId &&
+    !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
+
+  const instanceStatus = assistant.snapshot?.status ?? "stopped";
+  const instanceLabel =
+    instanceStatus === "running" && assistant.snapshot?.pid
+      ? intl.formatMessage(
+          { id: "settings.desktopAssistant.instance.running" },
+          { pid: assistant.snapshot.pid },
+        )
+      : intl.formatMessage({ id: `settings.desktopAssistant.instance.${instanceStatus}` });
+
+  const handleLaunchFromSettings = async () => {
+    if (!isLocalWorkspace) {
+      toast(intl.formatMessage({ id: "desktopAssistant.toast.localOnly" }), { variant: "warning" });
+      return;
+    }
+    const result = await assistant.openAssistant({
+      ...(workspacePath ? { workspacePath } : {}),
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      ...(activeTaskId ? { sessionId: activeTaskId } : {}),
+    });
+    if (result.ok) {
+      toast(
+        intl.formatMessage({
+          id: result.reused ? "desktopAssistant.toast.rebound" : "desktopAssistant.toast.opened",
+        }),
+      );
+      return;
+    }
+    toast(
+      intl.formatMessage(
+        { id: "desktopAssistant.toast.launchFailed" },
+        { error: result.errorMessage ?? result.errorCode ?? "unknown" },
+      ),
+      { variant: "warning" },
+    );
+  };
+
+  return (
+    <div className="space-y-6" data-testid="desktop-assistant-settings-section">
+      <p className="text-ui-sm leading-5 text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.desktopAssistant.subtitle" })}
+      </p>
+
+      <SettingsGroupCard
+        title={intl.formatMessage({ id: "settings.desktopAssistant.group.display.title" })}
+        description={intl.formatMessage({
+          id: "settings.desktopAssistant.group.display.description",
+        })}
+      >
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.enabled.title" })}
+          description={intl.formatMessage({ id: "settings.desktopAssistant.enabled.description" })}
+          control={
+            <Switch
+              checked={assistant.preferences.enabled}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({ id: "settings.desktopAssistant.enabled.title" })}
+              onCheckedChange={(checked) => void assistant.updatePreferences({ enabled: checked })}
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.showSidebar.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.showSidebar.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.showSidebarEntry}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({ id: "settings.desktopAssistant.showSidebar.title" })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ showSidebarEntry: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.placement.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.placement.description",
+          })}
+          controlLayout="wide"
+          control={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PLACEMENTS.map((placement) => (
+                <Button
+                  key={placement}
+                  type="button"
+                  size="sm"
+                  variant={assistant.preferences.placement === placement ? "default" : "outline"}
+                  disabled={assistant.savingPreferences}
+                  onClick={() => void assistant.updatePreferences({ placement })}
+                >
+                  {intl.formatMessage({ id: `settings.desktopAssistant.placement.${placement}` })}
+                </Button>
+              ))}
+            </div>
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.alwaysOnTop.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.alwaysOnTop.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.alwaysOnTop}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({ id: "settings.desktopAssistant.alwaysOnTop.title" })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ alwaysOnTop: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.detail.title" })}
+          description={intl.formatMessage({ id: "settings.desktopAssistant.detail.description" })}
+          control={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DETAIL_MODES.map((mode) => (
+                <Button
+                  key={mode}
+                  type="button"
+                  size="sm"
+                  variant={assistant.preferences.progressDetail === mode ? "default" : "outline"}
+                  disabled={assistant.savingPreferences}
+                  onClick={() => void assistant.updatePreferences({ progressDetail: mode })}
+                >
+                  {intl.formatMessage({ id: `settings.desktopAssistant.detail.${mode}` })}
+                </Button>
+              ))}
+            </div>
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.instance.title" })}
+          description={instanceLabel}
+          controlLayout="wide"
+          control={
+            <div className="flex flex-wrap items-center gap-2">
+              {instanceStatus === "running" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void assistant.closeAssistant()}
+                >
+                  {intl.formatMessage({ id: "settings.desktopAssistant.action.close" })}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  !assistant.preferences.enabled || assistant.opening || !assistant.supported
+                }
+                onClick={() => void handleLaunchFromSettings()}
+              >
+                {intl.formatMessage({
+                  id:
+                    instanceStatus === "running"
+                      ? "settings.desktopAssistant.action.focus"
+                      : "settings.desktopAssistant.action.open",
+                })}
+              </Button>
+            </div>
+          }
+        />
+      </SettingsGroupCard>
+
+      <DesktopAssistantCapabilitiesAndDiagnostics
+        snapshot={assistant.snapshot}
+        supported={assistant.supported}
+        checkingComponent={assistant.checkingComponent}
+        onRecheckComponent={() => void assistant.checkComponent()}
+        onSelectSection={onSelectSection}
+      />
+    </div>
+  );
+}

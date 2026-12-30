@@ -5,11 +5,29 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
-# P0 最小壳层红线：严禁引入任何模型路由、Agent 循环、UIA/键鼠驱动、HTTP 更新器或离线识别引擎。
+# 执行边界红线：严禁引入任何模型路由、Agent 循环、UIA/键鼠模拟、HTTP 更新器或离线识别引擎。
+# 仅允许协议序列化、纯软件绘制（tiny-skia）与按需原生窗口/音频采集（Win32 GDI/WASAPI）。
 [dependencies]
 base64 = "0.22"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 opt-level = 3

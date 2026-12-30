@@ -13,6 +13,7 @@ import {
 } from "@lcode/shared";
 
 import { desktopBrowserPlatformBridge } from "./desktopBrowserPlatformBridge.js";
+import { createDesktopAssistantPlatformBridge } from "./desktopAssistantPlatformBridge.js";
 import { previewStartupAnimation } from "../startup/bridge.js";
 import { getBuiltinWallpaperUrl, getStartupAnimationPresets } from "../startup/media.js";
 import { mountStartupScenePreview } from "../startup/scene.js";
@@ -194,6 +195,7 @@ export function createDesktopPlatform(options: {
     browserViewScreenshotSurfaceReady: (payload) =>
       window.lcode.browserViewScreenshotSurfaceReady?.(payload),
     ...desktopBrowserPlatformBridge,
+    ...createDesktopAssistantPlatformBridge(),
     onNewTask: (handler) => window.lcode.onNewTask(handler),
     onOpenWorkspace: (handler) => {
       // 开发态或升级后的旧窗口可能仍运行未暴露 onOpenWorkspace 的 preload，

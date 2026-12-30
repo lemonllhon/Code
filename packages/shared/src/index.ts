@@ -148,6 +148,7 @@ export * from "./domains/ui-platform/feedback.js";
 export * from "./domains/ui-platform/e2e-test-bridge.js";
 export * from "./domains/runtime-environment/remoteAppConfig.js";
 export * from "./domains/runtime-environment/remoteControl.js";
+export * from "./domains/desktop-assistant/index.js";
 export * from "./domains/ui-platform/windowWorkspace.js";
 export * from "./domains/runtime-environment/remoteControlBridgeFrame.js";
 export * from "./domains/settings/helpAppConfig.js";

@@ -50,35 +50,20 @@ import {
   WorkspaceSidebarRemoteControl,
   type WorkspaceSidebarRemoteControlProps,
 } from "@/features/sidebar/tree/WorkspaceSidebarRemoteControl.js";
+import {
+  WorkspaceSidebarDesktopAssistant,
+  type WorkspaceSidebarDesktopAssistantProps,
+} from "@/features/sidebar/tree/WorkspaceSidebarDesktopAssistant.js";
 const DESKTOP_ZOOM_MIN_LEVEL = -3;
 const DESKTOP_ZOOM_MAX_LEVEL = 5;
 
-function getSidebarProfileName(user?: UserInfo | null): string {
-  const displayName = user?.displayName?.trim();
-  if (displayName) {
-    return displayName;
-  }
-
-  const username = user?.username?.trim();
-  if (username) {
-    return username;
-  }
-
-  return "LCode";
-}
-
 function getSidebarProfileBadge(user: UserInfo | null | undefined, fallbackName: string): string {
-  if (user) {
-    return getSidebarProfileName(user);
-  }
-
   // OAuth 授权登录移除后无账号体系：身份区展示宿主系统用户名，取不到再回退品牌名。
-  return fallbackName;
+  return user ? user.displayName?.trim() || user.username?.trim() || "LCode" : fallbackName;
 }
 
 function getAvatarFallbackText(user: UserInfo | null | undefined): string {
-  const source = user?.displayName?.trim() || user?.username?.trim() || "Z";
-  return source[0]?.toUpperCase() ?? "Z";
+  return (user?.displayName?.trim() || user?.username?.trim() || "Z")[0]?.toUpperCase() ?? "Z";
 }
 
 export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterComponent({
@@ -88,11 +73,16 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onThemeChange,
   onSettingsButtonClick,
   onSettingsButtonIntent,
+  desktopAssistant,
   remoteControl,
   onLogin,
   onLogout,
   settingsButtonMode = "settings",
   user,
+  workspacePath,
+  workspaceIdentity,
+  workspaceRemoteSessionId,
+  activeTaskId,
   isDesktop = false,
   className,
 }: {
@@ -102,7 +92,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onThemeChange: (value: string) => void;
   onSettingsButtonClick?: () => void;
   onSettingsButtonIntent?: () => void;
-  /** 平台门禁和镜像 workspace 上下文由调用方决定。 */
+  desktopAssistant?: WorkspaceSidebarDesktopAssistantProps;
   remoteControl?: WorkspaceSidebarRemoteControlProps;
   onUsageClick?: () => void;
   onLogin?: () => void;
@@ -337,10 +327,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
                 </DropdownMenuRadioGroup>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            {/* 快捷键设置：缩放子菜单 label 读生效表，设置页改绑后即时跟随 */}
-            {/* 收口重复缩放子菜单时误留了语言之后的那份，导致菜单顺序变成
-                语言→缩放→主题；账户菜单分组顺序固定为 语言→主题→界面模式→缩放→用量→登录/登出，
-                这里把唯一一份（读生效表）挪回用量摘要之前，不要再补第二份缩放子菜单。 */}
+            {/* 账户菜单分组顺序固定：语言→主题→界面模式→缩放→登录/登出。 */}
             {isDesktop ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
@@ -397,6 +384,12 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex shrink-0 items-center gap-1.5">
+          {desktopAssistant ? (
+            <WorkspaceSidebarDesktopAssistant
+              {...{ workspacePath, workspaceIdentity, workspaceRemoteSessionId, activeTaskId }}
+              {...desktopAssistant}
+            />
+          ) : null}
           {remoteControl ? <WorkspaceSidebarRemoteControl {...remoteControl} /> : null}
           <ControlHintTooltip title={settingsButtonLabel}>
             <Button

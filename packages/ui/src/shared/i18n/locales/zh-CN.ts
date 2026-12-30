@@ -14,6 +14,7 @@ import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
 import { remoteControlEnhancementsZhCN } from "./remoteControl.js";
+import { desktopAssistantZhCN } from "./desktopAssistant.js";
 import { promptManagementZhCN } from "./promptManagement.js";
 import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
@@ -44,6 +45,7 @@ const zhCN: Record<string, string> = {
   ...petMarketZhCN,
   ...remoteDevicesZhCN,
   ...remoteControlEnhancementsZhCN,
+  ...desktopAssistantZhCN,
   ...promptManagementZhCN,
   ...themeModesZhCN,
   ...mcpApprovalZhCN,

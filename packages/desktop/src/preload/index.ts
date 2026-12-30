@@ -17,6 +17,7 @@ import {
   scheduleArmsEventBridgePatch,
 } from "../shared/armsRumBridgeForward.js";
 import { createRemoteControlPreloadApi } from "./remoteControlPreload.js";
+import { createDesktopAssistantPreloadApi } from "./desktopAssistantPreload.js";
 
 // ARMS frame preload 闭包内的 send 不会随后序 ipcRenderer.send 补丁生效，须同步包装 Bridge.send
 installArmsRumBridgeIpcForward(ipcRenderer);
@@ -279,6 +280,7 @@ contextBridge.exposeInMainWorld("lcode", {
   disposeRemoteSession: (sessionId: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.DisposeRemoteSession, sessionId),
   ...createRemoteControlPreloadApi(ipcRenderer),
+  ...createDesktopAssistantPreloadApi(ipcRenderer),
   isDockerAvailable: (): Promise<boolean> => ipcRenderer.invoke(PlatformChannels.IsDockerAvailable),
   listWSLDistros: () => ipcRenderer.invoke(PlatformChannels.ListWSLDistros),
   listDockerContainers: () => ipcRenderer.invoke(PlatformChannels.ListDockerContainers),

@@ -83,6 +83,10 @@ import {
   RemoteControlPlatformChannels,
   type RemoteControlPlatformChannelContracts,
 } from "./remoteControlChannels.js";
+import {
+  DesktopAssistantPlatformChannels,
+  type DesktopAssistantPlatformChannelContracts,
+} from "./desktopAssistantChannels.js";
 import type {
   CuaAccessibilitySettingsResult,
   OpenCuaPermissionOnboardingOptions,
@@ -220,6 +224,7 @@ export const PlatformChannels = {
   /** Renderer → Main：检查目录是否已在其他窗口打开，如果是则激活该窗口 */
   ActivateOrSetWorkspace: "lcode:activate-or-set-workspace",
   ...RemoteControlPlatformChannels,
+  ...DesktopAssistantPlatformChannels,
   /** 建立 SSH 远程连接 */
   ConnectRemote: "lcode:connect-remote",
   /** 取消当前窗口正在进行中的远程连接 */
@@ -669,7 +674,8 @@ export const HostResponseTypes = {
 // ============================================================================
 
 /** 平台频道的请求/响应类型映射 */
-export interface PlatformChannelMap extends RemoteControlPlatformChannelContracts {
+export interface PlatformChannelMap
+  extends RemoteControlPlatformChannelContracts, DesktopAssistantPlatformChannelContracts {
   [PlatformChannels.QuickConversationTarget]: { request: QuickConversationTarget; response: void };
   [PlatformChannels.QuickConversationRequested]: { request: { id: string }; response: void };
   [PlatformChannels.QuickConversationWindowControl]: {

@@ -1,0 +1,111 @@
+import { app, BrowserWindow } from "electron";
+import { resolve } from "node:path";
+import { HostMessageTypes, PlatformChannels } from "@lcode/shared";
+import { registerDesktopAssistantIpcHandlers } from "../ipc/desktopMainIpcDesktopAssistant.js";
+import { createDesktopAssistantMainController } from "./desktopAssistantMainController.js";
+
+/** 装配主进程桌面助手控制器、窗口生命周期钩子与 IPC，保持 main/index.ts 精简。 */
+export function createAppDesktopAssistantController(deps: {
+  logger: {
+    info: (...args: unknown[]) => void;
+    warn: (...args: unknown[]) => void;
+    error: (...args: unknown[]) => void;
+  };
+  attachLocalWorkspaceSessionHost: (params: {
+    windowId: number;
+    clientMode?: "web-remote-replayable" | "desktop-continuous";
+  }) => {
+    process: { postMessage(message: Record<string, unknown>): void };
+    port: Electron.MessagePortMain;
+    attachmentId: string;
+  };
+  getApplicationWindows: () => BrowserWindow[];
+  mainDirname: string;
+}) {
+  const controller = createDesktopAssistantMainController({
+    logger: deps.logger,
+    probeOptions: {
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+      workspaceRoot: app.isPackaged ? undefined : resolve(deps.mainDirname, "../../../.."),
+    },
+    attachLocalDesktopHost: (windowId) => {
+      const attached = deps.attachLocalWorkspaceSessionHost({
+        windowId,
+        clientMode: "desktop-continuous",
+      });
+      return {
+        ownerHostId: `window-host-${windowId}`,
+        port: attached.port,
+        detach: () => {
+          try {
+            attached.process.postMessage({
+              type: HostMessageTypes.DetachServicePort,
+              attachmentId: attached.attachmentId,
+            });
+          } catch (_hostClosed) {
+            // 所属 Host 已退出时忽略 detach 发送错误，直接关闭主进程端端口。
+            void _hostClosed;
+          }
+          attached.port.close();
+        },
+      };
+    },
+    focusAndNavigateWindow: (windowId, event) => {
+      const win = BrowserWindow.fromId(windowId);
+      if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      win.webContents.send(PlatformChannels.DesktopAssistantNavigate, event);
+      return true;
+    },
+    broadcastState: (channel, snapshot) => {
+      for (const win of deps.getApplicationWindows()) {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send(channel, snapshot);
+        }
+      }
+    },
+  });
+
+  app.on("browser-window-created", (_, win) => {
+    win.on("minimize", () => controller.onOwnerWindowMinimized(win.id));
+    win.on("closed", () => controller.onOwnerWindowClosed(win.id));
+    win.webContents.on("render-process-gone", () =>
+      controller.releaseAllAudioLeasesForWindow(win.id),
+    );
+    win.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) {
+        controller.releaseAllAudioLeasesForWindow(win.id);
+      }
+    });
+  });
+
+  return {
+    ...controller,
+    registerIpc: () =>
+      registerDesktopAssistantIpcHandlers({ logger: deps.logger, assistant: controller }),
+    bindCuaHostCallbacks: (
+      winId: number,
+      indicator: {
+        handleState(
+          source: Electron.UtilityProcess,
+          event: import("@lcode/shared").HostCuaOperationStateResponse,
+        ): void;
+        clearSource(source: Electron.UtilityProcess): void;
+      },
+    ) => ({
+      onCuaOperationStateChanged: (
+        source: Electron.UtilityProcess,
+        event: import("@lcode/shared").HostCuaOperationStateResponse,
+      ) => {
+        indicator.handleState(source, event);
+        controller.onCuaOperationStateChanged(event);
+      },
+      onCuaOperationStateSourceExited: (source: Electron.UtilityProcess) => {
+        indicator.clearSource(source);
+        controller.onOwnerHostExited(winId);
+      },
+    }),
+  };
+}

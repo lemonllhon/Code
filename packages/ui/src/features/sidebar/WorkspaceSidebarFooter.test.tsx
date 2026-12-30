@@ -74,21 +74,25 @@ function renderFooter(props: Partial<Parameters<typeof WorkspaceSidebarFooter>[0
   );
 }
 
-test("footer 远程控制快捷入口位于设置按钮之前并标明初始状态", () => {
+test("footer 桌面助手与远程控制快捷入口位于设置按钮之前，顺序为助手→远程控制→设置", () => {
   const markup = renderFooter({
+    desktopAssistant: {},
     remoteControl: {},
   });
+  const assistantIndex = markup.indexOf('data-testid="footer-desktop-assistant-button"');
   const remoteIndex = markup.indexOf('data-testid="footer-remote-control-button"');
   const settingsIndex = markup.indexOf('data-testid="task-settings-button"');
+  assert.ok(assistantIndex >= 0, "应渲染 footer 桌面助手入口");
   assert.ok(remoteIndex >= 0, "应渲染 footer 远程控制入口");
   assert.ok(settingsIndex >= 0, "应渲染设置按钮");
-  // 入口位置契约：位于「连接使用」账户入口与设置按钮之间、设置按钮之前。
+  assert.ok(assistantIndex < remoteIndex, "桌面助手入口必须出现在远程控制入口之前");
   assert.ok(remoteIndex < settingsIndex, "远程控制入口必须出现在设置按钮之前");
   assert.match(markup, /aria-label="远程控制 · 状态未知"/);
 });
 
-test("未传 remoteControl 时不渲染远程控制入口（Web/手机平台门禁由调用方收口）", () => {
+test("未传 desktopAssistant / remoteControl 时不渲染本机入口（Web/手机平台门禁由调用方收口）", () => {
   const markup = renderFooter({});
+  assert.doesNotMatch(markup, /footer-desktop-assistant-button/);
   assert.doesNotMatch(markup, /footer-remote-control-button/);
 });
 

@@ -21,6 +21,7 @@ export interface AssistantBridgeTransport {
 export interface SpawnAssistantBridgeOptions {
   binaryPath: string;
   nonce: string;
+  extraArgs?: string[];
   extraEnv?: Record<string, string>;
   onMessage(message: AssistantToHostMessage): void;
   onProtocolError(error: { code: DesktopAssistantBridgeErrorCode; message: string }): void;
@@ -59,7 +60,7 @@ export function spawnAssistantBridgeProcess(
 
   const child: ChildProcessWithoutNullStreams = spawn(
     options.binaryPath,
-    ["--bridge-stdio", "--nonce", options.nonce],
+    ["--bridge-stdio", "--nonce", options.nonce, ...(options.extraArgs ?? [])],
     {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,

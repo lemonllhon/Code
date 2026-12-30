@@ -58,6 +58,7 @@ import { LanguageServersSection } from "@/features/settings/general/LanguageServ
 import { MemorySettingsSectionController } from "@/features/settings/prompts-memory/MemorySettingsSectionController.js";
 import { BrowserSettingsSection } from "@/features/settings/general/BrowserSettingsSection.js";
 import { ComputerUseSection } from "@/features/settings/general/ComputerUseSection.js";
+import { DesktopAssistantSection } from "@/features/settings/general/DesktopAssistantSection.js";
 import { RemoteControlSettingsSection } from "@/features/settings/remote-control/RemoteControlSettingsSection.js";
 import { ShortcutSettingsSection } from "@/features/settings/general/ShortcutSettingsSection.js";
 import { MigrationSection } from "@/features/settings/prompts-memory/MigrationSection.js";
@@ -1235,12 +1236,7 @@ export function SettingsPage({
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <div className="flex h-12 shrink-0">
                     <div
-                      // Settings 窄布局会像左侧导航一样在 max-lg 收成 icon rail。
-                      // 此时外层已经提供 max-lg:h-16 的顶部拖拽/避让区，内层 h-10 再保留会把内容额外压低。
-                      // Electron 的 drag 区不能和右上角帮助/窗口按钮命中区域重叠；
-                      // 这里把右侧按钮区域从拖拽条里让出来，避免真实鼠标点击被标题栏拖拽吞掉。
-                      // Windows/Linux 设置页共同避开右上角菜单与内联窗控组。
-
+                      // 窄布局与内联窗控避让：右侧按钮区不参与拖拽，避免吞掉真实点击。
                       className={cn(
                         "min-w-0 flex-1 [app-region:drag]",
                         // 四个 28px 按钮、组内 2px 间距和左右 8px padding，共 134px。
@@ -1641,6 +1637,12 @@ export function SettingsPage({
                             onEmbeddedBrowserAllowInsecureCertificatesChange={
                               handleEmbeddedBrowserAllowInsecureCertificatesChange
                             }
+                          />
+                        ) : activeSection === "desktopAssistant" ? (
+                          <DesktopAssistantSection
+                            workspacePath={activeWorkspacePath}
+                            workspaceIdentity={activeWorkspaceIdentity}
+                            remoteSessionId={activeWorkspaceTab?.remoteSessionId}
                           />
                         ) : activeSection === "computerUse" ? (
                           <ComputerUseSection

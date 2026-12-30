@@ -25,6 +25,7 @@ const SETTINGS_SECTION_IDS = [
   "commands",
   "hooks",
   "workspaceFileSearch",
+  "desktopAssistant",
   "computerUse",
   "remoteControl",
   "remoteDevices",

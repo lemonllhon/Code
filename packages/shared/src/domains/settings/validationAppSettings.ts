@@ -38,6 +38,10 @@ import { providerFamilyConnectionSelectionSettingsSchema } from "../providers/pr
 import { startupAnimationSettingsSchema } from "../ui-platform/startupAnimation.js";
 import { petDisplayModeSettingSchema } from "../ui-platform/petMarket.js";
 import {
+  DEFAULT_DESKTOP_ASSISTANT_SETTINGS,
+  desktopAssistantSettingsSchema,
+} from "../desktop-assistant/settings.js";
+import {
   remoteDeviceRegistrySchema,
   remoteDeviceMutationReceiptsSchema,
 } from "../runtime-environment/remoteDeviceDefinitions.js";
@@ -518,6 +522,7 @@ const appSettingsObjectSchema = z.object({
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
   desktopPetDisplayMode: petDisplayModeSettingSchema.default("all"),
+  desktopAssistant: desktopAssistantSettingsSchema.default(DEFAULT_DESKTOP_ASSISTANT_SETTINGS),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().default(true),
   messageStreamShowReasoning: z.boolean().default(true),
@@ -610,6 +615,7 @@ export const appSettingsPatchSchema = z.object({
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
   desktopPetDisplayMode: petDisplayModeSettingSchema.optional(),
+  desktopAssistant: desktopAssistantSettingsSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().optional(),
   messageStreamShowReasoning: z.boolean().optional(),

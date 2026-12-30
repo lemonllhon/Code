@@ -197,11 +197,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     setFileTreeTarget(target);
     setIsFileTreeOpen(true);
   }, []);
-  const openRemoteControlSettings = () => {
-    setPendingSettingsSection("remoteControl");
+  const openSettingsSection = (section: "remoteControl" | "desktopAssistant") => {
+    setPendingSettingsSection(section);
     openSettingsTab();
   };
-  const showRemoteControlFooterEntry = hasDesktopPlatformCapability({
+  const showDesktopFooterEntries = hasDesktopPlatformCapability({
     isDesktop,
     isMacDesktop,
     isWindowsDesktop,
@@ -330,15 +330,20 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             onThemeChange={handleThemeChange}
             onSettingsButtonClick={openSettingsTab}
             onSettingsButtonIntent={preloadSettingsPage}
+            desktopAssistant={
+              showDesktopFooterEntries
+                ? { onOpenSettings: () => openSettingsSection("desktopAssistant") }
+                : undefined
+            }
             remoteControl={
-              showRemoteControlFooterEntry
+              showDesktopFooterEntries
                 ? {
                     mirrorWorkspace: {
                       remoteSessionId: workspaceRemoteSessionId,
                       workspacePath,
                       workspaceIdentity,
                     },
-                    onOpenSettings: openRemoteControlSettings,
+                    onOpenSettings: () => openSettingsSection("remoteControl"),
                   }
                 : undefined
             }

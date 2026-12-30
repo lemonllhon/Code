@@ -69,6 +69,7 @@ import { useRootOAuthEffects } from "@/features/app-shell/bootstrap/useRootOAuth
 import { consumeLcodeJwtInvalidRestartMarker } from "@/features/app-shell/bootstrap/lcodeJwtInvalidRestartMarker.js";
 import { useDesktopNativeThemeSync } from "@/features/app-shell/bootstrap/useDesktopNativeThemeSync.js";
 import { useRootPlatformEffects } from "@/features/app-shell/bootstrap/useRootPlatformEffects.js";
+import { useDesktopAssistantRootBridge } from "@/features/desktop-assistant/useDesktopAssistantRootBridge.js";
 import { useRootWorkspaceActions } from "@/features/app-shell/bootstrap/useRootWorkspaceActions.js";
 import {
   RemoteBrowserNavigationScopeContext,
@@ -743,6 +744,15 @@ function RootInner({
       sessionId: `launch-${timings.marks.createdAt}`,
     });
   }, [isStartupRenderBlocked, welcomeScreenOpenReason]);
+
+  useDesktopAssistantRootBridge({
+    platform,
+    locale,
+    isDesktop,
+    activeWorkspacePath,
+    activeWorkspaceIdentity,
+    activateTabByPath,
+  });
 
   useRootPlatformEffects({
     initialWorkspaceAbsPath,

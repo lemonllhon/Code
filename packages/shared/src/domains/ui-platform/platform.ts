@@ -34,6 +34,7 @@ import type {
 } from "./wallpaperMarket.js";
 import type { AppSettings, Locale } from "../../protocol/ipc/protocol.js";
 import type { IPlatformRemoteControlService } from "./platformRemoteControl.js";
+import type { IPlatformDesktopAssistantService } from "./platformDesktopAssistant.js";
 import type {
   ArmsCustomEventPayload,
   RendererTelemetryEventPayload,
@@ -542,7 +543,8 @@ export type CuaOsSupport =
  * 比如 native dialog、窗口生命周期控制、当前设备剪贴板等。
  * 业务服务（文件、终端、凭据等）走 IServiceAccessor 的 RPC 通道。
  */
-export interface IPlatformService extends IPlatformRemoteControlService {
+export interface IPlatformService
+  extends IPlatformRemoteControlService, IPlatformDesktopAssistantService {
   searchPetMarket?(request: PetMarketSearch): Promise<PetMarketPage>;
   listCodexPets?(): Promise<import("./petMarket.js").PetMarketItem[]>;
   loadPetImage?(request: PetImageRequest): Promise<PetImage>;

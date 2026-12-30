@@ -3,8 +3,9 @@ use std::collections::{HashSet, VecDeque};
 use crate::protocol::{
     is_priority_control, AssistantCapability, AssistantMode, AssistantToHostMessage,
     BindingStateKind, BindingSummary, BridgeErrorCode, ControlAckStatus, CuaTurnSummary,
-    DictationEventKind, HostToAssistantMessage, ModeCapabilities, ProgressPhase, SubmitAckStatus,
-    TakeoverPhase, TakeoverProjection, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    DictationEventKind, HostToAssistantMessage, LocaleKind, ModeCapabilities, NavDestination,
+    ProgressPhase, SubmitAckStatus, TakeoverPhase, TakeoverProjection, ThemeKind, VoiceSummary,
+    BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
@@ -23,6 +24,14 @@ pub struct MinimalShellState {
     pub capabilities: Vec<AssistantCapability>,
     pub binding: Option<BindingSummary>,
     pub binding_active: bool,
+    pub workspace_display_name: Option<String>,
+    pub session_display_name: Option<String>,
+    pub model_display_name: Option<String>,
+    pub step_summary: Option<String>,
+    pub voice_summary: Option<VoiceSummary>,
+    pub theme: ThemeKind,
+    pub locale: LocaleKind,
+    pub last_dictation_error: Option<String>,
     pub last_progress_seq: u64,
     pub phase: ProgressPhase,
     pub active_foreground_execution_id: Option<String>,
@@ -58,6 +67,14 @@ impl MinimalShellState {
             ],
             binding: None,
             binding_active: false,
+            workspace_display_name: None,
+            session_display_name: None,
+            model_display_name: None,
+            step_summary: None,
+            voice_summary: None,
+            theme: ThemeKind::Dark,
+            locale: LocaleKind::ZhCn,
+            last_dictation_error: None,
             last_progress_seq: 0,
             phase: ProgressPhase::Idle,
             active_foreground_execution_id: None,
@@ -87,9 +104,170 @@ impl MinimalShellState {
         }
     }
 
+    pub fn is_zh(&self) -> bool {
+        self.locale == LocaleKind::ZhCn
+    }
+
     pub fn set_draft(&mut self, text: impl Into<String>) {
         self.draft_text = text.into();
         self.draft_version += 1;
+    }
+
+    pub fn append_draft_char(&mut self, ch: char) {
+        self.draft_text.push(ch);
+        self.draft_version += 1;
+    }
+
+    pub fn pop_draft_char(&mut self) {
+        if self.draft_text.pop().is_some() {
+            self.draft_version += 1;
+        }
+    }
+
+    pub fn queue_stop(
+        &mut self,
+        request_id: impl Into<String>,
+        expected_foreground_execution_id: impl Into<String>,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::Stop {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            expected_foreground_execution_id: expected_foreground_execution_id.into(),
+        })
+    }
+
+    pub fn queue_navigate(
+        &mut self,
+        request_id: impl Into<String>,
+        destination: NavDestination,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::Navigate {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            destination,
+        })
+    }
+
+    pub fn queue_dictation_start(
+        &mut self,
+        request_id: impl Into<String>,
+        attempt_id: impl Into<String>,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        let attempt_id = attempt_id.into();
+        let target_key = format!("assistant:{}:{}", binding.binding_id, self.draft_version);
+        self.last_dictation_error = None;
+        self.active_dictation = Some(ActiveDictationState {
+            attempt_id: attempt_id.clone(),
+            channel_generation: 0,
+            last_event_seq: None,
+            interim_preview: String::new(),
+        });
+        self.enqueue_outbound(AssistantToHostMessage::DictationStart {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            attempt_id,
+            target_key,
+        })
+    }
+
+    pub fn queue_dictation_audio(
+        &mut self,
+        attempt_id: impl Into<String>,
+        seq: u32,
+        pcm_base64: String,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::DictationAudio {
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            attempt_id: attempt_id.into(),
+            seq,
+            pcm_base64,
+        })
+    }
+
+    pub fn queue_dictation_finish(
+        &mut self,
+        request_id: impl Into<String>,
+        attempt_id: impl Into<String>,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::DictationFinish {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            attempt_id: attempt_id.into(),
+        })
+    }
+
+    pub fn queue_dictation_cancel(
+        &mut self,
+        request_id: impl Into<String>,
+        attempt_id: impl Into<String>,
+    ) -> Result<(), BridgeErrorCode> {
+        self.active_dictation = None;
+        self.outbound_audio.clear();
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::DictationCancel {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            attempt_id: attempt_id.into(),
+        })
     }
 
     pub fn set_mode(&mut self, mode: AssistantMode) {
@@ -240,6 +418,8 @@ impl MinimalShellState {
                 binding_id,
                 binding_generation,
                 state,
+                workspace_display_name,
+                session_display_name,
                 mode_capabilities,
                 ..
             } => {
@@ -253,6 +433,8 @@ impl MinimalShellState {
                             binding_generation,
                             mode_capabilities,
                         });
+                        self.workspace_display_name = workspace_display_name;
+                        self.session_display_name = session_display_name;
                         self.binding_active = true;
                         self.last_progress_seq = 0;
                         self.seen_request_ids.clear();
@@ -276,12 +458,20 @@ impl MinimalShellState {
             HostToAssistantMessage::ConfigSummary {
                 binding_id,
                 binding_generation,
+                theme,
+                locale,
+                model_display_name,
+                voice_summary,
                 mode_capabilities,
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
                     return;
                 }
+                self.theme = theme;
+                self.locale = locale;
+                self.model_display_name = model_display_name;
+                self.voice_summary = Some(voice_summary);
                 if let Some(binding) = self.binding.as_mut() {
                     binding.mode_capabilities = mode_capabilities;
                 }
@@ -291,6 +481,7 @@ impl MinimalShellState {
                 binding_generation,
                 progress_seq,
                 phase,
+                step_summary,
                 active_foreground_execution_id,
                 cua_turn,
                 takeover_state,
@@ -311,6 +502,7 @@ impl MinimalShellState {
                 }
                 self.last_progress_seq = progress_seq;
                 self.phase = phase;
+                self.step_summary = step_summary;
                 self.active_foreground_execution_id = active_foreground_execution_id;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());
                 self.cua_turn = cua_turn.clone();
@@ -400,6 +592,17 @@ impl MinimalShellState {
                         self.active_dictation = None;
                     }
                     DictationEventKind::Error | DictationEventKind::Busy => {
+                        self.last_dictation_error = Some(if kind == DictationEventKind::Busy {
+                            if self.is_zh() {
+                                "麦克风正被其他窗口占用".into()
+                            } else {
+                                "Microphone is busy in another window".into()
+                            }
+                        } else if self.is_zh() {
+                            "语音听写中断，请检查语音配置".into()
+                        } else {
+                            "Dictation interrupted; check voice settings".into()
+                        });
                         self.active_dictation = None;
                         self.outbound_audio.clear();
                     }

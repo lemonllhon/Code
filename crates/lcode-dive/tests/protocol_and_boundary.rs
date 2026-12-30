@@ -5,12 +5,13 @@ use std::process::{Command, Stdio};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use lcode_dive::notch_ui::{render_notch, NotchDetail, NotchHit};
 use lcode_dive::protocol::{
     parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
     AssistantToHostMessage, BindingStateKind, BindingSummary, BridgeErrorCode, CuaTurnSummary,
-    DictationEventKind, HostToAssistantMessage, ModeCapabilities, ProgressPhase, ShutdownReason,
-    SubmitAckStatus, TakeoverPhase, TakeoverProjection, BRIDGE_PROTOCOL, BRIDGE_VERSION,
-    MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
+    DictationEventKind, HostToAssistantMessage, LocaleKind, ModeCapabilities, ProgressPhase,
+    ShutdownReason, SubmitAckStatus, TakeoverPhase, TakeoverProjection, ThemeKind, VoiceSummary,
+    BRIDGE_PROTOCOL, BRIDGE_VERSION, MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
 };
 use lcode_dive::state::MinimalShellState;
 use serde::Deserialize;
@@ -455,10 +456,128 @@ fn cargo_manifest_and_lockfile_contain_zero_forbidden_executor_crates() {
         "cpal",
         "\"ort\"",
         "rune-kit",
+        "win32_ui_accessibility",
+        "win32_ui_input_keyboardandmouse",
+        "objc2-screen-capture-kit",
     ] {
         assert!(
             !combined.contains(forbidden),
             "forbidden second-executor dependency detected: {forbidden}"
         );
     }
+}
+
+#[test]
+fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover() {
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![
+                AssistantCapability::Draft,
+                AssistantCapability::Progress,
+                AssistantCapability::VoiceCapture,
+                AssistantCapability::Takeover,
+            ],
+            binding: Some(BindingSummary {
+                binding_id: "bind-ui".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: false,
+                    act: false,
+                },
+            }),
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::ConfigSummary {
+            binding_id: "bind-ui".into(),
+            binding_generation: 1,
+            config_revision: 1,
+            theme: ThemeKind::Light,
+            locale: LocaleKind::ZhCn,
+            model_display_name: Some("fixture-model".into()),
+            voice_summary: VoiceSummary {
+                enabled: false,
+                available: false,
+                primary_channel_label: None,
+                fallback_count: 0,
+            },
+            computer_use_summary: lcode_dive::protocol::ComputerUseSummary {
+                enabled: true,
+                helper_compatible: true,
+                permissions_ready: true,
+            },
+            mode_capabilities: ModeCapabilities {
+                ask: true,
+                look: false,
+                act: false,
+            },
+        })
+        .unwrap();
+
+    // Unconfigured voice maps bottom-left button directly to OpenVoiceSettings (1-hop to card).
+    let frame_unconfigured = render_notch(&state, true, NotchDetail::Detailed, &[0.0; 12]);
+    assert_eq!(
+        frame_unconfigured.hit_test(50.0, frame_unconfigured.height as f32 - 26.0),
+        NotchHit::OpenVoiceSettings
+    );
+
+    // Configured voice maps the same button to Mic dictation.
+    state
+        .handle_host_message(HostToAssistantMessage::ConfigSummary {
+            binding_id: "bind-ui".into(),
+            binding_generation: 1,
+            config_revision: 2,
+            theme: ThemeKind::Dark,
+            locale: LocaleKind::EnUs,
+            model_display_name: Some("fixture-model".into()),
+            voice_summary: VoiceSummary {
+                enabled: true,
+                available: true,
+                primary_channel_label: Some("X-ASR Local".into()),
+                fallback_count: 1,
+            },
+            computer_use_summary: lcode_dive::protocol::ComputerUseSummary {
+                enabled: true,
+                helper_compatible: true,
+                permissions_ready: true,
+            },
+            mode_capabilities: ModeCapabilities {
+                ask: true,
+                look: false,
+                act: false,
+            },
+        })
+        .unwrap();
+    let frame_ready = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert_eq!(
+        frame_ready.hit_test(50.0, frame_ready.height as f32 - 26.0),
+        NotchHit::Mic
+    );
+
+    // Collapsed notch MUST retain reachable Takeover hit target during an active CUA turn.
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-ui".into(),
+            binding_generation: 1,
+            progress_seq: 1,
+            phase: ProgressPhase::Running,
+            step_summary: Some("Clicking target".into()),
+            target_app_display_name: Some("Editor".into()),
+            active_foreground_execution_id: Some("exec-1".into()),
+            cua_turn: Some(CuaTurnSummary {
+                turn_id: "turn-cua-1".into(),
+                tool_call_id: "call-1".into(),
+            }),
+            takeover_state: None,
+            pending_approval: None,
+        })
+        .unwrap();
+    let collapsed = render_notch(&state, false, NotchDetail::Compact, &[0.0; 12]);
+    assert_eq!(collapsed.hit_test(collapsed.width as f32 - 40.0, 20.0), NotchHit::Takeover);
 }

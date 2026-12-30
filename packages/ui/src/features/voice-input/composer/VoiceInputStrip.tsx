@@ -18,6 +18,8 @@ function resolveErrorCopy(
       return text("voiceInput.composer.error.permissionDenied");
     case "device_unavailable":
       return text("voiceInput.composer.error.deviceUnavailable");
+    case "busy":
+      return text("voiceInput.composer.error.busy");
     case "network_error":
       return text("voiceInput.composer.error.network");
     case "timeout":

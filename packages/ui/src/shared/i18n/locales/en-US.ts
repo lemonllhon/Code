@@ -14,6 +14,7 @@ import { quickConversationEnUS } from "./quickConversation.js";
 import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 import { remoteControlEnhancementsEnUS } from "./remoteControl.js";
+import { desktopAssistantEnUS } from "./desktopAssistant.js";
 import { promptManagementEnUS } from "./promptManagement.js";
 import { conversationHistoryEnUS } from "./conversationHistory.js";
 import { themeModesEnUS } from "./themeModes.js";
@@ -44,6 +45,7 @@ const enUS: Record<string, string> = {
   ...petMarketEnUS,
   ...remoteDevicesEnUS,
   ...remoteControlEnhancementsEnUS,
+  ...desktopAssistantEnUS,
   ...promptManagementEnUS,
   ...themeModesEnUS,
   ...mcpApprovalEnUS,

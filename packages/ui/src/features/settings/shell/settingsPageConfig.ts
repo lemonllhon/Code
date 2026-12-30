@@ -26,6 +26,7 @@ import {
   FolderKanban,
   CodeXml,
   Boxes,
+  Sparkles,
 } from "lucide-react";
 import {
   isSettingsSectionEnabled,
@@ -188,6 +189,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.browser.title",
     groupId: "basics",
   },
+  // 桌面助手（LCode Dive）位于电脑控制之前，仅桌面端可见。
+  {
+    id: "desktopAssistant",
+    icon: Sparkles,
+    titleId: "settings.desktopAssistant.title",
+    groupId: "basics",
+  },
   // 电脑控制与浏览器同属基础设置的 Agent 本机操控入口；显示顺序按当前语言名称长度派生。
   {
     id: "computerUse",
@@ -237,6 +245,7 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 // macOS/Windows/Linux 必须继续通过 createSettingsPageConfig 动态加入 Computer Use。
 export const SETTINGS_SECTIONS = BASE_SETTINGS_SECTIONS.filter(
   (section) =>
+    section.id !== "desktopAssistant" &&
     section.id !== "computerUse" &&
     // 远程控制依赖桌面 Main 的 IPC（配对/出站连接），Web 视图不提供。
     section.id !== "remoteControl" &&
@@ -268,6 +277,7 @@ export function createSettingsPageConfig(options: SettingsPageConfigOptions = {}
   const showComputerUse = hasDesktopPlatformCapability(options);
   const showRemoteControl = showComputerUse;
   const settingsSections = BASE_SETTINGS_SECTIONS.filter((section) => {
+    if (section.id === "desktopAssistant" && !showComputerUse) return false;
     if (section.id === "computerUse" && !showComputerUse) return false;
     if (section.id === "remoteControl" && !showRemoteControl) return false;
     if (section.id === "remoteDevices" && !showRemoteControl) return false;

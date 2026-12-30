@@ -236,13 +236,10 @@ export interface ResourceUsageSnapshot {
 export interface AppSettings {
   providerExecutionPolicy?: import("../../domains/providers/provider-execution-policy.js").ProviderExecutionPolicy;
   privacyProtectionEnabled?: boolean;
-  /** 本机宠物显示位置；缺省全部，远控客户端不呈现。 */
   desktopPetDisplayMode?: import("../../domains/ui-platform/petMarket.js").PetDisplayMode;
-  /** 仅影响使用统计展示；原模型标识与计费保持。 */
+  desktopAssistant?: import("../../domains/desktop-assistant/settings.js").DesktopAssistantSettings;
   usageModelAliases?: import("../../domains/session/usage-model-aliases.js").UsageModelAliases;
-  /** 桌面冷启动展示偏好；Web/远控不播放，缺省简洁静音。 */
   desktopStartupAnimation?: import("../../domains/ui-platform/startupAnimation.js").StartupAnimationSettings;
-  /** 会话下方的用量状态栏展示偏好；缺省兼容为全部开启。 */
   tokenUsageStatusBar?: import("../../domains/settings/tokenUsageStatusBarSettings.js").TokenUsageStatusBarSettings;
   /** 当前 App/Host 不再显示提交前体验套餐推荐；不改变任何入口的模型选择。 */
   startPlanRecommendationDismissed?: boolean;

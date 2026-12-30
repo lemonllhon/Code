@@ -86,21 +86,31 @@ test("标题空白不影响长度，同长度稳定排序，Web 平台继续隐�
   assert.equal(
     sorted.settingsSections.some(
       (entry) =>
-        entry.id === "remoteControl" || entry.id === "computerUse" || entry.id === "remoteDevices",
+        entry.id === "desktopAssistant" ||
+        entry.id === "remoteControl" ||
+        entry.id === "computerUse" ||
+        entry.id === "remoteDevices",
     ),
     false,
   );
 });
 
-test("远程设备在三种桌面平台的基础设置中注册，与手机远程控制保持独立", () => {
+test("桌面助手与远程设备在三种桌面平台的基础设置中注册，中文环境下桌面助手位于电脑控制之前", () => {
   for (const platform of [
     { isDesktop: true },
     { isMacDesktop: true },
     { isWindowsDesktop: true },
   ]) {
-    const config = createSettingsPageConfig(platform);
+    const config = createSettingsPageConfig({
+      ...platform,
+      getSectionTitle: (id) => zhCN[id] ?? id,
+    });
     const basics = config.settingsSectionGroups.find((group) => group.id === "basics")!;
-    assert.equal(basics.sections.filter((section) => section.id === "computerUse").length, 1);
+    const assistantIdx = basics.sections.findIndex((section) => section.id === "desktopAssistant");
+    const cuaIdx = basics.sections.findIndex((section) => section.id === "computerUse");
+    assert.ok(assistantIdx >= 0, "应注册 desktopAssistant 分区");
+    assert.ok(cuaIdx >= 0, "应注册 computerUse 分区");
+    assert.ok(assistantIdx < cuaIdx, "中文基础设置中桌面助手应位于电脑控制之前");
     assert.equal(basics.sections.filter((section) => section.id === "remoteDevices").length, 1);
     assert.equal(basics.sections.filter((section) => section.id === "remoteControl").length, 1);
   }

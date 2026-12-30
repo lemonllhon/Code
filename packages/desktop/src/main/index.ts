@@ -145,6 +145,7 @@ import {
 } from "./telemetry/desktopLCodeDataSizeTelemetry.js";
 import { registerPlatformIpcHandlers } from "./ipc/desktopMainIpcPlatform.js";
 import { registerRemoteIpcHandlers } from "./ipc/desktopMainIpcRemote.js";
+import { createAppDesktopAssistantController } from "./desktop-assistant/desktopAssistantMainWiring.js";
 import {
   configureDesktopMcpTelemetry,
   reportMcpTelemetryToArms,
@@ -830,6 +831,13 @@ const remoteControlController = createRemoteControlController({
   },
 });
 
+const desktopAssistantController = createAppDesktopAssistantController({
+  logger,
+  attachLocalWorkspaceSessionHost: remoteSessionManager.attachLocalWorkspaceSessionHost,
+  getApplicationWindows: getApplicationWindowsExcludingCuaIndicator,
+  mainDirname: import.meta.dirname,
+});
+
 const deviceMid = ensureDesktopDeviceMidSync();
 // 帮助配置是公开读取，不能复用下面附带账号鉴权的灰度响应缓存。
 const readHelpConfig = createDesktopHelpConfigReader({
@@ -1093,6 +1101,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
     remoteSessionManager.disposeAllAndWaitForAppShutdown(reason),
     // 手机远控桥:先停帧泵再 detach port 并尽力发送 room.stop,主动关闭房间断开出站。
     Promise.resolve().then(() => remoteControlController.dispose(reason)),
+    Promise.resolve().then(() => desktopAssistantController.shutdown()),
     ...hostProcesses.map((child, index) =>
       disposeHostProcessAndWait(
         child,
@@ -1737,10 +1746,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           taskRealtimeBus,
           windowHostProcessMap,
           hostRunningTaskCountMap,
-          onCuaOperationStateChanged: (source, event) =>
-            windowsCuaOperationIndicator.handleState(source, event),
-          onCuaOperationStateSourceExited: (source) =>
-            windowsCuaOperationIndicator.clearSource(source),
+          ...desktopAssistantController.bindCuaHostCallbacks(win.id, windowsCuaOperationIndicator),
           onAgentProcessExited: (event) => reportAgentProcessExitToArms(event, logger),
           onAgentProcessError: (event) => reportAgentProcessSpawnErrorToArms(event, logger),
           onAgentProcessException: (event) => reportAgentProcessExceptionToArms(event, logger),
@@ -2169,6 +2175,8 @@ app.whenReady().then(async () => {
     },
   });
 
+  desktopAssistantController.registerIpc();
+
   // 等待 ARMS 完成 init（含渲染进程注入监听），避免首窗 dom-ready 早于 SDK 注册导致无上报
   // 初始化可能失败。只在 SDK 就绪后写入身份，避免提前消耗首次同步的去重标记。
   if (await armsInitPromise) {
@@ -2220,12 +2228,7 @@ app.whenReady().then(async () => {
   });
   registerDesktopNetworkTelemetry(logger);
 
-  // 本地未打包 dev 构建（app.isPackaged === false）必须跳过远端强制升级 gate。
-  // 原因：force-update gate 只看 LCODE_ENV === "production"，但 dev 构建（如 dev:desktop:cua
-  // 连真实后端测 computer use）虽指向 production 后端，版本号却滞后于线上 release（feature
-  // 分支不 bump 版本），会被 release minimalVersion 误判为"需强制升级"而启动秒退。force-update
-  // 是面向打包发布客户端的安全门，对未打包 dev 运行时无意义。打包版 app.isPackaged === true，
-  // gate 照常生效，对真实用户零影响。
+  // 非打包开发版跳过远端强制升级 gate；打包发布版照常生效。
   const skipForceUpdateForLocalDevRuntime = !app.isPackaged;
   const forceUpdateGuardResult =
     LCODE_PRODUCT_FLAVOR === "production" && !skipForceUpdateForLocalDevRuntime
@@ -2324,10 +2327,7 @@ app.on("before-quit", (event) => {
       logger.info(
         `[app-quit] preparation finished, resuming quit with windows=${remainingWindows.length}`,
       );
-      // ChromeDriver 关闭最后一个 renderer 后才触发 app.quit 时，
-      // 第一次 before-quit 会被异步 host 清理拦截；清理完成时窗口可能仍处于
-      // closing 状态，此时重入 app.quit 会被 Electron 忽略，ChromeDriver 会等待
-      // 约 70 秒。这里把最后一次退出绑定到真实 closed 事件，不依赖超时猜测。
+      // 异步 host 清理完成后按真实 closed 事件退出，避免重入 app.quit 被忽略。
       if (remainingWindows.length === 0) {
         exitPreparedApp("no-windows-after-preparation");
         return;
