@@ -286,6 +286,7 @@ test("catalog fallback is flagged and a rejected account cannot receive it", asy
   const result = await offline.driver.modelCatalog(context);
   assert.equal(result.fallback, true);
   assert.ok(result.models.length > 1);
+  assert.ok(!result.models.some((m) => m.id === "gpt-6.3-astra"));
   await offline.driver.dispose();
 });
 test("private reasoning deltas do not become user-visible summaries", async () => {

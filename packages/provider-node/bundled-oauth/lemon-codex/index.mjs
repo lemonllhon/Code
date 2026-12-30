@@ -70,6 +70,9 @@ const failure = (
     { status, headers: { "x-lcode-driver-error-code": code } },
   );
 const allowed = new Set(["browser", "device"]);
+const isRetiredModel = (id) => stripProviderPrefix(id).toLowerCase() === "gpt-6.3-astra";
+const retiredModelFailure = () =>
+  failure(404, "Model is unavailable in Lemon Codex", "model_not_found");
 
 const services = new Set(["orbit_cca", "orbit_cca_desktop", "orbit_cca_web", "codex_work_desktop"]);
 function windowLimit(id, maximum) {
@@ -183,7 +186,9 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
     const cred = await access(context, signal);
     let data;
     try {
-      data = await listLiveModels(cred, { fetchImpl, signal });
+      data = (await listLiveModels(cred, { fetchImpl, signal })).filter(
+        (row) => !isRetiredModel(row.id),
+      );
     } catch (error) {
       signal.throwIfAborted();
       if (error.httpStatus && error.httpStatus < 500) throw error;
@@ -195,7 +200,7 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
       catalogs.delete(cred.catalogKey);
       return { rows: [], fallback: false };
     }
-    const rows = data ?? DEFAULT_MODELS;
+    const rows = data ?? DEFAULT_MODELS.filter((row) => !isRetiredModel(row.id));
     const ids = new Set(rows.map((row) => row.id));
     const models = [...rows, ...DEFAULT_IMAGE_MODELS.filter((row) => !ids.has(row.id))].map(
       (row) => ({
@@ -268,6 +273,7 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
           imageRoute: request.headers.get("x-codex-image-route")?.trim().toLowerCase() || "auto",
           backendModel: request.headers.get("x-codex-image-backend")?.trim(),
         };
+        if (opts.backendModel && isRetiredModel(opts.backendModel)) return retiredModelFailure();
         const headerServiceTier = request.headers.get("x-codex-service-tier");
         if (image) {
           const data = await parseImageRequestPayload({
@@ -275,6 +281,7 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
             rawBody: new Uint8Array(await request.arrayBuffer()),
             isEdit: path.endsWith("edits"),
           });
+          if (isRetiredModel(data.model)) return retiredModelFailure();
           return await executeImageGenerationRequest(data, await access(context, signal, service), {
             ...opts,
             serviceTier: normalizeServiceTier(headerServiceTier),
@@ -289,6 +296,7 @@ export function createDriver({ fetch: transport, oauth, unconfirmedPendingTtlMs 
         }
         if (!body || typeof body.model !== "string" || !body.model.trim())
           return failure(400, "Model is required");
+        if (isRetiredModel(body.model)) return retiredModelFailure();
         // 空数组本会被原格式转换器补成空格并发出计费请求，必须在转换前验证。
         const input = protocol === "responses" ? body.input : body.messages;
         if (
