@@ -70,7 +70,8 @@ const failure = (
     { status, headers: { "x-lcode-driver-error-code": code } },
   );
 const allowed = new Set(["browser", "device"]);
-const isRetiredModel = (id) => stripProviderPrefix(id).toLowerCase() === "gpt-6.3-astra";
+const retiredModels = new Set(["gpt-6.3-astra", "gpt-6.3-astra-fast"]);
+const isRetiredModel = (id) => retiredModels.has(stripProviderPrefix(id).toLowerCase());
 const retiredModelFailure = () =>
   failure(404, "Model is unavailable in Lemon Codex", "model_not_found");
 
