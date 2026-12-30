@@ -48,8 +48,12 @@ export function seedSubagents(host: SeedSubagentsHost, seed: SessionSubagentsSee
     .filter((item) => allowed.has(item.childSessionId))
     .map((item) => {
       const previous = replayed.get(item.childSessionId);
-      if (item.model || !previous?.model || previous.agentId !== item.agentId) return item;
-      return { ...item, model: previous.model };
+      if (!previous || previous.agentId !== item.agentId) return item;
+      return {
+        ...item,
+        ...(!item.model && previous.model ? { model: previous.model } : {}),
+        ...(previous.stopAttempt ? { stopAttempt: previous.stopAttempt } : {}),
+      };
     });
   host.snapshot = {
     ...host.snapshot,
@@ -190,7 +194,8 @@ export function materializeSubagentProjection(
     const title = previousItem?.title || row.summaryText.trim() || row.subagentType;
     running.push({
       childSessionId,
-      agentId: row.entityId,
+      agentId: row.agentId ?? row.entityId,
+      ...(row.stopAttempt ? { stopAttempt: row.stopAttempt } : {}),
       ...(row.parentToolCallId ? { toolCallId: row.parentToolCallId } : {}),
       subagentType: row.subagentType,
       ...(row.model ? { model: row.model } : {}),

@@ -164,7 +164,7 @@ export interface AgentRuntimeExecutionApi {
   readBackgroundBashOutput(workId: string, sessionId?: string): Promise<BackgroundBashOutputResult>;
   cancelBackgroundTask(
     taskId: string,
-    options?: { traceContext?: TraceContext },
+    options?: { traceContext?: TraceContext; expectedAttempt?: string },
   ): Promise<BackgroundTaskCancelResult>;
   stopBackgroundTask(
     taskId: string,

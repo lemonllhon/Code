@@ -96,6 +96,47 @@ test("buildAssistantWorkRenderItems groups >=2 same-wave subagents and leaves so
   assert.equal(items[1]!.kind, "agentToolCall");
 });
 
+test("only a live ordinary attempt on a controllable task card exposes stop", () => {
+  const [tool, row] = makeAgentPair({
+    toolRowId: 1,
+    subagentRowId: 2,
+    toolCallId: "call",
+    childSessionId: "child",
+    description: "Inspect issue",
+    status: "running",
+  });
+  const live = { ...row, agentId: "agent", stopAttempt: "attempt" };
+  const markup = (subagentRow: SubagentRow, canControl = true, parent = tool) =>
+    renderToStaticMarkup(
+      <TooltipProvider>
+        <LCodeIntlProvider initialLocale="en-US">
+          <ConversationAgentToolCallRow
+            context={
+              {
+                sessionId: "parent",
+                workspacePath: "/repo",
+                ...(canControl ? { onStopSubagentAttempt: async () => {} } : {}),
+              } as ConversationRowRenderContext
+            }
+            item={{ kind: "agentToolCall", key: "call", row: parent, subagentRow }}
+          />
+        </LCodeIntlProvider>
+      </TooltipProvider>,
+    );
+  const button = /data-testid="subagent-stop-agent"/;
+  assert.match(markup(live), button);
+  for (const hidden of [
+    markup(live, false),
+    markup(row),
+    markup({ ...live, status: "success" }),
+    markup({ ...live, agentId: undefined }),
+    markup({ ...live, stopAttempt: undefined }),
+    markup({ ...live, orchestration: { id: "assignment", agentId: "agent", attempt: "attempt" } }),
+    markup(live, true, { ...tool, status: "cancelled" }),
+  ])
+    assert.doesNotMatch(hidden, button);
+});
+
 test("Agent failures show only localized reasons on solo, collapsed and expanded wave rows", () => {
   const privateDetail = "Upstream HTTP/2 stream failed; traceId=private-trace";
   const pair = makeAgentPair({

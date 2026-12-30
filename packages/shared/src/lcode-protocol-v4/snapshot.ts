@@ -376,6 +376,7 @@ export const runningSubagentSummarySchema = z.object({
   model: z.string().optional(),
   childSessionId: z.string(),
   agentId: z.string().optional(),
+  stopAttempt: z.string().min(1).optional(),
   toolCallId: z.string().optional(),
   subagentType: z.string(),
   title: z.string(),

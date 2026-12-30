@@ -15,8 +15,7 @@ import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./wo
 const rowBaseFields = {
   rowId: z.number(),
   turnId: z.string(),
-  // canonical identity：新 CLI 每行必传；optional 只用于兼容旧版帧。
-  // entityId 定位持久实体，productTurnId 是产品轮次，不得由 UI 重猜。
+  // 新 CLI 必传持久实体和产品轮次，旧帧可缺省；UI 不得猜测。
   entityId: z.string().min(1).optional(),
   productTurnId: z.string().min(1).optional(),
   visibility: z.literal("visible").optional(),
@@ -257,6 +256,8 @@ export type ArtifactRow = z.infer<typeof artifactRowSchema>;
 
 export const subagentRowSchema = z.object({
   orchestration: assignmentAttemptSchema.optional(),
+  agentId: z.string().optional(),
+  stopAttempt: z.string().min(1).optional(),
   ...rowBaseFields,
   kind: z.literal("subagent"),
   parentToolCallId: z.string().optional(),
@@ -273,8 +274,7 @@ export const subagentRowSchema = z.object({
 });
 export type SubagentRow = z.infer<typeof subagentRowSchema>;
 
-// Hook runtime descriptor 只用于 CLI event/projection 输入兼容。对话 wire row 使用下方
-// client-safe summary，不携带命令、绝对路径、stdin/stdout/stderr/tool input 或环境变量。
+// Hook descriptor 仅兼容 CLI 输入；wire summary 不携带命令、路径、进程流、工具入参或环境变量。
 export const hookExecutionDescriptorSchema = z
   .object({
     clientVisible: z.literal(true),

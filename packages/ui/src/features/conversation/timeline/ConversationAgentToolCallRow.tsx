@@ -1,4 +1,5 @@
 import { OrchestrationRecovery } from "./OrchestrationControls.js";
+import { SubagentStopButton } from "./SubagentStopButton.js";
 import { useCallback, useMemo } from "react";
 import { TID_V4_ROW, TID_V4_SUBAGENT_OPEN_SIDE_PANE, testId } from "@lcode/shared";
 import { ToolCallBlock } from "@/features/tool-calls/ToolCallBlocks.js";
@@ -98,6 +99,17 @@ export function ConversationAgentToolCallRow({
         agentSummaryAction={agentSummaryAction}
         authoritativeAgentType={subagentType}
       />
+      {!item.subagentRow.orchestration &&
+        item.subagentRow.status === "running" &&
+        item.row.status !== "cancelled" &&
+        item.row.status !== "error" && (
+          <SubagentStopButton
+            workId={item.subagentRow.agentId}
+            expectedAttempt={item.subagentRow.stopAttempt}
+            title={title || subagentType}
+            onStopSubagentAttempt={context.onStopSubagentAttempt}
+          />
+        )}
       {item.subagentRow.orchestration && (
         <OrchestrationRecovery
           row={item.subagentRow}

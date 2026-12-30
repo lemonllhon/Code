@@ -44,11 +44,12 @@ export function hasRunningBackgroundTasks(this: AgentRuntimeInternal): boolean {
 export async function cancelBackgroundTask(
   this: AgentRuntimeInternal,
   taskId: string,
-  options: { traceContext?: TraceContext } = {},
+  options: { traceContext?: TraceContext; expectedAttempt?: string } = {},
 ): Promise<BackgroundTaskCancelResult> {
   // cancelBackgroundTask 只有 GUI 与后台面板会调（v4 cancelBackgroundWork）：这就是用户的手。
   const result = await this.stopBackgroundTask(taskId, {
     initiator: "user",
+    expectedAttempt: options.expectedAttempt,
     traceContext: options.traceContext,
   });
   if (!result.ok) {
@@ -76,6 +77,33 @@ export async function stopBackgroundTask(
   options: RuntimeBackgroundStopOptions,
 ): Promise<RuntimeBackgroundStopResult> {
   const traceContext = options.traceContext ?? this.rootTraceContext;
+  // 卡片只接受 registry 中本会话、本分支的普通 Agent；绝不降级到按 ID 分派。
+  if (options.expectedAttempt !== undefined) {
+    const task = this.runtimeTaskRegistry.get(taskId);
+    if (!task) return { ok: false, taskId, reason: "background_task_not_found" };
+    if (
+      this.shuttingDown ||
+      task.type !== "local_agent" ||
+      task.orchestration ||
+      task.agentId !== taskId ||
+      task.parentSessionId !== this.sessionId ||
+      task.branchGeneration !== this.branchGeneration ||
+      !this.subagentPort?.stopTask
+    )
+      return { ok: false, taskId, reason: "background_task_cancel_not_supported" };
+    if (
+      !task.lifecycleId ||
+      task.lifecycleId !== options.expectedAttempt ||
+      task.status !== "running"
+    )
+      return { ok: false, taskId, reason: "background_task_not_running" };
+    const stopped = await this.subagentPort.stopTask(taskId, {
+      expectedAttempt: options.expectedAttempt,
+    });
+    if (stopped?.status !== "killed")
+      return { ok: false, taskId, reason: "background_task_not_running" };
+    return { ok: true, taskId, type: "local_agent", status: stopped.status };
+  }
   const target = await resolveBackgroundStopTarget.call(this, taskId);
   if (!target) {
     return {

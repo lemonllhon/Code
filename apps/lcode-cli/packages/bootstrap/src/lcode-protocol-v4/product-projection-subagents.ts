@@ -69,6 +69,8 @@ export function onSubagentSpawned(
   const model = stringPayload(payload, "model");
   const assignment = stringPayload(payload, "orchestrationTaskId");
   const attempt = stringPayload(payload, "lifecycleId");
+  const realAgentId = stringPayload(payload, "agentId");
+  const stopAttempt = realAgentId && !assignment ? attempt : undefined;
   const orchestration = assignment && attempt ? { id: assignment, agentId, attempt } : undefined;
   const waveId = stringPayload(payload, "waveId");
   const resumedBackgroundWork = resumedSubagentBackgroundWorkDelta(
@@ -80,6 +82,8 @@ export function onSubagentSpawned(
   );
   if (
     existing?.status === "running" &&
+    existing.stopAttempt === stopAttempt &&
+    (!stopAttempt || existing.agentId === realAgentId) &&
     (!orchestration || existing.orchestration?.attempt === orchestration.attempt) &&
     (!model || existing.model === model) &&
     (!childSessionId || childSessionId === existing.childSessionId) &&
@@ -93,7 +97,9 @@ export function onSubagentSpawned(
     const row: SubagentRow = {
       ...existing,
       model,
-      ...(orchestration ? { orchestration } : {}),
+      agentId: realAgentId,
+      stopAttempt,
+      orchestration,
       status: "running",
       summaryText:
         stringPayload(payload, "description") ??
@@ -114,6 +120,8 @@ export function onSubagentSpawned(
   const row: SubagentRow = {
     ...rowBase(host, event, turnIdOf(host, event), agentId),
     kind: "subagent",
+    ...(realAgentId ? { agentId: realAgentId } : {}),
+    ...(stopAttempt ? { stopAttempt } : {}),
     ...(orchestration ? { orchestration } : {}),
     ...(model ? { model } : {}),
     ...(stringPayload(payload, "parentToolCallId")
@@ -234,6 +242,7 @@ export function onSubagentStopped(
   const row: SubagentRow = existing
     ? {
         ...existing,
+        stopAttempt: undefined,
         status,
         summaryText,
         endedAt: ms(event),

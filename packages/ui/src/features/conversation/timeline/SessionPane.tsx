@@ -306,6 +306,7 @@ import {
   type V4VisibleSlashCommand,
 } from "./slashCommands.js";
 import { useSlashCommands } from "@/features/composer/hooks/useSlashCommands.js";
+import { useSessionWorkStop } from "./useSessionWorkStop.js";
 import { useV4Conversation } from "./V4ConversationContext.js";
 import { useConversationProjectionStore } from "./useConversationProjection.js";
 import { usePendingCommandRecovery } from "@/features/conversation/transport/usePendingCommandRecovery.js";
@@ -3130,19 +3131,14 @@ export function SessionPane({
   );
   // 子智能体详情的会话内容仍只读；文件撤销恢复的是 workspace，必须作为独立能力判断。
   const workspaceFileRewindEnabled = !readOnly || allowWorkspaceFileRewind;
-  // cancelBackgroundWork：启动卡/后台任务卡取消入口，在 rowContext memo 前绑定，只读模式下不下发。
-  const handleCancelBackgroundWork = useCallback(
-    (workId: string) => {
-      if (!sessionId) return;
-      void dispatchCommand("cancelBackgroundWork", { workId }, sessionId).then((ack) => {
-        if (ack.status !== "accepted" && ack.status !== "noop") {
-          logger.warn(
-            `[v4-pane] cancelBackgroundWork 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`,
-          );
-        }
-      });
-    },
-    [dispatchCommand, sessionId],
+  const { handleCancelBackgroundWork, onStopSubagentAttempt } = useSessionWorkStop(
+    dispatchCommand,
+    sessionId,
+    !readOnly &&
+      !executionRecoveryBlocked &&
+      snapshot?.sessionId === sessionId &&
+      state.status === "live" &&
+      !state.syncing,
   );
 
   // 动态工作流灰度快照：只读 store，
@@ -3220,6 +3216,7 @@ export function SessionPane({
       onOpenWorkflowActor: onOpenWorkflowActorSession ? handleOpenWorkflowActorSession : undefined,
       onOpenWorkflowWorkspace: onOpenWorkflowWorkspace ? handleOpenWorkflowWorkspace : undefined,
       onOpenWorkflowArtifact: onOpenWorkflowArtifact ? handleOpenWorkflowArtifact : undefined,
+      onStopSubagentAttempt,
       onCancelBackgroundWork:
         readOnly || executionRecoveryBlocked ? undefined : handleCancelBackgroundWork,
       // Resume 进入会话上下文的唯一供给点；灰度与只读两道门都在 resolveWorkflowResumeHandler 里，
@@ -3305,6 +3302,7 @@ export function SessionPane({
       readOnly,
       executionRecoveryBlocked,
       handleCancelBackgroundWork,
+      onStopSubagentAttempt,
       dynamicWorkflowEnabled,
       handleResumeWorkflowRun,
       handleAmendWorkflowRunSettings,
@@ -6025,6 +6023,7 @@ export function SessionPane({
                     })
                 : undefined
             }
+            onStopSubagentAttempt={onStopSubagentAttempt}
             onCancelBackgroundWork={readOnly ? undefined : handleCancelBackgroundWork}
             onOpenSubagentSession={onOpenSubagentSession ? handleOpenSubagentSession : undefined}
             onOpenSubagentDirectory={

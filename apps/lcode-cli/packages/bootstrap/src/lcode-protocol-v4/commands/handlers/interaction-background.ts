@@ -12,6 +12,7 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import {
   BACKGROUND_WORK_CANCEL_REJECTED_FAULT_PREFIX,
+  commandPayloadSchemas,
   SAVED_WORKFLOW_START_REJECTED_FAULT_PREFIX,
   WORKFLOW_RUN_RESUME_REJECTED_FAULT_PREFIX,
   WORKFLOW_RUN_SETTINGS_REJECTED_FAULT_PREFIX,
@@ -156,13 +157,7 @@ function requireWorkspaceHookReviewRecord(
   return requireRecord(host, envelope.sessionId);
 }
 
-/**
- * cancelBackgroundWork 的业务拒绝：core 明确回「没有取消任何东西」（reason 在场）。
- *
- * 老 run 被冷回放误留在 running 时，详情页的 Cancel 可点，
- * 命令直达 core 却查无此任务（`background_task_not_found`）；旧 handler 把结构化结果整个丢掉、
- * 回 accepted，用户面前于是「点了没反应」。core 的 reason 是唯一权威，这里只做前缀搬运。
- */
+// 冷回放可能仍显示已退出的任务；取消回执以运行时的结构化原因为准。
 class V4BackgroundWorkCancelRejectedError extends Error {
   readonly reasonCode: string;
   constructor(reason: string, workId: string) {
@@ -172,28 +167,29 @@ class V4BackgroundWorkCancelRejectedError extends Error {
   }
 }
 
-/**
- * cancelBackgroundWork：workId ≡ 旧 taskId 直传 core。
- * - cancelBackgroundTask 是 LCodeApp 可选能力：不存在 → 抛能力不支持（见上）。
- * - core 回 `reason`（不存在 / 已终结 / 类型不支持）→ 以 `fault.command.backgroundWorkCancelRejected.<reason>`
- *   的 reasonCode 回 ACK；真取消了或返回值缺席（stub 宿主）才是 accepted。
- * - 不需要 legacy 广播：BackgroundTask*（Started/Updated/Completed）生命周期事件
- *   由 core 直接 emit，v4 投影（product-projection backgroundWorks）自收口——
- *   对照旧 op 的 afterStateMutation("background_task_cancelled")，v4 面无此义务。
- */
-async function cancelBackgroundWork(
-  host: V4CommandCoreHost,
-  envelope: CommandEnvelope,
-): Promise<CommandResult | undefined> {
-  const payload = envelope.payload as CommandPayloadMap["cancelBackgroundWork"];
-  const record = requireRecord(host, envelope.sessionId);
-  if (!record.app.cancelBackgroundTask) {
-    throw new V4CapabilityUnsupportedError("cancelBackgroundTask", record.app.sessionId);
+// 两种 wire 命令共享 core 的停止入口。只有旧命令允许按 ID 取消；
+// 新命令必须携带代次，失败或缺少明确回执都不能报告成功。
+async function cancelWork(host: V4CommandCoreHost, envelope: CommandEnvelope): Promise<undefined> {
+  const { app } = requireRecord(host, envelope.sessionId);
+  if (!app.cancelBackgroundTask) {
+    throw new V4CapabilityUnsupportedError("cancelBackgroundTask", app.sessionId);
   }
-  // 注意：方法必须经 app 调用（不可解构，实现可能依赖 this 绑定）。
-  const result = await record.app.cancelBackgroundTask(payload.workId);
-  if (result?.reason !== undefined) {
-    throw new V4BackgroundWorkCancelRejectedError(result.reason, payload.workId);
+  if (envelope.type === "stopSubagentAttempt") {
+    const { workId, expectedAttempt } = commandPayloadSchemas.stopSubagentAttempt.parse(
+      envelope.payload,
+    );
+    const result = await app.cancelBackgroundTask(workId, { expectedAttempt });
+    if (!result?.cancelled || result.reason) {
+      throw new V4BackgroundWorkCancelRejectedError(
+        result?.reason ?? "background_task_not_running",
+        workId,
+      );
+    }
+  } else {
+    const { workId } = envelope.payload as CommandPayloadMap["cancelBackgroundWork"];
+    const result = await app.cancelBackgroundTask(workId);
+    if (result?.reason !== undefined)
+      throw new V4BackgroundWorkCancelRejectedError(result.reason, workId);
   }
   return undefined;
 }
@@ -388,7 +384,8 @@ export const interactionBackgroundHandlers = {
   revokeWorkspaceHookTrust,
   requestWorkspaceHookReview,
   snoozeInteractionAutoResolution,
-  cancelBackgroundWork,
+  cancelBackgroundWork: cancelWork,
+  stopSubagentAttempt: cancelWork,
   resumeWorkflowRun,
   resolveWorkflowQuestion,
   controlWorkflowAsk,

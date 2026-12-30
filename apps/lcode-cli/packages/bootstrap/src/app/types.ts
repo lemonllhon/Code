@@ -204,7 +204,7 @@ export interface LCodeApp extends LCodeAppWorkflow {
   readBackgroundBashOutput(workId: string, sessionId?: string): Promise<BackgroundBashOutputResult>;
   cancelBackgroundTask?(
     taskId: string,
-    options?: { traceContext?: TraceContext },
+    options?: { traceContext?: TraceContext; expectedAttempt?: string },
   ): Promise<BackgroundTaskCancelResult>;
   disconnectMcpServer(name: string): Promise<McpServerStatus | undefined>;
   listCheckpoints(options?: { limit?: number }): Promise<WorkspaceCheckpointSummary[]>;

@@ -47,6 +47,7 @@ export type RuntimeBackgroundStopInitiator = "user" | "model";
 export interface RuntimeBackgroundStopOptions {
   initiator?: RuntimeBackgroundStopInitiator;
   strict?: boolean;
+  expectedAttempt?: string;
   traceContext?: TraceContext;
 }
 

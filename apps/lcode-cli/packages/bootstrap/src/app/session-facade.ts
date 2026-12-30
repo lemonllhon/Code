@@ -63,6 +63,7 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       deps.runtime.readBackgroundBashOutput(workId, sessionId),
     cancelBackgroundTask: async (taskId, options) =>
       deps.runtime.cancelBackgroundTask(taskId, {
+        expectedAttempt: options?.expectedAttempt,
         traceContext: options?.traceContext ?? deps.traceContext,
       }),
     disconnectMcpServer: async (name) => {

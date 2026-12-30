@@ -1,4 +1,5 @@
 /* oxlint-disable max-lines -- 状态面板同时维护收起态摘要、展开态分区、菜单策略和宽度自适应，同文件能保证两种形态共享同一内容优先级。 */
+import { SubagentStopButton, type StopSubagentAttempt } from "./SubagentStopButton.js";
 import { useIsOfficeMode } from "@/shared/hooks/useInterfaceMode.js";
 import { useForegroundNow } from "@/shared/hooks/useForegroundNow.js";
 import { GoalEvidenceSummaryView } from "./GoalEvidenceSummary.js";
@@ -190,6 +191,7 @@ interface ConversationStatusPanelProps {
   onOpenPlanDetail?: (request: OpenPlanDetailSideTabRequest) => void;
   onOpenBackgroundBash?: (work: BackgroundWorkSummary) => void;
   onCancelBackgroundWork?: (workId: string) => void;
+  onStopSubagentAttempt?: StopSubagentAttempt;
   onOpenSubagentSession?: (request: OpenSubagentSideTabRequest) => void;
   onOpenSubagentDirectory?: (request: OpenSubagentDirectorySideTabRequest) => void;
   onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
@@ -1141,6 +1143,7 @@ function WorkflowStatusSection({
 function SubagentStatusSection({
   endedSubagentCount,
   modelSelectionView = null,
+  onStopSubagentAttempt,
   onCancelBackgroundWork,
   onOpenChange,
   onOpenSubagentDirectory,
@@ -1155,6 +1158,7 @@ function SubagentStatusSection({
 }: {
   endedSubagentCount: number;
   modelSelectionView?: ModelSelectionView | null;
+  onStopSubagentAttempt?: StopSubagentAttempt;
   onCancelBackgroundWork?: (workId: string) => void;
   onOpenChange?: (open: boolean) => void;
   onOpenSubagentDirectory?: (request: OpenSubagentDirectorySideTabRequest) => void;
@@ -1239,7 +1243,24 @@ function SubagentStatusSection({
             locale,
           );
           const fullElapsed = formatBackgroundTaskElapsedLabel(elapsedMs, intl.formatMessage);
-          const canCancel = Boolean(subagent.controlWorkId && subagent.cancellable !== false);
+          const stopControl = subagent.stopAttempt ? (
+            <SubagentStopButton
+              workId={subagent.agentId}
+              expectedAttempt={subagent.stopAttempt}
+              title={subagent.title}
+              onStopSubagentAttempt={
+                subagent.cancellable !== false ? onStopSubagentAttempt : undefined
+              }
+              testId={`status-panel-stop-${subagent.agentId}`}
+            />
+          ) : subagent.controlWorkId && subagent.cancellable !== false ? (
+            <RunningWorkCancelButton
+              compact
+              alignEnd={false}
+              workId={subagent.controlWorkId}
+              onCancel={onCancelBackgroundWork}
+            />
+          ) : null;
           // 根因：协议层 `subagent.model` 保存的是规范 `providerId/modelId`（如 `oauth:plugin-lemon-codex/gpt-6.2-astra`），
           // 直接渲染会把内部插件 ID 暴露到状态面板并挤压角色徽标；这里经宿主模型目录解析为「供应商显示名/模型显示名」。
           const modelDisplayLabel = formatCanonicalSubagentModelDisplay(
@@ -1319,14 +1340,7 @@ function SubagentStatusSection({
                       >
                         {compactElapsed}
                       </span>
-                      {canCancel && subagent.controlWorkId ? (
-                        <RunningWorkCancelButton
-                          compact
-                          alignEnd={false}
-                          workId={subagent.controlWorkId}
-                          onCancel={onCancelBackgroundWork}
-                        />
-                      ) : null}
+                      {stopControl}
                     </span>
                   </div>
                   <span className="pointer-events-none relative z-[1] truncate text-ui-sm leading-5 text-foreground">
@@ -1347,14 +1361,7 @@ function SubagentStatusSection({
                   >
                     {compactElapsed}
                   </span>
-                  {canCancel && subagent.controlWorkId ? (
-                    <RunningWorkCancelButton
-                      compact
-                      alignEnd={false}
-                      workId={subagent.controlWorkId}
-                      onCancel={onCancelBackgroundWork}
-                    />
-                  ) : null}
+                  {stopControl}
                 </div>
               )}
             </li>
@@ -1671,6 +1678,7 @@ function ConversationStatusPanelImpl({
   onOpenPlanDetail,
   onOpenBackgroundBash,
   onCancelBackgroundWork,
+  onStopSubagentAttempt,
   onOpenSubagentSession,
   onOpenSubagentDirectory,
   onOpenWorkflowRun,
@@ -2098,6 +2106,7 @@ function ConversationStatusPanelImpl({
                   modelSelectionView={modelSelectionView}
                   endedSubagentCount={canRenderEndedAgents ? endedSubagentCount : 0}
                   onCancelBackgroundWork={onCancelBackgroundWork}
+                  onStopSubagentAttempt={onStopSubagentAttempt}
                   open={agentSectionOpen}
                   onOpenChange={onAgentSectionOpenChange}
                   separated={
