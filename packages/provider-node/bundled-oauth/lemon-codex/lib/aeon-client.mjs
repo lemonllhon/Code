@@ -2193,7 +2193,8 @@ export async function* executeAeonChildStream(
         // 工具回执或消息已经送达。空 EOF 和读取异常共用一次重挂预算，不能重新发起推理。
         // 只收到公开摘要后读超时，原回合仍可能在运行。只有派发时就知道回合 ID
         // 才能在同一线程上只读重挂，并按恢复路径严格过滤历史事件。
-        const summaryInterrupted = emittedReasoning && readFailure && confirmedTurnId;
+        // 摘要后的无终态 EOF 和流内线程缺失也只是观察中断，不代表工具回执需要重发。
+        const summaryInterrupted = emittedReasoning && Boolean(confirmedTurnId);
         const canObserve =
           !completed &&
           !parkedForTools &&
@@ -2214,8 +2215,10 @@ export async function* executeAeonChildStream(
             continue;
           } catch (err) {
             attachCtl.signal.throwIfAborted();
-            if (summaryInterrupted) throw threadObservationLost();
-            if (!isMissingThreadError(err)) throw err;
+            if (!isMissingThreadError(err)) {
+              if (summaryInterrupted) throw threadObservationLost();
+              throw err;
+            }
             missingThread = true;
           }
         }
@@ -2224,6 +2227,7 @@ export async function* executeAeonChildStream(
           if (!canObserve) throw threadObservationLost();
           currentAttachRes = await resumeObservation(threadId, confirmedTurnId, attachCtl);
           resumedObservation = true;
+          skipReplayedSummary = emittedReasoning;
           continue;
         }
         if (readFailure) throw readFailure;

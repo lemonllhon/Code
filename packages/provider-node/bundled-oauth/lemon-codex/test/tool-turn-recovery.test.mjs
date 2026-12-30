@@ -168,6 +168,37 @@ const summary = notification("itemReasoningSummaryTextDelta", {
   turnId: "turn",
   delta: "progress",
 });
+for (const missing of [false, true]) {
+  test(`tool continuation observes summary then EOF or missing thread without replay, missing=${missing}`, async (t) => {
+    let n = 0;
+    const { requests, send } = fixture(t, (op) => {
+      if (op !== "Attach") return;
+      if (++n === 1) return calls;
+      if (n === 2)
+        return missing ? [summary, { error: { code: 3, message: "unknown thread" } }] : [summary];
+      return [summary, ...complete];
+    });
+    await send("first");
+    const body = await (await send(outputs, { stream: true })).text();
+    assert.match(body, /response\.completed/);
+    assert.match(body, /answer/);
+    assert.equal((body.match(/"delta":"progress"/g) ?? []).length, 1);
+    assert.deepEqual(
+      requests.map((r) => r.op),
+      [
+        "Prewarm",
+        "Attach",
+        "AddUserMessage",
+        "Attach",
+        "RespondServerRequest",
+        "RespondServerRequest",
+        ...(missing ? ["Resume"] : []),
+        "Attach",
+      ],
+    );
+  });
+}
+
 function interrupted() {
   let started = false;
   return new Response(
