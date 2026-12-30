@@ -158,7 +158,7 @@ export interface RegularTurnLoopState {
   waitReadPaths?: string[];
   /** 本轮是否已注入 turn-local 角色协作清单 overlay，保证轮内多步工具循环前缀稳定。 */
   roleTeamRosterInjected?: boolean;
-  taskGuidance?: { anchor: RuntimeMessageEntry; entry: RuntimeMessageEntry; skillVisible: boolean };
+  taskGuidance?: import("./turn-task-feedback.js").TaskGuidance;
   /** Frozen actual attachment refs, never memory text or query. */
   memoryEffectInjection?: MemoryEffectTurn["entries"];
   memoryEffectScope?: { rootDir: string; workspaceKey: string };

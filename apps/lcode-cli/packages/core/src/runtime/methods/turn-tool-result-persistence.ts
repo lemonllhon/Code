@@ -24,6 +24,7 @@ import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-meta
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordToolUsageFromResult } from "./turn-tool-usage.js";
 import { nextTodoReview } from "./turn-todo-review.js";
+import { observeTaskResults } from "./turn-task-feedback.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
 import {
   assertTurnRequestBranch,
@@ -231,6 +232,7 @@ export async function persistModelStepToolResults(
     throw deferredCheckpointCancellation;
   }
   state.todoReview = nextTodoReview(state.todoReview, results);
+  observeTaskResults(state, results);
 }
 
 async function enqueueFollowUpUserInputFromToolResult(

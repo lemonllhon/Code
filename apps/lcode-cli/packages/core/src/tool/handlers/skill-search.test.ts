@@ -90,6 +90,33 @@ test("search respects availability, hidden modes, exact name priority, categorie
   for (const query of ["manual", "auto", "collision", "sdk:duplicate", "/secret", "*"])
     assert.deepEqual(await names(query), [], query);
 });
+test("intent preserves custom category lookup and excludes incidental tokens and unrelated symptoms", async () => {
+  const skills = [
+    item("ledger", { description: "Review credits", searchCategories: ["技能与扩展"] }),
+    item("legacy", { description: "技能不生效" }),
+    item("forge", { description: "Build custom plugins" }),
+    item("caption", { description: "Edit captions", searchCategories: ["开源插件", "字幕制作"] }),
+    item("platform", { description: "Use the platform to publish updates" }),
+    item("session-projection", {
+      description: "Review Desktop continuous and mobile Web replayable sessions.",
+    }),
+    item("control-browser", { policy: { allowImplicitInvocation: false } }),
+    item("computer-use", { policy: { allowImplicitInvocation: true } }),
+  ];
+  const names = async (q: string) => (await search(skills, q)).matches.map((s) => s.skill);
+  assert.deepEqual(await names("edit"), ["caption"]);
+  assert.equal((await names("开源插件"))[0], "caption");
+  assert.deepEqual(await names("找字幕制作"), ["caption"]);
+  assert.equal((await names("技能与扩展"))[0], "ledger");
+  assert.deepEqual(await names("写个插件"), ["forge"]);
+  assert.deepEqual(await names("钩子不生效"), []);
+  assert.deepEqual(await names("computer use"), []);
+  assert.deepEqual(await names("打开网页"), []);
+  assert.deepEqual(await names("操作电脑"), []);
+  assert.deepEqual(await names("截图"), []);
+  assert.deepEqual(await names("are you there"), []);
+});
+
 test("pages are stable and bounded, even with many long multilingual descriptions", async () => {
   const skills = Array.from({ length: 1000 }, (_, i) =>
     item("video-" + String(i).padStart(4, "0"), { description: "📺".repeat(500) }),

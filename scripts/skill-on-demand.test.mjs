@@ -119,6 +119,109 @@ test("every on-demand plugin is findable with Chinese keywords and can be loaded
   }
 });
 
+test("task words distinguish browsing, desktop control, verification, authoring and diagnosis", async () => {
+  const { base, roots } = await catalog();
+  const request = {
+    ...base,
+    includeSearchCategories: true,
+    roots: [
+      ...roots,
+      ...["agent-experience", "dep-refs", "session-projection", "react-best-practices"].map(
+        (folder, i) => ({
+          path: resolve(".agents/skills", folder),
+          scope: "project",
+          source: "agents",
+          priority: roots.length + i,
+        }),
+      ),
+    ],
+  };
+  const topics = {
+    "control-browser": [
+      "打开网页",
+      "打开网站",
+      "截图",
+      "浏览器截图",
+      "open website",
+      "browser use",
+      "screenshot",
+    ],
+    "computer-use": [
+      "桌面应用",
+      "操作电脑",
+      "打开记事本",
+      "桌面截图",
+      "电脑",
+      "native desktop",
+      "computer use",
+    ],
+    "web-gui-tester": [
+      "测试网页登录",
+      "验证网站功能",
+      "test web login",
+      "测试登录页面",
+      "检查网站登录",
+    ],
+    "verifiable-delivery": ["交付证据", "验收项目", "delivery evidence", "可验证交付"],
+    "plugin-creator": ["写个插件", "帮我创建插件", "edit plugin", "create a plugin"],
+    "skill-creator": ["创建一个技能", "帮我新建一个技能", "写个技能", "edit a skill"],
+    "diagnosing-lcode-hooks": ["钩子不生效", "hooks not working"],
+    "diagnosing-lcode-plugins": ["插件不生效", "插件不显示", "plugin not working", "debug plugin"],
+    "diagnosing-lcode-skills": ["技能不显示", "修改后的技能不生效", "missing skills"],
+    "diagnosing-lcode-mcp": ["MCP工具不显示"],
+    "diagnosing-lcode-commands": ["命令不生效"],
+    "agent-experience": ["优化工具描述", "模型工具设计", "tool schemas", "优化工具", "工具提示词"],
+    "dep-refs": ["查找导出引用", "依赖引用", "export references"],
+    "session-projection": ["会话投影", "会话事件", "session timeline"],
+    "vercel-react-best-practices": [
+      "React 性能优化",
+      "优化React组件",
+      "Next.js performance",
+      "React hooks",
+    ],
+  };
+  const initial = await createNodeSkillAdapter({ skipUserConfig: true }).discoverSkills(request);
+  const onDemandPaths = initial.skills
+    .filter((s) => Object.hasOwn(topics, s.name))
+    .map((s) => s.path);
+  const current = await createNodeSkillAdapter({
+    skipUserConfig: true,
+    onDemandPaths,
+  }).discoverSkills(request);
+  const context = {
+    workingDirectory: base.workingDirectory,
+    skillPort: {
+      discoverSkills: async () => current,
+      loadSkill: async () => assert.fail("search must not load"),
+    },
+  };
+  const misses = [];
+  for (const [name, queries] of Object.entries(topics)) {
+    const expected = current.skills.find((s) => s.name === name);
+    assert.ok(expected?.policy?.onDemand, name);
+    for (const query of queries) {
+      const { matches } = JSON.parse(await skillToolEntry.handler({ query }, context));
+      if (matches[0]?.skill !== (expected.qualifiedName ?? name))
+        misses.push([query, name, matches.map((s) => s.skill)]);
+    }
+  }
+  assert.deepEqual(misses, []);
+  for (const [query, avoid] of [
+    ["操作电脑", ["control-browser", "session-projection"]],
+    ["打开网页", ["computer-use", "session-projection"]],
+    ["写个技能", ["plugin-creator", "web-gui-tester", "vercel-react-best-practices"]],
+    ["钩子不生效", ["diagnosing-lcode-skills"]],
+    ["React hooks", ["diagnosing-lcode-hooks"]],
+  ]) {
+    const { matches } = JSON.parse(await skillToolEntry.handler({ query }, context));
+    assert.deepEqual(
+      matches.filter(({ skill }) => avoid.includes(skill.split(":").at(-1))),
+      [],
+      query,
+    );
+  }
+});
+
 test("TUI preserves the original /lemon and /skill invocations without authorizing a copied expansion", async () => {
   const file = await readFile(
     "apps/lcode-cli/plugins/lemon-workflow-plugin/commands/lemon.md",

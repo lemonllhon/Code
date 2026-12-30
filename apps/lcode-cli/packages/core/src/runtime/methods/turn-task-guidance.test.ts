@@ -46,22 +46,14 @@ test("direct engineering requests select the check for their current action", ()
   }
 });
 
-test("multiple actions, explicit limits and waiting for approval suppress the whole suggestion", () => {
+test("unrelated actions, explicit limits and waiting for approval suppress the whole suggestion", () => {
   const catalog = [skill("architecture-governance"), skill("speed-up-perf")];
   const conflicts = [
     "修复 API 异常这句话翻译成英文",
     "Fix the API error translated into English",
     "审查代码这段话润色一下",
-    "定位并解决 API 故障",
-    "调查并解决接口异常",
-    "调查和处理 API 报错",
-    "定位及修正接口故障",
-    "Investigate and resolve this API crash",
-    "Debug and repair this API timeout",
     "排查登录接口后顺便处理报错",
     "排查 API 性能问题，然后动手优化",
-    "Diagnose & patch this login bug",
-    "Debug + patch this API",
     "Review this module. Change it if needed.",
     "修复代码，切勿执行测试",
     "修复登录接口但不得执行测试",
@@ -92,7 +84,6 @@ test("ambiguous, restricted, explicit and ordinary questions leave requests unch
     "修复接口超时是什么意思",
     "帮我修复这张照片",
     "审查这份合同",
-    "调查并修复登录接口",
     "修复登录问题，先别改代码",
     "修复登录问题但不要测试",
     "请修复页面问题，不使用技能",
