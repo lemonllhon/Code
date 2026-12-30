@@ -77,6 +77,8 @@ export async function releaseCuaTurn(
 export function createCuaTurnGate(release: (target: Target) => Promise<boolean> = releaseCuaTurn) {
   const pending = new Map<string, Map<AbortSignal, AbortController>>();
   const sealed = new Map<string, Promise<boolean>>();
+  const sealedOrder: string[] = [];
+  const MAX_SEALED_TURNS = 512;
   const targetOf = (owner: Owner) => ({
     workspaceKey: owner.workspaceIdentity?.trim() || owner.workingDirectory,
     sessionId: owner.sessionId,
@@ -109,6 +111,11 @@ export function createCuaTurnGate(release: (target: Target) => Promise<boolean> 
         .then(() => release(target))
         .catch(() => false);
       sealed.set(key, result);
+      sealedOrder.push(key);
+      while (sealedOrder.length > MAX_SEALED_TURNS) {
+        const oldest = sealedOrder.shift();
+        if (oldest) sealed.delete(oldest);
+      }
       for (const controller of pending.get(key)?.values() ?? []) controller.abort();
       pending.delete(key);
       return result;

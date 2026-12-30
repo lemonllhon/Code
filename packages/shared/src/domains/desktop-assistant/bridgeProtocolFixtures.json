@@ -1,0 +1,454 @@
+{
+  "valid": [
+    {
+      "name": "assistant_hello",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.hello",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 1,
+        "assistantVersion": "0.1.0-p0",
+        "pid": 4242,
+        "nonce": "nonce-001",
+        "capabilities": ["draft", "progress", "voiceCapture", "takeover"]
+      }
+    },
+    {
+      "name": "host_hello_ack_bound",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.helloAck",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 1,
+        "accepted": true,
+        "capabilities": ["draft", "progress", "voiceCapture", "takeover"],
+        "binding": {
+          "bindingId": "bind-1",
+          "bindingGeneration": 1,
+          "modeCapabilities": { "ask": true, "look": false, "act": false }
+        }
+      }
+    },
+    {
+      "name": "host_binding_updated",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.bindingUpdated",
+        "bindingId": "bind-1",
+        "bindingGeneration": 2,
+        "state": "invalidated",
+        "reason": "owner_window_closed",
+        "modeCapabilities": { "ask": false, "look": false, "act": false }
+      }
+    },
+    {
+      "name": "host_config_summary",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.configSummary",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "configRevision": 3,
+        "theme": "dark",
+        "locale": "zh-CN",
+        "modelDisplayName": "Standard",
+        "voiceSummary": {
+          "enabled": true,
+          "available": true,
+          "primaryChannelLabel": "X-ASR Local",
+          "fallbackCount": 1
+        },
+        "computerUseSummary": {
+          "enabled": true,
+          "helperCompatible": true,
+          "permissionsReady": true
+        },
+        "modeCapabilities": { "ask": true, "look": true, "act": true }
+      }
+    },
+    {
+      "name": "host_progress_with_takeover",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.progress",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "progressSeq": 4,
+        "phase": "running",
+        "stepSummary": "Preparing action",
+        "targetAppDisplayName": "Notes",
+        "activeForegroundExecutionId": "exec-7",
+        "cuaTurn": { "turnId": "turn-9", "toolCallId": "call-3" },
+        "takeoverState": { "turnId": "turn-9", "state": "stopping", "seq": 1 }
+      }
+    },
+    {
+      "name": "assistant_resync_request",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.resyncRequest",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "lastProgressSeq": 4
+      }
+    },
+    {
+      "name": "assistant_submit_ask",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-submit-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 2,
+        "text": "解释一下这个按钮",
+        "mode": "ask"
+      }
+    },
+    {
+      "name": "host_submit_ack",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.submitAck",
+        "requestId": "req-submit-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "status": "accepted",
+        "commandId": "cmd-101"
+      }
+    },
+    {
+      "name": "assistant_navigate_voice_settings",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.navigate",
+        "requestId": "req-nav-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "destination": "settings.voice"
+      }
+    },
+    {
+      "name": "host_navigate_ack",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.navigateAck",
+        "requestId": "req-nav-1",
+        "accepted": true
+      }
+    },
+    {
+      "name": "assistant_dictation_start",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.dictationStart",
+        "requestId": "req-voice-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "targetKey": "draft:bind-1"
+      }
+    },
+    {
+      "name": "assistant_dictation_audio",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.dictationAudio",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "seq": 0,
+        "pcmBase64": "AAAAAQID"
+      }
+    },
+    {
+      "name": "assistant_dictation_finish",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.dictationFinish",
+        "requestId": "req-voice-2",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1"
+      }
+    },
+    {
+      "name": "assistant_dictation_cancel",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.dictationCancel",
+        "requestId": "req-voice-3",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1"
+      }
+    },
+    {
+      "name": "host_dictation_event",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.dictationEvent",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "channelGeneration": 0,
+        "eventSeq": 1,
+        "kind": "final",
+        "text": "帮我填到备注栏",
+        "channelLabel": "X-ASR Local"
+      }
+    },
+    {
+      "name": "assistant_stop",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.stop",
+        "requestId": "req-stop-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "expectedForegroundExecutionId": "exec-7"
+      }
+    },
+    {
+      "name": "assistant_takeover",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.takeOverComputerUse",
+        "requestId": "req-takeover-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "expectedTurnId": "turn-9"
+      }
+    },
+    {
+      "name": "host_control_ack_unconfirmed",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.controlAck",
+        "requestId": "req-takeover-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "controlKind": "takeOverComputerUse",
+        "status": "unconfirmed",
+        "reasonCode": "fault.command.cuaReleaseUnconfirmed",
+        "turnId": "turn-9"
+      }
+    },
+    {
+      "name": "host_shutdown",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.shutdown",
+        "reason": "owner_closed"
+      }
+    },
+    {
+      "name": "host_error",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.error",
+        "requestId": "req-bad",
+        "code": "binding_mismatch",
+        "message": "Binding generation expired"
+      }
+    },
+    {
+      "name": "assistant_error",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.error",
+        "code": "invalid_frame",
+        "message": "Malformed host message"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown_protocol_name",
+      "direction": "assistantToHost",
+      "expectedCode": "unsupported_version",
+      "frame": {
+        "type": "assistant.hello",
+        "protocol": "buadive-legacy",
+        "protocolVersion": 1,
+        "assistantVersion": "5.0.0",
+        "pid": 123,
+        "nonce": "n1",
+        "capabilities": ["draft"]
+      }
+    },
+    {
+      "name": "unsupported_version_v2",
+      "direction": "assistantToHost",
+      "expectedCode": "unsupported_version",
+      "frame": {
+        "type": "assistant.hello",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 2,
+        "assistantVersion": "0.2.0",
+        "pid": 123,
+        "nonce": "n1",
+        "capabilities": ["draft"]
+      }
+    },
+    {
+      "name": "forbidden_capability_agent_loop",
+      "direction": "assistantToHost",
+      "expectedCode": "forbidden_capability",
+      "frame": {
+        "type": "assistant.hello",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 1,
+        "assistantVersion": "0.1.0",
+        "pid": 123,
+        "nonce": "n1",
+        "capabilities": ["draft", "agentLoop"]
+      }
+    },
+    {
+      "name": "forbidden_capability_native_input",
+      "direction": "hostToAssistant",
+      "expectedCode": "forbidden_capability",
+      "frame": {
+        "type": "host.helloAck",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 1,
+        "accepted": true,
+        "capabilities": ["nativeInput"],
+        "binding": null
+      }
+    },
+    {
+      "name": "hello_missing_nonce",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.hello",
+        "protocol": "lcode-dive-bridge",
+        "protocolVersion": 1,
+        "assistantVersion": "0.1.0",
+        "pid": 123,
+        "capabilities": ["draft"]
+      }
+    },
+    {
+      "name": "stop_missing_expected_foreground_execution_id",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.stop",
+        "requestId": "req-stop-missing",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1
+      }
+    },
+    {
+      "name": "takeover_missing_expected_turn_id",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.takeOverComputerUse",
+        "requestId": "req-to-missing",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1
+      }
+    },
+    {
+      "name": "submit_unknown_extra_field",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-sub-extra",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 1,
+        "text": "hello",
+        "mode": "ask",
+        "workspacePath": "/forged/path"
+      }
+    },
+    {
+      "name": "submit_wrong_mode_type",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-sub-mode",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 1,
+        "text": "hello",
+        "mode": "yolo"
+      }
+    },
+    {
+      "name": "navigate_disallowed_destination",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.navigate",
+        "requestId": "req-nav-bad",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "destination": "shell.exec"
+      }
+    },
+    {
+      "name": "audio_pcm_odd_byte_length",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.dictationAudio",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "seq": 0,
+        "pcmBase64": "AQID"
+      }
+    },
+    {
+      "name": "audio_seq_exceeds_120s_limit",
+      "direction": "assistantToHost",
+      "expectedCode": "audio_limit_exceeded",
+      "frame": {
+        "type": "assistant.dictationAudio",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "seq": 1200,
+        "pcmBase64": "AAAA"
+      }
+    },
+    {
+      "name": "progress_invalid_takeover_state",
+      "direction": "hostToAssistant",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "host.progress",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "progressSeq": 2,
+        "phase": "running",
+        "takeoverState": {
+          "turnId": "t1",
+          "state": "force_released",
+          "seq": 1
+        }
+      }
+    },
+    {
+      "name": "control_ack_unknown_status",
+      "direction": "hostToAssistant",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "host.controlAck",
+        "requestId": "req-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "controlKind": "takeOverComputerUse",
+        "status": "retrying"
+      }
+    }
+  ]
+}

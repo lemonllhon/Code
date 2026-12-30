@@ -564,6 +564,7 @@ export function SessionPane({
     modelSelectionService,
     lcodeSessionService,
     lcodeTaskService,
+    lcodeAgentService,
     worktreeService,
     fileService,
   } = useServices();
@@ -6222,6 +6223,7 @@ export function SessionPane({
           settled={snapshot?.sessionId === sessionId && snapshot?.control.phase !== "running"}
           sessionId={sessionId}
           workspaceKey={workspaceKey}
+          subscribeTakeover={isDesktop ? lcodeAgentService.onDynamicCuaTakeoverState : undefined}
           dispatch={dispatchCommand}
           turn={
             snapshot?.sessionId === sessionId && snapshot?.control.phase === "running"

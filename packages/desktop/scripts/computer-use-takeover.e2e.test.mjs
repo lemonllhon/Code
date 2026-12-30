@@ -19,8 +19,11 @@ test("composer and tool card share one scoped takeover, stale acks never affect 
  import {CuaTakeoverProvider,CuaTakeoverControl,CuaResultLabel} from "@/features/cua-permission/CuaTakeover.js";
  const root=createRoot(document.getElementById("root"));
  window.calls=[];
+ window.listeners=[];
+ const subscribeTakeover=()=> (listener)=>{window.listeners.push(listener);return {dispose(){window.listeners=window.listeners.filter((l)=>l!==listener);}};};
+ window.emitTakeover=(event)=>{for(const listener of [...window.listeners])listener(event);};
  const dispatch=(...args)=>{window.calls.push(args);return new Promise(resolve=>window.finish=resolve)};
- window.render=(turn,local=true,settled=!turn)=>root.render(<CuaTakeoverProvider enabled={local} workspaceKey="w" sessionId="s" settled={settled} turn={turn?{turnId:turn,toolCallId:"a"}:undefined} dispatch={dispatch}>
+ window.render=(turn,local=true,settled=!turn)=>root.render(<CuaTakeoverProvider enabled={local} workspaceKey="w" sessionId="s" settled={settled} turn={turn?{turnId:turn,toolCallId:"a"}:undefined} subscribeTakeover={subscribeTakeover} dispatch={dispatch}>
  <span data-finished={String(settled)}/><CuaTakeoverControl/><CuaTakeoverControl toolCallId="a"/><CuaTakeoverControl toolCallId="old"/>
  <CuaResultLabel text={JSON.stringify({type:"lcode_cua_outcome",status:"unconfirmed",dispatch:"possibly_sent",reason:"timeout",retryable:false})}/>
  </CuaTakeoverProvider>);
@@ -92,4 +95,50 @@ test("composer and tool card share one scoped takeover, stale acks never affect 
   await page.evaluate(() => window.render("third", false));
   await page.getByText("本会话已释放键鼠").first().waitFor({ state: "detached" });
   assert.equal(await buttons.count(), 0);
+
+  // External takeover broadcast from desktop assistant synchronizes stopping -> released/unknown and ignores stale turns.
+  await page.evaluate(() => window.render("sixth", true));
+  await buttons.first().waitFor();
+  await page.evaluate(() =>
+    window.emitTakeover({
+      schemaVersion: 1,
+      workspaceKey: "w",
+      sessionId: "s",
+      turnId: "stale-turn",
+      state: "released",
+      source: "desktop-assistant",
+      seq: 1,
+      occurredAt: 1,
+    }),
+  );
+  assert.equal(await buttons.count(), 2);
+  await page.evaluate(() =>
+    window.emitTakeover({
+      schemaVersion: 1,
+      workspaceKey: "w",
+      sessionId: "s",
+      turnId: "sixth",
+      toolCallId: "a",
+      state: "stopping",
+      source: "desktop-assistant",
+      seq: 2,
+      occurredAt: 2,
+    }),
+  );
+  await page.getByText("正在停止…").first().waitFor();
+  await page.evaluate(() => window.render(null, true, true));
+  await page.evaluate(() =>
+    window.emitTakeover({
+      schemaVersion: 1,
+      workspaceKey: "w",
+      sessionId: "s",
+      turnId: "sixth",
+      toolCallId: "a",
+      state: "released",
+      source: "desktop-assistant",
+      seq: 3,
+      occurredAt: 3,
+    }),
+  );
+  await page.getByText("本会话已释放键鼠").first().waitFor();
 });

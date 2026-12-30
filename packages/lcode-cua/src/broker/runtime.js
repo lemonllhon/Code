@@ -22,6 +22,23 @@ function unavailableResult() {
 
 const UNAVAILABLE_BROKER_ERROR_CODES = new Set(["aborted", "invalid_response", "unavailable"]);
 const BROKER_GET_APP_STATE_TIMEOUT_MS = 30_000;
+const ASSISTANT_SELF_NAME_RE = /^lcode[ _-]?(?:dive|desktop[ _-]?assistant)(?:\.exe|\.app)?$/iu;
+
+function readAssistantPid(options) {
+  const env = isPlainObject(options?.env) ? options.env : process.env;
+  const raw = options?.assistantPid ?? env?.LCODE_DIVE_ASSISTANT_PID;
+  const pid =
+    typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+function isAssistantSelfRef(ref, assistantPid) {
+  if (!isPlainObject(ref)) return false;
+  if (assistantPid !== undefined && ref.pid === assistantPid) return true;
+  if (typeof ref.bundle_id === "string" && ref.bundle_id.trim().toLowerCase() === "dev.lcode.dive")
+    return true;
+  return typeof ref.name === "string" && ASSISTANT_SELF_NAME_RE.test(ref.name.trim());
+}
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -102,7 +119,14 @@ function sessionKey(context) {
   );
 }
 
-function actionPlan(method, args, context) {
+function actionPlan(method, args, context, assistantPid) {
+  // 派发前拦截指向桌面助手自身的读写与键鼠请求；不拦截 LCODE_CUA_LAUNCHER_PID 诊断自检窗。
+  if (isPlainObject(args) && isAssistantSelfRef(args.app_ref, assistantPid)) {
+    return {
+      error: "Control of the desktop assistant itself is not allowed.",
+      code: "permission_denied",
+    };
+  }
   if (method === "get_app_state" && Object.hasOwn(args, "pointer_only")) {
     const ref = args.app_ref;
     // 旧 Helper 可能忽略新字段，强制先协商。不能把指针提问降级成导出整窗内容。
@@ -232,6 +256,7 @@ function pointerResult(result, ref) {
  */
 export function createBrokerComputerUseRuntime(options = {}) {
   const credentials = readBrokerCredentials(options);
+  const assistantPid = readAssistantPid(options);
   const logger = isPlainObject(options?.logger) ? options.logger : undefined;
   const brokerCall =
     typeof options?.callBrokerMethod === "function" ? options.callBrokerMethod : callBrokerMethod;
@@ -288,9 +313,11 @@ export function createBrokerComputerUseRuntime(options = {}) {
               ...(isPlainObject(rawArgs.target) ? { target: { ...rawArgs.target } } : {}),
             }
           : rawArgs;
-      const plan = actionPlan(toolName, args, context);
+      const plan = actionPlan(toolName, args, context, assistantPid);
       if (plan.error)
-        return brokerProductErrorResult(new BrokerError(plan.error, { code: "invalid_request" }));
+        return brokerProductErrorResult(
+          new BrokerError(plan.error, { code: plan.code ?? "invalid_request" }),
+        );
       if (toolName === "stop_computer_control") stopProbes(context);
       if (plan.features) {
         // 能力检测阶段还未把动作交给 Helper，必须防止跨过同一会话已发出的停止指令。

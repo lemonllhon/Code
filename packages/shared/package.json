@@ -35,7 +35,8 @@
     "./workspace-hook-trust-store-file": "./src/domains/extensions/workspace-hook-trust-store-file.ts",
     "./provider-execution-policy": "./src/domains/providers/provider-execution-policy.ts",
     "./privacy-rules": "./src/domains/providers/privacy-rules.ts",
-    "./specialist-role-presets": "./src/domains/extensions/specialist-role-presets.ts"
+    "./specialist-role-presets": "./src/domains/extensions/specialist-role-presets.ts",
+    "./desktop-assistant": "./src/domains/desktop-assistant/bridgeProtocol.ts"
   },
   "scripts": {
     "lint": "oxlint",

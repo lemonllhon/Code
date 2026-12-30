@@ -104,7 +104,17 @@ export async function takeOverComputerUse(
     });
   }
   const released = await sealTurn(host, record, sessionId, expectedTurnId);
-  if (!released || !current())
+  // 原因：sealTurn 中止运行中的 CUA cell 后，本轮可能在等待 Helper 释放回执期间自然结束（activeTurn=undefined）；
+  // 修复依据：只要原本地会话 record 未替换、且没有更新的轮次取代 expectedTurnId，同代 Helper 返回 released=true 即确认释放。
+  const liveTurnId = record.app.runtime?.getActiveTurnInfo?.()?.turnId;
+  const activeCuaTurn = host.getActiveCuaTurn?.(sessionId);
+  const stillSameLocalOwner =
+    record.app.sessionId === sessionId &&
+    host.getRecord(sessionId) === record &&
+    localRecord(record) &&
+    (liveTurnId === undefined || liveTurnId === expectedTurnId) &&
+    (!activeCuaTurn || activeCuaTurn === expectedTurnId);
+  if (!released || !stillSameLocalOwner)
     throw Object.assign(new Error("Computer Use release unconfirmed"), {
       reasonCode: "fault.command.cuaReleaseUnconfirmed",
     });

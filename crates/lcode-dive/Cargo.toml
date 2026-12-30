@@ -1,0 +1,19 @@
+[package]
+name = "lcode-dive"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# P0 最小壳层红线：严禁引入任何模型路由、Agent 循环、UIA/键鼠驱动、HTTP 更新器或离线识别引擎。
+[dependencies]
+base64 = "0.22"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

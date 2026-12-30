@@ -80,3 +80,51 @@ test("only a current, local, live CUA owner can request release", async (t) => {
   stub.mock.mockImplementation(async () => false);
   await assert.rejects(command("live"), { reasonCode: "fault.command.cuaReleaseUnconfirmed" });
 });
+
+test("takeover confirms release if the aborted turn finishes while awaiting Helper, but rejects if superseded by a new turn", async (t) => {
+  let activeTurn: string | undefined = "turn-1";
+  let activeCuaTurn: string | null = "turn-1";
+  const record = {
+    workspace: { workspacePath: "fixture" },
+    app: {
+      sessionId: "session",
+      runtime: {
+        getActiveTurnInfo: () => (activeTurn ? { turnId: activeTurn } : undefined),
+      },
+    },
+  };
+  const host = {
+    getRecord: () => record,
+    getActiveCuaTurn: () => activeCuaTurn,
+  } as unknown as V4CommandCoreHost;
+
+  const firstGate = Promise.withResolvers<boolean>();
+  const stub = t.mock.method(cuaTurnGate, "takeOver", () => firstGate.promise);
+  const firstPending = interactionBackgroundHandlers.takeOverComputerUse(host, {
+    type: "takeOverComputerUse",
+    sessionId: "session",
+    payload: { expectedTurnId: "turn-1" },
+  } as CommandEnvelope);
+
+  // Turn ends due to our abort while Helper release receipt is still in flight.
+  activeTurn = undefined;
+  activeCuaTurn = null;
+  firstGate.resolve(true);
+  await firstPending;
+  assert.equal(stub.mock.callCount(), 1);
+
+  // Now turn-2 starts, then turn-3 replaces it while turn-2 release is still in flight -> must reject.
+  activeTurn = "turn-2";
+  activeCuaTurn = "turn-2";
+  const secondGate = Promise.withResolvers<boolean>();
+  stub.mock.mockImplementation(() => secondGate.promise);
+  const secondPending = interactionBackgroundHandlers.takeOverComputerUse(host, {
+    type: "takeOverComputerUse",
+    sessionId: "session",
+    payload: { expectedTurnId: "turn-2" },
+  } as CommandEnvelope);
+  activeTurn = "turn-3";
+  activeCuaTurn = "turn-3";
+  secondGate.resolve(true);
+  await assert.rejects(secondPending, { reasonCode: "fault.command.cuaReleaseUnconfirmed" });
+});

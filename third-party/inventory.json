@@ -1648,7 +1648,7 @@
     "packages/server/package.json": "e948e5289a561fc96bc85f986954ee017ad4c63a56dcadfab6b203db5f99bd0f",
     "packages/services/package.json": "2d8bb8d89bb66979afe9f7689ae4212c167086c773562517409223f8bde5be3a",
     "packages/services/src/domains/providers/model-provider/providerAccountCreditRecovery.ts": "cd70a6b522869afc955b0b3a08cb529c2cbe8c6bbb3a94564b465b888c77bce5",
-    "packages/shared/package.json": "c0c192f36e1d6e427d6e52d667a7cff57b78a634f824defcac947ce5cde35f7c",
+    "packages/shared/package.json": "659a8c7f56dab51ffbb4a7e95bdc0f0f1b0b2acdf511d48d04853fe4a63507e1",
     "packages/shared/src/domains/providers/privacy-bip39-english.ts": "9f856d29c66edfd129c359280c170e0800cbed1188d59169b9372eb462be4a5b",
     "packages/shared/src/domains/providers/privacy-rules.ts": "8ede262dcc50ae718830731e8c8dfdc2f9b01c71a6e48ed99e8ca1e4ead6b1a7",
     "packages/shared/src/domains/providers/privacy-secret-fields.ts": "64b51ef1556964ef3b44b9690fde4173ed8f7397de64b226af77abd15da307be",

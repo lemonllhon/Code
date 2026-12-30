@@ -85,6 +85,7 @@ import type {
   ConversationTopicWireCandidate,
   ConversationTelemetryFact,
   CuaPermissionObservation,
+  CuaTakeoverState,
   ConversationRowTarget,
   HelloMessage,
   SessionsIndexTopicWireCandidate,
@@ -864,8 +865,9 @@ export interface ILCodeAgentService {
   onDynamicConversationTelemetryFact(
     params: LCodeAgentWorkspaceTarget,
   ): Event<ConversationTelemetryFact>;
-  /** 当前窗口全部本地 live task 的 CUA 权限观察；历史、远程与 replayable 不在此事件面。 */
+  /** 当前窗口全部本地 live task 的 CUA 权限观察与多入口接管回执；仅限本地 desktop-continuous。 */
   onDynamicCuaPermissionObservation(): Event<LCodeAgentCuaPermissionObservation>;
+  onDynamicCuaTakeoverState?(): Event<CuaTakeoverState>;
   // ── sessions-index 通道（列表活性）──
   subscribeSessionsIndexV4(
     params: LCodeAgentSessionsIndexSubscribeParams,

@@ -1,0 +1,464 @@
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use lcode_dive::protocol::{
+    parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
+    AssistantToHostMessage, BindingStateKind, BindingSummary, BridgeErrorCode, CuaTurnSummary,
+    DictationEventKind, HostToAssistantMessage, ModeCapabilities, ProgressPhase, ShutdownReason,
+    SubmitAckStatus, TakeoverPhase, TakeoverProjection, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
+};
+use lcode_dive::state::MinimalShellState;
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+struct FixturesFile {
+    valid: Vec<ValidFixture>,
+    invalid: Vec<InvalidFixture>,
+}
+
+#[derive(Deserialize)]
+struct ValidFixture {
+    name: String,
+    direction: String,
+    frame: Value,
+}
+
+#[derive(Deserialize)]
+struct InvalidFixture {
+    name: String,
+    direction: String,
+    #[serde(rename = "expectedCode")]
+    expected_code: BridgeErrorCode,
+    frame: Value,
+}
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("crates/lcode-dive should be two levels below repo root")
+        .to_path_buf()
+}
+
+#[test]
+fn golden_bridge_protocol_fixtures_match_typescript_contract() {
+    let path = repo_root()
+        .join("packages/shared/src/domains/desktop-assistant/bridgeProtocolFixtures.json");
+    let raw = fs::read_to_string(&path).expect("read shared bridge fixtures");
+    let fixtures: FixturesFile = serde_json::from_str(&raw).expect("parse fixtures json");
+
+    assert!(fixtures.valid.len() >= 20);
+    for item in fixtures.valid {
+        let line = serde_json::to_string(&item.frame).unwrap();
+        match item.direction.as_str() {
+            "assistantToHost" => {
+                parse_assistant_to_host_line(&line)
+                    .unwrap_or_else(|e| panic!("valid fixture {} failed: {e:?}", item.name));
+            }
+            "hostToAssistant" => {
+                parse_host_to_assistant_line(&line)
+                    .unwrap_or_else(|e| panic!("valid fixture {} failed: {e:?}", item.name));
+            }
+            other => panic!("unexpected direction {other}"),
+        }
+    }
+
+    assert!(fixtures.invalid.len() >= 12);
+    for item in fixtures.invalid {
+        let line = serde_json::to_string(&item.frame).unwrap();
+        let err = match item.direction.as_str() {
+            "assistantToHost" => parse_assistant_to_host_line(&line).unwrap_err(),
+            "hostToAssistant" => parse_host_to_assistant_line(&line).unwrap_err(),
+            other => panic!("unexpected direction {other}"),
+        };
+        assert_eq!(
+            err.code, item.expected_code,
+            "wrong error code for invalid fixture {}",
+            item.name
+        );
+    }
+}
+
+#[test]
+fn enforces_control_64kib_and_audio_3200b_limits() {
+    let big_submit = serde_json::json!({
+        "type": "assistant.submit",
+        "requestId": "req-big",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 1,
+        "text": "a".repeat(MAX_CONTROL_FRAME_BYTES),
+        "mode": "ask"
+    });
+    let err = parse_assistant_to_host_line(&big_submit.to_string()).unwrap_err();
+    assert_eq!(err.code, BridgeErrorCode::FrameTooLarge);
+
+    let ok_pcm = STANDARD.encode(vec![0u8; MAX_AUDIO_PCM_BYTES]);
+    let ok_audio = serde_json::json!({
+        "type": "assistant.dictationAudio",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "seq": 1199,
+        "pcmBase64": ok_pcm
+    });
+    assert!(parse_assistant_to_host_line(&ok_audio.to_string()).is_ok());
+
+    let bad_pcm = STANDARD.encode(vec![0u8; MAX_AUDIO_PCM_BYTES + 2]);
+    let bad_audio = serde_json::json!({
+        "type": "assistant.dictationAudio",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "attemptId": "att-1",
+        "seq": 0,
+        "pcmBase64": bad_pcm
+    });
+    let err = parse_assistant_to_host_line(&bad_audio.to_string()).unwrap_err();
+    assert_eq!(err.code, BridgeErrorCode::AudioLimitExceeded);
+}
+
+#[test]
+fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconnect() {
+    let mut state = MinimalShellState::new();
+    // Business frame before handshake must fail closed.
+    let pre = state.handle_host_message(HostToAssistantMessage::Progress {
+        binding_id: "bind-1".into(),
+        binding_generation: 1,
+        progress_seq: 1,
+        phase: ProgressPhase::Running,
+        step_summary: None,
+        target_app_display_name: None,
+        active_foreground_execution_id: None,
+        cua_turn: None,
+        takeover_state: None,
+        pending_approval: None,
+    });
+    assert_eq!(pre, Err(BridgeErrorCode::HandshakeRequired));
+
+    // Accept handshake with ask-only capability.
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![
+                AssistantCapability::Draft,
+                AssistantCapability::Progress,
+                AssistantCapability::VoiceCapture,
+                AssistantCapability::Takeover,
+            ],
+            binding: Some(BindingSummary {
+                binding_id: "bind-1".into(),
+                binding_generation: 2,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: false,
+                    act: false,
+                },
+            }),
+        })
+        .unwrap();
+
+    // Disallowed mode is blocked before enqueueing.
+    state.set_draft("帮我点这个按钮");
+    state.set_mode(AssistantMode::Act);
+    assert_eq!(state.queue_submit("req-act"), Err(BridgeErrorCode::ModeNotAllowed));
+
+    // Progress seq 1 then seq 3 triggers resyncRequest; stale generation 1 is dropped.
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-1".into(),
+            binding_generation: 2,
+            progress_seq: 1,
+            phase: ProgressPhase::Running,
+            step_summary: None,
+            target_app_display_name: None,
+            active_foreground_execution_id: Some("exec-1".into()),
+            cua_turn: Some(CuaTurnSummary {
+                turn_id: "turn-1".into(),
+                tool_call_id: "call-1".into(),
+            }),
+            takeover_state: None,
+            pending_approval: None,
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-1".into(),
+            binding_generation: 1,
+            progress_seq: 99,
+            phase: ProgressPhase::Completed,
+            step_summary: None,
+            target_app_display_name: None,
+            active_foreground_execution_id: None,
+            cua_turn: None,
+            takeover_state: None,
+            pending_approval: None,
+        })
+        .unwrap();
+    assert_eq!(state.last_progress_seq, 1);
+
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-1".into(),
+            binding_generation: 2,
+            progress_seq: 3,
+            phase: ProgressPhase::Running,
+            step_summary: None,
+            target_app_display_name: None,
+            active_foreground_execution_id: Some("exec-1".into()),
+            cua_turn: Some(CuaTurnSummary {
+                turn_id: "turn-2".into(),
+                tool_call_id: "call-2".into(),
+            }),
+            // Old turn-1 takeover receipt must NOT attach to turn-2.
+            takeover_state: Some(TakeoverProjection {
+                turn_id: "turn-1".into(),
+                state: TakeoverPhase::Released,
+                seq: 5,
+                reason_code: None,
+            }),
+            pending_approval: None,
+        })
+        .unwrap();
+    assert!(state.takeover_state.is_none());
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::ResyncRequest {
+            last_progress_seq: 1,
+            ..
+        })
+    ));
+
+    // Dictation fallback clears interim; final only appends to local draft (never auto-submits).
+    state.set_draft("");
+    state
+        .handle_host_message(HostToAssistantMessage::DictationEvent {
+            binding_id: "bind-1".into(),
+            binding_generation: 2,
+            attempt_id: "att-1".into(),
+            channel_generation: 0,
+            event_seq: 0,
+            kind: DictationEventKind::Interim,
+            text: Some("旧通道".into()),
+            channel_label: None,
+            reason_code: None,
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::DictationEvent {
+            binding_id: "bind-1".into(),
+            binding_generation: 2,
+            attempt_id: "att-1".into(),
+            channel_generation: 1,
+            event_seq: 0,
+            kind: DictationEventKind::Fallback,
+            text: None,
+            channel_label: Some("Backup".into()),
+            reason_code: None,
+        })
+        .unwrap();
+    assert_eq!(state.active_dictation.as_ref().unwrap().interim_preview, "");
+    state
+        .handle_host_message(HostToAssistantMessage::DictationEvent {
+            binding_id: "bind-1".into(),
+            binding_generation: 2,
+            attempt_id: "att-1".into(),
+            channel_generation: 1,
+            event_seq: 1,
+            kind: DictationEventKind::Final,
+            text: Some("先别提交".into()),
+            channel_label: None,
+            reason_code: None,
+        })
+        .unwrap();
+    assert_eq!(state.draft_text, "先别提交");
+    assert!(state.drain_next_outbound().is_none());
+
+    // Priority takeover MUST overtake queued audio frames.
+    for seq in 0..8 {
+        state
+            .enqueue_outbound(AssistantToHostMessage::DictationAudio {
+                binding_id: "bind-1".into(),
+                binding_generation: 2,
+                attempt_id: "att-2".into(),
+                seq,
+                pcm_base64: STANDARD.encode([0u8; 32]),
+            })
+            .unwrap();
+    }
+    state.queue_takeover("req-to-1", "turn-2").unwrap();
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::TakeOverComputerUse { .. })
+    ));
+
+    // Disconnect clears remaining queues and settles pending submit to Unknown without replay.
+    state.set_mode(AssistantMode::Ask);
+    state.queue_submit("req-sub-1").unwrap();
+    state.on_disconnect();
+    assert_eq!(state.last_submit_status, Some(SubmitAckStatus::Unknown));
+    assert!(state.drain_next_outbound().is_none());
+    assert_eq!(state.phase, ProgressPhase::Disconnected);
+
+    // Binding invalidation also clears active binding and rejects stale follow-ups.
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![AssistantCapability::Draft],
+            binding: Some(BindingSummary {
+                binding_id: "bind-1".into(),
+                binding_generation: 3,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: false,
+                    act: false,
+                },
+            }),
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::BindingUpdated {
+            binding_id: "bind-1".into(),
+            binding_generation: 4,
+            state: BindingStateKind::Invalidated,
+            reason: Some("owner_window_closed".into()),
+            workspace_display_name: None,
+            session_display_name: None,
+            mode_capabilities: ModeCapabilities::default(),
+        })
+        .unwrap();
+    assert_eq!(state.queue_submit("req-after-close"), Err(BridgeErrorCode::StaleGeneration));
+}
+
+#[test]
+fn binary_proves_zero_second_executor_and_live_bridge_handshake() {
+    let bin = env!("CARGO_BIN_EXE_lcode-dive");
+
+    // 1. Offline --self-check confirms zero executor/provider/native-input/updater.
+    let self_check = Command::new(bin).arg("--self-check").output().unwrap();
+    assert!(self_check.status.success());
+    let report: Value = serde_json::from_slice(&self_check.stdout).unwrap();
+    assert_eq!(report["hasExecutor"], false);
+    assert_eq!(report["hasProviders"], false);
+    assert_eq!(report["hasNativeInput"], false);
+    assert_eq!(report["hasUpdater"], false);
+    assert_eq!(report["offlineReady"], true);
+
+    // 2. Upstream BUADive executor subcommands cannot be revived via hidden flags.
+    for forbidden in ["run", "mcp", "connect", "providers", "uia-dump", "gui", "arena"] {
+        let out = Command::new(bin).arg(forbidden).output().unwrap();
+        assert!(!out.status.success(), "forbidden flag {forbidden} must fail");
+    }
+
+    // 3. Live stdio bridge handshake + gap resync + clean shutdown.
+    let mut child = Command::new(bin)
+        .args(["--bridge-stdio", "--nonce", "nonce-live-1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    let mut hello_line = String::new();
+    stdout.read_line(&mut hello_line).unwrap();
+    let hello = parse_assistant_to_host_line(hello_line.trim_end()).unwrap();
+    assert!(matches!(
+        hello,
+        AssistantToHostMessage::Hello { ref nonce, .. } if nonce == "nonce-live-1"
+    ));
+
+    let ack = HostToAssistantMessage::HelloAck {
+        protocol: BRIDGE_PROTOCOL.into(),
+        protocol_version: BRIDGE_VERSION,
+        accepted: true,
+        error_code: None,
+        capabilities: vec![AssistantCapability::Draft, AssistantCapability::Progress],
+        binding: Some(BindingSummary {
+            binding_id: "bind-live".into(),
+            binding_generation: 1,
+            mode_capabilities: ModeCapabilities {
+                ask: true,
+                look: false,
+                act: false,
+            },
+        }),
+    };
+    writeln!(stdin, "{}", serde_json::to_string(&ack).unwrap()).unwrap();
+    // Send progress seq 1 then seq 4 -> child must emit resyncRequest(lastProgressSeq: 1).
+    for seq in [1, 4] {
+        let progress = HostToAssistantMessage::Progress {
+            binding_id: "bind-live".into(),
+            binding_generation: 1,
+            progress_seq: seq,
+            phase: ProgressPhase::Running,
+            step_summary: None,
+            target_app_display_name: None,
+            active_foreground_execution_id: None,
+            cua_turn: None,
+            takeover_state: None,
+            pending_approval: None,
+        };
+        writeln!(stdin, "{}", serde_json::to_string(&progress).unwrap()).unwrap();
+    }
+    stdin.flush().unwrap();
+
+    let mut resync_line = String::new();
+    stdout.read_line(&mut resync_line).unwrap();
+    let resync = parse_assistant_to_host_line(resync_line.trim_end()).unwrap();
+    assert!(matches!(
+        resync,
+        AssistantToHostMessage::ResyncRequest {
+            last_progress_seq: 1,
+            ..
+        }
+    ));
+
+    let shutdown = HostToAssistantMessage::Shutdown {
+        reason: ShutdownReason::OwnerClosed,
+    };
+    writeln!(stdin, "{}", serde_json::to_string(&shutdown).unwrap()).unwrap();
+    stdin.flush().unwrap();
+    drop(stdin);
+
+    let status = child.wait().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn cargo_manifest_and_lockfile_contain_zero_forbidden_executor_crates() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let toml_text = fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap();
+    let lock_text = fs::read_to_string(manifest_dir.join("Cargo.lock")).unwrap_or_default();
+    let combined = format!("{toml_text}\n{lock_text}").to_ascii_lowercase();
+    for forbidden in [
+        "buadive-agent",
+        "buadive-providers",
+        "buadive-uia",
+        "buadive-cursor",
+        "buadive-voice",
+        "reqwest",
+        "ureq",
+        "arboard",
+        "cpal",
+        "\"ort\"",
+        "rune-kit",
+    ] {
+        assert!(
+            !combined.contains(forbidden),
+            "forbidden second-executor dependency detected: {forbidden}"
+        );
+    }
+}

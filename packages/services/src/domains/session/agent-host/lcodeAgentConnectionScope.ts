@@ -889,20 +889,19 @@ export function createLCodeAgentConnectionScope(
     },
     onDynamicCuaPermissionObservation() {
       assertOpen();
-      // 权限弹窗是本地桌面副作用；手机 replay attachment 只能消费可恢复对话事实。
-      if (role !== "terminal-client" || context.clientMode !== "desktop-continuous") {
-        return RpcEvent.None;
-      }
-      return base.onDynamicCuaPermissionObservation();
+      return role === "terminal-client" && context.clientMode === "desktop-continuous"
+        ? base.onDynamicCuaPermissionObservation()
+        : RpcEvent.None;
+    },
+    onDynamicCuaTakeoverState() {
+      assertOpen();
+      return role === "terminal-client" && context.clientMode === "desktop-continuous"
+        ? (base.onDynamicCuaTakeoverState?.() ?? RpcEvent.None)
+        : RpcEvent.None;
     },
     onDynamicProcessResourceSample() {
       assertOpen();
-      // CLI 资源样本只供远端 Desktop Host relay 回传 main；renderer/mobile attachment
-      // 不消费该事件，也不能把它引入 continuous/replayable 消息面。
-      if (role !== "trusted-host-relay") {
-        return RpcEvent.None;
-      }
-      return base.onDynamicProcessResourceSample();
+      return role === "trusted-host-relay" ? base.onDynamicProcessResourceSample() : RpcEvent.None;
     },
     onDynamicToolExecResource() {
       // 完成事实与会话交付无关，禁止进入 continuous/replayable attachment。

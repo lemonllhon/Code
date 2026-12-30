@@ -249,6 +249,7 @@ import type {
 } from "./lcodeAgent.js";
 import { buildProviderRuntimeHeadersLogContext } from "./providerRuntimeHeadersLog.js";
 import { withLocalCuaGuideSource } from "./cuaGuideSource.js";
+import { createCuaTakeoverCoordinator } from "./cuaTakeoverCoordinator.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -1039,7 +1040,7 @@ export function createLCodeAgentService(
     reclaimMemoryUnderPressure,
     onProcessCleanupCompleted: settleWorktreeClient,
   });
-  // Windows indicator 与 macOS producer lifecycle client 共用已校验、去重的 sideband facts。
+  const cuaTakeoverCoordinator = createCuaTakeoverCoordinator();
   const cuaOperationTurnTracker =
     options?.cuaOperationStateReporter || options?.onCuaPipSessionLifecycle
       ? createCuaOperationTurnTracker({
@@ -1159,6 +1160,7 @@ export function createLCodeAgentService(
     clearV4SubscriptionRoutes(workspaceKey);
     idleWatchdog.clearWorkspace(workspaceKey);
     cuaOperationTurnTracker?.clearWorkspaceKey(workspaceKey);
+    cuaTakeoverCoordinator.clearWorkspaceKey(workspaceKey);
   });
   const sessionEventSequenceStates = new Map<string, SessionEventSequenceState>();
   const wiredClients = new WeakSet<LCodeProtocolClient>();
@@ -2030,9 +2032,8 @@ export function createLCodeAgentService(
         if (message.method === lcodeProtocolMethods.computerUseOperationEvent) {
           const parsed = lcodeComputerUseOperationEventSchema.safeParse(message.params);
           if (parsed.success) {
-            // v4 会话不会投影 legacy session/event，CUA 提示必须直接消费 runtime sideband，
-            // 避免把两条独立事件流的 sequenceNumber/seq 混为同一顺序域。
             cuaOperationTurnTracker?.accept(workspace, parsed.data);
+            cuaTakeoverCoordinator.onOperationEvent(resolveWorkspaceKey(workspace), parsed.data);
           } else {
             logger.warn(undefined, "丢弃无效 LCode Protocol Computer Use operation event", {
               issues: parsed.error.issues.map((issue) => ({
@@ -3404,6 +3405,7 @@ export function createLCodeAgentService(
     cancelAllWaitingWorkspaceStartups();
     interactionPreferenceSyncByWorkspaceKey.clear();
     cuaOperationTurnTracker?.clearAll();
+    cuaTakeoverCoordinator.dispose();
     clearV4SubscriptionRoutes();
     v4RouteRuntimeRestartDisposable.dispose();
     runtimeLifecycleDisposable.dispose();
@@ -3498,6 +3500,7 @@ export function createLCodeAgentService(
     clearV4SubscriptionRoutes(workspaceKey);
     idleWatchdog.clearWorkspace(workspaceKey);
     cuaOperationTurnTracker?.clearWorkspaceKey(workspaceKey);
+    cuaTakeoverCoordinator.clearWorkspaceKey(workspaceKey);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active) invalidateWorkspaceClient(workspaceKey, active.client);
     else interactionPreferenceSyncByWorkspaceKey.delete(workspaceKey);
@@ -5447,14 +5450,6 @@ export function createLCodeAgentService(
         readTrustedLCodeAgentV4Connection(params)?.clientMode ??
         params.clientMode ??
         "desktop-continuous";
-      if (
-        params.envelope.type === "takeOverComputerUse" &&
-        (commandClientMode !== "desktop-continuous" ||
-          params.remoteSessionId ||
-          isRemoteWorkspaceIdentity(params.workspaceIdentity ?? ""))
-      ) {
-        throw new Error("fault.command.cuaLocalOnly");
-      }
       const timing = createAgentPreparationTiming(
         !!params.envelope.ttft &&
           commandClientMode === "desktop-continuous" &&
@@ -5468,9 +5463,9 @@ export function createLCodeAgentService(
             ...record,
           }),
       );
-      try {
-        const workspaceKey = resolveWorkspaceKey(params);
-        return await commandPreparations.run({
+      const workspaceKey = resolveWorkspaceKey(params);
+      const executeCommand = () =>
+        commandPreparations.run({
           type: params.envelope.type,
           workspaceKey,
           isCurrent: (client) => activeClientsByWorkspaceKey.get(workspaceKey)?.client === client,
@@ -5561,6 +5556,13 @@ export function createLCodeAgentService(
               return ack;
             };
           },
+        });
+      try {
+        return await cuaTakeoverCoordinator.dispatchCommand({
+          workspaceKey,
+          clientMode: commandClientMode,
+          target: params,
+          dispatch: executeCommand,
         });
       } catch (error) {
         timing.finish("failed");
@@ -5963,9 +5965,8 @@ export function createLCodeAgentService(
       return getConversationTelemetryFactEmitter(params).event;
     },
 
-    onDynamicCuaPermissionObservation() {
-      return cuaPermissionObservationEmitter.event;
-    },
+    onDynamicCuaPermissionObservation: () => cuaPermissionObservationEmitter.event,
+    onDynamicCuaTakeoverState: () => cuaTakeoverCoordinator.onDidChange,
 
     // ── sessions-index 通道（列表活性）：复用 conversationSubscribe RPC，
     // 按 topic 前缀由 CLI server 分派 ──
