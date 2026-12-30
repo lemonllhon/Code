@@ -1,6 +1,10 @@
 # pstack 对 LCode 的吸收审查 · 2026-12-30
 
-## 结论
+## 实施结论
+
+初审记录在 `462ad452`。用户随后授权修复和产品增强，沿用相同上游快照。`9f923211` 修复交付、审查和手动技能问题，`01e8e528` 补齐产品入口与验证。以下初审数据描述改动前行为，[实施与验证](#实施与验证)记录本地结果和仍保留的边界。
+
+## 初审结论
 
 **先改 Lemon Workflow 的交付结论和审查覆盖，再把项目里真实可跑的验收步骤保存下来。** 这三项可以沿用现有引擎和工具权限。默认不加模型调用，不要求安装 pstack，不引入新的调度器。
 
@@ -112,7 +116,7 @@ sequenceDiagram
 
 原 Host 继续核对 `workspaceIdentity`、`remoteSessionId` 与 owner/lease。暂停、换目标或更换绑定后，迟到结果不得完成新目标。桌面连续链路和手机可重放链路消费同一事实。草稿不自动生效，旧目标不降级或自动切换。现有 [V4 结构化命令](../packages/shared/src/lcode-protocol-v4/command.ts#L130) 可作为后续入口，[图形端斜杠命令](../packages/ui/src/features/conversation/timeline/slashCommands.ts#L65) 当前拒绝本地验收文件语法。
 
-## 实际验证与交付
+## 初审验证与交付
 
 | 层次     | 结果与限制                                                                                                                                                |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,3 +129,37 @@ sequenceDiagram
 ```sh
 node --import tsx --test apps/lcode-cli/packages/adapters/src/skills/skill-loading.test.ts apps/lcode-cli/packages/core/src/context/execution-guidance.test.ts apps/lcode-cli/packages/dynamic-workflow/src/engine/persona-unification.test.ts apps/lcode-cli/packages/core/src/tool/handlers/workflow-authoring-execution.test.ts apps/lcode-cli/packages/bootstrap/src/app/workflow-world-evidence.test.ts scripts/lcode-insights.test.mjs
 ```
+
+## 实施与验证
+
+实施基线为 `462ad452812da803b425deb9cfbfb1f39dcbdd47`。按上表候选重新设计，未复制上游代码、提示词、脚本或运行环境。无上游 pin、外部依赖和供应商变更。所有命令沿用原有工具权限，命令中的流程说明仅指导模型，确定性的判定由对应脚本、工作流或运行时负责。
+
+| 初审候选                       | 本轮采用与验收                                                                                                                                                                                                                         | 仍保留的边界                                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 交付结论、分工                 | [交付判定](workflow-delivery-verdict.md) 对整份计划查重与检查写域。独立记录缺项、命令、复核、阻塞。未执行、缺真实退出码、非零退出、越域、缺回执、复核否决均不能判通过                                                                  | 保留原退出字段和旧日志兼容。成功只覆盖选定检查，严格目标仍独立验收                                                     |
+| 审查与复现                     | [审查覆盖](workflow-review-coverage.md) 展示漏审、截断、读取失败、续查位置、跨文件假设、同因分组和异议。仅精确匹配授权的受信 Node 单测与断言才计实跑复现                                                                               | 额外只读复核限显式运行该模板。默认不运行单测，不把测试基础设施失败视为复现                                             |
+| 技能手动边界                   | [技能使用模式](skill-usage-modes.md) 为第三方声明提供仅手动默认值，原路径上明确设置的自动、手动、停用优先。验证预算、热更和真实组件选择                                                                                                | 不改第三方文件，不向普通轮次注入整套技能                                                                               |
+| 项目验收                       | [项目验收](project-verification-recipes.md) 的 `/verify` 提供 draft、save、audit、run。脚本发现 Node、Go、Rust、Python 候选，草稿返回项目技能、严格合同和输入摘要。桌面与 Web 通过 `/goal 目标` 导入或填写，失败保留，未知回执查原命令 | 只为已核对的单项检查生成草案。编辑器沿用 16 项上限。脚本不执行、不写项目，摘要不能替代真实运行。交互和动态依赖另行验证 |
+| 调查、修复、重构、功能、多阶段 | [任务工作方式](lemon-workflow-playbooks.md) 在原编排建议和参数化模板中分配按需步骤。how、why、cause 区分现状、历史与反证。无引用结论降为假设，角度超限可见                                                                             | 仅用户选择的工作流经过原审批。不启用常驻意图分类器或固定模型                                                           |
+| 纠错与成功复用、跨会话交接     | [学习与交接](skill-learning-review.md) 增强 `/learn --review` 的独立证据和预防建议。`/recall`、`/catchup` 核对历史、当下、变化、风险、待决定项和暂停交接                                                                               | 不自动写规则或记忆，不恢复副作用。已测命令展开与工具契约，未验证真实模型采纳率                                         |
+| 技能质量与请求改写             | 创建器增加对照、正反例、单规则消融及匿名调序复核。结果反转时不定胜负。`/reframe` 仅生成任务文本                                                                                                                                        | 离线脚本不自行请求模型。保留失败样本，未评分与失败分列                                                                 |
+| 性能调查                       | [性能对照](workflow-benchmark.md) 的 `/benchmark` 提供交替采样计划和离线比较，检查同工作量、错误、预算与噪音                                                                                                                           | 未跑真实产品负载，不宣称提速。现场采样和离线诊断分开                                                                   |
+| 方案、原型、视觉               | [只读比较](workflow-arena.md) 的 `arena` 接入编排与原模板发现。独立提案、匿名正反序比较和不确定分支通过真实工作流引擎测试。`/prototype` 提供隔离原型、同状态比较和清理步骤                                                             | 用户显式启动比较时增加 2–4 个提案角色和 2 个评审。共用工作区不开放同题并发写入。未对任意产品承诺视觉一致性             |
+| 形式化验证                     | [目标版本试点](strict-goal-revision-proof.md) 复用 formal-proof。6 个抽象状态、9 条边。仅在模型移除版本保护后得到 4 步最短反例，实际 Runtime 与 SQLite 多连接回放确认旧结果无法结束已恢复目标                                          | 源码摘要改变需重审。有限模型只证明指定不变量，不引入 Java、TLC 或 Lean                                                 |
+| 交付与外部动作                 | `/catchup` 按需只读核对工作树、版本、证据和交付状态。保留现有简明输出与完整证据分工                                                                                                                                                    | 不自动开启外部机器人、PR 观察器、发布、删除工作树或额外付费任务。后续若需同题写入先验收工作树隔离和取消清理            |
+
+### 实施检查记录
+
+| 检查     | 结果                                                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 定向回归 | CLI、工作流、真实目标准入与存储、插件安装和离线脚本 120 项，UI 逻辑与恢复 28 项，形式化模型 3 项，独立 Chromium 9 项，桌面 Agent 同步 8 项，共 168 项通过，无跳过。真实版本回放三例已包含在 120 项中 |
+| 项目自检 | 对本仓库执行 scan，再按 typecheck 和指定文件生成严格草稿，仅生成建议。临时项目覆盖技能格式验证、输入变动、脚本重命名、无入口和符号链接                                                               |
+| 根检查   | `pnpm typecheck`、`pnpm lint`（均含 CLI）、`pnpm fmt:check` 与 `pnpm architecture:check --changed` 通过，架构零违规。仍有原有 Turbo 工作区锁文件提示和 `cuaInputTestBridge.ts` 未使用 catch 参数警告 |
+| 发布材料 | 生成器刷新三个包清单的摘要。无新增第三方内容。许可证门禁、暂存区空白检查及发布输入检查通过，3,128 项输入，保留既有 18 项记录缺口。同期独立的 `6a8e0de9` 与本任务文件没有交集                         |
+
+### 分发与验证范围
+
+- Lemon Workflow 和技能创建器均为 `0.2.0`。同步内置清单、桌面暂存与 Node bundle、CLI SEA、预构建和远端资源校验。兼容性回归从临时目录发现命令，比较原始资源与暂存字节。未推送或发布。
+- [交付用例](../apps/lcode-cli/packages/dynamic-workflow-runtime/src/delivery-verdict.test.ts)、[审查用例](../apps/lcode-cli/packages/dynamic-workflow/src/engine/review-coverage.test.ts)、[调查用例](../apps/lcode-cli/packages/dynamic-workflow/src/engine/investigation-modes.test.ts) 和 [方案比较](../apps/lcode-cli/packages/dynamic-workflow-runtime/src/arena.test.ts) 覆盖实际编译与引擎，使用受控模型回答。严格目标另跑真实网关、运行时、执行证据及存储。
+- [独立 Chromium](../packages/web/test/goal-acceptance.test.mjs) 覆盖 1280px 中文明色与 320px 英文暗色、无效输入、导入、手填、普通发送、拒绝后重试、工作区切换、丢失回执后仅查询。使用生产组件和受控传输，不等同于真实 Electron、跨主机断线或线上模型验收。
+- 测试按包使用各自 tsconfig。UI 测试单独指定 `TSX_TSCONFIG_PATH=packages/ui/tsconfig.json`，formal-proof 使用自身配置。运行 `pnpm --dir packages/formal-proof check:goal` 查看反例与来源，`replay:goal` 重新构建依赖并回放。
