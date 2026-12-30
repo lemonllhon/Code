@@ -1,4 +1,4 @@
-# Computer Use 原生桌面能力 1.0.9
+# Computer Use 原生桌面能力 1.0.10
 
 本地桌面官方插件使用现有经认证的 PiP 连接。继续由 Helper 唯一持有观察、输入、会话和可信帧，Main 只管理系统剪贴板和展示窗口。不增加 Renderer、Web、远控可调用方法。Windows 和 Linux 沿用 Node Host，只给托管 Helper 启用桌面通道。macOS 优先保留 Swift 展示器。
 
@@ -16,4 +16,4 @@ Helper 请求 HTML/Markdown → Host 校验活动轮次 → Main 暂借剪贴板
 - 仅支持可安全保存与恢复的文本剪贴板格式，其他内容原样保留并在输入前拒绝。针对 HTML 和 Markdown 生成受限格式，拒绝外部资源与可执行内容。纯文本沿用输入模拟。发出粘贴快捷键后须观察到聚焦值变化才能报告成功，目标应用是否采用格式需重新观察。借用并发互斥，断连或过期释放，用户新复制内容优先。
 - 普通 PiP 帧保留 1 MiB 限制，受管连接仅允许不超过 13 MiB 的传输帧（预览正文至多 12 MiB）。按换行分帧，跨数据块的帧只合并一次，不能因截图分片反复复制整个缓冲区。
 - 验收包含跨分支握手、旧版本、错误会话和断连，预览窗口显示更新与清理，HTML/Markdown 写入、取消、剪贴板竞态、快捷键和不可恢复格式。使用隔离夹具，不对用户桌面执行测试输入。
-- 桌面固定使用已发布的 Helper 1.0.9。接入时核对 `safeInput`、`turnTakeover` 和 `pasteTarget`，分别用于安全输入、按轮次接管和定向粘贴。正式 CI 校验六平台收据并原样导入对应归档。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向 Windows 或 Linux 的 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。
+- 桌面固定使用已发布的 Helper 1.0.10。验收核对安全输入、轮次接管、定向粘贴、只读指针和跨进程输入互斥的能力声明。正式 CI 校验六平台收据并原样导入对应归档。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向 Windows 或 Linux 的 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。

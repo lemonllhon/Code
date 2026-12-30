@@ -28,6 +28,6 @@
 | 会话与权限 | 隔离 Chromium 验证入口、审批浮窗和接管状态。服务端验证本地引导、旧审批、跨会话、远端来源和迟到回执。                                                                                                                                                      |
 | 观察成本   | Windows x64、Node 24.21.0 单独运行 `scripts/computer-use-observation-perf.test.mjs`，两组各 20 次。32 节点 P50 / P95 为 0.117 / 0.189 ms，5000 节点为 2.463 / 3.313 ms。每次解包一次，零截图。仅计 SDK 模拟观察，不含原生采树、动作预读、网络或模型时间。 |
 
-本轮未切换 LCode 固定的 Helper 版本。发版时先将新版 Helper 分配独立版本，验证各平台归档、签名和发布清单，再更新 LCode 引用。跨进程互斥只覆盖已实现设备锁的新 Helper。旧版或无法核实指针窗口的环境（包括 Wayland）保持指针查询不可用。
+L-GO 已更新为固定使用 Helper 1.0.10。发布清单与桌面接入规则见 [Helper 六平台发行规范](cua-helper-decoupled-branch-and-multiplatform-release.md)。跨进程互斥只覆盖支持设备锁的 Helper。旧版或无法核实指针窗口的环境（包括 Wayland）保持指针查询不可用。
 
 真机验收待完成。Windows 覆盖多屏缩放、真实键鼠及拖动中接管。macOS 覆盖签名、辅助功能与录屏授权、前台窗口归属。Linux 分 X11 与 Wayland 验证窗口身份和受限降级。独立 Rust 小窗的绑定与接管留在助手阶段验证。

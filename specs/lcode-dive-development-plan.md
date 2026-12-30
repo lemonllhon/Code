@@ -81,7 +81,7 @@
 | BUADive 衍生工程 · Rust | 小窗、动效、多屏、临时草稿、音量波形、按需采音、进度与操作入口                          | 改造原工程。去掉产品运行路径中的独立模型路由、Agent 循环、原生输入执行器、完整设置和上游更新器 |
 | `cua-helper`            | 原生窗口和控件观察、权限检查、焦点校验、键鼠执行、中断和释放                            | 继续作为原生输入的唯一执行方。仅原生能力确有缺口时才扩展协议和发版                             |
 
-`LCode Dive`、`lcode-dive` 分支及独立版本通道均为建议。当前 LCode [锁定的 Helper](../packages/desktop/resources/cua-helper-release.json) 为 **1.0.9**，先按协商到的能力使用，不为新增窗口强制升级 Helper。
+`LCode Dive`、`lcode-dive` 分支及独立版本通道均为建议。LCode [锁定的 Helper 版本](../packages/desktop/resources/cua-helper-release.json) 由桌面发布统一管理，按协商到的能力使用。
 
 ```mermaid
 flowchart LR

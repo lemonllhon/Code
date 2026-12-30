@@ -135,7 +135,14 @@ test(
       await helper;
     });
     assert.equal(initial.helperVersion, (await readPinnedCuaHelperReleaseConfig()).version);
-    for (const feature of ["windowPreview", "safeInput", "turnTakeover", "pasteTarget"]) {
+    for (const feature of [
+      "windowPreview",
+      "safeInput",
+      "turnTakeover",
+      "pasteTarget",
+      "pointerContext",
+      "deviceLease",
+    ]) {
       assert.ok(initial.features.includes(feature), `Helper missing ${feature}`);
     }
     assert.ok(!initial.features.includes("richPaste"));
