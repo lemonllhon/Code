@@ -327,12 +327,17 @@ export function createProducerActions({
     }
     let resolved;
     let targetResolution;
-    if (params.appRef) resolved = await resolveAppAndWindow(params.appRef);
+    if (params.target) {
+      targetResolution = await resolveTarget(params.target, params.appRef, context);
+      resolved = targetResolution.resolved;
+    } else if (params.appRef) resolved = await resolveAppAndWindow(params.appRef);
     else {
       targetResolution = await snapshotFor(undefined, context);
       resolved = targetResolution.resolved;
     }
-    await ensureForeground(context, resolved);
+    // 指定控件的粘贴只能发往当前已聚焦的目标，不能为了通过检查再切回原窗口。
+    if (!params.target) await ensureForeground(context, resolved);
+    const focus = await observer.bindPasteFocus(context, resolved, targetResolution);
     await invokeAction(
       context,
       () =>
@@ -341,10 +346,8 @@ export function createProducerActions({
           format: params.format,
           context: context.raw,
           signal: context.signal,
-          checkActive: async () => {
-            await verifyStillForeground(context, resolved);
-          },
-          readFocus: () => observer.readFocus(context, resolved),
+          checkActive: focus.checkActive,
+          readFocus: focus.readFocus,
         }),
       "INTERNAL",
     );

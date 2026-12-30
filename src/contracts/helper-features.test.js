@@ -11,6 +11,7 @@ test("reported helper version matches the package and cannot be mutated", async 
     "inputProbe",
     "safeInput",
     "turnTakeover",
+    "pasteTarget",
     "richPaste",
     "windowPreview",
   ]);
@@ -20,5 +21,6 @@ test("reported helper version matches the package and cannot be mutated", async 
     "inputProbe",
     "safeInput",
     "turnTakeover",
+    "pasteTarget",
   ]);
 });

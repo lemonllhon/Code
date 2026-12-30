@@ -332,19 +332,64 @@ export function createProducerObserver({
     return current;
   }
 
-  async function readFocus(context, resolved) {
-    // 富文本回读仅用于同一目标的粘贴确认，不向模型签发新编号、截图或差量基线。
-    const current = await verifyStillForeground(context, resolved);
-    let tree;
-    try {
-      tree = await captureElementTree(current.window.handle, maxElements, context);
-    } catch {
-      return undefined;
+  function keyboardFocus(entries) {
+    const focused = entries.filter(({ row }) => row.depth > 0 && row.focused);
+    // Windows 真机 UIA 同时标记 WebView 的祖先容器与文本框 focused。
+    // 先序遍历中同一条祖先链的末项才是键盘目标，平级冲突才应拒绝。
+    const focus = focused.at(-1);
+    if (focused.some((entry) => entry !== focus && !focus.path.startsWith(entry.path + "."))) {
+      throw producerError("FOREGROUND_REQUIRED", "Keyboard focus is ambiguous");
     }
-    checkActive(context);
-    if (tree.treeUnavailable) return undefined;
-    const rows = tree.entries.filter(({ row }) => row.focused && typeof row.value === "string");
-    return rows.length === 1 ? rows[0].row.value : undefined;
+    return focus;
+  }
+
+  async function bindPasteFocus(context, resolved, target) {
+    // 旧逻辑在异步准备后只校验窗口。先保存当前焦点，让模拟器初始化、剪贴板
+    // 借用与回读都只能作用于这一控件，且不向模型签发新树、截图或编号。
+    const explicit = target?.kind === "element";
+    async function capture() {
+      const current = await verifyStillForeground(context, resolved);
+      const tree = await captureElementTree(current.window.handle, maxElements, context);
+      const field = keyboardFocus(tree.entries);
+      await verifyStillForeground(context, resolved);
+      if (explicit && (tree.treeUnavailable || !field)) {
+        throw producerError("FOREGROUND_REQUIRED", "Paste requires a verifiable focused target");
+      }
+      return { field, entries: tree.entries };
+    }
+    const before = explicit
+      ? { field: target.entry, entries: target.snapshot.entries }
+      : await capture();
+    const expected = before.field;
+    const readFocus = async () => {
+      const { field, entries } = await capture();
+      // 无显式编号的自绘窗口兼容原有前台校验。UIA 无稳定标识时，只在旧接口
+      // 允许同路径、角色和几何的更新句柄。显式编号始终须满足原生身份约束。
+      if (!expected && !field) return undefined;
+      const sameSlot =
+        !explicit &&
+        expected &&
+        field &&
+        !expected.row.stable_id &&
+        !field.row.stable_id &&
+        expected.path === field.path &&
+        sameWindowGeometry(expected.row.bounds, field.row.bounds);
+      if (
+        !expected ||
+        !field ||
+        field.row.role !== expected.row.role ||
+        field.row.stable_id !== expected.row.stable_id ||
+        !(sameSlot || sameObservedElement(expected, field, before.entries, entries))
+      ) {
+        throw producerError("FOREGROUND_REQUIRED", "Paste target lost keyboard focus");
+      }
+      return field.row.value ?? undefined;
+    };
+    const checkActive = async () => {
+      await readFocus();
+    };
+    if (explicit) await checkActive();
+    return { readFocus, checkActive };
   }
 
   function expectedField(target) {
@@ -364,13 +409,7 @@ export function createProducerObserver({
       const current = await verifyStillForeground(context, resolved, target.frame);
       const tree = await captureElementTree(current.window.handle, maxElements, context);
       checkActive(context);
-      const focused = tree.entries.filter(({ row }) => row.depth > 0 && row.focused);
-      // Windows 真机 UIA 同时标记 WebView 的祖先容器与文本框 focused。
-      // 先序遍历中同一条祖先链的末项才是键盘目标，平级冲突才应拒绝。
-      const focus = focused.at(-1);
-      const ambiguous = focused.some(
-        (entry) => entry !== focus && !focus.path.startsWith(entry.path + "."),
-      );
+      const focus = keyboardFocus(tree.entries);
       // Electron 的可编辑 UIA 控件可能没有 stableId。原位置仍有未聚焦的
       // 编辑框，而实际获得焦点的是另一位置时，不能把两者视为同一个控件。
       const differentField =
@@ -387,7 +426,7 @@ export function createProducerObserver({
         (differentField ||
           (field.row.stable_id && focus.row.stable_id) ||
           tree.entries.some(({ handle }) => handle === field.handle));
-      if (ambiguous || conflict) {
+      if (conflict) {
         throw producerError("FOREGROUND_REQUIRED", "Keyboard focus changed during input", {
           actionSent: context.sent,
         });
@@ -455,6 +494,6 @@ export function createProducerObserver({
     ensureForeground,
     verifyStillForeground,
     verifyTypingTarget,
-    readFocus,
+    bindPasteFocus,
   };
 }

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHelperBackend } from "../../../helper-entry.js";
+import { createPasteAdapter } from "../helper-permissions.js";
 import {
   XA11Y_PRODUCER_METHODS,
   Xa11yProducerError,
@@ -2045,6 +2046,174 @@ test("rejects aggregate hold over one minute and expired dispatch before native 
   );
   assert.equal(fixture.loadCount, 0);
   await backend.dispose();
+});
+
+function pasteFixture(t, stage, format, target) {
+  const f = createFixture();
+  const events = [];
+  const controller = new AbortController();
+  const swap = () => {
+    f.field.focused = false;
+    f.window._children.push(
+      new MockElement(
+        {
+          role: "text_field",
+          stableId: "other",
+          editable: true,
+          focused: true,
+          value: "other",
+        },
+        f.log,
+      ),
+    );
+  };
+  const paste = createPasteAdapter(
+    {
+      inputSim: async () => {
+        if (stage === "background") f.window.active = false;
+        if (stage === "init-switch") swap();
+        if (stage === "cancel") controller.abort();
+        return {
+          typeText: async () => {
+            events.push("type");
+          },
+          chord: async () => {
+            events.push("chord");
+            if (stage === "post-switch") swap();
+            else if (stage === "post-cancel") controller.abort();
+            else f.field.value = "changed";
+          },
+          dispose: async () => events.push("dispose"),
+        };
+      },
+    },
+    {
+      desktop: {
+        async acquire() {
+          events.push("acquire");
+          return {
+            async verify() {
+              if (stage === "verify-switch") swap();
+              if (stage === "verify-cancel") controller.abort();
+              return true;
+            },
+            release() {
+              events.push("release");
+            },
+          };
+        },
+      },
+    },
+  );
+  const producer = f.createProducer({ paste });
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  t.after(() => backend.dispose());
+  const execute = () =>
+    backend.execute(
+      {
+        method: "paste",
+        input: {
+          app_ref: appRef(),
+          text: "fixture",
+          ...(target === undefined ? {} : { target }),
+          format,
+        },
+        context: context(),
+      },
+      { connectionSignal: controller.signal },
+    );
+  return { f, events, execute, swap, producer };
+}
+
+for (const format of ["text", "html", "md"]) {
+  for (const stage of ["background", "init-switch", "cancel"]) {
+    test(`paste ${format} stops before dispatch on ${stage} during simulator setup`, async (t) => {
+      const { events, execute } = pasteFixture(t, stage, format);
+      await assert.rejects(execute(), {
+        code: stage === "cancel" ? "controller_busy" : "foreground_required",
+        possiblySent: false,
+        retryable: false,
+      });
+      assert.deepEqual(events, ["dispose"]);
+    });
+  }
+  for (const explicit of [false, true]) {
+    test(`paste ${format} binds ${explicit ? "explicit" : "implicit"} focus without updating snapshots`, async (t) => {
+      const { f, events, producer, execute } = pasteFixture(
+        t,
+        "normal",
+        format,
+        explicit ? { type: "element", index: 3 } : undefined,
+      );
+      await observe(producer);
+      await execute();
+      assert.deepEqual(
+        events,
+        format === "text" ? ["type", "dispose"] : ["acquire", "chord", "release", "dispose"],
+      );
+      assert.equal(f.ids, 1);
+    });
+  }
+}
+
+for (const stage of ["verify-switch", "verify-cancel", "post-switch", "post-cancel"]) {
+  test(`rich paste restores its lease on ${stage} without confusing a new field's value with success`, async (t) => {
+    const { events, execute } = pasteFixture(t, stage, "html");
+    await assert.rejects(execute(), {
+      possiblySent: stage.startsWith("post-"),
+      retryable: false,
+    });
+    assert.deepEqual(
+      events,
+      stage.startsWith("post-")
+        ? ["acquire", "chord", "release", "dispose"]
+        : ["acquire", "release", "dispose"],
+    );
+  });
+}
+
+for (const stage of [
+  "stale",
+  "conflict",
+  "missing",
+  "ambiguous",
+  "background",
+  "unproven",
+  "invalid",
+]) {
+  test(`explicit paste target refuses ${stage} before simulator initialization`, async (t) => {
+    const target = stage === "invalid" ? [1, 2] : { type: "element", index: 3 };
+    const { f, events, producer, execute, swap } = pasteFixture(t, "normal", "text", target);
+    if (stage === "unproven") f.field.stableId = null;
+    if (stage !== "stale") await observe(producer);
+    if (stage === "unproven") f.window._children[1] = new MockElement(f.field, f.log);
+    if (stage === "conflict") swap();
+    if (stage === "background") f.window.active = false;
+    if (stage === "missing") f.field.focused = false;
+    if (stage === "ambiguous") f.button.focused = true;
+    await assert.rejects(execute(), {
+      code:
+        stage === "invalid"
+          ? "invalid_request"
+          : stage === "stale"
+            ? "element_unavailable"
+            : "foreground_required",
+      possiblySent: false,
+    });
+    assert.deepEqual(events, []);
+    assert.deepEqual(f.log, []);
+  });
+}
+
+test("explicit paste rejects an identity change on a reused control handle", async (t) => {
+  const { f, producer, execute, events } = pasteFixture(t, "normal", "text", {
+    type: "element",
+    index: 3,
+  });
+  await observe(producer);
+  f.field.stableId = "replacement";
+  await assert.rejects(execute(), { code: "foreground_required", possiblySent: false });
+  assert.deepEqual(events, []);
 });
 
 test("paste focus read has no snapshot side effects and preflight errors remain not sent", async () => {

@@ -8,6 +8,7 @@ import {
   HELPER_DISPLAY_NAME,
 } from "../contracts/broker-helper-constants.js";
 import { readMacPermissionGrant } from "./macos-permission-preflight.js";
+import { Xa11yProducerError } from "./producer/producer-errors.js";
 
 function normalizeXa11yModule(module) {
   // Node 对 CJS 的动态 import 会合成部分具名导出；xa11y 的 App 可能在 namespace 上，
@@ -156,17 +157,24 @@ export function createPermissionAdapter(xa11y, options) {
 export function createPasteAdapter(xa11y, { platform = process.platform, desktop } = {}) {
   return async (request) => {
     const { text, format = "text", signal, checkActive, readFocus } = request;
-    const simulator = await xa11y.inputSim?.();
-    if (!simulator || (format === "text" && typeof simulator.typeText !== "function")) {
-      throw new CuaHelperError("xa11y input simulator is unavailable.", {
-        code: "broker_unavailable",
-      });
-    }
+    let simulator;
     // 原先丢弃 format，把 HTML 源文直接打进目标窗口。富文本只能经受管桌面暂借剪贴板。
     let lease;
     let sent = false;
     try {
+      signal?.throwIfAborted();
+      simulator = await xa11y.inputSim?.();
+      if (!simulator || (format === "text" && typeof simulator.typeText !== "function")) {
+        throw new CuaHelperError("xa11y input simulator is unavailable.", {
+          code: "broker_unavailable",
+          possiblySent: false,
+          retryable: false,
+        });
+      }
+      signal?.throwIfAborted();
       if (format === "text") {
+        // 初始化输入模拟器时可能切换窗口或同窗焦点，不能只看取消信号。
+        await checkActive();
         signal?.throwIfAborted();
         sent = true;
         await simulator.typeText(text);
@@ -188,12 +196,13 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
       do {
         signal?.throwIfAborted();
         const after = await readFocus?.();
-        if (typeof after === "string" && after !== before) return;
+        if (typeof before === "string" && typeof after === "string" && after !== before) return;
         await delay(40, undefined, { signal });
       } while (Date.now() < deadline);
       throw new Error("No observed change");
     } catch (error) {
-      if (error instanceof CuaHelperError && !sent) throw error;
+      if (!sent && (error instanceof CuaHelperError || error instanceof Xa11yProducerError))
+        throw error;
       throw new CuaHelperError(
         sent
           ? "Paste was dispatched. Reobserve the target before further input."
@@ -206,7 +215,7 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
       );
     } finally {
       lease?.release();
-      await simulator.dispose?.();
+      await simulator?.dispose?.();
     }
   };
 }

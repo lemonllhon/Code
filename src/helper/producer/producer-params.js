@@ -351,16 +351,24 @@ export function parseParams(method, rawParams) {
         strategy: parseStrategy(args),
         returnState: parseReturnState(args),
       };
-    case "paste":
-      requireExactKeys(args, ["text", "format", "app_ref", "return_state"], "params");
+    case "paste": {
+      requireExactKeys(args, ["text", "format", "app_ref", "return_state", "target"], "params");
       if (typeof args.text !== "string")
         throw producerError("INVALID_REQUEST", "text must be a string");
+      if (
+        args.target !== undefined &&
+        (!isPlainObject(args.target) || args.target.type !== "element")
+      ) {
+        throw producerError("INVALID_REQUEST", "paste target must be an element reference");
+      }
       return {
         text: args.text,
+        target: args.target === undefined ? undefined : parseTarget(args.target),
         format: optionalEnum(args.format, PASTE_FORMATS, "text", "format"),
         appRef: optionalAppRef(args),
         returnState: parseReturnState(args),
       };
+    }
     case "perform_action":
       requireExactKeys(args, ["target", "action", "app_ref", "return_state"], "params");
       return {

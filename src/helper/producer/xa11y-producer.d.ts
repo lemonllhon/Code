@@ -55,6 +55,7 @@ export declare class Xa11yProducerError extends Error {
 export interface Xa11yProducerContext {
   workspaceKey: string;
   sessionId: string;
+  requireForeground?: boolean;
   [key: string]: unknown;
 }
 
@@ -161,7 +162,7 @@ export interface Xa11yProducerOptions {
     capabilities?: string[];
     context: Xa11yProducerContext;
   }) => Promise<unknown>;
-  /** Helper clipboard seam；实现需借用并恢复用户剪贴板。 */
+  /** 每次派发前复核同窗焦点。富文本需借用并恢复剪贴板，回读仅可来自同一目标。 */
   paste?: (input: {
     text: string;
     format: "text" | "md" | "html";
