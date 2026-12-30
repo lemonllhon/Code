@@ -1,6 +1,6 @@
-# Desktop channel 1.0.8
+# Desktop channel 1.0.9
 
-后续兼容扩展见 [原生输入与观察可靠性](safe-input.md)。`safeInput` 按运行进程的能力标识判断，不能仅凭版本或 `inputProbe` 推断。
+1.0.9 增加 [原生输入与观察可靠性](safe-input.md) 和 [按轮次接管](turn-takeover.md)。客户端分别协商 `safeInput`、`pasteTarget` 和 `turnTakeover`，不能仅凭版本或 `inputProbe` 推断。
 
 受管 Helper 在 broker_info 声明 interrupt、inputProbe、richPaste 和 windowPreview。PiP 使用原有鉴权和代次，Host 显式发送 desktop-connect 后才允许反向展示及剪贴板请求。无新能力的旧端只走原协议。当前展示写者唯一，断线时未决请求失败，不能重放输入。仅传递经校验的活动轮次和可信帧，Mac 优先保留原生窗口。
 

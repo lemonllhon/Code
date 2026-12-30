@@ -3,5 +3,5 @@ export function getHelperFeatures(status) {
   const features = ["interrupt", "inputProbe", "safeInput", "turnTakeover", "pasteTarget"];
   if (status?.richPaste) features.push("richPaste");
   if (status?.windowPreview) features.push("windowPreview");
-  return { helperVersion: "1.0.8", features };
+  return { helperVersion: "1.0.9", features };
 }

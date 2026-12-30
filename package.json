@@ -1,6 +1,6 @@
 {
   "name": "@lcode/lcode-cua",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "Standalone LCode Computer Use Helper runtime and 6-platform signed release builder (darwin/win32/linux x64/arm64).",
   "license": "Apache-2.0",
