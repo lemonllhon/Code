@@ -47,8 +47,7 @@ const maxWorkers =
   typeof args.maxWorkers === "number" && Number.isFinite(args.maxWorkers) && args.maxWorkers >= 1
     ? Math.min(6, Math.floor(args.maxWorkers))
     : 3;
-const verifyPreset =
-  typeof args.verifyPreset === "string" ? args.verifyPreset.trim() : "none";
+const verifyPreset = typeof args.verifyPreset === "string" ? args.verifyPreset.trim() : "none";
 
 phase("Explore codebase and split disjoint work slices");
 const planner = agent("planner", {
@@ -67,82 +66,244 @@ const plan = await planner.ask<ImplementationPlan>(
   ].join("\n"),
 );
 
-const slices = plan.slices.slice(0, maxWorkers);
-log(`Planned ${slices.length} work slice(s): ${plan.overview}`);
-
-phase("Implement slices in parallel with write-scope isolation");
-const outcomes = await Promise.all(
-  slices.map(async (slice, index) => {
-    const worker = agent(`implementer-${index + 1}`, {
-      role: "implement",
-      writablePaths: slice.writablePaths,
-      system: `Own slice "${slice.title}". Modify ONLY files inside your assigned writablePaths.`,
-    });
-    const outcome = await worker.ask<SliceOutcome>(
-      [
-        `Overall goal: ${goal}`,
-        `Slice (${slice.id}): ${slice.title}`,
-        `Assigned writablePaths: ${slice.writablePaths.join(", ")}`,
-        `Instructions:\n${slice.instructions}`,
-        "Apply minimal, clean changes and report changed files, checks run, and any blockers.",
-      ].join("\n"),
-    );
-    report({ sliceId: outcome.id, changedFiles: outcome.changedFiles, blockers: outcome.blockers });
-    return outcome;
-  }),
-);
-
-phase("Verify implementation and run independent review");
-let commandOutput = "No preset verification command requested.";
-if (verifyPreset === "pnpm-typecheck") {
-  const res = await world.run("pnpm", ["typecheck"]);
-  commandOutput = `pnpm typecheck exit=${res.exitCode}\n${res.stdout.slice(-3000)}\n${res.stderr.slice(-3000)}`;
-} else if (verifyPreset === "pnpm-test") {
-  const res = await world.run("pnpm", ["test"]);
-  commandOutput = `pnpm test exit=${res.exitCode}\n${res.stdout.slice(-3000)}\n${res.stderr.slice(-3000)}`;
-} else if (verifyPreset === "npm-test") {
-  const res = await world.run("npm", ["test"]);
-  commandOutput = `npm test exit=${res.exitCode}\n${res.stdout.slice(-3000)}\n${res.stderr.slice(-3000)}`;
+// 先校验全部写域。空范围到达 actor 时会被归一化为无限制，超限截断也会丢失分工。
+function relativePath(raw: string): string {
+  const path = raw.trim().replace(/\\/g, "/");
+  if (path.startsWith("/") || /[:\u0000-\u001f]/.test(path)) return "";
+  const parts = path.split("/").filter((part) => part && part !== ".");
+  if (parts.some((part) => part === ".." || /[. ]$/.test(part))) return "";
+  return parts.join("/");
 }
 
-const reviewer = agent("final-reviewer", {
-  profile: "Explore",
-  readOnly: true,
-  role: "review",
-  system: "Review the combined changes and verification output for regressions or incomplete work.",
-});
+function containsPath(parent: string, path: string): boolean {
+  return path === parent || path.startsWith(parent + "/");
+}
 
-const verdict = await reviewer.ask<VerificationVerdict>(
-  [
-    `Goal: ${goal}`,
-    "Slice outcomes:",
-    JSON.stringify(outcomes, null, 2),
-    "Deterministic check output:",
-    commandOutput,
-    "Inspect the modified files and return whether the implementation satisfies the goal cleanly.",
-  ].join("\n"),
-);
+const issues: string[] = [];
+const blockers: string[] = [];
+const slices = plan.slices.map((slice) => ({
+  ...slice,
+  id: slice.id.trim(),
+  writablePaths: slice.writablePaths.map(relativePath),
+}));
+const planned = slices.map((slice, index) => slice.id || "(missing ID at #" + (index + 1) + ")");
+if (slices.length === 0 || slices.length > maxWorkers) {
+  issues.push("Expected 1 to " + maxWorkers + " work slices. Received " + slices.length + ".");
+}
+const ids = new Set<string>();
+const scopes: string[] = [];
+for (const slice of slices) {
+  if (!slice.id || ids.has(slice.id)) issues.push("Missing or duplicate slice ID " + slice.id);
+  ids.add(slice.id);
+  if (!slice.instructions.trim()) issues.push(slice.id + " has no instructions");
+  if (!slice.writablePaths.length || slice.writablePaths.includes("")) {
+    issues.push(slice.id + " needs explicit workspace-relative writable paths");
+  }
+  for (const path of slice.writablePaths) {
+    if (!path) continue;
+    const key = path.toLowerCase();
+    const overlap = scopes.find((other) => containsPath(other, key) || containsPath(key, other));
+    if (overlap) issues.push("Overlapping writable paths " + path + " and " + overlap);
+    scopes.push(key);
+  }
+}
+
+interface Verification {
+  preset: string;
+  status: "passed" | "failed" | "not-run" | "unknown";
+  exitCode: number | null;
+  reason: string;
+}
+
+let verification: Verification = {
+  preset: verifyPreset,
+  status: "not-run",
+  exitCode: null,
+  reason: "Invalid plan. Replan before implementation.",
+};
+const completed: string[] = [];
+const missing: string[] = [];
+let receipts: (SliceOutcome | null)[] = [];
+let review: VerificationVerdict | null = null;
+if (issues.length) {
+  missing.push(...planned);
+} else {
+  phase("Implement slices in parallel with write-scope isolation");
+  receipts = await Promise.all(
+    slices.map(async (slice, index) => {
+      const worker = agent("implementer-" + (index + 1), {
+        role: "implement",
+        writablePaths: slice.writablePaths,
+        system:
+          "Own slice " + slice.title + ". Modify ONLY files inside your assigned writablePaths.",
+      });
+      let outcome: SliceOutcome;
+      try {
+        outcome = await worker.ask<SliceOutcome>(
+          [
+            "Overall goal: " + goal,
+            "Slice (" + slice.id + "): " + slice.title,
+            "Assigned writablePaths: " + slice.writablePaths.join(", "),
+            "Instructions:\n" + slice.instructions,
+            "Return the exact slice ID, workspace-relative changed files, checks run and outstanding blockers. Explain no changes in the summary.",
+          ].join("\n"),
+        );
+      } catch {
+        report({ sliceId: slice.id, missingReceipt: true });
+        return null;
+      }
+      report({
+        sliceId: slice.id,
+        returnedId: outcome.id,
+        changedFiles: outcome.changedFiles,
+        blockers: outcome.blockers,
+      });
+      return outcome;
+    }),
+  );
+
+  // Promise.all 保留派发顺序。按原任务核对回执，防止错位或重复 ID 冒领另一份分工。
+  const reported = new Set<string>();
+  for (const [index, slice] of slices.entries()) {
+    const outcome = receipts[index];
+    if (!outcome) {
+      missing.push(slice.id);
+      issues.push(slice.id + " did not return a receipt. See the worker error.");
+      continue;
+    }
+    const before = issues.length;
+    if (outcome.id !== slice.id) issues.push(slice.id + " returned ID " + outcome.id);
+    if (!outcome.summary.trim()) issues.push(slice.id + " returned an empty summary");
+    for (const file of outcome.changedFiles) {
+      const key = relativePath(file).toLowerCase();
+      if (!key || !slice.writablePaths.some((path) => containsPath(path.toLowerCase(), key))) {
+        issues.push(slice.id + " reported an out-of-scope file " + file);
+      }
+      if (reported.has(key)) issues.push(slice.id + " repeated changed file " + file);
+      reported.add(key);
+    }
+    for (const blocker of outcome.blockers) {
+      blockers.push(slice.id + " — " + (blocker.trim() || "Unspecified blocker"));
+    }
+    if (before === issues.length && !outcome.blockers.length) completed.push(slice.id);
+    else missing.push(slice.id);
+  }
+}
+
+const outcomes = receipts.filter((item): item is SliceOutcome => item !== null);
+if (receipts.length !== outcomes.length) {
+  verification.reason = "Missing worker receipts.";
+} else if (outcomes.length) {
+  phase("Verify implementation and run independent review");
+  let commandOutput = "";
+  try {
+    let result: WorldRunResult | undefined;
+    if (verifyPreset === "pnpm-typecheck") result = await world.run("pnpm", ["typecheck"]);
+    else if (verifyPreset === "pnpm-test") result = await world.run("pnpm", ["test"]);
+    else if (verifyPreset === "npm-test") result = await world.run("npm", ["test"]);
+    if (!result) {
+      verification.reason =
+        verifyPreset === "none" ? "No check selected." : "Unknown check preset.";
+    } else {
+      // 旧接口兼容性回填的零值不是退出证据，复核者的意见也不能覆盖真实非零退出。
+      const observed =
+        result.exitCodeKnown === true ||
+        (result.exitCodeKnown === undefined && result.exitCode !== 0);
+      const code = observed && Number.isInteger(result.exitCode) ? result.exitCode : null;
+      verification = {
+        preset: verifyPreset,
+        status: code === null ? "unknown" : code === 0 ? "passed" : "failed",
+        exitCode: code,
+        reason: code === null ? "No observed exit code." : "Exit " + code + ".",
+      };
+      commandOutput = result.stdout.slice(-3000) + "\n" + result.stderr.slice(-3000);
+    }
+  } catch {
+    verification = {
+      preset: verifyPreset,
+      status: "unknown",
+      exitCode: null,
+      reason: "Check did not finish. See the workflow command error.",
+    };
+  }
+
+  const reviewer = agent("final-reviewer", {
+    profile: "Explore",
+    readOnly: true,
+    role: "review",
+    system:
+      "Review the combined changes and verification output for regressions or incomplete work.",
+  });
+  review = await reviewer.ask<VerificationVerdict>(
+    [
+      "Goal: " + goal,
+      "Plan and reported outcomes:",
+      JSON.stringify({ slices, outcomes, issues, blockers }),
+      "Selected check:",
+      JSON.stringify(verification),
+      commandOutput,
+      "Inspect the modified files independently. Judge implementation quality and list unresolved issues.",
+    ].join("\n"),
+  );
+  if (!review.passed) issues.push("Independent review rejected the implementation.");
+  if (!review.summary.trim()) issues.push("Independent review returned an empty summary.");
+  issues.push(...review.issues);
+}
+
+const coverage = { planned, completed, missing };
+const status =
+  issues.length || blockers.length || missing.length || verification.status === "failed"
+    ? "failed"
+    : verification.status === "passed" && review?.passed
+      ? "passed"
+      : "unverified";
+const summary = [
+  "Delivery " + status.toUpperCase() + ".",
+  "Slices " + completed.length + "/" + planned.length + ".",
+  "Check " + verification.preset + " " + verification.status + ". " + verification.reason,
+  "Review " + (review ? (review.passed ? "accepted" : "rejected") : "not run") + ".",
+  "Blockers " + blockers.length + ". Issues " + issues.length + ".",
+].join(" ");
 
 await artifact.markdown(
   "delivery-summary",
   [
-    `# Delivery Summary`,
+    "# Delivery Summary",
     "",
-    `- **Goal**: ${goal}`,
-    `- **Verdict**: ${verdict.passed ? "PASSED" : "ISSUES FOUND"}`,
-    `- **Summary**: ${verdict.summary}`,
+    summary,
     "",
-    "## Slices",
-    ...outcomes.map((item) => `- **${item.id}**: ${item.summary} (${item.changedFiles.join(", ") || "no files"})`),
-    ...(verdict.issues.length > 0 ? ["", "## Issues", ...verdict.issues.map((issue) => `- ${issue}`)] : []),
+    "Only the selected check is covered. This report does not certify strict Goal acceptance.",
+    "",
+    "## Goal",
+    goal,
+    "",
+    "## Work slices",
+    ...planned.map((id, index) => {
+      const item = receipts[index];
+      const detail = item
+        ? item.summary + " (" + (item.changedFiles.join(", ") || "no files") + ")"
+        : item === null
+          ? "missing receipt"
+          : "not dispatched";
+      return "- " + id + " — " + detail;
+    }),
+    ...(missing.length ? ["", "Incomplete slices — " + missing.join(", ")] : []),
+    ...(blockers.length ? ["", "## Blockers", ...blockers.map((item) => "- " + item)] : []),
+    ...(review ? ["", "## Independent review", review.summary] : []),
+    ...(issues.length ? ["", "## Issues", ...issues.map((issue) => "- " + issue)] : []),
   ].join("\n"),
   { title: "Implementation & Verification Summary", primary: true },
 );
 
 return {
   goal,
-  passed: verdict.passed,
-  summary: verdict.summary,
-  issues: verdict.issues,
+  passed: status === "passed",
+  status,
+  summary,
+  coverage,
+  verification,
+  review,
+  blockers,
+  issues,
   outcomes,
 };

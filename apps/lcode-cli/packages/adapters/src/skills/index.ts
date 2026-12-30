@@ -2,7 +2,6 @@
 // Node Skill Adapter
 // ============================================================
 
-import { realpathSync } from "node:fs";
 import { open, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type {
@@ -16,8 +15,10 @@ import type {
 } from "@lcode/contracts";
 import {
   DEFAULT_SKILL_CONFLICT_POLICY,
+  declaredSkillUsageMode,
   resolvePreferredSkillCandidate,
   type SkillConflictPolicy,
+  type SkillUsageMode,
 } from "@lcode/shared";
 import { resolveDefaultSkillRoots, type SkillRootResolutionOptions } from "./roots.js";
 import { scanSkillFilesUnderRoot } from "./scan.js";
@@ -45,34 +46,20 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
   manualPaths?: Iterable<string>;
+  /** 显式自动覆盖，未配置的路径仍使用文件声明。 */
+  autoPaths?: Iterable<string>;
   /** 同名技能冲突持久策略；缺省按 workspace-first 裁决。 */
   conflictPolicy?: SkillConflictPolicy;
 }
 
 export class NodeSkillAdapter implements SkillPort {
-  private readonly disabledPaths: ReadonlySet<string>;
-  private readonly manualPaths: ReadonlySet<string>;
+  private readonly modeByPath: Promise<ReadonlyMap<string, SkillUsageMode>>;
   private readonly conflictPolicy: SkillConflictPolicy;
   private readonly pluginNameBySkillRoot = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly options: NodeSkillAdapterOptions = {}) {
     this.conflictPolicy = options.conflictPolicy ?? DEFAULT_SKILL_CONFLICT_POLICY;
-    this.disabledPaths = new Set(
-      Array.from(options.disabledPaths ?? []).flatMap((path) => {
-        const resolvedPath = resolve(path);
-        const canonicalPath = safeRealpathSync(resolvedPath);
-        return canonicalPath && canonicalPath !== resolvedPath
-          ? [resolvedPath, canonicalPath]
-          : [resolvedPath];
-      }),
-    );
-    this.manualPaths = new Set(
-      Array.from(options.manualPaths ?? []).flatMap((path) => {
-        const resolvedPath = resolve(path);
-        const canonicalPath = safeRealpathSync(resolvedPath);
-        return canonicalPath ? [resolvedPath, canonicalPath] : [resolvedPath];
-      }),
-    );
+    this.modeByPath = resolveModePaths(options);
   }
 
   async discoverSkills(
@@ -83,6 +70,7 @@ export class NodeSkillAdapter implements SkillPort {
 
     const workingDirectory = resolve(request.workingDirectory);
     const roots = request.roots ?? (await resolveDefaultSkillRoots(workingDirectory, this.options));
+    const modes = await this.modeByPath;
     const diagnostics: SkillDiagnostic[] = [];
     const selected = new Map<string, SkillMetadata>();
     let totalDiscovered = 0;
@@ -92,16 +80,10 @@ export class NodeSkillAdapter implements SkillPort {
       const skillPaths = await this.skillFilesUnderRoot(root, diagnostics);
       for (const path of skillPaths) {
         throwIfAborted(options);
-        const parsed = await this.parseSkill(path, root, diagnostics);
+        const mode = modes.size ? await lookupMode(modes, path) : undefined;
+        if (mode === "disabled") continue;
+        const parsed = await this.parseSkill(path, root, diagnostics, mode);
         if (!parsed) continue;
-        if (await this.isDisabledSkillPath(parsed.path)) continue;
-        // 仅手动技能仍属于可加载目录；只关闭默认提示词的隐式发现，不能复用停用过滤。
-        if (this.manualPaths.size > 0) {
-          const canonicalPath = await realpath(parsed.path).catch(() => parsed.path);
-          if (this.manualPaths.has(resolve(parsed.path)) || this.manualPaths.has(canonicalPath)) {
-            parsed.policy = { ...parsed.policy, allowImplicitInvocation: false };
-          }
-        }
         totalDiscovered++;
         // 同名技能可能来自不同技能生态或版本，不能只按 name 去重；路径才是安装项身份。
         if (selected.has(parsed.path)) {
@@ -138,11 +120,7 @@ export class NodeSkillAdapter implements SkillPort {
         name: skill.name,
         path: skill.path,
         scope:
-          skill.source === "plugin"
-            ? "plugin"
-            : skill.scope === "project"
-              ? "workspace"
-              : "user",
+          skill.source === "plugin" ? "plugin" : skill.scope === "project" ? "workspace" : "user",
       })),
       this.conflictPolicy,
     );
@@ -201,6 +179,7 @@ export class NodeSkillAdapter implements SkillPort {
     path: string,
     root: SkillRoot,
     diagnostics: SkillDiagnostic[],
+    override: "manual" | "auto" | undefined,
   ): Promise<SkillMetadata | null> {
     let rawContent: string;
     try {
@@ -272,20 +251,10 @@ export class NodeSkillAdapter implements SkillPort {
       safeToAutoLoad: parsed.keys.every((key) => SAFE_FRONTMATTER_KEYS.has(key)),
       frontmatterKeys: parsed.keys,
       policy: {
-        allowImplicitInvocation: true,
+        // 第三方的手动声明只影响默认目录，显式加载仍须保留，用户的路径设置优先。
+        allowImplicitInvocation: (override ?? declaredSkillUsageMode(frontmatter)) === "auto",
       },
     };
-  }
-
-  private async isDisabledSkillPath(path: string): Promise<boolean> {
-    const resolvedPath = resolve(path);
-    if (this.disabledPaths.has(resolvedPath)) {
-      return true;
-    }
-    const canonicalPath = await realpath(resolvedPath).catch(() => resolvedPath);
-    // UI 可能把 symlink 目标真实路径写入 config，而 agent 从 ~/.lcode/skills 的链接路径扫描。
-    // 同时比对扫描路径和真实路径，避免同一个 SKILL.md 因路径形态不同绕过禁用开关。
-    return this.disabledPaths.has(canonicalPath);
   }
 
   private async resolvePluginSkillAlias(
@@ -350,12 +319,34 @@ async function readPluginNameFromManifest(manifestPath: string): Promise<string 
   }
 }
 
-function safeRealpathSync(path: string): string | undefined {
-  try {
-    return realpathSync(path);
-  } catch {
-    return undefined;
+async function resolveModePaths(
+  options: NodeSkillAdapterOptions,
+): Promise<ReadonlyMap<string, SkillUsageMode>> {
+  const modes = new Map<string, SkillUsageMode>();
+  // 设置使用真实路径，扫描入口可能是链接。按固定顺序合并，工作流额外停用始终优先。
+  for (const [mode, paths] of [
+    ["auto", options.autoPaths],
+    ["manual", options.manualPaths],
+    ["disabled", options.disabledPaths],
+  ] as const) {
+    if (!paths) continue;
+    await Promise.all(
+      Array.from(paths, async (path) => {
+        const resolved = resolve(path);
+        modes.set(resolved, mode);
+        modes.set(await realpath(resolved).catch(() => resolved), mode);
+      }),
+    );
   }
+  return modes;
+}
+
+async function lookupMode(modes: ReadonlyMap<string, SkillUsageMode>, path: string) {
+  const resolved = resolve(path);
+  const direct = modes.get(resolved);
+  const canonical = modes.get(await realpath(resolved).catch(() => resolved));
+  if (direct === "disabled" || canonical === "disabled") return "disabled";
+  return canonical ?? direct;
 }
 
 async function readFirstBytes(path: string, maxBytes: number): Promise<Buffer> {

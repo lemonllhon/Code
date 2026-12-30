@@ -197,6 +197,34 @@ test("resident AgentRuntime hot-reloads newly created skills and mode changes wh
     ),
     /Skill not found/,
   );
+
+  // 同路径上游升级新增仅手动声明，显式 auto 和无配置之间切换必须使驻留目录同步更新。
+  await writeFile(
+    hotSkillPath,
+    "---\nname: hot-created\ndescription: upgraded\ndisable-model-invocation: true\n---\nUpdated body",
+  );
+  for (const [override, implicit] of [
+    [undefined, false],
+    [{ mode: "auto" }, true],
+    [undefined, false],
+    [{ enable: true }, true],
+  ]) {
+    await writeFile(userConfigPath, JSON.stringify({ skills: { [hotSkillPath]: override } }));
+    const current = await runtime.getSkillCatalog(createRootTraceContext());
+    assert.equal(
+      current.skills.find((skill) => skill.name === "hot-created").policy.allowImplicitInvocation,
+      implicit,
+    );
+    await runtime.executeTurn("check current catalog");
+    assert.equal(
+      JSON.stringify(observedMessagesByTurn.at(-1)).includes("hot-created: upgraded"),
+      implicit,
+    );
+  }
+  await writeFile(userConfigPath, "{}");
+  await writeFile(hotSkillPath, "---\nname: hot-created\ndescription: revised\n---\nUpdated body");
+  await runtime.executeTurn("check revised catalog");
+  assert.match(JSON.stringify(observedMessagesByTurn.at(-1)), /hot-created: revised/);
 });
 
 test("resolveSkillWatchTargets falls back to existing parent before first skill creation and upgrades across platforms", async (t) => {

@@ -116,6 +116,58 @@ test("manual skills stay loadable while all default prompt projections exclude t
   );
 });
 
+test("plugin declaration limits implicit discovery but keeps qualified names explicitly loadable", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-declared-mode-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = join(directory, "skills");
+  await mkdir(join(directory, ".claude-plugin"));
+  await writeFile(join(directory, ".claude-plugin", "plugin.json"), '{"name":"fixture"}');
+  const declarations = {
+    explicit: "disable-model-invocation: true # manual",
+    ordinary: "disable-model-invocation: false",
+    quoted: 'disable-model-invocation: "true"',
+    nested: "metadata:\n  disable-model-invocation: true",
+    example: "# disable-model-invocation: true",
+  };
+  for (const [name, declaration] of Object.entries(declarations)) {
+    await mkdir(join(root, name), { recursive: true });
+    await writeFile(
+      join(root, name, "SKILL.md"),
+      [
+        "---",
+        "name: " + name,
+        "description: sample",
+        declaration,
+        "---",
+        "disable-model-invocation: true",
+      ].join("\r\n"),
+    );
+  }
+  const request = {
+    workingDirectory: directory,
+    roots: [{ path: root, priority: 1, scope: "project", source: "plugin" }],
+  };
+  const adapter = createNodeSkillAdapter();
+  const outcome = await adapter.discoverSkills(request);
+  assert.equal(outcome.skills.length, 5);
+  for (const metadataBudget of [20_000, 1]) {
+    const content = buildSkillsSection({ outcome, metadataBudget }).content;
+    assert.doesNotMatch(content, /fixture:explicit/);
+    for (const name of ["ordinary", "quoted", "nested", "example"]) {
+      assert.ok(content.includes("fixture:" + name));
+    }
+  }
+  const loaded = await adapter.loadSkill({ ...request, name: "fixture:explicit" });
+  assert.equal(loaded.content, "disable-model-invocation: true");
+  assert.equal(loaded.metadata.policy.allowImplicitInvocation, false);
+  const path = join(root, "explicit", "SKILL.md");
+  const disabled = createNodeSkillAdapter({ autoPaths: [path], disabledPaths: [path] });
+  await assert.rejects(
+    disabled.loadSkill({ ...request, name: "fixture:explicit" }),
+    /Skill not found/,
+  );
+});
+
 test("singular and plural skill modes validate, with plural overrides taking precedence", () => {
   const path = join(tmpdir(), "fixture-skill", "SKILL.md");
   const { config } = parseConfigFileToRuntimePatchWithDiagnostics({
@@ -193,6 +245,39 @@ test("SkillsService persists mode transitions, legacy aliases and concurrent wri
     assert.equal((await service.list({ workspacePath })).skills.find(s => s.id === sample.id).mode, 'disabled');
     await service.setEnabled({ workspacePath, skillId: sample.id, enabled: true });
     assert.equal((await service.list({ workspacePath })).skills.find(s => s.id === sample.id).mode, 'auto');
+
+    const declaration = '\\ufeff---\\r\\nname: sample\\r\\ndescription: fixture\\r\\n# usage\\r\\ndisable-model-invocation: true # manual\\r\\n---\\r\\nnew body';
+    await writeFile(path, declaration);
+    const check = async (expected) => {
+      const fresh = createSkillsService({ isDesktopRuntime: false });
+      const current = (await fresh.list({ workspacePath })).skills.find(s => s.id === sample.id);
+      assert.equal(current.mode, expected);
+      assert.equal(current.enabled, expected !== 'disabled');
+      const item = (await listLCodeSkills(options)).skills.find(s => s.name === 'sample');
+      if (expected === 'disabled') {
+        assert.equal(item, undefined);
+        await assert.rejects(inspectLCodeSkill({ ...options, name: 'sample' }), /Skill not found/);
+      } else {
+        assert.equal(item.policy.allowImplicitInvocation, expected === 'auto');
+        assert.equal((await inspectLCodeSkill({ ...options, name: 'sample' })).skill.content, 'new body');
+      }
+    };
+    await check('auto');
+    for (const [override, expected] of [[{enable:true}, 'auto'], [{enable:false}, 'disabled'], [{}, 'manual'], [undefined, 'manual']]) {
+      const raw = JSON.stringify({ skill: { [path]: override } });
+      await writeFile(configPath, raw);
+      await check(expected);
+      assert.equal(await readFile(configPath, 'utf8'), raw);
+    }
+    for (const mode of ['auto', 'disabled', 'manual', 'auto']) {
+      await service.setMode({ workspacePath, skillId: sample.id, mode });
+      await check(mode);
+    }
+    assert.equal(await readFile(path, 'utf8'), declaration);
+    await service.removeFromCommon({ workspacePath, skillId: sample.id });
+    await mkdir(join(workspacePath, '.lcode', 'skills', 'sample'), { recursive: true });
+    await writeFile(path, declaration);
+    await check('manual');
   `;
   await promisify(execFile)(
     process.execPath,

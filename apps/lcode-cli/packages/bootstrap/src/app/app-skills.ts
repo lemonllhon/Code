@@ -7,7 +7,11 @@ import {
 } from "@lcode/adapters/skills";
 import type { Logger, PluginLoadOutcome, SkillPort } from "@lcode/contracts";
 import type { AgentRuntimeConfig } from "@lcode/core";
-import { collectDisabledPaths, collectManualPaths } from "../skill-command-overrides.js";
+import {
+  collectAutoPaths,
+  collectDisabledPaths,
+  collectManualPaths,
+} from "../skill-command-overrides.js";
 import { createConfigCliOverrides, resolveEffectiveConfigResult } from "./app-config-options.js";
 import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
 import { resolveLCodePlugins } from "./plugin-catalog.js";
@@ -45,7 +49,9 @@ export function createAppSkillPort(input: {
   // 根因：驻留会话与预热草稿过去在启动时一次性固化 skillOverrides 与 extraRoots，
   // 导致运行期切换技能模式（auto/manual/disabled）或新增根目录后必须重开会话/客户端。
   // 修复依据：每次发现或加载技能时热读最新 CLI config，配置签名未变时复用同一 Adapter 实例与插件清单缓存。
-  const resolveAdapter = (workingDirectory: string): {
+  const resolveAdapter = (
+    workingDirectory: string,
+  ): {
     adapter?: NodeSkillAdapter;
     liveConfigResult: ConfigResult;
   } => {
@@ -73,6 +79,7 @@ export function createAppSkillPort(input: {
     }
 
     const extraRoots = liveConfigResult.config.skills.roots;
+    const autoPaths = collectAutoPaths(liveConfigResult.config.skillOverrides);
     const manualPaths = collectManualPaths(liveConfigResult.config.skillOverrides);
     const disabledPaths = [
       ...collectDisabledPaths(liveConfigResult.config.skillOverrides),
@@ -85,6 +92,7 @@ export function createAppSkillPort(input: {
     // 插件技能根路径纳入签名：未命中重解析改变根集合后适配器自动重建，只保留一条失效路径。
     const signature = JSON.stringify([
       extraRoots,
+      autoPaths,
       manualPaths,
       disabledPaths,
       conflictPolicy,
@@ -95,6 +103,7 @@ export function createAppSkillPort(input: {
       cachedAdapter = createNodeSkillAdapter({
         extraRoots,
         extraResolvedRoots: currentPluginOutcome.skillRoots,
+        autoPaths,
         manualPaths,
         disabledPaths,
         conflictPolicy,

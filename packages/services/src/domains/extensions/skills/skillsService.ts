@@ -14,7 +14,11 @@ import type {
   SkillUsageMode,
   SkillWatchTarget,
 } from "@lcode/shared";
-import { resolveSkillUsageMode, skillUsageModeSchema } from "@lcode/shared";
+import {
+  declaredSkillUsageMode,
+  resolveSkillModeOverride,
+  skillUsageModeSchema,
+} from "@lcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readSkillMetadata } from "./skillMetadata.js";
@@ -44,6 +48,7 @@ interface DiscoverResult {
 
 interface ParsedFrontmatter {
   hasFrontmatter: boolean;
+  declaredMode: SkillUsageMode;
   name: string;
   description: string;
   body: string;
@@ -242,11 +247,12 @@ function buildSkillId(params: {
 function readFrontmatter(content: string): ParsedFrontmatter {
   // SKILL.md 可能来自 Windows 或其他工具链，换行符不一定是 \n。
   // 先统一换行，再把 frontmatter 字段交给 YAML 解析，兼容多行 description。
-  const normalized = content.replace(/\r\n|\r/g, "\n");
-  const frontmatterMatch = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
+  const normalized = content.replace(/^\uFEFF/, "").replace(/\r\n|\r/g, "\n");
+  const frontmatterMatch = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(normalized);
   if (!frontmatterMatch) {
     return {
       hasFrontmatter: false,
+      declaredMode: "auto",
       name: "",
       description: "",
       body: normalized.trim(),
@@ -262,18 +268,20 @@ function readFrontmatter(content: string): ParsedFrontmatter {
     .filter((part) => part.trim().length > 0)
     .join("\n\n")
     .trim();
-  const looseFields = readLooseFrontmatterFields(frontmatterParts.metadataText);
-  const looseKeys = extractLooseFrontmatterKeys(frontmatterParts.metadataText);
+  // 旧版的正文修复会把 YAML 中的 # 注释也当作标题，调用声明要和 CLI 一样读取完整头部。
+  const declaredMode = declaredSkillUsageMode(frontmatterText);
+  const looseFields: ParsedFrontmatter = {
+    ...readLooseFrontmatterFields(frontmatterParts.metadataText),
+    hasFrontmatter: true,
+    declaredMode,
+    body,
+    keys: extractLooseFrontmatterKeys(frontmatterParts.metadataText),
+    parseOk: false,
+  };
   if (hasYamlUnsafeLooseInlineField(frontmatterParts.metadataText)) {
     // 历史中文 description 常写成未加引号的 `触发场景: ...`。
     // `: ` 在 YAML plain scalar 中会被当成映射分隔符，严格解析只会报错；这里直接采用宽松读取结果，避免全量并发测试里反复进入失败解析路径。
-    return {
-      hasFrontmatter: true,
-      ...looseFields,
-      body,
-      keys: looseKeys,
-      parseOk: false,
-    };
+    return looseFields;
   }
   let parsed: unknown;
   try {
@@ -281,26 +289,13 @@ function readFrontmatter(content: string): ParsedFrontmatter {
   } catch {
     // 历史 skill 里存在 closing --- 前混入正文的非严格 YAML。
     // YAML 解析失败时回退到宽松字段读取，避免中文 description 等已存在 metadata 丢失。
-    return {
-      hasFrontmatter: true,
-      ...looseFields,
-      body,
-      keys: looseKeys,
-      parseOk: false,
-    };
+    return looseFields;
   }
-  if (!isObjectRecord(parsed)) {
-    return {
-      hasFrontmatter: true,
-      ...looseFields,
-      body,
-      keys: looseKeys,
-      parseOk: false,
-    };
-  }
+  if (!isObjectRecord(parsed)) return looseFields;
 
   return {
     hasFrontmatter: true,
+    declaredMode,
     name: readFrontmatterString(parsed.name) || looseFields.name,
     description: readFrontmatterString(parsed.description) || looseFields.description,
     body,
@@ -449,10 +444,10 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readSkillModeMapFromConfig(
-  config: Record<string, unknown>,
-): Record<string, SkillUsageMode> {
-  const result: Record<string, SkillUsageMode> = {};
+type SkillModeMap = Record<string, SkillUsageMode | undefined>;
+
+function readSkillModeMapFromConfig(config: Record<string, unknown>): SkillModeMap {
+  const result: SkillModeMap = {};
   // 与 CLI 解析顺序一致，复数 skills 覆盖旧单数 skill，避免设置页和运行态产生两份事实。
   for (const source of [config.skill, config.skills]) {
     if (!isObjectRecord(source)) continue;
@@ -464,7 +459,7 @@ function readSkillModeMapFromConfig(
           ? { success: true as const, data: undefined }
           : skillUsageModeSchema.safeParse(value.mode);
       if (!parsedMode.success) continue;
-      result[normalizeSkillConfigPath(path)] = resolveSkillUsageMode({
+      result[normalizeSkillConfigPath(path)] = resolveSkillModeOverride({
         mode: parsedMode.data,
         enable: typeof value.enable === "boolean" ? value.enable : undefined,
       });
@@ -473,7 +468,7 @@ function readSkillModeMapFromConfig(
   return result;
 }
 
-async function readSkillModeMap(workspacePath?: string): Promise<Record<string, SkillUsageMode>> {
+async function readSkillModeMap(workspacePath?: string): Promise<SkillModeMap> {
   const userConfig = await readConfigDocument(getUserCliConfigPath());
   let merged = readSkillModeMapFromConfig(userConfig);
   if (workspacePath) {
@@ -486,7 +481,7 @@ async function readSkillModeMap(workspacePath?: string): Promise<Record<string, 
   return merged;
 }
 
-async function writeSkillMode(path: string, mode: SkillUsageMode): Promise<void> {
+async function writeSkillMode(path: string, mode: SkillUsageMode | undefined): Promise<void> {
   const normalizedPath = normalizeSkillConfigPath(path);
   // 修复依据：此前直接裸 readFile+writeFile 且在读失败时回退 `{}`，并发写入插件/MCP/命令配置时
   // 会静默清空整个 `~/.lcode/cli/config.json`；改为经带文件锁和原子替换的 updateConfigDocument 写入。
@@ -508,7 +503,8 @@ async function writeSkillMode(path: string, mode: SkillUsageMode): Promise<void>
     for (const key of Object.keys(skillsConfig)) {
       if (normalizeSkillConfigPath(key) === normalizedPath) delete skillsConfig[key];
     }
-    if (mode !== "auto") {
+    // 仅清理技能时删除覆盖。显式 auto 必须持久化，否则下次发现会退回文件声明的仅手动模式。
+    if (mode !== undefined) {
       skillsConfig[path.replaceAll("\\", "/")] = { mode };
     }
     if (Object.keys(skillsConfig).length > 0) {
@@ -702,6 +698,7 @@ async function discoverSkills(params: {
         sourcePath: skillPath,
         scope: root.scope,
         enabled: true,
+        mode: parsed.declaredMode,
         ...(root.pluginName ? { pluginName: root.pluginName } : {}),
         ...(root.pluginId ? { pluginId: root.pluginId } : {}),
         ...(metadata ? { metadata } : {}),
@@ -755,12 +752,9 @@ function resolveCapabilities(options?: SkillsServiceOptions): SkillsCapability {
   return { userScopeAvailable: false, userScopeReason: "desktop_only" };
 }
 
-function attachUsageMode(
-  skills: SkillSummary[],
-  modeByPath: Record<string, SkillUsageMode>,
-): SkillSummary[] {
+function attachUsageMode(skills: SkillSummary[], modeByPath: SkillModeMap): SkillSummary[] {
   return skills.map((skill) => {
-    const mode = modeByPath[normalizeSkillConfigPath(skill.path)] ?? "auto";
+    const mode = modeByPath[normalizeSkillConfigPath(skill.path)] ?? skill.mode ?? "auto";
     return { ...skill, mode, enabled: mode !== "disabled" };
   });
 }
@@ -890,6 +884,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         throw new Error("该技能不在通用目录中");
       }
       await rm(dirname(skill.path), { recursive: true, force: true });
+      await writeSkillMode(skill.path, undefined);
     },
 
     async deleteSkill(params: {
@@ -953,7 +948,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         force: true,
       });
       // 修复依据：删除技能后同步清理残留的模式覆写，避免后续同路径重建/重装继承旧 disabled/manual 状态。
-      await writeSkillMode(skill.path, "auto").catch(() => {});
+      await writeSkillMode(skill.path, undefined).catch(() => {});
     },
     getConflictPolicy: () => readSkillConflictPolicy(),
     setConflictPolicy: (policy) => writeSkillConflictPolicy(policy),

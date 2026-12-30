@@ -25,7 +25,7 @@ test("world.run live facts bind integrated bytes; engine replay adds no executio
   const sessionId = "workflow-evidence" as SessionId;
   const journal = new InMemoryJournalStore();
   let executions = 0;
-  let mode: "complete" | "missing-code" | "truncated" = "complete";
+  let mode: "complete" | "missing-code" | "truncated" | "nonzero" = "complete";
   let actorDuringCommand: "running" | "completed" | undefined;
   try {
     await writeFile(join(cwd, "source.ts"), "implementation");
@@ -75,8 +75,8 @@ test("world.run live facts bind integrated bytes; engine replay adds no executio
             status: actorDuringCommand,
           });
         return {
-          status: "completed",
-          ...(mode !== "missing-code" ? { exitCode: 0 } : {}),
+          status: mode === "nonzero" ? "failed" : "completed",
+          ...(mode !== "missing-code" ? { exitCode: mode === "nonzero" ? 1 : 0 } : {}),
           stdout: { text: "checked", bytes: 7, truncated: mode === "truncated" },
           stderr: { text: "", bytes: 0, truncated: false },
         };
@@ -105,7 +105,8 @@ test("world.run live facts bind integrated bytes; engine replay adds no executio
     };
     const engine = new WorkflowEngine(config);
     const args = ["node", ["check.mjs"]];
-    await engine.worldRead("gate", "run", args);
+    const gate = await engine.worldRead("gate", "run", args);
+    assert.equal((gate as { exitCodeKnown?: boolean }).exitCodeKnown, true);
     assert.equal((await readGoalEvidenceSummary(owner, goal))?.outcome, "pass");
     assert.equal(executions, 1);
     const restored = new WorkflowEngine(config);
@@ -137,11 +138,21 @@ test("world.run live facts bind integrated bytes; engine replay adds no executio
       inputHash: "writer",
       status: "completed",
     });
+    mode = "nonzero";
+    const failed = (await restored.worldRead("failed", "run", args)) as {
+      exitCode: number;
+      exitCodeKnown?: boolean;
+    };
+    assert.equal(failed.exitCodeKnown, true);
+    assert.equal(failed.exitCode, 1);
+    assert.equal((await readGoalEvidenceSummary(owner, goal))?.outcome, "notSatisfied");
     mode = "missing-code";
     const legacyValue = (await restored.worldRead("missing-code", "run", args)) as {
       exitCode: number;
+      exitCodeKnown?: boolean;
     };
     assert.equal(legacyValue.exitCode, 0, "legacy facade fallback is preserved");
+    assert.equal(legacyValue.exitCodeKnown, false, "the template must not trust a fallback zero");
     assert.equal(
       (await readGoalEvidenceSummary(owner, goal))?.requirements[0]?.status,
       "unknown",

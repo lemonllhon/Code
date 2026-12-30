@@ -8,11 +8,29 @@ export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
 export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);
 export type SkillUsageMode = z.infer<typeof skillUsageModeSchema>;
 
-export function resolveSkillUsageMode(override?: {
+interface SkillModeOverride {
   mode?: SkillUsageMode;
   enable?: boolean;
-}): SkillUsageMode {
-  return override?.mode ?? (override?.enable === false ? "disabled" : "auto");
+}
+
+export function resolveSkillModeOverride(override?: SkillModeOverride): SkillUsageMode | undefined {
+  if (override?.mode !== undefined) return override.mode;
+  if (override?.enable !== undefined) return override.enable ? "auto" : "disabled";
+  return undefined;
+}
+
+export function resolveSkillUsageMode(override?: SkillModeOverride): SkillUsageMode {
+  return resolveSkillModeOverride(override) ?? "auto";
+}
+
+// Host 和 CLI 使用不同的 YAML 读取器。仅匹配顶层布尔值，避免把嵌套示例或字符串当作调用声明。
+export function declaredSkillUsageMode(frontmatter: string | null): "manual" | "auto" {
+  return frontmatter &&
+    /^disable-model-invocation[ \t]*:[ \t]+(?:true|True|TRUE)(?:[ \t]+#.*)?[ \t]*$/mu.test(
+      frontmatter,
+    )
+    ? "manual"
+    : "auto";
 }
 
 export type SkillScope = "workspace" | "user" | "plugin";

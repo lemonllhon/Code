@@ -6,7 +6,11 @@ import {
 } from "@lcode/adapters/skills";
 import type { Logger, SkillContent, SkillDiagnostic, SkillLoadOutcome } from "@lcode/contracts";
 import { resolveLCodePlugins } from "./plugins.js";
-import { collectDisabledPaths, collectManualPaths } from "./skill-command-overrides.js";
+import {
+  collectAutoPaths,
+  collectDisabledPaths,
+  collectManualPaths,
+} from "./skill-command-overrides.js";
 
 export interface ListLCodeSkillsOptions {
   env?: NodeJS.ProcessEnv;
@@ -113,6 +117,7 @@ function createSkillDiscovery(options: ListLCodeSkillsOptions):
     skillPort: createNodeSkillAdapter({
       extraRoots: configResult.config.skills.roots,
       extraResolvedRoots: pluginOutcome.skillRoots,
+      autoPaths: collectAutoPaths(configResult.config.skillOverrides),
       disabledPaths: collectDisabledPaths(configResult.config.skillOverrides),
       manualPaths: collectManualPaths(configResult.config.skillOverrides),
       conflictPolicy: resolveSkillConflictPolicyFromConfig(options.userConfigPath, options.env),

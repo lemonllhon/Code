@@ -382,8 +382,8 @@ declare const git: {
 const FACADE_WORLD_RUN_SEGMENT = String.raw`
 /** The outcome of one world.run command, including nonzero exits. */
 declare interface WorldRunResult {
-  /** The process exit code. Nonzero is a normal, returned outcome — branch on it. */
-  exitCode: number;
+  exitCode: number; // Legacy fallback is zero when the actual exit code is unavailable.
+  exitCodeKnown?: boolean; // Require true for proof. Old journal entries may omit this flag.
   /** Captured stdout (UTF-8). Capped at 256KB; over the cap the call rejects. */
   stdout: string;
   /** Captured stderr (UTF-8). Same cap and rejection semantics as stdout. */

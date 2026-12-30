@@ -288,6 +288,7 @@ async function gitLog(deps: WorldReadDeps, count: number): Promise<GitCommitResu
 /** `world.run` 的返回值。权威声明是 FACADE_DTS 里的 `declare interface WorldRunResult`。 */
 interface WorldRunResult {
   exitCode: number;
+  exitCodeKnown?: boolean;
   stdout: string;
   stderr: string;
 }
@@ -295,13 +296,10 @@ interface WorldRunResult {
 /**
  * `world.run(cmd, args?, opts?)`：journal 化命令执行。
  *
- * 与 `git.*` 的三个刻意差异，每个都是契约而非疏忽：
- *   1. **非零退出是值**。执行适配器把非零退出映射成 `status:"failed"` 且 `error` 缺席
- *      （node-execution-adapter-results.ts 的 statusFromExit/statusFailure），据此与
- *      spawn 失败 / 超时可靠区分。门控循环的常态路径不该走异常控制流。
- *   2. **cmd 复验**。授权发生在编译期字面量 + 提交确认；这里对 declaredRunCommands 的
- *      比对只防接线错误（lowering / 线协议把别的字符串送了进来），且 fail-closed——
- *      集合缺席与命令不在集合里同样拒绝。
+ * 与 `git.*` 的差异：
+ *   1. 非零退出（failed 且无 error）是可分支的返回值，启动失败和超时才走异常路径。
+ *   2. 命令授权来自编译期字面量与提交确认。这里复验 declaredRunCommands，
+ *      集合缺席与命令不在集合里同样拒绝，防止 lowering 或线协议传入其他命令。
  *   3. **超时无上限**。缺省 300s，脚本可任意加大（为真正长跑的测试设计）；
  *      cancel 仍是最后的控制。
  *
@@ -366,6 +364,8 @@ async function worldRun(deps: WorldReadDeps, args: unknown[]): Promise<WorldRunR
   return attachWorldExecutionFacts(
     {
       exitCode: result.exitCode ?? 0,
+      // 旧脚本依赖缺码时回填 0，验收模板须能区分该兼容值与真正的成功退出。
+      exitCodeKnown: Number.isInteger(result.exitCode),
       stdout: result.stdout.text,
       stderr: result.stderr.text,
     },
