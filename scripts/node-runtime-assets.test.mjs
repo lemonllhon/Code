@@ -138,7 +138,7 @@ for (const [os, arch] of [
     const result = await stageCuaNodeRuntimeAssets({
       ...fixture,
       electronPlatformName: os,
-      helperVersion: "1.0.9",
+      helperVersion: "1.0.10",
       sourceId: "a".repeat(64),
       targetPlatform: { os, arch, key: os + "-" + arch },
       dependencyPackageRoots: {

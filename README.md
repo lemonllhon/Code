@@ -4,7 +4,7 @@ This branch contains **only** the LCode Computer Use Helper runtime, unit tests,
 
 ## Release Artifacts (`cua-helper-v<version>`)
 
-Tagging a commit on this branch with `cua-helper-v<version>` (matching `package.json#version`, e.g. `cua-helper-v1.0.9`) triggers `.github/workflows/cua-helper-release.yml`, which builds, verifies, signs/seals, smoke-tests, and publishes:
+Tagging a commit on this branch with `cua-helper-v<version>` (matching `package.json#version`, e.g. `cua-helper-v1.0.10`) triggers `.github/workflows/cua-helper-release.yml` to build, verify, sign or seal, smoke-test, and publish the following assets.
 
 - `LCode-Computer-Use-<version>-darwin-arm64.zip` (Signed/sealed Node SEA `.app` + Swift PiP)
 - `LCode-Computer-Use-<version>-darwin-x64.zip` (Signed/sealed Node SEA `.app` + Swift PiP)

@@ -1,4 +1,6 @@
-# Desktop channel 1.0.9
+# Desktop channel 1.0.10
+
+1.0.10 增加[只读指针查询和派发前目标复核](safe-input.md)及[跨进程输入互斥](computer-use-device-lease.md)。客户端协商 `pointerContext` 和 `deviceLease`。前者只代表 Helper 理解查询，无法确认窗口归属时拒绝读取。后者只在启用同用户设备锁时声明，释放未确认时不得转交输入权。
 
 1.0.9 增加 [原生输入与观察可靠性](safe-input.md) 和 [按轮次接管](turn-takeover.md)。客户端分别协商 `safeInput`、`pasteTarget` 和 `turnTakeover`，不能仅凭版本或 `inputProbe` 推断。
 
