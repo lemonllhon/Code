@@ -13,6 +13,9 @@ export type ShortcutChannel = "window" | "menu" | "system";
 /** 可配置快捷键的命令 ID，与 SHORTCUT_COMMANDS 一一对应。 */
 export type ShortcutCommandId =
   | "openQuickConversation"
+  | "summonDesktopAssistant"
+  | "desktopAssistantVoiceInput"
+  | "desktopAssistantTakeOver"
   | "toggleInterfaceMode"
   | "openOnboarding"
   | "openCommandCenter"
@@ -61,6 +64,9 @@ export interface ShortcutCommandEntry {
  */
 export const SHORTCUT_COMMANDS: readonly ShortcutCommandEntry[] = [
   { id: "openQuickConversation", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+p"] },
+  { id: "summonDesktopAssistant", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+d"] },
+  { id: "desktopAssistantVoiceInput", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+v"] },
+  { id: "desktopAssistantTakeOver", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+x"] },
   {
     id: "openCommandCenter",
     channel: "window",

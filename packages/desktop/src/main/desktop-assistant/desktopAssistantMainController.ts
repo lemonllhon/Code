@@ -8,12 +8,18 @@ import {
   type DesktopAssistantWindowContext,
   type HostCuaOperationStateResponse,
 } from "@lcode/shared";
-import type { DesktopAssistantNavDestination } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { probeDesktopAssistantComponent } from "./desktopAssistantComponentProbe.js";
 import { createDesktopAssistantCoordinator } from "./desktopAssistantCoordinator.js";
 import { createDesktopAssistantHostBridge } from "./desktopAssistantHostBridge.js";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
+import {
+  applyCuaOperationStateUpdate,
+  createAssistantBridgeCallbacks,
+  dispatchGlobalAssistantShortcutAction,
+  pushAssistantConfigSummary,
+  resolveOpenBindingInputs,
+} from "./desktopAssistantMainControllerActions.js";
 import {
   buildAssistantWindowExtraArgs,
   buildDesktopAssistantSnapshot,
@@ -55,6 +61,11 @@ export function createDesktopAssistantMainController(
   let activeSessionDisplayName: string | undefined;
   let activeCuaTurnId: string | null = null;
   let activeTakeoverState: CuaTakeoverState["state"] | null = null;
+  let pendingApprovalInteractionId: string | null = null;
+  let shortcutsStatus:
+    | { summonRegistered: boolean; voiceRegistered: boolean; takeoverRegistered: boolean }
+    | undefined;
+  let lastLocalWindowId: number | null = null;
   let status: DesktopAssistantRuntimeSnapshot["status"] = "stopped";
   let configRevision = 0;
 
@@ -67,6 +78,8 @@ export function createDesktopAssistantMainController(
       sessionDisplayName: activeSessionDisplayName,
       activeCuaTurnId,
       takeoverState: activeTakeoverState,
+      pendingApprovalInteractionId,
+      shortcutsStatus,
       captureLease,
       probe: cachedProbe,
       diagnostics: diagnostics.list(),
@@ -89,18 +102,12 @@ export function createDesktopAssistantMainController(
   async function pushConfigSummaryToAssistant(): Promise<void> {
     if (!activeBridge || !activeCoordinator || activeOwnerWindowId === null) return;
     try {
-      const summary = await activeBridge.readVoiceSummary();
-      const ctx = windowContexts.get(activeOwnerWindowId);
       configRevision += 1;
-      activeCoordinator.sendConfigSummary({
-        configRevision,
-        theme: ctx?.theme ?? "dark",
-        locale: ctx?.locale ?? summary.locale,
-        ...(ctx?.modelDisplayName ? { modelDisplayName: ctx.modelDisplayName } : {}),
-        voiceSummary: summary.voiceSummary,
-        computerUseSummary: { enabled: true, helperCompatible: true, permissionsReady: true },
-        // P1 严格只开放 ask；look/act 留待 P2。
-        modeCapabilities: { ask: true, look: false, act: false },
+      await pushAssistantConfigSummary({
+        bridge: activeBridge,
+        coordinator: activeCoordinator,
+        ctx: windowContexts.get(activeOwnerWindowId),
+        nextRevision: configRevision,
       });
     } catch (_summaryError) {
       // 刷新摘要失败不中断正在进行的绑定，记为结构化诊断即可。
@@ -125,25 +132,6 @@ export function createDesktopAssistantMainController(
     }
   }
 
-  function handleTakeoverBroadcast(event: CuaTakeoverState): void {
-    const binding = activeCoordinator?.getActiveBinding();
-    if (!binding || !activeBridge) return;
-    if (binding.workspaceKey !== event.workspaceKey || binding.sessionId !== event.sessionId)
-      return;
-    activeTakeoverState = event.state;
-    activeCoordinator?.projectProgress({
-      ownerHostId: binding.ownerHostId,
-      workspaceKey: binding.workspaceKey,
-      sessionId: binding.sessionId,
-      phase: event.state === "released" ? "idle" : "running",
-      ...(activeCuaTurnId
-        ? { cuaTurn: { turnId: activeCuaTurnId, toolCallId: event.toolCallId ?? "cua" } }
-        : {}),
-      takeoverState: event,
-    });
-    emitState();
-  }
-
   async function ensureBridgeAndCoordinator(windowId: number, binaryPath: string) {
     if (
       activeBridge &&
@@ -159,30 +147,23 @@ export function createDesktopAssistantMainController(
       activeBinaryPath = null;
     }
     disposeBridge();
-
-    const attachment = options.attachLocalDesktopHost(windowId);
     const bridge = buildBridge({
-      attachment,
-      callbacks: {
-        onNavigate: async ({ ownerWindowId, destination }) => {
-          const ctx = windowContexts.get(ownerWindowId);
-          const accepted = options.focusAndNavigateWindow(ownerWindowId, {
-            destination: destination as DesktopAssistantNavDestination,
-            ...(ctx?.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
-            ...(ctx?.sessionId ? { sessionId: ctx.sessionId } : {}),
-          });
-          return accepted
-            ? { accepted: true }
-            : { accepted: false, reasonCode: "window_not_found" };
+      attachment: options.attachLocalDesktopHost(windowId),
+      callbacks: createAssistantBridgeCallbacks({
+        getWindowContext: (id) => windowContexts.get(id),
+        focusAndNavigateWindow: options.focusAndNavigateWindow,
+        getCoordinator: () => activeCoordinator,
+        hasBridge: () => Boolean(activeBridge),
+        getActiveCuaTurnId: () => activeCuaTurnId,
+        onVoiceConfigChanged: () => void pushConfigSummaryToAssistant(),
+        onTakeoverUpdated: (next) => {
+          activeTakeoverState = next;
         },
-        onDictationEvent: (event) => {
-          activeCoordinator?.forwardDictationEvent(event);
+        onPendingApprovalChange: (id) => {
+          pendingApprovalInteractionId = id;
         },
-        onVoiceConfigChanged: () => {
-          void pushConfigSummaryToAssistant();
-        },
-        onTakeoverState: handleTakeoverBroadcast,
-      },
+        emitState,
+      }),
     });
     activeBridge = bridge;
     activeOwnerWindowId = windowId;
@@ -204,6 +185,18 @@ export function createDesktopAssistantMainController(
     return { bridge, coordinator: activeCoordinator };
   }
 
+  function failOpen(
+    errorCode: DesktopAssistantOpenResult["errorCode"],
+    errorMessage?: string,
+  ): DesktopAssistantOpenResult {
+    return {
+      ok: false,
+      errorCode,
+      ...(errorMessage ? { errorMessage } : {}),
+      snapshot: buildSnapshot(),
+    };
+  }
+
   async function openForWindow(
     windowId: number,
     request: DesktopAssistantOpenRequest = {},
@@ -212,12 +205,7 @@ export function createDesktopAssistantMainController(
     windowContexts.set(windowId, merged);
 
     if (!isLocalDesktopWorkspaceContext(merged)) {
-      return {
-        ok: false,
-        errorCode: "local_only",
-        errorMessage: "Desktop assistant only supports local desktop workspaces",
-        snapshot: buildSnapshot(),
-      };
+      return failOpen("local_only", "Desktop assistant only supports local desktop workspaces");
     }
 
     const probeStatus =
@@ -225,13 +213,10 @@ export function createDesktopAssistantMainController(
         ? cachedProbe.status
         : await checkComponent();
     if (probeStatus.state !== "ready" || !cachedProbe.binaryPath) {
-      return {
-        ok: false,
-        errorCode:
-          probeStatus.state === "incompatible" ? "component_incompatible" : "component_missing",
-        errorMessage: probeStatus.errorMessage,
-        snapshot: buildSnapshot(),
-      };
+      return failOpen(
+        probeStatus.state === "incompatible" ? "component_incompatible" : "component_missing",
+        probeStatus.errorMessage,
+      );
     }
 
     const startedAt = now();
@@ -242,23 +227,24 @@ export function createDesktopAssistantMainController(
         windowId,
         cachedProbe.binaryPath,
       );
-      const pref = await bridge.readVoiceSummary();
+      const workspacePath = merged.workspacePath!.trim();
+      const workspaceIdentity = merged.workspaceIdentity?.trim();
+      const pref = await bridge.readVoiceSummary({
+        workspacePath,
+        ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      });
       if (!pref.assistantEnabled) {
         status = "stopped";
         emitState();
-        return {
-          ok: false,
-          errorCode: "disabled",
-          errorMessage: "Desktop assistant is disabled in Settings",
-          snapshot: buildSnapshot(),
-        };
+        return failOpen("disabled", "Desktop assistant is disabled in Settings");
       }
-      const workspacePath = merged.workspacePath!.trim();
-      const workspaceIdentity = merged.workspaceIdentity?.trim();
-      const sessionId = merged.sessionId?.trim() || "draft-local-session";
-      const workspaceDisplayName =
-        merged.workspaceDisplayName?.trim() || basename(workspacePath) || workspacePath;
-      const sessionDisplayName = merged.sessionDisplayName?.trim() || "Current session";
+      const resolved = resolveOpenBindingInputs({
+        windowId,
+        ownerHostId: bridge.ownerHostId,
+        merged,
+        pref,
+        basenameFn: basename,
+      });
       const extraArgs = buildAssistantWindowExtraArgs({
         platform,
         headless: request.headless,
@@ -266,24 +252,17 @@ export function createDesktopAssistantMainController(
         alwaysOnTop: pref.alwaysOnTop,
         progressDetail: pref.progressDetail,
       });
-
-      const result = await coordinator.bindAndEnsureStarted(
-        {
-          ownerWindowId: windowId,
-          ownerHostId: bridge.ownerHostId,
-          workspacePath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
-          clientMode: "desktop-continuous",
-          sessionId,
-          workspaceDisplayName,
-          sessionDisplayName,
-          modeCapabilities: { ask: true, look: false, act: false },
-        },
-        { extraArgs },
-      );
-      activeWorkspaceDisplayName = workspaceDisplayName;
-      activeSessionDisplayName = sessionDisplayName;
+      const result = await coordinator.bindAndEnsureStarted(resolved.bindingTarget, { extraArgs });
+      lastLocalWindowId = windowId;
+      activeWorkspaceDisplayName = resolved.workspaceDisplayName;
+      activeSessionDisplayName = resolved.sessionDisplayName;
+      pendingApprovalInteractionId = null;
       status = "running";
+      bridge.watchSession?.({
+        workspacePath: resolved.workspacePath,
+        ...(resolved.workspaceIdentity ? { workspaceIdentity: resolved.workspaceIdentity } : {}),
+        sessionId: resolved.sessionId,
+      });
       await pushConfigSummaryToAssistant();
       diagnostics.record({
         timestamp: now(),
@@ -305,12 +284,7 @@ export function createDesktopAssistantMainController(
       });
       options.logger.warn("[desktop-assistant] launch failed:", message);
       emitState();
-      return {
-        ok: false,
-        errorCode: "launch_failed",
-        errorMessage: message,
-        snapshot: buildSnapshot(),
-      };
+      return failOpen("launch_failed", message);
     }
   }
 
@@ -325,29 +299,15 @@ export function createDesktopAssistantMainController(
   }
 
   function onCuaOperationStateChanged(event: HostCuaOperationStateResponse): void {
-    const binding = activeCoordinator?.getActiveBinding();
-    if (!binding) return;
-    if (event.active && event.turnId && event.sessionId === binding.sessionId) {
-      activeCuaTurnId = event.turnId;
-      activeTakeoverState = null;
-      activeCoordinator?.projectProgress({
-        ownerHostId: binding.ownerHostId,
-        workspaceKey: binding.workspaceKey,
-        sessionId: binding.sessionId,
-        phase: "running",
-        cuaTurn: { turnId: event.turnId, toolCallId: "cua" },
-      });
-      emitState();
-    } else if (!event.active && activeCuaTurnId) {
-      activeCuaTurnId = null;
-      activeCoordinator?.projectProgress({
-        ownerHostId: binding.ownerHostId,
-        workspaceKey: binding.workspaceKey,
-        sessionId: binding.sessionId,
-        phase: "idle",
-      });
-      emitState();
-    }
+    const next = applyCuaOperationStateUpdate({
+      coordinator: activeCoordinator,
+      event,
+      activeCuaTurnId,
+    });
+    if (!next.changed) return;
+    activeCuaTurnId = next.activeCuaTurnId;
+    if (next.clearTakeover) activeTakeoverState = null;
+    emitState();
   }
 
   function releaseOwner(windowId: number, hostExited: boolean): void {
@@ -368,12 +328,31 @@ export function createDesktopAssistantMainController(
     openForWindow,
     closeAssistant,
     syncWindowContext(windowId: number, context: DesktopAssistantWindowContext): void {
-      windowContexts.set(
-        windowId,
-        mergeDesktopAssistantWindowContext(windowContexts.get(windowId), context),
-      );
+      const merged = mergeDesktopAssistantWindowContext(windowContexts.get(windowId), context);
+      windowContexts.set(windowId, merged);
+      if (isLocalDesktopWorkspaceContext(merged)) lastLocalWindowId = windowId;
       if (activeOwnerWindowId === windowId && activeCoordinator?.getActiveBinding())
         void pushConfigSummaryToAssistant();
+    },
+    setShortcutsStatus(next: {
+      summonRegistered: boolean;
+      voiceRegistered: boolean;
+      takeoverRegistered: boolean;
+    }): void {
+      shortcutsStatus = next;
+      emitState();
+    },
+    async triggerGlobalAction(action: "summon" | "toggleDictation" | "takeover"): Promise<boolean> {
+      return dispatchGlobalAssistantShortcutAction({
+        action,
+        coordinator: activeCoordinator,
+        bridge: activeBridge,
+        activeCuaTurnId,
+        activeOwnerWindowId,
+        lastLocalWindowId,
+        getWindowContext: (windowId) => windowContexts.get(windowId),
+        openForWindow: (windowId) => openForWindow(windowId),
+      });
     },
     onCuaOperationStateChanged,
     acquireMainWindowAudioLease: windowLeases.acquire,

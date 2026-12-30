@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { isRemoteWorkspaceIdentity } from "@lcode/shared";
 import type {
   DesktopAssistantBridgeErrorCode,
   DesktopAssistantModeCapabilities,
@@ -8,6 +7,10 @@ import type {
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
+import {
+  assertLocalDesktopAssistantBinding,
+  buildAssistantProgressFrame,
+} from "./desktopAssistantHostBridgeHelpers.js";
 import {
   createDesktopAssistantMessageRouter,
   type ActiveBindingState,
@@ -102,21 +105,6 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     sendError,
   });
 
-  function assertLocalBinding(target: DesktopAssistantBindingTarget): void {
-    if (
-      target.clientMode !== "desktop-continuous" ||
-      target.remoteSessionId ||
-      isRemoteWorkspaceIdentity(target.workspaceIdentity ?? "") ||
-      !target.workspacePath.trim() ||
-      !target.sessionId.trim()
-    ) {
-      throw Object.assign(
-        new Error("Desktop assistant only supports local desktop-continuous sessions"),
-        { code: "local_only" as const },
-      );
-    }
-  }
-
   async function triggerCrashTakeoverIfNeeded(lostBinding: ActiveBindingState): Promise<void> {
     if (!lostBinding.hostAlive || !lostBinding.activeCuaTurn) return;
     try {
@@ -143,7 +131,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     reusedProcess: boolean;
   }> {
     if (disposed) throw new Error("Desktop assistant coordinator disposed");
-    assertLocalBinding(target);
+    assertLocalDesktopAssistantBinding(target);
     await dictation.cancelActive(true);
     bindingGeneration += 1;
     const nextBinding: ActiveBindingState = {
@@ -266,11 +254,26 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     >,
   ): boolean {
     if (!binding || !binding.hostAlive || !transport) return false;
+    binding.modeCapabilities = { ...summary.modeCapabilities };
     return transport.send({
       type: "host.configSummary",
       bindingId: binding.bindingId,
       bindingGeneration: binding.bindingGeneration,
       ...summary,
+    });
+  }
+
+  function sendShortcutAction(
+    action: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["action"],
+    triggerMode?: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["triggerMode"],
+  ): boolean {
+    if (!binding || !binding.hostAlive || !transport) return false;
+    return transport.send({
+      type: "host.shortcutAction",
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      action,
+      ...(triggerMode ? { triggerMode } : {}),
     });
   }
 
@@ -303,6 +306,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     captureLease,
     bindAndEnsureStarted,
     sendConfigSummary,
+    sendShortcutAction,
     forwardDictationEvent,
     stopProcess,
     onOwnerWindowMinimized(_windowId: number): void {
@@ -324,6 +328,10 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       activeForegroundExecutionId?: string;
       cuaTurn?: { turnId: string; toolCallId: string };
       takeoverState?: CuaTakeoverState;
+      pendingApproval?: Extract<
+        HostToAssistantMessage,
+        { type: "host.progress" }
+      >["pendingApproval"];
     }): boolean {
       if (
         !binding ||
@@ -336,33 +344,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       }
       binding.activeCuaTurn = update.cuaTurn;
       binding.progressSeq += 1;
-      const frame: Extract<HostToAssistantMessage, { type: "host.progress" }> = {
-        type: "host.progress",
-        bindingId: binding.bindingId,
-        bindingGeneration: binding.bindingGeneration,
-        progressSeq: binding.progressSeq,
-        phase: update.phase,
-        ...(update.stepSummary ? { stepSummary: update.stepSummary } : {}),
-        ...(update.targetAppDisplayName
-          ? { targetAppDisplayName: update.targetAppDisplayName }
-          : {}),
-        ...(update.activeForegroundExecutionId
-          ? { activeForegroundExecutionId: update.activeForegroundExecutionId }
-          : {}),
-        ...(update.cuaTurn ? { cuaTurn: update.cuaTurn } : {}),
-        ...(update.takeoverState
-          ? {
-              takeoverState: {
-                turnId: update.takeoverState.turnId,
-                state: update.takeoverState.state,
-                seq: update.takeoverState.seq,
-                ...(update.takeoverState.reasonCode
-                  ? { reasonCode: update.takeoverState.reasonCode }
-                  : {}),
-              },
-            }
-          : {}),
-      };
+      const frame = buildAssistantProgressFrame(binding, update);
       binding.latestProgress = frame;
       return transport?.send(frame) ?? false;
     },

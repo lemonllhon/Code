@@ -3,8 +3,10 @@ use std::collections::{HashSet, VecDeque};
 use crate::protocol::{
     is_priority_control, AssistantCapability, AssistantMode, AssistantToHostMessage,
     BindingStateKind, BindingSummary, BridgeErrorCode, ControlAckStatus, CuaTurnSummary,
-    DictationEventKind, HostToAssistantMessage, LocaleKind, ModeCapabilities, NavDestination,
-    ProgressPhase, SubmitAckStatus, TakeoverPhase, TakeoverProjection, ThemeKind, VoiceSummary,
+    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
+    NavDestination, PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind,
+    SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate, TargetPreviewMode,
+    TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind, VoiceSummary,
     BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
@@ -37,11 +39,18 @@ pub struct MinimalShellState {
     pub active_foreground_execution_id: Option<String>,
     pub cua_turn: Option<CuaTurnSummary>,
     pub takeover_state: Option<TakeoverProjection>,
+    pub pending_approval: Option<PendingApprovalSummary>,
+    pub target_preview_status: Option<TargetPreviewStatus>,
+    pub target_candidates: Vec<TargetCandidate>,
+    pub selected_target: Option<SelectedTarget>,
+    pub target_confirmed: bool,
+    pub pending_shortcut_action: Option<(ShortcutActionKind, Option<DictationTriggerMode>)>,
     pub draft_text: String,
     pub draft_version: u64,
     pub selected_mode: AssistantMode,
     pub pending_submit_request_id: Option<String>,
     pub last_submit_status: Option<SubmitAckStatus>,
+    pub last_submit_reason_code: Option<String>,
     pub active_dictation: Option<ActiveDictationState>,
     seen_request_ids: HashSet<String>,
     outbound_priority: VecDeque<AssistantToHostMessage>,
@@ -64,6 +73,7 @@ impl MinimalShellState {
                 AssistantCapability::Progress,
                 AssistantCapability::VoiceCapture,
                 AssistantCapability::Takeover,
+                AssistantCapability::PointerReadOnly,
             ],
             binding: None,
             binding_active: false,
@@ -80,11 +90,18 @@ impl MinimalShellState {
             active_foreground_execution_id: None,
             cua_turn: None,
             takeover_state: None,
+            pending_approval: None,
+            target_preview_status: None,
+            target_candidates: Vec::new(),
+            selected_target: None,
+            target_confirmed: false,
+            pending_shortcut_action: None,
             draft_text: String::new(),
             draft_version: 0,
             selected_mode: AssistantMode::Ask,
             pending_submit_request_id: None,
             last_submit_status: None,
+            last_submit_reason_code: None,
             active_dictation: None,
             seen_request_ids: HashSet::new(),
             outbound_priority: VecDeque::new(),
@@ -271,7 +288,60 @@ impl MinimalShellState {
     }
 
     pub fn set_mode(&mut self, mode: AssistantMode) {
-        self.selected_mode = mode;
+        if self.selected_mode != mode {
+            // 切换模式只影响下一次明确提交；旧模式下预览/确认的目标必须失效重选。
+            self.selected_mode = mode;
+            self.target_confirmed = false;
+            self.selected_target = None;
+            self.target_preview_status = None;
+            self.last_submit_reason_code = None;
+        }
+    }
+
+    pub fn mode_allowed(&self, mode: AssistantMode) -> bool {
+        self.binding
+            .as_ref()
+            .is_some_and(|b| self.binding_active && b.mode_capabilities.allows(mode))
+    }
+
+    pub fn queue_target_preview_request(
+        &mut self,
+        request_id: impl Into<String>,
+        mode: TargetPreviewMode,
+        scope: Option<TargetScope>,
+        selected_window: Option<TargetWindowHandle>,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        if !binding.mode_capabilities.allows(AssistantMode::from(mode)) {
+            return Err(BridgeErrorCode::ModeNotAllowed);
+        }
+        self.target_confirmed = false;
+        self.enqueue_outbound(AssistantToHostMessage::TargetPreviewRequest {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            mode,
+            scope,
+            selected_window,
+        })
+    }
+
+    pub fn confirm_selected_target(&mut self) -> bool {
+        let valid = self.target_preview_status == Some(TargetPreviewStatus::Ready)
+            && self
+                .selected_target
+                .as_ref()
+                .is_some_and(|target| !target.protected_field);
+        self.target_confirmed = valid;
+        valid
     }
 
     pub fn enqueue_outbound(&mut self, msg: AssistantToHostMessage) -> Result<(), BridgeErrorCode> {
@@ -319,6 +389,24 @@ impl MinimalShellState {
         if text.is_empty() {
             return Err(BridgeErrorCode::InvalidFrame);
         }
+        let target_ref = match self.selected_mode {
+            AssistantMode::Ask => None,
+            AssistantMode::Look | AssistantMode::Act => {
+                if !self.target_confirmed {
+                    return Err(BridgeErrorCode::ModeNotAllowed);
+                }
+                let Some(sel) = self.selected_target.as_ref() else {
+                    return Err(BridgeErrorCode::ModeNotAllowed);
+                };
+                if sel.protected_field {
+                    return Err(BridgeErrorCode::ModeNotAllowed);
+                }
+                Some(TargetRef {
+                    ref_id: sel.ref_id.clone(),
+                })
+            }
+        };
+        self.target_confirmed = false;
         self.pending_submit_request_id = Some(req_id.clone());
         self.enqueue_outbound(AssistantToHostMessage::Submit {
             request_id: req_id,
@@ -327,7 +415,7 @@ impl MinimalShellState {
             draft_version: self.draft_version,
             text,
             mode: self.selected_mode,
-            target_ref: None,
+            target_ref,
         })
     }
 
@@ -447,6 +535,11 @@ impl MinimalShellState {
                         });
                         self.binding_active = false;
                         self.active_dictation = None;
+                        self.pending_approval = None;
+                        self.selected_target = None;
+                        self.target_candidates.clear();
+                        self.target_preview_status = None;
+                        self.target_confirmed = false;
                         self.outbound_audio.clear();
                         if self.pending_submit_request_id.take().is_some() {
                             self.last_submit_status = Some(SubmitAckStatus::Unknown);
@@ -475,6 +568,11 @@ impl MinimalShellState {
                 if let Some(binding) = self.binding.as_mut() {
                     binding.mode_capabilities = mode_capabilities;
                 }
+                if !mode_capabilities.allows(self.selected_mode) {
+                    self.selected_mode = AssistantMode::Ask;
+                    self.selected_target = None;
+                    self.target_confirmed = false;
+                }
             }
             HostToAssistantMessage::Progress {
                 binding_id,
@@ -485,6 +583,7 @@ impl MinimalShellState {
                 active_foreground_execution_id,
                 cua_turn,
                 takeover_state,
+                pending_approval,
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
@@ -504,6 +603,7 @@ impl MinimalShellState {
                 self.phase = phase;
                 self.step_summary = step_summary;
                 self.active_foreground_execution_id = active_foreground_execution_id;
+                self.pending_approval = pending_approval;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());
                 self.cua_turn = cua_turn.clone();
                 if let (Some(prev), Some(next)) = (&previous_turn_id, &cua_turn) {
@@ -532,6 +632,7 @@ impl MinimalShellState {
                 binding_id,
                 binding_generation,
                 status,
+                reason_code,
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
@@ -540,7 +641,50 @@ impl MinimalShellState {
                 if self.pending_submit_request_id.as_deref() == Some(request_id.as_str()) {
                     self.pending_submit_request_id = None;
                     self.last_submit_status = Some(status);
+                    self.last_submit_reason_code = reason_code.clone();
+                    if status == SubmitAckStatus::Rejected {
+                        self.target_confirmed = false;
+                        if matches!(
+                            reason_code.as_deref(),
+                            Some("protected_field" | "target_changed" | "target_expired")
+                        ) {
+                            self.selected_target = None;
+                            self.target_preview_status = match reason_code.as_deref() {
+                                Some("protected_field") => {
+                                    Some(TargetPreviewStatus::ProtectedField)
+                                }
+                                _ => Some(TargetPreviewStatus::TargetChanged),
+                            };
+                        }
+                    }
                 }
+            }
+            HostToAssistantMessage::TargetPreview {
+                binding_id,
+                binding_generation,
+                status,
+                candidates,
+                selected_target,
+                ..
+            } => {
+                if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                self.target_preview_status = Some(status);
+                self.target_candidates = candidates;
+                self.selected_target = selected_target;
+                self.target_confirmed = false;
+            }
+            HostToAssistantMessage::ShortcutAction {
+                binding_id,
+                binding_generation,
+                action,
+                trigger_mode,
+            } => {
+                if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                self.pending_shortcut_action = Some((action, trigger_mode));
             }
             HostToAssistantMessage::DictationEvent {
                 binding_id,
@@ -659,6 +803,11 @@ impl MinimalShellState {
         self.handshake_accepted = false;
         self.binding_active = false;
         self.active_dictation = None;
+        self.pending_approval = None;
+        self.selected_target = None;
+        self.target_candidates.clear();
+        self.target_preview_status = None;
+        self.target_confirmed = false;
         self.outbound_priority.clear();
         self.outbound_normal.clear();
         self.outbound_audio.clear();

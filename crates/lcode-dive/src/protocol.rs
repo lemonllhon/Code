@@ -98,6 +98,86 @@ pub struct TargetRef {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum TargetPreviewMode {
+    Look,
+    Act,
+}
+
+impl From<TargetPreviewMode> for AssistantMode {
+    fn from(mode: TargetPreviewMode) -> Self {
+        match mode {
+            TargetPreviewMode::Look => AssistantMode::Look,
+            TargetPreviewMode::Act => AssistantMode::Act,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TargetScope {
+    WindowSummary,
+    Pointer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TargetWindowHandle {
+    pub pid: u32,
+    pub window_id: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TargetCandidate {
+    pub pid: u32,
+    pub window_id: u64,
+    pub app_display_name: String,
+    pub window_title: String,
+    pub focused: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectedTarget {
+    pub ref_id: String,
+    pub pid: u32,
+    pub window_id: u64,
+    pub app_display_name: String,
+    pub window_title: String,
+    pub scope: TargetScope,
+    pub scope_summary: String,
+    pub data_sent_to_model_summary: String,
+    pub protected_field: bool,
+    pub expires_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetPreviewStatus {
+    Ready,
+    ProtectedField,
+    WindowUnavailable,
+    TargetChanged,
+    CapabilityUnavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutActionKind {
+    Summon,
+    ToggleDictation,
+    Takeover,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationTriggerMode {
+    ClickToToggle,
+    PushToTalk,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum BindingStateKind {
     Bound,
     Invalidated,
@@ -308,6 +388,17 @@ pub enum AssistantToHostMessage {
         binding_generation: u64,
         expected_turn_id: String,
     },
+    #[serde(rename = "assistant.targetPreviewRequest", rename_all = "camelCase")]
+    TargetPreviewRequest {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
+        mode: TargetPreviewMode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        scope: Option<TargetScope>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        selected_window: Option<TargetWindowHandle>,
+    },
     #[serde(rename = "assistant.error", rename_all = "camelCase")]
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -419,6 +510,27 @@ pub enum HostToAssistantMessage {
         reason_code: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         turn_id: Option<String>,
+    },
+    #[serde(rename = "host.targetPreview", rename_all = "camelCase")]
+    TargetPreview {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
+        mode: TargetPreviewMode,
+        status: TargetPreviewStatus,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason_code: Option<String>,
+        candidates: Vec<TargetCandidate>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        selected_target: Option<SelectedTarget>,
+    },
+    #[serde(rename = "host.shortcutAction", rename_all = "camelCase")]
+    ShortcutAction {
+        binding_id: String,
+        binding_generation: u64,
+        action: ShortcutActionKind,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        trigger_mode: Option<DictationTriggerMode>,
     },
     #[serde(rename = "host.shutdown", rename_all = "camelCase")]
     Shutdown { reason: ShutdownReason },
@@ -694,6 +806,21 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 return invalid("Invalid takeOverComputerUse fields");
             }
         }
+        AssistantToHostMessage::TargetPreviewRequest {
+            request_id,
+            binding_id,
+            selected_window,
+            ..
+        } => {
+            if !non_empty_bounded(request_id, 256) || !non_empty_bounded(binding_id, 256) {
+                return invalid("Invalid targetPreviewRequest header");
+            }
+            if let Some(win) = selected_window {
+                if win.pid == 0 {
+                    return invalid("Invalid selectedWindow.pid");
+                }
+            }
+        }
         AssistantToHostMessage::Error {
             request_id,
             message,
@@ -798,6 +925,45 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
                 if t.chars().count() > MAX_SUBMIT_TEXT_CHARS {
                     return invalid("Dictation text too long");
                 }
+            }
+        }
+        HostToAssistantMessage::TargetPreview {
+            request_id,
+            binding_id,
+            candidates,
+            selected_target,
+            ..
+        } => {
+            if !non_empty_bounded(request_id, 256)
+                || !non_empty_bounded(binding_id, 256)
+                || candidates.len() > 16
+            {
+                return invalid("Invalid targetPreview header");
+            }
+            for c in candidates {
+                if c.pid == 0
+                    || !non_empty_bounded(&c.app_display_name, 256)
+                    || !non_empty_bounded(&c.window_title, 256)
+                {
+                    return invalid("Invalid targetPreview candidate");
+                }
+            }
+            if let Some(sel) = selected_target {
+                if sel.pid == 0
+                    || sel.expires_at_ms == 0
+                    || !non_empty_bounded(&sel.ref_id, 256)
+                    || !non_empty_bounded(&sel.app_display_name, 256)
+                    || !non_empty_bounded(&sel.window_title, 256)
+                    || !non_empty_bounded(&sel.scope_summary, 1024)
+                    || !non_empty_bounded(&sel.data_sent_to_model_summary, 1024)
+                {
+                    return invalid("Invalid targetPreview selectedTarget");
+                }
+            }
+        }
+        HostToAssistantMessage::ShortcutAction { binding_id, .. } => {
+            if !non_empty_bounded(binding_id, 256) {
+                return invalid("Invalid shortcutAction bindingId");
             }
         }
         HostToAssistantMessage::Shutdown { .. } => {}

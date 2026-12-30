@@ -238,6 +238,7 @@ export function createDefaultSubagentPort(
       // 只读 plan 子代理同时屏蔽 AskUserQuestion，防止只读分析/审查角色阻塞或打断主会话。
       const childToolDisallowlist = [
         ...(this.config.toolDisallowlist ?? []),
+        ...(this.activeTurn?.toolDisallowlist ?? []),
         ...(this.registry.has("LSP") ? [] : ["LSP"]),
         ...(isReadOnlyChild ? ["AskUserQuestion"] : []),
         ...(testerFiles?.length === 0 ? SPECIALIST_ROLE_READ_ONLY_DISALLOWED_TOOLS : []),

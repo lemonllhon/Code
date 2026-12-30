@@ -33,6 +33,8 @@ export {
   shouldRunCuaScreenCaptureProbe,
 } from "./cuaPermissionService.js";
 export type {
+  CuaAssistantCapabilities,
+  CuaConfirmedTargetReadResult,
   CuaPermissionState,
   CuaPermissionStatus,
   CuaPermissionStatusUnavailable,
@@ -40,6 +42,8 @@ export type {
   CuaPermissionStatusQueryOptions,
   CuaPermissionRestartResult,
   CuaPermissionRestartOptions,
+  CuaTargetWindowListResult,
+  CuaTargetWindowSummary,
 } from "./cuaPermissionService.js";
 
 // Protocol-layer symbols consumed by @lcode/services (node.ts / windowsCuaDevHelperHost.ts).

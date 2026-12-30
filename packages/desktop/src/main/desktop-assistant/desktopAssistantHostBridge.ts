@@ -1,46 +1,42 @@
 import { randomUUID } from "node:crypto";
 import type { MessagePortMain } from "electron";
+import { ChannelClient, MessagePortProtocol, ProxyChannel, type IDisposable } from "@lcode/rpc";
 import {
-  ChannelClient,
-  MessagePortProtocol,
-  ProxyChannel,
-  type IDisposable,
-  type MessagePortLike,
-  type MessagePortPayload,
-} from "@lcode/rpc";
-import {
+  ICuaPermissionService,
   ILCodeAgentService,
   ISettingService,
   IVoiceInputService,
-  type VoiceChannelConfig,
-  type VoiceLocalModelEntry,
+  type CuaAssistantCapabilities,
 } from "@lcode/services";
 import type {
   DesktopAssistantNavDestination,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
+import {
+  mapVoiceDictationEvent,
+  summarizeVoiceAvailability,
+  wrapMainElectronPort,
+  type DesktopAssistantDictationForwardEvent,
+  type DesktopAssistantVoiceConfigSummary,
+} from "./desktopAssistantHostBridgeHelpers.js";
 import type { DesktopAssistantHostPort } from "./desktopAssistantMessageRouter.js";
+import {
+  dispatchAssistantModeSubmission,
+  handleAssistantTargetPreviewRequest,
+} from "./desktopAssistantModeSubmission.js";
+import {
+  createDesktopAssistantSessionProjection,
+  type ProjectedSessionProgressUpdate,
+} from "./desktopAssistantSessionProjection.js";
+import { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
 
-function wrapMainElectronPort(port: MessagePortMain): MessagePortLike {
-  return {
-    addEventListener(_type: "message", listener: (e: { data: MessagePortPayload }) => void) {
-      port.on("message", listener);
-    },
-    removeEventListener(_type: "message", listener: (e: { data: MessagePortPayload }) => void) {
-      port.off("message", listener);
-    },
-    postMessage(data: MessagePortPayload) {
-      port.postMessage(data);
-    },
-    start() {
-      port.start();
-    },
-    close() {
-      port.close();
-    },
-  };
-}
+export {
+  resolveModeCapabilitiesFromCua,
+  summarizeVoiceAvailability,
+  type DesktopAssistantDictationForwardEvent,
+  type DesktopAssistantVoiceConfigSummary,
+} from "./desktopAssistantHostBridgeHelpers.js";
 
 export interface LocalHostAttachmentHandle {
   ownerHostId: string;
@@ -48,73 +44,28 @@ export interface LocalHostAttachmentHandle {
   detach: () => void;
 }
 
-export interface DesktopAssistantVoiceConfigSummary {
-  enabled: boolean;
-  available: boolean;
-  primaryChannelLabel?: string;
-  fallbackCount: number;
-}
-
-export type DesktopAssistantDictationForwardEvent = Omit<
-  Extract<HostToAssistantMessage, { type: "host.dictationEvent" }>,
-  "type" | "bindingId" | "bindingGeneration"
->;
-
 export interface DesktopAssistantHostBridgeCallbacks {
   onNavigate(params: {
     ownerWindowId: number;
     destination: DesktopAssistantNavDestination;
+    interactionId?: string;
   }): Promise<{ accepted: boolean; reasonCode?: string }>;
   onDictationEvent?: (event: DesktopAssistantDictationForwardEvent) => void;
   onVoiceConfigChanged?: () => void;
   onTakeoverState?: (state: CuaTakeoverState) => void;
+  onSessionProgress?: (update: ProjectedSessionProgressUpdate) => void;
 }
 
-/** 复用与主输入框一致的通道可用性规则，确保助手不自行发明第二套语音判定。 */
-export function summarizeVoiceAvailability(params: {
-  voiceInputEnabled: boolean;
-  channels: readonly VoiceChannelConfig[];
-  localModels: readonly VoiceLocalModelEntry[];
-  nowMs?: number;
-}): DesktopAssistantVoiceConfigSummary {
-  const nowMs = params.nowMs ?? Date.now();
-  const ready = params.channels.filter((channel) => {
-    if (!channel.enabled) return false;
-    if (
-      (channel.kind === "funasr" || channel.kind === "aiProvider") &&
-      !channel.remoteConsentAccepted
-    ) {
-      return false;
-    }
-    if (channel.kind === "local") {
-      const model = params.localModels.find((entry) => entry.id === channel.local?.modelId);
-      if (model && model.status !== "downloaded") return false;
-    }
-    if (
-      channel.probe.status !== "passed" ||
-      channel.probe.testedRevision !== channel.configRevision
-    ) {
-      return false;
-    }
-    if (channel.probe.cooldownUntil) {
-      const untilMs = Date.parse(channel.probe.cooldownUntil);
-      if (Number.isFinite(untilMs) && untilMs > nowMs) return false;
-    }
-    return true;
-  });
-  const effective = ready.filter((ch, index) => (index === 0 ? true : ch.allowAsFallback));
-  const primary = effective[0];
-  return {
-    enabled: params.voiceInputEnabled,
-    available: params.voiceInputEnabled && Boolean(primary),
-    ...(primary?.name ? { primaryChannelLabel: primary.name } : {}),
-    fallbackCount: Math.max(0, effective.length - 1),
-  };
-}
+const DEFAULT_UNAVAILABLE_CUA: CuaAssistantCapabilities = {
+  cuaEnabled: false,
+  helperCompatible: false,
+  permissionsReady: false,
+  pointerContextAvailable: false,
+};
 
 /**
  * 将 Desktop Main 侧单个本地窗口的已有 Local Host attachment 适配为
- * `DesktopAssistantHostPort`（复用原 IVoiceInputService / ILCodeAgentService / ISettingService）。
+ * `DesktopAssistantHostPort`（复用原 IVoiceInputService / ILCodeAgentService / ISettingService / ICuaPermissionService）。
  */
 export function createDesktopAssistantHostBridge(params: {
   attachment: LocalHostAttachmentHandle;
@@ -134,6 +85,18 @@ export function createDesktopAssistantHostBridge(params: {
   const settingService = ProxyChannel.toService<ISettingService>(
     client.getChannel(ISettingService.channelName),
   );
+  const cuaPermissionService = ProxyChannel.toService<ICuaPermissionService>(
+    client.getChannel(ICuaPermissionService.channelName),
+  );
+
+  const targetStore = createDesktopAssistantTargetPreviewStore();
+  let lastLocale: "zh-CN" | "en-US" = "zh-CN";
+  const sessionProjection = createDesktopAssistantSessionProjection({
+    agentService,
+    onUpdate: (update) => {
+      if (!disposed) params.callbacks.onSessionProgress?.(update);
+    },
+  });
 
   const subscriptions: IDisposable[] = [];
   let disposed = false;
@@ -144,62 +107,13 @@ export function createDesktopAssistantHostBridge(params: {
       if (!disposed) params.callbacks.onVoiceConfigChanged?.();
     }),
   );
-
   subscriptions.push(
     voiceService.onDidDictation((event) => {
-      if (disposed) return;
-      const nextSyntheticSeq = (seqCounterByAttempt.get(event.attemptId) ?? -1) + 1;
-      const eventSeq = "seq" in event ? event.seq : nextSyntheticSeq;
-      seqCounterByAttempt.set(event.attemptId, Math.max(nextSyntheticSeq, eventSeq));
-      if (event.type === "final" || event.type === "error") {
-        seqCounterByAttempt.delete(event.attemptId);
+      if (!disposed) {
+        params.callbacks.onDictationEvent?.(mapVoiceDictationEvent(event, seqCounterByAttempt));
       }
-      const mapped: DesktopAssistantDictationForwardEvent =
-        event.type === "ready"
-          ? {
-              attemptId: event.attemptId,
-              channelGeneration: event.generation,
-              eventSeq,
-              kind: "ready",
-              channelLabel: event.channelName,
-              ...(event.fallbackReason ? { reasonCode: event.fallbackReason } : {}),
-            }
-          : event.type === "fallback"
-            ? {
-                attemptId: event.attemptId,
-                channelGeneration: event.generation,
-                eventSeq,
-                kind: "fallback",
-                channelLabel: event.channelName,
-                reasonCode: event.reason,
-              }
-            : event.type === "interim"
-              ? {
-                  attemptId: event.attemptId,
-                  channelGeneration: event.generation,
-                  eventSeq,
-                  kind: "interim",
-                  text: event.text,
-                }
-              : event.type === "final"
-                ? {
-                    attemptId: event.attemptId,
-                    channelGeneration: event.generation,
-                    eventSeq,
-                    kind: "final",
-                    text: event.text,
-                  }
-                : {
-                    attemptId: event.attemptId,
-                    channelGeneration: event.generation,
-                    eventSeq,
-                    kind: "error",
-                    reasonCode: event.code,
-                  };
-      params.callbacks.onDictationEvent?.(mapped);
     }),
   );
-
   if (typeof agentService.onDynamicCuaTakeoverState === "function") {
     subscriptions.push(
       agentService.onDynamicCuaTakeoverState()((state) => {
@@ -208,15 +122,19 @@ export function createDesktopAssistantHostBridge(params: {
     );
   }
 
-  async function readVoiceSummary(): Promise<{
+  async function readVoiceSummary(scope?: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): Promise<{
     locale: "zh-CN" | "en-US";
     voiceSummary: DesktopAssistantVoiceConfigSummary;
+    computerUseCapabilities: CuaAssistantCapabilities;
     assistantPlacement: "top" | "bottom" | "floating";
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
   }> {
-    const [settings, voiceSnapshot] = await Promise.all([
+    const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
       settingService.get(),
       voiceService.getSnapshot().catch(() => ({
         schemaVersion: 1 as const,
@@ -225,6 +143,11 @@ export function createDesktopAssistantHostBridge(params: {
         localModels: [],
         isServerLocal: true,
       })),
+      scope?.workspacePath && typeof cuaPermissionService.probeAssistantCapabilities === "function"
+        ? cuaPermissionService
+            .probeAssistantCapabilities(scope.workspacePath, scope.workspaceIdentity)
+            .catch(() => ({ ...DEFAULT_UNAVAILABLE_CUA, reason: "probe_failed" }))
+        : Promise.resolve({ ...DEFAULT_UNAVAILABLE_CUA }),
     ]);
     const voiceSummary = summarizeVoiceAvailability({
       voiceInputEnabled: settings.voiceInputEnabled === true,
@@ -232,9 +155,11 @@ export function createDesktopAssistantHostBridge(params: {
       localModels: voiceSnapshot.localModels,
     });
     const pref = settings.desktopAssistant;
+    lastLocale = settings.locale === "en-US" ? "en-US" : "zh-CN";
     return {
-      locale: settings.locale === "en-US" ? "en-US" : "zh-CN",
+      locale: lastLocale,
       voiceSummary,
+      computerUseCapabilities,
       assistantPlacement: pref?.placement ?? "top",
       alwaysOnTop: pref?.alwaysOnTop ?? true,
       progressDetail: pref?.progressDetail ?? "compact",
@@ -243,36 +168,44 @@ export function createDesktopAssistantHostBridge(params: {
   }
 
   const hostPort: DesktopAssistantHostPort = {
-    async submitText(input) {
-      // P1 仅允许纯文本 ask 问答，绝不附带屏幕/剪贴板，且不触碰主窗口未发送草稿。
-      if (input.mode !== "ask") {
-        return { status: "rejected", reasonCode: "mode_not_allowed" };
-      }
-      const ack = await agentService.sendConversationCommandV4({
+    async requestTargetPreview(input) {
+      return handleAssistantTargetPreviewRequest({
+        cuaPermissionService,
+        targetStore,
         workspacePath: input.workspacePath,
-        ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-        clientMode: "desktop-continuous",
-        envelope: {
-          commandId: randomUUID(),
-          clientId: `desktop-assistant-${input.requestId}`,
-          sessionId: input.sessionId,
-          type: "sendText",
-          payload: { text: input.text },
-          issuedAt: Date.now(),
-        },
+        workspaceIdentity: input.workspaceIdentity,
+        bindingId: input.bindingId,
+        bindingGeneration: input.bindingGeneration,
+        mode: input.mode,
+        locale: lastLocale,
+        requestedScope: input.scope,
+        selectedWindow: input.selectedWindow,
       });
-      if (ack.status === "accepted") return { status: "accepted", commandId: ack.commandId };
-      if (ack.status === "duplicate") return { status: "duplicate", commandId: ack.commandId };
-      if (ack.status === "rejected") {
-        return { status: "rejected", reasonCode: ack.reasonCode, commandId: ack.commandId };
-      }
-      return { status: "unknown", reasonCode: ack.reasonCode, commandId: ack.commandId };
     },
-
+    async submitText(input) {
+      return dispatchAssistantModeSubmission({
+        agentService,
+        cuaPermissionService,
+        targetStore,
+        workspacePath: input.workspacePath,
+        workspaceIdentity: input.workspaceIdentity,
+        sessionId: input.sessionId,
+        bindingId: input.bindingId,
+        bindingGeneration: input.bindingGeneration,
+        requestId: input.requestId,
+        text: input.text,
+        mode: input.mode,
+        targetRefId: input.targetRefId,
+      });
+    },
     async navigate(input) {
-      return params.callbacks.onNavigate(input);
+      const pending =
+        input.destination === "approval" ? sessionProjection.getPendingApproval() : undefined;
+      return params.callbacks.onNavigate({
+        ...input,
+        ...(pending ? { interactionId: pending.interactionId } : {}),
+      });
     },
-
     async stopExecution(input) {
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
@@ -290,7 +223,6 @@ export function createDesktopAssistantHostBridge(params: {
       if (ack.status === "accepted" || ack.status === "duplicate") return { status: "accepted" };
       return { status: "rejected", reasonCode: ack.reasonCode };
     },
-
     async takeOverComputerUse(input) {
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
@@ -314,7 +246,6 @@ export function createDesktopAssistantHostBridge(params: {
         reasonCode: ack.reasonCode ?? "fault.command.cuaReleaseUnconfirmed",
       };
     },
-
     async startDictation(input) {
       await voiceService.startDictation(input.attemptId, input.targetKey);
     },
@@ -332,6 +263,8 @@ export function createDesktopAssistantHostBridge(params: {
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    sessionProjection.stop();
+    targetStore.invalidateBinding();
     for (const sub of subscriptions) sub.dispose();
     subscriptions.length = 0;
     seqCounterByAttempt.clear();
@@ -343,6 +276,18 @@ export function createDesktopAssistantHostBridge(params: {
     ownerHostId: params.attachment.ownerHostId,
     hostPort,
     readVoiceSummary,
+    watchSession: (target: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      sessionId: string;
+    }) => {
+      targetStore.invalidateBinding();
+      void sessionProjection.watch(target);
+    },
+    stopWatchingSession: () => {
+      targetStore.invalidateBinding();
+      sessionProjection.stop();
+    },
     dispose,
   };
 }

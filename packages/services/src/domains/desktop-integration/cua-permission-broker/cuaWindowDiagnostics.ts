@@ -4,6 +4,9 @@ import type { ICuaPermissionService } from "@lcode/lcode-cua/broker";
 import {
   callBrokerMethod,
   probeHelperHealth,
+  type CuaAssistantCapabilities,
+  type CuaConfirmedTargetReadResult,
+  type CuaTargetWindowListResult,
   type CuaWindowDiagnostics,
   type CuaWindowReadResult,
 } from "@lcode/lcode-cua/broker";
@@ -11,6 +14,10 @@ import type { CuaHelperHandle, CuaHelperHost } from "@lcode/lcode-cua/broker/ser
 import type { ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { readMacCuaPermissionStatus } from "./macCuaPermissionStatus.js";
 import { probeDesktopWindow } from "./cuaWindowRead.js";
+import {
+  listTargetWindowsWithRuntime,
+  readConfirmedTargetScopeWithRuntime,
+} from "./cuaTargetPreview.js";
 import { runInputDiagnostic, type InputRequest } from "./cuaInputTestBridge.js";
 import { startupReason } from "./windowsCuaHelperHostSupport.js";
 
@@ -73,7 +80,126 @@ export function createWindowDiagnostics(options: {
       return helperStartFailure(error);
     }
   }
-  const service: Pick<ICuaPermissionService, "testWindowRead" | "testInput" | "cancelInputTest"> = {
+  async function prepareLocalHelperContext(scope: Scope) {
+    if (
+      disposed ||
+      !options.local ||
+      !["win32", "linux", "darwin"].includes(process.platform) ||
+      typeof scope.workspacePath !== "string" ||
+      !scope.workspacePath.trim() ||
+      (scope.workspaceIdentity != null && typeof scope.workspaceIdentity !== "string") ||
+      isRemoteWorkspaceIdentity(scope.workspaceIdentity?.trim() || scope.workspacePath)
+    ) {
+      return undefined;
+    }
+    const prepared = await options.prepare(scope);
+    if (!prepared || disposed || !prepared.isCurrent()) return undefined;
+    const { transport } = prepared;
+    const auth = { capability: transport.pluginAuthority, generation: transport.generation ?? 0 };
+    const health = await probeHelperHealth(transport.socketPath, auth);
+    if (disposed || !prepared.isCurrent() || health.pid !== transport.pid) return undefined;
+    const permissionsReady = prepared.hasMacPermissions ? await prepared.hasMacPermissions() : true;
+    const features = health.features ?? [];
+    const helperCompatible = features.includes("safeInput") && features.includes("interrupt");
+    const pointerContextAvailable = features.includes("pointerContext");
+    const createRuntime = () =>
+      createComputerUseRuntime({
+        brokerSocketPath: transport.socketPath,
+        brokerCapability: auth.capability,
+        brokerGeneration: auth.generation,
+      });
+    return {
+      health,
+      permissionsReady,
+      helperCompatible,
+      pointerContextAvailable,
+      createRuntime,
+    };
+  }
+
+  const service: Pick<
+    ICuaPermissionService,
+    | "testWindowRead"
+    | "testInput"
+    | "cancelInputTest"
+    | "probeAssistantCapabilities"
+    | "listTargetWindows"
+    | "readConfirmedTargetScope"
+  > = {
+    async probeAssistantCapabilities(
+      workspacePath,
+      workspaceIdentity,
+    ): Promise<CuaAssistantCapabilities> {
+      try {
+        const ctx = await prepareLocalHelperContext({ workspacePath, workspaceIdentity });
+        if (!ctx) {
+          return {
+            cuaEnabled: false,
+            helperCompatible: false,
+            permissionsReady: false,
+            pointerContextAvailable: false,
+            reason: "unavailable",
+          };
+        }
+        return {
+          cuaEnabled: true,
+          helperCompatible: ctx.helperCompatible,
+          permissionsReady: ctx.permissionsReady,
+          pointerContextAvailable: ctx.pointerContextAvailable,
+          ...(ctx.health.helperVersion ? { helperVersion: ctx.health.helperVersion } : {}),
+        };
+      } catch (_probeErr) {
+        // 能力探测失败 fail-closed，绝不开放 look/act。
+        void _probeErr;
+        return {
+          cuaEnabled: false,
+          helperCompatible: false,
+          permissionsReady: false,
+          pointerContextAvailable: false,
+          reason: "helper_probe_failed",
+        };
+      }
+    },
+    async listTargetWindows(workspacePath, workspaceIdentity): Promise<CuaTargetWindowListResult> {
+      try {
+        const ctx = await prepareLocalHelperContext({ workspacePath, workspaceIdentity });
+        if (!ctx) return { ok: false, reason: "unavailable" };
+        if (!ctx.permissionsReady) return { ok: false, reason: "permission-required" };
+        if (!ctx.helperCompatible) return { ok: false, reason: "helper-incompatible" };
+        return await listTargetWindowsWithRuntime(ctx.createRuntime(), {
+          workspacePath,
+          workspaceIdentity,
+          pointerContextAvailable: ctx.pointerContextAvailable,
+        });
+      } catch (_listErr) {
+        void _listErr;
+        return { ok: false, reason: "window-list-failed" };
+      }
+    },
+    async readConfirmedTargetScope(
+      workspacePath,
+      workspaceIdentity,
+      target,
+    ): Promise<CuaConfirmedTargetReadResult> {
+      try {
+        const ctx = await prepareLocalHelperContext({ workspacePath, workspaceIdentity });
+        if (!ctx) return { ok: false, reason: "unavailable" };
+        if (!ctx.permissionsReady) return { ok: false, reason: "permission_required" };
+        if (target.scope === "pointer" && !ctx.pointerContextAvailable) {
+          return { ok: false, reason: "pointer_unavailable" };
+        }
+        return await readConfirmedTargetScopeWithRuntime(ctx.createRuntime(), {
+          workspacePath,
+          workspaceIdentity,
+          pid: target.pid,
+          windowId: target.windowId,
+          scope: target.scope,
+        });
+      } catch (_readErr) {
+        void _readErr;
+        return { ok: false, reason: "window_changed" };
+      }
+    },
     async testWindowRead(workspacePath, workspaceIdentity, options) {
       return diagnose({ workspacePath, workspaceIdentity }, options?.probeWindowCapture === true);
     },

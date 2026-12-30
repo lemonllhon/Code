@@ -5,14 +5,16 @@
 
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-use crate::protocol::{ProgressPhase, TakeoverPhase, ThemeKind};
+use crate::protocol::{
+    AssistantMode, ProgressPhase, TakeoverPhase, TargetPreviewStatus, ThemeKind,
+};
 use crate::state::MinimalShellState;
 
 pub const COLLAPSED_W: i32 = 248;
 pub const COLLAPSED_H: i32 = 40;
 pub const EXPANDED_W: i32 = 468;
-pub const EXPANDED_COMPACT_H: i32 = 168;
-pub const EXPANDED_DETAILED_H: i32 = 216;
+pub const EXPANDED_COMPACT_H: i32 = 196;
+pub const EXPANDED_DETAILED_H: i32 = 238;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotchPlacement {
@@ -77,6 +79,12 @@ pub enum NotchHit {
     None,
     DragBar,
     ToggleExpand,
+    ModeAsk,
+    ModeLook,
+    ModeAct,
+    PreviewTarget,
+    ConfirmTarget,
+    OpenApproval,
     Mic,
     Submit,
     Stop,
@@ -274,9 +282,17 @@ fn status_label(state: &MinimalShellState) -> String {
         ProgressPhase::Error => {
             if zh { "执行出错".into() } else { "Error".into() }
         }
-        ProgressPhase::Idle => {
-            if zh { "就绪 · 问一问".into() } else { "Ready · Ask".into() }
-        }
+        ProgressPhase::Idle => match state.selected_mode {
+            AssistantMode::Ask => {
+                if zh { "就绪 · 问一问".into() } else { "Ready · Ask".into() }
+            }
+            AssistantMode::Look => {
+                if zh { "看一看 · 仅只读观察".into() } else { "Look · Read-only".into() }
+            }
+            AssistantMode::Act => {
+                if zh { "帮我做 · 受原审批保护".into() } else { "Act · Approval guarded".into() }
+            }
+        },
     }
 }
 
@@ -288,13 +304,18 @@ pub fn render_notch(
 ) -> NotchFrame {
     let zh = state.is_zh();
     let pal = palette_for(state.theme);
+    let has_approval = state.pending_approval.is_some();
+    let has_target_card = state.selected_mode != AssistantMode::Ask;
     let width = if expanded { EXPANDED_W } else { COLLAPSED_W };
     let height = if !expanded {
         COLLAPSED_H
-    } else if detail == NotchDetail::Detailed {
-        EXPANDED_DETAILED_H
     } else {
-        EXPANDED_COMPACT_H
+        let base = if detail == NotchDetail::Detailed {
+            EXPANDED_DETAILED_H
+        } else {
+            EXPANDED_COMPACT_H
+        };
+        base + if has_approval { 52 } else { 0 } + if has_target_card { 68 } else { 0 }
     };
     let mut pixmap = Pixmap::new(width as u32, height as u32).expect("valid notch pixmap");
     let mut hits = Vec::new();
@@ -440,10 +461,55 @@ pub fn render_notch(
         center: true,
     });
 
+    // Mode selector pills (问一问 / 看一看 / 帮我做) — 无法证明能力就绪时禁用对应入口。
+    let mode_specs: [(AssistantMode, NotchHit, &str, &str); 3] = [
+        (AssistantMode::Ask, NotchHit::ModeAsk, "问一问", "Ask"),
+        (AssistantMode::Look, NotchHit::ModeLook, "看一看", "Look"),
+        (AssistantMode::Act, NotchHit::ModeAct, "帮我做", "Act"),
+    ];
+    for (idx, (mode, hit_kind, label_zh, label_en)) in mode_specs.iter().enumerate() {
+        let pill = Rect {
+            x: 14.0 + idx as f32 * 82.0,
+            y: 38.0,
+            w: 74.0,
+            h: 22.0,
+        };
+        let allowed = state.mode_allowed(*mode);
+        let active = state.selected_mode == *mode;
+        fill_rounded(
+            &mut pixmap,
+            pill,
+            10.0,
+            if active { pal.accent } else { pal.surface },
+        );
+        stroke_rounded(&mut pixmap, pill, 10.0, pal.border, 1.0);
+        if allowed {
+            hits.push(HitRegion {
+                hit: *hit_kind,
+                rect: pill,
+            });
+        }
+        texts.push(TextRun {
+            rect: pill,
+            text: if zh { *label_zh } else { *label_en }.into(),
+            color_rgb: if active {
+                pal.btn_fg
+            } else if allowed {
+                pal.fg
+            } else {
+                pal.subtle
+            },
+            font_px: 11.5,
+            bold: active,
+            center: true,
+        });
+    }
+
     // Status & optional waveform / detail line
+    let mut cursor_y = 66.0;
     let status_rect = Rect {
         x: 14.0,
-        y: 40.0,
+        y: cursor_y,
         w: width as f32 - 28.0,
         h: 20.0,
     };
@@ -454,6 +520,18 @@ pub fn render_notch(
             dict.interim_preview.clone()
         } else {
             status_label(state)
+        }
+    } else if state.last_submit_reason_code.as_deref() == Some("protected_field") {
+        if zh {
+            "已拒绝读取密码或受保护输入框（禁止整屏回退）".into()
+        } else {
+            "Refused protected/password field (no full-screen fallback)".into()
+        }
+    } else if state.last_submit_reason_code.as_deref() == Some("target_changed") {
+        if zh {
+            "目标窗口已变更或关闭，请重新预览并确认目标".into()
+        } else {
+            "Target window changed or closed; please re-select".into()
         }
     } else {
         status_label(state)
@@ -472,20 +550,274 @@ pub fn render_notch(
             let bar_h = (4.0 + lvl.clamp(0.0, 1.0) * 14.0).min(18.0);
             let bar = Rect {
                 x: width as f32 - 96.0 + idx as f32 * 6.5,
-                y: 50.0 - bar_h * 0.5,
+                y: cursor_y + 10.0 - bar_h * 0.5,
                 w: 3.5,
                 h: bar_h,
             };
             fill_rounded(&mut pixmap, bar, 1.5, pal.warn);
         }
     }
+    cursor_y += 24.0;
+
+    // 原审批等待提示卡：小窗严格禁止任何本地“同意/跳过”按钮，只提供前往 LCode 原审批界面。
+    if let Some(approval) = &state.pending_approval {
+        let card = Rect {
+            x: 14.0,
+            y: cursor_y,
+            w: width as f32 - 28.0,
+            h: 46.0,
+        };
+        fill_rounded(&mut pixmap, card, 10.0, pal.surface);
+        stroke_rounded(&mut pixmap, card, 10.0, pal.warn, 1.25);
+        texts.push(TextRun {
+            rect: Rect {
+                x: card.x + 10.0,
+                y: card.y + 5.0,
+                w: card.w - 134.0,
+                h: 17.0,
+            },
+            text: format!(
+                "{} · {}",
+                if zh { "等待原审批" } else { "Approval needed" },
+                approval.scope_display_name
+            ),
+            color_rgb: (pal.warn.0, pal.warn.1, pal.warn.2),
+            font_px: 11.5,
+            bold: true,
+            center: false,
+        });
+        texts.push(TextRun {
+            rect: Rect {
+                x: card.x + 10.0,
+                y: card.y + 23.0,
+                w: card.w - 134.0,
+                h: 18.0,
+            },
+            text: approval.summary.clone(),
+            color_rgb: pal.fg,
+            font_px: 11.5,
+            bold: false,
+            center: false,
+        });
+        let approve_nav_btn = Rect {
+            x: card.x + card.w - 118.0,
+            y: card.y + 10.0,
+            w: 110.0,
+            h: 26.0,
+        };
+        fill_rounded(&mut pixmap, approve_nav_btn, 8.0, pal.warn);
+        hits.push(HitRegion {
+            hit: NotchHit::OpenApproval,
+            rect: approve_nav_btn,
+        });
+        texts.push(TextRun {
+            rect: approve_nav_btn,
+            text: if zh { "前往 LCode 审批" } else { "Approve in LCode" }.into(),
+            color_rgb: (20, 20, 22),
+            font_px: 11.0,
+            bold: true,
+            center: true,
+        });
+        cursor_y += 52.0;
+    }
+
+    // 目标预览与范围确认卡（look / act 必经确认，拒绝密码框且零整屏回退）。
+    if has_target_card {
+        let card = Rect {
+            x: 14.0,
+            y: cursor_y,
+            w: width as f32 - 28.0,
+            h: 62.0,
+        };
+        fill_rounded(&mut pixmap, card, 10.0, pal.surface);
+        let is_protected = state.target_preview_status == Some(TargetPreviewStatus::ProtectedField)
+            || state
+                .selected_target
+                .as_ref()
+                .is_some_and(|t| t.protected_field);
+        let border_col = if is_protected {
+            pal.danger
+        } else if state.target_confirmed {
+            pal.ok
+        } else {
+            pal.border
+        };
+        stroke_rounded(&mut pixmap, card, 10.0, border_col, 1.2);
+        let (headline, disclosure) = if is_protected {
+            (
+                if zh {
+                    "已拒绝密码或受保护字段"
+                } else {
+                    "Protected/password field refused"
+                }
+                .to_string(),
+                if zh {
+                    "禁止读取密码内容，且不回退为整屏截图；请重选其他窗口"
+                } else {
+                    "No password exfiltration or full-screen fallback; re-select target"
+                }
+                .to_string(),
+            )
+        } else if let Some(target) = &state.selected_target {
+            (
+                format!(
+                    "{}{}",
+                    target.scope_summary,
+                    if state.target_confirmed {
+                        if zh { "（已确认）" } else { " (Confirmed)" }
+                    } else {
+                        ""
+                    }
+                ),
+                target.data_sent_to_model_summary.clone(),
+            )
+        } else if state.target_preview_status == Some(TargetPreviewStatus::TargetChanged)
+            || state.target_preview_status == Some(TargetPreviewStatus::WindowUnavailable)
+        {
+            (
+                if zh {
+                    "无法确定目标窗口，请重新选择"
+                } else {
+                    "Target window unavailable; re-select"
+                }
+                .to_string(),
+                if zh {
+                    "点击右侧「预览目标」刷新本机候选窗口"
+                } else {
+                    "Click Preview to refresh local windows"
+                }
+                .to_string(),
+            )
+        } else {
+            (
+                if zh {
+                    "请先预览并确认目标窗口与读取范围"
+                } else {
+                    "Preview and confirm target window before sending"
+                }
+                .to_string(),
+                if zh {
+                    "未经确认不会读取任何窗口或发起操作"
+                } else {
+                    "Nothing is read or executed before confirmation"
+                }
+                .to_string(),
+            )
+        };
+        texts.push(TextRun {
+            rect: Rect {
+                x: card.x + 10.0,
+                y: card.y + 6.0,
+                w: card.w - 154.0,
+                h: 18.0,
+            },
+            text: headline,
+            color_rgb: if is_protected {
+                (pal.danger.0, pal.danger.1, pal.danger.2)
+            } else {
+                pal.fg
+            },
+            font_px: 11.5,
+            bold: true,
+            center: false,
+        });
+        texts.push(TextRun {
+            rect: Rect {
+                x: card.x + 10.0,
+                y: card.y + 26.0,
+                w: card.w - 154.0,
+                h: 30.0,
+            },
+            text: disclosure,
+            color_rgb: pal.subtle,
+            font_px: 10.5,
+            bold: false,
+            center: false,
+        });
+
+        let preview_btn = Rect {
+            x: card.x + card.w - 138.0,
+            y: card.y + 18.0,
+            w: 62.0,
+            h: 26.0,
+        };
+        fill_rounded(&mut pixmap, preview_btn, 8.0, pal.bg);
+        stroke_rounded(&mut pixmap, preview_btn, 8.0, pal.border, 1.0);
+        hits.push(HitRegion {
+            hit: NotchHit::PreviewTarget,
+            rect: preview_btn,
+        });
+        texts.push(TextRun {
+            rect: preview_btn,
+            text: if state.selected_target.is_some() {
+                if zh { "重选" } else { "Switch" }
+            } else if zh {
+                "预览目标"
+            } else {
+                "Preview"
+            }
+            .into(),
+            color_rgb: pal.fg,
+            font_px: 11.0,
+            bold: false,
+            center: true,
+        });
+
+        let can_confirm = !is_protected
+            && state.selected_target.is_some()
+            && state.target_preview_status == Some(TargetPreviewStatus::Ready);
+        let confirm_btn = Rect {
+            x: card.x + card.w - 70.0,
+            y: card.y + 18.0,
+            w: 62.0,
+            h: 26.0,
+        };
+        fill_rounded(
+            &mut pixmap,
+            confirm_btn,
+            8.0,
+            if state.target_confirmed {
+                pal.ok
+            } else if can_confirm {
+                pal.accent
+            } else {
+                pal.bg
+            },
+        );
+        if can_confirm && !state.target_confirmed {
+            hits.push(HitRegion {
+                hit: NotchHit::ConfirmTarget,
+                rect: confirm_btn,
+            });
+        }
+        texts.push(TextRun {
+            rect: confirm_btn,
+            text: if state.target_confirmed {
+                if zh { "已确认" } else { "Ready" }
+            } else if zh {
+                "确认目标"
+            } else {
+                "Confirm"
+            }
+            .into(),
+            color_rgb: if can_confirm || state.target_confirmed {
+                pal.btn_fg
+            } else {
+                pal.subtle
+            },
+            font_px: 11.0,
+            bold: true,
+            center: true,
+        });
+        cursor_y += 68.0;
+    }
 
     // Draft input box (isolated from LCode main window draft!)
     let draft_rect = Rect {
         x: 14.0,
-        y: 66.0,
+        y: cursor_y,
         w: width as f32 - 28.0,
-        h: if detail == NotchDetail::Detailed { 76.0 } else { 48.0 },
+        h: if detail == NotchDetail::Detailed { 68.0 } else { 48.0 },
     };
     fill_rounded(&mut pixmap, draft_rect, 10.0, pal.surface);
     stroke_rounded(&mut pixmap, draft_rect, 10.0, pal.border, 1.0);
@@ -494,10 +826,16 @@ pub fn render_notch(
         rect: draft_rect,
     });
     let draft_display = if state.draft_text.is_empty() {
-        if zh {
-            "输入问题或点击麦克风听写（仅问一问）…"
-        } else {
-            "Type or dictate a question (Ask mode)..."
+        match state.selected_mode {
+            AssistantMode::Ask => {
+                if zh { "输入问题或点击麦克风听写（问一问）…" } else { "Type or dictate a question (Ask)..." }
+            }
+            AssistantMode::Look => {
+                if zh { "先确认目标窗口，再说明想解释的内容（只读）…" } else { "Confirm target, then ask what to inspect (Read-only)..." }
+            }
+            AssistantMode::Act => {
+                if zh { "先确认目标窗口，再描述要执行的操作（受原审批约束）…" } else { "Confirm target, then describe action (Approval guarded)..." }
+            }
         }
         .to_string()
     } else {
@@ -536,7 +874,7 @@ pub fn render_notch(
         texts.push(TextRun {
             rect: Rect {
                 x: 14.0,
-                y: 148.0,
+                y: draft_rect.y + draft_rect.h + 6.0,
                 w: width as f32 - 28.0,
                 h: 18.0,
             },

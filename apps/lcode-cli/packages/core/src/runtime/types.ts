@@ -844,6 +844,8 @@ export interface ActiveTurnSteeringState {
   turnId: TurnId;
   /** 本轮的 inputId（与 TurnStarted.inputId 同源）；regular turn 在 beginActiveTurn 时记下。 */
   inputId?: string;
+  /** 本轮生效的工具禁用名单（只增不减），供子代理派生边界继承。 */
+  toolDisallowlist?: readonly string[];
 }
 
 export interface ActiveTurnStartReservation {

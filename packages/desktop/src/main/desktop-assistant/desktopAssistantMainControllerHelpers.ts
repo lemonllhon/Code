@@ -27,7 +27,7 @@ import type { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 export interface DesktopAssistantHostBridgeLike {
   readonly ownerHostId: string;
   readonly hostPort: DesktopAssistantHostPort;
-  readVoiceSummary(): Promise<{
+  readVoiceSummary(scope?: { workspacePath: string; workspaceIdentity?: string }): Promise<{
     locale: "zh-CN" | "en-US";
     voiceSummary: {
       enabled: boolean;
@@ -35,11 +35,23 @@ export interface DesktopAssistantHostBridgeLike {
       primaryChannelLabel?: string;
       fallbackCount: number;
     };
+    computerUseCapabilities?: {
+      cuaEnabled: boolean;
+      helperCompatible: boolean;
+      permissionsReady: boolean;
+      pointerContextAvailable: boolean;
+    };
     assistantPlacement: "top" | "bottom" | "floating";
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
   }>;
+  watchSession?(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+  }): void;
+  stopWatchingSession?(): void;
   dispose(): void;
 }
 
@@ -143,6 +155,12 @@ export function buildDesktopAssistantSnapshot(params: {
   sessionDisplayName?: string;
   activeCuaTurnId: string | null;
   takeoverState: CuaTakeoverState["state"] | null;
+  pendingApprovalInteractionId?: string | null;
+  shortcutsStatus?: {
+    summonRegistered: boolean;
+    voiceRegistered: boolean;
+    takeoverRegistered: boolean;
+  };
   captureLease: ReturnType<typeof createLocalAudioCaptureLease>;
   probe: ComponentProbeResult;
   diagnostics: readonly DesktopAssistantDiagnosticEntry[];
@@ -166,6 +184,10 @@ export function buildDesktopAssistantSnapshot(params: {
     ...(params.sessionDisplayName ? { sessionDisplayName: params.sessionDisplayName } : {}),
     activeCuaTurnId: params.activeCuaTurnId,
     takeoverState: params.takeoverState,
+    ...(params.pendingApprovalInteractionId !== undefined
+      ? { pendingApprovalInteractionId: params.pendingApprovalInteractionId }
+      : {}),
+    ...(params.shortcutsStatus ? { shortcutsStatus: params.shortcutsStatus } : {}),
     audioLeaseHolder: leaseHolder
       ? {
           ownerKind: leaseHolder.holderKind === "assistant" ? "assistant" : "main-window",

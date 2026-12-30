@@ -66,7 +66,8 @@ mod win_impl {
     use crate::notch_ui::{render_notch, NotchDetail, NotchFrame, NotchHit, NotchPlacement};
     use crate::protocol::{
         parse_host_to_assistant_line, AssistantMode, AssistantToHostMessage, BridgeErrorCode,
-        HostToAssistantMessage, NavDestination, MAX_CONTROL_FRAME_BYTES,
+        HostToAssistantMessage, NavDestination, ShortcutActionKind, TargetPreviewMode, TargetScope,
+        TargetWindowHandle, MAX_CONTROL_FRAME_BYTES,
     };
     use crate::state::MinimalShellState;
 
@@ -302,6 +303,101 @@ mod win_impl {
         rt.last_frame = Some(frame);
     }
 
+    fn toggle_mic_capture(hwnd: HWND, rt: &mut WindowRuntime) {
+        if let Some(attempt_id) = rt.active_attempt_id.clone() {
+            if let Some(mic) = rt.mic.take() {
+                mic.stop();
+            }
+            let req = next_req_id(rt, "dict-finish");
+            let _ = rt.state.queue_dictation_finish(req, attempt_id);
+            rt.active_attempt_id = None;
+            rt.waveform_bars = [0.0; 12];
+            flush_to_stdout(rt);
+        } else {
+            let voice_ready = rt
+                .state
+                .voice_summary
+                .as_ref()
+                .is_some_and(|v| v.enabled && v.available);
+            if !voice_ready {
+                let req = next_req_id(rt, "nav-voice");
+                let _ = rt.state.queue_navigate(req, NavDestination::SettingsVoice);
+                flush_to_stdout(rt);
+                return;
+            }
+            let attempt_id = next_req_id(rt, "attempt");
+            let req = next_req_id(rt, "dict-start");
+            if rt.state.queue_dictation_start(req, attempt_id.clone()).is_ok() {
+                let raw_hwnd = hwnd.0 as isize;
+                match start_default_mic_capture(move || unsafe {
+                    let _ = PostMessageW(
+                        Some(HWND(raw_hwnd as *mut _)),
+                        WM_AUDIO_EVENT,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }) {
+                    Ok(handle) => {
+                        rt.active_attempt_id = Some(attempt_id);
+                        rt.mic = Some(handle);
+                    }
+                    Err(_) => {
+                        let cancel_req = next_req_id(rt, "dict-cancel");
+                        let _ = rt.state.queue_dictation_cancel(cancel_req, attempt_id);
+                        rt.state.last_dictation_error = Some(if rt.state.is_zh() {
+                            "麦克风不可用或未授权".into()
+                        } else {
+                            "Microphone unavailable or denied".into()
+                        });
+                    }
+                }
+                flush_to_stdout(rt);
+            }
+        }
+    }
+
+    fn request_target_preview(
+        rt: &mut WindowRuntime,
+        mode: TargetPreviewMode,
+        cycle_next: bool,
+    ) {
+        let selected_window = if cycle_next && rt.state.target_candidates.len() > 1 {
+            let current = rt
+                .state
+                .selected_target
+                .as_ref()
+                .map(|t| (t.pid, t.window_id));
+            let next_idx = rt
+                .state
+                .target_candidates
+                .iter()
+                .position(|c| Some((c.pid, c.window_id)) == current)
+                .map_or(0, |i| (i + 1) % rt.state.target_candidates.len());
+            rt.state
+                .target_candidates
+                .get(next_idx)
+                .map(|c| TargetWindowHandle {
+                    pid: c.pid,
+                    window_id: c.window_id,
+                })
+        } else {
+            None
+        };
+        let scope = if mode == TargetPreviewMode::Look {
+            Some(TargetScope::Pointer)
+        } else {
+            Some(TargetScope::WindowSummary)
+        };
+        let req = next_req_id(rt, "preview");
+        if rt
+            .state
+            .queue_target_preview_request(req, mode, scope, selected_window)
+            .is_ok()
+        {
+            flush_to_stdout(rt);
+        }
+    }
+
     fn handle_click(hwnd: HWND, rt: &mut WindowRuntime, px: f32, py: f32) {
         let hit = rt
             .last_frame
@@ -314,6 +410,34 @@ mod win_impl {
                     stop_mic_if_any(rt, true);
                 }
                 rt.expanded = !rt.expanded;
+            }
+            NotchHit::ModeAsk => {
+                rt.state.set_mode(AssistantMode::Ask);
+            }
+            NotchHit::ModeLook => {
+                if rt.state.mode_allowed(AssistantMode::Look) {
+                    rt.state.set_mode(AssistantMode::Look);
+                    request_target_preview(rt, TargetPreviewMode::Look, false);
+                }
+            }
+            NotchHit::ModeAct => {
+                if rt.state.mode_allowed(AssistantMode::Act) {
+                    rt.state.set_mode(AssistantMode::Act);
+                    request_target_preview(rt, TargetPreviewMode::Act, false);
+                }
+            }
+            NotchHit::PreviewTarget => match rt.state.selected_mode {
+                AssistantMode::Look => request_target_preview(rt, TargetPreviewMode::Look, true),
+                AssistantMode::Act => request_target_preview(rt, TargetPreviewMode::Act, true),
+                AssistantMode::Ask => {}
+            },
+            NotchHit::ConfirmTarget => {
+                let _ = rt.state.confirm_selected_target();
+            }
+            NotchHit::OpenApproval => {
+                let req = next_req_id(rt, "nav-approval");
+                let _ = rt.state.queue_navigate(req, NavDestination::Approval);
+                flush_to_stdout(rt);
             }
             NotchHit::DragBar => {
                 let mut cursor = POINT::default();
@@ -337,48 +461,9 @@ mod win_impl {
                 flush_to_stdout(rt);
             }
             NotchHit::Mic => {
-                if let Some(attempt_id) = rt.active_attempt_id.clone() {
-                    if let Some(mic) = rt.mic.take() {
-                        mic.stop();
-                    }
-                    let req = next_req_id(rt, "dict-finish");
-                    let _ = rt.state.queue_dictation_finish(req, attempt_id);
-                    rt.active_attempt_id = None;
-                    rt.waveform_bars = [0.0; 12];
-                    flush_to_stdout(rt);
-                } else {
-                    let attempt_id = next_req_id(rt, "attempt");
-                    let req = next_req_id(rt, "dict-start");
-                    if rt.state.queue_dictation_start(req, attempt_id.clone()).is_ok() {
-                        let raw_hwnd = hwnd.0 as isize;
-                        match start_default_mic_capture(move || unsafe {
-                            let _ = PostMessageW(
-                                Some(HWND(raw_hwnd as *mut _)),
-                                WM_AUDIO_EVENT,
-                                WPARAM(0),
-                                LPARAM(0),
-                            );
-                        }) {
-                            Ok(handle) => {
-                                rt.active_attempt_id = Some(attempt_id);
-                                rt.mic = Some(handle);
-                            }
-                            Err(_) => {
-                                let cancel_req = next_req_id(rt, "dict-cancel");
-                                let _ = rt.state.queue_dictation_cancel(cancel_req, attempt_id);
-                                rt.state.last_dictation_error = Some(if rt.state.is_zh() {
-                                    "麦克风不可用或未授权".into()
-                                } else {
-                                    "Microphone unavailable or denied".into()
-                                });
-                            }
-                        }
-                        flush_to_stdout(rt);
-                    }
-                }
+                toggle_mic_capture(hwnd, rt);
             }
             NotchHit::Submit => {
-                rt.state.set_mode(AssistantMode::Ask);
                 let req = next_req_id(rt, "submit");
                 if rt.state.queue_submit(req).is_ok() {
                     rt.state.set_draft("");
@@ -424,6 +509,29 @@ mod win_impl {
                                                 && rt.active_attempt_id.is_some()
                                             {
                                                 stop_mic_if_any(rt, false);
+                                            }
+                                            if let Some((action, _mode)) =
+                                                rt.state.pending_shortcut_action.take()
+                                            {
+                                                match action {
+                                                    ShortcutActionKind::Summon => {
+                                                        rt.expanded = true;
+                                                    }
+                                                    ShortcutActionKind::ToggleDictation => {
+                                                        rt.expanded = true;
+                                                        toggle_mic_capture(hwnd, rt);
+                                                    }
+                                                    ShortcutActionKind::Takeover => {
+                                                        if let Some(turn) =
+                                                            rt.state.cua_turn.clone()
+                                                        {
+                                                            let req = next_req_id(rt, "takeover");
+                                                            let _ = rt
+                                                                .state
+                                                                .queue_takeover(req, turn.turn_id);
+                                                        }
+                                                    }
+                                                }
                                             }
                                             flush_to_stdout(rt);
                                             if exit {
@@ -589,7 +697,6 @@ mod win_impl {
                                 present_window(hwnd, rt);
                             }
                             VK_RETURN if rt.expanded => {
-                                rt.state.set_mode(AssistantMode::Ask);
                                 let req = next_req_id(rt, "submit");
                                 if rt.state.queue_submit(req).is_ok() {
                                     rt.state.set_draft("");

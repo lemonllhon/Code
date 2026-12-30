@@ -234,7 +234,7 @@ fn main() -> ExitCode {
                 "hasUpdater": false,
                 "offlineReady": true,
                 "nativeWindowSupported": cfg!(windows),
-                "capabilities": ["draft", "progress", "voiceCapture", "takeover"]
+                "capabilities": ["draft", "progress", "voiceCapture", "takeover", "pointerReadOnly"]
             });
             println!("{report}");
             ExitCode::SUCCESS

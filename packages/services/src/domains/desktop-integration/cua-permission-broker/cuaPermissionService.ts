@@ -19,6 +19,8 @@ import { createServiceDescriptor } from "#src/di/descriptors.js";
 // Type layer — type-only imports from the consolidated package (erased by TS
 // at compile time; Vite never resolves @lcode/lcode-cua for these).
 import type {
+  CuaAssistantCapabilities,
+  CuaConfirmedTargetReadResult,
   CuaPermissionState,
   CuaPermissionStatus,
   CuaPermissionStatusUnavailable,
@@ -26,11 +28,15 @@ import type {
   CuaPermissionStatusQueryOptions,
   CuaPermissionRestartResult,
   CuaPermissionRestartOptions,
+  CuaTargetWindowListResult,
+  CuaTargetWindowSummary,
   ICuaPermissionService as BrokerICuaPermissionService,
 } from "@lcode/lcode-cua/broker";
 
 // Re-export types for consumers.
 export type {
+  CuaAssistantCapabilities,
+  CuaConfirmedTargetReadResult,
   CuaPermissionState,
   CuaPermissionStatus,
   CuaPermissionStatusUnavailable,
@@ -38,6 +44,8 @@ export type {
   CuaPermissionStatusQueryOptions,
   CuaPermissionRestartResult,
   CuaPermissionRestartOptions,
+  CuaTargetWindowListResult,
+  CuaTargetWindowSummary,
 };
 
 // 只从 producer 的纯 ports subpath 复用值谓词。这里不能从 Node-only broker barrel

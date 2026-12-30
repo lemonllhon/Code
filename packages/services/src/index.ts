@@ -298,12 +298,16 @@ export { IMcpSyncService } from "#src/domains/extensions/mcp-sync/mcpSync.js";
 export { IPluginSyncService } from "#src/domains/extensions/plugin-sync/pluginSync.js";
 export {
   ICuaPermissionService,
+  type CuaAssistantCapabilities,
+  type CuaConfirmedTargetReadResult,
   type CuaPermissionState,
   type CuaPermissionRestartOptions,
   type CuaPermissionStatus,
   type CuaPermissionStatusQueryOptions,
   type CuaPermissionStatusResult,
   type CuaPermissionStatusUnavailable,
+  type CuaTargetWindowListResult,
+  type CuaTargetWindowSummary,
   isCuaPermissionStatusAvailable,
 } from "#src/domains/desktop-integration/cua-permission-broker/cuaPermissionService.js";
 export {

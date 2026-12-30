@@ -87,6 +87,9 @@ export const desktopAssistantZhCN = {
   "desktopAssistant.toast.localOnly": "桌面助手仅支持本机工作区，无法绑定远端会话",
   "desktopAssistant.toast.launchFailed": "无法启动桌面助手：{error}",
   "voiceInput.composer.error.busy": "麦克风正被其他窗口或桌面助手占用，请先结束另一处录音",
+  "settings.shortcuts.command.summonDesktopAssistant": "唤起桌面助手（系统全局）",
+  "settings.shortcuts.command.desktopAssistantVoiceInput": "桌面助手语音听写（系统全局）",
+  "settings.shortcuts.command.desktopAssistantTakeOver": "桌面助手快速接管电脑（系统全局）",
 };
 
 export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, string> = {
@@ -182,4 +185,9 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "desktopAssistant.toast.localOnly": "Desktop assistant only supports local workspaces",
   "desktopAssistant.toast.launchFailed": "Unable to start desktop assistant: {error}",
   "voiceInput.composer.error.busy": "Microphone is busy in another window or the desktop assistant",
+  "settings.shortcuts.command.summonDesktopAssistant": "Summon desktop assistant (system-wide)",
+  "settings.shortcuts.command.desktopAssistantVoiceInput":
+    "Desktop assistant voice dictation (system-wide)",
+  "settings.shortcuts.command.desktopAssistantTakeOver":
+    "Desktop assistant quick takeover (system-wide)",
 };

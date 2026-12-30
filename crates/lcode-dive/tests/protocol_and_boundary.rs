@@ -9,9 +9,11 @@ use lcode_dive::notch_ui::{render_notch, NotchDetail, NotchHit};
 use lcode_dive::protocol::{
     parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
     AssistantToHostMessage, BindingStateKind, BindingSummary, BridgeErrorCode, CuaTurnSummary,
-    DictationEventKind, HostToAssistantMessage, LocaleKind, ModeCapabilities, ProgressPhase,
-    ShutdownReason, SubmitAckStatus, TakeoverPhase, TakeoverProjection, ThemeKind, VoiceSummary,
-    BRIDGE_PROTOCOL, BRIDGE_VERSION, MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
+    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
+    PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind, ShutdownReason,
+    SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate, TargetPreviewMode,
+    TargetPreviewStatus, TargetScope, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
 };
 use lcode_dive::state::MinimalShellState;
 use serde::Deserialize;
@@ -580,4 +582,158 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
         .unwrap();
     let collapsed = render_notch(&state, false, NotchDetail::Compact, &[0.0; 12]);
     assert_eq!(collapsed.hit_test(collapsed.width as f32 - 40.0, 20.0), NotchHit::Takeover);
+}
+
+#[test]
+fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to_original_approval()
+{
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![
+                AssistantCapability::Draft,
+                AssistantCapability::Progress,
+                AssistantCapability::VoiceCapture,
+                AssistantCapability::Takeover,
+                AssistantCapability::PointerReadOnly,
+            ],
+            binding: Some(BindingSummary {
+                binding_id: "bind-p2".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: true,
+                    act: true,
+                },
+            }),
+        })
+        .unwrap();
+
+    // Look mode refuses submit before explicit target preview & confirmation.
+    state.set_draft("解释一下这个按钮");
+    state.set_mode(AssistantMode::Look);
+    assert_eq!(state.queue_submit("req-look-unconfirmed"), Err(BridgeErrorCode::ModeNotAllowed));
+
+    // Request preview -> receive protected password field -> confirm MUST fail closed.
+    state
+        .queue_target_preview_request("req-prev-pwd", TargetPreviewMode::Look, Some(TargetScope::Pointer), None)
+        .unwrap();
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::TargetPreviewRequest {
+            mode: TargetPreviewMode::Look,
+            ..
+        })
+    ));
+    state
+        .handle_host_message(HostToAssistantMessage::TargetPreview {
+            request_id: "req-prev-pwd".into(),
+            binding_id: "bind-p2".into(),
+            binding_generation: 1,
+            mode: TargetPreviewMode::Look,
+            status: TargetPreviewStatus::ProtectedField,
+            reason_code: Some("protected_field".into()),
+            candidates: vec![],
+            selected_target: None,
+        })
+        .unwrap();
+    assert!(!state.confirm_selected_target());
+    assert_eq!(state.queue_submit("req-look-pwd"), Err(BridgeErrorCode::ModeNotAllowed));
+    let pwd_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(
+        !pwd_frame.hits.iter().any(|h| h.hit == NotchHit::ConfirmTarget),
+        "protected field must not expose ConfirmTarget hit region"
+    );
+
+    // Receive valid target preview -> explicit confirm -> submit attaches targetRef.refId.
+    state
+        .handle_host_message(HostToAssistantMessage::TargetPreview {
+            request_id: "req-prev-ok".into(),
+            binding_id: "bind-p2".into(),
+            binding_generation: 1,
+            mode: TargetPreviewMode::Look,
+            status: TargetPreviewStatus::Ready,
+            reason_code: None,
+            candidates: vec![TargetCandidate {
+                pid: 4321,
+                window_id: 12,
+                app_display_name: "Notes".into(),
+                window_title: "Meeting".into(),
+                focused: true,
+            }],
+            selected_target: Some(SelectedTarget {
+                ref_id: "tref-look-1".into(),
+                pid: 4321,
+                window_id: 12,
+                app_display_name: "Notes".into(),
+                window_title: "Meeting".into(),
+                scope: TargetScope::Pointer,
+                scope_summary: "Notes · 指针下控件".into(),
+                data_sent_to_model_summary: "仅发送只读角色与名称，不截整屏".into(),
+                protected_field: false,
+                expires_at_ms: 9_999_999,
+            }),
+        })
+        .unwrap();
+    let ready_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(ready_frame.hits.iter().any(|h| h.hit == NotchHit::ConfirmTarget));
+    assert!(state.confirm_selected_target());
+    state.queue_submit("req-look-ok").unwrap();
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::Submit {
+            mode: AssistantMode::Look,
+            target_ref: Some(ref t),
+            ..
+        }) if t.ref_id == "tref-look-1"
+    ));
+
+    // Switching mode clears any prior confirmation (never widens/reuses).
+    state.set_mode(AssistantMode::Act);
+    assert!(!state.target_confirmed);
+    assert!(state.selected_target.is_none());
+
+    // Pending approval renders ONLY OpenApproval jump button (zero local approve bypass).
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-p2".into(),
+            binding_generation: 1,
+            progress_seq: 1,
+            phase: ProgressPhase::WaitingApproval,
+            step_summary: Some("Type into Remark field".into()),
+            target_app_display_name: Some("Notes".into()),
+            active_foreground_execution_id: Some("exec-1".into()),
+            cua_turn: None,
+            takeover_state: None,
+            pending_approval: Some(PendingApprovalSummary {
+                interaction_id: "int-5".into(),
+                summary: "Type into Remark field".into(),
+                scope_display_name: "ComputerUse".into(),
+            }),
+        })
+        .unwrap();
+    let approval_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(approval_frame.hits.iter().any(|h| h.hit == NotchHit::OpenApproval));
+
+    // ShortcutAction::ToggleDictation records action without auto-submitting.
+    state
+        .handle_host_message(HostToAssistantMessage::ShortcutAction {
+            binding_id: "bind-p2".into(),
+            binding_generation: 1,
+            action: ShortcutActionKind::ToggleDictation,
+            trigger_mode: Some(DictationTriggerMode::ClickToToggle),
+        })
+        .unwrap();
+    assert_eq!(
+        state.pending_shortcut_action,
+        Some((
+            ShortcutActionKind::ToggleDictation,
+            Some(DictationTriggerMode::ClickToToggle)
+        ))
+    );
+    assert!(state.drain_next_outbound().is_none());
 }

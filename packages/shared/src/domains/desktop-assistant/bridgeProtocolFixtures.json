@@ -260,6 +260,122 @@
         "code": "invalid_frame",
         "message": "Malformed host message"
       }
+    },
+    {
+      "name": "assistant_target_preview_request_look",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.targetPreviewRequest",
+        "requestId": "req-preview-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "mode": "look",
+        "scope": "pointer",
+        "selectedWindow": { "pid": 4321, "windowId": 12 }
+      }
+    },
+    {
+      "name": "host_target_preview_ready",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.targetPreview",
+        "requestId": "req-preview-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "mode": "look",
+        "status": "ready",
+        "candidates": [
+          {
+            "pid": 4321,
+            "windowId": 12,
+            "appDisplayName": "Notes",
+            "windowTitle": "Meeting Notes",
+            "focused": true
+          }
+        ],
+        "selectedTarget": {
+          "refId": "tref-001",
+          "pid": 4321,
+          "windowId": 12,
+          "appDisplayName": "Notes",
+          "windowTitle": "Meeting Notes",
+          "scope": "pointer",
+          "scopeSummary": "Notes · 指针下控件只读信息",
+          "dataSentToModelSummary": "仅发送确认后的控件角色、名称与说明，不含密码框与整屏截图",
+          "protectedField": false,
+          "expiresAtMs": 1767200060000
+        }
+      }
+    },
+    {
+      "name": "host_target_preview_protected_field",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.targetPreview",
+        "requestId": "req-preview-2",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "mode": "look",
+        "status": "protected_field",
+        "reasonCode": "protected_field",
+        "candidates": []
+      }
+    },
+    {
+      "name": "host_shortcut_action_toggle_dictation",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.shortcutAction",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "action": "toggleDictation",
+        "triggerMode": "clickToToggle"
+      }
+    },
+    {
+      "name": "host_progress_waiting_approval",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.progress",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "progressSeq": 5,
+        "phase": "waitingApproval",
+        "stepSummary": "Waiting for approval",
+        "pendingApproval": {
+          "interactionId": "int-approve-1",
+          "summary": "Click Save button in Notes",
+          "scopeDisplayName": "Computer Use"
+        }
+      }
+    },
+    {
+      "name": "assistant_submit_look_with_target",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-submit-look-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 3,
+        "text": "解释一下这个按钮",
+        "mode": "look",
+        "targetRef": { "refId": "tref-001" }
+      }
+    },
+    {
+      "name": "assistant_submit_act_with_target",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-submit-act-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 4,
+        "text": "把这段文字填到备注栏，先别提交",
+        "mode": "act",
+        "targetRef": { "refId": "tref-001" }
+      }
     }
   ],
   "invalid": [
@@ -448,6 +564,42 @@
         "bindingGeneration": 1,
         "controlKind": "takeOverComputerUse",
         "status": "retrying"
+      }
+    },
+    {
+      "name": "target_preview_disallowed_ask_mode",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.targetPreviewRequest",
+        "requestId": "req-prev-bad-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "mode": "ask"
+      }
+    },
+    {
+      "name": "target_preview_forged_extra_field",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.targetPreviewRequest",
+        "requestId": "req-prev-bad-2",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "mode": "look",
+        "captureFullScreen": true
+      }
+    },
+    {
+      "name": "shortcut_action_unknown_kind",
+      "direction": "hostToAssistant",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "host.shortcutAction",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "action": "autoSubmit"
       }
     }
   ]

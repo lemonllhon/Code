@@ -296,7 +296,67 @@ export interface CuaPermissionRestartOptions {
   [key: string]: unknown;
 }
 
+export interface CuaAssistantCapabilities {
+  cuaEnabled: boolean;
+  helperCompatible: boolean;
+  permissionsReady: boolean;
+  pointerContextAvailable: boolean;
+  helperVersion?: string;
+  reason?: string;
+}
+
+export interface CuaTargetWindowSummary {
+  pid: number;
+  windowId: number;
+  appDisplayName: string;
+  windowTitle: string;
+  focused: boolean;
+}
+
+export type CuaTargetWindowListResult =
+  | {
+      ok: true;
+      windows: CuaTargetWindowSummary[];
+      pointerContextAvailable: boolean;
+    }
+  | {
+      ok: false;
+      reason: "unavailable" | "permission-required" | "helper-incompatible" | "window-list-failed";
+    };
+
+export type CuaConfirmedTargetReadResult =
+  | {
+      ok: true;
+      appDisplayName: string;
+      windowTitle: string;
+      scope: "windowSummary" | "pointer";
+      scopeSummary: string;
+      contextText: string;
+    }
+  | {
+      ok: false;
+      reason:
+        | "unavailable"
+        | "protected_field"
+        | "window_changed"
+        | "pointer_unavailable"
+        | "permission_required";
+    };
+
 export interface ICuaPermissionService {
+  probeAssistantCapabilities?(
+    workspacePath: string,
+    workspaceIdentity?: string,
+  ): Promise<CuaAssistantCapabilities>;
+  listTargetWindows?(
+    workspacePath: string,
+    workspaceIdentity?: string,
+  ): Promise<CuaTargetWindowListResult>;
+  readConfirmedTargetScope?(
+    workspacePath: string,
+    workspaceIdentity: string | undefined,
+    target: { pid: number; windowId: number; scope: "windowSummary" | "pointer" },
+  ): Promise<CuaConfirmedTargetReadResult>;
   testInput(
     workspacePath: string,
     workspaceIdentity: string | undefined,

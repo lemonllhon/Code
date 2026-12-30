@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
+import {
+  assistantTargetPreviewRequestSchema,
+  hostShortcutActionSchema,
+  hostTargetPreviewSchema,
+} from "./bridgeP2Schemas.js";
+export * from "./bridgeP2Schemas.js";
 
 export const DESKTOP_ASSISTANT_BRIDGE_PROTOCOL = "lcode-dive-bridge" as const;
 export const DESKTOP_ASSISTANT_BRIDGE_VERSION = 1 as const;
@@ -193,6 +199,7 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
       expectedTurnId: nonEmptyIdSchema,
     })
     .strict(),
+  assistantTargetPreviewRequestSchema,
   z
     .object({
       type: z.literal("assistant.error"),
@@ -335,6 +342,8 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       turnId: nonEmptyIdSchema.optional(),
     })
     .strict(),
+  hostTargetPreviewSchema,
+  hostShortcutActionSchema,
   z
     .object({
       type: z.literal("host.shutdown"),

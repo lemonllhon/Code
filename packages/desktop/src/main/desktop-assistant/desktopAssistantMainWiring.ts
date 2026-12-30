@@ -1,8 +1,13 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, globalShortcut } from "electron";
 import { resolve } from "node:path";
 import { HostMessageTypes, PlatformChannels } from "@lcode/shared";
+import {
+  configureQuickConversationShortcuts,
+  setQuickConversationShortcutRecording,
+} from "../windows/desktopQuickConversationWindows.js";
 import { registerDesktopAssistantIpcHandlers } from "../ipc/desktopMainIpcDesktopAssistant.js";
 import { createDesktopAssistantMainController } from "./desktopAssistantMainController.js";
+import { createDesktopAssistantShortcutOwner } from "./desktopAssistantShortcuts.js";
 
 /** 装配主进程桌面助手控制器、窗口生命周期钩子与 IPC，保持 main/index.ts 精简。 */
 export function createAppDesktopAssistantController(deps: {
@@ -68,6 +73,12 @@ export function createAppDesktopAssistantController(deps: {
     },
   });
 
+  const shortcuts = createDesktopAssistantShortcutOwner(globalShortcut, {
+    onSummon: () => void controller.triggerGlobalAction("summon"),
+    onVoiceInput: () => void controller.triggerGlobalAction("toggleDictation"),
+    onTakeOver: () => void controller.triggerGlobalAction("takeover"),
+  });
+
   app.on("browser-window-created", (_, win) => {
     win.on("minimize", () => controller.onOwnerWindowMinimized(win.id));
     win.on("closed", () => controller.onOwnerWindowClosed(win.id));
@@ -83,6 +94,20 @@ export function createAppDesktopAssistantController(deps: {
 
   return {
     ...controller,
+    configureShortcuts: (overrides: Record<string, string[]> | undefined, paused: boolean) => {
+      configureQuickConversationShortcuts(overrides, paused);
+      shortcuts.configure(overrides, paused);
+      controller.setShortcutsStatus(shortcuts.status());
+    },
+    setShortcutRecording: (paused: boolean) => {
+      setQuickConversationShortcutRecording(paused);
+      shortcuts.setRecording(paused);
+      controller.setShortcutsStatus(shortcuts.status());
+    },
+    shutdown: async () => {
+      shortcuts.dispose();
+      await controller.shutdown();
+    },
     registerIpc: () =>
       registerDesktopAssistantIpcHandlers({ logger: deps.logger, assistant: controller }),
     bindCuaHostCallbacks: (

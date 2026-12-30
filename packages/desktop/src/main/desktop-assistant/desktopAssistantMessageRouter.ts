@@ -7,6 +7,7 @@ import {
   type DesktopAssistantMode,
   type DesktopAssistantModeCapabilities,
   type DesktopAssistantNavDestination,
+  type DesktopAssistantTargetScope,
   type HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import type {
@@ -20,6 +21,8 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     workspacePath: string;
     workspaceIdentity?: string;
     sessionId: string;
+    bindingId: string;
+    bindingGeneration: number;
     requestId: string;
     text: string;
     mode: DesktopAssistantMode;
@@ -29,6 +32,21 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     commandId?: string;
     reasonCode?: string;
   }>;
+  requestTargetPreview?(params: {
+    ownerHostId: string;
+    workspacePath: string;
+    workspaceIdentity?: string;
+    bindingId: string;
+    bindingGeneration: number;
+    mode: "look" | "act";
+    scope?: DesktopAssistantTargetScope;
+    selectedWindow?: { pid: number; windowId: number };
+  }): Promise<
+    Omit<
+      Extract<HostToAssistantMessage, { type: "host.targetPreview" }>,
+      "type" | "requestId" | "bindingId" | "bindingGeneration"
+    >
+  >;
   stopExecution(params: {
     ownerHostId: string;
     workspacePath: string;
@@ -190,6 +208,19 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       ctx.send(rejected);
       return;
     }
+    if ((msg.mode === "look" || msg.mode === "act") && !msg.targetRef?.refId) {
+      const rejected: HostToAssistantMessage = {
+        type: "host.submitAck",
+        requestId: msg.requestId,
+        bindingId: msg.bindingId,
+        bindingGeneration: msg.bindingGeneration,
+        status: "rejected",
+        reasonCode: "target_required",
+      };
+      current.seenRequests.set(msg.requestId, rejected);
+      ctx.send(rejected);
+      return;
+    }
     current.seenRequests.set(msg.requestId, {
       type: "host.submitAck",
       requestId: msg.requestId,
@@ -203,6 +234,8 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
         workspacePath: current.workspacePath,
         workspaceIdentity: current.workspaceIdentity,
         sessionId: current.sessionId,
+        bindingId: msg.bindingId,
+        bindingGeneration: msg.bindingGeneration,
         requestId: msg.requestId,
         text: msg.text,
         mode: msg.mode,
@@ -290,6 +323,46 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
     }
     if (msg.type === "assistant.submit") {
       await handleSubmit(current, msg);
+    } else if (msg.type === "assistant.targetPreviewRequest") {
+      if (!current.modeCapabilities[msg.mode] || !ctx.hostPort.requestTargetPreview) {
+        ctx.send({
+          type: "host.targetPreview",
+          requestId: msg.requestId,
+          bindingId: msg.bindingId,
+          bindingGeneration: msg.bindingGeneration,
+          mode: msg.mode,
+          status: "capability_unavailable",
+          reasonCode: "mode_not_allowed",
+          candidates: [],
+        });
+        return;
+      }
+      const preview = await ctx.hostPort
+        .requestTargetPreview({
+          ownerHostId: current.ownerHostId,
+          workspacePath: current.workspacePath,
+          workspaceIdentity: current.workspaceIdentity,
+          bindingId: msg.bindingId,
+          bindingGeneration: msg.bindingGeneration,
+          mode: msg.mode,
+          scope: msg.scope,
+          selectedWindow: msg.selectedWindow,
+        })
+        .catch(() => ({
+          mode: msg.mode,
+          status: "window_unavailable" as const,
+          reasonCode: "target_preview_failed",
+          candidates: [],
+        }));
+      if (ctx.getBinding() === current && current.hostAlive) {
+        ctx.send({
+          type: "host.targetPreview",
+          requestId: msg.requestId,
+          bindingId: msg.bindingId,
+          bindingGeneration: msg.bindingGeneration,
+          ...preview,
+        });
+      }
     } else if (msg.type === "assistant.dictationStart") {
       await ctx.dictation.handleStart(current.ownerHostId, msg);
     } else if (msg.type === "assistant.dictationAudio") {

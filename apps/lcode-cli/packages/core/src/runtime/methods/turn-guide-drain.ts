@@ -67,10 +67,11 @@ export async function drainInlineGuideForNextRequest(
     state.turnTraceContext = { ...state.turnTraceContext, queryId: nextQueryId };
   }
   if ((drained.toolDisallowlist?.length ?? 0) > 0) {
-    // automation guide 不会重新 start turn，必须把限制合并到当前 loop state。
+    // automation / 桌面助手只读模式 guide 不会重新 start turn，必须单调收紧当前 loop 与 activeTurn 限制。
     state.toolDisallowlist = [
       ...new Set([...(state.toolDisallowlist ?? []), ...(drained.toolDisallowlist ?? [])]),
     ];
+    activeTurn.toolDisallowlist = state.toolDisallowlist;
   }
   state.repeatedToolCallSignature = undefined;
   state.repeatedToolCallStreakCount = 0;

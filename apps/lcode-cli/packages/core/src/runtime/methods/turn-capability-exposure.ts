@@ -72,17 +72,30 @@ export function projectTurnRequestTools(
     };
     return tools;
   }
-  return projectTurnCapabilities(runtime, state, eligible);
+  return projectTurnCapabilities(runtime, state, eligible, disallowed);
 }
 
 export function projectTurnCapabilities(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
   eligible: ModelToolContract[],
+  disallowed: ReadonlySet<string> | null = buildTurnDisallowedTools(state),
 ): ModelToolContract[] {
+  // 根因：full 暴露模式下仅过滤工具表而未挂 capabilityRequest.admit 时，模型强行返回
+  // 非 "*" 禁用名单内的写工具或子代理调用仍会进入执行器。
+  // 修复依据：只要本轮存在显式 disallowed 集合，在各早退分支统一保留 fail-closed admit 拦截。
+  const disallowedFallback =
+    disallowed && disallowed.size > 0
+      ? {
+          tools: eligible,
+          candidateCount: eligible.length,
+          admit: (name: string) =>
+            disallowed.has("*") || disallowed.has(name) ? ("not_exposed" as const) : undefined,
+        }
+      : undefined;
   const mode = CapabilityExposureModeSchema.parse(runtime.config.capabilityExposure ?? "full");
   if (mode === "full") {
-    state.capabilityRequest = undefined;
+    state.capabilityRequest = disallowedFallback;
     return eligible;
   }
   const mcpOnly =
@@ -94,14 +107,14 @@ export function projectTurnCapabilities(
     isAutomationMutationRestrictedTurn(state) ||
     state.capabilityExposureExcluded
   ) {
-    state.capabilityRequest = undefined;
+    state.capabilityRequest = disallowedFallback;
     return runtime.registry.get(TOOL_SEARCH_NAME) === toolSearchToolEntry &&
       eligible.some((tool) => tool.name === TOOL_SEARCH_NAME)
       ? eligible.filter((tool) => tool.name !== TOOL_SEARCH_NAME)
       : eligible;
   }
   if (mode === "grouped" && runtime.registry.get(TOOL_SEARCH_NAME) !== toolSearchToolEntry) {
-    state.capabilityRequest = undefined;
+    state.capabilityRequest = disallowedFallback;
     return eligible;
   }
   const finish = beginLocalTurnPreparation(

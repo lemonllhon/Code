@@ -2,11 +2,7 @@ import "./lifecycle/desktopEarlyDataBaseDirBootstrap.js";
 import "./lifecycle/desktopEarlyChromiumHardwareAccelerationBootstrap.js";
 import { createLocalTtftExporter } from "./telemetry/localTtftExporter.js";
 import { removeRetiredEmbeddedStorage } from "./lifecycle/retiredEmbeddedStorage.js";
-import {
-  configureQuickConversationShortcuts,
-  setQuickConversationShortcutRecording,
-  isQuickConversationWindow,
-} from "./windows/desktopQuickConversationWindows.js";
+import { isQuickConversationWindow } from "./windows/desktopQuickConversationWindows.js";
 /* eslint-disable max-lines */
 import armsRum from "@arms/rum-electron";
 import {
@@ -1416,7 +1412,7 @@ function setShortcutRecordingActive(active: boolean, ownerWebContentsId: number 
     return;
   }
   shortcutRecordingActive = active;
-  setQuickConversationShortcutRecording(active);
+  desktopAssistantController.setShortcutRecording(active);
   if (!active) {
     shortcutRecordingOwnerWebContentsId = null;
   }
@@ -1444,7 +1440,10 @@ function rebuildMenu() {
   void Promise.all([resolveLCodeEndpointSelection(), mainSettingService.get()]).then(
     ([lcodeEndpointSelection, settings]) => {
       if (quickGeneration === quickShortcutRebuildGeneration)
-        configureQuickConversationShortcuts(settings.shortcutBindings, shortcutRecordingActive);
+        desktopAssistantController.configureShortcuts(
+          settings.shortcutBindings,
+          shortcutRecordingActive,
+        );
       rebuildApplicationMenu({
         currentApplicationLocale,
         lcodeEndpointSelection,

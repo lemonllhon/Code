@@ -1,10 +1,14 @@
 import type {
+  CuaAssistantCapabilities,
+  CuaConfirmedTargetReadResult,
   CuaPermissionState,
   CuaPermissionStatus,
   CuaPermissionStatusQueryOptions,
   CuaPermissionStatusResult,
   CuaPermissionRestartOptions,
   CuaPermissionRestartResult,
+  CuaTargetWindowListResult,
+  CuaTargetWindowSummary,
   ICuaPermissionService,
 } from "./broker.d.ts";
 
@@ -18,11 +22,15 @@ export declare function shouldRunCuaScreenCaptureProbe(
 ): boolean;
 
 export type {
+  CuaAssistantCapabilities,
+  CuaConfirmedTargetReadResult,
   CuaPermissionState,
   CuaPermissionStatus,
   CuaPermissionStatusResult,
   CuaPermissionStatusQueryOptions,
   CuaPermissionRestartOptions,
   CuaPermissionRestartResult,
+  CuaTargetWindowListResult,
+  CuaTargetWindowSummary,
   ICuaPermissionService,
 };

@@ -99,6 +99,15 @@ export const desktopAssistantRuntimeSnapshotSchema = z
     sessionDisplayName: z.string().max(256).optional(),
     activeCuaTurnId: z.string().nullable().optional(),
     takeoverState: cuaTakeoverPhaseSchema.nullable().optional(),
+    pendingApprovalInteractionId: z.string().nullable().optional(),
+    shortcutsStatus: z
+      .object({
+        summonRegistered: z.boolean(),
+        voiceRegistered: z.boolean(),
+        takeoverRegistered: z.boolean(),
+      })
+      .strict()
+      .optional(),
     audioLeaseHolder: localAudioLeaseHolderSchema.nullable(),
     component: desktopAssistantComponentStatusSchema,
     diagnostics: z.array(desktopAssistantDiagnosticEntrySchema).max(32),
@@ -153,6 +162,7 @@ export const desktopAssistantNavigationEventSchema = z
     destination: desktopAssistantNavDestinationSchema,
     workspacePath: z.string().max(2_048).optional(),
     sessionId: z.string().max(256).optional(),
+    interactionId: z.string().max(256).optional(),
   })
   .strict();
 export type DesktopAssistantNavigationEvent = z.infer<typeof desktopAssistantNavigationEventSchema>;

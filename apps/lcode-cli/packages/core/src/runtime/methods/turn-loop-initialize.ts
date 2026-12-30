@@ -63,6 +63,9 @@ export function createRegularTurnLoopState(
   const turnRecallQuery =
     memoryCommand?.kind === "learn" ? undefined : resolveTurnRecallQuery(displayInput, options);
   const hydratedTurnRequest = hydrateTurnRequestStateWithLiveOverlays(this);
+  if (options?.toolDisallowlist?.length) {
+    activeTurn.toolDisallowlist = [...options.toolDisallowlist];
+  }
   return {
     foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
     orchestration: options?.intent?.orchestration
