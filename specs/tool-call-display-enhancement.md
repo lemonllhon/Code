@@ -30,6 +30,16 @@ Shell 与 Git 工具族统一使用终端命令卡片呈现：命令头可复制
 6. 已完成轮次末尾的纯 reasoning 与收口 TodoWrite 并入最后一个折叠阶段，仍 stream 的 reasoning 保持独立 plain 段；dev/office 标签折叠行为不变。
 7. `packages/ui/src/ToolCallBlocks/renderers/git.test.ts` 与 `packages/ui/src/v4/conversationWorkCollapsibleSections.test.ts` 覆盖上述场景并通过。
 
+## AskUserQuestion 回答文本回退解析
+
+- **背景与唯一口径**：CLI 工具执行完成后（`apps/lcode-cli/packages/core/src/tool/handlers/ask-user-question.ts`），会话库与回放载荷中 `state.output` 保存的是 `formatAskUserQuestionModelContent` 生成的固定英文包装文本，而非结构化 `{ answers }` 对象。若 UI 仅解析 JSON，历史与新会话中的已回答卡片都会误显示为「未提供回答」。
+- **解析优先级与边界**：`readAskUserQuestionAnswers` 仍优先解析结构化 JSON（`{ answers }`、`{ type: "answered" | "answered_custom" }` 及 `input.answers`）；未命中时，再由纯函数 `parseFormattedAskUserQuestionOutput`（`packages/ui/src/features/conversation/model/askUserQuestionTextParser.ts`）识别以下三种精确包装格式：
+  1. 空答复 / 自动继续：`The user did not provide answers to these questions. Continue using your best judgment; do not treat this as a rejection or invent a user preference.` → 返回 `{}`，由 `AskQuestionToolCallBlock` 渲染为「未回答，已自动继续」。
+  2. 全部回答：`User has answered your questions: ... . You can now continue with the user's answers in mind.` → 基于 `input.questions` 中的题面作为精确锚点逐项提取 `{ [question]: answer }`，允许题面与答案包含未转义双引号、逗号与换行，并剥离可选的 ` selected preview:\n...` 与 ` user notes: ...` 附加说明。
+  3. 部分跳过：`The user answered some questions and skipped N. Provided answers: ... . Continue with the provided answers and use your best judgment for the unanswered questions; do not invent user preferences.` → 仅返回已回答项，未回答项仍显示「未提供回答」。
+- **兼容性约束**：不解析无固定包装句的裸键值对文本（如旧版 Claude ACP 的 `"Choose"="One"`），保持 `packages/ui/test/nonCliAcpRetirement.test.ts` 约束；`raw.rawOutput`、`raw.output` 与 `content` 数组中的包装文本沿用同一解析函数，不新增状态或协议字段。
+- **验收场景**：`packages/ui/src/features/conversation/model/askUserQuestion.test.ts` 覆盖线上真实输出、题面含未转义引号、多题（含答案内 `, "q2"=` 干扰）、部分跳过、空答复自动继续、`selected preview:` / `user notes:` 附加说明、嵌套 `content` 文本、既有 JSON 格式与裸文本拒收。
+
 ## 生成物
 
 `tool-identity.ts` 属于 OAuth Worker 的内嵌输入。新增 Git 族后，按 `node scripts/build-auth-plugin-worker.mjs` 重建 `worker-source.ts`（产物由 3068216 字节增至 3068222 字节）。重生成须确定性：连续两次重建产物一致，且库存中 Worker 条目哈希同步为最终产物。

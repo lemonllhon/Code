@@ -1,3 +1,5 @@
+import { parseFormattedAskUserQuestionOutput } from "./askUserQuestionTextParser.js";
+
 type LCodeUserQuestionAnswers = Record<string, unknown>;
 
 type AskUserQuestionType = "single" | "multiple";
@@ -274,52 +276,61 @@ export function readAskUserQuestionInput(value: {
   return value.input;
 }
 
+function readAskUserQuestionOutputAnswers(
+  output: unknown,
+  input: unknown,
+  questionTexts: readonly string[],
+): LCodeUserQuestionAnswers | undefined {
+  const nestedAnswers = readNestedAskUserQuestionAnswers(output);
+  if (nestedAnswers) {
+    return nestedAnswers;
+  }
+  const parsedLCodeOutputAnswers = parseLCodeAskUserQuestionOutput(output, input);
+  if (parsedLCodeOutputAnswers) {
+    return parsedLCodeOutputAnswers;
+  }
+  // 原因：CLI 将已完成的 AskUserQuestion 输出序列化为固定英文包装文本，
+  // 仅解析 JSON 会导致回答卡片回退为「未提供回答」。
+  // 依据：回退解析 ask-user-question.ts 的三种精确格式，且保留裸旧文本拒收边界。
+  return parseFormattedAskUserQuestionOutput(output, questionTexts);
+}
+
 export function readAskUserQuestionAnswers(value: {
   input?: unknown;
   output?: unknown;
   raw?: unknown;
 }): LCodeUserQuestionAnswers | undefined {
-  const nestedOutputAnswers = readNestedAskUserQuestionAnswers(value.output);
-  if (nestedOutputAnswers) {
-    return nestedOutputAnswers;
-  }
-  const parsedLCodeOutputAnswers = parseLCodeAskUserQuestionOutput(
-    value.output,
-    readAskUserQuestionInput(value),
-  );
-  if (parsedLCodeOutputAnswers) {
-    return parsedLCodeOutputAnswers;
+  const input = readAskUserQuestionInput(value);
+  const questionTexts = normalizeAskUserQuestionInput(input).questions.map((item) => item.question);
+  const outputAnswers = readAskUserQuestionOutputAnswers(value.output, input, questionTexts);
+  if (outputAnswers) {
+    return outputAnswers;
   }
   if (isPlainRecord(value.input) && isPlainRecord(value.input.answers)) {
     return value.input.answers;
   }
   if (isPlainRecord(value.raw)) {
-    const nestedRawOutputAnswers = readNestedAskUserQuestionAnswers(value.raw.rawOutput);
-    if (nestedRawOutputAnswers) {
-      return nestedRawOutputAnswers;
-    }
-    const parsedRawLCodeOutputAnswers = parseLCodeAskUserQuestionOutput(
+    const rawOutputAnswers = readAskUserQuestionOutputAnswers(
       value.raw.rawOutput,
-      readAskUserQuestionInput(value),
+      input,
+      questionTexts,
     );
-    if (parsedRawLCodeOutputAnswers) {
-      return parsedRawLCodeOutputAnswers;
+    if (rawOutputAnswers) {
+      return rawOutputAnswers;
     }
-    const nestedRawAnswers = readNestedAskUserQuestionAnswers(value.raw.output);
-    if (nestedRawAnswers) {
-      return nestedRawAnswers;
-    }
-    const parsedRawLCodeAnswers = parseLCodeAskUserQuestionOutput(
+    const rawFallbackOutputAnswers = readAskUserQuestionOutputAnswers(
       value.raw.output,
-      readAskUserQuestionInput(value),
+      input,
+      questionTexts,
     );
-    if (parsedRawLCodeAnswers) {
-      return parsedRawLCodeAnswers;
+    if (rawFallbackOutputAnswers) {
+      return rawFallbackOutputAnswers;
     }
     const nestedRawContentAnswers = readNestedAskUserQuestionAnswers(value.raw.content);
     if (nestedRawContentAnswers) {
       return nestedRawContentAnswers;
     }
+    return parseFormattedAskUserQuestionOutput(value.raw.content, questionTexts);
   }
   return undefined;
 }
