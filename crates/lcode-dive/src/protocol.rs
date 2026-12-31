@@ -748,8 +748,12 @@ fn precheck_raw(raw_line: &str) -> Result<Value, ParseError> {
             "Bridge frame exceeded 64 KiB limit",
         ));
     }
-    let value: Value = serde_json::from_str(raw_line)
-        .map_err(|_| ParseError::new(BridgeErrorCode::InvalidFrame, "Bridge frame is not valid JSON"))?;
+    let value: Value = serde_json::from_str(raw_line).map_err(|_| {
+        ParseError::new(
+            BridgeErrorCode::InvalidFrame,
+            "Bridge frame is not valid JSON",
+        )
+    })?;
     let Some(obj) = value.as_object() else {
         return Err(ParseError::new(
             BridgeErrorCode::InvalidFrame,
@@ -759,7 +763,8 @@ fn precheck_raw(raw_line: &str) -> Result<Value, ParseError> {
     let msg_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
     if msg_type == "assistant.hello" || msg_type == "host.helloAck" {
         let proto_ok = obj.get("protocol").and_then(Value::as_str) == Some(BRIDGE_PROTOCOL);
-        let ver_ok = obj.get("protocolVersion").and_then(Value::as_u64) == Some(BRIDGE_VERSION as u64);
+        let ver_ok =
+            obj.get("protocolVersion").and_then(Value::as_u64) == Some(BRIDGE_VERSION as u64);
         if !proto_ok || !ver_ok {
             return Err(ParseError::new(
                 BridgeErrorCode::UnsupportedVersion,
@@ -900,9 +905,9 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
             if pcm_base64.len() < 4 || pcm_base64.len() > 4_400 || pcm_base64.len() % 4 != 0 {
                 return invalid("Invalid PCM base64 length");
             }
-            let decoded = STANDARD
-                .decode(pcm_base64)
-                .map_err(|_| ParseError::new(BridgeErrorCode::InvalidFrame, "Invalid PCM base64"))?;
+            let decoded = STANDARD.decode(pcm_base64).map_err(|_| {
+                ParseError::new(BridgeErrorCode::InvalidFrame, "Invalid PCM base64")
+            })?;
             if decoded.is_empty() {
                 return invalid("Empty PCM frame");
             }

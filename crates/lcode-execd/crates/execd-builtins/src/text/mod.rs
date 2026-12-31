@@ -3,9 +3,9 @@ mod path_env;
 mod stream_lines;
 mod structured_data;
 
+use execd_vfs::{resolve_read_path_with_extra_roots, ScopedReadPath, WorkspaceCache};
 use std::fs;
 use std::sync::Arc;
-use execd_vfs::{resolve_read_path_with_extra_roots, ScopedReadPath, WorkspaceCache};
 
 use crate::{BuiltinCtx, StepResult};
 
@@ -139,4 +139,3 @@ pub(super) fn unescape_c_string(s: &str) -> String {
     }
     out
 }
-

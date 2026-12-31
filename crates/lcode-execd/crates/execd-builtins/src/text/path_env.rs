@@ -1,7 +1,7 @@
-use std::path::Path;
+use crate::{BuiltinCtx, StepResult};
 use execd_os::find_in_path;
 use execd_vfs::{resolve_scoped_path, PathAccess};
-use crate::{BuiltinCtx, StepResult};
+use std::path::Path;
 
 pub fn builtin_pwd(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     for a in args {
@@ -53,7 +53,6 @@ pub fn builtin_cd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
         StepResult::ok(Vec::new())
     }
 }
-
 
 pub fn builtin_path_helpers(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResult {
     match cmd {
@@ -133,4 +132,3 @@ pub fn builtin_path_helpers(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> Ste
         _ => StepResult::Unsupported,
     }
 }
-

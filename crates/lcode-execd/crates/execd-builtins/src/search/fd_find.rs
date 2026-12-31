@@ -1,7 +1,7 @@
+use super::{compile_glob_set, display_rel_path};
+use crate::{BuiltinCtx, StepResult};
 use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
 use regex::{Regex, RegexBuilder};
-use crate::{BuiltinCtx, StepResult};
-use super::{compile_glob_set, display_rel_path};
 
 pub fn builtin_fd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
     let mut extensions: Vec<String> = Vec::new();
@@ -390,4 +390,3 @@ impl FdPattern {
         }
     }
 }
-

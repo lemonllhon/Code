@@ -189,7 +189,10 @@ fn try_match_namespace(clean_lines: &[String], idx: usize) -> Option<(String, us
     None
 }
 
-fn try_match_type_decl(clean_lines: &[String], idx: usize) -> Option<(&'static str, String, usize)> {
+fn try_match_type_decl(
+    clean_lines: &[String],
+    idx: usize,
+) -> Option<(&'static str, String, usize)> {
     let mut s = clean_lines[idx].trim();
     if let Some(after_t) = s.strip_prefix("template") {
         let after_t = after_t.trim_start();
@@ -345,8 +348,13 @@ fn try_match_callable(
     let after_paren = sub[close_paren_rel + 1..].trim_start();
 
     // Check what terminates the callable header
-    let (term_pos_in_after, has_body) = classify_post_param_tail(after_paren, enclosing_type.is_some())?;
-    let total_byte_pos = scan_start + close_paren_rel + 1 + (sub[close_paren_rel + 1..].len() - after_paren.len()) + term_pos_in_after;
+    let (term_pos_in_after, has_body) =
+        classify_post_param_tail(after_paren, enclosing_type.is_some())?;
+    let total_byte_pos = scan_start
+        + close_paren_rel
+        + 1
+        + (sub[close_paren_rel + 1..].len() - after_paren.len())
+        + term_pos_in_after;
     let header_end_idx = line_end_offsets
         .iter()
         .find(|&&(end_off, _)| total_byte_pos <= end_off)
@@ -412,8 +420,11 @@ fn find_param_open_paren(sub: &str) -> Option<usize> {
                     .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     .next()
                     .unwrap_or("");
-                if matches!(last_word, "__declspec" | "__attribute__" | "alignas" | "decltype")
-                    || (last_word.ends_with("_EXPORT") && last_word.chars().all(|c| !c.is_ascii_lowercase()))
+                if matches!(
+                    last_word,
+                    "__declspec" | "__attribute__" | "alignas" | "decltype"
+                ) || (last_word.ends_with("_EXPORT")
+                    && last_word.chars().all(|c| !c.is_ascii_lowercase()))
                 {
                     if let Some(close) = find_matching_paren(&sub[i..]) {
                         i += close + 1;
@@ -496,7 +507,8 @@ fn find_ctor_body_brace(after_paren: &str) -> Option<usize> {
                 return Some(i);
             }
             while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b':' | b'<' | b'>'))
+                && (bytes[i].is_ascii_alphanumeric()
+                    || matches!(bytes[i], b'_' | b':' | b'<' | b'>'))
             {
                 i += 1;
             }
@@ -540,9 +552,7 @@ fn extract_callable_name(prefix: &str) -> Option<String> {
             || before_op.ends_with(char::is_whitespace)
         {
             let qual_start = before_op
-                .rfind(|c: char| {
-                    !c.is_ascii_alphanumeric() && !matches!(c, '_' | ':' | '~')
-                })
+                .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | ':' | '~'))
                 .map(|pos| pos + 1)
                 .unwrap_or(0);
             return Some(p[qual_start..].split_whitespace().collect::<String>());
@@ -568,16 +578,11 @@ fn extract_callable_name(prefix: &str) -> Option<String> {
     Some(cand.to_string())
 }
 
-fn is_disallowed_callable_name(
-    name: &str,
-    prefix: &str,
-    enclosing_type: Option<&str>,
-) -> bool {
+fn is_disallowed_callable_name(name: &str, prefix: &str, enclosing_type: Option<&str>) -> bool {
     let bare = name.rsplit("::").next().unwrap_or(name);
     if matches!(
         bare,
-        "if"
-            | "for"
+        "if" | "for"
             | "while"
             | "switch"
             | "catch"

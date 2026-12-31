@@ -1477,12 +1477,8 @@ mod tests {
         fs::write(&other_file, b"nope\n").unwrap();
 
         let extra = vec![exec_logs.clone()];
-        let allowed = resolve_read_path_with_extra_roots(
-            &log_file.to_string_lossy(),
-            &ws,
-            Some(&ws),
-            &extra,
-        );
+        let allowed =
+            resolve_read_path_with_extra_roots(&log_file.to_string_lossy(), &ws, Some(&ws), &extra);
         assert!(matches!(allowed, Ok(ScopedReadPath::ExtraReadRootFile(_))));
 
         // Directories or missing files inside extra_read_roots still fall back
@@ -1564,11 +1560,16 @@ mod tests {
 
     #[test]
     fn concurrent_cold_tree_walks_coalesce_via_singleflight() {
-        let dir = std::env::temp_dir().join(format!("execd_vfs_singleflight_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("execd_vfs_singleflight_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("sub")).unwrap();
         for idx in 0..32 {
-            fs::write(dir.join("sub").join(format!("f_{idx}.ts")), b"export const x = 1;\n").unwrap();
+            fs::write(
+                dir.join("sub").join(format!("f_{idx}.ts")),
+                b"export const x = 1;\n",
+            )
+            .unwrap();
         }
 
         let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
@@ -1594,7 +1595,8 @@ mod tests {
 
     #[test]
     fn same_mtime_size_growth_invalidates_file_and_outline_cache() {
-        let dir = std::env::temp_dir().join(format!("execd_vfs_ntfs_append_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("execd_vfs_ntfs_append_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("append.ts");

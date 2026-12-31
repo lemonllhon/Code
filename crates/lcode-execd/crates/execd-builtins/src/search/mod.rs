@@ -109,4 +109,3 @@ pub fn display_rel_path(path: &Path, cwd: &Path, original_target: &str) -> Strin
     }
     path.to_string_lossy().replace('\\', "/")
 }
-

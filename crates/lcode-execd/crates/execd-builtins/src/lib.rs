@@ -860,7 +860,11 @@ fn expand_argv_with_globs(
     }
     let has_any_glob = argv.iter().skip(1).any(|w| w.has_unquoted_glob);
     if !has_any_glob {
-        return Some(argv.iter().map(|w| w.expand(&ctx.env, prior_status)).collect());
+        return Some(
+            argv.iter()
+                .map(|w| w.expand(&ctx.env, prior_status))
+                .collect(),
+        );
     }
 
     let prog = argv[0].expand(&ctx.env, prior_status);
@@ -1578,7 +1582,11 @@ mod tests {
         fs::write(dir.join("pkg/a/alpha.ts"), "export const alpha = 1;\n").unwrap();
         fs::write(dir.join("pkg/a/beta.ts"), "export const beta = 2;\n").unwrap();
         fs::write(dir.join("pkg/b/top.ts"), "export const top = 3;\n").unwrap();
-        fs::write(dir.join("pkg/b/deep/nested.ts"), "export const nested = 4;\n").unwrap();
+        fs::write(
+            dir.join("pkg/b/deep/nested.ts"),
+            "export const nested = 4;\n",
+        )
+        .unwrap();
         let log_file = exec_logs.join("call_abc-stdout.log");
         fs::write(&log_file, "line1\nerror TS2304: boom\nline3\n").unwrap();
         WorkspaceCache::global().invalidate_paths(&[]);

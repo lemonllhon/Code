@@ -77,7 +77,11 @@ pub struct TileDiffReport {
     pub max_tile_delta: f32,
 }
 
-pub fn diff_signatures(a: &TileSignature, b: &TileSignature, tile_threshold: f32) -> TileDiffReport {
+pub fn diff_signatures(
+    a: &TileSignature,
+    b: &TileSignature,
+    tile_threshold: f32,
+) -> TileDiffReport {
     let mut changed = 0usize;
     let mut max_delta = 0.0f32;
     for i in 0..TILE_COUNT {

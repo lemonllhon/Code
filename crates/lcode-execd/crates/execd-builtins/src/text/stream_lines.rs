@@ -1,12 +1,12 @@
-use std::cmp::Ordering;
-use execd_vfs::{decode_bytes_with_encoding, resolve_scoped_path, PathAccess, WorkspaceCache};
-use crate::outline::extract_outline_from_path;
-use crate::search::display_rel_path;
-use crate::{BuiltinCtx, StepResult};
 use super::{
     bytecount_newlines, read_inputs_as_string, read_scoped_file_bytes, split_lines_keep_ending,
     unescape_c_string,
 };
+use crate::outline::extract_outline_from_path;
+use crate::search::display_rel_path;
+use crate::{BuiltinCtx, StepResult};
+use execd_vfs::{decode_bytes_with_encoding, resolve_scoped_path, PathAccess, WorkspaceCache};
+use std::cmp::Ordering;
 
 pub fn builtin_echo(args: &[String]) -> StepResult {
     let mut no_newline = false;
@@ -102,7 +102,6 @@ pub fn builtin_printf(args: &[String]) -> StepResult {
     }
     StepResult::ok(out.into_bytes())
 }
-
 
 pub fn builtin_cat(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResult {
     let mut number_lines = false;
@@ -939,4 +938,3 @@ fn expand_tr_set(raw: &str) -> Option<Vec<char>> {
     }
     Some(out)
 }
-

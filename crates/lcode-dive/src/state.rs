@@ -4,11 +4,11 @@ use crate::protocol::{
     is_priority_control, ApprovalDecision, AssistantCapability, AssistantMode,
     AssistantPrefsSummary, AssistantToHostMessage, BindingStateKind, BindingSummary,
     BridgeErrorCode, ComputerUseSummary, ControlAckStatus, ControlKind, CuaTurnSummary,
-    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
-    ModeCapabilities, NavDestination, OverlayEventPayload, PendingApprovalSummary, ProgressPhase,
-    SelectedTarget, ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection,
-    TargetCandidate, TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope,
-    TargetWindowHandle, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
+    NavDestination, OverlayEventPayload, PendingApprovalSummary, ProgressPhase, SelectedTarget,
+    ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
+    TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
+    VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
@@ -35,9 +35,21 @@ pub fn classify_local_voice_reflex(
     if has_pending_approval {
         if matches!(
             norm.as_str(),
-            "确认" | "允许" | "允许一次" | "同意" | "好" | "好的" | "可以" | "confirm" | "allow" | "yes" | "ok"
+            "确认"
+                | "允许"
+                | "允许一次"
+                | "同意"
+                | "好"
+                | "好的"
+                | "可以"
+                | "confirm"
+                | "allow"
+                | "yes"
+                | "ok"
         ) {
-            return Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::AllowOnce));
+            return Some(LocalVoiceReflex::ResolveApproval(
+                ApprovalDecision::AllowOnce,
+            ));
         }
         if matches!(
             norm.as_str(),
@@ -59,9 +71,19 @@ pub fn classify_local_voice_reflex(
 
 fn looks_like_pointer_query(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    ["指针", "鼠标指", "这个按钮", "这是什么", "什么意思", "explain this", "what is this", "pointer", "cursor"]
-        .iter()
-        .any(|kw| lower.contains(kw))
+    [
+        "指针",
+        "鼠标指",
+        "这个按钮",
+        "这是什么",
+        "什么意思",
+        "explain this",
+        "what is this",
+        "pointer",
+        "cursor",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -849,12 +871,9 @@ impl MinimalShellState {
                         .cua_turn
                         .as_ref()
                         .is_none_or(|active| active.turn_id == incoming.turn_id);
-                    let monotonic = self
-                        .takeover_state
-                        .as_ref()
-                        .is_none_or(|prev| {
-                            prev.turn_id != incoming.turn_id || incoming.seq >= prev.seq
-                        });
+                    let monotonic = self.takeover_state.as_ref().is_none_or(|prev| {
+                        prev.turn_id != incoming.turn_id || incoming.seq >= prev.seq
+                    });
                     if active_turn_matches && monotonic {
                         self.takeover_state = Some(incoming);
                     }
@@ -1010,12 +1029,14 @@ impl MinimalShellState {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
                     return;
                 }
-                let dict = self.active_dictation.get_or_insert_with(|| ActiveDictationState {
-                    attempt_id: attempt_id.clone(),
-                    channel_generation,
-                    last_event_seq: None,
-                    interim_preview: String::new(),
-                });
+                let dict = self
+                    .active_dictation
+                    .get_or_insert_with(|| ActiveDictationState {
+                        attempt_id: attempt_id.clone(),
+                        channel_generation,
+                        last_event_seq: None,
+                        interim_preview: String::new(),
+                    });
                 if dict.attempt_id != attempt_id || channel_generation < dict.channel_generation {
                     return;
                 }

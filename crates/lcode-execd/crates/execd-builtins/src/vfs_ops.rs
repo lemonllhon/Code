@@ -480,8 +480,7 @@ pub fn execute_vfs_grep(
             size: meta.len(),
         }]
     } else {
-        let Some(walk_root) =
-            resolve_walk_root_for_globs(cache, &requested_path, &params.globs)
+        let Some(walk_root) = resolve_walk_root_for_globs(cache, &requested_path, &params.globs)
         else {
             return VfsGrepOutcome {
                 files: Vec::new(),
@@ -1199,7 +1198,11 @@ fn scan_file_multiline(
                 for (offset_idx, &raw_line) in lines[g.start_line..=g.end_line].iter().enumerate() {
                     let b = bound_single_grep_line(
                         raw_line,
-                        if offset_idx == 0 { first_rel_in_first_line } else { None },
+                        if offset_idx == 0 {
+                            first_rel_in_first_line
+                        } else {
+                            None
+                        },
                     );
                     if b.truncated {
                         any_truncated = true;
@@ -1431,7 +1434,9 @@ mod tests {
         }
         for target in [&dir, &locked] {
             assert_eq!(
-                search(target, "absent", VfsGrepOutputMode::Count).error_code.as_deref(),
+                search(target, "absent", VfsGrepOutputMode::Count)
+                    .error_code
+                    .as_deref(),
                 Some("io_error"),
             );
         }
@@ -1552,16 +1557,21 @@ mod tests {
         assert!(limited.error_code.is_none());
         assert_eq!(limited.entries.len(), 10);
         assert!(limited.candidate_limited);
-        assert_eq!(limited.entries[0].text.as_deref(), Some("export const ITEM_00 = 0;"));
-        assert_eq!(limited.entries[9].text.as_deref(), Some("export const ITEM_09 = 9;"));
+        assert_eq!(
+            limited.entries[0].text.as_deref(),
+            Some("export const ITEM_00 = 0;")
+        );
+        assert_eq!(
+            limited.entries[9].text.as_deref(),
+            Some("export const ITEM_09 = 9;")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn vfs_grep_bounds_megabyte_single_lines_before_ipc_serialization() {
-        let dir =
-            std::env::temp_dir().join(format!("execd_vfs_long_line_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("execd_vfs_long_line_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let bundle_path = dir.join("bundle.min.js");
@@ -1599,7 +1609,11 @@ mod tests {
         let entry = &out.entries[0];
         assert_eq!(entry.line_truncated, Some(true));
         let text = entry.text.as_deref().expect("expected bounded text");
-        assert!(text.len() < 2048, "expected bounded IPC frame, got {} bytes", text.len());
+        assert!(
+            text.len() < 2048,
+            "expected bounded IPC frame, got {} bytes",
+            text.len()
+        );
         assert!(text.contains(needle));
         assert!(text.contains("中文前导🚀"));
         assert!(text.ends_with(&format!("… [line truncated, {expected_utf16_len} chars]")));

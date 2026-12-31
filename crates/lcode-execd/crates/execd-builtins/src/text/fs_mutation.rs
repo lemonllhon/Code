@@ -1,7 +1,7 @@
+use crate::{BuiltinCtx, StepResult};
+use execd_vfs::{is_protected_memory_path, resolve_scoped_path, PathAccess, WorkspaceCache};
 use std::fs;
 use std::path::Path;
-use execd_vfs::{is_protected_memory_path, resolve_scoped_path, PathAccess, WorkspaceCache};
-use crate::{BuiltinCtx, StepResult};
 
 pub fn builtin_ls(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     let mut show_all = false;
@@ -446,4 +446,3 @@ fn copy_dir_recursive(src: &Path, dst: &Path, depth: usize) -> std::io::Result<(
     }
     Ok(())
 }
-

@@ -1,12 +1,12 @@
-use std::fs;
-use std::path::PathBuf;
+use super::{read_inputs_as_string, unescape_c_string};
+use crate::{dispatch_single_builtin, BuiltinCtx, StepResult};
 use encoding_rs::Encoding;
 use execd_vfs::{decode_bytes_with_encoding, resolve_scoped_path, PathAccess, WorkspaceCache};
 use regex::Regex;
 use serde_json::Value;
 use similar::TextDiff;
-use crate::{dispatch_single_builtin, BuiltinCtx, StepResult};
-use super::{read_inputs_as_string, unescape_c_string};
+use std::fs;
+use std::path::PathBuf;
 
 pub fn builtin_sed(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResult {
     let mut quiet = false;
@@ -1179,4 +1179,3 @@ pub fn builtin_iconv(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepRes
     }
     StepResult::ok(encoded_bytes)
 }
-

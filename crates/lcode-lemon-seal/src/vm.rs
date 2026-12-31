@@ -71,8 +71,8 @@ pub fn execute_seal_vm(
                 regs[a] = rotl64(regs[a].wrapping_add(regs[(b & 7) as usize]), sh);
             }
             2 => {
-                regs[a] = (regs[a] ^ regs[(b & 7) as usize])
-                    .wrapping_mul(ODD_CONSTS[(c & 7) as usize]);
+                regs[a] =
+                    (regs[a] ^ regs[(b & 7) as usize]).wrapping_mul(ODD_CONSTS[(c & 7) as usize]);
             }
             3 => {
                 for i in 0..8usize {

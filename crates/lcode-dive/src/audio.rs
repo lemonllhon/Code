@@ -74,7 +74,11 @@ impl Resampler16k {
             return interleaved
                 .iter()
                 .map(|&s| {
-                    let clean = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+                    let clean = if s.is_finite() {
+                        s.clamp(-1.0, 1.0)
+                    } else {
+                        0.0
+                    };
                     self.highpass_16k(clean)
                 })
                 .collect();
@@ -83,7 +87,11 @@ impl Resampler16k {
         self.buf.reserve(frames);
         if self.channels == 1 {
             for &s in interleaved {
-                self.buf.push(if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 });
+                self.buf.push(if s.is_finite() {
+                    s.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                });
             }
         } else {
             if self.locked_channel.is_none() {
@@ -121,7 +129,11 @@ impl Resampler16k {
                         sum / self.channels as f32
                     }
                 };
-                self.buf.push(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 });
+                self.buf.push(if v.is_finite() {
+                    v.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                });
             }
         }
 
@@ -159,7 +171,11 @@ impl Resampler16k {
                 norm += coeff;
             }
 
-            let sample = if norm.abs() > 1e-9 { (acc / norm) as f32 } else { 0.0 };
+            let sample = if norm.abs() > 1e-9 {
+                (acc / norm) as f32
+            } else {
+                0.0
+            };
             out.push(self.highpass_16k(sample.clamp(-1.0, 1.0)));
             self.phase += self.step;
         }
@@ -216,7 +232,11 @@ impl Pcm16kPacketizer {
             return Vec::new();
         }
         for &s in samples {
-            let clamped = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+            let clamped = if s.is_finite() {
+                s.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
             let scaled = (clamped * 32767.0).round().clamp(-32768.0, 32767.0) as i16;
             self.pending.push(scaled);
         }
@@ -393,7 +413,9 @@ impl Drop for MicCaptureHandle {
 }
 
 #[cfg(windows)]
-pub fn start_default_mic_capture(on_packet_notify: impl Fn() + Send + 'static) -> Result<MicCaptureHandle, String> {
+pub fn start_default_mic_capture(
+    on_packet_notify: impl Fn() + Send + 'static,
+) -> Result<MicCaptureHandle, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -595,7 +617,11 @@ mod tests {
         if let Some(tail) = packetizer.finish() {
             packets.push(tail);
         }
-        assert!(packets.len() >= 4, "expected ~500ms of packets, got {}", packets.len());
+        assert!(
+            packets.len() >= 4,
+            "expected ~500ms of packets, got {}",
+            packets.len()
+        );
         for (idx, packet) in packets.iter().enumerate() {
             assert_eq!(packet.seq, idx as u32);
             assert!(!packet.pcm_s16le.is_empty());

@@ -381,7 +381,12 @@ impl NativeInputOverlay {
             let edit = self.edit_hwnd();
             let _ = SetWindowTextW(edit, windows::core::PCWSTR(wide.as_ptr()));
             let end = wide.len().saturating_sub(1);
-            let _ = SendMessageW(edit, EM_SETSEL, Some(WPARAM(end)), Some(LPARAM(end as isize)));
+            let _ = SendMessageW(
+                edit,
+                EM_SETSEL,
+                Some(WPARAM(end)),
+                Some(LPARAM(end as isize)),
+            );
         }
         SUPPRESS_CHANGE.store(false, Ordering::Release);
     }

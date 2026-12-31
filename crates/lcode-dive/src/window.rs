@@ -63,8 +63,8 @@ mod win_impl {
         HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MSG, SPI_GETWORKAREA,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
         SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR,
-        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR,
-        WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR, WM_TIMER,
+        WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     use super::WindowLaunchConfig;
@@ -99,7 +99,10 @@ mod win_impl {
 
     enum BridgeInput {
         Frame(Box<HostToAssistantMessage>),
-        Invalid { code: BridgeErrorCode, message: String },
+        Invalid {
+            code: BridgeErrorCode,
+            message: String,
+        },
         Eof,
     }
 
@@ -347,7 +350,13 @@ mod win_impl {
         active
     }
 
-    fn sync_native_input(rt: &mut WindowRuntime, frame: &NotchFrame, win_x: i32, win_y: i32, activate: bool) {
+    fn sync_native_input(
+        rt: &mut WindowRuntime,
+        frame: &NotchFrame,
+        win_x: i32,
+        win_y: i32,
+        activate: bool,
+    ) {
         let Some(overlay) = rt.input_overlay.as_mut() else {
             return;
         };
@@ -355,7 +364,8 @@ mod win_impl {
             overlay.set_text(&rt.state.draft_text);
             rt.last_synced_draft_ver = rt.state.draft_version;
         }
-        let (target_w, target_h) = target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
+        let (target_w, target_h) =
+            target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
         let settled_open = rt.mode == IslandMode::Expanded
             && (rt.motion.width.value - target_w).abs() < 18.0
             && (rt.motion.height.value - target_h).abs() < 16.0;
@@ -532,7 +542,15 @@ mod win_impl {
             } else {
                 HWND_NOTOPMOST
             };
-            let _ = SetWindowPos(hwnd, Some(z_order), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(z_order),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
             SelectObject(hdc_mem, old_bm);
             let _ = DeleteObject(hbm.into());
             let _ = DeleteDC(hdc_mem);
@@ -572,7 +590,11 @@ mod win_impl {
             }
             let attempt_id = next_req_id(rt, "attempt");
             let req = next_req_id(rt, "dict-start");
-            if rt.state.queue_dictation_start(req, attempt_id.clone()).is_ok() {
+            if rt
+                .state
+                .queue_dictation_start(req, attempt_id.clone())
+                .is_ok()
+            {
                 rt.vad.reset();
                 let raw_hwnd = hwnd.0 as isize;
                 match start_default_mic_capture(move || unsafe {
@@ -603,11 +625,7 @@ mod win_impl {
         ensure_anim_timer(hwnd, rt);
     }
 
-    fn request_target_preview(
-        rt: &mut WindowRuntime,
-        mode: TargetPreviewMode,
-        cycle_next: bool,
-    ) {
+    fn request_target_preview(rt: &mut WindowRuntime, mode: TargetPreviewMode, cycle_next: bool) {
         let selected_window = if cycle_next && rt.state.target_candidates.len() > 1 {
             let current = rt
                 .state
@@ -809,8 +827,7 @@ mod win_impl {
                                 rt.hovered_window,
                             );
                             let pulse = has_active_activity(&rt.state);
-                            let settled =
-                                rt.motion.advance(tw, th, rt.hovered_window, pulse, dt);
+                            let settled = rt.motion.advance(tw, th, rt.hovered_window, pulse, dt);
                             let overlay_active = drain_and_render_overlay(rt, dt);
                             present_window(hwnd, rt, false);
                             if settled && !overlay_active {
@@ -828,7 +845,9 @@ mod win_impl {
                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                                 );
                             }
-                        } else if timer_id == TIMER_HOVER_CHECK_ID && rt.hovered_window && !rt.dragging
+                        } else if timer_id == TIMER_HOVER_CHECK_ID
+                            && rt.hovered_window
+                            && !rt.dragging
                         {
                             let mut cursor = POINT::default();
                             let mut wr = RECT::default();
@@ -951,11 +970,12 @@ mod win_impl {
                                             }
                                         }
                                         Err(code) => {
-                                            let _ = rt.stdout_tx.send(AssistantToHostMessage::Error {
-                                                request_id: None,
-                                                code,
-                                                message: "Rejected host frame".into(),
-                                            });
+                                            let _ =
+                                                rt.stdout_tx.send(AssistantToHostMessage::Error {
+                                                    request_id: None,
+                                                    code,
+                                                    message: "Rejected host frame".into(),
+                                                });
                                         }
                                     }
                                 }
@@ -1018,14 +1038,13 @@ mod win_impl {
                                                 }
                                                 VadDecision::InitialSilenceTimeout => {
                                                     stop_mic_if_any(rt, true);
-                                                    rt.state.last_status_notice = Some(
-                                                        if rt.state.is_zh() {
+                                                    rt.state.last_status_notice =
+                                                        Some(if rt.state.is_zh() {
                                                             "未检测到说话，已自动结束录音".into()
                                                         } else {
                                                             "No speech detected; recording stopped"
                                                                 .into()
-                                                        },
-                                                    );
+                                                        });
                                                     break;
                                                 }
                                                 VadDecision::Continue => {}
@@ -1210,7 +1229,8 @@ mod win_impl {
                     if let Some(rt) = guard.as_mut() {
                         match wparam.0 {
                             VK_BACK
-                                if rt.mode == IslandMode::Expanded && rt.input_overlay.is_none() =>
+                                if rt.mode == IslandMode::Expanded
+                                    && rt.input_overlay.is_none() =>
                             {
                                 rt.state.pop_draft_char();
                                 present_window(hwnd, rt, false);
@@ -1284,7 +1304,14 @@ mod win_impl {
         let motion = IslandMotion::new(IDLE_W, IDLE_H);
         let initial_pos = if let Some((x, y)) = config.initial_pos {
             let area = work_area_for_point(x + 220, y + 90);
-            clamp_origin(area, x, y, (444.0 * scale) as i32, (186.0 * scale) as i32, (18.0 * scale) as i32)
+            clamp_origin(
+                area,
+                x,
+                y,
+                (444.0 * scale) as i32,
+                (186.0 * scale) as i32,
+                (18.0 * scale) as i32,
+            )
         } else {
             let area = work_area();
             anchored_origin(

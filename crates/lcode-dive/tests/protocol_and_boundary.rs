@@ -178,7 +178,10 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
     // Disallowed mode is blocked before enqueueing.
     state.set_draft("帮我点这个按钮");
     state.set_mode(AssistantMode::Act);
-    assert_eq!(state.queue_submit("req-act"), Err(BridgeErrorCode::ModeNotAllowed));
+    assert_eq!(
+        state.queue_submit("req-act"),
+        Err(BridgeErrorCode::ModeNotAllowed)
+    );
 
     // Progress seq 1 then seq 3 triggers resyncRequest; stale generation 1 is dropped.
     state
@@ -347,7 +350,10 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             mode_capabilities: ModeCapabilities::default(),
         })
         .unwrap();
-    assert_eq!(state.queue_submit("req-after-close"), Err(BridgeErrorCode::StaleGeneration));
+    assert_eq!(
+        state.queue_submit("req-after-close"),
+        Err(BridgeErrorCode::StaleGeneration)
+    );
 }
 
 #[test]
@@ -365,9 +371,20 @@ fn binary_proves_zero_second_executor_and_live_bridge_handshake() {
     assert_eq!(report["offlineReady"], true);
 
     // 2. Upstream BUADive executor subcommands cannot be revived via hidden flags.
-    for forbidden in ["run", "mcp", "connect", "providers", "uia-dump", "gui", "arena"] {
+    for forbidden in [
+        "run",
+        "mcp",
+        "connect",
+        "providers",
+        "uia-dump",
+        "gui",
+        "arena",
+    ] {
         let out = Command::new(bin).arg(forbidden).output().unwrap();
-        assert!(!out.status.success(), "forbidden flag {forbidden} must fail");
+        assert!(
+            !out.status.success(),
+            "forbidden flag {forbidden} must fail"
+        );
     }
 
     // 3. Live stdio bridge handshake + gap resync + clean shutdown.
@@ -589,7 +606,10 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
         })
         .unwrap();
     let collapsed = render_notch(&state, false, NotchDetail::Compact, &[0.0; 12]);
-    assert_eq!(collapsed.hit_test(collapsed.width as f32 - 40.0, 20.0), NotchHit::Takeover);
+    assert_eq!(
+        collapsed.hit_test(collapsed.width as f32 - 40.0, 20.0),
+        NotchHit::Takeover
+    );
 }
 
 #[test]
@@ -624,11 +644,19 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
     // Look mode refuses submit before explicit target preview & confirmation.
     state.set_draft("解释一下这个按钮");
     state.set_mode(AssistantMode::Look);
-    assert_eq!(state.queue_submit("req-look-unconfirmed"), Err(BridgeErrorCode::ModeNotAllowed));
+    assert_eq!(
+        state.queue_submit("req-look-unconfirmed"),
+        Err(BridgeErrorCode::ModeNotAllowed)
+    );
 
     // Request preview -> receive protected password field -> confirm MUST fail closed.
     state
-        .queue_target_preview_request("req-prev-pwd", TargetPreviewMode::Look, Some(TargetScope::Pointer), None)
+        .queue_target_preview_request(
+            "req-prev-pwd",
+            TargetPreviewMode::Look,
+            Some(TargetScope::Pointer),
+            None,
+        )
         .unwrap();
     assert!(matches!(
         state.drain_next_outbound(),
@@ -650,10 +678,16 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
         })
         .unwrap();
     assert!(!state.confirm_selected_target());
-    assert_eq!(state.queue_submit("req-look-pwd"), Err(BridgeErrorCode::ModeNotAllowed));
+    assert_eq!(
+        state.queue_submit("req-look-pwd"),
+        Err(BridgeErrorCode::ModeNotAllowed)
+    );
     let pwd_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
     assert!(
-        !pwd_frame.hits.iter().any(|h| h.hit == NotchHit::ConfirmTarget),
+        !pwd_frame
+            .hits
+            .iter()
+            .any(|h| h.hit == NotchHit::ConfirmTarget),
         "protected field must not expose ConfirmTarget hit region"
     );
 
@@ -688,7 +722,10 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
         })
         .unwrap();
     let ready_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
-    assert!(ready_frame.hits.iter().any(|h| h.hit == NotchHit::ConfirmTarget));
+    assert!(ready_frame
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::ConfirmTarget));
     assert!(state.confirm_selected_target());
     state.queue_submit("req-look-ok").unwrap();
     assert!(matches!(
@@ -727,7 +764,10 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
         })
         .unwrap();
     let approval_frame = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
-    assert!(approval_frame.hits.iter().any(|h| h.hit == NotchHit::OpenApproval));
+    assert!(approval_frame
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::OpenApproval));
 
     // ShortcutAction::ToggleDictation records action without auto-submitting.
     state
@@ -873,7 +913,10 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
         true,
     );
     assert!(exp_frame.input_rect.is_some());
-    assert!(exp_frame.hits.iter().any(|h| h.hit == NotchHit::ModeActDisabled));
+    assert!(exp_frame
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::ModeActDisabled));
 
     // Clicking disabled Act mode explains the exact reason and surfaces 1-click CUA settings link.
     state.explain_mode_unavailable(AssistantMode::Act);
@@ -908,7 +951,11 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
         .unwrap();
     assert_eq!(state.draft_text, "帮我打开日历");
     assert!(!state.should_collapse_after_submit);
-    assert!(state.last_status_notice.as_deref().unwrap_or("").contains("session_busy"));
+    assert!(state
+        .last_status_notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("session_busy"));
 
     state.queue_submit("req-ok-2").unwrap();
     state
@@ -943,7 +990,10 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
             break;
         }
     }
-    assert!(ended, "VAD must stop after trailing silence once speech occurred");
+    assert!(
+        ended,
+        "VAD must stop after trailing silence once speech occurred"
+    );
 
     // 2. Local voice reflexes intercept stop/cancel and approval confirm/deny cleanly.
     assert_eq!(
@@ -952,7 +1002,9 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
     );
     assert_eq!(
         classify_local_voice_reflex("确认", false, true),
-        Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::AllowOnce))
+        Some(LocalVoiceReflex::ResolveApproval(
+            ApprovalDecision::AllowOnce
+        ))
     );
     assert_eq!(
         classify_local_voice_reflex("不要", false, true),

@@ -19,7 +19,10 @@ fn main() {
     println!("cargo:rerun-if-changed={}", script.display());
     println!(
         "cargo:rerun-if-changed={}",
-        repo_root.join("scripts").join("lemon-seal-crypto.mjs").display()
+        repo_root
+            .join("scripts")
+            .join("lemon-seal-crypto.mjs")
+            .display()
     );
     println!(
         "cargo:rerun-if-changed={}",
@@ -35,7 +38,10 @@ fn main() {
             .join("lemon-seal-coordinator-entry.mjs")
             .display()
     );
-    println!("cargo:rerun-if-changed={}", lemon_dir.join("index.mjs").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        lemon_dir.join("index.mjs").display()
+    );
     println!(
         "cargo:rerun-if-changed={}",
         lemon_dir.join("lib").join("constants.mjs").display()

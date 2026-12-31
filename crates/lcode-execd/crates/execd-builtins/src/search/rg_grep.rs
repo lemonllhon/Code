@@ -1,14 +1,14 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use super::{compile_glob_set, display_rel_path, map_file_type, matches_filters, push_glob};
+use crate::{BuiltinCtx, StepResult};
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use execd_vfs::{
     decode_bytes_cow, is_probably_binary, resolve_read_path_with_extra_roots, resolve_scoped_path,
     PathAccess, ScopedReadPath, WorkspaceCache,
 };
 use regex::{Regex, RegexBuilder};
-use crate::{BuiltinCtx, StepResult};
-use super::{compile_glob_set, display_rel_path, map_file_type, matches_filters, push_glob};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub fn builtin_rg(
     args: &[String],
@@ -484,7 +484,8 @@ pub fn builtin_rg(
                     candidate_files.push((resolved, disp, true));
                 } else if resolved.is_dir() {
                     any_dir_target = true;
-                    match WorkspaceCache::global().walk_files(&resolved, include_hidden, !no_ignore) {
+                    match WorkspaceCache::global().walk_files(&resolved, include_hidden, !no_ignore)
+                    {
                         Ok(walked) => {
                             for f in walked.iter() {
                                 if !within_max_depth(&resolved, f, max_depth) {
@@ -724,7 +725,6 @@ pub fn builtin_rg(
     };
     StepResult::full(code, out, err_buf.into_bytes())
 }
-
 
 fn within_max_depth(root: &Path, candidate: &Path, max_depth: Option<usize>) -> bool {
     let Some(limit) = max_depth else {
@@ -1109,4 +1109,3 @@ fn write_prefix(
         out.push(sep);
     }
 }
-

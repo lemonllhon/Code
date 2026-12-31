@@ -157,7 +157,11 @@ pub fn unseal_boot_bundle(master: &[u8; 64]) -> Result<(Vec<u8>, Vec<u8>), u8> {
     chacha20_xor(&vb_key, 0x77, &generated::SLOT_MAP_NONCE, &mut slot_map);
 
     let mut assembled_deflated = Vec::with_capacity(generated::SHARD_POOL.len());
-    for (logical, &slot_byte) in slot_map.iter().take(generated::REAL_SHARD_COUNT).enumerate() {
+    for (logical, &slot_byte) in slot_map
+        .iter()
+        .take(generated::REAL_SHARD_COUNT)
+        .enumerate()
+    {
         let slot = slot_byte as usize;
         if slot >= generated::TOTAL_SHARD_SLOTS {
             wipe_bytes(&mut vb_key);
@@ -177,7 +181,12 @@ pub fn unseal_boot_bundle(master: &[u8; 64]) -> Result<(Vec<u8>, Vec<u8>), u8> {
         let start = generated::SHARD_OFFSETS[slot];
         let end = generated::SHARD_OFFSETS[slot + 1];
         let mut shard_buf = generated::SHARD_POOL[start..end].to_vec();
-        chacha20_xor(&shard_key, (logical as u32).wrapping_add(1), &nonce, &mut shard_buf);
+        chacha20_xor(
+            &shard_key,
+            (logical as u32).wrapping_add(1),
+            &nonce,
+            &mut shard_buf,
+        );
         wipe_bytes(&mut shard_key);
 
         assembled_deflated.extend_from_slice(&shard_buf);

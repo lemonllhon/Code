@@ -127,7 +127,8 @@ impl Sha256 {
         let mut w = [0u32; 64];
         for (i, slot) in w.iter_mut().take(16).enumerate() {
             let off = i * 4;
-            *slot = u32::from_be_bytes([block[off], block[off + 1], block[off + 2], block[off + 3]]);
+            *slot =
+                u32::from_be_bytes([block[off], block[off + 1], block[off + 2], block[off + 3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -218,7 +219,11 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 
 pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], out: &mut [u8]) {
     let zero_salt = [0u8; 32];
-    let actual_salt = if salt.is_empty() { &zero_salt[..] } else { salt };
+    let actual_salt = if salt.is_empty() {
+        &zero_salt[..]
+    } else {
+        salt
+    };
     let mut prk = hmac_sha256(actual_salt, ikm);
 
     let mut prev = [0u8; 32];

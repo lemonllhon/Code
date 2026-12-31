@@ -472,7 +472,11 @@ fn daemon_ipc_trim_cache_and_atomic_try_park_rejects_active_work_then_exits_when
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let sample_ts = dir.join("park_mod.ts");
-    fs::write(&sample_ts, "export function alpha(): number { return 7; }\n").unwrap();
+    fs::write(
+        &sample_ts,
+        "export function alpha(): number { return 7; }\n",
+    )
+    .unwrap();
 
     let mut daemon = DaemonHarness::spawn();
 
