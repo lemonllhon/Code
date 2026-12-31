@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createDesktopAssistantMainController } from "../src/main/desktop-assistant/desktopAssistantMainController.ts";
 import {
   dispatchAssistantModeSubmission,
@@ -10,12 +13,15 @@ import {
   runningControl,
 } from "../src/main/desktop-assistant/testing/progressFrames.ts";
 
-export function createP2Harness() {
+export async function createP2Harness(t) {
+  const workspace = await mkdtemp(join(tmpdir(), "dive-standalone-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
   const sentV4Commands = [];
   const navigations = [];
   const assistantInbox = [];
   const targetStore = createDesktopAssistantTargetPreviewStore();
   const state = {
+    workspace,
     pointerReadMode: "password",
     frameListener: null,
     frames: null,
@@ -69,13 +75,17 @@ export function createP2Harness() {
     async sendConversationCommandV4(params) {
       sentV4Commands.push(params);
       return {
-        commandId: `cmd-${sentV4Commands.length}`,
+        commandId: params.envelope.commandId,
+        ...(params.envelope.type === "createSession"
+          ? { result: { type: "createSession", sessionId: "sess-p2-1" } }
+          : {}),
         status: "accepted",
         revisionAtDecision: 1,
       };
     },
   };
   const controller = createDesktopAssistantMainController({
+    env: { LCODE_DESKTOP_ASSISTANT_WORKSPACE: workspace },
     logger: { info() {}, warn() {}, error() {} },
     probeComponent: async () => ({
       binaryPath: "fake-lcode-dive",
@@ -135,6 +145,7 @@ export function createP2Harness() {
             }),
           submitText: (i) =>
             dispatchAssistantModeSubmission({
+              onSessionCreated: (sessionId) => callbacks.onSessionCreated({ ...i, sessionId }),
               agentService,
               cuaPermissionService,
               targetStore,
@@ -144,7 +155,10 @@ export function createP2Harness() {
             const p = i.destination === "approval" ? projection.getPendingApproval() : undefined;
             return callbacks.onNavigate({ ...i, ...(p ? { interactionId: p.interactionId } : {}) });
           },
-          stopExecution: async () => ({ status: "accepted" }),
+          stopExecution: async (i) => {
+            sentV4Commands.push({ type: "stop", ...i });
+            return { status: "accepted" };
+          },
           takeOverComputerUse: async (i) => {
             sentV4Commands.push({ type: "takeOverComputerUse", ...i });
             return { status: "accepted" };

@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { OFFICIAL_PLUGIN_DEFINITIONS } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
 import {
   resolveLCodePlugins,
   setLCodePluginEnabled,
@@ -50,7 +51,10 @@ test("内置插件可停用，卸载被后端拒绝，配置和实际根目录/d
     const manifest = JSON.parse(
       await readFile(join(plugin.rootPath, ".lcode-plugin/plugin.json"), "utf8"),
     );
-    assert.equal(manifest.version, plugin.name === "computer-use" ? "0.1.1" : "0.1.0");
+    // 不同内置插件独立发版。逐项与各自的发行清单核对，避免硬编码其他插件的版本。
+    const definition = OFFICIAL_PLUGIN_DEFINITIONS.find(({ name }) => name === plugin.name);
+    assert.ok(definition, plugin.name);
+    assert.equal(manifest.version, definition.version, plugin.name);
     assert.equal(manifest.author.name, "Lemon");
     await access(plugin.rootPath);
   }

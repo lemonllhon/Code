@@ -53,10 +53,13 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   const inboxSent = [];
   const voiceModelsOnDisk = ["x-asr-small-zh"];
   let emitFromAssistant = null;
+  const workspace = join(managedInstallDir, "standalone");
+  let hostCallbacks;
 
   const controller = createDesktopAssistantMainController({
     logger: { info() {}, warn() {}, error() {} },
     managedInstallDir,
+    env: { LCODE_DESKTOP_ASSISTANT_WORKSPACE: workspace },
     getDisplays: () => displays,
     probeOptions: {
       env: {},
@@ -70,50 +73,53 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
       port: {},
       detach() {},
     }),
-    createHostBridge: ({ attachment, callbacks }) => ({
-      ownerHostId: attachment.ownerHostId,
-      async readVoiceSummary() {
-        return {
-          locale: "zh-CN",
-          voiceSummary: {
-            enabled: true,
-            available: true,
-            primaryChannelLabel: "X-ASR",
-            fallbackCount: 0,
-          },
-          computerUseCapabilities: {
-            cuaEnabled: true,
-            helperCompatible: true,
-            permissionsReady: true,
-            pointerContextAvailable: true,
-          },
-          assistantPlacement: "floating",
-          alwaysOnTop: true,
-          progressDetail: "compact",
-          assistantEnabled: true,
-          bounds: persistedBounds.at(-1) ?? { x: -1400, y: 120, width: 468, height: 196 },
-        };
-      },
-      async persistAssistantBounds(bounds) {
-        persistedBounds.push(bounds);
-      },
-      dispose() {},
-      hostPort: {
-        requestTargetPreview: async () => ({ status: "capability_unavailable", candidates: [] }),
-        submitText: async () => ({ status: "accepted", commandId: "cmd-1" }),
-        navigate: async (input) => callbacks.onNavigate(input),
-        commitWindowBounds: async (input) => callbacks.onBoundsCommitted?.(input),
-        stopExecution: async () => ({ status: "accepted" }),
-        takeOverComputerUse: async (input) => {
-          takeoverRequests.push(input);
-          return { status: "accepted" };
+    createHostBridge: ({ attachment, callbacks }) => {
+      hostCallbacks = callbacks;
+      return {
+        ownerHostId: attachment.ownerHostId,
+        async readVoiceSummary() {
+          return {
+            locale: "zh-CN",
+            voiceSummary: {
+              enabled: true,
+              available: true,
+              primaryChannelLabel: "X-ASR",
+              fallbackCount: 0,
+            },
+            computerUseCapabilities: {
+              cuaEnabled: true,
+              helperCompatible: true,
+              permissionsReady: true,
+              pointerContextAvailable: true,
+            },
+            assistantPlacement: "floating",
+            alwaysOnTop: true,
+            progressDetail: "compact",
+            assistantEnabled: true,
+            bounds: persistedBounds.at(-1) ?? { x: -1400, y: 120, width: 468, height: 196 },
+          };
         },
-        startDictation: async () => {},
-        pushAudio: async () => {},
-        finishDictation: async () => {},
-        cancelDictation: async () => {},
-      },
-    }),
+        async persistAssistantBounds(bounds) {
+          persistedBounds.push(bounds);
+        },
+        dispose() {},
+        hostPort: {
+          requestTargetPreview: async () => ({ status: "capability_unavailable", candidates: [] }),
+          submitText: async () => ({ status: "accepted", commandId: "cmd-1" }),
+          navigate: async (input) => callbacks.onNavigate(input),
+          commitWindowBounds: async (input) => callbacks.onBoundsCommitted?.(input),
+          stopExecution: async () => ({ status: "accepted" }),
+          takeOverComputerUse: async (input) => {
+            takeoverRequests.push(input);
+            return { status: "accepted" };
+          },
+          startDictation: async () => {},
+          pushAudio: async () => {},
+          finishDictation: async () => {},
+          cancelDictation: async () => {},
+        },
+      };
+    },
     spawnProcess: ({ nonce, onMessage }) => {
       emitFromAssistant = onMessage;
       queueMicrotask(() =>
@@ -168,16 +174,25 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   );
   t.after(() => shortcutOwner.dispose());
 
-  // 2. 远端工作区（SSH / web-remote-replayable 隔离）：绝不启动本机桌面助手。
-  const remoteOpen = await controller.openForWindow(9, {
+  // 2. 主窗口选中远端时仍使用独立本地工作区，不绑定到远端会话。
+  const remoteOpen = await controller.openForWindow(1, {
     workspacePath: "/remote/repo",
     workspaceIdentity: "remote:ssh:prod:/remote/repo",
     remoteSessionId: "rem-sess-1",
     sessionId: "sess-remote-1",
     headless: true,
   });
-  assert.equal(remoteOpen.ok, false);
-  assert.equal(remoteOpen.errorCode, "local_only");
+  assert.equal(remoteOpen.ok, true);
+  assert.ok(remoteOpen.snapshot.bindingId);
+  assert.equal(
+    hostCallbacks.onSessionCreated({
+      workspacePath: "/remote/repo",
+      sessionId: "sess-remote-1",
+      bindingId: remoteOpen.snapshot.bindingId,
+      bindingGeneration: remoteOpen.snapshot.bindingGeneration,
+    }),
+    false,
+  );
 
   // 3. 本机窗口打开 -> 拖动到负坐标副屏并落盘 -> 拔掉副屏后自动回到主屏可见区并下发 host.boundsUpdated。
   const localOpen = await controller.openForWindow(1, {
@@ -189,6 +204,16 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   const bindingId = localOpen.snapshot.bindingId;
   const bindingGeneration = localOpen.snapshot.bindingGeneration;
 
+  assert.equal(bindingId, remoteOpen.snapshot.bindingId);
+  assert.equal(
+    hostCallbacks.onSessionCreated({
+      workspacePath: workspace,
+      sessionId: "sess-local-1",
+      bindingId,
+      bindingGeneration,
+    }),
+    true,
+  );
   emitFromAssistant({
     type: "assistant.boundsCommitted",
     bindingId,
@@ -228,7 +253,7 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   controller.onCuaOperationStateChanged({
     type: "cua-operation-state",
     active: true,
-    workspacePath: "/local/repo",
+    workspacePath: workspace,
     sessionId: "sess-local-1",
     turnId: "turn-a11-1",
   });

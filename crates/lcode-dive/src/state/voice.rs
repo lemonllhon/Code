@@ -100,6 +100,8 @@ impl MinimalShellState {
         kind: DictationEventKind,
         text: Option<String>,
     ) {
+        // 等待首次执行投影也属于可停止阶段，不能把“停止”排成另一条输入。
+        let work = self.has_stoppable_work();
         // 只有本地 Start 可以创建一次听写。迟到的 Final 不能复活已取消或已结算的录音。
         let Some(dict) = self.active_dictation.as_mut() else {
             return;
@@ -118,7 +120,6 @@ impl MinimalShellState {
         dict.last_event_seq = Some(seq);
         let line = text.unwrap_or_default();
         let line = line.trim();
-        let work = self.cua_turn.is_some() || self.active_foreground_execution_id.is_some();
         let approval_matches = self.pending_approval.as_ref().is_some_and(|a| {
             a.inline_decision_allowed()
                 && Some(&a.interaction_id) == dict.approval_at_speech.as_ref()

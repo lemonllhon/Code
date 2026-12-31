@@ -6,12 +6,13 @@ use crate::protocol::{
     BridgeErrorCode, ComputerUseSummary, ControlAckStatus, ControlKind, CuaTurnSummary,
     DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
     ModelOption, ModelSelectionRef, NavDestination, OverlayEventPayload, PendingApprovalSummary,
-    ProgressPhase, SelectedTarget,
-    ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
-    TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
-    ThemeTokens, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    ProgressPhase, SelectedTarget, ShortcutActionKind, SubmitAckStatus, TakeoverPhase,
+    TakeoverProjection, TargetCandidate, TargetPreviewMode, TargetPreviewStatus, TargetRef,
+    TargetScope, TargetWindowHandle, ThemeKind, ThemeTokens, VoiceSummary, BRIDGE_PROTOCOL,
+    BRIDGE_VERSION,
 };
 
+mod stop;
 mod voice;
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
 
@@ -158,6 +159,9 @@ pub struct MinimalShellState {
     pub draft_version: u64,
     pub selected_mode: AssistantMode,
     pub pending_submit_request_id: Option<String>,
+    accepted_submit_request_id: Option<String>,
+    stopping: Option<stop::StopRequest>,
+    pending_reset_request_id: Option<String>,
     pub last_submit_status: Option<SubmitAckStatus>,
     pub last_submit_reason_code: Option<String>,
     pub should_collapse_after_submit: bool,
@@ -238,6 +242,9 @@ impl MinimalShellState {
             draft_version: 0,
             selected_mode: AssistantMode::Ask,
             pending_submit_request_id: None,
+            accepted_submit_request_id: None,
+            stopping: None,
+            pending_reset_request_id: None,
             last_submit_status: None,
             last_submit_reason_code: None,
             should_collapse_after_submit: false,
@@ -405,7 +412,25 @@ impl MinimalShellState {
         })
     }
 
-    /// 独立桌面助手一键新对话：立即清空当前会话的进度摘要与提示，并通知 Host 切回干净独立会话。
+    fn session_is_busy(&self) -> bool {
+        self.has_stoppable_work()
+            || self.pending_approval.is_some()
+            || matches!(
+                self.phase,
+                ProgressPhase::Running | ProgressPhase::WaitingApproval
+            )
+    }
+
+    fn require_stop_notice(&self) -> String {
+        if self.is_zh() {
+            "请先停止当前任务"
+        } else {
+            "Stop the current task first"
+        }
+        .into()
+    }
+
+    /// 独立桌面助手一键新对话：宿主确认后才清除旧会话投影。
     pub fn queue_reset_session(
         &mut self,
         request_id: impl Into<String>,
@@ -419,6 +444,48 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
+        // 新建聊天不能先丢掉正在执行的身份，否则原任务会继续控制桌面却没有停止入口。
+        if self.session_is_busy() {
+            self.last_status_notice = Some(self.require_stop_notice());
+            return Err(BridgeErrorCode::Busy);
+        }
+        if self.pending_reset_request_id.is_some() {
+            return Err(BridgeErrorCode::Busy);
+        }
+        let id = request_id.into();
+        self.enqueue_outbound(AssistantToHostMessage::ResetSession {
+            request_id: id.clone(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+        })?;
+        self.pending_reset_request_id = Some(id);
+        Ok(())
+    }
+
+    fn accept_reset_ack(&mut self, id: &str, status: ControlAckStatus, reason: Option<&str>) {
+        if self.pending_reset_request_id.as_deref() != Some(id) {
+            return;
+        }
+        self.pending_reset_request_id = None;
+        if self.session_is_busy() || reason == Some("execution_active") {
+            self.last_status_notice = Some(self.require_stop_notice());
+            return;
+        }
+        if !matches!(
+            status,
+            ControlAckStatus::Accepted | ControlAckStatus::Duplicate
+        ) {
+            self.last_status_notice = Some(
+                if self.is_zh() {
+                    "新建会话未确认，请重试"
+                } else {
+                    "New chat unconfirmed. Retry."
+                }
+                .into(),
+            );
+            return;
+        }
+        self.stopping = None;
         self.phase = ProgressPhase::Idle;
         self.step_summary = None;
         self.plan_summary = None;
@@ -436,11 +503,6 @@ impl MinimalShellState {
         self.takeover_state = None;
         self.pending_submit_request_id = None;
         self.model_picker_open = false;
-        self.enqueue_outbound(AssistantToHostMessage::ResetSession {
-            request_id: request_id.into(),
-            binding_id: binding.binding_id,
-            binding_generation: binding.binding_generation,
-        })
     }
 
     pub fn effective_reply_text(&self) -> Option<&str> {
@@ -806,6 +868,9 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
+        if self.stop_in_progress() || self.pending_reset_request_id.is_some() {
+            return Err(BridgeErrorCode::Busy);
+        }
         if !binding.mode_capabilities.allows(self.selected_mode) {
             return Err(BridgeErrorCode::ModeNotAllowed);
         }
@@ -930,7 +995,14 @@ impl MinimalShellState {
                 self.on_disconnect();
                 Ok(true)
             }
-            HostToAssistantMessage::Error { .. } => Ok(false),
+            HostToAssistantMessage::Error { request_id, .. } => {
+                // 桥接层可能在生成控制回执前拒绝过期请求，不能一直显示“正在停止”。
+                if let Some(id) = request_id {
+                    self.accept_stop_ack(&id, ControlAckStatus::Rejected, None);
+                    self.accept_reset_ack(&id, ControlAckStatus::Rejected, None);
+                }
+                Ok(false)
+            }
             other => {
                 if !self.handshake_accepted {
                     return Err(BridgeErrorCode::HandshakeRequired);
@@ -973,6 +1045,9 @@ impl MinimalShellState {
                     || state == BindingStateKind::Invalidated
                 {
                     self.end_voice_session();
+                    self.stopping = None;
+                    self.accepted_submit_request_id = None;
+                    self.pending_reset_request_id = None;
                     self.last_voice_text = None;
                     self.plan_summary = None;
                     self.tool_summary = None;
@@ -1134,6 +1209,7 @@ impl MinimalShellState {
                 self.pending_approval = pending_approval;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());
                 self.cua_turn = cua_turn.clone();
+                self.observe_stop_progress();
                 if let (Some(prev), Some(next)) = (&previous_turn_id, &cua_turn) {
                     if prev != &next.turn_id {
                         self.takeover_state = None;
@@ -1170,6 +1246,7 @@ impl MinimalShellState {
                     self.last_submit_reason_code = reason_code.clone();
                     match status {
                         SubmitAckStatus::Accepted | SubmitAckStatus::Duplicate => {
+                            self.accepted_submit_request_id = Some(request_id);
                             // 仅在宿主确认接纳后清空草稿并收拢为紧凑胶囊展示实时进度，避免失败丢字。
                             // 语音和异步回执均不能删除正在编辑的新稿。
                             if submitted_draft == Some(self.draft_version) {
@@ -1201,6 +1278,13 @@ impl MinimalShellState {
                                         "请将目标窗口切到前台再试".into()
                                     } else {
                                         "Bring the target window to the front".into()
+                                    }
+                                }
+                                Some("browser_target_required") => {
+                                    if self.is_zh() {
+                                        "请先切到要保留的浏览器标签页".into()
+                                    } else {
+                                        "Focus the browser tab to keep first".into()
                                     }
                                 }
                                 Some(
@@ -1352,6 +1436,7 @@ impl MinimalShellState {
             HostToAssistantMessage::ControlAck {
                 binding_id,
                 binding_generation,
+                request_id,
                 control_kind,
                 status,
                 turn_id,
@@ -1359,6 +1444,14 @@ impl MinimalShellState {
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                if control_kind == ControlKind::Stop {
+                    self.accept_stop_ack(&request_id, status, reason_code.as_deref());
+                    return;
+                }
+                if control_kind == ControlKind::ResetSession {
+                    self.accept_reset_ack(&request_id, status, reason_code.as_deref());
                     return;
                 }
                 if control_kind == ControlKind::ResolveApproval {
@@ -1422,6 +1515,9 @@ impl MinimalShellState {
     pub fn on_disconnect(&mut self) {
         self.handshake_accepted = false;
         self.binding_active = false;
+        self.stopping = None;
+        self.accepted_submit_request_id = None;
+        self.pending_reset_request_id = None;
         self.end_voice_session();
         self.pending_approval = None;
         self.pending_overlay_events.clear();

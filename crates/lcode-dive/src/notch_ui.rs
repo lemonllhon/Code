@@ -687,7 +687,8 @@ fn render_island_inner(
     };
     let shell_px = shell_logical.scaled(scale);
     let extra_picker = model_picker::picker_height(state);
-    let expanded_base_h = target_logical_size(state, IslandMode::Expanded, detail, false).1 - extra_picker;
+    let expanded_base_h =
+        target_logical_size(state, IslandMode::Expanded, detail, false).1 - extra_picker;
     // 弹簧过渡时禁止把终态的确认、发送等按钮画到尚未展开的区域。
     // 展开态开关模型菜单或回复流式增高/展开全部时只平滑改变高度，不闪回折叠圆球。
     let ready = match mode {
@@ -1301,7 +1302,7 @@ fn render_island_inner(
         true,
     );
 
-    let has_mid_action = state.cua_turn.is_some() || state.active_foreground_execution_id.is_some();
+    let has_mid_action = state.has_stoppable_work();
     if state.cua_turn.is_some() {
         let to_btn = Rect {
             x: mic_btn.x + mic_btn.w + 8.0,
@@ -1309,20 +1310,27 @@ fn render_island_inner(
             w: 84.0,
             h: bar_h,
         };
-        fill_rounded(&mut pixmap, to_btn.scaled(scale), 15.0 * scale, pal.danger);
+        fill_rounded(
+            &mut pixmap,
+            to_btn.scaled(scale),
+            15.0 * scale,
+            pill_bg(NotchHit::Takeover, false),
+        );
         push_hit(&mut hits, NotchHit::Takeover, to_btn);
         push_text(
             &mut texts,
             to_btn,
             if zh { "接管电脑" } else { "Take over" }.into(),
-            pal.btn_fg,
+            pal.fg,
             11.5,
             true,
             true,
         );
-    } else if state.active_foreground_execution_id.is_some() {
+    }
+    // 接管只能释放键鼠，运行中的模型另需独立的停止按钮。
+    if has_mid_action {
         let stop_btn = Rect {
-            x: mic_btn.x + mic_btn.w + 8.0,
+            x: mic_btn.x + mic_btn.w + 8.0 + if state.cua_turn.is_some() { 92.0 } else { 0.0 },
             y: bar_y,
             w: 62.0,
             h: bar_h,
@@ -1331,14 +1339,14 @@ fn render_island_inner(
             &mut pixmap,
             stop_btn.scaled(scale),
             15.0 * scale,
-            pill_bg(NotchHit::Stop, false),
+            pal.danger,
         );
         push_hit(&mut hits, NotchHit::Stop, stop_btn);
         push_text(
             &mut texts,
             stop_btn,
             if zh { "停止" } else { "Stop" }.into(),
-            pal.fg,
+            pal.btn_fg,
             11.5,
             true,
             true,
@@ -1359,14 +1367,16 @@ fn render_island_inner(
         let model_x = mic_btn.x + mic_btn.w + 6.0;
         let max_model_w = (submit_btn.x - hint_w - 10.0 - model_x).max(0.0);
         if max_model_w >= 58.0 {
-            let desired_w = (model_chip_label.chars().count() as f32 * 8.4 + 24.0).clamp(74.0, 168.0);
+            let desired_w =
+                (model_chip_label.chars().count() as f32 * 8.4 + 24.0).clamp(74.0, 168.0);
             let model_btn = Rect {
                 x: model_x,
                 y: bar_y + 2.0,
                 w: desired_w.min(max_model_w),
                 h: bar_h - 4.0,
             };
-            let model_bg = if state.model_picker_open || hovered_hit == NotchHit::ToggleModelPicker {
+            let model_bg = if state.model_picker_open || hovered_hit == NotchHit::ToggleModelPicker
+            {
                 pal.surface_hover
             } else {
                 pal.surface
@@ -1442,7 +1452,8 @@ fn render_island_inner(
     }
 
     let avail_picker_h = oy + shell_h - 14.0 - (draft_rect.y + draft_rect.h + 8.0);
-    if state.model_picker_open && extra_picker > 12.0 && avail_picker_h + 6.0 >= extra_picker - 8.0 {
+    if state.model_picker_open && extra_picker > 12.0 && avail_picker_h + 6.0 >= extra_picker - 8.0
+    {
         let picker_card = Rect {
             x: draft_rect.x,
             y: draft_rect.y + draft_rect.h + 8.0,

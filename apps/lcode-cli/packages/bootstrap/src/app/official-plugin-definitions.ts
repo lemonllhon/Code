@@ -54,6 +54,7 @@ const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "scripts/computer-use-client.mjs",
   "scripts/action-verification.mjs",
   "scripts/context-guard.mjs",
+  "scripts/browser-tabs.mjs",
   "scripts/scroll-evidence.mjs",
   "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
@@ -254,7 +255,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     requiredSeedPaths: OFFICIAL_CUA_REQUIRED_SEED_PATHS,
     runtimeTopLevelPaths: [],
-    version: "0.1.1",
+    version: "0.1.2",
   },
 ];
 

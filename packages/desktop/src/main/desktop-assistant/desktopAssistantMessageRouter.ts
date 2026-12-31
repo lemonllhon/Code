@@ -2,104 +2,16 @@ import {
   DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
   DESKTOP_ASSISTANT_BRIDGE_VERSION,
   isPriorityAssistantControlMessage,
-  type AssistantApprovalDecision,
   type AssistantToHostMessage,
   type DesktopAssistantBridgeErrorCode,
-  type DesktopAssistantMode,
   type DesktopAssistantModeCapabilities,
-  type DesktopAssistantNavDestination,
-  type DesktopAssistantSelectedModel,
-  type DesktopAssistantTargetScope,
   type HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
-import type {
-  DesktopAssistantDictationPort,
-  createDesktopAssistantDictationRelay,
-} from "./desktopAssistantDictationRelay.js";
+import type { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
 import { handlePriorityAssistantControl } from "./desktopAssistantPriorityControls.js";
 
-export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort {
-  submitText(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-    bindingId: string;
-    bindingGeneration: number;
-    requestId: string;
-    text: string;
-    mode: DesktopAssistantMode;
-    targetRefId?: string;
-    autoResolveTarget?: boolean;
-    pointerRequested?: boolean;
-    modeCapabilities?: DesktopAssistantModeCapabilities;
-  }): Promise<{
-    status: "accepted" | "duplicate" | "rejected" | "unknown";
-    commandId?: string;
-    reasonCode?: string;
-  }>;
-  requestTargetPreview?(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    bindingId: string;
-    bindingGeneration: number;
-    mode: "look" | "act";
-    scope?: DesktopAssistantTargetScope;
-    selectedWindow?: { pid: number; windowId: number };
-  }): Promise<
-    Omit<
-      Extract<HostToAssistantMessage, { type: "host.targetPreview" }>,
-      "type" | "requestId" | "bindingId" | "bindingGeneration"
-    >
-  >;
-  stopExecution(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-    expectedForegroundExecutionId: string;
-  }): Promise<{ status: "accepted" | "rejected" | "stale"; reasonCode?: string }>;
-  takeOverComputerUse(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-    expectedTurnId: string;
-    clientId: string;
-  }): Promise<{ status: "accepted" | "unconfirmed" | "stale" | "rejected"; reasonCode?: string }>;
-  resolveApproval?(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-    interactionId: string;
-    decision: AssistantApprovalDecision;
-    optionId?: string;
-  }): Promise<{ status: "accepted" | "duplicate" | "rejected" | "stale"; reasonCode?: string }>;
-  navigate(params: {
-    ownerWindowId: number;
-    destination: DesktopAssistantNavDestination;
-  }): Promise<{ accepted: boolean; reasonCode?: string }>;
-  resetSession?(params: {
-    ownerHostId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-    bindingId: string;
-    bindingGeneration: number;
-  }): Promise<{ status: "accepted" | "rejected"; reasonCode?: string }>;
-  selectModel?(params: {
-    selection: DesktopAssistantSelectedModel | null;
-  }): Promise<{ status: "accepted" | "rejected"; reasonCode?: string }>;
-  commitWindowBounds?(params: {
-    ownerWindowId: number;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }): Promise<void>;
-}
+import type { DesktopAssistantHostPort } from "./desktopAssistantHostContracts.js";
+export type { DesktopAssistantHostPort } from "./desktopAssistantHostContracts.js";
 
 export interface ActiveBindingState {
   bindingId: string;
@@ -117,6 +29,8 @@ export interface ActiveBindingState {
   activeCuaTurn?: { turnId: string; toolCallId: string };
   latestProgress?: Extract<HostToAssistantMessage, { type: "host.progress" }>;
   progressSeq: number;
+  latestSubmitRequestId?: string;
+  pendingControls?: Map<string, Promise<void>>;
   seenRequests: Map<string, HostToAssistantMessage>;
 }
 
@@ -189,6 +103,8 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       bindingGeneration: msg.bindingGeneration,
       status: "unknown",
     });
+    const previousSubmit = current.latestSubmitRequestId;
+    current.latestSubmitRequestId = msg.requestId;
     const res = await ctx.hostPort
       .submitText({
         ownerHostId: current.ownerHostId,
@@ -219,6 +135,9 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       ...(res.commandId ? { commandId: res.commandId } : {}),
       ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
     };
+    if (res.status === "rejected" && current.latestSubmitRequestId === msg.requestId) {
+      current.latestSubmitRequestId = previousSubmit;
+    }
     current.seenRequests.set(msg.requestId, ack);
     if (ctx.getBinding() === current && current.hostAlive) ctx.send(ack);
   }
@@ -280,25 +199,42 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
         return;
       }
       const isReset = msg.type === "assistant.resetSession";
-      const res = isReset
-        ? ctx.hostPort.resetSession
-          ? await ctx.hostPort
-              .resetSession({
-                ownerHostId: current.ownerHostId, workspacePath: current.workspacePath,
-                workspaceIdentity: current.workspaceIdentity, sessionId: current.sessionId,
-                bindingId: msg.bindingId, bindingGeneration: msg.bindingGeneration,
-              })
-              .catch(() => ({ status: "rejected" as const, reasonCode: "reset_failed" }))
-          : { status: "rejected" as const, reasonCode: "reset_unsupported" }
-        : ctx.hostPort.selectModel
-          ? await ctx.hostPort
-              .selectModel({ selection: msg.selection })
-              .catch(() => ({ status: "rejected" as const, reasonCode: "select_model_failed" }))
-          : { status: "rejected" as const, reasonCode: "select_model_unsupported" };
+      // 重置会切断执行 ID 与控制按钮的对应关系，不能让后台任务遗留至下一份草稿。
+      const busy = Boolean(
+        current.activeCuaTurn ||
+        current.latestProgress?.activeForegroundExecutionId ||
+        current.latestProgress?.phase === "running" ||
+        current.latestProgress?.phase === "waitingApproval",
+      );
+      const res =
+        isReset && busy
+          ? { status: "rejected" as const, reasonCode: "execution_active" }
+          : isReset
+            ? ctx.hostPort.resetSession
+              ? await ctx.hostPort
+                  .resetSession({
+                    ownerHostId: current.ownerHostId,
+                    workspacePath: current.workspacePath,
+                    workspaceIdentity: current.workspaceIdentity,
+                    sessionId: current.sessionId,
+                    bindingId: msg.bindingId,
+                    bindingGeneration: msg.bindingGeneration,
+                  })
+                  .catch(() => ({ status: "rejected" as const, reasonCode: "reset_failed" }))
+              : { status: "rejected" as const, reasonCode: "reset_unsupported" }
+            : ctx.hostPort.selectModel
+              ? await ctx.hostPort
+                  .selectModel({ selection: msg.selection })
+                  .catch(() => ({ status: "rejected" as const, reasonCode: "select_model_failed" }))
+              : { status: "rejected" as const, reasonCode: "select_model_unsupported" };
       const ack: HostToAssistantMessage = {
-        type: "host.controlAck", requestId: msg.requestId, bindingId: msg.bindingId,
-        bindingGeneration: msg.bindingGeneration, controlKind: isReset ? "resetSession" : "selectModel",
-        status: res.status, ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
+        type: "host.controlAck",
+        requestId: msg.requestId,
+        bindingId: msg.bindingId,
+        bindingGeneration: msg.bindingGeneration,
+        controlKind: isReset ? "resetSession" : "selectModel",
+        status: res.status,
+        ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
       };
       current.seenRequests.set(msg.requestId, ack);
       if (ctx.getBinding() === current && current.hostAlive) ctx.send(ack);

@@ -2,6 +2,12 @@
 
 ## 范围和产品规则
 
+本轮内置插件与配套 runtime 同步为 `0.1.2`，使用独立的新版本缓存，沿用既有开关及数据身份。
+文件系统与 SEA 清单都必须包含 `scripts/browser-tabs.mjs`，避免复用缺少原生标签操作的旧包。
+Helper 版本独立，需配套支持 Windows 原生标签控件复核的 Helper。见[交互规范第 8 节](./desktop-assistant-v2-fast-copilot.md)。
+
+### 历史记录
+
 2026-10-31 补丁版本发布：Lemon Computer Use 从 `0.1.0` 升级为 `0.1.1`，替代下文
 历史记录中的当前版本。内容包 package/manifest、配套 `@lcode/lcode-cua` runtime 与
 唯一 builtin definition 同步；filesystem/SEA、Desktop/Remote 分发沿既有清单读取。

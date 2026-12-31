@@ -80,6 +80,28 @@ fn finish_must_follow_last_audio_packet() {
 }
 
 #[test]
+fn stopping_pending_submission_does_not_become_another_voice_command() {
+    let mut state = listening();
+    state.queue_submit("send").unwrap();
+    state.drain_next_outbound();
+    transcript(&mut state, "first", 1, DictationEventKind::Final, "停止");
+    assert_eq!(
+        state.pending_voice_reflex,
+        Some(LocalVoiceReflex::StopOrTakeover)
+    );
+    assert!(!state.pending_auto_submit);
+}
+
+#[test]
+fn active_task_blocks_new_session_and_retains_the_stop_target() {
+    let mut state = listening();
+    state.active_foreground_execution_id = Some("old".into());
+    assert_eq!(state.queue_reset_session("new"), Err(BridgeErrorCode::Busy));
+    assert_eq!(state.active_foreground_execution_id.as_deref(), Some("old"));
+    assert!(state.drain_next_outbound().is_none());
+}
+
+#[test]
 fn interim_stop_preempts_work_but_must_never_approve_or_submit() {
     let mut state = listening();
     state.active_foreground_execution_id = Some("busy".into());

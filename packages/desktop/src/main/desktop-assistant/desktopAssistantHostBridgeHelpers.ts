@@ -152,7 +152,12 @@ export function buildAssistantProgressFrame(
     bindingId: binding.bindingId,
     bindingGeneration: binding.bindingGeneration,
     progressSeq: binding.progressSeq,
-    phase: pendingApproval ? "waitingApproval" : update.phase,
+    // CUA 释放只说明这一段设备操作结束；模型仍有精确执行 ID 时必须保留可停止的运行态。
+    phase: pendingApproval
+      ? "waitingApproval"
+      : update.phase === "idle" && activeForegroundExecutionId
+        ? "running"
+        : update.phase,
     ...(details?.planSummary ? { planSummary: details.planSummary } : {}),
     ...(details?.toolSummary ? { toolSummary: details.toolSummary } : {}),
     ...(details?.replySummary ? { replySummary: details.replySummary } : {}),

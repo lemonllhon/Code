@@ -87,7 +87,7 @@ mod win_impl {
     use crate::protocol::{
         parse_host_to_assistant_line, ApprovalDecision, AssistantMode, AssistantToHostMessage,
         BridgeErrorCode, HostToAssistantMessage, ModelSelectionRef, NavDestination, ProgressPhase,
-        ShortcutActionKind, TargetPreviewMode, TargetScope, TargetWindowHandle,
+        ShortcutActionKind, SubmitAckStatus, TargetPreviewMode, TargetScope, TargetWindowHandle,
         MAX_CONTROL_FRAME_BYTES,
     };
     use crate::state::{LocalVoiceReflex, MinimalShellState};
@@ -240,8 +240,10 @@ mod win_impl {
         state.active_dictation.is_some()
             || state.continuous_listening
             || state.last_dictation_error.is_some()
-            || state.pending_submit_request_id.is_some()
-            || state.cua_turn.is_some()
+            // 结束录音后才抵达的目标拒绝也要可见，否则会直接缩回无文字的小球。
+            || (state.last_status_notice.is_some()
+                && matches!(state.last_submit_status,Some(SubmitAckStatus::Rejected | SubmitAckStatus::Unknown)))
+            || state.has_stoppable_work()
             || state.pending_approval.is_some()
             || state.phase == ProgressPhase::Running
             || state.phase == ProgressPhase::WaitingApproval
@@ -704,10 +706,11 @@ mod win_impl {
                 flush_to_stdout(rt);
             }
             NotchHit::NewSession => {
-                stop_mic_if_any(rt, true);
                 let req = next_req_id(rt, "reset-session");
-                let _ = rt.state.queue_reset_session(req);
-                flush_to_stdout(rt);
+                if rt.state.queue_reset_session(req).is_ok() {
+                    stop_mic_if_any(rt, true);
+                    flush_to_stdout(rt);
+                }
             }
             NotchHit::ToggleModelPicker => {
                 rt.state.toggle_model_picker();
@@ -770,11 +773,7 @@ mod win_impl {
                 submit_draft(hwnd, rt);
             }
             NotchHit::Stop => {
-                if let Some(exec_id) = rt.state.active_foreground_execution_id.clone() {
-                    let req = next_req_id(rt, "stop");
-                    let _ = rt.state.queue_stop(req, exec_id);
-                    flush_to_stdout(rt);
-                }
+                voice::stop_task(rt, false);
             }
             NotchHit::Takeover => {
                 if let Some(turn) = rt.state.cua_turn.clone() {

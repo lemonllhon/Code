@@ -1,6 +1,6 @@
 {
   "name": "@lcode/lcode-cua",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "LCode Computer Use client and broker host contracts (Helper runtime decoupled to standalone cua-helper branch).",
   "license": "Apache-2.0",

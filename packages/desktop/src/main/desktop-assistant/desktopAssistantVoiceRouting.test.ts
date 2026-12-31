@@ -55,10 +55,10 @@ function fixture() {
       async sendConversationCommandV4({
         envelope,
       }: {
-        envelope: { payload: (typeof sent)[number] };
+        envelope: { commandId: string; payload: (typeof sent)[number] };
       }) {
         sent.push(envelope.payload);
-        return { status: "accepted", commandId: "cmd" };
+        return { status: "accepted", commandId: envelope.commandId };
       },
     } as unknown as ILCodeAgentService,
     cuaPermissionService: {
@@ -291,4 +291,66 @@ test("spoken launch fillers and direct execution discipline are preserved", asyn
   assert.equal(ack.status, "accepted");
   assert.match(sent[0]!.text, /Do not call TodoWrite/);
   assert.match(sent[0]!.text, /Never write PowerShell\/shell\/user32 input scripts/);
+});
+
+test("外部浏览器关闭其他标签只允许绑定保留页所在前台浏览器，不能关闭当前页", async () => {
+  for (const text of [
+    "关闭浏览器的其他标签页",
+    "帮我关闭其他浏览器的标签页。",
+    "把浏览器其余标签关掉",
+    "关闭其他标签页",
+    "Close other tabs",
+  ]) {
+    const { helper, submit, sent } = fixture();
+    assert.deepEqual(
+      await submit(text),
+      { status: "rejected", reasonCode: "browser_target_required" },
+      text,
+    );
+    assert.equal(sent.length, 0);
+    helper.list = {
+      ok: true,
+      windows: [{ ...active, appDisplayName: "Google Chrome" }],
+      pointerContextAvailable: true,
+    };
+    assert.equal((await submit(text)).status, "accepted");
+    assert.match(sent[0]!.text, /closeOtherTabs/);
+    assert.match(sent[0]!.text, /pid=42, window_id=7/);
+    assert.doesNotMatch(sent[0]!.text, /Ctrl\+W|prefer Browser Use/iu);
+  }
+});
+test("否定、文字、关闭窗口、关闭当前页不能被改写成关闭其他标签", async () => {
+  for (const text of [
+    "不要关闭其他标签页",
+    "如何关闭其他标签页",
+    "输入关闭其他标签页",
+    "关闭浏览器的其他窗口",
+    "关闭当前标签",
+    "关闭其他标签页但保留文档",
+  ]) {
+    const { helper, submit, sent } = fixture();
+    helper.list = {
+      ok: true,
+      windows: [{ ...active, appDisplayName: "Chrome" }],
+      pointerContextAvailable: true,
+    };
+    await submit(text);
+    assert.doesNotMatch(sent[0]?.text ?? "", /closeOtherTabs/);
+  }
+});
+test("stop association observes the exact sendText command id before dispatch", async () => {
+  const { base, sent } = fixture();
+  let observed: string | undefined;
+  const response = await dispatchAssistantModeSubmission({
+    ...base,
+    mode: "auto",
+    text: "点击查找",
+    onDispatch(sessionId, commandId) {
+      assert.equal(sent.length, 0);
+      assert.equal(sessionId, "session");
+      observed = commandId;
+    },
+  });
+  assert.ok(observed);
+  assert.equal(response.commandId, observed);
 });

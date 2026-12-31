@@ -185,12 +185,13 @@ const officialSeaPlugins = [
       "scripts/computer-use-client.mjs",
       "scripts/action-verification.mjs",
       "scripts/context-guard.mjs",
+      "scripts/browser-tabs.mjs",
       "scripts/scroll-evidence.mjs",
       "scripts/result-envelope.mjs",
       "skills/computer-use/SKILL.md",
     ],
     rootPath: join("plugins", "lcode-cua-plugin"),
-    version: "0.1.1",
+    version: "0.1.2",
   },
 ];
 

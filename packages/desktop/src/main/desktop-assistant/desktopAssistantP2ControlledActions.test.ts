@@ -236,7 +236,7 @@ test("ask/look/act mode submission enforces zero-tool isolation, password refusa
   assert.deepEqual(staleAct, { status: "rejected", reasonCode: "target_changed" });
   assert.equal(sentCommands.length, 2);
 
-  // 5. act mode with live target dispatches with queue delivery and NO yolo/approval bypass.
+  // 独立会话按 standalone-session 规范使用完全访问模式，仍须先核对目标，且仅按队列分发。
   windows = [
     { pid: 400, windowId: 7, appDisplayName: "Notes", windowTitle: "Remark Form", focused: true },
   ];
@@ -266,8 +266,8 @@ test("ask/look/act mode submission enforces zero-tool isolation, password refusa
   const actEnvelope = sentCommands[2]?.envelope as { payload: Record<string, unknown> };
   assert.equal(
     actEnvelope.payload.mode,
-    undefined,
-    "must inherit session approval policy, never force yolo",
+    "yolo",
+    "standalone act must use the same configured mode as standalone session creation",
   );
   assert.equal(actEnvelope.payload.toolDisallowlist, undefined);
   assert.equal(actEnvelope.payload.requestedDelivery, "queue");

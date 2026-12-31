@@ -111,13 +111,11 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
       capabilities: z.array(desktopAssistantCapabilitySchema).max(16),
     })
     .strict(),
-  z
-    .object({
-      type: z.literal("assistant.resyncRequest"),
-      ...bindingHeaderShape,
-      lastProgressSeq: nonNegIntSchema,
-    })
-    .strict(),
+  z.strictObject({
+    type: z.literal("assistant.resyncRequest"),
+    ...bindingHeaderShape,
+    lastProgressSeq: nonNegIntSchema,
+  }),
   z
     .object({
       type: z.literal("assistant.submit"),
@@ -131,21 +129,17 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
       pointerRequested: z.boolean().optional(),
     })
     .strict(),
-  z
-    .object({
-      type: z.literal("assistant.navigate"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-      destination: desktopAssistantNavDestinationSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("assistant.resetSession"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-    })
-    .strict(),
+  z.strictObject({
+    type: z.literal("assistant.navigate"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    destination: desktopAssistantNavDestinationSchema,
+  }),
+  z.strictObject({
+    type: z.literal("assistant.resetSession"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+  }),
   z
     .object({
       type: z.literal("assistant.dictationStart"),
@@ -187,38 +181,36 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
         });
       }
     }),
-  z
-    .object({
-      type: z.literal("assistant.dictationFinish"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-      attemptId: nonEmptyIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("assistant.dictationCancel"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-      attemptId: nonEmptyIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("assistant.stop"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-      expectedForegroundExecutionId: nonEmptyIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("assistant.takeOverComputerUse"),
-      requestId: nonEmptyIdSchema,
-      ...bindingHeaderShape,
-      expectedTurnId: nonEmptyIdSchema,
-    })
-    .strict(),
+  z.strictObject({
+    type: z.literal("assistant.dictationFinish"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    attemptId: nonEmptyIdSchema,
+  }),
+  z.strictObject({
+    type: z.literal("assistant.dictationCancel"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    attemptId: nonEmptyIdSchema,
+  }),
+  z.strictObject({
+    type: z.literal("assistant.cancelSubmission"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    expectedSubmitRequestId: nonEmptyIdSchema,
+  }),
+  z.strictObject({
+    type: z.literal("assistant.stop"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    expectedForegroundExecutionId: nonEmptyIdSchema,
+  }),
+  z.strictObject({
+    type: z.literal("assistant.takeOverComputerUse"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    expectedTurnId: nonEmptyIdSchema,
+  }),
   assistantTargetPreviewRequestSchema,
   assistantResolveApprovalSchema,
   assistantSelectModelSchema,
@@ -370,7 +362,13 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("host.controlAck"),
       requestId: nonEmptyIdSchema,
       ...bindingHeaderShape,
-      controlKind: z.enum(["stop", "takeOverComputerUse", "resolveApproval", "resetSession", "selectModel"]),
+      controlKind: z.enum([
+        "stop",
+        "takeOverComputerUse",
+        "resolveApproval",
+        "resetSession",
+        "selectModel",
+      ]),
       status: z.enum(["accepted", "duplicate", "rejected", "unconfirmed", "stale"]),
       reasonCode: nonEmptyIdSchema.optional(),
       turnId: nonEmptyIdSchema.optional(),

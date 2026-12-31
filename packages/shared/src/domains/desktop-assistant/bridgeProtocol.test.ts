@@ -154,3 +154,20 @@ test("cuaTakeoverStateSchema enforces strict bounded fields and rejects forged e
     false,
   );
 });
+
+test("pending submit cancellation is a scoped priority control", () => {
+  const frame = {
+    type: "assistant.cancelSubmission",
+    bindingId: "b",
+    bindingGeneration: 1,
+    requestId: "stop",
+    expectedSubmitRequestId: "send",
+  };
+  const parsed = parseAssistantBridgeLine(JSON.stringify(frame), "assistantToHost");
+  assert.ok(parsed.ok && isPriorityAssistantControlMessage(parsed.message));
+  for (const change of [{ expectedSubmitRequestId: " " }, { sessionId: "external" }])
+    assert.equal(
+      parseAssistantBridgeLine(JSON.stringify({ ...frame, ...change }), "assistantToHost").ok,
+      false,
+    );
+});

@@ -86,6 +86,54 @@ fn utterance(rt: &mut WindowRuntime) {
 }
 
 #[test]
+fn target_rejection_after_recording_ends_keeps_the_notice_in_view() {
+    let (mut rt, _) = fixture();
+    stop_mic_if_any(&mut rt, true);
+    rt.state.last_submit_status = Some(crate::protocol::SubmitAckStatus::Rejected);
+    rt.state.last_status_notice = Some("请先切到要保留的浏览器标签页".into());
+    assert_eq!(collapse_target(&rt.state), IslandMode::Compact);
+    rt.state.last_status_notice = None;
+    assert_eq!(collapse_target(&rt.state), IslandMode::Idle);
+}
+
+#[test]
+fn click_and_voice_stop_interrupt_computer_use_before_releasing_or_renewing_mic() {
+    use AssistantToHostMessage::*;
+    use DictationEventKind::{Final, Interim, Ready};
+    for spoken in [false, true] {
+        let (mut rt, rx) = fixture();
+        rt.state.active_foreground_execution_id = Some("current".into());
+        rt.state.cua_turn = Some(crate::protocol::CuaTurnSummary {
+            turn_id: "turn".into(),
+            tool_call_id: "tool".into(),
+        });
+        start_attempt(&mut rt);
+        assert!(matches!(rx.try_recv().unwrap(), DictationStart { .. }));
+        event(&mut rt, Ready, 0, "");
+        if spoken {
+            event(&mut rt, Interim, 1, "停止");
+        } else {
+            stop_task(&mut rt, false);
+        }
+        assert!(
+            matches!(rx.try_recv().unwrap(),Stop{expected_foreground_execution_id,..} if expected_foreground_execution_id=="current")
+        );
+        assert!(
+            matches!(rx.try_recv().unwrap(),TakeOverComputerUse{expected_turn_id,..} if expected_turn_id=="turn")
+        );
+        if spoken {
+            assert!(matches!(rx.try_recv().unwrap(), DictationFinish { .. }));
+            event(&mut rt, Final, 2, "打开计算器");
+            assert!(matches!(rx.try_recv().unwrap(), DictationStart { .. }));
+        } else {
+            assert!(matches!(rx.try_recv().unwrap(), DictationCancel { .. }));
+            assert!(rt.mic.is_none() && rt.active_attempt_id.is_none());
+        }
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn native_conversation_sends_once_buffers_interruption_and_stops_without_touching_devices() {
     use AssistantToHostMessage::*;
     use DictationEventKind::{Final, Interim, Ready};

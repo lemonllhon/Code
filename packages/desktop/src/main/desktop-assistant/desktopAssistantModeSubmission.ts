@@ -8,6 +8,7 @@ import type {
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import {
+  asksToCloseOtherTabs,
   classifyAutoAssistantIntent,
   managedInputHint,
   resolveSmoothTargetContext,
@@ -148,6 +149,7 @@ export async function dispatchAssistantModeSubmission(params: {
   clientId?: string;
   ensureReady?: () => Promise<void>;
   isCurrent?: () => boolean;
+  onDispatch?: (sessionId: string, commandId: string) => void;
   onSessionCreated?: (sessionId: string) => boolean | void;
   text: string;
   mode: DesktopAssistantMode;
@@ -165,6 +167,7 @@ export async function dispatchAssistantModeSubmission(params: {
   let finalText = params.text;
   let toolDisallowlist: string[] | undefined;
   let acting = false;
+  const closeOtherTabs = asksToCloseOtherTabs(params.text);
   const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
   const intent = classifyAutoAssistantIntent(params.text, caps, params.pointerRequested);
   if (params.mode !== "auto" && !caps[params.mode]) {
@@ -203,6 +206,7 @@ export async function dispatchAssistantModeSubmission(params: {
         cuaPermissionService: params.cuaPermissionService,
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
+        closeOtherTabs: closeOtherTabs && decision.effectiveMode === "act",
         effectiveMode: decision.effectiveMode,
         preferPointer: decision.preferPointer,
         allowAppLaunchWithoutWindow: decision.allowAppLaunchWithoutWindow,
@@ -265,6 +269,7 @@ export async function dispatchAssistantModeSubmission(params: {
         preferPointer: intent.preferPointer,
         allowAppLaunchWithoutWindow: false,
         confirmedTarget: target,
+        closeOtherTabs,
       });
       if (!resolved.ok) return { status: "rejected", reasonCode: resolved.reasonCode };
       finalText = [params.text, "", resolved.contextAppendix].join("\n");
@@ -330,7 +335,7 @@ export async function dispatchAssistantModeSubmission(params: {
     finalText = [
       finalText,
       "",
-      "[Desktop Assistant Execution Discipline: keep actions direct and minimal. Do not call TodoWrite for quick desktop or browser tasks. Never write PowerShell/shell/user32 input scripts as a workaround for Computer Use. For browser navigation, search, or closing/switching tabs (e.g. Chrome/Edge), prefer Browser Use, UIA perform_action, or keyboard shortcuts (Ctrl+W / Ctrl+Tab) instead of repeated raw mouse pixel clicks.]",
+      "[Desktop Assistant Execution Discipline: keep actions direct and minimal. Do not call TodoWrite for quick desktop or browser tasks. Never write PowerShell/shell/user32 input scripts as a workaround for Computer Use. Keep external browser windows separate from the embedded browser. Never close the current tab as a substitute for closing other tabs.]",
     ].join("\n");
   }
   if (reflex?.kind === "launchHint") {
@@ -345,12 +350,14 @@ export async function dispatchAssistantModeSubmission(params: {
     sessionRunning: params.sessionRunning === true,
   });
 
+  const commandId = randomUUID();
+  params.onDispatch?.(targetSessionId, commandId);
   const ack = await params.agentService.sendConversationCommandV4({
     workspacePath: params.workspacePath,
     ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
     clientMode: "desktop-continuous",
     envelope: {
-      commandId: randomUUID(),
+      commandId,
       clientId: envelopeClientId,
       sessionId: targetSessionId,
       type: "sendText",

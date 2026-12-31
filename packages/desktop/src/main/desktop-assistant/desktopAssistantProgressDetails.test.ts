@@ -269,3 +269,50 @@ test("projects multi-line replyFull up to 8192 chars while redacting secrets and
   assert.doesNotMatch(latest.replyFull, /secret-token-value/);
   assert.match(latest.replyFull, /\[已脱敏\]/);
 });
+
+test("associates a stop only with the current V4 turn header and primary execution", async (t) => {
+  const header = {
+    ...row,
+    rowId: 1,
+    kind: "turnHeader",
+    origin: "userInput",
+    state: "running",
+    startedAt: 1,
+    sourceCommandId: "command-1",
+  } as const;
+  const { updates, projection, streams } = fixture([header]);
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  assert.equal(updates.at(-1)?.activeSourceCommandId, "command-1");
+  assert.equal(updates.at(-1)?.activeForegroundExecutionId, "exec-42");
+  streams[0]!.deltas({
+    op: "state.updated",
+    patch: {
+      control: {
+        ...runningControl,
+        phase: "completedInterrupted",
+        lastSettledInputCommandId: "command-1",
+        activeWorks: [],
+      },
+    },
+  });
+  assert.equal(updates.at(-1)?.activeSourceCommandId, undefined);
+  assert.equal(updates.at(-1)?.lastSettledInputCommandId, "command-1");
+  streams[0]!.deltas({ op: "state.updated", patch: { control: runningControl } });
+  assert.equal(updates.at(-1)?.activeSourceCommandId, undefined);
+  streams[0]!.deltas({
+    op: "row.appended",
+    row: { ...header, rowId: 2, turnId: "turn-2", sourceCommandId: "command-2" },
+  });
+  assert.equal(updates.at(-1)?.activeSourceCommandId, "command-2");
+  streams[0]!.deltas({
+    op: "state.updated",
+    patch: {
+      control: {
+        ...runningControl,
+        activeWorks: [{ kind: "primaryTurn", foregroundExecutionId: "exec-43", startedAt: 2 }],
+      },
+    },
+  });
+  assert.equal(updates.at(-1)?.activeSourceCommandId, undefined);
+});

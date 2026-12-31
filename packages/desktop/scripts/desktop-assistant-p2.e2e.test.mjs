@@ -7,7 +7,7 @@ import { runningControl } from "../src/main/desktop-assistant/testing/progressFr
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
 test("cold voice shortcut starts once after handshake and draft promotion preserves continuous capture", async (t) => {
-  const { controller, assistantInbox, state, sentV4Commands } = createP2Harness();
+  const { controller, assistantInbox, state, sentV4Commands } = await createP2Harness(t);
   t.after(() => controller.shutdown());
   const workspacePath = "/local/draft";
   controller.syncWindowContext(1, { workspacePath });
@@ -31,13 +31,13 @@ test("cold voice shortcut starts once after handshake and draft promotion preser
   });
   await new Promise((resolve) => setImmediate(resolve));
   state.hostCallbacks.onSessionCreated({
-    workspacePath,
+    workspacePath: state.workspace,
     sessionId: "stale",
     bindingId,
     bindingGeneration: 0,
   });
   state.hostCallbacks.onSessionCreated({
-    workspacePath,
+    workspacePath: state.workspace,
     sessionId: "created",
     bindingId,
     bindingGeneration,
@@ -64,8 +64,8 @@ test("cold voice shortcut starts once after handshake and draft promotion preser
   assert.equal(sentV4Commands[0].envelope.sessionId, "created");
 });
 
-test("switching from a selected session to a draft or remote invalidates the mic before async rebind", async (t) => {
-  const { controller, state, assistantInbox, sentV4Commands } = createP2Harness();
+test("main project changes keep standalone capture, closing invalidates it and rejects late input", async (t) => {
+  const { controller, state, assistantInbox, sentV4Commands } = await createP2Harness(t);
   t.after(() => controller.shutdown());
   const workspacePath = "/same/workspace";
   await controller.openForWindow(1, { workspacePath, sessionId: "selected" });
@@ -83,11 +83,15 @@ test("switching from a selected session to a draft or remote invalidates the mic
   controller.syncWindowContext(1, {});
   assert.ok(controller.captureLease.current());
   controller.syncWindowContext(1, { workspacePath });
+  controller.syncWindowContext(1, { workspacePath, remoteSessionId: "remote" });
+  assert.equal(controller.getSnapshot().bindingId, bindingId);
+  assert.ok(controller.captureLease.current());
+  await controller.closeAssistant();
   assert.equal(controller.captureLease.current(), null);
   assert.equal(controller.getSnapshot().bindingId, null);
-  assert.ok(
-    assistantInbox.some((m) => m.type === "host.bindingUpdated" && m.state === "invalidated"),
-  );
+  const reopened = await controller.openForWindow(1, { workspacePath });
+  assert.equal(reopened.ok, true);
+  assert.notEqual(reopened.snapshot.bindingId, bindingId);
   state.emit({
     type: "assistant.submit",
     bindingId,
@@ -98,36 +102,20 @@ test("switching from a selected session to a draft or remote invalidates the mic
     mode: "ask",
   });
   await new Promise((resolve) => setImmediate(resolve));
-  const draft = controller.getSnapshot();
-  assert.ok(draft.bindingId);
-  assert.notEqual(draft.bindingId, bindingId);
   assert.equal(sentV4Commands.length, 0);
-  state.emit({
-    type: "assistant.dictationStart",
-    bindingId: draft.bindingId,
-    bindingGeneration: draft.bindingGeneration,
-    requestId: "again",
-    attemptId: "capture2",
-    targetKey: "assistant",
-    continuous: true,
-  });
-  assert.ok(controller.captureLease.current());
-  controller.syncWindowContext(1, { workspacePath, remoteSessionId: "remote" });
-  assert.equal(controller.captureLease.current(), null);
-  assert.equal(controller.getSnapshot().bindingId, null);
-  assert.equal(await controller.triggerGlobalAction("toggleDictation"), false);
-  controller.syncWindowContext(1, { workspacePath, sessionId: "return" });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(controller.getSnapshot().bindingId);
-  controller.syncWindowContext(1, { workspacePath, sessionId: "inflight" });
-  controller.syncWindowContext(1, { workspacePath, remoteSessionId: "remote" });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(controller.getSnapshot().bindingId, null);
+  assert.equal(
+    assistantInbox.some(
+      (m) => m.type === "host.submitAck" && m.requestId === "expired" && m.status === "accepted",
+    ),
+    false,
+  );
 });
 
-test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/password guard -> act target/approval -> takeover sync -> open in LCode", async () => {
+test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/password guard -> act target/approval -> takeover sync -> open in LCode", async (t) => {
   const mainWindowDraft = "主窗口未发送草稿（必须保持原样）";
-  const { controller, sentV4Commands, navigations, assistantInbox, state } = createP2Harness();
+  const { controller, sentV4Commands, navigations, assistantInbox, state } =
+    await createP2Harness(t);
+  t.after(() => controller.shutdown());
   const shortcutRegistry = new Map([["CmdOrCtrl+Alt+p", () => {}]]);
   const shortcuts = createDesktopAssistantShortcutOwner(
     {
@@ -149,7 +137,7 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
 
   const openRes = await controller.openForWindow(1, {
     workspacePath: "/local/project",
-    sessionId: "sess-p2-1",
+    sessionId: "main-session",
     workspaceDisplayName: "Project",
     sessionDisplayName: "Main Session",
   });
@@ -237,8 +225,13 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
     targetRef: { refId: prev2.selectedTarget.refId },
   });
   await tick();
-  assert.equal(sentV4Commands.length, 1);
-  assert.deepEqual(sentV4Commands[0].envelope.payload.toolDisallowlist, ["*"]);
+  assert.deepEqual(
+    sentV4Commands.map((c) => c.envelope.type),
+    ["createSession", "sendText"],
+  );
+  assert.equal(sentV4Commands[0].workspacePath, state.workspace);
+  assert.equal(sentV4Commands[1].envelope.sessionId, "sess-p2-1");
+  assert.deepEqual(sentV4Commands[1].envelope.payload.toolDisallowlist, ["*"]);
 
   // Act mode confirms Notes target, respects original approval chain, projects waitingApproval -> jumps to LCode.
   state.emit({
@@ -261,8 +254,9 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
     targetRef: { refId: prevAct.selectedTarget.refId },
   });
   await tick();
-  assert.equal(sentV4Commands.length, 2);
-  assert.equal(sentV4Commands[1].envelope.payload.mode, undefined);
+  assert.equal(sentV4Commands.length, 3);
+  assert.equal(sentV4Commands[2].envelope.sessionId, "sess-p2-1");
+  assert.equal(sentV4Commands[2].envelope.payload.mode, "yolo");
 
   const base = { turnId: "turn-p2", createdAt: 1, createdAtSeq: 1 };
   state.frames.deltas(
@@ -335,12 +329,33 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
   // Takeover sync + Open in LCode.
   controller.onCuaOperationStateChanged({
     type: "cua-operation-state",
-    workspacePath: "/local/project",
+    workspacePath: state.workspace,
     active: true,
     sessionId: "sess-p2-1",
     turnId: "turn-cua-p2",
   });
+  // 正在操作电脑时，停止执行与接管必须都到达同一独立会话，且重复的停止只发送一次。
+  const stop = {
+    type: "assistant.stop",
+    requestId: "stop-p2",
+    bindingId,
+    bindingGeneration,
+    expectedForegroundExecutionId: "exec-42",
+  };
+  state.emit(stop);
+  state.emit(stop);
   await controller.triggerGlobalAction("takeover");
+  await new Promise((resolve) => setImmediate(resolve));
+  const stops = sentV4Commands.filter((c) => c.type === "stop");
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].expectedForegroundExecutionId, "exec-42");
+  assert.equal(stops[0].sessionId, "sess-p2-1");
+  assert.equal(stops[0].workspacePath, state.workspace);
+  assert.ok(
+    assistantInbox.some(
+      (m) => m.type === "host.controlAck" && m.requestId === "stop-p2" && m.status === "accepted",
+    ),
+  );
   assert.ok(
     sentV4Commands.some(
       (c) => c.type === "takeOverComputerUse" && c.expectedTurnId === "turn-cua-p2",
@@ -348,7 +363,7 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
   );
   state.hostCallbacks.onTakeoverState?.({
     schemaVersion: 1,
-    workspaceKey: "/local/project",
+    workspaceKey: state.workspace,
     sessionId: "sess-p2-1",
     turnId: "turn-cua-p2",
     toolCallId: "tc-p2",

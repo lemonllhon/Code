@@ -161,17 +161,41 @@ pub(super) fn handle_audio(rt: &mut WindowRuntime, ev: CaptureEvent) {
     }
 }
 
+pub(super) fn stop_task(rt: &mut WindowRuntime, keep_listening: bool) {
+    // 先通知 Host 停止与接管，再回收录音线程，避免音频设备清理阻塞任务中断。
+    let req = next_req_id(rt, "stop");
+    let result = if keep_listening {
+        rt.state.queue_voice_stop(req)
+    } else {
+        rt.state.queue_task_stop(req)
+    };
+    if result.is_err() {
+        rt.state.last_status_notice = Some(if rt.state.is_zh() {
+            "无法停止，请检查助手连接".into()
+        } else {
+            "Stop failed. Check connection.".into()
+        });
+    }
+    flush_to_stdout(rt);
+    if keep_listening {
+        // 语音喊停只结束任务。丢弃已缓存的插话，已标记 interrupted 的当前句只允许结束听写。
+        rt.conversation = ConversationBuffer::default();
+        rt.pending_approval_by_sentence.clear();
+        rt.approval_at_onset = None;
+        rt.state.voice_speaking = false;
+        if rt.state.active_dictation.is_some() && !rt.state.voice_finishing {
+            finish_sentence(rt);
+        }
+    } else {
+        stop_mic_if_any(rt, true);
+    }
+}
+
 pub(super) fn on_voice_update(hwnd: HWND, rt: &mut WindowRuntime) {
     if let Some(reflex) = rt.state.pending_voice_reflex.take() {
         match reflex {
             LocalVoiceReflex::StopOrTakeover => {
-                if let Some(turn) = rt.state.cua_turn.clone() {
-                    let req = next_req_id(rt, "takeover");
-                    let _ = rt.state.queue_takeover(req, turn.turn_id);
-                } else if let Some(exec_id) = rt.state.active_foreground_execution_id.clone() {
-                    let req = next_req_id(rt, "stop");
-                    let _ = rt.state.queue_stop(req, exec_id);
-                }
+                stop_task(rt, rt.state.continuous_listening);
             }
             LocalVoiceReflex::ResolveApproval(decision) => {
                 let req = next_req_id(rt, "voice-approve");

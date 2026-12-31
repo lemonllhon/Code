@@ -109,14 +109,14 @@ fn active_command_has_independent_mic_and_stop_actions_and_shows_interruption() 
         }
         let capsule = frame(&state, IslandMode::Compact, 1.5, false);
         assert!(has(&capsule, NotchHit::Mic));
-        assert!(has(
-            &capsule,
-            if takeover {
-                NotchHit::Takeover
-            } else {
-                NotchHit::Stop
+        for mode in [IslandMode::Compact, IslandMode::Expanded] {
+            for scale in [1., 1.5, 2.] {
+                let controls = frame(&state, mode, scale, false);
+                assert!(has(&controls, NotchHit::Stop));
+                assert_eq!(has(&controls, NotchHit::Takeover), takeover);
+                assert!(has(&controls, NotchHit::Mic));
             }
-        ));
+        }
         assert!(capsule
             .texts
             .iter()
@@ -174,10 +174,12 @@ fn approval_keeps_live_subtitles_and_mic_stop_clear_of_the_decision() {
         for hit in [NotchHit::DenyApproval, NotchHit::ApproveOnce, interruption] {
             assert!(has(&capsule, hit), "{hit:?}");
         }
+        // 说话时右侧方块必须停整个任务，左侧麦克风仍可单独结束录音。
         assert!(capsule
             .hits
             .iter()
-            .any(|r| r.hit == NotchHit::Mic && r.rect.x > capsule.width as f32 / 3.));
+            .any(|r| r.hit == NotchHit::Stop && r.rect.x > capsule.width as f32 / 3.));
+        assert!(has(&capsule, NotchHit::Mic));
         for text in ["移动这 18 个文件？", "帮我整理下载目录"] {
             assert!(capsule.texts.iter().any(|t| t.text == text));
         }
@@ -194,6 +196,50 @@ fn approval_keeps_live_subtitles_and_mic_stop_clear_of_the_decision() {
         assert!(has(&growing, NotchHit::Mic));
         assert!(has(&growing, interruption));
         assert!(!has(&growing, NotchHit::ApproveOnce));
+    }
+}
+
+#[test]
+fn pending_send_is_stoppable_before_the_first_execution_projection() {
+    let mut state = speaking();
+    state.pending_submit_request_id = Some("pending".into());
+    for mode in [IslandMode::Compact, IslandMode::Expanded] {
+        let controls = frame(&state, mode, 1.25, false);
+        assert!(has(&controls, NotchHit::Stop));
+        assert!(!has(&controls, NotchHit::Takeover));
+    }
+}
+
+#[test]
+fn unconfirmed_stop_remains_legible_next_to_independent_device_takeover() {
+    use lcode_dive::protocol::{ControlAckStatus, ControlKind, HostToAssistantMessage};
+    let mut state = speaking();
+    state.cua_turn = Some(CuaTurnSummary {
+        turn_id: "turn".into(),
+        tool_call_id: "tool".into(),
+    });
+    state.active_foreground_execution_id = Some("execution".into());
+    state.queue_task_stop("stop".into()).unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::ControlAck {
+            request_id: "stop".into(),
+            binding_id: "test".into(),
+            binding_generation: 1,
+            control_kind: ControlKind::Stop,
+            status: ControlAckStatus::Unconfirmed,
+            turn_id: None,
+            reason_code: None,
+        })
+        .unwrap();
+    for mode in [IslandMode::Compact, IslandMode::Expanded] {
+        let f = frame(&state, mode, 1., false);
+        assert!(has(&f, NotchHit::Stop) && has(&f, NotchHit::Takeover));
+        let notice = f
+            .texts
+            .iter()
+            .find(|t| t.text == "停止未确认，请重试")
+            .unwrap();
+        assert!(notice.rect.w >= 9. * 14.);
     }
 }
 

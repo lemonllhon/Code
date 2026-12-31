@@ -9,9 +9,16 @@ Read or operate the UI of native apps on the user's computer.
 
 - For explicit native mouse or keyboard instructions use managed Computer Use.
   For other tasks prefer a dedicated connector, API, CLI or skill when suitable.
-- For browser and web tasks (such as navigating to a site, searching on YouTube/Google/Baidu,
-  or managing browser tabs), use Browser Use or open the direct target/search URL (e.g.
-  `https://www.youtube.com/results?search_query=...`) instead of clicking browser pixels step by step.
+- Use Browser Use for web content on a connected browser. An external Chrome or
+  Edge window has its own native tab strip. Never substitute the embedded browser.
+- For an explicit request to close other tabs in that external window, verify the
+  intended foreground window and keep the user's active tab selected. Bind the
+  exact PID and window ID. In the bootstrap cell call
+  `await app.closeOtherTabs(expectedWindowTitle)` once with the observed window title.
+  It uses managed left clicks and verifies each result. Do not press the shortcut
+  for closing the active tab, switch tabs, or retry uncertain or partial results.
+  For multiple windows, pinned tabs, ambiguous titles, save prompts or lost focus,
+  stop and explain what remains. Keep confirmation and approval requirements.
 - Do not use AppleScript, `osascript`, JXA, System Events, PowerShell/Win32 `user32` `SendInput`/`SendKeys`
   scripts, temporary `.ps1` files, shell commands, or any other UI-automation technology unless the user
   explicitly asks for that technology.
@@ -20,7 +27,8 @@ Read or operate the UI of native apps on the user's computer.
   the accessibility `elements` returned by `app.getState()` and click the matching button `index`
   instead of passing `{ emit: false }` and guessing pixel coordinates from a screenshot.
 - To launch or bind an app, use `await agent.computerUse.getApp(appName)` (there is no `launch_app`
-  method). Always pass a fresh `{ pid }` object from `listApps()` into `listWindows(appRef)`.
+  method). Always pass a fresh `{ pid }` object from `listApps()` into
+  `agent.computerUse.computer.list_windows({ app_ref: { pid } })`.
 - If `SetForegroundWindow was denied` or `paused_by_user` occurs, stop and briefly tell the user rather
   than writing shell scripts or restarting/killing their app.
 - Main agent only. Never delegate Computer Use to a subagent.
@@ -142,6 +150,8 @@ type PasteOptions = { format?: "text" | "md" | "html" };
 type PressKeyOptions = { holdSeconds?: number; strategy?: Strategy };
 
 interface Target {
+  // External browser only. Keep the current tab and verify each sibling closure.
+  closeOtherTabs(expectedWindowTitle: string): Promise<{ closed: number; remaining: number }>;
   getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: Array<{index:number; role:string; name?:string | null; editable?:boolean; focused?:boolean; visible?:boolean; enabled?:boolean; sensitive?:boolean}>; text: string}>;
   clickAndType(index: number, text: string): Promise<void>;
   typeAtFocus(text: string): Promise<void>;

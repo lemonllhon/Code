@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { closeOtherTabs, tabButtonRequest } from "./browser-tabs.mjs";
 
 const overlayRoles =
   /^(?:ax)?(?:menu|popupmenu|contextmenu|dialog|alert|alertdialog|modal|modaldialog|modalpanel|systemdialog|sheet|popover|popup)$/u;
@@ -212,6 +213,9 @@ export function attachFieldActions(app, binding, getState, input, ErrorType) {
         return structuredClone({ app, window, elements, text });
       },
     },
+    closeOtherTabs: {
+      value: (title) => input(binding, "close_other_tabs", { title, observe: getState }),
+    },
     clickAndType: { value: (index, text) => write(index, text, true) },
     typeAtFocus: {
       value: (text) => write(keyboardTargets(binding.elements ?? [])[0]?.index, text, false),
@@ -261,6 +265,21 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
           ref.pid > 0 &&
           Number.isSafeInteger(ref.window_id) &&
           ref.window_id >= 0;
+        const single = tabButtonRequest(binding, method, args);
+        if (single || method === "close_other_tabs") {
+          return await closeOtherTabs({
+            binding,
+            ref: pinned ? ref : undefined,
+            single,
+            title: single ? binding.tabWindow.window.title?.trim() : args.title,
+            observe: args.observe,
+            signal,
+            read,
+            ordinaryCall,
+            assertOk,
+            ErrorType,
+          });
+        }
         const original = binding.stateId;
         const afterClickText = voice?.afterClickText;
         const combined = afterClickText !== undefined;
@@ -366,6 +385,14 @@ export function rememberObservation(binding, state, tree = true) {
   binding.treeUnavailable = Boolean(state.tree_unavailable_reason);
   binding.explicitTree = tree;
   if (!tree) return;
+  // 只保存本次观察的窗口元数据，不复制网页正文、截图或其他窗口的索引。
+  binding.tabWindow = {
+    app: state.app,
+    window: state.window,
+    tree_complete: state.tree_complete,
+    tree_truncated: state.tree_truncated,
+    tree_unavailable_reason: state.tree_unavailable_reason,
+  };
   binding.elements = state.elements;
   binding.needsObservation = false;
   binding.contextInvalid = false;

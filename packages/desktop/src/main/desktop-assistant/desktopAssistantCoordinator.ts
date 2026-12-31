@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type {
   DesktopAssistantBridgeErrorCode,
-  DesktopAssistantModeCapabilities,
   DesktopAssistantOverlayEventPayload,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import semver from "semver";
+import { releaseAssistantTasks } from "./desktopAssistantPriorityControls.js";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
 import {
@@ -16,41 +16,23 @@ import {
 import {
   createDesktopAssistantMessageRouter,
   type ActiveBindingState,
-  type DesktopAssistantHostPort,
 } from "./desktopAssistantMessageRouter.js";
 import {
   spawnAssistantBridgeProcess,
   type AssistantBridgeTransport,
-  type SpawnAssistantBridgeOptions,
 } from "./desktopAssistantProcessTransport.js";
 
-export type { DesktopAssistantHostPort } from "./desktopAssistantMessageRouter.js";
+import type {
+  DesktopAssistantBindingTarget,
+  DesktopAssistantCoordinatorOptions,
+} from "./desktopAssistantHostContracts.js";
+export type {
+  DesktopAssistantBindingTarget,
+  DesktopAssistantCoordinatorOptions,
+  DesktopAssistantHostPort,
+} from "./desktopAssistantHostContracts.js";
 
-export interface DesktopAssistantBindingTarget {
-  ownerWindowId: number;
-  ownerHostId: string;
-  workspacePath: string;
-  workspaceIdentity?: string;
-  remoteSessionId?: string;
-  clientMode: "desktop-continuous" | "web-remote-replayable";
-  sessionId: string;
-  workspaceDisplayName: string;
-  sessionDisplayName: string;
-  modeCapabilities: DesktopAssistantModeCapabilities;
-}
-
-export interface DesktopAssistantCoordinatorOptions {
-  binaryPath: string;
-  hostPort: DesktopAssistantHostPort;
-  captureLease?: ReturnType<typeof createLocalAudioCaptureLease>;
-  spawnProcess?: (options: SpawnAssistantBridgeOptions) => AssistantBridgeTransport;
-  extraEnv?: Record<string, string>;
-  onStateChanged?: () => void;
-}
-
-/**
- * Desktop Main 侧桌面助手单例、窗口/Host 绑定与异常退出清理协调器。
- */
+/** 管理桌面助手单例、窗口和 Host 绑定及异常退出清理。 */
 export function createDesktopAssistantCoordinator(options: DesktopAssistantCoordinatorOptions) {
   const captureLease = options.captureLease ?? createLocalAudioCaptureLease();
   const spawnProcess = options.spawnProcess ?? spawnAssistantBridgeProcess;
@@ -105,22 +87,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     sendError,
   });
 
-  async function triggerCrashTakeoverIfNeeded(lostBinding: ActiveBindingState): Promise<void> {
-    if (!lostBinding.hostAlive || !lostBinding.activeCuaTurn) return;
-    try {
-      await options.hostPort.takeOverComputerUse({
-        ownerHostId: lostBinding.ownerHostId,
-        workspacePath: lostBinding.workspacePath,
-        workspaceIdentity: lostBinding.workspaceIdentity,
-        sessionId: lostBinding.sessionId,
-        expectedTurnId: lostBinding.activeCuaTurn.turnId,
-        clientId: `desktop-assistant-disconnect-${lostBinding.bindingId}`,
-      });
-    } catch (_takeoverBestEffort) {
-      // 原 Host 并发退出或释放未确认时结果保留为 unknown，绝不转交其他窗口。
-      void _takeoverBestEffort;
-    }
-  }
+  let releasing: Promise<void> | undefined;
 
   async function bindAndEnsureStarted(
     target: DesktopAssistantBindingTarget,
@@ -132,7 +99,24 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   }> {
     if (disposed) throw new Error("Desktop assistant coordinator disposed");
     assertLocalDesktopAssistantBinding(target);
-    await dictation.cancelActive(true);
+    if (
+      transport &&
+      handshakeComplete &&
+      binding &&
+      binding.ownerWindowId === target.ownerWindowId &&
+      binding.ownerHostId === target.ownerHostId &&
+      binding.sessionId === target.sessionId &&
+      binding.workspaceKey === (target.workspaceIdentity?.trim() || target.workspacePath)
+    ) {
+      // 唤起同一小窗保留其在途请求归属，避免换代后停止按钮无法取消已送出的语音。
+      return { bindingId: binding.bindingId, bindingGeneration, reusedProcess: true };
+    }
+    if (binding) {
+      releasing = releaseAssistantTasks(options.hostPort, binding);
+      binding = null;
+    }
+    await Promise.all([dictation.cancelActive(true), releasing]);
+    if (disposed) throw new Error("Desktop assistant coordinator disposed");
     bindingGeneration += 1;
     const nextBinding: ActiveBindingState = {
       bindingId: randomUUID(),
@@ -190,9 +174,8 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
         if (lostBinding && !expected) {
           bindingGeneration += 1;
           binding = null;
-          void dictation
-            .cancelActive(lostBinding.hostAlive)
-            .then(() => triggerCrashTakeoverIfNeeded(lostBinding));
+          releasing = releaseAssistantTasks(options.hostPort, lostBinding);
+          void dictation.cancelActive(lostBinding.hostAlive);
         }
         options.onStateChanged?.();
       },
@@ -230,6 +213,8 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   function invalidateBinding(reason: string, hostStillAlive: boolean): void {
     const previous = binding;
     if (!previous) return;
+    if (reason !== "owner_host_exited")
+      releasing = releaseAssistantTasks(options.hostPort, previous);
     previous.hostAlive = hostStillAlive;
     bindingGeneration += 1;
     binding = null;
@@ -309,7 +294,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     invalidateBinding(reason, false);
     const active = transport;
     transport = null;
-    if (active) await active.shutdown(reason);
+    await Promise.all([active?.shutdown(reason), releasing]);
     options.onStateChanged?.();
   }
 
@@ -325,8 +310,10 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     onOwnerWindowMinimized(_windowId: number): void {
       // 主窗口最小化保持助手绑定与接管入口存活。
     },
-    onOwnerWindowClosed(windowId: number): void {
-      if (binding?.ownerWindowId === windowId) invalidateBinding("owner_window_closed", false);
+    onOwnerWindowClosed(windowId: number) {
+      if (binding?.ownerWindowId !== windowId) return;
+      invalidateBinding("owner_window_closed", false);
+      return releasing;
     },
     onOwnerContextChanged(windowId: number): void {
       if (binding?.ownerWindowId === windowId) invalidateBinding("owner_context_changed", true);
@@ -334,9 +321,23 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     onOwnerHostExited(hostId: string): void {
       if (binding?.ownerHostId === hostId) invalidateBinding("owner_host_exited", false);
     },
-    promoteDraftSession(info: { workspacePath: string; workspaceIdentity?: string; sessionId: string; bindingId: string; bindingGeneration: number }): boolean {
+    promoteDraftSession(info: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      sessionId: string;
+      bindingId: string;
+      bindingGeneration: number;
+    }): boolean {
       const sessionId = info.sessionId.trim();
-      if (!binding || !matchesActiveBinding(info.bindingId, info.bindingGeneration) || binding.workspaceKey !== (info.workspaceIdentity?.trim() || info.workspacePath) || binding.sessionId !== "draft-local-session" || !sessionId || sessionId === "draft-local-session") return false;
+      if (
+        !binding ||
+        !matchesActiveBinding(info.bindingId, info.bindingGeneration) ||
+        binding.workspaceKey !== (info.workspaceIdentity?.trim() || info.workspacePath) ||
+        binding.sessionId !== "draft-local-session" ||
+        !sessionId ||
+        sessionId === "draft-local-session"
+      )
+        return false;
       binding.sessionId = sessionId;
       return true;
     },
@@ -344,6 +345,9 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       if (!binding || !matchesActiveBinding(info.bindingId, info.bindingGeneration)) return false;
       binding.sessionId = "draft-local-session";
       binding.activeCuaTurn = undefined;
+      // 空进度用于清屏，不能沿用只更新 CUA 状态时的合并行为。
+      binding.latestProgress = undefined;
+      binding.latestSubmitRequestId = undefined;
       binding.progressSeq += 1;
       const cleared = buildAssistantProgressFrame(binding, { phase: "idle" }, supportsDetails);
       binding.latestProgress = cleared;
@@ -367,6 +371,8 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
         return false;
       }
       binding.activeCuaTurn = update.cuaTurn;
+      if (update.phase === "completed" || update.phase === "error")
+        binding.latestSubmitRequestId = undefined;
       binding.progressSeq += 1;
       const frame = buildAssistantProgressFrame(binding, update, supportsDetails);
       binding.latestProgress = frame;

@@ -21,6 +21,7 @@ const ALLOWED_CAPABILITIES = new Set<string>(desktopAssistantCapabilitySchema.op
 export function isPriorityAssistantControlMessage(message: AssistantToHostMessage): boolean {
   return (
     message.type === "assistant.stop" ||
+    message.type === "assistant.cancelSubmission" ||
     message.type === "assistant.takeOverComputerUse" ||
     message.type === "assistant.resolveApproval" ||
     message.type === "assistant.dictationCancel"

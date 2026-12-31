@@ -34,7 +34,9 @@ export async function pushAssistantConfigSummary(params: {
     ...(params.ctx?.themeTokens ? { themeTokens: params.ctx.themeTokens } : {}),
     locale: params.ctx?.locale ?? summary.locale,
     ...(modelDisplayName ? { modelDisplayName } : {}),
-    ...(summary.defaultModelDisplayName ? { defaultModelDisplayName: summary.defaultModelDisplayName } : {}),
+    ...(summary.defaultModelDisplayName
+      ? { defaultModelDisplayName: summary.defaultModelDisplayName }
+      : {}),
     ...(summary.selectedModel ? { selectedModel: summary.selectedModel } : {}),
     ...(summary.modelOptions ? { modelOptions: summary.modelOptions } : {}),
     voiceSummary: summary.voiceSummary,
@@ -309,33 +311,6 @@ export async function dispatchGlobalAssistantShortcutAction(params: {
       params.action === "toggleDictation" ? "clickToToggle" : undefined,
     ) ?? false
   );
-}
-
-/**
- * 禁用或关闭助手前：若当前绑定仍持有活跃的计算机操作，先通过原身份请求接管再停进程，
- * 保证主会话、普通能力与已下载语音模型完全不受影响。
- */
-export async function stopActiveAssistantWithTakeover(params: {
-  coordinator: ReturnType<typeof createDesktopAssistantCoordinator> | null;
-  bridge: DesktopAssistantHostBridgeLike | null;
-  activeCuaTurnId: string | null;
-  getWindowContext: (windowId: number) => DesktopAssistantWindowContext | undefined;
-}): Promise<void> {
-  const binding = params.coordinator?.getActiveBinding();
-  if (binding && params.bridge && params.activeCuaTurnId) {
-    await params.bridge.hostPort
-      .takeOverComputerUse({
-        ownerHostId: binding.ownerHostId,
-        workspacePath: binding.workspacePath,
-        sessionId: binding.sessionId,
-        expectedTurnId: params.activeCuaTurnId,
-        clientId: `desktop-assistant-disable-${binding.bindingId}`,
-      })
-      .catch(() => undefined);
-  }
-  if (params.coordinator) {
-    await params.coordinator.stopProcess("owner_closed");
-  }
 }
 
 export async function pushAssistantConfigSummarySafely(params: {

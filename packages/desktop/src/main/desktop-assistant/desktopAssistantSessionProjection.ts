@@ -6,6 +6,7 @@ import {
   conversationTopicFrameSchema,
   PROTOCOL_V4_LIMITS,
   TopicWireFrameAssembler,
+  type ConversationRow,
   type ConversationTopicFrame,
   type ConversationTopicWireCandidate,
   type PendingInteraction,
@@ -30,6 +31,9 @@ export interface ProjectedSessionProgressUpdate extends ProgressDetails {
   phase: Extract<HostToAssistantMessage, { type: "host.progress" }>["phase"];
   stepSummary?: string;
   activeForegroundExecutionId?: string;
+  /** 仅 Main 内部用于确认停止目标，不发送给小窗。 */
+  activeSourceCommandId?: string;
+  lastSettledInputCommandId?: string;
   pendingApproval?: {
     interactionId: string;
     summary: string;
@@ -101,6 +105,16 @@ export function createDesktopAssistantSessionProjection(params: {
         frameDisposable: IDisposable;
       })
     | null = null;
+  // sendText 的 accepted 先于运行态到达。仅以当前运行的 turnHeader 关联命令，防止旧停止误伤后续回合。
+  let header: { rowId: number; source?: string } | undefined;
+  let lastSettledInputCommandId: string | undefined;
+  function observeHeader(row: ConversationRow) {
+    if (row.kind !== "turnHeader" || (header && row.rowId < header.rowId)) return;
+    header = {
+      rowId: row.rowId,
+      source: row.state === "running" ? row.sourceCommandId : undefined,
+    };
+  }
   let controlPhase: SessionControl["phase"] = "draft";
   let lastExecId: string | undefined;
   let lastPendingApproval: ProjectedSessionProgressUpdate["pendingApproval"];
@@ -123,6 +137,8 @@ export function createDesktopAssistantSessionProjection(params: {
       stepSummary:
         lastPendingApproval?.summary ?? (phase === "running" ? "Running in LCode" : undefined),
       ...(lastExecId ? { activeForegroundExecutionId: lastExecId } : {}),
+      ...(header?.source ? { activeSourceCommandId: header.source } : {}),
+      ...(lastSettledInputCommandId ? { lastSettledInputCommandId } : {}),
       ...(lastPendingApproval ? { pendingApproval: lastPendingApproval } : {}),
     };
     const signature = JSON.stringify(update);
@@ -143,6 +159,15 @@ export function createDesktopAssistantSessionProjection(params: {
       )
         details.reset();
       controlPhase = phase;
+      lastSettledInputCommandId = source.control.lastSettledInputCommandId;
+      if (
+        header &&
+        (header.source === lastSettledInputCommandId ||
+          phase === "completedSuccess" ||
+          phase === "completedInterrupted" ||
+          phase === "error")
+      )
+        header.source = undefined;
       // V4 按工作项报告前台执行 ID；旧的顶层字段不在真实帧中。
       lastExecId =
         activeWorks.find((work) => work.kind === "primaryTurn")?.foregroundExecutionId ??
@@ -152,12 +177,22 @@ export function createDesktopAssistantSessionProjection(params: {
 
   function project(payload: ConversationTopicFrame["payload"]) {
     if (payload.kind === "snapshot") {
+      header = undefined;
+      for (const row of payload.snapshot.rows.window) observeHeader(row);
       applyState(payload.snapshot);
       details.snapshot(payload.snapshot);
     } else {
+      const priorHeader = header;
+      const priorExec = lastExecId;
       for (const delta of payload.deltas) {
         if (delta.op === "state.updated") applyState(delta.patch);
+        else if (delta.op === "row.appended" || delta.op === "row.upserted")
+          observeHeader(delta.row);
+        else if (delta.op === "row.removed" && header && header.rowId >= delta.fromRowId)
+          header = undefined;
       }
+      // 新执行和新行可在同批增量中以任意顺序抵达。没有新行时，不能把旧命令 ID 搭配新执行。
+      if (priorExec && priorExec !== lastExecId && header === priorHeader) header = undefined;
       details.apply(payload.deltas);
       // 同一批增量原子投影。只合并高频文本尾帧，不推迟审批、停止或状态变化。
       if (payload.deltas.every((delta) => delta.op === "row.delta")) {
@@ -181,6 +216,8 @@ export function createDesktopAssistantSessionProjection(params: {
     details.reset();
     controlPhase = "draft";
     lastExecId = undefined;
+    header = undefined;
+    lastSettledInputCommandId = undefined;
     lastPendingApproval = undefined;
     lastSignature = "";
     if (!prev) return;
@@ -210,7 +247,7 @@ export function createDesktopAssistantSessionProjection(params: {
     const workspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
     const sessionId = target.sessionId.trim();
     if (matchesTarget(target)) {
-      // 重新打开同一会话也会分配新绑定代次。复用原订阅并重发一次完整显示态，避免丢失审批。
+      // 重新打开同一会话复用原订阅并重发一次完整显示态，避免丢失审批。
       if (lastSignature) {
         lastSignature = "";
         emitIfChanged();
@@ -312,15 +349,20 @@ export function createDesktopAssistantSessionProjection(params: {
         pending.length = 0;
       } else {
         stop();
+        params.onUpdate({ workspaceKey, sessionId, phase: "disconnected" });
       }
     } catch (_subscribeFailed) {
       // 失败后若保留 activeSub，下次真实会话重绑会被误判为已订阅。旧请求不得清理新会话。
-      if (generation === myGen) stop();
+      if (generation === myGen) {
+        stop();
+        params.onUpdate({ workspaceKey, sessionId, phase: "disconnected" });
+      }
       void _subscribeFailed;
     }
   }
 
   return {
+    matchesTarget,
     watch: (target: SessionTarget) => subscribe(target, true),
     stop,
     getPendingApproval: (target?: SessionTarget) =>

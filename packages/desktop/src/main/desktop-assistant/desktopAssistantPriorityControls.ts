@@ -5,6 +5,7 @@ import type {
 import type {
   ActiveBindingState,
   AssistantRouterContext,
+  DesktopAssistantHostPort,
 } from "./desktopAssistantMessageRouter.js";
 
 /**
@@ -33,6 +34,7 @@ export async function handlePriorityAssistantControl(
   }
   if (
     msg.type !== "assistant.stop" &&
+    msg.type !== "assistant.cancelSubmission" &&
     msg.type !== "assistant.takeOverComputerUse" &&
     msg.type !== "assistant.resolveApproval"
   ) {
@@ -46,29 +48,6 @@ export async function handlePriorityAssistantControl(
   const cached = current.seenRequests.get(msg.requestId);
   if (cached) {
     ctx.send(cached);
-    return;
-  }
-  if (msg.type === "assistant.stop") {
-    const res = await ctx.hostPort
-      .stopExecution({
-        ownerHostId: current.ownerHostId,
-        workspacePath: current.workspacePath,
-        workspaceIdentity: current.workspaceIdentity,
-        sessionId: current.sessionId,
-        expectedForegroundExecutionId: msg.expectedForegroundExecutionId,
-      })
-      .catch(() => ({ status: "rejected" as const, reasonCode: "fault.command.stopFailed" }));
-    const ack: HostToAssistantMessage = {
-      type: "host.controlAck",
-      requestId: msg.requestId,
-      bindingId: msg.bindingId,
-      bindingGeneration: msg.bindingGeneration,
-      controlKind: "stop",
-      status: res.status,
-      ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
-    };
-    current.seenRequests.set(msg.requestId, ack);
-    ctx.send(ack);
     return;
   }
   if (msg.type === "assistant.resolveApproval") {
@@ -113,29 +92,109 @@ export async function handlePriorityAssistantControl(
     ctx.send(ack);
     return;
   }
-  const res = await ctx.hostPort
-    .takeOverComputerUse({
+  // 接管与停止可并发，幂等范围是当前绑定的 requestId。过期 ID 不得递增 Host 的提交代次。
+  const controls = (current.pendingControls ??= new Map<string, Promise<void>>());
+  const existing = controls.get(msg.requestId);
+  if (existing) return existing;
+  const run = async () => {
+    const target = {
       ownerHostId: current.ownerHostId,
       workspacePath: current.workspacePath,
       workspaceIdentity: current.workspaceIdentity,
       sessionId: current.sessionId,
-      expectedTurnId: msg.expectedTurnId,
-      clientId: `desktop-assistant-${current.bindingId}`,
-    })
-    .catch(() => ({
-      status: "unconfirmed" as const,
-      reasonCode: "fault.command.cuaReleaseUnconfirmed",
-    }));
-  const ack: HostToAssistantMessage = {
-    type: "host.controlAck",
-    requestId: msg.requestId,
-    bindingId: msg.bindingId,
-    bindingGeneration: msg.bindingGeneration,
-    controlKind: "takeOverComputerUse",
-    status: res.status,
-    turnId: msg.expectedTurnId,
-    ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
+    };
+    const takeover = msg.type === "assistant.takeOverComputerUse";
+    let result: Awaited<ReturnType<NonNullable<DesktopAssistantHostPort["cancelSubmission"]>>>;
+    if (msg.type === "assistant.cancelSubmission") {
+      result = (await ctx.hostPort.cancelSubmission?.(msg).catch(() => ({
+        status: "unconfirmed" as const,
+        reasonCode: "fault.command.stopFailed",
+      }))) ?? { status: "rejected", reasonCode: "cancel_unsupported" };
+    } else if (msg.type === "assistant.stop") {
+      result =
+        current.latestProgress?.activeForegroundExecutionId === msg.expectedForegroundExecutionId
+          ? await ctx.hostPort
+              .stopExecution({
+                ...target,
+                expectedForegroundExecutionId: msg.expectedForegroundExecutionId,
+              })
+              .catch(() => ({
+                status: "unconfirmed" as const,
+                reasonCode: "fault.command.stopFailed",
+              }))
+          : { status: "stale", reasonCode: "execution_stale" };
+    } else {
+      result =
+        current.activeCuaTurn?.turnId === msg.expectedTurnId
+          ? await ctx.hostPort
+              .takeOverComputerUse({
+                ...target,
+                expectedTurnId: msg.expectedTurnId,
+                clientId: `desktop-assistant-${current.bindingId}`,
+              })
+              .catch(() => ({
+                status: "unconfirmed" as const,
+                reasonCode: "fault.command.cuaReleaseUnconfirmed",
+              }))
+          : { status: "stale", reasonCode: "fault.command.cuaStaleTurn" };
+    }
+    const ack: HostToAssistantMessage = {
+      type: "host.controlAck",
+      requestId: msg.requestId,
+      bindingId: msg.bindingId,
+      bindingGeneration: msg.bindingGeneration,
+      controlKind: takeover ? "takeOverComputerUse" : "stop",
+      ...(takeover ? { turnId: msg.expectedTurnId } : {}),
+      status: result.status,
+      ...(result.reasonCode ? { reasonCode: result.reasonCode } : {}),
+    };
+    current.seenRequests.set(msg.requestId, ack);
+    if (ctx.getBinding() === current && current.hostAlive) ctx.send(ack);
   };
-  current.seenRequests.set(msg.requestId, ack);
-  ctx.send(ack);
+  const result = run().finally(() => controls.delete(msg.requestId));
+  controls.set(msg.requestId, result);
+  return result;
+}
+
+/** 仅清理本绑定自己提交的任务；释放不依赖停止响应，不能转投其他窗口或主会话。 */
+export async function releaseAssistantTasks(
+  port: DesktopAssistantHostPort,
+  binding: ActiveBindingState,
+) {
+  if (!binding.hostAlive) return;
+  const {
+    ownerHostId,
+    workspacePath,
+    workspaceIdentity,
+    sessionId,
+    activeCuaTurn,
+    latestSubmitRequestId,
+  } = binding;
+  const target = { ownerHostId, workspacePath, workspaceIdentity, sessionId };
+  const requests: Promise<unknown>[] = [];
+  const execution = binding.latestProgress?.activeForegroundExecutionId;
+  const last = latestSubmitRequestId && binding.seenRequests.get(latestSubmitRequestId);
+  if (last && last.type === "host.submitAck" && last.status !== "rejected") {
+    if (execution) {
+      requests.push(port.stopExecution({ ...target, expectedForegroundExecutionId: execution }));
+    } else if (port.cancelSubmission) {
+      requests.push(
+        port.cancelSubmission({
+          bindingId: binding.bindingId,
+          bindingGeneration: binding.bindingGeneration,
+          expectedSubmitRequestId: last.requestId,
+        }),
+      );
+    }
+  }
+  if (activeCuaTurn) {
+    requests.push(
+      port.takeOverComputerUse({
+        ...target,
+        expectedTurnId: activeCuaTurn.turnId,
+        clientId: `desktop-assistant-disconnect-${binding.bindingId}`,
+      }),
+    );
+  }
+  await Promise.allSettled(requests);
 }

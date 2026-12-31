@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { MessagePortMain } from "electron";
 import { ChannelClient, MessagePortProtocol, ProxyChannel, type IDisposable } from "@lcode/rpc";
 import {
   ICuaPermissionService,
@@ -16,22 +15,23 @@ import {
 } from "@lcode/shared";
 import type {
   DesktopAssistantModelOption,
-  DesktopAssistantNavDestination,
   DesktopAssistantPrefsSummary,
   DesktopAssistantSelectedModel,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
-import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { createDesktopAssistantDictationPort } from "./desktopAssistantDictationPort.js";
 import {
   ensureBridgeAgentV4Handshake,
   resolveBridgeApprovalViaV4,
   summarizeVoiceAvailability,
   wrapMainElectronPort,
-  type DesktopAssistantDictationForwardEvent,
   type DesktopAssistantVoiceConfigSummary,
 } from "./desktopAssistantHostBridgeHelpers.js";
-import type { DesktopAssistantHostPort } from "./desktopAssistantMessageRouter.js";
+import type {
+  DesktopAssistantHostPort,
+  LocalHostAttachmentHandle,
+  DesktopAssistantHostBridgeCallbacks,
+} from "./desktopAssistantHostContracts.js";
 import {
   readAssistantModelCatalogSummary,
   selectAssistantModelOnHost,
@@ -40,10 +40,11 @@ import {
   dispatchAssistantModeSubmission,
   handleAssistantTargetPreviewRequest,
 } from "./desktopAssistantModeSubmission.js";
+import { createDesktopAssistantSessionProjection } from "./desktopAssistantSessionProjection.js";
 import {
-  createDesktopAssistantSessionProjection,
-  type ProjectedSessionProgressUpdate,
-} from "./desktopAssistantSessionProjection.js";
+  createAssistantExecutionControls,
+  createAssistantSubmissionControl,
+} from "./desktopAssistantSubmissionControl.js";
 import { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
 
 export {
@@ -53,39 +54,10 @@ export {
   type DesktopAssistantVoiceConfigSummary,
 } from "./desktopAssistantHostBridgeHelpers.js";
 
-export interface LocalHostAttachmentHandle {
-  ownerHostId: string;
-  port: MessagePortMain;
-  detach: () => void;
-}
-
-export interface DesktopAssistantHostBridgeCallbacks {
-  onNavigate(params: {
-    ownerWindowId: number;
-    destination: DesktopAssistantNavDestination;
-    interactionId?: string;
-  }): Promise<{ accepted: boolean; reasonCode?: string }>;
-  onBoundsCommitted?: (params: {
-    ownerWindowId: number;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }) => Promise<void>;
-  onDictationEvent?: (event: DesktopAssistantDictationForwardEvent) => void;
-  onVoiceConfigChanged?: () => void;
-  onTakeoverState?: (state: CuaTakeoverState) => void;
-  onSessionProgress?: (update: ProjectedSessionProgressUpdate) => void;
-  onSessionCreated?: (info: {
-    bindingId: string;
-    bindingGeneration: number;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-  }) => boolean;
-  onResetSession?: (info: { bindingId: string; bindingGeneration: number }) => void;
-  onModelSelectionChanged?: () => void;
-}
+export type {
+  LocalHostAttachmentHandle,
+  DesktopAssistantHostBridgeCallbacks,
+} from "./desktopAssistantHostContracts.js";
 
 const DEFAULT_UNAVAILABLE_CUA: CuaAssistantCapabilities = {
   cuaEnabled: false,
@@ -141,11 +113,15 @@ export function createDesktopAssistantHostBridge(params: {
     return pending;
   }
 
+  const submissions = createAssistantSubmissionControl((input) => hostPort.stopExecution(input));
   const sessionProjection = createDesktopAssistantSessionProjection({
     agentService,
     ensureReady: ensureAgentV4Handshake,
     onUpdate: (update) => {
-      if (!disposed) params.callbacks.onSessionProgress?.(update);
+      if (!disposed) {
+        submissions.observe(update);
+        params.callbacks.onSessionProgress?.(update);
+      }
     },
   });
 
@@ -198,7 +174,11 @@ export function createDesktopAssistantHostBridge(params: {
     const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
       settingService.get(),
       voiceService.getSnapshot().catch(() => ({
-        schemaVersion: 1 as const, revision: 0, channels: [], localModels: [], isServerLocal: true,
+        schemaVersion: 1 as const,
+        revision: 0,
+        channels: [],
+        localModels: [],
+        isServerLocal: true,
       })),
       scope?.workspacePath && typeof cuaPermissionService.probeAssistantCapabilities === "function"
         ? cuaPermissionService
@@ -253,39 +233,78 @@ export function createDesktopAssistantHostBridge(params: {
   const hostPort: DesktopAssistantHostPort = {
     async requestTargetPreview(input) {
       return handleAssistantTargetPreviewRequest({
-        cuaPermissionService, targetStore, locale: lastLocale,
-        workspacePath: input.workspacePath, workspaceIdentity: input.workspaceIdentity,
-        bindingId: input.bindingId, bindingGeneration: input.bindingGeneration,
-        mode: input.mode, requestedScope: input.scope, selectedWindow: input.selectedWindow,
+        cuaPermissionService,
+        targetStore,
+        locale: lastLocale,
+        workspacePath: input.workspacePath,
+        workspaceIdentity: input.workspaceIdentity,
+        bindingId: input.bindingId,
+        bindingGeneration: input.bindingGeneration,
+        mode: input.mode,
+        requestedScope: input.scope,
+        selectedWindow: input.selectedWindow,
       });
     },
     async submitText(input) {
       const generation = submissionGeneration;
+      const sessionRunning = sessionProjection.isRunning();
+      const pending = submissions.begin(input, sessionRunning);
       return dispatchAssistantModeSubmission({
-        agentService, cuaPermissionService, targetStore,
-        workspacePath: input.workspacePath, workspaceIdentity: input.workspaceIdentity,
-        sessionId: input.sessionId, bindingId: input.bindingId, bindingGeneration: input.bindingGeneration,
-        requestId: input.requestId, clientId: assistantClientId, ensureReady: ensureAgentV4Handshake,
-        isCurrent: () => !disposed && generation === submissionGeneration,
+        onDispatch: pending.onDispatch,
+        agentService,
+        cuaPermissionService,
+        targetStore,
+        workspacePath: input.workspacePath,
+        workspaceIdentity: input.workspaceIdentity,
+        sessionId: input.sessionId,
+        bindingId: input.bindingId,
+        bindingGeneration: input.bindingGeneration,
+        requestId: input.requestId,
+        clientId: assistantClientId,
+        ensureReady: ensureAgentV4Handshake,
+        isCurrent: () => !disposed && generation === submissionGeneration && pending.isCurrent(),
         onSessionCreated: (sessionId) =>
           !disposed &&
           (params.callbacks.onSessionCreated?.({
-            bindingId: input.bindingId, bindingGeneration: input.bindingGeneration,
+            bindingId: input.bindingId,
+            bindingGeneration: input.bindingGeneration,
             workspacePath: input.workspacePath,
             ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
             sessionId,
-          }) ?? false),
-        text: input.text, mode: input.mode, targetRefId: input.targetRefId,
-        autoResolveTarget: input.autoResolveTarget, pointerRequested: input.pointerRequested,
-        modeCapabilities: input.modeCapabilities, sessionRunning: sessionProjection.isRunning(),
+          }) ??
+            false),
+        text: input.text,
+        mode: input.mode,
+        targetRefId: input.targetRefId,
+        autoResolveTarget: input.autoResolveTarget,
+        pointerRequested: input.pointerRequested,
+        modeCapabilities: input.modeCapabilities,
+        sessionRunning,
         ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
-      });
+      }).then(
+        (result) => {
+          pending.settle(result.status);
+          return result;
+        },
+        (error) => {
+          pending.settle("unknown");
+          throw error;
+        },
+      );
     },
+    cancelSubmission: submissions.cancel,
     async resetSession(input) {
+      if (sessionProjection.isRunning() || submissions.hasDispatched()) {
+        return { status: "rejected", reasonCode: "execution_active" };
+      }
+      submissions.clear();
       submissionGeneration++;
       targetStore.invalidateBinding();
       sessionProjection.stop();
-      params.callbacks.onResetSession?.({ bindingId: input.bindingId, bindingGeneration: input.bindingGeneration });
+      params.callbacks.onResetSession?.({
+        bindingId: input.bindingId,
+        bindingGeneration: input.bindingGeneration,
+      });
       return { status: "accepted" };
     },
     async selectModel(input) {
@@ -302,60 +321,45 @@ export function createDesktopAssistantHostBridge(params: {
     },
     async resolveApproval(input) {
       return resolveBridgeApprovalViaV4({
-        agentService, clientId: assistantClientId, ensureReady: ensureAgentV4Handshake,
-        getPendingApproval: () => (disposed ? undefined : sessionProjection.getPendingApproval(input)),
-        workspacePath: input.workspacePath, workspaceIdentity: input.workspaceIdentity,
-        sessionId: input.sessionId, interactionId: input.interactionId,
-        decision: input.decision, optionId: input.optionId,
+        agentService,
+        clientId: assistantClientId,
+        ensureReady: ensureAgentV4Handshake,
+        getPendingApproval: () =>
+          disposed ? undefined : sessionProjection.getPendingApproval(input),
+        workspacePath: input.workspacePath,
+        workspaceIdentity: input.workspaceIdentity,
+        sessionId: input.sessionId,
+        interactionId: input.interactionId,
+        decision: input.decision,
+        optionId: input.optionId,
       });
     },
     async navigate(input) {
-      const pending = input.destination === "approval" ? sessionProjection.getPendingApproval() : undefined;
-      return params.callbacks.onNavigate({ ...input, ...(pending ? { interactionId: pending.interactionId } : {}) });
+      const pending =
+        input.destination === "approval" ? sessionProjection.getPendingApproval() : undefined;
+      return params.callbacks.onNavigate({
+        ...input,
+        ...(pending ? { interactionId: pending.interactionId } : {}),
+      });
     },
     async commitWindowBounds(input) {
       await params.callbacks.onBoundsCommitted?.(input);
     },
-    async stopExecution(input) {
-      submissionGeneration++;
-      await ensureAgentV4Handshake();
-      const ack = await agentService.sendConversationCommandV4({
-        workspacePath: input.workspacePath,
-        ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-        clientMode: "desktop-continuous",
-        envelope: {
-          commandId: randomUUID(), clientId: assistantClientId, sessionId: input.sessionId,
-          type: "stop", payload: { expectedForegroundExecutionId: input.expectedForegroundExecutionId },
-          issuedAt: Date.now(),
-        },
-      });
-      return ack.status === "accepted" || ack.status === "duplicate"
-        ? { status: "accepted" }
-        : { status: "rejected", reasonCode: ack.reasonCode };
-    },
-    async takeOverComputerUse(input) {
-      submissionGeneration++;
-      await ensureAgentV4Handshake();
-      const ack = await agentService.sendConversationCommandV4({
-        workspacePath: input.workspacePath,
-        ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-        clientMode: "desktop-continuous",
-        envelope: {
-          commandId: randomUUID(), clientId: assistantClientId, sessionId: input.sessionId,
-          type: "takeOverComputerUse", payload: { expectedTurnId: input.expectedTurnId },
-          issuedAt: Date.now(),
-        },
-      });
-      if (ack.status === "accepted" || ack.status === "duplicate") return { status: "accepted" };
-      if (ack.reasonCode === "fault.command.cuaStaleTurn") return { status: "stale", reasonCode: ack.reasonCode };
-      return { status: "unconfirmed", reasonCode: ack.reasonCode ?? "fault.command.cuaReleaseUnconfirmed" };
-    },
+    ...createAssistantExecutionControls(
+      agentService,
+      assistantClientId,
+      ensureAgentV4Handshake,
+      () => {
+        submissionGeneration++;
+      },
+    ),
     ...dictation.port,
   };
 
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    submissions.clear();
     sessionProjection.stop();
     targetStore.invalidateBinding();
     for (const sub of subscriptions) sub.dispose();
@@ -374,7 +378,8 @@ export function createDesktopAssistantHostBridge(params: {
       workspaceIdentity?: string;
       sessionId: string;
     }) => {
-      submissionGeneration++;
+      if (target.sessionId !== "draft-local-session" && !sessionProjection.matchesTarget(target))
+        submissionGeneration++;
       targetStore.invalidateBinding();
       void sessionProjection.watch(target);
     },

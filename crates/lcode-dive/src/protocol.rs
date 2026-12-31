@@ -546,6 +546,13 @@ pub enum AssistantToHostMessage {
         binding_generation: u64,
         expected_foreground_execution_id: String,
     },
+    #[serde(rename = "assistant.cancelSubmission", rename_all = "camelCase")]
+    CancelSubmission {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
+        expected_submit_request_id: String,
+    },
     #[serde(rename = "assistant.takeOverComputerUse", rename_all = "camelCase")]
     TakeOverComputerUse {
         request_id: String,
@@ -779,6 +786,7 @@ pub fn is_priority_control(msg: &AssistantToHostMessage) -> bool {
     matches!(
         msg,
         AssistantToHostMessage::Stop { .. }
+            | AssistantToHostMessage::CancelSubmission { .. }
             | AssistantToHostMessage::TakeOverComputerUse { .. }
             | AssistantToHostMessage::ResolveApproval { .. }
             | AssistantToHostMessage::DictationCancel { .. }
@@ -1036,6 +1044,19 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 || !non_empty_bounded(expected_foreground_execution_id, 256)
             {
                 return invalid("Invalid stop fields");
+            }
+        }
+        AssistantToHostMessage::CancelSubmission {
+            request_id,
+            binding_id,
+            expected_submit_request_id,
+            ..
+        } => {
+            if !non_empty_bounded(request_id, 256)
+                || !non_empty_bounded(binding_id, 256)
+                || !non_empty_bounded(expected_submit_request_id, 256)
+            {
+                return invalid("Invalid cancelSubmission fields");
             }
         }
         AssistantToHostMessage::TakeOverComputerUse {

@@ -291,7 +291,17 @@ for (const assistantVersion of ["0.2.0", "0.3.0"]) {
     assert.equal("replySummary" in (sim.sentToChild.at(-1) ?? {}), false);
     assert.equal("pendingApproval" in (sim.sentToChild.at(-1) ?? {}), false);
     assert.equal("activeForegroundExecutionId" in (sim.sentToChild.at(-1) ?? {}), false);
-    coordinator.projectProgress({ ...update, ...details });
+    coordinator.projectProgress({
+      ...update,
+      ...details,
+      activeForegroundExecutionId: "previous",
+      pendingApproval,
+    });
+    assert.ok(coordinator.resetToDraftSession(info));
+    const reset = sim.sentToChild.at(-1);
+    assert.ok(reset?.type === "host.progress" && reset.phase === "idle");
+    assert.equal(reset.pendingApproval, undefined);
+    assert.equal(reset.activeForegroundExecutionId, undefined);
     await coordinator.bindAndEnsureStarted(localTarget());
     coordinator.projectProgress({ ...update, workspaceKey: "/local/project", sessionId: "sess-1" });
     assert.equal("toolSummary" in (sim.sentToChild.at(-1) ?? {}), false);
@@ -620,3 +630,148 @@ test(
     assert.equal(coordinator.getActiveAssistantPid(), null);
   },
 );
+
+test("an assistant crash stops its own foreground task and releases CUA independently", async (t) => {
+  const sim = createSimulatedProcess();
+  const host = createFakeHostPort();
+  const stopped: string[] = [];
+  host.port.stopExecution = async (input) => {
+    stopped.push(input.sessionId + "/" + input.expectedForegroundExecutionId);
+    return { status: "accepted" };
+  };
+  const coord = createDesktopAssistantCoordinator({
+    binaryPath: "simulated",
+    hostPort: host.port,
+    spawnProcess: sim.spawnProcess,
+  });
+  t.after(() => coord.dispose());
+  const target = localTarget();
+  const start = coord.bindAndEnsureStarted(target);
+  await sim.spawned;
+  sim.emitFromChild({
+    type: "assistant.hello",
+    protocol: DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
+    protocolVersion: DESKTOP_ASSISTANT_BRIDGE_VERSION,
+    assistantVersion: "0.3.0",
+    pid: 7777,
+    nonce: sim.getNonce(),
+    capabilities: ["draft", "progress"],
+  });
+  const { bindingId, bindingGeneration } = await start;
+  const same = { bindingId, bindingGeneration };
+  sim.emitFromChild({
+    ...same,
+    type: "assistant.submit",
+    requestId: "submission",
+    draftVersion: 1,
+    text: "hello",
+    mode: "ask",
+  });
+  await sim.waitForHostMessage((m) => m.type === "host.submitAck");
+  coord.projectProgress({
+    ownerHostId: target.ownerHostId,
+    workspaceKey: target.workspacePath,
+    sessionId: target.sessionId,
+    phase: "running",
+    activeForegroundExecutionId: "mine",
+    cuaTurn: { turnId: "myturn", toolCallId: "cu" },
+  });
+  coord.projectProgress({
+    ownerHostId: target.ownerHostId,
+    workspaceKey: target.workspacePath,
+    sessionId: target.sessionId,
+    phase: "idle",
+  });
+  const afterOperation = sim.sentToChild.at(-1);
+  assert.ok(
+    afterOperation?.type === "host.progress" &&
+      afterOperation.phase === "running" &&
+      afterOperation.activeForegroundExecutionId === "mine",
+  );
+  coord.projectProgress({
+    ownerHostId: target.ownerHostId,
+    workspaceKey: target.workspacePath,
+    sessionId: target.sessionId,
+    phase: "running",
+    cuaTurn: { turnId: "myturn", toolCallId: "cu" },
+  });
+  const reset = sim.waitForHostMessage(
+    (m) => m.type === "host.controlAck" && m.requestId === "reset",
+  );
+  sim.emitFromChild({ ...same, type: "assistant.resetSession", requestId: "reset" });
+  const blocked = await reset;
+  assert.ok(
+    blocked.type === "host.controlAck" &&
+      blocked.status === "rejected" &&
+      blocked.reasonCode === "execution_active",
+  );
+  sim.crashChild();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(stopped, ["sess-1/mine"]);
+  assert.deepEqual(
+    host.takeovers.map((t) => t.expectedTurnId),
+    ["myturn"],
+  );
+});
+
+test("stop deduplicates requests and stale execution cannot invalidate a later submission", async (t) => {
+  const host = createFakeHostPort();
+  const sim = createSimulatedProcess();
+  const requests: string[] = [];
+  const stop = Promise.withResolvers<void>();
+  host.port.stopExecution = async (input) => {
+    requests.push(input.expectedForegroundExecutionId);
+    await stop.promise;
+    return { status: "accepted" };
+  };
+  const coordinator = createDesktopAssistantCoordinator({
+    binaryPath: "simulation",
+    hostPort: host.port,
+    spawnProcess: sim.spawnProcess,
+  });
+  t.after(() => {
+    stop.resolve();
+    return coordinator.dispose();
+  });
+  const target = localTarget();
+  const start = coordinator.bindAndEnsureStarted(target);
+  await sim.spawned;
+  sim.emitFromChild({
+    type: "assistant.hello",
+    protocol: DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
+    protocolVersion: DESKTOP_ASSISTANT_BRIDGE_VERSION,
+    assistantVersion: "0.3.0",
+    pid: 7777,
+    nonce: sim.getNonce(),
+    capabilities: ["draft", "progress"],
+  });
+  const { bindingId, bindingGeneration } = await start;
+  const msg = {
+    type: "assistant.stop",
+    bindingId,
+    bindingGeneration,
+    requestId: "one",
+    expectedForegroundExecutionId: "first",
+  } as const;
+  const current = {
+    ownerHostId: target.ownerHostId,
+    workspaceKey: target.workspacePath,
+    sessionId: target.sessionId,
+    phase: "running" as const,
+  };
+  coordinator.projectProgress({ ...current, activeForegroundExecutionId: "first" });
+  sim.emitFromChild(msg);
+  sim.emitFromChild(msg);
+  assert.deepEqual(requests, ["first"]);
+  coordinator.projectProgress({ ...current, activeForegroundExecutionId: "next" });
+  const rejected = sim.waitForHostMessage(
+    (m) => m.type === "host.controlAck" && m.requestId === "stale",
+  );
+  sim.emitFromChild({ ...msg, requestId: "stale" });
+  stop.resolve();
+  const ack = await rejected;
+  assert.ok(ack.type === "host.controlAck" && ack.status === "stale");
+  await coordinator.bindAndEnsureStarted({ ...target, sessionId: "new-session" });
+  // 只观察过运行投影，未由助手提交的主会话不在离开时被停止。
+  assert.deepEqual(requests, ["first"]);
+});

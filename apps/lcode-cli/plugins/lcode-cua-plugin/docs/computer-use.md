@@ -97,6 +97,8 @@ type AXElement = {
 };
 
 interface Target {
+  // External browser only. Keep the current tab and verify each sibling closure.
+  closeOtherTabs(expectedWindowTitle: string): Promise<{ closed: number; remaining: number }>;
   getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: AXElement[]; text: string}>;
   clickAndType(index: number, text: string): Promise<void>;
   typeAtFocus(text: string): Promise<void>;
@@ -620,3 +622,7 @@ result. If an action leaves the state unchanged, produces no results, or only
 reaches an intermediate page, try another approach. Respond only after the
 requested state is visibly present, or explain a concrete blocker you cannot
 resolve.
+
+## Native browser tabs
+
+For an explicit request to close other tabs, use the foreground external browser window and pass its observed title to `await app.closeOtherTabs(expectedWindowTitle)`. The Windows Helper must support renewing native tab handles. The selected tab is preserved. A changed title, repeated tab title, pinned sibling, overlay, manual takeover, or unclear result stops the operation. When an error reports `details.confirmedClosed`, that count covers only verified removals. Never repeat the sequence or send a close shortcut to compensate.

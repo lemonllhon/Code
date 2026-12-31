@@ -6,6 +6,8 @@ import { ChannelServer, Event, MessagePortProtocol, ProxyChannel } from "@lcode/
 import { ICuaPermissionService, ILCodeAgentService, IVoiceInputService } from "@lcode/services";
 import { createDesktopAssistantHostBridge } from "./desktopAssistantHostBridge.js";
 
+import { createAssistantSubmissionControl } from "./desktopAssistantSubmissionControl.js";
+
 const submit = {
   ownerHostId: "host",
   workspacePath: "/test",
@@ -135,3 +137,122 @@ test(
     assert.deepEqual(f.calls, ["sendText", "takeOverComputerUse"]);
   },
 );
+
+test(
+  "cancelling a pending submission invalidates only the matching request",
+  { timeout: 5000 },
+  async (t) => {
+    const f = fixture(t, "query");
+    const pending = f.port.submitText(submit);
+    await f.entered;
+    assert.equal(
+      (await f.port.cancelSubmission!({ ...submit, expectedSubmitRequestId: "other" })).status,
+      "stale",
+    );
+    assert.equal(
+      (
+        await f.port.cancelSubmission!({
+          ...submit,
+          bindingGeneration: 2,
+          expectedSubmitRequestId: submit.requestId,
+        })
+      ).status,
+      "stale",
+    );
+    assert.deepEqual(
+      await f.port.cancelSubmission!({ ...submit, expectedSubmitRequestId: submit.requestId }),
+      { status: "accepted", reasonCode: "submission_cancelled" },
+    );
+    f.resume();
+    assert.equal((await pending).status, "rejected");
+    assert.deepEqual(f.calls, []);
+    assert.equal((await f.port.submitText({ ...submit, requestId: "second" })).status, "accepted");
+  },
+);
+
+test("a pending cancellation stops only its own dispatched command after a matching foreground projection", async () => {
+  const stopped: string[] = [];
+  const control = createAssistantSubmissionControl(async (target) => {
+    stopped.push(target.sessionId + "/" + target.expectedForegroundExecutionId);
+    return { status: "accepted" };
+  });
+  const pending = control.begin(submit);
+  pending.onDispatch("session", "command-1");
+  pending.settle("accepted");
+  const cancel = { ...submit, expectedSubmitRequestId: submit.requestId };
+  const receipt = control.cancel(cancel);
+  const repeat = control.cancel(cancel);
+  const update = {
+    workspaceKey: "/test",
+    sessionId: "session",
+    phase: "running" as const,
+    activeSourceCommandId: "command-1",
+    activeForegroundExecutionId: "exec",
+  };
+  control.observe({ ...update, sessionId: "different" });
+  control.observe({ ...update, workspaceKey: "remote" });
+  control.observe({ ...update, activeSourceCommandId: "different" });
+  assert.deepEqual(stopped, []);
+  control.observe(update);
+  control.observe(update);
+  assert.equal((await receipt).status, "accepted");
+  assert.equal((await repeat).status, "accepted");
+  assert.deepEqual(stopped, ["session/exec"]);
+  control.observe({ ...update, phase: "completed", lastSettledInputCommandId: "command-1" });
+  assert.equal((await control.cancel(cancel)).status, "stale");
+  control.observe({
+    ...update,
+    activeForegroundExecutionId: "new",
+    activeSourceCommandId: "command-2",
+  });
+  assert.deepEqual(stopped, ["session/exec"]);
+});
+
+test("cancelled sendText rejection cannot carry over into the next session", async () => {
+  const control = createAssistantSubmissionControl(async () => {
+    throw Error("unexpected stop");
+  });
+  const pending = control.begin(submit);
+  pending.onDispatch("session", "command");
+  const receipt = control.cancel({ ...submit, expectedSubmitRequestId: submit.requestId });
+  pending.settle("rejected");
+  assert.equal((await receipt).reasonCode, "submission_cancelled");
+  assert.equal(control.hasDispatched(), false);
+});
+test("an in-flight guide settles with its original turn and cannot block a new draft", () => {
+  const control = createAssistantSubmissionControl(async () => {
+    throw Error("unexpected stop");
+  });
+  const pending = control.begin(submit, true);
+  pending.onDispatch("session", "guide");
+  pending.settle("accepted");
+  control.observe({
+    workspaceKey: "/test",
+    sessionId: "session",
+    phase: "completed",
+    lastSettledInputCommandId: "original",
+  });
+  assert.equal(control.hasDispatched(), false);
+});
+
+test("a broken projection returns unconfirmed and never recycles the stop into another request", async () => {
+  const stopped: string[] = [];
+  const control = createAssistantSubmissionControl(async (input) => {
+    stopped.push(input.expectedForegroundExecutionId);
+    return { status: "accepted" };
+  });
+  const pending = control.begin(submit);
+  pending.onDispatch("session", "command");
+  pending.settle("accepted");
+  control.observe({ workspaceKey: "/test", sessionId: "session", phase: "disconnected" });
+  const result = await control.cancel({ ...submit, expectedSubmitRequestId: submit.requestId });
+  assert.equal(result.status, "unconfirmed");
+  control.observe({
+    workspaceKey: "/test",
+    sessionId: "session",
+    phase: "running",
+    activeSourceCommandId: "new",
+    activeForegroundExecutionId: "next",
+  });
+  assert.deepEqual(stopped, []);
+});

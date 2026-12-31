@@ -8,9 +8,7 @@ pub(super) fn listening(s: &MinimalShellState) -> bool {
 }
 
 fn busy(s: &MinimalShellState) -> bool {
-    s.cua_turn.is_some()
-        || s.active_foreground_execution_id.is_some()
-        || s.phase == ProgressPhase::Running
+    s.has_stoppable_work() || s.phase == ProgressPhase::Running
 }
 
 fn interim(s: &MinimalShellState) -> Option<&str> {
@@ -31,6 +29,10 @@ fn caption(s: &MinimalShellState) -> Option<&str> {
 pub(super) fn compact_width(s: &MinimalShellState) -> f32 {
     if s.pending_approval.is_some() {
         return super::EXPANDED_W;
+    }
+    if s.cua_turn.is_some() {
+        // 停止和接管并排时仍要能完整展示未确认提示。
+        return 390.;
     }
     if listening(s) {
         if busy(s) {
@@ -163,7 +165,9 @@ impl Surface<'_> {
         let offset = if wave { 108. } else { 51. };
         let x = rect.x + offset;
         let w = rect.w - offset;
-        let (primary, secondary) = if live {
+        let (primary, secondary) = if let Some(status) = s.stop_caption() {
+            (status.to_owned(), None)
+        } else if live {
             let title = match (s.voice_finishing, s.voice_speaking, busy(s), zh) {
                 (true, _, _, true) => "转写中…",
                 (true, _, _, false) => "Transcribing…",
@@ -181,7 +185,10 @@ impl Surface<'_> {
             .or(s.last_status_notice.as_deref())
         {
             (error.to_owned(), None)
-        } else if expanded && !busy(s) && matches!(s.phase, ProgressPhase::Idle | ProgressPhase::Completed) {
+        } else if expanded
+            && !busy(s)
+            && matches!(s.phase, ProgressPhase::Idle | ProgressPhase::Completed)
+        {
             (
                 if zh { "随时吩咐" } else { "Ready to help" }.to_owned(),
                 caption(s).or(Some(if zh {
@@ -252,27 +259,39 @@ impl Surface<'_> {
         if settled {
             self.hit(NotchHit::ToggleExpand, shell);
         }
-        // 录音结束与任务停止是两种独立操作，审批出现时也不应撤掉其中任一入口。
-        if s.cua_turn.is_some() || s.active_foreground_execution_id.is_some() {
-            let (hit, title, width) = if s.cua_turn.is_some() {
-                (
-                    NotchHit::Takeover,
-                    if zh { "接管" } else { "Take over" },
-                    76.,
-                )
-            } else {
-                (NotchHit::Stop, if zh { "停止" } else { "Stop" }, 60.)
-            };
+        // 接管保留任务。执行中的右侧方块始终停止整个任务，左侧麦克风可单独结束听写。
+        if s.cua_turn.is_some() {
+            let width = if zh { 54. } else { 76. };
             edge -= width;
-            self.button(area(edge, cy - 16., width, 32.), hit, title, true);
+            self.button(
+                area(edge, cy - 16., width, 32.),
+                NotchHit::Takeover,
+                if zh { "接管" } else { "Take over" },
+                false,
+            );
+            edge -= 6.;
+        }
+        if !live && s.has_stoppable_work() {
+            edge -= 54.;
+            self.button(
+                area(edge, cy - 16., 54., 32.),
+                NotchHit::Stop,
+                if zh { "停止" } else { "Stop" },
+                true,
+            );
             edge -= 6.;
         }
         if live {
             edge -= 34.;
             let rect = area(edge, cy - 17., 34., 34.);
-            self.hit(NotchHit::Mic, rect);
+            let hit = if s.has_stoppable_work() {
+                NotchHit::Stop
+            } else {
+                NotchHit::Mic
+            };
+            self.hit(hit, rect);
             let p = self.palette;
-            let bg = if self.hover == NotchHit::Mic {
+            let bg = if self.hover == hit {
                 p.surface_hover
             } else {
                 p.surface
@@ -325,7 +344,7 @@ impl Surface<'_> {
                 (false, true) => "等待确认",
                 (false, false) => "Needs approval",
             };
-            let offset = if live {
+            let offset = if live && s.stop_caption().is_none() {
                 orb::waveform(self.pixels, levels, x, cy - 12., self.scale, self.palette);
                 55.
             } else {
@@ -333,7 +352,7 @@ impl Surface<'_> {
             };
             self.label(
                 area(x + offset, cy - 21., w - offset, 18.),
-                interim(s).unwrap_or(hint),
+                s.stop_caption().or_else(|| interim(s)).unwrap_or(hint),
                 self.palette.subtle,
                 11.5,
                 false,

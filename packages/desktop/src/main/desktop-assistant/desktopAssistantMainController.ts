@@ -19,7 +19,6 @@ import {
   createAssistantBridgeCallbacks,
   dispatchGlobalAssistantShortcutAction,
   pushAssistantConfigSummarySafely,
-  stopActiveAssistantWithTakeover,
 } from "./desktopAssistantMainControllerActions.js";
 import { createDesktopAssistantP3Support } from "./desktopAssistantMainControllerP3.js";
 import {
@@ -38,10 +37,7 @@ export type DesktopAssistantMainControllerOptions = ControllerOptions & {
   readOverlayEnabled?: () => Promise<boolean>;
 };
 
-/**
- * Desktop Main 侧桌面助手总控：
- * 管理组件自检、单实例协调器、原窗口 Local Host 桥接、全应用采音互斥租约与脱敏诊断记录。
- */
+/** 管理组件自检、单实例协调器、窗口 Local Host 桥接、采音租约和脱敏诊断。 */
 export function createDesktopAssistantMainController(
   options: DesktopAssistantMainControllerOptions,
 ) {
@@ -147,9 +143,8 @@ export function createDesktopAssistantMainController(
     });
   }
 
-  function disposeBridge(): void {
-    const prev = activeBridge;
-    activeBridge = null;
+  function disposeBridge(prev = activeBridge): void {
+    if (prev === activeBridge) activeBridge = null;
     try {
       prev?.dispose();
     } catch (_disposeErr) {
@@ -158,7 +153,9 @@ export function createDesktopAssistantMainController(
     }
   }
 
+  let closing: Promise<void> | undefined;
   async function ensureBridgeAndCoordinator(windowId: number, binaryPath: string) {
+    if (closing) await closing;
     if (
       activeBridge &&
       activeOwnerWindowId === windowId &&
@@ -270,12 +267,7 @@ export function createDesktopAssistantMainController(
 
   async function closeAssistant(): Promise<void> {
     overlay.clear();
-    await stopActiveAssistantWithTakeover({
-      coordinator: activeCoordinator,
-      bridge: activeBridge,
-      activeCuaTurnId,
-      getWindowContext: (id) => windowContexts.get(id),
-    });
+    await activeCoordinator?.stopProcess("owner_closed");
     disposeBridge();
     activeOwnerWindowId = null;
     activeCuaTurnId = null;
@@ -326,9 +318,17 @@ export function createDesktopAssistantMainController(
     overlay.release(windowId, hostExited);
     windowLeases.releaseAllForWindow(windowId);
     if (activeOwnerWindowId !== windowId) return;
-    if (hostExited && activeBridge) activeCoordinator?.onOwnerHostExited(activeBridge.ownerHostId);
-    else activeCoordinator?.onOwnerWindowClosed(windowId);
-    disposeBridge();
+    const previous = activeBridge;
+    if (hostExited && previous) {
+      activeCoordinator?.onOwnerHostExited(previous.ownerHostId);
+      disposeBridge();
+    } else {
+      // 原窗口关闭后需等精准停止发往原 Host，再释放 attachment。不得清理已重新打开的新桥。
+      const released = activeCoordinator?.onOwnerWindowClosed(windowId);
+      activeBridge = null;
+      if (released) void released.finally(() => disposeBridge(previous));
+      else disposeBridge(previous);
+    }
     activeOwnerWindowId = null;
     activeCuaTurnId = null;
     emitState();
@@ -342,7 +342,10 @@ export function createDesktopAssistantMainController(
     recoverVisibleBounds: () => recoverVisibleBounds("user_reset"),
     onDisplaysChanged: () => void recoverVisibleBounds("display_removed"),
     openForWindow,
-    closeAssistant,
+    closeAssistant: () =>
+      (closing ??= closeAssistant().finally(() => {
+        closing = undefined;
+      })),
     syncWindowContext(windowId: number, context: DesktopAssistantWindowContext): void {
       const previous = windowContexts.get(windowId);
       const merged = mergeDesktopAssistantWindowContext(previous, context);
