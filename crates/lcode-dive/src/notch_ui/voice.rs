@@ -181,6 +181,15 @@ impl Surface<'_> {
             .or(s.last_status_notice.as_deref())
         {
             (error.to_owned(), None)
+        } else if expanded && !busy(s) && matches!(s.phase, ProgressPhase::Idle | ProgressPhase::Completed) {
+            (
+                if zh { "随时吩咐" } else { "Ready to help" }.to_owned(),
+                caption(s).or(Some(if zh {
+                    "直接打字或说话，自动处理"
+                } else {
+                    "Type or speak naturally"
+                })),
+            )
         } else {
             (
                 status_label(s),
@@ -197,8 +206,34 @@ impl Surface<'_> {
             p.fg
         };
         if let Some(line) = secondary.filter(|line| !line.is_empty() && *line != primary) {
-            self.label(area(x, cy - 21., w, 20.), &primary, ink, 13., true, false);
-            self.label(area(x, cy, w, 19.), line, p.subtle, 12., false, false);
+            let title_x = if expanded {
+                // 展开态主标题前绘制状态圆点（就绪绿 / 运行或聆听紫 / 错误红）
+                let dot_rgba = if s.last_dictation_error.is_some() {
+                    p.danger
+                } else if live || busy(s) {
+                    (139, 92, 246, 255)
+                } else {
+                    (16, 185, 129, 255)
+                };
+                fill_rounded(
+                    self.pixels,
+                    area(x, cy - 14.2, 6.5, 6.5).scaled(self.scale),
+                    3.25 * self.scale,
+                    dot_rgba,
+                );
+                x + 11.5
+            } else {
+                x
+            };
+            self.label(
+                area(title_x, cy - 21., w - (title_x - x), 20.),
+                &primary,
+                ink,
+                13.5,
+                true,
+                false,
+            );
+            self.label(area(x, cy, w, 19.), line, p.subtle, 11.5, false, false);
         } else {
             self.label(area(x, cy - 12., w, 24.), &primary, ink, 14., true, false);
         }

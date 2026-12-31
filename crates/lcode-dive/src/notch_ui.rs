@@ -688,7 +688,7 @@ fn render_island_inner(
     let radius = match mode {
         IslandMode::Idle => (shell_h * 0.5) * scale,
         IslandMode::Compact => (shell_h * 0.5) * scale,
-        IslandMode::Expanded => 18.0 * scale,
+        IslandMode::Expanded => 22.0 * scale,
     };
 
     if shadow_pad_logical > 0.0 {
@@ -1115,7 +1115,18 @@ fn render_island_inner(
         cursor_y += 60.0;
     }
 
-    // 一体化 Composer（圆角大框内嵌原生输入槽位 + 语音胶囊 + 圆形发送钮）
+    // 一体化 Composer（浅色/暖米纸用纯白内底，深色用深沉底色，与面板和次级按钮拉开层次）
+    let is_light_shell = (0.299 * pal.bg.0 as f32 + 0.587 * pal.bg.1 as f32 + 0.114 * pal.bg.2 as f32) > 128.0;
+    let composer_bg = if is_light_shell {
+        (255, 255, 255, 255)
+    } else {
+        (
+            pal.bg.0.saturating_sub(6),
+            pal.bg.1.saturating_sub(6),
+            pal.bg.2.saturating_sub(7),
+            255,
+        )
+    };
     let composer_h = (oy + shell_h - 14.0 - cursor_y).max(82.0);
     let draft_rect = Rect {
         x: ox + 14.0,
@@ -1127,7 +1138,7 @@ fn render_island_inner(
         &mut pixmap,
         draft_rect.scaled(scale),
         16.0 * scale,
-        pal.surface,
+        composer_bg,
     );
     stroke_rounded(
         &mut pixmap,
@@ -1203,7 +1214,7 @@ fn render_island_inner(
         );
     }
 
-    // 内嵌操作条（左：语音胶囊；中：按需停止/接管电脑；右：圆形发送钮）
+    // 内嵌操作条（左：带矢量麦克风/波形的语音胶囊；中：按需停止/接管电脑；右：Enter 提示 + 圆形矢量发送钮）
     let voice_ready = state
         .voice_summary
         .as_ref()
@@ -1213,7 +1224,7 @@ fn render_island_inner(
     } else {
         NotchHit::OpenVoiceSettings
     };
-    let mic_w = if live { 92.0 } else { 76.0 };
+    let mic_w = if live { 92.0 } else { 78.0 };
     let mic_btn = Rect {
         x: draft_rect.x + 10.0,
         y: bar_y,
@@ -1225,13 +1236,37 @@ fn render_island_inner(
     } else if hovered_hit == mic_hit {
         pal.surface_hover
     } else {
-        pal.bg
+        pal.surface
     };
+    let mic_fg = if live { (255, 255, 255) } else { pal.fg };
     fill_rounded(&mut pixmap, mic_btn.scaled(scale), 15.0 * scale, mic_bg);
     push_hit(&mut hits, mic_hit, mic_btn);
+    if live {
+        orb::draw_mini_wave(
+            &mut pixmap,
+            waveform_bars,
+            mic_btn.x + 11.0,
+            mic_btn.y + mic_btn.h * 0.5,
+            scale,
+            mic_fg,
+        );
+    } else {
+        orb::draw_mic_icon(
+            &mut pixmap,
+            mic_btn.x + 17.0,
+            mic_btn.y + mic_btn.h * 0.5,
+            scale,
+            mic_fg,
+        );
+    }
     push_text(
         &mut texts,
-        mic_btn,
+        Rect {
+            x: mic_btn.x + if live { 28.0 } else { 25.0 },
+            y: mic_btn.y,
+            w: mic_btn.w - if live { 34.0 } else { 31.0 },
+            h: mic_btn.h,
+        },
         match (live, voice_ready, zh) {
             (true, _, true) => "聆听中",
             (true, _, false) => "Listening",
@@ -1241,12 +1276,13 @@ fn render_island_inner(
             _ => "Voice",
         }
         .into(),
-        if live { (255, 255, 255) } else { pal.fg },
+        mic_fg,
         12.0,
         true,
         true,
     );
 
+    let has_mid_action = state.cua_turn.is_some() || state.active_foreground_execution_id.is_some();
     if state.cua_turn.is_some() {
         let to_btn = Rect {
             x: mic_btn.x + mic_btn.w + 8.0,
@@ -1297,6 +1333,23 @@ fn render_island_inner(
         w: send_size,
         h: send_size,
     };
+    if !has_mid_action {
+        let hint_w = if zh { 66.0 } else { 78.0 };
+        push_text(
+            &mut texts,
+            Rect {
+                x: submit_btn.x - hint_w - 6.0,
+                y: bar_y,
+                w: hint_w,
+                h: bar_h,
+            },
+            if zh { "Enter 发送" } else { "Enter send" }.into(),
+            pal.muted,
+            11.0,
+            false,
+            true,
+        );
+    }
     fill_rounded(
         &mut pixmap,
         submit_btn.scaled(scale),
@@ -1304,27 +1357,32 @@ fn render_island_inner(
         pal.accent,
     );
     push_hit(&mut hits, NotchHit::Submit, submit_btn);
-    push_text(
-        &mut texts,
-        submit_btn,
-        if state.pending_submit_request_id.is_some() {
-            "…"
-        } else {
-            "↑"
-        }
-        .into(),
-        pal.btn_fg,
-        14.0,
-        true,
-        true,
-    );
+    if state.pending_submit_request_id.is_some() {
+        push_text(
+            &mut texts,
+            submit_btn,
+            "…".into(),
+            pal.btn_fg,
+            13.0,
+            true,
+            true,
+        );
+    } else {
+        orb::draw_send_arrow(
+            &mut pixmap,
+            submit_btn.x + submit_btn.w * 0.5,
+            submit_btn.y + submit_btn.h * 0.5,
+            scale,
+            pal.btn_fg,
+        );
+    }
 
     NotchFrame {
         width,
         height,
         shadow_pad_px,
         input_rect,
-        input_bg_rgb: (pal.surface.0, pal.surface.1, pal.surface.2),
+        input_bg_rgb: (composer_bg.0, composer_bg.1, composer_bg.2),
         input_fg_rgb: pal.fg,
         pixmap,
         hits,

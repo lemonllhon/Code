@@ -1,8 +1,8 @@
 //! One vector mark for all three sizes: Iridescent Pearl orb with a rounded delta wing.
 use super::{fill_rounded, Palette, Rect};
 use tiny_skia::{
-    Color, FillRule, GradientStop, Mask, Paint, Path, PathBuilder, Pixmap, Point, RadialGradient,
-    Shader, SpreadMode, Stroke, Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
+    Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
 fn color(rgb: [u8; 3]) -> Color {
@@ -265,5 +265,98 @@ pub(super) fn waveform(
             1.3 * scale,
             (r, g, b, (130. + 125. * energy) as u8),
         );
+    }
+}
+
+/// 在语音胶囊左侧绘制抗锯齿矢量麦克风图标（14×14 逻辑坐标，居中于 cx, cy）。
+pub(super) fn draw_mic_icon(pix: &mut Pixmap, cx: f32, cy: f32, scale: f32, rgb: (u8, u8, u8)) {
+    let s = scale;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(rgb.0, rgb.1, rgb.2, 235);
+    let stroke = Stroke {
+        width: 1.55 * s,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Stroke::default()
+    };
+    // 麦克风胶囊头
+    let head = Rect {
+        x: cx - 2.3,
+        y: cy - 5.6,
+        w: 4.6,
+        h: 7.0,
+    }
+    .scaled(s);
+    fill_rounded(pix, head, 2.3 * s, (rgb.0, rgb.1, rgb.2, 235));
+    // U 型支架与底座竖杆
+    let mut pb = PathBuilder::new();
+    pb.move_to((cx - 4.4) * s, (cy - 1.2) * s);
+    pb.cubic_to(
+        (cx - 4.4) * s,
+        (cy + 3.6) * s,
+        (cx + 4.4) * s,
+        (cy + 3.6) * s,
+        (cx + 4.4) * s,
+        (cy - 1.2) * s,
+    );
+    pb.move_to(cx * s, (cy + 3.0) * s);
+    pb.line_to(cx * s, (cy + 5.6) * s);
+    if let Some(path) = pb.finish() {
+        pix.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
+/// 在聆听态语音胶囊左侧绘制 4 条白色迷你实时波形。
+pub(super) fn draw_mini_wave(
+    pix: &mut Pixmap,
+    levels: &[f32; 12],
+    x: f32,
+    cy: f32,
+    scale: f32,
+    rgb: (u8, u8, u8),
+) {
+    for (idx, sample_i) in [2usize, 5, 7, 9].into_iter().enumerate() {
+        let level = levels[sample_i];
+        let energy = if level.is_finite() {
+            level.clamp(0., 1.).sqrt()
+        } else {
+            0.
+        };
+        let base = [4.5, 9.0, 6.5, 8.0][idx];
+        let h = (base * 0.65 + 7.5 * energy).clamp(3.5, 13.0);
+        fill_rounded(
+            pix,
+            Rect {
+                x: x + idx as f32 * 3.8,
+                y: cy - h * 0.5,
+                w: 2.0,
+                h,
+            }
+            .scaled(scale),
+            1.0 * scale,
+            (rgb.0, rgb.1, rgb.2, 245),
+        );
+    }
+}
+
+/// 在圆形发送按钮中央绘制绝对居中的抗锯齿矢量向上箭头。
+pub(super) fn draw_send_arrow(pix: &mut Pixmap, cx: f32, cy: f32, scale: f32, rgb: (u8, u8, u8)) {
+    let s = scale;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(rgb.0, rgb.1, rgb.2, 250);
+    let stroke = Stroke {
+        width: 2.1 * s,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Stroke::default()
+    };
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx * s, (cy + 5.2) * s);
+    pb.line_to(cx * s, (cy - 4.8) * s);
+    pb.move_to((cx - 4.4) * s, (cy - 0.6) * s);
+    pb.line_to(cx * s, (cy - 5.0) * s);
+    pb.line_to((cx + 4.4) * s, (cy - 0.6) * s);
+    if let Some(path) = pb.finish() {
+        pix.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
     }
 }
