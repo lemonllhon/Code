@@ -8,10 +8,10 @@ import { readCuaReleaseInputs } from "./release-inputs.mjs";
 
 const wtRoot = resolve(import.meta.dirname, "..");
 
-test("reads standalone Helper 1.0.11 version, Node version and deterministic 64-hex sourceId", async () => {
+test("reads standalone Helper 1.0.12 version, Node version and deterministic 64-hex sourceId", async () => {
   const first = await readCuaReleaseInputs(wtRoot);
   const second = await readCuaReleaseInputs(wtRoot);
-  assert.equal(first.version, "1.0.11");
+  assert.equal(first.version, "1.0.12");
   assert.equal(first.nodeVersion, "24.21.0");
   assert.match(first.sourceId, /^[0-9a-f]{64}$/u);
   assert.equal(first.sourceId, second.sourceId);
