@@ -77,6 +77,25 @@ sequenceDiagram
 
 ## 产品规则与不变量
 
+### 确认本机登录态失效后的模型与额度反馈
+
+- 外部 agy 登录态缺失或已切换账号时，Worker 继续通过账号的 `reportSignIn` 上报 `expired`。Host 负责持久化，旧请求和已取消请求沿用原校验。
+- Provider Worker 驱动把该渠道确认的 `signIn: expired` 推理拒绝转换为 HTTP 401，错误码为 `OAUTH_AGY_SIGN_IN_REQUIRED`，提示用原 Google 账号重新授权。同一份拒绝经过现有账号调度，保留会话绑定和已准入的账号切换规则。桌面实时请求和手机恢复请求都复用该响应。
+- 同样的额度拒绝返回 `agy_sign_in_required`，由已有额度卡片展示中英文恢复说明。暂时不可读的钥匙串保持瞬态错误。整个反馈只包含固定信息，不携带账号、凭据或路径。
+- 验收覆盖 Worker 发现账号切换时的 401、手动额度提示、未知钥匙串状态和正确账户恢复。拒绝时禁止启动 ACP，不改变账号绑定。
+
+```mermaid
+sequenceDiagram
+    participant W as agy Worker
+    participant H as Host 账号状态所有者
+    participant D as Provider Worker 驱动
+    participant C as 模型或额度调用方
+    W->>W: 核对当前 agy 身份
+    W->>H: reportSignIn(expired)
+    W-->>D: 返回已确认的失效事实
+    D-->>C: 模型 401 / 额度 agy_sign_in_required
+```
+
 ### 1. 显式重新授权准入规则（`providerAccountAdmission.ts` + `providerAccountCompletion.ts`）
 
 - 匹配到已有 `existing` 账号且 `JSON.stringify(existing.grant) === JSON.stringify(next)` 时：

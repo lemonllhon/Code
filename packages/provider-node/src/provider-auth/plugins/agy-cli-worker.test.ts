@@ -713,6 +713,52 @@ test(
   },
 );
 
+test("agy reports a terminal model and quota error after the active account changes", async (t) => {
+  const f = await setup(t);
+  const reported: string[] = [];
+  const context: AuthDriverContext = {
+    ...f.context,
+    reportSignIn: async (status) => {
+      reported.push(status);
+    },
+  };
+  const request = () => f.request([{ role: "user", content: "Reply with OK" }]);
+
+  const tokenPath = join(
+    f.root,
+    "state/lcode-agy-bridge/accounts/aabbccdd/.gemini/antigravity-cli/antigravity-oauth-token",
+  );
+  await writeFile(tokenPath, "{corrupt-transient");
+  await assert.rejects(f.driver.fetch(request(), context), /Could not read the local agy keyring/);
+  await assert.rejects(f.driver.quota!(context), /Could not read the local agy keyring/);
+  assert.deepEqual(reported, []);
+
+  await f.saveIdentity("other@example.test");
+  const response = await f.driver.fetch(request(), context);
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("x-lcode-driver-error-code"), "OAUTH_AGY_SIGN_IN_REQUIRED");
+  const body = await response.text();
+  assert.doesNotMatch(body, /@example\.test|aabbccdd/);
+  const reply = JSON.parse(body);
+  assert.equal(reply.error.code, "OAUTH_AGY_SIGN_IN_REQUIRED");
+  assert.equal(reply.error.retryable, false);
+  assert.match(reply.error.message, /reconnect|sign in again/i);
+  assert.deepEqual(await f.driver.quota!({ ...context, quotaPrintOnly: true }), {
+    windows: [],
+    error: "agy_sign_in_required",
+  });
+  assert.deepEqual(reported, ["expired", "expired"]);
+  assert.deepEqual(await f.calls(), []);
+
+  await f.saveIdentity("first@example.test");
+  assert.deepEqual(await f.driver.quota!({ ...context, quotaPrintOnly: true }), {
+    windows: [],
+    error: "agy_verification_required",
+    signIn: "kept",
+  });
+  assert.deepEqual(reported, ["expired", "expired", "kept"]);
+});
+
 test(
   "agy production Worker: isolated mid-turn compact preserves live tool lease and post-compact tail recovers cleanly",
   { timeout: 30000 },

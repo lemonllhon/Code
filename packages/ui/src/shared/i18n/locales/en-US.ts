@@ -1030,6 +1030,8 @@ const enUS: Record<string, string> = {
   "settings.oauth.grokCliRequired":
     "Missing Grok Build CLI. Install it in this execution environment or set GROK_BIN_DIR to its existing binary directory, then start authorization again.",
   "settings.oauth.channelUnavailable": "This authorization channel is unavailable. Please retry.",
+  "settings.oauth.agy_sign_in_required":
+    "Reconnect this Antigravity CLI account. Choose Add another Google account and sign in with the original Google account for this connection.",
   "settings.oauth.agy_verification_required":
     "Google requires account verification. Open Antigravity CLI with this account, enter /usage and complete Google verification in your browser, then refresh.",
   "settings.oauth.agy_account_disabled":

@@ -43,6 +43,13 @@ const aliases: Readonly<Record<string, string>> = {
   commandcode: "commandcode-plan",
   "zen-free": "opencode-zen-free",
 };
+const AGY_SIGN_IN_REQUIRED = "OAUTH_AGY_SIGN_IN_REQUIRED";
+
+function isAgySignInExpired(channel: string, error: unknown): boolean {
+  return (
+    channel === "antigravity-cli" && (error as { signIn?: unknown } | null)?.signIn === "expired"
+  );
+}
 
 interface WorkerChallenge {
   challengeId: number;
@@ -179,9 +186,43 @@ function createDriver(
         {},
         context,
       ),
-    fetch: (request, context) => worker.fetch(request, context),
-    quota: (context) =>
-      worker.call<unknown>("quota", { printOnly: context.quotaPrintOnly === true }, context),
+    async fetch(request, context) {
+      try {
+        return await worker.fetch(request, context);
+      } catch (error) {
+        if (!isAgySignInExpired(channel, error)) throw error;
+        request.signal.throwIfAborted();
+        context?.signal?.throwIfAborted();
+        // 身份校验拒绝在派发 ACP 前抛出。转为明确的 401，让账号调度沿正常响应路径处理，避免同一授权按 502 重试。
+        return Response.json(
+          {
+            type: "error",
+            error: {
+              type: "authentication_error",
+              code: AGY_SIGN_IN_REQUIRED,
+              message:
+                'Reconnect Antigravity CLI in provider settings. Choose "Add another Google account" and sign in with the original Google account.',
+              retryable: false,
+            },
+          },
+          { status: 401, headers: { "x-lcode-driver-error-code": AGY_SIGN_IN_REQUIRED } },
+        );
+      }
+    },
+    async quota(context) {
+      try {
+        return await worker.call<unknown>(
+          "quota",
+          { printOnly: context.quotaPrintOnly === true },
+          context,
+        );
+      } catch (error) {
+        if (!isAgySignInExpired(channel, error)) throw error;
+        context.signal?.throwIfAborted();
+        // 已由原 Worker 上报过期状态，此处只投影固定提示，保留其他额度异常的原处理。
+        return { windows: [], error: "agy_sign_in_required" };
+      }
+    },
     ...([
       "dumate",
       "workbuddy",

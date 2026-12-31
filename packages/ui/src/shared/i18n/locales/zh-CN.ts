@@ -996,6 +996,8 @@ const zhCN: Record<string, string> = {
   "settings.oauth.grokCliRequired":
     "缺少 Grok Build CLI。请在当前执行环境安装 CLI，或通过 GROK_BIN_DIR 指定已安装程序所在目录，再开始授权。",
   "settings.oauth.channelUnavailable": "当前授权渠道不可用，请重试。",
+  "settings.oauth.agy_sign_in_required":
+    "此 Antigravity CLI 连接需要重新授权。请选择“添加另一个 Google 账号”，并使用此连接原来的 Google 账号登录。",
   "settings.oauth.agy_verification_required":
     "Google 要求验证此账号。请用同一账号打开 Antigravity CLI，输入 /usage，然后在浏览器完成 Google 验证，再返回刷新。",
   "settings.oauth.agy_account_disabled":

@@ -2,7 +2,11 @@ import { z } from "zod";
 
 const finiteCount = z.number().finite().nonnegative();
 const timestamp = z.string().datetime();
-const agyReadIssues = ["agy_verification_required", "agy_account_disabled"] as const;
+const agyReadIssues = [
+  "agy_verification_required",
+  "agy_account_disabled",
+  "agy_sign_in_required",
+] as const;
 export function readAntigravityAccountIssue(channel: string, value: unknown) {
   if (channel !== "antigravity-cli") return;
   return agyReadIssues.find((issue) => issue === value);
