@@ -160,6 +160,7 @@ enum LaunchMode {
         placement: NotchPlacement,
         always_on_top: bool,
         detail: NotchDetail,
+        initial_pos: Option<(i32, i32)>,
     },
 }
 
@@ -175,6 +176,8 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
     let mut placement = NotchPlacement::Top;
     let mut always_on_top = true;
     let mut detail = NotchDetail::Compact;
+    let mut initial_x: Option<i32> = None;
+    let mut initial_y: Option<i32> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -207,15 +210,37 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
                 detail = NotchDetail::parse(args.get(i + 1)?.as_str())?;
                 i += 2;
             }
+            "--x" => {
+                let parsed: i32 = args.get(i + 1)?.parse().ok()?;
+                if !(-32_768..=32_768).contains(&parsed) {
+                    return None;
+                }
+                initial_x = Some(parsed);
+                i += 2;
+            }
+            "--y" => {
+                let parsed: i32 = args.get(i + 1)?.parse().ok()?;
+                if !(-32_768..=32_768).contains(&parsed) {
+                    return None;
+                }
+                initial_y = Some(parsed);
+                i += 2;
+            }
             _ => return None,
         }
     }
+    let initial_pos = match (initial_x, initial_y) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (None, None) => None,
+        _ => return None,
+    };
     Some(LaunchMode::BridgeStdio {
         nonce,
         window,
         placement,
         always_on_top,
         detail,
+        initial_pos,
     })
 }
 
@@ -233,6 +258,8 @@ fn main() -> ExitCode {
                 "hasNativeInput": false,
                 "hasUpdater": false,
                 "offlineReady": true,
+                "platform": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
                 "nativeWindowSupported": cfg!(windows),
                 "capabilities": ["draft", "progress", "voiceCapture", "takeover", "pointerReadOnly"]
             });
@@ -245,6 +272,7 @@ fn main() -> ExitCode {
             placement,
             always_on_top,
             detail,
+            initial_pos,
         }) => {
             let res = if window {
                 run_native_window_bridge(WindowLaunchConfig {
@@ -252,6 +280,7 @@ fn main() -> ExitCode {
                     placement,
                     always_on_top,
                     detail,
+                    initial_pos,
                 })
             } else {
                 run_bridge_stdio(nonce)

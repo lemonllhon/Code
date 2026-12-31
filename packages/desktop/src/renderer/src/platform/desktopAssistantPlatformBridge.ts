@@ -9,6 +9,12 @@ export function createDesktopAssistantPlatformBridge(): IPlatformDesktopAssistan
     checkDesktopAssistantComponent: window.lcode.checkDesktopAssistantComponent
       ? () => window.lcode.checkDesktopAssistantComponent!()
       : undefined,
+    manageDesktopAssistantComponent: window.lcode.manageDesktopAssistantComponent
+      ? (request) => window.lcode.manageDesktopAssistantComponent!(request)
+      : undefined,
+    recoverDesktopAssistantBounds: window.lcode.recoverDesktopAssistantBounds
+      ? () => window.lcode.recoverDesktopAssistantBounds!()
+      : undefined,
     openDesktopAssistant: window.lcode.openDesktopAssistant
       ? (request) => window.lcode.openDesktopAssistant!(request)
       : undefined,

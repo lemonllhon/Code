@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
 import { desktopAssistantNavDestinationSchema } from "./bridgeSchemas.js";
+import {
+  desktopAssistantComponentLifecycleSchema,
+  desktopAssistantComponentManageRequestSchema,
+  desktopAssistantLatencyMetricsSchema,
+  desktopAssistantPlatformCapabilitiesSchema,
+  desktopAssistantWindowBoundsSchema,
+} from "./p3DeliverySchemas.js";
+
+export * from "./p3DeliverySchemas.js";
 
 export const desktopAssistantPlacementSchema = z.enum(["top", "bottom", "floating"]);
 export type DesktopAssistantPlacement = z.infer<typeof desktopAssistantPlacementSchema>;
@@ -15,6 +24,7 @@ export const desktopAssistantSettingsSchema = z
     placement: desktopAssistantPlacementSchema.default("top"),
     alwaysOnTop: z.boolean().default(true),
     progressDetail: desktopAssistantProgressDetailSchema.default("compact"),
+    bounds: desktopAssistantWindowBoundsSchema.optional(),
   })
   .strict();
 
@@ -41,6 +51,7 @@ export function resolveDesktopAssistantSettings(
     placement: settings?.placement ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.placement,
     alwaysOnTop: settings?.alwaysOnTop ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.alwaysOnTop,
     progressDetail: settings?.progressDetail ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.progressDetail,
+    ...(settings?.bounds ? { bounds: settings.bounds } : {}),
   };
 }
 
@@ -110,10 +121,28 @@ export const desktopAssistantRuntimeSnapshotSchema = z
       .optional(),
     audioLeaseHolder: localAudioLeaseHolderSchema.nullable(),
     component: desktopAssistantComponentStatusSchema,
+    platformCapabilities: desktopAssistantPlatformCapabilitiesSchema.optional(),
+    componentLifecycle: desktopAssistantComponentLifecycleSchema.optional(),
+    metrics: desktopAssistantLatencyMetricsSchema.optional(),
+    boundsRecovered: z.boolean().optional(),
     diagnostics: z.array(desktopAssistantDiagnosticEntrySchema).max(32),
   })
   .strict();
 export type DesktopAssistantRuntimeSnapshot = z.infer<typeof desktopAssistantRuntimeSnapshotSchema>;
+
+export const desktopAssistantComponentManageResultSchema = z
+  .object({
+    ok: z.boolean(),
+    status: z.enum(["applied", "deferred_busy", "rolled_back", "failed"]),
+    reasonCode: z.string().max(128).optional(),
+    errorMessage: z.string().max(512).optional(),
+    snapshot: desktopAssistantRuntimeSnapshotSchema.optional(),
+  })
+  .strict();
+export type DesktopAssistantComponentManageResult = z.infer<
+  typeof desktopAssistantComponentManageResultSchema
+>;
+export { desktopAssistantComponentManageRequestSchema };
 
 export const desktopAssistantWindowContextSchema = z
   .object({

@@ -91,3 +91,24 @@ export const hostShortcutActionSchema = z
     triggerMode: z.enum(["clickToToggle", "pushToTalk"]).optional(),
   })
   .strict();
+
+export const assistantBoundsCommittedSchema = z
+  .object({
+    type: z.literal("assistant.boundsCommitted"),
+    ...bindingHeaderShape,
+    x: z.number().int().min(-32_768).max(32_768),
+    y: z.number().int().min(-32_768).max(32_768),
+    width: z.number().int().min(160).max(1_600),
+    height: z.number().int().min(32).max(1_200),
+  })
+  .strict();
+
+export const hostBoundsUpdatedSchema = z
+  .object({
+    type: z.literal("host.boundsUpdated"),
+    ...bindingHeaderShape,
+    x: z.number().int().min(-32_768).max(32_768),
+    y: z.number().int().min(-32_768).max(32_768),
+    reason: z.enum(["display_removed", "out_of_bounds", "user_reset"]),
+  })
+  .strict();

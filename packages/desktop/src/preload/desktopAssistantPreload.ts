@@ -1,6 +1,8 @@
 import type { IpcRenderer } from "electron";
 import {
   PlatformChannels,
+  type DesktopAssistantComponentManageRequest,
+  type DesktopAssistantComponentManageResult,
   type DesktopAssistantComponentStatus,
   type DesktopAssistantNavigationEvent,
   type DesktopAssistantOpenRequest,
@@ -19,6 +21,12 @@ export function createDesktopAssistantPreloadApi(ipcRenderer: IpcRenderer) {
       ipcRenderer.invoke(PlatformChannels.DesktopAssistantSnapshotGet),
     checkDesktopAssistantComponent: (): Promise<DesktopAssistantComponentStatus> =>
       ipcRenderer.invoke(PlatformChannels.DesktopAssistantComponentCheck),
+    manageDesktopAssistantComponent: (
+      request: DesktopAssistantComponentManageRequest,
+    ): Promise<DesktopAssistantComponentManageResult> =>
+      ipcRenderer.invoke(PlatformChannels.DesktopAssistantComponentManage, request),
+    recoverDesktopAssistantBounds: (): Promise<DesktopAssistantRuntimeSnapshot> =>
+      ipcRenderer.invoke(PlatformChannels.DesktopAssistantBoundsRecover),
     openDesktopAssistant: (
       request?: DesktopAssistantOpenRequest,
     ): Promise<DesktopAssistantOpenResult> =>

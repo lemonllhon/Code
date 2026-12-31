@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
@@ -29,6 +29,7 @@ const selfCheckReportSchema = z.object({
 export interface ComponentProbeOptions {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+  managedInstallDir?: string;
   resourcesPath?: string;
   workspaceRoot?: string;
   now?: () => number;
@@ -39,6 +40,7 @@ export interface ComponentProbeOptions {
 export interface ComponentProbeResult {
   status: DesktopAssistantComponentStatus;
   binaryPath: string | null;
+  binarySizeBytes?: number;
   diagnostic: DesktopAssistantDiagnosticEntry;
 }
 
@@ -96,6 +98,12 @@ export async function probeDesktopAssistantComponent(
   const envOverride = env["LCODE_DIVE_BINARY_PATH"]?.trim();
   if (envOverride) {
     candidates.push({ source: "override", path: resolve(envOverride) });
+  }
+  if (options.managedInstallDir) {
+    candidates.push({
+      source: "bundled",
+      path: join(options.managedInstallDir, "active", exe),
+    });
   }
   if (options.resourcesPath) {
     candidates.push({
@@ -218,8 +226,16 @@ export async function probeDesktopAssistantComponent(
       };
     }
 
+    let binarySizeBytes: number | undefined;
+    try {
+      binarySizeBytes = (await stat(found.path)).size;
+    } catch (_statIgnored) {
+      // 模拟探测或无真实磁盘文件时允许省略体积读数。
+      void _statIgnored;
+    }
     return {
       binaryPath: found.path,
+      ...(binarySizeBytes !== undefined ? { binarySizeBytes } : {}),
       status: {
         state: "ready",
         version: report.version,

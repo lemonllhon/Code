@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   resolveDesktopAssistantSettings,
+  type DesktopAssistantComponentManageRequest,
+  type DesktopAssistantComponentManageResult,
   type DesktopAssistantComponentStatus,
   type DesktopAssistantOpenRequest,
   type DesktopAssistantOpenResult,
@@ -32,6 +34,8 @@ export function useDesktopAssistant(platform: IPlatformService) {
   );
   const [snapshot, setSnapshot] = useState<DesktopAssistantRuntimeSnapshot | null>(null);
   const [checkingComponent, setCheckingComponent] = useState(false);
+  const [managingComponent, setManagingComponent] = useState(false);
+  const [recoveringBounds, setRecoveringBounds] = useState(false);
   const [opening, setOpening] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
 
@@ -94,6 +98,35 @@ export function useDesktopAssistant(platform: IPlatformService) {
     await platform.closeDesktopAssistant?.();
   }, [platform]);
 
+  const manageComponent = useCallback(
+    async (
+      request: DesktopAssistantComponentManageRequest,
+    ): Promise<DesktopAssistantComponentManageResult | null> => {
+      if (!platform.manageDesktopAssistantComponent) return null;
+      setManagingComponent(true);
+      try {
+        const result = await platform.manageDesktopAssistantComponent(request);
+        if (result.snapshot) setSnapshot(result.snapshot);
+        return result;
+      } finally {
+        setManagingComponent(false);
+      }
+    },
+    [platform],
+  );
+
+  const recoverBounds = useCallback(async (): Promise<DesktopAssistantRuntimeSnapshot | null> => {
+    if (!platform.recoverDesktopAssistantBounds) return null;
+    setRecoveringBounds(true);
+    try {
+      const next = await platform.recoverDesktopAssistantBounds();
+      setSnapshot(next);
+      return next;
+    } finally {
+      setRecoveringBounds(false);
+    }
+  }, [platform]);
+
   const updatePreferences = useCallback(
     async (patch: DesktopAssistantSettingsPatch) => {
       const next: DesktopAssistantSettings = resolveDesktopAssistantSettings({
@@ -118,9 +151,13 @@ export function useDesktopAssistant(platform: IPlatformService) {
     preferences,
     snapshot,
     checkingComponent,
+    managingComponent,
+    recoveringBounds,
     opening,
     savingPreferences,
     checkComponent,
+    manageComponent,
+    recoverBounds,
     openAssistant,
     closeAssistant,
     updatePreferences,

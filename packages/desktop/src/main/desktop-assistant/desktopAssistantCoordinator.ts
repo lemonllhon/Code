@@ -277,6 +277,22 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     });
   }
 
+  function sendBoundsUpdated(
+    x: number,
+    y: number,
+    reason: Extract<HostToAssistantMessage, { type: "host.boundsUpdated" }>["reason"],
+  ): boolean {
+    if (!binding || !binding.hostAlive || !transport) return false;
+    return transport.send({
+      type: "host.boundsUpdated",
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      x: Math.round(x),
+      y: Math.round(y),
+      reason,
+    });
+  }
+
   async function stopProcess(
     reason: Extract<HostToAssistantMessage, { type: "host.shutdown" }>["reason"] = "owner_closed",
   ): Promise<void> {
@@ -307,6 +323,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     bindAndEnsureStarted,
     sendConfigSummary,
     sendShortcutAction,
+    sendBoundsUpdated,
     forwardDictationEvent,
     stopProcess,
     onOwnerWindowMinimized(_windowId: number): void {

@@ -1,8 +1,12 @@
 import {
   isRemoteWorkspaceIdentity,
+  type DesktopAssistantComponentLifecycle,
   type DesktopAssistantDiagnosticEntry,
+  type DesktopAssistantLatencyMetrics,
   type DesktopAssistantNavigationEvent,
+  type DesktopAssistantPlatformCapabilities,
   type DesktopAssistantRuntimeSnapshot,
+  type DesktopAssistantWindowBounds,
   type DesktopAssistantWindowContext,
   type LocalAudioCaptureLeaseAcquireRequest,
   type LocalAudioCaptureLeaseAcquireResult,
@@ -13,6 +17,7 @@ import type {
   ComponentProbeOptions,
   ComponentProbeResult,
 } from "./desktopAssistantComponentProbe.js";
+import type { DesktopDisplayDescriptor } from "./desktopAssistantDisplayBounds.js";
 import type {
   createDesktopAssistantHostBridge,
   LocalHostAttachmentHandle,
@@ -40,12 +45,15 @@ export interface DesktopAssistantHostBridgeLike {
       helperCompatible: boolean;
       permissionsReady: boolean;
       pointerContextAvailable: boolean;
+      reason?: string;
     };
     assistantPlacement: "top" | "bottom" | "floating";
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
+    bounds?: DesktopAssistantWindowBounds;
   }>;
+  persistAssistantBounds?(bounds: DesktopAssistantWindowBounds): Promise<void>;
   watchSession?(target: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -71,8 +79,13 @@ export interface DesktopAssistantMainControllerOptions {
   spawnProcess?: (options: SpawnAssistantBridgeOptions) => AssistantBridgeTransport;
   focusAndNavigateWindow: (windowId: number, event: DesktopAssistantNavigationEvent) => boolean;
   broadcastState: (channel: string, snapshot: DesktopAssistantRuntimeSnapshot) => void;
+  managedInstallDir?: string;
+  getDisplays?: () => readonly DesktopDisplayDescriptor[];
+  verifyComponentHandshake?: (binaryPath: string) => Promise<boolean>;
   now?: () => number;
   platform?: NodeJS.Platform;
+  arch?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export function createInitialComponentProbe(): ComponentProbeResult {
@@ -130,6 +143,7 @@ export function buildAssistantWindowExtraArgs(params: {
   placement: "top" | "bottom" | "floating";
   alwaysOnTop: boolean;
   progressDetail: "compact" | "detailed";
+  bounds?: { x: number; y: number };
 }): string[] {
   if (params.headless === true || params.platform !== "win32") return [];
   return [
@@ -140,6 +154,9 @@ export function buildAssistantWindowExtraArgs(params: {
     String(params.alwaysOnTop),
     "--detail",
     params.progressDetail,
+    ...(params.bounds
+      ? ["--x", String(Math.round(params.bounds.x)), "--y", String(Math.round(params.bounds.y))]
+      : []),
   ];
 }
 
@@ -161,6 +178,10 @@ export function buildDesktopAssistantSnapshot(params: {
     voiceRegistered: boolean;
     takeoverRegistered: boolean;
   };
+  platformCapabilities?: DesktopAssistantPlatformCapabilities;
+  componentLifecycle?: DesktopAssistantComponentLifecycle;
+  metrics?: DesktopAssistantLatencyMetrics;
+  boundsRecovered?: boolean;
   captureLease: ReturnType<typeof createLocalAudioCaptureLease>;
   probe: ComponentProbeResult;
   diagnostics: readonly DesktopAssistantDiagnosticEntry[];
@@ -188,6 +209,10 @@ export function buildDesktopAssistantSnapshot(params: {
       ? { pendingApprovalInteractionId: params.pendingApprovalInteractionId }
       : {}),
     ...(params.shortcutsStatus ? { shortcutsStatus: params.shortcutsStatus } : {}),
+    ...(params.platformCapabilities ? { platformCapabilities: params.platformCapabilities } : {}),
+    ...(params.componentLifecycle ? { componentLifecycle: params.componentLifecycle } : {}),
+    ...(params.metrics ? { metrics: params.metrics } : {}),
+    ...(params.boundsRecovered !== undefined ? { boundsRecovered: params.boundsRecovered } : {}),
     audioLeaseHolder: leaseHolder
       ? {
           ownerKind: leaseHolder.holderKind === "assistant" ? "assistant" : "main-window",

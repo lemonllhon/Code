@@ -182,6 +182,12 @@ export function createAssistantBridgeCallbacks(deps: {
     windowId: number,
     event: import("@lcode/shared").DesktopAssistantNavigationEvent,
   ) => boolean;
+  onBoundsCommitted?: (bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => Promise<void>;
   getCoordinator: () => ReturnType<typeof createDesktopAssistantCoordinator> | null;
   hasBridge: () => boolean;
   getActiveCuaTurnId: () => string | null;
@@ -203,6 +209,11 @@ export function createAssistantBridgeCallbacks(deps: {
       });
       return accepted ? { accepted: true } : { accepted: false, reasonCode: "window_not_found" };
     },
+    onBoundsCommitted: deps.onBoundsCommitted
+      ? async (bounds) => {
+          await deps.onBoundsCommitted?.(bounds);
+        }
+      : undefined,
     onDictationEvent: (event) => deps.getCoordinator()?.forwardDictationEvent(event),
     onVoiceConfigChanged: deps.onVoiceConfigChanged,
     onTakeoverState: (event) => {
@@ -275,4 +286,35 @@ export async function dispatchGlobalAssistantShortcutAction(params: {
     params.coordinator?.sendShortcutAction("toggleDictation", "clickToToggle");
   }
   return true;
+}
+
+/**
+ * 禁用或关闭助手前：若当前绑定仍持有活跃的计算机操作，先通过原身份请求接管再停进程，
+ * 保证主会话、普通能力与已下载语音模型完全不受影响。
+ */
+export async function stopActiveAssistantWithTakeover(params: {
+  coordinator: ReturnType<typeof createDesktopAssistantCoordinator> | null;
+  bridge: DesktopAssistantHostBridgeLike | null;
+  activeCuaTurnId: string | null;
+  getWindowContext: (windowId: number) => DesktopAssistantWindowContext | undefined;
+}): Promise<void> {
+  const binding = params.coordinator?.getActiveBinding();
+  if (binding && params.bridge && params.activeCuaTurnId) {
+    const ctx = params.getWindowContext(binding.ownerWindowId);
+    if (ctx?.workspacePath) {
+      await params.bridge.hostPort
+        .takeOverComputerUse({
+          ownerHostId: binding.ownerHostId,
+          workspacePath: ctx.workspacePath,
+          workspaceIdentity: ctx.workspaceIdentity,
+          sessionId: binding.sessionId,
+          expectedTurnId: params.activeCuaTurnId,
+          clientId: `desktop-assistant-disable-${binding.bindingId}`,
+        })
+        .catch(() => undefined);
+    }
+  }
+  if (params.coordinator) {
+    await params.coordinator.stopProcess("owner_closed");
+  }
 }

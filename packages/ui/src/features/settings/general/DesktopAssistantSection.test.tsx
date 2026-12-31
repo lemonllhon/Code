@@ -8,6 +8,7 @@ import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { consumePendingSettingsCardTarget } from "@/features/settings/shell/model/settingsCardIntent.js";
 import { consumeInitialSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
 import { dispatchDesktopAssistantNavigation } from "@/features/desktop-assistant/desktopAssistantNavigation.js";
+import { DesktopAssistantDiagnosticsCard } from "./DesktopAssistantDiagnosticsCard.js";
 import { DesktopAssistantSection } from "./DesktopAssistantSection.js";
 
 test("DesktopAssistantSection renders all three first-screen groups in Chinese and English", () => {
@@ -42,6 +43,103 @@ test("DesktopAssistantSection renders all three first-screen groups in Chinese a
   assert.match(enMarkup, /Enable &amp; display/);
   assert.match(enMarkup, /Connected capabilities/);
   assert.match(enMarkup, /Component &amp; diagnostics/);
+});
+
+test("DesktopAssistantDiagnosticsCard renders P3 repair/rollback, platform degradations, and metadata-only metrics", () => {
+  const snapshot = {
+    status: "stopped" as const,
+    pid: null,
+    ownerWindowId: null,
+    bindingId: null,
+    bindingGeneration: 0,
+    activeCuaTurnId: null,
+    takeoverState: null,
+    audioLeaseHolder: null,
+    boundsRecovered: true,
+    platformCapabilities: {
+      platform: "linux" as const,
+      arch: "x64",
+      displayServer: "wayland" as const,
+      nativeWindowSupported: false,
+      alwaysOnTopSupported: false,
+      pointerReadOnlySupported: false,
+      pushToTalkMode: "clickToToggle" as const,
+      degradationReasons: [
+        "wayland_positioning_restricted" as const,
+        "helper_legacy_incompatible" as const,
+      ],
+    },
+    componentLifecycle: {
+      installedVersion: "0.1.0",
+      previousVersion: "0.0.9",
+      rollbackAvailable: true,
+      pendingUpgradeVersion: "0.1.1",
+      deferredWhileBusy: true,
+      binarySizeBytes: 2_048_000,
+      lastAction: "install" as const,
+      lastActionAt: 1_700_000_000_000,
+    },
+    metrics: {
+      coldLaunchMs: 140,
+      warmLaunchMs: 28,
+      unknownOutcomeCount: 0,
+      timeoutCount: 0,
+    },
+    component: {
+      state: "ready" as const,
+      version: "0.1.0",
+      protocolVersion: 1,
+      expectedProtocolVersion: 1 as const,
+      binarySource: "bundled" as const,
+      offlineReady: true,
+      hasExecutor: false,
+      checkedAt: 1_700_000_000_000,
+    },
+    diagnostics: [
+      {
+        timestamp: 1_700_000_000_000,
+        category: "component" as const,
+        code: "deferred_while_busy",
+      },
+    ],
+  };
+
+  const zhMarkup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <DesktopAssistantDiagnosticsCard
+        snapshot={snapshot}
+        supported
+        checkingComponent={false}
+        managingComponent={false}
+        onRecheckComponent={() => {}}
+        onManageComponent={() => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(zhMarkup, /desktop-assistant-repair-component/);
+  assert.match(zhMarkup, /desktop-assistant-rollback-component/);
+  assert.match(zhMarkup, /desktop-assistant-degradations/);
+  assert.match(zhMarkup, /Wayland/);
+  assert.match(zhMarkup, /当前任务结束后自动完成组件更新/);
+  assert.match(zhMarkup, /140 ms/);
+  assert.match(zhMarkup, /2000 KB/);
+
+  const enMarkup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="en-US">
+      <DesktopAssistantDiagnosticsCard
+        snapshot={snapshot}
+        supported
+        checkingComponent={false}
+        managingComponent={false}
+        onRecheckComponent={() => {}}
+        onManageComponent={() => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(enMarkup, /Repair/);
+  assert.match(enMarkup, /Roll back/);
+  assert.match(enMarkup, /Platform support &amp; degradations/);
+  assert.match(enMarkup, /Component update deferred until idle/);
 });
 
 test("dispatchDesktopAssistantNavigation routes settings.voice in one hop to configuration voiceInput card", () => {

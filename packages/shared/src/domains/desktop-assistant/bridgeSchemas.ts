@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
 import {
+  assistantBoundsCommittedSchema,
   assistantTargetPreviewRequestSchema,
+  hostBoundsUpdatedSchema,
   hostShortcutActionSchema,
   hostTargetPreviewSchema,
 } from "./bridgeP2Schemas.js";
@@ -200,6 +202,7 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   assistantTargetPreviewRequestSchema,
+  assistantBoundsCommittedSchema,
   z
     .object({
       type: z.literal("assistant.error"),
@@ -344,6 +347,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   hostTargetPreviewSchema,
   hostShortcutActionSchema,
+  hostBoundsUpdatedSchema,
   z
     .object({
       type: z.literal("host.shutdown"),

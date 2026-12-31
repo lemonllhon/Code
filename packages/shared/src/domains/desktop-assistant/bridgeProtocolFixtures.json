@@ -376,6 +376,31 @@
         "mode": "act",
         "targetRef": { "refId": "tref-001" }
       }
+    },
+    {
+      "name": "assistant_bounds_committed",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.boundsCommitted",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "x": 240,
+        "y": 64,
+        "width": 468,
+        "height": 196
+      }
+    },
+    {
+      "name": "host_bounds_updated_display_removed",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.boundsUpdated",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "x": 400,
+        "y": 12,
+        "reason": "display_removed"
+      }
     }
   ],
   "invalid": [
@@ -600,6 +625,33 @@
         "bindingId": "bind-1",
         "bindingGeneration": 1,
         "action": "autoSubmit"
+      }
+    },
+    {
+      "name": "bounds_committed_out_of_range",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.boundsCommitted",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "x": 999999,
+        "y": 0,
+        "width": 468,
+        "height": 196
+      }
+    },
+    {
+      "name": "bounds_updated_unknown_reason",
+      "direction": "hostToAssistant",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "host.boundsUpdated",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "x": 100,
+        "y": 100,
+        "reason": "force_hijack"
       }
     }
   ]

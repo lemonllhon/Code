@@ -308,6 +308,14 @@ pub enum ShutdownReason {
     ProtocolError,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoundsUpdateReason {
+    DisplayRemoved,
+    OutOfBounds,
+    UserReset,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum AssistantToHostMessage {
@@ -398,6 +406,15 @@ pub enum AssistantToHostMessage {
         scope: Option<TargetScope>,
         #[serde(skip_serializing_if = "Option::is_none")]
         selected_window: Option<TargetWindowHandle>,
+    },
+    #[serde(rename = "assistant.boundsCommitted", rename_all = "camelCase")]
+    BoundsCommitted {
+        binding_id: String,
+        binding_generation: u64,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
     },
     #[serde(rename = "assistant.error", rename_all = "camelCase")]
     Error {
@@ -531,6 +548,14 @@ pub enum HostToAssistantMessage {
         action: ShortcutActionKind,
         #[serde(skip_serializing_if = "Option::is_none")]
         trigger_mode: Option<DictationTriggerMode>,
+    },
+    #[serde(rename = "host.boundsUpdated", rename_all = "camelCase")]
+    BoundsUpdated {
+        binding_id: String,
+        binding_generation: u64,
+        x: i32,
+        y: i32,
+        reason: BoundsUpdateReason,
     },
     #[serde(rename = "host.shutdown", rename_all = "camelCase")]
     Shutdown { reason: ShutdownReason },
@@ -821,6 +846,23 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 }
             }
         }
+        AssistantToHostMessage::BoundsCommitted {
+            binding_id,
+            x,
+            y,
+            width,
+            height,
+            ..
+        } => {
+            if !non_empty_bounded(binding_id, 256)
+                || !(-32_768..=32_768).contains(x)
+                || !(-32_768..=32_768).contains(y)
+                || !(160..=1_600).contains(width)
+                || !(32..=1_200).contains(height)
+            {
+                return invalid("Invalid boundsCommitted values");
+            }
+        }
         AssistantToHostMessage::Error {
             request_id,
             message,
@@ -964,6 +1006,16 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
         HostToAssistantMessage::ShortcutAction { binding_id, .. } => {
             if !non_empty_bounded(binding_id, 256) {
                 return invalid("Invalid shortcutAction bindingId");
+            }
+        }
+        HostToAssistantMessage::BoundsUpdated {
+            binding_id, x, y, ..
+        } => {
+            if !non_empty_bounded(binding_id, 256)
+                || !(-32_768..=32_768).contains(x)
+                || !(-32_768..=32_768).contains(y)
+            {
+                return invalid("Invalid boundsUpdated values");
             }
         }
         HostToAssistantMessage::Shutdown { .. } => {}

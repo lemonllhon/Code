@@ -1,11 +1,14 @@
 import { BrowserWindow, ipcMain } from "electron";
 import {
+  desktopAssistantComponentManageRequestSchema,
   desktopAssistantOpenRequestSchema,
   desktopAssistantWindowContextSchema,
   formatZodError,
   localAudioCaptureLeaseAcquireRequestSchema,
   localAudioCaptureLeaseReleaseRequestSchema,
   PlatformChannels,
+  type DesktopAssistantComponentManageRequest,
+  type DesktopAssistantComponentManageResult,
   type DesktopAssistantComponentStatus,
   type DesktopAssistantOpenRequest,
   type DesktopAssistantOpenResult,
@@ -19,6 +22,10 @@ import {
 export interface DesktopAssistantIpcHandlers {
   getSnapshot(): DesktopAssistantRuntimeSnapshot;
   checkComponent(): Promise<DesktopAssistantComponentStatus>;
+  manageComponent?(
+    request: DesktopAssistantComponentManageRequest,
+  ): Promise<DesktopAssistantComponentManageResult>;
+  recoverVisibleBounds?(): DesktopAssistantRuntimeSnapshot;
   openForWindow(
     windowId: number,
     request: DesktopAssistantOpenRequest,
@@ -46,6 +53,39 @@ export function registerDesktopAssistantIpcHandlers(options: {
 
   ipcMain.handle(PlatformChannels.DesktopAssistantComponentCheck, () =>
     options.assistant.checkComponent(),
+  );
+
+  ipcMain.handle(
+    PlatformChannels.DesktopAssistantComponentManage,
+    async (_event, rawPayload: unknown): Promise<DesktopAssistantComponentManageResult> => {
+      const parsed = desktopAssistantComponentManageRequestSchema.safeParse(rawPayload ?? {});
+      if (!parsed.success) {
+        options.logger.warn(
+          `[desktop-assistant-component-manage] invalid payload: ${formatZodError(parsed.error)}`,
+        );
+        return {
+          ok: false,
+          status: "failed",
+          reasonCode: "invalid_payload",
+          errorMessage: "Invalid component management request",
+        };
+      }
+      if (!options.assistant.manageComponent) {
+        return {
+          ok: false,
+          status: "failed",
+          reasonCode: "unsupported",
+          errorMessage: "Component management is not available",
+        };
+      }
+      return options.assistant.manageComponent(parsed.data);
+    },
+  );
+
+  ipcMain.handle(PlatformChannels.DesktopAssistantBoundsRecover, () =>
+    options.assistant.recoverVisibleBounds
+      ? options.assistant.recoverVisibleBounds()
+      : options.assistant.getSnapshot(),
   );
 
   ipcMain.handle(PlatformChannels.DesktopAssistantOpen, async (event, rawPayload: unknown) => {

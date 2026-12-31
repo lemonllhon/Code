@@ -14,6 +14,7 @@ pub struct WindowLaunchConfig {
     pub placement: NotchPlacement,
     pub always_on_top: bool,
     pub detail: NotchDetail,
+    pub initial_pos: Option<(i32, i32)>,
 }
 
 #[cfg(windows)]
@@ -42,11 +43,11 @@ mod win_impl {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-        SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-        DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
-        DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, OUT_DEFAULT_PRECIS,
-        TRANSPARENT,
+        GetMonitorInfoW, MonitorFromPoint, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA,
+        AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLEARTYPE_QUALITY,
+        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER,
+        DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_NORMAL, FW_SEMIBOLD,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -125,6 +126,22 @@ mod win_impl {
         rect
     }
 
+    fn work_area_for_point(x: i32, y: i32) -> RECT {
+        unsafe {
+            let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            if !hmon.is_invalid() {
+                let mut info = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(hmon, &mut info).as_bool() {
+                    return info.rcWork;
+                }
+            }
+        }
+        work_area()
+    }
+
     fn anchored_origin(area: RECT, w: i32, h: i32, placement: NotchPlacement) -> (i32, i32) {
         let cx = area.left + ((area.right - area.left) - w) / 2;
         match placement {
@@ -169,10 +186,11 @@ mod win_impl {
         let frame = render_notch(&rt.state, rt.expanded, rt.detail, &rt.waveform_bars);
         let w = frame.width;
         let h = frame.height;
-        let area = work_area();
         let (x, y) = if rt.placement == NotchPlacement::Floating {
+            let area = work_area_for_point(rt.pos.0 + w / 2, rt.pos.1 + h / 2);
             clamp_origin(area, rt.pos.0, rt.pos.1, w, h)
         } else {
+            let area = work_area();
             anchored_origin(area, w, h, rt.placement)
         };
         rt.pos = (x, y);
@@ -533,6 +551,12 @@ mod win_impl {
                                                     }
                                                 }
                                             }
+                                            if let Some((bx, by)) =
+                                                rt.state.pending_bounds_update.take()
+                                            {
+                                                rt.placement = NotchPlacement::Floating;
+                                                rt.pos = (bx, by);
+                                            }
                                             flush_to_stdout(rt);
                                             if exit {
                                                 should_close = true;
@@ -637,7 +661,7 @@ mod win_impl {
                             let _ = GetCursorPos(&mut cursor);
                             let w = rt.last_frame.as_ref().map_or(468, |f| f.width);
                             let h = rt.last_frame.as_ref().map_or(168, |f| f.height);
-                            let area = work_area();
+                            let area = work_area_for_point(cursor.x, cursor.y);
                             let (nx, ny) = clamp_origin(
                                 area,
                                 cursor.x - rt.drag_offset.0,
@@ -668,7 +692,18 @@ mod win_impl {
             WM_LBUTTONUP => {
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
-                        rt.dragging = false;
+                        if rt.dragging {
+                            rt.dragging = false;
+                            let w = rt.last_frame.as_ref().map_or(468, |f| f.width).max(160) as u32;
+                            let h = rt.last_frame.as_ref().map_or(168, |f| f.height).max(32) as u32;
+                            if rt
+                                .state
+                                .queue_bounds_committed(rt.pos.0, rt.pos.1, w, h)
+                                .is_ok()
+                            {
+                                flush_to_stdout(rt);
+                            }
+                        }
                     }
                 }
                 LRESULT(0)
@@ -756,8 +791,18 @@ mod win_impl {
                 }
             })?;
 
-        let area = work_area();
-        let initial_pos = anchored_origin(area, 468, 168, config.placement);
+        let initial_pos = if let Some((x, y)) = config.initial_pos {
+            let area = work_area_for_point(x + 234, y + 84);
+            clamp_origin(area, x, y, 468, 168)
+        } else {
+            let area = work_area();
+            anchored_origin(area, 468, 168, config.placement)
+        };
+        let initial_placement = if config.initial_pos.is_some() {
+            NotchPlacement::Floating
+        } else {
+            config.placement
+        };
         {
             let mut guard = runtime_slot()
                 .lock()
@@ -765,7 +810,7 @@ mod win_impl {
             *guard = Some(WindowRuntime {
                 state,
                 expanded: true,
-                placement: config.placement,
+                placement: initial_placement,
                 always_on_top: config.always_on_top,
                 detail: config.detail,
                 waveform_bars: [0.0; 12],

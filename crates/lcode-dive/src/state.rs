@@ -45,6 +45,7 @@ pub struct MinimalShellState {
     pub selected_target: Option<SelectedTarget>,
     pub target_confirmed: bool,
     pub pending_shortcut_action: Option<(ShortcutActionKind, Option<DictationTriggerMode>)>,
+    pub pending_bounds_update: Option<(i32, i32)>,
     pub draft_text: String,
     pub draft_version: u64,
     pub selected_mode: AssistantMode,
@@ -96,6 +97,7 @@ impl MinimalShellState {
             selected_target: None,
             target_confirmed: false,
             pending_shortcut_action: None,
+            pending_bounds_update: None,
             draft_text: String::new(),
             draft_version: 0,
             selected_mode: AssistantMode::Ask,
@@ -160,6 +162,39 @@ impl MinimalShellState {
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
             expected_foreground_execution_id: expected_foreground_execution_id.into(),
+        })
+    }
+
+    pub fn queue_bounds_committed(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        if !(-32_768..=32_768).contains(&x)
+            || !(-32_768..=32_768).contains(&y)
+            || !(160..=1_600).contains(&width)
+            || !(32..=1_200).contains(&height)
+        {
+            return Err(BridgeErrorCode::InvalidFrame);
+        }
+        self.enqueue_outbound(AssistantToHostMessage::BoundsCommitted {
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            x,
+            y,
+            width,
+            height,
         })
     }
 
@@ -685,6 +720,18 @@ impl MinimalShellState {
                     return;
                 }
                 self.pending_shortcut_action = Some((action, trigger_mode));
+            }
+            HostToAssistantMessage::BoundsUpdated {
+                binding_id,
+                binding_generation,
+                x,
+                y,
+                ..
+            } => {
+                if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                self.pending_bounds_update = Some((x, y));
             }
             HostToAssistantMessage::DictationEvent {
                 binding_id,

@@ -59,6 +59,40 @@ export const desktopAssistantZhCN = {
   "settings.desktopAssistant.component.error": "组件离线自检失败",
   "settings.desktopAssistant.component.recheck": "重新检测",
   "settings.desktopAssistant.component.checking": "检测中…",
+  "settings.desktopAssistant.component.repair": "修复组件",
+  "settings.desktopAssistant.component.rollback": "回退上一版本",
+  "settings.desktopAssistant.component.managing": "处理中…",
+  "settings.desktopAssistant.component.deferredBusy": "当前任务结束后自动完成组件更新",
+  "settings.desktopAssistant.component.sizeKb": "{kb} KB",
+  "settings.desktopAssistant.bounds.recover": "重置到主屏可见区",
+  "settings.desktopAssistant.bounds.recoveredNotice": "已自动恢复到主屏可见区域",
+  "settings.desktopAssistant.platform.title": "跨平台支持与降级说明",
+  "settings.desktopAssistant.platform.summary": "{os} ({arch}) · 显示后端：{displayServer}",
+  "settings.desktopAssistant.platform.fullReady": "当前平台能力完整，无降级项",
+  "settings.desktopAssistant.degradation.native_window_unavailable":
+    "当前平台构建仅启用受控桥接模式，原生悬浮窗不可用",
+  "settings.desktopAssistant.degradation.wayland_pointer_restricted":
+    "Wayland 限制了跨应用指针上下文读取，已降级为受控模式",
+  "settings.desktopAssistant.degradation.wayland_positioning_restricted":
+    "Wayland 限制了跨应用窗口定位与置顶，已按降级能力运行",
+  "settings.desktopAssistant.degradation.screen_recording_denied":
+    "缺少屏幕录制权限，「问一问」与语音输入不受影响",
+  "settings.desktopAssistant.degradation.accessibility_denied":
+    "缺少辅助功能权限，操作目标预览与电脑控制已停用，「问一问」不受影响",
+  "settings.desktopAssistant.degradation.helper_legacy_incompatible":
+    "旧版电脑控制 Helper 缺少必要能力，仅保留纯文本「问一问」",
+  "settings.desktopAssistant.degradation.shortcut_conflict":
+    "部分系统全局快捷键已被占用，可在快捷键设置中调整",
+  "settings.desktopAssistant.degradation.component_missing":
+    "未安装本地 Rust 组件，原会话与普通能力不受影响",
+  "settings.desktopAssistant.degradation.component_incompatible":
+    "本地 Rust 组件未通过离线安全自检，已阻止启动",
+  "settings.desktopAssistant.degradation.push_to_talk_degraded_to_toggle":
+    "跨平台全局快捷键按点击/再次按键切换录音，停录仅定稿不自动发送",
+  "settings.desktopAssistant.metrics.title": "启动与状态计数（仅元数据）",
+  "settings.desktopAssistant.metrics.summary":
+    "冷启 {cold} · 热启 {warm} · 未知态 {unknown} · 超时 {timeout}",
+  "settings.desktopAssistant.metrics.na": "—",
   "settings.desktopAssistant.ownerWindow.title": "所属主窗口与采音租约",
   "settings.desktopAssistant.ownerWindow.bound": "已绑定主窗口 #{windowId}（代次 {generation}）",
   "settings.desktopAssistant.ownerWindow.unbound": "当前未绑定主窗口",
@@ -86,6 +120,11 @@ export const desktopAssistantZhCN = {
   "desktopAssistant.toast.rebound": "已将桌面助手切换到当前本地会话",
   "desktopAssistant.toast.localOnly": "桌面助手仅支持本机工作区，无法绑定远端会话",
   "desktopAssistant.toast.launchFailed": "无法启动桌面助手：{error}",
+  "desktopAssistant.toast.componentApplied": "桌面助手组件已校验并应用",
+  "desktopAssistant.toast.componentDeferred": "助手当前忙碌，组件更新将在空闲后自动生效",
+  "desktopAssistant.toast.componentRolledBack": "已回退到上一个可用组件版本",
+  "desktopAssistant.toast.componentFailed": "组件管理操作失败：{reason}",
+  "desktopAssistant.toast.boundsRecovered": "已将小窗恢复到主屏可见区域",
   "voiceInput.composer.error.busy": "麦克风正被其他窗口或桌面助手占用，请先结束另一处录音",
   "settings.shortcuts.command.summonDesktopAssistant": "唤起桌面助手（系统全局）",
   "settings.shortcuts.command.desktopAssistantVoiceInput": "桌面助手语音听写（系统全局）",
@@ -155,6 +194,40 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "settings.desktopAssistant.component.error": "Offline self-check failed",
   "settings.desktopAssistant.component.recheck": "Re-check",
   "settings.desktopAssistant.component.checking": "Checking...",
+  "settings.desktopAssistant.component.repair": "Repair",
+  "settings.desktopAssistant.component.rollback": "Roll back",
+  "settings.desktopAssistant.component.managing": "Working...",
+  "settings.desktopAssistant.component.deferredBusy": "Component update deferred until idle",
+  "settings.desktopAssistant.component.sizeKb": "{kb} KB",
+  "settings.desktopAssistant.bounds.recover": "Reset to visible screen",
+  "settings.desktopAssistant.bounds.recoveredNotice": "Recovered onto primary visible display",
+  "settings.desktopAssistant.platform.title": "Platform support & degradations",
+  "settings.desktopAssistant.platform.summary": "{os} ({arch}) · Display: {displayServer}",
+  "settings.desktopAssistant.platform.fullReady": "All capabilities ready on this platform",
+  "settings.desktopAssistant.degradation.native_window_unavailable":
+    "Native floating window unavailable on this platform build; bridge mode active",
+  "settings.desktopAssistant.degradation.wayland_pointer_restricted":
+    "Wayland restricts cross-app pointer inspection; running in degraded mode",
+  "settings.desktopAssistant.degradation.wayland_positioning_restricted":
+    "Wayland restricts cross-app window positioning and always-on-top",
+  "settings.desktopAssistant.degradation.screen_recording_denied":
+    "Screen Recording permission missing; Ask and voice input remain available",
+  "settings.desktopAssistant.degradation.accessibility_denied":
+    "Accessibility permission missing; target preview and Act disabled while Ask remains available",
+  "settings.desktopAssistant.degradation.helper_legacy_incompatible":
+    "Legacy Computer Use Helper lacks required capabilities; text Ask mode remains available",
+  "settings.desktopAssistant.degradation.shortcut_conflict":
+    "One or more global shortcuts conflicted; customize them in Keyboard Shortcuts",
+  "settings.desktopAssistant.degradation.component_missing":
+    "Local Rust component is missing; normal sessions remain unaffected",
+  "settings.desktopAssistant.degradation.component_incompatible":
+    "Local Rust component failed offline self-check and was blocked",
+  "settings.desktopAssistant.degradation.push_to_talk_degraded_to_toggle":
+    "Global dictation uses click/key toggle; stopping finalizes draft without auto-sending",
+  "settings.desktopAssistant.metrics.title": "Launch & outcome metrics (metadata only)",
+  "settings.desktopAssistant.metrics.summary":
+    "Cold {cold} · Warm {warm} · Unknown {unknown} · Timeout {timeout}",
+  "settings.desktopAssistant.metrics.na": "—",
   "settings.desktopAssistant.ownerWindow.title": "Owner window & mic lease",
   "settings.desktopAssistant.ownerWindow.bound": "Bound to window #{windowId} (gen {generation})",
   "settings.desktopAssistant.ownerWindow.unbound": "No window currently bound",
@@ -184,6 +257,12 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "desktopAssistant.toast.rebound": "Desktop assistant switched to current local session",
   "desktopAssistant.toast.localOnly": "Desktop assistant only supports local workspaces",
   "desktopAssistant.toast.launchFailed": "Unable to start desktop assistant: {error}",
+  "desktopAssistant.toast.componentApplied": "Desktop assistant component verified and applied",
+  "desktopAssistant.toast.componentDeferred":
+    "Assistant is busy; component update will apply once idle",
+  "desktopAssistant.toast.componentRolledBack": "Rolled back to previous healthy component version",
+  "desktopAssistant.toast.componentFailed": "Component operation failed: {reason}",
+  "desktopAssistant.toast.boundsRecovered": "Floating window reset to the visible primary screen",
   "voiceInput.composer.error.busy": "Microphone is busy in another window or the desktop assistant",
   "settings.shortcuts.command.summonDesktopAssistant": "Summon desktop assistant (system-wide)",
   "settings.shortcuts.command.desktopAssistantVoiceInput":

@@ -1,6 +1,7 @@
-import { basename } from "node:path";
 import {
   PlatformChannels,
+  type DesktopAssistantComponentManageRequest,
+  type DesktopAssistantComponentManageResult,
   type DesktopAssistantComponentStatus,
   type DesktopAssistantOpenRequest,
   type DesktopAssistantOpenResult,
@@ -18,10 +19,10 @@ import {
   createAssistantBridgeCallbacks,
   dispatchGlobalAssistantShortcutAction,
   pushAssistantConfigSummary,
-  resolveOpenBindingInputs,
+  stopActiveAssistantWithTakeover,
 } from "./desktopAssistantMainControllerActions.js";
+import { createDesktopAssistantP3Support } from "./desktopAssistantMainControllerP3.js";
 import {
-  buildAssistantWindowExtraArgs,
   buildDesktopAssistantSnapshot,
   createDiagnosticRingBuffer,
   createInitialComponentProbe,
@@ -31,6 +32,7 @@ import {
   type DesktopAssistantHostBridgeLike,
   type DesktopAssistantMainControllerOptions,
 } from "./desktopAssistantMainControllerHelpers.js";
+import { executeDesktopAssistantOpenFlow } from "./desktopAssistantOpenFlow.js";
 
 export type {
   DesktopAssistantHostBridgeLike,
@@ -51,6 +53,16 @@ export function createDesktopAssistantMainController(
   const captureLease = createLocalAudioCaptureLease();
   const windowContexts = new Map<number, DesktopAssistantWindowContext>();
   const diagnostics = createDiagnosticRingBuffer(32);
+  const p3 = createDesktopAssistantP3Support({
+    platform,
+    arch: options.arch ?? process.arch,
+    env: options.env ?? process.env,
+    managedInstallDir: options.managedInstallDir,
+    probeOptions: { ...options.probeOptions, managedInstallDir: options.managedInstallDir },
+    verifyHandshake: options.verifyComponentHandshake,
+    getDisplays: options.getDisplays,
+    now,
+  });
 
   let cachedProbe = createInitialComponentProbe();
   let activeBridge: DesktopAssistantHostBridgeLike | null = null;
@@ -80,20 +92,37 @@ export function createDesktopAssistantMainController(
       takeoverState: activeTakeoverState,
       pendingApprovalInteractionId,
       shortcutsStatus,
+      platformCapabilities: p3.getPlatformCapabilities({
+        componentState: cachedProbe.status.state,
+        shortcutsStatus,
+      }),
+      componentLifecycle: p3.getLifecycle(),
+      metrics: p3.getMetrics(),
+      boundsRecovered: p3.getBoundsRecovered(),
       captureLease,
       probe: cachedProbe,
       diagnostics: diagnostics.list(),
     });
   }
 
-  function emitState(): void {
+  const isAssistantBusy = (): boolean =>
+    Boolean(activeCuaTurnId || captureLease.current()?.holderKind === "assistant");
+  const emitState = (): void => {
     options.broadcastState(PlatformChannels.DesktopAssistantState, buildSnapshot());
-  }
+  };
+  const flushDeferredIfIdle = () =>
+    p3.flushDeferredUpgradeIfIdle(isAssistantBusy, async () => {
+      await checkComponent();
+    });
 
   const windowLeases = createWindowAudioLeaseTracker(captureLease, emitState);
 
   async function checkComponent(): Promise<DesktopAssistantComponentStatus> {
-    cachedProbe = await runProbe(options.probeOptions);
+    cachedProbe = await runProbe({
+      ...options.probeOptions,
+      managedInstallDir: options.managedInstallDir,
+    });
+    await p3.refreshLifecycle(cachedProbe);
     diagnostics.record(cachedProbe.diagnostic);
     emitState();
     return cachedProbe.status;
@@ -152,12 +181,19 @@ export function createDesktopAssistantMainController(
       callbacks: createAssistantBridgeCallbacks({
         getWindowContext: (id) => windowContexts.get(id),
         focusAndNavigateWindow: options.focusAndNavigateWindow,
+        onBoundsCommitted: async (rawBounds) => {
+          const clamped = p3.validateBoundsCommit(rawBounds);
+          await activeBridge?.persistAssistantBounds?.(clamped).catch(() => undefined);
+          emitState();
+        },
         getCoordinator: () => activeCoordinator,
         hasBridge: () => Boolean(activeBridge),
         getActiveCuaTurnId: () => activeCuaTurnId,
         onVoiceConfigChanged: () => void pushConfigSummaryToAssistant(),
         onTakeoverUpdated: (next) => {
           activeTakeoverState = next;
+          if (next === "unknown") p3.recordUnknownOutcome();
+          if (next === "released") void flushDeferredIfIdle();
         },
         onPendingApprovalChange: (id) => {
           pendingApprovalInteractionId = id;
@@ -185,117 +221,85 @@ export function createDesktopAssistantMainController(
     return { bridge, coordinator: activeCoordinator };
   }
 
-  function failOpen(
-    errorCode: DesktopAssistantOpenResult["errorCode"],
-    errorMessage?: string,
-  ): DesktopAssistantOpenResult {
-    return {
-      ok: false,
-      errorCode,
-      ...(errorMessage ? { errorMessage } : {}),
-      snapshot: buildSnapshot(),
-    };
-  }
-
   async function openForWindow(
     windowId: number,
     request: DesktopAssistantOpenRequest = {},
   ): Promise<DesktopAssistantOpenResult> {
-    const merged = mergeDesktopAssistantWindowContext(windowContexts.get(windowId), request);
-    windowContexts.set(windowId, merged);
-
-    if (!isLocalDesktopWorkspaceContext(merged)) {
-      return failOpen("local_only", "Desktop assistant only supports local desktop workspaces");
-    }
-
-    const probeStatus =
-      cachedProbe.status.state === "ready" && cachedProbe.binaryPath
-        ? cachedProbe.status
-        : await checkComponent();
-    if (probeStatus.state !== "ready" || !cachedProbe.binaryPath) {
-      return failOpen(
-        probeStatus.state === "incompatible" ? "component_incompatible" : "component_missing",
-        probeStatus.errorMessage,
-      );
-    }
-
-    const startedAt = now();
-    status = "starting";
-    emitState();
-    try {
-      const { bridge, coordinator } = await ensureBridgeAndCoordinator(
-        windowId,
-        cachedProbe.binaryPath,
-      );
-      const workspacePath = merged.workspacePath!.trim();
-      const workspaceIdentity = merged.workspaceIdentity?.trim();
-      const pref = await bridge.readVoiceSummary({
-        workspacePath,
-        ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      });
-      if (!pref.assistantEnabled) {
-        status = "stopped";
-        emitState();
-        return failOpen("disabled", "Desktop assistant is disabled in Settings");
-      }
-      const resolved = resolveOpenBindingInputs({
-        windowId,
-        ownerHostId: bridge.ownerHostId,
-        merged,
-        pref,
-        basenameFn: basename,
-      });
-      const extraArgs = buildAssistantWindowExtraArgs({
-        platform,
-        headless: request.headless,
-        placement: pref.assistantPlacement,
-        alwaysOnTop: pref.alwaysOnTop,
-        progressDetail: pref.progressDetail,
-      });
-      const result = await coordinator.bindAndEnsureStarted(resolved.bindingTarget, { extraArgs });
-      lastLocalWindowId = windowId;
-      activeWorkspaceDisplayName = resolved.workspaceDisplayName;
-      activeSessionDisplayName = resolved.sessionDisplayName;
-      pendingApprovalInteractionId = null;
-      status = "running";
-      bridge.watchSession?.({
-        workspacePath: resolved.workspacePath,
-        ...(resolved.workspaceIdentity ? { workspaceIdentity: resolved.workspaceIdentity } : {}),
-        sessionId: resolved.sessionId,
-      });
-      await pushConfigSummaryToAssistant();
-      diagnostics.record({
-        timestamp: now(),
-        category: "launch",
-        code: result.reusedProcess ? "assistant_reused" : "assistant_started",
-        durationMs: Math.max(0, now() - startedAt),
-        version: probeStatus.version ?? undefined,
-      });
-      emitState();
-      return { ok: true, reused: result.reusedProcess, snapshot: buildSnapshot() };
-    } catch (error) {
-      status = "error";
-      const message = error instanceof Error ? error.message : String(error);
-      diagnostics.record({
-        timestamp: now(),
-        category: "launch",
-        code: "launch_failed",
-        durationMs: Math.max(0, now() - startedAt),
-      });
-      options.logger.warn("[desktop-assistant] launch failed:", message);
-      emitState();
-      return failOpen("launch_failed", message);
-    }
+    return executeDesktopAssistantOpenFlow({
+      windowId,
+      request,
+      platform,
+      now,
+      logger: options.logger,
+      windowContexts,
+      getProbe: () => cachedProbe,
+      checkComponent,
+      ensureBridgeAndCoordinator,
+      p3,
+      recordDiagnostic: (entry) => diagnostics.record(entry),
+      setStatus: (next) => {
+        status = next;
+      },
+      onOpened: (info) => {
+        lastLocalWindowId = info.windowId;
+        activeWorkspaceDisplayName = info.workspaceDisplayName;
+        activeSessionDisplayName = info.sessionDisplayName;
+        pendingApprovalInteractionId = null;
+      },
+      pushConfigSummary: pushConfigSummaryToAssistant,
+      emitState,
+      buildSnapshot,
+    });
   }
 
   async function closeAssistant(): Promise<void> {
-    if (activeCoordinator) await activeCoordinator.stopProcess("owner_closed");
+    await stopActiveAssistantWithTakeover({
+      coordinator: activeCoordinator,
+      bridge: activeBridge,
+      activeCuaTurnId,
+      getWindowContext: (id) => windowContexts.get(id),
+    });
     disposeBridge();
     activeOwnerWindowId = null;
     activeCuaTurnId = null;
     activeTakeoverState = null;
     status = "stopped";
+    await flushDeferredIfIdle();
     emitState();
+  }
+
+  function recoverVisibleBounds(
+    reason: "display_removed" | "user_reset",
+  ): DesktopAssistantRuntimeSnapshot {
+    p3.recoverVisibleBounds(reason, {
+      sendBoundsUpdated: (x, y, r) => activeCoordinator?.sendBoundsUpdated(x, y, r),
+      persistBounds: (b) => activeBridge?.persistAssistantBounds?.(b) ?? Promise.resolve(),
+      recordDiagnostic: (code) =>
+        diagnostics.record({ timestamp: now(), category: "lifecycle", code }),
+      emitState,
+    });
+    return buildSnapshot();
+  }
+
+  async function manageComponent(
+    request: DesktopAssistantComponentManageRequest,
+  ): Promise<DesktopAssistantComponentManageResult> {
+    const res = await p3.manageComponent(request, {
+      isBusy: isAssistantBusy,
+      fallbackRepairSourcePath: cachedProbe.binaryPath,
+      recheck: async () => {
+        await checkComponent();
+      },
+      snapshot: buildSnapshot,
+    });
+    diagnostics.record({
+      timestamp: now(),
+      category: "component",
+      code: res.reasonCode ?? `component_${res.status}`,
+      version: res.snapshot?.component.version ?? undefined,
+    });
+    emitState();
+    return res;
   }
 
   function onCuaOperationStateChanged(event: HostCuaOperationStateResponse): void {
@@ -307,6 +311,7 @@ export function createDesktopAssistantMainController(
     if (!next.changed) return;
     activeCuaTurnId = next.activeCuaTurnId;
     if (next.clearTakeover) activeTakeoverState = null;
+    if (!activeCuaTurnId) void flushDeferredIfIdle();
     emitState();
   }
 
@@ -325,6 +330,9 @@ export function createDesktopAssistantMainController(
     captureLease,
     getSnapshot: buildSnapshot,
     checkComponent,
+    manageComponent,
+    recoverVisibleBounds: () => recoverVisibleBounds("user_reset"),
+    onDisplaysChanged: () => void recoverVisibleBounds("display_removed"),
     openForWindow,
     closeAssistant,
     syncWindowContext(windowId: number, context: DesktopAssistantWindowContext): void {

@@ -1,0 +1,15 @@
+{
+  "product": "lcode-dive",
+  "version": "0.1.0",
+  "protocol": "lcode-dive-bridge",
+  "protocolVersion": 1,
+  "minHelperVersion": "1.0.10",
+  "platforms": {
+    "win32-x64": { "binary": "lcode-dive.exe", "nativeWindow": true },
+    "win32-arm64": { "binary": "lcode-dive.exe", "nativeWindow": true },
+    "darwin-arm64": { "binary": "lcode-dive", "nativeWindow": false },
+    "darwin-x64": { "binary": "lcode-dive", "nativeWindow": false },
+    "linux-x64": { "binary": "lcode-dive", "nativeWindow": false },
+    "linux-arm64": { "binary": "lcode-dive", "nativeWindow": false }
+  }
+}

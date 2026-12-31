@@ -1,5 +1,6 @@
 import {
   isRemoteWorkspaceIdentity,
+  type DesktopAssistantComponentManageRequest,
   type DesktopAssistantPlacement,
   type DesktopAssistantProgressDetail,
 } from "@lcode/shared";
@@ -76,6 +77,41 @@ export function DesktopAssistantSection({
     );
   };
 
+  const handleManageComponent = async (request: DesktopAssistantComponentManageRequest) => {
+    const result = await assistant.manageComponent(request);
+    if (!result) return;
+    if (result.status === "applied") {
+      toast(intl.formatMessage({ id: "desktopAssistant.toast.componentApplied" }));
+      return;
+    }
+    if (result.status === "deferred_busy") {
+      toast(intl.formatMessage({ id: "desktopAssistant.toast.componentDeferred" }), {
+        variant: "warning",
+      });
+      return;
+    }
+    if (result.status === "rolled_back") {
+      toast(intl.formatMessage({ id: "desktopAssistant.toast.componentRolledBack" }), {
+        variant: "warning",
+      });
+      return;
+    }
+    toast(
+      intl.formatMessage(
+        { id: "desktopAssistant.toast.componentFailed" },
+        { reason: result.reasonCode ?? result.errorMessage ?? "unknown" },
+      ),
+      { variant: "warning" },
+    );
+  };
+
+  const handleRecoverBounds = async () => {
+    const next = await assistant.recoverBounds();
+    if (next) {
+      toast(intl.formatMessage({ id: "desktopAssistant.toast.boundsRecovered" }));
+    }
+  };
+
   return (
     <div className="space-y-6" data-testid="desktop-assistant-settings-section">
       <p className="text-ui-sm leading-5 text-foreground-subtle">
@@ -118,9 +154,11 @@ export function DesktopAssistantSection({
         />
         <SettingsRow
           label={intl.formatMessage({ id: "settings.desktopAssistant.placement.title" })}
-          description={intl.formatMessage({
-            id: "settings.desktopAssistant.placement.description",
-          })}
+          description={
+            assistant.snapshot?.boundsRecovered
+              ? intl.formatMessage({ id: "settings.desktopAssistant.bounds.recoveredNotice" })
+              : intl.formatMessage({ id: "settings.desktopAssistant.placement.description" })
+          }
           controlLayout="wide"
           control={
             <div className="flex flex-wrap items-center gap-1.5">
@@ -136,6 +174,18 @@ export function DesktopAssistantSection({
                   {intl.formatMessage({ id: `settings.desktopAssistant.placement.${placement}` })}
                 </Button>
               ))}
+              {assistant.supported ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={assistant.recoveringBounds}
+                  data-testid="desktop-assistant-recover-bounds"
+                  onClick={() => void handleRecoverBounds()}
+                >
+                  {intl.formatMessage({ id: "settings.desktopAssistant.bounds.recover" })}
+                </Button>
+              ) : null}
             </div>
           }
         />
@@ -215,7 +265,9 @@ export function DesktopAssistantSection({
         snapshot={assistant.snapshot}
         supported={assistant.supported}
         checkingComponent={assistant.checkingComponent}
+        managingComponent={assistant.managingComponent}
         onRecheckComponent={() => void assistant.checkComponent()}
+        onManageComponent={(req) => void handleManageComponent(req)}
         onSelectSection={onSelectSection}
       />
     </div>

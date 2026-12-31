@@ -1,4 +1,6 @@
 import type {
+  DesktopAssistantComponentManageRequest,
+  DesktopAssistantComponentManageResult,
   DesktopAssistantComponentStatus,
   DesktopAssistantNavigationEvent,
   DesktopAssistantOpenRequest,
@@ -14,6 +16,8 @@ import type {
 export const DesktopAssistantPlatformChannels = {
   DesktopAssistantSnapshotGet: "lcode:desktop-assistant-snapshot-get",
   DesktopAssistantComponentCheck: "lcode:desktop-assistant-component-check",
+  DesktopAssistantComponentManage: "lcode:desktop-assistant-component-manage",
+  DesktopAssistantBoundsRecover: "lcode:desktop-assistant-bounds-recover",
   DesktopAssistantOpen: "lcode:desktop-assistant-open",
   DesktopAssistantClose: "lcode:desktop-assistant-close",
   DesktopAssistantSyncContext: "lcode:desktop-assistant-sync-context",
@@ -31,6 +35,14 @@ export interface DesktopAssistantPlatformChannelContracts {
   [DesktopAssistantPlatformChannels.DesktopAssistantComponentCheck]: {
     request: void;
     response: DesktopAssistantComponentStatus;
+  };
+  [DesktopAssistantPlatformChannels.DesktopAssistantComponentManage]: {
+    request: DesktopAssistantComponentManageRequest;
+    response: DesktopAssistantComponentManageResult;
+  };
+  [DesktopAssistantPlatformChannels.DesktopAssistantBoundsRecover]: {
+    request: void;
+    response: DesktopAssistantRuntimeSnapshot;
   };
   [DesktopAssistantPlatformChannels.DesktopAssistantOpen]: {
     request: DesktopAssistantOpenRequest;

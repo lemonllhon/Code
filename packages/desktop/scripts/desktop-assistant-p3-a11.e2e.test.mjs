@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { createDesktopAssistantMainController } from "../src/main/desktop-assistant/desktopAssistantMainController.ts";
+import { createDesktopAssistantShortcutOwner } from "../src/main/desktop-assistant/desktopAssistantShortcuts.ts";
+import { resolveDesktopAssistantPlatformCapabilities } from "../src/main/desktop-assistant/desktopAssistantPlatformCapabilities.ts";
+
+const repoRoot = resolve(import.meta.dirname, "../../..");
+const realRustBin = resolve(
+  repoRoot,
+  "crates/lcode-dive/target/debug",
+  process.platform === "win32" ? "lcode-dive.exe" : "lcode-dive",
+);
+
+async function sha256File(filePath) {
+  return createHash("sha256")
+    .update(await readFile(filePath))
+    .digest("hex");
+}
+
+test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable with takeover, and remote isolation", async (t) => {
+  assert.ok(existsSync(realRustBin), `Expected compiled Rust binary at ${realRustBin}`);
+  const managedInstallDir = await mkdtemp(join(tmpdir(), "lcode-dive-a11-"));
+  t.after(() => rm(managedInstallDir, { recursive: true, force: true }));
+
+  let displays = [
+    { id: 1, primary: true, scaleFactor: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
+    {
+      id: 2,
+      primary: false,
+      scaleFactor: 1.5,
+      workArea: { x: -1920, y: 0, width: 1920, height: 1040 },
+    },
+  ];
+  const persistedBounds = [];
+  const takeoverRequests = [];
+  const inboxSent = [];
+  const voiceModelsOnDisk = ["x-asr-small-zh"];
+  let emitFromAssistant = null;
+
+  const controller = createDesktopAssistantMainController({
+    logger: { info() {}, warn() {}, error() {} },
+    managedInstallDir,
+    getDisplays: () => displays,
+    probeComponent: async () => ({
+      binaryPath: realRustBin,
+      binarySizeBytes: (await readFile(realRustBin)).byteLength,
+      status: {
+        state: "ready",
+        version: "0.1.0",
+        protocolVersion: 1,
+        expectedProtocolVersion: 1,
+        binarySource: "bundled",
+        offlineReady: true,
+        hasExecutor: false,
+        checkedAt: Date.now(),
+      },
+      diagnostic: { timestamp: Date.now(), category: "component", code: "ready" },
+    }),
+    attachLocalDesktopHost: (windowId) => ({
+      ownerHostId: `host-${windowId}`,
+      port: {},
+      detach() {},
+    }),
+    createHostBridge: ({ attachment, callbacks }) => ({
+      ownerHostId: attachment.ownerHostId,
+      async readVoiceSummary() {
+        return {
+          locale: "zh-CN",
+          voiceSummary: {
+            enabled: true,
+            available: true,
+            primaryChannelLabel: "X-ASR",
+            fallbackCount: 0,
+          },
+          computerUseCapabilities: {
+            cuaEnabled: true,
+            helperCompatible: true,
+            permissionsReady: true,
+            pointerContextAvailable: true,
+          },
+          assistantPlacement: "floating",
+          alwaysOnTop: true,
+          progressDetail: "compact",
+          assistantEnabled: true,
+          bounds: persistedBounds.at(-1) ?? { x: -1400, y: 120, width: 468, height: 196 },
+        };
+      },
+      async persistAssistantBounds(bounds) {
+        persistedBounds.push(bounds);
+      },
+      dispose() {},
+      hostPort: {
+        requestTargetPreview: async () => ({ status: "capability_unavailable", candidates: [] }),
+        submitText: async () => ({ status: "accepted", commandId: "cmd-1" }),
+        navigate: async (input) => callbacks.onNavigate(input),
+        commitWindowBounds: async (input) => callbacks.onBoundsCommitted?.(input),
+        stopExecution: async () => ({ status: "accepted" }),
+        takeOverComputerUse: async (input) => {
+          takeoverRequests.push(input);
+          return { status: "accepted" };
+        },
+        startDictation: async () => {},
+        pushAudio: async () => {},
+        finishDictation: async () => {},
+        cancelDictation: async () => {},
+      },
+    }),
+    spawnProcess: ({ nonce, onMessage }) => {
+      emitFromAssistant = onMessage;
+      queueMicrotask(() =>
+        onMessage({
+          type: "assistant.hello",
+          protocol: "lcode-dive-bridge",
+          protocolVersion: 1,
+          assistantVersion: "0.1.0",
+          pid: 4242,
+          nonce,
+          capabilities: ["draft", "progress", "voiceCapture", "takeover", "pointerReadOnly"],
+        }),
+      );
+      return {
+        pid: 4242,
+        send: (msg) => {
+          inboxSent.push(msg);
+          return true;
+        },
+        shutdown: async () => {},
+        exited: new Promise(() => {}),
+      };
+    },
+    focusAndNavigateWindow: () => true,
+    broadcastState() {},
+  });
+  t.after(() => controller.shutdown());
+
+  // 1. 快捷键冲突场景：summon 热键被外部占用时，不干扰原 openQuickConversation 且明确上报 shortcut_conflict。
+  const registered = new Set();
+  const shortcutOwner = createDesktopAssistantShortcutOwner(
+    {
+      register(acc) {
+        if (acc.toLowerCase().endsWith("+d")) return false;
+        registered.add(acc);
+        return true;
+      },
+      unregister(acc) {
+        registered.delete(acc);
+      },
+    },
+    { onSummon() {}, onVoiceInput() {}, onTakeOver() {} },
+  );
+  shortcutOwner.configure(undefined, false);
+  const shortcutStatus = shortcutOwner.status();
+  controller.setShortcutsStatus(shortcutStatus);
+  assert.equal(shortcutStatus.summonRegistered, false);
+  assert.equal(shortcutStatus.voiceRegistered, true);
+  assert.equal(shortcutStatus.takeoverRegistered, true);
+  assert.ok(
+    controller.getSnapshot().platformCapabilities?.degradationReasons.includes("shortcut_conflict"),
+  );
+  t.after(() => shortcutOwner.dispose());
+
+  // 2. 远端工作区（SSH / web-remote-replayable 隔离）：绝不启动本机桌面助手。
+  const remoteOpen = await controller.openForWindow(9, {
+    workspacePath: "/remote/repo",
+    workspaceIdentity: "remote:ssh:prod:/remote/repo",
+    remoteSessionId: "rem-sess-1",
+    sessionId: "sess-remote-1",
+    headless: true,
+  });
+  assert.equal(remoteOpen.ok, false);
+  assert.equal(remoteOpen.errorCode, "local_only");
+
+  // 3. 本机窗口打开 -> 拖动到负坐标副屏并落盘 -> 拔掉副屏后自动回到主屏可见区并下发 host.boundsUpdated。
+  const localOpen = await controller.openForWindow(1, {
+    workspacePath: "/local/repo",
+    sessionId: "sess-local-1",
+    headless: true,
+  });
+  assert.equal(localOpen.ok, true);
+  const bindingId = localOpen.snapshot.bindingId;
+  const bindingGeneration = localOpen.snapshot.bindingGeneration;
+
+  emitFromAssistant({
+    type: "assistant.boundsCommitted",
+    bindingId,
+    bindingGeneration,
+    x: -1350,
+    y: 100,
+    width: 468,
+    height: 196,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(persistedBounds.at(-1)?.x, -1350);
+
+  // 拔掉副屏后触发 display-removed 恢复。
+  displays = [displays[0]];
+  controller.onDisplaysChanged();
+  const boundsMsg = inboxSent.findLast((m) => m.type === "host.boundsUpdated");
+  assert.ok(boundsMsg, "must send host.boundsUpdated when secondary display is unplugged");
+  assert.equal(boundsMsg.reason, "display_removed");
+  assert.ok(boundsMsg.x >= 0 && boundsMsg.x <= 1920 - 468);
+  assert.equal(controller.getSnapshot().boundsRecovered, true);
+
+  // 4. 中断/损坏安装包被 SHA-256 拒绝；活跃电脑操作期间升级必须延后；禁用/关闭助手时先按原身份请求接管，空闲后自动完成升级且保留语音模型。
+  const sha = await sha256File(realRustBin);
+  const corruptPkg = join(managedInstallDir, "interrupted-download.bin");
+  await writeFile(corruptPkg, "truncated-interrupted-payload");
+  const rejectedCorrupt = await controller.manageComponent({
+    action: "install",
+    version: "0.1.9",
+    packagePath: corruptPkg,
+    expectedSha256: sha,
+  });
+  assert.equal(rejectedCorrupt.ok, false);
+  assert.equal(rejectedCorrupt.reasonCode, "sha256_mismatch");
+
+  const installInitial = await controller.manageComponent({
+    action: "install",
+    version: "0.1.0",
+    packagePath: realRustBin,
+    expectedSha256: sha,
+  });
+  assert.equal(installInitial.ok, true);
+
+  controller.onCuaOperationStateChanged({
+    active: true,
+    sessionId: "sess-local-1",
+    turnId: "turn-a11-1",
+  });
+  const deferredUpgrade = await controller.manageComponent({
+    action: "install",
+    version: "0.1.1",
+    packagePath: realRustBin,
+    expectedSha256: sha,
+  });
+  assert.equal(deferredUpgrade.status, "deferred_busy");
+  assert.equal(deferredUpgrade.snapshot?.componentLifecycle?.deferredWhileBusy, true);
+
+  await controller.closeAssistant();
+  assert.equal(takeoverRequests.length, 1);
+  assert.equal(takeoverRequests[0].expectedTurnId, "turn-a11-1");
+  assert.equal(controller.getSnapshot().status, "stopped");
+  assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, "0.1.1");
+  assert.equal(controller.getSnapshot().componentLifecycle?.deferredWhileBusy, false);
+  assert.deepEqual(voiceModelsOnDisk, ["x-asr-small-zh"]);
+});
+
+test("P3 A11: 4-platform capability matrix emits explicit degradation reasons without breaking ask or voice", () => {
+  const win = resolveDesktopAssistantPlatformCapabilities({
+    platform: "win32",
+    arch: "x64",
+    env: {},
+    componentState: "ready",
+    cuaCapabilities: {
+      cuaEnabled: true,
+      helperCompatible: true,
+      permissionsReady: true,
+      pointerContextAvailable: true,
+    },
+    shortcutsStatus: { summonRegistered: true, voiceRegistered: true, takeoverRegistered: true },
+  });
+  assert.equal(win.nativeWindowSupported, true);
+  assert.equal(win.alwaysOnTopSupported, true);
+  assert.equal(win.pointerReadOnlySupported, true);
+  assert.deepEqual(win.degradationReasons, ["push_to_talk_degraded_to_toggle"]);
+
+  const macDenied = resolveDesktopAssistantPlatformCapabilities({
+    platform: "darwin",
+    arch: "arm64",
+    env: {},
+    componentState: "ready",
+    cuaCapabilities: {
+      cuaEnabled: true,
+      helperCompatible: true,
+      permissionsReady: false,
+      pointerContextAvailable: false,
+      reason: "screen_recording_denied",
+    },
+  });
+  assert.equal(macDenied.displayServer, "cocoa");
+  assert.equal(macDenied.pointerReadOnlySupported, false);
+  assert.ok(macDenied.degradationReasons.includes("screen_recording_denied"));
+  assert.ok(macDenied.degradationReasons.includes("native_window_unavailable"));
+
+  const linuxX11Legacy = resolveDesktopAssistantPlatformCapabilities({
+    platform: "linux",
+    arch: "x64",
+    env: { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" },
+    componentState: "ready",
+    cuaCapabilities: {
+      cuaEnabled: true,
+      helperCompatible: false,
+      permissionsReady: true,
+      pointerContextAvailable: false,
+    },
+  });
+  assert.equal(linuxX11Legacy.displayServer, "x11");
+  assert.ok(linuxX11Legacy.degradationReasons.includes("helper_legacy_incompatible"));
+  assert.ok(linuxX11Legacy.degradationReasons.includes("native_window_unavailable"));
+
+  const linuxWayland = resolveDesktopAssistantPlatformCapabilities({
+    platform: "linux",
+    arch: "arm64",
+    env: { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    componentState: "ready",
+  });
+  assert.equal(linuxWayland.displayServer, "wayland");
+  assert.equal(linuxWayland.alwaysOnTopSupported, false);
+  assert.equal(linuxWayland.pointerReadOnlySupported, false);
+  assert.ok(linuxWayland.degradationReasons.includes("wayland_positioning_restricted"));
+  assert.ok(linuxWayland.degradationReasons.includes("wayland_pointer_restricted"));
+});

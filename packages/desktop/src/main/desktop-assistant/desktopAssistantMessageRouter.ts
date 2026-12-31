@@ -66,6 +66,13 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     ownerWindowId: number;
     destination: DesktopAssistantNavDestination;
   }): Promise<{ accepted: boolean; reasonCode?: string }>;
+  commitWindowBounds?(params: {
+    ownerWindowId: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }): Promise<void>;
 }
 
 export interface ActiveBindingState {
@@ -363,6 +370,16 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
           ...preview,
         });
       }
+    } else if (msg.type === "assistant.boundsCommitted") {
+      await ctx.hostPort
+        .commitWindowBounds?.({
+          ownerWindowId: current.ownerWindowId,
+          x: msg.x,
+          y: msg.y,
+          width: msg.width,
+          height: msg.height,
+        })
+        .catch(() => undefined);
     } else if (msg.type === "assistant.dictationStart") {
       await ctx.dictation.handleStart(current.ownerHostId, msg);
     } else if (msg.type === "assistant.dictationAudio") {

@@ -1,4 +1,6 @@
 import type {
+  DesktopAssistantComponentManageRequest,
+  DesktopAssistantComponentManageResult,
   DesktopAssistantComponentStatus,
   DesktopAssistantNavigationEvent,
   DesktopAssistantOpenRequest,
@@ -14,6 +16,10 @@ import type {
 export interface IPlatformDesktopAssistantService {
   getDesktopAssistantSnapshot?(): Promise<DesktopAssistantRuntimeSnapshot>;
   checkDesktopAssistantComponent?(): Promise<DesktopAssistantComponentStatus>;
+  manageDesktopAssistantComponent?(
+    request: DesktopAssistantComponentManageRequest,
+  ): Promise<DesktopAssistantComponentManageResult>;
+  recoverDesktopAssistantBounds?(): Promise<DesktopAssistantRuntimeSnapshot>;
   openDesktopAssistant?(request?: DesktopAssistantOpenRequest): Promise<DesktopAssistantOpenResult>;
   closeDesktopAssistant?(): Promise<void>;
   syncDesktopAssistantContext?(context: DesktopAssistantWindowContext): Promise<void>;

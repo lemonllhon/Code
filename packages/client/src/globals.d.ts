@@ -87,6 +87,8 @@ export type DesktopPreloadBridge = Required<
       | "updateRemoteControlGateway"
       | "getDesktopAssistantSnapshot"
       | "checkDesktopAssistantComponent"
+      | "manageDesktopAssistantComponent"
+      | "recoverDesktopAssistantBounds"
       | "openDesktopAssistant"
       | "closeDesktopAssistant"
       | "syncDesktopAssistantContext"

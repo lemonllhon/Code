@@ -8,6 +8,7 @@ import {
   IVoiceInputService,
   type CuaAssistantCapabilities,
 } from "@lcode/services";
+import type { DesktopAssistantWindowBounds } from "@lcode/shared";
 import type {
   DesktopAssistantNavDestination,
   HostToAssistantMessage,
@@ -50,6 +51,13 @@ export interface DesktopAssistantHostBridgeCallbacks {
     destination: DesktopAssistantNavDestination;
     interactionId?: string;
   }): Promise<{ accepted: boolean; reasonCode?: string }>;
+  onBoundsCommitted?: (params: {
+    ownerWindowId: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => Promise<void>;
   onDictationEvent?: (event: DesktopAssistantDictationForwardEvent) => void;
   onVoiceConfigChanged?: () => void;
   onTakeoverState?: (state: CuaTakeoverState) => void;
@@ -133,6 +141,7 @@ export function createDesktopAssistantHostBridge(params: {
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
+    bounds?: DesktopAssistantWindowBounds;
   }> {
     const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
       settingService.get(),
@@ -164,7 +173,22 @@ export function createDesktopAssistantHostBridge(params: {
       alwaysOnTop: pref?.alwaysOnTop ?? true,
       progressDetail: pref?.progressDetail ?? "compact",
       assistantEnabled: pref?.enabled ?? true,
+      ...(pref?.bounds ? { bounds: pref.bounds } : {}),
     };
+  }
+
+  async function persistAssistantBounds(bounds: DesktopAssistantWindowBounds): Promise<void> {
+    const current = await settingService.get();
+    await settingService.update({
+      desktopAssistant: {
+        enabled: current.desktopAssistant?.enabled ?? true,
+        showSidebarEntry: current.desktopAssistant?.showSidebarEntry ?? true,
+        placement: current.desktopAssistant?.placement ?? "floating",
+        alwaysOnTop: current.desktopAssistant?.alwaysOnTop ?? true,
+        progressDetail: current.desktopAssistant?.progressDetail ?? "compact",
+        bounds,
+      },
+    });
   }
 
   const hostPort: DesktopAssistantHostPort = {
@@ -205,6 +229,9 @@ export function createDesktopAssistantHostBridge(params: {
         ...input,
         ...(pending ? { interactionId: pending.interactionId } : {}),
       });
+    },
+    async commitWindowBounds(input) {
+      await params.callbacks.onBoundsCommitted?.(input);
     },
     async stopExecution(input) {
       const ack = await agentService.sendConversationCommandV4({
@@ -276,6 +303,7 @@ export function createDesktopAssistantHostBridge(params: {
     ownerHostId: params.attachment.ownerHostId,
     hostPort,
     readVoiceSummary,
+    persistAssistantBounds,
     watchSession: (target: {
       workspacePath: string;
       workspaceIdentity?: string;

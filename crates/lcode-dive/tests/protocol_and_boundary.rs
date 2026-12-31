@@ -8,12 +8,12 @@ use base64::Engine;
 use lcode_dive::notch_ui::{render_notch, NotchDetail, NotchHit};
 use lcode_dive::protocol::{
     parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
-    AssistantToHostMessage, BindingStateKind, BindingSummary, BridgeErrorCode, CuaTurnSummary,
-    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
-    PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind, ShutdownReason,
-    SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate, TargetPreviewMode,
-    TargetPreviewStatus, TargetScope, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
-    MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
+    AssistantToHostMessage, BindingStateKind, BindingSummary, BoundsUpdateReason, BridgeErrorCode,
+    CuaTurnSummary, DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
+    ModeCapabilities, PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind,
+    ShutdownReason, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
+    TargetPreviewMode, TargetPreviewStatus, TargetScope, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL,
+    BRIDGE_VERSION, MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
 };
 use lcode_dive::state::MinimalShellState;
 use serde::Deserialize;
@@ -736,4 +736,72 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
         ))
     );
     assert!(state.drain_next_outbound().is_none());
+}
+
+#[test]
+fn p3_bounds_commit_and_display_removed_recovery_roundtrip() {
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![AssistantCapability::Draft, AssistantCapability::Progress],
+            binding: Some(BindingSummary {
+                binding_id: "bind-p3".into(),
+                binding_generation: 2,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: false,
+                    act: false,
+                },
+            }),
+        })
+        .unwrap();
+
+    // Negative secondary monitor coordinates round-trip cleanly on drag end.
+    state.queue_bounds_committed(-1200, 80, 468, 196).unwrap();
+    let committed = state.drain_next_outbound().expect("boundsCommitted queued");
+    let line = serde_json::to_string(&committed).unwrap();
+    let parsed = parse_assistant_to_host_line(&line).unwrap();
+    assert!(matches!(
+        parsed,
+        AssistantToHostMessage::BoundsCommitted {
+            x: -1200,
+            y: 80,
+            width: 468,
+            height: 196,
+            ..
+        }
+    ));
+
+    // Out-of-range coordinates fail closed before emitting.
+    assert_eq!(
+        state.queue_bounds_committed(50_000, 0, 468, 196),
+        Err(BridgeErrorCode::InvalidFrame)
+    );
+
+    // Stale generation boundsUpdated is ignored; active generation updates pending bounds.
+    state
+        .handle_host_message(HostToAssistantMessage::BoundsUpdated {
+            binding_id: "bind-p3".into(),
+            binding_generation: 1,
+            x: 10,
+            y: 10,
+            reason: BoundsUpdateReason::DisplayRemoved,
+        })
+        .unwrap();
+    assert_eq!(state.pending_bounds_update, None);
+
+    state
+        .handle_host_message(HostToAssistantMessage::BoundsUpdated {
+            binding_id: "bind-p3".into(),
+            binding_generation: 2,
+            x: 420,
+            y: 12,
+            reason: BoundsUpdateReason::DisplayRemoved,
+        })
+        .unwrap();
+    assert_eq!(state.pending_bounds_update, Some((420, 12)));
 }

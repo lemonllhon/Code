@@ -1,5 +1,5 @@
-import { app, BrowserWindow, globalShortcut } from "electron";
-import { resolve } from "node:path";
+import { app, BrowserWindow, globalShortcut, screen } from "electron";
+import { join, resolve } from "node:path";
 import { HostMessageTypes, PlatformChannels } from "@lcode/shared";
 import {
   configureQuickConversationShortcuts,
@@ -29,6 +29,16 @@ export function createAppDesktopAssistantController(deps: {
 }) {
   const controller = createDesktopAssistantMainController({
     logger: deps.logger,
+    managedInstallDir: join(app.getPath("userData"), "components", "lcode-dive"),
+    getDisplays: () => {
+      const primaryId = screen.getPrimaryDisplay().id;
+      return screen.getAllDisplays().map((d) => ({
+        id: String(d.id),
+        workArea: d.workArea,
+        scaleFactor: d.scaleFactor,
+        primary: d.id === primaryId,
+      }));
+    },
     probeOptions: {
       resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
       workspaceRoot: app.isPackaged ? undefined : resolve(deps.mainDirname, "../../../.."),
@@ -38,6 +48,14 @@ export function createAppDesktopAssistantController(deps: {
         windowId,
         clientMode: "desktop-continuous",
       });
+      app
+        .whenReady()
+        .then(() => {
+          screen.on("display-removed", () => controller.onDisplaysChanged());
+          screen.on("display-metrics-changed", () => controller.onDisplaysChanged());
+        })
+        .catch(() => undefined);
+
       return {
         ownerHostId: `window-host-${windowId}`,
         port: attached.port,
@@ -91,6 +109,14 @@ export function createAppDesktopAssistantController(deps: {
       }
     });
   });
+
+  app
+    .whenReady()
+    .then(() => {
+      screen.on("display-removed", () => controller.onDisplaysChanged());
+      screen.on("display-metrics-changed", () => controller.onDisplaysChanged());
+    })
+    .catch(() => undefined);
 
   return {
     ...controller,
