@@ -43,6 +43,118 @@ function createFixture(overrides: Partial<V4GatewayHost> = {}) {
   return { gateway, wires };
 }
 
+const coldSend = {
+  commandId: "send",
+  clientId: "client-1",
+  sessionId: "session-one",
+  issuedAt: 1_100,
+  type: "sendText",
+  payload: { text: "draft" },
+};
+const coldAdopt = { ...coldSend, commandId: "adopt", type: "adoptSourceCheckout", payload: {} };
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: rejected cold send preserves checkout codes and explicit adoption stays cold`, async (t) => {
+    let active = false;
+    let resumeCalls = 0;
+    let code: string | undefined;
+    const executed: string[] = [];
+    const { gateway } = createFixture({
+      sessionExists: () => active,
+      observeColdSessionForRead: async () => ({ status: "deferred" }),
+      loadPersistedEvents: async () => ({
+        events: [titleEvent(1)],
+        synthesized: true,
+        sourceEventSeq: 0,
+      }),
+      resumePersistedSession: async (id) => {
+        resumeCalls++;
+        if (code) {
+          gateway.rollbackFailedSessionResume(id);
+          throw Object.assign(new Error("checkout probe failed"), { code });
+        }
+        active = true;
+        gateway.ingest(id, resumedEvent(5, id));
+        return { status: "resumed" };
+      },
+      executeCommand: async (envelope, admission) => {
+        if (envelope.type === "adoptSourceCheckout") {
+          assert.equal(admission?.deferredCheckout?.isCurrent(), true);
+          assert.equal(admission?.deferredCheckout?.workspace?.workspaceIdentity, "ws-1");
+          assert.equal(active, false);
+          code = undefined;
+        }
+        executed.push(envelope.commandId);
+        return undefined;
+      },
+    });
+    t.after(() => gateway.dispose());
+    assert.equal(
+      (await gateway.handleCommand({ ...coldAdopt, commandId: "no-sub" })).status,
+      "rejected",
+    );
+    await gateway.subscribe({
+      topic: "conversation/session-one",
+      connectionId: "conn-1",
+      clientMode,
+      workspace: { workspacePath: "/repo", workspaceIdentity: "ws-1", workspaceKey: "ws-1" },
+    });
+    for (code of [
+      "OTHER",
+      "SOURCE_CHECKOUT_UNAVAILABLE",
+      "SOURCE_CHECKOUT_MISSING",
+      "SOURCE_CHECKOUT_CHANGED",
+    ]) {
+      const ack = await gateway.handleCommand({ ...coldSend, commandId: code });
+      assert.equal(ack.status, "rejected");
+      assert.equal(ack.reasonCode, code === "OTHER" ? "fault.subscribe.resumeFailed" : code);
+      assert.match(ack.message ?? "", /checkout probe failed/);
+    }
+    assert.deepEqual(executed, []);
+    const acks = await Promise.all([
+      gateway.handleCommand(coldAdopt),
+      gateway.handleCommand(coldAdopt),
+    ]);
+    assert.deepEqual(acks.map((ack) => ack.status).sort(), ["accepted", "duplicate"]);
+    assert.deepEqual(executed, ["adopt"]);
+    assert.equal(resumeCalls, 4);
+    assert.equal(active, false);
+    assert.equal((await gateway.handleCommand(coldSend)).status, "accepted");
+    assert.deepEqual(executed, ["adopt", "send"]);
+    assert.equal(resumeCalls, 5);
+  });
+}
+
+test("a send joining an in-flight READY receives the checkout rejection as an ACK", async (t) => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { gateway } = createFixture({
+    observeColdSessionForRead: async () => ({ status: "deferred" }),
+    loadPersistedEvents: async () => ({
+      events: [titleEvent(1)],
+      synthesized: true,
+      sourceEventSeq: 0,
+    }),
+    resumePersistedSession: async () => {
+      entered.resolve();
+      await release.promise;
+      throw Object.assign(new Error("probe"), { code: "SOURCE_CHECKOUT_CHANGED" });
+    },
+  });
+  t.after(() => gateway.dispose());
+  await gateway.subscribe({
+    topic: "conversation/session-one",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  const ready = gateway.ensureSessionActivated("session-one");
+  await entered.promise;
+  const ack = gateway.handleCommand(coldSend);
+  release.resolve();
+  await assert.rejects(ready, /probe/);
+  assert.equal((await ack).reasonCode, "SOURCE_CHECKOUT_CHANGED");
+});
+
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   test(`${clientMode}: cold history rejects stale questions without activating until the first regular command`, async (t) => {
     let active = false;

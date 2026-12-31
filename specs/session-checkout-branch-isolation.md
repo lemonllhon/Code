@@ -170,3 +170,35 @@ sequenceDiagram
   - 草稿「源目录」模式下点击未占用分支直接调用 `gitService.switchBranch`，新建分支调用 `gitService.createBranchAndSwitch`；占用分支在匹配同项目工作树时复用，否则提示占用；切换至「独立工作树」模式后仍保留基线选择、新工作树分支名与「沿用现有工作树」开关且不触发 `switchBranch`。
   - 已有源目录会话状态栏挂载 `<GitBranchSwitcher>` 并在切换成功后发送 `adoptSourceCheckout`；工作树会话继续只读展示 `<ConversationGitCheckout>`。
   - `ChatErrorBanner` 在 1280px 与 390px、中/英文下正确渲染检出变更提示及「切回原分支」/「在当前分支继续」恢复按钮（detached HEAD 时仅显示「在当前分支继续」）。
+
+### #50 历史会话冷恢复时的分支变更
+
+- 问题发生在输入获准前。历史投影可读，但恢复运行时必须先为可能写文件的 SessionStart 钩子核验检出。核验失败时保留只读投影和延迟激活资格，不启动钩子、模型或新输入队列，也不自动切换分支。
+- 桌面连续交付和手机可重放交付都使用 V4 命令拒绝回执。CLI 从原始错误码保留 `reasonCode` 为 `SOURCE_CHECKOUT_CHANGED`、`SOURCE_CHECKOUT_MISSING` 或 `SOURCE_CHECKOUT_UNAVAILABLE`，`message` 保留诊断及已有的分支描述。其他恢复失败沿用原分类。UI 按错误码区分原因；分支名可核实时展示差异，按上文规则提供恢复操作。无法核实时不展示切换或采纳操作。拒绝和恢复操作均保留输入草稿，恢复成功刷新 Git 状态并关闭本次提示，等待用户手动发送。
+- `adoptSourceCheckout` 沿用原命令和空参数。只有通过只读预检的延迟激活源目录会话可在无运行时记录时显式采纳，经同一 CommandInbox 按会话和命令 ID 去重。CLI 重新核验持久会话、工作区身份与远程连接、工作树绑定、子会话及执行权；失效、只读、被占用或恢复冲突时拒绝。以权威工作区读取当前 HEAD，仅覆写本会话的检出基准。采纳不激活会话，不执行恢复钩子，不补发上次消息，不修改其他会话。下次手动发送仍走完整检出校验。
+- 没有订阅的历史页也会发送消息。仅查询 `rowsRange` 不授予修改资格。Host 提供可信 `activationWorkspace` 后，CLI 核验作用域并排除已处理的命令。仅在 `SOURCE_CHECKOUT_CHANGED` 拒绝本次发送后才执行只读预检；正常发送和其他故障均无需为此额外读取历史。合格源目录会话复用或按需加载本次历史投影，保留仅供显式采纳的资格。失败候选运行时的回滚由当前 READY 操作收尾，释放或换代会使旧操作失效。这一资格不能用于其他命令的自动激活，成功采纳或投影回收即失效。采纳后再次发送仍需受信工作区或真实订阅。
+
+```mermaid
+sequenceDiagram
+  participant U as Desktop / Mobile UI
+  participant V as CLI V4 Gateway
+  participant I as CommandInbox
+  participant S as CLI sessionStore
+  U->>V: sendText（已有订阅或 Host 提供可信工作区）
+  V->>S: 冷恢复核验源目录检出
+  opt 检出发生变化且尚未订阅
+    V->>S: 只读预检并保留合格历史投影
+  end
+  V-->>U: rejected + SOURCE_CHECKOUT_CHANGED（保留草稿）
+  alt 用户切回原命名分支
+    U->>U: 通过 GitService 显式切回
+  else 用户采纳当前分支
+    U->>V: adoptSourceCheckout
+    V->>I: 按原命令 ID 判重，不激活运行时
+    I->>S: 重新核验归属和执行状态，保存真实 HEAD
+    I-->>U: 回执
+  end
+  U->>V: 用户手动发送后再激活并校验
+```
+
+验收覆盖两种交付模式、预热与发送并发、三种检出错误、无关错误、重复采纳、工作区不符、只读或忙碌、绑定工作树和拒绝后手动恢复。无订阅时分别检查只读查询、受信发送失败、重复命令、采纳、回收和再次手动发送。已获准输入的队列恢复与此流程保持独立。

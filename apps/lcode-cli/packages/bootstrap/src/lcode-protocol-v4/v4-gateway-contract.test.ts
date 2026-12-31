@@ -165,7 +165,154 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     assert.equal(executionCount, 1);
     gateway.dispose();
   });
+
+  test(`${clientMode}: a failed scoped send grants only explicit checkout adoption without a subscription`, async (t) => {
+    const workspace = {
+      workspacePath: "/fixture",
+      workspaceKey: "fixture",
+      remoteSessionId: "remote-1",
+    };
+    const command = { sessionId: "session-one", clientId: "fixture-client", issuedAt: 1_000 };
+    const send = { ...command, type: "sendText", payload: { text: "Continue" } };
+    const adopt = { ...command, type: "adoptSourceCheckout", payload: {} };
+    let active = false;
+    let code: string | undefined = "SOURCE_CHECKOUT_CHANGED";
+    let eligible = true;
+    let attempts = 0;
+    let preflights = 0;
+    let loads = 0;
+    const executed: string[] = [];
+    const { gateway } = fixture({
+      sessionExists: () => active,
+      validateConversationReadScope: async (_id, target, strict) => {
+        if (!strict || target.remoteSessionId !== workspace.remoteSessionId)
+          throw new Error("remoteSessionMismatch");
+      },
+      observeColdSessionForRead: async (_id, target) => {
+        assert.deepEqual(target, workspace);
+        preflights++;
+        return eligible ? { status: "deferred" } : { status: "requiresActivation" };
+      },
+      loadPersistedEvents: async () => {
+        loads++;
+        return { events: [event(1)], synthesized: true, sourceEventSeq: 0 };
+      },
+      lookupTranscriptCommand: async ({ commandId }) =>
+        commandId === "settled" ? { commandId, status: "accepted", revisionAtDecision: 1 } : null,
+      resumePersistedSession: async (sessionId) => {
+        attempts++;
+        if (code) {
+          gateway.rollbackFailedSessionResume(sessionId);
+          throw Object.assign(new Error("probe"), { code });
+        }
+        active = true;
+        return { status: "resumed" };
+      },
+      executeCommand: async (envelope, admission) => {
+        executed.push(envelope.commandId);
+        if (envelope.type === "adoptSourceCheckout") {
+          assert.deepEqual(admission?.deferredCheckout?.workspace, workspace);
+          assert.equal(admission?.deferredCheckout?.isCurrent(), true);
+          assert.equal(active, false);
+          code = undefined;
+        }
+        return undefined;
+      },
+    });
+    t.after(() => gateway.dispose());
+    const scoped = (commandId: string) =>
+      gateway.handleCommand({ ...send, commandId, activationWorkspace: workspace });
+    const confirm = (commandId: string) => gateway.handleCommand({ ...adopt, commandId });
+    await gateway.rowsRange({ sessionId: command.sessionId, clientMode, limit: 10 });
+    assert.equal((await confirm("read-only")).reasonCode, "proto.sessionNotFound");
+    assert.equal(
+      (
+        await gateway.handleCommand({
+          ...send,
+          commandId: "wrong",
+          activationWorkspace: { ...workspace, remoteSessionId: "other" },
+        })
+      ).status,
+      "rejected",
+    );
+    assert.equal((await scoped("settled")).status, "duplicate");
+    assert.equal(preflights, 0);
+    assert.equal((await confirm("no-send")).reasonCode, "proto.sessionNotFound");
+    eligible = false;
+    assert.equal((await scoped("blocked")).reasonCode, "SOURCE_CHECKOUT_CHANGED");
+    assert.equal((await confirm("blocked-adopt")).reasonCode, "proto.sessionNotFound");
+    eligible = true;
+    code = "SOURCE_CHECKOUT_UNAVAILABLE";
+    assert.equal((await scoped("probe")).reasonCode, code);
+    assert.equal((await confirm("probe-adopt")).reasonCode, "proto.sessionNotFound");
+    assert.equal(preflights, 1);
+    code = "SOURCE_CHECKOUT_CHANGED";
+    assert.equal((await scoped("failed")).reasonCode, code);
+    assert.equal(loads, 1);
+    assert.equal(gateway.pruneDetachedChildPublishers(2_000, 0), 1);
+    assert.equal((await confirm("expired")).reasonCode, "proto.sessionNotFound");
+    assert.equal((await scoped("without-history")).reasonCode, code);
+    assert.equal(
+      (await gateway.handleCommand({ ...send, commandId: "no-scope" })).reasonCode,
+      "proto.sessionNotFound",
+    );
+    assert.deepEqual(executed, []);
+    assert.equal((await confirm("confirm")).status, "accepted");
+    assert.equal((await confirm("confirm")).status, "duplicate");
+    assert.equal((await confirm("consumed")).reasonCode, "proto.sessionNotFound");
+    assert.equal(preflights, 3);
+    assert.equal(loads, 2);
+    assert.equal(attempts, 4);
+    assert.deepEqual(executed, ["confirm"]);
+    assert.equal((await scoped("manual")).status, "accepted");
+    assert.deepEqual(executed, ["confirm", "manual"]);
+    assert.equal(preflights, 3);
+  });
 }
+
+test("releasing a session during checkout preflight cannot resurrect the old recovery scope", async (t) => {
+  const entering = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let loads = 0;
+  const { gateway } = fixture({
+    sessionExists: () => false,
+    validateConversationReadScope: async () => {},
+    observeColdSessionForRead: async () => {
+      entering.resolve();
+      await resume.promise;
+      return { status: "deferred" };
+    },
+    loadPersistedEvents: async () => {
+      loads++;
+      return { events: [event(1)], synthesized: true };
+    },
+    resumePersistedSession: async (id) => {
+      gateway.rollbackFailedSessionResume(id);
+      throw Object.assign(new Error("probe"), { code: "SOURCE_CHECKOUT_CHANGED" });
+    },
+  });
+  t.after(() => gateway.dispose());
+  const request = { sessionId: "session-one", clientId: "fixture-client", issuedAt: 1_000 };
+  const failed = gateway.handleCommand({
+    ...request,
+    type: "sendText",
+    commandId: "send",
+    payload: { text: "draft" },
+    activationWorkspace: { workspacePath: "/fixture", workspaceKey: "fixture" },
+  });
+  await entering.promise;
+  gateway.disposeSession(request.sessionId);
+  resume.resolve();
+  assert.equal((await failed).status, "rejected");
+  const ack = await gateway.handleCommand({
+    ...request,
+    type: "adoptSourceCheckout",
+    commandId: "adopt",
+    payload: {},
+  });
+  assert.equal(ack.reasonCode, "proto.sessionNotFound");
+  assert.equal(loads, 0);
+});
 
 test("gateway preserves all public method arities at its original entrypoint", () => {
   const expected = {

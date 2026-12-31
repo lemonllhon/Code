@@ -607,10 +607,23 @@ function WorkflowOwnerRecoveryFixture() {
     persistV4ComposerDraft(workspacePath, undefined, sessionId, { text: "Existing draft" });
     const requests: boolean[] = [];
     const commands: CommandEnvelope[] = [];
+    const checkoutRecovery = query.has("checkout-recovery");
+    const switches: string[] = [];
+    let checkoutChanged = checkoutRecovery;
     let logEpoch = "observed";
     let onFrame: Parameters<ConversationTransport["onFrame"]>[0] = () => {};
     const sendCommand: V4ConversationContextValue["sendCommand"] = async (envelope) => {
       commands.push(envelope);
+      if (checkoutChanged && envelope.type === "sendText") {
+        return {
+          commandId: envelope.commandId,
+          status: "rejected",
+          revisionAtDecision: 1,
+          reasonCode: "SOURCE_CHECKOUT_CHANGED",
+          message: `Failed to resume persisted session ${sessionId}: Git checkout changed from feat/login to main. This session uses feat/login. (fault.subscribe.resumeFailed)`,
+        };
+      }
+      if (envelope.type === "adoptSourceCheckout") checkoutChanged = false;
       return { commandId: envelope.commandId, status: "accepted", revisionAtDecision: 1 };
     };
     const transport: Pick<
@@ -686,7 +699,7 @@ function WorkflowOwnerRecoveryFixture() {
             pauseGoal: { allowed: true as const },
             resumeGoal: { allowed: true as const },
           },
-          ...(retry
+          ...(retry || checkoutRecovery
             ? {}
             : worktreeRecovery
               ? { worktreeRecoveryRequired: "Member worktree is missing." }
@@ -951,8 +964,27 @@ function WorkflowOwnerRecoveryFixture() {
       sessionId,
       requests,
       commands,
+      switches,
       services: {
         ...services,
+        ...(checkoutRecovery
+          ? {
+              gitService: {
+                ...services.gitService,
+                refresh: async () => ({ summary: null }),
+                switchBranch: async ({ targetBranchName }: { targetBranchName: string }) => {
+                  switches.push(targetBranchName);
+                  checkoutChanged = false;
+                  return {
+                    ok: true,
+                    action: "switch",
+                    branchName: targetBranchName,
+                    didChange: true,
+                  };
+                },
+              },
+            }
+          : {}),
         ...(query.has("reading-preview")
           ? {
               lcodeTaskService: {

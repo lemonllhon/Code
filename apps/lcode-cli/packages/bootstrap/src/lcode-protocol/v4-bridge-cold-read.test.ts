@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionInfo } from "@lcode/contracts";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
-import { observeColdSessionForRead } from "./v4-bridge-cold-read.js";
+import {
+  observeColdSessionForRead,
+  resolveDeferredCheckoutWorkspace,
+} from "./v4-bridge-cold-read.js";
+import { createV4AdmissionHost } from "./v4-bridge-admission-host.js";
 import { WORKTREE_BINDING_ENTRY } from "./workspace.js";
 
 function makeContext(overrides: {
@@ -113,4 +117,35 @@ test("observeColdSessionForRead classifies notFound, observed child, blockers, a
     { status: "deferred" },
   );
   assert.deepEqual(probedInput, { parentSessionId: "sess-1", workspaceKey: "ws-identity-1" });
+});
+
+test("deferred checkout adoption revalidates authority before touching Git", async () => {
+  const cold = { isCurrent: () => true };
+  for (const fixtures of [
+    { session: null },
+    { session: { taskType: "subagent_child" } },
+    { session: { taskType: "workflow_child" } },
+    { session: { taskType: "nested_workflow_child" } },
+    { session: { taskType: "selection_side_chat" } },
+    { session: { taskType: "worktree_repair" } },
+    { worktreeEntries: [{ type: WORKTREE_BINDING_ENTRY, data: {} }] },
+    { hasWorkflowOwnerOrActiveRun: true },
+  ] satisfies Parameters<typeof makeContext>[0][]) {
+    const context = makeContext(fixtures);
+    assert.equal(await resolveDeferredCheckoutWorkspace(context, "sess-1"), undefined);
+    const host = createV4AdmissionHost(context);
+    assert.equal(await host.adoptSourceCheckout?.("sess-1", cold), "not_source_checkout");
+  }
+  const context = makeContext({ session: { taskType: "interactive" } });
+  const host = createV4AdmissionHost(context);
+  assert.equal(await host.adoptSourceCheckout?.("sess-1"), "not_source_checkout");
+  assert.equal(
+    await host.adoptSourceCheckout?.("sess-1", {
+      ...cold,
+      workspace: { workspaceKey: "/repo", workspacePath: "/repo", executionBindingId: "bound" },
+    }),
+    "not_source_checkout",
+  );
+  context.sessionResumeFlights = new Map([["sess-1", new Promise(() => {})]]);
+  assert.equal(await host.adoptSourceCheckout?.("sess-1", cold), "busy");
 });

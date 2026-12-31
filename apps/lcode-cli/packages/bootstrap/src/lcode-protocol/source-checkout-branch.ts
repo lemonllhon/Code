@@ -93,11 +93,14 @@ export async function adoptSourceCheckout(
   sessionID: SessionId,
   cwd: string,
   signal: AbortSignal,
+  isCurrent?: () => boolean,
 ): Promise<string | null> {
   if (!store?.saveSessionEntry) return null;
   const current = await readSourceCheckout(cwd, signal, { required: true });
   if (!current) return null;
   signal.throwIfAborted();
+  // Git 探测期间延迟订阅可能已换代或被其它命令激活，过期确认不能改写新一代基准。
+  if (isCurrent && !isCurrent()) return null;
   const now = Date.now();
   await store.saveSessionEntry({
     sessionID,

@@ -10,12 +10,9 @@ import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { commandAdmissionOf } from "../command-context.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
-import { requireRecord } from "../record-access.js";
+import { requireRecord, V4SessionNotFoundError } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
-import {
-  applyRequestedSessionConfig,
-  stripModelSelectionSpeed,
-} from "./model-config.js";
+import { applyRequestedSessionConfig, stripModelSelectionSpeed } from "./model-config.js";
 import {
   hasPromptInput,
   resolveSubmittedExecutionState,
@@ -223,17 +220,16 @@ async function adoptSourceCheckoutCommand(
   host: V4CommandCoreHost,
   envelope: CommandEnvelope,
 ): Promise<CommandResult | undefined> {
-  const record = requireRecord(host, envelope.sessionId);
+  const { sessionId } = envelope;
+  if (!sessionId) throw new V4SessionNotFoundError("(null)");
+  const deferred = commandAdmissionOf(envelope).deferredCheckout;
   if (!host.adoptSourceCheckout) {
     throw new Error("v4 adoptSourceCheckout requires a session-scoped storage capability");
   }
-  if (record.activeAbortController) {
-    throw new V4InputAdmissionRejectedError(
-      "fault.command.sessionBusy",
-      "Cannot adopt source checkout while a turn is active",
-    );
-  }
-  const result = await host.adoptSourceCheckout(record.app.sessionId);
+  const result =
+    !deferred && requireRecord(host, sessionId).activeAbortController
+      ? "busy"
+      : await host.adoptSourceCheckout(sessionId, deferred);
   if (result === "busy") {
     throw new V4InputAdmissionRejectedError(
       "fault.command.sessionBusy",
@@ -243,7 +239,9 @@ async function adoptSourceCheckoutCommand(
   if (result === "not_source_checkout") {
     throw new V4InputAdmissionRejectedError(
       "fault.command.inputRejected",
-      "Session uses a bound worktree checkout",
+      deferred
+        ? "Session is unavailable for source checkout adoption"
+        : "Session uses a bound worktree checkout",
     );
   }
   return undefined;

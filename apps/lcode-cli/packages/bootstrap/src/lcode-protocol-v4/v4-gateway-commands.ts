@@ -16,7 +16,32 @@ import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4CommandNoopError, V4CommandNotImplementedError } from "./v4-gateway-errors.js";
 import { ensurePublisher } from "./v4-gateway-publishers.js";
-import { ensureColdReadyPublisher } from "./v4-gateway-cold-ready.js";
+import {
+  cancelDeferredPrewarm,
+  ensureColdReadyPublisher,
+  resumeCheckoutCode,
+} from "./v4-gateway-cold-ready.js";
+import type { V4CommandAdmission } from "./commands/types.js";
+
+function activationFailure(
+  gateway: V4GatewayState,
+  sessionId: string,
+  commandId: string,
+  error: unknown,
+): CommandAck {
+  // 冷恢复把检出异常包装成订阅失败。输入还未入队，必须向发送方保留能指导恢复的原始错误码。
+  const checkout = resumeCheckoutCode(error);
+  const reasonCode = (error as { reasonCode?: unknown } | null)?.reasonCode;
+  return {
+    commandId,
+    status: "rejected",
+    reasonCode:
+      checkout ??
+      (typeof reasonCode === "string" ? reasonCode : "fault.command.activationUnavailable"),
+    revisionAtDecision: gateway.publishers.get(sessionId)?.getSnapshot().revision ?? 0,
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
 
 function recoveryGuard(snapshot: ConversationSnapshot | undefined) {
   if (snapshot?.worktreeRecoveryRequired)
@@ -46,25 +71,47 @@ export async function handleCommand(
   rawParams: unknown,
 ): Promise<CommandAck> {
   const parsed = parseCommandEnvelope(rawParams);
+  let deferredCheckout: V4CommandAdmission["deferredCheckout"];
   if (parsed.ok) {
     const { envelope } = parsed;
     const sessionId = envelope.sessionId;
     const ready = sessionId ? gateway.readyFlights.get(sessionId) : undefined;
-    if (ready) await ready;
+    if (ready && sessionId) {
+      try {
+        await ready;
+      } catch (error) {
+        return activationFailure(gateway, sessionId, envelope.commandId, error);
+      }
+    }
     const deferred =
       sessionId && !gateway.host.sessionExists(sessionId)
         ? gateway.deferredActivations.get(sessionId)
         : undefined;
-    if (sessionId && deferred) {
+    // 无订阅的受信发送仅为本次分支确认保留资格，其他命令仍须走原来的作用域与激活校验。
+    if (
+      sessionId &&
+      deferred &&
+      (!deferred.checkoutOnly || envelope.type === "adoptSourceCheckout")
+    ) {
       try {
         if (envelope.activationWorkspace) {
           const guard = gateway.host.validateConversationReadScope;
           if (!guard) throw new Error("Cold command workspace validation is unavailable");
           await guard.call(gateway.host, sessionId, envelope.activationWorkspace, true);
         }
-        // 旧快照里的 qid 只属于当时的内存注册表。作答不可唤醒冷会话，
-        // 仍交给 inbox 复用原命令回执，缺少活跃实例时由它拒绝。
-        if (envelope.type !== "resolveWorkflowQuestion") {
+        if (envelope.type === "adoptSourceCheckout") {
+          // 重新激活会再次被原分支校验挡住。只允许这一代只读投影显式修复基准，仍由 inbox 判重。
+          cancelDeferredPrewarm(gateway, sessionId);
+          deferredCheckout = {
+            workspace: deferred.workspace,
+            isCurrent: () =>
+              !gateway.disposed &&
+              gateway.deferredActivations.get(sessionId) === deferred &&
+              !gateway.readyFlights.has(sessionId) &&
+              !gateway.host.sessionExists(sessionId),
+          };
+        } else if (envelope.type !== "resolveWorkflowQuestion") {
+          // 旧快照的 qid 只属于原内存注册表，作答仍交给 inbox，不唤醒冷会话。
           const declined = await activateColdCommandSession(
             gateway,
             sessionId,
@@ -76,17 +123,7 @@ export async function handleCommand(
           if (declined) return declined;
         }
       } catch (error) {
-        const currentSnapshot = gateway.publishers.get(sessionId)?.getSnapshot();
-        return {
-          commandId: envelope.commandId,
-          status: "rejected",
-          reasonCode:
-            typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
-              ? (error as { reasonCode: string }).reasonCode
-              : "fault.command.activationUnavailable",
-          revisionAtDecision: currentSnapshot?.revision ?? 0,
-          message: error instanceof Error ? error.message : String(error),
-        };
+        return activationFailure(gateway, sessionId, envelope.commandId, error);
       }
     }
     const snapshot = sessionId ? gateway.publishers.get(sessionId)?.getSnapshot() : undefined;
@@ -113,19 +150,11 @@ export async function handleCommand(
           true,
           undefined,
           workspace,
+          "scopedSend",
         );
         if (declined) return declined;
       } catch (error) {
-        return {
-          commandId: envelope.commandId,
-          status: "rejected",
-          reasonCode:
-            typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
-              ? (error as { reasonCode: string }).reasonCode
-              : "fault.command.activationUnavailable",
-          revisionAtDecision: snapshot?.revision ?? 0,
-          message: error instanceof Error ? error.message : String(error),
-        };
+        return activationFailure(gateway, sessionId, envelope.commandId, error);
       }
     }
   }
@@ -195,6 +224,7 @@ export async function handleCommand(
       admissionSeq: outcome.admissionSeq,
       admittedAt: outcome.admittedAt,
       queueItemId: outcome.queueItemId,
+      ...(deferredCheckout ? { deferredCheckout } : {}),
     };
     const admissionPublisher =
       outcome.envelope.type === "createSession"
@@ -225,6 +255,13 @@ export async function handleCommand(
       gateway.inbox.pinLiveInput(outcome.envelope.sessionId, durableInputIntent);
     }
     const result = await gateway.host.executeCommand(outcome.envelope, admission);
+    const sessionId = outcome.envelope.sessionId;
+    if (
+      sessionId &&
+      deferredCheckout?.isCurrent() &&
+      gateway.deferredActivations.get(sessionId)?.checkoutOnly
+    )
+      gateway.deferredActivations.delete(sessionId);
     // 新建/侧聊命令采用结果会话的开关，避免把父会话或当前 App 设置误记到新会话。
     const telemetrySessionId =
       result?.type === "createSession" || result?.type === "createSelectionSideSession"
@@ -290,6 +327,7 @@ async function activateColdCommandSession(
   checkReceiptFirst: boolean,
   resumeThoughtLevel?: string,
   workspace?: LCodeWorkspaceRef,
+  origin?: "scopedSend",
 ): Promise<CommandAck | undefined> {
   const existing = gateway.readyFlights.get(sessionId);
   if (!existing && gateway.host.sessionExists(sessionId)) return;
@@ -304,7 +342,7 @@ async function activateColdCommandSession(
   const pending = gateway.readyFlights.get(sessionId) ?? existing;
   if (!pending && gateway.host.sessionExists(sessionId)) return;
   const publisher = await (pending ??
-    ensureColdReadyPublisher(gateway, sessionId, resumeThoughtLevel, workspace));
+    ensureColdReadyPublisher(gateway, sessionId, resumeThoughtLevel, workspace, origin));
   const updated = publisher.getSnapshot();
   const fault = recoveryGuard(updated);
   if (!fault) return;

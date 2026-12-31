@@ -4,6 +4,14 @@ import { hydratePublisher, type HydrationGateway } from "./v4-gateway-hydration.
 import { tryReuseDeferredHydratedPublisher } from "./v4-gateway-publishers.js";
 import { publishCurrentSummaryToIndex } from "./v4-gateway-sessions-index.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
+import { V4SubscribeSessionUnavailableError } from "./cold-session-resume.js";
+import { sourceCheckoutFailureCode } from "./commands/checkout-input-recovery.js";
+
+export function resumeCheckoutCode(error: unknown): string | undefined {
+  return error instanceof V4SubscribeSessionUnavailableError
+    ? sourceCheckoutFailureCode(error.cause)
+    : undefined;
+}
 
 export type ColdReadyGateway = HydrationGateway &
   Pick<
@@ -108,21 +116,48 @@ export function ensureColdReadyPublisher(
   sessionId: string,
   resumeThoughtLevel?: string,
   workspace?: LCodeWorkspaceRef,
+  origin?: "scopedSend",
 ): Promise<ConversationTopicPublisher> {
   cancelDeferredPrewarm(gateway, sessionId);
   const existingFlight = gateway.readyFlights.get(sessionId);
   if (existingFlight) return existingFlight;
   // 先登记同一个 READY，再开始所有耗时工作。
-  const operation = Promise.resolve().then(async () => {
+  const operation: Promise<ConversationTopicPublisher> = Promise.resolve().then(async () => {
     // 查询可能已建历史投影。先等该投影收口，实际恢复后再补 live config 和事件源。
     await gateway.hydrationInFlight.get(sessionId)?.catch(() => undefined);
+    const deferred = gateway.deferredActivations.get(sessionId);
+    if (deferred?.checkoutOnly) gateway.deferredActivations.delete(sessionId);
     const wasDeferred = gateway.deferredActivations.has(sessionId);
     const resumeStartedAt = performance.now();
-    const outcome = await gateway.coldResume.ensureResumed(
-      sessionId,
-      resumeThoughtLevel,
-      workspace,
-    );
+    let outcome;
+    try {
+      outcome = await gateway.coldResume.ensureResumed(sessionId, resumeThoughtLevel, workspace);
+    } catch (error) {
+      // rowsRange 不产生订阅。仅受信发送被分支变化拒绝后才补做只读预检，避免正常发送重复读取历史。
+      const isCurrent = () =>
+        !gateway.disposed &&
+        gateway.readyFlights.get(sessionId) === operation &&
+        !gateway.deferredActivations.has(sessionId) &&
+        !gateway.host.sessionExists(sessionId);
+      if (
+        origin === "scopedSend" &&
+        workspace &&
+        !wasDeferred &&
+        resumeCheckoutCode(error) === "SOURCE_CHECKOUT_CHANGED" &&
+        gateway.host.loadPersistedEvents &&
+        isCurrent() &&
+        (await gateway.host.observeColdSessionForRead?.(sessionId, workspace))?.status ===
+          "deferred" &&
+        isCurrent()
+      ) {
+        const history = await hydratePublisher(gateway, sessionId, undefined, false, workspace);
+        if (isCurrent() && gateway.publishers.get(sessionId) === history) {
+          gateway.deferredActivations.set(sessionId, { workspace, checkoutOnly: true });
+          gateway.detachedTerminalAt.set(sessionId, gateway.now());
+        }
+      }
+      throw error;
+    }
     const cliResumeMs = Math.max(0, Math.round(performance.now() - resumeStartedAt));
     const blockers = outcome.status === "observed" ? outcome : undefined;
     const previous = gateway.publishers.get(sessionId)?.getSnapshot();

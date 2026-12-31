@@ -66,6 +66,7 @@ export async function subscribeReserved(
     !params.retryWorkflowExecution &&
     !existingReady &&
     gateway.deferredActivations.has(sessionId) &&
+    !gateway.deferredActivations.get(sessionId)?.checkoutOnly &&
     gateway.hydratedSessions.has(sessionId)
       ? gateway.publishers.get(sessionId)
       : undefined;

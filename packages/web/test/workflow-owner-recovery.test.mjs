@@ -18,6 +18,13 @@ test("执行权暂不可用时保留历史，点击重试恢复发送", { timeou
       const history = page.getByText("Saved session message", { exact: true });
       await retry.waitFor();
       await history.waitFor();
+      assert.ok(
+        await retry.evaluate((button) => {
+          const { left, top, width, height } = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }),
+        "状态面板不能遮住恢复按钮",
+      );
       assert.equal(await page.getByTestId("v4-composer-send").isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => window.__ownerRecovery.requests), [false]);
       await retry.click();

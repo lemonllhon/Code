@@ -282,7 +282,10 @@ import { createCommandEnvelope } from "@/features/conversation/transport/command
 import { createConfigCommandBarrier } from "@/features/conversation/transport/configCommandBarrier.js";
 import { usePermissionModeSwitch } from "@/features/composer/core/usePermissionModeSwitch.js";
 import { recordV4CommandAck } from "@/features/conversation/transport/commandAckObservability.js";
-import { createCommandFailure } from "@/features/conversation/transport/commandFailure.js";
+import {
+  createCommandFailure,
+  toSendSubmissionError,
+} from "@/features/conversation/transport/commandFailure.js";
 import { pendingCommandRegistry } from "@/features/conversation/transport/pendingCommandRegistry.js";
 import { queryPendingSelectionSideChatResult } from "./pendingSelectionSideChat.js";
 import type {
@@ -4081,24 +4084,21 @@ export function SessionPane({
         }
         return "sent";
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        const runtimeModelUnavailable = detail.includes("provider.notInRegistry");
-        // 首发前 switchModelConfig 失败只会抛回 Composer；Composer 为了保留草稿
-        // 仅写日志，不会生成 snapshot.control.lastError，用户看到的结果就是“点击没反应”。
-        // 这里把 admission 前失败收口为 pane-local 错误横幅，不改变 desktop continuous 或
-        // Web remote replayable 的发送/恢复语义，草稿仍由 Composer 原路径保留。
-        setSendSubmissionError({
-          code: runtimeModelUnavailable ? "LCODE_RUNTIME_MODEL_UNAVAILABLE" : "SEND_FAILED",
-          message: runtimeModelUnavailable
-            ? detail
-            : intl.formatMessage({ id: "chat.error.sendFailed" }),
-          detail,
-          ...(sessionId ? { taskId: sessionId } : {}),
-        });
+        // 迟到的拒绝不能把旧会话的分支操作带到新项目。仍抛回 Composer 按原作用域恢复草稿。
+        const binding = composerBindingRef.current;
+        if (binding.sessionId === sessionId && binding.workspaceKey === workspaceKey) {
+          setSendSubmissionError(
+            toSendSubmissionError(
+              error,
+              intl.formatMessage({ id: "chat.error.sendFailed" }),
+              sessionId,
+            ),
+          );
+        }
         throw error;
       }
     },
-    [dispatchSendText, focusTimelineToLatest, intl, sessionId],
+    [dispatchSendText, focusTimelineToLatest, intl, sessionId, workspaceKey],
   );
 
   orchestrationBridge.bindExecutor(createSubmissionFromComposer, handleSendText);
@@ -5104,7 +5104,7 @@ export function SessionPane({
   const composerError = draftModelReadinessError ?? sendSubmissionError ?? projectedComposerError;
   useEffect(() => {
     setSendSubmissionError(null);
-  }, [sessionId]);
+  }, [sessionId, workspaceKey]);
   const handleDismissComposerError = useCallback(() => {
     if (draftModelReadinessError) {
       dismissDraftModelReadinessError();
@@ -5894,6 +5894,38 @@ export function SessionPane({
         />
       ) : null}
 
+      {/* 状态面板绝对定位在正文顶部。恢复提示留在正文之外，避免重试按钮被面板遮挡。 */}
+      {executionRecoveryBlocked && !notice ? (
+        <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-ui-base">
+          <div role="status" className="min-w-0">
+            <p>
+              {intl.formatMessage({
+                id: worktreeRecoveryRequired
+                  ? "chat.worktreeRecoveryRequired"
+                  : "chat.workflowOwnerUnavailable",
+              })}
+            </p>
+            {worktreeRecoveryRequired ? (
+              <p className="break-words text-ui-sm text-foreground-subtle">
+                {worktreeRecoveryRequired}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={connecting}
+            onClick={handleRetrySubscribe}
+          >
+            {intl.formatMessage({
+              id: worktreeRecoveryRequired
+                ? "chat.retryWorktreeRecovery"
+                : "chat.retryWorkflowOwner",
+            })}
+          </Button>
+        </div>
+      ) : null}
       <div
         ref={conversationLayoutContainerRef}
         className="@container/conversation relative flex min-h-0 flex-1 flex-col"
@@ -6030,38 +6062,6 @@ export function SessionPane({
             className="mx-4 mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-3 py-2 text-ui-base text-[var(--color-danger)]"
           >
             {controlLastError.message}
-          </div>
-        ) : null}
-
-        {executionRecoveryBlocked && !notice ? (
-          <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-ui-base">
-            <div role="status" className="min-w-0">
-              <p>
-                {intl.formatMessage({
-                  id: worktreeRecoveryRequired
-                    ? "chat.worktreeRecoveryRequired"
-                    : "chat.workflowOwnerUnavailable",
-                })}
-              </p>
-              {worktreeRecoveryRequired ? (
-                <p className="break-words text-ui-sm text-foreground-subtle">
-                  {worktreeRecoveryRequired}
-                </p>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={connecting}
-              onClick={handleRetrySubscribe}
-            >
-              {intl.formatMessage({
-                id: worktreeRecoveryRequired
-                  ? "chat.retryWorktreeRecovery"
-                  : "chat.retryWorkflowOwner",
-              })}
-            </Button>
           </div>
         ) : null}
 

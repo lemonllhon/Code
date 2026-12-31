@@ -22,7 +22,12 @@ import type {
   StableForkTarget,
   StableForkTargetResolution,
 } from "@lcode/shared/lcode-protocol-v4";
-import type { ModelSelection, ProjectContextSnapshot, PromptRunInstruction } from "@lcode/shared";
+import type {
+  LCodeWorkspaceRef,
+  ModelSelection,
+  ProjectContextSnapshot,
+  PromptRunInstruction,
+} from "@lcode/shared";
 import type { LCodeApp } from "../../app/types.js";
 import type { V4InteractionRegistry } from "../interaction-registry.js";
 import type {
@@ -43,6 +48,8 @@ export interface V4CommandAdmission {
   admissionSeq: number;
   admittedAt: number;
   queueItemId: string;
+  /** 仅由网关从当次延迟激活记录生成，不允许命令载荷指定采纳路径或授权。 */
+  deferredCheckout?: { workspace?: LCodeWorkspaceRef; isCurrent(): boolean };
   projectContext?: ProjectContextSnapshot;
   /** null 指示 Host 确认没有匹配项，覆盖客户端旧快照。 */
   projectPrompt?: { modelSelection: ModelSelection; instruction: PromptRunInstruction | null };
@@ -134,7 +141,10 @@ export interface V4CommandCoreHost {
   cancelInputCommand?(sessionId: string, queueItemId: string, reason: string): Promise<void>;
   discardSharedContext?(sessionId: string, contextId: string): Promise<boolean>;
   /** 源目录切分支后显式接纳当前 HEAD，更新该会话的 source_checkout 基准。 */
-  adoptSourceCheckout?(sessionId: string): Promise<"adopted" | "not_source_checkout" | "busy">;
+  adoptSourceCheckout?(
+    sessionId: string,
+    deferred?: V4CommandAdmission["deferredCheckout"],
+  ): Promise<"adopted" | "not_source_checkout" | "busy">;
   /**
    * 当前输入路由模式（数据源 = v4 投影 inputRouting.mode）。
    * sendText/sendGoalCommand 的 held choice 裁决（heldQueueInputRequiresChoice）依赖它判定是否必须携带 heldQueueDisposition。

@@ -147,6 +147,8 @@ export function rollbackFailedSessionResume(
   cleanupSessionRuntime(gateway, sessionId, {
     clearCommandInbox: false,
     notifyIndexRemoved: false,
+    // 候选运行时回滚仍在当前 READY 内。保留单飞直到分支恢复资格核验结束，真正释放时仍立即撤销。
+    preserveReadyFlight: true,
   });
 }
 
@@ -203,7 +205,11 @@ export function collectMemoryDiagnostics(
 export function cleanupSessionRuntime(
   gateway: SessionRuntimeCleanupState,
   sessionId: string,
-  options: { clearCommandInbox: boolean; notifyIndexRemoved: boolean },
+  options: {
+    clearCommandInbox: boolean;
+    notifyIndexRemoved: boolean;
+    preserveReadyFlight?: boolean;
+  },
 ): void {
   if (options.clearCommandInbox) {
     // 清掉 in-flight/live 命令会破坏幂等与 FIFO。resident facts 已在回收前
@@ -258,7 +264,7 @@ export function cleanupSessionRuntime(
   if (hydrationBuffer) hydrationBuffer.cancelled = true;
   gateway.hydrationBuffers.delete(sessionId);
   gateway.hydrationInFlight.delete(sessionId);
-  gateway.readyFlights.delete(sessionId);
+  if (!options.preserveReadyFlight) gateway.readyFlights.delete(sessionId);
   gateway.rawSequenceStates.delete(sessionId);
   if (
     options.clearCommandInbox ||

@@ -50,7 +50,9 @@ export async function attachmentBegin(
     if (!gateway.host.putSessionAttachment || !params.sessionId)
       throw new Error("fault.attachment.putUnsupported");
     if (!gateway.host.sessionExists(params.sessionId)) {
-      const deferred = gateway.deferredActivations.get(params.sessionId);
+      const candidate = gateway.deferredActivations.get(params.sessionId);
+      // 历史发送失败留下的作用域只可用于用户确认分支，附件不能借用它激活会话。
+      const deferred = candidate?.checkoutOnly ? undefined : candidate;
       if (deferred || gateway.readyFlights.has(params.sessionId)) {
         // Read-First 延迟激活的会话在粘贴附件前需经同一 READY 单飞门激活，避免绕过投影复用与并发序列化。
         const publisher = await ensureColdReadyPublisher(

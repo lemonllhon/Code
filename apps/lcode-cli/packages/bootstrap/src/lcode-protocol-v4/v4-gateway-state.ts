@@ -122,7 +122,7 @@ export interface V4GatewayState {
   /** Read-First 冷订阅登记的延迟激活上下文；首个需要运行时的命令到达时经同一 READY 门激活。 */
   readonly deferredActivations: Map<
     string,
-    { resumeThoughtLevel?: string; workspace?: LCodeWorkspaceRef }
+    { resumeThoughtLevel?: string; workspace?: LCodeWorkspaceRef; checkoutOnly?: true }
   >;
   readonly deferredPrewarmDelayMs: number | undefined;
   readonly deferredPrewarmTimers: Map<string, ReturnType<typeof setTimeout>>;
@@ -209,6 +209,7 @@ export function createGatewayState(
     inbox: new CommandInbox({
       getRevision: (sessionId, commandType) => {
         const observedCommand =
+          (commandType === "adoptSourceCheckout" && state.deferredActivations.has(sessionId)) ||
           (commandType === "applyFileRewind" && state.host.supportsHistoricalFileRewind) ||
           (commandType === "setAssistantFeedback" && state.host.supportsHistoricalFeedback);
         if (

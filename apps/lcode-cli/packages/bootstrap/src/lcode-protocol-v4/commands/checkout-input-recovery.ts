@@ -15,12 +15,15 @@ const checkoutErrors = new Set([
   "SOURCE_CHECKOUT_UNAVAILABLE",
 ]);
 
+export function sourceCheckoutFailureCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && checkoutErrors.has(code) ? code : undefined;
+}
+
 function checkoutFailureCode(event: SessionEvent): string | undefined {
   if (event.type !== SessionEventType.TurnError) return undefined;
   const { turnPhase, error } = event.payload as TurnErrorPayload;
-  return turnPhase === "checkout_execution_lease" && error.code && checkoutErrors.has(error.code)
-    ? error.code
-    : undefined;
+  return turnPhase === "checkout_execution_lease" ? sourceCheckoutFailureCode(error) : undefined;
 }
 
 // admission 早于检出校验。原项留在 promoting，直到本次输入确实启动，避免失败后按新 ID 重排。

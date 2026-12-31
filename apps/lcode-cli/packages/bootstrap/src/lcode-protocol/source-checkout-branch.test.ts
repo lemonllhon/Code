@@ -11,6 +11,7 @@ import { lcodeProtocolMethods } from "@lcode/shared";
 import { parseCommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 import { createProtocolCheckoutExecutionPort } from "./checkout-execution-port.js";
 import { adoptSourceCheckout } from "./source-checkout-branch.js";
+import { createV4AdmissionHost } from "./v4-bridge-admission-host.js";
 import { V4CommandExecutor } from "../lcode-protocol-v4/commands/executor.js";
 import type { V4CommandCoreHost } from "../lcode-protocol-v4/commands/types.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
@@ -260,6 +261,64 @@ test("adoptSourceCheckout explicitly updates the session checkout baseline after
 
   reopen();
   await (await acquire("adopted-turn")).release();
+});
+
+test("cold adoption checks the existing workspace and updates only this session without materializing it", async (t) => {
+  const { git, acquire, workspacePath, sessionId, getStore, reopen, createSiblingSession } =
+    await createCheckoutFixture(t);
+  await git("init", "-b", "first");
+  await git("commit", "--allow-empty", "-m", "initial");
+  await (await acquire("first-turn")).release();
+  const sibling = await createSiblingSession();
+  await (await sibling.acquire("sibling")).release();
+  await git("switch", "-c", "second");
+  reopen();
+  const context = {
+    sessions: new Map(),
+    deps: { sessionStore: getStore() },
+  } as unknown as LCodeProtocolAgentServerContext;
+  const executor = new V4CommandExecutor({
+    getRecord: () => undefined,
+    ...createV4AdmissionHost(context),
+  });
+  const parsed = parseCommandEnvelope({
+    commandId: "adopt",
+    sessionId,
+    clientId: "client",
+    type: "adoptSourceCheckout",
+    payload: {},
+    issuedAt: Date.now(),
+  });
+  assert.ok(parsed.ok);
+  const adopt = (workspaceIdentity: string, isCurrent = () => true) =>
+    executor.execute(parsed.envelope, {
+      admissionSeq: 1,
+      admittedAt: Date.now(),
+      queueItemId: "q-1",
+      deferredCheckout: {
+        workspace: { workspacePath, workspaceIdentity, workspaceKey: workspaceIdentity },
+        isCurrent,
+      },
+    });
+  await assert.rejects(executor.execute(parsed.envelope), /session not found/);
+  await assert.rejects(adopt("another-workspace"), {
+    reasonCode: "fault.history.workspaceMismatch",
+  });
+  await assert.rejects(
+    adopt(workspacePath, () => false),
+    { reasonCode: "fault.command.sessionBusy" },
+  );
+  let checks = 0;
+  await assert.rejects(
+    adopt(workspacePath, () => ++checks === 1),
+    { reasonCode: "fault.command.sessionBusy" },
+  );
+  await assert.rejects(acquire("still-blocked"), { code: "SOURCE_CHECKOUT_CHANGED" });
+  await adopt(workspacePath);
+  assert.equal(context.sessions.size, 0);
+  reopen();
+  await (await acquire("adopted")).release();
+  await assert.rejects(sibling.acquire("blocked-sibling"), { code: "SOURCE_CHECKOUT_CHANGED" });
 });
 
 test("v4 adoptSourceCheckout command parses strictly, updates idle source session, and rejects busy/bound sessions", async () => {

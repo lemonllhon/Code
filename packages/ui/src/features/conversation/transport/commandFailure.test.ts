@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCommandFailure } from "./commandFailure.js";
+import { createCommandFailure, toSendSubmissionError } from "./commandFailure.js";
+import { resolveSourceCheckoutError } from "../../git/branch-switcher/sourceCheckoutError.js";
 
 test("command failures retain the server detail and reason without exposing an empty or duplicate message", () => {
   assert.equal(
@@ -26,4 +27,50 @@ test("command failures retain the server detail and reason without exposing an e
     createCommandFailure({ reasonCode: "  ", message: " " }, "Send failed").message,
     "Send failed",
   );
+});
+
+test("only typed checkout refusals for an existing session enable branch recovery", () => {
+  const message =
+    "Failed to resume persisted session s: Git checkout changed from release/1.2 to main. This session uses release/1.2. (fault.subscribe.resumeFailed)";
+  const refusal = createCommandFailure(
+    { reasonCode: "SOURCE_CHECKOUT_CHANGED", message },
+    "Failed",
+  );
+  const error = toSendSubmissionError(refusal, "Failed", "s");
+  assert.equal(error.taskId, "s");
+  assert.deepEqual(resolveSourceCheckoutError(error), {
+    kind: "changed",
+    mismatch: { expected: "release/1.2", current: "main", canSwitchBack: true },
+  });
+  for (const other of [
+    toSendSubmissionError(new Error(message), "Failed", "s"),
+    toSendSubmissionError(
+      createCommandFailure({ reasonCode: "fault.command.executionFailed", message }, "Failed"),
+      "Failed",
+      "s",
+    ),
+    toSendSubmissionError(refusal, "Failed", null),
+  ]) {
+    assert.equal(other.code, "SEND_FAILED");
+    assert.equal(resolveSourceCheckoutError(other), null);
+    assert.ok(other.detail?.includes(message));
+  }
+  for (const [reasonCode, kind] of [
+    ["SOURCE_CHECKOUT_MISSING", "missing"],
+    ["SOURCE_CHECKOUT_UNAVAILABLE", "unavailable"],
+  ]) {
+    const failure = createCommandFailure({ reasonCode, message }, "Failed");
+    assert.deepEqual(resolveSourceCheckoutError(toSendSubmissionError(failure, "Failed", "s")), {
+      kind,
+    });
+  }
+});
+
+test("send refusals preserve existing provider-not-ready behavior", () => {
+  const message = "provider.notInRegistry";
+  assert.deepEqual(toSendSubmissionError(new Error(message), "Failed", null), {
+    code: "LCODE_RUNTIME_MODEL_UNAVAILABLE",
+    message,
+    detail: message,
+  });
 });

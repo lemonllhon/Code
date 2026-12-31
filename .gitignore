@@ -634,6 +634,7 @@ nul
 # 会话路由恢复提示与永久浏览器回归。
 !/packages/ui/src/lib/chatRoutingError.ts
 !/packages/web/test/routing-recovery-error.test.mjs
+!/packages/web/test/cold-checkout-recovery.test.mjs
 !/packages/web/test/fixtures/routing-recovery-error.html
 !/packages/web/test/fixtures/routing-recovery-error.tsx
 !/packages/web/test/routing-retry-sessions.test.mjs
