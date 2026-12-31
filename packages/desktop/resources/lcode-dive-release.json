@@ -1,6 +1,6 @@
 {
   "product": "lcode-dive",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "protocol": "lcode-dive-bridge",
   "protocolVersion": 1,
   "minHelperVersion": "1.0.10",

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import {
   buildLCodeDive,
@@ -22,8 +22,27 @@ import {
 } from "./build-lcode-cua-native.mjs";
 import {
   resolvePackagedDiveBinaryPath,
+  verifyPackagedLCodeDive,
   resolvePackagedNativeBinaryPath,
 } from "./verify-packaged-lcode-dive.mjs";
+
+test("the desktop release manifest and build match the Rust package version", async () => {
+  const manifest = JSON.parse(
+    await readFile(
+      new URL("../packages/desktop/resources/lcode-dive-release.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const cargo = await readFile(new URL("../crates/lcode-dive/Cargo.toml", import.meta.url), "utf8");
+  const packageSection = cargo.split(/^\[package\]\s*$/mu)[1]?.split(/^\[/mu)[0];
+  const version = packageSection?.match(/^version\s*=\s*"([^"]+)"/mu)?.[1];
+  assert.ok(version);
+  assert.equal(manifest.product, "lcode-dive");
+  assert.equal(manifest.version, version);
+  assert.equal(DIVE_VERSION, version);
+  assert.equal(manifest.protocol, DIVE_PROTOCOL);
+  assert.equal(manifest.protocolVersion, DIVE_PROTOCOL_VERSION);
+});
 
 test("resolveDiveTargetPlan maps platform aliases and creates path-remapped build env", () => {
   const winPlan = resolveDiveTargetPlan({ platform: "win", arch: "amd64" });
@@ -89,7 +108,14 @@ test("buildLCodeDive stages verified host binary and bundle metadata into isolat
   const meta = JSON.parse(await readFile(outcome.plan.metaPath, "utf8"));
   assert.equal(meta.toolId, "lcode-dive");
   assert.equal(meta.version, DIVE_VERSION);
-  assert.equal(meta.version, "0.3.0");
+  const env = { ...process.env, LCODE_DESKTOP_DIST_DIR: outDir };
+  const path = resolvePackagedDiveBinaryPath(process.platform, process.arch, env);
+  await mkdir(dirname(path), { recursive: true });
+  await copyFile(outcome.plan.bundledBinaryPath, path);
+  assert.equal(
+    verifyPackagedLCodeDive(process.platform, process.arch, env).report.version,
+    meta.version,
+  );
   assert.equal(meta.protocol, DIVE_PROTOCOL);
   assert.equal(meta.protocolVersion, DIVE_PROTOCOL_VERSION);
   assert.match(meta.sha256, /^[a-f0-9]{64}$/u);
@@ -132,8 +158,30 @@ test("Windows bundles reject stale Dive and native builds without live input det
     hasUpdater: false,
     offlineReady: true,
   };
-  assert.equal(verifyDiveSelfCheckReport(JSON.stringify(dive)).version, "0.3.0");
-  assert.throws(() => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, version: "0.1.0" })));
+  assert.deepEqual(verifyDiveSelfCheckReport(JSON.stringify(dive)), dive);
+  assert.throws(
+    () => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, version: "0.3.0" })),
+    (error) =>
+      error.message.includes("version mismatch") &&
+      error.message.includes(DIVE_VERSION) &&
+      error.message.includes("0.3.0"),
+  );
+  for (const key of [
+    "hasExecutor",
+    "hasProviders",
+    "hasNativeInput",
+    "hasUpdater",
+    "offlineReady",
+  ]) {
+    assert.throws(
+      () => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, [key]: !dive[key] })),
+      /zero-executor boundary/u,
+    );
+  }
+  assert.throws(
+    () => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, protocolVersion: 0 })),
+    /protocol/u,
+  );
   const native = {
     name: "lcode-cua-native",
     version: CUA_NATIVE_VERSION,

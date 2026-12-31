@@ -8,10 +8,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import diveRelease from "../packages/desktop/resources/lcode-dive-release.json" with { type: "json" };
 
 const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const DIVE_VERSION = "0.3.0";
+// 构建、暂存和成品自检共用发行清单，避免脚本内的旧版本号误拒新组件。
+export const DIVE_VERSION = diveRelease.version;
 export const DIVE_PROTOCOL = "lcode-dive-bridge";
 export const DIVE_PROTOCOL_VERSION = 1;
 
@@ -117,16 +119,26 @@ export function verifyDiveSelfCheckReport(stdout) {
       `lcode-dive --self-check returned invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+  // 版本和协议错配需要单独诊断，不能误报为助手具备了执行能力。
+  if (report?.product !== "lcode-dive") {
+    throw new Error("lcode-dive --self-check product mismatch");
+  }
+  if (!DIVE_VERSION || report.version !== DIVE_VERSION) {
+    throw new Error(
+      `lcode-dive --self-check version mismatch: expected ${DIVE_VERSION}, got ${report.version}`,
+    );
+  }
+  if (report.protocol !== DIVE_PROTOCOL || report.protocolVersion !== DIVE_PROTOCOL_VERSION) {
+    throw new Error(
+      `lcode-dive --self-check protocol mismatch: expected ${DIVE_PROTOCOL} v${DIVE_PROTOCOL_VERSION}, got ${report.protocol} v${report.protocolVersion}`,
+    );
+  }
   const ok =
-    report?.product === "lcode-dive" &&
-    report?.version === DIVE_VERSION &&
-    report?.protocol === DIVE_PROTOCOL &&
-    report?.protocolVersion === DIVE_PROTOCOL_VERSION &&
-    report?.hasExecutor === false &&
-    report?.hasProviders === false &&
-    report?.hasNativeInput === false &&
-    report?.hasUpdater === false &&
-    report?.offlineReady === true;
+    report.hasExecutor === false &&
+    report.hasProviders === false &&
+    report.hasNativeInput === false &&
+    report.hasUpdater === false &&
+    report.offlineReady === true;
   if (!ok) {
     throw new Error(`lcode-dive --self-check violated zero-executor boundary: ${stdout}`);
   }
