@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { isRemoteWorkspaceIdentity, TID_FOOTER_DESKTOP_ASSISTANT_BUTTON } from "@lcode/shared";
-import { AlertCircle, RefreshCw, Settings2, Sparkles } from "lucide-react";
+import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { toast } from "@/components/ui/toast.js";
@@ -116,8 +116,14 @@ export function WorkspaceSidebarDesktopAssistant({
               void handleClick();
             }}
           >
-            <Sparkles
+            <svg
               aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.75}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               className={cn(
                 "size-4",
                 isRunning
@@ -126,7 +132,11 @@ export function WorkspaceSidebarDesktopAssistant({
                     ? "text-foreground-subtle"
                     : "text-foreground",
               )}
-            />
+            >
+              {/* 与 LCode Dive 独立悬浮窗方案 D（幻彩珠光）保持统一的圆环 + 跃迁翼标识 */}
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7.5 15.5 15.8 12 14 8.5 15.8Z" />
+            </svg>
             {isRunning ? (
               <span
                 aria-hidden="true"

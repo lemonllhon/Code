@@ -1,15 +1,25 @@
-//! One vector mark for all three sizes. The light source stays at the upper left.
+//! One vector mark for all three sizes: Iridescent Pearl orb with a rounded delta wing.
 use super::{fill_rounded, Palette, Rect};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point,
-    RadialGradient, Shader, SpreadMode, Stroke, Transform,
+    Color, FillRule, GradientStop, Mask, Paint, Path, PathBuilder, Pixmap, Point, RadialGradient,
+    Shader, SpreadMode, Stroke, Transform,
 };
 
 fn color(rgb: [u8; 3]) -> Color {
     Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255)
 }
 
-fn paint(pix: &mut Pixmap, path: &Path, shader: Shader<'static>, transform: Transform) {
+fn color_a(rgb: [u8; 3], a: u8) -> Color {
+    Color::from_rgba8(rgb[0], rgb[1], rgb[2], a)
+}
+
+fn paint(
+    pix: &mut Pixmap,
+    path: &Path,
+    shader: Shader<'static>,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
     pix.fill_path(
         path,
         &Paint {
@@ -18,22 +28,40 @@ fn paint(pix: &mut Pixmap, path: &Path, shader: Shader<'static>, transform: Tran
         },
         FillRule::Winding,
         transform,
-        None,
+        mask,
     );
 }
 
-fn pointer() -> Path {
+fn delta_wing() -> Path {
+    // 方案 D（幻彩珠光）：对称圆角跃迁三角翼，取代旧版斜压粗黑箭头指针。
     let mut p = PathBuilder::new();
-    p.move_to(-3.2, -1.0);
-    p.quad_to(-4.8, -5.4, -0.4, -3.5);
-    p.line_to(20.0, 5.5);
-    p.cubic_to(23.8, 7.2, 23.2, 10.2, 19.8, 10.8);
-    p.line_to(13.4, 11.9);
-    p.quad_to(11.6, 12.3, 11.2, 14.1);
-    p.line_to(9.7, 20.3);
-    p.cubic_to(8.9, 23.7, 5.9, 23.7, 4.6, 20.1);
+    p.move_to(0.0, -10.35);
+    p.cubic_to(1.04, -10.35, 1.81, -9.77, 2.26, -8.80);
+    p.line_to(8.09, 4.92);
+    p.cubic_to(8.74, 6.47, 7.18, 8.02, 5.69, 7.25);
+    p.line_to(0.91, 4.85);
+    p.cubic_to(0.32, 4.53, -0.32, 4.53, -0.91, 4.85);
+    p.line_to(-5.69, 7.25);
+    p.cubic_to(-7.18, 8.02, -8.74, 6.47, -8.09, 4.92);
+    p.line_to(-2.26, -8.80);
+    p.cubic_to(-1.81, -9.77, -1.04, -10.35, 0.0, -10.35);
     p.close();
-    p.finish().expect("static pointer path")
+    p.finish().expect("static delta wing path")
+}
+
+fn specular_highlight() -> Path {
+    // 对应 SVG 左上角椭圆高光（rotated -18 deg），由球体 mask 裁剪避免溢出。
+    let mut p = PathBuilder::new();
+    let rx = 14.2_f32;
+    let ry = 7.1_f32;
+    let k = 0.552_284_8;
+    p.move_to(rx, 0.0);
+    p.cubic_to(rx, ry * k, rx * k, ry, 0.0, ry);
+    p.cubic_to(-rx * k, ry, -rx, ry * k, -rx, 0.0);
+    p.cubic_to(-rx, -ry * k, -rx * k, -ry, 0.0, -ry);
+    p.cubic_to(rx * k, -ry, rx, -ry * k, rx, 0.0);
+    p.close();
+    p.finish().expect("static highlight path")
 }
 
 pub(super) fn draw(
@@ -48,111 +76,160 @@ pub(super) fn draw(
     let scale = radius / 22.0;
     let tr = Transform::from_row(scale, 0.0, 0.0, scale, cx, cy);
     let circle = PathBuilder::from_circle(0., 0., 22.).expect("static orb");
-    let top = Point::from_xy(-9., -14.);
-    let edge = Point::from_xy(0., 0.);
-    let steps = if light {
-        [
-            [255, 255, 255],
-            [252, 252, 255],
-            [238, 239, 244],
-            [192, 196, 208],
-            [245, 246, 251],
-        ]
+
+    // 1. 珠光底球径向渐变（雾蓝 / 薰衣草 / 珍珠白）
+    let (base_stops, base_colors) = if light {
+        (
+            [0.0, 0.36, 0.68, 1.0],
+            [
+                [255, 255, 255],
+                [224, 231, 255],
+                [196, 181, 253],
+                [147, 197, 253],
+            ],
+        )
     } else {
-        [
-            [255, 255, 255],
-            [233, 241, 255],
-            [190, 206, 235],
-            [104, 128, 173],
-            [210, 224, 254],
-        ]
+        (
+            [0.0, 0.32, 0.72, 1.0],
+            [
+                [233, 213, 255],
+                [139, 92, 246],
+                [59, 130, 246],
+                [30, 27, 75],
+            ],
+        )
     };
-    let stops = [0., 0.34, 0.72, 0.938, 1.]
+    let stops = base_stops
         .into_iter()
-        .zip(steps)
+        .zip(base_colors)
         .map(|(t, c)| GradientStop::new(t, color(c)))
         .collect();
+    let focal = Point::from_xy(-9.68, -10.56);
     let shader = RadialGradient::new(
-        top,
-        edge,
-        22.,
+        focal,
+        focal,
+        33.4,
         stops,
         SpreadMode::Pad,
         Transform::identity(),
     )
     .expect("positive radius");
-    paint(pix, &circle, shader, tr);
+    paint(pix, &circle, shader, tr, None);
+
+    // 2. 右下角薄荷青叠层光晕
+    let mint_rgb = if light {
+        [110, 231, 183]
+    } else {
+        [52, 211, 153]
+    };
+    let mint_alpha = if light { 166 } else { 133 };
+    let mint_center = Point::from_xy(13.2, 11.44);
+    let mint_shader = RadialGradient::new(
+        mint_center,
+        mint_center,
+        24.2,
+        vec![
+            GradientStop::new(0.0, color_a(mint_rgb, mint_alpha)),
+            GradientStop::new(1.0, color_a(mint_rgb, 0)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )
+    .expect("positive mint radius");
+    paint(pix, &circle, mint_shader, tr, None);
+
+    // 3. 左上角玻璃高光（严格裁剪在球内）
+    if let Some(mut mask) = Mask::new(pix.width(), pix.height()) {
+        mask.fill_path(&circle, FillRule::Winding, true, tr);
+        let mut gloss = Paint::default();
+        gloss.set_color_rgba8(255, 255, 255, if light { 184 } else { 128 });
+        let gloss_tr = Transform::from_rotate(-18.0)
+            .post_translate(-7.7, -15.5)
+            .post_concat(tr);
+        pix.fill_path(
+            &specular_highlight(),
+            &gloss,
+            FillRule::Winding,
+            gloss_tr,
+            Some(&mask),
+        );
+    }
+
+    // 4. 球体边缘细描边
     let mut rim = Paint::default();
-    rim.set_color_rgba8(255, 255, 255, 190);
+    if light {
+        rim.set_color_rgba8(255, 255, 255, 224);
+    } else {
+        rim.set_color_rgba8(221, 214, 254, 178);
+    }
+    let rim_circle = PathBuilder::from_circle(0., 0., 21.5).expect("static rim");
     pix.stroke_path(
-        &circle,
+        &rim_circle,
         &rim,
         &Stroke {
-            width: 0.85,
+            width: if light { 1.15 } else { 0.85 },
             ..Stroke::default()
         },
         tr,
         None,
     );
+
+    // 5. 聆听 / 呼吸态薰衣草光环
     if let Some(phase) = pulse {
         let rgb = if light {
-            [12, 119, 106]
+            [139, 92, 246]
         } else {
-            [105, 224, 208]
+            [196, 181, 253]
         };
-        rim.set_color_rgba8(rgb[0], rgb[1], rgb[2], (183.0 + 52.0 * phase.sin()) as u8);
+        rim.set_color_rgba8(rgb[0], rgb[1], rgb[2], (160.0 + 60.0 * phase.sin()) as u8);
         pix.stroke_path(
             &circle,
             &rim,
             &Stroke {
-                width: 1.95,
+                width: 2.0,
                 ..Stroke::default()
             },
             tr,
             None,
         );
     }
-    // 独立的指针投影突出层次，不使用真实鼠标图标或系统光标。
-    let path = pointer();
-    for (width, dy, a) in [(5., 1.8, 15), (2., 1.4, 42)] {
-        let mut shadow = Paint::default();
-        shadow.set_color_rgba8(12, 16, 28, a);
+
+    // 6. 中央圆角跃迁三角翼 + 浅底微投影增强对比度
+    let wing = delta_wing();
+    let (sh_rgb, sh_a, sh_dy, sh_w) = if light {
+        ([99, 102, 241], 48, 0.85, 2.1)
+    } else {
+        ([15, 23, 42], 68, 0.7, 1.8)
+    };
+    let mut shadow = Paint::default();
+    shadow.set_color_rgba8(sh_rgb[0], sh_rgb[1], sh_rgb[2], sh_a);
+    pix.stroke_path(
+        &wing,
+        &shadow,
+        &Stroke {
+            width: sh_w,
+            ..Stroke::default()
+        },
+        tr.pre_translate(0., sh_dy),
+        None,
+    );
+    let mut fill = Paint::default();
+    fill.set_color_rgba8(255, 255, 255, if light { 248 } else { 245 });
+    pix.fill_path(&wing, &fill, FillRule::Winding, tr, None);
+    if light {
+        let mut wing_outline = Paint::default();
+        wing_outline.set_color_rgba8(255, 255, 255, 210);
         pix.stroke_path(
-            &path,
-            &shadow,
+            &wing,
+            &wing_outline,
             &Stroke {
-                width,
+                width: 0.45,
                 ..Stroke::default()
             },
-            tr.pre_translate(0., dy),
+            tr,
             None,
         );
     }
-    let arrow = LinearGradient::new(
-        Point::from_xy(-2., -4.),
-        Point::from_xy(11., 17.),
-        vec![
-            GradientStop::new(0., color([110, 116, 134])),
-            GradientStop::new(0.18, color([65, 70, 85])),
-            GradientStop::new(1., color([20, 23, 32])),
-        ],
-        SpreadMode::Pad,
-        Transform::identity(),
-    )
-    .expect("distinct cursor stops");
-    paint(pix, &path, arrow, tr);
-    let mut outline = Paint::default();
-    outline.set_color_rgba8(255, 255, 255, if light { 74 } else { 144 });
-    pix.stroke_path(
-        &path,
-        &outline,
-        &Stroke {
-            width: 0.9,
-            ..Stroke::default()
-        },
-        tr,
-        None,
-    );
 }
 
 pub(super) fn waveform(
