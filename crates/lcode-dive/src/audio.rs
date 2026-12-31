@@ -321,7 +321,8 @@ impl Default for SpeechEndpointDetector {
 
 impl SpeechEndpointDetector {
     const SPEECH_ONSET_FRAMES: u32 = 2;
-    const TRAILING_SILENCE_STOP_FRAMES: u32 = 7; // 约 700 ms，停顿短于阈值时继续同一句。
+    // 修复原因：700 ms 对中文口语换气过短，常把“帮我打开 / 浏览器”切碎成两轮；拉长至 1.0 s 减少误断句。
+    const TRAILING_SILENCE_STOP_FRAMES: u32 = 10; // 约 1.0 s，停顿短于阈值时继续同一句。
     const INITIAL_SILENCE_TIMEOUT_FRAMES: u32 = 80; // 8.0s with no speech
 
     pub fn new() -> Self {

@@ -317,6 +317,13 @@ export async function dispatchAssistantModeSubmission(params: {
   const reflex = acting ? classifyLocalDesktopReflex(params.text) : null;
   const inputHint = acting ? managedInputHint(params.text) : undefined;
   if (inputHint) finalText = [finalText, "", inputHint].join("\n");
+  if (acting) {
+    finalText = [
+      finalText,
+      "",
+      "[Desktop Assistant Execution Discipline: keep actions direct and minimal. Do not call TodoWrite for quick desktop or browser tasks. Never write PowerShell/shell/user32 input scripts as a workaround for Computer Use. For web navigation or site search (e.g. YouTube/Baidu), prefer Browser Use or opening the direct search URL instead of clicking browser UI pixels step by step.]",
+    ].join("\n");
+  }
   if (reflex?.kind === "launchHint") {
     finalText = `${finalText}\n\n[Desktop Fast-Path Reflex Hint: launch/focus "${reflex.appDisplayName}" directly via Computer Use without unnecessary extra planning turns]`;
   } else if (reflex?.kind === "scroll") {

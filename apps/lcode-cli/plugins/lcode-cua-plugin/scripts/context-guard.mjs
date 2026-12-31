@@ -13,7 +13,10 @@ function overlays(rows) {
         !overlayRoles.test(String(row.role).toLowerCase().replace(/[-_ ]/gu, "")))
     )
       continue;
-    signatures.push(JSON.stringify([row.role, row.stable_id ?? row.index, row.name, row.bounds]));
+    // 修复原因：动态页面（如 Chrome/YouTube/微信）中已存在浮层/气泡的微小动画位移（row.bounds 抖动）
+    // 不应触发 unexpected_overlay 导致反复打回重看；仅比较浮层的身份集合（role + stable_id/index + name），
+    // 新出现或消失的弹层仍会被严格拦截。
+    signatures.push(JSON.stringify([row.role, row.stable_id ?? row.index, row.name]));
   }
   return signatures.sort();
 }

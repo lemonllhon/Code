@@ -22,8 +22,9 @@ const EXPLANATION_RE =
 const INPUT_QUESTION_RE =
   /(?:输入|键入|填入)\s*(?:什么|啥|哪个|多少|哪里|的是什么)(?:呢|啊)?[？?。]*$/u;
 // 无窗口时必须是明确启动应用的要求，不能把“打开菜单/这个文件”也放行成任意启动权限。
+// 允许口语语气前缀（如“嗯，打开微信”），并覆盖高频常用应用与常见网站入口。
 const LAUNCH_RE =
-  /^(?:请|请你|帮我|麻烦你|please\s+|help me\s+)*(?:打开|启动|open\s+|launch\s+)\s*(?:计算器|记事本|系统设置|设置|资源管理器|文件管理器|浏览器|日历|微信|钉钉|飞书|calculator|notepad|settings|explorer|chrome|edge|firefox|safari|word|excel|vscode|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！,\s]|然后|并|算|进行)/iu;
+  /^(?:(?:嗯|呃|额|那个|那|哎|好|好的)[，,、\s]+)*(?:请|请你|帮我|麻烦你|please\s+|help me\s+)*(?:打开|启动|open\s+|launch\s+)\s*(?:计算器|记事本|系统设置|设置|资源管理器|文件管理器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|youtube|油管|百度|b站|bilibili|calculator|notepad|settings|explorer|chrome|edge|firefox|safari|word|excel|vscode|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！,\s]|然后|并|算|进行)/iu;
 
 export interface AutoIntentDecision {
   effectiveMode: "ask" | "look" | "act";

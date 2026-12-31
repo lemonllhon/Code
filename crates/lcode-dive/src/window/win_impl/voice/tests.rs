@@ -73,7 +73,7 @@ fn event(rt: &mut WindowRuntime, kind: DictationEventKind, seq: u64, text: &str)
     flush_to_stdout(rt);
 }
 fn utterance(rt: &mut WindowRuntime) {
-    for i in 0..12 {
+    for i in 0..15 {
         handle_audio(
             rt,
             CaptureEvent::Packet(EncodedAudioPacket {
@@ -100,7 +100,7 @@ fn native_conversation_sends_once_buffers_interruption_and_stops_without_touchin
     ));
     event(&mut rt, Ready, 0, "");
     utterance(&mut rt);
-    for i in 0..12 {
+    for i in 0..15 {
         assert!(matches!(rx.try_recv().unwrap(),DictationAudio{seq,..} if seq==i));
     }
     assert!(matches!(rx.try_recv().unwrap(), DictationFinish { .. }));

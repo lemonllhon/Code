@@ -131,7 +131,7 @@ fn two_sentences_survive_the_previous_turn_finishing_without_streaming_idle_audi
                 break;
             }
         }
-        assert!((12..=18).contains(&frames));
+        assert!((15..=22).contains(&frames));
     }
     assert!(stream.pop().is_none());
 }
@@ -279,5 +279,17 @@ fn user_input_and_draft_mode_must_not_allow_voice_approval() {
                 .queue_resolve_approval("approve", ApprovalDecision::AllowOnce)
                 .is_err());
         }
+    }
+}
+
+#[test]
+fn filler_utterances_do_not_trigger_auto_submit() {
+    for filler in ["呃。", "嗯", "啊！", "um...", "hmm"] {
+        let mut state = listening();
+        transcript(&mut state, "first", 1, DictationEventKind::Final, filler);
+        assert!(
+            !state.pending_auto_submit,
+            "filler utterance {filler:?} should not submit"
+        );
     }
 }

@@ -279,3 +279,16 @@ test("pointer actions, read-only queries and previews never silently switch to a
   );
   assert.equal(sent.length, 0);
 });
+
+test("spoken launch fillers and direct execution discipline are preserved", async () => {
+  for (const text of ["嗯，打开微信。", "打开youtube", "帮我打开浏览器"]) {
+    const decision = classifyAutoAssistantIntent(text, caps);
+    assert.equal(decision.effectiveMode, "act", text);
+    assert.equal(decision.allowAppLaunchWithoutWindow, true, text);
+  }
+  const { submit, sent } = fixture();
+  const ack = await submit("点搜索框");
+  assert.equal(ack.status, "accepted");
+  assert.match(sent[0]!.text, /Do not call TodoWrite/);
+  assert.match(sent[0]!.text, /Never write PowerShell\/shell\/user32 input scripts/);
+});

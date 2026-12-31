@@ -9,10 +9,17 @@ Read or operate the UI of native apps on the user's computer.
 
 - For explicit native mouse or keyboard instructions use managed Computer Use.
   For other tasks prefer a dedicated connector, API, CLI or skill when suitable.
-- For browser and web tasks, use Browser Use instead.
-- Do not use AppleScript, `osascript`, JXA, System Events, shell commands, or any
-  other UI-automation technology unless the user explicitly asks for that
-  technology.
+- For browser and web tasks (such as navigating to a site, searching on YouTube/Google/Baidu,
+  or managing browser tabs), use Browser Use or open the direct target/search URL (e.g.
+  `https://www.youtube.com/results?search_query=...`) instead of clicking browser pixels step by step.
+- Do not use AppleScript, `osascript`, JXA, System Events, PowerShell/Win32 `user32` `SendInput`/`SendKeys`
+  scripts, temporary `.ps1` files, shell commands, or any other UI-automation technology unless the user
+  explicitly asks for that technology.
+- Do not call `TodoWrite` for short, direct desktop or browser operations.
+- To launch or bind an app, use `await agent.computerUse.getApp(appName)` (there is no `launch_app`
+  method). Always pass a fresh `{ pid }` object from `listApps()` into `listWindows(appRef)`.
+- If `SetForegroundWindow was denied` or `paused_by_user` occurs, stop and briefly tell the user rather
+  than writing shell scripts or restarting/killing their app.
 - Main agent only. Never delegate Computer Use to a subagent.
 
 ## Bootstrap every call

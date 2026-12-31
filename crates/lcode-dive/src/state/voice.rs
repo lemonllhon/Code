@@ -1,5 +1,44 @@
 use super::*;
 
+/// 过滤无实质指令的单字/叠字语气词（如“呃。”“嗯”“uh”），避免在连续聆听下误发空轮次。
+fn is_filler_utterance(raw: &str) -> bool {
+    let cleaned: String = raw
+        .trim()
+        .trim_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '。' | '，' | '！' | '？' | '、' | '…' | '.' | ',' | '!' | '?' | '~'
+                )
+        })
+        .to_ascii_lowercase();
+    if cleaned.is_empty() {
+        return true;
+    }
+    matches!(
+        cleaned.as_str(),
+        "呃" | "呃呃"
+            | "额"
+            | "额额"
+            | "嗯"
+            | "嗯嗯"
+            | "啊"
+            | "啊啊"
+            | "哦"
+            | "哦哦"
+            | "噢"
+            | "诶"
+            | "哎"
+            | "唔"
+            | "uh"
+            | "um"
+            | "er"
+            | "ah"
+            | "hmm"
+            | "huh"
+    )
+}
+
 impl PendingApprovalSummary {
     pub(crate) fn inline_decision_allowed(&self) -> bool {
         matches!((&self.allow_once_option_id,&self.deny_option_id),(Some(allow),Some(deny)) if !allow.trim().is_empty() && !deny.trim().is_empty() && allow!=deny)
@@ -153,6 +192,9 @@ impl MinimalShellState {
                 }
                 // 审批在这句话转写期间已撤销或更换，旧的答复不能作为下一条通用操作派发。
                 if stale_approval && classify_local_voice_reflex(line, false, true).is_some() {
+                    return;
+                }
+                if is_filler_utterance(line) {
                     return;
                 }
                 if self.pending_approval.is_some() {
