@@ -147,12 +147,19 @@ function normalizeKey(value, modifier = false) {
   return key;
 }
 
+function uniqueModifiers(held, key) {
+  if (new Set(held).size !== held.length || held.includes(key)) {
+    throw producerError("INVALID_REQUEST", "Key chord contains duplicate keys");
+  }
+  return held;
+}
+
 function parseModifiers(value) {
   if (value === undefined || value === "") return [];
   if (typeof value !== "string") {
     throw producerError("INVALID_REQUEST", "modifiers must be a '+'-separated string");
   }
-  return value.split("+").map((part) => normalizeKey(part, true));
+  return uniqueModifiers(value.split("+").map((part) => normalizeKey(part, true)));
 }
 
 function parseKeyChord(text) {
@@ -162,7 +169,7 @@ function parseKeyChord(text) {
   }
   const key = normalizeKey(parts.at(-1));
   const held = parts.slice(0, -1).map((part) => normalizeKey(part, true));
-  return { key, held };
+  return { key, held: uniqueModifiers(held, key) };
 }
 
 function optionalAppRef(args) {

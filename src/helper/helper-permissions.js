@@ -8,7 +8,8 @@ import {
   HELPER_DISPLAY_NAME,
 } from "../contracts/broker-helper-constants.js";
 import { readMacPermissionGrant } from "./macos-permission-preflight.js";
-import { Xa11yProducerError } from "./producer/producer-errors.js";
+import { supportsKeyPairs, withPressedInputs } from "./producer/producer-control.js";
+import { InputReleaseError, Xa11yProducerError } from "./producer/producer-errors.js";
 
 function normalizeXa11yModule(module) {
   // Node 对 CJS 的动态 import 会合成部分具名导出；xa11y 的 App 可能在 namespace 上，
@@ -154,6 +155,19 @@ export function createPermissionAdapter(xa11y, options) {
   };
 }
 
+async function disposePasteResources(lease, simulator, releaseFailed) {
+  // 设备释放失败必须传到设备锁与接管回执，不能被剪贴板或适配器的清理异常覆盖。
+  try {
+    try {
+      await lease?.release();
+    } finally {
+      await simulator?.dispose?.();
+    }
+  } catch (error) {
+    if (!releaseFailed) throw error;
+  }
+}
+
 export function createPasteAdapter(xa11y, { platform = process.platform, desktop } = {}) {
   return async (request) => {
     const { text, format = "text", signal, checkActive, readFocus } = request;
@@ -161,6 +175,7 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
     // 原先丢弃 format，把 HTML 源文直接打进目标窗口。富文本只能经受管桌面暂借剪贴板。
     let lease;
     let sent = false;
+    let releaseFailed = false;
     try {
       signal?.throwIfAborted();
       simulator = await xa11y.inputSim?.();
@@ -180,7 +195,11 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
         await simulator.typeText(text);
         return;
       }
-      if (!desktop || !checkActive || typeof simulator.chord !== "function")
+      if (
+        !desktop ||
+        !checkActive ||
+        (!supportsKeyPairs(simulator) && typeof simulator.chord !== "function")
+      )
         throw new Error("No desktop clipboard");
       const before = await readFocus?.();
       signal?.throwIfAborted();
@@ -190,7 +209,20 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
       await checkActive();
       signal?.throwIfAborted();
       sent = true;
-      await simulator.chord("v", [platform === "darwin" ? "Meta" : "Ctrl"]);
+      const modifier = platform === "darwin" ? "Meta" : "Ctrl";
+      if (supportsKeyPairs(simulator)) {
+        // 按下修饰键同样是异步间隙。失焦、停止或剪贴板换主时，只松键，不再派发粘贴。
+        await withPressedInputs(simulator, async (inputs) => {
+          await inputs.keyDown(modifier);
+          signal?.throwIfAborted();
+          if (!(await lease.verify())) throw new Error("Clipboard changed");
+          await checkActive();
+          signal?.throwIfAborted();
+          await inputs.keyDown("v");
+        });
+      } else {
+        await simulator.chord("v", [modifier]);
+      }
       // 快捷键受理不能证明目标已读取剪贴板。仅观察同窗口聚焦值变化，超限按结果未知返回。
       const deadline = Date.now() + 1200;
       do {
@@ -201,6 +233,10 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
       } while (Date.now() < deadline);
       throw new Error("No observed change");
     } catch (error) {
+      if (error instanceof InputReleaseError) {
+        releaseFailed = true;
+        throw error;
+      }
       if (!sent && (error instanceof CuaHelperError || error instanceof Xa11yProducerError))
         throw error;
       throw new CuaHelperError(
@@ -214,8 +250,7 @@ export function createPasteAdapter(xa11y, { platform = process.platform, desktop
         },
       );
     } finally {
-      lease?.release();
-      await simulator?.dispose?.();
+      await disposePasteResources(lease, simulator, releaseFailed);
     }
   };
 }

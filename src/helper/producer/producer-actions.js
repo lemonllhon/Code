@@ -3,7 +3,8 @@ import {
   actionDelay,
   checkActive,
   invokeAction,
-  releasePressedInputs,
+  withPressedInputs,
+  supportsKeyPairs,
 } from "./producer-control.js";
 import { executeMotionPath } from "../motion-profile.js";
 import { mapXa11yError, producerError } from "./producer-errors.js";
@@ -94,6 +95,16 @@ export function createProducerActions({
     return { action_sent: true, state };
   }
 
+  async function holdModifiers(context, inputs, modifiers, verify) {
+    for (const key of modifiers) {
+      checkActive(context);
+      await inputs.keyDown(key);
+      context.sent = true;
+      // 修饰键也可能打开菜单或改变焦点，派发下一个按键、点击或拖放前复核。
+      await verify();
+    }
+  }
+
   async function click(params, context) {
     const target = await resolveTarget(params.target, params.appRef, context);
     const canPress =
@@ -113,11 +124,23 @@ export function createProducerActions({
       await invokeAction(context, async () => {
         await prepareCoordinatePointer(context, sim, target);
         checkActive(context);
-        await sim.click(target.nativeTarget, {
-          button: params.mouseButton,
-          count: params.clickCount,
-          held: params.modifiers,
-        });
+        const clickTarget = (held) =>
+          sim.click(target.nativeTarget, {
+            button: params.mouseButton,
+            count: params.clickCount,
+            held,
+          });
+        if (params.modifiers.length && supportsKeyPairs(sim)) {
+          await withPressedInputs(sim, async (inputs) => {
+            await holdModifiers(context, inputs, params.modifiers, () =>
+              observer.verifyInput(context, target.resolved, { targets: [target] }),
+            );
+            checkActive(context);
+            await clickTarget([]);
+          });
+        } else {
+          await clickTarget(params.modifiers);
+        }
         rememberCoordinateTarget(target);
       });
     }
@@ -135,35 +158,42 @@ export function createProducerActions({
     await ensureForeground(context, to.resolved, from.frame ?? to.frame);
     const sim = await inputSim();
     await invokeAction(context, async () => {
-      if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
-        await observer.verifyInput(context, to.resolved, { targets: [from, to] });
+      const verify = () => observer.verifyInput(context, to.resolved, { targets: [from, to] });
+      const smooth =
+        motion.profile === "smooth" && from.kind === "coordinate" && to.kind === "coordinate";
+      if (
+        !smooth &&
+        (typeof sim.moveTo !== "function" ||
+          typeof sim.mouseDown !== "function" ||
+          typeof sim.mouseUp !== "function" ||
+          (params.modifiers.length && !supportsKeyPairs(sim)))
+      ) {
+        await verify();
+        checkActive(context);
         await sim.drag(from.nativeTarget, to.nativeTarget, { held: params.modifiers });
         rememberCoordinateTarget(to);
         return;
       }
-      // Bug 根因：轨迹模块此前没有任何产品调用点，打包后的 Helper 永远只走 xa11y 默认拖拽。
-      // 坐标拖拽在同一 inputSim owner 内显式按下/移动/释放，异常时也必须释放按键和鼠标。
-      await prepareCoordinatePointer(context, sim, from, true);
-      const held = [];
-      let mousePressed = false;
-      try {
-        for (const modifier of params.modifiers) {
-          await observer.verifyInput(context, from.resolved, { targets: [from, to] });
-          checkActive(context);
-          await sim.keyDown(modifier);
-          context.sent = true;
-          held.push(modifier);
-        }
-        // 修饰键循环为空时也要复核终点，否则移动到起点后浮现的其他控件会接收拖放。
-        await observer.verifyInput(context, from.resolved, { targets: [from, to] });
+      if (smooth) {
+        await prepareCoordinatePointer(context, sim, from, true);
+      } else {
+        await verify();
         checkActive(context);
-        await sim.mouseDown("left");
+        await sim.moveTo(from.nativeTarget);
         context.sent = true;
-        mousePressed = true;
-        await moveAlongConfiguredPath(context, sim, from.nativeTarget, to.nativeTarget);
-      } finally {
-        await releasePressedInputs(sim, held, mousePressed);
+        rememberCoordinateTarget(from);
       }
+      // 移动到起点后必须同时复核终点。即使没有修饰键也不能省略。
+      await verify();
+      await withPressedInputs(sim, async (inputs) => {
+        await holdModifiers(context, inputs, params.modifiers, verify);
+        checkActive(context);
+        await inputs.mouseDown("left");
+        context.sent = true;
+        checkActive(context);
+        if (smooth) await moveAlongConfiguredPath(context, sim, from.nativeTarget, to.nativeTarget);
+        else await sim.moveTo(to.nativeTarget);
+      });
       rememberCoordinateTarget(to);
     });
     return completeAction(params, context, from);
@@ -245,7 +275,10 @@ export function createProducerActions({
       if (target) {
         if (target.kind === "element") {
           await observer.verifyInput(context, resolved, { targets: [target] });
-          await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
+          // 语音组合动作已完成点击。此处再聚焦会把人手刚切走的焦点抢回来，改由下方现场复核。
+          if (!context.requireForeground) {
+            await invokeAction(context, () => target.nativeTarget.focus(), "ACTION_UNAVAILABLE");
+          }
         } else {
           await invokeAction(context, async () => {
             await prepareCoordinatePointer(context, sim, target);
@@ -306,27 +339,29 @@ export function createProducerActions({
       // 重复输入之间允许 Broker 收到停止请求。失焦即结束，不能自动重新夺回焦点。
       if (count) await yieldToBroker();
       await observer.verifyInput(context, resolved, { keyboard: true });
-      if (params.holdSeconds > 0) {
-        const pressed = [];
-        try {
-          for (const held of params.chord.held) {
-            await invokeAction(context, () => sim.keyDown(held));
-            pressed.push(held);
-            // 组合键先按修饰键，再遇到窗口切换时必须经 finally 释放，不能继续派发。
-            await observer.verifyInput(context, resolved, { keyboard: true });
-          }
-          await invokeAction(context, () => sim.keyDown(params.chord.key));
-          pressed.push(params.chord.key);
-          await actionDelay(context, params.holdSeconds * 1000, delay);
-        } catch (error) {
-          throw mapXa11yError(error, "INTERNAL", true);
-        } finally {
-          await releasePressedInputs(sim, pressed);
-        }
-      } else if (params.chord.held.length > 0) {
-        await invokeAction(context, () => sim.chord(params.chord.key, params.chord.held));
+      const { key, held } = params.chord;
+      // 短组合与长按共用按键清理，避免原生整段快捷键中途失败时遗留 Alt 等修饰键。
+      if (
+        params.holdSeconds > 0 ||
+        (supportsKeyPairs(sim) &&
+          (held.length > 0 || ["Ctrl", "Shift", "Alt", "Meta"].includes(key)))
+      ) {
+        await invokeAction(context, () =>
+          withPressedInputs(sim, async (inputs) => {
+            await holdModifiers(context, inputs, held, () =>
+              observer.verifyInput(context, resolved, { keyboard: true }),
+            );
+            checkActive(context);
+            await inputs.keyDown(key);
+            context.sent = true;
+            if (params.holdSeconds > 0)
+              await actionDelay(context, params.holdSeconds * 1000, delay);
+          }),
+        );
+      } else if (held.length > 0) {
+        await invokeAction(context, () => sim.chord(key, held));
       } else {
-        await invokeAction(context, () => sim.press(params.chord.key));
+        await invokeAction(context, () => sim.press(key));
       }
     }
     return completeAction(params, context, targetResolution);

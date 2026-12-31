@@ -1176,17 +1176,28 @@ test("uses xa11y inputSim for drag, raw click, key and event typing", async () =
   );
   await producer.dispatch("key", { text: "ctrl+a", repeat: 2, app_ref: appRef() }, context());
 
-  assert.deepEqual(
-    fixture.log.find(([name]) => name === "input.click"),
-    ["input.click", fixture.button, { button: "right", count: 2, held: ["Shift"] }],
-  );
-  assert.deepEqual(
-    fixture.log.find(([name]) => name === "input.drag"),
-    ["input.drag", fixture.button, fixture.field, { held: ["Ctrl"] }],
-  );
+  assert.deepEqual(fixture.log.filter(([name]) => name.startsWith("input.")).slice(0, 9), [
+    ["input.keyDown", "Shift"],
+    ["input.click", fixture.button, { button: "right", count: 2, held: [] }],
+    ["input.keyUp", "Shift"],
+    ["input.moveTo", fixture.button],
+    ["input.keyDown", "Ctrl"],
+    ["input.mouseDown", "left"],
+    ["input.moveTo", fixture.field],
+    ["input.mouseUp", "left"],
+    ["input.keyUp", "Ctrl"],
+  ]);
   assert.ok(fixture.log.some((entry) => entry[0] === "input.click" && entry[1][0] === 15));
   assert.ok(fixture.log.some((entry) => entry[0] === "input.typeText" && entry[1] === "raw"));
-  assert.equal(fixture.log.filter(([name]) => name === "input.chord").length, 2);
+  assert.deepEqual(
+    fixture.log.filter(([name]) => name.startsWith("input.")).slice(-8),
+    Array.from({ length: 2 }, () => [
+      ["input.keyDown", "Ctrl"],
+      ["input.keyDown", "a"],
+      ["input.keyUp", "a"],
+      ["input.keyUp", "Ctrl"],
+    ]).flat(),
+  );
 });
 
 for (const platform of ["darwin", "win32", "linux"]) {
@@ -1738,6 +1749,7 @@ test("releases pressed modifiers when a held key chord fails midway", async () =
     [
       ["input.keyDown", "Ctrl"],
       ["input.keyDown", "a"],
+      ["input.keyUp", "a"],
       ["input.keyUp", "Ctrl"],
     ],
   );
@@ -2483,3 +2495,170 @@ for (const failure of ["keyUp", "mouseUp"]) {
     );
   });
 }
+
+for (const [method, input, failAt] of [
+  ["key", { text: "Alt+Tab" }, "keyDown"],
+  ["key", { text: "Ctrl+Shift+w", hold_seconds: 1 }, "keyDown"],
+  ["left_click", { target: 1, strategy: "event", modifiers: "Alt" }, "keyDown"],
+  ["left_click_drag", { from_target: [5, 6], to: [100, 80], modifiers: "Alt" }, "mouseDown"],
+]) {
+  test(`stop waits for unresolved ${input.text ?? method} ${failAt} and releases exactly attempted input`, async (t) => {
+    const f = createFixture();
+    const producer = f.createProducer({ motionProfile: "smooth" });
+    const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+    t.after(() => backend.dispose());
+    await observe(producer, "session-a", { include_screenshot: true });
+    const pending = Promise.withResolvers();
+    const returned = Promise.withResolvers();
+    const down = f.input[failAt];
+    f.input[failAt] = async (key) => {
+      await down(key);
+      pending.resolve();
+      await returned.promise;
+      throw namedError("PlatformError", "no receipt");
+    };
+    const request = backend.execute({
+      method,
+      input: { ...input, app_ref: appRef() },
+      context: context(),
+    });
+    await Promise.race([
+      pending.promise,
+      request.then(() => assert.fail("missing staged dispatch")),
+    ]);
+    const stop = backend.execute({
+      method: "stop_computer_control",
+      input: {},
+      context: context(),
+    });
+    const close = backend.close_session({ context: context() });
+    assert.deepEqual(
+      f.log.filter(([name]) => name.endsWith("Up")),
+      [],
+    );
+    returned.resolve();
+    const [failure, stopped, closed] = await Promise.allSettled([request, stop, close]);
+    assert.equal(failure.status, "rejected");
+    assert.equal(failure.reason.possiblySent, true);
+    assert.equal(failure.reason.retryable, false);
+    assert.equal(stopped.status, "fulfilled");
+    assert.equal(closed.status, "fulfilled");
+    const key = input.hold_seconds ? "Ctrl" : "Alt";
+    assert.deepEqual(
+      f.log.filter(([name]) => name.endsWith("Down") || name.endsWith("Up")),
+      [
+        ["input.keyDown", key],
+        ...(failAt === "mouseDown"
+          ? [
+              ["input.mouseDown", "left"],
+              ["input.mouseUp", "left"],
+            ]
+          : []),
+        ["input.keyUp", key],
+      ],
+    );
+  });
+}
+
+test("connection loss after the first modifier aborts a short chord, without pressing the next key", async (t) => {
+  const f = createFixture();
+  const producer = f.createProducer();
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  t.after(() => backend.dispose());
+  const disconnect = new AbortController();
+  const down = f.input.keyDown;
+  f.input.keyDown = async (key) => {
+    await down(key);
+    disconnect.abort();
+  };
+  await assert.rejects(
+    backend.execute(
+      {
+        method: "key",
+        input: { text: "Alt+Tab", app_ref: appRef() },
+        context: context(),
+      },
+      { connectionSignal: disconnect.signal },
+    ),
+    { possiblySent: true, retryable: false },
+  );
+  assert.deepEqual(f.log, [
+    ["input.keyDown", "Alt"],
+    ["input.keyUp", "Alt"],
+  ]);
+});
+
+test("a modifier explicitly rejected before dispatch is never released; aliases cannot hold twice", async (t) => {
+  const f = createFixture();
+  const producer = f.createProducer();
+  t.after(() => producer.dispose());
+  f.input.keyDown = async (key) => {
+    f.log.push(["input.keyDown", key]);
+    if (key === "Shift") throw Object.assign(new Error("not sent"), { possiblySent: false });
+  };
+  await assert.rejects(
+    producer.dispatch(
+      "key",
+      { text: "ctrl+shift+a", hold_seconds: 1, app_ref: appRef() },
+      context(),
+    ),
+  );
+  assert.deepEqual(f.log, [
+    ["input.keyDown", "Ctrl"],
+    ["input.keyDown", "Shift"],
+    ["input.keyUp", "Ctrl"],
+  ]);
+  f.log.length = 0;
+  await expectCode(
+    producer.dispatch("key", { text: "ctrl+control+a", app_ref: appRef() }, context()),
+    "INVALID_REQUEST",
+  );
+  await expectCode(
+    producer.dispatch("key", { text: "alt+option", app_ref: appRef() }, context()),
+    "INVALID_REQUEST",
+  );
+  assert.deepEqual(f.log, []);
+});
+
+test("legacy simulators keep atomic shortcuts and drags without speculative key or mouse releases", async (t) => {
+  const f = createFixture();
+  delete f.input.keyDown;
+  delete f.input.mouseDown;
+  const producer = f.createProducer();
+  t.after(() => producer.dispose());
+  await observe(producer, "session-a", { include_screenshot: true });
+  await producer.dispatch("key", { text: "Ctrl+a", app_ref: appRef() }, context());
+  await producer.dispatch(
+    "left_click_drag",
+    { from_target: 1, to: 3, modifiers: "Ctrl", app_ref: appRef() },
+    context(),
+  );
+  assert.deepEqual(
+    f.log.filter(([name]) => name.startsWith("input.")),
+    [
+      ["input.chord", "a", ["Ctrl"]],
+      ["input.drag", f.button, f.field, { held: ["Ctrl"] }],
+    ],
+  );
+});
+
+test("foreground-only voice typing never refocuses the field", async () => {
+  for (const mode of ["safe", "missing", "password", "disabled"]) {
+    const f = createFixture();
+    f.field.focused = mode !== "missing";
+    f.field.sensitive = mode === "password";
+    f.field.enabled = mode !== "disabled";
+    const focused = mode === "safe";
+    const producer = f.createProducer();
+    await observe(producer);
+    const run = producer.dispatch(
+      "type",
+      { target: 3, app_ref: appRef(), strategy: "event", text: "fixture" },
+      { ...context(), requireForeground: true },
+    );
+    if (focused) await run;
+    else await assert.rejects(run, { code: "FOREGROUND_REQUIRED" });
+    assert.deepEqual(f.log, focused ? [["input.typeText", "fixture"]] : []);
+    await producer.dispose();
+  }
+});

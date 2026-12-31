@@ -2,26 +2,50 @@ import { setTimeout as wait } from "node:timers/promises";
 import { CuaHelperError } from "../../broker/broker-protocol.js";
 import { InputReleaseError, mapXa11yError, producerError } from "./producer-errors.js";
 
-export async function releasePressedInputs(sim, pressed, mousePressed = false) {
-  // 原来的 failure ??= error 会被先到的取消错误占位，导致释放失败后仍报告停止成功。
-  // 清理不受取消信号控制，先尝试释放所有输入，再将任何释放失败优先传给等待者。
-  let pointerFailed = false;
-  let keyboardFailed = false;
-  if (mousePressed) {
+export function supportsKeyPairs(sim) {
+  return typeof sim.keyDown === "function" && typeof sim.keyUp === "function";
+}
+
+// 原生按下可能已生效，但在 Promise 返回前被取消或拒绝。必须在调用前登记，
+// 只有明确未派发时才能撤销登记。每项仅在本动作的 finally 中逆序释放一次。
+export async function withPressedInputs(sim, work) {
+  const pending = [];
+  async function down(device, name) {
+    const press = device === "key" ? "keyDown" : "mouseDown";
+    const release = device === "key" ? "keyUp" : "mouseUp";
+    if (typeof sim[press] !== "function" || typeof sim[release] !== "function") {
+      throw producerError("ACTION_UNAVAILABLE", "Paired input is unavailable");
+    }
+    pending.push({ release, name });
     try {
-      await sim.mouseUp("left");
-    } catch {
-      pointerFailed = true;
+      await sim[press](name);
+    } catch (error) {
+      if (error?.possiblySent === false || error?.actionSent === false) pending.pop();
+      throw error;
     }
   }
-  for (const key of pressed.toReversed()) {
-    try {
-      await sim.keyUp(key);
-    } catch {
-      keyboardFailed = true;
-    }
+  try {
+    return await work({
+      keyDown: (key) => down("key", key),
+      mouseDown: (button) => down("mouse", button),
+    });
+  } finally {
+    await releasePending();
   }
-  if (pointerFailed || keyboardFailed) throw new InputReleaseError(keyboardFailed, pointerFailed);
+
+  async function releasePending() {
+    let keyboardFailed = false;
+    let pointerFailed = false;
+    for (const { release, name } of pending.reverse()) {
+      try {
+        await sim[release](name);
+      } catch {
+        if (release === "keyUp") keyboardFailed = true;
+        else pointerFailed = true;
+      }
+    }
+    if (pointerFailed || keyboardFailed) throw new InputReleaseError(keyboardFailed, pointerFailed);
+  }
 }
 
 // 取消只能阻止尚未派发的步骤，不能推断原生层已经撤销收到的输入。

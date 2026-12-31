@@ -113,3 +113,70 @@ test("lost lease or cancellation must never dispatch", async () => {
   );
   await assert.rejects(paste({ ...request, checkActive: async () => {} }), { possiblySent: false });
 });
+
+for (const scenario of [
+  "success",
+  "cancel",
+  "clipboard changed",
+  "focus lost",
+  "error",
+  "release failure",
+]) {
+  test(`paste releases only attempted keys before the clipboard lease on ${scenario}`, async () => {
+    const controller = new AbortController();
+    const events = [];
+    const adapter = createPasteAdapter(
+      {
+        inputSim: () => ({
+          chord: () => assert.fail("unchecked chord"),
+          async keyDown(key) {
+            events.push("down " + key);
+            if (key === "Meta" && scenario === "cancel") controller.abort();
+            if (key === "v" && scenario === "error") throw new Error("missing receipt");
+          },
+          async keyUp(key) {
+            events.push("up " + key);
+            if (scenario === "release failure" && key === "v") throw new Error("cannot release");
+          },
+          async dispose() {
+            events.push("dispose");
+            if (scenario === "release failure") throw new Error("cleanup");
+          },
+        }),
+      },
+      {
+        platform: "darwin",
+        desktop: {
+          acquire: async () => ({
+            verify: async () => scenario !== "clipboard changed" || !events.includes("down Meta"),
+            release: () => events.push("clipboard"),
+          }),
+        },
+      },
+    );
+    const result = adapter({
+      ...request,
+      signal: controller.signal,
+      readFocus: async () => (events.includes("up v") ? "after" : "before"),
+      checkActive: async () => {
+        if (scenario === "focus lost" && events.includes("down Meta"))
+          throw new Error("lost focus");
+      },
+    });
+    if (scenario === "success") await result;
+    else if (scenario === "release failure")
+      await assert.rejects(result, {
+        details: { reason: "input_release_failed", keyboard: true, pointer: false },
+      });
+    else await assert.rejects(result, { possiblySent: true, retryable: false });
+    assert.deepEqual(events, [
+      "down Meta",
+      ...(["cancel", "clipboard changed", "focus lost"].includes(scenario)
+        ? []
+        : ["down v", "up v"]),
+      "up Meta",
+      "clipboard",
+      "dispose",
+    ]);
+  });
+}

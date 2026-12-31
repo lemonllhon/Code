@@ -441,6 +441,15 @@ export function createProducerObserver({
     checkOverlays(target.frame?.guard ?? baselines.get(context.key)?.get(current.targetKey), tree);
     if (!field) return verifyStillForeground(context, resolved, target.frame);
     const focus = keyboardFocus(tree.entries);
+    if (context.requireForeground && target.kind === "element") {
+      // 语音输入要求明确的、当前仍然可编辑的同一焦点。无焦点不能作为“没有冲突”放行。
+      if (!focus?.row.editable || focus.row.sensitive || !focus.row.visible || !focus.row.enabled)
+        throw producerError("FOREGROUND_REQUIRED", "An active editable field is required");
+      checkFocus(
+        { field, entries: target.snapshot.entries },
+        { field: focus, entries: tree.entries },
+      );
+    }
     // Electron 的可编辑 UIA 控件可能没有 stableId。原位置仍有未聚焦的
     // 编辑框，而实际获得焦点的是另一位置时，不能把两者视为同一个控件。
     const differentField =
