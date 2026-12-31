@@ -90,7 +90,23 @@ export function decodeStrictAudioPcmBase64(value: string): Uint8Array | null {
   return decoded.length > 0 ? decoded : null;
 }
 
-import { desktopAssistantThemeTokensSchema } from "./settings.js";
+// 修复原因：settings.ts 已单向依赖 bridgeSchemas.ts，若反向导入会形成 ESM 循环依赖导致顶层求值报 undefined.optional()。
+const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const desktopAssistantThemeTokensSchema = z
+  .object({
+    bg: hexColorSchema,
+    surface: hexColorSchema,
+    surfaceHover: hexColorSchema,
+    border: hexColorSchema,
+    fg: hexColorSchema,
+    subtle: hexColorSchema,
+    muted: hexColorSchema,
+    accent: hexColorSchema,
+    btnFg: hexColorSchema,
+  })
+  .strict();
+export type DesktopAssistantThemeTokens = z.infer<typeof desktopAssistantThemeTokensSchema>;
 
 const bindingHeaderShape = {
   bindingId: nonEmptyIdSchema,
