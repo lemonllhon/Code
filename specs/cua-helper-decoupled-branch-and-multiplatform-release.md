@@ -1,10 +1,14 @@
 # Computer Use Helper 独立分支解耦与六平台线上统一发行
 
-## L-GO 接入 Helper 1.0.11
+## L-GO 接入 Helper 1.0.12
 
-- 桌面构建由 `packages/desktop/resources/cua-helper-release.json` 统一固定 Helper 1.0.11。GitHub 标签 [cua-helper-v1.0.11](https://github.com/lemonllhon/Code/tree/cua-helper-v1.0.11) 对应提交 `2f4fdb40f`。正式构建须有六平台发行收据并通过版本、标签和归档摘要校验。未取得对应发行包时禁止回退到 1.0.10。
-- Helper 1.0.11 增加输入中断清理及 Windows 原生浏览器标签关闭按钮复核。内置插件 0.1.2 和小窗最低兼容版本 1.0.10 独立维护。能力仍以已认证的握手为准。
-- 验收覆盖 1.0.10 有效摘要的旧归档被拒绝、1.0.11 的版本握手、设备锁、停止释放、原生标签复核和六平台模拟收据。
+- 桌面构建只在 `packages/desktop/resources/cua-helper-release.json` 固定 1.0.12。[cua-helper-v1.0.12](https://github.com/lemonllhon/Code/tree/cua-helper-v1.0.12) 和发布分支已核对提交 `b4b8b873b`。标签触发六平台构建，正式导入仍须核对远端标签、发行收据和归档摘要，禁止回退到旧版。
+- 1.0.12 增加[后台控件派发前校验](computer-use-context-guard.md#跨平台后台控件操作)，在满足完整控件树复核条件时支持没有稳定 ID 的后台控件。应用接收动作后可能获得焦点。内置插件保持 0.1.3，小窗最低兼容版本保持 1.0.10。
+- 验收覆盖 1.0.12 的版本握手、六平台模拟收据、后台操作和接管。即使摘要正确，也必须拒绝旧版 1.0.11 归档。
+
+## 上一版 Helper 1.0.11
+
+- 标签 [cua-helper-v1.0.11](https://github.com/lemonllhon/Code/tree/cua-helper-v1.0.11) 对应提交 `2f4fdb40f`，增加输入中断清理及 Windows 原生浏览器标签关闭按钮复核。
 
 ## 2026-12-30 桌面接入 Helper 1.0.10
 
@@ -48,20 +52,20 @@ afterPack → 登记摘要 → 可选 afterSign 即刻检查 → afterAllArtifac
 
 ```text
 [cua-helper 独立分支（唯一 Helper 产物所有者）]
-Helper 源码 + package.json(1.0.11) + pnpm-lock.yaml + mise.toml
-  ── git tag cua-helper-v1.0.11 ──► cua-helper-release.yml
+Helper 源码 + package.json(1.0.12) + pnpm-lock.yaml + mise.toml
+  ── git tag cua-helper-v1.0.12 ──► cua-helper-release.yml
        ├─ Job 1: build-linux-xa11y (manylinux_2_28 编译并实测加载 linux-x64 / linux-arm64 .node)
        ├─ Job 2: build (6 平台矩阵原生构建 + 签名/封印 + 归档往返与预检冒烟校验)
-       │    ├─ LCode-Computer-Use-1.0.11-darwin-{arm64,x64}.zip (签名 SEA .app + Swift PiP)
-       │    ├─ LCode-Computer-Use-1.0.11-win32-{x64,arm64}.zip  (轻量运行时闭包 + 可选 Authenticode + runtime-manifest.json)
-       │    └─ LCode-Computer-Use-1.0.11-linux-{x64,arm64}.zip  (轻量运行时闭包 + GLIBC<=2.28 .node + runtime-manifest.json)
+       │    ├─ LCode-Computer-Use-1.0.12-darwin-{arm64,x64}.zip (签名 SEA .app + Swift PiP)
+       │    ├─ LCode-Computer-Use-1.0.12-win32-{x64,arm64}.zip  (轻量运行时闭包 + 可选 Authenticode + runtime-manifest.json)
+       │    └─ LCode-Computer-Use-1.0.12-linux-{x64,arm64}.zip  (轻量运行时闭包 + GLIBC<=2.28 .node + runtime-manifest.json)
        └─ Job 3: publish ──► 发布 6 个 ZIP + cua-helper-release.json (schemaVersion: 2, sourceCommit, sourceId, assets)
 
 [主分支 L-GO / main（客户端契约与桌面安装包消费者）]
-packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.11" })
+packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.12" })
   ├─ GitHub Actions (desktop-release.yml, 6 平台统一):
   │    cua-helper-release-registry.mjs fetch <platform> <arch>
-  │      ──► 校验 tagCommit(cua-helper-v1.0.11) === receipt.sourceCommit
+  │      ──► 校验 tagCommit(cua-helper-v1.0.12) === receipt.sourceCommit
   │      ──► 校验 GitHub Release asset digest === receipt.assets[target].sha256 === 本地下载文件 SHA-256
   │      ──► electron-builder afterPack 原样解压嵌入并核对内部 runtime-manifest.json / codesign
   │      ──► electron-builder afterSign 复核嵌入目录摘要未发生任何字节变化
@@ -71,8 +75,8 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.11" })
        │    若需调试未发布 Helper 源码，支持 LCODE_CUA_DEV_ROOT 指向 cua-helper worktree
        └─ 本地 pnpm bundle:desktop:
             ① 显式 LCODE_CUA_HELPER_ARCHIVE + LCODE_CUA_HELPER_SHA256
-            ② 本地已校验缓存 ~/.lcode/cache/cua-helper/1.0.11/<platform>-<arch>/
-            ③ 自动从线上 cua-helper-v1.0.11 Release 拉取并写入本地缓存
+            ② 本地已校验缓存 ~/.lcode/cache/cua-helper/1.0.12/<platform>-<arch>/
+            ③ 自动从线上 cua-helper-v1.0.12 Release 拉取并写入本地缓存
             ④ 离线或标签尚未推送远端时，自动从 LCODE_CUA_DEV_ROOT 或本地 git 分支 cua-helper 临时构建归档并缓存
 ```
 
@@ -84,7 +88,7 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.11" })
 
 `cua-helper` 为 orphan 分支，目录结构自包含：
 
-- `package.json`（`name: "@lcode/lcode-cua"`, `version: "1.0.11"`, `lcodeCuaRuntime` schema 1）、`pnpm-lock.yaml`、`mise.toml`（锁定 Node 版本）、`tsconfig.json`、`LICENSE`。
+- `package.json`（`name: "@lcode/lcode-cua"`, `version: "1.0.12"`, `lcodeCuaRuntime` schema 1）、`pnpm-lock.yaml`、`mise.toml`（锁定 Node 版本）、`tsconfig.json`、`LICENSE`。
 - `helper-entry.js`、`xa11y-native-loader.js`、`src/helper/**`、`src/pip/**`、`src/contracts/**`、`src/broker/{broker-protocol,broker-health,broker-client}.js`、`src/testing/**` 及对应单元测试。
 - `build/icon.icns`、`build/entitlements.mac.inherit.plist`、`native/macos-cua-pip-presenter/main.swift`。
 - `scripts/release-inputs.mjs`、`scripts/macos-helper-app.mjs`、`scripts/node-runtime-assets.mjs`、`scripts/release-artifact.mjs`、`scripts/release-registry.mjs` 及测试。
@@ -97,16 +101,16 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.11" })
 ```json
 {
   "schemaVersion": 2,
-  "version": "1.0.11",
+  "version": "1.0.12",
   "sourceId": "<64-hex-sha256-of-cua-helper-branch-inputs>",
   "sourceCommit": "<40-hex-git-commit-of-cua-helper-tag>",
   "assets": {
-    "darwin-arm64": { "name": "LCode-Computer-Use-1.0.11-darwin-arm64.zip", "sha256": "<64-hex>" },
-    "darwin-x64": { "name": "LCode-Computer-Use-1.0.11-darwin-x64.zip", "sha256": "<64-hex>" },
-    "win32-x64": { "name": "LCode-Computer-Use-1.0.11-win32-x64.zip", "sha256": "<64-hex>" },
-    "win32-arm64": { "name": "LCode-Computer-Use-1.0.11-win32-arm64.zip", "sha256": "<64-hex>" },
-    "linux-x64": { "name": "LCode-Computer-Use-1.0.11-linux-x64.zip", "sha256": "<64-hex>" },
-    "linux-arm64": { "name": "LCode-Computer-Use-1.0.11-linux-arm64.zip", "sha256": "<64-hex>" }
+    "darwin-arm64": { "name": "LCode-Computer-Use-1.0.12-darwin-arm64.zip", "sha256": "<64-hex>" },
+    "darwin-x64": { "name": "LCode-Computer-Use-1.0.12-darwin-x64.zip", "sha256": "<64-hex>" },
+    "win32-x64": { "name": "LCode-Computer-Use-1.0.12-win32-x64.zip", "sha256": "<64-hex>" },
+    "win32-arm64": { "name": "LCode-Computer-Use-1.0.12-win32-arm64.zip", "sha256": "<64-hex>" },
+    "linux-x64": { "name": "LCode-Computer-Use-1.0.12-linux-x64.zip", "sha256": "<64-hex>" },
+    "linux-arm64": { "name": "LCode-Computer-Use-1.0.12-linux-arm64.zip", "sha256": "<64-hex>" }
   }
 }
 ```
@@ -147,9 +151,9 @@ afterPack → 解压与校验 → 清理旧目标一次 → rename 成功 → �
 ## 4. 验收场景
 
 1. **分支纯净度与自包含验证**：`cua-helper` 分支为无父提交 orphan 分支，`git ls-tree -r cua-helper` 不含任何 `packages/`、`apps/`、`crates/`、`cfworker-remote/` 等主软件文件；在独立目录检出 `cua-helper` 后，`pnpm test`、`pnpm lint` 及 `win32-x64` 发行归档构建与往返校验全部通过。
-2. **主分支零耦合验证**：修改主分支任意业务代码、`packages/lcode-cua` 客户端代码或桌面打包配置，不会改变 `cua-helper-v1.0.11` 收据校验结果；`cua-helper-release-registry.mjs fetch` 仅核对锁定的 `version: "1.0.11"`、远端标签提交、`cua-helper-release.json` 收据与各平台归档 SHA-256。
+2. **主分支零耦合验证**：修改主分支任意业务代码、`packages/lcode-cua` 客户端代码或桌面打包配置，不会改变 `cua-helper-v1.0.12` 收据校验结果；`cua-helper-release-registry.mjs fetch` 仅核对锁定的 `version: "1.0.12"`、远端标签提交、`cua-helper-release.json` 收据与各平台归档 SHA-256。
 3. **Windows / Linux / macOS 归档导入与防篡改验证**：单测覆盖六平台归档导入、摘要失配拒绝、错误平台/架构拒绝、路径穿越（Zip-Slip）拒绝、Linux `GLIBC > 2.28` 拒绝、`afterSign` 字节变动拒绝，以及 `windowsCuaDevRuntime.ts` 对独立发行 `runtime-manifest.json` 的启动校验。
 4. **本地无感构建与全仓门禁验证**：
    - 用已校验归档验证短时占用后成功导入、持续占用有界失败、目标冲突和非 Windows 宿主不重试。不覆盖重试期间新建的目标。每次导入都清理本轮暂存目录；若清理也因占用失败，单独警告并保留原始导入异常。仅清理失败时仍须阻止打包，避免将临时文件纳入产物。
-   - 未设置 `LCODE_CUA_HELPER_ARCHIVE` 且远端尚未发布 `cua-helper-v1.0.11` 时，本地解析器能通过本地缓存或本地 `cua-helper` 分支自动准备归档，不阻塞本地打包；而在 CI 严格模式下缺线上 Release 立即报错中止。
+   - 未设置 `LCODE_CUA_HELPER_ARCHIVE` 且远端尚未发布 `cua-helper-v1.0.12` 时，本地解析器能通过本地缓存或本地 `cua-helper` 分支自动准备归档，不阻塞本地打包；而在 CI 严格模式下缺线上 Release 立即报错中止。
    - 主分支 `pnpm test:release`、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、`node scripts/licenses.mjs check` 与 `pnpm verify:pre-push` 全部通过。
