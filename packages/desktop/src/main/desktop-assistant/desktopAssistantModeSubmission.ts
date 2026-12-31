@@ -297,7 +297,12 @@ export async function dispatchAssistantModeSubmission(params: {
         type: "createSession",
         payload: {
           workspaceId: params.workspaceIdentity?.trim() || params.workspacePath,
-          ...(params.modelSelection ? { config: { modelSelection: params.modelSelection } } : {}),
+          // 桌面助手默认以完全访问（yolo）运行，避免每步 mcp__node_repl__js 都弹常规高危确认；
+          // alwaysAsk / 显式交互 / 密码框拦截等关键安全边界仍按核心权限表强校验。
+          config: {
+            mode: "yolo",
+            ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
+          },
         },
         issuedAt: Date.now(),
       },
@@ -325,7 +330,7 @@ export async function dispatchAssistantModeSubmission(params: {
     finalText = [
       finalText,
       "",
-      "[Desktop Assistant Execution Discipline: keep actions direct and minimal. Do not call TodoWrite for quick desktop or browser tasks. Never write PowerShell/shell/user32 input scripts as a workaround for Computer Use. For web navigation or site search (e.g. YouTube/Baidu), prefer Browser Use or opening the direct search URL instead of clicking browser UI pixels step by step.]",
+      "[Desktop Assistant Execution Discipline: keep actions direct and minimal. Do not call TodoWrite for quick desktop or browser tasks. Never write PowerShell/shell/user32 input scripts as a workaround for Computer Use. For browser navigation, search, or closing/switching tabs (e.g. Chrome/Edge), prefer Browser Use, UIA perform_action, or keyboard shortcuts (Ctrl+W / Ctrl+Tab) instead of repeated raw mouse pixel clicks.]",
     ].join("\n");
   }
   if (reflex?.kind === "launchHint") {
@@ -353,6 +358,8 @@ export async function dispatchAssistantModeSubmission(params: {
       payload: {
         text: finalText,
         requestedDelivery,
+        mode: "yolo",
+        ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
         ...(toolDisallowlist ? { toolDisallowlist } : {}),
       },
       issuedAt: Date.now(),

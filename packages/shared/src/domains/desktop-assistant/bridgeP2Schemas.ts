@@ -225,6 +225,33 @@ export type DesktopAssistantOverlayEventPayload = z.infer<
   typeof desktopAssistantOverlayEventPayloadSchema
 >;
 
+export const desktopAssistantModelOptionSchema = z
+  .object({
+    providerId: nonEmptyIdSchema,
+    modelId: nonEmptyIdSchema,
+    label: displayNameSchema,
+    providerName: displayNameSchema,
+  })
+  .strict();
+export type DesktopAssistantModelOption = z.infer<typeof desktopAssistantModelOptionSchema>;
+
+export const desktopAssistantSelectedModelSchema = z
+  .object({
+    providerId: nonEmptyIdSchema,
+    modelId: nonEmptyIdSchema,
+  })
+  .strict();
+export type DesktopAssistantSelectedModel = z.infer<typeof desktopAssistantSelectedModelSchema>;
+
+export const assistantSelectModelSchema = z
+  .object({
+    type: z.literal("assistant.selectModel"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    selection: desktopAssistantSelectedModelSchema.nullable(),
+  })
+  .strict();
+
 export const hostOverlayEventSchema = z
   .object({
     type: z.literal("host.overlayEvent"),

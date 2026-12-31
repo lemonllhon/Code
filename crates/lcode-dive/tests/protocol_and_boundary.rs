@@ -544,6 +544,9 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             theme_tokens: None,
             locale: LocaleKind::ZhCn,
             model_display_name: Some("fixture-model".into()),
+            default_model_display_name: None,
+            selected_model: None,
+            model_options: None,
             voice_summary: VoiceSummary {
                 enabled: false,
                 available: false,
@@ -581,6 +584,9 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             theme_tokens: None,
             locale: LocaleKind::EnUs,
             model_display_name: Some("fixture-model".into()),
+            default_model_display_name: None,
+            selected_model: None,
+            model_options: None,
             voice_summary: VoiceSummary {
                 enabled: true,
                 available: true,
@@ -1098,6 +1104,9 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
             theme_tokens: None,
             locale: LocaleKind::ZhCn,
             model_display_name: Some("test-model".into()),
+            default_model_display_name: None,
+            selected_model: None,
+            model_options: None,
             voice_summary: VoiceSummary {
                 enabled: true,
                 available: true,
@@ -1249,4 +1258,109 @@ fn v2_phase2_click_through_overlay_renders_virtual_cursor_ripples_boxes_arrows_a
     assert!(overlay.tick(1.0 / 60.0, 350));
     assert!(!overlay.tick(1.0 / 60.0, 5_000));
     assert!(overlay.is_empty());
+}
+
+#[test]
+fn inline_model_picker_hit_targets_and_select_model_protocol_roundtrip() {
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: state.capabilities.clone(),
+            binding: Some(BindingSummary {
+                binding_id: "bind-model".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: true,
+                    act: true,
+                },
+            }),
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::ConfigSummary {
+            binding_id: "bind-model".into(),
+            binding_generation: 1,
+            config_revision: 1,
+            theme: ThemeKind::Light,
+            theme_tokens: None,
+            locale: LocaleKind::ZhCn,
+            model_display_name: None,
+            default_model_display_name: Some("GPT-5".into()),
+            selected_model: None,
+            model_options: Some(vec![
+                lcode_dive::protocol::ModelOption {
+                    provider_id: "openai".into(),
+                    model_id: "gpt-5".into(),
+                    label: "GPT-5".into(),
+                    provider_name: "OpenAI".into(),
+                },
+                lcode_dive::protocol::ModelOption {
+                    provider_id: "anthropic".into(),
+                    model_id: "claude-sonnet-4".into(),
+                    label: "Claude Sonnet 4".into(),
+                    provider_name: "Anthropic".into(),
+                },
+            ]),
+            voice_summary: VoiceSummary {
+                enabled: true,
+                available: true,
+                primary_channel_label: None,
+                fallback_count: 0,
+            },
+            computer_use_summary: lcode_dive::protocol::ComputerUseSummary {
+                enabled: true,
+                helper_compatible: true,
+                permissions_ready: true,
+            },
+            mode_capabilities: ModeCapabilities {
+                ask: true,
+                look: true,
+                act: true,
+            },
+            assistant_prefs: None,
+        })
+        .unwrap();
+
+    let closed = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    let chip = closed
+        .hits
+        .iter()
+        .find(|h| h.hit == NotchHit::ToggleModelPicker)
+        .expect("model chip hit target present");
+    assert_eq!(
+        closed.hit_test(chip.rect.x + chip.rect.w * 0.5, chip.rect.y + chip.rect.h * 0.5),
+        NotchHit::ToggleModelPicker
+    );
+    if let Some(ir) = closed.input_rect {
+        assert!(chip.rect.y >= ir.y + ir.h, "model chip must not overlap input_rect");
+    }
+
+    state.toggle_model_picker();
+    let opened = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(opened.height > closed.height);
+    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelDefault));
+    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelItem(0)));
+    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelItem(1)));
+    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::OpenModelSettings));
+
+    state
+        .queue_select_model(
+            "sel-1",
+            Some(lcode_dive::protocol::ModelSelectionRef {
+                provider_id: "anthropic".into(),
+                model_id: "claude-sonnet-4".into(),
+            }),
+        )
+        .unwrap();
+    assert!(!state.model_picker_open);
+    assert_eq!(state.model_display_name.as_deref(), Some("Claude Sonnet 4"));
+    let outbound = state.drain_next_outbound().expect("selectModel frame queued");
+    let raw = serde_json::to_string(&outbound).unwrap();
+    let parsed = parse_assistant_to_host_line(&raw).unwrap();
+    assert_eq!(parsed, outbound);
 }

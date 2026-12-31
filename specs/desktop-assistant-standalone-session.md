@@ -12,27 +12,31 @@
    - 侧边栏入口与「设置 → 桌面助手」启动按钮在远端工作区下同样可用（仅保留「助手已关闭 / 组件缺失」等本地组件门禁，不再拦截远端工作区）。
    - 点小窗「主窗口」按钮唤起 LCode 主窗口；存在待处理审批时聚焦审批卡片。
 
-2. **轻量会话生命周期（启动即净 + 一键新对话）**
+2. **轻量会话生命周期（启动即净 + 一键新对话 + 默认完全访问）**
    - 每次启动桌面助手进程默认以 `draft-local-session` 起步，首句输入/说话时通过 Local Host 按需创建独立会话。
+   - 桌面助手的独立会话默认以 `mode: "yolo"`（完全访问）创建并发送轮次：常规工具调用（含 `mcp__node_repl__js`、Browser Use、常规桌面操作与命令）直接流畅执行，不再每步弹出「High risk tools require explicit approval」；仅在 `alwaysAsk`、需要用户交互或关键安全边界时才请求单次确认。
    - 展开面板右上角提供轻量「`+` 新对话」按钮：点击后发送 `assistant.resetSession`（或重置当前绑定会话为 `draft-local-session`），清空小窗进度摘要与待处理草稿外显，下一句即开启全新独立会话，避免上下文滚雪球导致单步推理变慢。
+   - 独立会话的 CUA 视觉反馈（点击穿透蓝色虚拟光标、点击涟漪、操作高亮框）优先路由至当前活跃独立小窗绑定；Windows 原生指针瞬借守卫在操作开始前对用户刚抬起的鼠标按键提供短宽容（≤ 320 ms），纯移动抗抖死区 24 物理像素，用户停手后 1.2 秒恢复，兼顾「人手一动立即让权」与「操作结束毫秒级归位并由蓝色虚拟光标指示」。
 
-3. **专属模型供应商与模型选择**
+3. **专属模型供应商与模型选择（设置页 + 悬浮小窗双入口双向同步）**
    - `desktopAssistantSettingsSchema` 新增可选字段 `modelSelection: modelSelectionSchema.nullable().optional()`：
      - 未设置或为 `null` 时跟随 LCode 全局默认模型；
-     - 已设置时在桌面助手创建独立会话（`createSession.config.modelSelection`）时优先应用该模型。
-   - 「设置 → 桌面助手」提供专属模型选择器（复用 LCode 统一的供应商/模型注册表 `ModelConfigSelect`），保存后立即通过 `host.configSummary.modelDisplayName` 刷新小窗显示，且在切换模型后新会话生效。
-   - Rust 展开面板底部操作条显示轻量模型芯片（展示当前模型名或「选择模型」），点击发送 `assistant.navigate("settings.assistant")` 直达「设置 → 桌面助手」选模型。
+     - 已设置时在桌面助手创建独立会话（`createSession.config.modelSelection`）及后续每轮发送（`sendText.modelSelection`）时优先应用该模型，切换后下一句立即生效。
+   - 「设置 → 桌面助手」的专属模型选择器直接读取 Local Host 的 `IModelSelectionService`（不依赖当前是否打开本地工作区，也不受远端 SSH 标签影响），显示完整的带边框下拉触发器（含当前生效模型名/「跟随 LCode 默认模型」），并内置「管理供应商」直达入口。
+   - `host.configSummary` 同步轻量只读模型目录摘要（`modelDisplayName`、`defaultModelDisplayName`、`selectedModel`、`modelOptions` 最多 48 条纯展示元数据，零密钥零网络）；Rust 展开面板底部模型芯片始终可见当前模型名或默认模型名（带 `▾`/`▴` 指示），点击后在悬浮小窗内直接展开内联模型选择列表（含「跟随 LCode 全局默认」、全部已配置模型、滚轮滚动及底部「管理模型供应商 ↗」）。
+   - 用户在小窗内点选模型后，Rust 发送 `assistant.selectModel`（`selection: { providerId, modelId } | null`），由 Local Host 校验补全后写入唯一配置源 `ISettingService`（`AppSettings.desktopAssistant.modelSelection`），同时向主窗口广播 `SettingsChanged` 并向小窗回推最新 `host.configSummary`，确保设置页与悬浮小窗始终一致。
 
 ## 状态所有权与事件顺序
 
-- **Main（`desktopAssistantMainController`）**：唯一持有独立助手目录解析、当前独立会话绑定代次（`bindingGeneration`）、`resetSession` 重置逻辑与主题/语言推送。
-- **Local Host（`desktopAssistantHostBridge`）**：唯一负责读取 `ISettingService` 中的 `desktopAssistant.modelSelection`、创建独立会话、执行 `sendText` 与回传会话进度/审批。
-- **Rust 小窗（`lcode-dive`）**：无业务持久状态，仅展示模型芯片、新对话按钮并发送 `assistant.resetSession` / `assistant.navigate`。
+- **Main（`desktopAssistantMainController`）**：唯一持有独立助手目录解析、当前独立会话绑定代次（`bindingGeneration`）、`resetSession` 重置逻辑、主题/语言推送及向主窗口广播 `SettingsChanged`。
+- **Local Host（`desktopAssistantHostBridge`）**：唯一负责读取 `IModelSelectionService` 目录与 `ISettingService` 中的 `desktopAssistant.modelSelection`、校验并持久化 `assistant.selectModel`、创建独立会话、执行 `sendText`（透传最新 `modelSelection`）与回传会话进度/审批。
+- **Rust 小窗（`lcode-dive`）**：无业务持久状态、零凭据/零网络，仅渲染主机下发的 `modelOptions` 与当前模型芯片，发送 `assistant.selectModel` / `assistant.resetSession` / `assistant.navigate`。
 
 ## 验收场景
 
 1. 主窗口处于远端 SSH 工作区或无本地工作区时，点击侧边栏桌面助手或全局快捷键仍可正常唤起并执行指令。
 2. 桌面助手运行期间，主窗口切换项目标签页或切换代码会话，桌面助手不重绑、不断麦、不丢任务，仅同步最新主题与语言。
-3. 在「设置 → 桌面助手」选择指定供应商与模型后，小窗模型芯片同步显示新模型名；点击小窗模型芯片直达「设置 → 桌面助手」。
-4. 点击展开面板「`+` 新对话」后，当前进度清空，下一句自动在全新独立会话中执行。
-5. 桌面助手发送的所有轮次（含“继续”）统一附带简洁执行纪律（禁刷 `TodoWrite`、禁写 PowerShell/user32 注入脚本、优先网页直达）。
+3. 打开「设置 → 桌面助手」（无论当前是否有本地工作区或是否处于远端标签），专属模型行清晰显示带边框下拉选择框、当前模型名或「跟随 LCode 默认模型」、完整供应商/模型菜单及「管理供应商」入口。
+4. 点击 Rust 悬浮小窗展开面板底部的模型芯片，在小窗内直接展开模型选择列表（不与原生输入框重叠），可直接点选「跟随 LCode 全局默认」或任意已配置模型，选中后立即生效并同步回设置页；点击底部「管理模型供应商 ↗」可唤起主窗口直达模型供应商设置。
+5. 点击展开面板「`+` 新对话」后，当前进度清空，下一句自动在全新独立会话中执行。
+6. 桌面助手发送的所有轮次（含“继续”）统一附带简洁执行纪律（禁刷 `TodoWrite`、禁写 PowerShell/user32 注入脚本、优先网页直达）。

@@ -5,7 +5,8 @@ use crate::protocol::{
     AssistantPrefsSummary, AssistantToHostMessage, BindingStateKind, BindingSummary,
     BridgeErrorCode, ComputerUseSummary, ControlAckStatus, ControlKind, CuaTurnSummary,
     DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
-    NavDestination, OverlayEventPayload, PendingApprovalSummary, ProgressPhase, SelectedTarget,
+    ModelOption, ModelSelectionRef, NavDestination, OverlayEventPayload, PendingApprovalSummary,
+    ProgressPhase, SelectedTarget,
     ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
     TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
     ThemeTokens, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
@@ -109,6 +110,11 @@ pub struct MinimalShellState {
     pub workspace_display_name: Option<String>,
     pub session_display_name: Option<String>,
     pub model_display_name: Option<String>,
+    pub default_model_display_name: Option<String>,
+    pub selected_model: Option<ModelSelectionRef>,
+    pub model_options: Vec<ModelOption>,
+    pub model_picker_open: bool,
+    pub model_picker_scroll: usize,
     pub step_summary: Option<String>,
     pub plan_summary: Option<String>,
     pub tool_summary: Option<String>,
@@ -181,6 +187,11 @@ impl MinimalShellState {
             workspace_display_name: None,
             session_display_name: None,
             model_display_name: None,
+            default_model_display_name: None,
+            selected_model: None,
+            model_options: Vec::new(),
+            model_picker_open: false,
+            model_picker_scroll: 0,
             step_summary: None,
             plan_summary: None,
             tool_summary: None,
@@ -415,10 +426,65 @@ impl MinimalShellState {
         self.cua_turn = None;
         self.takeover_state = None;
         self.pending_submit_request_id = None;
+        self.model_picker_open = false;
         self.enqueue_outbound(AssistantToHostMessage::ResetSession {
             request_id: request_id.into(),
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
+        })
+    }
+
+    pub fn toggle_model_picker(&mut self) {
+        self.model_picker_open = !self.model_picker_open;
+        if self.model_picker_open {
+            // 打开时自动把当前选中项滚入可视 6 行内，避免长列表找不到已选模型。
+            let selected_idx = self.selected_model.as_ref().and_then(|sel| {
+                self.model_options
+                    .iter()
+                    .position(|o| o.provider_id == sel.provider_id && o.model_id == sel.model_id)
+            });
+            let max_scroll = self.model_options.len().saturating_sub(6);
+            self.model_picker_scroll = selected_idx
+                .map(|idx| idx.saturating_sub(2).min(max_scroll))
+                .unwrap_or(0);
+        }
+    }
+
+    pub fn scroll_model_picker(&mut self, delta: isize) {
+        let max_scroll = self.model_options.len().saturating_sub(6);
+        let next = (self.model_picker_scroll as isize + delta).clamp(0, max_scroll as isize);
+        self.model_picker_scroll = next as usize;
+    }
+
+    /// 小窗内直选模型：立即乐观更新芯片文案并关闭菜单，交由 Local Host 校验并写入唯一配置源。
+    pub fn queue_select_model(
+        &mut self,
+        request_id: impl Into<String>,
+        selection: Option<ModelSelectionRef>,
+    ) -> Result<(), BridgeErrorCode> {
+        self.model_picker_open = false;
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.selected_model = selection.clone();
+        self.model_display_name = selection.as_ref().map(|sel| {
+            self.model_options
+                .iter()
+                .find(|o| o.provider_id == sel.provider_id && o.model_id == sel.model_id)
+                .map(|o| o.label.clone())
+                .unwrap_or_else(|| sel.model_id.clone())
+        });
+        self.enqueue_outbound(AssistantToHostMessage::SelectModel {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            selection,
         })
     }
 
@@ -937,6 +1003,9 @@ impl MinimalShellState {
                 theme_tokens,
                 locale,
                 model_display_name,
+                default_model_display_name,
+                selected_model,
+                model_options,
                 voice_summary,
                 computer_use_summary,
                 mode_capabilities,
@@ -950,6 +1019,17 @@ impl MinimalShellState {
                 self.theme_tokens = theme_tokens;
                 self.locale = locale;
                 self.model_display_name = model_display_name;
+                if default_model_display_name.is_some() {
+                    self.default_model_display_name = default_model_display_name;
+                }
+                self.selected_model = selected_model;
+                if let Some(options) = model_options {
+                    self.model_options = options;
+                    let max_scroll = self.model_options.len().saturating_sub(6);
+                    if self.model_picker_scroll > max_scroll {
+                        self.model_picker_scroll = max_scroll;
+                    }
+                }
                 self.voice_summary = Some(voice_summary);
                 self.computer_use_summary = Some(computer_use_summary);
                 if let Some(prefs) = assistant_prefs {

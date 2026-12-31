@@ -39,9 +39,10 @@ use windows::Win32::{
 
 // 只在本次动作的消息线程内保留介入与系统注入标志。回调不读键值、坐标、窗口或文本，
 // 不做 IPC，不拦截用户事件。Helper 1.0.10 的系统注入即使没有自定义标记也必须排除。
-// 修复原因：光电鼠标在桌面 1~3px 硬件微颤会发出非注入 WM_MOUSEMOVE，此前零阈值直接判为
-// paused_by_user 误杀动作；按键/滚轮/键盘仍零容忍立即让权，仅纯移动采用 12 物理像素抗抖死区。
-const MOUSE_MOVE_DEADZONE_PX: i32 = 12;
+// 修复原因：光电鼠标在桌面微颤或高 DPI 下轻微触碰会发出非注入 WM_MOUSEMOVE，此前 12px 阈值在
+// 150%+ 缩放屏幕上仅 8 逻辑像素仍容易误杀点击；提高到 24 物理像素抗抖，按键/滚轮/键盘仍零容忍立即让权。
+const MOUSE_MOVE_DEADZONE_PX: i32 = 24;
+const PRE_LEASE_RELEASE_GRACE_MS: u32 = 320;
 
 thread_local! {
     static HUMAN_INPUT: Cell<bool> = const { Cell::new(false) };
@@ -238,6 +239,13 @@ enum Command {
 }
 
 fn watch(id: u64, ready: Sender<PointerLeaseBeginOutcome>, end: Receiver<Command>) -> Outcome {
+    // 修复原因：用户刚点击悬浮窗按钮（如「允许一次」/「发送」）后立即进入下一次点击时，
+    // 手指可能在 50~250ms 内尚未完全松开左键；短暂等待按键自然释放再挂钩，避免首帧误判接管。
+    let mut waited_ms = 0u32;
+    while user_holding_input() && waited_ms < PRE_LEASE_RELEASE_GRACE_MS {
+        thread::sleep(std::time::Duration::from_millis(20));
+        waited_ms += 20;
+    }
     HUMAN_INPUT.set(false);
     INJECTED_POINTER.set(false);
     MOVE_ANCHOR.set(None);
@@ -371,13 +379,13 @@ mod tests {
     fn mouse_move_deadzone_ignores_sensor_jitter_but_yields_on_real_motion() {
         HUMAN_INPUT.set(false);
         MOVE_ANCHOR.set(Some((500, 500)));
-        observe_mouse_move(false, 0, 502, 499);
-        observe_mouse_move(false, 0, 508, 506);
+        observe_mouse_move(false, 0, 506, 496);
+        observe_mouse_move(false, 0, 518, 515);
         assert!(!HUMAN_INPUT.get());
         observe_mouse_move(true, 0, 900, 900);
-        observe_mouse_move(false, 0, 903, 901);
+        observe_mouse_move(false, 0, 910, 905);
         assert!(!HUMAN_INPUT.get());
-        observe_mouse_move(false, 0, 915, 901);
+        observe_mouse_move(false, 0, 926, 905);
         assert!(HUMAN_INPUT.get());
     }
 

@@ -12,6 +12,7 @@ use crate::protocol::{
 };
 use crate::state::MinimalShellState;
 
+mod model_picker;
 mod orb;
 mod voice;
 
@@ -157,6 +158,11 @@ pub enum NotchHit {
     Takeover,
     OpenSession,
     NewSession,
+    ToggleModelPicker,
+    SelectModelDefault,
+    SelectModelItem(usize),
+    ModelPickerScrollUp,
+    ModelPickerScrollDown,
     OpenModelSettings,
     OpenVoiceSettings,
     DraftBox,
@@ -581,9 +587,10 @@ pub fn target_logical_size(
                 0.0
             };
             let extra_target = if needs_target_card(state) { 60.0 } else { 0.0 };
+            let extra_picker = model_picker::picker_height(state);
             (
                 EXPANDED_W,
-                base + extra_progress + extra_notice + extra_approval + extra_target,
+                base + extra_progress + extra_notice + extra_approval + extra_target + extra_picker,
             )
         }
     }
@@ -676,16 +683,16 @@ fn render_island_inner(
         h: shell_h,
     };
     let shell_px = shell_logical.scaled(scale);
+    let extra_picker = model_picker::picker_height(state);
+    let expanded_base_h = target_logical_size(state, IslandMode::Expanded, detail, false).1 - extra_picker;
     // 弹簧过渡时禁止把终态的确认、发送等按钮画到尚未展开的区域。
+    // 展开态开关模型菜单时只改变底部高度，顶部与输入框保持稳定，不闪回折叠圆球。
     let ready = match mode {
         IslandMode::Idle => true,
         IslandMode::Compact => {
             shell_w + 1. >= voice::compact_width(state) && shell_h + 1. >= COMPACT_H
         }
-        IslandMode::Expanded => {
-            shell_w + 1. >= EXPANDED_W
-                && shell_h + 1. >= target_logical_size(state, mode, detail, false).1
-        }
+        IslandMode::Expanded => shell_w + 1. >= EXPANDED_W && shell_h + 1. >= expanded_base_h,
     };
     let radius = match mode {
         IslandMode::Idle => (shell_h * 0.5) * scale,
@@ -809,6 +816,8 @@ fn render_island_inner(
         );
         cursor_y += 24.;
     }
+    let is_light_shell =
+        (0.299 * pal.bg.0 as f32 + 0.587 * pal.bg.1 as f32 + 0.114 * pal.bg.2 as f32) > 128.0;
     // 内联审批确认卡（支持单次允许/拒绝，同时保留跳转 LCode 详情）
     if let Some(approval) = &state.pending_approval {
         let card = Rect {
@@ -825,6 +834,11 @@ fn render_island_inner(
             pal.warn,
             1.1 * scale,
         );
+        let warn_text = if is_light_shell {
+            (168, 92, 8)
+        } else {
+            (pal.warn.0, pal.warn.1, pal.warn.2)
+        };
         push_text(
             &mut texts,
             Rect {
@@ -838,7 +852,7 @@ fn render_island_inner(
                 if zh { "确认操作" } else { "Approval" },
                 approval.scope_display_name
             ),
-            (pal.warn.0, pal.warn.1, pal.warn.2),
+            warn_text,
             11.0,
             true,
             false,
@@ -1118,7 +1132,6 @@ fn render_island_inner(
     }
 
     // 一体化 Composer（浅色/暖米纸用纯白内底，深色用深沉底色，与面板和次级按钮拉开层次）
-    let is_light_shell = (0.299 * pal.bg.0 as f32 + 0.587 * pal.bg.1 as f32 + 0.114 * pal.bg.2 as f32) > 128.0;
     let composer_bg = if is_light_shell {
         (255, 255, 255, 255)
     } else {
@@ -1129,7 +1142,8 @@ fn render_island_inner(
             255,
         )
     };
-    let composer_h = (oy + shell_h - 14.0 - cursor_y).max(82.0);
+    let composer_bottom = oy + expanded_base_h.min(shell_h) - 14.0;
+    let composer_h = (composer_bottom - cursor_y).max(82.0);
     let draft_rect = Rect {
         x: ox + 14.0,
         y: cursor_y,
@@ -1336,49 +1350,49 @@ fn render_island_inner(
         h: send_size,
     };
     if !has_mid_action {
-        // 模型引导芯片：展示当前独立助手生效的模型（未指定则提示「选模型 ▾」），点击一键直达「设置 → 桌面助手」。
-        let raw_model = state
-            .model_display_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty());
-        let model_chip_label: String = match raw_model {
-            Some(name) => {
-                let mut chars = name.chars();
-                let clipped: String = chars.by_ref().take(15).collect();
-                if chars.next().is_some() {
-                    format!("{clipped}…")
-                } else {
-                    clipped
-                }
-            }
-            None => if zh { "选模型 ▾" } else { "Model ▾" }.to_string(),
-        };
+        // 模型芯片：展示当前生效模型（自定义或全局默认），点击在悬浮小窗内直接展开内联模型选择列表。
+        let model_chip_label = model_picker::chip_label(state);
         let hint_w = if zh { 62.0 } else { 72.0 };
         let model_x = mic_btn.x + mic_btn.w + 6.0;
         let max_model_w = (submit_btn.x - hint_w - 10.0 - model_x).max(0.0);
         if max_model_w >= 58.0 {
-            let desired_w = (model_chip_label.chars().count() as f32 * 8.2 + 22.0).clamp(68.0, 148.0);
+            let desired_w = (model_chip_label.chars().count() as f32 * 8.4 + 24.0).clamp(74.0, 168.0);
             let model_btn = Rect {
                 x: model_x,
                 y: bar_y + 2.0,
                 w: desired_w.min(max_model_w),
                 h: bar_h - 4.0,
             };
-            let model_bg = if hovered_hit == NotchHit::OpenModelSettings {
+            let model_bg = if state.model_picker_open || hovered_hit == NotchHit::ToggleModelPicker {
                 pal.surface_hover
             } else {
                 pal.surface
             };
+            let model_border = if state.model_picker_open {
+                pal.accent
+            } else {
+                pal.border
+            };
             fill_rounded(&mut pixmap, model_btn.scaled(scale), 13.0 * scale, model_bg);
-            push_hit(&mut hits, NotchHit::OpenModelSettings, model_btn);
+            stroke_rounded(
+                &mut pixmap,
+                model_btn.scaled(scale),
+                13.0 * scale,
+                model_border,
+                1.0 * scale,
+            );
+            push_hit(&mut hits, NotchHit::ToggleModelPicker, model_btn);
             push_text(
                 &mut texts,
                 model_btn,
                 model_chip_label,
-                pal.subtle,
+                if state.model_picker_open || hovered_hit == NotchHit::ToggleModelPicker {
+                    pal.fg
+                } else {
+                    pal.subtle
+                },
                 11.0,
-                false,
+                state.model_picker_open,
                 true,
             );
         }
@@ -1421,6 +1435,27 @@ fn render_island_inner(
             submit_btn.y + submit_btn.h * 0.5,
             scale,
             pal.btn_fg,
+        );
+    }
+
+    let avail_picker_h = oy + shell_h - 14.0 - (draft_rect.y + draft_rect.h + 8.0);
+    if state.model_picker_open && extra_picker > 12.0 && avail_picker_h + 6.0 >= extra_picker - 8.0 {
+        let picker_card = Rect {
+            x: draft_rect.x,
+            y: draft_rect.y + draft_rect.h + 8.0,
+            w: draft_rect.w,
+            h: (extra_picker - 8.0).max(40.0),
+        };
+        model_picker::render_picker(
+            state,
+            picker_card,
+            composer_bg,
+            pal,
+            scale,
+            hovered_hit,
+            &mut pixmap,
+            &mut hits,
+            &mut texts,
         );
     }
 

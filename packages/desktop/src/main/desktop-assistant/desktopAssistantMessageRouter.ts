@@ -8,6 +8,7 @@ import {
   type DesktopAssistantMode,
   type DesktopAssistantModeCapabilities,
   type DesktopAssistantNavDestination,
+  type DesktopAssistantSelectedModel,
   type DesktopAssistantTargetScope,
   type HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
@@ -87,6 +88,9 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     sessionId: string;
     bindingId: string;
     bindingGeneration: number;
+  }): Promise<{ status: "accepted" | "rejected"; reasonCode?: string }>;
+  selectModel?(params: {
+    selection: DesktopAssistantSelectedModel | null;
   }): Promise<{ status: "accepted" | "rejected"; reasonCode?: string }>;
   commitWindowBounds?(params: {
     ownerWindowId: number;
@@ -269,32 +273,32 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       if (current.latestProgress) ctx.send(current.latestProgress);
       return;
     }
-    if (msg.type === "assistant.resetSession") {
+    if (msg.type === "assistant.resetSession" || msg.type === "assistant.selectModel") {
       const cached = current.seenRequests.get(msg.requestId);
       if (cached) {
         ctx.send(cached);
         return;
       }
-      const res = ctx.hostPort.resetSession
-        ? await ctx.hostPort
-            .resetSession({
-              ownerHostId: current.ownerHostId,
-              workspacePath: current.workspacePath,
-              workspaceIdentity: current.workspaceIdentity,
-              sessionId: current.sessionId,
-              bindingId: msg.bindingId,
-              bindingGeneration: msg.bindingGeneration,
-            })
-            .catch(() => ({ status: "rejected" as const, reasonCode: "reset_failed" }))
-        : { status: "rejected" as const, reasonCode: "reset_unsupported" };
+      const isReset = msg.type === "assistant.resetSession";
+      const res = isReset
+        ? ctx.hostPort.resetSession
+          ? await ctx.hostPort
+              .resetSession({
+                ownerHostId: current.ownerHostId, workspacePath: current.workspacePath,
+                workspaceIdentity: current.workspaceIdentity, sessionId: current.sessionId,
+                bindingId: msg.bindingId, bindingGeneration: msg.bindingGeneration,
+              })
+              .catch(() => ({ status: "rejected" as const, reasonCode: "reset_failed" }))
+          : { status: "rejected" as const, reasonCode: "reset_unsupported" }
+        : ctx.hostPort.selectModel
+          ? await ctx.hostPort
+              .selectModel({ selection: msg.selection })
+              .catch(() => ({ status: "rejected" as const, reasonCode: "select_model_failed" }))
+          : { status: "rejected" as const, reasonCode: "select_model_unsupported" };
       const ack: HostToAssistantMessage = {
-        type: "host.controlAck",
-        requestId: msg.requestId,
-        bindingId: msg.bindingId,
-        bindingGeneration: msg.bindingGeneration,
-        controlKind: "resetSession",
-        status: res.status,
-        ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
+        type: "host.controlAck", requestId: msg.requestId, bindingId: msg.bindingId,
+        bindingGeneration: msg.bindingGeneration, controlKind: isReset ? "resetSession" : "selectModel",
+        status: res.status, ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
       };
       current.seenRequests.set(msg.requestId, ack);
       if (ctx.getBinding() === current && current.hostAlive) ctx.send(ack);

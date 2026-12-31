@@ -34,6 +34,9 @@ export async function pushAssistantConfigSummary(params: {
     ...(params.ctx?.themeTokens ? { themeTokens: params.ctx.themeTokens } : {}),
     locale: params.ctx?.locale ?? summary.locale,
     ...(modelDisplayName ? { modelDisplayName } : {}),
+    ...(summary.defaultModelDisplayName ? { defaultModelDisplayName: summary.defaultModelDisplayName } : {}),
+    ...(summary.selectedModel ? { selectedModel: summary.selectedModel } : {}),
+    ...(summary.modelOptions ? { modelOptions: summary.modelOptions } : {}),
     voiceSummary: summary.voiceSummary,
     computerUseSummary: {
       enabled: cua?.cuaEnabled ?? false,
@@ -200,6 +203,7 @@ export function createAssistantBridgeCallbacks(deps: {
   onPendingApprovalChange: (id: string | null) => void;
   onSessionCreated: NonNullable<DesktopAssistantHostBridgeLike["watchSession"]>;
   onResetSession?: (info: { bindingId: string; bindingGeneration: number }) => void;
+  onModelSelectionChanged?: () => void;
   emitState: () => void;
 }): DesktopAssistantHostBridgeCallbacks {
   return {
@@ -252,6 +256,7 @@ export function createAssistantBridgeCallbacks(deps: {
     onResetSession: (info) => {
       deps.onResetSession?.(info);
     },
+    onModelSelectionChanged: deps.onModelSelectionChanged,
   };
 }
 

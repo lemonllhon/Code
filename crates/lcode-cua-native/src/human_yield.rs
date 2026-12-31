@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::pointer_lease::LCODE_INJECTED_EXTRA_INFO;
 
-pub const DEFAULT_RESUME_IDLE_MS: u64 = 3_000;
-pub const HUMAN_MOVE_THRESHOLD_PX: i32 = 14;
+// 修复原因：此前 3 秒停手冷却过长，用户在小窗点完按钮抬手或轻碰鼠标后紧接着的下一击会连环触发
+// paused_by_user；改为 1200ms 在保持人工即时让权的同时显著降低连续操作误锁。
+pub const DEFAULT_RESUME_IDLE_MS: u64 = 1_200;
+pub const HUMAN_MOVE_THRESHOLD_PX: i32 = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

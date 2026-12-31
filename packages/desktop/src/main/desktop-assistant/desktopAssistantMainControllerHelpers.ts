@@ -33,6 +33,10 @@ export async function ensureStandaloneAssistantWorkspaceDir(
   await mkdir(dir, { recursive: true }).catch(() => undefined);
   return dir;
 }
+import type {
+  DesktopAssistantModelOption,
+  DesktopAssistantSelectedModel,
+} from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import type {
   ComponentProbeOptions,
@@ -80,6 +84,9 @@ export interface DesktopAssistantHostBridgeLike {
     };
     modelSelection?: ModelSelection;
     modelDisplayName?: string;
+    defaultModelDisplayName?: string;
+    selectedModel?: DesktopAssistantSelectedModel;
+    modelOptions?: DesktopAssistantModelOption[];
     bounds?: DesktopAssistantWindowBounds;
   }>;
   persistAssistantBounds?(bounds: DesktopAssistantWindowBounds): Promise<void>;
@@ -108,6 +115,7 @@ export interface DesktopAssistantMainControllerOptions {
   spawnProcess?: (options: SpawnAssistantBridgeOptions) => AssistantBridgeTransport;
   focusAndNavigateWindow: (windowId: number, event: DesktopAssistantNavigationEvent) => boolean;
   broadcastState: (channel: string, snapshot: DesktopAssistantRuntimeSnapshot) => void;
+  broadcastSettingsChanged?: () => void;
   managedInstallDir?: string;
   getDisplays?: () => readonly DesktopDisplayDescriptor[];
   verifyComponentHandshake?: (binaryPath: string) => Promise<boolean>;

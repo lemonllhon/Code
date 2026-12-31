@@ -131,6 +131,19 @@ export function createDesktopAssistantOverlayRouter(params: {
     }
     const candidates: Source[] = [...turns.values()].filter((turn) => turn.active && accepts(turn));
     if (candidates.length === 0) {
+      // 独立桌面助手已与主窗口项目解耦，windowContexts 不再包含其独立会话；
+      // 优先检查当前活跃的独立小窗绑定，确保蓝色虚拟光标与高亮框直达小窗覆盖层。
+      const binding = getCoordinator()?.getActiveBinding();
+      if (binding) {
+        const islandSource: Source = {
+          windowId: binding.ownerWindowId,
+          sessionId: binding.sessionId,
+          workspaceKey: binding.workspaceKey,
+        };
+        if (accepts(islandSource)) candidates.push(islandSource);
+      }
+    }
+    if (candidates.length === 0) {
       for (const [id, ctx] of windowContexts) {
         if (!ctx.sessionId || !ctx.workspacePath || !isLocalDesktopWorkspaceContext(ctx)) continue;
         const source = {

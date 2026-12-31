@@ -89,6 +89,7 @@ export function createAppDesktopAssistantController(deps: {
       if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
       if (win.isMinimized()) win.restore();
       win.show();
+      win.moveTop();
       win.focus();
       win.webContents.send(PlatformChannels.DesktopAssistantNavigate, event);
       return true;
@@ -97,6 +98,13 @@ export function createAppDesktopAssistantController(deps: {
       for (const win of deps.getApplicationWindows()) {
         if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
           win.webContents.send(channel, snapshot);
+        }
+      }
+    },
+    broadcastSettingsChanged: () => {
+      for (const win of deps.getApplicationWindows()) {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send(PlatformChannels.SettingsChanged);
         }
       }
     },

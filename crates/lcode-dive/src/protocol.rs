@@ -222,6 +222,22 @@ pub enum ThemeKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelOption {
+    pub provider_id: String,
+    pub model_id: String,
+    pub label: String,
+    pub provider_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSelectionRef {
+    pub provider_id: String,
+    pub model_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThemeTokens {
     pub bg: String,
     pub surface: String,
@@ -336,6 +352,7 @@ pub enum ControlKind {
     TakeOverComputerUse,
     ResolveApproval,
     ResetSession,
+    SelectModel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +500,13 @@ pub enum AssistantToHostMessage {
         binding_id: String,
         binding_generation: u64,
     },
+    #[serde(rename = "assistant.selectModel", rename_all = "camelCase")]
+    SelectModel {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
+        selection: Option<ModelSelectionRef>,
+    },
     #[serde(rename = "assistant.dictationStart", rename_all = "camelCase")]
     DictationStart {
         request_id: String,
@@ -603,8 +627,14 @@ pub enum HostToAssistantMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         theme_tokens: Option<ThemeTokens>,
         locale: LocaleKind,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         model_display_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_model_display_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected_model: Option<ModelSelectionRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_options: Option<Vec<ModelOption>>,
         voice_summary: VoiceSummary,
         computer_use_summary: ComputerUseSummary,
         mode_capabilities: ModeCapabilities,
@@ -907,6 +937,23 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 return invalid("Invalid navigate/reset fields");
             }
         }
+        AssistantToHostMessage::SelectModel {
+            request_id,
+            binding_id,
+            selection,
+            ..
+        } => {
+            if !non_empty_bounded(request_id, 256) || !non_empty_bounded(binding_id, 256) {
+                return invalid("Invalid selectModel header");
+            }
+            if let Some(sel) = selection {
+                if !non_empty_bounded(&sel.provider_id, 256)
+                    || !non_empty_bounded(&sel.model_id, 256)
+                {
+                    return invalid("Invalid selectModel selection");
+                }
+            }
+        }
         AssistantToHostMessage::DictationStart {
             request_id,
             binding_id,
@@ -1096,10 +1143,40 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
                 }
             }
         }
-        HostToAssistantMessage::BindingUpdated { binding_id, .. }
-        | HostToAssistantMessage::ConfigSummary { binding_id, .. } => {
+        HostToAssistantMessage::BindingUpdated { binding_id, .. } => {
             if !non_empty_bounded(binding_id, 256) {
                 return invalid("Invalid bindingId");
+            }
+        }
+        HostToAssistantMessage::ConfigSummary {
+            binding_id,
+            selected_model,
+            model_options,
+            ..
+        } => {
+            if !non_empty_bounded(binding_id, 256) {
+                return invalid("Invalid bindingId");
+            }
+            if let Some(sel) = selected_model {
+                if !non_empty_bounded(&sel.provider_id, 256)
+                    || !non_empty_bounded(&sel.model_id, 256)
+                {
+                    return invalid("Invalid selectedModel");
+                }
+            }
+            if let Some(options) = model_options {
+                if options.len() > 48 {
+                    return invalid("Too many modelOptions");
+                }
+                for opt in options {
+                    if !non_empty_bounded(&opt.provider_id, 256)
+                        || !non_empty_bounded(&opt.model_id, 256)
+                        || !non_empty_bounded(&opt.label, 256)
+                        || !non_empty_bounded(&opt.provider_name, 256)
+                    {
+                        return invalid("Invalid modelOption entry");
+                    }
+                }
             }
         }
         HostToAssistantMessage::Progress {

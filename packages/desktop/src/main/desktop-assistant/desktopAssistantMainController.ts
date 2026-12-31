@@ -208,6 +208,10 @@ export function createDesktopAssistantMainController(
           activeCoordinator?.resetToDraftSession(info);
           emitState();
         },
+        onModelSelectionChanged: () => {
+          options.broadcastSettingsChanged?.();
+          void pushConfigSummaryToAssistant();
+        },
         emitState,
       }),
     });

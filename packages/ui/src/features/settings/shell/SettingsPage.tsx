@@ -1643,6 +1643,7 @@ export function SettingsPage({
                             workspacePath={activeWorkspacePath}
                             workspaceIdentity={activeWorkspaceIdentity}
                             remoteSessionId={activeWorkspaceTab?.remoteSessionId}
+                            onSelectSection={setActiveSettingsSection}
                           />
                         ) : activeSection === "computerUse" ? (
                           <ComputerUseSection

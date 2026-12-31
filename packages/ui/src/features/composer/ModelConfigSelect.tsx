@@ -232,7 +232,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
 }: ModelConfigSelectProps) {
   const { intl } = useLCodeIntl();
   const boundPromptLabel = intl.formatMessage({ id: "settings.prompts.boundModelBadge" });
-  const ownerDocument = useOwnerDocument() ?? document;
+  const ownerDocument = useOwnerDocument() ?? (typeof document !== "undefined" ? document : null);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const narrow = useNarrowWebLayout(false);
@@ -675,7 +675,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
               return;
             }
             // 聊天输入框的 data-testid 挂在 contenteditable 自身上；悬浮窗沿同一 document 查找。
-            ownerDocument.querySelector<HTMLElement>(focusSelectorOnClose)?.focus();
+            ownerDocument?.querySelector<HTMLElement>(focusSelectorOnClose)?.focus();
           }}
         >
           {embeddedSection ? (

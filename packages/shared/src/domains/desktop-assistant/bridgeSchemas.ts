@@ -3,8 +3,11 @@ import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
 import {
   assistantBoundsCommittedSchema,
   assistantResolveApprovalSchema,
+  assistantSelectModelSchema,
   assistantTargetPreviewRequestSchema,
+  desktopAssistantModelOptionSchema,
   desktopAssistantPrefsSummarySchema,
+  desktopAssistantSelectedModelSchema,
   desktopAssistantThemeTokensSchema,
   hostBoundsUpdatedSchema,
   hostOverlayEventSchema,
@@ -218,6 +221,7 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   assistantTargetPreviewRequestSchema,
   assistantResolveApprovalSchema,
+  assistantSelectModelSchema,
   assistantBoundsCommittedSchema,
   z
     .object({
@@ -262,6 +266,9 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       themeTokens: desktopAssistantThemeTokensSchema.optional(),
       locale: z.enum(["zh-CN", "en-US"]),
       modelDisplayName: displayNameSchema.optional(),
+      defaultModelDisplayName: displayNameSchema.optional(),
+      selectedModel: desktopAssistantSelectedModelSchema.optional(),
+      modelOptions: z.array(desktopAssistantModelOptionSchema).max(48).optional(),
       voiceSummary: z
         .object({
           enabled: z.boolean(),
@@ -362,7 +369,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("host.controlAck"),
       requestId: nonEmptyIdSchema,
       ...bindingHeaderShape,
-      controlKind: z.enum(["stop", "takeOverComputerUse", "resolveApproval", "resetSession"]),
+      controlKind: z.enum(["stop", "takeOverComputerUse", "resolveApproval", "resetSession", "selectModel"]),
       status: z.enum(["accepted", "duplicate", "rejected", "unconfirmed", "stale"]),
       reasonCode: nonEmptyIdSchema.optional(),
       turnId: nonEmptyIdSchema.optional(),

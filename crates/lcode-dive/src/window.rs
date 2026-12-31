@@ -66,8 +66,8 @@ mod win_impl {
         SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
         SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR,
         WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-        WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP,
+        WM_MOUSEWHEEL, WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     use super::WindowLaunchConfig;
@@ -86,8 +86,9 @@ mod win_impl {
     use crate::overlay::OverlayState;
     use crate::protocol::{
         parse_host_to_assistant_line, ApprovalDecision, AssistantMode, AssistantToHostMessage,
-        BridgeErrorCode, HostToAssistantMessage, NavDestination, ProgressPhase, ShortcutActionKind,
-        TargetPreviewMode, TargetScope, TargetWindowHandle, MAX_CONTROL_FRAME_BYTES,
+        BridgeErrorCode, HostToAssistantMessage, ModelSelectionRef, NavDestination, ProgressPhase,
+        ShortcutActionKind, TargetPreviewMode, TargetScope, TargetWindowHandle,
+        MAX_CONTROL_FRAME_BYTES,
     };
     use crate::state::{LocalVoiceReflex, MinimalShellState};
 
@@ -362,6 +363,7 @@ mod win_impl {
         let (target_w, target_h) =
             target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
         let settled_open = rt.mode == IslandMode::Expanded
+            && !rt.state.model_picker_open
             && (rt.motion.width.value - target_w).abs() < 18.0
             && (rt.motion.height.value - target_h).abs() < 16.0;
 
@@ -606,6 +608,7 @@ mod win_impl {
         let mut activate_input = false;
         match hit {
             NotchHit::ToggleExpand => {
+                rt.state.model_picker_open = false;
                 if rt.mode == IslandMode::Expanded {
                     rt.mode = collapse_target(&rt.state);
                 } else {
@@ -706,20 +709,53 @@ mod win_impl {
                 let _ = rt.state.queue_reset_session(req);
                 flush_to_stdout(rt);
             }
+            NotchHit::ToggleModelPicker => {
+                rt.state.toggle_model_picker();
+            }
+            NotchHit::SelectModelDefault => {
+                let req = next_req_id(rt, "select-model");
+                let _ = rt.state.queue_select_model(req, None);
+                flush_to_stdout(rt);
+            }
+            NotchHit::SelectModelItem(idx) => {
+                if let Some(opt) = rt.state.model_options.get(idx).cloned() {
+                    let req = next_req_id(rt, "select-model");
+                    let _ = rt.state.queue_select_model(
+                        req,
+                        Some(ModelSelectionRef {
+                            provider_id: opt.provider_id,
+                            model_id: opt.model_id,
+                        }),
+                    );
+                    flush_to_stdout(rt);
+                }
+            }
+            NotchHit::ModelPickerScrollUp => {
+                rt.state.scroll_model_picker(-3);
+            }
+            NotchHit::ModelPickerScrollDown => {
+                rt.state.scroll_model_picker(3);
+            }
             NotchHit::OpenModelSettings => {
-                let req = next_req_id(rt, "nav-model");
-                let _ = rt.state.queue_navigate(req, NavDestination::SettingsAssistant);
+                rt.state.model_picker_open = false;
+                let req = next_req_id(rt, "nav-providers");
+                let _ = rt
+                    .state
+                    .queue_navigate(req, NavDestination::SettingsProviders);
                 flush_to_stdout(rt);
             }
             NotchHit::OpenVoiceSettings => {
+                rt.state.model_picker_open = false;
                 let req = next_req_id(rt, "nav-voice");
                 let _ = rt.state.queue_navigate(req, NavDestination::SettingsVoice);
                 flush_to_stdout(rt);
             }
             NotchHit::Mic => {
+                rt.state.model_picker_open = false;
                 toggle_mic_capture(hwnd, rt);
             }
             NotchHit::Submit => {
+                rt.state.model_picker_open = false;
                 submit_draft(hwnd, rt);
             }
             NotchHit::Stop => {
@@ -737,6 +773,7 @@ mod win_impl {
                 }
             }
             NotchHit::DraftBox => {
+                rt.state.model_picker_open = false;
                 // 原生编辑框独立接收焦点。初始化失败时也只在用户主动点击文字区后激活备用编辑。
                 if rt.input_overlay.is_none() {
                     let _ = unsafe {
@@ -1063,6 +1100,18 @@ mod win_impl {
                 }
                 LRESULT(0)
             }
+            WM_MOUSEWHEEL => {
+                if let Ok(mut guard) = runtime_slot().lock() {
+                    if let Some(rt) = guard.as_mut() {
+                        if rt.mode == IslandMode::Expanded && rt.state.model_picker_open {
+                            let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+                            rt.state.scroll_model_picker(if delta > 0 { -1 } else { 1 });
+                            present_window(hwnd, rt, false);
+                        }
+                    }
+                }
+                LRESULT(0)
+            }
             WM_LBUTTONUP => {
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
@@ -1113,7 +1162,9 @@ mod win_impl {
                                 present_window(hwnd, rt, false);
                             }
                             VK_ESCAPE => {
-                                if rt.active_attempt_id.is_some() {
+                                if rt.state.model_picker_open {
+                                    rt.state.model_picker_open = false;
+                                } else if rt.active_attempt_id.is_some() {
                                     stop_mic_if_any(rt, true);
                                 } else if rt.mode == IslandMode::Expanded {
                                     rt.mode = collapse_target(&rt.state);

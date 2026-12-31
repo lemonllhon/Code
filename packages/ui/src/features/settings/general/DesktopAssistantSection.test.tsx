@@ -142,9 +142,14 @@ test("DesktopAssistantDiagnosticsCard renders P3 repair/rollback, platform degra
   assert.match(enMarkup, /Component update deferred until idle/);
 });
 
-test("dispatchDesktopAssistantNavigation routes settings.voice in one hop to configuration voiceInput card", () => {
+test("dispatchDesktopAssistantNavigation routes settings.voice in one hop to configuration voiceInput card", (t) => {
   const store = new Map<string, string>();
   const events: Array<{ type: string; detail: unknown }> = [];
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  t.after(() => {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+  });
   (globalThis as Record<string, unknown>).window = {
     sessionStorage: {
       getItem: (k: string) => store.get(k) ?? null,
@@ -197,4 +202,23 @@ test("dispatchDesktopAssistantNavigation routes settings.voice in one hop to con
   );
   assert.deepEqual(focused, [{ workspacePath: "/workspace/app", sessionId: "sess-1" }]);
   assert.ok(events.length >= 2);
+});
+
+test("DesktopAssistantSection model selector renders visible bordered trigger even without a workspacePath", () => {
+  const platformStub = {} as IPlatformService;
+  const servicesStub = {} as never;
+
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <PlatformProvider platform={platformStub}>
+        <ServiceProvider services={servicesStub}>
+          <DesktopAssistantSection />
+        </ServiceProvider>
+      </PlatformProvider>
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /desktop-assistant-model-trigger/);
+  assert.match(markup, /跟随 LCode 默认模型/);
+  assert.match(markup, /border-input-border/);
+  assert.doesNotMatch(markup, /hidden @xl\/composer:inline-flex/);
 });
