@@ -23,37 +23,7 @@ test("V2 Phase 3: local reflex recognizes safe deterministic commands and refuse
   assert.equal(classifyLocalDesktopReflex("发送邮件给老板"), null);
 });
 
-test("V2 Phase 3: running session steers via guide for auto/corrections while ask/look keep queue isolation", () => {
-  assert.equal(
-    resolveAssistantRequestedDelivery({
-      text: "不对，改成搜索 Rust 所有权",
-      mode: "act",
-      sessionRunning: true,
-    }),
-    "guide",
-  );
-  assert.equal(
-    resolveAssistantRequestedDelivery({
-      text: "顺便打开记事本",
-      mode: "auto",
-      sessionRunning: true,
-    }),
-    "guide",
-  );
-  assert.equal(
-    resolveAssistantRequestedDelivery({
-      text: "不对，解释一下这里",
-      mode: "ask",
-      sessionRunning: true,
-    }),
-    "queue",
-  );
-  assert.equal(
-    resolveAssistantRequestedDelivery({
-      text: "打开计算器",
-      mode: "auto",
-      sessionRunning: false,
-    }),
-    "queue",
-  );
+test("busy assistant submissions start a separate turn immediately", () => {
+  assert.equal(resolveAssistantRequestedDelivery({ sessionRunning: true }), "startNow");
+  assert.equal(resolveAssistantRequestedDelivery({ sessionRunning: false }), "queue");
 });

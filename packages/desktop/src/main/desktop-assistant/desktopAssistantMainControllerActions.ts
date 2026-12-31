@@ -90,6 +90,8 @@ export function forwardSessionProgressToAssistant(params: {
       toolSummary: params.update.toolSummary,
       replySummary: params.update.replySummary,
       replyFull: params.update.replyFull,
+      activeSourceCommandId: params.update.activeSourceCommandId,
+      lastSettledInputCommandId: params.update.lastSettledInputCommandId,
       ...(params.update.activeForegroundExecutionId
         ? { activeForegroundExecutionId: params.update.activeForegroundExecutionId }
         : {}),

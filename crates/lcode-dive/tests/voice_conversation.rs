@@ -37,6 +37,117 @@ fn transcript(s: &mut MinimalShellState, id: &str, seq: u64, kind: DictationEven
     .unwrap();
 }
 
+fn submit_reply(state: &mut MinimalShellState, id: &str, status: SubmitAckStatus) {
+    state
+        .handle_host_message(HostToAssistantMessage::SubmitAck {
+            request_id: id.into(),
+            binding_id: "test".into(),
+            binding_generation: 1,
+            status,
+            reason_code: None,
+            command_id: None,
+        })
+        .unwrap();
+}
+
+fn expect_only(state: &mut MinimalShellState, expected: &str) {
+    assert!(
+        matches!(state.drain_next_outbound(), Some(AssistantToHostMessage::Submit { text, .. }) if text == expected)
+    );
+    assert!(state.drain_next_outbound().is_none());
+}
+
+#[test]
+fn latest_complete_input_wins_across_voice_and_typing_before_delivery() {
+    let mut state = listening();
+    transcript(&mut state, "first", 1, DictationEventKind::Final, "旧语音");
+    state.queue_dictation_start("mic2", "second").unwrap();
+    state.drain_next_outbound();
+    transcript(
+        &mut state,
+        "second",
+        1,
+        DictationEventKind::Final,
+        "最新语音",
+    );
+    state.queue_voice_submit("v2").unwrap();
+    expect_only(&mut state, "最新语音");
+    submit_reply(&mut state, "v2", SubmitAckStatus::Accepted);
+    state.queue_dictation_start("mic3", "third").unwrap();
+    state.drain_next_outbound();
+    state.queue_submit("d1").unwrap();
+    transcript(&mut state, "third", 1, DictationEventKind::Final, "新任务");
+    state.queue_voice_submit("v3").unwrap();
+    expect_only(&mut state, "新任务");
+    submit_reply(&mut state, "d1", SubmitAckStatus::Accepted);
+    assert_eq!(state.draft_text, "保留的手写草稿");
+    submit_reply(&mut state, "v3", SubmitAckStatus::Accepted);
+    state.queue_dictation_start("mic4", "fourth").unwrap();
+    state.drain_next_outbound();
+    transcript(
+        &mut state,
+        "fourth",
+        1,
+        DictationEventKind::Final,
+        "语音候选",
+    );
+    state.set_draft("最新文字");
+    state.queue_submit("d2").unwrap();
+    assert!(!state.pending_auto_submit);
+    expect_only(&mut state, "最新文字");
+}
+
+#[test]
+fn the_first_request_must_not_block_a_new_final_waiting_for_session_creation() {
+    for status in [
+        SubmitAckStatus::Accepted,
+        SubmitAckStatus::Rejected,
+        SubmitAckStatus::Unknown,
+    ] {
+        let mut s = listening();
+        s.queue_submit("create").unwrap();
+        expect_only(&mut s, "保留的手写草稿");
+        s.set_draft("中间请求");
+        s.queue_submit("second").unwrap();
+        transcript(&mut s, "first", 1, DictationEventKind::Final, "最新请求");
+        s.queue_voice_submit("last").unwrap();
+        expect_only(&mut s, "最新请求");
+        submit_reply(&mut s, "create", status);
+        assert_eq!(s.pending_submit_request_id.as_deref(), Some("last"));
+        assert!(s.last_status_notice.is_none());
+        submit_reply(&mut s, "last", SubmitAckStatus::Accepted);
+        assert_eq!(s.draft_text, "中间请求");
+        submit_reply(&mut s, "create", SubmitAckStatus::Accepted);
+        assert!(s.drain_next_outbound().is_none());
+    }
+}
+
+#[test]
+fn late_replies_never_erase_or_replace_a_newer_request_in_an_established_session() {
+    let mut s = listening();
+    s.queue_submit("create").unwrap();
+    expect_only(&mut s, "保留的手写草稿");
+    submit_reply(&mut s, "create", SubmitAckStatus::Accepted);
+    s.set_draft("晚点再做的手写请求");
+    s.queue_submit("typed").unwrap();
+    expect_only(&mut s, "晚点再做的手写请求");
+    transcript(&mut s, "first", 1, DictationEventKind::Final, "先做这个");
+    s.queue_voice_submit("voice").unwrap();
+    expect_only(&mut s, "先做这个");
+    submit_reply(&mut s, "typed", SubmitAckStatus::Accepted);
+    assert_eq!(s.draft_text, "晚点再做的手写请求");
+    assert_eq!(s.pending_submit_request_id.as_deref(), Some("voice"));
+    s.set_draft("改成最新的");
+    s.queue_submit("latest").unwrap();
+    expect_only(&mut s, "改成最新的");
+    submit_reply(&mut s, "voice", SubmitAckStatus::Rejected);
+    assert!(s.last_status_notice.is_none());
+    assert_eq!(s.pending_submit_request_id.as_deref(), Some("latest"));
+    s.set_draft("正在编辑");
+    submit_reply(&mut s, "latest", SubmitAckStatus::Accepted);
+    assert_eq!(s.draft_text, "正在编辑");
+}
+
 #[test]
 fn voice_final_must_not_rewrite_the_edit_or_replay_after_cancel() {
     let mut state = listening();

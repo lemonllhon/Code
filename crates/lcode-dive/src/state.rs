@@ -14,6 +14,7 @@ use crate::protocol::{
 
 mod model_catalog;
 mod stop;
+mod submission;
 mod voice;
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
 
@@ -166,6 +167,7 @@ pub struct MinimalShellState {
     pub selected_mode: AssistantMode,
     pub pending_submit_request_id: Option<String>,
     accepted_submit_request_id: Option<String>,
+    submission: submission::SubmissionFlow,
     stopping: Option<stop::StopRequest>,
     pending_reset_request_id: Option<String>,
     pub last_submit_status: Option<SubmitAckStatus>,
@@ -254,6 +256,7 @@ impl MinimalShellState {
             selected_mode: AssistantMode::Ask,
             pending_submit_request_id: None,
             accepted_submit_request_id: None,
+            submission: submission::SubmissionFlow::default(),
             stopping: None,
             pending_reset_request_id: None,
             last_submit_status: None,
@@ -470,6 +473,7 @@ impl MinimalShellState {
             binding_generation: binding.binding_generation,
         })?;
         self.pending_reset_request_id = Some(id);
+        self.discard_unsent_input();
         Ok(())
     }
 
@@ -497,6 +501,7 @@ impl MinimalShellState {
             return;
         }
         self.stopping = None;
+        self.reset_submission_flow();
         self.phase = ProgressPhase::Idle;
         self.step_summary = None;
         self.plan_summary = None;
@@ -859,13 +864,19 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
-        if self.stop_in_progress() || self.pending_reset_request_id.is_some() {
+        if self.stop_in_progress()
+            || self.pending_reset_request_id.is_some()
+            || self.pending_approval.is_some()
+        {
             return Err(BridgeErrorCode::Busy);
         }
         if !binding.mode_capabilities.allows(self.selected_mode) {
             return Err(BridgeErrorCode::ModeNotAllowed);
         }
-        if self.pending_submit_request_id.is_some() || !self.seen_request_ids.insert(req_id.clone())
+        if !self.seen_request_ids.insert(req_id.clone())
+            || (draft.is_some()
+                && self.submitted_draft_version == draft
+                && self.pending_submit_request_id.is_some())
         {
             return Err(BridgeErrorCode::DuplicateRequest);
         }
@@ -914,19 +925,21 @@ impl MinimalShellState {
             }
         };
         self.target_confirmed = false;
-        self.submitted_draft_version = draft;
-        self.pending_submit_request_id = Some(req_id.clone());
-        self.enqueue_outbound(AssistantToHostMessage::Submit {
-            request_id: req_id,
-            binding_id: binding.binding_id,
-            binding_generation: binding.binding_generation,
-            draft_version: self.draft_version,
-            text,
-            mode: self.selected_mode,
-            target_ref,
-            auto_resolve_target,
-            pointer_requested,
-        })
+        self.stage_submission(
+            AssistantToHostMessage::Submit {
+                request_id: req_id,
+                binding_id: binding.binding_id,
+                binding_generation: binding.binding_generation,
+                draft_version: self.draft_version,
+                text,
+                mode: self.selected_mode,
+                target_ref,
+                auto_resolve_target,
+                pointer_requested,
+            },
+            draft,
+        );
+        Ok(())
     }
 
     pub fn queue_takeover(
@@ -944,6 +957,7 @@ impl MinimalShellState {
             return Err(BridgeErrorCode::StaleGeneration);
         }
         let req_id = request_id.into();
+        self.discard_unsent_input();
         self.enqueue_outbound(AssistantToHostMessage::TakeOverComputerUse {
             request_id: req_id,
             binding_id: binding.binding_id,
@@ -1039,6 +1053,7 @@ impl MinimalShellState {
                 {
                     self.clear_model_catalog();
                     self.end_voice_session();
+                    self.reset_submission_flow();
                     self.stopping = None;
                     self.accepted_submit_request_id = None;
                     self.pending_reset_request_id = None;
@@ -1055,9 +1070,6 @@ impl MinimalShellState {
                     self.pending_approval = None;
                     self.takeover_state = None;
                     self.phase = ProgressPhase::Idle;
-                    if self.pending_submit_request_id.take().is_some() {
-                        self.last_submit_status = Some(SubmitAckStatus::Unknown);
-                    }
                 }
                 // 会话切换时画布也要换代，不能让旧任务的标注跨绑定残留。
                 self.last_overlay_seq = 0;
@@ -1091,9 +1103,6 @@ impl MinimalShellState {
                         self.target_preview_status = None;
                         self.target_confirmed = false;
                         self.outbound_audio.clear();
-                        if self.pending_submit_request_id.take().is_some() {
-                            self.last_submit_status = Some(SubmitAckStatus::Unknown);
-                        }
                         self.phase = ProgressPhase::Disconnected;
                     }
                 }
@@ -1210,6 +1219,7 @@ impl MinimalShellState {
                 self.pending_approval = pending_approval;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());
                 self.cua_turn = cua_turn.clone();
+                self.observe_submission_activity();
                 self.observe_stop_progress();
                 if let (Some(prev), Some(next)) = (&previous_turn_id, &cua_turn) {
                     if prev != &next.turn_id {
@@ -1240,7 +1250,10 @@ impl MinimalShellState {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
                     return;
                 }
-                if self.pending_submit_request_id.as_deref() == Some(request_id.as_str()) {
+                // 停止已接管这个请求的结算，晚到的提交回执不能删草稿或重新激活它。
+                if self.pending_submit_request_id.as_deref() == Some(request_id.as_str())
+                    && !self.stop_owns_submission(&request_id)
+                {
                     self.pending_submit_request_id = None;
                     let submitted_draft = self.submitted_draft_version.take();
                     self.last_submit_status = Some(status);
@@ -1255,10 +1268,40 @@ impl MinimalShellState {
                             }
                             self.last_status_notice = None;
                             self.should_collapse_after_submit = submitted_draft.is_some();
+                            if reason_code.as_deref() == Some("previous_task_interrupted") {
+                                self.mark_interruption();
+                            }
                         }
                         SubmitAckStatus::Rejected => {
                             self.target_confirmed = false;
                             self.last_status_notice = Some(match reason_code.as_deref() {
+                                // 抢占失败时不能让用户误以为新指令还在排队，或把释放未确认当作已停止。
+                                Some("approval_pending") => {
+                                    if self.is_zh() {
+                                        "请先处理当前审批，新指令未执行".into()
+                                    } else {
+                                        "Review the pending request first. New command not run."
+                                            .into()
+                                    }
+                                }
+                                Some("fault.command.sessionIdleTimeout") => {
+                                    if self.is_zh() {
+                                        "上个任务尚未退出，新指令未执行".into()
+                                    } else {
+                                        "Previous task still active. New command not run.".into()
+                                    }
+                                }
+                                Some(
+                                    "fault.command.cuaReleaseUnconfirmed"
+                                    | "fault.command.cuaStaleTurn",
+                                ) => {
+                                    if self.is_zh() {
+                                        "键鼠释放未确认，新指令未执行".into()
+                                    } else {
+                                        "Mouse/keyboard release unconfirmed. New command not run."
+                                            .into()
+                                    }
+                                }
                                 Some("protected_field") => {
                                     if self.is_zh() {
                                         "已拒绝读取密码或受保护输入框".into()
@@ -1541,6 +1584,7 @@ impl MinimalShellState {
         self.accepted_submit_request_id = None;
         self.pending_reset_request_id = None;
         self.end_voice_session();
+        self.reset_submission_flow();
         self.pending_approval = None;
         self.pending_overlay_events.clear();
         self.pending_overlay_events
@@ -1552,9 +1596,6 @@ impl MinimalShellState {
         self.outbound_priority.clear();
         self.outbound_normal.clear();
         self.outbound_audio.clear();
-        if self.pending_submit_request_id.take().is_some() {
-            self.last_submit_status = Some(SubmitAckStatus::Unknown);
-        }
         if let Some(to) = self.takeover_state.as_mut() {
             if to.state == TakeoverPhase::Stopping {
                 to.state = TakeoverPhase::Unknown;

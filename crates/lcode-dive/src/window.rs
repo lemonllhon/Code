@@ -248,6 +248,7 @@ mod win_impl {
         state.active_dictation.is_some()
             || state.continuous_listening
             || state.last_dictation_error.is_some()
+            || state.showing_interruption()
             // 结束录音后才抵达的目标拒绝也要可见，否则会直接缩回无文字的小球。
             || (state.last_status_notice.is_some()
                 && matches!(state.last_submit_status,Some(SubmitAckStatus::Rejected | SubmitAckStatus::Unknown)))
@@ -315,6 +316,13 @@ mod win_impl {
                     "请先输入或听写内容后再发送".into()
                 } else {
                     "Type or dictate a message first".into()
+                });
+            }
+            Err(BridgeErrorCode::Busy | BridgeErrorCode::DuplicateRequest) => {
+                rt.state.last_status_notice = Some(if rt.state.is_zh() {
+                    "请求处理中，草稿已保留".into()
+                } else {
+                    "Request pending. Draft kept.".into()
                 });
             }
             Err(_) => {

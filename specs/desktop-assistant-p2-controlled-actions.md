@@ -31,15 +31,15 @@ P2 在守住 P0 执行安全边界与 P1 本地悬浮小窗隔离的前提下，
 ```text
 用户切模式（Rust 本地草稿态） ── 不修改运行中轮次权限
 用户点击发送 ──► Main 校验 bindingGeneration / modeCapabilities / targetRef
-             ──► Host 构造 sendText(requestedDelivery: "queue", toolDisallowlist)
+             ──► Host 构造 sendText(requestedDelivery: 会话忙碌 ? "startNow" : "queue", toolDisallowlist)
                  ├─ 会话空闲：Core 立即启动新轮，按本轮 toolDisallowlist 锁定工具面
-                 └─ 会话忙碌：入 CommandInbox 排队至下一轮，绝不扩大运行中轮次权限
+                 └─ 独立助手会话忙碌：按 V2 新指令优先规则切换到新轮，绝不扩大运行中轮次权限
 ```
 
 - CLI Core 纵深加固：
   1. `projectTurnRequestTools` 在 `toolDisallowlist` 含 `"*"` 时返回空工具表并设置 `admit: () => "not_exposed"`；在 `"full"` 暴露模式下，只要存在非空 `disallowed` 集合也绑定 `capabilityRequest.admit`，阻断模型强行调用隐藏工具。
   2. `subagent.ts` 派生子代理时合并当前活跃轮次的 `toolDisallowlist`（在 `ask`/`look` 下 `Agent` 工具本身已被 `"*"` 禁止，零子代理派生）。
-  3. 桌面助手提交统一携带 `requestedDelivery: "queue"`：空闲时立即执行，忙碌时排入下一轮而不并入正在运行的轮次。
+  3. 独立桌面助手空闲时保留 `queue` 的正常准入。忙碌时按 [V2 新指令优先规则](./desktop-assistant-v2-fast-copilot.md#新的完整指令优先) 使用 `startNow`，旧轮退出后立即开始新轮。
 
 ## 3. 目标预览、确认与只读保护流程
 
@@ -69,7 +69,7 @@ sequenceDiagram
             M-->>R: host.submitAck(rejected, reasonCode: protected_field | target_changed)
         else 只读成功
             H-->>M: 脱敏只读摘要
-            M->>H: sendText(text + 确认范围只读摘要, toolDisallowlist:["*"], requestedDelivery:"queue")
+            M->>H: sendText(text + 确认范围只读摘要, toolDisallowlist:["*"], requestedDelivery:按忙闲选择)
             M-->>R: host.submitAck(accepted)
         end
     else mode == "act"
@@ -77,7 +77,7 @@ sequenceDiagram
         alt 窗口消失或替换
             M-->>R: host.submitAck(rejected, reasonCode: target_changed)
         else 目标一致
-            M->>H: sendText(text + 目标窗口锁定提示, requestedDelivery:"queue")
+            M->>H: sendText(text + 目标窗口锁定提示, requestedDelivery:按忙闲选择)
             M-->>R: host.submitAck(accepted)
         end
     end

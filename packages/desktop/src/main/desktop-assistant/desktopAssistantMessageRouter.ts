@@ -31,6 +31,7 @@ export interface ActiveBindingState {
   progressSeq: number;
   lastConfigRevision?: number;
   latestSubmitRequestId?: string;
+  activeSourceCommandId?: string;
   pendingControls?: Map<string, Promise<void>>;
   seenRequests: Map<string, HostToAssistantMessage>;
 }
@@ -121,6 +122,8 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
         autoResolveTarget: msg.autoResolveTarget,
         pointerRequested: msg.pointerRequested,
         modeCapabilities: current.modeCapabilities,
+        readCuaTurn: () => current.activeCuaTurn?.turnId,
+        isBindingCurrent: () => ctx.getBinding() === current && current.hostAlive,
       })
       .catch(() => ({
         status: "unknown" as const,

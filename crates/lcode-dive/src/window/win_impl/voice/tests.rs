@@ -192,6 +192,38 @@ fn click_and_voice_stop_interrupt_computer_use_before_releasing_or_renewing_mic(
 }
 
 #[test]
+fn native_conversation_sends_new_final_while_previous_submit_is_unacknowledged() {
+    use AssistantToHostMessage::*;
+    use DictationEventKind::{Final, Interim};
+    let (mut rt, rx) = fixture();
+    rt.state.set_draft("开始");
+    rt.state.queue_submit("create").unwrap();
+    rt.state.drain_next_outbound();
+    rt.state
+        .handle_host_message(HostToAssistantMessage::SubmitAck {
+            request_id: "create".into(),
+            binding_id: "bind".into(),
+            binding_generation: 1,
+            status: crate::protocol::SubmitAckStatus::Accepted,
+            reason_code: None,
+            command_id: None,
+        })
+        .unwrap();
+    rt.state.set_draft("不要动这份草稿");
+    start_attempt(&mut rt);
+    assert!(matches!(rx.try_recv().unwrap(), DictationStart { .. }));
+    for line in ["打开浏览器", "切换到下一个标签页", "滚动到顶部"] {
+        event(&mut rt, Interim, 1, line);
+        assert!(rx.try_recv().is_err());
+        event(&mut rt, Final, 2, line);
+        assert!(matches!(rx.try_recv().unwrap(), Submit{text,..} if text==line));
+        assert!(matches!(rx.try_recv().unwrap(), DictationStart { .. }));
+        assert!(rx.try_recv().is_err());
+    }
+    assert_eq!(rt.state.draft_text, "不要动这份草稿");
+}
+
+#[test]
 fn native_conversation_sends_once_buffers_interruption_and_stops_without_touching_devices() {
     use AssistantToHostMessage::*;
     use DictationEventKind::{Final, Interim, Ready};

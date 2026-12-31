@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { CommandAck } from "@lcode/shared/lcode-protocol-v4";
 import type { ICuaPermissionService, ILCodeAgentService } from "@lcode/services";
 import type { ModelSelection } from "@lcode/shared";
 import type {
@@ -147,9 +148,10 @@ export async function dispatchAssistantModeSubmission(params: {
   bindingGeneration: number;
   requestId: string;
   clientId?: string;
-  ensureReady?: () => Promise<void>;
+  ensureReady?: () => Promise<void | string>;
   isCurrent?: () => boolean;
   onDispatch?: (sessionId: string, commandId: string) => void;
+  createDraftSession?: (create: () => Promise<CommandAck>) => Promise<CommandAck>;
   onSessionCreated?: (sessionId: string) => boolean | void;
   text: string;
   mode: DesktopAssistantMode;
@@ -281,7 +283,8 @@ export async function dispatchAssistantModeSubmission(params: {
   const stale = { status: "rejected", reasonCode: "stale_generation" } as const;
   if (params.isCurrent?.() === false) return stale;
   if (params.ensureReady) {
-    await params.ensureReady();
+    const refusal = await params.ensureReady();
+    if (refusal) return { status: "rejected", reasonCode: refusal };
     if (params.isCurrent?.() === false) return stale;
   }
   const envelopeClientId = params.clientId?.trim() || `desktop-assistant-${params.requestId}`;
@@ -290,27 +293,29 @@ export async function dispatchAssistantModeSubmission(params: {
   // 原因：主窗口尚处于未发过消息的新草稿态时没有真实 sessionId（占位 draft-local-session），
   // 必须先发 V4 createSession 拿到真实 sessionId 再发送 sendText，否则 CLI 无法路由该会话。
   if (!targetSessionId || targetSessionId === "draft-local-session") {
-    const createAck = await params.agentService.sendConversationCommandV4({
-      workspacePath: params.workspacePath,
-      ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
-      clientMode: "desktop-continuous",
-      envelope: {
-        commandId: randomUUID(),
-        clientId: envelopeClientId,
-        sessionId: null,
-        type: "createSession",
-        payload: {
-          workspaceId: params.workspaceIdentity?.trim() || params.workspacePath,
-          // 桌面助手默认以完全访问（yolo）运行，避免每步 mcp__node_repl__js 都弹常规高危确认；
-          // alwaysAsk / 显式交互 / 密码框拦截等关键安全边界仍按核心权限表强校验。
-          config: {
-            mode: "yolo",
-            ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
+    const create = () =>
+      params.agentService.sendConversationCommandV4({
+        workspacePath: params.workspacePath,
+        ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+        clientMode: "desktop-continuous",
+        envelope: {
+          commandId: randomUUID(),
+          clientId: envelopeClientId,
+          sessionId: null,
+          type: "createSession",
+          payload: {
+            workspaceId: params.workspaceIdentity?.trim() || params.workspacePath,
+            // 桌面助手默认以完全访问（yolo）运行，避免每步 mcp__node_repl__js 都弹常规高危确认；
+            // alwaysAsk / 显式交互 / 密码框拦截等关键安全边界仍按核心权限表强校验。
+            config: {
+              mode: "yolo",
+              ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
+            },
           },
+          issuedAt: Date.now(),
         },
-        issuedAt: Date.now(),
-      },
-    });
+      });
+    const createAck = await (params.createDraftSession?.(create) ?? create());
     const createdId =
       createAck.result?.type === "createSession" ? createAck.result.sessionId : undefined;
     if ((createAck.status !== "accepted" && createAck.status !== "duplicate") || !createdId) {
@@ -346,11 +351,10 @@ export async function dispatchAssistantModeSubmission(params: {
   }
 
   const requestedDelivery = resolveAssistantRequestedDelivery({
-    text: params.text,
-    mode: toolDisallowlist ? "ask" : params.mode,
     sessionRunning: params.sessionRunning === true,
   });
 
+  // 草稿晋升会同步开启新订阅并推进代次。上面已在异步边界复核，晋升后不能用旧代次拒绝首条消息。
   const commandId = randomUUID();
   params.onDispatch?.(targetSessionId, commandId);
   const ack = await params.agentService.sendConversationCommandV4({
@@ -362,7 +366,7 @@ export async function dispatchAssistantModeSubmission(params: {
       clientId: envelopeClientId,
       sessionId: targetSessionId,
       type: "sendText",
-      // 空闲立即执行；运行中在智能/纠偏语义下使用 guide 注入当前轮次，ask/look 保持 queue 隔离。
+      // 忙时以独立新轮取代旧轮。问答和只读即使抢占也不能继承原有工具权限。
       payload: {
         text: finalText,
         requestedDelivery,
@@ -373,9 +377,22 @@ export async function dispatchAssistantModeSubmission(params: {
       issuedAt: Date.now(),
     },
   });
-  if (ack.status === "accepted") return { status: "accepted", commandId: ack.commandId };
+  if (ack.status === "accepted")
+    return {
+      status: "accepted",
+      commandId: ack.commandId,
+      ...(requestedDelivery === "startNow" ? { reasonCode: "previous_task_interrupted" } : {}),
+    };
   if (ack.status === "duplicate") return { status: "duplicate", commandId: ack.commandId };
-  if (ack.status === "rejected") {
+  // V4 的 failed 同时涵盖明确未准入和执行状态未知。确定未启动的轮次不会再有终态投影，
+  // 必须在此结算，否则它会一直占用停止凭据并阻止新建会话。
+  if (
+    ack.status === "rejected" ||
+    (ack.status === "failed" &&
+      (ack.reasonCode === "fault.command.sessionIdleTimeout" ||
+        ack.reasonCode === "fault.command.inputRejected" ||
+        ack.reasonCode === "heldQueueDispositionRequired"))
+  ) {
     return { status: "rejected", reasonCode: ack.reasonCode, commandId: ack.commandId };
   }
   return { status: "unknown", reasonCode: ack.reasonCode, commandId: ack.commandId };

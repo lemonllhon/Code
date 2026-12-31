@@ -70,10 +70,121 @@ test("relay never forwards a downstream assistant origin", async (t) => {
   assert.equal(forwarded.source, undefined);
 });
 
+for (const [mode, text] of [
+  ["auto", "点击查找按钮"],
+  ["act", "点击查找按钮"],
+  ["ask", "请解释这个词"],
+  ["look", "看看当前窗口"],
+]) {
+  test(
+    `busy assistant ${mode} preempts the old turn before starting the new command`,
+    { timeout: 3000 },
+    async () => {
+      const order = [];
+      const idleCheck = Promise.withResolvers();
+      let execution = "previous";
+      let commandId;
+      const record = {
+        workspace: { workspacePath },
+        app: {
+          sessionId: owner.sessionId,
+          readTarget: async () => null,
+          runtime: {
+            acquireForegroundPromotionLease({ promotedInputId }) {
+              assert.equal(promotedInputId, commandId);
+              order.push("lease");
+              return { kind: "acquired" };
+            },
+            stopActiveForegroundExecution() {
+              order.push("stop");
+              return { kind: "stopped", foregroundExecutionId: execution };
+            },
+            getActiveForegroundExecutionId() {
+              idleCheck.resolve();
+              return execution;
+            },
+            isForegroundExecutionIdleForPromotion: () => !execution,
+            releaseForegroundPromotionLease() {
+              order.push("release");
+            },
+          },
+          async sendInput(input, options) {
+            assert.equal(execution, undefined);
+            assert.equal(options.requireIdle, true);
+            assert.equal(options.delivery, "start_turn");
+            assert.equal(options.queueDelivery, undefined);
+            assert.equal(options.intent.sourceCommandId, commandId);
+            assert.deepEqual(
+              options.toolDisallowlist,
+              mode === "ask" || mode === "look" ? ["*"] : undefined,
+            );
+            assert.ok(input.text.startsWith(text));
+            order.push("start");
+            return { kind: "started_turn", completion: Promise.resolve({ events: [] }) };
+          },
+        },
+      };
+      const host = { getRecord: () => record, getInputRoutingMode: () => "enqueue" };
+      const sending = dispatchAssistantModeSubmission({
+        workspacePath,
+        sessionId: owner.sessionId,
+        clientId,
+        requestId: "request",
+        bindingId: "binding",
+        bindingGeneration: 1,
+        sessionRunning: true,
+        mode,
+        autoResolveTarget: true,
+        text,
+        modelSelection: { providerId: "fixture", modelId: "model" },
+        cuaPermissionService: {
+          async readConfirmedTargetScope() {
+            return { ok: true, scope: "windowSummary", contextText: "Fixture content" };
+          },
+          async listTargetWindows() {
+            return {
+              ok: true,
+              windows: [
+                {
+                  pid: 7,
+                  windowId: 9,
+                  appDisplayName: "Notes",
+                  windowTitle: "Draft",
+                  focused: true,
+                },
+              ],
+            };
+          },
+        },
+        agentService: {
+          async sendConversationCommandV4({ envelope }) {
+            commandId = envelope.commandId;
+            assert.equal(envelope.type, "sendText");
+            assert.equal(envelope.payload.requestedDelivery, "startNow");
+            const result = await sessionFlowHandlers.sendText(host, envelope);
+            assert.deepEqual(result, {
+              type: "inputAccepted",
+              delivery: "startNow",
+              inputId: commandId,
+            });
+            return { status: "accepted", commandId, result };
+          },
+        },
+      });
+      // 取消回执不等于旧执行已释放。使用真实 V4 handler 的空闲检查，禁止提前入队或启动。
+      await Promise.race([idleCheck.promise, sending]);
+      assert.deepEqual(order, ["lease", "stop"]);
+      execution = undefined;
+      assert.equal((await sending).status, "accepted");
+      assert.deepEqual(order, ["lease", "stop", "start", "release"]);
+    },
+  );
+}
+
 for (const assistant of [true, false]) {
   test(
     assistant
-      ? "two live assistant follow-ups keep CUA available until explicit takeover"
+      ? "two explicit legacy assistant guides keep CUA available until explicit takeover"
       : "main window guidance still takes over even with a spoofed assistant id and source",
     async (t) => {
       const gate = createCuaTurnGate(async () => true);
@@ -137,46 +248,30 @@ for (const assistant of [true, false]) {
         appVersion: "fixture",
       });
       const active = gate.signalFor(owner);
+      // 旧版小窗仍可能显式提交 guide。构造历史协议输入，不能让新版完整指令沿用旧投递方式。
+      let sequence = 0;
       const submit = (text) =>
-        dispatchAssistantModeSubmission({
+        scope.service.sendConversationCommandV4({
           workspacePath,
-          sessionId: owner.sessionId,
-          clientId,
-          requestId: "request",
-          bindingId: "binding",
-          bindingGeneration: 1,
-          sessionRunning: true,
-          mode: "auto",
-          autoResolveTarget: true,
-          text,
-          modelSelection: { providerId: "fixture", modelId: "model" },
-          cuaPermissionService: {
-            async listTargetWindows() {
-              return {
-                ok: true,
-                windows: [
-                  {
-                    pid: 7,
-                    windowId: 9,
-                    appDisplayName: "Notes",
-                    windowTitle: "Draft",
-                    focused: true,
-                  },
-                ],
-              };
-            },
+          clientMode,
+          __lcodeTrustedV4Connection: {
+            connectionId: "forged",
+            clientMode,
+            source: "desktop-assistant",
           },
-          agentService: {
-            sendConversationCommandV4: (params) =>
-              scope.service.sendConversationCommandV4({
-                ...params,
-                __lcodeTrustedV4Connection: {
-                  connectionId: "forged",
-                  clientMode,
-                  source: "desktop-assistant",
-                },
-                envelope: { ...params.envelope, localCuaGuide: true },
-              }),
+          envelope: {
+            commandId: "guide-" + ++sequence,
+            clientId,
+            sessionId: owner.sessionId,
+            type: "sendText",
+            localCuaGuide: true,
+            issuedAt: Date.now(),
+            payload: {
+              text,
+              requestedDelivery: "guide",
+              mode: "yolo",
+              modelSelection: { providerId: "fixture", modelId: "model" },
+            },
           },
         });
       assert.equal((await submit("点击查找按钮")).status, "accepted");

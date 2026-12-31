@@ -37,6 +37,7 @@ import {
 import { createDesktopAssistantSessionProjection } from "./desktopAssistantSessionProjection.js";
 import {
   createAssistantExecutionControls,
+  createAssistantHandoff,
   createAssistantSubmissionControl,
 } from "./desktopAssistantSubmissionControl.js";
 import { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
@@ -108,7 +109,13 @@ export function createDesktopAssistantHostBridge(params: {
     return pending;
   }
 
-  const submissions = createAssistantSubmissionControl((input) => hostPort.stopExecution(input));
+  const controls = createAssistantExecutionControls(
+    agentService,
+    assistantClientId,
+    ensureAgentV4Handshake,
+  );
+  const handoff = createAssistantHandoff(controls.takeOverComputerUse, assistantClientId);
+  const submissions = createAssistantSubmissionControl(controls.stopExecution);
   const sessionProjection = createDesktopAssistantSessionProjection({
     agentService,
     ensureReady: ensureAgentV4Handshake,
@@ -230,50 +237,55 @@ export function createDesktopAssistantHostBridge(params: {
     },
     async submitText(input) {
       const generation = submissionGeneration;
-      const sessionRunning = sessionProjection.isRunning();
-      const pending = submissions.begin(input, sessionRunning);
-      return dispatchAssistantModeSubmission({
-        onDispatch: pending.onDispatch,
-        agentService,
-        cuaPermissionService,
-        targetStore,
-        workspacePath: input.workspacePath,
-        workspaceIdentity: input.workspaceIdentity,
-        sessionId: input.sessionId,
-        bindingId: input.bindingId,
-        bindingGeneration: input.bindingGeneration,
-        requestId: input.requestId,
-        clientId: assistantClientId,
-        ensureReady: ensureAgentV4Handshake,
-        isCurrent: () => !disposed && generation === submissionGeneration && pending.isCurrent(),
-        onSessionCreated: (sessionId) =>
-          !disposed &&
-          (params.callbacks.onSessionCreated?.({
-            bindingId: input.bindingId,
-            bindingGeneration: input.bindingGeneration,
-            workspacePath: input.workspacePath,
-            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-            sessionId,
-          }) ??
-            false),
-        text: input.text,
-        mode: input.mode,
-        targetRefId: input.targetRefId,
-        autoResolveTarget: input.autoResolveTarget,
-        pointerRequested: input.pointerRequested,
-        modeCapabilities: input.modeCapabilities,
-        sessionRunning,
-        ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
-      }).then(
-        (result) => {
-          pending.settle(result.status);
-          return result;
-        },
-        (error) => {
-          pending.settle("unknown");
-          throw error;
-        },
+      const pending = submissions.begin(input);
+      const isCurrent = () =>
+        !disposed &&
+        generation === submissionGeneration &&
+        pending.isCurrent() &&
+        input.isBindingCurrent?.() !== false;
+      const gate = handoff(input, isCurrent, () =>
+        Boolean(sessionProjection.getPendingApproval(input)),
       );
+      let status = "unknown";
+      try {
+        const refusal = await gate.prepare();
+        if (refusal || !isCurrent())
+          return { status: "rejected", reasonCode: refusal ?? "stale_generation" };
+        const result = await dispatchAssistantModeSubmission({
+          ...input,
+          onDispatch: pending.onDispatch,
+          createDraftSession: pending.createDraftSession,
+          agentService,
+          cuaPermissionService,
+          targetStore,
+          clientId: assistantClientId,
+          ensureReady: async () => {
+            if (!(await pending.waitForAdmission()) || !isCurrent()) return "stale_generation";
+            await ensureAgentV4Handshake();
+            // 目标查询期间旧轮也可能刚开始操作电脑，派发前再次确认这一轮的释放。
+            return gate.prepare();
+          },
+          isCurrent,
+          onSessionCreated: (sessionId) =>
+            !disposed &&
+            (params.callbacks.onSessionCreated?.({
+              bindingId: input.bindingId,
+              bindingGeneration: input.bindingGeneration,
+              workspacePath: input.workspacePath,
+              ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+              sessionId,
+            }) ??
+              false),
+          get sessionRunning() {
+            return gate.didRelease() || pending.replacesWork() || sessionProjection.isRunning();
+          },
+          ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
+        });
+        status = result.status;
+        return result;
+      } finally {
+        pending.settle(status);
+      }
     },
     cancelSubmission: submissions.cancel,
     async resetSession(input) {
@@ -329,14 +341,14 @@ export function createDesktopAssistantHostBridge(params: {
     async commitWindowBounds(input) {
       await params.callbacks.onBoundsCommitted?.(input);
     },
-    ...createAssistantExecutionControls(
-      agentService,
-      assistantClientId,
-      ensureAgentV4Handshake,
-      () => {
-        submissionGeneration++;
-      },
-    ),
+    stopExecution(input) {
+      submissionGeneration++;
+      return controls.stopExecution(input);
+    },
+    takeOverComputerUse(input) {
+      submissionGeneration++;
+      return controls.takeOverComputerUse(input);
+    },
     ...dictation.port,
   };
 

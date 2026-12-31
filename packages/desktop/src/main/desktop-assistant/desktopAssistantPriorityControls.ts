@@ -7,6 +7,7 @@ import type {
   AssistantRouterContext,
   DesktopAssistantHostPort,
 } from "./desktopAssistantMessageRouter.js";
+import type { ProjectedSessionProgressUpdate } from "./desktopAssistantSessionProjection.js";
 
 /**
  * 桌面助手高优控制车道处理：取消听写、停止前台执行、接管电脑、以及灵动岛内联 L2 审批单次裁决。
@@ -156,6 +157,25 @@ export async function handlePriorityAssistantControl(
   return result;
 }
 
+export function trackSubmission(
+  binding: ActiveBindingState,
+  update: ProjectedSessionProgressUpdate,
+) {
+  // 完整投影携带命令来源（也可能清空），单独的 CUA 状态变化不能覆盖执行归属。
+  if (
+    "activeSourceCommandId" in update ||
+    update.activeForegroundExecutionId ||
+    update.phase === "completed" ||
+    update.phase === "error"
+  )
+    binding.activeSourceCommandId = update.activeSourceCommandId;
+  // 抢占时旧轮终态可能晚于下一条提交，只有匹配的命令结算才能撤掉断开时的取消入口。
+  if (!update.lastSettledInputCommandId || !binding.latestSubmitRequestId) return;
+  const latest = binding.seenRequests.get(binding.latestSubmitRequestId);
+  if (latest?.type === "host.submitAck" && latest.commandId === update.lastSettledInputCommandId)
+    binding.latestSubmitRequestId = undefined;
+}
+
 /** 仅清理本绑定自己提交的任务；释放不依赖停止响应，不能转投其他窗口或主会话。 */
 export async function releaseAssistantTasks(
   port: DesktopAssistantHostPort,
@@ -169,25 +189,39 @@ export async function releaseAssistantTasks(
     sessionId,
     activeCuaTurn,
     latestSubmitRequestId,
+    activeSourceCommandId,
   } = binding;
   const target = { ownerHostId, workspacePath, workspaceIdentity, sessionId };
   const requests: Promise<unknown>[] = [];
   const execution = binding.latestProgress?.activeForegroundExecutionId;
   const last = latestSubmitRequestId && binding.seenRequests.get(latestSubmitRequestId);
-  if (last && last.type === "host.submitAck" && last.status !== "rejected") {
-    if (execution) {
-      requests.push(port.stopExecution({ ...target, expectedForegroundExecutionId: execution }));
-    } else if (port.cancelSubmission) {
-      requests.push(
-        port.cancelSubmission({
-          bindingId: binding.bindingId,
-          bindingGeneration: binding.bindingGeneration,
-          expectedSubmitRequestId: last.requestId,
-        }),
-      );
-    }
+  // 前台可能仍是旧指令或主窗口的任务。只停止本绑定发起的执行，另行撤销未关联到该执行的新请求。
+  const ownsExecution =
+    activeSourceCommandId &&
+    Array.from(binding.seenRequests.values()).some(
+      (ack) =>
+        ack.type === "host.submitAck" &&
+        ack.status !== "rejected" &&
+        ack.commandId === activeSourceCommandId,
+    );
+  if (execution && ownsExecution)
+    requests.push(port.stopExecution({ ...target, expectedForegroundExecutionId: execution }));
+  if (
+    last &&
+    last.type === "host.submitAck" &&
+    last.status !== "rejected" &&
+    port.cancelSubmission &&
+    (!execution || !ownsExecution || last.commandId !== activeSourceCommandId)
+  ) {
+    requests.push(
+      port.cancelSubmission({
+        bindingId: binding.bindingId,
+        bindingGeneration: binding.bindingGeneration,
+        expectedSubmitRequestId: last.requestId,
+      }),
+    );
   }
-  if (activeCuaTurn) {
+  if (activeCuaTurn && (!activeSourceCommandId || ownsExecution)) {
     requests.push(
       port.takeOverComputerUse({
         ...target,

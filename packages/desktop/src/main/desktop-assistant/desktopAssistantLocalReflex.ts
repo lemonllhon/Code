@@ -1,10 +1,8 @@
-// 阶段 3 桌面助手确定性本地快捷意图分类与运行中动态纠偏（steer / guide）策略。
+// 阶段 3 桌面助手确定性本地快捷意图分类与独立会话新指令优先策略。
 // 高危动词（删除/清空/付款/发送/密码等）一律禁止走本地快捷直通，强制交由审批链处理。
 
 const HIGH_RISK_RE =
   /删除|清空|回收站|付款|支付|转账|下单|提交订单|发送|发邮件|密码|秘钥|密钥|token|delete|remove|empty trash|pay|checkout|purchase|send|password/iu;
-const STEER_PHRASE_RE =
-  /^(?:不对|不是|换|改|改成|改为|别|不要|先|等等|改一下|重新|actually|wait|instead|no,|change to|switch to)/iu;
 
 export type LocalReflexIntent =
   | { kind: "stop" }
@@ -62,20 +60,10 @@ export function classifyLocalDesktopReflex(text: string): LocalReflexIntent | nu
   return null;
 }
 
-/**
- * 运行中提交新文本时，若处于智能/执行模式或显式纠偏语句，优先使用 V4 `requestedDelivery: "guide"`
- * 注入当前执行轮次（边做边改口），而非排在队尾空等旧步骤跑完；显式 `ask` 模式仍保持 `queue` 隔离。
- */
+// guide 会把新语音注入仍在调用工具的旧轮，queue 又要等到整轮结束。
+// 使用 CLI 的前台抢占租约。新轮仍由 CommandInbox 准入，工具权限独立计算。
 export function resolveAssistantRequestedDelivery(params: {
-  text: string;
-  mode: "auto" | "ask" | "look" | "act";
   sessionRunning: boolean;
-}): "guide" | "queue" {
-  if (!params.sessionRunning || params.mode === "ask" || params.mode === "look") {
-    return "queue";
-  }
-  if (STEER_PHRASE_RE.test(params.text.trim()) || params.mode === "auto") {
-    return "guide";
-  }
-  return "queue";
+}): "startNow" | "queue" {
+  return params.sessionRunning ? "startNow" : "queue";
 }

@@ -21,6 +21,13 @@ impl MinimalShellState {
         self.stopping.as_ref().is_some_and(|s| !s.failed)
     }
 
+    pub(super) fn stop_owns_submission(&self, request: &str) -> bool {
+        self.stopping
+            .as_ref()
+            .and_then(|stop| stop.submit.as_deref())
+            == Some(request)
+    }
+
     pub fn stop_caption(&self) -> Option<&'static str> {
         Some(match (self.stopping.as_ref()?.failed, self.is_zh()) {
             (false, true) => "正在停止…",
@@ -37,8 +44,8 @@ impl MinimalShellState {
     }
 
     pub(crate) fn queue_voice_stop(&mut self, request_id: String) -> Result<(), BridgeErrorCode> {
-        self.pending_auto_submit = false;
-        self.pending_voice_text = None;
+        let cancel_replacement = self.awaiting_replacement();
+        self.discard_unsent_input();
         self.pending_voice_reflex = None;
         let Some(binding) = self.binding.clone() else {
             return Err(BridgeErrorCode::BindingMismatch);
@@ -48,16 +55,6 @@ impl MinimalShellState {
         }
         if self.stop_in_progress() {
             return Ok(());
-        }
-        if let Some(id) = &self.pending_submit_request_id {
-            let before = self.outbound_normal.len();
-            self.outbound_normal.retain(|msg| {
-                !matches!(msg, AssistantToHostMessage::Submit{request_id,..} if request_id == id)
-            });
-            if before != self.outbound_normal.len() {
-                self.pending_submit_request_id = None;
-                self.submitted_draft_version = None;
-            }
         }
         if !self.has_stoppable_work() {
             return Ok(());
@@ -72,10 +69,19 @@ impl MinimalShellState {
         let mut waiting_turn = None;
         if let Some(id) = &execution {
             self.queue_stop(&request_id, id)?;
-        } else if let Some(id) = &submit {
+        }
+        if let Some(id) = submit
+            .as_ref()
+            .filter(|_| execution.is_none() || cancel_replacement)
+        {
             // sendText 已接收、首个 execution 投影尚未到来时，只准按本次提交身份撤销。
+            // 抢占时屏幕仍可能显示旧 execution，另用独立请求撤回新的在途提交。
             self.enqueue_outbound(AssistantToHostMessage::CancelSubmission {
-                request_id: request_id.clone(),
+                request_id: if execution.is_some() {
+                    format!("{request_id}-cancel")
+                } else {
+                    request_id.clone()
+                },
                 binding_id: binding.binding_id,
                 binding_generation: binding.binding_generation,
                 expected_submit_request_id: id.clone(),
@@ -105,6 +111,9 @@ impl MinimalShellState {
                 ProgressPhase::Completed | ProgressPhase::Idle | ProgressPhase::Error
             )
         {
+            if self.show_interruption_when_idle() {
+                return;
+            }
             // 终态早于发送回执时，迟到的回执不能重新显示停止按钮或清空原稿。
             if let Some(stop) = &self.stopping {
                 if stop.execution.is_none()
@@ -142,6 +151,10 @@ impl MinimalShellState {
             }
         } else if let Some(execution) = &self.active_foreground_execution_id {
             if stop.execution.as_ref().is_some_and(|old| old != execution) {
+                if self.pending_submit_request_id == stop.submit {
+                    self.pending_submit_request_id = None;
+                    self.submitted_draft_version = None;
+                }
                 return;
             }
             stop.execution = Some(execution.clone());

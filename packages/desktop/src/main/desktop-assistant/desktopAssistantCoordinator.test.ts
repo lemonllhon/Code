@@ -16,6 +16,8 @@ import {
   type DesktopAssistantBindingTarget,
   type DesktopAssistantHostPort,
 } from "./desktopAssistantCoordinator.js";
+import { forwardSessionProgressToAssistant } from "./desktopAssistantMainControllerActions.js";
+import { createAssistantSubmissionControl } from "./desktopAssistantSubmissionControl.js";
 import type {
   AssistantBridgeTransport,
   SpawnAssistantBridgeOptions,
@@ -631,6 +633,124 @@ test(
   },
 );
 
+for (const state of [
+  "completed",
+  "error",
+  "admitting",
+  "old",
+  "main",
+  "active",
+  "settled",
+] as const) {
+  test(`assistant disconnect keeps cancellation scoped to the latest submission (${state})`, async (t) => {
+    const sim = createSimulatedProcess();
+    const host = createFakeHostPort();
+    const stopped: string[] = [];
+    const cancelled: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    const waiting = state === "completed" || state === "error";
+    host.port.stopExecution = async (input) => {
+      stopped.push(input.expectedForegroundExecutionId);
+      return { status: "accepted" };
+    };
+    const pending = createAssistantSubmissionControl(host.port.stopExecution);
+    const send = host.port.submitText;
+    host.port.submitText = async (request) => {
+      const next = request.requestId === "B";
+      const submission = pending.begin(request);
+      if (next && waiting) await gate.promise;
+      if (!submission.isCurrent()) return { status: "rejected" };
+      submission.onDispatch(request.sessionId, `cmd-${request.requestId}`);
+      const result = await send(request);
+      if (next && state === "admitting") await gate.promise;
+      submission.settle(result.status);
+      return result;
+    };
+    host.port.cancelSubmission = (input) => {
+      cancelled.push(input.expectedSubmitRequestId);
+      return pending.cancel(input);
+    };
+    const coordinator = createDesktopAssistantCoordinator({
+      binaryPath: "simulated",
+      hostPort: host.port,
+      spawnProcess: sim.spawnProcess,
+    });
+    t.after(() => coordinator.dispose());
+    const target = localTarget();
+    const start = coordinator.bindAndEnsureStarted(target);
+    await sim.spawned;
+    sim.emitFromChild({
+      type: "assistant.hello",
+      protocol: DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
+      protocolVersion: DESKTOP_ASSISTANT_BRIDGE_VERSION,
+      assistantVersion: "0.4.0",
+      pid: 7777,
+      nonce: sim.getNonce(),
+      capabilities: ["draft", "progress"],
+    });
+    const { bindingId, bindingGeneration } = await start;
+    function submit(requestId: string) {
+      sim.emitFromChild({
+        type: "assistant.submit",
+        bindingId,
+        bindingGeneration,
+        requestId,
+        draftVersion: 1,
+        text: "hello",
+        mode: "ask",
+      });
+      return sim.waitForHostMessage(
+        (m) => m.type === "host.submitAck" && m.requestId === requestId,
+      );
+    }
+    function project(phase: "running" | "completed" | "error", active?: string, settled?: string) {
+      const update = {
+        workspaceKey: target.workspacePath,
+        sessionId: target.sessionId,
+        phase,
+        activeForegroundExecutionId: active && `exec-${active}`,
+        activeSourceCommandId: active && `cmd-${active}`,
+        lastSettledInputCommandId: settled && `cmd-${settled}`,
+      };
+      pending.observe(update);
+      if (!coordinator.getActiveBinding()) return;
+      forwardSessionProgressToAssistant({
+        coordinator,
+        activeCuaTurnId: active === "main" ? "main-turn" : null,
+        onPendingApprovalChange() {},
+        update,
+      });
+      const frame = sim.sentToChild.at(-1);
+      assert.ok(frame?.type === "host.progress");
+      assert.equal("activeSourceCommandId" in frame || "lastSettledInputCommandId" in frame, false);
+    }
+    await submit("A");
+    project("running", "A");
+    const ack = submit("B");
+    if (waiting) project(state, undefined, "A");
+    else if (state !== "admitting") {
+      await ack;
+      if (state === "main") project("running", "main", "A");
+      if (state === "active") project("running", "B", "A");
+      if (state === "settled") project("running", "main", "B");
+    }
+    sim.crashChild();
+    gate.resolve();
+    // 已派发的 B 可以在小窗退出后才拿到执行 ID，此时仍须精确停止，不能误停主窗口。
+    if (state === "admitting" || state === "old" || state === "main") project("running", "B", "A");
+    await coordinator.dispose();
+    assert.deepEqual(
+      host.submits.map((s) => s.requestId),
+      waiting ? ["A"] : ["A", "B"],
+    );
+    assert.deepEqual(cancelled, state === "settled" || state === "active" ? [] : ["B"]);
+    const expectedStops = state === "admitting" || state === "old" ? ["exec-A"] : [];
+    if (!waiting && state !== "settled") expectedStops.push("exec-B");
+    assert.deepEqual(stopped, expectedStops);
+    assert.deepEqual(host.takeovers, []);
+  });
+}
+
 test("an assistant crash stops its own foreground task and releases CUA independently", async (t) => {
   const sim = createSimulatedProcess();
   const host = createFakeHostPort();
@@ -674,6 +794,7 @@ test("an assistant crash stops its own foreground task and releases CUA independ
     sessionId: target.sessionId,
     phase: "running",
     activeForegroundExecutionId: "mine",
+    activeSourceCommandId: "cmd-submission",
     cuaTurn: { turnId: "myturn", toolCallId: "cu" },
   });
   coord.projectProgress({

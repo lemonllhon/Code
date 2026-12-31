@@ -203,7 +203,7 @@ pub(super) fn on_voice_update(hwnd: HWND, rt: &mut WindowRuntime) {
             }
         }
     }
-    if rt.state.pending_auto_submit && rt.state.pending_submit_request_id.is_none() {
+    if rt.state.pending_auto_submit {
         let req = next_req_id(rt, "voice-submit");
         if rt.state.queue_voice_submit(req).is_err() {
             rt.state.last_status_notice = Some(

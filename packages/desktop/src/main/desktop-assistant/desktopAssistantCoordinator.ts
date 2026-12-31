@@ -9,7 +9,7 @@ import {
   sendAssistantConfigSummary,
   type AssistantConfigSummary,
 } from "./desktopAssistantCatalogFrames.js";
-import { releaseAssistantTasks } from "./desktopAssistantPriorityControls.js";
+import { releaseAssistantTasks, trackSubmission } from "./desktopAssistantPriorityControls.js";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
 import {
@@ -345,6 +345,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       // 空进度用于清屏，不能沿用只更新 CUA 状态时的合并行为。
       binding.latestProgress = undefined;
       binding.latestSubmitRequestId = undefined;
+      binding.activeSourceCommandId = undefined;
       binding.progressSeq += 1;
       const cleared = buildAssistantProgressFrame(binding, { phase: "idle" }, supportsDetails);
       binding.latestProgress = cleared;
@@ -356,6 +357,8 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
         ownerHostId: string;
         workspaceKey: string;
         sessionId: string;
+        activeSourceCommandId?: string;
+        lastSettledInputCommandId?: string;
       },
     ): boolean {
       if (
@@ -368,8 +371,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
         return false;
       }
       binding.activeCuaTurn = update.cuaTurn;
-      if (update.phase === "completed" || update.phase === "error")
-        binding.latestSubmitRequestId = undefined;
+      trackSubmission(binding, update);
       binding.progressSeq += 1;
       const frame = buildAssistantProgressFrame(binding, update, supportsDetails);
       binding.latestProgress = frame;

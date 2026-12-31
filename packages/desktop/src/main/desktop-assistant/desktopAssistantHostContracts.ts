@@ -89,6 +89,9 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     autoResolveTarget?: boolean;
     pointerRequested?: boolean;
     modeCapabilities?: DesktopAssistantModeCapabilities;
+    /** 仅 Main 内使用，读取当前绑定的 CUA 轮次，不从小窗或请求正文接收。 */
+    readCuaTurn?: () => string | undefined;
+    isBindingCurrent?: () => boolean;
   }): Promise<{
     status: "accepted" | "duplicate" | "rejected" | "unknown";
     commandId?: string;

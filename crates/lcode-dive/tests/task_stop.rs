@@ -36,6 +36,215 @@ fn progress(state: &mut MinimalShellState, seq: u64, exec: Option<&str>) {
     turn_progress(state, seq, exec, None)
 }
 
+fn submit_ack(s: &mut MinimalShellState, id: &str, interrupted: bool) {
+    s.handle_host_message(HostToAssistantMessage::SubmitAck {
+        request_id: id.into(),
+        binding_id: "test".into(),
+        binding_generation: 1,
+        status: SubmitAckStatus::Accepted,
+        reason_code: interrupted.then(|| "previous_task_interrupted".to_owned()),
+        command_id: None,
+    })
+    .unwrap();
+}
+
+#[test]
+fn old_terminal_does_not_settle_replacement_and_idle_notice_never_replays() {
+    let mut s = bound();
+    progress(&mut s, 1, Some("old"));
+    s.queue_submit("middle").unwrap();
+    s.drain_next_outbound();
+    s.set_draft("newest");
+    s.queue_submit("latest").unwrap();
+    assert!(
+        matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::Submit{request_id,..}) if request_id=="latest")
+    );
+    submit_ack(&mut s, "latest", true);
+    progress(&mut s, 2, None);
+    assert!(s.has_stoppable_work());
+    assert!(s.last_status_notice.is_none());
+    progress(&mut s, 3, Some("new"));
+    assert!(s.last_status_notice.is_none());
+    submit_ack(&mut s, "middle", false);
+    progress(&mut s, 4, None);
+    assert!(!s.has_stoppable_work());
+    assert!(s
+        .last_status_notice
+        .as_deref()
+        .is_some_and(|msg| msg.contains("已优先处理新指令")));
+    use lcode_dive::notch_ui::{
+        render_island, target_logical_size, IslandMode, IslandMotion, NotchDetail, NotchHit,
+    };
+    s.continuous_listening = true;
+    for mode in [IslandMode::Compact, IslandMode::Expanded] {
+        let detail = NotchDetail::Compact;
+        let (w, h) = target_logical_size(&s, mode, detail, false);
+        let frame = render_island(
+            &s,
+            mode,
+            &IslandMotion::new(w, h),
+            detail,
+            &[0.; 12],
+            NotchHit::None,
+            1.,
+            false,
+        );
+        assert!(frame
+            .texts
+            .iter()
+            .any(|line| line.text.contains("已优先处理新指令") && line.rect.w >= 12. * 11.5));
+    }
+    assert!(s.drain_next_outbound().is_none());
+    assert!(s.showing_interruption());
+    s.last_status_notice = Some("后续状态".into());
+    progress(&mut s, 5, None);
+    assert_eq!(s.last_status_notice.as_deref(), Some("后续状态"));
+    assert!(!s.showing_interruption());
+    s.set_draft("unrelated");
+    s.queue_submit("other").unwrap();
+    assert!(s.last_status_notice.is_none());
+}
+
+#[test]
+fn reset_draft_accepts_immediate_replacement_without_waiting_for_creation_ack() {
+    let mut s = bound();
+    s.queue_reset_session("reset").unwrap();
+    s.drain_next_outbound();
+    s.handle_host_message(HostToAssistantMessage::ControlAck {
+        request_id: "reset".into(),
+        binding_id: "test".into(),
+        binding_generation: 1,
+        control_kind: ControlKind::ResetSession,
+        status: ControlAckStatus::Accepted,
+        turn_id: None,
+        reason_code: None,
+    })
+    .unwrap();
+    s.set_draft("旧指令");
+    s.queue_submit("create").unwrap();
+    s.drain_next_outbound();
+    s.set_draft("新指令");
+    s.queue_submit("last").unwrap();
+    assert!(
+        matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::Submit{request_id,..}) if request_id=="last")
+    );
+    submit_ack(&mut s, "create", false);
+    assert_eq!(s.pending_submit_request_id.as_deref(), Some("last"));
+    assert!(s.drain_next_outbound().is_none());
+}
+
+#[test]
+fn stop_ignores_late_submit_ack_even_before_the_cancellation_ack() {
+    for newer_unsent in [false, true] {
+        let mut s = bound();
+        s.queue_submit("sent").unwrap();
+        s.drain_next_outbound();
+        if newer_unsent {
+            s.set_draft("新草稿");
+            s.queue_submit("latest").unwrap();
+        }
+        s.queue_task_stop("stop".into()).unwrap();
+        assert!(
+            matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::CancelSubmission{expected_submit_request_id,..}) if expected_submit_request_id=="sent")
+        );
+        submit_ack(&mut s, "sent", true);
+        submit_ack(&mut s, "latest", true);
+        assert!(s.last_submit_status.is_none());
+        assert_eq!(s.draft_text, if newer_unsent { "新草稿" } else { "draft" });
+        assert_eq!(s.stop_caption(), Some("正在停止…"));
+        ack(
+            &mut s,
+            "stop",
+            ControlAckStatus::Accepted,
+            Some("submission_cancelled"),
+        );
+        assert!(!s.has_stoppable_work());
+        assert!(s.drain_next_outbound().is_none());
+    }
+}
+
+#[test]
+fn priority_control_and_unbinding_clear_all_staged_candidates() {
+    for action in ["stop", "takeover", "disconnect", "rebind"] {
+        let mut s = bound();
+        s.queue_submit("first").unwrap();
+        s.drain_next_outbound();
+        s.set_draft("new");
+        s.queue_submit("waiting").unwrap();
+        match action {
+            "stop" => s.queue_task_stop("stop".into()).unwrap(),
+            "takeover" => s.queue_takeover("take", "turn").unwrap(),
+            "disconnect" => s.on_disconnect(),
+            _ => s
+                .handle_host_message(HostToAssistantMessage::BindingUpdated {
+                    binding_id: "other".into(),
+                    binding_generation: 2,
+                    state: BindingStateKind::Bound,
+                    reason: None,
+                    workspace_display_name: None,
+                    session_display_name: None,
+                    mode_capabilities: ModeCapabilities::default(),
+                })
+                .map(|_| ())
+                .unwrap(),
+        }
+        if action != "disconnect" {
+            submit_ack(&mut s, "first", false);
+        }
+        while let Some(msg) = s.drain_next_outbound() {
+            assert!(is_priority_control(&msg));
+        }
+        assert_eq!(s.draft_text, "new");
+    }
+}
+
+#[test]
+fn stop_cancels_the_new_request_when_prior_execution_was_projected_late() {
+    for (first_accepted, latest_accepted) in [(false, false), (true, false), (true, true)] {
+        let mut s = bound();
+        s.queue_submit("first").unwrap();
+        s.drain_next_outbound();
+        if first_accepted {
+            submit_ack(&mut s, "first", false);
+        }
+        s.set_draft("最新指令");
+        s.queue_submit("latest").unwrap();
+        s.drain_next_outbound();
+        progress(&mut s, 1, Some("late-first"));
+        if latest_accepted {
+            submit_ack(&mut s, "latest", true);
+        }
+        s.queue_task_stop("stop".into()).unwrap();
+        assert!(
+            matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::Stop{expected_foreground_execution_id,..}) if expected_foreground_execution_id=="late-first")
+        );
+        assert!(
+            matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::CancelSubmission{expected_submit_request_id,..}) if expected_submit_request_id=="latest")
+        );
+        submit_ack(&mut s, "latest", true);
+        progress(&mut s, 2, None);
+        assert_eq!(s.draft_text, if latest_accepted { "" } else { "最新指令" });
+        assert!(!s.has_stoppable_work());
+        assert!(s.drain_next_outbound().is_none());
+    }
+}
+
+#[test]
+fn stop_during_preemption_cancels_the_latest_submission_and_original_execution() {
+    let mut s = bound();
+    progress(&mut s, 1, Some("old"));
+    s.queue_submit("replacing").unwrap();
+    s.drain_next_outbound();
+    s.queue_task_stop("stop".into()).unwrap();
+    assert!(
+        matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::Stop{expected_foreground_execution_id,..}) if expected_foreground_execution_id=="old")
+    );
+    assert!(
+        matches!(s.drain_next_outbound(),Some(AssistantToHostMessage::CancelSubmission{expected_submit_request_id,..}) if expected_submit_request_id=="replacing")
+    );
+    assert!(s.drain_next_outbound().is_none());
+}
+
 fn turn_progress(state: &mut MinimalShellState, seq: u64, exec: Option<&str>, turn: Option<&str>) {
     state
         .handle_host_message(HostToAssistantMessage::Progress {
@@ -115,6 +324,51 @@ fn turn_without_submit_only_stops_an_execution_projected_for_that_same_turn() {
             assert!(s.stop_caption().is_none());
         }
         assert_eq!(s.drain_next_outbound(), None);
+    }
+}
+
+#[test]
+fn rejected_replacement_explains_what_was_not_released_and_preserves_input() {
+    for (reason, zh, en) in [
+        (
+            "approval_pending",
+            "请先处理当前审批，新指令未执行",
+            "Review the pending request first. New command not run.",
+        ),
+        (
+            "fault.command.sessionIdleTimeout",
+            "上个任务尚未退出，新指令未执行",
+            "Previous task still active. New command not run.",
+        ),
+        (
+            "fault.command.cuaReleaseUnconfirmed",
+            "键鼠释放未确认，新指令未执行",
+            "Mouse/keyboard release unconfirmed. New command not run.",
+        ),
+        (
+            "fault.command.cuaStaleTurn",
+            "键鼠释放未确认，新指令未执行",
+            "Mouse/keyboard release unconfirmed. New command not run.",
+        ),
+    ] {
+        for (locale, expected) in [(LocaleKind::ZhCn, zh), (LocaleKind::EnUs, en)] {
+            let mut s = bound();
+            s.locale = locale;
+            s.queue_submit("latest").unwrap();
+            s.drain_next_outbound();
+            s.handle_host_message(HostToAssistantMessage::SubmitAck {
+                request_id: "latest".into(),
+                binding_id: "test".into(),
+                binding_generation: 1,
+                status: SubmitAckStatus::Rejected,
+                reason_code: Some(reason.into()),
+                command_id: None,
+            })
+            .unwrap();
+            assert_eq!(s.last_status_notice.as_deref(), Some(expected));
+            assert_eq!(s.draft_text, "draft");
+            assert!(s.drain_next_outbound().is_none());
+        }
     }
 }
 

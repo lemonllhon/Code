@@ -140,7 +140,7 @@ test("voice never elevates negations, questions or a standalone acknowledgement 
     assert.notEqual(classifyAutoAssistantIntent(text, caps).effectiveMode, "act", text);
     await dispatchAssistantModeSubmission({ ...base, text, mode: "auto", sessionRunning: true });
     assert.deepEqual(sent.at(-1)?.toolDisallowlist, ["*"], text);
-    assert.equal(sent.at(-1)?.requestedDelivery, "queue", text);
+    assert.equal(sent.at(-1)?.requestedDelivery, "startNow", text);
     assert.doesNotMatch(sent.at(-1)?.text ?? "", /Fast-Path|Smooth Act|Smooth Target/);
   }
   const blocked = await dispatchAssistantModeSubmission({

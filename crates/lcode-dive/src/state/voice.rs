@@ -81,14 +81,11 @@ impl MinimalShellState {
         &mut self,
         request_id: impl Into<String>,
     ) -> Result<(), BridgeErrorCode> {
-        if self.pending_submit_request_id.is_some() {
-            return Err(BridgeErrorCode::DuplicateRequest);
-        }
-        self.pending_auto_submit = false;
         let text = self
             .pending_voice_text
             .take()
             .ok_or(BridgeErrorCode::InvalidFrame)?;
+        self.pending_auto_submit = false;
         self.queue_message(request_id.into(), text, None)
     }
 
@@ -210,17 +207,7 @@ impl MinimalShellState {
                     return;
                 }
                 if self.voice_can_submit() {
-                    if self.pending_voice_text.is_some() {
-                        self.last_status_notice = Some(
-                            if self.is_zh() {
-                                "上一句尚未提交，请稍后重说"
-                            } else {
-                                "Previous message pending. Please repeat later."
-                            }
-                            .into(),
-                        );
-                        return;
-                    }
+                    // 识别器的中间稿不替换已定稿内容。新完整指令取代尚未送往 Main 的旧句。
                     self.pending_voice_text = Some(line.to_owned());
                     self.pending_auto_submit = true;
                 } else {
