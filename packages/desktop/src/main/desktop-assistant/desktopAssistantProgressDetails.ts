@@ -18,8 +18,7 @@ const fullReplyLimit = 8_192;
 const privateMarker =
   /<\/?(?:think|analysis|reasoning|tool_call)|```|-----BEGIN |(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|authorization|cookie|bearer|密码|口令|令牌|密钥|验证码)|(?:sk|rk|pk)-[\w-]|gh[pousr]_|\bAKIA[A-Z0-9]|https?:\/\/|[a-z]:[\\/]|\/(?:home|Users)\/|\S+@\S+|[A-Za-z0-9_+/-]{32,}/iu;
 
-const reasoningTagBlockRe =
-  /<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/giu;
+const reasoningTagBlockRe = /<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/giu;
 const standaloneInternalTagRe = /<\/?(?:think|analysis|reasoning|tool_call)\b[^>]*>/giu;
 const fullReplySecretRe =
   /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)|(?:authorization\s*:\s*bearer|bearer)\s+\S+|(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|cookie)\s*[:=]\s*\S+|(?:sk|rk|pk)-[\w-]{8,}|gh[pousr]_[\w-]{8,}|\bAKIA[A-Z0-9]{12,}/giu;
@@ -156,7 +155,10 @@ export function createProgressDetails() {
               reply.rowId === delta.rowId &&
               reply.text.length < fullReplyLimit
             ) {
-              reply.text = prefix(reply.text + prefix(delta.append, fullReplyLimit), fullReplyLimit);
+              reply.text = prefix(
+                reply.text + prefix(delta.append, fullReplyLimit),
+                fullReplyLimit,
+              );
             }
             break;
           case "row.removed":

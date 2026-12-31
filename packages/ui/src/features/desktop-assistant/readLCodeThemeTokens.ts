@@ -94,18 +94,10 @@ export function readLCodeThemeSnapshot(): {
     isDarkClass ? "#171a22" : "#ffffff",
   );
   const isLight = luminance(bg) > 128;
-  const fg = pick(
-    ["--color-foreground"],
-    isLight ? "#161b26" : "#f3f5f9",
-  );
+  const fg = pick(["--color-foreground"], isLight ? "#161b26" : "#f3f5f9");
   const surfaceFallback = isLight ? mixHex(bg, "#000000", 0.045) : mixHex(bg, "#ffffff", 0.06);
-  const surface = pick(
-    ["--color-surface", "--color-muted", "--color-background"],
-    surfaceFallback,
-  );
-  const surfaceHover = isLight
-    ? mixHex(surface, fg, 0.08)
-    : mixHex(surface, "#ffffff", 0.09);
+  const surface = pick(["--color-surface", "--color-muted", "--color-background"], surfaceFallback);
+  const surfaceHover = isLight ? mixHex(surface, fg, 0.08) : mixHex(surface, "#ffffff", 0.09);
   const border = pick(
     ["--color-border"],
     isLight ? mixHex(bg, fg, 0.14) : mixHex(bg, "#ffffff", 0.12),
