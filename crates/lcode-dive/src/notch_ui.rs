@@ -14,6 +14,7 @@ use crate::state::MinimalShellState;
 
 mod model_picker;
 mod orb;
+mod reply_view;
 mod voice;
 
 pub const IDLE_W: f32 = 48.0;
@@ -163,6 +164,9 @@ pub enum NotchHit {
     SelectModelItem(usize),
     ModelPickerScrollUp,
     ModelPickerScrollDown,
+    ReplyScrollUp,
+    ReplyScrollDown,
+    ToggleReplyExpand,
     OpenModelSettings,
     OpenVoiceSettings,
     DraftBox,
@@ -555,6 +559,10 @@ fn show_cua_settings_link(state: &MinimalShellState) -> bool {
         && state.pending_approval.is_none()
 }
 
+pub fn reply_scroll_bounds(state: &MinimalShellState) -> (usize, usize) {
+    reply_view::scroll_bounds(state)
+}
+
 pub fn target_logical_size(
     state: &MinimalShellState,
     mode: IslandMode,
@@ -570,12 +578,7 @@ pub fn target_logical_size(
             } else {
                 EXPANDED_COMPACT_H
             };
-            let rows = voice::Surface::progress_rows(state).len();
-            let extra_progress = if rows > 0 {
-                16.0 + rows as f32 * 21.0 + 10.0
-            } else {
-                0.0
-            };
+            let extra_progress = reply_view::extra_height(state);
             let extra_notice = if show_cua_settings_link(state) {
                 24.0
             } else {
@@ -686,13 +689,13 @@ fn render_island_inner(
     let extra_picker = model_picker::picker_height(state);
     let expanded_base_h = target_logical_size(state, IslandMode::Expanded, detail, false).1 - extra_picker;
     // 弹簧过渡时禁止把终态的确认、发送等按钮画到尚未展开的区域。
-    // 展开态开关模型菜单时只改变底部高度，顶部与输入框保持稳定，不闪回折叠圆球。
+    // 展开态开关模型菜单或回复流式增高/展开全部时只平滑改变高度，不闪回折叠圆球。
     let ready = match mode {
         IslandMode::Idle => true,
         IslandMode::Compact => {
             shell_w + 1. >= voice::compact_width(state) && shell_h + 1. >= COMPACT_H
         }
-        IslandMode::Expanded => shell_w + 1. >= EXPANDED_W && shell_h + 1. >= expanded_base_h,
+        IslandMode::Expanded => shell_w + 1. >= EXPANDED_W && shell_h + 1. >= EXPANDED_COMPACT_H,
     };
     let radius = match mode {
         IslandMode::Idle => (shell_h * 0.5) * scale,

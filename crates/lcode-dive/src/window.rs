@@ -79,8 +79,8 @@ mod win_impl {
         NativeInputOverlay, WM_INPUT_CHANGED, WM_INPUT_ESCAPE, WM_INPUT_SUBMIT,
     };
     use crate::notch_ui::{
-        render_island, target_logical_size, IslandMode, IslandMotion, NotchDetail, NotchFrame,
-        NotchHit, NotchPlacement, IDLE_H, IDLE_W,
+        render_island, reply_scroll_bounds, target_logical_size, IslandMode, IslandMotion,
+        NotchDetail, NotchFrame, NotchHit, NotchPlacement, IDLE_H, IDLE_W,
     };
     use crate::overlay::win_overlay::Win32ScreenOverlay;
     use crate::overlay::OverlayState;
@@ -736,6 +736,17 @@ mod win_impl {
             NotchHit::ModelPickerScrollDown => {
                 rt.state.scroll_model_picker(3);
             }
+            NotchHit::ReplyScrollUp => {
+                let (total, visible) = reply_scroll_bounds(&rt.state);
+                rt.state.scroll_reply(-4, total, visible);
+            }
+            NotchHit::ReplyScrollDown => {
+                let (total, visible) = reply_scroll_bounds(&rt.state);
+                rt.state.scroll_reply(4, total, visible);
+            }
+            NotchHit::ToggleReplyExpand => {
+                rt.state.toggle_reply_expanded();
+            }
             NotchHit::OpenModelSettings => {
                 rt.state.model_picker_open = false;
                 let req = next_req_id(rt, "nav-providers");
@@ -1103,10 +1114,22 @@ mod win_impl {
             WM_MOUSEWHEEL => {
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
-                        if rt.mode == IslandMode::Expanded && rt.state.model_picker_open {
+                        if rt.mode == IslandMode::Expanded {
                             let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                            rt.state.scroll_model_picker(if delta > 0 { -1 } else { 1 });
-                            present_window(hwnd, rt, false);
+                            if rt.state.model_picker_open {
+                                rt.state.scroll_model_picker(if delta > 0 { -1 } else { 1 });
+                                present_window(hwnd, rt, false);
+                            } else if rt.state.effective_reply_text().is_some() {
+                                let (total, visible) = reply_scroll_bounds(&rt.state);
+                                if total > visible {
+                                    rt.state.scroll_reply(
+                                        if delta > 0 { -2 } else { 2 },
+                                        total,
+                                        visible,
+                                    );
+                                    present_window(hwnd, rt, false);
+                                }
+                            }
                         }
                     }
                 }

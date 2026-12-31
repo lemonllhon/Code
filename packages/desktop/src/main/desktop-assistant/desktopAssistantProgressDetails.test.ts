@@ -244,3 +244,28 @@ test("omits credential, reasoning markup and raw tool previews, caps untrusted d
   });
   assert.equal(updates.at(-1)?.replySummary, "好🙂");
 });
+
+test("projects multi-line replyFull up to 8192 chars while redacting secrets and stripping reasoning tags", async (t) => {
+  const { updates, projection, streams } = fixture();
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  const stream = streams[0]!;
+  const multiLineReply = [
+    "<think>internal-secret-thought</think>没有关掉，抱歉。Chrome 里目前有 3 个标签页：",
+    "1. 当前选中的 AList 文档：https://alist.nn.ci/zh/",
+    "2. 另一个文档页：C:\\Users\\demo\\notes.md",
+    "3. 调试页（token=secret-token-value）",
+    "",
+    "说明：".padEnd(640, "详"),
+  ].join("\n");
+  stream.deltas({ op: "row.upserted", row: { ...assistant, text: multiLineReply } });
+  const latest = updates.at(-1);
+  assert.ok(latest?.replyFull);
+  assert.ok(latest.replyFull.length > 512, "replyFull must exceed 512-char summary cap");
+  assert.match(latest.replyFull, /Chrome 里目前有 3 个标签页/);
+  assert.match(latest.replyFull, /https:\/\/alist\.nn\.ci\/zh\//);
+  assert.match(latest.replyFull, /\n1\. 当前选中的 AList 文档/);
+  assert.doesNotMatch(latest.replyFull, /internal-secret-thought/);
+  assert.doesNotMatch(latest.replyFull, /secret-token-value/);
+  assert.match(latest.replyFull, /\[已脱敏\]/);
+});

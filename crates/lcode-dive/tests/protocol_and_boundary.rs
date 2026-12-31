@@ -144,6 +144,7 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
         plan_summary: None,
         tool_summary: None,
         reply_summary: None,
+        reply_full: None,
         step_summary: None,
         target_app_display_name: None,
         active_foreground_execution_id: None,
@@ -196,6 +197,7 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: Some("exec-1".into()),
@@ -216,6 +218,7 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: None,
@@ -235,6 +238,7 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: Some("exec-1".into()),
@@ -447,6 +451,7 @@ fn binary_proves_zero_second_executor_and_live_bridge_handshake() {
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: None,
@@ -622,6 +627,7 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: Some("Clicking target".into()),
             target_app_display_name: Some("Editor".into()),
             active_foreground_execution_id: Some("exec-1".into()),
@@ -780,6 +786,7 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: Some("Type into Remark field".into()),
             target_app_display_name: Some("Notes".into()),
             active_foreground_execution_id: Some("exec-1".into()),
@@ -1171,6 +1178,7 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
             step_summary: Some("清空回收站？".into()),
             target_app_display_name: Some("Explorer".into()),
             active_foreground_execution_id: Some("exec-9".into()),
@@ -1363,4 +1371,76 @@ fn inline_model_picker_hit_targets_and_select_model_protocol_roundtrip() {
     let raw = serde_json::to_string(&outbound).unwrap();
     let parsed = parse_assistant_to_host_line(&raw).unwrap();
     assert_eq!(parsed, outbound);
+}
+
+#[test]
+fn expanded_reply_wraps_multiline_and_supports_scrolling_and_expand_toggle() {
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: state.capabilities.clone(),
+            binding: Some(BindingSummary {
+                binding_id: "bind-reply".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: true,
+                    act: true,
+                },
+            }),
+        })
+        .unwrap();
+    let long_reply = (1..=14)
+        .map(|i| format!("第 {i} 条结果：Chrome 标签页状态已核查完毕"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-reply".into(),
+            binding_generation: 1,
+            progress_seq: 1,
+            phase: ProgressPhase::Completed,
+            step_summary: None,
+            plan_summary: Some("排查并关闭标签页".into()),
+            tool_summary: Some("mcp__node_repl__js ✓".into()),
+            reply_summary: Some("第 1 条结果".into()),
+            reply_full: Some(long_reply),
+            target_app_display_name: None,
+            active_foreground_execution_id: None,
+            cua_turn: None,
+            takeover_state: None,
+            pending_approval: None,
+        })
+        .unwrap();
+
+    let collapsed = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    let input_collapsed = collapsed.input_rect.expect("input rect present");
+    assert!(collapsed.texts.iter().any(|t| t.text.contains("第 1 条结果")));
+    assert!(collapsed.texts.iter().any(|t| t.text.contains("第 8 条结果")));
+    assert!(!collapsed.texts.iter().any(|t| t.text.contains("第 14 条结果")));
+    assert!(collapsed.hits.iter().any(|h| h.hit == NotchHit::ReplyScrollDown));
+    assert!(collapsed.hits.iter().any(|h| h.hit == NotchHit::ToggleReplyExpand));
+    assert!(collapsed
+        .texts
+        .iter()
+        .filter(|t| t.text.contains("条结果"))
+        .all(|t| t.rect.y + t.rect.h <= input_collapsed.y));
+
+    let (total, visible) = lcode_dive::notch_ui::reply_scroll_bounds(&state);
+    assert!(total >= 14);
+    assert_eq!(visible, 8);
+    state.scroll_reply(6, total, visible);
+    let scrolled = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(scrolled.texts.iter().any(|t| t.text.contains("第 14 条结果")));
+    assert!(scrolled.hits.iter().any(|h| h.hit == NotchHit::ReplyScrollUp));
+
+    state.toggle_reply_expanded();
+    let expanded = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
+    assert!(expanded.height > collapsed.height);
+    assert!(expanded.texts.iter().any(|t| t.text.contains("第 1 条结果")));
+    assert!(expanded.texts.iter().any(|t| t.text.contains("第 14 条结果")));
 }

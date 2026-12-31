@@ -306,6 +306,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       planSummary: progressPreviewSchema.optional(),
       toolSummary: progressPreviewSchema.optional(),
       replySummary: progressPreviewSchema.optional(),
+      replyFull: z.string().trim().min(1).max(8_192).optional(),
       targetAppDisplayName: displayNameSchema.optional(),
       activeForegroundExecutionId: nonEmptyIdSchema.optional(),
       cuaTurn: z

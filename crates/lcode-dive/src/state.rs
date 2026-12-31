@@ -119,6 +119,9 @@ pub struct MinimalShellState {
     pub plan_summary: Option<String>,
     pub tool_summary: Option<String>,
     pub reply_summary: Option<String>,
+    pub reply_full: Option<String>,
+    pub reply_scroll: usize,
+    pub reply_expanded: bool,
     pub continuous_listening: bool,
     pub voice_finishing: bool,
     pub voice_speaking: bool,
@@ -196,6 +199,9 @@ impl MinimalShellState {
             plan_summary: None,
             tool_summary: None,
             reply_summary: None,
+            reply_full: None,
+            reply_scroll: 0,
+            reply_expanded: false,
             continuous_listening: false,
             voice_finishing: false,
             voice_speaking: false,
@@ -418,6 +424,9 @@ impl MinimalShellState {
         self.plan_summary = None;
         self.tool_summary = None;
         self.reply_summary = None;
+        self.reply_full = None;
+        self.reply_scroll = 0;
+        self.reply_expanded = false;
         self.last_status_notice = None;
         self.last_dictation_error = None;
         self.last_voice_text = None;
@@ -432,6 +441,27 @@ impl MinimalShellState {
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
         })
+    }
+
+    pub fn effective_reply_text(&self) -> Option<&str> {
+        self.reply_full
+            .as_deref()
+            .or(self.reply_summary.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "—")
+    }
+
+    pub fn scroll_reply(&mut self, delta: isize, total_lines: usize, visible_lines: usize) {
+        let max_scroll = total_lines.saturating_sub(visible_lines);
+        let next = (self.reply_scroll as isize + delta).clamp(0, max_scroll as isize);
+        self.reply_scroll = next as usize;
+    }
+
+    pub fn toggle_reply_expanded(&mut self) {
+        self.reply_expanded = !self.reply_expanded;
+        if !self.reply_expanded {
+            self.reply_scroll = 0;
+        }
     }
 
     pub fn toggle_model_picker(&mut self) {
@@ -947,6 +977,9 @@ impl MinimalShellState {
                     self.plan_summary = None;
                     self.tool_summary = None;
                     self.reply_summary = None;
+                    self.reply_full = None;
+                    self.reply_scroll = 0;
+                    self.reply_expanded = false;
                     self.step_summary = None;
                     self.active_foreground_execution_id = None;
                     self.cua_turn = None;
@@ -1063,6 +1096,7 @@ impl MinimalShellState {
                 plan_summary,
                 tool_summary,
                 reply_summary,
+                reply_full,
                 active_foreground_execution_id,
                 cua_turn,
                 takeover_state,
@@ -1085,9 +1119,17 @@ impl MinimalShellState {
                 self.last_progress_seq = progress_seq;
                 self.phase = phase;
                 self.step_summary = step_summary;
+                let prev_reply_empty = self.effective_reply_text().is_none();
                 self.plan_summary = plan_summary;
                 self.tool_summary = tool_summary;
                 self.reply_summary = reply_summary;
+                self.reply_full = reply_full;
+                if self.effective_reply_text().is_none() {
+                    self.reply_scroll = 0;
+                    self.reply_expanded = false;
+                } else if prev_reply_empty {
+                    self.reply_scroll = 0;
+                }
                 self.active_foreground_execution_id = active_foreground_execution_id;
                 self.pending_approval = pending_approval;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());

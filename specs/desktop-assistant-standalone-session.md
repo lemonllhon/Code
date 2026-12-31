@@ -26,6 +26,12 @@
    - `host.configSummary` 同步轻量只读模型目录摘要（`modelDisplayName`、`defaultModelDisplayName`、`selectedModel`、`modelOptions` 最多 48 条纯展示元数据，零密钥零网络）；Rust 展开面板底部模型芯片始终可见当前模型名或默认模型名（带 `▾`/`▴` 指示），点击后在悬浮小窗内直接展开内联模型选择列表（含「跟随 LCode 全局默认」、全部已配置模型、滚轮滚动及底部「管理模型供应商 ↗」）。
    - 用户在小窗内点选模型后，Rust 发送 `assistant.selectModel`（`selection: { providerId, modelId } | null`），由 Local Host 校验补全后写入唯一配置源 `ISettingService`（`AppSettings.desktopAssistant.modelSelection`），同时向主窗口广播 `SettingsChanged` 并向小窗回推最新 `host.configSummary`，确保设置页与悬浮小窗始终一致。
 
+4. **小窗内完整多行回复展示与滚动查看**
+   - `host.progress` 保留 `replySummary`（≤ 512 字符单行摘要，向后兼容），新增可选字段 `replyFull`（最大 8,192 UTF-16 码元）：保留自然换行 `\n`，剥离 `<think>` 等推理标签，仅对真实凭据/密钥（`Bearer`、`sk-`、`password=`、`-----BEGIN` 等）做局部 `[已脱敏]` 替换，不再因普通 URL、文件路径或 Markdown 代码块而清空整段回复。
+   - Rust 展开面板（`lcode-dive`）将「回复」以自适应多行自动换行块渲染：
+     - 1~8 行短中回复自动完整展开显示，无需额外点击；
+     - 超过 8 行的长回复支持鼠标滚轮直接上下滚动、点击 `▲ / ▼` 翻页及右侧滚动条指示，并提供「展开全部 / 收起」按钮在小窗内平滑扩展至最多 18 行可视区。
+
 ## 状态所有权与事件顺序
 
 - **Main（`desktopAssistantMainController`）**：唯一持有独立助手目录解析、当前独立会话绑定代次（`bindingGeneration`）、`resetSession` 重置逻辑、主题/语言推送及向主窗口广播 `SettingsChanged`。

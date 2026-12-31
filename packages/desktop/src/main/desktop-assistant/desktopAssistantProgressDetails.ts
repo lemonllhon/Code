@@ -9,17 +9,25 @@ export interface ProgressDetails {
   planSummary?: string;
   toolSummary?: string;
   replySummary?: string;
+  replyFull?: string;
 }
 
 const previewLimit = 512;
+const fullReplyLimit = 8_192;
 // 小窗可能浮在其他应用上。仅展示界面正文，遇到凭据、私有路径、代码块或内部标记就隐藏整条。
 const privateMarker =
   /<\/?(?:think|analysis|reasoning|tool_call)|```|-----BEGIN |(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|authorization|cookie|bearer|密码|口令|令牌|密钥|验证码)|(?:sk|rk|pk)-[\w-]|gh[pousr]_|\bAKIA[A-Z0-9]|https?:\/\/|[a-z]:[\\/]|\/(?:home|Users)\/|\S+@\S+|[A-Za-z0-9_+/-]{32,}/iu;
 
-function prefix(text: string): string {
+const reasoningTagBlockRe =
+  /<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/giu;
+const standaloneInternalTagRe = /<\/?(?:think|analysis|reasoning|tool_call)\b[^>]*>/giu;
+const fullReplySecretRe =
+  /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)|(?:authorization\s*:\s*bearer|bearer)\s+\S+|(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|cookie)\s*[:=]\s*\S+|(?:sk|rk|pk)-[\w-]{8,}|gh[pousr]_[\w-]{8,}|\bAKIA[A-Z0-9]{12,}/giu;
+
+function prefix(text: string, limit = previewLimit): string {
   // 大回复必须断开对整串的引用。分帧可能恰好切开一个代理对，先保留 UTF-16 码元，到展示时再截断。
-  if (text.length <= previewLimit) return text;
-  return Buffer.from(text.slice(0, previewLimit), "utf16le").toString("utf16le");
+  if (text.length <= limit) return text;
+  return Buffer.from(text.slice(0, limit), "utf16le").toString("utf16le");
 }
 
 export function progressPreview(text: string): string | undefined {
@@ -29,6 +37,24 @@ export function progressPreview(text: string): string | undefined {
     .replace(/[\s\p{Cc}\p{Cf}]+/gu, " ")
     .trim();
   return value && !privateMarker.test(value) ? value : undefined;
+}
+
+/** 独立桌面助手展开面板完整回复投影：保留段落换行与普通路径/URL，仅剥离内部思考标签并局部脱敏密钥。 */
+export function fullReplyPreview(text: string): string | undefined {
+  const cleaned = prefix(text, fullReplyLimit)
+    .replace(/[\ud800-\udbff]$/, "")
+    .toWellFormed()
+    .replace(/\r\n?/g, "\n")
+    .replace(reasoningTagBlockRe, "")
+    .replace(standaloneInternalTagRe, "")
+    .replace(fullReplySecretRe, "[已脱敏]")
+    .replace(/[^\S\n\t]+/g, " ")
+    .replace(/[\p{Cc}\p{Cf}]/gu, (ch) => (ch === "\n" ? "\n" : ch === "\t" ? "  " : ""))
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!cleaned || /^(\[已脱敏\]|\s)+$/u.test(cleaned)) return undefined;
+  return cleaned.length <= fullReplyLimit ? cleaned : prefix(cleaned, fullReplyLimit).trim();
 }
 
 function planPreview(plan: PlanState | null): string | undefined {
@@ -85,7 +111,11 @@ export function createProgressDetails() {
       tool = { rowId: row.rowId, summary: name ? name + " " + toolState[row.status] : undefined };
     }
     if (row.kind === "assistantText" && (!reply || reply.rowId <= row.rowId)) {
-      reply = { rowId: row.rowId, text: prefix(row.text), streaming: row.state === "streaming" };
+      reply = {
+        rowId: row.rowId,
+        text: prefix(row.text, fullReplyLimit),
+        streaming: row.state === "streaming",
+      };
     }
   }
 
@@ -124,9 +154,9 @@ export function createProgressDetails() {
               delta.path === "text" &&
               reply?.streaming &&
               reply.rowId === delta.rowId &&
-              reply.text.length < previewLimit
+              reply.text.length < fullReplyLimit
             ) {
-              reply.text = prefix(reply.text + prefix(delta.append));
+              reply.text = prefix(reply.text + prefix(delta.append, fullReplyLimit), fullReplyLimit);
             }
             break;
           case "row.removed":
@@ -146,6 +176,7 @@ export function createProgressDetails() {
         planSummary,
         toolSummary: tool?.summary,
         replySummary: reply && progressPreview(reply.text),
+        replyFull: reply && fullReplyPreview(reply.text),
       };
     },
   };

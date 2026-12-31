@@ -357,28 +357,6 @@ impl Surface<'_> {
         );
     }
 
-    pub(super) fn progress_rows(s: &MinimalShellState) -> Vec<(&'static str, &str)> {
-        let zh = s.is_zh();
-        [
-            (if zh { "计划" } else { "Plan" }, s.plan_summary.as_deref()),
-            (if zh { "工具" } else { "Tools" }, s.tool_summary.as_deref()),
-            (
-                if zh { "回复" } else { "Reply" },
-                s.reply_summary.as_deref(),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let trimmed = v?.trim();
-            if trimmed.is_empty() || trimmed == "—" {
-                None
-            } else {
-                Some((k, trimmed))
-            }
-        })
-        .collect()
-    }
-
     pub(super) fn expanded(
         &mut self,
         s: &MinimalShellState,
@@ -386,7 +364,6 @@ impl Surface<'_> {
         levels: &[f32; 12],
     ) -> f32 {
         let zh = s.is_zh();
-        let p = self.palette;
         let x = shell.x + 14.;
         let y = shell.y;
         self.hit(NotchHit::DragBar, area(x, y + 4., shell.w - 28., 46.));
@@ -410,38 +387,18 @@ impl Surface<'_> {
             false,
         );
 
-        let rows = Self::progress_rows(s);
-        let mut cursor_y = y + 58.;
-        if !rows.is_empty() {
-            let card_h = 16. + rows.len() as f32 * 21.;
-            let card = area(x, cursor_y, shell.w - 28., card_h);
-            fill_rounded(
-                self.pixels,
-                card.scaled(self.scale),
-                14. * self.scale,
-                p.surface,
-            );
-            for (i, (title, summary)) in rows.into_iter().enumerate() {
-                let row_y = card.y + 8. + i as f32 * 21.;
-                let badge = area(card.x + 10., row_y + 1., 34., 17.);
-                fill_rounded(
-                    self.pixels,
-                    badge.scaled(self.scale),
-                    5. * self.scale,
-                    p.surface_hover,
-                );
-                self.label(badge, title, p.subtle, 10.5, true, true);
-                self.label(
-                    area(card.x + 52., row_y, card.w - 62., 19.),
-                    summary,
-                    p.fg,
-                    12.,
-                    false,
-                    false,
-                );
-            }
-            cursor_y += card_h + 10.;
-        }
-        cursor_y
+        let cursor_y = y + 58.;
+        super::reply_view::render_progress_card(
+            s,
+            x,
+            cursor_y,
+            shell.w - 28.,
+            self.palette,
+            self.scale,
+            self.hover,
+            self.pixels,
+            self.hits,
+            self.texts,
+        )
     }
 }

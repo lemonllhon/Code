@@ -137,7 +137,10 @@ export function buildAssistantProgressFrame(
 ): Progress {
   // V4 提供完整的三行快照（含清空）。接管事件只描述 CUA，不应清空审批、执行 ID 或摘要。
   const previous =
-    "planSummary" in update || "toolSummary" in update || "replySummary" in update
+    "planSummary" in update ||
+    "toolSummary" in update ||
+    "replySummary" in update ||
+    "replyFull" in update
       ? undefined
       : binding.latestProgress;
   const details = supportsDetails ? (previous ?? update) : undefined;
@@ -153,6 +156,7 @@ export function buildAssistantProgressFrame(
     ...(details?.planSummary ? { planSummary: details.planSummary } : {}),
     ...(details?.toolSummary ? { toolSummary: details.toolSummary } : {}),
     ...(details?.replySummary ? { replySummary: details.replySummary } : {}),
+    ...(details?.replyFull ? { replyFull: details.replyFull } : {}),
     ...(update.stepSummary ? { stepSummary: update.stepSummary } : {}),
     ...(update.targetAppDisplayName ? { targetAppDisplayName: update.targetAppDisplayName } : {}),
     ...(activeForegroundExecutionId ? { activeForegroundExecutionId } : {}),

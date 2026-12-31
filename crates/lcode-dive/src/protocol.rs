@@ -655,6 +655,8 @@ pub enum HostToAssistantMessage {
         tool_summary: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reply_summary: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_full: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         target_app_display_name: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1185,6 +1187,7 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
             plan_summary,
             tool_summary,
             reply_summary,
+            reply_full,
             takeover_state,
             cua_turn,
             ..
@@ -1198,6 +1201,11 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
             {
                 if summary.trim().is_empty() || summary.encode_utf16().count() > 512 {
                     return invalid("Invalid progress summary");
+                }
+            }
+            if let Some(full) = reply_full {
+                if full.trim().is_empty() || full.encode_utf16().count() > 8_192 {
+                    return invalid("Invalid replyFull");
                 }
             }
             if let Some(cua) = cua_turn {
