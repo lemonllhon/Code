@@ -339,9 +339,7 @@ mod win_impl {
         let active = rt.overlay_state.tick(dt, now_ms);
         if let Some(screen) = rt.screen_overlay.as_mut() {
             if active {
-                let (vx, vy, vw, vh) = screen.bounds();
-                let frame = rt.overlay_state.render(vx, vy, vw, vh, rt.scale, now_ms);
-                screen.present(&frame);
+                screen.present_state(&rt.overlay_state, now_ms);
             } else {
                 screen.hide();
             }

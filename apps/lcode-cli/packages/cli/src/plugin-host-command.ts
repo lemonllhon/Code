@@ -4,8 +4,12 @@ import { pathToFileURL } from "node:url";
 import { LCODE_PLUGIN_HOST_COMMAND } from "@lcode/contracts/plugins";
 import {
   getCapturedLCodeCuaBrokerCredentials,
+  getCapturedLCodeCuaOverlayBridgeEnv,
   LCODE_CUA_BROKER_SOCKET_ENV_KEY,
+  LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY,
   LCODE_CUA_NODE_REPL_HOST_ENV_KEY,
+  LCODE_CUA_OVERLAY_SOCKET_ENV_KEY,
+  LCODE_CUA_OVERLAY_TOKEN_ENV_KEY,
   LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
 } from "@lcode/shared/runtime-env";
 import { LCODE_CUA_OFFICIAL_PLUGIN_ID, LCODE_PLUGIN_ID_ENV_KEY } from "@lcode/shared/mcp";
@@ -55,10 +59,14 @@ export async function runPluginHostCommand(ctx: RunContext, argv: string[]): Pro
     }
 
     const originalArgv = process.argv;
+    const capturedOverlay = getCapturedLCodeCuaOverlayBridgeEnv();
     const restoredCredentialEntries = [
       [LCODE_CUA_BROKER_SOCKET_ENV_KEY, capturedBrokerCredentials.socket],
       [LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY, capturedBrokerCredentials.pluginAuthority],
       [LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER_ENV_KEY, capturedBrokerCredentials.refreshMarker],
+      [LCODE_CUA_OVERLAY_SOCKET_ENV_KEY, capturedOverlay.overlaySocket],
+      [LCODE_CUA_OVERLAY_TOKEN_ENV_KEY, capturedOverlay.overlayToken],
+      [LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY, capturedOverlay.nativeBinaryPath],
     ] as const;
     const originalCredentialEntries = restoredCredentialEntries.map(([key]) => [
       key,

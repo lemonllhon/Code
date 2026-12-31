@@ -40,6 +40,7 @@ const localRuntimeScripts = [
   "prepare:execd",
   "prepare:lemon-seal",
   "prepare:dive",
+  "prepare:cua-native",
   ...(shouldPrepareWindowsBrowserImportHelper ? ["prepare:browser-import-helper"] : []),
   ...(shouldPrepareMacosWindowBounds ? ["prepare:macos-window-bounds"] : []),
 ];

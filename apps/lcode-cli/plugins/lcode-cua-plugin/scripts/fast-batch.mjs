@@ -79,4 +79,19 @@ export function attachFastBatchHelpers(
       };
     },
   });
+
+  Object.defineProperty(computer, "highlightScreen", {
+    enumerable: true,
+    value: async (args = {}) => unwrapEnvelope(await call("highlight_screen", args)),
+  });
+
+  Object.defineProperty(computer, "showGuide", {
+    enumerable: true,
+    value: async (args = {}) => unwrapEnvelope(await call("show_guide", args)),
+  });
+
+  Object.defineProperty(computer, "clearOverlay", {
+    enumerable: true,
+    value: async (args = {}) => unwrapEnvelope(await call("clear_overlay", args)),
+  });
 }

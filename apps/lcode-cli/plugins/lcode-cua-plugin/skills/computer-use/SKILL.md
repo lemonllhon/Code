@@ -451,3 +451,7 @@ so you avoid redundant model turns and cold Worker startups. On any failed step
 the batch stops immediately without running remaining steps. For tiny controls on
 high-DPI screens, compute a zoomed local crop and inverse screen mapping with
 `agent.computerUse.computer.cropZoomRegion({ screenWidth, screenHeight, focusX, focusY, zoomFactor })`.
+To visually point out a region or guide the user without clicking, call
+`agent.computerUse.computer.highlightScreen({ x, y, width, height, label?, style?, ttlMs? })`,
+`agent.computerUse.computer.showGuide({ fromX, fromY, toX, toY, label?, ttlMs? })`, or
+`agent.computerUse.computer.clearOverlay({ id? })`.

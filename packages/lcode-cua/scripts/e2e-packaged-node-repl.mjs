@@ -1,6 +1,7 @@
 // 打包链真机自检：使用包内 Electron Node、CLI、官方 node_repl 和真实 Helper。
 // 默认验证进程、版本、鉴权与测试会话停止。界面读写必须显式启用且只能定位测试自建的窗口。
 import assert from "node:assert/strict";
+import { createServer } from "node:net";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { access, mkdtemp, rm } from "node:fs/promises";
@@ -80,8 +81,28 @@ const baseEnv = {
   LCODE_HOME: join(directory, "lcode"),
   LCODE_DATA_BASE_DIR: directory,
 };
+// 校验真实 CLI 的环境清理、受信任插件恢复和 Worker 隔离，只收一帧，不在用户屏幕显示。
+const overlayPath = mintBrokerSocketPath({ dir: directory });
+const overlayToken = randomBytes(32).toString("hex");
+const sessionId = randomUUID();
+let acceptFrame;
+const received = new Promise((resolve) => {
+  acceptFrame = resolve;
+});
+const overlay = createServer((socket) => {
+  let data = "";
+  socket.setEncoding("utf8");
+  socket.on("data", (chunk) => {
+    data += chunk;
+  });
+  socket.on("end", () => acceptFrame(data));
+});
 let client, fixture, helper;
 try {
+  await new Promise((resolve, reject) => {
+    overlay.once("error", reject);
+    overlay.listen(overlayPath, resolve);
+  });
   // CI 的 Node 测试器不是已安装应用的 Electron NodeService，不能使用 Launch Services
   // 授权流程。启动归档内 SEA，复用 Helper 的父子 IPC 凭据握手，不请求系统权限。
   const args = ["--socket", socketPath, "--parent-pid", String(process.pid)];
@@ -115,6 +136,16 @@ try {
       [NODE_REPL_HOST_ENV]: "1",
       [PLUGIN_ID_ENV]: OFFICIAL_CUA_PLUGIN_ID,
       LCODE_CUA_PLUGIN_ROOT: cuaPluginRoot,
+      LCODE_CUA_OVERLAY_SOCKET: overlayPath,
+      LCODE_CUA_OVERLAY_TOKEN: overlayToken,
+      ...(process.platform === "win32"
+        ? {
+            LCODE_CUA_NATIVE_BINARY_PATH: resolve(
+              resourcesRoot,
+              "tools/lcode-cua-native/lcode-cua-native.exe",
+            ),
+          }
+        : {}),
     },
     stderr: "pipe",
   });
@@ -140,6 +171,20 @@ const { setupComputerUseRuntime } = await import(
 await setupComputerUseRuntime({ globals: globalThis });
 `;
 
+  const testClick = fixture && process.platform === "win32";
+  const clickCode = testClick
+    ? `
+const fresh = await agent.computerUse.computer.get_app_state({ app_ref: ref, disable_diffing: true });
+if (fresh?.window?.title !== fixture.title || fresh?.app?.pid !== fixture.pid) throw new Error("Unexpected test window");
+const buttons = fresh.elements.filter(e => e.name === "CUA Fixture" && e.actions?.includes("press"));
+if (buttons.length !== 1 || !Number.isSafeInteger(buttons[0].index)) throw new Error("Missing fixture button");
+// 严格限定已观察的测试按钮和可访问性动作，不能向其他前台窗口派发键鼠事件。
+const pressed = await agent.computerUse.computer.left_click({
+  app_ref:ref, target: {type:"element", index: buttons[0].index}, strategy:"a11y"
+});
+if (pressed.action_sent !== true) throw new Error("Fixture press failed");
+`
+    : 'await agent.computerUse.computer.highlightScreen({id:"packaged-test", x:10, y:20, width:60, height:40});';
   const exercise = fixture
     ? `
 const fixture = ${JSON.stringify(fixture.target)};
@@ -151,6 +196,8 @@ if (!observation?.state || !ArrayBuffer.isView(observation.screenshot)) throw ne
     : "";
   const code = `${bootstrapCode}
 ${exercise}
+if (process.env.LCODE_CUA_NATIVE_BINARY_PATH || process.env.LCODE_CUA_OVERLAY_TOKEN || process.env.LCODE_CUA_OVERLAY_SOCKET) throw new Error("worker inherited overlay credentials");
+${clickCode}
 await agent.computerUse.stop("packaged self-test");
 nodeRepl.write("CUA_SESSION_STOPPED");
 `;
@@ -161,7 +208,7 @@ nodeRepl.write("CUA_SESSION_STOPPED");
       _meta: {
         "com.zcode/request-context": {
           runtime_scope: "main",
-          session_id: randomUUID(),
+          session_id: sessionId,
           workspace_key: directory,
           workspace_path: directory,
           client_mode: "desktop-continuous",
@@ -178,6 +225,29 @@ nodeRepl.write("CUA_SESSION_STOPPED");
     ),
     "Packaged Helper did not finish the test session",
   );
+  const frame = JSON.parse(
+    await Promise.race([
+      received,
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error("No packaged overlay frame")), 3000).unref();
+      }),
+    ]),
+  );
+  assert.ok(frame.token === overlayToken, "Unexpected overlay credentials");
+  assert.equal(frame.sessionId, sessionId);
+  if (testClick) {
+    const [move, ripple, box] = frame.events;
+    assert.equal(move.kind, "cursorMove");
+    assert.equal(ripple.kind, "clickRipple");
+    assert.equal(ripple.label, "点击");
+    assert.equal(box.kind, "highlightBox");
+    assert.equal(ripple.x, Math.round(box.x + box.width / 2));
+    assert.equal(ripple.y, Math.round(box.y + box.height / 2));
+    await fixture.verifyClick();
+  } else {
+    assert.equal(frame.events[0].kind, "highlightBox");
+    assert.equal(frame.events[0].id, "packaged-test");
+  }
   if (fixture) {
     const pair = findOfficialCuaFrameContentPair(result.content);
     assert.ok(pair, "Missing test-window screenshot");
@@ -186,10 +256,11 @@ nodeRepl.write("CUA_SESSION_STOPPED");
     assert.equal(await fixture.read(), fixture.target.value);
   }
   console.log(
-    `e2e-packaged-node-repl: ${process.platform}-${arch} ${fixture ? "window, input, screenshot and stop" : "authenticated stop"} passed`,
+    `e2e-packaged-node-repl: ${process.platform}-${arch} ${fixture ? "window, input, screenshot and stop" : "authenticated overlay and stop"} passed`,
   );
 } finally {
   try {
+    overlay.close();
     await Promise.all([client?.close(), fixture?.close()]);
   } finally {
     try {

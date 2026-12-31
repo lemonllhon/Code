@@ -44,6 +44,12 @@ export interface ComputerUseRuntimeOptions {
   /** transport credential generation。缺省为兼容代次 0。 */
   brokerGeneration?: number;
   refreshMarkerPath?: string;
+  /** V2 阶段 2 点击穿透屏幕视觉层本地管道路径（仅本地桌面态定向注入）。 */
+  overlaySocketPath?: string;
+  /** V2 阶段 2 视觉层本地管道会话鉴权令牌。 */
+  overlayToken?: string;
+  /** V2 阶段 4 原生 Rust 执行底座（lcode-cua-native）可执行文件路径。 */
+  nativeHelperV2BinaryPath?: string;
   env?: Record<string, string | undefined>;
   logger?: ComputerUseRuntimeLogger;
   onVisualAction?: (event: {
@@ -68,6 +74,10 @@ export {
   type ZoomCropRegion,
 } from "./src/broker/crop-zoom.js";
 export {
+  createNativeCuaHelperV2Client,
   probeNativeCuaHelperV2,
+  type NativeCuaHelperV2Client,
   type NativeCuaHelperV2ProbeResult,
+  type NativePointerLeaseBeginResult,
+  type NativePointerLeaseEndResult,
 } from "./src/broker/native-helper-v2.js";

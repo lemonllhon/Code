@@ -19,6 +19,9 @@ test("direct MCP entry clears raw helper credentials before any Worker can inher
     LCODE_CUA_PLUGIN_AUTHORITY: "fixture-authority",
     [BROKER_GENERATION_ENV]: "1",
     LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER: "fixture-marker",
+    LCODE_CUA_OVERLAY_SOCKET: "test-overlay-pipe",
+    LCODE_CUA_OVERLAY_TOKEN: "test-overlay-token",
+    LCODE_CUA_NATIVE_BINARY_PATH: "test-cua-native",
     KEEP: "retained",
   };
   const runtime = captureAndClearComputerUseRuntimeFromEnvironment(env);

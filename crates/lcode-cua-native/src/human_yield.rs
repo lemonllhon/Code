@@ -77,12 +77,17 @@ impl HumanYieldTracker {
         let significant = match kind {
             HumanInputKind::MouseClick | HumanInputKind::KeyPress => true,
             HumanInputKind::MouseMove { dx, dy } => {
-                dx.abs() >= HUMAN_MOVE_THRESHOLD_PX || dy.abs() >= HUMAN_MOVE_THRESHOLD_PX
+                dx.unsigned_abs().max(dy.unsigned_abs()) >= HUMAN_MOVE_THRESHOLD_PX as u32
             }
         };
         if !significant {
             return self.state;
         }
+        self.pause(now_ms)
+    }
+
+    /// Live hooks report presence only, without retaining the key or pointer event.
+    pub fn pause(&mut self, now_ms: u64) -> YieldState {
         let paused_at = match self.state {
             YieldState::PausedByUser { paused_at_ms, .. }
             | YieldState::ReadyToResume { paused_at_ms, .. } => paused_at_ms,

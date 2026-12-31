@@ -26,7 +26,7 @@ export type LocalAudioCaptureAcquireResult =
  * - 第二个请求只能得到 occupied 提示，禁止抢停当前采音；
  * - 显式释放、异常、窗口/进程退出均释放占用，且旧释放事件绝不清除新占用。
  */
-export function createLocalAudioCaptureLease() {
+export function createLocalAudioCaptureLease(onAssistantReleased?: () => void) {
   let active: LocalAudioCaptureLeaseGrant | null = null;
   let generation = 0;
 
@@ -61,7 +61,10 @@ export function createLocalAudioCaptureLease() {
     if (active.leaseId !== params.leaseId || active.generation !== params.generation) {
       return false;
     }
+    // 仅录音时没有 CUA 结束事件。清空有效租约后通知 Main 重新检查延迟升级，旧代次不触发。
+    const wasAssistant = active.holderKind === "assistant";
     active = null;
+    if (wasAssistant) onAssistantReleased?.();
     return true;
   }
 
@@ -69,8 +72,7 @@ export function createLocalAudioCaptureLease() {
     if (!active || active.holderKind !== holderKind || active.holderId !== holderId) {
       return false;
     }
-    active = null;
-    return true;
+    return release(active);
   }
 
   function current(): LocalAudioCaptureLeaseGrant | null {

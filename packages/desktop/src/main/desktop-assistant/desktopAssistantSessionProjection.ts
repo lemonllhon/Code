@@ -166,14 +166,16 @@ export function createDesktopAssistantSessionProjection(params: {
     sessionId: string;
   }): Promise<void> {
     const workspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
-    if (
-      activeSub &&
-      activeSub.workspaceKey === workspaceKey &&
-      activeSub.sessionId === target.sessionId
-    ) {
+    const sessionId = target.sessionId.trim();
+    if (activeSub && activeSub.workspaceKey === workspaceKey && activeSub.sessionId === sessionId) {
       return;
     }
     stop();
+    // 草稿占位会话尚未在后端持久化，此时订阅 V4 会稳定触发 V4SubscribeSessionUnavailableError；
+    // 待首次发送由桥接自动创建真实 sessionId 后再订阅，避免启动期刷屏误报。
+    if (!sessionId || sessionId === "draft-local-session") {
+      return;
+    }
     if (
       typeof params.agentService.subscribeConversationV4 !== "function" ||
       typeof params.agentService.onDynamicConversationFrame !== "function"
@@ -187,9 +189,9 @@ export function createDesktopAssistantSessionProjection(params: {
     })((candidate) => {
       if (generation !== myGen || !isRecord(candidate)) return;
       const frame = isRecord(candidate.frame) ? candidate.frame : candidate;
-      if (frame.sessionId && frame.sessionId !== target.sessionId) return;
+      if (frame.sessionId && frame.sessionId !== sessionId) return;
       if (frame.kind === "snapshot" && isRecord(frame.snapshot)) {
-        applySnapshotOrPatch(workspaceKey, target.sessionId, {
+        applySnapshotOrPatch(workspaceKey, sessionId, {
           control: frame.snapshot.control,
           pendingInteractions: Array.isArray(frame.snapshot.pendingInteractions)
             ? (frame.snapshot.pendingInteractions as PendingInteraction[])
@@ -200,7 +202,7 @@ export function createDesktopAssistantSessionProjection(params: {
       if (frame.kind === "delta" && Array.isArray(frame.deltas)) {
         for (const delta of frame.deltas) {
           if (isRecord(delta) && delta.op === "state.updated" && isRecord(delta.patch)) {
-            applySnapshotOrPatch(workspaceKey, target.sessionId, {
+            applySnapshotOrPatch(workspaceKey, sessionId, {
               control: delta.patch.control,
               pendingInteractions: Array.isArray(delta.patch.pendingInteractions)
                 ? (delta.patch.pendingInteractions as PendingInteraction[])
@@ -215,7 +217,7 @@ export function createDesktopAssistantSessionProjection(params: {
       workspacePath: target.workspacePath,
       workspaceIdentity: target.workspaceIdentity,
       workspaceKey,
-      sessionId: target.sessionId,
+      sessionId,
       frameDisposable,
     };
 
@@ -227,7 +229,7 @@ export function createDesktopAssistantSessionProjection(params: {
       const result = await params.agentService.subscribeConversationV4({
         workspacePath: target.workspacePath,
         ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
-        sessionId: target.sessionId,
+        sessionId,
       });
       if (generation !== myGen) {
         if (
@@ -248,7 +250,8 @@ export function createDesktopAssistantSessionProjection(params: {
         activeSub.subscriptionId = result.ack.subscriptionId;
       }
     } catch (_subscribeFailed) {
-      // 草稿/尚未持久化会话或宿主短暂未就绪时不中断绑定，等待下次绑定或运行态刷新。
+      // 失败后若保留 activeSub，下次真实会话重绑会被误判为已订阅。旧请求不得清理新会话。
+      if (generation === myGen) stop();
       void _subscribeFailed;
     }
   }

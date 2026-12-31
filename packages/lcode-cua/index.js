@@ -3,7 +3,10 @@
 import { createBrokerComputerUseRuntime } from "./src/broker/runtime.js";
 export { executeActionBatch } from "./src/broker/action-batch.js";
 export { computeZoomCropRegion, mapCropCoordToScreen } from "./src/broker/crop-zoom.js";
-export { probeNativeCuaHelperV2 } from "./src/broker/native-helper-v2.js";
+export {
+  createNativeCuaHelperV2Client,
+  probeNativeCuaHelperV2,
+} from "./src/broker/native-helper-v2.js";
 
 export function createComputerUseRuntime(options) {
   return createBrokerComputerUseRuntime(options);

@@ -621,6 +621,21 @@ export default {
           }),
         );
       }
+      const packagedCuaNativePath = resolve(
+        resourcesDir,
+        "tools",
+        "lcode-cua-native",
+        "lcode-cua-native",
+      );
+      if (existsSync(packagedCuaNativePath)) {
+        await runTimedAsync("afterPack:signPackagedCuaNative", () =>
+          signMacExecutable(packagedCuaNativePath, {
+            identity: macSigningPolicy.identity,
+            hardenedRuntime: macSigningPolicy.hardenedRuntime,
+            secureTimestamp: !macSigningPolicy.requireAdhoc,
+          }),
+        );
+      }
       await runTimedAsync("afterPack:signPackagedLanguageServers", () =>
         signPackagedLanguageServerAssets({
           resourcesDir,
@@ -791,6 +806,17 @@ export default {
           {
             from: `bundled-tools/${targetPlatform.key}/lcode-dive`,
             to: "tools/lcode-dive",
+            filter: ["**/*"],
+          },
+        ]
+      : []),
+    ...(existsSync(
+      resolve(desktopPackageRoot, `bundled-tools/${targetPlatform.key}/lcode-cua-native`),
+    )
+      ? [
+          {
+            from: `bundled-tools/${targetPlatform.key}/lcode-cua-native`,
+            to: "tools/lcode-cua-native",
             filter: ["**/*"],
           },
         ]

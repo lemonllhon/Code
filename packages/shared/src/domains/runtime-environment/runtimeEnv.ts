@@ -14,6 +14,11 @@ export const LCODE_CUA_PRODUCT_HELPER_ENV_KEY = "LCODE_CUA_PRODUCT_HELPER";
 export const LCODE_CUA_BROKER_SOCKET_ENV_KEY = "LCODE_CUA_PERMISSION_BROKER_SOCKET";
 /** Shared node_repl host marker; unlike the broker bearer values it is not a secret. */
 export const LCODE_CUA_NODE_REPL_HOST_ENV_KEY = "LCODE_CUA_NODE_REPL_HOST";
+/** V2 阶段 2 点击穿透屏幕视觉层本地管道与令牌（仅定向注入受信任 node_repl，绝不泄漏给 Bash/其它 MCP）。 */
+export const LCODE_CUA_OVERLAY_SOCKET_ENV_KEY = "LCODE_CUA_OVERLAY_SOCKET";
+export const LCODE_CUA_OVERLAY_TOKEN_ENV_KEY = "LCODE_CUA_OVERLAY_TOKEN";
+/** V2 阶段 4 原生 Rust 执行底座（lcode-cua-native）可执行文件路径。 */
+export const LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY = "LCODE_CUA_NATIVE_BINARY_PATH";
 // One-knob local-development bundle. Setting LCODE_CUA_DEV_MODE implies the internal feature
 // flag (below) plus the local-helper relaxations wired in packages/services (unsigned/
 // unauthenticated local helper, dev install variant, "Dev.app" naming). It exists so a developer
@@ -72,6 +77,9 @@ const SANITIZED_RUNTIME_ENV_KEYS = [
   "LCODE_CUA_PERMISSION_BROKER_TOKEN",
   "LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER",
   "LCODE_CUA_PLUGIN_AUTHORITY",
+  LCODE_CUA_OVERLAY_SOCKET_ENV_KEY,
+  LCODE_CUA_OVERLAY_TOKEN_ENV_KEY,
+  LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY,
   // Agent OTLP Endpoint/Auth/Identity 只属于 CLI telemetry bootstrap，不能继续泄漏给
   // Bash、MCP 或模型工具子进程。sanitize 前会捕获到本进程私有 Map，供 Agent 启动边界读取。
   "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -104,6 +112,9 @@ const NON_TOOL_PASSTHROUGH_RUNTIME_ENV_KEYS = [
   "LCODE_CUA_PERMISSION_BROKER_CAPABILITY",
   "LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER",
   "LCODE_CUA_PLUGIN_AUTHORITY",
+  LCODE_CUA_OVERLAY_SOCKET_ENV_KEY,
+  LCODE_CUA_OVERLAY_TOKEN_ENV_KEY,
+  LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY,
   LCODE_REMOTE_RUNTIME_NETWORK_AUTHORITY_ENV_KEY,
   LCODE_REMOTE_HTTP_PROXY_ENV_KEY,
   LCODE_REMOTE_NO_PROXY_ENV_KEY,
@@ -138,6 +149,9 @@ interface CapturedCuaBrokerCredentials {
 }
 
 let capturedCuaBrokerCredentials: Readonly<CapturedCuaBrokerCredentials> | undefined;
+let capturedCuaOverlayBridgeEnv:
+  | Readonly<{ overlaySocket?: string; overlayToken?: string; nativeBinaryPath?: string }>
+  | undefined;
 const capturedLCodeAgentTelemetryEnv: Record<string, string> = {};
 
 // CUA broker socket 会被上面的 sanitize 从子进程 env 中剔除（confused-deputy 防护 —— 不能让
@@ -169,6 +183,69 @@ function captureLCodeCuaBrokerCredentials(env: Record<string, string | undefined
 
 function captureLCodeAgentTelemetryEnv(env: Record<string, string | undefined>): void {
   Object.assign(capturedLCodeAgentTelemetryEnv, readLCodeAgentTelemetryEnv(env));
+}
+
+function captureLCodeCuaOverlayBridgeEnv(env: Record<string, string | undefined>): void {
+  const overlaySocket = env[LCODE_CUA_OVERLAY_SOCKET_ENV_KEY]?.trim();
+  const overlayToken = env[LCODE_CUA_OVERLAY_TOKEN_ENV_KEY]?.trim();
+  const nativeBinaryPath = env[LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY]?.trim();
+  const hasPair = Boolean(overlaySocket && overlayToken);
+  if (hasPair || nativeBinaryPath) {
+    capturedCuaOverlayBridgeEnv = Object.freeze({
+      ...(hasPair ? { overlaySocket, overlayToken } : {}),
+      ...(nativeBinaryPath ? { nativeBinaryPath } : {}),
+    });
+  } else if (overlaySocket || overlayToken) {
+    const prevBin = capturedCuaOverlayBridgeEnv?.nativeBinaryPath;
+    capturedCuaOverlayBridgeEnv = prevBin
+      ? Object.freeze({ nativeBinaryPath: prevBin })
+      : undefined;
+  }
+}
+
+export function readLCodeCuaOverlayBridgeEnv(
+  env: Record<string, string | undefined>,
+): Record<string, string> {
+  const overlaySocket = env[LCODE_CUA_OVERLAY_SOCKET_ENV_KEY]?.trim();
+  const overlayToken = env[LCODE_CUA_OVERLAY_TOKEN_ENV_KEY]?.trim();
+  const nativeBinaryPath = env[LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY]?.trim();
+  return {
+    ...(overlaySocket && overlayToken
+      ? {
+          [LCODE_CUA_OVERLAY_SOCKET_ENV_KEY]: overlaySocket,
+          [LCODE_CUA_OVERLAY_TOKEN_ENV_KEY]: overlayToken,
+        }
+      : {}),
+    ...(nativeBinaryPath ? { [LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY]: nativeBinaryPath } : {}),
+  };
+}
+
+export function getCapturedLCodeCuaOverlayBridgeEnv(): {
+  overlaySocket?: string;
+  overlayToken?: string;
+  nativeBinaryPath?: string;
+} {
+  return capturedCuaOverlayBridgeEnv ? { ...capturedCuaOverlayBridgeEnv } : {};
+}
+
+export function resolveActiveLCodeCuaOverlayBridgeEnv(
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const c = capturedCuaOverlayBridgeEnv;
+  return {
+    ...(c?.overlaySocket && c?.overlayToken
+      ? {
+          [LCODE_CUA_OVERLAY_SOCKET_ENV_KEY]: c.overlaySocket,
+          [LCODE_CUA_OVERLAY_TOKEN_ENV_KEY]: c.overlayToken,
+        }
+      : {}),
+    ...(c?.nativeBinaryPath ? { [LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY]: c.nativeBinaryPath } : {}),
+    ...readLCodeCuaOverlayBridgeEnv(env),
+  };
+}
+
+export function resetCapturedLCodeCuaOverlayBridgeEnvForTest(): void {
+  capturedCuaOverlayBridgeEnv = undefined;
 }
 
 /**
@@ -216,6 +293,7 @@ export function sanitizeLCodeRuntimeEnv<T extends Record<string, string | undefi
   env: T,
 ): Record<string, string> {
   captureLCodeCuaBrokerCredentials(env);
+  captureLCodeCuaOverlayBridgeEnv(env);
   captureLCodeAgentTelemetryEnv(env);
   const sanitized: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
@@ -270,6 +348,7 @@ export function readLCodeToolEnvPassthroughEnv(env: EnvRecord): Record<string, s
 
 export function sanitizeLCodeRuntimeEnvInPlace(env: Record<string, string | undefined>): void {
   captureLCodeCuaBrokerCredentials(env);
+  captureLCodeCuaOverlayBridgeEnv(env);
   captureLCodeAgentTelemetryEnv(env);
   for (const key of Object.keys(env)) {
     if (shouldSanitizeLCodeRuntimeEnvKey(key)) {

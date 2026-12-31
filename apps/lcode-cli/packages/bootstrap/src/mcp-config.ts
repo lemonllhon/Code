@@ -13,6 +13,7 @@ import {
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
   LCODE_PLUGIN_ID_ENV_KEY,
+  resolveActiveLCodeCuaOverlayBridgeEnv,
 } from "@lcode/shared";
 
 // CLI 入口会先清理 broker 凭据；shared node_repl 的可信配置随后从进程内捕获快照恢复它们。
@@ -151,6 +152,7 @@ function injectCuaCredentialsIntoNodeRepl(
   // CLI runtime env 会在 bootstrap 前被清理。marker 必须和 socket/token 一样取自私有凭据快照，
   // 否则 SDK 迁移后 broker 虽然存活，权限刷新仍会静默停止。
   const refreshMarker = captured.refreshMarker || process.env[REFRESH_MARKER_ENV]?.trim();
+  const overlayBridgeEnv = resolveActiveLCodeCuaOverlayBridgeEnv(process.env);
   return {
     ...config,
     env: {
@@ -158,6 +160,7 @@ function injectCuaCredentialsIntoNodeRepl(
       [LCODE_CUA_BROKER_SOCKET_ENV_KEY]: socketPath,
       ...(refreshMarker ? { [REFRESH_MARKER_ENV]: refreshMarker } : {}),
       ...(pluginAuthority ? { [LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: pluginAuthority } : {}),
+      ...overlayBridgeEnv,
       [LCODE_CUA_NODE_REPL_HOST_ENV_KEY]: "1",
       [LCODE_PLUGIN_ID_ENV_KEY]: LCODE_CUA_OFFICIAL_PLUGIN_ID,
     },

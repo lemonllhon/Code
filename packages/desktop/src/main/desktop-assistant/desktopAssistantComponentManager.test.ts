@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,8 +10,7 @@ import {
 
 function makeProbe(versionByFile: Map<string, { version: string; valid: boolean }>) {
   return async (binaryPath: string) => {
-    const raw = (await import("node:fs/promises")).readFile(binaryPath, "utf8");
-    const tag = (await raw).trim();
+    const tag = (await readFile(binaryPath, "utf8")).trim();
     const spec = versionByFile.get(tag) ?? { version: "0.0.0", valid: false };
     if (!spec.valid) {
       return {
@@ -101,6 +100,14 @@ test("A11 component install verifies SHA-256 & self-check, defers while busy, an
   assert.equal(badPkg.ok, false);
   assert.equal(badPkg.lifecycle.installedVersion, "0.1.0");
 
+  const wrongVersion = await manager.manage(
+    { action: "install", packagePath: pkgV2, version: "9.0.0", expectedSha256: v2Sha },
+    { isBusy: () => true },
+  );
+  assert.equal(wrongVersion.reasonCode, "version_mismatch");
+  assert.equal(wrongVersion.lifecycle.installedVersion, "0.1.0");
+  assert.equal(wrongVersion.lifecycle.pendingUpgradeVersion, null);
+
   // 4. Upgrading while recording/CUA is busy defers replacement until idle.
   let busy = true;
   const deferred = await manager.manage(
@@ -113,10 +120,23 @@ test("A11 component install verifies SHA-256 & self-check, defers while busy, an
   assert.equal(deferred.lifecycle.deferredWhileBusy, true);
   assert.equal(deferred.lifecycle.pendingUpgradeVersion, "0.2.0");
 
+  // A bad second request cannot destroy a previously verified pending upgrade.
+  const retry = await manager.manage(
+    { action: "install", packagePath: pkgV1, version: "9.0.0", expectedSha256: v1Sha },
+    { isBusy: () => busy },
+  );
+  assert.equal(retry.reasonCode, "version_mismatch");
+  assert.equal(retry.lifecycle.pendingUpgradeVersion, "0.2.0");
+  assert.equal(retry.lifecycle.deferredWhileBusy, true);
+
   // 5. Once idle, if post-upgrade handshake fails, automatically rolls back to v1!
   busy = false;
   handshakePasses = false;
-  const rolledBack = await manager.applyDeferredIfIdle(() => busy);
+  const [rolledBack, duplicateFlush] = await Promise.all([
+    manager.applyDeferredIfIdle(() => busy),
+    manager.applyDeferredIfIdle(() => busy),
+  ]);
+  assert.equal(duplicateFlush, null);
   assert.equal(rolledBack?.ok, false);
   assert.equal(rolledBack?.status, "rolled_back");
   assert.equal(rolledBack?.reasonCode, "handshake_failed_rolled_back");
@@ -136,4 +156,62 @@ test("A11 component install verifies SHA-256 & self-check, defers while busy, an
   const manualRollback = await manager.manage({ action: "rollback" }, { isBusy: () => false });
   assert.equal(manualRollback.ok, true);
   assert.equal(manualRollback.lifecycle.installedVersion, "0.1.0");
+});
+
+test("bundle repair only replaces an existing stale cache and preserves intentional rollbacks and hotfixes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-dive-repair-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const probeBinary = makeProbe(
+    new Map([
+      ["bundle", { version: "0.2.0", valid: true }],
+      ["old", { version: "0.1.0", valid: true }],
+      ["different", { version: "0.2.0", valid: true }],
+      ["hotfix", { version: "0.3.0", valid: true }],
+    ]),
+  );
+  let handshakes = 0;
+  const createManager = () =>
+    createDesktopAssistantComponentManager({
+      installRoot: join(root, "managed"),
+      probeBinary,
+      verifyHandshake: async () => {
+        handshakes += 1;
+        return true;
+      },
+    });
+  let manager = createManager();
+  for (const tag of ["bundle", "old", "different", "hotfix"]) {
+    await writeFile(join(root, tag), tag);
+  }
+  const selected = await probeBinary(join(root, "bundle"));
+  const install = (tag: string, busy = false) =>
+    manager.manage({ action: "install", packagePath: join(root, tag) }, { isBusy: () => busy });
+  const sync = (busy = false) => manager.syncBundledCache(selected, () => busy);
+  const readActive = () => readFile(manager.activeBinaryPath(), "utf8");
+  await sync();
+  await assert.rejects(readActive, { code: "ENOENT" });
+  await install("old");
+  assert.equal((await sync(true)).deferredWhileBusy, true);
+  assert.equal(await readActive(), "old");
+  assert.equal((await manager.applyDeferredIfIdle(() => false))?.ok, true);
+  assert.equal(await readActive(), "bundle");
+  await install("different");
+  await Promise.all([sync(), sync()]);
+  assert.equal(await readActive(), "bundle");
+  assert.equal(handshakes, 4);
+  assert.equal((await manager.manage({ action: "rollback" }, { isBusy: () => false })).ok, true);
+  manager = createManager();
+  await sync();
+  assert.equal(await readActive(), "different");
+  await install("old");
+  await install("hotfix", true);
+  assert.equal((await sync()).pendingUpgradeVersion, "0.3.0");
+  assert.equal(await readActive(), "old");
+  assert.equal((await manager.applyDeferredIfIdle(() => false))?.ok, true);
+  await sync();
+  assert.equal(await readActive(), "hotfix");
+
+  await writeFile(manager.activeBinaryPath(), "corrupt");
+  await sync();
+  assert.equal(await readActive(), "bundle");
 });

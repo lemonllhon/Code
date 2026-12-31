@@ -1,16 +1,29 @@
 import { app, BrowserWindow, globalShortcut, screen } from "electron";
 import { join, resolve } from "node:path";
-import { HostMessageTypes, PlatformChannels } from "@lcode/shared";
+import type { ISettingService } from "@lcode/services";
+import {
+  HostMessageTypes,
+  LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY,
+  LCODE_CUA_OVERLAY_SOCKET_ENV_KEY,
+  LCODE_CUA_OVERLAY_TOKEN_ENV_KEY,
+  PlatformChannels,
+  resolveDesktopAssistantSettings,
+} from "@lcode/shared";
 import {
   configureQuickConversationShortcuts,
   setQuickConversationShortcutRecording,
 } from "../windows/desktopQuickConversationWindows.js";
 import { registerDesktopAssistantIpcHandlers } from "../ipc/desktopMainIpcDesktopAssistant.js";
 import { createDesktopAssistantMainController } from "./desktopAssistantMainController.js";
+import {
+  createDesktopAssistantOverlayBridge,
+  resolveBundledCuaNativeBinaryPath,
+} from "./desktopAssistantOverlayBridge.js";
 import { createDesktopAssistantShortcutOwner } from "./desktopAssistantShortcuts.js";
 
 /** 装配主进程桌面助手控制器、窗口生命周期钩子与 IPC，保持 main/index.ts 精简。 */
 export function createAppDesktopAssistantController(deps: {
+  settingService: Pick<ISettingService, "get">;
   logger: {
     info: (...args: unknown[]) => void;
     warn: (...args: unknown[]) => void;
@@ -29,6 +42,12 @@ export function createAppDesktopAssistantController(deps: {
 }) {
   const controller = createDesktopAssistantMainController({
     logger: deps.logger,
+    readOverlayEnabled: async () => {
+      const prefs = resolveDesktopAssistantSettings(
+        (await deps.settingService.get()).desktopAssistant,
+      );
+      return prefs.enabled && prefs.overlayEnabled;
+    },
     managedInstallDir: join(app.getPath("userData"), "components", "lcode-dive"),
     getDisplays: () => {
       const primaryId = screen.getPrimaryDisplay().id;
@@ -83,6 +102,25 @@ export function createAppDesktopAssistantController(deps: {
     },
   });
 
+  const overlayBridge = createDesktopAssistantOverlayBridge({
+    onOverlayEvent: (event, sessionId) => {
+      controller.emitOverlayEvent(event, sessionId);
+    },
+    logger: deps.logger,
+  });
+  // 将令牌鉴权的本地视觉覆盖层管道与阶段 4 原生底座路径注入主进程环境，
+  // 供 buildHostProcessEnv → Local Host → 受信任 node_repl 定向透传（不暴露给 Bash/第三方 MCP）。
+  process.env[LCODE_CUA_OVERLAY_SOCKET_ENV_KEY] = overlayBridge.socketPath;
+  process.env[LCODE_CUA_OVERLAY_TOKEN_ENV_KEY] = overlayBridge.token;
+  const nativeCuaBinaryPath = resolveBundledCuaNativeBinaryPath({
+    isPackaged: app.isPackaged,
+    resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+    mainDirname: deps.mainDirname,
+  });
+  if (nativeCuaBinaryPath) {
+    process.env[LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY] = nativeCuaBinaryPath;
+  }
+
   const shortcuts = createDesktopAssistantShortcutOwner(globalShortcut, {
     onSummon: () => void controller.triggerGlobalAction("summon"),
     onVoiceInput: () => void controller.triggerGlobalAction("toggleDictation"),
@@ -126,6 +164,10 @@ export function createAppDesktopAssistantController(deps: {
     },
     shutdown: async () => {
       shortcuts.dispose();
+      delete process.env[LCODE_CUA_OVERLAY_SOCKET_ENV_KEY];
+      delete process.env[LCODE_CUA_OVERLAY_TOKEN_ENV_KEY];
+      delete process.env[LCODE_CUA_NATIVE_BINARY_PATH_ENV_KEY];
+      await overlayBridge.close();
       await controller.shutdown();
     },
     registerIpc: () =>
@@ -145,10 +187,10 @@ export function createAppDesktopAssistantController(deps: {
         event: import("@lcode/shared").HostCuaOperationStateResponse,
       ) => {
         indicator.handleState(source, event);
-        controller.onCuaOperationStateChanged(event);
+        controller.onCuaOperationStateChanged(event, winId);
       },
       onCuaOverlayEvent: (event: import("@lcode/shared").HostCuaOverlayEventResponse) => {
-        controller.onCuaOverlayEvent(event);
+        controller.onCuaOverlayEvent(event, winId);
       },
       onCuaOperationStateSourceExited: (source: Electron.UtilityProcess) => {
         indicator.clearSource(source);

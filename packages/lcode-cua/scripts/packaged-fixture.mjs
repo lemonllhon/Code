@@ -89,7 +89,9 @@ let window;
 app.whenReady().then(async () => {
   window = new BrowserWindow({ width: 620, height: 340, title: "${title}" });
   await window.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
-    '<title>${title}</title><input aria-label="${title}">'));
+    // Windows UIA 在重新观察时会重新包装元素，声明唯一 DOM id 供 Helper 校验控件身份。
+    '<title>${title}</title><input id="fixture-field" aria-label="${title}">' +
+    '<button id="fixture-button" onclick="this.textContent=1">CUA Fixture</button>'));
 });
 app.on("window-all-closed", () => app.quit());
 `,
@@ -108,6 +110,8 @@ app.on("window-all-closed", () => app.quit());
     return {
       target: { title, pid: await fixture.evaluate(() => process.pid), value: "LCode 中文" },
       read: () => field.inputValue(),
+      verifyClick: () =>
+        page.locator("#fixture-button").filter({ hasText: /^1$/u }).waitFor({ timeout: 3000 }),
       close: () => fixture.close(),
     };
   } catch (error) {

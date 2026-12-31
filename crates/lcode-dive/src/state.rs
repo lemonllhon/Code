@@ -90,6 +90,7 @@ pub struct MinimalShellState {
     pub last_dictation_error: Option<String>,
     pub last_status_notice: Option<String>,
     pub last_progress_seq: u64,
+    last_overlay_seq: u64,
     pub phase: ProgressPhase,
     pub active_foreground_execution_id: Option<String>,
     pub cua_turn: Option<CuaTurnSummary>,
@@ -150,6 +151,7 @@ impl MinimalShellState {
             last_dictation_error: None,
             last_status_notice: None,
             last_progress_seq: 0,
+            last_overlay_seq: 0,
             phase: ProgressPhase::Idle,
             active_foreground_execution_id: None,
             cua_turn: None,
@@ -673,6 +675,7 @@ impl MinimalShellState {
                     self.binding_active = binding.is_some();
                     self.binding = binding;
                     self.last_progress_seq = 0;
+                    self.last_overlay_seq = 0;
                     self.seen_request_ids.clear();
                 } else {
                     self.binding = None;
@@ -723,6 +726,11 @@ impl MinimalShellState {
                 if self.is_stale_generation(binding_generation) {
                     return;
                 }
+                // 会话切换时画布也要换代，不能让旧任务的标注跨绑定残留。
+                self.last_overlay_seq = 0;
+                self.pending_overlay_events.clear();
+                self.pending_overlay_events
+                    .push_back(OverlayEventPayload::Clear { id: None });
                 match state {
                     BindingStateKind::Bound => {
                         self.binding = Some(BindingSummary {
@@ -972,10 +980,16 @@ impl MinimalShellState {
             HostToAssistantMessage::OverlayEvent {
                 binding_id,
                 binding_generation,
+                seq,
                 event,
-                ..
             } => {
-                if !self.matches_active_binding(&binding_id, binding_generation) {
+                if !self.matches_active_binding(&binding_id, binding_generation)
+                    || seq <= self.last_overlay_seq
+                {
+                    return;
+                }
+                self.last_overlay_seq = seq;
+                if !self.assistant_prefs.overlay_enabled {
                     return;
                 }
                 if self.pending_overlay_events.len() >= 64 {

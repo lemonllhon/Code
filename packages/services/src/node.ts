@@ -539,6 +539,7 @@ import {
   isLCodeCuaInternalFeatureEnabled,
   LCODE_CUA_PRODUCT_HELPER_ENV_KEY,
   LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
+  resolveActiveLCodeCuaOverlayBridgeEnv,
   type LCodeAutomation,
   type LCodeAutomationRun,
   getCapturedLCodeAgentTelemetryEnv,
@@ -2351,7 +2352,10 @@ export function createLocalServices(options: {
         // host.start/checkHealth 也会 await；dispose 可能在这段等待中同步落 terminal fence。
         // 返回 spawn env 前二次核对代际，失效时显式标成 unavailable，绝不把已回收 tuple 交给晚到 Agent。
         if (isDefaultCuaProductHelperCurrent(helper)) {
-          cuaProductHelperEnv = candidateEnv;
+          cuaProductHelperEnv = {
+            ...candidateEnv,
+            ...resolveActiveLCodeCuaOverlayBridgeEnv(process.env),
+          };
         } else {
           cuaProductHelperWorkspaceRegistry.setEnabled(context, false);
           cuaProductHelperEnv = {

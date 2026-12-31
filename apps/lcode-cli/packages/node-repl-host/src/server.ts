@@ -277,6 +277,9 @@ export function captureComputerUseRuntimeFromEnvironment(
     brokerCapability,
     brokerGeneration: Number(env[BROKER_GENERATION_ENV] ?? 0),
     refreshMarkerPath: env.LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER?.trim(),
+    overlaySocketPath: env.LCODE_CUA_OVERLAY_SOCKET?.trim(),
+    overlayToken: env.LCODE_CUA_OVERLAY_TOKEN?.trim(),
+    nativeHelperV2BinaryPath: env.LCODE_CUA_NATIVE_BINARY_PATH?.trim(),
     env: { ...env },
     logger: cuaRuntimeLogger,
   });
@@ -295,6 +298,9 @@ export function captureAndClearComputerUseRuntimeFromEnvironment(
       BROKER_GENERATION_ENV,
       "LCODE_CUA_PLUGIN_AUTHORITY",
       "LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER",
+      "LCODE_CUA_OVERLAY_SOCKET",
+      "LCODE_CUA_OVERLAY_TOKEN",
+      "LCODE_CUA_NATIVE_BINARY_PATH",
     ])
       delete env[key];
   }

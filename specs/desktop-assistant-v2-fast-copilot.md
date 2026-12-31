@@ -88,7 +88,7 @@ flowchart LR
 1. **独立受控进程边界**：
    - `crates/lcode-cua-native` 独立于 `crates/lcode-dive`，仅由 CUA Broker 通过 capability + generation 鉴权拉起，继续保持 `crates/lcode-dive` 的零执行器自检约束。
 2. **核心原生能力**：
-   - **瞬借系统指针（Pointer Lease）**：移动与点击瞬间借用系统指针并立即归位，叠加用户在瞬借期间的手动位移。
+   - **瞬借系统指针（Pointer Lease）**：移动与点击瞬间借用系统指针，成功且无人介入时立即归位。用户介入时保留人工位置。
    - **人手介入自动让权（Human-Yield）**：仅在活跃 CUA 轮次内监听非注入的真实键鼠输入，检测到用户介入即上报 `paused_by_user`（停手 3 秒可恢复或一键终止）。
    - **96×54 本地像素沉降检测（CV Settle）与点击前局部像素复核**。
    - **20 秒内存环形变化回溯缓冲**：仅驻内存、零落盘、受保护/密码区域不缓存，供模型按需核对一闪而过的提示框。
@@ -101,3 +101,34 @@ flowchart LR
 - **阶段 2**：`host.overlayEvent` 协议校验与过期清除单测、Rust 覆盖层布局/动画/点击穿透单测、主会话 CUA 动作驱动覆盖层集成测试。
 - **阶段 3**：批执行中止与 `possibly_sent` 边界单测、本地快捷路由白名单与高危拒放单测、动态纠偏测试、局部裁切坐标映射测试。
 - **阶段 4**：`crates/lcode-cua-native` 单元测试（Pointer Lease 位移补偿、96×54 Sobel/亮度变化沉降、点击前局部像素变化拒点、20 秒内存环形缓冲淘汰、Broker 兼容降级测试）。
+
+## 5. 实机运行时接线与升级优先级契约
+
+1. **随包组件优先于旧受管缓存（防重装后仍跑旧版 `lcode-dive`）**：
+   - `lcode-dive` V2 升级至 `0.2.0`。
+   - `desktopAssistantComponentProbe.ts` 在同时检测到 `resources/tools/lcode-dive`（随包 bundled）与 `%APPDATA%/components/lcode-dive/active`（受管缓存 managed）时并行执行 `--self-check`：
+     - 两者自检均通过时，只在 `managed` 语义版本严格高于 `bundled` 时优先运行它。同版优先随包文件，缓存修改时间不参与裁决。面板展示探测选中的真实版本与来源，受管安装记录独立保存。
+     - 选中随包组件时，若已存在较旧或同版不同内容的受管副本，复用组件管理器的校验、暂存和回滚流程替换磁盘缓存。忙碌时延后，不覆盖待安装的热更新或更高版本。首次安装不生成重复副本，缓存修复失败仍可从安装目录启动。
+     - 当随包版本大于等于受管版本时始终优先运行随包新版本；任一候选损坏或自检失败自动降级检验另一候选。
+   - 未持久化草稿 `draft-local-session` 不调用 `subscribeConversationV4`，待真实会话创建后由 `openForWindow` 重绑订阅，避免启动期产生无意义订阅报错日志。
+2. **主进程令牌鉴权本地覆盖层管道（阶段 2 实机生效）**：
+   - Desktop Main（`desktopAssistantOverlayBridge.ts`）监听本地命名管道 / POSIX UDS，仅接受携带 256-bit `LCODE_CUA_OVERLAY_TOKEN` 且符合 `desktopAssistantOverlayEventPayloadSchema` 的 NDJSON 帧，并转发给 `controller.emitOverlayEvent`。
+   - `LCODE_CUA_OVERLAY_SOCKET` 与 `LCODE_CUA_OVERLAY_TOKEN` 在 CLI 全局 env 清洗时剔除并进入私有捕获快照（绝不泄漏给 Bash、第三方 MCP 或 `node_repl` Worker 用户代码），仅定向注入受信任官方 `node_repl` 宿主内的 `packages/lcode-cua/src/broker/runtime.js`。
+   - `packages/lcode-cua/src/broker/overlay-emitter.js` 在 `get_app_state` 观察响应中缓存非敏感窗口与控件屏幕边界（不落盘、不用于权限判断），将主会话与灵动岛触发的 `left_click` / `left_click_drag` / `scroll` 与纯视觉工具 `highlight_screen` / `show_guide` / `clear_overlay` 实时非阻塞广播至点击穿透覆盖层。
+3. **原生 Rust 底座 `lcode-cua-native` 打包分发与 Windows 瞬借指针接入（阶段 4 实机生效）**：
+   - `scripts/build-lcode-cua-native.mjs` 与 `prepare:cua-native` / `electron-builder.config.js` 将离线校验通过的 `lcode-cua-native` 随包打入 `resources/tools/lcode-cua-native/`，并通过 `LCODE_CUA_NATIVE_BINARY_PATH` 传入受信任 `node_repl` 宿主。
+   - Windows 上执行 `left_click` / `left_click_drag` / `scroll`（非纯 `a11y` 策略）时，先经 `lcode-cua-native --broker-stdio` 调用 `begin_pointer_lease`（检测人手是否正在快速移动鼠标；若 `yieldedToHuman: true` 则派发前直接返回 `controller_busy` / `not_sent` 让权），随后由 `cua-helper` 1.0.10 执行完整权限裁决与动作派发，并在返回后立即调用 `end_pointer_lease` 在动作成功、无人介入且指针仍归本次动作控制时归位。旧安装缺失组件时兼容既有路径。已配置组件握手失败或租约冲突时停止派发。
+
+### 5.1 运行时验收
+
+```text
+本地原会话或灵动岛 → 受信任 node_repl → CUA Broker 验证来源、目标与当前轮次
+  → Windows 原生组件检查人手介入 → 允许派发 → 原 Helper 执行与清理
+  → 已派发的动作 → Main 验证覆盖层消息 → Rust 透传点击的窗口展示动作
+人手介入或会话停止 → 取消等待中的派发或中断在途动作 → 保留派发事实并结束租约
+```
+
+- 正式 Windows 桌面包必须包含与目标架构匹配的 `lcode-cua-native`。验证实际打包目录中的组件身份及能力。旧安装及受限平台保留兼容路径。
+- 本地主会话可独立显示视觉反馈。覆盖层关闭时遵守设置，弹层不激活窗口，退出和切换会话后清理。仅使用对应会话、窗口和截图帧的可靠位置，按图像与窗口尺寸换算坐标。受保护控件、丢失目标及被阻止的动作不得显示伪造点击。覆盖层异常不得改变原动作回执。
+- 用户实际介入时立即让权。派发前的中止返回 `not_sent`，派发后结果未知返回 `possibly_sent` 并禁止自动重试。人工移动优先，清理不得把用户的指针拉回原位置。停止、关会话和销毁覆盖原生组件初始化期间的在途操作。
+- 验收覆盖新旧组件、空白草稿切换、延迟升级、隔离管道收发、点击和拖动与滚动反馈、用户介入及原生组件自检。原生键鼠与跨屏真机验证单独记录。

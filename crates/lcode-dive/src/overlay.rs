@@ -7,7 +7,9 @@
 //! `WDA_EXCLUDEFROMCAPTURE` so it never steals clicks/focus and stays completely
 //! invisible to Computer Use screenshots.
 
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{
+    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
+};
 
 use crate::notch_ui::{Rect, Spring, TextRun};
 use crate::protocol::{OverlayBoxStyle, OverlayEventPayload};
@@ -221,7 +223,9 @@ impl OverlayState {
                 ttl_ms,
             } => {
                 self.boxes.retain(|b| b.id != id);
-                let ttl = ttl_ms.map(|v| v as u64).unwrap_or(DEFAULT_ANNOTATION_TTL_MS);
+                let ttl = ttl_ms
+                    .map(|v| v as u64)
+                    .unwrap_or(DEFAULT_ANNOTATION_TTL_MS);
                 self.boxes.push(HighlightBox {
                     id,
                     x: x as f32,
@@ -247,7 +251,9 @@ impl OverlayState {
                 ttl_ms,
             } => {
                 self.arrows.retain(|a| a.id != id);
-                let ttl = ttl_ms.map(|v| v as u64).unwrap_or(DEFAULT_ANNOTATION_TTL_MS);
+                let ttl = ttl_ms
+                    .map(|v| v as u64)
+                    .unwrap_or(DEFAULT_ANNOTATION_TTL_MS);
                 self.arrows.push(ArrowHint {
                     id,
                     from_x: from_x as f32,
@@ -291,6 +297,34 @@ impl OverlayState {
         self.boxes.retain(|b| now_ms < b.expires_ms);
         self.arrows.retain(|a| now_ms < a.expires_ms);
         !self.is_empty()
+    }
+
+    /// 普通动作只重绘光标、轨迹和标签所在区域，避免高分辨率多屏每帧分配整张桌面。
+    pub fn paint_bounds(&self, screen: (i32, i32, i32, i32), scale: f32) -> (i32, i32, i32, i32) {
+        if !self.cursor_visible || !self.boxes.is_empty() || !self.arrows.is_empty() {
+            return screen;
+        }
+        let (x, y, w, h) = screen;
+        let (mut left, mut top) = (self.cursor_x.value, self.cursor_y.value);
+        let (mut right, mut bottom) = (left, top);
+        let mut include = |px: f32, py: f32| {
+            left = left.min(px);
+            right = right.max(px);
+            top = top.min(py);
+            bottom = bottom.max(py);
+        };
+        for ripple in &self.ripples {
+            include(ripple.x, ripple.y);
+        }
+        for drag in &self.drags {
+            include(drag.from_x, drag.from_y);
+            include(drag.to_x, drag.to_y);
+        }
+        let x1 = ((left - 300.0 * scale).floor() as i32).clamp(x, x + w - 1);
+        let y1 = ((top - 56.0 * scale).floor() as i32).clamp(y, y + h - 1);
+        let x2 = ((right + 300.0 * scale).ceil() as i32).clamp(x1 + 1, x + w);
+        let y2 = ((bottom + 56.0 * scale).ceil() as i32).clamp(y1 + 1, y + h);
+        (x1, y1, x2 - x1, y2 - y1)
     }
 
     pub fn render(
@@ -495,7 +529,13 @@ fn fill_rounded_rect(pixmap: &mut Pixmap, rect: Rect, rad: f32, rgba: (u8, u8, u
         let mut paint = Paint::default();
         paint.set_color(Color::from_rgba8(rgba.0, rgba.1, rgba.2, rgba.3));
         paint.anti_alias = true;
-        pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
@@ -623,7 +663,22 @@ fn draw_badge_pill(
     let char_count = label.chars().count().clamp(2, 32) as f32;
     let est_w = (char_count * 10.0 + 18.0).clamp(52.0, 260.0) * scale;
     let h = 22.0 * scale;
-    let rect = Rect { x, y, w: est_w, h };
+    // 靠近右下边缘时向左上折返，避免动作标签落在虚拟屏幕之外。
+    let fit = |pos: f32, extent: f32, limit: f32| {
+        let edge = (limit - extent).max(0.0);
+        let pos = if pos > edge {
+            pos - extent - 34.0 * scale
+        } else {
+            pos
+        };
+        pos.clamp(0.0, edge)
+    };
+    let rect = Rect {
+        x: fit(x, est_w, pixmap.width() as f32),
+        y: fit(y, h, pixmap.height() as f32),
+        w: est_w,
+        h,
+    };
     fill_rounded_rect(pixmap, rect, h * 0.5, bg);
     stroke_rounded_rect(pixmap, rect, h * 0.5, (255, 255, 255, 70), 1.0 * scale);
     texts.push(TextRun {
@@ -643,6 +698,9 @@ fn draw_badge_pill(
 
 #[cfg(windows)]
 pub mod win_overlay {
+    use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+    use std::time::{Duration, Instant};
+
     use windows::core::w;
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows::Win32::Graphics::Gdi::{
@@ -654,16 +712,90 @@ pub mod win_overlay {
         TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{
+        GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, RegisterClassW,
-        SetWindowDisplayAffinity, SetWindowPos, ShowWindow, UpdateLayeredWindow, HWND_TOPMOST,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
+        PeekMessageW, RegisterClassW, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
+        UpdateLayeredWindow, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, MSG, PM_REMOVE,
         SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-        SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-        WS_POPUP,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
+        WM_MOUSEACTIVATE, WM_NCHITTEST, WM_QUIT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
-    use super::OverlayFrame;
+    use super::{OverlayEventPayload, OverlayFrame, OverlayState};
+
+    // Broker 的点位是物理像素，仅为覆盖层切换 DPI 上下文，避免改变灵动岛的位置与输入法布局。
+    struct PhysicalPixels(DPI_AWARENESS_CONTEXT);
+
+    impl PhysicalPixels {
+        fn enter() -> Self {
+            Self(unsafe {
+                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            })
+        }
+    }
+
+    impl Drop for PhysicalPixels {
+        fn drop(&mut self) {
+            if self.0 != DPI_AWARENESS_CONTEXT::default() {
+                unsafe {
+                    SetThreadDpiAwarenessContext(self.0);
+                }
+            }
+        }
+    }
+
+    /// 主会话只创建透明绘制窗口，绝不创建输入框、焦点窗口、键盘钩子或麦克风。
+    pub fn spawn_passive_overlay() -> std::io::Result<SyncSender<OverlayEventPayload>> {
+        let (tx, rx) = mpsc::sync_channel(64);
+        std::thread::Builder::new()
+            .name("lcode-dive-overlay".into())
+            .spawn(move || {
+                let Some(mut window) = Win32ScreenOverlay::create() else {
+                    return;
+                };
+                let mut state = OverlayState::new();
+                let start = Instant::now();
+                let mut last = start;
+                let mut msg = MSG::default();
+                loop {
+                    let timeout = if state.is_empty() { 250 } else { 16 };
+                    let next = rx.recv_timeout(Duration::from_millis(timeout));
+                    while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() } {
+                        if msg.message == WM_QUIT {
+                            return;
+                        }
+                        unsafe {
+                            DispatchMessageW(&msg);
+                        }
+                    }
+                    let now = Instant::now();
+                    let now_ms = now.duration_since(start).as_millis() as u64;
+                    match next {
+                        Ok(event) => {
+                            state.apply_event(event, now_ms);
+                            for event in rx.try_iter().take(63) {
+                                state.apply_event(event, now_ms);
+                            }
+                        }
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                    let dt = now.duration_since(last).as_secs_f32().min(0.05);
+                    last = now;
+                    if state.tick(dt, now_ms) {
+                        window.present_state(&state, now_ms);
+                    } else {
+                        window.hide();
+                    }
+                }
+            })?;
+        Ok(tx)
+    }
 
     unsafe extern "system" fn overlay_wnd_proc(
         hwnd: HWND,
@@ -671,7 +803,11 @@ pub mod win_overlay {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        DefWindowProcW(hwnd, msg, wparam, lparam)
+        match msg {
+            WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
     }
 
     pub struct Win32ScreenOverlay {
@@ -681,6 +817,7 @@ pub mod win_overlay {
 
     impl Win32ScreenOverlay {
         pub fn create() -> Option<Self> {
+            let _dpi = PhysicalPixels::enter();
             unsafe {
                 let hinstance = GetModuleHandleW(None).ok()?;
                 let class_name = w!("LCodeDiveClickThroughOverlayClass");
@@ -721,8 +858,12 @@ pub mod win_overlay {
             }
         }
 
-        pub fn bounds(&self) -> (i32, i32, i32, i32) {
-            virtual_screen_bounds()
+        pub fn present_state(&mut self, state: &OverlayState, now_ms: u64) {
+            let _dpi = PhysicalPixels::enter();
+            let scale = (unsafe { GetDpiForWindow(HWND(self.hwnd as *mut _)) } as f32 / 96.0)
+                .clamp(1.0, 3.0);
+            let (x, y, w, h) = state.paint_bounds(virtual_screen_bounds(), scale);
+            self.present(&state.render(x, y, w, h, scale, now_ms));
         }
 
         pub fn hide(&mut self) {
@@ -883,12 +1024,42 @@ pub mod win_overlay {
         }
     }
 
+    #[test]
+    fn native_overlay_stays_hidden_and_refuses_activation_and_hit_testing() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, IsWindowVisible, SendMessageW, GWL_EXSTYLE,
+        };
+
+        let overlay = Win32ScreenOverlay::create().expect("hidden overlay");
+        let hwnd = HWND(overlay.hwnd as *mut _);
+        unsafe {
+            assert!(!IsWindowVisible(hwnd).as_bool());
+            let flags = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            for style in [
+                WS_EX_TRANSPARENT,
+                WS_EX_NOACTIVATE,
+                WS_EX_LAYERED,
+                WS_EX_TOOLWINDOW,
+            ] {
+                assert_ne!(flags & style.0, 0);
+            }
+            assert_eq!(
+                SendMessageW(hwnd, WM_NCHITTEST, None, None).0,
+                HTTRANSPARENT as isize
+            );
+            assert_eq!(
+                SendMessageW(hwnd, WM_MOUSEACTIVATE, None, None).0,
+                MA_NOACTIVATE as isize
+            );
+        }
+    }
+
     fn virtual_screen_bounds() -> (i32, i32, i32, i32) {
         unsafe {
             let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
             let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            let w = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1280);
-            let h = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(720);
+            let w = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
+            let h = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
             (x, y, w, h)
         }
     }

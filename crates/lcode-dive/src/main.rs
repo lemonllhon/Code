@@ -56,18 +56,23 @@ fn flush_outbound(state: &mut MinimalShellState, stdout: &mut impl Write) -> io:
     Ok(())
 }
 
-fn run_bridge_stdio(nonce: String) -> io::Result<ExitCode> {
+fn run_bridge_stdio(nonce: String, overlay_only: bool) -> io::Result<ExitCode> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut reader = stdin.lock();
     let mut writer = stdout.lock();
     let mut state = MinimalShellState::new();
+    if overlay_only {
+        state.capabilities.clear();
+    }
+    #[cfg(windows)]
+    let mut renderer = None;
 
     let hello = state.build_hello(std::process::id(), nonce);
     write_line(&mut writer, &hello)?;
 
     let mut scripted: Vec<AssistantToHostMessage> =
-        if std::env::var("LCODE_DIVE_TEST_MODE").ok().as_deref() == Some("1") {
+        if !overlay_only && std::env::var("LCODE_DIVE_TEST_MODE").ok().as_deref() == Some("1") {
             std::env::var("LCODE_DIVE_TEST_ACTIONS")
                 .ok()
                 .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())
@@ -114,6 +119,23 @@ fn run_bridge_stdio(nonce: String) -> io::Result<ExitCode> {
         }
         match parse_host_to_assistant_line(raw_line) {
             Ok(msg) => {
+                if overlay_only {
+                    use lcode_dive::protocol::HostToAssistantMessage::*;
+                    match &msg {
+                        HelloAck {
+                            accepted: true,
+                            capabilities,
+                            binding: Some(binding),
+                            ..
+                        } if !state.handshake_accepted
+                            && capabilities.is_empty()
+                            && !binding.mode_capabilities.ask
+                            && !binding.mode_capabilities.look
+                            && !binding.mode_capabilities.act => {}
+                        OverlayEvent { .. } | Shutdown { .. } => {}
+                        _ => return Ok(ExitCode::FAILURE),
+                    }
+                }
                 let was_handshaked = state.handshake_accepted;
                 match state.handle_host_message(msg) {
                     Ok(should_exit) => {
@@ -125,6 +147,20 @@ fn run_bridge_stdio(nonce: String) -> io::Result<ExitCode> {
                         flush_outbound(&mut state, &mut writer)?;
                         if should_exit {
                             return Ok(ExitCode::SUCCESS);
+                        }
+                        #[cfg(windows)]
+                        if overlay_only {
+                            use lcode_dive::overlay::win_overlay::spawn_passive_overlay;
+                            while let Some(event) = state.pending_overlay_events.pop_front() {
+                                if renderer.is_none() {
+                                    renderer = Some(spawn_passive_overlay()?);
+                                }
+                                if let Some(tx) = renderer.as_ref() {
+                                    if tx.send(event).is_err() {
+                                        return Ok(ExitCode::FAILURE);
+                                    }
+                                }
+                            }
                         }
                     }
                     Err(code) => {
@@ -157,6 +193,7 @@ enum LaunchMode {
     BridgeStdio {
         nonce: String,
         window: bool,
+        overlay_only: bool,
         placement: NotchPlacement,
         always_on_top: bool,
         detail: NotchDetail,
@@ -173,6 +210,7 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
     }
     let mut nonce = format!("dive-{}", std::process::id());
     let mut window = false;
+    let mut overlay_only = false;
     let mut placement = NotchPlacement::Top;
     let mut always_on_top = true;
     let mut detail = NotchDetail::Compact;
@@ -184,6 +222,10 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
         match args[i].as_str() {
             "--window" => {
                 window = true;
+                i += 1;
+            }
+            "--overlay-only" if cfg!(windows) && !overlay_only => {
+                overlay_only = true;
                 i += 1;
             }
             "--nonce" => {
@@ -229,6 +271,9 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
             _ => return None,
         }
     }
+    if overlay_only && window {
+        return None;
+    }
     let initial_pos = match (initial_x, initial_y) {
         (Some(x), Some(y)) => Some((x, y)),
         (None, None) => None,
@@ -237,6 +282,7 @@ fn parse_args(args: &[String]) -> Option<LaunchMode> {
     Some(LaunchMode::BridgeStdio {
         nonce,
         window,
+        overlay_only,
         placement,
         always_on_top,
         detail,
@@ -269,6 +315,7 @@ fn main() -> ExitCode {
         Some(LaunchMode::BridgeStdio {
             nonce,
             window,
+            overlay_only,
             placement,
             always_on_top,
             detail,
@@ -283,7 +330,7 @@ fn main() -> ExitCode {
                     initial_pos,
                 })
             } else {
-                run_bridge_stdio(nonce)
+                run_bridge_stdio(nonce, overlay_only)
             };
             match res {
                 Ok(code) => code,

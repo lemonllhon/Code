@@ -84,7 +84,7 @@ export const desktopAssistantComponentStatusSchema = z
     version: z.string().nullable(),
     protocolVersion: z.number().int().nullable(),
     expectedProtocolVersion: z.literal(1),
-    binarySource: z.enum(["bundled", "workspace-build", "override", "none"]),
+    binarySource: z.enum(["bundled", "managed", "workspace-build", "override", "none"]),
     offlineReady: z.boolean(),
     hasExecutor: z.boolean(),
     checkedAt: z.number().int().nonnegative(),

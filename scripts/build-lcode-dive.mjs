@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const DIVE_VERSION = "0.1.0";
+export const DIVE_VERSION = "0.2.0";
 export const DIVE_PROTOCOL = "lcode-dive-bridge";
 export const DIVE_PROTOCOL_VERSION = 1;
 
@@ -108,7 +108,7 @@ export function createDiveBuildEnv(baseEnv, repoRoot, workspaceDir) {
   return nextEnv;
 }
 
-function verifySelfCheckReport(stdout) {
+export function verifyDiveSelfCheckReport(stdout) {
   let report;
   try {
     report = JSON.parse(String(stdout || "").trim());
@@ -119,6 +119,7 @@ function verifySelfCheckReport(stdout) {
   }
   const ok =
     report?.product === "lcode-dive" &&
+    report?.version === DIVE_VERSION &&
     report?.protocol === DIVE_PROTOCOL &&
     report?.protocolVersion === DIVE_PROTOCOL_VERSION &&
     report?.hasExecutor === false &&
@@ -232,7 +233,7 @@ export async function buildLCodeDive({
         `lcode-dive --self-check failed (${check.status}): ${check.stderr || check.stdout}`,
       );
     }
-    verifySelfCheckReport(check.stdout);
+    verifyDiveSelfCheckReport(check.stdout);
   }
 
   await mkdir(plan.bundledDir, { recursive: true });

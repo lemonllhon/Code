@@ -203,7 +203,8 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
 
   // Takeover sync + Open in LCode.
   controller.onCuaOperationStateChanged({
-    type: "cuaOperationState",
+    type: "cua-operation-state",
+    workspacePath: "/local/project",
     active: true,
     sessionId: "sess-p2-1",
     turnId: "turn-cua-p2",

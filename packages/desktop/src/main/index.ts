@@ -829,6 +829,7 @@ const remoteControlController = createRemoteControlController({
 
 const desktopAssistantController = createAppDesktopAssistantController({
   logger,
+  settingService: mainSettingService,
   attachLocalWorkspaceSessionHost: remoteSessionManager.attachLocalWorkspaceSessionHost,
   getApplicationWindows: getApplicationWindowsExcludingCuaIndicator,
   mainDirname: import.meta.dirname,

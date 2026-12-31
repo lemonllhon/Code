@@ -20,6 +20,7 @@ import {
   normalizeDynamicWorkflowMode,
   pickProductEndpointEnv,
   readLCodeAgentTelemetryEnv,
+  readLCodeCuaOverlayBridgeEnv,
   readProductEndpointEnv,
   resolveRuntimeLCodeEndpointOrigin,
   resolveZaiBusinessBaseUrl,
@@ -538,9 +539,8 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
 
   return {
     ...inheritedEnv,
-    // OTLP 凭据只定向传到 host；host 初始化 services 时会立即捕获并从 process.env 清除，
-    // 后续只在启动 Agent 时短暂注入，不会进入 Bash/MCP/tool env。
     ...agentTelemetryEnv,
+    ...readLCodeCuaOverlayBridgeEnv(rawInheritedEnv),
     // LCode 运行时不再使用 NODE_ENV；它会被用户 shell、包管理器和测试框架复用。
     // 这里显式下发 LCODE_RUNTIME_ENV，并在继承环境里清掉 NODE_ENV，避免 host/agent/Bash 被污染。
     [LCODE_RUNTIME_ENV_KEY]: resolveHostProcessNodeEnv(),

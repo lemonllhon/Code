@@ -2,11 +2,12 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { resolveDesktopProductIdentity } from "../packages/desktop/scripts/desktop-product-identity.mjs";
-import { DIVE_PROTOCOL, DIVE_PROTOCOL_VERSION } from "./build-lcode-dive.mjs";
+import { verifyCuaNativeSelfCheckReport } from "./build-lcode-cua-native.mjs";
+import { verifyDiveSelfCheckReport } from "./build-lcode-dive.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const desktopRoot = resolve(repoRoot, "packages", "desktop");
@@ -70,50 +71,55 @@ export function resolvePackagedDiveBinaryPath(os, arch, env = process.env) {
   );
 }
 
-export function verifyPackagedLCodeDive(os, arch, env = process.env) {
-  const binaryPath = resolvePackagedDiveBinaryPath(os, arch, env);
-  if (!existsSync(binaryPath)) {
-    throw new Error(`Packaged lcode-dive binary missing at ${binaryPath}`);
-  }
+export function resolvePackagedNativeBinaryPath(os, arch, env = process.env) {
+  const tools = dirname(dirname(resolvePackagedDiveBinaryPath(os, arch, env)));
+  const name = normalizeOs(os) === "win" ? "lcode-cua-native.exe" : "lcode-cua-native";
+  return resolve(tools, "lcode-cua-native", name);
+}
+
+function runSelfCheck(binaryPath, env) {
+  if (!existsSync(binaryPath)) throw new Error("Missing packaged binary " + binaryPath);
   const result = spawnSync(binaryPath, ["--self-check"], {
     encoding: "utf8",
     env,
     stdio: "pipe",
     windowsHide: true,
+    timeout: 10000,
   });
   if (result.status !== 0) {
     throw new Error(
-      `Packaged lcode-dive --self-check failed (${result.status}): ${result.stderr || result.stdout}`,
+      "Packaged --self-check failed for " +
+        binaryPath +
+        ": " +
+        (result.error?.message || result.stderr || result.stdout),
     );
   }
-  let report;
-  try {
-    report = JSON.parse(String(result.stdout || "").trim());
-  } catch (err) {
-    throw new Error(
-      `Packaged lcode-dive --self-check returned invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  const valid =
-    report?.product === "lcode-dive" &&
-    report?.protocol === DIVE_PROTOCOL &&
-    report?.protocolVersion === DIVE_PROTOCOL_VERSION &&
-    report?.hasExecutor === false &&
-    report?.hasProviders === false &&
-    report?.hasNativeInput === false &&
-    report?.hasUpdater === false &&
-    report?.offlineReady === true;
-  if (!valid) {
-    throw new Error(
-      `Packaged lcode-dive --self-check failed boundary validation: ${result.stdout}`,
-    );
-  }
+  return result.stdout;
+}
+
+export function verifyPackagedLCodeDive(os, arch, env = process.env) {
+  const binaryPath = resolvePackagedDiveBinaryPath(os, arch, env);
+  const report = verifyDiveSelfCheckReport(runSelfCheck(binaryPath, env));
+  return { binaryPath, report };
+}
+
+export function verifyPackagedWindowsCua(os, arch, env = process.env) {
+  const binaryPath = resolvePackagedNativeBinaryPath(os, arch, env);
+  const report = verifyCuaNativeSelfCheckReport(
+    runSelfCheck(binaryPath, env),
+    "win32",
+    normalizeArch(arch),
+  );
   return { binaryPath, report };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const os = process.argv[2] || process.env.LCODE_TARGET_OS || process.platform;
   const arch = process.argv[3] || process.env.LCODE_TARGET_ARCH || process.arch;
+  if (normalizeOs(os) === "win") {
+    const native = verifyPackagedWindowsCua(os, arch);
+    console.log("[verify-packaged-lcode-dive] OK " + native.binaryPath);
+  }
   const { binaryPath, report } = verifyPackagedLCodeDive(os, arch);
   console.log(
     `[verify-packaged-lcode-dive] OK ${binaryPath} (version=${report.version}, protocol=v${report.protocolVersion}, nativeWindow=${report.nativeWindowSupported})`,

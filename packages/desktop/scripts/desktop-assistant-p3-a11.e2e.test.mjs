@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import { createDesktopAssistantMainController } from "../src/main/desktop-assistant/desktopAssistantMainController.ts";
 import { createDesktopAssistantShortcutOwner } from "../src/main/desktop-assistant/desktopAssistantShortcuts.ts";
 import { resolveDesktopAssistantPlatformCapabilities } from "../src/main/desktop-assistant/desktopAssistantPlatformCapabilities.ts";
@@ -26,6 +28,16 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   assert.ok(existsSync(realRustBin), `Expected compiled Rust binary at ${realRustBin}`);
   const managedInstallDir = await mkdtemp(join(tmpdir(), "lcode-dive-a11-"));
   t.after(() => rm(managedInstallDir, { recursive: true, force: true }));
+  // 仅模拟旧随包版本。暂存与激活都由真实 Rust 文件自检，不能用请求版本充当升级成功的证据。
+  const resourcesPath = join(managedInstallDir, "resources");
+  const bundledBin = join(resourcesPath, "tools", "lcode-dive", basename(realRustBin));
+  const activeBin = join(managedInstallDir, "active", basename(realRustBin));
+  const selfCheck = (path) =>
+    promisify(execFile)(path, ["--self-check"], { windowsHide: true, timeout: 3000 });
+  const report = JSON.parse((await selfCheck(realRustBin)).stdout);
+  assert.equal(report.version, "0.2.0");
+  await mkdir(dirname(bundledBin), { recursive: true });
+  await writeFile(bundledBin, JSON.stringify({ ...report, version: "0.1.0" }));
 
   let displays = [
     { id: 1, primary: true, scaleFactor: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
@@ -46,21 +58,13 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
     logger: { info() {}, warn() {}, error() {} },
     managedInstallDir,
     getDisplays: () => displays,
-    probeComponent: async () => ({
-      binaryPath: realRustBin,
-      binarySizeBytes: (await readFile(realRustBin)).byteLength,
-      status: {
-        state: "ready",
-        version: "0.1.0",
-        protocolVersion: 1,
-        expectedProtocolVersion: 1,
-        binarySource: "bundled",
-        offlineReady: true,
-        hasExecutor: false,
-        checkedAt: Date.now(),
+    probeOptions: {
+      env: {},
+      resourcesPath,
+      async runSelfCheck(path) {
+        return path === bundledBin ? { stdout: await readFile(path, "utf8") } : selfCheck(path);
       },
-      diagnostic: { timestamp: Date.now(), category: "component", code: "ready" },
-    }),
+    },
     attachLocalDesktopHost: (windowId) => ({
       ownerHostId: `host-${windowId}`,
       port: {},
@@ -218,37 +222,116 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   });
   assert.equal(rejectedCorrupt.ok, false);
   assert.equal(rejectedCorrupt.reasonCode, "sha256_mismatch");
-
-  const installInitial = await controller.manageComponent({
-    action: "install",
-    version: "0.1.0",
-    packagePath: realRustBin,
-    expectedSha256: sha,
-  });
-  assert.equal(installInitial.ok, true);
+  assert.equal(rejectedCorrupt.snapshot?.componentLifecycle?.installedVersion, "0.1.0");
+  assert.equal(rejectedCorrupt.snapshot?.component.binarySource, "bundled");
 
   controller.onCuaOperationStateChanged({
+    type: "cua-operation-state",
     active: true,
+    workspacePath: "/local/repo",
     sessionId: "sess-local-1",
     turnId: "turn-a11-1",
   });
   const deferredUpgrade = await controller.manageComponent({
     action: "install",
-    version: "0.1.1",
+    version: report.version,
     packagePath: realRustBin,
     expectedSha256: sha,
   });
   assert.equal(deferredUpgrade.status, "deferred_busy");
   assert.equal(deferredUpgrade.snapshot?.componentLifecycle?.deferredWhileBusy, true);
+  assert.equal(deferredUpgrade.snapshot?.componentLifecycle?.installedVersion, "0.1.0");
+  assert.equal(deferredUpgrade.snapshot?.componentLifecycle?.pendingUpgradeVersion, report.version);
+  assert.equal(existsSync(activeBin), false);
 
   await controller.closeAssistant();
   assert.equal(takeoverRequests.length, 1);
   assert.equal(takeoverRequests[0].expectedTurnId, "turn-a11-1");
   assert.equal(controller.getSnapshot().status, "stopped");
-  assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, "0.1.1");
+  assert.equal(await sha256File(activeBin), sha);
+  assert.equal(controller.getSnapshot().component.binarySource, "managed");
+  assert.equal(controller.getSnapshot().component.version, report.version);
+  assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, report.version);
+  assert.equal(controller.getSnapshot().componentLifecycle?.pendingUpgradeVersion, null);
   assert.equal(controller.getSnapshot().componentLifecycle?.deferredWhileBusy, false);
   assert.deepEqual(voiceModelsOnDisk, ["x-asr-small-zh"]);
 });
+
+test("P3 A11: a real bundled binary replaces stale active bytes and remains usable if cache repair fails", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-dive-bundle-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const resourcesPath = join(root, "resources");
+  const bundledBin = join(resourcesPath, "tools", "lcode-dive", basename(realRustBin));
+  const activeBin = join(root, "active", basename(realRustBin));
+  await mkdir(dirname(bundledBin), { recursive: true });
+  await copyFile(realRustBin, bundledBin);
+  await mkdir(dirname(activeBin), { recursive: true });
+  await writeFile(activeBin, "corrupt legacy binary");
+  for (const handshake of [false, true]) {
+    const controller = createDesktopAssistantMainController({
+      logger: { info() {}, warn() {}, error() {} },
+      managedInstallDir: root,
+      probeOptions: { env: {}, resourcesPath },
+      verifyComponentHandshake: async () => handshake,
+      attachLocalDesktopHost: () => assert.fail("No Host needed"),
+      focusAndNavigateWindow: () => false,
+      broadcastState() {},
+    });
+    const status = await controller.checkComponent();
+    assert.equal(status.state, "ready");
+    assert.equal(status.version, "0.2.0");
+    assert.equal(status.binarySource, "bundled");
+    assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, "0.2.0");
+    if (handshake) {
+      assert.equal(await sha256File(activeBin), await sha256File(realRustBin));
+    } else {
+      assert.equal(await readFile(activeBin, "utf8"), "corrupt legacy binary");
+    }
+    await controller.shutdown();
+  }
+});
+
+for (const releaseMethod of ["release", "releaseByHolder"]) {
+  test(
+    `P3 A11: deferred upgrade resumes on assistant audio ${releaseMethod} without a CUA or close event`,
+    { timeout: 10_000 },
+    async (t) => {
+      const managedInstallDir = await mkdtemp(join(tmpdir(), "lcode-dive-audio-upgrade-"));
+      t.after(() => rm(managedInstallDir, { recursive: true, force: true }));
+      const activated = Promise.withResolvers();
+      const controller = createDesktopAssistantMainController({
+        logger: { info() {}, warn() {}, error() {} },
+        managedInstallDir,
+        probeOptions: { env: {} },
+        attachLocalDesktopHost: () => assert.fail("No Host needed"),
+        focusAndNavigateWindow: () => false,
+        broadcastState(_channel, snapshot) {
+          if (snapshot.component.binarySource === "managed") activated.resolve(snapshot);
+        },
+      });
+      t.after(() => controller.shutdown());
+      const lease = controller.captureLease;
+      const grant = lease.acquire({ holderKind: "assistant", holderId: "assistant-audio" });
+      assert.equal(grant.acquired, true);
+      const upgrade = await controller.manageComponent({
+        action: "install",
+        packagePath: realRustBin,
+      });
+      assert.equal(upgrade.status, "deferred_busy");
+      assert.equal(lease.release({ ...grant, generation: grant.generation + 1 }), false);
+      assert.equal(controller.getSnapshot().componentLifecycle?.deferredWhileBusy, true);
+      const released =
+        releaseMethod === "release"
+          ? lease.release(grant)
+          : lease.releaseByHolder("assistant", grant.holderId);
+      assert.equal(released, true);
+      const snapshot = await activated.promise;
+      assert.equal(snapshot.componentLifecycle.installedVersion, "0.2.0");
+      assert.equal(snapshot.componentLifecycle.deferredWhileBusy, false);
+      assert.equal(snapshot.componentLifecycle.pendingUpgradeVersion, null);
+    },
+  );
+}
 
 test("P3 A11: 4-platform capability matrix emits explicit degradation reasons without breaking ask or voice", () => {
   const win = resolveDesktopAssistantPlatformCapabilities({

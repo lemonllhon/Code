@@ -268,6 +268,8 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
 
   const controller = createDesktopAssistantMainController({
     logger: silentLogger,
+    platform: "win32",
+    readOverlayEnabled: async () => true,
     probeComponent: async () => ({
       binaryPath: "/verified/lcode-dive",
       status: {
@@ -457,6 +459,39 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
     turnId: "turn-cua-7",
     workspacePath: "/workspace/app",
   });
+  // 真实小窗已绑定时复用同一进程。其他来源与旧回合的结束通知均不能影响当前显示。
+  const overlay = { kind: "clickRipple", x: -22, y: 75, label: "点击" } as const;
+  controller.onCuaOverlayEvent(
+    {
+      type: "cua-overlay-event",
+      sessionId: "sess-local-1",
+      workspacePath: "/workspace/other",
+      event: overlay,
+    },
+    1,
+  );
+  controller.onCuaOverlayEvent(
+    {
+      type: "cua-overlay-event",
+      sessionId: "sess-local-1",
+      workspacePath: "/workspace/app",
+      event: overlay,
+    },
+    2,
+  );
+  controller.onCuaOperationStateChanged({
+    type: "cua-operation-state",
+    active: false,
+    sessionId: "sess-local-1",
+    turnId: "stale-turn",
+    workspacePath: "/workspace/app",
+  });
+  assert.equal(controller.emitOverlayEvent(overlay, "sess-local-1"), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    hostMessages.filter((m) => m.type === "host.overlayEvent"),
+    [{ type: "host.overlayEvent", bindingId, bindingGeneration: gen, seq: 1, event: overlay }],
+  );
   activeSpawn!.onMessage({
     type: "assistant.takeOverComputerUse",
     requestId: "req-to-7",
@@ -475,6 +510,8 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   });
   assert.equal(reused.ok, true);
   assert.equal(reused.reused, true);
+  assert.equal(controller.getSnapshot().activeCuaTurnId, null);
+  assert.equal(controller.emitOverlayEvent(overlay, "sess-local-1"), false);
   assert.ok(broadcasts.length > 0);
 
   await controller.shutdown();

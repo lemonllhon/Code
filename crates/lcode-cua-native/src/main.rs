@@ -3,10 +3,35 @@ use std::process::ExitCode;
 
 use lcode_cua_native::cv_settle::verify_pre_click_patch;
 use lcode_cua_native::human_yield::{HumanInputKind, HumanYieldTracker};
-use lcode_cua_native::pointer_lease::LeaseMouseButton;
 use lcode_cua_native::replay_ring::RamReplayRing;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+#[cfg(windows)]
+mod lease_watch;
+
+#[derive(Default)]
+struct LeaseState {
+    #[cfg(windows)]
+    active: Option<lease_watch::ActiveLease>,
+    #[cfg(windows)]
+    awaiting_idle: bool,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn write_frame(value: &impl Serialize) -> io::Result<()> {
+    // 人手介入通知与 RPC 响应来自不同线程，必须整帧写入且不跨越 stdin 等待持锁。
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(&mut stdout, value)?;
+    writeln!(stdout)?;
+    stdout.flush()
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,19 +54,24 @@ struct BrokerResponse {
 }
 
 fn self_check_report() -> Value {
+    let mut features = vec![
+        "pointerLease",
+        "humanYield",
+        "preClickPatchVerify",
+        "cvSettle",
+        "ramReplay20s",
+    ];
+    if cfg!(windows) {
+        features.push("liveHumanYield");
+    }
     json!({
         "name": "lcode-cua-native",
         "version": env!("CARGO_PKG_VERSION"),
+        "architecture": std::env::consts::ARCH,
         "protocol": "lcode-cua-native/v2",
         "offlineReady": true,
         "ramOnlyReplay": true,
-        "features": [
-            "pointerLease",
-            "humanYield",
-            "preClickPatchVerify",
-            "cvSettle",
-            "ramReplay20s"
-        ]
+        "features": features
     })
 }
 
@@ -49,6 +79,7 @@ fn handle_request(
     req: BrokerRequest,
     yield_tracker: &mut HumanYieldTracker,
     replay_ring: &mut RamReplayRing,
+    leases: &mut LeaseState,
 ) -> BrokerResponse {
     let ok = |result: Value| BrokerResponse {
         id: req.id.clone(),
@@ -63,15 +94,25 @@ fn handle_request(
         error: Some(msg),
     };
 
+    #[cfg(not(windows))]
+    let _ = leases;
     match req.method.as_str() {
         "broker_info" => ok(self_check_report()),
         "check_yield_state" => {
-            let now_ms = req.params.get("nowMs").and_then(Value::as_u64).unwrap_or(0);
+            let now_ms = req
+                .params
+                .get("nowMs")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_ms);
             let state = yield_tracker.poll(now_ms);
             ok(json!({ "yieldState": state, "canExecute": yield_tracker.can_execute() }))
         }
         "report_human_input" => {
-            let now_ms = req.params.get("nowMs").and_then(Value::as_u64).unwrap_or(0);
+            let now_ms = req
+                .params
+                .get("nowMs")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_ms);
             let extra = req
                 .params
                 .get("extraInfo")
@@ -86,6 +127,12 @@ fn handle_request(
                 _ => HumanInputKind::MouseClick,
             };
             let state = yield_tracker.observe_input(kind, extra, now_ms);
+            #[cfg(windows)]
+            if !yield_tracker.can_execute() {
+                if let Some(lease) = &leases.active {
+                    lease.report_intervention();
+                }
+            }
             ok(json!({ "yieldState": state, "canExecute": yield_tracker.can_execute() }))
         }
         "acknowledge_resume" => {
@@ -132,11 +179,19 @@ fn handle_request(
             ok(serde_json::to_value(res).unwrap_or_else(|_| json!({ "matched": false })))
         }
         "record_replay_patch" => {
-            let now_ms = req.params.get("nowMs").and_then(Value::as_u64).unwrap_or(0);
+            let now_ms = req
+                .params
+                .get("nowMs")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_ms);
             let x = req.params.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
             let y = req.params.get("y").and_then(Value::as_i64).unwrap_or(0) as i32;
             let width = req.params.get("width").and_then(Value::as_u64).unwrap_or(1) as u32;
-            let height = req.params.get("height").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let height = req
+                .params
+                .get("height")
+                .and_then(Value::as_u64)
+                .unwrap_or(1) as u32;
             let title = req
                 .params
                 .get("windowTitle")
@@ -166,44 +221,84 @@ fn handle_request(
             ok(json!({ "recorded": seq.is_some(), "seq": seq, "entries": replay_ring.len() }))
         }
         "query_recent_changes" => {
-            let since_ms = req.params.get("sinceMs").and_then(Value::as_u64).unwrap_or(0);
-            let now_ms = req.params.get("nowMs").and_then(Value::as_u64).unwrap_or(0);
+            let since_ms = req
+                .params
+                .get("sinceMs")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let now_ms = req
+                .params
+                .get("nowMs")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_ms);
             let items = replay_ring.query_since(since_ms, now_ms);
             ok(json!({ "entries": items }))
         }
-        "pointer_lease_click" => {
+        #[cfg(windows)]
+        "begin_pointer_lease" => {
+            let Some(id) = req
+                .params
+                .get("leaseId")
+                .and_then(Value::as_u64)
+                .filter(|id| *id > 0)
+            else {
+                return err("invalid_lease_id".into());
+            };
+            if leases.active.is_some() {
+                return err("pointer_lease_busy".into());
+            }
+            if leases.awaiting_idle {
+                if !lease_watch::idle_after_yield() {
+                    return err("paused_by_user".into());
+                }
+                yield_tracker.poll(now_ms());
+                yield_tracker.acknowledge_resume();
+                leases.awaiting_idle = !yield_tracker.can_execute();
+            }
             if !yield_tracker.can_execute() {
                 return err("paused_by_user".into());
             }
-            let x = req.params.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
-            let y = req.params.get("y").and_then(Value::as_i64).unwrap_or(0) as i32;
-            let button = match req.params.get("button").and_then(Value::as_str) {
-                Some("right") => LeaseMouseButton::Right,
-                Some("middle") => LeaseMouseButton::Middle,
-                _ => LeaseMouseButton::Left,
-            };
-            let count = req
-                .params
-                .get("clickCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(1) as u8;
-            #[cfg(windows)]
-            {
-                match lcode_cua_native::pointer_lease::execute_pointer_lease_click(
-                    lcode_cua_native::pointer_lease::ScreenPoint { x, y },
-                    button,
-                    count,
-                ) {
-                    Ok(outcome) => ok(serde_json::to_value(outcome).unwrap_or_default()),
-                    Err(e) => err(e),
+            match lease_watch::ActiveLease::begin(id) {
+                Ok((lease, outcome)) => {
+                    if outcome.yielded_to_human {
+                        yield_tracker.pause(now_ms());
+                        leases.awaiting_idle = true;
+                    } else {
+                        leases.active = Some(lease);
+                    }
+                    ok(json!(outcome))
                 }
-            }
-            #[cfg(not(windows))]
-            {
-                let _ = (x, y, button, count);
-                err("pointer_lease_windows_only".into())
+                Err(e) => err(e),
             }
         }
+        #[cfg(windows)]
+        "end_pointer_lease" => {
+            let Ok(mut command) = serde_json::from_value::<lease_watch::Finish>(req.params.clone())
+            else {
+                return err("invalid_lease_end".into());
+            };
+            // 恢复位置来自对应租约的私有快照。不接受跨代、重复或自带任意归位坐标的请求。
+            if leases.active.as_ref().map(|l| l.id) != Some(command.lease_id) {
+                return err("stale_pointer_lease".into());
+            }
+            let Some(lease) = leases.active.take() else {
+                return err("stale_pointer_lease".into());
+            };
+            command.restore &= yield_tracker.can_execute();
+            match lease.end(command) {
+                Ok(mut outcome) => {
+                    if outcome.yielded_to_human {
+                        yield_tracker.pause(now_ms());
+                        leases.awaiting_idle = true;
+                    }
+                    outcome.yielded_to_human |= !yield_tracker.can_execute();
+                    ok(json!(outcome))
+                }
+                Err(e) => err(e),
+            }
+        }
+        #[cfg(not(windows))]
+        "begin_pointer_lease" | "end_pointer_lease" => err("pointer_lease_windows_only".into()),
         other => err(format!("unknown_method:{other}")),
     }
 }
@@ -222,14 +317,14 @@ fn main() -> ExitCode {
     let mut yield_tracker = HumanYieldTracker::default();
     let mut replay_ring = RamReplayRing::default();
     let stdin = io::stdin();
-    let mut stdout = io::stdout();
+    let mut leases = LeaseState::default();
     for line in stdin.lock().lines() {
         let Ok(raw) = line else { break };
         if raw.trim().is_empty() {
             continue;
         }
         let resp = match serde_json::from_str::<BrokerRequest>(&raw) {
-            Ok(req) => handle_request(req, &mut yield_tracker, &mut replay_ring),
+            Ok(req) => handle_request(req, &mut yield_tracker, &mut replay_ring, &mut leases),
             Err(e) => BrokerResponse {
                 id: Value::Null,
                 ok: false,
@@ -237,10 +332,8 @@ fn main() -> ExitCode {
                 error: Some(format!("invalid_json:{e}")),
             },
         };
-        if let Ok(encoded) = serde_json::to_string(&resp) {
-            if writeln!(stdout, "{encoded}").is_err() || stdout.flush().is_err() {
-                break;
-            }
+        if write_frame(&resp).is_err() {
+            break;
         }
     }
     ExitCode::SUCCESS

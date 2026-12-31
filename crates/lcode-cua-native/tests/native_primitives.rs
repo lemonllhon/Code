@@ -6,7 +6,8 @@ use lcode_cua_native::cv_settle::{
 };
 use lcode_cua_native::human_yield::{HumanInputKind, HumanYieldTracker, YieldState};
 use lcode_cua_native::pointer_lease::{
-    compute_compensated_restore, human_pointer_busy, ScreenPoint, LCODE_INJECTED_EXTRA_INFO,
+    compute_compensated_restore, decide_end_lease_restore, human_pointer_busy, ScreenPoint,
+    LCODE_INJECTED_EXTRA_INFO,
 };
 use lcode_cua_native::replay_ring::RamReplayRing;
 use serde_json::Value;
@@ -21,8 +22,32 @@ fn pointer_lease_restores_cursor_with_human_displacement_compensation() {
         compute_compensated_restore(origin, target, observed_after, (0, 0, 1920, 1080));
     assert_eq!(delta, ScreenPoint { x: 25, y: -10 });
     assert_eq!(restored, ScreenPoint { x: 425, y: 290 });
-    assert!(human_pointer_busy(origin, ScreenPoint { x: 420, y: 300 }, 14));
-    assert!(!human_pointer_busy(origin, ScreenPoint { x: 404, y: 302 }, 14));
+    assert!(human_pointer_busy(
+        origin,
+        ScreenPoint { x: 420, y: 300 },
+        14
+    ));
+    assert!(!human_pointer_busy(
+        origin,
+        ScreenPoint { x: 404, y: 302 },
+        14
+    ));
+
+    // End-lease restores when OS cursor actually jumped to clicked target, but does NOT yank
+    // back if a background UIA click left cursor near user's own movement.
+    let restored_click =
+        decide_end_lease_restore(origin, observed_after, Some(target), (0, 0, 1920, 1080));
+    assert!(restored_click.restored);
+    assert_eq!(restored_click.restored_to, ScreenPoint { x: 425, y: 290 });
+
+    let untouched_uia = decide_end_lease_restore(
+        origin,
+        ScreenPoint { x: 430, y: 310 },
+        Some(target),
+        (0, 0, 1920, 1080),
+    );
+    assert!(!untouched_uia.restored);
+    assert_eq!(untouched_uia.restored_to, ScreenPoint { x: 430, y: 310 });
 }
 
 #[test]
@@ -40,8 +65,14 @@ fn human_yield_ignores_own_injected_events_and_pauses_then_resumes_after_3s_idle
     assert!(!tracker.can_execute());
 
     // Still paused at +2.5s; ready to resume at +3.0s.
-    assert!(matches!(tracker.poll(4_000), YieldState::PausedByUser { .. }));
-    assert!(matches!(tracker.poll(4_500), YieldState::ReadyToResume { .. }));
+    assert!(matches!(
+        tracker.poll(4_000),
+        YieldState::PausedByUser { .. }
+    ));
+    assert!(matches!(
+        tracker.poll(4_500),
+        YieldState::ReadyToResume { .. }
+    ));
     assert!(tracker.acknowledge_resume());
     assert!(tracker.can_execute());
 }
@@ -74,12 +105,32 @@ fn cv_settle_detects_motion_then_settle_and_patch_verifier_blocks_popups() {
 fn ram_replay_ring_retains_20s_in_memory_evicts_expired_and_skips_protected_surfaces() {
     let mut ring = RamReplayRing::new(20_000, 16 * 1024);
     assert!(ring
-        .record_patch(1_000, 10, 10, 200, 60, "Password Vault", "secret", vec![1u8; 64], true)
+        .record_patch(
+            1_000,
+            10,
+            10,
+            200,
+            60,
+            "Password Vault",
+            "secret",
+            vec![1u8; 64],
+            true
+        )
         .is_none());
     assert!(ring.is_empty());
 
     assert!(ring
-        .record_patch(1_000, 20, 20, 240, 80, "Browser", "Download finished", vec![2u8; 64], false)
+        .record_patch(
+            1_000,
+            20,
+            20,
+            240,
+            80,
+            "Browser",
+            "Download finished",
+            vec![2u8; 64],
+            false
+        )
         .is_some());
     assert_eq!(ring.query_since(0, 10_000).len(), 1);
     // Past 20s TTL -> evicted cleanly.
@@ -96,6 +147,14 @@ fn native_helper_binary_self_check_and_live_broker_stdio_roundtrip() {
     assert_eq!(report["protocol"], "lcode-cua-native/v2");
     assert_eq!(report["offlineReady"], true);
     assert_eq!(report["ramOnlyReplay"], true);
+    assert_eq!(
+        report["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item == "liveHumanYield"),
+        cfg!(windows)
+    );
 
     let mut child = Command::new(bin)
         .arg("--broker-stdio")

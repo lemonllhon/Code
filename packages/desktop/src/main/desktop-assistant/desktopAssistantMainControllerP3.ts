@@ -60,12 +60,22 @@ export function createDesktopAssistantP3Support(options: {
     timeoutCount: 0,
   };
 
-  async function refreshLifecycle(probe: ComponentProbeResult): Promise<void> {
+  async function refreshLifecycle(
+    probe: ComponentProbeResult,
+    isBusy: () => boolean,
+  ): Promise<void> {
     if (manager) {
-      cachedLifecycle = await manager.getLifecycle();
-      if (probe.binarySizeBytes !== undefined && cachedLifecycle.binarySizeBytes === undefined) {
-        cachedLifecycle = { ...cachedLifecycle, binarySizeBytes: probe.binarySizeBytes };
-      }
+      const managed = await manager.syncBundledCache(probe, isBusy);
+      // 当探测选中随包新版本（例如 0.2.0 覆盖旧受管缓存 0.1.0）时，面板展示必须以当前实际运行版本为准。
+      const activeVersion =
+        probe.status.state === "ready" && probe.status.version
+          ? probe.status.version
+          : managed.installedVersion;
+      cachedLifecycle = {
+        ...managed,
+        installedVersion: activeVersion,
+        ...(probe.binarySizeBytes !== undefined ? { binarySizeBytes: probe.binarySizeBytes } : {}),
+      };
       return;
     }
     cachedLifecycle = {
@@ -193,9 +203,19 @@ export function createDesktopAssistantP3Support(options: {
       isBusy: runtime.isBusy,
       fallbackRepairSourcePath: runtime.fallbackRepairSourcePath,
     });
-    cachedLifecycle = outcome.lifecycle;
     if (outcome.status === "applied" || outcome.status === "rolled_back") {
       await runtime.recheck();
+    } else {
+      // 失败和暂缓都不切换实际组件。仅更新安装记录，保留随包版本及体积。
+      const component = runtime.snapshot().component;
+      cachedLifecycle =
+        component.state === "ready"
+          ? {
+              ...outcome.lifecycle,
+              installedVersion: component.version,
+              binarySizeBytes: cachedLifecycle?.binarySizeBytes,
+            }
+          : outcome.lifecycle;
     }
     return finish({
       ok: outcome.ok,
@@ -213,7 +233,6 @@ export function createDesktopAssistantP3Support(options: {
     if (!manager) return false;
     const outcome = await manager.applyDeferredIfIdle(isBusy);
     if (!outcome) return false;
-    cachedLifecycle = outcome.lifecycle;
     await recheck();
     return true;
   }

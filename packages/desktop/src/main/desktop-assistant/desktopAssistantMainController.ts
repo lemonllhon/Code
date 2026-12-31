@@ -8,16 +8,14 @@ import {
   type DesktopAssistantRuntimeSnapshot,
   type DesktopAssistantWindowContext,
   type HostCuaOperationStateResponse,
-  type HostCuaOverlayEventResponse,
 } from "@lcode/shared";
-import type { DesktopAssistantOverlayEventPayload } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { probeDesktopAssistantComponent } from "./desktopAssistantComponentProbe.js";
 import { createDesktopAssistantCoordinator } from "./desktopAssistantCoordinator.js";
 import { createDesktopAssistantHostBridge } from "./desktopAssistantHostBridge.js";
+import { createDesktopAssistantOverlayRouter } from "./desktopAssistantOverlayRouter.js";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import {
-  applyCuaOperationStateUpdate,
   createAssistantBridgeCallbacks,
   dispatchGlobalAssistantShortcutAction,
   pushAssistantConfigSummarySafely,
@@ -33,14 +31,14 @@ import {
   isLocalDesktopWorkspaceContext,
   mergeDesktopAssistantWindowContext,
   type DesktopAssistantHostBridgeLike,
-  type DesktopAssistantMainControllerOptions,
+  type DesktopAssistantMainControllerOptions as ControllerOptions,
 } from "./desktopAssistantMainControllerHelpers.js";
 import { executeDesktopAssistantOpenFlow } from "./desktopAssistantOpenFlow.js";
 
-export type {
-  DesktopAssistantHostBridgeLike,
-  DesktopAssistantMainControllerOptions,
-} from "./desktopAssistantMainControllerHelpers.js";
+export type { DesktopAssistantHostBridgeLike } from "./desktopAssistantMainControllerHelpers.js";
+export type DesktopAssistantMainControllerOptions = ControllerOptions & {
+  readOverlayEnabled?: () => Promise<boolean>;
+};
 
 /**
  * Desktop Main 侧桌面助手总控：
@@ -52,9 +50,18 @@ export function createDesktopAssistantMainController(
   const now = options.now ?? (() => Date.now());
   const platform = options.platform ?? process.platform;
   const runProbe = options.probeComponent ?? probeDesktopAssistantComponent;
+  let discovery: ReturnType<typeof runProbe> | undefined;
   const buildBridge = options.createHostBridge ?? createDesktopAssistantHostBridge;
-  const captureLease = createLocalAudioCaptureLease();
+  const captureLease = createLocalAudioCaptureLease((): void => {
+    void flushDeferredIfIdle();
+  });
   const windowContexts = new Map<number, DesktopAssistantWindowContext>();
+  const overlay = createDesktopAssistantOverlayRouter({
+    options,
+    windowContexts,
+    getProbe: () => discovery ?? Promise.resolve(cachedProbe),
+    getCoordinator: () => activeCoordinator,
+  });
   const diagnostics = createDiagnosticRingBuffer(32);
   const p3 = createDesktopAssistantP3Support({
     platform,
@@ -77,9 +84,7 @@ export function createDesktopAssistantMainController(
   let activeCuaTurnId: string | null = null;
   let activeTakeoverState: CuaTakeoverState["state"] | null = null;
   let pendingApprovalInteractionId: string | null = null;
-  let shortcutsStatus:
-    | { summonRegistered: boolean; voiceRegistered: boolean; takeoverRegistered: boolean }
-    | undefined;
+  let shortcutsStatus: DesktopAssistantRuntimeSnapshot["shortcutsStatus"];
   let lastLocalWindowId: number | null = null;
   let status: DesktopAssistantRuntimeSnapshot["status"] = "stopped";
   let configRevision = 0;
@@ -118,11 +123,16 @@ export function createDesktopAssistantMainController(
   const windowLeases = createWindowAudioLeaseTracker(captureLease, emitState);
 
   async function checkComponent(): Promise<DesktopAssistantComponentStatus> {
-    cachedProbe = await runProbe({
+    const current = runProbe({
       ...options.probeOptions,
       managedInstallDir: options.managedInstallDir,
     });
-    await p3.refreshLifecycle(cachedProbe);
+    discovery = current;
+    const next = await current;
+    if (current !== discovery) return cachedProbe.status;
+    if (cachedProbe.binaryPath && next.binaryPath !== cachedProbe.binaryPath) overlay.clear();
+    cachedProbe = next;
+    await p3.refreshLifecycle(cachedProbe, isAssistantBusy);
     diagnostics.record(cachedProbe.diagnostic);
     emitState();
     return cachedProbe.status;
@@ -239,6 +249,8 @@ export function createDesktopAssistantMainController(
         status = next;
       },
       onOpened: (info) => {
+        activeCuaTurnId = overlay.onBindingChanged(info.windowId);
+        activeTakeoverState = null;
         lastLocalWindowId = info.windowId;
         activeWorkspaceDisplayName = info.workspaceDisplayName;
         activeSessionDisplayName = info.sessionDisplayName;
@@ -250,6 +262,7 @@ export function createDesktopAssistantMainController(
     });
 
   async function closeAssistant(): Promise<void> {
+    overlay.clear();
     await stopActiveAssistantWithTakeover({
       coordinator: activeCoordinator,
       bridge: activeBridge,
@@ -290,31 +303,20 @@ export function createDesktopAssistantMainController(
       emitState,
     });
 
-  function onCuaOperationStateChanged(event: HostCuaOperationStateResponse): void {
-    const next = applyCuaOperationStateUpdate({
-      coordinator: activeCoordinator,
-      event,
-      activeCuaTurnId,
-    });
-    if (!next.changed) return;
+  function onCuaOperationStateChanged(
+    event: HostCuaOperationStateResponse,
+    windowId = activeOwnerWindowId,
+  ): void {
+    const next = overlay.operation(event, windowId, activeCuaTurnId);
+    if (!next?.changed) return;
     activeCuaTurnId = next.activeCuaTurnId;
     if (next.clearTakeover) activeTakeoverState = null;
-    if (!activeCuaTurnId) {
-      activeCoordinator?.sendOverlayEvent({ kind: "clear" });
-      void flushDeferredIfIdle();
-    }
+    if (!activeCuaTurnId) void flushDeferredIfIdle();
     emitState();
   }
 
-  const emitOverlayEvent = (event: DesktopAssistantOverlayEventPayload): boolean =>
-    activeCoordinator?.sendOverlayEvent(event) ?? false;
-  const onCuaOverlayEvent = (event: HostCuaOverlayEventResponse): void => {
-    if (activeCoordinator?.getActiveBinding()?.sessionId === event.sessionId) {
-      activeCoordinator.sendOverlayEvent(event.event);
-    }
-  };
-
   function releaseOwner(windowId: number, hostExited: boolean): void {
+    overlay.release(windowId, hostExited);
     windowLeases.releaseAllForWindow(windowId);
     if (activeOwnerWindowId !== windowId) return;
     if (hostExited && activeBridge) activeCoordinator?.onOwnerHostExited(activeBridge.ownerHostId);
@@ -337,6 +339,7 @@ export function createDesktopAssistantMainController(
     syncWindowContext(windowId: number, context: DesktopAssistantWindowContext): void {
       const merged = mergeDesktopAssistantWindowContext(windowContexts.get(windowId), context);
       windowContexts.set(windowId, merged);
+      overlay.syncContext(windowId, context);
       if (isLocalDesktopWorkspaceContext(merged)) lastLocalWindowId = windowId;
       const binding = activeCoordinator?.getActiveBinding();
       if (activeOwnerWindowId !== windowId || !binding) return;
@@ -369,8 +372,8 @@ export function createDesktopAssistantMainController(
         openForWindow: (windowId) => openForWindow(windowId),
       }),
     onCuaOperationStateChanged,
-    onCuaOverlayEvent,
-    emitOverlayEvent,
+    onCuaOverlayEvent: overlay.onCuaOverlayEvent,
+    emitOverlayEvent: overlay.emitOverlayEvent,
     acquireMainWindowAudioLease: windowLeases.acquire,
     releaseMainWindowAudioLease: windowLeases.release,
     releaseAllAudioLeasesForWindow: windowLeases.releaseAllForWindow,
@@ -382,6 +385,7 @@ export function createDesktopAssistantMainController(
     },
     onOwnerHostExited: (windowId: number) => releaseOwner(windowId, true),
     async shutdown(): Promise<void> {
+      await overlay.shutdown();
       const coord = activeCoordinator;
       activeCoordinator = null;
       activeBinaryPath = null;

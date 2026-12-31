@@ -1,8 +1,5 @@
-//! Pointer Lease (不抢鼠标瞬借系统指针).
-//!
-//! Only borrows the OS system cursor for the millisecond of clicking, tags injected
-//! events with `LCODE_INJECTED_EXTRA_INFO`, and restores the cursor immediately with
-//! user displacement compensation so the user never feels the mouse being stolen.
+//! Only the authenticated CUA helper dispatches input. This module decides whether
+//! the native guard can safely return a borrowed pointer to its original position.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,20 +15,20 @@ pub struct ScreenPoint {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum LeaseMouseButton {
-    Left,
-    Right,
-    Middle,
+pub struct PointerLeaseBeginOutcome {
+    pub lease_id: u64,
+    pub origin_before: ScreenPoint,
+    pub user_delta: ScreenPoint,
+    pub yielded_to_human: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PointerLeaseOutcome {
-    pub clicked_at: ScreenPoint,
-    pub origin_before: ScreenPoint,
+pub struct PointerLeaseEndOutcome {
+    pub yielded_to_human: bool,
+    pub restored: bool,
     pub restored_to: ScreenPoint,
     pub user_delta: ScreenPoint,
-    pub yielded_to_human: bool,
 }
 
 /// Computes the restored cursor coordinate after a brief click lease, preserving any
@@ -56,113 +53,57 @@ pub fn compute_compensated_restore(
 
 /// Returns true if the human moved the pointer significantly while waiting for a quiet lease slot.
 pub fn human_pointer_busy(a: ScreenPoint, b: ScreenPoint, threshold_px: i32) -> bool {
-    let dx = (b.x - a.x).abs();
-    let dy = (b.y - a.y).abs();
-    dx > threshold_px || dy > threshold_px
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) > threshold_px.max(0) as u32
 }
 
-#[cfg(windows)]
-pub fn execute_pointer_lease_click(
-    target: ScreenPoint,
-    button: LeaseMouseButton,
-    click_count: u8,
-) -> Result<PointerLeaseOutcome, String> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-        MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-        MOUSEINPUT,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    };
-
-    unsafe {
-        let mut p0 = POINT::default();
-        GetCursorPos(&mut p0).map_err(|e| format!("GetCursorPos failed: {e}"))?;
-        let origin_before = ScreenPoint { x: p0.x, y: p0.y };
-
-        // Wait briefly if human is actively sweeping the mouse, yield if still moving.
-        std::thread::sleep(std::time::Duration::from_millis(12));
-        let mut p1 = POINT::default();
-        let _ = GetCursorPos(&mut p1);
-        if human_pointer_busy(origin_before, ScreenPoint { x: p1.x, y: p1.y }, 14) {
-            return Ok(PointerLeaseOutcome {
-                clicked_at: target,
-                origin_before,
-                restored_to: ScreenPoint { x: p1.x, y: p1.y },
-                user_delta: ScreenPoint {
-                    x: p1.x - origin_before.x,
-                    y: p1.y - origin_before.y,
-                },
-                yielded_to_human: true,
-            });
-        }
-
-        let (down_flag, up_flag) = match button {
-            LeaseMouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-            LeaseMouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-            LeaseMouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
-        };
-
-        SetCursorPos(target.x, target.y).map_err(|e| format!("SetCursorPos failed: {e}"))?;
-        let count = click_count.clamp(1, 3);
-        for _ in 0..count {
-            let inputs = [
-                INPUT {
-                    r#type: INPUT_MOUSE,
-                    Anonymous: INPUT_0 {
-                        mi: MOUSEINPUT {
-                            dwFlags: down_flag,
-                            dwExtraInfo: LCODE_INJECTED_EXTRA_INFO,
-                            ..Default::default()
-                        },
-                    },
-                },
-                INPUT {
-                    r#type: INPUT_MOUSE,
-                    Anonymous: INPUT_0 {
-                        mi: MOUSEINPUT {
-                            dwFlags: up_flag,
-                            dwExtraInfo: LCODE_INJECTED_EXTRA_INFO,
-                            ..Default::default()
-                        },
-                    },
-                },
-            ];
-            let sent = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
-            if sent != inputs.len() as u32 {
-                let _ = SetCursorPos(origin_before.x, origin_before.y);
-                return Err("SendInput rejected click event".into());
-            }
-        }
-
-        let mut after = POINT::default();
-        let _ = GetCursorPos(&mut after);
-        let bounds = (
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
-        );
-        let (restored_to, user_delta) = compute_compensated_restore(
-            origin_before,
-            target,
-            ScreenPoint {
-                x: after.x,
-                y: after.y,
-            },
-            bounds,
-        );
-        let _ = SetCursorPos(restored_to.x, restored_to.y);
-
-        Ok(PointerLeaseOutcome {
-            clicked_at: target,
-            origin_before,
-            restored_to,
-            user_delta,
+/// Decides whether the OS pointer moved because of a CUA click (and therefore should be restored
+/// with user-displacement compensation) or remained untouched (e.g., background UIA click).
+pub fn decide_end_lease_restore(
+    origin_before: ScreenPoint,
+    observed_after: ScreenPoint,
+    expected_target: Option<ScreenPoint>,
+    virtual_bounds: (i32, i32, i32, i32),
+) -> PointerLeaseEndOutcome {
+    if observed_after == origin_before {
+        return PointerLeaseEndOutcome {
             yielded_to_human: false,
-        })
+            restored: false,
+            restored_to: origin_before,
+            user_delta: ScreenPoint { x: 0, y: 0 },
+        };
+    }
+    if let Some(target) = expected_target {
+        let dist_x = observed_after.x.abs_diff(target.x);
+        let dist_y = observed_after.y.abs_diff(target.y);
+        if dist_x <= 96 && dist_y <= 96 {
+            let (restored_to, user_delta) =
+                compute_compensated_restore(origin_before, target, observed_after, virtual_bounds);
+            return PointerLeaseEndOutcome {
+                yielded_to_human: false,
+                restored: true,
+                restored_to,
+                user_delta,
+            };
+        }
+        return PointerLeaseEndOutcome {
+            yielded_to_human: false,
+            restored: false,
+            restored_to: observed_after,
+            user_delta: ScreenPoint { x: 0, y: 0 },
+        };
+    }
+    if human_pointer_busy(observed_after, origin_before, 64) {
+        return PointerLeaseEndOutcome {
+            yielded_to_human: false,
+            restored: true,
+            restored_to: origin_before,
+            user_delta: ScreenPoint { x: 0, y: 0 },
+        };
+    }
+    PointerLeaseEndOutcome {
+        yielded_to_human: false,
+        restored: false,
+        restored_to: observed_after,
+        user_delta: ScreenPoint { x: 0, y: 0 },
     }
 }

@@ -11,6 +11,10 @@ import { createRequire } from "node:module";
 import process from "node:process";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  verifyPackagedLCodeDive,
+  verifyPackagedWindowsCua,
+} from "../../../scripts/verify-packaged-lcode-dive.mjs";
 import { collectRuntimeModuleClosureEntries } from "./runtime-dependency-closure.mjs";
 import { providerNetworkRuntimeModules } from "./provider-network-runtime.mjs";
 import { verifyStagedKoffi } from "./koffi-package-assets.mjs";
@@ -881,6 +885,12 @@ async function main() {
     verifyPackagedRuntimeDependencies(os, arch),
   );
 
+  if (os === "win") {
+    runTimedSync("bundle:verify-windows-cua", () => {
+      verifyPackagedLCodeDive(os, arch);
+      verifyPackagedWindowsCua(os, arch);
+    });
+  }
   const unpackedResourcesDir = resolveAppResourcesDir(os, arch);
   let additionalRuntimeBytes = 0;
   if (buildEnv.LCODE_BUNDLE_REMOTE_ASSETS === "1") {

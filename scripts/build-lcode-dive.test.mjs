@@ -9,9 +9,21 @@ import {
   createDiveBuildEnv,
   DIVE_PROTOCOL,
   DIVE_PROTOCOL_VERSION,
+  DIVE_VERSION,
+  verifyDiveSelfCheckReport,
   resolveDiveTargetPlan,
 } from "./build-lcode-dive.mjs";
-import { resolvePackagedDiveBinaryPath } from "./verify-packaged-lcode-dive.mjs";
+import {
+  buildLCodeCuaNative,
+  CUA_NATIVE_PROTOCOL,
+  CUA_NATIVE_VERSION,
+  verifyCuaNativeSelfCheckReport,
+  resolveCuaNativeTargetPlan,
+} from "./build-lcode-cua-native.mjs";
+import {
+  resolvePackagedDiveBinaryPath,
+  resolvePackagedNativeBinaryPath,
+} from "./verify-packaged-lcode-dive.mjs";
 
 test("resolveDiveTargetPlan maps platform aliases and creates path-remapped build env", () => {
   const winPlan = resolveDiveTargetPlan({ platform: "win", arch: "amd64" });
@@ -76,8 +88,71 @@ test("buildLCodeDive stages verified host binary and bundle metadata into isolat
 
   const meta = JSON.parse(await readFile(outcome.plan.metaPath, "utf8"));
   assert.equal(meta.toolId, "lcode-dive");
+  assert.equal(meta.version, DIVE_VERSION);
+  assert.equal(meta.version, "0.2.0");
   assert.equal(meta.protocol, DIVE_PROTOCOL);
   assert.equal(meta.protocolVersion, DIVE_PROTOCOL_VERSION);
   assert.match(meta.sha256, /^[a-f0-9]{64}$/u);
   assert.ok(meta.size > 100_000);
+});
+
+test("buildLCodeCuaNative maps targets and stages verified Rust Helper v2 binary into isolated outputDir", async (t) => {
+  const winPlan = resolveCuaNativeTargetPlan({ platform: "win", arch: "amd64" });
+  assert.equal(winPlan.platformKey, "win32-x64");
+  assert.equal(winPlan.binaryName, "lcode-cua-native.exe");
+
+  const outDir = await mkdtemp(join(tmpdir(), "lcode-cua-native-stage-"));
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+
+  const outcome = await buildLCodeCuaNative({
+    platform: process.platform,
+    arch: process.arch,
+    outputDir: outDir,
+  });
+  assert.equal(outcome.skipped, false);
+  assert.equal(existsSync(outcome.plan.bundledBinaryPath), true);
+  assert.equal(existsSync(outcome.plan.metaPath), true);
+
+  const meta = JSON.parse(await readFile(outcome.plan.metaPath, "utf8"));
+  assert.equal(meta.toolId, "lcode-cua-native");
+  assert.equal(meta.protocol, CUA_NATIVE_PROTOCOL);
+  assert.match(meta.sha256, /^[a-f0-9]{64}$/u);
+  assert.ok(meta.size > 50_000);
+});
+
+test("Windows bundles reject stale Dive and native builds without live input detection", () => {
+  const dive = {
+    product: "lcode-dive",
+    version: DIVE_VERSION,
+    protocol: DIVE_PROTOCOL,
+    protocolVersion: DIVE_PROTOCOL_VERSION,
+    hasExecutor: false,
+    hasProviders: false,
+    hasNativeInput: false,
+    hasUpdater: false,
+    offlineReady: true,
+  };
+  assert.equal(verifyDiveSelfCheckReport(JSON.stringify(dive)).version, "0.2.0");
+  assert.throws(() => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, version: "0.1.0" })));
+  const native = {
+    name: "lcode-cua-native",
+    version: CUA_NATIVE_VERSION,
+    protocol: CUA_NATIVE_PROTOCOL,
+    offlineReady: true,
+    ramOnlyReplay: true,
+    features: ["pointerLease", "humanYield"],
+    architecture: "x86_64",
+  };
+  assert.throws(() => verifyCuaNativeSelfCheckReport(JSON.stringify(native), "win32"));
+  native.features.push("liveHumanYield");
+  assert.throws(() => verifyCuaNativeSelfCheckReport(JSON.stringify(native), "win32", "arm64"));
+  assert.deepEqual(verifyCuaNativeSelfCheckReport(JSON.stringify(native), "win32"), native);
+  for (const arch of ["x64", "arm64"]) {
+    const unpacked = arch === "arm64" ? "win-arm64-unpacked" : "win-unpacked";
+    assert.ok(
+      resolvePackagedNativeBinaryPath("win", arch).endsWith(
+        join(unpacked, "resources", "tools", "lcode-cua-native", "lcode-cua-native.exe"),
+      ),
+    );
+  }
 });
