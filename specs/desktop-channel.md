@@ -1,4 +1,6 @@
-# Desktop channel 1.0.10
+# Desktop channel 1.0.11
+
+1.0.11 修复[受管输入中断清理与 Windows 浏览器原生标签复核](safe-input.md)。输入中断时，Helper 尝试释放本次操作按下的键和鼠标按钮。仅在前台窗口、原生标签栏、选中页与关闭按钮均可复核时，允许使用重新枚举后的非当前标签关闭按钮。保留原有协议、权限与接管边界。
 
 1.0.10 增加[只读指针查询和派发前目标复核](safe-input.md)及[跨进程输入互斥](computer-use-device-lease.md)。客户端协商 `pointerContext` 和 `deviceLease`。前者只代表 Helper 理解查询，无法确认窗口归属时拒绝读取。后者只在启用同用户设备锁时声明，释放未确认时不得转交输入权。
 

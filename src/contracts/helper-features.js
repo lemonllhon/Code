@@ -11,5 +11,5 @@ export function getHelperFeatures(status) {
   if (status?.deviceLease) features.push("deviceLease");
   if (status?.richPaste) features.push("richPaste");
   if (status?.windowPreview) features.push("windowPreview");
-  return { helperVersion: "1.0.10", features };
+  return { helperVersion: "1.0.11", features };
 }
