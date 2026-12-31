@@ -16,6 +16,9 @@ Read or operate the UI of native apps on the user's computer.
   scripts, temporary `.ps1` files, shell commands, or any other UI-automation technology unless the user
   explicitly asks for that technology.
 - Do not call `TodoWrite` for short, direct desktop or browser operations.
+- When clicking native browser chrome (tab close `×` buttons, address bar, toolbar buttons), read
+  the accessibility `elements` returned by `app.getState()` and click the matching button `index`
+  instead of passing `{ emit: false }` and guessing pixel coordinates from a screenshot.
 - To launch or bind an app, use `await agent.computerUse.getApp(appName)` (there is no `launch_app`
   method). Always pass a fresh `{ pid }` object from `listApps()` into `listWindows(appRef)`.
 - If `SetForegroundWindow was denied` or `paused_by_user` occurs, stop and briefly tell the user rather

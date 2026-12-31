@@ -31,21 +31,44 @@ use windows::Win32::{
             PeekMessageW, SetPhysicalCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
             KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT,
             MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_QUIT,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MOUSEMOVE,
+            WM_QUIT,
         },
     },
 };
 
 // 只在本次动作的消息线程内保留介入与系统注入标志。回调不读键值、坐标、窗口或文本，
 // 不做 IPC，不拦截用户事件。Helper 1.0.10 的系统注入即使没有自定义标记也必须排除。
+// 修复原因：光电鼠标在桌面 1~3px 硬件微颤会发出非注入 WM_MOUSEMOVE，此前零阈值直接判为
+// paused_by_user 误杀动作；按键/滚轮/键盘仍零容忍立即让权，仅纯移动采用 12 物理像素抗抖死区。
+const MOUSE_MOVE_DEADZONE_PX: i32 = 12;
+
 thread_local! {
     static HUMAN_INPUT: Cell<bool> = const { Cell::new(false) };
     static INJECTED_POINTER: Cell<bool> = const { Cell::new(false) };
+    static MOVE_ANCHOR: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
 }
 
 fn observe(injected: bool, extra: usize) {
     if !injected && extra != LCODE_INJECTED_EXTRA_INFO {
         HUMAN_INPUT.set(true);
+    }
+}
+
+fn observe_mouse_move(injected: bool, extra: usize, x: i32, y: i32) {
+    if injected || extra == LCODE_INJECTED_EXTRA_INFO {
+        // 注入移动后刷新锚点，防止下一次非注入采样把注入位移误算成人工位移。
+        MOVE_ANCHOR.set(Some((x, y)));
+        return;
+    }
+    match MOVE_ANCHOR.get() {
+        None => MOVE_ANCHOR.set(Some((x, y))),
+        Some((ax, ay)) => {
+            if (x - ax).abs() >= MOUSE_MOVE_DEADZONE_PX || (y - ay).abs() >= MOUSE_MOVE_DEADZONE_PX
+            {
+                HUMAN_INPUT.set(true);
+            }
+        }
     }
 }
 
@@ -56,7 +79,11 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if injected {
             INJECTED_POINTER.set(true);
         }
-        observe(injected, msg.dwExtraInfo);
+        if w.0 as u32 == WM_MOUSEMOVE {
+            observe_mouse_move(injected, msg.dwExtraInfo, msg.pt.x, msg.pt.y);
+        } else {
+            observe(injected, msg.dwExtraInfo);
+        }
     }
     CallNextHookEx(None, code, w, l)
 }
@@ -211,8 +238,12 @@ enum Command {
 }
 
 fn watch(id: u64, ready: Sender<PointerLeaseBeginOutcome>, end: Receiver<Command>) -> Outcome {
+    HUMAN_INPUT.set(false);
+    INJECTED_POINTER.set(false);
+    MOVE_ANCHOR.set(None);
     let hooks = arm()?;
     let origin = cursor()?;
+    MOVE_ANCHOR.set(Some((origin.x, origin.y)));
     let interrupted = user_holding_input() || !wait_for_input(12) || intervention();
     ready
         .send(PointerLeaseBeginOutcome {
@@ -333,6 +364,20 @@ mod tests {
         assert!(!HUMAN_INPUT.get());
         observe(false, 0);
         observe(true, LCODE_INJECTED_EXTRA_INFO);
+        assert!(HUMAN_INPUT.get());
+    }
+
+    #[test]
+    fn mouse_move_deadzone_ignores_sensor_jitter_but_yields_on_real_motion() {
+        HUMAN_INPUT.set(false);
+        MOVE_ANCHOR.set(Some((500, 500)));
+        observe_mouse_move(false, 0, 502, 499);
+        observe_mouse_move(false, 0, 508, 506);
+        assert!(!HUMAN_INPUT.get());
+        observe_mouse_move(true, 0, 900, 900);
+        observe_mouse_move(false, 0, 903, 901);
+        assert!(!HUMAN_INPUT.get());
+        observe_mouse_move(false, 0, 915, 901);
         assert!(HUMAN_INPUT.get());
     }
 

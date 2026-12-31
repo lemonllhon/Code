@@ -702,19 +702,17 @@ function createTarget(ctx, binding) {
     },
 
     async pressKey(key, options) {
-      if (typeof key !== "string" || !key.trim()) {
-        throw new ComputerUseError("pressKey requires a key or chord", { code: "INTERNAL" });
-      }
-      return act(
-        "key",
-        {
-          text: normalizeKeyChord(key, ctx.platform),
-          app_ref: binding.appRef,
-          ...(options?.holdSeconds !== undefined ? { hold_seconds: options.holdSeconds } : {}),
-          ...(options?.strategy ? { strategy: options.strategy } : {}),
-        },
-        options,
-      );
+      // 兼容模型传入 ["ctrl","w"] 或 { key:"w", modifiers:["ctrl"] }，规整为 "+" chord。
+      const chord =
+        typeof key === "string"
+          ? key.trim()
+          : Array.isArray(key) && key.length > 0 && key.every((p) => typeof p === "string" && p.trim())
+            ? key.map((p) => p.trim()).join("+")
+            : key && typeof key === "object" && typeof key.key === "string" && key.key.trim()
+              ? [...(Array.isArray(key.modifiers) ? key.modifiers.filter((m) => typeof m === "string" && m.trim()).map((m) => m.trim()) : []), key.key.trim()].join("+")
+              : "";
+      if (!chord) throw new ComputerUseError("pressKey requires a key or chord", { code: "INTERNAL" });
+      return act("key", { text: normalizeKeyChord(chord, ctx.platform), app_ref: binding.appRef, ...(options?.holdSeconds !== undefined ? { hold_seconds: options.holdSeconds } : {}), ...(options?.strategy ? { strategy: options.strategy } : {}) }, options);
     },
 
     async scroll(target, direction, pages, options) {
