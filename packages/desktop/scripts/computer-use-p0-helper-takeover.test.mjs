@@ -1,4 +1,4 @@
-// P0 共用 Computer Use（Helper 1.0.10 真实联调）：
+// P0 共用 Computer Use（固定版本 Helper 真实联调）：
 // 覆盖跨进程设备锁、Helper 助手自点拦截、长按与平滑拖动中多入口并发接管（仅派发一次、键鼠只释放一次）及新轮隔离。
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,6 +12,7 @@ import {
   resetCapturedLCodeCuaBrokerCredentialsForTest,
   sanitizeLCodeRuntimeEnv,
 } from "@lcode/shared";
+import { readPinnedCuaHelperReleaseConfig } from "../../../scripts/cua-helper-release-registry.mjs";
 import { frameIdOf } from "../../../apps/lcode-cli/plugins/lcode-cua-plugin/scripts/result-envelope.mjs";
 import { createCuaTakeoverCoordinator } from "../../services/src/domains/session/agent-host/cuaTakeoverCoordinator.ts";
 import { interactionBackgroundHandlers } from "../../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/commands/handlers/interaction-background.ts";
@@ -124,7 +125,7 @@ function buildMockXa11y() {
 }
 
 test(
-  "real Helper 1.0.10: two-window deviceLease, self-click, hold/drag multi-entry takeover, and new turn isolation",
+  "pinned Helper: two-window deviceLease, self-click, hold/drag multi-entry takeover, and new turn isolation",
   { skip: !helperRoot, timeout: 25_000 },
   async (t) => {
     const { runHelperProcess } = await import(
@@ -170,6 +171,7 @@ test(
       await callBrokerMethod({ socketPath, ...auth, method: "shutdown", params: {} });
       await helper;
     });
+    assert.equal(health.helperVersion, (await readPinnedCuaHelperReleaseConfig()).version);
     assert.ok(health.features.includes("deviceLease") && health.features.includes("turnTakeover"));
 
     sanitizeLCodeRuntimeEnv({

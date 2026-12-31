@@ -2,7 +2,7 @@
 
 > 设计草案 · 2026-12-30 · 暂用名 **LCode Dive**
 >
-> LCode 原会话的 Computer Use 增强已落地，桌面打包已接入 Helper 1.0.10。**P0 执行安全与可靠性阶段、P1 交付可用小窗阶段、P2 开放受控操作阶段与 P3 跨平台交付阶段均已完成**（详见 [P0 执行边界规范](desktop-assistant-p0-boundary.md)、[P1 可用小窗规范](desktop-assistant-p1-companion.md)、[P2 受控操作规范](desktop-assistant-p2-controlled-actions.md)、[P3 跨平台交付规范](desktop-assistant-p3-cross-platform-delivery.md)）；**V2 极速桌面副驾与原生共享执行底座升级**见 [V2 规范](desktop-assistant-v2-fast-copilot.md)。
+> LCode 原会话的 Computer Use 增强已落地，桌面打包已指定 Helper 1.0.11。**P0 执行安全与可靠性阶段、P1 交付可用小窗阶段、P2 开放受控操作阶段与 P3 跨平台交付阶段均已完成**（详见 [P0 执行边界规范](desktop-assistant-p0-boundary.md)、[P1 可用小窗规范](desktop-assistant-p1-companion.md)、[P2 受控操作规范](desktop-assistant-p2-controlled-actions.md)、[P3 跨平台交付规范](desktop-assistant-p3-cross-platform-delivery.md)）；**V2 极速桌面副驾与原生共享执行底座升级**见 [V2 规范](desktop-assistant-v2-fast-copilot.md)。
 
 **目标是让用户在 LCode 配置一次，切到任何应用时都能唤起一个 Rust 小窗，打字或说话、查看执行进度，随时收回电脑控制权。** 已经下载并检测通过的离线语音模型应当直接可用。用户无需再登录 BUADive、填写密钥、选择语音引擎或下载第二份模型。
 
@@ -175,7 +175,7 @@ sequenceDiagram
 
 ## 5. Computer Use 增强与防误操作
 
-LCode 原会话已实现本节的共用执行能力。客户端实现见 `L-GO` 提交 `a58b3f5c`，Helper 原生实现见 `cua-helper` 提交 `69f20a44`。桌面构建从 `9718698f` 起固定使用已发布的 Helper 1.0.10。
+LCode 原会话已实现本节的共用执行能力。客户端实现见 `L-GO` 提交 `a58b3f5c`，Helper 原生实现见 `cua-helper` 提交 `69f20a44`。桌面构建指定 [Helper 1.0.11](cua-helper-decoupled-branch-and-multiplatform-release.md)，包含输入中断清理和 Windows 原生标签页关闭按钮复核。
 
 ### 5.1 用户随时可以停在哪一步
 
@@ -206,7 +206,7 @@ sequenceDiagram
 
 现有 [接管组件](../packages/ui/src/features/cua-permission/CuaTakeover.tsx) 在 React 内合并请求。引入 Rust 后，拟由原 Host 在会话命令入口合并请求、分发结果，CLI 仍负责最终裁决。仅在同代 Helper 支持 `interrupt` 和 `turnTakeover`，且 `stopped`、`released` 都为真、`turn_id` 匹配时显示成功。断线、超时、回执不一致时显示「释放未确认」，不得重发动作或自动恢复控制。
 
-**输入互斥已接入**　Helper 1.0.10 以系统锁保护同一系统用户下多个新版 Helper 的键鼠操作。锁覆盖派发、剪贴板借用和输入清理。清理失败时保留锁至持有进程退出，接管返回「释放未确认」。
+**输入互斥已接入**　Helper 自 1.0.10 起以系统锁保护同一系统用户下多个新版 Helper 的键鼠操作。锁覆盖派发、剪贴板借用和输入清理。清理失败时保留锁至持有进程退出，接管返回「释放未确认」。
 
 **助手异常退出待联调**　助手崩溃或绑定失效时，取消该绑定的录音。若该绑定发起的轮次还在操作电脑，原 Host 按原身份请求接管，结果留在原会话。Host 退出时依赖断连清理，无法确认就保留未知状态。
 
@@ -227,7 +227,7 @@ sequenceDiagram
 
 ### 5.3 验证结果与剩余工作
 
-- 六平台正式归档通过发行收据和 SHA-256 校验。Windows 和 Linux 两种架构均通过 LCode 打包导入检查。Windows x64 用正式归档通过隔离握手，确认了 `pointerContext` 与 `deviceLease`。[Helper 1.0.10 发布记录](https://github.com/lemonllhon/Code/releases/tag/cua-helper-v1.0.10)
+- Helper 1.0.10 六平台正式归档通过发行收据和 SHA-256 校验。Windows 和 Linux 两种架构均通过 LCode 打包导入检查。Windows x64 用正式归档通过隔离握手，确认了 `pointerContext` 与 `deviceLease`。[Helper 1.0.10 发布记录](https://github.com/lemonllhon/Code/releases/tag/cua-helper-v1.0.10)
 - 真机验收需覆盖 Windows 多屏缩放和输入，macOS 签名、权限与窗口归属，Linux X11 原生输入与 Wayland 受限降级。Rust 小窗抢焦点前的候选窗口确认、双入口接管状态同步和断连验收随助手接入完成。
 
 ## 6. 开发顺序与交付条件
