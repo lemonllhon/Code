@@ -176,17 +176,20 @@ export async function buildLCodeDive({
     }
   } else {
     const baseArgs = isHostDefaultTriple
-      ? ["build", "--release"]
-      : ["build", "--release", "--target", plan.rustTriple];
+      ? ["build", "--release", "--locked"]
+      : ["build", "--release", "--locked", "--target", plan.rustTriple];
     const buildEnv = createDiveBuildEnv(env, repoRoot, workspaceDir);
-    // 优先使用 --offline，避免国内/断网环境打包时触发不必要的 crates.io 索引拉取；缓存缺失再回退在线构建。
-    let buildRes = spawnSync("cargo", [...baseArgs, "--offline"], {
-      cwd: workspaceDir,
-      encoding: "utf8",
-      env: buildEnv,
-      stdio: "inherit",
-      windowsHide: true,
-    });
+    // 非 CI 环境优先静默尝试 --offline，避免断网/国内环境拉取索引；CI 或本地缓存缺失时走标准 --locked 构建。
+    let buildRes =
+      env.CI !== "true"
+        ? spawnSync("cargo", [...baseArgs, "--offline"], {
+            cwd: workspaceDir,
+            encoding: "utf8",
+            env: buildEnv,
+            stdio: "pipe",
+            windowsHide: true,
+          })
+        : { status: 1 };
     if (buildRes.status !== 0) {
       buildRes = spawnSync("cargo", baseArgs, {
         cwd: workspaceDir,

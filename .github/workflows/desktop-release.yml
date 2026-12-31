@@ -102,10 +102,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/cua-helper-release-registry.mjs fetch ${{ matrix.os }} ${{ matrix.arch }} "${{ runner.temp }}/cua-helper"
-      - name: Install Rust toolchain for lcode-execd
+      - name: Install Rust toolchain for lcode-execd, lcode-lemon-seal, and lcode-dive
         uses: dtolnay/rust-toolchain@stable
+      - name: Verify lcode-dive Rust crate
+        run: cargo test --manifest-path crates/lcode-dive/Cargo.toml --locked
       - name: Package and verify desktop app identity
         run: pnpm bundle:desktop -- --os ${{ matrix.os }} --arch ${{ matrix.arch }}
+      - name: Verify packaged lcode-dive assistant binary
+        run: node scripts/verify-packaged-lcode-dive.mjs ${{ matrix.os }} ${{ matrix.arch }}
       - name: Verify packaged Computer Use through the official node_repl
         shell: bash
         env:
