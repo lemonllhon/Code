@@ -1,19 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ComputerUseRuntime } from "@lcode/lcode-cua";
+import type { ComputerUseRuntime, ComputerUseRuntimeContext } from "@lcode/lcode-cua";
 import {
   listTargetWindowsWithRuntime,
   readConfirmedTargetScopeWithRuntime,
 } from "./cuaTargetPreview.js";
 
-function createFakeRuntime(
-  handler: (call: { toolName: string; arguments: Record<string, unknown> }) => unknown,
-) {
+type RuntimeRead = {
+  toolName: string;
+  arguments: Record<string, unknown>;
+  context: ComputerUseRuntimeContext;
+};
+
+function createFakeRuntime(handler: (call: RuntimeRead) => unknown) {
   const calls: Array<{ toolName: string; arguments: Record<string, unknown> }> = [];
   let closed = 0;
   let disposed = 0;
   const runtime = {
-    async execute(input: { toolName: string; arguments: Record<string, unknown> }) {
+    async execute(input: RuntimeRead) {
       calls.push({ toolName: input.toolName, arguments: input.arguments });
       return handler(input);
     },
@@ -129,6 +133,105 @@ test("automatic voice discovery does not enumerate background apps, hidden or mi
       { pid: 12, windowId: 3, appDisplayName: "Notes", windowTitle: "Draft", focused: true },
     ],
   });
+});
+
+const notes = { pid: 12, name: "Notes", active: true };
+const draft = { window_id: 3, focused: false, title: "Draft" };
+
+async function discoverWithSamples(samples: (unknown[] | "error")[], foregroundOnly = true) {
+  const contexts = new Set<ComputerUseRuntimeContext>();
+  let count = 0;
+  const fake = createFakeRuntime(({ context }) => {
+    contexts.add(context);
+    const sample = samples[count++];
+    return sample === "error" ? { isError: true } : { structuredContent: sample };
+  });
+  const result = await listTargetWindowsWithRuntime(fake.runtime, {
+    workspacePath: "/local/ws",
+    pointerContextAvailable: false,
+    foregroundOnly,
+  });
+  assert.equal(contexts.size, 1);
+  assert.deepEqual(fake.stats(), { closed: 1, disposed: 1 });
+  assert.deepEqual(
+    fake.calls,
+    samples.map((_, i) =>
+      i % 2 === 0
+        ? { toolName: "list_apps", arguments: {} }
+        : { toolName: "list_windows", arguments: { app_ref: { pid: notes.pid } } },
+    ),
+  );
+  return result;
+}
+
+test("foreground-only discovery rechecks a transient focus gap once in the original session", async () => {
+  for (const first of [[], [draft]]) {
+    const focused = { ...draft, focused: true, title: "Ready" };
+    const res = await discoverWithSamples([[notes], first, [notes], [focused]]);
+    assert.deepEqual(res, {
+      ok: true,
+      pointerContextAvailable: false,
+      windows: [
+        { pid: 12, windowId: 3, focused: true, appDisplayName: "Notes", windowTitle: "Ready" },
+      ],
+    });
+  }
+  const missing = await discoverWithSamples([[notes], [draft], [notes], [draft]]);
+  assert.ok(missing.ok && !missing.windows.some((win) => win.focused));
+});
+
+test("foreground discovery rejects conflicting apps, identity drift and read failures without replay", async () => {
+  const self = { pid: 13, name: "LCode", active: true };
+  for (const samples of [
+    [[notes], "error"],
+    [[notes], [draft], "error"],
+    [[notes], [draft], [notes], "error"],
+  ] satisfies (unknown[] | "error")[][]) {
+    assert.deepEqual(await discoverWithSamples(samples), {
+      ok: false,
+      reason: "window-list-failed",
+    });
+  }
+  for (const samples of [[[notes, self]], [[notes], [draft], [notes, self]]]) {
+    assert.deepEqual(await discoverWithSamples(samples), {
+      ok: false,
+      reason: "ambiguous_target_window",
+    });
+  }
+  for (const samples of [
+    [[notes], [draft], []],
+    [[notes], [draft], [{ ...notes, pid: 14 }]],
+    [[notes], [draft], [{ ...notes, name: "Other" }]],
+    [[notes], [draft], [{ ...notes, bundle_id: "org.example.other" }]],
+    [[notes], [draft], [notes], [{ ...draft, window_id: 4, focused: true }]],
+    [[notes], [draft], [notes], [{ ...draft, window_id: 4 }]],
+    [[notes], [draft], [notes], []],
+  ] satisfies (unknown[] | "error")[][]) {
+    assert.deepEqual(await discoverWithSamples(samples), {
+      ok: false,
+      reason: "window_changed",
+    });
+  }
+});
+
+test("foreground recheck never promotes an ambiguous, synthetic, hidden or untrusted window", async () => {
+  const focused = { ...draft, focused: true };
+  const other = { ...focused, window_id: 4 };
+  for (const samples of [
+    [[]],
+    [[{ ...notes, name: "LCode" }]],
+    [[notes], [{ ...focused, window_id_fallback: true }]],
+    [[notes], [focused, other]],
+    [[notes], [], [notes], [focused, other]],
+    [[notes], [draft], [notes], [{ ...focused, window_id_fallback: true }]],
+    [[notes], [draft], [notes], [{ ...focused, onscreen: false }]],
+    [[notes], [draft], [notes], [{ ...focused, pid: 14 }]],
+  ]) {
+    const res = await discoverWithSamples(samples);
+    assert.ok(!res.ok || res.windows.filter((win) => win.focused).length !== 1);
+  }
+  const manual = await discoverWithSamples([[notes], [draft]], false);
+  assert.ok(manual.ok && manual.windows.length === 1 && !manual.windows[0]?.focused);
 });
 
 test("readConfirmedTargetScopeWithRuntime pointer mode returns only role/name/description and refuses password fields without fallback", async () => {

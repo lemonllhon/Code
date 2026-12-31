@@ -990,7 +990,9 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
     state.set_draft("帮我打开日历");
     for (reason, hint) in [
         ("pointer_unavailable", "搜索框"),
-        ("no_target_window", "前台"),
+        ("no_target_window", "应用名"),
+        ("ambiguous_target_window", "多个窗口"),
+        ("window-list-failed", "读取窗口"),
         ("mode_not_allowed", "电脑控制"),
         ("stale_generation", "未执行"),
     ] {

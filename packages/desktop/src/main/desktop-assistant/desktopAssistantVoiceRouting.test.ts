@@ -88,7 +88,7 @@ test("voice distinguishes pointer, named controls, focus and literal input", () 
       {
         effectiveMode: "act",
         preferPointer: true,
-        allowAppLaunchWithoutWindow: false,
+        targetPolicy: "foreground",
         keepFullSessionTools: true,
       },
       text,
@@ -107,7 +107,7 @@ test("voice distinguishes pointer, named controls, focus and literal input", () 
     const decision = classifyAutoAssistantIntent(text, caps);
     assert.equal(decision.effectiveMode, "act", text);
     assert.equal(decision.preferPointer, false, text);
-    assert.equal(decision.allowAppLaunchWithoutWindow, false, text);
+    assert.equal(decision.targetPolicy, "foreground", text);
   }
 });
 
@@ -116,6 +116,8 @@ test("voice never elevates negations, questions or a standalone acknowledgement 
   for (const text of [
     "对。",
     "不要点击这里",
+    "在微信里别发消息",
+    "在微信里别给小明发消息",
     "这里不要点击",
     "我不想打开计算器",
     "点击这里会怎样？",
@@ -284,7 +286,7 @@ test("spoken launch fillers and direct execution discipline are preserved", asyn
   for (const text of ["嗯，打开微信。", "打开youtube", "帮我打开浏览器"]) {
     const decision = classifyAutoAssistantIntent(text, caps);
     assert.equal(decision.effectiveMode, "act", text);
-    assert.equal(decision.allowAppLaunchWithoutWindow, true, text);
+    assert.equal(decision.targetPolicy, "launch", text);
   }
   const { submit, sent } = fixture();
   const ack = await submit("点搜索框");
@@ -353,4 +355,95 @@ test("stop association observes the exact sendText command id before dispatch", 
   });
   assert.ok(observed);
   assert.equal(response.commandId, observed);
+});
+
+test("点名应用独立于原先前台，切换和应用内操作不能自行启动或误绑其他应用", async () => {
+  for (const windows of [[], [active]]) {
+    const { submit, helper, sent } = fixture();
+    helper.list = { ok: true, windows, pointerContextAvailable: true };
+    for (const text of [
+      "帮我切换到微信",
+      "切换到微信窗口",
+      "在微信的搜索框输入你好",
+      "用微信发送消息",
+      "请在 Firefox 的地址栏输入示例",
+      "在 VS Code 里输入测试",
+      "在记事本里输入你好",
+      "在微信里输入别发消息",
+      "请在文本编辑中输入 hello",
+      "用微信给小明发消息",
+      "切到文件管理器",
+      "Switch to Firefox",
+      "In TextEdit type hello",
+    ]) {
+      for (const mode of ["auto", "act"] as const) {
+        assert.equal((await submit(text, mode)).status, "accepted", text);
+        const message = sent.at(-1)!.text;
+        assert.match(message, /listApps\(\)/, text);
+        assert.match(message, /agent\.computerUse\.computer\.list_windows/, text);
+        assert.match(message, /do not launch/iu, text);
+        assert.doesNotMatch(message, /pid=42|Smooth Target Window/, text);
+      }
+    }
+    for (const text of [
+      "帮我打开微信给小明发消息",
+      "打开谷歌浏览器搜索天气",
+      "启动计算器，然后输入 2",
+    ]) {
+      assert.equal((await submit(text)).status, "accepted", text);
+      assert.match(sent.at(-1)!.text, /launch only the requested app/);
+      assert.doesNotMatch(sent.at(-1)!.text, /pid=42/);
+    }
+  }
+});
+
+test("原地指令、正文、问答、指代、歧义或权限失败均不能借点名应用绕过前台保护", async () => {
+  const { submit, helper, sent, base } = fixture();
+  helper.list = { ok: true, windows: [], pointerContextAvailable: true };
+  for (const text of [
+    "输入切到微信",
+    "打开微信设置菜单",
+    "切到这个窗口",
+    "在搜索框输入微信",
+    "在微信里点这里",
+    "在微信里关闭其他标签页",
+    "打开菜单",
+    "切到 Chrome 的其他标签页",
+  ]) {
+    assert.equal((await submit(text)).status, "rejected", text);
+  }
+  for (const text of ["不要切到微信", "别切到微信", "怎么在微信里输入内容", "切到微信好吗？"]) {
+    assert.equal(classifyAutoAssistantIntent(text, caps).effectiveMode, "ask", text);
+  }
+  assert.equal(
+    (
+      await dispatchAssistantModeSubmission({
+        ...base,
+        text: "切到微信",
+        mode: "auto",
+        modeCapabilities: { ...caps, act: false },
+      })
+    ).reasonCode,
+    "mode_not_allowed",
+  );
+  helper.list = {
+    ok: true,
+    windows: [active, { ...other, focused: true }],
+    pointerContextAvailable: true,
+  };
+  for (const text of ["输入 123", "切到微信", "打开计算器"]) {
+    assert.deepEqual(await submit(text), {
+      status: "rejected",
+      reasonCode: "ambiguous_target_window",
+    });
+  }
+  for (const reason of [
+    "permission-required",
+    "helper-incompatible",
+    "window-list-failed",
+  ] as const) {
+    helper.list = { ok: false, reason };
+    assert.deepEqual(await submit("切到微信"), { status: "rejected", reasonCode: reason });
+  }
+  assert.equal(sent.length, 0);
 });

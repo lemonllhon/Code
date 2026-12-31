@@ -16,20 +16,41 @@ const OTHER_ACT_RE =
 const ACK_RE =
   /^(?:对|对的|是|是的|好|好的|嗯|确认|同意|可以|没错|yes|ok(?:ay)?|right)[。！!?.？，, ]*$/iu;
 const NEGATIVE_RE =
-  /不要|不用|别(?:再|去|动|点|按|输入|启动|打开)|禁止|不许|无需|不想|不需要|不准|不能|没让|do not\b|don['’]t\b|never\b/iu;
+  /不要|不用|别(?:再|去|动|点|按|输入|启动|打开|切|用|发|给|向|在|把)|禁止|不许|无需|不想|不需要|不准|不能|没让|do not\b|don['’]t\b|never\b/iu;
 const EXPLANATION_RE =
   /怎么|如何|为什么|会怎样|会发生|是什么|能否|可否|是否|[吗么呢？?][。！!]*$|^(?:请|帮我|给我|麻烦|你)*(?:解释|教我|告诉我|说说|分析)|^(?:how|why|what|when|where|explain|can i|should i|would)\b/iu;
 const INPUT_QUESTION_RE =
   /(?:输入|键入|填入)\s*(?:什么|啥|哪个|多少|哪里|的是什么)(?:呢|啊)?[？?。]*$/u;
-// 无窗口时必须是明确启动应用的要求，不能把“打开菜单/这个文件”也放行成任意启动权限。
-// 允许口语语气前缀（如“嗯，打开微信”），并覆盖高频常用应用与常见网站入口。
-const LAUNCH_RE =
-  /^(?:(?:嗯|呃|额|那个|那|哎|好|好的)[，,、\s]+)*(?:请|请你|帮我|麻烦你|please\s+|help me\s+)*(?:打开|启动|open\s+|launch\s+)\s*(?:计算器|记事本|系统设置|设置|资源管理器|文件管理器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|youtube|油管|百度|b站|bilibili|calculator|notepad|settings|explorer|chrome|edge|firefox|safari|word|excel|vscode|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！,\s]|然后|并|算|进行)/iu;
+// 点名应用时，当前前台可能是小窗、启动器或完全无关的文档。只识别指令开头的应用，
+// 不根据窗口标题、输入正文、“打开菜单”或“切到这个窗口”猜测目标。
+type TargetPolicy = "foreground" | "launch" | "existing";
+const APP_NAME_RE =
+  /^(?:计算器|记事本|文本编辑器?|系统设置|设置|资源管理器|文件管理器|访达|谷歌浏览器|火狐浏览器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|wechat|calculator|notepad|textedit|gedit|settings|explorer|finder|(?:google )?chrome|(?:microsoft )?edge|firefox|safari|word|excel|(?:vs|visual studio) ?code)(?=$|[，。！!,\s]|然后|并|算|进行|给|发送|搜索|查找|输入|里|中|内|的?(?:窗口|搜索框|查找框|地址栏|输入框|搜索栏|备注栏))/iu;
+const LAUNCH_ONLY_RE =
+  /^(?:youtube|油管|百度|b站|bilibili|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！!,\s]|然后|并|算|进行|搜索)/iu;
+
+function appTargetPolicy(command: string): TargetPolicy {
+  // 这些操作需要当前窗口或保留页作为锚点，不能按应用名跨窗。
+  if (/当前|这个窗口|标签页?|选项卡|\b(?:current|tabs?)\b/iu.test(command)) return "foreground";
+  const request = command
+    .replace(/^(?:(?:嗯|呃|额|那个|那|哎|好|好的)[，,、\s]+)*/u, "")
+    .replace(/^(?:(?:请你|请|帮我|麻烦你|给我|please|help me)\s*)+/iu, "");
+  const prefix =
+    /^(打开|启动|open\s+|launch\s+|切换到|切到|在|使用|用|switch to\s+|in\s+|use\s+)\s*/iu.exec(
+      request,
+    );
+  if (!prefix) return "foreground";
+  const app = request.slice(prefix[0].length);
+  const launch = /^(?:打开|启动|open|launch)/iu.test(prefix[1]!);
+  if (launch && LAUNCH_ONLY_RE.test(app)) return "launch";
+  if (!APP_NAME_RE.test(app)) return "foreground";
+  return launch ? "launch" : "existing";
+}
 
 export interface AutoIntentDecision {
   effectiveMode: "ask" | "look" | "act";
   preferPointer: boolean;
-  allowAppLaunchWithoutWindow: boolean;
+  targetPolicy: TargetPolicy;
   keepFullSessionTools: boolean;
   blockedReason?: "mode_not_allowed" | "pointer_unavailable";
 }
@@ -73,11 +94,13 @@ export function classifyAutoAssistantIntent(
   const command = commandPart(trimmed);
   const isPointer =
     POINTER_QUERY_RE.test(command) || (pointerRequested === true && command === trimmed);
+  const policy = appTargetPolicy(command);
   const isAction =
     CLICK_RE.test(command) ||
     KEY_RE.test(command) ||
     WRITE_RE.test(command) ||
     OTHER_ACT_RE.test(command) ||
+    (policy === "existing" && /发(?:一条|个)?(?:消息|信息)/u.test(command)) ||
     asksToCloseOtherTabs(trimmed);
   const isNegatedOrAck = ACK_RE.test(trimmed) || NEGATIVE_RE.test(command);
   // “输入你好吗？”中的问号属于正文，“输入什么？”和“如何输入”仍是问答。
@@ -95,7 +118,7 @@ export function classifyAutoAssistantIntent(
   return {
     effectiveMode: blockedReason ? "ask" : act ? "act" : look ? "look" : "ask",
     preferPointer: !blockedReason && (act || look) && isPointer,
-    allowAppLaunchWithoutWindow: act && !blockedReason && !isPointer && LAUNCH_RE.test(trimmed),
+    targetPolicy: act && !blockedReason && !isPointer ? policy : "foreground",
     // 提到操作的问答、单独应答和禁止语句都不能变成新操作或审批，也不能注入正在执行的工具轮次。
     keepFullSessionTools: !blockedReason && (act || (!isAction && !isNegatedOrAck && !look)),
     ...(blockedReason ? { blockedReason } : {}),
@@ -136,7 +159,7 @@ export async function resolveSmoothTargetContext(params: {
   workspaceIdentity?: string;
   effectiveMode: "look" | "act";
   preferPointer: boolean;
-  allowAppLaunchWithoutWindow: boolean;
+  targetPolicy: TargetPolicy;
   confirmedTarget?: { pid: number; windowId: number };
   closeOtherTabs?: boolean;
 }): Promise<
@@ -160,18 +183,31 @@ export async function resolveSmoothTargetContext(params: {
   if (confirmed && (chosen?.pid !== confirmed.pid || chosen.windowId !== confirmed.windowId)) {
     return { ok: false, reasonCode: "target_changed" };
   }
-  // “打开记事本并输入”中的目标在启动后才确定，不能附带启动前碰巧获得焦点的窗口。
+  // 活动应用与窗口焦点必须一致。多焦点是冲突，不能当成空列表继续。
+  if (!chosen && listed.windows.some((win) => win.focused)) {
+    return { ok: false, reasonCode: "ambiguous_target_window" };
+  }
+  // 点名应用的指令不继承碰巧处于前台的窗口。只有明确要求打开时才允许启动。
   if (
     !confirmed &&
     params.effectiveMode === "act" &&
     !params.preferPointer &&
-    params.allowAppLaunchWithoutWindow &&
-    (chosen || !listed.windows.some((win) => win.focused))
+    !params.closeOtherTabs &&
+    (params.targetPolicy === "launch" || params.targetPolicy === "existing")
   ) {
+    const action =
+      params.targetPolicy === "launch"
+        ? "launch only the requested app if needed"
+        : "locate only the named running app, do not launch any app";
     return {
       ok: true,
-      contextAppendix:
-        "[Desktop Assistant Smooth Act Mode: launch only the requested app via Computer Use under LCode approvals. Verify its foreground window before input.]",
+      contextAppendix: [
+        "[Desktop Assistant Smooth Act Mode: use Computer Use under LCode approvals to " +
+          action +
+          ".",
+        "Use await agent.computerUse.listApps() and await agent.computerUse.computer.list_windows({app_ref:{pid}}) to identify the requested app and window. Never use the prior foreground as a fallback.",
+        "Bind the exact pid and window_id. Verify the target is foreground before input. If missing, ambiguous, changed or protected, stop and ask.]",
+      ].join(" "),
       forceReadOnlyTools: false,
     };
   }

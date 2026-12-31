@@ -195,8 +195,7 @@ export async function dispatchAssistantModeSubmission(params: {
             effectiveMode: params.mode,
             preferPointer:
               params.mode === "look" ? params.pointerRequested === true : intent.preferPointer,
-            allowAppLaunchWithoutWindow:
-              params.mode === "act" && intent.allowAppLaunchWithoutWindow,
+            targetPolicy: params.mode === "act" ? intent.targetPolicy : ("foreground" as const),
             keepFullSessionTools: params.mode === "act",
           };
     if (decision.effectiveMode === "ask") {
@@ -209,7 +208,7 @@ export async function dispatchAssistantModeSubmission(params: {
         closeOtherTabs: closeOtherTabs && decision.effectiveMode === "act",
         effectiveMode: decision.effectiveMode,
         preferPointer: decision.preferPointer,
-        allowAppLaunchWithoutWindow: decision.allowAppLaunchWithoutWindow,
+        targetPolicy: decision.targetPolicy,
       });
       if (!resolved.ok) {
         return { status: "rejected", reasonCode: resolved.reasonCode };
@@ -267,7 +266,7 @@ export async function dispatchAssistantModeSubmission(params: {
         workspaceIdentity: params.workspaceIdentity,
         effectiveMode: "act",
         preferPointer: intent.preferPointer,
-        allowAppLaunchWithoutWindow: false,
+        targetPolicy: "foreground",
         confirmedTarget: target,
         closeOtherTabs,
       });

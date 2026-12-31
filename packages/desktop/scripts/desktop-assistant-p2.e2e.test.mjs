@@ -390,3 +390,30 @@ test("P2 §1.1 full end-to-end journey: dictate -> draft -> look confirm/passwor
   shortcuts.dispose();
   await controller.shutdown();
 });
+
+test("assistant bridge distinguishes an absent foreground from a named app without duplicate commands", async (t) => {
+  const { controller, state, sentV4Commands, assistantInbox } = await createP2Harness(t, []);
+  t.after(() => controller.shutdown());
+  await controller.openForWindow(1, { workspacePath: "/fixture", sessionId: "owner" });
+  const { bindingId, bindingGeneration } = controller.getSnapshot();
+  async function submit(requestId, text) {
+    state.emit({
+      type: "assistant.submit",
+      bindingId,
+      bindingGeneration,
+      requestId,
+      draftVersion: 1,
+      mode: "auto",
+      text,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return assistantInbox.find((m) => m.type === "host.submitAck" && m.requestId === requestId);
+  }
+  assert.equal((await submit("unbound", "输入测试"))?.reasonCode, "no_target_window");
+  assert.equal(sentV4Commands.length, 0);
+  assert.equal((await submit("named", "在记事本里输入测试"))?.status, "accepted");
+  const messages = sentV4Commands.filter((c) => c.envelope.type === "sendText");
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].envelope.payload.text, /listApps\(\)/);
+  assert.match(messages[0].envelope.payload.text, /No implicit Enter/);
+});

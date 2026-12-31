@@ -321,7 +321,13 @@ export type CuaTargetWindowListResult =
     }
   | {
       ok: false;
-      reason: "unavailable" | "permission-required" | "helper-incompatible" | "window-list-failed";
+      reason:
+        | "unavailable"
+        | "permission-required"
+        | "helper-incompatible"
+        | "window-list-failed"
+        | "ambiguous_target_window"
+        | "window_changed";
     };
 
 export type CuaConfirmedTargetReadResult =

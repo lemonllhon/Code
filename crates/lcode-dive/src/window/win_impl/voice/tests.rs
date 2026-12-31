@@ -85,6 +85,65 @@ fn utterance(rt: &mut WindowRuntime) {
 }
 
 #[test]
+fn edit_focus_returns_on_valid_submit_but_not_on_an_empty_draft() {
+    use crate::native_input::focus_tests::*;
+    let (mut rt, rx) = fixture();
+    rt.anim_running = true;
+    click_edit();
+    submit_draft(HWND::default(), &mut rt);
+    assert!(rx.try_recv().is_err());
+    assert_editing();
+    rt.state.set_draft("输入 123");
+    submit_draft(HWND::default(), &mut rt);
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AssistantToHostMessage::Submit { .. }
+    ));
+    assert_returned_once();
+}
+
+#[test]
+fn edit_focus_returns_when_switching_to_voice() {
+    use crate::native_input::focus_tests::*;
+    let (mut rt, rx) = fixture();
+    rt.anim_running = true;
+    rt.state.voice_summary = Some(crate::protocol::VoiceSummary {
+        enabled: true,
+        available: true,
+        primary_channel_label: None,
+        fallback_count: 0,
+    });
+    click_edit();
+    toggle_mic_capture(HWND::default(), &mut rt);
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AssistantToHostMessage::DictationStart { .. }
+    ));
+    assert_returned_once();
+}
+
+#[test]
+fn edit_focus_returns_when_collapsing_without_sending() {
+    use crate::native_input::focus_tests::*;
+    let (mut rt, rx) = fixture();
+    click_edit();
+    let frame = render_island(
+        &rt.state,
+        rt.mode,
+        &rt.motion,
+        rt.detail,
+        &rt.waveform_bars,
+        rt.hovered_hit,
+        rt.scale,
+        false,
+    );
+    sync_native_input(&mut rt, &frame, 0, 0, false);
+    sync_native_input(&mut rt, &frame, 0, 0, false);
+    assert_returned_once();
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn target_rejection_after_recording_ends_keeps_the_notice_in_view() {
     let (mut rt, _) = fixture();
     stop_mic_if_any(&mut rt, true);

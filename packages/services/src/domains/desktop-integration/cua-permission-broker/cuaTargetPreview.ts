@@ -6,34 +6,20 @@ import type {
   CuaTargetWindowSummary,
 } from "@lcode/lcode-cua/broker";
 
+import {
+  isRecord,
+  readOptionalPid,
+  isSelfOrAssistantWindow,
+  readTargetApps,
+  readTargetWindows,
+} from "./cuaTargetWindowInventory.js";
+
 const PROTECTED_ROLE_RE = /password|secure|protected/iu;
-const ASSISTANT_SELF_NAME_RE =
-  /^lcode(?:[ _-]?(?:dev|preview|dive|desktop[ _-]?assistant))?(?:\.exe|\.app)?$/iu;
 const MAX_CANDIDATE_WINDOWS = 16;
 const MAX_SUMMARY_ELEMENTS = 24;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function isProtectedElementRole(role: unknown): boolean {
   return typeof role === "string" && PROTECTED_ROLE_RE.test(role);
-}
-
-function readOptionalPid(raw: unknown): number | undefined {
-  const num =
-    typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
-  return Number.isSafeInteger(num) && num > 0 ? num : undefined;
-}
-
-export function isSelfOrAssistantWindow(
-  win: { pid: number; appDisplayName: string; bundleId?: string },
-  excludedPids: { launcherPid?: number; assistantPid?: number },
-): boolean {
-  if (excludedPids.launcherPid !== undefined && win.pid === excludedPids.launcherPid) return true;
-  if (excludedPids.assistantPid !== undefined && win.pid === excludedPids.assistantPid) return true;
-  if (win.bundleId && win.bundleId.trim().toLowerCase() === "dev.lcode.dive") return true;
-  return ASSISTANT_SELF_NAME_RE.test(win.appDisplayName.trim());
 }
 
 function buildLocalReadContext(
@@ -51,51 +37,6 @@ function buildLocalReadContext(
   };
 }
 
-function extractList(result: unknown, key: "apps" | "windows"): unknown[] | undefined {
-  if (!isRecord(result) || result.isError === true) return undefined;
-  const structured = result.structuredContent;
-  if (isRecord(structured) && Array.isArray(structured[key])) return structured[key];
-  if (Array.isArray(structured)) return structured;
-  const content = Array.isArray(result.content) ? result.content : [];
-  for (const block of content) {
-    if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") continue;
-    try {
-      const parsed: unknown = JSON.parse(block.text);
-      if (isRecord(parsed) && Array.isArray(parsed[key])) return parsed[key];
-      if (Array.isArray(parsed)) return parsed;
-    } catch (_nonJsonBlock) {
-      // 忽略非 JSON 文本块，只接受结构化窗口列表。
-      void _nonJsonBlock;
-    }
-  }
-  return undefined;
-}
-
-type TargetApp = { pid: number; appDisplayName: string; active: boolean; bundleId?: string };
-
-function normalizeWindowEntry(raw: unknown, app: TargetApp): CuaTargetWindowSummary | null {
-  if (!isRecord(raw) || raw.onscreen === false || raw.window_id_fallback === true) return null;
-  const taggedPid = raw.pid ?? (isRecord(raw.app) ? raw.app.pid : undefined);
-  if (taggedPid !== undefined && readOptionalPid(taggedPid) !== app.pid) return null;
-  const rawWindowId = raw.window_id ?? raw.windowId;
-  const windowId =
-    typeof rawWindowId === "number" && Number.isSafeInteger(rawWindowId) && rawWindowId >= 0
-      ? rawWindowId
-      : null;
-  if (windowId === null) return null;
-  const rawTitle =
-    (typeof raw.title === "string" && raw.title.trim()) ||
-    (typeof raw.window_title === "string" && raw.window_title.trim()) ||
-    app.appDisplayName;
-  return {
-    pid: app.pid,
-    windowId,
-    appDisplayName: app.appDisplayName,
-    windowTitle: rawTitle.slice(0, 256),
-    focused: app.active && (raw.focused === true || raw.is_focused === true),
-  };
-}
-
 /** 仅枚举候选本机窗口元数据（应用名/标题/pid/windowId），零截屏、零读取控件值，自动排除 LCode 与小窗自身。 */
 export async function listTargetWindowsWithRuntime(
   runtime: ComputerUseRuntime,
@@ -110,59 +51,59 @@ export async function listTargetWindowsWithRuntime(
 ): Promise<CuaTargetWindowListResult> {
   const context = buildLocalReadContext(params.workspacePath, params.workspaceIdentity);
   try {
-    // Helper 的 list_windows 必须带 app_ref，返回的每个窗口只含窗口属性，身份来自 list_apps。
-    const apps = extractList(
-      await runtime.execute({ toolName: "list_apps", arguments: {}, context }),
-      "apps",
-    );
-    if (!apps) return { ok: false, reason: "window-list-failed" };
     const excluded = {
       launcherPid: params.launcherPid ?? readOptionalPid(process.env.LCODE_CUA_LAUNCHER_PID),
       assistantPid: params.assistantPid ?? readOptionalPid(process.env.LCODE_DIVE_ASSISTANT_PID),
     };
-    const candidates = new Map<number, TargetApp>();
-    for (const raw of apps) {
-      if (!isRecord(raw)) continue;
-      const pid = readOptionalPid(raw.pid);
-      if (pid === undefined || (params.foregroundOnly && raw.active !== true)) continue;
-      const app = {
-        pid,
-        active: raw.active === true,
-        appDisplayName:
-          (typeof raw.name === "string" && raw.name.trim().slice(0, 256)) || "PID " + pid,
-        bundleId: typeof raw.bundle_id === "string" ? raw.bundle_id : undefined,
-      };
-      if (!isSelfOrAssistantWindow(app, excluded)) candidates.set(pid, app);
-    }
-    const ordered = Array.from(candidates.values()).sort(
-      (a, b) => Number(b.active) - Number(a.active),
-    );
-    if (params.foregroundOnly && ordered.length > 1)
-      return { ok: false, reason: "window-list-failed" };
+    const failed = { ok: false, reason: "window-list-failed" } as const;
+    const ordered = await readTargetApps(runtime, context, excluded, params.foregroundOnly);
+    if (typeof ordered === "string") return { ok: false, reason: ordered };
     const windows: CuaTargetWindowSummary[] = [];
     for (const app of ordered.slice(0, MAX_CANDIDATE_WINDOWS)) {
-      const entries = extractList(
-        await runtime.execute({
-          toolName: "list_windows",
-          arguments: { app_ref: { pid: app.pid } },
-          context,
-        }),
-        "windows",
-      );
+      const entries = await readTargetWindows(runtime, context, app);
       if (!entries) {
         // 手动选窗时某个后台应用可能恰好退出，前台查询失败则不再继续。
-        if (app.active) return { ok: false, reason: "window-list-failed" };
+        if (app.active) return failed;
         continue;
       }
-      const seen = new Set<number>();
-      for (const raw of entries) {
-        const win = normalizeWindowEntry(raw, app);
-        if (!win || seen.has(win.windowId)) continue;
-        seen.add(win.windowId);
-        windows.push(win);
+      // 编辑层交还焦点时，应用活动标记可能先于窗口焦点更新。只复核一次原应用，
+      // 不将工具报错、无有效身份的窗口或切换到新窗口当作临时失焦。
+      if (
+        params.foregroundOnly &&
+        (entries.empty || entries.windows.length > 0) &&
+        !entries.windows.some((win) => win.focused)
+      ) {
+        const checked = await readTargetApps(runtime, context, excluded, true);
+        if (typeof checked === "string") return { ok: false, reason: checked };
+        const current = checked[0];
+        if (
+          !current ||
+          current.pid !== app.pid ||
+          current.appDisplayName !== app.appDisplayName ||
+          current.bundleId !== app.bundleId
+        ) {
+          return { ok: false, reason: "window_changed" };
+        }
+        const refreshed = await readTargetWindows(runtime, context, current);
+        if (!refreshed) return failed;
+        // 原窗口已全部消失时也属于换窗，不能当作无目标继续点名派发。
+        if (!entries.empty && !refreshed.windows.some((win) => entries.ids.has(win.windowId))) {
+          return { ok: false, reason: "window_changed" };
+        }
+        for (const win of refreshed.windows) {
+          if (!entries.empty && !entries.ids.has(win.windowId)) {
+            if (win.focused) return { ok: false, reason: "window_changed" };
+            continue;
+          }
+          windows.push(win);
+        }
+      } else {
+        for (const win of entries.windows) windows.push(win);
       }
       if (windows.length >= MAX_CANDIDATE_WINDOWS) break;
     }
+    if (params.foregroundOnly && windows.filter((win) => win.focused).length > 1)
+      return { ok: false, reason: "ambiguous_target_window" };
     windows.sort((a, b) => Number(b.focused) - Number(a.focused));
     return {
       ok: true,

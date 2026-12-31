@@ -5,6 +5,10 @@
 //! control positioned precisely over the Dynamic Island's draft box (inspired by SayHand's
 //! borderless Win32 input approach, implemented cleanly without `Win32_UI_Input_KeyboardAndMouse`).
 
+pub(crate) mod focus;
+#[cfg(test)]
+pub(crate) mod focus_tests;
+
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -23,9 +27,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
     ShowWindow, GWLP_WNDPROC, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_APP, WM_COMMAND, WM_CTLCOLOREDIT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_MOUSEWHEEL,
-    WM_SETFONT, WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    WM_ACTIVATE, WM_APP, WM_COMMAND, WM_CTLCOLOREDIT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
+    WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_SETFONT, WNDCLASSW, WNDPROC, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 
 pub const WM_INPUT_SUBMIT: u32 = WM_APP + 10;
@@ -92,6 +96,19 @@ unsafe extern "system" fn container_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_MOUSEACTIVATE => {
+            // 直接点击 EDIT 不会经过灵动岛的 DraftBox 分支，须在默认处理激活弹窗前留住原窗口。
+            focus::before_edit(hwnd);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_ACTIVATE => {
+            focus::on_activation(hwnd, wparam, lparam);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_NCDESTROY => {
+            focus::discard(hwnd);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut _);
             if let Ok(guard) = colors_slot().lock() {
@@ -336,6 +353,8 @@ impl NativeInputOverlay {
             let w = w.max(40);
             let h = h.max(20);
             let flags = if activate {
+                // SetWindowPos 本身就可能激活顶层弹窗，不能等到 SetForegroundWindow 后再记录。
+                focus::before_edit(container);
                 SWP_SHOWWINDOW
             } else {
                 SWP_NOACTIVATE | SWP_SHOWWINDOW

@@ -13,7 +13,7 @@ import {
   runningControl,
 } from "../src/main/desktop-assistant/testing/progressFrames.ts";
 
-export async function createP2Harness(t) {
+export async function createP2Harness(t, windows) {
   const workspace = await mkdtemp(join(tmpdir(), "dive-standalone-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const sentV4Commands = [];
@@ -28,7 +28,7 @@ export async function createP2Harness(t) {
     hostCallbacks: null,
     emit: null,
   };
-  const liveWindows = [
+  const liveWindows = windows ?? [
     {
       pid: 4321,
       windowId: 12,

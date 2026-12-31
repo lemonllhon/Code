@@ -1274,11 +1274,26 @@ impl MinimalShellState {
                                         "Name the field or focus it before typing".into()
                                     }
                                 }
-                                Some("no_target_window" | "window-list-failed") => {
+                                // 查询失败时切前台无济于事，区分无目标、冲突和读取失败，保留草稿。
+                                Some("no_target_window") => {
                                     if self.is_zh() {
-                                        "请将目标窗口切到前台再试".into()
+                                        "未找到前台窗口，请说出应用名，如“切到微信”".into()
                                     } else {
-                                        "Bring the target window to the front".into()
+                                        "No foreground window. Name an app, e.g. “Switch to Firefox”.".into()
+                                    }
+                                }
+                                Some("ambiguous_target_window") => {
+                                    if self.is_zh() {
+                                        "多个窗口同时报告焦点，请确认目标窗口".into()
+                                    } else {
+                                        "Multiple windows report focus. Confirm the target.".into()
+                                    }
+                                }
+                                Some("window-list-failed") => {
+                                    if self.is_zh() {
+                                        "读取窗口列表失败，请检查电脑控制和系统权限".into()
+                                    } else {
+                                        "Could not list windows. Check Computer Use and system permissions.".into()
                                     }
                                 }
                                 Some("browser_target_required") => {
@@ -1338,6 +1353,8 @@ impl MinimalShellState {
                                         | "target_expired"
                                         | "window_changed"
                                         | "no_target_window"
+                                        | "ambiguous_target_window"
+                                        | "window-list-failed"
                                         | "pointer_unavailable"
                                 )
                             ) {

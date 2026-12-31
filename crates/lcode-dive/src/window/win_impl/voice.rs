@@ -297,6 +297,7 @@ pub(super) fn toggle_mic_capture(hwnd: HWND, rt: &mut WindowRuntime) {
         rt.state.last_status_notice = None;
         rt.state.last_voice_text = None;
         rt.state.continuous_listening = rt.state.continuous_voice_allowed();
+        focus::release();
         rt.mode = IslandMode::Compact;
         start_attempt(rt);
     }

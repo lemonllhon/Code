@@ -65,8 +65,8 @@ mod win_impl {
         SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
         HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MA_NOACTIVATE, MSG,
         SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
-        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP,
-        WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_ACTIVATE,
+        WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN,
         WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETCURSOR, WM_TIMER,
         WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
@@ -77,7 +77,7 @@ mod win_impl {
         VadDecision,
     };
     use crate::native_input::{
-        NativeInputOverlay, WM_INPUT_CHANGED, WM_INPUT_ESCAPE, WM_INPUT_SUBMIT,
+        focus, NativeInputOverlay, WM_INPUT_CHANGED, WM_INPUT_ESCAPE, WM_INPUT_SUBMIT,
     };
     use crate::notch_ui::{
         render_island, reply_scroll_bounds, target_logical_size, IslandMode, IslandMotion,
@@ -232,6 +232,14 @@ mod win_impl {
 
     fn flush_to_stdout(rt: &mut WindowRuntime) {
         while let Some(msg) = rt.state.drain_next_outbound() {
+            // 等提交成功回执才折叠会让 Host 先看到编辑框。仅在准入成功后、写出前归还焦点。
+            if matches!(
+                msg,
+                AssistantToHostMessage::Submit { .. }
+                    | AssistantToHostMessage::TargetPreviewRequest { .. }
+            ) {
+                focus::release();
+            }
             let _ = rt.stdout_tx.send(msg);
         }
     }
@@ -355,6 +363,18 @@ mod win_impl {
         win_y: i32,
         activate: bool,
     ) {
+        let (target_w, target_h) =
+            target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
+        let show_input = rt.mode == IslandMode::Expanded
+            && !rt.state.model_picker_open
+            && (rt.input_overlay.is_none()
+                || ((rt.motion.width.value - target_w).abs() < 18.0
+                    && (rt.motion.height.value - target_h).abs() < 16.0));
+        let input_rect = frame.input_rect.filter(|_| show_input);
+        if input_rect.is_none() {
+            // 隐藏前先归还，避免 Windows 自动激活另一扇窗口。备用编辑也走同一条路径。
+            focus::release();
+        }
         let Some(overlay) = rt.input_overlay.as_mut() else {
             return;
         };
@@ -362,28 +382,19 @@ mod win_impl {
             overlay.set_text(&rt.state.draft_text);
             rt.last_synced_draft_ver = rt.state.draft_version;
         }
-        let (target_w, target_h) =
-            target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
-        let settled_open = rt.mode == IslandMode::Expanded
-            && !rt.state.model_picker_open
-            && (rt.motion.width.value - target_w).abs() < 18.0
-            && (rt.motion.height.value - target_h).abs() < 16.0;
-
-        if settled_open {
-            if let Some(ir) = frame.input_rect {
-                let font_px = (14.0 * rt.scale).round() as i32;
-                overlay.apply_style(font_px, frame.input_bg_rgb, frame.input_fg_rgb);
-                overlay.sync_bounds(
-                    win_x + ir.x.round() as i32,
-                    win_y + ir.y.round() as i32,
-                    ir.w.round() as i32,
-                    ir.h.round() as i32,
-                    true,
-                    rt.always_on_top,
-                    activate,
-                );
-                return;
-            }
+        if let Some(ir) = input_rect {
+            let font_px = (14.0 * rt.scale).round() as i32;
+            overlay.apply_style(font_px, frame.input_bg_rgb, frame.input_fg_rgb);
+            overlay.sync_bounds(
+                win_x + ir.x.round() as i32,
+                win_y + ir.y.round() as i32,
+                ir.w.round() as i32,
+                ir.h.round() as i32,
+                true,
+                rt.always_on_top,
+                activate,
+            );
+            return;
         }
         overlay.sync_bounds(0, 0, 0, 0, false, rt.always_on_top, false);
     }
@@ -789,6 +800,7 @@ mod win_impl {
                 rt.state.model_picker_open = false;
                 // 原生编辑框独立接收焦点。初始化失败时也只在用户主动点击文字区后激活备用编辑。
                 if rt.input_overlay.is_none() {
+                    focus::before_edit(hwnd);
                     let _ = unsafe {
                         windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd)
                     };
@@ -819,6 +831,10 @@ mod win_impl {
         match msg {
             // 灵动岛只接收点击，麦克风、停止和拖动不能抢走被控应用的键盘焦点。
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+            WM_ACTIVATE => {
+                focus::on_activation(hwnd, wparam, lparam);
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             WM_TIMER => {
                 let timer_id = wparam.0;
                 if let Ok(mut guard) = runtime_slot().lock() {
@@ -1193,6 +1209,7 @@ mod win_impl {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                focus::discard(hwnd);
                 drag::end(hwnd, None);
                 let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
                 let _ = KillTimer(Some(hwnd), TIMER_KEEPALIVE_ID);

@@ -19,7 +19,7 @@ test("V2 Phase 1: auto intent router classifies pointer look, desktop act, and g
     {
       effectiveMode: "look",
       preferPointer: true,
-      allowAppLaunchWithoutWindow: false,
+      targetPolicy: "foreground",
       keepFullSessionTools: false,
     },
   );
@@ -28,7 +28,7 @@ test("V2 Phase 1: auto intent router classifies pointer look, desktop act, and g
     {
       effectiveMode: "act",
       preferPointer: false,
-      allowAppLaunchWithoutWindow: true,
+      targetPolicy: "launch",
       keepFullSessionTools: true,
     },
   );
@@ -37,7 +37,7 @@ test("V2 Phase 1: auto intent router classifies pointer look, desktop act, and g
     {
       effectiveMode: "ask",
       preferPointer: false,
-      allowAppLaunchWithoutWindow: false,
+      targetPolicy: "foreground",
       keepFullSessionTools: true,
     },
   );
