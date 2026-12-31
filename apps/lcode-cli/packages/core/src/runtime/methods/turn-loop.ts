@@ -217,7 +217,7 @@ async function runModelLoop(
         systemReminderAttachmentEntry("runtime_mode", runtimeModeReminderBody),
       ]);
     }
-    const tools = await prepareTurnTodoReminder(
+    const { tools, checklistOnly } = await prepareTurnTodoReminder(
       this,
       state,
       availableTools,
@@ -255,6 +255,7 @@ async function runModelLoop(
 
     const result = await runModelBackedTurnStep.call(this, state, {
       archiveReadAvailable,
+      checklistOnly,
       drainedSteerForNextRequest,
       latestRealUserMessageIndex,
       messages,

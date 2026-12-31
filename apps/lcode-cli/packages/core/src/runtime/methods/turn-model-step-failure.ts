@@ -185,19 +185,23 @@ export async function recoverFailedModelStep(
     state.turnAbortSignal.aborted ? "cancelled" : "model_failed",
   );
   if (state.turnAbortSignal.aborted && isTurnCancellationError(finalError, state.turnAbortSignal)) {
+    // 故障恢复已按真实输出判断是否可重试。取消时不能把未交付的清单草稿写回历史。
+    const snapshot = options.checklistOnly
+      ? { ...latestStreamSnapshot, text: "" }
+      : latestStreamSnapshot;
     await persistCancelledStreamSnapshot(this, {
       assistantCreatedAt,
       assistantMessageId,
-      snapshot: latestStreamSnapshot,
+      snapshot,
       traceContext: modelTraceContext,
     });
-    const reasoning = latestStreamSnapshot.reasoning.filter(hasAssistantReasoningContent);
-    if (latestStreamSnapshot.text.length > 0 || reasoning.length > 0) {
+    const reasoning = snapshot.reasoning.filter(hasAssistantReasoningContent);
+    if (snapshot.text.length > 0 || reasoning.length > 0) {
       // 取消时 durable snapshot 已经持久化，但成功路径的 live history commit
       // 和 historyRoundCount 不会执行，导致当前进程与 cold resume 的 provider history 不一致。
       commitTurnRequestEntries(this, state.turnRequestState, [
         createRuntimeAssistantEntry(
-          latestStreamSnapshot.text,
+          snapshot.text,
           undefined,
           reasoning,
           state.model

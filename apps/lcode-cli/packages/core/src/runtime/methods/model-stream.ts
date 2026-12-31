@@ -117,6 +117,7 @@ export async function consumeModelTextStream(
         }
 
         case "text_start": {
+          if (options.deferTextEvents) break;
           await enqueueStreamingEvent({
             assistantMessageId: options.assistantMessageId,
             delta: "",
@@ -130,6 +131,8 @@ export async function consumeModelTextStream(
           text += event.text;
           options.onStreamTextDelta?.(event.text);
           publishStreamSnapshot();
+          // 专用步骤在收尾前可能误报工具缺失。仍按原文判断断流、用量与空响应。
+          if (options.deferTextEvents) break;
           await enqueueStreamingEvent({
             assistantMessageId: options.assistantMessageId,
             delta: event.text,
@@ -140,6 +143,7 @@ export async function consumeModelTextStream(
         }
 
         case "text_end": {
+          if (options.deferTextEvents) break;
           await enqueueStreamingEvent({
             assistantMessageId: options.assistantMessageId,
             delta: "",

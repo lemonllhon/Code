@@ -130,6 +130,12 @@ test("turn completion keeps admission trace when inline guide advances the model
     traceId: admissionTrace.traceId,
     turnId,
     turnMachine: machine,
+    // 收尾会按运行时分支代次核对本轮历史，夹具和真实模型轮提供相同的必要字段。
+    turnRequestState: {
+      branchGeneration: runtime.branchGeneration,
+      entries: runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+      outputTokenContinuationCount: 0,
+    } satisfies RegularTurnLoopState["turnRequestState"],
     turnTraceContext: guidedTrace,
   } as unknown as RegularTurnLoopState;
   await completeRegularTurn.call(runtime, state, {

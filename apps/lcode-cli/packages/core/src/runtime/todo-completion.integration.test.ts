@@ -4,19 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  CoreErrorType,
   createSessionId,
   SessionEventType,
   type FileSystemPort,
   type MessagePart,
-  type Model,
   type ModelTextRequest,
   type ModelTextResult,
   type SessionEvent,
-  type SessionStorePort,
   type TodoItem,
 } from "@lcode/contracts";
 import { AgentRuntime } from "./agent-runtime.js";
-import { checkSelection, createChecklistQuestion } from "./todo-interaction.test-support.js";
+import {
+  checkSelection,
+  checklistDraft,
+  checklistModel,
+  checklistStop,
+  checklistStore,
+  createChecklistQuestion,
+} from "./todo-interaction.test-support.js";
 
 const reminder = "Before your final reply";
 const initial = Array.from(
@@ -36,6 +42,9 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
     "blocked",
     "multi-step",
     "text-only",
+    "cancel",
+    "refusal",
+    "reasoning",
     "refresh-skip",
     "refresh-resubmit",
     "progress-continue",
@@ -43,13 +52,18 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
     "progress-blocked",
     "progress-confirm",
     "progress-answer",
+    "progress-draft-answer",
     "progress-complete",
   ] as const) {
     test(`${deliveryKind}: reconcile a checklist, ${scenario}`, async (t) => {
       const verified = scenario !== "blocked";
-      const multi = scenario === "multi-step" || scenario === "text-only";
+      const cancel = scenario === "cancel" ? new AbortController() : undefined;
+      const multi = ["multi-step", "text-only", "cancel", "refusal", "reasoning"].includes(
+        scenario,
+      );
       const progress = scenario.startsWith("progress-");
-      const question = scenario === "progress-answer" ? createChecklistQuestion() : undefined;
+      const draftAnswer = scenario === "progress-draft-answer";
+      const question = scenario.endsWith("-answer") ? createChecklistQuestion() : undefined;
       const refresh = progress || scenario === "refresh-skip" || scenario === "refresh-resubmit";
       const transition =
         deliveryKind === "desktop-continuous"
@@ -73,27 +87,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       const parts: MessagePart[] = [];
       const shellSteps: number[] = [];
       const deleted: string[] = [];
-      const sessionStore = {
-        createSession: async () => ({}),
-        getSession: async () => null,
-        readTarget: async () => null,
-        messages: async () => [],
-        saveMessage: async (message: unknown) => {
-          persisted.push(message);
-        },
-        savePart: async (part: MessagePart) => {
-          parts.push(part);
-          persisted.push(part);
-        },
-        saveParts: async (batch: { parts: MessagePart[] }) => {
-          parts.push(...batch.parts);
-          persisted.push(batch);
-        },
-        readTodos: async () => writes.at(-1) ?? [],
-        updateTodos: async ({ todos }: { todos: TodoItem[] }) => {
-          writes.push(structuredClone(todos));
-        },
-      } as unknown as SessionStorePort;
+      const sessionStore = checklistStore(writes, parts, persisted);
       const next = (request: ModelTextRequest): ModelTextResult => {
         const body = JSON.stringify(request.messages);
         requests.push(body);
@@ -128,6 +122,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
               usage: {},
               finishReason: "stop",
             });
+            if (step === 7 && draftAnswer) return stop(checklistDraft);
             if (step === 7)
               return call("TodoWrite", {
                 todos: scenario === "progress-complete" ? done : initial,
@@ -171,10 +166,13 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
               })),
             };
           }
-          if (step === 4 && scenario === "text-only")
-            return { text: "Next I will verify.", usage: {}, finishReason: "stop" };
+          if (step === 4 && (scenario === "refusal" || scenario === "reasoning"))
+            return checklistStop(scenario);
+          if (step === 4 && (scenario === "text-only" || cancel)) return checklistStop("end_turn");
+          if (scenario === "reasoning")
+            return { text: "Recovered.", usage: {}, finishReason: "stop" };
           if (step === 4 && exposed.at(-1)?.length === 1 && body.includes("Create the checklist"))
-            return call("TodoWrite", { todos: initial });
+            return { ...call("TodoWrite", { todos: initial }), text: checklistDraft };
           if (step === 5) return call("CronDelete", { id: "scheduled-job" });
           if (step === 6) return call("CronList", {});
           if (step === 7 && body.includes(reminder)) return call("TodoWrite", { todos: done });
@@ -188,26 +186,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         if (!verified && step === 4) return call("CronList", {});
         return { text: verified ? "Verified." : "Unverified.", usage: {}, finishReason: "stop" };
       };
-      const model = {
-        providerId: "fixture",
-        modelId: "fixture",
-        options: {},
-        optionSpecs: { maxOutputTokens: { max: 4096 }, reasoningLevel: { values: [] } },
-        properties: {
-          contextWindow: 128000,
-          inputFormat: { supportsText: true },
-          outputFormat: { supportsText: true },
-          supportsToolCall: true,
-          supportsMidConversationSystem: deliveryKind === "desktop-continuous",
-        },
-        generateText: async (request: ModelTextRequest) => next(request),
-        streamText: async function* (request: ModelTextRequest) {
-          const result = next(request);
-          for (const toolCall of result.toolCalls ?? []) yield { type: "tool_call", toolCall };
-          if (result.text) yield { type: "text_delta", text: result.text };
-          yield { type: "finish", finishReason: result.finishReason, usage: result.usage };
-        },
-      } as unknown as Model;
+      const model = checklistModel(next, deliveryKind === "desktop-continuous", cancel);
       runtime = new AgentRuntime(
         createSessionId(),
         {
@@ -222,7 +201,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           mcp: { enabled: false },
           subagents: { enabled: false },
           titleGeneration: { enabled: false },
-          modelStreaming: deliveryKind === "desktop-continuous" ? "on" : "off",
+          modelStreaming: deliveryKind === "desktop-continuous" || cancel ? "on" : "off",
           toolAllowlist: [
             "CronDelete",
             "CronList",
@@ -279,16 +258,34 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       (
         runtime as unknown as { ensureContextInitialized(): Promise<void> }
       ).ensureContextInitialized = async () => {};
-      const run = (text: string) => runtime.executeTurn(text, undefined, { abortSignal: t.signal });
+      const run = (text: string) =>
+        runtime.executeTurn(text, undefined, { abortSignal: cancel?.signal ?? t.signal });
       const turn = run("Remove the scheduled job.");
       if (question) await question.waitForAnswer(turn, requests, events);
+      else if (cancel) await assert.rejects(turn, { type: CoreErrorType.TurnCancelled });
       else await turn;
+      for (const log of [events, persisted, requests]) {
+        assert.ok(!JSON.stringify(log).includes(checklistDraft));
+      }
+      if (cancel || scenario === "refusal") {
+        assert.equal(requests.length, 4);
+        assert.deepEqual(deleted, []);
+        if (!cancel) assert.ok(JSON.stringify(persisted).includes("Declined."));
+        return;
+      }
       if (refresh) {
         assert.deepEqual(exposed[6], ["TodoWrite"]);
         assert.match(requests[6]!, /Update the checklist/);
         assert.deepEqual(exposed[7], exposed[0]);
         assert.ok(exposed[7]!.includes("Bash"));
         if (progress) {
+          if (draftAnswer) {
+            assert.deepEqual(writes, [initial, done]);
+            assert.deepEqual(shellSteps, [9]);
+            assert.match(requests[7]!, /checklist step has ended/);
+            assert.equal(events.filter((e) => e.type === SessionEventType.TurnComplete).length, 1);
+            return;
+          }
           const resumed = scenario === "progress-continue" || Boolean(question);
           const completed = scenario === "progress-complete";
           assert.equal(requests.length, resumed ? 11 : scenario === "progress-repeat" ? 9 : 8);
@@ -339,6 +336,13 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
       if (multi) {
         assert.deepEqual(exposed[3], ["TodoWrite"]);
         assert.deepEqual(exposed[4], exposed[0]);
+        if (scenario === "reasoning") {
+          assert.equal(requests.length, 5);
+          assert.ok(JSON.stringify(persisted).includes("Recovered."));
+          return;
+        }
+        assert.ok(JSON.stringify(persisted).includes("Done."));
+        assert.ok(JSON.stringify(events).includes("Done."));
         if (scenario === "text-only") {
           assert.deepEqual(writes, []);
           assert.deepEqual(deleted, ["scheduled-job"]);

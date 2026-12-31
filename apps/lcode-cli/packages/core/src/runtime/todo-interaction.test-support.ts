@@ -1,5 +1,143 @@
 import assert from "node:assert/strict";
-import { SessionEventType, type PermissionBrokerPort, type SessionEvent } from "@lcode/contracts";
+import {
+  createModelId,
+  createModelProviderId,
+  SessionEventType,
+  type MessagePart,
+  type Model,
+  type ModelStreamEvent,
+  type ModelTextRequest,
+  type ModelTextResult,
+  type PermissionBrokerPort,
+  type SessionEvent,
+  type SessionStorePort,
+  type TodoItem,
+} from "@lcode/contracts";
+
+export const checklistDraft = "本次请求缺少工作工具，无法继续执行。";
+
+export function checklistStop(
+  rawFinishReason: "end_turn" | "refusal" | "reasoning",
+): ModelTextResult {
+  const reasoningOnly = rawFinishReason === "reasoning";
+  return {
+    text: reasoningOnly ? "" : rawFinishReason === "refusal" ? "Declined." : checklistDraft,
+    usage: {},
+    finishReason: "stop",
+    reasoning: [{ type: "reasoning", text: "Review" }],
+    ...(reasoningOnly ? { reasoningOnlyStop: true } : {}),
+    providerMetadata: { rawFinishReason: reasoningOnly ? "end_turn" : rawFinishReason },
+  };
+}
+
+export function checklistStore(
+  writes: TodoItem[][],
+  parts: MessagePart[],
+  persisted: unknown[],
+): SessionStorePort {
+  const unexpected = async (): Promise<never> => {
+    throw new Error("Unexpected operation in checklist store");
+  };
+  return {
+    createSession: async (input) => ({
+      ...input,
+      taskType: input.taskType ?? "interactive",
+      time: { created: 1, updated: 1 },
+    }),
+    updateSession: unexpected,
+    listSessions: async () => [],
+    removeMessage: unexpected,
+    removePart: unexpected,
+    messageWithParts: unexpected,
+    setTarget: unexpected,
+    createTarget: unexpected,
+    updateTargetStatus: unexpected,
+    accountTargetUsage: unexpected,
+    updateTargetSummaryTitle: unexpected,
+    clearTarget: unexpected,
+    getProjectPermission: async () => null,
+    saveProjectPermission: unexpected,
+    setRevert: unexpected,
+    clearRevert: unexpected,
+    getSession: async () => null,
+    readTarget: async () => null,
+    messages: async () => [],
+    saveMessage: async (message) => {
+      persisted.push(message);
+    },
+    savePart: async (part) => {
+      parts.push(part);
+      persisted.push(part);
+    },
+    saveParts: async (batch) => {
+      parts.push(...batch.parts);
+      persisted.push(batch);
+    },
+    readTodos: async () => writes.at(-1) ?? [],
+    updateTodos: async ({ todos }) => {
+      writes.push(structuredClone(todos));
+    },
+  };
+}
+
+export function checklistModel(
+  next: (request: ModelTextRequest) => ModelTextResult,
+  supportsMidConversationSystem: boolean,
+  cancel?: AbortController,
+): Model {
+  return {
+    providerId: createModelProviderId("fixture"),
+    modelId: createModelId("fixture"),
+    options: {},
+    optionSpecs: {
+      maxOutputTokens: { max: 4096, map: "maxOutputTokens" },
+      reasoningLevel: { values: ["medium"], map: "reasoningLevel" },
+    },
+    bind() {
+      return this;
+    },
+    properties: {
+      contextWindow: 128000,
+      requiresMfjsToolSchema: false,
+      supportsJsonSchemaOutput: false,
+      supportsNativeWebSearch: false,
+      inputFormat: {
+        supportsText: true,
+        supportsAudio: false,
+        supportsPdf: false,
+        supportsImage: false,
+        supportsVideo: false,
+      },
+      outputFormat: { supportsText: true },
+      supportsToolCall: true,
+      supportsMidConversationSystem,
+    },
+    generateText: async (request: ModelTextRequest) => next(request),
+    streamText: async function* (request: ModelTextRequest): AsyncGenerator<ModelStreamEvent> {
+      const result = next(request);
+      for (const block of result.reasoning ?? []) {
+        yield { type: "reasoning_delta", id: "review", text: block.text };
+      }
+      if (result.text) {
+        yield { type: "text_start", id: "reply" };
+        yield { type: "text_delta", id: "reply", text: result.text };
+        if (cancel && result.text === checklistDraft) {
+          cancel.abort(new Error("cancel checklist"));
+          throw cancel.signal.reason;
+        }
+        yield { type: "text_end", id: "reply" };
+      }
+      for (const toolCall of result.toolCalls ?? []) yield { type: "tool_call", toolCall };
+      yield {
+        type: "finish",
+        finishReason: result.finishReason,
+        usage: result.usage,
+        providerMetadata: result.providerMetadata,
+        reasoningOnlyStop: result.reasoningOnlyStop,
+      };
+    },
+  };
+}
 
 const question = "Which checks should run?";
 export const checkSelection = {

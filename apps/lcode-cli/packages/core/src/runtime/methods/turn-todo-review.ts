@@ -12,6 +12,7 @@ import { createMessageId, type ToolExecutionResult } from "../deps.js";
 import {
   buildTodoReminderBody,
   isErrorForToolResult,
+  readRawFinishReason,
   shouldBuildTodoReminder,
 } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
@@ -138,7 +139,7 @@ export async function prepareTurnTodoReminder(
   state: RegularTurnLoopState,
   tools: ModelToolContract[],
   recovering: boolean,
-): Promise<ModelToolContract[]> {
+): Promise<{ tools: ModelToolContract[]; checklistOnly?: true }> {
   const planned = planTodoReminder(state, tools, recovering);
   const request = state.turnRequestState;
   const review = state.todoReview;
@@ -148,7 +149,7 @@ export async function prepareTurnTodoReminder(
     review.checkpointInput !== state.currentUserMessageId
   ) {
     review.checkpoint = review.checkpoint === "active" ? "used" : "available";
-    return tools;
+    return { tools };
   }
   // 上一次只开放 TodoWrite 的指令仍在该轮上下文中。明确它已经失效，避免下一次只汇报进度就收尾。
   if (review?.checkpoint === "resume") {
@@ -158,15 +159,19 @@ export async function prepareTurnTodoReminder(
       !tools.some((tool) => !isTodoToolName(tool.name))
     ) {
       review.checkpoint = "available";
-      return tools;
+      return { tools };
     }
     const content =
       "The checklist update is complete. Normal tools are available again. Continue the original task now with the next authorized action, not just a progress report. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.";
     if (!hasLatestOverlayContent(request.entries, "todo_review", content))
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
-    return tools;
+    return { tools };
   }
-  if (!planned) return tools;
+  if (!planned) {
+    // 仅思考或截断后的续写已恢复正常工具，不能继承上一请求的清单限制或再次续跑。
+    if (review?.checkpoint === "active") review.checkpoint = "used";
+    return { tools };
+  }
   if (review && needsChecklistStep(runtime, state)) {
     // 部分供应商会把指定工具的 tool_choice 重置为 auto。只在本次正常请求收窄
     // 实际可见和可执行工具；保留原准入校验。下一步由常规能力投影恢复，不重试工作。
@@ -184,11 +189,11 @@ export async function prepareTurnTodoReminder(
     review.checkpointInput = state.currentUserMessageId;
     const action = review.progress ? "Update the checklist" : "Create the checklist";
     // “结束回复”可能让模型在清单回执后误结束主任务。只限制这一批调用，不下达结束指令。
-    const content = `${action} for this multi-step task now. Call TodoWrite once with the full list of actual milestones, including remaining work. Make no other tool calls in this response. Mark only verified results completed. Keep blocked or unverified steps open. Wait for the TodoWrite result before continuing the original task.`;
+    const content = `${action} for this multi-step task now. Only this request is temporarily limited to TodoWrite. Normal tools will be selected again on the next request under the existing permissions. Do not infer missing tools or write a user-facing reply. Call TodoWrite once with the full list of actual milestones, including remaining work. Make no other tool calls in this response. Mark only verified results completed. Keep blocked or unverified steps open. Wait for the TodoWrite result before continuing the original task.`;
     if (!hasLatestOverlayContent(request.entries, "todo_review", content)) {
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     }
-    return checklist;
+    return { tools: checklist, checklistOnly: true };
   }
   if (planned.kind === "review") {
     // 提示随首次相关工具结果固定，不能逐步移到请求末尾，破坏后续工作步骤的缓存前缀。
@@ -196,11 +201,11 @@ export async function prepareTurnTodoReminder(
       appendTurnRequestEntries(request, [
         systemReminderAttachmentEntry("todo_review", planned.content),
       ]);
-      return tools;
+      return { tools };
     }
   }
   // 长任务照常刷新完整清单，避免首次核对之后发生压缩或长期未更新时只剩计数。
-  if (!shouldBuildTodoReminder(request.entries)) return tools;
+  if (!shouldBuildTodoReminder(request.entries)) return { tools };
   const currentTodos = await runtime.readSessionTodosForContext(state.turnTraceContext);
   const reminderBody = buildTodoReminderBody(currentTodos);
   commitTurnRequestEntries(runtime, request, [
@@ -214,7 +219,16 @@ export async function prepareTurnTodoReminder(
     text: reminderBody,
     traceContext: state.turnTraceContext,
   });
-  return tools;
+  return { tools };
+}
+
+// 仅专用请求的正常正文属于内部草稿。供应商可能将拒答归一成 stop，必须保留真实终态。
+export function isOrdinaryChecklistReply(result: RuntimeModelTextResult): boolean {
+  if (result.nativeIncomplete || result.reasoningOnlyStop) return false;
+  if (result.toolCalls?.some((call) => call.providerExecuted)) return false;
+  if (result.finishReason !== "stop" && result.finishReason !== "tool-calls") return false;
+  const raw = readRawFinishReason(result.providerMetadata)?.trim();
+  return !raw || /^(?:stop|end_turn|stop_sequence|completed|tool_use|tool[-_]calls)$/iu.test(raw);
 }
 
 const MAX_PROGRESS_CHARS = 240;
@@ -265,7 +279,7 @@ export function continueAfterChecklistText(
   if (
     !result ||
     result.finishReason !== "stop" ||
-    result.nativeIncomplete ||
+    !isOrdinaryChecklistReply(result) ||
     result.toolCalls?.length ||
     !canReviewChecklist(runtime, state) ||
     review.checkpointInput !== state.currentUserMessageId

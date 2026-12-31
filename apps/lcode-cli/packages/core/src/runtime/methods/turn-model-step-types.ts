@@ -11,6 +11,7 @@ export type ModelStepResult = "continue" | "output_continuation" | "break";
 
 export type ModelStepOptions = {
   archiveReadAvailable?: boolean;
+  checklistOnly?: true;
   archiveUsageSignature?: string;
   drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
   latestRealUserMessageIndex?: number;

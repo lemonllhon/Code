@@ -3,6 +3,7 @@ import {
   executionPolicyObservationSchema,
 } from "@lcode/shared/provider-execution-policy";
 import { persistAssistantContent } from "./assistant-content-persistence.js";
+import { isOrdinaryChecklistReply } from "./turn-todo-review.js";
 import {
   SessionEventType,
   getModelUsageTotalTokens,
@@ -27,8 +28,7 @@ import {
   persistCompletedAssistantStep,
   persistOutputTokenLimitErrorCarrier,
 } from "./turn-stop.js";
-import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { recordModelHistoryRound } from "./turn-loop-state.js";
+import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-state.js";
 import {
   resolveMaxTurnsWrapUpDisposition,
   suppressLocalTerminalToolCalls,
@@ -214,6 +214,8 @@ export async function commitModelStepResult(
   // AI SDK 可能把非标准 output-limit 归一化为 other；Runtime 已确认恢复语义后，
   // live 事件与持久化必须统一使用 length，同时由上方 diagnostics 保留 provider 原始事实。
   if (outputTokenContinuation !== "none") result.finishReason = "length";
+  // 待办专步的工具范围只对本次有效。落盘、完成事件和后续模型历史统一排除这一步的正文。
+  if (options.checklistOnly && isOrdinaryChecklistReply(result)) state.modelResponse = "";
   await persistAssistantContent(this, {
     assistantMessageId,
     createdAt: modelStartedAt,
@@ -386,7 +388,7 @@ export async function commitModelStepResult(
   if (commitAssistantToTurnRequest(this, state, result, executableToolCalls)) {
     recordModelHistoryRound(state);
   }
-  const toolStepResult = await executeToolCallsForModelStep.call(this, state, {
+  return await executeToolCallsForModelStep.call(this, state, {
     assistantCreatedAt,
     assistantMessageId,
     modelTraceContext,
@@ -394,5 +396,4 @@ export async function commitModelStepResult(
     toolCalls: executableToolCalls,
     streamedToolResults,
   });
-  return toolStepResult;
 }

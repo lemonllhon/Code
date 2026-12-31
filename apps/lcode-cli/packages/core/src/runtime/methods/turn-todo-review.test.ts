@@ -4,6 +4,7 @@ import type { ToolExecutionResult } from "../deps.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import {
   continueAfterChecklistText,
+  isOrdinaryChecklistReply,
   nextTodoReview,
   planTodoReminder,
   prepareTurnTodoReminder,
@@ -68,7 +69,38 @@ function working(batches: Result[][], overrides: Partial<RegularTurnLoopState> =
   } as RegularTurnLoopState;
 }
 const longWork = [[work, work], [work, work], [work]];
-const prepare = (s: RegularTurnLoopState) => prepareTurnTodoReminder(runtime, s, catalog, false);
+const prepare = async (s: RegularTurnLoopState) =>
+  (await prepareTurnTodoReminder(runtime, s, catalog, false)).tools;
+
+test("checklist projection preserves exceptional finishes and provider-executed results", () => {
+  const result = { text: "Report", usage: {}, finishReason: "stop" };
+  for (const rawFinishReason of ["stop", "end_turn", "STOP", "completed"])
+    assert.ok(isOrdinaryChecklistReply({ ...result, providerMetadata: { rawFinishReason } }));
+  for (const finishReason of ["length", "unknown", "content-filter", "error"])
+    assert.equal(isOrdinaryChecklistReply({ ...result, finishReason }), false);
+  assert.equal(isOrdinaryChecklistReply({ ...result, nativeIncomplete: true }), false);
+  assert.equal(
+    isOrdinaryChecklistReply({
+      ...result,
+      toolCalls: [{ name: "provider", id: "owned", input: {}, providerExecuted: true }],
+    }),
+    false,
+  );
+});
+
+test("only a dedicated checklist request withholds assistant text", async () => {
+  const onlyTodo = catalog.slice(0, 1);
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, working([]), onlyTodo, false), {
+    tools: onlyTodo,
+  });
+  const s = working(longWork);
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, catalog, false), {
+    tools: onlyTodo,
+    checklistOnly: true,
+  });
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, catalog, true), { tools: catalog });
+  assert.equal(finish(s), false);
+});
 
 test("create once after substantial work, with a narrowed admission snapshot", async () => {
   const s = working(longWork);
@@ -79,6 +111,7 @@ test("create once after substantial work, with a narrowed admission snapshot", a
   assert.deepEqual(await prepare(s), [catalog[0]], "same tools when rebuilding an unanswered step");
   assert.equal(s.turnRequestState.entries.length, 1, "retry preserves the request prefix");
   const instruction = JSON.stringify(s.turnRequestState.entries);
+  assert.match(instruction, /Only this request is temporarily limited to TodoWrite/);
   assert.match(instruction, /Wait for the TodoWrite result/);
   assert.doesNotMatch(instruction, /end (?:this|your) response/i);
   assert.match(instruction, /no other tool/i);
@@ -265,8 +298,8 @@ test("no checkpoint for small, parallel, unavailable, internal or recovery reque
   ])
     assert.deepEqual(await prepare(s), catalog);
   const s = working(longWork);
-  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, catalog, true), catalog);
-  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, [], false), []);
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, catalog, true), { tools: catalog });
+  assert.deepEqual(await prepareTurnTodoReminder(runtime, s, [], false), { tools: [] });
   for (const other of [
     { ...runtime, sessionStore: undefined },
     { ...runtime, getPlanEnabled: () => true },
@@ -274,7 +307,7 @@ test("no checkpoint for small, parallel, unavailable, internal or recovery reque
   ]) {
     assert.deepEqual(
       await prepareTurnTodoReminder(other as AgentRuntimeInternal, s, catalog, false),
-      catalog,
+      { tools: catalog },
     );
   }
   assert.deepEqual(s.turnRequestState.entries, []);

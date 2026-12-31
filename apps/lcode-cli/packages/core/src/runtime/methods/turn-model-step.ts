@@ -360,6 +360,7 @@ async function runModelBackedTurnStepImpl(
       onStreamOutputDiscarded: streamingToolCoordinator.recordDiscardedOutput,
       onStreamTextDelta: (text) => streamingToolCoordinator.recordTextDelta(text),
       onStreamToolCall: (toolCall) => streamingToolCoordinator.accept(toolCall),
+      deferTextEvents: options.checklistOnly,
       suppressToolCallEvents:
         state.maxTurnsWrapUpActive === true || state.automationCreateLimitReached === true,
       streamRecovery: streamRecoveryRequest,
