@@ -117,6 +117,18 @@ export async function probeDesktopAssistantComponent(
       path: join(options.workspaceRoot, "crates", "lcode-dive", "target", "release", exe),
     });
     candidates.push({
+      source: "bundled",
+      path: join(
+        options.workspaceRoot,
+        "packages",
+        "desktop",
+        "bundled-tools",
+        `${platform}-${process.arch}`,
+        "lcode-dive",
+        exe,
+      ),
+    });
+    candidates.push({
       source: "workspace-build",
       path: join(options.workspaceRoot, "crates", "lcode-dive", "target", "debug", exe),
     });

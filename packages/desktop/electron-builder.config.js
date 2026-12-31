@@ -611,6 +611,16 @@ export default {
           }),
         );
       }
+      const packagedDivePath = resolve(resourcesDir, "tools", "lcode-dive", "lcode-dive");
+      if (existsSync(packagedDivePath)) {
+        await runTimedAsync("afterPack:signPackagedDive", () =>
+          signMacExecutable(packagedDivePath, {
+            identity: macSigningPolicy.identity,
+            hardenedRuntime: macSigningPolicy.hardenedRuntime,
+            secureTimestamp: !macSigningPolicy.requireAdhoc,
+          }),
+        );
+      }
       await runTimedAsync("afterPack:signPackagedLanguageServers", () =>
         signPackagedLanguageServerAssets({
           resourcesDir,
@@ -772,6 +782,15 @@ export default {
           {
             from: `bundled-tools/${targetPlatform.key}/lcode-lemon-seal`,
             to: "tools/lcode-lemon-seal",
+            filter: ["**/*"],
+          },
+        ]
+      : []),
+    ...(existsSync(resolve(desktopPackageRoot, `bundled-tools/${targetPlatform.key}/lcode-dive`))
+      ? [
+          {
+            from: `bundled-tools/${targetPlatform.key}/lcode-dive`,
+            to: "tools/lcode-dive",
             filter: ["**/*"],
           },
         ]

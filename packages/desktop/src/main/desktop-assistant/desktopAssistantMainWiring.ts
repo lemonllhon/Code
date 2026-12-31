@@ -48,14 +48,6 @@ export function createAppDesktopAssistantController(deps: {
         windowId,
         clientMode: "desktop-continuous",
       });
-      app
-        .whenReady()
-        .then(() => {
-          screen.on("display-removed", () => controller.onDisplaysChanged());
-          screen.on("display-metrics-changed", () => controller.onDisplaysChanged());
-        })
-        .catch(() => undefined);
-
       return {
         ownerHostId: `window-host-${windowId}`,
         port: attached.port,
@@ -115,6 +107,8 @@ export function createAppDesktopAssistantController(deps: {
     .then(() => {
       screen.on("display-removed", () => controller.onDisplaysChanged());
       screen.on("display-metrics-changed", () => controller.onDisplaysChanged());
+      // 启动就绪后执行一次离线组件自检，确保已随包打入的 lcode-dive 在首次悬停或点击侧栏时即显示就绪态。
+      void controller.checkComponent();
     })
     .catch(() => undefined);
 

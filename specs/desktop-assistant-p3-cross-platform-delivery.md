@@ -45,7 +45,7 @@ sequenceDiagram
     end
 ```
 
-- **离线包与零语音模型捆绑**：组件安装/修复支持离线本地包校验，且不附带或自动下载任何语音识别模型。
+- **离线包与零语音模型捆绑**：组件安装/修复支持离线本地包校验，且不附带或自动下载任何语音识别模型；桌面打包管线通过 `scripts/build-lcode-dive.mjs`（`prepare:dive`）按目标平台编译并通过 `--self-check` 后落入 `packages/desktop/bundled-tools/<platformKey>/lcode-dive/`，由 `electron-builder` 打入 `<resources>/tools/lcode-dive/`。
 - **手动回退**：存在已验证的 `previous` 版本时，用户可在「设置 → 桌面助手 → 组件与诊断」手动回退（同样遵守忙碌延迟规则）。
 - **无兼容组件**：找不到或校验失败时仅禁用助手并保留修复入口，不影响 LCode 原会话、语音输入与远程控制。
 

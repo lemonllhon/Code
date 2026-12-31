@@ -126,6 +126,18 @@ const REQUIRED_LOCAL_RUNTIME_ASSETS = [
         ),
       ),
   },
+  {
+    label: "lcode-dive desktop assistant",
+    script: "prepare:dive",
+    isReady: () =>
+      existsSync(
+        join(
+          bundledToolsRoot,
+          "lcode-dive",
+          target.os === "win32" ? "lcode-dive.exe" : "lcode-dive",
+        ),
+      ),
+  },
   ...(shouldRequireWindowsBrowserImportHelper
     ? [
         {
