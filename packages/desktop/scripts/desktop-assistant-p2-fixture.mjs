@@ -38,6 +38,14 @@ export async function createP2Harness(t, windows) {
     },
   ];
   const cuaPermissionService = {
+    async probeAssistantCapabilities() {
+      return {
+        cuaEnabled: true,
+        helperCompatible: true,
+        permissionsReady: true,
+        pointerContextAvailable: false,
+      };
+    },
     async listTargetWindows() {
       return { ok: true, windows: liveWindows, pointerContextAvailable: true };
     },

@@ -36,6 +36,7 @@ const requiredPluginAssets = [
   "scripts/action-verification.mjs",
   "scripts/context-guard.mjs",
   "scripts/browser-tabs.mjs",
+  "scripts/background-elements.mjs",
   "scripts/scroll-evidence.mjs",
   "scripts/result-envelope.mjs",
   "skills/computer-use/SKILL.md",
@@ -62,7 +63,7 @@ test("computer-use is a repository-owned content plugin with the public identity
   );
   const runtimePackage = JSON.parse(await readRepoFile("packages/lcode-cua/package.json"));
   assert.equal(manifest.name, "computer-use");
-  assert.equal(manifest.version, "0.1.2");
+  assert.equal(manifest.version, "0.1.3");
   assert.deepEqual(manifest.author, { name: "Lemon" });
   assert.equal(manifest.skills, "skills");
   assert.equal(contentPackage.version, manifest.version);
@@ -252,7 +253,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
   const storageRoot = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));
   try {
     resolveOfficialPluginRoots({ env: {}, storageRoot });
-    const seededRoot = join(storageRoot, "cache/lcode-plugins-official/computer-use/0.1.2");
+    const seededRoot = join(storageRoot, "cache/lcode-plugins-official/computer-use/0.1.3");
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
         (await stat(join(seededRoot, ...relativePath.split("/")))).isFile(),
@@ -263,7 +264,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
     const marker = JSON.parse(await readFile(join(seededRoot, ".lcode-plugin-seed.json"), "utf8"));
     assert.equal(marker.source, "filesystem");
     assert.equal(marker.plugin, "computer-use");
-    assert.equal(marker.pluginVersion, "0.1.2");
+    assert.equal(marker.pluginVersion, "0.1.3");
   } finally {
     await rm(storageRoot, { force: true, recursive: true });
   }
@@ -354,7 +355,7 @@ test("SEA embeds every computer-use seed asset in its hashed manifest", async ()
       stagingDirectory,
     });
     const computerUse = manifest.plugins.find((plugin) => plugin.name === "computer-use");
-    assert.equal(computerUse?.version, "0.1.2");
+    assert.equal(computerUse?.version, "0.1.3");
     assert.match(manifest.hash, /^[a-f0-9]{64}$/u);
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
@@ -366,7 +367,7 @@ test("SEA embeds every computer-use seed asset in its hashed manifest", async ()
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/computer-use/0.1.2/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/computer-use/0.1.3/${relativePath}`
         ],
       );
     }
@@ -386,5 +387,9 @@ test("production staging and SEA list the repository-owned computer-use package"
       /apps\/lcode-cli\/(?:packages|plugins)\/lcode-cua-plugin|(?:packages|plugins)["', ]+lcode-cua-plugin/u,
     );
     assert.doesNotMatch(source, /plugins\/cache.*computer-use|private producer/iu);
+    // 生产 Node bundle 与 SEA 各自维护清单，缺任一 SDK 依赖都会让干净安装无法加载插件。
+    for (const asset of requiredPluginAssets.slice(1)) {
+      assert.ok(source.includes(asset), `${relativePath} omits ${asset}`);
+    }
   }
 });

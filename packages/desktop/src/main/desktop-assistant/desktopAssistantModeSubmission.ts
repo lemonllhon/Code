@@ -266,7 +266,7 @@ export async function dispatchAssistantModeSubmission(params: {
         workspaceIdentity: params.workspaceIdentity,
         effectiveMode: "act",
         preferPointer: intent.preferPointer,
-        targetPolicy: "foreground",
+        targetPolicy: intent.targetPolicy === "background" ? "background" : "foreground",
         confirmedTarget: target,
         closeOtherTabs,
       });
@@ -326,8 +326,10 @@ export async function dispatchAssistantModeSubmission(params: {
       return stale;
   }
 
-  const reflex = acting ? classifyLocalDesktopReflex(params.text) : null;
-  const inputHint = acting ? managedInputHint(params.text) : undefined;
+  // 后台操作不能同时附带需要前台焦点的点击、粘贴或快捷键提示。
+  const foregroundAction = acting && intent.targetPolicy !== "background";
+  const reflex = foregroundAction ? classifyLocalDesktopReflex(params.text) : null;
+  const inputHint = foregroundAction ? managedInputHint(params.text) : undefined;
   if (inputHint) finalText = [finalText, "", inputHint].join("\n");
   // 所有非只读桌面助手轮次（包括「继续」等简短追问）统一保持轻量直达纪律，避免刷 TodoWrite 或写临时脚本。
   if (!toolDisallowlist) {

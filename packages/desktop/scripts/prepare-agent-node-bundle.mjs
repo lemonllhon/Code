@@ -241,6 +241,7 @@ const officialPluginPackages = [
       "scripts/action-verification.mjs",
       "scripts/context-guard.mjs",
       "scripts/browser-tabs.mjs",
+      "scripts/background-elements.mjs",
       "scripts/scroll-evidence.mjs",
       "scripts/result-envelope.mjs",
       "skills/computer-use/SKILL.md",

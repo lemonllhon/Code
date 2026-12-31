@@ -242,7 +242,7 @@ function eligibleField(rows, index, requireFocus) {
 export function createGuardedInput({ verification, read, ordinaryCall, ErrorType, assertOk }) {
   // 普通动作同样复核实际窗口。内部预读与动作在同一取消范围，避免 stop 后迟到的读取再次写入。
   let writing = false;
-  return (binding, method, args, voice) =>
+  return (binding, method, args, voice, checkElement) =>
     verification.ordinary(method, async (signal) => {
       if (writing)
         throw new ErrorType("Await the pending action before sending another.", {
@@ -297,14 +297,14 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
           );
         let clicked = false;
         const preflight = async () => {
-          if (!pinned || binding.treeUnavailable) return;
+          if (!checkElement && (!pinned || binding.treeUnavailable)) return;
           const state = await read(ref);
           if (signal.aborted)
             throw new ErrorType("Computer Use stopped.", { code: "CONTROL_STOPPED" });
           const reason =
             binding.stateId !== original || state.state_id === original
               ? "stale_observation"
-              : guardContext(binding, method, args, state, true);
+              : guardContext(binding, method, args, state, true) ?? checkElement?.(state);
           // 点击预期会改变焦点。只接受同一窗口、同一可编辑目标上的这一次变化，不向别处补发输入。
           if (
             reason ||

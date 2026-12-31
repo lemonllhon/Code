@@ -161,9 +161,10 @@ export function createOverlayEmitter(options = {}) {
         continue;
       elements.set(row.index, row.bounds.map(Math.round));
     }
-    // 空树与敏感项也替换旧观察，不能沿用上一窗口/上次观察的编号。
+    // 空树、敏感项和焦点变化均替换旧观察，避免把后台控件的坐标画在用户当前窗口上。
     observations.set(key, {
       pid,
+      background: state.app?.active === false || state.window.focused === false,
       turnId: context?.turnId,
       windowId,
       windowBounds,
@@ -360,7 +361,11 @@ export function createOverlayEmitter(options = {}) {
       const events = buildEventsForToolCall(toolName, rawArgs, context);
       const end = events[0];
       const point = !end ? null : end.kind === "dragPath" ? [end.toX, end.toY] : [end.x, end.y];
-      return { point, emit: () => sendEvents(events, context) };
+      const hidden =
+        rawArgs?.strategy === "a11y" &&
+        (rawArgs.target?.type === "element" || Number.isSafeInteger(rawArgs.target)) &&
+        observations.get(sessionCacheKey(context))?.background;
+      return { point, emit: () => !hidden && sendEvents(events, context) };
     },
     handleVisualOnlyTool(toolName, rawArgs, context, onVisualAction) {
       if (!["highlight_screen", "show_guide", "clear_overlay"].includes(toolName)) return null;

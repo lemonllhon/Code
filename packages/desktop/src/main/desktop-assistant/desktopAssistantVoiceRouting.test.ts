@@ -62,6 +62,14 @@ function fixture() {
       },
     } as unknown as ILCodeAgentService,
     cuaPermissionService: {
+      async probeAssistantCapabilities() {
+        return {
+          cuaEnabled: true,
+          helperCompatible: true,
+          permissionsReady: true,
+          pointerContextAvailable: false,
+        };
+      },
       async listTargetWindows() {
         helper.queries++;
         return helper.list;
@@ -99,6 +107,7 @@ test("voice distinguishes pointer, named controls, focus and literal input", () 
     "当前输入框里输入 abc",
     "按 Ctrl+C",
     "输入点这里",
+    "输入点击后台运行",
     "输入你好吗？",
     "点击搜索框，输入为什么会下雨？",
     "type How are you?",
@@ -446,4 +455,135 @@ test("原地指令、正文、问答、指代、歧义或权限失败均不能�
     assert.deepEqual(await submit("切到微信"), { status: "rejected", reasonCode: reason });
   }
   assert.equal(sent.length, 0);
+});
+
+test("点名控件直接使用后台语义操作，不查询无关前台，也不附带全局输入提示", async () => {
+  const { submit, helper, sent } = fixture();
+  helper.list = { ok: false, reason: "window-list-failed" };
+  const requests = [
+    ["在后台的微信搜索框输入 你好 ", "typeText"],
+    ["给后台微信输入你好", "typeText"],
+    ["在微信点击刷新按钮", "click"],
+    ["在Chrome滚动页面", "scroll"],
+    ["在后台的微信里输入坐标 100,200", "typeText"],
+    ["帮我在微信后台输入 hello", "typeText"],
+    ["把后台记事本里的内容替换为 abc", "setValue"],
+    ["Click the background Firefox button", "click"],
+    ["请在微信里输入点这里", "typeText"],
+    ["在后台点击微信的刷新按钮", "click"],
+    ["在 Firefox 里向下滚动", "scroll"],
+    ["在文本编辑中将内容替换为新文本", "setValue"],
+    ["In the background, click Refresh in Firefox", "click"],
+    ["在「自定义编辑器」里输入测试", "typeText"],
+  ] as const;
+  for (const [text, method] of requests) {
+    assert.equal((await submit(text)).status, "accepted", text);
+    const msg = sent.at(-1)!.text;
+    assert.ok(msg.includes("app.background." + method), text);
+    assert.match(msg, /getApp\(\{pid, window_id\}\)/);
+    assert.doesNotMatch(
+      msg,
+      /app\.clickAndType|app\.typeAtFocus|strategy: "event"|Smooth Target Window|Verify the target is foreground/iu,
+    );
+    assert.ok(msg.startsWith(text));
+  }
+  assert.equal(helper.queries, 0);
+  assert.equal(sent.length, requests.length);
+});
+
+test("后台操作仍需权限、有效目标和可支持的语义，不能削弱手动确认", async () => {
+  const { base, sent, helper, submit } = fixture();
+  for (const text of [
+    "在后台按 Ctrl+C",
+    "在后台点击坐标 100,200",
+    "在后台点击(100,200)",
+    "后台点击 x=100 y=200",
+    "在后台点击微信搜索框然后粘贴",
+    "在后台滚动，切换窗口",
+    "Click at (2, 5) in the background",
+    "后台点击后拖到文件夹",
+    "在后台点这里",
+    "在后台双击微信的头像",
+    "不要在后台点击微信的刷新按钮",
+  ]) {
+    await submit(text);
+    assert.deepEqual(sent.at(-1)?.toolDisallowlist, ["*"], text);
+  }
+  const blocked = sent.length;
+  const text = "在后台的微信搜索框输入测试";
+  for (const flag of ["cuaEnabled", "helperCompatible", "permissionsReady"]) {
+    const result = await dispatchAssistantModeSubmission({
+      ...base,
+      mode: "auto",
+      text,
+      cuaPermissionService: {
+        ...base.cuaPermissionService,
+        probeAssistantCapabilities: async () => ({
+          cuaEnabled: true,
+          helperCompatible: true,
+          permissionsReady: true,
+          pointerContextAvailable: false,
+          [flag]: false,
+        }),
+      },
+    });
+    assert.equal(result.status, "rejected", flag);
+  }
+  helper.list = {
+    ok: true,
+    windows: [active, { ...other, appDisplayName: "微信" }],
+    pointerContextAvailable: false,
+  };
+  for (const stale of [true, false]) {
+    const preview = await handleAssistantTargetPreviewRequest({
+      ...base,
+      mode: "act",
+      locale: "zh-CN",
+      selectedWindow: other,
+    });
+    assert.equal(preview.selectedTarget?.pid, other.pid);
+    helper.list = {
+      ok: true,
+      windows: [
+        active,
+        { ...other, appDisplayName: "微信", windowTitle: stale ? "Another" : other.windowTitle },
+      ],
+      pointerContextAvailable: false,
+    };
+    const params = {
+      ...base,
+      mode: "act" as const,
+      text,
+      targetRefId: preview.selectedTarget?.refId,
+    };
+    assert.equal(
+      (await dispatchAssistantModeSubmission(params)).status,
+      stale ? "rejected" : "accepted",
+    );
+    assert.equal((await dispatchAssistantModeSubmission(params)).status, "rejected");
+    helper.list = {
+      ok: true,
+      windows: [active, { ...other, appDisplayName: "微信" }],
+      pointerContextAvailable: false,
+    };
+  }
+  assert.match(sent.at(-1)!.text, /pid=43, window_id=9/);
+  assert.doesNotMatch(sent.at(-1)!.text, /pid=42/);
+  assert.equal(sent.length, blocked + 1);
+});
+
+test("后台任务与代码替换保留普通会话工具，不要求桌面目标", async () => {
+  const { submit, helper, sent } = fixture();
+  for (const text of [
+    "后台任务跑到哪一步了",
+    "在后台运行测试",
+    "把项目里的 foo 替换为 bar",
+    "检查后台服务的日志",
+  ]) {
+    assert.equal((await submit(text)).status, "accepted", text);
+    assert.ok(sent.at(-1)?.text.startsWith(text));
+    assert.doesNotMatch(sent.at(-1)!.text, /app\.background|app\.typeAtFocus|Target Window/);
+    assert.equal(sent.at(-1)?.toolDisallowlist, undefined, text);
+  }
+  assert.equal(helper.queries, 0);
 });

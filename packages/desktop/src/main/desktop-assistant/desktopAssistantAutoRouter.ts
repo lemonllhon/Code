@@ -6,6 +6,7 @@ const POINTER_QUERY_RE =
 const LOOK_QUERY_RE =
   /看一下|看看|帮我看|屏幕上|界面上|窗口里|报错|错误提示|what(?:'s| is) on (?:my )?screen|look at|read this/iu;
 const WRITE_RE = /输入(?!框|法)|键入|填入|写入|填到|\b(?:type|fill)\s/iu;
+const REPLACE_RE = /替换为|替换成/u;
 const NAMED_FIELD_RE =
   /搜索框|查找框|地址栏|搜索栏|备注栏|搜索输入框|\b(?:search (?:box|field)|address bar)\b/iu;
 const CLICK_RE =
@@ -23,9 +24,35 @@ const INPUT_QUESTION_RE =
   /(?:输入|键入|填入)\s*(?:什么|啥|哪个|多少|哪里|的是什么)(?:呢|啊)?[？?。]*$/u;
 // 点名应用时，当前前台可能是小窗、启动器或完全无关的文档。只识别指令开头的应用，
 // 不根据窗口标题、输入正文、“打开菜单”或“切到这个窗口”猜测目标。
-type TargetPolicy = "foreground" | "launch" | "existing";
+type TargetPolicy = "foreground" | "launch" | "existing" | "background";
+// 口语中“后台”可能紧跟“给”、应用名或操作动词，不能因语序不同就改向前台输入。
+const BACKGROUND_RE = /后台|\bbackground\b/iu;
+const SCROLL_RE = /滚动|(?:往|向)[上下][翻滚]|\bscroll\b/iu;
+const FOREGROUND_ACTION_RE =
+  /双击|右击|右键|拖(?:动|拽|到)|坐标|剪贴板|粘贴|快捷键|切到|切换(?:到|窗口)|启动|打开|当前窗口|选项卡|标签页?|\b(?:double.click|right.click|drag|paste|clipboard|coordinates?|shortcut|switch to|launch|open|tabs?)\b/iu;
+const COORDINATE_RE = /(?:\bx\s*[:=]|[（(]?\s*-?\d+(?:\.\d+)?\s*[,，]\s*-?\d+)/iu;
+
+function backgroundElementIntent(command: string, policy: TargetPolicy, pointer: boolean) {
+  const required = BACKGROUND_RE.test(command);
+  // 后台限定与指针、快捷键等要求互斥。正文里出现的“后台”“按回车”已由 commandPart 隔离。
+  const foreground =
+    pointer ||
+    KEY_RE.test(command) ||
+    FOREGROUND_ACTION_RE.test(command) ||
+    COORDINATE_RE.test(command);
+  const element =
+    CLICK_RE.test(command) ||
+    WRITE_RE.test(command) ||
+    SCROLL_RE.test(command) ||
+    REPLACE_RE.test(command);
+  // “在后台运行测试”仍是普通会话请求，“替换为”也不能单独授权往前台打字。
+  if (required && (foreground || OTHER_ACT_RE.test(command) || element))
+    return element && !foreground ? "background" : "unsupported";
+  return element && !foreground && policy === "existing" ? "background" : policy;
+}
+
 const APP_NAME_RE =
-  /^(?:计算器|记事本|文本编辑器?|系统设置|设置|资源管理器|文件管理器|访达|谷歌浏览器|火狐浏览器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|wechat|calculator|notepad|textedit|gedit|settings|explorer|finder|(?:google )?chrome|(?:microsoft )?edge|firefox|safari|word|excel|(?:vs|visual studio) ?code)(?=$|[，。！!,\s]|然后|并|算|进行|给|发送|搜索|查找|输入|里|中|内|的?(?:窗口|搜索框|查找框|地址栏|输入框|搜索栏|备注栏))/iu;
+  /^(?:计算器|记事本|文本编辑器?|系统设置|设置|资源管理器|文件管理器|访达|谷歌浏览器|火狐浏览器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|wechat|calculator|notepad|textedit|gedit|settings|explorer|finder|(?:google )?chrome|(?:microsoft )?edge|firefox|safari|word|excel|(?:vs|visual studio) ?code)(?=$|[，。！!,\s]|然后|并|算|进行|给|发送|搜索|查找|输入|点击|点一下|滚动|里|中|内|的?(?:窗口|搜索框|查找框|地址栏|输入框|搜索栏|备注栏))/iu;
 const LAUNCH_ONLY_RE =
   /^(?:youtube|油管|百度|b站|bilibili|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！!,\s]|然后|并|算|进行|搜索)/iu;
 
@@ -43,6 +70,7 @@ function appTargetPolicy(command: string): TargetPolicy {
   const app = request.slice(prefix[0].length);
   const launch = /^(?:打开|启动|open|launch)/iu.test(prefix[1]!);
   if (launch && LAUNCH_ONLY_RE.test(app)) return "launch";
+  if (!launch && /^「[^「」\n]{1,80}」(?:里|中|内|的)/u.test(app)) return "existing";
   if (!APP_NAME_RE.test(app)) return "foreground";
   return launch ? "launch" : "existing";
 }
@@ -58,7 +86,9 @@ export interface AutoIntentDecision {
 function commandPart(text: string): string {
   // “输入点这里”中的“点这里”是待输入原文，不能改变定位方式或触发额外按键。
   const write = WRITE_RE.exec(text);
-  return write ? text.slice(0, write.index + write[0].length) : text;
+  const replace = REPLACE_RE.exec(text);
+  const verb = replace && (!write || replace.index < write.index) ? replace : write;
+  return verb ? text.slice(0, verb.index + verb[0].length) : text;
 }
 
 // 只在明确要求保留当前页时使用批量关闭。限定整句，防止“输入…/保留某某/关闭别的窗口”误触发。
@@ -94,8 +124,16 @@ export function classifyAutoAssistantIntent(
   const command = commandPart(trimmed);
   const isPointer =
     POINTER_QUERY_RE.test(command) || (pointerRequested === true && command === trimmed);
-  const policy = appTargetPolicy(command);
+  const policy = backgroundElementIntent(command, appTargetPolicy(command), isPointer);
+  if (policy === "unsupported")
+    return {
+      effectiveMode: "ask",
+      preferPointer: false,
+      targetPolicy: "foreground",
+      keepFullSessionTools: false,
+    };
   const isAction =
+    policy === "background" ||
     CLICK_RE.test(command) ||
     KEY_RE.test(command) ||
     WRITE_RE.test(command) ||
@@ -153,19 +191,75 @@ export function managedInputHint(text: string): string | undefined {
   ].join(" ");
 }
 
-export async function resolveSmoothTargetContext(params: {
+type TargetRequest = {
   cuaPermissionService: ICuaPermissionService;
   workspacePath: string;
   workspaceIdentity?: string;
   effectiveMode: "look" | "act";
   preferPointer: boolean;
   targetPolicy: TargetPolicy;
-  confirmedTarget?: { pid: number; windowId: number };
+  confirmedTarget?: { pid: number; windowId: number; appDisplayName: string; windowTitle: string };
   closeOtherTabs?: boolean;
-}): Promise<
+};
+type TargetResolution =
   | { ok: true; contextAppendix: string; forceReadOnlyTools: boolean }
-  | { ok: false; reasonCode: string }
-> {
+  | { ok: false; reasonCode: string };
+
+async function resolveBackgroundTarget(params: TargetRequest): Promise<TargetResolution> {
+  const {
+    cuaPermissionService: service,
+    workspacePath,
+    workspaceIdentity,
+    confirmedTarget: target,
+  } = params;
+  let selection: string;
+  if (target) {
+    // 手动预览只能在同一窗口上生效。此时可操作后台控件，但不能重新解释成另一扇同名窗口。
+    const listed = await service
+      .listTargetWindows?.(workspacePath, workspaceIdentity)
+      .catch(() => ({ ok: false as const, reason: "window-list-failed" }));
+    if (!listed?.ok) return { ok: false, reasonCode: listed?.reason ?? "unavailable" };
+    const matches = listed.windows.filter(
+      (win) => win.pid === target.pid && win.windowId === target.windowId,
+    );
+    if (
+      matches.length !== 1 ||
+      matches[0]!.appDisplayName !== target.appDisplayName ||
+      matches[0]!.windowTitle !== target.windowTitle
+    )
+      return { ok: false, reasonCode: "target_changed" };
+    selection = `Only the confirmed window (pid=${target.pid}, window_id=${target.windowId}). Stop on any mismatch with the request.`;
+  } else {
+    // 后台目标由当前请求和受管工具共同定位。无关前台可能无权限或正处于切换过程。
+    const capabilities = await service
+      .probeAssistantCapabilities?.(workspacePath, workspaceIdentity)
+      .catch(() => undefined);
+    if (!capabilities?.cuaEnabled) return { ok: false, reasonCode: "unavailable" };
+    if (!capabilities.helperCompatible) return { ok: false, reasonCode: "helper-incompatible" };
+    if (!capabilities.permissionsReady) return { ok: false, reasonCode: "permission-required" };
+    selection =
+      "Only the requested running app. Use await agent.computerUse.listApps() and await agent.computerUse.computer.list_windows({app_ref:{pid}}). If the user has not identified a unique app or window, ask before acting.";
+  }
+  return {
+    ok: true,
+    forceReadOnlyTools: false,
+    contextAppendix: [
+      "[Computer Use background elements only. " + selection,
+      "Bind await agent.computerUse.getApp({pid, window_id}). Before each action inspect (await app.getState()).elements and match exactly one enabled, visible, non-sensitive control.",
+      "Use app.background.click(index) for press, app.background.typeText(index, text) for insertion without a focus click, app.background.setValue(index, value) only for explicit whole-field replacement, or app.background.scroll(index, direction) for a supported direction.",
+      "Preserve literal spacing. No implicit Enter/send/save. Keep approvals. Do not launch, activate, use global input, clipboard, shortcuts, coordinates or event fallback. Stop on ambiguity, unsupported control, takeover or uncertain results. Re-observe without replay.]",
+    ].join(" "),
+  };
+}
+
+export async function resolveSmoothTargetContext(params: TargetRequest): Promise<TargetResolution> {
+  if (
+    params.targetPolicy === "background" &&
+    params.effectiveMode === "act" &&
+    !params.preferPointer &&
+    !params.closeOtherTabs
+  )
+    return resolveBackgroundTarget(params);
   if (typeof params.cuaPermissionService.listTargetWindows !== "function") {
     return { ok: false, reasonCode: "cua_target_preview_unsupported" };
   }

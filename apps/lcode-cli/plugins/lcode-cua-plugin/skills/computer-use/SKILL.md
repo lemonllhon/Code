@@ -55,9 +55,37 @@ const { setupComputerUseRuntime } = await import(
 await setupComputerUseRuntime({ globals: globalThis });
 ```
 
+## Background controls
+
+For a named running app and a specific control, prefer `app.background` on
+Windows, macOS and Linux. This also applies to voice instructions. Do not
+activate the target. Use `await agent.computerUse.listApps()` and
+`await agent.computerUse.computer.list_windows({ app_ref: { pid } })` to identify
+one exact window. Bind `const app = await agent.computerUse.getApp({pid, window_id})`.
+Never bind by display name for this operation. Ask if the target is ambiguous.
+
+Read `(await app.getState()).elements` before each action. Match one enabled,
+visible, non-sensitive element by role and name. Use its fresh index.
+
+- `await app.background.click(index)` requires the `press` action.
+- `await app.background.typeText(index, text)` inserts literal text at the
+  editable control's caret. Skip the focus click. Never implicitly submit.
+- `await app.background.setValue(index, value)` replaces the entire readable
+  value. Only use it for an explicit replacement on a `set_value` field.
+- `await app.background.scroll(index, "down")` requests one `scroll_down`
+  action. The other directions require their own advertised scroll actions.
+
+These actions use accessibility only. The app itself can open a dialog or
+change focus. If the user requires uninterrupted focus, explain this limitation
+before acting. Inspect the result before continuing. Stop on takeover, loss of
+identity, unsupported controls or uncertain delivery. Do not retry or substitute
+an event click, coordinates, key, paste, shell command or foreground activation.
+Keep approval requirements and the separate browser tab safety rules. If a
+foreground action would be necessary, explain the limitation first.
+
 ## Direct desktop and voice commands
 
-For a specific desktop click, shortcut or dictation, use the accessibility tree
+For a foreground desktop click, shortcut or dictation, use the accessibility tree
 to locate the control and prefer managed events to perform the requested input.
 Use the supplied foreground PID and window ID. In the bootstrap cell bind
 `const app = await agent.computerUse.getApp({pid, window_id})` and inspect
@@ -77,14 +105,14 @@ control and use its actual index. Avoid a separate inventory tour.
 
 ## Accessibility first
 
-For other UI tasks accessibility is the primary action path. It is semantic, precise, works on a
-background app and does not steal the user's focus.
+For other UI tasks prefer accessibility actions. A target can react to a native
+action by taking focus. Never force a switch back to the previous window.
 
 1. Observe, then search the returned tree for the target by its role, name,
    title, value or other visible identity.
 2. When a matching element exists, act on it by **index**. For a control that
    advertises a semantic action, `performSecondaryAction` is also correct.
-3. For a settable element prefer `setValue` over typing or pasting. Reach for
+3. For explicit whole-field replacement, prefer `setValue` on a settable element. Reach for
    `paste` only when the target is not settable or the content is rich text.
 4. For these other tasks, use `pressKey` only when no element expresses
    the operation, or the user asked for keyboard interaction. Coordinates are the
@@ -152,7 +180,13 @@ type PressKeyOptions = { holdSeconds?: number; strategy?: Strategy };
 interface Target {
   // External browser only. Keep the current tab and verify each sibling closure.
   closeOtherTabs(expectedWindowTitle: string): Promise<{ closed: number; remaining: number }>;
-  getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: Array<{index:number; role:string; name?:string | null; editable?:boolean; focused?:boolean; visible?:boolean; enabled?:boolean; sensitive?:boolean}>; text: string}>;
+  getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: Array<{index:number; role:string; name?:string | null; editable?:boolean; focused?:boolean; visible?:boolean; enabled?:boolean; sensitive?:boolean;actions?:string[]}>; text: string}>;
+  readonly background: {
+    click(index: number): Promise<void>;
+    typeText(index: number, text: string): Promise<void>;
+    setValue(index: number, value: string): Promise<void>;
+    scroll(index: number, direction: "up" | "down" | "left" | "right"): Promise<void>;
+  };
   clickAndType(index: number, text: string): Promise<void>;
   typeAtFocus(text: string): Promise<void>;
   getAXState(options?: StateOptions): Promise<string>;

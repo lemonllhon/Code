@@ -415,5 +415,5 @@ test("assistant bridge distinguishes an absent foreground from a named app witho
   const messages = sentV4Commands.filter((c) => c.envelope.type === "sendText");
   assert.equal(messages.length, 1);
   assert.match(messages[0].envelope.payload.text, /listApps\(\)/);
-  assert.match(messages[0].envelope.payload.text, /No implicit Enter/);
+  assert.match(messages[0].envelope.payload.text, /app\.background\.typeText.*No implicit Enter/s);
 });

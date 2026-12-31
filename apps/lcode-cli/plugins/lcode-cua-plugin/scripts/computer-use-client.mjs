@@ -25,6 +25,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { attachBackgroundActions } from "./background-elements.mjs";
 import { createActionVerification } from "./action-verification.mjs";
 import { attachFastBatchHelpers } from "./fast-batch.mjs";
 import {
@@ -1071,6 +1072,8 @@ export async function setupComputerUseRuntime({ globals }) {
     }
     let appRef = objectRef ?? appRefFor(target, windowId);
     const binding = createBinding(label, appRef);
+    // 保留调用方明确指定的身份，避免应用名解析后的默认主窗获得后台写入资格。
+    if (objectRef) binding.requestedWindow = { pid: objectRef.pid, window_id: objectRef.window_id };
     const probe = (ref) =>
       call(
         "get_app_state",
@@ -1179,6 +1182,7 @@ export async function setupComputerUseRuntime({ globals }) {
       return fresh;
     };
     attachFieldActions(app, binding, getState, input, ComputerUseError);
+    attachBackgroundActions(app, binding, input, ComputerUseError, assertOk);
     return app;
   };
 
